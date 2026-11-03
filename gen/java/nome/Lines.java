@@ -117,11 +117,13 @@ public final class Lines {
             x += 1;
         }
         int at = 0;
+        nome.Port.Cells lbmemo = nome.Port.newCells();
+        Linebreak.lbPrepare(text, lbmemo);
         while (at < n) {
             if (lnLetterPair(tailor, text, at) == 1) {
                 nome.Port.cellsPush(lx, Linebreak.lbNoBreak());
             } else {
-                nome.Port.cellsPush(lx, Linebreak.lbBreakBetweenT(tailor, text, at));
+                nome.Port.cellsPush(lx, Linebreak.lbBreakAtT(tailor, text, lbmemo, at));
             }
             at += 1;
         }
@@ -396,7 +398,7 @@ public final class Lines {
         while (going == 1) {
             if (i >= limit) {
                 going = 0;
-            } else if (Graphemes.grBreakBetween(text, i) == 1) {
+            } else if (Graphemes.grBreakFrom(text, start, i) == 1) {
                 if ((lnCssAt(lx, i, 0) < 0) || ((lnCssAt(lx, i, 1) < lnCssNoWrap()) && ((lnCssAt(lx, i, 1) > 0) && ((nome.Port.cellsAt(lx, nome.Port.cellsLen(lx) - 2) != 1) || (lnCssAt(lx, i, 1) == lnOwAnywhere()))))) {
                     int end = i + 1;
                     if (lnWidthX(text, buf, lx, start, end) <= avail) {
@@ -529,7 +531,7 @@ public final class Lines {
         int n = nome.Port.cellsLen(text);
         int i = start;
         while (i < n) {
-            if (Graphemes.grBreakBetween(text, i) == 1) {
+            if (Graphemes.grBreakFrom(text, start, i) == 1) {
                 return i + 1;
             }
             i += 1;
@@ -1129,7 +1131,7 @@ public final class Lines {
         int i = start;
         int n = 0;
         while (i < (e - 1)) {
-            if (Graphemes.grBreakBetween(text, i) == 1) {
+            if (Graphemes.grBreakFrom(text, start, i) == 1) {
                 n += 1;
             }
             i += 1;

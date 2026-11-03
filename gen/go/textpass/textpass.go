@@ -940,64 +940,9 @@ func TpOnLine(lown *port.Cells, lownat *port.Cells, i int32, who int32) int32 {
 }
 
 func TpLineSlices(buf *port.Cells, text *port.Cells, out *port.Cells, count int32, cline *port.Cells, sfirst *port.Cells, slast *port.Cells) int32 {
-	// EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF
-	// THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:
-	// `ln-line-start` up to `ln-visible-end`. Each of those scanned the
-	// whole buffer once a line. A character's line is `cline`'s cell;
-	// a glyph whose cluster has a line is that line's, the first such
-	// glyph its first and one past the last its last -- what each scan
-	// answers, since a cluster is in at most one slice. Lines whose
-	// slices overlap (none a breaker writes) answer 0 and are left to
-	// the scans; 1 otherwise, with -1 for an empty slice.
-	var nt int32 = port.CellsLen(text)
-	var ng int32 = shape.ShBufferLen(buf)
-	var c int32 = 0
-	var i int32 = 0
-	var g int32 = 0
-	port.CellsDrop(cline, 0)
-	port.CellsDrop(sfirst, 0)
-	port.CellsDrop(slast, 0)
-	for c < nt {
-		port.CellsPush(cline, -1)
-		c += 1
-	}
-	for i < count {
-		port.CellsPush(sfirst, -1)
-		port.CellsPush(slast, -1)
-		var from int32 = lines.LnLineStart(out, i)
-		var to int32 = lines.LnVisibleLineEnd(text, out, i)
-		var k int32 = from
-		if from < 0 {
-			return 0
-		}
-		if to > nt {
-			return 0
-		}
-		for k < to {
-			if port.CellsAt(cline, k) >= 0 {
-				return 0
-			}
-			port.CellsSet(cline, k, i)
-			k += 1
-		}
-		i += 1
-	}
-	for g < ng {
-		var cl int32 = shape.ShClusterAt(buf, g)
-		if cl >= 0 {
-			if cl < nt {
-				var li int32 = port.CellsAt(cline, cl)
-				if li >= 0 {
-					if port.CellsAt(sfirst, li) < 0 {
-						port.CellsSet(sfirst, li, g)
-					}
-					port.CellsSet(slast, li, g+1)
-				}
-			}
-		}
-		g += 1
-	}
-	return 1
+	// `pa-line-slices` (D1103), which moved to `nome.para` so that
+	// `pa-place-atomics-v` asks it too (D1202).
+	return para.PaLineSlices(buf, text, out, count, cline, sfirst, slast)
 }
 
 func TpLineTable(out *port.Cells, owner *port.Cells, lmetrics *port.Cells, b int32, count int32, lbs *port.Cells, lheight *port.Cells, lbase *port.Cells, lbat *port.Cells, lbw *port.Cells, lbv *port.Cells) int32 {

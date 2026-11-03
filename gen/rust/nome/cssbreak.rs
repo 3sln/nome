@@ -158,10 +158,12 @@ pub fn cb_separator(cp: i32) -> i32 {
     }
     return ws_other_separator(cp);
 }
-pub fn cb_opportunity_ws(text: &mut crate::port::Cells, controls: &mut crate::port::Cells, i: i32, wrap_ws: i32) -> i32 {
+pub(crate) fn cb_opportunity_m(text: &mut crate::port::Cells, controls: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32, wrap_ws: i32) -> i32 {
+    // `memo` is `lb-prepare`'s table for `text` (D1202): one table serves
+    // every position whatever tailoring its controls name.
     let ws: i32 = crate::port::cells_at(controls, i * 3);
     let tailor: i32 = crate::port::cells_at(controls, (i * 3) + 1);
-    let answer: i32 = lb_break_between_t(tailor, text, i);
+    let answer: i32 = lb_break_at_t(tailor, text, memo, i);
     if answer == 2 {
         return answer;
     }
@@ -185,6 +187,11 @@ pub fn cb_opportunity_ws(text: &mut crate::port::Cells, controls: &mut crate::po
     }
     return answer;
 }
+pub fn cb_opportunity_ws(text: &mut crate::port::Cells, controls: &mut crate::port::Cells, i: i32, wrap_ws: i32) -> i32 {
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lb_prepare(text, memo);
+    return cb_opportunity_m(text, controls, memo, i, wrap_ws);
+}
 pub fn cb_opportunity(text: &mut crate::port::Cells, controls: &mut crate::port::Cells, i: i32) -> i32 {
     return cb_opportunity_ws(text, controls, i, crate::port::cells_at(controls, i * 3));
 }
@@ -200,6 +207,8 @@ pub fn cb_index_ws(text: &mut crate::port::Cells, controls: &mut crate::port::Ce
     let n: i32 = crate::port::cells_len(text);
     let mut i: i32 = 0;
     let mut boundary: i32 = 0;
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lb_prepare(text, memo);
     while i < n {
         let mut wrap_ws: i32 = crate::port::cells_at(controls, i * 3);
         let mut overflow: i32 = crate::port::cells_at(controls, (i * 3) + 2);
@@ -209,7 +218,7 @@ pub fn cb_index_ws(text: &mut crate::port::Cells, controls: &mut crate::port::Ce
                 boundary += 2;
             }
         }
-        crate::port::cells_set(lx, (n + 3) + i, cb_opportunity_ws(text, controls, i, wrap_ws));
+        crate::port::cells_set(lx, (n + 3) + i, cb_opportunity_m(text, controls, memo, i, wrap_ws));
         crate::port::cells_push(lx, crate::port::cells_at(controls, i * 3));
         if ws_wraps(wrap_ws) == 0 {
             overflow += ln_css_no_wrap();

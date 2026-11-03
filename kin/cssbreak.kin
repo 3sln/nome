@@ -9,7 +9,7 @@
             [nome.dom :refer [node-at nf-parent]]
             [nome.para :refer [pa-owner-el]]
             [nome.wspace :refer [ws-normal ws-pre-wrap ws-break-spaces ws-wraps ws-spacing ws-other-separator]]
-            [nome.linebreak :refer [lb-tailor lb-break-between-t lb-tailor-strict lb-anywhere]]
+            [nome.linebreak :refer [lb-tailor lb-break-at-t lb-prepare lb-tailor-strict lb-anywhere]]
             [nome.lines :refer [ln-css-marker ln-css-no-wrap]]
             [kin.lang :refer [defn return let set while if do comment and or + - * < > <= >= == !=]]))
 
@@ -105,10 +105,12 @@
   (if (== (ws-spacing cp) 1) (return 1))
   (return (ws-other-separator cp)))
 
-(defn ^:pub ^I32 cb-opportunity-ws [^Cells text ^Cells controls ^I32 i ^I32 wrap-ws]
+(defn ^I32 cb-opportunity-m [^Cells text ^Cells controls ^Cells memo ^I32 i ^I32 wrap-ws]
+  (comment "`memo` is `lb-prepare`'s table for `text` (D1202): one table serves")
+  (comment "every position whatever tailoring its controls name.")
   (let [^I32 ws (cells-at controls (* i 3))
         ^I32 tailor (cells-at controls (+ (* i 3) 1))
-        ^I32 answer (lb-break-between-t tailor text i)]
+        ^I32 answer (lb-break-at-t tailor text memo i)]
     (if (== answer 2) (return answer))
     (if (== (ws-wraps wrap-ws) 0) (return 0))
     (let [^I32 cp (cells-at text i) ^I32 next (cells-at text (+ i 1))]
@@ -122,6 +124,11 @@
       ;; a nowrap child; the interior of the child has no opportunities.
       (return answer))))
 
+(defn ^:pub ^I32 cb-opportunity-ws [^Cells text ^Cells controls ^I32 i ^I32 wrap-ws]
+  (let [^Cells memo (new-cells)]
+    (lb-prepare text memo)
+    (return (cb-opportunity-m text controls memo i wrap-ws))))
+
 (defn ^:pub ^I32 cb-opportunity [^Cells text ^Cells controls ^I32 i]
   (return (cb-opportunity-ws text controls i (cells-at controls (* i 3)))))
 
@@ -130,7 +137,8 @@
   (comment "the ordinary index and inline clone debts. No default-path suffix.")
   (if (== (cells-len controls) 0) (return 0))
   (if (== (cells-len lx) 0) (return 0))
-  (let [^I32 n (cells-len text) ^:mut ^I32 i 0 ^:mut ^I32 boundary 0]
+  (let [^I32 n (cells-len text) ^:mut ^I32 i 0 ^:mut ^I32 boundary 0 ^Cells memo (new-cells)]
+    (lb-prepare text memo)
     (while (< i n)
       (let [^:mut ^I32 wrap-ws (cells-at controls (* i 3))
             ^:mut ^I32 overflow (cells-at controls (+ (* i 3) 2))]
@@ -138,7 +146,7 @@
           (if (== (cells-at boundaries boundary) i)
             (do (set wrap-ws (cells-at boundaries (+ boundary 1)))
                 (set boundary (+ boundary 2)))))
-        (cells-set lx (+ (+ n 3) i) (cb-opportunity-ws text controls i wrap-ws))
+        (cells-set lx (+ (+ n 3) i) (cb-opportunity-m text controls memo i wrap-ws))
         (cells-push lx (cells-at controls (* i 3)))
         (if (== (ws-wraps wrap-ws) 0) (set overflow (+ overflow (ln-css-no-wrap))))
         (cells-push lx overflow)

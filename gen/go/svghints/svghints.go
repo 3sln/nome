@@ -61,31 +61,156 @@ func shName(out *port.Cells, word int32) int32 {
 	return 0
 }
 
+func shKeyHash(word int32, value []byte) int32 {
+	var h int32 = ((word * 31) + port.BlobLen(value)) % 1048573
+	var i int32 = 0
+	for i < port.BlobLen(value) {
+		h = ((h * 31) + port.BlobU8(value, i)) % 1048573
+		i += 1
+	}
+	return h
+}
+
+func shSame(pool *port.Cells, at int32, word int32, value []byte) int32 {
+	// Does the entry stored at `at` (word, length, bytes) equal this pair?
+	if port.CellsAt(pool, at) != word {
+		return 0
+	}
+	if port.CellsAt(pool, at+1) != port.BlobLen(value) {
+		return 0
+	}
+	var i int32 = 0
+	for i < port.BlobLen(value) {
+		if port.CellsAt(pool, (at+3)+i) != port.BlobU8(value, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func shSlot(table *port.Cells, pool *port.Cells, word int32, value []byte) int32 {
+	// The table slot holding this pair, or the empty one it would take.
+	var size int32 = port.CellsLen(table)
+	var at int32 = shKeyHash(word, value) % size
+	for port.CellsAt(table, at) >= 0 {
+		if shSame(pool, port.CellsAt(table, at), word, value) == 1 {
+			return at
+		}
+		at = (at + 1) % size
+	}
+	return at
+}
+
+func shNote(table *port.Cells, pool *port.Cells, word int32, value []byte, n int32) int32 {
+	// Record that occurrence `n` is the latest of this pair.
+	var slot int32 = shSlot(table, pool, word, value)
+	if port.CellsAt(table, slot) >= 0 {
+		port.CellsSet(pool, port.CellsAt(table, slot)+2, n)
+		return 0
+	}
+	port.CellsSet(table, slot, port.CellsLen(pool))
+	port.CellsPush(pool, word)
+	port.CellsPush(pool, port.BlobLen(value))
+	port.CellsPush(pool, n)
+	var i int32 = 0
+	for i < port.BlobLen(value) {
+		port.CellsPush(pool, port.BlobU8(value, i))
+		i += 1
+	}
+	return 1
+}
+
+func shWant(table *port.Cells, pool *port.Cells, word int32, value []byte, n int32) int32 {
+	var slot int32 = shSlot(table, pool, word, value)
+	if port.CellsAt(table, slot) < 0 {
+		return 0
+	}
+	if port.CellsAt(pool, port.CellsAt(table, slot)+2) == n {
+		return 1
+	}
+	return 0
+}
+
+func shHintWord(p int32) int32 {
+	var word int32 = svgdata.SnMarker()
+	if p >= 0 {
+		word = svgstyle.SsProp(p)
+	}
+	if p == 41 {
+		word = svgdata.SnWhiteSpace()
+	}
+	if p == 50 {
+		word = svgdata.SnMask()
+	}
+	return word
+}
+
+func shHintAt(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, p int32, value *port.Bytes) int32 {
+	// 1 when element `el` carries hint `p` with a value the property
+	// decoder accepts, its bytes in `value`.
+	var decodedProp int32 = p
+	if p < 0 {
+		decodedProp = 45
+	}
+	if svgdata.SdAttr(nodes, attrs, text, el, shHintWord(p), 0, value) == 1 {
+		if svgstyle.SsDecode(port.BytesBlob(value), decodedProp, 0, port.NewCells()) != vectorpath.VpError() {
+			return 1
+		}
+	}
+	return 0
+}
+
 func ShSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.Cells) int32 {
 	var el int32 = 0
 	var count int32 = 0
 	var header int32 = 0
+	var n int32 = 0
+	var table *port.Cells = port.NewCells()
+	var pool *port.Cells = port.NewCells()
+	var hints int32 = 0
+	for el < dom.NodeCount(nodes) {
+		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
+			var q int32 = -1
+			for q < svgstyle.SsStride() {
+				if shHintAt(nodes, attrs, text, el, q, port.NewBytes()) == 1 {
+					hints += 1
+				}
+				q += 1
+			}
+		}
+		el += 1
+	}
+	var t int32 = 0
+	for t < ((hints * 2) + 1) {
+		port.CellsPush(table, -1)
+		t += 1
+	}
+	el = 0
+	for el < dom.NodeCount(nodes) {
+		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
+			var r int32 = -1
+			for r < svgstyle.SsStride() {
+				var found *port.Bytes = port.NewBytes()
+				if shHintAt(nodes, attrs, text, el, r, found) == 1 {
+					shNote(table, pool, shHintWord(r), port.BytesBlob(found), n)
+					n += 1
+				}
+				r += 1
+			}
+		}
+		el += 1
+	}
+	el = 0
+	n = 0
 	for el < dom.NodeCount(nodes) {
 		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
 			var p int32 = -1
 			for p < svgstyle.SsStride() {
-				var word int32 = svgdata.SnMarker()
+				var word int32 = shHintWord(p)
 				var value *port.Bytes = port.NewBytes()
-				var decodedProp int32 = p
-				if p >= 0 {
-					word = svgstyle.SsProp(p)
-				} else {
-					decodedProp = 45
-				}
-				if p == 41 {
-					word = svgdata.SnWhiteSpace()
-				}
-				if p == 50 {
-					word = svgdata.SnMask()
-				}
-				var found int32 = svgdata.SdAttr(nodes, attrs, text, el, word, 0, value)
-				if found == 1 {
-					if svgstyle.SsDecode(port.BytesBlob(value), decodedProp, 0, port.NewCells()) != vectorpath.VpError() {
+				if shHintAt(nodes, attrs, text, el, p, value) == 1 {
+					if shWant(table, pool, word, port.BytesBlob(value), n) == 1 {
 						if header == 0 {
 							shFrag(out, 0)
 							header = 1
@@ -119,6 +244,7 @@ func ShSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 						shFrag(out, 5)
 						count += 1
 					}
+					n += 1
 				}
 				p += 1
 			}

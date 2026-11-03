@@ -602,35 +602,24 @@ func gtSizeNow(sizes *port.Cells, i int32, phase int32) int32 {
 	return top
 }
 
-func gtBit(mask int32, i int32) int32 {
-	var bit int32 = 1
-	var k int32 = 0
-	for k < i {
-		bit *= 2
-		k += 1
+func gtBit(grow *port.Cells, i int32) int32 {
+	if i >= port.CellsLen(grow) {
+		return 0
 	}
-	if (mask / bit) >= 1 {
-		if ((mask / bit) - (((mask / bit) / 2) * 2)) == 1 {
-			return 1
-		}
+	return port.CellsAt(grow, i)
+}
+
+func gtGrowClear(grow *port.Cells, n int32) int32 {
+	port.CellsDrop(grow, 0)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(grow, 0)
+		i += 1
 	}
 	return 0
 }
 
-func gtSetBit(mask int32, i int32) int32 {
-	var bit int32 = 1
-	var k int32 = 0
-	for k < i {
-		bit *= 2
-		k += 1
-	}
-	if gtBit(mask, i) == 1 {
-		return mask
-	}
-	return mask + bit
-}
-
-func gtCeiling(tracks *port.Cells, sizes *port.Cells, i int32, phase int32, growable int32) int32 {
+func gtCeiling(tracks *port.Cells, sizes *port.Cells, i int32, phase int32, growable *port.Cells) int32 {
 	// The limit a track freezes at while space is distributed UP TO
 	// LIMITS.
 	//
@@ -682,7 +671,7 @@ func gtCeiling(tracks *port.Cells, sizes *port.Cells, i int32, phase int32, grow
 	return limit
 }
 
-func gtTop(tracks *port.Cells, sizes *port.Cells, i int32, phase int32, growable int32, capped int32) int32 {
+func gtTop(tracks *port.Cells, sizes *port.Cells, i int32, phase int32, growable *port.Cells, capped int32) int32 {
 	// The limit a track freezes at in WHICHEVER round is running.
 	// `DISTRIBUTE SPACE BEYOND LIMITS` has no limit -- that is the
 	// whole of it -- but a `fit-content()` track keeps one (D724),
@@ -799,7 +788,7 @@ func gtScratchRoom(scratch *port.Cells, n int32) int32 {
 	return 0
 }
 
-func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first int32, span int32, phase int32, growable int32, want int32, fallback int32, space int32, capped int32, flexy int32) int32 {
+func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first int32, span int32, phase int32, growable *port.Cells, want int32, fallback int32, space int32, capped int32, flexy int32) int32 {
 	// `DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A
 	// TRACK'S ITEM-INCURRED INCREASE AS ITS AFFECTED SIZE +
 	// ITEM-INCURRED INCREASE REACHES ITS LIMIT (AND CONTINUING TO
@@ -900,7 +889,7 @@ func gtFlexTotal(tracks *port.Cells, first int32, span int32) int32 {
 	return sum
 }
 
-func gtHandFlex(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first int32, span int32, phase int32, growable int32, want int32, fallback int32, space int32, capped int32, whole int32) int32 {
+func gtHandFlex(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first int32, span int32, phase int32, growable *port.Cells, want int32, fallback int32, space int32, capped int32, whole int32) int32 {
 	// §12.5.1's distribution with the flexible step's share rule in
 	// place of `equally`:
 	//
@@ -1063,7 +1052,7 @@ func gtCrossesFlex(tracks *port.Cells, first int32, span int32) int32 {
 	return 0
 }
 
-func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells, k int32, phase int32, growable int32, n int32, flexy int32) int32 {
+func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells, k int32, phase int32, growable *port.Cells, n int32, flexy int32) int32 {
 	// §12.5.1 for one item: find the space, distribute it up to the
 	// limits of the affected tracks, then into the non-affected
 	// tracks the item also spans, then beyond limits -- and fold the
@@ -1133,7 +1122,7 @@ func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch
 	return 0
 }
 
-func gtApply(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, n int32, phase int32, flexy int32) int32 {
+func gtApply(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, n int32, phase int32, flexy int32, born *port.Cells) int32 {
 	// `UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED
 	// INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH
 	// LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED
@@ -1148,7 +1137,7 @@ func gtApply(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, n int32
 	// it -- phase 3 there `sets the growth limit of track 2 to 20`
 	// purely by this clause, the two limits already summing to what
 	// the item asked for.
-	var born int32 = 0
+	gtGrowClear(born, n)
 	var i int32 = 0
 	for i < n {
 		var add int32 = gtPlanned(scratch, i)
@@ -1163,7 +1152,7 @@ func gtApply(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, n int32
 				if top == GtInfinite() {
 					var floor int32 = GtBase(sizes, i)
 					port.CellsSet(sizes, (i*2)+1, floor+add)
-					born = gtSetBit(born, i)
+					port.CellsSet(born, i, 1)
 				} else {
 					port.CellsSet(sizes, (i*2)+1, top+add)
 				}
@@ -1171,7 +1160,7 @@ func gtApply(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, n int32
 		}
 		i += 1
 	}
-	return born
+	return 0
 }
 
 func gtRaiseLimits(tracks *port.Cells, sizes *port.Cells, n int32) int32 {
@@ -1212,7 +1201,8 @@ func GtSpanning(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratc
 	gtScratchRoom(scratch, n)
 	for span <= n {
 		var phase int32 = 0
-		var growable int32 = 0
+		var growable *port.Cells = port.NewCells()
+		gtGrowClear(growable, n)
 		for phase <= 4 {
 			if phase == 3 {
 				gtRaiseLimits(tracks, sizes, n)
@@ -1227,7 +1217,7 @@ func GtSpanning(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratc
 				}
 				k += 1
 			}
-			var born int32 = gtApply(tracks, sizes, scratch, n, phase, 0)
+			gtApply(tracks, sizes, scratch, n, phase, 0, growable)
 			// `MARK ANY TRACKS WHOSE GROWTH LIMIT CHANGED
 			// FROM INFINITE TO FINITE IN THIS STEP AS
 			// INFINITELY GROWABLE FOR THE NEXT STEP` -- for
@@ -1248,7 +1238,6 @@ func GtSpanning(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratc
 			// because `for the next step` is what the
 			// specification says and the reader should not
 			// have to reconstruct the lifetime to be sure.
-			growable = born
 			phase += 1
 		}
 		span += 1
@@ -1277,8 +1266,9 @@ func GtSpanningFlex(tracks *port.Cells, items *port.Cells, sizes *port.Cells, sc
 	var n int32 = GtCount(tracks)
 	var m int32 = GtItemCount(items)
 	var phase int32 = 0
-	var growable int32 = 0
+	var growable *port.Cells = port.NewCells()
 	gtScratchRoom(scratch, n)
+	gtGrowClear(growable, n)
 	for phase <= 4 {
 		if phase == 3 {
 			gtRaiseLimits(tracks, sizes, n)
@@ -1291,8 +1281,7 @@ func GtSpanningFlex(tracks *port.Cells, items *port.Cells, sizes *port.Cells, sc
 			}
 			k += 1
 		}
-		var born int32 = gtApply(tracks, sizes, scratch, n, phase, 1)
-		growable = born
+		gtApply(tracks, sizes, scratch, n, phase, 1, growable)
 		phase += 1
 	}
 	return 0

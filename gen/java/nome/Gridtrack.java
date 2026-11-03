@@ -558,33 +558,22 @@ public final class Gridtrack {
         }
         return top;
     }
-    public static int gtBit(int mask, int i) {
-        int bit = 1;
-        int k = 0;
-        while (k < i) {
-            bit *= 2;
-            k += 1;
+    public static int gtBit(nome.Port.Cells grow, int i) {
+        if (i >= nome.Port.cellsLen(grow)) {
+            return 0;
         }
-        if ((mask / bit) >= 1) {
-            if (((mask / bit) - (((mask / bit) / 2) * 2)) == 1) {
-                return 1;
-            }
+        return nome.Port.cellsAt(grow, i);
+    }
+    public static int gtGrowClear(nome.Port.Cells grow, int n) {
+        nome.Port.cellsDrop(grow, 0);
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(grow, 0);
+            i += 1;
         }
         return 0;
     }
-    public static int gtSetBit(int mask, int i) {
-        int bit = 1;
-        int k = 0;
-        while (k < i) {
-            bit *= 2;
-            k += 1;
-        }
-        if (gtBit(mask, i) == 1) {
-            return mask;
-        }
-        return mask + bit;
-    }
-    public static int gtCeiling(nome.Port.Cells tracks, nome.Port.Cells sizes, int i, int phase, int growable) {
+    public static int gtCeiling(nome.Port.Cells tracks, nome.Port.Cells sizes, int i, int phase, nome.Port.Cells growable) {
         // The limit a track freezes at while space is distributed UP TO
         // LIMITS.
         // 
@@ -635,7 +624,7 @@ public final class Gridtrack {
         }
         return limit;
     }
-    public static int gtTop(nome.Port.Cells tracks, nome.Port.Cells sizes, int i, int phase, int growable, int capped) {
+    public static int gtTop(nome.Port.Cells tracks, nome.Port.Cells sizes, int i, int phase, nome.Port.Cells growable, int capped) {
         // The limit a track freezes at in WHICHEVER round is running.
         // `DISTRIBUTE SPACE BEYOND LIMITS` has no limit -- that is the
         // whole of it -- but a `fit-content()` track keeps one (D724),
@@ -744,7 +733,7 @@ public final class Gridtrack {
         }
         return 0;
     }
-    public static int gtHandOut(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int first, int span, int phase, int growable, int want, int fallback, int space, int capped, int flexy) {
+    public static int gtHandOut(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int first, int span, int phase, nome.Port.Cells growable, int want, int fallback, int space, int capped, int flexy) {
         // `DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A
         // TRACK'S ITEM-INCURRED INCREASE AS ITS AFFECTED SIZE +
         // ITEM-INCURRED INCREASE REACHES ITS LIMIT (AND CONTINUING TO
@@ -842,7 +831,7 @@ public final class Gridtrack {
         }
         return sum;
     }
-    public static int gtHandFlex(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int first, int span, int phase, int growable, int want, int fallback, int space, int capped, int whole) {
+    public static int gtHandFlex(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int first, int span, int phase, nome.Port.Cells growable, int want, int fallback, int space, int capped, int whole) {
         // §12.5.1's distribution with the flexible step's share rule in
         // place of `equally`:
         // 
@@ -1000,7 +989,7 @@ public final class Gridtrack {
         }
         return 0;
     }
-    public static int gtOneItem(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes, nome.Port.Cells scratch, int k, int phase, int growable, int n, int flexy) {
+    public static int gtOneItem(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes, nome.Port.Cells scratch, int k, int phase, nome.Port.Cells growable, int n, int flexy) {
         // §12.5.1 for one item: find the space, distribute it up to the
         // limits of the affected tracks, then into the non-affected
         // tracks the item also spans, then beyond limits -- and fold the
@@ -1069,7 +1058,7 @@ public final class Gridtrack {
         }
         return 0;
     }
-    public static int gtApply(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int n, int phase, int flexy) {
+    public static int gtApply(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int n, int phase, int flexy, nome.Port.Cells born) {
         // `UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED
         // INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH
         // LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED
@@ -1084,7 +1073,7 @@ public final class Gridtrack {
         // it -- phase 3 there `sets the growth limit of track 2 to 20`
         // purely by this clause, the two limits already summing to what
         // the item asked for.
-        int born = 0;
+        gtGrowClear(born, n);
         int i = 0;
         while (i < n) {
             int add = gtPlanned(scratch, i);
@@ -1099,7 +1088,7 @@ public final class Gridtrack {
                     if (top == gtInfinite()) {
                         int floor = gtBase(sizes, i);
                         nome.Port.cellsSet(sizes, (i * 2) + 1, floor + add);
-                        born = gtSetBit(born, i);
+                        nome.Port.cellsSet(born, i, 1);
                     } else {
                         nome.Port.cellsSet(sizes, (i * 2) + 1, top + add);
                     }
@@ -1107,7 +1096,7 @@ public final class Gridtrack {
             }
             i += 1;
         }
-        return born;
+        return 0;
     }
     public static int gtRaiseLimits(nome.Port.Cells tracks, nome.Port.Cells sizes, int n) {
         // `IF AT THIS POINT ANY TRACK'S GROWTH LIMIT IS NOW LESS THAN
@@ -1146,7 +1135,8 @@ public final class Gridtrack {
         gtScratchRoom(scratch, n);
         while (span <= n) {
             int phase = 0;
-            int growable = 0;
+            nome.Port.Cells growable = nome.Port.newCells();
+            gtGrowClear(growable, n);
             while (phase <= 4) {
                 if (phase == 3) {
                     gtRaiseLimits(tracks, sizes, n);
@@ -1161,7 +1151,7 @@ public final class Gridtrack {
                     }
                     k += 1;
                 }
-                int born = gtApply(tracks, sizes, scratch, n, phase, 0);
+                gtApply(tracks, sizes, scratch, n, phase, 0, growable);
                 // `MARK ANY TRACKS WHOSE GROWTH LIMIT CHANGED
                 // FROM INFINITE TO FINITE IN THIS STEP AS
                 // INFINITELY GROWABLE FOR THE NEXT STEP` -- for
@@ -1182,7 +1172,6 @@ public final class Gridtrack {
                 // because `for the next step` is what the
                 // specification says and the reader should not
                 // have to reconstruct the lifetime to be sure.
-                growable = born;
                 phase += 1;
             }
             span += 1;
@@ -1210,8 +1199,9 @@ public final class Gridtrack {
         int n = gtCount(tracks);
         int m = gtItemCount(items);
         int phase = 0;
-        int growable = 0;
+        nome.Port.Cells growable = nome.Port.newCells();
         gtScratchRoom(scratch, n);
+        gtGrowClear(growable, n);
         while (phase <= 4) {
             if (phase == 3) {
                 gtRaiseLimits(tracks, sizes, n);
@@ -1224,8 +1214,7 @@ public final class Gridtrack {
                 }
                 k += 1;
             }
-            int born = gtApply(tracks, sizes, scratch, n, phase, 1);
-            growable = born;
+            gtApply(tracks, sizes, scratch, n, phase, 1, growable);
             phase += 1;
         }
         return 0;

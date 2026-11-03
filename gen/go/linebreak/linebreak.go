@@ -486,7 +486,97 @@ func lbNoBase(c int32) int32 {
 	return 0
 }
 
-func lbAtRawT(tailor int32, text *port.Cells, i int32) int32 {
+func lbMemoStride() int32 {
+	return 6
+}
+
+func lbMemo(memo *port.Cells, i int32, k int32) int32 {
+	return port.CellsAt(memo, (i*lbMemoStride())+k)
+}
+
+func LbPrepare(text *port.Cells, memo *port.Cells) int32 {
+	// The table every reader below takes, for `text` under any tailoring.
+	port.CellsDrop(memo, 0)
+	var n int32 = port.CellsLen(text)
+	var i int32 = 0
+	for i < n {
+		var raw int32 = LbClass(port.CellsAt(text, i))
+		var base int32 = -1
+		var at int32 = raw
+		var back int32 = -1
+		var sksp int32 = i
+		var sksyis int32 = i
+		var rirun int32 = 0
+		if lbMarkish(raw) == 1 {
+			if i > 0 {
+				var prev int32 = lbMemo(memo, i-1, 0)
+				if lbMarkish(prev) == 1 {
+					base = lbMemo(memo, i-1, 1)
+				} else if lbNoBase(prev) == 0 {
+					base = i - 1
+				}
+			}
+		}
+		if lbMarkish(raw) == 1 {
+			if base < 0 {
+				at = LbAl()
+			} else {
+				at = lbMemo(memo, base, 0)
+			}
+		}
+		if i > 0 {
+			var pb int32 = lbMemo(memo, i-1, 1)
+			if pb >= 0 {
+				back = pb
+			} else {
+				back = i - 1
+			}
+		}
+		if at == LbSp() {
+			if back < 0 {
+				sksp = back
+			} else {
+				sksp = lbMemo(memo, back, 2)
+			}
+		}
+		if (at == LbSy()) || (at == LbIs()) {
+			if back < 0 {
+				sksyis = back
+			} else {
+				sksyis = lbMemo(memo, back, 3)
+			}
+		}
+		if at == LbRi() {
+			if back < 0 {
+				rirun = 1
+			} else {
+				rirun = 1 + lbMemo(memo, back, 4)
+			}
+		}
+		port.CellsPush(memo, raw)
+		port.CellsPush(memo, base)
+		port.CellsPush(memo, sksp)
+		port.CellsPush(memo, sksyis)
+		port.CellsPush(memo, rirun)
+		port.CellsPush(memo, i)
+		i += 1
+	}
+	i = n - 1
+	for i >= 0 {
+		if lbMarkish(lbMemo(memo, i, 0)) == 1 {
+			if (i + 1) < n {
+				var nextEnd int32 = lbMemo(memo, i+1, 5)
+				port.CellsSet(memo, (i*lbMemoStride())+5, nextEnd)
+			} else {
+				port.CellsSet(memo, (i*lbMemoStride())+5, n)
+			}
+		}
+		i -= 1
+	}
+	return 0
+}
+
+func lbAtRawM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// The resolved class at an index, or XX outside the text.
 	if i < 0 {
 		return LbXx()
@@ -497,56 +587,59 @@ func lbAtRawT(tailor int32, text *port.Cells, i int32) int32 {
 	return LbClassT(port.CellsAt(text, i), tailor)
 }
 
-func LbBaseIndexT(tailor int32, text *port.Cells, i int32) int32 {
+func lbBaseIndexM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// The index of the character index `i` attaches to under LB9, or -1
 	// when it attaches to nothing -- because it is not a mark, because
 	// it starts the text, or because what precedes it is in LB9's
 	// exclusion list.
-	if lbMarkish(lbAtRawT(tailor, text, i)) == 0 {
+	if i < 0 {
 		return -1
 	}
-	var j int32 = i - 1
-	var going int32 = 1
-	var answer int32 = -1
-	for going == 1 {
-		if j < 0 {
-			going = 0
-		} else {
-			var c int32 = lbAtRawT(tailor, text, j)
-			if lbMarkish(c) == 1 {
-				j -= 1
-			} else {
-				if lbNoBase(c) == 0 {
-					answer = j
-				}
-				going = 0
-			}
-		}
+	if i >= port.CellsLen(text) {
+		return -1
 	}
-	return answer
+	return lbMemo(memo, i, 1)
 }
 
-func LbAttachedT(tailor int32, text *port.Cells, i int32) int32 {
+func lbAttachedM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// 1 when LB9 makes index `i` invisible to the later rules.
-	if LbBaseIndexT(tailor, text, i) >= 0 {
+	if lbBaseIndexM(tailor, text, memo, i) >= 0 {
 		return 1
 	}
 	return 0
 }
 
-func LbAtT(tailor int32, text *port.Cells, i int32) int32 {
+func lbAtM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// The class index `i` presents to LB11 and after: its base's class
 	// if LB9 attached it, AL if it is an unattached mark (LB10), and
 	// its own otherwise.
-	var c int32 = lbAtRawT(tailor, text, i)
+	var c int32 = lbAtRawM(tailor, text, memo, i)
 	if lbMarkish(c) == 0 {
 		return c
 	}
-	var b int32 = LbBaseIndexT(tailor, text, i)
+	var b int32 = lbBaseIndexM(tailor, text, memo, i)
 	if b < 0 {
 		return LbAl()
 	}
-	return lbAtRawT(tailor, text, b)
+	return lbAtRawM(tailor, text, memo, b)
+}
+
+func LbAtT(tailor int32, text *port.Cells, i int32) int32 {
+	var memo *port.Cells = port.NewCells()
+	LbPrepare(text, memo)
+	return lbAtM(tailor, text, memo, i)
+}
+
+func LbAttachedT(tailor int32, text *port.Cells, i int32) int32 {
+	var memo *port.Cells = port.NewCells()
+	LbPrepare(text, memo)
+	return lbAttachedM(tailor, text, memo, i)
+}
+
+func LbBaseIndexT(tailor int32, text *port.Cells, i int32) int32 {
+	var memo *port.Cells = port.NewCells()
+	LbPrepare(text, memo)
+	return lbBaseIndexM(tailor, text, memo, i)
 }
 
 func LbAt(text *port.Cells, i int32) int32 {
@@ -561,7 +654,7 @@ func LbBaseIndex(text *port.Cells, i int32) int32 {
 	return LbBaseIndexT(0, text, i)
 }
 
-func lbCpAtT(tailor int32, text *port.Cells, i int32) int32 {
+func lbCpAtM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// The code point a position presents, following LB9 to the base --
 	// LB28a's `[◌]` is a code point rather than a class.
 	if i < 0 {
@@ -570,118 +663,89 @@ func lbCpAtT(tailor int32, text *port.Cells, i int32) int32 {
 	if i >= port.CellsLen(text) {
 		return -1
 	}
-	var b int32 = LbBaseIndexT(tailor, text, i)
+	var b int32 = lbBaseIndexM(tailor, text, memo, i)
 	if b < 0 {
 		return port.CellsAt(text, i)
 	}
 	return port.CellsAt(text, b)
 }
 
-func lbUnitT(tailor int32, text *port.Cells, i int32) int32 {
+func lbUnitM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// The index that OWNS position `i` after LB9 -- itself, or the base
 	// it attached to. Every backward scan starts here rather than at
 	// `i`, because the marks and their base are one unit and a scan
 	// that started inside it would find the base as its own predecessor.
-	var b int32 = LbBaseIndexT(tailor, text, i)
+	var b int32 = lbBaseIndexM(tailor, text, memo, i)
 	if b < 0 {
 		return i
 	}
 	return b
 }
 
-func lbBackT(tailor int32, text *port.Cells, i int32) int32 {
+func lbBackM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// The previous index the later rules can see, skipping what LB9
-	// attached, or -1.
-	var j int32 = i - 1
-	var going int32 = 1
-	var answer int32 = -1
-	for going == 1 {
-		if j < 0 {
-			going = 0
-		} else if LbAttachedT(tailor, text, j) == 1 {
-			j -= 1
-		} else {
-			answer = j
-			going = 0
-		}
+	// attached: the run of attached marks before `i` shares one base,
+	// and the base itself is never attached, so it is the answer; an
+	// unattached position before `i` is its own.
+	if (i - 1) < 0 {
+		return -1
 	}
-	return answer
+	var b int32 = lbBaseIndexM(tailor, text, memo, i-1)
+	if b >= 0 {
+		return b
+	}
+	return i - 1
 }
 
-func lbFwdT(tailor int32, text *port.Cells, i int32) int32 {
-	// And the next one, or -1 at the end of the text.
+func lbFwdM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
+	// The next index the later rules can see: a run of attached marks
+	// is attached as a whole, so it is skipped to where it ends.
 	var n int32 = port.CellsLen(text)
 	var j int32 = i + 1
-	var going int32 = 1
-	var answer int32 = -1
-	for going == 1 {
-		if j >= n {
-			going = 0
-		} else if LbAttachedT(tailor, text, j) == 1 {
-			j += 1
-		} else {
-			answer = j
-			going = 0
-		}
+	if j >= n {
+		return -1
 	}
-	return answer
+	if j < 0 {
+		return j
+	}
+	if lbAttachedM(tailor, text, memo, j) == 0 {
+		return j
+	}
+	var e int32 = lbMemo(memo, j, 5)
+	if e >= n {
+		return -1
+	}
+	return e
 }
 
-func lbSkipSpT(tailor int32, text *port.Cells, i int32) int32 {
-	// Back over a run of spaces, answering the first index that is not
-	// one, or -1.
-	var j int32 = i
-	var going int32 = 1
-	for going == 1 {
-		if j < 0 {
-			going = 0
-		} else if LbAtT(tailor, text, j) == LbSp() {
-			j = lbBackT(tailor, text, j)
-		} else {
-			going = 0
-		}
+func lbSkipSpM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
+	if i < 0 {
+		return i
 	}
-	return j
+	if i >= port.CellsLen(text) {
+		return i
+	}
+	return lbMemo(memo, i, 2)
 }
 
-func lbSkipSyisT(tailor int32, text *port.Cells, i int32) int32 {
-	// Back over LB25's `(SY | IS)*`.
-	var j int32 = i
-	var going int32 = 1
-	for going == 1 {
-		if j < 0 {
-			going = 0
-		} else {
-			var c int32 = LbAtT(tailor, text, j)
-			if c == LbSy() {
-				j = lbBackT(tailor, text, j)
-			} else if c == LbIs() {
-				j = lbBackT(tailor, text, j)
-			} else {
-				going = 0
-			}
-		}
+func lbSkipSyisM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
+	if i < 0 {
+		return i
 	}
-	return j
+	if i >= port.CellsLen(text) {
+		return i
+	}
+	return lbMemo(memo, i, 3)
 }
 
-func lbRiRunT(tailor int32, text *port.Cells, at int32) int32 {
-	// How many regional indicators run backwards from `at`. LB30a
-	// pairs them, so an odd run joins and an even one breaks.
-	var j int32 = at
-	var n int32 = 0
-	var going int32 = 1
-	for going == 1 {
-		if j < 0 {
-			going = 0
-		} else if LbAtT(tailor, text, j) == LbRi() {
-			n += 1
-			j = lbBackT(tailor, text, j)
-		} else {
-			going = 0
-		}
+func lbRiRunM(tailor int32, text *port.Cells, memo *port.Cells, at int32) int32 {
+	if at < 0 {
+		return 0
 	}
-	return n
+	if at >= port.CellsLen(text) {
+		return 0
+	}
+	return lbMemo(memo, at, 4)
 }
 
 func lbOdd(n int32) int32 {
@@ -772,7 +836,7 @@ func lbPrpo(c int32) int32 {
 	return 0
 }
 
-func lbEastAsianT(tailor int32, text *port.Cells, i int32) int32 {
+func lbEastAsianM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// LB19a and LB30's `$EastAsian`: East_Asian_Width W, F or H. An
 	// index outside the text is not East Asian.
 	if i < 0 {
@@ -781,26 +845,26 @@ func lbEastAsianT(tailor int32, text *port.Cells, i int32) int32 {
 	if i >= port.CellsLen(text) {
 		return 0
 	}
-	return lbHasFlag(LbFlags(lbCpAtT(tailor, text, i)), 16)
+	return lbHasFlag(LbFlags(lbCpAtM(tailor, text, memo, i)), 16)
 }
 
-func lbQuotePiT(tailor int32, text *port.Cells, i int32) int32 {
+func lbQuotePiM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// LB15a's `[\p{Pi} & QU]` -- an unresolved INITIAL quotation mark.
-	if LbAtT(tailor, text, i) != LbQu() {
+	if lbAtM(tailor, text, memo, i) != LbQu() {
 		return 0
 	}
-	return lbHasFlag(LbFlags(lbCpAtT(tailor, text, i)), 2)
+	return lbHasFlag(LbFlags(lbCpAtM(tailor, text, memo, i)), 2)
 }
 
-func lbQuotePfT(tailor int32, text *port.Cells, i int32) int32 {
+func lbQuotePfM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// LB15b's `[\p{Pf} & QU]`, the final one.
-	if LbAtT(tailor, text, i) != LbQu() {
+	if lbAtM(tailor, text, memo, i) != LbQu() {
 		return 0
 	}
-	return lbHasFlag(LbFlags(lbCpAtT(tailor, text, i)), 4)
+	return lbHasFlag(LbFlags(lbCpAtM(tailor, text, memo, i)), 4)
 }
 
-func lbAkishT(tailor int32, text *port.Cells, i int32) int32 {
+func lbAkishM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// LB28a's `(AK | [◌] | AS)` -- the orthographic syllable of a
 	// Brahmic script, where the dotted circle stands in for a missing
 	// consonant and is therefore named as a CODE POINT rather than a
@@ -808,28 +872,28 @@ func lbAkishT(tailor int32, text *port.Cells, i int32) int32 {
 	if i < 0 {
 		return 0
 	}
-	var c int32 = LbAtT(tailor, text, i)
+	var c int32 = lbAtM(tailor, text, memo, i)
 	if c == LbAk() {
 		return 1
 	}
 	if c == LbAs() {
 		return 1
 	}
-	if lbCpAtT(tailor, text, i) == LbDottedCircle() {
+	if lbCpAtM(tailor, text, memo, i) == LbDottedCircle() {
 		return 1
 	}
 	return 0
 }
 
-func lbAkOrCircleT(tailor int32, text *port.Cells, i int32) int32 {
+func lbAkOrCircleM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 	// And `(AK | [◌])` without AS, which two of LB28a's four want.
 	if i < 0 {
 		return 0
 	}
-	if LbAtT(tailor, text, i) == LbAk() {
+	if lbAtM(tailor, text, memo, i) == LbAk() {
 		return 1
 	}
-	if lbCpAtT(tailor, text, i) == LbDottedCircle() {
+	if lbCpAtM(tailor, text, memo, i) == LbDottedCircle() {
 		return 1
 	}
 	return 0
@@ -946,7 +1010,7 @@ func lb20aLeader(c int32) int32 {
 	return 0
 }
 
-func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
+func lbRulesM(tailor int32, text *port.Cells, memo *port.Cells, at int32) int32 {
 	// Is there a break opportunity between `at` and `at + 1`, and is it
 	// mandatory? UAX #14's rules IN ORDER, first match winning --
 	// 0 for no break, 1 for an opportunity, 2 for a hard break.
@@ -960,8 +1024,8 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 	if (at + 1) >= n {
 		return LbMandatory()
 	}
-	var ra int32 = lbAtRawT(tailor, text, at)
-	var rb int32 = lbAtRawT(tailor, text, at+1)
+	var ra int32 = lbAtRawM(tailor, text, memo, at)
+	var rb int32 = lbAtRawM(tailor, text, memo, at+1)
 	if ra == LbBk() {
 		return LbMandatory()
 	}
@@ -986,9 +1050,9 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 	if rb == LbZw() {
 		return LbNoBreak()
 	}
-	var zj int32 = lbSkipSpT(tailor, text, at)
+	var zj int32 = lbSkipSpM(tailor, text, memo, at)
 	if zj >= 0 {
-		if LbAtT(tailor, text, zj) == LbZw() {
+		if lbAtM(tailor, text, memo, zj) == LbZw() {
 			return LbOpportunity()
 		}
 	}
@@ -1000,11 +1064,11 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 			return LbNoBreak()
 		}
 	}
-	var ua int32 = lbUnitT(tailor, text, at)
-	var a int32 = LbAtT(tailor, text, at)
-	var b int32 = LbAtT(tailor, text, at+1)
-	var pa int32 = lbBackT(tailor, text, ua)
-	var fb int32 = lbFwdT(tailor, text, at+1)
+	var ua int32 = lbUnitM(tailor, text, memo, at)
+	var a int32 = lbAtM(tailor, text, memo, at)
+	var b int32 = lbAtM(tailor, text, memo, at+1)
+	var pa int32 = lbBackM(tailor, text, memo, ua)
+	var fb int32 = lbFwdM(tailor, text, memo, at+1)
 	if b == LbWj() {
 		return LbNoBreak()
 	}
@@ -1033,36 +1097,36 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 	if b == LbSy() {
 		return LbNoBreak()
 	}
-	var oj int32 = lbSkipSpT(tailor, text, ua)
+	var oj int32 = lbSkipSpM(tailor, text, memo, ua)
 	if oj >= 0 {
-		if LbAtT(tailor, text, oj) == LbOp() {
+		if lbAtM(tailor, text, memo, oj) == LbOp() {
 			return LbNoBreak()
 		}
 	}
-	var qj int32 = lbSkipSpT(tailor, text, ua)
+	var qj int32 = lbSkipSpM(tailor, text, memo, ua)
 	if qj >= 0 {
-		if lbQuotePiT(tailor, text, qj) == 1 {
-			var qk int32 = lbBackT(tailor, text, qj)
+		if lbQuotePiM(tailor, text, memo, qj) == 1 {
+			var qk int32 = lbBackM(tailor, text, memo, qj)
 			if qk < 0 {
 				return LbNoBreak()
 			}
-			if lb15aLeader(LbAtT(tailor, text, qk)) == 1 {
+			if lb15aLeader(lbAtM(tailor, text, memo, qk)) == 1 {
 				return LbNoBreak()
 			}
 		}
 	}
-	if lbQuotePfT(tailor, text, at+1) == 1 {
+	if lbQuotePfM(tailor, text, memo, at+1) == 1 {
 		if fb < 0 {
 			return LbNoBreak()
 		}
-		if lb15bFollower(LbAtT(tailor, text, fb)) == 1 {
+		if lb15bFollower(lbAtM(tailor, text, memo, fb)) == 1 {
 			return LbNoBreak()
 		}
 	}
 	if a == LbSp() {
 		if b == LbIs() {
 			if fb >= 0 {
-				if LbAtT(tailor, text, fb) == LbNu() {
+				if lbAtM(tailor, text, memo, fb) == LbNu() {
 					return LbOpportunity()
 				}
 			}
@@ -1072,9 +1136,9 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 		return LbNoBreak()
 	}
 	if b == LbNs() {
-		var nj int32 = lbSkipSpT(tailor, text, ua)
+		var nj int32 = lbSkipSpM(tailor, text, memo, ua)
 		if nj >= 0 {
-			var nc int32 = LbAtT(tailor, text, nj)
+			var nc int32 = lbAtM(tailor, text, memo, nj)
 			if nc == LbCl() {
 				return LbNoBreak()
 			}
@@ -1084,9 +1148,9 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 		}
 	}
 	if b == LbB2() {
-		var bj int32 = lbSkipSpT(tailor, text, ua)
+		var bj int32 = lbSkipSpM(tailor, text, memo, ua)
 		if bj >= 0 {
-			if LbAtT(tailor, text, bj) == LbB2() {
+			if lbAtM(tailor, text, memo, bj) == LbB2() {
 				return LbNoBreak()
 			}
 		}
@@ -1095,34 +1159,34 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 		return LbOpportunity()
 	}
 	if b == LbQu() {
-		if lbQuotePiT(tailor, text, at+1) == 0 {
+		if lbQuotePiM(tailor, text, memo, at+1) == 0 {
 			return LbNoBreak()
 		}
 	}
 	if a == LbQu() {
-		if lbQuotePfT(tailor, text, at) == 0 {
+		if lbQuotePfM(tailor, text, memo, at) == 0 {
 			return LbNoBreak()
 		}
 	}
 	if b == LbQu() {
-		if lbEastAsianT(tailor, text, at) == 0 {
+		if lbEastAsianM(tailor, text, memo, at) == 0 {
 			return LbNoBreak()
 		}
 		if fb < 0 {
 			return LbNoBreak()
 		}
-		if lbEastAsianT(tailor, text, fb) == 0 {
+		if lbEastAsianM(tailor, text, memo, fb) == 0 {
 			return LbNoBreak()
 		}
 	}
 	if a == LbQu() {
-		if lbEastAsianT(tailor, text, at+1) == 0 {
+		if lbEastAsianM(tailor, text, memo, at+1) == 0 {
 			return LbNoBreak()
 		}
 		if pa < 0 {
 			return LbNoBreak()
 		}
-		if lbEastAsianT(tailor, text, pa) == 0 {
+		if lbEastAsianM(tailor, text, memo, pa) == 0 {
 			return LbNoBreak()
 		}
 	}
@@ -1137,7 +1201,7 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 			if pa < 0 {
 				return LbNoBreak()
 			}
-			if lb20aLeader(LbAtT(tailor, text, pa)) == 1 {
+			if lb20aLeader(lbAtM(tailor, text, memo, pa)) == 1 {
 				return LbNoBreak()
 			}
 		}
@@ -1160,7 +1224,7 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 	if lbHyphen(a) == 1 {
 		if b != LbHl() {
 			if pa >= 0 {
-				if LbAtT(tailor, text, pa) == LbHl() {
+				if lbAtM(tailor, text, memo, pa) == LbHl() {
 					return LbNoBreak()
 				}
 			}
@@ -1206,16 +1270,16 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 	}
 	if lbPrpo(b) == 1 {
 		var mj int32 = ua
-		var mc int32 = LbAtT(tailor, text, mj)
+		var mc int32 = lbAtM(tailor, text, memo, mj)
 		if mc == LbCl() {
-			mj = lbBackT(tailor, text, mj)
+			mj = lbBackM(tailor, text, memo, mj)
 		}
 		if mc == LbCp() {
-			mj = lbBackT(tailor, text, mj)
+			mj = lbBackM(tailor, text, memo, mj)
 		}
-		mj = lbSkipSyisT(tailor, text, mj)
+		mj = lbSkipSyisM(tailor, text, memo, mj)
 		if mj >= 0 {
-			if LbAtT(tailor, text, mj) == LbNu() {
+			if lbAtM(tailor, text, memo, mj) == LbNu() {
 				return LbNoBreak()
 			}
 		}
@@ -1223,13 +1287,13 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 	if lbPrpo(a) == 1 {
 		if b == LbOp() {
 			if fb >= 0 {
-				if LbAtT(tailor, text, fb) == LbNu() {
+				if lbAtM(tailor, text, memo, fb) == LbNu() {
 					return LbNoBreak()
 				}
-				if LbAtT(tailor, text, fb) == LbIs() {
-					var f2 int32 = lbFwdT(tailor, text, fb)
+				if lbAtM(tailor, text, memo, fb) == LbIs() {
+					var f2 int32 = lbFwdM(tailor, text, memo, fb)
 					if f2 >= 0 {
-						if LbAtT(tailor, text, f2) == LbNu() {
+						if lbAtM(tailor, text, memo, f2) == LbNu() {
 							return LbNoBreak()
 						}
 					}
@@ -1251,9 +1315,9 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 		}
 	}
 	if b == LbNu() {
-		var uj int32 = lbSkipSyisT(tailor, text, ua)
+		var uj int32 = lbSkipSyisM(tailor, text, memo, ua)
 		if uj >= 0 {
-			if LbAtT(tailor, text, uj) == LbNu() {
+			if lbAtM(tailor, text, memo, uj) == LbNu() {
 				return LbNoBreak()
 			}
 		}
@@ -1314,11 +1378,11 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 		}
 	}
 	if a == LbAp() {
-		if lbAkishT(tailor, text, at+1) == 1 {
+		if lbAkishM(tailor, text, memo, at+1) == 1 {
 			return LbNoBreak()
 		}
 	}
-	if lbAkishT(tailor, text, at) == 1 {
+	if lbAkishM(tailor, text, memo, at) == 1 {
 		if b == LbVf() {
 			return LbNoBreak()
 		}
@@ -1327,18 +1391,18 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 		}
 	}
 	if a == LbVi() {
-		if lbAkOrCircleT(tailor, text, at+1) == 1 {
+		if lbAkOrCircleM(tailor, text, memo, at+1) == 1 {
 			if pa >= 0 {
-				if lbAkishT(tailor, text, pa) == 1 {
+				if lbAkishM(tailor, text, memo, pa) == 1 {
 					return LbNoBreak()
 				}
 			}
 		}
 	}
-	if lbAkishT(tailor, text, at) == 1 {
-		if lbAkishT(tailor, text, at+1) == 1 {
+	if lbAkishM(tailor, text, memo, at) == 1 {
+		if lbAkishM(tailor, text, memo, at+1) == 1 {
 			if fb >= 0 {
-				if LbAtT(tailor, text, fb) == LbVf() {
+				if lbAtM(tailor, text, memo, fb) == LbVf() {
 					return LbNoBreak()
 				}
 			}
@@ -1350,7 +1414,7 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 		}
 	}
 	if b == LbOp() {
-		if lbEastAsianT(tailor, text, at+1) == 0 {
+		if lbEastAsianM(tailor, text, memo, at+1) == 0 {
 			if lbAlhl(a) == 1 {
 				return LbNoBreak()
 			}
@@ -1360,7 +1424,7 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 		}
 	}
 	if a == LbCp() {
-		if lbEastAsianT(tailor, text, at) == 0 {
+		if lbEastAsianM(tailor, text, memo, at) == 0 {
 			if lbAlhl(b) == 1 {
 				return LbNoBreak()
 			}
@@ -1371,7 +1435,7 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 	}
 	if a == LbRi() {
 		if b == LbRi() {
-			if lbOdd(lbRiRunT(tailor, text, ua)) == 1 {
+			if lbOdd(lbRiRunM(tailor, text, memo, ua)) == 1 {
 				return LbNoBreak()
 			}
 		}
@@ -1380,7 +1444,7 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 		if a == LbEb() {
 			return LbNoBreak()
 		}
-		if lbHasFlag(LbFlags(lbCpAtT(tailor, text, at)), 8) == 1 {
+		if lbHasFlag(LbFlags(lbCpAtM(tailor, text, memo, at)), 8) == 1 {
 			return LbNoBreak()
 		}
 	}
@@ -1478,7 +1542,7 @@ func lbAfw(cp int32) int32 {
 	return lbHasFlag(LbFlags(cp), 32)
 }
 
-func lbAdded(tailor int32, text *port.Cells, at int32) int32 {
+func lbAddedM(tailor int32, text *port.Cells, memo *port.Cells, at int32) int32 {
 	// Whether §5.2 ALLOWS a break here that the rules forbid. Four
 	// groups, in the section's own order.
 	//
@@ -1491,10 +1555,10 @@ func lbAdded(tailor int32, text *port.Cells, at int32) int32 {
 	// `lb-at-t` rather than `lb-class`.
 	var st int32 = LbTailorStrict(tailor)
 	var cjk int32 = LbTailorCjk(tailor)
-	var before int32 = LbAtT(tailor, text, at)
-	var beforecp int32 = lbCpAtT(tailor, text, at)
-	var afterclass int32 = LbAtT(tailor, text, at+1)
-	var after int32 = lbCpAtT(tailor, text, at+1)
+	var before int32 = lbAtM(tailor, text, memo, at)
+	var beforecp int32 = lbCpAtM(tailor, text, memo, at)
+	var afterclass int32 = lbAtM(tailor, text, memo, at+1)
+	var after int32 = lbCpAtM(tailor, text, memo, at+1)
 	if lbCjkHyphenish(after) == 1 {
 		if cjk == 1 {
 			if st == LbNormal() {
@@ -1542,7 +1606,7 @@ func lbAdded(tailor int32, text *port.Cells, at int32) int32 {
 	return 0
 }
 
-func LbBreakBetweenT(tailor int32, text *port.Cells, at int32) int32 {
+func lbBreakBetweenM(tailor int32, text *port.Cells, memo *port.Cells, at int32) int32 {
 	// UAX #14's rules with the two tailorings css-text-3 applies AROUND
 	// them rather than inside them, which is the shape both sections
 	// describe: `break-all` and CJ are class rewrites and happen at LB1
@@ -1557,7 +1621,7 @@ func LbBreakBetweenT(tailor int32, text *port.Cells, at int32) int32 {
 	// `regardless of line-break settings OTHER THAN anywhere` -- so the
 	// one place the two properties meet is decided in the
 	// specification's own words rather than by the order of two tests.
-	var answer int32 = lbRulesT(tailor, text, at)
+	var answer int32 = lbRulesM(tailor, text, memo, at)
 	if answer == LbMandatory() {
 		return answer
 	}
@@ -1576,8 +1640,8 @@ func LbBreakBetweenT(tailor int32, text *port.Cells, at int32) int32 {
 	}
 	if LbTailorWords(tailor) == LbWbKeepAll() {
 		if answer == LbOpportunity() {
-			if LbLetterish(LbAtT(tailor, text, at)) == 1 {
-				if LbLetterish(LbAtT(tailor, text, at+1)) == 1 {
+			if LbLetterish(lbAtM(tailor, text, memo, at)) == 1 {
+				if LbLetterish(lbAtM(tailor, text, memo, at+1)) == 1 {
 					// §5.1: `breaks are prohibited between pairs of such
 					// characters [...] except where opportunities exist
 					// due to dictionary-based breaking` -- and there is
@@ -1596,11 +1660,25 @@ func LbBreakBetweenT(tailor int32, text *port.Cells, at int32) int32 {
 	// `keep-all` suppresses -- but the order says what would happen if
 	// a future group were.
 	if answer == LbNoBreak() {
-		if lbAdded(tailor, text, at) == 1 {
+		if lbAddedM(tailor, text, memo, at) == 1 {
 			return LbOpportunity()
 		}
 	}
 	return answer
+}
+
+func LbBreakAtT(tailor int32, text *port.Cells, memo *port.Cells, at int32) int32 {
+	// `lb-break-between-t` over a table `lb-prepare` built for this
+	// text -- what a caller asking about every position, under any
+	// tailorings,
+	// passes, once (D1202).
+	return lbBreakBetweenM(tailor, text, memo, at)
+}
+
+func LbBreakBetweenT(tailor int32, text *port.Cells, at int32) int32 {
+	var memo *port.Cells = port.NewCells()
+	LbPrepare(text, memo)
+	return lbBreakBetweenM(tailor, text, memo, at)
 }
 
 func LbBreakBetween(text *port.Cells, at int32) int32 {

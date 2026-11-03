@@ -54,18 +54,19 @@ func sextet(c int32) int32 {
 	return -1
 }
 
-func nthLive(in *port.Cells, at int32, end int32, k int32) int32 {
-	// The `k`th non-whitespace code point's INDEX, or -1.
-	var i int32 = at
+func liveBefore(in *port.Cells, at int32, end int32, skip int32) int32 {
+	// The INDEX of the live code point `skip` places before the last
+	// one (0 is the last), or -1.
+	var i int32 = end - 1
 	var n int32 = 0
-	for i < end {
+	for i >= at {
 		if isWs(port.CellsAt(in, i)) == 0 {
-			if n == k {
+			if n == skip {
 				return i
 			}
 			n += 1
 		}
-		i += 1
+		i -= 1
 	}
 	return -1
 }
@@ -90,11 +91,11 @@ func Decode(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
 	var keep int32 = total
 	if (total % 4) == 0 {
 		if total > 0 {
-			var last int32 = nthLive(in, at, end, total-1)
+			var last int32 = liveBefore(in, at, end, 0)
 			if port.CellsAt(in, last) == 61 {
 				keep -= 1
 				if total > 1 {
-					var prev int32 = nthLive(in, at, end, total-2)
+					var prev int32 = liveBefore(in, at, end, 1)
 					if port.CellsAt(in, prev) == 61 {
 						keep -= 1
 					}
@@ -106,26 +107,29 @@ func Decode(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
 		return 0
 	}
 	var k int32 = 0
+	var idx int32 = at
 	var bits int32 = 0
 	var have int32 = 0
 	for k < keep {
-		var idx int32 = nthLive(in, at, end, k)
 		var c int32 = port.CellsAt(in, idx)
-		var v int32 = sextet(c)
-		if v < 0 {
-			port.CellsDrop(out, mark)
-			return 0
+		if isWs(c) == 0 {
+			var v int32 = sextet(c)
+			if v < 0 {
+				port.CellsDrop(out, mark)
+				return 0
+			}
+			bits = (bits * 64) + v
+			have += 6
+			if have == 24 {
+				port.CellsPush(out, bits/65536)
+				port.CellsPush(out, (bits/256)%256)
+				port.CellsPush(out, bits%256)
+				bits = 0
+				have = 0
+			}
+			k += 1
 		}
-		bits = (bits * 64) + v
-		have += 6
-		if have == 24 {
-			port.CellsPush(out, bits/65536)
-			port.CellsPush(out, (bits/256)%256)
-			port.CellsPush(out, bits%256)
-			bits = 0
-			have = 0
-		}
-		k += 1
+		idx += 1
 	}
 	if have == 12 {
 		port.CellsPush(out, bits/16)

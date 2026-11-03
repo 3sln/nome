@@ -16,6 +16,7 @@ pub fn ib_index(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port
     let n: i32 = crate::port::cells_len(cps);
     let mut i: i32 = 0;
     let mut found: i32 = 0;
+    let lbmemo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while i < n {
         if crate::port::cells_at(cps, i) == 8288 {
             if ib_clone(boxes, t, rows, owner, i) == 1 {
@@ -47,8 +48,9 @@ pub fn ib_index(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port
             i += 1;
         }
         i = 0;
+        lb_prepare(cps, lbmemo);
         while i < n {
-            crate::port::cells_push(lx, lb_break_between_t(0, cps, i));
+            crate::port::cells_push(lx, lb_break_at_t(0, cps, lbmemo, i));
             i += 1;
         }
     }

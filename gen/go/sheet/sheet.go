@@ -6,6 +6,7 @@ package sheet
 import (
 	"nome/cssparse"
 	"nome/csstokens"
+	"nome/limits"
 	"nome/port"
 	"nome/propname"
 	"nome/selectors"
@@ -1506,6 +1507,16 @@ func walk(rules *port.Cells, decls *port.Cells, sels *port.Cells, jobs *port.Cel
 	return 0
 }
 
+func ruleDepth(rules *port.Cells, r int32) int32 {
+	var d int32 = 0
+	var at int32 = r
+	for at >= 0 {
+		d += 1
+		at = RuleAt(rules, at, RfParent())
+	}
+	return d
+}
+
 func runJobs(rules *port.Cells, decls *port.Cells, sels *port.Cells, jobs *port.Cells, ev *port.Cells, stack *port.Cells, b []byte, toks *port.Cells, n int32) int32 {
 	// THE JOBS ARE WORKED THROUGH IN ORDER AND THE LIST GROWS AS THEY
 	// RUN, which is what makes this a loop rather than a recursion:
@@ -1518,12 +1529,14 @@ func runJobs(rules *port.Cells, decls *port.Cells, sels *port.Cells, jobs *port.
 		var owner int32 = port.CellsAt(jobs, j+2)
 		var mode int32 = port.CellsAt(jobs, j+3)
 		var mark int32 = port.CellsLen(ev)
+		limits.LkCheck(limits.LkTreeDepth(), int64(ruleDepth(rules, owner)))
 		if mode == 1 {
 			cssparse.DeclarationList(ev, stack, toks, b, from, to)
 		} else {
 			cssparse.RuleList(ev, stack, toks, from, to, jobTop(mode))
 		}
 		walk(rules, decls, sels, jobs, ev, toks, mark, port.CellsLen(ev), owner, b, n, to)
+		port.CellsDrop(ev, mark)
 		j += 4
 	}
 	return 0

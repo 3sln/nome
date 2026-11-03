@@ -784,6 +784,57 @@
 
 ;; ------------------------------------------------------------ the hyphens
 
+(defn ^:pub ^I32 pa-line-slices [^Cells buf ^Cells text ^Cells out
+                                 ^I32 count ^:mut ^Cells cline
+                                 ^:mut ^Cells sfirst ^:mut ^Cells slast]
+  (comment "EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF")
+  (comment "THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:")
+  (comment "`ln-line-start` up to `ln-visible-end`. Each of those scanned the")
+  (comment "whole buffer once a line. A character's line is `cline`'s cell;")
+  (comment "a glyph whose cluster has a line is that line's, the first such")
+  (comment "glyph its first and one past the last its last -- what each scan")
+  (comment "answers, since a cluster is in at most one slice. Lines whose")
+  (comment "slices overlap (none a breaker writes) answer 0 and are left to")
+  (comment "the scans; 1 otherwise, with -1 for an empty slice.")
+  (let [^I32 nt (cells-len text)
+        ^I32 ng (sh-buffer-len buf)
+        ^:mut ^I32 c 0
+        ^:mut ^I32 i 0
+        ^:mut ^I32 g 0]
+    (cells-drop cline 0)
+    (cells-drop sfirst 0)
+    (cells-drop slast 0)
+    (while (< c nt)
+      (do (cells-push cline -1)
+          (set c (+ c 1))))
+    (while (< i count)
+      (do (cells-push sfirst -1)
+          (cells-push slast -1)
+          (let [^I32 from (ln-line-start out i)
+                ^I32 to (ln-visible-line-end text out i)
+                ^:mut ^I32 k from]
+            (if (< from 0)
+              (return 0))
+            (if (> to nt)
+              (return 0))
+            (while (< k to)
+              (do (if (>= (cells-at cline k) 0)
+                    (return 0))
+                  (cells-set cline k i)
+                  (set k (+ k 1)))))
+          (set i (+ i 1))))
+    (while (< g ng)
+      (do (let [^I32 cl (sh-cluster-at buf g)]
+            (if (>= cl 0)
+              (if (< cl nt)
+                (let [^I32 li (cells-at cline cl)]
+                  (if (>= li 0)
+                    (do (if (< (cells-at sfirst li) 0)
+                          (cells-set sfirst li g))
+                        (cells-set slast li (+ g 1))))))))
+          (set g (+ g 1))))
+    (return 1)))
+
 (defn ^:pub ^I32 pa-trim-spacing [^Cells text ^:mut ^Cells buf ^Cells letters
                                   ^:mut ^Cells out]
   (comment "Each line's TRAILING letter spacing taken back off, from its last")
@@ -802,11 +853,18 @@
   (let [^I32 nlines (ln-line-count out)
         ^I32 chars (cells-len text)
         ^:mut ^I32 changed 0
-        ^:mut ^I32 li 0]
+        ^:mut ^I32 li 0
+        ^Cells cline (new-cells) ^Cells sfirst (new-cells) ^Cells slast (new-cells)
+        ^I32 sliced (pa-line-slices buf text out nlines cline sfirst slast)]
+    ;; Each line's slice end from one walk when the lines' slices are
+    ;; disjoint (D1202) -- the per-line scan made this quadratic in lines.
     (while (< li nlines)
       (do (let [^I32 from (ln-line-start out li)
                 ^I32 to (ln-visible-line-end text out li)
-                ^I32 last (sh-slice-last buf from to)]
+                ^:mut ^I32 last 0]
+            (if (== sliced 1)
+              (set last (cells-at slast li))
+              (set last (sh-slice-last buf from to)))
             (if (> last 0)
               (let [^I32 g (- last 1)
                     ^I32 c (sh-cluster-at buf g)]
@@ -919,6 +977,45 @@
         ^:mut ^I32 line 0]
     (if (<= tabw 0)
       (return 0))
+    ;; ONE WALK WHEN THE LINES ARE DISJOINT (D1202): each line walked the
+    ;; whole buffer for its own glyphs. A glyph's line is its cluster's, and
+    ;; each line's pen still advances over its own glyphs in buffer order, so
+    ;; one pass with a pen per line gives every answer the line loop gave.
+    (let [^Cells cline (new-cells) ^Cells pens (new-cells) ^:mut ^I32 ok 1 ^:mut ^I32 k 0]
+      (while (< k chars) (do (cells-push cline -1) (set k (+ k 1))))
+      (while (< line nlines)
+        (let [^I32 from (ln-line-start out line) ^I32 to (ln-line-end out line)]
+          (if (or (< from 0) (> to chars)) (set ok 0))
+          (if (== ok 1)
+            (do (set k from)
+                (while (< k to)
+                  (do (if (>= (cells-at cline k) 0) (set ok 0))
+                      (if (== ok 1) (cells-set cline k line))
+                      (set k (+ k 1))))))
+          (if (== line 0) (cells-push pens indent) (cells-push pens 0))
+          (set line (+ line 1))))
+      (if (== ok 1)
+        (let [^:mut ^I32 i 0]
+          (while (< i n)
+            (do (let [^I32 c (sh-cluster-at buf i)]
+                  (if (and (>= c 0) (< c chars))
+                    (let [^I32 li (cells-at cline c)]
+                      (if (>= li 0)
+                        (let [^I32 pen (cells-at pens li)]
+                          (if (== (cells-at text c) 9)
+                            (let [^:mut ^I32 m (rem pen tabw)]
+                              (if (< m 0)
+                                (set m (+ m tabw)))
+                              (let [^:mut ^I32 adv (- tabw m)]
+                                (if (< adv half)
+                                  (set adv (+ adv tabw)))
+                                (if (!= adv (sh-advance-at buf i))
+                                  (do (cells-set buf (+ (* i 12) 3) adv)
+                                      (set changed (+ changed 1)))))))
+                          (cells-set pens li (+ pen (sh-advance-at buf i))))))))
+                (set i (+ i 1))))
+          (return changed)))
+      (set line 0))
     (while (< line nlines)
       (let [^I32 from (ln-line-start out line)
             ^I32 to (ln-line-end out line)
@@ -2816,13 +2913,29 @@
   (comment "right-to-left text lands where `pa-run-of-v` leaves room for it.")
   (let [^I32 count (ln-line-count out)
         ^:mut ^I32 i 0
-        ^:mut ^I32 got 0]
+        ^:mut ^I32 got 0
+        ^:mut ^I32 sliced 0
+        ^Cells cline (new-cells) ^Cells sfirst (new-cells) ^Cells slast (new-cells)]
+    ;; EVERY LINE'S SLICE IN ONE WALK where nothing is reordered (D1202):
+    ;; `pa-visual-glyphs` scanned the whole buffer once a line, so a <pre>
+    ;; of sixty thousand empty lines spent seconds here; `tp-para-runs` has
+    ;; used the same table since D1103.
+    (if (== (cells-len levels) 0)
+      (if (== (pa-line-slices buf text out count cline sfirst slast) 1)
+        (set sliced 1)))
     (while (< i count)
       (let [^I32 lavail (cells-at band-avail i)
             ^I32 lx (+ (+ x0 (cells-at band-start i))
                        (pa-line-offset text buf out i align rtl lavail indent))
             ^I32 stretch (pa-line-stretch text buf out i align lavail indent)]
-        (pa-visual-glyphs buf text out i levels glevels vis)
+        (if (== sliced 1)
+          (let [^:mut ^I32 q (cells-at sfirst i)]
+            (cells-drop vis 0)
+            (if (>= q 0)
+              (while (< q (cells-at slast i))
+                (do (cells-push vis q)
+                    (set q (+ q 1))))))
+          (pa-visual-glyphs buf text out i levels glevels vis))
         (set got (+ got (pa-place-line text buf out owner metrics boxes model
                                        box y0 i lx stretch cum vis 1 lbs ext
                                        atomics)))

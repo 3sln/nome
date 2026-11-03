@@ -22,6 +22,7 @@ func IbIndex(boxes *port.Cells, t []byte, rows *port.Cells, model *port.Cells, c
 	var n int32 = port.CellsLen(cps)
 	var i int32 = 0
 	var found int32 = 0
+	var lbmemo *port.Cells = port.NewCells()
 	for i < n {
 		if port.CellsAt(cps, i) == 8288 {
 			if ibClone(boxes, t, rows, owner, i) == 1 {
@@ -53,8 +54,9 @@ func IbIndex(boxes *port.Cells, t []byte, rows *port.Cells, model *port.Cells, c
 			i += 1
 		}
 		i = 0
+		linebreak.LbPrepare(cps, lbmemo)
 		for i < n {
-			port.CellsPush(lx, linebreak.LbBreakBetweenT(0, cps, i))
+			port.CellsPush(lx, linebreak.LbBreakAtT(0, cps, lbmemo, i))
 			i += 1
 		}
 	}

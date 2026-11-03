@@ -23,7 +23,7 @@
 ;; pass through the algorithm and not a rewrite in front of it. Percentages ARE
 ;; a rewrite and are here (D723).
 (ns nome.gridtrack
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.lu :refer [lu-scale]]
@@ -611,30 +611,26 @@
       (return (gt-base sizes i)))
     (return top)))
 
-(defn ^I32 gt-bit [^I32 mask ^I32 i]
-  (let [^:mut ^I32 bit 1
-        ^:mut ^I32 k 0]
-    (while (< k i)
-      (do (set bit (* bit 2))
-          (set k (+ k 1))))
-    (if (>= (quot mask bit) 1)
-      (if (== (- (quot mask bit) (* (quot (quot mask bit) 2) 2)) 1)
-        (return 1)))
-    (return 0)))
+;; C4 (D1202): THE `INFINITELY GROWABLE` SET IS A CELL A TRACK. It was the
+;; bits of one I32, so track 31 overflowed the bit and track 32's became
+;; zero -- `grid-column: span 50` divided by it. A grid may have any number
+;; of tracks; the set has one cell for each, 1 when the track is in it.
 
-(defn ^I32 gt-set-bit [^I32 mask ^I32 i]
-  (let [^:mut ^I32 bit 1
-        ^:mut ^I32 k 0]
-    (while (< k i)
-      (do (set bit (* bit 2))
-          (set k (+ k 1))))
-    (if (== (gt-bit mask i) 1)
-      (return mask))
-    (return (+ mask bit))))
+(defn ^I32 gt-bit [^Cells grow ^I32 i]
+  (if (>= i (cells-len grow)) (return 0))
+  (return (cells-at grow i)))
+
+(defn ^I32 gt-grow-clear [^:mut ^Cells grow ^I32 n]
+  (cells-drop grow 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push grow 0)
+          (set i (+ i 1)))))
+  (return 0))
 
 
 (defn ^I32 gt-ceiling [^Cells tracks ^Cells sizes ^I32 i ^I32 phase
-                       ^I32 growable]
+                       ^Cells growable]
   (comment "The limit a track freezes at while space is distributed UP TO")
   (comment "LIMITS.")
   (comment "")
@@ -680,7 +676,7 @@
     (return limit)))
 
 (defn ^I32 gt-top [^Cells tracks ^Cells sizes ^I32 i ^I32 phase
-                   ^I32 growable ^I32 capped]
+                   ^Cells growable ^I32 capped]
   (comment "The limit a track freezes at in WHICHEVER round is running.")
   (comment "`DISTRIBUTE SPACE BEYOND LIMITS` has no limit -- that is the")
   (comment "whole of it -- but a `fit-content()` track keeps one (D724),")
@@ -790,7 +786,7 @@
   (return 0))
 
 (defn ^I32 gt-hand-out [^Cells tracks ^Cells sizes ^:mut ^Cells scratch
-                        ^I32 first ^I32 span ^I32 phase ^I32 growable
+                        ^I32 first ^I32 span ^I32 phase ^Cells growable
                         ^I32 want ^I32 fallback ^I32 space ^I32 capped
                         ^I32 flexy]
   (comment "`DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A")
@@ -874,7 +870,7 @@
     (return sum)))
 
 (defn ^I32 gt-hand-flex [^Cells tracks ^Cells sizes ^:mut ^Cells scratch
-                         ^I32 first ^I32 span ^I32 phase ^I32 growable
+                         ^I32 first ^I32 span ^I32 phase ^Cells growable
                          ^I32 want ^I32 fallback ^I32 space ^I32 capped
                          ^I32 whole]
   (comment "§12.5.1's distribution with the flexible step's share rule in")
@@ -1027,7 +1023,7 @@
 
 (defn ^I32 gt-one-item [^Cells tracks ^Cells items ^Cells sizes
                         ^:mut ^Cells scratch ^I32 k ^I32 phase
-                        ^I32 growable ^I32 n ^I32 flexy]
+                        ^Cells growable ^I32 n ^I32 flexy]
   (comment "§12.5.1 for one item: find the space, distribute it up to the")
   (comment "limits of the affected tracks, then into the non-affected")
   (comment "tracks the item also spans, then beyond limits -- and fold the")
@@ -1099,7 +1095,7 @@
   (return 0))
 
 (defn ^I32 gt-apply [^Cells tracks ^:mut ^Cells sizes ^Cells scratch
-                     ^I32 n ^I32 phase ^I32 flexy]
+                     ^I32 n ^I32 phase ^I32 flexy ^:mut ^Cells born]
   (comment "`UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED")
   (comment "INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH")
   (comment "LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED")
@@ -1114,8 +1110,8 @@
   (comment "it -- phase 3 there `sets the growth limit of track 2 to 20`")
   (comment "purely by this clause, the two limits already summing to what")
   (comment "the item asked for.")
-  (let [^:mut ^I32 born 0
-        ^:mut ^I32 i 0]
+  (gt-grow-clear born n)
+  (let [^:mut ^I32 i 0]
     (while (< i n)
       (do (let [^I32 add (gt-planned scratch i)]
             (if (== (gt-seen scratch i) 1)
@@ -1127,10 +1123,10 @@
                   (if (== top (gt-infinite))
                     (do (let [^I32 floor (gt-base sizes i)]
                           (cells-set sizes (+ (* i 2) 1) (+ floor add)))
-                        (set born (gt-set-bit born i)))
+                        (cells-set born i 1))
                     (cells-set sizes (+ (* i 2) 1) (+ top add)))))))
           (set i (+ i 1))))
-    (return born)))
+    (return 0)))
 
 (defn ^I32 gt-raise-limits [^Cells tracks ^:mut ^Cells sizes ^I32 n]
   (comment "`IF AT THIS POINT ANY TRACK'S GROWTH LIMIT IS NOW LESS THAN")
@@ -1167,7 +1163,8 @@
     (gt-scratch-room scratch n)
     (while (<= span n)
       (do (let [^:mut ^I32 phase 0
-                ^:mut ^I32 growable 0]
+                ^Cells growable (new-cells)]
+            (gt-grow-clear growable n)
             (while (<= phase 4)
               (do (if (== phase 3)
                     (gt-raise-limits tracks sizes n))
@@ -1181,7 +1178,7 @@
                               (gt-one-item tracks items sizes scratch k
                                            phase growable n 0)))
                           (set k (+ k 1)))))
-                  (let [^I32 born (gt-apply tracks sizes scratch n phase 0)]
+                  (do (gt-apply tracks sizes scratch n phase 0 growable)
                     (comment "`MARK ANY TRACKS WHOSE GROWTH LIMIT CHANGED")
                     (comment "FROM INFINITE TO FINITE IN THIS STEP AS")
                     (comment "INFINITELY GROWABLE FOR THE NEXT STEP` -- for")
@@ -1201,8 +1198,7 @@
                     (comment "told apart. Written as a replacement anyway,")
                     (comment "because `for the next step` is what the")
                     (comment "specification says and the reader should not")
-                    (comment "have to reconstruct the lifetime to be sure.")
-                    (set growable born))
+                    (comment "have to reconstruct the lifetime to be sure."))
                   (set phase (+ phase 1)))))
           (set span (+ span 1)))))
   (return 0))
@@ -1229,8 +1225,9 @@
   (let [^I32 n (gt-count tracks)
         ^I32 m (gt-item-count items)
         ^:mut ^I32 phase 0
-        ^:mut ^I32 growable 0]
+        ^Cells growable (new-cells)]
     (gt-scratch-room scratch n)
+    (gt-grow-clear growable n)
     (while (<= phase 4)
       (do (if (== phase 3)
             (gt-raise-limits tracks sizes n))
@@ -1242,8 +1239,7 @@
                     (gt-one-item tracks items sizes scratch k phase
                                  growable n 1))
                   (set k (+ k 1)))))
-          (let [^I32 born (gt-apply tracks sizes scratch n phase 1)]
-            (set growable born))
+          (do (gt-apply tracks sizes scratch n phase 1 growable))
           (set phase (+ phase 1)))))
   (return 0))
 

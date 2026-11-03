@@ -5,6 +5,11 @@
             [nome.test :refer [deftest assert-eq text-blob]]
             [nome.port :refer [cells-push cells-at cells-len]]
             [nome.shape :refer [sh-nest-start sh-nest-enter sh-nest-leave sh-max-nesting sh-max-nested-ops]]
+            [nome.graphemes :refer [gr-break-between gr-break-from]]
+            [nome.linebreak :refer [lb-break-between]]
+            [nome.tree :refer [build]]
+            [nome.svghints :refer [sh-sheet]]
+            [nome.svgpaint :refer [sg-charge sg-instancing-budget sg-instance-overhead]]
             [nome.jpeg :refer [jg-icc]]
             [kin.lang :refer [defn return let set while if do comment and + - * < >= == !=]]))
 
@@ -31,6 +36,41 @@
     (sh-nest-start ops)
     (assert-eq (sh-nest-enter ops) 1 "the next position starts a fresh budget")))
 
+(defn ^I32 bt-ri [^:mut ^Cells text ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push text 127482) (set i (+ i 1)))))
+  (return 0))
+
+(deftest test-graphemes-from-a-boundary
+  (let [^Cells text (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 same 1]
+    (cells-push text 97)
+    (bt-ri text 7)
+    (comment "a + seven indicators: boundaries after a, then after every pair.")
+    (while (< i 8)
+      (do (if (!= (gr-break-from text 1 i) (gr-break-between text i)) (set same 0))
+          (if (>= i 3)
+            (if (!= (gr-break-from text 3 i) (gr-break-between text i)) (set same 0)))
+          (set i (+ i 1))))
+    (assert-eq same 1 "counting from a boundary answers as counting from the start")
+    (assert-eq (gr-break-from text 1 1) 0 "first pair joins")
+    (assert-eq (gr-break-from text 1 2) 1 "and breaks after")
+    (assert-eq (gr-break-from text 3 3) 0 "a pair counted from its own start joins")
+    (assert-eq (gr-break-from text 3 4) 1 "and breaks after")))
+
+(deftest test-svg-instancing-charge
+  (let [^Cells active (new-cells) ^Cells bare (new-cells) ^Cells many (new-cells)
+        ^I32 over (sg-instance-overhead) ^:mut ^I32 n 0]
+    (cells-push active -3) (cells-push active 0)
+    (assert-eq (sg-charge active (- (sg-instancing-budget) (+ (* 2 over) 10))) 1 "most of the budget")
+    (assert-eq (sg-charge active 10) 1 "exactly the rest, overhead included")
+    (assert-eq (cells-at active 1) (sg-instancing-budget) "is charged")
+    (assert-eq (sg-charge active 0) 0 "and even an empty instance more is refused")
+    (cells-push many -3) (cells-push many 0)
+    (while (and (< n 100000) (== (sg-charge many 0) 1)) (set n (+ n 1)))
+    (assert-eq n 4096 "the overhead alone admits 4096 instances")
+    (cells-push bare 0) (cells-push bare 5)
+    (assert-eq (sg-charge bare 2147483647) 1 "a walk without the sentinel is not charged")))
+
 (defn ^I32 bt-jpeg [^:mut ^Bytes b ^I32 seglen ^I32 payload]
   (comment "SOI, then an APP2 claiming `seglen` whose payload is `ICC_PROFILE`, a")
   (comment "null, chunk 1 of 1 and `payload` bytes of profile.")
@@ -52,3 +92,19 @@
     (assert-eq (jg-icc (bytes-blob cut) out) 0 "a length past the end is no profile")
     (assert-eq (cells-len out) 0 "and nothing read")))
 
+(deftest test-linebreak-runs-from-the-table
+  (comment "LB14 `OP SP* x` across TWO spaces, and LB30a's pairs across a run of")
+  (comment "four indicators: both read runs `lb-prepare` folds (D1202).")
+  (let [^Cells text (new-cells) ^Cells flags (new-cells)]
+    (cells-push text 40) (cells-push text 32) (cells-push text 32) (cells-push text 97)
+    (assert-eq (lb-break-between text 2) 0 "no break after ( and two spaces")
+    (bt-ri flags 4)
+    (assert-eq (lb-break-between flags 0) 0 "a flag's pair holds")
+    (assert-eq (lb-break-between flags 1) 1 "between two flags")
+    (assert-eq (lb-break-between flags 2) 0 "the second pair holds")))
+
+(deftest test-svg-hints-once-per-pair
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells out (new-cells)]
+    (build (text-blob "<svg><rect fill=red /><rect fill=blue /><rect fill=red /></svg>") nodes attrs text
+           (new-cells) (new-cells) (new-cells) (new-cells))
+    (assert-eq (sh-sheet nodes attrs text out) 2 "three fills, two distinct: two hint rules")))

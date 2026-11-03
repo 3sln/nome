@@ -316,6 +316,7 @@ public static class Cssshape {
         int posSynth = 0;
         int posTag = 0;
         int characterSpacing = characterJustify;
+        int gfrom = 0;
         if (Para.PaCursiveScript(script) == 1) {
             characterSpacing = 0;
         }
@@ -353,8 +354,10 @@ public static class Cssshape {
                 code = 1;
             }
             if (i > 0) {
-                if (Graphemes.GrBreakBetween(raw, i - 1) == 0) {
+                if (Graphemes.GrBreakFrom(raw, gfrom, i - 1) == 0) {
                     code = nome.Port.CellsAt(sourceflags, i - 1);
+                } else {
+                    gfrom = i;
                 }
             }
             if (mode > 0) {

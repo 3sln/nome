@@ -864,64 +864,9 @@ public final class Textpass {
         return 0;
     }
     public static int tpLineSlices(nome.Port.Cells buf, nome.Port.Cells text, nome.Port.Cells out, int count, nome.Port.Cells cline, nome.Port.Cells sfirst, nome.Port.Cells slast) {
-        // EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF
-        // THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:
-        // `ln-line-start` up to `ln-visible-end`. Each of those scanned the
-        // whole buffer once a line. A character's line is `cline`'s cell;
-        // a glyph whose cluster has a line is that line's, the first such
-        // glyph its first and one past the last its last -- what each scan
-        // answers, since a cluster is in at most one slice. Lines whose
-        // slices overlap (none a breaker writes) answer 0 and are left to
-        // the scans; 1 otherwise, with -1 for an empty slice.
-        int nt = nome.Port.cellsLen(text);
-        int ng = Shape.shBufferLen(buf);
-        int c = 0;
-        int i = 0;
-        int g = 0;
-        nome.Port.cellsDrop(cline, 0);
-        nome.Port.cellsDrop(sfirst, 0);
-        nome.Port.cellsDrop(slast, 0);
-        while (c < nt) {
-            nome.Port.cellsPush(cline, -1);
-            c += 1;
-        }
-        while (i < count) {
-            nome.Port.cellsPush(sfirst, -1);
-            nome.Port.cellsPush(slast, -1);
-            int from = Lines.lnLineStart(out, i);
-            int to = Lines.lnVisibleLineEnd(text, out, i);
-            int k = from;
-            if (from < 0) {
-                return 0;
-            }
-            if (to > nt) {
-                return 0;
-            }
-            while (k < to) {
-                if (nome.Port.cellsAt(cline, k) >= 0) {
-                    return 0;
-                }
-                nome.Port.cellsSet(cline, k, i);
-                k += 1;
-            }
-            i += 1;
-        }
-        while (g < ng) {
-            int cl = Shape.shClusterAt(buf, g);
-            if (cl >= 0) {
-                if (cl < nt) {
-                    int li = nome.Port.cellsAt(cline, cl);
-                    if (li >= 0) {
-                        if (nome.Port.cellsAt(sfirst, li) < 0) {
-                            nome.Port.cellsSet(sfirst, li, g);
-                        }
-                        nome.Port.cellsSet(slast, li, g + 1);
-                    }
-                }
-            }
-            g += 1;
-        }
-        return 1;
+        // `pa-line-slices` (D1103), which moved to `nome.para` so that
+        // `pa-place-atomics-v` asks it too (D1202).
+        return Para.paLineSlices(buf, text, out, count, cline, sfirst, slast);
     }
     public static int tpLineTable(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells lmetrics, int b, int count, nome.Port.Cells lbs, nome.Port.Cells lheight, nome.Port.Cells lbase, nome.Port.Cells lbat, nome.Port.Cells lbw, nome.Port.Cells lbv) {
         // EACH LINE'S BOXES ONCE (D1103), and what the glyph runs read of

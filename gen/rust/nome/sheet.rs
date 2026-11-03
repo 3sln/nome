@@ -3,6 +3,7 @@
 
 use crate::nome::cssparse::*;
 use crate::nome::csstokens::*;
+use crate::nome::limits::*;
 use crate::nome::propname::*;
 use crate::nome::selectors::*;
 
@@ -1396,6 +1397,15 @@ pub(crate) fn walk(mut rules: &mut crate::port::Cells, mut decls: &mut crate::po
     }
     return 0;
 }
+pub(crate) fn rule_depth(rules: &mut crate::port::Cells, r: i32) -> i32 {
+    let mut d: i32 = 0;
+    let mut at: i32 = r;
+    while at >= 0 {
+        d += 1;
+        at = rule_at(rules, at, rf_parent());
+    }
+    return d;
+}
 pub(crate) fn run_jobs(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut jobs: &mut crate::port::Cells, mut ev: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, n: i32) -> i32 {
     // THE JOBS ARE WORKED THROUGH IN ORDER AND THE LIST GROWS AS THEY
     // RUN, which is what makes this a loop rather than a recursion:
@@ -1408,12 +1418,14 @@ pub(crate) fn run_jobs(mut rules: &mut crate::port::Cells, mut decls: &mut crate
         let owner: i32 = crate::port::cells_at(jobs, j + 2);
         let mode: i32 = crate::port::cells_at(jobs, j + 3);
         let mark: i32 = crate::port::cells_len(ev);
+        lk_check(lk_tree_depth(), rule_depth(rules, owner) as i64);
         if mode == 1 {
             declaration_list(ev, stack, toks, b, from, to);
         } else {
             rule_list(ev, stack, toks, from, to, job_top(mode));
         }
         walk(rules, decls, sels, jobs, ev, toks, mark, crate::port::cells_len(ev), owner, b, n, to);
+        crate::port::cells_drop(ev, mark);
         j += 4;
     }
     return 0;

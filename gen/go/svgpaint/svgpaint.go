@@ -112,6 +112,41 @@ func sgIsolateImage(tape *port.Cells, mode int32) int32 {
 	return 0
 }
 
+func SgInstancingBudget() int32 {
+	return 1073741824
+}
+
+func SgInstanceOverhead() int32 {
+	return 262144
+}
+
+func sgChainCells(active *port.Cells) int32 {
+	if port.CellsLen(active) >= 2 {
+		if port.CellsAt(active, 0) == -3 {
+			return port.CellsLen(active) - 2
+		}
+	}
+	return port.CellsLen(active)
+}
+
+func SgCharge(active *port.Cells, cost int32) int32 {
+	// 1 when an instance copying `cost` cells fits the walk's budget
+	// (charged, with the overhead), 0 when it does not; a walk without
+	// the sentinel is not charged.
+	if port.CellsLen(active) < 2 {
+		return 1
+	}
+	if port.CellsAt(active, 0) != -3 {
+		return 1
+	}
+	var left int32 = SgInstancingBudget() - port.CellsAt(active, 1)
+	if cost > (left - SgInstanceOverhead()) {
+		return 0
+	}
+	port.CellsSet(active, 1, port.CellsAt(active, 1)+(cost+SgInstanceOverhead()))
+	return 1
+}
+
 func sgChildren(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, parent *port.Cells, matrix *port.Cells, depth int32, tape *port.Cells) int32 {
 	var child int32 = dom.NodeAt(nodes, el, dom.NfFirst())
 	for child >= 0 {
@@ -146,7 +181,7 @@ func sgUse(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells
 		}
 		i += 2
 	}
-	limits.LkCheck(limits.LkTreeDepth(), int64((port.CellsLen(active)/2)+1))
+	limits.LkCheck(limits.LkTreeDepth(), int64((sgChainCells(active)/2)+1))
 	if targetSource == source {
 		var sourceSize int32 = svgasset.SaSourceSize(asset)
 		svgasset.SaCopy(asset, 0, sourceSize, referenced)
@@ -158,6 +193,9 @@ func sgUse(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells
 	}
 	if (target >= dom.NodeCount(rn)) || (svgref.SfVariant(variants, targetSource, target, rs, rv) == 0) {
 		return 1
+	}
+	if SgCharge(active, port.CellsLen(referenced)+(port.CellsLen(rs)+port.CellsLen(rv))) == 0 {
+		return 0
 	}
 	var x int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnX(), vw, 0)
 	var y int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnY(), vh, 0)
@@ -275,7 +313,7 @@ func sgImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cel
 	var target int32 = port.CellsAt(edges, edge+3)
 	var childAsset *port.Cells = port.NewCells()
 	var i int32 = 0
-	if (target < 0) || (port.CellsLen(active) >= 128) {
+	if (target < 0) || (sgChainCells(active) >= 128) {
 		return 1
 	}
 	for (i + 1) < port.CellsLen(active) {
@@ -286,6 +324,9 @@ func sgImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cel
 	}
 	if svgref.SfSource(catalog, targetSource, childAsset) == 0 {
 		return 1
+	}
+	if SgCharge(active, port.CellsLen(childAsset)) == 0 {
+		return 0
 	}
 	var x int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnX(), vw, 0)
 	var y int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnY(), vh, 0)
@@ -430,7 +471,7 @@ func sgReference(active *port.Cells, source int32, el int32) int32 {
 		}
 		i += 2
 	}
-	if port.CellsLen(active) >= 128 {
+	if sgChainCells(active) >= 128 {
 		return 0
 	}
 	return 1
@@ -1207,6 +1248,8 @@ func SgPaintText(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port
 	if port.CellsLen(asset) < 12 {
 		return 0
 	}
+	port.CellsPush(active, -3)
+	port.CellsPush(active, 0)
 	port.CellsPush(active, 0)
 	port.CellsPush(active, port.CellsAt(asset, 6))
 	svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0)

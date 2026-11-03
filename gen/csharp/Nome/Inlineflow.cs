@@ -12,6 +12,7 @@ public static class Inlineflow {
         int n = nome.Port.CellsLen(cps);
         int i = 0;
         int found = 0;
+        nome.Port.Cells lbmemo = nome.Port.NewCells();
         while (i < n) {
             if (nome.Port.CellsAt(cps, i) == 8288) {
                 if (IbClone(boxes, t, rows, owner, i) == 1) {
@@ -43,8 +44,9 @@ public static class Inlineflow {
                 i += 1;
             }
             i = 0;
+            Linebreak.LbPrepare(cps, lbmemo);
             while (i < n) {
-                nome.Port.CellsPush(lx, Linebreak.LbBreakBetweenT(0, cps, i));
+                nome.Port.CellsPush(lx, Linebreak.LbBreakAtT(0, cps, lbmemo, i));
                 i += 1;
             }
         }

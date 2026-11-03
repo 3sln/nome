@@ -154,10 +154,12 @@ public final class Cssbreak {
         }
         return Wspace.wsOtherSeparator(cp);
     }
-    public static int cbOpportunityWs(nome.Port.Cells text, nome.Port.Cells controls, int i, int wrapWs) {
+    public static int cbOpportunityM(nome.Port.Cells text, nome.Port.Cells controls, nome.Port.Cells memo, int i, int wrapWs) {
+        // `memo` is `lb-prepare`'s table for `text` (D1202): one table serves
+        // every position whatever tailoring its controls name.
         int ws = nome.Port.cellsAt(controls, i * 3);
         int tailor = nome.Port.cellsAt(controls, (i * 3) + 1);
-        int answer = Linebreak.lbBreakBetweenT(tailor, text, i);
+        int answer = Linebreak.lbBreakAtT(tailor, text, memo, i);
         if (answer == 2) {
             return answer;
         }
@@ -181,6 +183,11 @@ public final class Cssbreak {
         }
         return answer;
     }
+    public static int cbOpportunityWs(nome.Port.Cells text, nome.Port.Cells controls, int i, int wrapWs) {
+        nome.Port.Cells memo = nome.Port.newCells();
+        Linebreak.lbPrepare(text, memo);
+        return cbOpportunityM(text, controls, memo, i, wrapWs);
+    }
     public static int cbOpportunity(nome.Port.Cells text, nome.Port.Cells controls, int i) {
         return cbOpportunityWs(text, controls, i, nome.Port.cellsAt(controls, i * 3));
     }
@@ -196,6 +203,8 @@ public final class Cssbreak {
         int n = nome.Port.cellsLen(text);
         int i = 0;
         int boundary = 0;
+        nome.Port.Cells memo = nome.Port.newCells();
+        Linebreak.lbPrepare(text, memo);
         while (i < n) {
             int wrapWs = nome.Port.cellsAt(controls, i * 3);
             int overflow = nome.Port.cellsAt(controls, (i * 3) + 2);
@@ -205,7 +214,7 @@ public final class Cssbreak {
                     boundary += 2;
                 }
             }
-            nome.Port.cellsSet(lx, (n + 3) + i, cbOpportunityWs(text, controls, i, wrapWs));
+            nome.Port.cellsSet(lx, (n + 3) + i, cbOpportunityM(text, controls, memo, i, wrapWs));
             nome.Port.cellsPush(lx, nome.Port.cellsAt(controls, i * 3));
             if (Wspace.wsWraps(wrapWs) == 0) {
                 overflow += Lines.lnCssNoWrap();

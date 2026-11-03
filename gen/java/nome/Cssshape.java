@@ -316,6 +316,7 @@ public final class Cssshape {
         int posSynth = 0;
         int posTag = 0;
         int characterSpacing = characterJustify;
+        int gfrom = 0;
         if (Para.paCursiveScript(script) == 1) {
             characterSpacing = 0;
         }
@@ -353,8 +354,10 @@ public final class Cssshape {
                 code = 1;
             }
             if (i > 0) {
-                if (Graphemes.grBreakBetween(raw, i - 1) == 0) {
+                if (Graphemes.grBreakFrom(raw, gfrom, i - 1) == 0) {
                     code = nome.Port.cellsAt(sourceflags, i - 1);
+                } else {
+                    gfrom = i;
                 }
             }
             if (mode > 0) {

@@ -149,14 +149,21 @@ pub fn gc_class(cp: i32) -> i32 {
     // is why it matters, the range-end gap having shipped twice.
     return gb_class_of(cp);
 }
-pub(crate) fn gr_ri_run(text: &mut crate::port::Cells, at: i32) -> i32 {
+pub(crate) fn gr_ri_run_from(text: &mut crate::port::Cells, from: i32, at: i32) -> i32 {
     // How many Regional_Indicators run backwards from `at`, which is
     // the last index before the boundary. GB12/GB13 join only when
     // that count is ODD: a flag is two RIs, so the boundary after an
     // even-length run starts a new flag.
+    // 
+    // COUNTING NO FURTHER BACK THAN `from` (D1202). When
+    // `from` is a cluster boundary the answer's parity -- all GB12/GB13
+    // read -- is the same: a boundary inside a run of indicators falls
+    // after an even count, so the pairs restart there. A line or unit
+    // start is one, and walking from it keeps a caller that asks at
+    // every position of a long run linear rather than quadratic.
     let mut i: i32 = at;
     let mut n: i32 = 0;
-    while i >= 0 {
+    while i >= from {
         if gc_class(crate::port::cells_at(text, i)) == gc_ri() {
             n += 1;
             i -= 1;
@@ -247,7 +254,9 @@ pub(crate) fn gr_pict_before(text: &mut crate::port::Cells, at: i32) -> i32 {
     }
     return answer;
 }
-pub fn gr_break_between(text: &mut crate::port::Cells, at: i32) -> i32 {
+pub fn gr_break_from(text: &mut crate::port::Cells, from: i32, at: i32) -> i32 {
+    // `gr-break-between` for a caller that knows `from` is a cluster
+    // boundary at or before `at` (0 is always one) -- D1202.
     // Is there a cluster boundary between code point `at` and code
     // point `at + 1`? UAX #29's thirteen rules, IN ORDER, first match
     // winning -- each `if` below is one rule and the comment names it.
@@ -326,12 +335,15 @@ pub fn gr_break_between(text: &mut crate::port::Cells, at: i32) -> i32 {
     }
     if a == gc_ri() {
         if b == gc_ri() {
-            if gr_odd(gr_ri_run(text, at)) == 1 {
+            if gr_odd(gr_ri_run_from(text, from, at)) == 1 {
                 return 0;
             }
         }
     }
     return 1;
+}
+pub fn gr_break_between(text: &mut crate::port::Cells, at: i32) -> i32 {
+    return gr_break_from(text, 0, at);
 }
 pub fn gr_next(text: &mut crate::port::Cells, from: i32) -> i32 {
     // The index one past the cluster starting at `from`, which is

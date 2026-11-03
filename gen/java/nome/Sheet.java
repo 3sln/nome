@@ -1395,6 +1395,15 @@ public final class Sheet {
         }
         return 0;
     }
+    public static int ruleDepth(nome.Port.Cells rules, int r) {
+        int d = 0;
+        int at = r;
+        while (at >= 0) {
+            d += 1;
+            at = ruleAt(rules, at, rfParent());
+        }
+        return d;
+    }
     public static int runJobs(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells jobs, nome.Port.Cells ev, nome.Port.Cells stack, byte[] b, nome.Port.Cells toks, int n) {
         // THE JOBS ARE WORKED THROUGH IN ORDER AND THE LIST GROWS AS THEY
         // RUN, which is what makes this a loop rather than a recursion:
@@ -1407,12 +1416,14 @@ public final class Sheet {
             int owner = nome.Port.cellsAt(jobs, j + 2);
             int mode = nome.Port.cellsAt(jobs, j + 3);
             int mark = nome.Port.cellsLen(ev);
+            Limits.lkCheck(Limits.lkTreeDepth(), (long) ruleDepth(rules, owner));
             if (mode == 1) {
                 Cssparse.declarationList(ev, stack, toks, b, from, to);
             } else {
                 Cssparse.ruleList(ev, stack, toks, from, to, jobTop(mode));
             }
             walk(rules, decls, sels, jobs, ev, toks, mark, nome.Port.cellsLen(ev), owner, b, n, to);
+            nome.Port.cellsDrop(ev, mark);
             j += 4;
         }
         return 0;

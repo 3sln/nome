@@ -117,11 +117,13 @@ public static class Lines {
             x += 1;
         }
         int at = 0;
+        nome.Port.Cells lbmemo = nome.Port.NewCells();
+        Linebreak.LbPrepare(text, lbmemo);
         while (at < n) {
             if (LnLetterPair(tailor, text, at) == 1) {
                 nome.Port.CellsPush(lx, Linebreak.LbNoBreak());
             } else {
-                nome.Port.CellsPush(lx, Linebreak.LbBreakBetweenT(tailor, text, at));
+                nome.Port.CellsPush(lx, Linebreak.LbBreakAtT(tailor, text, lbmemo, at));
             }
             at += 1;
         }
@@ -396,7 +398,7 @@ public static class Lines {
         while (going == 1) {
             if (i >= limit) {
                 going = 0;
-            } else if (Graphemes.GrBreakBetween(text, i) == 1) {
+            } else if (Graphemes.GrBreakFrom(text, start, i) == 1) {
                 if ((LnCssAt(lx, i, 0) < 0) || ((LnCssAt(lx, i, 1) < LnCssNoWrap()) && ((LnCssAt(lx, i, 1) > 0) && ((nome.Port.CellsAt(lx, nome.Port.CellsLen(lx) - 2) != 1) || (LnCssAt(lx, i, 1) == LnOwAnywhere()))))) {
                     int end = i + 1;
                     if (LnWidthX(text, buf, lx, start, end) <= avail) {
@@ -529,7 +531,7 @@ public static class Lines {
         int n = nome.Port.CellsLen(text);
         int i = start;
         while (i < n) {
-            if (Graphemes.GrBreakBetween(text, i) == 1) {
+            if (Graphemes.GrBreakFrom(text, start, i) == 1) {
                 return i + 1;
             }
             i += 1;
@@ -1129,7 +1131,7 @@ public static class Lines {
         int i = start;
         int n = 0;
         while (i < (e - 1)) {
-            if (Graphemes.GrBreakBetween(text, i) == 1) {
+            if (Graphemes.GrBreakFrom(text, start, i) == 1) {
                 n += 1;
             }
             i += 1;

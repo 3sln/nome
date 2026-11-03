@@ -833,6 +833,66 @@ public final class Para {
         }
         return 0;
     }
+    public static int paLineSlices(nome.Port.Cells buf, nome.Port.Cells text, nome.Port.Cells out, int count, nome.Port.Cells cline, nome.Port.Cells sfirst, nome.Port.Cells slast) {
+        // EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF
+        // THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:
+        // `ln-line-start` up to `ln-visible-end`. Each of those scanned the
+        // whole buffer once a line. A character's line is `cline`'s cell;
+        // a glyph whose cluster has a line is that line's, the first such
+        // glyph its first and one past the last its last -- what each scan
+        // answers, since a cluster is in at most one slice. Lines whose
+        // slices overlap (none a breaker writes) answer 0 and are left to
+        // the scans; 1 otherwise, with -1 for an empty slice.
+        int nt = nome.Port.cellsLen(text);
+        int ng = Shape.shBufferLen(buf);
+        int c = 0;
+        int i = 0;
+        int g = 0;
+        nome.Port.cellsDrop(cline, 0);
+        nome.Port.cellsDrop(sfirst, 0);
+        nome.Port.cellsDrop(slast, 0);
+        while (c < nt) {
+            nome.Port.cellsPush(cline, -1);
+            c += 1;
+        }
+        while (i < count) {
+            nome.Port.cellsPush(sfirst, -1);
+            nome.Port.cellsPush(slast, -1);
+            int from = Lines.lnLineStart(out, i);
+            int to = Lines.lnVisibleLineEnd(text, out, i);
+            int k = from;
+            if (from < 0) {
+                return 0;
+            }
+            if (to > nt) {
+                return 0;
+            }
+            while (k < to) {
+                if (nome.Port.cellsAt(cline, k) >= 0) {
+                    return 0;
+                }
+                nome.Port.cellsSet(cline, k, i);
+                k += 1;
+            }
+            i += 1;
+        }
+        while (g < ng) {
+            int cl = Shape.shClusterAt(buf, g);
+            if (cl >= 0) {
+                if (cl < nt) {
+                    int li = nome.Port.cellsAt(cline, cl);
+                    if (li >= 0) {
+                        if (nome.Port.cellsAt(sfirst, li) < 0) {
+                            nome.Port.cellsSet(sfirst, li, g);
+                        }
+                        nome.Port.cellsSet(slast, li, g + 1);
+                    }
+                }
+            }
+            g += 1;
+        }
+        return 1;
+    }
     public static int paTrimSpacing(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells letters, nome.Port.Cells out) {
         // Each line's TRAILING letter spacing taken back off, from its last
         // visible glyph's advance and from the line's width (D909). Answers
@@ -851,10 +911,19 @@ public final class Para {
         int chars = nome.Port.cellsLen(text);
         int changed = 0;
         int li = 0;
+        nome.Port.Cells cline = nome.Port.newCells();
+        nome.Port.Cells sfirst = nome.Port.newCells();
+        nome.Port.Cells slast = nome.Port.newCells();
+        int sliced = paLineSlices(buf, text, out, nlines, cline, sfirst, slast);
         while (li < nlines) {
             int from = Lines.lnLineStart(out, li);
             int to = Lines.lnVisibleLineEnd(text, out, li);
-            int last = Shape.shSliceLast(buf, from, to);
+            int last = 0;
+            if (sliced == 1) {
+                last = nome.Port.cellsAt(slast, li);
+            } else {
+                last = Shape.shSliceLast(buf, from, to);
+            }
             if (last > 0) {
                 int g = last - 1;
                 int c = Shape.shClusterAt(buf, g);
@@ -983,6 +1052,69 @@ public final class Para {
         if (tabw <= 0) {
             return 0;
         }
+        nome.Port.Cells cline = nome.Port.newCells();
+        nome.Port.Cells pens = nome.Port.newCells();
+        int ok = 1;
+        int k = 0;
+        while (k < chars) {
+            nome.Port.cellsPush(cline, -1);
+            k += 1;
+        }
+        while (line < nlines) {
+            int from = Lines.lnLineStart(out, line);
+            int to = Lines.lnLineEnd(out, line);
+            if ((from < 0) || (to > chars)) {
+                ok = 0;
+            }
+            if (ok == 1) {
+                k = from;
+                while (k < to) {
+                    if (nome.Port.cellsAt(cline, k) >= 0) {
+                        ok = 0;
+                    }
+                    if (ok == 1) {
+                        nome.Port.cellsSet(cline, k, line);
+                    }
+                    k += 1;
+                }
+            }
+            if (line == 0) {
+                nome.Port.cellsPush(pens, indent);
+            } else {
+                nome.Port.cellsPush(pens, 0);
+            }
+            line += 1;
+        }
+        if (ok == 1) {
+            int i = 0;
+            while (i < n) {
+                int c = Shape.shClusterAt(buf, i);
+                if ((c >= 0) && (c < chars)) {
+                    int li = nome.Port.cellsAt(cline, c);
+                    if (li >= 0) {
+                        int pen = nome.Port.cellsAt(pens, li);
+                        if (nome.Port.cellsAt(text, c) == 9) {
+                            int m = pen % tabw;
+                            if (m < 0) {
+                                m += tabw;
+                            }
+                            int adv = tabw - m;
+                            if (adv < half) {
+                                adv += tabw;
+                            }
+                            if (adv != Shape.shAdvanceAt(buf, i)) {
+                                nome.Port.cellsSet(buf, (i * 12) + 3, adv);
+                                changed += 1;
+                            }
+                        }
+                        nome.Port.cellsSet(pens, li, pen + Shape.shAdvanceAt(buf, i));
+                    }
+                }
+                i += 1;
+            }
+            return changed;
+        }
+        line = 0;
         while (line < nlines) {
             int from = Lines.lnLineStart(out, line);
             int to = Lines.lnLineEnd(out, line);
@@ -2865,11 +2997,31 @@ public final class Para {
         int count = Lines.lnLineCount(out);
         int i = 0;
         int got = 0;
+        int sliced = 0;
+        nome.Port.Cells cline = nome.Port.newCells();
+        nome.Port.Cells sfirst = nome.Port.newCells();
+        nome.Port.Cells slast = nome.Port.newCells();
+        if (nome.Port.cellsLen(levels) == 0) {
+            if (paLineSlices(buf, text, out, count, cline, sfirst, slast) == 1) {
+                sliced = 1;
+            }
+        }
         while (i < count) {
             int lavail = nome.Port.cellsAt(bandAvail, i);
             int lx = (x0 + nome.Port.cellsAt(bandStart, i)) + paLineOffset(text, buf, out, i, align, rtl, lavail, indent);
             int stretch = paLineStretch(text, buf, out, i, align, lavail, indent);
-            paVisualGlyphs(buf, text, out, i, levels, glevels, vis);
+            if (sliced == 1) {
+                int q = nome.Port.cellsAt(sfirst, i);
+                nome.Port.cellsDrop(vis, 0);
+                if (q >= 0) {
+                    while (q < nome.Port.cellsAt(slast, i)) {
+                        nome.Port.cellsPush(vis, q);
+                        q += 1;
+                    }
+                }
+            } else {
+                paVisualGlyphs(buf, text, out, i, levels, glevels, vis);
+            }
             got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics);
             i += 1;
         }

@@ -35,15 +35,22 @@
   (if (== c 47) (return 63))    ; /
   (return -1))
 
-(defn ^I32 nth-live [^Cells in ^I32 at ^I32 end ^I32 k]
-  (comment "The `k`th non-whitespace code point's INDEX, or -1.")
-  (let [^:mut ^I32 i at
+;; ONE PASS, NOT ONE SCAN PER CHARACTER (C4, D1202). The first version found
+;; the `k`th live character by walking from the start every time, which is
+;; quadratic: a 40 KB data URL took 1.6 s and the default 32 MiB resource
+;; bound admits one that would take days. Padding is read from the END, where
+;; it is, and the sextets with one cursor that steps over whitespace.
+
+(defn ^I32 live-before [^Cells in ^I32 at ^I32 end ^I32 skip]
+  (comment "The INDEX of the live code point `skip` places before the last")
+  (comment "one (0 is the last), or -1.")
+  (let [^:mut ^I32 i (- end 1)
         ^:mut ^I32 n 0]
-    (while (< i end)
+    (while (>= i at)
       (do (if (== (is-ws (cells-at in i)) 0)
-            (do (if (== n k) (return i))
+            (do (if (== n skip) (return i))
                 (set n (+ n 1))))
-          (set i (+ i 1))))
+          (set i (- i 1))))
     (return -1)))
 
 (defn ^:pub ^I32 live-count [^Cells in ^I32 at ^I32 end]
@@ -66,35 +73,37 @@
     ;; base64 character.
     (if (== (rem total 4) 0)
       (if (> total 0)
-        (let [^I32 last (nth-live in at end (- total 1))]
+        (let [^I32 last (live-before in at end 0)]
           (if (== (cells-at in last) 61)
             (do (set keep (- keep 1))
                 (if (> total 1)
-                  (let [^I32 prev (nth-live in at end (- total 2))]
+                  (let [^I32 prev (live-before in at end 1)]
                     (if (== (cells-at in prev) 61)
                       (set keep (- keep 1)))))))))) 
     (if (== (rem keep 4) 1) (return 0))
     (let [^:mut ^I32 k 0
+          ^:mut ^I32 idx at
           ^:mut ^I32 bits 0
           ^:mut ^I32 have 0]
       (while (< k keep)
         ;; BOUND FIRST, because Rust refuses a read of a value inside a
         ;; call that also takes it -- the same shape `let` fixes everywhere
         ;; else in this tree.
-        (let [^I32 idx (nth-live in at end k)
-              ^I32 c (cells-at in idx)
-              ^I32 v (sextet c)]
-          (if (< v 0)
-            (do (cells-drop out mark) (return 0)))
-          (set bits (+ (* bits 64) v))
-          (set have (+ have 6))
-          (if (== have 24)
-            (do (cells-push out (quot bits 65536))
-                (cells-push out (rem (quot bits 256) 256))
-                (cells-push out (rem bits 256))
-                (set bits 0)
-                (set have 0)))
-          (set k (+ k 1))))
+        (let [^I32 c (cells-at in idx)]
+          (if (== (is-ws c) 0)
+            (let [^I32 v (sextet c)]
+              (if (< v 0)
+                (do (cells-drop out mark) (return 0)))
+              (set bits (+ (* bits 64) v))
+              (set have (+ have 6))
+              (if (== have 24)
+                (do (cells-push out (quot bits 65536))
+                    (cells-push out (rem (quot bits 256) 256))
+                    (cells-push out (rem bits 256))
+                    (set bits 0)
+                    (set have 0)))
+              (set k (+ k 1))))
+          (set idx (+ idx 1))))
       ;; TWELVE BITS LEAVE ONE BYTE AND EIGHTEEN LEAVE TWO, with the spare
       ;; bits discarded -- which is why `WA` decodes to one byte and not to
       ;; a failure.

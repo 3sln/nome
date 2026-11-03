@@ -341,6 +341,7 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 	var posSynth int32 = 0
 	var posTag int32 = 0
 	var characterSpacing int32 = characterJustify
+	var gfrom int32 = 0
 	if para.PaCursiveScript(script) == 1 {
 		characterSpacing = 0
 	}
@@ -378,8 +379,10 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 			code = 1
 		}
 		if i > 0 {
-			if graphemes.GrBreakBetween(raw, i-1) == 0 {
+			if graphemes.GrBreakFrom(raw, gfrom, i-1) == 0 {
 				code = port.CellsAt(sourceflags, i-1)
+			} else {
+				gfrom = i
 			}
 		}
 		if mode > 0 {

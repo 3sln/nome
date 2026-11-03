@@ -120,11 +120,13 @@ pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut
         x += 1;
     }
     let mut at: i32 = 0;
+    let lbmemo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lb_prepare(text, lbmemo);
     while at < n {
         if ln_letter_pair(tailor, text, at) == 1 {
             crate::port::cells_push(lx, lb_no_break());
         } else {
-            crate::port::cells_push(lx, lb_break_between_t(tailor, text, at));
+            crate::port::cells_push(lx, lb_break_at_t(tailor, text, lbmemo, at));
         }
         at += 1;
     }
@@ -399,7 +401,7 @@ pub(crate) fn ln_cluster_fit(text: &mut crate::port::Cells, buf: &mut crate::por
     while going == 1 {
         if i >= limit {
             going = 0;
-        } else if gr_break_between(text, i) == 1 {
+        } else if gr_break_from(text, start, i) == 1 {
             if (ln_css_at(lx, i, 0) < 0) || ((ln_css_at(lx, i, 1) < ln_css_no_wrap()) && ((ln_css_at(lx, i, 1) > 0) && ((crate::port::cells_at(lx, crate::port::cells_len(lx) - 2) != 1) || (ln_css_at(lx, i, 1) == ln_ow_anywhere())))) {
                 let end: i32 = i + 1;
                 if ln_width_x(text, buf, lx, start, end) <= avail {
@@ -532,7 +534,7 @@ pub(crate) fn ln_unit_end(text: &mut crate::port::Cells, start: i32) -> i32 {
     let n: i32 = crate::port::cells_len(text);
     let mut i: i32 = start;
     while i < n {
-        if gr_break_between(text, i) == 1 {
+        if gr_break_from(text, start, i) == 1 {
             return i + 1;
         }
         i += 1;
@@ -1132,7 +1134,7 @@ pub fn ln_cluster_opportunities(text: &mut crate::port::Cells, start: i32, end: 
     let mut i: i32 = start;
     let mut n: i32 = 0;
     while i < (e - 1) {
-        if gr_break_between(text, i) == 1 {
+        if gr_break_from(text, start, i) == 1 {
             n += 1;
         }
         i += 1;

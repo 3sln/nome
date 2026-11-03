@@ -46,18 +46,19 @@ pub(crate) fn sextet(c: i32) -> i32 {
     }
     return -1;
 }
-pub(crate) fn nth_live(r#in: &mut crate::port::Cells, at: i32, end: i32, k: i32) -> i32 {
-    // The `k`th non-whitespace code point's INDEX, or -1.
-    let mut i: i32 = at;
+pub(crate) fn live_before(r#in: &mut crate::port::Cells, at: i32, end: i32, skip: i32) -> i32 {
+    // The INDEX of the live code point `skip` places before the last
+    // one (0 is the last), or -1.
+    let mut i: i32 = end - 1;
     let mut n: i32 = 0;
-    while i < end {
+    while i >= at {
         if is_ws(crate::port::cells_at(r#in, i)) == 0 {
-            if n == k {
+            if n == skip {
                 return i;
             }
             n += 1;
         }
-        i += 1;
+        i -= 1;
     }
     return -1;
 }
@@ -80,11 +81,11 @@ pub fn decode(mut out: &mut crate::port::Cells, r#in: &mut crate::port::Cells, a
     let mut keep: i32 = total;
     if (total % 4) == 0 {
         if total > 0 {
-            let last: i32 = nth_live(r#in, at, end, total - 1);
+            let last: i32 = live_before(r#in, at, end, 0);
             if crate::port::cells_at(r#in, last) == 61 {
                 keep -= 1;
                 if total > 1 {
-                    let prev: i32 = nth_live(r#in, at, end, total - 2);
+                    let prev: i32 = live_before(r#in, at, end, 1);
                     if crate::port::cells_at(r#in, prev) == 61 {
                         keep -= 1;
                     }
@@ -96,26 +97,29 @@ pub fn decode(mut out: &mut crate::port::Cells, r#in: &mut crate::port::Cells, a
         return 0;
     }
     let mut k: i32 = 0;
+    let mut idx: i32 = at;
     let mut bits: i32 = 0;
     let mut have: i32 = 0;
     while k < keep {
-        let idx: i32 = nth_live(r#in, at, end, k);
         let c: i32 = crate::port::cells_at(r#in, idx);
-        let v: i32 = sextet(c);
-        if v < 0 {
-            crate::port::cells_drop(out, mark);
-            return 0;
+        if is_ws(c) == 0 {
+            let v: i32 = sextet(c);
+            if v < 0 {
+                crate::port::cells_drop(out, mark);
+                return 0;
+            }
+            bits = (bits * 64) + v;
+            have += 6;
+            if have == 24 {
+                crate::port::cells_push(out, bits / 65536);
+                crate::port::cells_push(out, (bits / 256) % 256);
+                crate::port::cells_push(out, bits % 256);
+                bits = 0;
+                have = 0;
+            }
+            k += 1;
         }
-        bits = (bits * 64) + v;
-        have += 6;
-        if have == 24 {
-            crate::port::cells_push(out, bits / 65536);
-            crate::port::cells_push(out, (bits / 256) % 256);
-            crate::port::cells_push(out, bits % 256);
-            bits = 0;
-            have = 0;
-        }
-        k += 1;
+        idx += 1;
     }
     if have == 12 {
         crate::port::cells_push(out, bits / 16);

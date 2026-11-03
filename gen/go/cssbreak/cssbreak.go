@@ -170,10 +170,12 @@ func CbSeparator(cp int32) int32 {
 	return wspace.WsOtherSeparator(cp)
 }
 
-func CbOpportunityWs(text *port.Cells, controls *port.Cells, i int32, wrapWs int32) int32 {
+func cbOpportunityM(text *port.Cells, controls *port.Cells, memo *port.Cells, i int32, wrapWs int32) int32 {
+	// `memo` is `lb-prepare`'s table for `text` (D1202): one table serves
+	// every position whatever tailoring its controls name.
 	var ws int32 = port.CellsAt(controls, i*3)
 	var tailor int32 = port.CellsAt(controls, (i*3)+1)
-	var answer int32 = linebreak.LbBreakBetweenT(tailor, text, i)
+	var answer int32 = linebreak.LbBreakAtT(tailor, text, memo, i)
 	if answer == 2 {
 		return answer
 	}
@@ -198,6 +200,12 @@ func CbOpportunityWs(text *port.Cells, controls *port.Cells, i int32, wrapWs int
 	return answer
 }
 
+func CbOpportunityWs(text *port.Cells, controls *port.Cells, i int32, wrapWs int32) int32 {
+	var memo *port.Cells = port.NewCells()
+	linebreak.LbPrepare(text, memo)
+	return cbOpportunityM(text, controls, memo, i, wrapWs)
+}
+
 func CbOpportunity(text *port.Cells, controls *port.Cells, i int32) int32 {
 	return CbOpportunityWs(text, controls, i, port.CellsAt(controls, i*3))
 }
@@ -214,6 +222,8 @@ func CbIndexWs(text *port.Cells, controls *port.Cells, boundaries *port.Cells, l
 	var n int32 = port.CellsLen(text)
 	var i int32 = 0
 	var boundary int32 = 0
+	var memo *port.Cells = port.NewCells()
+	linebreak.LbPrepare(text, memo)
 	for i < n {
 		var wrapWs int32 = port.CellsAt(controls, i*3)
 		var overflow int32 = port.CellsAt(controls, (i*3)+2)
@@ -223,7 +233,7 @@ func CbIndexWs(text *port.Cells, controls *port.Cells, boundaries *port.Cells, l
 				boundary += 2
 			}
 		}
-		port.CellsSet(lx, (n+3)+i, CbOpportunityWs(text, controls, i, wrapWs))
+		port.CellsSet(lx, (n+3)+i, cbOpportunityM(text, controls, memo, i, wrapWs))
 		port.CellsPush(lx, port.CellsAt(controls, i*3))
 		if wspace.WsWraps(wrapWs) == 0 {
 			overflow += lines.LnCssNoWrap()

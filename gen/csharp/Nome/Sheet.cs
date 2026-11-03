@@ -1395,6 +1395,15 @@ public static class Sheet {
         }
         return 0;
     }
+    internal static int RuleDepth(nome.Port.Cells rules, int r) {
+        int d = 0;
+        int at = r;
+        while (at >= 0) {
+            d += 1;
+            at = RuleAt(rules, at, RfParent());
+        }
+        return d;
+    }
     internal static int RunJobs(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells jobs, nome.Port.Cells ev, nome.Port.Cells stack, byte[] b, nome.Port.Cells toks, int n) {
         // THE JOBS ARE WORKED THROUGH IN ORDER AND THE LIST GROWS AS THEY
         // RUN, which is what makes this a loop rather than a recursion:
@@ -1407,12 +1416,14 @@ public static class Sheet {
             int owner = nome.Port.CellsAt(jobs, j + 2);
             int mode = nome.Port.CellsAt(jobs, j + 3);
             int mark = nome.Port.CellsLen(ev);
+            Limits.LkCheck(Limits.LkTreeDepth(), (long) RuleDepth(rules, owner));
             if (mode == 1) {
                 Cssparse.DeclarationList(ev, stack, toks, b, from, to);
             } else {
                 Cssparse.RuleList(ev, stack, toks, from, to, JobTop(mode));
             }
             Walk(rules, decls, sels, jobs, ev, toks, mark, nome.Port.CellsLen(ev), owner, b, n, to);
+            nome.Port.CellsDrop(ev, mark);
             j += 4;
         }
         return 0;

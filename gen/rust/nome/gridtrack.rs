@@ -556,33 +556,22 @@ pub(crate) fn gt_size_now(sizes: &mut crate::port::Cells, i: i32, phase: i32) ->
     }
     return top;
 }
-pub(crate) fn gt_bit(mask: i32, i: i32) -> i32 {
-    let mut bit: i32 = 1;
-    let mut k: i32 = 0;
-    while k < i {
-        bit *= 2;
-        k += 1;
+pub(crate) fn gt_bit(grow: &mut crate::port::Cells, i: i32) -> i32 {
+    if i >= crate::port::cells_len(grow) {
+        return 0;
     }
-    if (mask / bit) >= 1 {
-        if ((mask / bit) - (((mask / bit) / 2) * 2)) == 1 {
-            return 1;
-        }
+    return crate::port::cells_at(grow, i);
+}
+pub(crate) fn gt_grow_clear(mut grow: &mut crate::port::Cells, n: i32) -> i32 {
+    crate::port::cells_drop(grow, 0);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(grow, 0);
+        i += 1;
     }
     return 0;
 }
-pub(crate) fn gt_set_bit(mask: i32, i: i32) -> i32 {
-    let mut bit: i32 = 1;
-    let mut k: i32 = 0;
-    while k < i {
-        bit *= 2;
-        k += 1;
-    }
-    if gt_bit(mask, i) == 1 {
-        return mask;
-    }
-    return mask + bit;
-}
-pub(crate) fn gt_ceiling(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, i: i32, phase: i32, growable: i32) -> i32 {
+pub(crate) fn gt_ceiling(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, i: i32, phase: i32, growable: &mut crate::port::Cells) -> i32 {
     // The limit a track freezes at while space is distributed UP TO
     // LIMITS.
     // 
@@ -633,7 +622,7 @@ pub(crate) fn gt_ceiling(tracks: &mut crate::port::Cells, sizes: &mut crate::por
     }
     return limit;
 }
-pub(crate) fn gt_top(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, i: i32, phase: i32, growable: i32, capped: i32) -> i32 {
+pub(crate) fn gt_top(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, i: i32, phase: i32, growable: &mut crate::port::Cells, capped: i32) -> i32 {
     // The limit a track freezes at in WHICHEVER round is running.
     // `DISTRIBUTE SPACE BEYOND LIMITS` has no limit -- that is the
     // whole of it -- but a `fit-content()` track keeps one (D724),
@@ -742,7 +731,7 @@ pub(crate) fn gt_scratch_room(mut scratch: &mut crate::port::Cells, n: i32) -> i
     }
     return 0;
 }
-pub(crate) fn gt_hand_out(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, first: i32, span: i32, phase: i32, growable: i32, want: i32, fallback: i32, space: i32, capped: i32, flexy: i32) -> i32 {
+pub(crate) fn gt_hand_out(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, first: i32, span: i32, phase: i32, growable: &mut crate::port::Cells, want: i32, fallback: i32, space: i32, capped: i32, flexy: i32) -> i32 {
     // `DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A
     // TRACK'S ITEM-INCURRED INCREASE AS ITS AFFECTED SIZE +
     // ITEM-INCURRED INCREASE REACHES ITS LIMIT (AND CONTINUING TO
@@ -840,7 +829,7 @@ pub(crate) fn gt_flex_total(tracks: &mut crate::port::Cells, first: i32, span: i
     }
     return sum;
 }
-pub(crate) fn gt_hand_flex(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, first: i32, span: i32, phase: i32, growable: i32, want: i32, fallback: i32, space: i32, capped: i32, whole: i32) -> i32 {
+pub(crate) fn gt_hand_flex(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, first: i32, span: i32, phase: i32, growable: &mut crate::port::Cells, want: i32, fallback: i32, space: i32, capped: i32, whole: i32) -> i32 {
     // §12.5.1's distribution with the flexible step's share rule in
     // place of `equally`:
     // 
@@ -998,7 +987,7 @@ pub(crate) fn gt_crosses_flex(tracks: &mut crate::port::Cells, first: i32, span:
     }
     return 0;
 }
-pub(crate) fn gt_one_item(tracks: &mut crate::port::Cells, items: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, k: i32, phase: i32, growable: i32, n: i32, flexy: i32) -> i32 {
+pub(crate) fn gt_one_item(tracks: &mut crate::port::Cells, items: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, k: i32, phase: i32, growable: &mut crate::port::Cells, n: i32, flexy: i32) -> i32 {
     // §12.5.1 for one item: find the space, distribute it up to the
     // limits of the affected tracks, then into the non-affected
     // tracks the item also spans, then beyond limits -- and fold the
@@ -1067,7 +1056,7 @@ pub(crate) fn gt_one_item(tracks: &mut crate::port::Cells, items: &mut crate::po
     }
     return 0;
 }
-pub(crate) fn gt_apply(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, scratch: &mut crate::port::Cells, n: i32, phase: i32, flexy: i32) -> i32 {
+pub(crate) fn gt_apply(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, scratch: &mut crate::port::Cells, n: i32, phase: i32, flexy: i32, mut born: &mut crate::port::Cells) -> i32 {
     // `UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED
     // INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH
     // LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED
@@ -1082,7 +1071,7 @@ pub(crate) fn gt_apply(tracks: &mut crate::port::Cells, mut sizes: &mut crate::p
     // it -- phase 3 there `sets the growth limit of track 2 to 20`
     // purely by this clause, the two limits already summing to what
     // the item asked for.
-    let mut born: i32 = 0;
+    gt_grow_clear(born, n);
     let mut i: i32 = 0;
     while i < n {
         let add: i32 = gt_planned(scratch, i);
@@ -1097,7 +1086,7 @@ pub(crate) fn gt_apply(tracks: &mut crate::port::Cells, mut sizes: &mut crate::p
                 if top == gt_infinite() {
                     let floor: i32 = gt_base(sizes, i);
                     crate::port::cells_set(sizes, (i * 2) + 1, floor + add);
-                    born = gt_set_bit(born, i);
+                    crate::port::cells_set(born, i, 1);
                 } else {
                     crate::port::cells_set(sizes, (i * 2) + 1, top + add);
                 }
@@ -1105,7 +1094,7 @@ pub(crate) fn gt_apply(tracks: &mut crate::port::Cells, mut sizes: &mut crate::p
         }
         i += 1;
     }
-    return born;
+    return 0;
 }
 pub(crate) fn gt_raise_limits(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, n: i32) -> i32 {
     // `IF AT THIS POINT ANY TRACK'S GROWTH LIMIT IS NOW LESS THAN
@@ -1144,7 +1133,8 @@ pub fn gt_spanning(tracks: &mut crate::port::Cells, items: &mut crate::port::Cel
     gt_scratch_room(scratch, n);
     while span <= n {
         let mut phase: i32 = 0;
-        let mut growable: i32 = 0;
+        let growable: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        gt_grow_clear(growable, n);
         while phase <= 4 {
             if phase == 3 {
                 gt_raise_limits(tracks, sizes, n);
@@ -1159,7 +1149,7 @@ pub fn gt_spanning(tracks: &mut crate::port::Cells, items: &mut crate::port::Cel
                 }
                 k += 1;
             }
-            let born: i32 = gt_apply(tracks, sizes, scratch, n, phase, 0);
+            gt_apply(tracks, sizes, scratch, n, phase, 0, growable);
             // `MARK ANY TRACKS WHOSE GROWTH LIMIT CHANGED
             // FROM INFINITE TO FINITE IN THIS STEP AS
             // INFINITELY GROWABLE FOR THE NEXT STEP` -- for
@@ -1180,7 +1170,6 @@ pub fn gt_spanning(tracks: &mut crate::port::Cells, items: &mut crate::port::Cel
             // because `for the next step` is what the
             // specification says and the reader should not
             // have to reconstruct the lifetime to be sure.
-            growable = born;
             phase += 1;
         }
         span += 1;
@@ -1208,8 +1197,9 @@ pub fn gt_spanning_flex(tracks: &mut crate::port::Cells, items: &mut crate::port
     let n: i32 = gt_count(tracks);
     let m: i32 = gt_item_count(items);
     let mut phase: i32 = 0;
-    let mut growable: i32 = 0;
+    let growable: &mut crate::port::Cells = &mut crate::port::Cells::new();
     gt_scratch_room(scratch, n);
+    gt_grow_clear(growable, n);
     while phase <= 4 {
         if phase == 3 {
             gt_raise_limits(tracks, sizes, n);
@@ -1222,8 +1212,7 @@ pub fn gt_spanning_flex(tracks: &mut crate::port::Cells, items: &mut crate::port
             }
             k += 1;
         }
-        let born: i32 = gt_apply(tracks, sizes, scratch, n, phase, 1);
-        growable = born;
+        gt_apply(tracks, sizes, scratch, n, phase, 1, growable);
         phase += 1;
     }
     return 0;

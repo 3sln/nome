@@ -3,14 +3,14 @@
 ;; serialization, so attribute text cannot inject CSS rules or declarations.
 (ns nome.svghints
   (:require [nome.lang :refer [I32 Cells Blob Bytes new-cells new-bytes bytes-blob bytes-push bytes-len]]
-            [nome.port :refer [cells-at cells-len cells-push blob-u8 blob-len]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set blob-u8 blob-len]]
             [nome.dom :refer [node-count node-at nf-kind nf-ns nk-element]]
             [nome.svgstyle :refer [ss-prop ss-stride ss-decode]]
             [nome.svgdata :refer [sn-white-space sn-marker sn-mask sd-attr sd-row sd-byte sd-text]]
             [nome.svgparse :refer [sv-length]]
             [nome.vectorpath :refer [vp-error]]
             [nome.svgpath :refer [sp-number]]
-            [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or]]))
+            [kin.lang :refer [defn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 (defdata sh-bytes :emitter kin.lang/flat-array :data [64 110 97 109 101 115 112 97 99 101 32 115 118 103 104 105 110 116 32 34 104 116 116 112 58 47 47 119 119 119 46 119 51 46 111 114 103 47 50 48 48 48 47 115 118 103 34 59 10 64 108 97 121 101 114 123 58 119 104 101 114 101 40 115 118 103 104 105 110 116 124 42 91 61 34 34 93 41 123 58 125 10 112 120 92 32 125 10] :accessors {^I32 sh-byte [^I32 ignored ^I32 i]})
 (defdata sh-rows :emitter kin.lang/flat-array :data [0 56 56 17 73 2 75 4 79 1 80 2 82 2 84 1 85 1 86 2] :accessors {^I32 sh-row [^I32 ignored ^I32 i]})
 (defn ^I32 sh-frag [^:mut ^Cells out ^I32 frag]
@@ -22,19 +22,113 @@
 (defn ^I32 sh-name [^:mut ^Cells out ^I32 word]
   (let [^I32 at (sd-row 0 (* word 2)) ^I32 n (sd-row 0 (+ (* word 2) 1)) ^:mut ^I32 i 0]
     (while (< i n) (do (cells-push out (sd-byte 0 (+ at i))) (set i (+ i 1))))) (return 0))
+;; C4 (D1202): ONE RULE PER DISTINCT ATTRIBUTE AND VALUE. Each hint is an
+;; attribute selector, `[fill="red"]{fill:red}`, so it matches EVERY element
+;; carrying that pair -- and the first version wrote one per element, so two
+;; hundred `<rect fill="red">` were two hundred identical rules each matching
+;; all two hundred: forty thousand candidates, and eight hundred rects took
+;; fifteen seconds to cascade. Identical rules decide nothing between them,
+;; so only the LAST of each is written: every element matches rules of the
+;; same contents as before, and the last of them in sheet order -- the one
+;; equal specificity lets win -- is still where it was, so every winner is the
+;; winner it was. The pass that finds each pair's last occurrence keys a
+;; table on the pair; `sh-want` answers whether occurrence `n` is that one.
+
+(defn ^I32 sh-key-hash [^I32 word ^Blob value]
+  (let [^:mut ^I32 h (rem (+ (* word 31) (blob-len value)) 1048573) ^:mut ^I32 i 0]
+    (while (< i (blob-len value))
+      (do (set h (rem (+ (* h 31) (blob-u8 value i)) 1048573))
+          (set i (+ i 1))))
+    (return h)))
+
+(defn ^I32 sh-same [^Cells pool ^I32 at ^I32 word ^Blob value]
+  (comment "Does the entry stored at `at` (word, length, bytes) equal this pair?")
+  (if (!= (cells-at pool at) word) (return 0))
+  (if (!= (cells-at pool (+ at 1)) (blob-len value)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len value))
+      (do (if (!= (cells-at pool (+ (+ at 3) i)) (blob-u8 value i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 sh-slot [^Cells table ^Cells pool ^I32 word ^Blob value]
+  (comment "The table slot holding this pair, or the empty one it would take.")
+  (let [^I32 size (cells-len table)
+        ^:mut ^I32 at (rem (sh-key-hash word value) size)]
+    (while (>= (cells-at table at) 0)
+      (do (if (== (sh-same pool (cells-at table at) word value) 1) (return at))
+          (set at (rem (+ at 1) size))))
+    (return at)))
+
+(defn ^I32 sh-note [^:mut ^Cells table ^:mut ^Cells pool ^I32 word ^Blob value ^I32 n]
+  (comment "Record that occurrence `n` is the latest of this pair.")
+  (let [^I32 slot (sh-slot table pool word value)]
+    (if (>= (cells-at table slot) 0)
+      (do (cells-set pool (+ (cells-at table slot) 2) n) (return 0)))
+    (cells-set table slot (cells-len pool))
+    (cells-push pool word) (cells-push pool (blob-len value)) (cells-push pool n)
+    (let [^:mut ^I32 i 0]
+      (while (< i (blob-len value))
+        (do (cells-push pool (blob-u8 value i)) (set i (+ i 1))))))
+  (return 1))
+
+(defn ^I32 sh-want [^Cells table ^Cells pool ^I32 word ^Blob value ^I32 n]
+  (let [^I32 slot (sh-slot table pool word value)]
+    (if (< (cells-at table slot) 0) (return 0))
+    (if (== (cells-at pool (+ (cells-at table slot) 2)) n) (return 1))
+    (return 0)))
+
+(defn ^I32 sh-hint-word [^I32 p]
+  (let [^:mut ^I32 word (sn-marker)]
+    (if (>= p 0) (set word (ss-prop p)))
+    (if (== p 41) (set word (sn-white-space)))
+    (if (== p 50) (set word (sn-mask)))
+    (return word)))
+
+(defn ^I32 sh-hint-at [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 p ^:mut ^Bytes value]
+  (comment "1 when element `el` carries hint `p` with a value the property")
+  (comment "decoder accepts, its bytes in `value`.")
+  (let [^:mut ^I32 decoded-prop p]
+    (if (< p 0) (set decoded-prop 45))
+    (if (== (sd-attr nodes attrs text el (sh-hint-word p) 0 value) 1)
+      (if (!= (ss-decode (bytes-blob value) decoded-prop 0 (new-cells)) (vp-error))
+        (return 1))))
+  (return 0))
+
 (defn ^:pub ^I32 sh-sheet [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells out]
-  (let [^:mut ^I32 el 0 ^:mut ^I32 count 0 ^:mut ^I32 header 0]
+  (let [^:mut ^I32 el 0 ^:mut ^I32 count 0 ^:mut ^I32 header 0 ^:mut ^I32 n 0
+        ^Cells table (new-cells) ^Cells pool (new-cells) ^:mut ^I32 hints 0]
+    ;; Pass one: how many hints there are (the table's size) and, keyed by
+    ;; pair, the index of each pair's last occurrence.
+    (while (< el (node-count nodes))
+      (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
+            (let [^:mut ^I32 q -1]
+              (while (< q (ss-stride))
+                (do (if (== (sh-hint-at nodes attrs text el q (new-bytes)) 1) (set hints (+ hints 1)))
+                    (set q (+ q 1))))))
+          (set el (+ el 1))))
+    (let [^:mut ^I32 t 0]
+      (while (< t (+ (* hints 2) 1)) (do (cells-push table -1) (set t (+ t 1)))))
+    (set el 0)
+    (while (< el (node-count nodes))
+      (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
+            (let [^:mut ^I32 r -1]
+              (while (< r (ss-stride))
+                (let [^Bytes found (new-bytes)]
+                  (if (== (sh-hint-at nodes attrs text el r found) 1)
+                    (do (sh-note table pool (sh-hint-word r) (bytes-blob found) n)
+                        (set n (+ n 1))))
+                  (set r (+ r 1))))))
+          (set el (+ el 1))))
+    ;; Pass two: the same walk, writing each pair at its last occurrence only.
+    (set el 0) (set n 0)
     (while (< el (node-count nodes))
       (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
             (let [^:mut ^I32 p -1]
               (while (< p (ss-stride))
-                (let [^:mut ^I32 word (sn-marker) ^Bytes value (new-bytes) ^:mut ^I32 decoded-prop p]
-                  (if (>= p 0) (set word (ss-prop p)) (set decoded-prop 45))
-                  (if (== p 41) (set word (sn-white-space)))
-                  (if (== p 50) (set word (sn-mask)))
-                  (let [^:mut ^I32 found (sd-attr nodes attrs text el word 0 value)]
-                  (if (== found 1)
-                    (if (!= (ss-decode (bytes-blob value) decoded-prop 0 (new-cells)) (vp-error))
+                (let [^I32 word (sh-hint-word p) ^Bytes value (new-bytes)]
+                  (if (== (sh-hint-at nodes attrs text el p value) 1)
+                    (do (if (== (sh-want table pool word (bytes-blob value) n) 1)
                       (do (if (== header 0) (do (sh-frag out 0) (set header 1)))
                           (sh-frag out 1) (sh-name out word) (sh-frag out 2)
                           (let [^:mut ^I32 k 0]
@@ -47,6 +141,7 @@
                             (if (or (and (>= p 13) (<= p 21)) (or (== p 33) (or (== p 43) (== p 44))))
                               (do (cells-push cursor 0) (sp-number (bytes-blob value) cursor 1024 0)
                                   (if (== (cells-at cursor 0) (bytes-len value)) (sh-frag out 6)))))
-                          (sh-frag out 5) (set count (+ count 1))))))
+                          (sh-frag out 5) (set count (+ count 1))))
+                        (set n (+ n 1))))
                   (set p (+ p 1))))))
           (set el (+ el 1)))) (if (> count 0) (sh-frag out 9)) (return count)))

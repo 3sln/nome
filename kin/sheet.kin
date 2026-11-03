@@ -19,7 +19,8 @@
 ;; depth a document nests to is the document's to choose; the stack is not
 ;; (D83).
 (ns nome.sheet
-  (:require [nome.lang :refer [I32 Blob Cells Sink]]
+  (:require [nome.lang :refer [I32 Blob Cells Sink i64]]
+            [nome.limits :refer [lk-check lk-tree-depth]]
             [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
                                cells-drop sink-i32]]
             [nome.csstokens :refer [ct-ident ct-lbrace ct-rbrace ct-lbracket
@@ -1077,6 +1078,22 @@
               (set j (+ j 2)))))))
     (return 0)))
 
+;; C4 (D1202): A BODY IS RE-READ ONCE PER RULE IT IS INSIDE. Each job parses
+;; its block from the tokens, so a rule nested `d` deep is read `d` times and
+;; twenty thousand nested `@media all{` held 5.5 GB of events within thirty
+;; seconds. The nesting is the document's tree, and the tree-depth bound is
+;; the one that already covers open elements and SVG instancing: a job whose
+;; rule is deeper than it is a named limit error, before its body is read.
+;; Every event a job emitted is dropped once its rules are built, too -- the
+;; rules keep token indices, never event ones.
+
+(defn ^I32 rule-depth [^Cells rules ^I32 r]
+  (let [^:mut ^I32 d 0 ^:mut ^I32 at r]
+    (while (>= at 0)
+      (do (set d (+ d 1))
+          (set at (rule-at rules at (rf-parent)))))
+    (return d)))
+
 (defn ^I32 run-jobs [^:mut ^Cells rules ^:mut ^Cells decls
                      ^:mut ^Cells sels ^:mut ^Cells jobs ^:mut ^Cells ev
                      ^:mut ^Cells stack ^Blob b ^Cells toks ^I32 n]
@@ -1091,6 +1108,7 @@
             ^I32 owner (cells-at jobs (+ j 2))
             ^I32 mode (cells-at jobs (+ j 3))
             ^I32 mark (cells-len ev)]
+        (lk-check (lk-tree-depth) (i64 (rule-depth rules owner)))
         ;; THE TOP LEVEL IS NOT AN AT-RULE'S BODY: CDO and CDC are
         ;; discarded in a stylesheet and are ordinary tokens inside a
         ;; block, so the job says which it is.
@@ -1098,6 +1116,7 @@
           (declaration-list ev stack toks b from to)
           (rule-list ev stack toks from to (job-top mode)))
         (walk rules decls sels jobs ev toks mark (cells-len ev) owner b n to)
+        (cells-drop ev mark)
         (set j (+ j 4)))))
   (return 0))
 

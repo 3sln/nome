@@ -127,14 +127,21 @@
 ;; GB12/GB13 and GB9c both ask about what came BEFORE the boundary, and
 ;; neither can be answered from the two adjacent code points.
 
-(defn ^I32 gr-ri-run [^Cells text ^I32 at]
+(defn ^I32 gr-ri-run-from [^Cells text ^I32 from ^I32 at]
   (comment "How many Regional_Indicators run backwards from `at`, which is")
   (comment "the last index before the boundary. GB12/GB13 join only when")
   (comment "that count is ODD: a flag is two RIs, so the boundary after an")
   (comment "even-length run starts a new flag.")
+  (comment "")
+  (comment "COUNTING NO FURTHER BACK THAN `from` (D1202). When")
+  (comment "`from` is a cluster boundary the answer's parity -- all GB12/GB13")
+  (comment "read -- is the same: a boundary inside a run of indicators falls")
+  (comment "after an even count, so the pairs restart there. A line or unit")
+  (comment "start is one, and walking from it keeps a caller that asks at")
+  (comment "every position of a long run linear rather than quadratic.")
   (let [^:mut ^I32 i at
         ^:mut ^I32 n 0]
-    (while (>= i 0)
+    (while (>= i from)
       (do (if (== (gc-class (cells-at text i)) (gc-ri))
             (do (set n (+ n 1))
                 (set i (- i 1)))
@@ -205,7 +212,9 @@
     (return answer)))
 
 
-(defn ^:pub ^I32 gr-break-between [^Cells text ^I32 at]
+(defn ^:pub ^I32 gr-break-from [^Cells text ^I32 from ^I32 at]
+  (comment "`gr-break-between` for a caller that knows `from` is a cluster")
+  (comment "boundary at or before `at` (0 is always one) -- D1202.")
   (comment "Is there a cluster boundary between code point `at` and code")
   (comment "point `at + 1`? UAX #29's thirteen rules, IN ORDER, first match")
   (comment "winning -- each `if` below is one rule and the comment names it.")
@@ -268,10 +277,13 @@
       ;; GB12 and GB13: RI RI x RI, only when the run behind is odd.
       (if (== a (gc-ri))
         (if (== b (gc-ri))
-          (if (== (gr-odd (gr-ri-run text at)) 1)
+          (if (== (gr-odd (gr-ri-run-from text from at)) 1)
             (return 0))))
       ;; GB999: break everywhere else.
       (return 1))))
+
+(defn ^:pub ^I32 gr-break-between [^Cells text ^I32 at]
+  (return (gr-break-from text 0 at)))
 
 ;; ------------------------------------------------------------- the walk
 

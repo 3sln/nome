@@ -10,7 +10,7 @@
             [nome.shape :refer [sh-buffer-len sh-cluster-at sh-advance-at]]
             [nome.lines :refer [ln-inline-marker ln-line-count ln-line-start ln-line-end
                                 ln-visible-end ln-visible-line-end ln-width]]
-            [nome.linebreak :refer [lb-break-between-t]]
+            [nome.linebreak :refer [lb-break-at-t lb-prepare]]
             [kin.lang :refer [defn return let set while if do comment quot
                               + - * < > <= >= == != and or]]))
 
@@ -19,7 +19,7 @@
 
 (defn ^:pub ^I32 ib-index [^Cells boxes ^Blob t ^Cells rows ^Cells model
                             ^Cells cps ^Cells owner ^Cells buf ^:mut ^Cells lx]
-  (let [^I32 n (cells-len cps) ^:mut ^I32 i 0 ^:mut ^I32 found 0]
+  (let [^I32 n (cells-len cps) ^:mut ^I32 i 0 ^:mut ^I32 found 0 ^Cells lbmemo (new-cells)]
     (while (< i n)
       (do (if (== (cells-at cps i) 8288)
             (if (== (ib-clone boxes t rows owner i) 1) (set found 1)))
@@ -41,8 +41,9 @@
             (do (cells-set lx (+ 2 i) (+ (cells-at lx (+ 2 i)) (cells-at lx (+ 1 i))))
                 (set i (+ i 1))))
           (set i 0)
+          (lb-prepare cps lbmemo)
           (while (< i n)
-            (do (cells-push lx (lb-break-between-t 0 cps i)) (set i (+ i 1))))))
+            (do (cells-push lx (lb-break-at-t 0 cps lbmemo i)) (set i (+ i 1))))))
     ;; Chrome156's inline clone policy: continuation starts consume line room;
     ;; a cloned end decoration may extend past that room. Actual source ends
     ;; remain ordinary measured clusters. Retain both debts for observation;

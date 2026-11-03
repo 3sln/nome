@@ -325,6 +325,7 @@ pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, d
     let mut pos_synth: i32 = 0;
     let mut pos_tag: i32 = 0;
     let mut character_spacing: i32 = character_justify;
+    let mut gfrom: i32 = 0;
     if pa_cursive_script(script) == 1 {
         character_spacing = 0;
     }
@@ -362,8 +363,10 @@ pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, d
             code = 1;
         }
         if i > 0 {
-            if gr_break_between(raw, i - 1) == 0 {
+            if gr_break_from(raw, gfrom, i - 1) == 0 {
                 code = crate::port::cells_at(sourceflags, i - 1);
+            } else {
+                gfrom = i;
             }
         }
         if mode > 0 {

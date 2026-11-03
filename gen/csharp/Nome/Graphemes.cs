@@ -151,14 +151,21 @@ public static class Graphemes {
         // is why it matters, the range-end gap having shipped twice.
         return Gbtable.GbClassOf(cp);
     }
-    internal static int GrRiRun(nome.Port.Cells text, int at) {
+    internal static int GrRiRunFrom(nome.Port.Cells text, int from, int at) {
         // How many Regional_Indicators run backwards from `at`, which is
         // the last index before the boundary. GB12/GB13 join only when
         // that count is ODD: a flag is two RIs, so the boundary after an
         // even-length run starts a new flag.
+        // 
+        // COUNTING NO FURTHER BACK THAN `from` (D1202). When
+        // `from` is a cluster boundary the answer's parity -- all GB12/GB13
+        // read -- is the same: a boundary inside a run of indicators falls
+        // after an even count, so the pairs restart there. A line or unit
+        // start is one, and walking from it keeps a caller that asks at
+        // every position of a long run linear rather than quadratic.
         int i = at;
         int n = 0;
-        while (i >= 0) {
+        while (i >= from) {
             if (GcClass(nome.Port.CellsAt(text, i)) == GcRi()) {
                 n += 1;
                 i -= 1;
@@ -249,7 +256,9 @@ public static class Graphemes {
         }
         return answer;
     }
-    public static int GrBreakBetween(nome.Port.Cells text, int at) {
+    public static int GrBreakFrom(nome.Port.Cells text, int from, int at) {
+        // `gr-break-between` for a caller that knows `from` is a cluster
+        // boundary at or before `at` (0 is always one) -- D1202.
         // Is there a cluster boundary between code point `at` and code
         // point `at + 1`? UAX #29's thirteen rules, IN ORDER, first match
         // winning -- each `if` below is one rule and the comment names it.
@@ -328,12 +337,15 @@ public static class Graphemes {
         }
         if (a == GcRi()) {
             if (b == GcRi()) {
-                if (GrOdd(GrRiRun(text, at)) == 1) {
+                if (GrOdd(GrRiRunFrom(text, from, at)) == 1) {
                     return 0;
                 }
             }
         }
         return 1;
+    }
+    public static int GrBreakBetween(nome.Port.Cells text, int at) {
+        return GrBreakFrom(text, 0, at);
     }
     public static int GrNext(nome.Port.Cells text, int from) {
         // The index one past the cluster starting at `from`, which is

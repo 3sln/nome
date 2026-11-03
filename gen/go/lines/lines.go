@@ -130,11 +130,13 @@ func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) in
 		x += 1
 	}
 	var at int32 = 0
+	var lbmemo *port.Cells = port.NewCells()
+	linebreak.LbPrepare(text, lbmemo)
 	for at < n {
 		if lnLetterPair(tailor, text, at) == 1 {
 			port.CellsPush(lx, linebreak.LbNoBreak())
 		} else {
-			port.CellsPush(lx, linebreak.LbBreakBetweenT(tailor, text, at))
+			port.CellsPush(lx, linebreak.LbBreakAtT(tailor, text, lbmemo, at))
 		}
 		at += 1
 	}
@@ -429,7 +431,7 @@ func lnClusterFit(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32
 	for going == 1 {
 		if i >= limit {
 			going = 0
-		} else if graphemes.GrBreakBetween(text, i) == 1 {
+		} else if graphemes.GrBreakFrom(text, start, i) == 1 {
 			if (LnCssAt(lx, i, 0) < 0) || ((LnCssAt(lx, i, 1) < LnCssNoWrap()) && ((LnCssAt(lx, i, 1) > 0) && ((port.CellsAt(lx, port.CellsLen(lx)-2) != 1) || (LnCssAt(lx, i, 1) == LnOwAnywhere())))) {
 				var end int32 = i + 1
 				if LnWidthX(text, buf, lx, start, end) <= avail {
@@ -573,7 +575,7 @@ func lnUnitEnd(text *port.Cells, start int32) int32 {
 	var n int32 = port.CellsLen(text)
 	var i int32 = start
 	for i < n {
-		if graphemes.GrBreakBetween(text, i) == 1 {
+		if graphemes.GrBreakFrom(text, start, i) == 1 {
 			return i + 1
 		}
 		i += 1
@@ -1211,7 +1213,7 @@ func LnClusterOpportunities(text *port.Cells, start int32, end int32) int32 {
 	var i int32 = start
 	var n int32 = 0
 	for i < (e - 1) {
-		if graphemes.GrBreakBetween(text, i) == 1 {
+		if graphemes.GrBreakFrom(text, start, i) == 1 {
 			n += 1
 		}
 		i += 1

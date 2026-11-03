@@ -81,7 +81,7 @@
                                pa-retab pa-band-avail pa-trim-spacing
                                pa-object pa-float-box pa-abs-box
                                pa-anchor-line pa-anchor-before
-                               pa-place-atomics-v pa-counted-height
+                               pa-place-atomics-v pa-line-slices pa-counted-height
                                pa-line-top-of pa-box-baseline-of
                                pa-line-box-height pa-line-boxes
                                pa-owner-of pa-chain-len
@@ -896,53 +896,9 @@
 (defn ^:pub ^I32 tp-line-slices [^Cells buf ^Cells text ^Cells out
                                  ^I32 count ^:mut ^Cells cline
                                  ^:mut ^Cells sfirst ^:mut ^Cells slast]
-  (comment "EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF")
-  (comment "THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:")
-  (comment "`ln-line-start` up to `ln-visible-end`. Each of those scanned the")
-  (comment "whole buffer once a line. A character's line is `cline`'s cell;")
-  (comment "a glyph whose cluster has a line is that line's, the first such")
-  (comment "glyph its first and one past the last its last -- what each scan")
-  (comment "answers, since a cluster is in at most one slice. Lines whose")
-  (comment "slices overlap (none a breaker writes) answer 0 and are left to")
-  (comment "the scans; 1 otherwise, with -1 for an empty slice.")
-  (let [^I32 nt (cells-len text)
-        ^I32 ng (sh-buffer-len buf)
-        ^:mut ^I32 c 0
-        ^:mut ^I32 i 0
-        ^:mut ^I32 g 0]
-    (cells-drop cline 0)
-    (cells-drop sfirst 0)
-    (cells-drop slast 0)
-    (while (< c nt)
-      (do (cells-push cline -1)
-          (set c (+ c 1))))
-    (while (< i count)
-      (do (cells-push sfirst -1)
-          (cells-push slast -1)
-          (let [^I32 from (ln-line-start out i)
-                ^I32 to (ln-visible-line-end text out i)
-                ^:mut ^I32 k from]
-            (if (< from 0)
-              (return 0))
-            (if (> to nt)
-              (return 0))
-            (while (< k to)
-              (do (if (>= (cells-at cline k) 0)
-                    (return 0))
-                  (cells-set cline k i)
-                  (set k (+ k 1)))))
-          (set i (+ i 1))))
-    (while (< g ng)
-      (do (let [^I32 cl (sh-cluster-at buf g)]
-            (if (>= cl 0)
-              (if (< cl nt)
-                (let [^I32 li (cells-at cline cl)]
-                  (if (>= li 0)
-                    (do (if (< (cells-at sfirst li) 0)
-                          (cells-set sfirst li g))
-                        (cells-set slast li (+ g 1))))))))
-          (set g (+ g 1))))
-    (return 1)))
+  (comment "`pa-line-slices` (D1103), which moved to `nome.para` so that")
+  (comment "`pa-place-atomics-v` asks it too (D1202).")
+  (return (pa-line-slices buf text out count cline sfirst slast)))
 
 (defn ^:pub ^I32 tp-line-table [^Cells out ^Cells owner ^Cells lmetrics
                                 ^I32 b ^I32 count ^:mut ^Cells lbs

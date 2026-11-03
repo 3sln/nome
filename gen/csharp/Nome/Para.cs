@@ -833,6 +833,66 @@ public static class Para {
         }
         return 0;
     }
+    public static int PaLineSlices(nome.Port.Cells buf, nome.Port.Cells text, nome.Port.Cells @out, int count, nome.Port.Cells cline, nome.Port.Cells sfirst, nome.Port.Cells slast) {
+        // EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF
+        // THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:
+        // `ln-line-start` up to `ln-visible-end`. Each of those scanned the
+        // whole buffer once a line. A character's line is `cline`'s cell;
+        // a glyph whose cluster has a line is that line's, the first such
+        // glyph its first and one past the last its last -- what each scan
+        // answers, since a cluster is in at most one slice. Lines whose
+        // slices overlap (none a breaker writes) answer 0 and are left to
+        // the scans; 1 otherwise, with -1 for an empty slice.
+        int nt = nome.Port.CellsLen(text);
+        int ng = Shape.ShBufferLen(buf);
+        int c = 0;
+        int i = 0;
+        int g = 0;
+        nome.Port.CellsDrop(cline, 0);
+        nome.Port.CellsDrop(sfirst, 0);
+        nome.Port.CellsDrop(slast, 0);
+        while (c < nt) {
+            nome.Port.CellsPush(cline, -1);
+            c += 1;
+        }
+        while (i < count) {
+            nome.Port.CellsPush(sfirst, -1);
+            nome.Port.CellsPush(slast, -1);
+            int from = Lines.LnLineStart(@out, i);
+            int to = Lines.LnVisibleLineEnd(text, @out, i);
+            int k = from;
+            if (from < 0) {
+                return 0;
+            }
+            if (to > nt) {
+                return 0;
+            }
+            while (k < to) {
+                if (nome.Port.CellsAt(cline, k) >= 0) {
+                    return 0;
+                }
+                nome.Port.CellsSet(cline, k, i);
+                k += 1;
+            }
+            i += 1;
+        }
+        while (g < ng) {
+            int cl = Shape.ShClusterAt(buf, g);
+            if (cl >= 0) {
+                if (cl < nt) {
+                    int li = nome.Port.CellsAt(cline, cl);
+                    if (li >= 0) {
+                        if (nome.Port.CellsAt(sfirst, li) < 0) {
+                            nome.Port.CellsSet(sfirst, li, g);
+                        }
+                        nome.Port.CellsSet(slast, li, g + 1);
+                    }
+                }
+            }
+            g += 1;
+        }
+        return 1;
+    }
     public static int PaTrimSpacing(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells letters, nome.Port.Cells @out) {
         // Each line's TRAILING letter spacing taken back off, from its last
         // visible glyph's advance and from the line's width (D909). Answers
@@ -851,10 +911,19 @@ public static class Para {
         int chars = nome.Port.CellsLen(text);
         int changed = 0;
         int li = 0;
+        nome.Port.Cells cline = nome.Port.NewCells();
+        nome.Port.Cells sfirst = nome.Port.NewCells();
+        nome.Port.Cells slast = nome.Port.NewCells();
+        int sliced = PaLineSlices(buf, text, @out, nlines, cline, sfirst, slast);
         while (li < nlines) {
             int from = Lines.LnLineStart(@out, li);
             int to = Lines.LnVisibleLineEnd(text, @out, li);
-            int last = Shape.ShSliceLast(buf, from, to);
+            int last = 0;
+            if (sliced == 1) {
+                last = nome.Port.CellsAt(slast, li);
+            } else {
+                last = Shape.ShSliceLast(buf, from, to);
+            }
             if (last > 0) {
                 int g = last - 1;
                 int c = Shape.ShClusterAt(buf, g);
@@ -983,6 +1052,69 @@ public static class Para {
         if (tabw <= 0) {
             return 0;
         }
+        nome.Port.Cells cline = nome.Port.NewCells();
+        nome.Port.Cells pens = nome.Port.NewCells();
+        int ok = 1;
+        int k = 0;
+        while (k < chars) {
+            nome.Port.CellsPush(cline, -1);
+            k += 1;
+        }
+        while (line < nlines) {
+            int from = Lines.LnLineStart(@out, line);
+            int to = Lines.LnLineEnd(@out, line);
+            if ((from < 0) || (to > chars)) {
+                ok = 0;
+            }
+            if (ok == 1) {
+                k = from;
+                while (k < to) {
+                    if (nome.Port.CellsAt(cline, k) >= 0) {
+                        ok = 0;
+                    }
+                    if (ok == 1) {
+                        nome.Port.CellsSet(cline, k, line);
+                    }
+                    k += 1;
+                }
+            }
+            if (line == 0) {
+                nome.Port.CellsPush(pens, indent);
+            } else {
+                nome.Port.CellsPush(pens, 0);
+            }
+            line += 1;
+        }
+        if (ok == 1) {
+            int i = 0;
+            while (i < n) {
+                int c = Shape.ShClusterAt(buf, i);
+                if ((c >= 0) && (c < chars)) {
+                    int li = nome.Port.CellsAt(cline, c);
+                    if (li >= 0) {
+                        int pen = nome.Port.CellsAt(pens, li);
+                        if (nome.Port.CellsAt(text, c) == 9) {
+                            int m = pen % tabw;
+                            if (m < 0) {
+                                m += tabw;
+                            }
+                            int adv = tabw - m;
+                            if (adv < half) {
+                                adv += tabw;
+                            }
+                            if (adv != Shape.ShAdvanceAt(buf, i)) {
+                                nome.Port.CellsSet(buf, (i * 12) + 3, adv);
+                                changed += 1;
+                            }
+                        }
+                        nome.Port.CellsSet(pens, li, pen + Shape.ShAdvanceAt(buf, i));
+                    }
+                }
+                i += 1;
+            }
+            return changed;
+        }
+        line = 0;
         while (line < nlines) {
             int from = Lines.LnLineStart(@out, line);
             int to = Lines.LnLineEnd(@out, line);
@@ -2865,11 +2997,31 @@ public static class Para {
         int count = Lines.LnLineCount(@out);
         int i = 0;
         int got = 0;
+        int sliced = 0;
+        nome.Port.Cells cline = nome.Port.NewCells();
+        nome.Port.Cells sfirst = nome.Port.NewCells();
+        nome.Port.Cells slast = nome.Port.NewCells();
+        if (nome.Port.CellsLen(levels) == 0) {
+            if (PaLineSlices(buf, text, @out, count, cline, sfirst, slast) == 1) {
+                sliced = 1;
+            }
+        }
         while (i < count) {
             int lavail = nome.Port.CellsAt(bandAvail, i);
             int lx = (x0 + nome.Port.CellsAt(bandStart, i)) + PaLineOffset(text, buf, @out, i, align, rtl, lavail, indent);
             int stretch = PaLineStretch(text, buf, @out, i, align, lavail, indent);
-            PaVisualGlyphs(buf, text, @out, i, levels, glevels, vis);
+            if (sliced == 1) {
+                int q = nome.Port.CellsAt(sfirst, i);
+                nome.Port.CellsDrop(vis, 0);
+                if (q >= 0) {
+                    while (q < nome.Port.CellsAt(slast, i)) {
+                        nome.Port.CellsPush(vis, q);
+                        q += 1;
+                    }
+                }
+            } else {
+                PaVisualGlyphs(buf, text, @out, i, levels, glevels, vis);
+            }
             got += PaPlaceLine(text, buf, @out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics);
             i += 1;
         }

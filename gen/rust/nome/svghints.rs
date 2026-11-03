@@ -51,31 +51,149 @@ pub(crate) fn sh_name(mut out: &mut crate::port::Cells, word: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn sh_key_hash(word: i32, value: &[u8]) -> i32 {
+    let mut h: i32 = ((word * 31) + crate::port::blob_len(value)) % 1048573;
+    let mut i: i32 = 0;
+    while i < crate::port::blob_len(value) {
+        h = ((h * 31) + crate::port::blob_u8(value, i)) % 1048573;
+        i += 1;
+    }
+    return h;
+}
+pub(crate) fn sh_same(pool: &mut crate::port::Cells, at: i32, word: i32, value: &[u8]) -> i32 {
+    // Does the entry stored at `at` (word, length, bytes) equal this pair?
+    if crate::port::cells_at(pool, at) != word {
+        return 0;
+    }
+    if crate::port::cells_at(pool, at + 1) != crate::port::blob_len(value) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::blob_len(value) {
+        if crate::port::cells_at(pool, (at + 3) + i) != crate::port::blob_u8(value, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn sh_slot(table: &mut crate::port::Cells, pool: &mut crate::port::Cells, word: i32, value: &[u8]) -> i32 {
+    // The table slot holding this pair, or the empty one it would take.
+    let size: i32 = crate::port::cells_len(table);
+    let mut at: i32 = sh_key_hash(word, value) % size;
+    while crate::port::cells_at(table, at) >= 0 {
+        if sh_same(pool, crate::port::cells_at(table, at), word, value) == 1 {
+            return at;
+        }
+        at = (at + 1) % size;
+    }
+    return at;
+}
+pub(crate) fn sh_note(mut table: &mut crate::port::Cells, mut pool: &mut crate::port::Cells, word: i32, value: &[u8], n: i32) -> i32 {
+    // Record that occurrence `n` is the latest of this pair.
+    let slot: i32 = sh_slot(table, pool, word, value);
+    if crate::port::cells_at(table, slot) >= 0 {
+        crate::port::cells_set(pool, crate::port::cells_at(table, slot) + 2, n);
+        return 0;
+    }
+    crate::port::cells_set(table, slot, crate::port::cells_len(pool));
+    crate::port::cells_push(pool, word);
+    crate::port::cells_push(pool, crate::port::blob_len(value));
+    crate::port::cells_push(pool, n);
+    let mut i: i32 = 0;
+    while i < crate::port::blob_len(value) {
+        crate::port::cells_push(pool, crate::port::blob_u8(value, i));
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn sh_want(table: &mut crate::port::Cells, pool: &mut crate::port::Cells, word: i32, value: &[u8], n: i32) -> i32 {
+    let slot: i32 = sh_slot(table, pool, word, value);
+    if crate::port::cells_at(table, slot) < 0 {
+        return 0;
+    }
+    if crate::port::cells_at(pool, crate::port::cells_at(table, slot) + 2) == n {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_hint_word(p: i32) -> i32 {
+    let mut word: i32 = sn_marker();
+    if p >= 0 {
+        word = ss_prop(p);
+    }
+    if p == 41 {
+        word = sn_white_space();
+    }
+    if p == 50 {
+        word = sn_mask();
+    }
+    return word;
+}
+pub(crate) fn sh_hint_at(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, p: i32, mut value: &mut Vec<u8>) -> i32 {
+    // 1 when element `el` carries hint `p` with a value the property
+    // decoder accepts, its bytes in `value`.
+    let mut decoded_prop: i32 = p;
+    if p < 0 {
+        decoded_prop = 45;
+    }
+    if sd_attr(nodes, attrs, text, el, sh_hint_word(p), 0, value) == 1 {
+        if ss_decode(&(value)[..], decoded_prop, 0, &mut crate::port::Cells::new()) != vp_error() {
+            return 1;
+        }
+    }
+    return 0;
+}
 pub fn sh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let mut el: i32 = 0;
     let mut count: i32 = 0;
     let mut header: i32 = 0;
+    let mut n: i32 = 0;
+    let table: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pool: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut hints: i32 = 0;
+    while el < node_count(nodes) {
+        if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
+            let mut q: i32 = -1;
+            while q < ss_stride() {
+                if sh_hint_at(nodes, attrs, text, el, q, &mut Vec::<u8>::new()) == 1 {
+                    hints += 1;
+                }
+                q += 1;
+            }
+        }
+        el += 1;
+    }
+    let mut t: i32 = 0;
+    while t < ((hints * 2) + 1) {
+        crate::port::cells_push(table, -1);
+        t += 1;
+    }
+    el = 0;
+    while el < node_count(nodes) {
+        if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
+            let mut r: i32 = -1;
+            while r < ss_stride() {
+                let found: &mut Vec<u8> = &mut Vec::<u8>::new();
+                if sh_hint_at(nodes, attrs, text, el, r, found) == 1 {
+                    sh_note(table, pool, sh_hint_word(r), &(found)[..], n);
+                    n += 1;
+                }
+                r += 1;
+            }
+        }
+        el += 1;
+    }
+    el = 0;
+    n = 0;
     while el < node_count(nodes) {
         if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
             let mut p: i32 = -1;
             while p < ss_stride() {
-                let mut word: i32 = sn_marker();
+                let word: i32 = sh_hint_word(p);
                 let value: &mut Vec<u8> = &mut Vec::<u8>::new();
-                let mut decoded_prop: i32 = p;
-                if p >= 0 {
-                    word = ss_prop(p);
-                } else {
-                    decoded_prop = 45;
-                }
-                if p == 41 {
-                    word = sn_white_space();
-                }
-                if p == 50 {
-                    word = sn_mask();
-                }
-                let mut found: i32 = sd_attr(nodes, attrs, text, el, word, 0, value);
-                if found == 1 {
-                    if ss_decode(&(value)[..], decoded_prop, 0, &mut crate::port::Cells::new()) != vp_error() {
+                if sh_hint_at(nodes, attrs, text, el, p, value) == 1 {
+                    if sh_want(table, pool, word, &(value)[..], n) == 1 {
                         if header == 0 {
                             sh_frag(out, 0);
                             header = 1;
@@ -109,6 +227,7 @@ pub fn sh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
                         sh_frag(out, 5);
                         count += 1;
                     }
+                    n += 1;
                 }
                 p += 1;
             }

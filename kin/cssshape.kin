@@ -11,7 +11,7 @@
             [nome.wordcache :refer [wc-shape-append-x wc-cut-space]]
             [nome.textfaces :refer [tf-upem]]
             [nome.script :refer [sc-tag-dflt sc-ot-tag]]
-            [nome.graphemes :refer [gr-break-between]]
+            [nome.graphemes :refer [gr-break-from]]
             [nome.bidi :refer [bd-mirror-brackets]]
             [nome.casemap :refer [cm-map cm-upper cm-lower cm-transform]]
             [nome.lu :refer [lu-scale]]
@@ -194,7 +194,8 @@
         ^Cells raw (new-cells) ^Cells rawmap (new-cells) ^Cells modes (new-cells)
         ^Cells sourceflags (new-cells) ^Cells flags (new-cells)
         ^Cells sub (new-cells) ^Cells source-index (new-cells) ^Cells feature-probe (new-cells)
-        ^:mut ^I32 i start ^:mut ^I32 pos-synth 0 ^:mut ^I32 pos-tag 0 ^:mut ^I32 character-spacing character-justify]
+        ^:mut ^I32 i start ^:mut ^I32 pos-synth 0 ^:mut ^I32 pos-tag 0 ^:mut ^I32 character-spacing character-justify
+        ^:mut ^I32 gfrom 0]
     (if (== (pa-cursive-script script) 1) (set character-spacing 0))
     (ff-copy wanted want)
     (let [^I32 capmode (cs-caps font script caps want)]
@@ -211,9 +212,12 @@
           (if (and (== capmode 4) (== upper 1)) (set code 1))
           ;; Size/feature runs cannot split a combining grapheme. Its marks
           ;; follow the base's synthesis while retaining their own codepoints.
+          ;; The last boundary found is where the next question may start
+          ;; counting regional indicators back from (D1202).
           (if (> i 0)
-            (if (== (gr-break-between raw (- i 1)) 0)
-              (set code (cells-at sourceflags (- i 1)))))
+            (if (== (gr-break-from raw gfrom (- i 1)) 0)
+              (set code (cells-at sourceflags (- i 1)))
+              (set gfrom i)))
           (if (> mode 0) (set mode (+ mode lang)))
           (cells-push modes mode) (cells-push sourceflags code) (cells-push rawmap (+ start i))
           (set i (+ i 1))))

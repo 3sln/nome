@@ -49,31 +49,149 @@ public final class Svghints {
         }
         return 0;
     }
+    public static int shKeyHash(int word, byte[] value) {
+        int h = ((word * 31) + nome.Port.blobLen(value)) % 1048573;
+        int i = 0;
+        while (i < nome.Port.blobLen(value)) {
+            h = ((h * 31) + nome.Port.blobU8(value, i)) % 1048573;
+            i += 1;
+        }
+        return h;
+    }
+    public static int shSame(nome.Port.Cells pool, int at, int word, byte[] value) {
+        // Does the entry stored at `at` (word, length, bytes) equal this pair?
+        if (nome.Port.cellsAt(pool, at) != word) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(pool, at + 1) != nome.Port.blobLen(value)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.blobLen(value)) {
+            if (nome.Port.cellsAt(pool, (at + 3) + i) != nome.Port.blobU8(value, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int shSlot(nome.Port.Cells table, nome.Port.Cells pool, int word, byte[] value) {
+        // The table slot holding this pair, or the empty one it would take.
+        int size = nome.Port.cellsLen(table);
+        int at = shKeyHash(word, value) % size;
+        while (nome.Port.cellsAt(table, at) >= 0) {
+            if (shSame(pool, nome.Port.cellsAt(table, at), word, value) == 1) {
+                return at;
+            }
+            at = (at + 1) % size;
+        }
+        return at;
+    }
+    public static int shNote(nome.Port.Cells table, nome.Port.Cells pool, int word, byte[] value, int n) {
+        // Record that occurrence `n` is the latest of this pair.
+        int slot = shSlot(table, pool, word, value);
+        if (nome.Port.cellsAt(table, slot) >= 0) {
+            nome.Port.cellsSet(pool, nome.Port.cellsAt(table, slot) + 2, n);
+            return 0;
+        }
+        nome.Port.cellsSet(table, slot, nome.Port.cellsLen(pool));
+        nome.Port.cellsPush(pool, word);
+        nome.Port.cellsPush(pool, nome.Port.blobLen(value));
+        nome.Port.cellsPush(pool, n);
+        int i = 0;
+        while (i < nome.Port.blobLen(value)) {
+            nome.Port.cellsPush(pool, nome.Port.blobU8(value, i));
+            i += 1;
+        }
+        return 1;
+    }
+    public static int shWant(nome.Port.Cells table, nome.Port.Cells pool, int word, byte[] value, int n) {
+        int slot = shSlot(table, pool, word, value);
+        if (nome.Port.cellsAt(table, slot) < 0) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(pool, nome.Port.cellsAt(table, slot) + 2) == n) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int shHintWord(int p) {
+        int word = Svgdata.snMarker();
+        if (p >= 0) {
+            word = Svgstyle.ssProp(p);
+        }
+        if (p == 41) {
+            word = Svgdata.snWhiteSpace();
+        }
+        if (p == 50) {
+            word = Svgdata.snMask();
+        }
+        return word;
+    }
+    public static int shHintAt(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int p, nome.Port.Bytes value) {
+        // 1 when element `el` carries hint `p` with a value the property
+        // decoder accepts, its bytes in `value`.
+        int decodedProp = p;
+        if (p < 0) {
+            decodedProp = 45;
+        }
+        if (Svgdata.sdAttr(nodes, attrs, text, el, shHintWord(p), 0, value) == 1) {
+            if (Svgstyle.ssDecode(nome.Port.bytesBlob(value), decodedProp, 0, nome.Port.newCells()) != Vectorpath.vpError()) {
+                return 1;
+            }
+        }
+        return 0;
+    }
     public static int shSheet(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells out) {
         int el = 0;
         int count = 0;
         int header = 0;
+        int n = 0;
+        nome.Port.Cells table = nome.Port.newCells();
+        nome.Port.Cells pool = nome.Port.newCells();
+        int hints = 0;
+        while (el < Dom.nodeCount(nodes)) {
+            if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
+                int q = -1;
+                while (q < Svgstyle.ssStride()) {
+                    if (shHintAt(nodes, attrs, text, el, q, nome.Port.newBytes()) == 1) {
+                        hints += 1;
+                    }
+                    q += 1;
+                }
+            }
+            el += 1;
+        }
+        int t = 0;
+        while (t < ((hints * 2) + 1)) {
+            nome.Port.cellsPush(table, -1);
+            t += 1;
+        }
+        el = 0;
+        while (el < Dom.nodeCount(nodes)) {
+            if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
+                int r = -1;
+                while (r < Svgstyle.ssStride()) {
+                    nome.Port.Bytes found = nome.Port.newBytes();
+                    if (shHintAt(nodes, attrs, text, el, r, found) == 1) {
+                        shNote(table, pool, shHintWord(r), nome.Port.bytesBlob(found), n);
+                        n += 1;
+                    }
+                    r += 1;
+                }
+            }
+            el += 1;
+        }
+        el = 0;
+        n = 0;
         while (el < Dom.nodeCount(nodes)) {
             if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
                 int p = -1;
                 while (p < Svgstyle.ssStride()) {
-                    int word = Svgdata.snMarker();
+                    int word = shHintWord(p);
                     nome.Port.Bytes value = nome.Port.newBytes();
-                    int decodedProp = p;
-                    if (p >= 0) {
-                        word = Svgstyle.ssProp(p);
-                    } else {
-                        decodedProp = 45;
-                    }
-                    if (p == 41) {
-                        word = Svgdata.snWhiteSpace();
-                    }
-                    if (p == 50) {
-                        word = Svgdata.snMask();
-                    }
-                    int found = Svgdata.sdAttr(nodes, attrs, text, el, word, 0, value);
-                    if (found == 1) {
-                        if (Svgstyle.ssDecode(nome.Port.bytesBlob(value), decodedProp, 0, nome.Port.newCells()) != Vectorpath.vpError()) {
+                    if (shHintAt(nodes, attrs, text, el, p, value) == 1) {
+                        if (shWant(table, pool, word, nome.Port.bytesBlob(value), n) == 1) {
                             if (header == 0) {
                                 shFrag(out, 0);
                                 header = 1;
@@ -107,6 +225,7 @@ public final class Svghints {
                             shFrag(out, 5);
                             count += 1;
                         }
+                        n += 1;
                     }
                     p += 1;
                 }

@@ -81,6 +81,37 @@ public static class Svgpaint {
         }
         return 0;
     }
+    public static int SgInstancingBudget() {
+        return 1073741824;
+    }
+    public static int SgInstanceOverhead() {
+        return 262144;
+    }
+    internal static int SgChainCells(nome.Port.Cells active) {
+        if (nome.Port.CellsLen(active) >= 2) {
+            if (nome.Port.CellsAt(active, 0) == -3) {
+                return nome.Port.CellsLen(active) - 2;
+            }
+        }
+        return nome.Port.CellsLen(active);
+    }
+    public static int SgCharge(nome.Port.Cells active, int cost) {
+        // 1 when an instance copying `cost` cells fits the walk's budget
+        // (charged, with the overhead), 0 when it does not; a walk without
+        // the sentinel is not charged.
+        if (nome.Port.CellsLen(active) < 2) {
+            return 1;
+        }
+        if (nome.Port.CellsAt(active, 0) != -3) {
+            return 1;
+        }
+        int left = SgInstancingBudget() - nome.Port.CellsAt(active, 1);
+        if (cost > (left - SgInstanceOverhead())) {
+            return 0;
+        }
+        nome.Port.CellsSet(active, 1, nome.Port.CellsAt(active, 1) + (cost + SgInstanceOverhead()));
+        return 1;
+    }
     internal static int SgChildren(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells parent, nome.Port.Cells matrix, int depth, nome.Port.Cells tape) {
         int child = Dom.NodeAt(nodes, el, Dom.NfFirst());
         while (child >= 0) {
@@ -114,7 +145,7 @@ public static class Svgpaint {
             }
             i += 2;
         }
-        Limits.LkCheck(Limits.LkTreeDepth(), (long) ((nome.Port.CellsLen(active) / 2) + 1));
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) ((SgChainCells(active) / 2) + 1));
         if (targetSource == source) {
             int sourceSize = Svgasset.SaSourceSize(asset);
             Svgasset.SaCopy(asset, 0, sourceSize, referenced);
@@ -126,6 +157,9 @@ public static class Svgpaint {
         }
         if ((target >= Dom.NodeCount(rn)) || (Svgref.SfVariant(variants, targetSource, target, rs, rv) == 0)) {
             return 1;
+        }
+        if (SgCharge(active, nome.Port.CellsLen(referenced) + (nome.Port.CellsLen(rs) + nome.Port.CellsLen(rv))) == 0) {
+            return 0;
         }
         int x = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnX(), vw, 0);
         int y = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnY(), vh, 0);
@@ -242,7 +276,7 @@ public static class Svgpaint {
         int target = nome.Port.CellsAt(edges, edge + 3);
         nome.Port.Cells childAsset = nome.Port.NewCells();
         int i = 0;
-        if ((target < 0) || (nome.Port.CellsLen(active) >= 128)) {
+        if ((target < 0) || (SgChainCells(active) >= 128)) {
             return 1;
         }
         while ((i + 1) < nome.Port.CellsLen(active)) {
@@ -253,6 +287,9 @@ public static class Svgpaint {
         }
         if (Svgref.SfSource(catalog, targetSource, childAsset) == 0) {
             return 1;
+        }
+        if (SgCharge(active, nome.Port.CellsLen(childAsset)) == 0) {
+            return 0;
         }
         int x = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnX(), vw, 0);
         int y = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnY(), vh, 0);
@@ -392,7 +429,7 @@ public static class Svgpaint {
             }
             i += 2;
         }
-        if (nome.Port.CellsLen(active) >= 128) {
+        if (SgChainCells(active) >= 128) {
             return 0;
         }
         return 1;
@@ -1157,6 +1194,8 @@ public static class Svgpaint {
         if (nome.Port.CellsLen(asset) < 12) {
             return 0;
         }
+        nome.Port.CellsPush(active, -3);
+        nome.Port.CellsPush(active, 0);
         nome.Port.CellsPush(active, 0);
         nome.Port.CellsPush(active, nome.Port.CellsAt(asset, 6));
         Svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0);

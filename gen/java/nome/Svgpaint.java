@@ -81,6 +81,37 @@ public final class Svgpaint {
         }
         return 0;
     }
+    public static int sgInstancingBudget() {
+        return 1073741824;
+    }
+    public static int sgInstanceOverhead() {
+        return 262144;
+    }
+    public static int sgChainCells(nome.Port.Cells active) {
+        if (nome.Port.cellsLen(active) >= 2) {
+            if (nome.Port.cellsAt(active, 0) == -3) {
+                return nome.Port.cellsLen(active) - 2;
+            }
+        }
+        return nome.Port.cellsLen(active);
+    }
+    public static int sgCharge(nome.Port.Cells active, int cost) {
+        // 1 when an instance copying `cost` cells fits the walk's budget
+        // (charged, with the overhead), 0 when it does not; a walk without
+        // the sentinel is not charged.
+        if (nome.Port.cellsLen(active) < 2) {
+            return 1;
+        }
+        if (nome.Port.cellsAt(active, 0) != -3) {
+            return 1;
+        }
+        int left = sgInstancingBudget() - nome.Port.cellsAt(active, 1);
+        if (cost > (left - sgInstanceOverhead())) {
+            return 0;
+        }
+        nome.Port.cellsSet(active, 1, nome.Port.cellsAt(active, 1) + (cost + sgInstanceOverhead()));
+        return 1;
+    }
     public static int sgChildren(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells parent, nome.Port.Cells matrix, int depth, nome.Port.Cells tape) {
         int child = Dom.nodeAt(nodes, el, Dom.nfFirst());
         while (child >= 0) {
@@ -114,7 +145,7 @@ public final class Svgpaint {
             }
             i += 2;
         }
-        Limits.lkCheck(Limits.lkTreeDepth(), (long) ((nome.Port.cellsLen(active) / 2) + 1));
+        Limits.lkCheck(Limits.lkTreeDepth(), (long) ((sgChainCells(active) / 2) + 1));
         if (targetSource == source) {
             int sourceSize = Svgasset.saSourceSize(asset);
             Svgasset.saCopy(asset, 0, sourceSize, referenced);
@@ -126,6 +157,9 @@ public final class Svgpaint {
         }
         if ((target >= Dom.nodeCount(rn)) || (Svgref.sfVariant(variants, targetSource, target, rs, rv) == 0)) {
             return 1;
+        }
+        if (sgCharge(active, nome.Port.cellsLen(referenced) + (nome.Port.cellsLen(rs) + nome.Port.cellsLen(rv))) == 0) {
+            return 0;
         }
         int x = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snX(), vw, 0);
         int y = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snY(), vh, 0);
@@ -242,7 +276,7 @@ public final class Svgpaint {
         int target = nome.Port.cellsAt(edges, edge + 3);
         nome.Port.Cells childAsset = nome.Port.newCells();
         int i = 0;
-        if ((target < 0) || (nome.Port.cellsLen(active) >= 128)) {
+        if ((target < 0) || (sgChainCells(active) >= 128)) {
             return 1;
         }
         while ((i + 1) < nome.Port.cellsLen(active)) {
@@ -253,6 +287,9 @@ public final class Svgpaint {
         }
         if (Svgref.sfSource(catalog, targetSource, childAsset) == 0) {
             return 1;
+        }
+        if (sgCharge(active, nome.Port.cellsLen(childAsset)) == 0) {
+            return 0;
         }
         int x = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snX(), vw, 0);
         int y = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snY(), vh, 0);
@@ -392,7 +429,7 @@ public final class Svgpaint {
             }
             i += 2;
         }
-        if (nome.Port.cellsLen(active) >= 128) {
+        if (sgChainCells(active) >= 128) {
             return 0;
         }
         return 1;
@@ -1157,6 +1194,8 @@ public final class Svgpaint {
         if (nome.Port.cellsLen(asset) < 12) {
             return 0;
         }
+        nome.Port.cellsPush(active, -3);
+        nome.Port.cellsPush(active, 0);
         nome.Port.cellsPush(active, 0);
         nome.Port.cellsPush(active, nome.Port.cellsAt(asset, 6));
         Svgparse.svMatrix(identity, 65536, 0, 0, 65536, 0, 0);

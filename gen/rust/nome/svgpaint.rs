@@ -102,6 +102,37 @@ pub(crate) fn sg_isolate_image(mut tape: &mut crate::port::Cells, mode: i32) -> 
     }
     return 0;
 }
+pub fn sg_instancing_budget() -> i32 {
+    return 1073741824;
+}
+pub fn sg_instance_overhead() -> i32 {
+    return 262144;
+}
+pub(crate) fn sg_chain_cells(active: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(active) >= 2 {
+        if crate::port::cells_at(active, 0) == -3 {
+            return crate::port::cells_len(active) - 2;
+        }
+    }
+    return crate::port::cells_len(active);
+}
+pub fn sg_charge(mut active: &mut crate::port::Cells, cost: i32) -> i32 {
+    // 1 when an instance copying `cost` cells fits the walk's budget
+    // (charged, with the overhead), 0 when it does not; a walk without
+    // the sentinel is not charged.
+    if crate::port::cells_len(active) < 2 {
+        return 1;
+    }
+    if crate::port::cells_at(active, 0) != -3 {
+        return 1;
+    }
+    let left: i32 = sg_instancing_budget() - crate::port::cells_at(active, 1);
+    if cost > (left - sg_instance_overhead()) {
+        return 0;
+    }
+    crate::port::cells_set(active, 1, crate::port::cells_at(active, 1) + (cost + sg_instance_overhead()));
+    return 1;
+}
 pub(crate) fn sg_children(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, parent: &mut crate::port::Cells, matrix: &mut crate::port::Cells, depth: i32, mut tape: &mut crate::port::Cells) -> i32 {
     let mut child: i32 = node_at(nodes, el, nf_first());
     while child >= 0 {
@@ -135,7 +166,7 @@ pub(crate) fn sg_use(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni
         }
         i += 2;
     }
-    lk_check(lk_tree_depth(), ((crate::port::cells_len(active) / 2) + 1) as i64);
+    lk_check(lk_tree_depth(), ((sg_chain_cells(active) / 2) + 1) as i64);
     if target_source == source {
         let source_size: i32 = sa_source_size(asset);
         sa_copy(asset, 0, source_size, referenced);
@@ -147,6 +178,9 @@ pub(crate) fn sg_use(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni
     }
     if (target >= node_count(rn)) || (sf_variant(variants, target_source, target, rs, rv) == 0) {
         return 1;
+    }
+    if sg_charge(active, crate::port::cells_len(referenced) + (crate::port::cells_len(rs) + crate::port::cells_len(rv))) == 0 {
+        return 0;
     }
     let x: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_x(), vw, 0);
     let y: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_y(), vh, 0);
@@ -263,7 +297,7 @@ pub(crate) fn sg_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut u
     let target: i32 = crate::port::cells_at(edges, edge + 3);
     let child_asset: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    if (target < 0) || (crate::port::cells_len(active) >= 128) {
+    if (target < 0) || (sg_chain_cells(active) >= 128) {
         return 1;
     }
     while (i + 1) < crate::port::cells_len(active) {
@@ -274,6 +308,9 @@ pub(crate) fn sg_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut u
     }
     if sf_source(catalog, target_source, child_asset) == 0 {
         return 1;
+    }
+    if sg_charge(active, crate::port::cells_len(child_asset)) == 0 {
+        return 0;
     }
     let x: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_x(), vw, 0);
     let y: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_y(), vh, 0);
@@ -413,7 +450,7 @@ pub(crate) fn sg_reference(active: &mut crate::port::Cells, source: i32, el: i32
         }
         i += 2;
     }
-    if crate::port::cells_len(active) >= 128 {
+    if sg_chain_cells(active) >= 128 {
         return 0;
     }
     return 1;
@@ -1178,6 +1215,8 @@ pub fn sg_paint_text(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni
     if crate::port::cells_len(asset) < 12 {
         return 0;
     }
+    crate::port::cells_push(active, -3);
+    crate::port::cells_push(active, 0);
     crate::port::cells_push(active, 0);
     crate::port::cells_push(active, crate::port::cells_at(asset, 6));
     sv_matrix(identity, 65536, 0, 0, 65536, 0, 0);

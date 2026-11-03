@@ -404,7 +404,94 @@ pub(crate) fn lb_no_base(c: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn lb_at_raw_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_memo_stride() -> i32 {
+    return 6;
+}
+pub(crate) fn lb_memo(memo: &mut crate::port::Cells, i: i32, k: i32) -> i32 {
+    return crate::port::cells_at(memo, (i * lb_memo_stride()) + k);
+}
+pub fn lb_prepare(text: &mut crate::port::Cells, mut memo: &mut crate::port::Cells) -> i32 {
+    // The table every reader below takes, for `text` under any tailoring.
+    crate::port::cells_drop(memo, 0);
+    let n: i32 = crate::port::cells_len(text);
+    let mut i: i32 = 0;
+    while i < n {
+        let raw: i32 = lb_class(crate::port::cells_at(text, i));
+        let mut base: i32 = -1;
+        let mut at: i32 = raw;
+        let mut back: i32 = -1;
+        let mut sksp: i32 = i;
+        let mut sksyis: i32 = i;
+        let mut rirun: i32 = 0;
+        if lb_markish(raw) == 1 {
+            if i > 0 {
+                let prev: i32 = lb_memo(memo, i - 1, 0);
+                if lb_markish(prev) == 1 {
+                    base = lb_memo(memo, i - 1, 1);
+                } else if lb_no_base(prev) == 0 {
+                    base = i - 1;
+                }
+            }
+        }
+        if lb_markish(raw) == 1 {
+            if base < 0 {
+                at = lb_al();
+            } else {
+                at = lb_memo(memo, base, 0);
+            }
+        }
+        if i > 0 {
+            let pb: i32 = lb_memo(memo, i - 1, 1);
+            if pb >= 0 {
+                back = pb;
+            } else {
+                back = i - 1;
+            }
+        }
+        if at == lb_sp() {
+            if back < 0 {
+                sksp = back;
+            } else {
+                sksp = lb_memo(memo, back, 2);
+            }
+        }
+        if (at == lb_sy()) || (at == lb_is()) {
+            if back < 0 {
+                sksyis = back;
+            } else {
+                sksyis = lb_memo(memo, back, 3);
+            }
+        }
+        if at == lb_ri() {
+            if back < 0 {
+                rirun = 1;
+            } else {
+                rirun = 1 + lb_memo(memo, back, 4);
+            }
+        }
+        crate::port::cells_push(memo, raw);
+        crate::port::cells_push(memo, base);
+        crate::port::cells_push(memo, sksp);
+        crate::port::cells_push(memo, sksyis);
+        crate::port::cells_push(memo, rirun);
+        crate::port::cells_push(memo, i);
+        i += 1;
+    }
+    i = n - 1;
+    while i >= 0 {
+        if lb_markish(lb_memo(memo, i, 0)) == 1 {
+            if (i + 1) < n {
+                let next_end: i32 = lb_memo(memo, i + 1, 5);
+                crate::port::cells_set(memo, (i * lb_memo_stride()) + 5, next_end);
+            } else {
+                crate::port::cells_set(memo, (i * lb_memo_stride()) + 5, n);
+            }
+        }
+        i -= 1;
+    }
+    return 0;
+}
+pub(crate) fn lb_at_raw_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // The resolved class at an index, or XX outside the text.
     if i < 0 {
         return lb_xx();
@@ -414,54 +501,54 @@ pub(crate) fn lb_at_raw_t(tailor: i32, text: &mut crate::port::Cells, i: i32) ->
     }
     return lb_class_t(crate::port::cells_at(text, i), tailor);
 }
-pub fn lb_base_index_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_base_index_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // The index of the character index `i` attaches to under LB9, or -1
     // when it attaches to nothing -- because it is not a mark, because
     // it starts the text, or because what precedes it is in LB9's
     // exclusion list.
-    if lb_markish(lb_at_raw_t(tailor, text, i)) == 0 {
+    if i < 0 {
         return -1;
     }
-    let mut j: i32 = i - 1;
-    let mut going: i32 = 1;
-    let mut answer: i32 = -1;
-    while going == 1 {
-        if j < 0 {
-            going = 0;
-        } else {
-            let c: i32 = lb_at_raw_t(tailor, text, j);
-            if lb_markish(c) == 1 {
-                j -= 1;
-            } else {
-                if lb_no_base(c) == 0 {
-                    answer = j;
-                }
-                going = 0;
-            }
-        }
+    if i >= crate::port::cells_len(text) {
+        return -1;
     }
-    return answer;
+    return lb_memo(memo, i, 1);
 }
-pub fn lb_attached_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_attached_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // 1 when LB9 makes index `i` invisible to the later rules.
-    if lb_base_index_t(tailor, text, i) >= 0 {
+    if lb_base_index_m(tailor, text, memo, i) >= 0 {
         return 1;
     }
     return 0;
 }
-pub fn lb_at_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_at_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // The class index `i` presents to LB11 and after: its base's class
     // if LB9 attached it, AL if it is an unattached mark (LB10), and
     // its own otherwise.
-    let c: i32 = lb_at_raw_t(tailor, text, i);
+    let c: i32 = lb_at_raw_m(tailor, text, memo, i);
     if lb_markish(c) == 0 {
         return c;
     }
-    let b: i32 = lb_base_index_t(tailor, text, i);
+    let b: i32 = lb_base_index_m(tailor, text, memo, i);
     if b < 0 {
         return lb_al();
     }
-    return lb_at_raw_t(tailor, text, b);
+    return lb_at_raw_m(tailor, text, memo, b);
+}
+pub fn lb_at_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lb_prepare(text, memo);
+    return lb_at_m(tailor, text, memo, i);
+}
+pub fn lb_attached_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lb_prepare(text, memo);
+    return lb_attached_m(tailor, text, memo, i);
+}
+pub fn lb_base_index_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lb_prepare(text, memo);
+    return lb_base_index_m(tailor, text, memo, i);
 }
 pub fn lb_at(text: &mut crate::port::Cells, i: i32) -> i32 {
     return lb_at_t(0, text, i);
@@ -472,7 +559,7 @@ pub fn lb_attached(text: &mut crate::port::Cells, i: i32) -> i32 {
 pub fn lb_base_index(text: &mut crate::port::Cells, i: i32) -> i32 {
     return lb_base_index_t(0, text, i);
 }
-pub(crate) fn lb_cp_at_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_cp_at_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // The code point a position presents, following LB9 to the base --
     // LB28a's `[◌]` is a code point rather than a class.
     if i < 0 {
@@ -481,112 +568,83 @@ pub(crate) fn lb_cp_at_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> 
     if i >= crate::port::cells_len(text) {
         return -1;
     }
-    let b: i32 = lb_base_index_t(tailor, text, i);
+    let b: i32 = lb_base_index_m(tailor, text, memo, i);
     if b < 0 {
         return crate::port::cells_at(text, i);
     }
     return crate::port::cells_at(text, b);
 }
-pub(crate) fn lb_unit_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_unit_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // The index that OWNS position `i` after LB9 -- itself, or the base
     // it attached to. Every backward scan starts here rather than at
     // `i`, because the marks and their base are one unit and a scan
     // that started inside it would find the base as its own predecessor.
-    let b: i32 = lb_base_index_t(tailor, text, i);
+    let b: i32 = lb_base_index_m(tailor, text, memo, i);
     if b < 0 {
         return i;
     }
     return b;
 }
-pub(crate) fn lb_back_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_back_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // The previous index the later rules can see, skipping what LB9
-    // attached, or -1.
-    let mut j: i32 = i - 1;
-    let mut going: i32 = 1;
-    let mut answer: i32 = -1;
-    while going == 1 {
-        if j < 0 {
-            going = 0;
-        } else if lb_attached_t(tailor, text, j) == 1 {
-            j -= 1;
-        } else {
-            answer = j;
-            going = 0;
-        }
+    // attached: the run of attached marks before `i` shares one base,
+    // and the base itself is never attached, so it is the answer; an
+    // unattached position before `i` is its own.
+    if (i - 1) < 0 {
+        return -1;
     }
-    return answer;
+    let b: i32 = lb_base_index_m(tailor, text, memo, i - 1);
+    if b >= 0 {
+        return b;
+    }
+    return i - 1;
 }
-pub(crate) fn lb_fwd_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
-    // And the next one, or -1 at the end of the text.
+pub(crate) fn lb_fwd_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
+    // The next index the later rules can see: a run of attached marks
+    // is attached as a whole, so it is skipped to where it ends.
     let n: i32 = crate::port::cells_len(text);
-    let mut j: i32 = i + 1;
-    let mut going: i32 = 1;
-    let mut answer: i32 = -1;
-    while going == 1 {
-        if j >= n {
-            going = 0;
-        } else if lb_attached_t(tailor, text, j) == 1 {
-            j += 1;
-        } else {
-            answer = j;
-            going = 0;
-        }
+    let j: i32 = i + 1;
+    if j >= n {
+        return -1;
     }
-    return answer;
+    if j < 0 {
+        return j;
+    }
+    if lb_attached_m(tailor, text, memo, j) == 0 {
+        return j;
+    }
+    let e: i32 = lb_memo(memo, j, 5);
+    if e >= n {
+        return -1;
+    }
+    return e;
 }
-pub(crate) fn lb_skip_sp_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
-    // Back over a run of spaces, answering the first index that is not
-    // one, or -1.
-    let mut j: i32 = i;
-    let mut going: i32 = 1;
-    while going == 1 {
-        if j < 0 {
-            going = 0;
-        } else if lb_at_t(tailor, text, j) == lb_sp() {
-            j = lb_back_t(tailor, text, j);
-        } else {
-            going = 0;
-        }
+pub(crate) fn lb_skip_sp_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
+    if i < 0 {
+        return i;
     }
-    return j;
+    if i >= crate::port::cells_len(text) {
+        return i;
+    }
+    return lb_memo(memo, i, 2);
 }
-pub(crate) fn lb_skip_syis_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
-    // Back over LB25's `(SY | IS)*`.
-    let mut j: i32 = i;
-    let mut going: i32 = 1;
-    while going == 1 {
-        if j < 0 {
-            going = 0;
-        } else {
-            let c: i32 = lb_at_t(tailor, text, j);
-            if c == lb_sy() {
-                j = lb_back_t(tailor, text, j);
-            } else if c == lb_is() {
-                j = lb_back_t(tailor, text, j);
-            } else {
-                going = 0;
-            }
-        }
+pub(crate) fn lb_skip_syis_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
+    if i < 0 {
+        return i;
     }
-    return j;
+    if i >= crate::port::cells_len(text) {
+        return i;
+    }
+    return lb_memo(memo, i, 3);
 }
-pub(crate) fn lb_ri_run_t(tailor: i32, text: &mut crate::port::Cells, at: i32) -> i32 {
-    // How many regional indicators run backwards from `at`. LB30a
-    // pairs them, so an odd run joins and an even one breaks.
-    let mut j: i32 = at;
-    let mut n: i32 = 0;
-    let mut going: i32 = 1;
-    while going == 1 {
-        if j < 0 {
-            going = 0;
-        } else if lb_at_t(tailor, text, j) == lb_ri() {
-            n += 1;
-            j = lb_back_t(tailor, text, j);
-        } else {
-            going = 0;
-        }
+pub(crate) fn lb_ri_run_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, at: i32) -> i32 {
+    if at < 0 {
+        return 0;
     }
-    return n;
+    if at >= crate::port::cells_len(text) {
+        return 0;
+    }
+    return lb_memo(memo, at, 4);
 }
 pub(crate) fn lb_odd(n: i32) -> i32 {
     return n - (2 * (n / 2));
@@ -669,7 +727,7 @@ pub(crate) fn lb_prpo(c: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn lb_east_asian_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_east_asian_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // LB19a and LB30's `$EastAsian`: East_Asian_Width W, F or H. An
     // index outside the text is not East Asian.
     if i < 0 {
@@ -678,23 +736,23 @@ pub(crate) fn lb_east_asian_t(tailor: i32, text: &mut crate::port::Cells, i: i32
     if i >= crate::port::cells_len(text) {
         return 0;
     }
-    return lb_has_flag(lb_flags(lb_cp_at_t(tailor, text, i)), 16);
+    return lb_has_flag(lb_flags(lb_cp_at_m(tailor, text, memo, i)), 16);
 }
-pub(crate) fn lb_quote_pi_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_quote_pi_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // LB15a's `[\p{Pi} & QU]` -- an unresolved INITIAL quotation mark.
-    if lb_at_t(tailor, text, i) != lb_qu() {
+    if lb_at_m(tailor, text, memo, i) != lb_qu() {
         return 0;
     }
-    return lb_has_flag(lb_flags(lb_cp_at_t(tailor, text, i)), 2);
+    return lb_has_flag(lb_flags(lb_cp_at_m(tailor, text, memo, i)), 2);
 }
-pub(crate) fn lb_quote_pf_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_quote_pf_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // LB15b's `[\p{Pf} & QU]`, the final one.
-    if lb_at_t(tailor, text, i) != lb_qu() {
+    if lb_at_m(tailor, text, memo, i) != lb_qu() {
         return 0;
     }
-    return lb_has_flag(lb_flags(lb_cp_at_t(tailor, text, i)), 4);
+    return lb_has_flag(lb_flags(lb_cp_at_m(tailor, text, memo, i)), 4);
 }
-pub(crate) fn lb_akish_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_akish_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // LB28a's `(AK | [◌] | AS)` -- the orthographic syllable of a
     // Brahmic script, where the dotted circle stands in for a missing
     // consonant and is therefore named as a CODE POINT rather than a
@@ -702,27 +760,27 @@ pub(crate) fn lb_akish_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> 
     if i < 0 {
         return 0;
     }
-    let c: i32 = lb_at_t(tailor, text, i);
+    let c: i32 = lb_at_m(tailor, text, memo, i);
     if c == lb_ak() {
         return 1;
     }
     if c == lb_as() {
         return 1;
     }
-    if lb_cp_at_t(tailor, text, i) == lb_dotted_circle() {
+    if lb_cp_at_m(tailor, text, memo, i) == lb_dotted_circle() {
         return 1;
     }
     return 0;
 }
-pub(crate) fn lb_ak_or_circle_t(tailor: i32, text: &mut crate::port::Cells, i: i32) -> i32 {
+pub(crate) fn lb_ak_or_circle_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, i: i32) -> i32 {
     // And `(AK | [◌])` without AS, which two of LB28a's four want.
     if i < 0 {
         return 0;
     }
-    if lb_at_t(tailor, text, i) == lb_ak() {
+    if lb_at_m(tailor, text, memo, i) == lb_ak() {
         return 1;
     }
-    if lb_cp_at_t(tailor, text, i) == lb_dotted_circle() {
+    if lb_cp_at_m(tailor, text, memo, i) == lb_dotted_circle() {
         return 1;
     }
     return 0;
@@ -835,7 +893,7 @@ pub(crate) fn lb_20a_leader(c: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) -> i32 {
+pub(crate) fn lb_rules_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, at: i32) -> i32 {
     // Is there a break opportunity between `at` and `at + 1`, and is it
     // mandatory? UAX #14's rules IN ORDER, first match winning --
     // 0 for no break, 1 for an opportunity, 2 for a hard break.
@@ -849,8 +907,8 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
     if (at + 1) >= n {
         return lb_mandatory();
     }
-    let ra: i32 = lb_at_raw_t(tailor, text, at);
-    let rb: i32 = lb_at_raw_t(tailor, text, at + 1);
+    let ra: i32 = lb_at_raw_m(tailor, text, memo, at);
+    let rb: i32 = lb_at_raw_m(tailor, text, memo, at + 1);
     if ra == lb_bk() {
         return lb_mandatory();
     }
@@ -875,9 +933,9 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
     if rb == lb_zw() {
         return lb_no_break();
     }
-    let zj: i32 = lb_skip_sp_t(tailor, text, at);
+    let zj: i32 = lb_skip_sp_m(tailor, text, memo, at);
     if zj >= 0 {
-        if lb_at_t(tailor, text, zj) == lb_zw() {
+        if lb_at_m(tailor, text, memo, zj) == lb_zw() {
             return lb_opportunity();
         }
     }
@@ -889,11 +947,11 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
             return lb_no_break();
         }
     }
-    let ua: i32 = lb_unit_t(tailor, text, at);
-    let a: i32 = lb_at_t(tailor, text, at);
-    let b: i32 = lb_at_t(tailor, text, at + 1);
-    let pa: i32 = lb_back_t(tailor, text, ua);
-    let fb: i32 = lb_fwd_t(tailor, text, at + 1);
+    let ua: i32 = lb_unit_m(tailor, text, memo, at);
+    let a: i32 = lb_at_m(tailor, text, memo, at);
+    let b: i32 = lb_at_m(tailor, text, memo, at + 1);
+    let pa: i32 = lb_back_m(tailor, text, memo, ua);
+    let fb: i32 = lb_fwd_m(tailor, text, memo, at + 1);
     if b == lb_wj() {
         return lb_no_break();
     }
@@ -922,36 +980,36 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
     if b == lb_sy() {
         return lb_no_break();
     }
-    let oj: i32 = lb_skip_sp_t(tailor, text, ua);
+    let oj: i32 = lb_skip_sp_m(tailor, text, memo, ua);
     if oj >= 0 {
-        if lb_at_t(tailor, text, oj) == lb_op() {
+        if lb_at_m(tailor, text, memo, oj) == lb_op() {
             return lb_no_break();
         }
     }
-    let qj: i32 = lb_skip_sp_t(tailor, text, ua);
+    let qj: i32 = lb_skip_sp_m(tailor, text, memo, ua);
     if qj >= 0 {
-        if lb_quote_pi_t(tailor, text, qj) == 1 {
-            let qk: i32 = lb_back_t(tailor, text, qj);
+        if lb_quote_pi_m(tailor, text, memo, qj) == 1 {
+            let qk: i32 = lb_back_m(tailor, text, memo, qj);
             if qk < 0 {
                 return lb_no_break();
             }
-            if lb_15a_leader(lb_at_t(tailor, text, qk)) == 1 {
+            if lb_15a_leader(lb_at_m(tailor, text, memo, qk)) == 1 {
                 return lb_no_break();
             }
         }
     }
-    if lb_quote_pf_t(tailor, text, at + 1) == 1 {
+    if lb_quote_pf_m(tailor, text, memo, at + 1) == 1 {
         if fb < 0 {
             return lb_no_break();
         }
-        if lb_15b_follower(lb_at_t(tailor, text, fb)) == 1 {
+        if lb_15b_follower(lb_at_m(tailor, text, memo, fb)) == 1 {
             return lb_no_break();
         }
     }
     if a == lb_sp() {
         if b == lb_is() {
             if fb >= 0 {
-                if lb_at_t(tailor, text, fb) == lb_nu() {
+                if lb_at_m(tailor, text, memo, fb) == lb_nu() {
                     return lb_opportunity();
                 }
             }
@@ -961,9 +1019,9 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
         return lb_no_break();
     }
     if b == lb_ns() {
-        let nj: i32 = lb_skip_sp_t(tailor, text, ua);
+        let nj: i32 = lb_skip_sp_m(tailor, text, memo, ua);
         if nj >= 0 {
-            let nc: i32 = lb_at_t(tailor, text, nj);
+            let nc: i32 = lb_at_m(tailor, text, memo, nj);
             if nc == lb_cl() {
                 return lb_no_break();
             }
@@ -973,9 +1031,9 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
         }
     }
     if b == lb_b2() {
-        let bj: i32 = lb_skip_sp_t(tailor, text, ua);
+        let bj: i32 = lb_skip_sp_m(tailor, text, memo, ua);
         if bj >= 0 {
-            if lb_at_t(tailor, text, bj) == lb_b2() {
+            if lb_at_m(tailor, text, memo, bj) == lb_b2() {
                 return lb_no_break();
             }
         }
@@ -984,34 +1042,34 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
         return lb_opportunity();
     }
     if b == lb_qu() {
-        if lb_quote_pi_t(tailor, text, at + 1) == 0 {
+        if lb_quote_pi_m(tailor, text, memo, at + 1) == 0 {
             return lb_no_break();
         }
     }
     if a == lb_qu() {
-        if lb_quote_pf_t(tailor, text, at) == 0 {
+        if lb_quote_pf_m(tailor, text, memo, at) == 0 {
             return lb_no_break();
         }
     }
     if b == lb_qu() {
-        if lb_east_asian_t(tailor, text, at) == 0 {
+        if lb_east_asian_m(tailor, text, memo, at) == 0 {
             return lb_no_break();
         }
         if fb < 0 {
             return lb_no_break();
         }
-        if lb_east_asian_t(tailor, text, fb) == 0 {
+        if lb_east_asian_m(tailor, text, memo, fb) == 0 {
             return lb_no_break();
         }
     }
     if a == lb_qu() {
-        if lb_east_asian_t(tailor, text, at + 1) == 0 {
+        if lb_east_asian_m(tailor, text, memo, at + 1) == 0 {
             return lb_no_break();
         }
         if pa < 0 {
             return lb_no_break();
         }
-        if lb_east_asian_t(tailor, text, pa) == 0 {
+        if lb_east_asian_m(tailor, text, memo, pa) == 0 {
             return lb_no_break();
         }
     }
@@ -1026,7 +1084,7 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
             if pa < 0 {
                 return lb_no_break();
             }
-            if lb_20a_leader(lb_at_t(tailor, text, pa)) == 1 {
+            if lb_20a_leader(lb_at_m(tailor, text, memo, pa)) == 1 {
                 return lb_no_break();
             }
         }
@@ -1049,7 +1107,7 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
     if lb_hyphen(a) == 1 {
         if b != lb_hl() {
             if pa >= 0 {
-                if lb_at_t(tailor, text, pa) == lb_hl() {
+                if lb_at_m(tailor, text, memo, pa) == lb_hl() {
                     return lb_no_break();
                 }
             }
@@ -1095,16 +1153,16 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
     }
     if lb_prpo(b) == 1 {
         let mut mj: i32 = ua;
-        let mc: i32 = lb_at_t(tailor, text, mj);
+        let mc: i32 = lb_at_m(tailor, text, memo, mj);
         if mc == lb_cl() {
-            mj = lb_back_t(tailor, text, mj);
+            mj = lb_back_m(tailor, text, memo, mj);
         }
         if mc == lb_cp() {
-            mj = lb_back_t(tailor, text, mj);
+            mj = lb_back_m(tailor, text, memo, mj);
         }
-        mj = lb_skip_syis_t(tailor, text, mj);
+        mj = lb_skip_syis_m(tailor, text, memo, mj);
         if mj >= 0 {
-            if lb_at_t(tailor, text, mj) == lb_nu() {
+            if lb_at_m(tailor, text, memo, mj) == lb_nu() {
                 return lb_no_break();
             }
         }
@@ -1112,13 +1170,13 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
     if lb_prpo(a) == 1 {
         if b == lb_op() {
             if fb >= 0 {
-                if lb_at_t(tailor, text, fb) == lb_nu() {
+                if lb_at_m(tailor, text, memo, fb) == lb_nu() {
                     return lb_no_break();
                 }
-                if lb_at_t(tailor, text, fb) == lb_is() {
-                    let f2: i32 = lb_fwd_t(tailor, text, fb);
+                if lb_at_m(tailor, text, memo, fb) == lb_is() {
+                    let f2: i32 = lb_fwd_m(tailor, text, memo, fb);
                     if f2 >= 0 {
-                        if lb_at_t(tailor, text, f2) == lb_nu() {
+                        if lb_at_m(tailor, text, memo, f2) == lb_nu() {
                             return lb_no_break();
                         }
                     }
@@ -1140,9 +1198,9 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
         }
     }
     if b == lb_nu() {
-        let uj: i32 = lb_skip_syis_t(tailor, text, ua);
+        let uj: i32 = lb_skip_syis_m(tailor, text, memo, ua);
         if uj >= 0 {
-            if lb_at_t(tailor, text, uj) == lb_nu() {
+            if lb_at_m(tailor, text, memo, uj) == lb_nu() {
                 return lb_no_break();
             }
         }
@@ -1203,11 +1261,11 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
         }
     }
     if a == lb_ap() {
-        if lb_akish_t(tailor, text, at + 1) == 1 {
+        if lb_akish_m(tailor, text, memo, at + 1) == 1 {
             return lb_no_break();
         }
     }
-    if lb_akish_t(tailor, text, at) == 1 {
+    if lb_akish_m(tailor, text, memo, at) == 1 {
         if b == lb_vf() {
             return lb_no_break();
         }
@@ -1216,18 +1274,18 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
         }
     }
     if a == lb_vi() {
-        if lb_ak_or_circle_t(tailor, text, at + 1) == 1 {
+        if lb_ak_or_circle_m(tailor, text, memo, at + 1) == 1 {
             if pa >= 0 {
-                if lb_akish_t(tailor, text, pa) == 1 {
+                if lb_akish_m(tailor, text, memo, pa) == 1 {
                     return lb_no_break();
                 }
             }
         }
     }
-    if lb_akish_t(tailor, text, at) == 1 {
-        if lb_akish_t(tailor, text, at + 1) == 1 {
+    if lb_akish_m(tailor, text, memo, at) == 1 {
+        if lb_akish_m(tailor, text, memo, at + 1) == 1 {
             if fb >= 0 {
-                if lb_at_t(tailor, text, fb) == lb_vf() {
+                if lb_at_m(tailor, text, memo, fb) == lb_vf() {
                     return lb_no_break();
                 }
             }
@@ -1239,7 +1297,7 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
         }
     }
     if b == lb_op() {
-        if lb_east_asian_t(tailor, text, at + 1) == 0 {
+        if lb_east_asian_m(tailor, text, memo, at + 1) == 0 {
             if lb_alhl(a) == 1 {
                 return lb_no_break();
             }
@@ -1249,7 +1307,7 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
         }
     }
     if a == lb_cp() {
-        if lb_east_asian_t(tailor, text, at) == 0 {
+        if lb_east_asian_m(tailor, text, memo, at) == 0 {
             if lb_alhl(b) == 1 {
                 return lb_no_break();
             }
@@ -1260,7 +1318,7 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
     }
     if a == lb_ri() {
         if b == lb_ri() {
-            if lb_odd(lb_ri_run_t(tailor, text, ua)) == 1 {
+            if lb_odd(lb_ri_run_m(tailor, text, memo, ua)) == 1 {
                 return lb_no_break();
             }
         }
@@ -1269,7 +1327,7 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
         if a == lb_eb() {
             return lb_no_break();
         }
-        if lb_has_flag(lb_flags(lb_cp_at_t(tailor, text, at)), 8) == 1 {
+        if lb_has_flag(lb_flags(lb_cp_at_m(tailor, text, memo, at)), 8) == 1 {
             return lb_no_break();
         }
     }
@@ -1361,7 +1419,7 @@ pub(crate) fn lb_afw(cp: i32) -> i32 {
     // the other, so the table carries both.
     return lb_has_flag(lb_flags(cp), 32);
 }
-pub(crate) fn lb_added(tailor: i32, text: &mut crate::port::Cells, at: i32) -> i32 {
+pub(crate) fn lb_added_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, at: i32) -> i32 {
     // Whether §5.2 ALLOWS a break here that the rules forbid. Four
     // groups, in the section's own order.
     // 
@@ -1374,10 +1432,10 @@ pub(crate) fn lb_added(tailor: i32, text: &mut crate::port::Cells, at: i32) -> i
     // `lb-at-t` rather than `lb-class`.
     let st: i32 = lb_tailor_strict(tailor);
     let cjk: i32 = lb_tailor_cjk(tailor);
-    let before: i32 = lb_at_t(tailor, text, at);
-    let beforecp: i32 = lb_cp_at_t(tailor, text, at);
-    let afterclass: i32 = lb_at_t(tailor, text, at + 1);
-    let after: i32 = lb_cp_at_t(tailor, text, at + 1);
+    let before: i32 = lb_at_m(tailor, text, memo, at);
+    let beforecp: i32 = lb_cp_at_m(tailor, text, memo, at);
+    let afterclass: i32 = lb_at_m(tailor, text, memo, at + 1);
+    let after: i32 = lb_cp_at_m(tailor, text, memo, at + 1);
     if lb_cjk_hyphenish(after) == 1 {
         if cjk == 1 {
             if st == lb_normal() {
@@ -1424,7 +1482,7 @@ pub(crate) fn lb_added(tailor: i32, text: &mut crate::port::Cells, at: i32) -> i
     }
     return 0;
 }
-pub fn lb_break_between_t(tailor: i32, text: &mut crate::port::Cells, at: i32) -> i32 {
+pub(crate) fn lb_break_between_m(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, at: i32) -> i32 {
     // UAX #14's rules with the two tailorings css-text-3 applies AROUND
     // them rather than inside them, which is the shape both sections
     // describe: `break-all` and CJ are class rewrites and happen at LB1
@@ -1439,7 +1497,7 @@ pub fn lb_break_between_t(tailor: i32, text: &mut crate::port::Cells, at: i32) -
     // `regardless of line-break settings OTHER THAN anywhere` -- so the
     // one place the two properties meet is decided in the
     // specification's own words rather than by the order of two tests.
-    let answer: i32 = lb_rules_t(tailor, text, at);
+    let answer: i32 = lb_rules_m(tailor, text, memo, at);
     if answer == lb_mandatory() {
         return answer;
     }
@@ -1458,8 +1516,8 @@ pub fn lb_break_between_t(tailor: i32, text: &mut crate::port::Cells, at: i32) -
     }
     if lb_tailor_words(tailor) == lb_wb_keep_all() {
         if answer == lb_opportunity() {
-            if lb_letterish(lb_at_t(tailor, text, at)) == 1 {
-                if lb_letterish(lb_at_t(tailor, text, at + 1)) == 1 {
+            if lb_letterish(lb_at_m(tailor, text, memo, at)) == 1 {
+                if lb_letterish(lb_at_m(tailor, text, memo, at + 1)) == 1 {
                     // §5.1: `breaks are prohibited between pairs of such
                     // characters [...] except where opportunities exist
                     // due to dictionary-based breaking` -- and there is
@@ -1478,11 +1536,23 @@ pub fn lb_break_between_t(tailor: i32, text: &mut crate::port::Cells, at: i32) -
     // `keep-all` suppresses -- but the order says what would happen if
     // a future group were.
     if answer == lb_no_break() {
-        if lb_added(tailor, text, at) == 1 {
+        if lb_added_m(tailor, text, memo, at) == 1 {
             return lb_opportunity();
         }
     }
     return answer;
+}
+pub fn lb_break_at_t(tailor: i32, text: &mut crate::port::Cells, memo: &mut crate::port::Cells, at: i32) -> i32 {
+    // `lb-break-between-t` over a table `lb-prepare` built for this
+    // text -- what a caller asking about every position, under any
+    // tailorings,
+    // passes, once (D1202).
+    return lb_break_between_m(tailor, text, memo, at);
+}
+pub fn lb_break_between_t(tailor: i32, text: &mut crate::port::Cells, at: i32) -> i32 {
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lb_prepare(text, memo);
+    return lb_break_between_m(tailor, text, memo, at);
 }
 pub fn lb_break_between(text: &mut crate::port::Cells, at: i32) -> i32 {
     // The untailored answer, which is `auto` and `normal`: every caller

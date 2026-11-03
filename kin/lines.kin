@@ -19,14 +19,14 @@
 (ns nome.lines
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
-            [nome.linebreak :refer [lb-break-between lb-break-between-t
+            [nome.linebreak :refer [lb-break-between lb-break-between-t lb-break-at-t lb-prepare
                                     lb-no-break
                                     lb-tailor lb-tailor-strict lb-tailor-words
                                     lb-tailor-cjk lb-wb-keep-all
                                     lb-wb-normal]]
             [nome.wspace :refer [ws-pre ws-pre-wrap ws-break-spaces ws-wraps ws-other-separator ws-collapses]]
             [nome.hyphen :refer [hy-lower hy-breaks]]
-            [nome.graphemes :refer [gr-break-between]]
+            [nome.graphemes :refer [gr-break-between gr-break-from]]
             [nome.floats :refer [fl-band-start fl-band-width fl-next-bottom
                                  fl-side-start fl-side-end]]
             [nome.shape :refer [sh-slice-width sh-shape sh-default-features
@@ -154,11 +154,12 @@
                   (set j (+ j 1))))
             (cells-push lx w)
             (set x (+ x 1)))))
-    (let [^:mut ^I32 at 0]
+    (let [^:mut ^I32 at 0 ^Cells lbmemo (new-cells)]
+      (lb-prepare text lbmemo)
       (while (< at n)
         (do (if (== (ln-letter-pair tailor text at) 1)
               (cells-push lx (lb-no-break))
-              (cells-push lx (lb-break-between-t tailor text at)))
+              (cells-push lx (lb-break-at-t tailor text lbmemo at)))
             (set at (+ at 1))))))
   (return 1))
 
@@ -384,7 +385,7 @@
     (while (== going 1)
       (do (if (>= i limit)
             (set going 0)
-            (if (== (gr-break-between text i) 1)
+            (if (== (gr-break-from text start i) 1)
               (if (or (< (ln-css-at lx i 0) 0)
                       (and (< (ln-css-at lx i 1) (ln-css-no-wrap))
                            (and (> (ln-css-at lx i 1) 0)
@@ -585,7 +586,7 @@
   (let [^I32 n (cells-len text)
         ^:mut ^I32 i start]
     (while (< i n)
-      (do (if (== (gr-break-between text i) 1)
+      (do (if (== (gr-break-from text start i) 1)
             (return (+ i 1)))
           (set i (+ i 1))))
     (return n)))
@@ -1141,7 +1142,7 @@
         ^:mut ^I32 i start
         ^:mut ^I32 n 0]
     (while (< i (- e 1))
-      (do (if (== (gr-break-between text i) 1)
+      (do (if (== (gr-break-from text start i) 1)
             (set n (+ n 1)))
           (set i (+ i 1))))
     (return n)))

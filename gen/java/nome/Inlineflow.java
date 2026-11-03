@@ -12,6 +12,7 @@ public final class Inlineflow {
         int n = nome.Port.cellsLen(cps);
         int i = 0;
         int found = 0;
+        nome.Port.Cells lbmemo = nome.Port.newCells();
         while (i < n) {
             if (nome.Port.cellsAt(cps, i) == 8288) {
                 if (ibClone(boxes, t, rows, owner, i) == 1) {
@@ -43,8 +44,9 @@ public final class Inlineflow {
                 i += 1;
             }
             i = 0;
+            Linebreak.lbPrepare(cps, lbmemo);
             while (i < n) {
-                nome.Port.cellsPush(lx, Linebreak.lbBreakBetweenT(0, cps, i));
+                nome.Port.cellsPush(lx, Linebreak.lbBreakAtT(0, cps, lbmemo, i));
                 i += 1;
             }
         }

@@ -906,64 +906,9 @@ pub fn tp_on_line(lown: &mut crate::port::Cells, lownat: &mut crate::port::Cells
     return 0;
 }
 pub fn tp_line_slices(buf: &mut crate::port::Cells, text: &mut crate::port::Cells, out: &mut crate::port::Cells, count: i32, mut cline: &mut crate::port::Cells, mut sfirst: &mut crate::port::Cells, mut slast: &mut crate::port::Cells) -> i32 {
-    // EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF
-    // THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:
-    // `ln-line-start` up to `ln-visible-end`. Each of those scanned the
-    // whole buffer once a line. A character's line is `cline`'s cell;
-    // a glyph whose cluster has a line is that line's, the first such
-    // glyph its first and one past the last its last -- what each scan
-    // answers, since a cluster is in at most one slice. Lines whose
-    // slices overlap (none a breaker writes) answer 0 and are left to
-    // the scans; 1 otherwise, with -1 for an empty slice.
-    let nt: i32 = crate::port::cells_len(text);
-    let ng: i32 = sh_buffer_len(buf);
-    let mut c: i32 = 0;
-    let mut i: i32 = 0;
-    let mut g: i32 = 0;
-    crate::port::cells_drop(cline, 0);
-    crate::port::cells_drop(sfirst, 0);
-    crate::port::cells_drop(slast, 0);
-    while c < nt {
-        crate::port::cells_push(cline, -1);
-        c += 1;
-    }
-    while i < count {
-        crate::port::cells_push(sfirst, -1);
-        crate::port::cells_push(slast, -1);
-        let from: i32 = ln_line_start(out, i);
-        let to: i32 = ln_visible_line_end(text, out, i);
-        let mut k: i32 = from;
-        if from < 0 {
-            return 0;
-        }
-        if to > nt {
-            return 0;
-        }
-        while k < to {
-            if crate::port::cells_at(cline, k) >= 0 {
-                return 0;
-            }
-            crate::port::cells_set(cline, k, i);
-            k += 1;
-        }
-        i += 1;
-    }
-    while g < ng {
-        let cl: i32 = sh_cluster_at(buf, g);
-        if cl >= 0 {
-            if cl < nt {
-                let li: i32 = crate::port::cells_at(cline, cl);
-                if li >= 0 {
-                    if crate::port::cells_at(sfirst, li) < 0 {
-                        crate::port::cells_set(sfirst, li, g);
-                    }
-                    crate::port::cells_set(slast, li, g + 1);
-                }
-            }
-        }
-        g += 1;
-    }
-    return 1;
+    // `pa-line-slices` (D1103), which moved to `nome.para` so that
+    // `pa-place-atomics-v` asks it too (D1202).
+    return pa_line_slices(buf, text, out, count, cline, sfirst, slast);
 }
 pub fn tp_line_table(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, b: i32, count: i32, mut lbs: &mut crate::port::Cells, mut lheight: &mut crate::port::Cells, mut lbase: &mut crate::port::Cells, mut lbat: &mut crate::port::Cells, mut lbw: &mut crate::port::Cells, mut lbv: &mut crate::port::Cells) -> i32 {
     // EACH LINE'S BOXES ONCE (D1103), and what the glyph runs read of

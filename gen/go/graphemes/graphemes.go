@@ -182,14 +182,21 @@ func GcClass(cp int32) int32 {
 	return gbtable.GbClassOf(cp)
 }
 
-func grRiRun(text *port.Cells, at int32) int32 {
+func grRiRunFrom(text *port.Cells, from int32, at int32) int32 {
 	// How many Regional_Indicators run backwards from `at`, which is
 	// the last index before the boundary. GB12/GB13 join only when
 	// that count is ODD: a flag is two RIs, so the boundary after an
 	// even-length run starts a new flag.
+	//
+	// COUNTING NO FURTHER BACK THAN `from` (D1202). When
+	// `from` is a cluster boundary the answer's parity -- all GB12/GB13
+	// read -- is the same: a boundary inside a run of indicators falls
+	// after an even count, so the pairs restart there. A line or unit
+	// start is one, and walking from it keeps a caller that asks at
+	// every position of a long run linear rather than quadratic.
 	var i int32 = at
 	var n int32 = 0
-	for i >= 0 {
+	for i >= from {
 		if GcClass(port.CellsAt(text, i)) == GcRi() {
 			n += 1
 			i -= 1
@@ -286,7 +293,9 @@ func grPictBefore(text *port.Cells, at int32) int32 {
 	return answer
 }
 
-func GrBreakBetween(text *port.Cells, at int32) int32 {
+func GrBreakFrom(text *port.Cells, from int32, at int32) int32 {
+	// `gr-break-between` for a caller that knows `from` is a cluster
+	// boundary at or before `at` (0 is always one) -- D1202.
 	// Is there a cluster boundary between code point `at` and code
 	// point `at + 1`? UAX #29's thirteen rules, IN ORDER, first match
 	// winning -- each `if` below is one rule and the comment names it.
@@ -365,12 +374,16 @@ func GrBreakBetween(text *port.Cells, at int32) int32 {
 	}
 	if a == GcRi() {
 		if b == GcRi() {
-			if grOdd(grRiRun(text, at)) == 1 {
+			if grOdd(grRiRunFrom(text, from, at)) == 1 {
 				return 0
 			}
 		}
 	}
 	return 1
+}
+
+func GrBreakBetween(text *port.Cells, at int32) int32 {
+	return GrBreakFrom(text, 0, at)
 }
 
 func GrNext(text *port.Cells, from int32) int32 {

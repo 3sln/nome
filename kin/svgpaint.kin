@@ -67,6 +67,44 @@
    (dl-put-group tape 4351) (sa-copy content 0 (cells-len content) tape) (dl-put-ungroup tape))) (return 0))
 
 (declarefn sg-root)
+;; C4 (D1202): INSTANCING IS CHARGED BY WHAT IT COPIES. Every `<use>` and
+;; every image-of-SVG instance copies its source's packed asset -- computed
+;; styles included, six cells a property a node -- unpacks it and copies the
+;; target's variant styles, so ten `<use>` of a group of ten `<use>`, five
+;; deep, copied the document a hundred thousand times (ten seconds for a
+;; 900-byte input; a larger document made it minutes). The display list was
+;; bounded; the work that produces it was not. `active`, the instancing chain
+;; every walker already carries, starts with one sentinel pair (-3, cells
+;; charged so far) when `sg-paint-text` opens a walk. An instance is charged
+;; the cells it copies plus a fixed 256 Ki for the work around them, and one
+;; that would take the walk past 1 Gi is not drawn -- the same answer the
+;; display-list bound gives. So at most 4096 instances however small, and at
+;; most 1 Gi copied cells however large: the acceptance corpus's hand-tiled
+;; pattern (403 `<use>` of a 118 KB SVG, 1.7 M cells each) charges about
+;; three quarters of it. The sentinel is not part of the chain: the depth
+;; checks subtract it. Sharing a same-source referent instead of copying it,
+;; and one budget per document rather than per walk, are D1202's follow-ups.
+
+(defn ^:pub ^I32 sg-instancing-budget [] (return 1073741824))
+(defn ^:pub ^I32 sg-instance-overhead [] (return 262144))
+
+(defn ^I32 sg-chain-cells [^Cells active]
+  (if (>= (cells-len active) 2)
+    (if (== (cells-at active 0) -3)
+      (return (- (cells-len active) 2))))
+  (return (cells-len active)))
+
+(defn ^:pub ^I32 sg-charge [^:mut ^Cells active ^I32 cost]
+  (comment "1 when an instance copying `cost` cells fits the walk's budget")
+  (comment "(charged, with the overhead), 0 when it does not; a walk without")
+  (comment "the sentinel is not charged.")
+  (if (< (cells-len active) 2) (return 1))
+  (if (!= (cells-at active 0) -3) (return 1))
+  (let [^I32 left (- (sg-instancing-budget) (cells-at active 1))]
+    (if (> cost (- left (sg-instance-overhead))) (return 0))
+    (cells-set active 1 (+ (cells-at active 1) (+ cost (sg-instance-overhead)))))
+  (return 1))
+
 (declarefn sg-walk)
 (declarefn sg-children)
 (defn ^I32 sg-children [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh ^Cells parent ^Cells matrix ^I32 depth ^:mut ^Cells tape]
@@ -84,11 +122,12 @@
       (if (< target 0) (return 1))
       (while (< (+ i 1) (cells-len active))
         (do (if (and (== (cells-at active i) target-source) (== (cells-at active (+ i 1)) target)) (return 1)) (set i (+ i 2))))
-      (lk-check (lk-tree-depth) (i64 (+ (quot (cells-len active) 2) 1)))
+      (lk-check (lk-tree-depth) (i64 (+ (quot (sg-chain-cells active) 2) 1)))
       (if (== target-source source) (let [^I32 source-size (sa-source-size asset)] (sa-copy asset 0 source-size referenced))
         (if (== (sf-source catalog target-source referenced) 0) (return 1)))
       (if (< (sa-unpack referenced rn ra rt (new-cells) (new-cells)) 0) (return 1))
       (if (or (>= target (node-count rn)) (== (sf-variant variants target-source target rs rv) 0)) (return 1))
+      (if (== (sg-charge active (+ (cells-len referenced) (+ (cells-len rs) (cells-len rv)))) 0) (return 0))
       (let [^I32 x (ss-length styles values nodes attrs text el (sn-x) vw 0) ^I32 y (ss-length styles values nodes attrs text el (sn-y) vh 0)
             ^Cells translation (new-cells) ^Cells moved (new-cells) ^I32 mark (cells-len active)]
         (sv-matrix translation 65536 0 0 65536 x y)
@@ -143,10 +182,11 @@
     (if (< edge 0) (return 1))
     (let [^I32 target-source (cells-at edges (+ edge 2)) ^I32 target (cells-at edges (+ edge 3))
           ^Cells child-asset (new-cells) ^:mut ^I32 i 0]
-      (if (or (< target 0) (>= (cells-len active) 128)) (return 1))
+      (if (or (< target 0) (>= (sg-chain-cells active) 128)) (return 1))
       (while (< (+ i 1) (cells-len active))
         (do (if (and (== (cells-at active i) target-source) (== (cells-at active (+ i 1)) target)) (return 1)) (set i (+ i 2))))
       (if (== (sf-source catalog target-source child-asset) 0) (return 1))
+      (if (== (sg-charge active (cells-len child-asset)) 0) (return 0))
       (let [^I32 x (ss-length styles values nodes attrs text el (sn-x) vw 0)
             ^I32 y (ss-length styles values nodes attrs text el (sn-y) vh 0)
             ^:mut ^I32 w (ss-length styles values nodes attrs text el (sn-width) vw -1)
@@ -210,7 +250,7 @@
  (let [^:mut ^I32 i 0]
   (while (< (+ i 1) (cells-len active))
    (do (if (and (== (cells-at active i) source) (== (cells-at active (+ i 1)) el)) (return 0)) (set i (+ i 2)))))
- (if (>= (cells-len active) 128) (return 0)) (return 1))
+ (if (>= (sg-chain-cells active) 128) (return 0)) (return 1))
 (defn ^I32 sg-resource-context [^Cells active]
  (let [^:mut ^I32 i 0]
   (while (< (+ i 1) (cells-len active))
@@ -552,6 +592,7 @@
         ^Cells identity (new-cells) ^Bytes base (new-bytes)
         ^I32 mode (sf-context asset base catalog edges variants)]
     (if (< (cells-len asset) 12) (return 0))
+    (cells-push active -3) (cells-push active 0)
     (cells-push active 0) (cells-push active (cells-at asset 6))
     (sv-matrix identity 65536 0 0 65536 0 0)
     (return (sg-root faces fontdata uni wc pd asset width height catalog edges variants active 0 identity mode 0 tape))))

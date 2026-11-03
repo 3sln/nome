@@ -849,6 +849,66 @@ pub fn pa_spacing(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cell
     }
     return 0;
 }
+pub fn pa_line_slices(buf: &mut crate::port::Cells, text: &mut crate::port::Cells, out: &mut crate::port::Cells, count: i32, mut cline: &mut crate::port::Cells, mut sfirst: &mut crate::port::Cells, mut slast: &mut crate::port::Cells) -> i32 {
+    // EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF
+    // THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:
+    // `ln-line-start` up to `ln-visible-end`. Each of those scanned the
+    // whole buffer once a line. A character's line is `cline`'s cell;
+    // a glyph whose cluster has a line is that line's, the first such
+    // glyph its first and one past the last its last -- what each scan
+    // answers, since a cluster is in at most one slice. Lines whose
+    // slices overlap (none a breaker writes) answer 0 and are left to
+    // the scans; 1 otherwise, with -1 for an empty slice.
+    let nt: i32 = crate::port::cells_len(text);
+    let ng: i32 = sh_buffer_len(buf);
+    let mut c: i32 = 0;
+    let mut i: i32 = 0;
+    let mut g: i32 = 0;
+    crate::port::cells_drop(cline, 0);
+    crate::port::cells_drop(sfirst, 0);
+    crate::port::cells_drop(slast, 0);
+    while c < nt {
+        crate::port::cells_push(cline, -1);
+        c += 1;
+    }
+    while i < count {
+        crate::port::cells_push(sfirst, -1);
+        crate::port::cells_push(slast, -1);
+        let from: i32 = ln_line_start(out, i);
+        let to: i32 = ln_visible_line_end(text, out, i);
+        let mut k: i32 = from;
+        if from < 0 {
+            return 0;
+        }
+        if to > nt {
+            return 0;
+        }
+        while k < to {
+            if crate::port::cells_at(cline, k) >= 0 {
+                return 0;
+            }
+            crate::port::cells_set(cline, k, i);
+            k += 1;
+        }
+        i += 1;
+    }
+    while g < ng {
+        let cl: i32 = sh_cluster_at(buf, g);
+        if cl >= 0 {
+            if cl < nt {
+                let li: i32 = crate::port::cells_at(cline, cl);
+                if li >= 0 {
+                    if crate::port::cells_at(sfirst, li) < 0 {
+                        crate::port::cells_set(sfirst, li, g);
+                    }
+                    crate::port::cells_set(slast, li, g + 1);
+                }
+            }
+        }
+        g += 1;
+    }
+    return 1;
+}
 pub fn pa_trim_spacing(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, letters: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Each line's TRAILING letter spacing taken back off, from its last
     // visible glyph's advance and from the line's width (D909). Answers
@@ -867,10 +927,19 @@ pub fn pa_trim_spacing(text: &mut crate::port::Cells, mut buf: &mut crate::port:
     let chars: i32 = crate::port::cells_len(text);
     let mut changed: i32 = 0;
     let mut li: i32 = 0;
+    let cline: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sfirst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slast: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sliced: i32 = pa_line_slices(buf, text, out, nlines, cline, sfirst, slast);
     while li < nlines {
         let from: i32 = ln_line_start(out, li);
         let to: i32 = ln_visible_line_end(text, out, li);
-        let last: i32 = sh_slice_last(buf, from, to);
+        let mut last: i32 = 0;
+        if sliced == 1 {
+            last = crate::port::cells_at(slast, li);
+        } else {
+            last = sh_slice_last(buf, from, to);
+        }
         if last > 0 {
             let g: i32 = last - 1;
             let c: i32 = sh_cluster_at(buf, g);
@@ -999,6 +1068,69 @@ pub fn pa_retab(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells,
     if tabw <= 0 {
         return 0;
     }
+    let cline: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut ok: i32 = 1;
+    let mut k: i32 = 0;
+    while k < chars {
+        crate::port::cells_push(cline, -1);
+        k += 1;
+    }
+    while line < nlines {
+        let from: i32 = ln_line_start(out, line);
+        let to: i32 = ln_line_end(out, line);
+        if (from < 0) || (to > chars) {
+            ok = 0;
+        }
+        if ok == 1 {
+            k = from;
+            while k < to {
+                if crate::port::cells_at(cline, k) >= 0 {
+                    ok = 0;
+                }
+                if ok == 1 {
+                    crate::port::cells_set(cline, k, line);
+                }
+                k += 1;
+            }
+        }
+        if line == 0 {
+            crate::port::cells_push(pens, indent);
+        } else {
+            crate::port::cells_push(pens, 0);
+        }
+        line += 1;
+    }
+    if ok == 1 {
+        let mut i: i32 = 0;
+        while i < n {
+            let c: i32 = sh_cluster_at(buf, i);
+            if (c >= 0) && (c < chars) {
+                let li: i32 = crate::port::cells_at(cline, c);
+                if li >= 0 {
+                    let pen: i32 = crate::port::cells_at(pens, li);
+                    if crate::port::cells_at(text, c) == 9 {
+                        let mut m: i32 = pen % tabw;
+                        if m < 0 {
+                            m += tabw;
+                        }
+                        let mut adv: i32 = tabw - m;
+                        if adv < half {
+                            adv += tabw;
+                        }
+                        if adv != sh_advance_at(buf, i) {
+                            crate::port::cells_set(buf, (i * 12) + 3, adv);
+                            changed += 1;
+                        }
+                    }
+                    crate::port::cells_set(pens, li, pen + sh_advance_at(buf, i));
+                }
+            }
+            i += 1;
+        }
+        return changed;
+    }
+    line = 0;
     while line < nlines {
         let from: i32 = ln_line_start(out, line);
         let to: i32 = ln_line_end(out, line);
@@ -2881,11 +3013,31 @@ pub fn pa_place_atomics_v(text: &mut crate::port::Cells, buf: &mut crate::port::
     let count: i32 = ln_line_count(out);
     let mut i: i32 = 0;
     let mut got: i32 = 0;
+    let mut sliced: i32 = 0;
+    let cline: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sfirst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slast: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if crate::port::cells_len(levels) == 0 {
+        if pa_line_slices(buf, text, out, count, cline, sfirst, slast) == 1 {
+            sliced = 1;
+        }
+    }
     while i < count {
         let lavail: i32 = crate::port::cells_at(band_avail, i);
         let lx: i32 = (x0 + crate::port::cells_at(band_start, i)) + pa_line_offset(text, buf, out, i, align, rtl, lavail, indent);
         let stretch: i32 = pa_line_stretch(text, buf, out, i, align, lavail, indent);
-        pa_visual_glyphs(buf, text, out, i, levels, glevels, vis);
+        if sliced == 1 {
+            let mut q: i32 = crate::port::cells_at(sfirst, i);
+            crate::port::cells_drop(vis, 0);
+            if q >= 0 {
+                while q < crate::port::cells_at(slast, i) {
+                    crate::port::cells_push(vis, q);
+                    q += 1;
+                }
+            }
+        } else {
+            pa_visual_glyphs(buf, text, out, i, levels, glevels, vis);
+        }
         got += pa_place_line(text, buf, out, owner, metrics, boxes, model, r#box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics);
         i += 1;
     }

@@ -49,18 +49,19 @@ public static class Base64 {
         }
         return -1;
     }
-    internal static int NthLive(nome.Port.Cells @in, int at, int end, int k) {
-        // The `k`th non-whitespace code point's INDEX, or -1.
-        int i = at;
+    internal static int LiveBefore(nome.Port.Cells @in, int at, int end, int skip) {
+        // The INDEX of the live code point `skip` places before the last
+        // one (0 is the last), or -1.
+        int i = end - 1;
         int n = 0;
-        while (i < end) {
+        while (i >= at) {
             if (IsWs(nome.Port.CellsAt(@in, i)) == 0) {
-                if (n == k) {
+                if (n == skip) {
                     return i;
                 }
                 n += 1;
             }
-            i += 1;
+            i -= 1;
         }
         return -1;
     }
@@ -83,11 +84,11 @@ public static class Base64 {
         int keep = total;
         if ((total % 4) == 0) {
             if (total > 0) {
-                int last = NthLive(@in, at, end, total - 1);
+                int last = LiveBefore(@in, at, end, 0);
                 if (nome.Port.CellsAt(@in, last) == 61) {
                     keep -= 1;
                     if (total > 1) {
-                        int prev = NthLive(@in, at, end, total - 2);
+                        int prev = LiveBefore(@in, at, end, 1);
                         if (nome.Port.CellsAt(@in, prev) == 61) {
                             keep -= 1;
                         }
@@ -99,26 +100,29 @@ public static class Base64 {
             return 0;
         }
         int k = 0;
+        int idx = at;
         int bits = 0;
         int have = 0;
         while (k < keep) {
-            int idx = NthLive(@in, at, end, k);
             int c = nome.Port.CellsAt(@in, idx);
-            int v = Sextet(c);
-            if (v < 0) {
-                nome.Port.CellsDrop(@out, mark);
-                return 0;
+            if (IsWs(c) == 0) {
+                int v = Sextet(c);
+                if (v < 0) {
+                    nome.Port.CellsDrop(@out, mark);
+                    return 0;
+                }
+                bits = (bits * 64) + v;
+                have += 6;
+                if (have == 24) {
+                    nome.Port.CellsPush(@out, bits / 65536);
+                    nome.Port.CellsPush(@out, (bits / 256) % 256);
+                    nome.Port.CellsPush(@out, bits % 256);
+                    bits = 0;
+                    have = 0;
+                }
+                k += 1;
             }
-            bits = (bits * 64) + v;
-            have += 6;
-            if (have == 24) {
-                nome.Port.CellsPush(@out, bits / 65536);
-                nome.Port.CellsPush(@out, (bits / 256) % 256);
-                nome.Port.CellsPush(@out, bits % 256);
-                bits = 0;
-                have = 0;
-            }
-            k += 1;
+            idx += 1;
         }
         if (have == 12) {
             nome.Port.CellsPush(@out, bits / 16);

@@ -40,6 +40,62 @@ public static class Boundstest {
         Shape.ShNestStart(ops);
         nome.Port.AssertEq(Shape.ShNestEnter(ops), 1, "the next position starts a fresh budget");
     }
+    internal static int BtRi(nome.Port.Cells text, int n) {
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(text, 127482);
+            i += 1;
+        }
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestGraphemesFromABoundary() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        int i = 0;
+        int same = 1;
+        nome.Port.CellsPush(text, 97);
+        BtRi(text, 7);
+        // a + seven indicators: boundaries after a, then after every pair.
+        while (i < 8) {
+            if (Graphemes.GrBreakFrom(text, 1, i) != Graphemes.GrBreakBetween(text, i)) {
+                same = 0;
+            }
+            if (i >= 3) {
+                if (Graphemes.GrBreakFrom(text, 3, i) != Graphemes.GrBreakBetween(text, i)) {
+                    same = 0;
+                }
+            }
+            i += 1;
+        }
+        nome.Port.AssertEq(same, 1, "counting from a boundary answers as counting from the start");
+        nome.Port.AssertEq(Graphemes.GrBreakFrom(text, 1, 1), 0, "first pair joins");
+        nome.Port.AssertEq(Graphemes.GrBreakFrom(text, 1, 2), 1, "and breaks after");
+        nome.Port.AssertEq(Graphemes.GrBreakFrom(text, 3, 3), 0, "a pair counted from its own start joins");
+        nome.Port.AssertEq(Graphemes.GrBreakFrom(text, 3, 4), 1, "and breaks after");
+    }
+    [Xunit.Fact]
+    public static void TestSvgInstancingCharge() {
+        nome.Port.Cells active = nome.Port.NewCells();
+        nome.Port.Cells bare = nome.Port.NewCells();
+        nome.Port.Cells many = nome.Port.NewCells();
+        int over = Svgpaint.SgInstanceOverhead();
+        int n = 0;
+        nome.Port.CellsPush(active, -3);
+        nome.Port.CellsPush(active, 0);
+        nome.Port.AssertEq(Svgpaint.SgCharge(active, Svgpaint.SgInstancingBudget() - ((2 * over) + 10)), 1, "most of the budget");
+        nome.Port.AssertEq(Svgpaint.SgCharge(active, 10), 1, "exactly the rest, overhead included");
+        nome.Port.AssertEq(nome.Port.CellsAt(active, 1), Svgpaint.SgInstancingBudget(), "is charged");
+        nome.Port.AssertEq(Svgpaint.SgCharge(active, 0), 0, "and even an empty instance more is refused");
+        nome.Port.CellsPush(many, -3);
+        nome.Port.CellsPush(many, 0);
+        while ((n < 100000) && (Svgpaint.SgCharge(many, 0) == 1)) {
+            n += 1;
+        }
+        nome.Port.AssertEq(n, 4096, "the overhead alone admits 4096 instances");
+        nome.Port.CellsPush(bare, 0);
+        nome.Port.CellsPush(bare, 5);
+        nome.Port.AssertEq(Svgpaint.SgCharge(bare, 2147483647), 1, "a walk without the sentinel is not charged");
+    }
     internal static int BtJpeg(nome.Port.Bytes b, int seglen, int payload) {
         // SOI, then an APP2 claiming `seglen` whose payload is `ICC_PROFILE`, a
         // null, chunk 1 of 1 and `payload` bytes of profile.
@@ -81,5 +137,30 @@ public static class Boundstest {
         BtJpeg(cut, 40, 4);
         nome.Port.AssertEq(Jpeg.JgIcc(nome.Port.BytesBlob(cut), @out), 0, "a length past the end is no profile");
         nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "and nothing read");
+    }
+    [Xunit.Fact]
+    public static void TestLinebreakRunsFromTheTable() {
+        // LB14 `OP SP* x` across TWO spaces, and LB30a's pairs across a run of
+        // four indicators: both read runs `lb-prepare` folds (D1202).
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flags = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 40);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.AssertEq(Linebreak.LbBreakBetween(text, 2), 0, "no break after ( and two spaces");
+        BtRi(flags, 4);
+        nome.Port.AssertEq(Linebreak.LbBreakBetween(flags, 0), 0, "a flag's pair holds");
+        nome.Port.AssertEq(Linebreak.LbBreakBetween(flags, 1), 1, "between two flags");
+        nome.Port.AssertEq(Linebreak.LbBreakBetween(flags, 2), 0, "the second pair holds");
+    }
+    [Xunit.Fact]
+    public static void TestSvgHintsOncePerPair() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells attrs = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        Tree.Build(nome.Port.TextBlob("<svg><rect fill=red /><rect fill=blue /><rect fill=red /></svg>"), nodes, attrs, text, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        nome.Port.AssertEq(Svghints.ShSheet(nodes, attrs, text, @out), 2, "three fills, two distinct: two hint rules");
     }
 }

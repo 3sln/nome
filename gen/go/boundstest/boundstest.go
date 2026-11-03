@@ -4,9 +4,14 @@
 package boundstest
 
 import (
+	"nome/graphemes"
 	"nome/jpeg"
+	"nome/linebreak"
 	"nome/port"
 	"nome/shape"
+	"nome/svghints"
+	"nome/svgpaint"
+	"nome/tree"
 	"testing"
 )
 
@@ -43,6 +48,63 @@ func TestShapeNestingBudget(t *testing.T) {
 	port.AssertEq(t, shape.ShNestEnter(ops), 0, "the 1025th does not, however shallow")
 	shape.ShNestStart(ops)
 	port.AssertEq(t, shape.ShNestEnter(ops), 1, "the next position starts a fresh budget")
+}
+
+func btRi(text *port.Cells, n int32) int32 {
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(text, 127482)
+		i += 1
+	}
+	return 0
+}
+
+func TestGraphemesFromABoundary(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var i int32 = 0
+	var same int32 = 1
+	port.CellsPush(text, 97)
+	btRi(text, 7)
+	// a + seven indicators: boundaries after a, then after every pair.
+	for i < 8 {
+		if graphemes.GrBreakFrom(text, 1, i) != graphemes.GrBreakBetween(text, i) {
+			same = 0
+		}
+		if i >= 3 {
+			if graphemes.GrBreakFrom(text, 3, i) != graphemes.GrBreakBetween(text, i) {
+				same = 0
+			}
+		}
+		i += 1
+	}
+	port.AssertEq(t, same, 1, "counting from a boundary answers as counting from the start")
+	port.AssertEq(t, graphemes.GrBreakFrom(text, 1, 1), 0, "first pair joins")
+	port.AssertEq(t, graphemes.GrBreakFrom(text, 1, 2), 1, "and breaks after")
+	port.AssertEq(t, graphemes.GrBreakFrom(text, 3, 3), 0, "a pair counted from its own start joins")
+	port.AssertEq(t, graphemes.GrBreakFrom(text, 3, 4), 1, "and breaks after")
+}
+
+func TestSvgInstancingCharge(t *testing.T) {
+	var active *port.Cells = port.NewCells()
+	var bare *port.Cells = port.NewCells()
+	var many *port.Cells = port.NewCells()
+	var over int32 = svgpaint.SgInstanceOverhead()
+	var n int32 = 0
+	port.CellsPush(active, -3)
+	port.CellsPush(active, 0)
+	port.AssertEq(t, svgpaint.SgCharge(active, svgpaint.SgInstancingBudget()-((2*over)+10)), 1, "most of the budget")
+	port.AssertEq(t, svgpaint.SgCharge(active, 10), 1, "exactly the rest, overhead included")
+	port.AssertEq(t, port.CellsAt(active, 1), svgpaint.SgInstancingBudget(), "is charged")
+	port.AssertEq(t, svgpaint.SgCharge(active, 0), 0, "and even an empty instance more is refused")
+	port.CellsPush(many, -3)
+	port.CellsPush(many, 0)
+	for (n < 100000) && (svgpaint.SgCharge(many, 0) == 1) {
+		n += 1
+	}
+	port.AssertEq(t, n, 4096, "the overhead alone admits 4096 instances")
+	port.CellsPush(bare, 0)
+	port.CellsPush(bare, 5)
+	port.AssertEq(t, svgpaint.SgCharge(bare, 2147483647), 1, "a walk without the sentinel is not charged")
 }
 
 func btJpeg(b *port.Bytes, seglen int32, payload int32) int32 {
@@ -86,4 +148,29 @@ func TestJpegIccReadsInsideTheFile(t *testing.T) {
 	btJpeg(cut, 40, 4)
 	port.AssertEq(t, jpeg.JgIcc(port.BytesBlob(cut), out), 0, "a length past the end is no profile")
 	port.AssertEq(t, port.CellsLen(out), 0, "and nothing read")
+}
+
+func TestLinebreakRunsFromTheTable(t *testing.T) {
+	// LB14 `OP SP* x` across TWO spaces, and LB30a's pairs across a run of
+	// four indicators: both read runs `lb-prepare` folds (D1202).
+	var text *port.Cells = port.NewCells()
+	var flags *port.Cells = port.NewCells()
+	port.CellsPush(text, 40)
+	port.CellsPush(text, 32)
+	port.CellsPush(text, 32)
+	port.CellsPush(text, 97)
+	port.AssertEq(t, linebreak.LbBreakBetween(text, 2), 0, "no break after ( and two spaces")
+	btRi(flags, 4)
+	port.AssertEq(t, linebreak.LbBreakBetween(flags, 0), 0, "a flag's pair holds")
+	port.AssertEq(t, linebreak.LbBreakBetween(flags, 1), 1, "between two flags")
+	port.AssertEq(t, linebreak.LbBreakBetween(flags, 2), 0, "the second pair holds")
+}
+
+func TestSvgHintsOncePerPair(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	tree.Build(port.TextBlob("<svg><rect fill=red /><rect fill=blue /><rect fill=red /></svg>"), nodes, attrs, text, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	port.AssertEq(t, svghints.ShSheet(nodes, attrs, text, out), 2, "three fills, two distinct: two hint rules")
 }
