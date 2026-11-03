@@ -47,9 +47,7 @@
    "Requires installed CSSTest fonts; hermetic bundled mode must not substitute them"}
   {:test "css/css-fonts/font-size-zero-1.html",
    :suite "css-fonts",
-   :expect "fail",
-   :reason
-   "Zero-size paragraph/margin layout differs from upstream reference at 96 dpi; retained as an exact expected difference, not an installed-font test."}
+   :expect "pass"}
   {:test "css/css-text/white-space/white-space-normal-011.html",
    :suite "css-text",
    :expect "fail",

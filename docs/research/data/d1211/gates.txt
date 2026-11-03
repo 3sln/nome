@@ -1,0 +1,20 @@
+unit rc=0 FAIL=0 34s
+engine rc=0 FAIL=0 117s
+limits rc=0 FAIL=0 76s
+identity rc=0 FAIL=0 49s
+driver rc=0 FAIL=0 61s
+check rc=0 FAIL=0 17s
+harnesses rc=0 FAIL=0 46s
+lengths rc=0 FAIL=0 1s
+computed rc=0 FAIL=0 2s
+absolute rc=0 FAIL=0 3s
+shaping rc=0 FAIL=0 3s
+linebox rc=0 FAIL=0 0s
+wpt rc=0 FAIL=0 34s
+reftest rc=0 FAIL=0 18s
+acceptance-check rc=0 FAIL=0 59s
+acceptance --verify rc=0 FAIL=0 32s
+fonts rc=0 FAIL=0 229s
+fuzz-replay rc=0 FAIL=0 421s
+docs --check rc=0 FAIL=0 148s
+DONE

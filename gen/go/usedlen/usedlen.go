@@ -276,8 +276,14 @@ func ulSizeGet(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 			cssvalues.CtxFill(ctx, base, root, 0, 0, 0, 0, vw, vh, 0)
 			port.CellsSet(ctx, cssvalues.CxBasis(), base)
 			port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
-			if cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, n) == cssvalues.EvLength() {
+			var got int32 = cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, n)
+			if got == cssvalues.EvLength() {
 				size = cssvalues.MathValue(stack)
+			}
+			// D1211: css-values-4 6.1 -- a unitless zero is a
+			// <length>, so `font-size: 0` is zero and not the parent's.
+			if (got == cssvalues.EvNumber()) && (cssvalues.MathValue(stack) == 0) {
+				size = 0
 			}
 		}
 	}

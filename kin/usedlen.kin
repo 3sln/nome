@@ -222,8 +222,13 @@
             (do (ctx-fill ctx base root 0 0 0 0 vw vh 0)
                 (cells-set ctx (cx-basis) base)
                 (cells-set ctx (cx-basis-ok) 1)
-                (if (== (abs-length prog ops stack ctx t toks 0 n) (ev-length))
-                  (set size (math-value stack))))))))
+                (let [^I32 got (abs-length prog ops stack ctx t toks 0 n)]
+                  (if (== got (ev-length))
+                    (set size (math-value stack)))
+                  (comment "D1211: css-values-4 6.1 -- a unitless zero is a")
+                  (comment "<length>, so `font-size: 0` is zero and not the parent's.")
+                  (if (and (== got (ev-number)) (== (math-value stack) 0))
+                    (set size 0))))))))
     (cells-set sizes el size)
     (return size)))
 

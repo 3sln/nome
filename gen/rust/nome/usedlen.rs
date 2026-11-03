@@ -238,8 +238,14 @@ pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut c
             ctx_fill(ctx, base, root, 0, 0, 0, 0, vw, vh, 0);
             crate::port::cells_set(ctx, cx_basis(), base);
             crate::port::cells_set(ctx, cx_basis_ok(), 1);
-            if abs_length(prog, ops, stack, ctx, t, toks, 0, n) == ev_length() {
+            let got: i32 = abs_length(prog, ops, stack, ctx, t, toks, 0, n);
+            if got == ev_length() {
                 size = math_value(stack);
+            }
+            // D1211: css-values-4 6.1 -- a unitless zero is a
+            // <length>, so `font-size: 0` is zero and not the parent's.
+            if (got == ev_number()) && (math_value(stack) == 0) {
+                size = 0;
             }
         }
     }

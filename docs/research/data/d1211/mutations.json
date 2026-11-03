@@ -1,0 +1,53 @@
+[
+ {
+  "name": "number-ignored",
+  "path": "kin/usedlen.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "zero font",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "zero font: a unitless zero is the same size as 0px",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 158,
+  "source_sha256": "3f32267cdd864ca585763726a89d5e5b0acab86d3b50bc68cec6136a79019b30",
+  "tail": "    zero font: a unitless zero is the same size as 0px\n      want \"true\"\n      got  \"false\"\n    zero font: its paragraph has no height and its margins are zero\n      want \"388.34765625 426.75\"\n      got  \"373.9453125 400.34765625 426.75\"\n  engine: 0 of 2 (0.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "wrong-number",
+  "path": "kin/usedlen.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "zero font",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "zero font: its paragraph has no height",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 155,
+  "source_sha256": "3f32267cdd864ca585763726a89d5e5b0acab86d3b50bc68cec6136a79019b30",
+  "tail": "    zero font: a unitless zero is the same size as 0px\n      want \"true\"\n      got  \"false\"\n    zero font: its paragraph has no height and its margins are zero\n      want \"388.34765625 426.75\"\n      got  \"373.9453125 400.34765625 426.75\"\n  engine: 0 of 2 (0.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "parent-size-kept",
+  "path": "kin/usedlen.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "zero font",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "zero font: a unitless zero is the same size as 0px",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 157,
+  "source_sha256": "3f32267cdd864ca585763726a89d5e5b0acab86d3b50bc68cec6136a79019b30",
+  "tail": "    zero font: a unitless zero is the same size as 0px\n      want \"true\"\n      got  \"false\"\n    zero font: its paragraph has no height and its margins are zero\n      want \"388.34765625 426.75\"\n      got  \"373.9453125 400.34765625 426.75\"\n  engine: 0 of 2 (0.0%)\nexit status 1\nError while executing task: engine\n"
+ }
+]

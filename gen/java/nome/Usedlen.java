@@ -226,8 +226,14 @@ public final class Usedlen {
                 Cssvalues.ctxFill(ctx, base, root, 0, 0, 0, 0, vw, vh, 0);
                 nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), base);
                 nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
-                if (Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, n) == Cssvalues.evLength()) {
+                int got = Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, n);
+                if (got == Cssvalues.evLength()) {
                     size = Cssvalues.mathValue(stack);
+                }
+                // D1211: css-values-4 6.1 -- a unitless zero is a
+                // <length>, so `font-size: 0` is zero and not the parent's.
+                if ((got == Cssvalues.evNumber()) && (Cssvalues.mathValue(stack) == 0)) {
+                    size = 0;
                 }
             }
         }

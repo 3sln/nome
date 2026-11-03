@@ -226,8 +226,14 @@ public static class Usedlen {
                 Cssvalues.CtxFill(ctx, @base, root, 0, 0, 0, 0, vw, vh, 0);
                 nome.Port.CellsSet(ctx, Cssvalues.CxBasis(), @base);
                 nome.Port.CellsSet(ctx, Cssvalues.CxBasisOk(), 1);
-                if (Cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, n) == Cssvalues.EvLength()) {
+                int got = Cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, n);
+                if (got == Cssvalues.EvLength()) {
                     size = Cssvalues.MathValue(stack);
+                }
+                // D1211: css-values-4 6.1 -- a unitless zero is a
+                // <length>, so `font-size: 0` is zero and not the parent's.
+                if ((got == Cssvalues.EvNumber()) && (Cssvalues.MathValue(stack) == 0)) {
+                    size = 0;
                 }
             }
         }
