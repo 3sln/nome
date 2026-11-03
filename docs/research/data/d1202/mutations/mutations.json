@@ -1,0 +1,200 @@
+[
+  {
+    "name": "admit-no-em-floor",
+    "path": "kin/fontadmit.kin",
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "assertion": "unitsPerEm 15",
+    "red": true,
+    "log_sha256": "5e61605f3e2e23a483782a6e5ffbc50d233ff3c7bed1e6919f7bcdac0ba19c23"
+  },
+  {
+    "name": "base64-padding-from-end",
+    "path": "kin/base64.kin",
+    "gate": [
+      "dataurl"
+    ],
+    "exit": 1,
+    "assertion": "Error while executing task",
+    "red": true,
+    "log_sha256": "c650c8a503dfa4535778fa438b53b6300f3fac74d529808cff468d6e682477f3"
+  },
+  {
+    "name": "cff-index-past-end",
+    "path": "kin/cffsubset.kin",
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "assertion": "data ends past the file",
+    "red": true,
+    "log_sha256": "874048fdc84f6411301daa369425a3d10540f7f8cd9e0436aca71e66ea7213e2"
+  },
+  {
+    "name": "fontbytes-half-word",
+    "path": "kin/fontbytes.kin",
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "assertion": "FAIL",
+    "red": true,
+    "log_sha256": "64d212efe64760b0f2c1d9bec3ea9911a6feea4264d48f090b3cfd8fc887adc1"
+  },
+  {
+    "name": "graphemes-skip-hint-start",
+    "path": "kin/graphemes.kin",
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "assertion": "counting from a boundary",
+    "red": true,
+    "log_sha256": "9fc4f54de19da9a2e1b3bab3ae2932e9189b9f631fc5c594a34bc453896588b2"
+  },
+  {
+    "name": "grid-growable-lost",
+    "path": "kin/gridtrack.kin",
+    "gate": [
+      "gridtrack"
+    ],
+    "exit": 1,
+    "assertion": "Error while executing task",
+    "red": true,
+    "log_sha256": "43980642acd29091081241320594541b5033bbef7819f50259d2e9a98d13d93e"
+  },
+  {
+    "name": "jpeg-icc-overlong",
+    "path": "kin/jpeg.kin",
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "assertion": "FAIL",
+    "red": true,
+    "log_sha256": "539861312f967205774598ba573ef9c0f6b2a8383431c0d07b4960054cf36cb0"
+  },
+  {
+    "name": "linebreak-ri-run",
+    "path": "kin/linebreak.kin",
+    "gate": [
+      "linebreak"
+    ],
+    "exit": 1,
+    "assertion": "Error while executing task",
+    "red": true,
+    "log_sha256": "3b7218368e6e5a7d70483fa7c1e86c0e3c26016d60666c93e8b70236bffda87c"
+  },
+  {
+    "name": "linebreak-sp-run",
+    "path": "kin/linebreak.kin",
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "assertion": "two spaces",
+    "red": true,
+    "log_sha256": "d09ba770dc666b0430c7f920f3092f283bd02f4df50530590b1139823d4ca67e"
+  },
+  {
+    "name": "raw-font-unadmitted",
+    "path": "kin/resolveplan.kin",
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "assertion": "tag without a directory",
+    "red": true,
+    "log_sha256": "3a965b82fabf0797d7233dd72db82e53c6705d08f61ffeb9d0ab9df1f54dc9d3"
+  },
+  {
+    "name": "retab-pen-stuck",
+    "path": "kin/para.kin",
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "assertion": "FAIL",
+    "red": true,
+    "log_sha256": "7cfe3631701f1c595c90f785608a5f9f61f64c7e19fb0a7340f7215f5953a987"
+  },
+  {
+    "name": "shape-base-cache-off-by-one",
+    "path": "kin/shape.kin",
+    "gate": [
+      "shape"
+    ],
+    "exit": 1,
+    "assertion": "Error while executing task",
+    "red": true,
+    "log_sha256": "8189c551550ea9546aae84258b9c262466250e56cce835062c34b6684685cc52"
+  },
+  {
+    "name": "shape-no-visit-budget",
+    "path": "kin/shape.kin",
+    "gate": [
+      "shape"
+    ],
+    "exit": 1,
+    "assertion": "Error while executing task",
+    "red": true,
+    "log_sha256": "83e0d6d7c17e21adbaa373aa30bab49ebf29ddd498346d403dd89142c5e96887"
+  },
+  {
+    "name": "shape-sort-unstable",
+    "path": "kin/shape.kin",
+    "gate": [
+      "shape"
+    ],
+    "exit": 1,
+    "assertion": "Error while executing task",
+    "red": true,
+    "log_sha256": "729e56d5585488f3a9e533e83b4367b6483749bee115198a775820013d50b598"
+  },
+  {
+    "name": "shape-unbounded-nesting",
+    "path": "kin/shape.kin",
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "assertion": "sixty-fifth",
+    "red": true,
+    "log_sha256": "610f70682c0d1621f0b4db269b831804fdf7ea2fa08557a29be1385448882f53"
+  },
+  {
+    "name": "sheet-nesting-unbounded",
+    "path": "kin/sheet.kin",
+    "gate": [
+      "fuzz-replay"
+    ],
+    "exit": 1,
+    "assertion": "fixed-case oracle",
+    "red": true,
+    "log_sha256": "90f87ecb9e328d3eb516d19773a15f9b80364671a347fd0d00c634e17bdbf214"
+  },
+  {
+    "name": "svg-overhead-free",
+    "path": "kin/svgpaint.kin",
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "assertion": "4096 instances",
+    "red": true,
+    "log_sha256": "18c6416a8d2d2bac65ba3a0470bad5cab954dfc9cac58da075fb201dc7ec261d"
+  },
+  {
+    "name": "svghints-every-occurrence",
+    "path": "kin/svghints.kin",
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "assertion": "two distinct",
+    "red": true,
+    "log_sha256": "d5c8ca7483b75f5f4d579259b2de4f39e876143da6167420f978fcdd75aa1405"
+  }
+]

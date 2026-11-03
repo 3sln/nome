@@ -3,7 +3,7 @@
 ;; every runnable gate. Frozen-baseline/Chrome recorders require explicit inputs. No guessed dependency can silently omit a check.
 (require '[clojure.edn :as edn] '[clojure.set] '[clojure.string :as str]
          '[babashka.process :as p] '[cheshire.core :as json])
-(def util #{:init :gen :emit :gates :bench :bench-tasks :bench-doc :throwcost :acceptance
+(def util #{:init :gen :emit :gates :bench :bench-tasks :bench-doc :throwcost :acceptance :fuzz-native
             :formprint-baseline :formprint-chrome :imagerender-proof
             :version :package :publish :release-notes :release-ops :release-verify :release-policy :ci})
 (defn tasks [] (-> (edn/read-string (slurp "bb.edn")) :tasks keys (->> (map (comp keyword name))) set (clojure.set/difference util)))

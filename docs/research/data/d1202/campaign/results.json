@@ -1,0 +1,446 @@
+{
+  "targets": [
+    {
+      "target": "HTMLTokenizer",
+      "kind": 0,
+      "source_sha256": "53b9a0a1310134ca79dc9ba5f0542ab6ffdd9a2a3872fae7f3cb7402d6ce4a78",
+      "seconds_budget": 120,
+      "wall_seconds": 121.979,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzHTMLTokenizer$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "1ce3b10d2eea91c64686d83f7cd0aa4686f6caafb055a1d2e6375d53d63b64f5",
+      "fixtures": []
+    },
+    {
+      "target": "HTMLTree",
+      "kind": 1,
+      "source_sha256": "e5a50c5849e53f84787a3ab4114448548ad9ee6b6df9364c76ffd9375e39c3a8",
+      "seconds_budget": 120,
+      "wall_seconds": 122.248,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzHTMLTree$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "1b54c5db415cd8bada1e994531c871d0abec8a82847ed240dc64f6dd67306516",
+      "fixtures": []
+    },
+    {
+      "target": "CSSTokenizer",
+      "kind": 2,
+      "source_sha256": "e5a50c5849e53f84787a3ab4114448548ad9ee6b6df9364c76ffd9375e39c3a8",
+      "seconds_budget": 120,
+      "wall_seconds": 122.416,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzCSSTokenizer$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "59e8979a63e1e46014ec895412a29c1a6a6df33c1d457dcb494ab67c9e1436be",
+      "fixtures": []
+    },
+    {
+      "target": "CSSParser",
+      "kind": 3,
+      "source_sha256": "e5a50c5849e53f84787a3ab4114448548ad9ee6b6df9364c76ffd9375e39c3a8",
+      "seconds_budget": 120,
+      "wall_seconds": 122.598,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzCSSParser$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "ba9ffb64a11d6f5bd5cdf49fbc40d36a0a58ab927f9fe4fc9b344083005af946",
+      "fixtures": []
+    },
+    {
+      "target": "SFNT",
+      "kind": 4,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 120,
+      "wall_seconds": 141.543,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzSFNT$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "66931bfcb8c22556e5c0a8c076d27294cb8ea94c87ab9e4172a5fd411062e448",
+      "fixtures": []
+    },
+    {
+      "target": "CFF",
+      "kind": 5,
+      "source_sha256": "53b9a0a1310134ca79dc9ba5f0542ab6ffdd9a2a3872fae7f3cb7402d6ce4a78",
+      "seconds_budget": 120,
+      "wall_seconds": 121.941,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzCFF$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "1746aaebcd2e438444b45d941b72a23d21c7c9ed137c0fe842f0fd3987f26c4f",
+      "fixtures": []
+    },
+    {
+      "target": "GSUB",
+      "kind": 6,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 120,
+      "wall_seconds": 122.124,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzGSUB$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "075c0f2fe1b304df1e9fde6c4c6e27eff411b3a6a7430da76cf996acfc36a342",
+      "fixtures": []
+    },
+    {
+      "target": "GPOS",
+      "kind": 7,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 120,
+      "wall_seconds": 121.843,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzGPOS$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "a1b853634db7bee2181e9aca30cf50ed4b9c9505194b5e621bcff0849663bd62",
+      "fixtures": []
+    },
+    {
+      "target": "WOFF",
+      "kind": 8,
+      "source_sha256": "72333617950bf5b611b998772319a779a86991032b29b7f7afbe985bed3fa0a9",
+      "seconds_budget": 120,
+      "wall_seconds": 122.422,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzWOFF$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "df8ac36f94798138d979ab9cb295a279e09b58e33ad1f10384a1f06caf645648",
+      "fixtures": []
+    },
+    {
+      "target": "WOFF2",
+      "kind": 9,
+      "source_sha256": "72333617950bf5b611b998772319a779a86991032b29b7f7afbe985bed3fa0a9",
+      "seconds_budget": 120,
+      "wall_seconds": 122.517,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzWOFF2$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "c8ebee556c4ce04441cd92b3dc1da245315e3e7c4762baf196b350afe944ff00",
+      "fixtures": []
+    },
+    {
+      "target": "Brotli",
+      "kind": 10,
+      "source_sha256": "b1098e854c57d003825ddead7142630a0e11c9df1832ace1d35bfd8e44dd9221",
+      "seconds_budget": 120,
+      "wall_seconds": 122.78,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzBrotli$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "ee8217fbced144cbfc5b08f99285125f5c98a271defb256e5b97aa54f29aeccd",
+      "fixtures": []
+    },
+    {
+      "target": "Inflate",
+      "kind": 11,
+      "source_sha256": "b1098e854c57d003825ddead7142630a0e11c9df1832ace1d35bfd8e44dd9221",
+      "seconds_budget": 120,
+      "wall_seconds": 122.943,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzInflate$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "c8f35508c40411f0c990d9a75274324afd9ece06e46da8b6474770fbd1b21970",
+      "fixtures": []
+    },
+    {
+      "target": "PNG",
+      "kind": 12,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 120,
+      "wall_seconds": 126.182,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzPNG$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "cfe71324837111644182a3fbd5a5800e9c1088d1f9e6b11c056896691a923ec2",
+      "fixtures": []
+    },
+    {
+      "target": "GIF",
+      "kind": 13,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 120,
+      "wall_seconds": 123.279,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzGIF$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "f1ec73241731b0b03ad476632e8397ba55c402fa06666cc3db15413d6cf72193",
+      "fixtures": []
+    },
+    {
+      "target": "WebP",
+      "kind": 14,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 120,
+      "wall_seconds": 122.173,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzWebP$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "9fc2e415a7f04af18f0adf885b4c09a2c77bb5671e77e4fa8c007e4eaea5dcbe",
+      "fixtures": []
+    },
+    {
+      "target": "JPEG",
+      "kind": 15,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 120,
+      "wall_seconds": 122.302,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzJPEG$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "b7ca892ad4377ff39a91de7d646ae8875952769a859bc8d0373be7e41e2117a9",
+      "fixtures": []
+    },
+    {
+      "target": "JP2",
+      "kind": 16,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 120,
+      "wall_seconds": 123.091,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzJP2$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "41c045dd1b6cee0dba16fd2cef0111b1f2f58aeea62a4cbbc83679503b85b216",
+      "fixtures": []
+    },
+    {
+      "target": "SVG",
+      "kind": 17,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 120,
+      "wall_seconds": 123.006,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzSVG$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "65b2feb4b0a30a86cab7667bca02d3aed0b2a6e4e7b63276e9b0decdae607bc7",
+      "fixtures": []
+    },
+    {
+      "target": "DataURL",
+      "kind": 18,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 120,
+      "wall_seconds": 122.424,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzDataURL$",
+        "-fuzztime=120s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=360s"
+      ],
+      "log_sha256": "a6308dc7cdb8f29cc007fb9c712a5c8925f6b35b5d1ffa57f181361410e3d3aa",
+      "fixtures": []
+    },
+    {
+      "target": "Render",
+      "kind": 19,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 300,
+      "wall_seconds": 304.022,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzRender$",
+        "-fuzztime=300s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=540s"
+      ],
+      "log_sha256": "86b496170f7cd635134236bcea43b6d6a87b0bf97b8ba37440d2c5cca2374440",
+      "fixtures": []
+    },
+    {
+      "target": "FontRender",
+      "kind": 20,
+      "source_sha256": "da82653fdc8a0a4f9476996742735323ef5c289fa665af18be8d180487da72a7",
+      "seconds_budget": 300,
+      "wall_seconds": 302.291,
+      "exit": 0,
+      "command": [
+        "go",
+        "test",
+        "./fuzz",
+        "-run=^$",
+        "-fuzz=^FuzzFontRender$",
+        "-fuzztime=300s",
+        "-fuzzminimizetime=10x",
+        "-parallel=1",
+        "-timeout=540s"
+      ],
+      "log_sha256": "ce3a1a7c5ba97bb74de2fa5f891c15ce91d9e662e7c98c0b58161f476f943155",
+      "fixtures": []
+    }
+  ],
+  "failed": []
+}

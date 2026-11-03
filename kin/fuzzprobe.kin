@@ -1,0 +1,151 @@
+;; C4: one parser/codec adapter and transcript for native fuzzing and replay.
+;; Hosts supply bytes and limits; all parser selection and hashing lives here.
+;; C4: one parser/codec adapter and transcript for native fuzzing and replay.
+;; Hosts supply bytes and limits; all parser selection and hashing lives here.
+;; FONT TARGETS GO THROUGH PRODUCTION ADMISSION (`rp-font`): an authored face
+;; reaches metrics, cmap, outlines, subsetting and the shaper only after it,
+;; so a probe that skipped it would report failures no document can reach.
+(ns nome.fuzzprobe
+ (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-at bytes-push bytes-blob]]
+  [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-push]]
+  [nome.tokens :as ht] [nome.tree :as tree]
+  [nome.csstokens :as ct] [nome.cssparse :as css]
+  [nome.metrics :as metrics] [nome.cmap :as cmap] [nome.cff :as cff]
+  [nome.outline :as og] [nome.fontsubset :as sb]
+  [nome.shape :as sh] [nome.resolveplan :as rp] [nome.base64 :as b64]
+  [nome.woff :as wo] [nome.woff2 :as w2] [nome.brotli :as br]
+  [nome.inflate :as iz] [nome.pngread :as pn] [nome.gif :as gf]
+  [nome.webp :as wp] [nome.jpeg :as jpg] [nome.jp2 :as jp2]
+  [nome.svgasset :as svg] [nome.svgpath :as path] [nome.resolverpolicy :as rpol]
+  [kin.lang :refer [defn defdata return let set while if do or + - * rem < > == !=]]))
+;; Shaped text: Latin ligature/kerning/mark material, then Arabic joining.
+(defdata fz-text :emitter kin.lang/flat-array
+ :data [65 86 32 102 102 105 32 102 108 32 84 97 32 101 769 32 49 47 50 32 87 46 1576 1610 1578 32 1604 1575 32 1605 1614]
+ :accessors {^I32 fz-text-at [^I32 ignored ^I32 i]})
+(defn ^I32 fz-text-len [] (return 31))
+(defn ^I32 fz-latin-len [] (return 22))
+(defn ^I32 fz-fold [^I32 h ^Cells c]
+ (let [^:mut ^I32 acc (rem (+ (* h 31) (cells-len c)) 65521) ^:mut ^I32 i 0]
+  (while (< i (cells-len c))
+   (do (set acc (rem (+ (* acc 31) (rem (cells-at c i) 65521)) 65521)) (set i (+ i 1))))
+  (return acc)))
+;; The face a document would get from these bytes, or 0 (production admission).
+(defn ^I32 fz-face [^Blob src ^:mut ^Bytes out]
+ (let [^Bytes kind (new-bytes) ^I32 got (rp/rp-font src out kind)]
+  (if (== got (rp/rp-font-raw))
+   (let [^:mut ^I32 i 0] (while (< i (blob-len src)) (do (bytes-push out (blob-u8 src i)) (set i (+ i 1))))))
+  (if (== got 0) (return 0)) (return 1)))
+;; The production shaper over the fixed text: Latin left to right with every
+;; default feature plus `dlig`, or the Arabic tail right to left.
+(defn ^I32 fz-shape [^Blob f ^I32 rtl ^:mut ^Cells cps ^:mut ^Cells want ^:mut ^Cells buf
+                     ^:mut ^Cells norm ^:mut ^Cells work ^:mut ^Cells plan ^:mut ^Cells pd]
+ (let [^:mut ^I32 i 0 ^:mut ^I32 script (sh/sh-tag-latn) ^:mut ^I32 to (fz-latin-len)]
+  (if (== rtl 1) (do (set i (fz-latin-len)) (set script (sh/sh-tag-arab)) (set to (fz-text-len))))
+  (while (< i to) (do (cells-push cps (fz-text-at 0 i)) (set i (+ i 1))))
+  (sh/sh-default-features want) (cells-push want (sh/sh-tag-dlig))
+  (sh/sh-shape-logical-x f cps script (sh/sh-tag-dflt-lang) want buf norm work plan rtl pd 0)
+  (return (sh/sh-cut-free f script (sh/sh-tag-dflt-lang) want (cmap/glyph-for f 32)))))
+;; The readers a face meets in a render, each by its own name (the modules'
+;; `probe`s are identity-gate digests, and one name across a dozen modules
+;; is not one Rust can import): metrics, cmap, outlines and the subsetter.
+(defn ^I32 fz-face-read [^Blob face ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells pts ^:mut ^Cells ends
+                         ^:mut ^Cells flags ^:mut ^Cells xs ^:mut ^Cells ys ^:mut ^Cells keep
+                         ^:mut ^Cells sub ^:mut ^Cells lo ^:mut ^Cells dir]
+ (let [^:mut ^I32 g 0 ^:mut ^I32 cp 32]
+  (cells-push a (metrics/units-per-em face)) (cells-push a (metrics/glyph-count face))
+  (cells-push a (metrics/line-height face)) (cells-push a (metrics/vertical-line-height face))
+  (while (< cp 127) (do (cells-push a (cmap/glyph-for face cp)) (set cp (+ cp 1))))
+  (while (< g 64)
+   (do (cells-push a (metrics/advance face g)) (cells-push a (metrics/left-side-bearing face g))
+       (cells-push b (og/og-outline face g pts ends flags xs ys))
+       (cells-push b (cells-len pts)) (cells-push b (cells-len ends))
+       (set g (+ g 1))))
+  (if (== (sb/sb-ready face) 1)
+   (do (sb/sb-keep-none face keep)
+       (set g 3) (while (< g 120) (do (sb/sb-ask keep g) (set g (+ g 17))))
+       (sb/sb-close keep face)
+       (cells-push b (sb/sb-subset face keep sub lo dir))
+       (cells-push b (cells-len sub))))
+  (return 1)))
+(defn ^I32 fz-cff [^Blob src ^:mut ^Cells st ^:mut ^Cells segs ^:mut ^Cells stack ^:mut ^Cells calls ^:mut ^Cells cur]
+ (let [^:mut ^I32 g 0 ^I32 open (cff/cz-open src st)]
+  (while (< g 16)
+   (let [^I32 got (cff/cz-glyph src st g segs stack calls cur)]
+    (cells-push segs got) (set g (+ g 1))))
+  (return open)))
+(defn ^I32 fz-jp2 [^Blob src]
+ (return (+ (* (+ (jp2/jx-status src) 1) 31) (+ (jp2/jx-width src) (jp2/jx-height src)))))
+(defn ^:pub ^I32 fz-probe [^I32 kind ^Blob src]
+ (let [^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells)
+       ^Cells d (new-cells) ^Cells e (new-cells) ^Cells f (new-cells)
+       ^Cells g (new-cells) ^Cells h (new-cells) ^Cells i (new-cells)
+       ^Cells j (new-cells) ^Cells k (new-cells) ^Cells l (new-cells)
+       ^Cells m (new-cells) ^Cells n (new-cells) ^Bytes out (new-bytes)
+       ^:mut ^I32 status 0 ^:mut ^I32 digest 0]
+  (if (== kind 0) (ht/tokenize a src))
+  (if (== kind 1) (set status (tree/build src a b c d e f g)))
+  (if (== kind 2) (set status (ct/css-tokenize a src)))
+  (if (== kind 3) (do (ct/css-tokenize a src) (set status (css/parse-stylesheet b c a))))
+  (if (== kind 4) (do (set status (fz-face src out))
+   (if (== status 1) (let [^Blob face (bytes-blob out)]
+    (set status (fz-face-read face a b c d e g h i j k l))))))
+  (if (== kind 5) (set status (fz-cff src a b c d e)))
+  (if (== kind 6) (do (set status (fz-face src out))
+   (if (== status 1) (set status (fz-shape (bytes-blob out) 0 a b c d e f g)))))
+  (if (== kind 7) (do (set status (fz-face src out))
+   (if (== status 1) (set status (fz-shape (bytes-blob out) 1 a b c d e f g)))))
+  (if (== kind 8) (do
+   (let [^:mut ^I32 wat 0] (while (< wat (blob-len src)) (do (cells-push a (blob-u8 src wat)) (set wat (+ wat 1)))))
+   (set status (wo/wo-unwrap a b c d e f g h i j k l))))
+  (if (== kind 9) (set status (w2/w2-unwrap src a)))
+  (if (== kind 10) (set status (br/br-decode src out 65536)))
+  (if (== kind 11) (do
+   (let [^:mut ^I32 zat 0] (while (< zat (blob-len src)) (do (cells-push a (blob-u8 src zat)) (set zat (+ zat 1)))))
+   (set status (iz/iz-zlib-limit a b c d e f g h 65536))))
+  (if (== kind 12) (set status (pn/pr-read src a b c d e f g h)))
+  (if (== kind 13) (set status (gf/gf-decode src (gf/gf-first-image src) a b c d)))
+  (if (== kind 14) (set status (wp/wp-decode src a b)))
+  (if (== kind 15) (do (set status (jpg/jg-status src)) (jpg/jg-icc src a)))
+  (if (== kind 16) (set status (fz-jp2 src)))
+  (if (== kind 17) (do (set status (svg/sa-read src a)) (cells-push b (path/sp-parse src c 64))))
+  (if (== kind 18) (set status (rpol/sp-data src out)))
+  (set digest (rem status 65521))
+  (set digest (fz-fold digest a)) (set digest (fz-fold digest b))
+  (set digest (fz-fold digest c)) (set digest (fz-fold digest d))
+  (set digest (fz-fold digest e)) (set digest (fz-fold digest f))
+  (set digest (fz-fold digest g)) (set digest (fz-fold digest h))
+  (set digest (fz-fold digest i)) (set digest (fz-fold digest j))
+  (set digest (fz-fold digest k)) (set digest (fz-fold digest l))
+  (set digest (fz-fold digest m)) (set digest (fz-fold digest n))
+  (let [^:mut ^I32 oi 0]
+   (while (< oi (bytes-len out)) (do (set digest (rem (+ (* digest 31) (bytes-at out oi)) 65521)) (set oi (+ oi 1)))))
+  (return digest)))
+
+;; Lowered bounds, one per limit kind (nome.limits order). Every bound stays
+;; small enough to cap growth yet large enough that the bundled faces and a
+;; one-page document fit; `stage-ms` keeps its default so a replayed answer
+;; never depends on machine speed -- hangs are the replay process cap's job.
+(defdata fz-limits :emitter kin.lang/flat-array
+ :data [8 8 4096 8388608 16 2097152 64 1048576 4194304 8 32 4 300000]
+ :accessors {^I32 fz-limits-at [^I32 ignored ^I32 i]})
+(defn ^:pub ^I32 fz-max-input [] (return 65536))
+(defn ^:pub ^I32 fz-limit [^I32 kind]
+ (if (or (< kind 0) (> kind 12)) (return 1000))
+ (return (fz-limits-at 0 kind)))
+
+;; Kinds 19 and 20 render a document: 19 is the input itself, 20 wraps an
+;; input font in a fixed page that shapes, measures, outlines and embeds it.
+(defn ^:pub ^I32 fz-renders [^I32 kind] (if (or (== kind 19) (== kind 20)) (return 1)) (return 0))
+(defdata fz-page :emitter kin.lang/flat-array
+ :data [60 115 116 121 108 101 62 64 102 111 110 116 45 102 97 99 101 123 102 111 110 116 45 102 97 109 105 108 121 58 70 59 115 114 99 58 117 114 108 40 100 97 116 97 58 102 111 110 116 47 116 116 102 59 98 97 115 101 54 52 44 41 125 98 111 100 121 123 102 111 110 116 58 49 50 112 120 32 70 44 115 101 114 105 102 125 46 115 123 102 111 110 116 45 115 116 121 108 101 58 105 116 97 108 105 99 59 102 111 110 116 45 119 101 105 103 104 116 58 55 48 48 125 60 47 115 116 121 108 101 62 60 112 62 65 86 32 102 102 105 32 102 108 32 84 97 32 101 204 129 32 49 47 50 32 87 46 60 115 112 97 110 32 99 108 97 115 115 61 115 62 81 103 60 47 115 112 97 110 62 60 47 112 62 60 112 32 100 105 114 61 114 116 108 32 108 97 110 103 61 97 114 62 216 168 217 138 216 170 32 217 132 216 167 60 47 112 62]
+ :accessors {^I32 fz-page-at [^I32 ignored ^I32 i]})
+(defn ^:pub ^I32 fz-document [^I32 kind ^Blob src ^:mut ^Bytes out]
+ (let [^:mut ^I32 i 0]
+  (if (== kind 19) (do (while (< i (blob-len src)) (do (bytes-push out (blob-u8 src i)) (set i (+ i 1)))) (return 0)))
+  (while (< i 61) (do (bytes-push out (fz-page-at 0 i)) (set i (+ i 1))))
+  (let [^Cells raw (new-cells) ^Cells text (new-cells) ^:mut ^I32 j 0]
+   (while (< j (blob-len src)) (do (cells-push raw (blob-u8 src j)) (set j (+ j 1))))
+   (b64/encode text raw 0 (cells-len raw))
+   (set j 0) (while (< j (cells-len text)) (do (bytes-push out (cells-at text j)) (set j (+ j 1)))))
+  (while (< i 218) (do (bytes-push out (fz-page-at 0 i)) (set i (+ i 1))))
+  (return 0)))

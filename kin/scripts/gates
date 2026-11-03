@@ -41,7 +41,7 @@ os.chdir(repo)
 tasks = re.findall(r"\n  ([a-z][a-z0-9-]*) +\{:doc", open("bb.edn").read())
 # `emit` IS A UTILITY AND NOT A GATE -- it writes `gen/`, and `bb drift` is the
 # gate over whether what it writes is what is committed.
-skip = {"gates", "bench", "throwcost", "bench-tasks", "bench-doc", "emit", "acceptance", "version", "package", "publish", "release-notes", "release-ops", "release-verify", "release-policy", "ci",
+skip = {"gates", "bench", "throwcost", "bench-tasks", "bench-doc", "fuzz-native", "emit", "acceptance", "version", "package", "publish", "release-notes", "release-ops", "release-verify", "release-policy", "ci",
         # Research recorders/proofs require explicit frozen drivers or outputs.
         "fontfeatures-proof", "cssbreak-proof", "overflow-proof", "transforms-proof",
         "formprint-baseline", "formprint-chrome", "formprint-proof", "imagerender-proof"}

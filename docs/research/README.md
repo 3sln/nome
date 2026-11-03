@@ -36,6 +36,7 @@ notes and evidence directories.
 - [css-transforms.md](css-transforms.md) — HTML affine transforms, containing blocks and native tagged-PDF proofs (D1173).
 - [fixpoint.md](fixpoint.md) — Projection cycles, propagated breaks, monotone band unions and incremental replay design.
 - [footnotes.md](footnotes.md) — Production footnote integration, policies, area layout and subsequent implementation receipts.
+- [fuzzing.md](fuzzing.md) — Native Go fuzzing of nome's parsers, codecs and render; crashers, fixes and four-host replay (D1202–D1204).
 - [host-to-kin.md](host-to-kin.md) — Host-policy migration, arena enablers and the progress behind track HK.
 - [inline-boxes.md](inline-boxes.md) — Ordinary inline decoration, fragment geometry and independent printed measurements (D1169).
 - [leaders.md](leaders.md) — Multiple generated leaders, float bands and native line filling (D1165).

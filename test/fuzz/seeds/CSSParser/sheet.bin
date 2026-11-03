@@ -1,0 +1,1 @@
+@media print { p::before {content:"x\61"} p {margin:calc(2px + 3%); color:#123456} }

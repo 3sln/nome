@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Shrink a native crasher while it fails the same way (first kin frame, or slowness)."""
+from pathlib import Path
+import argparse,re,subprocess,time
+def signature(binary,kind,data,tmp,slow):
+    tmp.write_bytes(data);start=time.time()
+    try:r=subprocess.run([binary,str(kind),tmp],capture_output=True,timeout=slow)
+    except subprocess.TimeoutExpired:return 'slow'
+    if r.returncode==0:return None
+    err=r.stderr.decode(errors='replace')
+    head=re.search(r'panic: ([^\n\[]*)',err);frame=re.search(r'\nnome/(?!port\.|fuzzharness\.)([a-z0-9]+\.[A-Za-z0-9_]+)',err)
+    return (head[1].split(' [')[0].split(' with ')[0] if head else '?')+' @ '+(frame[1] if frame else '?')
+def minimize(binary,kind,data,tmp,slow=10,budget=300):
+    want=signature(binary,kind,data,tmp,slow);assert want,'input does not fail'
+    deadline=time.time()+budget;n=2
+    while len(data)>=2 and time.time()<deadline:
+        chunk=max(1,len(data)//n);done=False
+        for at in range(0,len(data),chunk):
+            cand=data[:at]+data[at+chunk:]
+            if signature(binary,kind,cand,tmp,slow)==want:data=cand;n=max(n-1,2);done=True;break
+        if not done:
+            if chunk==1:break
+            n=min(len(data),n*2)
+    return data,want
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('binary');p.add_argument('kind',type=int);p.add_argument('file',type=Path)
+    p.add_argument('--out',type=Path,required=True);p.add_argument('--seconds',type=int,default=300);a=p.parse_args()
+    data,want=minimize(a.binary,a.kind,a.file.read_bytes(),a.out.with_suffix('.try'),budget=a.seconds)
+    a.out.with_suffix('.try').unlink(missing_ok=True);a.out.write_bytes(data);print(len(data),'bytes:',want)

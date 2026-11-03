@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Run each native Go target locally for a bounded budget; retain every failure."""
+from pathlib import Path
+import argparse,gzip,hashlib,importlib.util,json,os,subprocess,tempfile,time
+from fuzz_support import REPO,TARGETS,go_sources,run,disk,source_hash
+spec=importlib.util.spec_from_loader('fuzz_minimize',loader=None);fm=importlib.util.module_from_spec(spec)
+exec(compile((REPO/'kin/scripts/fuzz-minimize').read_text(),'fuzz-minimize','exec'),fm.__dict__)
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('--seconds',type=int,default=60,help='budget per target (render targets get --render-seconds)')
+p.add_argument('--render-seconds',type=int,default=180);p.add_argument('--targets',nargs='*',default=list(TARGETS))
+p.add_argument('--output',type=Path,required=True)
+a=p.parse_args();assert 1<=a.seconds<=3600 and 1<=a.render_seconds<=3600;assert set(a.targets)<=set(TARGETS),a.targets
+os.chdir(REPO);disk();run(['kin/scripts/emit'],stdout=subprocess.DEVNULL);source=source_hash()
+a.output.mkdir(parents=True,exist_ok=True)
+manifest_path=REPO/'test/fuzz/corpus.json';manifest=json.loads(manifest_path.read_text());failed=[]
+# Runs may be split by --targets; one results.json keeps the latest record per target.
+prior=a.output/'results.json';records=[x for x in json.loads(prior.read_text())['targets'] if x['target'] not in a.targets] if prior.exists() else []
+with tempfile.TemporaryDirectory(prefix='nome-native-fuzz-') as tmp:
+ w=Path(tmp);go_sources(w/'go');(w/'last').mkdir()
+ run(['go','build','-o',w/'decode',REPO/'test/fuzz/drivers/decode.go']);run(['go','build','-o',w/'replay-go','.'],cwd=w/'go')
+ for kind,name in enumerate(TARGETS):
+  if name not in a.targets:continue
+  budget=a.render_seconds if name in ('Render','FontRender') else a.seconds
+  disk();seeds=w/'seeds';seeds.mkdir(exist_ok=True)
+  for old in seeds.glob('*.bin'):old.unlink()
+  rows=[];seen=set()
+  for row in manifest['cases']:
+   if row['kind']==kind and row['sha256'] not in seen:rows.append(row);seen.add(row['sha256'])
+  assert rows,'missing seeded target '+name
+  for i,row in enumerate(rows):(seeds/(str(i)+'.bin')).write_bytes((REPO/'test/fuzz'/row['file']).read_bytes())
+  env=dict(os.environ,NOME_FUZZ_SEEDS=str(seeds),NOME_FUZZ_LAST=str(w/'last'),GOMAXPROCS='2')
+  command=['go','test','./fuzz','-run=^$','-fuzz=^Fuzz'+name+'$','-fuzztime='+str(budget)+'s','-fuzzminimizetime=10x','-parallel=1','-timeout='+str(budget+240)+'s']
+  start=time.time();log=a.output/(name+'.txt')
+  with log.open('wb') as f:r=subprocess.run([REPO/'kin/scripts/cap',str(budget+300),*command],cwd=w/'go',env=env,stdout=f,stderr=subprocess.STDOUT)
+  raw=log.read_bytes();assert r.returncode!=0 or b'fuzz: elapsed:' in raw,'native target did not execute: '+name
+  entry=dict(target=name,kind=kind,source_sha256=source,seconds_budget=budget,wall_seconds=round(time.time()-start,3),exit=r.returncode,command=command,log_sha256=hashlib.sha256(raw).hexdigest(),fixtures=[])
+  if r.returncode!=0:
+   failed.append(name);inputs=[]
+   for path in sorted((w/'go/fuzz/testdata/fuzz'/('Fuzz'+name)).glob('*')):
+    inputs.append(run([w/'decode',path],stdout=subprocess.PIPE).stdout)
+   if not inputs:
+    last=w/'last'/(str(kind)+'.bin');assert last.exists(),'failure without an input; inspect '+str(log)
+    inputs.append(last.read_bytes())
+   for raw_input in inputs:
+    # Go's own minimizer gets ten runs (it also runs on every new coverage
+    # input); the same-failure delta reduction here makes the fixture small.
+    try:payload,why=fm.minimize(w/'replay-go',kind,raw_input,w/'try.bin',slow=30 if name in ('Render','FontRender') else 10)
+    except AssertionError:payload,why=raw_input,'not reproduced standalone'
+    entry.setdefault('signatures',[]).append(why)
+    digest=hashlib.sha256(payload).hexdigest();relative='crashers/'+name+'-'+digest[:16]+'.bin'
+    dest=REPO/'test/fuzz'/relative;dest.parent.mkdir(exist_ok=True);dest.write_bytes(payload)
+    entry['fixtures'].append(relative)
+    if not any(x['kind']==kind and x['file']==relative for x in manifest['cases']):manifest['cases'].append(dict(kind=kind,target=name,file=relative,sha256=digest,origin='native-fuzz-crasher'))
+   manifest_path.write_text(json.dumps(manifest,indent=2)+'\n')
+  records.append(entry);records.sort(key=lambda x:x['kind'])
+  (a.output/'results.json').write_text(json.dumps(dict(targets=records,failed=sorted({x['target'] for x in records if x['exit']!=0})),indent=2)+'\n')
+  (a.output/(name+'.txt.gz')).write_bytes(gzip.compress(raw,mtime=0));log.unlink()
+  print(name,r.returncode,'crashers '+str(entry['fixtures']) if entry['fixtures'] else 'bounded budget complete',flush=True)
+assert not failed,'native fuzz failures: '+', '.join(failed)
+print('  ok  ',len(records),'native Go fuzz budgets completed')

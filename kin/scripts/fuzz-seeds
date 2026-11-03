@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Reproducible initial C4 corpus from existing licensed nome fixtures."""
+from pathlib import Path
+import base64,hashlib,json,struct,zlib
+from fuzz_support import REPO,TARGETS
+root=REPO/'test/fuzz';rows=[]
+def add(kind,name,b):
+ relative='seeds/'+TARGETS[kind]+'/'+name+'.bin';path=root/relative;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b)
+ rows.append(dict(kind=kind,target=TARGETS[kind],file=relative,sha256=hashlib.sha256(b).hexdigest(),origin='seed'))
+for k in range(len(TARGETS)):add(k,'empty',b'')
+for k in (0,1):add(k,'tree',b'<!doctype html><title>x</title><table><p>a<b>b</table><template><svg><path d="M0 0L1 1"/></svg></template>')
+for k in (2,3):add(k,'sheet',b'@media print { p::before {content:"x\\61"} p {margin:calc(2px + 3%); color:#123456} }')
+for k,path in [(4,'test/woff/SubsetLatin.sfnt'),(5,'test/cff/SubsetLatinCFF.otf'),(8,'test/woff/SubsetLatin.woff'),(9,'test/woff2/SubsetLatin.woff2'),(10,'test/brotli/quickfox.compressed'),(12,'test/pngread/rgba8.png'),(13,'test/gif/one.gif'),(14,'test/webp/lossless-palette2-m0.webp'),(15,'test/jpeg/rgb-420.jpg'),(16,'test/jp2/rgb.jp2')]:
+ add(k,'valid',(REPO/path).read_bytes())
+# Font kinds take whole font files through production admission (sfnt, WOFF, WOFF2).
+for k,name,path in [(4,'woff','test/woff/SubsetLatin.woff'),(4,'woff2','test/woff2/SubsetLatin.woff2'),(4,'cff','test/cff/SubsetLatinCFF.otf'),
+                    (6,'lookups','test/woff/LookupsLatin.sfnt'),(6,'latin','test/woff/SubsetLatin.sfnt'),
+                    (7,'lookups','test/woff/LookupsLatin.sfnt'),(7,'arabic','test/woff/NotoSansArabicSubset.woff'),(7,'joining','test/woff2/JoinOrderArabic.woff2'),
+                    (20,'latin','test/woff/SubsetLatin.woff'),(20,'lookups','test/woff/LookupsLatin.sfnt'),(20,'cff','test/cff/SubsetLatinCFF.otf')]:
+ add(k,name,(REPO/path).read_bytes())
+add(4,'otto',b'OTTO')
+add(11,'deflate',zlib.compress(b'fuzz bounded inflate '*16))
+add(17,'svg',b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><path d="M0 0L4 4Z"/></svg>')
+add(17,'path',b'M0 0C1 2 3 4 5 6A2 3 30 0 1 8 9Z')
+add(18,'url',b'data:text/plain;charset=utf-8;base64,SGVsbG8=')
+add(19,'render',b'<!doctype html><title>Fuzz</title><style>p{font:12px serif}svg{width:4px;height:4px}</style><p>AV fi 123</p><svg><path d="M0 0L4 4"/></svg>')
+add(19,'depth',b'<div>'*32+b'x'+b'</div>'*32)
+for k,name,path in [(9,'cff','test/woff2/SubsetLatinCFF.woff2'),(9,'collection','test/woff2/LatinCollection.woff2'),(10,'repeat','test/brotli/64x.compressed'),(12,'adam7','test/pngread/adam7-rgb.png'),(12,'rgba16','test/pngread/graya16.png'),(13,'kwkwk','test/gif/kwkwk.gif'),(14,'lossy','test/webp/lossy-palette4-q80.webp'),(15,'progressive','test/jpeg/progressive.jpg'),(15,'icc','test/jpeg/icc-rgb.jpg')]:
+ add(k,name,(REPO/path).read_bytes())
+font=base64.b64encode((REPO/'test/woff/SubsetLatin.sfnt').read_bytes())
+add(19,'font',b'<style>@font-face{font-family:F;src:url(data:font/ttf;base64,'+font+b')}p{font:12px F}</style><p>AV fi 123</p>')
+for row in rows:assert (root/row['file']).stat().st_size<=65536,row
+(root/'corpus.json').write_text(json.dumps(dict(schema=1,rss_limit_bytes=805306368,cases=rows),indent=2)+'\n')
+print('seeded',len(rows),'fixtures across',len(TARGETS),'targets')

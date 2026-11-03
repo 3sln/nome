@@ -175,6 +175,12 @@ for f in kin/scripts/*.go; do
     rm -f "$work/harness/${g%%:*}"
     cp "kin/scripts/${g%%:*}" "$work/${g##*:}/${g%%:*}"
   done
+  # A harness may also share a package from the fuzz corpus (C4, D1202):
+  # `cp test/fuzz/shared/X.go "$work/pkg/"` makes `nome/pkg`.
+  for g in $(sed -n 's|^ *cp test/fuzz/shared/\(.*\.go\) "\$work/\([a-z]*\)/".*|\1:\2|p' "$w"); do
+    mkdir -p "$work/${g##*:}"
+    cp "test/fuzz/shared/${g%%:*}" "$work/${g##*:}/${g%%:*}"
+  done
   mv "$work/harness/$name.go" "$work/harness/main.go"
   if (cd "$work/harness" && go build -o /dev/null . 2> "$work/err"); then
     built=$((built + 1))
