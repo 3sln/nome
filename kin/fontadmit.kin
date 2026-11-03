@@ -1,0 +1,68 @@
+;; C4 (D1202): WHAT AN AUTHORED FONT MUST BE BEFORE ANY READER SEES IT.
+;;
+;; `rp-font` used to admit a font program on its first four bytes. Every
+;; reader after it -- metrics, cmap, outlines, the shaper, the subsetter --
+;; takes a table's offset from the directory and reads at it, so `OTTO`
+;; alone (four bytes) ended the whole render with an index out of range in
+;; all four languages. A hostile document chooses those bytes.
+;;
+;; THE CHECK IS STRUCTURAL AND SMALL, the shape OTS starts with: a directory
+;; that fits, every table inside the file, and the tables every face reader
+;; divides or indexes by present and sane -- `unitsPerEm` in OpenType's own
+;; range (16..16384, which also keeps every em division away from zero),
+;; one glyph and one horizontal metric at least, `hmtx` long enough for its
+;; long metrics, a `cmap` header and an outline table of the flavour the
+;; tag names. Readers deeper inside a table read through `nome.fontbytes`,
+;; whose reads past the end answer zero; this is what keeps the numbers
+;; they divide by and loop over honest.
+(ns nome.fontadmit
+ (:require [nome.lang :refer [I32 Blob]]
+           [nome.port :refer [blob-len blob-u16]]
+           [nome.systemfontmeta :refer [sf-directory sf-table sf-u32]]
+           [kin.lang :refer [defn return let if do comment < > == * + -]]))
+
+(defn ^:pub ^I32 fa-tag-head [] (return 1751474532))
+(defn ^:pub ^I32 fa-tag-hhea [] (return 1751672161))
+(defn ^:pub ^I32 fa-tag-maxp [] (return 1835104368))
+(defn ^:pub ^I32 fa-tag-hmtx [] (return 1752003704))
+(defn ^:pub ^I32 fa-tag-cmap [] (return 1668112752))
+(defn ^:pub ^I32 fa-tag-glyf [] (return 1735162214))
+(defn ^:pub ^I32 fa-tag-loca [] (return 1819239265))
+(defn ^:pub ^I32 fa-tag-cff [] (return 1128678944))
+
+(defn ^:pub ^I32 fa-at [^Blob b ^I32 tag]
+  (comment "A checked table's offset, or -1.")
+  (let [^I32 rec (sf-table b 0 tag)]
+    (if (< rec 0) (return -1))
+    (return (sf-u32 b (+ rec 8)))))
+
+(defn ^:pub ^I32 fa-len [^Blob b ^I32 tag]
+  (comment "A checked table's length, or -1 when it is absent.")
+  (let [^I32 rec (sf-table b 0 tag)]
+    (if (< rec 0) (return -1))
+    (return (sf-u32 b (+ rec 12)))))
+
+(defn ^:pub ^I32 fa-admit [^Blob b]
+  (comment "1 when every face reader may start on `b`, else 0.")
+  (if (== (sf-directory b 0) 0) (return 0))
+  (if (< (fa-len b (fa-tag-head)) 54) (return 0))
+  (if (< (fa-len b (fa-tag-hhea)) 36) (return 0))
+  (if (< (fa-len b (fa-tag-maxp)) 6) (return 0))
+  (if (< (fa-len b (fa-tag-cmap)) 4) (return 0))
+  (let [^I32 head (fa-at b (fa-tag-head))
+        ^I32 em (blob-u16 b (+ head 18))
+        ^I32 loc (blob-u16 b (+ head 50))
+        ^I32 metrics (blob-u16 b (+ (fa-at b (fa-tag-hhea)) 34))
+        ^I32 glyphs (blob-u16 b (+ (fa-at b (fa-tag-maxp)) 4))]
+    (if (< em 16) (return 0))
+    (if (> em 16384) (return 0))
+    (if (> loc 1) (return 0))
+    (if (< metrics 1) (return 0))
+    (if (< glyphs 1) (return 0))
+    (if (< (fa-len b (fa-tag-hmtx)) (* metrics 4)) (return 0)))
+  (comment "`OTTO` names CFF outlines; the other two tags name TrueType's.")
+  (if (== (sf-u32 b 0) 1330926671)
+    (if (< (fa-len b (fa-tag-cff)) 4) (return 0))
+    (do (if (< (fa-len b (fa-tag-glyf)) 0) (return 0))
+        (if (< (fa-len b (fa-tag-loca)) 2) (return 0))))
+  (return 1))

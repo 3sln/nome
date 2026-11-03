@@ -2,6 +2,7 @@
 // source: nome.fontsubset
 
 use crate::nome::cmap::*;
+use crate::nome::fontbytes::*;
 use crate::nome::metrics::*;
 use crate::nome::outline::*;
 
@@ -76,7 +77,7 @@ pub fn sb_tag_at(i: i32) -> i32 {
     return sb_tag_prep();
 }
 pub(crate) fn sb_u32(b: &[u8], i: i32) -> i32 {
-    return (crate::port::blob_u16(b, i) * 65536) + crate::port::blob_u16(b, i + 2);
+    return (fb_u16(b, i) * 65536) + fb_u16(b, i + 2);
 }
 pub fn sb_table_len(b: &[u8], tag: i32) -> i32 {
     // A table's length from the directory, or -1 when the table is
@@ -85,7 +86,7 @@ pub fn sb_table_len(b: &[u8], tag: i32) -> i32 {
     if crate::port::blob_len(b) < 12 {
         return -1;
     }
-    let n: i32 = crate::port::blob_u16(b, 4);
+    let n: i32 = fb_u16(b, 4);
     let mut i: i32 = 0;
     if (12 + (n * 16)) > crate::port::blob_len(b) {
         return -1;
@@ -289,8 +290,8 @@ pub(crate) fn sb_components(b: &[u8], g: i32, mut keep: &mut crate::port::Cells)
         if (p + 4) > stop {
             return sb_ok();
         }
-        let fl: i32 = crate::port::blob_u16(b, p);
-        let which: i32 = crate::port::blob_u16(b, p + 2);
+        let fl: i32 = fb_u16(b, p);
+        let which: i32 = fb_u16(b, p + 2);
         sb_ask(keep, which);
         p += 4;
         if (fl & sb_arg_words()) != 0 {
@@ -427,7 +428,7 @@ pub fn sb_sum(c: &mut crate::port::Cells, at: i32, n: i32) -> i64 {
 pub(crate) fn sb_copy(b: &[u8], at: i32, n: i32, mut out: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = 0;
     while i < n {
-        let v: i32 = crate::port::blob_u8(b, at + i);
+        let v: i32 = fb_u8(b, at + i);
         sb_put8(out, v);
         i += 1;
     }

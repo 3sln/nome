@@ -21,8 +21,8 @@
 ;; something else passes its own.
 (ns nome.shape
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
-            [nome.port :refer [blob-u16 blob-len cells-len cells-at cells-push cells-set
-                               cells-drop]]
+            [nome.port :refer [blob-len cells-len cells-at cells-push cells-set cells-drop]]
+            [nome.fontbytes :refer [fb-u16]]
             [nome.cmap :refer [table-offset glyph-for]]
             [nome.metrics :refer [advance]]
             [nome.lu :refer [lu-scale]]
@@ -74,14 +74,14 @@
 ;; ------------------------------------------------------------- the reading
 
 (defn ^I32 sh-u32 [^Blob b ^I32 i]
-  (return (+ (* (blob-u16 b i) 65536) (blob-u16 b (+ i 2)))))
+  (return (+ (* (fb-u16 b i) 65536) (fb-u16 b (+ i 2)))))
 
 (defn ^I32 sh-s16 [^Blob b ^I32 i]
   (comment "A signed 16-bit field. Every number in a value record and every")
   (comment "anchor coordinate is signed, and reading one unsigned puts a mark")
   (comment "sixty thousand units to the right instead of a little to the")
   (comment "left.")
-  (let [^I32 v (blob-u16 b i)]
+  (let [^I32 v (fb-u16 b i)]
     (if (>= v 32768)
       (return (- v 65536)))
     (return v)))
@@ -149,13 +149,13 @@
   (comment "two features of the same tag in one language system has a second")
   (comment "one nothing will ever reach, and a reader that collected both")
   (comment "would apply lookups HarfBuzz does not.")
-  (let [^I32 fl (+ tbl (blob-u16 b (+ tbl 6)))
-        ^I32 n (blob-u16 b (+ ls 4))
+  (let [^I32 fl (+ tbl (fb-u16 b (+ tbl 6)))
+        ^I32 n (fb-u16 b (+ ls 4))
         ^:mut ^I32 i 0
         ^:mut ^I32 found -1]
     (while (< i n)
       (do (if (== found -1)
-            (let [^I32 idx (blob-u16 b (+ (+ ls 6) (* i 2)))]
+            (let [^I32 idx (fb-u16 b (+ (+ ls 6) (* i 2)))]
               (if (== (sh-u32 b (+ (+ fl 2) (* idx 6))) tag)
                 (set found idx))))
           (set i (+ i 1))))
@@ -192,29 +192,53 @@
     (if (>= code 2) (set out (lu-scale out 2 3)))
     (return out)))
 
+;; A PLAN IS BUILT IN TIME LINEAR IN WHAT THE FONT NAMES (D1202). Both
+;; pushes below found an earlier row for the same lookup by walking every row,
+;; and the sort after them was an insertion sort: a fuzzed langsys of 65535
+;; feature indices, each naming the same 65535 lookups, took seventeen
+;; seconds before the first glyph. `where` maps a lookup index to one more
+;; than its LATEST row (0: none) -- the rows of one lookup differ only by
+;; stage, stages are added in order, so the latest row is the only one a
+;; push of the same stage can mean -- and cell 0 is how many (feature,
+;; lookup) pairs the plan may still read, a million: no shipped font comes
+;; near it, and one that did would only lose its later features.
+
+(defn ^I32 sh-where-start [^:mut ^Cells where]
+  (cells-drop where 0)
+  (cells-push where 1048576)
+  (return 0))
+
+(defn ^I32 sh-where-row [^:mut ^Cells where ^I32 lk]
+  (comment "The latest row of lookup `lk`, or -1, growing the map to reach it.")
+  (while (< (cells-len where) (+ lk 2)) (cells-push where 0))
+  (return (- (cells-at where (+ lk 1)) 1)))
+
+(defn ^I32 sh-where-spend [^:mut ^Cells where]
+  (if (<= (cells-at where 0) 0) (return 0))
+  (cells-set where 0 (- (cells-at where 0) 1))
+  (return 1))
+
 (defn ^I32 sh-add-staged [^Blob b ^I32 tbl ^I32 ls ^I32 tag ^I32 stage
-                          ^I32 mask ^:mut ^Cells out]
+                          ^I32 mask ^:mut ^Cells out ^:mut ^Cells where]
   (comment "One feature's lookups, at one stage and with one mask. A lookup")
   (comment "two features name at the same stage gets BOTH masks, which is how")
   (comment "a font can share one lookup between `medi` and `fina`.")
   (let [^I32 idx (sh-find-feature b tbl ls tag)]
     (if (< idx 0)
       (return 0))
-    (let [^I32 fl (+ tbl (blob-u16 b (+ tbl 6)))]
-      (let [^I32 ft (+ fl (blob-u16 b (+ (+ (+ fl 2) (* idx 6)) 4)))]
-        (let [^I32 n (blob-u16 b (+ ft 2))
+    (let [^I32 fl (+ tbl (fb-u16 b (+ tbl 6)))]
+      (let [^I32 ft (+ fl (fb-u16 b (+ (+ (+ fl 2) (* idx 6)) 4)))]
+        (let [^I32 n (fb-u16 b (+ ft 2))
               ^:mut ^I32 i 0]
           (while (< i n)
-            (do (let [^I32 lk (blob-u16 b (+ (+ ft 4) (* i 2)))
-                      ^I32 rows (quot (cells-len out) 3)
-                      ^:mut ^I32 seen -1
-                      ^:mut ^I32 r 0]
-                  (while (< r rows)
-                    (do (if (== seen -1)
-                          (if (== (cells-at out (* r 3)) stage)
-                            (if (== (cells-at out (+ (* r 3) 1)) lk)
-                              (set seen r))))
-                        (set r (+ r 1))))
+            (do (let [^I32 lk (fb-u16 b (+ (+ ft 4) (* i 2)))
+                      ^I32 latest (sh-where-row where lk)
+                      ^:mut ^I32 seen -1]
+                  (if (>= latest 0)
+                    (if (== (cells-at out (* latest 3)) stage)
+                      (set seen latest)))
+                  (if (== (sh-where-spend where) 0)
+                    (do (set seen -2) (set i n)))
                   (if (>= seen 0)
                     (let [^I32 had (cells-at out (+ (* seen 3) 2))
                           ^:mut ^I32 bits (rem had 512)
@@ -222,57 +246,60 @@
                       (if (== (sh-mask-match had mask) 0) (set bits (+ bits (rem mask 512))))
                       (if (> incoming value) (set value incoming))
                       (cells-set out (+ (* seen 3) 2) (sh-feature-mask bits value)))
-                    (do (cells-push out stage)
-                        (cells-push out lk)
-                        (cells-push out mask))))
+                    (if (== seen -1)
+                      (do (cells-set where (+ lk 1) (+ (quot (cells-len out) 3) 1))
+                          (cells-push out stage)
+                          (cells-push out lk)
+                          (cells-push out mask)))))
                 (set i (+ i 1))))))))
   (return 0))
 
+(defn ^I32 sh-imin [^I32 a ^I32 b]
+  (if (< a b) (return a))
+  (return b))
+
+(defn ^I32 sh-row-before [^Cells rows ^I32 a ^I32 b]
+  (comment "1 when row `a` sorts before row `b`: stage, then lookup index.")
+  (let [^I32 sa (cells-at rows (* a 3)) ^I32 sb (cells-at rows (* b 3))]
+    (if (< sa sb) (return 1))
+    (if (> sa sb) (return 0))
+    (if (< (cells-at rows (+ (* a 3) 1)) (cells-at rows (+ (* b 3) 1))) (return 1))
+    (return 0)))
+
 (defn ^I32 sh-sort-plan [^:mut ^Cells out]
   (comment "By stage, then by lookup index -- an insertion sort over triples.")
+  (comment "")
+  (comment "A MERGE, NOT AN INSERTION (D1202): a font names up to 65535")
+  (comment "lookups and the insertion sort was quadratic in them. Rows are")
+  (comment "unique by (stage, lookup), so any correct sort leaves one order.")
   (let [^I32 n (quot (cells-len out) 3)
-        ^:mut ^I32 i 1]
-    (while (< i n)
-      (do (let [^I32 sv (cells-at out (* i 3))
-                ^I32 lv (cells-at out (+ (* i 3) 1))
-                ^I32 mv (cells-at out (+ (* i 3) 2))
-                ^:mut ^I32 j i
-                ^:mut ^I32 going 1]
-            (while (== going 1)
-              (do (if (== j 0)
-                    (set going 0)
-                    (let [^I32 ps (cells-at out (* (- j 1) 3))
-                          ^I32 pl (cells-at out (+ (* (- j 1) 3) 1))
-                          ^:mut ^I32 after 0]
-                      (if (> ps sv)
-                        (set after 1))
-                      (if (== ps sv)
-                        (if (> pl lv)
-                          (set after 1)))
-                      (if (== after 1)
-                        (do (let [^I32 pm (cells-at out (+ (* (- j 1) 3) 2))]
-                              (cells-set out (* j 3) ps)
-                              (cells-set out (+ (* j 3) 1) pl)
-                              (cells-set out (+ (* j 3) 2) pm))
-                            (set j (- j 1)))
-                        (set going 0))))))
-            (cells-set out (* j 3) sv)
-            (cells-set out (+ (* j 3) 1) lv)
-            (cells-set out (+ (* j 3) 2) mv))
-          (set i (+ i 1)))))
+        ^Cells tmp (new-cells)
+        ^:mut ^I32 width 1]
+    (while (< width n)
+      (let [^:mut ^I32 lo 0]
+        (cells-drop tmp 0)
+        (while (< lo n)
+          (let [^I32 mid (sh-imin (+ lo width) n)
+                ^I32 hi (sh-imin (+ lo (* 2 width)) n)
+                ^:mut ^I32 a lo
+                ^:mut ^I32 c mid]
+            (while (or (< a mid) (< c hi))
+              (if (and (< a mid) (or (>= c hi) (== (sh-row-before out c a) 0)))
+                (do (cells-push tmp (cells-at out (* a 3)))
+                    (cells-push tmp (cells-at out (+ (* a 3) 1)))
+                    (cells-push tmp (cells-at out (+ (* a 3) 2)))
+                    (set a (+ a 1)))
+                (do (cells-push tmp (cells-at out (* c 3)))
+                    (cells-push tmp (cells-at out (+ (* c 3) 1)))
+                    (cells-push tmp (cells-at out (+ (* c 3) 2)))
+                    (set c (+ c 1)))))
+            (set lo hi)))
+        (let [^:mut ^I32 k 0]
+          (while (< k (cells-len tmp))
+            (do (cells-set out k (cells-at tmp k))
+                (set k (+ k 1)))))
+        (set width (* width 2)))))
   (return 0))
-
-;; ------------------------------------------------------------- the joining
-;;
-;; A JOINING SCRIPT'S LETTERS CHANGE SHAPE ACCORDING TO THEIR NEIGHBOURS, and
-;; which shape is a seven-state machine over the joining types. The table is
-;; HarfBuzz's, and it is a table rather than a chain of conditions because the
-;; Syriac cases -- ALAPH and DALATH RISH -- have behaviour no joining type
-;; describes.
-;;
-;; EACH ENTRY REWRITES THE PREVIOUS GLYPH AS WELL AS THIS ONE, which is the
-;; whole reason a state machine is needed: a letter is only `initial` once you
-;; have seen what follows it.
 
 (defn ^:pub ^I32 sh-joining [^I32 cp]
   (comment "The joining type: 0 U, 1 R, 2 D, 3 C, 4 L, 5 T, 6 ALAPH,")
@@ -421,8 +448,8 @@
   (comment "The Script table for a tag, falling back to `DFLT` -- which is")
   (comment "what a font uses to say `everything else`. A font with neither is")
   (comment "a font with no lookups for this text, which is not an error.")
-  (let [^I32 sl (+ tbl (blob-u16 b (+ tbl 4)))
-        ^I32 n (blob-u16 b sl)
+  (let [^I32 sl (+ tbl (fb-u16 b (+ tbl 4)))
+        ^I32 n (fb-u16 b sl)
         ^:mut ^I32 i 0
         ^:mut ^I32 found -1
         ^:mut ^I32 fallback -1]
@@ -430,9 +457,9 @@
       (do (let [^I32 rec (+ (+ sl 2) (* i 6))
                 ^I32 tag (sh-u32 b rec)]
             (if (== tag script)
-              (set found (+ sl (blob-u16 b (+ rec 4)))))
+              (set found (+ sl (fb-u16 b (+ rec 4)))))
             (if (== tag (sh-tag-dflt-script))
-              (set fallback (+ sl (blob-u16 b (+ rec 4))))))
+              (set fallback (+ sl (fb-u16 b (+ rec 4))))))
           (set i (+ i 1))))
     (if (>= found 0)
       (return found))
@@ -442,18 +469,18 @@
   (comment "The LangSys for a language tag, falling back to the script's")
   (comment "default one. `dflt` names the default explicitly and is the same")
   (comment "thing.")
-  (let [^I32 n (blob-u16 b (+ script-off 2))
+  (let [^I32 n (fb-u16 b (+ script-off 2))
         ^:mut ^I32 i 0
         ^:mut ^I32 found -1]
     (if (!= lang (sh-tag-dflt-lang))
       (while (< i n)
         (do (let [^I32 rec (+ (+ script-off 4) (* i 6))]
               (if (== (sh-u32 b rec) lang)
-                (set found (+ script-off (blob-u16 b (+ rec 4))))))
+                (set found (+ script-off (fb-u16 b (+ rec 4))))))
             (set i (+ i 1)))))
     (if (>= found 0)
       (return found))
-    (let [^I32 d (blob-u16 b script-off)]
+    (let [^I32 d (fb-u16 b script-off)]
       (if (== d 0)
         (return -1))
       (return (+ script-off d)))))
@@ -466,7 +493,7 @@
       (let [^I32 ls (sh-langsys b st lang)]
         (if (< ls 0) (return 0))
         (if (>= (sh-find-feature b tbl ls tag) 0) (return 1))
-        (let [^I32 req (blob-u16 b (+ ls 2)) ^I32 fl (+ tbl (blob-u16 b (+ tbl 6)))]
+        (let [^I32 req (fb-u16 b (+ ls 2)) ^I32 fl (+ tbl (fb-u16 b (+ tbl 6)))]
           (if (!= req 65535)
             (if (== (sh-u32 b (+ (+ fl 2) (* req 6))) tag) (return 1)))))))
   (return 0))
@@ -475,46 +502,43 @@
   (if (> (sh-feature-value want tag) 0) (return 1))
   (return 0))
 
-(defn ^I32 sh-push-once [^:mut ^Cells out ^I32 v ^I32 value]
+(defn ^I32 sh-push-once [^:mut ^Cells out ^:mut ^Cells where ^I32 v ^I32 value]
   (comment "A lookup may be named by more than one feature and must still run")
-  (comment "once. The list is small, so the test is linear.")
+  (comment "once. `where` finds the row it already has.")
   (comment "")
   (comment "Stage 0 and the global mask, which is what the default shaper")
   (comment "wants for everything.")
-  (let [^I32 n (quot (cells-len out) 3)
-        ^:mut ^I32 i 0
-        ^:mut ^I32 seen 0]
-    (while (< i n)
-      (do (if (== (cells-at out (+ (* i 3) 1)) v)
-            (let [^I32 old-mask (cells-at out (+ (* i 3) 2))]
-              (if (> value (sh-feature-selection old-mask))
-                (cells-set out (+ (* i 3) 2) (sh-feature-mask (rem old-mask 512) value)))
-              (set seen 1)))
-          (set i (+ i 1))))
-    (if (== seen 0)
-      (do (cells-push out 0)
+  (let [^I32 row (sh-where-row where v)]
+    (if (>= row 0)
+      (let [^I32 old-mask (cells-at out (+ (* row 3) 2))]
+        (if (> value (sh-feature-selection old-mask))
+          (cells-set out (+ (* row 3) 2) (sh-feature-mask (rem old-mask 512) value))))
+      (do (cells-set where (+ v 1) (+ (quot (cells-len out) 3) 1))
+          (cells-push out 0)
           (cells-push out v)
           (cells-push out (sh-feature-mask 1 value)))))
   (return 0))
 
 (defn ^I32 sh-add-feature [^Blob b ^I32 tbl ^I32 index ^Cells want
-                           ^:mut ^Cells out ^I32 always]
+                           ^:mut ^Cells out ^:mut ^Cells where ^I32 always]
   (comment "One feature's lookups, if the caller asked for its tag. The")
   (comment "REQUIRED feature of a language system is added whatever its tag,")
   (comment "which is what `always` is for -- a font may make a feature")
   (comment "mandatory and a shaper does not get to decline it.")
-  (let [^I32 fl (+ tbl (blob-u16 b (+ tbl 6)))
+  (let [^I32 fl (+ tbl (fb-u16 b (+ tbl 6)))
         ^I32 rec (+ (+ fl 2) (* index 6))
         ^I32 tag (sh-u32 b rec)]
     (let [^:mut ^I32 value (sh-feature-value want tag)]
       (if (== always 1) (if (< value 1) (set value 1)))
       (if (< value 1) (return 0))
-    (let [^I32 ft (+ fl (blob-u16 b (+ rec 4)))
-          ^I32 n (blob-u16 b (+ ft 2))
+    (let [^I32 ft (+ fl (fb-u16 b (+ rec 4)))
+          ^I32 n (fb-u16 b (+ ft 2))
           ^:mut ^I32 i 0]
       (while (< i n)
-        (do (let [^I32 lk (blob-u16 b (+ (+ ft 4) (* i 2)))]
-              (sh-push-once out lk value))
+        (do (let [^I32 lk (fb-u16 b (+ (+ ft 4) (* i 2)))]
+              (if (== (sh-where-spend where) 1)
+                (sh-push-once out where lk value)
+                (set i n)))
             (set i (+ i 1)))))))
   (return 0))
 
@@ -527,8 +551,8 @@
 (defn ^I32 sh-plan-mask [^Cells plan ^I32 i]
   (return (cells-at plan (+ (* i 3) 2))))
 
-(defn ^:pub ^I32 sh-plan [^Blob b ^I32 tbl ^I32 script ^I32 lang ^Cells want
-                          ^:mut ^Cells out]
+(defn ^I32 sh-plan-w [^Blob b ^I32 tbl ^I32 script ^I32 lang ^Cells want
+                          ^:mut ^Cells out ^:mut ^Cells where]
   (comment "The plan for a script, a language and a set of feature tags, as")
   (comment "(stage, lookup, mask) triples.")
   (comment "")
@@ -546,30 +570,35 @@
     (let [^I32 ls (sh-langsys b st lang)]
       (if (< ls 0)
         (return 0))
-      (let [^I32 req (blob-u16 b (+ ls 2))]
+      (let [^I32 req (fb-u16 b (+ ls 2))]
         (if (!= req 65535)
-          (sh-add-feature b tbl req want out 1)))
-      (let [^I32 n (blob-u16 b (+ ls 4))
+          (sh-add-feature b tbl req want out where 1)))
+      (let [^I32 n (fb-u16 b (+ ls 4))
             ^:mut ^I32 i 0]
         (while (< i n)
-          (do (let [^I32 idx (blob-u16 b (+ (+ ls 6) (* i 2)))]
-                (sh-add-feature b tbl idx want out 0))
+          (do (let [^I32 idx (fb-u16 b (+ (+ ls 6) (* i 2)))]
+                (sh-add-feature b tbl idx want out where 0))
               (set i (+ i 1)))))))
   (sh-sort-plan out)
   (return 0))
 
+(defn ^:pub ^I32 sh-plan [^Blob b ^I32 tbl ^I32 script ^I32 lang ^Cells want ^:mut ^Cells out]
+  (let [^Cells where (new-cells)]
+    (sh-where-start where)
+    (return (sh-plan-w b tbl script lang want out where))))
+
 (defn ^:pub ^I32 sh-tag-arab [] (return 1634885986))
 
 (defn ^I32 sh-add-common [^Blob b ^I32 tbl ^I32 ls ^I32 tag ^I32 stage
-                          ^Cells want ^:mut ^Cells out]
+                          ^Cells want ^:mut ^Cells out ^:mut ^Cells where]
   (comment "A feature the CALLER asked for, at the last stage. The joining")
   (comment "features are the shaper's own and go in whatever the caller")
   (comment "wants; `kern` and its relatives are the caller's to turn off.")
   (if (== (sh-wanted want tag) 1)
-    (sh-add-staged b tbl ls tag stage (sh-feature-mask (sh-mask-global) (sh-feature-value want tag)) out))
+    (sh-add-staged b tbl ls tag stage (sh-feature-mask (sh-mask-global) (sh-feature-value want tag)) out where))
   (return 0))
 
-(defn ^I32 sh-add-forced [^Blob b ^I32 tbl ^I32 ls ^I32 tag ^I32 stage ^I32 mask ^Cells want ^:mut ^Cells out]
+(defn ^I32 sh-add-forced [^Blob b ^I32 tbl ^I32 ls ^I32 tag ^I32 stage ^I32 mask ^Cells want ^:mut ^Cells out ^:mut ^Cells where]
   (let [^:mut ^I32 value 1 ^I32 n (cells-len want)]
     (if (> n 0)
       (if (== (cells-at want 0) (sh-feature-marker))
@@ -577,11 +606,11 @@
           (while (< (+ i 1) n)
             (do (if (== (cells-at want i) tag) (set value (cells-at want (+ i 1))))
                 (set i (+ i 2)))))))
-    (if (> value 0) (sh-add-staged b tbl ls tag stage (sh-feature-mask mask value) out)))
+    (if (> value 0) (sh-add-staged b tbl ls tag stage (sh-feature-mask mask value) out where)))
   (return 0))
 
-(defn ^:pub ^I32 sh-plan-arabic [^Blob b ^I32 tbl ^I32 lang ^Cells want
-                                 ^:mut ^Cells out]
+(defn ^I32 sh-plan-arabic-w [^Blob b ^I32 tbl ^I32 lang ^Cells want
+                                 ^:mut ^Cells out ^:mut ^Cells where]
   (comment "The GSUB plan for a joining script, which is not the default")
   (comment "shaper's plan with extra features in it -- it is the same")
   (comment "features in a different SHAPE.")
@@ -606,48 +635,48 @@
     (let [^I32 ls (sh-langsys b st lang)]
       (if (< ls 0)
         (return 0))
-      (let [^I32 req (blob-u16 b (+ ls 2))]
+      (let [^I32 req (fb-u16 b (+ ls 2))]
         (if (!= req 65535)
-          (sh-add-feature b tbl req want out 1)))
+          (sh-add-feature b tbl req want out where 1)))
       ;; stage 0 and 1: the ones every shaper gets, before the joining work
-      (sh-add-forced b tbl ls 1920365166 0 (sh-mask-global) want out)   ; rvrn
-      (sh-add-forced b tbl ls 1920232545 1 (sh-mask-global) want out)   ; rtla
-      (sh-add-forced b tbl ls 1920232557 1 (sh-mask-global) want out)   ; rtlm
-      (sh-add-forced b tbl ls 1937007464 1 (sh-mask-global) want out)   ; stch
+      (sh-add-forced b tbl ls 1920365166 0 (sh-mask-global) want out where)   ; rvrn
+      (sh-add-forced b tbl ls 1920232545 1 (sh-mask-global) want out where)   ; rtla
+      (sh-add-forced b tbl ls 1920232557 1 (sh-mask-global) want out where)   ; rtlm
+      (sh-add-forced b tbl ls 1937007464 1 (sh-mask-global) want out where)   ; stch
       ;; stage 2: the ones that must run before anything looks at shapes
-      (sh-add-forced b tbl ls 1667460464 2 (sh-mask-global) want out)   ; ccmp
-      (sh-add-forced b tbl ls 1819239276 2 (sh-mask-global) want out)   ; locl
+      (sh-add-forced b tbl ls 1667460464 2 (sh-mask-global) want out where)   ; ccmp
+      (sh-add-forced b tbl ls 1819239276 2 (sh-mask-global) want out where)   ; locl
       ;; stages 3 to 9: one joining feature each, in HarfBuzz's order, each
       ;; with the bit its own glyphs carry
-      (sh-add-forced b tbl ls 1769172844 3 (sh-mask-for-action 0) want out)  ; isol
-      (sh-add-forced b tbl ls 1718185569 4 (sh-mask-for-action 1) want out)  ; fina
-      (sh-add-forced b tbl ls 1718185522 5 (sh-mask-for-action 2) want out)  ; fin2
-      (sh-add-forced b tbl ls 1718185523 6 (sh-mask-for-action 3) want out)  ; fin3
-      (sh-add-forced b tbl ls 1835361385 7 (sh-mask-for-action 4) want out)  ; medi
-      (sh-add-forced b tbl ls 1835361330 8 (sh-mask-for-action 5) want out)  ; med2
-      (sh-add-forced b tbl ls 1768843636 9 (sh-mask-for-action 6) want out)  ; init
+      (sh-add-forced b tbl ls 1769172844 3 (sh-mask-for-action 0) want out where)  ; isol
+      (sh-add-forced b tbl ls 1718185569 4 (sh-mask-for-action 1) want out where)  ; fina
+      (sh-add-forced b tbl ls 1718185522 5 (sh-mask-for-action 2) want out where)  ; fin2
+      (sh-add-forced b tbl ls 1718185523 6 (sh-mask-for-action 3) want out where)  ; fin3
+      (sh-add-forced b tbl ls 1835361385 7 (sh-mask-for-action 4) want out where)  ; medi
+      (sh-add-forced b tbl ls 1835361330 8 (sh-mask-for-action 5) want out where)  ; med2
+      (sh-add-forced b tbl ls 1768843636 9 (sh-mask-for-action 6) want out where)  ; init
       ;; stage 10 and 11: the contextual ones, after the shapes are settled
-      (sh-add-forced b tbl ls 1919707495 10 (sh-mask-global) want out)  ; rlig
-      (sh-add-forced b tbl ls 1919118452 11 (sh-mask-global) want out)  ; rclt
-      (sh-add-forced b tbl ls 1667329140 11 (sh-mask-global) want out)  ; calt
+      (sh-add-forced b tbl ls 1919707495 10 (sh-mask-global) want out where)  ; rlig
+      (sh-add-forced b tbl ls 1919118452 11 (sh-mask-global) want out where)  ; rclt
+      (sh-add-forced b tbl ls 1667329140 11 (sh-mask-global) want out where)  ; calt
       ;; stage 12: everything the caller asked for that is not the above
-      (sh-add-forced b tbl ls 1836279156 12 (sh-mask-global) want out)  ; mset
-      (sh-add-common b tbl ls 1633842797 12 want out)              ; abvm
-      (sh-add-common b tbl ls 1651275629 12 want out)              ; blwm
-      (sh-add-common b tbl ls 1835102827 12 want out)              ; mark
-      (sh-add-common b tbl ls 1835756907 12 want out)              ; mkmk
-      (sh-add-common b tbl ls 1668049255 12 want out)              ; clig
-      (sh-add-common b tbl ls 1668641395 12 want out)              ; curs
-      (sh-add-common b tbl ls 1684632436 12 want out)              ; dist
-      (sh-add-common b tbl ls 1801810542 12 want out)              ; kern
-      (sh-add-common b tbl ls 1818847073 12 want out)              ; liga
-      (sh-add-common b tbl ls 1684826471 12 want out)
+      (sh-add-forced b tbl ls 1836279156 12 (sh-mask-global) want out where)  ; mset
+      (sh-add-common b tbl ls 1633842797 12 want out where)              ; abvm
+      (sh-add-common b tbl ls 1651275629 12 want out where)              ; blwm
+      (sh-add-common b tbl ls 1835102827 12 want out where)              ; mark
+      (sh-add-common b tbl ls 1835756907 12 want out where)              ; mkmk
+      (sh-add-common b tbl ls 1668049255 12 want out where)              ; clig
+      (sh-add-common b tbl ls 1668641395 12 want out where)              ; curs
+      (sh-add-common b tbl ls 1684632436 12 want out where)              ; dist
+      (sh-add-common b tbl ls 1801810542 12 want out where)              ; kern
+      (sh-add-common b tbl ls 1818847073 12 want out where)              ; liga
+      (sh-add-common b tbl ls 1684826471 12 want out where)
       (let [^I32 n (cells-len want)]
         (if (> n 0) (if (== (cells-at want 0) (sh-feature-marker))
           (let [^:mut ^I32 i 1]
             (while (< (+ i 1) n)
               (let [^I32 tag (cells-at want i)]
-                (if (and (!= tag 1684826471) (and (!= tag 1818847073) (and (!= tag 1801810542) (and (!= tag 1684632436) (and (!= tag 1668641395) (and (!= tag 1668049255) (and (!= tag 1835756907) (and (!= tag 1835102827) (and (!= tag 1651275629) (and (!= tag 1633842797) (and (!= tag 1836279156) (and (!= tag 1667329140) (and (!= tag 1919118452) (and (!= tag 1919707495) (and (!= tag 1768843636) (and (!= tag 1835361330) (and (!= tag 1835361385) (and (!= tag 1718185523) (and (!= tag 1718185522) (and (!= tag 1718185569) (and (!= tag 1769172844) (and (!= tag 1819239276) (and (!= tag 1667460464) (and (!= tag 1937007464) (and (!= tag 1920232557) (and (!= tag 1920232545) (!= tag 1920365166))))))))))))))))))))))))))) (sh-add-common b tbl ls tag 12 want out))
+                (if (and (!= tag 1684826471) (and (!= tag 1818847073) (and (!= tag 1801810542) (and (!= tag 1684632436) (and (!= tag 1668641395) (and (!= tag 1668049255) (and (!= tag 1835756907) (and (!= tag 1835102827) (and (!= tag 1651275629) (and (!= tag 1633842797) (and (!= tag 1836279156) (and (!= tag 1667329140) (and (!= tag 1919118452) (and (!= tag 1919707495) (and (!= tag 1768843636) (and (!= tag 1835361330) (and (!= tag 1835361385) (and (!= tag 1718185523) (and (!= tag 1718185522) (and (!= tag 1718185569) (and (!= tag 1769172844) (and (!= tag 1819239276) (and (!= tag 1667460464) (and (!= tag 1937007464) (and (!= tag 1920232557) (and (!= tag 1920232545) (!= tag 1920365166))))))))))))))))))))))))))) (sh-add-common b tbl ls tag 12 want out where))
                 (set i (+ i 2))))))))))            ; dlig
   (sh-sort-plan out)
   (return 0))
@@ -665,6 +694,12 @@
 ;; from where the pen is -- what it is attached to and how, which ligature it
 ;; belongs to and where in it, which features may touch it, and whether the
 ;; text may be split in front of it.
+
+(defn ^:pub ^I32 sh-plan-arabic [^Blob b ^I32 tbl ^I32 lang ^Cells want ^:mut ^Cells out]
+  (let [^Cells where (new-cells)]
+    (sh-where-start where)
+    (return (sh-plan-arabic-w b tbl lang want out where))))
+
 (defn ^:pub ^I32 sh-buffer-len [^Cells buf]
   (return (quot (cells-len buf) 12)))
 
@@ -1280,30 +1315,30 @@
   (comment "an error.")
   (if (<= cd 0)
     (return 0))
-  (let [^I32 fmt (blob-u16 b cd)]
+  (let [^I32 fmt (fb-u16 b cd)]
     (if (== fmt 1)
-      (let [^I32 first (blob-u16 b (+ cd 2))
-            ^I32 n (blob-u16 b (+ cd 4))]
+      (let [^I32 first (fb-u16 b (+ cd 2))
+            ^I32 n (fb-u16 b (+ cd 4))]
         (if (< g first)
           (return 0))
         (if (>= g (+ first n))
           (return 0))
-        (return (blob-u16 b (+ (+ cd 6) (* (- g first) 2))))))
+        (return (fb-u16 b (+ (+ cd 6) (* (- g first) 2))))))
     (if (== fmt 2)
-      (let [^I32 n (blob-u16 b (+ cd 2))
+      (let [^I32 n (fb-u16 b (+ cd 2))
             ^:mut ^I32 lo 0
             ^:mut ^I32 hi (- n 1)
             ^:mut ^I32 found 0]
         (while (<= lo hi)
           (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
                     ^I32 rec (+ (+ cd 4) (* mid 6))
-                    ^I32 first (blob-u16 b rec)
-                    ^I32 last (blob-u16 b (+ rec 2))]
+                    ^I32 first (fb-u16 b rec)
+                    ^I32 last (fb-u16 b (+ rec 2))]
                 (if (< g first)
                   (set hi (- mid 1))
                   (if (> g last)
                     (set lo (+ mid 1))
-                    (do (set found (blob-u16 b (+ rec 4)))
+                    (do (set found (fb-u16 b (+ rec 4)))
                         (set lo (+ hi 1))))))))
         (return found))))
   (return 0))
@@ -1313,7 +1348,7 @@
   (let [^I32 gdef (sh-table b (sh-tag-gdef))]
     (if (< gdef 0)
       (return 0))
-    (let [^I32 off (blob-u16 b (+ gdef 4))]
+    (let [^I32 off (fb-u16 b (+ gdef 4))]
       (if (== off 0)
         (return 0))
       (return (sh-class-of b (+ gdef off) g)))))
@@ -1324,7 +1359,7 @@
   (let [^I32 gdef (sh-table b (sh-tag-gdef))]
     (if (< gdef 0)
       (return 0))
-    (let [^I32 off (blob-u16 b (+ gdef 10))]
+    (let [^I32 off (fb-u16 b (+ gdef 10))]
       (if (== off 0)
         (return 0))
       (return (sh-class-of b (+ gdef off) g)))))
@@ -1385,20 +1420,124 @@
 
 ;; FORWARD, because a chaining lookup runs other lookups inside its own
 ;; match and one of those may be another chaining lookup.
+;; ------------------------------------------------------------- the nesting
+;;
+;; C4 (D1202): A CONTEXTUAL LOOKUP RUNS OTHER LOOKUPS, AND THE FONT SAYS WHICH.
+;; A chained context whose record names its own lookup recursed until the
+;; stack ran out -- `fatal error: stack overflow` in Go, an abort in Rust,
+;; from a 600-byte font in an @font-face -- and a subtable whose records each
+;; name the next is exponential well before that. HarfBuzz bounds both: a
+;; nesting level and an operations budget. Here `ops` is two cells, the
+;; nested applications left for this top-level position and the current
+;; depth; a nested lookup past either bound is not run, which is what a
+;; record naming a missing lookup already means. Real fonts nest one or two
+;; deep and run a handful per position, so every shipped font's answer is
+;; unchanged.
+
+(defn ^:pub ^I32 sh-max-nesting [] (return 64))
+(defn ^:pub ^I32 sh-max-nested-ops [] (return 1024))
+
+(defn ^I32 sh-ops-room [^:mut ^Cells ops]
+  (if (== (cells-len ops) 0)
+    (do (cells-push ops 0) (cells-push ops 0) (cells-push ops -1) (cells-push ops 0)
+        (cells-push ops 2147483647)))
+  (return 0))
+
+;; AND EVERY SUBTABLE A LOOKUP TRIES IS COUNTED (D1202). A font's counts are
+;; read from its own bytes, and its tables may overlap: a 17 KB face the
+;; fuzzer wrote spent 0.2 s (and minutes under coverage) trying the same
+;; few hundred bytes of subtables at every glyph, and nothing a structural
+;; check can see stops a lookup list naming one overlapping lookup of 65535
+;; subtables thirty thousand times. HarfBuzz bounds the operations a buffer
+;; may cost (`max_ops`, 64 a glyph and 16384 at least); here a shaping or
+;; positioning pass may try 8192 subtables a glyph, 65536 at least -- far
+;; past what any shipped font asks -- and a lookup past that bound applies
+;; nothing, which is what a subtable that matched nothing means. `ops` cell 4.
+
+(defn ^:pub ^I32 sh-visits-per-glyph [] (return 8192))
+
+(defn ^:pub ^I32 sh-visits-start [^:mut ^Cells ops ^I32 glyphs]
+  (sh-ops-room ops)
+  (let [^:mut ^I32 budget 65536]
+    (if (< glyphs 262144)
+      (if (> (* glyphs (sh-visits-per-glyph)) budget)
+        (set budget (* glyphs (sh-visits-per-glyph))))
+      (set budget 2147483647))
+    (cells-set ops 4 budget))
+  (return 0))
+
+(defn ^:pub ^I32 sh-visit [^:mut ^Cells ops]
+  (comment "1, and one subtable visit spent, while the pass may try another.")
+  (if (< (cells-len ops) 5) (return 1))
+  (if (<= (cells-at ops 4) 0) (return 0))
+  (cells-set ops 4 (- (cells-at ops 4) 1))
+  (return 1))
+
+(defn ^:pub ^I32 sh-nest-start [^:mut ^Cells ops]
+  (sh-ops-room ops)
+  (cells-set ops 0 (sh-max-nested-ops))
+  (cells-set ops 1 0)
+  (return 0))
+
+(defn ^:pub ^I32 sh-nest-enter [^:mut ^Cells ops]
+  (comment "1, and one nested application spent, when another may run.")
+  (if (<= (cells-at ops 0) 0) (return 0))
+  (if (>= (cells-at ops 1) (sh-max-nesting)) (return 0))
+  (cells-set ops 0 (- (cells-at ops 0) 1))
+  (cells-set ops 1 (+ (cells-at ops 1) 1))
+  (return 1))
+
+(defn ^:pub ^I32 sh-nest-leave [^:mut ^Cells ops]
+  (cells-set ops 1 (- (cells-at ops 1) 1))
+  (return 0))
+
+;; AND A MARK FINDS ITS BASE FROM WHERE THE LAST ONE LOOKED (D1202). Mark-to-
+;; base and mark-to-ligature attachment look back for the nearest glyph that
+;; is not a mark -- the same question for every mark of a run, asked from
+;; each, so sixty thousand combining acutes after one `a` took over thirty
+;; seconds. HarfBuzz keeps the last base and how far its search reached;
+;; `ops` cells 2 and 3 are those two here, reset for every lookup. A later
+;; position searches only back to where the last search started: everything
+;; between was a mark (else the last search would have stopped there), so
+;; the earlier answer stands unless something newer is not one. Positioning
+;; never changes a glyph, so nothing the search read can change under it.
+
+(defn ^I32 sh-base-cache-reset [^:mut ^Cells ops]
+  (sh-ops-room ops)
+  (cells-set ops 2 -1)
+  (cells-set ops 3 0)
+  (return 0))
+
+(defn ^I32 sh-prev-base [^Blob b ^Cells buf ^I32 at ^:mut ^Cells ops]
+  (comment "`sh-prev-unskipped` with flags 8 (marks skipped), cached in `ops`.")
+  (if (< (cells-len ops) 4)
+    (return (sh-prev-unskipped b buf 8 at)))
+  (if (> (cells-at ops 3) at)
+    (do (cells-set ops 2 -1) (cells-set ops 3 0)))
+  (let [^:mut ^I32 j (- at 1)
+        ^I32 until (cells-at ops 3)]
+    (while (>= j until)
+      (if (== (sh-skipped b 8 (sh-glyph-at buf j)) 0)
+        (do (cells-set ops 2 j)
+            (set j -1))
+        (set j (- j 1))))
+    (cells-set ops 3 at)
+    (return (cells-at ops 2))))
+
 (declarefn sh-apply-at)
 
 (defn ^I32 sh-coverage [^Blob b ^I32 cov ^I32 g]
   (comment "Where a glyph sits in a coverage table, or -1. Both formats,")
   (comment "because a font picks whichever is smaller.")
-  (let [^I32 fmt (blob-u16 b cov)
-        ^I32 n (blob-u16 b (+ cov 2))
+  (let [^I32 fmt (fb-u16 b cov)
+        ^I32 n (fb-u16 b (+ cov 2))
         ^:mut ^I32 found -1]
     (if (== fmt 1)
       (let [^:mut ^I32 lo 0
             ^:mut ^I32 hi (- n 1)]
         (while (<= lo hi)
           (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
-                    ^I32 here (blob-u16 b (+ (+ cov 4) (* mid 2)))]
+                    ^I32 here (fb-u16 b (+ (+ cov 4) (* mid 2)))]
                 (if (< g here)
                   (set hi (- mid 1))
                   (if (> g here)
@@ -1411,13 +1550,13 @@
         (while (<= lo hi)
           (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
                     ^I32 rec (+ (+ cov 4) (* mid 6))
-                    ^I32 first (blob-u16 b rec)
-                    ^I32 last (blob-u16 b (+ rec 2))]
+                    ^I32 first (fb-u16 b rec)
+                    ^I32 last (fb-u16 b (+ rec 2))]
                 (if (< g first)
                   (set hi (- mid 1))
                   (if (> g last)
                     (set lo (+ mid 1))
-                    (do (set found (+ (blob-u16 b (+ rec 4)) (- g first)))
+                    (do (set found (+ (fb-u16 b (+ rec 4)) (- g first)))
                         (set lo (+ hi 1))))))))))
     (return found)))
 
@@ -1427,13 +1566,13 @@
   (comment "P3.9b, so the gate asserts that no lookup in the plan uses one.")
   (comment "A limitation that is checked is a limitation; one that is assumed")
   (comment "is a bug waiting.")
-  (let [^I32 ll (+ tbl (blob-u16 b (+ tbl 8)))
-        ^I32 lk (+ ll (blob-u16 b (+ (+ ll 2) (* idx 2))))]
-    (return (blob-u16 b (+ lk 2)))))
+  (let [^I32 ll (+ tbl (fb-u16 b (+ tbl 8)))
+        ^I32 lk (+ ll (fb-u16 b (+ (+ ll 2) (* idx 2))))]
+    (return (fb-u16 b (+ lk 2)))))
 
 (defn ^I32 sh-lookup-at [^Blob b ^I32 tbl ^I32 idx]
-  (let [^I32 ll (+ tbl (blob-u16 b (+ tbl 8)))]
-    (return (+ ll (blob-u16 b (+ (+ ll 2) (* idx 2)))))))
+  (let [^I32 ll (+ tbl (fb-u16 b (+ tbl 8)))]
+    (return (+ ll (fb-u16 b (+ (+ ll 2) (* idx 2)))))))
 
 (defn ^I32 sh-copy-row [^:mut ^Cells buf ^I32 to ^I32 from]
   (let [^:mut ^I32 f 0]
@@ -1497,20 +1636,20 @@
   (comment "ligature set and the first match wins, which is what the")
   (comment "specification says and what makes `ffi` beat `ff` when the font")
   (comment "lists it first.")
-  (let [^I32 cov (+ st (blob-u16 b (+ st 2)))
+  (let [^I32 cov (+ st (fb-u16 b (+ st 2)))
         ^I32 g (sh-glyph-at buf at)
         ^I32 ci (sh-coverage b cov g)]
     (if (< ci 0)
       (return 0))
-    (let [^I32 set-off (+ st (blob-u16 b (+ (+ st 6) (* ci 2))))
-          ^I32 count (blob-u16 b set-off)
+    (let [^I32 set-off (+ st (fb-u16 b (+ (+ st 6) (* ci 2))))
+          ^I32 count (fb-u16 b set-off)
           ^:mut ^I32 i 0
           ^:mut ^I32 took 0]
       (while (< i count)
         (do (if (== took 0)
-              (let [^I32 lig (+ set-off (blob-u16 b (+ (+ set-off 2) (* i 2))))
-                    ^I32 made (blob-u16 b lig)
-                    ^I32 parts (blob-u16 b (+ lig 2))]
+              (let [^I32 lig (+ set-off (fb-u16 b (+ (+ set-off 2) (* i 2))))
+                    ^I32 made (fb-u16 b lig)
+                    ^I32 parts (fb-u16 b (+ lig 2))]
                 ;; first pass: does it match, and where does it end?
                 (let [^:mut ^I32 k 1
                       ^:mut ^I32 ok 1
@@ -1520,7 +1659,7 @@
                           (let [^I32 nxt (sh-next-unskipped b buf flags p)]
                             (if (< nxt 0)
                               (set ok 0)
-                              (do (if (!= (blob-u16 b (+ (+ lig 4) (* (- k 1) 2)))
+                              (do (if (!= (fb-u16 b (+ (+ lig 4) (* (- k 1) 2)))
                                           (sh-glyph-at buf nxt))
                                     (set ok 0))
                                   (set p nxt)))))
@@ -1561,8 +1700,8 @@
   (comment "One glyph for another. Format 1 adds a number to the glyph id,")
   (comment "which is how a font says `the small capitals are two hundred and")
   (comment "six glyphs along`; format 2 lists them.")
-  (let [^I32 fmt (blob-u16 b st)
-        ^I32 cov (+ st (blob-u16 b (+ st 2)))
+  (let [^I32 fmt (fb-u16 b st)
+        ^I32 cov (+ st (fb-u16 b (+ st 2)))
         ^I32 g (sh-glyph-at buf at)
         ^I32 ci (sh-coverage b cov g)]
     (if (< ci 0)
@@ -1572,7 +1711,7 @@
         (let [^I32 delta (sh-s16 b (+ st 4))]
           (set made (- (+ g delta) (* 65536 (quot (+ g delta) 65536))))))
       (if (== fmt 2)
-        (set made (blob-u16 b (+ (+ st 6) (* ci 2)))))
+        (set made (fb-u16 b (+ (+ st 6) (* ci 2)))))
       (if (< made 0)
         (return 0))
       (cells-set buf (* at 12) made)))
@@ -1583,14 +1722,14 @@
   (comment "Which one it should pick is the feature's business -- HarfBuzz")
   (comment "takes the feature's VALUE as a one-based index -- and a feature")
   (comment "that is simply on has value 1, so the answer is the first.")
-  (let [^I32 cov (+ st (blob-u16 b (+ st 2)))
+  (let [^I32 cov (+ st (fb-u16 b (+ st 2)))
         ^I32 ci (sh-coverage b cov (sh-glyph-at buf at))]
     (if (< ci 0)
       (return 0))
-    (let [^I32 set-off (+ st (blob-u16 b (+ (+ st 6) (* ci 2))))]
+    (let [^I32 set-off (+ st (fb-u16 b (+ (+ st 6) (* ci 2))))]
       (if (< selection 1) (return 0))
-      (if (> selection (blob-u16 b set-off)) (return 0))
-      (cells-set buf (* at 12) (blob-u16 b (+ set-off (* selection 2))))))
+      (if (> selection (fb-u16 b set-off)) (return 0))
+      (cells-set buf (* at 12) (fb-u16 b (+ set-off (* selection 2))))))
   (return 1))
 
 (defn ^I32 sh-multiple-subst [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
@@ -1601,12 +1740,12 @@
   (comment "THE NEW GLYPHS SHARE THE OLD ONE'S CLUSTER, because they are")
   (comment "still the same character: `w` becoming two `v`s is one thing the")
   (comment "reader typed.")
-  (let [^I32 cov (+ st (blob-u16 b (+ st 2)))
+  (let [^I32 cov (+ st (fb-u16 b (+ st 2)))
         ^I32 ci (sh-coverage b cov (sh-glyph-at buf at))]
     (if (< ci 0)
       (return 0))
-    (let [^I32 seq-off (+ st (blob-u16 b (+ (+ st 6) (* ci 2))))
-          ^I32 count (blob-u16 b seq-off)
+    (let [^I32 seq-off (+ st (fb-u16 b (+ (+ st 6) (* ci 2))))
+          ^I32 count (fb-u16 b seq-off)
           ^I32 n (sh-buffer-len buf)
           ^I32 cl (sh-cluster-at buf at)
           ^I32 h (sh-hidden-at buf at)
@@ -1632,7 +1771,7 @@
               (set src (- src 1)))))
       (let [^:mut ^I32 fill 0]
         (while (< fill count)
-          (do (let [^I32 g (blob-u16 b (+ (+ seq-off 2) (* fill 2)))]
+          (do (let [^I32 g (fb-u16 b (+ (+ seq-off 2) (* fill 2)))]
                 (sh-set-row buf (+ at fill) g cl h 0 0 0)
                 (sh-set-attach buf (+ at fill) -1 0)
                 (sh-set-lig buf (+ at fill) 0 0)
@@ -1641,28 +1780,28 @@
               (set fill (+ fill 1)))))
       (return count))))
 
-(defn ^I32 sh-chain1 [^Blob b ^I32 tbl ^I32 st ^:mut ^Cells buf ^I32 at ^I32 selection]
+(defn ^I32 sh-chain1 [^Blob b ^I32 tbl ^I32 st ^:mut ^Cells buf ^I32 at ^I32 selection ^:mut ^Cells ops]
   (comment "ChainContext format 1: the rules are lists of GLYPHS rather than")
   (comment "coverage tables, grouped by the glyph they start at. Verbose, and")
   (comment "what a compiler emits when the rule mentions a handful of glyphs")
   (comment "rather than a class of them.")
   (let [^I32 n (sh-buffer-len buf)
-        ^I32 cov (+ st (blob-u16 b (+ st 2)))
+        ^I32 cov (+ st (fb-u16 b (+ st 2)))
         ^I32 ci (sh-coverage b cov (sh-glyph-at buf at))]
     (if (< ci 0)
       (return 0))
-    (let [^I32 set-off (+ st (blob-u16 b (+ (+ st 6) (* ci 2))))
-          ^I32 rules (blob-u16 b set-off)
+    (let [^I32 set-off (+ st (fb-u16 b (+ (+ st 6) (* ci 2))))
+          ^I32 rules (fb-u16 b set-off)
           ^:mut ^I32 r 0
           ^:mut ^I32 took 0]
       (while (< r rules)
         (do (if (== took 0)
-              (let [^I32 rule (+ set-off (blob-u16 b (+ (+ set-off 2) (* r 2))))
-                    ^I32 back (blob-u16 b rule)]
+              (let [^I32 rule (+ set-off (fb-u16 b (+ (+ set-off 2) (* r 2))))
+                    ^I32 back (fb-u16 b rule)]
                 (let [^I32 in-off (+ (+ rule 2) (* back 2))]
-                  (let [^I32 input (blob-u16 b in-off)]
+                  (let [^I32 input (fb-u16 b in-off)]
                     (let [^I32 ahead-off (+ (+ in-off 2) (* (- input 1) 2))]
-                      (let [^I32 ahead (blob-u16 b ahead-off)]
+                      (let [^I32 ahead (fb-u16 b ahead-off)]
                         (let [^I32 rec-off (+ (+ ahead-off 2) (* ahead 2))
                               ^:mut ^I32 ok 1
                               ^:mut ^I32 i 0]
@@ -1672,19 +1811,19 @@
                             (set ok 0))
                           (if (== ok 1)
                             (do (while (< i back)
-                                  (do (if (!= (blob-u16 b (+ (+ rule 2) (* i 2)))
+                                  (do (if (!= (fb-u16 b (+ (+ rule 2) (* i 2)))
                                               (sh-glyph-at buf (- (- at 1) i)))
                                         (set ok 0))
                                       (set i (+ i 1))))
                                 (set i 1)
                                 (while (< i input)
-                                  (do (if (!= (blob-u16 b (+ (+ in-off 2) (* (- i 1) 2)))
+                                  (do (if (!= (fb-u16 b (+ (+ in-off 2) (* (- i 1) 2)))
                                               (sh-glyph-at buf (+ at i)))
                                         (set ok 0))
                                       (set i (+ i 1))))
                                 (set i 0)
                                 (while (< i ahead)
-                                  (do (if (!= (blob-u16 b (+ (+ ahead-off 2) (* i 2)))
+                                  (do (if (!= (fb-u16 b (+ (+ ahead-off 2) (* i 2)))
                                               (sh-glyph-at buf (+ (+ at input) i)))
                                         (set ok 0))
                                       (set i (+ i 1))))))
@@ -1692,33 +1831,34 @@
                             (do (sh-mark-unsafe buf (- at back)
                                                 (+ (+ at input) ahead))
                                 (let [^I32 before (sh-buffer-len buf)]
-                                  (let [^I32 recs (blob-u16 b rec-off)
+                                  (let [^I32 recs (fb-u16 b rec-off)
                                         ^:mut ^I32 q 0]
                                     (while (< q recs)
                                       (do (let [^I32 rec (+ (+ rec-off 2) (* q 4))
-                                                ^I32 seq (blob-u16 b rec)
-                                                ^I32 which (blob-u16 b (+ rec 2))]
-                                            (sh-apply-at b tbl which buf (+ at seq) selection))
+                                                ^I32 seq (fb-u16 b rec)
+                                                ^I32 which (fb-u16 b (+ rec 2))]
+                                            (if (== (sh-nest-enter ops) 1)
+ (do (sh-apply-at b tbl which buf (+ at seq) selection ops) (sh-nest-leave ops))))
                                           (set q (+ q 1)))))
                                   (set took (+ input (- (sh-buffer-len buf)
                                                         before)))))))))))))
             (set r (+ r 1))))
       (return took))))
 
-(defn ^I32 sh-context3 [^Blob b ^I32 tbl ^I32 st ^:mut ^Cells buf ^I32 at ^I32 selection]
+(defn ^I32 sh-context3 [^Blob b ^I32 tbl ^I32 st ^:mut ^Cells buf ^I32 at ^I32 selection ^:mut ^Cells ops]
   (comment "PLAIN context, format 3 -- chaining without the backtrack and the")
   (comment "lookahead. It is what chaining replaced, no compiler emits it any")
   (comment "more, and a reader that handles only the chaining kind works")
   (comment "until it meets a font from before 1998.")
   (let [^I32 n (sh-buffer-len buf)
-        ^I32 input (blob-u16 b (+ st 2))
-        ^I32 recs (blob-u16 b (+ st 4))]
+        ^I32 input (fb-u16 b (+ st 2))
+        ^I32 recs (fb-u16 b (+ st 4))]
     (if (> (+ at input) n)
       (return 0))
     (let [^:mut ^I32 i 0
           ^:mut ^I32 ok 1]
       (while (< i input)
-        (do (let [^I32 cov (+ st (blob-u16 b (+ (+ st 6) (* i 2))))]
+        (do (let [^I32 cov (+ st (fb-u16 b (+ (+ st 6) (* i 2))))]
               (if (< (sh-coverage b cov (sh-glyph-at buf (+ at i))) 0)
                 (set ok 0)))
             (set i (+ i 1))))
@@ -1730,25 +1870,26 @@
               ^:mut ^I32 r 0]
           (while (< r recs)
             (do (let [^I32 rec (+ rec-off (* r 4))
-                      ^I32 seq (blob-u16 b rec)
-                      ^I32 which (blob-u16 b (+ rec 2))]
-                  (sh-apply-at b tbl which buf (+ at seq) selection))
+                      ^I32 seq (fb-u16 b rec)
+                      ^I32 which (fb-u16 b (+ rec 2))]
+                  (if (== (sh-nest-enter ops) 1)
+ (do (sh-apply-at b tbl which buf (+ at seq) selection ops) (sh-nest-leave ops))))
                 (set r (+ r 1)))))
         (return (+ input (- (sh-buffer-len buf) before)))))))
 
-(defn ^I32 sh-chain3 [^Blob b ^I32 tbl ^I32 st ^:mut ^Cells buf ^I32 at ^I32 selection]
+(defn ^I32 sh-chain3 [^Blob b ^I32 tbl ^I32 st ^:mut ^Cells buf ^I32 at ^I32 selection ^:mut ^Cells ops]
   (comment "ChainContextSubst, type 6 format 3: three lists of coverage")
   (comment "tables -- what must precede, what is matched, what must follow --")
   (comment "and then a list of OTHER LOOKUPS to run at named positions inside")
   (comment "the match. The nesting is why this file declares a function")
   (comment "before defining it.")
   (let [^I32 n (sh-buffer-len buf)
-        ^I32 back (blob-u16 b (+ st 2))
+        ^I32 back (fb-u16 b (+ st 2))
         ^I32 in-off (+ (+ st 4) (* back 2))]
-    (let [^I32 input (blob-u16 b in-off)
-          ^I32 ahead-off (+ (+ in-off 2) (* (blob-u16 b in-off) 2))]
-      (let [^I32 ahead (blob-u16 b ahead-off)
-            ^I32 rec-off (+ (+ ahead-off 2) (* (blob-u16 b ahead-off) 2))]
+    (let [^I32 input (fb-u16 b in-off)
+          ^I32 ahead-off (+ (+ in-off 2) (* (fb-u16 b in-off) 2))]
+      (let [^I32 ahead (fb-u16 b ahead-off)
+            ^I32 rec-off (+ (+ ahead-off 2) (* (fb-u16 b ahead-off) 2))]
         ;; the three windows have to fit inside the buffer
         (if (< (- at back) 0)
           (return 0))
@@ -1758,19 +1899,19 @@
               ^:mut ^I32 ok 1]
           ;; backtrack runs BACKWARDS from the character before `at`
           (while (< i back)
-            (do (let [^I32 cov (+ st (blob-u16 b (+ (+ st 4) (* i 2))))]
+            (do (let [^I32 cov (+ st (fb-u16 b (+ (+ st 4) (* i 2))))]
                   (if (< (sh-coverage b cov (sh-glyph-at buf (- (- at 1) i))) 0)
                     (set ok 0)))
                 (set i (+ i 1))))
           (set i 0)
           (while (< i input)
-            (do (let [^I32 cov (+ st (blob-u16 b (+ (+ in-off 2) (* i 2))))]
+            (do (let [^I32 cov (+ st (fb-u16 b (+ (+ in-off 2) (* i 2))))]
                   (if (< (sh-coverage b cov (sh-glyph-at buf (+ at i))) 0)
                     (set ok 0)))
                 (set i (+ i 1))))
           (set i 0)
           (while (< i ahead)
-            (do (let [^I32 cov (+ st (blob-u16 b (+ (+ ahead-off 2) (* i 2))))]
+            (do (let [^I32 cov (+ st (fb-u16 b (+ (+ ahead-off 2) (* i 2))))]
                   (if (< (sh-coverage b cov (sh-glyph-at buf (+ (+ at input) i))) 0)
                     (set ok 0)))
                 (set i (+ i 1))))
@@ -1778,17 +1919,18 @@
             (return 0))
           (sh-mark-unsafe buf (- at back) (+ (+ at input) ahead))
           (let [^I32 before (sh-buffer-len buf)]
-            (let [^I32 recs (blob-u16 b rec-off)
+            (let [^I32 recs (fb-u16 b rec-off)
                   ^:mut ^I32 r 0]
               (while (< r recs)
                 (do (let [^I32 rec (+ (+ rec-off 2) (* r 4))
-                          ^I32 seq (blob-u16 b rec)
-                          ^I32 which (blob-u16 b (+ rec 2))]
-                      (sh-apply-at b tbl which buf (+ at seq) selection))
+                          ^I32 seq (fb-u16 b rec)
+                          ^I32 which (fb-u16 b (+ rec 2))]
+                      (if (== (sh-nest-enter ops) 1)
+ (do (sh-apply-at b tbl which buf (+ at seq) selection ops) (sh-nest-leave ops))))
                     (set r (+ r 1)))))
             (return (+ input (- (sh-buffer-len buf) before)))))))))
 
-(defn ^I32 sh-apply-at [^Blob b ^I32 tbl ^I32 idx ^:mut ^Cells buf ^I32 at ^I32 selection]
+(defn ^I32 sh-apply-at [^Blob b ^I32 tbl ^I32 idx ^:mut ^Cells buf ^I32 at ^I32 selection ^:mut ^Cells ops]
   (comment "One lookup at one position. Answers how many glyphs of the buffer")
   (comment "it consumed, or 0 if it did not apply -- and the caller advances")
   (comment "by at least one either way.")
@@ -1796,17 +1938,23 @@
   (comment "TYPE 7 IS NOT A LOOKUP, it is an indirection: a subtable too far")
   (comment "into the table for a 16-bit offset is wrapped in an Extension")
   (comment "whose only content is the real type and a 32-bit offset.")
+  (comment "A NESTED RECORD MAY NAME A POSITION PAST THE BUFFER (D1202): its")
+  (comment "sequence index is the font's, and a fuzzed one read a glyph that")
+  (comment "was not there. Nothing is applied where there is no glyph.")
+  (if (< at 0) (return 0))
+  (if (>= at (sh-buffer-len buf)) (return 0))
   (let [^I32 lk (sh-lookup-at b tbl idx)
-        ^I32 flags (blob-u16 b (+ lk 2))
-        ^I32 subs (blob-u16 b (+ lk 4))
+        ^I32 flags (fb-u16 b (+ lk 2))
+        ^I32 subs (fb-u16 b (+ lk 4))
         ^:mut ^I32 j 0
         ^:mut ^I32 took 0]
     (while (< j subs)
-      (do (if (== took 0)
-            (let [^:mut ^I32 ty (blob-u16 b lk)
-                  ^:mut ^I32 st (+ lk (blob-u16 b (+ (+ lk 6) (* j 2))))]
+      (do (if (== (sh-visit ops) 0) (do (set took -1) (set j subs)))
+          (if (== took 0)
+            (let [^:mut ^I32 ty (fb-u16 b lk)
+                  ^:mut ^I32 st (+ lk (fb-u16 b (+ (+ lk 6) (* j 2))))]
               (if (== ty 7)
-                (do (set ty (blob-u16 b (+ st 2)))
+                (do (set ty (fb-u16 b (+ st 2)))
                     (set st (+ st (sh-u32 b (+ st 4))))))
               (if (== ty 1)
                 (set took (sh-single-subst b st buf at)))
@@ -1817,14 +1965,15 @@
               (if (== ty 4)
                 (set took (sh-ligature b flags st buf at)))
               (if (== ty 5)
-                (if (== (blob-u16 b st) 3)
-                  (set took (sh-context3 b tbl st buf at selection))))
+                (if (== (fb-u16 b st) 3)
+                  (set took (sh-context3 b tbl st buf at selection ops))))
               (if (== ty 6)
-                (do (if (== (blob-u16 b st) 1)
-                      (set took (sh-chain1 b tbl st buf at selection)))
-                    (if (== (blob-u16 b st) 3)
-                      (set took (sh-chain3 b tbl st buf at selection)))))))
+                (do (if (== (fb-u16 b st) 1)
+                      (set took (sh-chain1 b tbl st buf at selection ops)))
+                    (if (== (fb-u16 b st) 3)
+                      (set took (sh-chain3 b tbl st buf at selection ops)))))))
           (set j (+ j 1))))
+    (if (< took 0) (return 0))
     (return took)))
 
 (defn ^:pub ^I32 sh-apply [^Blob b ^I32 tbl ^Cells plan ^:mut ^Cells buf]
@@ -1834,20 +1983,23 @@
   (comment "substitutes may make the buffer shorter, and the next lookup must")
   (comment "see the result of the last one over the WHOLE run rather than")
   (comment "over the tail of it.")
-  (let [^I32 n (sh-plan-len plan)
+  (let [^Cells ops (new-cells)
+        ^I32 n (sh-plan-len plan)
         ^:mut ^I32 i 0]
+    (sh-visits-start ops (sh-buffer-len buf))
     (while (< i n)
       (do (let [^I32 idx (sh-plan-lookup plan i)
                 ^I32 mask (sh-plan-mask plan i)
                 ^I32 lk (sh-lookup-at b tbl idx)]
             ;; THE REVERSE ONE IS NOT RUN HERE. It walks the buffer backwards
             ;; and `sh-reverse-subst` does it in its own pass.
-            (if (!= (blob-u16 b lk) 8)
+            (if (!= (fb-u16 b lk) 8)
               (let [^:mut ^I32 at 0]
                 (while (< at (sh-buffer-len buf))
                   (do (let [^:mut ^I32 took 0]
                         (if (== (sh-mask-match mask (sh-mask-at buf at)) 1)
-                          (set took (sh-apply-at b tbl idx buf at (sh-feature-selection mask))))
+                          (do (sh-nest-start ops)
+                              (set took (sh-apply-at b tbl idx buf at (sh-feature-selection mask) ops))))
                         (if (> took 0)
                           (set at (+ at took))
                           (set at (+ at 1)))))))))
@@ -1917,9 +2069,9 @@
   (return (sh-s16 b (+ a 4))))
 
 (defn ^I32 sh-single-pos [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
-  (let [^I32 fmt (blob-u16 b st)
-        ^I32 cov (+ st (blob-u16 b (+ st 2)))
-        ^I32 vf (blob-u16 b (+ st 4))
+  (let [^I32 fmt (fb-u16 b st)
+        ^I32 cov (+ st (fb-u16 b (+ st 2)))
+        ^I32 vf (fb-u16 b (+ st 4))
         ^I32 ci (sh-coverage b cov (sh-glyph-at buf at))]
     (if (< ci 0)
       (return 0))
@@ -1936,10 +2088,10 @@
   (comment "THE NEXT ONE THE LOOKUP CAN SEE, not the next one in the buffer:")
   (comment "a kerning lookup that ignores marks kerns `A` against `V` through")
   (comment "an accent between them.")
-  (let [^I32 fmt (blob-u16 b st)
-        ^I32 cov (+ st (blob-u16 b (+ st 2)))
-        ^I32 vf1 (blob-u16 b (+ st 4))
-        ^I32 vf2 (blob-u16 b (+ st 6))
+  (let [^I32 fmt (fb-u16 b st)
+        ^I32 cov (+ st (fb-u16 b (+ st 2)))
+        ^I32 vf1 (fb-u16 b (+ st 4))
+        ^I32 vf2 (fb-u16 b (+ st 6))
         ^I32 ci (sh-coverage b cov (sh-glyph-at buf at))
         ^I32 second (sh-next-unskipped b buf flags at)]
     (if (< ci 0)
@@ -1950,14 +2102,14 @@
           ^I32 w1 (sh-value-size vf1)
           ^I32 w2 (sh-value-size vf2)]
       (if (== fmt 1)
-        (let [^I32 set-off (+ st (blob-u16 b (+ (+ st 10) (* ci 2))))
-              ^I32 n (blob-u16 b set-off)
+        (let [^I32 set-off (+ st (fb-u16 b (+ (+ st 10) (* ci 2))))
+              ^I32 n (fb-u16 b set-off)
               ^:mut ^I32 i 0
               ^:mut ^I32 took 0]
           (while (< i n)
             (do (if (== took 0)
                   (let [^I32 rec (+ (+ set-off 2) (* i (+ (+ 2 w1) w2)))]
-                    (if (== (blob-u16 b rec) g2)
+                    (if (== (fb-u16 b rec) g2)
                       (do (sh-apply-value b (+ rec 2) vf1 buf at)
                           (sh-apply-value b (+ (+ rec 2) w1) vf2 buf second)
                           (sh-mark-unsafe buf at (+ second 1))
@@ -1969,9 +2121,9 @@
                 (return (- second at))))
           (return 0)))
       (if (== fmt 2)
-        (let [^I32 cd1 (+ st (blob-u16 b (+ st 8)))
-              ^I32 cd2 (+ st (blob-u16 b (+ st 10)))
-              ^I32 n2 (blob-u16 b (+ st 14))
+        (let [^I32 cd1 (+ st (fb-u16 b (+ st 8)))
+              ^I32 cd2 (+ st (fb-u16 b (+ st 10)))
+              ^I32 n2 (fb-u16 b (+ st 14))
               ^I32 c1 (sh-class-of b cd1 (sh-glyph-at buf at))
               ^I32 c2 (sh-class-of b cd2 g2)]
           (let [^I32 rec (+ (+ st 16) (* (+ (* c1 n2) c2) (+ w1 w2)))]
@@ -1983,7 +2135,7 @@
           (return (- second at))))))
   (return 0))
 
-(defn ^I32 sh-mark-base [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
+(defn ^I32 sh-mark-base [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at ^:mut ^Cells ops]
   (comment "MarkBasePos: a mark is drawn where the base says, not where the")
   (comment "pen is. The base carries an anchor per mark class and the mark")
   (comment "carries one of its own, and the mark's offset is the difference.")
@@ -1992,24 +2144,24 @@
   (comment "flags say -- HarfBuzz looks back with `IgnoreMarks` and does not")
   (comment "check GDEF's class, because a font that marks its bases wrongly")
   (comment "is commoner than a font that means something else by it.")
-  (let [^I32 mcov (+ st (blob-u16 b (+ st 2)))
-        ^I32 bcov (+ st (blob-u16 b (+ st 4)))
-        ^I32 classes (blob-u16 b (+ st 6))
-        ^I32 marray (+ st (blob-u16 b (+ st 8)))
-        ^I32 barray (+ st (blob-u16 b (+ st 10)))
+  (let [^I32 mcov (+ st (fb-u16 b (+ st 2)))
+        ^I32 bcov (+ st (fb-u16 b (+ st 4)))
+        ^I32 classes (fb-u16 b (+ st 6))
+        ^I32 marray (+ st (fb-u16 b (+ st 8)))
+        ^I32 barray (+ st (fb-u16 b (+ st 10)))
         ^I32 mi (sh-coverage b mcov (sh-glyph-at buf at))]
     (if (< mi 0)
       (return 0))
-    (let [^I32 base (sh-prev-unskipped b buf 8 at)]
+    (let [^I32 base (sh-prev-base b buf at ops)]
       (if (< base 0)
         (return 0))
       (let [^I32 bi (sh-coverage b bcov (sh-glyph-at buf base))]
         (if (< bi 0)
           (return 0))
         (let [^I32 rec (+ (+ marray 2) (* mi 4))
-              ^I32 cls (blob-u16 b rec)
-              ^I32 manchor (+ marray (blob-u16 b (+ rec 2)))
-              ^I32 boff (blob-u16 b (+ (+ (+ barray 2) (* bi (* classes 2)))
+              ^I32 cls (fb-u16 b rec)
+              ^I32 manchor (+ marray (fb-u16 b (+ rec 2)))
+              ^I32 boff (fb-u16 b (+ (+ (+ barray 2) (* bi (* classes 2)))
                                        (* cls 2)))]
           (if (== boff 0)
             (return 0))
@@ -2030,11 +2182,11 @@
   (comment "attaches to is the previous one the lookup can see, and it has to")
   (comment "BE a mark -- otherwise a lookup meant to stack two accents would")
   (comment "put the second one on the letter.")
-  (let [^I32 m1cov (+ st (blob-u16 b (+ st 2)))
-        ^I32 m2cov (+ st (blob-u16 b (+ st 4)))
-        ^I32 classes (blob-u16 b (+ st 6))
-        ^I32 m1array (+ st (blob-u16 b (+ st 8)))
-        ^I32 m2array (+ st (blob-u16 b (+ st 10)))
+  (let [^I32 m1cov (+ st (fb-u16 b (+ st 2)))
+        ^I32 m2cov (+ st (fb-u16 b (+ st 4)))
+        ^I32 classes (fb-u16 b (+ st 6))
+        ^I32 m1array (+ st (fb-u16 b (+ st 8)))
+        ^I32 m2array (+ st (fb-u16 b (+ st 10)))
         ^I32 mi (sh-coverage b m1cov (sh-glyph-at buf at))]
     (if (< mi 0)
       (return 0))
@@ -2047,9 +2199,9 @@
         (if (< bi 0)
           (return 0))
         (let [^I32 rec (+ (+ m1array 2) (* mi 4))
-              ^I32 cls (blob-u16 b rec)
-              ^I32 manchor (+ m1array (blob-u16 b (+ rec 2)))
-              ^I32 boff (blob-u16 b (+ (+ (+ m2array 2) (* bi (* classes 2)))
+              ^I32 cls (fb-u16 b rec)
+              ^I32 manchor (+ m1array (fb-u16 b (+ rec 2)))
+              ^I32 boff (fb-u16 b (+ (+ (+ m2array 2) (* bi (* classes 2)))
                                        (* cls 2)))]
           (if (== boff 0)
             (return 0))
@@ -2074,11 +2226,11 @@
   (comment "")
   (comment "The y-attachment is recorded rather than applied, because the")
   (comment "glyph it hangs from may itself move later.")
-  (let [^I32 cov (+ st (blob-u16 b (+ st 2)))
+  (let [^I32 cov (+ st (fb-u16 b (+ st 2)))
         ^I32 ci (sh-coverage b cov (sh-glyph-at buf at))]
     (if (< ci 0)
       (return 0))
-    (let [^I32 exit-off (blob-u16 b (+ (+ (+ st 6) (* ci 4)) 2))]
+    (let [^I32 exit-off (fb-u16 b (+ (+ (+ st 6) (* ci 4)) 2))]
       (if (== exit-off 0)
         (return 0))
       (let [^I32 j (sh-next-unskipped b buf flags at)]
@@ -2087,7 +2239,7 @@
         (let [^I32 cj (sh-coverage b cov (sh-glyph-at buf j))]
           (if (< cj 0)
             (return 0))
-          (let [^I32 entry-off (blob-u16 b (+ (+ st 6) (* cj 4)))]
+          (let [^I32 entry-off (fb-u16 b (+ (+ st 6) (* cj 4)))]
             (if (== entry-off 0)
               (return 0))
             (let [^I32 exit (+ st exit-off)
@@ -2137,7 +2289,7 @@
                 (sh-mark-unsafe buf at (+ j 1)))))))
       (return 1))))
 
-(defn ^I32 sh-mark-lig [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
+(defn ^I32 sh-mark-lig [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at ^:mut ^Cells ops]
   (comment "MarkLigPos: a mark on a LIGATURE has to know which component of")
   (comment "it to sit over, and the ligature carries one anchor per component")
   (comment "per mark class.")
@@ -2147,25 +2299,25 @@
   (comment "number of the component it fell after; a mark that merely follows")
   (comment "the ligature belongs over the LAST component, which is what a")
   (comment "reader expects of an accent typed after `fi`.")
-  (let [^I32 mcov (+ st (blob-u16 b (+ st 2)))
-        ^I32 lcov (+ st (blob-u16 b (+ st 4)))
-        ^I32 classes (blob-u16 b (+ st 6))
-        ^I32 marray (+ st (blob-u16 b (+ st 8)))
-        ^I32 larray (+ st (blob-u16 b (+ st 10)))
+  (let [^I32 mcov (+ st (fb-u16 b (+ st 2)))
+        ^I32 lcov (+ st (fb-u16 b (+ st 4)))
+        ^I32 classes (fb-u16 b (+ st 6))
+        ^I32 marray (+ st (fb-u16 b (+ st 8)))
+        ^I32 larray (+ st (fb-u16 b (+ st 10)))
         ^I32 mi (sh-coverage b mcov (sh-glyph-at buf at))]
     (if (< mi 0)
       (return 0))
-    (let [^I32 lig (sh-prev-unskipped b buf 8 at)]
+    (let [^I32 lig (sh-prev-base b buf at ops)]
       (if (< lig 0)
         (return 0))
       (let [^I32 li (sh-coverage b lcov (sh-glyph-at buf lig))]
         (if (< li 0)
           (return 0))
-        (let [^I32 attach (+ larray (blob-u16 b (+ (+ larray 2) (* li 2))))
+        (let [^I32 attach (+ larray (fb-u16 b (+ (+ larray 2) (* li 2))))
               ^I32 rec (+ (+ marray 2) (* mi 4))]
-          (let [^I32 comps (blob-u16 b attach)
-                ^I32 cls (blob-u16 b rec)
-                ^I32 manchor (+ marray (blob-u16 b (+ rec 2)))
+          (let [^I32 comps (fb-u16 b attach)
+                ^I32 cls (fb-u16 b rec)
+                ^I32 manchor (+ marray (fb-u16 b (+ rec 2)))
                 ^I32 lid (sh-lig-id buf lig)
                 ^I32 mid (sh-lig-id buf at)
                 ^I32 mcomp (sh-lig-comp buf at)
@@ -2177,7 +2329,7 @@
                   (do (set which (- mcomp 1))
                       (if (>= which comps)
                         (set which (- comps 1)))))))
-            (let [^I32 boff (blob-u16 b (+ (+ (+ attach 2)
+            (let [^I32 boff (fb-u16 b (+ (+ (+ attach 2)
                                               (* which (* classes 2)))
                                            (* cls 2)))]
               (if (== boff 0)
@@ -2195,17 +2347,17 @@
               (return 1))))))))
 
 (defn ^I32 sh-pos-context3 [^Blob b ^I32 tbl ^I32 st ^:mut ^Cells buf ^I32 at
-                            ^I32 rtl]
+                            ^I32 rtl ^:mut ^Cells ops]
   (comment "Plain contextual POSITIONING, the type nothing emits any more.")
   (let [^I32 n (sh-buffer-len buf)
-        ^I32 input (blob-u16 b (+ st 2))
-        ^I32 recs (blob-u16 b (+ st 4))]
+        ^I32 input (fb-u16 b (+ st 2))
+        ^I32 recs (fb-u16 b (+ st 4))]
     (if (> (+ at input) n)
       (return 0))
     (let [^:mut ^I32 i 0
           ^:mut ^I32 ok 1]
       (while (< i input)
-        (do (let [^I32 cov (+ st (blob-u16 b (+ (+ st 6) (* i 2))))]
+        (do (let [^I32 cov (+ st (fb-u16 b (+ (+ st 6) (* i 2))))]
               (if (< (sh-coverage b cov (sh-glyph-at buf (+ at i))) 0)
                 (set ok 0)))
             (set i (+ i 1))))
@@ -2215,35 +2367,36 @@
             ^:mut ^I32 r 0]
         (while (< r recs)
           (do (let [^I32 rec (+ rec-off (* r 4))
-                    ^I32 seq (blob-u16 b rec)
-                    ^I32 which (blob-u16 b (+ rec 2))]
-                (sh-pos-at b tbl which buf (+ at seq) rtl))
+                    ^I32 seq (fb-u16 b rec)
+                    ^I32 which (fb-u16 b (+ rec 2))]
+                (if (== (sh-nest-enter ops) 1)
+ (do (sh-pos-at b tbl which buf (+ at seq) rtl ops) (sh-nest-leave ops))))
               (set r (+ r 1)))))
       (sh-mark-unsafe buf at (+ at input))
       (return input))))
 
 (defn ^I32 sh-pos-chain1 [^Blob b ^I32 tbl ^I32 st ^:mut ^Cells buf ^I32 at
-                          ^I32 rtl]
+                          ^I32 rtl ^:mut ^Cells ops]
   (comment "Chaining contextual positioning with the rules spelled out as")
   (comment "glyph lists -- the shape a compiler emits when the rule names a")
   (comment "handful of glyphs rather than a class of them.")
   (let [^I32 n (sh-buffer-len buf)
-        ^I32 cov (+ st (blob-u16 b (+ st 2)))
+        ^I32 cov (+ st (fb-u16 b (+ st 2)))
         ^I32 ci (sh-coverage b cov (sh-glyph-at buf at))]
     (if (< ci 0)
       (return 0))
-    (let [^I32 set-off (+ st (blob-u16 b (+ (+ st 6) (* ci 2))))
-          ^I32 rules (blob-u16 b set-off)
+    (let [^I32 set-off (+ st (fb-u16 b (+ (+ st 6) (* ci 2))))
+          ^I32 rules (fb-u16 b set-off)
           ^:mut ^I32 r 0
           ^:mut ^I32 took 0]
       (while (< r rules)
         (do (if (== took 0)
-              (let [^I32 rule (+ set-off (blob-u16 b (+ (+ set-off 2) (* r 2))))
-                    ^I32 back (blob-u16 b rule)]
+              (let [^I32 rule (+ set-off (fb-u16 b (+ (+ set-off 2) (* r 2))))
+                    ^I32 back (fb-u16 b rule)]
                 (let [^I32 in-off (+ (+ rule 2) (* back 2))]
-                  (let [^I32 input (blob-u16 b in-off)]
+                  (let [^I32 input (fb-u16 b in-off)]
                     (let [^I32 ahead-off (+ (+ in-off 2) (* (- input 1) 2))]
-                      (let [^I32 ahead (blob-u16 b ahead-off)]
+                      (let [^I32 ahead (fb-u16 b ahead-off)]
                         (let [^I32 rec-off (+ (+ ahead-off 2) (* ahead 2))
                               ^:mut ^I32 ok 1
                               ^:mut ^I32 i 0]
@@ -2253,48 +2406,49 @@
                             (set ok 0))
                           (if (== ok 1)
                             (do (while (< i back)
-                                  (do (if (!= (blob-u16 b (+ (+ rule 2) (* i 2)))
+                                  (do (if (!= (fb-u16 b (+ (+ rule 2) (* i 2)))
                                               (sh-glyph-at buf (- (- at 1) i)))
                                         (set ok 0))
                                       (set i (+ i 1))))
                                 (set i 1)
                                 (while (< i input)
-                                  (do (if (!= (blob-u16 b (+ (+ in-off 2) (* (- i 1) 2)))
+                                  (do (if (!= (fb-u16 b (+ (+ in-off 2) (* (- i 1) 2)))
                                               (sh-glyph-at buf (+ at i)))
                                         (set ok 0))
                                       (set i (+ i 1))))
                                 (set i 0)
                                 (while (< i ahead)
-                                  (do (if (!= (blob-u16 b (+ (+ ahead-off 2) (* i 2)))
+                                  (do (if (!= (fb-u16 b (+ (+ ahead-off 2) (* i 2)))
                                               (sh-glyph-at buf (+ (+ at input) i)))
                                         (set ok 0))
                                       (set i (+ i 1))))))
                           (if (== ok 1)
                             (do (sh-mark-unsafe buf (- at back)
                                                 (+ (+ at input) ahead))
-                                (let [^I32 recs (blob-u16 b rec-off)
+                                (let [^I32 recs (fb-u16 b rec-off)
                                       ^:mut ^I32 q 0]
                                   (while (< q recs)
                                     (do (let [^I32 rec (+ (+ rec-off 2) (* q 4))
-                                              ^I32 seq (blob-u16 b rec)
-                                              ^I32 which (blob-u16 b (+ rec 2))]
-                                          (sh-pos-at b tbl which buf (+ at seq) rtl))
+                                              ^I32 seq (fb-u16 b rec)
+                                              ^I32 which (fb-u16 b (+ rec 2))]
+                                          (if (== (sh-nest-enter ops) 1)
+ (do (sh-pos-at b tbl which buf (+ at seq) rtl ops) (sh-nest-leave ops))))
                                         (set q (+ q 1)))))
                                 (set took input))))))))))
             (set r (+ r 1))))
       (return took))))
 
 (defn ^I32 sh-chain-pos [^Blob b ^I32 tbl ^I32 flags ^I32 st ^:mut ^Cells buf
-                         ^I32 at ^I32 rtl]
+                         ^I32 at ^I32 rtl ^:mut ^Cells ops]
   (comment "ChainContextPos format 3 -- the same three windows as the")
   (comment "substitution one, running position lookups instead.")
   (let [^I32 n (sh-buffer-len buf)
-        ^I32 back (blob-u16 b (+ st 2))
+        ^I32 back (fb-u16 b (+ st 2))
         ^I32 in-off (+ (+ st 4) (* back 2))]
-    (let [^I32 input (blob-u16 b in-off)
-          ^I32 ahead-off (+ (+ in-off 2) (* (blob-u16 b in-off) 2))]
-      (let [^I32 ahead (blob-u16 b ahead-off)
-            ^I32 rec-off (+ (+ ahead-off 2) (* (blob-u16 b ahead-off) 2))]
+    (let [^I32 input (fb-u16 b in-off)
+          ^I32 ahead-off (+ (+ in-off 2) (* (fb-u16 b in-off) 2))]
+      (let [^I32 ahead (fb-u16 b ahead-off)
+            ^I32 rec-off (+ (+ ahead-off 2) (* (fb-u16 b ahead-off) 2))]
         (if (< (- at back) 0)
           (return 0))
         (if (> (+ (+ at input) ahead) n)
@@ -2302,49 +2456,56 @@
         (let [^:mut ^I32 i 0
               ^:mut ^I32 ok 1]
           (while (< i back)
-            (do (let [^I32 cov (+ st (blob-u16 b (+ (+ st 4) (* i 2))))]
+            (do (let [^I32 cov (+ st (fb-u16 b (+ (+ st 4) (* i 2))))]
                   (if (< (sh-coverage b cov (sh-glyph-at buf (- (- at 1) i))) 0)
                     (set ok 0)))
                 (set i (+ i 1))))
           (set i 0)
           (while (< i input)
-            (do (let [^I32 cov (+ st (blob-u16 b (+ (+ in-off 2) (* i 2))))]
+            (do (let [^I32 cov (+ st (fb-u16 b (+ (+ in-off 2) (* i 2))))]
                   (if (< (sh-coverage b cov (sh-glyph-at buf (+ at i))) 0)
                     (set ok 0)))
                 (set i (+ i 1))))
           (set i 0)
           (while (< i ahead)
-            (do (let [^I32 cov (+ st (blob-u16 b (+ (+ ahead-off 2) (* i 2))))]
+            (do (let [^I32 cov (+ st (fb-u16 b (+ (+ ahead-off 2) (* i 2))))]
                   (if (< (sh-coverage b cov (sh-glyph-at buf (+ (+ at input) i))) 0)
                     (set ok 0)))
                 (set i (+ i 1))))
           (if (== ok 0)
             (return 0))
           (sh-mark-unsafe buf (- at back) (+ (+ at input) ahead))
-          (let [^I32 recs (blob-u16 b rec-off)
+          (let [^I32 recs (fb-u16 b rec-off)
                 ^:mut ^I32 r 0]
             (while (< r recs)
               (do (let [^I32 rec (+ (+ rec-off 2) (* r 4))
-                        ^I32 seq (blob-u16 b rec)
-                        ^I32 which (blob-u16 b (+ rec 2))]
-                    (sh-pos-at b tbl which buf (+ at seq) rtl))
+                        ^I32 seq (fb-u16 b rec)
+                        ^I32 which (fb-u16 b (+ rec 2))]
+                    (if (== (sh-nest-enter ops) 1)
+ (do (sh-pos-at b tbl which buf (+ at seq) rtl ops) (sh-nest-leave ops))))
                   (set r (+ r 1)))))
           (return input))))))
 
 (defn ^I32 sh-pos-at [^Blob b ^I32 tbl ^I32 idx ^:mut ^Cells buf ^I32 at
-                      ^I32 rtl]
+                      ^I32 rtl ^:mut ^Cells ops]
   (comment "One positioning lookup at one position.")
+  (comment "A NESTED RECORD MAY NAME A POSITION PAST THE BUFFER (D1202): its")
+  (comment "sequence index is the font's, and a fuzzed one read a glyph that")
+  (comment "was not there. Nothing is applied where there is no glyph.")
+  (if (< at 0) (return 0))
+  (if (>= at (sh-buffer-len buf)) (return 0))
   (let [^I32 lk (sh-lookup-at b tbl idx)
-        ^I32 flags (blob-u16 b (+ lk 2))
-        ^I32 subs (blob-u16 b (+ lk 4))
+        ^I32 flags (fb-u16 b (+ lk 2))
+        ^I32 subs (fb-u16 b (+ lk 4))
         ^:mut ^I32 j 0
         ^:mut ^I32 took 0]
     (while (< j subs)
-      (do (if (== took 0)
-            (let [^:mut ^I32 ty (blob-u16 b lk)
-                  ^:mut ^I32 st (+ lk (blob-u16 b (+ (+ lk 6) (* j 2))))]
+      (do (if (== (sh-visit ops) 0) (do (set took -1) (set j subs)))
+          (if (== took 0)
+            (let [^:mut ^I32 ty (fb-u16 b lk)
+                  ^:mut ^I32 st (+ lk (fb-u16 b (+ (+ lk 6) (* j 2))))]
               (if (== ty 9)
-                (do (set ty (blob-u16 b (+ st 2)))
+                (do (set ty (fb-u16 b (+ st 2)))
                     (set st (+ st (sh-u32 b (+ st 4))))))
               (if (== ty 1)
                 (set took (sh-single-pos b st buf at)))
@@ -2353,20 +2514,21 @@
               (if (== ty 3)
                 (set took (sh-cursive b flags st buf at rtl)))
               (if (== ty 4)
-                (set took (sh-mark-base b st buf at)))
+                (set took (sh-mark-base b st buf at ops)))
               (if (== ty 5)
-                (set took (sh-mark-lig b st buf at)))
+                (set took (sh-mark-lig b st buf at ops)))
               (if (== ty 6)
                 (set took (sh-mark-mark b flags st buf at)))
               (if (== ty 7)
-                (if (== (blob-u16 b st) 3)
-                  (set took (sh-pos-context3 b tbl st buf at rtl))))
+                (if (== (fb-u16 b st) 3)
+                  (set took (sh-pos-context3 b tbl st buf at rtl ops))))
               (if (== ty 8)
-                (do (if (== (blob-u16 b st) 1)
-                      (set took (sh-pos-chain1 b tbl st buf at rtl)))
-                    (if (== (blob-u16 b st) 3)
-                      (set took (sh-chain-pos b tbl flags st buf at rtl)))))))
+                (do (if (== (fb-u16 b st) 1)
+                      (set took (sh-pos-chain1 b tbl st buf at rtl ops)))
+                    (if (== (fb-u16 b st) 3)
+                      (set took (sh-chain-pos b tbl flags st buf at rtl ops)))))))
           (set j (+ j 1))))
+    (if (< took 0) (return 0))
     (return took)))
 
 ;; ------------------------------------------- which glyphs a lookup can start at
@@ -2392,45 +2554,45 @@
   (comment "Subtable `j` of the lookup at `lk`'s primary coverage, -1 for a")
   (comment "subtable `sh-pos-at` never applies, -2 for one it may apply at")
   (comment "any glyph. The same decoding `sh-pos-at` does.")
-  (let [^:mut ^I32 ty (blob-u16 b lk)
-        ^:mut ^I32 st (+ lk (blob-u16 b (+ (+ lk 6) (* j 2))))]
+  (let [^:mut ^I32 ty (fb-u16 b lk)
+        ^:mut ^I32 st (+ lk (fb-u16 b (+ (+ lk 6) (* j 2))))]
     (if (== ty 9)
-      (do (set ty (blob-u16 b (+ st 2)))
+      (do (set ty (fb-u16 b (+ st 2)))
           (set st (+ st (sh-u32 b (+ st 4))))))
     (if (>= ty 1)
       (if (<= ty 6)
-        (return (+ st (blob-u16 b (+ st 2))))))
+        (return (+ st (fb-u16 b (+ st 2))))))
     (if (== ty 7)
-      (if (== (blob-u16 b st) 3)
-        (if (== (blob-u16 b (+ st 2)) 0)
+      (if (== (fb-u16 b st) 3)
+        (if (== (fb-u16 b (+ st 2)) 0)
           (return -2)
-          (return (+ st (blob-u16 b (+ st 6)))))))
+          (return (+ st (fb-u16 b (+ st 6)))))))
     (if (== ty 8)
-      (do (if (== (blob-u16 b st) 1)
-            (return (+ st (blob-u16 b (+ st 2)))))
-          (if (== (blob-u16 b st) 3)
-            (let [^I32 in-off (+ (+ st 4) (* (blob-u16 b (+ st 2)) 2))]
-              (if (== (blob-u16 b in-off) 0)
+      (do (if (== (fb-u16 b st) 1)
+            (return (+ st (fb-u16 b (+ st 2)))))
+          (if (== (fb-u16 b st) 3)
+            (let [^I32 in-off (+ (+ st 4) (* (fb-u16 b (+ st 2)) 2))]
+              (if (== (fb-u16 b in-off) 0)
                 (return -2))
-              (return (+ st (blob-u16 b (+ in-off 2))))))))
+              (return (+ st (fb-u16 b (+ in-off 2))))))))
     (return -1)))
 
 (defn ^I32 sh-cov-max [^Blob b ^I32 cov]
   (comment "The largest glyph id a coverage table names, -1 for none, -2")
   (comment "for a format this does not read.")
-  (let [^I32 fmt (blob-u16 b cov)
-        ^I32 n (blob-u16 b (+ cov 2))
+  (let [^I32 fmt (fb-u16 b cov)
+        ^I32 n (fb-u16 b (+ cov 2))
         ^:mut ^I32 hi -1
         ^:mut ^I32 k 0]
     (if (== fmt 1)
       (while (< k n)
-        (do (let [^I32 g (blob-u16 b (+ (+ cov 4) (* k 2)))]
+        (do (let [^I32 g (fb-u16 b (+ (+ cov 4) (* k 2)))]
               (if (> g hi)
                 (set hi g)))
             (set k (+ k 1))))
       (if (== fmt 2)
         (while (< k n)
-          (do (let [^I32 g (blob-u16 b (+ (+ (+ cov 4) (* k 6)) 2))]
+          (do (let [^I32 g (fb-u16 b (+ (+ (+ cov 4) (* k 6)) 2))]
                 (if (> g hi)
                   (set hi g)))
               (set k (+ k 1))))
@@ -2440,18 +2602,18 @@
 (defn ^I32 sh-cov-mark [^Blob b ^I32 cov ^:mut ^Cells pd ^I32 at]
   (comment "Every glyph the coverage table names, marked 1 in the digest")
   (comment "whose glyph cells start at `at`.")
-  (let [^I32 fmt (blob-u16 b cov)
-        ^I32 n (blob-u16 b (+ cov 2))
+  (let [^I32 fmt (fb-u16 b cov)
+        ^I32 n (fb-u16 b (+ cov 2))
         ^:mut ^I32 k 0]
     (if (== fmt 1)
       (while (< k n)
-        (do (cells-set pd (+ at (blob-u16 b (+ (+ cov 4) (* k 2)))) 1)
+        (do (cells-set pd (+ at (fb-u16 b (+ (+ cov 4) (* k 2)))) 1)
             (set k (+ k 1)))))
     (if (== fmt 2)
       (while (< k n)
         (do (let [^I32 rec (+ (+ cov 4) (* k 6))
-                  ^I32 last (blob-u16 b (+ rec 2))
-                  ^:mut ^I32 g (blob-u16 b rec)]
+                  ^I32 last (fb-u16 b (+ rec 2))
+                  ^:mut ^I32 g (fb-u16 b rec)]
               (while (<= g last)
                 (do (cells-set pd (+ at g) 1)
                     (set g (+ g 1)))))
@@ -2470,8 +2632,8 @@
   (if (>= f (cells-at pd 0))
     (return -2))
   (if (< (cells-at pd (+ 1 f)) 0)
-    (let [^I32 ll (+ tbl (blob-u16 b (+ tbl 8)))
-          ^I32 count (blob-u16 b ll)
+    (let [^I32 ll (+ tbl (fb-u16 b (+ tbl 8)))
+          ^I32 count (fb-u16 b ll)
           ^:mut ^I32 q 0]
       (cells-set pd (+ 1 f) (cells-len pd))
       (cells-push pd count)
@@ -2485,7 +2647,7 @@
       (return -2))
     (if (== (cells-at pd (+ (+ block 1) idx)) -1)
       (let [^I32 lk (sh-lookup-at b tbl idx)
-            ^I32 subs (blob-u16 b (+ lk 4))
+            ^I32 subs (fb-u16 b (+ lk 4))
             ^:mut ^I32 hi -1
             ^:mut ^I32 all 0
             ^:mut ^I32 j 0]
@@ -2534,18 +2696,21 @@
   (let [^I32 gpos (sh-table b (sh-tag-gpos))]
     (if (< gpos 0)
       (return 0))
-    (let [^I32 n (sh-plan-len plan)
+    (let [^Cells ops (new-cells)
+          ^I32 n (sh-plan-len plan)
           ^:mut ^I32 i 0]
+      (sh-visits-start ops (sh-buffer-len buf))
       (while (< i n)
         (do (let [^I32 idx (sh-plan-lookup plan i)
                   ^I32 mask (sh-plan-mask plan i)
                   ^I32 d (sh-pos-digest b gpos idx pd f)
                   ^:mut ^I32 at 0]
+              (sh-base-cache-reset ops)
               (while (< at (sh-buffer-len buf))
                 (do (let [^:mut ^I32 took 0]
                       (if (== (sh-mask-match mask (sh-mask-at buf at)) 1)
                         (if (== (sh-pos-may pd d (sh-glyph-at buf at)) 1)
-                          (set took (sh-pos-at b gpos idx buf at rtl))))
+                          (do (sh-nest-start ops) (set took (sh-pos-at b gpos idx buf at rtl ops)))))
                       (if (> took 0)
                         (set at (+ at took))
                         (set at (+ at 1)))))))
@@ -2572,16 +2737,19 @@
   (let [^I32 gpos (sh-table b (sh-tag-gpos))]
     (if (< gpos 0)
       (return 0))
-    (let [^I32 n (sh-plan-len plan)
+    (let [^Cells ops (new-cells)
+          ^I32 n (sh-plan-len plan)
           ^:mut ^I32 i 0]
+      (sh-visits-start ops (sh-buffer-len buf))
       (while (< i n)
         (do (let [^I32 idx (sh-plan-lookup plan i)
                   ^I32 mask (sh-plan-mask plan i)
                   ^:mut ^I32 at 0]
+              (sh-base-cache-reset ops)
               (while (< at (sh-buffer-len buf))
                 (do (let [^:mut ^I32 took 0]
                       (if (== (sh-mask-match mask (sh-mask-at buf at)) 1)
-                        (set took (sh-pos-at b gpos idx buf at rtl)))
+                        (do (sh-nest-start ops) (set took (sh-pos-at b gpos idx buf at rtl ops))))
                       (if (> took 0)
                         (set at (+ at took))
                         (set at (+ at 1)))))))
@@ -2705,16 +2873,16 @@
     (while (< p n)
       (do (let [^I32 idx (sh-plan-lookup plan p)
                 ^I32 lk (sh-lookup-at b tbl idx)]
-            (if (== (blob-u16 b lk) 8)
-              (let [^I32 subs (blob-u16 b (+ lk 4))
+            (if (== (fb-u16 b lk) 8)
+              (let [^I32 subs (fb-u16 b (+ lk 4))
                     ^:mut ^I32 j 0]
                 (while (< j subs)
-                  (do (let [^I32 st (+ lk (blob-u16 b (+ (+ lk 6) (* j 2))))]
-                        (if (== (blob-u16 b st) 1)
-                          (let [^I32 cov (+ st (blob-u16 b (+ st 2)))
-                                ^I32 back (blob-u16 b (+ st 4))]
+                  (do (let [^I32 st (+ lk (fb-u16 b (+ (+ lk 6) (* j 2))))]
+                        (if (== (fb-u16 b st) 1)
+                          (let [^I32 cov (+ st (fb-u16 b (+ st 2)))
+                                ^I32 back (fb-u16 b (+ st 4))]
                             (let [^I32 ahead-off (+ (+ st 6) (* back 2))]
-                              (let [^I32 ahead (blob-u16 b ahead-off)]
+                              (let [^I32 ahead (fb-u16 b ahead-off)]
                                 (let [^I32 subst-off (+ (+ ahead-off 2)
                                                         (* ahead 2))
                                       ^:mut ^I32 at (- (sh-buffer-len buf) 1)]
@@ -2731,18 +2899,18 @@
                                                 (set ok 0))
                                               (if (== ok 1)
                                                 (do (while (< i back)
-                                                      (do (let [^I32 c (+ st (blob-u16 b (+ (+ st 6) (* i 2))))]
+                                                      (do (let [^I32 c (+ st (fb-u16 b (+ (+ st 6) (* i 2))))]
                                                             (if (< (sh-coverage b c (sh-glyph-at buf (- (- at 1) i))) 0)
                                                               (set ok 0)))
                                                           (set i (+ i 1))))
                                                     (set i 0)
                                                     (while (< i ahead)
-                                                      (do (let [^I32 c (+ st (blob-u16 b (+ (+ ahead-off 2) (* i 2))))]
+                                                      (do (let [^I32 c (+ st (fb-u16 b (+ (+ ahead-off 2) (* i 2))))]
                                                             (if (< (sh-coverage b c (sh-glyph-at buf (+ (+ at 1) i))) 0)
                                                               (set ok 0)))
                                                           (set i (+ i 1))))))
                                               (if (== ok 1)
-                                                (let [^I32 made (blob-u16 b (+ (+ subst-off 2) (* ci 2)))]
+                                                (let [^I32 made (fb-u16 b (+ (+ subst-off 2) (* ci 2)))]
                                                   (sh-mark-unsafe buf (- at back)
                                                                   (+ (+ at 1) ahead))
                                                   (cells-set buf (* at 12) made))))))
@@ -2933,36 +3101,36 @@
       (let [^I32 ls (sh-langsys b st lang)]
         (if (< ls 0) (return 0))
         (let [^:mut ^I32 index (sh-find-feature b tbl ls 1801810542)
-              ^I32 fl (+ tbl (blob-u16 b (+ tbl 6))) ^I32 req (blob-u16 b (+ ls 2))]
+              ^I32 fl (+ tbl (fb-u16 b (+ tbl 6))) ^I32 req (fb-u16 b (+ ls 2))]
           (if (!= req 65535) (if (== (sh-u32 b (+ (+ fl 2) (* req 6))) 1801810542) (set index req)))
           (if (>= index 0)
-            (let [^I32 feature (+ fl (blob-u16 b (+ (+ fl 6) (* index 6))))]
-              (return (blob-u16 b (+ feature 2)))))))))
+            (let [^I32 feature (+ fl (fb-u16 b (+ (+ fl 6) (* index 6))))]
+              (return (fb-u16 b (+ feature 2)))))))))
   (return 0))
 
 (defn ^I32 sh-legacy-pair0 [^Blob b ^I32 data ^I32 end ^I32 left ^I32 right]
   (if (> data (- end 8)) (return 0))
-  (let [^I32 n (blob-u16 b data) ^:mut ^I32 lo 0 ^:mut ^I32 hi n]
+  (let [^I32 n (fb-u16 b data) ^:mut ^I32 lo 0 ^:mut ^I32 hi n]
     (if (> n (quot (- (- end data) 8) 6)) (return 0))
     (while (< lo hi)
       (let [^I32 mid (+ lo (quot (- hi lo) 2)) ^I32 row (+ (+ data 8) (* mid 6))
-            ^I32 a (blob-u16 b row) ^I32 c (blob-u16 b (+ row 2))]
+            ^I32 a (fb-u16 b row) ^I32 c (fb-u16 b (+ row 2))]
         (if (and (== a left) (== c right)) (return (sh-s16 b (+ row 4))))
         (if (or (< a left) (and (== a left) (< c right))) (set lo (+ mid 1)) (set hi mid)))))
   (return 0))
 
 (defn ^I32 sh-legacy-class [^Blob b ^I32 at ^I32 end ^I32 glyph]
   (if (or (< at 0) (> at (- end 4))) (return 0))
-  (let [^I32 first (blob-u16 b at) ^I32 count (blob-u16 b (+ at 2))]
+  (let [^I32 first (fb-u16 b at) ^I32 count (fb-u16 b (+ at 2))]
     (if (or (< glyph first) (>= (- glyph first) count)) (return 0))
     (let [^I32 row (+ (+ at 4) (* (- glyph first) 2))]
       (if (> row (- end 2)) (return 0))
-      (return (blob-u16 b row)))))
+      (return (fb-u16 b row)))))
 
 (defn ^I32 sh-legacy-pair2 [^Blob b ^I32 start ^I32 data ^I32 end ^I32 left ^I32 right]
   (if (> data (- end 8)) (return 0))
-  (let [^I32 lc (+ start (blob-u16 b (+ data 2))) ^I32 rc (+ start (blob-u16 b (+ data 4)))
-        ^I32 array (+ start (blob-u16 b (+ data 6)))
+  (let [^I32 lc (+ start (fb-u16 b (+ data 2))) ^I32 rc (+ start (fb-u16 b (+ data 4)))
+        ^I32 array (+ start (fb-u16 b (+ data 6)))
         ^I32 row (sh-legacy-class b lc end left) ^I32 col (sh-legacy-class b rc end right)
         ^I32 at (+ (+ start row) col)]
     (if (or (< at array) (> at (- end 2))) (return 0))
@@ -2972,11 +3140,11 @@
   (let [^I32 bytes (blob-len b) ^:mut ^I32 at (+ kern 4)
         ^:mut ^I32 i 0 ^:mut ^I32 total 0]
     (if (or (< kern 0) (> kern (- bytes 4))) (return 0))
-    (if (!= (blob-u16 b kern) 0) (return 0))
-    (let [^I32 count (blob-u16 b (+ kern 2))]
+    (if (!= (fb-u16 b kern) 0) (return 0))
+    (let [^I32 count (fb-u16 b (+ kern 2))]
       (while (< i count)
         (do (if (> at (- bytes 6)) (return total))
-            (let [^I32 length (blob-u16 b (+ at 2)) ^I32 cover (blob-u16 b (+ at 4))
+            (let [^I32 length (fb-u16 b (+ at 2)) ^I32 cover (fb-u16 b (+ at 4))
                   ^:mut ^I32 value 0]
               (if (or (< length 6) (> length (- bytes at))) (return total))
               (let [^I32 data (+ at 6) ^I32 end (+ at length) ^I32 format (quot cover 256)]
@@ -3183,7 +3351,7 @@
     (return -1))
   (if (> (+ at 2) (blob-len b))
     (return -1))
-  (return (blob-u16 b at)))
+  (return (fb-u16 b at)))
 
 (defn ^I32 sh-cut-in-cov [^Blob b ^I32 cov ^I32 g]
   (comment "1 when coverage table `cov` may name `g`: when `sh-coverage`")

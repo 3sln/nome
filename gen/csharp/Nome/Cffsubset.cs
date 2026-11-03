@@ -45,7 +45,7 @@ public static class Cffsubset {
         // A span of the original, unchanged. Most of a subset is this.
         int p = from;
         while (p < to) {
-            nome.Port.CellsPush(@out, nome.Port.BlobU8(b, p));
+            nome.Port.CellsPush(@out, Fontbytes.FbU8(b, p));
             p += 1;
         }
         return 0;
@@ -71,6 +71,51 @@ public static class Cffsubset {
         CfBe32(@out, v);
         return 0;
     }
+    public static int CfIndexOk(byte[] b, int at) {
+        if (at < 0) {
+            return 0;
+        }
+        if ((at + 2) > nome.Port.BlobLen(b)) {
+            return 0;
+        }
+        int n = Cff.CzIndexCount(b, at);
+        if (n == 0) {
+            return 1;
+        }
+        if ((at + 3) > nome.Port.BlobLen(b)) {
+            return 0;
+        }
+        int size = Fontbytes.FbU8(b, at + 2);
+        if ((size < 1) || (size > 4)) {
+            return 0;
+        }
+        if (((at + 3) + ((n + 1) * size)) > nome.Port.BlobLen(b)) {
+            return 0;
+        }
+        if (Cff.CzIndexAt(b, at, 0) != ((at + 3) + ((n + 1) * size))) {
+            return 0;
+        }
+        int i = 0;
+        while (i < n) {
+            if (Cff.CzIndexSize(b, at, i) < 0) {
+                return 0;
+            }
+            i += 1;
+        }
+        if (Cff.CzIndexEnd(b, at) > nome.Port.BlobLen(b)) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int CfSpanOk(byte[] b, int at, int n) {
+        if ((at < 0) || (n < 0)) {
+            return 0;
+        }
+        if (n > (nome.Port.BlobLen(b) - at)) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int CfRangeStep(int fmt) {
         // Format 1's `nLeft` is one byte and format 2's is two, which is
         // the whole difference between them.
@@ -81,9 +126,9 @@ public static class Cffsubset {
     }
     internal static int CfRangeLeft(byte[] b, int p, int fmt) {
         if (fmt == 1) {
-            return nome.Port.BlobU8(b, p + 2);
+            return Fontbytes.FbU8(b, p + 2);
         }
-        return (nome.Port.BlobU8(b, p + 2) * 256) + nome.Port.BlobU8(b, p + 3);
+        return (Fontbytes.FbU8(b, p + 2) * 256) + Fontbytes.FbU8(b, p + 3);
     }
     public static int CfCharsetSize(byte[] b, int at, int glyphs) {
         // The length of the charset at `at`, or -1 for a format this
@@ -97,7 +142,7 @@ public static class Cffsubset {
         if (at >= nome.Port.BlobLen(b)) {
             return -1;
         }
-        int fmt = nome.Port.BlobU8(b, at);
+        int fmt = Fontbytes.FbU8(b, at);
         if (fmt == 0) {
             return 1 + (2 * (glyphs - 1));
         }
@@ -144,14 +189,14 @@ public static class Cffsubset {
         int start = from;
         int n = 0;
         while (p < to) {
-            int v = nome.Port.BlobU8(b, p);
+            int v = Fontbytes.FbU8(b, p);
             if (v >= 28) {
                 p += Cff.CzDictStep(b, p);
             } else if (v < 28) {
                 int op = v;
                 int size = 1;
                 if (v == 12) {
-                    op = 1200 + nome.Port.BlobU8(b, p + 1);
+                    op = 1200 + Fontbytes.FbU8(b, p + 1);
                     size = 2;
                 }
                 if (CfOpMoves(op) == 0) {
@@ -301,7 +346,7 @@ public static class Cffsubset {
         if ((@base + 4) > nome.Port.BlobLen(b)) {
             return CfNotCff();
         }
-        int hdr = nome.Port.BlobU8(b, @base + 2);
+        int hdr = Fontbytes.FbU8(b, @base + 2);
         if (hdr < 4) {
             return CfNotCff();
         }
@@ -311,6 +356,12 @@ public static class Cffsubset {
         int gsubrs = Cff.CzIndexEnd(b, strings);
         int gend = Cff.CzIndexEnd(b, gsubrs);
         if (gend > nome.Port.BlobLen(b)) {
+            return CfTruncated();
+        }
+        if ((CfIndexOk(b, names) == 0) || (CfIndexOk(b, tops) == 0)) {
+            return CfTruncated();
+        }
+        if ((CfIndexOk(b, strings) == 0) || (CfIndexOk(b, gsubrs) == 0)) {
             return CfTruncated();
         }
         if (Cff.CzIndexCount(b, tops) < 1) {
@@ -338,12 +389,25 @@ public static class Cffsubset {
         if (cs < 0) {
             return CfTruncated();
         }
+        if (CfIndexOk(b, @base + cs) == 0) {
+            return CfTruncated();
+        }
+        if (poff >= 0) {
+            if (CfSpanOk(b, @base + poff, psize) == 0) {
+                return CfTruncated();
+            }
+        }
         int glyphs = Cff.CzIndexCount(b, @base + cs);
         // `charset` 0, 1 and 2 are the three built-in
         // charsets and not offsets either.
         int chsize = CfCharsetLength(b, @base, chset, glyphs);
         if (chsize < 0) {
             return CfUnsupported();
+        }
+        if (CfMoreThanTwo(chset) == 1) {
+            if (CfSpanOk(b, @base + chset, chsize) == 0) {
+                return CfTruncated();
+            }
         }
         // The local Subrs offset is relative to the
         // PRIVATE DICT, so the Subrs go after the DICT at
@@ -359,6 +423,9 @@ public static class Cffsubset {
                 }
                 lrel = rel;
                 lsubrs = (@base + poff) + rel;
+                if (CfIndexOk(b, lsubrs) == 0) {
+                    return CfTruncated();
+                }
                 lsize = Cff.CzIndexEnd(b, lsubrs) - lsubrs;
             }
         }
@@ -387,10 +454,10 @@ public static class Cffsubset {
         // were, a header size of four because that is
         // what this writes, and the absolute offset
         // size, which §4 says is unused.
-        nome.Port.CellsPush(@out, nome.Port.BlobU8(b, @base));
-        nome.Port.CellsPush(@out, nome.Port.BlobU8(b, @base + 1));
+        nome.Port.CellsPush(@out, Fontbytes.FbU8(b, @base));
+        nome.Port.CellsPush(@out, Fontbytes.FbU8(b, @base + 1));
         nome.Port.CellsPush(@out, 4);
-        nome.Port.CellsPush(@out, nome.Port.BlobU8(b, @base + 3));
+        nome.Port.CellsPush(@out, Fontbytes.FbU8(b, @base + 3));
         CfCopy(b, names, tops, @out);
         // The Top DICT INDEX: one element, four-byte
         // offsets, one-based as every INDEX is.

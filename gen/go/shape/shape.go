@@ -5,6 +5,7 @@ package shape
 
 import (
 	"nome/cmap"
+	"nome/fontbytes"
 	"nome/igtable"
 	"nome/jntable"
 	"nome/lu"
@@ -84,7 +85,7 @@ func ShDefaultFeatures(out *port.Cells) int32 {
 }
 
 func shU32(b []byte, i int32) int32 {
-	return (port.BlobU16(b, i) * 65536) + port.BlobU16(b, i+2)
+	return (fontbytes.FbU16(b, i) * 65536) + fontbytes.FbU16(b, i+2)
 }
 
 func shS16(b []byte, i int32) int32 {
@@ -92,7 +93,7 @@ func shS16(b []byte, i int32) int32 {
 	// anchor coordinate is signed, and reading one unsigned puts a mark
 	// sixty thousand units to the right instead of a little to the
 	// left.
-	var v int32 = port.BlobU16(b, i)
+	var v int32 = fontbytes.FbU16(b, i)
 	if v >= 32768 {
 		return v - 65536
 	}
@@ -157,13 +158,13 @@ func shFindFeature(b []byte, tbl int32, ls int32, tag int32) int32 {
 	// two features of the same tag in one language system has a second
 	// one nothing will ever reach, and a reader that collected both
 	// would apply lookups HarfBuzz does not.
-	var fl int32 = tbl + port.BlobU16(b, tbl+6)
-	var n int32 = port.BlobU16(b, ls+4)
+	var fl int32 = tbl + fontbytes.FbU16(b, tbl+6)
+	var n int32 = fontbytes.FbU16(b, ls+4)
 	var i int32 = 0
 	var found int32 = -1
 	for i < n {
 		if found == -1 {
-			var idx int32 = port.BlobU16(b, (ls+6)+(i*2))
+			var idx int32 = fontbytes.FbU16(b, (ls+6)+(i*2))
 			if shU32(b, (fl+2)+(idx*6)) == tag {
 				found = idx
 			}
@@ -230,7 +231,29 @@ func ShSynthesisSize(size int32, code int32) int32 {
 	return out
 }
 
-func shAddStaged(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int32, out *port.Cells) int32 {
+func shWhereStart(where *port.Cells) int32 {
+	port.CellsDrop(where, 0)
+	port.CellsPush(where, 1048576)
+	return 0
+}
+
+func shWhereRow(where *port.Cells, lk int32) int32 {
+	// The latest row of lookup `lk`, or -1, growing the map to reach it.
+	for port.CellsLen(where) < (lk + 2) {
+		port.CellsPush(where, 0)
+	}
+	return port.CellsAt(where, lk+1) - 1
+}
+
+func shWhereSpend(where *port.Cells) int32 {
+	if port.CellsAt(where, 0) <= 0 {
+		return 0
+	}
+	port.CellsSet(where, 0, port.CellsAt(where, 0)-1)
+	return 1
+}
+
+func shAddStaged(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int32, out *port.Cells, where *port.Cells) int32 {
 	// One feature's lookups, at one stage and with one mask. A lookup
 	// two features name at the same stage gets BOTH masks, which is how
 	// a font can share one lookup between `medi` and `fina`.
@@ -238,24 +261,22 @@ func shAddStaged(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int
 	if idx < 0 {
 		return 0
 	}
-	var fl int32 = tbl + port.BlobU16(b, tbl+6)
-	var ft int32 = fl + port.BlobU16(b, ((fl+2)+(idx*6))+4)
-	var n int32 = port.BlobU16(b, ft+2)
+	var fl int32 = tbl + fontbytes.FbU16(b, tbl+6)
+	var ft int32 = fl + fontbytes.FbU16(b, ((fl+2)+(idx*6))+4)
+	var n int32 = fontbytes.FbU16(b, ft+2)
 	var i int32 = 0
 	for i < n {
-		var lk int32 = port.BlobU16(b, (ft+4)+(i*2))
-		var rows int32 = port.CellsLen(out) / 3
+		var lk int32 = fontbytes.FbU16(b, (ft+4)+(i*2))
+		var latest int32 = shWhereRow(where, lk)
 		var seen int32 = -1
-		var r int32 = 0
-		for r < rows {
-			if seen == -1 {
-				if port.CellsAt(out, r*3) == stage {
-					if port.CellsAt(out, (r*3)+1) == lk {
-						seen = r
-					}
-				}
+		if latest >= 0 {
+			if port.CellsAt(out, latest*3) == stage {
+				seen = latest
 			}
-			r += 1
+		}
+		if shWhereSpend(where) == 0 {
+			seen = -2
+			i = n
 		}
 		if seen >= 0 {
 			var had int32 = port.CellsAt(out, (seen*3)+2)
@@ -269,7 +290,8 @@ func shAddStaged(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int
 				value = incoming
 			}
 			port.CellsSet(out, (seen*3)+2, shFeatureMask(bits, value))
-		} else {
+		} else if seen == -1 {
+			port.CellsSet(where, lk+1, (port.CellsLen(out)/3)+1)
 			port.CellsPush(out, stage)
 			port.CellsPush(out, lk)
 			port.CellsPush(out, mask)
@@ -279,46 +301,67 @@ func shAddStaged(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int
 	return 0
 }
 
+func shImin(a int32, b int32) int32 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func shRowBefore(rows *port.Cells, a int32, b int32) int32 {
+	// 1 when row `a` sorts before row `b`: stage, then lookup index.
+	var sa int32 = port.CellsAt(rows, a*3)
+	var sb int32 = port.CellsAt(rows, b*3)
+	if sa < sb {
+		return 1
+	}
+	if sa > sb {
+		return 0
+	}
+	if port.CellsAt(rows, (a*3)+1) < port.CellsAt(rows, (b*3)+1) {
+		return 1
+	}
+	return 0
+}
+
 func shSortPlan(out *port.Cells) int32 {
 	// By stage, then by lookup index -- an insertion sort over triples.
+	//
+	// A MERGE, NOT AN INSERTION (D1202): a font names up to 65535
+	// lookups and the insertion sort was quadratic in them. Rows are
+	// unique by (stage, lookup), so any correct sort leaves one order.
 	var n int32 = port.CellsLen(out) / 3
-	var i int32 = 1
-	for i < n {
-		var sv int32 = port.CellsAt(out, i*3)
-		var lv int32 = port.CellsAt(out, (i*3)+1)
-		var mv int32 = port.CellsAt(out, (i*3)+2)
-		var j int32 = i
-		var going int32 = 1
-		for going == 1 {
-			if j == 0 {
-				going = 0
-			} else {
-				var ps int32 = port.CellsAt(out, (j-1)*3)
-				var pl int32 = port.CellsAt(out, ((j-1)*3)+1)
-				var after int32 = 0
-				if ps > sv {
-					after = 1
-				}
-				if ps == sv {
-					if pl > lv {
-						after = 1
-					}
-				}
-				if after == 1 {
-					var pm int32 = port.CellsAt(out, ((j-1)*3)+2)
-					port.CellsSet(out, j*3, ps)
-					port.CellsSet(out, (j*3)+1, pl)
-					port.CellsSet(out, (j*3)+2, pm)
-					j -= 1
+	var tmp *port.Cells = port.NewCells()
+	var width int32 = 1
+	for width < n {
+		var lo int32 = 0
+		port.CellsDrop(tmp, 0)
+		for lo < n {
+			var mid int32 = shImin(lo+width, n)
+			var hi int32 = shImin(lo+(2*width), n)
+			var a int32 = lo
+			var c int32 = mid
+			for (a < mid) || (c < hi) {
+				if (a < mid) && ((c >= hi) || (shRowBefore(out, c, a) == 0)) {
+					port.CellsPush(tmp, port.CellsAt(out, a*3))
+					port.CellsPush(tmp, port.CellsAt(out, (a*3)+1))
+					port.CellsPush(tmp, port.CellsAt(out, (a*3)+2))
+					a += 1
 				} else {
-					going = 0
+					port.CellsPush(tmp, port.CellsAt(out, c*3))
+					port.CellsPush(tmp, port.CellsAt(out, (c*3)+1))
+					port.CellsPush(tmp, port.CellsAt(out, (c*3)+2))
+					c += 1
 				}
 			}
+			lo = hi
 		}
-		port.CellsSet(out, j*3, sv)
-		port.CellsSet(out, (j*3)+1, lv)
-		port.CellsSet(out, (j*3)+2, mv)
-		i += 1
+		var k int32 = 0
+		for k < port.CellsLen(tmp) {
+			port.CellsSet(out, k, port.CellsAt(tmp, k))
+			k += 1
+		}
+		width *= 2
 	}
 	return 0
 }
@@ -822,8 +865,8 @@ func shScriptTable(b []byte, tbl int32, script int32) int32 {
 	// The Script table for a tag, falling back to `DFLT` -- which is
 	// what a font uses to say `everything else`. A font with neither is
 	// a font with no lookups for this text, which is not an error.
-	var sl int32 = tbl + port.BlobU16(b, tbl+4)
-	var n int32 = port.BlobU16(b, sl)
+	var sl int32 = tbl + fontbytes.FbU16(b, tbl+4)
+	var n int32 = fontbytes.FbU16(b, sl)
 	var i int32 = 0
 	var found int32 = -1
 	var fallback int32 = -1
@@ -831,10 +874,10 @@ func shScriptTable(b []byte, tbl int32, script int32) int32 {
 		var rec int32 = (sl + 2) + (i * 6)
 		var tag int32 = shU32(b, rec)
 		if tag == script {
-			found = sl + port.BlobU16(b, rec+4)
+			found = sl + fontbytes.FbU16(b, rec+4)
 		}
 		if tag == ShTagDfltScript() {
-			fallback = sl + port.BlobU16(b, rec+4)
+			fallback = sl + fontbytes.FbU16(b, rec+4)
 		}
 		i += 1
 	}
@@ -848,14 +891,14 @@ func shLangsys(b []byte, scriptOff int32, lang int32) int32 {
 	// The LangSys for a language tag, falling back to the script's
 	// default one. `dflt` names the default explicitly and is the same
 	// thing.
-	var n int32 = port.BlobU16(b, scriptOff+2)
+	var n int32 = fontbytes.FbU16(b, scriptOff+2)
 	var i int32 = 0
 	var found int32 = -1
 	if lang != ShTagDfltLang() {
 		for i < n {
 			var rec int32 = (scriptOff + 4) + (i * 6)
 			if shU32(b, rec) == lang {
-				found = scriptOff + port.BlobU16(b, rec+4)
+				found = scriptOff + fontbytes.FbU16(b, rec+4)
 			}
 			i += 1
 		}
@@ -863,7 +906,7 @@ func shLangsys(b []byte, scriptOff int32, lang int32) int32 {
 	if found >= 0 {
 		return found
 	}
-	var d int32 = port.BlobU16(b, scriptOff)
+	var d int32 = fontbytes.FbU16(b, scriptOff)
 	if d == 0 {
 		return -1
 	}
@@ -886,8 +929,8 @@ func ShFeatureSupported(b []byte, script int32, lang int32, tag int32) int32 {
 	if shFindFeature(b, tbl, ls, tag) >= 0 {
 		return 1
 	}
-	var req int32 = port.BlobU16(b, ls+2)
-	var fl int32 = tbl + port.BlobU16(b, tbl+6)
+	var req int32 = fontbytes.FbU16(b, ls+2)
+	var fl int32 = tbl + fontbytes.FbU16(b, tbl+6)
 	if req != 65535 {
 		if shU32(b, (fl+2)+(req*6)) == tag {
 			return 1
@@ -903,26 +946,20 @@ func shWanted(want *port.Cells, tag int32) int32 {
 	return 0
 }
 
-func shPushOnce(out *port.Cells, v int32, value int32) int32 {
+func shPushOnce(out *port.Cells, where *port.Cells, v int32, value int32) int32 {
 	// A lookup may be named by more than one feature and must still run
-	// once. The list is small, so the test is linear.
+	// once. `where` finds the row it already has.
 	//
 	// Stage 0 and the global mask, which is what the default shaper
 	// wants for everything.
-	var n int32 = port.CellsLen(out) / 3
-	var i int32 = 0
-	var seen int32 = 0
-	for i < n {
-		if port.CellsAt(out, (i*3)+1) == v {
-			var oldMask int32 = port.CellsAt(out, (i*3)+2)
-			if value > shFeatureSelection(oldMask) {
-				port.CellsSet(out, (i*3)+2, shFeatureMask(oldMask%512, value))
-			}
-			seen = 1
+	var row int32 = shWhereRow(where, v)
+	if row >= 0 {
+		var oldMask int32 = port.CellsAt(out, (row*3)+2)
+		if value > shFeatureSelection(oldMask) {
+			port.CellsSet(out, (row*3)+2, shFeatureMask(oldMask%512, value))
 		}
-		i += 1
-	}
-	if seen == 0 {
+	} else {
+		port.CellsSet(where, v+1, (port.CellsLen(out)/3)+1)
 		port.CellsPush(out, 0)
 		port.CellsPush(out, v)
 		port.CellsPush(out, shFeatureMask(1, value))
@@ -930,12 +967,12 @@ func shPushOnce(out *port.Cells, v int32, value int32) int32 {
 	return 0
 }
 
-func shAddFeature(b []byte, tbl int32, index int32, want *port.Cells, out *port.Cells, always int32) int32 {
+func shAddFeature(b []byte, tbl int32, index int32, want *port.Cells, out *port.Cells, where *port.Cells, always int32) int32 {
 	// One feature's lookups, if the caller asked for its tag. The
 	// REQUIRED feature of a language system is added whatever its tag,
 	// which is what `always` is for -- a font may make a feature
 	// mandatory and a shaper does not get to decline it.
-	var fl int32 = tbl + port.BlobU16(b, tbl+6)
+	var fl int32 = tbl + fontbytes.FbU16(b, tbl+6)
 	var rec int32 = (fl + 2) + (index * 6)
 	var tag int32 = shU32(b, rec)
 	var value int32 = ShFeatureValue(want, tag)
@@ -947,12 +984,16 @@ func shAddFeature(b []byte, tbl int32, index int32, want *port.Cells, out *port.
 	if value < 1 {
 		return 0
 	}
-	var ft int32 = fl + port.BlobU16(b, rec+4)
-	var n int32 = port.BlobU16(b, ft+2)
+	var ft int32 = fl + fontbytes.FbU16(b, rec+4)
+	var n int32 = fontbytes.FbU16(b, ft+2)
 	var i int32 = 0
 	for i < n {
-		var lk int32 = port.BlobU16(b, (ft+4)+(i*2))
-		shPushOnce(out, lk, value)
+		var lk int32 = fontbytes.FbU16(b, (ft+4)+(i*2))
+		if shWhereSpend(where) == 1 {
+			shPushOnce(out, where, lk, value)
+		} else {
+			i = n
+		}
 		i += 1
 	}
 	return 0
@@ -970,7 +1011,7 @@ func shPlanMask(plan *port.Cells, i int32) int32 {
 	return port.CellsAt(plan, (i*3)+2)
 }
 
-func ShPlan(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out *port.Cells) int32 {
+func shPlanW(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
 	// The plan for a script, a language and a set of feature tags, as
 	// (stage, lookup, mask) triples.
 	//
@@ -991,36 +1032,42 @@ func ShPlan(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out
 	if ls < 0 {
 		return 0
 	}
-	var req int32 = port.BlobU16(b, ls+2)
+	var req int32 = fontbytes.FbU16(b, ls+2)
 	if req != 65535 {
-		shAddFeature(b, tbl, req, want, out, 1)
+		shAddFeature(b, tbl, req, want, out, where, 1)
 	}
-	var n int32 = port.BlobU16(b, ls+4)
+	var n int32 = fontbytes.FbU16(b, ls+4)
 	var i int32 = 0
 	for i < n {
-		var idx int32 = port.BlobU16(b, (ls+6)+(i*2))
-		shAddFeature(b, tbl, idx, want, out, 0)
+		var idx int32 = fontbytes.FbU16(b, (ls+6)+(i*2))
+		shAddFeature(b, tbl, idx, want, out, where, 0)
 		i += 1
 	}
 	shSortPlan(out)
 	return 0
 }
 
+func ShPlan(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out *port.Cells) int32 {
+	var where *port.Cells = port.NewCells()
+	shWhereStart(where)
+	return shPlanW(b, tbl, script, lang, want, out, where)
+}
+
 func ShTagArab() int32 {
 	return 1634885986
 }
 
-func shAddCommon(b []byte, tbl int32, ls int32, tag int32, stage int32, want *port.Cells, out *port.Cells) int32 {
+func shAddCommon(b []byte, tbl int32, ls int32, tag int32, stage int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
 	// A feature the CALLER asked for, at the last stage. The joining
 	// features are the shaper's own and go in whatever the caller
 	// wants; `kern` and its relatives are the caller's to turn off.
 	if shWanted(want, tag) == 1 {
-		shAddStaged(b, tbl, ls, tag, stage, shFeatureMask(ShMaskGlobal(), ShFeatureValue(want, tag)), out)
+		shAddStaged(b, tbl, ls, tag, stage, shFeatureMask(ShMaskGlobal(), ShFeatureValue(want, tag)), out, where)
 	}
 	return 0
 }
 
-func shAddForced(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int32, want *port.Cells, out *port.Cells) int32 {
+func shAddForced(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
 	var value int32 = 1
 	var n int32 = port.CellsLen(want)
 	if n > 0 {
@@ -1035,12 +1082,12 @@ func shAddForced(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int
 		}
 	}
 	if value > 0 {
-		shAddStaged(b, tbl, ls, tag, stage, shFeatureMask(mask, value), out)
+		shAddStaged(b, tbl, ls, tag, stage, shFeatureMask(mask, value), out, where)
 	}
 	return 0
 }
 
-func ShPlanArabic(b []byte, tbl int32, lang int32, want *port.Cells, out *port.Cells) int32 {
+func shPlanArabicW(b []byte, tbl int32, lang int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
 	// The GSUB plan for a joining script, which is not the default
 	// shaper's plan with extra features in it -- it is the same
 	// features in a different SHAPE.
@@ -1068,37 +1115,37 @@ func ShPlanArabic(b []byte, tbl int32, lang int32, want *port.Cells, out *port.C
 	if ls < 0 {
 		return 0
 	}
-	var req int32 = port.BlobU16(b, ls+2)
+	var req int32 = fontbytes.FbU16(b, ls+2)
 	if req != 65535 {
-		shAddFeature(b, tbl, req, want, out, 1)
+		shAddFeature(b, tbl, req, want, out, where, 1)
 	}
-	shAddForced(b, tbl, ls, 1920365166, 0, ShMaskGlobal(), want, out)
-	shAddForced(b, tbl, ls, 1920232545, 1, ShMaskGlobal(), want, out)
-	shAddForced(b, tbl, ls, 1920232557, 1, ShMaskGlobal(), want, out)
-	shAddForced(b, tbl, ls, 1937007464, 1, ShMaskGlobal(), want, out)
-	shAddForced(b, tbl, ls, 1667460464, 2, ShMaskGlobal(), want, out)
-	shAddForced(b, tbl, ls, 1819239276, 2, ShMaskGlobal(), want, out)
-	shAddForced(b, tbl, ls, 1769172844, 3, shMaskForAction(0), want, out)
-	shAddForced(b, tbl, ls, 1718185569, 4, shMaskForAction(1), want, out)
-	shAddForced(b, tbl, ls, 1718185522, 5, shMaskForAction(2), want, out)
-	shAddForced(b, tbl, ls, 1718185523, 6, shMaskForAction(3), want, out)
-	shAddForced(b, tbl, ls, 1835361385, 7, shMaskForAction(4), want, out)
-	shAddForced(b, tbl, ls, 1835361330, 8, shMaskForAction(5), want, out)
-	shAddForced(b, tbl, ls, 1768843636, 9, shMaskForAction(6), want, out)
-	shAddForced(b, tbl, ls, 1919707495, 10, ShMaskGlobal(), want, out)
-	shAddForced(b, tbl, ls, 1919118452, 11, ShMaskGlobal(), want, out)
-	shAddForced(b, tbl, ls, 1667329140, 11, ShMaskGlobal(), want, out)
-	shAddForced(b, tbl, ls, 1836279156, 12, ShMaskGlobal(), want, out)
-	shAddCommon(b, tbl, ls, 1633842797, 12, want, out)
-	shAddCommon(b, tbl, ls, 1651275629, 12, want, out)
-	shAddCommon(b, tbl, ls, 1835102827, 12, want, out)
-	shAddCommon(b, tbl, ls, 1835756907, 12, want, out)
-	shAddCommon(b, tbl, ls, 1668049255, 12, want, out)
-	shAddCommon(b, tbl, ls, 1668641395, 12, want, out)
-	shAddCommon(b, tbl, ls, 1684632436, 12, want, out)
-	shAddCommon(b, tbl, ls, 1801810542, 12, want, out)
-	shAddCommon(b, tbl, ls, 1818847073, 12, want, out)
-	shAddCommon(b, tbl, ls, 1684826471, 12, want, out)
+	shAddForced(b, tbl, ls, 1920365166, 0, ShMaskGlobal(), want, out, where)
+	shAddForced(b, tbl, ls, 1920232545, 1, ShMaskGlobal(), want, out, where)
+	shAddForced(b, tbl, ls, 1920232557, 1, ShMaskGlobal(), want, out, where)
+	shAddForced(b, tbl, ls, 1937007464, 1, ShMaskGlobal(), want, out, where)
+	shAddForced(b, tbl, ls, 1667460464, 2, ShMaskGlobal(), want, out, where)
+	shAddForced(b, tbl, ls, 1819239276, 2, ShMaskGlobal(), want, out, where)
+	shAddForced(b, tbl, ls, 1769172844, 3, shMaskForAction(0), want, out, where)
+	shAddForced(b, tbl, ls, 1718185569, 4, shMaskForAction(1), want, out, where)
+	shAddForced(b, tbl, ls, 1718185522, 5, shMaskForAction(2), want, out, where)
+	shAddForced(b, tbl, ls, 1718185523, 6, shMaskForAction(3), want, out, where)
+	shAddForced(b, tbl, ls, 1835361385, 7, shMaskForAction(4), want, out, where)
+	shAddForced(b, tbl, ls, 1835361330, 8, shMaskForAction(5), want, out, where)
+	shAddForced(b, tbl, ls, 1768843636, 9, shMaskForAction(6), want, out, where)
+	shAddForced(b, tbl, ls, 1919707495, 10, ShMaskGlobal(), want, out, where)
+	shAddForced(b, tbl, ls, 1919118452, 11, ShMaskGlobal(), want, out, where)
+	shAddForced(b, tbl, ls, 1667329140, 11, ShMaskGlobal(), want, out, where)
+	shAddForced(b, tbl, ls, 1836279156, 12, ShMaskGlobal(), want, out, where)
+	shAddCommon(b, tbl, ls, 1633842797, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1651275629, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1835102827, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1835756907, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1668049255, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1668641395, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1684632436, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1801810542, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1818847073, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1684826471, 12, want, out, where)
 	var n int32 = port.CellsLen(want)
 	if n > 0 {
 		if port.CellsAt(want, 0) == ShFeatureMarker() {
@@ -1106,7 +1153,7 @@ func ShPlanArabic(b []byte, tbl int32, lang int32, want *port.Cells, out *port.C
 			for (i + 1) < n {
 				var tag int32 = port.CellsAt(want, i)
 				if (tag != 1684826471) && ((tag != 1818847073) && ((tag != 1801810542) && ((tag != 1684632436) && ((tag != 1668641395) && ((tag != 1668049255) && ((tag != 1835756907) && ((tag != 1835102827) && ((tag != 1651275629) && ((tag != 1633842797) && ((tag != 1836279156) && ((tag != 1667329140) && ((tag != 1919118452) && ((tag != 1919707495) && ((tag != 1768843636) && ((tag != 1835361330) && ((tag != 1835361385) && ((tag != 1718185523) && ((tag != 1718185522) && ((tag != 1718185569) && ((tag != 1769172844) && ((tag != 1819239276) && ((tag != 1667460464) && ((tag != 1937007464) && ((tag != 1920232557) && ((tag != 1920232545) && (tag != 1920365166)))))))))))))))))))))))))) {
-					shAddCommon(b, tbl, ls, tag, 12, want, out)
+					shAddCommon(b, tbl, ls, tag, 12, want, out, where)
 				}
 				i += 2
 			}
@@ -1114,6 +1161,12 @@ func ShPlanArabic(b []byte, tbl int32, lang int32, want *port.Cells, out *port.C
 	}
 	shSortPlan(out)
 	return 0
+}
+
+func ShPlanArabic(b []byte, tbl int32, lang int32, want *port.Cells, out *port.Cells) int32 {
+	var where *port.Cells = port.NewCells()
+	shWhereStart(where)
+	return shPlanArabicW(b, tbl, lang, want, out, where)
 }
 
 func ShBufferLen(buf *port.Cells) int32 {
@@ -1850,34 +1903,34 @@ func ShClassOf(b []byte, cd int32, g int32) int32 {
 	if cd <= 0 {
 		return 0
 	}
-	var fmt int32 = port.BlobU16(b, cd)
+	var fmt int32 = fontbytes.FbU16(b, cd)
 	if fmt == 1 {
-		var first int32 = port.BlobU16(b, cd+2)
-		var n int32 = port.BlobU16(b, cd+4)
+		var first int32 = fontbytes.FbU16(b, cd+2)
+		var n int32 = fontbytes.FbU16(b, cd+4)
 		if g < first {
 			return 0
 		}
 		if g >= (first + n) {
 			return 0
 		}
-		return port.BlobU16(b, (cd+6)+((g-first)*2))
+		return fontbytes.FbU16(b, (cd+6)+((g-first)*2))
 	}
 	if fmt == 2 {
-		var n int32 = port.BlobU16(b, cd+2)
+		var n int32 = fontbytes.FbU16(b, cd+2)
 		var lo int32 = 0
 		var hi int32 = n - 1
 		var found int32 = 0
 		for lo <= hi {
 			var mid int32 = lo + ((hi - lo) / 2)
 			var rec int32 = (cd + 4) + (mid * 6)
-			var first int32 = port.BlobU16(b, rec)
-			var last int32 = port.BlobU16(b, rec+2)
+			var first int32 = fontbytes.FbU16(b, rec)
+			var last int32 = fontbytes.FbU16(b, rec+2)
 			if g < first {
 				hi = mid - 1
 			} else if g > last {
 				lo = mid + 1
 			} else {
-				found = port.BlobU16(b, rec+4)
+				found = fontbytes.FbU16(b, rec+4)
 				lo = hi + 1
 			}
 		}
@@ -1892,7 +1945,7 @@ func ShGlyphClass(b []byte, g int32) int32 {
 	if gdef < 0 {
 		return 0
 	}
-	var off int32 = port.BlobU16(b, gdef+4)
+	var off int32 = fontbytes.FbU16(b, gdef+4)
 	if off == 0 {
 		return 0
 	}
@@ -1906,7 +1959,7 @@ func ShMarkAttachClass(b []byte, g int32) int32 {
 	if gdef < 0 {
 		return 0
 	}
-	var off int32 = port.BlobU16(b, gdef+10)
+	var off int32 = fontbytes.FbU16(b, gdef+10)
 	if off == 0 {
 		return 0
 	}
@@ -1982,18 +2035,122 @@ func shNextUnskipped(b []byte, buf *port.Cells, flags int32, i int32) int32 {
 	return answer
 }
 
+func ShMaxNesting() int32 {
+	return 64
+}
+
+func ShMaxNestedOps() int32 {
+	return 1024
+}
+
+func shOpsRoom(ops *port.Cells) int32 {
+	if port.CellsLen(ops) == 0 {
+		port.CellsPush(ops, 0)
+		port.CellsPush(ops, 0)
+		port.CellsPush(ops, -1)
+		port.CellsPush(ops, 0)
+		port.CellsPush(ops, 2147483647)
+	}
+	return 0
+}
+
+func ShVisitsPerGlyph() int32 {
+	return 8192
+}
+
+func ShVisitsStart(ops *port.Cells, glyphs int32) int32 {
+	shOpsRoom(ops)
+	var budget int32 = 65536
+	if glyphs < 262144 {
+		if (glyphs * ShVisitsPerGlyph()) > budget {
+			budget = glyphs * ShVisitsPerGlyph()
+		}
+	} else {
+		budget = 2147483647
+	}
+	port.CellsSet(ops, 4, budget)
+	return 0
+}
+
+func ShVisit(ops *port.Cells) int32 {
+	// 1, and one subtable visit spent, while the pass may try another.
+	if port.CellsLen(ops) < 5 {
+		return 1
+	}
+	if port.CellsAt(ops, 4) <= 0 {
+		return 0
+	}
+	port.CellsSet(ops, 4, port.CellsAt(ops, 4)-1)
+	return 1
+}
+
+func ShNestStart(ops *port.Cells) int32 {
+	shOpsRoom(ops)
+	port.CellsSet(ops, 0, ShMaxNestedOps())
+	port.CellsSet(ops, 1, 0)
+	return 0
+}
+
+func ShNestEnter(ops *port.Cells) int32 {
+	// 1, and one nested application spent, when another may run.
+	if port.CellsAt(ops, 0) <= 0 {
+		return 0
+	}
+	if port.CellsAt(ops, 1) >= ShMaxNesting() {
+		return 0
+	}
+	port.CellsSet(ops, 0, port.CellsAt(ops, 0)-1)
+	port.CellsSet(ops, 1, port.CellsAt(ops, 1)+1)
+	return 1
+}
+
+func ShNestLeave(ops *port.Cells) int32 {
+	port.CellsSet(ops, 1, port.CellsAt(ops, 1)-1)
+	return 0
+}
+
+func shBaseCacheReset(ops *port.Cells) int32 {
+	shOpsRoom(ops)
+	port.CellsSet(ops, 2, -1)
+	port.CellsSet(ops, 3, 0)
+	return 0
+}
+
+func shPrevBase(b []byte, buf *port.Cells, at int32, ops *port.Cells) int32 {
+	// `sh-prev-unskipped` with flags 8 (marks skipped), cached in `ops`.
+	if port.CellsLen(ops) < 4 {
+		return shPrevUnskipped(b, buf, 8, at)
+	}
+	if port.CellsAt(ops, 3) > at {
+		port.CellsSet(ops, 2, -1)
+		port.CellsSet(ops, 3, 0)
+	}
+	var j int32 = at - 1
+	var until int32 = port.CellsAt(ops, 3)
+	for j >= until {
+		if ShSkipped(b, 8, ShGlyphAt(buf, j)) == 0 {
+			port.CellsSet(ops, 2, j)
+			j = -1
+		} else {
+			j -= 1
+		}
+	}
+	port.CellsSet(ops, 3, at)
+	return port.CellsAt(ops, 2)
+}
+
 func shCoverage(b []byte, cov int32, g int32) int32 {
 	// Where a glyph sits in a coverage table, or -1. Both formats,
 	// because a font picks whichever is smaller.
-	var fmt int32 = port.BlobU16(b, cov)
-	var n int32 = port.BlobU16(b, cov+2)
+	var fmt int32 = fontbytes.FbU16(b, cov)
+	var n int32 = fontbytes.FbU16(b, cov+2)
 	var found int32 = -1
 	if fmt == 1 {
 		var lo int32 = 0
 		var hi int32 = n - 1
 		for lo <= hi {
 			var mid int32 = lo + ((hi - lo) / 2)
-			var here int32 = port.BlobU16(b, (cov+4)+(mid*2))
+			var here int32 = fontbytes.FbU16(b, (cov+4)+(mid*2))
 			if g < here {
 				hi = mid - 1
 			} else if g > here {
@@ -2010,14 +2167,14 @@ func shCoverage(b []byte, cov int32, g int32) int32 {
 		for lo <= hi {
 			var mid int32 = lo + ((hi - lo) / 2)
 			var rec int32 = (cov + 4) + (mid * 6)
-			var first int32 = port.BlobU16(b, rec)
-			var last int32 = port.BlobU16(b, rec+2)
+			var first int32 = fontbytes.FbU16(b, rec)
+			var last int32 = fontbytes.FbU16(b, rec+2)
 			if g < first {
 				hi = mid - 1
 			} else if g > last {
 				lo = mid + 1
 			} else {
-				found = port.BlobU16(b, rec+4) + (g - first)
+				found = fontbytes.FbU16(b, rec+4) + (g - first)
 				lo = hi + 1
 			}
 		}
@@ -2031,14 +2188,14 @@ func ShLookupFlags(b []byte, tbl int32, idx int32) int32 {
 	// P3.9b, so the gate asserts that no lookup in the plan uses one.
 	// A limitation that is checked is a limitation; one that is assumed
 	// is a bug waiting.
-	var ll int32 = tbl + port.BlobU16(b, tbl+8)
-	var lk int32 = ll + port.BlobU16(b, (ll+2)+(idx*2))
-	return port.BlobU16(b, lk+2)
+	var ll int32 = tbl + fontbytes.FbU16(b, tbl+8)
+	var lk int32 = ll + fontbytes.FbU16(b, (ll+2)+(idx*2))
+	return fontbytes.FbU16(b, lk+2)
 }
 
 func shLookupAt(b []byte, tbl int32, idx int32) int32 {
-	var ll int32 = tbl + port.BlobU16(b, tbl+8)
-	return ll + port.BlobU16(b, (ll+2)+(idx*2))
+	var ll int32 = tbl + fontbytes.FbU16(b, tbl+8)
+	return ll + fontbytes.FbU16(b, (ll+2)+(idx*2))
 }
 
 func shCopyRow(buf *port.Cells, to int32, from int32) int32 {
@@ -2113,21 +2270,21 @@ func shLigature(b []byte, flags int32, st int32, buf *port.Cells, at int32) int3
 	// ligature set and the first match wins, which is what the
 	// specification says and what makes `ffi` beat `ff` when the font
 	// lists it first.
-	var cov int32 = st + port.BlobU16(b, st+2)
+	var cov int32 = st + fontbytes.FbU16(b, st+2)
 	var g int32 = ShGlyphAt(buf, at)
 	var ci int32 = shCoverage(b, cov, g)
 	if ci < 0 {
 		return 0
 	}
-	var setOff int32 = st + port.BlobU16(b, (st+6)+(ci*2))
-	var count int32 = port.BlobU16(b, setOff)
+	var setOff int32 = st + fontbytes.FbU16(b, (st+6)+(ci*2))
+	var count int32 = fontbytes.FbU16(b, setOff)
 	var i int32 = 0
 	var took int32 = 0
 	for i < count {
 		if took == 0 {
-			var lig int32 = setOff + port.BlobU16(b, (setOff+2)+(i*2))
-			var made int32 = port.BlobU16(b, lig)
-			var parts int32 = port.BlobU16(b, lig+2)
+			var lig int32 = setOff + fontbytes.FbU16(b, (setOff+2)+(i*2))
+			var made int32 = fontbytes.FbU16(b, lig)
+			var parts int32 = fontbytes.FbU16(b, lig+2)
 			var k int32 = 1
 			var ok int32 = 1
 			var p int32 = at
@@ -2137,7 +2294,7 @@ func shLigature(b []byte, flags int32, st int32, buf *port.Cells, at int32) int3
 					if nxt < 0 {
 						ok = 0
 					} else {
-						if port.BlobU16(b, (lig+4)+((k-1)*2)) != ShGlyphAt(buf, nxt) {
+						if fontbytes.FbU16(b, (lig+4)+((k-1)*2)) != ShGlyphAt(buf, nxt) {
 							ok = 0
 						}
 						p = nxt
@@ -2184,8 +2341,8 @@ func shSingleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	// One glyph for another. Format 1 adds a number to the glyph id,
 	// which is how a font says `the small capitals are two hundred and
 	// six glyphs along`; format 2 lists them.
-	var fmt int32 = port.BlobU16(b, st)
-	var cov int32 = st + port.BlobU16(b, st+2)
+	var fmt int32 = fontbytes.FbU16(b, st)
+	var cov int32 = st + fontbytes.FbU16(b, st+2)
 	var g int32 = ShGlyphAt(buf, at)
 	var ci int32 = shCoverage(b, cov, g)
 	if ci < 0 {
@@ -2197,7 +2354,7 @@ func shSingleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 		made = (g + delta) - (65536 * ((g + delta) / 65536))
 	}
 	if fmt == 2 {
-		made = port.BlobU16(b, (st+6)+(ci*2))
+		made = fontbytes.FbU16(b, (st+6)+(ci*2))
 	}
 	if made < 0 {
 		return 0
@@ -2211,19 +2368,19 @@ func shAlternateSubst(b []byte, st int32, buf *port.Cells, at int32, selection i
 	// Which one it should pick is the feature's business -- HarfBuzz
 	// takes the feature's VALUE as a one-based index -- and a feature
 	// that is simply on has value 1, so the answer is the first.
-	var cov int32 = st + port.BlobU16(b, st+2)
+	var cov int32 = st + fontbytes.FbU16(b, st+2)
 	var ci int32 = shCoverage(b, cov, ShGlyphAt(buf, at))
 	if ci < 0 {
 		return 0
 	}
-	var setOff int32 = st + port.BlobU16(b, (st+6)+(ci*2))
+	var setOff int32 = st + fontbytes.FbU16(b, (st+6)+(ci*2))
 	if selection < 1 {
 		return 0
 	}
-	if selection > port.BlobU16(b, setOff) {
+	if selection > fontbytes.FbU16(b, setOff) {
 		return 0
 	}
-	port.CellsSet(buf, at*12, port.BlobU16(b, setOff+(selection*2)))
+	port.CellsSet(buf, at*12, fontbytes.FbU16(b, setOff+(selection*2)))
 	return 1
 }
 
@@ -2235,13 +2392,13 @@ func shMultipleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	// THE NEW GLYPHS SHARE THE OLD ONE'S CLUSTER, because they are
 	// still the same character: `w` becoming two `v`s is one thing the
 	// reader typed.
-	var cov int32 = st + port.BlobU16(b, st+2)
+	var cov int32 = st + fontbytes.FbU16(b, st+2)
 	var ci int32 = shCoverage(b, cov, ShGlyphAt(buf, at))
 	if ci < 0 {
 		return 0
 	}
-	var seqOff int32 = st + port.BlobU16(b, (st+6)+(ci*2))
-	var count int32 = port.BlobU16(b, seqOff)
+	var seqOff int32 = st + fontbytes.FbU16(b, (st+6)+(ci*2))
+	var count int32 = fontbytes.FbU16(b, seqOff)
 	var n int32 = ShBufferLen(buf)
 	var cl int32 = ShClusterAt(buf, at)
 	var h int32 = ShHiddenAt(buf, at)
@@ -2272,7 +2429,7 @@ func shMultipleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	}
 	var fill int32 = 0
 	for fill < count {
-		var g int32 = port.BlobU16(b, (seqOff+2)+(fill*2))
+		var g int32 = fontbytes.FbU16(b, (seqOff+2)+(fill*2))
 		shSetRow(buf, at+fill, g, cl, h, 0, 0, 0)
 		shSetAttach(buf, at+fill, -1, 0)
 		shSetLig(buf, at+fill, 0, 0)
@@ -2283,29 +2440,29 @@ func shMultipleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	return count
 }
 
-func shChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selection int32) int32 {
+func shChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selection int32, ops *port.Cells) int32 {
 	// ChainContext format 1: the rules are lists of GLYPHS rather than
 	// coverage tables, grouped by the glyph they start at. Verbose, and
 	// what a compiler emits when the rule mentions a handful of glyphs
 	// rather than a class of them.
 	var n int32 = ShBufferLen(buf)
-	var cov int32 = st + port.BlobU16(b, st+2)
+	var cov int32 = st + fontbytes.FbU16(b, st+2)
 	var ci int32 = shCoverage(b, cov, ShGlyphAt(buf, at))
 	if ci < 0 {
 		return 0
 	}
-	var setOff int32 = st + port.BlobU16(b, (st+6)+(ci*2))
-	var rules int32 = port.BlobU16(b, setOff)
+	var setOff int32 = st + fontbytes.FbU16(b, (st+6)+(ci*2))
+	var rules int32 = fontbytes.FbU16(b, setOff)
 	var r int32 = 0
 	var took int32 = 0
 	for r < rules {
 		if took == 0 {
-			var rule int32 = setOff + port.BlobU16(b, (setOff+2)+(r*2))
-			var back int32 = port.BlobU16(b, rule)
+			var rule int32 = setOff + fontbytes.FbU16(b, (setOff+2)+(r*2))
+			var back int32 = fontbytes.FbU16(b, rule)
 			var inOff int32 = (rule + 2) + (back * 2)
-			var input int32 = port.BlobU16(b, inOff)
+			var input int32 = fontbytes.FbU16(b, inOff)
 			var aheadOff int32 = (inOff + 2) + ((input - 1) * 2)
-			var ahead int32 = port.BlobU16(b, aheadOff)
+			var ahead int32 = fontbytes.FbU16(b, aheadOff)
 			var recOff int32 = (aheadOff + 2) + (ahead * 2)
 			var ok int32 = 1
 			var i int32 = 0
@@ -2317,21 +2474,21 @@ func shChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selectio
 			}
 			if ok == 1 {
 				for i < back {
-					if port.BlobU16(b, (rule+2)+(i*2)) != ShGlyphAt(buf, (at-1)-i) {
+					if fontbytes.FbU16(b, (rule+2)+(i*2)) != ShGlyphAt(buf, (at-1)-i) {
 						ok = 0
 					}
 					i += 1
 				}
 				i = 1
 				for i < input {
-					if port.BlobU16(b, (inOff+2)+((i-1)*2)) != ShGlyphAt(buf, at+i) {
+					if fontbytes.FbU16(b, (inOff+2)+((i-1)*2)) != ShGlyphAt(buf, at+i) {
 						ok = 0
 					}
 					i += 1
 				}
 				i = 0
 				for i < ahead {
-					if port.BlobU16(b, (aheadOff+2)+(i*2)) != ShGlyphAt(buf, (at+input)+i) {
+					if fontbytes.FbU16(b, (aheadOff+2)+(i*2)) != ShGlyphAt(buf, (at+input)+i) {
 						ok = 0
 					}
 					i += 1
@@ -2340,13 +2497,16 @@ func shChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selectio
 			if ok == 1 {
 				shMarkUnsafe(buf, at-back, (at+input)+ahead)
 				var before int32 = ShBufferLen(buf)
-				var recs int32 = port.BlobU16(b, recOff)
+				var recs int32 = fontbytes.FbU16(b, recOff)
 				var q int32 = 0
 				for q < recs {
 					var rec int32 = (recOff + 2) + (q * 4)
-					var seq int32 = port.BlobU16(b, rec)
-					var which int32 = port.BlobU16(b, rec+2)
-					shApplyAt(b, tbl, which, buf, at+seq, selection)
+					var seq int32 = fontbytes.FbU16(b, rec)
+					var which int32 = fontbytes.FbU16(b, rec+2)
+					if ShNestEnter(ops) == 1 {
+						shApplyAt(b, tbl, which, buf, at+seq, selection, ops)
+						ShNestLeave(ops)
+					}
 					q += 1
 				}
 				took = input + (ShBufferLen(buf) - before)
@@ -2357,21 +2517,21 @@ func shChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selectio
 	return took
 }
 
-func shContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selection int32) int32 {
+func shContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selection int32, ops *port.Cells) int32 {
 	// PLAIN context, format 3 -- chaining without the backtrack and the
 	// lookahead. It is what chaining replaced, no compiler emits it any
 	// more, and a reader that handles only the chaining kind works
 	// until it meets a font from before 1998.
 	var n int32 = ShBufferLen(buf)
-	var input int32 = port.BlobU16(b, st+2)
-	var recs int32 = port.BlobU16(b, st+4)
+	var input int32 = fontbytes.FbU16(b, st+2)
+	var recs int32 = fontbytes.FbU16(b, st+4)
 	if (at + input) > n {
 		return 0
 	}
 	var i int32 = 0
 	var ok int32 = 1
 	for i < input {
-		var cov int32 = st + port.BlobU16(b, (st+6)+(i*2))
+		var cov int32 = st + fontbytes.FbU16(b, (st+6)+(i*2))
 		if shCoverage(b, cov, ShGlyphAt(buf, at+i)) < 0 {
 			ok = 0
 		}
@@ -2386,27 +2546,30 @@ func shContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, select
 	var r int32 = 0
 	for r < recs {
 		var rec int32 = recOff + (r * 4)
-		var seq int32 = port.BlobU16(b, rec)
-		var which int32 = port.BlobU16(b, rec+2)
-		shApplyAt(b, tbl, which, buf, at+seq, selection)
+		var seq int32 = fontbytes.FbU16(b, rec)
+		var which int32 = fontbytes.FbU16(b, rec+2)
+		if ShNestEnter(ops) == 1 {
+			shApplyAt(b, tbl, which, buf, at+seq, selection, ops)
+			ShNestLeave(ops)
+		}
 		r += 1
 	}
 	return input + (ShBufferLen(buf) - before)
 }
 
-func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selection int32) int32 {
+func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selection int32, ops *port.Cells) int32 {
 	// ChainContextSubst, type 6 format 3: three lists of coverage
 	// tables -- what must precede, what is matched, what must follow --
 	// and then a list of OTHER LOOKUPS to run at named positions inside
 	// the match. The nesting is why this file declares a function
 	// before defining it.
 	var n int32 = ShBufferLen(buf)
-	var back int32 = port.BlobU16(b, st+2)
+	var back int32 = fontbytes.FbU16(b, st+2)
 	var inOff int32 = (st + 4) + (back * 2)
-	var input int32 = port.BlobU16(b, inOff)
-	var aheadOff int32 = (inOff + 2) + (port.BlobU16(b, inOff) * 2)
-	var ahead int32 = port.BlobU16(b, aheadOff)
-	var recOff int32 = (aheadOff + 2) + (port.BlobU16(b, aheadOff) * 2)
+	var input int32 = fontbytes.FbU16(b, inOff)
+	var aheadOff int32 = (inOff + 2) + (fontbytes.FbU16(b, inOff) * 2)
+	var ahead int32 = fontbytes.FbU16(b, aheadOff)
+	var recOff int32 = (aheadOff + 2) + (fontbytes.FbU16(b, aheadOff) * 2)
 	if (at - back) < 0 {
 		return 0
 	}
@@ -2416,7 +2579,7 @@ func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selectio
 	var i int32 = 0
 	var ok int32 = 1
 	for i < back {
-		var cov int32 = st + port.BlobU16(b, (st+4)+(i*2))
+		var cov int32 = st + fontbytes.FbU16(b, (st+4)+(i*2))
 		if shCoverage(b, cov, ShGlyphAt(buf, (at-1)-i)) < 0 {
 			ok = 0
 		}
@@ -2424,7 +2587,7 @@ func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selectio
 	}
 	i = 0
 	for i < input {
-		var cov int32 = st + port.BlobU16(b, (inOff+2)+(i*2))
+		var cov int32 = st + fontbytes.FbU16(b, (inOff+2)+(i*2))
 		if shCoverage(b, cov, ShGlyphAt(buf, at+i)) < 0 {
 			ok = 0
 		}
@@ -2432,7 +2595,7 @@ func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selectio
 	}
 	i = 0
 	for i < ahead {
-		var cov int32 = st + port.BlobU16(b, (aheadOff+2)+(i*2))
+		var cov int32 = st + fontbytes.FbU16(b, (aheadOff+2)+(i*2))
 		if shCoverage(b, cov, ShGlyphAt(buf, (at+input)+i)) < 0 {
 			ok = 0
 		}
@@ -2443,19 +2606,22 @@ func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selectio
 	}
 	shMarkUnsafe(buf, at-back, (at+input)+ahead)
 	var before int32 = ShBufferLen(buf)
-	var recs int32 = port.BlobU16(b, recOff)
+	var recs int32 = fontbytes.FbU16(b, recOff)
 	var r int32 = 0
 	for r < recs {
 		var rec int32 = (recOff + 2) + (r * 4)
-		var seq int32 = port.BlobU16(b, rec)
-		var which int32 = port.BlobU16(b, rec+2)
-		shApplyAt(b, tbl, which, buf, at+seq, selection)
+		var seq int32 = fontbytes.FbU16(b, rec)
+		var which int32 = fontbytes.FbU16(b, rec+2)
+		if ShNestEnter(ops) == 1 {
+			shApplyAt(b, tbl, which, buf, at+seq, selection, ops)
+			ShNestLeave(ops)
+		}
 		r += 1
 	}
 	return input + (ShBufferLen(buf) - before)
 }
 
-func shApplyAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, selection int32) int32 {
+func shApplyAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, selection int32, ops *port.Cells) int32 {
 	// One lookup at one position. Answers how many glyphs of the buffer
 	// it consumed, or 0 if it did not apply -- and the caller advances
 	// by at least one either way.
@@ -2463,17 +2629,30 @@ func shApplyAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, select
 	// TYPE 7 IS NOT A LOOKUP, it is an indirection: a subtable too far
 	// into the table for a 16-bit offset is wrapped in an Extension
 	// whose only content is the real type and a 32-bit offset.
+	// A NESTED RECORD MAY NAME A POSITION PAST THE BUFFER (D1202): its
+	// sequence index is the font's, and a fuzzed one read a glyph that
+	// was not there. Nothing is applied where there is no glyph.
+	if at < 0 {
+		return 0
+	}
+	if at >= ShBufferLen(buf) {
+		return 0
+	}
 	var lk int32 = shLookupAt(b, tbl, idx)
-	var flags int32 = port.BlobU16(b, lk+2)
-	var subs int32 = port.BlobU16(b, lk+4)
+	var flags int32 = fontbytes.FbU16(b, lk+2)
+	var subs int32 = fontbytes.FbU16(b, lk+4)
 	var j int32 = 0
 	var took int32 = 0
 	for j < subs {
+		if ShVisit(ops) == 0 {
+			took = -1
+			j = subs
+		}
 		if took == 0 {
-			var ty int32 = port.BlobU16(b, lk)
-			var st int32 = lk + port.BlobU16(b, (lk+6)+(j*2))
+			var ty int32 = fontbytes.FbU16(b, lk)
+			var st int32 = lk + fontbytes.FbU16(b, (lk+6)+(j*2))
 			if ty == 7 {
-				ty = port.BlobU16(b, st+2)
+				ty = fontbytes.FbU16(b, st+2)
 				st += shU32(b, st+4)
 			}
 			if ty == 1 {
@@ -2489,20 +2668,23 @@ func shApplyAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, select
 				took = shLigature(b, flags, st, buf, at)
 			}
 			if ty == 5 {
-				if port.BlobU16(b, st) == 3 {
-					took = shContext3(b, tbl, st, buf, at, selection)
+				if fontbytes.FbU16(b, st) == 3 {
+					took = shContext3(b, tbl, st, buf, at, selection, ops)
 				}
 			}
 			if ty == 6 {
-				if port.BlobU16(b, st) == 1 {
-					took = shChain1(b, tbl, st, buf, at, selection)
+				if fontbytes.FbU16(b, st) == 1 {
+					took = shChain1(b, tbl, st, buf, at, selection, ops)
 				}
-				if port.BlobU16(b, st) == 3 {
-					took = shChain3(b, tbl, st, buf, at, selection)
+				if fontbytes.FbU16(b, st) == 3 {
+					took = shChain3(b, tbl, st, buf, at, selection, ops)
 				}
 			}
 		}
 		j += 1
+	}
+	if took < 0 {
+		return 0
 	}
 	return took
 }
@@ -2514,18 +2696,21 @@ func ShApply(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int32 {
 	// substitutes may make the buffer shorter, and the next lookup must
 	// see the result of the last one over the WHOLE run rather than
 	// over the tail of it.
+	var ops *port.Cells = port.NewCells()
 	var n int32 = shPlanLen(plan)
 	var i int32 = 0
+	ShVisitsStart(ops, ShBufferLen(buf))
 	for i < n {
 		var idx int32 = shPlanLookup(plan, i)
 		var mask int32 = shPlanMask(plan, i)
 		var lk int32 = shLookupAt(b, tbl, idx)
-		if port.BlobU16(b, lk) != 8 {
+		if fontbytes.FbU16(b, lk) != 8 {
 			var at int32 = 0
 			for at < ShBufferLen(buf) {
 				var took int32 = 0
 				if ShMaskMatch(mask, ShMaskAt(buf, at)) == 1 {
-					took = shApplyAt(b, tbl, idx, buf, at, shFeatureSelection(mask))
+					ShNestStart(ops)
+					took = shApplyAt(b, tbl, idx, buf, at, shFeatureSelection(mask), ops)
 				}
 				if took > 0 {
 					at += took
@@ -2603,9 +2788,9 @@ func shAnchorY(b []byte, a int32) int32 {
 }
 
 func shSinglePos(b []byte, st int32, buf *port.Cells, at int32) int32 {
-	var fmt int32 = port.BlobU16(b, st)
-	var cov int32 = st + port.BlobU16(b, st+2)
-	var vf int32 = port.BlobU16(b, st+4)
+	var fmt int32 = fontbytes.FbU16(b, st)
+	var cov int32 = st + fontbytes.FbU16(b, st+2)
+	var vf int32 = fontbytes.FbU16(b, st+4)
 	var ci int32 = shCoverage(b, cov, ShGlyphAt(buf, at))
 	if ci < 0 {
 		return 0
@@ -2626,10 +2811,10 @@ func shPairPos(b []byte, flags int32, st int32, buf *port.Cells, at int32) int32
 	// THE NEXT ONE THE LOOKUP CAN SEE, not the next one in the buffer:
 	// a kerning lookup that ignores marks kerns `A` against `V` through
 	// an accent between them.
-	var fmt int32 = port.BlobU16(b, st)
-	var cov int32 = st + port.BlobU16(b, st+2)
-	var vf1 int32 = port.BlobU16(b, st+4)
-	var vf2 int32 = port.BlobU16(b, st+6)
+	var fmt int32 = fontbytes.FbU16(b, st)
+	var cov int32 = st + fontbytes.FbU16(b, st+2)
+	var vf1 int32 = fontbytes.FbU16(b, st+4)
+	var vf2 int32 = fontbytes.FbU16(b, st+6)
 	var ci int32 = shCoverage(b, cov, ShGlyphAt(buf, at))
 	var second int32 = shNextUnskipped(b, buf, flags, at)
 	if ci < 0 {
@@ -2642,14 +2827,14 @@ func shPairPos(b []byte, flags int32, st int32, buf *port.Cells, at int32) int32
 	var w1 int32 = ShValueSize(vf1)
 	var w2 int32 = ShValueSize(vf2)
 	if fmt == 1 {
-		var setOff int32 = st + port.BlobU16(b, (st+10)+(ci*2))
-		var n int32 = port.BlobU16(b, setOff)
+		var setOff int32 = st + fontbytes.FbU16(b, (st+10)+(ci*2))
+		var n int32 = fontbytes.FbU16(b, setOff)
 		var i int32 = 0
 		var took int32 = 0
 		for i < n {
 			if took == 0 {
 				var rec int32 = (setOff + 2) + (i * ((2 + w1) + w2))
-				if port.BlobU16(b, rec) == g2 {
+				if fontbytes.FbU16(b, rec) == g2 {
 					shApplyValue(b, rec+2, vf1, buf, at)
 					shApplyValue(b, (rec+2)+w1, vf2, buf, second)
 					shMarkUnsafe(buf, at, second+1)
@@ -2667,9 +2852,9 @@ func shPairPos(b []byte, flags int32, st int32, buf *port.Cells, at int32) int32
 		return 0
 	}
 	if fmt == 2 {
-		var cd1 int32 = st + port.BlobU16(b, st+8)
-		var cd2 int32 = st + port.BlobU16(b, st+10)
-		var n2 int32 = port.BlobU16(b, st+14)
+		var cd1 int32 = st + fontbytes.FbU16(b, st+8)
+		var cd2 int32 = st + fontbytes.FbU16(b, st+10)
+		var n2 int32 = fontbytes.FbU16(b, st+14)
 		var c1 int32 = ShClassOf(b, cd1, ShGlyphAt(buf, at))
 		var c2 int32 = ShClassOf(b, cd2, g2)
 		var rec int32 = (st + 16) + (((c1 * n2) + c2) * (w1 + w2))
@@ -2684,7 +2869,7 @@ func shPairPos(b []byte, flags int32, st int32, buf *port.Cells, at int32) int32
 	return 0
 }
 
-func shMarkBase(b []byte, st int32, buf *port.Cells, at int32) int32 {
+func shMarkBase(b []byte, st int32, buf *port.Cells, at int32, ops *port.Cells) int32 {
 	// MarkBasePos: a mark is drawn where the base says, not where the
 	// pen is. The base carries an anchor per mark class and the mark
 	// carries one of its own, and the mark's offset is the difference.
@@ -2693,16 +2878,16 @@ func shMarkBase(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	// flags say -- HarfBuzz looks back with `IgnoreMarks` and does not
 	// check GDEF's class, because a font that marks its bases wrongly
 	// is commoner than a font that means something else by it.
-	var mcov int32 = st + port.BlobU16(b, st+2)
-	var bcov int32 = st + port.BlobU16(b, st+4)
-	var classes int32 = port.BlobU16(b, st+6)
-	var marray int32 = st + port.BlobU16(b, st+8)
-	var barray int32 = st + port.BlobU16(b, st+10)
+	var mcov int32 = st + fontbytes.FbU16(b, st+2)
+	var bcov int32 = st + fontbytes.FbU16(b, st+4)
+	var classes int32 = fontbytes.FbU16(b, st+6)
+	var marray int32 = st + fontbytes.FbU16(b, st+8)
+	var barray int32 = st + fontbytes.FbU16(b, st+10)
 	var mi int32 = shCoverage(b, mcov, ShGlyphAt(buf, at))
 	if mi < 0 {
 		return 0
 	}
-	var base int32 = shPrevUnskipped(b, buf, 8, at)
+	var base int32 = shPrevBase(b, buf, at, ops)
 	if base < 0 {
 		return 0
 	}
@@ -2711,9 +2896,9 @@ func shMarkBase(b []byte, st int32, buf *port.Cells, at int32) int32 {
 		return 0
 	}
 	var rec int32 = (marray + 2) + (mi * 4)
-	var cls int32 = port.BlobU16(b, rec)
-	var manchor int32 = marray + port.BlobU16(b, rec+2)
-	var boff int32 = port.BlobU16(b, ((barray+2)+(bi*(classes*2)))+(cls*2))
+	var cls int32 = fontbytes.FbU16(b, rec)
+	var manchor int32 = marray + fontbytes.FbU16(b, rec+2)
+	var boff int32 = fontbytes.FbU16(b, ((barray+2)+(bi*(classes*2)))+(cls*2))
 	if boff == 0 {
 		return 0
 	}
@@ -2735,11 +2920,11 @@ func shMarkMark(b []byte, flags int32, st int32, buf *port.Cells, at int32) int3
 	// attaches to is the previous one the lookup can see, and it has to
 	// BE a mark -- otherwise a lookup meant to stack two accents would
 	// put the second one on the letter.
-	var m1cov int32 = st + port.BlobU16(b, st+2)
-	var m2cov int32 = st + port.BlobU16(b, st+4)
-	var classes int32 = port.BlobU16(b, st+6)
-	var m1array int32 = st + port.BlobU16(b, st+8)
-	var m2array int32 = st + port.BlobU16(b, st+10)
+	var m1cov int32 = st + fontbytes.FbU16(b, st+2)
+	var m2cov int32 = st + fontbytes.FbU16(b, st+4)
+	var classes int32 = fontbytes.FbU16(b, st+6)
+	var m1array int32 = st + fontbytes.FbU16(b, st+8)
+	var m2array int32 = st + fontbytes.FbU16(b, st+10)
 	var mi int32 = shCoverage(b, m1cov, ShGlyphAt(buf, at))
 	if mi < 0 {
 		return 0
@@ -2756,9 +2941,9 @@ func shMarkMark(b []byte, flags int32, st int32, buf *port.Cells, at int32) int3
 		return 0
 	}
 	var rec int32 = (m1array + 2) + (mi * 4)
-	var cls int32 = port.BlobU16(b, rec)
-	var manchor int32 = m1array + port.BlobU16(b, rec+2)
-	var boff int32 = port.BlobU16(b, ((m2array+2)+(bi*(classes*2)))+(cls*2))
+	var cls int32 = fontbytes.FbU16(b, rec)
+	var manchor int32 = m1array + fontbytes.FbU16(b, rec+2)
+	var boff int32 = fontbytes.FbU16(b, ((m2array+2)+(bi*(classes*2)))+(cls*2))
 	if boff == 0 {
 		return 0
 	}
@@ -2783,12 +2968,12 @@ func shCursive(b []byte, flags int32, st int32, buf *port.Cells, at int32, rtl i
 	//
 	// The y-attachment is recorded rather than applied, because the
 	// glyph it hangs from may itself move later.
-	var cov int32 = st + port.BlobU16(b, st+2)
+	var cov int32 = st + fontbytes.FbU16(b, st+2)
 	var ci int32 = shCoverage(b, cov, ShGlyphAt(buf, at))
 	if ci < 0 {
 		return 0
 	}
-	var exitOff int32 = port.BlobU16(b, ((st+6)+(ci*4))+2)
+	var exitOff int32 = fontbytes.FbU16(b, ((st+6)+(ci*4))+2)
 	if exitOff == 0 {
 		return 0
 	}
@@ -2800,7 +2985,7 @@ func shCursive(b []byte, flags int32, st int32, buf *port.Cells, at int32, rtl i
 	if cj < 0 {
 		return 0
 	}
-	var entryOff int32 = port.BlobU16(b, (st+6)+(cj*4))
+	var entryOff int32 = fontbytes.FbU16(b, (st+6)+(cj*4))
 	if entryOff == 0 {
 		return 0
 	}
@@ -2852,7 +3037,7 @@ func shCursive(b []byte, flags int32, st int32, buf *port.Cells, at int32, rtl i
 	return 1
 }
 
-func shMarkLig(b []byte, st int32, buf *port.Cells, at int32) int32 {
+func shMarkLig(b []byte, st int32, buf *port.Cells, at int32, ops *port.Cells) int32 {
 	// MarkLigPos: a mark on a LIGATURE has to know which component of
 	// it to sit over, and the ligature carries one anchor per component
 	// per mark class.
@@ -2862,16 +3047,16 @@ func shMarkLig(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	// number of the component it fell after; a mark that merely follows
 	// the ligature belongs over the LAST component, which is what a
 	// reader expects of an accent typed after `fi`.
-	var mcov int32 = st + port.BlobU16(b, st+2)
-	var lcov int32 = st + port.BlobU16(b, st+4)
-	var classes int32 = port.BlobU16(b, st+6)
-	var marray int32 = st + port.BlobU16(b, st+8)
-	var larray int32 = st + port.BlobU16(b, st+10)
+	var mcov int32 = st + fontbytes.FbU16(b, st+2)
+	var lcov int32 = st + fontbytes.FbU16(b, st+4)
+	var classes int32 = fontbytes.FbU16(b, st+6)
+	var marray int32 = st + fontbytes.FbU16(b, st+8)
+	var larray int32 = st + fontbytes.FbU16(b, st+10)
 	var mi int32 = shCoverage(b, mcov, ShGlyphAt(buf, at))
 	if mi < 0 {
 		return 0
 	}
-	var lig int32 = shPrevUnskipped(b, buf, 8, at)
+	var lig int32 = shPrevBase(b, buf, at, ops)
 	if lig < 0 {
 		return 0
 	}
@@ -2879,11 +3064,11 @@ func shMarkLig(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	if li < 0 {
 		return 0
 	}
-	var attach int32 = larray + port.BlobU16(b, (larray+2)+(li*2))
+	var attach int32 = larray + fontbytes.FbU16(b, (larray+2)+(li*2))
 	var rec int32 = (marray + 2) + (mi * 4)
-	var comps int32 = port.BlobU16(b, attach)
-	var cls int32 = port.BlobU16(b, rec)
-	var manchor int32 = marray + port.BlobU16(b, rec+2)
+	var comps int32 = fontbytes.FbU16(b, attach)
+	var cls int32 = fontbytes.FbU16(b, rec)
+	var manchor int32 = marray + fontbytes.FbU16(b, rec+2)
 	var lid int32 = ShLigId(buf, lig)
 	var mid int32 = ShLigId(buf, at)
 	var mcomp int32 = ShLigComp(buf, at)
@@ -2899,7 +3084,7 @@ func shMarkLig(b []byte, st int32, buf *port.Cells, at int32) int32 {
 			}
 		}
 	}
-	var boff int32 = port.BlobU16(b, ((attach+2)+(which*(classes*2)))+(cls*2))
+	var boff int32 = fontbytes.FbU16(b, ((attach+2)+(which*(classes*2)))+(cls*2))
 	if boff == 0 {
 		return 0
 	}
@@ -2916,18 +3101,18 @@ func shMarkLig(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	return 1
 }
 
-func shPosContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, rtl int32) int32 {
+func shPosContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, rtl int32, ops *port.Cells) int32 {
 	// Plain contextual POSITIONING, the type nothing emits any more.
 	var n int32 = ShBufferLen(buf)
-	var input int32 = port.BlobU16(b, st+2)
-	var recs int32 = port.BlobU16(b, st+4)
+	var input int32 = fontbytes.FbU16(b, st+2)
+	var recs int32 = fontbytes.FbU16(b, st+4)
 	if (at + input) > n {
 		return 0
 	}
 	var i int32 = 0
 	var ok int32 = 1
 	for i < input {
-		var cov int32 = st + port.BlobU16(b, (st+6)+(i*2))
+		var cov int32 = st + fontbytes.FbU16(b, (st+6)+(i*2))
 		if shCoverage(b, cov, ShGlyphAt(buf, at+i)) < 0 {
 			ok = 0
 		}
@@ -2940,37 +3125,40 @@ func shPosContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, rtl
 	var r int32 = 0
 	for r < recs {
 		var rec int32 = recOff + (r * 4)
-		var seq int32 = port.BlobU16(b, rec)
-		var which int32 = port.BlobU16(b, rec+2)
-		shPosAt(b, tbl, which, buf, at+seq, rtl)
+		var seq int32 = fontbytes.FbU16(b, rec)
+		var which int32 = fontbytes.FbU16(b, rec+2)
+		if ShNestEnter(ops) == 1 {
+			shPosAt(b, tbl, which, buf, at+seq, rtl, ops)
+			ShNestLeave(ops)
+		}
 		r += 1
 	}
 	shMarkUnsafe(buf, at, at+input)
 	return input
 }
 
-func shPosChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, rtl int32) int32 {
+func shPosChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, rtl int32, ops *port.Cells) int32 {
 	// Chaining contextual positioning with the rules spelled out as
 	// glyph lists -- the shape a compiler emits when the rule names a
 	// handful of glyphs rather than a class of them.
 	var n int32 = ShBufferLen(buf)
-	var cov int32 = st + port.BlobU16(b, st+2)
+	var cov int32 = st + fontbytes.FbU16(b, st+2)
 	var ci int32 = shCoverage(b, cov, ShGlyphAt(buf, at))
 	if ci < 0 {
 		return 0
 	}
-	var setOff int32 = st + port.BlobU16(b, (st+6)+(ci*2))
-	var rules int32 = port.BlobU16(b, setOff)
+	var setOff int32 = st + fontbytes.FbU16(b, (st+6)+(ci*2))
+	var rules int32 = fontbytes.FbU16(b, setOff)
 	var r int32 = 0
 	var took int32 = 0
 	for r < rules {
 		if took == 0 {
-			var rule int32 = setOff + port.BlobU16(b, (setOff+2)+(r*2))
-			var back int32 = port.BlobU16(b, rule)
+			var rule int32 = setOff + fontbytes.FbU16(b, (setOff+2)+(r*2))
+			var back int32 = fontbytes.FbU16(b, rule)
 			var inOff int32 = (rule + 2) + (back * 2)
-			var input int32 = port.BlobU16(b, inOff)
+			var input int32 = fontbytes.FbU16(b, inOff)
 			var aheadOff int32 = (inOff + 2) + ((input - 1) * 2)
-			var ahead int32 = port.BlobU16(b, aheadOff)
+			var ahead int32 = fontbytes.FbU16(b, aheadOff)
 			var recOff int32 = (aheadOff + 2) + (ahead * 2)
 			var ok int32 = 1
 			var i int32 = 0
@@ -2982,21 +3170,21 @@ func shPosChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, rtl i
 			}
 			if ok == 1 {
 				for i < back {
-					if port.BlobU16(b, (rule+2)+(i*2)) != ShGlyphAt(buf, (at-1)-i) {
+					if fontbytes.FbU16(b, (rule+2)+(i*2)) != ShGlyphAt(buf, (at-1)-i) {
 						ok = 0
 					}
 					i += 1
 				}
 				i = 1
 				for i < input {
-					if port.BlobU16(b, (inOff+2)+((i-1)*2)) != ShGlyphAt(buf, at+i) {
+					if fontbytes.FbU16(b, (inOff+2)+((i-1)*2)) != ShGlyphAt(buf, at+i) {
 						ok = 0
 					}
 					i += 1
 				}
 				i = 0
 				for i < ahead {
-					if port.BlobU16(b, (aheadOff+2)+(i*2)) != ShGlyphAt(buf, (at+input)+i) {
+					if fontbytes.FbU16(b, (aheadOff+2)+(i*2)) != ShGlyphAt(buf, (at+input)+i) {
 						ok = 0
 					}
 					i += 1
@@ -3004,13 +3192,16 @@ func shPosChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, rtl i
 			}
 			if ok == 1 {
 				shMarkUnsafe(buf, at-back, (at+input)+ahead)
-				var recs int32 = port.BlobU16(b, recOff)
+				var recs int32 = fontbytes.FbU16(b, recOff)
 				var q int32 = 0
 				for q < recs {
 					var rec int32 = (recOff + 2) + (q * 4)
-					var seq int32 = port.BlobU16(b, rec)
-					var which int32 = port.BlobU16(b, rec+2)
-					shPosAt(b, tbl, which, buf, at+seq, rtl)
+					var seq int32 = fontbytes.FbU16(b, rec)
+					var which int32 = fontbytes.FbU16(b, rec+2)
+					if ShNestEnter(ops) == 1 {
+						shPosAt(b, tbl, which, buf, at+seq, rtl, ops)
+						ShNestLeave(ops)
+					}
 					q += 1
 				}
 				took = input
@@ -3021,16 +3212,16 @@ func shPosChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, rtl i
 	return took
 }
 
-func shChainPos(b []byte, tbl int32, flags int32, st int32, buf *port.Cells, at int32, rtl int32) int32 {
+func shChainPos(b []byte, tbl int32, flags int32, st int32, buf *port.Cells, at int32, rtl int32, ops *port.Cells) int32 {
 	// ChainContextPos format 3 -- the same three windows as the
 	// substitution one, running position lookups instead.
 	var n int32 = ShBufferLen(buf)
-	var back int32 = port.BlobU16(b, st+2)
+	var back int32 = fontbytes.FbU16(b, st+2)
 	var inOff int32 = (st + 4) + (back * 2)
-	var input int32 = port.BlobU16(b, inOff)
-	var aheadOff int32 = (inOff + 2) + (port.BlobU16(b, inOff) * 2)
-	var ahead int32 = port.BlobU16(b, aheadOff)
-	var recOff int32 = (aheadOff + 2) + (port.BlobU16(b, aheadOff) * 2)
+	var input int32 = fontbytes.FbU16(b, inOff)
+	var aheadOff int32 = (inOff + 2) + (fontbytes.FbU16(b, inOff) * 2)
+	var ahead int32 = fontbytes.FbU16(b, aheadOff)
+	var recOff int32 = (aheadOff + 2) + (fontbytes.FbU16(b, aheadOff) * 2)
 	if (at - back) < 0 {
 		return 0
 	}
@@ -3040,7 +3231,7 @@ func shChainPos(b []byte, tbl int32, flags int32, st int32, buf *port.Cells, at 
 	var i int32 = 0
 	var ok int32 = 1
 	for i < back {
-		var cov int32 = st + port.BlobU16(b, (st+4)+(i*2))
+		var cov int32 = st + fontbytes.FbU16(b, (st+4)+(i*2))
 		if shCoverage(b, cov, ShGlyphAt(buf, (at-1)-i)) < 0 {
 			ok = 0
 		}
@@ -3048,7 +3239,7 @@ func shChainPos(b []byte, tbl int32, flags int32, st int32, buf *port.Cells, at 
 	}
 	i = 0
 	for i < input {
-		var cov int32 = st + port.BlobU16(b, (inOff+2)+(i*2))
+		var cov int32 = st + fontbytes.FbU16(b, (inOff+2)+(i*2))
 		if shCoverage(b, cov, ShGlyphAt(buf, at+i)) < 0 {
 			ok = 0
 		}
@@ -3056,7 +3247,7 @@ func shChainPos(b []byte, tbl int32, flags int32, st int32, buf *port.Cells, at 
 	}
 	i = 0
 	for i < ahead {
-		var cov int32 = st + port.BlobU16(b, (aheadOff+2)+(i*2))
+		var cov int32 = st + fontbytes.FbU16(b, (aheadOff+2)+(i*2))
 		if shCoverage(b, cov, ShGlyphAt(buf, (at+input)+i)) < 0 {
 			ok = 0
 		}
@@ -3066,31 +3257,47 @@ func shChainPos(b []byte, tbl int32, flags int32, st int32, buf *port.Cells, at 
 		return 0
 	}
 	shMarkUnsafe(buf, at-back, (at+input)+ahead)
-	var recs int32 = port.BlobU16(b, recOff)
+	var recs int32 = fontbytes.FbU16(b, recOff)
 	var r int32 = 0
 	for r < recs {
 		var rec int32 = (recOff + 2) + (r * 4)
-		var seq int32 = port.BlobU16(b, rec)
-		var which int32 = port.BlobU16(b, rec+2)
-		shPosAt(b, tbl, which, buf, at+seq, rtl)
+		var seq int32 = fontbytes.FbU16(b, rec)
+		var which int32 = fontbytes.FbU16(b, rec+2)
+		if ShNestEnter(ops) == 1 {
+			shPosAt(b, tbl, which, buf, at+seq, rtl, ops)
+			ShNestLeave(ops)
+		}
 		r += 1
 	}
 	return input
 }
 
-func shPosAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, rtl int32) int32 {
+func shPosAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, rtl int32, ops *port.Cells) int32 {
 	// One positioning lookup at one position.
+	// A NESTED RECORD MAY NAME A POSITION PAST THE BUFFER (D1202): its
+	// sequence index is the font's, and a fuzzed one read a glyph that
+	// was not there. Nothing is applied where there is no glyph.
+	if at < 0 {
+		return 0
+	}
+	if at >= ShBufferLen(buf) {
+		return 0
+	}
 	var lk int32 = shLookupAt(b, tbl, idx)
-	var flags int32 = port.BlobU16(b, lk+2)
-	var subs int32 = port.BlobU16(b, lk+4)
+	var flags int32 = fontbytes.FbU16(b, lk+2)
+	var subs int32 = fontbytes.FbU16(b, lk+4)
 	var j int32 = 0
 	var took int32 = 0
 	for j < subs {
+		if ShVisit(ops) == 0 {
+			took = -1
+			j = subs
+		}
 		if took == 0 {
-			var ty int32 = port.BlobU16(b, lk)
-			var st int32 = lk + port.BlobU16(b, (lk+6)+(j*2))
+			var ty int32 = fontbytes.FbU16(b, lk)
+			var st int32 = lk + fontbytes.FbU16(b, (lk+6)+(j*2))
 			if ty == 9 {
-				ty = port.BlobU16(b, st+2)
+				ty = fontbytes.FbU16(b, st+2)
 				st += shU32(b, st+4)
 			}
 			if ty == 1 {
@@ -3103,29 +3310,32 @@ func shPosAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, rtl int3
 				took = shCursive(b, flags, st, buf, at, rtl)
 			}
 			if ty == 4 {
-				took = shMarkBase(b, st, buf, at)
+				took = shMarkBase(b, st, buf, at, ops)
 			}
 			if ty == 5 {
-				took = shMarkLig(b, st, buf, at)
+				took = shMarkLig(b, st, buf, at, ops)
 			}
 			if ty == 6 {
 				took = shMarkMark(b, flags, st, buf, at)
 			}
 			if ty == 7 {
-				if port.BlobU16(b, st) == 3 {
-					took = shPosContext3(b, tbl, st, buf, at, rtl)
+				if fontbytes.FbU16(b, st) == 3 {
+					took = shPosContext3(b, tbl, st, buf, at, rtl, ops)
 				}
 			}
 			if ty == 8 {
-				if port.BlobU16(b, st) == 1 {
-					took = shPosChain1(b, tbl, st, buf, at, rtl)
+				if fontbytes.FbU16(b, st) == 1 {
+					took = shPosChain1(b, tbl, st, buf, at, rtl, ops)
 				}
-				if port.BlobU16(b, st) == 3 {
-					took = shChainPos(b, tbl, flags, st, buf, at, rtl)
+				if fontbytes.FbU16(b, st) == 3 {
+					took = shChainPos(b, tbl, flags, st, buf, at, rtl, ops)
 				}
 			}
 		}
 		j += 1
+	}
+	if took < 0 {
+		return 0
 	}
 	return took
 }
@@ -3134,36 +3344,36 @@ func shSubPrimary(b []byte, lk int32, j int32) int32 {
 	// Subtable `j` of the lookup at `lk`'s primary coverage, -1 for a
 	// subtable `sh-pos-at` never applies, -2 for one it may apply at
 	// any glyph. The same decoding `sh-pos-at` does.
-	var ty int32 = port.BlobU16(b, lk)
-	var st int32 = lk + port.BlobU16(b, (lk+6)+(j*2))
+	var ty int32 = fontbytes.FbU16(b, lk)
+	var st int32 = lk + fontbytes.FbU16(b, (lk+6)+(j*2))
 	if ty == 9 {
-		ty = port.BlobU16(b, st+2)
+		ty = fontbytes.FbU16(b, st+2)
 		st += shU32(b, st+4)
 	}
 	if ty >= 1 {
 		if ty <= 6 {
-			return st + port.BlobU16(b, st+2)
+			return st + fontbytes.FbU16(b, st+2)
 		}
 	}
 	if ty == 7 {
-		if port.BlobU16(b, st) == 3 {
-			if port.BlobU16(b, st+2) == 0 {
+		if fontbytes.FbU16(b, st) == 3 {
+			if fontbytes.FbU16(b, st+2) == 0 {
 				return -2
 			} else {
-				return st + port.BlobU16(b, st+6)
+				return st + fontbytes.FbU16(b, st+6)
 			}
 		}
 	}
 	if ty == 8 {
-		if port.BlobU16(b, st) == 1 {
-			return st + port.BlobU16(b, st+2)
+		if fontbytes.FbU16(b, st) == 1 {
+			return st + fontbytes.FbU16(b, st+2)
 		}
-		if port.BlobU16(b, st) == 3 {
-			var inOff int32 = (st + 4) + (port.BlobU16(b, st+2) * 2)
-			if port.BlobU16(b, inOff) == 0 {
+		if fontbytes.FbU16(b, st) == 3 {
+			var inOff int32 = (st + 4) + (fontbytes.FbU16(b, st+2) * 2)
+			if fontbytes.FbU16(b, inOff) == 0 {
 				return -2
 			}
-			return st + port.BlobU16(b, inOff+2)
+			return st + fontbytes.FbU16(b, inOff+2)
 		}
 	}
 	return -1
@@ -3172,13 +3382,13 @@ func shSubPrimary(b []byte, lk int32, j int32) int32 {
 func shCovMax(b []byte, cov int32) int32 {
 	// The largest glyph id a coverage table names, -1 for none, -2
 	// for a format this does not read.
-	var fmt int32 = port.BlobU16(b, cov)
-	var n int32 = port.BlobU16(b, cov+2)
+	var fmt int32 = fontbytes.FbU16(b, cov)
+	var n int32 = fontbytes.FbU16(b, cov+2)
 	var hi int32 = -1
 	var k int32 = 0
 	if fmt == 1 {
 		for k < n {
-			var g int32 = port.BlobU16(b, (cov+4)+(k*2))
+			var g int32 = fontbytes.FbU16(b, (cov+4)+(k*2))
 			if g > hi {
 				hi = g
 			}
@@ -3186,7 +3396,7 @@ func shCovMax(b []byte, cov int32) int32 {
 		}
 	} else if fmt == 2 {
 		for k < n {
-			var g int32 = port.BlobU16(b, ((cov+4)+(k*6))+2)
+			var g int32 = fontbytes.FbU16(b, ((cov+4)+(k*6))+2)
 			if g > hi {
 				hi = g
 			}
@@ -3201,20 +3411,20 @@ func shCovMax(b []byte, cov int32) int32 {
 func shCovMark(b []byte, cov int32, pd *port.Cells, at int32) int32 {
 	// Every glyph the coverage table names, marked 1 in the digest
 	// whose glyph cells start at `at`.
-	var fmt int32 = port.BlobU16(b, cov)
-	var n int32 = port.BlobU16(b, cov+2)
+	var fmt int32 = fontbytes.FbU16(b, cov)
+	var n int32 = fontbytes.FbU16(b, cov+2)
 	var k int32 = 0
 	if fmt == 1 {
 		for k < n {
-			port.CellsSet(pd, at+port.BlobU16(b, (cov+4)+(k*2)), 1)
+			port.CellsSet(pd, at+fontbytes.FbU16(b, (cov+4)+(k*2)), 1)
 			k += 1
 		}
 	}
 	if fmt == 2 {
 		for k < n {
 			var rec int32 = (cov + 4) + (k * 6)
-			var last int32 = port.BlobU16(b, rec+2)
-			var g int32 = port.BlobU16(b, rec)
+			var last int32 = fontbytes.FbU16(b, rec+2)
+			var g int32 = fontbytes.FbU16(b, rec)
 			for g <= last {
 				port.CellsSet(pd, at+g, 1)
 				g += 1
@@ -3239,8 +3449,8 @@ func ShPosDigest(b []byte, tbl int32, idx int32, pd *port.Cells, f int32) int32 
 		return -2
 	}
 	if port.CellsAt(pd, 1+f) < 0 {
-		var ll int32 = tbl + port.BlobU16(b, tbl+8)
-		var count int32 = port.BlobU16(b, ll)
+		var ll int32 = tbl + fontbytes.FbU16(b, tbl+8)
+		var count int32 = fontbytes.FbU16(b, ll)
 		var q int32 = 0
 		port.CellsSet(pd, 1+f, port.CellsLen(pd))
 		port.CellsPush(pd, count)
@@ -3258,7 +3468,7 @@ func ShPosDigest(b []byte, tbl int32, idx int32, pd *port.Cells, f int32) int32 
 	}
 	if port.CellsAt(pd, (block+1)+idx) == -1 {
 		var lk int32 = shLookupAt(b, tbl, idx)
-		var subs int32 = port.BlobU16(b, lk+4)
+		var subs int32 = fontbytes.FbU16(b, lk+4)
 		var hi int32 = -1
 		var all int32 = 0
 		var j int32 = 0
@@ -3321,18 +3531,22 @@ func ShPositionX(b []byte, plan *port.Cells, buf *port.Cells, rtl int32, pd *por
 	if gpos < 0 {
 		return 0
 	}
+	var ops *port.Cells = port.NewCells()
 	var n int32 = shPlanLen(plan)
 	var i int32 = 0
+	ShVisitsStart(ops, ShBufferLen(buf))
 	for i < n {
 		var idx int32 = shPlanLookup(plan, i)
 		var mask int32 = shPlanMask(plan, i)
 		var d int32 = ShPosDigest(b, gpos, idx, pd, f)
 		var at int32 = 0
+		shBaseCacheReset(ops)
 		for at < ShBufferLen(buf) {
 			var took int32 = 0
 			if ShMaskMatch(mask, ShMaskAt(buf, at)) == 1 {
 				if ShPosMay(pd, d, ShGlyphAt(buf, at)) == 1 {
-					took = shPosAt(b, gpos, idx, buf, at, rtl)
+					ShNestStart(ops)
+					took = shPosAt(b, gpos, idx, buf, at, rtl, ops)
 				}
 			}
 			if took > 0 {
@@ -3370,16 +3584,20 @@ func ShPosition(b []byte, plan *port.Cells, buf *port.Cells, rtl int32) int32 {
 	if gpos < 0 {
 		return 0
 	}
+	var ops *port.Cells = port.NewCells()
 	var n int32 = shPlanLen(plan)
 	var i int32 = 0
+	ShVisitsStart(ops, ShBufferLen(buf))
 	for i < n {
 		var idx int32 = shPlanLookup(plan, i)
 		var mask int32 = shPlanMask(plan, i)
 		var at int32 = 0
+		shBaseCacheReset(ops)
 		for at < ShBufferLen(buf) {
 			var took int32 = 0
 			if ShMaskMatch(mask, ShMaskAt(buf, at)) == 1 {
-				took = shPosAt(b, gpos, idx, buf, at, rtl)
+				ShNestStart(ops)
+				took = shPosAt(b, gpos, idx, buf, at, rtl, ops)
 			}
 			if took > 0 {
 				at += took
@@ -3526,16 +3744,16 @@ func ShReverseSubst(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int3
 	for p < n {
 		var idx int32 = shPlanLookup(plan, p)
 		var lk int32 = shLookupAt(b, tbl, idx)
-		if port.BlobU16(b, lk) == 8 {
-			var subs int32 = port.BlobU16(b, lk+4)
+		if fontbytes.FbU16(b, lk) == 8 {
+			var subs int32 = fontbytes.FbU16(b, lk+4)
 			var j int32 = 0
 			for j < subs {
-				var st int32 = lk + port.BlobU16(b, (lk+6)+(j*2))
-				if port.BlobU16(b, st) == 1 {
-					var cov int32 = st + port.BlobU16(b, st+2)
-					var back int32 = port.BlobU16(b, st+4)
+				var st int32 = lk + fontbytes.FbU16(b, (lk+6)+(j*2))
+				if fontbytes.FbU16(b, st) == 1 {
+					var cov int32 = st + fontbytes.FbU16(b, st+2)
+					var back int32 = fontbytes.FbU16(b, st+4)
 					var aheadOff int32 = (st + 6) + (back * 2)
-					var ahead int32 = port.BlobU16(b, aheadOff)
+					var ahead int32 = fontbytes.FbU16(b, aheadOff)
 					var substOff int32 = (aheadOff + 2) + (ahead * 2)
 					var at int32 = ShBufferLen(buf) - 1
 					for at >= 0 {
@@ -3551,7 +3769,7 @@ func ShReverseSubst(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int3
 							}
 							if ok == 1 {
 								for i < back {
-									var c int32 = st + port.BlobU16(b, (st+6)+(i*2))
+									var c int32 = st + fontbytes.FbU16(b, (st+6)+(i*2))
 									if shCoverage(b, c, ShGlyphAt(buf, (at-1)-i)) < 0 {
 										ok = 0
 									}
@@ -3559,7 +3777,7 @@ func ShReverseSubst(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int3
 								}
 								i = 0
 								for i < ahead {
-									var c int32 = st + port.BlobU16(b, (aheadOff+2)+(i*2))
+									var c int32 = st + fontbytes.FbU16(b, (aheadOff+2)+(i*2))
 									if shCoverage(b, c, ShGlyphAt(buf, (at+1)+i)) < 0 {
 										ok = 0
 									}
@@ -3567,7 +3785,7 @@ func ShReverseSubst(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int3
 								}
 							}
 							if ok == 1 {
-								var made int32 = port.BlobU16(b, (substOff+2)+(ci*2))
+								var made int32 = fontbytes.FbU16(b, (substOff+2)+(ci*2))
 								shMarkUnsafe(buf, at-back, (at+1)+ahead)
 								port.CellsSet(buf, at*12, made)
 							}
@@ -3854,16 +4072,16 @@ func shGposKernCount(b []byte, script int32, lang int32) int32 {
 		return 0
 	}
 	var index int32 = shFindFeature(b, tbl, ls, 1801810542)
-	var fl int32 = tbl + port.BlobU16(b, tbl+6)
-	var req int32 = port.BlobU16(b, ls+2)
+	var fl int32 = tbl + fontbytes.FbU16(b, tbl+6)
+	var req int32 = fontbytes.FbU16(b, ls+2)
 	if req != 65535 {
 		if shU32(b, (fl+2)+(req*6)) == 1801810542 {
 			index = req
 		}
 	}
 	if index >= 0 {
-		var feature int32 = fl + port.BlobU16(b, (fl+6)+(index*6))
-		return port.BlobU16(b, feature+2)
+		var feature int32 = fl + fontbytes.FbU16(b, (fl+6)+(index*6))
+		return fontbytes.FbU16(b, feature+2)
 	}
 	return 0
 }
@@ -3872,7 +4090,7 @@ func shLegacyPair0(b []byte, data int32, end int32, left int32, right int32) int
 	if data > (end - 8) {
 		return 0
 	}
-	var n int32 = port.BlobU16(b, data)
+	var n int32 = fontbytes.FbU16(b, data)
 	var lo int32 = 0
 	var hi int32 = n
 	if n > (((end - data) - 8) / 6) {
@@ -3881,8 +4099,8 @@ func shLegacyPair0(b []byte, data int32, end int32, left int32, right int32) int
 	for lo < hi {
 		var mid int32 = lo + ((hi - lo) / 2)
 		var row int32 = (data + 8) + (mid * 6)
-		var a int32 = port.BlobU16(b, row)
-		var c int32 = port.BlobU16(b, row+2)
+		var a int32 = fontbytes.FbU16(b, row)
+		var c int32 = fontbytes.FbU16(b, row+2)
 		if (a == left) && (c == right) {
 			return shS16(b, row+4)
 		}
@@ -3899,8 +4117,8 @@ func shLegacyClass(b []byte, at int32, end int32, glyph int32) int32 {
 	if (at < 0) || (at > (end - 4)) {
 		return 0
 	}
-	var first int32 = port.BlobU16(b, at)
-	var count int32 = port.BlobU16(b, at+2)
+	var first int32 = fontbytes.FbU16(b, at)
+	var count int32 = fontbytes.FbU16(b, at+2)
 	if (glyph < first) || ((glyph - first) >= count) {
 		return 0
 	}
@@ -3908,16 +4126,16 @@ func shLegacyClass(b []byte, at int32, end int32, glyph int32) int32 {
 	if row > (end - 2) {
 		return 0
 	}
-	return port.BlobU16(b, row)
+	return fontbytes.FbU16(b, row)
 }
 
 func shLegacyPair2(b []byte, start int32, data int32, end int32, left int32, right int32) int32 {
 	if data > (end - 8) {
 		return 0
 	}
-	var lc int32 = start + port.BlobU16(b, data+2)
-	var rc int32 = start + port.BlobU16(b, data+4)
-	var array int32 = start + port.BlobU16(b, data+6)
+	var lc int32 = start + fontbytes.FbU16(b, data+2)
+	var rc int32 = start + fontbytes.FbU16(b, data+4)
+	var array int32 = start + fontbytes.FbU16(b, data+6)
 	var row int32 = shLegacyClass(b, lc, end, left)
 	var col int32 = shLegacyClass(b, rc, end, right)
 	var at int32 = (start + row) + col
@@ -3935,16 +4153,16 @@ func ShLegacyValue(b []byte, kern int32, left int32, right int32) int32 {
 	if (kern < 0) || (kern > (bytes - 4)) {
 		return 0
 	}
-	if port.BlobU16(b, kern) != 0 {
+	if fontbytes.FbU16(b, kern) != 0 {
 		return 0
 	}
-	var count int32 = port.BlobU16(b, kern+2)
+	var count int32 = fontbytes.FbU16(b, kern+2)
 	for i < count {
 		if at > (bytes - 6) {
 			return total
 		}
-		var length int32 = port.BlobU16(b, at+2)
-		var cover int32 = port.BlobU16(b, at+4)
+		var length int32 = fontbytes.FbU16(b, at+2)
+		var cover int32 = fontbytes.FbU16(b, at+4)
 		var value int32 = 0
 		if (length < 6) || (length > (bytes - at)) {
 			return total
@@ -4147,7 +4365,7 @@ func shCutU16(b []byte, at int32) int32 {
 	if (at + 2) > port.BlobLen(b) {
 		return -1
 	}
-	return port.BlobU16(b, at)
+	return fontbytes.FbU16(b, at)
 }
 
 func shCutInCov(b []byte, cov int32, g int32) int32 {

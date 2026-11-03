@@ -1,0 +1,32 @@
+;; C4 (D1202): READS INSIDE AN AUTHORED FONT ANSWER ZERO PAST ITS END.
+;;
+;; Every OpenType table is a graph of offsets the file itself supplies, and
+;; the readers that walk them -- the shaper's GSUB/GPOS/GDEF, metrics, cmap,
+;; the subsetters -- read where those offsets point. `fa-admit` proves the
+;; directory and the scalars every reader divides or loops by; it cannot
+;; prove every offset in every lookup without being a second shaper. So the
+;; readers read through these instead of the port's, which index raw arrays
+;; and stop the whole render (and process) on the first offset that points
+;; past the end. A read outside the file answers 0, the same rule `cz-u8`
+;; (CFF) and `og-u8` (glyf) already keep: a zero count ends a loop, a zero
+;; offset points at the table's own header, and a font that only reads
+;; inside itself gets exactly the numbers it got before.
+(ns nome.fontbytes
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [blob-len blob-u8 blob-u16]]
+            [kin.lang :refer [defn return let if - < > >=]]))
+
+(defn ^:pub ^I32 fb-u8 [^Blob b ^I32 at]
+  (if (< at 0) (return 0))
+  (if (>= at (blob-len b)) (return 0))
+  (return (blob-u8 b at)))
+
+(defn ^:pub ^I32 fb-u16 [^Blob b ^I32 at]
+  (if (< at 0) (return 0))
+  (if (> at (- (blob-len b) 2)) (return 0))
+  (return (blob-u16 b at)))
+
+(defn ^:pub ^I32 fb-i16 [^Blob b ^I32 at]
+  (let [^I32 v (fb-u16 b at)]
+    (if (>= v 32768) (return (- v 65536)))
+    (return v)))

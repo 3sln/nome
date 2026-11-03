@@ -1,0 +1,112 @@
+;; D1202 laws for `fa-admit`: the smallest face it takes, and one broken field
+;; at a time rejected. The font is 236 bytes: seven tables in tag order (cmap,
+;; glyf, head, hhea, hmtx, loca, maxp) at 124, 128, 128, 184, 220, 224, 228.
+(ns nome.fontadmittest
+  (:require [nome.lang :refer [I32 Bytes new-bytes bytes-len bytes-at bytes-push bytes-blob bytes-drop]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.port :refer [blob-len blob-u8]]
+            [nome.fontadmit :refer [fa-admit]]
+            [nome.fontbytes :refer [fb-u8 fb-u16 fb-i16]]
+            [nome.cffsubset :refer [cf-index-ok]]
+            [nome.resolveplan :refer [rp-font rp-font-raw]]
+            [kin.lang :refer [defn defdata return let set while if do comment + - < >= == != and]]))
+
+(defdata fat-bytes :emitter kin.lang/flat-array
+  :data [0 1 0 0 0 7 0 64 0 2 0 48 99 109 97 112 0 0 0 0 0 0 0 124 0 0 0 4 103 108 121 102 0 0 0 0 0 0 0 128 0 0 0 0 104 101 97 100 0 0 0 0 0 0 0 128 0 0 0 54 104 104 101 97 0 0 0 0 0 0 0 184 0 0 0 36 104 109 116 120 0 0 0 0 0 0 0 220 0 0 0 4 108 111 99 97 0 0 0 0 0 0 0 224 0 0 0 4 109 97 120 112 0 0 0 0 0 0 0 228 0 0 0 6 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 95 15 60 245 0 0 3 232 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 244 0 0 0 0 0 0 0 0 80 0 0 1 0 0]
+  :accessors {^I32 fat-byte [^I32 ignored ^I32 at]})
+
+(defn ^I32 fat-font [^:mut ^Bytes out ^I32 at ^I32 hi ^I32 lo]
+  (comment "The font with the two bytes at `at` replaced (-1: unchanged).")
+  (let [^:mut ^I32 i 0]
+    (while (< i 236)
+      (do (if (== i at) (bytes-push out hi)
+            (if (and (== i (+ at 1)) (>= at 0)) (bytes-push out lo) (bytes-push out (fat-byte 0 i))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 fat-admit [^I32 at ^I32 hi ^I32 lo]
+  (let [^Bytes f (new-bytes)]
+    (fat-font f at hi lo)
+    (return (fa-admit (bytes-blob f)))))
+
+(deftest test-fontadmit-smallest-face
+  (assert-eq (fat-admit -1 0 0) 1 "seven checked tables are a face"))
+
+(deftest test-fontadmit-each-broken-field
+  (assert-eq (fat-admit 146 0 15) 0 "unitsPerEm 15 is below OpenType's 16")
+  (assert-eq (fat-admit 146 0 16) 1 "unitsPerEm 16 is the least")
+  (assert-eq (fat-admit 146 64 0) 1 "unitsPerEm 16384 is the most")
+  (assert-eq (fat-admit 146 64 1) 0 "unitsPerEm 16385")
+  (assert-eq (fat-admit 178 0 2) 0 "indexToLocFormat 2")
+  (assert-eq (fat-admit 218 0 0) 0 "no long horizontal metric")
+  (assert-eq (fat-admit 218 0 2) 0 "two long metrics need eight hmtx bytes")
+  (assert-eq (fat-admit 232 0 0) 0 "no glyph")
+  (assert-eq (fat-admit 26 0 3) 0 "a cmap shorter than its header")
+  (assert-eq (fat-admit 58 0 53) 0 "a head shorter than indexToLocFormat")
+  (assert-eq (fat-admit 118 0 233) 0 "maxp past the end of the file")
+  (assert-eq (fat-admit 4 0 0) 0 "no tables")
+  (assert-eq (fat-admit 4 1 0) 0 "a directory longer than the file")
+  (assert-eq (fat-admit 106 0 0) 0 "loca of zero bytes")
+  (assert-eq (fat-admit 0 0 2) 0 "an unknown sfnt version"))
+
+(deftest test-fontadmit-otto-needs-cff
+  (let [^Bytes whole (new-bytes) ^Bytes otto (new-bytes) ^:mut ^I32 i 0]
+    (fat-font whole -1 0 0)
+    (bytes-push otto 79) (bytes-push otto 84) (bytes-push otto 84) (bytes-push otto 79)
+    (set i 4)
+    (while (< i 236) (do (bytes-push otto (bytes-at whole i)) (set i (+ i 1))))
+    (assert-eq (fa-admit (bytes-blob otto)) 0 "OTTO names CFF outlines and has none")))
+
+(deftest test-fontadmit-truncation
+  (let [^Bytes whole (new-bytes) ^Bytes cut (new-bytes) ^:mut ^I32 i 0]
+    (fat-font whole -1 0 0)
+    (while (< i 234) (do (bytes-push cut (bytes-at whole i)) (set i (+ i 1))))
+    (assert-eq (fa-admit (bytes-blob cut)) 1 "maxp ends at 234: its padding is not needed")
+    (bytes-drop cut 233)
+    (assert-eq (fa-admit (bytes-blob cut)) 0 "one byte short of maxp")
+    (assert-eq (fa-admit (text-blob "OTTO")) 0 "four bytes are a tag, not a font")))
+
+(deftest test-resolve-unwrapped-font-reuses-its-fetched-program
+  (let [^Bytes f (new-bytes) ^Bytes out (new-bytes) ^Bytes kind (new-bytes)]
+    (fat-font f -1 0 0)
+    (assert-eq (rp-font (bytes-blob f) out kind) (rp-font-raw) "the input handle is the font program")
+    (assert-eq (rp-font-raw) 2 "raw-program result discriminator")
+    (assert-eq (bytes-len out) 0 "no duplicate sfnt bytes")
+    (assert-eq (bytes-len kind) 4 "container kind remains sfnt")
+    (assert-eq (bytes-at kind 0) 115 "s")))
+
+(deftest test-resolve-tag-alone-is-no-face
+  (let [^Bytes out (new-bytes) ^Bytes kind (new-bytes)]
+    (assert-eq (rp-font (text-blob "OTTOprogram") out kind) 0 "D1202: a tag without a directory is refused")
+    (assert-eq (bytes-len kind) 0 "no container kind for a refused program")))
+
+(deftest test-fontbytes-read-zero-past-either-end
+  (let [^Bytes b (new-bytes)]
+    (bytes-push b 65) (bytes-push b 66) (bytes-push b 255) (bytes-push b 254)
+    (assert-eq (fb-u16 (bytes-blob b) 0) 16706 "inside: the port's answer")
+    (assert-eq (fb-u16 (bytes-blob b) 2) 65534 "the last whole word")
+    (assert-eq (fb-i16 (bytes-blob b) 2) -2 "signed")
+    (assert-eq (fb-u16 (bytes-blob b) 3) 0 "half a word past the end")
+    (assert-eq (fb-u16 (bytes-blob b) -1) 0 "before the start")
+    (assert-eq (fb-u8 (bytes-blob b) 3) 254 "the last byte")
+    (assert-eq (fb-u8 (bytes-blob b) 4) 0 "past the end")
+    (assert-eq (fb-u8 (bytes-blob b) -1) 0 "before the start")))
+
+(defn ^I32 fat-index [^I32 count ^I32 size ^I32 first ^I32 second ^I32 data]
+  (comment "An INDEX of one or two elements with one-byte offsets and `data` bytes.")
+  (let [^Bytes b (new-bytes) ^:mut ^I32 i 0]
+    (bytes-push b 0) (bytes-push b count) (bytes-push b size)
+    (bytes-push b 1) (bytes-push b first)
+    (if (== count 2) (bytes-push b second))
+    (while (< i data) (do (bytes-push b 7) (set i (+ i 1))))
+    (return (cf-index-ok (bytes-blob b) 0))))
+
+(deftest test-cffsubset-index-ok
+  (assert-eq (fat-index 1 1 3 0 2) 1 "one element of two bytes")
+  (assert-eq (fat-index 2 1 3 4 3) 1 "two elements, offsets 1 3 4")
+  (assert-eq (fat-index 1 1 3 0 1) 0 "data ends past the file")
+  (assert-eq (fat-index 1 0 3 0 2) 0 "offSize 0")
+  (assert-eq (fat-index 1 5 3 0 2) 0 "offSize 5")
+  (assert-eq (fat-index 2 1 3 2 3) 0 "an offset that goes back")
+  (assert-eq (cf-index-ok (text-blob "") 0) 0 "no count")
+  (assert-eq (cf-index-ok (text-blob "") -1) 0 "before the start"))

@@ -392,9 +392,20 @@ func JgIcc(b []byte, out *port.Cells) int32 {
 		if seen > port.BlobLen(b) {
 			return found
 		}
+		// THE WALK CAN STOP ON A LONE BYTE (C4, D1202): `jg-next`
+		// steps over a segment it has measured, which may end one
+		// byte short of the file -- `jg-find` asks before it reads
+		// the marker and so must this, and a profile segment whose
+		// length runs past the end is not a profile.
+		if jgFits(b, at, 2) == 0 {
+			return found
+		}
 		var m int32 = port.BlobU8(b, at+1)
 		if m == JgApp2() {
 			if jgIsIcc(b, at) == 1 {
+				if jgFits(b, at+2, jgU16(b, at+2)) == 0 {
+					return found
+				}
 				found += 1
 				var n int32 = jgU16(b, at+2)
 				var from int32 = at + 18

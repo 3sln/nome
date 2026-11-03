@@ -29,6 +29,7 @@
             [nome.metrics :refer [units-per-em]]
             [nome.woff2 :refer [w2-primary]]
             [nome.woff :refer [wo-unwrap wo-ok]]
+            [nome.fontadmit :refer [fa-admit]]
             [kin.lang :refer [defn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 
 (defdata rp-words :emitter kin.lang/flat-array
@@ -381,24 +382,28 @@
 (defn ^:pub ^I32 rp-font-raw [] (return 2))
 
 (defn ^:pub ^I32 rp-font [^Blob b ^:mut ^Bytes out ^:mut ^Bytes kind]
+  (comment "Every program, whatever wrapped it, passes `fa-admit` or is no face (D1202).")
   (if (< (blob-len b) 4) (return 0))
   (if (and (== (blob-u8 b 0) 119) (== (blob-u8 b 1) 79) (== (blob-u8 b 2) 70) (== (blob-u8 b 3) 70))
     (let [^Cells src (new-cells) ^Cells unwrapped (new-cells) ^:mut ^I32 i 0]
       (while (< i (blob-len b)) (do (cells-push src (blob-u8 b i)) (set i (+ i 1))))
       (if (!= (wo-unwrap src unwrapped (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) (wo-ok)) (return 0))
       (set i 0) (while (< i (cells-len unwrapped)) (do (bytes-push out (cells-at unwrapped i)) (set i (+ i 1))))
+      (if (== (fa-admit (bytes-blob out)) 0) (do (bytes-drop out 0) (return 0)))
       (bytes-push kind 119) (bytes-push kind 111) (bytes-push kind 102) (bytes-push kind 102)
       (return 1)))
   (if (and (== (blob-u8 b 0) 119) (== (blob-u8 b 1) 79) (== (blob-u8 b 2) 70) (== (blob-u8 b 3) 50))
     (let [^Cells decoded (new-cells) ^:mut ^I32 k 0]
       (if (!= (w2-primary b decoded) 0) (return 0))
       (while (< k (cells-len decoded)) (do (bytes-push out (cells-at decoded k)) (set k (+ k 1))))
+      (if (== (fa-admit (bytes-blob out)) 0) (do (bytes-drop out 0) (return 0)))
       (bytes-push kind 119) (bytes-push kind 111) (bytes-push kind 102) (bytes-push kind 102) (bytes-push kind 50)
       (return 1)))
   (if (or (and (== (blob-u8 b 0) 0) (== (blob-u8 b 1) 1) (== (blob-u8 b 2) 0) (== (blob-u8 b 3) 0))
           (and (== (blob-u8 b 0) 79) (== (blob-u8 b 1) 84) (== (blob-u8 b 2) 84) (== (blob-u8 b 3) 79))
           (and (== (blob-u8 b 0) 116) (== (blob-u8 b 1) 114) (== (blob-u8 b 2) 117) (== (blob-u8 b 3) 101)))
-    (do (bytes-push kind 115) (bytes-push kind 102) (bytes-push kind 110) (bytes-push kind 116) (return (rp-font-raw))))
+    (do (if (== (fa-admit b) 0) (return 0))
+        (bytes-push kind 115) (bytes-push kind 102) (bytes-push kind 110) (bytes-push kind 116) (return (rp-font-raw))))
   (return 0))
 
 (defn ^:pub ^I32 rp-supports [^Blob src ^Cells toks ^I32 from ^I32 to]

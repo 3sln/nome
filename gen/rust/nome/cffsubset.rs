@@ -3,6 +3,7 @@
 
 use crate::nome::cff::*;
 use crate::nome::cmap::*;
+use crate::nome::fontbytes::*;
 
 pub fn cf_ok() -> i32 {
     return 0;
@@ -44,7 +45,7 @@ pub(crate) fn cf_copy(b: &[u8], from: i32, to: i32, mut out: &mut crate::port::C
     // A span of the original, unchanged. Most of a subset is this.
     let mut p: i32 = from;
     while p < to {
-        crate::port::cells_push(out, crate::port::blob_u8(b, p));
+        crate::port::cells_push(out, fb_u8(b, p));
         p += 1;
     }
     return 0;
@@ -70,6 +71,51 @@ pub(crate) fn cf_dict_int(mut out: &mut crate::port::Cells, v: i32) -> i32 {
     cf_be32(out, v);
     return 0;
 }
+pub fn cf_index_ok(b: &[u8], at: i32) -> i32 {
+    if at < 0 {
+        return 0;
+    }
+    if (at + 2) > crate::port::blob_len(b) {
+        return 0;
+    }
+    let n: i32 = cz_index_count(b, at);
+    if n == 0 {
+        return 1;
+    }
+    if (at + 3) > crate::port::blob_len(b) {
+        return 0;
+    }
+    let size: i32 = fb_u8(b, at + 2);
+    if (size < 1) || (size > 4) {
+        return 0;
+    }
+    if ((at + 3) + ((n + 1) * size)) > crate::port::blob_len(b) {
+        return 0;
+    }
+    if cz_index_at(b, at, 0) != ((at + 3) + ((n + 1) * size)) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < n {
+        if cz_index_size(b, at, i) < 0 {
+            return 0;
+        }
+        i += 1;
+    }
+    if cz_index_end(b, at) > crate::port::blob_len(b) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn cf_span_ok(b: &[u8], at: i32, n: i32) -> i32 {
+    if (at < 0) || (n < 0) {
+        return 0;
+    }
+    if n > (crate::port::blob_len(b) - at) {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn cf_range_step(fmt: i32) -> i32 {
     // Format 1's `nLeft` is one byte and format 2's is two, which is
     // the whole difference between them.
@@ -80,9 +126,9 @@ pub(crate) fn cf_range_step(fmt: i32) -> i32 {
 }
 pub(crate) fn cf_range_left(b: &[u8], p: i32, fmt: i32) -> i32 {
     if fmt == 1 {
-        return crate::port::blob_u8(b, p + 2);
+        return fb_u8(b, p + 2);
     }
-    return (crate::port::blob_u8(b, p + 2) * 256) + crate::port::blob_u8(b, p + 3);
+    return (fb_u8(b, p + 2) * 256) + fb_u8(b, p + 3);
 }
 pub fn cf_charset_size(b: &[u8], at: i32, glyphs: i32) -> i32 {
     // The length of the charset at `at`, or -1 for a format this
@@ -96,7 +142,7 @@ pub fn cf_charset_size(b: &[u8], at: i32, glyphs: i32) -> i32 {
     if at >= crate::port::blob_len(b) {
         return -1;
     }
-    let fmt: i32 = crate::port::blob_u8(b, at);
+    let fmt: i32 = fb_u8(b, at);
     if fmt == 0 {
         return 1 + (2 * (glyphs - 1));
     }
@@ -143,14 +189,14 @@ pub(crate) fn cf_top_kept(b: &[u8], from: i32, to: i32, mut out: &mut crate::por
     let mut start: i32 = from;
     let mut n: i32 = 0;
     while p < to {
-        let v: i32 = crate::port::blob_u8(b, p);
+        let v: i32 = fb_u8(b, p);
         if v >= 28 {
             p += cz_dict_step(b, p);
         } else if v < 28 {
             let mut op: i32 = v;
             let mut size: i32 = 1;
             if v == 12 {
-                op = 1200 + crate::port::blob_u8(b, p + 1);
+                op = 1200 + fb_u8(b, p + 1);
                 size = 2;
             }
             if cf_op_moves(op) == 0 {
@@ -300,7 +346,7 @@ pub fn cf_subset(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::p
     if (base + 4) > crate::port::blob_len(b) {
         return cf_not_cff();
     }
-    let hdr: i32 = crate::port::blob_u8(b, base + 2);
+    let hdr: i32 = fb_u8(b, base + 2);
     if hdr < 4 {
         return cf_not_cff();
     }
@@ -310,6 +356,12 @@ pub fn cf_subset(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::p
     let gsubrs: i32 = cz_index_end(b, strings);
     let gend: i32 = cz_index_end(b, gsubrs);
     if gend > crate::port::blob_len(b) {
+        return cf_truncated();
+    }
+    if (cf_index_ok(b, names) == 0) || (cf_index_ok(b, tops) == 0) {
+        return cf_truncated();
+    }
+    if (cf_index_ok(b, strings) == 0) || (cf_index_ok(b, gsubrs) == 0) {
         return cf_truncated();
     }
     if cz_index_count(b, tops) < 1 {
@@ -337,12 +389,25 @@ pub fn cf_subset(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::p
     if cs < 0 {
         return cf_truncated();
     }
+    if cf_index_ok(b, base + cs) == 0 {
+        return cf_truncated();
+    }
+    if poff >= 0 {
+        if cf_span_ok(b, base + poff, psize) == 0 {
+            return cf_truncated();
+        }
+    }
     let glyphs: i32 = cz_index_count(b, base + cs);
     // `charset` 0, 1 and 2 are the three built-in
     // charsets and not offsets either.
     let chsize: i32 = cf_charset_length(b, base, chset, glyphs);
     if chsize < 0 {
         return cf_unsupported();
+    }
+    if cf_more_than_two(chset) == 1 {
+        if cf_span_ok(b, base + chset, chsize) == 0 {
+            return cf_truncated();
+        }
     }
     // The local Subrs offset is relative to the
     // PRIVATE DICT, so the Subrs go after the DICT at
@@ -358,6 +423,9 @@ pub fn cf_subset(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::p
             }
             lrel = rel;
             lsubrs = (base + poff) + rel;
+            if cf_index_ok(b, lsubrs) == 0 {
+                return cf_truncated();
+            }
             lsize = cz_index_end(b, lsubrs) - lsubrs;
         }
     }
@@ -386,10 +454,10 @@ pub fn cf_subset(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::p
     // were, a header size of four because that is
     // what this writes, and the absolute offset
     // size, which §4 says is unused.
-    crate::port::cells_push(out, crate::port::blob_u8(b, base));
-    crate::port::cells_push(out, crate::port::blob_u8(b, base + 1));
+    crate::port::cells_push(out, fb_u8(b, base));
+    crate::port::cells_push(out, fb_u8(b, base + 1));
     crate::port::cells_push(out, 4);
-    crate::port::cells_push(out, crate::port::blob_u8(b, base + 3));
+    crate::port::cells_push(out, fb_u8(b, base + 3));
     cf_copy(b, names, tops, out);
     // The Top DICT INDEX: one element, four-byte
     // offsets, one-based as every INDEX is.

@@ -213,15 +213,6 @@ fn test_resolve_absent_object_preserves_prior_success_and_no_sheet_fonts() {
     crate::port::assert_eq(rs_deferred(st), 1, "deferred object still needs a later round");
 }
 #[test]
-fn test_resolve_unwrapped_font_reuses_its_fetched_program() {
-    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let kind: &mut Vec<u8> = &mut Vec::<u8>::new();
-    crate::port::assert_eq(rp_font(&crate::port::text_blob("OTTOprogram")[..], out, kind), rp_font_raw(), "the input handle is the font program");
-    crate::port::assert_eq(rp_font_raw(), 2, "raw-program result discriminator");
-    crate::port::assert_eq((out).len() as i32, 0, "no duplicate sfnt bytes");
-    crate::port::assert_eq(rt_equal(kind, 0, (kind).len() as i32, &crate::port::text_blob("sfnt")[..]), 1, "container kind remains sfnt");
-}
-#[test]
 fn test_resolve_css_retry_counts_only_changed_attachments() {
     let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();

@@ -64,14 +64,14 @@ public static class Shape {
         return 0;
     }
     internal static int ShU32(byte[] b, int i) {
-        return (nome.Port.BlobU16(b, i) * 65536) + nome.Port.BlobU16(b, i + 2);
+        return (Fontbytes.FbU16(b, i) * 65536) + Fontbytes.FbU16(b, i + 2);
     }
     internal static int ShS16(byte[] b, int i) {
         // A signed 16-bit field. Every number in a value record and every
         // anchor coordinate is signed, and reading one unsigned puts a mark
         // sixty thousand units to the right instead of a little to the
         // left.
-        int v = nome.Port.BlobU16(b, i);
+        int v = Fontbytes.FbU16(b, i);
         if (v >= 32768) {
             return v - 65536;
         }
@@ -130,13 +130,13 @@ public static class Shape {
         // two features of the same tag in one language system has a second
         // one nothing will ever reach, and a reader that collected both
         // would apply lookups HarfBuzz does not.
-        int fl = tbl + nome.Port.BlobU16(b, tbl + 6);
-        int n = nome.Port.BlobU16(b, ls + 4);
+        int fl = tbl + Fontbytes.FbU16(b, tbl + 6);
+        int n = Fontbytes.FbU16(b, ls + 4);
         int i = 0;
         int found = -1;
         while (i < n) {
             if (found == -1) {
-                int idx = nome.Port.BlobU16(b, (ls + 6) + (i * 2));
+                int idx = Fontbytes.FbU16(b, (ls + 6) + (i * 2));
                 if (ShU32(b, (fl + 2) + (idx * 6)) == tag) {
                     found = idx;
                 }
@@ -197,7 +197,26 @@ public static class Shape {
         }
         return @out;
     }
-    internal static int ShAddStaged(byte[] b, int tbl, int ls, int tag, int stage, int mask, nome.Port.Cells @out) {
+    internal static int ShWhereStart(nome.Port.Cells where) {
+        nome.Port.CellsDrop(where, 0);
+        nome.Port.CellsPush(where, 1048576);
+        return 0;
+    }
+    internal static int ShWhereRow(nome.Port.Cells where, int lk) {
+        // The latest row of lookup `lk`, or -1, growing the map to reach it.
+        while (nome.Port.CellsLen(where) < (lk + 2)) {
+            nome.Port.CellsPush(where, 0);
+        }
+        return nome.Port.CellsAt(where, lk + 1) - 1;
+    }
+    internal static int ShWhereSpend(nome.Port.Cells where) {
+        if (nome.Port.CellsAt(where, 0) <= 0) {
+            return 0;
+        }
+        nome.Port.CellsSet(where, 0, nome.Port.CellsAt(where, 0) - 1);
+        return 1;
+    }
+    internal static int ShAddStaged(byte[] b, int tbl, int ls, int tag, int stage, int mask, nome.Port.Cells @out, nome.Port.Cells where) {
         // One feature's lookups, at one stage and with one mask. A lookup
         // two features name at the same stage gets BOTH masks, which is how
         // a font can share one lookup between `medi` and `fina`.
@@ -205,24 +224,22 @@ public static class Shape {
         if (idx < 0) {
             return 0;
         }
-        int fl = tbl + nome.Port.BlobU16(b, tbl + 6);
-        int ft = fl + nome.Port.BlobU16(b, ((fl + 2) + (idx * 6)) + 4);
-        int n = nome.Port.BlobU16(b, ft + 2);
+        int fl = tbl + Fontbytes.FbU16(b, tbl + 6);
+        int ft = fl + Fontbytes.FbU16(b, ((fl + 2) + (idx * 6)) + 4);
+        int n = Fontbytes.FbU16(b, ft + 2);
         int i = 0;
         while (i < n) {
-            int lk = nome.Port.BlobU16(b, (ft + 4) + (i * 2));
-            int rows = nome.Port.CellsLen(@out) / 3;
+            int lk = Fontbytes.FbU16(b, (ft + 4) + (i * 2));
+            int latest = ShWhereRow(where, lk);
             int seen = -1;
-            int r = 0;
-            while (r < rows) {
-                if (seen == -1) {
-                    if (nome.Port.CellsAt(@out, r * 3) == stage) {
-                        if (nome.Port.CellsAt(@out, (r * 3) + 1) == lk) {
-                            seen = r;
-                        }
-                    }
+            if (latest >= 0) {
+                if (nome.Port.CellsAt(@out, latest * 3) == stage) {
+                    seen = latest;
                 }
-                r += 1;
+            }
+            if (ShWhereSpend(where) == 0) {
+                seen = -2;
+                i = n;
             }
             if (seen >= 0) {
                 int had = nome.Port.CellsAt(@out, (seen * 3) + 2);
@@ -236,7 +253,8 @@ public static class Shape {
                     value = incoming;
                 }
                 nome.Port.CellsSet(@out, (seen * 3) + 2, ShFeatureMask(bits, value));
-            } else {
+            } else if (seen == -1) {
+                nome.Port.CellsSet(where, lk + 1, (nome.Port.CellsLen(@out) / 3) + 1);
                 nome.Port.CellsPush(@out, stage);
                 nome.Port.CellsPush(@out, lk);
                 nome.Port.CellsPush(@out, mask);
@@ -245,46 +263,65 @@ public static class Shape {
         }
         return 0;
     }
+    internal static int ShImin(int a, int b) {
+        if (a < b) {
+            return a;
+        }
+        return b;
+    }
+    internal static int ShRowBefore(nome.Port.Cells rows, int a, int b) {
+        // 1 when row `a` sorts before row `b`: stage, then lookup index.
+        int sa = nome.Port.CellsAt(rows, a * 3);
+        int sb = nome.Port.CellsAt(rows, b * 3);
+        if (sa < sb) {
+            return 1;
+        }
+        if (sa > sb) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(rows, (a * 3) + 1) < nome.Port.CellsAt(rows, (b * 3) + 1)) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int ShSortPlan(nome.Port.Cells @out) {
         // By stage, then by lookup index -- an insertion sort over triples.
+        // 
+        // A MERGE, NOT AN INSERTION (D1202): a font names up to 65535
+        // lookups and the insertion sort was quadratic in them. Rows are
+        // unique by (stage, lookup), so any correct sort leaves one order.
         int n = nome.Port.CellsLen(@out) / 3;
-        int i = 1;
-        while (i < n) {
-            int sv = nome.Port.CellsAt(@out, i * 3);
-            int lv = nome.Port.CellsAt(@out, (i * 3) + 1);
-            int mv = nome.Port.CellsAt(@out, (i * 3) + 2);
-            int j = i;
-            int going = 1;
-            while (going == 1) {
-                if (j == 0) {
-                    going = 0;
-                } else {
-                    int ps = nome.Port.CellsAt(@out, (j - 1) * 3);
-                    int pl = nome.Port.CellsAt(@out, ((j - 1) * 3) + 1);
-                    int after = 0;
-                    if (ps > sv) {
-                        after = 1;
-                    }
-                    if (ps == sv) {
-                        if (pl > lv) {
-                            after = 1;
-                        }
-                    }
-                    if (after == 1) {
-                        int pm = nome.Port.CellsAt(@out, ((j - 1) * 3) + 2);
-                        nome.Port.CellsSet(@out, j * 3, ps);
-                        nome.Port.CellsSet(@out, (j * 3) + 1, pl);
-                        nome.Port.CellsSet(@out, (j * 3) + 2, pm);
-                        j -= 1;
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        int width = 1;
+        while (width < n) {
+            int lo = 0;
+            nome.Port.CellsDrop(tmp, 0);
+            while (lo < n) {
+                int mid = ShImin(lo + width, n);
+                int hi = ShImin(lo + (2 * width), n);
+                int a = lo;
+                int c = mid;
+                while ((a < mid) || (c < hi)) {
+                    if ((a < mid) && ((c >= hi) || (ShRowBefore(@out, c, a) == 0))) {
+                        nome.Port.CellsPush(tmp, nome.Port.CellsAt(@out, a * 3));
+                        nome.Port.CellsPush(tmp, nome.Port.CellsAt(@out, (a * 3) + 1));
+                        nome.Port.CellsPush(tmp, nome.Port.CellsAt(@out, (a * 3) + 2));
+                        a += 1;
                     } else {
-                        going = 0;
+                        nome.Port.CellsPush(tmp, nome.Port.CellsAt(@out, c * 3));
+                        nome.Port.CellsPush(tmp, nome.Port.CellsAt(@out, (c * 3) + 1));
+                        nome.Port.CellsPush(tmp, nome.Port.CellsAt(@out, (c * 3) + 2));
+                        c += 1;
                     }
                 }
+                lo = hi;
             }
-            nome.Port.CellsSet(@out, j * 3, sv);
-            nome.Port.CellsSet(@out, (j * 3) + 1, lv);
-            nome.Port.CellsSet(@out, (j * 3) + 2, mv);
-            i += 1;
+            int k = 0;
+            while (k < nome.Port.CellsLen(tmp)) {
+                nome.Port.CellsSet(@out, k, nome.Port.CellsAt(tmp, k));
+                k += 1;
+            }
+            width *= 2;
         }
         return 0;
     }
@@ -783,8 +820,8 @@ public static class Shape {
         // The Script table for a tag, falling back to `DFLT` -- which is
         // what a font uses to say `everything else`. A font with neither is
         // a font with no lookups for this text, which is not an error.
-        int sl = tbl + nome.Port.BlobU16(b, tbl + 4);
-        int n = nome.Port.BlobU16(b, sl);
+        int sl = tbl + Fontbytes.FbU16(b, tbl + 4);
+        int n = Fontbytes.FbU16(b, sl);
         int i = 0;
         int found = -1;
         int fallback = -1;
@@ -792,10 +829,10 @@ public static class Shape {
             int rec = (sl + 2) + (i * 6);
             int tag = ShU32(b, rec);
             if (tag == script) {
-                found = sl + nome.Port.BlobU16(b, rec + 4);
+                found = sl + Fontbytes.FbU16(b, rec + 4);
             }
             if (tag == ShTagDfltScript()) {
-                fallback = sl + nome.Port.BlobU16(b, rec + 4);
+                fallback = sl + Fontbytes.FbU16(b, rec + 4);
             }
             i += 1;
         }
@@ -808,14 +845,14 @@ public static class Shape {
         // The LangSys for a language tag, falling back to the script's
         // default one. `dflt` names the default explicitly and is the same
         // thing.
-        int n = nome.Port.BlobU16(b, scriptOff + 2);
+        int n = Fontbytes.FbU16(b, scriptOff + 2);
         int i = 0;
         int found = -1;
         if (lang != ShTagDfltLang()) {
             while (i < n) {
                 int rec = (scriptOff + 4) + (i * 6);
                 if (ShU32(b, rec) == lang) {
-                    found = scriptOff + nome.Port.BlobU16(b, rec + 4);
+                    found = scriptOff + Fontbytes.FbU16(b, rec + 4);
                 }
                 i += 1;
             }
@@ -823,7 +860,7 @@ public static class Shape {
         if (found >= 0) {
             return found;
         }
-        int d = nome.Port.BlobU16(b, scriptOff);
+        int d = Fontbytes.FbU16(b, scriptOff);
         if (d == 0) {
             return -1;
         }
@@ -845,8 +882,8 @@ public static class Shape {
         if (ShFindFeature(b, tbl, ls, tag) >= 0) {
             return 1;
         }
-        int req = nome.Port.BlobU16(b, ls + 2);
-        int fl = tbl + nome.Port.BlobU16(b, tbl + 6);
+        int req = Fontbytes.FbU16(b, ls + 2);
+        int fl = tbl + Fontbytes.FbU16(b, tbl + 6);
         if (req != 65535) {
             if (ShU32(b, (fl + 2) + (req * 6)) == tag) {
                 return 1;
@@ -860,38 +897,32 @@ public static class Shape {
         }
         return 0;
     }
-    internal static int ShPushOnce(nome.Port.Cells @out, int v, int value) {
+    internal static int ShPushOnce(nome.Port.Cells @out, nome.Port.Cells where, int v, int value) {
         // A lookup may be named by more than one feature and must still run
-        // once. The list is small, so the test is linear.
+        // once. `where` finds the row it already has.
         // 
         // Stage 0 and the global mask, which is what the default shaper
         // wants for everything.
-        int n = nome.Port.CellsLen(@out) / 3;
-        int i = 0;
-        int seen = 0;
-        while (i < n) {
-            if (nome.Port.CellsAt(@out, (i * 3) + 1) == v) {
-                int oldMask = nome.Port.CellsAt(@out, (i * 3) + 2);
-                if (value > ShFeatureSelection(oldMask)) {
-                    nome.Port.CellsSet(@out, (i * 3) + 2, ShFeatureMask(oldMask % 512, value));
-                }
-                seen = 1;
+        int row = ShWhereRow(where, v);
+        if (row >= 0) {
+            int oldMask = nome.Port.CellsAt(@out, (row * 3) + 2);
+            if (value > ShFeatureSelection(oldMask)) {
+                nome.Port.CellsSet(@out, (row * 3) + 2, ShFeatureMask(oldMask % 512, value));
             }
-            i += 1;
-        }
-        if (seen == 0) {
+        } else {
+            nome.Port.CellsSet(where, v + 1, (nome.Port.CellsLen(@out) / 3) + 1);
             nome.Port.CellsPush(@out, 0);
             nome.Port.CellsPush(@out, v);
             nome.Port.CellsPush(@out, ShFeatureMask(1, value));
         }
         return 0;
     }
-    internal static int ShAddFeature(byte[] b, int tbl, int index, nome.Port.Cells want, nome.Port.Cells @out, int always) {
+    internal static int ShAddFeature(byte[] b, int tbl, int index, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where, int always) {
         // One feature's lookups, if the caller asked for its tag. The
         // REQUIRED feature of a language system is added whatever its tag,
         // which is what `always` is for -- a font may make a feature
         // mandatory and a shaper does not get to decline it.
-        int fl = tbl + nome.Port.BlobU16(b, tbl + 6);
+        int fl = tbl + Fontbytes.FbU16(b, tbl + 6);
         int rec = (fl + 2) + (index * 6);
         int tag = ShU32(b, rec);
         int value = ShFeatureValue(want, tag);
@@ -903,12 +934,16 @@ public static class Shape {
         if (value < 1) {
             return 0;
         }
-        int ft = fl + nome.Port.BlobU16(b, rec + 4);
-        int n = nome.Port.BlobU16(b, ft + 2);
+        int ft = fl + Fontbytes.FbU16(b, rec + 4);
+        int n = Fontbytes.FbU16(b, ft + 2);
         int i = 0;
         while (i < n) {
-            int lk = nome.Port.BlobU16(b, (ft + 4) + (i * 2));
-            ShPushOnce(@out, lk, value);
+            int lk = Fontbytes.FbU16(b, (ft + 4) + (i * 2));
+            if (ShWhereSpend(where) == 1) {
+                ShPushOnce(@out, where, lk, value);
+            } else {
+                i = n;
+            }
             i += 1;
         }
         return 0;
@@ -922,7 +957,7 @@ public static class Shape {
     internal static int ShPlanMask(nome.Port.Cells plan, int i) {
         return nome.Port.CellsAt(plan, (i * 3) + 2);
     }
-    public static int ShPlan(byte[] b, int tbl, int script, int lang, nome.Port.Cells want, nome.Port.Cells @out) {
+    internal static int ShPlanW(byte[] b, int tbl, int script, int lang, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where) {
         // The plan for a script, a language and a set of feature tags, as
         // (stage, lookup, mask) triples.
         // 
@@ -943,33 +978,38 @@ public static class Shape {
         if (ls < 0) {
             return 0;
         }
-        int req = nome.Port.BlobU16(b, ls + 2);
+        int req = Fontbytes.FbU16(b, ls + 2);
         if (req != 65535) {
-            ShAddFeature(b, tbl, req, want, @out, 1);
+            ShAddFeature(b, tbl, req, want, @out, where, 1);
         }
-        int n = nome.Port.BlobU16(b, ls + 4);
+        int n = Fontbytes.FbU16(b, ls + 4);
         int i = 0;
         while (i < n) {
-            int idx = nome.Port.BlobU16(b, (ls + 6) + (i * 2));
-            ShAddFeature(b, tbl, idx, want, @out, 0);
+            int idx = Fontbytes.FbU16(b, (ls + 6) + (i * 2));
+            ShAddFeature(b, tbl, idx, want, @out, where, 0);
             i += 1;
         }
         ShSortPlan(@out);
         return 0;
     }
+    public static int ShPlan(byte[] b, int tbl, int script, int lang, nome.Port.Cells want, nome.Port.Cells @out) {
+        nome.Port.Cells where = nome.Port.NewCells();
+        ShWhereStart(where);
+        return ShPlanW(b, tbl, script, lang, want, @out, where);
+    }
     public static int ShTagArab() {
         return 1634885986;
     }
-    internal static int ShAddCommon(byte[] b, int tbl, int ls, int tag, int stage, nome.Port.Cells want, nome.Port.Cells @out) {
+    internal static int ShAddCommon(byte[] b, int tbl, int ls, int tag, int stage, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where) {
         // A feature the CALLER asked for, at the last stage. The joining
         // features are the shaper's own and go in whatever the caller
         // wants; `kern` and its relatives are the caller's to turn off.
         if (ShWanted(want, tag) == 1) {
-            ShAddStaged(b, tbl, ls, tag, stage, ShFeatureMask(ShMaskGlobal(), ShFeatureValue(want, tag)), @out);
+            ShAddStaged(b, tbl, ls, tag, stage, ShFeatureMask(ShMaskGlobal(), ShFeatureValue(want, tag)), @out, where);
         }
         return 0;
     }
-    internal static int ShAddForced(byte[] b, int tbl, int ls, int tag, int stage, int mask, nome.Port.Cells want, nome.Port.Cells @out) {
+    internal static int ShAddForced(byte[] b, int tbl, int ls, int tag, int stage, int mask, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where) {
         int value = 1;
         int n = nome.Port.CellsLen(want);
         if (n > 0) {
@@ -984,11 +1024,11 @@ public static class Shape {
             }
         }
         if (value > 0) {
-            ShAddStaged(b, tbl, ls, tag, stage, ShFeatureMask(mask, value), @out);
+            ShAddStaged(b, tbl, ls, tag, stage, ShFeatureMask(mask, value), @out, where);
         }
         return 0;
     }
-    public static int ShPlanArabic(byte[] b, int tbl, int lang, nome.Port.Cells want, nome.Port.Cells @out) {
+    internal static int ShPlanArabicW(byte[] b, int tbl, int lang, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where) {
         // The GSUB plan for a joining script, which is not the default
         // shaper's plan with extra features in it -- it is the same
         // features in a different SHAPE.
@@ -1016,37 +1056,37 @@ public static class Shape {
         if (ls < 0) {
             return 0;
         }
-        int req = nome.Port.BlobU16(b, ls + 2);
+        int req = Fontbytes.FbU16(b, ls + 2);
         if (req != 65535) {
-            ShAddFeature(b, tbl, req, want, @out, 1);
+            ShAddFeature(b, tbl, req, want, @out, where, 1);
         }
-        ShAddForced(b, tbl, ls, 1920365166, 0, ShMaskGlobal(), want, @out);
-        ShAddForced(b, tbl, ls, 1920232545, 1, ShMaskGlobal(), want, @out);
-        ShAddForced(b, tbl, ls, 1920232557, 1, ShMaskGlobal(), want, @out);
-        ShAddForced(b, tbl, ls, 1937007464, 1, ShMaskGlobal(), want, @out);
-        ShAddForced(b, tbl, ls, 1667460464, 2, ShMaskGlobal(), want, @out);
-        ShAddForced(b, tbl, ls, 1819239276, 2, ShMaskGlobal(), want, @out);
-        ShAddForced(b, tbl, ls, 1769172844, 3, ShMaskForAction(0), want, @out);
-        ShAddForced(b, tbl, ls, 1718185569, 4, ShMaskForAction(1), want, @out);
-        ShAddForced(b, tbl, ls, 1718185522, 5, ShMaskForAction(2), want, @out);
-        ShAddForced(b, tbl, ls, 1718185523, 6, ShMaskForAction(3), want, @out);
-        ShAddForced(b, tbl, ls, 1835361385, 7, ShMaskForAction(4), want, @out);
-        ShAddForced(b, tbl, ls, 1835361330, 8, ShMaskForAction(5), want, @out);
-        ShAddForced(b, tbl, ls, 1768843636, 9, ShMaskForAction(6), want, @out);
-        ShAddForced(b, tbl, ls, 1919707495, 10, ShMaskGlobal(), want, @out);
-        ShAddForced(b, tbl, ls, 1919118452, 11, ShMaskGlobal(), want, @out);
-        ShAddForced(b, tbl, ls, 1667329140, 11, ShMaskGlobal(), want, @out);
-        ShAddForced(b, tbl, ls, 1836279156, 12, ShMaskGlobal(), want, @out);
-        ShAddCommon(b, tbl, ls, 1633842797, 12, want, @out);
-        ShAddCommon(b, tbl, ls, 1651275629, 12, want, @out);
-        ShAddCommon(b, tbl, ls, 1835102827, 12, want, @out);
-        ShAddCommon(b, tbl, ls, 1835756907, 12, want, @out);
-        ShAddCommon(b, tbl, ls, 1668049255, 12, want, @out);
-        ShAddCommon(b, tbl, ls, 1668641395, 12, want, @out);
-        ShAddCommon(b, tbl, ls, 1684632436, 12, want, @out);
-        ShAddCommon(b, tbl, ls, 1801810542, 12, want, @out);
-        ShAddCommon(b, tbl, ls, 1818847073, 12, want, @out);
-        ShAddCommon(b, tbl, ls, 1684826471, 12, want, @out);
+        ShAddForced(b, tbl, ls, 1920365166, 0, ShMaskGlobal(), want, @out, where);
+        ShAddForced(b, tbl, ls, 1920232545, 1, ShMaskGlobal(), want, @out, where);
+        ShAddForced(b, tbl, ls, 1920232557, 1, ShMaskGlobal(), want, @out, where);
+        ShAddForced(b, tbl, ls, 1937007464, 1, ShMaskGlobal(), want, @out, where);
+        ShAddForced(b, tbl, ls, 1667460464, 2, ShMaskGlobal(), want, @out, where);
+        ShAddForced(b, tbl, ls, 1819239276, 2, ShMaskGlobal(), want, @out, where);
+        ShAddForced(b, tbl, ls, 1769172844, 3, ShMaskForAction(0), want, @out, where);
+        ShAddForced(b, tbl, ls, 1718185569, 4, ShMaskForAction(1), want, @out, where);
+        ShAddForced(b, tbl, ls, 1718185522, 5, ShMaskForAction(2), want, @out, where);
+        ShAddForced(b, tbl, ls, 1718185523, 6, ShMaskForAction(3), want, @out, where);
+        ShAddForced(b, tbl, ls, 1835361385, 7, ShMaskForAction(4), want, @out, where);
+        ShAddForced(b, tbl, ls, 1835361330, 8, ShMaskForAction(5), want, @out, where);
+        ShAddForced(b, tbl, ls, 1768843636, 9, ShMaskForAction(6), want, @out, where);
+        ShAddForced(b, tbl, ls, 1919707495, 10, ShMaskGlobal(), want, @out, where);
+        ShAddForced(b, tbl, ls, 1919118452, 11, ShMaskGlobal(), want, @out, where);
+        ShAddForced(b, tbl, ls, 1667329140, 11, ShMaskGlobal(), want, @out, where);
+        ShAddForced(b, tbl, ls, 1836279156, 12, ShMaskGlobal(), want, @out, where);
+        ShAddCommon(b, tbl, ls, 1633842797, 12, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1651275629, 12, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1835102827, 12, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1835756907, 12, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1668049255, 12, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1668641395, 12, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1684632436, 12, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1801810542, 12, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1818847073, 12, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1684826471, 12, want, @out, where);
         int n = nome.Port.CellsLen(want);
         if (n > 0) {
             if (nome.Port.CellsAt(want, 0) == ShFeatureMarker()) {
@@ -1054,7 +1094,7 @@ public static class Shape {
                 while ((i + 1) < n) {
                     int tag = nome.Port.CellsAt(want, i);
                     if ((tag != 1684826471) && ((tag != 1818847073) && ((tag != 1801810542) && ((tag != 1684632436) && ((tag != 1668641395) && ((tag != 1668049255) && ((tag != 1835756907) && ((tag != 1835102827) && ((tag != 1651275629) && ((tag != 1633842797) && ((tag != 1836279156) && ((tag != 1667329140) && ((tag != 1919118452) && ((tag != 1919707495) && ((tag != 1768843636) && ((tag != 1835361330) && ((tag != 1835361385) && ((tag != 1718185523) && ((tag != 1718185522) && ((tag != 1718185569) && ((tag != 1769172844) && ((tag != 1819239276) && ((tag != 1667460464) && ((tag != 1937007464) && ((tag != 1920232557) && ((tag != 1920232545) && (tag != 1920365166))))))))))))))))))))))))))) {
-                        ShAddCommon(b, tbl, ls, tag, 12, want, @out);
+                        ShAddCommon(b, tbl, ls, tag, 12, want, @out, where);
                     }
                     i += 2;
                 }
@@ -1062,6 +1102,11 @@ public static class Shape {
         }
         ShSortPlan(@out);
         return 0;
+    }
+    public static int ShPlanArabic(byte[] b, int tbl, int lang, nome.Port.Cells want, nome.Port.Cells @out) {
+        nome.Port.Cells where = nome.Port.NewCells();
+        ShWhereStart(where);
+        return ShPlanArabicW(b, tbl, lang, want, @out, where);
     }
     public static int ShBufferLen(nome.Port.Cells buf) {
         return nome.Port.CellsLen(buf) / 12;
@@ -1758,34 +1803,34 @@ public static class Shape {
         if (cd <= 0) {
             return 0;
         }
-        int fmt = nome.Port.BlobU16(b, cd);
+        int fmt = Fontbytes.FbU16(b, cd);
         if (fmt == 1) {
-            int first = nome.Port.BlobU16(b, cd + 2);
-            int n = nome.Port.BlobU16(b, cd + 4);
+            int first = Fontbytes.FbU16(b, cd + 2);
+            int n = Fontbytes.FbU16(b, cd + 4);
             if (g < first) {
                 return 0;
             }
             if (g >= (first + n)) {
                 return 0;
             }
-            return nome.Port.BlobU16(b, (cd + 6) + ((g - first) * 2));
+            return Fontbytes.FbU16(b, (cd + 6) + ((g - first) * 2));
         }
         if (fmt == 2) {
-            int n = nome.Port.BlobU16(b, cd + 2);
+            int n = Fontbytes.FbU16(b, cd + 2);
             int lo = 0;
             int hi = n - 1;
             int found = 0;
             while (lo <= hi) {
                 int mid = lo + ((hi - lo) / 2);
                 int rec = (cd + 4) + (mid * 6);
-                int first = nome.Port.BlobU16(b, rec);
-                int last = nome.Port.BlobU16(b, rec + 2);
+                int first = Fontbytes.FbU16(b, rec);
+                int last = Fontbytes.FbU16(b, rec + 2);
                 if (g < first) {
                     hi = mid - 1;
                 } else if (g > last) {
                     lo = mid + 1;
                 } else {
-                    found = nome.Port.BlobU16(b, rec + 4);
+                    found = Fontbytes.FbU16(b, rec + 4);
                     lo = hi + 1;
                 }
             }
@@ -1799,7 +1844,7 @@ public static class Shape {
         if (gdef < 0) {
             return 0;
         }
-        int off = nome.Port.BlobU16(b, gdef + 4);
+        int off = Fontbytes.FbU16(b, gdef + 4);
         if (off == 0) {
             return 0;
         }
@@ -1812,7 +1857,7 @@ public static class Shape {
         if (gdef < 0) {
             return 0;
         }
-        int off = nome.Port.BlobU16(b, gdef + 10);
+        int off = Fontbytes.FbU16(b, gdef + 10);
         if (off == 0) {
             return 0;
         }
@@ -1884,18 +1929,111 @@ public static class Shape {
         }
         return answer;
     }
+    public static int ShMaxNesting() {
+        return 64;
+    }
+    public static int ShMaxNestedOps() {
+        return 1024;
+    }
+    internal static int ShOpsRoom(nome.Port.Cells ops) {
+        if (nome.Port.CellsLen(ops) == 0) {
+            nome.Port.CellsPush(ops, 0);
+            nome.Port.CellsPush(ops, 0);
+            nome.Port.CellsPush(ops, -1);
+            nome.Port.CellsPush(ops, 0);
+            nome.Port.CellsPush(ops, 2147483647);
+        }
+        return 0;
+    }
+    public static int ShVisitsPerGlyph() {
+        return 8192;
+    }
+    public static int ShVisitsStart(nome.Port.Cells ops, int glyphs) {
+        ShOpsRoom(ops);
+        int budget = 65536;
+        if (glyphs < 262144) {
+            if ((glyphs * ShVisitsPerGlyph()) > budget) {
+                budget = glyphs * ShVisitsPerGlyph();
+            }
+        } else {
+            budget = 2147483647;
+        }
+        nome.Port.CellsSet(ops, 4, budget);
+        return 0;
+    }
+    public static int ShVisit(nome.Port.Cells ops) {
+        // 1, and one subtable visit spent, while the pass may try another.
+        if (nome.Port.CellsLen(ops) < 5) {
+            return 1;
+        }
+        if (nome.Port.CellsAt(ops, 4) <= 0) {
+            return 0;
+        }
+        nome.Port.CellsSet(ops, 4, nome.Port.CellsAt(ops, 4) - 1);
+        return 1;
+    }
+    public static int ShNestStart(nome.Port.Cells ops) {
+        ShOpsRoom(ops);
+        nome.Port.CellsSet(ops, 0, ShMaxNestedOps());
+        nome.Port.CellsSet(ops, 1, 0);
+        return 0;
+    }
+    public static int ShNestEnter(nome.Port.Cells ops) {
+        // 1, and one nested application spent, when another may run.
+        if (nome.Port.CellsAt(ops, 0) <= 0) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(ops, 1) >= ShMaxNesting()) {
+            return 0;
+        }
+        nome.Port.CellsSet(ops, 0, nome.Port.CellsAt(ops, 0) - 1);
+        nome.Port.CellsSet(ops, 1, nome.Port.CellsAt(ops, 1) + 1);
+        return 1;
+    }
+    public static int ShNestLeave(nome.Port.Cells ops) {
+        nome.Port.CellsSet(ops, 1, nome.Port.CellsAt(ops, 1) - 1);
+        return 0;
+    }
+    internal static int ShBaseCacheReset(nome.Port.Cells ops) {
+        ShOpsRoom(ops);
+        nome.Port.CellsSet(ops, 2, -1);
+        nome.Port.CellsSet(ops, 3, 0);
+        return 0;
+    }
+    internal static int ShPrevBase(byte[] b, nome.Port.Cells buf, int at, nome.Port.Cells ops) {
+        // `sh-prev-unskipped` with flags 8 (marks skipped), cached in `ops`.
+        if (nome.Port.CellsLen(ops) < 4) {
+            return ShPrevUnskipped(b, buf, 8, at);
+        }
+        if (nome.Port.CellsAt(ops, 3) > at) {
+            nome.Port.CellsSet(ops, 2, -1);
+            nome.Port.CellsSet(ops, 3, 0);
+        }
+        int j = at - 1;
+        int until = nome.Port.CellsAt(ops, 3);
+        while (j >= until) {
+            if (ShSkipped(b, 8, ShGlyphAt(buf, j)) == 0) {
+                nome.Port.CellsSet(ops, 2, j);
+                j = -1;
+            } else {
+                j -= 1;
+            }
+        }
+        nome.Port.CellsSet(ops, 3, at);
+        return nome.Port.CellsAt(ops, 2);
+    }
     internal static int ShCoverage(byte[] b, int cov, int g) {
         // Where a glyph sits in a coverage table, or -1. Both formats,
         // because a font picks whichever is smaller.
-        int fmt = nome.Port.BlobU16(b, cov);
-        int n = nome.Port.BlobU16(b, cov + 2);
+        int fmt = Fontbytes.FbU16(b, cov);
+        int n = Fontbytes.FbU16(b, cov + 2);
         int found = -1;
         if (fmt == 1) {
             int lo = 0;
             int hi = n - 1;
             while (lo <= hi) {
                 int mid = lo + ((hi - lo) / 2);
-                int here = nome.Port.BlobU16(b, (cov + 4) + (mid * 2));
+                int here = Fontbytes.FbU16(b, (cov + 4) + (mid * 2));
                 if (g < here) {
                     hi = mid - 1;
                 } else if (g > here) {
@@ -1912,14 +2050,14 @@ public static class Shape {
             while (lo <= hi) {
                 int mid = lo + ((hi - lo) / 2);
                 int rec = (cov + 4) + (mid * 6);
-                int first = nome.Port.BlobU16(b, rec);
-                int last = nome.Port.BlobU16(b, rec + 2);
+                int first = Fontbytes.FbU16(b, rec);
+                int last = Fontbytes.FbU16(b, rec + 2);
                 if (g < first) {
                     hi = mid - 1;
                 } else if (g > last) {
                     lo = mid + 1;
                 } else {
-                    found = nome.Port.BlobU16(b, rec + 4) + (g - first);
+                    found = Fontbytes.FbU16(b, rec + 4) + (g - first);
                     lo = hi + 1;
                 }
             }
@@ -1932,13 +2070,13 @@ public static class Shape {
         // P3.9b, so the gate asserts that no lookup in the plan uses one.
         // A limitation that is checked is a limitation; one that is assumed
         // is a bug waiting.
-        int ll = tbl + nome.Port.BlobU16(b, tbl + 8);
-        int lk = ll + nome.Port.BlobU16(b, (ll + 2) + (idx * 2));
-        return nome.Port.BlobU16(b, lk + 2);
+        int ll = tbl + Fontbytes.FbU16(b, tbl + 8);
+        int lk = ll + Fontbytes.FbU16(b, (ll + 2) + (idx * 2));
+        return Fontbytes.FbU16(b, lk + 2);
     }
     internal static int ShLookupAt(byte[] b, int tbl, int idx) {
-        int ll = tbl + nome.Port.BlobU16(b, tbl + 8);
-        return ll + nome.Port.BlobU16(b, (ll + 2) + (idx * 2));
+        int ll = tbl + Fontbytes.FbU16(b, tbl + 8);
+        return ll + Fontbytes.FbU16(b, (ll + 2) + (idx * 2));
     }
     internal static int ShCopyRow(nome.Port.Cells buf, int to, int from) {
         int f = 0;
@@ -2010,21 +2148,21 @@ public static class Shape {
         // ligature set and the first match wins, which is what the
         // specification says and what makes `ffi` beat `ff` when the font
         // lists it first.
-        int cov = st + nome.Port.BlobU16(b, st + 2);
+        int cov = st + Fontbytes.FbU16(b, st + 2);
         int g = ShGlyphAt(buf, at);
         int ci = ShCoverage(b, cov, g);
         if (ci < 0) {
             return 0;
         }
-        int setOff = st + nome.Port.BlobU16(b, (st + 6) + (ci * 2));
-        int count = nome.Port.BlobU16(b, setOff);
+        int setOff = st + Fontbytes.FbU16(b, (st + 6) + (ci * 2));
+        int count = Fontbytes.FbU16(b, setOff);
         int i = 0;
         int took = 0;
         while (i < count) {
             if (took == 0) {
-                int lig = setOff + nome.Port.BlobU16(b, (setOff + 2) + (i * 2));
-                int made = nome.Port.BlobU16(b, lig);
-                int parts = nome.Port.BlobU16(b, lig + 2);
+                int lig = setOff + Fontbytes.FbU16(b, (setOff + 2) + (i * 2));
+                int made = Fontbytes.FbU16(b, lig);
+                int parts = Fontbytes.FbU16(b, lig + 2);
                 int k = 1;
                 int ok = 1;
                 int p = at;
@@ -2034,7 +2172,7 @@ public static class Shape {
                         if (nxt < 0) {
                             ok = 0;
                         } else {
-                            if (nome.Port.BlobU16(b, (lig + 4) + ((k - 1) * 2)) != ShGlyphAt(buf, nxt)) {
+                            if (Fontbytes.FbU16(b, (lig + 4) + ((k - 1) * 2)) != ShGlyphAt(buf, nxt)) {
                                 ok = 0;
                             }
                             p = nxt;
@@ -2080,8 +2218,8 @@ public static class Shape {
         // One glyph for another. Format 1 adds a number to the glyph id,
         // which is how a font says `the small capitals are two hundred and
         // six glyphs along`; format 2 lists them.
-        int fmt = nome.Port.BlobU16(b, st);
-        int cov = st + nome.Port.BlobU16(b, st + 2);
+        int fmt = Fontbytes.FbU16(b, st);
+        int cov = st + Fontbytes.FbU16(b, st + 2);
         int g = ShGlyphAt(buf, at);
         int ci = ShCoverage(b, cov, g);
         if (ci < 0) {
@@ -2093,7 +2231,7 @@ public static class Shape {
             made = (g + delta) - (65536 * ((g + delta) / 65536));
         }
         if (fmt == 2) {
-            made = nome.Port.BlobU16(b, (st + 6) + (ci * 2));
+            made = Fontbytes.FbU16(b, (st + 6) + (ci * 2));
         }
         if (made < 0) {
             return 0;
@@ -2106,19 +2244,19 @@ public static class Shape {
         // Which one it should pick is the feature's business -- HarfBuzz
         // takes the feature's VALUE as a one-based index -- and a feature
         // that is simply on has value 1, so the answer is the first.
-        int cov = st + nome.Port.BlobU16(b, st + 2);
+        int cov = st + Fontbytes.FbU16(b, st + 2);
         int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
         if (ci < 0) {
             return 0;
         }
-        int setOff = st + nome.Port.BlobU16(b, (st + 6) + (ci * 2));
+        int setOff = st + Fontbytes.FbU16(b, (st + 6) + (ci * 2));
         if (selection < 1) {
             return 0;
         }
-        if (selection > nome.Port.BlobU16(b, setOff)) {
+        if (selection > Fontbytes.FbU16(b, setOff)) {
             return 0;
         }
-        nome.Port.CellsSet(buf, at * 12, nome.Port.BlobU16(b, setOff + (selection * 2)));
+        nome.Port.CellsSet(buf, at * 12, Fontbytes.FbU16(b, setOff + (selection * 2)));
         return 1;
     }
     internal static int ShMultipleSubst(byte[] b, int st, nome.Port.Cells buf, int at) {
@@ -2129,13 +2267,13 @@ public static class Shape {
         // THE NEW GLYPHS SHARE THE OLD ONE'S CLUSTER, because they are
         // still the same character: `w` becoming two `v`s is one thing the
         // reader typed.
-        int cov = st + nome.Port.BlobU16(b, st + 2);
+        int cov = st + Fontbytes.FbU16(b, st + 2);
         int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
         if (ci < 0) {
             return 0;
         }
-        int seqOff = st + nome.Port.BlobU16(b, (st + 6) + (ci * 2));
-        int count = nome.Port.BlobU16(b, seqOff);
+        int seqOff = st + Fontbytes.FbU16(b, (st + 6) + (ci * 2));
+        int count = Fontbytes.FbU16(b, seqOff);
         int n = ShBufferLen(buf);
         int cl = ShClusterAt(buf, at);
         int h = ShHiddenAt(buf, at);
@@ -2166,7 +2304,7 @@ public static class Shape {
         }
         int fill = 0;
         while (fill < count) {
-            int g = nome.Port.BlobU16(b, (seqOff + 2) + (fill * 2));
+            int g = Fontbytes.FbU16(b, (seqOff + 2) + (fill * 2));
             ShSetRow(buf, at + fill, g, cl, h, 0, 0, 0);
             ShSetAttach(buf, at + fill, -1, 0);
             ShSetLig(buf, at + fill, 0, 0);
@@ -2176,29 +2314,29 @@ public static class Shape {
         }
         return count;
     }
-    internal static int ShChain1(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection) {
+    internal static int ShChain1(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection, nome.Port.Cells ops) {
         // ChainContext format 1: the rules are lists of GLYPHS rather than
         // coverage tables, grouped by the glyph they start at. Verbose, and
         // what a compiler emits when the rule mentions a handful of glyphs
         // rather than a class of them.
         int n = ShBufferLen(buf);
-        int cov = st + nome.Port.BlobU16(b, st + 2);
+        int cov = st + Fontbytes.FbU16(b, st + 2);
         int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
         if (ci < 0) {
             return 0;
         }
-        int setOff = st + nome.Port.BlobU16(b, (st + 6) + (ci * 2));
-        int rules = nome.Port.BlobU16(b, setOff);
+        int setOff = st + Fontbytes.FbU16(b, (st + 6) + (ci * 2));
+        int rules = Fontbytes.FbU16(b, setOff);
         int r = 0;
         int took = 0;
         while (r < rules) {
             if (took == 0) {
-                int rule = setOff + nome.Port.BlobU16(b, (setOff + 2) + (r * 2));
-                int back = nome.Port.BlobU16(b, rule);
+                int rule = setOff + Fontbytes.FbU16(b, (setOff + 2) + (r * 2));
+                int back = Fontbytes.FbU16(b, rule);
                 int inOff = (rule + 2) + (back * 2);
-                int input = nome.Port.BlobU16(b, inOff);
+                int input = Fontbytes.FbU16(b, inOff);
                 int aheadOff = (inOff + 2) + ((input - 1) * 2);
-                int ahead = nome.Port.BlobU16(b, aheadOff);
+                int ahead = Fontbytes.FbU16(b, aheadOff);
                 int recOff = (aheadOff + 2) + (ahead * 2);
                 int ok = 1;
                 int i = 0;
@@ -2210,21 +2348,21 @@ public static class Shape {
                 }
                 if (ok == 1) {
                     while (i < back) {
-                        if (nome.Port.BlobU16(b, (rule + 2) + (i * 2)) != ShGlyphAt(buf, (at - 1) - i)) {
+                        if (Fontbytes.FbU16(b, (rule + 2) + (i * 2)) != ShGlyphAt(buf, (at - 1) - i)) {
                             ok = 0;
                         }
                         i += 1;
                     }
                     i = 1;
                     while (i < input) {
-                        if (nome.Port.BlobU16(b, (inOff + 2) + ((i - 1) * 2)) != ShGlyphAt(buf, at + i)) {
+                        if (Fontbytes.FbU16(b, (inOff + 2) + ((i - 1) * 2)) != ShGlyphAt(buf, at + i)) {
                             ok = 0;
                         }
                         i += 1;
                     }
                     i = 0;
                     while (i < ahead) {
-                        if (nome.Port.BlobU16(b, (aheadOff + 2) + (i * 2)) != ShGlyphAt(buf, (at + input) + i)) {
+                        if (Fontbytes.FbU16(b, (aheadOff + 2) + (i * 2)) != ShGlyphAt(buf, (at + input) + i)) {
                             ok = 0;
                         }
                         i += 1;
@@ -2233,13 +2371,16 @@ public static class Shape {
                 if (ok == 1) {
                     ShMarkUnsafe(buf, at - back, (at + input) + ahead);
                     int before = ShBufferLen(buf);
-                    int recs = nome.Port.BlobU16(b, recOff);
+                    int recs = Fontbytes.FbU16(b, recOff);
                     int q = 0;
                     while (q < recs) {
                         int rec = (recOff + 2) + (q * 4);
-                        int seq = nome.Port.BlobU16(b, rec);
-                        int which = nome.Port.BlobU16(b, rec + 2);
-                        ShApplyAt(b, tbl, which, buf, at + seq, selection);
+                        int seq = Fontbytes.FbU16(b, rec);
+                        int which = Fontbytes.FbU16(b, rec + 2);
+                        if (ShNestEnter(ops) == 1) {
+                            ShApplyAt(b, tbl, which, buf, at + seq, selection, ops);
+                            ShNestLeave(ops);
+                        }
                         q += 1;
                     }
                     took = input + (ShBufferLen(buf) - before);
@@ -2249,21 +2390,21 @@ public static class Shape {
         }
         return took;
     }
-    internal static int ShContext3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection) {
+    internal static int ShContext3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection, nome.Port.Cells ops) {
         // PLAIN context, format 3 -- chaining without the backtrack and the
         // lookahead. It is what chaining replaced, no compiler emits it any
         // more, and a reader that handles only the chaining kind works
         // until it meets a font from before 1998.
         int n = ShBufferLen(buf);
-        int input = nome.Port.BlobU16(b, st + 2);
-        int recs = nome.Port.BlobU16(b, st + 4);
+        int input = Fontbytes.FbU16(b, st + 2);
+        int recs = Fontbytes.FbU16(b, st + 4);
         if ((at + input) > n) {
             return 0;
         }
         int i = 0;
         int ok = 1;
         while (i < input) {
-            int cov = st + nome.Port.BlobU16(b, (st + 6) + (i * 2));
+            int cov = st + Fontbytes.FbU16(b, (st + 6) + (i * 2));
             if (ShCoverage(b, cov, ShGlyphAt(buf, at + i)) < 0) {
                 ok = 0;
             }
@@ -2278,26 +2419,29 @@ public static class Shape {
         int r = 0;
         while (r < recs) {
             int rec = recOff + (r * 4);
-            int seq = nome.Port.BlobU16(b, rec);
-            int which = nome.Port.BlobU16(b, rec + 2);
-            ShApplyAt(b, tbl, which, buf, at + seq, selection);
+            int seq = Fontbytes.FbU16(b, rec);
+            int which = Fontbytes.FbU16(b, rec + 2);
+            if (ShNestEnter(ops) == 1) {
+                ShApplyAt(b, tbl, which, buf, at + seq, selection, ops);
+                ShNestLeave(ops);
+            }
             r += 1;
         }
         return input + (ShBufferLen(buf) - before);
     }
-    internal static int ShChain3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection) {
+    internal static int ShChain3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection, nome.Port.Cells ops) {
         // ChainContextSubst, type 6 format 3: three lists of coverage
         // tables -- what must precede, what is matched, what must follow --
         // and then a list of OTHER LOOKUPS to run at named positions inside
         // the match. The nesting is why this file declares a function
         // before defining it.
         int n = ShBufferLen(buf);
-        int back = nome.Port.BlobU16(b, st + 2);
+        int back = Fontbytes.FbU16(b, st + 2);
         int inOff = (st + 4) + (back * 2);
-        int input = nome.Port.BlobU16(b, inOff);
-        int aheadOff = (inOff + 2) + (nome.Port.BlobU16(b, inOff) * 2);
-        int ahead = nome.Port.BlobU16(b, aheadOff);
-        int recOff = (aheadOff + 2) + (nome.Port.BlobU16(b, aheadOff) * 2);
+        int input = Fontbytes.FbU16(b, inOff);
+        int aheadOff = (inOff + 2) + (Fontbytes.FbU16(b, inOff) * 2);
+        int ahead = Fontbytes.FbU16(b, aheadOff);
+        int recOff = (aheadOff + 2) + (Fontbytes.FbU16(b, aheadOff) * 2);
         if ((at - back) < 0) {
             return 0;
         }
@@ -2307,7 +2451,7 @@ public static class Shape {
         int i = 0;
         int ok = 1;
         while (i < back) {
-            int cov = st + nome.Port.BlobU16(b, (st + 4) + (i * 2));
+            int cov = st + Fontbytes.FbU16(b, (st + 4) + (i * 2));
             if (ShCoverage(b, cov, ShGlyphAt(buf, (at - 1) - i)) < 0) {
                 ok = 0;
             }
@@ -2315,7 +2459,7 @@ public static class Shape {
         }
         i = 0;
         while (i < input) {
-            int cov = st + nome.Port.BlobU16(b, (inOff + 2) + (i * 2));
+            int cov = st + Fontbytes.FbU16(b, (inOff + 2) + (i * 2));
             if (ShCoverage(b, cov, ShGlyphAt(buf, at + i)) < 0) {
                 ok = 0;
             }
@@ -2323,7 +2467,7 @@ public static class Shape {
         }
         i = 0;
         while (i < ahead) {
-            int cov = st + nome.Port.BlobU16(b, (aheadOff + 2) + (i * 2));
+            int cov = st + Fontbytes.FbU16(b, (aheadOff + 2) + (i * 2));
             if (ShCoverage(b, cov, ShGlyphAt(buf, (at + input) + i)) < 0) {
                 ok = 0;
             }
@@ -2334,18 +2478,21 @@ public static class Shape {
         }
         ShMarkUnsafe(buf, at - back, (at + input) + ahead);
         int before = ShBufferLen(buf);
-        int recs = nome.Port.BlobU16(b, recOff);
+        int recs = Fontbytes.FbU16(b, recOff);
         int r = 0;
         while (r < recs) {
             int rec = (recOff + 2) + (r * 4);
-            int seq = nome.Port.BlobU16(b, rec);
-            int which = nome.Port.BlobU16(b, rec + 2);
-            ShApplyAt(b, tbl, which, buf, at + seq, selection);
+            int seq = Fontbytes.FbU16(b, rec);
+            int which = Fontbytes.FbU16(b, rec + 2);
+            if (ShNestEnter(ops) == 1) {
+                ShApplyAt(b, tbl, which, buf, at + seq, selection, ops);
+                ShNestLeave(ops);
+            }
             r += 1;
         }
         return input + (ShBufferLen(buf) - before);
     }
-    internal static int ShApplyAt(byte[] b, int tbl, int idx, nome.Port.Cells buf, int at, int selection) {
+    internal static int ShApplyAt(byte[] b, int tbl, int idx, nome.Port.Cells buf, int at, int selection, nome.Port.Cells ops) {
         // One lookup at one position. Answers how many glyphs of the buffer
         // it consumed, or 0 if it did not apply -- and the caller advances
         // by at least one either way.
@@ -2353,17 +2500,30 @@ public static class Shape {
         // TYPE 7 IS NOT A LOOKUP, it is an indirection: a subtable too far
         // into the table for a 16-bit offset is wrapped in an Extension
         // whose only content is the real type and a 32-bit offset.
+        // A NESTED RECORD MAY NAME A POSITION PAST THE BUFFER (D1202): its
+        // sequence index is the font's, and a fuzzed one read a glyph that
+        // was not there. Nothing is applied where there is no glyph.
+        if (at < 0) {
+            return 0;
+        }
+        if (at >= ShBufferLen(buf)) {
+            return 0;
+        }
         int lk = ShLookupAt(b, tbl, idx);
-        int flags = nome.Port.BlobU16(b, lk + 2);
-        int subs = nome.Port.BlobU16(b, lk + 4);
+        int flags = Fontbytes.FbU16(b, lk + 2);
+        int subs = Fontbytes.FbU16(b, lk + 4);
         int j = 0;
         int took = 0;
         while (j < subs) {
+            if (ShVisit(ops) == 0) {
+                took = -1;
+                j = subs;
+            }
             if (took == 0) {
-                int ty = nome.Port.BlobU16(b, lk);
-                int st = lk + nome.Port.BlobU16(b, (lk + 6) + (j * 2));
+                int ty = Fontbytes.FbU16(b, lk);
+                int st = lk + Fontbytes.FbU16(b, (lk + 6) + (j * 2));
                 if (ty == 7) {
-                    ty = nome.Port.BlobU16(b, st + 2);
+                    ty = Fontbytes.FbU16(b, st + 2);
                     st += ShU32(b, st + 4);
                 }
                 if (ty == 1) {
@@ -2379,20 +2539,23 @@ public static class Shape {
                     took = ShLigature(b, flags, st, buf, at);
                 }
                 if (ty == 5) {
-                    if (nome.Port.BlobU16(b, st) == 3) {
-                        took = ShContext3(b, tbl, st, buf, at, selection);
+                    if (Fontbytes.FbU16(b, st) == 3) {
+                        took = ShContext3(b, tbl, st, buf, at, selection, ops);
                     }
                 }
                 if (ty == 6) {
-                    if (nome.Port.BlobU16(b, st) == 1) {
-                        took = ShChain1(b, tbl, st, buf, at, selection);
+                    if (Fontbytes.FbU16(b, st) == 1) {
+                        took = ShChain1(b, tbl, st, buf, at, selection, ops);
                     }
-                    if (nome.Port.BlobU16(b, st) == 3) {
-                        took = ShChain3(b, tbl, st, buf, at, selection);
+                    if (Fontbytes.FbU16(b, st) == 3) {
+                        took = ShChain3(b, tbl, st, buf, at, selection, ops);
                     }
                 }
             }
             j += 1;
+        }
+        if (took < 0) {
+            return 0;
         }
         return took;
     }
@@ -2403,18 +2566,21 @@ public static class Shape {
         // substitutes may make the buffer shorter, and the next lookup must
         // see the result of the last one over the WHOLE run rather than
         // over the tail of it.
+        nome.Port.Cells ops = nome.Port.NewCells();
         int n = ShPlanLen(plan);
         int i = 0;
+        ShVisitsStart(ops, ShBufferLen(buf));
         while (i < n) {
             int idx = ShPlanLookup(plan, i);
             int mask = ShPlanMask(plan, i);
             int lk = ShLookupAt(b, tbl, idx);
-            if (nome.Port.BlobU16(b, lk) != 8) {
+            if (Fontbytes.FbU16(b, lk) != 8) {
                 int at = 0;
                 while (at < ShBufferLen(buf)) {
                     int took = 0;
                     if (ShMaskMatch(mask, ShMaskAt(buf, at)) == 1) {
-                        took = ShApplyAt(b, tbl, idx, buf, at, ShFeatureSelection(mask));
+                        ShNestStart(ops);
+                        took = ShApplyAt(b, tbl, idx, buf, at, ShFeatureSelection(mask), ops);
                     }
                     if (took > 0) {
                         at += took;
@@ -2486,9 +2652,9 @@ public static class Shape {
         return ShS16(b, a + 4);
     }
     internal static int ShSinglePos(byte[] b, int st, nome.Port.Cells buf, int at) {
-        int fmt = nome.Port.BlobU16(b, st);
-        int cov = st + nome.Port.BlobU16(b, st + 2);
-        int vf = nome.Port.BlobU16(b, st + 4);
+        int fmt = Fontbytes.FbU16(b, st);
+        int cov = st + Fontbytes.FbU16(b, st + 2);
+        int vf = Fontbytes.FbU16(b, st + 4);
         int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
         if (ci < 0) {
             return 0;
@@ -2508,10 +2674,10 @@ public static class Shape {
         // THE NEXT ONE THE LOOKUP CAN SEE, not the next one in the buffer:
         // a kerning lookup that ignores marks kerns `A` against `V` through
         // an accent between them.
-        int fmt = nome.Port.BlobU16(b, st);
-        int cov = st + nome.Port.BlobU16(b, st + 2);
-        int vf1 = nome.Port.BlobU16(b, st + 4);
-        int vf2 = nome.Port.BlobU16(b, st + 6);
+        int fmt = Fontbytes.FbU16(b, st);
+        int cov = st + Fontbytes.FbU16(b, st + 2);
+        int vf1 = Fontbytes.FbU16(b, st + 4);
+        int vf2 = Fontbytes.FbU16(b, st + 6);
         int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
         int second = ShNextUnskipped(b, buf, flags, at);
         if (ci < 0) {
@@ -2524,14 +2690,14 @@ public static class Shape {
         int w1 = ShValueSize(vf1);
         int w2 = ShValueSize(vf2);
         if (fmt == 1) {
-            int setOff = st + nome.Port.BlobU16(b, (st + 10) + (ci * 2));
-            int n = nome.Port.BlobU16(b, setOff);
+            int setOff = st + Fontbytes.FbU16(b, (st + 10) + (ci * 2));
+            int n = Fontbytes.FbU16(b, setOff);
             int i = 0;
             int took = 0;
             while (i < n) {
                 if (took == 0) {
                     int rec = (setOff + 2) + (i * ((2 + w1) + w2));
-                    if (nome.Port.BlobU16(b, rec) == g2) {
+                    if (Fontbytes.FbU16(b, rec) == g2) {
                         ShApplyValue(b, rec + 2, vf1, buf, at);
                         ShApplyValue(b, (rec + 2) + w1, vf2, buf, second);
                         ShMarkUnsafe(buf, at, second + 1);
@@ -2549,9 +2715,9 @@ public static class Shape {
             return 0;
         }
         if (fmt == 2) {
-            int cd1 = st + nome.Port.BlobU16(b, st + 8);
-            int cd2 = st + nome.Port.BlobU16(b, st + 10);
-            int n2 = nome.Port.BlobU16(b, st + 14);
+            int cd1 = st + Fontbytes.FbU16(b, st + 8);
+            int cd2 = st + Fontbytes.FbU16(b, st + 10);
+            int n2 = Fontbytes.FbU16(b, st + 14);
             int c1 = ShClassOf(b, cd1, ShGlyphAt(buf, at));
             int c2 = ShClassOf(b, cd2, g2);
             int rec = (st + 16) + (((c1 * n2) + c2) * (w1 + w2));
@@ -2565,7 +2731,7 @@ public static class Shape {
         }
         return 0;
     }
-    internal static int ShMarkBase(byte[] b, int st, nome.Port.Cells buf, int at) {
+    internal static int ShMarkBase(byte[] b, int st, nome.Port.Cells buf, int at, nome.Port.Cells ops) {
         // MarkBasePos: a mark is drawn where the base says, not where the
         // pen is. The base carries an anchor per mark class and the mark
         // carries one of its own, and the mark's offset is the difference.
@@ -2574,16 +2740,16 @@ public static class Shape {
         // flags say -- HarfBuzz looks back with `IgnoreMarks` and does not
         // check GDEF's class, because a font that marks its bases wrongly
         // is commoner than a font that means something else by it.
-        int mcov = st + nome.Port.BlobU16(b, st + 2);
-        int bcov = st + nome.Port.BlobU16(b, st + 4);
-        int classes = nome.Port.BlobU16(b, st + 6);
-        int marray = st + nome.Port.BlobU16(b, st + 8);
-        int barray = st + nome.Port.BlobU16(b, st + 10);
+        int mcov = st + Fontbytes.FbU16(b, st + 2);
+        int bcov = st + Fontbytes.FbU16(b, st + 4);
+        int classes = Fontbytes.FbU16(b, st + 6);
+        int marray = st + Fontbytes.FbU16(b, st + 8);
+        int barray = st + Fontbytes.FbU16(b, st + 10);
         int mi = ShCoverage(b, mcov, ShGlyphAt(buf, at));
         if (mi < 0) {
             return 0;
         }
-        int @base = ShPrevUnskipped(b, buf, 8, at);
+        int @base = ShPrevBase(b, buf, at, ops);
         if (@base < 0) {
             return 0;
         }
@@ -2592,9 +2758,9 @@ public static class Shape {
             return 0;
         }
         int rec = (marray + 2) + (mi * 4);
-        int cls = nome.Port.BlobU16(b, rec);
-        int manchor = marray + nome.Port.BlobU16(b, rec + 2);
-        int boff = nome.Port.BlobU16(b, ((barray + 2) + (bi * (classes * 2))) + (cls * 2));
+        int cls = Fontbytes.FbU16(b, rec);
+        int manchor = marray + Fontbytes.FbU16(b, rec + 2);
+        int boff = Fontbytes.FbU16(b, ((barray + 2) + (bi * (classes * 2))) + (cls * 2));
         if (boff == 0) {
             return 0;
         }
@@ -2615,11 +2781,11 @@ public static class Shape {
         // attaches to is the previous one the lookup can see, and it has to
         // BE a mark -- otherwise a lookup meant to stack two accents would
         // put the second one on the letter.
-        int m1cov = st + nome.Port.BlobU16(b, st + 2);
-        int m2cov = st + nome.Port.BlobU16(b, st + 4);
-        int classes = nome.Port.BlobU16(b, st + 6);
-        int m1array = st + nome.Port.BlobU16(b, st + 8);
-        int m2array = st + nome.Port.BlobU16(b, st + 10);
+        int m1cov = st + Fontbytes.FbU16(b, st + 2);
+        int m2cov = st + Fontbytes.FbU16(b, st + 4);
+        int classes = Fontbytes.FbU16(b, st + 6);
+        int m1array = st + Fontbytes.FbU16(b, st + 8);
+        int m2array = st + Fontbytes.FbU16(b, st + 10);
         int mi = ShCoverage(b, m1cov, ShGlyphAt(buf, at));
         if (mi < 0) {
             return 0;
@@ -2636,9 +2802,9 @@ public static class Shape {
             return 0;
         }
         int rec = (m1array + 2) + (mi * 4);
-        int cls = nome.Port.BlobU16(b, rec);
-        int manchor = m1array + nome.Port.BlobU16(b, rec + 2);
-        int boff = nome.Port.BlobU16(b, ((m2array + 2) + (bi * (classes * 2))) + (cls * 2));
+        int cls = Fontbytes.FbU16(b, rec);
+        int manchor = m1array + Fontbytes.FbU16(b, rec + 2);
+        int boff = Fontbytes.FbU16(b, ((m2array + 2) + (bi * (classes * 2))) + (cls * 2));
         if (boff == 0) {
             return 0;
         }
@@ -2662,12 +2828,12 @@ public static class Shape {
         // 
         // The y-attachment is recorded rather than applied, because the
         // glyph it hangs from may itself move later.
-        int cov = st + nome.Port.BlobU16(b, st + 2);
+        int cov = st + Fontbytes.FbU16(b, st + 2);
         int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
         if (ci < 0) {
             return 0;
         }
-        int exitOff = nome.Port.BlobU16(b, ((st + 6) + (ci * 4)) + 2);
+        int exitOff = Fontbytes.FbU16(b, ((st + 6) + (ci * 4)) + 2);
         if (exitOff == 0) {
             return 0;
         }
@@ -2679,7 +2845,7 @@ public static class Shape {
         if (cj < 0) {
             return 0;
         }
-        int entryOff = nome.Port.BlobU16(b, (st + 6) + (cj * 4));
+        int entryOff = Fontbytes.FbU16(b, (st + 6) + (cj * 4));
         if (entryOff == 0) {
             return 0;
         }
@@ -2730,7 +2896,7 @@ public static class Shape {
         ShMarkUnsafe(buf, at, j + 1);
         return 1;
     }
-    internal static int ShMarkLig(byte[] b, int st, nome.Port.Cells buf, int at) {
+    internal static int ShMarkLig(byte[] b, int st, nome.Port.Cells buf, int at, nome.Port.Cells ops) {
         // MarkLigPos: a mark on a LIGATURE has to know which component of
         // it to sit over, and the ligature carries one anchor per component
         // per mark class.
@@ -2740,16 +2906,16 @@ public static class Shape {
         // number of the component it fell after; a mark that merely follows
         // the ligature belongs over the LAST component, which is what a
         // reader expects of an accent typed after `fi`.
-        int mcov = st + nome.Port.BlobU16(b, st + 2);
-        int lcov = st + nome.Port.BlobU16(b, st + 4);
-        int classes = nome.Port.BlobU16(b, st + 6);
-        int marray = st + nome.Port.BlobU16(b, st + 8);
-        int larray = st + nome.Port.BlobU16(b, st + 10);
+        int mcov = st + Fontbytes.FbU16(b, st + 2);
+        int lcov = st + Fontbytes.FbU16(b, st + 4);
+        int classes = Fontbytes.FbU16(b, st + 6);
+        int marray = st + Fontbytes.FbU16(b, st + 8);
+        int larray = st + Fontbytes.FbU16(b, st + 10);
         int mi = ShCoverage(b, mcov, ShGlyphAt(buf, at));
         if (mi < 0) {
             return 0;
         }
-        int lig = ShPrevUnskipped(b, buf, 8, at);
+        int lig = ShPrevBase(b, buf, at, ops);
         if (lig < 0) {
             return 0;
         }
@@ -2757,11 +2923,11 @@ public static class Shape {
         if (li < 0) {
             return 0;
         }
-        int attach = larray + nome.Port.BlobU16(b, (larray + 2) + (li * 2));
+        int attach = larray + Fontbytes.FbU16(b, (larray + 2) + (li * 2));
         int rec = (marray + 2) + (mi * 4);
-        int comps = nome.Port.BlobU16(b, attach);
-        int cls = nome.Port.BlobU16(b, rec);
-        int manchor = marray + nome.Port.BlobU16(b, rec + 2);
+        int comps = Fontbytes.FbU16(b, attach);
+        int cls = Fontbytes.FbU16(b, rec);
+        int manchor = marray + Fontbytes.FbU16(b, rec + 2);
         int lid = ShLigId(buf, lig);
         int mid = ShLigId(buf, at);
         int mcomp = ShLigComp(buf, at);
@@ -2777,7 +2943,7 @@ public static class Shape {
                 }
             }
         }
-        int boff = nome.Port.BlobU16(b, ((attach + 2) + (which * (classes * 2))) + (cls * 2));
+        int boff = Fontbytes.FbU16(b, ((attach + 2) + (which * (classes * 2))) + (cls * 2));
         if (boff == 0) {
             return 0;
         }
@@ -2793,18 +2959,18 @@ public static class Shape {
         ShMarkUnsafe(buf, lig, at + 1);
         return 1;
     }
-    internal static int ShPosContext3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int rtl) {
+    internal static int ShPosContext3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int rtl, nome.Port.Cells ops) {
         // Plain contextual POSITIONING, the type nothing emits any more.
         int n = ShBufferLen(buf);
-        int input = nome.Port.BlobU16(b, st + 2);
-        int recs = nome.Port.BlobU16(b, st + 4);
+        int input = Fontbytes.FbU16(b, st + 2);
+        int recs = Fontbytes.FbU16(b, st + 4);
         if ((at + input) > n) {
             return 0;
         }
         int i = 0;
         int ok = 1;
         while (i < input) {
-            int cov = st + nome.Port.BlobU16(b, (st + 6) + (i * 2));
+            int cov = st + Fontbytes.FbU16(b, (st + 6) + (i * 2));
             if (ShCoverage(b, cov, ShGlyphAt(buf, at + i)) < 0) {
                 ok = 0;
             }
@@ -2817,36 +2983,39 @@ public static class Shape {
         int r = 0;
         while (r < recs) {
             int rec = recOff + (r * 4);
-            int seq = nome.Port.BlobU16(b, rec);
-            int which = nome.Port.BlobU16(b, rec + 2);
-            ShPosAt(b, tbl, which, buf, at + seq, rtl);
+            int seq = Fontbytes.FbU16(b, rec);
+            int which = Fontbytes.FbU16(b, rec + 2);
+            if (ShNestEnter(ops) == 1) {
+                ShPosAt(b, tbl, which, buf, at + seq, rtl, ops);
+                ShNestLeave(ops);
+            }
             r += 1;
         }
         ShMarkUnsafe(buf, at, at + input);
         return input;
     }
-    internal static int ShPosChain1(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int rtl) {
+    internal static int ShPosChain1(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int rtl, nome.Port.Cells ops) {
         // Chaining contextual positioning with the rules spelled out as
         // glyph lists -- the shape a compiler emits when the rule names a
         // handful of glyphs rather than a class of them.
         int n = ShBufferLen(buf);
-        int cov = st + nome.Port.BlobU16(b, st + 2);
+        int cov = st + Fontbytes.FbU16(b, st + 2);
         int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
         if (ci < 0) {
             return 0;
         }
-        int setOff = st + nome.Port.BlobU16(b, (st + 6) + (ci * 2));
-        int rules = nome.Port.BlobU16(b, setOff);
+        int setOff = st + Fontbytes.FbU16(b, (st + 6) + (ci * 2));
+        int rules = Fontbytes.FbU16(b, setOff);
         int r = 0;
         int took = 0;
         while (r < rules) {
             if (took == 0) {
-                int rule = setOff + nome.Port.BlobU16(b, (setOff + 2) + (r * 2));
-                int back = nome.Port.BlobU16(b, rule);
+                int rule = setOff + Fontbytes.FbU16(b, (setOff + 2) + (r * 2));
+                int back = Fontbytes.FbU16(b, rule);
                 int inOff = (rule + 2) + (back * 2);
-                int input = nome.Port.BlobU16(b, inOff);
+                int input = Fontbytes.FbU16(b, inOff);
                 int aheadOff = (inOff + 2) + ((input - 1) * 2);
-                int ahead = nome.Port.BlobU16(b, aheadOff);
+                int ahead = Fontbytes.FbU16(b, aheadOff);
                 int recOff = (aheadOff + 2) + (ahead * 2);
                 int ok = 1;
                 int i = 0;
@@ -2858,21 +3027,21 @@ public static class Shape {
                 }
                 if (ok == 1) {
                     while (i < back) {
-                        if (nome.Port.BlobU16(b, (rule + 2) + (i * 2)) != ShGlyphAt(buf, (at - 1) - i)) {
+                        if (Fontbytes.FbU16(b, (rule + 2) + (i * 2)) != ShGlyphAt(buf, (at - 1) - i)) {
                             ok = 0;
                         }
                         i += 1;
                     }
                     i = 1;
                     while (i < input) {
-                        if (nome.Port.BlobU16(b, (inOff + 2) + ((i - 1) * 2)) != ShGlyphAt(buf, at + i)) {
+                        if (Fontbytes.FbU16(b, (inOff + 2) + ((i - 1) * 2)) != ShGlyphAt(buf, at + i)) {
                             ok = 0;
                         }
                         i += 1;
                     }
                     i = 0;
                     while (i < ahead) {
-                        if (nome.Port.BlobU16(b, (aheadOff + 2) + (i * 2)) != ShGlyphAt(buf, (at + input) + i)) {
+                        if (Fontbytes.FbU16(b, (aheadOff + 2) + (i * 2)) != ShGlyphAt(buf, (at + input) + i)) {
                             ok = 0;
                         }
                         i += 1;
@@ -2880,13 +3049,16 @@ public static class Shape {
                 }
                 if (ok == 1) {
                     ShMarkUnsafe(buf, at - back, (at + input) + ahead);
-                    int recs = nome.Port.BlobU16(b, recOff);
+                    int recs = Fontbytes.FbU16(b, recOff);
                     int q = 0;
                     while (q < recs) {
                         int rec = (recOff + 2) + (q * 4);
-                        int seq = nome.Port.BlobU16(b, rec);
-                        int which = nome.Port.BlobU16(b, rec + 2);
-                        ShPosAt(b, tbl, which, buf, at + seq, rtl);
+                        int seq = Fontbytes.FbU16(b, rec);
+                        int which = Fontbytes.FbU16(b, rec + 2);
+                        if (ShNestEnter(ops) == 1) {
+                            ShPosAt(b, tbl, which, buf, at + seq, rtl, ops);
+                            ShNestLeave(ops);
+                        }
                         q += 1;
                     }
                     took = input;
@@ -2896,16 +3068,16 @@ public static class Shape {
         }
         return took;
     }
-    internal static int ShChainPos(byte[] b, int tbl, int flags, int st, nome.Port.Cells buf, int at, int rtl) {
+    internal static int ShChainPos(byte[] b, int tbl, int flags, int st, nome.Port.Cells buf, int at, int rtl, nome.Port.Cells ops) {
         // ChainContextPos format 3 -- the same three windows as the
         // substitution one, running position lookups instead.
         int n = ShBufferLen(buf);
-        int back = nome.Port.BlobU16(b, st + 2);
+        int back = Fontbytes.FbU16(b, st + 2);
         int inOff = (st + 4) + (back * 2);
-        int input = nome.Port.BlobU16(b, inOff);
-        int aheadOff = (inOff + 2) + (nome.Port.BlobU16(b, inOff) * 2);
-        int ahead = nome.Port.BlobU16(b, aheadOff);
-        int recOff = (aheadOff + 2) + (nome.Port.BlobU16(b, aheadOff) * 2);
+        int input = Fontbytes.FbU16(b, inOff);
+        int aheadOff = (inOff + 2) + (Fontbytes.FbU16(b, inOff) * 2);
+        int ahead = Fontbytes.FbU16(b, aheadOff);
+        int recOff = (aheadOff + 2) + (Fontbytes.FbU16(b, aheadOff) * 2);
         if ((at - back) < 0) {
             return 0;
         }
@@ -2915,7 +3087,7 @@ public static class Shape {
         int i = 0;
         int ok = 1;
         while (i < back) {
-            int cov = st + nome.Port.BlobU16(b, (st + 4) + (i * 2));
+            int cov = st + Fontbytes.FbU16(b, (st + 4) + (i * 2));
             if (ShCoverage(b, cov, ShGlyphAt(buf, (at - 1) - i)) < 0) {
                 ok = 0;
             }
@@ -2923,7 +3095,7 @@ public static class Shape {
         }
         i = 0;
         while (i < input) {
-            int cov = st + nome.Port.BlobU16(b, (inOff + 2) + (i * 2));
+            int cov = st + Fontbytes.FbU16(b, (inOff + 2) + (i * 2));
             if (ShCoverage(b, cov, ShGlyphAt(buf, at + i)) < 0) {
                 ok = 0;
             }
@@ -2931,7 +3103,7 @@ public static class Shape {
         }
         i = 0;
         while (i < ahead) {
-            int cov = st + nome.Port.BlobU16(b, (aheadOff + 2) + (i * 2));
+            int cov = st + Fontbytes.FbU16(b, (aheadOff + 2) + (i * 2));
             if (ShCoverage(b, cov, ShGlyphAt(buf, (at + input) + i)) < 0) {
                 ok = 0;
             }
@@ -2941,30 +3113,46 @@ public static class Shape {
             return 0;
         }
         ShMarkUnsafe(buf, at - back, (at + input) + ahead);
-        int recs = nome.Port.BlobU16(b, recOff);
+        int recs = Fontbytes.FbU16(b, recOff);
         int r = 0;
         while (r < recs) {
             int rec = (recOff + 2) + (r * 4);
-            int seq = nome.Port.BlobU16(b, rec);
-            int which = nome.Port.BlobU16(b, rec + 2);
-            ShPosAt(b, tbl, which, buf, at + seq, rtl);
+            int seq = Fontbytes.FbU16(b, rec);
+            int which = Fontbytes.FbU16(b, rec + 2);
+            if (ShNestEnter(ops) == 1) {
+                ShPosAt(b, tbl, which, buf, at + seq, rtl, ops);
+                ShNestLeave(ops);
+            }
             r += 1;
         }
         return input;
     }
-    internal static int ShPosAt(byte[] b, int tbl, int idx, nome.Port.Cells buf, int at, int rtl) {
+    internal static int ShPosAt(byte[] b, int tbl, int idx, nome.Port.Cells buf, int at, int rtl, nome.Port.Cells ops) {
         // One positioning lookup at one position.
+        // A NESTED RECORD MAY NAME A POSITION PAST THE BUFFER (D1202): its
+        // sequence index is the font's, and a fuzzed one read a glyph that
+        // was not there. Nothing is applied where there is no glyph.
+        if (at < 0) {
+            return 0;
+        }
+        if (at >= ShBufferLen(buf)) {
+            return 0;
+        }
         int lk = ShLookupAt(b, tbl, idx);
-        int flags = nome.Port.BlobU16(b, lk + 2);
-        int subs = nome.Port.BlobU16(b, lk + 4);
+        int flags = Fontbytes.FbU16(b, lk + 2);
+        int subs = Fontbytes.FbU16(b, lk + 4);
         int j = 0;
         int took = 0;
         while (j < subs) {
+            if (ShVisit(ops) == 0) {
+                took = -1;
+                j = subs;
+            }
             if (took == 0) {
-                int ty = nome.Port.BlobU16(b, lk);
-                int st = lk + nome.Port.BlobU16(b, (lk + 6) + (j * 2));
+                int ty = Fontbytes.FbU16(b, lk);
+                int st = lk + Fontbytes.FbU16(b, (lk + 6) + (j * 2));
                 if (ty == 9) {
-                    ty = nome.Port.BlobU16(b, st + 2);
+                    ty = Fontbytes.FbU16(b, st + 2);
                     st += ShU32(b, st + 4);
                 }
                 if (ty == 1) {
@@ -2977,29 +3165,32 @@ public static class Shape {
                     took = ShCursive(b, flags, st, buf, at, rtl);
                 }
                 if (ty == 4) {
-                    took = ShMarkBase(b, st, buf, at);
+                    took = ShMarkBase(b, st, buf, at, ops);
                 }
                 if (ty == 5) {
-                    took = ShMarkLig(b, st, buf, at);
+                    took = ShMarkLig(b, st, buf, at, ops);
                 }
                 if (ty == 6) {
                     took = ShMarkMark(b, flags, st, buf, at);
                 }
                 if (ty == 7) {
-                    if (nome.Port.BlobU16(b, st) == 3) {
-                        took = ShPosContext3(b, tbl, st, buf, at, rtl);
+                    if (Fontbytes.FbU16(b, st) == 3) {
+                        took = ShPosContext3(b, tbl, st, buf, at, rtl, ops);
                     }
                 }
                 if (ty == 8) {
-                    if (nome.Port.BlobU16(b, st) == 1) {
-                        took = ShPosChain1(b, tbl, st, buf, at, rtl);
+                    if (Fontbytes.FbU16(b, st) == 1) {
+                        took = ShPosChain1(b, tbl, st, buf, at, rtl, ops);
                     }
-                    if (nome.Port.BlobU16(b, st) == 3) {
-                        took = ShChainPos(b, tbl, flags, st, buf, at, rtl);
+                    if (Fontbytes.FbU16(b, st) == 3) {
+                        took = ShChainPos(b, tbl, flags, st, buf, at, rtl, ops);
                     }
                 }
             }
             j += 1;
+        }
+        if (took < 0) {
+            return 0;
         }
         return took;
     }
@@ -3007,36 +3198,36 @@ public static class Shape {
         // Subtable `j` of the lookup at `lk`'s primary coverage, -1 for a
         // subtable `sh-pos-at` never applies, -2 for one it may apply at
         // any glyph. The same decoding `sh-pos-at` does.
-        int ty = nome.Port.BlobU16(b, lk);
-        int st = lk + nome.Port.BlobU16(b, (lk + 6) + (j * 2));
+        int ty = Fontbytes.FbU16(b, lk);
+        int st = lk + Fontbytes.FbU16(b, (lk + 6) + (j * 2));
         if (ty == 9) {
-            ty = nome.Port.BlobU16(b, st + 2);
+            ty = Fontbytes.FbU16(b, st + 2);
             st += ShU32(b, st + 4);
         }
         if (ty >= 1) {
             if (ty <= 6) {
-                return st + nome.Port.BlobU16(b, st + 2);
+                return st + Fontbytes.FbU16(b, st + 2);
             }
         }
         if (ty == 7) {
-            if (nome.Port.BlobU16(b, st) == 3) {
-                if (nome.Port.BlobU16(b, st + 2) == 0) {
+            if (Fontbytes.FbU16(b, st) == 3) {
+                if (Fontbytes.FbU16(b, st + 2) == 0) {
                     return -2;
                 } else {
-                    return st + nome.Port.BlobU16(b, st + 6);
+                    return st + Fontbytes.FbU16(b, st + 6);
                 }
             }
         }
         if (ty == 8) {
-            if (nome.Port.BlobU16(b, st) == 1) {
-                return st + nome.Port.BlobU16(b, st + 2);
+            if (Fontbytes.FbU16(b, st) == 1) {
+                return st + Fontbytes.FbU16(b, st + 2);
             }
-            if (nome.Port.BlobU16(b, st) == 3) {
-                int inOff = (st + 4) + (nome.Port.BlobU16(b, st + 2) * 2);
-                if (nome.Port.BlobU16(b, inOff) == 0) {
+            if (Fontbytes.FbU16(b, st) == 3) {
+                int inOff = (st + 4) + (Fontbytes.FbU16(b, st + 2) * 2);
+                if (Fontbytes.FbU16(b, inOff) == 0) {
                     return -2;
                 }
-                return st + nome.Port.BlobU16(b, inOff + 2);
+                return st + Fontbytes.FbU16(b, inOff + 2);
             }
         }
         return -1;
@@ -3044,13 +3235,13 @@ public static class Shape {
     internal static int ShCovMax(byte[] b, int cov) {
         // The largest glyph id a coverage table names, -1 for none, -2
         // for a format this does not read.
-        int fmt = nome.Port.BlobU16(b, cov);
-        int n = nome.Port.BlobU16(b, cov + 2);
+        int fmt = Fontbytes.FbU16(b, cov);
+        int n = Fontbytes.FbU16(b, cov + 2);
         int hi = -1;
         int k = 0;
         if (fmt == 1) {
             while (k < n) {
-                int g = nome.Port.BlobU16(b, (cov + 4) + (k * 2));
+                int g = Fontbytes.FbU16(b, (cov + 4) + (k * 2));
                 if (g > hi) {
                     hi = g;
                 }
@@ -3058,7 +3249,7 @@ public static class Shape {
             }
         } else if (fmt == 2) {
             while (k < n) {
-                int g = nome.Port.BlobU16(b, ((cov + 4) + (k * 6)) + 2);
+                int g = Fontbytes.FbU16(b, ((cov + 4) + (k * 6)) + 2);
                 if (g > hi) {
                     hi = g;
                 }
@@ -3072,20 +3263,20 @@ public static class Shape {
     internal static int ShCovMark(byte[] b, int cov, nome.Port.Cells pd, int at) {
         // Every glyph the coverage table names, marked 1 in the digest
         // whose glyph cells start at `at`.
-        int fmt = nome.Port.BlobU16(b, cov);
-        int n = nome.Port.BlobU16(b, cov + 2);
+        int fmt = Fontbytes.FbU16(b, cov);
+        int n = Fontbytes.FbU16(b, cov + 2);
         int k = 0;
         if (fmt == 1) {
             while (k < n) {
-                nome.Port.CellsSet(pd, at + nome.Port.BlobU16(b, (cov + 4) + (k * 2)), 1);
+                nome.Port.CellsSet(pd, at + Fontbytes.FbU16(b, (cov + 4) + (k * 2)), 1);
                 k += 1;
             }
         }
         if (fmt == 2) {
             while (k < n) {
                 int rec = (cov + 4) + (k * 6);
-                int last = nome.Port.BlobU16(b, rec + 2);
-                int g = nome.Port.BlobU16(b, rec);
+                int last = Fontbytes.FbU16(b, rec + 2);
+                int g = Fontbytes.FbU16(b, rec);
                 while (g <= last) {
                     nome.Port.CellsSet(pd, at + g, 1);
                     g += 1;
@@ -3109,8 +3300,8 @@ public static class Shape {
             return -2;
         }
         if (nome.Port.CellsAt(pd, 1 + f) < 0) {
-            int ll = tbl + nome.Port.BlobU16(b, tbl + 8);
-            int count = nome.Port.BlobU16(b, ll);
+            int ll = tbl + Fontbytes.FbU16(b, tbl + 8);
+            int count = Fontbytes.FbU16(b, ll);
             int q = 0;
             nome.Port.CellsSet(pd, 1 + f, nome.Port.CellsLen(pd));
             nome.Port.CellsPush(pd, count);
@@ -3128,7 +3319,7 @@ public static class Shape {
         }
         if (nome.Port.CellsAt(pd, (block + 1) + idx) == -1) {
             int lk = ShLookupAt(b, tbl, idx);
-            int subs = nome.Port.BlobU16(b, lk + 4);
+            int subs = Fontbytes.FbU16(b, lk + 4);
             int hi = -1;
             int all = 0;
             int j = 0;
@@ -3189,18 +3380,22 @@ public static class Shape {
         if (gpos < 0) {
             return 0;
         }
+        nome.Port.Cells ops = nome.Port.NewCells();
         int n = ShPlanLen(plan);
         int i = 0;
+        ShVisitsStart(ops, ShBufferLen(buf));
         while (i < n) {
             int idx = ShPlanLookup(plan, i);
             int mask = ShPlanMask(plan, i);
             int d = ShPosDigest(b, gpos, idx, pd, f);
             int at = 0;
+            ShBaseCacheReset(ops);
             while (at < ShBufferLen(buf)) {
                 int took = 0;
                 if (ShMaskMatch(mask, ShMaskAt(buf, at)) == 1) {
                     if (ShPosMay(pd, d, ShGlyphAt(buf, at)) == 1) {
-                        took = ShPosAt(b, gpos, idx, buf, at, rtl);
+                        ShNestStart(ops);
+                        took = ShPosAt(b, gpos, idx, buf, at, rtl, ops);
                     }
                 }
                 if (took > 0) {
@@ -3236,16 +3431,20 @@ public static class Shape {
         if (gpos < 0) {
             return 0;
         }
+        nome.Port.Cells ops = nome.Port.NewCells();
         int n = ShPlanLen(plan);
         int i = 0;
+        ShVisitsStart(ops, ShBufferLen(buf));
         while (i < n) {
             int idx = ShPlanLookup(plan, i);
             int mask = ShPlanMask(plan, i);
             int at = 0;
+            ShBaseCacheReset(ops);
             while (at < ShBufferLen(buf)) {
                 int took = 0;
                 if (ShMaskMatch(mask, ShMaskAt(buf, at)) == 1) {
-                    took = ShPosAt(b, gpos, idx, buf, at, rtl);
+                    ShNestStart(ops);
+                    took = ShPosAt(b, gpos, idx, buf, at, rtl, ops);
                 }
                 if (took > 0) {
                     at += took;
@@ -3389,16 +3588,16 @@ public static class Shape {
         while (p < n) {
             int idx = ShPlanLookup(plan, p);
             int lk = ShLookupAt(b, tbl, idx);
-            if (nome.Port.BlobU16(b, lk) == 8) {
-                int subs = nome.Port.BlobU16(b, lk + 4);
+            if (Fontbytes.FbU16(b, lk) == 8) {
+                int subs = Fontbytes.FbU16(b, lk + 4);
                 int j = 0;
                 while (j < subs) {
-                    int st = lk + nome.Port.BlobU16(b, (lk + 6) + (j * 2));
-                    if (nome.Port.BlobU16(b, st) == 1) {
-                        int cov = st + nome.Port.BlobU16(b, st + 2);
-                        int back = nome.Port.BlobU16(b, st + 4);
+                    int st = lk + Fontbytes.FbU16(b, (lk + 6) + (j * 2));
+                    if (Fontbytes.FbU16(b, st) == 1) {
+                        int cov = st + Fontbytes.FbU16(b, st + 2);
+                        int back = Fontbytes.FbU16(b, st + 4);
                         int aheadOff = (st + 6) + (back * 2);
-                        int ahead = nome.Port.BlobU16(b, aheadOff);
+                        int ahead = Fontbytes.FbU16(b, aheadOff);
                         int substOff = (aheadOff + 2) + (ahead * 2);
                         int at = ShBufferLen(buf) - 1;
                         while (at >= 0) {
@@ -3414,7 +3613,7 @@ public static class Shape {
                                 }
                                 if (ok == 1) {
                                     while (i < back) {
-                                        int c = st + nome.Port.BlobU16(b, (st + 6) + (i * 2));
+                                        int c = st + Fontbytes.FbU16(b, (st + 6) + (i * 2));
                                         if (ShCoverage(b, c, ShGlyphAt(buf, (at - 1) - i)) < 0) {
                                             ok = 0;
                                         }
@@ -3422,7 +3621,7 @@ public static class Shape {
                                     }
                                     i = 0;
                                     while (i < ahead) {
-                                        int c = st + nome.Port.BlobU16(b, (aheadOff + 2) + (i * 2));
+                                        int c = st + Fontbytes.FbU16(b, (aheadOff + 2) + (i * 2));
                                         if (ShCoverage(b, c, ShGlyphAt(buf, (at + 1) + i)) < 0) {
                                             ok = 0;
                                         }
@@ -3430,7 +3629,7 @@ public static class Shape {
                                     }
                                 }
                                 if (ok == 1) {
-                                    int made = nome.Port.BlobU16(b, (substOff + 2) + (ci * 2));
+                                    int made = Fontbytes.FbU16(b, (substOff + 2) + (ci * 2));
                                     ShMarkUnsafe(buf, at - back, (at + 1) + ahead);
                                     nome.Port.CellsSet(buf, at * 12, made);
                                 }
@@ -3711,16 +3910,16 @@ public static class Shape {
             return 0;
         }
         int index = ShFindFeature(b, tbl, ls, 1801810542);
-        int fl = tbl + nome.Port.BlobU16(b, tbl + 6);
-        int req = nome.Port.BlobU16(b, ls + 2);
+        int fl = tbl + Fontbytes.FbU16(b, tbl + 6);
+        int req = Fontbytes.FbU16(b, ls + 2);
         if (req != 65535) {
             if (ShU32(b, (fl + 2) + (req * 6)) == 1801810542) {
                 index = req;
             }
         }
         if (index >= 0) {
-            int feature = fl + nome.Port.BlobU16(b, (fl + 6) + (index * 6));
-            return nome.Port.BlobU16(b, feature + 2);
+            int feature = fl + Fontbytes.FbU16(b, (fl + 6) + (index * 6));
+            return Fontbytes.FbU16(b, feature + 2);
         }
         return 0;
     }
@@ -3728,7 +3927,7 @@ public static class Shape {
         if (data > (end - 8)) {
             return 0;
         }
-        int n = nome.Port.BlobU16(b, data);
+        int n = Fontbytes.FbU16(b, data);
         int lo = 0;
         int hi = n;
         if (n > (((end - data) - 8) / 6)) {
@@ -3737,8 +3936,8 @@ public static class Shape {
         while (lo < hi) {
             int mid = lo + ((hi - lo) / 2);
             int row = (data + 8) + (mid * 6);
-            int a = nome.Port.BlobU16(b, row);
-            int c = nome.Port.BlobU16(b, row + 2);
+            int a = Fontbytes.FbU16(b, row);
+            int c = Fontbytes.FbU16(b, row + 2);
             if ((a == left) && (c == right)) {
                 return ShS16(b, row + 4);
             }
@@ -3754,8 +3953,8 @@ public static class Shape {
         if ((at < 0) || (at > (end - 4))) {
             return 0;
         }
-        int first = nome.Port.BlobU16(b, at);
-        int count = nome.Port.BlobU16(b, at + 2);
+        int first = Fontbytes.FbU16(b, at);
+        int count = Fontbytes.FbU16(b, at + 2);
         if ((glyph < first) || ((glyph - first) >= count)) {
             return 0;
         }
@@ -3763,15 +3962,15 @@ public static class Shape {
         if (row > (end - 2)) {
             return 0;
         }
-        return nome.Port.BlobU16(b, row);
+        return Fontbytes.FbU16(b, row);
     }
     internal static int ShLegacyPair2(byte[] b, int start, int data, int end, int left, int right) {
         if (data > (end - 8)) {
             return 0;
         }
-        int lc = start + nome.Port.BlobU16(b, data + 2);
-        int rc = start + nome.Port.BlobU16(b, data + 4);
-        int array = start + nome.Port.BlobU16(b, data + 6);
+        int lc = start + Fontbytes.FbU16(b, data + 2);
+        int rc = start + Fontbytes.FbU16(b, data + 4);
+        int array = start + Fontbytes.FbU16(b, data + 6);
         int row = ShLegacyClass(b, lc, end, left);
         int col = ShLegacyClass(b, rc, end, right);
         int at = (start + row) + col;
@@ -3788,16 +3987,16 @@ public static class Shape {
         if ((kern < 0) || (kern > (bytes - 4))) {
             return 0;
         }
-        if (nome.Port.BlobU16(b, kern) != 0) {
+        if (Fontbytes.FbU16(b, kern) != 0) {
             return 0;
         }
-        int count = nome.Port.BlobU16(b, kern + 2);
+        int count = Fontbytes.FbU16(b, kern + 2);
         while (i < count) {
             if (at > (bytes - 6)) {
                 return total;
             }
-            int length = nome.Port.BlobU16(b, at + 2);
-            int cover = nome.Port.BlobU16(b, at + 4);
+            int length = Fontbytes.FbU16(b, at + 2);
+            int cover = Fontbytes.FbU16(b, at + 4);
             int value = 0;
             if ((length < 6) || (length > (bytes - at))) {
                 return total;
@@ -3993,7 +4192,7 @@ public static class Shape {
         if ((at + 2) > nome.Port.BlobLen(b)) {
             return -1;
         }
-        return nome.Port.BlobU16(b, at);
+        return Fontbytes.FbU16(b, at);
     }
     internal static int ShCutInCov(byte[] b, int cov, int g) {
         // 1 when coverage table `cov` may name `g`: when `sh-coverage`

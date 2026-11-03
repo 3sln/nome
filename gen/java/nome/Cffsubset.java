@@ -45,7 +45,7 @@ public final class Cffsubset {
         // A span of the original, unchanged. Most of a subset is this.
         int p = from;
         while (p < to) {
-            nome.Port.cellsPush(out, nome.Port.blobU8(b, p));
+            nome.Port.cellsPush(out, Fontbytes.fbU8(b, p));
             p += 1;
         }
         return 0;
@@ -71,6 +71,51 @@ public final class Cffsubset {
         cfBe32(out, v);
         return 0;
     }
+    public static int cfIndexOk(byte[] b, int at) {
+        if (at < 0) {
+            return 0;
+        }
+        if ((at + 2) > nome.Port.blobLen(b)) {
+            return 0;
+        }
+        int n = Cff.czIndexCount(b, at);
+        if (n == 0) {
+            return 1;
+        }
+        if ((at + 3) > nome.Port.blobLen(b)) {
+            return 0;
+        }
+        int size = Fontbytes.fbU8(b, at + 2);
+        if ((size < 1) || (size > 4)) {
+            return 0;
+        }
+        if (((at + 3) + ((n + 1) * size)) > nome.Port.blobLen(b)) {
+            return 0;
+        }
+        if (Cff.czIndexAt(b, at, 0) != ((at + 3) + ((n + 1) * size))) {
+            return 0;
+        }
+        int i = 0;
+        while (i < n) {
+            if (Cff.czIndexSize(b, at, i) < 0) {
+                return 0;
+            }
+            i += 1;
+        }
+        if (Cff.czIndexEnd(b, at) > nome.Port.blobLen(b)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int cfSpanOk(byte[] b, int at, int n) {
+        if ((at < 0) || (n < 0)) {
+            return 0;
+        }
+        if (n > (nome.Port.blobLen(b) - at)) {
+            return 0;
+        }
+        return 1;
+    }
     public static int cfRangeStep(int fmt) {
         // Format 1's `nLeft` is one byte and format 2's is two, which is
         // the whole difference between them.
@@ -81,9 +126,9 @@ public final class Cffsubset {
     }
     public static int cfRangeLeft(byte[] b, int p, int fmt) {
         if (fmt == 1) {
-            return nome.Port.blobU8(b, p + 2);
+            return Fontbytes.fbU8(b, p + 2);
         }
-        return (nome.Port.blobU8(b, p + 2) * 256) + nome.Port.blobU8(b, p + 3);
+        return (Fontbytes.fbU8(b, p + 2) * 256) + Fontbytes.fbU8(b, p + 3);
     }
     public static int cfCharsetSize(byte[] b, int at, int glyphs) {
         // The length of the charset at `at`, or -1 for a format this
@@ -97,7 +142,7 @@ public final class Cffsubset {
         if (at >= nome.Port.blobLen(b)) {
             return -1;
         }
-        int fmt = nome.Port.blobU8(b, at);
+        int fmt = Fontbytes.fbU8(b, at);
         if (fmt == 0) {
             return 1 + (2 * (glyphs - 1));
         }
@@ -144,14 +189,14 @@ public final class Cffsubset {
         int start = from;
         int n = 0;
         while (p < to) {
-            int v = nome.Port.blobU8(b, p);
+            int v = Fontbytes.fbU8(b, p);
             if (v >= 28) {
                 p += Cff.czDictStep(b, p);
             } else if (v < 28) {
                 int op = v;
                 int size = 1;
                 if (v == 12) {
-                    op = 1200 + nome.Port.blobU8(b, p + 1);
+                    op = 1200 + Fontbytes.fbU8(b, p + 1);
                     size = 2;
                 }
                 if (cfOpMoves(op) == 0) {
@@ -301,7 +346,7 @@ public final class Cffsubset {
         if ((base + 4) > nome.Port.blobLen(b)) {
             return cfNotCff();
         }
-        int hdr = nome.Port.blobU8(b, base + 2);
+        int hdr = Fontbytes.fbU8(b, base + 2);
         if (hdr < 4) {
             return cfNotCff();
         }
@@ -311,6 +356,12 @@ public final class Cffsubset {
         int gsubrs = Cff.czIndexEnd(b, strings);
         int gend = Cff.czIndexEnd(b, gsubrs);
         if (gend > nome.Port.blobLen(b)) {
+            return cfTruncated();
+        }
+        if ((cfIndexOk(b, names) == 0) || (cfIndexOk(b, tops) == 0)) {
+            return cfTruncated();
+        }
+        if ((cfIndexOk(b, strings) == 0) || (cfIndexOk(b, gsubrs) == 0)) {
             return cfTruncated();
         }
         if (Cff.czIndexCount(b, tops) < 1) {
@@ -338,12 +389,25 @@ public final class Cffsubset {
         if (cs < 0) {
             return cfTruncated();
         }
+        if (cfIndexOk(b, base + cs) == 0) {
+            return cfTruncated();
+        }
+        if (poff >= 0) {
+            if (cfSpanOk(b, base + poff, psize) == 0) {
+                return cfTruncated();
+            }
+        }
         int glyphs = Cff.czIndexCount(b, base + cs);
         // `charset` 0, 1 and 2 are the three built-in
         // charsets and not offsets either.
         int chsize = cfCharsetLength(b, base, chset, glyphs);
         if (chsize < 0) {
             return cfUnsupported();
+        }
+        if (cfMoreThanTwo(chset) == 1) {
+            if (cfSpanOk(b, base + chset, chsize) == 0) {
+                return cfTruncated();
+            }
         }
         // The local Subrs offset is relative to the
         // PRIVATE DICT, so the Subrs go after the DICT at
@@ -359,6 +423,9 @@ public final class Cffsubset {
                 }
                 lrel = rel;
                 lsubrs = (base + poff) + rel;
+                if (cfIndexOk(b, lsubrs) == 0) {
+                    return cfTruncated();
+                }
                 lsize = Cff.czIndexEnd(b, lsubrs) - lsubrs;
             }
         }
@@ -387,10 +454,10 @@ public final class Cffsubset {
         // were, a header size of four because that is
         // what this writes, and the absolute offset
         // size, which §4 says is unused.
-        nome.Port.cellsPush(out, nome.Port.blobU8(b, base));
-        nome.Port.cellsPush(out, nome.Port.blobU8(b, base + 1));
+        nome.Port.cellsPush(out, Fontbytes.fbU8(b, base));
+        nome.Port.cellsPush(out, Fontbytes.fbU8(b, base + 1));
         nome.Port.cellsPush(out, 4);
-        nome.Port.cellsPush(out, nome.Port.blobU8(b, base + 3));
+        nome.Port.cellsPush(out, Fontbytes.fbU8(b, base + 3));
         cfCopy(b, names, tops, out);
         // The Top DICT INDEX: one element, four-byte
         // offsets, one-based as every INDEX is.

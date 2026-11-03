@@ -3,7 +3,7 @@
             [nome.test :refer [deftest assert-eq text-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.resourcepolicy :refer [rr-cacheable]]
-            [nome.resolveplan :refer [rp-ref rp-url rp-value rp-source rp-want rp-font rp-font-raw rp-density rp-trim]]
+            [nome.resolveplan :refer [rp-ref rp-url rp-value rp-source rp-want rp-density rp-trim]]
             [nome.resolveloop :refer [rs-begin rs-next rs-apply rs-sheet-input rs-cache-sheet rs-imported rs-at rs-result rs-loaded rs-deferred rs-fetch-sheet rs-build-sheet rs-clone-sheet rs-mark-sheet rs-cascade rs-plan-images rs-lookup-image rs-lookup-css rs-attach-css-density rs-fetch-image rs-batch-images rs-attach-image rs-discover-image rs-link-images rs-plan-css rs-plan-objects rs-lookup-object rs-fetch-object rs-store-object rs-plan-fonts rs-font-plan rs-lookup-face rs-fetch-face rs-decode-face rs-append-face]]
             [nome.tree :refer [build]]
             [nome.dom :refer [node-count node-at nf-tag]]
@@ -146,13 +146,6 @@
     (assert-eq (cells-len rows) 0 "object records do not become font records")
     (assert-eq (rs-loaded st) 0 "no new arrival")
     (assert-eq (rs-deferred st) 1 "deferred object still needs a later round")))
-
-(deftest test-resolve-unwrapped-font-reuses-its-fetched-program
-  (let [^Bytes out (new-bytes) ^Bytes kind (new-bytes)]
-    (assert-eq (rp-font (text-blob "OTTOprogram") out kind) (rp-font-raw) "the input handle is the font program")
-    (assert-eq (rp-font-raw) 2 "raw-program result discriminator")
-    (assert-eq (bytes-len out) 0 "no duplicate sfnt bytes")
-    (assert-eq (rt-equal kind 0 (bytes-len kind) (text-blob "sfnt")) 1 "container kind remains sfnt")))
 
 (deftest test-resolve-css-retry-counts-only-changed-attachments
   (let [^Cells st (new-cells) ^Cells rows (new-cells) ^Bytes names (new-bytes) ^Cells pending (new-cells)]

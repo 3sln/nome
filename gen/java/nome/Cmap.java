@@ -3,10 +3,11 @@
 
 package nome;
 
+
 public final class Cmap {
     public static int u32(byte[] b, int i) {
         // Two big-endian words. Every tag and offset in a font is one.
-        return (nome.Port.blobU16(b, i) * 65536) + nome.Port.blobU16(b, i + 2);
+        return (Fontbytes.fbU16(b, i) * 65536) + Fontbytes.fbU16(b, i + 2);
     }
     public static int tableOffset(byte[] b, int tag) {
         // Where a table lives, by its four-byte tag, or -1.
@@ -19,7 +20,7 @@ public final class Cmap {
         // number 5, and the scan was 42% of a lookup's whole time. Against
         // a comparator that also read all 18 the generated code measured
         // 0.97 -- so the gap was this loop and nothing about kin.
-        int n = nome.Port.blobU16(b, 4);
+        int n = Fontbytes.fbU16(b, 4);
         int i = 0;
         while (i < n) {
             int rec = 12 + (i * 16);
@@ -32,14 +33,14 @@ public final class Cmap {
     }
     public static int unicodeSubtable(byte[] b, int cmapOff) {
         // The best Unicode subtable: (3,1) if present, else (3,0), else (0,*).
-        int n = nome.Port.blobU16(b, cmapOff + 2);
+        int n = Fontbytes.fbU16(b, cmapOff + 2);
         int i = 0;
         int best = -1;
         int rank = -1;
         while (i < n) {
             int rec = (cmapOff + 4) + (i * 8);
-            int plat = nome.Port.blobU16(b, rec);
-            int enc = nome.Port.blobU16(b, rec + 2);
+            int plat = Fontbytes.fbU16(b, rec);
+            int enc = Fontbytes.fbU16(b, rec + 2);
             int off = u32(b, rec + 4);
             int r = -1;
             if (plat == 3) {
@@ -66,7 +67,7 @@ public final class Cmap {
     }
     public static int glyphInFormat4(byte[] b, int sub, int cp) {
         // Codepoint to glyph id, through a format 4 subtable.
-        int segX2 = nome.Port.blobU16(b, sub + 6);
+        int segX2 = Fontbytes.fbU16(b, sub + 6);
         int ends = sub + 14;
         int starts = (ends + segX2) + 2;
         int deltas = starts + segX2;
@@ -79,18 +80,18 @@ public final class Cmap {
             if (i >= n) {
                 done = 1;
             } else {
-                int e = nome.Port.blobU16(b, ends + (i * 2));
+                int e = Fontbytes.fbU16(b, ends + (i * 2));
                 if (e >= cp) {
                     done = 1;
-                    int s = nome.Port.blobU16(b, starts + (i * 2));
+                    int s = Fontbytes.fbU16(b, starts + (i * 2));
                     if (s <= cp) {
-                        int delta = nome.Port.blobI16(b, deltas + (i * 2));
+                        int delta = Fontbytes.fbI16(b, deltas + (i * 2));
                         int roAt = ranges + (i * 2);
-                        int ro = nome.Port.blobU16(b, roAt);
+                        int ro = Fontbytes.fbU16(b, roAt);
                         if (ro == 0) {
                             gid = (cp + delta) & 65535;
                         } else {
-                            int g = nome.Port.blobU16(b, (roAt + ro) + ((cp - s) * 2));
+                            int g = Fontbytes.fbU16(b, (roAt + ro) + ((cp - s) * 2));
                             if (g != 0) {
                                 gid = (g + delta) & 65535;
                             }
@@ -132,10 +133,10 @@ public final class Cmap {
         if (sub < 0) {
             return 0;
         }
-        if (nome.Port.blobU16(b, sub) == 12) {
+        if (Fontbytes.fbU16(b, sub) == 12) {
             return glyphInFormat12(b, sub, cp);
         }
-        if (nome.Port.blobU16(b, sub) != 4) {
+        if (Fontbytes.fbU16(b, sub) != 4) {
             return 0;
         }
         return glyphInFormat4(b, sub, cp);

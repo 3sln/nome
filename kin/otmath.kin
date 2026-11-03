@@ -3,22 +3,23 @@
 ;; variation references are retained; static layout uses their design values.
 (ns nome.otmath
  (:require [nome.lang :refer [I32 Blob Cells]]
-           [nome.port :refer [blob-len blob-u16 blob-i16 cells-at cells-len cells-push cells-drop]]
+           [nome.port :refer [blob-len cells-at cells-len cells-push cells-drop]]
+            [nome.fontbytes :refer [fb-u16 fb-i16]]
            [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
 (defn ^:pub ^I32 om-open [^Blob b ^:mut ^Cells ctx]
  (cells-drop ctx 0)
  (if (< (blob-len b) 12) (return 0))
- (let [^I32 n (blob-u16 b 4) ^:mut ^I32 i 0]
+ (let [^I32 n (fb-u16 b 4) ^:mut ^I32 i 0]
   (if (> n (quot (- (blob-len b) 12) 16)) (return 0))
   (while (< i n)
    (let [^I32 r (+ 12 (* i 16))]
-    (if (and (== (blob-u16 b r) 19777) (== (blob-u16 b (+ r 2)) 21576))
-     (let [^I32 hi (blob-u16 b (+ r 8)) ^I32 lh (blob-u16 b (+ r 12))]
+    (if (and (== (fb-u16 b r) 19777) (== (fb-u16 b (+ r 2)) 21576))
+     (let [^I32 hi (fb-u16 b (+ r 8)) ^I32 lh (fb-u16 b (+ r 12))]
       (if (or (> hi 32767) (> lh 32767)) (return 0))
-      (let [^I32 at (+ (* hi 65536) (blob-u16 b (+ r 10)))
-            ^I32 length (+ (* lh 65536) (blob-u16 b (+ r 14)))]
+      (let [^I32 at (+ (* hi 65536) (fb-u16 b (+ r 10)))
+            ^I32 length (+ (* lh 65536) (fb-u16 b (+ r 14)))]
        (if (or (< length 10) (> at (- (blob-len b) length))) (return 0))
-       (if (or (!= (blob-u16 b at) 1) (!= (blob-u16 b (+ at 2)) 0)) (return 0))
+       (if (or (!= (fb-u16 b at) 1) (!= (fb-u16 b (+ at 2)) 0)) (return 0))
        (cells-push ctx at) (cells-push ctx (+ at length)) (return 1))))
     (set i (+ i 1))))) (return 0))
 (defn ^:pub ^I32 om-range [^Cells ctx ^I32 at ^I32 n]
@@ -26,9 +27,9 @@
  (if (or (< at (cells-at ctx 0)) (< n 0)) (return 0))
  (if (> at (- (cells-at ctx 1) n)) (return 0)) (return 1))
 (defn ^I32 om-u [^Blob b ^Cells ctx ^I32 at]
- (if (== (om-range ctx at 2) 0) (return 0)) (return (blob-u16 b at)))
+ (if (== (om-range ctx at 2) 0) (return 0)) (return (fb-u16 b at)))
 (defn ^I32 om-s [^Blob b ^Cells ctx ^I32 at]
- (if (== (om-range ctx at 2) 0) (return 0)) (return (blob-i16 b at)))
+ (if (== (om-range ctx at 2) 0) (return 0)) (return (fb-i16 b at)))
 (defn ^I32 om-off [^Blob b ^Cells ctx ^I32 base ^I32 field ^I32 size]
  (if (< base 0) (return -1))
  (let [^I32 rel (om-u b ctx (+ base field))]

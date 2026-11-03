@@ -4,12 +4,12 @@
 package cmap
 
 import (
-	"nome/port"
+	"nome/fontbytes"
 )
 
 func u32(b []byte, i int32) int32 {
 	// Two big-endian words. Every tag and offset in a font is one.
-	return (port.BlobU16(b, i) * 65536) + port.BlobU16(b, i+2)
+	return (fontbytes.FbU16(b, i) * 65536) + fontbytes.FbU16(b, i+2)
 }
 
 func TableOffset(b []byte, tag int32) int32 {
@@ -23,7 +23,7 @@ func TableOffset(b []byte, tag int32) int32 {
 	// number 5, and the scan was 42% of a lookup's whole time. Against
 	// a comparator that also read all 18 the generated code measured
 	// 0.97 -- so the gap was this loop and nothing about kin.
-	var n int32 = port.BlobU16(b, 4)
+	var n int32 = fontbytes.FbU16(b, 4)
 	var i int32 = 0
 	for i < n {
 		var rec int32 = 12 + (i * 16)
@@ -37,14 +37,14 @@ func TableOffset(b []byte, tag int32) int32 {
 
 func UnicodeSubtable(b []byte, cmapOff int32) int32 {
 	// The best Unicode subtable: (3,1) if present, else (3,0), else (0,*).
-	var n int32 = port.BlobU16(b, cmapOff+2)
+	var n int32 = fontbytes.FbU16(b, cmapOff+2)
 	var i int32 = 0
 	var best int32 = -1
 	var rank int32 = -1
 	for i < n {
 		var rec int32 = (cmapOff + 4) + (i * 8)
-		var plat int32 = port.BlobU16(b, rec)
-		var enc int32 = port.BlobU16(b, rec+2)
+		var plat int32 = fontbytes.FbU16(b, rec)
+		var enc int32 = fontbytes.FbU16(b, rec+2)
 		var off int32 = u32(b, rec+4)
 		var r int32 = -1
 		if plat == 3 {
@@ -72,7 +72,7 @@ func UnicodeSubtable(b []byte, cmapOff int32) int32 {
 
 func GlyphInFormat4(b []byte, sub int32, cp int32) int32 {
 	// Codepoint to glyph id, through a format 4 subtable.
-	var segX2 int32 = port.BlobU16(b, sub+6)
+	var segX2 int32 = fontbytes.FbU16(b, sub+6)
 	var ends int32 = sub + 14
 	var starts int32 = (ends + segX2) + 2
 	var deltas int32 = starts + segX2
@@ -85,18 +85,18 @@ func GlyphInFormat4(b []byte, sub int32, cp int32) int32 {
 		if i >= n {
 			done = 1
 		} else {
-			var e int32 = port.BlobU16(b, ends+(i*2))
+			var e int32 = fontbytes.FbU16(b, ends+(i*2))
 			if e >= cp {
 				done = 1
-				var s int32 = port.BlobU16(b, starts+(i*2))
+				var s int32 = fontbytes.FbU16(b, starts+(i*2))
 				if s <= cp {
-					var delta int32 = port.BlobI16(b, deltas+(i*2))
+					var delta int32 = fontbytes.FbI16(b, deltas+(i*2))
 					var roAt int32 = ranges + (i * 2)
-					var ro int32 = port.BlobU16(b, roAt)
+					var ro int32 = fontbytes.FbU16(b, roAt)
 					if ro == 0 {
 						gid = (cp + delta) & 65535
 					} else {
-						var g int32 = port.BlobU16(b, (roAt+ro)+((cp-s)*2))
+						var g int32 = fontbytes.FbU16(b, (roAt+ro)+((cp-s)*2))
 						if g != 0 {
 							gid = (g + delta) & 65535
 						}
@@ -140,10 +140,10 @@ func GlyphFor(b []byte, cp int32) int32 {
 	if sub < 0 {
 		return 0
 	}
-	if port.BlobU16(b, sub) == 12 {
+	if fontbytes.FbU16(b, sub) == 12 {
 		return glyphInFormat12(b, sub, cp)
 	}
-	if port.BlobU16(b, sub) != 4 {
+	if fontbytes.FbU16(b, sub) != 4 {
 		return 0
 	}
 	return GlyphInFormat4(b, sub, cp)

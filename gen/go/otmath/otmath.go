@@ -4,6 +4,7 @@
 package otmath
 
 import (
+	"nome/fontbytes"
 	"nome/port"
 )
 
@@ -12,25 +13,25 @@ func OmOpen(b []byte, ctx *port.Cells) int32 {
 	if port.BlobLen(b) < 12 {
 		return 0
 	}
-	var n int32 = port.BlobU16(b, 4)
+	var n int32 = fontbytes.FbU16(b, 4)
 	var i int32 = 0
 	if n > ((port.BlobLen(b) - 12) / 16) {
 		return 0
 	}
 	for i < n {
 		var r int32 = 12 + (i * 16)
-		if (port.BlobU16(b, r) == 19777) && (port.BlobU16(b, r+2) == 21576) {
-			var hi int32 = port.BlobU16(b, r+8)
-			var lh int32 = port.BlobU16(b, r+12)
+		if (fontbytes.FbU16(b, r) == 19777) && (fontbytes.FbU16(b, r+2) == 21576) {
+			var hi int32 = fontbytes.FbU16(b, r+8)
+			var lh int32 = fontbytes.FbU16(b, r+12)
 			if (hi > 32767) || (lh > 32767) {
 				return 0
 			}
-			var at int32 = (hi * 65536) + port.BlobU16(b, r+10)
-			var length int32 = (lh * 65536) + port.BlobU16(b, r+14)
+			var at int32 = (hi * 65536) + fontbytes.FbU16(b, r+10)
+			var length int32 = (lh * 65536) + fontbytes.FbU16(b, r+14)
 			if (length < 10) || (at > (port.BlobLen(b) - length)) {
 				return 0
 			}
-			if (port.BlobU16(b, at) != 1) || (port.BlobU16(b, at+2) != 0) {
+			if (fontbytes.FbU16(b, at) != 1) || (fontbytes.FbU16(b, at+2) != 0) {
 				return 0
 			}
 			port.CellsPush(ctx, at)
@@ -59,14 +60,14 @@ func omU(b []byte, ctx *port.Cells, at int32) int32 {
 	if OmRange(ctx, at, 2) == 0 {
 		return 0
 	}
-	return port.BlobU16(b, at)
+	return fontbytes.FbU16(b, at)
 }
 
 func omS(b []byte, ctx *port.Cells, at int32) int32 {
 	if OmRange(ctx, at, 2) == 0 {
 		return 0
 	}
-	return port.BlobI16(b, at)
+	return fontbytes.FbI16(b, at)
 }
 
 func omOff(b []byte, ctx *port.Cells, base int32, field int32, size int32) int32 {

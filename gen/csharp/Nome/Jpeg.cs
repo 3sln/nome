@@ -362,9 +362,20 @@ public static class Jpeg {
             if (seen > nome.Port.BlobLen(b)) {
                 return found;
             }
+            // THE WALK CAN STOP ON A LONE BYTE (C4, D1202): `jg-next`
+            // steps over a segment it has measured, which may end one
+            // byte short of the file -- `jg-find` asks before it reads
+            // the marker and so must this, and a profile segment whose
+            // length runs past the end is not a profile.
+            if (JgFits(b, at, 2) == 0) {
+                return found;
+            }
             int m = nome.Port.BlobU8(b, at + 1);
             if (m == JgApp2()) {
                 if (JgIsIcc(b, at) == 1) {
+                    if (JgFits(b, at + 2, JgU16(b, at + 2)) == 0) {
+                        return found;
+                    }
                     found += 1;
                     int n = JgU16(b, at + 2);
                     int from = at + 18;

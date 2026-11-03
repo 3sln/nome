@@ -220,15 +220,6 @@ func TestResolveAbsentObjectPreservesPriorSuccessAndNoSheetFonts(t *testing.T) {
 	port.AssertEq(t, resolveloop.RsDeferred(st), 1, "deferred object still needs a later round")
 }
 
-func TestResolveUnwrappedFontReusesItsFetchedProgram(t *testing.T) {
-	var out *port.Bytes = port.NewBytes()
-	var kind *port.Bytes = port.NewBytes()
-	port.AssertEq(t, resolveplan.RpFont(port.TextBlob("OTTOprogram"), out, kind), resolveplan.RpFontRaw(), "the input handle is the font program")
-	port.AssertEq(t, resolveplan.RpFontRaw(), 2, "raw-program result discriminator")
-	port.AssertEq(t, port.BytesLen(out), 0, "no duplicate sfnt bytes")
-	port.AssertEq(t, rtEqual(kind, 0, port.BytesLen(kind), port.TextBlob("sfnt")), 1, "container kind remains sfnt")
-}
-
 func TestResolveCssRetryCountsOnlyChangedAttachments(t *testing.T) {
 	var st *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()

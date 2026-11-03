@@ -5,6 +5,7 @@ package metrics
 
 import (
 	"nome/cmap"
+	"nome/fontbytes"
 	"nome/port"
 )
 
@@ -65,7 +66,7 @@ func UnitsPerEm(b []byte) int32 {
 	if h < 0 {
 		return 0
 	}
-	return port.BlobU16(b, h+18)
+	return fontbytes.FbU16(b, h+18)
 }
 
 func IndexToLocFormat(b []byte) int32 {
@@ -76,7 +77,7 @@ func IndexToLocFormat(b []byte) int32 {
 	if h < 0 {
 		return -1
 	}
-	return port.BlobI16(b, h+50)
+	return fontbytes.FbI16(b, h+50)
 }
 
 func BboxXMin(b []byte) int32 {
@@ -84,7 +85,7 @@ func BboxXMin(b []byte) int32 {
 	if h < 0 {
 		return 0
 	}
-	return port.BlobI16(b, h+36)
+	return fontbytes.FbI16(b, h+36)
 }
 
 func BboxYMin(b []byte) int32 {
@@ -92,7 +93,7 @@ func BboxYMin(b []byte) int32 {
 	if h < 0 {
 		return 0
 	}
-	return port.BlobI16(b, h+38)
+	return fontbytes.FbI16(b, h+38)
 }
 
 func BboxXMax(b []byte) int32 {
@@ -100,7 +101,7 @@ func BboxXMax(b []byte) int32 {
 	if h < 0 {
 		return 0
 	}
-	return port.BlobI16(b, h+40)
+	return fontbytes.FbI16(b, h+40)
 }
 
 func BboxYMax(b []byte) int32 {
@@ -108,7 +109,7 @@ func BboxYMax(b []byte) int32 {
 	if h < 0 {
 		return 0
 	}
-	return port.BlobI16(b, h+42)
+	return fontbytes.FbI16(b, h+42)
 }
 
 func HheaAscender(b []byte) int32 {
@@ -116,7 +117,7 @@ func HheaAscender(b []byte) int32 {
 	if h < 0 {
 		return 0
 	}
-	return port.BlobI16(b, h+4)
+	return fontbytes.FbI16(b, h+4)
 }
 
 func HheaDescender(b []byte) int32 {
@@ -124,7 +125,7 @@ func HheaDescender(b []byte) int32 {
 	if h < 0 {
 		return 0
 	}
-	return port.BlobI16(b, h+6)
+	return fontbytes.FbI16(b, h+6)
 }
 
 func HheaLineGap(b []byte) int32 {
@@ -132,7 +133,7 @@ func HheaLineGap(b []byte) int32 {
 	if h < 0 {
 		return 0
 	}
-	return port.BlobI16(b, h+8)
+	return fontbytes.FbI16(b, h+8)
 }
 
 func NumHMetrics(b []byte) int32 {
@@ -142,7 +143,7 @@ func NumHMetrics(b []byte) int32 {
 	if h < 0 {
 		return 0
 	}
-	return port.BlobU16(b, h+34)
+	return fontbytes.FbU16(b, h+34)
 }
 
 func Os2Version(b []byte) int32 {
@@ -150,7 +151,7 @@ func Os2Version(b []byte) int32 {
 	if o < 0 {
 		return -1
 	}
-	return port.BlobU16(b, o)
+	return fontbytes.FbU16(b, o)
 }
 
 func FsSelection(b []byte) int32 {
@@ -158,7 +159,7 @@ func FsSelection(b []byte) int32 {
 	if o < 0 {
 		return 0
 	}
-	return port.BlobU16(b, o+62)
+	return fontbytes.FbU16(b, o+62)
 }
 
 func UseTypoMetrics(b []byte) int32 {
@@ -175,7 +176,7 @@ func TypoAscender(b []byte) int32 {
 	if o < 0 {
 		return 0
 	}
-	return port.BlobI16(b, o+68)
+	return fontbytes.FbI16(b, o+68)
 }
 
 func TypoDescender(b []byte) int32 {
@@ -183,7 +184,7 @@ func TypoDescender(b []byte) int32 {
 	if o < 0 {
 		return 0
 	}
-	return port.BlobI16(b, o+70)
+	return fontbytes.FbI16(b, o+70)
 }
 
 func TypoLineGap(b []byte) int32 {
@@ -191,7 +192,7 @@ func TypoLineGap(b []byte) int32 {
 	if o < 0 {
 		return 0
 	}
-	return port.BlobI16(b, o+72)
+	return fontbytes.FbI16(b, o+72)
 }
 
 func XHeight(b []byte) int32 {
@@ -204,10 +205,10 @@ func XHeight(b []byte) int32 {
 	if o < 0 {
 		return 0
 	}
-	if port.BlobU16(b, o) < 2 {
+	if fontbytes.FbU16(b, o) < 2 {
 		return 0
 	}
-	return port.BlobI16(b, o+86)
+	return fontbytes.FbI16(b, o+86)
 }
 
 func SubscriptYOffset(b []byte) int32 {
@@ -218,7 +219,7 @@ func SubscriptYOffset(b []byte) int32 {
 	if o < 0 {
 		return 0
 	}
-	return port.BlobI16(b, o+16)
+	return fontbytes.FbI16(b, o+16)
 }
 
 func SuperscriptYOffset(b []byte) int32 {
@@ -228,7 +229,7 @@ func SuperscriptYOffset(b []byte) int32 {
 	if o < 0 {
 		return 0
 	}
-	return port.BlobI16(b, o+24)
+	return fontbytes.FbI16(b, o+24)
 }
 
 func StrikeoutSize(b []byte) int32 {
@@ -239,7 +240,7 @@ func StrikeoutSize(b []byte) int32 {
 	if o < 0 {
 		return 0
 	}
-	return port.BlobI16(b, o+26)
+	return fontbytes.FbI16(b, o+26)
 }
 
 func StrikeoutPosition(b []byte) int32 {
@@ -250,7 +251,7 @@ func StrikeoutPosition(b []byte) int32 {
 	if o < 0 {
 		return 0
 	}
-	return port.BlobI16(b, o+28)
+	return fontbytes.FbI16(b, o+28)
 }
 
 func CapHeight(b []byte) int32 {
@@ -262,10 +263,10 @@ func CapHeight(b []byte) int32 {
 	if o < 0 {
 		return 0
 	}
-	if port.BlobU16(b, o) < 2 {
+	if fontbytes.FbU16(b, o) < 2 {
 		return 0
 	}
-	return port.BlobI16(b, o+88)
+	return fontbytes.FbI16(b, o+88)
 }
 
 func Ascender(b []byte) int32 {
@@ -323,9 +324,9 @@ func Advance(b []byte, glyph int32) int32 {
 		return 0
 	}
 	if glyph < n {
-		return port.BlobU16(b, m+(glyph*4))
+		return fontbytes.FbU16(b, m+(glyph*4))
 	}
-	return port.BlobU16(b, m+((n-1)*4))
+	return fontbytes.FbU16(b, m+((n-1)*4))
 }
 
 func LeftSideBearing(b []byte, glyph int32) int32 {
@@ -343,9 +344,9 @@ func LeftSideBearing(b []byte, glyph int32) int32 {
 		return 0
 	}
 	if glyph < n {
-		return port.BlobI16(b, (m+(glyph*4))+2)
+		return fontbytes.FbI16(b, (m+(glyph*4))+2)
 	}
-	return port.BlobI16(b, (m+(n*4))+((glyph-n)*2))
+	return fontbytes.FbI16(b, (m+(n*4))+((glyph-n)*2))
 }
 
 func HasVertical(b []byte) int32 {
@@ -369,7 +370,7 @@ func VheaAscender(b []byte) int32 {
 	if v < 0 {
 		return 0
 	}
-	return port.BlobI16(b, v+4)
+	return fontbytes.FbI16(b, v+4)
 }
 
 func VheaDescender(b []byte) int32 {
@@ -377,7 +378,7 @@ func VheaDescender(b []byte) int32 {
 	if v < 0 {
 		return 0
 	}
-	return port.BlobI16(b, v+6)
+	return fontbytes.FbI16(b, v+6)
 }
 
 func VheaLineGap(b []byte) int32 {
@@ -385,7 +386,7 @@ func VheaLineGap(b []byte) int32 {
 	if v < 0 {
 		return 0
 	}
-	return port.BlobI16(b, v+8)
+	return fontbytes.FbI16(b, v+8)
 }
 
 func AdvanceHeightMax(b []byte) int32 {
@@ -393,7 +394,7 @@ func AdvanceHeightMax(b []byte) int32 {
 	if v < 0 {
 		return 0
 	}
-	return port.BlobU16(b, v+10)
+	return fontbytes.FbU16(b, v+10)
 }
 
 func NumVMetrics(b []byte) int32 {
@@ -404,7 +405,7 @@ func NumVMetrics(b []byte) int32 {
 	if v < 0 {
 		return 0
 	}
-	return port.BlobU16(b, v+34)
+	return fontbytes.FbU16(b, v+34)
 }
 
 func AdvanceHeight(b []byte, glyph int32) int32 {
@@ -423,9 +424,9 @@ func AdvanceHeight(b []byte, glyph int32) int32 {
 		return 0
 	}
 	if glyph < n {
-		return port.BlobU16(b, m+(glyph*4))
+		return fontbytes.FbU16(b, m+(glyph*4))
 	}
-	return port.BlobU16(b, m+((n-1)*4))
+	return fontbytes.FbU16(b, m+((n-1)*4))
 }
 
 func TopSideBearing(b []byte, glyph int32) int32 {
@@ -442,9 +443,9 @@ func TopSideBearing(b []byte, glyph int32) int32 {
 		return 0
 	}
 	if glyph < n {
-		return port.BlobI16(b, (m+(glyph*4))+2)
+		return fontbytes.FbI16(b, (m+(glyph*4))+2)
 	}
-	return port.BlobI16(b, (m+(n*4))+((glyph-n)*2))
+	return fontbytes.FbI16(b, (m+(n*4))+((glyph-n)*2))
 }
 
 func VerticalLineHeight(b []byte) int32 {
@@ -475,7 +476,7 @@ func ItalicAngle(b []byte) int32 {
 	if p < 0 {
 		return 0
 	}
-	return port.BlobI16(b, p+4)
+	return fontbytes.FbI16(b, p+4)
 }
 
 func UnderlinePosition(b []byte) int32 {
@@ -483,7 +484,7 @@ func UnderlinePosition(b []byte) int32 {
 	if p < 0 {
 		return 0
 	}
-	return port.BlobI16(b, p+8)
+	return fontbytes.FbI16(b, p+8)
 }
 
 func UnderlineThickness(b []byte) int32 {
@@ -491,7 +492,7 @@ func UnderlineThickness(b []byte) int32 {
 	if p < 0 {
 		return 0
 	}
-	return port.BlobI16(b, p+10)
+	return fontbytes.FbI16(b, p+10)
 }
 
 func GlyphCount(b []byte) int32 {
@@ -499,7 +500,7 @@ func GlyphCount(b []byte) int32 {
 	if m < 0 {
 		return 0
 	}
-	return port.BlobU16(b, m+4)
+	return fontbytes.FbU16(b, m+4)
 }
 
 func FmSize() int32 {

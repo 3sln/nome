@@ -6,6 +6,7 @@ package cffsubset
 import (
 	"nome/cff"
 	"nome/cmap"
+	"nome/fontbytes"
 	"nome/port"
 )
 
@@ -59,7 +60,7 @@ func cfCopy(b []byte, from int32, to int32, out *port.Cells) int32 {
 	// A span of the original, unchanged. Most of a subset is this.
 	var p int32 = from
 	for p < to {
-		port.CellsPush(out, port.BlobU8(b, p))
+		port.CellsPush(out, fontbytes.FbU8(b, p))
 		p += 1
 	}
 	return 0
@@ -88,6 +89,53 @@ func cfDictInt(out *port.Cells, v int32) int32 {
 	return 0
 }
 
+func CfIndexOk(b []byte, at int32) int32 {
+	if at < 0 {
+		return 0
+	}
+	if (at + 2) > port.BlobLen(b) {
+		return 0
+	}
+	var n int32 = cff.CzIndexCount(b, at)
+	if n == 0 {
+		return 1
+	}
+	if (at + 3) > port.BlobLen(b) {
+		return 0
+	}
+	var size int32 = fontbytes.FbU8(b, at+2)
+	if (size < 1) || (size > 4) {
+		return 0
+	}
+	if ((at + 3) + ((n + 1) * size)) > port.BlobLen(b) {
+		return 0
+	}
+	if cff.CzIndexAt(b, at, 0) != ((at + 3) + ((n + 1) * size)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < n {
+		if cff.CzIndexSize(b, at, i) < 0 {
+			return 0
+		}
+		i += 1
+	}
+	if cff.CzIndexEnd(b, at) > port.BlobLen(b) {
+		return 0
+	}
+	return 1
+}
+
+func cfSpanOk(b []byte, at int32, n int32) int32 {
+	if (at < 0) || (n < 0) {
+		return 0
+	}
+	if n > (port.BlobLen(b) - at) {
+		return 0
+	}
+	return 1
+}
+
 func cfRangeStep(fmt int32) int32 {
 	// Format 1's `nLeft` is one byte and format 2's is two, which is
 	// the whole difference between them.
@@ -99,9 +147,9 @@ func cfRangeStep(fmt int32) int32 {
 
 func cfRangeLeft(b []byte, p int32, fmt int32) int32 {
 	if fmt == 1 {
-		return port.BlobU8(b, p+2)
+		return fontbytes.FbU8(b, p+2)
 	}
-	return (port.BlobU8(b, p+2) * 256) + port.BlobU8(b, p+3)
+	return (fontbytes.FbU8(b, p+2) * 256) + fontbytes.FbU8(b, p+3)
 }
 
 func CfCharsetSize(b []byte, at int32, glyphs int32) int32 {
@@ -116,7 +164,7 @@ func CfCharsetSize(b []byte, at int32, glyphs int32) int32 {
 	if at >= port.BlobLen(b) {
 		return -1
 	}
-	var fmt int32 = port.BlobU8(b, at)
+	var fmt int32 = fontbytes.FbU8(b, at)
 	if fmt == 0 {
 		return 1 + (2 * (glyphs - 1))
 	}
@@ -165,14 +213,14 @@ func cfTopKept(b []byte, from int32, to int32, out *port.Cells) int32 {
 	var start int32 = from
 	var n int32 = 0
 	for p < to {
-		var v int32 = port.BlobU8(b, p)
+		var v int32 = fontbytes.FbU8(b, p)
 		if v >= 28 {
 			p += cff.CzDictStep(b, p)
 		} else if v < 28 {
 			var op int32 = v
 			var size int32 = 1
 			if v == 12 {
-				op = 1200 + port.BlobU8(b, p+1)
+				op = 1200 + fontbytes.FbU8(b, p+1)
 				size = 2
 			}
 			if cfOpMoves(op) == 0 {
@@ -330,7 +378,7 @@ func CfSubset(b []byte, keep *port.Cells, out *port.Cells) int32 {
 	if (base + 4) > port.BlobLen(b) {
 		return CfNotCff()
 	}
-	var hdr int32 = port.BlobU8(b, base+2)
+	var hdr int32 = fontbytes.FbU8(b, base+2)
 	if hdr < 4 {
 		return CfNotCff()
 	}
@@ -340,6 +388,12 @@ func CfSubset(b []byte, keep *port.Cells, out *port.Cells) int32 {
 	var gsubrs int32 = cff.CzIndexEnd(b, strings)
 	var gend int32 = cff.CzIndexEnd(b, gsubrs)
 	if gend > port.BlobLen(b) {
+		return CfTruncated()
+	}
+	if (CfIndexOk(b, names) == 0) || (CfIndexOk(b, tops) == 0) {
+		return CfTruncated()
+	}
+	if (CfIndexOk(b, strings) == 0) || (CfIndexOk(b, gsubrs) == 0) {
 		return CfTruncated()
 	}
 	if cff.CzIndexCount(b, tops) < 1 {
@@ -367,12 +421,25 @@ func CfSubset(b []byte, keep *port.Cells, out *port.Cells) int32 {
 	if cs < 0 {
 		return CfTruncated()
 	}
+	if CfIndexOk(b, base+cs) == 0 {
+		return CfTruncated()
+	}
+	if poff >= 0 {
+		if cfSpanOk(b, base+poff, psize) == 0 {
+			return CfTruncated()
+		}
+	}
 	var glyphs int32 = cff.CzIndexCount(b, base+cs)
 	// `charset` 0, 1 and 2 are the three built-in
 	// charsets and not offsets either.
 	var chsize int32 = cfCharsetLength(b, base, chset, glyphs)
 	if chsize < 0 {
 		return CfUnsupported()
+	}
+	if cfMoreThanTwo(chset) == 1 {
+		if cfSpanOk(b, base+chset, chsize) == 0 {
+			return CfTruncated()
+		}
 	}
 	// The local Subrs offset is relative to the
 	// PRIVATE DICT, so the Subrs go after the DICT at
@@ -388,6 +455,9 @@ func CfSubset(b []byte, keep *port.Cells, out *port.Cells) int32 {
 			}
 			lrel = rel
 			lsubrs = (base + poff) + rel
+			if CfIndexOk(b, lsubrs) == 0 {
+				return CfTruncated()
+			}
 			lsize = cff.CzIndexEnd(b, lsubrs) - lsubrs
 		}
 	}
@@ -416,10 +486,10 @@ func CfSubset(b []byte, keep *port.Cells, out *port.Cells) int32 {
 	// were, a header size of four because that is
 	// what this writes, and the absolute offset
 	// size, which §4 says is unused.
-	port.CellsPush(out, port.BlobU8(b, base))
-	port.CellsPush(out, port.BlobU8(b, base+1))
+	port.CellsPush(out, fontbytes.FbU8(b, base))
+	port.CellsPush(out, fontbytes.FbU8(b, base+1))
 	port.CellsPush(out, 4)
-	port.CellsPush(out, port.BlobU8(b, base+3))
+	port.CellsPush(out, fontbytes.FbU8(b, base+3))
 	cfCopy(b, names, tops, out)
 	// The Top DICT INDEX: one element, four-byte
 	// offsets, one-based as every INDEX is.

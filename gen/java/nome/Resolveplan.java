@@ -691,6 +691,7 @@ public final class Resolveplan {
         return 2;
     }
     public static int rpFont(byte[] b, nome.Port.Bytes out, nome.Port.Bytes kind) {
+        // Every program, whatever wrapped it, passes `fa-admit` or is no face (D1202).
         if (nome.Port.blobLen(b) < 4) {
             return 0;
         }
@@ -710,6 +711,10 @@ public final class Resolveplan {
                 nome.Port.bytesPush(out, nome.Port.cellsAt(unwrapped, i));
                 i += 1;
             }
+            if (Fontadmit.faAdmit(nome.Port.bytesBlob(out)) == 0) {
+                nome.Port.bytesDrop(out, 0);
+                return 0;
+            }
             nome.Port.bytesPush(kind, 119);
             nome.Port.bytesPush(kind, 111);
             nome.Port.bytesPush(kind, 102);
@@ -726,6 +731,10 @@ public final class Resolveplan {
                 nome.Port.bytesPush(out, nome.Port.cellsAt(decoded, k));
                 k += 1;
             }
+            if (Fontadmit.faAdmit(nome.Port.bytesBlob(out)) == 0) {
+                nome.Port.bytesDrop(out, 0);
+                return 0;
+            }
             nome.Port.bytesPush(kind, 119);
             nome.Port.bytesPush(kind, 111);
             nome.Port.bytesPush(kind, 102);
@@ -734,6 +743,9 @@ public final class Resolveplan {
             return 1;
         }
         if (((nome.Port.blobU8(b, 0) == 0) && (nome.Port.blobU8(b, 1) == 1) && (nome.Port.blobU8(b, 2) == 0) && (nome.Port.blobU8(b, 3) == 0)) || ((nome.Port.blobU8(b, 0) == 79) && (nome.Port.blobU8(b, 1) == 84) && (nome.Port.blobU8(b, 2) == 84) && (nome.Port.blobU8(b, 3) == 79)) || ((nome.Port.blobU8(b, 0) == 116) && (nome.Port.blobU8(b, 1) == 114) && (nome.Port.blobU8(b, 2) == 117) && (nome.Port.blobU8(b, 3) == 101))) {
+            if (Fontadmit.faAdmit(b) == 0) {
+                return 0;
+            }
             nome.Port.bytesPush(kind, 115);
             nome.Port.bytesPush(kind, 102);
             nome.Port.bytesPush(kind, 110);

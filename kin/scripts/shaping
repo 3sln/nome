@@ -33,8 +33,9 @@ trap 'rm -rf "$work"' EXIT
 # work in it.
 ./kin/scripts/emit > /dev/null
 
-mkdir -p "$work/cmap" "$work/gpos" "$work/port"
+mkdir -p "$work/cmap" "$work/gpos" "$work/port" "$work/fontbytes"
 cp gen/go/cmap/cmap.go "$work/cmap/"
+cp gen/go/fontbytes/fontbytes.go "$work/fontbytes/"
 cp gen/go/gpos/gpos.go "$work/gpos/"
 cp host/go/port/*.go "$work/port/"
 cat > "$work/go.mod" <<'MOD'

@@ -3,31 +3,32 @@
 
 package nome;
 
+
 public final class Otmath {
     public static int omOpen(byte[] b, nome.Port.Cells ctx) {
         nome.Port.cellsDrop(ctx, 0);
         if (nome.Port.blobLen(b) < 12) {
             return 0;
         }
-        int n = nome.Port.blobU16(b, 4);
+        int n = Fontbytes.fbU16(b, 4);
         int i = 0;
         if (n > ((nome.Port.blobLen(b) - 12) / 16)) {
             return 0;
         }
         while (i < n) {
             int r = 12 + (i * 16);
-            if ((nome.Port.blobU16(b, r) == 19777) && (nome.Port.blobU16(b, r + 2) == 21576)) {
-                int hi = nome.Port.blobU16(b, r + 8);
-                int lh = nome.Port.blobU16(b, r + 12);
+            if ((Fontbytes.fbU16(b, r) == 19777) && (Fontbytes.fbU16(b, r + 2) == 21576)) {
+                int hi = Fontbytes.fbU16(b, r + 8);
+                int lh = Fontbytes.fbU16(b, r + 12);
                 if ((hi > 32767) || (lh > 32767)) {
                     return 0;
                 }
-                int at = (hi * 65536) + nome.Port.blobU16(b, r + 10);
-                int length = (lh * 65536) + nome.Port.blobU16(b, r + 14);
+                int at = (hi * 65536) + Fontbytes.fbU16(b, r + 10);
+                int length = (lh * 65536) + Fontbytes.fbU16(b, r + 14);
                 if ((length < 10) || (at > (nome.Port.blobLen(b) - length))) {
                     return 0;
                 }
-                if ((nome.Port.blobU16(b, at) != 1) || (nome.Port.blobU16(b, at + 2) != 0)) {
+                if ((Fontbytes.fbU16(b, at) != 1) || (Fontbytes.fbU16(b, at + 2) != 0)) {
                     return 0;
                 }
                 nome.Port.cellsPush(ctx, at);
@@ -54,13 +55,13 @@ public final class Otmath {
         if (omRange(ctx, at, 2) == 0) {
             return 0;
         }
-        return nome.Port.blobU16(b, at);
+        return Fontbytes.fbU16(b, at);
     }
     public static int omS(byte[] b, nome.Port.Cells ctx, int at) {
         if (omRange(ctx, at, 2) == 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, at);
+        return Fontbytes.fbI16(b, at);
     }
     public static int omOff(byte[] b, nome.Port.Cells ctx, int base, int field, int size) {
         if (base < 0) {

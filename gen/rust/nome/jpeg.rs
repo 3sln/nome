@@ -360,9 +360,20 @@ pub fn jg_icc(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
         if seen > crate::port::blob_len(b) {
             return found;
         }
+        // THE WALK CAN STOP ON A LONE BYTE (C4, D1202): `jg-next`
+        // steps over a segment it has measured, which may end one
+        // byte short of the file -- `jg-find` asks before it reads
+        // the marker and so must this, and a profile segment whose
+        // length runs past the end is not a profile.
+        if jg_fits(b, at, 2) == 0 {
+            return found;
+        }
         let m: i32 = crate::port::blob_u8(b, at + 1);
         if m == jg_app2() {
             if jg_is_icc(b, at) == 1 {
+                if jg_fits(b, at + 2, jg_u16(b, at + 2)) == 0 {
+                    return found;
+                }
                 found += 1;
                 let n: i32 = jg_u16(b, at + 2);
                 let from: i32 = at + 18;

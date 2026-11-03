@@ -42,13 +42,13 @@
 ;; about `seac`.
 (ns nome.cffsubset
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [blob-len blob-u8 cells-len cells-at
-                               cells-push cells-drop]]
+            [nome.port :refer [blob-len cells-len cells-at cells-push cells-drop]]
+            [nome.fontbytes :refer [fb-u8]]
             [nome.cmap :refer [table-offset]]
             [nome.cff :refer [cz-tag-cff cz-index-count cz-index-end
                               cz-index-at cz-index-size cz-dict-get
                               cz-dict-step]]
-            [kin.lang :refer [defn return let set while if comment do
+            [kin.lang :refer [defn return let set while if comment do or
                               + - * < > <= >= == != quot rem]]))
 
 (defn ^:pub ^I32 cf-ok [] (return 0))
@@ -84,7 +84,7 @@
   (comment "A span of the original, unchanged. Most of a subset is this.")
   (let [^:mut ^I32 p from]
     (while (< p to)
-      (do (cells-push out (blob-u8 b p))
+      (do (cells-push out (fb-u8 b p))
           (set p (+ p 1)))))
   (return 0))
 
@@ -109,6 +109,40 @@
   (cf-be32 out v)
   (return 0))
 
+;; --------------------------------------------------------- what may be moved
+;;
+;; C4 (D1202): EVERY RANGE THIS COPIES IS PROVED TO LIE IN THE FILE FIRST. The
+;; writer below takes INDEX ends, the charset's length and the Private DICT's
+;; size and offset from the font and copies those spans; a fuzzed CharStrings
+;; INDEX (count 65169, offSize 252) made it write fourteen million cells, and
+;; a negative size went into a `cf-be32` that has no byte for it -- which the
+;; PDF's deflate then indexed with. An INDEX here is sane when its offSize is
+;; one to four, its first offset is one, its offsets never go back and its
+;; end is inside the file. Anything else is `cf-truncated`, and the caller
+;; embeds the whole `CFF ` table instead, as it does for any font it cannot cut.
+
+(defn ^:pub ^I32 cf-index-ok [^Blob b ^I32 at]
+  (if (< at 0) (return 0))
+  (if (> (+ at 2) (blob-len b)) (return 0))
+  (let [^I32 n (cz-index-count b at)]
+    (if (== n 0) (return 1))
+    (if (> (+ at 3) (blob-len b)) (return 0))
+    (let [^I32 size (fb-u8 b (+ at 2))]
+      (if (or (< size 1) (> size 4)) (return 0))
+      (if (> (+ (+ at 3) (* (+ n 1) size)) (blob-len b)) (return 0))
+      (if (!= (cz-index-at b at 0) (+ (+ at 3) (* (+ n 1) size))) (return 0))
+      (let [^:mut ^I32 i 0]
+        (while (< i n)
+          (do (if (< (cz-index-size b at i) 0) (return 0))
+              (set i (+ i 1)))))
+      (if (> (cz-index-end b at) (blob-len b)) (return 0))
+      (return 1))))
+
+(defn ^I32 cf-span-ok [^Blob b ^I32 at ^I32 n]
+  (if (or (< at 0) (< n 0)) (return 0))
+  (if (> n (- (blob-len b) at)) (return 0))
+  (return 1))
+
 ;; --------------------------------------------------------------- the charset
 ;;
 ;; §13.4: three formats, and the only reason to read it here is to know how
@@ -123,8 +157,8 @@
 
 (defn ^I32 cf-range-left [^Blob b ^I32 p ^I32 fmt]
   (if (== fmt 1)
-    (return (blob-u8 b (+ p 2))))
-  (return (+ (* (blob-u8 b (+ p 2)) 256) (blob-u8 b (+ p 3)))))
+    (return (fb-u8 b (+ p 2))))
+  (return (+ (* (fb-u8 b (+ p 2)) 256) (fb-u8 b (+ p 3)))))
 
 (defn ^:pub ^I32 cf-charset-size [^Blob b ^I32 at ^I32 glyphs]
   (comment "The length of the charset at `at`, or -1 for a format this")
@@ -136,7 +170,7 @@
     (return -1))
   (if (>= at (blob-len b))
     (return -1))
-  (let [^I32 fmt (blob-u8 b at)]
+  (let [^I32 fmt (fb-u8 b at)]
     (if (== fmt 0)
       (return (+ 1 (* 2 (- glyphs 1)))))
     (if (> fmt 2)
@@ -182,14 +216,14 @@
         ^:mut ^I32 start from
         ^:mut ^I32 n 0]
     (while (< p to)
-      (do (let [^I32 v (blob-u8 b p)]
+      (do (let [^I32 v (fb-u8 b p)]
             (if (>= v 28)
               (set p (+ p (cz-dict-step b p)))
               (if (< v 28)
                 (do (let [^:mut ^I32 op v
                           ^:mut ^I32 size 1]
                       (if (== v 12)
-                        (do (set op (+ 1200 (blob-u8 b (+ p 1))))
+                        (do (set op (+ 1200 (fb-u8 b (+ p 1))))
                             (set size 2)))
                       (if (== (cf-op-moves op) 0)
                         (do (cf-copy b start (+ p size) out)
@@ -318,7 +352,7 @@
       (return (cf-not-cff)))
     (if (> (+ base 4) (blob-len b))
       (return (cf-not-cff)))
-    (let [^I32 hdr (blob-u8 b (+ base 2))]
+    (let [^I32 hdr (fb-u8 b (+ base 2))]
       (if (< hdr 4)
         (return (cf-not-cff)))
       (let [^I32 names (+ base hdr)
@@ -327,6 +361,10 @@
             ^I32 gsubrs (cz-index-end b strings)
             ^I32 gend (cz-index-end b gsubrs)]
         (if (> gend (blob-len b))
+          (return (cf-truncated)))
+        (if (or (== (cf-index-ok b names) 0) (== (cf-index-ok b tops) 0))
+          (return (cf-truncated)))
+        (if (or (== (cf-index-ok b strings) 0) (== (cf-index-ok b gsubrs) 0))
           (return (cf-truncated)))
         (if (< (cz-index-count b tops) 1)
           (return (cf-truncated)))
@@ -350,12 +388,20 @@
                 ^I32 poff (cz-dict-get b top topend (cf-op-private) 0 1)]
             (if (< cs 0)
               (return (cf-truncated)))
+            (if (== (cf-index-ok b (+ base cs)) 0)
+              (return (cf-truncated)))
+            (if (>= poff 0)
+              (if (== (cf-span-ok b (+ base poff) psize) 0)
+                (return (cf-truncated))))
             (let [^I32 glyphs (cz-index-count b (+ base cs))]
               (comment "`charset` 0, 1 and 2 are the three built-in")
               (comment "charsets and not offsets either.")
               (let [^I32 chsize (cf-charset-length b base chset glyphs)]
                 (if (< chsize 0)
                   (return (cf-unsupported)))
+                (if (== (cf-more-than-two chset) 1)
+                  (if (== (cf-span-ok b (+ base chset) chsize) 0)
+                    (return (cf-truncated))))
                 (comment "The local Subrs offset is relative to the")
                 (comment "PRIVATE DICT, so the Subrs go after the DICT at")
                 (comment "the same distance and the DICT copies unchanged.")
@@ -371,6 +417,8 @@
                                   (return (cf-unsupported)))
                                 (set lrel rel)
                                 (set lsubrs (+ (+ base poff) rel))
+                                (if (== (cf-index-ok b lsubrs) 0)
+                                  (return (cf-truncated)))
                                 (set lsize (- (cz-index-end b lsubrs)
                                               lsubrs)))))))
                   (comment "Now the sizes, and then the offsets, and")
@@ -400,10 +448,10 @@
                     (comment "were, a header size of four because that is")
                     (comment "what this writes, and the absolute offset")
                     (comment "size, which §4 says is unused.")
-                    (cells-push out (blob-u8 b base))
-                    (cells-push out (blob-u8 b (+ base 1)))
+                    (cells-push out (fb-u8 b base))
+                    (cells-push out (fb-u8 b (+ base 1)))
                     (cells-push out 4)
-                    (cells-push out (blob-u8 b (+ base 3)))
+                    (cells-push out (fb-u8 b (+ base 3)))
                     (cf-copy b names tops out)
                     (comment "The Top DICT INDEX: one element, four-byte")
                     (comment "offsets, one-based as every INDEX is.")

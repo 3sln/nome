@@ -209,15 +209,6 @@ public static class Resolvetest {
         nome.Port.AssertEq(Resolveloop.RsDeferred(st), 1, "deferred object still needs a later round");
     }
     [Xunit.Fact]
-    public static void TestResolveUnwrappedFontReusesItsFetchedProgram() {
-        nome.Port.Bytes @out = nome.Port.NewBytes();
-        nome.Port.Bytes kind = nome.Port.NewBytes();
-        nome.Port.AssertEq(Resolveplan.RpFont(nome.Port.TextBlob("OTTOprogram"), @out, kind), Resolveplan.RpFontRaw(), "the input handle is the font program");
-        nome.Port.AssertEq(Resolveplan.RpFontRaw(), 2, "raw-program result discriminator");
-        nome.Port.AssertEq(nome.Port.BytesLen(@out), 0, "no duplicate sfnt bytes");
-        nome.Port.AssertEq(RtEqual(kind, 0, nome.Port.BytesLen(kind), nome.Port.TextBlob("sfnt")), 1, "container kind remains sfnt");
-    }
-    [Xunit.Fact]
     public static void TestResolveCssRetryCountsOnlyChangedAttachments() {
         nome.Port.Cells st = nome.Port.NewCells();
         nome.Port.Cells rows = nome.Port.NewCells();

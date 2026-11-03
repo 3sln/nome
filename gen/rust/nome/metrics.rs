@@ -2,6 +2,7 @@
 // source: nome.metrics
 
 use crate::nome::cmap::*;
+use crate::nome::fontbytes::*;
 
 pub fn tag_head() -> i32 {
     return 1751474532;
@@ -48,7 +49,7 @@ pub fn units_per_em(b: &[u8]) -> i32 {
     if h < 0 {
         return 0;
     }
-    return crate::port::blob_u16(b, h + 18);
+    return fb_u16(b, h + 18);
 }
 pub fn index_to_loc_format(b: &[u8]) -> i32 {
     // 0 for short `loca` offsets, 1 for long. `glyf` needs it; nothing
@@ -58,56 +59,56 @@ pub fn index_to_loc_format(b: &[u8]) -> i32 {
     if h < 0 {
         return -1;
     }
-    return crate::port::blob_i16(b, h + 50);
+    return fb_i16(b, h + 50);
 }
 pub fn bbox_x_min(b: &[u8]) -> i32 {
     let h: i32 = head_off(b);
     if h < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, h + 36);
+    return fb_i16(b, h + 36);
 }
 pub fn bbox_y_min(b: &[u8]) -> i32 {
     let h: i32 = head_off(b);
     if h < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, h + 38);
+    return fb_i16(b, h + 38);
 }
 pub fn bbox_x_max(b: &[u8]) -> i32 {
     let h: i32 = head_off(b);
     if h < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, h + 40);
+    return fb_i16(b, h + 40);
 }
 pub fn bbox_y_max(b: &[u8]) -> i32 {
     let h: i32 = head_off(b);
     if h < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, h + 42);
+    return fb_i16(b, h + 42);
 }
 pub fn hhea_ascender(b: &[u8]) -> i32 {
     let h: i32 = hhea_off(b);
     if h < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, h + 4);
+    return fb_i16(b, h + 4);
 }
 pub fn hhea_descender(b: &[u8]) -> i32 {
     let h: i32 = hhea_off(b);
     if h < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, h + 6);
+    return fb_i16(b, h + 6);
 }
 pub fn hhea_line_gap(b: &[u8]) -> i32 {
     let h: i32 = hhea_off(b);
     if h < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, h + 8);
+    return fb_i16(b, h + 8);
 }
 pub fn num_h_metrics(b: &[u8]) -> i32 {
     // How many `hmtx` records carry their own advance. The rest share
@@ -116,21 +117,21 @@ pub fn num_h_metrics(b: &[u8]) -> i32 {
     if h < 0 {
         return 0;
     }
-    return crate::port::blob_u16(b, h + 34);
+    return fb_u16(b, h + 34);
 }
 pub fn os2_version(b: &[u8]) -> i32 {
     let o: i32 = os2_off(b);
     if o < 0 {
         return -1;
     }
-    return crate::port::blob_u16(b, o);
+    return fb_u16(b, o);
 }
 pub fn fs_selection(b: &[u8]) -> i32 {
     let o: i32 = os2_off(b);
     if o < 0 {
         return 0;
     }
-    return crate::port::blob_u16(b, o + 62);
+    return fb_u16(b, o + 62);
 }
 pub fn use_typo_metrics(b: &[u8]) -> i32 {
     // Bit 7 of `fsSelection`. The designer saying `my sTypo numbers are
@@ -145,21 +146,21 @@ pub fn typo_ascender(b: &[u8]) -> i32 {
     if o < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, o + 68);
+    return fb_i16(b, o + 68);
 }
 pub fn typo_descender(b: &[u8]) -> i32 {
     let o: i32 = os2_off(b);
     if o < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, o + 70);
+    return fb_i16(b, o + 70);
 }
 pub fn typo_line_gap(b: &[u8]) -> i32 {
     let o: i32 = os2_off(b);
     if o < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, o + 72);
+    return fb_i16(b, o + 72);
 }
 pub fn x_height(b: &[u8]) -> i32 {
     // `sxHeight`, which exists only from `OS/2` version 2 -- so a v0 or
@@ -171,10 +172,10 @@ pub fn x_height(b: &[u8]) -> i32 {
     if o < 0 {
         return 0;
     }
-    if crate::port::blob_u16(b, o) < 2 {
+    if fb_u16(b, o) < 2 {
         return 0;
     }
-    return crate::port::blob_i16(b, o + 86);
+    return fb_i16(b, o + 86);
 }
 pub fn subscript_y_offset(b: &[u8]) -> i32 {
     // `ySubscriptYOffset`, offset 16 of `OS/2`: how far BELOW the
@@ -184,7 +185,7 @@ pub fn subscript_y_offset(b: &[u8]) -> i32 {
     if o < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, o + 16);
+    return fb_i16(b, o + 16);
 }
 pub fn superscript_y_offset(b: &[u8]) -> i32 {
     // `ySuperscriptYOffset`, offset 24: how far ABOVE it a superscript's
@@ -193,7 +194,7 @@ pub fn superscript_y_offset(b: &[u8]) -> i32 {
     if o < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, o + 24);
+    return fb_i16(b, o + 24);
 }
 pub fn strikeout_size(b: &[u8]) -> i32 {
     // `yStrikeoutSize`, offset 26 in every `OS/2` version: the font's
@@ -203,7 +204,7 @@ pub fn strikeout_size(b: &[u8]) -> i32 {
     if o < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, o + 26);
+    return fb_i16(b, o + 26);
 }
 pub fn strikeout_position(b: &[u8]) -> i32 {
     // `yStrikeoutPosition`, offset 28: the TOP of the line-through,
@@ -213,7 +214,7 @@ pub fn strikeout_position(b: &[u8]) -> i32 {
     if o < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, o + 28);
+    return fb_i16(b, o + 28);
 }
 pub fn cap_height(b: &[u8]) -> i32 {
     // `sCapHeight`, version 2 and up, and 0 when there is none -- for
@@ -224,10 +225,10 @@ pub fn cap_height(b: &[u8]) -> i32 {
     if o < 0 {
         return 0;
     }
-    if crate::port::blob_u16(b, o) < 2 {
+    if fb_u16(b, o) < 2 {
         return 0;
     }
-    return crate::port::blob_i16(b, o + 88);
+    return fb_i16(b, o + 88);
 }
 pub fn ascender(b: &[u8]) -> i32 {
     // The ascender a layout engine should use: `OS/2`'s when the font
@@ -280,9 +281,9 @@ pub fn advance(b: &[u8], glyph: i32) -> i32 {
         return 0;
     }
     if glyph < n {
-        return crate::port::blob_u16(b, m + (glyph * 4));
+        return fb_u16(b, m + (glyph * 4));
     }
-    return crate::port::blob_u16(b, m + ((n - 1) * 4));
+    return fb_u16(b, m + ((n - 1) * 4));
 }
 pub fn left_side_bearing(b: &[u8], glyph: i32) -> i32 {
     // And its bearing, which the tail array does carry -- one i16 per
@@ -299,9 +300,9 @@ pub fn left_side_bearing(b: &[u8], glyph: i32) -> i32 {
         return 0;
     }
     if glyph < n {
-        return crate::port::blob_i16(b, (m + (glyph * 4)) + 2);
+        return fb_i16(b, (m + (glyph * 4)) + 2);
     }
-    return crate::port::blob_i16(b, (m + (n * 4)) + ((glyph - n) * 2));
+    return fb_i16(b, (m + (n * 4)) + ((glyph - n) * 2));
 }
 pub fn has_vertical(b: &[u8]) -> i32 {
     // 1 when the font carries both `vhea` and `vmtx`. Either alone
@@ -323,28 +324,28 @@ pub fn vhea_ascender(b: &[u8]) -> i32 {
     if v < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, v + 4);
+    return fb_i16(b, v + 4);
 }
 pub fn vhea_descender(b: &[u8]) -> i32 {
     let v: i32 = vhea_off(b);
     if v < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, v + 6);
+    return fb_i16(b, v + 6);
 }
 pub fn vhea_line_gap(b: &[u8]) -> i32 {
     let v: i32 = vhea_off(b);
     if v < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, v + 8);
+    return fb_i16(b, v + 8);
 }
 pub fn advance_height_max(b: &[u8]) -> i32 {
     let v: i32 = vhea_off(b);
     if v < 0 {
         return 0;
     }
-    return crate::port::blob_u16(b, v + 10);
+    return fb_u16(b, v + 10);
 }
 pub fn num_v_metrics(b: &[u8]) -> i32 {
     // `numOfLongVerMetrics`, at the same offset in `vhea` that
@@ -354,7 +355,7 @@ pub fn num_v_metrics(b: &[u8]) -> i32 {
     if v < 0 {
         return 0;
     }
-    return crate::port::blob_u16(b, v + 34);
+    return fb_u16(b, v + 34);
 }
 pub fn advance_height(b: &[u8], glyph: i32) -> i32 {
     // `vmtx` is two arrays and the second has no advances, exactly
@@ -372,9 +373,9 @@ pub fn advance_height(b: &[u8], glyph: i32) -> i32 {
         return 0;
     }
     if glyph < n {
-        return crate::port::blob_u16(b, m + (glyph * 4));
+        return fb_u16(b, m + (glyph * 4));
     }
-    return crate::port::blob_u16(b, m + ((n - 1) * 4));
+    return fb_u16(b, m + ((n - 1) * 4));
 }
 pub fn top_side_bearing(b: &[u8], glyph: i32) -> i32 {
     // And the bearing, which the tail array does carry.
@@ -390,9 +391,9 @@ pub fn top_side_bearing(b: &[u8], glyph: i32) -> i32 {
         return 0;
     }
     if glyph < n {
-        return crate::port::blob_i16(b, (m + (glyph * 4)) + 2);
+        return fb_i16(b, (m + (glyph * 4)) + 2);
     }
-    return crate::port::blob_i16(b, (m + (n * 4)) + ((glyph - n) * 2));
+    return fb_i16(b, (m + (n * 4)) + ((glyph - n) * 2));
 }
 pub fn vertical_line_height(b: &[u8]) -> i32 {
     // The same sum `line-height` makes of the horizontal three, and
@@ -421,28 +422,28 @@ pub fn italic_angle(b: &[u8]) -> i32 {
     if p < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, p + 4);
+    return fb_i16(b, p + 4);
 }
 pub fn underline_position(b: &[u8]) -> i32 {
     let p: i32 = table_offset(b, tag_post());
     if p < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, p + 8);
+    return fb_i16(b, p + 8);
 }
 pub fn underline_thickness(b: &[u8]) -> i32 {
     let p: i32 = table_offset(b, tag_post());
     if p < 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, p + 10);
+    return fb_i16(b, p + 10);
 }
 pub fn glyph_count(b: &[u8]) -> i32 {
     let m: i32 = table_offset(b, tag_maxp());
     if m < 0 {
         return 0;
     }
-    return crate::port::blob_u16(b, m + 4);
+    return fb_u16(b, m + 4);
 }
 pub fn fm_size() -> i32 {
     return 8;

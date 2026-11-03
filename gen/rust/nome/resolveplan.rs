@@ -7,6 +7,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::emitfile::*;
+use crate::nome::fontadmit::*;
 use crate::nome::gradientname::*;
 use crate::nome::imagemeta::*;
 use crate::nome::imageset::*;
@@ -713,6 +714,7 @@ pub fn rp_font_raw() -> i32 {
     return 2;
 }
 pub fn rp_font(b: &[u8], mut out: &mut Vec<u8>, mut kind: &mut Vec<u8>) -> i32 {
+    // Every program, whatever wrapped it, passes `fa-admit` or is no face (D1202).
     if crate::port::blob_len(b) < 4 {
         return 0;
     }
@@ -732,6 +734,10 @@ pub fn rp_font(b: &[u8], mut out: &mut Vec<u8>, mut kind: &mut Vec<u8>) -> i32 {
             crate::port::bytes_push(out, crate::port::cells_at(unwrapped, i));
             i += 1;
         }
+        if fa_admit(&(out)[..]) == 0 {
+            crate::port::bytes_drop(out, 0);
+            return 0;
+        }
         crate::port::bytes_push(kind, 119);
         crate::port::bytes_push(kind, 111);
         crate::port::bytes_push(kind, 102);
@@ -748,6 +754,10 @@ pub fn rp_font(b: &[u8], mut out: &mut Vec<u8>, mut kind: &mut Vec<u8>) -> i32 {
             crate::port::bytes_push(out, crate::port::cells_at(decoded, k));
             k += 1;
         }
+        if fa_admit(&(out)[..]) == 0 {
+            crate::port::bytes_drop(out, 0);
+            return 0;
+        }
         crate::port::bytes_push(kind, 119);
         crate::port::bytes_push(kind, 111);
         crate::port::bytes_push(kind, 102);
@@ -756,6 +766,9 @@ pub fn rp_font(b: &[u8], mut out: &mut Vec<u8>, mut kind: &mut Vec<u8>) -> i32 {
         return 1;
     }
     if ((crate::port::blob_u8(b, 0) == 0) && (crate::port::blob_u8(b, 1) == 1) && (crate::port::blob_u8(b, 2) == 0) && (crate::port::blob_u8(b, 3) == 0)) || ((crate::port::blob_u8(b, 0) == 79) && (crate::port::blob_u8(b, 1) == 84) && (crate::port::blob_u8(b, 2) == 84) && (crate::port::blob_u8(b, 3) == 79)) || ((crate::port::blob_u8(b, 0) == 116) && (crate::port::blob_u8(b, 1) == 114) && (crate::port::blob_u8(b, 2) == 117) && (crate::port::blob_u8(b, 3) == 101)) {
+        if fa_admit(b) == 0 {
+            return 0;
+        }
         crate::port::bytes_push(kind, 115);
         crate::port::bytes_push(kind, 102);
         crate::port::bytes_push(kind, 110);

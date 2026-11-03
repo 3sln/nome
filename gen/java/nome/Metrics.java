@@ -50,7 +50,7 @@ public final class Metrics {
         if (h < 0) {
             return 0;
         }
-        return nome.Port.blobU16(b, h + 18);
+        return Fontbytes.fbU16(b, h + 18);
     }
     public static int indexToLocFormat(byte[] b) {
         // 0 for short `loca` offsets, 1 for long. `glyf` needs it; nothing
@@ -60,56 +60,56 @@ public final class Metrics {
         if (h < 0) {
             return -1;
         }
-        return nome.Port.blobI16(b, h + 50);
+        return Fontbytes.fbI16(b, h + 50);
     }
     public static int bboxXMin(byte[] b) {
         int h = headOff(b);
         if (h < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, h + 36);
+        return Fontbytes.fbI16(b, h + 36);
     }
     public static int bboxYMin(byte[] b) {
         int h = headOff(b);
         if (h < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, h + 38);
+        return Fontbytes.fbI16(b, h + 38);
     }
     public static int bboxXMax(byte[] b) {
         int h = headOff(b);
         if (h < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, h + 40);
+        return Fontbytes.fbI16(b, h + 40);
     }
     public static int bboxYMax(byte[] b) {
         int h = headOff(b);
         if (h < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, h + 42);
+        return Fontbytes.fbI16(b, h + 42);
     }
     public static int hheaAscender(byte[] b) {
         int h = hheaOff(b);
         if (h < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, h + 4);
+        return Fontbytes.fbI16(b, h + 4);
     }
     public static int hheaDescender(byte[] b) {
         int h = hheaOff(b);
         if (h < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, h + 6);
+        return Fontbytes.fbI16(b, h + 6);
     }
     public static int hheaLineGap(byte[] b) {
         int h = hheaOff(b);
         if (h < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, h + 8);
+        return Fontbytes.fbI16(b, h + 8);
     }
     public static int numHMetrics(byte[] b) {
         // How many `hmtx` records carry their own advance. The rest share
@@ -118,21 +118,21 @@ public final class Metrics {
         if (h < 0) {
             return 0;
         }
-        return nome.Port.blobU16(b, h + 34);
+        return Fontbytes.fbU16(b, h + 34);
     }
     public static int os2Version(byte[] b) {
         int o = os2Off(b);
         if (o < 0) {
             return -1;
         }
-        return nome.Port.blobU16(b, o);
+        return Fontbytes.fbU16(b, o);
     }
     public static int fsSelection(byte[] b) {
         int o = os2Off(b);
         if (o < 0) {
             return 0;
         }
-        return nome.Port.blobU16(b, o + 62);
+        return Fontbytes.fbU16(b, o + 62);
     }
     public static int useTypoMetrics(byte[] b) {
         // Bit 7 of `fsSelection`. The designer saying `my sTypo numbers are
@@ -147,21 +147,21 @@ public final class Metrics {
         if (o < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, o + 68);
+        return Fontbytes.fbI16(b, o + 68);
     }
     public static int typoDescender(byte[] b) {
         int o = os2Off(b);
         if (o < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, o + 70);
+        return Fontbytes.fbI16(b, o + 70);
     }
     public static int typoLineGap(byte[] b) {
         int o = os2Off(b);
         if (o < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, o + 72);
+        return Fontbytes.fbI16(b, o + 72);
     }
     public static int xHeight(byte[] b) {
         // `sxHeight`, which exists only from `OS/2` version 2 -- so a v0 or
@@ -173,10 +173,10 @@ public final class Metrics {
         if (o < 0) {
             return 0;
         }
-        if (nome.Port.blobU16(b, o) < 2) {
+        if (Fontbytes.fbU16(b, o) < 2) {
             return 0;
         }
-        return nome.Port.blobI16(b, o + 86);
+        return Fontbytes.fbI16(b, o + 86);
     }
     public static int subscriptYOffset(byte[] b) {
         // `ySubscriptYOffset`, offset 16 of `OS/2`: how far BELOW the
@@ -186,7 +186,7 @@ public final class Metrics {
         if (o < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, o + 16);
+        return Fontbytes.fbI16(b, o + 16);
     }
     public static int superscriptYOffset(byte[] b) {
         // `ySuperscriptYOffset`, offset 24: how far ABOVE it a superscript's
@@ -195,7 +195,7 @@ public final class Metrics {
         if (o < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, o + 24);
+        return Fontbytes.fbI16(b, o + 24);
     }
     public static int strikeoutSize(byte[] b) {
         // `yStrikeoutSize`, offset 26 in every `OS/2` version: the font's
@@ -205,7 +205,7 @@ public final class Metrics {
         if (o < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, o + 26);
+        return Fontbytes.fbI16(b, o + 26);
     }
     public static int strikeoutPosition(byte[] b) {
         // `yStrikeoutPosition`, offset 28: the TOP of the line-through,
@@ -215,7 +215,7 @@ public final class Metrics {
         if (o < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, o + 28);
+        return Fontbytes.fbI16(b, o + 28);
     }
     public static int capHeight(byte[] b) {
         // `sCapHeight`, version 2 and up, and 0 when there is none -- for
@@ -226,10 +226,10 @@ public final class Metrics {
         if (o < 0) {
             return 0;
         }
-        if (nome.Port.blobU16(b, o) < 2) {
+        if (Fontbytes.fbU16(b, o) < 2) {
             return 0;
         }
-        return nome.Port.blobI16(b, o + 88);
+        return Fontbytes.fbI16(b, o + 88);
     }
     public static int ascender(byte[] b) {
         // The ascender a layout engine should use: `OS/2`'s when the font
@@ -282,9 +282,9 @@ public final class Metrics {
             return 0;
         }
         if (glyph < n) {
-            return nome.Port.blobU16(b, m + (glyph * 4));
+            return Fontbytes.fbU16(b, m + (glyph * 4));
         }
-        return nome.Port.blobU16(b, m + ((n - 1) * 4));
+        return Fontbytes.fbU16(b, m + ((n - 1) * 4));
     }
     public static int leftSideBearing(byte[] b, int glyph) {
         // And its bearing, which the tail array does carry -- one i16 per
@@ -301,9 +301,9 @@ public final class Metrics {
             return 0;
         }
         if (glyph < n) {
-            return nome.Port.blobI16(b, (m + (glyph * 4)) + 2);
+            return Fontbytes.fbI16(b, (m + (glyph * 4)) + 2);
         }
-        return nome.Port.blobI16(b, (m + (n * 4)) + ((glyph - n) * 2));
+        return Fontbytes.fbI16(b, (m + (n * 4)) + ((glyph - n) * 2));
     }
     public static int hasVertical(byte[] b) {
         // 1 when the font carries both `vhea` and `vmtx`. Either alone
@@ -325,28 +325,28 @@ public final class Metrics {
         if (v < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, v + 4);
+        return Fontbytes.fbI16(b, v + 4);
     }
     public static int vheaDescender(byte[] b) {
         int v = vheaOff(b);
         if (v < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, v + 6);
+        return Fontbytes.fbI16(b, v + 6);
     }
     public static int vheaLineGap(byte[] b) {
         int v = vheaOff(b);
         if (v < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, v + 8);
+        return Fontbytes.fbI16(b, v + 8);
     }
     public static int advanceHeightMax(byte[] b) {
         int v = vheaOff(b);
         if (v < 0) {
             return 0;
         }
-        return nome.Port.blobU16(b, v + 10);
+        return Fontbytes.fbU16(b, v + 10);
     }
     public static int numVMetrics(byte[] b) {
         // `numOfLongVerMetrics`, at the same offset in `vhea` that
@@ -356,7 +356,7 @@ public final class Metrics {
         if (v < 0) {
             return 0;
         }
-        return nome.Port.blobU16(b, v + 34);
+        return Fontbytes.fbU16(b, v + 34);
     }
     public static int advanceHeight(byte[] b, int glyph) {
         // `vmtx` is two arrays and the second has no advances, exactly
@@ -374,9 +374,9 @@ public final class Metrics {
             return 0;
         }
         if (glyph < n) {
-            return nome.Port.blobU16(b, m + (glyph * 4));
+            return Fontbytes.fbU16(b, m + (glyph * 4));
         }
-        return nome.Port.blobU16(b, m + ((n - 1) * 4));
+        return Fontbytes.fbU16(b, m + ((n - 1) * 4));
     }
     public static int topSideBearing(byte[] b, int glyph) {
         // And the bearing, which the tail array does carry.
@@ -392,9 +392,9 @@ public final class Metrics {
             return 0;
         }
         if (glyph < n) {
-            return nome.Port.blobI16(b, (m + (glyph * 4)) + 2);
+            return Fontbytes.fbI16(b, (m + (glyph * 4)) + 2);
         }
-        return nome.Port.blobI16(b, (m + (n * 4)) + ((glyph - n) * 2));
+        return Fontbytes.fbI16(b, (m + (n * 4)) + ((glyph - n) * 2));
     }
     public static int verticalLineHeight(byte[] b) {
         // The same sum `line-height` makes of the horizontal three, and
@@ -423,28 +423,28 @@ public final class Metrics {
         if (p < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, p + 4);
+        return Fontbytes.fbI16(b, p + 4);
     }
     public static int underlinePosition(byte[] b) {
         int p = Cmap.tableOffset(b, tagPost());
         if (p < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, p + 8);
+        return Fontbytes.fbI16(b, p + 8);
     }
     public static int underlineThickness(byte[] b) {
         int p = Cmap.tableOffset(b, tagPost());
         if (p < 0) {
             return 0;
         }
-        return nome.Port.blobI16(b, p + 10);
+        return Fontbytes.fbI16(b, p + 10);
     }
     public static int glyphCount(byte[] b) {
         int m = Cmap.tableOffset(b, tagMaxp());
         if (m < 0) {
             return 0;
         }
-        return nome.Port.blobU16(b, m + 4);
+        return Fontbytes.fbU16(b, m + 4);
     }
     public static int fmSize() {
         return 8;

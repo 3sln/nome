@@ -22,8 +22,8 @@
 ;; half.
 (ns nome.metrics
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [blob-u8 blob-u16 blob-i16 cells-len cells-at
-                               cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.fontbytes :refer [fb-u8 fb-u16 fb-i16]]
             [nome.cmap :refer [table-offset]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot bit-and]]))
@@ -63,7 +63,7 @@
   (let [^I32 h (head-off b)]
     (if (< h 0)
       (return 0))
-    (return (blob-u16 b (+ h 18)))))
+    (return (fb-u16 b (+ h 18)))))
 
 (defn ^:pub ^I32 index-to-loc-format [^Blob b]
   (comment "0 for short `loca` offsets, 1 for long. `glyf` needs it; nothing")
@@ -72,63 +72,63 @@
   (let [^I32 h (head-off b)]
     (if (< h 0)
       (return -1))
-    (return (blob-i16 b (+ h 50)))))
+    (return (fb-i16 b (+ h 50)))))
 
 (defn ^:pub ^I32 bbox-x-min [^Blob b]
   (let [^I32 h (head-off b)]
     (if (< h 0) (return 0))
-    (return (blob-i16 b (+ h 36)))))
+    (return (fb-i16 b (+ h 36)))))
 
 (defn ^:pub ^I32 bbox-y-min [^Blob b]
   (let [^I32 h (head-off b)]
     (if (< h 0) (return 0))
-    (return (blob-i16 b (+ h 38)))))
+    (return (fb-i16 b (+ h 38)))))
 
 (defn ^:pub ^I32 bbox-x-max [^Blob b]
   (let [^I32 h (head-off b)]
     (if (< h 0) (return 0))
-    (return (blob-i16 b (+ h 40)))))
+    (return (fb-i16 b (+ h 40)))))
 
 (defn ^:pub ^I32 bbox-y-max [^Blob b]
   (let [^I32 h (head-off b)]
     (if (< h 0) (return 0))
-    (return (blob-i16 b (+ h 42)))))
+    (return (fb-i16 b (+ h 42)))))
 
 ;; ---------------------------------------------------------------- `hhea`
 
 (defn ^:pub ^I32 hhea-ascender [^Blob b]
   (let [^I32 h (hhea-off b)]
     (if (< h 0) (return 0))
-    (return (blob-i16 b (+ h 4)))))
+    (return (fb-i16 b (+ h 4)))))
 
 (defn ^:pub ^I32 hhea-descender [^Blob b]
   (let [^I32 h (hhea-off b)]
     (if (< h 0) (return 0))
-    (return (blob-i16 b (+ h 6)))))
+    (return (fb-i16 b (+ h 6)))))
 
 (defn ^:pub ^I32 hhea-line-gap [^Blob b]
   (let [^I32 h (hhea-off b)]
     (if (< h 0) (return 0))
-    (return (blob-i16 b (+ h 8)))))
+    (return (fb-i16 b (+ h 8)))))
 
 (defn ^:pub ^I32 num-h-metrics [^Blob b]
   (comment "How many `hmtx` records carry their own advance. The rest share")
   (comment "the last one's -- see `advance`.")
   (let [^I32 h (hhea-off b)]
     (if (< h 0) (return 0))
-    (return (blob-u16 b (+ h 34)))))
+    (return (fb-u16 b (+ h 34)))))
 
 ;; ---------------------------------------------------------------- `OS/2`
 
 (defn ^:pub ^I32 os2-version [^Blob b]
   (let [^I32 o (os2-off b)]
     (if (< o 0) (return -1))
-    (return (blob-u16 b o))))
+    (return (fb-u16 b o))))
 
 (defn ^:pub ^I32 fs-selection [^Blob b]
   (let [^I32 o (os2-off b)]
     (if (< o 0) (return 0))
-    (return (blob-u16 b (+ o 62)))))
+    (return (fb-u16 b (+ o 62)))))
 
 (defn ^:pub ^I32 use-typo-metrics [^Blob b]
   (comment "Bit 7 of `fsSelection`. The designer saying `my sTypo numbers are")
@@ -140,17 +140,17 @@
 (defn ^:pub ^I32 typo-ascender [^Blob b]
   (let [^I32 o (os2-off b)]
     (if (< o 0) (return 0))
-    (return (blob-i16 b (+ o 68)))))
+    (return (fb-i16 b (+ o 68)))))
 
 (defn ^:pub ^I32 typo-descender [^Blob b]
   (let [^I32 o (os2-off b)]
     (if (< o 0) (return 0))
-    (return (blob-i16 b (+ o 70)))))
+    (return (fb-i16 b (+ o 70)))))
 
 (defn ^:pub ^I32 typo-line-gap [^Blob b]
   (let [^I32 o (os2-off b)]
     (if (< o 0) (return 0))
-    (return (blob-i16 b (+ o 72)))))
+    (return (fb-i16 b (+ o 72)))))
 
 (defn ^:pub ^I32 x-height [^Blob b]
   (comment "`sxHeight`, which exists only from `OS/2` version 2 -- so a v0 or")
@@ -160,8 +160,8 @@
   (comment "CSS rule, not a font one.")
   (let [^I32 o (os2-off b)]
     (if (< o 0) (return 0))
-    (if (< (blob-u16 b o) 2) (return 0))
-    (return (blob-i16 b (+ o 86)))))
+    (if (< (fb-u16 b o) 2) (return 0))
+    (return (fb-i16 b (+ o 86)))))
 
 (defn ^:pub ^I32 subscript-y-offset [^Blob b]
   (comment "`ySubscriptYOffset`, offset 16 of `OS/2`: how far BELOW the")
@@ -169,14 +169,14 @@
   (comment "units -- the font's own `proper position for subscripts` (D934).")
   (let [^I32 o (os2-off b)]
     (if (< o 0) (return 0))
-    (return (blob-i16 b (+ o 16)))))
+    (return (fb-i16 b (+ o 16)))))
 
 (defn ^:pub ^I32 superscript-y-offset [^Blob b]
   (comment "`ySuperscriptYOffset`, offset 24: how far ABOVE it a superscript's")
   (comment "sits, positive up.")
   (let [^I32 o (os2-off b)]
     (if (< o 0) (return 0))
-    (return (blob-i16 b (+ o 24)))))
+    (return (fb-i16 b (+ o 24)))))
 
 (defn ^:pub ^I32 strikeout-size [^Blob b]
   (comment "`yStrikeoutSize`, offset 26 in every `OS/2` version: the font's")
@@ -184,7 +184,7 @@
   (comment "-- a caller falls back to the underline's (D933).")
   (let [^I32 o (os2-off b)]
     (if (< o 0) (return 0))
-    (return (blob-i16 b (+ o 26)))))
+    (return (fb-i16 b (+ o 26)))))
 
 (defn ^:pub ^I32 strikeout-position [^Blob b]
   (comment "`yStrikeoutPosition`, offset 28: the TOP of the line-through,")
@@ -192,7 +192,7 @@
   (comment "and a caller then centres it on half the x-height (D933).")
   (let [^I32 o (os2-off b)]
     (if (< o 0) (return 0))
-    (return (blob-i16 b (+ o 28)))))
+    (return (fb-i16 b (+ o 28)))))
 
 (defn ^:pub ^I32 cap-height [^Blob b]
   (comment "`sCapHeight`, version 2 and up, and 0 when there is none -- for")
@@ -201,8 +201,8 @@
   (comment "parameter instead of deriving it.")
   (let [^I32 o (os2-off b)]
     (if (< o 0) (return 0))
-    (if (< (blob-u16 b o) 2) (return 0))
-    (return (blob-i16 b (+ o 88)))))
+    (if (< (fb-u16 b o) 2) (return 0))
+    (return (fb-i16 b (+ o 88)))))
 
 ;; ------------------------------------------------------- which set to use
 
@@ -250,8 +250,8 @@
     (if (<= n 0) (return 0))
     (if (< glyph 0) (return 0))
     (if (< glyph n)
-      (return (blob-u16 b (+ m (* glyph 4)))))
-    (return (blob-u16 b (+ m (* (- n 1) 4))))))
+      (return (fb-u16 b (+ m (* glyph 4)))))
+    (return (fb-u16 b (+ m (* (- n 1) 4))))))
 
 (defn ^:pub ^I32 left-side-bearing [^Blob b ^I32 glyph]
   (comment "And its bearing, which the tail array does carry -- one i16 per")
@@ -262,8 +262,8 @@
     (if (<= n 0) (return 0))
     (if (< glyph 0) (return 0))
     (if (< glyph n)
-      (return (blob-i16 b (+ (+ m (* glyph 4)) 2))))
-    (return (blob-i16 b (+ (+ m (* n 4)) (* (- glyph n) 2))))))
+      (return (fb-i16 b (+ (+ m (* glyph 4)) 2))))
+    (return (fb-i16 b (+ (+ m (* n 4)) (* (- glyph n) 2))))))
 
 ;; ---------------------------------------------------------------- `post`
 
@@ -301,22 +301,22 @@
   (comment "`over` side is.")
   (let [^I32 v (vhea-off b)]
     (if (< v 0) (return 0))
-    (return (blob-i16 b (+ v 4)))))
+    (return (fb-i16 b (+ v 4)))))
 
 (defn ^:pub ^I32 vhea-descender [^Blob b]
   (let [^I32 v (vhea-off b)]
     (if (< v 0) (return 0))
-    (return (blob-i16 b (+ v 6)))))
+    (return (fb-i16 b (+ v 6)))))
 
 (defn ^:pub ^I32 vhea-line-gap [^Blob b]
   (let [^I32 v (vhea-off b)]
     (if (< v 0) (return 0))
-    (return (blob-i16 b (+ v 8)))))
+    (return (fb-i16 b (+ v 8)))))
 
 (defn ^:pub ^I32 advance-height-max [^Blob b]
   (let [^I32 v (vhea-off b)]
     (if (< v 0) (return 0))
-    (return (blob-u16 b (+ v 10)))))
+    (return (fb-u16 b (+ v 10)))))
 
 (defn ^:pub ^I32 num-v-metrics [^Blob b]
   (comment "`numOfLongVerMetrics`, at the same offset in `vhea` that")
@@ -324,7 +324,7 @@
   (comment "tables are the same shape and the specification kept them so.")
   (let [^I32 v (vhea-off b)]
     (if (< v 0) (return 0))
-    (return (blob-u16 b (+ v 34)))))
+    (return (fb-u16 b (+ v 34)))))
 
 (defn ^:pub ^I32 advance-height [^Blob b ^I32 glyph]
   (comment "`vmtx` is two arrays and the second has no advances, exactly")
@@ -336,8 +336,8 @@
     (if (<= n 0) (return 0))
     (if (< glyph 0) (return 0))
     (if (< glyph n)
-      (return (blob-u16 b (+ m (* glyph 4)))))
-    (return (blob-u16 b (+ m (* (- n 1) 4))))))
+      (return (fb-u16 b (+ m (* glyph 4)))))
+    (return (fb-u16 b (+ m (* (- n 1) 4))))))
 
 (defn ^:pub ^I32 top-side-bearing [^Blob b ^I32 glyph]
   (comment "And the bearing, which the tail array does carry.")
@@ -347,8 +347,8 @@
     (if (<= n 0) (return 0))
     (if (< glyph 0) (return 0))
     (if (< glyph n)
-      (return (blob-i16 b (+ (+ m (* glyph 4)) 2))))
-    (return (blob-i16 b (+ (+ m (* n 4)) (* (- glyph n) 2))))))
+      (return (fb-i16 b (+ (+ m (* glyph 4)) 2))))
+    (return (fb-i16 b (+ (+ m (* n 4)) (* (- glyph n) 2))))))
 
 (defn ^:pub ^I32 vertical-line-height [^Blob b]
   (comment "The same sum `line-height` makes of the horizontal three, and")
@@ -374,24 +374,24 @@
   (comment "module.")
   (let [^I32 p (table-offset b (tag-post))]
     (if (< p 0) (return 0))
-    (return (blob-i16 b (+ p 4)))))
+    (return (fb-i16 b (+ p 4)))))
 
 (defn ^:pub ^I32 underline-position [^Blob b]
   (let [^I32 p (table-offset b (tag-post))]
     (if (< p 0) (return 0))
-    (return (blob-i16 b (+ p 8)))))
+    (return (fb-i16 b (+ p 8)))))
 
 (defn ^:pub ^I32 underline-thickness [^Blob b]
   (let [^I32 p (table-offset b (tag-post))]
     (if (< p 0) (return 0))
-    (return (blob-i16 b (+ p 10)))))
+    (return (fb-i16 b (+ p 10)))))
 
 ;; ---------------------------------------------------------------- `maxp`
 
 (defn ^:pub ^I32 glyph-count [^Blob b]
   (let [^I32 m (table-offset b (tag-maxp))]
     (if (< m 0) (return 0))
-    (return (blob-u16 b (+ m 4)))))
+    (return (fb-u16 b (+ m 4)))))
 
 ;; ------------------------------------------------- the metrics, gathered
 ;;

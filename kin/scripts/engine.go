@@ -12583,20 +12583,55 @@ func pngOrJpeg(d *nomeapi.Document, el int32, prop string) int32 {
 // under test is that the bytes were fetched, recognised and measured -- the
 // fonts themselves are `bb metrics`' and `bb woff`'s subject, against real
 // files.
+// oneSfnt is the smallest font with a readable `head`: a TrueType version
+// tag, a one-entry table directory and a `head` table whose only field that
+// matters here is `unitsPerEm`.
+//
+// A REAL FONT WOULD BE A CORPUS AND THIS IS A GATE ABOUT THE PHASE. What is
+// under test is that the bytes were fetched, recognised and measured -- the
+// fonts themselves are `bb metrics`' and `bb woff`'s subject, against real
+// files.
+// oneSfnt is the smallest face `fa-admit` takes (D1202): seven tables in tag
+// order -- an empty cmap, an empty glyf, head carrying `upem`, hhea and maxp
+// naming one glyph and one long metric, an hmtx of advance 0 and a two-entry
+// loca. Until D1202 it was a head table alone, which admission now refuses
+// (a reader of hhea, maxp or hmtx would have nothing to read); every number
+// a reader takes from it is still nought but the units per em.
 func oneSfnt(upem int32) []byte {
 	head := make([]byte, 54)
 	head[0], head[3] = 0, 1 // version 1.0
 	head[18] = byte(upem >> 8)
 	head[19] = byte(upem)
-	b := make([]byte, 0, 12+16+len(head))
-	b = append(b, 0, 1, 0, 0) // sfnt version
-	b = append(b, 0, 1)       // numTables
-	b = append(b, 0, 16, 0, 0, 0, 0)
-	b = append(b, 'h', 'e', 'a', 'd')
-	b = append(b, 0, 0, 0, 0) // checksum
-	b = append(b, 0, 0, 0, 28)
-	b = append(b, 0, 0, 0, byte(len(head)))
-	return append(b, head...)
+	hhea := make([]byte, 36)
+	hhea[0], hhea[3] = 0, 1
+	hhea[35] = 1 // numberOfHMetrics
+	tables := []struct {
+		tag  string
+		data []byte
+	}{
+		{"cmap", []byte{0, 0, 0, 0}},
+		{"glyf", nil},
+		{"head", head},
+		{"hhea", hhea},
+		{"hmtx", []byte{0, 0, 0, 0}},
+		{"loca", []byte{0, 0, 0, 0}},
+		{"maxp", []byte{0, 0, 0x50, 0, 0, 1}},
+	}
+	b := []byte{0, 1, 0, 0, 0, byte(len(tables)), 0, 0, 0, 0, 0, 0}
+	at := 12 + 16*len(tables)
+	var body []byte
+	for _, t := range tables {
+		off := at + len(body)
+		b = append(b, t.tag...)
+		b = append(b, 0, 0, 0, 0)
+		b = append(b, byte(off>>24), byte(off>>16), byte(off>>8), byte(off))
+		b = append(b, 0, 0, byte(len(t.data)>>8), byte(len(t.data)))
+		body = append(body, t.data...)
+		for len(body)%4 != 0 {
+			body = append(body, 0)
+		}
+	}
+	return append(b, body...)
 }
 
 // onePNG is the smallest PNG with a readable header: the signature and an

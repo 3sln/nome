@@ -10,6 +10,7 @@ import (
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/emitfile"
+	"nome/fontadmit"
 	"nome/gradientname"
 	"nome/imagemeta"
 	"nome/imageset"
@@ -748,6 +749,7 @@ func RpFontRaw() int32 {
 }
 
 func RpFont(b []byte, out *port.Bytes, kind *port.Bytes) int32 {
+	// Every program, whatever wrapped it, passes `fa-admit` or is no face (D1202).
 	if port.BlobLen(b) < 4 {
 		return 0
 	}
@@ -767,6 +769,10 @@ func RpFont(b []byte, out *port.Bytes, kind *port.Bytes) int32 {
 			port.BytesPush(out, port.CellsAt(unwrapped, i))
 			i += 1
 		}
+		if fontadmit.FaAdmit(port.BytesBlob(out)) == 0 {
+			port.BytesDrop(out, 0)
+			return 0
+		}
 		port.BytesPush(kind, 119)
 		port.BytesPush(kind, 111)
 		port.BytesPush(kind, 102)
@@ -783,6 +789,10 @@ func RpFont(b []byte, out *port.Bytes, kind *port.Bytes) int32 {
 			port.BytesPush(out, port.CellsAt(decoded, k))
 			k += 1
 		}
+		if fontadmit.FaAdmit(port.BytesBlob(out)) == 0 {
+			port.BytesDrop(out, 0)
+			return 0
+		}
 		port.BytesPush(kind, 119)
 		port.BytesPush(kind, 111)
 		port.BytesPush(kind, 102)
@@ -791,6 +801,9 @@ func RpFont(b []byte, out *port.Bytes, kind *port.Bytes) int32 {
 		return 1
 	}
 	if ((port.BlobU8(b, 0) == 0) && (port.BlobU8(b, 1) == 1) && (port.BlobU8(b, 2) == 0) && (port.BlobU8(b, 3) == 0)) || ((port.BlobU8(b, 0) == 79) && (port.BlobU8(b, 1) == 84) && (port.BlobU8(b, 2) == 84) && (port.BlobU8(b, 3) == 79)) || ((port.BlobU8(b, 0) == 116) && (port.BlobU8(b, 1) == 114) && (port.BlobU8(b, 2) == 117) && (port.BlobU8(b, 3) == 101)) {
+		if fontadmit.FaAdmit(b) == 0 {
+			return 0
+		}
 		port.BytesPush(kind, 115)
 		port.BytesPush(kind, 102)
 		port.BytesPush(kind, 110)

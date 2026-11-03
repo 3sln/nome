@@ -5,6 +5,7 @@ package fontsubset
 
 import (
 	"nome/cmap"
+	"nome/fontbytes"
 	"nome/metrics"
 	"nome/outline"
 	"nome/port"
@@ -94,7 +95,7 @@ func SbTagAt(i int32) int32 {
 }
 
 func sbU32(b []byte, i int32) int32 {
-	return (port.BlobU16(b, i) * 65536) + port.BlobU16(b, i+2)
+	return (fontbytes.FbU16(b, i) * 65536) + fontbytes.FbU16(b, i+2)
 }
 
 func SbTableLen(b []byte, tag int32) int32 {
@@ -104,7 +105,7 @@ func SbTableLen(b []byte, tag int32) int32 {
 	if port.BlobLen(b) < 12 {
 		return -1
 	}
-	var n int32 = port.BlobU16(b, 4)
+	var n int32 = fontbytes.FbU16(b, 4)
 	var i int32 = 0
 	if (12 + (n * 16)) > port.BlobLen(b) {
 		return -1
@@ -321,8 +322,8 @@ func sbComponents(b []byte, g int32, keep *port.Cells) int32 {
 		if (p + 4) > stop {
 			return SbOk()
 		}
-		var fl int32 = port.BlobU16(b, p)
-		var which int32 = port.BlobU16(b, p+2)
+		var fl int32 = fontbytes.FbU16(b, p)
+		var which int32 = fontbytes.FbU16(b, p+2)
 		SbAsk(keep, which)
 		p += 4
 		if (fl & sbArgWords()) != 0 {
@@ -470,7 +471,7 @@ func SbSum(c *port.Cells, at int32, n int32) int64 {
 func sbCopy(b []byte, at int32, n int32, out *port.Cells) int32 {
 	var i int32 = 0
 	for i < n {
-		var v int32 = port.BlobU8(b, at+i)
+		var v int32 = fontbytes.FbU8(b, at+i)
 		sbPut8(out, v)
 		i += 1
 	}

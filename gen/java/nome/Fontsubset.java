@@ -76,7 +76,7 @@ public final class Fontsubset {
         return sbTagPrep();
     }
     public static int sbU32(byte[] b, int i) {
-        return (nome.Port.blobU16(b, i) * 65536) + nome.Port.blobU16(b, i + 2);
+        return (Fontbytes.fbU16(b, i) * 65536) + Fontbytes.fbU16(b, i + 2);
     }
     public static int sbTableLen(byte[] b, int tag) {
         // A table's length from the directory, or -1 when the table is
@@ -85,7 +85,7 @@ public final class Fontsubset {
         if (nome.Port.blobLen(b) < 12) {
             return -1;
         }
-        int n = nome.Port.blobU16(b, 4);
+        int n = Fontbytes.fbU16(b, 4);
         int i = 0;
         if ((12 + (n * 16)) > nome.Port.blobLen(b)) {
             return -1;
@@ -289,8 +289,8 @@ public final class Fontsubset {
             if ((p + 4) > stop) {
                 return sbOk();
             }
-            int fl = nome.Port.blobU16(b, p);
-            int which = nome.Port.blobU16(b, p + 2);
+            int fl = Fontbytes.fbU16(b, p);
+            int which = Fontbytes.fbU16(b, p + 2);
             sbAsk(keep, which);
             p += 4;
             if ((fl & sbArgWords()) != 0) {
@@ -427,7 +427,7 @@ public final class Fontsubset {
     public static int sbCopy(byte[] b, int at, int n, nome.Port.Cells out) {
         int i = 0;
         while (i < n) {
-            int v = nome.Port.blobU8(b, at + i);
+            int v = Fontbytes.fbU8(b, at + i);
             sbPut8(out, v);
             i += 1;
         }
