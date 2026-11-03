@@ -495,6 +495,31 @@ pub fn pa_owner_el(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     }
     return el;
 }
+pub fn pa_br_space(out: &mut crate::port::Cells, modes: &mut crate::port::Cells, from: &mut crate::port::Cells, k: i32) -> i32 {
+    // Whether collapsed character `k` is a collapsible space beside a
+    // `<br>` (D1208). A forced break ends one line and starts the next,
+    // so css-text-3 4.1.2's trimming applies there as at the paragraph's
+    // ends: `a sequence of collapsible spaces at the beginning of a line
+    // (ignoring any intervening inline box boundaries) is removed`, and
+    // likewise at its end. `a<br>NEWLINE b` drew a space before the `b`.
+    if crate::port::cells_at(out, k) != 32 {
+        return 0;
+    }
+    if ws_collapses(crate::port::cells_at(modes, crate::port::cells_at(from, k))) == 0 {
+        return 0;
+    }
+    if k > 0 {
+        if crate::port::cells_at(out, k - 1) == pa_br() {
+            return 1;
+        }
+    }
+    if (k + 1) < crate::port::cells_len(out) {
+        if crate::port::cells_at(out, k + 1) == pa_br() {
+            return 1;
+        }
+    }
+    return 0;
+}
 pub fn pa_white_space(modes: &mut crate::port::Cells, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut from: &mut crate::port::Cells, mut owned: &mut crate::port::Cells) -> i32 {
     // `modes` holds one `white-space` mode per character of `para`:
     // each character's own inline's, which is what makes a
@@ -544,15 +569,17 @@ pub fn pa_white_space(modes: &mut crate::port::Cells, mut para: &mut crate::port
     crate::port::cells_drop(owner, 0);
     let mut k: i32 = lo;
     while k < hi {
-        let mut cp: i32 = crate::port::cells_at(out, k);
-        if cp == pa_br() {
-            cp = 10;
+        if pa_br_space(out, modes, from, k) == 0 {
+            let mut cp: i32 = crate::port::cells_at(out, k);
+            if cp == pa_br() {
+                cp = 10;
+            }
+            if cp == pa_wbr() {
+                cp = 8203;
+            }
+            crate::port::cells_push(para, cp);
+            crate::port::cells_push(owner, crate::port::cells_at(owned, k));
         }
-        if cp == pa_wbr() {
-            cp = 8203;
-        }
-        crate::port::cells_push(para, cp);
-        crate::port::cells_push(owner, crate::port::cells_at(owned, k));
         k += 1;
     }
     return crate::port::cells_len(para);
@@ -606,16 +633,20 @@ pub fn pa_white_space_inline(boxes: &mut crate::port::Cells, nodes: &mut crate::
             crate::port::cells_push(owned, r#box);
         } else if k < hi {
             if crate::port::cells_at(original, crate::port::cells_at(from, k)) == i {
-                let mut value: i32 = crate::port::cells_at(out, k);
-                if value == pa_br() {
-                    value = 10;
+                if pa_br_space(out, pmodes, from, k) == 1 {
+                    k += 1;
+                } else {
+                    let mut value: i32 = crate::port::cells_at(out, k);
+                    if value == pa_br() {
+                        value = 10;
+                    }
+                    if value == pa_wbr() {
+                        value = 8203;
+                    }
+                    crate::port::cells_push(result, value);
+                    crate::port::cells_push(owned, r#box);
+                    k += 1;
                 }
-                if value == pa_wbr() {
-                    value = 8203;
-                }
-                crate::port::cells_push(result, value);
-                crate::port::cells_push(owned, r#box);
-                k += 1;
             }
         }
         i += 1;

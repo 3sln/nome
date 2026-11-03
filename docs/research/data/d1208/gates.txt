@@ -1,0 +1,25 @@
+unit rc=0 FAIL=0 107s
+engine rc=0 FAIL=0 207s
+limits rc=0 FAIL=0 514s
+identity rc=0 FAIL=0 544s
+driver rc=0 FAIL=0 342s
+check rc=0 FAIL=0 89s
+harnesses rc=0 FAIL=0 163s
+wspace rc=0 FAIL=0 2s
+linebox rc=0 FAIL=0 2s
+lines rc=0 FAIL=0 10s
+linebreak rc=0 FAIL=0 5s
+inlinebox rc=0 FAIL=0 12s
+wpt rc=0 FAIL=0 133s
+reftest rc=0 FAIL=0 91s
+acceptance-check rc=0 FAIL=0 244s
+acceptance --verify rc=0 FAIL=0 131s
+fonts rc=124 FAIL=1 916s
+fuzz-replay rc=1 FAIL=1 589s
+docs --check rc=0 FAIL=0 362s
+DONE
+fuzz-replay rc=0 FAIL=0 538s
+wpt rc=0 FAIL=0 42s
+DONE
+fonts rc=0 FAIL=0 21s
+DONE

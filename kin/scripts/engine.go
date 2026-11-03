@@ -2178,6 +2178,35 @@ func main() {
 		}
 		return strings.Join(append(marks,spots...)," ")
 	}
+	// D1208: css-text-3 4.1.2 trims collapsible spaces at a line's start;
+	// a <br> starts a line, so its following source newline draws nothing.
+	// Each line here holds one letter, so its last glyph's x is that letter's.
+	lineStarts := func(css, body string) string {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/f/"
+		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
+		g := nomeapi.New(cfg)
+		d := g.Expand(`<style>`+fontCSS+`body{margin:0}p{font:12px A;line-height:16px;margin:0}`+css+`</style>`+body)
+		d.Resolve(g)
+		pr := g.Project(d, nomeapi.Medium{Inline:38400,FirstRoom:48640,NextRoom:48640,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+		tape := port.NewCells(); pr.DisplayList(g,d,0,tape)
+		starts := map[int32]int32{}
+		for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at) {
+			if displaylist.DlOp(tape,at)!=displaylist.DlGlyphs(){continue}
+			for k:=int32(0);k<displaylist.DlGlyphCount(tape,at);k++ {
+				x,y:=displaylist.DlGlyphX(tape,at,k),displaylist.DlGlyphY(tape,at,k)
+				if old,ok:=starts[y];!ok||x>old {starts[y]=x}
+			}
+		}
+		ys:=[]int{};for y:=range starts {ys=append(ys,int(y))};sort.Ints(ys)
+		out:=[]string{};for _,y:=range ys {out=append(out,fmt.Sprint(starts[int32(y)]))}
+		return strings.Join(out," ")
+	}
+	check("br spaces: a source newline after a break does not indent the next line",lineStarts(``,"<p>a<br>\nb</p>"),"0 0")
+	check("br spaces: nor does a space inside the next inline",lineStarts(``,"<p>a<br><span> b</span></p>"),"0 0")
+	check("br spaces: nor one beside an inline with edges",lineStarts(``,"<p>a<br>\n<span style=\"padding-right:4px\">b</span></p>"),"0 0")
+	check("br spaces: a preserved space after a break still indents",func() string { v:=strings.Fields(lineStarts(`p{white-space:pre-wrap}`,"<p>a<br> b</p>")); if len(v)==2&&v[1]!="0" {return "indented"}; return strings.Join(v," ") }(),"indented")
+
 	check("list placement: outside decimal marker hangs before content",markerSpots(`li{list-style-position:outside}`,`<ol><li>a</li></ol>`),"20@683,778 68@1536,778")
 	check("list placement: inside decimal marker takes inline space",markerSpots(`li{list-style-position:inside}`,`<ol><li>a</li></ol>`),"20@1536,778 68@2389,778")
 	check("list placement: outside bullets leave content at the padding edge",markerSpots(`li{list-style-position:outside}`,`<ul><li>a</li></ul>`),"68@1536,778")

@@ -1,0 +1,53 @@
+[
+ {
+  "name": "br-space-kept",
+  "path": "kin/para.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "br spaces",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "br spaces: a source newline after a break",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 185,
+  "source_sha256": "4bf69a537585741454118bd9d5085d12a6d0b097edb6e20370ff1b9dddba4fcf",
+  "tail": "    br spaces: a source newline after a break does not indent the next line\n      want \"0 0\"\n      got  \"0 213\"\n    br spaces: nor does a space inside the next inline\n      want \"0 0\"\n      got  \"0 213\"\n  engine: 1 of 3 (33.3%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "preserved-space-trimmed",
+  "path": "kin/para.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "br spaces",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "br spaces: a preserved space after a break still indents",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 299,
+  "source_sha256": "4bf69a537585741454118bd9d5085d12a6d0b097edb6e20370ff1b9dddba4fcf",
+  "tail": "    br spaces: a preserved space after a break still indents\n      want \"indented\"\n      got  \"0 0\"\n  engine: 2 of 3 (66.7%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "inline-path-not-trimmed",
+  "path": "kin/para.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "br spaces",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "br spaces: nor one beside an inline with edges",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 256,
+  "source_sha256": "4bf69a537585741454118bd9d5085d12a6d0b097edb6e20370ff1b9dddba4fcf",
+  "tail": "    br spaces: nor one beside an inline with edges\n      want \"0 0\"\n      got  \"0 213\"\n  engine: 3 of 4 (75.0%)\nexit status 1\nError while executing task: engine\n"
+ }
+]

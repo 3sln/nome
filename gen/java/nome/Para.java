@@ -479,6 +479,31 @@ public final class Para {
         }
         return el;
     }
+    public static int paBrSpace(nome.Port.Cells out, nome.Port.Cells modes, nome.Port.Cells from, int k) {
+        // Whether collapsed character `k` is a collapsible space beside a
+        // `<br>` (D1208). A forced break ends one line and starts the next,
+        // so css-text-3 4.1.2's trimming applies there as at the paragraph's
+        // ends: `a sequence of collapsible spaces at the beginning of a line
+        // (ignoring any intervening inline box boundaries) is removed`, and
+        // likewise at its end. `a<br>NEWLINE b` drew a space before the `b`.
+        if (nome.Port.cellsAt(out, k) != 32) {
+            return 0;
+        }
+        if (Wspace.wsCollapses(nome.Port.cellsAt(modes, nome.Port.cellsAt(from, k))) == 0) {
+            return 0;
+        }
+        if (k > 0) {
+            if (nome.Port.cellsAt(out, k - 1) == paBr()) {
+                return 1;
+            }
+        }
+        if ((k + 1) < nome.Port.cellsLen(out)) {
+            if (nome.Port.cellsAt(out, k + 1) == paBr()) {
+                return 1;
+            }
+        }
+        return 0;
+    }
     public static int paWhiteSpace(nome.Port.Cells modes, nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells out, nome.Port.Cells from, nome.Port.Cells owned) {
         // `modes` holds one `white-space` mode per character of `para`:
         // each character's own inline's, which is what makes a
@@ -528,15 +553,17 @@ public final class Para {
         nome.Port.cellsDrop(owner, 0);
         int k = lo;
         while (k < hi) {
-            int cp = nome.Port.cellsAt(out, k);
-            if (cp == paBr()) {
-                cp = 10;
+            if (paBrSpace(out, modes, from, k) == 0) {
+                int cp = nome.Port.cellsAt(out, k);
+                if (cp == paBr()) {
+                    cp = 10;
+                }
+                if (cp == paWbr()) {
+                    cp = 8203;
+                }
+                nome.Port.cellsPush(para, cp);
+                nome.Port.cellsPush(owner, nome.Port.cellsAt(owned, k));
             }
-            if (cp == paWbr()) {
-                cp = 8203;
-            }
-            nome.Port.cellsPush(para, cp);
-            nome.Port.cellsPush(owner, nome.Port.cellsAt(owned, k));
             k += 1;
         }
         return nome.Port.cellsLen(para);
@@ -590,16 +617,20 @@ public final class Para {
                 nome.Port.cellsPush(owned, box);
             } else if (k < hi) {
                 if (nome.Port.cellsAt(original, nome.Port.cellsAt(from, k)) == i) {
-                    int value = nome.Port.cellsAt(out, k);
-                    if (value == paBr()) {
-                        value = 10;
+                    if (paBrSpace(out, pmodes, from, k) == 1) {
+                        k += 1;
+                    } else {
+                        int value = nome.Port.cellsAt(out, k);
+                        if (value == paBr()) {
+                            value = 10;
+                        }
+                        if (value == paWbr()) {
+                            value = 8203;
+                        }
+                        nome.Port.cellsPush(result, value);
+                        nome.Port.cellsPush(owned, box);
+                        k += 1;
                     }
-                    if (value == paWbr()) {
-                        value = 8203;
-                    }
-                    nome.Port.cellsPush(result, value);
-                    nome.Port.cellsPush(owned, box);
-                    k += 1;
                 }
             }
             i += 1;

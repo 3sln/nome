@@ -523,6 +523,32 @@ func PaOwnerEl(boxes *port.Cells, nodes *port.Cells, box int32) int32 {
 	return el
 }
 
+func PaBrSpace(out *port.Cells, modes *port.Cells, from *port.Cells, k int32) int32 {
+	// Whether collapsed character `k` is a collapsible space beside a
+	// `<br>` (D1208). A forced break ends one line and starts the next,
+	// so css-text-3 4.1.2's trimming applies there as at the paragraph's
+	// ends: `a sequence of collapsible spaces at the beginning of a line
+	// (ignoring any intervening inline box boundaries) is removed`, and
+	// likewise at its end. `a<br>NEWLINE b` drew a space before the `b`.
+	if port.CellsAt(out, k) != 32 {
+		return 0
+	}
+	if wspace.WsCollapses(port.CellsAt(modes, port.CellsAt(from, k))) == 0 {
+		return 0
+	}
+	if k > 0 {
+		if port.CellsAt(out, k-1) == PaBr() {
+			return 1
+		}
+	}
+	if (k + 1) < port.CellsLen(out) {
+		if port.CellsAt(out, k+1) == PaBr() {
+			return 1
+		}
+	}
+	return 0
+}
+
 func PaWhiteSpace(modes *port.Cells, para *port.Cells, owner *port.Cells, out *port.Cells, from *port.Cells, owned *port.Cells) int32 {
 	// `modes` holds one `white-space` mode per character of `para`:
 	// each character's own inline's, which is what makes a
@@ -572,15 +598,17 @@ func PaWhiteSpace(modes *port.Cells, para *port.Cells, owner *port.Cells, out *p
 	port.CellsDrop(owner, 0)
 	var k int32 = lo
 	for k < hi {
-		var cp int32 = port.CellsAt(out, k)
-		if cp == PaBr() {
-			cp = 10
+		if PaBrSpace(out, modes, from, k) == 0 {
+			var cp int32 = port.CellsAt(out, k)
+			if cp == PaBr() {
+				cp = 10
+			}
+			if cp == PaWbr() {
+				cp = 8203
+			}
+			port.CellsPush(para, cp)
+			port.CellsPush(owner, port.CellsAt(owned, k))
 		}
-		if cp == PaWbr() {
-			cp = 8203
-		}
-		port.CellsPush(para, cp)
-		port.CellsPush(owner, port.CellsAt(owned, k))
 		k += 1
 	}
 	return port.CellsLen(para)
@@ -636,16 +664,20 @@ func PaWhiteSpaceInline(boxes *port.Cells, nodes *port.Cells, modes *port.Cells,
 			port.CellsPush(owned, box)
 		} else if k < hi {
 			if port.CellsAt(original, port.CellsAt(from, k)) == i {
-				var value int32 = port.CellsAt(out, k)
-				if value == PaBr() {
-					value = 10
+				if PaBrSpace(out, pmodes, from, k) == 1 {
+					k += 1
+				} else {
+					var value int32 = port.CellsAt(out, k)
+					if value == PaBr() {
+						value = 10
+					}
+					if value == PaWbr() {
+						value = 8203
+					}
+					port.CellsPush(result, value)
+					port.CellsPush(owned, box)
+					k += 1
 				}
-				if value == PaWbr() {
-					value = 8203
-				}
-				port.CellsPush(result, value)
-				port.CellsPush(owned, box)
-				k += 1
 			}
 		}
 		i += 1

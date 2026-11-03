@@ -59,9 +59,7 @@
    "Whitespace/tab layout differs from upstream precomposed reference at 96 dpi; see D1205 measured pixel counts."}
   {:test "css/css-text/white-space/white-space-pre-011.html",
    :suite "css-text",
-   :expect "fail",
-   :reason
-   "Whitespace/tab layout differs from upstream precomposed reference at 96 dpi; see D1205 measured pixel counts."}
+   :expect "pass"}
   {:test "css/css-tables/border-collapse-empty-cell.html",
    :suite "css-tables",
    :expect "pass"}
@@ -110,9 +108,7 @@
    "Upstream fuzzy metadata: maxDifference=0-1; totalPixels=0-4400. Applied as upper bounds across all pages."}
   {:test "css/css-counter-styles/counter-suffix.html",
    :suite "css-counter-styles",
-   :expect "fail",
-   :reason
-   "Counter suffix/RTL marker reference differs: 6348 pixels at 96 dpi; needs marker/coverage investigation."}
+   :expect "pass"}
   {:test "css/css-counter-styles/counter-name-case-sensitive.html",
    :suite "css-counter-styles",
    :expect "pass"}
