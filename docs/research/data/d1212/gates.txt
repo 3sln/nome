@@ -1,0 +1,7 @@
+check rc=0 FAIL=0 31s
+harnesses rc=0 FAIL=0 32s
+wpt rc=0 FAIL=0 32s
+reftest rc=0 FAIL=0 19s
+docs --check rc=0 FAIL=0 184s
+repeat rc=0 FAIL=0 1150s
+DONE

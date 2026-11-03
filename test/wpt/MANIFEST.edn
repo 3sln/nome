@@ -29,12 +29,12 @@
    :suite "css-break",
    :expect "fail",
    :reason
-   "Parallel-flow/absolute fragmentation differs from reference (page count or green-square pixels); see D1205 report."}
+   "nome limitation (D1212): css-break-3 2.1 makes content overflowing a fixed-size box a parallel flow that continues into later fragmentainers; nome does not fragment the 200px green descendant that overflows its 100px block-in-inline parent across the four auto-fill columns, so red remains in the 100px square (10800 pixels against a CDATA-free control of the XHTML reference, 15400 against the blank one). The reference is also blank as HTML; see angle-units-001."}
   {:test "css/css-break/abspos-001-print.html",
    :suite "css-break",
    :expect "fail",
    :reason
-   "Parallel-flow/absolute fragmentation differs from reference (page count or green-square pixels); see D1205 report."}
+   "nome limitation (D1212): a height:400px block on 200px pages does not carry its remaining block-size to the next page, so even the reference prints 2 pages (square on page 2) instead of 3; the test also leaves page 1 blank and drops the bottom:0 abspos half that css-break-3 2.1 fragments against its relative containing block (page count 3 vs 2)."}
   {:test "css/css-fonts/font-family-name-001.xht",
    :suite "css-fonts",
    :expect "skip",
@@ -52,7 +52,7 @@
    :suite "css-text",
    :expect "fail",
    :reason
-   "Whitespace/tab layout differs from upstream precomposed reference at 96 dpi; see D1205 measured pixel counts."}
+   "nome limitation (D1212): ch resolves to css-values-4 6.1.1's 0.5em fallback rather than the advance of 0 (0.6em in the bundled monospace face), so width:16ch is 256px not 307.2px and Dolor sit amet. wraps in the test but not in the pre reference (16005 pixels). A scratch control substituting 9.6em for 16ch matches exactly."}
   {:test "css/css-text/white-space/white-space-pre-011.html",
    :suite "css-text",
    :expect "pass"}
@@ -66,7 +66,7 @@
    :suite "css-flexbox",
    :expect "fail",
    :reason
-   "align-content stretched item edges differ: 100 pixels, maximum channel difference 32 at 96 dpi; exact comparison retained."}
+   "rasterizer artefact (D1212): the linear-gradient background is a pattern fill of an exact 0-225pt rectangle and the green items tile it exactly; Poppler adds 1/8 antialias coverage to pixel column 300 under pattern fills (100 pixels, maximum channel difference 32). Upstream fuzzy metadata (maxDifference 0-1) would not cover it either; no tolerance is added."}
   {:test "css/css-grid/anonymous-grid-items-001.html",
    :suite "css-grid",
    :expect "pass"}
@@ -82,7 +82,7 @@
    :suite "css-backgrounds",
    :expect "fail",
    :reason
-   "Body propagation/content-box clipping differs from upstream reference at 96 dpi; see D1205 metrics."}
+   "rasterizer artefact (D1212): both PDFs place identical geometry (blue 0-150pt square, orange content box 7.5-142.5pt); the reference draws its 10px border as four mitred trapezoids, which Poppler antialiases along their shared diagonals and spills 1/8 coverage past the right and bottom edges (800 pixels, maximum channel difference 60). No tolerance is added."}
   {:test "css/css-color/background-color-rgb-001.html",
    :suite "css-color",
    :expect "pass"}
@@ -96,7 +96,7 @@
    :suite "css-values",
    :expect "fail",
    :reason
-   "Invalid-angle fallback gradient differs from the green-square reference: 10100 pixels, maximum channel difference 255.",
+   "reference transport and rasterizer (D1212): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, which HTML parsing (nome has no XML parser) turns into one invalid rule, so the reference is blank. With the CDATA markers removed in a scratch control, the only difference is Poppler's 1/8 pattern-fill spill in pixel column 100 (100 pixels, maximum channel difference 32), outside the upstream maxDifference bound of 1.",
    :tolerance {:max-difference 1, :pixels 4400},
    :tolerance-reason
    "Upstream fuzzy metadata: maxDifference=0-1; totalPixels=0-4400. Applied as upper bounds across all pages."}
@@ -116,12 +116,12 @@
    :suite "css-multicol",
    :expect "fail",
    :reason
-   "Used column count or draft column-height/wrap geometry differs from the green-square reference; see D1205 metrics."}
+   "reference transport (D1212): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, which HTML parsing (nome has no XML parser) makes one invalid rule, so the reference renders blank (10000 pixels). A scratch control with the CDATA markers removed matches the test exactly."}
   {:test "css/css-multicol/column-height-001.html",
    :suite "css-multicol",
    :expect "fail",
    :reason
-   "Used column count or draft column-height/wrap geometry differs from the green-square reference; see D1205 metrics."}],
+   "out of scope (D1212): column-height and column-wrap are css-multicol-2 editor's-draft properties nome does not implement; the 200px item stays in two 50px columns of auto height (20000 pixels; 15000 against a CDATA-free control). The reference is also blank as HTML; see column-count-used-001."}],
  :files
  {"css/css-fonts/font-size-zero-1-ref.html"
   "fb1bd4ec80eb591ea145888318009715cfc777475adae7b1cfd4f0977a14fdee",

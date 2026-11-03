@@ -41,7 +41,7 @@ antialiased column at the right edge (x=100 at 96 dpi). All interior pixels
 match exactly. The allowance cannot align a moved object or permit a missing
 color. WPT's angle-units test
 retains its own upstream fuzzy upper bounds of 1 channel level and 4,400 pixels;
-it currently differs by much more and remains an expected failure. All other
+it currently differs by much more (its XHTML reference renders blank as HTML; see the triage) and remains an expected failure. All other
 vendored cases compare exactly. Global tolerances are deliberately absent.
 
 ## WPT provenance and scope
@@ -80,8 +80,9 @@ The manifest names all 14 requested suites. At this pin `css-gcpm` has 20 manual
 HTML tests and no `rel=match` tests. Its suite-level skip records that constraint;
 manual tests are not vendored or counted as passing. Two css-fonts cases have
 individual skip reasons because they require installed CSSTest fonts. The
-remaining 24 cases execute. Expected differences record observations, not an
-unverified claim about their root cause. Engine fixes remain separate work.
+remaining 24 cases execute. D1207–D1212 diagnosed every D1205 expected
+difference against its specification; each remaining reason states its cause
+and evidence (see the triage below).
 
 ## Ratchet and commands
 
@@ -114,7 +115,35 @@ metrics, actual/expected outcomes and per-suite rates. Temporary PDFs and PPMs
 are removed on normal exit, exceptions and SIGTERM. Evidence for D1205 is in
 `docs/research/data/d1205/`.
 
-## Initial rates (D1205, macOS Poppler 26.08.0)
+## Known-difference triage (D1207–D1212)
+
+Each of the 15 D1205 expected differences was diagnosed against the governing
+specification. Seven were nome bugs, fixed in kin and promoted to
+`:expect "pass"`; the other eight keep a reason with measured evidence. No
+tolerance was added or widened. "Control" means a scratch, uncommitted render
+with one stated substitution, used only as evidence.
+
+| Case | Outcome | Cause |
+|---|---|---|
+| css-color rgb-001, hsl-001 | pass, D1207 | Comment bytes were copied into declaration text (css-syntax-3 §4.3.2 discards comments). |
+| css-text white-space-pre-011 | pass, D1208 | A collapsible space after `<br>` was not trimmed at the line start (css-text-3 §4.1.2). |
+| css-counter-styles counter-suffix | pass, D1208 | Same cause in the reference's `<br>`-then-newline lines; markers were correct. |
+| css-page basic-pagination-001-print | pass, D1209 | Trailing collapsible white space formed an anonymous block that blocked break propagation (CSS 2.1 §9.2.2.1, css-break-3 §3.1.1). |
+| css-backgrounds body-propagation-001 | pass, D1210 | The root/body canvas background was never painted (css-backgrounds-3 §2.11, css-page-3 §3.1). |
+| css-fonts font-size-zero-1 | pass, D1211 | Unitless `font-size: 0` kept the parent size (css-values-4 §6.1). |
+| css-text white-space-normal-011 | nome limitation | `ch` uses the 0.5em fallback (css-values-4 §6.1.1); the bundled monospace `0` advances 0.6em. A `9.6em` control matches exactly. |
+| css-break block-in-inline-001 | nome limitation | Overflow of a fixed-size box is not fragmented as a parallel flow (css-break-3 §2.1); 10,800 pixels against the CDATA-free control. |
+| css-break abspos-001-print | nome limitation | A fixed-height block does not carry its remaining block-size to later pages (reference prints 2 pages, not 3), and the abspos half against a fragmented relative container is dropped (css-break-3 §2.1). |
+| css-multicol column-height-001 | out of scope | `column-height`/`column-wrap` are css-multicol-2 draft properties. |
+| css-multicol column-count-used-001 | reference transport | The shared `.xht` reference wraps its style in `<![CDATA[`; parsed as HTML (nome has no XML parser) it renders blank. The CDATA-free control matches exactly. |
+| css-values angle-units-001 | transport + rasterizer | Same reference; the CDATA-free control leaves only Poppler's pattern-fill spill in column 100 (100 pixels, 32 levels), beyond the upstream bound of 1. |
+| css-flexbox align-content-001 | rasterizer artefact | Exact 0–225pt pattern fill; Poppler spills 1/8 coverage into column 300 (100 pixels, 32 levels). |
+| css-backgrounds background-clip-content-box-001 | rasterizer artefact | Identical geometry; the reference's mitred border trapezoids antialias along shared diagonals and spill past the right/bottom edges (800 pixels, 60 levels). |
+
+Evidence (mutations, gate logs and the four-host inventory) is under
+`docs/research/data/d1207/` to `d1212/`.
+
+## Rates (D1205, updated through D1211; macOS Poppler 26.08.0)
 
 Rates count executed tests; skips are separate. This is a selected smoke subset,
 not a rate over an entire upstream suite.
