@@ -98,7 +98,7 @@
                                     sel-key-any sel-key-type sel-key-id
                                     sel-key-class]]
             [nome.values :refer [decl-wide]]
-            [nome.csstokens :refer [css-tokenize]]
+            [nome.csstokens :refer [css-tokenize ct-comment]]
             [nome.pagenames :refer [pn-sheet pn-count pn-name pn-span pn-selectors]]
             [nome.imageset :refer [is-find]]
             [nome.usedtext :refer [ut-writing-mode-of ut-direction-of]]
@@ -394,13 +394,16 @@
   (comment "`declText` made it: each token's own bytes, a space between two")
   (comment "that are not adjacent in the source (a shorthand's copied")
   (comment "tokens, D924), then CSS white space trimmed off both ends --")
+  (comment "COMMENTS ARE NOT TOKENS (css-syntax-3 4.3.2 consumes and discards")
+  (comment "them, D1207): their bytes are dropped and the gap they leave is a")
+  (comment "space, so `10/*x*/175` stays two numbers and never reads `10x175`.")
   (comment "ASCII's, where Go, Rust and C# trimmed Unicode's (D1106).")
   (comment "Answers where the trimmed text starts; its end is the arena's.")
   (let [^I32 start (bytes-len cdt)
         ^:mut ^I32 prev -1
         ^:mut ^I32 i from]
     (while (< i to)
-      (do (if (< (cells-at toks i) 25)
+      (do (if (and (< (cells-at toks i) 25) (!= (cells-at toks i) (ct-comment)))
             (let [^I32 st (cells-at toks (+ i 1))
                   ^I32 en (+ st (cells-at toks (+ i 2)))
                   ^:mut ^I32 k st]

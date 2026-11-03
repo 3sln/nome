@@ -1,0 +1,53 @@
+[
+ {
+  "name": "comment-bytes-kept",
+  "path": "kin/cascadeloop.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "comments",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "comments: a comment between colour channels",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 300,
+  "source_sha256": "32be1bd65b2bffafcd9f1312e118c65f126707055950e9d04fe1c8965fe0d3db",
+  "tail": "    comments: a comment between colour channels is a separator\n      want \"rgb(10 175 10/100%)\"\n      got  \"rgb(10  comment  175  comment  10/100%)\"\n    comments: a leading comment leaves the keyword\n      want \"red\"\n      got  \"x red\"\n    comments: a trailing inline comment is not part of the length\n      want \"4px\"\n      got  \"4px   reset\"\n  engine: 1 of 4 (25.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "wrong-kind-skipped",
+  "path": "kin/cascadeloop.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "comments",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "comments: a leading comment",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 304,
+  "source_sha256": "32be1bd65b2bffafcd9f1312e118c65f126707055950e9d04fe1c8965fe0d3db",
+  "tail": "    comments: a comment between colour channels is a separator\n      want \"rgb(10 175 10/100%)\"\n      got  \"rgb(10  comment  175  comment  10/100%)\"\n    comments: a leading comment leaves the keyword\n      want \"red\"\n      got  \"x red\"\n    comments: a trailing inline comment is not part of the length\n      want \"4px\"\n      got  \"4px   reset\"\n  engine: 1 of 4 (25.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "gap-not-a-space",
+  "path": "kin/cascadeloop.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "comments",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "comments: a comment between colour channels",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 264,
+  "source_sha256": "32be1bd65b2bffafcd9f1312e118c65f126707055950e9d04fe1c8965fe0d3db",
+  "tail": "    comments: a comment between colour channels is a separator\n      want \"rgb(10 175 10/100%)\"\n      got  \"rgb(1017510/100%)\"\n  engine: 3 of 4 (75.0%)\nexit status 1\nError while executing task: engine\n"
+ }
+]

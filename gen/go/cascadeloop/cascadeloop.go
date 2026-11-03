@@ -348,13 +348,16 @@ func CwTextOf(cdt *port.Bytes, toks *port.Cells, b []byte, from int32, to int32)
 	// `declText` made it: each token's own bytes, a space between two
 	// that are not adjacent in the source (a shorthand's copied
 	// tokens, D924), then CSS white space trimmed off both ends --
+	// COMMENTS ARE NOT TOKENS (css-syntax-3 4.3.2 consumes and discards
+	// them, D1207): their bytes are dropped and the gap they leave is a
+	// space, so `10/*x*/175` stays two numbers and never reads `10x175`.
 	// ASCII's, where Go, Rust and C# trimmed Unicode's (D1106).
 	// Answers where the trimmed text starts; its end is the arena's.
 	var start int32 = port.BytesLen(cdt)
 	var prev int32 = -1
 	var i int32 = from
 	for i < to {
-		if port.CellsAt(toks, i) < 25 {
+		if (port.CellsAt(toks, i) < 25) && (port.CellsAt(toks, i) != csstokens.CtComment()) {
 			var st int32 = port.CellsAt(toks, i+1)
 			var en int32 = st + port.CellsAt(toks, i+2)
 			var k int32 = st

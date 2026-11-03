@@ -10,7 +10,7 @@ and [conformance](conformance.md) before relying on a feature.
 
 The acceptance corpus is a document-level print comparison, not a CSS test-suite rate.
 Both acceptance modes passed 72/72 at D1205 without reference or tolerance changes.
-The selected static WPT subset has 9/24 matches, 15 known differences and two
+The selected static WPT subset has 11/24 matches, 13 known differences and two
 installed-font skips; css-gcpm is suite-skipped (manual-only at the pinned commit).
 These are macOS Poppler 26.08.0 measurements; Linux 24.02.0 is configured but unexecuted.
 The counts below derive from committed expectations, not a new WPT run.
@@ -19,7 +19,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | --- | ---: | ---: |
 | css-backgrounds | 0 / 2 | 0 |
 | css-break | 0 / 2 | 0 |
-| css-color | 0 / 2 | 0 |
+| css-color | 2 / 2 | 0 |
 | css-counter-styles | 1 / 2 | 0 |
 | css-flexbox | 0 / 1 | 0 |
 | css-fonts | 0 / 1 | 2 |

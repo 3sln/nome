@@ -326,13 +326,16 @@ pub fn cw_text_of(cdt: &mut Vec<u8>, toks: &mut crate::port::Cells, b: &[u8], fr
     // `declText` made it: each token's own bytes, a space between two
     // that are not adjacent in the source (a shorthand's copied
     // tokens, D924), then CSS white space trimmed off both ends --
+    // COMMENTS ARE NOT TOKENS (css-syntax-3 4.3.2 consumes and discards
+    // them, D1207): their bytes are dropped and the gap they leave is a
+    // space, so `10/*x*/175` stays two numbers and never reads `10x175`.
     // ASCII's, where Go, Rust and C# trimmed Unicode's (D1106).
     // Answers where the trimmed text starts; its end is the arena's.
     let start: i32 = (cdt).len() as i32;
     let mut prev: i32 = -1;
     let mut i: i32 = from;
     while i < to {
-        if crate::port::cells_at(toks, i) < 25 {
+        if (crate::port::cells_at(toks, i) < 25) && (crate::port::cells_at(toks, i) != ct_comment()) {
             let st: i32 = crate::port::cells_at(toks, i + 1);
             let en: i32 = st + crate::port::cells_at(toks, i + 2);
             let mut k: i32 = st;

@@ -307,13 +307,16 @@ public final class Cascadeloop {
         // `declText` made it: each token's own bytes, a space between two
         // that are not adjacent in the source (a shorthand's copied
         // tokens, D924), then CSS white space trimmed off both ends --
+        // COMMENTS ARE NOT TOKENS (css-syntax-3 4.3.2 consumes and discards
+        // them, D1207): their bytes are dropped and the gap they leave is a
+        // space, so `10/*x*/175` stays two numbers and never reads `10x175`.
         // ASCII's, where Go, Rust and C# trimmed Unicode's (D1106).
         // Answers where the trimmed text starts; its end is the arena's.
         int start = nome.Port.bytesLen(cdt);
         int prev = -1;
         int i = from;
         while (i < to) {
-            if (nome.Port.cellsAt(toks, i) < 25) {
+            if ((nome.Port.cellsAt(toks, i) < 25) && (nome.Port.cellsAt(toks, i) != Csstokens.ctComment())) {
                 int st = nome.Port.cellsAt(toks, i + 1);
                 int en = st + nome.Port.cellsAt(toks, i + 2);
                 int k = st;

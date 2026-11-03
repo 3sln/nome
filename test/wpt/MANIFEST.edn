@@ -93,14 +93,10 @@
    "Body propagation/content-box clipping differs from upstream reference at 96 dpi; see D1205 metrics."}
   {:test "css/css-color/background-color-rgb-001.html",
    :suite "css-color",
-   :expect "fail",
-   :reason
-   "RGB/HSL alpha and syntax reference differs at 96 dpi; see D1205 metrics. No broad color tolerance."}
+   :expect "pass"}
   {:test "css/css-color/background-color-hsl-001.html",
    :suite "css-color",
-   :expect "fail",
-   :reason
-   "RGB/HSL alpha and syntax reference differs at 96 dpi; see D1205 metrics. No broad color tolerance."}
+   :expect "pass"}
   {:test "css/css-values/calc-width-block-1.html",
    :suite "css-values",
    :expect "pass"}
