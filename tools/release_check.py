@@ -55,6 +55,8 @@ def main():
     law('push verification opt-in',"vars.NOME_VERIFY_ON_PUSH == 'true'" in (workflows/'verify.yml').read_text())
     law('draft has no push trigger','\n  push:' not in (workflows/'draft.yml').read_text())
     subprocess.run(['bb','ci','coverage'],cwd=ROOT,check=True)
+    plan=json.loads(subprocess.check_output(['bb','ci','plan'],cwd=ROOT))
+    law('docs plan forwards --check', [row['args'] for row in plan['include'] if row['gate']=='docs']==['--check'])
     subprocess.run(['bb','version','--self-test'],cwd=ROOT,check=True)
     subprocess.run(['bb','publish','--self-test'],cwd=ROOT,check=True)
     subprocess.run(['bb','release-verify','--self-test'],cwd=ROOT,check=True)

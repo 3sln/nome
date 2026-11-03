@@ -190,19 +190,21 @@ C='''#include "nome.h"
 int main(){FILE*f=fopen("invoice.html","rb");fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);char*s=calloc(n+1,1);fread(s,1,n,f);fclose(f);nome_config*c=nome_config_new();nome_engine*e=nome_engine_new(c);nome_medium m=nome_medium_new(50816,71872,71872,0,0);int32_t len=0;const uint8_t*p=nome_render(e,s,n,m,&len);if(!p||len<5)return 1;f=fopen("out.pdf","wb");fwrite(p,1,len,f);fclose(f);nome_bytes_free(p,len);free(s);return strcmp(nome_version(),"VERSION")!=0;}
 '''
 
-def consume(host, files, dist):
+def consume(host, files, dist, snippets=None, example='invoice'):
     v=version()
+    def code(name, fallback):
+        return (snippets/name).read_text() if snippets else fallback
     with tempfile.TemporaryDirectory(prefix='nome-consumer-') as tmp:
-        app=Path(tmp);put(ROOT/'examples/invoice/index.html',app/'invoice.html')
+        app=Path(tmp);put(ROOT/f'examples/{example}/index.html',app/'invoice.html')
         if host=='rust':
             crate=unpack(files[0],app/'crate')
             text(app/'Cargo.toml',f'[package]\nname="consumer"\nversion="0.0.0"\nedition="2021"\n[dependencies]\nnome={{path={json.dumps(str(crate))}}}\n')
-            text(app/'src/main.rs',RUST);run('cargo','run','--release','--offline','--quiet',cwd=app)
+            text(app/'src/main.rs',code('rust.rs',RUST));run('cargo','run','--release','--offline','--quiet',cwd=app)
         elif host=='go':
             proxy=app/'proxy'/MODULE/'@v';proxy.mkdir(parents=True)
             put(files[0],proxy/f'v{v}.zip');put(ROOT/'release/pkg/go/go.mod',proxy/f'v{v}.mod')
             text(proxy/f'v{v}.info',json.dumps({'Version':'v'+v,'Time':'2026-01-01T00:00:00Z'}));text(proxy/'list','v'+v+'\n')
-            text(app/'go.mod','module consumer\n\ngo 1.21\n');text(app/'main.go',GO)
+            text(app/'go.mod','module consumer\n\ngo 1.21\n');text(app/'main.go',code('go.go',GO))
             env={'GOPROXY':(app/'proxy').as_uri(),'GOSUMDB':'off','GOMODCACHE':str(app/'modcache')}
             run('go','get',MODULE+'@v'+v,cwd=app,env=env);run('go','run','.',cwd=app,env=env)
         elif host=='java':
@@ -210,26 +212,26 @@ def consume(host, files, dist):
             artifact=dist/f'java/maven/com/3sln/nome/{v}/nome-{v}.jar'
             run(MAVEN,'--batch-mode','--no-transfer-progress','install:install-file',f'-Dfile={artifact}',f'-DpomFile={artifact.with_suffix(".pom")}',f'-Dmaven.repo.local={app}/m2',cwd=app)
             text(app/'pom.xml',f'<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>consumer</groupId><artifactId>consumer</artifactId><version>1</version><dependencies><dependency><groupId>com.3sln</groupId><artifactId>nome</artifactId><version>{v}</version></dependency></dependencies><properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties><build><plugins><plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin></plugins></build></project>')
-            text(app/'src/main/java/Consumer.java',JAVA);run(MAVEN,'--batch-mode','--no-transfer-progress',f'-Dmaven.repo.local={app}/m2','verify',cwd=app)
+            text(app/'src/main/java/Consumer.java',code('Consumer.java',JAVA));run(MAVEN,'--batch-mode','--no-transfer-progress',f'-Dmaven.repo.local={app}/m2','verify',cwd=app)
             run(JDK/'bin/java','-cp',str(app/'target/classes')+os.pathsep+str(artifact),'Consumer',cwd=app)
         elif host=='csharp':
             run('dotnet','new','console','--no-restore',cwd=app)
-            text(app/'Program.cs',CS);text(app/'NuGet.Config',f'<configuration><packageSources><clear/><add key="local" value="{dist}/csharp"/></packageSources></configuration>')
+            text(app/'Program.cs',code('Program.cs',CS));text(app/'NuGet.Config',f'<configuration><packageSources><clear/><add key="local" value="{dist}/csharp"/></packageSources></configuration>')
             run('dotnet','add','package','Nome','--version',v,cwd=app,env={'NUGET_PACKAGES':str(app/'packages')})
             run('dotnet','run','-c','Release','--no-restore',cwd=app,env={'NUGET_PACKAGES':str(app/'packages')})
         elif host in ['js','fonts']:
             text(app/'package.json','{"name":"consumer","version":"0.0.0","type":"module","private":true}')
             run('npm','install','--offline','--ignore-scripts',dist/f'fonts/3sln-nome-fonts-{v}.tgz',dist/f'js/3sln-nome-{v}.tgz',cwd=app)
-            text(app/'consumer.mjs',JS);run('node','consumer.mjs',cwd=app)
+            text(app/'consumer.mjs',code('js.mjs',JS));run('node','consumer.mjs',cwd=app)
         elif host in ['c','pod','cli']:
             tree=unpack(files[0],app/'artifact')
             if host=='c':
-                text(app/'consumer.c',C.replace('VERSION',v))
+                text(app/'consumer.c',code('c.c',C).replace('VERSION',v))
                 flags=['-ldl','-lpthread','-lm'] if os.uname().sysname=='Linux' else []
                 run('cc','-std=c11','-Werror','-I',tree,app/'consumer.c',tree/'libnome.a',*flags,'-o',app/'consumer',cwd=app)
                 run(app/'consumer',cwd=app)
                 # Independently compile and execute the C++ header from the archive.
-                text(app/'consumer.cpp','#include "nome.hpp"\n#include <fstream>\n#include <iterator>\nint main(){std::ifstream f("invoice.html");std::string s((std::istreambuf_iterator<char>(f)),{});nome::Config c;nome::Engine e(c);auto p=e.render(s,nome::Medium(50816,71872,71872));std::ofstream o("out-cpp.pdf",std::ios::binary);o.write((char*)p.data(),p.size());}\n')
+                text(app/'consumer.cpp',code('cpp.cpp','#include "nome.hpp"\n#include <fstream>\n#include <iterator>\nint main(){std::ifstream f("invoice.html");std::string s((std::istreambuf_iterator<char>(f)),{});nome::Config c;nome::Engine e(c);auto p=e.render(s,nome::Medium(50816,71872,71872));std::ofstream o("out-cpp.pdf",std::ios::binary);o.write((char*)p.data(),p.size());}\n'))
                 run('c++','-std=c++17','-Werror','-I',tree,app/'consumer.cpp',tree/'libnome.a',*flags,'-o',app/'consumer-cpp',cwd=app);run(app/'consumer-cpp',cwd=app)
                 assert (app/'out.pdf').read_bytes()==(app/'out-cpp.pdf').read_bytes(),'C++ bytes'
             elif host=='pod':
@@ -238,16 +240,24 @@ def consume(host, files, dist):
 (assert (= "{v}" (:version (n/capabilities))))
 (let [e (n/engine (n/config)) m (n/medium 50816 71872 71872 0 0) h (n/render e (slurp "invoice.html") m)]
  (with-open [o (java.io.FileOutputStream. "out.pdf")] (.write o (byte-array (map #(unchecked-byte (Integer/parseInt (apply str %) 16)) (partition 2 h))))))
-''');run('bb',app/'consumer.clj',cwd=app)
+''')
+                if snippets:
+                    text(app/'consumer.clj',code('pod.clj',''))
+                run('bb',app/'consumer.clj',cwd=app,env={'NOME_POD':str(tree/'nome-pod')})
             else:
-                run(tree/'nome','invoice.html','-o','out.pdf',cwd=app)
+                if snippets:
+                    text(app/'consumer.sh',code('cli.sh',''))
+                    run('sh',app/'consumer.sh',cwd=app,env={'PATH':str(tree)+os.pathsep+ENV['PATH']})
+                else: run(tree/'nome','invoice.html','-o','out.pdf',cwd=app)
                 assert run(tree/'nome','--version',cwd=app,capture=True).strip()=='nome '+v
                 cli_checks(tree/'nome',app)
 
         data=(app/'out.pdf').read_bytes();assert data.startswith(b'%PDF-'),'consumer did not render PDF'
         run('qpdf','--check',app/'out.pdf')
         extracted=re.sub(r'\s+','',subprocess.check_output(['pdftotext',str(app/'out.pdf'),'-'],text=True))
-        assert all(word in extracted for word in ['Invoice1042','Documentengineering','$1,200.00']),'invoice content missing'
+        words={'invoice':['Invoice1042','Documentengineering','$1,200.00'],
+               'report':['Quarterlyreport','Revenue','$18,400','Nextsteps']}[example]
+        assert all(word in extracted for word in words),f'{example} content missing'
         return data
 
 def cli_checks(binary,app):

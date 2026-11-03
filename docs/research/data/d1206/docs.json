@@ -1,0 +1,62 @@
+{
+  "examples": {
+    "invoice": {
+      "source_sha256": "5d5f19efc59710a8a31713bbf707207fcbcd5c0f569d1078376c50e003a1623b",
+      "hosts": {
+        "go": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2",
+        "rust": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2",
+        "java": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2",
+        "csharp": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2"
+      },
+      "pages": 1
+    },
+    "report": {
+      "source_sha256": "3da50798320888671aa7431266b6bba68c70b9b87c9e742988717eab0c519784",
+      "hosts": {
+        "go": "2234c898da352dff025f86a784ba86b42c182bbb2ebe7ded53ed429691162234",
+        "rust": "2234c898da352dff025f86a784ba86b42c182bbb2ebe7ded53ed429691162234",
+        "java": "2234c898da352dff025f86a784ba86b42c182bbb2ebe7ded53ed429691162234",
+        "csharp": "2234c898da352dff025f86a784ba86b42c182bbb2ebe7ded53ed429691162234"
+      },
+      "pages": 2
+    }
+  },
+  "packaged_snippets": {
+    "rust": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2",
+    "go": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2",
+    "java": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2",
+    "csharp": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2",
+    "js": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2",
+    "c": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2",
+    "cpp": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2",
+    "pod": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2",
+    "cli": "66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2"
+  },
+  "snippet_sources": {
+    "Consumer.java": "f07e4df9f220652b864bfcf0764f48c61d2f7f48ffc7dd47cc5e967de82b9138",
+    "Program.cs": "c5800bd53eb0b5e5a6d9bfa6b8a44a2586bcfcadb9fe90802d17680da3f69df7",
+    "c.c": "74b79f7753943dffbda70e6b52d4e77d579ae9c0a76ef3e984e348ca22f699a9",
+    "cli.sh": "f69a9067acc27fb94f3604f82d6fd78f32ebf8cbb221438fab19a745031699aa",
+    "cpp.cpp": "6ef3580eaa82f9fda3a180ff446f26d664e2e5d3c676bb9535fabb3dc14e4ea2",
+    "go.go": "64b97dc4c6ddfa451ee2db37ce21dfd5b3e8a1446925ed8b3c6e00497cfcf462",
+    "js.mjs": "185c4c4f596721ab1795dd1d38f2539118df08a39376a24b39cfe58d8eb60279",
+    "pod.clj": "ee73583dcbe8d345125b290d38ca2887a8bcc5ff248367278d4128b325175874",
+    "rust.rs": "17961e68fded141461aad0e20351d4907b8f023adca0044cbc5e6f3657bb7cfb"
+  },
+  "artifacts": {
+    "rust/nome-0.1.0.crate": "a2c3d5028aa271f70b12111f82c80527f9b26ae9060ab7d93f90935a39dfdf8c",
+    "go/nome-go-v0.1.0.zip": "d7608dcf41e9e19a49744d1eef585d4c66457dcc82a573c6cc4e11afed68f095",
+    "java/nome-0.1.0-bundle.zip": "57e564eeece7b60dffe477a340a86db7616ec664a1d885747f1855b8d424a3b2",
+    "java/maven/com/3sln/nome/0.1.0/nome-0.1.0.jar": "acaf870eedae9d647982200917898ada2f7a1fc14d5b4590c31b70a15bd6e114",
+    "java/maven/com/3sln/nome/0.1.0/nome-0.1.0-sources.jar": "aa7db279719f0ebf1a84870f3358f499d15f8e4e48c356798c6b56ceb19af32c",
+    "java/maven/com/3sln/nome/0.1.0/nome-0.1.0-javadoc.jar": "df93466be1f2723bdd11e8995571caeb866351179efc5ff46f49fb2b8c74824a",
+    "java/maven/com/3sln/nome/0.1.0/nome-0.1.0.pom": "af192747798f85509c898515dc4a8be86f98215200bc2a37005f6ad36ce3334f",
+    "csharp/Nome.0.1.0.nupkg": "6f4cb81e0ae5d5969dd50d7017511596e761058ae619ea06b4cfb1d120dbba5b",
+    "csharp/Nome.0.1.0.snupkg": "e23b78d9319c4c2d605749f7f576a2173e6f9db90ad126ed6f260f49022fbcf7",
+    "fonts/3sln-nome-fonts-0.1.0.tgz": "8b61e798e992b86917026c8937f9d9779a8c6e963be8429fc826e9ae5b0a73cf",
+    "js/3sln-nome-0.1.0.tgz": "8a53be9e148599bde17b3f495ac705dcf137e9113d601ba242be44cac9d5d1ae",
+    "c/nome-c-0.1.0-aarch64-apple-darwin.tar.gz": "866157a588e6239384e58b8ee7d0f4ccfd229008612c8fc39339fb6bf4b62b31",
+    "pod/nome-pod-0.1.0-aarch64-apple-darwin.tar.gz": "6089d9d01638344128943b37e567303cdd947f3332a61643bba06f85922d784a",
+    "cli/nome-cli-0.1.0-aarch64-apple-darwin.tar.gz": "4e62a056f285fc3f98337a01754b6ec3cab69b698480dc0f505c7d359ef18e36"
+  }
+}

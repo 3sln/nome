@@ -1,0 +1,718 @@
+[
+  {
+    "gate": "emit-final",
+    "command": [
+      "bb",
+      "emit"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 0.41,
+    "log_sha256": "9f56da972556f0a71b9c61bddaca24a5c5baa88e32c34b25ad91bb6eb60992f3"
+  },
+  {
+    "gate": "unit-final",
+    "command": [
+      "bb",
+      "unit"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 31.4,
+    "log_sha256": "ff6762208b07499ff6102ce6f5e2b959655ba610f27cc293ff36fd2c7f5298e9"
+  },
+  {
+    "gate": "docs-generate-final",
+    "command": [
+      "bb",
+      "docs"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 6.01,
+    "log_sha256": "c5320fc6d14dc0617aab3fd7ac2ed0c706d5b56582dea820081879f755019c22"
+  },
+  {
+    "gate": "engine-final",
+    "command": [
+      "bb",
+      "engine"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 115.58,
+    "log_sha256": "78c2a7c388b406396209a04850454c2e82af0c6535707df73f618c4fa2107898"
+  },
+  {
+    "gate": "limits",
+    "command": [
+      "bb",
+      "limits"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 76.49,
+    "log_sha256": "51fb743146fa905281bedfc6a34ca7f63f8f73fdca4aad062a0031d8315f930e"
+  },
+  {
+    "gate": "identity",
+    "command": [
+      "bb",
+      "identity"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 50.72,
+    "log_sha256": "51b3e20844a4e621e67fd433bbddad4a57a9e6d24f304e1f21a75ebc9992a6ef"
+  },
+  {
+    "gate": "driver",
+    "command": [
+      "bb",
+      "driver"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 62.51,
+    "log_sha256": "0373419867758b8c450094b59e2d9d4d4a983268ebfe4f9b661d95b85a96078b"
+  },
+  {
+    "gate": "check",
+    "command": [
+      "bb",
+      "check"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 16.69,
+    "log_sha256": "683d02520ad5de1f6c47ab2b55366c76711e16ab05a027fd635f9dee73969757"
+  },
+  {
+    "gate": "harnesses",
+    "command": [
+      "bb",
+      "harnesses"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 27.54,
+    "log_sha256": "5742d4aa59c5c505e1d6bea7c773b5c57d342807476d847cda97c426212d30e5"
+  },
+  {
+    "gate": "acceptance-check",
+    "command": [
+      "bb",
+      "acceptance-check"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 62.04,
+    "log_sha256": "ba262ec41ff8b2a3dd9d0d9c90defc3ceec5decfa500ed85d00cc13a22d79324"
+  },
+  {
+    "gate": "acceptance-verify",
+    "command": [
+      "bb",
+      "acceptance",
+      "--verify"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 28.56,
+    "log_sha256": "80790312520667c0ee5d3ba8f5f100400156393ae00d93319720265e1e27681b"
+  },
+  {
+    "gate": "fonts",
+    "command": [
+      "bb",
+      "fonts"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 8.42,
+    "log_sha256": "387c22853dcf40daaa8d8ea07e1aa9c7c9119117983af9bfc6c34b1b1592cdfd"
+  },
+  {
+    "gate": "fuzz-replay",
+    "command": [
+      "bb",
+      "fuzz-replay"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 416.89,
+    "log_sha256": "2033364228df7f5a496ade878142c81a765afd97269ef27a1c5ce297d788da7b"
+  },
+  {
+    "gate": "capi",
+    "command": [
+      "bb",
+      "capi"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 43.15,
+    "log_sha256": "40d66d4df26f984391e93fcba92c79fd1244c855c67392efa1229f0edc76fd28"
+  },
+  {
+    "gate": "wasm",
+    "command": [
+      "bb",
+      "wasm"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 50.63,
+    "log_sha256": "4b162f0f427c5dd40ee010f739b1694a8fae106c664813307fcb0448511a5057"
+  },
+  {
+    "gate": "pod",
+    "command": [
+      "bb",
+      "pod"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 37.96,
+    "log_sha256": "26b940249ec2b4d80636d769e27eaab50fe36d467e29f3e6a9c9fcb59f7b6fe2"
+  },
+  {
+    "gate": "embedders",
+    "command": [
+      "bb",
+      "embedders"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 85.12,
+    "log_sha256": "2bdb87ce83555e9e32c3f4e57170ef4f7f0c93eb3b5c835d3f4cfee070900565"
+  },
+  {
+    "gate": "package-check",
+    "command": [
+      "bb",
+      "package-check"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 135.77,
+    "log_sha256": "dc258ddac63ea00cc062a5489b500d58c8984f3e1695d0c7c6fc15542def8857"
+  },
+  {
+    "gate": "docs-check-final",
+    "command": [
+      "bb",
+      "docs",
+      "--check",
+      "--output",
+      "docs/research/data/d1206/docs.json"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 135.74,
+    "log_sha256": "bd46cfdd5edc33120f85f1f388f2e8e31ebe8a4c39656bbe20a28e36afa92349"
+  },
+  {
+    "gate": "release-check",
+    "command": [
+      "bb",
+      "release-check"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 5.7,
+    "log_sha256": "d7565e247d6826df6c19801e99e39ca2c48c844a35a8fe95abef089efc98d427"
+  },
+  {
+    "gate": "research-index",
+    "command": [
+      "bb",
+      "research-index"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 0.11,
+    "log_sha256": "ff0eb5fd57b254ec8f0301c07a48cccc5edda050522eaf7287fc2946d33006ee"
+  },
+  {
+    "gate": "ci-coverage",
+    "command": [
+      "bb",
+      "ci",
+      "coverage"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 0.05,
+    "log_sha256": "1eea68c7c0ea6d317ee28ab95cf103f13831305535e97a96549ffd113e2884e6"
+  },
+  {
+    "gate": "api-diff",
+    "command": [
+      "bb",
+      "api-diff"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 0.11,
+    "log_sha256": "35307e50374f08e227ebf5be33f006e828b240b4a7a4f57a50908a4eed95abb9"
+  },
+  {
+    "gate": "reftest",
+    "command": [
+      "bb",
+      "reftest",
+      "--output",
+      "docs/research/data/d1206/reftest.json"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 19.36,
+    "log_sha256": "bbfc2cea7a965c5a28ba750707b8b5c00364fcfc45d206f644a87fe5e092d4a0"
+  },
+  {
+    "gate": "wpt",
+    "command": [
+      "bb",
+      "wpt",
+      "--output",
+      "docs/research/data/d1206/wpt.json"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 31.92,
+    "log_sha256": "02cd45da08030c5a37354d400ee4dbdcf13c02a2ff51a8e76f528cd855e2da87"
+  },
+  {
+    "gate": "repeat",
+    "command": [
+      "bb",
+      "repeat"
+    ],
+    "cap_seconds": 1800,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 1070.73,
+    "log_sha256": "cd054e993131103b737cbda653dfed5ac6f2f6ddc4327148471f59db464282c9"
+  },
+  {
+    "gate": "packaged-report",
+    "command": [
+      "python3",
+      "-c",
+      "from pathlib import Path\nimport sys,json,hashlib\nsys.path.insert(0,\"tools\")\nimport package as pkg\nroot=Path.cwd();dist=root/\"dist\";manifest=json.loads((dist/\"artifacts.json\").read_text())\nexpected=(root/\"examples/report/output.pdf\").read_bytes();hashes={}\nfor host in [\"rust\",\"go\",\"java\",\"csharp\",\"js\",\"c\",\"pod\",\"cli\"]:\n data=pkg.consume(host,[dist/f for f in manifest[host]],dist,snippets=root/\"docs/snippets\",example=\"report\")\n assert data==expected,(host,\"packaged report differs\")\n hashes[host]=hashlib.sha256(data).hexdigest()\n if host==\"c\": hashes[\"cpp\"]=hashes[host]\n(root/\"docs/research/data/d1206/report-packages.json\").write_text(json.dumps(hashes,indent=2)+\"\\n\")\nprint(\"ok nine packaged quickstarts also render the two-page report byte-identically\",hashes)\n"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 45.17,
+    "log_sha256": "1da820db16c1e580f52f64533c41776faca8f27238aa93f5ba5e262fbc88082b"
+  },
+  {
+    "gate": "inventory-driver",
+    "command": [
+      "bb",
+      "driver",
+      "build"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 0.76,
+    "log_sha256": "102268f75317af56e8165e0b3c4bcd2705a85ed9e933853a1683b3a75ffdc65e"
+  },
+  {
+    "gate": "inventory-0",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1206/inventory-0.json",
+      "--baseline",
+      "342061dd52a48e8ad65a8c92fc62559a98c95f54",
+      "--cohort",
+      "0",
+      "--reuse-from",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/d1206/baseline",
+      "--reuse-arm",
+      "after",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 1,
+    "contains_FAIL": false,
+    "seconds": 268.35,
+    "log_sha256": "5bbc5f94fc38d84fabb8051993d925bfaf071d15cdcb61d31738c775ed25f0ad",
+    "diagnostic": true,
+    "reason": "Wrong transport for newly vendored WPT: raw UTF-8 BOM differs at C# file I/O. Compare old inventory and canonical WPT/reftest receipt hashes separately, retaining every intended case and bound."
+  },
+  {
+    "gate": "bom-transport",
+    "command": [
+      "python3",
+      "-c",
+      "from pathlib import Path\nimport hashlib,json,subprocess,tempfile\nroot=Path.cwd();drivers=Path(\".cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763\")\nsource=root/\"test/wpt/css/css-lists/counter-002.html\"\nassert source.read_bytes().startswith(bytes([239,187,191]))\nrows={}\nwith tempfile.TemporaryDirectory(prefix=\"nome-d1206-bom-\") as tmp:\n normalized=Path(tmp)/\"counter.html\";normalized.write_text(source.read_text(encoding=\"utf-8-sig\"))\n for label,path in [(\"raw-upstream\",source),(\"utf8-sig-transport\",normalized)]:\n  hashes={}\n  for host in [\"go\",\"rust\",\"java\",\"csharp\"]:\n   binary=drivers/(\"render-java\" if host==\"java\" else \"driver-\"+host)\n   cells=subprocess.check_output([str(binary),\"--stage=render\",\"--base=https://example.org/d/\",\"--root=\"+str(root/\"test\"),str(path)],timeout=180).split()\n   data=bytes(map(int,cells[1:]));assert len(data)==int(cells[0]);hashes[host]=hashlib.sha256(data).hexdigest()\n  rows[label]=hashes\n assert len(set(rows[\"raw-upstream\"].values()))==2,rows\n assert len(set(rows[\"utf8-sig-transport\"].values()))==1,rows\n assert rows[\"utf8-sig-transport\"][\"go\"]==rows[\"raw-upstream\"][\"csharp\"],rows\n(root/\"docs/research/data/d1206/bom-transport.json\").write_text(json.dumps(rows,indent=2)+\"\\n\")\nprint(\"ok discrepancy is raw BOM transport: all four hosts agree when the existing WPT utf-8-sig transport is used\",rows)\n"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 1.38,
+    "log_sha256": "68d202d8220cacb9fe590ead6ce117f1f2a31fbc7e76326c6350d5aee9dc3287"
+  },
+  {
+    "gate": "inventory-driver",
+    "command": [
+      "bb",
+      "driver",
+      "build"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 1.02,
+    "log_sha256": "102268f75317af56e8165e0b3c4bcd2705a85ed9e933853a1683b3a75ffdc65e"
+  },
+  {
+    "gate": "inventory-final-0",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1206/inventory-final-0.json",
+      "--baseline",
+      "2a688e7cd0724621e50abd024f7abd12751d9fcc",
+      "--cohort",
+      "0",
+      "--reuse-from",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/d1206/baseline",
+      "--reuse-arm",
+      "after",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 384.89,
+    "log_sha256": "6625ef890453061e8cf966160819b974d5705b1a5be13fd93fb463d486fdd7cc"
+  },
+  {
+    "gate": "inventory-final-1",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1206/inventory-final-1.json",
+      "--baseline",
+      "2a688e7cd0724621e50abd024f7abd12751d9fcc",
+      "--cohort",
+      "1",
+      "--reuse-from",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/d1206/baseline",
+      "--reuse-arm",
+      "after",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 479.26,
+    "log_sha256": "6625ef890453061e8cf966160819b974d5705b1a5be13fd93fb463d486fdd7cc"
+  },
+  {
+    "gate": "inventory-final-2",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1206/inventory-final-2.json",
+      "--baseline",
+      "2a688e7cd0724621e50abd024f7abd12751d9fcc",
+      "--cohort",
+      "2",
+      "--reuse-from",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/d1206/baseline",
+      "--reuse-arm",
+      "after",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 309.92,
+    "log_sha256": "abfcf616cd4ec95af633827716afb2c80a6fc6f6aa12c41537d5a196f311ae7c"
+  },
+  {
+    "gate": "inventory-final-3",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1206/inventory-final-3.json",
+      "--baseline",
+      "2a688e7cd0724621e50abd024f7abd12751d9fcc",
+      "--cohort",
+      "3",
+      "--reuse-from",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/d1206/baseline",
+      "--reuse-arm",
+      "after",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 1,
+    "contains_FAIL": false,
+    "seconds": 548.36,
+    "log_sha256": "a6c0e707adf5f22dc2ca08540b9b26b3e6dbcdad17bca97b22578a9829e9df99",
+    "diagnostic": true,
+    "reason": "Preserved 180-second recorder transport timeout on the large unchanged specification; four isolated host jobs complete under the brief 900-second foreground cap with the exact D1205 bytes. No renderer limit/reference/raster bound changes."
+  },
+  {
+    "gate": "large-java",
+    "command": [
+      "python3",
+      ".cache/d1206/large-job.py",
+      "java"
+    ],
+    "cap_seconds": 900,
+    "exit": 1,
+    "contains_FAIL": false,
+    "seconds": 180.11,
+    "log_sha256": "3cb61f7a294d4e7381bd41605a6c0f73b793b66204eacdd6e243728199ef2343",
+    "diagnostic": true,
+    "reason": "Preserved 180-second recorder transport timeout on the large unchanged specification; four isolated host jobs complete under the brief 900-second foreground cap with the exact D1205 bytes. No renderer limit/reference/raster bound changes."
+  },
+  {
+    "gate": "large-java-1g",
+    "command": [
+      "python3",
+      ".cache/d1206/large-job.py",
+      "java",
+      "bounded"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 139.34,
+    "log_sha256": "864fb4a5686df8fff4d6a4dc6cf9cb9d490e00c29ceaf5b225a961ea84832c14"
+  },
+  {
+    "gate": "large-go",
+    "command": [
+      "python3",
+      ".cache/d1206/large-job.py",
+      "go"
+    ],
+    "cap_seconds": 900,
+    "exit": 1,
+    "contains_FAIL": false,
+    "seconds": 180.11,
+    "log_sha256": "c09b4826b60572b9933ef199bfcf8aea7b6aecec313a8bcd1eef040a44f8ab4e",
+    "diagnostic": true,
+    "reason": "Preserved 180-second recorder transport timeout on the large unchanged specification; four isolated host jobs complete under the brief 900-second foreground cap with the exact D1205 bytes. No renderer limit/reference/raster bound changes."
+  },
+  {
+    "gate": "large-go-single-cpu",
+    "command": [
+      "python3",
+      ".cache/d1206/large-job.py",
+      "go",
+      "bounded"
+    ],
+    "cap_seconds": 900,
+    "exit": 1,
+    "contains_FAIL": false,
+    "seconds": 180.12,
+    "log_sha256": "9f42a08b353da94a0320903689904caf43dc9b47d6484f8a86e398e281536a43",
+    "diagnostic": true,
+    "reason": "Preserved 180-second recorder transport timeout on the large unchanged specification; four isolated host jobs complete under the brief 900-second foreground cap with the exact D1205 bytes. No renderer limit/reference/raster bound changes."
+  },
+  {
+    "gate": "large-go-brief-cap",
+    "command": [
+      "python3",
+      ".cache/d1206/large-job.py",
+      "go",
+      "brief-cap"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 240.05,
+    "log_sha256": "44d0b4be08d5e50e5c40127a66bb497954306b471c2822f1a03dbc67da2dbdc9"
+  },
+  {
+    "gate": "large-rust-brief-cap",
+    "command": [
+      "python3",
+      ".cache/d1206/large-job.py",
+      "rust",
+      "brief-cap"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 161.17,
+    "log_sha256": "9cb41197ecf58f2f9a4ed7e357dd07e6b90e7bac09cc3269c734fc9493d8d08b"
+  },
+  {
+    "gate": "large-csharp-brief-cap",
+    "command": [
+      "python3",
+      ".cache/d1206/large-job.py",
+      "csharp",
+      "brief-cap"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 206.96,
+    "log_sha256": "e7eef5ae0519b4cd0d85ea6a3fc856ff0c07ab90471ca73bb35ff4833097ba8e"
+  },
+  {
+    "gate": "inventory-driver-resume",
+    "command": [
+      "bb",
+      "driver",
+      "build"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 8.19,
+    "log_sha256": "102268f75317af56e8165e0b3c4bcd2705a85ed9e933853a1683b3a75ffdc65e"
+  },
+  {
+    "gate": "inventory-final-3-resume",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1206/inventory-final-3.json",
+      "--baseline",
+      "2a688e7cd0724621e50abd024f7abd12751d9fcc",
+      "--cohort",
+      "3",
+      "--reuse-from",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/d1206/baseline",
+      "--reuse-arm",
+      "after",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 531.18,
+    "log_sha256": "192c6e46aabe1537078ec8d08bb53889463cef4e013cb981e15031edc0957aa8"
+  },
+  {
+    "gate": "conformance-byte-identity",
+    "command": [
+      "python3",
+      "-c",
+      "from pathlib import Path\nimport json,hashlib\nroot=Path.cwd();out={}\nfor kind in [\"reftest\",\"wpt\"]:\n before_path=root/f\"docs/research/data/d1205/{kind}.json\"\n after_path=root/f\"docs/research/data/d1206/{kind}.json\"\n before=json.loads(before_path.read_text());after=json.loads(after_path.read_text())\n assert before==after,(kind,\"canonical conformance outcomes, pixels or PDF hashes changed\")\n documents={};skips=[]\n for row in after[\"results\"]:\n  if \"pdf_sha256\" not in row:\n   skips.append(row[\"test\"]);continue\n  documents[row[\"test\"]]=row[\"pdf_sha256\"]\n  for match in row[\"matches\"]:\n   name=match[\"reference\"];hashes=match[\"pdf_sha256\"]\n   assert name not in documents or documents[name]==hashes\n   documents[name]=hashes\n for name,hashes in documents.items():\n  assert set(hashes)=={\"go\",\"rust\",\"java\",\"csharp\"} and len(set(hashes.values()))==1,(kind,name,hashes)\n out[kind]={\"documents\":len(documents),\"host_pdf_comparisons\":4*len(documents),\"skipped_cases\":skips,\n  \"before_receipt_sha256\":hashlib.sha256(before_path.read_bytes()).hexdigest(),\n  \"after_receipt_sha256\":hashlib.sha256(after_path.read_bytes()).hexdigest(),\"complete_receipt_unchanged\":True}\n(root/\"docs/research/data/d1206/conformance-byte-identity.json\").write_text(json.dumps(out,indent=2)+\"\\n\")\nprint(\"ok every canonical test/reference PDF, pixel metric, outcome, pin and skip is identical to D1205\",out)\n"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 0.05,
+    "log_sha256": "c8c888de7aff7183514e79c0ad962d4d54015aa652af12ef9d972a26a89fbab1"
+  },
+  {
+    "gate": "docs-lint-final",
+    "command": [
+      "bb",
+      "docs",
+      "--lint"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 5.01,
+    "log_sha256": "cd300ca3fcd7306e91016121845339b5f36f104d79c41a07a15233e77081ef00"
+  },
+  {
+    "gate": "harnesses-final",
+    "command": [
+      "bb",
+      "harnesses"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 52.24,
+    "log_sha256": "5742d4aa59c5c505e1d6bea7c773b5c57d342807476d847cda97c426212d30e5"
+  },
+  {
+    "gate": "research-index-final",
+    "command": [
+      "bb",
+      "research-index"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 0.11,
+    "log_sha256": "ff0eb5fd57b254ec8f0301c07a48cccc5edda050522eaf7287fc2946d33006ee"
+  },
+  {
+    "gate": "release-check-final",
+    "command": [
+      "bb",
+      "release-check"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 1.37,
+    "log_sha256": "d7565e247d6826df6c19801e99e39ca2c48c844a35a8fe95abef089efc98d427"
+  }
+]

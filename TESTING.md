@@ -258,3 +258,17 @@ Stated so it is not mistaken for coverage.
   function per bet. It can say that going through kin is not inherently
   expensive; it cannot say that every generated function is fast, and nothing
   here does.
+
+## 8. Adopter documentation (D1206)
+
+`bb docs` regenerates CSS property/keyword tables from kin and curated
+`docs/support.edn` statuses, the existing limits table, and both example PDFs.
+`bb docs --check` is the CI gate: no tracked writes, every non-research docs
+fence and root README fence classified, verified fences identical to sources
+in `docs/snippets/`, local links checked, example PDFs byte-identical in all four
+hosts with qpdf/page/text checks, and all nine SDK/CLI snippets compiled or
+executed against fresh `bb package` artifacts in clean consumers. Maintainer
+commands/illustrative CSS explicitly say unverified; historical research is
+outside this adopter contract. `bb docs --lint` checks text/tables only.
+See [the snippet contract](docs/snippets/README.md). Run sequentially under
+`kin/scripts/cap 900`; `bb repeat` needs `kin/scripts/cap 1800` (D1204).

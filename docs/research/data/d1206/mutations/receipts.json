@@ -1,0 +1,113 @@
+[
+  {
+    "name": "missing-property-row",
+    "command": [
+      "bb",
+      "docs",
+      "--lint"
+    ],
+    "exit": 1,
+    "assertion": "stale CSS support",
+    "seconds": 4.04,
+    "restored_sha256": {
+      "docs/css-support.md": "4d221c4c9b7835ac08bfb5ab5a7786cba072b65eedf99c725d5bb9e0504f4ddd"
+    }
+  },
+  {
+    "name": "displayed-source-drift",
+    "command": [
+      "bb",
+      "docs",
+      "--lint"
+    ],
+    "exit": 1,
+    "assertion": "snippet differs",
+    "seconds": 4.05,
+    "restored_sha256": {
+      "docs/snippets/rust.rs": "17961e68fded141461aad0e20351d4907b8f023adca0044cbc5e6f3657bb7cfb"
+    }
+  },
+  {
+    "name": "unclassified-fence",
+    "command": [
+      "bb",
+      "docs",
+      "--lint"
+    ],
+    "exit": 1,
+    "assertion": "unclassified code block",
+    "seconds": 4.04,
+    "restored_sha256": {
+      "docs/guide/go.md": "c8b431be9000b410a18a8db35aa1b18c0e309c52bda338fa4f81e44c4202b33d"
+    }
+  },
+  {
+    "name": "stale-example-pdf",
+    "command": [
+      "bb",
+      "docs",
+      "--check"
+    ],
+    "exit": 1,
+    "assertion": "stale example PDF",
+    "seconds": 7.07,
+    "restored_sha256": {
+      "examples/report/output.pdf": "2234c898da352dff025f86a784ba86b42c182bbb2ebe7ded53ed429691162234"
+    }
+  },
+  {
+    "name": "compiled-wrong-invoice",
+    "command": [
+      "python3",
+      "-c",
+      "import sys; sys.path.insert(0,\"tools\"); import docs; docs.packaged_snippets((\"rust\",))"
+    ],
+    "exit": 1,
+    "assertion": "invoice content missing",
+    "seconds": 19.23,
+    "restored_sha256": {
+      "docs/snippets/rust.rs": "17961e68fded141461aad0e20351d4907b8f023adca0044cbc5e6f3657bb7cfb"
+    }
+  },
+  {
+    "name": "ci-without-check",
+    "command": [
+      "bb",
+      "ci",
+      "coverage"
+    ],
+    "exit": 1,
+    "assertion": "docs gate must run --check",
+    "seconds": 1.01,
+    "restored_sha256": {
+      "ci/gate-map.edn": "e044dd5ccc37df8a80e83e91f5cb6dcb4790fb00a6f87495f31aceee17f5361f"
+    }
+  },
+  {
+    "name": "generator-drops-last-property",
+    "command": [
+      "bb",
+      "docs",
+      "--lint"
+    ],
+    "exit": 1,
+    "assertion": "stale CSS support",
+    "seconds": 5.04,
+    "restored_sha256": {
+      "tools/docs.py": "c98db0f2024866b69e8469e6d031fe35a6b4f1493553f2dbc010cf1937980741"
+    }
+  },
+  {
+    "name": "ci-plan-drops-arguments",
+    "command": [
+      "bb",
+      "release-check"
+    ],
+    "exit": 1,
+    "assertion": "docs plan forwards --check",
+    "seconds": 1.02,
+    "restored_sha256": {
+      "tools/ci.clj": "a1f34ee2581f1c888416b5f01007a6b16f9c3d133da68e1993c104e9f38a7792"
+    }
+  }
+]

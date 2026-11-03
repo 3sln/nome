@@ -1,4 +1,17 @@
-# Resource resolvers
+# Security and resource resolvers
+
+nome reads static HTML/CSS and never executes document scripts. Expansion
+callbacks are application code supplied by the embedder; they are not document
+JavaScript. Keep untrusted input within the [configured bounds](limits.md),
+including decoded pixels, fetch counts and tree/import depth. Stage time is
+checked when a stage completes and cannot interrupt a running call. Applications
+needing a hard wall-clock deadline must enforce it around their rendering worker.
+The [fuzz replay](research/fuzzing.md) and [conformance](conformance.md) evidence
+describe tested scope, not an assurance that every malformed input is harmless.
+
+For reproducible jobs pin resource bytes and use [bundled fonts](fonts.md).
+System-font discovery is a separate explicit capability. No rendering or
+resource-admission policy is reimplemented by the CLI or SDK wrappers.
 
 No file or network resolver is registered by default (SPEC §5.3). Register a
 stock factory on the schemes the document may use. Custom resolvers remain the

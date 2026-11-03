@@ -1,0 +1,79 @@
+# C quickstart
+
+C11 compiler and the native archive matching your platform.
+
+
+Packages are **not published yet**. The instructions here consume local `bb package`
+artifacts at the repository's current 0.1.0 version; no registry install is implied.
+See [the install table](../../README.md#install) for planned registry coordinates.
+Package assembly requires the corresponding toolchain; [releasing](../releasing.md)
+lists the complete maintainer setup.
+
+Copy [the invoice HTML](../../examples/invoice/index.html) into your working
+directory as `invoice.html`. The program renders it using bundled fonts and writes
+`out.pdf` (C++ uses `out-cpp.pdf`). Try [the report](../../examples/report/index.html)
+by copying it to the same input name. No file or HTTP resolver is needed because
+both documents contain their styles and use bundled fonts.
+
+Run `bb package --host c`. Extract the native archive from `dist/c`. Save `consumer.c`; compile with `cc -std=c11 -I/path/to/archive consumer.c /path/to/archive/libnome.a -o consumer` (Linux also needs `-ldl -lpthread -lm`). Run `./consumer`. Windows library/linker spelling follows the target archive.
+
+```c snippet=c.c
+#include "nome.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+
+int main(void) {
+    FILE *input = fopen("invoice.html", "rb");
+    if (!input) return 1;
+    if (fseek(input, 0, SEEK_END)) { fclose(input); return 1; }
+    long size = ftell(input);
+    if (size < 0 || size > INT32_MAX) { fclose(input); return 1; }
+    rewind(input);
+    char *source = malloc((size_t)size + 1);
+    if (!source) { fclose(input); return 1; }
+    size_t count = fread(source, 1, (size_t)size, input);
+    fclose(input);
+    if (count != (size_t)size) { free(source); return 1; }
+    nome_config *config = nome_config_new();
+    nome_engine *engine = nome_engine_new(config);
+    int32_t length = 0;
+    nome_medium medium = nome_medium_new(794 * 64, 1123 * 64, 1123 * 64, 0, 0);
+    const uint8_t *pdf = nome_render(engine, source, (int32_t)size, medium, &length);
+    free(source);
+    int ok = 0;
+    if (pdf) {
+        FILE *output = fopen("out.pdf", "wb");
+        if (output) {
+            ok = fwrite(pdf, 1, (size_t)length, output) == (size_t)length;
+            if (fclose(output)) ok = 0;
+        }
+        nome_bytes_free(pdf, length);
+    } else {
+        nome_str error = nome_last_error();
+        fprintf(stderr, "%.*s\n", error.len, error.ptr ? error.ptr : "");
+        nome_str_free(error);
+    }
+    nome_engine_free(engine);
+    nome_config_free(config);
+    return ok ? 0 : 1;
+}
+```
+
+Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
+794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
+Author `@page` rules can replace that geometry.
+
+Check NULL/-1 and read nome_last_error. Free returned strings with nome_str_free, PDFs with nome_bytes_free, and handles with their matching free function. Input strings are borrowed only for the call. The engine copies its configuration; callback user data must stay valid for
+any engine calls that use it.
+
+Use this binding’s Config setting/limit methods before constructing the engine.
+See [settings](../settings.md), the [generated limits](../limits.md),
+[fonts](../fonts.md) and [resolver security](../security.md). External resource
+schemes are opt-in. Pin resource bytes and keep bundled fonts for the
+[determinism promise](../determinism.md).
+
+`bb docs --check` compiles and executes the exact displayed source against
+the local packaged artifact and compares its PDF with the checked-in invoice.
+Platform-specific install commands above are instructions, not a claim of
+executed Windows/Linux validation.

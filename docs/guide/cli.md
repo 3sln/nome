@@ -1,12 +1,15 @@
 # The nome command
 
-The native release archive contains a thin Rust executable over the ordinary
-library. It reads UTF-8 HTML, renders with the stock engine and writes PDF:
+Packages and release archives are **not published yet**. Run `bb package --host cli`
+and extract the matching archive in `dist/cli`. Add its directory to PATH and copy
+[the invoice](../../examples/invoice/index.html) to `invoice.html`.
 
-```sh
-nome input.html -o out.pdf
-nome input.html -o out.pdf --root ./assets --setting pdf-ua=no --limit pages=100
-nome input.html -o out.pdf --allow-host example.org
+The native release archive contains a thin Rust executable over the ordinary
+library. It reads UTF-8 HTML, renders with the stock engine and writes PDF.
+The following commands are executed against the packaged CLI by `bb docs --check`:
+
+```sh snippet=cli.sh
+nome invoice.html -o out.pdf
 nome --version
 ```
 
@@ -27,3 +30,10 @@ system-font settings inherit the caveat in [fonts](../fonts.md). Version output
 is package metadata and never changes the PDF. Invalid arguments or engine
 refusals print a diagnostic on stderr and exit nonzero. Output is written only
 after rendering succeeds. All rendering/resource-admission logic is Kin.
+
+Use `nome invoice.html -o out.pdf --root ./assets --limit pages=100` for
+confined linked resources, or add `--allow-host example.org` for that HTTP(S)
+host. A tagged job can use `--setting pdf-ua=yes`; see the profile refusals in
+[settings](../settings.md). Try the [report](../../examples/report/index.html)
+with the same command. [Install](../../README.md#install), [limits](../limits.md),
+[security](../security.md) and [determinism](../determinism.md) describe the contract.

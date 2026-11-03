@@ -1,0 +1,53 @@
+# Go quickstart
+
+Go 1.21 or newer.
+
+
+Packages are **not published yet**. The instructions here consume local `bb package`
+artifacts at the repository's current 0.1.0 version; no registry install is implied.
+See [the install table](../../README.md#install) for planned registry coordinates.
+Package assembly requires the corresponding toolchain; [releasing](../releasing.md)
+lists the complete maintainer setup.
+
+Copy [the invoice HTML](../../examples/invoice/index.html) into your working
+directory as `invoice.html`. The program renders it using bundled fonts and writes
+`out.pdf` (C++ uses `out-cpp.pdf`). Try [the report](../../examples/report/index.html)
+by copying it to the same input name. No file or HTTP resolver is needed because
+both documents contain their styles and use bundled fonts.
+
+Run `bb package --host go`. The zip in `dist/go` is a Go module-proxy archive. Extract its module directory and use a local `replace github.com/3sln/nome/go => /absolute/path/to/extracted/module` in your consumer module. Add a requirement for v0.1.0, save `main.go`, and run `go run .`.
+
+```go snippet=go.go
+package main
+
+import (
+    "os"
+    nome "github.com/3sln/nome/go"
+)
+
+func main() {
+    source, err := os.ReadFile("invoice.html")
+    if err != nil { panic(err) }
+    engine := nome.New(nome.NewConfig())
+    medium := nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}
+    pdf := engine.Render(string(source), medium)
+    if err := os.WriteFile("out.pdf", pdf, 0600); err != nil { panic(err) }
+}
+```
+
+Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
+794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
+Author `@page` rules can replace that geometry.
+
+Engine failures panic with named diagnostics. Engines snapshot configuration and support overlapping renders; each mutable Document needs exclusive access during stages and lazy queries. See [Go execution contexts](../settings.md#concurrent-go-execution).
+
+Use this binding’s Config setting/limit methods before constructing the engine.
+See [settings](../settings.md), the [generated limits](../limits.md),
+[fonts](../fonts.md) and [resolver security](../security.md). External resource
+schemes are opt-in. Pin resource bytes and keep bundled fonts for the
+[determinism promise](../determinism.md).
+
+`bb docs --check` compiles and executes the exact displayed source against
+the local packaged artifact and compares its PDF with the checked-in invoice.
+Platform-specific install commands above are instructions, not a claim of
+executed Windows/Linux validation.

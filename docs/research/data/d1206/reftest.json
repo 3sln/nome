@@ -1,0 +1,566 @@
+{
+  "rasterizer_sha256": "5069454d8778aa5d9baf07cb679c42abe204b1e50300cbddbd7b183ec612893c",
+  "manifest_sha256": "2019c46bd0e147c5cc20ce7bdf24ca2b13b63f126baa6f42363d7bf198765992",
+  "rasterizer": "pdftoppm version 26.08.0",
+  "dpi": 96,
+  "upstream_commit": null,
+  "suites": {
+    "bidi": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "counters": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "flex-fragmentation": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "floats": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "form-controls": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "generated-content": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "gradients": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "grid-fragmentation": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "margin-boxes": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "mathml": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "multicol": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "shadows": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "svg": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "tables": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "transforms": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    }
+  },
+  "results": [
+    {
+      "test": "tables/basic.html",
+      "suite": "tables",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea",
+        "rust": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea",
+        "java": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea",
+        "csharp": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea"
+      },
+      "matches": [
+        {
+          "reference": "tables/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "rust": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "java": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "csharp": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "floats/basic.html",
+      "suite": "floats",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea",
+        "rust": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea",
+        "java": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea",
+        "csharp": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea"
+      },
+      "matches": [
+        {
+          "reference": "floats/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "rust": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "java": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "csharp": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "multicol/basic.html",
+      "suite": "multicol",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea",
+        "rust": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea",
+        "java": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea",
+        "csharp": "f58284bb8b31c9a954d0621e9f971b5835a6184059a07a8ccb3901dcf8e999ea"
+      },
+      "matches": [
+        {
+          "reference": "multicol/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "rust": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "java": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "csharp": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "grid-fragmentation/basic.html",
+      "suite": "grid-fragmentation",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 3,
+      "pdf_sha256": {
+        "go": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+        "rust": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+        "java": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+        "csharp": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae"
+      },
+      "matches": [
+        {
+          "reference": "grid-fragmentation/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+            "rust": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+            "java": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+            "csharp": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "flex-fragmentation/basic.html",
+      "suite": "flex-fragmentation",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 3,
+      "pdf_sha256": {
+        "go": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+        "rust": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+        "java": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+        "csharp": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae"
+      },
+      "matches": [
+        {
+          "reference": "flex-fragmentation/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+            "rust": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+            "java": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae",
+            "csharp": "b51b1b502d0b17644bbf7901524269ddf5de5a15958c3f789769f2f51ebb2aae"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "margin-boxes/basic.html",
+      "suite": "margin-boxes",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "e1cbd823f823de9e872dd8f0d203ef4eb084a04a124a70d62fd9b60297b693b0",
+        "rust": "e1cbd823f823de9e872dd8f0d203ef4eb084a04a124a70d62fd9b60297b693b0",
+        "java": "e1cbd823f823de9e872dd8f0d203ef4eb084a04a124a70d62fd9b60297b693b0",
+        "csharp": "e1cbd823f823de9e872dd8f0d203ef4eb084a04a124a70d62fd9b60297b693b0"
+      },
+      "matches": [
+        {
+          "reference": "margin-boxes/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "5a3886662a229acd3f431667cb7d3fcd95cbbc9b0dfc7d3681ea5449dd441449",
+            "rust": "5a3886662a229acd3f431667cb7d3fcd95cbbc9b0dfc7d3681ea5449dd441449",
+            "java": "5a3886662a229acd3f431667cb7d3fcd95cbbc9b0dfc7d3681ea5449dd441449",
+            "csharp": "5a3886662a229acd3f431667cb7d3fcd95cbbc9b0dfc7d3681ea5449dd441449"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "counters/basic.html",
+      "suite": "counters",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "cdcbca8fc6a0eb0448a8211379798a8edcc0c569b376cd8292f1fb719737d84d",
+        "rust": "cdcbca8fc6a0eb0448a8211379798a8edcc0c569b376cd8292f1fb719737d84d",
+        "java": "cdcbca8fc6a0eb0448a8211379798a8edcc0c569b376cd8292f1fb719737d84d",
+        "csharp": "cdcbca8fc6a0eb0448a8211379798a8edcc0c569b376cd8292f1fb719737d84d"
+      },
+      "matches": [
+        {
+          "reference": "counters/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "cdcbca8fc6a0eb0448a8211379798a8edcc0c569b376cd8292f1fb719737d84d",
+            "rust": "cdcbca8fc6a0eb0448a8211379798a8edcc0c569b376cd8292f1fb719737d84d",
+            "java": "cdcbca8fc6a0eb0448a8211379798a8edcc0c569b376cd8292f1fb719737d84d",
+            "csharp": "cdcbca8fc6a0eb0448a8211379798a8edcc0c569b376cd8292f1fb719737d84d"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "generated-content/basic.html",
+      "suite": "generated-content",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "7625591d4af752625e7dcd668175992ab2d2818a805c8d9a5de6a114b44e0f97",
+        "rust": "7625591d4af752625e7dcd668175992ab2d2818a805c8d9a5de6a114b44e0f97",
+        "java": "7625591d4af752625e7dcd668175992ab2d2818a805c8d9a5de6a114b44e0f97",
+        "csharp": "7625591d4af752625e7dcd668175992ab2d2818a805c8d9a5de6a114b44e0f97"
+      },
+      "matches": [
+        {
+          "reference": "generated-content/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "7625591d4af752625e7dcd668175992ab2d2818a805c8d9a5de6a114b44e0f97",
+            "rust": "7625591d4af752625e7dcd668175992ab2d2818a805c8d9a5de6a114b44e0f97",
+            "java": "7625591d4af752625e7dcd668175992ab2d2818a805c8d9a5de6a114b44e0f97",
+            "csharp": "7625591d4af752625e7dcd668175992ab2d2818a805c8d9a5de6a114b44e0f97"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "bidi/basic.html",
+      "suite": "bidi",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "e1ee943fe30ca75120536a216f01bee72beedcbb0badc40aca28a1a120e7bdbd",
+        "rust": "e1ee943fe30ca75120536a216f01bee72beedcbb0badc40aca28a1a120e7bdbd",
+        "java": "e1ee943fe30ca75120536a216f01bee72beedcbb0badc40aca28a1a120e7bdbd",
+        "csharp": "e1ee943fe30ca75120536a216f01bee72beedcbb0badc40aca28a1a120e7bdbd"
+      },
+      "matches": [
+        {
+          "reference": "bidi/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "3f3fa945923fc91219a83635762aced35898f49ea56cd0b232f041630f85a85d",
+            "rust": "3f3fa945923fc91219a83635762aced35898f49ea56cd0b232f041630f85a85d",
+            "java": "3f3fa945923fc91219a83635762aced35898f49ea56cd0b232f041630f85a85d",
+            "csharp": "3f3fa945923fc91219a83635762aced35898f49ea56cd0b232f041630f85a85d"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "svg/basic.html",
+      "suite": "svg",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "3438ea2ced2cf213c858e8737b3ce2056efedc20514b23e029a15304c95fea87",
+        "rust": "3438ea2ced2cf213c858e8737b3ce2056efedc20514b23e029a15304c95fea87",
+        "java": "3438ea2ced2cf213c858e8737b3ce2056efedc20514b23e029a15304c95fea87",
+        "csharp": "3438ea2ced2cf213c858e8737b3ce2056efedc20514b23e029a15304c95fea87"
+      },
+      "matches": [
+        {
+          "reference": "svg/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "rust": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "java": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc",
+            "csharp": "9aaaab157df4574fe74b3d51ff98d6507ee4dac598a38be7f411167052f87afc"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "mathml/basic.html",
+      "suite": "mathml",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "0e907e5ecdf33a1715a8a93cdd280bb4b5fa9003a3bf62f51f9bb22e60a89281",
+        "rust": "0e907e5ecdf33a1715a8a93cdd280bb4b5fa9003a3bf62f51f9bb22e60a89281",
+        "java": "0e907e5ecdf33a1715a8a93cdd280bb4b5fa9003a3bf62f51f9bb22e60a89281",
+        "csharp": "0e907e5ecdf33a1715a8a93cdd280bb4b5fa9003a3bf62f51f9bb22e60a89281"
+      },
+      "matches": [
+        {
+          "reference": "mathml/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "0e907e5ecdf33a1715a8a93cdd280bb4b5fa9003a3bf62f51f9bb22e60a89281",
+            "rust": "0e907e5ecdf33a1715a8a93cdd280bb4b5fa9003a3bf62f51f9bb22e60a89281",
+            "java": "0e907e5ecdf33a1715a8a93cdd280bb4b5fa9003a3bf62f51f9bb22e60a89281",
+            "csharp": "0e907e5ecdf33a1715a8a93cdd280bb4b5fa9003a3bf62f51f9bb22e60a89281"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "gradients/basic.html",
+      "suite": "gradients",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "532075b9af7cb0acee84ce68a84bfc948b37852b433bba3fcc4d2631f2929352",
+        "rust": "532075b9af7cb0acee84ce68a84bfc948b37852b433bba3fcc4d2631f2929352",
+        "java": "532075b9af7cb0acee84ce68a84bfc948b37852b433bba3fcc4d2631f2929352",
+        "csharp": "532075b9af7cb0acee84ce68a84bfc948b37852b433bba3fcc4d2631f2929352"
+      },
+      "matches": [
+        {
+          "reference": "gradients/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 32,
+            "pixels": 40
+          },
+          "pdf_sha256": {
+            "go": "3fb1ba18e20c5f8d7562aaa4dc432a6264b058c6909a11e3e632459c32ab34b1",
+            "rust": "3fb1ba18e20c5f8d7562aaa4dc432a6264b058c6909a11e3e632459c32ab34b1",
+            "java": "3fb1ba18e20c5f8d7562aaa4dc432a6264b058c6909a11e3e632459c32ab34b1",
+            "csharp": "3fb1ba18e20c5f8d7562aaa4dc432a6264b058c6909a11e3e632459c32ab34b1"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "shadows/basic.html",
+      "suite": "shadows",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "8fbfc2a95a4b74752753b820ef059c0f8f2ec044c69d9518a0c60f6a44f390be",
+        "rust": "8fbfc2a95a4b74752753b820ef059c0f8f2ec044c69d9518a0c60f6a44f390be",
+        "java": "8fbfc2a95a4b74752753b820ef059c0f8f2ec044c69d9518a0c60f6a44f390be",
+        "csharp": "8fbfc2a95a4b74752753b820ef059c0f8f2ec044c69d9518a0c60f6a44f390be"
+      },
+      "matches": [
+        {
+          "reference": "shadows/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "a424e92f49a372502cb183d514ceff1fbd858aef6811085a7a45b5dd2180466d",
+            "rust": "a424e92f49a372502cb183d514ceff1fbd858aef6811085a7a45b5dd2180466d",
+            "java": "a424e92f49a372502cb183d514ceff1fbd858aef6811085a7a45b5dd2180466d",
+            "csharp": "a424e92f49a372502cb183d514ceff1fbd858aef6811085a7a45b5dd2180466d"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "transforms/basic.html",
+      "suite": "transforms",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "51e4afda892c5b0591cd0a7e1d8d38ed0ab7a0e625923160978ed8f569daab0e",
+        "rust": "51e4afda892c5b0591cd0a7e1d8d38ed0ab7a0e625923160978ed8f569daab0e",
+        "java": "51e4afda892c5b0591cd0a7e1d8d38ed0ab7a0e625923160978ed8f569daab0e",
+        "csharp": "51e4afda892c5b0591cd0a7e1d8d38ed0ab7a0e625923160978ed8f569daab0e"
+      },
+      "matches": [
+        {
+          "reference": "transforms/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "9ba8b00d84bcb19e7cce3a2d8e4186e64693d3acb16384d23f16e3f4b74e319e",
+            "rust": "9ba8b00d84bcb19e7cce3a2d8e4186e64693d3acb16384d23f16e3f4b74e319e",
+            "java": "9ba8b00d84bcb19e7cce3a2d8e4186e64693d3acb16384d23f16e3f4b74e319e",
+            "csharp": "9ba8b00d84bcb19e7cce3a2d8e4186e64693d3acb16384d23f16e3f4b74e319e"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "form-controls/basic.html",
+      "suite": "form-controls",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "b765ed3350d5e08b4fb14dd06560734ed9c783b9af56585739af3091bc12b393",
+        "rust": "b765ed3350d5e08b4fb14dd06560734ed9c783b9af56585739af3091bc12b393",
+        "java": "b765ed3350d5e08b4fb14dd06560734ed9c783b9af56585739af3091bc12b393",
+        "csharp": "b765ed3350d5e08b4fb14dd06560734ed9c783b9af56585739af3091bc12b393"
+      },
+      "matches": [
+        {
+          "reference": "form-controls/basic-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "d39225d615cf18f397dadcb2e50688f8625ed8bf2e0feb96a2789f1d7c0b3714",
+            "rust": "d39225d615cf18f397dadcb2e50688f8625ed8bf2e0feb96a2789f1d7c0b3714",
+            "java": "d39225d615cf18f397dadcb2e50688f8625ed8bf2e0feb96a2789f1d7c0b3714",
+            "csharp": "d39225d615cf18f397dadcb2e50688f8625ed8bf2e0feb96a2789f1d7c0b3714"
+          }
+        }
+      ],
+      "regression": false
+    }
+  ]
+}

@@ -5,6 +5,37 @@ spellings through `Config.setting` (with the binding's usual capitalization).
 Configured choices override the native `NOME_SETTING_*` diagnostic environment
 variables; wasm uses configuration without an environment.
 
+## Job choices and limits
+
+| Name | Default | Values / behavior |
+| --- | --- | --- |
+| `conformance` | `none` | `PDF/A-1a`, `PDF/A-1b`, `PDF/A-2a`, `PDF/A-2b`, `PDF/A-2u`, `PDF/A-3a`, `PDF/A-3b`, `PDF/A-3u`; claims can refuse at preflight |
+| `pdf-ua` | `no` | `yes` adds PDF/UA-1 tagging/requirements independently of PDF/A |
+| `font-sources` | `bundled` | `bundled+system`, `system+bundled`; see [fonts](fonts.md) |
+| `extensions` | `off` | `on` admits registered prefixed CSS and PDF preferences |
+| `n-up` | `1` | Integer from 1 through 64 page boxes per sheet side |
+| `imposition` | `cut` | `fold` requires two-up; see below |
+| `duplex` | `simplex` | `flip-long-edge`, `flip-short-edge` |
+
+Names and values are case-sensitive API strings; use the exact profile spelling
+`PDF/A-2a`. Configuration errors refuse by name. These are independent choices:
+selecting PDF/A does not turn on extensions, and a profile claim is not a claim
+that an external certification suite has passed. PDF/A-1 transparency and
+interpolated-image combinations can refuse; tagged n-up refuses as described
+below. Supply semantic HTML, document language and title for accessible output.
+
+Numeric bounds use Config's limit method. The [limits table](limits.md) is
+generated from kin, including all defaults, environment names, units, scopes,
+effective safety ceilings and the completed-stage timing caveat. A bound changes
+neither layout nor bytes for an admitted job. [Resolver policy](security.md)
+separately controls which resources may enter the document.
+
+See a [language quickstart](../README.md#install) for construction and rendering.
+Rust, Java and C# install settings/limits on the native execution thread until
+replaced; wasm scopes them to its module instance. Go binds an engine context,
+as described below. Fix environment inputs before concurrent work and prefer
+explicit configuration for reproducible jobs.
+
 ## Extensions
 
 `extensions: off` is the default. With it, `-nome-` properties are unknown,
@@ -19,7 +50,7 @@ PDF: `page-layout`, `page-mode`, `non-full-screen-page-mode`, `direction`,
 `display-doc-title`, `duplex`, `print-scaling`, `pick-tray-by-size`, `num-copies`,
 `hide-toolbar`, `hide-menubar`, `hide-window-ui`, `fit-window`, and `center-window`.
 
-```css
+```css unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 @-nome-pdf {
   page-layout: two-page-right;
   display-doc-title: true;

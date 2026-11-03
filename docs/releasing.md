@@ -54,7 +54,7 @@ No package build resolves third-party runtime libraries.
 Run each command separately in the foreground, following docs/agent-brief.md's
 cap, exit-status and no-FAIL rule:
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 bb version --check v0.1.0
 bb release-check
 bb api-diff
@@ -70,6 +70,7 @@ bb package --host c
 bb package --host pod
 bb package --host cli
 bb package-check --no-build
+bb docs --check
 bb publish rust --dry-run
 bb publish go --dry-run
 bb publish java --dry-run
@@ -112,6 +113,12 @@ Every consumer renders examples/invoice/index.html and all PDF bytes must
 agree; CLI settings/limits/root controls, default private-address refusal and a
 hermetic curl I/O substitute for the public-address HTTP path are also checked; qpdf also checks each result. Both npm artifacts participate in the
 render. Test/probe source modules are excluded from distribution.
+
+`bb docs --check` independently compiles the exact displayed adopter quickstarts
+from [docs/snippets](snippets/README.md) against freshly packaged artifacts.
+It checks the generated CSS/limits tables, links and fence classifications, and
+the checked-in invoice/report PDFs across all four hosts. Root README and the
+language guides explicitly identify package coordinates as unpublished.
 
 `bb release-audit` checks the MIT engine, fourteen SHA-256 font pins, licences,
 notices and absence of unreviewed runtime dependency manifests. Intentional

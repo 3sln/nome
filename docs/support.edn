@@ -1,0 +1,73 @@
+{:default {:status "recognized; rendering unverified"
+           :note "Present in the property/grammar catalog only; no rendering claim."
+           :refs ["ROADMAP.md#phase-3--projection-text-block-fragmentation" "docs/conformance.md"]}
+ :features
+ [{:name "Core document layout" :properties "display|float|clear|width|height|min-width|min-height|max-width|max-height|margin(-.*)?|padding(-.*)?|box-sizing|table-layout|border-collapse|border-spacing|flex(-.*)?|grid(-.*)?|column-(count|width|fill)"
+   :status "partial" :note "Production block/table/flex/grid/multicol layout. Selected table/grid cases match; break/flex/multicol WPT differences and broader P8.1 fragment assertions remain. This is not full CSS layout conformance."
+   :refs ["SPEC.md" "D1205" "ROADMAP.md#phase-8--conformance-performance-parallelism"]}
+ {:name "Gradients" :properties "background|background-image|list-style-image"
+   :status "partial" :note "Six gradient forms and sRGB interpolation; other interpolation methods remain parked. Background WPT still differs."
+   :refs ["D1160" "D1163" "docs/research/css-gradients.md"]}
+  {:name "Border images" :properties "border-image(-.*)?"
+   :status "partial" :note "Raster/SVG/gradient nine-slice paint; see the repeating-gradient oracle gap."
+   :refs ["D1163" "docs/research/border-images.md"]}
+  {:name "Variable shorthands" :properties "--custom-properties"
+   :status "implemented subset" :note "Winning longhands expand after var substitution; custom names are not enumerated in the catalog."
+   :refs ["D1167" "docs/research/variables-shorthands.md"]}
+  {:name "Modern colors" :properties "color"
+   :status "partial" :note "Paint maps retained colors into sRGB; sampled numeric proof is not complete Color conformance."
+   :refs ["D1168" "docs/research/modern-colors.md"]}
+  {:name "Inline boxes and text breaks" :properties "white-space|white-space-collapse|word-break|overflow-wrap|line-break|text-wrap|text-wrap-mode"
+   :status "partial" :note "Production inline fragments and tailored line breaking; selected CSS Text WPT cases still differ."
+   :refs ["D1169" "D1170" "D1203" "docs/research/css-text-controls.md"]}
+  {:name "Font features" :properties "font|font-family|font-size|font-style|font-weight|font-stretch|font-kerning|font-feature-settings|font-variant(-(alternates|caps|east-asian|ligatures|numeric|position))?"
+   :status "partial" :note "Production OpenType features, WOFF/WOFF2 and pinned fallback; coverage depends on font programs and script."
+   :refs ["D1161" "D1171" "D1195" "D1196" "D1202" "docs/fonts.md"]}
+  {:name "Overflow and ellipsis" :properties "overflow|overflow-x|overflow-y|text-overflow"
+   :status "partial" :note "Print clipping and single-line ellipsis; no interactive scrolling."
+   :refs ["D1172" "docs/research/css-overflow.md"]}
+  {:name "Transforms" :properties "transform|transform-origin|transform-box"
+   :status "partial" :note "Native affine HTML/vector transforms; 3D lists flatten orthographically. No perspective, preserve-3d scene or backface-culling claim."
+   :refs ["D1173" "docs/research/css-transforms.md"]}
+  {:name "Shadows and outlines" :properties "box-shadow|text-shadow|outline(-.*)?"
+   :status "partial" :note "Rounded shadows, glyph copies and outline rings; blur work is bounded."
+   :refs ["D1174" "D1175" "D1176" "docs/research/css-shadows.md"]}
+  {:name "Sizing and alignment" :properties "aspect-ratio|text-align-last|text-justify|gap|row-gap|column-gap"
+   :status "partial" :note "Preferred ratios, last-line alignment, justification and percentage flex gaps; see fragment coverage gaps."
+   :refs ["D1177" "D1178" "D1179" "ROADMAP.md#phase-8--conformance-performance-parallelism"]}
+  {:name "Counter styles" :properties "list-style-type|counter-(reset|increment|set)"
+   :status "partial" :note "Named counter styles reach production; only one of two selected counter-style WPT cases matches."
+   :refs ["D1180" "docs/research/css-counter-rules.md"]}
+  {:name "HTML clips and masks" :properties "clip-path|mask|mask-image|mask-mode|mask-composite|mask-position|mask-origin|mask-clip|mask-repeat|mask-size|mask-type"
+   :status "partial" :note "Native clip paths and layered masks; bounded source admission and JPEG luminance limitations."
+   :refs ["D1166" "D1181" "D1182" "docs/research/css-html-masks.md"]}
+  {:name "Blending and image sampling" :properties "mix-blend-mode|isolation|image-rendering"
+   :status "partial" :note "Sixteen native PDF blend modes and sampling metadata; PDF viewers choose reconstruction kernels."
+   :refs ["D1183" "D1184" "docs/research/css-blending.md"]}
+  {:name "Sticky print positioning" :properties "position"
+   :status "partial" :note "Unscrolled print scrollport constraints; varying named-page and vertical fragmented coverage remains bounded."
+   :refs ["D1185" "docs/research/css-sticky-print.md"]}
+  {:name "Filters" :properties "filter"
+   :status "partial" :note "Color functions, opacity and drop-shadow; general blur(), backdrop-filter and URL filter graphs remain parked."
+   :refs ["D1186" "ROADMAP.md#parking-lot" "docs/research/css-filters.md"]}
+  {:name "Backdrop filters" :properties "backdrop-filter"
+   :status "unsupported" :note "Recognized grammar has no production backdrop filter painter."
+   :refs ["D1186" "ROADMAP.md#parking-lot" "docs/research/css-filters.md"]}
+  {:name "Animation and transitions" :properties "animation(-.*)?|transition(-.*)?"
+   :status "unsupported" :note "Static document engine: no animation timeline or script execution."
+   :refs ["SPEC.md#4-no-script-stated-as-a-boundary"]}
+  {:name "Static form controls" :properties "appearance|accent-color"
+   :status "partial" :note "Static values and native shells; no live UI or fillable PDF widgets."
+   :refs ["D1187" "docs/research/static-form-controls.md"]}
+  {:name "Nome extensions" :properties "-nome-.*"
+   :status "admission only" :note "Default off; admitted candidate properties do not implement pending P6.8 layout. PDF descriptors do move bytes."
+   :refs ["D1198" "ROADMAP.md#phase-6--what-print-adds" "docs/settings.md"]}]
+ :non-css
+ [{:name "Images" :status "partial" :note "PNG/JPEG/JP2/GIF/WebP/SVG input; WebP animation prints its first canvas, not a timeline."
+   :refs ["D1162" "docs/research/webp.md"]}
+  {:name "Resolver policy and bounds" :status "implemented subset" :note "Opt-in confined files and DNS-pinned HTTP, thirteen bounds, completed-stage time checks. Custom resolvers need their own policy."
+   :refs ["D1193" "D1194" "docs/security.md" "docs/limits.md"]}
+  {:name "Packaging, fonts and settings" :status "local verification" :note "Nine package hosts tested locally; publication pending. Imposition and duplex work; tagged n-up refuses."
+   :refs ["D1195" "D1196" "D1197" "D1198" "D1199" "D1200" "docs/settings.md"]}
+  {:name "Robustness and resource lifetime" :status "bounded evidence" :note "50k-page experiment, font/hostile-input fixes and 86 four-host replay fixtures; not proof that all hostile inputs terminate."
+   :refs ["D1201" "D1202" "D1203" "D1204" "docs/research/fuzzing.md"]}]}

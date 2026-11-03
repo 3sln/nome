@@ -1,0 +1,21 @@
+{
+  "reftest": {
+    "documents": 30,
+    "host_pdf_comparisons": 120,
+    "skipped_cases": [],
+    "before_receipt_sha256": "28a6e4ba1e978455881314aee9c34517ddd1fbae083c92b754945ae057940906",
+    "after_receipt_sha256": "28a6e4ba1e978455881314aee9c34517ddd1fbae083c92b754945ae057940906",
+    "complete_receipt_unchanged": true
+  },
+  "wpt": {
+    "documents": 45,
+    "host_pdf_comparisons": 180,
+    "skipped_cases": [
+      "css/css-fonts/font-family-name-001.xht",
+      "css/css-fonts/font-family-name-002.xht"
+    ],
+    "before_receipt_sha256": "dd3040770f801c1054ae6f037325baa78d2e0ad5ee157439b703b67405d7b30a",
+    "after_receipt_sha256": "dd3040770f801c1054ae6f037325baa78d2e0ad5ee157439b703b67405d7b30a",
+    "complete_receipt_unchanged": true
+  }
+}

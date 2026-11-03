@@ -1,0 +1,14 @@
+{
+  "raw-upstream": {
+    "go": "6a400fce2d5bc01dd624d81015d28dc0dd4bd63abbe8a2e21c71b07064bd932f",
+    "rust": "6a400fce2d5bc01dd624d81015d28dc0dd4bd63abbe8a2e21c71b07064bd932f",
+    "java": "6a400fce2d5bc01dd624d81015d28dc0dd4bd63abbe8a2e21c71b07064bd932f",
+    "csharp": "3c3014ca53d9784cd737eb70333b8b7481b73dd5c0c5ab684c26154d977bd3fa"
+  },
+  "utf8-sig-transport": {
+    "go": "3c3014ca53d9784cd737eb70333b8b7481b73dd5c0c5ab684c26154d977bd3fa",
+    "rust": "3c3014ca53d9784cd737eb70333b8b7481b73dd5c0c5ab684c26154d977bd3fa",
+    "java": "3c3014ca53d9784cd737eb70333b8b7481b73dd5c0c5ab684c26154d977bd3fa",
+    "csharp": "3c3014ca53d9784cd737eb70333b8b7481b73dd5c0c5ab684c26154d977bd3fa"
+  }
+}

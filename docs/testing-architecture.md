@@ -34,7 +34,7 @@ proposal turned out to be wrong, it says so.
 
 ### 1.1 The shape
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 bb tasks | tail -n +3 | grep -c .                      # 141
 ls kin/scripts | grep -v '\.' | wc -l                  # 144
 ls kin/scripts/*.go | wc -l                            # 128
@@ -51,7 +51,7 @@ the rest (`check`, `identity`, `tableends`, `throwcost`, `shaping`, `subset`,
 
 Each gate is, almost without exception:
 
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 ./kin/scripts/emit                 # regenerate gen/{rust,go,java,csharp}
 mktemp -d
 for m in <a hand-written list>; do cp gen/go/$m/$m.go $work/$m/; done
@@ -62,7 +62,7 @@ cd $work && go run .
 
 ### 1.2 The module lists
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 # the same regex kin/scripts/harnesses:86 uses
 grep -l 'for m in' kin/scripts/* | …
 ```
@@ -89,7 +89,7 @@ could not see it, because it copies *every* emitted module before compiling.
 list out of the script, computes the transitive import closure of the
 harness's *own* imports, and fails if the list is short. It reports:
 
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
   ok   every gate's module list is closed under what it imports
 ```
 
@@ -129,7 +129,7 @@ languages" is asserted by four gates.
 
 ### 1.4 What the harnesses are made of
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 wc -l kin/scripts/*.go            # 56926 total over 128 files, median 373.5
 ```
 
@@ -165,7 +165,7 @@ precision and floating point (§4.3).
 
 ### 1.5 The corpora
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 du -sh test | tail -1             # 61M
 ls test | wc -l                   # 109
 ```
@@ -202,7 +202,7 @@ Two corpora are 91 % of every row in the repository.
 
 ### 1.6 The hand-written host layer, and what checks it
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 wc -l host/rust/src/*.rs host/go/nome/*.go host/go/port/*.go \
       host/go/resources/*.go host/java/nome/*.java host/csharp/Nome/*.cs
 grep -c '@kin:link' host/*/*/*.*
@@ -239,7 +239,7 @@ spelling." Nothing measures that sentence.
 `cascade.CcInline` — the kin function that puts a `style` attribute into the
 cascade — is called from exactly one place in the repository:
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 grep -rn 'CcInline\|cc_inline' host/ kin/scripts/*.go
 # kin/scripts/cascade.go:220
 ```
@@ -280,7 +280,7 @@ module there is** (§4.4).
 
 The baseline run found it. The failure is in two layers:
 
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
   FAIL rust refused the host layer:
     error[E0061]: this function takes 12 arguments but 7 arguments were supplied
         --> nome_api.rs:2276:23   cfg_rec = url::parse(&mut out, …, -1);
@@ -299,7 +299,7 @@ I fixed those two call sites (five arenas, mirroring the Go half) because the
 prototype's Rust arm cannot exist otherwise. **With them fixed the gate still
 fails, on content:**
 
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
   FAIL the two Documents differ
     go   189923 bytes        rust 116119 bytes
     first difference at integer 4
@@ -425,7 +425,7 @@ do not become rows.
 
 What is *used* today:
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 for t in I32 U32 I64 F64 Bool Str Blob Sink Cells LayoutUnit; do
   printf "%-11s files=%-4s occurrences=%s\n" "$t" \
     "$(grep -lw $t kin/*.kin | wc -l)" "$(grep -ow $t kin/*.kin | wc -l)"; done
@@ -525,7 +525,7 @@ Committed:
 
 ### 3.0 Running it
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 bb driver                       # build both arms, compare their bytes  (~110 s)
 bb driver go                    # the Go arm alone                       (~90 s)
 bb driver build /tmp/d          # build only, leave the binaries behind
@@ -538,7 +538,7 @@ skips the emit entirely, which is the whole point of §4.1.
 
 ### 3.1 What it is
 
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 driver --stage=<parse|cascade|winner|bundle>
        [--base=URL] [--root=DIR] [--no-ua] [--calls]
        [--vw=N] [--vh=N] [--sheet=<origin>=<path>]…
@@ -570,10 +570,10 @@ Stages:
 **1. One CLI, built in two languages, byte-identical — over a corpus, not one
 document.**
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 kin/scripts/drivercascade <build-dir>
 ```
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
   corpus      196 cases, 405 assertions
   answered    395 of 405 as the corpus says (97.5%)
   arms        go rust
@@ -587,7 +587,7 @@ per gate.
 
 **2. It reproduces an existing gate's corpus, and every gap is named.**
 
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
   10 disagreements, by cause: 6 inline, 3 medium, 1 context
 ```
 
@@ -617,7 +617,7 @@ the same document off disk and the same five resources out of
 gate's own `d.Marshal()` against `driver --stage=bundle`
 (`scratchpad/compare-identity.py`):
 
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 identity's first line:      'resolved 12'
 identity's bundle:          185714 bytes, 55670 integers
 driver --stage=bundle:      185714 bytes, 55670 integers
@@ -639,10 +639,10 @@ copy of a fact, which is this document's subject for the third time.
 
 **4. It found `bb identity`'s content divergence independently.**
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 kin/scripts/driver
 ```
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
   ok   --stage=parse : go and rust agree on 1405 integers
   ok   --stage=winner: go and rust agree on 14 integers
   ..   --stage=cascade: DIVERGES -- go 54029 vs rust 31944 integers
@@ -695,7 +695,7 @@ documents cannot say that.
 
 ### 4.1 The fast loop: one target, and the developer picks it
 
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 bb t <gate>…            run these gates on $NOME_TARGET (default: go)
 NOME_TARGET=rust bb t cascade
 ```
@@ -704,7 +704,7 @@ A gate becomes a **corpus plus a script**, and the script runs the driver.
 The driver is built **once per emit**, not once per gate, into a cache keyed
 by the hash of `gen/`:
 
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 .cache/driver/<hash-of-gen>/driver-go
 ```
 
@@ -730,7 +730,7 @@ already uses.
 
 ### 4.2 The bulk loop: every target, and what it asserts
 
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 bb bulk                 every corpus, every target, diff the bytes
 bb bulk --arms=rust,go
 ```
@@ -822,7 +822,7 @@ So the two modes fall out of the arithmetic rather than being a compromise:
 
 **The fast loop** — one target, build cached on the hash of `gen/`:
 
-```
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 gen/ unchanged       0 s build  +  0.016 s × cases
 gen/ changed        83 s emit   +  5 s go build  +  0.016 s × cases
 ```

@@ -790,3 +790,76 @@ Five targeted mutations are assertion-RED and restore exact final source hashes
 before emission and full unit/engine verification. No mutation lock remains.
 Postcommit drift precedes the push; no workflow, registry publication, artifact
 upload, tag push or release creation is performed.
+
+## D adopter documentation (D1206)
+
+The root README positions nome for SPEC §1.3's small/medium document workload,
+lists intended registry coordinates as unpublished, and links all nine SDK/CLI
+quickstarts. The guides consume local release artifacts and share exact source
+files under `docs/snippets/`. Determinism, resolver security, font sources,
+settings and the generated limits table now form the adopter policy reference.
+Historical research remains evidence rather than install instructions.
+
+`bb docs` generates `docs/css-support.md` from kin property metadata and named
+computed-keyword decoder tables, plus curated `docs/support.edn` statuses. The
+reference distinguishes recognition from rendering, leaves unclassified
+properties unverified, and links bounded implementations and remaining work
+to decisions, research and the parking lot. Its measured baseline is explicit:
+72 acceptance documents, 9/24 selected WPT matches, 15 known differences, two
+case skips and the manual-only gcpm suite skip at D1205. It makes no claim of
+full CSS or cross-platform raster conformance.
+
+`bb docs --check` checks generated tables, local links and every fenced block in
+the root README and non-research docs. Verified fences must equal registered
+snippet source; other fences explicitly say unverified with a reason. Clean
+consumers compile/execute all nine quickstarts against freshly rebuilt
+`bb package` artifacts and compare the resulting invoice PDF. C and C++ are
+compiled independently; JS consumes both npm artifacts; pod and shell execute
+through their runtimes. Research commands remain outside this adopter contract.
+
+Both self-contained examples retain source and PDF: a one-page invoice and a
+two-page report. Every docs generation/check renders both in all four native
+hosts, requires exact host and checked-in byte agreement, and checks qpdf,
+page counts and extracted content. The invoice retains its D1197 consumer SHA
+`66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2`.
+The CI gate map carries docs' `--check` arguments into its plan; both prepared
+workflow runners and the sequential local gate runner execute verification.
+No workflow is dispatched.
+
+Eight targeted RED controls cover generated-property loss, source/display
+drift, unclassified fences, stale example bytes, a compiling snippet rendering
+the wrong document, missing check arguments and lost CI argument forwarding.
+They restore byte-for-byte in `finally` and remove `.mutation-lock` before
+re-emission and full unit/engine verification. Raw logs, restoration hashes,
+packaged snippet/example receipts and final gate results are in `data/d1206/`.
+No engine, generated host source, font pin, acceptance reference, threshold or
+contract changes. Publication remains the separately authorized PR.F work.
+
+Final D validation: all required foreground gates pass, including unit 1,455 per
+Go/Rust/C# target, engine 3,451, both acceptance modes 72/72, every binding, fonts,
+fuzz-replay 86/344, clean package consumers and the exact displayed quickstarts.
+Repeat retains 183 cases per host with dump141878200 in 1,071 seconds under its
+1,800-second cap. Both invoice and report also match through all nine packaged
+quickstarts. All 1,090 established regression inputs remain byte-identical across
+four hosts: 4,360 fresh after-PDF comparisons against source-verified D1205 hashes.
+
+The newly vendored conformance inputs retain their existing transport: UTF-8-sig,
+directory base and pinned Ahem. Complete current WPT/reftest receipts are identical
+to D1205, including every test/reference PDF hash, pixel metric, outcome and skip.
+The initial attempt to feed raw WPT files to the generic inventory is retained
+as a diagnostic: C# file I/O consumes a BOM that other generic drivers preserve.
+A separate decoded-input control proves four-host equality; no product engine or
+host code changes. The old 1,090-input inventory and canonical conformance coverage
+together keep every intended case and all original renderer/raster bounds. The
+BOM caveat is documented for adopters and parked for generic driver alignment.
+The large Filter Effects document hit the recorder’s 180-second transport timeout;
+original failures remain diagnostic. Four isolated host jobs use the brief’s 900-second
+foreground gate cap, with Java constrained to a 1 GiB heap. Every complete PDF is
+3,284,751 bytes with SHA 43fca3f1…38d0d0. Their source-verified receipts link into
+the resumed checkpoint; ordinary inventory renders retain their 180-second timeout.
+No engine setting, renderer limit, raster tolerance or input is weakened.
+
+All 2,652 selected tracked source/font files remain byte-identical to the
+starting tree. No production engine, generated library, host or binding source,
+font pin, acceptance contract/reference or threshold changes. Final receipts and
+the original diagnostic are in data/d1206; postcommit drift precedes pushing main.

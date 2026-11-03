@@ -1,0 +1,9 @@
+{
+  "baseline": "2a688e7cd0724621e50abd024f7abd12751d9fcc",
+  "inputs": 1090,
+  "unchanged_inputs": 1090,
+  "unchanged_host_comparisons": 4360,
+  "reused_source_verified_baselines": 1090,
+  "fresh_after_pdfs": 4360,
+  "fresh_before_pdfs": 0
+}

@@ -47,6 +47,14 @@ regression inventory byte-identically across all four hosts. The release
 version is never an input to PDF generation or metadata. Distribution and
 release procedures are in [docs/releasing.md](docs/releasing.md).
 
+Adopter entry points are the [README](README.md), [SDK and CLI guides](README.md#install),
+[determinism contract](docs/determinism.md) and generated
+[CSS support reference](docs/css-support.md). Packages remain unpublished.
+`bb docs --check` verifies displayed quickstarts against locally packaged
+artifacts, checks generated catalogs and links, and compares the checked-in
+invoice/report PDFs across all four hosts. Catalog recognition is distinct from
+the curated rendering status and measured acceptance/WPT scope.
+
 ### 1.1 What nome is not
 
 * Not a browser. No script execution, of any kind, ever. This is a capability

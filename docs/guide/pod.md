@@ -1,0 +1,50 @@
+# Babashka / Clojure pod quickstart
+
+Babashka and the native pod archive matching your platform.
+
+
+Packages are **not published yet**. The instructions here consume local `bb package`
+artifacts at the repository's current 0.1.0 version; no registry install is implied.
+See [the install table](../../README.md#install) for planned registry coordinates.
+Package assembly requires the corresponding toolchain; [releasing](../releasing.md)
+lists the complete maintainer setup.
+
+Copy [the invoice HTML](../../examples/invoice/index.html) into your working
+directory as `invoice.html`. The program renders it using bundled fonts and writes
+`out.pdf` (C++ uses `out-cpp.pdf`). Try [the report](../../examples/report/index.html)
+by copying it to the same input name. No file or HTTP resolver is needed because
+both documents contain their styles and use bundled fonts.
+
+Run `bb package --host pod` and extract the archive from `dist/pod`. Set `NOME_POD` to the absolute path of its `nome-pod` executable. Save `consumer.clj` and run `bb consumer.clj`.
+
+```clojure snippet=pod.clj
+(require '[babashka.pods :as pods])
+(pods/load-pod (System/getenv "NOME_POD"))
+(require '[pod.nome :as nome])
+
+(let [engine (nome/engine (nome/config))
+      medium (nome/medium (* 794 64) (* 1123 64) (* 1123 64) 0 0)
+      hex (nome/render engine (slurp "invoice.html") medium)
+      bytes (byte-array
+             (map #(unchecked-byte (Integer/parseInt (apply str %) 16))
+                  (partition 2 hex)))]
+  (with-open [out (java.io.FileOutputStream. "out.pdf")]
+    (.write out bytes)))
+```
+
+Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
+794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
+Author `@page` rules can replace that geometry.
+
+The pod exposes config, engine, medium, render and staged expansion/resolve/emit operations. render returns hexadecimal PDF bytes; the snippet decodes them before writing. Keep the pod process alive while handles are in use. Resource resolution in the staged protocol remains client-controlled.
+
+Use this binding’s Config setting/limit methods before constructing the engine.
+See [settings](../settings.md), the [generated limits](../limits.md),
+[fonts](../fonts.md) and [resolver security](../security.md). External resource
+schemes are opt-in. Pin resource bytes and keep bundled fonts for the
+[determinism promise](../determinism.md).
+
+`bb docs --check` compiles and executes the exact displayed source against
+the local packaged artifact and compares its PDF with the checked-in invoice.
+Platform-specific install commands above are instructions, not a claim of
+executed Windows/Linux validation.

@@ -1,0 +1,46 @@
+# JavaScript / TypeScript quickstart
+
+Node with ES modules, import.meta.resolve and WebAssembly support (Node 20+); npm.
+
+
+Packages are **not published yet**. The instructions here consume local `bb package`
+artifacts at the repository's current 0.1.0 version; no registry install is implied.
+See [the install table](../../README.md#install) for planned registry coordinates.
+Package assembly requires the corresponding toolchain; [releasing](../releasing.md)
+lists the complete maintainer setup.
+
+Copy [the invoice HTML](../../examples/invoice/index.html) into your working
+directory as `invoice.html`. The program renders it using bundled fonts and writes
+`out.pdf` (C++ uses `out-cpp.pdf`). Try [the report](../../examples/report/index.html)
+by copying it to the same input name. No file or HTTP resolver is needed because
+both documents contain their styles and use bundled fonts.
+
+Run `bb package --host js --host fonts`. In a fresh ESM application, install both local tarballs from `dist/js` and `dist/fonts` with `npm install --offline --ignore-scripts /path/to/3sln-nome-0.1.0.tgz /path/to/3sln-nome-fonts-0.1.0.tgz`. Save `consumer.mjs` and run `node consumer.mjs`. TypeScript declarations ship alongside the module.
+
+```js snippet=js.mjs
+import {readFile, writeFile} from 'node:fs/promises';
+import {loadFrom, Medium} from '@3sln/nome';
+
+const wasm = await readFile(new URL(import.meta.resolve('@3sln/nome/nome.wasm')));
+const nome = await loadFrom(wasm);
+const source = await readFile('invoice.html', 'utf8');
+const pdf = await nome.engine().render(source, new Medium(794 * 64, 1123 * 64, 1123 * 64));
+await writeFile('out.pdf', pdf);
+```
+
+Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
+794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
+Author `@page` rules can replace that geometry.
+
+Await render: the SDK resolves resources and bundled fonts asynchronously and returns owned Uint8Array bytes. Browser use needs a served wasm URL, an import map for the fonts package, and permission to fetch its exported font URLs; loading the module alone fetches no fonts. Browser setup is unverified by the Node snippet. System fonts are unavailable. A fatal wasm trap invalidates that module instance; create a new one before rendering again.
+
+Use this binding’s Config setting/limit methods before constructing the engine.
+See [settings](../settings.md), the [generated limits](../limits.md),
+[fonts](../fonts.md) and [resolver security](../security.md). External resource
+schemes are opt-in. Pin resource bytes and keep bundled fonts for the
+[determinism promise](../determinism.md).
+
+`bb docs --check` compiles and executes the exact displayed source against
+the local packaged artifact and compares its PDF with the checked-in invoice.
+Platform-specific install commands above are instructions, not a claim of
+executed Windows/Linux validation.

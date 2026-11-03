@@ -1,0 +1,17 @@
+{
+  "host": "csharp",
+  "command": [
+    "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763/driver-csharp",
+    "--stage=render",
+    "--base=https://example.org/d/",
+    "--root=/Users/raystubbs/Projects/@3sln/nome/test",
+    "/Users/raystubbs/Projects/@3sln/nome/test/clip/filter-effects-1.html"
+  ],
+  "runtime_overrides": {},
+  "seconds": 206.85,
+  "render_timeout_seconds": 900,
+  "outer_cap_seconds": 900,
+  "source_sha256": "b73408da406802d4aa405c8ab1c0591732ff1403bae74f7267d53dc74b0dfb3d",
+  "pdf_sha256": "43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0",
+  "pdf_bytes": 3284751
+}

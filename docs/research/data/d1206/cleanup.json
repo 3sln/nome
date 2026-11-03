@@ -1,0 +1,51 @@
+{
+  "task_owned_package_staging_removed": [
+    {
+      "path": "dist/stage/rust",
+      "files": 1344,
+      "bytes": 386851843
+    },
+    {
+      "path": "dist/stage/go",
+      "files": 421,
+      "bytes": 16347487
+    },
+    {
+      "path": "dist/stage/java",
+      "files": 1712,
+      "bytes": 95953665
+    },
+    {
+      "path": "dist/stage/csharp",
+      "files": 440,
+      "bytes": 55064235
+    },
+    {
+      "path": "dist/stage/js",
+      "files": 395,
+      "bytes": 19831749
+    },
+    {
+      "path": "dist/stage/fonts",
+      "files": 27,
+      "bytes": 6951908
+    },
+    {
+      "path": "dist/stage/c",
+      "files": 419,
+      "bytes": 42389657
+    },
+    {
+      "path": "dist/stage/pod",
+      "files": 417,
+      "bytes": 33096765
+    },
+    {
+      "path": "dist/stage/cli",
+      "files": 453,
+      "bytes": 103481818
+    }
+  ],
+  "mutation_lock_absent": true,
+  "disk_free_gib": 139.13
+}

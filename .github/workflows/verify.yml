@@ -59,6 +59,7 @@ jobs:
       - working-directory: nome
         env:
           GATE: ${{ matrix.gate }}
+          GATE_ARGS: ${{ matrix.args }}
           NOME_JDK: ${{ env.JAVA_HOME }}
           LANG: en_US.UTF-8
           LC_ALL: en_US.UTF-8
@@ -84,7 +85,8 @@ jobs:
               ! grep -q FAIL "$RUNNER_TEMP/gate.log"
             done
           else
-            kin/scripts/cap 900 bb "$GATE" > "$RUNNER_TEMP/gate.log" 2>&1
+            read -r -a gate_args <<< "$GATE_ARGS"
+            kin/scripts/cap 900 bb "$GATE" "${gate_args[@]}" > "$RUNNER_TEMP/gate.log" 2>&1
             cat "$RUNNER_TEMP/gate.log"
             ! grep -q FAIL "$RUNNER_TEMP/gate.log"
           fi

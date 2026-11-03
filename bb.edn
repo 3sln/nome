@@ -167,6 +167,8 @@
     :task (apply shell "python3" "tools/package.py" *command-line-args*)}
   package-check {:doc "Release tooling: package-check."
     :task (apply shell "python3" "tools/package.py" "--check" *command-line-args*)}
+  docs {:doc "Generate adopter tables/examples; --check compiles packaged SDK quickstarts."
+    :task (apply shell "python3" "tools/docs.py" *command-line-args*)}
   api-diff {:doc "Release tooling: api-diff."
     :task (apply shell "python3" "tools/api_diff.py" *command-line-args*)}
   release-audit {:doc "Release tooling: release-audit."

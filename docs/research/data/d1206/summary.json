@@ -1,0 +1,66 @@
+{
+  "final_checks": 44,
+  "final_unique_checks": 43,
+  "all_final_checks_green": true,
+  "diagnostics": [
+    {
+      "gate": "inventory-0",
+      "exit": 1,
+      "reason": "Wrong transport for newly vendored WPT: raw UTF-8 BOM differs at C# file I/O. Compare old inventory and canonical WPT/reftest receipt hashes separately, retaining every intended case and bound."
+    },
+    {
+      "gate": "inventory-final-3",
+      "exit": 1,
+      "reason": "Preserved 180-second recorder transport timeout on the large unchanged specification; four isolated host jobs complete under the brief 900-second foreground cap with the exact D1205 bytes. No renderer limit/reference/raster bound changes."
+    },
+    {
+      "gate": "large-java",
+      "exit": 1,
+      "reason": "Preserved 180-second recorder transport timeout on the large unchanged specification; four isolated host jobs complete under the brief 900-second foreground cap with the exact D1205 bytes. No renderer limit/reference/raster bound changes."
+    },
+    {
+      "gate": "large-go",
+      "exit": 1,
+      "reason": "Preserved 180-second recorder transport timeout on the large unchanged specification; four isolated host jobs complete under the brief 900-second foreground cap with the exact D1205 bytes. No renderer limit/reference/raster bound changes."
+    },
+    {
+      "gate": "large-go-single-cpu",
+      "exit": 1,
+      "reason": "Preserved 180-second recorder transport timeout on the large unchanged specification; four isolated host jobs complete under the brief 900-second foreground cap with the exact D1205 bytes. No renderer limit/reference/raster bound changes."
+    }
+  ],
+  "mutation_controls_red": 8,
+  "production_source_font_files_unchanged": 2652,
+  "inventory": {
+    "baseline": "2a688e7cd0724621e50abd024f7abd12751d9fcc",
+    "inputs": 1090,
+    "unchanged_inputs": 1090,
+    "unchanged_host_comparisons": 4360,
+    "reused_source_verified_baselines": 1090,
+    "fresh_after_pdfs": 4360,
+    "fresh_before_pdfs": 0
+  },
+  "canonical_conformance": {
+    "reftest": {
+      "documents": 30,
+      "host_pdf_comparisons": 120,
+      "skipped_cases": [],
+      "before_receipt_sha256": "28a6e4ba1e978455881314aee9c34517ddd1fbae083c92b754945ae057940906",
+      "after_receipt_sha256": "28a6e4ba1e978455881314aee9c34517ddd1fbae083c92b754945ae057940906",
+      "complete_receipt_unchanged": true
+    },
+    "wpt": {
+      "documents": 45,
+      "host_pdf_comparisons": 180,
+      "skipped_cases": [
+        "css/css-fonts/font-family-name-001.xht",
+        "css/css-fonts/font-family-name-002.xht"
+      ],
+      "before_receipt_sha256": "dd3040770f801c1054ae6f037325baa78d2e0ad5ee157439b703b67405d7b30a",
+      "after_receipt_sha256": "dd3040770f801c1054ae6f037325baa78d2e0ad5ee157439b703b67405d7b30a",
+      "complete_receipt_unchanged": true
+    }
+  },
+  "packages_published": false,
+  "workflow_dispatched": false
+}

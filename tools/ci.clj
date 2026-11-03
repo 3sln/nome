@@ -11,9 +11,10 @@
 (defn coverage []
   (let [listed (set (map keyword (:gates (config)))) actual (tasks)]
     (assert (= actual listed) (str "stale ci/gate-map.edn: missing " (clojure.set/difference actual listed) " extra " (clojure.set/difference listed actual)))
+    (assert (= ["--check"] (get-in (config) [:arguments "docs"])) "docs gate must run --check")
     (println "ok CI map covers" (count actual) "gates; unknown paths request all gates")))
 (defn plan []
-  (println (json/generate-string {:include (mapv (fn [g] {:gate g}) (:gates (config)))})))
+  (println (json/generate-string {:include (mapv (fn [g] {:gate g :args (str/join " " (get-in (config) [:arguments g] []))}) (:gates (config)))})))
 (let [[op & more] *command-line-args*]
   (case op
     "coverage" (coverage)

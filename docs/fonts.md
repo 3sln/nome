@@ -1,5 +1,11 @@
 # Fonts
 
+Start with the [SDK/CLI guides](../README.md#install), [settings](settings.md)
+and [determinism contract](determinism.md). All package coordinates below are
+prepared locally and **not yet published**. Authored URL fonts require a matching
+[resource resolver](security.md) or inline data URL; configured byte/pixel/fetch
+bounds are listed in the [generated limits table](limits.md).
+
 Nome's default `font-sources: bundled` uses the same unmodified font programs
 in every host. Rendering needs no system font installation or application
 resolver. The fourteen files are pinned in [release/fonts.edn](../release/fonts.edn)

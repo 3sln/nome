@@ -67,6 +67,10 @@ excluded, rather than stripped or rewritten. Runtime validation rejects missing
 resources, external fetch dependencies, escaping paths, self references,
 unlisted reftests and changed file pins. WPT's original source stays on disk;
 a temporary render copy adds a directory base URL and the pinned Ahem stylesheet.
+The copy is decoded with UTF-8-sig, uniformly consuming an initial BOM. This
+matters because the generic C# file driver strips that BOM while other native
+file readers preserve it. Conformance PDF identity must use this canonical
+transport; D1206 records the raw-input diagnostic and equal decoded-input control.
 The driver maps only that synthetic origin to the vendored root. This provides
 relative and root-relative resources without network I/O. The HTML input path
 is used; the two installed-CSSTest-font XHTML cases are skipped, and a flex
@@ -89,7 +93,7 @@ render errors, missing hosts, malformed PDFs, pin changes and bad manifests
 always fail, including for expected failures. Multiple match references use WPT's
 alternative-reference semantics: at least one complete reference must match.
 
-```sh
+```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 bb reftest
 bb wpt
 bb wpt --suite css-tables

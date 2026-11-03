@@ -136,7 +136,11 @@ jobs:
           LC_ALL: en_US.UTF-8
         run: |
           set -o pipefail
-          bb ${{ matrix.gate }} 2>&1 | tee gate-output.txt
+          if [[ '${{ matrix.gate }}' == docs ]]; then
+            bb docs --check 2>&1 | tee gate-output.txt
+          else
+            bb ${{ matrix.gate }} 2>&1 | tee gate-output.txt
+          fi
           if grep -q 'FAIL' gate-output.txt; then
             echo "::error::bb ${{ matrix.gate }} reported FAIL in its output"
             exit 1

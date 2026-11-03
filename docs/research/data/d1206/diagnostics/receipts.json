@@ -1,0 +1,26 @@
+[
+  {
+    "name": "docs-generate",
+    "exit": 1,
+    "note": "Initial driver call omitted root, so Go skipped bundled-font resolve; harness corrected without runtime changes.",
+    "sha256": "7dfa4f219a1101a6efae98bbdfb102049784b4193713604f2e172119c7f53d98"
+  },
+  {
+    "name": "docs-generate-2",
+    "exit": 0,
+    "note": "Corrected explicit root; both examples agree in four hosts.",
+    "sha256": "c5320fc6d14dc0617aab3fd7ac2ed0c706d5b56582dea820081879f755019c22"
+  },
+  {
+    "name": "docs-check",
+    "exit": 0,
+    "note": "First complete packaged-snippet proof before the final CI argument-forwarding law.",
+    "sha256": "f61e6340f33a74dc07548bb651bf8b34f21436b320398cbb3c7e21b37dedd2a9"
+  },
+  {
+    "name": "docs-mutations-final",
+    "exit": 0,
+    "note": "Eight RED controls, byte-exact restoration; final emit/unit/engine follow.",
+    "sha256": "31d1af4686d86ea1fca903e9b532d5671ff4ae3bdae64700b67759dd035e2a5a"
+  }
+]

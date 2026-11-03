@@ -1,0 +1,49 @@
+# Java quickstart
+
+JDK 21 or newer; Maven for package assembly.
+
+
+Packages are **not published yet**. The instructions here consume local `bb package`
+artifacts at the repository's current 0.1.0 version; no registry install is implied.
+See [the install table](../../README.md#install) for planned registry coordinates.
+Package assembly requires the corresponding toolchain; [releasing](../releasing.md)
+lists the complete maintainer setup.
+
+Copy [the invoice HTML](../../examples/invoice/index.html) into your working
+directory as `invoice.html`. The program renders it using bundled fonts and writes
+`out.pdf` (C++ uses `out-cpp.pdf`). Try [the report](../../examples/report/index.html)
+by copying it to the same input name. No file or HTTP resolver is needed because
+both documents contain their styles and use bundled fonts.
+
+Run `bb package --host java`. Use `dist/java/maven/com/3sln/nome/0.1.0/nome-0.1.0.jar`: compile with `javac -cp /path/to/nome-0.1.0.jar Consumer.java`, then run `java -cp .:/path/to/nome-0.1.0.jar Consumer` (use `;` for the Windows classpath separator). The jar carries all bundled fonts.
+
+```java snippet=Consumer.java
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+class Consumer {
+    public static void main(String[] args) throws Exception {
+        var engine = new nome.Engine(nome.Engine.newConfig());
+        var medium = new nome.Medium(794 * 64, 1123 * 64, 1123 * 64, 0, 0);
+        var pdf = engine.render(Files.readString(Path.of("invoice.html")), medium);
+        Files.write(Path.of("out.pdf"), pdf);
+    }
+}
+```
+
+Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
+794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
+Author `@page` rules can replace that geometry.
+
+Engine refusals throw a runtime exception; keep its named message. Java settings/limits are installed on the current execution thread; the last installation lasts until replaced. The jar declares Automatic-Module-Name `nome`.
+
+Use this binding’s Config setting/limit methods before constructing the engine.
+See [settings](../settings.md), the [generated limits](../limits.md),
+[fonts](../fonts.md) and [resolver security](../security.md). External resource
+schemes are opt-in. Pin resource bytes and keep bundled fonts for the
+[determinism promise](../determinism.md).
+
+`bb docs --check` compiles and executes the exact displayed source against
+the local packaged artifact and compares its PDF with the checked-in invoice.
+Platform-specific install commands above are instructions, not a claim of
+executed Windows/Linux validation.
