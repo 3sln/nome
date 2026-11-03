@@ -1,0 +1,250 @@
+{:upstream "https://github.com/web-platform-tests/wpt",
+ :commit "7a1a52c0470d69eb825d5f07808fc36118563a48",
+ :suites
+ ["css-page"
+  "css-break"
+  "css-fonts"
+  "css-text"
+  "css-tables"
+  "css-flexbox"
+  "css-grid"
+  "css-backgrounds"
+  "css-color"
+  "css-values"
+  "css-counter-styles"
+  "css-lists"
+  "css-multicol"
+  "css-gcpm"],
+ :suite-skips
+ {:css-gcpm
+  "All 20 upstream HTML files are manual tests without rel=match at this pin; excluded by reftests-only policy. Local GCPM coverage is in test/reftests."},
+ :tests
+ [{:test "css/css-page/basic-pagination-001-print.html",
+   :suite "css-page",
+   :expect "fail",
+   :reason
+   "Trailing page break produces an extra page: test 2 vs reference 1."}
+  {:test "css/css-page/fixedpos-001-print.html",
+   :suite "css-page",
+   :expect "pass"}
+  {:test "css/css-break/block-in-inline-001.html",
+   :suite "css-break",
+   :expect "fail",
+   :reason
+   "Parallel-flow/absolute fragmentation differs from reference (page count or green-square pixels); see D1205 report."}
+  {:test "css/css-break/abspos-001-print.html",
+   :suite "css-break",
+   :expect "fail",
+   :reason
+   "Parallel-flow/absolute fragmentation differs from reference (page count or green-square pixels); see D1205 report."}
+  {:test "css/css-fonts/font-family-name-001.xht",
+   :suite "css-fonts",
+   :expect "skip",
+   :reason
+   "Requires installed CSSTest fonts; hermetic bundled mode must not substitute them"}
+  {:test "css/css-fonts/font-family-name-002.xht",
+   :suite "css-fonts",
+   :expect "skip",
+   :reason
+   "Requires installed CSSTest fonts; hermetic bundled mode must not substitute them"}
+  {:test "css/css-fonts/font-size-zero-1.html",
+   :suite "css-fonts",
+   :expect "fail",
+   :reason
+   "Zero-size paragraph/margin layout differs from upstream reference at 96 dpi; retained as an exact expected difference, not an installed-font test."}
+  {:test "css/css-text/white-space/white-space-normal-011.html",
+   :suite "css-text",
+   :expect "fail",
+   :reason
+   "Whitespace/tab layout differs from upstream precomposed reference at 96 dpi; see D1205 measured pixel counts."}
+  {:test "css/css-text/white-space/white-space-pre-011.html",
+   :suite "css-text",
+   :expect "fail",
+   :reason
+   "Whitespace/tab layout differs from upstream precomposed reference at 96 dpi; see D1205 measured pixel counts."}
+  {:test "css/css-tables/border-collapse-empty-cell.html",
+   :suite "css-tables",
+   :expect "pass"}
+  {:test "css/css-tables/anonymous-table-ws-001.html",
+   :suite "css-tables",
+   :expect "pass"}
+  {:test "css/css-flexbox/align-content-001.htm",
+   :suite "css-flexbox",
+   :expect "fail",
+   :reason
+   "align-content stretched item edges differ: 100 pixels, maximum channel difference 32 at 96 dpi; exact comparison retained."}
+  {:test "css/css-grid/anonymous-grid-items-001.html",
+   :suite "css-grid",
+   :expect "pass"}
+  {:test
+   "css/css-grid/grid-fragmentation-between-rows-001-print.tentative.html",
+   :suite "css-grid",
+   :expect "pass"}
+  {:test
+   "css/css-backgrounds/background-color-body-propagation-001.html",
+   :suite "css-backgrounds",
+   :expect "fail",
+   :reason
+   "Body propagation/content-box clipping differs from upstream reference at 96 dpi; see D1205 metrics."}
+  {:test "css/css-backgrounds/background-clip-content-box-001.html",
+   :suite "css-backgrounds",
+   :expect "fail",
+   :reason
+   "Body propagation/content-box clipping differs from upstream reference at 96 dpi; see D1205 metrics."}
+  {:test "css/css-color/background-color-rgb-001.html",
+   :suite "css-color",
+   :expect "fail",
+   :reason
+   "RGB/HSL alpha and syntax reference differs at 96 dpi; see D1205 metrics. No broad color tolerance."}
+  {:test "css/css-color/background-color-hsl-001.html",
+   :suite "css-color",
+   :expect "fail",
+   :reason
+   "RGB/HSL alpha and syntax reference differs at 96 dpi; see D1205 metrics. No broad color tolerance."}
+  {:test "css/css-values/calc-width-block-1.html",
+   :suite "css-values",
+   :expect "pass"}
+  {:test "css/css-values/angle-units-001.html",
+   :suite "css-values",
+   :expect "fail",
+   :reason
+   "Invalid-angle fallback gradient differs from the green-square reference: 10100 pixels, maximum channel difference 255.",
+   :tolerance {:max-difference 1, :pixels 4400},
+   :tolerance-reason
+   "Upstream fuzzy metadata: maxDifference=0-1; totalPixels=0-4400. Applied as upper bounds across all pages."}
+  {:test "css/css-counter-styles/counter-suffix.html",
+   :suite "css-counter-styles",
+   :expect "fail",
+   :reason
+   "Counter suffix/RTL marker reference differs: 6348 pixels at 96 dpi; needs marker/coverage investigation."}
+  {:test "css/css-counter-styles/counter-name-case-sensitive.html",
+   :suite "css-counter-styles",
+   :expect "pass"}
+  {:test "css/css-lists/counter-001.html",
+   :suite "css-lists",
+   :expect "pass"}
+  {:test "css/css-lists/counter-002.html",
+   :suite "css-lists",
+   :expect "pass"}
+  {:test "css/css-multicol/column-count-used-001.html",
+   :suite "css-multicol",
+   :expect "fail",
+   :reason
+   "Used column count or draft column-height/wrap geometry differs from the green-square reference; see D1205 metrics."}
+  {:test "css/css-multicol/column-height-001.html",
+   :suite "css-multicol",
+   :expect "fail",
+   :reason
+   "Used column count or draft column-height/wrap geometry differs from the green-square reference; see D1205 metrics."}],
+ :files
+ {"css/css-fonts/font-size-zero-1-ref.html"
+  "fb1bd4ec80eb591ea145888318009715cfc777475adae7b1cfd4f0977a14fdee",
+  "css/css-values/angle-units-001.html"
+  "99363b078e58c016949ad5a0ad8a3a28d405e428542ebdd6bf01aca14b958b31",
+  "css/css-text/white-space/reference/white-space-normal-011-ref.html"
+  "a65c9ecadfbe8b5cb188f60a66dec854913e0af47d0bc044507e92b6b543adba",
+  "css/css-color/background-color-hsl-001-ref.html"
+  "b501c3a66fc38c715fc70b8310aa4778a2410637f18e3498515214f2bca2c3c8",
+  "css/css-backgrounds/background-color-body-propagation-001.html"
+  "a8dc4109725be4e521485a11cc43181fb63bd0172f960ca960a724604c18dc48",
+  "css/css-fonts/font-size-zero-1.html"
+  "d959c06c6dc468ae06b392693b18bfb48ad178f2f06ab97c618890ce031b5915",
+  "css/css-multicol/column-count-used-001.html"
+  "0071b04fdcb3bd6dd3e362c08f61b2fd63816618046940dea31a28f8a66f2f01",
+  "css/css-lists/counter-002-ref.html"
+  "d22f3473f2b1eb5e31b9be08c394f120f9813be4c4690eda90519fce527fd99a",
+  "css/css-lists/counter-002.html"
+  "0c7cf48f43d6090ec6fcc28f4f8e1be9df665dbd21c51522da96fba9b33a45de",
+  "css/css-backgrounds/background-clip-content-box-001.html"
+  "ecdf23588dc60d486a349b8d4826e574c2682e119061b96736188d3bcf883435",
+  "css/css-grid/grid-fragmentation-between-rows-001-print-ref.tentative.html"
+  "09f14a3a8715067d98195d854a6bbf9f507f18f48cc49765941a68bd1df2c43c",
+  "css/css-break/block-in-inline-001.html"
+  "6278429e3825edbd620fe5dff55bc3a5aba5dcba39a0d365c847a8afffb7218f",
+  "css/css-fonts/font-family-name-001.xht"
+  "737d400cec7391fb432c91500ce38618d58a250900a98d62172732978c71a5b8",
+  "LICENSE"
+  "5fac07febb0e2a97fb0d7b0def149ec08b642e1ba4b9c345283ab1cbd2af6570",
+  "css/css-text/white-space/white-space-pre-011.html"
+  "555b3b2f6fe4ee376ebf93de399e4d36a84333025cd75e8402b9fc1b3e2fc7f4",
+  "css/css-flexbox/reference/align-content-001-ref.html"
+  "5be8b76374b6e0b50d2dcc07e43ce67e1eb827819cee63d305960851277ce5b6",
+  "css/css-page/fixedpos-001-print-ref.html"
+  "529ec8338b899aad073f47f54bfa1f5a3441fc16105c1492139a3db3953d400a",
+  "css/css-values/calc-width-block-1.html"
+  "3e2e976674d073ecb8b6ffef25d65a9d17682db533ca0425e54c5675d1fad402",
+  "css/css-fonts/font-family-name-002.xht"
+  "13a0aadd7b1f2cbe2d7881f61237043b99195ac6382e6573e19d45fc98905347",
+  "css/css-counter-styles/counter-suffix.html"
+  "9915d09fb54b047ff60ed39f1a27df1a6b7683e9d0b90ab043ed7e1f98ca33c3",
+  "css/css-grid/anonymous-grid-items-001.html"
+  "74eeedb00fc48ba9cb9fb3c160b90f9d236c37f2e30d65ba9df7f1fb66158c87",
+  "css/css-color/background-color-rgb-001-ref.html"
+  "f85b66c2be796735ad60311ee30e335ccc3b9ae815c59fd7ffd4df89cc1e9459",
+  "css/css-tables/anonymous-table-ws-001.html"
+  "659211a61467897cf6822fe626ec6abb374aa13f6da309b6ccfea0e8684c4fd1",
+  "css/reference/ref-filled-green-100px-square.xht"
+  "b7d98bb3f8b7b70e8f76f0b7e99566bc09ca5e5cbae1cef571d7843be87da4f0",
+  "css/css-tables/border-collapse-empty-cell.html"
+  "6e7d1a517104b02bbd6c796b3cf4da373cd767b25dd90235fa49b4d3e6bd7a11",
+  "css/css-counter-styles/counter-suffix-ref.html"
+  "1d3882a53d26a89fd9804c3d1602da262f28df05290755f71f89e541c2844c26",
+  "css/css-tables/border-collapse-empty-cell-ref.html"
+  "5172fb077f17b5563642f248d401a022bfa2ef026b072c9af0daab88c7cd60e7",
+  "css/css-multicol/column-height-001.html"
+  "3866caa0199c73ef2d88766127502f7e7cf3f26f146e1fc0f4f1c7d277450d8c",
+  "fonts/ahem.css"
+  "5d8b9526d7be573871022125d5ec44f4893e4d851c26ab3fb6df44219422111c",
+  "css/css-break/abspos-001-print.html"
+  "57c1e279a38de068399697b61a2a6e4f5f837dcb1d72839d2f53da13cfa3f16f",
+  "css/css-break/abspos-001-print-ref.html"
+  "68224c4fe76a307dfe5250257b26b259c22396041f03be16edfc44d48e0da6ee",
+  "css/css-tables/anonymous-table-ws-001-ref.html"
+  "ccc047cc0f0da114efab1f6ff32e024f23ccdb57e525087522a02aef100cba35",
+  "css/css-grid/reference/anonymous-grid-items-001-ref.html"
+  "3b5813fa877279013aa232cf3d021baf178d1a215732e99355ebb04efdcb2e4b",
+  "css/css-backgrounds/reference/background-clip-content-box-ref.html"
+  "27e0d1ed3f3b56901ac95942c2ef67621a7142b42368b4ff0395b5470b171712",
+  "css/css-fonts/font-family-name-ref.xht"
+  "bed9400e90ebd9ddb97ae152f7be68d4ec4cb082e6ca9333859172ab4ecbb53f",
+  "css/css-lists/counter-001-ref.html"
+  "ad63cec5d8542d98b91f498fa20fb8873fa88ea651bde3edaaa4a660d6fc4d9c",
+  "css/css-page/basic-pagination-001-print-ref.html"
+  "95fb3cf42286019e0f9ab1be8809a137a16029fbd3272df9c52e8796445a80b8",
+  "css/css-text/white-space/reference/white-space-pre-011-ref.html"
+  "96aa015f37400de50479e752cfefbbc23db166c2c4d1fb197258bee54a45d683",
+  "css/css-grid/grid-fragmentation-between-rows-001-print.tentative.html"
+  "f8ec17ad5f8cd9fc9424276087f53152a88bfc3265bd56e68e43fa0f813f190b",
+  "fonts/Ahem.ttf"
+  "b719ecb31c5b21fc573c03f6421c74ac63c271a5a3ff841e34f9705fb94b8448",
+  "css/css-counter-styles/counter-name-case-sensitive.html"
+  "140c0a8293ce42c2991726f1bdf56f0c243f82a3adb3a2ffa02fac4c5b2e4c57",
+  "css/css-counter-styles/counter-name-case-sensitive-ref.html"
+  "087f0dc8a78d8c7fb9cbd334053b3569642b6d37cc43b46e583ec9ad006a77d6",
+  "css/css-text/white-space/white-space-normal-011.html"
+  "07352de151c1d01d0dc2a40c4acc39d5f3b995f6440c69b820b98fcb162e41e7",
+  "css/css-color/background-color-hsl-001.html"
+  "214647b7e866138c27ac1b94ad725f9bd2e13404233363d2dfa06e444df8a0ac",
+  "fonts/Ahem-COPYING"
+  "3100f58a80de8fcd9dee4280dc4e52a45cc25a2084006e6b8fb5750708a388f8",
+  "css/css-page/fixedpos-001-print.html"
+  "26bd3466101c4392332f27b991fd094bc81be7c424d572053009a145e67be8c8",
+  "css/css-values/calc-width-block-1-ref.html"
+  "73e835b8334268a503c9f27b9fda5814ec7590e05d0f938101eab4962e70085f",
+  "css/css-backgrounds/background-color-body-propagation-ref.html"
+  "cc8442ca41870460498fcffb8eecf3ba7435167b7f6231af74a46ce716de3839",
+  "fonts/Ahem-README"
+  "e5314468f94f7d9caf62bd8f6871ebf81c96827254043dac95814c943852d40e",
+  "css/css-page/basic-pagination-001-print.html"
+  "f10447cfce6be40db8e53c70d48194187f00456fbc9b04979b8a51f3b004c50d",
+  "css/css-color/background-color-rgb-001.html"
+  "94e170fda2adcddc98c45b4965e7bcabe049d03d41f4da877dce561c8d13e7ee",
+  "css/css-lists/counter-001.html"
+  "3d262a785a5376adf1794ed426ba90f0b6ff769f1b8588d26a58521a59164992",
+  "css/css-flexbox/align-content-001.htm"
+  "1f963e97946979503fdb87ae6a9ec8ecdab37d2b993438dcf9ba928582a39a0c"},
+ :source-mapping
+ {:LICENSE "LICENSE.md",
+  :fonts/Ahem-COPYING "https://dev.w3.org/CSS/fonts/ahem/COPYING",
+  :fonts/Ahem-README
+  "https://www.w3.org/Style/CSS/Test/Fonts/Ahem/README"}}

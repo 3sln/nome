@@ -1,0 +1,13 @@
+{
+  "baseline": "2a688e7cd0724621e50abd024f7abd12751d9fcc",
+  "production_sources_unchanged": true,
+  "source_files": 2472,
+  "sources_sha256": "41ecfd94a0431bc8a69060b9de7f7edf4ab2321bfc29190dc0801315ccfdab84",
+  "before_and_after_drivers": "Same exact binaries: all production sources are unchanged from D1204; inventory renders both arms afresh",
+  "drivers": {
+    "driver-go": "7a7989aea7deaeec1ca8b58a82eb219244f83a53ed66f4713d9e4d0658794226",
+    "driver-rust": "388ffda032272d8d2dc5e4a18ec245a7412e414ef1091012a5900ef628961c2e",
+    "render-java": "ffd93e5a67ebf0d4fdf7a630ae16ea7f6289821acb736606dbbd20a8625b3cb6",
+    "driver-csharp": "015ff707daf24298a9e7ce11b45844e253aafce07d1c9ae8b1563b6ad85a5d1a"
+  }
+}

@@ -1,0 +1,47 @@
+{:features
+ ["tables"
+  "floats"
+  "multicol"
+  "grid-fragmentation"
+  "flex-fragmentation"
+  "margin-boxes"
+  "counters"
+  "generated-content"
+  "bidi"
+  "svg"
+  "mathml"
+  "gradients"
+  "shadows"
+  "transforms"
+  "form-controls"],
+ :tests
+ [{:test "tables/basic.html", :suite "tables", :expect "pass"}
+  {:test "floats/basic.html", :suite "floats", :expect "pass"}
+  {:test "multicol/basic.html", :suite "multicol", :expect "pass"}
+  {:test "grid-fragmentation/basic.html",
+   :suite "grid-fragmentation",
+   :expect "pass"}
+  {:test "flex-fragmentation/basic.html",
+   :suite "flex-fragmentation",
+   :expect "pass"}
+  {:test "margin-boxes/basic.html",
+   :suite "margin-boxes",
+   :expect "pass"}
+  {:test "counters/basic.html", :suite "counters", :expect "pass"}
+  {:test "generated-content/basic.html",
+   :suite "generated-content",
+   :expect "pass"}
+  {:test "bidi/basic.html", :suite "bidi", :expect "pass"}
+  {:test "svg/basic.html", :suite "svg", :expect "pass"}
+  {:test "mathml/basic.html", :suite "mathml", :expect "pass"}
+  {:test "gradients/basic.html",
+   :suite "gradients",
+   :expect "pass",
+   :tolerance {:max-difference 32, :pixels 40},
+   :tolerance-reason
+   "CSS versus SVG representation of the same linear gradient: one 40-pixel vertical shading-sample column differs by at most 32 channel levels at 96 dpi. All other pixels match exactly; fixed coordinates, no registration."}
+  {:test "shadows/basic.html", :suite "shadows", :expect "pass"}
+  {:test "transforms/basic.html", :suite "transforms", :expect "pass"}
+  {:test "form-controls/basic.html",
+   :suite "form-controls",
+   :expect "pass"}]}

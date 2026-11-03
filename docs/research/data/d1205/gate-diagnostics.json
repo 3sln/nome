@@ -1,0 +1,71 @@
+[
+  {
+    "gate": "inventory-1",
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/kin/scripts/overflow-inventory",
+      "--baseline",
+      "2a688e7c",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/inventory-1.json",
+      "--cohort",
+      "1",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 124,
+    "contains_FAIL": true,
+    "seconds": 908.41,
+    "log_sha256": "cc85d88ee50e025e3f494d12cf52e75f942f390bee15d96361c93daed84a41d1",
+    "archived_log": "inventory-1-attempt-1.txt.gz"
+  },
+  {
+    "gate": "inventory-3",
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/kin/scripts/overflow-inventory",
+      "--baseline",
+      "2a688e7c",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/inventory-3.json",
+      "--cohort",
+      "3",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 1,
+    "contains_FAIL": false,
+    "seconds": 823.11,
+    "log_sha256": "dd311b4a10432808a92f47bead994ef92f7f36e821c4a5137e2682b4f23c487d",
+    "archived_log": "inventory-3-attempt-1.txt.gz"
+  },
+  {
+    "gate": "inventory-3",
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/kin/scripts/overflow-inventory",
+      "--baseline",
+      "2a688e7c",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/inventory-3.json",
+      "--cohort",
+      "3",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 124,
+    "contains_FAIL": true,
+    "seconds": 909.08,
+    "log_sha256": "9b62f9ecba8ba83c2fda49ea16ec5eb468e090aab878be59e193be34f2f3443b",
+    "archived_log": "inventory-3-attempt-2.txt.gz"
+  }
+]

@@ -1,0 +1,847 @@
+{
+  "rasterizer_sha256": "5069454d8778aa5d9baf07cb679c42abe204b1e50300cbddbd7b183ec612893c",
+  "manifest_sha256": "a7aaf40e460067bca4fb72b953bcad40df469f783277491de3f6a1f2de6cac56",
+  "rasterizer": "pdftoppm version 26.08.0",
+  "dpi": 96,
+  "upstream_commit": "7a1a52c0470d69eb825d5f07808fc36118563a48",
+  "suites": {
+    "css-backgrounds": {
+      "pass": 0,
+      "fail": 2,
+      "skip": 0,
+      "executed": 2,
+      "rate": 0.0
+    },
+    "css-break": {
+      "pass": 0,
+      "fail": 2,
+      "skip": 0,
+      "executed": 2,
+      "rate": 0.0
+    },
+    "css-color": {
+      "pass": 0,
+      "fail": 2,
+      "skip": 0,
+      "executed": 2,
+      "rate": 0.0
+    },
+    "css-counter-styles": {
+      "pass": 1,
+      "fail": 1,
+      "skip": 0,
+      "executed": 2,
+      "rate": 50.0
+    },
+    "css-flexbox": {
+      "pass": 0,
+      "fail": 1,
+      "skip": 0,
+      "executed": 1,
+      "rate": 0.0
+    },
+    "css-fonts": {
+      "pass": 0,
+      "fail": 1,
+      "skip": 2,
+      "executed": 1,
+      "rate": 0.0
+    },
+    "css-gcpm": {
+      "pass": 0,
+      "fail": 0,
+      "skip": 0,
+      "executed": 0,
+      "rate": null
+    },
+    "css-grid": {
+      "pass": 2,
+      "fail": 0,
+      "skip": 0,
+      "executed": 2,
+      "rate": 100.0
+    },
+    "css-lists": {
+      "pass": 2,
+      "fail": 0,
+      "skip": 0,
+      "executed": 2,
+      "rate": 100.0
+    },
+    "css-multicol": {
+      "pass": 0,
+      "fail": 2,
+      "skip": 0,
+      "executed": 2,
+      "rate": 0.0
+    },
+    "css-page": {
+      "pass": 1,
+      "fail": 1,
+      "skip": 0,
+      "executed": 2,
+      "rate": 50.0
+    },
+    "css-tables": {
+      "pass": 2,
+      "fail": 0,
+      "skip": 0,
+      "executed": 2,
+      "rate": 100.0
+    },
+    "css-text": {
+      "pass": 0,
+      "fail": 2,
+      "skip": 0,
+      "executed": 2,
+      "rate": 0.0
+    },
+    "css-values": {
+      "pass": 1,
+      "fail": 1,
+      "skip": 0,
+      "executed": 2,
+      "rate": 50.0
+    }
+  },
+  "results": [
+    {
+      "test": "css/css-page/basic-pagination-001-print.html",
+      "suite": "css-page",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 2,
+      "pdf_sha256": {
+        "go": "36afd7d1be0c7f329ed62261d106541591cc2daced70cbc3677c13f214636823",
+        "rust": "36afd7d1be0c7f329ed62261d106541591cc2daced70cbc3677c13f214636823",
+        "java": "36afd7d1be0c7f329ed62261d106541591cc2daced70cbc3677c13f214636823",
+        "csharp": "36afd7d1be0c7f329ed62261d106541591cc2daced70cbc3677c13f214636823"
+      },
+      "matches": [
+        {
+          "reference": "css/css-page/basic-pagination-001-print-ref.html",
+          "matched": false,
+          "metrics": {
+            "page-count": [
+              2,
+              1
+            ]
+          },
+          "pdf_sha256": {
+            "go": "deb5b683ae7d686a2d68d1bebe8aa54edbfcf482dd70351d84180f31b4aab62c",
+            "rust": "deb5b683ae7d686a2d68d1bebe8aa54edbfcf482dd70351d84180f31b4aab62c",
+            "java": "deb5b683ae7d686a2d68d1bebe8aa54edbfcf482dd70351d84180f31b4aab62c",
+            "csharp": "deb5b683ae7d686a2d68d1bebe8aa54edbfcf482dd70351d84180f31b4aab62c"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-page/fixedpos-001-print.html",
+      "suite": "css-page",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "e98b308435eb4ac8fed73f3bce7003fdb1ea4b88a648fb8334cb9e147ab5f205",
+        "rust": "e98b308435eb4ac8fed73f3bce7003fdb1ea4b88a648fb8334cb9e147ab5f205",
+        "java": "e98b308435eb4ac8fed73f3bce7003fdb1ea4b88a648fb8334cb9e147ab5f205",
+        "csharp": "e98b308435eb4ac8fed73f3bce7003fdb1ea4b88a648fb8334cb9e147ab5f205"
+      },
+      "matches": [
+        {
+          "reference": "css/css-page/fixedpos-001-print-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "71ae00b25c3daf14b9b3be0c657e276e2e75c325c585772f84c4f448413c3cfa",
+            "rust": "71ae00b25c3daf14b9b3be0c657e276e2e75c325c585772f84c4f448413c3cfa",
+            "java": "71ae00b25c3daf14b9b3be0c657e276e2e75c325c585772f84c4f448413c3cfa",
+            "csharp": "71ae00b25c3daf14b9b3be0c657e276e2e75c325c585772f84c4f448413c3cfa"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-break/block-in-inline-001.html",
+      "suite": "css-break",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "a7f0d25133469ecdc88a7a6c55b45afff4adf67af3156177be1df20b334729d8",
+        "rust": "a7f0d25133469ecdc88a7a6c55b45afff4adf67af3156177be1df20b334729d8",
+        "java": "a7f0d25133469ecdc88a7a6c55b45afff4adf67af3156177be1df20b334729d8",
+        "csharp": "a7f0d25133469ecdc88a7a6c55b45afff4adf67af3156177be1df20b334729d8"
+      },
+      "matches": [
+        {
+          "reference": "css/reference/ref-filled-green-100px-square.xht",
+          "matched": false,
+          "metrics": {
+            "max-difference": 255,
+            "pixels": 15400
+          },
+          "pdf_sha256": {
+            "go": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "rust": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "java": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "csharp": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-break/abspos-001-print.html",
+      "suite": "css-break",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 3,
+      "pdf_sha256": {
+        "go": "366dadb4a2149f5a9a81449387826b11874099b59a78ecdb1aab684deca20b24",
+        "rust": "366dadb4a2149f5a9a81449387826b11874099b59a78ecdb1aab684deca20b24",
+        "java": "366dadb4a2149f5a9a81449387826b11874099b59a78ecdb1aab684deca20b24",
+        "csharp": "366dadb4a2149f5a9a81449387826b11874099b59a78ecdb1aab684deca20b24"
+      },
+      "matches": [
+        {
+          "reference": "css/css-break/abspos-001-print-ref.html",
+          "matched": false,
+          "metrics": {
+            "page-count": [
+              3,
+              2
+            ]
+          },
+          "pdf_sha256": {
+            "go": "0bd46e9b387d24f1ebc5424db16e69eed069d035f21415dfa05265117ca1d0af",
+            "rust": "0bd46e9b387d24f1ebc5424db16e69eed069d035f21415dfa05265117ca1d0af",
+            "java": "0bd46e9b387d24f1ebc5424db16e69eed069d035f21415dfa05265117ca1d0af",
+            "csharp": "0bd46e9b387d24f1ebc5424db16e69eed069d035f21415dfa05265117ca1d0af"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-fonts/font-family-name-001.xht",
+      "suite": "css-fonts",
+      "expect": "skip",
+      "actual": "skip",
+      "reason": "Requires installed CSSTest fonts; hermetic bundled mode must not substitute them"
+    },
+    {
+      "test": "css/css-fonts/font-family-name-002.xht",
+      "suite": "css-fonts",
+      "expect": "skip",
+      "actual": "skip",
+      "reason": "Requires installed CSSTest fonts; hermetic bundled mode must not substitute them"
+    },
+    {
+      "test": "css/css-fonts/font-size-zero-1.html",
+      "suite": "css-fonts",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "fc21a73e129d55bd8e9b2f17f716fa1c6d4a5794ed841632102d68f49b08201c",
+        "rust": "fc21a73e129d55bd8e9b2f17f716fa1c6d4a5794ed841632102d68f49b08201c",
+        "java": "fc21a73e129d55bd8e9b2f17f716fa1c6d4a5794ed841632102d68f49b08201c",
+        "csharp": "fc21a73e129d55bd8e9b2f17f716fa1c6d4a5794ed841632102d68f49b08201c"
+      },
+      "matches": [
+        {
+          "reference": "css/css-fonts/font-size-zero-1-ref.html",
+          "matched": false,
+          "metrics": {
+            "max-difference": 255,
+            "pixels": 3744
+          },
+          "pdf_sha256": {
+            "go": "13574e94a9c39bcb8af8882d740e4d308e7f127b32e4844e4dbbeb3988772f38",
+            "rust": "13574e94a9c39bcb8af8882d740e4d308e7f127b32e4844e4dbbeb3988772f38",
+            "java": "13574e94a9c39bcb8af8882d740e4d308e7f127b32e4844e4dbbeb3988772f38",
+            "csharp": "13574e94a9c39bcb8af8882d740e4d308e7f127b32e4844e4dbbeb3988772f38"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-text/white-space/white-space-normal-011.html",
+      "suite": "css-text",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "7ed01a56e896d0122075f4392bd837f74374b4ebe0c225cb682a9462ef4cb4ea",
+        "rust": "7ed01a56e896d0122075f4392bd837f74374b4ebe0c225cb682a9462ef4cb4ea",
+        "java": "7ed01a56e896d0122075f4392bd837f74374b4ebe0c225cb682a9462ef4cb4ea",
+        "csharp": "7ed01a56e896d0122075f4392bd837f74374b4ebe0c225cb682a9462ef4cb4ea"
+      },
+      "matches": [
+        {
+          "reference": "css/css-text/white-space/reference/white-space-normal-011-ref.html",
+          "matched": false,
+          "metrics": {
+            "max-difference": 255,
+            "pixels": 16005
+          },
+          "pdf_sha256": {
+            "go": "7eb7fb470eda39ebeb629fbbc43ecdf472ef00c6b872e3416d9c3c6bfee429b3",
+            "rust": "7eb7fb470eda39ebeb629fbbc43ecdf472ef00c6b872e3416d9c3c6bfee429b3",
+            "java": "7eb7fb470eda39ebeb629fbbc43ecdf472ef00c6b872e3416d9c3c6bfee429b3",
+            "csharp": "7eb7fb470eda39ebeb629fbbc43ecdf472ef00c6b872e3416d9c3c6bfee429b3"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-text/white-space/white-space-pre-011.html",
+      "suite": "css-text",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "91cf686b3e6e4a8a60420630d35268aa9fa11d2bd151477fa7a028438689a1b7",
+        "rust": "91cf686b3e6e4a8a60420630d35268aa9fa11d2bd151477fa7a028438689a1b7",
+        "java": "91cf686b3e6e4a8a60420630d35268aa9fa11d2bd151477fa7a028438689a1b7",
+        "csharp": "91cf686b3e6e4a8a60420630d35268aa9fa11d2bd151477fa7a028438689a1b7"
+      },
+      "matches": [
+        {
+          "reference": "css/css-text/white-space/reference/white-space-pre-011-ref.html",
+          "matched": false,
+          "metrics": {
+            "max-difference": 255,
+            "pixels": 18491
+          },
+          "pdf_sha256": {
+            "go": "6b5a33242ea0cc98206554446fca7c6d8138dca2c3a8973f32ae587b4d0cdc7f",
+            "rust": "6b5a33242ea0cc98206554446fca7c6d8138dca2c3a8973f32ae587b4d0cdc7f",
+            "java": "6b5a33242ea0cc98206554446fca7c6d8138dca2c3a8973f32ae587b4d0cdc7f",
+            "csharp": "6b5a33242ea0cc98206554446fca7c6d8138dca2c3a8973f32ae587b4d0cdc7f"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-tables/border-collapse-empty-cell.html",
+      "suite": "css-tables",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+        "rust": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+        "java": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+        "csharp": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59"
+      },
+      "matches": [
+        {
+          "reference": "css/css-tables/border-collapse-empty-cell-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+            "rust": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+            "java": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+            "csharp": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-tables/anonymous-table-ws-001.html",
+      "suite": "css-tables",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "d3e2261099c38b26d72cd6d71e6086e008b6a6194df0e5e486503ffac47c963b",
+        "rust": "d3e2261099c38b26d72cd6d71e6086e008b6a6194df0e5e486503ffac47c963b",
+        "java": "d3e2261099c38b26d72cd6d71e6086e008b6a6194df0e5e486503ffac47c963b",
+        "csharp": "d3e2261099c38b26d72cd6d71e6086e008b6a6194df0e5e486503ffac47c963b"
+      },
+      "matches": [
+        {
+          "reference": "css/css-tables/anonymous-table-ws-001-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "1c58fc8b0a1b523e488a0f4f591de7e5728444c4e9305b5fa26f6e64a5356733",
+            "rust": "1c58fc8b0a1b523e488a0f4f591de7e5728444c4e9305b5fa26f6e64a5356733",
+            "java": "1c58fc8b0a1b523e488a0f4f591de7e5728444c4e9305b5fa26f6e64a5356733",
+            "csharp": "1c58fc8b0a1b523e488a0f4f591de7e5728444c4e9305b5fa26f6e64a5356733"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-flexbox/align-content-001.htm",
+      "suite": "css-flexbox",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "31c01f50cb7fa7e89836bca02474f0ced9b989ab670dd865e62379fa53af03b7",
+        "rust": "31c01f50cb7fa7e89836bca02474f0ced9b989ab670dd865e62379fa53af03b7",
+        "java": "31c01f50cb7fa7e89836bca02474f0ced9b989ab670dd865e62379fa53af03b7",
+        "csharp": "31c01f50cb7fa7e89836bca02474f0ced9b989ab670dd865e62379fa53af03b7"
+      },
+      "matches": [
+        {
+          "reference": "css/css-flexbox/reference/align-content-001-ref.html",
+          "matched": false,
+          "metrics": {
+            "max-difference": 32,
+            "pixels": 100
+          },
+          "pdf_sha256": {
+            "go": "2c96cf3e53b1baf6443d45ed12637fc22e831571b4ed3643d4c1e29371a7b060",
+            "rust": "2c96cf3e53b1baf6443d45ed12637fc22e831571b4ed3643d4c1e29371a7b060",
+            "java": "2c96cf3e53b1baf6443d45ed12637fc22e831571b4ed3643d4c1e29371a7b060",
+            "csharp": "2c96cf3e53b1baf6443d45ed12637fc22e831571b4ed3643d4c1e29371a7b060"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-grid/anonymous-grid-items-001.html",
+      "suite": "css-grid",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "51c047e95f1ab119fa282229132de60abc155ec40867bc33b3118c569091a1eb",
+        "rust": "51c047e95f1ab119fa282229132de60abc155ec40867bc33b3118c569091a1eb",
+        "java": "51c047e95f1ab119fa282229132de60abc155ec40867bc33b3118c569091a1eb",
+        "csharp": "51c047e95f1ab119fa282229132de60abc155ec40867bc33b3118c569091a1eb"
+      },
+      "matches": [
+        {
+          "reference": "css/css-grid/reference/anonymous-grid-items-001-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "51c047e95f1ab119fa282229132de60abc155ec40867bc33b3118c569091a1eb",
+            "rust": "51c047e95f1ab119fa282229132de60abc155ec40867bc33b3118c569091a1eb",
+            "java": "51c047e95f1ab119fa282229132de60abc155ec40867bc33b3118c569091a1eb",
+            "csharp": "51c047e95f1ab119fa282229132de60abc155ec40867bc33b3118c569091a1eb"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-grid/grid-fragmentation-between-rows-001-print.tentative.html",
+      "suite": "css-grid",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 2,
+      "pdf_sha256": {
+        "go": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+        "rust": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+        "java": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+        "csharp": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8"
+      },
+      "matches": [
+        {
+          "reference": "css/css-grid/grid-fragmentation-between-rows-001-print-ref.tentative.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+            "rust": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+            "java": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+            "csharp": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-backgrounds/background-color-body-propagation-001.html",
+      "suite": "css-backgrounds",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "b616f6854e94eca3530b46214124dcfec93d6b15244892fb73a7f3f59d06cca8",
+        "rust": "b616f6854e94eca3530b46214124dcfec93d6b15244892fb73a7f3f59d06cca8",
+        "java": "b616f6854e94eca3530b46214124dcfec93d6b15244892fb73a7f3f59d06cca8",
+        "csharp": "b616f6854e94eca3530b46214124dcfec93d6b15244892fb73a7f3f59d06cca8"
+      },
+      "matches": [
+        {
+          "reference": "css/css-backgrounds/background-color-body-propagation-ref.html",
+          "matched": false,
+          "metrics": {
+            "max-difference": 255,
+            "pixels": 11488
+          },
+          "pdf_sha256": {
+            "go": "a116a28e9b3c6143d97f5aa64cb2a311f5ee230272172a75a6fd6e8d30bcbe11",
+            "rust": "a116a28e9b3c6143d97f5aa64cb2a311f5ee230272172a75a6fd6e8d30bcbe11",
+            "java": "a116a28e9b3c6143d97f5aa64cb2a311f5ee230272172a75a6fd6e8d30bcbe11",
+            "csharp": "a116a28e9b3c6143d97f5aa64cb2a311f5ee230272172a75a6fd6e8d30bcbe11"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-backgrounds/background-clip-content-box-001.html",
+      "suite": "css-backgrounds",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "cc753b0bbcf976bc196d63f20643d28b04d6616089e1a3e6303585b4eb2409c1",
+        "rust": "cc753b0bbcf976bc196d63f20643d28b04d6616089e1a3e6303585b4eb2409c1",
+        "java": "cc753b0bbcf976bc196d63f20643d28b04d6616089e1a3e6303585b4eb2409c1",
+        "csharp": "cc753b0bbcf976bc196d63f20643d28b04d6616089e1a3e6303585b4eb2409c1"
+      },
+      "matches": [
+        {
+          "reference": "css/css-backgrounds/reference/background-clip-content-box-ref.html",
+          "matched": false,
+          "metrics": {
+            "max-difference": 60,
+            "pixels": 800
+          },
+          "pdf_sha256": {
+            "go": "f5b5e17c0b89cc623d7e9e3b568c441778d89c648386506ba320fb1250a31206",
+            "rust": "f5b5e17c0b89cc623d7e9e3b568c441778d89c648386506ba320fb1250a31206",
+            "java": "f5b5e17c0b89cc623d7e9e3b568c441778d89c648386506ba320fb1250a31206",
+            "csharp": "f5b5e17c0b89cc623d7e9e3b568c441778d89c648386506ba320fb1250a31206"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-color/background-color-rgb-001.html",
+      "suite": "css-color",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "8eaa17d8038f064c1e2f96f4ac81178ce08a859484cedf34944bbf34c75b3321",
+        "rust": "8eaa17d8038f064c1e2f96f4ac81178ce08a859484cedf34944bbf34c75b3321",
+        "java": "8eaa17d8038f064c1e2f96f4ac81178ce08a859484cedf34944bbf34c75b3321",
+        "csharp": "8eaa17d8038f064c1e2f96f4ac81178ce08a859484cedf34944bbf34c75b3321"
+      },
+      "matches": [
+        {
+          "reference": "css/css-color/background-color-rgb-001-ref.html",
+          "matched": false,
+          "metrics": {
+            "max-difference": 245,
+            "pixels": 27024
+          },
+          "pdf_sha256": {
+            "go": "386bd1f18c54fed8cb10a633530e4a8474af4748e56f8c47293dedf98e510354",
+            "rust": "386bd1f18c54fed8cb10a633530e4a8474af4748e56f8c47293dedf98e510354",
+            "java": "386bd1f18c54fed8cb10a633530e4a8474af4748e56f8c47293dedf98e510354",
+            "csharp": "386bd1f18c54fed8cb10a633530e4a8474af4748e56f8c47293dedf98e510354"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-color/background-color-hsl-001.html",
+      "suite": "css-color",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "88b7d38d6179caca414c41709bd6ea4c43f6e63390ec7b50600b0cc7e5517678",
+        "rust": "88b7d38d6179caca414c41709bd6ea4c43f6e63390ec7b50600b0cc7e5517678",
+        "java": "88b7d38d6179caca414c41709bd6ea4c43f6e63390ec7b50600b0cc7e5517678",
+        "csharp": "88b7d38d6179caca414c41709bd6ea4c43f6e63390ec7b50600b0cc7e5517678"
+      },
+      "matches": [
+        {
+          "reference": "css/css-color/background-color-hsl-001-ref.html",
+          "matched": false,
+          "metrics": {
+            "max-difference": 223,
+            "pixels": 36032
+          },
+          "pdf_sha256": {
+            "go": "978b348b1ac8c93bc213dc27b3a29f9ea8e2af619d048c79dc715f0c6c787a02",
+            "rust": "978b348b1ac8c93bc213dc27b3a29f9ea8e2af619d048c79dc715f0c6c787a02",
+            "java": "978b348b1ac8c93bc213dc27b3a29f9ea8e2af619d048c79dc715f0c6c787a02",
+            "csharp": "978b348b1ac8c93bc213dc27b3a29f9ea8e2af619d048c79dc715f0c6c787a02"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-values/calc-width-block-1.html",
+      "suite": "css-values",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "40dd8dad3b039e9d62eeec86e57dc397b0680368a27fa8e477b497ca7dc2ca5a",
+        "rust": "40dd8dad3b039e9d62eeec86e57dc397b0680368a27fa8e477b497ca7dc2ca5a",
+        "java": "40dd8dad3b039e9d62eeec86e57dc397b0680368a27fa8e477b497ca7dc2ca5a",
+        "csharp": "40dd8dad3b039e9d62eeec86e57dc397b0680368a27fa8e477b497ca7dc2ca5a"
+      },
+      "matches": [
+        {
+          "reference": "css/css-values/calc-width-block-1-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "40dd8dad3b039e9d62eeec86e57dc397b0680368a27fa8e477b497ca7dc2ca5a",
+            "rust": "40dd8dad3b039e9d62eeec86e57dc397b0680368a27fa8e477b497ca7dc2ca5a",
+            "java": "40dd8dad3b039e9d62eeec86e57dc397b0680368a27fa8e477b497ca7dc2ca5a",
+            "csharp": "40dd8dad3b039e9d62eeec86e57dc397b0680368a27fa8e477b497ca7dc2ca5a"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-values/angle-units-001.html",
+      "suite": "css-values",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "c52483bd173ef289cfceed0f0d2fb1422ae32aa1703d6b8aa3dbe22c5b6bf25c",
+        "rust": "c52483bd173ef289cfceed0f0d2fb1422ae32aa1703d6b8aa3dbe22c5b6bf25c",
+        "java": "c52483bd173ef289cfceed0f0d2fb1422ae32aa1703d6b8aa3dbe22c5b6bf25c",
+        "csharp": "c52483bd173ef289cfceed0f0d2fb1422ae32aa1703d6b8aa3dbe22c5b6bf25c"
+      },
+      "matches": [
+        {
+          "reference": "css/reference/ref-filled-green-100px-square.xht",
+          "matched": false,
+          "metrics": {
+            "max-difference": 255,
+            "pixels": 10100
+          },
+          "pdf_sha256": {
+            "go": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "rust": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "java": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "csharp": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-counter-styles/counter-suffix.html",
+      "suite": "css-counter-styles",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "cfe0bb6b0258a53e98ee77049d4b32344520da48aa9e6e1354c6e9aae56d73cf",
+        "rust": "cfe0bb6b0258a53e98ee77049d4b32344520da48aa9e6e1354c6e9aae56d73cf",
+        "java": "cfe0bb6b0258a53e98ee77049d4b32344520da48aa9e6e1354c6e9aae56d73cf",
+        "csharp": "cfe0bb6b0258a53e98ee77049d4b32344520da48aa9e6e1354c6e9aae56d73cf"
+      },
+      "matches": [
+        {
+          "reference": "css/css-counter-styles/counter-suffix-ref.html",
+          "matched": false,
+          "metrics": {
+            "max-difference": 255,
+            "pixels": 6348
+          },
+          "pdf_sha256": {
+            "go": "f481be2e9db84d221dc179cd8b941013f0fd48a6ac364e49c5dccd6a98a2b9b9",
+            "rust": "f481be2e9db84d221dc179cd8b941013f0fd48a6ac364e49c5dccd6a98a2b9b9",
+            "java": "f481be2e9db84d221dc179cd8b941013f0fd48a6ac364e49c5dccd6a98a2b9b9",
+            "csharp": "f481be2e9db84d221dc179cd8b941013f0fd48a6ac364e49c5dccd6a98a2b9b9"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-counter-styles/counter-name-case-sensitive.html",
+      "suite": "css-counter-styles",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+        "rust": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+        "java": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+        "csharp": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504"
+      },
+      "matches": [
+        {
+          "reference": "css/css-counter-styles/counter-name-case-sensitive-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+            "rust": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+            "java": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+            "csharp": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-lists/counter-001.html",
+      "suite": "css-lists",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "c0240caaaf53293c6e8983324e95143451b5a7b00500de3a48c0130ce4bfaf2e",
+        "rust": "c0240caaaf53293c6e8983324e95143451b5a7b00500de3a48c0130ce4bfaf2e",
+        "java": "c0240caaaf53293c6e8983324e95143451b5a7b00500de3a48c0130ce4bfaf2e",
+        "csharp": "c0240caaaf53293c6e8983324e95143451b5a7b00500de3a48c0130ce4bfaf2e"
+      },
+      "matches": [
+        {
+          "reference": "css/css-lists/counter-001-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "588aa9ac97da306710f63631ae4e7a2e8fb72a48ba36a7ee461a31057fd18ef1",
+            "rust": "588aa9ac97da306710f63631ae4e7a2e8fb72a48ba36a7ee461a31057fd18ef1",
+            "java": "588aa9ac97da306710f63631ae4e7a2e8fb72a48ba36a7ee461a31057fd18ef1",
+            "csharp": "588aa9ac97da306710f63631ae4e7a2e8fb72a48ba36a7ee461a31057fd18ef1"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-lists/counter-002.html",
+      "suite": "css-lists",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "6a645c16816a46b6031dc2ba842a4c5b08cd2bde2eb07fe83f4167207da4176c",
+        "rust": "6a645c16816a46b6031dc2ba842a4c5b08cd2bde2eb07fe83f4167207da4176c",
+        "java": "6a645c16816a46b6031dc2ba842a4c5b08cd2bde2eb07fe83f4167207da4176c",
+        "csharp": "6a645c16816a46b6031dc2ba842a4c5b08cd2bde2eb07fe83f4167207da4176c"
+      },
+      "matches": [
+        {
+          "reference": "css/css-lists/counter-002-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "c53542901717b6dd41a7a47a76388370d19a674b22baf80090279366462d76bb",
+            "rust": "c53542901717b6dd41a7a47a76388370d19a674b22baf80090279366462d76bb",
+            "java": "c53542901717b6dd41a7a47a76388370d19a674b22baf80090279366462d76bb",
+            "csharp": "c53542901717b6dd41a7a47a76388370d19a674b22baf80090279366462d76bb"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-multicol/column-count-used-001.html",
+      "suite": "css-multicol",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "d1848361619e616e4bc1c7abe20a91a287f5dd5a17f30d2b56285b104a6b025e",
+        "rust": "d1848361619e616e4bc1c7abe20a91a287f5dd5a17f30d2b56285b104a6b025e",
+        "java": "d1848361619e616e4bc1c7abe20a91a287f5dd5a17f30d2b56285b104a6b025e",
+        "csharp": "d1848361619e616e4bc1c7abe20a91a287f5dd5a17f30d2b56285b104a6b025e"
+      },
+      "matches": [
+        {
+          "reference": "css/reference/ref-filled-green-100px-square.xht",
+          "matched": false,
+          "metrics": {
+            "max-difference": 255,
+            "pixels": 10000
+          },
+          "pdf_sha256": {
+            "go": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "rust": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "java": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "csharp": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-multicol/column-height-001.html",
+      "suite": "css-multicol",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "984fdacc465feaa259511a8c34ce36f9b1f0aeabecb6cf9386fe2b955fd28875",
+        "rust": "984fdacc465feaa259511a8c34ce36f9b1f0aeabecb6cf9386fe2b955fd28875",
+        "java": "984fdacc465feaa259511a8c34ce36f9b1f0aeabecb6cf9386fe2b955fd28875",
+        "csharp": "984fdacc465feaa259511a8c34ce36f9b1f0aeabecb6cf9386fe2b955fd28875"
+      },
+      "matches": [
+        {
+          "reference": "css/reference/ref-filled-green-100px-square.xht",
+          "matched": false,
+          "metrics": {
+            "max-difference": 255,
+            "pixels": 20000
+          },
+          "pdf_sha256": {
+            "go": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "rust": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "java": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "csharp": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78"
+          }
+        }
+      ],
+      "regression": false
+    }
+  ]
+}

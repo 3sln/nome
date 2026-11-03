@@ -13170,10 +13170,16 @@ have it.
     and a packing list; bundled fonts, PNG/JPEG assets and no network.
     `bb acceptance-check` renders all twice, checks authored page/content/footer
     contracts and compares eight representative PDFs across all four hosts.
-  - [ ] General per-feature reftests and fragment assertions from `TESTING.md`
-    remain beyond this document-level corpus; a render/determinism pass is not
-    proof of correct layout, especially for Chrome's unsupported features.
-- [ ] **P8.2 — WPT subset**, vendored with a manifest saying which suites and why.
+  - [x] Per-feature reftests (D1205): 15 static feature cases and rel=match
+    references; four-host PDF identity and exact/documented-fuzzy page pixels
+    through `bb reftest`. See `docs/conformance.md`.
+  - [ ] General fragment assertions from `TESTING.md` remain beyond these seeds;
+    a render/determinism pass alone is not proof of correct layout.
+- [x] **P8.2 — WPT subset (D1205).** Pinned BSD-3-Clause static reftests,
+  CC0 Ahem, complete dependency hashes and pass/fail/skip reasons. `bb wpt`
+  ratchets passes and reports improvements, with stable shards and suite rates.
+  9/24 execute as matches, two installed-font skips; css-gcpm's 20 upstream
+  manual-only cases are excluded with a suite reason. `docs/conformance.md`.
 - [x] **P8.3 — Chromium differential (D1131)**, expectations generated offline
   and committed as compact per-page ink grids and word sequences, with Chrome
   version and input hashes. `bb acceptance` runs live Chrome without document
@@ -13986,8 +13992,12 @@ kin, with hosts doing I/O. Local gates run one at a time; CI remains suspended.
   `docs/research/fuzzing.md`.
 - [ ] **PR.D — consumer docs.** Root README, language/CLI guides, determinism,
   security/fonts/settings docs, generated CSS support, compiled snippets and examples.
-- [ ] **PR.E — conformance.** Linux raster reftests and a pinned, licensed WPT
-  subset with pass/fail/skip ratchets and sharded gates.
+- [x] **PR.E — conformance (D1205).** `bb reftest` seeds 15 claimed features;
+  `bb wpt` pins 26 static cases across the requested suite inventory, with two
+  case skips and a manual-only gcpm suite skip. Four-host PDFs, every-page RGB
+  pixels, per-test tolerances, pass/fail/skip ratchets and stable shards;
+  `docs/conformance.md` reports all suite rates. Linux Poppler 24.02.0 is pinned;
+  local execution uses macOS 26.08.0. Wider fragment assertions remain P8.1.
 - [x] **PR.F — release through local dry runs (D1197).** Single version/API
   and patch-byte policy; nine package hosts, thin Rust CLI, font audit/notices,
   clean installed invoice consumers, ROADMAP notes and prepared Linux workflows.
@@ -16149,3 +16159,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1203 | HOSTILE TEXT, STYLE AND SVG STAY NEAR LINEAR | PR.C4 part2, found timing seeds and a hostile-document battery. Forgiving-base64 rescanned per sextet (40KB data URL1.6s); UAX14 re-walked LB9/SP*/(SY|IS)*/RI runs per position (bidi controls 385s) and now reads one lb-prepare table shared by every tailoring; GB12/13 counts from a known boundary; mark-to-base caches its base; atomics/trim/retab use one slice walk (60k lines14s->0.5s); grid's growable set was I32 bits (span50: divide by zero) and is a cell a track; nested @media re-read bodies (5.5GB) and now charge tree-depth with events dropped per job; SVG hints wrote one identical rule per element (800 rects16s) and now one per (attribute,value) at its last occurrence; <use> instancing is charged copied cells+256Ki against1Gi per walk (290s->5s; acceptance's 403-use pattern charges ~0.7Gi). Byte-identical on every gate listed in D1202 plus linebreak/lines/gridtrack/cascade/svg*/mathml. Mutants RED: 9/9 (unit, dataurl, linebreak, gridtrack, fuzz-replay). |
 
 | [x] | D1204 | TWENTY-ONE NATIVE FUZZ TARGETS AND A FOUR-HOST REPLAY GATE CLOSE C4 | PR.C4 closes (takes over Codex's partial: kept the adapter/driver/seed design; re-targeted GSUB/GPOS from unused spikes to the shaper and SFNT to production admission; dropped three empty-input spike fixtures and stale d1202 drift/discovery data; fixed limits that refused the bundled fonts). kin/fuzzprobe drives production entry points; `bb fuzz-native` runs go test -fuzz per target with a hang watchdog and delta minimization (measurement, not a gate); `bb fuzz-replay` replays86 fixtures (63 seeds, 23 crashers: 10 native, 13 review) in Go/Rust/Java/C# against recorded answers under a768MiB peak-RSS bound (Java/C# heaps capped at384MiB; uncapped C# reached928MiB) and joins ci/gate-map; `bb engine fuzz-input` replays crashers in Go. Final campaign 120s/target, 300s Render/FontRender (13k/4k execs; parsers 136k-447k): no open failures. 18 fix mutants RED (data/d1202/mutations). bb repeat needs ~1090s (cap 1800). docs/research/fuzzing.md has targets, budgets, before/after table and longer-campaign recipe. |
+
+| [x] | D1205 | FEATURE MATCH REFERENCES AND PINNED WPT RATCHET CONFORMANCE | PR.E/P8.2. bb reftest seeds15 claimed feature families with rel=match HTML references; all15 pass. Shared offline runner renders every test/reference in Go/Rust/Java/C#, requires PDF byte identity, checks qpdf, and compares every pdftoppm RGB page at96dpi after page-count/dimension checks. Exact pixels by default; only documented per-case channel/pixel bounds, no registration. bb wpt vendors26 static match cases at7a1a52c0470d69eb825d5f07808fc36118563a48, full BSD-3-Clause LICENSE, CC0 Ahem21768bytes, source mapping and every dependency SHA; whole subset77613bytes. All14 suites accounted for:9/24 executed match (37.5%),15 known differences,2 installed-CSSTest-font skips; gcpm has20 manual-only tests and no match references/subdirectories at this pin, audited and suite-skipped rather than converted. Manifest enforces pass-to-fail RED and reports new passes; four stable shards reproduce full outcomes, PDF hashes and pixel metrics exactly. Both gates join ci/gate-map; SPEC9, TESTING, PR track and docs/conformance.md record contracts, all suite rates and limitations. Linux Poppler24.02.0 pinned but unexecuted here; local Mac26.08.0 and executable SHA recorded. Five assertion-RED harness/fixture mutants restore byte-exactly; lock absent, emit/unit1455 per Go/Rust/C#/engine3451 pass on final sources. All30 final foreground checks/cohorts pass, including limits, locale identity/driver, check, harnesses134+10, fonts, fuzz-replay86/344, repeat183 per host/dump141878200 at1800 cap, both acceptance modes72/72, all bindings119 PDFs/11 refusals per arm and nine clean package consumers retaining invoice SHA66d1dab1…6929f2. All1090 prior inputs remain byte-identical in four hosts:4360 unchanged comparisons,8720 completed-proof PDFs. Original inventory900s caps and one180s Go transport timeout retained as diagnostics; source-checked checkpoints and eight separate foreground Filter Effects host jobs keep all cases and unchanged180s render/900s gate budgets, with one identical3284751-byte PDF/hash43fca3f1…38d0d0 across both arms/all hosts. No production kin, generated or host changes:2472 source files match D1204; no historical acceptance contract/reference/tolerance edits. Evidence in docs/research/data/d1205, inventory JSON compressed. Broader fragment assertions remain P8.1. Postcommit drift precedes push; task-owned temporary files cleaned. No workflow dispatch, publication, artifact upload, tag push or release. |

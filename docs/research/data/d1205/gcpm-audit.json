@@ -1,0 +1,149 @@
+{
+  "commit": "7a1a52c0470d69eb825d5f07808fc36118563a48",
+  "excluded_manual_tests": [
+    {
+      "path": "css/css-gcpm/leader-001.html",
+      "git_blob_sha": "1d093978aac42b1cce9f381a70e40fd16c93b5c0",
+      "sha256": "cf62a6f7ac6690a8a593b5a05450fe3f8d3630089c82a6cb94181c14572f81dc",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/leader-002.html",
+      "git_blob_sha": "4d6e683916a8ee0cdcd3f0486a141918b4a3bbf4",
+      "sha256": "ad992612e36c38772e06165167401c57529c441392715653929a1fa1a73c27c2",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/leader-003.html",
+      "git_blob_sha": "f55e43149e64a37c681ad42b170c351a6be33871",
+      "sha256": "7dbf9a4b784f9229e2a66112082ac31ca12b3523c594245ab6f6a83aff267ef0",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-001.html",
+      "git_blob_sha": "311a60fca6f69da335561429e1be9210af9adbcf",
+      "sha256": "3ea30fb10098af7dd6f35e059a750dddded04eb7e9f3ea4d81ef47b82ca4de83",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-002.html",
+      "git_blob_sha": "b099ea12cca62b2288ce78540a5cdbccf05cad7a",
+      "sha256": "5130e41f296031d4ffe8556d43e260b786c60dadb7eb268207b39e5018ea2541",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-003.html",
+      "git_blob_sha": "a4e0095608e77959af635bed87e30d31cf697af9",
+      "sha256": "667bb5e2111e5f83c50ba08410ed5f8f4c6eecd99d0f49625bbb6e556cfa971e",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-004.html",
+      "git_blob_sha": "50d406d98679166f3378533ae00bd06944ddf695",
+      "sha256": "b5b0966333351092a4f22cb4be0dc9dc9bb21f85a2fed9bb27e0d44c29ce8ac0",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-005.html",
+      "git_blob_sha": "980747c9f8df08f244205f60c2fd10a449170b05",
+      "sha256": "21949fb6be0ccb2300f3e63651180bf87eb8fc662e2bc5903217bbe02ddc3f2f",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-006.html",
+      "git_blob_sha": "3cd91f41467996a5f974e6a297488bb2de6e4f20",
+      "sha256": "346cc9d70e5cab13fffa598891c518ac75dd4bb441c8112ce38b691d9d48b937",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-007.html",
+      "git_blob_sha": "e2e5a5a64fd922ea2e02170d5706b37282c99bd0",
+      "sha256": "5e1d42c5b5d473c5f9a208ef19cb3499282366107782e2f6db323ae3832bbf1e",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-008.html",
+      "git_blob_sha": "8a685974b12f3386cc3034f10bc01604bb3778ad",
+      "sha256": "6d9a3d41c5f3e8e2e9d4a1938f54643990dae7cf78d3f7e187c7d67dd79a5fd1",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-009.html",
+      "git_blob_sha": "8f0c449007d2dc51929a0277741eecccf7404f79",
+      "sha256": "854463de476d071327ba9680a17e3c1fca0db327b6e11dd3eded0140d03ba2c4",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-010.html",
+      "git_blob_sha": "221b62ced29741f672a848421937b3c8c536f2ac",
+      "sha256": "a2b054f95c2ddcc5141be8786e94d3df740d993202b2555a3dd47328ddd70cc9",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-011.html",
+      "git_blob_sha": "a09538689d88fec2b9c6337664142255f8083ddc",
+      "sha256": "576c8946c628d9283ee7186fdea4db8375662ba28687364c624fbbbbbbe1f19e",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/string-set-012.html",
+      "git_blob_sha": "2dc2a18b7a44a8cd7015fed07dab1647567d1eef",
+      "sha256": "9ece4e468df1535afed414a55232e09ec2883f1f43635df174f5b24104dcf92d",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/using-strings-001.html",
+      "git_blob_sha": "5a8455177a99a989cb037a8ddc148f2a2bc4f9a5",
+      "sha256": "256fe4a3a7f0123980af75786de8a776c9ac6cd085d3029f62b23dd61613f2e9",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/using-strings-002.html",
+      "git_blob_sha": "a1533e96417b72d948d630becc28b807a915adb2",
+      "sha256": "77f9435fbd58e90bad90f68ff75a736daac40ac6aaef2054bcb23eb8095ba99a",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/using-strings-003.html",
+      "git_blob_sha": "8a997c3309ddbf1863da44f9c47cf0b5ccebbae3",
+      "sha256": "e9158e9f75c90140b0c9a8a51a7376ce82b36de458d70b436f28c9b2d5182a77",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/using-strings-004.html",
+      "git_blob_sha": "f7eba902b90dc90bdb524261324cbd5658ccfd08",
+      "sha256": "d702dc0481aa5e43f37f0d04ebeed8a8a2519a0be69808b665c1a95ef4aae6fd",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    },
+    {
+      "path": "css/css-gcpm/using-strings-005.html",
+      "git_blob_sha": "0f0a116053f7235288226431c1d3be821767fa39",
+      "sha256": "639f7e45fcb79b83a87ba0cba654ba5c7798045200c35edc54bafa7ebdb0f12f",
+      "match_links": 0,
+      "excluded": "manual test; no rel=match"
+    }
+  ],
+  "subdirectories": [],
+  "other_files": [
+    "css/css-gcpm/META.yml"
+  ]
+}

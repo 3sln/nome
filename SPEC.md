@@ -3098,10 +3098,19 @@ Five gates, each answering a different question.
    no four-way agreement between resolvers — which means a difference it reports
    is a difference in nome, and never in its surroundings. Resolvers are covered
    separately, by their own tests.
-2. **Web Platform Tests** — the CSS suites, run against a raster backend as
-   reftests. This is why a raster backend is needed early and is not a
-   nice-to-have: WPT's comparison model is rendered output, and no amount of IR
-   assertion substitutes for it.
+2. **Web Platform Tests** — `bb wpt` runs the pinned, licensed static CSS
+   `rel=match` subset in `test/wpt/MANIFEST.edn`. `bb reftest` runs nome's
+   per-feature references in `test/reftests/`. Both render test and reference
+   through nome, require four-host PDF byte identity, and compare every PDF page
+   with a version-pinned pdftoppm at 96 dpi. Counts/dimensions agree first;
+   RGB pixels are exact unless a per-test, documented channel/pixel budget
+   applies. Expected pass→fail is RED; new passes are reported, never silently
+   written to the manifest. Skips and expected failures require reasons;
+   infrastructure errors always fail. Static dependencies and upstream file
+   hashes are audited offline. `--shard I/N` partitions the stable manifest.
+   See `docs/conformance.md` for the selection, Linux/macOS rasterizer pins,
+   exclusions, measured rates and limits. Rendered output remains the oracle;
+   IR assertions complement it.
 3. **Chromium differential** — a corpus of real documents rendered by both
    Chromium's `printToPDF` and nome, compared perceptually page by page.
    Chromium is used **offline, to generate expectations that are checked in**;

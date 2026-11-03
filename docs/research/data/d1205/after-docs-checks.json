@@ -1,0 +1,23 @@
+[
+  {
+    "gate": "research-index",
+    "exit": 0,
+    "contains_FAIL": false,
+    "log": "after-docs-research-index.txt.gz",
+    "log_sha256": "ff0eb5fd57b254ec8f0301c07a48cccc5edda050522eaf7287fc2946d33006ee"
+  },
+  {
+    "gate": "release-check",
+    "exit": 0,
+    "contains_FAIL": false,
+    "log": "after-docs-release-check.txt.gz",
+    "log_sha256": "abcf6ce163f2b288a293b316b73132e424a57529d697f2e8527f2f0562b90237"
+  },
+  {
+    "gate": "harnesses",
+    "exit": 0,
+    "contains_FAIL": false,
+    "log": "after-docs-harnesses.txt.gz",
+    "log_sha256": "5742d4aa59c5c505e1d6bea7c773b5c57d342807476d847cda97c426212d30e5"
+  }
+]

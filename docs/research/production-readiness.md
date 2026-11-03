@@ -733,3 +733,60 @@ byte-identical across Go/Rust/Java/C#:4360 fresh comparisons. Copied driver
 sources match the repository. All23 precommit bounded checks/cohorts exit0
 without FAIL; postcommit drift precedes push. No workflow, upload, publication,
 tag push or release creation is performed.
+
+
+## E conformance (D1205)
+
+`bb reftest` and `bb wpt` share an offline static-match runner. Every test and
+reference renders through Go/Rust/Java/C#, must agree in PDF bytes, and is
+compared page by page with version-pinned pdftoppm. The local corpus seeds all
+15 requested feature families. WPT is pinned to
+`7a1a52c0470d69eb825d5f07808fc36118563a48`, retains BSD-3-Clause and CC0 Ahem
+licenses and hashes every dependency. The 26 selected cases include two explicit
+installed-font skips; 9/24 executed tests match (37.5%). All 14 requested suite
+names are accounted for: css-gcpm has only 20 manual tests at this pin and is
+excluded with a suite-level reason, rather than converted into nome-authored WPT
+references. Local margin-box/counter/generated-content seeds cover that domain.
+
+[Conformance documentation](../conformance.md) records each suite's rate,
+expectations, resource/base transport, tolerances, sharding, mutation controls
+and platform limits. Linux Poppler 24.02.0 is configured but unexecuted here;
+local measurements use macOS Poppler 26.08.0. This subset is smoke coverage, not
+full CSS conformance. Expected differences remain work for future engine fixes.
+No production kin, generated or host source changes are required. General
+fragment assertions remain P8.1. Evidence is retained under `data/d1205/`.
+
+Final E verification: 30 final sequential foreground checks/cohorts exit 0
+without `FAIL`, plus eight separately bounded large-document host jobs. Unit
+passes 1,455 laws per Go/Rust/C# target, engine 3,451/3,451, and repeat retains
+all 183 cases per host with dump 141878200 under its 1,800-second cap. Both
+acceptance modes pass 72/72 without reference or tolerance edits. Bindings compare
+119 PDFs to Rust and 11 refusal cases per arm; all nine installed package
+consumers retain invoice SHA 66d1dab1…6929f2. The WPT shard union reproduces the
+full results, PDF hashes and pixel metrics exactly.
+
+All 1,090 prior HTML/small-document/book/SVG inputs remain byte-identical across
+four hosts: 4,360 unchanged host comparisons, 8,720 PDFs in completed proofs.
+All 2,472 production/generated/host/driver source files are unchanged from D1204,
+so the baseline and final renderers are the same source-identical binaries;
+both arms render afresh. Source fingerprints and full input/output receipts are
+retained, with inventory JSON compressed to `.json.gz`.
+
+The original inventory attempts include two 900-second cohort caps and a
+180-second Go transport timeout, retained in `gate-diagnostics.json`. Source
+hashes validate resumed checkpoints. The complete Filter Effects specification
+took nearly 900 seconds for eight successful host jobs together in this run, leaving no
+room for a whole cohort. Its eight foreground host jobs therefore run separately,
+each preserving the ordinary 180-second render timeout and 900-second outer cap.
+Every before/after host emits the identical 3,284,751-byte PDF, SHA
+43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0.
+`large-input-shards/receipts.json` records all eight exact command arrays,
+timings, source hashes and PDF hashes; the verified result is linked from the
+inventory checkpoint before the remaining cases resume. No case, comparison,
+engine limit or raster threshold is removed or relaxed. Capped task-owned
+scratch directories are identified and cleaned after their child processes end.
+
+Five targeted mutations are assertion-RED and restore exact final source hashes
+before emission and full unit/engine verification. No mutation lock remains.
+Postcommit drift precedes the push; no workflow, registry publication, artifact
+upload, tag push or release creation is performed.

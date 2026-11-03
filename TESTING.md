@@ -14,8 +14,11 @@ bytes and an eight-document four-host subset. The live differential is excluded
 from `bb gates`; the self gate is included. References store compressed ink
 metrics and extracted words instead of full PNGs to keep the repository small.
 `test/acceptance/README.md` documents dependencies, thresholds and regeneration;
-`docs/research/acceptance.md` records every current failure. The general
-per-feature reftest/fragment-assertion design below remains open in P8.1.
+`docs/research/acceptance.md` records every current failure. D1205 adds
+`bb reftest` and `bb wpt`: per-feature match references and a pinned static WPT
+subset, four-host PDF identity, exact/documented-fuzzy page pixels and explicit
+pass/fail/skip ratchets. See `docs/conformance.md`. The broader fragment-assertion
+design below remains open in P8.1.
 
 ---
 

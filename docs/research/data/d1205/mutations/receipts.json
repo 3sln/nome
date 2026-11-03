@@ -1,0 +1,59 @@
+[
+  {
+    "mutation": "ignore-pixels",
+    "command": [
+      "bb",
+      "reftest",
+      "--self-test"
+    ],
+    "exit": 1,
+    "assertion": "changed pixel must fail",
+    "original_sha256": "3602d26c099d0578c078ab4047c36701f1399a8f2863bbd95a57dc92deaa8cf7"
+  },
+  {
+    "mutation": "ignore-page-count",
+    "command": [
+      "bb",
+      "reftest",
+      "--self-test"
+    ],
+    "exit": 1,
+    "assertion": "every page must be compared",
+    "original_sha256": "3602d26c099d0578c078ab4047c36701f1399a8f2863bbd95a57dc92deaa8cf7"
+  },
+  {
+    "mutation": "disable-ratchet",
+    "command": [
+      "bb",
+      "reftest",
+      "--self-test"
+    ],
+    "exit": 1,
+    "assertion": "pass to fail must be RED",
+    "original_sha256": "3602d26c099d0578c078ab4047c36701f1399a8f2863bbd95a57dc92deaa8cf7"
+  },
+  {
+    "mutation": "move-reference",
+    "command": [
+      "bb",
+      "reftest",
+      "--suite",
+      "floats"
+    ],
+    "exit": 1,
+    "assertion": "pass to fail regression",
+    "original_sha256": "558720a1c2777e091ba6dfcd41b4c6b846035585f9af18d4f1f58bf931547eff"
+  },
+  {
+    "mutation": "wpt-regression",
+    "command": [
+      "bb",
+      "wpt",
+      "--suite",
+      "css-page"
+    ],
+    "exit": 1,
+    "assertion": "pass to fail regression",
+    "original_sha256": "a7aaf40e460067bca4fb72b953bcad40df469f783277491de3f6a1f2de6cac56"
+  }
+]

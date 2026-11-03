@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""D1205: static rel=match PDFs, four-host byte identity, and a WPT ratchet."""
+from pathlib import Path
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit, unquote
+import argparse, hashlib, json, os, platform, re, runpy, shutil, signal, subprocess, tempfile
+
+REPO = Path(__file__).resolve().parents[2]
+HOSTS = ('go', 'rust', 'java', 'csharp')
+SUITES = {'css-page','css-break','css-gcpm','css-fonts','css-text','css-tables',
+          'css-flexbox','css-grid','css-backgrounds','css-color','css-values',
+          'css-counter-styles','css-lists','css-multicol'}
+
+def run(argv, **kwargs):
+    return subprocess.run(list(map(str, argv)), check=True, timeout=180,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs).stdout
+
+def edn(path):
+    return json.loads(run(['bb','-e',"(require '[clojure.edn :as e] '[cheshire.core :as j]) (print (j/generate-string (e/read-string (slurp (first *command-line-args*)))))",path]))
+
+class HTML(HTMLParser):
+    def __init__(self, text):
+        super().__init__(); self.matches=[]; self.resources=[]; self.feed(text)
+    def handle_starttag(self, tag, attrs):
+        a=dict(attrs)
+        if tag=='link' and 'match' in a.get('rel','').split(): self.matches.append(a['href'])
+        if tag=='script' or any(k.startswith('on') for k in a):
+            raise ValueError('Scripts and event handlers are excluded')
+        if tag=='base': raise ValueError('Fixture base would override the hermetic base')
+        if 'reftest-wait' in a.get('class','').split(): raise ValueError('reftest-wait excluded')
+        if tag=='link' and a.get('rel')=='stylesheet': self.resources.append(a['href'])
+        if tag in ('img','image'): self.resources.append(a.get('src',a.get('href','')))
+
+def local(root, source, url):
+    u=urlsplit(urljoin('https://reftest.invalid/'+source, url))
+    if u.scheme!='https' or u.netloc!='reftest.invalid' or u.query:
+        raise ValueError('Nonlocal/query resource: '+url)
+    path=(root/unquote(u.path.lstrip('/'))).resolve()
+    if not path.is_relative_to(root.resolve()) or not path.is_file():
+        raise ValueError('Missing/escaping fixture resource: '+url)
+    return path.relative_to(root.resolve()).as_posix()
+
+def ppm(path):
+    data=path.read_bytes()
+    m=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\r?\n',data)
+    if not m: raise ValueError('Invalid P6 header')
+    width,height=map(int,m.groups());pixels=data[m.end():]
+    if len(pixels)!=width*height*3: raise ValueError('Truncated PPM')
+    return width,height,pixels
+
+def compare(left, right, tolerance):
+    if len(left)!=len(right): return False, {'page-count':[len(left),len(right)]}
+    maxdiff=changed=0
+    for l,r in zip(left,right):
+        if l[:2]!=r[:2]: return False, {'dimensions':[l[:2],r[:2]]}
+        if l[2]==r[2]: continue
+        for i in range(0,len(l[2]),3):
+            delta=max(abs(a-b) for a,b in zip(l[2][i:i+3],r[2][i:i+3]))
+            maxdiff=max(maxdiff,delta);changed+=int(delta>0)
+    return maxdiff<=tolerance['max-difference'] and changed<=tolerance['pixels'], {'max-difference':maxdiff,'pixels':changed}
+
+def regression(expect, matched):
+    return expect=='pass' and not matched
+
+def self_check():
+    a=(2,1,bytes([10,32,13,0,0,0])); b=(2,1,bytes([11,32,13,0,0,0]))
+    exact={'max-difference':0,'pixels':0}; fuzzy={'max-difference':1,'pixels':1}
+    assert compare([a],[a],exact)[0], 'identical pixels'
+    assert not compare([a],[b],exact)[0], 'changed pixel must fail'
+    assert compare([a],[b],fuzzy)[0], 'bounded fuzzy pixel'
+    assert not compare([a],[b],{'max-difference':1,'pixels':0})[0], 'pixel budget'
+    assert not compare([a],[b],{'max-difference':0,'pixels':1})[0], 'channel budget'
+    assert not compare([a],[a,a],fuzzy)[0], 'every page must be compared'
+    assert not compare([a],[(1,2,a[2])],fuzzy)[0], 'page dimensions'
+    assert regression('pass',False), 'pass to fail must be RED'
+    assert not regression('fail',True), 'new passes are reported'
+    with tempfile.TemporaryDirectory(prefix='nome-reftest-self-') as tmp:
+        p=Path(tmp)/'whitespace.ppm';p.write_bytes(b'P6\n2 1\n255\n'+a[2]);assert ppm(p)==a
+        p.write_bytes(b'P6\n2 1\n255\n'+a[2][:-1])
+        try: ppm(p)
+        except ValueError: pass
+        else: raise AssertionError('truncated PPM')
+    print('reftest comparator controls PASS',flush=True)
+
+def validate(root, manifest, wpt):
+    rows=manifest['tests'];names=[r['test'] for r in rows]
+    assert names and len(names)==len(set(names)), 'Empty/duplicate manifest tests'
+    if wpt:
+        assert re.fullmatch('[0-9a-f]{40}',manifest['commit']), 'WPT commit'
+        assert set(manifest['suites'])==SUITES, 'WPT suite inventory'
+        actual={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.name not in ('MANIFEST.edn','README.md')}
+        assert actual==set(manifest['files']), 'WPT file inventory'
+        for name,digest in manifest['files'].items():
+            assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest, 'WPT pin: '+name
+    seen=set();refs=set()
+    def audit(name):
+        if name in seen:return
+        seen.add(name);text=(root/name).read_text(encoding='utf-8-sig')
+        assert not re.search(r'@keyframes|animation\s*:|reftest-wait|testharness\.js',text,re.I), name
+        h=HTML(text) if Path(name).suffix!='.css' else None
+        urls=(h.resources if h else [])+re.findall(r'url\(\s*["\x27]?([^\s)"\x27]+)',text)
+        for u in urls:
+            if u.startswith(('data:','#')):continue
+            dep=local(root,name,u)
+            if Path(dep).suffix in ('.css','.html','.xht','.xhtml'):audit(dep)
+        if h:
+            for u in h.matches:
+                ref=local(root,name,u);assert ref!=name,'Self reference';refs.add(ref);audit(ref)
+    for row in rows:
+        assert row['expect'] in ('pass','fail','skip'),row
+        assert row['expect']=='pass' or row.get('reason','').strip(), 'Missing failure/skip reason'
+        assert row['suite'] in (SUITES if wpt else manifest['features']), row
+        tol=row.get('tolerance',{'max-difference':0,'pixels':0})
+        assert set(tol)=={'max-difference','pixels'} and all(type(x)==int and x>=0 for x in tol.values()),tol
+        assert tol['max-difference']<=255
+        assert not any(tol.values()) or row.get('tolerance-reason','').strip(), 'Undocumented tolerance'
+        audit(row['test']);assert HTML((root/row['test']).read_text(encoding='utf-8-sig')).matches,'Missing rel=match'
+    if not wpt:
+        assert set(r['suite'] for r in rows)==set(manifest['features']), 'Missing feature'
+        assert {p.relative_to(root).as_posix() for p in root.rglob('*.html')}==set(names)|refs,'Unlisted HTML fixture'
+    else:
+        assert {'LICENSE','fonts/Ahem.ttf','fonts/ahem.css','fonts/Ahem-COPYING'}<=set(manifest['files']), 'Missing WPT/Ahem licence or asset'
+        audit('fonts/ahem.css')
+        candidates={p.relative_to(root).as_posix() for p in root.rglob('*') if p.suffix in ('.html','.htm','.xht','.xhtml') and HTML(p.read_text(encoding='utf-8-sig')).matches}
+        assert candidates-refs==set(names), 'Unlisted WPT reftest'
+        assert set(r['suite'] for r in rows)|set(manifest['suite-skips'])==SUITES
+        assert all(manifest['suite-skips'].values()), 'Missing suite skip reason'
+    return rows
+
+def main():
+    def terminate(_signal, _frame):
+        raise SystemExit(143)
+    signal.signal(signal.SIGTERM, terminate)
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--wpt',action='store_true');p.add_argument('--drivers',type=Path)
+    p.add_argument('--output',type=Path);p.add_argument('--suite');p.add_argument('--shard',help='1-based I/N, stable manifest order')
+    p.add_argument('--self-test',action='store_true');p.add_argument('--lint',action='store_true')
+    a=p.parse_args();self_check()
+    if a.self_test:return
+    os.chdir(REPO)
+    assert shutil.disk_usage(REPO).free>=10*1024**3,'STOP disk free below 10 GiB'
+    root=REPO/('test/wpt' if a.wpt else 'test/reftests');manifest=edn(root/'MANIFEST.edn')
+    rows=validate(root,manifest,a.wpt)
+    if a.lint:print('manifest/dependency/pin audit PASS');return
+    version=subprocess.run(['pdftoppm','-v'],capture_output=True,check=True).stderr.decode().splitlines()[0]
+    config=edn(REPO/'test/reftests/rasterizer.edn')
+    assert version=='pdftoppm version '+config['versions'][platform.system()],('Unpinned rasterizer',version)
+    if a.suite:
+        assert a.suite in {r['suite'] for r in rows}|set(manifest.get('suite-skips',{})), 'Unknown suite'
+        rows=[r for r in rows if r['suite']==a.suite]
+    if a.shard:
+        i,n=map(int,a.shard.split('/'));assert 1<=i<=n
+        rows=[r for j,r in enumerate(rows) if j%n==i-1]
+    api=runpy.run_path(str(REPO/'kin/scripts/acceptance'),run_name='reftest_acceptance_api')
+    drivers=a.drivers or api['build_drivers'](True)
+    # Cached renderers must include every arm; never turn missing runtimes into passes.
+    for host in HOSTS:assert (drivers/('render-java' if host=='java' else 'driver-'+host)).is_file(),host
+    results=[];cache={}
+    with tempfile.TemporaryDirectory(prefix='nome-reftest-') as tmp:
+        w=Path(tmp)
+        def render(name):
+            if name in cache:return cache[name]
+            assert shutil.disk_usage(REPO).free>=10*1024**3,'STOP disk floor'
+            h=hashlib.sha256(name.encode()).hexdigest()[:16];source=w/(h+'.html')
+            text=(root/name).read_text(encoding='utf-8-sig')
+            # Only transport changes: base preserves the upstream directory and Ahem
+            # is supplied as WPT's installed test font. Test/ref CSS is untouched.
+            head='<base href="https://reftest.invalid/'+str(Path(name).parent).rstrip('.')+'/">'
+            if a.wpt:head+='<link rel="stylesheet" href="/fonts/ahem.css">'
+            text=re.sub(r'(?i)(<head[^>]*>)',lambda m:m[0]+head,text,count=1) if re.search(r'<head(?:\s|>)',text,re.I) else re.sub(r'(?i)(<!doctype[^>]*>)',lambda m:m[0]+head,text,count=1)
+            if head not in text: text=head+text
+            source.write_text(text);hashes={};pdf=w/(h+'.pdf')
+            for host in HOSTS:
+                binary=drivers/('render-java' if host=='java' else 'driver-'+host)
+                stream=run([binary,'--stage=render','--base=https://reftest.invalid/','--root='+str(root),source])
+                cells=stream.split();data=bytes(map(int,cells[1:]));assert int(cells[0])==len(data) and data.startswith(b'%PDF-') and b'%%EOF' in data[-40:],'Malformed PDF'
+                hashes[host]=hashlib.sha256(data).hexdigest()
+                if host=='go':pdf.write_bytes(data)
+            assert len(set(hashes.values()))==1,('Host PDF disagreement',name,hashes)
+            run(['qpdf','--check',pdf]);stem=w/h
+            run(['pdftoppm','-r',str(config['dpi']),'-aa','yes','-aaVector','yes',pdf,stem])
+            pages=sorted(w.glob(h+'-*.ppm'),key=lambda x:int(x.stem.rsplit('-',1)[1]))
+            assert pages,'No raster pages';images=[ppm(x) for x in pages]
+            assert any(img[2]!=b'\xff'*len(img[2]) for img in images),('Blank document',name)
+            # Hashes retain compact evidence; raster scratch is always removed.
+            cache[name]=(images,hashes);return cache[name]
+        for row in rows:
+            result=dict(test=row['test'],suite=row['suite'],expect=row['expect'])
+            if row['expect']=='skip':result.update(actual='skip',reason=row['reason'])
+            else:
+                test,hashes=render(row['test']);matches=[]
+                for href in HTML((root/row['test']).read_text(encoding='utf-8-sig')).matches:
+                    ref=local(root,row['test'],href);images,refhashes=render(ref)
+                    ok,metrics=compare(test,images,row.get('tolerance',{'max-difference':0,'pixels':0}))
+                    matches.append(dict(reference=ref,matched=ok,metrics=metrics,pdf_sha256=refhashes))
+                matched=any(m['matched'] for m in matches)
+                result.update(actual='pass' if matched else 'fail',pages=len(test),pdf_sha256=hashes,matches=matches)
+                result['regression']=regression(row['expect'],matched)
+            results.append(result)
+            label='REGRESSION' if result.get('regression') else ('NEW PASS' if result['expect']=='fail' and result['actual']=='pass' else ('KNOWN-DIFFERENCE' if result['actual']=='fail' else result['actual'].upper()))
+            print(label,row['test'],flush=True)
+    suites={}
+    for suite in sorted(set(r['suite'] for r in results)|set(manifest.get('suite-skips',{}))):
+        cases=[r for r in results if r['suite']==suite];counts={k:sum(r['actual']==k for r in cases) for k in ('pass','fail','skip')}
+        total=counts['pass']+counts['fail'];counts.update(executed=total,rate=round(100*counts['pass']/total,2) if total else None)
+        suites[suite]=counts
+        rate=f"{counts['rate']}%" if total else 'N/A'
+        print(f"{suite}: {counts['pass']}/{total} ({rate}) pass, {counts['skip']} skipped"+(' — '+manifest['suite-skips'][suite] if suite in manifest.get('suite-skips',{}) else ''))
+    receipt=dict(rasterizer_sha256=hashlib.sha256(Path(shutil.which('pdftoppm')).read_bytes()).hexdigest(),manifest_sha256=hashlib.sha256((root/'MANIFEST.edn').read_bytes()).hexdigest(),rasterizer=version,dpi=config['dpi'],upstream_commit=manifest.get('commit'),suites=suites,results=results)
+    if a.output:a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(receipt,indent=2)+'\n')
+    assert not any(r.get('regression') for r in results),'pass to fail regression'
+    print(('wpt' if a.wpt else 'reftest')+' PASS',flush=True)
+
+if __name__=='__main__':
+    try:main()
+    except Exception as e:print('FAIL',e,flush=True);raise

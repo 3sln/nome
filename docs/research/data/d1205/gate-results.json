@@ -1,0 +1,423 @@
+[
+  {
+    "gate": "emit",
+    "command": [
+      "bb",
+      "emit"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 0.34,
+    "log_sha256": "9f56da972556f0a71b9c61bddaca24a5c5baa88e32c34b25ad91bb6eb60992f3"
+  },
+  {
+    "gate": "unit",
+    "command": [
+      "bb",
+      "unit"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 30.29,
+    "log_sha256": "ff6762208b07499ff6102ce6f5e2b959655ba610f27cc293ff36fd2c7f5298e9"
+  },
+  {
+    "gate": "engine",
+    "command": [
+      "bb",
+      "engine"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 116.99,
+    "log_sha256": "78c2a7c388b406396209a04850454c2e82af0c6535707df73f618c4fa2107898"
+  },
+  {
+    "gate": "wpt",
+    "command": [
+      "bb",
+      "wpt",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/wpt.json"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 33.78,
+    "log_sha256": "02cd45da08030c5a37354d400ee4dbdcf13c02a2ff51a8e76f528cd855e2da87"
+  },
+  {
+    "gate": "reftest",
+    "command": [
+      "bb",
+      "reftest",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/reftest.json"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 18.84,
+    "log_sha256": "bbfc2cea7a965c5a28ba750707b8b5c00364fcfc45d206f644a87fe5e092d4a0"
+  },
+  {
+    "gate": "limits",
+    "command": [
+      "bb",
+      "limits"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 79.58,
+    "log_sha256": "51fb743146fa905281bedfc6a34ca7f63f8f73fdca4aad062a0031d8315f930e"
+  },
+  {
+    "gate": "identity",
+    "command": [
+      "bb",
+      "identity"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 52.11,
+    "log_sha256": "51b3e20844a4e621e67fd433bbddad4a57a9e6d24f304e1f21a75ebc9992a6ef"
+  },
+  {
+    "gate": "driver",
+    "command": [
+      "bb",
+      "driver"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 64.17,
+    "log_sha256": "0373419867758b8c450094b59e2d9d4d4a983268ebfe4f9b661d95b85a96078b"
+  },
+  {
+    "gate": "check",
+    "command": [
+      "bb",
+      "check"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 18.81,
+    "log_sha256": "683d02520ad5de1f6c47ab2b55366c76711e16ab05a027fd635f9dee73969757"
+  },
+  {
+    "gate": "harnesses",
+    "command": [
+      "bb",
+      "harnesses"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 30.6,
+    "log_sha256": "5742d4aa59c5c505e1d6bea7c773b5c57d342807476d847cda97c426212d30e5"
+  },
+  {
+    "gate": "fonts",
+    "command": [
+      "bb",
+      "fonts"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 8.74,
+    "log_sha256": "387c22853dcf40daaa8d8ea07e1aa9c7c9119117983af9bfc6c34b1b1592cdfd"
+  },
+  {
+    "gate": "fuzz-replay",
+    "command": [
+      "bb",
+      "fuzz-replay"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 425.62,
+    "log_sha256": "5209c58bf87e4874e75f87883da841a5240c09b0ca83db23fa4be429d184753a"
+  },
+  {
+    "gate": "acceptance-check",
+    "command": [
+      "bb",
+      "acceptance-check"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 61.53,
+    "log_sha256": "ba262ec41ff8b2a3dd9d0d9c90defc3ceec5decfa500ed85d00cc13a22d79324"
+  },
+  {
+    "gate": "acceptance-verify",
+    "command": [
+      "bb",
+      "acceptance",
+      "--verify"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 33.14,
+    "log_sha256": "bcc7061596edcb2ef2daf0f5cd063a3538a5ea382bdb9a781f1cbf1bfbe10250"
+  },
+  {
+    "gate": "repeat",
+    "command": [
+      "bb",
+      "repeat"
+    ],
+    "cap_seconds": 1800,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 1085.22,
+    "log_sha256": "cd054e993131103b737cbda653dfed5ac6f2f6ddc4327148471f59db464282c9"
+  },
+  {
+    "gate": "research-index",
+    "command": [
+      "bb",
+      "research-index"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 4.58,
+    "log_sha256": "ff0eb5fd57b254ec8f0301c07a48cccc5edda050522eaf7287fc2946d33006ee"
+  },
+  {
+    "gate": "release-check",
+    "command": [
+      "bb",
+      "release-check"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 0.94,
+    "log_sha256": "abcf6ce163f2b288a293b316b73132e424a57529d697f2e8527f2f0562b90237"
+  },
+  {
+    "gate": "capi",
+    "command": [
+      "bb",
+      "capi"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 40.95,
+    "log_sha256": "40d66d4df26f984391e93fcba92c79fd1244c855c67392efa1229f0edc76fd28"
+  },
+  {
+    "gate": "wasm",
+    "command": [
+      "bb",
+      "wasm"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 51.72,
+    "log_sha256": "4b162f0f427c5dd40ee010f739b1694a8fae106c664813307fcb0448511a5057"
+  },
+  {
+    "gate": "pod",
+    "command": [
+      "bb",
+      "pod"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 42.94,
+    "log_sha256": "26b940249ec2b4d80636d769e27eaab50fe36d467e29f3e6a9c9fcb59f7b6fe2"
+  },
+  {
+    "gate": "embedders",
+    "command": [
+      "bb",
+      "embedders"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 88.73,
+    "log_sha256": "2bdb87ce83555e9e32c3f4e57170ef4f7f0c93eb3b5c835d3f4cfee070900565"
+  },
+  {
+    "gate": "package-check",
+    "command": [
+      "bb",
+      "package-check"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 140.19,
+    "log_sha256": "c6743c584b78b9b0c19cb0d8b5857ce6bbf1d1f20ab9de24c9d3db835a97e3fc"
+  },
+  {
+    "gate": "wpt-shard-1",
+    "command": [
+      "bb",
+      "wpt",
+      "--shard",
+      "1/4",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/wpt-shard-1.json"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 10.3,
+    "log_sha256": "17d41432a14279e9c3d89d47385d636cd39dda76290f9d18fc882680d7aae453"
+  },
+  {
+    "gate": "wpt-shard-2",
+    "command": [
+      "bb",
+      "wpt",
+      "--shard",
+      "2/4",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/wpt-shard-2.json"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 8.56,
+    "log_sha256": "191158d5d6d1cee1997c041fe54934828b6ebc48acc2d12201190cc8868a5fd1"
+  },
+  {
+    "gate": "wpt-shard-3",
+    "command": [
+      "bb",
+      "wpt",
+      "--shard",
+      "3/4",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/wpt-shard-3.json"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 8.99,
+    "log_sha256": "c402cb1bb9be1c47b6b87355fbc65264c6a07287554015a0448649d32a67fcc3"
+  },
+  {
+    "gate": "wpt-shard-4",
+    "command": [
+      "bb",
+      "wpt",
+      "--shard",
+      "4/4",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/wpt-shard-4.json"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 9.39,
+    "log_sha256": "84b880382900a16b068d04a11263e5b123cc4e75f9cc498c2a9d2446a017fe35"
+  },
+  {
+    "gate": "inventory-0",
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/kin/scripts/overflow-inventory",
+      "--baseline",
+      "2a688e7c",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/inventory-0.json",
+      "--cohort",
+      "0",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 782.76,
+    "log_sha256": "6625ef890453061e8cf966160819b974d5705b1a5be13fd93fb463d486fdd7cc"
+  },
+  {
+    "gate": "inventory-1",
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/kin/scripts/overflow-inventory",
+      "--baseline",
+      "2a688e7c",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/inventory-1.json",
+      "--cohort",
+      "1",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 422.14,
+    "log_sha256": "cf0c1c9c33ad28fe3d4c7ac6a55c4b33c056f5e86d7227ef7a2623e3cc8a835f"
+  },
+  {
+    "gate": "inventory-2",
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/kin/scripts/overflow-inventory",
+      "--baseline",
+      "2a688e7c",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/inventory-2.json",
+      "--cohort",
+      "2",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 617.56,
+    "log_sha256": "abfcf616cd4ec95af633827716afb2c80a6fc6f6aa12c41537d5a196f311ae7c"
+  },
+  {
+    "gate": "inventory-3",
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/kin/scripts/overflow-inventory",
+      "--baseline",
+      "2a688e7c",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1205/inventory-3.json",
+      "--cohort",
+      "3",
+      "--expect-after-identical"
+    ],
+    "cap_seconds": 900,
+    "exit": 0,
+    "contains_FAIL": false,
+    "seconds": 527.71,
+    "log_sha256": "192c6e46aabe1537078ec8d08bb53889463cef4e013cb981e15031edc0957aa8"
+  }
+]

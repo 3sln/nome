@@ -1,0 +1,145 @@
+{
+  "checks": 30,
+  "final_checks_exit_zero_no_FAIL": true,
+  "inventory_retry_diagnostics": [
+    {
+      "gate": "inventory-1",
+      "exit": 124,
+      "archived_log": "inventory-1-attempt-1.txt.gz"
+    },
+    {
+      "gate": "inventory-3",
+      "exit": 1,
+      "archived_log": "inventory-3-attempt-1.txt.gz"
+    },
+    {
+      "gate": "inventory-3",
+      "exit": 124,
+      "archived_log": "inventory-3-attempt-2.txt.gz"
+    }
+  ],
+  "local_features": 15,
+  "local_pass": 15,
+  "wpt_tests": 26,
+  "wpt_executed": 24,
+  "wpt_pass": 9,
+  "wpt_known_differences": 15,
+  "wpt_case_skips": 2,
+  "wpt_rate_percent": 37.5,
+  "wpt_suite_skips": [
+    "css-gcpm: 20 upstream manual tests without match references"
+  ],
+  "wpt_shards_match_full_run": true,
+  "wpt_suites": {
+    "css-backgrounds": {
+      "pass": 0,
+      "fail": 2,
+      "skip": 0,
+      "executed": 2,
+      "rate": 0.0
+    },
+    "css-break": {
+      "pass": 0,
+      "fail": 2,
+      "skip": 0,
+      "executed": 2,
+      "rate": 0.0
+    },
+    "css-color": {
+      "pass": 0,
+      "fail": 2,
+      "skip": 0,
+      "executed": 2,
+      "rate": 0.0
+    },
+    "css-counter-styles": {
+      "pass": 1,
+      "fail": 1,
+      "skip": 0,
+      "executed": 2,
+      "rate": 50.0
+    },
+    "css-flexbox": {
+      "pass": 0,
+      "fail": 1,
+      "skip": 0,
+      "executed": 1,
+      "rate": 0.0
+    },
+    "css-fonts": {
+      "pass": 0,
+      "fail": 1,
+      "skip": 2,
+      "executed": 1,
+      "rate": 0.0
+    },
+    "css-gcpm": {
+      "pass": 0,
+      "fail": 0,
+      "skip": 0,
+      "executed": 0,
+      "rate": null
+    },
+    "css-grid": {
+      "pass": 2,
+      "fail": 0,
+      "skip": 0,
+      "executed": 2,
+      "rate": 100.0
+    },
+    "css-lists": {
+      "pass": 2,
+      "fail": 0,
+      "skip": 0,
+      "executed": 2,
+      "rate": 100.0
+    },
+    "css-multicol": {
+      "pass": 0,
+      "fail": 2,
+      "skip": 0,
+      "executed": 2,
+      "rate": 0.0
+    },
+    "css-page": {
+      "pass": 1,
+      "fail": 1,
+      "skip": 0,
+      "executed": 2,
+      "rate": 50.0
+    },
+    "css-tables": {
+      "pass": 2,
+      "fail": 0,
+      "skip": 0,
+      "executed": 2,
+      "rate": 100.0
+    },
+    "css-text": {
+      "pass": 0,
+      "fail": 2,
+      "skip": 0,
+      "executed": 2,
+      "rate": 0.0
+    },
+    "css-values": {
+      "pass": 1,
+      "fail": 1,
+      "skip": 0,
+      "executed": 2,
+      "rate": 50.0
+    }
+  },
+  "inventory_inputs": 1090,
+  "unchanged_host_comparisons": 4360,
+  "fresh_pdfs": 8720,
+  "production_source_files_unchanged": 2472,
+  "mutants_red": 5,
+  "wpt_bytes": 77613,
+  "disk_free_gib": 146.25,
+  "large_input_host_jobs": 8,
+  "large_input_pdf_sha256": "43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0",
+  "large_input_successful_job_seconds": 895.91,
+  "per_render_timeout_seconds": 180,
+  "outer_gate_cap_seconds": 900
+}

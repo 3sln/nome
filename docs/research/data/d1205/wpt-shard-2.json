@@ -1,0 +1,254 @@
+{
+  "rasterizer_sha256": "5069454d8778aa5d9baf07cb679c42abe204b1e50300cbddbd7b183ec612893c",
+  "manifest_sha256": "a7aaf40e460067bca4fb72b953bcad40df469f783277491de3f6a1f2de6cac56",
+  "rasterizer": "pdftoppm version 26.08.0",
+  "dpi": 96,
+  "upstream_commit": "7a1a52c0470d69eb825d5f07808fc36118563a48",
+  "suites": {
+    "css-color": {
+      "pass": 0,
+      "fail": 1,
+      "skip": 0,
+      "executed": 1,
+      "rate": 0.0
+    },
+    "css-counter-styles": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "css-fonts": {
+      "pass": 0,
+      "fail": 0,
+      "skip": 1,
+      "executed": 0,
+      "rate": null
+    },
+    "css-gcpm": {
+      "pass": 0,
+      "fail": 0,
+      "skip": 0,
+      "executed": 0,
+      "rate": null
+    },
+    "css-grid": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "css-multicol": {
+      "pass": 0,
+      "fail": 1,
+      "skip": 0,
+      "executed": 1,
+      "rate": 0.0
+    },
+    "css-page": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    },
+    "css-tables": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "executed": 1,
+      "rate": 100.0
+    }
+  },
+  "results": [
+    {
+      "test": "css/css-page/fixedpos-001-print.html",
+      "suite": "css-page",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "e98b308435eb4ac8fed73f3bce7003fdb1ea4b88a648fb8334cb9e147ab5f205",
+        "rust": "e98b308435eb4ac8fed73f3bce7003fdb1ea4b88a648fb8334cb9e147ab5f205",
+        "java": "e98b308435eb4ac8fed73f3bce7003fdb1ea4b88a648fb8334cb9e147ab5f205",
+        "csharp": "e98b308435eb4ac8fed73f3bce7003fdb1ea4b88a648fb8334cb9e147ab5f205"
+      },
+      "matches": [
+        {
+          "reference": "css/css-page/fixedpos-001-print-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "71ae00b25c3daf14b9b3be0c657e276e2e75c325c585772f84c4f448413c3cfa",
+            "rust": "71ae00b25c3daf14b9b3be0c657e276e2e75c325c585772f84c4f448413c3cfa",
+            "java": "71ae00b25c3daf14b9b3be0c657e276e2e75c325c585772f84c4f448413c3cfa",
+            "csharp": "71ae00b25c3daf14b9b3be0c657e276e2e75c325c585772f84c4f448413c3cfa"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-fonts/font-family-name-002.xht",
+      "suite": "css-fonts",
+      "expect": "skip",
+      "actual": "skip",
+      "reason": "Requires installed CSSTest fonts; hermetic bundled mode must not substitute them"
+    },
+    {
+      "test": "css/css-tables/border-collapse-empty-cell.html",
+      "suite": "css-tables",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+        "rust": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+        "java": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+        "csharp": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59"
+      },
+      "matches": [
+        {
+          "reference": "css/css-tables/border-collapse-empty-cell-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+            "rust": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+            "java": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59",
+            "csharp": "33a4bc76fc5b2902a06f6b43a3e853bc5de899f73d015e3e50b6d77d691e5d59"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-grid/grid-fragmentation-between-rows-001-print.tentative.html",
+      "suite": "css-grid",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 2,
+      "pdf_sha256": {
+        "go": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+        "rust": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+        "java": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+        "csharp": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8"
+      },
+      "matches": [
+        {
+          "reference": "css/css-grid/grid-fragmentation-between-rows-001-print-ref.tentative.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+            "rust": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+            "java": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8",
+            "csharp": "bf647abf99b4cc83ad626aaf1fa06ef7b46cdad4d9e4a9df000bef4c6dccaeb8"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-color/background-color-hsl-001.html",
+      "suite": "css-color",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "88b7d38d6179caca414c41709bd6ea4c43f6e63390ec7b50600b0cc7e5517678",
+        "rust": "88b7d38d6179caca414c41709bd6ea4c43f6e63390ec7b50600b0cc7e5517678",
+        "java": "88b7d38d6179caca414c41709bd6ea4c43f6e63390ec7b50600b0cc7e5517678",
+        "csharp": "88b7d38d6179caca414c41709bd6ea4c43f6e63390ec7b50600b0cc7e5517678"
+      },
+      "matches": [
+        {
+          "reference": "css/css-color/background-color-hsl-001-ref.html",
+          "matched": false,
+          "metrics": {
+            "max-difference": 223,
+            "pixels": 36032
+          },
+          "pdf_sha256": {
+            "go": "978b348b1ac8c93bc213dc27b3a29f9ea8e2af619d048c79dc715f0c6c787a02",
+            "rust": "978b348b1ac8c93bc213dc27b3a29f9ea8e2af619d048c79dc715f0c6c787a02",
+            "java": "978b348b1ac8c93bc213dc27b3a29f9ea8e2af619d048c79dc715f0c6c787a02",
+            "csharp": "978b348b1ac8c93bc213dc27b3a29f9ea8e2af619d048c79dc715f0c6c787a02"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-counter-styles/counter-name-case-sensitive.html",
+      "suite": "css-counter-styles",
+      "expect": "pass",
+      "actual": "pass",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+        "rust": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+        "java": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+        "csharp": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504"
+      },
+      "matches": [
+        {
+          "reference": "css/css-counter-styles/counter-name-case-sensitive-ref.html",
+          "matched": true,
+          "metrics": {
+            "max-difference": 0,
+            "pixels": 0
+          },
+          "pdf_sha256": {
+            "go": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+            "rust": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+            "java": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504",
+            "csharp": "e1be7d83c81b41ee250eda51a89c619b7c7c19ddc5dc8d996b2189a8af100504"
+          }
+        }
+      ],
+      "regression": false
+    },
+    {
+      "test": "css/css-multicol/column-height-001.html",
+      "suite": "css-multicol",
+      "expect": "fail",
+      "actual": "fail",
+      "pages": 1,
+      "pdf_sha256": {
+        "go": "984fdacc465feaa259511a8c34ce36f9b1f0aeabecb6cf9386fe2b955fd28875",
+        "rust": "984fdacc465feaa259511a8c34ce36f9b1f0aeabecb6cf9386fe2b955fd28875",
+        "java": "984fdacc465feaa259511a8c34ce36f9b1f0aeabecb6cf9386fe2b955fd28875",
+        "csharp": "984fdacc465feaa259511a8c34ce36f9b1f0aeabecb6cf9386fe2b955fd28875"
+      },
+      "matches": [
+        {
+          "reference": "css/reference/ref-filled-green-100px-square.xht",
+          "matched": false,
+          "metrics": {
+            "max-difference": 255,
+            "pixels": 20000
+          },
+          "pdf_sha256": {
+            "go": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "rust": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "java": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78",
+            "csharp": "161fdf162e962cfd6cba6254c80b88c2818b9b3d827a5666b8be076dead8dd78"
+          }
+        }
+      ],
+      "regression": false
+    }
+  ]
+}

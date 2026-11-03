@@ -1,0 +1,163 @@
+# Static reftests and the WPT subset
+
+`bb reftest` renders the 15 feature cases in `test/reftests/<feature>/` and
+all their `<link rel="match">` references through nome. `bb wpt` uses the same
+runner for the pinned subset in `test/wpt/MANIFEST.edn`. Neither gate uses a
+browser or the network. Hosts and engine behavior are unchanged by D1205.
+These small seeds establish executable coverage, not complete CSS conformance.
+
+Each document must produce byte-identical PDF bytes in Go, Rust, Java and C#.
+The Go PDF is checked by qpdf and every page is rasterized with pdftoppm at
+96 dpi, RGB, with text and vector antialiasing enabled. Page counts and page
+dimensions must agree before pixel comparison. Comparisons use fixed page
+coordinates, without cropping, registration, downsampling or perceptual scores.
+A wholly blank document is an infrastructure error, even for an expected failure.
+
+Dependencies are Babashka, Python 3, the four native toolchains, qpdf and Poppler.
+`test/reftests/rasterizer.edn` enforces Poppler **24.02.0 on Linux** (Ubuntu
+24.04) and **26.08.0 on macOS**. The receipt records the actual executable's
+SHA-256 as well as its version. D1205 runs locally on macOS; the Linux version
+pin is configured but has not been executed in this task. Distro patches and
+font rasterizer libraries can still matter; changes need a reviewed comparison
+on the affected platform. No Linux or GitHub execution is implied by these local
+results.
+
+## Fixtures and tolerances
+
+Local seeds cover tables, floats, multicol, grid and wrapped-flex fragmentation,
+margin boxes, counters, generated content, mixed-direction bidi, SVG, MathML,
+gradients, shadows, transforms and text form controls. Geometry references use
+simple blocks/absolute positions, literal text replaces generated text, and the
+MathML reference removes the explicit grouping row. Fragmentation references
+place three colored pages with explicit page breaks. These complement the
+existing engine/fragment assertions and document-level acceptance corpus.
+
+Comparisons are exact by default. A case can declare `:tolerance` with
+`:max-difference` (maximum RGB channel error) and `:pixels` (maximum number of
+changed pixels, summed over all pages). Both limits must hold; a nonzero bound
+requires `:tolerance-reason`. The local gradient compares CSS and SVG representations of the same smooth
+linear gradient. It permits at most 32 channel levels in 40 pixels: one vertical
+antialiased column at the right edge (x=100 at 96 dpi). All interior pixels
+match exactly. The allowance cannot align a moved object or permit a missing
+color. WPT's angle-units test
+retains its own upstream fuzzy upper bounds of 1 channel level and 4,400 pixels;
+it currently differs by much more and remains an expected failure. All other
+vendored cases compare exactly. Global tolerances are deliberately absent.
+
+## WPT provenance and scope
+
+Upstream is [web-platform-tests/wpt](https://github.com/web-platform-tests/wpt)
+at commit `7a1a52c0470d69eb825d5f07808fc36118563a48`. Tests, references and
+support files are copied without edits, preserving upstream paths. `LICENSE`
+is upstream `LICENSE.md`, BSD-3-Clause. Some files additionally dedicate their
+copyright to the public domain; their notices remain intact. The manifest pins
+every vendored file by SHA-256. Its source mapping identifies the license rename
+and the two W3C Ahem documentation files. No generated upstream manifest or
+large image corpus is included.
+
+Ahem is the pinned upstream `fonts/Ahem.ttf`, with `fonts/ahem.css`, its W3C
+README and full public-domain/Creative Commons Zero waiver in
+`fonts/Ahem-COPYING`. The font's own copyright/license records identify the same
+waiver. See [W3C's Ahem documentation](https://www.w3.org/Style/CSS/Test/Fonts/Ahem/).
+It is a test font and is not added to production bundles or package licenses.
+
+Only static `rel=match` reftests and their dependencies are selected. Tests with
+scripts/event handlers, testharness.js, reftest-wait, keyframes or animation are
+excluded, rather than stripped or rewritten. Runtime validation rejects missing
+resources, external fetch dependencies, escaping paths, self references,
+unlisted reftests and changed file pins. WPT's original source stays on disk;
+a temporary render copy adds a directory base URL and the pinned Ahem stylesheet.
+The driver maps only that synthetic origin to the vendored root. This provides
+relative and root-relative resources without network I/O. The HTML input path
+is used; the two installed-CSSTest-font XHTML cases are skipped, and a flex
+XHTML case requiring XML self-closing semantics was excluded during selection.
+
+The manifest names all 14 requested suites. At this pin `css-gcpm` has 20 manual
+HTML tests and no `rel=match` tests. Its suite-level skip records that constraint;
+manual tests are not vendored or counted as passing. Two css-fonts cases have
+individual skip reasons because they require installed CSSTest fonts. The
+remaining 24 cases execute. Expected differences record observations, not an
+unverified claim about their root cause. Engine fixes remain separate work.
+
+## Ratchet and commands
+
+An expected pass that differs fails the gate. Expected differences are printed
+as `KNOWN-DIFFERENCE`; a newly matching expected failure is printed as `NEW PASS`.
+Promote that row to `:expect "pass"` in a reviewed commit to lock the improvement.
+The runner never edits expectations. Every fail or skip needs a reason, and
+render errors, missing hosts, malformed PDFs, pin changes and bad manifests
+always fail, including for expected failures. Multiple match references use WPT's
+alternative-reference semantics: at least one complete reference must match.
+
+```sh
+bb reftest
+bb wpt
+bb wpt --suite css-tables
+bb wpt --shard 1/4 --output /tmp/nome-wpt-1.json
+bb wpt --shard 2/4 --output /tmp/nome-wpt-2.json
+bb wpt --shard 3/4 --output /tmp/nome-wpt-3.json
+bb wpt --shard 4/4 --output /tmp/nome-wpt-4.json
+bb reftest --lint
+bb wpt --lint
+```
+
+Run gates sequentially under `kin/scripts/cap 900`; `bb repeat` instead needs
+`kin/scripts/cap 1800` (D1204). Shards use 1-based indices over stable manifest
+order, after any suite filter, so their union is the full selection. Each shard
+audits the full manifest and retains four-host checks. `--drivers DIR` reuses an
+explicit native driver build. `--output PATH` writes compact PDF hashes, pixel
+metrics, actual/expected outcomes and per-suite rates. Temporary PDFs and PPMs
+are removed on normal exit, exceptions and SIGTERM. Evidence for D1205 is in
+`docs/research/data/d1205/`.
+
+## Initial rates (D1205, macOS Poppler 26.08.0)
+
+Rates count executed tests; skips are separate. This is a selected smoke subset,
+not a rate over an entire upstream suite.
+
+| Suite | Pass / executed | Rate | Skips |
+|---|---:|---:|---:|
+| css-page | 1 / 2 | 50% | 0 |
+| css-break | 0 / 2 | 0% | 0 |
+| css-gcpm | 0 / 0 | N/A | suite: 20 upstream manual tests excluded |
+| css-fonts | 0 / 1 | 0% | 2 |
+| css-text | 0 / 2 | 0% | 0 |
+| css-tables | 2 / 2 | 100% | 0 |
+| css-flexbox | 0 / 1 | 0% | 0 |
+| css-grid | 2 / 2 | 100% | 0 |
+| css-backgrounds | 0 / 2 | 0% | 0 |
+| css-color | 0 / 2 | 0% | 0 |
+| css-values | 1 / 2 | 50% | 0 |
+| css-counter-styles | 1 / 2 | 50% | 0 |
+| css-lists | 2 / 2 | 100% | 0 |
+| css-multicol | 0 / 2 | 0% | 0 |
+| **Total** | **9 / 24** | **37.5%** | **2 cases + 1 suite** |
+
+Local seeds pass 15/15. The runner's controls reject wrong pixels, page counts,
+dimensions, truncated PPMs and regressions. Five mutations disable pixel checks,
+page-count checks and the ratchet, shift a real reference by one pixel, and mark
+a known-differing WPT page test as passing. All five must be assertion-RED, restore
+byte-for-byte in `finally`, and remove `.mutation-lock`. Emission, unit and engine
+verification follow restoration. No historical acceptance reference, contract,
+metric or tolerance changes.
+
+## Verification receipts
+
+D1205 finishes 30 sequential checks/cohorts and the eight large-document host
+jobs, with postcommit drift before push. Required core gates, fonts, fuzz replay,
+both acceptance modes (72/72), all bindings and clean package consumers pass.
+The prior 1,090-input corpus has 4,360 unchanged four-host comparisons and 8,720
+PDFs in completed proofs. Production/generated/host sources remain unchanged.
+
+Two inventory attempts hit their 900-second cohort cap, and one Go render hit
+the ordinary 180-second transport timeout. Original logs remain in
+`gate-diagnostics.json`. Source-checked checkpoints preserve completed inputs.
+The large Filter Effects specification uses eight separate foreground host jobs,
+each retaining the same 180-second render timeout and 900-second outer cap;
+all eight PDFs are identical. Its full command arrays, timings and hashes are
+in `large-input-shards/receipts.json`, linked by the inventory row. Every other
+input continues through the ordinary inventory runner. No input, comparison,
+engine bound or pixel budget is dropped or relaxed. Inventory receipts are
+compressed `.json.gz` files; raw gate logs are gzip-compressed too. Summary,
+source fingerprints, five RED mutation receipts and the gcpm audit are alongside
+them in `docs/research/data/d1205/`.

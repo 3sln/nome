@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""D1205 conformance harness mutations; restore exact bytes in finally."""
+from pathlib import Path
+import gzip, hashlib, json, subprocess
+ROOT=Path(__file__).resolve().parents[2]
+OUT=ROOT/'docs/research/data/d1205/mutations'
+MUTANTS=[
+ ('ignore-pixels','kin/scripts/reftest',"return maxdiff<=tolerance['max-difference'] and changed<=tolerance['pixels'],",'return True,',['reftest','--self-test'],'changed pixel must fail'),
+ ('ignore-page-count','kin/scripts/reftest','if len(left)!=len(right):','if False:',['reftest','--self-test'],'every page must be compared'),
+ ('disable-ratchet','kin/scripts/reftest',"return expect=='pass' and not matched",'return False',['reftest','--self-test'],'pass to fail must be RED'),
+ ('move-reference','test/reftests/floats/basic-ref.html','width:80px;height:40px;background:green','width:81px;height:40px;background:green',['reftest','--suite','floats'],'pass to fail regression'),
+ ('wpt-regression','test/wpt/MANIFEST.edn',':test "css/css-page/basic-pagination-001-print.html",\n   :suite "css-page",\n   :expect "fail"',':test "css/css-page/basic-pagination-001-print.html",\n   :suite "css-page",\n   :expect "pass"',['wpt','--suite','css-page'],'pass to fail regression'),
+]
+def main():
+ OUT.mkdir(parents=True,exist_ok=True);lock=ROOT/'.mutation-lock'
+ with lock.open('x') as f:f.write('D1205 reftest harness mutations\n')
+ receipts=[]
+ try:
+  for label,name,before,after,cmd,expected in MUTANTS:
+   path=ROOT/name;original=path.read_bytes();assert path.read_text().count(before)==1,(label,'anchor')
+   try:
+    path.write_text(path.read_text().replace(before,after,1))
+    result=subprocess.run([ROOT/'kin/scripts/cap','900','bb',*cmd],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+    with gzip.open(OUT/(label+'.txt.gz'),'wb') as f:f.write(result.stdout)
+    assert result.returncode!=0 and expected.encode() in result.stdout,(label,result.returncode,result.stdout[-2500:])
+    receipts.append(dict(mutation=label,command=['bb',*cmd],exit=result.returncode,assertion=expected,original_sha256=hashlib.sha256(original).hexdigest()))
+    print('RED',label,flush=True)
+   finally:
+    path.write_bytes(original);assert path.read_bytes()==original
+  (OUT/'receipts.json').write_text(json.dumps(receipts,indent=2)+'\n')
+ finally:lock.unlink()
+if __name__=='__main__':main()

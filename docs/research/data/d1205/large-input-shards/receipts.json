@@ -1,0 +1,170 @@
+[
+  {
+    "arm": "before",
+    "host": "go",
+    "attempt": 1,
+    "exit": 0,
+    "source_sha256": "b73408da406802d4aa405c8ab1c0591732ff1403bae74f7267d53dc74b0dfb3d",
+    "outer_cap_seconds": 900,
+    "render_timeout_seconds": 180,
+    "seconds": 138.19,
+    "log": "before-go-1.txt.gz",
+    "log_sha256": "a577bd68ce679507b210fb438089d930b6c8d75df755006c57d8a55e57f1f1aa",
+    "pdf_sha256": "43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0",
+    "pdf_bytes": 3284751,
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763/driver-go",
+      "--stage=render",
+      "--base=https://example.org/d/",
+      "--root=/Users/raystubbs/Projects/@3sln/nome/test",
+      "/Users/raystubbs/Projects/@3sln/nome/test/clip/filter-effects-1.html"
+    ]
+  },
+  {
+    "arm": "before",
+    "host": "rust",
+    "attempt": 1,
+    "exit": 0,
+    "source_sha256": "b73408da406802d4aa405c8ab1c0591732ff1403bae74f7267d53dc74b0dfb3d",
+    "outer_cap_seconds": 900,
+    "render_timeout_seconds": 180,
+    "seconds": 86.67,
+    "log": "before-rust-1.txt.gz",
+    "log_sha256": "d2ee28250a8c99668f209c831ebefe5c4cf84ab7a4e83d390112894b74d1ec22",
+    "pdf_sha256": "43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0",
+    "pdf_bytes": 3284751,
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763/driver-rust",
+      "--stage=render",
+      "--base=https://example.org/d/",
+      "--root=/Users/raystubbs/Projects/@3sln/nome/test",
+      "/Users/raystubbs/Projects/@3sln/nome/test/clip/filter-effects-1.html"
+    ]
+  },
+  {
+    "arm": "before",
+    "host": "java",
+    "attempt": 1,
+    "exit": 0,
+    "source_sha256": "b73408da406802d4aa405c8ab1c0591732ff1403bae74f7267d53dc74b0dfb3d",
+    "outer_cap_seconds": 900,
+    "render_timeout_seconds": 180,
+    "seconds": 101.86,
+    "log": "before-java-1.txt.gz",
+    "log_sha256": "edc489addb50fc653fe12010f597a4e133ed77dfa9e247c8e471ce4ecbcbb8fe",
+    "pdf_sha256": "43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0",
+    "pdf_bytes": 3284751,
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763/render-java",
+      "--stage=render",
+      "--base=https://example.org/d/",
+      "--root=/Users/raystubbs/Projects/@3sln/nome/test",
+      "/Users/raystubbs/Projects/@3sln/nome/test/clip/filter-effects-1.html"
+    ]
+  },
+  {
+    "arm": "before",
+    "host": "csharp",
+    "attempt": 1,
+    "exit": 0,
+    "source_sha256": "b73408da406802d4aa405c8ab1c0591732ff1403bae74f7267d53dc74b0dfb3d",
+    "outer_cap_seconds": 900,
+    "render_timeout_seconds": 180,
+    "seconds": 120.07,
+    "log": "before-csharp-1.txt.gz",
+    "log_sha256": "64cd0d9eb2fe6d9aad9a2d47f81e0592c62934fab172b841b49dd5a260914a23",
+    "pdf_sha256": "43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0",
+    "pdf_bytes": 3284751,
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763/driver-csharp",
+      "--stage=render",
+      "--base=https://example.org/d/",
+      "--root=/Users/raystubbs/Projects/@3sln/nome/test",
+      "/Users/raystubbs/Projects/@3sln/nome/test/clip/filter-effects-1.html"
+    ]
+  },
+  {
+    "arm": "after",
+    "host": "go",
+    "attempt": 1,
+    "exit": 0,
+    "source_sha256": "b73408da406802d4aa405c8ab1c0591732ff1403bae74f7267d53dc74b0dfb3d",
+    "outer_cap_seconds": 900,
+    "render_timeout_seconds": 180,
+    "seconds": 139.17,
+    "log": "after-go-1.txt.gz",
+    "log_sha256": "80545ce017fa1de62f565399749aff96c19caeeabeb2bc54281075d04181ba9c",
+    "pdf_sha256": "43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0",
+    "pdf_bytes": 3284751,
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763/driver-go",
+      "--stage=render",
+      "--base=https://example.org/d/",
+      "--root=/Users/raystubbs/Projects/@3sln/nome/test",
+      "/Users/raystubbs/Projects/@3sln/nome/test/clip/filter-effects-1.html"
+    ]
+  },
+  {
+    "arm": "after",
+    "host": "rust",
+    "attempt": 1,
+    "exit": 0,
+    "source_sha256": "b73408da406802d4aa405c8ab1c0591732ff1403bae74f7267d53dc74b0dfb3d",
+    "outer_cap_seconds": 900,
+    "render_timeout_seconds": 180,
+    "seconds": 85.76,
+    "log": "after-rust-1.txt.gz",
+    "log_sha256": "d09ea49f33a9c6602e66cde32e8397851666a2df2b4f1362931c69f12073467f",
+    "pdf_sha256": "43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0",
+    "pdf_bytes": 3284751,
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763/driver-rust",
+      "--stage=render",
+      "--base=https://example.org/d/",
+      "--root=/Users/raystubbs/Projects/@3sln/nome/test",
+      "/Users/raystubbs/Projects/@3sln/nome/test/clip/filter-effects-1.html"
+    ]
+  },
+  {
+    "arm": "after",
+    "host": "java",
+    "attempt": 1,
+    "exit": 0,
+    "source_sha256": "b73408da406802d4aa405c8ab1c0591732ff1403bae74f7267d53dc74b0dfb3d",
+    "outer_cap_seconds": 900,
+    "render_timeout_seconds": 180,
+    "seconds": 101.91,
+    "log": "after-java-1.txt.gz",
+    "log_sha256": "7d2e90858ecbdb616cff0851f1e4552f446cceff9f8cbb446c76873e5f51b50d",
+    "pdf_sha256": "43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0",
+    "pdf_bytes": 3284751,
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763/render-java",
+      "--stage=render",
+      "--base=https://example.org/d/",
+      "--root=/Users/raystubbs/Projects/@3sln/nome/test",
+      "/Users/raystubbs/Projects/@3sln/nome/test/clip/filter-effects-1.html"
+    ]
+  },
+  {
+    "arm": "after",
+    "host": "csharp",
+    "attempt": 1,
+    "exit": 0,
+    "source_sha256": "b73408da406802d4aa405c8ab1c0591732ff1403bae74f7267d53dc74b0dfb3d",
+    "outer_cap_seconds": 900,
+    "render_timeout_seconds": 180,
+    "seconds": 122.28,
+    "log": "after-csharp-1.txt.gz",
+    "log_sha256": "9fcee59ebb28e80a6bb4b5723b9c6862bdfe1c6eb63cb87d1bcbe463493ff4a6",
+    "pdf_sha256": "43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0",
+    "pdf_bytes": 3284751,
+    "command": [
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/9cee54e98dcb42a8abc90774f62f2f794b992763/driver-csharp",
+      "--stage=render",
+      "--base=https://example.org/d/",
+      "--root=/Users/raystubbs/Projects/@3sln/nome/test",
+      "/Users/raystubbs/Projects/@3sln/nome/test/clip/filter-effects-1.html"
+    ]
+  }
+]
