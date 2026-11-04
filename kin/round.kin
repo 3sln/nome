@@ -101,7 +101,7 @@
                                    ff-inline-size
                                    fr-complete fr-is-complete fr-resume-at
                                    fr-deferred
-                                   fr-push fr-no-baseline ff-mode]]
+                                   fr-push fr-no-baseline ff-mode ff-consumed]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [nome.limits :refer [lk-pages]]
             [nome.lu :refer [lu-none lu-add lu-scale lu-clamp lu-one lu-min
@@ -1132,6 +1132,17 @@
   (comment "laid out, and the padding below is a no-op whenever it did.")
   (while (< (cells-len tokens) boxes)
     (cells-push tokens (fr-complete)))
+  (comment "AND THE CONSUMED REGION (D1215) for an arena `rd-token-room` never")
+  (comment "saw -- the footnote flow's own, which it copies before each page:")
+  (comment "the three page cells as `bl-page-room` reads an absent one, then a")
+  (comment "cell per box.")
+  (if (< (cells-len tokens) (+ (* boxes 2) 3))
+    (if (== (cells-len tokens) boxes)
+      (do (cells-push tokens (lu-none))
+          (cells-push tokens -1)
+          (cells-push tokens 0)
+          (while (< (cells-len tokens) (+ (* boxes 2) 3))
+            (cells-push tokens 0)))))
   (let [^:mut ^I32 u prevmark]
     (while (< u mark)
       (do (let [^I32 undobox (fr-at frags u (ff-box))]
@@ -1145,7 +1156,12 @@
                 ^I32 stop (fr-at frags r (ff-break))]
             (if (>= stop 0)
               (if (< box boxes)
-                (cells-set tokens box stop)))
+                (do (cells-set tokens box stop)
+                    (comment "AND WHAT IT CONSUMED (D1215), beside the token:")
+                    (comment "the consumed region past the page's three cells.")
+                    (if (>= (cells-len tokens) (+ (* boxes 2) 3))
+                      (cells-set tokens (+ (+ boxes 3) box)
+                                 (fr-at frags r (ff-consumed)))))))
             (comment "AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT")
             (comment "STOPPED (D1013): a paragraph that broke at the foot of")
             (comment "one column and ended in the next has both on this page,")
@@ -1195,6 +1211,15 @@
   (comment "taller than a page stays. An empty arena -- the first page's --")
   (comment "is filled out with `fr-complete` first. AND THE MULTICOL MARKER")
   (comment "(none) AND THE MEASURE-CAP SWITCH after it (D1064, `bl-cap-on`).")
+  (comment "AND THE CONSUMED REGION (D1215) after them, one cell per box,")
+  (comment "which `rd-tokens` writes and every later page keeps: built once,")
+  (comment "the three cells rewritten in place after that.")
+  (if (>= (cells-len tokens) (+ (* boxes 2) 3))
+    (do (cells-drop tokens (+ (* boxes 2) 3))
+        (cells-set tokens boxes room)
+        (cells-set tokens (+ boxes 1) -1)
+        (cells-set tokens (+ boxes 2) capped)
+        (return 0)))
   (if (> (cells-len tokens) boxes)
     (cells-drop tokens boxes))
   (while (< (cells-len tokens) boxes)
@@ -1202,6 +1227,8 @@
   (cells-push tokens room)
   (cells-push tokens -1)
   (cells-push tokens capped)
+  (while (< (cells-len tokens) (+ (* boxes 2) 3))
+    (cells-push tokens 0))
   (return 0))
 
 (defn ^:pub ^I32 rd-page-frags-mode [^:mut ^Cells frags ^:mut ^Cells links

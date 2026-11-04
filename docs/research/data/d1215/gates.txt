@@ -1,0 +1,29 @@
+unit rc=0 FAIL=0 91s load=16.60
+engine rc=0 FAIL=0 304s load=6.84
+limits rc=0 FAIL=0 165s load=10.61
+identity rc=0 FAIL=0 161s load=10.20
+driver rc=0 FAIL=0 312s load=5.67
+check rc=0 FAIL=0 62s load=17.44
+harnesses rc=0 FAIL=0 80s load=13.06
+pagecol rc=0 FAIL=0 1s load=12.74
+multicol rc=0 FAIL=0 2s load=12.74
+fragmentainer rc=0 FAIL=0 1s load=12.74
+positioned rc=0 FAIL=0 2s load=12.04
+footnote rc=0 FAIL=0 1s load=12.04
+breakprop rc=0 FAIL=0 2s load=12.04
+earlybreak rc=0 FAIL=0 1s load=12.04
+tablepage rc=0 FAIL=0 2s load=11.63
+boxtree rc=0 FAIL=0 7s load=11.98
+pagefloat rc=0 FAIL=0 2s load=11.42
+absolute rc=0 FAIL=0 7s load=11.23
+running rc=0 FAIL=0 2s load=11.23
+pagebox rc=0 FAIL=0 2s load=11.85
+wpt rc=0 FAIL=0 97s load=15.55
+reftest rc=0 FAIL=0 61s load=17.37
+acceptance-check rc=0 FAIL=0 183s load=10.47
+acceptance --verify rc=0 FAIL=0 84s load=7.34
+fonts rc=0 FAIL=0 863s load=13.80
+fuzz-replay rc=0 FAIL=0 492s load=3.88
+docs --check rc=0 FAIL=0
+# check first failed on the fragment.Probe pin (the new ff-consumed cell); pin updated with its reason, check and every later gate rerun
+# go inventory: 1090 inputs, 1090 identical to D1214's four-host after hashes (goinv-1215); filter-effects-1 rerendered alone: same bytes, 175.4s vs D1214 164.8s at load 4

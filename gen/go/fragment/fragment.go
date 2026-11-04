@@ -9,7 +9,7 @@ import (
 )
 
 func FrStride() int32 {
-	return 19
+	return 20
 }
 
 func FlStride() int32 {
@@ -66,6 +66,15 @@ func FfStripOffset() int32 {
 
 func FfStripSize() int32 {
 	return 18
+}
+
+func FfConsumed() int32 {
+	return 19
+}
+
+func FrConsumedSet(frags *port.Cells, frag int32, v int32) int32 {
+	port.CellsSet(frags, (frag*FrStride())+FfConsumed(), v)
+	return 0
 }
 
 func FrStrip(frags *port.Cells, frag int32, offset int32, size int32) int32 {
@@ -157,6 +166,7 @@ func FrPush(frags *port.Cells, box int32, inlineSize int32, blockSize int32, mod
 	}
 	port.CellsPush(frags, 0)
 	port.CellsPush(frags, -1)
+	port.CellsPush(frags, 0)
 	return row
 }
 

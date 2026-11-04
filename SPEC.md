@@ -1352,6 +1352,17 @@ still a pure function of the `Document`, the medium and the previous round's
 state, which is what makes the loop replayable from any round and what lets a
 cache key be the round number.
 
+**Nor does the block-size a box has consumed** (css-break-3 §5.3, D1214,
+D1215). A box with a definite block-size or a `min-height` is not given its
+whole size again on every page: a fragment that stops writes the content
+extent it and every earlier fragment took (`ff-consumed`, a fragment row's
+twentieth cell), and the page loop copies it beside the box's token into the
+token arena's consumed region -- one cell per box after the page's room, the
+multicol marker and the measure-cap switch. A resumed box takes only the rest
+of its size, and a fragment that breaks fills the room up to that rest. Like a
+deferred float it travels from page to page inside one round's fragmentation
+stage and never from round to round.
+
 **And the page assignments are what a PAGE REFERENCE reads** (D1113). A
 `target-counter(url, page)` -- a table of contents' page number -- is written
 by round *n*'s TEXT stage from round *n−1*'s page assignments: the generated

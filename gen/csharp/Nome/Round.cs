@@ -869,6 +869,20 @@ public static class Round {
         while (nome.Port.CellsLen(tokens) < boxes) {
             nome.Port.CellsPush(tokens, Fragment.FrComplete());
         }
+        // AND THE CONSUMED REGION (D1215) for an arena `rd-token-room` never
+        // saw -- the footnote flow's own, which it copies before each page:
+        // the three page cells as `bl-page-room` reads an absent one, then a
+        // cell per box.
+        if (nome.Port.CellsLen(tokens) < ((boxes * 2) + 3)) {
+            if (nome.Port.CellsLen(tokens) == boxes) {
+                nome.Port.CellsPush(tokens, Lu.LuNone());
+                nome.Port.CellsPush(tokens, -1);
+                nome.Port.CellsPush(tokens, 0);
+                while (nome.Port.CellsLen(tokens) < ((boxes * 2) + 3)) {
+                    nome.Port.CellsPush(tokens, 0);
+                }
+            }
+        }
         int u = prevmark;
         while (u < mark) {
             int undobox = Fragment.FrAt(frags, u, Fragment.FfBox());
@@ -885,6 +899,11 @@ public static class Round {
             if (stop >= 0) {
                 if (box < boxes) {
                     nome.Port.CellsSet(tokens, box, stop);
+                    // AND WHAT IT CONSUMED (D1215), beside the token:
+                    // the consumed region past the page's three cells.
+                    if (nome.Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
+                        nome.Port.CellsSet(tokens, (boxes + 3) + box, Fragment.FrAt(frags, r, Fragment.FfConsumed()));
+                    }
                 }
             }
             // AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT
@@ -941,6 +960,16 @@ public static class Round {
         // taller than a page stays. An empty arena -- the first page's --
         // is filled out with `fr-complete` first. AND THE MULTICOL MARKER
         // (none) AND THE MEASURE-CAP SWITCH after it (D1064, `bl-cap-on`).
+        // AND THE CONSUMED REGION (D1215) after them, one cell per box,
+        // which `rd-tokens` writes and every later page keeps: built once,
+        // the three cells rewritten in place after that.
+        if (nome.Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
+            nome.Port.CellsDrop(tokens, (boxes * 2) + 3);
+            nome.Port.CellsSet(tokens, boxes, room);
+            nome.Port.CellsSet(tokens, boxes + 1, -1);
+            nome.Port.CellsSet(tokens, boxes + 2, capped);
+            return 0;
+        }
         if (nome.Port.CellsLen(tokens) > boxes) {
             nome.Port.CellsDrop(tokens, boxes);
         }
@@ -950,6 +979,9 @@ public static class Round {
         nome.Port.CellsPush(tokens, room);
         nome.Port.CellsPush(tokens, -1);
         nome.Port.CellsPush(tokens, capped);
+        while (nome.Port.CellsLen(tokens) < ((boxes * 2) + 3)) {
+            nome.Port.CellsPush(tokens, 0);
+        }
         return 0;
     }
     public static int RdPageFragsMode(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed) {

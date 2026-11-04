@@ -86,7 +86,7 @@
                                    ff-count ff-baseline-first ff-baseline-last
                                    fr-has-baseline fr-deferred fl-at fl-stride
                                    fl-frag fl-inline-offset fl-block-offset
-                                   ff-first]]
+                                   ff-first ff-consumed fr-consumed-set]]
             [nome.multicol :refer [mu-auto mu-count mu-width mu-is-multicol
                                    mu-total]]
             [nome.pagecol :refer [pc-step pc-auto pc-balance-last
@@ -2346,22 +2346,38 @@
 ;; it. A block that broke nowhere used to overflow its page whole and its next
 ;; sibling started at the top of the next page, which lost the rest of the box.
 ;;
-;; THE TOKEN SAYS HOW MUCH WAS CONSUMED: past the box's end token, `end + 1 +
-;; consumed`, the content-box extent the fragments so far took. A walk
-;; resumed there has no child left to lay out, and its size is what is left
-;; of the definite size. Only a box resumed that way, or not resumed at all,
-;; may make one; a box whose CONTENT broke keeps each fragment's full size for
-;; now (ROADMAP P8.2: the consumed size of a content-broken box).
+;; WHAT WAS CONSUMED TRAVELS BESIDE THE TOKEN (D1215). A fragment that stops
+;; writes the content extent it and every earlier fragment of the box took
+;; (`ff-consumed`), and `rd-tokens` -- or a multicol column's overlay -- copies
+;; it into the token arena's CONSUMED REGION, one cell per box after the three
+;; cells past the boxes (`bl-consumed-at`). A walk resumed anywhere -- at a
+;; child, or past its end, `end + 1`, where it has no child left to lay out --
+;; takes only what is left of the definite size.
+;;
+;; AND A BOX WHOSE CONTENT BROKE IS CONSUMED TOO (D1215): its fragment takes
+;; the room, up to what is left of its size, rather than the whole size again
+;; on every page (`bl-size-broken`). One whose rest still passes the room once
+;; its content is done fills the room and carries on (`bl-size-splits`).
 
-(defn ^:pub ^I32 bl-size-carried [^Cells boxes ^Cells lines ^Cells tokens
-                                  ^I32 box]
-  (comment "The content extent earlier fragments of a size continuation")
-  (comment "consumed, or 0.")
-  (let [^I32 t (bl-token-at tokens box)
-        ^I32 e (bl-end-token boxes lines box)]
-    (if (> t e)
-      (return (- t (+ e 1))))
-    (return 0)))
+(defn ^:pub ^I32 bl-consumed-cell [^Cells boxes ^I32 box]
+  (comment "Where `box`'s consumed extent lives in the token arena.")
+  (return (+ (+ (bx-count boxes) 3) box)))
+
+(defn ^:pub ^I32 bl-consumed-at [^Cells tokens ^Cells boxes ^I32 box]
+  (comment "The consumed extent the last stopped fragment of `box` wrote, or")
+  (comment "0 where the arena has no consumed region (an unpaginated layout).")
+  (if (< box 0)
+    (return 0))
+  (if (< (cells-len tokens) (+ (* (bx-count boxes) 2) 3))
+    (return 0))
+  (return (cells-at tokens (bl-consumed-cell boxes box))))
+
+(defn ^:pub ^I32 bl-size-carried [^Cells tokens ^Cells boxes ^I32 box]
+  (comment "The content extent earlier fragments of a resumed box consumed,")
+  (comment "or 0 for a box that is not being resumed.")
+  (if (< (bl-token-at tokens box) 0)
+    (return 0))
+  (return (bl-consumed-at tokens boxes box)))
 
 (defn ^I32 bl-size-less [^I32 bsize ^I32 start ^I32 top ^I32 end
                          ^I32 carried]
@@ -2376,58 +2392,107 @@
       (return (+ top end)))
     (return (+ (+ top end) (- inside carried)))))
 
-(defn ^I32 bl-size-splits [^Cells boxes ^Cells lines ^Cells facts ^Cells model
-                           ^Cells tokens ^I32 box ^I32 room ^I32 walking
-                           ^I32 cut ^I32 stopped ^I32 pending ^I32 content
-                           ^I32 size ^I32 kind]
-  (comment "Whether this fragment ends at the room with its definite size")
-  (comment "(or minimum) carried on: a bounded room the size passes, every")
-  (comment "child laid out and the content inside the room, no column walk,")
-  (comment "no lines, no cut measure, no pending float.")
-  (comment "")
-  (comment "ONLY ON PAGES, AND ONLY WHAT NO PAGE COULD HOLD: a box whose rest")
-  (comment "is taller than a whole page overflowed it before, losing the rest,")
-  (comment "and is the case this decides. One that a fresh page would hold")
-  (comment "keeps moving whole or overflowing as before, and columns keep")
-  (comment "their balancing (ROADMAP P8.2: the rest of css-break-3 4.4).")
+(defn ^I32 bl-size-floor [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^I32 box ^I32 content ^I32 lastborder
+                          ^I32 lastbottom ^I32 end ^I32 escaping
+                          ^I32 attached ^I32 sized ^I32 carried]
+  (comment "AND A MINIMUM IS NO CEILING (D1215): what is left of an `auto`")
+  (comment "box's `min-height` may be less than the content this fragment")
+  (comment "holds, and then the content is the size.")
+  (if (<= carried 0)
+    (return sized))
+  (if (== attached 0)
+    (return sized))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+    (return sized))
+  (let [^I32 raw (bl-block-size-raw boxes kids facts model box content
+                                    lastborder lastbottom end escaping)]
+    (if (> raw sized)
+      (return raw))
+    (return sized)))
+
+(defn ^I32 bl-size-box [^Cells boxes ^Cells lines ^Cells facts ^Cells model
+                        ^Cells tokens ^I32 box ^I32 room ^I32 walking
+                        ^I32 cut ^I32 kind]
+  (comment "Whether this fragment of `box` may carry a definite size (or a")
+  (comment "minimum) on: a bounded room on a page, no column walk, no lines,")
+  (comment "no cut measure, and a box that is not monolithic.")
   (if (!= kind (bk-type-page)) (return 0))
   (if (== (bl-page-room tokens boxes) (lu-none)) (return 0))
-  (if (<= size (bl-page-room tokens boxes)) (return 0))
   (if (== room (lu-none)) (return 0))
   (if (== walking 1) (return 0))
   (if (== cut 1) (return 0))
-  (if (!= stopped (fr-complete)) (return 0))
-  (if (== pending 1) (return 0))
   (if (> (bl-line-count lines box) 0) (return 0))
   (if (== (ar-content-min model box) 1) (return 0))
   (comment "NOR A FORMATTING-CONTEXT ROOT: `overflow` other than `visible`")
   (comment "with a definite size is monolithic (css-break-3 4.1), and the")
   (comment "root, a float, a flow-root are kept whole as before.")
   (if (== (af-at facts box (af-bfc)) 1) (return 0))
-  (if (>= (bl-token-at tokens box) 0)
-    (if (<= (bl-token-at tokens box) (bl-end-token boxes lines box))
-      (return 0)))
   (if (== (sz-is-auto (bm-at model box (bm-block-size))) 1)
     (if (<= (bm-at model box (bm-min-block)) 0)
       (return 0)))
+  (return 1))
+
+(defn ^I32 bl-size-splits [^Cells boxes ^Cells lines ^Cells facts ^Cells model
+                           ^Cells tokens ^I32 box ^I32 room ^I32 walking
+                           ^I32 cut ^I32 stopped ^I32 pending ^I32 content
+                           ^I32 size ^I32 kind]
+  (comment "Whether this fragment ends at the room with its definite size")
+  (comment "(or minimum) carried on: every child laid out and the content")
+  (comment "inside the room, no pending float, and the size past the room.")
+  (comment "")
+  (comment "ONLY WHAT NO PAGE COULD HOLD: a box whose rest is taller than a")
+  (comment "whole page overflowed it before, losing the rest, and is the case")
+  (comment "this decides. One that a fresh page would hold keeps moving whole")
+  (comment "or overflowing as before (ROADMAP P8.2: the rest of css-break-3")
+  (comment "4.4).")
+  (if (== (bl-size-box boxes lines facts model tokens box room walking cut
+                       kind) 0)
+    (return 0))
+  (if (<= size (bl-page-room tokens boxes)) (return 0))
+  (if (!= stopped (fr-complete)) (return 0))
+  (if (== pending 1) (return 0))
   (if (> content room) (return 0))
   (if (<= size room) (return 0))
   (return 1))
+
+(defn ^I32 bl-size-broken [^Cells boxes ^Cells lines ^Cells facts
+                           ^Cells model ^Cells tokens ^I32 box ^I32 room
+                           ^I32 walking ^I32 cut ^I32 stopped ^I32 kind]
+  (comment "Whether this fragment's CONTENT broke inside a box whose size")
+  (comment "is consumed (D1215): it stopped at a child, and the fragment")
+  (comment "takes the room up to what is left of its size.")
+  (if (< stopped 0) (return 0))
+  (return (bl-size-box boxes lines facts model tokens box room walking cut
+                       kind)))
 
 (defn ^I32 bl-split-pick [^I32 splits ^I32 yes ^I32 no]
   (if (== splits 1)
     (return yes))
   (return no))
 
-(defn ^I32 bl-size-token [^Cells boxes ^Cells lines ^Cells model ^Cells brk
-                          ^I32 box ^I32 room ^I32 top ^I32 carried]
-  (comment "The continuation token of a fragment that fills `room`: its")
-  (comment "content extent there added to what was carried in.")
+(defn ^I32 bl-broken-size [^I32 broken ^I32 sized ^I32 room]
+  (comment "css-break-3 4.4: a box that breaks fills the fragmentainer, but")
+  (comment "never past what is left of its own size.")
+  (if (== broken 0)
+    (return sized))
+  (if (> sized room)
+    (return room))
+  (return sized))
+
+(defn ^I32 bl-consumed-out [^Cells model ^Cells brk ^I32 box ^I32 carries
+                            ^I32 bsize ^I32 top ^I32 carried]
+  (comment "What a stopped fragment of `bsize` leaves consumed: its content")
+  (comment "extent -- less the edges it carries, the end one only where it")
+  (comment "is cloned -- added to what was carried in. 0 where nothing is")
+  (comment "carried on.")
+  (if (== carries 0)
+    (return 0))
   (let [^I32 end (bl-edge-end model brk box 0)
-        ^:mut ^I32 took (- (- room top) end)]
+        ^:mut ^I32 took (- (- bsize top) end)]
     (if (< took 0)
       (set took 0))
-    (return (+ (+ (bl-end-token boxes lines box) 1) (+ carried took)))))
+    (return (+ carried took))))
 
 (defn ^I32 bl-pend-edge [^Cells boxes ^Cells lines ^Cells tokens ^I32 box
                          ^I32 edge]
@@ -4153,6 +4218,10 @@
       (cells-push tokens -1))
     (if (== (cells-len tokens) (+ nb 2))
       (cells-push tokens 0))
+    (comment "AND THE CONSUMED REGION (D1215), so a column can carry one.")
+    (if (== (cells-len tokens) (+ nb 3))
+      (while (< (cells-len tokens) (+ (* nb 2) 3))
+        (cells-push tokens 0)))
     (return had)))
 
 (defn ^:pub ^I32 bl-tok-set [^:mut ^Cells tokens ^I32 at ^I32 v]
@@ -5942,19 +6011,25 @@
                                                top-edge end-edge
                                                (quot emark-q 5)))
           ;; D1214: what is left of a definite size, and whether it still
-          ;; passes this fragment's room.
-          ^I32 carried (bl-size-carried boxes lines tokens box)
-          ^I32 sized (bl-size-less bsize0
-                                   (lu-clamp (bm-at model box
-                                                    (bm-edges-block-start)))
-                                   top-edge end-edge carried)
+          ;; passes this fragment's room. D1215: whatever stopped it.
+          ^I32 carried (bl-size-carried tokens boxes box)
+          ^I32 sized-less (bl-size-less bsize0
+                                        (lu-clamp (bm-at model box
+                                                         (bm-edges-block-start)))
+                                        top-edge end-edge carried)
+          ^I32 sized (bl-size-floor boxes kids facts model box content
+                                    lastborder lastbottom end-edge escaping
+                                    attached sized-less carried)
           ^I32 splits (bl-size-splits boxes lines facts model tokens box room
                                       walking cut stopped pending content
                                       sized kind)
-          ^I32 bsize (bl-split-pick splits room sized)
-          ^I32 stoken (bl-size-token boxes lines model brk box room top-edge
-                                     carried)
-          ^I32 fstop (bl-split-pick splits stoken
+          ^I32 broken (bl-size-broken boxes lines facts model tokens box room
+                                      walking cut stopped kind)
+          ^I32 bsize (bl-split-pick splits room
+                                    (bl-broken-size broken sized room))
+          ^I32 consumed (bl-consumed-out model brk box (+ splits broken)
+                                         bsize top-edge carried)
+          ^I32 fstop (bl-split-pick splits (+ (bl-end-token boxes lines box) 1)
                                     (bl-cut-token cut (bl-final-stop boxes lines box
                                                                      stopped pending)))
           ;; AND A CHILD WITH CLEARANCE STOPS IT (D1019): clearance is one
@@ -5965,6 +6040,8 @@
                              (+ attached floated)
                              (fr-no-baseline) (fr-no-baseline)
                              fstop)]
+      (if (> consumed 0)
+        (fr-consumed-set frags frag consumed))
       (comment "AND ITS BASELINES (D968), which a flex line aligns on.")
       (bl-baselines frags links model lines frag box top-edge
                     (bl-whole-para parafrom stopped))

@@ -1,0 +1,82 @@
+[
+ {
+  "name": "broken-never-fills",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "consumed size",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "consumed size: a box whose content broke fills page one only",
+  "assertion_red": true,
+  "seconds": 261,
+  "source_sha256": "0248820bb64a63d55d3d8b8d8cfed8509c454719ee19bf5178ea43cb108b7a85",
+  "tail": "    consumed size: a box whose content broke fills page one only\n      want \"0,0,25600,12800\"\n      got  \"0,0,25600,25600\"\n    consumed size: and page two holds the 200px left, not 400px again\n      want \"0,0,25600,12800\"\n      got  \"0,0,25600,0\"\n    consumed size: and its sibling starts the third page\n      want \"3\"\n      got  \"2\"\n    consumed size: content done on page two, the rest goes on to page three\n      want \"0,0,25600,12800\"\n      got  \"\"\n    consumed size: and the sibling to page four\n      want \"4\"\n      got  \"2\"\n    consumed size: a forced break inside fills the page\n      want \"0,0,25600,12800\"\n      got  \"0,0,25600,25600\"\n    consumed size: and the rest of the size follows it\n      want \"0,0,25600,12800 3\"\n      got  \"0,0,25600,0 2\"\n    consumed size: the end border comes after the whole remainder\n      want \"0,0,25600,640\"\n      got  \"\"\n  engine: 1 of 9 (11.1%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "consumed-not-copied",
+  "path": "kin/round.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "consumed size",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "consumed size: and page two holds the 200px left, not 400px again",
+  "assertion_red": false,
+  "seconds": 101,
+  "source_sha256": "43f9311aaf6604810f0c43b86be2dab92f3a987aa1505b7f602338f69d56838a",
+  "tail": "panic: the pages limit is 100000 and this document reached 100001. Raise it with NOME_LIMIT_PAGES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n\ngoroutine 1 [running]:\nnome/port.LimitBreachAt(0x4?, 0x140?, 0x18f638?)\n\tnome/port/port.go:186 +0x120\nnome/port.LimitBreach(0x0?, 0x6400?)\n\tnome/port/port.go:181 +0x34\nnome/round.RdPageFragsMode(0x140000af518, 0x1400018f6f8, 0x1400018f6e0, 0x1400018f6c8, 0x1400018f668, 0x1400018f6b0, 0x1400018fad0?, 0x1400018f638, 0x140000af458?, 0xb87973ff00000003?, ...)\n\tnome/round/round.go:1116 +0x4a8\nnome/round.RdBreakMode(0x106798108?, 0x10?, 0x14000081200?, 0x14000011360?, 0x0?, 0x1400018e9f8?, 0x1053b87d4?, 0x8?, 0x0?, 0x14000000000?, ...)\n\tnome/round/round.go:1178 +0x90\nnome/round.RdPrintedBreak(0x1400018efc0?, 0x1400018efa8?, 0x1400018ef90?, 0x1400018ef78?, 0x1400018ef60?, 0x1400018ef48?, 0x1400018ef30?, 0x1400018ef18?, 0x140000af4d0?, 0x14000000000?, ...)\n\tnome/round/round.go:1188 +0x70\nnome/projloop.PjProject(_, _, _, _, _, {_, _, _}, _, _, ...)\n\tnome/projloop/projloop.go:256 +0x1990\nnome/nome.(*Engine).projectStage(0x140000a2110?, 0x14000176280, {0x6400, 0x3200, 0x3200, 0x0, 0x0})\n\tnome/nome/document.go:2809 +0x4e4\nnome/nome.(*Engine).Project(0x140000d80e0, 0x0?, {0x6400, 0x3200, 0x3200, 0x0, 0x0})\n\tnome/nome/document.go:2783 +0xa0\nmain.main.func10({0x1055c4481?, 0x2f?})\n\tnome/main.go:173 +0x74\nmain.main()\n\tnome/main.go:184 +0x1090\nexit status 2\nError while executing task: engine\n"
+ },
+ {
+  "name": "minimum-as-ceiling",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "consumed size",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "consumed size: a minimum is no ceiling for the content after it",
+  "assertion_red": true,
+  "seconds": 225,
+  "source_sha256": "0248820bb64a63d55d3d8b8d8cfed8509c454719ee19bf5178ea43cb108b7a85",
+  "tail": "    consumed size: a minimum is no ceiling for the content after it\n      want \"0,0,25600,10880\"\n      got  \"0,0,25600,6400\"\n  engine: 8 of 9 (88.9%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "carried-not-added",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "consumed size",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "consumed size: content done on page two, the rest goes on to page three",
+  "assertion_red": false,
+  "seconds": 78,
+  "source_sha256": "0248820bb64a63d55d3d8b8d8cfed8509c454719ee19bf5178ea43cb108b7a85",
+  "tail": "panic: the pages limit is 100000 and this document reached 100001. Raise it with NOME_LIMIT_PAGES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n\ngoroutine 1 [running]:\nnome/port.LimitBreachAt(0x4?, 0x140?, 0x20f568?)\n\tnome/port/port.go:186 +0x120\nnome/port.LimitBreach(0x0?, 0x6400?)\n\tnome/port/port.go:181 +0x34\nnome/round.RdPageFragsMode(0x1400000e108, 0x1400020f628, 0x1400020f610, 0x1400020f5f8, 0x1400020f598, 0x1400020f5e0, 0x1400020fa00?, 0x1400020f568, 0x1400000e048?, 0xb87973ff00000003?, ...)\n\tnome/round/round.go:1116 +0x4a8\nnome/round.RdBreakMode(0x1063c85b8?, 0xb87973ff00000001?, 0x14000080000?, 0x14000000500?, 0x0?, 0x1400020e928?, 0x104fe87e4?, 0x8?, 0x0?, 0x14000000000?, ...)\n\tnome/round/round.go:1178 +0x90\nnome/round.RdPrintedBreak(0x1400020eef0?, 0x1400020eed8?, 0x1400020eec0?, 0x1400020eea8?, 0x1400020ee90?, 0x1400020ee78?, 0x1400020ee60?, 0x1400020ee48?, 0x1400000e0c0?, 0x14000000000?, ...)\n\tnome/round/round.go:1188 +0x70\nnome/projloop.PjProject(_, _, _, _, _, {_, _, _}, _, _, ...)\n\tnome/projloop/projloop.go:256 +0x1990\nnome/nome.(*Engine).projectStage(0x14000190110?, 0x14000cb4280, {0x6400, 0x3200, 0x3200, 0x0, 0x0})\n\tnome/nome/document.go:2809 +0x4e4\nnome/nome.(*Engine).Project(0x140001c60e0, 0x1051a8638?, {0x6400, 0x3200, 0x3200, 0x0, 0x0})\n\tnome/nome/document.go:2783 +0xa0\nmain.main.func11({0x1051fcc96?, 0x3f?}, 0xb5b560?)\n\tnome/main.go:175 +0x84\nmain.main()\n\tnome/main.go:190 +0x12e0\nexit status 2\nError while executing task: engine\n"
+ },
+ {
+  "name": "resumed-never-splits",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "consumed size",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "consumed size: content done on page two, the rest goes on to page three",
+  "assertion_red": true,
+  "seconds": 236,
+  "source_sha256": "0248820bb64a63d55d3d8b8d8cfed8509c454719ee19bf5178ea43cb108b7a85",
+  "tail": "    consumed size: content done on page two, the rest goes on to page three\n      want \"0,0,25600,12800\"\n      got  \"\"\n    consumed size: and the sibling to page four\n      want \"4\"\n      got  \"3\"\n    consumed size: the end border comes after the whole remainder\n      want \"0,0,25600,640\"\n      got  \"\"\n  engine: 6 of 9 (66.7%)\nexit status 1\nError while executing task: engine\n"
+ }
+]

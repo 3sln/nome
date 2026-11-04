@@ -940,6 +940,20 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 	for port.CellsLen(tokens) < boxes {
 		port.CellsPush(tokens, fragment.FrComplete())
 	}
+	// AND THE CONSUMED REGION (D1215) for an arena `rd-token-room` never
+	// saw -- the footnote flow's own, which it copies before each page:
+	// the three page cells as `bl-page-room` reads an absent one, then a
+	// cell per box.
+	if port.CellsLen(tokens) < ((boxes * 2) + 3) {
+		if port.CellsLen(tokens) == boxes {
+			port.CellsPush(tokens, lu.LuNone())
+			port.CellsPush(tokens, -1)
+			port.CellsPush(tokens, 0)
+			for port.CellsLen(tokens) < ((boxes * 2) + 3) {
+				port.CellsPush(tokens, 0)
+			}
+		}
+	}
 	var u int32 = prevmark
 	for u < mark {
 		var undobox int32 = fragment.FrAt(frags, u, fragment.FfBox())
@@ -956,6 +970,11 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 		if stop >= 0 {
 			if box < boxes {
 				port.CellsSet(tokens, box, stop)
+				// AND WHAT IT CONSUMED (D1215), beside the token:
+				// the consumed region past the page's three cells.
+				if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
+					port.CellsSet(tokens, (boxes+3)+box, fragment.FrAt(frags, r, fragment.FfConsumed()))
+				}
 			}
 		}
 		// AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT
@@ -1015,6 +1034,16 @@ func RdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int3
 	// taller than a page stays. An empty arena -- the first page's --
 	// is filled out with `fr-complete` first. AND THE MULTICOL MARKER
 	// (none) AND THE MEASURE-CAP SWITCH after it (D1064, `bl-cap-on`).
+	// AND THE CONSUMED REGION (D1215) after them, one cell per box,
+	// which `rd-tokens` writes and every later page keeps: built once,
+	// the three cells rewritten in place after that.
+	if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
+		port.CellsDrop(tokens, (boxes*2)+3)
+		port.CellsSet(tokens, boxes, room)
+		port.CellsSet(tokens, boxes+1, -1)
+		port.CellsSet(tokens, boxes+2, capped)
+		return 0
+	}
 	if port.CellsLen(tokens) > boxes {
 		port.CellsDrop(tokens, boxes)
 	}
@@ -1024,6 +1053,9 @@ func RdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int3
 	port.CellsPush(tokens, room)
 	port.CellsPush(tokens, -1)
 	port.CellsPush(tokens, capped)
+	for port.CellsLen(tokens) < ((boxes * 2) + 3) {
+		port.CellsPush(tokens, 0)
+	}
 	return 0
 }
 

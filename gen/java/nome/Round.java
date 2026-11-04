@@ -869,6 +869,20 @@ public final class Round {
         while (nome.Port.cellsLen(tokens) < boxes) {
             nome.Port.cellsPush(tokens, Fragment.frComplete());
         }
+        // AND THE CONSUMED REGION (D1215) for an arena `rd-token-room` never
+        // saw -- the footnote flow's own, which it copies before each page:
+        // the three page cells as `bl-page-room` reads an absent one, then a
+        // cell per box.
+        if (nome.Port.cellsLen(tokens) < ((boxes * 2) + 3)) {
+            if (nome.Port.cellsLen(tokens) == boxes) {
+                nome.Port.cellsPush(tokens, Lu.luNone());
+                nome.Port.cellsPush(tokens, -1);
+                nome.Port.cellsPush(tokens, 0);
+                while (nome.Port.cellsLen(tokens) < ((boxes * 2) + 3)) {
+                    nome.Port.cellsPush(tokens, 0);
+                }
+            }
+        }
         int u = prevmark;
         while (u < mark) {
             int undobox = Fragment.frAt(frags, u, Fragment.ffBox());
@@ -885,6 +899,11 @@ public final class Round {
             if (stop >= 0) {
                 if (box < boxes) {
                     nome.Port.cellsSet(tokens, box, stop);
+                    // AND WHAT IT CONSUMED (D1215), beside the token:
+                    // the consumed region past the page's three cells.
+                    if (nome.Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
+                        nome.Port.cellsSet(tokens, (boxes + 3) + box, Fragment.frAt(frags, r, Fragment.ffConsumed()));
+                    }
                 }
             }
             // AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT
@@ -941,6 +960,16 @@ public final class Round {
         // taller than a page stays. An empty arena -- the first page's --
         // is filled out with `fr-complete` first. AND THE MULTICOL MARKER
         // (none) AND THE MEASURE-CAP SWITCH after it (D1064, `bl-cap-on`).
+        // AND THE CONSUMED REGION (D1215) after them, one cell per box,
+        // which `rd-tokens` writes and every later page keeps: built once,
+        // the three cells rewritten in place after that.
+        if (nome.Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
+            nome.Port.cellsDrop(tokens, (boxes * 2) + 3);
+            nome.Port.cellsSet(tokens, boxes, room);
+            nome.Port.cellsSet(tokens, boxes + 1, -1);
+            nome.Port.cellsSet(tokens, boxes + 2, capped);
+            return 0;
+        }
         if (nome.Port.cellsLen(tokens) > boxes) {
             nome.Port.cellsDrop(tokens, boxes);
         }
@@ -950,6 +979,9 @@ public final class Round {
         nome.Port.cellsPush(tokens, room);
         nome.Port.cellsPush(tokens, -1);
         nome.Port.cellsPush(tokens, capped);
+        while (nome.Port.cellsLen(tokens) < ((boxes * 2) + 3)) {
+            nome.Port.cellsPush(tokens, 0);
+        }
         return 0;
     }
     public static int rdPageFragsMode(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed) {

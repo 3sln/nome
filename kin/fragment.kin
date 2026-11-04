@@ -44,7 +44,7 @@
 
 ;; --------------------------------------------------------------- the rows
 
-(defn ^:pub ^I32 fr-stride [] (return 19))
+(defn ^:pub ^I32 fr-stride [] (return 20))
 (defn ^:pub ^I32 fl-stride [] (return 3))
 
 ;; WHICH BOX THIS IS A FRAGMENT OF, or -1. A fragment with no box is one
@@ -81,6 +81,17 @@
 ;; size means ordinary geometry; clone retains that default.
 (defn ^:pub ^I32 ff-strip-offset [] (return 17))
 (defn ^:pub ^I32 ff-strip-size [] (return 18))
+;; D1215: THE BLOCK-SIZE CONSUMED SO FAR (css-break-3 4.4), in the content box:
+;; what this fragment and every earlier one of a box with a definite size or a
+;; minimum took of it, written only on a fragment that STOPPED. The next
+;; fragment's walk reads it back (`nome.round`'s `rd-tokens` and a multicol
+;; column's overlay copy it beside the break token), so a box whose content
+;; broke takes only the rest of its size. Nought on every other row.
+(defn ^:pub ^I32 ff-consumed [] (return 19))
+
+(defn ^:pub ^I32 fr-consumed-set [^:mut ^Cells frags ^I32 frag ^I32 v]
+  (cells-set frags (+ (* frag (fr-stride)) (ff-consumed)) v)
+  (return 0))
 
 (defn ^:pub ^I32 fr-strip [^:mut ^Cells frags ^I32 frag ^I32 offset ^I32 size]
   (cells-set frags (+ (* frag (fr-stride)) (ff-strip-offset)) offset)
@@ -162,6 +173,7 @@
       (while (< edge 8)
         (do (cells-push frags -1) (set edge (+ edge 1)))))
     (cells-push frags 0) (cells-push frags -1)
+    (cells-push frags 0)
     (return row)))
 
 (defn ^I32 clamp-len [^I32 v]

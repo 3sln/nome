@@ -2564,10 +2564,11 @@ public static class Blocklayouttest {
         nome.Port.Cells tokens = nome.Port.NewCells();
         PushMulticol(boxes, facts, model, kids, 2, 2560, 0);
         nome.Port.AssertEq(Blocklayout.BlTokOpen(tokens, boxes), 0, "it was empty");
-        nome.Port.AssertEq(nome.Port.CellsLen(tokens), 6, "three boxes, the room, the marker and the cap switch");
+        nome.Port.AssertEq(nome.Port.CellsLen(tokens), 9, "three boxes, the room, the marker, the cap switch and a consumed cell per box (D1215)");
         nome.Port.AssertEq(nome.Port.CellsAt(tokens, 3), Lu.LuNone(), "no page room");
         nome.Port.AssertEq(nome.Port.CellsAt(tokens, 4), -1, "no box walked as a column");
         nome.Port.AssertEq(nome.Port.CellsAt(tokens, 5), 0, "and no measure capped (D1064)");
+        nome.Port.AssertEq(nome.Port.CellsAt(tokens, 7), 0, "and nothing consumed yet (D1215)");
         int mark = nome.Port.CellsLen(tokens);
         Blocklayout.BlTokSet(tokens, 1, 7);
         Blocklayout.BlTokSet(tokens, 1, 9);
