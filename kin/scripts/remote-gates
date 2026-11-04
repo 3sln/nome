@@ -1,0 +1,222 @@
+#!/bin/sh
+# Run `bb <gate>` for one or more gates on GitHub's Linux runners instead of
+# the always-busy local machine.
+#
+#     kin/scripts/remote-gates engine unit identity limits
+#     kin/scripts/remote-gates wpt reftest --keep
+#
+# WHAT THIS PUSHES. `.github/workflows/gates.yml` already runs each gate as
+# its own matrix job on `workflow_dispatch` -- but a dispatch takes nome's
+# `ref` and a `kin` checked out at kin's OWN default branch, so two agents
+# dispatching at once with different working trees step on each other, and
+# neither can test an uncommitted kin change. So instead of dispatching,
+# this snapshots THIS CHECKOUT'S CURRENT WORKING TREE (uncommitted and
+# untracked-not-ignored files included) as one commit, writes a `.ci-gates`
+# file into it naming the gates to run and the kin sha to pin, and pushes
+# that commit alone to a fresh `refs/heads/ci-tmp/<shortsha>-<random>`
+# branch, which `gates.yml`'s `push` trigger reads instead of `inputs`.
+#
+# THE SNAPSHOT NEVER TOUCHES THIS CHECKOUT. `GIT_INDEX_FILE` points every
+# `git add`/`update-index`/`write-tree` below at a throwaway index instead
+# of `.git/index`, and `.ci-gates`'s content is written straight into that
+# index as a blob (`hash-object -w --stdin` + `update-index --cacheinfo`)
+# rather than as a real file, so nothing is ever created in the worktree to
+# clean up. HEAD, the current branch, the real index and the worktree are
+# exactly as this command found them when it exits.
+#
+# THE KIN SHA MUST ALREADY BE ON KIN'S ORIGIN, because the runner clones kin
+# fresh from github.com/3sln/kin and cannot see a commit that exists only in
+# the local sibling checkout. This is checked up front, with a clear
+# failure, rather than left for the runner to report as a confusing
+# checkout error three minutes into the run.
+#
+# THE REMOTE BRANCH IS ALWAYS DELETED ON EXIT (success, failure, or signal),
+# unless `--keep` is given -- it is a transient CI trigger, not a ref worth
+# keeping around, and `ci-tmp/*` left behind by an interrupted run is the
+# kind of thing that silently retriggers nothing useful later.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+kin_dir="$HOME/Projects/@3sln/kin"
+
+keep=0
+gates=""
+for arg in "$@"; do
+  case "$arg" in
+    --keep) keep=1 ;;
+    -*) echo "usage: kin/scripts/remote-gates gate... [--keep]" >&2; exit 2 ;;
+    *) gates="${gates:+$gates }$arg" ;;
+  esac
+done
+if [ -z "$gates" ]; then
+  echo "usage: kin/scripts/remote-gates gate... [--keep]" >&2
+  exit 2
+fi
+
+# --- kin's HEAD must already be reachable from kin's origin -------------
+if [ ! -d "$kin_dir/.git" ]; then
+  echo "FAIL no kin checkout at $kin_dir" >&2
+  exit 1
+fi
+kin_sha=$(git -C "$kin_dir" rev-parse HEAD)
+git -C "$kin_dir" fetch -q origin
+# `branch -r --contains` walks every remote-tracking ref kin has, not one
+# assumed default-branch name -- kin's default could be renamed and this
+# would still find the sha on whichever branch carries it.
+if [ -z "$(git -C "$kin_dir" branch -r --contains "$kin_sha" 2>/dev/null)" ]; then
+  echo "FAIL kin HEAD $kin_sha is not reachable from kin's origin (github.com/3sln/kin)." >&2
+  echo "     Push it there first -- the runner clones kin fresh and cannot see a" >&2
+  echo "     commit that exists only in the local sibling checkout." >&2
+  exit 1
+fi
+
+# --- snapshot the working tree into a throwaway index --------------------
+head_sha=$(git rev-parse HEAD)
+tmp_index=$(mktemp "${TMPDIR:-/tmp}/nome-remote-gates-index.XXXXXX")
+rm -f "$tmp_index" # git wants the path free, not a real empty file
+export GIT_INDEX_FILE="$tmp_index"
+cleanup_index() { rm -f "$tmp_index"; }
+
+git read-tree HEAD
+git add -A
+
+ci_gates_content="gates: $gates
+kin: $kin_sha
+"
+ci_gates_blob=$(printf '%s' "$ci_gates_content" | git hash-object -w --stdin)
+git update-index --add --cacheinfo 100644,"$ci_gates_blob",.ci-gates
+
+tree=$(git write-tree)
+snapshot=$(git commit-tree "$tree" -p "$head_sha" -m "ci-tmp snapshot: $gates")
+cleanup_index
+unset GIT_INDEX_FILE
+
+# --- push a fresh, unique branch -----------------------------------------
+suffix=$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' \n')
+branch="ci-tmp/${snapshot:0:8}-$suffix"
+
+# A handful of retries around every GitHub call below, not just the delete:
+# api.github.com has brief outages mid-run often enough that one blip should
+# not be mistaken for "the branch is already gone" (it is not -- a failed
+# `git push --delete` for ANY reason looks identical from its exit code
+# alone) or crash past the summary with `set -e` on an unguarded `$(...)`.
+gh_retry() {
+  t=0
+  while [ "$t" -lt 5 ]; do
+    "$@" && return 0
+    t=$((t + 1))
+    sleep 2
+  done
+  return 1
+}
+
+branch_pushed=0
+cleanup() {
+  rc=$?
+  if [ "$branch_pushed" = 1 ] && [ "$keep" != 1 ]; then
+    deleted=0
+    dt=0
+    while [ "$dt" -lt 5 ]; do
+      git push -q origin --delete "$branch" 2>/dev/null && { deleted=1; break; }
+      # A failed delete is "already gone" only if the remote agrees; anything
+      # else (network blip) is retried rather than reported as a non-issue.
+      [ -z "$(git ls-remote origin "refs/heads/$branch" 2>/dev/null)" ] && { deleted=1; break; }
+      dt=$((dt + 1)); sleep 2
+    done
+    if [ "$deleted" = 1 ]; then
+      echo "  deleted remote branch $branch"
+    else
+      echo "  WARN could not delete remote branch $branch after retries -- delete it by hand:" >&2
+      echo "       git push origin --delete $branch" >&2
+      [ "$rc" = 0 ] && rc=1
+    fi
+  elif [ "$branch_pushed" = 1 ]; then
+    echo "  kept remote branch $branch (--keep)"
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT INT TERM
+
+git push -q origin "$snapshot:refs/heads/$branch"
+branch_pushed=1
+echo "  pushed $branch ($snapshot) -- gates: $gates; kin $kin_sha"
+
+# --- find the run this push triggered -------------------------------------
+run_id=""
+tries=0
+while [ "$tries" -lt 60 ]; do
+  run_id=$(gh run list --repo 3sln/nome --workflow gates.yml --branch "$branch" \
+             --event push --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)
+  [ -n "$run_id" ] && [ "$run_id" != "null" ] && break
+  tries=$((tries + 1))
+  sleep 2
+done
+if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
+  echo "FAIL no gates.yml push run appeared for $branch after 120s" >&2
+  exit 1
+fi
+echo "  run https://github.com/3sln/nome/actions/runs/$run_id"
+
+# --- wait for it; a per-gate failure is not a script failure here, the ----
+# summary below decides that from the gates actually requested
+watch_rc=0
+gh run watch "$run_id" --repo 3sln/nome --exit-status || watch_rc=$?
+
+# --- download artifacts and apply the same green rule as guarded.sh ------
+# (exit 0 AND no `FAIL` line) to what actually came back, rather than
+# trusting the job conclusion alone -- a job that never got to upload its
+# artifact (cancelled, runner lost) is not a pass either way.
+out_dir="$repo/.cache/remote-gates/$run_id"
+mkdir -p "$out_dir"
+gh_retry gh run download "$run_id" --repo 3sln/nome --dir "$out_dir" >/dev/null 2>&1 || true
+
+jobs_json=""
+jt=0
+while [ "$jt" -lt 5 ]; do
+  jobs_json=$(gh run view "$run_id" --repo 3sln/nome --json jobs 2>/dev/null) && [ -n "$jobs_json" ] && break
+  jt=$((jt + 1)); sleep 2
+done
+if [ -z "$jobs_json" ]; then
+  echo "FAIL could not fetch job results for run $run_id after retries (network?)" >&2
+  exit 1
+fi
+
+echo ""
+echo "  gate            result   duration"
+overall=0
+for gate in $gates; do
+  job=$(printf '%s' "$jobs_json" | jq -c --arg n "gate ($gate)" '.jobs[] | select(.name == $n)')
+  conclusion=$(printf '%s' "$job" | jq -r '.conclusion // "missing"')
+  started=$(printf '%s' "$job" | jq -r '.startedAt // empty')
+  completed=$(printf '%s' "$job" | jq -r '.completedAt // empty')
+  dur="?"
+  if [ -n "$started" ] && [ -n "$completed" ]; then
+    dur=$(python3 -c "
+from datetime import datetime
+import sys
+fmt='%Y-%m-%dT%H:%M:%SZ'
+a=datetime.strptime(sys.argv[1], fmt); b=datetime.strptime(sys.argv[2], fmt)
+print(int((b-a).total_seconds()))
+" "$started" "$completed" 2>/dev/null)
+    dur="${dur:-?}s"
+  fi
+
+  out_file="$out_dir/gate-$gate-output/gate-output.txt"
+  if [ "$conclusion" = "missing" ]; then
+    result="FAIL"; note="(no such job: gate ($gate) was not in this run)"
+  elif [ ! -f "$out_file" ]; then
+    result="FAIL"; note="(no artifact downloaded)"
+  elif grep -q 'FAIL' "$out_file"; then
+    result="FAIL"; note="(FAIL in output)"
+  elif [ "$conclusion" != "success" ]; then
+    result="FAIL"; note="(job $conclusion)"
+  else
+    result="PASS"; note=""
+  fi
+  [ "$result" = "FAIL" ] && overall=1
+  printf '  %-15s %-8s %-8s %s\n' "$gate" "$result" "$dur" "$note"
+done
+echo ""
+echo "  artifacts: $out_dir"
+
+exit "$overall"

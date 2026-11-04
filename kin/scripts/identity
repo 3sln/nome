@@ -1201,11 +1201,15 @@ for mode in tree resolved paint; do
   if [ "$mode" = paint ]; then input="$work/paint.html"; extra="$paintfont"; fi
   kin/scripts/locale-bytes "identity go $mode" "$work/identity-go" "$input" "$mode" "$extra"
   kin/scripts/locale-bytes "identity rust $mode" "$work/rust/ident" "$input" "$mode" "$extra"
+  # NOME_LOCALE_C_UNICODE: Java's (and .NET's) native argument decoding
+  # follows the locale's codeset on Linux, so plain `C` cannot decode
+  # café.html's non-ASCII byte -- see locale-bytes. Go/Rust decode argv as
+  # raw bytes regardless of locale, so they stay on plain `C` above.
   if [ -f "$work/java/Main.class" ]; then
-    kin/scripts/locale-bytes "identity java $mode" "$JDK/bin/java" -cp "$work/java" Main "$input" "$mode" "$extra"
+    NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity java $mode" "$JDK/bin/java" -cp "$work/java" Main "$input" "$mode" "$extra"
   fi
   if [ -f "$work/cs/out/csid.dll" ]; then
-    kin/scripts/locale-bytes "identity csharp $mode" dotnet "$work/cs/out/csid.dll" "$input" "$mode" "$extra"
+    NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity csharp $mode" dotnet "$work/cs/out/csid.dll" "$input" "$mode" "$extra"
   fi
 done
 gosz=$(wc -c < "$work/go.bundle" | tr -d ' ')

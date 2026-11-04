@@ -33,9 +33,9 @@ MANUAL_REFERENCE = CORPUS / 'manual-reference.json'
 BASE_URL = 'https://acceptance.invalid'
 
 
-def run(args, **kwargs):
+def run(args, timeout=180, **kwargs):
     try:
-        return subprocess.run([str(x) for x in args], check=True, timeout=180,
+        return subprocess.run([str(x) for x in args], check=True, timeout=timeout,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs).stdout
     except subprocess.CalledProcessError as error:
         raise RuntimeError(str(error)+'\n'+error.stderr.decode(errors='replace')[-2000:]) from error
@@ -143,7 +143,12 @@ class FixtureServer:
 
 
 def build_drivers(all_hosts):
-    output = run(['kin/scripts/driver', 'build' if all_hosts else 'build-go']).decode()
+    # A cold cache (any fresh CI runner, not just the first ever run) compiles
+    # all four language arms from scratch; 180s is tuned for the warm local
+    # `.cache/driver`, so this one call gets a longer ceiling rather than
+    # raising the default for every other `run()` site, most of which really
+    # are bounding a hang.
+    output = run(['kin/scripts/driver', 'build' if all_hosts else 'build-go'], timeout=600).decode()
     print(output.strip(), flush=True)
     match = re.search(r'(?:into|in) (\S+)\s*$', output)
     if not match:

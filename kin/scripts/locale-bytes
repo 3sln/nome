@@ -15,7 +15,20 @@ legacy = next((s for wanted in ('tr_TR.ISO8859-9', 'fr_FR.ISO8859-1', 'en_US.US-
                for s in installed if locale_key(s) == locale_key(wanted)), None)
 if legacy is None:
     raise SystemExit('FAIL locale-bytes requires a second installed non-UTF-8 locale')
-locales = ['en_US.UTF-8', 'C', legacy]
+# The "C" slot is meant to test the ASCII/POSIX COLLATION, not ASCII-only
+# ARGUMENT DECODING -- and on glibc those are two different knobs a managed
+# runtime's sun.jnu.encoding/file.encoding (Java) follows the locale's
+# codeset, so a non-ASCII argv under plain `C` is a real decode failure
+# there, where it is not on Darwin (whose JVM decodes argv as UTF-8
+# regardless of locale). NOME_LOCALE_C_UNICODE asks for glibc's `C.UTF-8` --
+# same collation, UTF-8 codeset -- in that one slot instead; it is opt-in
+# per caller and falls back to plain `C` wherever that locale is not
+# installed (including every existing caller, and Darwin), so nothing here
+# changes unless a caller asks for it.
+c_name = 'C'
+if os.environ.get('NOME_LOCALE_C_UNICODE'):
+    c_name = next((s for s in installed if locale_key(s) == locale_key('C.UTF-8')), 'C')
+locales = ['en_US.UTF-8', c_name, legacy]
 reference = None
 for loc in locales:
     env = dict(os.environ, LC_ALL=loc, LANG=loc)
@@ -24,4 +37,4 @@ for loc in locales:
         reference = result.stdout
     if not result.stdout or result.stdout != reference:
         raise SystemExit('FAIL locale bytes: '+sys.argv[1]+' under '+loc)
-print('  ok   locale bytes: '+sys.argv[1]+' UTF-8 / C / '+legacy)
+print('  ok   locale bytes: '+sys.argv[1]+' UTF-8 / '+c_name+' / '+legacy)

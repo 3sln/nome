@@ -92,7 +92,7 @@ if { [ "$arm" = all ] || [ "$arm" = go ]; } && command -v go > /dev/null; then
     if [ "$d1" = "$d2" ]; then
       d_go=$d1
       # PASS 5: THE PARALLEL RUNNER, over the same corpus.
-      p3=$((cd "$work/go" && NOME_TASKS=parallel go run ./repeat "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
+      p3=$( (cd "$work/go" && NOME_TASKS=parallel go run ./repeat "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
       d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
       if [ "$d3" = "$d1" ]; then
         echo "  ok   and go answers the same under the PARALLEL task runner"
@@ -144,7 +144,7 @@ if { [ "$arm" = all ] || [ "$arm" = rust ]; } && command -v rustc > /dev/null; t
     if [ "$d1" = "$d2" ]; then
       d_rs=$d1
       # PASS 5: THE PARALLEL RUNNER, over the same corpus.
-      p3=$((cd "$work/rust" && NOME_TASKS=parallel ./prog "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
+      p3=$( (cd "$work/rust" && NOME_TASKS=parallel ./prog "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
       d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
       if [ "$d3" = "$d1" ]; then
         echo "  ok   and rust answers the same under the PARALLEL task runner"
@@ -189,7 +189,7 @@ if { [ "$arm" = all ] || [ "$arm" = java ]; } && [ -x "$JDK/bin/javac" ]; then
     if [ "$d1" = "$d2" ]; then
       d_java=$d1
       # PASS 5: THE PARALLEL RUNNER, over the same corpus.
-      p3=$((cd "$work/java" && NOME_TASKS=parallel "$JDK/bin/java" Main "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
+      p3=$( (cd "$work/java" && NOME_TASKS=parallel "$JDK/bin/java" Main "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
       d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
       if [ "$d3" = "$d1" ]; then
         echo "  ok   and java answers the same under the PARALLEL task runner"
@@ -241,7 +241,7 @@ PROJ
     if [ "$d1" = "$d2" ]; then
       d_cs=$d1
       # PASS 5: THE PARALLEL RUNNER, over the same corpus.
-      p3=$((cd "$work/cs" && DOTNET_NOLOGO=1 NOME_TASKS=parallel "$nome_cap" 900 dotnet out/rep.dll "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
+      p3=$( (cd "$work/cs" && DOTNET_NOLOGO=1 NOME_TASKS=parallel "$nome_cap" 900 dotnet out/rep.dll "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
       d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
       if [ "$d3" = "$d1" ]; then
         echo "  ok   and csharp answers the same under the PARALLEL task runner"

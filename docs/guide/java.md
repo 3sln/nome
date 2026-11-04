@@ -2,6 +2,11 @@
 
 JDK 21 or newer; Maven for package assembly.
 
+On Linux, opening a non-ASCII input path needs a UTF-8 locale on the JVM process
+(`LC_ALL`/`LANG`, e.g. `C.UTF-8`): the JVM's `sun.jnu.encoding`/`file.encoding`
+follow the locale's codeset there, unlike macOS, which decodes paths as UTF-8
+regardless of locale.
+
 
 Packages are **not published yet**. The instructions here consume local `bb package`
 artifacts at the repository's current 0.1.0 version; no registry install is implied.

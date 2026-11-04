@@ -14,6 +14,16 @@ name: gates
 # nome and kin are checked out side by side (nome/bb.edn reads kin's
 # source from `../kin/src`); kin (github.com/3sln/kin) is public, so no
 # token is needed to check it out.
+#
+# PUSH TRIGGER: `kin/scripts/remote-gates` pushes a transient snapshot
+# commit to `refs/heads/ci-tmp/<shortsha>-<random>` instead of dispatching,
+# so several agents can run gates concurrently without serializing on one
+# `workflow_dispatch`. A push-triggered run reads its gate list and the kin
+# sha to pin from a `.ci-gates` file at the root of the pushed commit
+# (`gates: <space-separated bb tasks>` and `kin: <sha>`, one per line) --
+# there is no `inputs` on a push event to carry them instead. Concurrency
+# is scoped to the branch so a second push to the same `ci-tmp/*` branch
+# cancels the first run's jobs rather than racing them.
 
 on:
   workflow_dispatch:
@@ -26,21 +36,59 @@ on:
         description: "nome ref/sha to check out (default: the ref this was dispatched on)"
         required: false
         default: ""
+  push:
+    branches:
+      - "ci-tmp/**"
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   matrix:
     runs-on: ubuntu-24.04
     outputs:
       gates: ${{ steps.set.outputs.gates }}
+      kin_sha: ${{ steps.set.outputs.kin_sha }}
     steps:
+      # Needed on BOTH triggers now: a push event has no `inputs` to read
+      # the gate list from, so it is read from `.ci-gates` in the pushed
+      # commit instead. Checkout with no explicit `ref` takes the commit
+      # that triggered the run, which for `workflow_dispatch` is overridden
+      # below when `inputs.ref` is set. `github.event.inputs.*` (rather than
+      # the top-level `inputs` context) because `inputs` is only populated
+      # for workflow_dispatch/workflow_call, and this workflow now also
+      # triggers on `push`.
+      - name: Checkout nome
+        uses: actions/checkout@v5
+        with:
+          path: nome
+          ref: ${{ github.event.inputs.ref }}
+
       - id: set
+        working-directory: nome
         run: |
-          gates='${{ inputs.gates }}'
-          if [ -z "$gates" ]; then
-            gates="driver identity limits check harnesses engine unit"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            if [ ! -f .ci-gates ]; then
+              echo "::error::push-triggered run with no .ci-gates file at the root of the pushed commit" >&2
+              exit 1
+            fi
+            gates=$(sed -n 's/^gates: *//p' .ci-gates | head -1)
+            kin_sha=$(sed -n 's/^kin: *//p' .ci-gates | head -1)
+            if [ -z "$gates" ] || [ -z "$kin_sha" ]; then
+              echo "::error::.ci-gates must have a 'gates: ...' line and a 'kin: <sha>' line" >&2
+              exit 1
+            fi
+          else
+            gates='${{ github.event.inputs.gates }}'
+            if [ -z "$gates" ]; then
+              gates="driver identity limits check harnesses engine unit"
+            fi
+            kin_sha=""
           fi
           json=$(printf '%s\n' $gates | jq -R . | jq -sc .)
           echo "gates=$json" >> "$GITHUB_OUTPUT"
+          echo "kin_sha=$kin_sha" >> "$GITHUB_OUTPUT"
 
   gate:
     needs: matrix
@@ -52,16 +100,34 @@ jobs:
         gate: ${{ fromJson(needs.matrix.outputs.gates) }}
     steps:
       - name: Checkout nome
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           path: nome
-          ref: ${{ inputs.ref }}
+          ref: ${{ github.event.inputs.ref }}
 
+      # kin_sha is empty on workflow_dispatch (checkout's default: kin's
+      # default branch, as before); a push run pins the sha `.ci-gates`
+      # named, which `remote-gates` already confirmed is on kin's origin.
       - name: Checkout kin (public, sibling checkout)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: 3sln/kin
           path: kin
+          ref: ${{ needs.matrix.outputs.kin_sha }}
+
+      # `fuzz-replay` and `acceptance-check` both refuse to run below a 10 GB
+      # free-space floor (the same guard that protects the local machine --
+      # see docs/agent-brief.md), and ubuntu-24.04's hosted image preinstalls
+      # several multi-gigabyte toolchains this workflow never uses (its own
+      # .NET, the Android SDK, GHC) that were measured eating into that
+      # floor once Go/Rust/Java/.NET/Node were all set up and kin+nome were
+      # checked out side by side. Removing them is safe: setup-dotnet below
+      # installs its own separate .NET, and nothing here touches Android or
+      # Haskell.
+      - name: Free preinstalled toolchains this workflow does not use
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
+          df -h /
 
       - name: Install PDF tools, Python and determinism locales
         run: |
@@ -73,7 +139,7 @@ jobs:
           locale -a
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "24.6.0"
 
@@ -93,12 +159,12 @@ jobs:
           targets: wasm32-unknown-unknown
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.400"
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -110,7 +176,7 @@ jobs:
           bb --version
 
       - name: Cache Go build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: nome/.cache/go-build
           key: ubuntu-24.04-go-build-${{ matrix.gate }}-${{ hashFiles('nome/gen/go/**', 'nome/host/go/**') }}
@@ -119,7 +185,7 @@ jobs:
             ubuntu-24.04-go-build-
 
       - name: Cache Cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
@@ -148,7 +214,7 @@ jobs:
 
       - name: Upload gate output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: gate-${{ matrix.gate }}-output
           path: nome/gate-output.txt
