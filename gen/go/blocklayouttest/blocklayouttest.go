@@ -2438,6 +2438,20 @@ func pushMulticol(boxes *port.Cells, facts *port.Cells, model *port.Cells, kids 
 	return 0
 }
 
+func atomicKids(brk *port.Cells, n int32) int32 {
+	// D1217: a definite-size kid breaks at a column's end as at a
+	// page's (css-break-3 2, 5.3), and these laws pour ATOMIC kids, so
+	// each says `break-inside: avoid`; the container stays `auto`.
+	pushBreaks(brk, breaks.BkAuto())
+	var i int32 = 0
+	for i < n {
+		pushBreaks(brk, breaks.BkAuto())
+		port.CellsSet(brk, ((i+1)*6)+2, breaks.BkAvoid())
+		i += 1
+	}
+	return 0
+}
+
 func layMc(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, tokens *port.Cells, room int32) int32 {
 	var struts *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
@@ -2477,8 +2491,10 @@ func TestAMulticolContainerFillsTheRoomAndStops(t *testing.T) {
 	var frags *port.Cells = port.NewCells()
 	var links *port.Cells = port.NewCells()
 	var results *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
 	pushMulticol(boxes, facts, model, kids, 6, 2560, 0)
-	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, port.NewCells(), port.NewCells(), 6400)
+	atomicKids(brk, 6)
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, brk, port.NewCells(), 6400)
 	port.AssertEq(t, bsize(frags, r), 6400, "the edge and the room's 90px columns")
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 4, "two kids a column")
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 4, "and the token is child 4")
@@ -2520,9 +2536,11 @@ func TestAMiddleMulticolFragmentAnswersTheChildItStoppedAt(t *testing.T) {
 	var links *port.Cells = port.NewCells()
 	var results *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
 	pushMulticol(boxes, facts, model, kids, 10, 2560, 0)
+	atomicKids(brk, 10)
 	port.CellsPush(tokens, 4)
-	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, port.NewCells(), tokens, 6400)
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, brk, tokens, 6400)
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 4, "four more kids")
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 8, "and the token is child 8")
 }
@@ -2559,8 +2577,10 @@ func TestAMulticolContainerNothingOfWhichFitsAnswersItselfWhole(t *testing.T) {
 	var frags *port.Cells = port.NewCells()
 	var links *port.Cells = port.NewCells()
 	var results *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
 	pushMulticol(boxes, facts, model, kids, 6, 2560, 0)
-	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, port.NewCells(), port.NewCells(), 2000)
+	atomicKids(brk, 6)
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, brk, port.NewCells(), 2000)
 	port.AssertEq(t, bsize(frags, r), 8960, "both edges and 120px columns")
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 6, "every kid")
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), fragment.FrComplete(), "complete")
@@ -2575,14 +2595,16 @@ func TestAMulticolContainerAtThePageTopTakesAKidAColumn(t *testing.T) {
 	var links *port.Cells = port.NewCells()
 	var results *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
 	pushMulticol(boxes, facts, model, kids, 6, 2560, 0)
+	atomicKids(brk, 6)
 	var b int32 = 0
 	for b < 7 {
 		port.CellsPush(tokens, fragment.FrComplete())
 		b += 1
 	}
 	port.CellsPush(tokens, 2000)
-	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, port.NewCells(), tokens, 2000)
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, brk, tokens, 2000)
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 2, "one kid a column")
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 2, "and child 2 next")
 	port.AssertEq(t, bsize(frags, r), 2000, "the edge and the room's columns")

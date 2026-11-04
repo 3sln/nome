@@ -1,0 +1,32 @@
+unit rc=0 FAIL=0 81s load=11.06
+engine rc=0 FAIL=0 227s load=5.39
+limits rc=0 FAIL=0 135s load=6.77
+identity rc=0 FAIL=0 111s load=7.98
+driver rc=0 FAIL=0 245s load=5.97
+check rc=0 FAIL=0 44s load=14.19
+harnesses rc=0 FAIL=0 87s load=8.56
+pagecol rc=0 FAIL=0 1s load=8.56
+multicol rc=0 FAIL=0 1s load=8.56
+fragmentainer rc=0 FAIL=0 1s load=8.56
+positioned rc=0 FAIL=0 1s load=8.03
+footnote rc=0 FAIL=0 1s load=8.03
+breakprop rc=0 FAIL=0 0s load=8.03
+earlybreak rc=0 FAIL=0 1s load=8.03
+tablepage rc=0 FAIL=0 1s load=8.03
+boxtree rc=0 FAIL=0 3s load=7.87
+pagefloat rc=0 FAIL=0 1s load=7.87
+absolute rc=0 FAIL=0 3s load=7.48
+running rc=0 FAIL=0 1s load=7.48
+pagebox rc=0 FAIL=0 0s load=7.48
+wpt rc=0 FAIL=0 49s load=6.51
+reftest rc=0 FAIL=0 24s load=5.62
+acceptance-check rc=0 FAIL=0 144s load=16.36
+acceptance --verify rc=0 FAIL=0 68s load=8.28
+fonts rc=0 FAIL=0 650s load=12.63
+fuzz-replay rc=1 FAIL=1 487s load=15.29
+fuzz-replay rc=0 FAIL=0 511s load=3.12
+docs --check rc=0 FAIL=0 397s load=19.96
+# first unit run RED: four bb unit multicol laws poured definite-size kids that now split at column ends; their kids were made break-inside: avoid and every gate rerun from unit
+# first fuzz-replay: Render-svg-use-big go hit the 10s per-case cap at load 15 (known, D1213); rerun at load 3 green
+# D1216 on its committed tree 4d9a6189: drift rc=0 66s; repeat (cap 1800) rc=0 1795s, 183 cases per host, dump -186005221
+# go inventory: 1090 inputs, 4 changed vs D1214 = D1216's four with identical hashes

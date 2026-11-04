@@ -2796,6 +2796,18 @@
           (set i (+ i 1))))
     (return 0)))
 
+(defn ^I32 atomic-kids [^:mut ^Cells brk ^I32 n]
+  (comment "D1217: a definite-size kid breaks at a column's end as at a")
+  (comment "page's (css-break-3 2, 5.3), and these laws pour ATOMIC kids, so")
+  (comment "each says `break-inside: avoid`; the container stays `auto`.")
+  (push-breaks brk (bk-auto))
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (push-breaks brk (bk-auto))
+          (cells-set brk (+ (* (+ i 1) 6) 2) (bk-avoid))
+          (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 lay-mc [^:mut ^Cells frags ^:mut ^Cells links
                    ^:mut ^Cells results ^Cells boxes ^Cells kids
                    ^Cells facts ^Cells model ^Cells brk ^:mut ^Cells tokens
@@ -2841,10 +2853,11 @@
   (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
-        ^Cells results (new-cells)]
+        ^Cells results (new-cells) ^Cells brk (new-cells)]
     (push-multicol boxes facts model kids 6 2560 0)
+    (atomic-kids brk 6)
     (let [^I32 r (lay-mc frags links results boxes kids facts model
-                         (new-cells) (new-cells) 6400)]
+                         brk (new-cells) 6400)]
       (assert-eq (bsize frags r) 6400 "the edge and the room's 90px columns")
       (assert-eq (fr-at frags r (ff-count)) 4 "two kids a column")
       (assert-eq (fr-at frags r (ff-break)) 4 "and the token is child 4")
@@ -2883,11 +2896,13 @@
   (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
-        ^Cells results (new-cells) ^Cells tokens (new-cells)]
+        ^Cells results (new-cells) ^Cells tokens (new-cells)
+        ^Cells brk (new-cells)]
     (push-multicol boxes facts model kids 10 2560 0)
+    (atomic-kids brk 10)
     (cells-push tokens 4)
     (let [^I32 r (lay-mc frags links results boxes kids facts model
-                         (new-cells) tokens 6400)]
+                         brk tokens 6400)]
       (assert-eq (fr-at frags r (ff-count)) 4 "four more kids")
       (assert-eq (fr-at frags r (ff-break)) 8 "and the token is child 8"))))
 
@@ -2924,10 +2939,11 @@
   (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
-        ^Cells results (new-cells)]
+        ^Cells results (new-cells) ^Cells brk (new-cells)]
     (push-multicol boxes facts model kids 6 2560 0)
+    (atomic-kids brk 6)
     (let [^I32 r (lay-mc frags links results boxes kids facts model
-                         (new-cells) (new-cells) 2000)]
+                         brk (new-cells) 2000)]
       (assert-eq (bsize frags r) 8960 "both edges and 120px columns")
       (assert-eq (fr-at frags r (ff-count)) 6 "every kid")
       (assert-eq (fr-at frags r (ff-break)) (fr-complete) "complete"))))
@@ -2939,15 +2955,17 @@
   (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
-        ^Cells results (new-cells) ^Cells tokens (new-cells)]
+        ^Cells results (new-cells) ^Cells tokens (new-cells)
+        ^Cells brk (new-cells)]
     (push-multicol boxes facts model kids 6 2560 0)
+    (atomic-kids brk 6)
     (let [^:mut ^I32 b 0]
       (while (< b 7)
         (do (cells-push tokens (fr-complete))
             (set b (+ b 1)))))
     (cells-push tokens 2000)
     (let [^I32 r (lay-mc frags links results boxes kids facts model
-                         (new-cells) tokens 2000)]
+                         brk tokens 2000)]
       (assert-eq (fr-at frags r (ff-count)) 2 "one kid a column")
       (assert-eq (fr-at frags r (ff-break)) 2 "and child 2 next")
       (assert-eq (bsize frags r) 2000 "the edge and the room's columns"))))

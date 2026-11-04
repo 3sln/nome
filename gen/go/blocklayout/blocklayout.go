@@ -2217,8 +2217,13 @@ func blSizeBox(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *p
 	// Whether this fragment of `box` may carry a definite size (or a
 	// minimum) on: a bounded room on a page, no column walk, no lines,
 	// no cut measure, and a box that is not monolithic.
+	// A PAGE OR A COLUMN (D1217): both are fragmentainers (css-break-3
+	// 2), and a multicol column's room is its height, so a definite size
+	// is consumed across columns as across pages.
 	if kind != breaks.BkTypePage() {
-		return 0
+		if kind != breaks.BkTypeColumn() {
+			return 0
+		}
 	}
 	if BlPageRoom(tokens, boxes) == lu.LuNone() {
 		return 0
@@ -4194,6 +4199,18 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 			if rb < nb {
 				if port.CellsAt(tokens, rb) != rs {
 					BlTokSet(tokens, rb, rs)
+				}
+			}
+			// AND WHAT IT CONSUMED (D1217), as `rd-tokens` copies
+			// it between pages: the next column's walk takes the
+			// rest of a definite size.
+			if rb < nb {
+				if rs >= 0 {
+					var rc int32 = BlConsumedCell(boxes, rb)
+					var rv int32 = fragment.FrAt(frags, r, fragment.FfConsumed())
+					if port.CellsAt(tokens, rc) != rv {
+						BlTokSet(tokens, rc, rv)
+					}
 				}
 			}
 			r += 1

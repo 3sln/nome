@@ -1,0 +1,50 @@
+[
+ {
+  "name": "columns-excluded",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "column carry",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "column carry: a 300px box fills column one and its rest heads column two",
+  "assertion_red": true,
+  "seconds": 342,
+  "source_sha256": "6d6121733e3227844ba3c8ed4141d903cea84989e2cee220ea81f1fc0fd1fd05",
+  "tail": "    column carry: a 300px box fills column one and its rest heads column two\n      want \"0,0,12800,12800 12800,0,12800,6400\"\n      got  \"0,0,12800,19200\"\n    column carry: balanced columns share it\n      want \"0,0,12800,9600 12800,0,12800,9600\"\n      got  \"0,0,12800,19200\"\n    column carry: a box whose content broke takes only its rest\n      want \"0,0,12800,12800 12800,0,12800,6400\"\n      got  \"0,0,12800,19200\"\n  engine: 1 of 4 (25.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "column-consumed-not-copied",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "column carry",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "column carry: a box whose content broke takes only its rest",
+  "assertion_red": true,
+  "seconds": 356,
+  "source_sha256": "6d6121733e3227844ba3c8ed4141d903cea84989e2cee220ea81f1fc0fd1fd05",
+  "tail": "    column carry: a 300px box fills column one and its rest heads column two\n      want \"0,0,12800,12800 12800,0,12800,6400\"\n      got  \"0,0,12800,12800 12800,0,12800,19200\"\n    column carry: balanced columns share it\n      want \"0,0,12800,9600 12800,0,12800,9600\"\n      got  \"0,0,12800,12800 12800,0,12800,12800\"\n    column carry: a box whose content broke takes only its rest\n      want \"0,0,12800,12800 12800,0,12800,6400\"\n      got  \"0,0,12800,12800 12800,0,12800,19200\"\n  engine: 1 of 4 (25.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "column-consumed-wrong-box",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "column carry",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "column carry: a box whose content broke takes only its rest",
+  "assertion_red": true,
+  "seconds": 238,
+  "source_sha256": "6d6121733e3227844ba3c8ed4141d903cea84989e2cee220ea81f1fc0fd1fd05",
+  "tail": "    column carry: a 300px box fills column one and its rest heads column two\n      want \"0,0,12800,12800 12800,0,12800,6400\"\n      got  \"0,0,12800,12800 12800,0,12800,19200\"\n    column carry: balanced columns share it\n      want \"0,0,12800,9600 12800,0,12800,9600\"\n      got  \"0,0,12800,12800 12800,0,12800,12800\"\n    column carry: a box whose content broke takes only its rest\n      want \"0,0,12800,12800 12800,0,12800,6400\"\n      got  \"0,0,12800,12800 12800,0,12800,19200\"\n  engine: 1 of 4 (25.0%)\nexit status 1\nError while executing task: engine\n"
+ }
+]

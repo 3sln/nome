@@ -2009,8 +2009,13 @@ public final class Blocklayout {
         // Whether this fragment of `box` may carry a definite size (or a
         // minimum) on: a bounded room on a page, no column walk, no lines,
         // no cut measure, and a box that is not monolithic.
+        // A PAGE OR A COLUMN (D1217): both are fragmentainers (css-break-3
+        // 2), and a multicol column's room is its height, so a definite size
+        // is consumed across columns as across pages.
         if (kind != Breaks.bkTypePage()) {
-            return 0;
+            if (kind != Breaks.bkTypeColumn()) {
+                return 0;
+            }
         }
         if (blPageRoom(tokens, boxes) == Lu.luNone()) {
             return 0;
@@ -3937,6 +3942,18 @@ public final class Blocklayout {
                 if (rb < nb) {
                     if (nome.Port.cellsAt(tokens, rb) != rs) {
                         blTokSet(tokens, rb, rs);
+                    }
+                }
+                // AND WHAT IT CONSUMED (D1217), as `rd-tokens` copies
+                // it between pages: the next column's walk takes the
+                // rest of a definite size.
+                if (rb < nb) {
+                    if (rs >= 0) {
+                        int rc = blConsumedCell(boxes, rb);
+                        int rv = Fragment.frAt(frags, r, Fragment.ffConsumed());
+                        if (nome.Port.cellsAt(tokens, rc) != rv) {
+                            blTokSet(tokens, rc, rv);
+                        }
                     }
                 }
                 r += 1;

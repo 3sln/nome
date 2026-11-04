@@ -192,7 +192,10 @@ func main() {
         check("carried size: a block a fresh page would hold fills this page first",blue(`<div style="height:150px"></div><div class=b style="height:100px"></div>`,1),"0,0,25600,3200")
         check("carried size: the end border comes after the remainder",blue(`<div style="height:400px;border:10px solid red"></div><div class=b style="height:50px"></div>`,2),"0,1280,25600,3200")
         check("carried size: overflow hidden with a height stays monolithic",pages(`<div style="height:400px;overflow:hidden"></div><div style="height:50px"></div>`),"2")
-        check("carried size: a column keeps its old placement",blue(`<div style="columns:2;column-gap:0;column-fill:auto;height:200px"><div style="height:300px"></div><div class=b style="height:50px"></div></div>`,0),"12800,0,12800,3200")
+        // D1217: a column is a fragmentainer too (css-break-3 2), so the
+        // 300px block fills column one and its 100px rest heads column two;
+        // it overflowed column one whole until D1217.
+        check("carried size: a column carries the rest as a page does",blue(`<div style="columns:2;column-gap:0;column-fill:auto;height:200px"><div style="height:300px"></div><div class=b style="height:50px"></div></div>`,0),"12800,6400,12800,3200")
         cb:=func(inset string) string { return `<div style="position:relative"><div class=b style="position:absolute;`+inset+`;left:50px;width:50px;height:100px"></div><div style="height:400px"></div><div style="height:100px"></div></div>` }
         check("fragmented containing block: bottom 0 is the foot of the whole box",blue(cb("bottom:0"),2),"3200,0,3200,6400")
         check("fragmented containing block: and nothing is drawn on the first page",blue(cb("bottom:0"),0),"")
@@ -256,6 +259,29 @@ func main() {
         check("fresh page: break-inside avoid still moves it whole",blue(`<div style="height:150px"></div><div class=b style="height:100px;break-inside:avoid"></div>`,1),"0,0,25600,6400")
         check("fresh page: overflow hidden with a height stays monolithic",blue(`<div style="height:150px"></div><div class=b style="height:100px;overflow:hidden"></div>`,1),"0,0,25600,6400")
         check("fresh page: a box with no room left moves whole",blue(`<div style="height:200px"></div><div class=b style="height:100px"></div>`,1),"0,0,25600,6400")
+    }
+
+    // D1217: css-break-3 2 -- a multicol column is a fragmentainer, so a
+    // definite size is consumed across columns as across pages (200px pages;
+    // two 100px columns, no gap; fills x,y,w,h).
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}</style>`+body) }
+        blue:=func(body string, page int32) string {
+            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        mc:=func(style, body string) string { return `<div style="columns:2;column-gap:0;`+style+`">`+body+`</div>` }
+        check("column carry: a 300px box fills column one and its rest heads column two",blue(mc("column-fill:auto;height:200px",`<div class=b style="height:300px"></div>`),0),"0,0,12800,12800 12800,0,12800,6400")
+        check("column carry: balanced columns share it",blue(mc("",`<div class=b style="height:300px"></div>`),0),"0,0,12800,9600 12800,0,12800,9600")
+        check("column carry: a box whose content broke takes only its rest",blue(mc("column-fill:auto;height:200px",`<div class=b style="height:300px"><div style="height:250px"></div></div>`),0),"0,0,12800,12800 12800,0,12800,6400")
+        check("column carry: break-inside avoid keeps it whole in its column",blue(mc("column-fill:auto;height:200px",`<div style="height:100px"></div><div class=b style="height:150px;break-inside:avoid"></div>`),0),"12800,0,12800,9600")
     }
 
     // C4 crashers (native and review) must complete or return a named resource refusal.
@@ -9852,7 +9878,11 @@ func main() {
 			// 200px container with no gap and two columns: W = 100px = 6400.
 			// Before the host read `column-*` every one of these stacked its
 			// children in one column (4 items: `F0,0 F0,2560 | F0,0 F0,2560`).
-			mi := `<div style="height:40px;background-color:#00ff00"></div>`
+			// D1217: a 40px block now breaks at a column's end as at a
+			// page's (css-break-3 2, 5.3), and these rows are about pouring
+			// ATOMIC children, so the children say `break-inside: avoid`
+			// (rule 4); the D1217 rows below pin the split.
+			mi := `<div style="height:40px;background-color:#00ff00;break-inside:avoid"></div>`
 			mi4 := mi + mi + mi + mi
 			mc := func(style, items string) string {
 				return `<div style="width:200px;column-gap:0;` + style + `">` + items + `</div>`
@@ -9950,10 +9980,10 @@ func main() {
 			check("and break-inside: avoid on a multicol container moves it whole to the next page",
 				paged(`<div style="height:50px"></div>`+mc("column-count:2;break-inside:avoid", mi4)),
 				" | F0,0 F0,2560 F6400,0 F6400,2560")
-			// AND `break-inside: avoid` ON A CHILD changes nothing: a child in
-			// a column is atomic and never splits (D326) -- the six-children
-			// row's answer exactly.
-			check("and break-inside: avoid on a child in a column is a no-op",
+			// AND `break-inside: avoid` ON A CHILD keeps it whole, as on its
+			// siblings (D1217; until then every child was atomic, D326) -- the
+			// six-children row's answer exactly.
+			check("and break-inside: avoid on a child in a column keeps it whole",
 				paged(mc("column-count:2", mi+mi+`<div style="height:40px;background-color:#00ff00;break-inside:avoid"></div>`+mi+mi+mi)),
 				"F0,0 F0,2560 F6400,0 F6400,2560 | F0,0 F6400,0")
 			// --- P4.8 MULTICOL S5: COLUMN RULES (css-multicol-1 §4). A rule is
@@ -10100,7 +10130,7 @@ func main() {
 			// so column one retreats to the first and the other two share
 			// column two at the same 80px.
 			check("and break-before: avoid between two children in a column is honoured",
-				paged(mc("column-count:2", mi+mi+`<div style="height:40px;background-color:#00ff00;break-before:avoid"></div>`)),
+				paged(mc("column-count:2", mi+mi+`<div style="height:40px;background-color:#00ff00;break-before:avoid;break-inside:avoid"></div>`)),
 				"F0,0 F6400,0 F6400,2560")
 			// AND IN AN rtl CONTAINER the first column, and the paragraph's first
 			// lines, are on the right.
@@ -10234,7 +10264,7 @@ func main() {
 				paged(mc("column-count:2;column-fill:auto;height:80px"+mtx, `<div style="height:60px"></div>`+mp(3, ""))),
 				"G6400,995 G6400,2275 G6400,3555")
 			check("and balanced, a paragraph after a 60px block goes whole to column two at 60px",
-				paged(mc("column-count:2"+mtx, `<div style="height:60px;background-color:#00ff00"></div>`+mp(2, ""))),
+				paged(mc("column-count:2"+mtx, `<div style="height:60px;background-color:#00ff00;break-inside:avoid"></div>`+mp(2, ""))),
 				"F0,0 G6400,995 G6400,2275")
 			// --- A PARAGRAPH WHOSE DIRECTION DIFFERS FROM ITS FLOAT'S
 			// CONTAINER'S (D1018). The bands' side was the float's logical

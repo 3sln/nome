@@ -2029,8 +2029,13 @@ pub(crate) fn bl_size_box(boxes: &mut crate::port::Cells, lines: &mut crate::por
     // Whether this fragment of `box` may carry a definite size (or a
     // minimum) on: a bounded room on a page, no column walk, no lines,
     // no cut measure, and a box that is not monolithic.
+    // A PAGE OR A COLUMN (D1217): both are fragmentainers (css-break-3
+    // 2), and a multicol column's room is its height, so a definite size
+    // is consumed across columns as across pages.
     if kind != bk_type_page() {
-        return 0;
+        if kind != bk_type_column() {
+            return 0;
+        }
     }
     if bl_page_room(tokens, boxes) == lu_none() {
         return 0;
@@ -3957,6 +3962,18 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
             if rb < nb {
                 if crate::port::cells_at(tokens, rb) != rs {
                     bl_tok_set(tokens, rb, rs);
+                }
+            }
+            // AND WHAT IT CONSUMED (D1217), as `rd-tokens` copies
+            // it between pages: the next column's walk takes the
+            // rest of a definite size.
+            if rb < nb {
+                if rs >= 0 {
+                    let rc: i32 = bl_consumed_cell(boxes, rb);
+                    let rv: i32 = fr_at(frags, r, ff_consumed());
+                    if crate::port::cells_at(tokens, rc) != rv {
+                        bl_tok_set(tokens, rc, rv);
+                    }
                 }
             }
             r += 1;
