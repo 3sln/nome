@@ -29,3 +29,4 @@ docs --check rc=0 FAIL=0 198s cap=900 load=23.50
 # D1217 on its committed tree d0b1554e: drift rc=0 43s; repeat (cap 1800) rc=0 1064s
 # go inventory (go-inventory.json.gz): 1090 inputs, 5 changed vs D1214 = D1216's four + acceptance stickyinput/case-12; four hosts agree on all five
 # WPT block-in-inline-001 vs CDATA-free control (96 dpi): D1217 driver 10850 differing pixels, D1218 2551
+# D1218 on its committed tree 4dce7037: drift rc=0 61s; repeat (cap 1800) rc=0 1188s, 183 cases per host, every arm agrees
