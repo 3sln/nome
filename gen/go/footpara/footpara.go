@@ -29,7 +29,7 @@ import (
 	"nome/textcursor"
 	"nome/textfaces"
 	"nome/textpass"
-	"nome/usedlen"
+	"nome/unitfaces"
 	"nome/usedtext"
 )
 
@@ -441,7 +441,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		i += 1
 	}
 	var lt []byte = port.BytesBlob(mt)
-	usedlen.UlFill(lt, localrows, ns, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh)
+	unitfaces.UfUsedFill(faces, fdesc, fspan, lt, localrows, ns, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh)
 	layoutfill.LoDisplay(ns, attrs, txt, lt, localrows, imgs, 1, area, pimg, port.NewCells(), port.NewCells(), disp)
 	i = from
 	for i < (from + want) {

@@ -91,7 +91,7 @@ public static class Usedlentest {
         return 0;
     }
     internal static int Boxfill(nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens) {
-        return Usedlen.UlFill(nome.Port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
+        return Usedlen.UlFill(nome.Port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
     }
     internal static int Edge(nome.Port.Cells rows, nome.Port.Cells lens, int el, int @base, int term) {
         return Usedlen.UlEdge(nome.Port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, lens, el, @base, term, Wm.WmHorizontalTb(), Wm.WmLtr());
@@ -152,7 +152,7 @@ public static class Usedlentest {
         return 0;
     }
     internal static int Fill(nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens) {
-        return Usedlen.UlFill(nome.Port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
+        return Usedlen.UlFill(nome.Port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
     }
     internal static int Lh(nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells sizes, int el) {
         return Usedlen.UlUsedLineHeight(nome.Port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, lens, sizes, el, 1024);
@@ -349,7 +349,7 @@ public static class Usedlentest {
         return 0;
     }
     internal static int Remainingfill(nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens) {
-        return Usedlen.UlFill(nome.Port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
+        return Usedlen.UlFill(nome.Port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
     }
     internal static int Rem(nome.Port.Cells rows, nome.Port.Cells lens, int el, int k, int what) {
         // `what`: 0 ul-size, 1 ul-length, 2 ul-pct-add.
@@ -522,5 +522,35 @@ public static class Usedlentest {
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "nought");
         nome.Port.AssertEq(Usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, -1, Usedtext.UsBorderTopLeftRadius(), 0, @out), Radius.RdLength(), "and so is no node");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "nought");
+    }
+    [Xunit.Fact]
+    public static void TestExAndChAreThePrimaryFonts() {
+        // D1213, css-values-4 6.1.1: node 1's face is 2048 units with an
+        // x-height of 940 and a `0` of 1229; node 0 has no x-height and no
+        // `0`, node 2 no row at all. At 32px (2048 LU) the metrics are the
+        // font units; with none, ctx-fill's half an em stays.
+        nome.Port.Cells um = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.CellsPush(um, 2048);
+        nome.Port.CellsPush(um, 0);
+        nome.Port.CellsPush(um, 0);
+        nome.Port.CellsPush(um, 2048);
+        nome.Port.CellsPush(um, 940);
+        nome.Port.CellsPush(um, 1229);
+        Cssvalues.CtxFill(ctx, 2048, 1024, 0, 0, 0, 0, 51200, 38400, 0);
+        Usedlen.UlUnitCtx(ctx, um, 1, 2048);
+        nome.Port.AssertEq(nome.Port.CellsAt(ctx, Cssvalues.CxEx()), 940, "ex is the x-height");
+        nome.Port.AssertEq(nome.Port.CellsAt(ctx, Cssvalues.CxCh()), 1229, "ch is the advance of 0");
+        Cssvalues.CtxFill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0);
+        Usedlen.UlUnitCtx(ctx, um, 1, 1024);
+        nome.Port.AssertEq(nome.Port.CellsAt(ctx, Cssvalues.CxCh()), 615, "scaled to the size, rounded");
+        Cssvalues.CtxFill(ctx, 2048, 1024, 0, 0, 0, 0, 51200, 38400, 0);
+        Usedlen.UlUnitCtx(ctx, um, 0, 2048);
+        nome.Port.AssertEq(nome.Port.CellsAt(ctx, Cssvalues.CxEx()), 1024, "no x-height is half an em");
+        nome.Port.AssertEq(nome.Port.CellsAt(ctx, Cssvalues.CxCh()), 1024, "no 0 is half an em");
+        Usedlen.UlUnitCtx(ctx, um, 2, 2048);
+        nome.Port.AssertEq(nome.Port.CellsAt(ctx, Cssvalues.CxCh()), 1024, "no row is the fallback");
+        Usedlen.UlUnitCtx(ctx, um, -1, 2048);
+        nome.Port.AssertEq(nome.Port.CellsAt(ctx, Cssvalues.CxEx()), 1024, "nor is no node");
     }
 }

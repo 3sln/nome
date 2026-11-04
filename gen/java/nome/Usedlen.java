@@ -176,7 +176,43 @@ public final class Usedlen {
         }
         return nome.Port.cellsAt(sizes, el);
     }
-    public static int ulSizeGet(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el) {
+    public static int ulUmStride() {
+        return 3;
+    }
+    public static int ulUmScaled(nome.Port.Cells um, int el, int field, int size) {
+        // Metric `field` of node `el`'s primary font at `size`, in
+        // LayoutUnits; 0 when there is none to scale.
+        if (el < 0) {
+            return 0;
+        }
+        int at = el * ulUmStride();
+        if ((at + 2) >= nome.Port.cellsLen(um)) {
+            return 0;
+        }
+        int upem = nome.Port.cellsAt(um, at);
+        int v = nome.Port.cellsAt(um, at + field);
+        if (upem <= 0) {
+            return 0;
+        }
+        if (v <= 0) {
+            return 0;
+        }
+        return Cssvalues.mulDiv(v, size, upem);
+    }
+    public static int ulUnitCtx(nome.Port.Cells ctx, nome.Port.Cells um, int el, int size) {
+        // Overwrite a filled context's `ex` and `ch` with node `el`'s font
+        // at `size`, keeping `ctx-fill`'s half an em where it has neither.
+        int ex = ulUmScaled(um, el, 1, size);
+        int ch = ulUmScaled(um, el, 2, size);
+        if (ex > 0) {
+            nome.Port.cellsSet(ctx, Cssvalues.cxEx(), ex);
+        }
+        if (ch > 0) {
+            nome.Port.cellsSet(ctx, Cssvalues.cxCh(), ch);
+        }
+        return 0;
+    }
+    public static int ulSizeGet(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells um, int root, int vw, int vh, int el) {
         // THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each
         // host walked by recursion with a memo and now this does, over the
         // table: a declaration is computed WHERE IT WAS WRITTEN, so an
@@ -205,12 +241,12 @@ public final class Usedlen {
         }
         int w = Usedtext.utWriter(rows, el, Usedtext.usFontSize());
         if (w != el) {
-            int inherited = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, w);
+            int inherited = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, w);
             nome.Port.cellsSet(sizes, el, inherited);
             return inherited;
         }
         int parent = Dom.nodeAt(nodes, el, Dom.nfParent());
-        int base = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, parent);
+        int base = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, parent);
         int i = Usedtext.utAt(rows, el, Usedtext.usFontSize());
         int size = base;
         if (i >= 0) {
@@ -224,6 +260,9 @@ public final class Usedlen {
                 size = px;
             } else {
                 Cssvalues.ctxFill(ctx, base, root, 0, 0, 0, 0, vw, vh, 0);
+                // A font-relative unit in `font-size` is the PARENT's
+                // font (css-values-4 6.1.1).
+                ulUnitCtx(ctx, um, parent, base);
                 nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), base);
                 nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
                 int got = Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, n);
@@ -250,7 +289,7 @@ public final class Usedlen {
         }
         return 0;
     }
-    public static int ulCloseNode(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells ctx, nome.Port.Cells pool, nome.Port.Cells keys) {
+    public static int ulCloseNode(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells um, int el, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells ctx, nome.Port.Cells pool, nome.Port.Cells keys) {
         int k = 0;
         while (k < ulCount()) {
             int slot = ulSlot(k);
@@ -259,10 +298,12 @@ public final class Usedlen {
                 int from = ulFrom(t, rows, at);
                 int to = ulTo(t, rows, at);
                 if (ulHasPctAt(t, from, to) == 1) {
-                    int em = ulFontSize(sizes, Usedtext.utWriter(rows, el, slot), root);
+                    int cw = Usedtext.utWriter(rows, el, slot);
+                    int em = ulFontSize(sizes, cw, root);
                     nome.Port.cellsDrop(toks, 0);
                     Csstokens.cssTokenizeRange(toks, t, from, to);
                     Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+                    ulUnitCtx(ctx, um, cw, em);
                     nome.Port.cellsDrop(prog, 0);
                     nome.Port.cellsDrop(ops, 0);
                     int nt = nome.Port.cellsLen(toks);
@@ -275,7 +316,7 @@ public final class Usedlen {
         }
         return 0;
     }
-    public static int ulFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, int root, int vw, int vh) {
+    public static int ulFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, nome.Port.Cells um, int root, int vw, int vh) {
         // Extend `sizes` and `lens` to every node the table has rows for.
         // The four scratch arenas and `ctx` are the host's, handed in once;
         // nothing in them is read after this returns.
@@ -287,6 +328,9 @@ public final class Usedlen {
         // kind (`ul-size-get` reads it) and every ancestor's own class --
         // so the copy is the answer the evaluation would give. An empty
         // `share` shares nothing: every node is evaluated.
+        // 
+        // `um` is `nome.unitfaces`' per-node font metrics for `ex` and
+        // `ch` (D1213); an empty one is the 0.5em fallback for every node.
         int n = Usedtext.utNodeCount(rows);
         int first = nome.Port.cellsLen(sizes);
         nome.Port.Cells planPool = nome.Port.newCells();
@@ -306,7 +350,7 @@ public final class Usedlen {
                     nome.Port.cellsSet(sizes, e, known);
                 }
             }
-            ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, e);
+            ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, e);
             e += 1;
         }
         int el = nome.Port.cellsLen(lens) / (ulCount() * ulStride());
@@ -329,7 +373,8 @@ public final class Usedlen {
             while (k < ulCount()) {
                 int slot = ulSlot(k);
                 int i = Usedtext.utAt(rows, el, slot);
-                int em = ulFontSize(sizes, Usedtext.utWriter(rows, el, slot), root);
+                int lw = Usedtext.utWriter(rows, el, slot);
+                int em = ulFontSize(sizes, lw, root);
                 int sort = Cssvalues.evInvalid();
                 int v = 0;
                 int sok = 0;
@@ -341,6 +386,7 @@ public final class Usedlen {
                     nome.Port.cellsDrop(toks, 0);
                     Csstokens.cssTokenizeRange(toks, t, lfrom, lto);
                     Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+                    ulUnitCtx(ctx, um, lw, em);
                     int got = Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks));
                     if (got != Cssvalues.evInvalid()) {
                         sort = got;
@@ -370,7 +416,7 @@ public final class Usedlen {
                 k += 1;
             }
             if (late == 1) {
-                ulCloseNode(t, rows, sizes, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys);
+                ulCloseNode(t, rows, sizes, um, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys);
             }
             el += 1;
         }

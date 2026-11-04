@@ -97,7 +97,7 @@ pub(crate) fn r#box(mut rows: &mut crate::port::Cells, node: i32) -> i32 {
     return 0;
 }
 pub(crate) fn boxfill(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells) -> i32 {
-    return ul_fill(&crate::port::text_blob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")[..], rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 51200, 38400);
+    return ul_fill(&crate::port::text_blob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")[..], rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 51200, 38400);
 }
 pub(crate) fn edge(rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, base: i32, term: i32) -> i32 {
     return ul_edge(&crate::port::text_blob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")[..], rows, lens, el, base, term, wm_horizontal_tb(), wm_ltr());
@@ -158,7 +158,7 @@ pub(crate) fn build(mut rows: &mut crate::port::Cells, mut nodes: &mut crate::po
     return 0;
 }
 pub(crate) fn fill(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells) -> i32 {
-    return ul_fill(&crate::port::text_blob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")[..], rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 51200, 38400);
+    return ul_fill(&crate::port::text_blob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")[..], rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 51200, 38400);
 }
 pub(crate) fn lh(rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, sizes: &mut crate::port::Cells, el: i32) -> i32 {
     return ul_used_line_height(&crate::port::text_blob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")[..], rows, lens, sizes, el, 1024);
@@ -355,7 +355,7 @@ pub(crate) fn remaining(mut rows: &mut crate::port::Cells) -> i32 {
     return 0;
 }
 pub(crate) fn remainingfill(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells) -> i32 {
-    return ul_fill(&crate::port::text_blob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)")[..], rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 51200, 38400);
+    return ul_fill(&crate::port::text_blob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)")[..], rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 51200, 38400);
 }
 pub(crate) fn rem(rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, k: i32, what: i32) -> i32 {
     // `what`: 0 ul-size, 1 ul-length, 2 ul-pct-add.
@@ -528,4 +528,34 @@ fn test_radius_half() {
     crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "nought");
     crate::port::assert_eq(ul_radius_half(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, -1, us_border_top_left_radius(), 0, out), rd_length(), "and so is no node");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "nought");
+}
+#[test]
+fn test_ex_and_ch_are_the_primary_fonts() {
+    // D1213, css-values-4 6.1.1: node 1's face is 2048 units with an
+    // x-height of 940 and a `0` of 1229; node 0 has no x-height and no
+    // `0`, node 2 no row at all. At 32px (2048 LU) the metrics are the
+    // font units; with none, ctx-fill's half an em stays.
+    let um: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(um, 2048);
+    crate::port::cells_push(um, 0);
+    crate::port::cells_push(um, 0);
+    crate::port::cells_push(um, 2048);
+    crate::port::cells_push(um, 940);
+    crate::port::cells_push(um, 1229);
+    ctx_fill(ctx, 2048, 1024, 0, 0, 0, 0, 51200, 38400, 0);
+    ul_unit_ctx(ctx, um, 1, 2048);
+    crate::port::assert_eq(crate::port::cells_at(ctx, cx_ex()), 940, "ex is the x-height");
+    crate::port::assert_eq(crate::port::cells_at(ctx, cx_ch()), 1229, "ch is the advance of 0");
+    ctx_fill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0);
+    ul_unit_ctx(ctx, um, 1, 1024);
+    crate::port::assert_eq(crate::port::cells_at(ctx, cx_ch()), 615, "scaled to the size, rounded");
+    ctx_fill(ctx, 2048, 1024, 0, 0, 0, 0, 51200, 38400, 0);
+    ul_unit_ctx(ctx, um, 0, 2048);
+    crate::port::assert_eq(crate::port::cells_at(ctx, cx_ex()), 1024, "no x-height is half an em");
+    crate::port::assert_eq(crate::port::cells_at(ctx, cx_ch()), 1024, "no 0 is half an em");
+    ul_unit_ctx(ctx, um, 2, 2048);
+    crate::port::assert_eq(crate::port::cells_at(ctx, cx_ch()), 1024, "no row is the fallback");
+    ul_unit_ctx(ctx, um, -1, 2048);
+    crate::port::assert_eq(crate::port::cells_at(ctx, cx_ex()), 1024, "nor is no node");
 }

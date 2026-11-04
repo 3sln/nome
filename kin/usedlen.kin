@@ -63,7 +63,7 @@
             [nome.radius :refer [rd-length rd-percent]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.cssvalues :refer [abs-length abs-length-split abs-font-size parse-math-range
-                                    ctx-fill
+                                    ctx-fill mul-div cx-ex cx-ch
                                     cx-basis cx-basis-ok math-value one
                                     ev-length ev-number ev-percent
                                     ev-invalid]]
@@ -75,7 +75,7 @@
                                   lb-middle lb-text-bottom lb-top lb-bottom
                                   lb-length lb-script-shift]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < > >= == != and or quot]]))
+                              + - * < > <= >= == != and or quot]]))
 
 ;; ------------------------------------------------------------ the slots
 
@@ -173,10 +173,42 @@
     (return root))
   (return (cells-at sizes el)))
 
+;; ------------------------------------------------------- the unit metrics
+;;
+;; `ch` AND `ex` ARE THE PRIMARY FONT'S (css-values-4 6.1.1, D1213): the
+;; advance of `0` and the x-height of the first available font, and half an
+;; em only when that font has no `0` glyph or no x-height. `um` is three cells
+;; a node in FONT units -- the em square, the x-height, the advance of `0` --
+;; which `nome.unitfaces` reads off the face table; a row of zeroes, or no row,
+;; is a node whose font cannot be asked, and gets the stated fallback.
+
+(defn ^:pub ^I32 ul-um-stride [] (return 3))
+
+(defn ^I32 ul-um-scaled [^Cells um ^I32 el ^I32 field ^I32 size]
+  (comment "Metric `field` of node `el`'s primary font at `size`, in")
+  (comment "LayoutUnits; 0 when there is none to scale.")
+  (if (< el 0) (return 0))
+  (let [^I32 at (* el (ul-um-stride))]
+    (if (>= (+ at 2) (cells-len um)) (return 0))
+    (let [^I32 upem (cells-at um at)
+          ^I32 v (cells-at um (+ at field))]
+      (if (<= upem 0) (return 0))
+      (if (<= v 0) (return 0))
+      (return (mul-div v size upem)))))
+
+(defn ^:pub ^I32 ul-unit-ctx [^:mut ^Cells ctx ^Cells um ^I32 el ^I32 size]
+  (comment "Overwrite a filled context's `ex` and `ch` with node `el`'s font")
+  (comment "at `size`, keeping `ctx-fill`'s half an em where it has neither.")
+  (let [^I32 ex (ul-um-scaled um el 1 size)
+        ^I32 ch (ul-um-scaled um el 2 size)]
+    (if (> ex 0) (cells-set ctx (cx-ex) ex))
+    (if (> ch 0) (cells-set ctx (cx-ch) ch))
+    (return 0)))
+
 (defn ^I32 ul-size-get [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                         ^:mut ^Cells toks ^:mut ^Cells prog ^:mut ^Cells ops
-                        ^:mut ^Cells stack ^:mut ^Cells ctx ^I32 root ^I32 vw
-                        ^I32 vh ^I32 el]
+                        ^:mut ^Cells stack ^:mut ^Cells ctx ^Cells um ^I32 root
+                        ^I32 vw ^I32 vh ^I32 el]
   (comment "THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each")
   (comment "host walked by recursion with a memo and now this does, over the")
   (comment "table: a declaration is computed WHERE IT WAS WRITTEN, so an")
@@ -202,12 +234,12 @@
   (let [^I32 w (ut-writer rows el (us-font-size))]
     (if (!= w el)
       (let [^I32 inherited (ul-size-get t rows nodes sizes toks prog ops
-                                        stack ctx root vw vh w)]
+                                        stack ctx um root vw vh w)]
         (cells-set sizes el inherited)
         (return inherited))))
   (let [^I32 parent (node-at nodes el (nf-parent))
         ^I32 base (ul-size-get t rows nodes sizes toks prog ops stack ctx
-                               root vw vh parent)
+                               um root vw vh parent)
         ^I32 i (ut-at rows el (us-font-size))
         ^:mut ^I32 size base]
     (if (>= i 0)
@@ -220,6 +252,9 @@
           (if (>= px 0)
             (set size px)
             (do (ctx-fill ctx base root 0 0 0 0 vw vh 0)
+                (comment "A font-relative unit in `font-size` is the PARENT's")
+                (comment "font (css-values-4 6.1.1).")
+                (ul-unit-ctx ctx um parent base)
                 (cells-set ctx (cx-basis) base)
                 (cells-set ctx (cx-basis-ok) 1)
                 (let [^I32 got (abs-length prog ops stack ctx t toks 0 n)]
@@ -242,7 +277,7 @@
           (set j (+ j 1))))
     (return 0)))
 
-(defn ^I32 ul-close-node [^Blob t ^Cells rows ^Cells sizes ^I32 el
+(defn ^I32 ul-close-node [^Blob t ^Cells rows ^Cells sizes ^Cells um ^I32 el
                             ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells toks
                             ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells ctx
                             ^:mut ^Cells pool ^:mut ^Cells keys]
@@ -255,9 +290,11 @@
             (if (>= at 0)
               (let [^I32 from (ul-from t rows at) ^I32 to (ul-to t rows at)]
                 (if (== (ul-has-pct-at t from to) 1)
-                  (let [^I32 em (ul-font-size sizes (ut-writer rows el slot) root)]
+                  (let [^I32 cw (ut-writer rows el slot)
+                        ^I32 em (ul-font-size sizes cw root)]
                     (cells-drop toks 0) (css-tokenize-range toks t from to)
                     (ctx-fill ctx em root 0 0 0 0 vw vh 0)
+                    (ul-unit-ctx ctx um cw em)
                     (cells-drop prog 0) (cells-drop ops 0)
                     (let [^I32 nt (cells-len toks)]
                       (if (== (parse-math-range prog ops t toks 0 nt) 1)
@@ -269,8 +306,8 @@
                           ^:mut ^Cells lens ^:mut ^Cells toks
                           ^:mut ^Cells prog ^:mut ^Cells ops
                           ^:mut ^Cells stack ^:mut ^Cells ctx
-                          ^:mut ^Cells split ^Cells share ^I32 root ^I32 vw
-                          ^I32 vh]
+                          ^:mut ^Cells split ^Cells share ^Cells um
+                          ^I32 root ^I32 vw ^I32 vh]
   (comment "Extend `sizes` and `lens` to every node the table has rows for.")
   (comment "The four scratch arenas and `ctx` are the host's, handed in once;")
   (comment "nothing in them is read after this returns.")
@@ -282,6 +319,9 @@
   (comment "kind (`ul-size-get` reads it) and every ancestor's own class --")
   (comment "so the copy is the answer the evaluation would give. An empty")
   (comment "`share` shares nothing: every node is evaluated.")
+  (comment "")
+  (comment "`um` is `nome.unitfaces`' per-node font metrics for `ex` and")
+  (comment "`ch` (D1213); an empty one is the 0.5em fallback for every node.")
   (let [^I32 n (ut-node-count rows)
         ^I32 first (cells-len sizes)
         ^Cells plan-pool (new-cells) ^Cells plan-keys (new-cells)
@@ -297,7 +337,7 @@
               (let [^I32 known (cells-at sizes rep)]
                 (if (>= known 0)
                   (cells-set sizes e known)))))
-          (ul-size-get t rows nodes sizes toks prog ops stack ctx root vw vh e)
+          (ul-size-get t rows nodes sizes toks prog ops stack ctx um root vw vh e)
           (set e (+ e 1))))
     (let [^:mut ^I32 el (quot (cells-len lens) (* (ul-count) (ul-stride)))]
       (while (< el n)
@@ -316,8 +356,8 @@
               (while (< k (ul-count))
                 (do (let [^I32 slot (ul-slot k)
                           ^I32 i (ut-at rows el slot)
-                          ^I32 em (ul-font-size sizes
-                                                (ut-writer rows el slot) root)
+                          ^I32 lw (ut-writer rows el slot)
+                          ^I32 em (ul-font-size sizes lw root)
                           ^:mut ^I32 sort (ev-invalid)
                           ^:mut ^I32 v 0
                           ^:mut ^I32 sok 0
@@ -329,6 +369,7 @@
                           (cells-drop toks 0)
                           (css-tokenize-range toks t lfrom lto)
                           (ctx-fill ctx em root 0 0 0 0 vw vh 0)
+                          (ul-unit-ctx ctx um lw em)
                           (let [^I32 got (abs-length prog ops stack ctx t toks
                                                      0 (cells-len toks))]
                             (if (!= got (ev-invalid))
@@ -354,7 +395,7 @@
                       (cells-push lens sadd))
                     (set k (+ k 1))))
               (if (== late 1)
-                (ul-close-node t rows sizes el root vw vh toks prog ops ctx plan-pool plan-keys)))
+                (ul-close-node t rows sizes um el root vw vh toks prog ops ctx plan-pool plan-keys)))
             (set el (+ el 1)))))
     (lp-attach lens plan-pool plan-keys)
     (return n)))

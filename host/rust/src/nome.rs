@@ -43,6 +43,7 @@ use crate::nome::custom;
 use crate::nome::docurl;
 use crate::nome::dom;
 use crate::nome::usedlen;
+use crate::nome::unitfaces;
 use crate::nome::usedtext;
 use crate::nome::expand;
 use crate::nome::layers;
@@ -3323,7 +3324,10 @@ impl Document {
                             &mut self.ut_text, &mut self.ut_rows,
                             &mut self.ut_seen, byel, share, classes, buckets);
         if port::cells_len(&self.ut_sizes) < dom::node_count(&mut self.nodes) {
-            usedlen::ul_fill(&self.ut_text, &mut self.ut_rows, &mut self.nodes,
+            let (fdesc, mut fspan) = self.face_table();
+            let faces: Vec<&[u8]> = self.faces.iter().map(|f| f.sfnt.as_slice()).collect();
+            unitfaces::uf_used_fill(&faces, &fdesc, &mut fspan, &self.ut_text,
+                             &mut self.ut_rows, &mut self.nodes,
                              &mut self.ut_sizes, &mut self.ut_lens,
                              &mut port::Cells::new(), &mut port::Cells::new(),
                              &mut port::Cells::new(), &mut port::Cells::new(),

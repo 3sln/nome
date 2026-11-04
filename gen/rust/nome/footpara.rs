@@ -25,7 +25,7 @@ use crate::nome::sizing::*;
 use crate::nome::textcursor::*;
 use crate::nome::textfaces::*;
 use crate::nome::textpass::*;
-use crate::nome::usedlen::*;
+use crate::nome::unitfaces::*;
 use crate::nome::usedtext::*;
 
 pub(crate) static FP_WORDS: [i32; 15] = [110, 111, 110, 101, 98, 108, 111, 99, 107, 105, 110, 108, 105, 110, 101];
@@ -424,7 +424,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         i += 1;
     }
     let lt: &[u8] = &(mt)[..];
-    ul_fill(lt, localrows, ns, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh);
+    uf_used_fill(faces, fdesc, fspan, lt, localrows, ns, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh);
     lo_display(ns, attrs, txt, lt, localrows, imgs, 1, area, pimg, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), disp);
     i = from;
     while i < (from + want) {

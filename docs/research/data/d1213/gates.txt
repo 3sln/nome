@@ -1,0 +1,56 @@
+# first pass (pre-sparse uf-metrics), load 40-120
+unit rc=0 FAIL=0 806s
+engine rc=0 FAIL=0 623s
+limits rc=0 FAIL=0 393s
+identity rc=0 FAIL=0 462s
+driver rc=0 FAIL=0 325s
+check rc=0 FAIL=0 76s
+harnesses rc=0 FAIL=0 141s
+lengths rc=0 FAIL=0 3s
+values rc=0 FAIL=0 2s
+absolute rc=0 FAIL=0 10s
+computed rc=0 FAIL=0 10s
+metrics rc=0 FAIL=0 3s
+fontface rc=0 FAIL=0 3s
+footnote rc=0 FAIL=0 3s
+running rc=0 FAIL=0 4s
+pagebox rc=0 FAIL=0 2s
+wpt rc=0 FAIL=0 102s
+reftest rc=0 FAIL=0 59s
+acceptance-check rc=0 FAIL=0 188s
+acceptance --verify rc=0 FAIL=0 88s
+fonts rc=124 FAIL=1 915s
+fuzz-replay rc=1 FAIL=1 590s
+docs --check rc=0 FAIL=0 761s
+DONE
+fuzz-replay rc=1 FAIL=1 651s
+fonts rc=0 FAIL=0 34s
+DONE
+# final tree
+unit rc=0 FAIL=0 344s
+engine rc=0 FAIL=0 294s
+limits rc=0 FAIL=0 198s
+identity rc=0 FAIL=0 278s
+driver rc=0 FAIL=0 222s
+check rc=0 FAIL=0 87s
+harnesses rc=0 FAIL=0 123s
+lengths rc=0 FAIL=0 1s
+values rc=0 FAIL=0 2s
+absolute rc=0 FAIL=0 6s
+computed rc=0 FAIL=0 6s
+metrics rc=0 FAIL=0 1s
+fontface rc=0 FAIL=0 2s
+footnote rc=0 FAIL=0 1s
+running rc=0 FAIL=0 1s
+pagebox rc=0 FAIL=0 1s
+wpt rc=0 FAIL=0 78s
+reftest rc=0 FAIL=0 58s
+acceptance-check rc=0 FAIL=0 241s
+acceptance --verify rc=0 FAIL=0 61s
+fonts rc=0 FAIL=0 407s
+fuzz-replay rc=1 FAIL=1 446s
+docs --check rc=0 FAIL=0 393s
+DONE
+fuzz-replay rc=1 FAIL=1 505s
+DONE
+# HEAD (768b1291) baseline worktree, same hour: fuzz-replay rc=1, Render-svg-use-big csharp capped after 10s (load ~12)

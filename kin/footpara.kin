@@ -18,7 +18,7 @@
             [nome.usedtext :refer [ut-dense-len ut-slot-row ut-at ut-slot-count ut-stride us-float us-display
                                    us-break-before us-break-after us-break-inside
                                    us-orphans us-widows ut-integer ut-box-decoration-break]]
-            [nome.usedlen :refer [ul-fill]]
+            [nome.unitfaces :refer [uf-used-fill]]
             [nome.layoutfill :refer [lo-display lo-layout-facts]]
             [nome.adjoin :refer [af-set af-height-auto af-bfc]]
             [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-block-size
@@ -315,8 +315,9 @@
               (node-put ns area (nf-last) el) (set previous el))
             (set i (+ i 1))))
       (let [^Blob lt (bytes-blob mt)]
-        (ul-fill lt localrows ns sizes lens (new-cells) (new-cells) (new-cells)
-                 (new-cells) (new-cells) (new-cells) (new-cells) root vw vh)
+        (uf-used-fill faces fdesc fspan lt localrows ns sizes lens (new-cells)
+                      (new-cells) (new-cells) (new-cells) (new-cells)
+                      (new-cells) (new-cells) root vw vh)
         (lo-display ns attrs txt lt localrows imgs 1 area pimg (new-cells)
                     (new-cells) disp)
         (set i from)

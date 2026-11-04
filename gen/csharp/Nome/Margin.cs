@@ -2046,7 +2046,7 @@ public static class Margin {
         int n = nome.Port.CellsLen(inst) / MgInstStride();
         int mroot = -1;
         int i = 0;
-        Usedlen.UlFill(tb, mrows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh);
+        Unitfaces.UfUsedFill(faces, fdesc, fspan, tb, mrows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh);
         // A CLONE'S FONT SIZE AND LENGTHS ARE THE ONES IT HAD WHERE IT
         // STOOD, which its own ancestors decided (css-gcpm-3 1.2.1).
         int np = nome.Port.CellsLen(pairs) / 2;

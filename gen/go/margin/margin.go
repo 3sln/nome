@@ -41,6 +41,7 @@ import (
 	"nome/substitute"
 	"nome/tagged"
 	"nome/textpass"
+	"nome/unitfaces"
 	"nome/usedlen"
 	"nome/usedtext"
 	"nome/wm"
@@ -2166,7 +2167,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var n int32 = port.CellsLen(inst) / MgInstStride()
 	var mroot int32 = -1
 	var i int32 = 0
-	usedlen.UlFill(tb, mrows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh)
+	unitfaces.UfUsedFill(faces, fdesc, fspan, tb, mrows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh)
 	// A CLONE'S FONT SIZE AND LENGTHS ARE THE ONES IT HAD WHERE IT
 	// STOOD, which its own ancestors decided (css-gcpm-3 1.2.1).
 	var np int32 = port.CellsLen(pairs) / 2

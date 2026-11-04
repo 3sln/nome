@@ -50,9 +50,7 @@
    :expect "pass"}
   {:test "css/css-text/white-space/white-space-normal-011.html",
    :suite "css-text",
-   :expect "fail",
-   :reason
-   "nome limitation (D1212): ch resolves to css-values-4 6.1.1's 0.5em fallback rather than the advance of 0 (0.6em in the bundled monospace face), so width:16ch is 256px not 307.2px and Dolor sit amet. wraps in the test but not in the pre reference (16005 pixels). A scratch control substituting 9.6em for 16ch matches exactly."}
+   :expect "pass"}
   {:test "css/css-text/white-space/white-space-pre-011.html",
    :suite "css-text",
    :expect "pass"}

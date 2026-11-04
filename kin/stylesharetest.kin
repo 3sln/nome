@@ -369,11 +369,11 @@
     (assert-eq (sy-rep sy classes rows nodes n2) n1 "2 takes 1")
     (sy-copy rows sy classes nodes n2)
     (ul-fill (text-blob "2em") rows nodes sizes lens (new-cells) (new-cells)
-             (new-cells) (new-cells) (new-cells) (new-cells) sy 1024 51200
+             (new-cells) (new-cells) (new-cells) (new-cells) sy (new-cells) 1024 51200
              38400)
     (ul-fill (text-blob "2em") rows nodes sizes2 lens2 (new-cells)
              (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
-             (new-cells) 1024 51200 38400)
+             (new-cells) (new-cells) 1024 51200 38400)
     (assert-eq (ul-font-size sizes n1 1024) 2048 "2em of the root's 16px")
     (assert-eq (ul-font-size sizes n2 1024) 2048 "and the copy the same")
     (assert-eq (ul-font-size sizes2 n2 1024) 2048 "as computing it")

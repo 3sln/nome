@@ -1,0 +1,82 @@
+[
+ {
+  "name": "metrics-ignored",
+  "path": "kin/usedlen.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "unit metrics",
+   "-v"
+  ],
+  "exit": 124,
+  "needle": "unit metrics: ch is the advance of 0 in the monospace face",
+  "assertion_red": true,
+  "seconds": 1847,
+  "source_sha256": "e5cbad1d8c91a37930105bfdd7a9ebbab1e8bfceb53c5415293f5094ea5c9af2",
+  "tail": "    unit metrics: ch is the advance of 0 in the monospace face\n      want \"0:19664\"\n      got  \"0:16384\"\n    unit metrics: an author face's ex and ch\n      want \"1280:10240\"\n      got  \"640:10240\"\n    unit metrics: font-size in ch is the parent's\n      want \"0:2458\"\n      got  \"0:2048\"\n    unit metrics: a percentage sum keeps the font's ch\n      want \"0:28058\"\n      got  \"0:27648\"\n    unit metrics: a late branch keeps the font's ch\n      want \"4916:640\"\n      got  \"4096:640\"\n  FAIL capped after 1800s: bb engine unit metrics -v\n"
+ },
+ {
+  "name": "font-size-own-font",
+  "path": "kin/usedlen.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "unit metrics",
+   "-v"
+  ],
+  "exit": 124,
+  "needle": "unit metrics: font-size in ch is the parent's",
+  "assertion_red": true,
+  "seconds": 1868,
+  "source_sha256": "e5cbad1d8c91a37930105bfdd7a9ebbab1e8bfceb53c5415293f5094ea5c9af2",
+  "tail": "    unit metrics: font-size in ch is the parent's\n      want \"0:2458\"\n      got  \"0:2048\"\n  FAIL capped after 1800s: bb engine unit metrics -v\n"
+ },
+ {
+  "name": "late-branch-fallback",
+  "path": "kin/usedlen.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "unit metrics",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "unit metrics: a late branch keeps the font's ch",
+  "assertion_red": true,
+  "seconds": 1355,
+  "source_sha256": "e5cbad1d8c91a37930105bfdd7a9ebbab1e8bfceb53c5415293f5094ea5c9af2",
+  "tail": "    unit metrics: a late branch keeps the font's ch\n      want \"4916:640\"\n      got  \"4096:640\"\n  engine: 7 of 8 (87.5%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "zero-reads-x-height",
+  "path": "kin/unitfaces.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "unit metrics",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "unit metrics: ch is the advance of 0 in the monospace face",
+  "assertion_red": true,
+  "seconds": 502,
+  "source_sha256": "ccf093727f4505a29d2d82250b467ec5a41a0402cc40e69018d439749b485be7",
+  "tail": "    unit metrics: ch is the advance of 0 in the monospace face\n      want \"0:19664\"\n      got  \"0:17312\"\n    unit metrics: the serif face's 0 is half an em\n      want \"0:16384\"\n      got  \"0:15040\"\n    unit metrics: an author face's ex and ch\n      want \"1280:10240\"\n      got  \"1024:10240\"\n    unit metrics: font-size in ch is the parent's\n      want \"0:2458\"\n      got  \"0:2164\"\n    unit metrics: a percentage sum keeps the font's ch\n      want \"0:28058\"\n      got  \"0:27764\"\n    unit metrics: a late branch keeps the font's ch\n      want \"4916:640\"\n      got  \"4328:640\"\n  engine: 2 of 8 (25.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "font-size-parent-unmarked",
+  "path": "kin/unitfaces.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "unit metrics",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "unit metrics: font-size in ch is the parent's",
+  "assertion_red": true,
+  "seconds": 452,
+  "source_sha256": "ccf093727f4505a29d2d82250b467ec5a41a0402cc40e69018d439749b485be7",
+  "tail": "    unit metrics: font-size in ch is the parent's\n      want \"0:2458\"\n      got  \"0:2048\"\n  engine: 7 of 8 (87.5%)\nexit status 1\nError while executing task: engine\n"
+ }
+]

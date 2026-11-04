@@ -1,0 +1,133 @@
+;; D1213: `ch` and `ex` measured in the PRIMARY FONT, over the face table.
+;;
+;; css-values-4 6.1.1: `ex` is the x-height of the first available font and
+;; `ch` the advance of its `0`; half an em is what to assume only when the
+;; font has no x-height or no `0`. `nome.usedlen` evaluates every length a
+;; node declares, but it sits BELOW the face set (`nome.textfaces` reads its
+;; font sizes), so it cannot ask which face a node is drawn in. This module is
+;; the join, the way `nome.fontctx` is the join of metrics and values: it reads
+;; each node's primary face through `tf-face-of` -- the face its text is drawn
+;; in -- and hands `ul-fill` three numbers a node in that face's own units.
+;;
+;; ONLY A NODE SOMETHING MEASURES `ch` OR `ex` IN IS ASKED. Choosing a face
+;; is a walk through the family list, and a document with no such unit should
+;; not pay it: the writer of a length whose text spells `ch`/`ex` (or, for a
+;; `font-size`, the writer's parent) is asked, every other node reads zeroes
+;; or nothing, which `ul-unit-ctx` never consults. A false positive (`inch`,
+;; `flex`) only costs a lookup.
+(ns nome.unitfaces
+  (:require [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set blob-u8]]
+            [nome.dom :refer [node-at node-count nf-kind nf-parent nk-element]]
+            [nome.usedtext :refer [ut-at ut-writer us-font-size]]
+            [nome.usedlen :refer [ul-fill ul-count ul-slot ul-um-stride]]
+            [nome.textfaces :refer [tf-face-set tf-face-of]]
+            [nome.cmap :refer [glyph-for]]
+            [nome.metrics :refer [units-per-em x-height advance]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > >= == != and or]]))
+
+(defn ^I32 uf-unit-text [^Blob t ^Cells rows ^I32 i]
+  (comment "Whether the answer at row `i` spells `ch` or `ex`, any case.")
+  (let [^I32 from (cells-at rows i)
+        ^I32 to (+ from (cells-at rows (+ i 1)))
+        ^:mut ^I32 j from]
+    (while (< (+ j 1) to)
+      (let [^I32 a (blob-u8 t j)
+            ^I32 b (blob-u8 t (+ j 1))]
+        (if (and (or (== a 99) (== a 67)) (or (== b 104) (== b 72)))
+          (return 1))
+        (if (and (or (== a 101) (== a 69)) (or (== b 120) (== b 88)))
+          (return 1))
+        (set j (+ j 1))))
+    (return 0)))
+
+(defn ^I32 uf-mark [^Blob t ^Cells rows ^Cells nodes ^I32 el ^I32 slot
+                    ^:mut ^Cells marks]
+  (comment "Mark whose font slot `slot` of `el` measures in, when its text")
+  (comment "spells `ch` or `ex`: the WRITER's, since a declaration is")
+  (comment "computed where it was written (D209) -- and for `font-size`")
+  (comment "written on the node itself, its parent's (css-values-4 6.1.1).")
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0) (return 0))
+    (if (== (uf-unit-text t rows i) 0) (return 0))
+    (let [^:mut ^I32 w (ut-writer rows el slot)]
+      (if (== slot (us-font-size))
+        (do (if (!= w el) (return 0))
+            (set w (node-at nodes el (nf-parent)))))
+      (if (< w 0) (return 0))
+      (cells-push marks w)
+      (return 1))))
+
+(defn ^:pub ^I32 uf-metrics [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t
+                             ^Cells rows ^Cells nodes ^I32 from
+                             ^:mut ^Cells um]
+  (comment "`um`, `ul-um-stride` cells a node -- the primary face's em")
+  (comment "square, `sxHeight` and the advance of U+0030 -- for every node a")
+  (comment "length of the nodes from `from` on measures `ch` or `ex` in.")
+  (comment "Every other row is zeroes, and `um` stops after the last node")
+  (comment "asked: a document that never writes `ch` or `ex` gets an EMPTY")
+  (comment "arena and never builds a face set. Answers how many nodes were")
+  (comment "asked; no faces asks none.")
+  (let [^I32 n (node-count nodes)
+        ^Cells marks (new-cells)
+        ^:mut ^I32 top -1
+        ^:mut ^I32 asked 0
+        ^:mut ^I32 e from]
+    (if (== (blobs-len faces) 0)
+      (return 0))
+    (if (< e 0) (set e 0))
+    (while (< e n)
+      (do (if (== (node-at nodes e (nf-kind)) (nk-element))
+            (do (let [^:mut ^I32 k 0]
+                  (while (< k (ul-count))
+                    (do (uf-mark t rows nodes e (ul-slot k) marks)
+                        (set k (+ k 1)))))
+                (uf-mark t rows nodes e (us-font-size) marks)))
+          (set e (+ e 1))))
+    (if (== (cells-len marks) 0)
+      (return 0))
+    (let [^:mut ^I32 j 0]
+      (while (< j (cells-len marks))
+        (do (if (> (cells-at marks j) top)
+              (set top (cells-at marks j)))
+            (set j (+ j 1)))))
+    (let [^:mut ^I32 c 0]
+      (while (< c (* (+ top 1) (ul-um-stride)))
+        (do (cells-push um 0)
+            (set c (+ c 1)))))
+    (let [^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells)
+          ^Cells cover (new-cells) ^Cells ranges (new-cells)
+          ^Cells memo (new-cells)
+          ^:mut ^I32 m 0]
+      (tf-face-set faces fdesc fspan n ff fnm ftx cover ranges memo)
+      (while (< m (cells-len marks))
+        (do (let [^I32 w (cells-at marks m)
+                  ^I32 at (* w (ul-um-stride))]
+              (if (== (cells-at um at) 0)
+                (if (== (node-at nodes w (nf-kind)) (nk-element))
+                  (let [^I32 f (tf-face-of t rows nodes ff fnm ftx memo w)]
+                    (if (< f (blobs-len faces))
+                      (let [^Blob b (blobs-at faces f)
+                            ^I32 zero (glyph-for b 48)]
+                        (cells-set um at (units-per-em b))
+                        (cells-set um (+ at 1) (x-height b))
+                        (if (> zero 0)
+                          (cells-set um (+ at 2) (advance b zero)))
+                        (set asked (+ asked 1))))))))
+            (set m (+ m 1))))
+      (return asked))))
+
+(defn ^:pub ^I32 uf-used-fill [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t
+                               ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                               ^:mut ^Cells lens ^:mut ^Cells toks
+                               ^:mut ^Cells prog ^:mut ^Cells ops
+                               ^:mut ^Cells stack ^:mut ^Cells ctx
+                               ^:mut ^Cells split ^Cells share ^I32 root
+                               ^I32 vw ^I32 vh]
+  (comment "`ul-fill` with the face table's `ch` and `ex`: every host's and")
+  (comment "every synthetic document's door to the used lengths (D1213).")
+  (let [^Cells um (new-cells)]
+    (uf-metrics faces fdesc fspan t rows nodes (cells-len sizes) um)
+    (return (ul-fill t rows nodes sizes lens toks prog ops stack ctx split
+                     share um root vw vh))))

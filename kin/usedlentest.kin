@@ -37,12 +37,13 @@
                                   ul-column-gap ul-column-width
                                   ul-text-decoration-thickness
                                   ul-shape-margin ul-bg-size-half
-                                  ul-bg-position-of ul-radius-half]]
+                                  ul-bg-position-of ul-radius-half
+                                  ul-unit-ctx]]
             [nome.sizing :refer [sz-auto sz-no-max]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr lg-block-start
                              lg-inline-start lg-inline-end]]
             [nome.cssvalues :refer [ev-number ev-percent ev-length
-                                    ev-invalid]]
+                                    ev-invalid ctx-fill cx-ex cx-ch]]
             [nome.linebox :refer [lb-baseline lb-super lb-middle lb-length
                                   lb-script-shift]]
             [nome.background :refer [bg-auto bg-length bg-percent bg-cover
@@ -127,8 +128,8 @@
   (return (ul-fill
            (text-blob "auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")
            rows nodes sizes lens (new-cells) (new-cells) (new-cells)
-           (new-cells) (new-cells) (new-cells) (new-cells) 1024 51200
-           38400)))
+           (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 1024
+           51200 38400)))
 
 (defn ^I32 edge [^Cells rows ^Cells lens ^I32 el ^I32 base ^I32 term]
   (return (ul-edge
@@ -185,8 +186,8 @@
   (return (ul-fill
            (text-blob "medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")
            rows nodes sizes lens (new-cells) (new-cells) (new-cells)
-           (new-cells) (new-cells) (new-cells) (new-cells) 1024 51200
-           38400)))
+           (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 1024
+           51200 38400)))
 
 (defn ^I32 lh [^Cells rows ^Cells lens ^Cells sizes ^I32 el]
   (return (ul-used-line-height
@@ -425,8 +426,8 @@
   (return (ul-fill
            (text-blob "10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)")
            rows nodes sizes lens (new-cells) (new-cells) (new-cells)
-           (new-cells) (new-cells) (new-cells) (new-cells) 1024 51200
-           38400)))
+           (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 1024
+           51200 38400)))
 
 (defn ^I32 rem [^Cells rows ^Cells lens ^I32 el ^I32 k ^I32 what]
   (comment "`what`: 0 ul-size, 1 ul-length, 2 ul-pct-add.")
@@ -680,3 +681,28 @@
                                out)
                (rd-length) "and so is no node")
     (assert-eq (cells-at out 0) 0 "nought")))
+
+(deftest test-ex-and-ch-are-the-primary-fonts
+  (comment "D1213, css-values-4 6.1.1: node 1's face is 2048 units with an")
+  (comment "x-height of 940 and a `0` of 1229; node 0 has no x-height and no")
+  (comment "`0`, node 2 no row at all. At 32px (2048 LU) the metrics are the")
+  (comment "font units; with none, ctx-fill's half an em stays.")
+  (let [^Cells um (new-cells)
+        ^Cells ctx (new-cells)]
+    (cells-push um 2048) (cells-push um 0) (cells-push um 0)
+    (cells-push um 2048) (cells-push um 940) (cells-push um 1229)
+    (ctx-fill ctx 2048 1024 0 0 0 0 51200 38400 0)
+    (ul-unit-ctx ctx um 1 2048)
+    (assert-eq (cells-at ctx (cx-ex)) 940 "ex is the x-height")
+    (assert-eq (cells-at ctx (cx-ch)) 1229 "ch is the advance of 0")
+    (ctx-fill ctx 1024 1024 0 0 0 0 51200 38400 0)
+    (ul-unit-ctx ctx um 1 1024)
+    (assert-eq (cells-at ctx (cx-ch)) 615 "scaled to the size, rounded")
+    (ctx-fill ctx 2048 1024 0 0 0 0 51200 38400 0)
+    (ul-unit-ctx ctx um 0 2048)
+    (assert-eq (cells-at ctx (cx-ex)) 1024 "no x-height is half an em")
+    (assert-eq (cells-at ctx (cx-ch)) 1024 "no 0 is half an em")
+    (ul-unit-ctx ctx um 2 2048)
+    (assert-eq (cells-at ctx (cx-ch)) 1024 "no row is the fallback")
+    (ul-unit-ctx ctx um -1 2048)
+    (assert-eq (cells-at ctx (cx-ex)) 1024 "nor is no node")))

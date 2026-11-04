@@ -176,7 +176,43 @@ public static class Usedlen {
         }
         return nome.Port.CellsAt(sizes, el);
     }
-    internal static int UlSizeGet(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el) {
+    public static int UlUmStride() {
+        return 3;
+    }
+    internal static int UlUmScaled(nome.Port.Cells um, int el, int field, int size) {
+        // Metric `field` of node `el`'s primary font at `size`, in
+        // LayoutUnits; 0 when there is none to scale.
+        if (el < 0) {
+            return 0;
+        }
+        int at = el * UlUmStride();
+        if ((at + 2) >= nome.Port.CellsLen(um)) {
+            return 0;
+        }
+        int upem = nome.Port.CellsAt(um, at);
+        int v = nome.Port.CellsAt(um, at + field);
+        if (upem <= 0) {
+            return 0;
+        }
+        if (v <= 0) {
+            return 0;
+        }
+        return Cssvalues.MulDiv(v, size, upem);
+    }
+    public static int UlUnitCtx(nome.Port.Cells ctx, nome.Port.Cells um, int el, int size) {
+        // Overwrite a filled context's `ex` and `ch` with node `el`'s font
+        // at `size`, keeping `ctx-fill`'s half an em where it has neither.
+        int ex = UlUmScaled(um, el, 1, size);
+        int ch = UlUmScaled(um, el, 2, size);
+        if (ex > 0) {
+            nome.Port.CellsSet(ctx, Cssvalues.CxEx(), ex);
+        }
+        if (ch > 0) {
+            nome.Port.CellsSet(ctx, Cssvalues.CxCh(), ch);
+        }
+        return 0;
+    }
+    internal static int UlSizeGet(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells um, int root, int vw, int vh, int el) {
         // THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each
         // host walked by recursion with a memo and now this does, over the
         // table: a declaration is computed WHERE IT WAS WRITTEN, so an
@@ -205,12 +241,12 @@ public static class Usedlen {
         }
         int w = Usedtext.UtWriter(rows, el, Usedtext.UsFontSize());
         if (w != el) {
-            int inherited = UlSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, w);
+            int inherited = UlSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, w);
             nome.Port.CellsSet(sizes, el, inherited);
             return inherited;
         }
         int parent = Dom.NodeAt(nodes, el, Dom.NfParent());
-        int @base = UlSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, parent);
+        int @base = UlSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, parent);
         int i = Usedtext.UtAt(rows, el, Usedtext.UsFontSize());
         int size = @base;
         if (i >= 0) {
@@ -224,6 +260,9 @@ public static class Usedlen {
                 size = px;
             } else {
                 Cssvalues.CtxFill(ctx, @base, root, 0, 0, 0, 0, vw, vh, 0);
+                // A font-relative unit in `font-size` is the PARENT's
+                // font (css-values-4 6.1.1).
+                UlUnitCtx(ctx, um, parent, @base);
                 nome.Port.CellsSet(ctx, Cssvalues.CxBasis(), @base);
                 nome.Port.CellsSet(ctx, Cssvalues.CxBasisOk(), 1);
                 int got = Cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, n);
@@ -250,7 +289,7 @@ public static class Usedlen {
         }
         return 0;
     }
-    internal static int UlCloseNode(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells ctx, nome.Port.Cells pool, nome.Port.Cells keys) {
+    internal static int UlCloseNode(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells um, int el, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells ctx, nome.Port.Cells pool, nome.Port.Cells keys) {
         int k = 0;
         while (k < UlCount()) {
             int slot = UlSlot(k);
@@ -259,10 +298,12 @@ public static class Usedlen {
                 int from = UlFrom(t, rows, at);
                 int to = UlTo(t, rows, at);
                 if (UlHasPctAt(t, from, to) == 1) {
-                    int em = UlFontSize(sizes, Usedtext.UtWriter(rows, el, slot), root);
+                    int cw = Usedtext.UtWriter(rows, el, slot);
+                    int em = UlFontSize(sizes, cw, root);
                     nome.Port.CellsDrop(toks, 0);
                     Csstokens.CssTokenizeRange(toks, t, from, to);
                     Cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+                    UlUnitCtx(ctx, um, cw, em);
                     nome.Port.CellsDrop(prog, 0);
                     nome.Port.CellsDrop(ops, 0);
                     int nt = nome.Port.CellsLen(toks);
@@ -275,7 +316,7 @@ public static class Usedlen {
         }
         return 0;
     }
-    public static int UlFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, int root, int vw, int vh) {
+    public static int UlFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, nome.Port.Cells um, int root, int vw, int vh) {
         // Extend `sizes` and `lens` to every node the table has rows for.
         // The four scratch arenas and `ctx` are the host's, handed in once;
         // nothing in them is read after this returns.
@@ -287,6 +328,9 @@ public static class Usedlen {
         // kind (`ul-size-get` reads it) and every ancestor's own class --
         // so the copy is the answer the evaluation would give. An empty
         // `share` shares nothing: every node is evaluated.
+        // 
+        // `um` is `nome.unitfaces`' per-node font metrics for `ex` and
+        // `ch` (D1213); an empty one is the 0.5em fallback for every node.
         int n = Usedtext.UtNodeCount(rows);
         int first = nome.Port.CellsLen(sizes);
         nome.Port.Cells planPool = nome.Port.NewCells();
@@ -306,7 +350,7 @@ public static class Usedlen {
                     nome.Port.CellsSet(sizes, e, known);
                 }
             }
-            UlSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, e);
+            UlSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, e);
             e += 1;
         }
         int el = nome.Port.CellsLen(lens) / (UlCount() * UlStride());
@@ -329,7 +373,8 @@ public static class Usedlen {
             while (k < UlCount()) {
                 int slot = UlSlot(k);
                 int i = Usedtext.UtAt(rows, el, slot);
-                int em = UlFontSize(sizes, Usedtext.UtWriter(rows, el, slot), root);
+                int lw = Usedtext.UtWriter(rows, el, slot);
+                int em = UlFontSize(sizes, lw, root);
                 int sort = Cssvalues.EvInvalid();
                 int v = 0;
                 int sok = 0;
@@ -341,6 +386,7 @@ public static class Usedlen {
                     nome.Port.CellsDrop(toks, 0);
                     Csstokens.CssTokenizeRange(toks, t, lfrom, lto);
                     Cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+                    UlUnitCtx(ctx, um, lw, em);
                     int got = Cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.CellsLen(toks));
                     if (got != Cssvalues.EvInvalid()) {
                         sort = got;
@@ -370,7 +416,7 @@ public static class Usedlen {
                 k += 1;
             }
             if (late == 1) {
-                UlCloseNode(t, rows, sizes, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys);
+                UlCloseNode(t, rows, sizes, um, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys);
             }
             el += 1;
         }

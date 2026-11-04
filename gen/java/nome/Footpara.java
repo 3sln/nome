@@ -401,7 +401,7 @@ public final class Footpara {
             i += 1;
         }
         byte[] lt = nome.Port.bytesBlob(mt);
-        Usedlen.ulFill(lt, localrows, ns, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh);
+        Unitfaces.ufUsedFill(faces, fdesc, fspan, lt, localrows, ns, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh);
         Layoutfill.loDisplay(ns, attrs, txt, lt, localrows, imgs, 1, area, pimg, nome.Port.newCells(), nome.Port.newCells(), disp);
         i = from;
         while (i < (from + want)) {

@@ -401,7 +401,7 @@ public static class Footpara {
             i += 1;
         }
         byte[] lt = nome.Port.BytesBlob(mt);
-        Usedlen.UlFill(lt, localrows, ns, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh);
+        Unitfaces.UfUsedFill(faces, fdesc, fspan, lt, localrows, ns, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh);
         Layoutfill.LoDisplay(ns, attrs, txt, lt, localrows, imgs, 1, area, pimg, nome.Port.NewCells(), nome.Port.NewCells(), disp);
         i = from;
         while (i < (from + want)) {

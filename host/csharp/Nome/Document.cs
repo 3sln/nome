@@ -1423,7 +1423,10 @@ public sealed class Document {
             cw[3], cw[4], utb, utRows, utSeen, utShare[0], utShare[1],
             utShare[2], utShare[3]);
         utText = nome.Port.BytesBlob(utb);
-        nome.Usedlen.UlFill(utText, utRows, Nodes, utSizes, utLens,
+        var ufspan = nome.Port.NewCells();
+        byte[] ufdesc = FaceTable(ufspan);
+        nome.Unitfaces.UfUsedFill(FaceBlobs(), ufdesc, ufspan, utText, utRows,
+            Nodes, utSizes, utLens,
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
             utShare[1], Cfg.RootFontSize,

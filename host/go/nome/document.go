@@ -32,6 +32,7 @@ import (
 	"nome/substitute"
 	"nome/usedlen"
 	"nome/usedtext"
+	"nome/unitfaces"
 	// UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
 	"nome/layoutfill"
 	"nome/media"
@@ -1955,10 +1956,11 @@ func (d *Document) used() ([]byte, *port.Cells) {
 	substitute.SuFill(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext, d.cdt,
 		d.cw[3], d.cw[4], d.utb, d.utRows, d.utSeen, sy[0], sy[1], sy[2], sy[3])
 	if port.CellsLen(d.utSizes) < dom.NodeCount(d.Nodes) {
-		usedlen.UlFill(d.utb.V, d.utRows, d.Nodes, d.utSizes, d.utLens,
+		faces, fdesc, fspan := d.faceTable()
+		unitfaces.UfUsedFill(faces, fdesc, fspan, d.utb.V, d.utRows, d.Nodes,
+			d.utSizes, d.utLens, port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), sy[1], d.cfg.RootFontSize,
-			d.cfg.ViewportWidth, d.cfg.ViewportHeight)
+			sy[1], d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight)
 	}
 	return d.utb.V, d.utRows
 }

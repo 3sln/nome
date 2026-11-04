@@ -1783,7 +1783,10 @@ public final class Document {
             cw[3], cw[4], utb, utRows, utSeen, utShare[0], utShare[1],
             utShare[2], utShare[3]);
         utText = nome.Port.bytesBlob(utb);
-        nome.Usedlen.ulFill(utText, utRows, nodes, utSizes, utLens,
+        nome.Port.Cells fspan = nome.Port.newCells();
+        byte[] fdesc = faceTable(fspan);
+        nome.Unitfaces.ufUsedFill(faceBlobs(), fdesc, fspan, utText, utRows,
+            nodes, utSizes, utLens,
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             utShare[1], cfg.rootFontSize,

@@ -73,7 +73,8 @@
                                    us-display us-text-align us-vertical-align
                                    us-position us-float us-string-set]]
             [nome.substitute :refer [su-initial-text]]
-            [nome.usedlen :refer [ul-fill ul-count ul-stride]]
+            [nome.usedlen :refer [ul-count ul-stride]]
+            [nome.unitfaces :refer [uf-used-fill]]
             [nome.layoutfill :refer [lo-display lo-layout-facts lo-running]]
             [nome.textpass :refer [tp-text-pass]]
             [nome.intrinsic :refer [in-fill]]
@@ -1739,8 +1740,9 @@
         ^I32 n (quot (cells-len inst) (mg-inst-stride))
         ^:mut ^I32 mroot -1
         ^:mut ^I32 i 0]
-    (ul-fill tb mrows nodes sizes lens (new-cells) (new-cells) (new-cells)
-             (new-cells) (new-cells) (new-cells) (new-cells) root vw vh)
+    (uf-used-fill faces fdesc fspan tb mrows nodes sizes lens (new-cells)
+                  (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+                  (new-cells) root vw vh)
     (comment "A CLONE'S FONT SIZE AND LENGTHS ARE THE ONES IT HAD WHERE IT")
     (comment "STOOD, which its own ancestors decided (css-gcpm-3 1.2.1).")
     (let [^I32 np (quot (cells-len pairs) 2)

@@ -188,7 +188,43 @@ pub fn ul_font_size(sizes: &mut crate::port::Cells, el: i32, root: i32) -> i32 {
     }
     return crate::port::cells_at(sizes, el);
 }
-pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32) -> i32 {
+pub fn ul_um_stride() -> i32 {
+    return 3;
+}
+pub(crate) fn ul_um_scaled(um: &mut crate::port::Cells, el: i32, field: i32, size: i32) -> i32 {
+    // Metric `field` of node `el`'s primary font at `size`, in
+    // LayoutUnits; 0 when there is none to scale.
+    if el < 0 {
+        return 0;
+    }
+    let at: i32 = el * ul_um_stride();
+    if (at + 2) >= crate::port::cells_len(um) {
+        return 0;
+    }
+    let upem: i32 = crate::port::cells_at(um, at);
+    let v: i32 = crate::port::cells_at(um, at + field);
+    if upem <= 0 {
+        return 0;
+    }
+    if v <= 0 {
+        return 0;
+    }
+    return mul_div(v, size, upem);
+}
+pub fn ul_unit_ctx(mut ctx: &mut crate::port::Cells, um: &mut crate::port::Cells, el: i32, size: i32) -> i32 {
+    // Overwrite a filled context's `ex` and `ch` with node `el`'s font
+    // at `size`, keeping `ctx-fill`'s half an em where it has neither.
+    let ex: i32 = ul_um_scaled(um, el, 1, size);
+    let ch: i32 = ul_um_scaled(um, el, 2, size);
+    if ex > 0 {
+        crate::port::cells_set(ctx, cx_ex(), ex);
+    }
+    if ch > 0 {
+        crate::port::cells_set(ctx, cx_ch(), ch);
+    }
+    return 0;
+}
+pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, um: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32) -> i32 {
     // THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each
     // host walked by recursion with a memo and now this does, over the
     // table: a declaration is computed WHERE IT WAS WRITTEN, so an
@@ -217,12 +253,12 @@ pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut c
     }
     let w: i32 = ut_writer(rows, el, us_font_size());
     if w != el {
-        let inherited: i32 = ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, w);
+        let inherited: i32 = ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, w);
         crate::port::cells_set(sizes, el, inherited);
         return inherited;
     }
     let parent: i32 = node_at(nodes, el, nf_parent());
-    let base: i32 = ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, parent);
+    let base: i32 = ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, parent);
     let i: i32 = ut_at(rows, el, us_font_size());
     let mut size: i32 = base;
     if i >= 0 {
@@ -236,6 +272,9 @@ pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut c
             size = px;
         } else {
             ctx_fill(ctx, base, root, 0, 0, 0, 0, vw, vh, 0);
+            // A font-relative unit in `font-size` is the PARENT's
+            // font (css-values-4 6.1.1).
+            ul_unit_ctx(ctx, um, parent, base);
             crate::port::cells_set(ctx, cx_basis(), base);
             crate::port::cells_set(ctx, cx_basis_ok(), 1);
             let got: i32 = abs_length(prog, ops, stack, ctx, t, toks, 0, n);
@@ -262,7 +301,7 @@ pub(crate) fn ul_has_pct_at(t: &[u8], from: i32, to: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn ul_close_node(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, el: i32, root: i32, vw: i32, vh: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut pool: &mut crate::port::Cells, mut keys: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ul_close_node(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, um: &mut crate::port::Cells, el: i32, root: i32, vw: i32, vh: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut pool: &mut crate::port::Cells, mut keys: &mut crate::port::Cells) -> i32 {
     let mut k: i32 = 0;
     while k < ul_count() {
         let slot: i32 = ul_slot(k);
@@ -271,10 +310,12 @@ pub(crate) fn ul_close_node(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut
             let from: i32 = ul_from(t, rows, at);
             let to: i32 = ul_to(t, rows, at);
             if ul_has_pct_at(t, from, to) == 1 {
-                let em: i32 = ul_font_size(sizes, ut_writer(rows, el, slot), root);
+                let cw: i32 = ut_writer(rows, el, slot);
+                let em: i32 = ul_font_size(sizes, cw, root);
                 crate::port::cells_drop(toks, 0);
                 css_tokenize_range(toks, t, from, to);
                 ctx_fill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+                ul_unit_ctx(ctx, um, cw, em);
                 crate::port::cells_drop(prog, 0);
                 crate::port::cells_drop(ops, 0);
                 let nt: i32 = crate::port::cells_len(toks);
@@ -287,7 +328,7 @@ pub(crate) fn ul_close_node(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut
     }
     return 0;
 }
-pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
+pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
     // Extend `sizes` and `lens` to every node the table has rows for.
     // The four scratch arenas and `ctx` are the host's, handed in once;
     // nothing in them is read after this returns.
@@ -299,6 +340,9 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     // kind (`ul-size-get` reads it) and every ancestor's own class --
     // so the copy is the answer the evaluation would give. An empty
     // `share` shares nothing: every node is evaluated.
+    // 
+    // `um` is `nome.unitfaces`' per-node font metrics for `ex` and
+    // `ch` (D1213); an empty one is the 0.5em fallback for every node.
     let n: i32 = ut_node_count(rows);
     let first: i32 = crate::port::cells_len(sizes);
     let plan_pool: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -318,7 +362,7 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
                 crate::port::cells_set(sizes, e, known);
             }
         }
-        ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, e);
+        ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, e);
         e += 1;
     }
     let mut el: i32 = crate::port::cells_len(lens) / (ul_count() * ul_stride());
@@ -341,7 +385,8 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
         while k < ul_count() {
             let slot: i32 = ul_slot(k);
             let i: i32 = ut_at(rows, el, slot);
-            let em: i32 = ul_font_size(sizes, ut_writer(rows, el, slot), root);
+            let lw: i32 = ut_writer(rows, el, slot);
+            let em: i32 = ul_font_size(sizes, lw, root);
             let mut sort: i32 = ev_invalid();
             let mut v: i32 = 0;
             let mut sok: i32 = 0;
@@ -353,6 +398,7 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
                 crate::port::cells_drop(toks, 0);
                 css_tokenize_range(toks, t, lfrom, lto);
                 ctx_fill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+                ul_unit_ctx(ctx, um, lw, em);
                 let got: i32 = abs_length(prog, ops, stack, ctx, t, toks, 0, crate::port::cells_len(toks));
                 if got != ev_invalid() {
                     sort = got;
@@ -382,7 +428,7 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
             k += 1;
         }
         if late == 1 {
-            ul_close_node(t, rows, sizes, el, root, vw, vh, toks, prog, ops, ctx, plan_pool, plan_keys);
+            ul_close_node(t, rows, sizes, um, el, root, vw, vh, toks, prog, ops, ctx, plan_pool, plan_keys);
         }
         el += 1;
     }

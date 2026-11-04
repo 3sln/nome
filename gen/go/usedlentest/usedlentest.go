@@ -107,7 +107,7 @@ func box(rows *port.Cells, node int32) int32 {
 }
 
 func boxfill(rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells) int32 {
-	return usedlen.UlFill(port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
+	return usedlen.UlFill(port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
 }
 
 func edge(rows *port.Cells, lens *port.Cells, el int32, base int32, term int32) int32 {
@@ -173,7 +173,7 @@ func build(rows *port.Cells, nodes *port.Cells) int32 {
 }
 
 func fill(rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells) int32 {
-	return usedlen.UlFill(port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
+	return usedlen.UlFill(port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
 }
 
 func lh(rows *port.Cells, lens *port.Cells, sizes *port.Cells, el int32) int32 {
@@ -375,7 +375,7 @@ func remaining(rows *port.Cells) int32 {
 }
 
 func remainingfill(rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells) int32 {
-	return usedlen.UlFill(port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
+	return usedlen.UlFill(port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
 }
 
 func rem(rows *port.Cells, lens *port.Cells, el int32, k int32, what int32) int32 {
@@ -552,4 +552,34 @@ func TestRadiusHalf(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 0), 0, "nought")
 	port.AssertEq(t, usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, -1, usedtext.UsBorderTopLeftRadius(), 0, out), radius.RdLength(), "and so is no node")
 	port.AssertEq(t, port.CellsAt(out, 0), 0, "nought")
+}
+
+func TestExAndChAreThePrimaryFonts(t *testing.T) {
+	// D1213, css-values-4 6.1.1: node 1's face is 2048 units with an
+	// x-height of 940 and a `0` of 1229; node 0 has no x-height and no
+	// `0`, node 2 no row at all. At 32px (2048 LU) the metrics are the
+	// font units; with none, ctx-fill's half an em stays.
+	var um *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	port.CellsPush(um, 2048)
+	port.CellsPush(um, 0)
+	port.CellsPush(um, 0)
+	port.CellsPush(um, 2048)
+	port.CellsPush(um, 940)
+	port.CellsPush(um, 1229)
+	cssvalues.CtxFill(ctx, 2048, 1024, 0, 0, 0, 0, 51200, 38400, 0)
+	usedlen.UlUnitCtx(ctx, um, 1, 2048)
+	port.AssertEq(t, port.CellsAt(ctx, cssvalues.CxEx()), 940, "ex is the x-height")
+	port.AssertEq(t, port.CellsAt(ctx, cssvalues.CxCh()), 1229, "ch is the advance of 0")
+	cssvalues.CtxFill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0)
+	usedlen.UlUnitCtx(ctx, um, 1, 1024)
+	port.AssertEq(t, port.CellsAt(ctx, cssvalues.CxCh()), 615, "scaled to the size, rounded")
+	cssvalues.CtxFill(ctx, 2048, 1024, 0, 0, 0, 0, 51200, 38400, 0)
+	usedlen.UlUnitCtx(ctx, um, 0, 2048)
+	port.AssertEq(t, port.CellsAt(ctx, cssvalues.CxEx()), 1024, "no x-height is half an em")
+	port.AssertEq(t, port.CellsAt(ctx, cssvalues.CxCh()), 1024, "no 0 is half an em")
+	usedlen.UlUnitCtx(ctx, um, 2, 2048)
+	port.AssertEq(t, port.CellsAt(ctx, cssvalues.CxCh()), 1024, "no row is the fallback")
+	usedlen.UlUnitCtx(ctx, um, -1, 2048)
+	port.AssertEq(t, port.CellsAt(ctx, cssvalues.CxEx()), 1024, "nor is no node")
 }
