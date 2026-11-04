@@ -15,6 +15,7 @@ Repo: /Users/raystubbs/Projects/@3sln/nome. Kin sources `kin/*.kin` emit to `gen
 - One gate at a time, in the foreground, never backgrounded.
 - Never write wait loops like `until ! pgrep -f NAME`: the loop's own command line contains NAME, so it matches itself and never exits (D1218 cleanup found ~30 such loops, some 20 days old). Wait on a PID (`while kill -0 $pid`) or a sentinel file, and kill any watcher you started before you finish.
 - Any `kin/*.kin` change reaches all gates. Usual set: engine, unit, limits, identity, driver, check, harnesses, plus the module gates the change touches (values, ua, cascade, computed, linebox, positioned, tables, drift, embedders, bidi, shape, script, floats, exclusion, pagecol, multicol, fragmentainer …; see bb.edn). `drift` passes only once the change is committed.
+- The machine is always loaded and load will not drop: never wait for it. A failure that is only a timeout cap firing gets one rerun with a larger cap (`cap 1800`, or the gate's per-case timeout); note it in the D row.
 - Known flake: a failure whose "got" text is the timeout wrapper's shell code (`kill -0 "$job"`) — rerun once.
 - Verbose engine: `kin/scripts/cap 900 bb engine "" -v`.
 - Gates use a bounded nome-owned Go cache (`.cache/go-build`, D1080); don't work around it. Stop and report if `df -h` shows < 10 GB free.
