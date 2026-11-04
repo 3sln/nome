@@ -27,3 +27,6 @@ fuzz-replay rc=1 FAIL=1 501s
 docs --check rc=0 FAIL=0 466s
 DONE
 # fuzz-replay: Render-svg-use-big csharp hit the 10s per-case cap (load 11-18); D1213's HEAD-worktree baseline fails the same case the same way (d1213/gates.txt)
+fuzz-replay (committed 16a050e3, load 3) rc=0 FAIL=0: 86 fixtures; 344 host runs; peak RSS 601243648
+repeat (cap 1800, committed 16a050e3) rc=0 FAIL=0 1641s: 183 cases per host, every arm agrees
+drift (postcommit 520046fb, 16a050e3) rc=0
