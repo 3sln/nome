@@ -186,7 +186,10 @@ func main() {
         check("carried size: content that fits does not end the box",pages(`<div style="height:400px"><p>x</p></div><div style="height:50px"></div>`),"3")
         check("carried size: the next page holds only what is left",blue(`<div style="height:300px"></div><div class=b style="height:50px"></div>`,1),"0,6400,25600,3200")
         check("carried size: a minimum height carries the same way",pages(`<div style="min-height:400px"><p>x</p></div><div style="height:50px"></div>`),"3")
-        check("carried size: a block a fresh page would hold still moves whole",blue(`<div style="height:150px"></div><div class=b style="height:100px"></div>`,1),"0,0,25600,6400")
+        // D1216: css-break-3 4.1's class C break points and 5.3 -- a box a
+        // fresh page would hold also fills the rest of this one (it moved
+        // whole until D1216); the 50px left of its 100px follow on page two.
+        check("carried size: a block a fresh page would hold fills this page first",blue(`<div style="height:150px"></div><div class=b style="height:100px"></div>`,1),"0,0,25600,3200")
         check("carried size: the end border comes after the remainder",blue(`<div style="height:400px;border:10px solid red"></div><div class=b style="height:50px"></div>`,2),"0,1280,25600,3200")
         check("carried size: overflow hidden with a height stays monolithic",pages(`<div style="height:400px;overflow:hidden"></div><div style="height:50px"></div>`),"2")
         check("carried size: a column keeps its old placement",blue(`<div style="columns:2;column-gap:0;column-fill:auto;height:200px"><div style="height:300px"></div><div class=b style="height:50px"></div></div>`,0),"12800,0,12800,3200")
@@ -227,6 +230,32 @@ func main() {
         check("consumed size: a forced break inside fills the page",blue(forced,0),"0,0,25600,12800")
         check("consumed size: and the rest of the size follows it",blue(forced,1)+" "+pages(forced),"0,0,25600,12800 3")
         check("consumed size: the end border comes after the whole remainder",blue(`<div class=b style="height:400px;border-bottom:10px solid red"><div style="height:300px"></div></div>`,2),"0,0,25600,640")
+    }
+
+    // D1216: css-break-3 4.1/5.3 -- a box a fresh page would hold breaks at
+    // its class C point like any other: it fills the rest of this page and
+    // its rest heads the next (pages 200px = 12800 LU; fills x,y,w,h).
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body) }
+        fills:=func(body string, page int32, colour int32) string {
+            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(body string, page int32) string { return fills(body,page,-16776961) }
+        red:=func(body string, page int32) string { return fills(body,page,-65536) }
+        fresh:=`<div style="height:150px"></div><div class=b style="height:100px"></div><div class=r style="height:20px"></div>`
+        check("fresh page: a box a fresh page would hold fills the rest of this one",blue(fresh,0),"0,9600,25600,3200")
+        check("fresh page: and its rest heads the next, with what follows after it",blue(fresh,1)+" "+red(fresh,1),"0,0,25600,3200 0,3200,25600,1280")
+        check("fresh page: break-inside avoid still moves it whole",blue(`<div style="height:150px"></div><div class=b style="height:100px;break-inside:avoid"></div>`,1),"0,0,25600,6400")
+        check("fresh page: overflow hidden with a height stays monolithic",blue(`<div style="height:150px"></div><div class=b style="height:100px;overflow:hidden"></div>`,1),"0,0,25600,6400")
+        check("fresh page: a box with no room left moves whole",blue(`<div style="height:200px"></div><div class=b style="height:100px"></div>`,1),"0,0,25600,6400")
     }
 
     // C4 crashers (native and review) must complete or return a named resource refusal.
@@ -1096,7 +1125,10 @@ func main() {
 	check("the projection loop settles", fmt.Sprint(p1.Settled()), "true")
 	check("and it takes two rounds to see it", fmt.Sprint(p1.Rounds()), "2")
 	check("and every box has a page", fmt.Sprint(p1.PageOf(0) >= 0), "true")
-	check("and the document is one page", fmt.Sprint(p1.Pages()), "1")
+	// D1216: the 100px `p` starts below its 16px UA margin on a 100px page,
+	// so css-break-3 5.3 fills page one with 84px of it and carries 16px to
+	// a second page (Chrome does the same); before D1216 it overflowed whole.
+	check("and the document is two pages", fmt.Sprint(p1.Pages()), "2")
 	// AND A DOCUMENT TALLER THAN ITS PAGE TAKES MORE OF THEM, which is the row
 	// that says the medium is read at all.
 	//
@@ -1920,9 +1952,12 @@ func main() {
 
 	{
 		s,_:=overflowProbe(`#box{height:auto;overflow:hidden}`,`<div id=box><div style="width:160px;height:80px;background:red"></div><div style="width:160px;height:80px;background:red"></div></div>`,6400)
-		check("HTML overflow: slice clips page one and resumed page",fmt.Sprint(s),"[0:[rect:128,128,7040,5440] 1:[rect:128,0,7040,5440]]")
+		// D1216: the second 80px child (a definite size) now breaks at the
+		// page's end (css-break-3 5.3) instead of moving whole, so page one
+		// clips two children to the box's 98px there and page two the rest.
+		check("HTML overflow: slice clips page one and resumed page",fmt.Sprint(s),"[0:[rect:128,128,7040,6272] 0:[rect:128,128,7040,6272] 1:[rect:128,0,7040,4608]]")
 		s,_=overflowProbe(`#box{height:auto;overflow:hidden;box-decoration-break:clone}`,`<div id=box><div style="width:160px;height:80px;background:red"></div><div style="width:160px;height:80px;background:red"></div></div>`,6400)
-		check("HTML overflow: clone repeats padding clip on both pages",fmt.Sprint(s),"[0:[rect:128,128,7040,5760] 1:[rect:128,128,7040,5760]]")
+		check("HTML overflow: clone repeats padding clip on both pages",fmt.Sprint(s),"[0:[rect:128,128,7040,6144] 0:[rect:128,128,7040,6144] 1:[rect:128,128,7040,5376]]")
 		s,_=overflowProbe(`body{overflow:hidden}`,`<div style="width:160px;height:40px;background:red"></div>`,19200)
 		check("HTML overflow: body overflow propagates to page viewport",fmt.Sprint(s),"[0:[]]")
 		s,_=overflowProbe(`span{overflow:hidden}`,`<p style="margin:0"><span><span style="display:inline-block;width:160px;height:40px;background:red"></span></span></p>`,19200)
@@ -1934,7 +1969,7 @@ func main() {
 		s,_:=overflowProbe(`#box{overflow:hidden}`,overChild+`<div style="width:160px;height:20px;background:red"></div>`,19200)
 		check("HTML overflow: sibling has no inherited clip",fmt.Sprint(s),"[0:[rect:128,128,7040,1920] 0:[]]")
 		s,_=overflowProbe(`#box{height:auto;overflow:hidden;border-radius:12px}`,`<div id=box><div style="width:160px;height:80px;background:red"></div><div style="width:160px;height:80px;background:red"></div></div>`,6400)
-		check("HTML overflow: rounded slice uses one joined outline across pages",fmt.Sprint(s),"[0:[rect:128,128,7040,5440 round:128,128,7040,10880] 1:[rect:128,0,7040,5440 round:128,-5440,7040,10880]]")
+		check("HTML overflow: rounded slice uses one joined outline across pages",fmt.Sprint(s),"[0:[rect:128,128,7040,6272 round:128,128,7040,10880] 0:[rect:128,128,7040,6272 round:128,128,7040,10880] 1:[rect:128,0,7040,4608 round:128,-6272,7040,10880]]")
 	}
 	for _,tc:=range []struct{name,css,text string;n int}{
 		{"ellipsis","overflow:hidden;text-overflow:ellipsis","AAAA",3},
@@ -2164,7 +2199,9 @@ func main() {
 	check("production footnote area: background covers its own border box",areaEdges["area"],"0:0,4480,12800,1920")
 	check("production footnote area: decoration precedes the note content",areaEdges["paint-order"],"area note")
 	check("production footnote area: separator paints through the ordinary border path",fmt.Sprint(areaEdges["separator-count"]!="0"),"true")
-	check("production footnote area: all area edges reserve main-flow room once",areaEdges["tail"],"1:0,0,12800,1280")
+	// D1216: the 20px tail now fills the 3px left above the area (css-break-3
+	// 5.3) and carries its 17px to page two, instead of moving whole.
+	check("production footnote area: all area edges reserve main-flow room once",areaEdges["tail"],"0:0,3840,12800,192 1:0,0,12800,1088")
 	areaLong := footGeometry(`@page{@footnote{max-height:20px}}.note{height:auto;orphans:1;widows:1}`,`<p>a<span class=note>a<br>b<br>c<br>d<br>e<br>f<br>g<br>h<br>i<br>j<br>k<br>l</span></p>`,6400,6400)
 	check("production footnote area: note-only continuation ignores the authored cap",areaLong["notes"],"0:0,5120,12800,1280 1:0,0,12800,6400")
 	areaContentBox := footGeometry(`@page{@footnote{max-height:40px;border-top:2px solid black;padding-top:3px;padding-bottom:5px}}`,areaTwoBody,6400,6400)
@@ -11980,7 +12017,10 @@ func main() {
         for _,decoration:=range []string{"slice","clone"}{
           pages:=borderTiles("border-image:linear-gradient(red,blue) 25% / 10px;box-decoration-break:"+decoration,`<div><p style="height:30px;margin:0"></p><p style="height:30px;margin:0"></p><p style="height:30px;margin:0"></p><p style="height:30px;margin:0"></p></div>`,100*64)
           viewports:=[]int32{};for _,page:=range pages{if len(page)>0{viewports=append(viewports,page[0][12])}}
-          want:="[8960 8960]";if decoration=="clone"{want="[5120 5120]"}
+          // D1216: under clone the third 30px child fills the 20px left on
+          // page one (css-break-3 5.3), so that fragment is the whole 100px
+          // page and the second is the 60px rest.
+          want:="[8960 8960]";if decoration=="clone"{want="[6400 3840]"}
           check("borderimage: page decoration "+decoration,fmt.Sprint(viewports),want)
         }
         tagCfg:=nomeapi.NewConfig();tagCfg.BaseURL="https://borderimage.test/";tagCfg.Setting("pdf-ua","yes");tagCfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}})

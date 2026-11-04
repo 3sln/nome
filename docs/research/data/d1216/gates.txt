@@ -1,0 +1,29 @@
+unit rc=0 FAIL=0 74s load=10.51
+engine rc=0 FAIL=0 234s load=5.66
+limits rc=0 FAIL=0 164s load=13.47
+identity rc=0 FAIL=0 172s load=16.15
+driver rc=0 FAIL=0 419s load=8.72
+check rc=0 FAIL=0 51s load=17.02
+harnesses rc=0 FAIL=0 123s load=11.74
+pagecol rc=0 FAIL=0 1s load=11.74
+multicol rc=0 FAIL=0 0s load=11.74
+fragmentainer rc=0 FAIL=0 1s load=11.74
+positioned rc=0 FAIL=0 2s load=11.20
+footnote rc=0 FAIL=0 1s load=11.20
+breakprop rc=0 FAIL=0 1s load=11.20
+earlybreak rc=0 FAIL=0 0s load=11.20
+tablepage rc=0 FAIL=0 1s load=11.20
+boxtree rc=0 FAIL=0 5s load=10.62
+pagefloat rc=0 FAIL=0 1s load=10.62
+absolute rc=0 FAIL=0 4s load=10.01
+running rc=0 FAIL=0 1s load=10.01
+pagebox rc=0 FAIL=0 1s load=9.69
+wpt rc=0 FAIL=0 58s load=8.63
+reftest rc=0 FAIL=0 46s load=7.39
+acceptance-check rc=0 FAIL=0 106s load=5.25
+acceptance --verify rc=0 FAIL=0 50s load=4.78
+fonts rc=0 FAIL=0 769s load=14.53
+fuzz-replay rc=0 FAIL=0 542s load=4.11
+docs --check rc=0 FAIL=0 330s load=12.05
+# D1215 on its committed tree e48c6b1f: drift rc=0 FAIL=0 69s; repeat (cap 1800, clean worktree at e48c6b1f) rc=0 FAIL=0: 183 cases per host, every arm agrees, dump -186005221
+# go inventory (go-inventory.json.gz): 1090 inputs against D1214's four-host after hashes, 4 changed (this decision) + filter-effects-1 timed out under load (identical when rendered alone at D1215)

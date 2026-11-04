@@ -2048,15 +2048,14 @@ public static class Blocklayout {
         // (or minimum) carried on: every child laid out and the content
         // inside the room, no pending float, and the size past the room.
         // 
-        // ONLY WHAT NO PAGE COULD HOLD: a box whose rest is taller than a
-        // whole page overflowed it before, losing the rest, and is the case
-        // this decides. One that a fresh page would hold keeps moving whole
-        // or overflowing as before (ROADMAP P8.2: the rest of css-break-3
-        // 4.4).
+        // AND ONE A FRESH PAGE WOULD HOLD TOO (D1216): the space a definite
+        // size leaves below its content is css-break-3 4.1's class C break
+        // point, allowed where `break-inside` is `auto` (rule 4), and a box
+        // broken there fills the rest of this page (5.3) -- the same choice
+        // `bl-inside-ok` makes for a child with content, a break inside
+        // before deferring it whole. It moved whole until D1216; D1214 split
+        // only what no page could hold.
         if (BlSizeBox(boxes, lines, facts, model, tokens, box, room, walking, cut, kind) == 0) {
-            return 0;
-        }
-        if (size <= BlPageRoom(tokens, boxes)) {
             return 0;
         }
         if (stopped != Fragment.FrComplete()) {

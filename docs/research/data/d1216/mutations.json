@@ -1,0 +1,50 @@
+[
+ {
+  "name": "fresh-page-moves-whole",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "fresh page",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "fresh page: a box a fresh page would hold fills the rest of this one",
+  "assertion_red": true,
+  "seconds": 261,
+  "source_sha256": "bcf4b757052c48b6c7559fb682481f19ea65579e277059a6d28318e9e21f39b7",
+  "tail": "    carried size: a block a fresh page would hold fills this page first\n      want \"0,0,25600,3200\"\n      got  \"0,0,25600,6400\"\n    fresh page: a box a fresh page would hold fills the rest of this one\n      want \"0,9600,25600,3200\"\n      got  \"\"\n    fresh page: and its rest heads the next, with what follows after it\n      want \"0,0,25600,3200 0,3200,25600,1280\"\n      got  \"0,0,25600,6400 0,6400,25600,1280\"\n  engine: 3 of 6 (50.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "avoid-ignored",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "fresh page",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "fresh page: break-inside avoid still moves it whole",
+  "assertion_red": true,
+  "seconds": 312,
+  "source_sha256": "bcf4b757052c48b6c7559fb682481f19ea65579e277059a6d28318e9e21f39b7",
+  "tail": "    fresh page: break-inside avoid still moves it whole\n      want \"0,0,25600,6400\"\n      got  \"0,0,25600,3200\"\n  engine: 5 of 6 (83.3%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "formatting-root-splits",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "fresh page",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "fresh page: overflow hidden with a height stays monolithic",
+  "assertion_red": true,
+  "seconds": 309,
+  "source_sha256": "bcf4b757052c48b6c7559fb682481f19ea65579e277059a6d28318e9e21f39b7",
+  "tail": "    fresh page: overflow hidden with a height stays monolithic\n      want \"0,0,25600,6400\"\n      got  \"0,0,25600,3200\"\n  engine: 5 of 6 (83.3%)\nexit status 1\nError while executing task: engine\n"
+ }
+]
