@@ -35,6 +35,16 @@ public final class Layoutbreak {
         }
         return -1173001;
     }
+    public static int lbInside(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b, int el) {
+        if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowY()) == 0) {
+            if (Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtOverflow()) == 1) {
+                if (lbMonolith(boxes, nodes, t, rows, b) == -1173001) {
+                    return -1173001;
+                }
+            }
+        }
+        return lbValue(t, rows, el, Usedtext.usBreakInside());
+    }
     public static int lbFill(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
         nome.Port.Cells parents = nome.Port.newCells();
@@ -48,7 +58,7 @@ public final class Layoutbreak {
                 if (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1) {
                     nome.Port.cellsPush(out, lbMonolith(boxes, nodes, t, rows, b));
                 } else {
-                    nome.Port.cellsPush(out, lbValue(t, rows, el, Usedtext.usBreakInside()));
+                    nome.Port.cellsPush(out, lbInside(boxes, nodes, t, rows, b, el));
                 }
                 nome.Port.cellsPush(out, lbCount(t, rows, el, Usedtext.usOrphans()));
                 nome.Port.cellsPush(out, lbCount(t, rows, el, Usedtext.usWidows()));

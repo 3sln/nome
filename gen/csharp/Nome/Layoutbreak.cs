@@ -35,6 +35,16 @@ public static class Layoutbreak {
         }
         return -1173001;
     }
+    internal static int LbInside(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b, int el) {
+        if (Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowY()) == 0) {
+            if (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtOverflow()) == 1) {
+                if (LbMonolith(boxes, nodes, t, rows, b) == -1173001) {
+                    return -1173001;
+                }
+            }
+        }
+        return LbValue(t, rows, el, Usedtext.UsBreakInside());
+    }
     public static int LbFill(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
         nome.Port.Cells parents = nome.Port.NewCells();
@@ -48,7 +58,7 @@ public static class Layoutbreak {
                 if (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) {
                     nome.Port.CellsPush(@out, LbMonolith(boxes, nodes, t, rows, b));
                 } else {
-                    nome.Port.CellsPush(@out, LbValue(t, rows, el, Usedtext.UsBreakInside()));
+                    nome.Port.CellsPush(@out, LbInside(boxes, nodes, t, rows, b, el));
                 }
                 nome.Port.CellsPush(@out, LbCount(t, rows, el, Usedtext.UsOrphans()));
                 nome.Port.CellsPush(@out, LbCount(t, rows, el, Usedtext.UsWidows()));

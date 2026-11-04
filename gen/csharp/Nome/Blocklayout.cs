@@ -802,7 +802,7 @@ public static class Blocklayout {
         return BmPaddingAt(model, box, BmEdgesInlineEnd(), BmBorderInlineEnd());
     }
     public static int BrStride() {
-        return 3;
+        return 4;
     }
     public static int BrMarginStart() {
         return 0;
@@ -812,6 +812,9 @@ public static class Blocklayout {
     }
     public static int BrThrough() {
         return 2;
+    }
+    public static int BrReach() {
+        return 3;
     }
     public static int BrCount(nome.Port.Cells results) {
         return nome.Port.CellsLen(results) / BrStride();
@@ -833,7 +836,68 @@ public static class Blocklayout {
         nome.Port.CellsPush(results, start);
         nome.Port.CellsPush(results, end);
         nome.Port.CellsPush(results, through);
+        nome.Port.CellsPush(results, 0);
         return row;
+    }
+    internal static int BlIsFloat(nome.Port.Cells model, int box) {
+        // Whether `box` floats, for a box that is one.
+        if (box < 0) {
+            return 0;
+        }
+        if (BmAt(model, box, BmFloat()) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BrReachOf(nome.Port.Cells frags, nome.Port.Cells results, int f) {
+        // How far fragment `f`'s content reaches: its size, or farther.
+        int size = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+        int reach = BrAt(results, f, BrReach());
+        if (reach > size) {
+            return reach;
+        }
+        return size;
+    }
+    internal static int BrReachSet(nome.Port.Cells results, nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, int box, int f) {
+        // Record how far fragment `f`'s content reaches, when past it. A
+        // box with a definite size reaches as far as any in-flow child does;
+        // any other box only as far as a child that itself reaches past its
+        // own size -- its children are inside it otherwise, and a child
+        // placed below its last border edge (a margin collapsing through) is
+        // not overflow. A formatting-context root reports none: `overflow`
+        // other than `visible` clips (css-break-3 4.1 makes it monolithic).
+        // Floats are not counted: where one goes is the float rules'.
+        if (Adjoin.AfAt(facts, box, Adjoin.AfBfc()) == 1) {
+            return 0;
+        }
+        int first = Fragment.FrAt(frags, f, Fragment.FfFirst());
+        int end = first + Fragment.FrAt(frags, f, Fragment.FfCount());
+        int definite = BlDefinite(boxes, lines, facts, model, box);
+        int reach = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+        int j = first;
+        while (j < end) {
+            int cf = Fragment.FlAt(links, j, Fragment.FlFrag());
+            int csize = Fragment.FrAt(frags, cf, Fragment.FfBlockSize());
+            int creach = BrReachOf(frags, results, cf);
+            int bottom = Fragment.FlAt(links, j, Fragment.FlBlockOffset()) + creach;
+            int cbox = Fragment.FrAt(frags, cf, Fragment.FfBox());
+            if (bottom > reach) {
+                if (BlIsFloat(model, cbox) == 0) {
+                    if (definite == 1) {
+                        reach = bottom;
+                    } else if (creach > csize) {
+                        reach = bottom;
+                    }
+                }
+            }
+            j += 1;
+        }
+        if (reach > Fragment.FrAt(frags, f, Fragment.FfBlockSize())) {
+            if (f < BrCount(results)) {
+                nome.Port.CellsSet(results, (f * BrStride()) + BrReach(), reach);
+            }
+        }
+        return 0;
     }
     public static int BlInlineSize(nome.Port.Cells model, int box, int avail, int dir) {
         // The box's BORDER BOX on the inline axis.
@@ -2117,6 +2181,103 @@ public static class Blocklayout {
             took = 0;
         }
         return carried + took;
+    }
+    internal static int BlDefinite(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // A box with a definite block size whose overflow may be a
+        // parallel flow: no lines, not monolithic, not a formatting-context
+        // root (`overflow` other than `visible` clips, css-break-3 4.1).
+        if (BlLineCount(lines, box) > 0) {
+            return 0;
+        }
+        if (Aspectratio.ArContentMin(model, box) == 1) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfBfc()) == 1) {
+            return 0;
+        }
+        if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BlSizeSpent(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells tokens, int box, int carried) {
+        // Whether earlier fragments consumed this resumed box's whole
+        // definite size: what is left of it is overflow, with no extent.
+        if (BlTokenAt(tokens, box) < 0) {
+            return 0;
+        }
+        if (BlDefinite(boxes, lines, facts, model, box) == 0) {
+            return 0;
+        }
+        // AND ITS END EDGE PLACED: a sliced box that consumed exactly its
+        // size still owes its block-end border to the next fragment.
+        if (carried < ((Lu.LuClamp(BmAt(model, box, BmBlockSize())) + BlEdgeEnd(model, brk, box, Fragment.FrComplete())) - BlEdgeEnd(model, brk, box, 0))) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BlSizeEnds(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, int box, int broken, int spent, int room, int top, int carried) {
+        // Whether a box whose content broke ENDS here: what is left of
+        // its definite size, and its whole end edge, fit the room.
+        if (broken == 0) {
+            return 0;
+        }
+        if (spent == 1) {
+            return 0;
+        }
+        if (BlDefinite(boxes, lines, facts, model, box) == 0) {
+            return 0;
+        }
+        int rest = Lu.LuClamp(BmAt(model, box, BmBlockSize())) - carried;
+        if (((top + rest) + BlEdgeEnd(model, brk, box, Fragment.FrComplete())) > room) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BlOverflowSize(nome.Port.Cells model, nome.Port.Cells brk, int box, int spent, int ends, int bsize, int top, int carried) {
+        // A spent box's fragment is nought; one that ends here is what
+        // was left of its size with its whole end edge.
+        if (spent == 1) {
+            return 0;
+        }
+        if (ends == 0) {
+            return bsize;
+        }
+        return (top + (Lu.LuClamp(BmAt(model, box, BmBlockSize())) - carried)) + BlEdgeEnd(model, brk, box, Fragment.FrComplete());
+    }
+    public static int BlOverflows(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells frags, int kid, int f) {
+        // Whether a child's fragment stopped only inside its OVERFLOW: at
+        // a child, with its whole definite size consumed. Its parent
+        // carries on past it (`pending`) rather than breaking there.
+        int b = Fragment.FrAt(frags, f, Fragment.FfBreak());
+        if (b < 0) {
+            return 0;
+        }
+        if (b >= Boxtree.BxAt(boxes, kid, Boxtree.BfCount())) {
+            return 0;
+        }
+        if (BlDefinite(boxes, lines, facts, model, kid) == 0) {
+            return 0;
+        }
+        if (Fragment.FrAt(frags, f, Fragment.FfConsumed()) < Lu.LuClamp(BmAt(model, kid, BmBlockSize()))) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BlSpills(nome.Port.Cells frags, nome.Port.Cells results, int f, int top, int room) {
+        // Whether a child that fits the room has content reaching past it
+        // -- overflow of a definite-size box somewhere inside -- and so is
+        // laid out again against the room to break it.
+        if (room == Lu.LuNone()) {
+            return 0;
+        }
+        if (BrAt(results, f, BrReach()) <= Fragment.FrAt(frags, f, Fragment.FfBlockSize())) {
+            return 0;
+        }
+        if ((top + BrAt(results, f, BrReach())) > room) {
+            return 1;
+        }
+        return 0;
     }
     internal static int BlPendEdge(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells tokens, int box, int edge) {
         // A fragment resumed PAST ITS END holds only floats an earlier page
@@ -4968,6 +5129,13 @@ public static class Blocklayout {
                         again = BlHeldOver(flts, qmark / 5, kidroom);
                         floatsonly = again;
                     }
+                    // OR WHERE ITS IN-FLOW CONTENT REACHES PAST THE
+                    // ROOM: the overflow of a definite size inside it
+                    // (D1218).
+                    if (again == 0) {
+                        int stop = BlTopOf(struts, inner, content, escaping, cleared, kstart);
+                        again = BlSpills(frags, results, kidfrag, stop, kidroom);
+                    }
                     if (again == 1) {
                         int left = BlRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart);
                         if (BlAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) {
@@ -4985,10 +5153,10 @@ public static class Blocklayout {
                             // for a deferred float, did not break:
                             // the walk carries on past it.
                             if (Fragment.FrAt(frags, kidfrag, Fragment.FfBreak()) != Fragment.FrComplete()) {
-                                if (BlAtEnd(boxes, lines, kid, Fragment.FrAt(frags, kidfrag, Fragment.FfBreak())) == 1) {
-                                    pending = 1;
-                                } else {
+                                if ((BlAtEnd(boxes, lines, kid, Fragment.FrAt(frags, kidfrag, Fragment.FfBreak())) + BlOverflows(boxes, lines, facts, model, frags, kid, kidfrag)) == 0) {
                                     broke = 1;
+                                } else {
+                                    pending = 1;
                                 }
                             }
                             // A LAST-RESORT BREAK BELOW A CHILD
@@ -5192,8 +5360,10 @@ public static class Blocklayout {
         int sized = BlSizeFloor(boxes, kids, facts, model, box, content, lastborder, lastbottom, endEdge, escaping, attached, sizedLess, carried);
         int splits = BlSizeSplits(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind);
         int broken = BlSizeBroken(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, kind);
-        int bsize = BlSplitPick(splits, room, BlBrokenSize(broken, sized, room));
-        int consumed = BlConsumedOut(model, brk, box, splits + broken, bsize, topEdge, carried);
+        int spent = BlSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried);
+        int ends = BlSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried);
+        int bsize = BlOverflowSize(model, brk, box, spent, ends, BlSplitPick(splits, room, BlBrokenSize(broken, sized, room)), topEdge, carried);
+        int consumed = BlConsumedOut(model, brk, box, (splits + broken) + spent, bsize, topEdge, carried);
         int fstop = BlSplitPick(splits, BlEndToken(boxes, lines, box) + 1, BlCutToken(cut, BlFinalStop(boxes, lines, box, stopped, pending)));
         int through = Adjoin.AjThrough(boxes, kids, facts, box) * (1 - kidclear);
         int frag = BlFragment(model, facts, frags, box, isize, bsize, mode, span, attached + floated, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), fstop);
@@ -5205,6 +5375,7 @@ public static class Blocklayout {
         int above = Strut.StValue(struts, ostart);
         int below = Strut.StValue(struts, oend);
         BrSet(results, frag, above, below, through);
+        BrReachSet(results, frags, links, boxes, lines, facts, model, box, frag);
         Strut.StDropTo(struts, mark);
         return frag;
     }

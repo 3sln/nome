@@ -481,7 +481,7 @@ func TestTheArenas(t *testing.T) {
 	var fresh *port.Cells = port.NewCells()
 	var row int32 = blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	port.AssertEq(t, blocklayout.BmAt(fresh, row, blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch")
-	port.AssertEq(t, blocklayout.BrStride(), 3, "a result row is three")
+	port.AssertEq(t, blocklayout.BrStride(), 4, "a result row is four (D1218: how far its content reaches)")
 	port.AssertEq(t, blocklayout.BlMargin(sizing.SzAuto()), 0, "an auto block margin is zero")
 	port.AssertEq(t, blocklayout.BlMargin(1280), 1280, "and a real one is itself")
 	var empty *port.Cells = port.NewCells()

@@ -1,0 +1,99 @@
+[
+ {
+  "name": "overflow-breaks-parent",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "overflow flow",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "overflow flow: and what follows the box keeps its place below it",
+  "assertion_red": true,
+  "seconds": 174,
+  "source_sha256": "9448c02f12989260c8bb759429c15cfec85cd7c685b9a01a25cefabde537469e",
+  "tail": "    overflow flow: and what follows the box keeps its place below it\n      want \"0,0,25600,6400 0,6400,25600,3200\"\n      got  \"0,0,25600,6400\"\n    overflow flow: in columns, what follows the box stays in column two\n      want \"0,0,6400,3200 0,3200,6400,3200 6400,0,6400,3200 12800,0,6400,0 19200,0,6400,0 6400,3200,6400,3200\"\n      got  \"0,0,6400,3200 0,3200,6400,3200 6400,0,6400,3200 12800,0,6400,0 19200,0,6400,0 19200,0,6400,3200\"\n  engine: 9 of 11 (81.8%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "never-spills",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "overflow flow",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "overflow flow: content past a fixed-size box breaks at the page",
+  "assertion_red": true,
+  "seconds": 176,
+  "source_sha256": "9448c02f12989260c8bb759429c15cfec85cd7c685b9a01a25cefabde537469e",
+  "tail": "    overflow flow: content past a fixed-size box breaks at the page\n      want \"0,0,25600,12800\"\n      got  \"0,0,25600,32000\"\n    overflow flow: the overflow carries on at the next pages' tops\n      want \"0,0,25600,12800 0,0,25600,6400 3\"\n      got  \"  1\"\n    overflow flow: the spent box takes no room there\n      want \"0,0,25600,0\"\n      got  \"\"\n    overflow flow: an overflowing child crossing the page breaks there\n      want \"0,9600,25600,3200 | 0,0,25600,9600\"\n      got  \"0,9600,25600,12800 | \"\n    overflow flow: found through an auto-height ancestor\n      want \"0,0,25600,12800\"\n      got  \"\"\n    overflow flow: in columns, what follows the box stays in column two\n      want \"0,0,6400,3200 0,3200,6400,3200 6400,0,6400,3200 12800,0,6400,0 19200,0,6400,0 6400,3200,6400,3200\"\n      got  \"0,0,6400,3200 0,3200,6400,3200 6400,0,6400,3200 6400,3200,6400,3200\"\n    overflow flow: and the overflow takes columns three and four\n      want \"12800,0,6400,6400 19200,0,6400,6400\"\n      got  \"6400,6400,6400,12800\"\n  engine: 4 of 11 (36.4%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "spent-keeps-size",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "overflow flow",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "overflow flow: and draws no second end edge where its overflow ends",
+  "assertion_red": true,
+  "seconds": 172,
+  "source_sha256": "9448c02f12989260c8bb759429c15cfec85cd7c685b9a01a25cefabde537469e",
+  "tail": "    overflow flow: and draws no second end edge where its overflow ends\n      want \"0,0,25600,7040 | 0,0,25600,0\"\n      got  \"0,0,25600,7040 | 0,0,25600,640\"\n  engine: 11 of 12 (91.7%)\nexit status 1\nError while executing task: engine\n",
+  "note": "first run SURVIVED (a slice box without an end edge is nought either way); the row `draws no second end edge where its overflow ends` was added and this rerun is RED"
+ },
+ {
+  "name": "reach-not-deep",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "overflow flow",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "overflow flow: found through an auto-height ancestor",
+  "assertion_red": true,
+  "seconds": 174,
+  "source_sha256": "9448c02f12989260c8bb759429c15cfec85cd7c685b9a01a25cefabde537469e",
+  "tail": "    overflow flow: content past a fixed-size box breaks at the page\n      want \"0,0,25600,12800\"\n      got  \"0,0,25600,32000\"\n    overflow flow: the overflow carries on at the next pages' tops\n      want \"0,0,25600,12800 0,0,25600,6400 3\"\n      got  \"  1\"\n    overflow flow: the spent box takes no room there\n      want \"0,0,25600,0\"\n      got  \"\"\n    overflow flow: an overflowing child crossing the page breaks there\n      want \"0,9600,25600,3200 | 0,0,25600,9600\"\n      got  \"0,9600,25600,12800 | \"\n    overflow flow: found through an auto-height ancestor\n      want \"0,0,25600,12800\"\n      got  \"\"\n  engine: 6 of 11 (54.5%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "clipped-reach",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "overflow flow",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "overflow flow: overflow hidden clips and stays on its page",
+  "assertion_red": true,
+  "seconds": 175,
+  "source_sha256": "9448c02f12989260c8bb759429c15cfec85cd7c685b9a01a25cefabde537469e",
+  "tail": "    overflow flow: overflow hidden clips and stays on its page\n      want \"1\"\n      got  \"3\"\n  engine: 10 of 11 (90.9%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "clip-not-monolithic",
+  "path": "kin/layoutbreak.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "overflow flow",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "overflow flow: so does overflow clip with a height, which is monolithic",
+  "assertion_red": true,
+  "seconds": 1465,
+  "source_sha256": "f89ee03c0b163e242c5474d42a35c4a3454111a5b83004dd133e2365d301fe4c",
+  "tail": "    overflow flow: so does overflow clip with a height, which is monolithic\n      want \"1\"\n      got  \"3\"\n    overflow flow: a clipped box that does not fit moves whole\n      want \"0,0,25600,6400\"\n      got  \"0,0,25600,3200\"\n  engine: 12 of 14 (85.7%)\nexit status 1\nError while executing task: engine\n"
+ }
+]

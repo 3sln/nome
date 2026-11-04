@@ -822,7 +822,7 @@ pub fn bm_padding_inline_end(model: &mut crate::port::Cells, r#box: i32) -> i32 
     return bm_padding_at(model, r#box, bm_edges_inline_end(), bm_border_inline_end());
 }
 pub fn br_stride() -> i32 {
-    return 3;
+    return 4;
 }
 pub fn br_margin_start() -> i32 {
     return 0;
@@ -832,6 +832,9 @@ pub fn br_margin_end() -> i32 {
 }
 pub fn br_through() -> i32 {
     return 2;
+}
+pub fn br_reach() -> i32 {
+    return 3;
 }
 pub fn br_count(results: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(results) / br_stride();
@@ -853,7 +856,68 @@ pub(crate) fn br_set(mut results: &mut crate::port::Cells, row: i32, start: i32,
     crate::port::cells_push(results, start);
     crate::port::cells_push(results, end);
     crate::port::cells_push(results, through);
+    crate::port::cells_push(results, 0);
     return row;
+}
+pub(crate) fn bl_is_float(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether `box` floats, for a box that is one.
+    if r#box < 0 {
+        return 0;
+    }
+    if bm_at(model, r#box, bm_float()) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn br_reach_of(frags: &mut crate::port::Cells, results: &mut crate::port::Cells, f: i32) -> i32 {
+    // How far fragment `f`'s content reaches: its size, or farther.
+    let size: i32 = fr_at(frags, f, ff_block_size());
+    let reach: i32 = br_at(results, f, br_reach());
+    if reach > size {
+        return reach;
+    }
+    return size;
+}
+pub(crate) fn br_reach_set(mut results: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, f: i32) -> i32 {
+    // Record how far fragment `f`'s content reaches, when past it. A
+    // box with a definite size reaches as far as any in-flow child does;
+    // any other box only as far as a child that itself reaches past its
+    // own size -- its children are inside it otherwise, and a child
+    // placed below its last border edge (a margin collapsing through) is
+    // not overflow. A formatting-context root reports none: `overflow`
+    // other than `visible` clips (css-break-3 4.1 makes it monolithic).
+    // Floats are not counted: where one goes is the float rules'.
+    if af_at(facts, r#box, af_bfc()) == 1 {
+        return 0;
+    }
+    let first: i32 = fr_at(frags, f, ff_first());
+    let end: i32 = first + fr_at(frags, f, ff_count());
+    let definite: i32 = bl_definite(boxes, lines, facts, model, r#box);
+    let mut reach: i32 = fr_at(frags, f, ff_block_size());
+    let mut j: i32 = first;
+    while j < end {
+        let cf: i32 = fl_at(links, j, fl_frag());
+        let csize: i32 = fr_at(frags, cf, ff_block_size());
+        let creach: i32 = br_reach_of(frags, results, cf);
+        let bottom: i32 = fl_at(links, j, fl_block_offset()) + creach;
+        let cbox: i32 = fr_at(frags, cf, ff_box());
+        if bottom > reach {
+            if bl_is_float(model, cbox) == 0 {
+                if definite == 1 {
+                    reach = bottom;
+                } else if creach > csize {
+                    reach = bottom;
+                }
+            }
+        }
+        j += 1;
+    }
+    if reach > fr_at(frags, f, ff_block_size()) {
+        if f < br_count(results) {
+            crate::port::cells_set(results, (f * br_stride()) + br_reach(), reach);
+        }
+    }
+    return 0;
 }
 pub fn bl_inline_size(model: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32) -> i32 {
     // The box's BORDER BOX on the inline axis.
@@ -2137,6 +2201,103 @@ pub(crate) fn bl_consumed_out(model: &mut crate::port::Cells, brk: &mut crate::p
         took = 0;
     }
     return carried + took;
+}
+pub(crate) fn bl_definite(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // A box with a definite block size whose overflow may be a
+    // parallel flow: no lines, not monolithic, not a formatting-context
+    // root (`overflow` other than `visible` clips, css-break-3 4.1).
+    if bl_line_count(lines, r#box) > 0 {
+        return 0;
+    }
+    if ar_content_min(model, r#box) == 1 {
+        return 0;
+    }
+    if af_at(facts, r#box, af_bfc()) == 1 {
+        return 0;
+    }
+    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_size_spent(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, carried: i32) -> i32 {
+    // Whether earlier fragments consumed this resumed box's whole
+    // definite size: what is left of it is overflow, with no extent.
+    if bl_token_at(tokens, r#box) < 0 {
+        return 0;
+    }
+    if bl_definite(boxes, lines, facts, model, r#box) == 0 {
+        return 0;
+    }
+    // AND ITS END EDGE PLACED: a sliced box that consumed exactly its
+    // size still owes its block-end border to the next fragment.
+    if carried < ((lu_clamp(bm_at(model, r#box, bm_block_size())) + bl_edge_end(model, brk, r#box, fr_complete())) - bl_edge_end(model, brk, r#box, 0)) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_size_ends(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, broken: i32, spent: i32, room: i32, top: i32, carried: i32) -> i32 {
+    // Whether a box whose content broke ENDS here: what is left of
+    // its definite size, and its whole end edge, fit the room.
+    if broken == 0 {
+        return 0;
+    }
+    if spent == 1 {
+        return 0;
+    }
+    if bl_definite(boxes, lines, facts, model, r#box) == 0 {
+        return 0;
+    }
+    let rest: i32 = lu_clamp(bm_at(model, r#box, bm_block_size())) - carried;
+    if ((top + rest) + bl_edge_end(model, brk, r#box, fr_complete())) > room {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_overflow_size(model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, spent: i32, ends: i32, bsize: i32, top: i32, carried: i32) -> i32 {
+    // A spent box's fragment is nought; one that ends here is what
+    // was left of its size with its whole end edge.
+    if spent == 1 {
+        return 0;
+    }
+    if ends == 0 {
+        return bsize;
+    }
+    return (top + (lu_clamp(bm_at(model, r#box, bm_block_size())) - carried)) + bl_edge_end(model, brk, r#box, fr_complete());
+}
+pub fn bl_overflows(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, kid: i32, f: i32) -> i32 {
+    // Whether a child's fragment stopped only inside its OVERFLOW: at
+    // a child, with its whole definite size consumed. Its parent
+    // carries on past it (`pending`) rather than breaking there.
+    let b: i32 = fr_at(frags, f, ff_break());
+    if b < 0 {
+        return 0;
+    }
+    if b >= bx_at(boxes, kid, bf_count()) {
+        return 0;
+    }
+    if bl_definite(boxes, lines, facts, model, kid) == 0 {
+        return 0;
+    }
+    if fr_at(frags, f, ff_consumed()) < lu_clamp(bm_at(model, kid, bm_block_size())) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_spills(frags: &mut crate::port::Cells, results: &mut crate::port::Cells, f: i32, top: i32, room: i32) -> i32 {
+    // Whether a child that fits the room has content reaching past it
+    // -- overflow of a definite-size box somewhere inside -- and so is
+    // laid out again against the room to break it.
+    if room == lu_none() {
+        return 0;
+    }
+    if br_at(results, f, br_reach()) <= fr_at(frags, f, ff_block_size()) {
+        return 0;
+    }
+    if (top + br_at(results, f, br_reach())) > room {
+        return 1;
+    }
+    return 0;
 }
 pub(crate) fn bl_pend_edge(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, edge: i32) -> i32 {
     // A fragment resumed PAST ITS END holds only floats an earlier page
@@ -4988,6 +5149,13 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     again = bl_held_over(flts, qmark / 5, kidroom);
                     floatsonly = again;
                 }
+                // OR WHERE ITS IN-FLOW CONTENT REACHES PAST THE
+                // ROOM: the overflow of a definite size inside it
+                // (D1218).
+                if again == 0 {
+                    let stop: i32 = bl_top_of(struts, inner, content, escaping, cleared, kstart);
+                    again = bl_spills(frags, results, kidfrag, stop, kidroom);
+                }
                 if again == 1 {
                     let left: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
                     if bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1 {
@@ -5005,10 +5173,10 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                         // for a deferred float, did not break:
                         // the walk carries on past it.
                         if fr_at(frags, kidfrag, ff_break()) != fr_complete() {
-                            if bl_at_end(boxes, lines, kid, fr_at(frags, kidfrag, ff_break())) == 1 {
-                                pending = 1;
-                            } else {
+                            if (bl_at_end(boxes, lines, kid, fr_at(frags, kidfrag, ff_break())) + bl_overflows(boxes, lines, facts, model, frags, kid, kidfrag)) == 0 {
                                 broke = 1;
+                            } else {
+                                pending = 1;
                             }
                         }
                         // A LAST-RESORT BREAK BELOW A CHILD
@@ -5212,8 +5380,10 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let sized: i32 = bl_size_floor(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, end_edge, escaping, attached, sized_less, carried);
     let splits: i32 = bl_size_splits(boxes, lines, facts, model, tokens, r#box, room, walking, cut, stopped, pending, content, sized, kind);
     let broken: i32 = bl_size_broken(boxes, lines, facts, model, tokens, r#box, room, walking, cut, stopped, kind);
-    let bsize: i32 = bl_split_pick(splits, room, bl_broken_size(broken, sized, room));
-    let consumed: i32 = bl_consumed_out(model, brk, r#box, splits + broken, bsize, top_edge, carried);
+    let spent: i32 = bl_size_spent(boxes, lines, facts, model, brk, tokens, r#box, carried);
+    let ends: i32 = bl_size_ends(boxes, lines, facts, model, brk, r#box, broken, spent, room, top_edge, carried);
+    let bsize: i32 = bl_overflow_size(model, brk, r#box, spent, ends, bl_split_pick(splits, room, bl_broken_size(broken, sized, room)), top_edge, carried);
+    let consumed: i32 = bl_consumed_out(model, brk, r#box, (splits + broken) + spent, bsize, top_edge, carried);
     let fstop: i32 = bl_split_pick(splits, bl_end_token(boxes, lines, r#box) + 1, bl_cut_token(cut, bl_final_stop(boxes, lines, r#box, stopped, pending)));
     let through: i32 = aj_through(boxes, kids, facts, r#box) * (1 - kidclear);
     let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, bsize, mode, span, attached + floated, fr_no_baseline(), fr_no_baseline(), fstop);
@@ -5225,6 +5395,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let above: i32 = st_value(struts, ostart);
     let below: i32 = st_value(struts, oend);
     br_set(results, frag, above, below, through);
+    br_reach_set(results, frags, links, boxes, lines, facts, model, r#box, frag);
     st_drop_to(struts, mark);
     return frag;
 }

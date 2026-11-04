@@ -11,8 +11,8 @@
             [nome.wspace :refer [ws-collapses ws-keeps-breaks]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el]]
             [nome.usedtext :refer [ut-at ut-integer ut-box-decoration-break us-break-before
-                                   us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-writing-mode ut-white-space]]
-            [nome.kwtable :refer [kwt-layout-word]]
+                                   us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-writing-mode ut-white-space us-overflow-y]]
+            [nome.kwtable :refer [kwt-layout-word kwt-overflow]]
             [nome.wm :refer [wm-horizontal-tb]]
             [nome.breaks :refer [bk-auto bk-slice bk-value-span]]
             [kin.lang :refer [defn return let set while if do comment + - * < > >= == != and or]]))
@@ -36,6 +36,20 @@
           (if (or (== (ut-blank t rows el slot) 1) (== (ut-word t rows el slot (kwt-layout-word)) 0)) (return -1173002))))
     (return -1173001)))
 
+;; D1218: `overflow: clip` with a definite height is MONOLITHIC (css-break-3
+;; 4.1: content that is clipped is not fragmentable, and Chrome treats a
+;; block-axis clip with a fixed block size so). Without the marker its
+;; overflow would spill into later fragmentainers as a parallel flow, which
+;; is only `visible` overflow's. `hidden`, `scroll` and `auto` establish a
+;; formatting context, which layout already keeps from spilling.
+(defn ^I32 lb-inside [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b
+                      ^I32 el]
+  (if (== (ut-blank t rows el (us-overflow-y)) 0)
+    (if (== (ut-word t rows el (us-overflow-y) (kwt-overflow)) 1)
+      (if (== (lb-monolith boxes nodes t rows b) -1173001)
+        (return -1173001))))
+  (return (lb-value t rows el (us-break-inside))))
+
 (defn ^:pub ^I32 lb-fill [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows
                            ^:mut ^Cells out]
   (cells-drop out 0)
@@ -47,7 +61,7 @@
               (do (cells-push out (lb-value t rows el (us-break-before)))
                   (cells-push out (lb-value t rows el (us-break-after)))
                   (if (== (ht-active boxes nodes t rows b) 1) (cells-push out (lb-monolith boxes nodes t rows b))
-                    (cells-push out (lb-value t rows el (us-break-inside))))
+                    (cells-push out (lb-inside boxes nodes t rows b el)))
                   (cells-push out (lb-count t rows el (us-orphans)))
                   (cells-push out (lb-count t rows el (us-widows)))
                   (cells-push out (ut-box-decoration-break t rows el)))

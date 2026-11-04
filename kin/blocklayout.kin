@@ -934,7 +934,7 @@
 ;;
 ;; One per fragment, in the same order, so a fragment row indexes it.
 
-(defn ^:pub ^I32 br-stride [] (return 3))
+(defn ^:pub ^I32 br-stride [] (return 4))
 
 ;; The collapsed margin that ended up ABOVE this fragment's block-start
 ;; border edge, and the one below its block-end edge. The caller adds them to
@@ -947,6 +947,12 @@
 ;; but the flag is here because 8.3.1's clearance exception asks it, and
 ;; because a zero margin and no margin are different things (D263).
 (defn ^:pub ^I32 br-through [] (return 2))
+;; AND HOW FAR ITS IN-FLOW CONTENT REACHES (D1218): the lowest bottom of this
+;; fragment and every descendant, from its block-start border edge -- past its
+;; size only where a box with a definite size has content overflowing it,
+;; which its caller lays out again against the room to break (`bl-spills`).
+;; Nought reads as `no farther than the fragment`.
+(defn ^:pub ^I32 br-reach [] (return 3))
 
 (defn ^:pub ^I32 br-count [^Cells results]
   (return (quot (cells-len results) (br-stride))))
@@ -967,7 +973,62 @@
   (cells-push results start)
   (cells-push results end)
   (cells-push results through)
+  (cells-push results 0)
   (return row))
+
+(defn ^I32 bl-is-float [^Cells model ^I32 box]
+  (comment "Whether `box` floats, for a box that is one.")
+  (if (< box 0)
+    (return 0))
+  (if (== (bm-at model box (bm-float)) 0)
+    (return 0))
+  (return 1))
+
+(defn ^I32 br-reach-of [^Cells frags ^Cells results ^I32 f]
+  (comment "How far fragment `f`'s content reaches: its size, or farther.")
+  (let [^I32 size (fr-at frags f (ff-block-size))
+        ^I32 reach (br-at results f (br-reach))]
+    (if (> reach size)
+      (return reach))
+    (return size)))
+
+(declarefn bl-definite)
+
+(defn ^I32 br-reach-set [^:mut ^Cells results ^Cells frags ^Cells links
+                         ^Cells boxes ^Cells lines ^Cells facts ^Cells model
+                         ^I32 box ^I32 f]
+  (comment "Record how far fragment `f`'s content reaches, when past it. A")
+  (comment "box with a definite size reaches as far as any in-flow child does;")
+  (comment "any other box only as far as a child that itself reaches past its")
+  (comment "own size -- its children are inside it otherwise, and a child")
+  (comment "placed below its last border edge (a margin collapsing through) is")
+  (comment "not overflow. A formatting-context root reports none: `overflow`")
+  (comment "other than `visible` clips (css-break-3 4.1 makes it monolithic).")
+  (comment "Floats are not counted: where one goes is the float rules'.")
+  (if (== (af-at facts box (af-bfc)) 1)
+    (return 0))
+  (let [^I32 first (fr-at frags f (ff-first))
+        ^I32 end (+ first (fr-at frags f (ff-count)))
+        ^I32 definite (bl-definite boxes lines facts model box)
+        ^:mut ^I32 reach (fr-at frags f (ff-block-size))
+        ^:mut ^I32 j first]
+    (while (< j end)
+      (do (let [^I32 cf (fl-at links j (fl-frag))
+                ^I32 csize (fr-at frags cf (ff-block-size))
+                ^I32 creach (br-reach-of frags results cf)
+                ^I32 bottom (+ (fl-at links j (fl-block-offset)) creach)
+                ^I32 cbox (fr-at frags cf (ff-box))]
+            (if (> bottom reach)
+              (if (== (bl-is-float model cbox) 0)
+                (if (== definite 1)
+                  (set reach bottom)
+                  (if (> creach csize)
+                    (set reach bottom))))))
+          (set j (+ j 1))))
+    (if (> reach (fr-at frags f (ff-block-size)))
+      (if (< f (br-count results))
+        (cells-set results (+ (* f (br-stride)) (br-reach)) reach)))
+    (return 0)))
 
 ;; ------------------------------------------------------------- the sizes
 
@@ -2498,6 +2559,100 @@
     (if (< took 0)
       (set took 0))
     (return (+ carried took))))
+
+;; ------------------------------------------------- overflow as a parallel flow
+;;
+;; css-break-3 2.1 (D1218): `content overflowing the content edge of a
+;; fixed-size box is considered parallel to the content after the fixed-size
+;; box and follows the normal fragmentation rules ... it does increase the
+;; length of the fragmented flow, spilling into or generating additional
+;; fragmentainers`. So a box with a definite height whose CONTENT runs past the
+;; fragmentainer ends where its size ends -- its end edge, and the content after
+;; it, follow in the same fragmentainer -- while the content inside it breaks at
+;; the fragmentainer's end and carries on at the top of the next.
+;;
+;; IT RIDES THE PENDING-FLOAT MACHINERY (P3.13 b-lite). The box's fragment
+;; stops at a child with what it consumed at least its whole size
+;; (`bl-overflows`), so its parent does not break there: it carries on past
+;; the box with `pending` set and ends AT ITS END, and the next
+;; fragmentainer's walk lays the box out once more at the top before resuming.
+;; A box whose size is spent (`bl-size-spent`) takes no extent there, so what
+;; follows overlaps its overflow as a parallel flow does. A parent finds the
+;; overflow to break through `br-reach` (`bl-spills`), however deep it is.
+
+(defn ^I32 bl-definite [^Cells boxes ^Cells lines ^Cells facts ^Cells model
+                        ^I32 box]
+  (comment "A box with a definite block size whose overflow may be a")
+  (comment "parallel flow: no lines, not monolithic, not a formatting-context")
+  (comment "root (`overflow` other than `visible` clips, css-break-3 4.1).")
+  (if (> (bl-line-count lines box) 0) (return 0))
+  (if (== (ar-content-min model box) 1) (return 0))
+  (if (== (af-at facts box (af-bfc)) 1) (return 0))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 1) (return 0))
+  (return 1))
+
+(defn ^I32 bl-size-spent [^Cells boxes ^Cells lines ^Cells facts
+                          ^Cells model ^Cells brk ^Cells tokens ^I32 box
+                          ^I32 carried]
+  (comment "Whether earlier fragments consumed this resumed box's whole")
+  (comment "definite size: what is left of it is overflow, with no extent.")
+  (if (< (bl-token-at tokens box) 0) (return 0))
+  (if (== (bl-definite boxes lines facts model box) 0) (return 0))
+  (comment "AND ITS END EDGE PLACED: a sliced box that consumed exactly its")
+  (comment "size still owes its block-end border to the next fragment.")
+  (if (< carried (- (+ (lu-clamp (bm-at model box (bm-block-size)))
+                       (bl-edge-end model brk box (fr-complete)))
+                    (bl-edge-end model brk box 0)))
+    (return 0))
+  (return 1))
+
+(defn ^I32 bl-size-ends [^Cells boxes ^Cells lines ^Cells facts ^Cells model
+                         ^Cells brk ^I32 box ^I32 broken ^I32 spent
+                         ^I32 room ^I32 top ^I32 carried]
+  (comment "Whether a box whose content broke ENDS here: what is left of")
+  (comment "its definite size, and its whole end edge, fit the room.")
+  (if (== broken 0) (return 0))
+  (if (== spent 1) (return 0))
+  (if (== (bl-definite boxes lines facts model box) 0) (return 0))
+  (let [^I32 rest (- (lu-clamp (bm-at model box (bm-block-size))) carried)]
+    (if (> (+ (+ top rest) (bl-edge-end model brk box (fr-complete))) room)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 bl-overflow-size [^Cells model ^Cells brk ^I32 box ^I32 spent
+                             ^I32 ends ^I32 bsize ^I32 top ^I32 carried]
+  (comment "A spent box's fragment is nought; one that ends here is what")
+  (comment "was left of its size with its whole end edge.")
+  (if (== spent 1) (return 0))
+  (if (== ends 0) (return bsize))
+  (return (+ (+ top (- (lu-clamp (bm-at model box (bm-block-size))) carried))
+             (bl-edge-end model brk box (fr-complete)))))
+
+(defn ^:pub ^I32 bl-overflows [^Cells boxes ^Cells lines ^Cells facts
+                               ^Cells model ^Cells frags ^I32 kid ^I32 f]
+  (comment "Whether a child's fragment stopped only inside its OVERFLOW: at")
+  (comment "a child, with its whole definite size consumed. Its parent")
+  (comment "carries on past it (`pending`) rather than breaking there.")
+  (let [^I32 b (fr-at frags f (ff-break))]
+    (if (< b 0) (return 0))
+    (if (>= b (bx-at boxes kid (bf-count))) (return 0))
+    (if (== (bl-definite boxes lines facts model kid) 0) (return 0))
+    (if (< (fr-at frags f (ff-consumed))
+           (lu-clamp (bm-at model kid (bm-block-size))))
+      (return 0))
+    (return 1)))
+
+(defn ^I32 bl-spills [^Cells frags ^Cells results ^I32 f ^I32 top
+                      ^I32 room]
+  (comment "Whether a child that fits the room has content reaching past it")
+  (comment "-- overflow of a definite-size box somewhere inside -- and so is")
+  (comment "laid out again against the room to break it.")
+  (if (== room (lu-none)) (return 0))
+  (if (<= (br-at results f (br-reach)) (fr-at frags f (ff-block-size)))
+    (return 0))
+  (if (> (+ top (br-at results f (br-reach))) room)
+    (return 1))
+  (return 0))
 
 (defn ^I32 bl-pend-edge [^Cells boxes ^Cells lines ^Cells tokens ^I32 box
                          ^I32 edge]
@@ -5666,6 +5821,14 @@
                           (do (set again (bl-held-over flts (quot qmark 5)
                                                        kidroom))
                               (set floatsonly again)))
+                        (comment "OR WHERE ITS IN-FLOW CONTENT REACHES PAST THE")
+                        (comment "ROOM: the overflow of a definite size inside it")
+                        (comment "(D1218).")
+                        (if (== again 0)
+                          (let [^I32 stop (bl-top-of struts inner content
+                                                     escaping cleared kstart)]
+                            (set again (bl-spills frags results kidfrag stop
+                                                  kidroom))))
                       (if (== again 1)
                         (let [^I32 left (bl-room-left struts inner kidroom
                                                       content escaping cleared
@@ -5699,12 +5862,15 @@
                                 (comment "the walk carries on past it.")
                                 (if (!= (fr-at frags kidfrag (ff-break))
                                         (fr-complete))
-                                  (if (== (bl-at-end boxes lines kid
-                                                     (fr-at frags kidfrag
-                                                            (ff-break)))
-                                          1)
-                                    (set pending 1)
-                                    (set broke 1)))
+                                  (if (== (+ (bl-at-end boxes lines kid
+                                                        (fr-at frags kidfrag
+                                                               (ff-break)))
+                                             (bl-overflows boxes lines facts
+                                                           model frags kid
+                                                           kidfrag))
+                                          0)
+                                    (set broke 1)
+                                    (set pending 1)))
                                 (comment "A LAST-RESORT BREAK BELOW A CHILD")
                                 (comment "THAT HAS SOMETHING BEFORE IT: the")
                                 (comment "break before it is legal, so the")
@@ -6039,9 +6205,17 @@
                                       sized kind)
           ^I32 broken (bl-size-broken boxes lines facts model tokens box room
                                       walking cut stopped kind)
-          ^I32 bsize (bl-split-pick splits room
-                                    (bl-broken-size broken sized room))
-          ^I32 consumed (bl-consumed-out model brk box (+ splits broken)
+          ;; D1218: overflow past a spent size is a parallel flow.
+          ^I32 spent (bl-size-spent boxes lines facts model brk tokens box carried)
+          ^I32 ends (bl-size-ends boxes lines facts model brk box broken spent
+                                  room top-edge carried)
+          ^I32 bsize (bl-overflow-size model brk box spent ends
+                                       (bl-split-pick splits room
+                                                      (bl-broken-size broken
+                                                                      sized room))
+                                       top-edge carried)
+          ^I32 consumed (bl-consumed-out model brk box
+                                         (+ (+ splits broken) spent)
                                          bsize top-edge carried)
           ^I32 fstop (bl-split-pick splits (+ (bl-end-token boxes lines box) 1)
                                     (bl-cut-token cut (bl-final-stop boxes lines box
@@ -6078,6 +6252,7 @@
       (let [^I32 above (st-value struts ostart)
             ^I32 below (st-value struts oend)]
         (br-set results frag above below through))
+      (br-reach-set results frags links boxes lines facts model box frag)
       (st-drop-to struts mark)
       (return frag))))
 

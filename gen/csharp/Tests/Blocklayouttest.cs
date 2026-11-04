@@ -457,7 +457,7 @@ public static class Blocklayouttest {
         nome.Port.Cells fresh = nome.Port.NewCells();
         int row = Blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         nome.Port.AssertEq(Blocklayout.BmAt(fresh, row, Blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch");
-        nome.Port.AssertEq(Blocklayout.BrStride(), 3, "a result row is three");
+        nome.Port.AssertEq(Blocklayout.BrStride(), 4, "a result row is four (D1218: how far its content reaches)");
         nome.Port.AssertEq(Blocklayout.BlMargin(Sizing.SzAuto()), 0, "an auto block margin is zero");
         nome.Port.AssertEq(Blocklayout.BlMargin(1280), 1280, "and a real one is itself");
         nome.Port.Cells empty = nome.Port.NewCells();

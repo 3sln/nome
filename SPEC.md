@@ -1363,6 +1363,16 @@ of its size, and a fragment that breaks fills the room up to that rest. Like a
 deferred float it travels from page to page inside one round's fragmentation
 stage and never from round to round.
 
+**And overflow is a parallel flow** (css-break-3 §2.1, D1218). Content that
+overflows a box with a definite block-size breaks at the fragmentainer's end
+and continues at the next one's top, while the box ends where its size does
+and what follows it keeps its place. The box's fragment stops at a child with
+its whole size consumed, so its parent carries on past it as for a deferred
+float (`pending`) and lays it out again at the next fragmentainer's top, where
+a spent box takes no extent. A parent finds such overflow through each
+fragment's reach (`br-reach`, a fourth result cell). Formatting-context roots
+and `overflow: clip` with a definite height are monolithic and never spill.
+
 **And the page assignments are what a PAGE REFERENCE reads** (D1113). A
 `target-counter(url, page)` -- a table of contents' page number -- is written
 by round *n*'s TEXT stage from round *n−1*'s page assignments: the generated

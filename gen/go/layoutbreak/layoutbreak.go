@@ -50,6 +50,17 @@ func lbMonolith(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells
 	return -1173001
 }
 
+func lbInside(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32, el int32) int32 {
+	if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowY()) == 0 {
+		if usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) == 1 {
+			if lbMonolith(boxes, nodes, t, rows, b) == -1173001 {
+				return -1173001
+			}
+		}
+	}
+	return lbValue(t, rows, el, usedtext.UsBreakInside())
+}
+
 func LbFill(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, out *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	var parents *port.Cells = port.NewCells()
@@ -63,7 +74,7 @@ func LbFill(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, ro
 			if htmltransform.HtActive(boxes, nodes, t, rows, b) == 1 {
 				port.CellsPush(out, lbMonolith(boxes, nodes, t, rows, b))
 			} else {
-				port.CellsPush(out, lbValue(t, rows, el, usedtext.UsBreakInside()))
+				port.CellsPush(out, lbInside(boxes, nodes, t, rows, b, el))
 			}
 			port.CellsPush(out, lbCount(t, rows, el, usedtext.UsOrphans()))
 			port.CellsPush(out, lbCount(t, rows, el, usedtext.UsWidows()))

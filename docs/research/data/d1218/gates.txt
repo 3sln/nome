@@ -1,0 +1,31 @@
+unit rc=0 FAIL=0 970s cap=900 load=42.91
+engine rc=0 FAIL=0 1066s cap=900 load=40.19
+limits rc=0 FAIL=0 141s cap=900 load=26.13
+identity rc=0 FAIL=0 171s cap=900 load=41.10
+driver rc=0 FAIL=0 244s cap=900 load=39.07
+check rc=0 FAIL=0 34s cap=900 load=38.11
+harnesses rc=0 FAIL=0 66s cap=900 load=23.40
+pagecol rc=0 FAIL=0 1s cap=900 load=23.40
+multicol rc=0 FAIL=0 1s cap=900 load=23.40
+fragmentainer rc=0 FAIL=0 1s cap=900 load=23.40
+positioned rc=0 FAIL=0 1s cap=900 load=23.40
+footnote rc=0 FAIL=0 1s cap=900 load=23.40
+breakprop rc=0 FAIL=0 0s cap=900 load=22.96
+earlybreak rc=0 FAIL=0 0s cap=900 load=22.96
+tablepage rc=0 FAIL=0 1s cap=900 load=22.96
+boxtree rc=0 FAIL=0 5s cap=900 load=21.93
+pagefloat rc=0 FAIL=0 1s cap=900 load=21.93
+absolute rc=0 FAIL=0 5s cap=900 load=21.13
+running rc=0 FAIL=0 1s cap=900 load=21.13
+pagebox rc=0 FAIL=0 1s cap=900 load=21.13
+wpt rc=0 FAIL=0 39s cap=900 load=20.22
+reftest rc=0 FAIL=0 26s cap=900 load=18.68
+acceptance-check rc=0 FAIL=0 82s cap=900 load=17.53
+acceptance --verify rc=0 FAIL=0 45s cap=900 load=17.41
+fonts rc=0 FAIL=0 298s cap=1800 load=21.79
+fuzz-replay rc=0 FAIL=0 445s cap=900 load=17.24
+docs --check rc=0 FAIL=0 198s cap=900 load=23.50
+# an earlier attempt: unit rc=0 692s load 198; engine hit its 900s cap at load 76 (timeout only); the set was rerun whole above
+# D1217 on its committed tree d0b1554e: drift rc=0 43s; repeat (cap 1800) rc=0 1064s
+# go inventory (go-inventory.json.gz): 1090 inputs, 5 changed vs D1214 = D1216's four + acceptance stickyinput/case-12; four hosts agree on all five
+# WPT block-in-inline-001 vs CDATA-free control (96 dpi): D1217 driver 10850 differing pixels, D1218 2551

@@ -115,7 +115,7 @@ metrics, actual/expected outcomes and per-suite rates. Temporary PDFs and PPMs
 are removed on normal exit, exceptions and SIGTERM. Evidence for D1205 is in
 `docs/research/data/d1205/`.
 
-## Known-difference triage (D1207–D1214)
+## Known-difference triage (D1207–D1218)
 
 Each of the 15 D1205 expected differences was diagnosed against the governing
 specification. Seven were nome bugs, fixed in kin and promoted to
@@ -132,7 +132,7 @@ with one stated substitution, used only as evidence.
 | css-backgrounds body-propagation-001 | pass, D1210 | The root/body canvas background was never painted (css-backgrounds-3 §2.11, css-page-3 §3.1). |
 | css-fonts font-size-zero-1 | pass, D1211 | Unitless `font-size: 0` kept the parent size (css-values-4 §6.1). |
 | css-text white-space-normal-011 | pass, D1213 | `ch` used the 0.5em fallback; it is now the primary font's `0` advance (css-values-4 §6.1.1), 1229/2048 em in the bundled monospace. |
-| css-break block-in-inline-001 | nome limitation | Overflow of a fixed-size box is not fragmented as a parallel flow (css-break-3 §2.1); 10,800 pixels against the CDATA-free control. D1214 carries definite sizes across pages only, not columns or overflow. |
+| css-break block-in-inline-001 | nome limitation | Fragmentation now matches css-break-3: the fixed-size block's size is consumed across the columns (D1215, D1217) and its overflowing descendant fragments as a parallel flow (§2.1, D1218), so against the CDATA-free control the difference fell from 10,850 to 2,551 pixels. The rest is inline-block sizing: an empty inline-block's `height` is not honoured and `width: 100%` resolves shrink-to-fit, so its two green inline-blocks paint nothing. The reference is also blank as HTML. |
 | css-break abspos-001-print | pass, D1214 | A block taller than its page now carries its remaining block-size (css-break-3 §4.4), and an absolute box is placed against its whole fragmented containing block, on the page its offset falls in (css-break-3 §2.1). |
 | css-multicol column-height-001 | out of scope | `column-height`/`column-wrap` are css-multicol-2 draft properties. |
 | css-multicol column-count-used-001 | reference transport | The shared `.xht` reference wraps its style in `<![CDATA[`; parsed as HTML (nome has no XML parser) it renders blank. The CDATA-free control matches exactly. |
@@ -143,7 +143,7 @@ with one stated substitution, used only as evidence.
 Evidence (mutations, gate logs and the four-host inventory) is under
 `docs/research/data/d1207/` to `d1212/`.
 
-## Rates (D1205, updated through D1214; macOS Poppler 26.08.0)
+## Rates (D1205, updated through D1218; macOS Poppler 26.08.0)
 
 Rates count executed tests; skips are separate. This is a selected smoke subset,
 not a rate over an entire upstream suite.

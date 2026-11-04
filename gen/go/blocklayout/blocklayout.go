@@ -929,7 +929,7 @@ func BmPaddingInlineEnd(model *port.Cells, box int32) int32 {
 }
 
 func BrStride() int32 {
-	return 3
+	return 4
 }
 
 func BrMarginStart() int32 {
@@ -942,6 +942,10 @@ func BrMarginEnd() int32 {
 
 func BrThrough() int32 {
 	return 2
+}
+
+func BrReach() int32 {
+	return 3
 }
 
 func BrCount(results *port.Cells) int32 {
@@ -966,7 +970,71 @@ func brSet(results *port.Cells, row int32, start int32, end int32, through int32
 	port.CellsPush(results, start)
 	port.CellsPush(results, end)
 	port.CellsPush(results, through)
+	port.CellsPush(results, 0)
 	return row
+}
+
+func blIsFloat(model *port.Cells, box int32) int32 {
+	// Whether `box` floats, for a box that is one.
+	if box < 0 {
+		return 0
+	}
+	if BmAt(model, box, BmFloat()) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func brReachOf(frags *port.Cells, results *port.Cells, f int32) int32 {
+	// How far fragment `f`'s content reaches: its size, or farther.
+	var size int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+	var reach int32 = BrAt(results, f, BrReach())
+	if reach > size {
+		return reach
+	}
+	return size
+}
+
+func brReachSet(results *port.Cells, frags *port.Cells, links *port.Cells, boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, box int32, f int32) int32 {
+	// Record how far fragment `f`'s content reaches, when past it. A
+	// box with a definite size reaches as far as any in-flow child does;
+	// any other box only as far as a child that itself reaches past its
+	// own size -- its children are inside it otherwise, and a child
+	// placed below its last border edge (a margin collapsing through) is
+	// not overflow. A formatting-context root reports none: `overflow`
+	// other than `visible` clips (css-break-3 4.1 makes it monolithic).
+	// Floats are not counted: where one goes is the float rules'.
+	if adjoin.AfAt(facts, box, adjoin.AfBfc()) == 1 {
+		return 0
+	}
+	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
+	var end int32 = first + fragment.FrAt(frags, f, fragment.FfCount())
+	var definite int32 = blDefinite(boxes, lines, facts, model, box)
+	var reach int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+	var j int32 = first
+	for j < end {
+		var cf int32 = fragment.FlAt(links, j, fragment.FlFrag())
+		var csize int32 = fragment.FrAt(frags, cf, fragment.FfBlockSize())
+		var creach int32 = brReachOf(frags, results, cf)
+		var bottom int32 = fragment.FlAt(links, j, fragment.FlBlockOffset()) + creach
+		var cbox int32 = fragment.FrAt(frags, cf, fragment.FfBox())
+		if bottom > reach {
+			if blIsFloat(model, cbox) == 0 {
+				if definite == 1 {
+					reach = bottom
+				} else if creach > csize {
+					reach = bottom
+				}
+			}
+		}
+		j += 1
+	}
+	if reach > fragment.FrAt(frags, f, fragment.FfBlockSize()) {
+		if f < BrCount(results) {
+			port.CellsSet(results, (f*BrStride())+BrReach(), reach)
+		}
+	}
+	return 0
 }
 
 func BlInlineSize(model *port.Cells, box int32, avail int32, dir int32) int32 {
@@ -2330,6 +2398,109 @@ func blConsumedOut(model *port.Cells, brk *port.Cells, box int32, carries int32,
 		took = 0
 	}
 	return carried + took
+}
+
+func blDefinite(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, box int32) int32 {
+	// A box with a definite block size whose overflow may be a
+	// parallel flow: no lines, not monolithic, not a formatting-context
+	// root (`overflow` other than `visible` clips, css-break-3 4.1).
+	if BlLineCount(lines, box) > 0 {
+		return 0
+	}
+	if aspectratio.ArContentMin(model, box) == 1 {
+		return 0
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfBfc()) == 1 {
+		return 0
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1 {
+		return 0
+	}
+	return 1
+}
+
+func blSizeSpent(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, tokens *port.Cells, box int32, carried int32) int32 {
+	// Whether earlier fragments consumed this resumed box's whole
+	// definite size: what is left of it is overflow, with no extent.
+	if BlTokenAt(tokens, box) < 0 {
+		return 0
+	}
+	if blDefinite(boxes, lines, facts, model, box) == 0 {
+		return 0
+	}
+	// AND ITS END EDGE PLACED: a sliced box that consumed exactly its
+	// size still owes its block-end border to the next fragment.
+	if carried < ((lu.LuClamp(BmAt(model, box, BmBlockSize())) + BlEdgeEnd(model, brk, box, fragment.FrComplete())) - BlEdgeEnd(model, brk, box, 0)) {
+		return 0
+	}
+	return 1
+}
+
+func blSizeEnds(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, box int32, broken int32, spent int32, room int32, top int32, carried int32) int32 {
+	// Whether a box whose content broke ENDS here: what is left of
+	// its definite size, and its whole end edge, fit the room.
+	if broken == 0 {
+		return 0
+	}
+	if spent == 1 {
+		return 0
+	}
+	if blDefinite(boxes, lines, facts, model, box) == 0 {
+		return 0
+	}
+	var rest int32 = lu.LuClamp(BmAt(model, box, BmBlockSize())) - carried
+	if ((top + rest) + BlEdgeEnd(model, brk, box, fragment.FrComplete())) > room {
+		return 0
+	}
+	return 1
+}
+
+func blOverflowSize(model *port.Cells, brk *port.Cells, box int32, spent int32, ends int32, bsize int32, top int32, carried int32) int32 {
+	// A spent box's fragment is nought; one that ends here is what
+	// was left of its size with its whole end edge.
+	if spent == 1 {
+		return 0
+	}
+	if ends == 0 {
+		return bsize
+	}
+	return (top + (lu.LuClamp(BmAt(model, box, BmBlockSize())) - carried)) + BlEdgeEnd(model, brk, box, fragment.FrComplete())
+}
+
+func BlOverflows(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, frags *port.Cells, kid int32, f int32) int32 {
+	// Whether a child's fragment stopped only inside its OVERFLOW: at
+	// a child, with its whole definite size consumed. Its parent
+	// carries on past it (`pending`) rather than breaking there.
+	var b int32 = fragment.FrAt(frags, f, fragment.FfBreak())
+	if b < 0 {
+		return 0
+	}
+	if b >= boxtree.BxAt(boxes, kid, boxtree.BfCount()) {
+		return 0
+	}
+	if blDefinite(boxes, lines, facts, model, kid) == 0 {
+		return 0
+	}
+	if fragment.FrAt(frags, f, fragment.FfConsumed()) < lu.LuClamp(BmAt(model, kid, BmBlockSize())) {
+		return 0
+	}
+	return 1
+}
+
+func blSpills(frags *port.Cells, results *port.Cells, f int32, top int32, room int32) int32 {
+	// Whether a child that fits the room has content reaching past it
+	// -- overflow of a definite-size box somewhere inside -- and so is
+	// laid out again against the room to break it.
+	if room == lu.LuNone() {
+		return 0
+	}
+	if BrAt(results, f, BrReach()) <= fragment.FrAt(frags, f, fragment.FfBlockSize()) {
+		return 0
+	}
+	if (top + BrAt(results, f, BrReach())) > room {
+		return 1
+	}
+	return 0
 }
 
 func blPendEdge(boxes *port.Cells, lines *port.Cells, tokens *port.Cells, box int32, edge int32) int32 {
@@ -5250,6 +5421,13 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					again = blHeldOver(flts, qmark/5, kidroom)
 					floatsonly = again
 				}
+				// OR WHERE ITS IN-FLOW CONTENT REACHES PAST THE
+				// ROOM: the overflow of a definite size inside it
+				// (D1218).
+				if again == 0 {
+					var stop int32 = blTopOf(struts, inner, content, escaping, cleared, kstart)
+					again = blSpills(frags, results, kidfrag, stop, kidroom)
+				}
 				if again == 1 {
 					var left int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
 					if blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1 {
@@ -5267,10 +5445,10 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 						// for a deferred float, did not break:
 						// the walk carries on past it.
 						if fragment.FrAt(frags, kidfrag, fragment.FfBreak()) != fragment.FrComplete() {
-							if BlAtEnd(boxes, lines, kid, fragment.FrAt(frags, kidfrag, fragment.FfBreak())) == 1 {
-								pending = 1
-							} else {
+							if (BlAtEnd(boxes, lines, kid, fragment.FrAt(frags, kidfrag, fragment.FfBreak())) + BlOverflows(boxes, lines, facts, model, frags, kid, kidfrag)) == 0 {
 								broke = 1
+							} else {
+								pending = 1
 							}
 						}
 						// A LAST-RESORT BREAK BELOW A CHILD
@@ -5474,8 +5652,10 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var sized int32 = blSizeFloor(boxes, kids, facts, model, box, content, lastborder, lastbottom, endEdge, escaping, attached, sizedLess, carried)
 	var splits int32 = blSizeSplits(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind)
 	var broken int32 = blSizeBroken(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, kind)
-	var bsize int32 = blSplitPick(splits, room, blBrokenSize(broken, sized, room))
-	var consumed int32 = blConsumedOut(model, brk, box, splits+broken, bsize, topEdge, carried)
+	var spent int32 = blSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried)
+	var ends int32 = blSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried)
+	var bsize int32 = blOverflowSize(model, brk, box, spent, ends, blSplitPick(splits, room, blBrokenSize(broken, sized, room)), topEdge, carried)
+	var consumed int32 = blConsumedOut(model, brk, box, (splits+broken)+spent, bsize, topEdge, carried)
 	var fstop int32 = blSplitPick(splits, blEndToken(boxes, lines, box)+1, BlCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)))
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box) * (1 - kidclear)
 	var frag int32 = blFragment(model, facts, frags, box, isize, bsize, mode, span, attached+floated, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fstop)
@@ -5487,6 +5667,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var above int32 = strut.StValue(struts, ostart)
 	var below int32 = strut.StValue(struts, oend)
 	brSet(results, frag, above, below, through)
+	brReachSet(results, frags, links, boxes, lines, facts, model, box, frag)
 	strut.StDropTo(struts, mark)
 	return frag
 }

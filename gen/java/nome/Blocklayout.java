@@ -802,7 +802,7 @@ public final class Blocklayout {
         return bmPaddingAt(model, box, bmEdgesInlineEnd(), bmBorderInlineEnd());
     }
     public static int brStride() {
-        return 3;
+        return 4;
     }
     public static int brMarginStart() {
         return 0;
@@ -812,6 +812,9 @@ public final class Blocklayout {
     }
     public static int brThrough() {
         return 2;
+    }
+    public static int brReach() {
+        return 3;
     }
     public static int brCount(nome.Port.Cells results) {
         return nome.Port.cellsLen(results) / brStride();
@@ -833,7 +836,68 @@ public final class Blocklayout {
         nome.Port.cellsPush(results, start);
         nome.Port.cellsPush(results, end);
         nome.Port.cellsPush(results, through);
+        nome.Port.cellsPush(results, 0);
         return row;
+    }
+    public static int blIsFloat(nome.Port.Cells model, int box) {
+        // Whether `box` floats, for a box that is one.
+        if (box < 0) {
+            return 0;
+        }
+        if (bmAt(model, box, bmFloat()) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int brReachOf(nome.Port.Cells frags, nome.Port.Cells results, int f) {
+        // How far fragment `f`'s content reaches: its size, or farther.
+        int size = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+        int reach = brAt(results, f, brReach());
+        if (reach > size) {
+            return reach;
+        }
+        return size;
+    }
+    public static int brReachSet(nome.Port.Cells results, nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, int box, int f) {
+        // Record how far fragment `f`'s content reaches, when past it. A
+        // box with a definite size reaches as far as any in-flow child does;
+        // any other box only as far as a child that itself reaches past its
+        // own size -- its children are inside it otherwise, and a child
+        // placed below its last border edge (a margin collapsing through) is
+        // not overflow. A formatting-context root reports none: `overflow`
+        // other than `visible` clips (css-break-3 4.1 makes it monolithic).
+        // Floats are not counted: where one goes is the float rules'.
+        if (Adjoin.afAt(facts, box, Adjoin.afBfc()) == 1) {
+            return 0;
+        }
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int end = first + Fragment.frAt(frags, f, Fragment.ffCount());
+        int definite = blDefinite(boxes, lines, facts, model, box);
+        int reach = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+        int j = first;
+        while (j < end) {
+            int cf = Fragment.flAt(links, j, Fragment.flFrag());
+            int csize = Fragment.frAt(frags, cf, Fragment.ffBlockSize());
+            int creach = brReachOf(frags, results, cf);
+            int bottom = Fragment.flAt(links, j, Fragment.flBlockOffset()) + creach;
+            int cbox = Fragment.frAt(frags, cf, Fragment.ffBox());
+            if (bottom > reach) {
+                if (blIsFloat(model, cbox) == 0) {
+                    if (definite == 1) {
+                        reach = bottom;
+                    } else if (creach > csize) {
+                        reach = bottom;
+                    }
+                }
+            }
+            j += 1;
+        }
+        if (reach > Fragment.frAt(frags, f, Fragment.ffBlockSize())) {
+            if (f < brCount(results)) {
+                nome.Port.cellsSet(results, (f * brStride()) + brReach(), reach);
+            }
+        }
+        return 0;
     }
     public static int blInlineSize(nome.Port.Cells model, int box, int avail, int dir) {
         // The box's BORDER BOX on the inline axis.
@@ -2117,6 +2181,103 @@ public final class Blocklayout {
             took = 0;
         }
         return carried + took;
+    }
+    public static int blDefinite(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // A box with a definite block size whose overflow may be a
+        // parallel flow: no lines, not monolithic, not a formatting-context
+        // root (`overflow` other than `visible` clips, css-break-3 4.1).
+        if (blLineCount(lines, box) > 0) {
+            return 0;
+        }
+        if (Aspectratio.arContentMin(model, box) == 1) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afBfc()) == 1) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blSizeSpent(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells tokens, int box, int carried) {
+        // Whether earlier fragments consumed this resumed box's whole
+        // definite size: what is left of it is overflow, with no extent.
+        if (blTokenAt(tokens, box) < 0) {
+            return 0;
+        }
+        if (blDefinite(boxes, lines, facts, model, box) == 0) {
+            return 0;
+        }
+        // AND ITS END EDGE PLACED: a sliced box that consumed exactly its
+        // size still owes its block-end border to the next fragment.
+        if (carried < ((Lu.luClamp(bmAt(model, box, bmBlockSize())) + blEdgeEnd(model, brk, box, Fragment.frComplete())) - blEdgeEnd(model, brk, box, 0))) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blSizeEnds(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, int box, int broken, int spent, int room, int top, int carried) {
+        // Whether a box whose content broke ENDS here: what is left of
+        // its definite size, and its whole end edge, fit the room.
+        if (broken == 0) {
+            return 0;
+        }
+        if (spent == 1) {
+            return 0;
+        }
+        if (blDefinite(boxes, lines, facts, model, box) == 0) {
+            return 0;
+        }
+        int rest = Lu.luClamp(bmAt(model, box, bmBlockSize())) - carried;
+        if (((top + rest) + blEdgeEnd(model, brk, box, Fragment.frComplete())) > room) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blOverflowSize(nome.Port.Cells model, nome.Port.Cells brk, int box, int spent, int ends, int bsize, int top, int carried) {
+        // A spent box's fragment is nought; one that ends here is what
+        // was left of its size with its whole end edge.
+        if (spent == 1) {
+            return 0;
+        }
+        if (ends == 0) {
+            return bsize;
+        }
+        return (top + (Lu.luClamp(bmAt(model, box, bmBlockSize())) - carried)) + blEdgeEnd(model, brk, box, Fragment.frComplete());
+    }
+    public static int blOverflows(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells frags, int kid, int f) {
+        // Whether a child's fragment stopped only inside its OVERFLOW: at
+        // a child, with its whole definite size consumed. Its parent
+        // carries on past it (`pending`) rather than breaking there.
+        int b = Fragment.frAt(frags, f, Fragment.ffBreak());
+        if (b < 0) {
+            return 0;
+        }
+        if (b >= Boxtree.bxAt(boxes, kid, Boxtree.bfCount())) {
+            return 0;
+        }
+        if (blDefinite(boxes, lines, facts, model, kid) == 0) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, f, Fragment.ffConsumed()) < Lu.luClamp(bmAt(model, kid, bmBlockSize()))) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blSpills(nome.Port.Cells frags, nome.Port.Cells results, int f, int top, int room) {
+        // Whether a child that fits the room has content reaching past it
+        // -- overflow of a definite-size box somewhere inside -- and so is
+        // laid out again against the room to break it.
+        if (room == Lu.luNone()) {
+            return 0;
+        }
+        if (brAt(results, f, brReach()) <= Fragment.frAt(frags, f, Fragment.ffBlockSize())) {
+            return 0;
+        }
+        if ((top + brAt(results, f, brReach())) > room) {
+            return 1;
+        }
+        return 0;
     }
     public static int blPendEdge(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells tokens, int box, int edge) {
         // A fragment resumed PAST ITS END holds only floats an earlier page
@@ -4968,6 +5129,13 @@ public final class Blocklayout {
                         again = blHeldOver(flts, qmark / 5, kidroom);
                         floatsonly = again;
                     }
+                    // OR WHERE ITS IN-FLOW CONTENT REACHES PAST THE
+                    // ROOM: the overflow of a definite size inside it
+                    // (D1218).
+                    if (again == 0) {
+                        int stop = blTopOf(struts, inner, content, escaping, cleared, kstart);
+                        again = blSpills(frags, results, kidfrag, stop, kidroom);
+                    }
                     if (again == 1) {
                         int left = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart);
                         if (blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) {
@@ -4985,10 +5153,10 @@ public final class Blocklayout {
                             // for a deferred float, did not break:
                             // the walk carries on past it.
                             if (Fragment.frAt(frags, kidfrag, Fragment.ffBreak()) != Fragment.frComplete()) {
-                                if (blAtEnd(boxes, lines, kid, Fragment.frAt(frags, kidfrag, Fragment.ffBreak())) == 1) {
-                                    pending = 1;
-                                } else {
+                                if ((blAtEnd(boxes, lines, kid, Fragment.frAt(frags, kidfrag, Fragment.ffBreak())) + blOverflows(boxes, lines, facts, model, frags, kid, kidfrag)) == 0) {
                                     broke = 1;
+                                } else {
+                                    pending = 1;
                                 }
                             }
                             // A LAST-RESORT BREAK BELOW A CHILD
@@ -5192,8 +5360,10 @@ public final class Blocklayout {
         int sized = blSizeFloor(boxes, kids, facts, model, box, content, lastborder, lastbottom, endEdge, escaping, attached, sizedLess, carried);
         int splits = blSizeSplits(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind);
         int broken = blSizeBroken(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, kind);
-        int bsize = blSplitPick(splits, room, blBrokenSize(broken, sized, room));
-        int consumed = blConsumedOut(model, brk, box, splits + broken, bsize, topEdge, carried);
+        int spent = blSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried);
+        int ends = blSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried);
+        int bsize = blOverflowSize(model, brk, box, spent, ends, blSplitPick(splits, room, blBrokenSize(broken, sized, room)), topEdge, carried);
+        int consumed = blConsumedOut(model, brk, box, (splits + broken) + spent, bsize, topEdge, carried);
         int fstop = blSplitPick(splits, blEndToken(boxes, lines, box) + 1, blCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)));
         int through = Adjoin.ajThrough(boxes, kids, facts, box) * (1 - kidclear);
         int frag = blFragment(model, facts, frags, box, isize, bsize, mode, span, attached + floated, Fragment.frNoBaseline(), Fragment.frNoBaseline(), fstop);
@@ -5205,6 +5375,7 @@ public final class Blocklayout {
         int above = Strut.stValue(struts, ostart);
         int below = Strut.stValue(struts, oend);
         brSet(results, frag, above, below, through);
+        brReachSet(results, frags, links, boxes, lines, facts, model, box, frag);
         Strut.stDropTo(struts, mark);
         return frag;
     }

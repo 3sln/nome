@@ -284,6 +284,48 @@ func main() {
         check("column carry: break-inside avoid keeps it whole in its column",blue(mc("column-fill:auto;height:200px",`<div style="height:100px"></div><div class=b style="height:150px;break-inside:avoid"></div>`),0),"12800,0,12800,9600")
     }
 
+    // D1218: css-break-3 2.1 -- content overflowing a fixed-size box is a
+    // parallel flow: it breaks at the fragmentainer's end and carries on at
+    // the next one's top, while the box ends where its size does and what
+    // follows it keeps its place. Pages 200px = 12800 LU; fills x,y,w,h.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body) }
+        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
+        fills:=func(body string, page int32, colour int32) string {
+            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(body string, page int32) string { return fills(body,page,-16776961) }
+        red:=func(body string, page int32) string { return fills(body,page,-65536) }
+        spill:=`<div class=r style="height:100px"><div class=b style="height:500px"></div></div><div class=r style="height:50px"></div>`
+        check("overflow flow: content past a fixed-size box breaks at the page",blue(spill,0),"0,0,25600,12800")
+        check("overflow flow: and what follows the box keeps its place below it",red(spill,0),"0,0,25600,6400 0,6400,25600,3200")
+        check("overflow flow: the overflow carries on at the next pages' tops",blue(spill,1)+" "+blue(spill,2)+" "+pages(spill),"0,0,25600,12800 0,0,25600,6400 3")
+        check("overflow flow: the spent box takes no room there",red(spill,1),"0,0,25600,0")
+        spillb:=`<div class=r style="height:100px;border-bottom:10px solid black"><div class=b style="height:500px"></div></div>`
+        check("overflow flow: and draws no second end edge where its overflow ends",red(spillb,0)+" | "+red(spillb,2),"0,0,25600,7040 | 0,0,25600,0")
+        gap:=`<div class=r style="height:100px"><div style="height:150px"></div><div class=b style="height:200px"></div></div><div class=r style="height:50px"></div>`
+        check("overflow flow: an overflowing child crossing the page breaks there",blue(gap,0)+" | "+blue(gap,1),"0,9600,25600,3200 | 0,0,25600,9600")
+        nest:=`<div><div class=r style="height:100px"><div class=b style="height:500px"></div></div></div><div class=r style="height:50px"></div>`
+        check("overflow flow: found through an auto-height ancestor",blue(nest,1),"0,0,25600,12800")
+        check("overflow flow: overflow hidden clips and stays on its page",pages(`<div style="height:100px;overflow:hidden"><div style="height:500px"></div></div>`),"1")
+        check("overflow flow: so does overflow clip with a height, which is monolithic",pages(`<div style="height:100px;overflow:clip"><div style="height:500px"></div></div>`),"1")
+        check("overflow flow: a clipped box that does not fit moves whole",blue(`<div style="height:150px"></div><div class=b style="height:100px;overflow:clip"></div>`,1),"0,0,25600,6400")
+        border:=`<div style="height:150px"></div><div class=r style="height:100px;border-bottom:10px solid black"><div class=b style="height:200px"></div></div><div class=r style="height:50px"></div>`
+        check("overflow flow: a box whose rest passes the page fills it first",red(border,0),"0,9600,25600,3200")
+        check("overflow flow: then ends with its border, its overflow beside what follows",red(border,1)+" | "+blue(border,1),"0,0,25600,3840 0,3840,25600,3200 | 0,0,25600,9600")
+        cols:=`<div style="columns:4;column-gap:0;column-fill:auto;height:100px;width:400px"><div class=r style="height:50px"></div><div class=r style="height:100px"><div style="height:150px"></div><div class=b style="height:200px"></div></div><div class=r style="height:50px"></div></div>`
+        check("overflow flow: in columns, what follows the box stays in column two",red(cols,0),"0,0,6400,3200 0,3200,6400,3200 6400,0,6400,3200 12800,0,6400,0 19200,0,6400,0 6400,3200,6400,3200")
+        check("overflow flow: and the overflow takes columns three and four",blue(cols,0),"12800,0,6400,6400 19200,0,6400,6400")
+    }
+
     // C4 crashers (native and review) must complete or return a named resource refusal.
     // The raw fixtures are generated by Go native fuzzing, never by this gate.
     {
