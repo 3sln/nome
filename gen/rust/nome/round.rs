@@ -4177,7 +4177,88 @@ pub(crate) fn rd_cb_origin(frags: &mut crate::port::Cells, links: &mut crate::po
     }
     return at + edge;
 }
-pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub(crate) fn rd_abs_tall(frags: &mut crate::port::Cells, model: &mut crate::port::Cells, flow: &mut crate::port::Cells, cb: i32, tall: i32) -> i32 {
+    // The containing block's padding-box block size over EVERY
+    // fragment the flow placed, or `tall` for one fragment or none.
+    if cb < 0 {
+        return tall;
+    }
+    let n: i32 = rd_fp_count(flow);
+    let mut seen: i32 = 0;
+    let mut sum: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        if rd_fp_at(flow, i, rd_fp_box()) == cb {
+            let f: i32 = rd_fp_at(flow, i, rd_fp_frag());
+            seen += 1;
+            sum += fr_at(frags, f, ff_block_size());
+        }
+        i += 1;
+    }
+    if seen < 2 {
+        return tall;
+    }
+    let edge: i32 = bm_at(model, cb, bm_border_block_start()) + bm_at(model, cb, bm_border_block_end());
+    if edge >= sum {
+        return 0;
+    }
+    return sum - edge;
+}
+pub(crate) fn rd_abs_move(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, flow: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, row: i32, cb: i32, ob: i32, mode: i32) -> i32 {
+    // Move placement `row` to the fragment of `cb` its block offset
+    // falls in: the offset from the first fragment's padding top is
+    // walked down the fragments' content extents, in flow order, and
+    // the box lands on that fragment's page at the remainder. Answers
+    // 1 when it moved.
+    if cb < 0 {
+        return 0;
+    }
+    if wm_vertical(mode) != 0 {
+        return 0;
+    }
+    let n: i32 = rd_fp_count(flow);
+    let off: i32 = rd_fp_at(placed, row, rd_fp_block()) - ob;
+    let mut c: i32 = 0;
+    let mut seen: i32 = 0;
+    let mut lpage: i32 = -1;
+    let mut lorigin: i32 = 0;
+    let mut lc: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        if rd_fp_at(flow, i, rd_fp_box()) == cb {
+            let f: i32 = rd_fp_at(flow, i, rd_fp_frag());
+            let size: i32 = fr_at(frags, f, ff_block_size());
+            let mut ext: i32 = size;
+            let mut origin: i32 = ob;
+            if seen == 0 {
+                ext = size - bm_at(model, cb, bm_border_block_start());
+            } else {
+                origin = rd_carry(frags, links, f, -1, 1);
+            }
+            if off < (c + ext) {
+                if seen == 0 {
+                    return 0;
+                }
+                crate::port::cells_set(placed, (row * rd_fp_stride()) + rd_fp_page(), rd_fp_at(flow, i, rd_fp_page()));
+                crate::port::cells_set(placed, (row * rd_fp_stride()) + rd_fp_block(), origin + (off - c));
+                return 1;
+            }
+            lpage = rd_fp_at(flow, i, rd_fp_page());
+            lorigin = origin;
+            lc = c;
+            seen += 1;
+            c += ext;
+        }
+        i += 1;
+    }
+    if seen < 2 {
+        return 0;
+    }
+    crate::port::cells_set(placed, (row * rd_fp_stride()) + rd_fp_page(), lpage);
+    crate::port::cells_set(placed, (row * rd_fp_stride()) + rd_fp_block(), lorigin + (off - lc));
+    return 1;
+}
+pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, flow: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // Every absolutely positioned box, placed once. Answers how many
     // placements there are, which is one per box -- where `rd-fixed`
     // answers one per (page, box).
@@ -4198,7 +4279,8 @@ pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
             let frag: i32 = fr_first_of(frags, cb);
             if frag >= 0 {
                 wide = po_cb_inline(frags, model, frag);
-                tall = po_cb_block(frags, model, frag);
+                let first_tall: i32 = po_cb_block(frags, model, frag);
+                tall = rd_abs_tall(frags, model, flow, cb, first_tall);
             }
         }
         // AND THE PAGE IS BOUND FIRST, because Rust refuses two
@@ -4215,6 +4297,8 @@ pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
         let oi: i32 = rd_cb_origin(frags, links, model, facts, placed, cb, 0);
         let ob: i32 = rd_cb_origin(frags, links, model, facts, placed, cb, 1);
         rd_fx_one(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob);
+        let last: i32 = rd_fp_count(placed) - 1;
+        rd_abs_move(frags, links, model, flow, placed, last, cb, ob, mode);
         i += 1;
     }
     return rd_fp_count(placed);

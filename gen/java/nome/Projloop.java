@@ -347,7 +347,7 @@ public final class Projloop {
             Round.rdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir);
             Round.rdPlaceOut(frags, links, oof, placed);
             Round.rdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.newCells(), abs, 1);
-            Round.rdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, inline, firstRoom, mode, dir);
+            Round.rdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, inline, firstRoom, mode, dir);
             Round.rdPlaceOut(frags, links, oof, placed);
             // Atomic inlines owned by positioned paragraphs acquire their
             // placements only after those paragraphs. Earlier owners are

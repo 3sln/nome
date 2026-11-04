@@ -384,7 +384,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir)
 		round.RdPlaceOut(frags, links, oof, placed)
 		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), abs, 1)
-		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, inline, firstRoom, mode, dir)
+		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, inline, firstRoom, mode, dir)
 		round.RdPlaceOut(frags, links, oof, placed)
 		// Atomic inlines owned by positioned paragraphs acquire their
 		// placements only after those paragraphs. Earlier owners are

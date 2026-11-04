@@ -1962,10 +1962,117 @@ pub fn bl_at_end(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells,
     if bx_at(boxes, r#box, bf_inner()) == it_flex() {
         return 0;
     }
-    if token >= bl_end_token(boxes, lines, r#box) {
+    // EXACTLY the end and not past it: past it is a block-size
+    // continuation (D1214), which is a break and not a pending float.
+    if token == bl_end_token(boxes, lines, r#box) {
         return 1;
     }
     return 0;
+}
+pub fn bl_size_carried(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The content extent earlier fragments of a size continuation
+    // consumed, or 0.
+    let t: i32 = bl_token_at(tokens, r#box);
+    let e: i32 = bl_end_token(boxes, lines, r#box);
+    if t > e {
+        return t - (e + 1);
+    }
+    return 0;
+}
+pub(crate) fn bl_size_less(bsize: i32, start: i32, top: i32, end: i32, carried: i32) -> i32 {
+    // A fragment's size with what earlier fragments consumed taken
+    // off its content box, never below its own edges. `bsize` was
+    // measured with the box's whole block-start edge (`start`), which
+    // a sliced continuation does not carry: it has `top`.
+    if carried <= 0 {
+        return bsize;
+    }
+    let inside: i32 = (bsize - start) - end;
+    if inside <= carried {
+        return top + end;
+    }
+    return (top + end) + (inside - carried);
+}
+pub(crate) fn bl_size_splits(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, walking: i32, cut: i32, stopped: i32, pending: i32, content: i32, size: i32, kind: i32) -> i32 {
+    // Whether this fragment ends at the room with its definite size
+    // (or minimum) carried on: a bounded room the size passes, every
+    // child laid out and the content inside the room, no column walk,
+    // no lines, no cut measure, no pending float.
+    // 
+    // ONLY ON PAGES, AND ONLY WHAT NO PAGE COULD HOLD: a box whose rest
+    // is taller than a whole page overflowed it before, losing the rest,
+    // and is the case this decides. One that a fresh page would hold
+    // keeps moving whole or overflowing as before, and columns keep
+    // their balancing (ROADMAP P8.2: the rest of css-break-3 4.4).
+    if kind != bk_type_page() {
+        return 0;
+    }
+    if bl_page_room(tokens, boxes) == lu_none() {
+        return 0;
+    }
+    if size <= bl_page_room(tokens, boxes) {
+        return 0;
+    }
+    if room == lu_none() {
+        return 0;
+    }
+    if walking == 1 {
+        return 0;
+    }
+    if cut == 1 {
+        return 0;
+    }
+    if stopped != fr_complete() {
+        return 0;
+    }
+    if pending == 1 {
+        return 0;
+    }
+    if bl_line_count(lines, r#box) > 0 {
+        return 0;
+    }
+    if ar_content_min(model, r#box) == 1 {
+        return 0;
+    }
+    // NOR A FORMATTING-CONTEXT ROOT: `overflow` other than `visible`
+    // with a definite size is monolithic (css-break-3 4.1), and the
+    // root, a float, a flow-root are kept whole as before.
+    if af_at(facts, r#box, af_bfc()) == 1 {
+        return 0;
+    }
+    if bl_token_at(tokens, r#box) >= 0 {
+        if bl_token_at(tokens, r#box) <= bl_end_token(boxes, lines, r#box) {
+            return 0;
+        }
+    }
+    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 1 {
+        if bm_at(model, r#box, bm_min_block()) <= 0 {
+            return 0;
+        }
+    }
+    if content > room {
+        return 0;
+    }
+    if size <= room {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_split_pick(splits: i32, yes: i32, no: i32) -> i32 {
+    if splits == 1 {
+        return yes;
+    }
+    return no;
+}
+pub(crate) fn bl_size_token(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, room: i32, top: i32, carried: i32) -> i32 {
+    // The continuation token of a fragment that fills `room`: its
+    // content extent there added to what was carried in.
+    let end: i32 = bl_edge_end(model, brk, r#box, 0);
+    let mut took: i32 = (room - top) - end;
+    if took < 0 {
+        took = 0;
+    }
+    return (bl_end_token(boxes, lines, r#box) + 1) + (carried + took);
 }
 pub(crate) fn bl_pend_edge(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, edge: i32) -> i32 {
     // A fragment resumed PAST ITS END holds only floats an earlier page
@@ -5017,9 +5124,15 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
     let end_edge: i32 = bl_walk_pick(bl_pend_edge(boxes, lines, tokens, r#box, bl_edge_end(model, brk, r#box, stopped)), 0, walking);
     let raw_size: i32 = bl_para_size(boxes, kids, facts, model, lines, heights, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, parafrom, paralines);
-    let bsize: i32 = bl_cut_size(cut, lastborder, bl_contain(facts, model, flts, r#box, raw_size, top_edge, end_edge, emark_q / 5));
+    let bsize0: i32 = bl_cut_size(cut, lastborder, bl_contain(facts, model, flts, r#box, raw_size, top_edge, end_edge, emark_q / 5));
+    let carried: i32 = bl_size_carried(boxes, lines, tokens, r#box);
+    let sized: i32 = bl_size_less(bsize0, lu_clamp(bm_at(model, r#box, bm_edges_block_start())), top_edge, end_edge, carried);
+    let splits: i32 = bl_size_splits(boxes, lines, facts, model, tokens, r#box, room, walking, cut, stopped, pending, content, sized, kind);
+    let bsize: i32 = bl_split_pick(splits, room, sized);
+    let stoken: i32 = bl_size_token(boxes, lines, model, brk, r#box, room, top_edge, carried);
+    let fstop: i32 = bl_split_pick(splits, stoken, bl_cut_token(cut, bl_final_stop(boxes, lines, r#box, stopped, pending)));
     let through: i32 = aj_through(boxes, kids, facts, r#box) * (1 - kidclear);
-    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, bsize, mode, span, attached + floated, fr_no_baseline(), fr_no_baseline(), bl_cut_token(cut, bl_final_stop(boxes, lines, r#box, stopped, pending)));
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, bsize, mode, span, attached + floated, fr_no_baseline(), fr_no_baseline(), fstop);
     // AND ITS BASELINES (D968), which a flex line aligns on.
     bl_baselines(frags, links, model, lines, frag, r#box, top_edge, bl_whole_para(parafrom, stopped));
     let above: i32 = st_value(struts, ostart);

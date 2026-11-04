@@ -1,0 +1,35 @@
+{
+ "baseline": "768b1291 (D1212; kin identical to 2fca9e91, whose D1212 after-arm evidence is reused as the before arm)",
+ "listing": "2a688e7 (D1204), the 1090-input set",
+ "after": "working tree of D1214 (D1213 520046fb + D1214), drivers a867cf07",
+ "inputs": 1090,
+ "unchanged": 1087,
+ "changed": 3,
+ "four_host_agreement": "every after arm identical in go/rust/java/csharp",
+ "attribution_by_go_driver": {
+  "768b1291": "2254bc46",
+  "520046fb (D1213)": "16a1ef94",
+  "D1214": "a867cf07"
+ },
+ "changes": {
+  "test/wspace/css-text-3.html": {
+   "decision": "D1213",
+   "pages": "73->73",
+   "why": "the spec's monospace samples `width: 5ch` / `3ch` at font-size 2em now measure Cousine's 0 (1229/2048 em) instead of half an em; rasters differ on pages 17-18 only, text identical"
+  },
+  "test/flex/css-flexbox-1.html": {
+   "decision": "D1214",
+   "pages": "92->92",
+   "why": "one absolutely positioned self-link pilcrow (drawn at x<0, outside the page area) and its two link annotations move from page 40 to 41, the page its offset falls in inside its fragmented containing block; 20/40-dpi rasters identical"
+  },
+  "test/acceptance/stickyinput/fragmented.html": {
+   "decision": "D1214",
+   "pages": "2->2",
+   "why": "a 220px sticky box on 180px pages: before, page 1 empty and the whole box overflowing page 2; after, its first fragment fills page 1 from y=20 (Chrome 156: [0,20,80,160], d1185/chrome-initial.json) and its 40px rest is on page 2 at the sticky offset (Chrome: [0,0,80,60]; the per-fragment sticky shift is not this decision)"
+  }
+ },
+ "transients": [
+  "cohort 1: book-192 (1536 pages) exceeded the 180s render timeout under load 25-80 three times; --render-timeout 1200 and a 3600s cohort cap completed it",
+  "cohort 3: one driver-go exit 2 on filter-effects-1, not reproduced in two reruns (167s, 0.9 GB RSS); the retry rendered all four hosts identical to the before arm"
+ ]
+}

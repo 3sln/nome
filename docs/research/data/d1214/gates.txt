@@ -1,0 +1,29 @@
+unit rc=0 FAIL=0 122s
+engine rc=0 FAIL=0 137s
+limits rc=0 FAIL=0 105s
+identity rc=0 FAIL=0 88s
+driver rc=0 FAIL=0 98s
+check rc=0 FAIL=0 40s
+harnesses rc=0 FAIL=0 71s
+pagecol rc=0 FAIL=0 1s
+multicol rc=0 FAIL=0 1s
+fragmentainer rc=0 FAIL=0 1s
+positioned rc=0 FAIL=0 1s
+footnote rc=0 FAIL=0 1s
+breakprop rc=0 FAIL=0 0s
+earlybreak rc=0 FAIL=0 1s
+tablepage rc=0 FAIL=0 1s
+boxtree rc=0 FAIL=0 3s
+pagefloat rc=0 FAIL=0 1s
+absolute rc=0 FAIL=0 4s
+running rc=0 FAIL=0 1s
+pagebox rc=0 FAIL=0 1s
+wpt rc=0 FAIL=0 47s
+reftest rc=0 FAIL=0 27s
+acceptance-check rc=0 FAIL=0 105s
+acceptance --verify rc=0 FAIL=0 52s
+fonts rc=0 FAIL=0 657s
+fuzz-replay rc=1 FAIL=1 501s
+docs --check rc=0 FAIL=0 466s
+DONE
+# fuzz-replay: Render-svg-use-big csharp hit the 10s per-case cap (load 11-18); D1213's HEAD-worktree baseline fails the same case the same way (d1213/gates.txt)

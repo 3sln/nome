@@ -1,0 +1,82 @@
+[
+ {
+  "name": "never-splits",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "carried size",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "carried size: an empty 400px block takes two 200px pages",
+  "assertion_red": true,
+  "seconds": 346,
+  "source_sha256": "24a912d0e3e0bc83902492aed0c9a4141a2b91f2ea3ccf34458e63ce89266df9",
+  "tail": "    carried size: an empty 400px block takes two 200px pages\n      want \"3\"\n      got  \"2\"\n    carried size: and its sibling starts the third page\n      want \"0,0,25600,3200\"\n      got  \"\"\n    carried size: content that fits does not end the box\n      want \"3\"\n      got  \"2\"\n    carried size: the next page holds only what is left\n      want \"0,6400,25600,3200\"\n      got  \"0,0,25600,3200\"\n    carried size: a minimum height carries the same way\n      want \"3\"\n      got  \"2\"\n    carried size: the end border comes after the remainder\n      want \"0,1280,25600,3200\"\n      got  \"\"\n  engine: 3 of 9 (33.3%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "rest-not-reduced",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "carried size",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "carried size: the next page holds only what is left",
+  "assertion_red": true,
+  "seconds": 551,
+  "source_sha256": "24a912d0e3e0bc83902492aed0c9a4141a2b91f2ea3ccf34458e63ce89266df9",
+  "tail": "    carried size: an empty 400px block takes two 200px pages\n      want \"3\"\n      got  \"78126\"\n    carried size: and its sibling starts the third page\n      want \"0,0,25600,3200\"\n      got  \"\"\n    carried size: content that fits does not end the box\n      want \"3\"\n      got  \"78126\"\n    carried size: the next page holds only what is left\n      want \"0,6400,25600,3200\"\n      got  \"\"\n    carried size: a minimum height carries the same way\n      want \"3\"\n      got  \"78126\"\n    carried size: the end border comes after the remainder\n      want \"0,1280,25600,3200\"\n      got  \"\"\npanic: the stage ms limit is 300000 and this document reached 300001. Raise it with NOME_LIMIT_STAGE_MS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n\ngoroutine 1 [running]:\nnome/port.LimitBreachAt(0xc?, 0x0?, 0x112ec42?)\n\tnome/port/port.go:186 +0x120\nnome/port.LimitBreach(0xc?, 0x0?)\n\tnome/port/port.go:181 +0x34\nnome/limits.LkStage(0x6632913753)\n\tnome/limits/limits.go:199 +0x5c\nnome/nome.(*Engine).Project(0x14002b9a020, 0x14000052d80?, {0x6400, 0x3200, 0x3200, 0x0, 0x0})\n\tnome/nome/document.go:2784 +0xb8\nmain.main.func11({0x1400047e0c0?, 0x101169eae?}, 0x1c750?)\n\tnome/main.go:175 +0x84\nmain.main()\n\tnome/main.go:194 +0x1428\nexit status 2\nError while executing task: engine\n"
+ },
+ {
+  "name": "consumed-not-accumulated",
+  "path": "kin/blocklayout.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "carried size",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "carried size: the end border comes after the remainder",
+  "assertion_red": false,
+  "seconds": 129,
+  "source_sha256": "24a912d0e3e0bc83902492aed0c9a4141a2b91f2ea3ccf34458e63ce89266df9",
+  "tail": "100000 and this document reached 100001. Raise it with NOME_LIMIT_PAGES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n\ngoroutine 1 [running]:\nnome/port.LimitBreachAt(0x4?, 0x140?, 0x18f5f8?)\n\tnome/port/port.go:186 +0x120\nnome/port.LimitBreach(0x0?, 0x6400?)\n\tnome/port/port.go:181 +0x34\nnome/round.RdPageFragsMode(0x1400000e690, 0x1400018f6b8, 0x1400018f6a0, 0x1400018f688, 0x1400018f628, 0x1400018f670, 0x1400018fa90?, 0x1400018f5f8, 0x1400000e5d0?, 0xb87973ff00000003?, ...)\n\tnome/round/round.go:1084 +0x4ac\nnome/round.RdBreakMode(0x105cc0108?, 0x10?, 0x14000080900?, 0x14000301820?, 0x0?, 0x1400018e9b8?, 0x1048e41b4?, 0x8?, 0x0?, 0x14000000000?, ...)\n\tnome/round/round.go:1146 +0x90\nnome/round.RdPrintedBreak(0x1400018ef80?, 0x1400018ef68?, 0x1400018ef50?, 0x1400018ef38?, 0x1400018ef20?, 0x1400018ef08?, 0x1400018eef0?, 0x1400018eed8?, 0x1400000e648?, 0x14000000000?, ...)\n\tnome/round/round.go:1156 +0x70\nnome/projloop.PjProject(_, _, _, _, _, {_, _, _}, _, _, ...)\n\tnome/projloop/projloop.go:256 +0x1990\nnome/nome.(*Engine).projectStage(0x14000110110?, 0x14000af2280, {0x6400, 0x3200, 0x3200, 0x0, 0x0})\n\tnome/nome/document.go:2809 +0x4e4\nnome/nome.(*Engine).Project(0x140001460e0, 0x104aa3528?, {0x6400, 0x3200, 0x3200, 0x0, 0x0})\n\tnome/nome/document.go:2783 +0xa0\nmain.main.func11({0x104af7956?, 0x3f?}, 0x11ff0?)\n\tnome/main.go:175 +0x84\nmain.main()\n\tnome/main.go:190 +0x12e0\nexit status 2\nError while executing task: engine\n"
+ },
+ {
+  "name": "cb-first-fragment-only",
+  "path": "kin/round.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "fragmented containing",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "fragmented containing block: bottom 0 is the foot of the whole box",
+  "assertion_red": true,
+  "seconds": 179,
+  "source_sha256": "1e120e0e0081448bfa288821c2e79772145c42163918a8123f0d98343923a323",
+  "tail": "    fragmented containing block: bottom 0 is the foot of the whole box\n      want \"3200,0,3200,6400\"\n      got  \"\"\n    fragmented containing block: and nothing is drawn on the first page\n      want \"\"\n      got  \"3200,6400,3200,6400\"\n  engine: 2 of 4 (50.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "abs-not-moved",
+  "path": "kin/round.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "fragmented containing",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "fragmented containing block: top 250px lands on the second page",
+  "assertion_red": true,
+  "seconds": 177,
+  "source_sha256": "1e120e0e0081448bfa288821c2e79772145c42163918a8123f0d98343923a323",
+  "tail": "    fragmented containing block: bottom 0 is the foot of the whole box\n      want \"3200,0,3200,6400\"\n      got  \"\"\n    fragmented containing block: and nothing is drawn on the first page\n      want \"\"\n      got  \"3200,25600,3200,6400\"\n    fragmented containing block: top 250px lands on the second page\n      want \"3200,3200,3200,6400\"\n      got  \"\"\n  engine: 1 of 4 (25.0%)\nexit status 1\nError while executing task: engine\n"
+ }
+]

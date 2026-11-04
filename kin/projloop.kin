@@ -409,7 +409,7 @@
                       (new-cells) abs 1)
           (rd-absolute frags links results struts kidbuf oof oftok cands poi
                        pob (new-cells) boxes kids facts model flts brk lines
-                       intr heights abs posn out inline first-room mode dir)
+                       intr heights abs posn out placed inline first-room mode dir)
           (rd-place-out frags links oof placed)
           (comment "Atomic inlines owned by positioned paragraphs acquire their")
           (comment "placements only after those paragraphs. Earlier owners are")

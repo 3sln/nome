@@ -761,10 +761,14 @@ fn test_a_page_always_advances() {
     let root: i32 = build_doc(nodes, disp, facts, model, brk, 6, 3200);
     let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
     let n: i32 = rd_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 640, wm_horizontal_tb(), wm_ltr());
-    crate::port::assert_eq(crate::port::cells_len(pagefrags), 6, "a room smaller than one block is a page each");
+    // D1214: css-break-3 4.4 consumes a definite block size
+    // across pages, so each 3200 block on 640 pages takes five
+    // of them rather than overflowing one: 6 x 5 = 30, and the
+    // sixth starts on page 25.
+    crate::port::assert_eq(crate::port::cells_len(pagefrags), 30, "a room smaller than one block carries it over five pages");
     crate::port::assert_eq(n, 7, "and the state still answers every box");
     crate::port::assert_eq(rd_page_of(state, 1), 0, "the first block on the first page");
-    crate::port::assert_eq(rd_page_of(state, 6), 5, "and the sixth on the sixth");
+    crate::port::assert_eq(rd_page_of(state, 6), 25, "and the sixth on the twenty-sixth");
     // A ROOM THAT TAKES EVERYTHING IS ONE PAGE, which is the
     // other end of the same loop.
     rd_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, wm_horizontal_tb(), wm_ltr());
@@ -1188,7 +1192,7 @@ fn test_an_absolute_box_is_placed_once_in_its_containing_block() {
     let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(pages, 2, "three 50px blocks fill two 100px pages");
     fr_box_state(frags, pagefrags, bx_count(boxes), state);
-    let many: i32 = rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    let many: i32 = rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, &mut crate::port::Cells::new(), 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(many, 1, "ONE placement, whatever the page count");
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_box()), 4, "and it is the out-of-flow box");
     // ON THE CONTAINING BLOCK'S PAGE, which is the root's --
@@ -1258,7 +1262,7 @@ fn test_an_absolute_box_is_placed_against_the_padding_box() {
     let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_that(pages > 0, "the flow filled at least one page");
     fr_box_state(frags, pagefrags, bx_count(boxes), state);
-    rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, &mut crate::port::Cells::new(), 12800, 6400, wm_horizontal_tb(), wm_ltr());
     // The root's border box is the page area, 12800; its padding
     // box is that less two borders of 640, which is 11520 starting
     // at 640. A 1600 box at `right: 0` starts 11520 - 1600 = 9920
@@ -1270,7 +1274,7 @@ fn test_an_absolute_box_is_placed_against_the_padding_box() {
     // 1600 is 11200, and the difference between the two answers is
     // exactly the root's far border.
     let nothing: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, &mut crate::port::Cells::new(), 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_inline()), 11200, "against the page area it is 1280 further out");
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_page()), 0, "and the initial containing block is the FIRST page");
 }
@@ -1323,7 +1327,7 @@ fn test_an_absolute_box_takes_the_padding_box_on_the_block_axis() {
     crate::port::cells_set(posn, rootbox, 1);
     rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     fr_box_state(frags, pagefrags, bx_count(boxes), state);
-    rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, &mut crate::port::Cells::new(), 12800, 6400, wm_horizontal_tb(), wm_ltr());
     // The root's first fragment is a page tall, 6400; its padding
     // box is that less the 3200 of block-start border, which is
     // 3200 starting at 3200. A 6400-tall box at `bottom: 0` starts
@@ -1338,7 +1342,7 @@ fn test_an_absolute_box_takes_the_padding_box_on_the_block_axis() {
     // less the 6400 box: the border is only at the start, so the
     // two containing blocks end at the same line.
     let nothing: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, &mut crate::port::Cells::new(), 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_block()), 0, "against the page area the box ends where the area does");
 }
 #[test]

@@ -115,7 +115,7 @@ metrics, actual/expected outcomes and per-suite rates. Temporary PDFs and PPMs
 are removed on normal exit, exceptions and SIGTERM. Evidence for D1205 is in
 `docs/research/data/d1205/`.
 
-## Known-difference triage (D1207–D1213)
+## Known-difference triage (D1207–D1214)
 
 Each of the 15 D1205 expected differences was diagnosed against the governing
 specification. Seven were nome bugs, fixed in kin and promoted to
@@ -132,8 +132,8 @@ with one stated substitution, used only as evidence.
 | css-backgrounds body-propagation-001 | pass, D1210 | The root/body canvas background was never painted (css-backgrounds-3 §2.11, css-page-3 §3.1). |
 | css-fonts font-size-zero-1 | pass, D1211 | Unitless `font-size: 0` kept the parent size (css-values-4 §6.1). |
 | css-text white-space-normal-011 | pass, D1213 | `ch` used the 0.5em fallback; it is now the primary font's `0` advance (css-values-4 §6.1.1), 1229/2048 em in the bundled monospace. |
-| css-break block-in-inline-001 | nome limitation | Overflow of a fixed-size box is not fragmented as a parallel flow (css-break-3 §2.1); 10,800 pixels against the CDATA-free control. |
-| css-break abspos-001-print | nome limitation | A fixed-height block does not carry its remaining block-size to later pages (reference prints 2 pages, not 3), and the abspos half against a fragmented relative container is dropped (css-break-3 §2.1). |
+| css-break block-in-inline-001 | nome limitation | Overflow of a fixed-size box is not fragmented as a parallel flow (css-break-3 §2.1); 10,800 pixels against the CDATA-free control. D1214 carries definite sizes across pages only, not columns or overflow. |
+| css-break abspos-001-print | pass, D1214 | A block taller than its page now carries its remaining block-size (css-break-3 §4.4), and an absolute box is placed against its whole fragmented containing block, on the page its offset falls in (css-break-3 §2.1). |
 | css-multicol column-height-001 | out of scope | `column-height`/`column-wrap` are css-multicol-2 draft properties. |
 | css-multicol column-count-used-001 | reference transport | The shared `.xht` reference wraps its style in `<![CDATA[`; parsed as HTML (nome has no XML parser) it renders blank. The CDATA-free control matches exactly. |
 | css-values angle-units-001 | transport + rasterizer | Same reference; the CDATA-free control leaves only Poppler's pattern-fill spill in column 100 (100 pixels, 32 levels), beyond the upstream bound of 1. |
@@ -143,7 +143,7 @@ with one stated substitution, used only as evidence.
 Evidence (mutations, gate logs and the four-host inventory) is under
 `docs/research/data/d1207/` to `d1212/`.
 
-## Rates (D1205, updated through D1213; macOS Poppler 26.08.0)
+## Rates (D1205, updated through D1214; macOS Poppler 26.08.0)
 
 Rates count executed tests; skips are separate. This is a selected smoke subset,
 not a rate over an entire upstream suite.
@@ -151,7 +151,7 @@ not a rate over an entire upstream suite.
 | Suite | Pass / executed | Rate | Skips |
 |---|---:|---:|---:|
 | css-page | 2 / 2 | 100% | 0 |
-| css-break | 0 / 2 | 0% | 0 |
+| css-break | 1 / 2 | 50% | 0 |
 | css-gcpm | 0 / 0 | N/A | suite: 20 upstream manual tests excluded |
 | css-fonts | 1 / 1 | 100% | 2 |
 | css-text | 2 / 2 | 100% | 0 |
@@ -164,7 +164,7 @@ not a rate over an entire upstream suite.
 | css-counter-styles | 2 / 2 | 100% | 0 |
 | css-lists | 2 / 2 | 100% | 0 |
 | css-multicol | 0 / 2 | 0% | 0 |
-| **Total** | **17 / 24** | **70.8%** | **2 cases + 1 suite** |
+| **Total** | **18 / 24** | **75.0%** | **2 cases + 1 suite** |
 
 Local seeds pass 15/15. The runner's controls reject wrong pixels, page counts,
 dimensions, truncated PPMs and regressions. Five mutations disable pixel checks,

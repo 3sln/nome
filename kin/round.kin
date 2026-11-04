@@ -4425,6 +4425,95 @@
                 (set i (+ i 1))))))
       (return (+ at edge)))))
 
+;; ------------------------------------ a fragmented containing block (D1215)
+;;
+;; css-break-3 2.1 and css-position-3 3.1: an absolutely positioned box whose
+;; containing block FRAGMENTS is positioned against the containing block as if
+;; it had not broken -- its padding box is every fragment's, end to end -- and
+;; it is drawn in the fragmentainer its offset falls in. `bottom: 0` in a
+;; relative container that runs over three pages puts the box at the foot of
+;; the third, not the first. Before this the ladder saw only the FIRST
+;; fragment's size and drew the box on that fragment's page.
+;;
+;; THE BOX ITSELF IS NOT FRAGMENTED: a positioned box that straddles a
+;; fragmentainer edge stays whole on the page its start falls in (ROADMAP
+;; P8.2). Horizontal writing modes only; a vertical one keeps the first
+;; fragment.
+
+(defn ^I32 rd-abs-tall [^Cells frags ^Cells model ^Cells flow ^I32 cb
+                        ^I32 tall]
+  (comment "The containing block's padding-box block size over EVERY")
+  (comment "fragment the flow placed, or `tall` for one fragment or none.")
+  (if (< cb 0)
+    (return tall))
+  (let [^I32 n (rd-fp-count flow)
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 sum 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (rd-fp-at flow i (rd-fp-box)) cb)
+            (let [^I32 f (rd-fp-at flow i (rd-fp-frag))]
+              (set seen (+ seen 1))
+              (set sum (+ sum (fr-at frags f (ff-block-size))))))
+          (set i (+ i 1))))
+    (if (< seen 2)
+      (return tall))
+    (let [^I32 edge (+ (bm-at model cb (bm-border-block-start))
+                       (bm-at model cb (bm-border-block-end)))]
+      (if (>= edge sum)
+        (return 0))
+      (return (- sum edge)))))
+
+(defn ^I32 rd-abs-move [^Cells frags ^Cells links ^Cells model ^Cells flow
+                        ^:mut ^Cells placed ^I32 row ^I32 cb ^I32 ob
+                        ^I32 mode]
+  (comment "Move placement `row` to the fragment of `cb` its block offset")
+  (comment "falls in: the offset from the first fragment's padding top is")
+  (comment "walked down the fragments' content extents, in flow order, and")
+  (comment "the box lands on that fragment's page at the remainder. Answers")
+  (comment "1 when it moved.")
+  (if (< cb 0)
+    (return 0))
+  (if (!= (wm-vertical mode) 0)
+    (return 0))
+  (let [^I32 n (rd-fp-count flow)
+        ^I32 off (- (rd-fp-at placed row (rd-fp-block)) ob)
+        ^:mut ^I32 c 0
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 lpage -1
+        ^:mut ^I32 lorigin 0
+        ^:mut ^I32 lc 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (rd-fp-at flow i (rd-fp-box)) cb)
+            (let [^I32 f (rd-fp-at flow i (rd-fp-frag))
+                  ^I32 size (fr-at frags f (ff-block-size))
+                  ^:mut ^I32 ext size
+                  ^:mut ^I32 origin ob]
+              (if (== seen 0)
+                (set ext (- size (bm-at model cb (bm-border-block-start))))
+                (set origin (rd-carry frags links f -1 1)))
+              (if (< off (+ c ext))
+                (do (if (== seen 0)
+                      (return 0))
+                    (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-page))
+                               (rd-fp-at flow i (rd-fp-page)))
+                    (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-block))
+                               (+ origin (- off c)))
+                    (return 1)))
+              (set lpage (rd-fp-at flow i (rd-fp-page)))
+              (set lorigin origin)
+              (set lc c)
+              (set seen (+ seen 1))
+              (set c (+ c ext))))
+          (set i (+ i 1))))
+    (if (< seen 2)
+      (return 0))
+    (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-page)) lpage)
+    (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-block))
+               (+ lorigin (- off lc)))
+    (return 1)))
+
 (defn ^:pub ^I32 rd-absolute [^:mut ^Cells frags ^:mut ^Cells links
                               ^:mut ^Cells results ^:mut ^Cells struts
                               ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -4434,7 +4523,7 @@
                               ^Cells boxes ^Cells kids ^Cells facts
                               ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                               ^Cells intr ^Cells heights ^Cells abs
-                              ^Cells posn ^Cells state
+                              ^Cells posn ^Cells state ^Cells flow
                               ^I32 avail ^I32 room ^I32 mode ^I32 dir]
   (comment "Every absolutely positioned box, placed once. Answers how many")
   (comment "placements there are, which is one per box -- where `rd-fixed`")
@@ -4456,7 +4545,9 @@
               (let [^I32 frag (fr-first-of frags cb)]
                 (if (>= frag 0)
                   (do (set wide (po-cb-inline frags model frag))
-                      (set tall (po-cb-block frags model frag))))))
+                      (let [^I32 first-tall (po-cb-block frags model frag)]
+                        (set tall (rd-abs-tall frags model flow cb
+                                               first-tall)))))))
             (comment "AND THE PAGE IS BOUND FIRST, because Rust refuses two")
             (comment "borrows of one arena in a single call -- `placed` is read")
             (comment "to find the container's page and written to hold this")
@@ -4472,7 +4563,9 @@
                   ^I32 ob (rd-cb-origin frags links model facts placed cb 1)]
               (rd-fx-one frags links results struts kidbuf placed abstokens
                          cands poi pob boxes kids facts model flts brk lines
-                         intr heights abs page i wide tall mode dir oi ob)))
+                         intr heights abs page i wide tall mode dir oi ob)
+              (let [^I32 last (- (rd-fp-count placed) 1)]
+                (rd-abs-move frags links model flow placed last cb ob mode))))
           (set i (+ i 1))))
     (return (rd-fp-count placed))))
 

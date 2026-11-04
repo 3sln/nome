@@ -1942,10 +1942,117 @@ public final class Blocklayout {
         if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlex()) {
             return 0;
         }
-        if (token >= blEndToken(boxes, lines, box)) {
+        // EXACTLY the end and not past it: past it is a block-size
+        // continuation (D1214), which is a break and not a pending float.
+        if (token == blEndToken(boxes, lines, box)) {
             return 1;
         }
         return 0;
+    }
+    public static int blSizeCarried(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells tokens, int box) {
+        // The content extent earlier fragments of a size continuation
+        // consumed, or 0.
+        int t = blTokenAt(tokens, box);
+        int e = blEndToken(boxes, lines, box);
+        if (t > e) {
+            return t - (e + 1);
+        }
+        return 0;
+    }
+    public static int blSizeLess(int bsize, int start, int top, int end, int carried) {
+        // A fragment's size with what earlier fragments consumed taken
+        // off its content box, never below its own edges. `bsize` was
+        // measured with the box's whole block-start edge (`start`), which
+        // a sliced continuation does not carry: it has `top`.
+        if (carried <= 0) {
+            return bsize;
+        }
+        int inside = (bsize - start) - end;
+        if (inside <= carried) {
+            return top + end;
+        }
+        return (top + end) + (inside - carried);
+    }
+    public static int blSizeSplits(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int pending, int content, int size, int kind) {
+        // Whether this fragment ends at the room with its definite size
+        // (or minimum) carried on: a bounded room the size passes, every
+        // child laid out and the content inside the room, no column walk,
+        // no lines, no cut measure, no pending float.
+        // 
+        // ONLY ON PAGES, AND ONLY WHAT NO PAGE COULD HOLD: a box whose rest
+        // is taller than a whole page overflowed it before, losing the rest,
+        // and is the case this decides. One that a fresh page would hold
+        // keeps moving whole or overflowing as before, and columns keep
+        // their balancing (ROADMAP P8.2: the rest of css-break-3 4.4).
+        if (kind != Breaks.bkTypePage()) {
+            return 0;
+        }
+        if (blPageRoom(tokens, boxes) == Lu.luNone()) {
+            return 0;
+        }
+        if (size <= blPageRoom(tokens, boxes)) {
+            return 0;
+        }
+        if (room == Lu.luNone()) {
+            return 0;
+        }
+        if (walking == 1) {
+            return 0;
+        }
+        if (cut == 1) {
+            return 0;
+        }
+        if (stopped != Fragment.frComplete()) {
+            return 0;
+        }
+        if (pending == 1) {
+            return 0;
+        }
+        if (blLineCount(lines, box) > 0) {
+            return 0;
+        }
+        if (Aspectratio.arContentMin(model, box) == 1) {
+            return 0;
+        }
+        // NOR A FORMATTING-CONTEXT ROOT: `overflow` other than `visible`
+        // with a definite size is monolithic (css-break-3 4.1), and the
+        // root, a float, a flow-root are kept whole as before.
+        if (Adjoin.afAt(facts, box, Adjoin.afBfc()) == 1) {
+            return 0;
+        }
+        if (blTokenAt(tokens, box) >= 0) {
+            if (blTokenAt(tokens, box) <= blEndToken(boxes, lines, box)) {
+                return 0;
+            }
+        }
+        if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 1) {
+            if (bmAt(model, box, bmMinBlock()) <= 0) {
+                return 0;
+            }
+        }
+        if (content > room) {
+            return 0;
+        }
+        if (size <= room) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blSplitPick(int splits, int yes, int no) {
+        if (splits == 1) {
+            return yes;
+        }
+        return no;
+    }
+    public static int blSizeToken(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells model, nome.Port.Cells brk, int box, int room, int top, int carried) {
+        // The continuation token of a fragment that fills `room`: its
+        // content extent there added to what was carried in.
+        int end = blEdgeEnd(model, brk, box, 0);
+        int took = (room - top) - end;
+        if (took < 0) {
+            took = 0;
+        }
+        return (blEndToken(boxes, lines, box) + 1) + (carried + took);
     }
     public static int blPendEdge(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells tokens, int box, int edge) {
         // A fragment resumed PAST ITS END holds only floats an earlier page
@@ -4997,9 +5104,15 @@ public final class Blocklayout {
         int span = blFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int endEdge = blWalkPick(blPendEdge(boxes, lines, tokens, box, blEdgeEnd(model, brk, box, stopped)), 0, walking);
         int rawSize = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
-        int bsize = blCutSize(cut, lastborder, blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5));
+        int bsize0 = blCutSize(cut, lastborder, blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5));
+        int carried = blSizeCarried(boxes, lines, tokens, box);
+        int sized = blSizeLess(bsize0, Lu.luClamp(bmAt(model, box, bmEdgesBlockStart())), topEdge, endEdge, carried);
+        int splits = blSizeSplits(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind);
+        int bsize = blSplitPick(splits, room, sized);
+        int stoken = blSizeToken(boxes, lines, model, brk, box, room, topEdge, carried);
+        int fstop = blSplitPick(splits, stoken, blCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)));
         int through = Adjoin.ajThrough(boxes, kids, facts, box) * (1 - kidclear);
-        int frag = blFragment(model, facts, frags, box, isize, bsize, mode, span, attached + floated, Fragment.frNoBaseline(), Fragment.frNoBaseline(), blCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)));
+        int frag = blFragment(model, facts, frags, box, isize, bsize, mode, span, attached + floated, Fragment.frNoBaseline(), Fragment.frNoBaseline(), fstop);
         // AND ITS BASELINES (D968), which a flex line aligns on.
         blBaselines(frags, links, model, lines, frag, box, topEdge, blWholePara(parafrom, stopped));
         int above = Strut.stValue(struts, ostart);

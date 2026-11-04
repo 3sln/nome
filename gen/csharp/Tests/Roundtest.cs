@@ -746,10 +746,14 @@ public static class Roundtest {
         int root = BuildDoc(nodes, disp, facts, model, brk, 6, 3200);
         int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
         int n = Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 640, Wm.WmHorizontalTb(), Wm.WmLtr());
-        nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 6, "a room smaller than one block is a page each");
+        // D1214: css-break-3 4.4 consumes a definite block size
+        // across pages, so each 3200 block on 640 pages takes five
+        // of them rather than overflowing one: 6 x 5 = 30, and the
+        // sixth starts on page 25.
+        nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 30, "a room smaller than one block carries it over five pages");
         nome.Port.AssertEq(n, 7, "and the state still answers every box");
         nome.Port.AssertEq(Round.RdPageOf(state, 1), 0, "the first block on the first page");
-        nome.Port.AssertEq(Round.RdPageOf(state, 6), 5, "and the sixth on the sixth");
+        nome.Port.AssertEq(Round.RdPageOf(state, 6), 25, "and the sixth on the twenty-sixth");
         // A ROOM THAT TAKES EVERYTHING IS ONE PAGE, which is the
         // other end of the same loop.
         Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, Wm.WmHorizontalTb(), Wm.WmLtr());
@@ -1173,7 +1177,7 @@ public static class Roundtest {
         int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(pages, 2, "three 50px blocks fill two 100px pages");
         Fragment.FrBoxState(frags, pagefrags, Boxtree.BxCount(boxes), state);
-        int many = Round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        int many = Round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, nome.Port.NewCells(), 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(many, 1, "ONE placement, whatever the page count");
         nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpBox()), 4, "and it is the out-of-flow box");
         // ON THE CONTAINING BLOCK'S PAGE, which is the root's --
@@ -1243,7 +1247,7 @@ public static class Roundtest {
         int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertThat(pages > 0, "the flow filled at least one page");
         Fragment.FrBoxState(frags, pagefrags, Boxtree.BxCount(boxes), state);
-        Round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        Round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, nome.Port.NewCells(), 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
         // The root's border box is the page area, 12800; its padding
         // box is that less two borders of 640, which is 11520 starting
         // at 640. A 1600 box at `right: 0` starts 11520 - 1600 = 9920
@@ -1255,7 +1259,7 @@ public static class Roundtest {
         // 1600 is 11200, and the difference between the two answers is
         // exactly the root's far border.
         nome.Port.Cells nothing = nome.Port.NewCells();
-        Round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        Round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, nome.Port.NewCells(), 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpInline()), 11200, "against the page area it is 1280 further out");
         nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpPage()), 0, "and the initial containing block is the FIRST page");
     }
@@ -1308,7 +1312,7 @@ public static class Roundtest {
         nome.Port.CellsSet(posn, rootbox, 1);
         Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
         Fragment.FrBoxState(frags, pagefrags, Boxtree.BxCount(boxes), state);
-        Round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        Round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, nome.Port.NewCells(), 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
         // The root's first fragment is a page tall, 6400; its padding
         // box is that less the 3200 of block-start border, which is
         // 3200 starting at 3200. A 6400-tall box at `bottom: 0` starts
@@ -1323,7 +1327,7 @@ public static class Roundtest {
         // less the 6400 box: the border is only at the start, so the
         // two containing blocks end at the same line.
         nome.Port.Cells nothing = nome.Port.NewCells();
-        Round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        Round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, nome.Port.NewCells(), 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpBlock()), 0, "against the page area the box ends where the area does");
     }
     [Xunit.Fact]

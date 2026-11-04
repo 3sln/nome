@@ -1942,10 +1942,117 @@ public static class Blocklayout {
         if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlex()) {
             return 0;
         }
-        if (token >= BlEndToken(boxes, lines, box)) {
+        // EXACTLY the end and not past it: past it is a block-size
+        // continuation (D1214), which is a break and not a pending float.
+        if (token == BlEndToken(boxes, lines, box)) {
             return 1;
         }
         return 0;
+    }
+    public static int BlSizeCarried(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells tokens, int box) {
+        // The content extent earlier fragments of a size continuation
+        // consumed, or 0.
+        int t = BlTokenAt(tokens, box);
+        int e = BlEndToken(boxes, lines, box);
+        if (t > e) {
+            return t - (e + 1);
+        }
+        return 0;
+    }
+    internal static int BlSizeLess(int bsize, int start, int top, int end, int carried) {
+        // A fragment's size with what earlier fragments consumed taken
+        // off its content box, never below its own edges. `bsize` was
+        // measured with the box's whole block-start edge (`start`), which
+        // a sliced continuation does not carry: it has `top`.
+        if (carried <= 0) {
+            return bsize;
+        }
+        int inside = (bsize - start) - end;
+        if (inside <= carried) {
+            return top + end;
+        }
+        return (top + end) + (inside - carried);
+    }
+    internal static int BlSizeSplits(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int pending, int content, int size, int kind) {
+        // Whether this fragment ends at the room with its definite size
+        // (or minimum) carried on: a bounded room the size passes, every
+        // child laid out and the content inside the room, no column walk,
+        // no lines, no cut measure, no pending float.
+        // 
+        // ONLY ON PAGES, AND ONLY WHAT NO PAGE COULD HOLD: a box whose rest
+        // is taller than a whole page overflowed it before, losing the rest,
+        // and is the case this decides. One that a fresh page would hold
+        // keeps moving whole or overflowing as before, and columns keep
+        // their balancing (ROADMAP P8.2: the rest of css-break-3 4.4).
+        if (kind != Breaks.BkTypePage()) {
+            return 0;
+        }
+        if (BlPageRoom(tokens, boxes) == Lu.LuNone()) {
+            return 0;
+        }
+        if (size <= BlPageRoom(tokens, boxes)) {
+            return 0;
+        }
+        if (room == Lu.LuNone()) {
+            return 0;
+        }
+        if (walking == 1) {
+            return 0;
+        }
+        if (cut == 1) {
+            return 0;
+        }
+        if (stopped != Fragment.FrComplete()) {
+            return 0;
+        }
+        if (pending == 1) {
+            return 0;
+        }
+        if (BlLineCount(lines, box) > 0) {
+            return 0;
+        }
+        if (Aspectratio.ArContentMin(model, box) == 1) {
+            return 0;
+        }
+        // NOR A FORMATTING-CONTEXT ROOT: `overflow` other than `visible`
+        // with a definite size is monolithic (css-break-3 4.1), and the
+        // root, a float, a flow-root are kept whole as before.
+        if (Adjoin.AfAt(facts, box, Adjoin.AfBfc()) == 1) {
+            return 0;
+        }
+        if (BlTokenAt(tokens, box) >= 0) {
+            if (BlTokenAt(tokens, box) <= BlEndToken(boxes, lines, box)) {
+                return 0;
+            }
+        }
+        if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1) {
+            if (BmAt(model, box, BmMinBlock()) <= 0) {
+                return 0;
+            }
+        }
+        if (content > room) {
+            return 0;
+        }
+        if (size <= room) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BlSplitPick(int splits, int yes, int no) {
+        if (splits == 1) {
+            return yes;
+        }
+        return no;
+    }
+    internal static int BlSizeToken(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells model, nome.Port.Cells brk, int box, int room, int top, int carried) {
+        // The continuation token of a fragment that fills `room`: its
+        // content extent there added to what was carried in.
+        int end = BlEdgeEnd(model, brk, box, 0);
+        int took = (room - top) - end;
+        if (took < 0) {
+            took = 0;
+        }
+        return (BlEndToken(boxes, lines, box) + 1) + (carried + took);
     }
     internal static int BlPendEdge(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells tokens, int box, int edge) {
         // A fragment resumed PAST ITS END holds only floats an earlier page
@@ -4997,9 +5104,15 @@ public static class Blocklayout {
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int endEdge = BlWalkPick(BlPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped)), 0, walking);
         int rawSize = BlParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
-        int bsize = BlCutSize(cut, lastborder, BlContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5));
+        int bsize0 = BlCutSize(cut, lastborder, BlContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5));
+        int carried = BlSizeCarried(boxes, lines, tokens, box);
+        int sized = BlSizeLess(bsize0, Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())), topEdge, endEdge, carried);
+        int splits = BlSizeSplits(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind);
+        int bsize = BlSplitPick(splits, room, sized);
+        int stoken = BlSizeToken(boxes, lines, model, brk, box, room, topEdge, carried);
+        int fstop = BlSplitPick(splits, stoken, BlCutToken(cut, BlFinalStop(boxes, lines, box, stopped, pending)));
         int through = Adjoin.AjThrough(boxes, kids, facts, box) * (1 - kidclear);
-        int frag = BlFragment(model, facts, frags, box, isize, bsize, mode, span, attached + floated, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), BlCutToken(cut, BlFinalStop(boxes, lines, box, stopped, pending)));
+        int frag = BlFragment(model, facts, frags, box, isize, bsize, mode, span, attached + floated, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), fstop);
         // AND ITS BASELINES (D968), which a flex line aligns on.
         BlBaselines(frags, links, model, lines, frag, box, topEdge, BlWholePara(parafrom, stopped));
         int above = Strut.StValue(struts, ostart);

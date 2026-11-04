@@ -4364,7 +4364,90 @@ func rdCbOrigin(frags *port.Cells, links *port.Cells, model *port.Cells, facts *
 	return at + edge
 }
 
-func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, avail int32, room int32, mode int32, dir int32) int32 {
+func rdAbsTall(frags *port.Cells, model *port.Cells, flow *port.Cells, cb int32, tall int32) int32 {
+	// The containing block's padding-box block size over EVERY
+	// fragment the flow placed, or `tall` for one fragment or none.
+	if cb < 0 {
+		return tall
+	}
+	var n int32 = RdFpCount(flow)
+	var seen int32 = 0
+	var sum int32 = 0
+	var i int32 = 0
+	for i < n {
+		if RdFpAt(flow, i, RdFpBox()) == cb {
+			var f int32 = RdFpAt(flow, i, RdFpFrag())
+			seen += 1
+			sum += fragment.FrAt(frags, f, fragment.FfBlockSize())
+		}
+		i += 1
+	}
+	if seen < 2 {
+		return tall
+	}
+	var edge int32 = blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart()) + blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockEnd())
+	if edge >= sum {
+		return 0
+	}
+	return sum - edge
+}
+
+func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *port.Cells, placed *port.Cells, row int32, cb int32, ob int32, mode int32) int32 {
+	// Move placement `row` to the fragment of `cb` its block offset
+	// falls in: the offset from the first fragment's padding top is
+	// walked down the fragments' content extents, in flow order, and
+	// the box lands on that fragment's page at the remainder. Answers
+	// 1 when it moved.
+	if cb < 0 {
+		return 0
+	}
+	if wm.WmVertical(mode) != 0 {
+		return 0
+	}
+	var n int32 = RdFpCount(flow)
+	var off int32 = RdFpAt(placed, row, RdFpBlock()) - ob
+	var c int32 = 0
+	var seen int32 = 0
+	var lpage int32 = -1
+	var lorigin int32 = 0
+	var lc int32 = 0
+	var i int32 = 0
+	for i < n {
+		if RdFpAt(flow, i, RdFpBox()) == cb {
+			var f int32 = RdFpAt(flow, i, RdFpFrag())
+			var size int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+			var ext int32 = size
+			var origin int32 = ob
+			if seen == 0 {
+				ext = size - blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
+			} else {
+				origin = rdCarry(frags, links, f, -1, 1)
+			}
+			if off < (c + ext) {
+				if seen == 0 {
+					return 0
+				}
+				port.CellsSet(placed, (row*RdFpStride())+RdFpPage(), RdFpAt(flow, i, RdFpPage()))
+				port.CellsSet(placed, (row*RdFpStride())+RdFpBlock(), origin+(off-c))
+				return 1
+			}
+			lpage = RdFpAt(flow, i, RdFpPage())
+			lorigin = origin
+			lc = c
+			seen += 1
+			c += ext
+		}
+		i += 1
+	}
+	if seen < 2 {
+		return 0
+	}
+	port.CellsSet(placed, (row*RdFpStride())+RdFpPage(), lpage)
+	port.CellsSet(placed, (row*RdFpStride())+RdFpBlock(), lorigin+(off-lc))
+	return 1
+}
+
+func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, avail int32, room int32, mode int32, dir int32) int32 {
 	// Every absolutely positioned box, placed once. Answers how many
 	// placements there are, which is one per box -- where `rd-fixed`
 	// answers one per (page, box).
@@ -4385,7 +4468,8 @@ func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			var frag int32 = fragment.FrFirstOf(frags, cb)
 			if frag >= 0 {
 				wide = positioned.PoCbInline(frags, model, frag)
-				tall = positioned.PoCbBlock(frags, model, frag)
+				var firstTall int32 = positioned.PoCbBlock(frags, model, frag)
+				tall = rdAbsTall(frags, model, flow, cb, firstTall)
 			}
 		}
 		// AND THE PAGE IS BOUND FIRST, because Rust refuses two
@@ -4402,6 +4486,8 @@ func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		var oi int32 = rdCbOrigin(frags, links, model, facts, placed, cb, 0)
 		var ob int32 = rdCbOrigin(frags, links, model, facts, placed, cb, 1)
 		rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob)
+		var last int32 = RdFpCount(placed) - 1
+		rdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode)
 		i += 1
 	}
 	return RdFpCount(placed)

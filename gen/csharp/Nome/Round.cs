@@ -4151,7 +4151,88 @@ public static class Round {
         }
         return at + edge;
     }
-    public static int RdAbsolute(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells abstokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells parents, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells state, int avail, int room, int mode, int dir) {
+    internal static int RdAbsTall(nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells flow, int cb, int tall) {
+        // The containing block's padding-box block size over EVERY
+        // fragment the flow placed, or `tall` for one fragment or none.
+        if (cb < 0) {
+            return tall;
+        }
+        int n = RdFpCount(flow);
+        int seen = 0;
+        int sum = 0;
+        int i = 0;
+        while (i < n) {
+            if (RdFpAt(flow, i, RdFpBox()) == cb) {
+                int f = RdFpAt(flow, i, RdFpFrag());
+                seen += 1;
+                sum += Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+            }
+            i += 1;
+        }
+        if (seen < 2) {
+            return tall;
+        }
+        int edge = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart()) + Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockEnd());
+        if (edge >= sum) {
+            return 0;
+        }
+        return sum - edge;
+    }
+    internal static int RdAbsMove(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells flow, nome.Port.Cells placed, int row, int cb, int ob, int mode) {
+        // Move placement `row` to the fragment of `cb` its block offset
+        // falls in: the offset from the first fragment's padding top is
+        // walked down the fragments' content extents, in flow order, and
+        // the box lands on that fragment's page at the remainder. Answers
+        // 1 when it moved.
+        if (cb < 0) {
+            return 0;
+        }
+        if (Wm.WmVertical(mode) != 0) {
+            return 0;
+        }
+        int n = RdFpCount(flow);
+        int off = RdFpAt(placed, row, RdFpBlock()) - ob;
+        int c = 0;
+        int seen = 0;
+        int lpage = -1;
+        int lorigin = 0;
+        int lc = 0;
+        int i = 0;
+        while (i < n) {
+            if (RdFpAt(flow, i, RdFpBox()) == cb) {
+                int f = RdFpAt(flow, i, RdFpFrag());
+                int size = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+                int ext = size;
+                int origin = ob;
+                if (seen == 0) {
+                    ext = size - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+                } else {
+                    origin = RdCarry(frags, links, f, -1, 1);
+                }
+                if (off < (c + ext)) {
+                    if (seen == 0) {
+                        return 0;
+                    }
+                    nome.Port.CellsSet(placed, (row * RdFpStride()) + RdFpPage(), RdFpAt(flow, i, RdFpPage()));
+                    nome.Port.CellsSet(placed, (row * RdFpStride()) + RdFpBlock(), origin + (off - c));
+                    return 1;
+                }
+                lpage = RdFpAt(flow, i, RdFpPage());
+                lorigin = origin;
+                lc = c;
+                seen += 1;
+                c += ext;
+            }
+            i += 1;
+        }
+        if (seen < 2) {
+            return 0;
+        }
+        nome.Port.CellsSet(placed, (row * RdFpStride()) + RdFpPage(), lpage);
+        nome.Port.CellsSet(placed, (row * RdFpStride()) + RdFpBlock(), lorigin + (off - lc));
+        return 1;
+    }
+    public static int RdAbsolute(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells abstokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells parents, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells state, nome.Port.Cells flow, int avail, int room, int mode, int dir) {
         // Every absolutely positioned box, placed once. Answers how many
         // placements there are, which is one per box -- where `rd-fixed`
         // answers one per (page, box).
@@ -4172,7 +4253,8 @@ public static class Round {
                 int frag = Fragment.FrFirstOf(frags, cb);
                 if (frag >= 0) {
                     wide = Positioned.PoCbInline(frags, model, frag);
-                    tall = Positioned.PoCbBlock(frags, model, frag);
+                    int firstTall = Positioned.PoCbBlock(frags, model, frag);
+                    tall = RdAbsTall(frags, model, flow, cb, firstTall);
                 }
             }
             // AND THE PAGE IS BOUND FIRST, because Rust refuses two
@@ -4189,6 +4271,8 @@ public static class Round {
             int oi = RdCbOrigin(frags, links, model, facts, placed, cb, 0);
             int ob = RdCbOrigin(frags, links, model, facts, placed, cb, 1);
             RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob);
+            int last = RdFpCount(placed) - 1;
+            RdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode);
             i += 1;
         }
         return RdFpCount(placed);

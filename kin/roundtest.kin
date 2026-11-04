@@ -824,11 +824,15 @@
                                cands tokens intr heights pages state boxes kids facts model flts
                                brk lines sizes rootbox 12800 640
                                (wm-horizontal-tb) (wm-ltr))]
-          (assert-eq (cells-len pagefrags) 6
-                     "a room smaller than one block is a page each")
+          (comment "D1214: css-break-3 4.4 consumes a definite block size")
+          (comment "across pages, so each 3200 block on 640 pages takes five")
+          (comment "of them rather than overflowing one: 6 x 5 = 30, and the")
+          (comment "sixth starts on page 25.")
+          (assert-eq (cells-len pagefrags) 30
+                     "a room smaller than one block carries it over five pages")
           (assert-eq n 7 "and the state still answers every box")
           (assert-eq (rd-page-of state 1) 0 "the first block on the first page")
-          (assert-eq (rd-page-of state 6) 5 "and the sixth on the sixth")
+          (assert-eq (rd-page-of state 6) 25 "and the sixth on the twenty-sixth")
           (comment "A ROOM THAT TAKES EVERYTHING IS ONE PAGE, which is the")
           (comment "other end of the same loop.")
           (rd-break frags links results struts kidbuf pagefrags cands tokens intr heights pages
@@ -1280,7 +1284,7 @@
           (let [^I32 many (rd-absolute frags links results struts kidbuf placed
                                        abstokens cands poi pob parents boxes
                                        kids facts model flts brk lines intr
-                                       heights abs posn state 12800 6400
+                                       heights abs posn state (new-cells) 12800 6400
                                        (wm-horizontal-tb) (wm-ltr))]
             (assert-eq many 1 "ONE placement, whatever the page count")
             (assert-eq (rd-fp-at placed 0 (rd-fp-box)) 4
@@ -1352,7 +1356,7 @@
           (fr-box-state frags pagefrags (bx-count boxes) state)
           (rd-absolute frags links results struts kidbuf placed abstokens cands
                        poi pob parents boxes kids facts model flts brk lines
-                       intr heights abs posn state 12800 6400
+                       intr heights abs posn state (new-cells) 12800 6400
                        (wm-horizontal-tb) (wm-ltr))
           (comment "The root's border box is the page area, 12800; its padding")
           (comment "box is that less two borders of 640, which is 11520 starting")
@@ -1368,7 +1372,7 @@
           (let [^Cells nothing (new-cells)]
             (rd-absolute frags links results struts kidbuf placed abstokens
                          cands poi pob parents boxes kids facts model flts brk
-                         lines intr heights abs nothing state 12800 6400
+                         lines intr heights abs nothing state (new-cells) 12800 6400
                          (wm-horizontal-tb) (wm-ltr))
             (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 11200
                        "against the page area it is 1280 further out")
@@ -1418,7 +1422,7 @@
         (fr-box-state frags pagefrags (bx-count boxes) state)
         (rd-absolute frags links results struts kidbuf placed abstokens cands
                      poi pob parents boxes kids facts model flts brk lines intr
-                     heights abs posn state 12800 6400 (wm-horizontal-tb)
+                     heights abs posn state (new-cells) 12800 6400 (wm-horizontal-tb)
                      (wm-ltr))
         (comment "The root's first fragment is a page tall, 6400; its padding")
         (comment "box is that less the 3200 of block-start border, which is")
@@ -1437,7 +1441,7 @@
         (let [^Cells nothing (new-cells)]
           (rd-absolute frags links results struts kidbuf placed abstokens cands
                        poi pob parents boxes kids facts model flts brk lines
-                       intr heights abs nothing state 12800 6400
+                       intr heights abs nothing state (new-cells) 12800 6400
                        (wm-horizontal-tb) (wm-ltr))
           (assert-eq (rd-fp-at placed 0 (rd-fp-block)) 0
                      "against the page area the box ends where the area does"))))))
