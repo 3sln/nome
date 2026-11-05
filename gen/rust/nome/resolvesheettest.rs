@@ -37,7 +37,7 @@ fn test_resolve_sheet_registers_before_pruning_and_expands_after_keying() {
     let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let medium: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rbt_medium(medium);
-    rb_build(src, out, rules, decls, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), names, text, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), medium, &mut crate::port::Cells::new(), -1, &crate::port::text_blob("")[..]);
+    rb_build(src, out, rules, decls, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), names, text, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 51200, 38400, 1000000, 1024, -1, &crate::port::text_blob("")[..]);
     let key: i32 = cp_key(cn_find(names, text, &crate::port::text_blob("--x")[..], 0, 3));
     crate::port::assert_eq(cn_inherits(names, key), 0, "registration survives descriptor prune");
     crate::port::assert_eq(rule_count(rules), 3, "synthetic root, registration and style positions remain");
@@ -51,7 +51,7 @@ fn test_resolve_sheet_import_media_marks_rather_than_prunes() {
     let applies: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let medium: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rbt_medium(medium);
-    rb_build(&crate::port::text_blob("p{color:red}")[..], &mut Vec::<u8>::new(), rules, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), applies, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), medium, &mut crate::port::Cells::new(), -1, &crate::port::text_blob("not all")[..]);
+    rb_build(&crate::port::text_blob("p{color:red}")[..], &mut Vec::<u8>::new(), rules, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), applies, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 51200, 38400, 1000000, 1024, -1, &crate::port::text_blob("not all")[..]);
     crate::port::assert_eq(rule_count(rules), 2, "synthetic root and nonmatching style remain parsed");
     crate::port::assert_eq(crate::port::cells_len(applies), 2, "one mark per parsed rule");
     crate::port::assert_eq(crate::port::cells_at(applies, 1), 0, "it contributes no style rules");
@@ -215,7 +215,7 @@ fn test_canonical_sheets_still_apply_per_document_media_and_import_layers() {
     let mut i: i32 = 0;
     rbt_source(0, src);
     rbt_medium(medium);
-    rb_build(&(src)[..], &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), owner, applies, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), medium, &mut crate::port::Cells::new(), 9, &crate::port::text_blob("not all")[..]);
+    rb_build(&(src)[..], &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), owner, applies, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 51200, 38400, 1000000, 1024, 9, &crate::port::text_blob("not all")[..]);
     while i < crate::port::cells_len(applies) {
         crate::port::assert_eq(crate::port::cells_at(applies, i), 0, "import media is not cached");
         crate::port::assert_eq(crate::port::cells_at(owner, i), 9, "outer layer is not cached");
@@ -229,4 +229,18 @@ fn test_resolve_sheet_extensions_off_prunes_properties_and_descriptors() {
     rb_parse(&crate::port::text_blob("@-nome-pdf{page-layout:two-page-right;hide-toolbar:true}p{-nome-inset-inside:17px;color:red}")[..], &mut Vec::<u8>::new(), rules, decls, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     crate::port::assert_eq(rbt_chain(rules, decls, 1), 0, "disabled PDF descriptors are absent during preparation");
     crate::port::assert_eq(rbt_chain(rules, decls, 2), 1, "disabled property is absent; standard color remains");
+}
+#[test]
+fn test_resolve_sheet_marks_again_against_a_projection_page() {
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let applies: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rb_build(&crate::port::text_blob("@media (max-width:700px){p{color:red}}")[..], out, rules, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), toks, &mut crate::port::Cells::new(), applies, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 51200, 38400, 1000000, 1024, -1, &crate::port::text_blob("")[..]);
+    crate::port::assert_eq(crate::port::cells_at(applies, 2), 0, "an 800px config page is wider than 700px");
+    crate::port::assert_eq(rb_mark(applies, rules, &(out)[..], toks, &crate::port::text_blob("")[..], 40800, 52800, 0, 1000000, 1024), 1, "a 637.5px page moves the mark");
+    crate::port::assert_eq(crate::port::cells_at(applies, 2), 1, "and the rule applies");
+    crate::port::assert_eq(rb_mark(applies, rules, &(out)[..], toks, &crate::port::text_blob("")[..], 40800, 52800, 0, 1000000, 1024), 0, "the same page moves nothing");
+    crate::port::assert_eq(rb_mark(applies, rules, &(out)[..], toks, &crate::port::text_blob("")[..], 40800, 52800, 1, 1000000, 1024), 1, "a vertical medium's inline extent is its height: 825px wide");
+    crate::port::assert_eq(crate::port::cells_at(applies, 2), 0, "so the rule does not apply");
 }

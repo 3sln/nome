@@ -631,6 +631,37 @@ func main() {
         }
         shaped:=strings.Fields(at(`<style>@page cover{margin:0 0 0 100px}</style><div style="page:cover"><div style="float:left;width:200px;height:40px;shape-outside:inset(0 25vw 0 0)"></div>ab</div><div>x<span style="float:footnote">n</span></div>`))
         check("page viewport: float shapes are the settled viewport's",shaped[1],"68@8000,913")
+        // D1227: media queries in paged media ask the page box -- the DEFAULT
+        // page's, the medium's (mediaqueries-4 2.4 / 4; css-page-3's page-size
+        // cascading), so `@page` never depends on a query about itself. Chrome
+        // answers the printer's paper whatever `@page` says
+        // (docs/research/paged-viewport.md). They asked the config's 800x600.
+        // `.a` is 10px tall, 100px where its query holds, so the next line's
+        // `a` (68) is at y 1553 or 7313 (100px = 6400, plus the baseline 913).
+        mq:=func(m nomeapi.Medium, query string) string {
+            f:=strings.Fields(on(m,`<style>.a{height:10px} @media `+query+`{.a{height:100px}}</style><div class=a></div><div>ab</div>`))
+            return f[1]
+        }
+        wide:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        check("page media: width and height are the medium's box, not the config's",mq(med,"(max-width:500px) and (max-height:450px)")+" "+mq(med,"(min-width:700px)"),"68@0,7313 68@0,1553")
+        check("page media: orientation and aspect-ratio follow the box",mq(med,"(orientation:portrait)")+" "+mq(wide,"(orientation:landscape) and (min-aspect-ratio:2/1)")+" "+mq(wide,"(orientation:portrait)"),"68@0,7313 68@0,7313 68@0,1553")
+        vimg:=strings.Split(on(nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()},`<style>.a{width:10px} @media (max-width:250px) and (min-height:350px){.a{width:100px}}</style><img class=a src=a.png style="height:10px">`),",")
+        check("page media: a vertical medium's inline extent is its height",strings.Join(vimg[len(vimg)-2:],","),"6400,640]")
+        check("page media: the device's own facts",mq(med,"print and (color) and (scripting:none) and (hover:none) and (prefers-color-scheme:light) and (resolution:1dppx) and (overflow-block:paged)"),"68@0,7313")
+        // `@page`'s size and margins do not move the answer: the query asks
+        // the default page, 400px, not the 300px page or its 200px area.
+        check("page media: @page does not feed back into a query",strings.Fields(on(med,`<style>@page{size:300px;margin:0 50px} .a{height:10px} @media (max-width:350px){.a{height:100px}}</style><div class=a></div><div>ab</div>`))[1],"68@0,1553")
+        check("page media: @page inside a query of the default page",strings.Fields(on(med,`<style>@media (min-width:350px){@page{margin:0 0 0 100px}}</style><img src=a.png style="width:50vw;height:10px">`))[1],"I0,273,9600,640]")
+        {
+            // Paint reads the cascade when it builds its inputs: a medium as
+            // wide but taller answers `max-height` the other way, so painting
+            // the first projection after it needs the first's cascade back.
+            d:=g.Expand(`<style>body{margin:0} .a{height:20px;background:red} @media (max-height:500px){.a{background:green}}</style><div class=a></div>`);d.Resolve(g)
+            tape:=func(p *nomeapi.Projection) string { t:=port.NewCells();p.DisplayList(g,d,0,t);return fmt.Sprint(t.V) }
+            pa:=g.Project(d,med);first:=tape(pa)
+            pb:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()});other:=tape(pb)
+            check("page media: each projection paints its own medium's cascade",fmt.Sprint(tape(pa)==first,first==other),"true false")
+        }
     }
 
     // C4 crashers (native and review) must complete or return a named resource refusal.

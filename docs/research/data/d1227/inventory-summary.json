@@ -1,0 +1,41 @@
+{
+ "reference": "D1226 = D1225 after hashes (d1226/inventory-summary.json: identical in four hosts)",
+ "inputs": 1090,
+ "method": "as d1226, drivers built from this tree (srcset literal aside, see the D1227 row)",
+ "changed": {
+  "test/logical/css-logical-1.html": {
+   "pages": "34->34",
+   "why": "`@media (min-width: 40em)` (640px) no longer holds on the 637.5px medium (it did against the 800px config): the mapping diagram's figures stack at full width instead of floating side by side at 49%"
+  },
+  "test/png/png-3.html": {
+   "pages": "120->120",
+   "why": "`@media (max-width:767px){dd{margin-left:0}}` now holds on the 637.5px medium: definition descriptions lose their 40px indent"
+  }
+ },
+ "four_host_agreement": {
+  "test/logical/css-logical-1.html": {
+   "go": "30ba4d25d01eabe990a3cee73d441ebb78a48297222885be36d1c0c9262c489e",
+   "rust": "30ba4d25d01eabe990a3cee73d441ebb78a48297222885be36d1c0c9262c489e",
+   "java": "30ba4d25d01eabe990a3cee73d441ebb78a48297222885be36d1c0c9262c489e",
+   "csharp": "30ba4d25d01eabe990a3cee73d441ebb78a48297222885be36d1c0c9262c489e"
+  },
+  "test/png/png-3.html": {
+   "go": "79c2c4273af5d92cbd067273efa13264bb5561b7e046575afa2f022a7fc809b3",
+   "rust": "79c2c4273af5d92cbd067273efa13264bb5561b7e046575afa2f022a7fc809b3",
+   "java": "79c2c4273af5d92cbd067273efa13264bb5561b7e046575afa2f022a7fc809b3",
+   "csharp": "79c2c4273af5d92cbd067273efa13264bb5561b7e046575afa2f022a7fc809b3"
+  }
+ },
+ "unchanged_elsewhere": {
+  "go": 1087,
+  "rust": 1087,
+  "java": 1087,
+  "csharp": 1087
+ },
+ "transients": [
+  "java book/96 and book/192 breached the 300s stage limit at load ~130 (other projects); rendered alone with NOME_LIMIT_STAGE_MS raised, both equal the reference"
+ ],
+ "explanations": {
+  "test/clip/filter-effects-1.html": "its reference is the stage-limit breach under load; rendered alone, see FE below"
+ }
+}

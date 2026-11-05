@@ -878,8 +878,15 @@ This stage owns:
   kin's arena (`vp-set`, D1226): a host carries it, guesses it once per
   projection and passes it on. `@page`'s own
   `size` and margins resolve theirs against the medium's box, the UA default
-  page. The embedder's configured viewport answers only media queries and
-  the resource stage (`srcset` `sizes`, `image-set()`), which run before a
+  page. **Media queries ask the default page** (mediaqueries-4 §4,
+  css-page-3's page-size cascading, D1227): `width`, `height`,
+  `aspect-ratio`, `orientation` and the `device-` sizes are the projection's
+  medium box, whatever `@page` then makes of it, so `@page` never depends on a
+  query about itself; Chrome answers the printer's paper the same way. A
+  projection marks every sheet's conditions again against its medium
+  (`rb-mark`) and cascades again when one moved. The embedder's configured
+  viewport answers them before any projection, and the resource stage
+  (`srcset` `sizes`, `image-set()`, `<picture>` `media`), which runs before a
   medium is known. CSS Values 4 separates the *small*, *large* and *dynamic*
   viewports — `svw`, `lvw`, `dvw` — to describe a browser whose chrome
   retracts as you scroll. A page has no retractable chrome, so all three

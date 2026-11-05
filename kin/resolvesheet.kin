@@ -2,7 +2,10 @@
 ;; Hosts bind the source and native arena fields; every ordering decision is here.
 (ns nome.resolvesheet
   (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells bytes-len bytes-push bytes-blob]]
-            [nome.port :refer [cells-len cells-set blob-len]]
+            [nome.port :refer [cells-len cells-at cells-set cells-push cells-drop blob-len]]
+            [nome.media :refer [md-fill]]
+            [nome.cssvalues :refer [ctx-fill]]
+            [nome.wm :refer [wm-vertical]]
             [nome.resolveplan :refer [rp-copy rp-media]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.sheet :refer [build]]
@@ -34,18 +37,67 @@
                (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)))
   (return 0))
 
-(defn ^:pub ^I32 rb-build [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
-                          ^:mut ^Cells sels ^:mut ^Cells toks ^:mut ^Cells owner ^:mut ^Cells applies
-                          ^:mut ^Cells cnames ^:mut ^Cells ctext ^:mut ^Cells ly ^:mut ^Cells lytext
-                          ^Cells medium ^Cells ctx ^I32 layer ^Blob media]
-  (if (== (sc-load src out rules decls sels toks) 0)
-    (rb-parse src out rules decls sels toks cnames ctext))
-  (let [^Blob b (bytes-blob out)]
+(defn ^I32 rb-applies [^:mut ^Cells applies ^Cells rules ^Blob b ^Cells toks
+                       ^Blob mq ^I32 w ^I32 h ^I32 dpr ^I32 root]
+  (comment "Each rule's condition mark against a `w` by `h` page (`md-fill`),")
+  (comment "a query's own lengths against the root font size and that page;")
+  (comment "every rule unmarked when the sheet's own `mq` does not match.")
+  (let [^Cells medium (new-cells)
+        ^Cells ctx (new-cells)]
+    (md-fill medium w h dpr)
+    (ctx-fill ctx root root 0 0 0 0 w h 0)
     (cd-mark applies rules b toks (new-cells) (new-cells) (new-cells) (new-cells)
              medium ctx (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
              (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+    (if (and (> (blob-len mq) 0) (!= (rp-media mq medium ctx) 1))
+      (let [^:mut ^I32 k 0]
+        (while (< k (cells-len applies)) (do (cells-set applies k 0) (set k (+ k 1))))))
+    (return 0)))
+
+(defn ^:pub ^I32 rb-build [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+                          ^:mut ^Cells sels ^:mut ^Cells toks ^:mut ^Cells owner ^:mut ^Cells applies
+                          ^:mut ^Cells cnames ^:mut ^Cells ctext ^:mut ^Cells ly ^:mut ^Cells lytext
+                          ^I32 vw ^I32 vh ^I32 dpr ^I32 root ^I32 layer ^Blob media]
+  (comment "A sheet built and its conditions marked against the config's `vw`")
+  (comment "by `vh` page, the medium before any projection names one; a")
+  (comment "projection marks them again against its own (`rb-mark`, D1227).")
+  (if (== (sc-load src out rules decls sels toks) 0)
+    (rb-parse src out rules decls sels toks cnames ctext))
+  (let [^Blob b (bytes-blob out)]
+    (rb-applies applies rules b toks media vw vh dpr root)
     (ly-scan ly lytext owner rules b toks layer))
-  (if (and (> (blob-len media) 0) (!= (rp-media media medium ctx) 1))
-    (let [^:mut ^I32 k 0]
-      (while (< k (cells-len applies)) (do (cells-set applies k 0) (set k (+ k 1))))))
   (return 0))
+
+(defn ^:pub ^I32 rb-mark [^:mut ^Cells applies ^Cells rules ^Blob src ^Cells toks
+                         ^Blob mq ^I32 inline ^I32 first-room ^I32 mode ^I32 dpr
+                         ^I32 root]
+  (comment "A built sheet's conditions marked again against a projection's")
+  (comment "medium (D1227): its box, `inline` by `first-room` in `mode`, the")
+  (comment "UA default page, whose page area is the whole box. mediaqueries-4")
+  (comment "and css-page-3 ask a paged medium's queries of the page box, and")
+  (comment "the DEFAULT page's, so `@page` can never depend on a query that")
+  (comment "depends on `@page`; Chrome prints the same (the printer's paper,")
+  (comment "docs/research/paged-viewport.md). Answers 1 when a mark moved,")
+  (comment "and the cascade wants running again.")
+  (let [^Cells fresh (new-cells)
+        ^:mut ^I32 w inline
+        ^:mut ^I32 h first-room
+        ^:mut ^I32 moved 0
+        ^:mut ^I32 i 0]
+    (if (== (wm-vertical mode) 1)
+      (do (set w first-room)
+          (set h inline)))
+    (rb-applies fresh rules src toks mq w h dpr root)
+    (if (!= (cells-len fresh) (cells-len applies))
+      (set moved 1))
+    (while (and (== moved 0) (< i (cells-len fresh)))
+      (do (if (!= (cells-at fresh i) (cells-at applies i))
+            (set moved 1))
+          (set i (+ i 1))))
+    (if (== moved 1)
+      (do (cells-drop applies 0)
+          (set i 0)
+          (while (< i (cells-len fresh))
+            (do (cells-push applies (cells-at fresh i))
+                (set i (+ i 1))))))
+    (return moved)))

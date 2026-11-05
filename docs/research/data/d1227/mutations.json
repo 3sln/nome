@@ -1,0 +1,59 @@
+[
+ {
+  "name": "d1227-mark-never-moves",
+  "file": "kin/resolvesheet.kin",
+  "change": "(return moved))) -> (return 0)))",
+  "gate": "kin/scripts/engine page media",
+  "result": "RED",
+  "detail": "engine: 4 of 8 (50.0%)"
+ },
+ {
+  "name": "d1227-mark-no-vertical-swap",
+  "file": "kin/resolvesheet.kin",
+  "change": "(if (== (wm-vertical mode) 1) -> (if (== (wm-vertical mode) 9)",
+  "gate": "kin/scripts/engine page media",
+  "result": "RED",
+  "detail": "engine: 7 of 8 (87.5%)"
+ },
+ {
+  "name": "d1227-orientation-flipped",
+  "file": "kin/media.kin",
+  "change": "(if (> w h) -> (if (< w h)",
+  "gate": "kin/scripts/engine page media",
+  "result": "RED",
+  "detail": "engine: 7 of 8 (87.5%)"
+ },
+ {
+  "name": "d1227-aspect-ratio-absent",
+  "file": "kin/media.kin",
+  "change": "(do (md-set out s 4 -> (do (md-set out s 5",
+  "gate": "kin/scripts/engine page media",
+  "result": "RED",
+  "detail": "engine: 7 of 8 (87.5%)"
+ },
+ {
+  "name": "d1227-device-keywords-misread",
+  "file": "kin/media.kin",
+  "change": "(md-key out b at colon (+ colon 1) semi) -> (md-key out b at colon (+ colon 2) semi)",
+  "gate": "kin/scripts/engine page media",
+  "result": "RED",
+  "detail": "engine: 7 of 8 (87.5%)"
+ },
+ {
+  "name": "d1227-paint-skips-media",
+  "file": "host/go/nome/document.go",
+  "change": "e.media(d, p.medium) -> // mutant",
+  "gate": "kin/scripts/engine page media",
+  "result": "RED",
+  "detail": "engine: 7 of 8 (87.5%)",
+  "note": "survived against the first row (glyph positions, which layout fixes); RED after the row compared paint-time background colours"
+ },
+ {
+  "name": "d1227-project-skips-media",
+  "file": "host/go/nome/document.go",
+  "change": "e.media(d, m) -> // mutant",
+  "gate": "kin/scripts/engine page media",
+  "result": "RED",
+  "detail": "engine: 4 of 8 (50.0%)"
+ }
+]

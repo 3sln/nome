@@ -1578,3 +1578,171 @@ pub fn probe(mut prog: &mut crate::port::Cells, mut levels: &mut crate::port::Ce
     }
     return (((acc * 7) + ok) * 3) + eval_media(stack, prog, mctx, vctx);
 }
+pub(crate) static MD_DEVICE_TEXT: [i32; 600] = [
+    99, 111, 108, 111, 114, 58, 56, 59, 99, 111, 108, 111, 114, 45, 105, 110,
+    100, 101, 120, 58, 48, 59, 109, 111, 110, 111, 99, 104, 114, 111, 109, 101,
+    58, 48, 59, 103, 114, 105, 100, 58, 48, 59, 104, 111, 114, 105, 122, 111,
+    110, 116, 97, 108, 45, 118, 105, 101, 119, 112, 111, 114, 116, 45, 115, 101,
+    103, 109, 101, 110, 116, 115, 58, 49, 59, 118, 101, 114, 116, 105, 99, 97,
+    108, 45, 118, 105, 101, 119, 112, 111, 114, 116, 45, 115, 101, 103, 109, 101,
+    110, 116, 115, 58, 49, 59, 117, 112, 100, 97, 116, 101, 58, 110, 111, 110,
+    101, 59, 111, 118, 101, 114, 102, 108, 111, 119, 45, 98, 108, 111, 99, 107,
+    58, 112, 97, 103, 101, 100, 59, 111, 118, 101, 114, 102, 108, 111, 119, 45,
+    105, 110, 108, 105, 110, 101, 58, 110, 111, 110, 101, 59, 115, 99, 114, 105,
+    112, 116, 105, 110, 103, 58, 110, 111, 110, 101, 59, 104, 111, 118, 101, 114,
+    58, 110, 111, 110, 101, 59, 97, 110, 121, 45, 104, 111, 118, 101, 114, 58,
+    110, 111, 110, 101, 59, 112, 111, 105, 110, 116, 101, 114, 58, 110, 111, 110,
+    101, 59, 97, 110, 121, 45, 112, 111, 105, 110, 116, 101, 114, 58, 110, 111,
+    110, 101, 59, 99, 111, 108, 111, 114, 45, 103, 97, 109, 117, 116, 58, 115,
+    114, 103, 98, 59, 118, 105, 100, 101, 111, 45, 99, 111, 108, 111, 114, 45,
+    103, 97, 109, 117, 116, 58, 115, 114, 103, 98, 59, 100, 121, 110, 97, 109,
+    105, 99, 45, 114, 97, 110, 103, 101, 58, 115, 116, 97, 110, 100, 97, 114,
+    100, 59, 118, 105, 100, 101, 111, 45, 100, 121, 110, 97, 109, 105, 99, 45,
+    114, 97, 110, 103, 101, 58, 115, 116, 97, 110, 100, 97, 114, 100, 59, 102,
+    111, 114, 99, 101, 100, 45, 99, 111, 108, 111, 114, 115, 58, 110, 111, 110,
+    101, 59, 105, 110, 118, 101, 114, 116, 101, 100, 45, 99, 111, 108, 111, 114,
+    115, 58, 110, 111, 110, 101, 59, 101, 110, 118, 105, 114, 111, 110, 109, 101,
+    110, 116, 45, 98, 108, 101, 110, 100, 105, 110, 103, 58, 111, 112, 97, 113,
+    117, 101, 59, 110, 97, 118, 45, 99, 111, 110, 116, 114, 111, 108, 115, 58,
+    110, 111, 110, 101, 59, 112, 114, 101, 102, 101, 114, 115, 45, 99, 111, 108,
+    111, 114, 45, 115, 99, 104, 101, 109, 101, 58, 108, 105, 103, 104, 116, 59,
+    117, 97, 45, 99, 111, 108, 111, 114, 45, 115, 99, 104, 101, 109, 101, 58,
+    108, 105, 103, 104, 116, 59, 112, 114, 101, 102, 101, 114, 115, 45, 99, 111,
+    110, 116, 114, 97, 115, 116, 58, 110, 111, 45, 112, 114, 101, 102, 101, 114,
+    101, 110, 99, 101, 59, 112, 114, 101, 102, 101, 114, 115, 45, 114, 101, 100,
+    117, 99, 101, 100, 45, 100, 97, 116, 97, 58, 110, 111, 45, 112, 114, 101,
+    102, 101, 114, 101, 110, 99, 101, 59, 112, 114, 101, 102, 101, 114, 115, 45,
+    114, 101, 100, 117, 99, 101, 100, 45, 109, 111, 116, 105, 111, 110, 58, 110,
+    111, 45, 112, 114, 101, 102, 101, 114, 101, 110, 99, 101, 59, 112, 114, 101,
+    102, 101, 114, 115, 45, 114, 101, 100, 117, 99, 101, 100, 45, 116, 114, 97,
+    110, 115, 112, 97, 114, 101, 110, 99, 121, 58, 110, 111, 45, 112, 114, 101,
+    102, 101, 114, 101, 110, 99, 101, 59
+];
+pub(crate) static MD_SIZE_TEXT: [i32; 115] = [
+    119, 105, 100, 116, 104, 59, 104, 101, 105, 103, 104, 116, 59, 100, 101, 118,
+    105, 99, 101, 45, 119, 105, 100, 116, 104, 59, 100, 101, 118, 105, 99, 101,
+    45, 104, 101, 105, 103, 104, 116, 59, 97, 115, 112, 101, 99, 116, 45, 114,
+    97, 116, 105, 111, 59, 100, 101, 118, 105, 99, 101, 45, 97, 115, 112, 101,
+    99, 116, 45, 114, 97, 116, 105, 111, 59, 114, 101, 115, 111, 108, 117, 116,
+    105, 111, 110, 59, 111, 114, 105, 101, 110, 116, 97, 116, 105, 111, 110, 59,
+    112, 111, 114, 116, 114, 97, 105, 116, 59, 108, 97, 110, 100, 115, 99, 97,
+    112, 101, 59
+];
+pub(crate) fn md_word(b: &[u8], k: i32) -> i32 {
+    // Where the `k`th `;`-ended word of `b` starts.
+    let mut at: i32 = 0;
+    let mut n: i32 = k;
+    while n > 0 {
+        while crate::port::blob_u8(b, at) != 59 {
+            at += 1;
+        }
+        at += 1;
+        n -= 1;
+    }
+    return at;
+}
+pub(crate) fn md_end(b: &[u8], at: i32) -> i32 {
+    // Where the word starting at `at` ends: its `;`.
+    let mut j: i32 = at;
+    while crate::port::blob_u8(b, j) != 59 {
+        j += 1;
+    }
+    return j;
+}
+pub(crate) fn md_set(mut out: &mut crate::port::Cells, b: &[u8], k: i32, v: i32) -> i32 {
+    // Size word `k`'s feature, valued `v`.
+    let at: i32 = md_word(b, k);
+    let r: i32 = feature_row(b, at, md_end(b, at));
+    if r >= 0 {
+        crate::port::cells_set(out, r * mc_stride(), v);
+    }
+    return r;
+}
+pub(crate) fn md_key(mut out: &mut crate::port::Cells, b: &[u8], at: i32, end: i32, kat: i32, kend: i32) -> i32 {
+    // Feature `b[at..end]`, valued keyword `b[kat..kend]`.
+    let r: i32 = feature_row(b, at, end);
+    if r < 0 {
+        return -1;
+    }
+    let k: i32 = keyword_code(b, kat, kend, r);
+    if k >= 0 {
+        crate::port::cells_set(out, r * mc_stride(), k);
+    }
+    return k;
+}
+pub fn md_fill(mut out: &mut crate::port::Cells, w: i32, h: i32, dpr: i32) -> i32 {
+    // The medium a query is asked against (D1227): a `w` by `h` page,
+    // in LayoutUnits, at `dpr` device pixels a CSS pixel (`ss-one` is
+    // one; zero or less is one), and the device facts above.
+    // 
+    // EVERY SLOT STARTS ABSENT, AND ABSENT IS -1: `feature-truth` says a
+    // medium with no value for a feature answers -1, and every test
+    // against it is false rather than unknown. The `device-` sizes are
+    // the page's too, the whole surface a page has. A RATIO IS A
+    // QUOTIENT AND NOT A PAIR, at a millionth, for `ratio-at`'s reason:
+    // cross-multiplying two ratios does not fit an i32. The resolution
+    // is the density `srcset` and `image-set()` choose against,
+    // converted: `srcset` holds it at a millionth and `res-dppx` reads
+    // 1024ths of a dot per pixel.
+    let dev: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let size: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    let mut d: i32 = dpr;
+    crate::port::cells_drop(out, 0);
+    while i < media_size() {
+        crate::port::cells_push(out, -1);
+        i += 1;
+    }
+    i = 0;
+    while i < 600 {
+        crate::port::bytes_push(dev, MD_DEVICE_TEXT[(i) as usize]);
+        i += 1;
+    }
+    i = 0;
+    while i < 115 {
+        crate::port::bytes_push(size, MD_SIZE_TEXT[(i) as usize]);
+        i += 1;
+    }
+    // `nome.srcset`'s `ss-one`, not required: the harness lists keep
+    // this module's dependencies to the parser's.
+    if d <= 0 {
+        d = 1000000;
+    }
+    let s: &[u8] = &(size)[..];
+    let b: &[u8] = &(dev)[..];
+    let mut at: i32 = 0;
+    md_set(out, s, 0, w);
+    md_set(out, s, 1, h);
+    md_set(out, s, 2, w);
+    md_set(out, s, 3, h);
+    if h > 0 {
+        md_set(out, s, 4, (((w as i64) * (1000000 as i64)) / (h as i64)) as i32);
+        md_set(out, s, 5, (((w as i64) * (1000000 as i64)) / (h as i64)) as i32);
+    }
+    md_set(out, s, 6, (((d as i64) * (1024 as i64)) / (1000000 as i64)) as i32);
+    let o: i32 = md_word(s, 7);
+    let mut kw: i32 = md_word(s, 8);
+    if w > h {
+        kw = md_word(s, 9);
+    }
+    md_key(out, s, o, md_end(s, o), kw, md_end(s, kw));
+    while at < crate::port::blob_len(b) {
+        let mut colon: i32 = at;
+        while crate::port::blob_u8(b, colon) != 58 {
+            colon += 1;
+        }
+        let semi: i32 = md_end(b, colon);
+        let c: i32 = crate::port::blob_u8(b, colon + 1);
+        if (c >= 48) && (c <= 57) {
+            let r: i32 = feature_row(b, at, colon);
+            if r >= 0 {
+                crate::port::cells_set(out, r * mc_stride(), c - 48);
+            }
+        } else {
+            md_key(out, b, at, colon, colon + 1, semi);
+        }
+        at = semi + 1;
+    }
+    crate::port::cells_set(out, media_type_slot(), mc_print());
+    return 0;
+}

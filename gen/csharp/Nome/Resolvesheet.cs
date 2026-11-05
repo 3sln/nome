@@ -24,14 +24,16 @@ public static class Resolvesheet {
         Shorthand.ShExpand(rules, decls, nome.Port.NewCells(), toks, b, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         return 0;
     }
-    public static int RbBuild(byte[] src, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells applies, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells ly, nome.Port.Cells lytext, nome.Port.Cells medium, nome.Port.Cells ctx, int layer, byte[] media) {
-        if (Sheetcache.ScLoad(src, @out, rules, decls, sels, toks) == 0) {
-            RbParse(src, @out, rules, decls, sels, toks, cnames, ctext);
-        }
-        byte[] b = nome.Port.BytesBlob(@out);
+    internal static int RbApplies(nome.Port.Cells applies, nome.Port.Cells rules, byte[] b, nome.Port.Cells toks, byte[] mq, int w, int h, int dpr, int root) {
+        // Each rule's condition mark against a `w` by `h` page (`md-fill`),
+        // a query's own lengths against the root font size and that page;
+        // every rule unmarked when the sheet's own `mq` does not match.
+        nome.Port.Cells medium = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        Media.MdFill(medium, w, h, dpr);
+        Cssvalues.CtxFill(ctx, root, root, 0, 0, 0, 0, w, h, 0);
         Conds.CdMark(applies, rules, b, toks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), medium, ctx, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
-        Layers.LyScan(ly, lytext, owner, rules, b, toks, layer);
-        if ((nome.Port.BlobLen(media) > 0) && (Resolveplan.RpMedia(media, medium, ctx) != 1)) {
+        if ((nome.Port.BlobLen(mq) > 0) && (Resolveplan.RpMedia(mq, medium, ctx) != 1)) {
             int k = 0;
             while (k < nome.Port.CellsLen(applies)) {
                 nome.Port.CellsSet(applies, k, 0);
@@ -39,5 +41,55 @@ public static class Resolvesheet {
             }
         }
         return 0;
+    }
+    public static int RbBuild(byte[] src, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells applies, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells ly, nome.Port.Cells lytext, int vw, int vh, int dpr, int root, int layer, byte[] media) {
+        // A sheet built and its conditions marked against the config's `vw`
+        // by `vh` page, the medium before any projection names one; a
+        // projection marks them again against its own (`rb-mark`, D1227).
+        if (Sheetcache.ScLoad(src, @out, rules, decls, sels, toks) == 0) {
+            RbParse(src, @out, rules, decls, sels, toks, cnames, ctext);
+        }
+        byte[] b = nome.Port.BytesBlob(@out);
+        RbApplies(applies, rules, b, toks, media, vw, vh, dpr, root);
+        Layers.LyScan(ly, lytext, owner, rules, b, toks, layer);
+        return 0;
+    }
+    public static int RbMark(nome.Port.Cells applies, nome.Port.Cells rules, byte[] src, nome.Port.Cells toks, byte[] mq, int inline, int firstRoom, int mode, int dpr, int root) {
+        // A built sheet's conditions marked again against a projection's
+        // medium (D1227): its box, `inline` by `first-room` in `mode`, the
+        // UA default page, whose page area is the whole box. mediaqueries-4
+        // and css-page-3 ask a paged medium's queries of the page box, and
+        // the DEFAULT page's, so `@page` can never depend on a query that
+        // depends on `@page`; Chrome prints the same (the printer's paper,
+        // docs/research/paged-viewport.md). Answers 1 when a mark moved,
+        // and the cascade wants running again.
+        nome.Port.Cells fresh = nome.Port.NewCells();
+        int w = inline;
+        int h = firstRoom;
+        int moved = 0;
+        int i = 0;
+        if (Wm.WmVertical(mode) == 1) {
+            w = firstRoom;
+            h = inline;
+        }
+        RbApplies(fresh, rules, src, toks, mq, w, h, dpr, root);
+        if (nome.Port.CellsLen(fresh) != nome.Port.CellsLen(applies)) {
+            moved = 1;
+        }
+        while ((moved == 0) && (i < nome.Port.CellsLen(fresh))) {
+            if (nome.Port.CellsAt(fresh, i) != nome.Port.CellsAt(applies, i)) {
+                moved = 1;
+            }
+            i += 1;
+        }
+        if (moved == 1) {
+            nome.Port.CellsDrop(applies, 0);
+            i = 0;
+            while (i < nome.Port.CellsLen(fresh)) {
+                nome.Port.CellsPush(applies, nome.Port.CellsAt(fresh, i));
+                i += 1;
+            }
+        }
+        return moved;
     }
 }

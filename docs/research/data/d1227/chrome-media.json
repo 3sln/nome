@@ -1,0 +1,11 @@
+{
+ "chrome": "Google Chrome 156.0.8078.80, --headless=new",
+ "probe": "one rule `@media (min-width:Npx){#w::after{content:'N'}}` (and min-height, min-device-width) for every N in 100..1499, plus orientation; the last match is printed",
+ "cdp_zero_margins_preferCSSPageSize": {
+  "none": {"letter": "W:816 H:1056 portrait DW:800", "5x7in": "W:480 H:672 portrait DW:800", "11x8.5in": "W:1056 H:816 landscape DW:800"},
+  "@page{size:400px 800px;margin:50px 20px}": {"letter": "W:816 H:1056 portrait DW:800, page 300x600pt", "5x7in": "W:480 H:672 portrait DW:800, page 300x600pt", "11x8.5in": "W:1056 H:816 landscape DW:800, page 300x600pt"},
+  "@page{size:landscape}": {"letter": "W:816 H:1056 portrait DW:800, page 792x612pt", "5x7in": "W:480 H:672 portrait DW:800, page 504x360pt", "11x8.5in": "W:1056 H:816 landscape DW:800"},
+  "@media (min-width:700px){@page{size:300px 300px}}": {"letter": "W:816 H:1056, page 224.88pt square", "5x7in": "W:480 H:672, page 360x504pt (rule false)", "11x8.5in": "W:1056 H:816, page 224.88pt square"}
+ },
+ "print_to_pdf_default_margins_letter": {"none": "W:741 H:981 portrait DW:800", "@page{size:400px 800px;margin:50px 20px}": "W:741 H:981", "@page{size:landscape}": "W:741 H:981", "@page{margin:0}": "W:741 H:981"}
+}

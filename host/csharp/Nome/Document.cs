@@ -258,7 +258,7 @@ public sealed class Document {
 
     internal void BuildSheet(nome.StyleSheet s) {
         LayerArenas(s.Origin); var outb=nome.Port.NewBytes();
-        nome.Resolvesheet.RbBuild(s.Src,outb,s.Rules,s.Decls,s.Sels,s.Toks,s.Owner,s.Applies,Cnames,Ctext,Lys[s.Origin],LyText[s.Origin],Medium(),LengthContext(),s.Layer,Utf8(s.Media));
+        nome.Resolvesheet.RbBuild(s.Src,outb,s.Rules,s.Decls,s.Sels,s.Toks,s.Owner,s.Applies,Cnames,Ctext,Lys[s.Origin],LyText[s.Origin],Cfg.ViewportWidth,Cfg.ViewportHeight,Cfg.DevicePixelRatio,Cfg.RootFontSize,s.Layer,Utf8(s.Media));
         s.Src=nome.Port.BytesBlob(outb);
     }
 
@@ -358,129 +358,7 @@ public sealed class Document {
         return false;
     }
 
-        // The medium an `@media` condition is asked about -- SPEC §2.2's, which is
-    // fixed for a render (D216).
-    internal nome.Port.Cells Medium() {
-        var c = nome.Port.NewCells();
-        for (int i = 0; i < nome.Media.MediaSize(); i++) {
-            nome.Port.CellsPush(c, -1);
-        }
-        int w = Cfg.ViewportWidth;
-        int h = Cfg.ViewportHeight;
-        MediumSet(c, "width", w);
-        MediumSet(c, "height", h);
-        MediumSet(c, "device-width", w);
-        MediumSet(c, "device-height", h);
-        // DERIVED FROM THE TWO ABOVE, because they are the same fact asked a
-        // different way -- an engine that answered `portrait` for an 800x600 page
-        // while answering 800 for its width would be disagreeing with itself.
-        MediumRatio(c, "aspect-ratio", w, h);
-        MediumRatio(c, "device-aspect-ratio", w, h);
-        if (w > h) {
-            MediumKey(c, "orientation", "landscape");
-        } else {
-            MediumKey(c, "orientation", "portrait");
-        }
-        // THE RESOLUTION IS THE CONFIG'S DEVICE PIXEL RATIO, and THE TWO COUNT IT
-        // DIFFERENTLY: `srcset` holds a density at a MILLIONTH and `media/res-dppx`
-        // reads one in 1024ths of a dot per pixel.
-        int dpr = Cfg.DevicePixelRatio;
-        if (dpr <= 0) {
-            dpr = nome.Srcset.SsOne();
-        }
-        MediumSet(c, "resolution",
-                  (int) ((long) dpr * 1024L / (long) nome.Srcset.SsOne()));
-        // WHAT NOME IS: a colour engine that paints pages and runs no script.
-        // Each of these is a fact about the engine rather than a default, and
-        // every one of them is wrong as zero.
-        MediumSet(c, "color", 8);
-        MediumSet(c, "color-index", 0);
-        MediumSet(c, "monochrome", 0);
-        MediumSet(c, "grid", 0);
-        MediumSet(c, "horizontal-viewport-segments", 1);
-        MediumSet(c, "vertical-viewport-segments", 1);
-        MediumKey(c, "update", "none");
-        MediumKey(c, "overflow-block", "paged");
-        MediumKey(c, "overflow-inline", "none");
-        MediumKey(c, "scripting", "none");
-        MediumKey(c, "hover", "none");
-        MediumKey(c, "any-hover", "none");
-        MediumKey(c, "pointer", "none");
-        MediumKey(c, "any-pointer", "none");
-        MediumKey(c, "color-gamut", "srgb");
-        MediumKey(c, "video-color-gamut", "srgb");
-        MediumKey(c, "dynamic-range", "standard");
-        MediumKey(c, "video-dynamic-range", "standard");
-        MediumKey(c, "forced-colors", "none");
-        MediumKey(c, "inverted-colors", "none");
-        MediumKey(c, "environment-blending", "opaque");
-        MediumKey(c, "nav-controls", "none");
-        MediumKey(c, "prefers-color-scheme", "light");
-        MediumKey(c, "ua-color-scheme", "light");
-        MediumKey(c, "prefers-contrast", "no-preference");
-        MediumKey(c, "prefers-reduced-data", "no-preference");
-        MediumKey(c, "prefers-reduced-motion", "no-preference");
-        MediumKey(c, "prefers-reduced-transparency", "no-preference");
-        // AND `scan` AND `display-mode` ARE LEFT ABSENT, deliberately: `scan`
-        // applies to tv and nome is not one, `display-mode` is a web app
-        // manifest's answer. Every test against them is false.
-        nome.Port.CellsSet(c, nome.Media.MediaTypeSlot(),
-                           nome.Media.McPrint());
-        return c;
-    }
-
-    private static void MediumSet(nome.Port.Cells c, string name, int v) {
-        byte[] nb = System.Text.Encoding.UTF8.GetBytes(name);
-        int r = nome.Media.FeatureRow(nb, 0, nb.Length);
-        if (r >= 0) {
-            nome.Port.CellsSet(c, r * nome.Media.McStride(), v);
-        }
-    }
-
-    // A KEYWORD IS NAMED, NOT NUMBERED. A medium supplies a keyword by its
-    // POSITION in the spec's own list, which is what keeps the word from being
-    // spelled on both sides -- but a position typed here would drift the moment
-    // webref reordered an alternative, silently.
-    private static void MediumKey(nome.Port.Cells c, string name, string word) {
-        byte[] nb = System.Text.Encoding.UTF8.GetBytes(name);
-        int r = nome.Media.FeatureRow(nb, 0, nb.Length);
-        if (r < 0) {
-            return;
-        }
-        byte[] wb = System.Text.Encoding.UTF8.GetBytes(word);
-        int k = nome.Media.KeywordCode(wb, 0, wb.Length, r);
-        if (k < 0) {
-            return;
-        }
-        nome.Port.CellsSet(c, r * nome.Media.McStride(), k);
-    }
-
-    // A RATIO IS A QUOTIENT AND NOT A PAIR, at a millionth, for the reason
-    // `ratio-at` gives: cross-multiplying two ratios at any useful scale does not
-    // fit an i32.
-    private static void MediumRatio(nome.Port.Cells c, string name, int w,
-                                    int h) {
-        if (h <= 0) {
-            return;
-        }
-        byte[] nb = System.Text.Encoding.UTF8.GetBytes(name);
-        int r = nome.Media.FeatureRow(nb, 0, nb.Length);
-        if (r >= 0) {
-            long q = (long) w * 1000000L / (long) h;
-            nome.Port.CellsSet(c, r * nome.Media.McStride(), (int) q);
-        }
-    }
-
-    // What a relative length in a CONDITION resolves against.
-    internal nome.Port.Cells LengthContext() {
-        var c = nome.Port.NewCells();
-        nome.Cssvalues.CtxFill(c, Cfg.RootFontSize, Cfg.RootFontSize,
-                               0, 0, 0, 0, Cfg.ViewportWidth,
-                               Cfg.ViewportHeight, 0);
-        return c;
-    }
-
-    // --- THE RESOLVE PHASE (P7.2 slice 3) -----------------------------------
+        // --- THE RESOLVE PHASE (P7.2 slice 3) -----------------------------------
     //
     // SPEC §2.1's stage between expansion and layout: what a document REFERS to,
     // fetched and parsed. The sheet walk is the half everything else waits for,
@@ -573,7 +451,7 @@ public sealed class Document {
             } else if (cmd==nome.Resolveloop.RsCascade()) {
                 Cascade(e);
             } else if (cmd==nome.Resolveloop.RsPlanImages()) {
-                nome.Resolveloop.RsImagePlan(Nodes,Attrs,Text,RsElements(),Medium(),LengthContext(),Cfg.ViewportWidth,Cfg.DevicePixelRatio,baseData,rows,names);
+                nome.Resolveloop.RsImagePlan(Nodes,Attrs,Text,RsElements(),Cfg.ViewportWidth,Cfg.ViewportHeight,Cfg.DevicePixelRatio,Cfg.RootFontSize,baseData,rows,names);
             } else if (cmd==nome.Resolveloop.RsLookupImage()) {
                 imgByURL.TryGetValue(u,out im); result=im==null?0:1;
             } else if (cmd==nome.Resolveloop.RsLookupCss()) {
@@ -944,7 +822,8 @@ public sealed class Document {
             nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours,
             nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images,
             nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells tags,
-            nome.Port.Cells geo, int mode) {
+            nome.Port.Cells geo, int mode, nome.Medium m) {
+        Media(e, m);
         nome.Projloop.PjUseViewport(vp, geo, mode);
         BoxTree(e);
         Used();
@@ -1141,6 +1020,16 @@ public sealed class Document {
     // THE CASCADE: `nome.cascadeloop` (HK.6) over each sheet, then each `style`
     // attribute -- and what the last cascade made dropped, the pseudo-elements'
     // arenas with it (D778). The Go half has why.
+    /// <summary>Marks every sheet again against `m`'s page box (`RbMark`,
+    /// D1227) and cascades again when an answer moved; see the Go host.</summary>
+    internal void Media(nome.Engine e, nome.Medium m) {
+        int moved = 0;
+        foreach (var s in Sheets) {
+            moved |= nome.Resolvesheet.RbMark(s.Applies, s.Rules, s.Src, s.Toks, Utf8(s.Media), m.Inline, m.FirstRoom, m.Mode, Cfg.DevicePixelRatio, Cfg.RootFontSize);
+        }
+        if (moved == 1) { Cascade(e); disp = null; pgen = null; boxBuilt = false; }
+    }
+
     internal void Cascade(nome.Engine e) {
         pstyle.Clear();
         nome.Port.BytesDrop(utb, 0);

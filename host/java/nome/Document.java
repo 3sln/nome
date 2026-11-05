@@ -309,7 +309,7 @@ public final class Document {
     /// when it arrives.
     void buildSheet(nome.StyleSheet s) {
         layerArenas(s.origin); nome.Port.Bytes out=nome.Port.newBytes();
-        nome.Resolvesheet.rbBuild(s.src,out,s.rules,s.decls,s.sels,s.toks,s.owner,s.applies,cnames,ctext,lys.get(s.origin),lyText.get(s.origin),medium(),lengthContext(),s.layer,utf8(s.media));
+        nome.Resolvesheet.rbBuild(s.src,out,s.rules,s.decls,s.sels,s.toks,s.owner,s.applies,cnames,ctext,lys.get(s.origin),lyText.get(s.origin),cfg.viewportWidth,cfg.viewportHeight,cfg.devicePixelRatio,cfg.rootFontSize,s.layer,utf8(s.media));
         s.src=nome.Port.bytesBlob(out);
     }
 
@@ -457,7 +457,7 @@ public final class Document {
             } else if (cmd==nome.Resolveloop.rsCascade()) {
                 cascade(e);
             } else if (cmd==nome.Resolveloop.rsPlanImages()) {
-                nome.Resolveloop.rsImagePlan(nodes,attrs,text,rsElements(),medium(),lengthContext(),cfg.viewportWidth,cfg.devicePixelRatio,base,rows,names);
+                nome.Resolveloop.rsImagePlan(nodes,attrs,text,rsElements(),cfg.viewportWidth,cfg.viewportHeight,cfg.devicePixelRatio,cfg.rootFontSize,base,rows,names);
             } else if (cmd==nome.Resolveloop.rsLookupImage()) {
                 im=imgByURL.get(u); result=im==null?0:1;
             } else if (cmd==nome.Resolveloop.rsLookupCss()) {
@@ -760,7 +760,8 @@ public final class Document {
     void paintInputs(nome.Engine e, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells texts,
             nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders,
             nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice,
-            nome.Port.Cells index, nome.Port.Cells tags, nome.Port.Cells geo, int mode) {
+            nome.Port.Cells index, nome.Port.Cells tags, nome.Port.Cells geo, int mode, nome.Medium m) {
+        media(e, m);
         nome.Projloop.pjUseViewport(vp, geo, mode);
         boxTree(e);
         used();
@@ -1100,135 +1101,14 @@ public final class Document {
 
     private static int atDensity(int px,int den) { return nome.Resolveplan.rpDensity(px,den); }
 
-    /// What an `@media` condition is asked against.
-    ///
-    /// EVERY SLOT STARTS ABSENT, AND ABSENT IS -1. `media/feature-truth` says
-    /// so in as many words -- "a medium with no value for a feature answers -1,
-    /// and every test against it is false rather than unknown". Zero is a
-    /// different answer for every kind and wrong in each: a keyword feature
-    /// would answer the spec's FIRST alternative, a boolean would answer false,
-    /// and a length would answer a zero-width device.
-    nome.Port.Cells medium() {
-        nome.Port.Cells c = nome.Port.newCells();
-        for (int i = 0; i < nome.Media.mediaSize(); i++) {
-            nome.Port.cellsPush(c, -1);
+    /** Marks every sheet again against {@code m}'s page box ({@code rbMark},
+     * D1227) and cascades again when an answer moved; see the Go host. */
+    void media(nome.Engine e, nome.Medium m) {
+        int moved = 0;
+        for (nome.StyleSheet s : sheets) {
+            moved |= nome.Resolvesheet.rbMark(s.applies, s.rules, s.src, s.toks, utf8(s.media), m.inline, m.firstRoom, m.mode, cfg.devicePixelRatio, cfg.rootFontSize);
         }
-        int w = cfg.viewportWidth;
-        int h = cfg.viewportHeight;
-        mediumSet(c, "width", w);
-        mediumSet(c, "height", h);
-        mediumSet(c, "device-width", w);
-        mediumSet(c, "device-height", h);
-        // DERIVED FROM THE TWO ABOVE, because they are the same fact asked a
-        // different way -- an engine that answered `portrait` for an 800x600
-        // page while answering 800 for its width would be disagreeing with
-        // itself.
-        mediumRatio(c, "aspect-ratio", w, h);
-        mediumRatio(c, "device-aspect-ratio", w, h);
-        if (w > h) {
-            mediumKey(c, "orientation", "landscape");
-        } else {
-            mediumKey(c, "orientation", "portrait");
-        }
-        // THE RESOLUTION IS THE CONFIG'S DEVICE PIXEL RATIO, and THE TWO COUNT
-        // IT DIFFERENTLY: `srcset` holds a density at a MILLIONTH and
-        // `media/res-dppx` reads one in 1024ths of a dot per pixel, so the
-        // number has to be converted rather than passed.
-        int dpr = cfg.devicePixelRatio;
-        if (dpr <= 0) {
-            dpr = nome.Srcset.ssOne();
-        }
-        mediumSet(c, "resolution",
-                  (int) ((long) dpr * 1024L / (long) nome.Srcset.ssOne()));
-        // WHAT NOME IS: a colour engine that paints pages and runs no script.
-        // Each of these is a fact about the engine rather than a default, and
-        // every one of them is wrong as zero.
-        mediumSet(c, "color", 8);
-        mediumSet(c, "color-index", 0);
-        mediumSet(c, "monochrome", 0);
-        mediumSet(c, "grid", 0);
-        mediumSet(c, "horizontal-viewport-segments", 1);
-        mediumSet(c, "vertical-viewport-segments", 1);
-        mediumKey(c, "update", "none");
-        mediumKey(c, "overflow-block", "paged");
-        mediumKey(c, "overflow-inline", "none");
-        mediumKey(c, "scripting", "none");
-        mediumKey(c, "hover", "none");
-        mediumKey(c, "any-hover", "none");
-        mediumKey(c, "pointer", "none");
-        mediumKey(c, "any-pointer", "none");
-        mediumKey(c, "color-gamut", "srgb");
-        mediumKey(c, "video-color-gamut", "srgb");
-        mediumKey(c, "dynamic-range", "standard");
-        mediumKey(c, "video-dynamic-range", "standard");
-        mediumKey(c, "forced-colors", "none");
-        mediumKey(c, "inverted-colors", "none");
-        mediumKey(c, "environment-blending", "opaque");
-        mediumKey(c, "nav-controls", "none");
-        mediumKey(c, "prefers-color-scheme", "light");
-        mediumKey(c, "ua-color-scheme", "light");
-        mediumKey(c, "prefers-contrast", "no-preference");
-        mediumKey(c, "prefers-reduced-data", "no-preference");
-        mediumKey(c, "prefers-reduced-motion", "no-preference");
-        mediumKey(c, "prefers-reduced-transparency", "no-preference");
-        // AND `scan` AND `display-mode` ARE LEFT ABSENT, deliberately: `scan`
-        // applies to tv and nome is not one, `display-mode` is a web app
-        // manifest's answer. Every test against them is false.
-        nome.Port.cellsSet(c, nome.Media.mediaTypeSlot(),
-                           nome.Media.mcPrint());
-        return c;
-    }
-
-    private static void mediumSet(nome.Port.Cells c, String name, int v) {
-        byte[] nb = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        int r = nome.Media.featureRow(nb, 0, nb.length);
-        if (r >= 0) {
-            nome.Port.cellsSet(c, r * nome.Media.mcStride(), v);
-        }
-    }
-
-    /// A KEYWORD IS NAMED, NOT NUMBERED. A medium supplies a keyword by its
-    /// POSITION in the spec's own list, which is what keeps the word from being
-    /// spelled on both sides -- but a position typed here would drift the
-    /// moment webref reordered an alternative, silently.
-    private static void mediumKey(nome.Port.Cells c, String name,
-                                  String word) {
-        byte[] nb = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        int r = nome.Media.featureRow(nb, 0, nb.length);
-        if (r < 0) {
-            return;
-        }
-        byte[] wb = word.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        int k = nome.Media.keywordCode(wb, 0, wb.length, r);
-        if (k < 0) {
-            return;
-        }
-        nome.Port.cellsSet(c, r * nome.Media.mcStride(), k);
-    }
-
-    /// A RATIO IS A QUOTIENT AND NOT A PAIR, at a millionth, for the reason
-    /// `ratio-at` gives: cross-multiplying two ratios at any useful scale does
-    /// not fit an i32.
-    private static void mediumRatio(nome.Port.Cells c, String name, int w,
-                                    int h) {
-        if (h <= 0) {
-            return;
-        }
-        byte[] nb = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        int r = nome.Media.featureRow(nb, 0, nb.length);
-        if (r >= 0) {
-            long q = (long) w * 1000000L / (long) h;
-            nome.Port.cellsSet(c, r * nome.Media.mcStride(), (int) q);
-        }
-    }
-
-    /// What a relative length in a CONDITION resolves against.
-    nome.Port.Cells lengthContext() {
-        nome.Port.Cells c = nome.Port.newCells();
-        nome.Cssvalues.ctxFill(c, cfg.rootFontSize, cfg.rootFontSize,
-                               0, 0, 0, 0, cfg.viewportWidth,
-                               cfg.viewportHeight, 0);
-        return c;
+        if (moved == 1) { cascade(e); disp = null; pgen = null; boxBuilt = false; }
     }
 
     /// THE CASCADE: `nome.cascadeloop` (HK.6) over each sheet, then each

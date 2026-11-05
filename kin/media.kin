@@ -13,8 +13,9 @@
 ;; it to false would make every unknown feature's negation true, which is the
 ;; opposite of what it should be.
 (ns nome.media
-  (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-bytes
+                               bytes-push bytes-blob]]
+            [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.csstokens :refer [ct-ident ct-function ct-number ct-dimension
                                     ct-delim ct-whitespace ct-comment ct-colon
@@ -27,8 +28,8 @@
                                     dimension-kind resolve-dim lk-none
                                     lk-number lk-px]]
             [nome.lu :refer [round-div]]
-            [kin.lang :refer [defn declarefn return let set while if comment
-                              do + - * < > <= >= == != quot rem]]))
+            [kin.lang :refer [defn declarefn defdata return let set while if comment
+                              do + - * < > <= >= == != quot rem and]]))
 
 (declarefn usable-at)
 (declarefn no-space)
@@ -1265,3 +1266,183 @@
           (set j (+ j 1))))
     (return (+ (* (+ (* acc 7) ok) 3)
                (eval-media stack prog mctx vctx)))))
+
+;; ------------------------------------------------------------ the device
+;;
+;; WHAT NOME IS, AS A MEDIUM (D1227, from the four hosts' `medium`): a colour
+;; engine that paints pages and runs no script. Each feature in
+;; `md-device-text` is a fact about the engine rather than a default, and
+;; every one is wrong as zero -- `(color)` false says monochrome, and
+;; `(scripting)` zero is whatever the spec listed first. A keyword is NAMED,
+;; not numbered: `keyword-code` finds its position in webref's list, which a
+;; number typed here would drift from. `scan` and `display-mode` stay absent:
+;; `scan` applies to tv, and `display-mode` is a web app manifest's answer.
+;; `name:value;`, a value a digit or a keyword:
+;;
+;;   color:8;color-index:0;monochrome:0;grid:0;
+;;   horizontal-viewport-segments:1;vertical-viewport-segments:1;update:none;
+;;   overflow-block:paged;overflow-inline:none;scripting:none;hover:none;
+;;   any-hover:none;pointer:none;any-pointer:none;color-gamut:srgb;
+;;   video-color-gamut:srgb;dynamic-range:standard;
+;;   video-dynamic-range:standard;forced-colors:none;inverted-colors:none;
+;;   environment-blending:opaque;nav-controls:none;
+;;   prefers-color-scheme:light;ua-color-scheme:light;
+;;   prefers-contrast:no-preference;prefers-reduced-data:no-preference;
+;;   prefers-reduced-motion:no-preference;
+;;   prefers-reduced-transparency:no-preference;
+;;
+;; And `md-size-text`, the names the page's size answers, in `md-fill`'s order:
+;;
+;;   width;height;device-width;device-height;aspect-ratio;
+;;   device-aspect-ratio;resolution;orientation;portrait;landscape;
+
+(defdata md-device-text
+  :emitter kin.lang/flat-array
+  :data [99 111 108 111 114 58 56 59 99 111 108 111 114 45 105 110 100 101 120
+         58 48 59 109 111 110 111 99 104 114 111 109 101 58 48 59 103 114 105
+         100 58 48 59 104 111 114 105 122 111 110 116 97 108 45 118 105 101 119
+         112 111 114 116 45 115 101 103 109 101 110 116 115 58 49 59 118 101
+         114 116 105 99 97 108 45 118 105 101 119 112 111 114 116 45 115 101
+         103 109 101 110 116 115 58 49 59 117 112 100 97 116 101 58 110 111 110
+         101 59 111 118 101 114 102 108 111 119 45 98 108 111 99 107 58 112 97
+         103 101 100 59 111 118 101 114 102 108 111 119 45 105 110 108 105 110
+         101 58 110 111 110 101 59 115 99 114 105 112 116 105 110 103 58 110
+         111 110 101 59 104 111 118 101 114 58 110 111 110 101 59 97 110 121 45
+         104 111 118 101 114 58 110 111 110 101 59 112 111 105 110 116 101 114
+         58 110 111 110 101 59 97 110 121 45 112 111 105 110 116 101 114 58 110
+         111 110 101 59 99 111 108 111 114 45 103 97 109 117 116 58 115 114 103
+         98 59 118 105 100 101 111 45 99 111 108 111 114 45 103 97 109 117 116
+         58 115 114 103 98 59 100 121 110 97 109 105 99 45 114 97 110 103 101
+         58 115 116 97 110 100 97 114 100 59 118 105 100 101 111 45 100 121 110
+         97 109 105 99 45 114 97 110 103 101 58 115 116 97 110 100 97 114 100
+         59 102 111 114 99 101 100 45 99 111 108 111 114 115 58 110 111 110 101
+         59 105 110 118 101 114 116 101 100 45 99 111 108 111 114 115 58 110
+         111 110 101 59 101 110 118 105 114 111 110 109 101 110 116 45 98 108
+         101 110 100 105 110 103 58 111 112 97 113 117 101 59 110 97 118 45 99
+         111 110 116 114 111 108 115 58 110 111 110 101 59 112 114 101 102 101
+         114 115 45 99 111 108 111 114 45 115 99 104 101 109 101 58 108 105 103
+         104 116 59 117 97 45 99 111 108 111 114 45 115 99 104 101 109 101 58
+         108 105 103 104 116 59 112 114 101 102 101 114 115 45 99 111 110 116
+         114 97 115 116 58 110 111 45 112 114 101 102 101 114 101 110 99 101 59
+         112 114 101 102 101 114 115 45 114 101 100 117 99 101 100 45 100 97
+         116 97 58 110 111 45 112 114 101 102 101 114 101 110 99 101 59 112 114
+         101 102 101 114 115 45 114 101 100 117 99 101 100 45 109 111 116 105
+         111 110 58 110 111 45 112 114 101 102 101 114 101 110 99 101 59 112
+         114 101 102 101 114 115 45 114 101 100 117 99 101 100 45 116 114 97
+         110 115 112 97 114 101 110 99 121 58 110 111 45 112 114 101 102 101
+         114 101 110 99 101 59]
+  :accessors {^I32 md-device-len [^I32 ignored]
+              ^I32 md-device-byte [^I32 ignored ^I32 i]})
+
+(defdata md-size-text
+  :emitter kin.lang/flat-array
+  :data [119 105 100 116 104 59 104 101 105 103 104 116 59 100 101 118 105 99
+         101 45 119 105 100 116 104 59 100 101 118 105 99 101 45 104 101 105
+         103 104 116 59 97 115 112 101 99 116 45 114 97 116 105 111 59 100 101
+         118 105 99 101 45 97 115 112 101 99 116 45 114 97 116 105 111 59 114
+         101 115 111 108 117 116 105 111 110 59 111 114 105 101 110 116 97 116
+         105 111 110 59 112 111 114 116 114 97 105 116 59 108 97 110 100 115 99
+         97 112 101 59]
+  :accessors {^I32 md-size-len [^I32 ignored]
+              ^I32 md-size-byte [^I32 ignored ^I32 i]})
+
+(defn ^I32 md-word [^Blob b ^I32 k]
+  (comment "Where the `k`th `;`-ended word of `b` starts.")
+  (let [^:mut ^I32 at 0
+        ^:mut ^I32 n k]
+    (while (> n 0)
+      (do (while (!= (blob-u8 b at) 59)
+            (set at (+ at 1)))
+          (set at (+ at 1))
+          (set n (- n 1))))
+    (return at)))
+
+(defn ^I32 md-end [^Blob b ^I32 at]
+  (comment "Where the word starting at `at` ends: its `;`.")
+  (let [^:mut ^I32 j at]
+    (while (!= (blob-u8 b j) 59)
+      (set j (+ j 1)))
+    (return j)))
+
+(defn ^I32 md-set [^:mut ^Cells out ^Blob b ^I32 k ^I32 v]
+  (comment "Size word `k`'s feature, valued `v`.")
+  (let [^I32 at (md-word b k)
+        ^I32 r (feature-row b at (md-end b at))]
+    (if (>= r 0)
+      (cells-set out (* r (mc-stride)) v))
+    (return r)))
+
+(defn ^I32 md-key [^:mut ^Cells out ^Blob b ^I32 at ^I32 end ^I32 kat ^I32 kend]
+  (comment "Feature `b[at..end]`, valued keyword `b[kat..kend]`.")
+  (let [^I32 r (feature-row b at end)]
+    (if (< r 0)
+      (return -1))
+    (let [^I32 k (keyword-code b kat kend r)]
+      (if (>= k 0)
+        (cells-set out (* r (mc-stride)) k))
+      (return k))))
+
+(defn ^:pub ^I32 md-fill [^:mut ^Cells out ^I32 w ^I32 h ^I32 dpr]
+  (comment "The medium a query is asked against (D1227): a `w` by `h` page,")
+  (comment "in LayoutUnits, at `dpr` device pixels a CSS pixel (`ss-one` is")
+  (comment "one; zero or less is one), and the device facts above.")
+  (comment "")
+  (comment "EVERY SLOT STARTS ABSENT, AND ABSENT IS -1: `feature-truth` says a")
+  (comment "medium with no value for a feature answers -1, and every test")
+  (comment "against it is false rather than unknown. The `device-` sizes are")
+  (comment "the page's too, the whole surface a page has. A RATIO IS A")
+  (comment "QUOTIENT AND NOT A PAIR, at a millionth, for `ratio-at`'s reason:")
+  (comment "cross-multiplying two ratios does not fit an i32. The resolution")
+  (comment "is the density `srcset` and `image-set()` choose against,")
+  (comment "converted: `srcset` holds it at a millionth and `res-dppx` reads")
+  (comment "1024ths of a dot per pixel.")
+  (let [^Bytes dev (new-bytes)
+        ^Bytes size (new-bytes)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 d dpr]
+    (cells-drop out 0)
+    (while (< i (media-size))
+      (do (cells-push out -1)
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (md-device-len 0))
+      (do (bytes-push dev (md-device-byte 0 i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (md-size-len 0))
+      (do (bytes-push size (md-size-byte 0 i))
+          (set i (+ i 1))))
+    (comment "`nome.srcset`'s `ss-one`, not required: the harness lists keep")
+    (comment "this module's dependencies to the parser's.")
+    (if (<= d 0)
+      (set d 1000000))
+    (let [^Blob s (bytes-blob size)
+          ^Blob b (bytes-blob dev)
+          ^:mut ^I32 at 0]
+      (md-set out s 0 w)
+      (md-set out s 1 h)
+      (md-set out s 2 w)
+      (md-set out s 3 h)
+      (if (> h 0)
+        (do (md-set out s 4 (i32 (quot (* (i64 w) (i64 1000000)) (i64 h))))
+            (md-set out s 5 (i32 (quot (* (i64 w) (i64 1000000)) (i64 h))))))
+      (md-set out s 6 (i32 (quot (* (i64 d) (i64 1024)) (i64 1000000))))
+      (let [^I32 o (md-word s 7)
+            ^:mut ^I32 kw (md-word s 8)]
+        (if (> w h)
+          (set kw (md-word s 9)))
+        (md-key out s o (md-end s o) kw (md-end s kw)))
+      (while (< at (blob-len b))
+        (let [^:mut ^I32 colon at]
+          (while (!= (blob-u8 b colon) 58)
+            (set colon (+ colon 1)))
+          (let [^I32 semi (md-end b colon)
+                ^I32 c (blob-u8 b (+ colon 1))]
+            (if (and (>= c 48) (<= c 57))
+              (let [^I32 r (feature-row b at colon)]
+                (if (>= r 0)
+                  (cells-set out (* r (mc-stride)) (- c 48))))
+              (md-key out b at colon (+ colon 1) semi))
+            (set at (+ semi 1))))))
+    (cells-set out (media-type-slot) (mc-print))
+    (return 0)))

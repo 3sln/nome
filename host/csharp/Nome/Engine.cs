@@ -577,6 +577,7 @@ public sealed class Engine {
     public nome.Projection Project(nome.Document d, nome.Medium given) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); nome.Projection result=ProjectStage(d,given);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
     private nome.Projection ProjectStage(nome.Document d, nome.Medium given) {
         nome.Medium m = given;
+        d.Media(this, m);
         // The viewport is the first page's page area (D1225); see the Go host.
         d.ViewportGuess(m);
         d.BoxTree(this);
@@ -606,6 +607,7 @@ public sealed class Engine {
             nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaHeight()),
             nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoStride() + nome.Pagectx.PcxGeoAreaHeight()), geo,
             nome.Port.CellsAt(info, nome.Projloop.PjInfoProgression()));
+        p.Medium = m;
         if (svgRequest==1) p.PrepareSVG(this,d);
         return p;
     }

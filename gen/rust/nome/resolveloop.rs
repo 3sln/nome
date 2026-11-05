@@ -3,9 +3,11 @@
 
 use crate::nome::cascade::*;
 use crate::nome::computed::*;
+use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::gradientcontext::*;
 use crate::nome::imagebudget::*;
+use crate::nome::media::*;
 use crate::nome::props::*;
 use crate::nome::resolvefont::*;
 use crate::nome::resolveplan::*;
@@ -344,10 +346,16 @@ pub(crate) fn rs_inline_key(el: i32, mut out: &mut Vec<u8>) -> i32 {
     }
     return 0;
 }
-pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, els: &mut crate::port::Cells, medium: &mut crate::port::Cells, ctx: &mut crate::port::Cells, viewport: i32, dpr: i32, base: &[u8], mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
+pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, els: &mut crate::port::Cells, viewport: i32, vh: i32, dpr: i32, root: i32, base: &[u8], mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
+    // Against the config's page (`md-fill`, D1227): the resource stage
+    // runs before any medium is known.
     crate::port::cells_drop(rows, 0);
     crate::port::bytes_drop(names, 0);
+    let medium: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
+    md_fill(medium, viewport, vh, dpr);
+    ctx_fill(ctx, root, root, 0, 0, 0, 0, viewport, vh, 0);
     while i < crate::port::cells_len(els) {
         let el: i32 = crate::port::cells_at(els, i);
         if node_at(nodes, el, nf_tag()) == tag_img() {

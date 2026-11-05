@@ -2,7 +2,7 @@
   (:require [nome.lang :refer [I32 Cells Bytes Blob new-cells new-bytes bytes-blob bytes-len bytes-at bytes-push]]
             [nome.test :refer [deftest assert-eq text-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-set blob-len]]
-            [nome.resolvesheet :refer [rb-build rb-parse]]
+            [nome.resolvesheet :refer [rb-build rb-parse rb-mark]]
             [nome.sheetcache :refer [sc-load sc-match]]
             [nome.ua :refer [ua-fill hints-fill quirks-fill encoding-fill]]
             [nome.custom :refer [cn-find cn-inherits cp-key]]
@@ -26,7 +26,7 @@
         ^Bytes out (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells) ^Cells names (new-cells) ^Cells text (new-cells) ^Cells medium (new-cells)]
     (rbt-medium medium)
     (rb-build src out rules decls (new-cells) (new-cells) (new-cells) (new-cells)
-              names text (new-cells) (new-cells) medium (new-cells) -1 (text-blob ""))
+              names text (new-cells) (new-cells) 51200 38400 1000000 1024 -1 (text-blob ""))
     (let [^I32 key (cp-key (cn-find names text (text-blob "--x") 0 3))]
       (assert-eq (cn-inherits names key) 0 "registration survives descriptor prune"))
     (assert-eq (rule-count rules) 3 "synthetic root, registration and style positions remain")
@@ -38,7 +38,7 @@
   (let [^Cells rules (new-cells) ^Cells applies (new-cells) ^Cells medium (new-cells)]
     (rbt-medium medium)
     (rb-build (text-blob "p{color:red}") (new-bytes) rules (new-cells) (new-cells) (new-cells) (new-cells) applies
-              (new-cells) (new-cells) (new-cells) (new-cells) medium (new-cells) -1 (text-blob "not all"))
+              (new-cells) (new-cells) (new-cells) (new-cells) 51200 38400 1000000 1024 -1 (text-blob "not all"))
     (assert-eq (rule-count rules) 2 "synthetic root and nonmatching style remain parsed")
     (assert-eq (cells-len applies) 2 "one mark per parsed rule")
     (assert-eq (cells-at applies 1) 0 "it contributes no style rules")))
@@ -118,7 +118,7 @@
        ^Cells medium (new-cells) ^:mut ^I32 i 0]
   (rbt-source 0 src) (rbt-medium medium)
   (rb-build (bytes-blob src) (new-bytes) (new-cells) (new-cells) (new-cells) (new-cells)
-            owner applies (new-cells) (new-cells) (new-cells) (new-cells) medium (new-cells) 9 (text-blob "not all"))
+            owner applies (new-cells) (new-cells) (new-cells) (new-cells) 51200 38400 1000000 1024 9 (text-blob "not all"))
   (while (< i (cells-len applies))
    (do (assert-eq (cells-at applies i) 0 "import media is not cached")
        (assert-eq (cells-at owner i) 9 "outer layer is not cached")
@@ -130,3 +130,17 @@
             (new-bytes) rules decls (new-cells) (new-cells) (new-cells) (new-cells))
   (assert-eq (rbt-chain rules decls 1) 0 "disabled PDF descriptors are absent during preparation")
   (assert-eq (rbt-chain rules decls 2) 1 "disabled property is absent; standard color remains")))
+
+(deftest test-resolve-sheet-marks-again-against-a-projection-page
+  (let [^Bytes out (new-bytes) ^Cells rules (new-cells) ^Cells applies (new-cells) ^Cells toks (new-cells)]
+    (rb-build (text-blob "@media (max-width:700px){p{color:red}}") out rules (new-cells) (new-cells) toks (new-cells) applies
+              (new-cells) (new-cells) (new-cells) (new-cells) 51200 38400 1000000 1024 -1 (text-blob ""))
+    (assert-eq (cells-at applies 2) 0 "an 800px config page is wider than 700px")
+    (assert-eq (rb-mark applies rules (bytes-blob out) toks (text-blob "") 40800 52800 0 1000000 1024) 1
+               "a 637.5px page moves the mark")
+    (assert-eq (cells-at applies 2) 1 "and the rule applies")
+    (assert-eq (rb-mark applies rules (bytes-blob out) toks (text-blob "") 40800 52800 0 1000000 1024) 0
+               "the same page moves nothing")
+    (assert-eq (rb-mark applies rules (bytes-blob out) toks (text-blob "") 40800 52800 1 1000000 1024) 1
+               "a vertical medium's inline extent is its height: 825px wide")
+    (assert-eq (cells-at applies 2) 0 "so the rule does not apply")))

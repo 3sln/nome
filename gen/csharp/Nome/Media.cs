@@ -1577,4 +1577,172 @@ public static class Media {
         }
         return (((acc * 7) + ok) * 3) + EvalMedia(stack, prog, mctx, vctx);
     }
+    internal static readonly int[] MdDeviceText = new int[] {
+        99, 111, 108, 111, 114, 58, 56, 59, 99, 111, 108, 111, 114, 45, 105, 110,
+        100, 101, 120, 58, 48, 59, 109, 111, 110, 111, 99, 104, 114, 111, 109, 101,
+        58, 48, 59, 103, 114, 105, 100, 58, 48, 59, 104, 111, 114, 105, 122, 111,
+        110, 116, 97, 108, 45, 118, 105, 101, 119, 112, 111, 114, 116, 45, 115, 101,
+        103, 109, 101, 110, 116, 115, 58, 49, 59, 118, 101, 114, 116, 105, 99, 97,
+        108, 45, 118, 105, 101, 119, 112, 111, 114, 116, 45, 115, 101, 103, 109, 101,
+        110, 116, 115, 58, 49, 59, 117, 112, 100, 97, 116, 101, 58, 110, 111, 110,
+        101, 59, 111, 118, 101, 114, 102, 108, 111, 119, 45, 98, 108, 111, 99, 107,
+        58, 112, 97, 103, 101, 100, 59, 111, 118, 101, 114, 102, 108, 111, 119, 45,
+        105, 110, 108, 105, 110, 101, 58, 110, 111, 110, 101, 59, 115, 99, 114, 105,
+        112, 116, 105, 110, 103, 58, 110, 111, 110, 101, 59, 104, 111, 118, 101, 114,
+        58, 110, 111, 110, 101, 59, 97, 110, 121, 45, 104, 111, 118, 101, 114, 58,
+        110, 111, 110, 101, 59, 112, 111, 105, 110, 116, 101, 114, 58, 110, 111, 110,
+        101, 59, 97, 110, 121, 45, 112, 111, 105, 110, 116, 101, 114, 58, 110, 111,
+        110, 101, 59, 99, 111, 108, 111, 114, 45, 103, 97, 109, 117, 116, 58, 115,
+        114, 103, 98, 59, 118, 105, 100, 101, 111, 45, 99, 111, 108, 111, 114, 45,
+        103, 97, 109, 117, 116, 58, 115, 114, 103, 98, 59, 100, 121, 110, 97, 109,
+        105, 99, 45, 114, 97, 110, 103, 101, 58, 115, 116, 97, 110, 100, 97, 114,
+        100, 59, 118, 105, 100, 101, 111, 45, 100, 121, 110, 97, 109, 105, 99, 45,
+        114, 97, 110, 103, 101, 58, 115, 116, 97, 110, 100, 97, 114, 100, 59, 102,
+        111, 114, 99, 101, 100, 45, 99, 111, 108, 111, 114, 115, 58, 110, 111, 110,
+        101, 59, 105, 110, 118, 101, 114, 116, 101, 100, 45, 99, 111, 108, 111, 114,
+        115, 58, 110, 111, 110, 101, 59, 101, 110, 118, 105, 114, 111, 110, 109, 101,
+        110, 116, 45, 98, 108, 101, 110, 100, 105, 110, 103, 58, 111, 112, 97, 113,
+        117, 101, 59, 110, 97, 118, 45, 99, 111, 110, 116, 114, 111, 108, 115, 58,
+        110, 111, 110, 101, 59, 112, 114, 101, 102, 101, 114, 115, 45, 99, 111, 108,
+        111, 114, 45, 115, 99, 104, 101, 109, 101, 58, 108, 105, 103, 104, 116, 59,
+        117, 97, 45, 99, 111, 108, 111, 114, 45, 115, 99, 104, 101, 109, 101, 58,
+        108, 105, 103, 104, 116, 59, 112, 114, 101, 102, 101, 114, 115, 45, 99, 111,
+        110, 116, 114, 97, 115, 116, 58, 110, 111, 45, 112, 114, 101, 102, 101, 114,
+        101, 110, 99, 101, 59, 112, 114, 101, 102, 101, 114, 115, 45, 114, 101, 100,
+        117, 99, 101, 100, 45, 100, 97, 116, 97, 58, 110, 111, 45, 112, 114, 101,
+        102, 101, 114, 101, 110, 99, 101, 59, 112, 114, 101, 102, 101, 114, 115, 45,
+        114, 101, 100, 117, 99, 101, 100, 45, 109, 111, 116, 105, 111, 110, 58, 110,
+        111, 45, 112, 114, 101, 102, 101, 114, 101, 110, 99, 101, 59, 112, 114, 101,
+        102, 101, 114, 115, 45, 114, 101, 100, 117, 99, 101, 100, 45, 116, 114, 97,
+        110, 115, 112, 97, 114, 101, 110, 99, 121, 58, 110, 111, 45, 112, 114, 101,
+        102, 101, 114, 101, 110, 99, 101, 59
+    };
+    internal static readonly int[] MdSizeText = new int[] {
+        119, 105, 100, 116, 104, 59, 104, 101, 105, 103, 104, 116, 59, 100, 101, 118,
+        105, 99, 101, 45, 119, 105, 100, 116, 104, 59, 100, 101, 118, 105, 99, 101,
+        45, 104, 101, 105, 103, 104, 116, 59, 97, 115, 112, 101, 99, 116, 45, 114,
+        97, 116, 105, 111, 59, 100, 101, 118, 105, 99, 101, 45, 97, 115, 112, 101,
+        99, 116, 45, 114, 97, 116, 105, 111, 59, 114, 101, 115, 111, 108, 117, 116,
+        105, 111, 110, 59, 111, 114, 105, 101, 110, 116, 97, 116, 105, 111, 110, 59,
+        112, 111, 114, 116, 114, 97, 105, 116, 59, 108, 97, 110, 100, 115, 99, 97,
+        112, 101, 59
+    };
+    internal static int MdWord(byte[] b, int k) {
+        // Where the `k`th `;`-ended word of `b` starts.
+        int at = 0;
+        int n = k;
+        while (n > 0) {
+            while (nome.Port.BlobU8(b, at) != 59) {
+                at += 1;
+            }
+            at += 1;
+            n -= 1;
+        }
+        return at;
+    }
+    internal static int MdEnd(byte[] b, int at) {
+        // Where the word starting at `at` ends: its `;`.
+        int j = at;
+        while (nome.Port.BlobU8(b, j) != 59) {
+            j += 1;
+        }
+        return j;
+    }
+    internal static int MdSet(nome.Port.Cells @out, byte[] b, int k, int v) {
+        // Size word `k`'s feature, valued `v`.
+        int at = MdWord(b, k);
+        int r = FeatureRow(b, at, MdEnd(b, at));
+        if (r >= 0) {
+            nome.Port.CellsSet(@out, r * McStride(), v);
+        }
+        return r;
+    }
+    internal static int MdKey(nome.Port.Cells @out, byte[] b, int at, int end, int kat, int kend) {
+        // Feature `b[at..end]`, valued keyword `b[kat..kend]`.
+        int r = FeatureRow(b, at, end);
+        if (r < 0) {
+            return -1;
+        }
+        int k = KeywordCode(b, kat, kend, r);
+        if (k >= 0) {
+            nome.Port.CellsSet(@out, r * McStride(), k);
+        }
+        return k;
+    }
+    public static int MdFill(nome.Port.Cells @out, int w, int h, int dpr) {
+        // The medium a query is asked against (D1227): a `w` by `h` page,
+        // in LayoutUnits, at `dpr` device pixels a CSS pixel (`ss-one` is
+        // one; zero or less is one), and the device facts above.
+        // 
+        // EVERY SLOT STARTS ABSENT, AND ABSENT IS -1: `feature-truth` says a
+        // medium with no value for a feature answers -1, and every test
+        // against it is false rather than unknown. The `device-` sizes are
+        // the page's too, the whole surface a page has. A RATIO IS A
+        // QUOTIENT AND NOT A PAIR, at a millionth, for `ratio-at`'s reason:
+        // cross-multiplying two ratios does not fit an i32. The resolution
+        // is the density `srcset` and `image-set()` choose against,
+        // converted: `srcset` holds it at a millionth and `res-dppx` reads
+        // 1024ths of a dot per pixel.
+        nome.Port.Bytes dev = nome.Port.NewBytes();
+        nome.Port.Bytes size = nome.Port.NewBytes();
+        int i = 0;
+        int d = dpr;
+        nome.Port.CellsDrop(@out, 0);
+        while (i < MediaSize()) {
+            nome.Port.CellsPush(@out, -1);
+            i += 1;
+        }
+        i = 0;
+        while (i < 600) {
+            nome.Port.BytesPush(dev, MdDeviceText[i]);
+            i += 1;
+        }
+        i = 0;
+        while (i < 115) {
+            nome.Port.BytesPush(size, MdSizeText[i]);
+            i += 1;
+        }
+        // `nome.srcset`'s `ss-one`, not required: the harness lists keep
+        // this module's dependencies to the parser's.
+        if (d <= 0) {
+            d = 1000000;
+        }
+        byte[] s = nome.Port.BytesBlob(size);
+        byte[] b = nome.Port.BytesBlob(dev);
+        int at = 0;
+        MdSet(@out, s, 0, w);
+        MdSet(@out, s, 1, h);
+        MdSet(@out, s, 2, w);
+        MdSet(@out, s, 3, h);
+        if (h > 0) {
+            MdSet(@out, s, 4, (int) ((((long) w) * ((long) 1000000)) / ((long) h)));
+            MdSet(@out, s, 5, (int) ((((long) w) * ((long) 1000000)) / ((long) h)));
+        }
+        MdSet(@out, s, 6, (int) ((((long) d) * ((long) 1024)) / ((long) 1000000)));
+        int o = MdWord(s, 7);
+        int kw = MdWord(s, 8);
+        if (w > h) {
+            kw = MdWord(s, 9);
+        }
+        MdKey(@out, s, o, MdEnd(s, o), kw, MdEnd(s, kw));
+        while (at < nome.Port.BlobLen(b)) {
+            int colon = at;
+            while (nome.Port.BlobU8(b, colon) != 58) {
+                colon += 1;
+            }
+            int semi = MdEnd(b, colon);
+            int c = nome.Port.BlobU8(b, colon + 1);
+            if ((c >= 48) && (c <= 57)) {
+                int r = FeatureRow(b, at, colon);
+                if (r >= 0) {
+                    nome.Port.CellsSet(@out, r * McStride(), c - 48);
+                }
+            } else {
+                MdKey(@out, b, at, colon, colon + 1, semi);
+            }
+            at = semi + 1;
+        }
+        nome.Port.CellsSet(@out, MediaTypeSlot(), McPrint());
+        return 0;
+    }
 }

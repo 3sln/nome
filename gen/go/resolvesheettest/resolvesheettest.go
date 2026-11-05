@@ -44,7 +44,7 @@ func TestResolveSheetRegistersBeforePruningAndExpandsAfterKeying(t *testing.T) {
 	var text *port.Cells = port.NewCells()
 	var medium *port.Cells = port.NewCells()
 	rbtMedium(medium)
-	resolvesheet.RbBuild(src, out, rules, decls, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), names, text, port.NewCells(), port.NewCells(), medium, port.NewCells(), -1, port.TextBlob(""))
+	resolvesheet.RbBuild(src, out, rules, decls, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), names, text, port.NewCells(), port.NewCells(), 51200, 38400, 1000000, 1024, -1, port.TextBlob(""))
 	var key int32 = custom.CpKey(custom.CnFind(names, text, port.TextBlob("--x"), 0, 3))
 	port.AssertEq(t, custom.CnInherits(names, key), 0, "registration survives descriptor prune")
 	port.AssertEq(t, sheet.RuleCount(rules), 3, "synthetic root, registration and style positions remain")
@@ -58,7 +58,7 @@ func TestResolveSheetImportMediaMarksRatherThanPrunes(t *testing.T) {
 	var applies *port.Cells = port.NewCells()
 	var medium *port.Cells = port.NewCells()
 	rbtMedium(medium)
-	resolvesheet.RbBuild(port.TextBlob("p{color:red}"), port.NewBytes(), rules, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), applies, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), medium, port.NewCells(), -1, port.TextBlob("not all"))
+	resolvesheet.RbBuild(port.TextBlob("p{color:red}"), port.NewBytes(), rules, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), applies, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 51200, 38400, 1000000, 1024, -1, port.TextBlob("not all"))
 	port.AssertEq(t, sheet.RuleCount(rules), 2, "synthetic root and nonmatching style remain parsed")
 	port.AssertEq(t, port.CellsLen(applies), 2, "one mark per parsed rule")
 	port.AssertEq(t, port.CellsAt(applies, 1), 0, "it contributes no style rules")
@@ -225,7 +225,7 @@ func TestCanonicalSheetsStillApplyPerDocumentMediaAndImportLayers(t *testing.T) 
 	var i int32 = 0
 	rbtSource(0, src)
 	rbtMedium(medium)
-	resolvesheet.RbBuild(port.BytesBlob(src), port.NewBytes(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), owner, applies, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), medium, port.NewCells(), 9, port.TextBlob("not all"))
+	resolvesheet.RbBuild(port.BytesBlob(src), port.NewBytes(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), owner, applies, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 51200, 38400, 1000000, 1024, 9, port.TextBlob("not all"))
 	for i < port.CellsLen(applies) {
 		port.AssertEq(t, port.CellsAt(applies, i), 0, "import media is not cached")
 		port.AssertEq(t, port.CellsAt(owner, i), 9, "outer layer is not cached")
@@ -239,4 +239,18 @@ func TestResolveSheetExtensionsOffPrunesPropertiesAndDescriptors(t *testing.T) {
 	resolvesheet.RbParse(port.TextBlob("@-nome-pdf{page-layout:two-page-right;hide-toolbar:true}p{-nome-inset-inside:17px;color:red}"), port.NewBytes(), rules, decls, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.AssertEq(t, rbtChain(rules, decls, 1), 0, "disabled PDF descriptors are absent during preparation")
 	port.AssertEq(t, rbtChain(rules, decls, 2), 1, "disabled property is absent; standard color remains")
+}
+
+func TestResolveSheetMarksAgainAgainstAProjectionPage(t *testing.T) {
+	var out *port.Bytes = port.NewBytes()
+	var rules *port.Cells = port.NewCells()
+	var applies *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	resolvesheet.RbBuild(port.TextBlob("@media (max-width:700px){p{color:red}}"), out, rules, port.NewCells(), port.NewCells(), toks, port.NewCells(), applies, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 51200, 38400, 1000000, 1024, -1, port.TextBlob(""))
+	port.AssertEq(t, port.CellsAt(applies, 2), 0, "an 800px config page is wider than 700px")
+	port.AssertEq(t, resolvesheet.RbMark(applies, rules, port.BytesBlob(out), toks, port.TextBlob(""), 40800, 52800, 0, 1000000, 1024), 1, "a 637.5px page moves the mark")
+	port.AssertEq(t, port.CellsAt(applies, 2), 1, "and the rule applies")
+	port.AssertEq(t, resolvesheet.RbMark(applies, rules, port.BytesBlob(out), toks, port.TextBlob(""), 40800, 52800, 0, 1000000, 1024), 0, "the same page moves nothing")
+	port.AssertEq(t, resolvesheet.RbMark(applies, rules, port.BytesBlob(out), toks, port.TextBlob(""), 40800, 52800, 1, 1000000, 1024), 1, "a vertical medium's inline extent is its height: 825px wide")
+	port.AssertEq(t, port.CellsAt(applies, 2), 0, "so the rule does not apply")
 }

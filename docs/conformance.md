@@ -1,6 +1,6 @@
 # Static reftests and the WPT subset
 
-`bb reftest` renders the 20 feature cases in `test/reftests/<feature>/` and
+`bb reftest` renders the 21 feature cases in `test/reftests/<feature>/` and
 all their `<link rel="match">` references through nome. `bb wpt` uses the same
 runner for the pinned subset in `test/wpt/MANIFEST.edn`. Neither gate uses a
 browser or the network. Hosts and engine behavior are unchanged by D1205.

@@ -3,13 +3,16 @@
 
 use crate::nome::conds::*;
 use crate::nome::csstokens::*;
+use crate::nome::cssvalues::*;
 use crate::nome::custom::*;
 use crate::nome::layers::*;
+use crate::nome::media::*;
 use crate::nome::resolveplan::*;
 use crate::nome::sheet::*;
 use crate::nome::sheetcache::*;
 use crate::nome::shorthand::*;
 use crate::nome::values::*;
+use crate::nome::wm::*;
 
 pub fn rb_parse(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells) -> i32 {
     // The generic parse remains the reference for the canonical tables.
@@ -30,14 +33,16 @@ pub fn rb_parse(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::
     sh_expand(rules, decls, &mut crate::port::Cells::new(), toks, b, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     return 0;
 }
-pub fn rb_build(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut applies: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells, mut ly: &mut crate::port::Cells, mut lytext: &mut crate::port::Cells, medium: &mut crate::port::Cells, ctx: &mut crate::port::Cells, layer: i32, media: &[u8]) -> i32 {
-    if sc_load(src, out, rules, decls, sels, toks) == 0 {
-        rb_parse(src, out, rules, decls, sels, toks, cnames, ctext);
-    }
-    let b: &[u8] = &(out)[..];
+pub(crate) fn rb_applies(mut applies: &mut crate::port::Cells, rules: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mq: &[u8], w: i32, h: i32, dpr: i32, root: i32) -> i32 {
+    // Each rule's condition mark against a `w` by `h` page (`md-fill`),
+    // a query's own lengths against the root font size and that page;
+    // every rule unmarked when the sheet's own `mq` does not match.
+    let medium: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    md_fill(medium, w, h, dpr);
+    ctx_fill(ctx, root, root, 0, 0, 0, 0, w, h, 0);
     cd_mark(applies, rules, b, toks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), medium, ctx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
-    ly_scan(ly, lytext, owner, rules, b, toks, layer);
-    if (crate::port::blob_len(media) > 0) && (rp_media(media, medium, ctx) != 1) {
+    if (crate::port::blob_len(mq) > 0) && (rp_media(mq, medium, ctx) != 1) {
         let mut k: i32 = 0;
         while k < crate::port::cells_len(applies) {
             crate::port::cells_set(applies, k, 0);
@@ -45,4 +50,54 @@ pub fn rb_build(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::
         }
     }
     return 0;
+}
+pub fn rb_build(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut applies: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells, mut ly: &mut crate::port::Cells, mut lytext: &mut crate::port::Cells, vw: i32, vh: i32, dpr: i32, root: i32, layer: i32, media: &[u8]) -> i32 {
+    // A sheet built and its conditions marked against the config's `vw`
+    // by `vh` page, the medium before any projection names one; a
+    // projection marks them again against its own (`rb-mark`, D1227).
+    if sc_load(src, out, rules, decls, sels, toks) == 0 {
+        rb_parse(src, out, rules, decls, sels, toks, cnames, ctext);
+    }
+    let b: &[u8] = &(out)[..];
+    rb_applies(applies, rules, b, toks, media, vw, vh, dpr, root);
+    ly_scan(ly, lytext, owner, rules, b, toks, layer);
+    return 0;
+}
+pub fn rb_mark(mut applies: &mut crate::port::Cells, rules: &mut crate::port::Cells, src: &[u8], toks: &mut crate::port::Cells, mq: &[u8], inline: i32, first_room: i32, mode: i32, dpr: i32, root: i32) -> i32 {
+    // A built sheet's conditions marked again against a projection's
+    // medium (D1227): its box, `inline` by `first-room` in `mode`, the
+    // UA default page, whose page area is the whole box. mediaqueries-4
+    // and css-page-3 ask a paged medium's queries of the page box, and
+    // the DEFAULT page's, so `@page` can never depend on a query that
+    // depends on `@page`; Chrome prints the same (the printer's paper,
+    // docs/research/paged-viewport.md). Answers 1 when a mark moved,
+    // and the cascade wants running again.
+    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut w: i32 = inline;
+    let mut h: i32 = first_room;
+    let mut moved: i32 = 0;
+    let mut i: i32 = 0;
+    if wm_vertical(mode) == 1 {
+        w = first_room;
+        h = inline;
+    }
+    rb_applies(fresh, rules, src, toks, mq, w, h, dpr, root);
+    if crate::port::cells_len(fresh) != crate::port::cells_len(applies) {
+        moved = 1;
+    }
+    while (moved == 0) && (i < crate::port::cells_len(fresh)) {
+        if crate::port::cells_at(fresh, i) != crate::port::cells_at(applies, i) {
+            moved = 1;
+        }
+        i += 1;
+    }
+    if moved == 1 {
+        crate::port::cells_drop(applies, 0);
+        i = 0;
+        while i < crate::port::cells_len(fresh) {
+            crate::port::cells_push(applies, crate::port::cells_at(fresh, i));
+            i += 1;
+        }
+    }
+    return moved;
 }

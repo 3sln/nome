@@ -1,4 +1,4 @@
-# Viewport units in paged media (D1225)
+# Viewport units and media queries in paged media (D1225, D1227)
 
 What `vw`, `vh`, `vi`, `vb`, `vmin`, `vmax` and their `sv*`/`lv*`/`dv*`
 variants resolve against when nome projects onto pages, why, and what Chrome
@@ -70,6 +70,46 @@ the whole of it is kin's; a host carries one arena and makes one call:
    its own first page's area current from its geometry rows
    (`pj-use-viewport`) before its paint inputs are built.
 
-`Config.ViewportWidth`/`ViewportHeight` still answer media queries and the
-resource stage (`srcset`'s `sizes`, `image-set()`), which run before any
-medium is known; SPEC §2.2 says so.
+## Media queries (D1227)
+
+mediaqueries-4 §4 (`width`, `height`) asks a paged medium about the page box,
+and css-page-3's page-size cascading issue resolves the circularity the same
+way as for viewport units: queries are evaluated against the UA's DEFAULT page
+size, so `@page` can never depend on a query about the page it sizes.
+
+Chrome 156 (headless, `Page.printToPDF` with zero margins as acceptance prints,
+`preferCSSPageSize`; a probe sheet of `@media (min-width:Npx)` rules for every
+N, the last match printed):
+
+| Paper | `@page` | `width` x `height`, `orientation` | `device-width` |
+| --- | --- | --- | --- |
+| Letter (816x1056) | none | 816 x 1056, portrait | 800 |
+| 5x7in (480x672) | none | 480 x 672, portrait | 800 |
+| 11x8.5in (1056x816) | none | 1056 x 816, landscape | 800 |
+| any | `size:400px 800px; margin:50px 20px` | the paper's, as above | 800 |
+| any | `size:landscape` | the paper's, as above | 800 |
+| Letter / 11x8.5 | `@media (min-width:700px){@page{size:300px}}` | the paper's; the 300px page is printed | 800 |
+| 5x7in | the same | the paper's; the rule does not apply | 800 |
+
+`--print-to-pdf` without CDP margins answers 741 x 981 on Letter: the paper
+less Chrome's default print margins. So the answer is the default page's
+area, the printer's paper, whatever `@page` says, and an `@page` inside a
+query of it applies. `device-width` is the screen's (the headless window's
+800px), which a print engine has no analogue of.
+
+nome follows that. The medium handed to `project` is the UA default page
+(nome has no default margins, so its area is the whole box), and since D1227
+every sheet's conditions are marked again against it (`rb-mark`,
+`kin/resolvesheet.kin`), physical width then height, before the projection;
+when a mark moved the host cascades again. `md-fill` (`kin/media.kin`) is
+the medium, which the four hosts had each built (Rust's had not set the
+device facts at all). `device-width`/`device-height` stay equal to `width`/
+`height`, the page being the whole rendering surface (mediaqueries-4: "the
+page sheet size" for paged media). An earlier projection emitted after
+another on a medium that answers differently marks and cascades back to its
+own before its paint inputs are built.
+
+`Config.ViewportWidth`/`ViewportHeight` answer the queries before any
+projection (a `Value` asked after `Expand`) and the resource stage
+(`srcset`'s `sizes`, `image-set()`, `<picture>`'s `media`), which runs before
+any medium is known: a picture a page-only query chooses is not fetched.

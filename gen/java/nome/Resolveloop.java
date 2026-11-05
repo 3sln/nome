@@ -331,10 +331,16 @@ public final class Resolveloop {
         }
         return 0;
     }
-    public static int rsImagePlan(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells els, nome.Port.Cells medium, nome.Port.Cells ctx, int viewport, int dpr, byte[] base, nome.Port.Cells rows, nome.Port.Bytes names) {
+    public static int rsImagePlan(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells els, int viewport, int vh, int dpr, int root, byte[] base, nome.Port.Cells rows, nome.Port.Bytes names) {
+        // Against the config's page (`md-fill`, D1227): the resource stage
+        // runs before any medium is known.
         nome.Port.cellsDrop(rows, 0);
         nome.Port.bytesDrop(names, 0);
+        nome.Port.Cells medium = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
         int i = 0;
+        Media.mdFill(medium, viewport, vh, dpr);
+        Cssvalues.ctxFill(ctx, root, root, 0, 0, 0, 0, viewport, vh, 0);
         while (i < nome.Port.cellsLen(els)) {
             int el = nome.Port.cellsAt(els, i);
             if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagImg()) {

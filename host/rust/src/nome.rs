@@ -880,6 +880,7 @@ pub struct Projection {
     next_room: i32,
     geo: port::Cells,
     prog: i32,
+    medium: Medium,
 }
 
 impl Projection {
@@ -964,6 +965,7 @@ impl Projection {
     fn paint_inputs(&mut self, e: &Engine, d: &mut Document) -> PaintInputs {
         // `ep_paint_inputs` (HK.4): the order, its opacity groups and the paint
         // arenas, over the document's tables, at this projection's viewport.
+        e.media(d, self.medium);
         projloop::pj_use_viewport(&mut d.vp, &mut self.geo, self.mode);
         d.box_tree(e);
         d.used();
@@ -1530,91 +1532,6 @@ impl Document {
         self.lys.len() - 1
     }
 
-    fn medium(&mut self) -> port::Cells {
-        let mut c = port::Cells::new();
-        for _ in 0..media::media_size() {
-            port::cells_push(&mut c, 0);
-        }
-        let mut set = |name: &str, v: i32| {
-            let nb = name.as_bytes();
-            let r = media::feature_row(nb, 0, nb.len() as i32);
-            if r >= 0 {
-                port::cells_set(&mut c, r * media::mc_stride(), v);
-            }
-        };
-        let w = self.cfg.viewport_width;
-        let h = self.cfg.viewport_height;
-        set("width", w);
-        set("height", h);
-        set("device-width", w);
-        set("device-height", h);
-        // AND THE THREE DERIVED FROM THOSE TWO, which this host did not set at all
-        // until P7.4's full-corpus arm (D805) -- so `orientation` answered whatever an
-        // unset slot happens to mean and `@media (orientation: landscape)` did not
-        // match an 800x600 page. The Go half's comment is the argument: they are the
-        // same fact asked a different way, and an engine that answered `portrait` for
-        // an 800x600 page while answering 800 for its width would be disagreeing with
-        // itself.
-        //
-        // A KEYWORD BY ITS CODE AND NOT BY A NUMBER, because `keyword_code` is where
-        // the spelling lives -- a position written here would drift the moment webref
-        // reordered an alternative, silently.
-        let mut key = |name: &str, word: &str| {
-            let nb = name.as_bytes();
-            let r = media::feature_row(nb, 0, nb.len() as i32);
-            if r < 0 {
-                return;
-            }
-            let wb = word.as_bytes();
-            let k = media::keyword_code(wb, 0, wb.len() as i32, r);
-            if k < 0 {
-                return;
-            }
-            port::cells_set(&mut c, r * media::mc_stride(), k);
-        };
-        if w > h {
-            key("orientation", "landscape");
-        } else {
-            key("orientation", "portrait");
-        }
-        // A RATIO IS A QUOTIENT AND NOT A PAIR, at a millionth, for the reason
-        // `ratio-at` gives: cross-multiplying two ratios at any useful scale does not
-        // fit an i32. In i64 here and narrowed once, because 800px at a sixty-fourth
-        // times a million is eleven digits.
-        let mut ratio = |name: &str, w: i32, h: i32| {
-            if h <= 0 {
-                return;
-            }
-            let nb = name.as_bytes();
-            let r = media::feature_row(nb, 0, nb.len() as i32);
-            if r >= 0 {
-                let q = w as i64 * 1000000 / h as i64;
-                port::cells_set(&mut c, r * media::mc_stride(), q as i32);
-            }
-        };
-        ratio("aspect-ratio", w, h);
-        ratio("device-aspect-ratio", w, h);
-        port::cells_set(&mut c, media::media_type_slot(), media::mc_print());
-        c
-    }
-
-    fn length_context(&mut self) -> port::Cells {
-        let mut c = port::Cells::new();
-        cssvalues::ctx_fill(
-            &mut c,
-            self.cfg.root_font_size,
-            self.cfg.root_font_size,
-            0,
-            0,
-            0,
-            0,
-            self.cfg.viewport_width,
-            self.cfg.viewport_height,
-            0,
-        );
-        c
-    }
-
 }
 
 impl Engine {
@@ -1711,6 +1628,7 @@ impl Engine {
     /// reads the arenas a `Projection` keeps. The Go host's comment has the rest.
     pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
         let _stage_clock=StageClock::start();
+        self.media(d, m);
         // The viewport is the first page's page area (D1225); see the Go host.
         {
             let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
@@ -1771,6 +1689,7 @@ impl Engine {
             next_room: port::cells_at(&geo, pagectx::pcx_geo_stride() + pagectx::pcx_geo_area_height()),
             geo,
             prog: port::cells_at(&info, projloop::pj_info_progression()),
+            medium: m,
         };
         let mut cimg=d.css_image_table(); if emitfile::ef_svg_request(&mut imgs,&mut cimg)==1 { projection.prepare_svg(self,d); }
         projection
@@ -2283,8 +2202,8 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
 /// taken and given back rather than borrowed, because it lives in the same
 /// `Document` every one of these calls also borrows.
 fn build_sheet(d:&mut Document,mut s:Sheet) -> Sheet {
-    let o=d.ord_for(s.origin); let mut out=Vec::new(); let mut medium=d.medium(); let mut ctx=d.length_context();
-    resolvesheet::rb_build(&s.src,&mut out,&mut s.rules,&mut s.decls,&mut s.sels,&mut s.toks,&mut s.owner,&mut s.applies,&mut d.cnames,&mut d.ctext,&mut d.lys[o].1,&mut d.ly_text[o].1,&mut medium,&mut ctx,s.layer,s.media.as_bytes());
+    let o=d.ord_for(s.origin); let mut out=Vec::new();
+    resolvesheet::rb_build(&s.src,&mut out,&mut s.rules,&mut s.decls,&mut s.sels,&mut s.toks,&mut s.owner,&mut s.applies,&mut d.cnames,&mut d.ctext,&mut d.lys[o].1,&mut d.ly_text[o].1,d.cfg.viewport_width,d.cfg.viewport_height,d.cfg.device_pixel_ratio,d.cfg.root_font_size,s.layer,s.media.as_bytes());
     s.src=out; s
 }
 
@@ -2296,6 +2215,16 @@ impl Engine {
     /// phase runs this AGAIN when a `<link>` brought sheets, and a `::before`
     /// asked about before that would be answered out of the arena the first
     /// cascade built. D778, and the Go half has the same two lines.
+    /// Marks every sheet again against `m`'s page box (`rb_mark`, D1227) and
+    /// cascades again when an answer moved; see the Go host's `media`.
+    fn media(&self, d: &mut Document, m: Medium) {
+        let mut moved = 0;
+        for s in d.sheets.iter_mut() {
+            moved |= resolvesheet::rb_mark(&mut s.applies, &mut s.rules, &s.src, &mut s.toks, s.media.as_bytes(), m.inline, m.first_room, m.mode, d.cfg.device_pixel_ratio, d.cfg.root_font_size);
+        }
+        if moved == 1 { self.cascade(d); d.disp = None; d.pgen = None; d.boxes = None; }
+    }
+
     fn cascade(&self, d: &mut Document) {
         d.pstyle.clear();
         d.ut_text.clear();
@@ -2466,8 +2395,8 @@ impl Document {
             } else if cmd==resolveloop::rs_cascade() {
                 e.cascade(self);
             } else if cmd==resolveloop::rs_plan_images() {
-                let mut els=self.rs_elements(); let mut medium=self.medium(); let mut ctx=self.length_context();
-                resolveloop::rs_image_plan(&mut self.nodes,&mut self.attrs,&mut self.text,&mut els,&mut medium,&mut ctx,self.cfg.viewport_width,self.cfg.device_pixel_ratio,&base,&mut rows,&mut names);
+                let mut els=self.rs_elements();
+                resolveloop::rs_image_plan(&mut self.nodes,&mut self.attrs,&mut self.text,&mut els,self.cfg.viewport_width,self.cfg.viewport_height,self.cfg.device_pixel_ratio,self.cfg.root_font_size,&base,&mut rows,&mut names);
             } else if cmd==resolveloop::rs_lookup_image() {
                 let hit=self.img_by_url.get(&u).copied(); result=hit.is_some() as i32; image=hit.unwrap_or(0);
             } else if cmd==resolveloop::rs_lookup_css() {

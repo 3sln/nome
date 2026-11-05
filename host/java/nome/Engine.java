@@ -440,6 +440,7 @@ public final class Engine {
     public nome.Projection project(nome.Document d, nome.Medium given) { long started=System.nanoTime(); nome.Projection result=projectStage(d,given);nome.Limits.lkStage(System.nanoTime()-started); return result; }
     private nome.Projection projectStage(nome.Document d, nome.Medium given) {
         nome.Medium m = given;
+        d.media(this, m);
         // The viewport is the first page's page area (D1225); see the Go host.
         d.viewportGuess(m);
         d.boxTree(this);
@@ -469,6 +470,7 @@ public final class Engine {
             nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaHeight()),
             nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoStride() + nome.Pagectx.pcxGeoAreaHeight()), geo,
             nome.Port.cellsAt(info, nome.Projloop.pjInfoProgression()));
+        p.medium = m;
         if (svgRequest==1) p.prepareSVG(this,d);
         return p;
     }

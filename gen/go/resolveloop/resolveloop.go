@@ -6,9 +6,11 @@ package resolveloop
 import (
 	"nome/cascade"
 	"nome/computed"
+	"nome/cssvalues"
 	"nome/dom"
 	"nome/gradientcontext"
 	"nome/imagebudget"
+	"nome/media"
 	"nome/port"
 	"nome/props"
 	"nome/resolvefont"
@@ -406,10 +408,16 @@ func rsInlineKey(el int32, out *port.Bytes) int32 {
 	return 0
 }
 
-func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *port.Cells, medium *port.Cells, ctx *port.Cells, viewport int32, dpr int32, base []byte, rows *port.Cells, names *port.Bytes) int32 {
+func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *port.Cells, viewport int32, vh int32, dpr int32, root int32, base []byte, rows *port.Cells, names *port.Bytes) int32 {
+	// Against the config's page (`md-fill`, D1227): the resource stage
+	// runs before any medium is known.
 	port.CellsDrop(rows, 0)
 	port.BytesDrop(names, 0)
+	var medium *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
 	var i int32 = 0
+	media.MdFill(medium, viewport, vh, dpr)
+	cssvalues.CtxFill(ctx, root, root, 0, 0, 0, 0, viewport, vh, 0)
 	for i < port.CellsLen(els) {
 		var el int32 = port.CellsAt(els, i)
 		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagImg() {

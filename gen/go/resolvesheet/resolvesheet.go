@@ -6,14 +6,17 @@ package resolvesheet
 import (
 	"nome/conds"
 	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/custom"
 	"nome/layers"
+	"nome/media"
 	"nome/port"
 	"nome/resolveplan"
 	"nome/sheet"
 	"nome/sheetcache"
 	"nome/shorthand"
 	"nome/values"
+	"nome/wm"
 )
 
 func RbParse(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
@@ -36,14 +39,16 @@ func RbParse(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, 
 	return 0
 }
 
-func RbBuild(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, owner *port.Cells, applies *port.Cells, cnames *port.Cells, ctext *port.Cells, ly *port.Cells, lytext *port.Cells, medium *port.Cells, ctx *port.Cells, layer int32, media []byte) int32 {
-	if sheetcache.ScLoad(src, out, rules, decls, sels, toks) == 0 {
-		RbParse(src, out, rules, decls, sels, toks, cnames, ctext)
-	}
-	var b []byte = port.BytesBlob(out)
+func rbApplies(applies *port.Cells, rules *port.Cells, b []byte, toks *port.Cells, mq []byte, w int32, h int32, dpr int32, root int32) int32 {
+	// Each rule's condition mark against a `w` by `h` page (`md-fill`),
+	// a query's own lengths against the root font size and that page;
+	// every rule unmarked when the sheet's own `mq` does not match.
+	var medium *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	media.MdFill(medium, w, h, dpr)
+	cssvalues.CtxFill(ctx, root, root, 0, 0, 0, 0, w, h, 0)
 	conds.CdMark(applies, rules, b, toks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), medium, ctx, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
-	layers.LyScan(ly, lytext, owner, rules, b, toks, layer)
-	if (port.BlobLen(media) > 0) && (resolveplan.RpMedia(media, medium, ctx) != 1) {
+	if (port.BlobLen(mq) > 0) && (resolveplan.RpMedia(mq, medium, ctx) != 1) {
 		var k int32 = 0
 		for k < port.CellsLen(applies) {
 			port.CellsSet(applies, k, 0)
@@ -51,4 +56,56 @@ func RbBuild(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, 
 		}
 	}
 	return 0
+}
+
+func RbBuild(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, owner *port.Cells, applies *port.Cells, cnames *port.Cells, ctext *port.Cells, ly *port.Cells, lytext *port.Cells, vw int32, vh int32, dpr int32, root int32, layer int32, media []byte) int32 {
+	// A sheet built and its conditions marked against the config's `vw`
+	// by `vh` page, the medium before any projection names one; a
+	// projection marks them again against its own (`rb-mark`, D1227).
+	if sheetcache.ScLoad(src, out, rules, decls, sels, toks) == 0 {
+		RbParse(src, out, rules, decls, sels, toks, cnames, ctext)
+	}
+	var b []byte = port.BytesBlob(out)
+	rbApplies(applies, rules, b, toks, media, vw, vh, dpr, root)
+	layers.LyScan(ly, lytext, owner, rules, b, toks, layer)
+	return 0
+}
+
+func RbMark(applies *port.Cells, rules *port.Cells, src []byte, toks *port.Cells, mq []byte, inline int32, firstRoom int32, mode int32, dpr int32, root int32) int32 {
+	// A built sheet's conditions marked again against a projection's
+	// medium (D1227): its box, `inline` by `first-room` in `mode`, the
+	// UA default page, whose page area is the whole box. mediaqueries-4
+	// and css-page-3 ask a paged medium's queries of the page box, and
+	// the DEFAULT page's, so `@page` can never depend on a query that
+	// depends on `@page`; Chrome prints the same (the printer's paper,
+	// docs/research/paged-viewport.md). Answers 1 when a mark moved,
+	// and the cascade wants running again.
+	var fresh *port.Cells = port.NewCells()
+	var w int32 = inline
+	var h int32 = firstRoom
+	var moved int32 = 0
+	var i int32 = 0
+	if wm.WmVertical(mode) == 1 {
+		w = firstRoom
+		h = inline
+	}
+	rbApplies(fresh, rules, src, toks, mq, w, h, dpr, root)
+	if port.CellsLen(fresh) != port.CellsLen(applies) {
+		moved = 1
+	}
+	for (moved == 0) && (i < port.CellsLen(fresh)) {
+		if port.CellsAt(fresh, i) != port.CellsAt(applies, i) {
+			moved = 1
+		}
+		i += 1
+	}
+	if moved == 1 {
+		port.CellsDrop(applies, 0)
+		i = 0
+		for i < port.CellsLen(fresh) {
+			port.CellsPush(applies, port.CellsAt(fresh, i))
+			i += 1
+		}
+	}
+	return moved
 }

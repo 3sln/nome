@@ -12,6 +12,8 @@
             [nome.svginline :refer [sl-root sl-styled]]
             [nome.resolvefont :refer [rf-fonts]]
             [nome.dom :refer [node-at nf-kind nf-tag nk-element]]
+            [nome.media :refer [md-fill]]
+            [nome.cssvalues :refer [ctx-fill]]
             [nome.tags :refer [tag-img tag-object]]
             [nome.substitute :refer [su-url-props su-value su-text su-pseudo-text]]
             [nome.computed :refer [sv-find sv-at vf-sheet]]
@@ -157,9 +159,13 @@
     (while (> value 0) (do (bytes-push digits (+ 48 (rem value 10))) (set value (quot value 10))))
     (set k (bytes-len digits))
     (while (> k 0) (do (set k (- k 1)) (bytes-push out (bytes-at digits k))))) (return 0))
-(defn ^:pub ^I32 rs-image-plan [^Cells nodes ^Cells attrs ^Cells text ^Cells els ^Cells medium ^Cells ctx ^I32 viewport ^I32 dpr ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names]
+(defn ^:pub ^I32 rs-image-plan [^Cells nodes ^Cells attrs ^Cells text ^Cells els ^I32 viewport ^I32 vh ^I32 dpr ^I32 root ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names]
+  (comment "Against the config's page (`md-fill`, D1227): the resource stage")
+  (comment "runs before any medium is known.")
   (cells-drop rows 0) (bytes-drop names 0)
-  (let [^:mut ^I32 i 0]
+  (let [^Cells medium (new-cells) ^Cells ctx (new-cells) ^:mut ^I32 i 0]
+    (md-fill medium viewport vh dpr)
+    (ctx-fill ctx root root 0 0 0 0 viewport vh 0)
     (while (< i (cells-len els))
       (do (let [^I32 el (cells-at els i)]
             (if (== (node-at nodes el (nf-tag)) (tag-img))

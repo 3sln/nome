@@ -25,6 +25,7 @@ public final class Projection {
     private final int nextRoom;
     private final nome.Port.Cells geo;
     private final int prog;
+    nome.Medium medium;
 
     Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
                boolean settled, nome.Port.Cells frags, nome.Port.Cells placed,
@@ -119,7 +120,7 @@ public final class Projection {
         in.images = nome.Port.newCells(); in.lattice = nome.Port.newCells();
         in.index = nome.Port.newCells(); in.tags = nome.Port.newCells();
         d.paintInputs(e, frags, placed, texts, in.steps, in.colours, in.borders, in.radii,
-            in.images, in.lattice, in.index, in.tags, geo, mode);
+            in.images, in.lattice, in.index, in.tags, geo, mode, medium);
         return in;
     }
 

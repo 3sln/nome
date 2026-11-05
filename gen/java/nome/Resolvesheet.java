@@ -24,14 +24,16 @@ public final class Resolvesheet {
         Shorthand.shExpand(rules, decls, nome.Port.newCells(), toks, b, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
         return 0;
     }
-    public static int rbBuild(byte[] src, nome.Port.Bytes out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells applies, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells ly, nome.Port.Cells lytext, nome.Port.Cells medium, nome.Port.Cells ctx, int layer, byte[] media) {
-        if (Sheetcache.scLoad(src, out, rules, decls, sels, toks) == 0) {
-            rbParse(src, out, rules, decls, sels, toks, cnames, ctext);
-        }
-        byte[] b = nome.Port.bytesBlob(out);
+    public static int rbApplies(nome.Port.Cells applies, nome.Port.Cells rules, byte[] b, nome.Port.Cells toks, byte[] mq, int w, int h, int dpr, int root) {
+        // Each rule's condition mark against a `w` by `h` page (`md-fill`),
+        // a query's own lengths against the root font size and that page;
+        // every rule unmarked when the sheet's own `mq` does not match.
+        nome.Port.Cells medium = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        Media.mdFill(medium, w, h, dpr);
+        Cssvalues.ctxFill(ctx, root, root, 0, 0, 0, 0, w, h, 0);
         Conds.cdMark(applies, rules, b, toks, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), medium, ctx, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
-        Layers.lyScan(ly, lytext, owner, rules, b, toks, layer);
-        if ((nome.Port.blobLen(media) > 0) && (Resolveplan.rpMedia(media, medium, ctx) != 1)) {
+        if ((nome.Port.blobLen(mq) > 0) && (Resolveplan.rpMedia(mq, medium, ctx) != 1)) {
             int k = 0;
             while (k < nome.Port.cellsLen(applies)) {
                 nome.Port.cellsSet(applies, k, 0);
@@ -39,5 +41,55 @@ public final class Resolvesheet {
             }
         }
         return 0;
+    }
+    public static int rbBuild(byte[] src, nome.Port.Bytes out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells applies, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells ly, nome.Port.Cells lytext, int vw, int vh, int dpr, int root, int layer, byte[] media) {
+        // A sheet built and its conditions marked against the config's `vw`
+        // by `vh` page, the medium before any projection names one; a
+        // projection marks them again against its own (`rb-mark`, D1227).
+        if (Sheetcache.scLoad(src, out, rules, decls, sels, toks) == 0) {
+            rbParse(src, out, rules, decls, sels, toks, cnames, ctext);
+        }
+        byte[] b = nome.Port.bytesBlob(out);
+        rbApplies(applies, rules, b, toks, media, vw, vh, dpr, root);
+        Layers.lyScan(ly, lytext, owner, rules, b, toks, layer);
+        return 0;
+    }
+    public static int rbMark(nome.Port.Cells applies, nome.Port.Cells rules, byte[] src, nome.Port.Cells toks, byte[] mq, int inline, int firstRoom, int mode, int dpr, int root) {
+        // A built sheet's conditions marked again against a projection's
+        // medium (D1227): its box, `inline` by `first-room` in `mode`, the
+        // UA default page, whose page area is the whole box. mediaqueries-4
+        // and css-page-3 ask a paged medium's queries of the page box, and
+        // the DEFAULT page's, so `@page` can never depend on a query that
+        // depends on `@page`; Chrome prints the same (the printer's paper,
+        // docs/research/paged-viewport.md). Answers 1 when a mark moved,
+        // and the cascade wants running again.
+        nome.Port.Cells fresh = nome.Port.newCells();
+        int w = inline;
+        int h = firstRoom;
+        int moved = 0;
+        int i = 0;
+        if (Wm.wmVertical(mode) == 1) {
+            w = firstRoom;
+            h = inline;
+        }
+        rbApplies(fresh, rules, src, toks, mq, w, h, dpr, root);
+        if (nome.Port.cellsLen(fresh) != nome.Port.cellsLen(applies)) {
+            moved = 1;
+        }
+        while ((moved == 0) && (i < nome.Port.cellsLen(fresh))) {
+            if (nome.Port.cellsAt(fresh, i) != nome.Port.cellsAt(applies, i)) {
+                moved = 1;
+            }
+            i += 1;
+        }
+        if (moved == 1) {
+            nome.Port.cellsDrop(applies, 0);
+            i = 0;
+            while (i < nome.Port.cellsLen(fresh)) {
+                nome.Port.cellsPush(applies, nome.Port.cellsAt(fresh, i));
+                i += 1;
+            }
+        }
+        return moved;
     }
 }

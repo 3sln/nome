@@ -24,6 +24,7 @@ public sealed class Projection {
     private readonly int nextRoom;
     private readonly nome.Port.Cells geo;
     private readonly int prog;
+    internal nome.Medium Medium;
 
 
     internal Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
@@ -120,7 +121,7 @@ public sealed class Projection {
             Index = nome.Port.NewCells(), Tags = nome.Port.NewCells(),
         };
         d.PaintInputs(e, frags, placed, texts, pin.Steps, pin.Colours, pin.Borders,
-            pin.Radii, pin.Images, pin.Lattice, pin.Index, pin.Tags, geo, mode);
+            pin.Radii, pin.Images, pin.Lattice, pin.Index, pin.Tags, geo, mode, Medium);
         return pin;
     }
 
