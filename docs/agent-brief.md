@@ -3,7 +3,7 @@
 Repo: /Users/raystubbs/Projects/@3sln/nome. Kin sources `kin/*.kin` emit to `gen/{go,rust,java,csharp}` (`kin/scripts/emit`). Hosts: `host/go/nome/document.go` (reference), `host/rust/src/nome.rs`, `host/java/nome/*.java`, `host/csharp/Nome/*.cs`. SPEC.md governs (§1.3 positioning, §5.6 = what the host still owns). ROADMAP.md is the tracker; its decisions log ends the file (rows `| [x] | Dnnn | TITLE IN CAPS | prose … gates/counts |`, one line; next free D = last row + 1). Research notes live in `docs/research/`.
 
 ## Hard rules
-- KEEP ALL LOGIC IN KIN: hosts may only shrink. Codegen-level changes go in ~/Projects/@3sln/kin (separate commits, its own tests).
+- KIN FIRST, NOT KIN ONLY: put as much logic in kin as can cleanly go there, especially pure logic. Platform-dependent code, or code that is much faster or better done host-specifically and isn't huge or complex, may live in the host; thin plumbing in hosts is fine. Justify host additions in the D row. Codegen-level changes go in ~/Projects/@3sln/kin (separate commits, its own tests).
 - NEVER modify ~/Projects/@3sln/flint. Leave other projects' files and processes alone. Never run `go clean -cache`.
 - Commit by explicit path only (never `git add -A`, `.`, or `-a`), including changed `gen/` files; never commit `.mutation-lock` or build dirs. Push to origin main after committing.
 - Commit message ends with a `Co-Authored-By:` line naming your own model/tool (e.g. `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` or `Co-Authored-By: Codex <noreply@openai.com>`).
