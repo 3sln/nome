@@ -24,6 +24,8 @@ public sealed class Projection {
     private readonly int nextRoom;
     private readonly nome.Port.Cells geo;
     private readonly int prog;
+    /// The first page's page area, the viewport (D1225).
+    private readonly int vw, vh;
 
 
     internal Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
@@ -32,7 +34,9 @@ public sealed class Projection {
                         int mode,
                         nome.Port.Cells texts, nome.Port.Cells runs,
                         nome.Port.Cells uni, int inlineSize, int firstRoom,
-                        int nextRoom, nome.Port.Cells geo, int prog) {
+                        int nextRoom, nome.Port.Cells geo, int prog, int vw, int vh) {
+        this.vw = vw;
+        this.vh = vh;
         this.state = state;
         this.boxes = boxes;
         this.pages = pages;
@@ -120,7 +124,7 @@ public sealed class Projection {
             Index = nome.Port.NewCells(), Tags = nome.Port.NewCells(),
         };
         d.PaintInputs(e, frags, placed, texts, pin.Steps, pin.Colours, pin.Borders,
-            pin.Radii, pin.Images, pin.Lattice, pin.Index, pin.Tags);
+            pin.Radii, pin.Images, pin.Lattice, pin.Index, pin.Tags, vw, vh);
         return pin;
     }
 

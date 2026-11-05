@@ -42,6 +42,7 @@ notes and evidence directories.
 - [leaders.md](leaders.md) — Multiple generated leaders, float bands and native line filling (D1165).
 - [locale-determinism.md](locale-determinism.md) — UTF-8 boundaries, invariant culture and the cross-host locale matrix (D1189).
 - [modern-colors.md](modern-colors.md) — Fixed-point sRGB paint conversion, local-MINDE gamut mapping and numeric references (D1168).
+- [paged-viewport.md](paged-viewport.md) — Viewport units resolve against the first page's page area; Chrome print evidence (D1225).
 - [path-to-10x.md](path-to-10x.md) — Workload positioning, codegen experiments and the staged throughput plan (D1088 onward).
 - [production-readiness.md](production-readiness.md) — User-approved production slices, release constraints and dated package-name checks (D1191).
 - [resolved-padding.md](resolved-padding.md) — Resolved percentage padding, layout snapshots and paint geometry (D1164).

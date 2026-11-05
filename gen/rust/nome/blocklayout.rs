@@ -2532,6 +2532,9 @@ pub(crate) fn bl_anchor_top(flts: &mut crate::port::Cells, lines: &mut crate::po
     // that line's top -- `top` plus the heights of the lines before it
     // from `from` -- when what precedes the anchor and the float fit
     // the line's band together, else the next line's top.
+    if bm_at(model, kid, bm_anchor_line()) < 0 {
+        return top;
+    }
     let first: i32 = bl_line_first(lines, r#box);
     let line: i32 = bm_at(model, kid, bm_anchor_line());
     let lt: i32 = lu_add(top, bl_lines_span(heights, first, from, line - from));
@@ -5473,6 +5476,20 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
         floated += qn;
         if bl_deferred_since(frags, qdm) == 1 {
             pending = 1;
+        }
+    }
+    if bl_line_count(lines, r#box) == 0 {
+        if bx_at(boxes, r#box, bf_count()) > 0 {
+            let zkid: i32 = bx_kid(boxes, kids, r#box, 0);
+            if bx_at(boxes, zkid, bf_outer()) == ot_inline() {
+                let zdm: i32 = crate::port::cells_len(frags);
+                let zavail: i32 = bl_content_avail(model, r#box, isize);
+                let zn: i32 = bl_inline_floats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, zavail, top_edge, -1, 1, kidroom, pageroom, kind, mode, dir);
+                floated += zn;
+                if bl_deferred_since(frags, zdm) == 1 {
+                    pending = 1;
+                }
+            }
         }
     }
     if retreat >= 0 {

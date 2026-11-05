@@ -1,0 +1,96 @@
+{
+ "decision": "D1225",
+ "gate": "local kin/scripts/engine <filter> (GitHub Actions unavailable: billing), each file restored byte-exactly after its mutant, then re-emitted",
+ "mutants": [
+  {
+   "name": "d1225-no-lines-branch-off",
+   "file": "kin/blocklayout.kin",
+   "change": "(if (== (bl-line-count lines box) 0) -> (if (== (bl-line-count lines box) -1)",
+   "gate": "kin/scripts/engine floated picture",
+   "result": "RED",
+   "detail": "engine: 0 of 7 (0.0%)"
+  },
+  {
+   "name": "d1225-span-from-line-0",
+   "file": "kin/blocklayout.kin",
+   "change": "top-edge -1 1 kidroom -> top-edge 0 1 kidroom",
+   "gate": "kin/scripts/engine floated picture",
+   "result": "RED",
+   "detail": "engine: 0 of 7 (0.0%)"
+  },
+  {
+   "name": "d1225-anchor-top-unguarded",
+   "file": "kin/blocklayout.kin",
+   "change": "(if (< (bm-at model kid (bm-anchor-line)) 0) -> (if (< (bm-at model kid (bm-anchor-line)) -1)",
+   "gate": "kin/scripts/engine floated picture",
+   "result": "survived",
+   "detail": "engine: 7 of 7 (100.0%)",
+   "note": "survived, equivalent: a paragraph of no lines reads line -1 as the span of no lines from its line-first, so `bl-anchor-top` answers `top` with or without the guard (line -1's height is outside the arena, nought); also tried two floats where the second does not fit beside the first after an earlier paragraph, same placement. Kept as a guard against reading another box's line height."
+  },
+  {
+   "name": "d1225-inline-guard-flipped",
+   "file": "kin/blocklayout.kin",
+   "change": "(if (== (bx-at boxes zkid (bf-outer)) (ot-inline)) -> (if (!= (bx-at boxes zkid (bf-outer)) (ot-inline))",
+   "gate": "kin/scripts/engine floated picture",
+   "result": "RED",
+   "detail": "engine: 0 of 7 (0.0%)"
+  },
+  {
+   "name": "d1225-deferral-not-pending",
+   "file": "kin/blocklayout.kin",
+   "change": "(if (== (bl-deferred-since frags zdm) 1) -> (if (== (bl-deferred-since frags zdm) 2)",
+   "gate": "kin/scripts/engine floated picture",
+   "result": "RED",
+   "detail": "engine: 6 of 7 (85.7%)"
+  },
+  {
+   "name": "d1225-vertical-not-swapped",
+   "file": "kin/projloop.kin",
+   "change": "(if (== (wm-vertical mode) 1) -> (if (== (wm-vertical mode) 2)",
+   "gate": "kin/scripts/engine page viewport",
+   "result": "RED",
+   "detail": "engine: 7 of 8 (87.5%)"
+  },
+  {
+   "name": "d1225-area-axes-swapped",
+   "file": "kin/projloop.kin",
+   "change": "(return (pj-medium-box (cells-at geo (pcx-geo-area-width)) -> (return (pj-medium-box (cells-at geo (pcx-geo-area-height))",
+   "gate": "kin/scripts/engine page viewport",
+   "result": "RED",
+   "detail": "engine: 2 of 8 (25.0%)"
+  },
+  {
+   "name": "d1225-page-rules-not-medium",
+   "file": "kin/projloop.kin",
+   "change": "(cw-page-geometry-progression cpg cdt cdx cdb root mw mh mode dir -> (cw-page-geometry-progression cpg cdt cdx cdb root (* mw 2) mh mode dir",
+   "gate": "kin/scripts/engine page viewport",
+   "result": "RED",
+   "detail": "engine: 7 of 8 (87.5%)"
+  },
+  {
+   "name": "d1225-exact-never-moves",
+   "file": "kin/projloop.kin",
+   "change": "(!= (cells-at out 1) (cells-at varea 1))) -> (!= (cells-at out 1) (cells-at varea 1)))",
+   "gate": "kin/scripts/engine page viewport",
+   "result": "RED",
+   "detail": "engine: 7 of 8 (87.5%)"
+  },
+  {
+   "name": "d1225-host-guess-unused",
+   "file": "host/go/nome/document.go",
+   "change": "m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize, vp) -> m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize, vp)",
+   "gate": "kin/scripts/engine page viewport",
+   "result": "RED",
+   "detail": "engine: 2 of 8 (25.0%)"
+  },
+  {
+   "name": "d1225-host-no-refill",
+   "file": "host/go/nome/document.go",
+   "change": "m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize, vp) == 1 { -> m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize, vp) == 2 {",
+   "gate": "kin/scripts/engine page viewport",
+   "result": "RED",
+   "detail": "engine: 7 of 8 (87.5%)"
+  }
+ ],
+ "head_check": "HEAD 5e3b7f35 worktree with this engine.go: `floated picture` 0 of 7, `page viewport` 1 of 8 (the one holding is the pre-existing `HTML overflow: ... page viewport` row; all 7 new rows RED)"
+}

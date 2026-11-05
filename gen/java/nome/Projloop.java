@@ -39,6 +39,107 @@ public final class Projloop {
         nome.Port.cellsDrop(atomics, 0);
         return 0;
     }
+    public static int pjMediumBox(int inline, int firstRoom, int mode, nome.Port.Cells out) {
+        // A logical extent pair as PHYSICAL width then height into `out`:
+        // the inline extent is the height in a vertical writing mode.
+        // Answers 2.
+        nome.Port.cellsDrop(out, 0);
+        if (Wm.wmVertical(mode) == 1) {
+            nome.Port.cellsPush(out, firstRoom);
+            nome.Port.cellsPush(out, inline);
+        } else {
+            nome.Port.cellsPush(out, inline);
+            nome.Port.cellsPush(out, firstRoom);
+        }
+        return 2;
+    }
+    public static int pjFirstArea(nome.Port.Cells geo, int mode, nome.Port.Cells out) {
+        // The first page's page area, physical width then height, from
+        // the geometry rows (whose extents are logical). Answers 2.
+        return pjMediumBox(nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaWidth()), nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaHeight()), mode, out);
+    }
+    public static int pjPageGeometry(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells pgen, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells brk, nome.Port.Cells notes, nome.Port.Bytes ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pcache, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root) {
+        // The page geometry rows a projection takes (D1124): the break
+        // values, carried to where they can happen (D1068: a first child's
+        // `break-before` and a last child's `break-after` are its
+        // container's too, css-break-3 3.1.1), which say which side the
+        // first page is on; then `@page`'s rows against the medium's box,
+        // and a named first page's. `pj-project`'s and `pj-viewport`'s one
+        // prelude. Answers the first page's name id (0 with no footnote or
+        // named flow).
+        nome.Port.Cells mbox = nome.Port.newCells();
+        nome.Port.Cells blank = nome.Port.newCells();
+        int pfirst = 0;
+        pjMediumBox(inline, firstRoom, mode, mbox);
+        Layoutbreak.lbFill(boxes, kids, nodes, t, rows, brk);
+        Footflow.flInit(boxes, nodes, text, pgen, t, rows, facts, notes);
+        if (Footnote.fnRecordCount(notes) > 0) {
+            Flowpage.fgInit(boxes, kids, nodes, facts, style, sindex, cnames, ctext, cdt, cdx, cdb, ptext, pnames, pused);
+            Flowpage.fgBreaks(boxes, kids, nome.Port.bytesBlob(ptext), pnames, pused, brk);
+        }
+        Layoutbreak.lbBlankBlocks(boxes, kids, nodes, text, t, rows, blank);
+        Round.rdPropagateBreaks(boxes, kids, facts, model, broot, blank, brk);
+        int prog = Round.rdProjectionProgression(brk, broot, mode, dir);
+        int mw = nome.Port.cellsAt(mbox, 0);
+        int mh = nome.Port.cellsAt(mbox, 1);
+        nome.Port.cellsDrop(geo, 0);
+        Cascadeloop.cwPageGeometryProgression(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, geo);
+        if (Footnote.fnRecordCount(notes) > 0) {
+            Flowpage.fgCache(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, pcache);
+            pfirst = Flowpage.fgFirst(cpg, boxes, kids, nome.Port.bytesBlob(ptext), pnames, pused, broot);
+            Flowpage.fgRootGeo(pcache, pfirst, geo);
+        }
+        return pfirst;
+    }
+    public static int pjViewportGuess(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells out) {
+        // The viewport a host fills its used lengths against before the
+        // box tree and facts exist: the first page's area with no break
+        // moving its side and no named first page -- what `pj-viewport`
+        // answers for nearly every document. Physical width then height
+        // into `out`; answers 2.
+        nome.Port.Cells gbox = nome.Port.newCells();
+        nome.Port.Cells ggeo = nome.Port.newCells();
+        pjMediumBox(inline, firstRoom, mode, gbox);
+        int gw = nome.Port.cellsAt(gbox, 0);
+        int gh = nome.Port.cellsAt(gbox, 1);
+        int gprog = Round.rdProgression(mode, dir);
+        Cascadeloop.cwPageGeometryProgression(cpg, cdt, cdx, cdb, root, gw, gh, mode, dir, inline, firstRoom, nextRoom, gprog, ggeo);
+        return pjFirstArea(ggeo, mode, out);
+    }
+    public static int pjViewport(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells pgen, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells out) {
+        // The projection's viewport, the first page's area as
+        // `pj-project` will lay it out, into `out` (physical width then
+        // height). Answers 1 when it differs from what `out` held -- the
+        // guess the host's used lengths and `facts` were filled against,
+        // which it then fills again -- else 0. The facts the prelude
+        // rewrites (a footnote's flow) are a copy's.
+        nome.Port.Cells vfacts = nome.Port.newCells();
+        nome.Port.Cells vgeo = nome.Port.newCells();
+        nome.Port.Cells varea = nome.Port.newCells();
+        nome.Port.Cells vbrk = nome.Port.newCells();
+        nome.Port.Cells vnotes = nome.Port.newCells();
+        nome.Port.Bytes vptext = nome.Port.newBytes();
+        nome.Port.Cells vpnames = nome.Port.newCells();
+        nome.Port.Cells vpused = nome.Port.newCells();
+        nome.Port.Cells vpcache = nome.Port.newCells();
+        int c = 0;
+        int changed = 0;
+        while (c < nome.Port.cellsLen(facts)) {
+            nome.Port.cellsPush(vfacts, nome.Port.cellsAt(facts, c));
+            c += 1;
+        }
+        pjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root);
+        pjFirstArea(vgeo, mode, varea);
+        if (nome.Port.cellsLen(out) < 2) {
+            changed = 1;
+        } else if ((nome.Port.cellsAt(out, 0) != nome.Port.cellsAt(varea, 0)) || (nome.Port.cellsAt(out, 1) != nome.Port.cellsAt(varea, 1))) {
+            changed = 1;
+        }
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, nome.Port.cellsAt(varea, 0));
+        nome.Port.cellsPush(out, nome.Port.cellsAt(varea, 1));
+        return changed;
+    }
     public static int pjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
@@ -113,25 +214,12 @@ public final class Projloop {
         // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
         // `break-before` and a last child's `break-after` are its
         // container's too (css-break-3 3.1.1).
-        Layoutbreak.lbFill(boxes, kids, nodes, t, rows, brk);
-        Footflow.flInit(boxes, nodes, text, pgen, t, rows, facts, notes);
         if (broot >= 0) {
             relem = Boxtree.bxAt(boxes, broot, Boxtree.bfEl());
         }
-        if (Footnote.fnRecordCount(notes) > 0) {
-            Flowpage.fgInit(boxes, kids, nodes, facts, style, sindex, cnames, ctext, cdt, cdx, cdb, ptext, pnames, pused);
-            Flowpage.fgBreaks(boxes, kids, nome.Port.bytesBlob(ptext), pnames, pused, brk);
-        }
-        nome.Port.Cells blank = nome.Port.newCells();
-        Layoutbreak.lbBlankBlocks(boxes, kids, nodes, text, t, rows, blank);
-        Round.rdPropagateBreaks(boxes, kids, facts, model, broot, blank, brk);
+        pfirst = pjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, geo, broot, inline, firstRoom, nextRoom, mode, dir, root);
         int prog = Round.rdProjectionProgression(brk, broot, mode, dir);
-        nome.Port.cellsDrop(geo, 0);
-        Cascadeloop.cwPageGeometryProgression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, geo);
         if (Footnote.fnRecordCount(notes) > 0) {
-            Flowpage.fgCache(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, pcache);
-            pfirst = Flowpage.fgFirst(cpg, boxes, kids, nome.Port.bytesBlob(ptext), pnames, pused, broot);
-            Flowpage.fgRootGeo(pcache, pfirst, geo);
             Flowpage.fgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, nome.Port.bytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, pmetrics);
             pvary = nome.Port.cellsAt(pmetrics, 1);
             pwidth = nome.Port.cellsAt(pmetrics, 0);

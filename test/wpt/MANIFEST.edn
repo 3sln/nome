@@ -69,9 +69,7 @@
   {:test
    "css/css-grid/grid-fragmentation-between-rows-001-print.tentative.html",
    :suite "css-grid",
-   :expect "fail",
-   :reason
-   "viewport units (D1224): the driver resolves vh against its configured 600px viewport, not the page area (Chrome print), so the 40vh text block and two 40vh rows (720px) fit the 825px page and the grid has no reason to break. It matched before D1224 only by accident: the white space between the items was then laid out as grid items in test and reference alike (css-grid-2 6 says it is not rendered), shifting both the same way. With px heights the grid breaks between rows on both sides."}
+   :expect "pass"}
   {:test
    "css/css-backgrounds/background-color-body-propagation-001.html",
    :suite "css-backgrounds",

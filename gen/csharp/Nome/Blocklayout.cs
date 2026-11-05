@@ -2512,6 +2512,9 @@ public static class Blocklayout {
         // that line's top -- `top` plus the heights of the lines before it
         // from `from` -- when what precedes the anchor and the float fit
         // the line's band together, else the next line's top.
+        if (BmAt(model, kid, BmAnchorLine()) < 0) {
+            return top;
+        }
         int first = BlLineFirst(lines, box);
         int line = BmAt(model, kid, BmAnchorLine());
         int lt = Lu.LuAdd(top, BlLinesSpan(heights, first, from, line - from));
@@ -5453,6 +5456,20 @@ public static class Blocklayout {
             floated += qn;
             if (BlDeferredSince(frags, qdm) == 1) {
                 pending = 1;
+            }
+        }
+        if (BlLineCount(lines, box) == 0) {
+            if (Boxtree.BxAt(boxes, box, Boxtree.BfCount()) > 0) {
+                int zkid = Boxtree.BxKid(boxes, kids, box, 0);
+                if (Boxtree.BxAt(boxes, zkid, Boxtree.BfOuter()) == Display.OtInline()) {
+                    int zdm = nome.Port.CellsLen(frags);
+                    int zavail = BlContentAvail(model, box, isize);
+                    int zn = BlInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, zavail, topEdge, -1, 1, kidroom, pageroom, kind, mode, dir);
+                    floated += zn;
+                    if (BlDeferredSince(frags, zdm) == 1) {
+                        pending = 1;
+                    }
+                }
             }
         }
         if (retreat >= 0) {

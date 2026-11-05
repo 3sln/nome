@@ -1,0 +1,18 @@
+{
+ "decision": "D1225",
+ "listing": "2a688e7 (D1204, 1090 inputs: 783 test/ HTML, 200 small documents, 7 books, 100 SVG invoices), keys from d1224/go-inventory.json.gz",
+ "method": "driver-go --stage=render --base=file:/// --root=<input dir>; small/i = bench/path10x/smalldoc.py i and book/N = kin/scripts/benchbook.py N (each beside fonts/LiberationSansBold.ttf), svg/i = test/acceptance/invoice-svg-logo.html under test/acceptance; checked against D1224's after hashes",
+ "before": "HEAD 5e3b7f35 go driver (.cache/driver/db9dcc6d)",
+ "after": "working tree go driver (.cache/driver/b9de60e9)",
+ "inputs": 1090,
+ "changed": [],
+ "errors": [],
+ "timeouts_rerun": [
+  "test/clip/filter-effects-1.html"
+ ],
+ "explanations": {
+  "test/clip/filter-effects-1.html": "both arms breached the 300s stage limit under load (as D1224's HEAD arm did); rendered alone with NOME_LIMIT_STAGE_MS=1800000, HEAD and this tree print the same PDF stream (sha1 763f7d0f...)"
+ },
+ "note": "No input changes. 36 inputs mention a viewport unit (W3C specs' dfn-panel styles, computed-value tests, script text); their PDFs are byte-identical, so none of those rules reaches a rendered length. No input holds a floated picture alone in its block. Four hosts agree on the new reftest, the WPT case and every driver/identity corpus (gates).",
+ "four_host_after_identical": true
+}

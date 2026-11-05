@@ -29,6 +29,7 @@ import (
 	"nome/tablelayout"
 	"nome/textpass"
 	"nome/transformlayout"
+	"nome/wm"
 )
 
 func PjInfoPages() int32 {
@@ -72,6 +73,112 @@ func pjClearText(lines *port.Cells, heights *port.Cells, texts *port.Cells, runs
 	port.CellsDrop(uni, 0)
 	port.CellsDrop(atomics, 0)
 	return 0
+}
+
+func PjMediumBox(inline int32, firstRoom int32, mode int32, out *port.Cells) int32 {
+	// A logical extent pair as PHYSICAL width then height into `out`:
+	// the inline extent is the height in a vertical writing mode.
+	// Answers 2.
+	port.CellsDrop(out, 0)
+	if wm.WmVertical(mode) == 1 {
+		port.CellsPush(out, firstRoom)
+		port.CellsPush(out, inline)
+	} else {
+		port.CellsPush(out, inline)
+		port.CellsPush(out, firstRoom)
+	}
+	return 2
+}
+
+func PjFirstArea(geo *port.Cells, mode int32, out *port.Cells) int32 {
+	// The first page's page area, physical width then height, from
+	// the geometry rows (whose extents are logical). Answers 2.
+	return PjMediumBox(port.CellsAt(geo, pagectx.PcxGeoAreaWidth()), port.CellsAt(geo, pagectx.PcxGeoAreaHeight()), mode, out)
+}
+
+func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, brk *port.Cells, notes *port.Cells, ptext *port.Bytes, pnames *port.Cells, pused *port.Cells, pcache *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32) int32 {
+	// The page geometry rows a projection takes (D1124): the break
+	// values, carried to where they can happen (D1068: a first child's
+	// `break-before` and a last child's `break-after` are its
+	// container's too, css-break-3 3.1.1), which say which side the
+	// first page is on; then `@page`'s rows against the medium's box,
+	// and a named first page's. `pj-project`'s and `pj-viewport`'s one
+	// prelude. Answers the first page's name id (0 with no footnote or
+	// named flow).
+	var mbox *port.Cells = port.NewCells()
+	var blank *port.Cells = port.NewCells()
+	var pfirst int32 = 0
+	PjMediumBox(inline, firstRoom, mode, mbox)
+	layoutbreak.LbFill(boxes, kids, nodes, t, rows, brk)
+	footflow.FlInit(boxes, nodes, text, pgen, t, rows, facts, notes)
+	if footnote.FnRecordCount(notes) > 0 {
+		flowpage.FgInit(boxes, kids, nodes, facts, style, sindex, cnames, ctext, cdt, cdx, cdb, ptext, pnames, pused)
+		flowpage.FgBreaks(boxes, kids, port.BytesBlob(ptext), pnames, pused, brk)
+	}
+	layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, blank)
+	round.RdPropagateBreaks(boxes, kids, facts, model, broot, blank, brk)
+	var prog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
+	var mw int32 = port.CellsAt(mbox, 0)
+	var mh int32 = port.CellsAt(mbox, 1)
+	port.CellsDrop(geo, 0)
+	cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, geo)
+	if footnote.FnRecordCount(notes) > 0 {
+		flowpage.FgCache(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, pcache)
+		pfirst = flowpage.FgFirst(cpg, boxes, kids, port.BytesBlob(ptext), pnames, pused, broot)
+		flowpage.FgRootGeo(pcache, pfirst, geo)
+	}
+	return pfirst
+}
+
+func PjViewportGuess(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, out *port.Cells) int32 {
+	// The viewport a host fills its used lengths against before the
+	// box tree and facts exist: the first page's area with no break
+	// moving its side and no named first page -- what `pj-viewport`
+	// answers for nearly every document. Physical width then height
+	// into `out`; answers 2.
+	var gbox *port.Cells = port.NewCells()
+	var ggeo *port.Cells = port.NewCells()
+	PjMediumBox(inline, firstRoom, mode, gbox)
+	var gw int32 = port.CellsAt(gbox, 0)
+	var gh int32 = port.CellsAt(gbox, 1)
+	var gprog int32 = round.RdProgression(mode, dir)
+	cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, gw, gh, mode, dir, inline, firstRoom, nextRoom, gprog, ggeo)
+	return PjFirstArea(ggeo, mode, out)
+}
+
+func PjViewport(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, out *port.Cells) int32 {
+	// The projection's viewport, the first page's area as
+	// `pj-project` will lay it out, into `out` (physical width then
+	// height). Answers 1 when it differs from what `out` held -- the
+	// guess the host's used lengths and `facts` were filled against,
+	// which it then fills again -- else 0. The facts the prelude
+	// rewrites (a footnote's flow) are a copy's.
+	var vfacts *port.Cells = port.NewCells()
+	var vgeo *port.Cells = port.NewCells()
+	var varea *port.Cells = port.NewCells()
+	var vbrk *port.Cells = port.NewCells()
+	var vnotes *port.Cells = port.NewCells()
+	var vptext *port.Bytes = port.NewBytes()
+	var vpnames *port.Cells = port.NewCells()
+	var vpused *port.Cells = port.NewCells()
+	var vpcache *port.Cells = port.NewCells()
+	var c int32 = 0
+	var changed int32 = 0
+	for c < port.CellsLen(facts) {
+		port.CellsPush(vfacts, port.CellsAt(facts, c))
+		c += 1
+	}
+	PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root)
+	PjFirstArea(vgeo, mode, varea)
+	if port.CellsLen(out) < 2 {
+		changed = 1
+	} else if (port.CellsAt(out, 0) != port.CellsAt(varea, 0)) || (port.CellsAt(out, 1) != port.CellsAt(varea, 1)) {
+		changed = 1
+	}
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, port.CellsAt(varea, 0))
+	port.CellsPush(out, port.CellsAt(varea, 1))
+	return changed
 }
 
 func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32) int32 {
@@ -148,25 +255,12 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
 	// `break-before` and a last child's `break-after` are its
 	// container's too (css-break-3 3.1.1).
-	layoutbreak.LbFill(boxes, kids, nodes, t, rows, brk)
-	footflow.FlInit(boxes, nodes, text, pgen, t, rows, facts, notes)
 	if broot >= 0 {
 		relem = boxtree.BxAt(boxes, broot, boxtree.BfEl())
 	}
-	if footnote.FnRecordCount(notes) > 0 {
-		flowpage.FgInit(boxes, kids, nodes, facts, style, sindex, cnames, ctext, cdt, cdx, cdb, ptext, pnames, pused)
-		flowpage.FgBreaks(boxes, kids, port.BytesBlob(ptext), pnames, pused, brk)
-	}
-	var blank *port.Cells = port.NewCells()
-	layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, blank)
-	round.RdPropagateBreaks(boxes, kids, facts, model, broot, blank, brk)
+	pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, geo, broot, inline, firstRoom, nextRoom, mode, dir, root)
 	var prog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-	port.CellsDrop(geo, 0)
-	cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, geo)
 	if footnote.FnRecordCount(notes) > 0 {
-		flowpage.FgCache(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, pcache)
-		pfirst = flowpage.FgFirst(cpg, boxes, kids, port.BytesBlob(ptext), pnames, pused, broot)
-		flowpage.FgRootGeo(pcache, pfirst, geo)
 		flowpage.FgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, port.BytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, pmetrics)
 		pvary = port.CellsAt(pmetrics, 1)
 		pwidth = port.CellsAt(pmetrics, 0)

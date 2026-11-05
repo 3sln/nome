@@ -576,13 +576,21 @@ public sealed class Engine {
     /// floats' shapes -- and reads the arenas a `Projection` keeps.
     public nome.Projection Project(nome.Document d, nome.Medium given) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); nome.Projection result=ProjectStage(d,given);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
     private nome.Projection ProjectStage(nome.Document d, nome.Medium given) {
+        nome.Medium m = given;
+        // The viewport is the first page's page area (D1225); see the Go host.
+        nome.Port.Cells vp = nome.Port.NewCells();
+        d.ViewportGuess(m, vp);
         d.BoxTree(this);
         // Kin selects geometry after root break propagation (D1124).
         nome.Port.Cells geo = nome.Port.NewCells();
-        nome.Medium m = given;
         nome.Port.Cells facts = nome.Port.NewCells();
         nome.Port.Cells model = nome.Port.NewCells();
         d.LayoutFacts(this, facts, model);
+        if (d.ViewportExact(this, facts, model, m, vp)) {
+            facts = nome.Port.NewCells();
+            model = nome.Port.NewCells();
+            d.LayoutFacts(this, facts, model);
+        }
         nome.Port.Cells shapes = d.FloatShapes(this, model);
         d.BoxTree(this);
         nome.Port.Cells brk = nome.Port.NewCells();
@@ -604,7 +612,7 @@ public sealed class Engine {
             windows, m.Mode, texts, runs, uni, nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaWidth()),
             nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaHeight()),
             nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoStride() + nome.Pagectx.PcxGeoAreaHeight()), geo,
-            nome.Port.CellsAt(info, nome.Projloop.PjInfoProgression()));
+            nome.Port.CellsAt(info, nome.Projloop.PjInfoProgression()), d.Vw(), d.Vh());
         if (svgRequest==1) p.PrepareSVG(this,d);
         return p;
     }

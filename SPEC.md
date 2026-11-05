@@ -870,9 +870,15 @@ This stage owns:
   So such a container never holds lines of its own. An anonymous item is
   `flex: 0 1 auto` and resolves `align-self`/`justify-self: auto` against its
   container's `align-items`/`justify-items`.
-* **The viewport is the page box, and the three viewport-unit families are
-  one.** `vw` and friends resolve against the page area of the medium being
-  projected onto. CSS Values 4 separates the *small*, *large* and *dynamic*
+* **The viewport is the first page's page area, and the three viewport-unit
+  families are one.** `vw` and friends resolve against the page area of the
+  first page of the projection (css-values-4 §6.1.2, css-page-3 §3: its edges
+  are the initial containing block), after `@page` has chosen that page's
+  size and margins, and keep that value on every page (D1225). `@page`'s own
+  `size` and margins resolve theirs against the medium's box, the UA default
+  page. The embedder's configured viewport answers only media queries and
+  the resource stage (`srcset` `sizes`, `image-set()`), which run before a
+  medium is known. CSS Values 4 separates the *small*, *large* and *dynamic*
   viewports — `svw`, `lvw`, `dvw` — to describe a browser whose chrome
   retracts as you scroll. A page has no retractable chrome, so all three
   resolve identically to `v*`, and a print engine that answered them

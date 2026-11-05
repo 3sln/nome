@@ -1,0 +1,41 @@
+engine rc=0 FAIL=0 340s load=6.86
+unit rc=0 FAIL=0 150s load=11.71
+limits rc=0 FAIL=0 132s load=7.09
+identity rc=0 FAIL=0 122s load=8.75
+driver rc=0 FAIL=0 138s load=5.87
+check rc=0 FAIL=0 38s load=7.28
+harnesses rc=0 FAIL=0 107s load=6.88
+boxtree rc=0 FAIL=0 28s load=6.27
+driverboxtree rc=0 FAIL=0 101s load=4.58
+inlinebox rc=0 FAIL=0 5s load=4.38
+lines rc=0 FAIL=0 2s load=4.27
+linebox rc=0 FAIL=0 1s load=4.27
+floats rc=0 FAIL=0 1s load=4.27
+exclusion rc=0 FAIL=0 5s load=4.16
+flexline rc=0 FAIL=0 1s load=4.16
+flexmain rc=0 FAIL=0 1s load=4.71
+flexcross rc=0 FAIL=0 1s load=4.71
+gridplace rc=0 FAIL=0 1s load=4.71
+gridtrack rc=0 FAIL=0 1s load=4.71
+tablefix rc=0 FAIL=0 1s load=4.89
+tableauto rc=0 FAIL=0 1s load=4.89
+tables rc=0 FAIL=0 4s load=4.74
+paint rc=0 FAIL=0 1s load=4.74
+footnote rc=0 FAIL=0 1s load=4.74
+positioned rc=0 FAIL=0 2s load=4.74
+absolute rc=0 FAIL=0 4s load=4.76
+pagebox rc=0 FAIL=0 2s load=4.70
+pagecol rc=0 FAIL=0 1s load=4.70
+multicol rc=0 FAIL=0 1s load=4.70
+fragmentainer rc=0 FAIL=0 1s load=4.70
+values rc=0 FAIL=0 2s load=4.56
+wpt rc=0 FAIL=0 76s load=5.03
+reftest rc=0 FAIL=0 47s load=4.94
+acceptance-check rc=0 FAIL=0 97s load=4.28
+acceptance --verify rc=0 FAIL=0 77s load=5.09
+fuzz-replay rc=0 FAIL=0 483s load=4.63
+fonts rc=0 FAIL=0 584s load=21.00
+docs --check rc=0 FAIL=0 406s load=13.23
+research-index rc=0 FAIL=0 1s load=13.23
+# GitHub Actions refused jobs (billing): every gate ran locally, one at a time, on the tree committed as D1225
+# drift runs after the commit

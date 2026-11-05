@@ -2747,6 +2747,9 @@ func blAnchorTop(flts *port.Cells, lines *port.Cells, heights *port.Cells, model
 	// that line's top -- `top` plus the heights of the lines before it
 	// from `from` -- when what precedes the anchor and the float fit
 	// the line's band together, else the next line's top.
+	if BmAt(model, kid, BmAnchorLine()) < 0 {
+		return top
+	}
 	var first int32 = BlLineFirst(lines, box)
 	var line int32 = BmAt(model, kid, BmAnchorLine())
 	var lt int32 = lu.LuAdd(top, BlLinesSpan(heights, first, from, line-from))
@@ -5750,6 +5753,20 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		floated += qn
 		if blDeferredSince(frags, qdm) == 1 {
 			pending = 1
+		}
+	}
+	if BlLineCount(lines, box) == 0 {
+		if boxtree.BxAt(boxes, box, boxtree.BfCount()) > 0 {
+			var zkid int32 = boxtree.BxKid(boxes, kids, box, 0)
+			if boxtree.BxAt(boxes, zkid, boxtree.BfOuter()) == display.OtInline() {
+				var zdm int32 = port.CellsLen(frags)
+				var zavail int32 = BlContentAvail(model, box, isize)
+				var zn int32 = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, zavail, topEdge, -1, 1, kidroom, pageroom, kind, mode, dir)
+				floated += zn
+				if blDeferredSince(frags, zdm) == 1 {
+					pending = 1
+				}
+			}
 		}
 	}
 	if retreat >= 0 {

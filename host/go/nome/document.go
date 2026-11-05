@@ -147,6 +147,11 @@ type Document struct {
 	boxKids  *port.Cells
 	boxRoot  int32
 	boxBuilt bool
+	// vpSet, vpW and vpH are the viewport the used lengths are filled
+	// against (D1225): the config's until a projection names its first
+	// page's page area, which `useViewport` makes current.
+	vpSet    bool
+	vpW, vpH int32
 	// cw is `nome.cascadeloop`'s arenas (HK.6): the elements, the matches,
 	// the declaration rows and facts, the property order, each node's writing
 	// mode and direction, the matches by element. Kin's, kept between the
@@ -1778,8 +1783,7 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 	return paintfill.PfImages(d.boxes, d.Nodes, t, r, sz, d.imageTable(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), d.cfg.RootFontSize, d.cfg.ViewportWidth,
-		d.cfg.ViewportHeight, out)
+		port.NewCells(), d.cfg.RootFontSize, d.vw(), d.vh(), out)
 }
 
 // Lattices fills `nome.dlbuild`'s background-image arena: `pf-lattices`
@@ -1794,7 +1798,7 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), d.cfg.RootFontSize,
-		d.cfg.ViewportWidth, d.cfg.ViewportHeight, out)
+		d.vw(), d.vh(), out)
 }
 
 // Borders fills `nome.dlbuild`'s border arena: `pf-borders` (HK.2).
@@ -1816,8 +1820,7 @@ func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 	t, r, sz, _ := d.lens()
 	return paintfill.PfRadii(d.boxes, d.Nodes, t, r, sz, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), d.cfg.RootFontSize, d.cfg.ViewportWidth,
-		d.cfg.ViewportHeight, out)
+		port.NewCells(), d.cfg.RootFontSize, d.vw(), d.vh(), out)
 }
 
 // BoxCount is how many boxes the tree has.
@@ -1960,9 +1963,41 @@ func (d *Document) used() ([]byte, *port.Cells) {
 		unitfaces.UfUsedFill(faces, fdesc, fspan, d.utb.V, d.utRows, d.Nodes,
 			d.utSizes, d.utLens, port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			sy[1], d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight)
+			sy[1], d.cfg.RootFontSize, d.vw(), d.vh())
 	}
 	return d.utb.V, d.utRows
+}
+
+// vw and vh are the viewport viewport units resolve against (D1225): the
+// config's until a projection makes its first page's page area current.
+func (d *Document) vw() int32 {
+	if d.vpSet {
+		return d.vpW
+	}
+	return d.cfg.ViewportWidth
+}
+
+func (d *Document) vh() int32 {
+	if d.vpSet {
+		return d.vpH
+	}
+	return d.cfg.ViewportHeight
+}
+
+// useViewport makes w by h the viewport (kin's `pj-viewport` chose it) and
+// drops the used lengths filled against another one; `used` refills them.
+func (d *Document) useViewport(w, h int32) {
+	if d.vpSet && d.vpW == w && d.vpH == h {
+		return
+	}
+	if !d.vpSet && d.cfg.ViewportWidth == w && d.cfg.ViewportHeight == h {
+		d.vpSet, d.vpW, d.vpH = true, w, h
+		return
+	}
+	d.vpSet, d.vpW, d.vpH = true, w, h
+	if d.utSizes != nil {
+		d.utSizes, d.utLens = port.NewCells(), port.NewCells()
+	}
 }
 
 // lens is `used` with `nome.usedlen`'s two arenas over it (D1038).
@@ -2003,8 +2038,7 @@ func (d *Document) floatShapes(model *port.Cells) *port.Cells {
 		ctx := port.NewCells()
 		cssvalues.CtxFill(ctx, usedlen.UlFontSize(sz,
 			usedtext.UtWriter(r, el, usedtext.UsShapeOutside()), d.cfg.RootFontSize),
-			d.cfg.RootFontSize, 0, 0, 0, 0, d.cfg.ViewportWidth,
-			d.cfg.ViewportHeight, 0)
+			d.cfg.RootFontSize, 0, 0, 0, 0, d.vw(), d.vh(), 0)
 		exclusion.ExParseOutside(out, port.NewCells(), port.NewCells(),
 			port.NewCells(), ctx, src, toks, b, margin)
 	}
@@ -2591,6 +2625,7 @@ type Projection struct {
 	nextRoom  int32
 	geo       *port.Cells
 	prog      int32
+	vw, vh    int32 // the first page's page area, the viewport (D1225)
 }
 
 // pageGeo is one cell of the geometry row a page reads: the first page's, else
@@ -2664,6 +2699,7 @@ type paintInputs struct {
 }
 
 func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
+	d.useViewport(p.vw, p.vh)
 	d.BoxTree(e)
 	t, r, sz, l := d.lens()
 	bgx, bgl, _ := d.layerTables()
@@ -2672,7 +2708,7 @@ func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
 	emitloop.EpTablePaintInputs(d.boxes, d.boxKids, d.Nodes, t, r, sz, l,
 		d.imageTable(), bgx, bgl, p.placed, p.texts, in.steps, in.colours,
 		in.borders, in.radii, in.images, in.lattice, in.index,
-		d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.Attrs, d.Text, in.tags, p.frags)
+		d.cfg.RootFontSize, p.vw, p.vh, d.Attrs, d.Text, in.tags, p.frags)
 	return in
 }
 
@@ -2786,12 +2822,30 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 }
 
 func (e *Engine) projectStage(d *Document, m Medium) *Projection {
+	// THE VIEWPORT IS THE FIRST PAGE'S PAGE AREA (D1225), kin's answer:
+	// guessed before the used lengths are filled, then asked exactly once
+	// the facts exist, and filled again only when it moved.
+	vp := port.NewCells()
+	projloop.PjViewportGuess(d.cw[8], d.cdt, d.cw[3], d.cw[4], m.Inline,
+		m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize, vp)
+	d.useViewport(port.CellsAt(vp, 0), port.CellsAt(vp, 1))
 	d.BoxTree(e)
 	// Kin selects page geometry after root break propagation (D1124).
 	geo := port.NewCells()
 	facts, model := port.NewCells(), port.NewCells()
 	d.LayoutFacts(e, facts, model)
 	rootBox := d.BoxTree(e)
+	{
+		t, r := d.used()
+		if projloop.PjViewport(d.boxes, d.boxKids, d.Nodes, d.Text, t, r, facts,
+			model, d.pgen, d.cw[8], d.cdt, d.cw[3], d.cw[4], d.style,
+			d.styleIndex, d.cnames, d.ctext, rootBox, m.Inline, m.FirstRoom,
+			m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize, vp) == 1 {
+			d.useViewport(port.CellsAt(vp, 0), port.CellsAt(vp, 1))
+			facts, model = port.NewCells(), port.NewCells()
+			d.LayoutFacts(e, facts, model)
+		}
+	}
 	brk := port.NewCells()
 	if d.linkRows == nil {
 		d.linkRows = port.NewCells()
@@ -2811,8 +2865,10 @@ func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 		d.floatShapes(model), names, gtext, d.autoBlock, d.linkRows, frags,
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
 		d.cw[4], d.pgen, d.pimg, d.gcx, d.style, d.styleIndex, d.cnames, d.ctext, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
-		d.cfg.ViewportWidth, d.cfg.ViewportHeight)
+		d.vw(), d.vh())
 	p := &Projection{
+		vw:        d.vw(),
+		vh:        d.vh(),
 		svg:       port.NewCells(),
 		state:     out,
 		boxes:     port.CellsAt(info, projloop.PjInfoBoxes()),

@@ -2512,6 +2512,9 @@ public final class Blocklayout {
         // that line's top -- `top` plus the heights of the lines before it
         // from `from` -- when what precedes the anchor and the float fit
         // the line's band together, else the next line's top.
+        if (bmAt(model, kid, bmAnchorLine()) < 0) {
+            return top;
+        }
         int first = blLineFirst(lines, box);
         int line = bmAt(model, kid, bmAnchorLine());
         int lt = Lu.luAdd(top, blLinesSpan(heights, first, from, line - from));
@@ -5453,6 +5456,20 @@ public final class Blocklayout {
             floated += qn;
             if (blDeferredSince(frags, qdm) == 1) {
                 pending = 1;
+            }
+        }
+        if (blLineCount(lines, box) == 0) {
+            if (Boxtree.bxAt(boxes, box, Boxtree.bfCount()) > 0) {
+                int zkid = Boxtree.bxKid(boxes, kids, box, 0);
+                if (Boxtree.bxAt(boxes, zkid, Boxtree.bfOuter()) == Display.otInline()) {
+                    int zdm = nome.Port.cellsLen(frags);
+                    int zavail = blContentAvail(model, box, isize);
+                    int zn = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, zavail, topEdge, -1, 1, kidroom, pageroom, kind, mode, dir);
+                    floated += zn;
+                    if (blDeferredSince(frags, zdm) == 1) {
+                        pending = 1;
+                    }
+                }
             }
         }
         if (retreat >= 0) {

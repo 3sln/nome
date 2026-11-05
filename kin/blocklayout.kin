@@ -2896,6 +2896,8 @@
   (comment "that line's top -- `top` plus the heights of the lines before it")
   (comment "from `from` -- when what precedes the anchor and the float fit")
   (comment "the line's band together, else the next line's top.")
+  (if (< (bm-at model kid (bm-anchor-line)) 0)
+    (return top))
   (let [^I32 first (bl-line-first lines box)
         ^I32 line (bm-at model kid (bm-anchor-line))
         ^I32 lt (lu-add top (bl-lines-span heights first from (- line from)))
@@ -6246,6 +6248,27 @@
           (set floated (+ floated qn))
           (if (== (bl-deferred-since frags qdm) 1)
             (set pending 1)))))
+    ;; AND A PARAGRAPH OF NO LINES (D1225): inline content that is only
+    ;; floats (and collapsed white space) makes no line box (CSS 2.1 9.4.2),
+    ;; so its floats anchor on no line (`pa-anchor-line` answers -1) and the
+    ;; walk above never reached them -- a header's lone floated logo was
+    ;; never laid out, so never drawn. Each goes at the content's top
+    ;; (9.5.1 rules 4 and 6: nothing earlier holds it lower), as line -1 of
+    ;; a one-line span from -1.
+    (if (== (bl-line-count lines box) 0)
+      (if (> (bx-at boxes box (bf-count)) 0)
+        (let [^I32 zkid (bx-kid boxes kids box 0)]
+        (if (== (bx-at boxes zkid (bf-outer)) (ot-inline))
+          (let [^I32 zdm (cells-len frags)
+                ^I32 zavail (bl-content-avail model box isize)
+                ^I32 zn (bl-inline-floats frags links results struts kidbuf
+                                          boxes kids facts cands model flts brk
+                                          lines tokens intr heights box zavail
+                                          top-edge -1 1 kidroom pageroom
+                                          kind mode dir)]
+            (set floated (+ floated zn))
+            (if (== (bl-deferred-since frags zdm) 1)
+              (set pending 1)))))))
     ;; THE SECOND PASS. The first one found a stop the break rules refused and
     ;; `retreat` names an earlier child; everything goes back to where this call
     ;; began and the walk runs once more with that child as a upto. The recursion

@@ -60,6 +60,7 @@
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
                                   pcx-footnote-tape-marker]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
+            [nome.wm :refer [wm-vertical]]
             [nome.textpass :refer [tp-text-pass-inc tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [defn return let set while if do comment
@@ -87,6 +88,143 @@
   (cells-drop uni 0)
   (cells-drop atomics 0)
   (return 0))
+
+;; ------------------------------------------------------- the viewport
+;;
+;; THE VIEWPORT IS THE FIRST PAGE'S PAGE AREA (D1225). css-values-4 6.1.2:
+;; the viewport-percentage lengths are relative to the initial containing
+;; block, "the page area (for paged media)"; css-page-3 3: "the edges of the
+;; page area on the first page establish" that block. So `vw`/`vh` -- and
+;; `vi`/`vb`/`vmin`/`vmax` and the `sv`/`lv`/`dv` families, one viewport in
+;; print (D95) -- are one value for the whole projection, the first page's
+;; area after `@page`, on every page. Chrome prints the same
+;; (docs/research/paged-viewport.md). The geometry cannot read its own
+;; answer, so `@page`'s `size` and margins resolve theirs against the UA
+;; default page, the medium's box (css-page-3's page-size cascading issue).
+;; The embedder's configured viewport is left to media queries and the
+;; resource stage, which run before any medium is known.
+
+(defn ^:pub ^I32 pj-medium-box [^I32 inline ^I32 first-room ^I32 mode
+                                ^:mut ^Cells out]
+  (comment "A logical extent pair as PHYSICAL width then height into `out`:")
+  (comment "the inline extent is the height in a vertical writing mode.")
+  (comment "Answers 2.")
+  (cells-drop out 0)
+  (if (== (wm-vertical mode) 1)
+    (do (cells-push out first-room)
+        (cells-push out inline))
+    (do (cells-push out inline)
+        (cells-push out first-room)))
+  (return 2))
+
+(defn ^:pub ^I32 pj-first-area [^Cells geo ^I32 mode ^:mut ^Cells out]
+  (comment "The first page's page area, physical width then height, from")
+  (comment "the geometry rows (whose extents are logical). Answers 2.")
+  (return (pj-medium-box (cells-at geo (pcx-geo-area-width))
+                         (cells-at geo (pcx-geo-area-height)) mode out)))
+
+(defn ^:pub ^I32 pj-page-geometry [^Cells boxes ^Cells kids ^Cells nodes
+                                   ^Cells text ^Blob t ^Cells rows
+                                   ^:mut ^Cells facts ^Cells model ^Cells pgen
+                                   ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                   ^Cells style ^Cells sindex ^Cells cnames
+                                   ^Cells ctext ^:mut ^Cells brk
+                                   ^:mut ^Cells notes ^:mut ^Bytes ptext
+                                   ^:mut ^Cells pnames ^:mut ^Cells pused
+                                   ^:mut ^Cells pcache ^:mut ^Cells geo
+                                   ^I32 broot ^I32 inline ^I32 first-room
+                                   ^I32 next-room ^I32 mode ^I32 dir ^I32 root]
+  (comment "The page geometry rows a projection takes (D1124): the break")
+  (comment "values, carried to where they can happen (D1068: a first child's")
+  (comment "`break-before` and a last child's `break-after` are its")
+  (comment "container's too, css-break-3 3.1.1), which say which side the")
+  (comment "first page is on; then `@page`'s rows against the medium's box,")
+  (comment "and a named first page's. `pj-project`'s and `pj-viewport`'s one")
+  (comment "prelude. Answers the first page's name id (0 with no footnote or")
+  (comment "named flow).")
+  (let [^Cells mbox (new-cells)
+        ^Cells blank (new-cells)
+        ^:mut ^I32 pfirst 0]
+    (pj-medium-box inline first-room mode mbox)
+    (lb-fill boxes kids nodes t rows brk)
+    (fl-init boxes nodes text pgen t rows facts notes)
+    (if (> (fn-record-count notes) 0)
+      (do (fg-init boxes kids nodes facts style sindex cnames ctext cdt cdx cdb ptext pnames pused)
+          (fg-breaks boxes kids (bytes-blob ptext) pnames pused brk)))
+    (lb-blank-blocks boxes kids nodes text t rows blank)
+    (rd-propagate-breaks boxes kids facts model broot blank brk)
+    (let [^I32 prog (rd-projection-progression brk broot mode dir)
+          ^I32 mw (cells-at mbox 0)
+          ^I32 mh (cells-at mbox 1)]
+      (cells-drop geo 0)
+      (cw-page-geometry-progression cpg cdt cdx cdb root mw mh mode dir
+                                    inline first-room next-room prog geo)
+      (if (> (fn-record-count notes) 0)
+        (do (fg-cache cpg cdt cdx cdb root mw mh mode dir inline first-room next-room prog pcache)
+            (set pfirst (fg-first cpg boxes kids (bytes-blob ptext) pnames pused broot))
+            (fg-root-geo pcache pfirst geo))))
+    (return pfirst)))
+
+(defn ^:pub ^I32 pj-viewport-guess [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                    ^I32 inline ^I32 first-room ^I32 next-room
+                                    ^I32 mode ^I32 dir ^I32 root
+                                    ^:mut ^Cells out]
+  (comment "The viewport a host fills its used lengths against before the")
+  (comment "box tree and facts exist: the first page's area with no break")
+  (comment "moving its side and no named first page -- what `pj-viewport`")
+  (comment "answers for nearly every document. Physical width then height")
+  (comment "into `out`; answers 2.")
+  (let [^Cells gbox (new-cells)
+        ^Cells ggeo (new-cells)]
+    (pj-medium-box inline first-room mode gbox)
+    (let [^I32 gw (cells-at gbox 0)
+          ^I32 gh (cells-at gbox 1)
+          ^I32 gprog (rd-progression mode dir)]
+      (cw-page-geometry-progression cpg cdt cdx cdb root gw gh mode dir
+                                    inline first-room next-room gprog ggeo))
+    (return (pj-first-area ggeo mode out))))
+
+(defn ^:pub ^I32 pj-viewport [^Cells boxes ^Cells kids ^Cells nodes
+                              ^Cells text ^Blob t ^Cells rows ^Cells facts
+                              ^Cells model ^Cells pgen ^Cells cpg ^Bytes cdt
+                              ^Cells cdx ^Cells cdb ^Cells style ^Cells sindex
+                              ^Cells cnames ^Cells ctext ^I32 broot ^I32 inline
+                              ^I32 first-room ^I32 next-room ^I32 mode
+                              ^I32 dir ^I32 root ^:mut ^Cells out]
+  (comment "The projection's viewport, the first page's area as")
+  (comment "`pj-project` will lay it out, into `out` (physical width then")
+  (comment "height). Answers 1 when it differs from what `out` held -- the")
+  (comment "guess the host's used lengths and `facts` were filled against,")
+  (comment "which it then fills again -- else 0. The facts the prelude")
+  (comment "rewrites (a footnote's flow) are a copy's.")
+  (let [^Cells vfacts (new-cells)
+        ^Cells vgeo (new-cells)
+        ^Cells varea (new-cells)
+        ^Cells vbrk (new-cells)
+        ^Cells vnotes (new-cells)
+        ^Bytes vptext (new-bytes)
+        ^Cells vpnames (new-cells)
+        ^Cells vpused (new-cells)
+        ^Cells vpcache (new-cells)
+        ^:mut ^I32 c 0
+        ^:mut ^I32 changed 0]
+    (while (< c (cells-len facts))
+      (do (cells-push vfacts (cells-at facts c))
+          (set c (+ c 1))))
+    (pj-page-geometry boxes kids nodes text t rows vfacts model pgen cpg cdt
+                      cdx cdb style sindex cnames ctext vbrk vnotes vptext
+                      vpnames vpused vpcache vgeo broot inline first-room
+                      next-room mode dir root)
+    (pj-first-area vgeo mode varea)
+    (if (< (cells-len out) 2)
+      (set changed 1)
+      (if (or (!= (cells-at out 0) (cells-at varea 0))
+              (!= (cells-at out 1) (cells-at varea 1)))
+        (set changed 1)))
+    (cells-drop out 0)
+    (cells-push out (cells-at varea 0))
+    (cells-push out (cells-at varea 1))
+    (return changed)))
 
 ;; ---------------------------------------------------------------- the loop
 
@@ -170,24 +308,14 @@
     (comment "AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's")
     (comment "`break-before` and a last child's `break-after` are its")
     (comment "container's too (css-break-3 3.1.1).")
-    (lb-fill boxes kids nodes t rows brk)
-    (fl-init boxes nodes text pgen t rows facts notes)
     (if (>= broot 0) (set relem (bx-at boxes broot (bf-el))))
-    (if (> (fn-record-count notes) 0)
-      (do (fg-init boxes kids nodes facts style sindex cnames ctext cdt cdx cdb ptext pnames pused)
-          (fg-breaks boxes kids (bytes-blob ptext) pnames pused brk)))
-    (let [^Cells blank (new-cells)]
-      (lb-blank-blocks boxes kids nodes text t rows blank)
-      (rd-propagate-breaks boxes kids facts model broot blank brk))
+    (set pfirst (pj-page-geometry boxes kids nodes text t rows facts model pgen
+                                  cpg cdt cdx cdb style sindex cnames ctext brk
+                                  notes ptext pnames pused pcache geo broot
+                                  inline first-room next-room mode dir root))
     (let [^I32 prog (rd-projection-progression brk broot mode dir)]
-      (cells-drop geo 0)
-      (cw-page-geometry-progression cpg cdt cdx cdb root vw vh mode dir
-                                    inline first-room next-room prog geo)
       (if (> (fn-record-count notes) 0)
-        (do (fg-cache cpg cdt cdx cdb root vw vh mode dir inline first-room next-room prog pcache)
-            (set pfirst (fg-first cpg boxes kids (bytes-blob ptext) pnames pused broot))
-            (fg-root-geo pcache pfirst geo)
-            (fg-metrics cpg cdt cdx cdb pcache boxes kids facts nodes (bytes-blob ptext)
+        (do (fg-metrics cpg cdt cdx cdb pcache boxes kids facts nodes (bytes-blob ptext)
                         pnames pused t rows pfirst relem prog root vw vh pmetrics)
             (set pvary (cells-at pmetrics 1)) (set pwidth (cells-at pmetrics 0)))))
     (set inline (cells-at geo (pcx-geo-area-width)))

@@ -17,7 +17,8 @@
   "replaced-sizing"
   "replaced-in-atomic"
   "anonymous-items"
-  "cell-inline-block"],
+  "cell-inline-block"
+  "float-pictures"],
  :tests
  [{:test "tables/basic.html", :suite "tables", :expect "pass"}
   {:test "floats/basic.html", :suite "floats", :expect "pass"}
@@ -60,4 +61,7 @@
    :expect "pass"}
   {:test "cell-inline-block/basic.html",
    :suite "cell-inline-block",
+   :expect "pass"}
+  {:test "float-pictures/basic.html",
+   :suite "float-pictures",
    :expect "pass"}]}

@@ -880,6 +880,9 @@ pub struct Projection {
     next_room: i32,
     geo: port::Cells,
     prog: i32,
+    /// The first page's page area, the viewport (D1225).
+    vw: i32,
+    vh: i32,
 }
 
 impl Projection {
@@ -963,7 +966,8 @@ impl Projection {
     /// builds them once and hands them to every page.
     fn paint_inputs(&mut self, e: &Engine, d: &mut Document) -> PaintInputs {
         // `ep_paint_inputs` (HK.4): the order, its opacity groups and the paint
-        // arenas, over the document's tables.
+        // arenas, over the document's tables, at this projection's viewport.
+        d.use_viewport(self.vw, self.vh);
         d.box_tree(e);
         d.used();
         let mut imgs = d.image_table();
@@ -980,7 +984,7 @@ impl Projection {
             &mut bgl, &mut self.placed, &mut self.texts, &mut paint.steps,
             &mut paint.colours, &mut paint.borders, &mut paint.radii,
             &mut paint.images, &mut paint.lattice, &mut paint.index,
-            d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height,
+            d.cfg.root_font_size, self.vw, self.vh,
             &mut d.attrs, &mut d.text, &mut paint.tags, &mut self.frags);
         d.boxes = Some((boxes, kids, root));
         paint
@@ -1049,6 +1053,9 @@ pub struct Document {
     ut_seen: port::Cells,
     ut_sizes: port::Cells,
     ut_lens: port::Cells,
+    /// The viewport the used lengths are filled against (D1225): the config's
+    /// until a projection makes its first page's page area current.
+    vp: Option<(i32, i32)>,
     /// `nome.styleshare`'s four arenas over the table (D1091).
     ut_share: [port::Cells; 4],
     /// The `list-item` counter's values and the predefined symbols, made the
@@ -1249,6 +1256,7 @@ impl Document {
             ut_seen: port::Cells::new(),
             ut_sizes: port::Cells::new(),
             ut_lens: port::Cells::new(),
+            vp: None,
             ut_share: Default::default(),
             was: port::Cells::new(),
             deferred: 0,
@@ -1707,12 +1715,39 @@ impl Engine {
     /// reads the arenas a `Projection` keeps. The Go host's comment has the rest.
     pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
         let _stage_clock=StageClock::start();
+        // The viewport is the first page's page area (D1225); see the Go host.
+        let mut vp = port::Cells::new();
+        {
+            let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
+            projloop::pj_viewport_guess(cpg, &mut d.cdt, cw_dx, cw_db, m.inline,
+                m.first_room, m.next_room, m.mode, m.dir, d.cfg.root_font_size, &mut vp);
+        }
+        d.use_viewport(port::cells_at(&vp, 0), port::cells_at(&vp, 1));
         d.box_tree(self);
         // Kin selects geometry after root break propagation (D1124).
         let mut geo = port::Cells::new();
         let mut facts = port::Cells::new();
         let mut model = port::Cells::new();
         d.layout_facts(self, &mut facts, &mut model);
+        {
+            let root_box = d.box_tree(self);
+            d.used();
+            let (mut boxes, mut kids, _) = d.boxes.take().unwrap();
+            let pgen = d.pgen.as_mut().unwrap();
+            let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
+            let moved = projloop::pj_viewport(&mut boxes, &mut kids, &mut d.nodes,
+                &mut d.text, &d.ut_text, &mut d.ut_rows, &mut facts, &mut model, pgen,
+                cpg, &mut d.cdt, cw_dx, cw_db, &mut d.style, &mut d.style_index,
+                &mut d.cnames, &mut d.ctext, root_box, m.inline, m.first_room,
+                m.next_room, m.mode, m.dir, d.cfg.root_font_size, &mut vp);
+            d.boxes = Some((boxes, kids, root_box));
+            if moved == 1 {
+                d.use_viewport(port::cells_at(&vp, 0), port::cells_at(&vp, 1));
+                facts = port::Cells::new();
+                model = port::Cells::new();
+                d.layout_facts(self, &mut facts, &mut model);
+            }
+        }
         let mut shapes = d.float_shapes(self, &mut model);
         let root_box = d.box_tree(self);
         let mut wmd = d.wm_table();
@@ -1729,6 +1764,7 @@ impl Engine {
         let mut uni = port::Cells::new();
         let mut out = port::Cells::new();
         let mut info = port::Cells::new();
+        let (pvw, pvh) = (d.vw(), d.vh());
         let fb: Vec<&[u8]> = d.faces.iter().map(|f| &f.sfnt[..]).collect();
         let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
         projloop::pj_project(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
@@ -1739,7 +1775,7 @@ impl Engine {
             &mut windows, &mut texts, &mut runs, &mut uni, &mut out, &mut info, cpg,
             &mut d.cdt, cw_dx, cw_db, d.pgen.as_mut().unwrap(), &mut d.pimg,
             &mut d.gcx, &mut d.style, &mut d.style_index, &mut d.cnames, &mut d.ctext, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
-            d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height);
+            d.cfg.root_font_size, pvw, pvh);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
         let mut projection=Projection {
@@ -1761,6 +1797,8 @@ impl Engine {
             next_room: port::cells_at(&geo, pagectx::pcx_geo_stride() + pagectx::pcx_geo_area_height()),
             geo,
             prog: port::cells_at(&info, projloop::pj_info_progression()),
+            vw: d.vw(),
+            vh: d.vh(),
         };
         let mut cimg=d.css_image_table(); if emitfile::ef_svg_request(&mut imgs,&mut cimg)==1 { projection.prepare_svg(self,d); }
         projection
@@ -2944,7 +2982,7 @@ impl Document {
                                            self.cfg.root_font_size);
             let mut ctx = port::Cells::new();
             cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
-                                self.cfg.viewport_width, self.cfg.viewport_height, 0);
+                                self.vp.map_or(self.cfg.viewport_width, |v| v.0), self.vp.map_or(self.cfg.viewport_height, |v| v.1), 0);
             exclusion::ex_parse_outside(&mut out, &mut port::Cells::new(),
                                         &mut port::Cells::new(), &mut port::Cells::new(),
                                         &mut ctx, &src, &mut toks, b, margin);
@@ -3122,7 +3160,7 @@ impl Document {
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), self.cfg.root_font_size,
-            self.cfg.viewport_width, self.cfg.viewport_height, out);
+            self.vp.map_or(self.cfg.viewport_width, |v| v.0), self.vp.map_or(self.cfg.viewport_height, |v| v.1), out);
         self.boxes = Some((boxes, kids, root));
         n
     }
@@ -3146,8 +3184,8 @@ impl Document {
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
-            &mut port::Cells::new(), self.cfg.root_font_size, self.cfg.viewport_width,
-            self.cfg.viewport_height, out);
+            &mut port::Cells::new(), self.cfg.root_font_size, self.vp.map_or(self.cfg.viewport_width, |v| v.0),
+            self.vp.map_or(self.cfg.viewport_height, |v| v.1), out);
         self.boxes = Some((boxes, kids, root));
         n
     }
@@ -3174,7 +3212,7 @@ impl Document {
             &mut self.ut_rows, &mut self.ut_sizes, &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), self.cfg.root_font_size,
-            self.cfg.viewport_width, self.cfg.viewport_height, out);
+            self.vp.map_or(self.cfg.viewport_width, |v| v.0), self.vp.map_or(self.cfg.viewport_height, |v| v.1), out);
         self.boxes = Some((boxes, kids, root));
         n
     }
@@ -3333,7 +3371,23 @@ impl Document {
                              &mut port::Cells::new(), &mut port::Cells::new(),
                              &mut port::Cells::new(), &mut port::Cells::new(),
                              &mut self.ut_share[1], self.cfg.root_font_size,
-                             self.cfg.viewport_width, self.cfg.viewport_height);
+                             self.vp.map_or(self.cfg.viewport_width, |v| v.0), self.vp.map_or(self.cfg.viewport_height, |v| v.1));
+        }
+    }
+
+    /// The viewport viewport units resolve against (D1225): the config's
+    /// until a projection makes its first page's page area current.
+    fn vw(&self) -> i32 { self.vp.map_or(self.cfg.viewport_width, |v| v.0) }
+    fn vh(&self) -> i32 { self.vp.map_or(self.cfg.viewport_height, |v| v.1) }
+
+    /// Makes `w` by `h` the viewport and drops the used lengths filled against
+    /// another one; `used` refills them. See the Go host's `useViewport`.
+    fn use_viewport(&mut self, w: i32, h: i32) {
+        let moved = self.vw() != w || self.vh() != h;
+        self.vp = Some((w, h));
+        if moved {
+            port::cells_drop(&mut self.ut_sizes, 0);
+            port::cells_drop(&mut self.ut_lens, 0);
         }
     }
 

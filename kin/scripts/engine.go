@@ -500,6 +500,113 @@ func main() {
         check("cell inline-block: a narrow cell still shrinks it to fit",ink(`<table style="width:40px"><tr><td><span style="display:inline-block">aa bb</span></td></tr></table>`,`<div style="width:30px"><span style="display:inline-block">aa bb cc</span></div>`),"[68@192,1105 68@647,1105 69@192,2240 69@704,2240] [68@0,913 68@455,913 69@0,2048 69@512,2048 70@0,3183 70@455,3183]")
     }
 
+    // D1225: a floated picture with no line box after it is drawn. Inline
+    // content that is only floats makes no line (CSS 2.1 9.4.2), so the
+    // float's anchor is line -1 and `bl-layout`'s walk over the lines a
+    // fragment takes never laid it out: `<div><img style="float:right"></div>`,
+    // a header's logo, drew nothing. 9.5.1 puts it at the content's top.
+    // LU; a.png 40x20 (2560x1280); the medium 400px (25600) wide, so a right
+    // float's x is 23040; a line 1135 with its baseline 913; a cell's
+    // padding and spacing put its content at 192. Pictures `Ix,y,w,h`, glyphs
+    // `id@x,y` (`a` 68, `b` 69), in tape order: floats paint before the
+    // inline content (CSS 2.1 Appendix E, step 5 before 7).
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/i/"
+        cfg.Resolver("https",func(u string) resources.Outcome { return resources.Outcome{Kind:resources.Found,Bytes:onePNG(40,20)} })
+        g:=nomeapi.New(cfg)
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        ink:=func(bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g)
+                pr:=g.Project(d,med);t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    switch displaylist.DlOp(t,a) {
+                    case displaylist.DlGlyphs(), 29:
+                        for k:=int32(0);k<displaylist.DlGlyphCount(t,a);k++ { out=append(out,fmt.Sprint(displaylist.DlGlyphId(t,a,k),"@",displaylist.DlGlyphX(t,a,k),",",displaylist.DlGlyphY(t,a,k))) }
+                    case displaylist.DlImage(): out=append(out,fmt.Sprint("I",displaylist.DlImageX(t,a),",",displaylist.DlImageY(t,a),",",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a)))
+                    }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        fl,fr:=`<img style="float:left" src=a.png>`,`<img style="float:right" src=a.png>`
+        check("floated picture: alone in its block it is drawn, right, left or inside an inline",ink(`<div>`+fr+`</div>`,fl,`<div><span>`+fr+`</span></div>`),"[I23040,0,2560,1280] [I0,0,2560,1280] [I23040,0,2560,1280]")
+        check("floated picture: the last child after a block, and in an empty block after text",ink(`<div><p style="margin:0">ab</p>`+fl+`</div>`,`<div>ab</div><div>`+fr+`</div>`),"[I0,1135,2560,1280 68@0,913 69@455,913] [I23040,1135,2560,1280 68@0,913 69@455,913]")
+        check("floated picture: two beside each other, and below when they do not fit",ink(`<div>`+fl+fl+`</div>`,`<div style="width:100px"><img style="float:left;width:80px" src=a.png><img style="float:left;width:80px" src=a.png></div>`),"[I0,0,2560,1280 I2560,0,2560,1280] [I0,0,5120,2560 I0,2560,5120,2560]")
+        check("floated picture: a floated inline-block holding one, and a floated inline svg",ink(`<div><span style="float:left;display:inline-block"><img src=a.png></span></div>`,`<div><svg style="float:right" width=40 height=20><rect width=40 height=20 fill=red /></svg></div>`),"[I0,0,2560,1280] [I23040,0,2560,1280]")
+        check("floated picture: in a table cell and a flex item, and a cell or flow root holds it",ink(`<table><tr><td>`+fl+`</td></tr></table><div>ab</div>`,`<div style="display:flex"><div style="width:200px">`+fr+`</div></div>`,`<div style="overflow:hidden">`+fl+`</div><div>ab</div>`),"[I192,192,2560,1280 68@0,2577 69@455,2577] [I10240,0,2560,1280] [I0,0,2560,1280 68@0,2193 69@455,2193]")
+        // The medium is 400px tall: 390px of block leave 10px, short of the
+        // 30px picture, so it is deferred to the next page's top (b-lite) with
+        // the text it is anchored before, as when text follows it.
+        paged:=func(bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g);pr:=g.Project(d,med);var out []string
+                for pg:=int32(0);pg<pr.Pages();pg++ {
+                    t:=port.NewCells();pr.DisplayList(g,d,pg,t);out=append(out,fmt.Sprint("p",pg))
+                    for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if displaylist.DlOp(t,a)==displaylist.DlImage() { out=append(out,fmt.Sprint("I",displaylist.DlImageX(t,a),",",displaylist.DlImageY(t,a),",",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a))) } }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        check("floated picture: one that does not fit its page goes to the next",paged(`<div style="height:390px"></div><div><img style="float:left;height:30px" src=a.png></div>`,`<div style="height:390px"></div><div><img style="float:left;height:30px" src=a.png>x</div>`),"[p0 p1 I0,0,3840,1920] [p0 p1 I0,0,3840,1920]")
+        check("floated picture: and the next block's text wraps it",ink(`<div>`+fl+`</div><div>ab</div>`),"[I0,0,2560,1280 68@2560,913 69@3015,913]")
+    }
+
+    // D1225: viewport units in paged media are the first page's page area.
+    // css-values-4 6.1.2: relative to the initial containing block, "the page
+    // area (for paged media)"; css-page-3 3: the first page's page area is
+    // that block, so one value on every page. They were the config's 800x600
+    // viewport (NewConfig's), whatever the medium. `@page`'s own `size` and
+    // margins resolve theirs against the medium's box, the UA default page.
+    // Chrome 156 prints the same (docs/research/paged-viewport.md). The
+    // medium is 400x400px (25600 LU); a line is 1135 with its baseline 913,
+    // so a block `h` tall puts the next line's `a` (68) at y h+913, in the
+    // page area's frame. a.png is 40x20; pictures on one line sit on its
+    // baseline. `pN:` a page, `id@x,y` a glyph, `Ix,y,w,h` a picture.
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/i/"
+        cfg.Resolver("https",func(u string) resources.Outcome { return resources.Outcome{Kind:resources.Found,Bytes:onePNG(40,20)} })
+        g:=nomeapi.New(cfg)
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        on:=func(m nomeapi.Medium, bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g);pr:=g.Project(d,m);var out []string
+                for pg:=int32(0);pg<pr.Pages();pg++ {
+                    t:=port.NewCells();pr.DisplayList(g,d,pg,t);out=append(out,fmt.Sprint("p",pg,":"))
+                    for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                        switch displaylist.DlOp(t,a) {
+                        case displaylist.DlGlyphs(), 29: out=append(out,fmt.Sprint(displaylist.DlGlyphId(t,a,0),"@",displaylist.DlGlyphX(t,a,0),",",displaylist.DlGlyphY(t,a,0)))
+                        case displaylist.DlImage(): out=append(out,fmt.Sprint("I",displaylist.DlImageX(t,a),",",displaylist.DlImageY(t,a),",",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a)))
+                        }
+                    }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        at:=func(bodies ...string) string { return on(med,bodies...) }
+        check("page viewport: vh and vw are the page area's, not the config's 800x600",at(`<div style="height:50vh"></div><div>ab</div>`,`<img src=a.png style="width:50vw;height:10vh">`),"[p0: 68@0,13713 69@455,13713] [p0: I0,0,12800,2560]")
+        check("page viewport: @page margins shrink it",at(`<style>@page{margin:50px}</style><div style="height:50vh"></div><div>ab</div>`,`<style>@page{margin:50px 100px}</style><img src=a.png style="width:50vw;height:10vh">`),"[p0: 68@0,10513 69@455,10513] [p0: I0,0,6400,1920]")
+        check("page viewport: the first page's area, on every page",at(`<style>@page{margin:50px} @page :first{margin-top:100px}</style><div style="height:50vh"></div><div>ab</div><div style="break-before:page;height:50vh"></div><div>cd</div>`),"[p0: 68@0,8913 69@455,8913 p1: 70@0,8913 71@455,8913]")
+        check("page viewport: svh, lvh, dvh, vi, vb, vmin and vmax are the same viewport",at(`<style>@page{margin:0 100px}</style><img src=a.png style="width:50vmin;height:25vmax"><img src=a.png style="width:10vi;height:10vb"><img src=a.png style="width:10svw;height:10lvh"><img src=a.png style="width:10dvw;height:10dvh">`),"[p0: I0,0,6400,6400 I6400,3840,1280,2560 I7680,3840,1280,2560 I8960,3840,1280,2560]")
+        // A 400px-wide vertical medium is 400px TALL: its inline extent.
+        // `@page`'s own lengths: 10vw margins of the 400px medium leave a 320px
+        // area (10240 for 50vw); a 50vw x 50vh page is 200px square.
+        check("page viewport: @page size and margins resolve against the medium",at(`<style>@page{margin:0 10vw}</style><img src=a.png style="width:50vw;height:10px">`,`<style>@page{size:50vw 50vh;margin:0}</style><img src=a.png style="width:100vw;height:100vh">`),"[p0: I0,273,10240,640] [p0: I0,0,12800,12800]")
+        // A named first page (named pages take effect beside a footnote today):
+        // its 100px left margin leaves 300px, unlike the default page's 400px
+        // the host first filled against -- `pj-viewport`'s second fill.
+        check("page viewport: a named first page's area",at(`<style>@page cover{margin:0 0 0 100px}</style><div style="page:cover"><img src=a.png style="width:100vw;height:10px"></div><div>x<span style="float:footnote">n</span></div>`),"[p0: I0,273,19200,640 p1: 91@0,1032 20@512,684 20@0,25378 17@512,25378 3@768,25378 81@1024,25378]")
+        // The picture's size only (its line's x is the vertical page's business).
+        vert:=strings.Split(on(nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()},`<img src=a.png style="width:50vw;height:50vh">`),",")
+        check("page viewport: a vertical medium's inline extent is its height",strings.Join(vert[len(vert)-2:],","),"6400,12800]")
+    }
+
     // C4 crashers (native and review) must complete or return a named resource refusal.
     // The raw fixtures are generated by Go native fuzzing, never by this gate.
     {
