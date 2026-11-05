@@ -551,7 +551,17 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
         ratio_ok = 0;
     }
     // A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a
-    // percentage is layout's and is left to it.
+    // percentage is layout's and is left to it -- but a picture's percentage WIDTH
+    // contributes as `auto` to an intrinsic size (css-sizing-3 5.2.1), which for a
+    // picture is its natural width, so that is its size cell (D1222); its used width
+    // is still the percentage (`bm-used-inline` reads that first).
+    if nwpx >= 0 {
+        if ut_has_byte(t, rows, el, us_width(), 37) == 1 {
+            if ut_has_byte(t, rows, el, us_height(), 37) == 0 {
+                wv = sz_replaced(sz_auto(), hv, pf_natural(imgs, el, 0), pf_natural(imgs, el, 1), pf_natural(imgs, el, 2), pf_natural(imgs, el, 3), 1);
+            }
+        }
+    }
     if nwpx >= 0 {
         if ut_has_byte(t, rows, el, us_width(), 37) == 0 {
             if ut_has_byte(t, rows, el, us_height(), 37) == 0 {
@@ -863,6 +873,26 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     af_set(facts, frow, af_dir(), lo_dir(wmd, el));
     return 0;
 }
+pub(crate) fn lo_picture_deferred(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 when a picture's used size waits for layout (D1222): a percentage `width` or `height`,
+    // or any `min-width`, `max-width`, `min-height` or `max-height` other than the initial one.
+    if (ut_has_byte(t, rows, el, us_width(), 37) == 1) || (ut_has_byte(t, rows, el, us_height(), 37) == 1) {
+        return 1;
+    }
+    if (ul_pct(t, rows, lens, el, ul_min_width()) != sz_auto()) || (ul_pct(t, rows, lens, el, ul_min_height()) != sz_auto()) {
+        return 1;
+    }
+    if (ul_pct(t, rows, lens, el, ul_max_width()) != sz_auto()) || (ul_pct(t, rows, lens, el, ul_max_height()) != sz_auto()) {
+        return 1;
+    }
+    if (ul_min(t, rows, lens, el, ul_min_width()) > 0) || (ul_min(t, rows, lens, el, ul_min_height()) > 0) {
+        return 1;
+    }
+    if (ul_max(t, rows, lens, el, ul_max_width()) != sz_no_max()) || (ul_max(t, rows, lens, el, ul_max_height()) != sz_no_max()) {
+        return 1;
+    }
+    return 0;
+}
 pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
     // row each a box -- every host's `LayoutFacts`. An anonymous box is
@@ -911,30 +941,32 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
         }
         b += 1;
     }
-    if pf_has_vector(imgs) == 1 {
-        b = 0;
-        while b < n {
-            let el: i32 = bx_at(boxes, b, bf_el());
-            if pf_vector(imgs, el) == 1 {
-                if (ut_has_byte(t, rows, el, us_width(), 37) == 1) || (ut_has_byte(t, rows, el, us_height(), 37) == 1) {
-                    let mode: i32 = lo_mode(wmd, el);
-                    let rw: i32 = pf_natural(imgs, el, 2);
-                    let rh: i32 = pf_natural(imgs, el, 3);
-                    let nw: i32 = pf_natural(imgs, el, 0);
-                    let nh: i32 = pf_natural(imgs, el, 1);
-                    let mut wa: i32 = sz_is_auto(ul_size(t, rows, lens, el, ul_width()));
-                    let mut ha: i32 = sz_is_auto(ul_size(t, rows, lens, el, ul_height()));
-                    if ut_has_byte(t, rows, el, us_width(), 37) == 1 {
-                        wa = 0;
-                    }
-                    if ut_has_byte(t, rows, el, us_height(), 37) == 1 {
-                        ha = 0;
-                    }
-                    nr_put(model, b, gm_inline_size(rw, rh, mode), gm_block_size(rw, rh, mode), gm_inline_size(nw, nh, mode), gm_block_size(nw, nh, mode), gm_inline_size(wa, ha, mode), gm_block_size(wa, ha, mode), gm_inline_size(19200, 9600, mode), gm_block_size(19200, 9600, mode));
+    // A PICTURE WHOSE SIZE LAYOUT FINISHES (D1222): a percentage `width` or `height`, or any
+    // `min-`/`max-` clamp, needs its containing block, so its other axis follows from its ratio
+    // there (`nr-inline`, `nr-block`), not here -- CSS 2.1 10.3.2, 10.4, 10.6.2. Every picture,
+    // raster as well as vector: a raster `width: 100%` drew nothing before.
+    b = 0;
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if pf_image_width(imgs, el) >= 0 {
+            if lo_picture_deferred(t, rows, lens, el) == 1 {
+                let mode: i32 = lo_mode(wmd, el);
+                let rw: i32 = pf_natural(imgs, el, 2);
+                let rh: i32 = pf_natural(imgs, el, 3);
+                let nw: i32 = pf_natural(imgs, el, 0);
+                let nh: i32 = pf_natural(imgs, el, 1);
+                let mut wa: i32 = sz_is_auto(ul_size(t, rows, lens, el, ul_width()));
+                let mut ha: i32 = sz_is_auto(ul_size(t, rows, lens, el, ul_height()));
+                if ut_has_byte(t, rows, el, us_width(), 37) == 1 {
+                    wa = 0;
                 }
+                if ut_has_byte(t, rows, el, us_height(), 37) == 1 {
+                    ha = 0;
+                }
+                nr_put(model, b, gm_inline_size(rw, rh, mode), gm_block_size(rw, rh, mode), gm_inline_size(nw, nh, mode), gm_block_size(nw, nh, mode), gm_inline_size(wa, ha, mode), gm_block_size(wa, ha, mode), gm_inline_size(19200, 9600, mode), gm_block_size(19200, 9600, mode));
             }
-            b += 1;
         }
+        b += 1;
     }
     let mut attached: i32 = 0;
     b = 0;

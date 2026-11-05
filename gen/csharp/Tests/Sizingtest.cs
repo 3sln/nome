@@ -388,4 +388,30 @@ public static class Sizingtest {
         nome.Port.AssertEq(Sizing.SzReplacedHeight(Sizing.SzAuto(), 2560, 2560, 640, 0, 0), 640, "no ratio falls to the natural height");
         nome.Port.AssertEq(Sizing.SzReplacedHeight(Sizing.SzAuto(), Sizing.SzAuto(), Sizing.SzAuto(), -1, 1, 1), 9600, "and with no natural height and an auto width, 150px");
     }
+    internal static int SztTable(int w, int h, int lw, int hw, int lh, int hh) {
+        // nr-table's answer as w * 10000 + h, or -1 where no clamp applies
+        nome.Port.Cells @out = nome.Port.NewCells();
+        if (Replacedsize.NrTable(w, h, lw, hw, lh, hh, @out) == 0) {
+            return -1;
+        }
+        return (nome.Port.CellsAt(@out, 0) * 10000) + nome.Port.CellsAt(@out, 1);
+    }
+    [Xunit.Fact]
+    public static void TestReplacedClampsKeepTheRatio() {
+        // D1222: CSS 2.1 10.4's table for a replaced element with `auto` width and height,
+        // an 800x400 or 40x20 picture, each row the table's own
+        nome.Port.AssertEq(SztTable(40, 20, 0, Sizing.SzNoMax(), 0, Sizing.SzNoMax()), -1, "inside its clamps: none applies");
+        nome.Port.AssertEq(SztTable(800, 400, 0, 200, 0, Sizing.SzNoMax()), 2000100, "w > max-width: max-width, max-width * h / w");
+        nome.Port.AssertEq(SztTable(800, 400, 0, 200, 150, Sizing.SzNoMax()), 2000150, "and never under min-height");
+        nome.Port.AssertEq(SztTable(40, 20, 100, Sizing.SzNoMax(), 0, Sizing.SzNoMax()), 1000050, "w < min-width: min-width, min-width * h / w");
+        nome.Port.AssertEq(SztTable(800, 400, 0, Sizing.SzNoMax(), 0, 50), 1000050, "h > max-height: max-height * w / h, max-height");
+        nome.Port.AssertEq(SztTable(40, 20, 0, Sizing.SzNoMax(), 100, Sizing.SzNoMax()), 2000100, "h < min-height: min-height * w / h, min-height");
+        nome.Port.AssertEq(SztTable(800, 400, 0, 200, 0, 300), 2000100, "both over, width the tighter: max-width");
+        nome.Port.AssertEq(SztTable(800, 400, 0, 600, 0, 100), 2000100, "both over, height the tighter: max-height");
+        nome.Port.AssertEq(SztTable(40, 20, 50, Sizing.SzNoMax(), 40, Sizing.SzNoMax()), 800040, "both under, height the larger: min-height");
+        nome.Port.AssertEq(SztTable(40, 20, 100, Sizing.SzNoMax(), 25, Sizing.SzNoMax()), 1000050, "both under, width the larger: min-width");
+        nome.Port.AssertEq(SztTable(40, 20, 100, Sizing.SzNoMax(), 0, 10), 1000010, "w < min-width and h > max-height: both clamps");
+        nome.Port.AssertEq(SztTable(800, 400, 0, 200, 500, Sizing.SzNoMax()), 2000500, "w > max-width and h < min-height: both clamps");
+        nome.Port.AssertEq(SztTable(800, 400, 300, 200, 0, Sizing.SzNoMax()), 3000150, "a max below its min is raised to it");
+    }
 }

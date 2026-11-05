@@ -520,7 +520,17 @@ public final class Layoutfill {
             ratioOk = 0;
         }
         // A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a
-        // percentage is layout's and is left to it.
+        // percentage is layout's and is left to it -- but a picture's percentage WIDTH
+        // contributes as `auto` to an intrinsic size (css-sizing-3 5.2.1), which for a
+        // picture is its natural width, so that is its size cell (D1222); its used width
+        // is still the percentage (`bm-used-inline` reads that first).
+        if (nwpx >= 0) {
+            if (Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 1) {
+                if (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 0) {
+                    wv = Sizing.szReplaced(Sizing.szAuto(), hv, Paintfill.pfNatural(imgs, el, 0), Paintfill.pfNatural(imgs, el, 1), Paintfill.pfNatural(imgs, el, 2), Paintfill.pfNatural(imgs, el, 3), 1);
+                }
+            }
+        }
         if (nwpx >= 0) {
             if (Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 0) {
                 if (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 0) {
@@ -832,6 +842,26 @@ public final class Layoutfill {
         Adjoin.afSet(facts, frow, Adjoin.afDir(), loDir(wmd, el));
         return 0;
     }
+    public static int loPictureDeferred(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el) {
+        // 1 when a picture's used size waits for layout (D1222): a percentage `width` or `height`,
+        // or any `min-width`, `max-width`, `min-height` or `max-height` other than the initial one.
+        if ((Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 1) || (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 1)) {
+            return 1;
+        }
+        if ((Usedlen.ulPct(t, rows, lens, el, Usedlen.ulMinWidth()) != Sizing.szAuto()) || (Usedlen.ulPct(t, rows, lens, el, Usedlen.ulMinHeight()) != Sizing.szAuto())) {
+            return 1;
+        }
+        if ((Usedlen.ulPct(t, rows, lens, el, Usedlen.ulMaxWidth()) != Sizing.szAuto()) || (Usedlen.ulPct(t, rows, lens, el, Usedlen.ulMaxHeight()) != Sizing.szAuto())) {
+            return 1;
+        }
+        if ((Usedlen.ulMin(t, rows, lens, el, Usedlen.ulMinWidth()) > 0) || (Usedlen.ulMin(t, rows, lens, el, Usedlen.ulMinHeight()) > 0)) {
+            return 1;
+        }
+        if ((Usedlen.ulMax(t, rows, lens, el, Usedlen.ulMaxWidth()) != Sizing.szNoMax()) || (Usedlen.ulMax(t, rows, lens, el, Usedlen.ulMaxHeight()) != Sizing.szNoMax())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int loLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells source, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
         // row each a box -- every host's `LayoutFacts`. An anonymous box is
@@ -880,30 +910,32 @@ public final class Layoutfill {
             }
             b += 1;
         }
-        if (Paintfill.pfHasVector(imgs) == 1) {
-            b = 0;
-            while (b < n) {
-                int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
-                if (Paintfill.pfVector(imgs, el) == 1) {
-                    if ((Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 1) || (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 1)) {
-                        int mode = loMode(wmd, el);
-                        int rw = Paintfill.pfNatural(imgs, el, 2);
-                        int rh = Paintfill.pfNatural(imgs, el, 3);
-                        int nw = Paintfill.pfNatural(imgs, el, 0);
-                        int nh = Paintfill.pfNatural(imgs, el, 1);
-                        int wa = Sizing.szIsAuto(Usedlen.ulSize(t, rows, lens, el, Usedlen.ulWidth()));
-                        int ha = Sizing.szIsAuto(Usedlen.ulSize(t, rows, lens, el, Usedlen.ulHeight()));
-                        if (Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 1) {
-                            wa = 0;
-                        }
-                        if (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 1) {
-                            ha = 0;
-                        }
-                        Replacedsize.nrPut(model, b, Geom.gmInlineSize(rw, rh, mode), Geom.gmBlockSize(rw, rh, mode), Geom.gmInlineSize(nw, nh, mode), Geom.gmBlockSize(nw, nh, mode), Geom.gmInlineSize(wa, ha, mode), Geom.gmBlockSize(wa, ha, mode), Geom.gmInlineSize(19200, 9600, mode), Geom.gmBlockSize(19200, 9600, mode));
+        // A PICTURE WHOSE SIZE LAYOUT FINISHES (D1222): a percentage `width` or `height`, or any
+        // `min-`/`max-` clamp, needs its containing block, so its other axis follows from its ratio
+        // there (`nr-inline`, `nr-block`), not here -- CSS 2.1 10.3.2, 10.4, 10.6.2. Every picture,
+        // raster as well as vector: a raster `width: 100%` drew nothing before.
+        b = 0;
+        while (b < n) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if (Paintfill.pfImageWidth(imgs, el) >= 0) {
+                if (loPictureDeferred(t, rows, lens, el) == 1) {
+                    int mode = loMode(wmd, el);
+                    int rw = Paintfill.pfNatural(imgs, el, 2);
+                    int rh = Paintfill.pfNatural(imgs, el, 3);
+                    int nw = Paintfill.pfNatural(imgs, el, 0);
+                    int nh = Paintfill.pfNatural(imgs, el, 1);
+                    int wa = Sizing.szIsAuto(Usedlen.ulSize(t, rows, lens, el, Usedlen.ulWidth()));
+                    int ha = Sizing.szIsAuto(Usedlen.ulSize(t, rows, lens, el, Usedlen.ulHeight()));
+                    if (Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 1) {
+                        wa = 0;
                     }
+                    if (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 1) {
+                        ha = 0;
+                    }
+                    Replacedsize.nrPut(model, b, Geom.gmInlineSize(rw, rh, mode), Geom.gmBlockSize(rw, rh, mode), Geom.gmInlineSize(nw, nh, mode), Geom.gmBlockSize(nw, nh, mode), Geom.gmInlineSize(wa, ha, mode), Geom.gmBlockSize(wa, ha, mode), Geom.gmInlineSize(19200, 9600, mode), Geom.gmBlockSize(19200, 9600, mode));
                 }
-                b += 1;
             }
+            b += 1;
         }
         int attached = 0;
         b = 0;

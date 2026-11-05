@@ -1,0 +1,60 @@
+{
+ "decision": "D1222",
+ "gate": "remote GitHub Linux, one snapshot per mutant (tree at HEAD + this change + the mutant)",
+ "mutants": [
+  {
+   "name": "d1222-no-fit",
+   "file": "kin/replacedsize.kin",
+   "change": "(if (or (!= wa 1) (== ha 0)) (return content)) -> (if (or (!= wa 1) (!= ha 99)) (return content))",
+   "run": 41961875554,
+   "gate": "engine",
+   "result": "RED",
+   "detail": "engine 3543/3545"
+  },
+  {
+   "name": "d1222-clamps-not-deferred",
+   "file": "kin/layoutfill.kin",
+   "change": "(if (or (> (ul-min t rows lens el (ul-min-width)) 0) (> (ul-min t rows lens el (ul-min-hei -> (deleted)",
+   "run": 41961906150,
+   "gate": "engine",
+   "result": "RED",
+   "detail": "engine 3544/3545"
+  },
+  {
+   "name": "d1222-inline-clamp-not-written",
+   "file": "kin/blocklayout.kin",
+   "change": "(>= (nr-base model box) 0))) -> (>= (nr-base model box) 99999)))",
+   "run": 41961938312,
+   "gate": "engine",
+   "result": "RED",
+   "detail": "engine 3544/3545"
+  },
+  {
+   "name": "d1222-pct-picture-cell-auto",
+   "file": "kin/layoutfill.kin",
+   "change": "(if (== (ut-has-byte t rows el (us-height) 37) 0)\n          (set wv (sz-replaced -> (if (== (ut-has-byte t rows el (us-height) 37) 99)\n          (set wv (sz-replaced",
+   "run": 41961972405,
+   "gate": "engine",
+   "result": "RED",
+   "detail": "engine 3544/3545"
+  },
+  {
+   "name": "d1222-table-both-over-order",
+   "file": "kin/replacedsize.kin",
+   "change": "(if (<= (* (i64 hw) (i64 h)) (* (i64 hh) (i64 w))) -> (if (>= (* (i64 hw) (i64 h)) (* (i64 hh) (i64 w)))",
+   "run": 41962009057,
+   "gate": "unit",
+   "result": "RED",
+   "detail": "unit: test-replaced-clamps-keep-the-ratio"
+  },
+  {
+   "name": "d1222-raster-not-recorded",
+   "file": "kin/layoutfill.kin",
+   "change": "(if (>= (pf-image-width imgs el) 0)\n                  (if (== (lo-picture-deferred t rows  -> (if (>= (pf-image-width imgs el) 99999999)\n                  (if (== (lo-picture-deferred ",
+   "run": 41962046820,
+   "gate": "engine",
+   "result": "RED",
+   "detail": "engine 3536/3545"
+  }
+ ]
+}

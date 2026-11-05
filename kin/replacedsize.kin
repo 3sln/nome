@@ -3,10 +3,10 @@
 ;; this record from tables and grid tracks. Model rows follow the shared tabledata stride.
 (ns nome.replacedsize
   (:require [nome.modelmeta :refer [mm-base-at mm-set-base-at]]
-            [nome.lang :refer [I32 I64 Cells i64]]
+            [nome.lang :refer [I32 I64 Cells i64 new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-set]]
             [nome.tabledata :refer [td-model-stride td-slot]]
-            [nome.sizing :refer [sz-auto sz-is-auto sz-replaced sz-replaced-height]]
+            [nome.sizing :refer [sz-auto sz-is-auto sz-replaced sz-replaced-height sz-no-max]]
             [nome.background :refer [bg-fit]]
             [nome.vectorpath :refer [vp-div vp-error]]
             [kin.lang :refer [defn return let set while if do comment + - * quot < > <= >= == != and or]]))
@@ -24,7 +24,7 @@
 (defn ^:pub ^I32 nr-inline [^:mut ^Cells model ^I32 box ^I32 content ^I32 block-field]
   (let [^I32 p (nr-base model box)]
     (if (< p 0) (return 0))
-    (if (== (cells-at model (+ p 6)) 0) (return 0))
+    (if (!= (cells-at model (+ p 6)) 1) (return 0))
     (let [^I32 rw (cells-at model (+ p 1)) ^I32 rh (cells-at model (+ p 2))
           ^I32 nh (cells-at model (+ p 4)) ^I32 wa (cells-at model (+ p 5)) ^:mut ^I32 h 0]
       (if (and (== wa 1) (>= nh 0)) (set h nh)
@@ -51,3 +51,62 @@
           (if (and (> rw 0) (> rh 0)) (set w (vp-div (* (i64 h) (i64 rw)) (i64 rh)))
             (if (>= nw 0) (set w nw)))
           (if (!= w (vp-error)) (cells-set model bw w)))))) (return 0))
+
+;; CSS 2.1 10.4's TABLE (D1222): a replaced element whose `width` and `height`
+;; are both `auto` and that has a natural width and height `w` x `h` meets its
+;; clamps without losing its ratio. Lengths in LayoutUnits; a `max` of `sz-no-max`
+;; (or any negative) is `none`, a negative `min` is 0, and each max is first
+;; raised to its min. 1 with the used `w` `h` pushed onto `out` when a clamp
+;; applies (the table's last ten rows), 0 when none does (its first row).
+(defn ^I32 nr-scale [^I32 a ^I32 b ^I32 c]
+  (return (vp-div (* (i64 a) (i64 b)) (i64 c))))
+(defn ^I32 nr-max [^I32 a ^I32 b] (if (> a b) (return a)) (return b))
+(defn ^I32 nr-min [^I32 a ^I32 b] (if (< a b) (return a)) (return b))
+(defn ^:pub ^I32 nr-table [^I32 w ^I32 h ^I32 min-w ^I32 max-w ^I32 min-h ^I32 max-h ^:mut ^Cells out]
+  (if (or (< w 1) (< h 1)) (return 0))
+  (let [^:mut ^I32 lw min-w ^:mut ^I32 lh min-h ^:mut ^I32 hw max-w ^:mut ^I32 hh max-h
+        ^:mut ^I32 rw w ^:mut ^I32 rh h]
+    (if (< lw 0) (set lw 0)) (if (< lh 0) (set lh 0))
+    (if (or (< hw 0) (== hw (sz-no-max))) (set hw 1073741823))
+    (if (or (< hh 0) (== hh (sz-no-max))) (set hh 1073741823))
+    (if (< hw lw) (set hw lw)) (if (< hh lh) (set hh lh))
+    (if (and (<= w hw) (and (>= w lw) (and (<= h hh) (>= h lh)))) (return 0))
+    (if (and (> w hw) (> h hh))
+      (if (<= (* (i64 hw) (i64 h)) (* (i64 hh) (i64 w)))
+        (do (set rw hw) (set rh (nr-max lh (nr-scale hw h w))))
+        (do (set rw (nr-max lw (nr-scale hh w h))) (set rh hh)))
+      (if (and (< w lw) (< h lh))
+        (if (<= (* (i64 lw) (i64 h)) (* (i64 lh) (i64 w)))
+          (do (set rw (nr-min hw (nr-scale lh w h))) (set rh lh))
+          (do (set rw lw) (set rh (nr-min hh (nr-scale lw h w)))))
+        (if (and (< w lw) (> h hh))
+          (do (set rw lw) (set rh hh))
+          (if (and (> w hw) (< h lh))
+            (do (set rw hw) (set rh lh))
+            (if (> w hw)
+              (do (set rw hw) (set rh (nr-max (nr-scale hw h w) lh)))
+              (if (< w lw)
+                (do (set rw lw) (set rh (nr-min (nr-scale lw h w) hh)))
+                (if (> h hh)
+                  (do (set rw (nr-max (nr-scale hh w h) lw)) (set rh hh))
+                  (do (set rw (nr-min (nr-scale lh w h) hw)) (set rh lh)))))))))
+    (cells-push out rw) (cells-push out rh)) (return 1))
+(defn ^:pub ^I32 nr-fit [^:mut ^Cells model ^I32 box ^I32 content ^I32 min-w ^I32 max-w ^I32 min-h ^I32 max-h
+                          ^I32 block-field ^I32 inline-field]
+  (comment "A picture with both sizes `auto` and a natural width and height, sized by `nr-table`")
+  (comment "against its resolved inline and block clamps: both cells written and the record marked")
+  (comment "fitted (2), which `nr-inline` and `nr-block` leave alone. Answers its content inline size,")
+  (comment "`content` unchanged for every other box.")
+  (let [^I32 p (nr-base model box)]
+    (if (< p 0) (return content))
+    (let [^I32 nw (cells-at model (+ p 3)) ^I32 nh (cells-at model (+ p 4))
+          ^I32 wa (cells-at model (+ p 5)) ^I32 ha (cells-at model (+ p 6)) ^Cells fit (new-cells)
+          ^I32 row (* box (td-model-stride))]
+      (if (or (!= wa 1) (== ha 0)) (return content))
+      (if (or (< nw 1) (< nh 1)) (return content))
+      (if (== (nr-table nw nh min-w max-w min-h max-h fit) 0)
+        (do (cells-push fit nw) (cells-push fit nh)))
+      (cells-set model (+ row inline-field) (cells-at fit 0))
+      (cells-set model (+ row block-field) (cells-at fit 1))
+      (cells-set model (+ p 6) 2)
+      (return (cells-at fit 0)))))

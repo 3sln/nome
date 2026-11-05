@@ -1994,6 +1994,14 @@ automatic natural sizes retain content-box ownership under border-box sizing.
 Independent dimensions, constraints, production/browser probes and
 integer precision are recorded in [the ratio research](docs/research/css-aspect-ratio.md).
 
+A picture's percentage `width`/`height` and its `min-`/`max-` clamps (D1222,
+CSS 2.1 §10.3.2, §10.4, §10.6.2) are finished by layout, not the facts pass:
+the percentage resolves against the containing block and the other axis follows
+from the natural ratio; with both sizes `auto`, the clamps meet §10.4's table so
+the ratio is kept (`max-width: 100%` scales a large picture down whole). Where the
+containing block shrinks to fit, a percentage width contributes the natural width
+(css-sizing-3 §5.2.1).
+
 Last-line alignment and justification (D1178, CSS Text3 6.3–6.4) reach the
 paragraph pen in Kin. A packed main/last/method policy handles forced and
 terminal lines, logical and physical alignments, inheritance and match-parent.

@@ -1066,17 +1066,26 @@ public final class Blocklayout {
         // `border-box` one. Left a percentage, `rd-shrink-inline-blocks`
         // took it for `auto` and shrank it, and `rd-ib-layout`, which lays
         // the box out as a root of its own width, took the percentage of
-        // THAT. Not a picture (`bm-set-picture`), whose size is its own,
-        // and only where `avail` is already the containing block's used
+        // THAT. Only where `avail` is already the containing block's used
         // width (`bl-content-final`); elsewhere it shrinks as before.
+        // A PICTURE WITH BOTH SIZES `auto` MEETS ITS CLAMPS BY CSS 2.1 10.4's TABLE (D1222,
+        // `nr-fit`), keeping its ratio: `max-width: 100%` scales a large picture down whole.
+        if (bmAt(model, box, bmGridRowtab()) >= 0) {
+            int fitMinW = bmAt(model, box, bmMinInlineSize());
+            int fitMaxW = bmMaxOf(model, box);
+            int fitMinH = bmAt(model, box, bmMinBlock());
+            int fitMaxH = bmBlockMaxOf(model, box);
+            content = Replacedsize.nrFit(model, box, content, fitMinW, fitMaxW, fitMinH, fitMaxH, bmBlockSize(), bmInlineSize());
+        }
+        // A PICTURE IS SETTLED LIKE ANY ATOMIC INLINE (D1222): its other axis now follows
+        // from its ratio (`nr-inline`), and one with a clamp writes its clamped width too,
+        // because the text pass reads the size cell and not this walk's answer.
         if (settled == 1) {
             if ((sized == 1) && (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) == Display.otInline())) {
-                if ((nome.Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 4) == 0) {
-                    if (Sizing.szIsAuto(avail) == 0) {
-                        if (Sizing.szIsAuto(bmAt(model, box, bmInlinePct())) == 0) {
-                            nome.Port.cellsSet(model, (box * bmStride()) + bmInlineSize(), content);
-                            nome.Port.cellsSet(model, (box * bmStride()) + bmInlinePct(), Sizing.szAuto());
-                        }
+                if (Sizing.szIsAuto(avail) == 0) {
+                    if ((Sizing.szIsAuto(bmAt(model, box, bmInlinePct())) == 0) || (((nome.Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 4) == 4) && (Replacedsize.nrBase(model, box) >= 0))) {
+                        nome.Port.cellsSet(model, (box * bmStride()) + bmInlineSize(), content);
+                        nome.Port.cellsSet(model, (box * bmStride()) + bmInlinePct(), Sizing.szAuto());
                     }
                 }
             }

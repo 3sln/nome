@@ -13,7 +13,8 @@
   "gradients"
   "shadows"
   "transforms"
-  "form-controls"],
+  "form-controls"
+  "replaced-sizing"],
  :tests
  [{:test "tables/basic.html", :suite "tables", :expect "pass"}
   {:test "floats/basic.html", :suite "floats", :expect "pass"}
@@ -44,4 +45,7 @@
   {:test "transforms/basic.html", :suite "transforms", :expect "pass"}
   {:test "form-controls/basic.html",
    :suite "form-controls",
+   :expect "pass"}
+  {:test "replaced-sizing/basic.html",
+   :suite "replaced-sizing",
    :expect "pass"}]}

@@ -1066,17 +1066,26 @@ public static class Blocklayout {
         // `border-box` one. Left a percentage, `rd-shrink-inline-blocks`
         // took it for `auto` and shrank it, and `rd-ib-layout`, which lays
         // the box out as a root of its own width, took the percentage of
-        // THAT. Not a picture (`bm-set-picture`), whose size is its own,
-        // and only where `avail` is already the containing block's used
+        // THAT. Only where `avail` is already the containing block's used
         // width (`bl-content-final`); elsewhere it shrinks as before.
+        // A PICTURE WITH BOTH SIZES `auto` MEETS ITS CLAMPS BY CSS 2.1 10.4's TABLE (D1222,
+        // `nr-fit`), keeping its ratio: `max-width: 100%` scales a large picture down whole.
+        if (BmAt(model, box, BmGridRowtab()) >= 0) {
+            int fitMinW = BmAt(model, box, BmMinInlineSize());
+            int fitMaxW = BmMaxOf(model, box);
+            int fitMinH = BmAt(model, box, BmMinBlock());
+            int fitMaxH = BmBlockMaxOf(model, box);
+            content = Replacedsize.NrFit(model, box, content, fitMinW, fitMaxW, fitMinH, fitMaxH, BmBlockSize(), BmInlineSize());
+        }
+        // A PICTURE IS SETTLED LIKE ANY ATOMIC INLINE (D1222): its other axis now follows
+        // from its ratio (`nr-inline`), and one with a clamp writes its clamped width too,
+        // because the text pass reads the size cell and not this walk's answer.
         if (settled == 1) {
             if ((sized == 1) && (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) == Display.OtInline())) {
-                if ((nome.Port.CellsAt(model, (box * BmStride()) + BmBorderBox()) & 4) == 0) {
-                    if (Sizing.SzIsAuto(avail) == 0) {
-                        if (Sizing.SzIsAuto(BmAt(model, box, BmInlinePct())) == 0) {
-                            nome.Port.CellsSet(model, (box * BmStride()) + BmInlineSize(), content);
-                            nome.Port.CellsSet(model, (box * BmStride()) + BmInlinePct(), Sizing.SzAuto());
-                        }
+                if (Sizing.SzIsAuto(avail) == 0) {
+                    if ((Sizing.SzIsAuto(BmAt(model, box, BmInlinePct())) == 0) || (((nome.Port.CellsAt(model, (box * BmStride()) + BmBorderBox()) & 4) == 4) && (Replacedsize.NrBase(model, box) >= 0))) {
+                        nome.Port.CellsSet(model, (box * BmStride()) + BmInlineSize(), content);
+                        nome.Port.CellsSet(model, (box * BmStride()) + BmInlinePct(), Sizing.SzAuto());
                     }
                 }
             }

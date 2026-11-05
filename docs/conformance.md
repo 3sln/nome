@@ -1,6 +1,6 @@
 # Static reftests and the WPT subset
 
-`bb reftest` renders the 15 feature cases in `test/reftests/<feature>/` and
+`bb reftest` renders the 16 feature cases in `test/reftests/<feature>/` and
 all their `<link rel="match">` references through nome. `bb wpt` uses the same
 runner for the pinned subset in `test/wpt/MANIFEST.edn`. Neither gate uses a
 browser or the network. Hosts and engine behavior are unchanged by D1205.
@@ -26,7 +26,8 @@ results.
 
 Local seeds cover tables, floats, multicol, grid and wrapped-flex fragmentation,
 margin boxes, counters, generated content, mixed-direction bidi, SVG, MathML,
-gradients, shadows, transforms and text form controls. Geometry references use
+gradients, shadows, transforms, text form controls and replaced-element sizing
+(percentage widths and `max-width` on SVG pictures, D1222). Geometry references use
 simple blocks/absolute positions, literal text replaces generated text, and the
 MathML reference removes the explicit grouping row. Fragmentation references
 place three colored pages with explicit page breaks. These complement the

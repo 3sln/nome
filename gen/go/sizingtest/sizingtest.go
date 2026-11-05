@@ -6,6 +6,7 @@ package sizingtest
 import (
 	"nome/lu"
 	"nome/port"
+	"nome/replacedsize"
 	"nome/sizing"
 	"nome/wm"
 	"testing"
@@ -402,4 +403,31 @@ func TestAReplacedElementSHeightIsFourClauses(t *testing.T) {
 	port.AssertEq(t, sizing.SzReplacedHeight(3200, sizing.SzAuto(), 1280, 640, 1280, 640), 3200, "a given height is itself")
 	port.AssertEq(t, sizing.SzReplacedHeight(sizing.SzAuto(), 2560, 2560, 640, 0, 0), 640, "no ratio falls to the natural height")
 	port.AssertEq(t, sizing.SzReplacedHeight(sizing.SzAuto(), sizing.SzAuto(), sizing.SzAuto(), -1, 1, 1), 9600, "and with no natural height and an auto width, 150px")
+}
+
+func sztTable(w int32, h int32, lw int32, hw int32, lh int32, hh int32) int32 {
+	// nr-table's answer as w * 10000 + h, or -1 where no clamp applies
+	var out *port.Cells = port.NewCells()
+	if replacedsize.NrTable(w, h, lw, hw, lh, hh, out) == 0 {
+		return -1
+	}
+	return (port.CellsAt(out, 0) * 10000) + port.CellsAt(out, 1)
+}
+
+func TestReplacedClampsKeepTheRatio(t *testing.T) {
+	// D1222: CSS 2.1 10.4's table for a replaced element with `auto` width and height,
+	// an 800x400 or 40x20 picture, each row the table's own
+	port.AssertEq(t, sztTable(40, 20, 0, sizing.SzNoMax(), 0, sizing.SzNoMax()), -1, "inside its clamps: none applies")
+	port.AssertEq(t, sztTable(800, 400, 0, 200, 0, sizing.SzNoMax()), 2000100, "w > max-width: max-width, max-width * h / w")
+	port.AssertEq(t, sztTable(800, 400, 0, 200, 150, sizing.SzNoMax()), 2000150, "and never under min-height")
+	port.AssertEq(t, sztTable(40, 20, 100, sizing.SzNoMax(), 0, sizing.SzNoMax()), 1000050, "w < min-width: min-width, min-width * h / w")
+	port.AssertEq(t, sztTable(800, 400, 0, sizing.SzNoMax(), 0, 50), 1000050, "h > max-height: max-height * w / h, max-height")
+	port.AssertEq(t, sztTable(40, 20, 0, sizing.SzNoMax(), 100, sizing.SzNoMax()), 2000100, "h < min-height: min-height * w / h, min-height")
+	port.AssertEq(t, sztTable(800, 400, 0, 200, 0, 300), 2000100, "both over, width the tighter: max-width")
+	port.AssertEq(t, sztTable(800, 400, 0, 600, 0, 100), 2000100, "both over, height the tighter: max-height")
+	port.AssertEq(t, sztTable(40, 20, 50, sizing.SzNoMax(), 40, sizing.SzNoMax()), 800040, "both under, height the larger: min-height")
+	port.AssertEq(t, sztTable(40, 20, 100, sizing.SzNoMax(), 25, sizing.SzNoMax()), 1000050, "both under, width the larger: min-width")
+	port.AssertEq(t, sztTable(40, 20, 100, sizing.SzNoMax(), 0, 10), 1000010, "w < min-width and h > max-height: both clamps")
+	port.AssertEq(t, sztTable(800, 400, 0, 200, 500, sizing.SzNoMax()), 2000500, "w > max-width and h < min-height: both clamps")
+	port.AssertEq(t, sztTable(800, 400, 300, 200, 0, sizing.SzNoMax()), 3000150, "a max below its min is raised to it")
 }

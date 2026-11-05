@@ -2,6 +2,7 @@
 // source: nome.sizingtest
 
 use crate::nome::lu::*;
+use crate::nome::replacedsize::*;
 use crate::nome::sizing::*;
 use crate::nome::wm::*;
 
@@ -387,4 +388,30 @@ fn test_a_replaced_element_s_height_is_four_clauses() {
     crate::port::assert_eq(sz_replaced_height(3200, sz_auto(), 1280, 640, 1280, 640), 3200, "a given height is itself");
     crate::port::assert_eq(sz_replaced_height(sz_auto(), 2560, 2560, 640, 0, 0), 640, "no ratio falls to the natural height");
     crate::port::assert_eq(sz_replaced_height(sz_auto(), sz_auto(), sz_auto(), -1, 1, 1), 9600, "and with no natural height and an auto width, 150px");
+}
+pub(crate) fn szt_table(w: i32, h: i32, lw: i32, hw: i32, lh: i32, hh: i32) -> i32 {
+    // nr-table's answer as w * 10000 + h, or -1 where no clamp applies
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if nr_table(w, h, lw, hw, lh, hh, out) == 0 {
+        return -1;
+    }
+    return (crate::port::cells_at(out, 0) * 10000) + crate::port::cells_at(out, 1);
+}
+#[test]
+fn test_replaced_clamps_keep_the_ratio() {
+    // D1222: CSS 2.1 10.4's table for a replaced element with `auto` width and height,
+    // an 800x400 or 40x20 picture, each row the table's own
+    crate::port::assert_eq(szt_table(40, 20, 0, sz_no_max(), 0, sz_no_max()), -1, "inside its clamps: none applies");
+    crate::port::assert_eq(szt_table(800, 400, 0, 200, 0, sz_no_max()), 2000100, "w > max-width: max-width, max-width * h / w");
+    crate::port::assert_eq(szt_table(800, 400, 0, 200, 150, sz_no_max()), 2000150, "and never under min-height");
+    crate::port::assert_eq(szt_table(40, 20, 100, sz_no_max(), 0, sz_no_max()), 1000050, "w < min-width: min-width, min-width * h / w");
+    crate::port::assert_eq(szt_table(800, 400, 0, sz_no_max(), 0, 50), 1000050, "h > max-height: max-height * w / h, max-height");
+    crate::port::assert_eq(szt_table(40, 20, 0, sz_no_max(), 100, sz_no_max()), 2000100, "h < min-height: min-height * w / h, min-height");
+    crate::port::assert_eq(szt_table(800, 400, 0, 200, 0, 300), 2000100, "both over, width the tighter: max-width");
+    crate::port::assert_eq(szt_table(800, 400, 0, 600, 0, 100), 2000100, "both over, height the tighter: max-height");
+    crate::port::assert_eq(szt_table(40, 20, 50, sz_no_max(), 40, sz_no_max()), 800040, "both under, height the larger: min-height");
+    crate::port::assert_eq(szt_table(40, 20, 100, sz_no_max(), 25, sz_no_max()), 1000050, "both under, width the larger: min-width");
+    crate::port::assert_eq(szt_table(40, 20, 100, sz_no_max(), 0, 10), 1000010, "w < min-width and h > max-height: both clamps");
+    crate::port::assert_eq(szt_table(800, 400, 0, 200, 500, sz_no_max()), 2000500, "w > max-width and h < min-height: both clamps");
+    crate::port::assert_eq(szt_table(800, 400, 300, 200, 0, sz_no_max()), 3000150, "a max below its min is raised to it");
 }

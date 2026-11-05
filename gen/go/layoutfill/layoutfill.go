@@ -576,7 +576,17 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 		ratioOk = 0
 	}
 	// A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a
-	// percentage is layout's and is left to it.
+	// percentage is layout's and is left to it -- but a picture's percentage WIDTH
+	// contributes as `auto` to an intrinsic size (css-sizing-3 5.2.1), which for a
+	// picture is its natural width, so that is its size cell (D1222); its used width
+	// is still the percentage (`bm-used-inline` reads that first).
+	if nwpx >= 0 {
+		if usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 1 {
+			if usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 0 {
+				wv = sizing.SzReplaced(sizing.SzAuto(), hv, paintfill.PfNatural(imgs, el, 0), paintfill.PfNatural(imgs, el, 1), paintfill.PfNatural(imgs, el, 2), paintfill.PfNatural(imgs, el, 3), 1)
+			}
+		}
+	}
 	if nwpx >= 0 {
 		if usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 0 {
 			if usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 0 {
@@ -889,6 +899,27 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	return 0
 }
 
+func loPictureDeferred(t []byte, rows *port.Cells, lens *port.Cells, el int32) int32 {
+	// 1 when a picture's used size waits for layout (D1222): a percentage `width` or `height`,
+	// or any `min-width`, `max-width`, `min-height` or `max-height` other than the initial one.
+	if (usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 1) || (usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 1) {
+		return 1
+	}
+	if (usedlen.UlPct(t, rows, lens, el, usedlen.UlMinWidth()) != sizing.SzAuto()) || (usedlen.UlPct(t, rows, lens, el, usedlen.UlMinHeight()) != sizing.SzAuto()) {
+		return 1
+	}
+	if (usedlen.UlPct(t, rows, lens, el, usedlen.UlMaxWidth()) != sizing.SzAuto()) || (usedlen.UlPct(t, rows, lens, el, usedlen.UlMaxHeight()) != sizing.SzAuto()) {
+		return 1
+	}
+	if (usedlen.UlMin(t, rows, lens, el, usedlen.UlMinWidth()) > 0) || (usedlen.UlMin(t, rows, lens, el, usedlen.UlMinHeight()) > 0) {
+		return 1
+	}
+	if (usedlen.UlMax(t, rows, lens, el, usedlen.UlMaxWidth()) != sizing.SzNoMax()) || (usedlen.UlMax(t, rows, lens, el, usedlen.UlMaxHeight()) != sizing.SzNoMax()) {
+		return 1
+	}
+	return 0
+}
+
 func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
 	// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
 	// row each a box -- every host's `LayoutFacts`. An anonymous box is
@@ -937,30 +968,32 @@ func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, source *port.Cells, t [
 		}
 		b += 1
 	}
-	if paintfill.PfHasVector(imgs) == 1 {
-		b = 0
-		for b < n {
-			var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-			if paintfill.PfVector(imgs, el) == 1 {
-				if (usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 1) || (usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 1) {
-					var mode int32 = LoMode(wmd, el)
-					var rw int32 = paintfill.PfNatural(imgs, el, 2)
-					var rh int32 = paintfill.PfNatural(imgs, el, 3)
-					var nw int32 = paintfill.PfNatural(imgs, el, 0)
-					var nh int32 = paintfill.PfNatural(imgs, el, 1)
-					var wa int32 = sizing.SzIsAuto(usedlen.UlSize(t, rows, lens, el, usedlen.UlWidth()))
-					var ha int32 = sizing.SzIsAuto(usedlen.UlSize(t, rows, lens, el, usedlen.UlHeight()))
-					if usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 1 {
-						wa = 0
-					}
-					if usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 1 {
-						ha = 0
-					}
-					replacedsize.NrPut(model, b, geom.GmInlineSize(rw, rh, mode), geom.GmBlockSize(rw, rh, mode), geom.GmInlineSize(nw, nh, mode), geom.GmBlockSize(nw, nh, mode), geom.GmInlineSize(wa, ha, mode), geom.GmBlockSize(wa, ha, mode), geom.GmInlineSize(19200, 9600, mode), geom.GmBlockSize(19200, 9600, mode))
+	// A PICTURE WHOSE SIZE LAYOUT FINISHES (D1222): a percentage `width` or `height`, or any
+	// `min-`/`max-` clamp, needs its containing block, so its other axis follows from its ratio
+	// there (`nr-inline`, `nr-block`), not here -- CSS 2.1 10.3.2, 10.4, 10.6.2. Every picture,
+	// raster as well as vector: a raster `width: 100%` drew nothing before.
+	b = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if paintfill.PfImageWidth(imgs, el) >= 0 {
+			if loPictureDeferred(t, rows, lens, el) == 1 {
+				var mode int32 = LoMode(wmd, el)
+				var rw int32 = paintfill.PfNatural(imgs, el, 2)
+				var rh int32 = paintfill.PfNatural(imgs, el, 3)
+				var nw int32 = paintfill.PfNatural(imgs, el, 0)
+				var nh int32 = paintfill.PfNatural(imgs, el, 1)
+				var wa int32 = sizing.SzIsAuto(usedlen.UlSize(t, rows, lens, el, usedlen.UlWidth()))
+				var ha int32 = sizing.SzIsAuto(usedlen.UlSize(t, rows, lens, el, usedlen.UlHeight()))
+				if usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 1 {
+					wa = 0
 				}
+				if usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 1 {
+					ha = 0
+				}
+				replacedsize.NrPut(model, b, geom.GmInlineSize(rw, rh, mode), geom.GmBlockSize(rw, rh, mode), geom.GmInlineSize(nw, nh, mode), geom.GmBlockSize(nw, nh, mode), geom.GmInlineSize(wa, ha, mode), geom.GmBlockSize(wa, ha, mode), geom.GmInlineSize(19200, 9600, mode), geom.GmBlockSize(19200, 9600, mode))
 			}
-			b += 1
 		}
+		b += 1
 	}
 	var attached int32 = 0
 	b = 0

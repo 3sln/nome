@@ -38,7 +38,7 @@ public final class Replacedsize {
         if (p < 0) {
             return 0;
         }
-        if (nome.Port.cellsAt(model, p + 6) == 0) {
+        if (nome.Port.cellsAt(model, p + 6) != 1) {
             return 0;
         }
         int rw = nome.Port.cellsAt(model, p + 1);
@@ -98,5 +98,120 @@ public final class Replacedsize {
             }
         }
         return 0;
+    }
+    public static int nrScale(int a, int b, int c) {
+        return Vectorpath.vpDiv(((long) a) * ((long) b), (long) c);
+    }
+    public static int nrMax(int a, int b) {
+        if (a > b) {
+            return a;
+        }
+        return b;
+    }
+    public static int nrMin(int a, int b) {
+        if (a < b) {
+            return a;
+        }
+        return b;
+    }
+    public static int nrTable(int w, int h, int minW, int maxW, int minH, int maxH, nome.Port.Cells out) {
+        if ((w < 1) || (h < 1)) {
+            return 0;
+        }
+        int lw = minW;
+        int lh = minH;
+        int hw = maxW;
+        int hh = maxH;
+        int rw = w;
+        int rh = h;
+        if (lw < 0) {
+            lw = 0;
+        }
+        if (lh < 0) {
+            lh = 0;
+        }
+        if ((hw < 0) || (hw == Sizing.szNoMax())) {
+            hw = 1073741823;
+        }
+        if ((hh < 0) || (hh == Sizing.szNoMax())) {
+            hh = 1073741823;
+        }
+        if (hw < lw) {
+            hw = lw;
+        }
+        if (hh < lh) {
+            hh = lh;
+        }
+        if ((w <= hw) && ((w >= lw) && ((h <= hh) && (h >= lh)))) {
+            return 0;
+        }
+        if ((w > hw) && (h > hh)) {
+            if ((((long) hw) * ((long) h)) <= (((long) hh) * ((long) w))) {
+                rw = hw;
+                rh = nrMax(lh, nrScale(hw, h, w));
+            } else {
+                rw = nrMax(lw, nrScale(hh, w, h));
+                rh = hh;
+            }
+        } else if ((w < lw) && (h < lh)) {
+            if ((((long) lw) * ((long) h)) <= (((long) lh) * ((long) w))) {
+                rw = nrMin(hw, nrScale(lh, w, h));
+                rh = lh;
+            } else {
+                rw = lw;
+                rh = nrMin(hh, nrScale(lw, h, w));
+            }
+        } else if ((w < lw) && (h > hh)) {
+            rw = lw;
+            rh = hh;
+        } else if ((w > hw) && (h < lh)) {
+            rw = hw;
+            rh = lh;
+        } else if (w > hw) {
+            rw = hw;
+            rh = nrMax(nrScale(hw, h, w), lh);
+        } else if (w < lw) {
+            rw = lw;
+            rh = nrMin(nrScale(lw, h, w), hh);
+        } else if (h > hh) {
+            rw = nrMax(nrScale(hh, w, h), lw);
+            rh = hh;
+        } else {
+            rw = nrMin(nrScale(lh, w, h), hw);
+            rh = lh;
+        }
+        nome.Port.cellsPush(out, rw);
+        nome.Port.cellsPush(out, rh);
+        return 1;
+    }
+    public static int nrFit(nome.Port.Cells model, int box, int content, int minW, int maxW, int minH, int maxH, int blockField, int inlineField) {
+        // A picture with both sizes `auto` and a natural width and height, sized by `nr-table`
+        // against its resolved inline and block clamps: both cells written and the record marked
+        // fitted (2), which `nr-inline` and `nr-block` leave alone. Answers its content inline size,
+        // `content` unchanged for every other box.
+        int p = nrBase(model, box);
+        if (p < 0) {
+            return content;
+        }
+        int nw = nome.Port.cellsAt(model, p + 3);
+        int nh = nome.Port.cellsAt(model, p + 4);
+        int wa = nome.Port.cellsAt(model, p + 5);
+        int ha = nome.Port.cellsAt(model, p + 6);
+        nome.Port.Cells fit = nome.Port.newCells();
+        int row = box * Tabledata.tdModelStride();
+        if ((wa != 1) || (ha == 0)) {
+            return content;
+        }
+        if ((nw < 1) || (nh < 1)) {
+            return content;
+        }
+        if (nrTable(nw, nh, minW, maxW, minH, maxH, fit) == 0) {
+            nome.Port.cellsPush(fit, nw);
+            nome.Port.cellsPush(fit, nh);
+        }
+        nome.Port.cellsSet(model, row + inlineField, nome.Port.cellsAt(fit, 0));
+        nome.Port.cellsSet(model, row + blockField, nome.Port.cellsAt(fit, 1));
+        nome.Port.cellsSet(model, p + 6, 2);
+        return nome.Port.cellsAt(fit, 0);
     }
 }

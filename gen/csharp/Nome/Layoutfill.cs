@@ -520,7 +520,17 @@ public static class Layoutfill {
             ratioOk = 0;
         }
         // A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a
-        // percentage is layout's and is left to it.
+        // percentage is layout's and is left to it -- but a picture's percentage WIDTH
+        // contributes as `auto` to an intrinsic size (css-sizing-3 5.2.1), which for a
+        // picture is its natural width, so that is its size cell (D1222); its used width
+        // is still the percentage (`bm-used-inline` reads that first).
+        if (nwpx >= 0) {
+            if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 1) {
+                if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 0) {
+                    wv = Sizing.SzReplaced(Sizing.SzAuto(), hv, Paintfill.PfNatural(imgs, el, 0), Paintfill.PfNatural(imgs, el, 1), Paintfill.PfNatural(imgs, el, 2), Paintfill.PfNatural(imgs, el, 3), 1);
+                }
+            }
+        }
         if (nwpx >= 0) {
             if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 0) {
                 if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 0) {
@@ -832,6 +842,26 @@ public static class Layoutfill {
         Adjoin.AfSet(facts, frow, Adjoin.AfDir(), LoDir(wmd, el));
         return 0;
     }
+    internal static int LoPictureDeferred(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el) {
+        // 1 when a picture's used size waits for layout (D1222): a percentage `width` or `height`,
+        // or any `min-width`, `max-width`, `min-height` or `max-height` other than the initial one.
+        if ((Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 1) || (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 1)) {
+            return 1;
+        }
+        if ((Usedlen.UlPct(t, rows, lens, el, Usedlen.UlMinWidth()) != Sizing.SzAuto()) || (Usedlen.UlPct(t, rows, lens, el, Usedlen.UlMinHeight()) != Sizing.SzAuto())) {
+            return 1;
+        }
+        if ((Usedlen.UlPct(t, rows, lens, el, Usedlen.UlMaxWidth()) != Sizing.SzAuto()) || (Usedlen.UlPct(t, rows, lens, el, Usedlen.UlMaxHeight()) != Sizing.SzAuto())) {
+            return 1;
+        }
+        if ((Usedlen.UlMin(t, rows, lens, el, Usedlen.UlMinWidth()) > 0) || (Usedlen.UlMin(t, rows, lens, el, Usedlen.UlMinHeight()) > 0)) {
+            return 1;
+        }
+        if ((Usedlen.UlMax(t, rows, lens, el, Usedlen.UlMaxWidth()) != Sizing.SzNoMax()) || (Usedlen.UlMax(t, rows, lens, el, Usedlen.UlMaxHeight()) != Sizing.SzNoMax())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int LoLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells source, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
         // row each a box -- every host's `LayoutFacts`. An anonymous box is
@@ -880,30 +910,32 @@ public static class Layoutfill {
             }
             b += 1;
         }
-        if (Paintfill.PfHasVector(imgs) == 1) {
-            b = 0;
-            while (b < n) {
-                int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
-                if (Paintfill.PfVector(imgs, el) == 1) {
-                    if ((Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 1) || (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 1)) {
-                        int mode = LoMode(wmd, el);
-                        int rw = Paintfill.PfNatural(imgs, el, 2);
-                        int rh = Paintfill.PfNatural(imgs, el, 3);
-                        int nw = Paintfill.PfNatural(imgs, el, 0);
-                        int nh = Paintfill.PfNatural(imgs, el, 1);
-                        int wa = Sizing.SzIsAuto(Usedlen.UlSize(t, rows, lens, el, Usedlen.UlWidth()));
-                        int ha = Sizing.SzIsAuto(Usedlen.UlSize(t, rows, lens, el, Usedlen.UlHeight()));
-                        if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 1) {
-                            wa = 0;
-                        }
-                        if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 1) {
-                            ha = 0;
-                        }
-                        Replacedsize.NrPut(model, b, Geom.GmInlineSize(rw, rh, mode), Geom.GmBlockSize(rw, rh, mode), Geom.GmInlineSize(nw, nh, mode), Geom.GmBlockSize(nw, nh, mode), Geom.GmInlineSize(wa, ha, mode), Geom.GmBlockSize(wa, ha, mode), Geom.GmInlineSize(19200, 9600, mode), Geom.GmBlockSize(19200, 9600, mode));
+        // A PICTURE WHOSE SIZE LAYOUT FINISHES (D1222): a percentage `width` or `height`, or any
+        // `min-`/`max-` clamp, needs its containing block, so its other axis follows from its ratio
+        // there (`nr-inline`, `nr-block`), not here -- CSS 2.1 10.3.2, 10.4, 10.6.2. Every picture,
+        // raster as well as vector: a raster `width: 100%` drew nothing before.
+        b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if (Paintfill.PfImageWidth(imgs, el) >= 0) {
+                if (LoPictureDeferred(t, rows, lens, el) == 1) {
+                    int mode = LoMode(wmd, el);
+                    int rw = Paintfill.PfNatural(imgs, el, 2);
+                    int rh = Paintfill.PfNatural(imgs, el, 3);
+                    int nw = Paintfill.PfNatural(imgs, el, 0);
+                    int nh = Paintfill.PfNatural(imgs, el, 1);
+                    int wa = Sizing.SzIsAuto(Usedlen.UlSize(t, rows, lens, el, Usedlen.UlWidth()));
+                    int ha = Sizing.SzIsAuto(Usedlen.UlSize(t, rows, lens, el, Usedlen.UlHeight()));
+                    if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 1) {
+                        wa = 0;
                     }
+                    if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 1) {
+                        ha = 0;
+                    }
+                    Replacedsize.NrPut(model, b, Geom.GmInlineSize(rw, rh, mode), Geom.GmBlockSize(rw, rh, mode), Geom.GmInlineSize(nw, nh, mode), Geom.GmBlockSize(nw, nh, mode), Geom.GmInlineSize(wa, ha, mode), Geom.GmBlockSize(wa, ha, mode), Geom.GmInlineSize(19200, 9600, mode), Geom.GmBlockSize(19200, 9600, mode));
                 }
-                b += 1;
             }
+            b += 1;
         }
         int attached = 0;
         b = 0;

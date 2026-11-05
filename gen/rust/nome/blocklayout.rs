@@ -1086,17 +1086,26 @@ pub(crate) fn bl_content_walk(mut model: &mut crate::port::Cells, boxes: &mut cr
     // `border-box` one. Left a percentage, `rd-shrink-inline-blocks`
     // took it for `auto` and shrank it, and `rd-ib-layout`, which lays
     // the box out as a root of its own width, took the percentage of
-    // THAT. Not a picture (`bm-set-picture`), whose size is its own,
-    // and only where `avail` is already the containing block's used
+    // THAT. Only where `avail` is already the containing block's used
     // width (`bl-content-final`); elsewhere it shrinks as before.
+    // A PICTURE WITH BOTH SIZES `auto` MEETS ITS CLAMPS BY CSS 2.1 10.4's TABLE (D1222,
+    // `nr-fit`), keeping its ratio: `max-width: 100%` scales a large picture down whole.
+    if bm_at(model, r#box, bm_grid_rowtab()) >= 0 {
+        let fit_min_w: i32 = bm_at(model, r#box, bm_min_inline_size());
+        let fit_max_w: i32 = bm_max_of(model, r#box);
+        let fit_min_h: i32 = bm_at(model, r#box, bm_min_block());
+        let fit_max_h: i32 = bm_block_max_of(model, r#box);
+        content = nr_fit(model, r#box, content, fit_min_w, fit_max_w, fit_min_h, fit_max_h, bm_block_size(), bm_inline_size());
+    }
+    // A PICTURE IS SETTLED LIKE ANY ATOMIC INLINE (D1222): its other axis now follows
+    // from its ratio (`nr-inline`), and one with a clamp writes its clamped width too,
+    // because the text pass reads the size cell and not this walk's answer.
     if settled == 1 {
         if (sized == 1) && (bx_at(boxes, r#box, bf_outer()) == ot_inline()) {
-            if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 4) == 0 {
-                if sz_is_auto(avail) == 0 {
-                    if sz_is_auto(bm_at(model, r#box, bm_inline_pct())) == 0 {
-                        crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_size(), content);
-                        crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_pct(), sz_auto());
-                    }
+            if sz_is_auto(avail) == 0 {
+                if (sz_is_auto(bm_at(model, r#box, bm_inline_pct())) == 0) || (((crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 4) == 4) && (nr_base(model, r#box) >= 0)) {
+                    crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_size(), content);
+                    crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_pct(), sz_auto());
                 }
             }
         }

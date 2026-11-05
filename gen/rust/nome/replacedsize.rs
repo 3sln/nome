@@ -40,7 +40,7 @@ pub fn nr_inline(mut model: &mut crate::port::Cells, r#box: i32, content: i32, b
     if p < 0 {
         return 0;
     }
-    if crate::port::cells_at(model, p + 6) == 0 {
+    if crate::port::cells_at(model, p + 6) != 1 {
         return 0;
     }
     let rw: i32 = crate::port::cells_at(model, p + 1);
@@ -100,4 +100,119 @@ pub fn nr_block(mut model: &mut crate::port::Cells, r#box: i32, block_field: i32
         }
     }
     return 0;
+}
+pub(crate) fn nr_scale(a: i32, b: i32, c: i32) -> i32 {
+    return vp_div((a as i64) * (b as i64), c as i64);
+}
+pub(crate) fn nr_max(a: i32, b: i32) -> i32 {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+pub(crate) fn nr_min(a: i32, b: i32) -> i32 {
+    if a < b {
+        return a;
+    }
+    return b;
+}
+pub fn nr_table(w: i32, h: i32, min_w: i32, max_w: i32, min_h: i32, max_h: i32, mut out: &mut crate::port::Cells) -> i32 {
+    if (w < 1) || (h < 1) {
+        return 0;
+    }
+    let mut lw: i32 = min_w;
+    let mut lh: i32 = min_h;
+    let mut hw: i32 = max_w;
+    let mut hh: i32 = max_h;
+    let mut rw: i32 = w;
+    let mut rh: i32 = h;
+    if lw < 0 {
+        lw = 0;
+    }
+    if lh < 0 {
+        lh = 0;
+    }
+    if (hw < 0) || (hw == sz_no_max()) {
+        hw = 1073741823;
+    }
+    if (hh < 0) || (hh == sz_no_max()) {
+        hh = 1073741823;
+    }
+    if hw < lw {
+        hw = lw;
+    }
+    if hh < lh {
+        hh = lh;
+    }
+    if (w <= hw) && ((w >= lw) && ((h <= hh) && (h >= lh))) {
+        return 0;
+    }
+    if (w > hw) && (h > hh) {
+        if ((hw as i64) * (h as i64)) <= ((hh as i64) * (w as i64)) {
+            rw = hw;
+            rh = nr_max(lh, nr_scale(hw, h, w));
+        } else {
+            rw = nr_max(lw, nr_scale(hh, w, h));
+            rh = hh;
+        }
+    } else if (w < lw) && (h < lh) {
+        if ((lw as i64) * (h as i64)) <= ((lh as i64) * (w as i64)) {
+            rw = nr_min(hw, nr_scale(lh, w, h));
+            rh = lh;
+        } else {
+            rw = lw;
+            rh = nr_min(hh, nr_scale(lw, h, w));
+        }
+    } else if (w < lw) && (h > hh) {
+        rw = lw;
+        rh = hh;
+    } else if (w > hw) && (h < lh) {
+        rw = hw;
+        rh = lh;
+    } else if w > hw {
+        rw = hw;
+        rh = nr_max(nr_scale(hw, h, w), lh);
+    } else if w < lw {
+        rw = lw;
+        rh = nr_min(nr_scale(lw, h, w), hh);
+    } else if h > hh {
+        rw = nr_max(nr_scale(hh, w, h), lw);
+        rh = hh;
+    } else {
+        rw = nr_min(nr_scale(lh, w, h), hw);
+        rh = lh;
+    }
+    crate::port::cells_push(out, rw);
+    crate::port::cells_push(out, rh);
+    return 1;
+}
+pub fn nr_fit(mut model: &mut crate::port::Cells, r#box: i32, content: i32, min_w: i32, max_w: i32, min_h: i32, max_h: i32, block_field: i32, inline_field: i32) -> i32 {
+    // A picture with both sizes `auto` and a natural width and height, sized by `nr-table`
+    // against its resolved inline and block clamps: both cells written and the record marked
+    // fitted (2), which `nr-inline` and `nr-block` leave alone. Answers its content inline size,
+    // `content` unchanged for every other box.
+    let p: i32 = nr_base(model, r#box);
+    if p < 0 {
+        return content;
+    }
+    let nw: i32 = crate::port::cells_at(model, p + 3);
+    let nh: i32 = crate::port::cells_at(model, p + 4);
+    let wa: i32 = crate::port::cells_at(model, p + 5);
+    let ha: i32 = crate::port::cells_at(model, p + 6);
+    let fit: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let row: i32 = r#box * td_model_stride();
+    if (wa != 1) || (ha == 0) {
+        return content;
+    }
+    if (nw < 1) || (nh < 1) {
+        return content;
+    }
+    if nr_table(nw, nh, min_w, max_w, min_h, max_h, fit) == 0 {
+        crate::port::cells_push(fit, nw);
+        crate::port::cells_push(fit, nh);
+    }
+    crate::port::cells_set(model, row + inline_field, crate::port::cells_at(fit, 0));
+    crate::port::cells_set(model, row + block_field, crate::port::cells_at(fit, 1));
+    crate::port::cells_set(model, p + 6, 2);
+    return crate::port::cells_at(fit, 0);
 }

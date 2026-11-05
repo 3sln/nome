@@ -30,7 +30,7 @@
                                un-forces-none un-replaced cn-resource
                                cn-interface cn-text rp-resource rp-nothing
                                rp-unsaid rp-text]]
-            [nome.paintfill :refer [pf-image-width pf-image-height pf-natural pf-vector pf-has-vector]]
+            [nome.paintfill :refer [pf-image-width pf-image-height pf-natural]]
             [nome.lu :refer [lu-from-px]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
             [nome.adjoin :refer [af-push af-set af-dir af-bfc aj-new-bfc]]
@@ -101,7 +101,7 @@
             [nome.svginline :refer [sl-root]]
             [nome.mathdata :refer [md-math]]
             [nome.background :refer [bg-fit]]
-            [nome.sizing :refer [sz-is-auto sz-auto sz-replaced sz-replaced-height]]
+            [nome.sizing :refer [sz-is-auto sz-auto sz-replaced sz-replaced-height sz-no-max]]
             [nome.wm :refer [wm-physical wm-ltr wm-rtl lg-inline-start
                              lg-inline-end lg-block-start lg-block-end
                              px-top px-right px-bottom px-left wm-used-dir
@@ -579,7 +579,15 @@
     (if (and (>= (bx-at boxes b (bf-inner)) (it-table-row)) (<= (bx-at boxes b (bf-inner)) (it-table-column-group)))
       (set ratio-ok 0))
     (comment "A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a")
-    (comment "percentage is layout's and is left to it.")
+    (comment "percentage is layout's and is left to it -- but a picture's percentage WIDTH")
+    (comment "contributes as `auto` to an intrinsic size (css-sizing-3 5.2.1), which for a")
+    (comment "picture is its natural width, so that is its size cell (D1222); its used width")
+    (comment "is still the percentage (`bm-used-inline` reads that first).")
+    (if (>= nwpx 0)
+      (if (== (ut-has-byte t rows el (us-width) 37) 1)
+        (if (== (ut-has-byte t rows el (us-height) 37) 0)
+          (set wv (sz-replaced (sz-auto) hv (pf-natural imgs el 0) (pf-natural imgs el 1)
+                               (pf-natural imgs el 2) (pf-natural imgs el 3) 1)))))
     (if (>= nwpx 0)
       (if (== (ut-has-byte t rows el (us-width) 37) 0)
         (if (== (ut-has-byte t rows el (us-height) 37) 0)
@@ -799,6 +807,15 @@
               (af-set facts frow (af-dir) (lo-dir wmd el))))))))
   (return 0))
 
+(defn ^I32 lo-picture-deferred [^Blob t ^Cells rows ^Cells lens ^I32 el]
+  (comment "1 when a picture's used size waits for layout (D1222): a percentage `width` or `height`,")
+  (comment "or any `min-width`, `max-width`, `min-height` or `max-height` other than the initial one.")
+  (if (or (== (ut-has-byte t rows el (us-width) 37) 1) (== (ut-has-byte t rows el (us-height) 37) 1)) (return 1))
+  (if (or (!= (ul-pct t rows lens el (ul-min-width)) (sz-auto)) (!= (ul-pct t rows lens el (ul-min-height)) (sz-auto))) (return 1))
+  (if (or (!= (ul-pct t rows lens el (ul-max-width)) (sz-auto)) (!= (ul-pct t rows lens el (ul-max-height)) (sz-auto))) (return 1))
+  (if (or (> (ul-min t rows lens el (ul-min-width)) 0) (> (ul-min t rows lens el (ul-min-height)) 0)) (return 1))
+  (if (or (!= (ul-max t rows lens el (ul-max-width)) (sz-no-max)) (!= (ul-max t rows lens el (ul-max-height)) (sz-no-max))) (return 1))
+  (return 0))
 (defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells nodes ^Cells source ^Blob t
                                   ^Cells rows ^Cells sizes ^Cells lens
                                   ^Cells imgs ^Cells wmd ^:mut ^Cells names
@@ -841,13 +858,15 @@
               (lo-facts-row boxes nodes source present t rows sizes lens imgs wmd names text
                             toks b el isroot root facts model)))
           (set b (+ b 1))))
-    (if (== (pf-has-vector imgs) 1)
-      (do
-        (set b 0)
-        (while (< b n)
+    (comment "A PICTURE WHOSE SIZE LAYOUT FINISHES (D1222): a percentage `width` or `height`, or any")
+    (comment "`min-`/`max-` clamp, needs its containing block, so its other axis follows from its ratio")
+    (comment "there (`nr-inline`, `nr-block`), not here -- CSS 2.1 10.3.2, 10.4, 10.6.2. Every picture,")
+    (comment "raster as well as vector: a raster `width: 100%` drew nothing before.")
+    (set b 0)
+    (while (< b n)
           (do (let [^I32 el (bx-at boxes b (bf-el))]
-                (if (== (pf-vector imgs el) 1)
-                  (if (or (== (ut-has-byte t rows el (us-width) 37) 1) (== (ut-has-byte t rows el (us-height) 37) 1))
+                (if (>= (pf-image-width imgs el) 0)
+                  (if (== (lo-picture-deferred t rows lens el) 1)
                     (let [^I32 mode (lo-mode wmd el)
                           ^I32 rw (pf-natural imgs el 2) ^I32 rh (pf-natural imgs el 3)
                           ^I32 nw (pf-natural imgs el 0) ^I32 nh (pf-natural imgs el 1)
@@ -859,7 +878,6 @@
                         (gm-inline-size wa ha mode) (gm-block-size wa ha mode)
                         (gm-inline-size 19200 9600 mode) (gm-block-size 19200 9600 mode)))))
               (set b (+ b 1)))))
-      ))
     (let [^:mut ^I32 attached 0]
       (set b 0)
       (while (< b n)

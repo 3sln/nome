@@ -36,7 +36,7 @@
             [nome.modelmeta :refer [mm-row-count mm-base-at mm-set-flag-at]]
             [nome.lang :refer [I32 Cells new-cells]]
             [nome.aspectratio :refer [ar-height ar-width ar-content-min ar-clamp ar-flags ar-block-base ar-flex-block-minimum]]
-            [nome.replacedsize :refer [nr-inline nr-block]]
+            [nome.replacedsize :refer [nr-inline nr-block nr-fit nr-base]]
             [nome.tablepage :refer [tp-fragments tp-rows]]
             [nome.tabledata :refer [td-model-stride td-slot td-at td-base
                                     td-head td-foot td-grid td-row td-col td-rs td-cs td-group
@@ -1194,16 +1194,25 @@
     (comment "`border-box` one. Left a percentage, `rd-shrink-inline-blocks`")
     (comment "took it for `auto` and shrank it, and `rd-ib-layout`, which lays")
     (comment "the box out as a root of its own width, took the percentage of")
-    (comment "THAT. Not a picture (`bm-set-picture`), whose size is its own,")
-    (comment "and only where `avail` is already the containing block's used")
+    (comment "THAT. Only where `avail` is already the containing block's used")
     (comment "width (`bl-content-final`); elsewhere it shrinks as before.")
+    (comment "A PICTURE WITH BOTH SIZES `auto` MEETS ITS CLAMPS BY CSS 2.1 10.4's TABLE (D1222,")
+    (comment "`nr-fit`), keeping its ratio: `max-width: 100%` scales a large picture down whole.")
+    (if (>= (bm-at model box (bm-grid-rowtab)) 0)
+      (let [^I32 fit-min-w (bm-at model box (bm-min-inline-size)) ^I32 fit-max-w (bm-max-of model box)
+            ^I32 fit-min-h (bm-at model box (bm-min-block)) ^I32 fit-max-h (bm-block-max-of model box)]
+        (set content (nr-fit model box content fit-min-w fit-max-w fit-min-h fit-max-h (bm-block-size) (bm-inline-size)))))
+    (comment "A PICTURE IS SETTLED LIKE ANY ATOMIC INLINE (D1222): its other axis now follows")
+    (comment "from its ratio (`nr-inline`), and one with a clamp writes its clamped width too,")
+    (comment "because the text pass reads the size cell and not this walk's answer.")
     (if (== settled 1)
       (if (and (== sized 1) (== (bx-at boxes box (bf-outer)) (ot-inline)))
-        (if (== (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 4) 0)
-          (if (== (sz-is-auto avail) 0)
-            (if (== (sz-is-auto (bm-at model box (bm-inline-pct))) 0)
-              (do (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) content)
-                  (cells-set model (+ (* box (bm-stride)) (bm-inline-pct)) (sz-auto))))))))
+        (if (== (sz-is-auto avail) 0)
+          (if (or (== (sz-is-auto (bm-at model box (bm-inline-pct))) 0)
+                  (and (== (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 4) 4)
+                       (>= (nr-base model box) 0)))
+            (do (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) content)
+                (cells-set model (+ (* box (bm-stride)) (bm-inline-pct)) (sz-auto)))))))
     (if (>= (bm-at model box (bm-grid-rowtab)) 0) (nr-inline model box content (bm-block-size)))
     (ar-height model box content)
     (if (== (bit-and (ar-flags model box) 1) 1)

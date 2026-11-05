@@ -1,0 +1,13 @@
+{
+ "decision": "D1222",
+ "listing": "2a688e7 (D1204, 1090 inputs)",
+ "before": "HEAD 3c9c560f go driver (with D1221's svgpaint change only in the after arm)",
+ "after": "working tree go driver (D1221 + D1222)",
+ "inputs": 1090,
+ "changed": ["test/driver/render/doc.html"],
+ "errors": [],
+ "explanations": {
+  "test/driver/render/doc.html": "line 223's <img style=\"width: 50%\"> (alt 'a percentage width is layout's', a 4:3 JPEG) drew nothing; it now draws 216x162pt (50% of the 576px content box, height from its ratio) and the 64px picture on the same line moves down 126pt to the taller line's baseline. 11 pages before and after."
+ },
+ "four_host_after": "remote driver and identity gates green on the after tree (run 41960068633)"
+}

@@ -47,7 +47,7 @@ func NrInline(model *port.Cells, box int32, content int32, blockField int32) int
 	if p < 0 {
 		return 0
 	}
-	if port.CellsAt(model, p+6) == 0 {
+	if port.CellsAt(model, p+6) != 1 {
 		return 0
 	}
 	var rw int32 = port.CellsAt(model, p+1)
@@ -108,4 +108,124 @@ func NrBlock(model *port.Cells, box int32, blockField int32, inlineField int32) 
 		}
 	}
 	return 0
+}
+
+func nrScale(a int32, b int32, c int32) int32 {
+	return vectorpath.VpDiv(int64(a)*int64(b), int64(c))
+}
+
+func nrMax(a int32, b int32) int32 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func nrMin(a int32, b int32) int32 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func NrTable(w int32, h int32, minW int32, maxW int32, minH int32, maxH int32, out *port.Cells) int32 {
+	if (w < 1) || (h < 1) {
+		return 0
+	}
+	var lw int32 = minW
+	var lh int32 = minH
+	var hw int32 = maxW
+	var hh int32 = maxH
+	var rw int32 = w
+	var rh int32 = h
+	if lw < 0 {
+		lw = 0
+	}
+	if lh < 0 {
+		lh = 0
+	}
+	if (hw < 0) || (hw == sizing.SzNoMax()) {
+		hw = 1073741823
+	}
+	if (hh < 0) || (hh == sizing.SzNoMax()) {
+		hh = 1073741823
+	}
+	if hw < lw {
+		hw = lw
+	}
+	if hh < lh {
+		hh = lh
+	}
+	if (w <= hw) && ((w >= lw) && ((h <= hh) && (h >= lh))) {
+		return 0
+	}
+	if (w > hw) && (h > hh) {
+		if (int64(hw) * int64(h)) <= (int64(hh) * int64(w)) {
+			rw = hw
+			rh = nrMax(lh, nrScale(hw, h, w))
+		} else {
+			rw = nrMax(lw, nrScale(hh, w, h))
+			rh = hh
+		}
+	} else if (w < lw) && (h < lh) {
+		if (int64(lw) * int64(h)) <= (int64(lh) * int64(w)) {
+			rw = nrMin(hw, nrScale(lh, w, h))
+			rh = lh
+		} else {
+			rw = lw
+			rh = nrMin(hh, nrScale(lw, h, w))
+		}
+	} else if (w < lw) && (h > hh) {
+		rw = lw
+		rh = hh
+	} else if (w > hw) && (h < lh) {
+		rw = hw
+		rh = lh
+	} else if w > hw {
+		rw = hw
+		rh = nrMax(nrScale(hw, h, w), lh)
+	} else if w < lw {
+		rw = lw
+		rh = nrMin(nrScale(lw, h, w), hh)
+	} else if h > hh {
+		rw = nrMax(nrScale(hh, w, h), lw)
+		rh = hh
+	} else {
+		rw = nrMin(nrScale(lh, w, h), hw)
+		rh = lh
+	}
+	port.CellsPush(out, rw)
+	port.CellsPush(out, rh)
+	return 1
+}
+
+func NrFit(model *port.Cells, box int32, content int32, minW int32, maxW int32, minH int32, maxH int32, blockField int32, inlineField int32) int32 {
+	// A picture with both sizes `auto` and a natural width and height, sized by `nr-table`
+	// against its resolved inline and block clamps: both cells written and the record marked
+	// fitted (2), which `nr-inline` and `nr-block` leave alone. Answers its content inline size,
+	// `content` unchanged for every other box.
+	var p int32 = NrBase(model, box)
+	if p < 0 {
+		return content
+	}
+	var nw int32 = port.CellsAt(model, p+3)
+	var nh int32 = port.CellsAt(model, p+4)
+	var wa int32 = port.CellsAt(model, p+5)
+	var ha int32 = port.CellsAt(model, p+6)
+	var fit *port.Cells = port.NewCells()
+	var row int32 = box * tabledata.TdModelStride()
+	if (wa != 1) || (ha == 0) {
+		return content
+	}
+	if (nw < 1) || (nh < 1) {
+		return content
+	}
+	if NrTable(nw, nh, minW, maxW, minH, maxH, fit) == 0 {
+		port.CellsPush(fit, nw)
+		port.CellsPush(fit, nh)
+	}
+	port.CellsSet(model, row+inlineField, port.CellsAt(fit, 0))
+	port.CellsSet(model, row+blockField, port.CellsAt(fit, 1))
+	port.CellsSet(model, p+6, 2)
+	return port.CellsAt(fit, 0)
 }
