@@ -326,3 +326,59 @@ func TestSvgExternalInstancesInheritResolvedDashes(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(dash, 1), 2048, "two source units")
 	port.AssertEq(t, port.CellsAt(dash, 2), 3072, "three source units")
 }
+
+func stPushText(b []byte, out *port.Bytes) int32 {
+	var i int32 = 0
+	for i < port.BlobLen(b) {
+		port.BytesPush(out, port.BlobU8(b, i))
+		i += 1
+	}
+	return 0
+}
+
+func stFanOut(fill int32, out *port.Bytes) int32 {
+	// `fill` empty groups, then a = 10 b, b = 10 c, c = 10 rects: 1110 same-source instances
+	var i int32 = 0
+	stPushText(port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><defs>"), out)
+	for i < fill {
+		stPushText(port.TextBlob("<g/>"), out)
+		i += 1
+	}
+	stPushText(port.TextBlob("<g id='a'>"), out)
+	i = 0
+	for i < 10 {
+		stPushText(port.TextBlob("<use href='#b'/>"), out)
+		i += 1
+	}
+	stPushText(port.TextBlob("</g><g id='b'>"), out)
+	i = 0
+	for i < 10 {
+		stPushText(port.TextBlob("<use href='#c'/>"), out)
+		i += 1
+	}
+	stPushText(port.TextBlob("</g><g id='c'>"), out)
+	i = 0
+	for i < 10 {
+		stPushText(port.TextBlob("<use href='#e'/>"), out)
+		i += 1
+	}
+	stPushText(port.TextBlob("</g><rect id='e' width='10' height='10'/></defs><use href='#a'/></svg>"), out)
+	return 0
+}
+
+func TestSvgSameSourceInstancesShareTheirSourceButChargeItsSize(t *testing.T) {
+	// D1221: a same-source <use> referent is the scope already unpacked and is not copied, but each
+	// instance is still charged its source's size, so where the budget falls is unchanged: 1110 instances
+	// charged size + style variant + 256 Ki overhead fit with 950 filler groups and not with 1000 (each filler group adds 362 source cells and more style variant)
+	var small *port.Bytes = port.NewBytes()
+	var large *port.Bytes = port.NewBytes()
+	var tape *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var refused *port.Cells = port.NewCells()
+	stFanOut(950, small)
+	stFanOut(1000, large)
+	port.AssertEq(t, stDraw(port.BytesBlob(small), 6400, 6400, tape), 1, "the fan-out fits the budget")
+	stColours(tape, colours)
+	port.AssertEq(t, port.CellsLen(colours), 1000, "every shared instance draws its rect")
+	port.AssertEq(t, stDraw(port.BytesBlob(large), 6400, 6400, refused), 0, "fifty more groups charged per instance do not fit")
+}

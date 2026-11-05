@@ -310,4 +310,58 @@ public static class Svginstancetest {
         nome.Port.AssertEq(nome.Port.CellsAt(dash, 1), 2048, "two source units");
         nome.Port.AssertEq(nome.Port.CellsAt(dash, 2), 3072, "three source units");
     }
+    internal static int StPushText(byte[] b, nome.Port.Bytes @out) {
+        int i = 0;
+        while (i < nome.Port.BlobLen(b)) {
+            nome.Port.BytesPush(@out, nome.Port.BlobU8(b, i));
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int StFanOut(int fill, nome.Port.Bytes @out) {
+        // `fill` empty groups, then a = 10 b, b = 10 c, c = 10 rects: 1110 same-source instances
+        int i = 0;
+        StPushText(nome.Port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><defs>"), @out);
+        while (i < fill) {
+            StPushText(nome.Port.TextBlob("<g/>"), @out);
+            i += 1;
+        }
+        StPushText(nome.Port.TextBlob("<g id='a'>"), @out);
+        i = 0;
+        while (i < 10) {
+            StPushText(nome.Port.TextBlob("<use href='#b'/>"), @out);
+            i += 1;
+        }
+        StPushText(nome.Port.TextBlob("</g><g id='b'>"), @out);
+        i = 0;
+        while (i < 10) {
+            StPushText(nome.Port.TextBlob("<use href='#c'/>"), @out);
+            i += 1;
+        }
+        StPushText(nome.Port.TextBlob("</g><g id='c'>"), @out);
+        i = 0;
+        while (i < 10) {
+            StPushText(nome.Port.TextBlob("<use href='#e'/>"), @out);
+            i += 1;
+        }
+        StPushText(nome.Port.TextBlob("</g><rect id='e' width='10' height='10'/></defs><use href='#a'/></svg>"), @out);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestSvgSameSourceInstancesShareTheirSourceButChargeItsSize() {
+        // D1221: a same-source <use> referent is the scope already unpacked and is not copied, but each
+        // instance is still charged its source's size, so where the budget falls is unchanged: 1110 instances
+        // charged size + style variant + 256 Ki overhead fit with 950 filler groups and not with 1000 (each filler group adds 362 source cells and more style variant)
+        nome.Port.Bytes small = nome.Port.NewBytes();
+        nome.Port.Bytes large = nome.Port.NewBytes();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells refused = nome.Port.NewCells();
+        StFanOut(950, small);
+        StFanOut(1000, large);
+        nome.Port.AssertEq(StDraw(nome.Port.BytesBlob(small), 6400, 6400, tape), 1, "the fan-out fits the budget");
+        StColours(tape, colours);
+        nome.Port.AssertEq(nome.Port.CellsLen(colours), 1000, "every shared instance draws its rect");
+        nome.Port.AssertEq(StDraw(nome.Port.BytesBlob(large), 6400, 6400, refused), 0, "fifty more groups charged per instance do not fit");
+    }
 }

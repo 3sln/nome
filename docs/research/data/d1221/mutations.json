@@ -1,0 +1,42 @@
+{
+ "decision": "D1221",
+ "gate": "remote GitHub Linux, one snapshot per mutant (tree at HEAD + this change + the mutant)",
+ "mutants": [
+  {
+   "name": "d1221-shared-charge-zero",
+   "file": "kin/svgpaint.kin",
+   "change": "(let [^I32 size (sa-source-size asset)] -> (let [^I32 size 0]",
+   "run": 41961744281,
+   "gate": "unit",
+   "result": "RED",
+   "detail": "unit: test-svg-same-source-instances-share-their-source-but-charge-its-size"
+  },
+  {
+   "name": "d1221-charge-whole-asset",
+   "file": "kin/svgpaint.kin",
+   "change": "(let [^I32 size (sa-source-size asset)] -> (let [^I32 size (cells-len asset)]",
+   "run": 41961776788,
+   "gate": "unit",
+   "result": "RED",
+   "detail": "unit: test-svg-same-source-instances-share-their-source-but-charge-its-size (go, rust, csharp)"
+  },
+  {
+   "name": "d1221-share-every-source",
+   "file": "kin/svgpaint.kin",
+   "change": "(if (== target-source source)\n        (let [^I32 size -> (if (>= target-source 0)\n        (let [^I32 size",
+   "run": 41961810825,
+   "gate": "unit",
+   "result": "RED",
+   "detail": "unit: test-svg-external-instances-inherit-resolved-dashes"
+  },
+  {
+   "name": "d1221-use-width-default-zero",
+   "file": "kin/svgpaint.kin",
+   "change": "^I32 uw (sv-attr-length nodes attrs text el (sn-width) vw -1) -> ^I32 uw (sv-attr-length nodes attrs text el (sn-width) vw 0)",
+   "run": 41961844307,
+   "gate": "unit",
+   "result": "RED",
+   "detail": "unit: test-svg-use-viewport-overrides-and-source-defaults"
+  }
+ ]
+}

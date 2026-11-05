@@ -10,7 +10,7 @@
             [nome.resolveplan :refer [rp-image-head rp-image-unhead]]
             [nome.displaylist :refer [dl-op dl-next dl-arg dl-instance dl-curve dl-stroke dl-transform
                                       dl-instance-width dl-instance-height dl-instance-bound dl-instance-commands-at dl-instance-commands-len]]
-            [kin.lang :refer [defn declarefn return let set while if do + - * quot < > <= >= == != and or]]))
+            [kin.lang :refer [defn declarefn return let set while if do comment + - * quot < > <= >= == != and or]]))
 (defn ^I32 st-same [^Cells a ^Cells b]
   (if (!= (cells-len a) (cells-len b)) (return 0))
   (let [^:mut ^I32 i 0] (while (< i (cells-len a)) (do (if (!= (cells-at a i) (cells-at b i)) (return 0)) (set i (+ i 1))))) (return 1))
@@ -179,3 +179,24 @@
     (assert-eq (cells-at dash 0) 1024 "one source unit")
     (assert-eq (cells-at dash 1) 2048 "two source units")
     (assert-eq (cells-at dash 2) 3072 "three source units")))
+(defn ^I32 st-push-text [^Blob b ^:mut ^Bytes out]
+  (let [^:mut ^I32 i 0] (while (< i (blob-len b)) (do (bytes-push out (blob-u8 b i)) (set i (+ i 1))))) (return 0))
+(defn ^I32 st-fan-out [^I32 fill ^:mut ^Bytes out]
+  (comment "`fill` empty groups, then a = 10 b, b = 10 c, c = 10 rects: 1110 same-source instances")
+  (let [^:mut ^I32 i 0]
+    (st-push-text (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs>") out)
+    (while (< i fill) (do (st-push-text (text-blob "<g/>") out) (set i (+ i 1))))
+    (st-push-text (text-blob "<g id='a'>") out) (set i 0) (while (< i 10) (do (st-push-text (text-blob "<use href='#b'/>") out) (set i (+ i 1))))
+    (st-push-text (text-blob "</g><g id='b'>") out) (set i 0) (while (< i 10) (do (st-push-text (text-blob "<use href='#c'/>") out) (set i (+ i 1))))
+    (st-push-text (text-blob "</g><g id='c'>") out) (set i 0) (while (< i 10) (do (st-push-text (text-blob "<use href='#e'/>") out) (set i (+ i 1))))
+    (st-push-text (text-blob "</g><rect id='e' width='10' height='10'/></defs><use href='#a'/></svg>") out)) (return 0))
+(deftest test-svg-same-source-instances-share-their-source-but-charge-its-size
+  (comment "D1221: a same-source <use> referent is the scope already unpacked and is not copied, but each")
+  (comment "instance is still charged its source's size, so where the budget falls is unchanged: 1110 instances")
+  (comment "charged size + style variant + 256 Ki overhead fit with 950 filler groups and not with 1000 (each filler group adds 362 source cells and more style variant)")
+  (let [^Bytes small (new-bytes) ^Bytes large (new-bytes) ^Cells tape (new-cells) ^Cells colours (new-cells) ^Cells refused (new-cells)]
+    (st-fan-out 950 small) (st-fan-out 1000 large)
+    (assert-eq (st-draw (bytes-blob small) 6400 6400 tape) 1 "the fan-out fits the budget")
+    (st-colours tape colours)
+    (assert-eq (cells-len colours) 1000 "every shared instance draws its rect")
+    (assert-eq (st-draw (bytes-blob large) 6400 6400 refused) 0 "fifty more groups charged per instance do not fit")))

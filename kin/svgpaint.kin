@@ -112,24 +112,16 @@
     (while (>= child 0)
       (do (if (== (sg-walk faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values child vw vh parent matrix (+ depth 1) tape) 0) (return 0))
           (set child (node-at nodes child (nf-next)))))) (return 1))
-(defn ^I32 sg-use [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells styles ^Cells values
-                    ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^Cells computed ^Cells total ^I32 depth ^:mut ^Cells tape]
-  (let [^I32 edge (sf-edge edges source el)]
-    (if (< edge 0) (return 1))
-    (let [^I32 target-source (cells-at edges (+ edge 2)) ^I32 target (cells-at edges (+ edge 3))
-          ^Cells referenced (new-cells) ^Cells rn (new-cells) ^Cells ra (new-cells) ^Cells rt (new-cells)
-          ^Cells rs (new-cells) ^Cells rv (new-cells) ^:mut ^I32 i 0]
-      (if (< target 0) (return 1))
-      (while (< (+ i 1) (cells-len active))
-        (do (if (and (== (cells-at active i) target-source) (== (cells-at active (+ i 1)) target)) (return 1)) (set i (+ i 2))))
-      (lk-check (lk-tree-depth) (i64 (+ (quot (sg-chain-cells active) 2) 1)))
-      (if (== target-source source) (let [^I32 source-size (sa-source-size asset)] (sa-copy asset 0 source-size referenced))
-        (if (== (sf-source catalog target-source referenced) 0) (return 1)))
-      (if (< (sa-unpack referenced rn ra rt (new-cells) (new-cells)) 0) (return 1))
+(defn ^I32 sg-use-target [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active
+                    ^I32 x ^I32 y ^I32 uw ^I32 uh ^I32 vw ^I32 vh ^Cells computed ^Cells total ^I32 depth ^:mut ^Cells tape
+                    ^I32 target-source ^I32 target ^Cells referenced ^I32 size ^Cells rn ^Cells ra ^Cells rt]
+  (comment "draws a `<use>` at `x` `y` (its `width` `height` `uw` `uh`, negative when absent) as `target` in")
+  (comment "the packed source `referenced` (`size` cells, unpacked as `rn` `ra` `rt`), charging `size` as before.")
+  (comment "It takes nothing else of the using scope, which may be the very source it draws (`sg-use`).")
+    (let [^Cells rs (new-cells) ^Cells rv (new-cells)]
       (if (or (>= target (node-count rn)) (== (sf-variant variants target-source target rs rv) 0)) (return 1))
-      (if (== (sg-charge active (+ (cells-len referenced) (+ (cells-len rs) (cells-len rv)))) 0) (return 0))
-      (let [^I32 x (ss-length styles values nodes attrs text el (sn-x) vw 0) ^I32 y (ss-length styles values nodes attrs text el (sn-y) vh 0)
-            ^Cells translation (new-cells) ^Cells moved (new-cells) ^I32 mark (cells-len active)]
+      (if (== (sg-charge active (+ size (+ (cells-len rs) (cells-len rv)))) 0) (return 0))
+      (let [^Cells translation (new-cells) ^Cells moved (new-cells) ^I32 mark (cells-len active)]
         (sv-matrix translation 65536 0 0 65536 x y)
         (if (== (vp-compose total translation moved) 0) (return 0))
         (cells-push active target-source) (cells-push active target)
@@ -139,8 +131,8 @@
                 ^:mut ^I32 dh (sv-attr-length rn ra rt target (sn-height) vh vh)
                 ^:mut ^I32 w 0 ^:mut ^I32 h 0]
             (if (< dw 0) (set dw vw)) (if (< dh 0) (set dh vh))
-            (set w (sv-attr-length nodes attrs text el (sn-width) vw dw))
-            (set h (sv-attr-length nodes attrs text el (sn-height) vh dh))
+            (set w uw)
+            (set h uh)
             (if (< w 0) (set w dw)) (if (< h 0) (set h dh))
             (if (and (> w 0) (> h 0))
               (let [^I32 wl (vp-div (i64 w) (i64 16)) ^I32 hl (vp-div (i64 h) (i64 16))
@@ -173,7 +165,30 @@
                       (if (== (sb-paint-bounds child wl hl bounds) 0) (return 0))
                       (dl-put-instance tape wl hl bounds child))))))
           (if (== (sg-walk faces fontdata uni wc pd referenced catalog edges variants active target-source rn ra rt rs rv target vw vh computed moved (+ depth 1) tape) 0) (return 0)))
-        (dl-put-untransform tape) (cells-drop active mark)))) (return 1))
+        (dl-put-untransform tape) (cells-drop active mark))) (return 1))
+(defn ^I32 sg-use [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells styles ^Cells values
+                    ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^Cells computed ^Cells total ^I32 depth ^:mut ^Cells tape]
+  (let [^I32 edge (sf-edge edges source el)]
+    (if (< edge 0) (return 1))
+    (let [^I32 target-source (cells-at edges (+ edge 2)) ^I32 target (cells-at edges (+ edge 3))
+          ^Cells referenced (new-cells) ^Cells rn (new-cells) ^Cells ra (new-cells) ^Cells rt (new-cells) ^:mut ^I32 i 0
+          ^I32 x (ss-length styles values nodes attrs text el (sn-x) vw 0) ^I32 y (ss-length styles values nodes attrs text el (sn-y) vh 0)
+          ^I32 uw (sv-attr-length nodes attrs text el (sn-width) vw -1) ^I32 uh (sv-attr-length nodes attrs text el (sn-height) vh -1)]
+      (if (< target 0) (return 1))
+      (while (< (+ i 1) (cells-len active))
+        (do (if (and (== (cells-at active i) target-source) (== (cells-at active (+ i 1)) target)) (return 1)) (set i (+ i 2))))
+      (lk-check (lk-tree-depth) (i64 (+ (quot (sg-chain-cells active) 2) 1)))
+      (comment "a same-source referent is the scope already unpacked: share it rather than copy and unpack it")
+      (comment "per instance (D1221; D1202's follow-up). Its charge is unchanged: its source size.")
+      (if (== target-source source)
+        (let [^I32 size (sa-source-size asset)]
+          (return (sg-use-target faces fontdata uni wc pd catalog edges variants active x y uw uh vw vh computed total depth tape
+                                 target-source target asset size nodes attrs text))))
+      (if (== (sf-source catalog target-source referenced) 0) (return 1))
+      (if (< (sa-unpack referenced rn ra rt (new-cells) (new-cells)) 0) (return 1))
+      (let [^I32 copied (cells-len referenced)]
+        (return (sg-use-target faces fontdata uni wc pd catalog edges variants active x y uw uh vw vh computed total depth tape
+                               target-source target referenced copied rn ra rt))))))
 
 (defn ^I32 sg-image [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
                        ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh

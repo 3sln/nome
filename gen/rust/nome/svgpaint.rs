@@ -143,47 +143,18 @@ pub(crate) fn sg_children(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mu
     }
     return 1;
 }
-pub(crate) fn sg_use(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, computed: &mut crate::port::Cells, total: &mut crate::port::Cells, depth: i32, mut tape: &mut crate::port::Cells) -> i32 {
-    let edge: i32 = sf_edge(edges, source, el);
-    if edge < 0 {
-        return 1;
-    }
-    let target_source: i32 = crate::port::cells_at(edges, edge + 2);
-    let target: i32 = crate::port::cells_at(edges, edge + 3);
-    let referenced: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let rn: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let ra: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let rt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+pub(crate) fn sg_use_target(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, x: i32, y: i32, uw: i32, uh: i32, vw: i32, vh: i32, computed: &mut crate::port::Cells, total: &mut crate::port::Cells, depth: i32, mut tape: &mut crate::port::Cells, target_source: i32, target: i32, referenced: &mut crate::port::Cells, size: i32, rn: &mut crate::port::Cells, ra: &mut crate::port::Cells, rt: &mut crate::port::Cells) -> i32 {
+    // draws a `<use>` at `x` `y` (its `width` `height` `uw` `uh`, negative when absent) as `target` in
+    // the packed source `referenced` (`size` cells, unpacked as `rn` `ra` `rt`), charging `size` as before.
+    // It takes nothing else of the using scope, which may be the very source it draws (`sg-use`).
     let rs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rv: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut i: i32 = 0;
-    if target < 0 {
-        return 1;
-    }
-    while (i + 1) < crate::port::cells_len(active) {
-        if (crate::port::cells_at(active, i) == target_source) && (crate::port::cells_at(active, i + 1) == target) {
-            return 1;
-        }
-        i += 2;
-    }
-    lk_check(lk_tree_depth(), ((sg_chain_cells(active) / 2) + 1) as i64);
-    if target_source == source {
-        let source_size: i32 = sa_source_size(asset);
-        sa_copy(asset, 0, source_size, referenced);
-    } else if sf_source(catalog, target_source, referenced) == 0 {
-        return 1;
-    }
-    if sa_unpack(referenced, rn, ra, rt, &mut crate::port::Cells::new(), &mut crate::port::Cells::new()) < 0 {
-        return 1;
-    }
     if (target >= node_count(rn)) || (sf_variant(variants, target_source, target, rs, rv) == 0) {
         return 1;
     }
-    if sg_charge(active, crate::port::cells_len(referenced) + (crate::port::cells_len(rs) + crate::port::cells_len(rv))) == 0 {
+    if sg_charge(active, size + (crate::port::cells_len(rs) + crate::port::cells_len(rv))) == 0 {
         return 0;
     }
-    let x: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_x(), vw, 0);
-    let y: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_y(), vh, 0);
     let translation: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let moved: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mark: i32 = crate::port::cells_len(active);
@@ -205,8 +176,8 @@ pub(crate) fn sg_use(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni
         if dh < 0 {
             dh = vh;
         }
-        w = sv_attr_length(nodes, attrs, text, el, sn_width(), vw, dw);
-        h = sv_attr_length(nodes, attrs, text, el, sn_height(), vh, dh);
+        w = uw;
+        h = uh;
         if w < 0 {
             w = dw;
         }
@@ -287,6 +258,47 @@ pub(crate) fn sg_use(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni
     dl_put_untransform(tape);
     crate::port::cells_drop(active, mark);
     return 1;
+}
+pub(crate) fn sg_use(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, computed: &mut crate::port::Cells, total: &mut crate::port::Cells, depth: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    let edge: i32 = sf_edge(edges, source, el);
+    if edge < 0 {
+        return 1;
+    }
+    let target_source: i32 = crate::port::cells_at(edges, edge + 2);
+    let target: i32 = crate::port::cells_at(edges, edge + 3);
+    let referenced: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ra: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let x: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_x(), vw, 0);
+    let y: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_y(), vh, 0);
+    let uw: i32 = sv_attr_length(nodes, attrs, text, el, sn_width(), vw, -1);
+    let uh: i32 = sv_attr_length(nodes, attrs, text, el, sn_height(), vh, -1);
+    if target < 0 {
+        return 1;
+    }
+    while (i + 1) < crate::port::cells_len(active) {
+        if (crate::port::cells_at(active, i) == target_source) && (crate::port::cells_at(active, i + 1) == target) {
+            return 1;
+        }
+        i += 2;
+    }
+    lk_check(lk_tree_depth(), ((sg_chain_cells(active) / 2) + 1) as i64);
+    // a same-source referent is the scope already unpacked: share it rather than copy and unpack it
+    // per instance (D1221; D1202's follow-up). Its charge is unchanged: its source size.
+    if target_source == source {
+        let size: i32 = sa_source_size(asset);
+        return sg_use_target(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, x, y, uw, uh, vw, vh, computed, total, depth, tape, target_source, target, asset, size, nodes, attrs, text);
+    }
+    if sf_source(catalog, target_source, referenced) == 0 {
+        return 1;
+    }
+    if sa_unpack(referenced, rn, ra, rt, &mut crate::port::Cells::new(), &mut crate::port::Cells::new()) < 0 {
+        return 1;
+    }
+    let copied: i32 = crate::port::cells_len(referenced);
+    return sg_use_target(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, x, y, uw, uh, vw, vh, computed, total, depth, tape, target_source, target, referenced, copied, rn, ra, rt);
 }
 pub(crate) fn sg_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, total: &mut crate::port::Cells, depth: i32, mut tape: &mut crate::port::Cells) -> i32 {
     let edge: i32 = sf_edge(edges, source, el);

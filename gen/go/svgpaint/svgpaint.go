@@ -158,47 +158,18 @@ func sgChildren(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	return 1
 }
 
-func sgUse(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, computed *port.Cells, total *port.Cells, depth int32, tape *port.Cells) int32 {
-	var edge int32 = svgref.SfEdge(edges, source, el)
-	if edge < 0 {
-		return 1
-	}
-	var targetSource int32 = port.CellsAt(edges, edge+2)
-	var target int32 = port.CellsAt(edges, edge+3)
-	var referenced *port.Cells = port.NewCells()
-	var rn *port.Cells = port.NewCells()
-	var ra *port.Cells = port.NewCells()
-	var rt *port.Cells = port.NewCells()
+func sgUseTarget(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, x int32, y int32, uw int32, uh int32, vw int32, vh int32, computed *port.Cells, total *port.Cells, depth int32, tape *port.Cells, targetSource int32, target int32, referenced *port.Cells, size int32, rn *port.Cells, ra *port.Cells, rt *port.Cells) int32 {
+	// draws a `<use>` at `x` `y` (its `width` `height` `uw` `uh`, negative when absent) as `target` in
+	// the packed source `referenced` (`size` cells, unpacked as `rn` `ra` `rt`), charging `size` as before.
+	// It takes nothing else of the using scope, which may be the very source it draws (`sg-use`).
 	var rs *port.Cells = port.NewCells()
 	var rv *port.Cells = port.NewCells()
-	var i int32 = 0
-	if target < 0 {
-		return 1
-	}
-	for (i + 1) < port.CellsLen(active) {
-		if (port.CellsAt(active, i) == targetSource) && (port.CellsAt(active, i+1) == target) {
-			return 1
-		}
-		i += 2
-	}
-	limits.LkCheck(limits.LkTreeDepth(), int64((sgChainCells(active)/2)+1))
-	if targetSource == source {
-		var sourceSize int32 = svgasset.SaSourceSize(asset)
-		svgasset.SaCopy(asset, 0, sourceSize, referenced)
-	} else if svgref.SfSource(catalog, targetSource, referenced) == 0 {
-		return 1
-	}
-	if svgasset.SaUnpack(referenced, rn, ra, rt, port.NewCells(), port.NewCells()) < 0 {
-		return 1
-	}
 	if (target >= dom.NodeCount(rn)) || (svgref.SfVariant(variants, targetSource, target, rs, rv) == 0) {
 		return 1
 	}
-	if SgCharge(active, port.CellsLen(referenced)+(port.CellsLen(rs)+port.CellsLen(rv))) == 0 {
+	if SgCharge(active, size+(port.CellsLen(rs)+port.CellsLen(rv))) == 0 {
 		return 0
 	}
-	var x int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnX(), vw, 0)
-	var y int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnY(), vh, 0)
 	var translation *port.Cells = port.NewCells()
 	var moved *port.Cells = port.NewCells()
 	var mark int32 = port.CellsLen(active)
@@ -220,8 +191,8 @@ func sgUse(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells
 		if dh < 0 {
 			dh = vh
 		}
-		w = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnWidth(), vw, dw)
-		h = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnHeight(), vh, dh)
+		w = uw
+		h = uh
 		if w < 0 {
 			w = dw
 		}
@@ -302,6 +273,48 @@ func sgUse(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells
 	displaylist.DlPutUntransform(tape)
 	port.CellsDrop(active, mark)
 	return 1
+}
+
+func sgUse(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, computed *port.Cells, total *port.Cells, depth int32, tape *port.Cells) int32 {
+	var edge int32 = svgref.SfEdge(edges, source, el)
+	if edge < 0 {
+		return 1
+	}
+	var targetSource int32 = port.CellsAt(edges, edge+2)
+	var target int32 = port.CellsAt(edges, edge+3)
+	var referenced *port.Cells = port.NewCells()
+	var rn *port.Cells = port.NewCells()
+	var ra *port.Cells = port.NewCells()
+	var rt *port.Cells = port.NewCells()
+	var i int32 = 0
+	var x int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnX(), vw, 0)
+	var y int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnY(), vh, 0)
+	var uw int32 = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnWidth(), vw, -1)
+	var uh int32 = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnHeight(), vh, -1)
+	if target < 0 {
+		return 1
+	}
+	for (i + 1) < port.CellsLen(active) {
+		if (port.CellsAt(active, i) == targetSource) && (port.CellsAt(active, i+1) == target) {
+			return 1
+		}
+		i += 2
+	}
+	limits.LkCheck(limits.LkTreeDepth(), int64((sgChainCells(active)/2)+1))
+	// a same-source referent is the scope already unpacked: share it rather than copy and unpack it
+	// per instance (D1221; D1202's follow-up). Its charge is unchanged: its source size.
+	if targetSource == source {
+		var size int32 = svgasset.SaSourceSize(asset)
+		return sgUseTarget(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, x, y, uw, uh, vw, vh, computed, total, depth, tape, targetSource, target, asset, size, nodes, attrs, text)
+	}
+	if svgref.SfSource(catalog, targetSource, referenced) == 0 {
+		return 1
+	}
+	if svgasset.SaUnpack(referenced, rn, ra, rt, port.NewCells(), port.NewCells()) < 0 {
+		return 1
+	}
+	var copied int32 = port.CellsLen(referenced)
+	return sgUseTarget(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, x, y, uw, uh, vw, vh, computed, total, depth, tape, targetSource, target, referenced, copied, rn, ra, rt)
 }
 
 func sgImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, total *port.Cells, depth int32, tape *port.Cells) int32 {

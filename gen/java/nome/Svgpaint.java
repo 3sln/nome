@@ -122,47 +122,18 @@ public final class Svgpaint {
         }
         return 1;
     }
-    public static int sgUse(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int vw, int vh, nome.Port.Cells computed, nome.Port.Cells total, int depth, nome.Port.Cells tape) {
-        int edge = Svgref.sfEdge(edges, source, el);
-        if (edge < 0) {
-            return 1;
-        }
-        int targetSource = nome.Port.cellsAt(edges, edge + 2);
-        int target = nome.Port.cellsAt(edges, edge + 3);
-        nome.Port.Cells referenced = nome.Port.newCells();
-        nome.Port.Cells rn = nome.Port.newCells();
-        nome.Port.Cells ra = nome.Port.newCells();
-        nome.Port.Cells rt = nome.Port.newCells();
+    public static int sgUseTarget(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int x, int y, int uw, int uh, int vw, int vh, nome.Port.Cells computed, nome.Port.Cells total, int depth, nome.Port.Cells tape, int targetSource, int target, nome.Port.Cells referenced, int size, nome.Port.Cells rn, nome.Port.Cells ra, nome.Port.Cells rt) {
+        // draws a `<use>` at `x` `y` (its `width` `height` `uw` `uh`, negative when absent) as `target` in
+        // the packed source `referenced` (`size` cells, unpacked as `rn` `ra` `rt`), charging `size` as before.
+        // It takes nothing else of the using scope, which may be the very source it draws (`sg-use`).
         nome.Port.Cells rs = nome.Port.newCells();
         nome.Port.Cells rv = nome.Port.newCells();
-        int i = 0;
-        if (target < 0) {
-            return 1;
-        }
-        while ((i + 1) < nome.Port.cellsLen(active)) {
-            if ((nome.Port.cellsAt(active, i) == targetSource) && (nome.Port.cellsAt(active, i + 1) == target)) {
-                return 1;
-            }
-            i += 2;
-        }
-        Limits.lkCheck(Limits.lkTreeDepth(), (long) ((sgChainCells(active) / 2) + 1));
-        if (targetSource == source) {
-            int sourceSize = Svgasset.saSourceSize(asset);
-            Svgasset.saCopy(asset, 0, sourceSize, referenced);
-        } else if (Svgref.sfSource(catalog, targetSource, referenced) == 0) {
-            return 1;
-        }
-        if (Svgasset.saUnpack(referenced, rn, ra, rt, nome.Port.newCells(), nome.Port.newCells()) < 0) {
-            return 1;
-        }
         if ((target >= Dom.nodeCount(rn)) || (Svgref.sfVariant(variants, targetSource, target, rs, rv) == 0)) {
             return 1;
         }
-        if (sgCharge(active, nome.Port.cellsLen(referenced) + (nome.Port.cellsLen(rs) + nome.Port.cellsLen(rv))) == 0) {
+        if (sgCharge(active, size + (nome.Port.cellsLen(rs) + nome.Port.cellsLen(rv))) == 0) {
             return 0;
         }
-        int x = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snX(), vw, 0);
-        int y = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snY(), vh, 0);
         nome.Port.Cells translation = nome.Port.newCells();
         nome.Port.Cells moved = nome.Port.newCells();
         int mark = nome.Port.cellsLen(active);
@@ -184,8 +155,8 @@ public final class Svgpaint {
             if (dh < 0) {
                 dh = vh;
             }
-            w = Svgparse.svAttrLength(nodes, attrs, text, el, Svgdata.snWidth(), vw, dw);
-            h = Svgparse.svAttrLength(nodes, attrs, text, el, Svgdata.snHeight(), vh, dh);
+            w = uw;
+            h = uh;
             if (w < 0) {
                 w = dw;
             }
@@ -266,6 +237,47 @@ public final class Svgpaint {
         Displaylist.dlPutUntransform(tape);
         nome.Port.cellsDrop(active, mark);
         return 1;
+    }
+    public static int sgUse(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int vw, int vh, nome.Port.Cells computed, nome.Port.Cells total, int depth, nome.Port.Cells tape) {
+        int edge = Svgref.sfEdge(edges, source, el);
+        if (edge < 0) {
+            return 1;
+        }
+        int targetSource = nome.Port.cellsAt(edges, edge + 2);
+        int target = nome.Port.cellsAt(edges, edge + 3);
+        nome.Port.Cells referenced = nome.Port.newCells();
+        nome.Port.Cells rn = nome.Port.newCells();
+        nome.Port.Cells ra = nome.Port.newCells();
+        nome.Port.Cells rt = nome.Port.newCells();
+        int i = 0;
+        int x = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snX(), vw, 0);
+        int y = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snY(), vh, 0);
+        int uw = Svgparse.svAttrLength(nodes, attrs, text, el, Svgdata.snWidth(), vw, -1);
+        int uh = Svgparse.svAttrLength(nodes, attrs, text, el, Svgdata.snHeight(), vh, -1);
+        if (target < 0) {
+            return 1;
+        }
+        while ((i + 1) < nome.Port.cellsLen(active)) {
+            if ((nome.Port.cellsAt(active, i) == targetSource) && (nome.Port.cellsAt(active, i + 1) == target)) {
+                return 1;
+            }
+            i += 2;
+        }
+        Limits.lkCheck(Limits.lkTreeDepth(), (long) ((sgChainCells(active) / 2) + 1));
+        // a same-source referent is the scope already unpacked: share it rather than copy and unpack it
+        // per instance (D1221; D1202's follow-up). Its charge is unchanged: its source size.
+        if (targetSource == source) {
+            int size = Svgasset.saSourceSize(asset);
+            return sgUseTarget(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, x, y, uw, uh, vw, vh, computed, total, depth, tape, targetSource, target, asset, size, nodes, attrs, text);
+        }
+        if (Svgref.sfSource(catalog, targetSource, referenced) == 0) {
+            return 1;
+        }
+        if (Svgasset.saUnpack(referenced, rn, ra, rt, nome.Port.newCells(), nome.Port.newCells()) < 0) {
+            return 1;
+        }
+        int copied = nome.Port.cellsLen(referenced);
+        return sgUseTarget(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, x, y, uw, uh, vw, vh, computed, total, depth, tape, targetSource, target, referenced, copied, rn, ra, rt);
     }
     public static int sgImage(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells total, int depth, nome.Port.Cells tape) {
         int edge = Svgref.sfEdge(edges, source, el);

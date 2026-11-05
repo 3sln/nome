@@ -1,0 +1,21 @@
+{
+ "decision": "D1221",
+ "gate": "fuzz-replay, crashers/Render-svg-use-big.bin, C# run under DOTNET_GCHeapHardLimit=0x18000000 (384 MiB)",
+ "remote_linux_runs": [
+  {"commit": "49837b34 (D1219)", "run": 41954632642, "result": "PASS"},
+  {"commit": "4dce7037 (D1218)", "run": 41957211325, "result": "PASS"},
+  {"commit": "7ffa214d (D1218 records; no code change from 4dce7037)", "run": 41945712261, "result": "FAIL Out of memory (D1220's run)"},
+  {"commit": "7ffa214d", "run": 41958588605, "result": "FAIL Out of memory, peak RSS 417220 kB"},
+  {"commit": "3c9c560f (D1220)", "run": 41958588266, "result": "PASS"}
+ ],
+ "verdict": "not a regression: identical code passes and fails; the C# managed heap of this one case ran near its 384 MiB cap and Linux's GC timing decided it",
+ "local_csharp_macos": {
+  "before_49837b34_4dce7037_3c9c560f": {"allocated_bytes": 15874500000, "gen2_collections": "123-147", "peak_rss_bytes": "447-460 MB", "smallest_passing_heap_limit": "between 160 and 208 MiB", "wall_s": 5.07},
+  "after_d1221": {"allocated_bytes": 4821600000, "gen2_collections": "65-67", "peak_rss_bytes": "~459 MB (the collector grows to its cap lazily)", "smallest_passing_heap_limit": "between 128 and 160 MiB", "wall_s": 1.89},
+  "output_sha256_prefix_identical": "47bb76838a6b"
+ },
+ "go_alloc_profile": {
+  "before": "TotalAlloc 36.6 GB; svgasset.SaCopy 33.5 GB: sg-use copying the same-source asset 12.5 GB, sa-unpack of it 13.4 GB, sf-variant 6.9 GB",
+  "after": "TotalAlloc 10.9 GB; sf-variant 6.9 GB remains (style variants are still copied per instance)"
+ }
+}
