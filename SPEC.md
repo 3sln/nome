@@ -874,7 +874,9 @@ This stage owns:
   families are one.** `vw` and friends resolve against the page area of the
   first page of the projection (css-values-4 §6.1.2, css-page-3 §3: its edges
   are the initial containing block), after `@page` has chosen that page's
-  size and margins, and keep that value on every page (D1225). `@page`'s own
+  size and margins, and keep that value on every page (D1225). The viewport is
+  kin's arena (`vp-set`, D1226): a host carries it, guesses it once per
+  projection and passes it on. `@page`'s own
   `size` and margins resolve theirs against the medium's box, the UA default
   page. The embedder's configured viewport answers only media queries and
   the resource stage (`srcset` `sizes`, `image-set()`), which run before a
@@ -1413,8 +1415,9 @@ shrink passes, the rounds, the bands and their pins, the settle check, the chase
 to the winner, and every placement after the loop -- once, for four targets.
 **The host builds the inputs and reads the answer** (§5.6's last table): what it
 still holds is the cascade and what only the cascade can answer -- the page
-geometry `@page` makes, the break values, the floats' `shape-outside` -- and the
-stack, which the loop over rounds never needed: a round calls nothing back.
+geometry `@page` makes and the break values -- and the stack, which the loop
+over rounds never needed: a round calls nothing back. The floats'
+`shape-outside` records and the viewport are kin's (D1226).
 
 **The state a round is compared on is the page assignment of every BOX, in box
 order, followed by one BAND DIGEST per box** (`rd-bands-digest`: nought for a
@@ -2665,9 +2668,13 @@ more arenas the cascade fills, and nothing else: `pj-project` takes the box
 tree and the DOM, the computed-text table with `nome.usedlen`'s arenas, the
 writing-mode, image and face tables, the layout facts and box model
 (`lo-layout-facts`), `brk` (each box's break values, decoded from computed text
-by `nome.layoutbreak` since D1144), `shapes` (each float's
-`shape-outside` record, read from the computed VALUE's tokens, HK.6's), the grid
-line-name arenas, and the medium's five numbers before `@page`'s geometry.
+by `nome.layoutbreak` since D1144), the grid line-name arenas, the
+medium's five numbers before `@page`'s geometry, and the document's viewport
+arena `vp` with the config's viewport (D1226). It reads each float's
+`shape-outside` record itself (`pj-float-shapes`, from the computed VALUE's
+tokens, HK.6's), and when its own geometry prelude moves the first page's area
+from the host's `pj-viewport-guess` it fills the used lengths and the layout
+facts again before the loop.
 Since D1124, `pj-project` selects that geometry after break propagation, from
 `cpg` and the kept declaration texts (`cw-page-geometry-progression`); hosts
 supply the uncascaded medium and read the selected geometry. D1144 additionally

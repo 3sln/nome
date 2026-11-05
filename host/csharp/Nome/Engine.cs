@@ -578,20 +578,13 @@ public sealed class Engine {
     private nome.Projection ProjectStage(nome.Document d, nome.Medium given) {
         nome.Medium m = given;
         // The viewport is the first page's page area (D1225); see the Go host.
-        nome.Port.Cells vp = nome.Port.NewCells();
-        d.ViewportGuess(m, vp);
+        d.ViewportGuess(m);
         d.BoxTree(this);
         // Kin selects geometry after root break propagation (D1124).
         nome.Port.Cells geo = nome.Port.NewCells();
         nome.Port.Cells facts = nome.Port.NewCells();
         nome.Port.Cells model = nome.Port.NewCells();
         d.LayoutFacts(this, facts, model);
-        if (d.ViewportExact(this, facts, model, m, vp)) {
-            facts = nome.Port.NewCells();
-            model = nome.Port.NewCells();
-            d.LayoutFacts(this, facts, model);
-        }
-        nome.Port.Cells shapes = d.FloatShapes(this, model);
         d.BoxTree(this);
         nome.Port.Cells brk = nome.Port.NewCells();
         nome.Port.Cells frags = nome.Port.NewCells();
@@ -602,7 +595,7 @@ public sealed class Engine {
         nome.Port.Cells uni = nome.Port.NewCells();
         nome.Port.Cells outp = nome.Port.NewCells();
         nome.Port.Cells info = nome.Port.NewCells();
-        int svgRequest=d.ProjectLoop(facts, model, brk, shapes, frags, placed, windows, texts, runs,
+        int svgRequest=d.ProjectLoop(facts, model, brk, frags, placed, windows, texts, runs,
             uni, outp, info, geo, m);
         var p=new nome.Projection(outp,
             nome.Port.CellsAt(info, nome.Projloop.PjInfoBoxes()),
@@ -612,7 +605,7 @@ public sealed class Engine {
             windows, m.Mode, texts, runs, uni, nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaWidth()),
             nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaHeight()),
             nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoStride() + nome.Pagectx.PcxGeoAreaHeight()), geo,
-            nome.Port.CellsAt(info, nome.Projloop.PjInfoProgression()), d.Vw(), d.Vh());
+            nome.Port.CellsAt(info, nome.Projloop.PjInfoProgression()));
         if (svgRequest==1) p.PrepareSVG(this,d);
         return p;
     }

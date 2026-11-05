@@ -441,20 +441,13 @@ public final class Engine {
     private nome.Projection projectStage(nome.Document d, nome.Medium given) {
         nome.Medium m = given;
         // The viewport is the first page's page area (D1225); see the Go host.
-        nome.Port.Cells vp = nome.Port.newCells();
-        d.viewportGuess(m, vp);
+        d.viewportGuess(m);
         d.boxTree(this);
         // Kin selects geometry after root break propagation (D1124).
         nome.Port.Cells geo = nome.Port.newCells();
         nome.Port.Cells facts = nome.Port.newCells();
         nome.Port.Cells model = nome.Port.newCells();
         d.layoutFacts(this, facts, model);
-        if (d.viewportExact(this, facts, model, m, vp)) {
-            facts = nome.Port.newCells();
-            model = nome.Port.newCells();
-            d.layoutFacts(this, facts, model);
-        }
-        nome.Port.Cells shapes = d.floatShapes(this, model);
         d.boxTree(this);
         nome.Port.Cells brk = nome.Port.newCells();
         nome.Port.Cells frags = nome.Port.newCells();
@@ -465,7 +458,7 @@ public final class Engine {
         nome.Port.Cells uni = nome.Port.newCells();
         nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells info = nome.Port.newCells();
-        int svgRequest=d.projectLoop(facts, model, brk, shapes, frags, placed, windows, texts, runs,
+        int svgRequest=d.projectLoop(facts, model, brk, frags, placed, windows, texts, runs,
             uni, out, info, geo, m);
         nome.Projection p=new nome.Projection(out,
             nome.Port.cellsAt(info, nome.Projloop.pjInfoBoxes()),
@@ -475,7 +468,7 @@ public final class Engine {
             windows, m.mode, texts, runs, uni, nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaWidth()),
             nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaHeight()),
             nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoStride() + nome.Pagectx.pcxGeoAreaHeight()), geo,
-            nome.Port.cellsAt(info, nome.Projloop.pjInfoProgression()), d.vw(), d.vh());
+            nome.Port.cellsAt(info, nome.Projloop.pjInfoProgression()));
         if (svgRequest==1) p.prepareSVG(this,d);
         return p;
     }

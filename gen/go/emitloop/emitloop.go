@@ -8,6 +8,7 @@ import (
 	"nome/borderimage"
 	"nome/boxtree"
 	"nome/clipeffect"
+	"nome/cssvalues"
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/ellipsis"
@@ -243,7 +244,10 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	return port.CellsLen(steps)
 }
 
-func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32, attrs *port.Cells, text *port.Cells, tags *port.Cells, frags *port.Cells) int32 {
+func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, cvw int32, cvh int32, vp *port.Cells, attrs *port.Cells, text *port.Cells, tags *port.Cells, frags *port.Cells) int32 {
+	// Viewport units against `vp`'s viewport, else the config's (D1226).
+	var vw int32 = cssvalues.VpWidth(vp, cvw)
+	var vh int32 = cssvalues.VpHeight(vp, cvh)
 	EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags)
 	if tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0 {
 		EpOutlineSteps(radii, steps)

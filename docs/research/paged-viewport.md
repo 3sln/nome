@@ -44,19 +44,31 @@ by default; the driver's `--vw`/`--vh`), whatever the medium. WPT
 `grid-fragmentation-between-rows-001-print` exposed it: its 40vh text and two
 40vh rows fit an 825px page against a 600px `vh`.
 
-Now `project` resolves them against the first page's area:
+Now `project` resolves them against the first page's area, and since D1226
+the whole of it is kin's; a host carries one arena and makes one call:
 
-1. `pj-viewport-guess` (`kin/projloop.kin`) computes the page geometry against
-   the medium's box with the document's default progression, and the host
-   fills the used lengths against that area.
-2. Once the layout facts exist, `pj-viewport` runs the projection's own
-   geometry prelude (`pj-page-geometry`: break propagation, the first page's
-   side, named first pages) on scratch arenas; when the first page's area
+1. The document's viewport arena `vp` (`nome.cssvalues`' `vp-set`):
+   `[width height filled-width filled-height]`, -1 where unset. Empty means
+   no projection yet, and every reader (`vp-width`, `vp-height`) falls back
+   to the config's viewport it is handed. The filled pair is what the used
+   lengths were last filled against: `uf-stale` and `uf-viewport-fill`
+   (`kin/unitfaces.kin`) refill them when the viewport moved, so the host
+   keeps no flag and drops nothing.
+2. `pj-viewport-guess` (`kin/projloop.kin`) writes the page geometry's first
+   area against the medium's box with the document's default progression
+   into `vp`, before the host's box tree fills the used lengths: the
+   host's one viewport call.
+3. `pj-project` settles it: `pj-viewport` runs the projection's own geometry
+   prelude (`pj-page-geometry`: break propagation, the first page's side,
+   named first pages) on scratch arenas, and when the first page's area
    differs from the guess (a `:left`/`:right` first page, a named first
-   page), the host refills the used lengths and the facts once.
-3. Every length the projection and the paint inputs read uses that area. The
-   `Projection` keeps it, so emitting an earlier projection after another
-   with a different medium refills against its own area.
+   page) it refills the used lengths and the layout facts itself, once.
+   The floats' `shape-outside` records (`pj-float-shapes`, until D1226 four
+   host copies of `floatShapes`) are read after that, at the settled
+   viewport.
+4. An earlier projection emitted after another on a different medium makes
+   its own first page's area current from its geometry rows
+   (`pj-use-viewport`) before its paint inputs are built.
 
 `Config.ViewportWidth`/`ViewportHeight` still answer media queries and the
 resource stage (`srcset`'s `sizes`, `image-set()`), which run before any

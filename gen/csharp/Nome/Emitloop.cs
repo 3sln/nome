@@ -200,7 +200,10 @@ public static class Emitloop {
         Dlbuild.DbIndex(steps, placed, texts, index);
         return nome.Port.CellsLen(steps);
     }
-    public static int EpTablePaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tags, nome.Port.Cells frags) {
+    public static int EpTablePaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int cvw, int cvh, nome.Port.Cells vp, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tags, nome.Port.Cells frags) {
+        // Viewport units against `vp`'s viewport, else the config's (D1226).
+        int vw = Cssvalues.VpWidth(vp, cvw);
+        int vh = Cssvalues.VpHeight(vp, cvh);
         EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags);
         if (Tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0) {
             EpOutlineSteps(radii, steps);

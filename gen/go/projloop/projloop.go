@@ -7,6 +7,9 @@ import (
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/cascadeloop"
+	"nome/csstokens"
+	"nome/cssvalues"
+	"nome/exclusion"
 	"nome/flowpage"
 	"nome/footarea"
 	"nome/footflow"
@@ -23,12 +26,17 @@ import (
 	"nome/pagectx"
 	"nome/pageref"
 	"nome/port"
+	"nome/props"
 	"nome/round"
 	"nome/settle"
 	"nome/stickyposition"
+	"nome/substitute"
 	"nome/tablelayout"
 	"nome/textpass"
 	"nome/transformlayout"
+	"nome/unitfaces"
+	"nome/usedlen"
+	"nome/usedtext"
 	"nome/wm"
 )
 
@@ -96,6 +104,17 @@ func PjFirstArea(geo *port.Cells, mode int32, out *port.Cells) int32 {
 	return PjMediumBox(port.CellsAt(geo, pagectx.PcxGeoAreaWidth()), port.CellsAt(geo, pagectx.PcxGeoAreaHeight()), mode, out)
 }
 
+func PjUseViewport(vp *port.Cells, geo *port.Cells, mode int32) int32 {
+	// Makes a projection's viewport, its first page's area from its
+	// geometry rows `geo`, the document's (`vp`, D1226) before its
+	// paint inputs are built: an earlier projection emitted after
+	// another on a different medium fills its own. Answers 1 when it
+	// moved.
+	var area *port.Cells = port.NewCells()
+	PjFirstArea(geo, mode, area)
+	return cssvalues.VpSet(vp, 0, port.CellsAt(area, 0), port.CellsAt(area, 1))
+}
+
 func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, brk *port.Cells, notes *port.Cells, ptext *port.Bytes, pnames *port.Cells, pused *port.Cells, pcache *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32) int32 {
 	// The page geometry rows a projection takes (D1124): the break
 	// values, carried to where they can happen (D1068: a first child's
@@ -130,29 +149,32 @@ func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text
 	return pfirst
 }
 
-func PjViewportGuess(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, out *port.Cells) int32 {
+func PjViewportGuess(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vp *port.Cells) int32 {
 	// The viewport a host fills its used lengths against before the
 	// box tree and facts exist: the first page's area with no break
-	// moving its side and no named first page -- what `pj-viewport`
-	// answers for nearly every document. Physical width then height
-	// into `out`; answers 2.
+	// moving its side and no named first page -- what `pj-project`
+	// settles for nearly every document. Into the document's viewport
+	// arena `vp` (`nome.cssvalues`' `vp-set`, D1226); answers 1 when
+	// it moved.
 	var gbox *port.Cells = port.NewCells()
 	var ggeo *port.Cells = port.NewCells()
+	var garea *port.Cells = port.NewCells()
 	PjMediumBox(inline, firstRoom, mode, gbox)
 	var gw int32 = port.CellsAt(gbox, 0)
 	var gh int32 = port.CellsAt(gbox, 1)
 	var gprog int32 = round.RdProgression(mode, dir)
 	cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, gw, gh, mode, dir, inline, firstRoom, nextRoom, gprog, ggeo)
-	return PjFirstArea(ggeo, mode, out)
+	PjFirstArea(ggeo, mode, garea)
+	return cssvalues.VpSet(vp, 0, port.CellsAt(garea, 0), port.CellsAt(garea, 1))
 }
 
-func PjViewport(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, out *port.Cells) int32 {
+func PjViewport(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, vp *port.Cells) int32 {
 	// The projection's viewport, the first page's area as
-	// `pj-project` will lay it out, into `out` (physical width then
-	// height). Answers 1 when it differs from what `out` held -- the
-	// guess the host's used lengths and `facts` were filled against,
-	// which it then fills again -- else 0. The facts the prelude
-	// rewrites (a footnote's flow) are a copy's.
+	// `pj-project` will lay it out, into `vp` (D1226). Answers 1 when
+	// it differs from the viewport `vp` held -- the guess the used
+	// lengths and `facts` were filled against, which `pj-project` then
+	// fills again -- else 0. The facts the prelude rewrites (a
+	// footnote's flow) are a copy's.
 	var vfacts *port.Cells = port.NewCells()
 	var vgeo *port.Cells = port.NewCells()
 	var varea *port.Cells = port.NewCells()
@@ -170,18 +192,93 @@ func PjViewport(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *po
 	}
 	PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root)
 	PjFirstArea(vgeo, mode, varea)
-	if port.CellsLen(out) < 2 {
-		changed = 1
-	} else if (port.CellsAt(out, 0) != port.CellsAt(varea, 0)) || (port.CellsAt(out, 1) != port.CellsAt(varea, 1)) {
+	if (cssvalues.VpWidth(vp, vw) != port.CellsAt(varea, 0)) || (cssvalues.VpHeight(vp, vh) != port.CellsAt(varea, 1)) {
 		changed = 1
 	}
-	port.CellsDrop(out, 0)
-	port.CellsPush(out, port.CellsAt(varea, 0))
-	port.CellsPush(out, port.CellsAt(varea, 1))
+	cssvalues.VpSet(vp, 0, port.CellsAt(varea, 0), port.CellsAt(varea, 1))
 	return changed
 }
 
-func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32) int32 {
+func pjSpace(c int32) int32 {
+	// Whether byte `c` is white space a computed value is trimmed of.
+	if (c == 32) || (c == 9) || (c == 10) || (c == 13) || (c == 12) || (c == 11) {
+		return 1
+	}
+	return 0
+}
+
+func pjNone(v *port.Bytes) int32 {
+	// Whether `v` is exactly `none`.
+	if port.BytesLen(v) != 4 {
+		return 0
+	}
+	if (port.BytesAt(v, 0) == 110) && (port.BytesAt(v, 1) == 111) && (port.BytesAt(v, 2) == 110) && (port.BytesAt(v, 3) == 101) {
+		return 1
+	}
+	return 0
+}
+
+func PjFloatShapes(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, model *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+	// `nome.exclusion`'s `shapes` arena (D1031, from the hosts in
+	// D1226): one record per floated box whose `shape-outside` is not
+	// `none`, read by `ex-parse-outside` from the computed value's
+	// tokens in the element's own length context, with its
+	// `shape-margin` in LayoutUnits. A percentage `shape-margin` keeps
+	// only its length part (parked: it is of the containing block's
+	// inline size). A value the parser does not read writes nothing,
+	// and the float wraps its margin box as one with `none` does.
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (el >= 0) && (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0) {
+			var v *port.Bytes = port.NewBytes()
+			var mv *port.Bytes = port.NewBytes()
+			var src *port.Bytes = port.NewBytes()
+			var from int32 = 0
+			var to int32 = 0
+			var pct int32 = 0
+			var k int32 = 0
+			substitute.SuText(style, sindex, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropShapeOutside(), v)
+			to = port.BytesLen(v)
+			for (from < to) && (pjSpace(port.BytesAt(v, from)) == 1) {
+				from += 1
+			}
+			for (to > from) && (pjSpace(port.BytesAt(v, to-1)) == 1) {
+				to -= 1
+			}
+			k = from
+			for k < to {
+				port.BytesPush(src, port.BytesAt(v, k))
+				k += 1
+			}
+			if (port.BytesLen(src) > 0) && (pjNone(src) == 0) {
+				var toks *port.Cells = port.NewCells()
+				var ctx *port.Cells = port.NewCells()
+				var margin int32 = 0
+				substitute.SuText(style, sindex, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropShapeMargin(), mv)
+				k = 0
+				for k < port.BytesLen(mv) {
+					if port.BytesAt(mv, k) == 37 {
+						pct = 1
+					}
+					k += 1
+				}
+				if pct == 1 {
+					margin = usedlen.UlPctAdd(t, rows, lens, el, usedlen.UlShapeMargin())
+				} else {
+					margin = usedlen.UlLength(lens, el, usedlen.UlShapeMargin())
+				}
+				csstokens.CssTokenize(toks, port.BytesBlob(src))
+				cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsShapeOutside()), root), root, 0, 0, 0, 0, vw, vh, 0)
+				exclusion.ExParseOutside(out, port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(src), toks, b, margin)
+			}
+		}
+		b += 1
+	}
+	return port.CellsLen(out)
+}
+
+func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32) int32 {
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
 	// says the state settled or cycled, then every placement the
@@ -582,4 +679,26 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatForgot()))
 	port.CellsPush(info, round.RdProjectionProgression(brk, broot, mode, dir))
 	return port.CellsLen(pagefrags)
+}
+
+func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, share *port.Cells, vw int32, vh int32, vp *port.Cells) int32 {
+	// SPEC 2.2's loop, every host's one call (D1226). The host filled
+	// `sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the
+	// `pj-viewport-guess` it made before the box tree (`vw` by `vh`,
+	// the config's, where `vp` is empty). The viewport is the first
+	// page's area (D1225): when the projection's own geometry prelude
+	// moves it -- a `:left`/`:right` or named first page -- the used
+	// lengths and the facts are filled again here, once. Then the float
+	// shapes, and the loop at that viewport.
+	if PjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp) == 1 {
+		unitfaces.UfViewportFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, share, root, vw, vh, vp)
+		port.CellsDrop(facts, 0)
+		port.CellsDrop(model, 0)
+		layoutfill.LoLayoutFacts(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, wmd, gnames, gtext, port.NewCells(), broot, root, facts, model)
+	}
+	var w int32 = cssvalues.VpWidth(vp, vw)
+	var h int32 = cssvalues.VpHeight(vp, vh)
+	var shapes *port.Cells = port.NewCells()
+	PjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, shapes)
+	return pjRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h)
 }

@@ -1573,6 +1573,36 @@ pub fn ctx_fill(mut ctx: &mut crate::port::Cells, font: i32, root: i32, capx: i3
     crate::port::cells_set(ctx, cx_vertical(), vertical);
     return 0;
 }
+pub fn vp_width(vp: &mut crate::port::Cells, vw: i32) -> i32 {
+    // The viewport's width: a projection's, else the config's `vw`.
+    if (crate::port::cells_len(vp) >= 2) && (crate::port::cells_at(vp, 0) >= 0) {
+        return crate::port::cells_at(vp, 0);
+    }
+    return vw;
+}
+pub fn vp_height(vp: &mut crate::port::Cells, vh: i32) -> i32 {
+    // The viewport's height: a projection's, else the config's `vh`.
+    if (crate::port::cells_len(vp) >= 2) && (crate::port::cells_at(vp, 1) >= 0) {
+        return crate::port::cells_at(vp, 1);
+    }
+    return vh;
+}
+pub fn vp_set(mut vp: &mut crate::port::Cells, slot: i32, w: i32, h: i32) -> i32 {
+    // Writes `w` and `h` at pair `slot` (0 the viewport, 1 the filled
+    // pair), growing an empty arena to its four cells. Answers 1 when
+    // the pair moved.
+    while crate::port::cells_len(vp) < 4 {
+        crate::port::cells_push(vp, -1);
+    }
+    let at: i32 = slot * 2;
+    let mut moved: i32 = 0;
+    if (crate::port::cells_at(vp, at) != w) || (crate::port::cells_at(vp, at + 1) != h) {
+        moved = 1;
+    }
+    crate::port::cells_set(vp, at, w);
+    crate::port::cells_set(vp, at + 1, h);
+    return moved;
+}
 pub(crate) fn mul_one_signed(a: i32, b: i32) -> i32 {
     // `mul-one` with signs, which the unsigned one cannot have: its
     // base-thousand split is a statement about digits and a negative

@@ -35,6 +35,7 @@
             [nome.shadowvalue :refer [sv-build sv-enabled sv-start sv-has]]
             [nome.transformpaint :refer [hp-build]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-count bf-el]]
+            [nome.cssvalues :refer [vp-width vp-height]]
             [nome.ellipsis :refer [el-hidden]]
             [nome.borderimage :refer [be-prefix be-stride]]
             [nome.overflowpaint :refer [ov-build]]
@@ -218,9 +219,13 @@
                                   ^Cells bgx ^Cells bgl ^Cells placed ^Cells texts
                                   ^:mut ^Cells steps ^:mut ^Cells colours ^:mut ^Cells borders
                                   ^:mut ^Cells radii ^:mut ^Cells images ^:mut ^Cells lattice
-                                  ^:mut ^Cells index ^I32 root ^I32 vw ^I32 vh
-                                  ^Cells attrs ^Cells text ^:mut ^Cells tags ^Cells frags]
-  (ep-tagged-paint-inputs boxes kids nodes t rows sizes lens imgs bgx bgl placed texts
+                                  ^:mut ^Cells index ^I32 root ^I32 cvw ^I32 cvh
+                                  ^Cells vp ^Cells attrs ^Cells text ^:mut ^Cells tags
+                                  ^Cells frags]
+  (comment "Viewport units against `vp`'s viewport, else the config's (D1226).")
+  (let [^I32 vw (vp-width vp cvw)
+        ^I32 vh (vp-height vp cvh)]
+   (ep-tagged-paint-inputs boxes kids nodes t rows sizes lens imgs bgx bgl placed texts
                          steps colours borders radii images lattice index root vw vh attrs text tags)
   (if (> (tp-paint-inputs boxes kids nodes attrs text t rows sizes lens placed frags imgs
                          root vw vh steps colours borders tags lattice) 0)
@@ -229,7 +234,7 @@
   (ov-build boxes kids nodes t rows placed images)
   (hp-build boxes nodes t rows sizes placed frags root vw vh images)
   (hm-build boxes nodes attrs text t rows lens placed frags radii lattice vw vh images)
-  (hc-build boxes nodes attrs text t rows sizes lens placed frags radii root vw vh images)
+  (hc-build boxes nodes attrs text t rows sizes lens placed frags radii root vw vh images))
   (return (cells-len steps)))
 
 (defn ^:pub ^I32 ep-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes

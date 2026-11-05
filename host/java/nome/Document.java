@@ -112,10 +112,8 @@ public final class Document {
     /// (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
     private final nome.Port.Bytes cdt = nome.Port.newBytes();
     private final nome.Port.Cells utSizes = nome.Port.newCells();
-    // The viewport the used lengths are filled against (D1225): the config's
-    // until a projection makes its first page's page area current.
-    private boolean vpSet;
-    private int vpW, vpH;
+    // Kin's viewport arena (`nome.cssvalues`' `vp-set`, D1226).
+    final nome.Port.Cells vp = nome.Port.newCells();
     private final nome.Port.Cells utLens = nome.Port.newCells();
     /// `nome.styleshare`'s four arenas over the table (D1091).
     private final nome.Port.Cells[] utShare = {nome.Port.newCells(),
@@ -604,37 +602,6 @@ public final class Document {
      * turns a logical term plus a mode into a side, because writing §6.4's table
      * out here would be a fifth copy of a table kin owns.
      */
-    /** `nome.exclusion`'s `shapes` arena (D1032); see the Go host's `floatShapes`. */
-    nome.Port.Cells floatShapes(nome.Engine e, nome.Port.Cells model) {
-        nome.Port.Cells out = nome.Port.newCells();
-        int n = boxCount(e);
-        for (int b = 0; b < n; b++) {
-            int el = boxAt(e, b, nome.Boxtree.bfEl());
-            if (el < 0 || nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmFloat()) == 0) continue;
-            String v = value(el, "shape-outside").trim();
-            if (v.isEmpty() || v.equals("none")) continue;
-            String mv = value(el, "shape-margin").trim();
-            used();
-            int margin;
-            if (mv.contains("%")) {
-                margin = nome.Usedlen.ulPctAdd(utText, utRows, utLens, el,
-                    nome.Usedlen.ulShapeMargin());
-            } else {
-                margin = nome.Usedlen.ulLength(utLens, el, nome.Usedlen.ulShapeMargin());
-            }
-            byte[] src = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            nome.Port.Cells toks = nome.Port.newCells();
-            nome.Csstokens.cssTokenize(toks, src);
-            nome.Port.Cells ctx = nome.Port.newCells();
-            int writer = nome.Usedtext.utWriter(utRows, el, nome.Usedtext.usShapeOutside());
-            nome.Cssvalues.ctxFill(ctx, nome.Usedlen.ulFontSize(utSizes, writer, cfg.rootFontSize),
-                cfg.rootFontSize, 0, 0, 0, 0, vw(), vh(), 0);
-            nome.Exclusion.exParseOutside(out, nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), ctx, src, toks, b, margin);
-        }
-        return out;
-    }
-
     /** Kin fills layout facts from DOM, styles and images. */
     public int layoutFacts(nome.Engine e, nome.Port.Cells facts,
                            nome.Port.Cells model) {
@@ -689,7 +656,7 @@ public final class Document {
      * the text, the rounds, the settle check and every placement. The Go
      * host's {@code Project} has the rest. */
     int projectLoop(nome.Port.Cells facts, nome.Port.Cells model,
-            nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells frags,
+            nome.Port.Cells brk, nome.Port.Cells frags,
             nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts,
             nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out,
             nome.Port.Cells info, nome.Port.Cells geo, nome.Medium m) {
@@ -702,9 +669,10 @@ public final class Document {
         nome.Port.Cells imgs=imageTable();
         nome.Projloop.pjProject(boxes, boxKids, nodes, attrs, text, utText, utRows,
             utSizes, utLens, wmTable(), imgs, faceBlobs(), fdesc, fspan, facts,
-            model, brk, shapes, gridNames, gridText, autoBlock, linkRows, frags, placed,
+            model, brk, gridNames, gridText, autoBlock, linkRows, frags, placed,
             windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, style, styleIndex, cnames, ctext, geo, boxRoot, m.inline, m.firstRoom,
-            m.nextRoom, m.mode, m.dir, cfg.rootFontSize, vw(), vh());
+            m.nextRoom, m.mode, m.dir, cfg.rootFontSize, utShare[1], cfg.viewportWidth,
+            cfg.viewportHeight, vp);
         return nome.Emitfile.efSvgRequest(imgs,cssImageTable());
     }
 
@@ -792,15 +760,15 @@ public final class Document {
     void paintInputs(nome.Engine e, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells texts,
             nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders,
             nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice,
-            nome.Port.Cells index, nome.Port.Cells tags, int pvw, int pvh) {
-        useViewport(pvw, pvh);
+            nome.Port.Cells index, nome.Port.Cells tags, nome.Port.Cells geo, int mode) {
+        nome.Projloop.pjUseViewport(vp, geo, mode);
         boxTree(e);
         used();
         nome.Port.Cells[] lt = layerTables();
         nome.Emitloop.epTablePaintInputs(boxes, boxKids, nodes, utText, utRows, utSizes,
             utLens, imageTable(), lt[0], lt[1], placed, texts, steps, colours,
             borders, radii, images, lattice, index, cfg.rootFontSize,
-            pvw, pvh, attrs, text, tags, frags);
+            cfg.viewportWidth, cfg.viewportHeight, vp, attrs, text, tags, frags);
     }
 
     /** {@code nome.paint}'s box arena: {@code pfPaintBoxes} (HK.2). */
@@ -829,7 +797,7 @@ public final class Document {
             imageTable(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), cfg.rootFontSize, vw(), vh(), out);
+            nome.Port.newCells(), cfg.rootFontSize, nome.Cssvalues.vpWidth(vp, cfg.viewportWidth), nome.Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
     }
 
     /** An element's image as a PNG's bytes, or null for one that is not one. */
@@ -861,7 +829,7 @@ public final class Document {
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), cfg.rootFontSize,
-            vw(), vh(), out);
+            nome.Cssvalues.vpWidth(vp, cfg.viewportWidth), nome.Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
     }
 
     /** {@code nome.dlbuild}'s radii arena: {@code pfRadii} (HK.2). */
@@ -871,7 +839,7 @@ public final class Document {
         return nome.Paintfill.pfRadii(boxes, nodes, utText, utRows, utSizes,
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            cfg.rootFontSize, vw(), vh(), out);
+            cfg.rootFontSize, nome.Cssvalues.vpWidth(vp, cfg.viewportWidth), nome.Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
     }
 
     /** {@code nome.dlbuild}'s border arena: {@code pfBorders} (HK.2). */
@@ -1785,56 +1753,20 @@ public final class Document {
                 utShare[2], utShare[3]);
             utText = nome.Port.bytesBlob(utb);
         }
-        if (nome.Port.cellsLen(utSizes) >= nome.Dom.nodeCount(nodes)) {
+        if (nome.Unitfaces.ufStale(utSizes, nodes, vp) != 1) {
             return;
         }
         nome.Port.Cells fspan = nome.Port.newCells();
         byte[] fdesc = faceTable(fspan);
-        nome.Unitfaces.ufUsedFill(faceBlobs(), fdesc, fspan, utText, utRows,
-            nodes, utSizes, utLens,
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            utShare[1], cfg.rootFontSize, vw(), vh());
+        nome.Unitfaces.ufViewportFill(faceBlobs(), fdesc, fspan, utText, utRows,
+            nodes, utSizes, utLens, utShare[1], cfg.rootFontSize,
+            cfg.viewportWidth, cfg.viewportHeight, vp);
     }
 
-    /** The viewport viewport units resolve against (D1225): the config's
-     * until a projection makes its first page's page area current. */
-    int vw() { return vpSet ? vpW : cfg.viewportWidth; }
-    int vh() { return vpSet ? vpH : cfg.viewportHeight; }
-
-    /** Makes {@code w} by {@code h} the viewport and drops the used lengths
-     * filled against another one; {@code used} refills them. */
-    void useViewport(int w, int h) {
-        boolean moved = vw() != w || vh() != h;
-        vpSet = true; vpW = w; vpH = h;
-        if (moved) {
-            nome.Port.cellsDrop(utSizes, 0);
-            nome.Port.cellsDrop(utLens, 0);
-        }
-    }
-
-    /** Kin's viewport for a projection onto {@code m} (D1225): the guess
-     * before the used lengths are filled. */
-    void viewportGuess(nome.Medium m, nome.Port.Cells vp) {
+    /** Kin's viewport guess for a projection onto {@code m} (D1225, D1226). */
+    void viewportGuess(nome.Medium m) {
         nome.Projloop.pjViewportGuess(cw[8], cdt, cw[3], cw[4], m.inline,
             m.firstRoom, m.nextRoom, m.mode, m.dir, cfg.rootFontSize, vp);
-        useViewport(nome.Port.cellsAt(vp, 0), nome.Port.cellsAt(vp, 1));
-    }
-
-    /** And exactly, once the facts exist: true when it moved from the guess
-     * and the used lengths (so the facts) were dropped. */
-    boolean viewportExact(nome.Engine e, nome.Port.Cells facts, nome.Port.Cells model,
-            nome.Medium m, nome.Port.Cells vp) {
-        boxTree(e);
-        used();
-        if (nome.Projloop.pjViewport(boxes, boxKids, nodes, text, utText, utRows,
-                facts, model, pgen, cw[8], cdt, cw[3], cw[4], style, styleIndex,
-                cnames, ctext, boxRoot, m.inline, m.firstRoom, m.nextRoom, m.mode,
-                m.dir, cfg.rootFontSize, vp) != 1) {
-            return false;
-        }
-        useViewport(nome.Port.cellsAt(vp, 0), nome.Port.cellsAt(vp, 1));
-        return true;
     }
 
     /// `value` for a property already looked up: `su-text` (D1106).

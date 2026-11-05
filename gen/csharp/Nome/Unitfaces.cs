@@ -130,4 +130,35 @@ public static class Unitfaces {
         UfMetrics(faces, fdesc, fspan, t, rows, nodes, nome.Port.CellsLen(sizes), um);
         return Usedlen.UlFill(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, root, vw, vh);
     }
+    public static int UfStale(nome.Port.Cells sizes, nome.Port.Cells nodes, nome.Port.Cells vp) {
+        // Whether a document's used lengths want `uf-viewport-fill`: a node
+        // made since they were filled, or a viewport other than the one they
+        // were filled against (D1226, `nome.cssvalues`' `vp-set`).
+        if (nome.Port.CellsLen(sizes) < Dom.NodeCount(nodes)) {
+            return 1;
+        }
+        if (nome.Port.CellsLen(vp) < 4) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(vp, 0) < 0) {
+            return 0;
+        }
+        if ((nome.Port.CellsAt(vp, 0) != nome.Port.CellsAt(vp, 2)) || (nome.Port.CellsAt(vp, 1) != nome.Port.CellsAt(vp, 3))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int UfViewportFill(byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells share, int root, int vw, int vh, nome.Port.Cells vp) {
+        // A document's used lengths, every host's door (D1226): against
+        // `vp`'s viewport, else the config's `vw` by `vh`; filled again from
+        // the first node when that moved since the last fill, else extended
+        // to the nodes made since.
+        int w = Cssvalues.VpWidth(vp, vw);
+        int h = Cssvalues.VpHeight(vp, vh);
+        if (Cssvalues.VpSet(vp, 1, w, h) == 1) {
+            nome.Port.CellsDrop(sizes, 0);
+            nome.Port.CellsDrop(lens, 0);
+        }
+        return UfUsedFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), share, root, w, h);
+    }
 }

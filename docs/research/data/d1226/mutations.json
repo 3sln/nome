@@ -1,0 +1,51 @@
+[
+ {
+  "name": "d1226-use-viewport-noop",
+  "file": "kin/projloop.kin",
+  "change": "(pj-first-area geo mode area) -> (pj-first-area geo mode area)",
+  "gate": "kin/scripts/engine page viewport",
+  "result": "RED",
+  "detail": "engine: 10 of 11 (90.9%)",
+  "note": "survived against the first row (an image size, which layout fixes); RED after the row asked for a paint-time border-radius in vw"
+ },
+ {
+  "name": "d1226-stale-ignores-viewport",
+  "file": "kin/unitfaces.kin",
+  "change": "(if (or (!= (cells-at vp 0) (cells-at vp 2)) (!= (cells-at vp 1) (cells-at vp 3))) -> (if (or (!= (cells-at vp 0) (cells-at vp 2)) (!= (cells-at vp 1) (cells-at vp 3)))",
+  "gate": "kin/scripts/engine page viewport",
+  "result": "RED",
+  "detail": "engine: 10 of 11 (90.9%)"
+ },
+ {
+  "name": "d1226-fill-keeps-old-lengths",
+  "file": "kin/unitfaces.kin",
+  "change": "(if (== (vp-set vp 1 w h) 1) -> (if (== (vp-set vp 1 w h) 2)",
+  "gate": "kin/scripts/engine page viewport",
+  "result": "RED",
+  "detail": "engine: 9 of 11 (81.8%)"
+ },
+ {
+  "name": "d1226-no-refill-on-move",
+  "file": "kin/projloop.kin",
+  "change": "next-room mode dir root vw vh vp) 1) -> next-room mode dir root vw vh vp) 2)",
+  "gate": "kin/scripts/engine page viewport",
+  "result": "RED",
+  "detail": "engine: 10 of 11 (90.9%)"
+ },
+ {
+  "name": "d1226-shapes-config-viewport",
+  "file": "kin/projloop.kin",
+  "change": "ctext cdt cdx cdb root w h shapes) -> ctext cdt cdx cdb root vw vh shapes)",
+  "gate": "kin/scripts/engine page viewport",
+  "result": "RED",
+  "detail": "engine: 10 of 11 (90.9%)"
+ },
+ {
+  "name": "d1226-vp-width-config",
+  "file": "kin/cssvalues.kin",
+  "change": "(if (and (>= (cells-len vp) 2) (>= (cells-at vp 0) 0)) -> (if (and (>= (cells-len vp) 2) (>= (cells-at vp 0) 100000000))",
+  "gate": "kin/scripts/engine page viewport",
+  "result": "RED",
+  "detail": "engine: 2 of 11 (18.2%)"
+ }
+]

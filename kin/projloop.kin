@@ -29,8 +29,18 @@
             [nome.blocklayout :refer [bl-content-inline]]
             [nome.transformlayout :refer [tl-position]]
             [nome.inlinerect :refer [ir-image-place]]
-            [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob]]
+            [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
+                               bytes-len bytes-at bytes-push]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [nome.cssvalues :refer [ctx-fill vp-width vp-height vp-set]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.substitute :refer [su-text]]
+            [nome.props :refer [prop-shape-outside prop-shape-margin]]
+            [nome.usedlen :refer [ul-font-size ul-pct-add ul-length ul-shape-margin]]
+            [nome.usedtext :refer [ut-writer us-shape-outside]]
+            [nome.exclusion :refer [ex-parse-outside]]
+            [nome.unitfaces :refer [uf-viewport-fill]]
+            [nome.blocklayout :refer [bm-at bm-float]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks]]
             [nome.flowpage :refer [fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw]]
@@ -42,7 +52,7 @@
             [nome.footnote :refer [fn-record-count]]
             [nome.blocklayout :refer [bm-resolve-blocks bm-complete-fragment-edges bm-atomic-pct-blocks]]
             [nome.tablelayout :refer [tl-prepare tl-widths]]
-            [nome.layoutfill :refer [lo-positioned-rows lo-grid-columns]]
+            [nome.layoutfill :refer [lo-positioned-rows lo-grid-columns lo-layout-facts]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-check-cap se-winner se-holds
                                  se-cycle-length]]
@@ -123,6 +133,16 @@
   (return (pj-medium-box (cells-at geo (pcx-geo-area-width))
                          (cells-at geo (pcx-geo-area-height)) mode out)))
 
+(defn ^:pub ^I32 pj-use-viewport [^:mut ^Cells vp ^Cells geo ^I32 mode]
+  (comment "Makes a projection's viewport, its first page's area from its")
+  (comment "geometry rows `geo`, the document's (`vp`, D1226) before its")
+  (comment "paint inputs are built: an earlier projection emitted after")
+  (comment "another on a different medium fills its own. Answers 1 when it")
+  (comment "moved.")
+  (let [^Cells area (new-cells)]
+    (pj-first-area geo mode area)
+    (return (vp-set vp 0 (cells-at area 0) (cells-at area 1)))))
+
 (defn ^:pub ^I32 pj-page-geometry [^Cells boxes ^Cells kids ^Cells nodes
                                    ^Cells text ^Blob t ^Cells rows
                                    ^:mut ^Cells facts ^Cells model ^Cells pgen
@@ -168,21 +188,24 @@
 (defn ^:pub ^I32 pj-viewport-guess [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                                     ^I32 inline ^I32 first-room ^I32 next-room
                                     ^I32 mode ^I32 dir ^I32 root
-                                    ^:mut ^Cells out]
+                                    ^:mut ^Cells vp]
   (comment "The viewport a host fills its used lengths against before the")
   (comment "box tree and facts exist: the first page's area with no break")
-  (comment "moving its side and no named first page -- what `pj-viewport`")
-  (comment "answers for nearly every document. Physical width then height")
-  (comment "into `out`; answers 2.")
+  (comment "moving its side and no named first page -- what `pj-project`")
+  (comment "settles for nearly every document. Into the document's viewport")
+  (comment "arena `vp` (`nome.cssvalues`' `vp-set`, D1226); answers 1 when")
+  (comment "it moved.")
   (let [^Cells gbox (new-cells)
-        ^Cells ggeo (new-cells)]
+        ^Cells ggeo (new-cells)
+        ^Cells garea (new-cells)]
     (pj-medium-box inline first-room mode gbox)
     (let [^I32 gw (cells-at gbox 0)
           ^I32 gh (cells-at gbox 1)
           ^I32 gprog (rd-progression mode dir)]
       (cw-page-geometry-progression cpg cdt cdx cdb root gw gh mode dir
                                     inline first-room next-room gprog ggeo))
-    (return (pj-first-area ggeo mode out))))
+    (pj-first-area ggeo mode garea)
+    (return (vp-set vp 0 (cells-at garea 0) (cells-at garea 1)))))
 
 (defn ^:pub ^I32 pj-viewport [^Cells boxes ^Cells kids ^Cells nodes
                               ^Cells text ^Blob t ^Cells rows ^Cells facts
@@ -190,13 +213,14 @@
                               ^Cells cdx ^Cells cdb ^Cells style ^Cells sindex
                               ^Cells cnames ^Cells ctext ^I32 broot ^I32 inline
                               ^I32 first-room ^I32 next-room ^I32 mode
-                              ^I32 dir ^I32 root ^:mut ^Cells out]
+                              ^I32 dir ^I32 root ^I32 vw ^I32 vh
+                              ^:mut ^Cells vp]
   (comment "The projection's viewport, the first page's area as")
-  (comment "`pj-project` will lay it out, into `out` (physical width then")
-  (comment "height). Answers 1 when it differs from what `out` held -- the")
-  (comment "guess the host's used lengths and `facts` were filled against,")
-  (comment "which it then fills again -- else 0. The facts the prelude")
-  (comment "rewrites (a footnote's flow) are a copy's.")
+  (comment "`pj-project` will lay it out, into `vp` (D1226). Answers 1 when")
+  (comment "it differs from the viewport `vp` held -- the guess the used")
+  (comment "lengths and `facts` were filled against, which `pj-project` then")
+  (comment "fills again -- else 0. The facts the prelude rewrites (a")
+  (comment "footnote's flow) are a copy's.")
   (let [^Cells vfacts (new-cells)
         ^Cells vgeo (new-cells)
         ^Cells varea (new-cells)
@@ -216,19 +240,86 @@
                       vpnames vpused vpcache vgeo broot inline first-room
                       next-room mode dir root)
     (pj-first-area vgeo mode varea)
-    (if (< (cells-len out) 2)
-      (set changed 1)
-      (if (or (!= (cells-at out 0) (cells-at varea 0))
-              (!= (cells-at out 1) (cells-at varea 1)))
-        (set changed 1)))
-    (cells-drop out 0)
-    (cells-push out (cells-at varea 0))
-    (cells-push out (cells-at varea 1))
+    (if (or (!= (vp-width vp vw) (cells-at varea 0))
+            (!= (vp-height vp vh) (cells-at varea 1)))
+      (set changed 1))
+    (vp-set vp 0 (cells-at varea 0) (cells-at varea 1))
     (return changed)))
+
+(defn ^I32 pj-space [^I32 c]
+  (comment "Whether byte `c` is white space a computed value is trimmed of.")
+  (if (or (== c 32) (== c 9) (== c 10) (== c 13) (== c 12) (== c 11))
+    (return 1))
+  (return 0))
+
+(defn ^I32 pj-none [^Bytes v]
+  (comment "Whether `v` is exactly `none`.")
+  (if (!= (bytes-len v) 4) (return 0))
+  (if (and (== (bytes-at v 0) 110) (== (bytes-at v 1) 111)
+           (== (bytes-at v 2) 110) (== (bytes-at v 3) 101))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pj-float-shapes [^Cells boxes ^Cells nodes ^Blob t
+                                  ^Cells rows ^Cells sizes ^Cells lens
+                                  ^Cells model ^Cells style ^Cells sindex
+                                  ^Cells cnames ^Cells ctext ^Bytes cdt
+                                  ^Cells cdx ^Cells cdb ^I32 root ^I32 vw
+                                  ^I32 vh ^:mut ^Cells out]
+  (comment "`nome.exclusion`'s `shapes` arena (D1031, from the hosts in")
+  (comment "D1226): one record per floated box whose `shape-outside` is not")
+  (comment "`none`, read by `ex-parse-outside` from the computed value's")
+  (comment "tokens in the element's own length context, with its")
+  (comment "`shape-margin` in LayoutUnits. A percentage `shape-margin` keeps")
+  (comment "only its length part (parked: it is of the containing block's")
+  (comment "inline size). A value the parser does not read writes nothing,")
+  (comment "and the float wraps its margin box as one with `none` does.")
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (and (>= el 0) (!= (bm-at model b (bm-float)) 0))
+              (let [^Bytes v (new-bytes)
+                    ^Bytes mv (new-bytes)
+                    ^Bytes src (new-bytes)
+                    ^:mut ^I32 from 0
+                    ^:mut ^I32 to 0
+                    ^:mut ^I32 pct 0
+                    ^:mut ^I32 k 0]
+                (su-text style sindex nodes cnames ctext cdt cdx cdb el
+                         (prop-shape-outside) v)
+                (set to (bytes-len v))
+                (while (and (< from to) (== (pj-space (bytes-at v from)) 1))
+                  (set from (+ from 1)))
+                (while (and (> to from) (== (pj-space (bytes-at v (- to 1))) 1))
+                  (set to (- to 1)))
+                (set k from)
+                (while (< k to)
+                  (do (bytes-push src (bytes-at v k))
+                      (set k (+ k 1))))
+                (if (and (> (bytes-len src) 0) (== (pj-none src) 0))
+                  (let [^Cells toks (new-cells)
+                        ^Cells ctx (new-cells)
+                        ^:mut ^I32 margin 0]
+                    (su-text style sindex nodes cnames ctext cdt cdx cdb el
+                             (prop-shape-margin) mv)
+                    (set k 0)
+                    (while (< k (bytes-len mv))
+                      (do (if (== (bytes-at mv k) 37) (set pct 1))
+                          (set k (+ k 1))))
+                    (if (== pct 1)
+                      (set margin (ul-pct-add t rows lens el (ul-shape-margin)))
+                      (set margin (ul-length lens el (ul-shape-margin))))
+                    (css-tokenize toks (bytes-blob src))
+                    (ctx-fill ctx (ul-font-size sizes (ut-writer rows el (us-shape-outside)) root)
+                              root 0 0 0 0 vw vh 0)
+                    (ex-parse-outside out (new-cells) (new-cells) (new-cells) ctx
+                                      (bytes-blob src) toks b margin))))))
+          (set b (+ b 1))))
+    (return (cells-len out))))
 
 ;; ---------------------------------------------------------------- the loop
 
-(defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes
+(defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
                              ^Blobs faces ^Blob fdesc ^Cells fspan
@@ -622,3 +713,50 @@
     (cells-push info (cells-at tstat (tc-stat-forgot)))
     (cells-push info (rd-projection-progression brk broot mode dir))
     (return (cells-len pagefrags))))
+
+(defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes
+                             ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
+                             ^:mut ^Cells sizes ^:mut ^Cells lens ^Cells wmd
+                             ^Cells imgs ^Blobs faces ^Blob fdesc ^Cells fspan
+                             ^:mut ^Cells facts ^:mut ^Cells model
+                             ^:mut ^Cells brk
+                             ^:mut ^Cells gnames ^:mut ^Cells gtext
+                             ^:mut ^Cells auto ^:mut ^Cells tlinks
+                             ^:mut ^Cells frags ^:mut ^Cells placed
+                             ^:mut ^Cells windows ^:mut ^Cells texts
+                             ^:mut ^Cells runs ^:mut ^Cells uni
+                             ^:mut ^Cells out ^:mut ^Cells info
+                             ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                             ^Cells pgen ^Cells pimg ^Cells gcx
+                             ^Cells style ^Cells sindex ^Cells cnames ^Cells ctext
+                             ^:mut ^Cells geo
+                             ^I32 broot ^I32 inline ^I32 first-room
+                             ^I32 next-room ^I32 mode ^I32 dir ^I32 root
+                             ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp]
+  (comment "SPEC 2.2's loop, every host's one call (D1226). The host filled")
+  (comment "`sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the")
+  (comment "`pj-viewport-guess` it made before the box tree (`vw` by `vh`,")
+  (comment "the config's, where `vp` is empty). The viewport is the first")
+  (comment "page's area (D1225): when the projection's own geometry prelude")
+  (comment "moves it -- a `:left`/`:right` or named first page -- the used")
+  (comment "lengths and the facts are filled again here, once. Then the float")
+  (comment "shapes, and the loop at that viewport.")
+  (if (== (pj-viewport boxes kids nodes text t rows facts model pgen cpg cdt
+                       cdx cdb style sindex cnames ctext broot inline first-room
+                       next-room mode dir root vw vh vp) 1)
+    (do (uf-viewport-fill faces fdesc fspan t rows nodes sizes lens share root
+                          vw vh vp)
+        (cells-drop facts 0)
+        (cells-drop model 0)
+        (lo-layout-facts boxes kids nodes text t rows sizes lens imgs wmd gnames
+                         gtext (new-cells) broot root facts model)))
+  (let [^I32 w (vp-width vp vw)
+        ^I32 h (vp-height vp vh)
+        ^Cells shapes (new-cells)]
+    (pj-float-shapes boxes nodes t rows sizes lens model style sindex cnames
+                     ctext cdt cdx cdb root w h shapes)
+    (return (pj-run boxes kids nodes attrs text t rows sizes lens wmd imgs faces
+                    fdesc fspan facts model brk shapes gnames gtext auto tlinks
+                    frags placed windows texts runs uni out info cpg cdt cdx cdb
+                    pgen pimg gcx style sindex cnames ctext geo broot inline
+                    first-room next-room mode dir root w h))))

@@ -1732,6 +1732,39 @@ func CtxFill(ctx *port.Cells, font int32, root int32, capx int32, rcapx int32, l
 	return 0
 }
 
+func VpWidth(vp *port.Cells, vw int32) int32 {
+	// The viewport's width: a projection's, else the config's `vw`.
+	if (port.CellsLen(vp) >= 2) && (port.CellsAt(vp, 0) >= 0) {
+		return port.CellsAt(vp, 0)
+	}
+	return vw
+}
+
+func VpHeight(vp *port.Cells, vh int32) int32 {
+	// The viewport's height: a projection's, else the config's `vh`.
+	if (port.CellsLen(vp) >= 2) && (port.CellsAt(vp, 1) >= 0) {
+		return port.CellsAt(vp, 1)
+	}
+	return vh
+}
+
+func VpSet(vp *port.Cells, slot int32, w int32, h int32) int32 {
+	// Writes `w` and `h` at pair `slot` (0 the viewport, 1 the filled
+	// pair), growing an empty arena to its four cells. Answers 1 when
+	// the pair moved.
+	for port.CellsLen(vp) < 4 {
+		port.CellsPush(vp, -1)
+	}
+	var at int32 = slot * 2
+	var moved int32 = 0
+	if (port.CellsAt(vp, at) != w) || (port.CellsAt(vp, at+1) != h) {
+		moved = 1
+	}
+	port.CellsSet(vp, at, w)
+	port.CellsSet(vp, at+1, h)
+	return moved
+}
+
 func mulOneSigned(a int32, b int32) int32 {
 	// `mul-one` with signs, which the unsigned one cannot have: its
 	// base-thousand split is a statement about digits and a negative

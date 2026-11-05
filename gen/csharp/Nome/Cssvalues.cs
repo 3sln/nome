@@ -1570,6 +1570,36 @@ public static class Cssvalues {
         nome.Port.CellsSet(ctx, CxVertical(), vertical);
         return 0;
     }
+    public static int VpWidth(nome.Port.Cells vp, int vw) {
+        // The viewport's width: a projection's, else the config's `vw`.
+        if ((nome.Port.CellsLen(vp) >= 2) && (nome.Port.CellsAt(vp, 0) >= 0)) {
+            return nome.Port.CellsAt(vp, 0);
+        }
+        return vw;
+    }
+    public static int VpHeight(nome.Port.Cells vp, int vh) {
+        // The viewport's height: a projection's, else the config's `vh`.
+        if ((nome.Port.CellsLen(vp) >= 2) && (nome.Port.CellsAt(vp, 1) >= 0)) {
+            return nome.Port.CellsAt(vp, 1);
+        }
+        return vh;
+    }
+    public static int VpSet(nome.Port.Cells vp, int slot, int w, int h) {
+        // Writes `w` and `h` at pair `slot` (0 the viewport, 1 the filled
+        // pair), growing an empty arena to its four cells. Answers 1 when
+        // the pair moved.
+        while (nome.Port.CellsLen(vp) < 4) {
+            nome.Port.CellsPush(vp, -1);
+        }
+        int at = slot * 2;
+        int moved = 0;
+        if ((nome.Port.CellsAt(vp, at) != w) || (nome.Port.CellsAt(vp, at + 1) != h)) {
+            moved = 1;
+        }
+        nome.Port.CellsSet(vp, at, w);
+        nome.Port.CellsSet(vp, at + 1, h);
+        return moved;
+    }
     internal static int MulOneSigned(int a, int b) {
         // `mul-one` with signs, which the unsigned one cannot have: its
         // base-thousand split is a statement about digits and a negative

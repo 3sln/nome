@@ -1,0 +1,34 @@
+{
+ "reference": "D1225 after hashes (docs/research/data/d1225/go-inventory.json.gz)",
+ "inputs": 1090,
+ "hosts": {
+  "go": {
+   "identical": 1089,
+   "differ": [
+    "test/clip/filter-effects-1.html"
+   ]
+  },
+  "rust": {
+   "identical": 1089,
+   "differ": [
+    "test/clip/filter-effects-1.html"
+   ]
+  },
+  "java": {
+   "identical": 1089,
+   "differ": [
+    "test/clip/filter-effects-1.html"
+   ]
+  },
+  "csharp": {
+   "identical": 1089,
+   "differ": [
+    "test/clip/filter-effects-1.html"
+   ]
+  }
+ },
+ "explanations": {
+  "test/clip/filter-effects-1.html": "its D1225 reference is the 300s stage-limit breach under load (as in D1224/D1225); rendered alone with NOME_LIMIT_STAGE_MS=1800000, HEAD 8929f858 and this tree print the same PDF (sha1 763f7d0f24cce458e8a3a7c6462eb22cb5cccda4)"
+ },
+ "method": "driver-<host> (render-java) --stage=render --base=file:/// --root=<input dir>, drivers built from this tree by kin/scripts/driver build; inputs as in d1225"
+}

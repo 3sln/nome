@@ -25,16 +25,12 @@ public final class Projection {
     private final int nextRoom;
     private final nome.Port.Cells geo;
     private final int prog;
-    /** The first page's page area, the viewport (D1225). */
-    private final int vw, vh;
 
     Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
                boolean settled, nome.Port.Cells frags, nome.Port.Cells placed,
                nome.Port.Cells windows, int mode, nome.Port.Cells texts, nome.Port.Cells runs,
                nome.Port.Cells uni, int inlineSize, int firstRoom,
-               int nextRoom, nome.Port.Cells geo, int prog, int vw, int vh) {
-        this.vw = vw;
-        this.vh = vh;
+               int nextRoom, nome.Port.Cells geo, int prog) {
         this.state = state;
         this.boxes = boxes;
         this.pages = pages;
@@ -123,7 +119,7 @@ public final class Projection {
         in.images = nome.Port.newCells(); in.lattice = nome.Port.newCells();
         in.index = nome.Port.newCells(); in.tags = nome.Port.newCells();
         d.paintInputs(e, frags, placed, texts, in.steps, in.colours, in.borders, in.radii,
-            in.images, in.lattice, in.index, in.tags, vw, vh);
+            in.images, in.lattice, in.index, in.tags, geo, mode);
         return in;
     }
 

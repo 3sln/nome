@@ -17,10 +17,11 @@
 ;; `flex`) only costs a lookup.
 (ns nome.unitfaces
   (:require [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at new-cells]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-u8]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-element]]
             [nome.usedtext :refer [ut-at ut-writer us-font-size]]
             [nome.usedlen :refer [ul-fill ul-count ul-slot ul-um-stride]]
+            [nome.cssvalues :refer [vp-width vp-height vp-set]]
             [nome.textfaces :refer [tf-face-set tf-face-of]]
             [nome.cmap :refer [glyph-for]]
             [nome.metrics :refer [units-per-em x-height advance]]
@@ -131,3 +132,34 @@
     (uf-metrics faces fdesc fspan t rows nodes (cells-len sizes) um)
     (return (ul-fill t rows nodes sizes lens toks prog ops stack ctx split
                      share um root vw vh))))
+
+(defn ^:pub ^I32 uf-stale [^Cells sizes ^Cells nodes ^Cells vp]
+  (comment "Whether a document's used lengths want `uf-viewport-fill`: a node")
+  (comment "made since they were filled, or a viewport other than the one they")
+  (comment "were filled against (D1226, `nome.cssvalues`' `vp-set`).")
+  (if (< (cells-len sizes) (node-count nodes))
+    (return 1))
+  (if (< (cells-len vp) 4)
+    (return 0))
+  (if (< (cells-at vp 0) 0)
+    (return 0))
+  (if (or (!= (cells-at vp 0) (cells-at vp 2)) (!= (cells-at vp 1) (cells-at vp 3)))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 uf-viewport-fill [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t
+                                   ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                                   ^:mut ^Cells lens ^Cells share ^I32 root
+                                   ^I32 vw ^I32 vh ^:mut ^Cells vp]
+  (comment "A document's used lengths, every host's door (D1226): against")
+  (comment "`vp`'s viewport, else the config's `vw` by `vh`; filled again from")
+  (comment "the first node when that moved since the last fill, else extended")
+  (comment "to the nodes made since.")
+  (let [^I32 w (vp-width vp vw)
+        ^I32 h (vp-height vp vh)]
+    (if (== (vp-set vp 1 w h) 1)
+      (do (cells-drop sizes 0)
+          (cells-drop lens 0)))
+    (return (uf-used-fill faces fdesc fspan t rows nodes sizes lens (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) share root w h))))

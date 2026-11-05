@@ -58,6 +58,16 @@ public final class Projloop {
         // the geometry rows (whose extents are logical). Answers 2.
         return pjMediumBox(nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaWidth()), nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaHeight()), mode, out);
     }
+    public static int pjUseViewport(nome.Port.Cells vp, nome.Port.Cells geo, int mode) {
+        // Makes a projection's viewport, its first page's area from its
+        // geometry rows `geo`, the document's (`vp`, D1226) before its
+        // paint inputs are built: an earlier projection emitted after
+        // another on a different medium fills its own. Answers 1 when it
+        // moved.
+        nome.Port.Cells area = nome.Port.newCells();
+        pjFirstArea(geo, mode, area);
+        return Cssvalues.vpSet(vp, 0, nome.Port.cellsAt(area, 0), nome.Port.cellsAt(area, 1));
+    }
     public static int pjPageGeometry(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells pgen, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells brk, nome.Port.Cells notes, nome.Port.Bytes ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pcache, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root) {
         // The page geometry rows a projection takes (D1124): the break
         // values, carried to where they can happen (D1068: a first child's
@@ -91,28 +101,31 @@ public final class Projloop {
         }
         return pfirst;
     }
-    public static int pjViewportGuess(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells out) {
+    public static int pjViewportGuess(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells vp) {
         // The viewport a host fills its used lengths against before the
         // box tree and facts exist: the first page's area with no break
-        // moving its side and no named first page -- what `pj-viewport`
-        // answers for nearly every document. Physical width then height
-        // into `out`; answers 2.
+        // moving its side and no named first page -- what `pj-project`
+        // settles for nearly every document. Into the document's viewport
+        // arena `vp` (`nome.cssvalues`' `vp-set`, D1226); answers 1 when
+        // it moved.
         nome.Port.Cells gbox = nome.Port.newCells();
         nome.Port.Cells ggeo = nome.Port.newCells();
+        nome.Port.Cells garea = nome.Port.newCells();
         pjMediumBox(inline, firstRoom, mode, gbox);
         int gw = nome.Port.cellsAt(gbox, 0);
         int gh = nome.Port.cellsAt(gbox, 1);
         int gprog = Round.rdProgression(mode, dir);
         Cascadeloop.cwPageGeometryProgression(cpg, cdt, cdx, cdb, root, gw, gh, mode, dir, inline, firstRoom, nextRoom, gprog, ggeo);
-        return pjFirstArea(ggeo, mode, out);
+        pjFirstArea(ggeo, mode, garea);
+        return Cssvalues.vpSet(vp, 0, nome.Port.cellsAt(garea, 0), nome.Port.cellsAt(garea, 1));
     }
-    public static int pjViewport(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells pgen, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells out) {
+    public static int pjViewport(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells pgen, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, nome.Port.Cells vp) {
         // The projection's viewport, the first page's area as
-        // `pj-project` will lay it out, into `out` (physical width then
-        // height). Answers 1 when it differs from what `out` held -- the
-        // guess the host's used lengths and `facts` were filled against,
-        // which it then fills again -- else 0. The facts the prelude
-        // rewrites (a footnote's flow) are a copy's.
+        // `pj-project` will lay it out, into `vp` (D1226). Answers 1 when
+        // it differs from the viewport `vp` held -- the guess the used
+        // lengths and `facts` were filled against, which `pj-project` then
+        // fills again -- else 0. The facts the prelude rewrites (a
+        // footnote's flow) are a copy's.
         nome.Port.Cells vfacts = nome.Port.newCells();
         nome.Port.Cells vgeo = nome.Port.newCells();
         nome.Port.Cells varea = nome.Port.newCells();
@@ -130,17 +143,89 @@ public final class Projloop {
         }
         pjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root);
         pjFirstArea(vgeo, mode, varea);
-        if (nome.Port.cellsLen(out) < 2) {
-            changed = 1;
-        } else if ((nome.Port.cellsAt(out, 0) != nome.Port.cellsAt(varea, 0)) || (nome.Port.cellsAt(out, 1) != nome.Port.cellsAt(varea, 1))) {
+        if ((Cssvalues.vpWidth(vp, vw) != nome.Port.cellsAt(varea, 0)) || (Cssvalues.vpHeight(vp, vh) != nome.Port.cellsAt(varea, 1))) {
             changed = 1;
         }
-        nome.Port.cellsDrop(out, 0);
-        nome.Port.cellsPush(out, nome.Port.cellsAt(varea, 0));
-        nome.Port.cellsPush(out, nome.Port.cellsAt(varea, 1));
+        Cssvalues.vpSet(vp, 0, nome.Port.cellsAt(varea, 0), nome.Port.cellsAt(varea, 1));
         return changed;
     }
-    public static int pjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh) {
+    public static int pjSpace(int c) {
+        // Whether byte `c` is white space a computed value is trimmed of.
+        if ((c == 32) || (c == 9) || (c == 10) || (c == 13) || (c == 12) || (c == 11)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int pjNone(nome.Port.Bytes v) {
+        // Whether `v` is exactly `none`.
+        if (nome.Port.bytesLen(v) != 4) {
+            return 0;
+        }
+        if ((nome.Port.bytesAt(v, 0) == 110) && (nome.Port.bytesAt(v, 1) == 111) && (nome.Port.bytesAt(v, 2) == 110) && (nome.Port.bytesAt(v, 3) == 101)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int pjFloatShapes(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells model, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int root, int vw, int vh, nome.Port.Cells out) {
+        // `nome.exclusion`'s `shapes` arena (D1031, from the hosts in
+        // D1226): one record per floated box whose `shape-outside` is not
+        // `none`, read by `ex-parse-outside` from the computed value's
+        // tokens in the element's own length context, with its
+        // `shape-margin` in LayoutUnits. A percentage `shape-margin` keeps
+        // only its length part (parked: it is of the containing block's
+        // inline size). A value the parser does not read writes nothing,
+        // and the float wraps its margin box as one with `none` does.
+        int b = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if ((el >= 0) && (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0)) {
+                nome.Port.Bytes v = nome.Port.newBytes();
+                nome.Port.Bytes mv = nome.Port.newBytes();
+                nome.Port.Bytes src = nome.Port.newBytes();
+                int from = 0;
+                int to = 0;
+                int pct = 0;
+                int k = 0;
+                Substitute.suText(style, sindex, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propShapeOutside(), v);
+                to = nome.Port.bytesLen(v);
+                while ((from < to) && (pjSpace(nome.Port.bytesAt(v, from)) == 1)) {
+                    from += 1;
+                }
+                while ((to > from) && (pjSpace(nome.Port.bytesAt(v, to - 1)) == 1)) {
+                    to -= 1;
+                }
+                k = from;
+                while (k < to) {
+                    nome.Port.bytesPush(src, nome.Port.bytesAt(v, k));
+                    k += 1;
+                }
+                if ((nome.Port.bytesLen(src) > 0) && (pjNone(src) == 0)) {
+                    nome.Port.Cells toks = nome.Port.newCells();
+                    nome.Port.Cells ctx = nome.Port.newCells();
+                    int margin = 0;
+                    Substitute.suText(style, sindex, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propShapeMargin(), mv);
+                    k = 0;
+                    while (k < nome.Port.bytesLen(mv)) {
+                        if (nome.Port.bytesAt(mv, k) == 37) {
+                            pct = 1;
+                        }
+                        k += 1;
+                    }
+                    if (pct == 1) {
+                        margin = Usedlen.ulPctAdd(t, rows, lens, el, Usedlen.ulShapeMargin());
+                    } else {
+                        margin = Usedlen.ulLength(lens, el, Usedlen.ulShapeMargin());
+                    }
+                    Csstokens.cssTokenize(toks, nome.Port.bytesBlob(src));
+                    Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, Usedtext.usShapeOutside()), root), root, 0, 0, 0, 0, vw, vh, 0);
+                    Exclusion.exParseOutside(out, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, nome.Port.bytesBlob(src), toks, b, margin);
+                }
+            }
+            b += 1;
+        }
+        return nome.Port.cellsLen(out);
+    }
+    public static int pjRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
         // says the state settled or cycled, then every placement the
@@ -541,5 +626,26 @@ public final class Projloop {
         nome.Port.cellsPush(info, nome.Port.cellsAt(tstat, Textpass.tcStatForgot()));
         nome.Port.cellsPush(info, Round.rdProjectionProgression(brk, broot, mode, dir));
         return nome.Port.cellsLen(pagefrags);
+    }
+    public static int pjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells share, int vw, int vh, nome.Port.Cells vp) {
+        // SPEC 2.2's loop, every host's one call (D1226). The host filled
+        // `sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the
+        // `pj-viewport-guess` it made before the box tree (`vw` by `vh`,
+        // the config's, where `vp` is empty). The viewport is the first
+        // page's area (D1225): when the projection's own geometry prelude
+        // moves it -- a `:left`/`:right` or named first page -- the used
+        // lengths and the facts are filled again here, once. Then the float
+        // shapes, and the loop at that viewport.
+        if (pjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp) == 1) {
+            Unitfaces.ufViewportFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, share, root, vw, vh, vp);
+            nome.Port.cellsDrop(facts, 0);
+            nome.Port.cellsDrop(model, 0);
+            Layoutfill.loLayoutFacts(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, wmd, gnames, gtext, nome.Port.newCells(), broot, root, facts, model);
+        }
+        int w = Cssvalues.vpWidth(vp, vw);
+        int h = Cssvalues.vpHeight(vp, vh);
+        nome.Port.Cells shapes = nome.Port.newCells();
+        pjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, shapes);
+        return pjRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h);
     }
 }

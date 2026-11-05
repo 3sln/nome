@@ -4,6 +4,9 @@
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::cascadeloop::*;
+use crate::nome::csstokens::*;
+use crate::nome::cssvalues::*;
+use crate::nome::exclusion::*;
 use crate::nome::flowpage::*;
 use crate::nome::footarea::*;
 use crate::nome::footflow::*;
@@ -19,12 +22,17 @@ use crate::nome::margin::*;
 use crate::nome::modelmeta::*;
 use crate::nome::pagectx::*;
 use crate::nome::pageref::*;
+use crate::nome::props::*;
 use crate::nome::round::*;
 use crate::nome::settle::*;
 use crate::nome::stickyposition::*;
+use crate::nome::substitute::*;
 use crate::nome::tablelayout::*;
 use crate::nome::textpass::*;
 use crate::nome::transformlayout::*;
+use crate::nome::unitfaces::*;
+use crate::nome::usedlen::*;
+use crate::nome::usedtext::*;
 use crate::nome::wm::*;
 
 pub fn pj_info_pages() -> i32 {
@@ -80,6 +88,16 @@ pub fn pj_first_area(geo: &mut crate::port::Cells, mode: i32, mut out: &mut crat
     // the geometry rows (whose extents are logical). Answers 2.
     return pj_medium_box(crate::port::cells_at(geo, pcx_geo_area_width()), crate::port::cells_at(geo, pcx_geo_area_height()), mode, out);
 }
+pub fn pj_use_viewport(mut vp: &mut crate::port::Cells, geo: &mut crate::port::Cells, mode: i32) -> i32 {
+    // Makes a projection's viewport, its first page's area from its
+    // geometry rows `geo`, the document's (`vp`, D1226) before its
+    // paint inputs are built: an earlier projection emitted after
+    // another on a different medium fills its own. Answers 1 when it
+    // moved.
+    let area: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pj_first_area(geo, mode, area);
+    return vp_set(vp, 0, crate::port::cells_at(area, 0), crate::port::cells_at(area, 1));
+}
 pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, model: &mut crate::port::Cells, pgen: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut notes: &mut crate::port::Cells, mut ptext: &mut Vec<u8>, mut pnames: &mut crate::port::Cells, mut pused: &mut crate::port::Cells, mut pcache: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32) -> i32 {
     // The page geometry rows a projection takes (D1124): the break
     // values, carried to where they can happen (D1068: a first child's
@@ -113,28 +131,31 @@ pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     }
     return pfirst;
 }
-pub fn pj_viewport_guess(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pj_viewport_guess(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, mut vp: &mut crate::port::Cells) -> i32 {
     // The viewport a host fills its used lengths against before the
     // box tree and facts exist: the first page's area with no break
-    // moving its side and no named first page -- what `pj-viewport`
-    // answers for nearly every document. Physical width then height
-    // into `out`; answers 2.
+    // moving its side and no named first page -- what `pj-project`
+    // settles for nearly every document. Into the document's viewport
+    // arena `vp` (`nome.cssvalues`' `vp-set`, D1226); answers 1 when
+    // it moved.
     let gbox: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ggeo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let garea: &mut crate::port::Cells = &mut crate::port::Cells::new();
     pj_medium_box(inline, first_room, mode, gbox);
     let gw: i32 = crate::port::cells_at(gbox, 0);
     let gh: i32 = crate::port::cells_at(gbox, 1);
     let gprog: i32 = rd_progression(mode, dir);
     cw_page_geometry_progression(cpg, cdt, cdx, cdb, root, gw, gh, mode, dir, inline, first_room, next_room, gprog, ggeo);
-    return pj_first_area(ggeo, mode, out);
+    pj_first_area(ggeo, mode, garea);
+    return vp_set(vp, 0, crate::port::cells_at(garea, 0), crate::port::cells_at(garea, 1));
 }
-pub fn pj_viewport(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, pgen: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pj_viewport(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, pgen: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, mut vp: &mut crate::port::Cells) -> i32 {
     // The projection's viewport, the first page's area as
-    // `pj-project` will lay it out, into `out` (physical width then
-    // height). Answers 1 when it differs from what `out` held -- the
-    // guess the host's used lengths and `facts` were filled against,
-    // which it then fills again -- else 0. The facts the prelude
-    // rewrites (a footnote's flow) are a copy's.
+    // `pj-project` will lay it out, into `vp` (D1226). Answers 1 when
+    // it differs from the viewport `vp` held -- the guess the used
+    // lengths and `facts` were filled against, which `pj-project` then
+    // fills again -- else 0. The facts the prelude rewrites (a
+    // footnote's flow) are a copy's.
     let vfacts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let vgeo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let varea: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -152,17 +173,89 @@ pub fn pj_viewport(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
     }
     pj_page_geometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vgeo, broot, inline, first_room, next_room, mode, dir, root);
     pj_first_area(vgeo, mode, varea);
-    if crate::port::cells_len(out) < 2 {
-        changed = 1;
-    } else if (crate::port::cells_at(out, 0) != crate::port::cells_at(varea, 0)) || (crate::port::cells_at(out, 1) != crate::port::cells_at(varea, 1)) {
+    if (vp_width(vp, vw) != crate::port::cells_at(varea, 0)) || (vp_height(vp, vh) != crate::port::cells_at(varea, 1)) {
         changed = 1;
     }
-    crate::port::cells_drop(out, 0);
-    crate::port::cells_push(out, crate::port::cells_at(varea, 0));
-    crate::port::cells_push(out, crate::port::cells_at(varea, 1));
+    vp_set(vp, 0, crate::port::cells_at(varea, 0), crate::port::cells_at(varea, 1));
     return changed;
 }
-pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32) -> i32 {
+pub(crate) fn pj_space(c: i32) -> i32 {
+    // Whether byte `c` is white space a computed value is trimmed of.
+    if (c == 32) || (c == 9) || (c == 10) || (c == 13) || (c == 12) || (c == 11) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pj_none(v: &mut Vec<u8>) -> i32 {
+    // Whether `v` is exactly `none`.
+    if ((v).len() as i32) != 4 {
+        return 0;
+    }
+    if (((v)[(0) as usize] as i32) == 110) && (((v)[(1) as usize] as i32) == 111) && (((v)[(2) as usize] as i32) == 110) && (((v)[(3) as usize] as i32) == 101) {
+        return 1;
+    }
+    return 0;
+}
+pub fn pj_float_shapes(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `nome.exclusion`'s `shapes` arena (D1031, from the hosts in
+    // D1226): one record per floated box whose `shape-outside` is not
+    // `none`, read by `ex-parse-outside` from the computed value's
+    // tokens in the element's own length context, with its
+    // `shape-margin` in LayoutUnits. A percentage `shape-margin` keeps
+    // only its length part (parked: it is of the containing block's
+    // inline size). A value the parser does not read writes nothing,
+    // and the float wraps its margin box as one with `none` does.
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (el >= 0) && (bm_at(model, b, bm_float()) != 0) {
+            let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let mv: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let src: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let mut from: i32 = 0;
+            let mut to: i32 = 0;
+            let mut pct: i32 = 0;
+            let mut k: i32 = 0;
+            su_text(style, sindex, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_shape_outside(), v);
+            to = (v).len() as i32;
+            while (from < to) && (pj_space((v)[(from) as usize] as i32) == 1) {
+                from += 1;
+            }
+            while (to > from) && (pj_space((v)[(to - 1) as usize] as i32) == 1) {
+                to -= 1;
+            }
+            k = from;
+            while k < to {
+                crate::port::bytes_push(src, (v)[(k) as usize] as i32);
+                k += 1;
+            }
+            if (((src).len() as i32) > 0) && (pj_none(src) == 0) {
+                let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut margin: i32 = 0;
+                su_text(style, sindex, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_shape_margin(), mv);
+                k = 0;
+                while k < ((mv).len() as i32) {
+                    if ((mv)[(k) as usize] as i32) == 37 {
+                        pct = 1;
+                    }
+                    k += 1;
+                }
+                if pct == 1 {
+                    margin = ul_pct_add(t, rows, lens, el, ul_shape_margin());
+                } else {
+                    margin = ul_length(lens, el, ul_shape_margin());
+                }
+                css_tokenize(toks, &(src)[..]);
+                ctx_fill(ctx, ul_font_size(sizes, ut_writer(rows, el, us_shape_outside()), root), root, 0, 0, 0, 0, vw, vh, 0);
+                ex_parse_outside(out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(src)[..], toks, b, margin);
+            }
+        }
+        b += 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32) -> i32 {
     // SPEC 2.2's loop over a document already cascaded and boxed:
     // the text, the shrink passes, then rounds until `nome.settle`
     // says the state settled or cycled, then every placement the
@@ -563,4 +656,25 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     crate::port::cells_push(info, crate::port::cells_at(tstat, tc_stat_forgot()));
     crate::port::cells_push(info, rd_projection_progression(brk, broot, mode, dir));
     return crate::port::cells_len(pagefrags);
+}
+pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells) -> i32 {
+    // SPEC 2.2's loop, every host's one call (D1226). The host filled
+    // `sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the
+    // `pj-viewport-guess` it made before the box tree (`vw` by `vh`,
+    // the config's, where `vp` is empty). The viewport is the first
+    // page's area (D1225): when the projection's own geometry prelude
+    // moves it -- a `:left`/`:right` or named first page -- the used
+    // lengths and the facts are filled again here, once. Then the float
+    // shapes, and the loop at that viewport.
+    if pj_viewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, first_room, next_room, mode, dir, root, vw, vh, vp) == 1 {
+        uf_viewport_fill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, share, root, vw, vh, vp);
+        crate::port::cells_drop(facts, 0);
+        crate::port::cells_drop(model, 0);
+        lo_layout_facts(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, wmd, gnames, gtext, &mut crate::port::Cells::new(), broot, root, facts, model);
+    }
+    let w: i32 = vp_width(vp, vw);
+    let h: i32 = vp_height(vp, vh);
+    let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pj_float_shapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, shapes);
+    return pj_run(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, first_room, next_room, mode, dir, root, w, h);
 }

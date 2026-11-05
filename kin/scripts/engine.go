@@ -605,6 +605,32 @@ func main() {
         // The picture's size only (its line's x is the vertical page's business).
         vert:=strings.Split(on(nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()},`<img src=a.png style="width:50vw;height:50vh">`),",")
         check("page viewport: a vertical medium's inline extent is its height",strings.Join(vert[len(vert)-2:],","),"6400,12800]")
+        // D1226: the viewport is kin's arena (`vp-set`), and the hosts only
+        // carry it. Used lengths filled before any projection (here by the
+        // box tree) are filled again when the guess moves them; a projection
+        // emitted after another on a 200px medium paints at its own 400px area
+        // (`pj-use-viewport`); and the float shapes `pj-project` reads are the
+        // settled viewport's, after a named first page moved it: 25vw of the
+        // 300px area is 75px, so a 200px float's `inset(0 25vw 0 0)` shape is
+        // 125px wide and the text starts at 125px (8000 LU), not at 100px.
+        early:=func(body string) string {
+            d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g);d.BoxTree(g)
+            pr:=g.Project(d,med);t:=port.NewCells();pr.DisplayList(g,d,0,t)
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if displaylist.DlOp(t,a)==displaylist.DlImage() { return fmt.Sprint("I",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a)) } }
+            return "none"
+        }
+        check("page viewport: lengths filled before the projection are filled again",early(`<img src=a.png style="width:50vw;height:10vh">`),"I12800,2560")
+        {
+            // Paint resolves a radius when it builds its inputs, so 10vw is
+            // the emitting projection's 40px, not the later one's 20px.
+            d:=g.Expand(`<style>body{margin:0}</style><div style="width:100px;height:100px;background:red;border-radius:10vw"></div>`);d.Resolve(g)
+            tape:=func(p *nomeapi.Projection) string { t:=port.NewCells();p.DisplayList(g,d,0,t);return fmt.Sprint(t.V) }
+            pa:=g.Project(d,med);first:=tape(pa)
+            pb:=g.Project(d,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()});other:=tape(pb)
+            check("page viewport: an earlier projection emitted after another paints at its own",fmt.Sprint(tape(pa)==first,first==other),"true false")
+        }
+        shaped:=strings.Fields(at(`<style>@page cover{margin:0 0 0 100px}</style><div style="page:cover"><div style="float:left;width:200px;height:40px;shape-outside:inset(0 25vw 0 0)"></div>ab</div><div>x<span style="float:footnote">n</span></div>`))
+        check("page viewport: float shapes are the settled viewport's",shaped[1],"68@8000,913")
     }
 
     // C4 crashers (native and review) must complete or return a named resource refusal.

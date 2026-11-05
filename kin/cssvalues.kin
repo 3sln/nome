@@ -1457,6 +1457,41 @@
   (cells-set ctx (cx-vertical) vertical)
   (return 0))
 
+;; THE DOCUMENT'S VIEWPORT ARENA (D1226). Viewport units are the first page's
+;; page area once a projection has named it (D1225), and the embedder's
+;; configured viewport before then. The arena is kin's and the host only
+;; carries it: `[width height filled-width filled-height]`, -1 where unset, so
+;; an EMPTY arena is "no projection yet" and every reader falls back to the
+;; config it is handed. The filled pair is what the used lengths were last
+;; filled against (`uf-viewport-fill`), which is how a moved viewport refills
+;; them without the host keeping a flag.
+
+(defn ^:pub ^I32 vp-width [^Cells vp ^I32 vw]
+  (comment "The viewport's width: a projection's, else the config's `vw`.")
+  (if (and (>= (cells-len vp) 2) (>= (cells-at vp 0) 0))
+    (return (cells-at vp 0)))
+  (return vw))
+
+(defn ^:pub ^I32 vp-height [^Cells vp ^I32 vh]
+  (comment "The viewport's height: a projection's, else the config's `vh`.")
+  (if (and (>= (cells-len vp) 2) (>= (cells-at vp 1) 0))
+    (return (cells-at vp 1)))
+  (return vh))
+
+(defn ^:pub ^I32 vp-set [^:mut ^Cells vp ^I32 slot ^I32 w ^I32 h]
+  (comment "Writes `w` and `h` at pair `slot` (0 the viewport, 1 the filled")
+  (comment "pair), growing an empty arena to its four cells. Answers 1 when")
+  (comment "the pair moved.")
+  (while (< (cells-len vp) 4)
+    (cells-push vp -1))
+  (let [^I32 at (* slot 2)
+        ^:mut ^I32 moved 0]
+    (if (or (!= (cells-at vp at) w) (!= (cells-at vp (+ at 1)) h))
+      (set moved 1))
+    (cells-set vp at w)
+    (cells-set vp (+ at 1) h)
+    (return moved)))
+
 (defn ^I32 mul-one-signed [^I32 a ^I32 b]
   (comment "`mul-one` with signs, which the unsigned one cannot have: its")
   (comment "base-thousand split is a statement about digits and a negative")

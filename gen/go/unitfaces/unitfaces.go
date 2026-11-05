@@ -5,6 +5,7 @@ package unitfaces
 
 import (
 	"nome/cmap"
+	"nome/cssvalues"
 	"nome/dom"
 	"nome/metrics"
 	"nome/port"
@@ -140,4 +141,37 @@ func UfUsedFill(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows 
 	var um *port.Cells = port.NewCells()
 	UfMetrics(faces, fdesc, fspan, t, rows, nodes, port.CellsLen(sizes), um)
 	return usedlen.UlFill(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, root, vw, vh)
+}
+
+func UfStale(sizes *port.Cells, nodes *port.Cells, vp *port.Cells) int32 {
+	// Whether a document's used lengths want `uf-viewport-fill`: a node
+	// made since they were filled, or a viewport other than the one they
+	// were filled against (D1226, `nome.cssvalues`' `vp-set`).
+	if port.CellsLen(sizes) < dom.NodeCount(nodes) {
+		return 1
+	}
+	if port.CellsLen(vp) < 4 {
+		return 0
+	}
+	if port.CellsAt(vp, 0) < 0 {
+		return 0
+	}
+	if (port.CellsAt(vp, 0) != port.CellsAt(vp, 2)) || (port.CellsAt(vp, 1) != port.CellsAt(vp, 3)) {
+		return 1
+	}
+	return 0
+}
+
+func UfViewportFill(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, share *port.Cells, root int32, vw int32, vh int32, vp *port.Cells) int32 {
+	// A document's used lengths, every host's door (D1226): against
+	// `vp`'s viewport, else the config's `vw` by `vh`; filled again from
+	// the first node when that moved since the last fill, else extended
+	// to the nodes made since.
+	var w int32 = cssvalues.VpWidth(vp, vw)
+	var h int32 = cssvalues.VpHeight(vp, vh)
+	if cssvalues.VpSet(vp, 1, w, h) == 1 {
+		port.CellsDrop(sizes, 0)
+		port.CellsDrop(lens, 0)
+	}
+	return UfUsedFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), share, root, w, h)
 }

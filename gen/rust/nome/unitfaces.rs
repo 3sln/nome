@@ -2,6 +2,7 @@
 // source: nome.unitfaces
 
 use crate::nome::cmap::*;
+use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::metrics::*;
 use crate::nome::textfaces::*;
@@ -132,4 +133,35 @@ pub fn uf_used_fill(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cell
     let um: &mut crate::port::Cells = &mut crate::port::Cells::new();
     uf_metrics(faces, fdesc, fspan, t, rows, nodes, crate::port::cells_len(sizes), um);
     return ul_fill(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, root, vw, vh);
+}
+pub fn uf_stale(sizes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, vp: &mut crate::port::Cells) -> i32 {
+    // Whether a document's used lengths want `uf-viewport-fill`: a node
+    // made since they were filled, or a viewport other than the one they
+    // were filled against (D1226, `nome.cssvalues`' `vp-set`).
+    if crate::port::cells_len(sizes) < node_count(nodes) {
+        return 1;
+    }
+    if crate::port::cells_len(vp) < 4 {
+        return 0;
+    }
+    if crate::port::cells_at(vp, 0) < 0 {
+        return 0;
+    }
+    if (crate::port::cells_at(vp, 0) != crate::port::cells_at(vp, 2)) || (crate::port::cells_at(vp, 1) != crate::port::cells_at(vp, 3)) {
+        return 1;
+    }
+    return 0;
+}
+pub fn uf_viewport_fill(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, share: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut vp: &mut crate::port::Cells) -> i32 {
+    // A document's used lengths, every host's door (D1226): against
+    // `vp`'s viewport, else the config's `vw` by `vh`; filled again from
+    // the first node when that moved since the last fill, else extended
+    // to the nodes made since.
+    let w: i32 = vp_width(vp, vw);
+    let h: i32 = vp_height(vp, vh);
+    if vp_set(vp, 1, w, h) == 1 {
+        crate::port::cells_drop(sizes, 0);
+        crate::port::cells_drop(lens, 0);
+    }
+    return uf_used_fill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), share, root, w, h);
 }

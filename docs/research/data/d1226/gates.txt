@@ -1,0 +1,28 @@
+engine rc=0 FAIL=0 243s load=7.49
+unit rc=0 FAIL=0 96s load=10.53
+limits rc=0 FAIL=0 86s load=9.58
+identity rc=0 FAIL=0 64s load=8.20
+driver rc=0 FAIL=0 174s load=5.46
+check rc=0 FAIL=0 31s load=8.26
+harnesses rc=0 FAIL=0 65s load=7.19
+boxtree rc=0 FAIL=0 4s load=7.02
+driverboxtree rc=0 FAIL=0 89s load=7.11
+floats rc=0 FAIL=0 1s load=7.11
+exclusion rc=0 FAIL=0 3s load=7.34
+paint rc=0 FAIL=0 1s load=7.34
+footnote rc=0 FAIL=0 1s load=7.34
+positioned rc=0 FAIL=0 1s load=7.34
+pagebox rc=0 FAIL=0 0s load=7.34
+pagecol rc=0 FAIL=0 1s load=7.34
+multicol rc=0 FAIL=0 1s load=7.34
+fragmentainer rc=0 FAIL=0 1s load=7.15
+values rc=0 FAIL=0 1s load=7.15
+wpt rc=0 FAIL=0 46s load=6.19
+reftest rc=0 FAIL=0 36s load=5.55
+acceptance-check rc=0 FAIL=0 79s load=4.68
+acceptance --verify rc=0 FAIL=0 54s load=8.90
+fuzz-replay rc=0 FAIL=0 452s load=4.67
+fonts rc=0 FAIL=0 440s load=10.23
+docs --check rc=0 FAIL=0 369s load=12.78
+research-index rc=0 FAIL=0 0s load=12.78
+# GitHub Actions refused jobs (billing): every gate ran locally, one at a time, on the tree committed as D1226; drift runs after the commit
