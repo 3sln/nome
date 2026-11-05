@@ -406,6 +406,54 @@ func main() {
         check("picture size: in a shrinking table cell a percentage is the natural width",pics(`<table><tr><td><img src=a.png style="width:100%"></td></tr></table>`),"192,192,2560,1280")
     }
 
+    // D1223: a replaced element inside an atomic inline is drawn. The text
+    // pass files a picture on an inline-block's line under the inline-block's
+    // own paragraph, which `rd-inline-blocks` places only after
+    // `rd-place-atomics` has looked for owners -- so it found none and the
+    // picture (or checkbox) was never drawn. A positioned box's inline-blocks
+    // were placed only beside an SVG or MathML. And a flex or grid item is
+    // its container's to place: the paragraph row drew it again at the line's
+    // start. `x` is 8px (512 LU); a.png and a.svg 40x20; LU; images x,y,w,h.
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/i/"
+        cfg.Resolver("https",func(u string) resources.Outcome {
+            if strings.HasSuffix(u,".svg") {return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 40 20"><rect width="40" height="20" fill="red"/></svg>`)}}
+            return resources.Outcome{Kind:resources.Found,Bytes:onePNG(40,20)}
+        })
+        g:=nomeapi.New(cfg)
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        tape:=func(body string) (int,int,string) {
+            d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g)
+            pr:=g.Project(d,med);t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string;fills,glyphs:=0,0
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                switch displaylist.DlOp(t,a) {
+                case displaylist.DlFill(): fills++
+                case displaylist.DlGlyphs(), 29: glyphs++ // 29: `dl-put-text-run`'s
+                case displaylist.DlImage(): out=append(out,fmt.Sprint(displaylist.DlImageX(t,a),",",displaylist.DlImageY(t,a),",",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a)))
+                }
+            };return fills,glyphs,strings.Join(out," ")
+        }
+        pics:=func(bodies ...string) string { var r []string; for _,b:=range bodies {_,_,im:=tape(b);r=append(r,"["+im+"]")}; return strings.Join(r," ") }
+        // What `inner` adds to `wrap`'s fills and glyph runs (both opcodes), against `x` alone.
+        adds:=func(wrap, inner string) string {
+            f1,g1,_:=tape(strings.Replace(wrap,"%",`x`+inner,1));f0,g0,_:=tape(strings.Replace(wrap,"%",`x`,1))
+            return fmt.Sprint(f1-f0,"/",g1-g0)
+        }
+        ib:=`<span style="display:inline-block">%</span>`
+        abs:=`<div style="position:absolute;top:10px;left:10px">%</div>`
+        png,svgimg,svg:=`<img src=a.png>`,`<img src=a.svg>`,`<svg width="40" height="20"><rect width="40" height="20" fill="red"/></svg>`
+        in:=func(wrap, inner string) string { return strings.Replace(wrap,"%",`x`+inner,1) }
+        check("replaced in atomic: a picture inside an inline-block is drawn after its text",pics(in(ib,png),in(`<div style="display:inline-block;width:100px">%</div>`,png),in(`<span style="display:inline-table">%</span>`,png)),"[512,0,2560,1280] [512,0,2560,1280] [512,0,2560,1280]")
+        check("replaced in atomic: an SVG picture and an inline svg too",pics(in(ib,svgimg),in(ib,svg)),"[512,0,2560,1280] [512,0,2560,1280]")
+        check("replaced in atomic: and on its second line, in a percentage of its width",pics(`<div style="width:100px">aaaa <span style="display:inline-block">bb<br>`+png+`</span></div>`,`<span style="display:inline-block;width:100px"><img src=a.png style="width:50%"></span>`),"[2076,1135,2560,1280] [0,0,3200,1600]")
+        check("replaced in atomic: inside an inline-block in an inline-block, a float, a positioned box, a cell",pics(in(`<span style="display:inline-block"><span style="display:inline-block">%</span></span>`,png),in(`<div style="float:left"><span style="display:inline-block">%</span></div>`,png),in(`<div style="position:absolute;top:10px;left:10px"><span style="display:inline-block;padding:3px">%</span></div>`,png),`<table><tr><td><span style="display:inline-block">`+png+`</span></td></tr></table>`),"[512,0,2560,1280] [512,0,2560,1280] [1344,832,2560,1280] [192,192,2560,1280]")
+        check("replaced in atomic: a checkbox inside an inline-block draws its box and mark",adds(ib,`<input type=checkbox checked>`)+" "+adds(`<span style="display:inline-table">%</span>`,`<input type=checkbox checked>`)+" "+adds(`<div>%</div>`,`<input type=checkbox checked>`),"2/0 2/0 2/0")
+        check("replaced in atomic: a positioned box's form controls are drawn with no SVG in the document",adds(abs,`<button>bt</button>`)+" "+adds(abs,`<input value=ab>`)+" "+adds(`<div>%</div>`,`<button>bt</button>`)+" "+adds(`<div>%</div>`,`<input value=ab>`),"5/2 5/2 5/2 5/2")
+        check("replaced in atomic: a flex or grid item picture is drawn once, where its container put it",pics(`<div style="display:flex;justify-content:center;width:200px">`+png+`</div>`,`<div style="display:grid;justify-items:end;width:200px">`+png+`</div>`,`<span style="display:inline-flex">`+png+`</span>`),"[5120,0,2560,1280] [10240,0,2560,1280] [0,0,2560,1280]")
+        check("replaced in atomic: and a flex or grid item checkbox or button once",adds(`<div style="display:flex">%</div>`,`<input type=checkbox checked>`)+" "+adds(`<span style="display:inline-grid">%</span>`,`<input type=checkbox checked>`)+" "+adds(`<div style="display:flex">%</div>`,`<button>bt</button>`)+" "+adds(`<span style="display:inline-flex">%</span>`,`<button>bt</button>`),"2/0 2/0 5/2 5/2")
+        check("replaced in atomic: a footnote's inline-block picture is drawn",pics(`<p>a<span style="float:footnote">n<span style="display:inline-block">m`+png+`</span></span></p>`),"[2333,24098,2560,1280]")
+    }
+
     // C4 crashers (native and review) must complete or return a named resource refusal.
     // The raw fixtures are generated by Go native fuzzing, never by this gate.
     {

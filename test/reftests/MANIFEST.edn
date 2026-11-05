@@ -14,7 +14,8 @@
   "shadows"
   "transforms"
   "form-controls"
-  "replaced-sizing"],
+  "replaced-sizing"
+  "replaced-in-atomic"],
  :tests
  [{:test "tables/basic.html", :suite "tables", :expect "pass"}
   {:test "floats/basic.html", :suite "floats", :expect "pass"}
@@ -48,4 +49,7 @@
    :expect "pass"}
   {:test "replaced-sizing/basic.html",
    :suite "replaced-sizing",
+   :expect "pass"}
+  {:test "replaced-in-atomic/basic.html",
+   :suite "replaced-in-atomic",
    :expect "pass"}]}

@@ -1,0 +1,11 @@
+{
+ "decision": "D1223",
+ "listing": "2a688e7 (D1204, 1090 inputs: 783 test/ HTML, 200 small documents, 7 books, 100 SVG invoices)",
+ "before": "HEAD 41ae416b go driver",
+ "after": "working tree go driver (D1223, before footpara's unreachable placement was reverted)",
+ "inputs": 1090,
+ "changed": [],
+ "errors": [],
+ "explanations": {},
+ "note": "No input in the inventory holds a replaced element inside an inline-block, an inline-block in a positioned box without SVG/MathML, or an atomic flex/grid item; the change set is empty, as intended."
+}

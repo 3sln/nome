@@ -2647,6 +2647,25 @@ func RdLastBaseline(frags *port.Cells, links *port.Cells, model *port.Cells, las
 	return -1
 }
 
+func RdItemsOwner(boxes *port.Cells, owner int32) int32 {
+	// Whether `owner` is a flex or grid container (D1223). Its children
+	// are its items, which its own layout places as fragments; the text
+	// pass still measures it as a paragraph, so an atomic child also has
+	// a row on its line -- and placing that row drew the item a second
+	// time, at the line's start rather than where the item was put.
+	if owner < 0 {
+		return 0
+	}
+	if owner >= boxtree.BxCount(boxes) {
+		return 0
+	}
+	var inner int32 = boxtree.BxAt(boxes, owner, boxtree.BfInner())
+	if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
+		return 1
+	}
+	return 0
+}
+
 func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, mode int32, dir int32, firstOwner int32) int32 {
 	// Every inline-block on a line, laid out and placed with everything
 	// inside it (D944): its fragment goes where `pa-place-atomics` put
@@ -2668,7 +2687,7 @@ func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cell
 		var at int32 = r * RdAtomicStride()
 		var box int32 = port.CellsAt(atomics, at)
 		var owner int32 = port.CellsAt(atomics, at+1)
-		if RdIsInlineBlock(boxes, model, box) == 1 {
+		if (RdIsInlineBlock(boxes, model, box) == 1) && (RdItemsOwner(boxes, owner) == 0) {
 			var f int32 = RdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, mode, dir)
 			var n0 int32 = RdFpCount(placed)
 			var p int32 = firstOwner
@@ -2728,6 +2747,9 @@ func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cel
 			if boxtree.BxAt(boxes, owner, boxtree.BfEl()) == boxtree.BxMarker() {
 				p = n0
 			}
+		}
+		if RdItemsOwner(boxes, owner) == 1 {
+			p = n0
 		}
 		for p < n0 {
 			if RdFpAt(placed, p, RdFpBox()) == owner {

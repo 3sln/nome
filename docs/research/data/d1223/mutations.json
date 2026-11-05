@@ -1,0 +1,47 @@
+{
+ "decision": "D1223",
+ "gate": "local bb engine 'replaced in atomic' (GitHub Actions unavailable: billing), restored byte-exactly after each",
+ "mutants": [
+  {
+   "name": "d1223-no-inner-atomics",
+   "file": "kin/projloop.kin",
+   "change": "(rd-place-atomics-from ... ib-start) -> (... (+ ib-start 1000000))",
+   "gate": "engine",
+   "result": "RED",
+   "detail": "engine replaced-in-atomic 3/9"
+  },
+  {
+   "name": "d1223-oof-gate-restored",
+   "file": "kin/projloop.kin",
+   "change": "(rd-inline-blocks-from ... oof-start) -> (if (== (cells-len abs) -7) ...)",
+   "gate": "engine",
+   "result": "RED",
+   "detail": "engine replaced-in-atomic 7/9"
+  },
+  {
+   "name": "d1223-items-owner-never",
+   "file": "kin/round.kin",
+   "change": "rd-items-owner (return 1) -> (return 0)",
+   "gate": "engine",
+   "result": "RED",
+   "detail": "engine replaced-in-atomic 7/9"
+  },
+  {
+   "name": "d1223-ib-ignores-items-owner",
+   "file": "kin/round.kin",
+   "change": "(== (rd-items-owner boxes owner) 0) -> (>= ... 0)",
+   "gate": "engine",
+   "result": "RED",
+   "detail": "engine replaced-in-atomic 8/9"
+  },
+  {
+   "name": "d1223-footnote-no-inner-atomics",
+   "file": "kin/footpara.kin",
+   "change": "(rd-place-atomics-from ... ib-start) -> (+ ib-start 1000000)",
+   "gate": "engine",
+   "result": "survived",
+   "detail": "footpara's inline-footnote path cannot hold an inline-block (it breaches the page limit at HEAD); the change was reverted, not committed"
+  }
+ ],
+ "first_attempt": "two mutants that dropped the call failed to compile (unused ib-start) and were rerun in the valid form above"
+}

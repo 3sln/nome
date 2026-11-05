@@ -2502,6 +2502,24 @@ public static class Round {
         }
         return -1;
     }
+    public static int RdItemsOwner(nome.Port.Cells boxes, int owner) {
+        // Whether `owner` is a flex or grid container (D1223). Its children
+        // are its items, which its own layout places as fragments; the text
+        // pass still measures it as a paragraph, so an atomic child also has
+        // a row on its line -- and placing that row drew the item a second
+        // time, at the line's start rather than where the item was put.
+        if (owner < 0) {
+            return 0;
+        }
+        if (owner >= Boxtree.BxCount(boxes)) {
+            return 0;
+        }
+        int inner = Boxtree.BxAt(boxes, owner, Boxtree.BfInner());
+        if ((inner == Display.ItFlex()) || (inner == Display.ItGrid())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int RdInlineBlocksFrom(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells windows, int mode, int dir, int firstOwner) {
         // Every inline-block on a line, laid out and placed with everything
         // inside it (D944): its fragment goes where `pa-place-atomics` put
@@ -2523,7 +2541,7 @@ public static class Round {
             int at = r * RdAtomicStride();
             int box = nome.Port.CellsAt(atomics, at);
             int owner = nome.Port.CellsAt(atomics, at + 1);
-            if (RdIsInlineBlock(boxes, model, box) == 1) {
+            if ((RdIsInlineBlock(boxes, model, box) == 1) && (RdItemsOwner(boxes, owner) == 0)) {
                 int f = RdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, mode, dir);
                 int n0 = RdFpCount(placed);
                 int p = firstOwner;
@@ -2581,6 +2599,9 @@ public static class Round {
                 if (Boxtree.BxAt(boxes, owner, Boxtree.BfEl()) == Boxtree.BxMarker()) {
                     p = n0;
                 }
+            }
+            if (RdItemsOwner(boxes, owner) == 1) {
+                p = n0;
             }
             while (p < n0) {
                 if (RdFpAt(placed, p, RdFpBox()) == owner) {

@@ -2528,6 +2528,24 @@ pub fn rd_last_baseline(frags: &mut crate::port::Cells, links: &mut crate::port:
     }
     return -1;
 }
+pub fn rd_items_owner(boxes: &mut crate::port::Cells, owner: i32) -> i32 {
+    // Whether `owner` is a flex or grid container (D1223). Its children
+    // are its items, which its own layout places as fragments; the text
+    // pass still measures it as a paragraph, so an atomic child also has
+    // a row on its line -- and placing that row drew the item a second
+    // time, at the line's start rather than where the item was put.
+    if owner < 0 {
+        return 0;
+    }
+    if owner >= bx_count(boxes) {
+        return 0;
+    }
+    let inner: i32 = bx_at(boxes, owner, bf_inner());
+    if (inner == it_flex()) || (inner == it_grid()) {
+        return 1;
+    }
+    return 0;
+}
 pub fn rd_inline_blocks_from(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, windows: &mut crate::port::Cells, mode: i32, dir: i32, first_owner: i32) -> i32 {
     // Every inline-block on a line, laid out and placed with everything
     // inside it (D944): its fragment goes where `pa-place-atomics` put
@@ -2549,7 +2567,7 @@ pub fn rd_inline_blocks_from(mut frags: &mut crate::port::Cells, mut links: &mut
         let at: i32 = r * rd_atomic_stride();
         let r#box: i32 = crate::port::cells_at(atomics, at);
         let owner: i32 = crate::port::cells_at(atomics, at + 1);
-        if rd_is_inline_block(boxes, model, r#box) == 1 {
+        if (rd_is_inline_block(boxes, model, r#box) == 1) && (rd_items_owner(boxes, owner) == 0) {
             let f: i32 = rd_ib_layout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, r#box, mode, dir);
             let n0: i32 = rd_fp_count(placed);
             let mut p: i32 = first_owner;
@@ -2607,6 +2625,9 @@ pub fn rd_place_atomics_from(mut frags: &mut crate::port::Cells, mut placed: &mu
             if bx_at(boxes, owner, bf_el()) == bx_marker() {
                 p = n0;
             }
+        }
+        if rd_items_owner(boxes, owner) == 1 {
+            p = n0;
         }
         while p < n0 {
             if rd_fp_at(placed, p, rd_fp_box()) == owner {

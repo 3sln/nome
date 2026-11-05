@@ -2002,6 +2002,14 @@ the ratio is kept (`max-width: 100%` scales a large picture down whole). Where t
 containing block shrinks to fit, a percentage width contributes the natural width
 (css-sizing-3 §5.2.1).
 
+An atomic inline (a picture, an inline `<svg>`, `<math>`, a form control or an
+inline-block) is placed from the placement of the paragraph whose line holds it
+(D927, D944). Projection places the atomics on a line inside an inline-block, in
+normal flow, a footnote or a positioned box, only after that inline-block's own
+paragraphs have their placements (D1223), so every one is drawn once. A flex or
+grid container's children are its items, placed by its own layout; the line the
+text pass measures for that container never places one again (D1223).
+
 Last-line alignment and justification (D1178, CSS Text3 6.3–6.4) reach the
 paragraph pen in Kin. A packed main/last/method policy handles forced and
 terminal lines, logical and physical alignments, inheritance and match-parent.

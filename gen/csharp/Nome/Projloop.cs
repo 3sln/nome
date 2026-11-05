@@ -327,7 +327,12 @@ public static class Projloop {
         }
         Round.RdColumnRules(frags, links, facts, model, brk, placed, windows);
         Round.RdPlaceAtomics(frags, placed, atomics, boxes, model, windows);
+        int ibStart = Round.RdFpCount(placed);
         Round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands, nome.Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir);
+        // AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
+        // paragraphs are placed only now, so a picture or checkbox on
+        // one of their lines found no owner above and was never drawn.
+        Round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, ibStart);
         // AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first
         // (D942), the fixed boxes on every page, then the absolute ones
         // in their containing blocks against the WINNER's state.
@@ -354,9 +359,10 @@ public static class Projloop {
             // Atomic inlines owned by positioned paragraphs acquire their
             // placements only after those paragraphs. Earlier owners are
             // excluded, so normal-flow image commands remain byte-identical.
-            if ((Paintfill.PfHasVector(imgs) == 1) || (Mathpass.MpHasMath(texts) == 1)) {
-                Round.RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, nome.Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, oofStart);
-            }
+            // Inline-blocks too, and in every document (D1223): it ran
+            // only beside an SVG or MathML, so a positioned box's
+            // inline-blocks and form controls were otherwise never drawn.
+            Round.RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, nome.Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, oofStart);
             Round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, oofStart);
         }
         Inlinerect.IrImagePlace(tstat, boxes, t, rows, frags, placed, windows, mode);

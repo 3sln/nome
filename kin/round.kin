@@ -2745,6 +2745,19 @@
         (set g (fr-child frags links g (- count 1)))))
     (return -1)))
 
+(defn ^:pub ^I32 rd-items-owner [^Cells boxes ^I32 owner]
+  (comment "Whether `owner` is a flex or grid container (D1223). Its children")
+  (comment "are its items, which its own layout places as fragments; the text")
+  (comment "pass still measures it as a paragraph, so an atomic child also has")
+  (comment "a row on its line -- and placing that row drew the item a second")
+  (comment "time, at the line's start rather than where the item was put.")
+  (if (< owner 0) (return 0))
+  (if (>= owner (bx-count boxes)) (return 0))
+  (let [^I32 inner (bx-at boxes owner (bf-inner))]
+    (if (or (== inner (it-flex)) (== inner (it-grid)))
+      (return 1)))
+  (return 0))
+
 (defn ^:pub ^I32 rd-inline-blocks-from [^:mut ^Cells frags ^:mut ^Cells links
                                    ^:mut ^Cells results ^:mut ^Cells struts
                                    ^:mut ^Cells kidbuf ^:mut ^Cells cands
@@ -2774,7 +2787,8 @@
       (let [^I32 at (* r (rd-atomic-stride))
             ^I32 box (cells-at atomics at)
             ^I32 owner (cells-at atomics (+ at 1))]
-        (if (== (rd-is-inline-block boxes model box) 1)
+        (if (and (== (rd-is-inline-block boxes model box) 1)
+                 (== (rd-items-owner boxes owner) 0))
           (let [^I32 f (rd-ib-layout frags links results struts kidbuf cands
                                      tokens boxes kids facts model flts brk
                                      lines intr heights box mode dir)
@@ -2836,6 +2850,7 @@
         (if (== (rd-is-inline-block boxes model box) 1) (set p n0))
         (if (and (>= owner 0) (< owner (bx-count boxes)))
           (if (== (bx-at boxes owner (bf-el)) (bx-marker)) (set p n0)))
+        (if (== (rd-items-owner boxes owner) 1) (set p n0))
         (while (< p n0)
           (do (if (== (rd-fp-at placed p (rd-fp-box)) owner)
                 (if (== (rd-lw-holds windows p (cells-at atomics (+ at 3))

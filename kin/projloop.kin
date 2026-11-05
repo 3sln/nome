@@ -32,8 +32,6 @@
             [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
-            [nome.paintfill :refer [pf-has-vector]]
-            [nome.mathpass :refer [mp-has-math]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks]]
             [nome.flowpage :refer [fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw]]
             [nome.intrinsic :refer [in-fill]]
@@ -382,9 +380,14 @@
       (rd-line-windows frags placed lines heights model brk (new-cells) windows))
     (rd-column-rules frags links facts model brk placed windows)
     (rd-place-atomics frags placed atomics boxes model windows)
-    (rd-inline-blocks frags links results struts kidbuf cands (new-cells) boxes
-                      kids facts model flts brk lines intr heights placed
-                      atomics windows mode dir)
+    (let [^I32 ib-start (rd-fp-count placed)]
+      (rd-inline-blocks frags links results struts kidbuf cands (new-cells) boxes
+                        kids facts model flts brk lines intr heights placed
+                        atomics windows mode dir)
+      (comment "AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own")
+      (comment "paragraphs are placed only now, so a picture or checkbox on")
+      (comment "one of their lines found no owner above and was never drawn.")
+      (rd-place-atomics-from frags placed atomics boxes model windows ib-start))
     (comment "AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first")
     (comment "(D942), the fixed boxes on every page, then the absolute ones")
     (comment "in their containing blocks against the WINNER's state.")
@@ -416,9 +419,11 @@
           (comment "Atomic inlines owned by positioned paragraphs acquire their")
           (comment "placements only after those paragraphs. Earlier owners are")
           (comment "excluded, so normal-flow image commands remain byte-identical.")
-          (if (or (== (pf-has-vector imgs) 1) (== (mp-has-math texts) 1))
-            (rd-inline-blocks-from frags links results struts kidbuf cands (new-cells) boxes kids facts model flts brk
-                                  lines intr heights placed atomics windows mode dir oof-start))
+          (comment "Inline-blocks too, and in every document (D1223): it ran")
+          (comment "only beside an SVG or MathML, so a positioned box's")
+          (comment "inline-blocks and form controls were otherwise never drawn.")
+          (rd-inline-blocks-from frags links results struts kidbuf cands (new-cells) boxes kids facts model flts brk
+                                lines intr heights placed atomics windows mode dir oof-start)
           (rd-place-atomics-from frags placed atomics boxes model windows oof-start)))
       (ir-image-place tstat boxes t rows frags placed windows mode)
       (comment "AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)")
