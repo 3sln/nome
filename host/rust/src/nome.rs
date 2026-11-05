@@ -2973,8 +2973,8 @@ impl Document {
         self.used();
         let mut imgs = self.image_table();
         let mut wmd = self.wm_table();
-        let (mut boxes, kids, root) = self.boxes.take().unwrap();
-        let n = layoutfill::lo_layout_facts(&mut boxes, &mut self.nodes, &mut self.text, &self.ut_text,
+        let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+        let n = layoutfill::lo_layout_facts(&mut boxes, &mut kids, &mut self.nodes, &mut self.text, &self.ut_text,
             &mut self.ut_rows, &mut self.ut_sizes, &mut self.ut_lens, &mut imgs, &mut wmd,
             &mut self.grid_names, &mut self.grid_text, &mut port::Cells::new(), root,
             self.cfg.root_font_size, facts, model);

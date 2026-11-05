@@ -21,7 +21,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
-                                  bt-wrap-inline]]
+                                  bf-first bf-count bt-wrap-inline]]
             [nome.dom :refer [node-at nf-kind nf-parent nk-element nf-attrs
                               nf-start nf-span nf-next nf-shadow first-child
                               node-count attr-at af-next af-name af-name-span
@@ -35,7 +35,7 @@
             [nome.geom :refer [gm-block-size gm-inline-size]]
             [nome.adjoin :refer [af-push af-set af-dir af-bfc aj-new-bfc]]
             [nome.usedtext :refer [ut-word ut-from ut-to ut-blank ut-has-byte
-                                   us-min-height us-min-width ut-integer ut-writer ut-flex-align
+                                   us-min-height us-min-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
                                    us-flex-direction us-justify-content
                                    us-flex-wrap us-align-content
@@ -92,7 +92,7 @@
                                     ca-space-around ca-space-evenly]]
             [nome.multicol :refer [mu-auto mu-is-multicol]]
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
-            [nome.display :refer [ot-contents it-flow it-flow-root it-grid ot-inline it-table-row it-table-column-group
+            [nome.display :refer [ot-contents it-flow it-flow-root it-flex it-grid ot-inline it-table-row it-table-column-group
                                   ot-block ot-none dp-parse dp-inner dp-size
                                   dp-replaced dp-outer dp-position dp-skips
                                   dp-caption-side lp-inside lp-outside cp-top
@@ -816,7 +816,22 @@
   (if (or (> (ul-min t rows lens el (ul-min-width)) 0) (> (ul-min t rows lens el (ul-min-height)) 0)) (return 1))
   (if (or (!= (ul-max t rows lens el (ul-max-width)) (sz-no-max)) (!= (ul-max t rows lens el (ul-max-height)) (sz-no-max))) (return 1))
   (return 0))
-(defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells nodes ^Cells source ^Blob t
+(defn ^I32 lo-anon-item [^Blob t ^Cells rows ^I32 pel ^I32 row
+                         ^:mut ^Cells model]
+  (comment "An ANONYMOUS flex or grid item's cells (D1224) -- a run of text")
+  (comment "in its container, which `nome.boxtree` wrapped: css-flexbox-1 4")
+  (comment "and css-grid-2 6 make it an item whose non-inherited properties")
+  (comment "are initial, so `flex: 0 1 auto`, and `align-self`/`justify-self:")
+  (comment "auto` are its container `pel`'s `align-items`/`justify-items`, as")
+  (comment "an element item's are. The bare row said `flex-shrink: 0` and")
+  (comment "`stretch` whatever the container asked.")
+  (bm-set-flex-item model row 0 1000 (sz-auto) (ut-items-align t rows pel))
+  (bm-set-justify-self model row
+                       (lo-justify-self (ut-word t rows pel (us-justify-items)
+                                                 (kwt-justify))))
+  (return row))
+
+(defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells kids ^Cells nodes ^Cells source ^Blob t
                                   ^Cells rows ^Cells sizes ^Cells lens
                                   ^Cells imgs ^Cells wmd ^:mut ^Cells names
                                   ^:mut ^Cells text ^:mut ^Cells toks
@@ -839,8 +854,24 @@
   (comment "its direction for `rd-statics`. `names`/`text` are the")
   (comment "document's interned grid line names. Answers how many boxes.")
   (let [^I32 n (bx-count boxes) ^I32 nn (node-count nodes)
-        ^Cells present (new-cells) ^:mut ^I32 d 0 ^:mut ^I32 b 0]
+        ^Cells present (new-cells) ^Cells parents (new-cells)
+        ^:mut ^I32 d 0 ^:mut ^I32 b 0]
     (while (< d nn) (do (cells-push present 0) (set d (+ d 1))))
+    (comment "EACH BOX'S PARENT BOX, for an anonymous item's container.")
+    (set d 0)
+    (while (< d n) (do (cells-push parents -1) (set d (+ d 1))))
+    (set d 0)
+    (while (< d n)
+      (do (let [^I32 kf (bx-at boxes d (bf-first))
+                ^I32 kc (bx-at boxes d (bf-count))
+                ^:mut ^I32 kk 0]
+            (if (>= kf 0)
+              (while (< kk kc)
+                (do (let [^I32 kid (cells-at kids (+ kf kk))]
+                      (if (and (>= kid 0) (< kid n))
+                        (cells-set parents kid d)))
+                    (set kk (+ kk 1))))))
+          (set d (+ d 1))))
     (while (< b n)
       (do (let [^I32 mapped-el (bx-at boxes b (bf-el))]
             (if (and (>= mapped-el 0) (< mapped-el nn))
@@ -854,7 +885,14 @@
               (set isroot 1))
             (if (< el 0)
               (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
-                  (af-push facts 1 1 0 0 0 1 0 1 0 0 isroot 0))
+                  (af-push facts 1 1 0 0 0 1 0 1 0 0 isroot 0)
+                  (let [^I32 up (cells-at parents b)]
+                    (if (>= up 0)
+                      (if (>= (bx-at boxes up (bf-inner)) (it-flex))
+                        (if (<= (bx-at boxes up (bf-inner)) (it-grid))
+                          (if (>= (bx-at boxes up (bf-el)) 0)
+                            (lo-anon-item t rows (bx-at boxes up (bf-el)) b
+                                          model)))))))
               (lo-facts-row boxes nodes source present t rows sizes lens imgs wmd names text
                             toks b el isroot root facts model)))
           (set b (+ b 1))))

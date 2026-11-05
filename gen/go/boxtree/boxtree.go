@@ -1097,12 +1097,12 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 			if outer == display.OtInline() {
 				splitInline(boxes, kids, scratch, mark, n, b, el, inner, 0, -1)
 			} else {
-				attachGrouped(boxes, kids, scratch, b, mark, n, 0, port.CellsLen(kids))
+				attachGrouped(boxes, kids, scratch, text, nodes, b, mark, n, 0, port.CellsLen(kids), inner)
 				port.CellsDrop(scratch, mark)
 				port.CellsPush(scratch, b)
 			}
 		} else {
-			attachGrouped(boxes, kids, scratch, b, mark, n, 0, port.CellsLen(kids))
+			attachGrouped(boxes, kids, scratch, text, nodes, b, mark, n, 0, port.CellsLen(kids), inner)
 			port.CellsDrop(scratch, mark)
 			port.CellsPush(scratch, b)
 		}
@@ -1171,12 +1171,92 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	} else {
 		own = pushMarker(kids, mb)
 	}
-	attachGrouped(boxes, kids, scratch, box, mark, n, own, first)
+	attachGrouped(boxes, kids, scratch, text, nodes, box, mark, n, own, first, innerOf(disp, node))
 	port.CellsDrop(scratch, mark)
 	return box
 }
 
-func attachGrouped(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, box int32, mark int32, n int32, own int32, first int32) int32 {
+func isTextBox(boxes *port.Cells, nodes *port.Cells, b int32) int32 {
+	// Is this box a TEXT box -- one whose `bf-el` is a text node?
+	var el int32 = BxAt(boxes, b, BfEl())
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
+		return 1
+	}
+	return 0
+}
+
+func itemsFix(boxes *port.Cells, scratch *port.Cells, text *port.Cells, nodes *port.Cells, mark int32, n int32, inner int32) int32 {
+	// A FLEX OR GRID CONTAINER'S CHILDREN AS ITS ITEMS (D1224), the
+	// `n` boxes waiting in `scratch` at `mark`; answers the new count.
+	// css-flexbox-1 4 and css-grid-2 6: each in-flow child becomes an
+	// item, and its display is BLOCKIFIED (css-display-3 2.7) -- so an
+	// inline child's outer type becomes `block` -- while each
+	// contiguous run of child TEXT becomes one anonymous block item, and
+	// a run that is all white space is not rendered. The blockified
+	// siblings are what make `wrap-run` wrap exactly the text runs, and
+	// `attach-grouped` wraps them even with no block sibling.
+	//
+	// BEFORE THIS a container's text and inline children were its own
+	// paragraph, under and beside its atomic items: `x<img>` drew the
+	// picture over the text, and `justify-content` moved neither.
+	if inner < display.ItFlex() {
+		return n
+	}
+	if inner > display.ItGrid() {
+		return n
+	}
+	var out int32 = mark + n
+	var i int32 = 0
+	for i < n {
+		var b int32 = port.CellsAt(scratch, mark+i)
+		if isTextBox(boxes, nodes, b) == 1 {
+			var j int32 = i
+			var blank int32 = 1
+			var more int32 = 1
+			for more == 1 {
+				if j < n {
+					var c int32 = port.CellsAt(scratch, mark+j)
+					if isTextBox(boxes, nodes, c) == 1 {
+						if onlySpace(boxes, text, nodes, c) == 0 {
+							blank = 0
+						}
+						j += 1
+					} else {
+						more = 0
+					}
+				} else {
+					more = 0
+				}
+			}
+			if blank == 0 {
+				for i < j {
+					port.CellsPush(scratch, port.CellsAt(scratch, mark+i))
+					i += 1
+				}
+			}
+			i = j
+		} else {
+			if BxAt(boxes, b, BfOuter()) == display.OtInline() {
+				bxSet(boxes, b, BfOuter(), display.OtBlock())
+			}
+			port.CellsPush(scratch, b)
+			i += 1
+		}
+	}
+	var m int32 = port.CellsLen(scratch) - out
+	var k int32 = 0
+	for k < m {
+		port.CellsSet(scratch, mark+k, port.CellsAt(scratch, out+k))
+		k += 1
+	}
+	port.CellsDrop(scratch, mark+m)
+	return m
+}
+
+func attachGrouped(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, text *port.Cells, nodes *port.Cells, box int32, mark int32, n0 int32, own int32, first int32, inner int32) int32 {
 	// `n` children waiting in `scratch` from `mark`, grouped and attached
 	// to `box`. `own` is how many cells of the run the caller has already
 	// pushed -- a marker box -- and `first` is where the run starts.
@@ -1189,9 +1269,19 @@ func attachGrouped(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, box
 	// holds the element's descendants needs exactly what the element's own
 	// box needed: the anonymous-block pass over the children, and the run
 	// attached. The second caller is what turned a tail into a name.
+	//
+	// AND A FLEX OR GRID CONTAINER'S (`inner`) ARE ITS ITEMS (D1224):
+	// `items-fix` blockifies them, and its text runs are wrapped even
+	// when no sibling is a block, since each one is an item.
+	var n int32 = itemsFix(boxes, scratch, text, nodes, mark, n0, inner)
 	var blocks int32 = 0
 	var i int32 = 0
 	var count int32 = own
+	if inner >= display.ItFlex() {
+		if inner <= display.ItGrid() {
+			blocks = n
+		}
+	}
 	for i < n {
 		if BxAt(boxes, port.CellsAt(scratch, mark+i), BfOuter()) == display.OtBlock() {
 			blocks += 1

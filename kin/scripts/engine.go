@@ -454,6 +454,52 @@ func main() {
         check("replaced in atomic: a footnote's inline-block picture is drawn",pics(`<p>a<span style="float:footnote">n<span style="display:inline-block">m`+png+`</span></span></p>`),"[2333,24098,2560,1280]")
     }
 
+    // D1224: a flex or grid container's children are its items. css-flexbox-1
+    // 4 and css-grid-2 6: each in-flow child is one, blockified, and each
+    // contiguous run of text is an anonymous block item, a run of white space
+    // alone none. They were the container's own paragraph: `ab<img>` drew the
+    // picture over the text, and `justify-content` moved neither. And an
+    // inline-block in an auto table cell contributes its own min- and
+    // max-content (css-sizing-3 5.2.1), not the width the narrow cell gave it
+    // last round (CSS 2.1 10.3.9, 17.5.2.2). Glyphs `id@x,y`, pictures `Ix,y,w,h`,
+    // in tape order; LU. `a` is 455, `b` 512, `x` 512, a line 1135 with its
+    // baseline 913; a.png 40x20; a cell's padding and spacing put its text at
+    // 192 and its baseline at 1105.
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/i/"
+        cfg.Resolver("https",func(u string) resources.Outcome { return resources.Outcome{Kind:resources.Found,Bytes:onePNG(40,20)} })
+        g:=nomeapi.New(cfg)
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        ink:=func(bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g)
+                pr:=g.Project(d,med);t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    switch displaylist.DlOp(t,a) {
+                    case displaylist.DlGlyphs(), 29:
+                        for k:=int32(0);k<displaylist.DlGlyphCount(t,a);k++ { out=append(out,fmt.Sprint(displaylist.DlGlyphId(t,a,k),"@",displaylist.DlGlyphX(t,a,k),",",displaylist.DlGlyphY(t,a,k))) }
+                    case displaylist.DlImage(): out=append(out,fmt.Sprint("I",displaylist.DlImageX(t,a),",",displaylist.DlImageY(t,a),",",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a)))
+                    }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        check("flex items: text beside a picture is its own item, before it",ink(`<div style="display:flex">ab<img src=a.png></div>`,`<div style="display:flex;flex-direction:column">ab<img src=a.png></div>`),"[I967,0,2560,1280 68@0,913 69@455,913] [I0,1135,2560,1280 68@0,913 69@455,913]")
+        check("flex items: an inline child is blockified, and justify-content moves it and the text",ink(`<div style="display:flex;justify-content:flex-end;width:200px">ab</div>`,`<div style="display:flex;justify-content:flex-end;width:200px"><span>ab</span></div>`,`<div style="display:flex;justify-content:space-between;width:200px">ab <b>ab</b></div>`),"[68@11833,913 69@12288,913] [68@11833,913 69@12288,913] [68@11833,913 69@12288,913 68@0,913 69@455,913]")
+        check("flex items: a run of white space alone is no item",ink("<div style=\"display:flex;justify-content:space-between;width:200px\">\n <b>ab</b>\n <i>ab</i>\n</div>","<div style=\"display:flex;gap:10px\"> <b>ab</b> <i>ab</i> </div>"),"[68@0,913 69@455,913 68@11833,913 69@12288,913] [68@0,913 69@455,913 68@1607,913 69@2062,913]")
+        check("flex items: an anonymous item takes its container's align-items and justify-items",ink(`<div style="display:flex;flex-direction:column;align-items:center;width:200px">ab<img src=a.png></div>`,`<div style="display:grid;justify-items:end;width:200px">ab</div>`),"[I5120,1135,2560,1280 68@5916,913 69@6371,913] [68@11833,913 69@12288,913]")
+        check("flex items: a grid puts each text run and child in its own cell",ink(`<div style="display:grid">ab <b>ab</b></div>`,`<div style="display:grid;grid-template-columns:100px 100px">ab<b>ab</b></div>`),"[68@0,2048 69@455,2048 68@0,913 69@455,913] [68@6400,913 69@6855,913 68@0,913 69@455,913]")
+        check("cell inline-block: an inline-block in an auto cell takes its max-content",ink(`<table><tr><td><span style="display:inline-block">aa bb</span></td></tr></table>`,`<table><tr><td>x<span style="display:inline-block">aa bb</span></td><td>cc</td></tr></table>`),"[68@192,1105 68@647,1105 3@1102,1105 69@1358,1105 69@1870,1105] [91@192,1105 68@704,1105 68@1159,1105 3@1614,1105 69@1870,1105 69@2382,1105 70@3150,1105 70@3605,1105]")
+        check("cell inline-block: nested, with its edges, and a float's too",ink(`<table><tr><td><span style="display:inline-block"><span style="display:inline-block;padding:0 2px">aa bb</span></span></td></tr></table>`,`<table><tr><td><span style="display:inline-block;margin-left:10px;padding:1px">aa bb</span> cc</td></tr></table>`,`<table><tr><td><div style="float:left">aa bb</div></td></tr></table>`),"[68@320,1105 68@775,1105 3@1230,1105 69@1486,1105 69@1998,1105] [68@896,1169 68@1351,1169 3@1806,1169 69@2062,1169 69@2574,1169 3@3150,1169 70@3406,1169 70@3861,1169] [68@192,1105 68@647,1105 3@1102,1105 69@1358,1105 69@1870,1105]")
+        // 40px less two 2px spacings and two 1px paddings is 2176 LU, short of `aa bb`'s 2190.
+        // 34px less spacing and padding is 1792 LU, short of `aa bb`'s 2190, so the inline-block
+        // is 1792 wide and right-aligned at the cell's start, 192: its line measures the used width.
+        check("cell inline-block: shrunk, it is as wide on its line as it is used",ink(`<table style="width:34px"><tr><td style="text-align:right"><span style="display:inline-block;text-align:left">aa bb</span></td></tr></table>`),"[68@192,1105 68@647,1105 69@192,2240 69@704,2240]")
+        check("cell inline-block: a narrow cell still shrinks it to fit",ink(`<table style="width:40px"><tr><td><span style="display:inline-block">aa bb</span></td></tr></table>`,`<div style="width:30px"><span style="display:inline-block">aa bb cc</span></div>`),"[68@192,1105 68@647,1105 69@192,2240 69@704,2240] [68@0,913 68@455,913 69@0,2048 69@512,2048 70@0,3183 70@455,3183]")
+    }
+
     // C4 crashers (native and review) must complete or return a named resource refusal.
     // The raw fixtures are generated by Go native fuzzing, never by this gate.
     {

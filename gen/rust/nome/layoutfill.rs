@@ -893,7 +893,19 @@ pub(crate) fn lo_picture_deferred(t: &[u8], rows: &mut crate::port::Cells, lens:
     }
     return 0;
 }
-pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+pub(crate) fn lo_anon_item(t: &[u8], rows: &mut crate::port::Cells, pel: i32, row: i32, mut model: &mut crate::port::Cells) -> i32 {
+    // An ANONYMOUS flex or grid item's cells (D1224) -- a run of text
+    // in its container, which `nome.boxtree` wrapped: css-flexbox-1 4
+    // and css-grid-2 6 make it an item whose non-inherited properties
+    // are initial, so `flex: 0 1 auto`, and `align-self`/`justify-self:
+    // auto` are its container `pel`'s `align-items`/`justify-items`, as
+    // an element item's are. The bare row said `flex-shrink: 0` and
+    // `stretch` whatever the container asked.
+    bm_set_flex_item(model, row, 0, 1000, sz_auto(), ut_items_align(t, rows, pel));
+    bm_set_justify_self(model, row, lo_justify_self(ut_word(t, rows, pel, us_justify_items(), kwt_justify())));
+    return row;
+}
+pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
     // row each a box -- every host's `LayoutFacts`. An anonymous box is
     // an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -913,10 +925,33 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     let n: i32 = bx_count(boxes);
     let nn: i32 = node_count(nodes);
     let present: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut d: i32 = 0;
     let mut b: i32 = 0;
     while d < nn {
         crate::port::cells_push(present, 0);
+        d += 1;
+    }
+    // EACH BOX'S PARENT BOX, for an anonymous item's container.
+    d = 0;
+    while d < n {
+        crate::port::cells_push(parents, -1);
+        d += 1;
+    }
+    d = 0;
+    while d < n {
+        let kf: i32 = bx_at(boxes, d, bf_first());
+        let kc: i32 = bx_at(boxes, d, bf_count());
+        let mut kk: i32 = 0;
+        if kf >= 0 {
+            while kk < kc {
+                let kid: i32 = crate::port::cells_at(kids, kf + kk);
+                if (kid >= 0) && (kid < n) {
+                    crate::port::cells_set(parents, kid, d);
+                }
+                kk += 1;
+            }
+        }
         d += 1;
     }
     while b < n {
@@ -936,6 +971,16 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
         if el < 0 {
             bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
             af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0);
+            let up: i32 = crate::port::cells_at(parents, b);
+            if up >= 0 {
+                if bx_at(boxes, up, bf_inner()) >= it_flex() {
+                    if bx_at(boxes, up, bf_inner()) <= it_grid() {
+                        if bx_at(boxes, up, bf_el()) >= 0 {
+                            lo_anon_item(t, rows, bx_at(boxes, up, bf_el()), b, model);
+                        }
+                    }
+                }
+            }
         } else {
             lo_facts_row(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
         }

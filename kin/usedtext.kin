@@ -930,6 +930,15 @@
         (return 1))
       (return 0))))
 
+(defn ^:pub ^I32 ut-items-align [^Blob t ^Cells rows ^I32 p]
+  (comment "A container's `align-items` as `nome.flexcross` counts it: what")
+  (comment "an item's `align-self: auto` resolves to (D946), and so what an")
+  (comment "anonymous item's does (D1224), which has no `align-self` of its own.")
+  (if (== (ut-ends-in-baseline t rows p (us-align-items)) 1)
+    (return (ca-baseline)))
+  (return (ut-flex-align-word (ut-word t rows p (us-align-items)
+                                       (kwt-flex-align)))))
+
 (defn ^:pub ^I32 ut-flex-align [^Blob t ^Cells rows ^Cells nodes ^I32 el]
   (comment "`align-self` as `nome.flexcross` counts it (D946): `auto`")
   (comment "resolved against the parent's `align-items`, both as")
@@ -948,11 +957,7 @@
     (let [^I32 p (node-at nodes el (nf-parent))]
       (if (>= p 0)
         (if (== (node-at nodes p (nf-kind)) (nk-element))
-          (do (if (== (ut-ends-in-baseline t rows p (us-align-items)) 1)
-                (return (ca-baseline)))
-              (return (ut-flex-align-word
-                       (ut-word t rows p (us-align-items)
-                                (kwt-flex-align)))))))
+          (return (ut-items-align t rows p))))
       (return (ca-stretch)))))
 
 ;; --------------------------------------------------------- writing-mode

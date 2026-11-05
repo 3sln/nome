@@ -862,7 +862,19 @@ public final class Layoutfill {
         }
         return 0;
     }
-    public static int loLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells source, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
+    public static int loAnonItem(byte[] t, nome.Port.Cells rows, int pel, int row, nome.Port.Cells model) {
+        // An ANONYMOUS flex or grid item's cells (D1224) -- a run of text
+        // in its container, which `nome.boxtree` wrapped: css-flexbox-1 4
+        // and css-grid-2 6 make it an item whose non-inherited properties
+        // are initial, so `flex: 0 1 auto`, and `align-self`/`justify-self:
+        // auto` are its container `pel`'s `align-items`/`justify-items`, as
+        // an element item's are. The bare row said `flex-shrink: 0` and
+        // `stretch` whatever the container asked.
+        Blocklayout.bmSetFlexItem(model, row, 0, 1000, Sizing.szAuto(), Usedtext.utItemsAlign(t, rows, pel));
+        Blocklayout.bmSetJustifySelf(model, row, loJustifySelf(Usedtext.utWord(t, rows, pel, Usedtext.usJustifyItems(), Kwtable.kwtJustify())));
+        return row;
+    }
+    public static int loLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells source, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
         // row each a box -- every host's `LayoutFacts`. An anonymous box is
         // an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -882,10 +894,33 @@ public final class Layoutfill {
         int n = Boxtree.bxCount(boxes);
         int nn = Dom.nodeCount(nodes);
         nome.Port.Cells present = nome.Port.newCells();
+        nome.Port.Cells parents = nome.Port.newCells();
         int d = 0;
         int b = 0;
         while (d < nn) {
             nome.Port.cellsPush(present, 0);
+            d += 1;
+        }
+        // EACH BOX'S PARENT BOX, for an anonymous item's container.
+        d = 0;
+        while (d < n) {
+            nome.Port.cellsPush(parents, -1);
+            d += 1;
+        }
+        d = 0;
+        while (d < n) {
+            int kf = Boxtree.bxAt(boxes, d, Boxtree.bfFirst());
+            int kc = Boxtree.bxAt(boxes, d, Boxtree.bfCount());
+            int kk = 0;
+            if (kf >= 0) {
+                while (kk < kc) {
+                    int kid = nome.Port.cellsAt(kids, kf + kk);
+                    if ((kid >= 0) && (kid < n)) {
+                        nome.Port.cellsSet(parents, kid, d);
+                    }
+                    kk += 1;
+                }
+            }
             d += 1;
         }
         while (b < n) {
@@ -905,6 +940,16 @@ public final class Layoutfill {
             if (el < 0) {
                 Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
                 Adjoin.afPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0);
+                int up = nome.Port.cellsAt(parents, b);
+                if (up >= 0) {
+                    if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) >= Display.itFlex()) {
+                        if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) <= Display.itGrid()) {
+                            if (Boxtree.bxAt(boxes, up, Boxtree.bfEl()) >= 0) {
+                                loAnonItem(t, rows, Boxtree.bxAt(boxes, up, Boxtree.bfEl()), b, model);
+                            }
+                        }
+                    }
+                }
             } else {
                 loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
             }

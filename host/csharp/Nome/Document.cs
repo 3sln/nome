@@ -829,7 +829,7 @@ public sealed class Document {
                            nome.Port.Cells model) {
         BoxTree(e);
         Used();
-        return nome.Layoutfill.LoLayoutFacts(boxes, Nodes, Text, utText, utRows, utSizes, utLens,
+        return nome.Layoutfill.LoLayoutFacts(boxes, boxKids, Nodes, Text, utText, utRows, utSizes, utLens,
             ImageTable(), WmTable(), gridNames, gridText, nome.Port.NewCells(), boxRoot,
             Cfg.RootFontSize, facts, model);
     }

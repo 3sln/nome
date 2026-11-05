@@ -1861,6 +1861,16 @@ func utEndsInBaseline(t []byte, rows *port.Cells, el int32, slot int32) int32 {
 	return 0
 }
 
+func UtItemsAlign(t []byte, rows *port.Cells, p int32) int32 {
+	// A container's `align-items` as `nome.flexcross` counts it: what
+	// an item's `align-self: auto` resolves to (D946), and so what an
+	// anonymous item's does (D1224), which has no `align-self` of its own.
+	if utEndsInBaseline(t, rows, p, UsAlignItems()) == 1 {
+		return flexcross.CaBaseline()
+	}
+	return UtFlexAlignWord(UtWord(t, rows, p, UsAlignItems(), kwtable.KwtFlexAlign()))
+}
+
 func UtFlexAlign(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
 	// `align-self` as `nome.flexcross` counts it (D946): `auto`
 	// resolved against the parent's `align-items`, both as
@@ -1881,10 +1891,7 @@ func UtFlexAlign(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 
 	var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
 	if p >= 0 {
 		if dom.NodeAt(nodes, p, dom.NfKind()) == dom.NkElement() {
-			if utEndsInBaseline(t, rows, p, UsAlignItems()) == 1 {
-				return flexcross.CaBaseline()
-			}
-			return UtFlexAlignWord(UtWord(t, rows, p, UsAlignItems(), kwtable.KwtFlexAlign()))
+			return UtItemsAlign(t, rows, p)
 		}
 	}
 	return flexcross.CaStretch()

@@ -862,6 +862,14 @@ This stage owns:
   the paragraph's text, which advances nothing and whose position is the
   float's ANCHOR. Layout places the float from that anchor and paints it as the
   block it is (P3.13 inline floats, D983–D985).
+
+  **A flex or grid container's children are its items** (css-flexbox-1 §4,
+  css-grid-2 §6, D1224). The box tree blockifies each in-flow child's outer
+  display (css-display-3 §2.7) and wraps each contiguous run of child text in
+  one anonymous block item; a run that is only white space generates nothing.
+  So such a container never holds lines of its own. An anonymous item is
+  `flex: 0 1 auto` and resolves `align-self`/`justify-self: auto` against its
+  container's `align-items`/`justify-items`.
 * **The viewport is the page box, and the three viewport-unit families are
   one.** `vw` and friends resolve against the page area of the medium being
   projected onto. CSS Values 4 separates the *small*, *large* and *dynamic*
@@ -2009,6 +2017,13 @@ normal flow, a footnote or a positioned box, only after that inline-block's own
 paragraphs have their placements (D1223), so every one is drawn once. A flex or
 grid container's children are its items, placed by its own layout; the line the
 text pass measures for that container never places one again (D1223).
+
+An `auto`-width atomic inline whose width shrinks to fit contributes its own
+min- and max-content outer size to its paragraph's intrinsic sizes (css-sizing-3
+§5.2.1), measured before any round has shrunk it, rather than the advance its
+paragraph measured with nothing yet known (D1224). So an inline-block
+in an automatic-layout table cell sizes the column by its max-content and then
+shrinks to the column's width (CSS 2.1 §10.3.9, §17.5.2.2).
 
 Last-line alignment and justification (D1178, CSS Text3 6.3–6.4) reach the
 paragraph pen in Kin. A packed main/last/method policy handles forced and

@@ -329,7 +329,7 @@
               (set i (+ i 1))))
         (let [^I32 broot (bt-build boxes kids (new-cells) (new-cells) (new-cells)
                                    ns (new-cells) txt disp pg area)]
-          (lo-layout-facts boxes ns txt lt localrows sizes lens imgs wmd (new-cells)
+          (lo-layout-facts boxes kids ns txt lt localrows sizes lens imgs wmd (new-cells)
                            (new-cells) (new-cells) broot root facts model)
           ;; Area edges/decorations are charged and painted separately once.
           (cells-set model (+ (* broot (bm-stride)) (bm-inline-size)) avail)

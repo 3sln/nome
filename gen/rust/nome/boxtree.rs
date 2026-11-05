@@ -1019,12 +1019,12 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
             if outer == ot_inline() {
                 split_inline(boxes, kids, scratch, mark, n, b, el, inner, 0, -1);
             } else {
-                attach_grouped(boxes, kids, scratch, b, mark, n, 0, crate::port::cells_len(kids));
+                attach_grouped(boxes, kids, scratch, text, nodes, b, mark, n, 0, crate::port::cells_len(kids), inner);
                 crate::port::cells_drop(scratch, mark);
                 crate::port::cells_push(scratch, b);
             }
         } else {
-            attach_grouped(boxes, kids, scratch, b, mark, n, 0, crate::port::cells_len(kids));
+            attach_grouped(boxes, kids, scratch, text, nodes, b, mark, n, 0, crate::port::cells_len(kids), inner);
             crate::port::cells_drop(scratch, mark);
             crate::port::cells_push(scratch, b);
         }
@@ -1092,11 +1092,89 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     } else {
         own = push_marker(kids, mb);
     }
-    attach_grouped(boxes, kids, scratch, r#box, mark, n, own, first);
+    attach_grouped(boxes, kids, scratch, text, nodes, r#box, mark, n, own, first, inner_of(disp, node));
     crate::port::cells_drop(scratch, mark);
     return r#box;
 }
-pub(crate) fn attach_grouped(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, r#box: i32, mark: i32, n: i32, own: i32, first: i32) -> i32 {
+pub(crate) fn is_text_box(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, b: i32) -> i32 {
+    // Is this box a TEXT box -- one whose `bf-el` is a text node?
+    let el: i32 = bx_at(boxes, b, bf_el());
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) == nk_text() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn items_fix(mut boxes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, text: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mark: i32, n: i32, inner: i32) -> i32 {
+    // A FLEX OR GRID CONTAINER'S CHILDREN AS ITS ITEMS (D1224), the
+    // `n` boxes waiting in `scratch` at `mark`; answers the new count.
+    // css-flexbox-1 4 and css-grid-2 6: each in-flow child becomes an
+    // item, and its display is BLOCKIFIED (css-display-3 2.7) -- so an
+    // inline child's outer type becomes `block` -- while each
+    // contiguous run of child TEXT becomes one anonymous block item, and
+    // a run that is all white space is not rendered. The blockified
+    // siblings are what make `wrap-run` wrap exactly the text runs, and
+    // `attach-grouped` wraps them even with no block sibling.
+    // 
+    // BEFORE THIS a container's text and inline children were its own
+    // paragraph, under and beside its atomic items: `x<img>` drew the
+    // picture over the text, and `justify-content` moved neither.
+    if inner < it_flex() {
+        return n;
+    }
+    if inner > it_grid() {
+        return n;
+    }
+    let out: i32 = mark + n;
+    let mut i: i32 = 0;
+    while i < n {
+        let b: i32 = crate::port::cells_at(scratch, mark + i);
+        if is_text_box(boxes, nodes, b) == 1 {
+            let mut j: i32 = i;
+            let mut blank: i32 = 1;
+            let mut more: i32 = 1;
+            while more == 1 {
+                if j < n {
+                    let c: i32 = crate::port::cells_at(scratch, mark + j);
+                    if is_text_box(boxes, nodes, c) == 1 {
+                        if only_space(boxes, text, nodes, c) == 0 {
+                            blank = 0;
+                        }
+                        j += 1;
+                    } else {
+                        more = 0;
+                    }
+                } else {
+                    more = 0;
+                }
+            }
+            if blank == 0 {
+                while i < j {
+                    crate::port::cells_push(scratch, crate::port::cells_at(scratch, mark + i));
+                    i += 1;
+                }
+            }
+            i = j;
+        } else {
+            if bx_at(boxes, b, bf_outer()) == ot_inline() {
+                bx_set(boxes, b, bf_outer(), ot_block());
+            }
+            crate::port::cells_push(scratch, b);
+            i += 1;
+        }
+    }
+    let m: i32 = crate::port::cells_len(scratch) - out;
+    let mut k: i32 = 0;
+    while k < m {
+        crate::port::cells_set(scratch, mark + k, crate::port::cells_at(scratch, out + k));
+        k += 1;
+    }
+    crate::port::cells_drop(scratch, mark + m);
+    return m;
+}
+pub(crate) fn attach_grouped(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, text: &mut crate::port::Cells, nodes: &mut crate::port::Cells, r#box: i32, mark: i32, n0: i32, own: i32, first: i32, inner: i32) -> i32 {
     // `n` children waiting in `scratch` from `mark`, grouped and attached
     // to `box`. `own` is how many cells of the run the caller has already
     // pushed -- a marker box -- and `first` is where the run starts.
@@ -1109,9 +1187,19 @@ pub(crate) fn attach_grouped(mut boxes: &mut crate::port::Cells, mut kids: &mut 
     // holds the element's descendants needs exactly what the element's own
     // box needed: the anonymous-block pass over the children, and the run
     // attached. The second caller is what turned a tail into a name.
+    // 
+    // AND A FLEX OR GRID CONTAINER'S (`inner`) ARE ITS ITEMS (D1224):
+    // `items-fix` blockifies them, and its text runs are wrapped even
+    // when no sibling is a block, since each one is an item.
+    let n: i32 = items_fix(boxes, scratch, text, nodes, mark, n0, inner);
     let mut blocks: i32 = 0;
     let mut i: i32 = 0;
     let mut count: i32 = own;
+    if inner >= it_flex() {
+        if inner <= it_grid() {
+            blocks = n;
+        }
+    }
     while i < n {
         if bx_at(boxes, crate::port::cells_at(scratch, mark + i), bf_outer()) == ot_block() {
             blocks += 1;

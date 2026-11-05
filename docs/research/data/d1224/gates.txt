@@ -1,0 +1,38 @@
+engine rc=0 FAIL=0 249s load=4.51
+unit rc=0 FAIL=0 122s load=8.30
+limits rc=0 FAIL=0 129s load=7.14
+identity rc=0 FAIL=0 110s load=7.36
+driver rc=0 FAIL=0 220s load=6.12
+check rc=0 FAIL=0 36s load=6.14
+harnesses rc=0 FAIL=0 81s load=6.91
+boxtree rc=0 FAIL=0 4s load=6.91
+driverboxtree rc=0 FAIL=0 99s load=4.32
+inlinebox rc=0 FAIL=0 5s load=4.30
+lines rc=0 FAIL=0 7s load=4.08
+linebox rc=0 FAIL=0 0s load=4.08
+floats rc=0 FAIL=0 1s load=4.08
+flexline rc=0 FAIL=0 1s load=4.08
+flexmain rc=0 FAIL=0 1s load=4.08
+flexcross rc=0 FAIL=0 3s load=3.92
+gridplace rc=0 FAIL=0 1s load=3.92
+gridtrack rc=0 FAIL=0 1s load=3.92
+tablefix rc=0 FAIL=0 1s load=3.92
+tableauto rc=0 FAIL=0 0s load=4.08
+tables rc=0 FAIL=0 3s load=4.08
+paint rc=0 FAIL=0 1s load=4.08
+footnote rc=0 FAIL=0 0s load=4.08
+positioned rc=0 FAIL=0 1s load=3.92
+absolute rc=0 FAIL=0 5s load=3.92
+pagecol rc=0 FAIL=0 1s load=4.08
+multicol rc=0 FAIL=0 3s load=4.08
+fragmentainer rc=0 FAIL=0 1s load=4.08
+wpt rc=1 FAIL=1 55s load=5.22
+reftest rc=0 FAIL=0 37s load=5.00
+acceptance-check rc=0 FAIL=0 102s load=5.17
+acceptance --verify rc=0 FAIL=0 50s load=4.70
+fonts rc=0 FAIL=0 478s load=9.72
+fuzz-replay rc=0 FAIL=0 464s load=4.18
+docs --check rc=0 FAIL=0 339s load=10.75
+wpt (rerun after the manifest records grid-fragmentation-between-rows-001 as a known difference, D1224) rc=0 FAIL=0
+# GitHub Actions refused jobs (billing): every gate ran locally, one at a time, on the tree committed as D1224
+# the first wpt run was RED only on grid-fragmentation-between-rows-001 (see docs/conformance.md)

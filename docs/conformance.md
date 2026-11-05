@@ -1,6 +1,6 @@
 # Static reftests and the WPT subset
 
-`bb reftest` renders the 17 feature cases in `test/reftests/<feature>/` and
+`bb reftest` renders the 19 feature cases in `test/reftests/<feature>/` and
 all their `<link rel="match">` references through nome. `bb wpt` uses the same
 runner for the pinned subset in `test/wpt/MANIFEST.edn`. Neither gate uses a
 browser or the network. Hosts and engine behavior are unchanged by D1205.
@@ -30,7 +30,8 @@ gradients, shadows, transforms, text form controls and replaced-element sizing
 (percentage widths and `max-width` on SVG pictures, D1222) and replaced
 elements inside atomic inlines (pictures, inline SVG, MathML, a checkbox,
 `select` and `textarea` in inline-block, inline-flex, inline-grid and
-inline-table boxes, table cells, floats and positioned boxes, D1223). Geometry references use
+inline-table boxes, table cells, floats and positioned boxes, D1223), text as
+anonymous flex and grid items and inline-blocks in automatic table cells (D1224). Geometry references use
 simple blocks/absolute positions, literal text replaces generated text, and the
 MathML reference removes the explicit grouping row. Fragmentation references
 place three colored pages with explicit page breaks. These complement the
@@ -136,6 +137,7 @@ with one stated substitution, used only as evidence.
 | css-backgrounds body-propagation-001 | pass, D1210 | The root/body canvas background was never painted (css-backgrounds-3 §2.11, css-page-3 §3.1). |
 | css-fonts font-size-zero-1 | pass, D1211 | Unitless `font-size: 0` kept the parent size (css-values-4 §6.1). |
 | css-text white-space-normal-011 | pass, D1213 | `ch` used the 0.5em fallback; it is now the primary font's `0` advance (css-values-4 §6.1.1), 1229/2048 em in the bundled monospace. |
+| css-grid grid-fragmentation-between-rows-001-print | known difference, D1224 | `vh` resolves against the driver's 600px viewport, not the page area, so 120vh of content fits the 825px page and nothing breaks. It matched before D1224 only because white space between the items was laid out as grid items in test and reference alike; css-grid-2 §6 does not render it. With px heights the grid breaks between rows. |
 | css-break block-in-inline-001 | reference transport | Fragmentation matches css-break-3: the fixed-size block's size is consumed across the columns (D1215, D1217) and its overflowing descendant fragments as a parallel flow (§2.1, D1218). Since D1220 the two empty inline-blocks take their `height: 50px` (CSS 2.1 §10.6.6, baseline at the bottom margin edge per §10.8.1) and resolve `width: 100%` against the 25px column (§10.3.9) instead of shrinking to nothing, so the test paints the full green square: against the CDATA-free control the difference fell from 10,850 (D1217) to 2,551 (D1218) to one antialiased corner pixel (D1220, Darwin Poppler). The reference itself is blank as HTML, so it stays a known difference. |
 | css-break abspos-001-print | pass, D1214 | A block taller than its page now carries its remaining block-size (css-break-3 §4.4), and an absolute box is placed against its whole fragmented containing block, on the page its offset falls in (css-break-3 §2.1). |
 | css-multicol column-height-001 | out of scope | `column-height`/`column-wrap` are css-multicol-2 draft properties. |

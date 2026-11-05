@@ -2081,7 +2081,7 @@ public static class Margin {
         if (mroot < 0) {
             return 0;
         }
-        Layoutfill.LoLayoutFacts(boxes, nodes, text, tb, mrows, sizes, lens, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), mroot, root, facts, model);
+        Layoutfill.LoLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), mroot, root, facts, model);
         // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
         int nb = Boxtree.BxCount(boxes);
         int bi = 0;

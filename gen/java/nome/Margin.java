@@ -2081,7 +2081,7 @@ public final class Margin {
         if (mroot < 0) {
             return 0;
         }
-        Layoutfill.loLayoutFacts(boxes, nodes, text, tb, mrows, sizes, lens, imgs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), mroot, root, facts, model);
+        Layoutfill.loLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), mroot, root, facts, model);
         // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
         int nb = Boxtree.bxCount(boxes);
         int bi = 0;

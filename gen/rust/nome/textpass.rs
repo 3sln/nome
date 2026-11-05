@@ -800,19 +800,115 @@ pub(crate) fn tp_intrinsic_max(cps: &mut crate::port::Cells, buf: &mut crate::po
     ln_css_mode(lx, 2);
     return in_para_max_x(cps, buf, lx, out);
 }
-pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32) -> i32 {
+pub(crate) fn tp_shrinks(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // 1 for an in-flow atomic inline whose width `rd-shrink` decides --
+    // the same test, by its outer and inner types, children and `auto`
+    // (or already shrunk) width.
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bx_count(boxes) {
+        return 0;
+    }
+    if af_at(facts, r#box, af_flow()) != 1 {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_outer()) != ot_inline() {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_inner()) == it_flow() {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_count()) == 0 {
+        return 0;
+    }
+    if bm_at(model, r#box, bm_shrunk()) == 1 {
+        return 1;
+    }
+    return sz_is_auto(bm_inline_of(model, r#box));
+}
+pub(crate) fn tp_shift_glyph(mut buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, n: i32, j: i32, c: i32, delta: i32) -> i32 {
+    // Glyph `j` (of character `c`) `delta` wider, and every running width
+    // past it in an index of these `n` characters.
+    let was: i32 = sh_advance_at(buf, j);
+    sh_set_advance(buf, j, was + delta);
+    if crate::port::cells_len(lx) > (n + 2) {
+        if crate::port::cells_at(lx, 0) == n {
+            let mut x: i32 = c + 1;
+            while x <= n {
+                crate::port::cells_set(lx, 2 + x, crate::port::cells_at(lx, 2 + x) + delta);
+                x += 1;
+            }
+        }
+    }
+    return delta;
+}
+pub(crate) fn tp_atomics_to(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, owner: &mut crate::port::Cells, field: i32, mut saved: &mut crate::port::Cells) -> i32 {
+    // Every shrinking atomic's glyph as wide as its `field` contribution;
+    // what moved goes on `saved` as (glyph, character, delta).
+    crate::port::cells_drop(saved, 0);
+    let g: i32 = sh_buffer_len(buf);
+    let n: i32 = crate::port::cells_len(cps);
+    let mut seen: i32 = -1;
+    let mut j: i32 = 0;
+    while j < g {
+        let c: i32 = sh_cluster_at(buf, j);
+        if c != seen {
+            if c >= 0 {
+                if c < n {
+                    if crate::port::cells_at(cps, c) == pa_object() {
+                        let r#box: i32 = crate::port::cells_at(owner, c);
+                        if tp_shrinks(boxes, facts, model, r#box) == 1 {
+                            let inner: i32 = in_inner(boxes, kids, facts, model, intr, r#box, field);
+                            let want: i32 = in_outer(model, r#box, inner);
+                            let delta: i32 = want - sh_advance_at(buf, j);
+                            if delta != 0 {
+                                tp_shift_glyph(buf, lx, n, j, c, delta);
+                                crate::port::cells_push(saved, j);
+                                crate::port::cells_push(saved, c);
+                                crate::port::cells_push(saved, delta);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        seen = c;
+        j += 1;
+    }
+    return crate::port::cells_len(saved) / 3;
+}
+pub(crate) fn tp_atomics_back(mut buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, n: i32, saved: &mut crate::port::Cells) -> i32 {
+    // And `tp-atomics-to` undone, exactly.
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(saved) {
+        tp_shift_glyph(buf, lx, n, crate::port::cells_at(saved, k), crate::port::cells_at(saved, k + 1), 0 - crate::port::cells_at(saved, k + 2));
+        k += 3;
+    }
+    return 0;
+}
+pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32) -> i32 {
     // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
     // with no room and with no limit -- and its INLINE FLOATS (P3.13),
     // whose placeholders measured nothing: the paragraph is at least
     // as wide as its widest float, and its widest line is its text
     // with every float beside it.
     let imeas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let saved: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let at: i32 = b * in_stride();
-    let lo: i32 = tp_intrinsic_min(cps, buf, lx, imeas);
-    let hi: i32 = tp_intrinsic_max(cps, buf, lx, imeas);
-    let mut pmin: i32 = lo;
-    let mut pmax: i32 = hi;
+    let mut lo: i32 = 0;
+    let mut hi: i32 = 0;
+    let mut pmin: i32 = 0;
+    let mut pmax: i32 = 0;
     let mut i: i32 = 0;
+    tp_atomics_to(boxes, kids, facts, model, intr, cps, buf, lx, owner, in_min(), saved);
+    lo = tp_intrinsic_min(cps, buf, lx, imeas);
+    tp_atomics_back(buf, lx, crate::port::cells_len(cps), saved);
+    tp_atomics_to(boxes, kids, facts, model, intr, cps, buf, lx, owner, in_max(), saved);
+    hi = tp_intrinsic_max(cps, buf, lx, imeas);
+    tp_atomics_back(buf, lx, crate::port::cells_len(cps), saved);
+    pmin = lo;
+    pmax = hi;
     ln_css_mode(lx, 0);
     crate::port::cells_set(intr, at + in_min(), lo);
     crate::port::cells_set(intr, at + in_max(), hi);

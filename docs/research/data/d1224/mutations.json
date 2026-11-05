@@ -1,0 +1,72 @@
+{
+ "decision": "D1224",
+ "gate": "local kin/scripts/engine <filter> (GitHub Actions unavailable: billing), each file restored byte-exactly after its mutant",
+ "mutants": [
+  {
+   "name": "d1224-items-fix-off",
+   "file": "kin/boxtree.kin",
+   "change": "(if (> inner (it-grid)) -> (if (> inner -1)",
+   "gate": "engine",
+   "filter": "flex items",
+   "result": "RED",
+   "detail": "engine: 0 of 5 (0.0%)"
+  },
+  {
+   "name": "d1224-keep-blank-runs",
+   "file": "kin/boxtree.kin",
+   "change": "(if (== blank 0) -> (if (>= blank 0)",
+   "gate": "engine",
+   "filter": "flex items",
+   "result": "RED",
+   "detail": "engine: 4 of 5 (80.0%)"
+  },
+  {
+   "name": "d1224-no-forced-wrap",
+   "file": "kin/boxtree.kin",
+   "change": "(set blocks n))) -> (set blocks 0)))",
+   "gate": "engine",
+   "filter": "flex items",
+   "result": "RED",
+   "detail": "engine: 3 of 5 (60.0%)"
+  },
+  {
+   "name": "d1224-anon-item-cells-off",
+   "file": "kin/layoutfill.kin",
+   "change": "(if (>= (bx-at boxes up (bf-el)) 0) -> (if (>= (bx-at boxes up (bf-el)) 1000000000)",
+   "gate": "engine",
+   "filter": "flex items",
+   "result": "RED",
+   "detail": "engine: 4 of 5 (80.0%)"
+  },
+  {
+   "name": "d1224-shrunk-is-definite",
+   "file": "kin/intrinsic.kin",
+   "change": "(if (!= (bm-at model box (bm-shrunk)) 1) -> (if (!= (bm-at model box (bm-shrunk)) 2)",
+   "gate": "engine",
+   "filter": "cell inline-block",
+   "result": "survived",
+   "detail": "engine: 3 of 3 (100.0%)",
+   "note": "survived: once rd-shrink has run a shrunk width read as definite equals the contribution the first round measured, so the guard changed no row (nested, float, narrow cases tried); the in-inner change was reverted, not committed"
+  },
+  {
+   "name": "d1224-atomics-used-width",
+   "file": "kin/textpass.kin",
+   "change": "(if (== (bm-at model box (bm-shrunk)) 1) (return 1)) -> (if (== (bm-at model box (bm-shrunk)) 1) (return 0))",
+   "gate": "engine",
+   "filter": "cell inline-block",
+   "result": "RED",
+   "detail": "engine: 1 of 3 (33.3%)"
+  },
+  {
+   "name": "d1224-atomics-not-restored",
+   "file": "kin/textpass.kin",
+   "change": "(comment \"And `tp-atomics-to` undone, exactly.\") -> (comment \"And `tp-atomics-to` undone, exactly.\")",
+   "gate": "engine",
+   "filter": "cell inline-block",
+   "result": "survived",
+   "detail": "engine: 4 of 4 (100.0%)",
+   "note": "equivalent at the fixpoint: from the second round a shrunk atomic's contribution is its used width, so tp-atomics-to shifts nothing and there is nothing to restore; in the first round the next text pass reshapes. A first attempt (k += 300000) was not a mutant: it still restored the paragraph's only atomic. Kept so the measurement leaves buf and lx as it found them"
+  }
+ ],
+ "note": "5 of 7 RED; the two survivors are explained per mutant"
+}

@@ -15,7 +15,9 @@
   "transforms"
   "form-controls"
   "replaced-sizing"
-  "replaced-in-atomic"],
+  "replaced-in-atomic"
+  "anonymous-items"
+  "cell-inline-block"],
  :tests
  [{:test "tables/basic.html", :suite "tables", :expect "pass"}
   {:test "floats/basic.html", :suite "floats", :expect "pass"}
@@ -52,4 +54,10 @@
    :expect "pass"}
   {:test "replaced-in-atomic/basic.html",
    :suite "replaced-in-atomic",
+   :expect "pass"}
+  {:test "anonymous-items/basic.html",
+   :suite "anonymous-items",
+   :expect "pass"}
+  {:test "cell-inline-block/basic.html",
+   :suite "cell-inline-block",
    :expect "pass"}]}

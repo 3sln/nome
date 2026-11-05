@@ -1,0 +1,35 @@
+{
+ "decision": "D1224",
+ "listing": "2a688e7 (D1204, 1090 inputs: 783 test/ HTML, 200 small documents, 7 books, 100 SVG invoices)",
+ "before": "HEAD fd1ef0df go driver (.cache/driver/db07ee72)",
+ "after": "working tree go driver (.cache/driver/8e3cd2c5)",
+ "inputs": 1090,
+ "changed": [
+  "test/bookmark/css-content-3.html",
+  "test/boxtree/css-display-3.html",
+  "test/clip/css-shapes-1.html",
+  "test/driver/render/doc.html",
+  "test/flex/css-flexbox-1.html",
+  "test/gradient/css-images-4.html",
+  "test/png/png-3.html",
+  "test/surface/compositing-1.html",
+  "test/xref/css-content-3.html"
+ ],
+ "errors": [],
+ "timeouts_rerun": [
+  "test/clip/filter-effects-1.html"
+ ],
+ "explanations": {
+  "test/flex/css-flexbox-1.html": "W3C 'TESTS' blocks: the ul is display:grid (1fr max-content auto auto), each li display:contents, its <a>s grid items in columns 1-4. The anchors and the white space between them were the grid's own paragraph, so test names ran together over the body text; now each anchor is a blockified item in its column and each test is a row (css-grid-2 6), and the white-space runs are not rendered. Rows make the document longer: 92 -> 124 pages",
+  "test/clip/css-shapes-1.html": "same TESTS grid blocks (28): 38 -> 49 pages",
+  "test/gradient/css-images-4.html": "same TESTS grid blocks (25); before, the test lists overprinted the body text: 59 -> 67 pages",
+  "test/surface/compositing-1.html": "same TESTS grid blocks (18): 36 -> 38 pages",
+  "test/bookmark/css-content-3.html": "same TESTS grid blocks (17): 37 -> 38 pages",
+  "test/xref/css-content-3.html": "byte-identical input to bookmark/css-content-3 (same hashes before and after)",
+  "test/boxtree/css-display-3.html": "same TESTS grid blocks (23); 45 pages before and after, lines move within pages",
+  "test/png/png-3.html": ".header-wrapper{display:flex;align-items:baseline} holds an <h2> and the empty a.self-link: the heading is now one item and the link another, so the section mark sits after the heading on its line instead of on a line of its own; 120 pages before and after",
+  "test/driver/render/doc.html": "its grid and flex fixtures hold white space between the <p> items: it was laid out as grid/flex items that took cells and main-axis room, so `tall e` landed in column 1 and `f` beside it, and `grow one/two` shared room with it. Now auto-placement puts `tall e` in column 3 spanning two rows and `f` in row 3 (css-grid-2 8.5), and the `g h` grid shows; 11 pages before and after",
+  "test/clip/filter-effects-1.html": "the HEAD arm hit the inventory's 600s render timeout under load (error); rendered alone, HEAD and this tree are byte-identical (sha 10965c23...), so it is not a change"
+ },
+ "four_host_after_identical": true
+}

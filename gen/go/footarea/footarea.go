@@ -45,7 +45,7 @@ func faBox(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t
 	usedlen.UlFill(at, rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh)
 	layoutfill.LoDisplay(nodes, port.NewCells(), port.NewCells(), at, rows, port.NewCells(), 1, 0, port.NewCells(), port.NewCells(), port.NewCells(), disp)
 	var br int32 = boxtree.BtBuild(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), nodes, port.NewCells(), port.NewCells(), disp, port.NewCells(), 0)
-	layoutfill.LoLayoutFacts(boxes, nodes, port.NewCells(), at, rows, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), br, root, facts, model)
+	layoutfill.LoLayoutFacts(boxes, kids, nodes, port.NewCells(), at, rows, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), br, root, facts, model)
 	port.CellsSet(model, (br*blocklayout.BmStride())+blocklayout.BmBlockSize(), height)
 	adjoin.AfSet(facts, br, adjoin.AfHeightAuto(), 0)
 	blocklayout.BmResolveEdges(model, br, width)

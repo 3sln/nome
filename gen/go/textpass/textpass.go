@@ -830,6 +830,97 @@ func tpIntrinsicMax(cps *port.Cells, buf *port.Cells, lx *port.Cells, out *port.
 	return intrinsic.InParaMaxX(cps, buf, lx, out)
 }
 
+func tpShrinks(boxes *port.Cells, facts *port.Cells, model *port.Cells, box int32) int32 {
+	// 1 for an in-flow atomic inline whose width `rd-shrink` decides --
+	// the same test, by its outer and inner types, children and `auto`
+	// (or already shrunk) width.
+	if box < 0 {
+		return 0
+	}
+	if box >= boxtree.BxCount(boxes) {
+		return 0
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfFlow()) != 1 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline() {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlow() {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfCount()) == 0 {
+		return 0
+	}
+	if blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1 {
+		return 1
+	}
+	return sizing.SzIsAuto(blocklayout.BmInlineOf(model, box))
+}
+
+func tpShiftGlyph(buf *port.Cells, lx *port.Cells, n int32, j int32, c int32, delta int32) int32 {
+	// Glyph `j` (of character `c`) `delta` wider, and every running width
+	// past it in an index of these `n` characters.
+	var was int32 = shape.ShAdvanceAt(buf, j)
+	shape.ShSetAdvance(buf, j, was+delta)
+	if port.CellsLen(lx) > (n + 2) {
+		if port.CellsAt(lx, 0) == n {
+			var x int32 = c + 1
+			for x <= n {
+				port.CellsSet(lx, 2+x, port.CellsAt(lx, 2+x)+delta)
+				x += 1
+			}
+		}
+	}
+	return delta
+}
+
+func tpAtomicsTo(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, lx *port.Cells, owner *port.Cells, field int32, saved *port.Cells) int32 {
+	// Every shrinking atomic's glyph as wide as its `field` contribution;
+	// what moved goes on `saved` as (glyph, character, delta).
+	port.CellsDrop(saved, 0)
+	var g int32 = shape.ShBufferLen(buf)
+	var n int32 = port.CellsLen(cps)
+	var seen int32 = -1
+	var j int32 = 0
+	for j < g {
+		var c int32 = shape.ShClusterAt(buf, j)
+		if c != seen {
+			if c >= 0 {
+				if c < n {
+					if port.CellsAt(cps, c) == para.PaObject() {
+						var box int32 = port.CellsAt(owner, c)
+						if tpShrinks(boxes, facts, model, box) == 1 {
+							var inner int32 = intrinsic.InInner(boxes, kids, facts, model, intr, box, field)
+							var want int32 = intrinsic.InOuter(model, box, inner)
+							var delta int32 = want - shape.ShAdvanceAt(buf, j)
+							if delta != 0 {
+								tpShiftGlyph(buf, lx, n, j, c, delta)
+								port.CellsPush(saved, j)
+								port.CellsPush(saved, c)
+								port.CellsPush(saved, delta)
+							}
+						}
+					}
+				}
+			}
+		}
+		seen = c
+		j += 1
+	}
+	return port.CellsLen(saved) / 3
+}
+
+func tpAtomicsBack(buf *port.Cells, lx *port.Cells, n int32, saved *port.Cells) int32 {
+	// And `tp-atomics-to` undone, exactly.
+	var k int32 = 0
+	for k < port.CellsLen(saved) {
+		tpShiftGlyph(buf, lx, n, port.CellsAt(saved, k), port.CellsAt(saved, k+1), 0-port.CellsAt(saved, k+2))
+		k += 3
+	}
+	return 0
+}
+
 func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, lx *port.Cells, owner *port.Cells, b int32) int32 {
 	// THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
 	// with no room and with no limit -- and its INLINE FLOATS (P3.13),
@@ -837,12 +928,21 @@ func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mod
 	// as wide as its widest float, and its widest line is its text
 	// with every float beside it.
 	var imeas *port.Cells = port.NewCells()
+	var saved *port.Cells = port.NewCells()
 	var at int32 = b * intrinsic.InStride()
-	var lo int32 = tpIntrinsicMin(cps, buf, lx, imeas)
-	var hi int32 = tpIntrinsicMax(cps, buf, lx, imeas)
-	var pmin int32 = lo
-	var pmax int32 = hi
+	var lo int32 = 0
+	var hi int32 = 0
+	var pmin int32 = 0
+	var pmax int32 = 0
 	var i int32 = 0
+	tpAtomicsTo(boxes, kids, facts, model, intr, cps, buf, lx, owner, intrinsic.InMin(), saved)
+	lo = tpIntrinsicMin(cps, buf, lx, imeas)
+	tpAtomicsBack(buf, lx, port.CellsLen(cps), saved)
+	tpAtomicsTo(boxes, kids, facts, model, intr, cps, buf, lx, owner, intrinsic.InMax(), saved)
+	hi = tpIntrinsicMax(cps, buf, lx, imeas)
+	tpAtomicsBack(buf, lx, port.CellsLen(cps), saved)
+	pmin = lo
+	pmax = hi
 	lines.LnCssMode(lx, 0)
 	port.CellsSet(intr, at+intrinsic.InMin(), lo)
 	port.CellsSet(intr, at+intrinsic.InMax(), hi)

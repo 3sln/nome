@@ -45,7 +45,7 @@
             [nome.tags :refer [un-none un-unusual un-replaced]]
             [nome.marker :refer [mk-image mk-generates]]
             [nome.display :refer [ot-none ot-contents ot-block ot-inline
-                                  it-none it-flow it-flow-root it-table it-table-row
+                                  it-none it-flow it-flow-root it-flex it-grid it-table it-table-row
                                   it-table-cell it-table-row-group
                                   it-table-header-group it-table-footer-group
                                   it-table-column it-table-column-group
@@ -72,6 +72,8 @@
 (declarefn any-block)
 (declarefn attach-run)
 (declarefn attach-grouped)
+(declarefn items-fix)
+(declarefn is-text-box)
 (declarefn split-inline)
 (declarefn splits-around)
 (declarefn tb-root)
@@ -1145,12 +1147,12 @@
             (if (== (any-block boxes scratch mark n) 1)
               (if (== outer (ot-inline))
                 (split-inline boxes kids scratch mark n b el inner 0 -1)
-                (do (attach-grouped boxes kids scratch b mark n 0
-                                    (cells-len kids))
+                (do (attach-grouped boxes kids scratch text nodes b mark n 0
+                                    (cells-len kids) inner)
                     (cells-drop scratch mark)
                     (cells-push scratch b)))
-              (do (attach-grouped boxes kids scratch b mark n 0
-                                  (cells-len kids))
+              (do (attach-grouped boxes kids scratch text nodes b mark n 0
+                                  (cells-len kids) inner)
                   (cells-drop scratch mark)
                   (cells-push scratch b)))))
         (do (cells-push scratch b)
@@ -1226,13 +1228,77 @@
       (if (and (>= mb 0) (== (position-of disp node) (lp-inside)))
         (set n (marker-first scratch mark n0 mb))
         (set own (push-marker kids mb)))
-      (attach-grouped boxes kids scratch box mark n own first))
+      (attach-grouped boxes kids scratch text nodes box mark n own first
+                      (inner-of disp node)))
     (cells-drop scratch mark)
     (return box)))
 
+(defn ^I32 is-text-box [^Cells boxes ^Cells nodes ^I32 b]
+  (comment "Is this box a TEXT box -- one whose `bf-el` is a text node?")
+  (let [^I32 el (bx-at boxes b (bf-el))]
+    (if (< el 0)
+      (return 0))
+    (if (== (node-at nodes el (nf-kind)) (nk-text))
+      (return 1))
+    (return 0)))
+
+(defn ^I32 items-fix [^:mut ^Cells boxes ^:mut ^Cells scratch ^Cells text
+                      ^Cells nodes ^I32 mark ^I32 n ^I32 inner]
+  (comment "A FLEX OR GRID CONTAINER'S CHILDREN AS ITS ITEMS (D1224), the")
+  (comment "`n` boxes waiting in `scratch` at `mark`; answers the new count.")
+  (comment "css-flexbox-1 4 and css-grid-2 6: each in-flow child becomes an")
+  (comment "item, and its display is BLOCKIFIED (css-display-3 2.7) -- so an")
+  (comment "inline child's outer type becomes `block` -- while each")
+  (comment "contiguous run of child TEXT becomes one anonymous block item, and")
+  (comment "a run that is all white space is not rendered. The blockified")
+  (comment "siblings are what make `wrap-run` wrap exactly the text runs, and")
+  (comment "`attach-grouped` wraps them even with no block sibling.")
+  (comment "")
+  (comment "BEFORE THIS a container's text and inline children were its own")
+  (comment "paragraph, under and beside its atomic items: `x<img>` drew the")
+  (comment "picture over the text, and `justify-content` moved neither.")
+  (if (< inner (it-flex))
+    (return n))
+  (if (> inner (it-grid))
+    (return n))
+  (let [^I32 out (+ mark n)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 b (cells-at scratch (+ mark i))]
+            (if (== (is-text-box boxes nodes b) 1)
+              (let [^:mut ^I32 j i
+                    ^:mut ^I32 blank 1
+                    ^:mut ^I32 more 1]
+                (while (== more 1)
+                  (if (< j n)
+                    (let [^I32 c (cells-at scratch (+ mark j))]
+                      (if (== (is-text-box boxes nodes c) 1)
+                        (do (if (== (only-space boxes text nodes c) 0)
+                              (set blank 0))
+                            (set j (+ j 1)))
+                        (set more 0)))
+                    (set more 0)))
+                (if (== blank 0)
+                  (while (< i j)
+                    (do (cells-push scratch (cells-at scratch (+ mark i)))
+                        (set i (+ i 1)))))
+                (set i j))
+              (do (if (== (bx-at boxes b (bf-outer)) (ot-inline))
+                    (bx-set boxes b (bf-outer) (ot-block)))
+                  (cells-push scratch b)
+                  (set i (+ i 1)))))))
+    (let [^I32 m (- (cells-len scratch) out)
+          ^:mut ^I32 k 0]
+      (while (< k m)
+        (do (cells-set scratch (+ mark k) (cells-at scratch (+ out k)))
+            (set k (+ k 1))))
+      (cells-drop scratch (+ mark m))
+      (return m))))
+
 (defn ^I32 attach-grouped [^:mut ^Cells boxes ^:mut ^Cells kids
-                           ^:mut ^Cells scratch ^I32 box ^I32 mark ^I32 n
-                           ^I32 own ^I32 first]
+                           ^:mut ^Cells scratch ^Cells text ^Cells nodes
+                           ^I32 box ^I32 mark ^I32 n0
+                           ^I32 own ^I32 first ^I32 inner]
   (comment "`n` children waiting in `scratch` from `mark`, grouped and attached")
   (comment "to `box`. `own` is how many cells of the run the caller has already")
   (comment "pushed -- a marker box -- and `first` is where the run starts.")
@@ -1245,9 +1311,17 @@
   (comment "holds the element's descendants needs exactly what the element's own")
   (comment "box needed: the anonymous-block pass over the children, and the run")
   (comment "attached. The second caller is what turned a tail into a name.")
-  (let [^:mut ^I32 blocks 0
+  (comment "")
+  (comment "AND A FLEX OR GRID CONTAINER'S (`inner`) ARE ITS ITEMS (D1224):")
+  (comment "`items-fix` blockifies them, and its text runs are wrapped even")
+  (comment "when no sibling is a block, since each one is an item.")
+  (let [^I32 n (items-fix boxes scratch text nodes mark n0 inner)
+        ^:mut ^I32 blocks 0
         ^:mut ^I32 i 0
         ^:mut ^I32 count own]
+    (if (>= inner (it-flex))
+      (if (<= inner (it-grid))
+        (set blocks n)))
     (while (< i n)
       (do (if (== (bx-at boxes (cells-at scratch (+ mark i)) (bf-outer))
                   (ot-block))

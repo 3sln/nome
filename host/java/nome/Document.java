@@ -636,7 +636,7 @@ public final class Document {
                            nome.Port.Cells model) {
         boxTree(e);
         used();
-        return nome.Layoutfill.loLayoutFacts(boxes, nodes, text, utText, utRows, utSizes, utLens,
+        return nome.Layoutfill.loLayoutFacts(boxes, boxKids, nodes, text, utText, utRows, utSizes, utLens,
             imageTable(), wmTable(), gridNames, gridText, nome.Port.newCells(), boxRoot,
             cfg.rootFontSize, facts, model);
     }

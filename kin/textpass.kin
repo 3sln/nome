@@ -38,11 +38,11 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
-                                  bf-count]]
+                                  bf-inner bf-count]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nf-start nf-span
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
-            [nome.display :refer [ot-inline]]
+            [nome.display :refer [ot-inline it-flow]]
             [nome.ellipsis :refer [el-plan el-restore el-magic el-hidden]]
             [nome.overflowpaint :refer [ov-axis ov-flags]]
             [nome.cmap :refer [glyph-for]]
@@ -99,7 +99,7 @@
             [nome.shape :refer [sh-hidden-at sh-layout-flags sh-set-layout-flags sh-pos-digest-start
                                 sh-default-features sh-shape-logical
                                 sh-append sh-face-unit sh-buffer-len
-                                sh-cluster-at]]
+                                sh-cluster-at sh-advance-at sh-set-advance]]
             [nome.inlineflow :refer [ib-index ib-expand]]
             [nome.leaderlayout :refer [ly-layout-bands]]
             [nome.markerlayout :refer [ml-position]]
@@ -114,8 +114,9 @@
                                 rd-last-baseline rd-para-flts rd-bands-count
                                 rd-bands-at rd-bands-para rd-bands-stride]]
             [nome.fragment :refer [fr-at ff-block-size]]
-            [nome.adjoin :refer [af-stride]]
-            [nome.blocklayout :refer [bm-at bm-stride bm-block-size
+            [nome.adjoin :refer [af-stride af-at af-flow]]
+            [nome.blocklayout :refer [bm-at bm-stride bm-block-size bm-shrunk
+                                      bm-inline-of
                                       bm-edges-inline-start
                                       bm-edges-block-start
                                       bm-margin-block-start
@@ -130,7 +131,7 @@
                                   strikeout-position strikeout-size
                                   hhea-ascender x-height]]
             [nome.lu :refer [lu-scale lu-add]]
-            [nome.sizing :refer [sz-auto]]
+            [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
             [nome.dlbuild :refer [tx-stride bg-none dk-stride dk-beneath
                                   dk-through dk-dotted dk-dashed dk-wavy]]
@@ -794,9 +795,89 @@
   (ln-css-mode lx 2)
   (return (in-para-max-x cps buf lx out)))
 
+;; AN ATOMIC INLINE CONTRIBUTES ITS OWN INTRINSIC SIZE (D1224). The paragraph
+;; is measured with each U+FFFC as wide as its box is NOW -- right for a picture
+;; or a sized inline-block. An `auto` one has no width before `rd-shrink` has
+;; run, so the first round measured it as the font's U+FFFC: a table cell came
+;; out narrow, the inline-block shrank to its min-content in it, and the next
+;; rounds measured that (each word on its own line, for ever). css-sizing-3
+;; 5.2.1: its contribution is its min- or max-content outer size, which these
+;; two put on its glyph and on the line index's running widths for the one
+;; measurement, then take off again. Once it is shrunk, `in-inner` reads its
+;; used width, so later rounds shift nothing (D1224's survivors).
+
+(defn ^I32 tp-shrinks [^Cells boxes ^Cells facts ^Cells model ^I32 box]
+  (comment "1 for an in-flow atomic inline whose width `rd-shrink` decides --")
+  (comment "the same test, by its outer and inner types, children and `auto`")
+  (comment "(or already shrunk) width.")
+  (if (< box 0) (return 0))
+  (if (>= box (bx-count boxes)) (return 0))
+  (if (!= (af-at facts box (af-flow)) 1) (return 0))
+  (if (!= (bx-at boxes box (bf-outer)) (ot-inline)) (return 0))
+  (if (== (bx-at boxes box (bf-inner)) (it-flow)) (return 0))
+  (if (== (bx-at boxes box (bf-count)) 0) (return 0))
+  (if (== (bm-at model box (bm-shrunk)) 1) (return 1))
+  (return (sz-is-auto (bm-inline-of model box))))
+
+(defn ^I32 tp-shift-glyph [^:mut ^Cells buf ^:mut ^Cells lx ^I32 n ^I32 j
+                           ^I32 c ^I32 delta]
+  (comment "Glyph `j` (of character `c`) `delta` wider, and every running width")
+  (comment "past it in an index of these `n` characters.")
+  (let [^I32 was (sh-advance-at buf j)]
+    (sh-set-advance buf j (+ was delta)))
+  (if (> (cells-len lx) (+ n 2))
+    (if (== (cells-at lx 0) n)
+      (let [^:mut ^I32 x (+ c 1)]
+        (while (<= x n)
+          (do (cells-set lx (+ 2 x) (+ (cells-at lx (+ 2 x)) delta))
+              (set x (+ x 1)))))))
+  (return delta))
+
+(defn ^I32 tp-atomics-to [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^Cells intr ^Cells cps ^:mut ^Cells buf
+                          ^:mut ^Cells lx ^Cells owner ^I32 field
+                          ^:mut ^Cells saved]
+  (comment "Every shrinking atomic's glyph as wide as its `field` contribution;")
+  (comment "what moved goes on `saved` as (glyph, character, delta).")
+  (cells-drop saved 0)
+  (let [^I32 g (sh-buffer-len buf)
+        ^I32 n (cells-len cps)
+        ^:mut ^I32 seen -1
+        ^:mut ^I32 j 0]
+    (while (< j g)
+      (do (let [^I32 c (sh-cluster-at buf j)]
+            (if (!= c seen)
+              (if (>= c 0)
+                (if (< c n)
+                  (if (== (cells-at cps c) (pa-object))
+                    (let [^I32 box (cells-at owner c)]
+                      (if (== (tp-shrinks boxes facts model box) 1)
+                        (let [^I32 inner (in-inner boxes kids facts model intr box
+                                                   field)
+                              ^I32 want (in-outer model box inner)
+                              ^I32 delta (- want (sh-advance-at buf j))]
+                          (if (!= delta 0)
+                            (do (tp-shift-glyph buf lx n j c delta)
+                                (cells-push saved j)
+                                (cells-push saved c)
+                                (cells-push saved delta))))))))))
+            (set seen c))
+          (set j (+ j 1))))
+    (return (quot (cells-len saved) 3))))
+
+(defn ^I32 tp-atomics-back [^:mut ^Cells buf ^:mut ^Cells lx ^I32 n
+                            ^Cells saved]
+  (comment "And `tp-atomics-to` undone, exactly.")
+  (let [^:mut ^I32 k 0]
+    (while (< k (cells-len saved))
+      (do (tp-shift-glyph buf lx n (cells-at saved k) (cells-at saved (+ k 1))
+                          (- 0 (cells-at saved (+ k 2))))
+          (set k (+ k 3)))))
+  (return 0))
+
 (defn ^:pub ^I32 tp-para-intrinsic [^Cells boxes ^Cells kids ^Cells facts
                                     ^Cells model ^:mut ^Cells intr
-                                    ^Cells cps ^Cells buf ^:mut ^Cells lx
+                                    ^Cells cps ^:mut ^Cells buf ^:mut ^Cells lx
                                     ^Cells owner ^I32 b]
   (comment "THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker")
   (comment "with no room and with no limit -- and its INLINE FLOATS (P3.13),")
@@ -804,12 +885,21 @@
   (comment "as wide as its widest float, and its widest line is its text")
   (comment "with every float beside it.")
   (let [^Cells imeas (new-cells)
+        ^Cells saved (new-cells)
         ^I32 at (* b (in-stride))
-        ^I32 lo (tp-intrinsic-min cps buf lx imeas)
-        ^I32 hi (tp-intrinsic-max cps buf lx imeas)
-        ^:mut ^I32 pmin lo
-        ^:mut ^I32 pmax hi
+        ^:mut ^I32 lo 0
+        ^:mut ^I32 hi 0
+        ^:mut ^I32 pmin 0
+        ^:mut ^I32 pmax 0
         ^:mut ^I32 i 0]
+    (tp-atomics-to boxes kids facts model intr cps buf lx owner (in-min) saved)
+    (set lo (tp-intrinsic-min cps buf lx imeas))
+    (tp-atomics-back buf lx (cells-len cps) saved)
+    (tp-atomics-to boxes kids facts model intr cps buf lx owner (in-max) saved)
+    (set hi (tp-intrinsic-max cps buf lx imeas))
+    (tp-atomics-back buf lx (cells-len cps) saved)
+    (set pmin lo)
+    (set pmax hi)
     (ln-css-mode lx 0)
     (cells-set intr (+ at (in-min)) lo)
     (cells-set intr (+ at (in-max)) hi)

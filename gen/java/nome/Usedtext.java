@@ -1647,6 +1647,15 @@ public final class Usedtext {
         }
         return 0;
     }
+    public static int utItemsAlign(byte[] t, nome.Port.Cells rows, int p) {
+        // A container's `align-items` as `nome.flexcross` counts it: what
+        // an item's `align-self: auto` resolves to (D946), and so what an
+        // anonymous item's does (D1224), which has no `align-self` of its own.
+        if (utEndsInBaseline(t, rows, p, usAlignItems()) == 1) {
+            return Flexcross.caBaseline();
+        }
+        return utFlexAlignWord(utWord(t, rows, p, usAlignItems(), Kwtable.kwtFlexAlign()));
+    }
     public static int utFlexAlign(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
         // `align-self` as `nome.flexcross` counts it (D946): `auto`
         // resolved against the parent's `align-items`, both as
@@ -1667,10 +1676,7 @@ public final class Usedtext {
         int p = Dom.nodeAt(nodes, el, Dom.nfParent());
         if (p >= 0) {
             if (Dom.nodeAt(nodes, p, Dom.nfKind()) == Dom.nkElement()) {
-                if (utEndsInBaseline(t, rows, p, usAlignItems()) == 1) {
-                    return Flexcross.caBaseline();
-                }
-                return utFlexAlignWord(utWord(t, rows, p, usAlignItems(), Kwtable.kwtFlexAlign()));
+                return utItemsAlign(t, rows, p);
             }
         }
         return Flexcross.caStretch();

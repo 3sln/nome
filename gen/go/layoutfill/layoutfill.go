@@ -920,7 +920,20 @@ func loPictureDeferred(t []byte, rows *port.Cells, lens *port.Cells, el int32) i
 	return 0
 }
 
-func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
+func loAnonItem(t []byte, rows *port.Cells, pel int32, row int32, model *port.Cells) int32 {
+	// An ANONYMOUS flex or grid item's cells (D1224) -- a run of text
+	// in its container, which `nome.boxtree` wrapped: css-flexbox-1 4
+	// and css-grid-2 6 make it an item whose non-inherited properties
+	// are initial, so `flex: 0 1 auto`, and `align-self`/`justify-self:
+	// auto` are its container `pel`'s `align-items`/`justify-items`, as
+	// an element item's are. The bare row said `flex-shrink: 0` and
+	// `stretch` whatever the container asked.
+	blocklayout.BmSetFlexItem(model, row, 0, 1000, sizing.SzAuto(), usedtext.UtItemsAlign(t, rows, pel))
+	blocklayout.BmSetJustifySelf(model, row, LoJustifySelf(usedtext.UtWord(t, rows, pel, usedtext.UsJustifyItems(), kwtable.KwtJustify())))
+	return row
+}
+
+func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
 	// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
 	// row each a box -- every host's `LayoutFacts`. An anonymous box is
 	// an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -940,10 +953,33 @@ func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, source *port.Cells, t [
 	var n int32 = boxtree.BxCount(boxes)
 	var nn int32 = dom.NodeCount(nodes)
 	var present *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
 	var d int32 = 0
 	var b int32 = 0
 	for d < nn {
 		port.CellsPush(present, 0)
+		d += 1
+	}
+	// EACH BOX'S PARENT BOX, for an anonymous item's container.
+	d = 0
+	for d < n {
+		port.CellsPush(parents, -1)
+		d += 1
+	}
+	d = 0
+	for d < n {
+		var kf int32 = boxtree.BxAt(boxes, d, boxtree.BfFirst())
+		var kc int32 = boxtree.BxAt(boxes, d, boxtree.BfCount())
+		var kk int32 = 0
+		if kf >= 0 {
+			for kk < kc {
+				var kid int32 = port.CellsAt(kids, kf+kk)
+				if (kid >= 0) && (kid < n) {
+					port.CellsSet(parents, kid, d)
+				}
+				kk += 1
+			}
+		}
 		d += 1
 	}
 	for b < n {
@@ -963,6 +999,16 @@ func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, source *port.Cells, t [
 		if el < 0 {
 			blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
 			adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0)
+			var up int32 = port.CellsAt(parents, b)
+			if up >= 0 {
+				if boxtree.BxAt(boxes, up, boxtree.BfInner()) >= display.ItFlex() {
+					if boxtree.BxAt(boxes, up, boxtree.BfInner()) <= display.ItGrid() {
+						if boxtree.BxAt(boxes, up, boxtree.BfEl()) >= 0 {
+							loAnonItem(t, rows, boxtree.BxAt(boxes, up, boxtree.BfEl()), b, model)
+						}
+					}
+				}
+			}
 		} else {
 			loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
 		}

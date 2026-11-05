@@ -437,7 +437,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         i += 1;
     }
     let broot: i32 = bt_build(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ns, &mut crate::port::Cells::new(), txt, disp, pg, area);
-    lo_layout_facts(boxes, ns, txt, lt, localrows, sizes, lens, imgs, wmd, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, root, facts, model);
+    lo_layout_facts(boxes, kids, ns, txt, lt, localrows, sizes, lens, imgs, wmd, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, root, facts, model);
     crate::port::cells_set(model, (broot * bm_stride()) + bm_inline_size(), avail);
     crate::port::cells_set(model, (broot * bm_stride()) + bm_inline_pct(), sz_auto());
     crate::port::cells_set(model, (broot * bm_stride()) + bm_block_size(), sz_auto());

@@ -1658,7 +1658,7 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 	d.BoxTree(e)
 	t, r, sz, l := d.lens()
 	names, text := d.gridIdents()
-	return layoutfill.LoLayoutFacts(d.boxes, d.Nodes, d.Text, t, r, sz, l, d.imageTable(),
+	return layoutfill.LoLayoutFacts(d.boxes, d.boxKids, d.Nodes, d.Text, t, r, sz, l, d.imageTable(),
 		d.wmTable(), names, text, port.NewCells(), d.boxRoot, d.cfg.RootFontSize,
 		facts, model)
 }

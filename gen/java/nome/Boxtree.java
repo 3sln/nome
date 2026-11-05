@@ -1017,12 +1017,12 @@ public final class Boxtree {
                 if (outer == Display.otInline()) {
                     splitInline(boxes, kids, scratch, mark, n, b, el, inner, 0, -1);
                 } else {
-                    attachGrouped(boxes, kids, scratch, b, mark, n, 0, nome.Port.cellsLen(kids));
+                    attachGrouped(boxes, kids, scratch, text, nodes, b, mark, n, 0, nome.Port.cellsLen(kids), inner);
                     nome.Port.cellsDrop(scratch, mark);
                     nome.Port.cellsPush(scratch, b);
                 }
             } else {
-                attachGrouped(boxes, kids, scratch, b, mark, n, 0, nome.Port.cellsLen(kids));
+                attachGrouped(boxes, kids, scratch, text, nodes, b, mark, n, 0, nome.Port.cellsLen(kids), inner);
                 nome.Port.cellsDrop(scratch, mark);
                 nome.Port.cellsPush(scratch, b);
             }
@@ -1090,11 +1090,89 @@ public final class Boxtree {
         } else {
             own = pushMarker(kids, mb);
         }
-        attachGrouped(boxes, kids, scratch, box, mark, n, own, first);
+        attachGrouped(boxes, kids, scratch, text, nodes, box, mark, n, own, first, innerOf(disp, node));
         nome.Port.cellsDrop(scratch, mark);
         return box;
     }
-    public static int attachGrouped(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int box, int mark, int n, int own, int first) {
+    public static int isTextBox(nome.Port.Cells boxes, nome.Port.Cells nodes, int b) {
+        // Is this box a TEXT box -- one whose `bf-el` is a text node?
+        int el = bxAt(boxes, b, bfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int itemsFix(nome.Port.Cells boxes, nome.Port.Cells scratch, nome.Port.Cells text, nome.Port.Cells nodes, int mark, int n, int inner) {
+        // A FLEX OR GRID CONTAINER'S CHILDREN AS ITS ITEMS (D1224), the
+        // `n` boxes waiting in `scratch` at `mark`; answers the new count.
+        // css-flexbox-1 4 and css-grid-2 6: each in-flow child becomes an
+        // item, and its display is BLOCKIFIED (css-display-3 2.7) -- so an
+        // inline child's outer type becomes `block` -- while each
+        // contiguous run of child TEXT becomes one anonymous block item, and
+        // a run that is all white space is not rendered. The blockified
+        // siblings are what make `wrap-run` wrap exactly the text runs, and
+        // `attach-grouped` wraps them even with no block sibling.
+        // 
+        // BEFORE THIS a container's text and inline children were its own
+        // paragraph, under and beside its atomic items: `x<img>` drew the
+        // picture over the text, and `justify-content` moved neither.
+        if (inner < Display.itFlex()) {
+            return n;
+        }
+        if (inner > Display.itGrid()) {
+            return n;
+        }
+        int out = mark + n;
+        int i = 0;
+        while (i < n) {
+            int b = nome.Port.cellsAt(scratch, mark + i);
+            if (isTextBox(boxes, nodes, b) == 1) {
+                int j = i;
+                int blank = 1;
+                int more = 1;
+                while (more == 1) {
+                    if (j < n) {
+                        int c = nome.Port.cellsAt(scratch, mark + j);
+                        if (isTextBox(boxes, nodes, c) == 1) {
+                            if (onlySpace(boxes, text, nodes, c) == 0) {
+                                blank = 0;
+                            }
+                            j += 1;
+                        } else {
+                            more = 0;
+                        }
+                    } else {
+                        more = 0;
+                    }
+                }
+                if (blank == 0) {
+                    while (i < j) {
+                        nome.Port.cellsPush(scratch, nome.Port.cellsAt(scratch, mark + i));
+                        i += 1;
+                    }
+                }
+                i = j;
+            } else {
+                if (bxAt(boxes, b, bfOuter()) == Display.otInline()) {
+                    bxSet(boxes, b, bfOuter(), Display.otBlock());
+                }
+                nome.Port.cellsPush(scratch, b);
+                i += 1;
+            }
+        }
+        int m = nome.Port.cellsLen(scratch) - out;
+        int k = 0;
+        while (k < m) {
+            nome.Port.cellsSet(scratch, mark + k, nome.Port.cellsAt(scratch, out + k));
+            k += 1;
+        }
+        nome.Port.cellsDrop(scratch, mark + m);
+        return m;
+    }
+    public static int attachGrouped(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells text, nome.Port.Cells nodes, int box, int mark, int n0, int own, int first, int inner) {
         // `n` children waiting in `scratch` from `mark`, grouped and attached
         // to `box`. `own` is how many cells of the run the caller has already
         // pushed -- a marker box -- and `first` is where the run starts.
@@ -1107,9 +1185,19 @@ public final class Boxtree {
         // holds the element's descendants needs exactly what the element's own
         // box needed: the anonymous-block pass over the children, and the run
         // attached. The second caller is what turned a tail into a name.
+        // 
+        // AND A FLEX OR GRID CONTAINER'S (`inner`) ARE ITS ITEMS (D1224):
+        // `items-fix` blockifies them, and its text runs are wrapped even
+        // when no sibling is a block, since each one is an item.
+        int n = itemsFix(boxes, scratch, text, nodes, mark, n0, inner);
         int blocks = 0;
         int i = 0;
         int count = own;
+        if (inner >= Display.itFlex()) {
+            if (inner <= Display.itGrid()) {
+                blocks = n;
+            }
+        }
         while (i < n) {
             if (bxAt(boxes, nome.Port.cellsAt(scratch, mark + i), bfOuter()) == Display.otBlock()) {
                 blocks += 1;

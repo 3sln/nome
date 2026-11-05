@@ -236,6 +236,7 @@ func TestLayoutFacts(t *testing.T) {
 	var imgs *port.Cells = port.NewCells()
 	var wmd *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
 	var names *port.Cells = port.NewCells()
 	var text *port.Cells = port.NewCells()
 	var toks *port.Cells = port.NewCells()
@@ -274,7 +275,7 @@ func TestLayoutFacts(t *testing.T) {
 		port.CellsPush(boxes, -1)
 		b += 1
 	}
-	port.AssertEq(t, layoutfill.LoLayoutFacts(boxes, nodes, port.NewCells(), txt, rows, sizes, lens, imgs, wmd, names, text, toks, 0, 1024, facts, model), 4, "four boxes")
+	port.AssertEq(t, layoutfill.LoLayoutFacts(boxes, kids, nodes, port.NewCells(), txt, rows, sizes, lens, imgs, wmd, names, text, toks, 0, 1024, facts, model), 4, "four boxes")
 	port.AssertEq(t, adjoin.AfAt(facts, 0, adjoin.AfRoot()), 1, "box 0 is the root")
 	port.AssertEq(t, adjoin.AfAt(facts, 1, adjoin.AfFlow()), 0, "a float leaves the flow")
 	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmFloat()), 2, "to the END, left being the end of its rtl containing block")

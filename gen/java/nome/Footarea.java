@@ -23,7 +23,7 @@ public final class Footarea {
         Usedlen.ulFill(at, rows, nodes, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh);
         Layoutfill.loDisplay(nodes, nome.Port.newCells(), nome.Port.newCells(), at, rows, nome.Port.newCells(), 1, 0, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), disp);
         int br = Boxtree.btBuild(boxes, kids, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nodes, nome.Port.newCells(), nome.Port.newCells(), disp, nome.Port.newCells(), 0);
-        Layoutfill.loLayoutFacts(boxes, nodes, nome.Port.newCells(), at, rows, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), br, root, facts, model);
+        Layoutfill.loLayoutFacts(boxes, kids, nodes, nome.Port.newCells(), at, rows, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), br, root, facts, model);
         nome.Port.cellsSet(model, (br * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), height);
         Adjoin.afSet(facts, br, Adjoin.afHeightAuto(), 0);
         Blocklayout.bmResolveEdges(model, br, width);

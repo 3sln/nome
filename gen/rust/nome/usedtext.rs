@@ -1661,6 +1661,15 @@ pub(crate) fn ut_ends_in_baseline(t: &[u8], rows: &mut crate::port::Cells, el: i
     }
     return 0;
 }
+pub fn ut_items_align(t: &[u8], rows: &mut crate::port::Cells, p: i32) -> i32 {
+    // A container's `align-items` as `nome.flexcross` counts it: what
+    // an item's `align-self: auto` resolves to (D946), and so what an
+    // anonymous item's does (D1224), which has no `align-self` of its own.
+    if ut_ends_in_baseline(t, rows, p, us_align_items()) == 1 {
+        return ca_baseline();
+    }
+    return ut_flex_align_word(ut_word(t, rows, p, us_align_items(), kwt_flex_align()));
+}
 pub fn ut_flex_align(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
     // `align-self` as `nome.flexcross` counts it (D946): `auto`
     // resolved against the parent's `align-items`, both as
@@ -1681,10 +1690,7 @@ pub fn ut_flex_align(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate:
     let p: i32 = node_at(nodes, el, nf_parent());
     if p >= 0 {
         if node_at(nodes, p, nf_kind()) == nk_element() {
-            if ut_ends_in_baseline(t, rows, p, us_align_items()) == 1 {
-                return ca_baseline();
-            }
-            return ut_flex_align_word(ut_word(t, rows, p, us_align_items(), kwt_flex_align()));
+            return ut_items_align(t, rows, p);
         }
     }
     return ca_stretch();

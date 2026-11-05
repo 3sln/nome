@@ -758,6 +758,93 @@ public static class Textpass {
         Lines.LnCssMode(lx, 2);
         return Intrinsic.InParaMaxX(cps, buf, lx, @out);
     }
+    internal static int TpShrinks(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // 1 for an in-flow atomic inline whose width `rd-shrink` decides --
+        // the same test, by its outer and inner types, children and `auto`
+        // (or already shrunk) width.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= Boxtree.BxCount(boxes)) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfFlow()) != 1) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) != Display.OtInline()) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlow()) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfCount()) == 0) {
+            return 0;
+        }
+        if (Blocklayout.BmAt(model, box, Blocklayout.BmShrunk()) == 1) {
+            return 1;
+        }
+        return Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box));
+    }
+    internal static int TpShiftGlyph(nome.Port.Cells buf, nome.Port.Cells lx, int n, int j, int c, int delta) {
+        // Glyph `j` (of character `c`) `delta` wider, and every running width
+        // past it in an index of these `n` characters.
+        int was = Shape.ShAdvanceAt(buf, j);
+        Shape.ShSetAdvance(buf, j, was + delta);
+        if (nome.Port.CellsLen(lx) > (n + 2)) {
+            if (nome.Port.CellsAt(lx, 0) == n) {
+                int x = c + 1;
+                while (x <= n) {
+                    nome.Port.CellsSet(lx, 2 + x, nome.Port.CellsAt(lx, 2 + x) + delta);
+                    x += 1;
+                }
+            }
+        }
+        return delta;
+    }
+    internal static int TpAtomicsTo(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells owner, int field, nome.Port.Cells saved) {
+        // Every shrinking atomic's glyph as wide as its `field` contribution;
+        // what moved goes on `saved` as (glyph, character, delta).
+        nome.Port.CellsDrop(saved, 0);
+        int g = Shape.ShBufferLen(buf);
+        int n = nome.Port.CellsLen(cps);
+        int seen = -1;
+        int j = 0;
+        while (j < g) {
+            int c = Shape.ShClusterAt(buf, j);
+            if (c != seen) {
+                if (c >= 0) {
+                    if (c < n) {
+                        if (nome.Port.CellsAt(cps, c) == Para.PaObject()) {
+                            int box = nome.Port.CellsAt(owner, c);
+                            if (TpShrinks(boxes, facts, model, box) == 1) {
+                                int inner = Intrinsic.InInner(boxes, kids, facts, model, intr, box, field);
+                                int want = Intrinsic.InOuter(model, box, inner);
+                                int delta = want - Shape.ShAdvanceAt(buf, j);
+                                if (delta != 0) {
+                                    TpShiftGlyph(buf, lx, n, j, c, delta);
+                                    nome.Port.CellsPush(saved, j);
+                                    nome.Port.CellsPush(saved, c);
+                                    nome.Port.CellsPush(saved, delta);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            seen = c;
+            j += 1;
+        }
+        return nome.Port.CellsLen(saved) / 3;
+    }
+    internal static int TpAtomicsBack(nome.Port.Cells buf, nome.Port.Cells lx, int n, nome.Port.Cells saved) {
+        // And `tp-atomics-to` undone, exactly.
+        int k = 0;
+        while (k < nome.Port.CellsLen(saved)) {
+            TpShiftGlyph(buf, lx, n, nome.Port.CellsAt(saved, k), nome.Port.CellsAt(saved, k + 1), 0 - nome.Port.CellsAt(saved, k + 2));
+            k += 3;
+        }
+        return 0;
+    }
     public static int TpParaIntrinsic(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells owner, int b) {
         // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
         // with no room and with no limit -- and its INLINE FLOATS (P3.13),
@@ -765,12 +852,21 @@ public static class Textpass {
         // as wide as its widest float, and its widest line is its text
         // with every float beside it.
         nome.Port.Cells imeas = nome.Port.NewCells();
+        nome.Port.Cells saved = nome.Port.NewCells();
         int at = b * Intrinsic.InStride();
-        int lo = TpIntrinsicMin(cps, buf, lx, imeas);
-        int hi = TpIntrinsicMax(cps, buf, lx, imeas);
-        int pmin = lo;
-        int pmax = hi;
+        int lo = 0;
+        int hi = 0;
+        int pmin = 0;
+        int pmax = 0;
         int i = 0;
+        TpAtomicsTo(boxes, kids, facts, model, intr, cps, buf, lx, owner, Intrinsic.InMin(), saved);
+        lo = TpIntrinsicMin(cps, buf, lx, imeas);
+        TpAtomicsBack(buf, lx, nome.Port.CellsLen(cps), saved);
+        TpAtomicsTo(boxes, kids, facts, model, intr, cps, buf, lx, owner, Intrinsic.InMax(), saved);
+        hi = TpIntrinsicMax(cps, buf, lx, imeas);
+        TpAtomicsBack(buf, lx, nome.Port.CellsLen(cps), saved);
+        pmin = lo;
+        pmax = hi;
         Lines.LnCssMode(lx, 0);
         nome.Port.CellsSet(intr, at + Intrinsic.InMin(), lo);
         nome.Port.CellsSet(intr, at + Intrinsic.InMax(), hi);

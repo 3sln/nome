@@ -2119,7 +2119,7 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     if mroot < 0 {
         return 0;
     }
-    lo_layout_facts(boxes, nodes, text, tb, mrows, sizes, lens, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), mroot, root, facts, model);
+    lo_layout_facts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), mroot, root, facts, model);
     // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
     let nb: i32 = bx_count(boxes);
     let mut bi: i32 = 0;

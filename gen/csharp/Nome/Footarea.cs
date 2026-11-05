@@ -23,7 +23,7 @@ public static class Footarea {
         Usedlen.UlFill(at, rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh);
         Layoutfill.LoDisplay(nodes, nome.Port.NewCells(), nome.Port.NewCells(), at, rows, nome.Port.NewCells(), 1, 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), disp);
         int br = Boxtree.BtBuild(boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nodes, nome.Port.NewCells(), nome.Port.NewCells(), disp, nome.Port.NewCells(), 0);
-        Layoutfill.LoLayoutFacts(boxes, nodes, nome.Port.NewCells(), at, rows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), br, root, facts, model);
+        Layoutfill.LoLayoutFacts(boxes, kids, nodes, nome.Port.NewCells(), at, rows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), br, root, facts, model);
         nome.Port.CellsSet(model, (br * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), height);
         Adjoin.AfSet(facts, br, Adjoin.AfHeightAuto(), 0);
         Blocklayout.BmResolveEdges(model, br, width);
