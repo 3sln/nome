@@ -381,6 +381,17 @@ func BmSetBorderBox(model *port.Cells, box int32) int32 {
 	return 0
 }
 
+func BmSetPicture(model *port.Cells, box int32) int32 {
+	// Mark a pushed box as showing a picture (D1220), bit 4 of the
+	// `box-sizing` cell, which only ever tests bits 1 and 2.
+	var at int32 = (box * BmStride()) + BmBorderBox()
+	var flags int32 = port.CellsAt(model, at)
+	if (flags & 4) == 0 {
+		port.CellsSet(model, at, flags+4)
+	}
+	return 0
+}
+
 func bmLessEdges(v int32, edges int32) int32 {
 	// A border-box length as a content-box one: less the edges, never
 	// below nought -- CSS Box Sizing 3 floors the content size there.
@@ -421,6 +432,42 @@ func bmBlockMaxOf(model *port.Cells, box int32) int32 {
 		return sizing.SzNoMax()
 	}
 	return port.CellsAt(model, (box*BmStride())+BmMaxBlock())
+}
+
+func BmAtomicPctBlocks(model *port.Cells, boxes *port.Cells) int32 {
+	// 1 when some atomic inline (an inline-block: outer `inline`,
+	// inner not `flow`) has a percentage `height`, `min-height` or
+	// `max-height`, or `box-sizing: border-box` with its block-axis
+	// sizes still border-box ones (D1220). The text pass measures such a box's line
+	// from its block size, so `bm-resolve-blocks` has to have run
+	// BEFORE it (CSS 2.1 10.5 and 10.8.1); otherwise the box was
+	// measured `auto` and drawn at its resolved height over the next
+	// line.
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
+			if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow() {
+				if b < BmCount(model) {
+					var row int32 = b * BmStride()
+					if sizing.SzIsAuto(port.CellsAt(model, row+BmBlockPct())) == 0 {
+						return 1
+					}
+					if sizing.SzIsAuto(port.CellsAt(model, row+BmBlockBoundPct())) == 0 {
+						return 1
+					}
+					if sizing.SzIsAuto(port.CellsAt(model, row+(BmBlockBoundPct()+1))) == 0 {
+						return 1
+					}
+					if (port.CellsAt(model, row+BmBorderBox()) & 2) == 2 {
+						return 1
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	return 0
 }
 
 func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32) int32 {
@@ -512,8 +559,17 @@ func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 	if BmAt(model, box, BmMinBlock()) > 0 {
 		adjoin.AfSet(facts, box, adjoin.AfMinHeightZero(), 0)
 	}
+	// AN ATOMIC INLINE (an inline-block) IS ITS CHILDREN'S CONTAINING
+	// BLOCK as a block box is (D1220, CSS 2.1 10.1); only a plain
+	// inline box, inner `flow`, hands on its container's.
 	var inner int32 = cblock
-	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline() {
+	var plain int32 = 0
+	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtInline() {
+		if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlow() {
+			plain = 1
+		}
+	}
+	if plain == 0 {
 		inner = BmAt(model, box, BmBlockSize())
 		if layoutplans.MpFlags(model, box) != 0 {
 			if (layoutplans.MpFlags(model, box) & 256) == 0 {
@@ -1076,7 +1132,41 @@ func BlMcWidth(model *port.Cells, box int32, u int32) int32 {
 	return multicol.MuWidth(u, BmAt(model, box, BmMcGap()), BlMcColumns(model, box, u))
 }
 
-func BlContentInlineCache(model *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, avail int32, dir int32, out *port.Cells, availables *port.Cells) int32 {
+func blContentFinal(model *port.Cells, boxes *port.Cells, box int32, settled int32) int32 {
+	// Whether `box`'s children's containing-block width is already its
+	// used one when this walk reaches them (D1220): 1 under a chain of
+	// blocks whose widths follow from their containing blocks, nought
+	// once a box whose width a later pass decides is crossed -- an
+	// `auto`-width inline-block or float (shrink-to-fit, css-sizing-3
+	// 5.2.1 has a percentage inside it behave as `auto` for its
+	// contribution), or a flex, grid or table container, which sizes
+	// its items itself.
+	if settled == 0 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) >= display.ItFlex() {
+		return 0
+	}
+	var shrinks int32 = 0
+	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtInline() {
+		if boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItFlow() {
+			shrinks = 1
+		}
+	}
+	if BmAt(model, box, BmFloat()) != 0 {
+		shrinks = 1
+	}
+	if shrinks == 1 {
+		if sizing.SzIsAuto(BmAt(model, box, BmInlinePct())) == 1 {
+			if (sizing.SzIsAuto(BmInlineOf(model, box)) == 1) || (BmAt(model, box, BmShrunk()) == 1) {
+				return 0
+			}
+		}
+	}
+	return 1
+}
+
+func blContentWalk(model *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, avail int32, dir int32, out *port.Cells, availables *port.Cells, settled int32) int32 {
 	if box < port.CellsLen(availables) {
 		port.CellsSet(availables, box, avail)
 	}
@@ -1114,6 +1204,27 @@ func BlContentInlineCache(model *port.Cells, boxes *port.Cells, kids *port.Cells
 	if content < 0 {
 		content = 0
 	}
+	// AN ATOMIC INLINE'S PERCENTAGE WIDTH IS ITS CONTAINING BLOCK'S
+	// (D1220, CSS 2.1 10.3.9 / 10.2): it is written here as a length,
+	// against `avail`, as `bm-resolve-edges` already does for a
+	// `border-box` one. Left a percentage, `rd-shrink-inline-blocks`
+	// took it for `auto` and shrank it, and `rd-ib-layout`, which lays
+	// the box out as a root of its own width, took the percentage of
+	// THAT. Not a picture (`bm-set-picture`), whose size is its own,
+	// and only where `avail` is already the containing block's used
+	// width (`bl-content-final`); elsewhere it shrinks as before.
+	if settled == 1 {
+		if (sized == 1) && (boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtInline()) {
+			if (port.CellsAt(model, (box*BmStride())+BmBorderBox()) & 4) == 0 {
+				if sizing.SzIsAuto(avail) == 0 {
+					if sizing.SzIsAuto(BmAt(model, box, BmInlinePct())) == 0 {
+						port.CellsSet(model, (box*BmStride())+BmInlineSize(), content)
+						port.CellsSet(model, (box*BmStride())+BmInlinePct(), sizing.SzAuto())
+					}
+				}
+			}
+		}
+	}
 	if BmAt(model, box, BmGridRowtab()) >= 0 {
 		replacedsize.NrInline(model, box, content, BmBlockSize())
 	}
@@ -1137,14 +1248,25 @@ func BlContentInlineCache(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		kidavail = BlMcWidth(model, box, content)
 	}
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var kidfinal int32 = blContentFinal(model, boxes, box, settled)
 	var k int32 = 0
 	for k < n {
 		// BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		BlContentInlineCache(model, boxes, kids, kid, kidavail, dir, out, availables)
+		blContentWalk(model, boxes, kids, kid, kidavail, dir, out, availables, kidfinal)
 		k += 1
 	}
 	return content
+}
+
+func BlContentInlineCache(model *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, avail int32, dir int32, out *port.Cells, availables *port.Cells) int32 {
+	return blContentWalk(model, boxes, kids, box, avail, dir, out, availables, 1)
+}
+
+func BlContentInlineUnsettled(model *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, avail int32, dir int32, out *port.Cells) int32 {
+	// `bl-content-inline` for a box whose own width a later pass may
+	// still change (a flex item): no percentage is settled under it.
+	return blContentWalk(model, boxes, kids, box, avail, dir, out, port.NewCells(), 0)
 }
 
 func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, avail int32, dir int32, out *port.Cells) int32 {

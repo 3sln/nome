@@ -372,7 +372,7 @@ public static class Textfaces {
         nome.Port.CellsSet(memo, held, heldn + 1);
         return f;
     }
-    public static int TfLineMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, nome.Port.Cells model, int root, nome.Port.Cells @out) {
+    public static int TfLineMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, nome.Port.Cells model, int root, nome.Port.Cells @out) {
         // `nome.linebox`'s arena, seven cells a box (D896): the ascent,
         // descent and x-height of the box's own face at its own size, its
         // used `line-height` (the content area for `normal`), its
@@ -490,17 +490,44 @@ public static class Textfaces {
                 align = Linebox.LbBaseline();
                 shift = 0;
             }
+            // AND AN EMPTY ONE THAT IS NOT A PICTURE (D1220): an
+            // inline-block with no children lays nothing out, so
+            // `tp-inline-block-metrics` never answers for it -- its
+            // margin box is its own `height` (nought for `auto`, within
+            // `min-height` and `max-height`) and its baseline its bottom
+            // margin edge, CSS 2.1 10.8.1's `no in-flow line boxes`. It
+            // took the line's own metrics, so `height` was ignored.
+            // Not one of CSS Display 3 Appendix B's elements (a form
+            // control, a canvas, an iframe) nor a `button`, whose
+            // rendering is not CSS's alone.
             if (el >= 0) {
                 if (Para.PaAtomicBox(boxes, b) == 1) {
                     if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) == 0) {
+                        int abs = Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize());
+                        int asized = 0;
                         if (Paintfill.PfImageWidth(imgs, el) >= 0) {
-                            int bs = Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize());
-                            if (Sizing.SzIsAuto(bs) == 0) {
-                                int hgt = (((bs + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart())) + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockEnd())) + Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockStart())) + Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockEnd());
-                                asc = Linebox.LbAtomicAscent(hgt, 0, 0, 1);
-                                desc = Linebox.LbAtomicDescent(hgt, 0, 0, 1);
-                                lh = hgt;
+                            if (Sizing.SzIsAuto(abs) == 0) {
+                                asized = 1;
                             }
+                        } else if ((Boxtree.BxAt(boxes, b, Boxtree.BfCount()) == 0) && ((Tags.UnusualOf(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan())) == Tags.UnNone()) && (Dom.NodeAt(nodes, el, Dom.NfTag()) != Tags.TagButton()))) {
+                            if (Sizing.SzIsAuto(abs) == 1) {
+                                abs = 0;
+                            }
+                            if (Blocklayout.BmAt(model, b, Blocklayout.BmMaxBlock()) != Sizing.SzNoMax()) {
+                                if (abs > Blocklayout.BmAt(model, b, Blocklayout.BmMaxBlock())) {
+                                    abs = Blocklayout.BmAt(model, b, Blocklayout.BmMaxBlock());
+                                }
+                            }
+                            if (abs < Blocklayout.BmAt(model, b, Blocklayout.BmMinBlock())) {
+                                abs = Blocklayout.BmAt(model, b, Blocklayout.BmMinBlock());
+                            }
+                            asized = 1;
+                        }
+                        if (asized == 1) {
+                            int hgt = (((abs + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart())) + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockEnd())) + Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockStart())) + Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockEnd());
+                            asc = Linebox.LbAtomicAscent(hgt, 0, 0, 1);
+                            desc = Linebox.LbAtomicDescent(hgt, 0, 0, 1);
+                            lh = hgt;
                         }
                     }
                 }

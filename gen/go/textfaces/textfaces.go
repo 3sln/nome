@@ -20,6 +20,7 @@ import (
 	"nome/para"
 	"nome/port"
 	"nome/sizing"
+	"nome/tags"
 	"nome/urange"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -412,7 +413,7 @@ func TfFaceDrawing(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte
 	return f
 }
 
-func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, model *port.Cells, root int32, out *port.Cells) int32 {
+func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, model *port.Cells, root int32, out *port.Cells) int32 {
 	// `nome.linebox`'s arena, seven cells a box (D896): the ascent,
 	// descent and x-height of the box's own face at its own size, its
 	// used `line-height` (the content area for `normal`), its
@@ -530,17 +531,44 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []b
 			align = linebox.LbBaseline()
 			shift = 0
 		}
+		// AND AN EMPTY ONE THAT IS NOT A PICTURE (D1220): an
+		// inline-block with no children lays nothing out, so
+		// `tp-inline-block-metrics` never answers for it -- its
+		// margin box is its own `height` (nought for `auto`, within
+		// `min-height` and `max-height`) and its baseline its bottom
+		// margin edge, CSS 2.1 10.8.1's `no in-flow line boxes`. It
+		// took the line's own metrics, so `height` was ignored.
+		// Not one of CSS Display 3 Appendix B's elements (a form
+		// control, a canvas, an iframe) nor a `button`, whose
+		// rendering is not CSS's alone.
 		if el >= 0 {
 			if para.PaAtomicBox(boxes, b) == 1 {
 				if blocklayout.BmAt(model, b, blocklayout.BmFloat()) == 0 {
+					var abs int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockSize())
+					var asized int32 = 0
 					if paintfill.PfImageWidth(imgs, el) >= 0 {
-						var bs int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockSize())
-						if sizing.SzIsAuto(bs) == 0 {
-							var hgt int32 = (((bs + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())) + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd())) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart())) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd())
-							asc = linebox.LbAtomicAscent(hgt, 0, 0, 1)
-							desc = linebox.LbAtomicDescent(hgt, 0, 0, 1)
-							lh = hgt
+						if sizing.SzIsAuto(abs) == 0 {
+							asized = 1
 						}
+					} else if (boxtree.BxAt(boxes, b, boxtree.BfCount()) == 0) && ((tags.UnusualOf(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan())) == tags.UnNone()) && (dom.NodeAt(nodes, el, dom.NfTag()) != tags.TagButton())) {
+						if sizing.SzIsAuto(abs) == 1 {
+							abs = 0
+						}
+						if blocklayout.BmAt(model, b, blocklayout.BmMaxBlock()) != sizing.SzNoMax() {
+							if abs > blocklayout.BmAt(model, b, blocklayout.BmMaxBlock()) {
+								abs = blocklayout.BmAt(model, b, blocklayout.BmMaxBlock())
+							}
+						}
+						if abs < blocklayout.BmAt(model, b, blocklayout.BmMinBlock()) {
+							abs = blocklayout.BmAt(model, b, blocklayout.BmMinBlock())
+						}
+						asized = 1
+					}
+					if asized == 1 {
+						var hgt int32 = (((abs + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())) + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd())) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart())) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd())
+						asc = linebox.LbAtomicAscent(hgt, 0, 0, 1)
+						desc = linebox.LbAtomicDescent(hgt, 0, 0, 1)
+						lh = hgt
 					}
 				}
 			}

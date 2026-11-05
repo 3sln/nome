@@ -308,6 +308,16 @@ pub fn bm_set_border_box(mut model: &mut crate::port::Cells, r#box: i32) -> i32 
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_border_box(), 3);
     return 0;
 }
+pub fn bm_set_picture(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Mark a pushed box as showing a picture (D1220), bit 4 of the
+    // `box-sizing` cell, which only ever tests bits 1 and 2.
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    if (flags & 4) == 0 {
+        crate::port::cells_set(model, at, flags + 4);
+    }
+    return 0;
+}
 pub(crate) fn bm_less_edges(v: i32, edges: i32) -> i32 {
     // A border-box length as a content-box one: less the edges, never
     // below nought -- CSS Box Sizing 3 floors the content size there.
@@ -344,6 +354,41 @@ pub(crate) fn bm_block_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32
         return sz_no_max();
     }
     return crate::port::cells_at(model, (r#box * bm_stride()) + bm_max_block());
+}
+pub fn bm_atomic_pct_blocks(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
+    // 1 when some atomic inline (an inline-block: outer `inline`,
+    // inner not `flow`) has a percentage `height`, `min-height` or
+    // `max-height`, or `box-sizing: border-box` with its block-axis
+    // sizes still border-box ones (D1220). The text pass measures such a box's line
+    // from its block size, so `bm-resolve-blocks` has to have run
+    // BEFORE it (CSS 2.1 10.5 and 10.8.1); otherwise the box was
+    // measured `auto` and drawn at its resolved height over the next
+    // line.
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        if bx_at(boxes, b, bf_outer()) == ot_inline() {
+            if bx_at(boxes, b, bf_inner()) != it_flow() {
+                if b < bm_count(model) {
+                    let row: i32 = b * bm_stride();
+                    if sz_is_auto(crate::port::cells_at(model, row + bm_block_pct())) == 0 {
+                        return 1;
+                    }
+                    if sz_is_auto(crate::port::cells_at(model, row + bm_block_bound_pct())) == 0 {
+                        return 1;
+                    }
+                    if sz_is_auto(crate::port::cells_at(model, row + (bm_block_bound_pct() + 1))) == 0 {
+                        return 1;
+                    }
+                    if (crate::port::cells_at(model, row + bm_border_box()) & 2) == 2 {
+                        return 1;
+                    }
+                }
+            }
+        }
+        b += 1;
+    }
+    return 0;
 }
 pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32) -> i32 {
     // Every percentage block size below `box`, top-down, against
@@ -434,8 +479,17 @@ pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut cra
     if bm_at(model, r#box, bm_min_block()) > 0 {
         af_set(facts, r#box, af_min_height_zero(), 0);
     }
+    // AN ATOMIC INLINE (an inline-block) IS ITS CHILDREN'S CONTAINING
+    // BLOCK as a block box is (D1220, CSS 2.1 10.1); only a plain
+    // inline box, inner `flow`, hands on its container's.
     let mut inner: i32 = cblock;
-    if bx_at(boxes, r#box, bf_outer()) != ot_inline() {
+    let mut plain: i32 = 0;
+    if bx_at(boxes, r#box, bf_outer()) == ot_inline() {
+        if bx_at(boxes, r#box, bf_inner()) == it_flow() {
+            plain = 1;
+        }
+    }
+    if plain == 0 {
         inner = bm_at(model, r#box, bm_block_size());
         if mp_flags(model, r#box) != 0 {
             if (mp_flags(model, r#box) & 256) == 0 {
@@ -955,7 +1009,40 @@ pub fn bl_mc_width(model: &mut crate::port::Cells, r#box: i32, u: i32) -> i32 {
     // (`mu-width`), over `bl-mc-columns`' N.
     return mu_width(u, bm_at(model, r#box, bm_mc_gap()), bl_mc_columns(model, r#box, u));
 }
-pub fn bl_content_inline_cache(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells, mut availables: &mut crate::port::Cells) -> i32 {
+pub(crate) fn bl_content_final(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, settled: i32) -> i32 {
+    // Whether `box`'s children's containing-block width is already its
+    // used one when this walk reaches them (D1220): 1 under a chain of
+    // blocks whose widths follow from their containing blocks, nought
+    // once a box whose width a later pass decides is crossed -- an
+    // `auto`-width inline-block or float (shrink-to-fit, css-sizing-3
+    // 5.2.1 has a percentage inside it behave as `auto` for its
+    // contribution), or a flex, grid or table container, which sizes
+    // its items itself.
+    if settled == 0 {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_inner()) >= it_flex() {
+        return 0;
+    }
+    let mut shrinks: i32 = 0;
+    if bx_at(boxes, r#box, bf_outer()) == ot_inline() {
+        if bx_at(boxes, r#box, bf_inner()) != it_flow() {
+            shrinks = 1;
+        }
+    }
+    if bm_at(model, r#box, bm_float()) != 0 {
+        shrinks = 1;
+    }
+    if shrinks == 1 {
+        if sz_is_auto(bm_at(model, r#box, bm_inline_pct())) == 1 {
+            if (sz_is_auto(bm_inline_of(model, r#box)) == 1) || (bm_at(model, r#box, bm_shrunk()) == 1) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+pub(crate) fn bl_content_walk(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells, mut availables: &mut crate::port::Cells, settled: i32) -> i32 {
     if r#box < crate::port::cells_len(availables) {
         crate::port::cells_set(availables, r#box, avail);
     }
@@ -993,6 +1080,27 @@ pub fn bl_content_inline_cache(mut model: &mut crate::port::Cells, boxes: &mut c
     if content < 0 {
         content = 0;
     }
+    // AN ATOMIC INLINE'S PERCENTAGE WIDTH IS ITS CONTAINING BLOCK'S
+    // (D1220, CSS 2.1 10.3.9 / 10.2): it is written here as a length,
+    // against `avail`, as `bm-resolve-edges` already does for a
+    // `border-box` one. Left a percentage, `rd-shrink-inline-blocks`
+    // took it for `auto` and shrank it, and `rd-ib-layout`, which lays
+    // the box out as a root of its own width, took the percentage of
+    // THAT. Not a picture (`bm-set-picture`), whose size is its own,
+    // and only where `avail` is already the containing block's used
+    // width (`bl-content-final`); elsewhere it shrinks as before.
+    if settled == 1 {
+        if (sized == 1) && (bx_at(boxes, r#box, bf_outer()) == ot_inline()) {
+            if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 4) == 0 {
+                if sz_is_auto(avail) == 0 {
+                    if sz_is_auto(bm_at(model, r#box, bm_inline_pct())) == 0 {
+                        crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_size(), content);
+                        crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_pct(), sz_auto());
+                    }
+                }
+            }
+        }
+    }
     if bm_at(model, r#box, bm_grid_rowtab()) >= 0 {
         nr_inline(model, r#box, content, bm_block_size());
     }
@@ -1016,14 +1124,23 @@ pub fn bl_content_inline_cache(mut model: &mut crate::port::Cells, boxes: &mut c
         kidavail = bl_mc_width(model, r#box, content);
     }
     let n: i32 = bx_at(boxes, r#box, bf_count());
+    let kidfinal: i32 = bl_content_final(model, boxes, r#box, settled);
     let mut k: i32 = 0;
     while k < n {
         // BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        bl_content_inline_cache(model, boxes, kids, kid, kidavail, dir, out, availables);
+        bl_content_walk(model, boxes, kids, kid, kidavail, dir, out, availables, kidfinal);
         k += 1;
     }
     return content;
+}
+pub fn bl_content_inline_cache(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells, mut availables: &mut crate::port::Cells) -> i32 {
+    return bl_content_walk(model, boxes, kids, r#box, avail, dir, out, availables, 1);
+}
+pub fn bl_content_inline_unsettled(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `bl-content-inline` for a box whose own width a later pass may
+    // still change (a flex item): no percentage is settled under it.
+    return bl_content_walk(model, boxes, kids, r#box, avail, dir, out, &mut crate::port::Cells::new(), 0);
 }
 pub fn bl_content_inline(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
     return bl_content_inline_cache(model, boxes, kids, r#box, avail, dir, out, &mut crate::port::Cells::new());

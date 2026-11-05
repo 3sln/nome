@@ -161,7 +161,9 @@ public final class Projloop {
             Margin.mgPageCounters(cpg, cdt, cdx, cdb, 1, Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
             Pageref.xpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, nome.Port.newCells(), xpgc, 1, relem, tdirty, nome.Port.newCells(), gcx);
         }
-        if (Modelmeta.mmRowCount(model, 57) > 0) {
+        // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
+        // text pass reads to measure its line.
+        if ((Modelmeta.mmRowCount(model, 57) > 0) || (Blocklayout.bmAtomicPctBlocks(model, boxes) == 1)) {
             nome.Port.Cells prewidths = nome.Port.newCells();
             int pi = 0;
             int pp = 0;

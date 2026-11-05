@@ -787,6 +787,11 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 			aspectratio.ArNaturalBox(model, row)
 		}
 	}
+	// A PICTURE (D1220): its percentage width is its own business,
+	// not `bl-content-walk`'s.
+	if nwpx >= 0 {
+		blocklayout.BmSetPicture(model, row)
+	}
 	var block int32 = 0
 	var hauto int32 = 0
 	var hzero int32 = 0

@@ -429,6 +429,15 @@
   (cells-set model (+ (* box (bm-stride)) (bm-border-box)) 3)
   (return 0))
 
+(defn ^:pub ^I32 bm-set-picture [^:mut ^Cells model ^I32 box]
+  (comment "Mark a pushed box as showing a picture (D1220), bit 4 of the")
+  (comment "`box-sizing` cell, which only ever tests bits 1 and 2.")
+  (let [^I32 at (+ (* box (bm-stride)) (bm-border-box))
+        ^I32 flags (cells-at model at)]
+    (if (== (bit-and flags 4) 0)
+      (cells-set model at (+ flags 4))))
+  (return 0))
+
 (defn ^I32 bm-less-edges [^I32 v ^I32 edges]
   (comment "A border-box length as a content-box one: less the edges, never")
   (comment "below nought -- CSS Box Sizing 3 floors the content size there.")
@@ -465,6 +474,33 @@
   (if (>= box (bm-count model))
     (return (sz-no-max)))
   (return (cells-at model (+ (* box (bm-stride)) (bm-max-block)))))
+
+(defn ^:pub ^I32 bm-atomic-pct-blocks [^Cells model ^Cells boxes]
+  (comment "1 when some atomic inline (an inline-block: outer `inline`,")
+  (comment "inner not `flow`) has a percentage `height`, `min-height` or")
+  (comment "`max-height`, or `box-sizing: border-box` with its block-axis")
+  (comment "sizes still border-box ones (D1220). The text pass measures such a box's line")
+  (comment "from its block size, so `bm-resolve-blocks` has to have run")
+  (comment "BEFORE it (CSS 2.1 10.5 and 10.8.1); otherwise the box was")
+  (comment "measured `auto` and drawn at its resolved height over the next")
+  (comment "line.")
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (if (== (bx-at boxes b (bf-outer)) (ot-inline))
+            (if (!= (bx-at boxes b (bf-inner)) (it-flow))
+              (if (< b (bm-count model))
+                (let [^I32 row (* b (bm-stride))]
+                  (if (== (sz-is-auto (cells-at model (+ row (bm-block-pct)))) 0)
+                    (return 1))
+                  (if (== (sz-is-auto (cells-at model (+ row (bm-block-bound-pct)))) 0)
+                    (return 1))
+                  (if (== (sz-is-auto (cells-at model (+ row (+ (bm-block-bound-pct) 1)))) 0)
+                    (return 1))
+                  (if (== (bit-and (cells-at model (+ row (bm-border-box))) 2) 2)
+                    (return 1))))))
+          (set b (+ b 1))))
+    (return 0)))
 
 (defn ^:pub ^I32 bm-resolve-blocks [^:mut ^Cells model ^:mut ^Cells facts
                                     ^Cells boxes ^Cells kids ^I32 box
@@ -541,8 +577,15 @@
   (mp-block model facts box cblock)
   (if (> (bm-at model box (bm-min-block)) 0)
     (af-set facts box (af-min-height-zero) 0))
-  (let [^:mut ^I32 inner cblock]
-    (if (!= (bx-at boxes box (bf-outer)) (ot-inline))
+  (comment "AN ATOMIC INLINE (an inline-block) IS ITS CHILDREN'S CONTAINING")
+  (comment "BLOCK as a block box is (D1220, CSS 2.1 10.1); only a plain")
+  (comment "inline box, inner `flow`, hands on its container's.")
+  (let [^:mut ^I32 inner cblock
+        ^:mut ^I32 plain 0]
+    (if (== (bx-at boxes box (bf-outer)) (ot-inline))
+      (if (== (bx-at boxes box (bf-inner)) (it-flow))
+        (set plain 1)))
+    (if (== plain 0)
       (do (set inner (bm-at model box (bm-block-size)))
           (if (!= (mp-flags model box) 0)
             (if (== (bit-and (mp-flags model box) 256) 0) (set inner (sz-auto))))))
@@ -1080,9 +1123,36 @@
   (return (mu-width u (bm-at model box (bm-mc-gap))
                     (bl-mc-columns model box u))))
 
-(defn ^:pub ^I32 bl-content-inline-cache [^:mut ^Cells model ^Cells boxes
-                                    ^Cells kids ^I32 box ^I32 avail ^I32 dir
-                                    ^:mut ^Cells out ^:mut ^Cells availables]
+(defn ^I32 bl-content-final [^Cells model ^Cells boxes ^I32 box ^I32 settled]
+  (comment "Whether `box`'s children's containing-block width is already its")
+  (comment "used one when this walk reaches them (D1220): 1 under a chain of")
+  (comment "blocks whose widths follow from their containing blocks, nought")
+  (comment "once a box whose width a later pass decides is crossed -- an")
+  (comment "`auto`-width inline-block or float (shrink-to-fit, css-sizing-3")
+  (comment "5.2.1 has a percentage inside it behave as `auto` for its")
+  (comment "contribution), or a flex, grid or table container, which sizes")
+  (comment "its items itself.")
+  (if (== settled 0)
+    (return 0))
+  (if (>= (bx-at boxes box (bf-inner)) (it-flex))
+    (return 0))
+  (let [^:mut ^I32 shrinks 0]
+    (if (== (bx-at boxes box (bf-outer)) (ot-inline))
+      (if (!= (bx-at boxes box (bf-inner)) (it-flow))
+        (set shrinks 1)))
+    (if (!= (bm-at model box (bm-float)) 0)
+      (set shrinks 1))
+    (if (== shrinks 1)
+      (if (== (sz-is-auto (bm-at model box (bm-inline-pct))) 1)
+        (if (or (== (sz-is-auto (bm-inline-of model box)) 1)
+                (== (bm-at model box (bm-shrunk)) 1))
+          (return 0)))))
+  (return 1))
+
+(defn ^I32 bl-content-walk [^:mut ^Cells model ^Cells boxes
+                            ^Cells kids ^I32 box ^I32 avail ^I32 dir
+                            ^:mut ^Cells out ^:mut ^Cells availables
+                            ^I32 settled]
   (if (< box (cells-len availables)) (cells-set availables box avail))
   (comment "Every box's USED CONTENT inline size, into `out` (which the")
   (comment "caller has sized to the box count), for `box` and everything")
@@ -1118,6 +1188,22 @@
                                             (bm-edges-inline-end))))))
     (if (< content 0)
       (set content 0))
+    (comment "AN ATOMIC INLINE'S PERCENTAGE WIDTH IS ITS CONTAINING BLOCK'S")
+    (comment "(D1220, CSS 2.1 10.3.9 / 10.2): it is written here as a length,")
+    (comment "against `avail`, as `bm-resolve-edges` already does for a")
+    (comment "`border-box` one. Left a percentage, `rd-shrink-inline-blocks`")
+    (comment "took it for `auto` and shrank it, and `rd-ib-layout`, which lays")
+    (comment "the box out as a root of its own width, took the percentage of")
+    (comment "THAT. Not a picture (`bm-set-picture`), whose size is its own,")
+    (comment "and only where `avail` is already the containing block's used")
+    (comment "width (`bl-content-final`); elsewhere it shrinks as before.")
+    (if (== settled 1)
+      (if (and (== sized 1) (== (bx-at boxes box (bf-outer)) (ot-inline)))
+        (if (== (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 4) 0)
+          (if (== (sz-is-auto avail) 0)
+            (if (== (sz-is-auto (bm-at model box (bm-inline-pct))) 0)
+              (do (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) content)
+                  (cells-set model (+ (* box (bm-stride)) (bm-inline-pct)) (sz-auto))))))))
     (if (>= (bm-at model box (bm-grid-rowtab)) 0) (nr-inline model box content (bm-block-size)))
     (ar-height model box content)
     (if (== (bit-and (ar-flags model box) 1) 1)
@@ -1137,13 +1223,27 @@
                               (bm-at model box (bm-mc-count))) 1)
         (set kidavail (bl-mc-width model box content)))
       (let [^I32 n (bx-at boxes box (bf-count))
+            ^I32 kidfinal (bl-content-final model boxes box settled)
             ^:mut ^I32 k 0]
         (while (< k n)
           (do (comment "BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.")
               (let [^I32 kid (bx-kid boxes kids box k)]
-                (bl-content-inline-cache model boxes kids kid kidavail dir out availables))
+                (bl-content-walk model boxes kids kid kidavail dir out availables
+                                 kidfinal))
               (set k (+ k 1))))))
     (return content)))
+
+(defn ^:pub ^I32 bl-content-inline-cache [^:mut ^Cells model ^Cells boxes
+                                    ^Cells kids ^I32 box ^I32 avail ^I32 dir
+                                    ^:mut ^Cells out ^:mut ^Cells availables]
+  (return (bl-content-walk model boxes kids box avail dir out availables 1)))
+
+(defn ^:pub ^I32 bl-content-inline-unsettled [^:mut ^Cells model ^Cells boxes
+                                              ^Cells kids ^I32 box ^I32 avail
+                                              ^I32 dir ^:mut ^Cells out]
+  (comment "`bl-content-inline` for a box whose own width a later pass may")
+  (comment "still change (a flex item): no percentage is settled under it.")
+  (return (bl-content-walk model boxes kids box avail dir out (new-cells) 0)))
 
 ;; Callers that only need content widths need not retain containing widths.
 (defn ^:pub ^I32 bl-content-inline [^:mut ^Cells model ^Cells boxes

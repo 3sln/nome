@@ -326,6 +326,51 @@ func main() {
         check("overflow flow: and the overflow takes columns three and four",blue(cols,0),"12800,0,6400,6400 19200,0,6400,6400")
     }
 
+    // D1220: inline-block sizing. CSS 2.1 10.6.6 / 10.8.1 -- an empty
+    // inline-block takes its own height (within min/max-height, box-sizing
+    // honoured) and, having no line boxes, sits on its bottom margin edge;
+    // 10.3.9 / css-sizing-3 -- a percentage width is its containing block's,
+    // not shrink-to-fit; 10.5 -- a percentage height against a definite
+    // containing block, and its children's against its own height. LU
+    // (px*64); fills x,y,w,h; containers 200px wide.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        fills:=func(body string, colour int32) string {
+            d:=e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body);d.Resolve(e)
+            pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(body string) string { return fills(body,-16776961) }
+        red:=func(body string) string { return fills(body,-65536) }
+        in200:=func(st, inner string) string { return `<div style="width:200px"><span class=b style="display:inline-block;`+st+`">`+inner+`</span></div>` }
+        check("inline-block size: an empty one takes its height",blue(in200("width:100px;height:50px","")),"0,0,6400,3200")
+        check("inline-block size: and min-height and max-height bound it",blue(in200("width:10px;height:10px;min-height:30px",""))+" "+blue(in200("width:10px;height:80px;max-height:30px","")),"0,0,640,1920 0,0,640,1920")
+        check("inline-block size: border-box takes its padding out of the height",blue(in200("width:100px;height:50px;padding:10px;box-sizing:border-box",""))+" "+blue(in200("width:100px;height:50px;padding:10px;box-sizing:border-box","x")),"0,0,6400,3200 0,0,6400,3200")
+        check("inline-block size: an auto height is nought, not the line's",blue(in200("width:100px;padding:0 10px","")),"0,913,7680,0")
+        // 16px/20px serif: the strut's ascent is 913 LU; the empty box's
+        // bottom margin edge is the baseline, so x's background (its content
+        // area, ascent 913) starts 913 above 50px, and the next line follows
+        // the 50px box, as it does for a 50px box holding text.
+        line:=func(st, inner string) string { return `<div style="width:200px;height:100px;font:16px/20px serif"><span class=r>x</span><span class=b style="display:inline-block;width:10px;`+st+`">`+inner+`</span><br><span class=r>z</span></div>` }
+        check("inline-block size: an empty one sits on its bottom margin edge",red(line("height:50px","")),"0,2287,512,1135 0,3567,455,1135")
+        check("inline-block size: a percentage width is the containing block's",blue(in200("width:100%;height:50px",""))+" "+blue(in200("width:50%","x"))+" "+blue(in200("width:calc(50% + 10px)","x")),"0,0,12800,3200 0,0,6400,1135 0,0,7040,1135")
+        check("inline-block size: with padding outside it, or inside it with border-box",blue(in200("width:100%;padding:0 10px","x"))+" "+blue(in200("width:100%;padding:0 10px;box-sizing:border-box","x")),"0,0,14080,1135 0,0,12800,1135")
+        check("inline-block size: and min-width and max-width bound it",blue(in200("width:100%;max-width:120px","x"))+" "+blue(in200("width:10%;min-width:50%","x")),"0,0,7680,1135 0,0,6400,1135")
+        check("inline-block size: a percentage of a definite-width inline-block",blue(`<div style="width:200px"><span style="display:inline-block;width:100px"><span class=b style="display:inline-block;width:50%">x</span></span></div>`),"0,0,3200,1135")
+        // css-sizing-3 5.2.1: inside a shrink-to-fit box the percentage
+        // contributes as auto, so the box shrinks round its text (8px).
+        check("inline-block size: inside a shrink-to-fit one it still shrinks",blue(`<div style="width:200px"><span style="display:inline-block"><span class=b style="display:inline-block;width:100%">x</span></span></div>`),"0,0,512,1135")
+        check("inline-block size: a percentage height measures its line like a length",red(line("height:50%",""))+" | "+red(line("height:50%","y")),"0,2287,512,1135 0,3567,455,1135 | 0,72,512,1135 0,3272,455,1135")
+        check("inline-block size: and its children's percentages are of its own height",red(`<div style="height:100px"><span style="display:inline-block;width:20px;height:80px"><div class=r style="height:50%"></div>x</span></div>`),"0,0,1280,2560")
+        check("inline-block size: an empty form control keeps the line's metrics",red(`<div style="width:200px;font:16px/20px serif"><span class=r>x</span><select></select><button></button></div>`),"0,72,512,1135")
+    }
+
     // C4 crashers (native and review) must complete or return a named resource refusal.
     // The raw fixtures are generated by Go native fuzzing, never by this gate.
     {
@@ -9017,11 +9062,13 @@ func main() {
 		// A START FLOAT: the text run after the atomic (`b`) starts exactly
 		// its 15pt border box past the atomic's own left edge, and the
 		// atomic sits no sooner than the float's own band start, 75 -- the
-		// same offset D980 gives the text beside this float. 617.953125 is
+		// same offset D980 gives the text beside this float. 614.58984375 is
 		// the atomic's own top edge above its baseline, unrelated to the
-		// float: an unbanded `<p>a`+ib+`b</p>` draws the same fill 10.86328125
-		// above its own line's 607.08984375, which this line is too (its
-		// band is wide enough that it never drops).
+		// float: an empty inline-block's baseline is its bottom margin edge
+		// (CSS 2.1 10.8.1), so its 7.5pt fill ends on its line's
+		// 607.08984375, which this line is too (its band is wide enough that
+		// it never drops). D1220: it was 617.953125, 10.86328125 above, while
+		// an empty inline-block took the line's metrics instead of its height.
 		{
 			body := fl + `<p>a` + ib + `b</p>`
 			x0, y0, _, ok := rectOf(body)
@@ -9031,7 +9078,7 @@ func main() {
 				got = fmt.Sprint(x0 >= 75, bx-x0, " ", y0)
 			}
 			check("an atomic inline beside a start float sits in its band",
-				got, "true 15 617.953125")
+				got, "true 15 614.58984375")
 		}
 		// AND AN END FLOAT, RIGHT-ALIGNED: the same band `ab` is measured
 		// against (403.125 = 478.125 - 75), so the content -- `a`, the
@@ -9045,14 +9092,14 @@ func main() {
 				got = fmt.Sprint(bx-x0, " ", y0, " ", x1 <= 403.125+0.001)
 			}
 			check("and one beside an end float, right-aligned, ends at its band",
-				got, "15 617.953125 true")
+				got, "15 614.58984375 true")
 		}
 		// AND A LINE TOO NARROW FOR THE BAND, with the atomic on it, drops
 		// below the float exactly as a plain line of text does (D980's own
 		// "0 569.58984375" for `<p>ab</p>`): once it is below the float the
 		// band is the whole column again, so `a` sits at the paragraph's own
 		// edge and not past where the float would have shifted it, and the
-		// atomic keeps the SAME 10.86328125 of its own above `a`'s baseline
+		// atomic keeps the SAME 7.5pt of its own above `a`'s baseline
 		// that an undropped line gives it -- the drop carried into `cum`
 		// and not lost.
 		{
@@ -9065,7 +9112,7 @@ func main() {
 				got = fmt.Sprint(x0 >= 0 && x0 < 75, y0, " ", ax)
 			}
 			check("and an atomic on a line dropped below a float sits at the edge",
-				got, "true 580.453125 0 569.58984375")
+				got, "true 577.08984375 0 569.58984375")
 		}
 
 		// --- D982: A FLOAT COUNTS TOWARD ITS CONTAINER'S INTRINSIC SIZES.
@@ -10605,10 +10652,13 @@ func main() {
 					"F0,1104 F0,2384 F0,3664 G0,995 G0,2275 G0,3555")
 			// AND SO DOES WHAT SITS ON A LINE: an inline-block and an image on
 			// `gg`'s line, the seventh, are drawn once, on page two, beside it.
+			// D1220: the empty inline-block sits on the third line's baseline
+			// (3555, its bottom margin edge per CSS 2.1 10.8.1), 640 above it;
+			// the source-less image still takes the line's own metrics.
 			ib := `<span style="display:inline-block;width:10px;height:10px;background-color:#00ff00"></span>`
 			check("and an inline-block on a later line is drawn on the page holding its line",
 				paged(w20+`">aa bb cc dd ee ff gg `+ib+`</p>`),
-				"G0,995 G0,2275 G0,3555 G0,4835 G0,6115 | G0,995 G0,2275 F0,2628")
+				"G0,995 G0,2275 G0,3555 G0,4835 G0,6115 | G0,995 G0,2275 F0,2915")
 			check("and so is an image",
 				paged(w20+`">aa bb cc dd ee ff gg <img style="width:10px;height:10px;background-color:#00ff00"></p>`),
 				"G0,995 G0,2275 G0,3555 G0,4835 G0,6115 | G0,995 G0,2275 F0,2628")

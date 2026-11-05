@@ -372,7 +372,7 @@ public final class Textfaces {
         nome.Port.cellsSet(memo, held, heldn + 1);
         return f;
     }
-    public static int tfLineMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, nome.Port.Cells model, int root, nome.Port.Cells out) {
+    public static int tfLineMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, nome.Port.Cells model, int root, nome.Port.Cells out) {
         // `nome.linebox`'s arena, seven cells a box (D896): the ascent,
         // descent and x-height of the box's own face at its own size, its
         // used `line-height` (the content area for `normal`), its
@@ -490,17 +490,44 @@ public final class Textfaces {
                 align = Linebox.lbBaseline();
                 shift = 0;
             }
+            // AND AN EMPTY ONE THAT IS NOT A PICTURE (D1220): an
+            // inline-block with no children lays nothing out, so
+            // `tp-inline-block-metrics` never answers for it -- its
+            // margin box is its own `height` (nought for `auto`, within
+            // `min-height` and `max-height`) and its baseline its bottom
+            // margin edge, CSS 2.1 10.8.1's `no in-flow line boxes`. It
+            // took the line's own metrics, so `height` was ignored.
+            // Not one of CSS Display 3 Appendix B's elements (a form
+            // control, a canvas, an iframe) nor a `button`, whose
+            // rendering is not CSS's alone.
             if (el >= 0) {
                 if (Para.paAtomicBox(boxes, b) == 1) {
                     if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) == 0) {
+                        int abs = Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize());
+                        int asized = 0;
                         if (Paintfill.pfImageWidth(imgs, el) >= 0) {
-                            int bs = Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize());
-                            if (Sizing.szIsAuto(bs) == 0) {
-                                int hgt = (((bs + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart())) + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockEnd())) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockStart())) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockEnd());
-                                asc = Linebox.lbAtomicAscent(hgt, 0, 0, 1);
-                                desc = Linebox.lbAtomicDescent(hgt, 0, 0, 1);
-                                lh = hgt;
+                            if (Sizing.szIsAuto(abs) == 0) {
+                                asized = 1;
                             }
+                        } else if ((Boxtree.bxAt(boxes, b, Boxtree.bfCount()) == 0) && ((Tags.unusualOf(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan())) == Tags.unNone()) && (Dom.nodeAt(nodes, el, Dom.nfTag()) != Tags.tagButton()))) {
+                            if (Sizing.szIsAuto(abs) == 1) {
+                                abs = 0;
+                            }
+                            if (Blocklayout.bmAt(model, b, Blocklayout.bmMaxBlock()) != Sizing.szNoMax()) {
+                                if (abs > Blocklayout.bmAt(model, b, Blocklayout.bmMaxBlock())) {
+                                    abs = Blocklayout.bmAt(model, b, Blocklayout.bmMaxBlock());
+                                }
+                            }
+                            if (abs < Blocklayout.bmAt(model, b, Blocklayout.bmMinBlock())) {
+                                abs = Blocklayout.bmAt(model, b, Blocklayout.bmMinBlock());
+                            }
+                            asized = 1;
+                        }
+                        if (asized == 1) {
+                            int hgt = (((abs + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart())) + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockEnd())) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockStart())) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockEnd());
+                            asc = Linebox.lbAtomicAscent(hgt, 0, 0, 1);
+                            desc = Linebox.lbAtomicDescent(hgt, 0, 0, 1);
+                            lh = hgt;
                         }
                     }
                 }

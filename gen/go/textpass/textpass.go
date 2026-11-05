@@ -2408,7 +2408,7 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 		textfaces.TfFaceSet(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo)
 	}
 	shape.ShPosDigestStart(pd, int32(len(faces)))
-	textfaces.TfLineMetrics(boxes, kids, nodes, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics)
+	textfaces.TfLineMetrics(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics)
 	// EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
 	// every box's parent; only an element's inline box is asked.
 	para.PaMetricParents(boxes, kids, nodes, bparents)

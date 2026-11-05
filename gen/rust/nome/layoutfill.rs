@@ -762,6 +762,11 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
             ar_natural_box(model, row);
         }
     }
+    // A PICTURE (D1220): its percentage width is its own business,
+    // not `bl-content-walk`'s.
+    if nwpx >= 0 {
+        bm_set_picture(model, row);
+    }
     let mut block: i32 = 0;
     let mut hauto: i32 = 0;
     let mut hzero: i32 = 0;

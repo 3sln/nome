@@ -1944,7 +1944,7 @@ func rdRefreshUnder(model *port.Cells, boxes *port.Cells, kids *port.Cells, widt
 	var k int32 = 0
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
-		blocklayout.BlContentInline(model, boxes, kids, kid, port.CellsAt(widths, b), dir, widths)
+		blocklayout.BlContentInlineUnsettled(model, boxes, kids, kid, port.CellsAt(widths, b), dir, widths)
 		k += 1
 	}
 	return 0

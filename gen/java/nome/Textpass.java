@@ -2282,7 +2282,7 @@ public final class Textpass {
             Textfaces.tfFaceSet(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
         }
         Shape.shPosDigestStart(pd, (faces).length);
-        Textfaces.tfLineMetrics(boxes, kids, nodes, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);
+        Textfaces.tfLineMetrics(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);
         // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
         // every box's parent; only an element's inline box is asked.
         Para.paMetricParents(boxes, kids, nodes, bparents);

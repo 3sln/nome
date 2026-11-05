@@ -1,0 +1,19 @@
+{
+ "decision": "D1220",
+ "listing": "2a688e7 (D1204, 1090 inputs)",
+ "before": "HEAD 7ffa214d go driver",
+ "after": "working tree go driver",
+ "inputs": 1090,
+ "changed": [
+  "test/acceptance/transforminput/objects.html",
+  "test/flex/css-flexbox-1.html",
+  "test/selectors/content.html"
+ ],
+ "errors": [],
+ "four_host_after_identical": true,
+ "explanations": {
+  "test/acceptance/transforminput/objects.html": "empty 20x20 inline-block (transform: scale(2)) now takes its height and sits on its bottom margin edge (CSS 2.1 10.6.6/10.8.1) instead of the line metrics",
+  "test/selectors/content.html": "<button>/<input type=submit> UA box-sizing:border-box min-height is now converted before the text pass measures the line (was taken as a content height, 6px too tall); the form block shortens and the document fits one page instead of two",
+  "test/flex/css-flexbox-1.html": "same button border-box min-height: figure 1 caption and what follows move up 4.65pt on page 8 onward"
+ }
+}

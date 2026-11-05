@@ -1810,7 +1810,7 @@ public final class Round {
         int k = 0;
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, b, k);
-            Blocklayout.blContentInline(model, boxes, kids, kid, nome.Port.cellsAt(widths, b), dir, widths);
+            Blocklayout.blContentInlineUnsettled(model, boxes, kids, kid, nome.Port.cellsAt(widths, b), dir, widths);
             k += 1;
         }
         return 0;

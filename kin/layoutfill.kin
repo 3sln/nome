@@ -83,7 +83,7 @@
                                       bm-set-block-bound-pct
                                       bm-set-block-bounds bm-set-grid-lines
                                       bm-set-justify-self bm-set-grid-flow
-                                      bm-set-border-box bm-set-float]]
+                                      bm-set-border-box bm-set-picture bm-set-float]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
                                    mn-space-between mn-space-around
                                    mn-space-evenly]]
@@ -724,6 +724,9 @@
         (if (== (ut-word t rows el (us-box-sizing) (kwt-box-sizing)) 0)
           (do (bm-set-border-box model row)
               (if (== ratio-ok 1) (ar-natural-box model row))))
+        (comment "A PICTURE (D1220): its percentage width is its own business,")
+        (comment "not `bl-content-walk`'s.")
+        (if (>= nwpx 0) (bm-set-picture model row))
         (let [^:mut ^I32 block 0
               ^:mut ^I32 hauto 0
               ^:mut ^I32 hzero 0

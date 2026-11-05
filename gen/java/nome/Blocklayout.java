@@ -288,6 +288,16 @@ public final class Blocklayout {
         nome.Port.cellsSet(model, (box * bmStride()) + bmBorderBox(), 3);
         return 0;
     }
+    public static int bmSetPicture(nome.Port.Cells model, int box) {
+        // Mark a pushed box as showing a picture (D1220), bit 4 of the
+        // `box-sizing` cell, which only ever tests bits 1 and 2.
+        int at = (box * bmStride()) + bmBorderBox();
+        int flags = nome.Port.cellsAt(model, at);
+        if ((flags & 4) == 0) {
+            nome.Port.cellsSet(model, at, flags + 4);
+        }
+        return 0;
+    }
     public static int bmLessEdges(int v, int edges) {
         // A border-box length as a content-box one: less the edges, never
         // below nought -- CSS Box Sizing 3 floors the content size there.
@@ -324,6 +334,41 @@ public final class Blocklayout {
             return Sizing.szNoMax();
         }
         return nome.Port.cellsAt(model, (box * bmStride()) + bmMaxBlock());
+    }
+    public static int bmAtomicPctBlocks(nome.Port.Cells model, nome.Port.Cells boxes) {
+        // 1 when some atomic inline (an inline-block: outer `inline`,
+        // inner not `flow`) has a percentage `height`, `min-height` or
+        // `max-height`, or `box-sizing: border-box` with its block-axis
+        // sizes still border-box ones (D1220). The text pass measures such a box's line
+        // from its block size, so `bm-resolve-blocks` has to have run
+        // BEFORE it (CSS 2.1 10.5 and 10.8.1); otherwise the box was
+        // measured `auto` and drawn at its resolved height over the next
+        // line.
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
+                if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlow()) {
+                    if (b < bmCount(model)) {
+                        int row = b * bmStride();
+                        if (Sizing.szIsAuto(nome.Port.cellsAt(model, row + bmBlockPct())) == 0) {
+                            return 1;
+                        }
+                        if (Sizing.szIsAuto(nome.Port.cellsAt(model, row + bmBlockBoundPct())) == 0) {
+                            return 1;
+                        }
+                        if (Sizing.szIsAuto(nome.Port.cellsAt(model, row + (bmBlockBoundPct() + 1))) == 0) {
+                            return 1;
+                        }
+                        if ((nome.Port.cellsAt(model, row + bmBorderBox()) & 2) == 2) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
     }
     public static int bmResolveBlocks(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int cblock) {
         // Every percentage block size below `box`, top-down, against
@@ -414,8 +459,17 @@ public final class Blocklayout {
         if (bmAt(model, box, bmMinBlock()) > 0) {
             Adjoin.afSet(facts, box, Adjoin.afMinHeightZero(), 0);
         }
+        // AN ATOMIC INLINE (an inline-block) IS ITS CHILDREN'S CONTAINING
+        // BLOCK as a block box is (D1220, CSS 2.1 10.1); only a plain
+        // inline box, inner `flow`, hands on its container's.
         int inner = cblock;
-        if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) != Display.otInline()) {
+        int plain = 0;
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) == Display.otInline()) {
+            if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlow()) {
+                plain = 1;
+            }
+        }
+        if (plain == 0) {
             inner = bmAt(model, box, bmBlockSize());
             if (Layoutplans.mpFlags(model, box) != 0) {
                 if ((Layoutplans.mpFlags(model, box) & 256) == 0) {
@@ -935,7 +989,40 @@ public final class Blocklayout {
         // (`mu-width`), over `bl-mc-columns`' N.
         return Multicol.muWidth(u, bmAt(model, box, bmMcGap()), blMcColumns(model, box, u));
     }
-    public static int blContentInlineCache(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells out, nome.Port.Cells availables) {
+    public static int blContentFinal(nome.Port.Cells model, nome.Port.Cells boxes, int box, int settled) {
+        // Whether `box`'s children's containing-block width is already its
+        // used one when this walk reaches them (D1220): 1 under a chain of
+        // blocks whose widths follow from their containing blocks, nought
+        // once a box whose width a later pass decides is crossed -- an
+        // `auto`-width inline-block or float (shrink-to-fit, css-sizing-3
+        // 5.2.1 has a percentage inside it behave as `auto` for its
+        // contribution), or a flex, grid or table container, which sizes
+        // its items itself.
+        if (settled == 0) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) >= Display.itFlex()) {
+            return 0;
+        }
+        int shrinks = 0;
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) == Display.otInline()) {
+            if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itFlow()) {
+                shrinks = 1;
+            }
+        }
+        if (bmAt(model, box, bmFloat()) != 0) {
+            shrinks = 1;
+        }
+        if (shrinks == 1) {
+            if (Sizing.szIsAuto(bmAt(model, box, bmInlinePct())) == 1) {
+                if ((Sizing.szIsAuto(bmInlineOf(model, box)) == 1) || (bmAt(model, box, bmShrunk()) == 1)) {
+                    return 0;
+                }
+            }
+        }
+        return 1;
+    }
+    public static int blContentWalk(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells out, nome.Port.Cells availables, int settled) {
         if (box < nome.Port.cellsLen(availables)) {
             nome.Port.cellsSet(availables, box, avail);
         }
@@ -973,6 +1060,27 @@ public final class Blocklayout {
         if (content < 0) {
             content = 0;
         }
+        // AN ATOMIC INLINE'S PERCENTAGE WIDTH IS ITS CONTAINING BLOCK'S
+        // (D1220, CSS 2.1 10.3.9 / 10.2): it is written here as a length,
+        // against `avail`, as `bm-resolve-edges` already does for a
+        // `border-box` one. Left a percentage, `rd-shrink-inline-blocks`
+        // took it for `auto` and shrank it, and `rd-ib-layout`, which lays
+        // the box out as a root of its own width, took the percentage of
+        // THAT. Not a picture (`bm-set-picture`), whose size is its own,
+        // and only where `avail` is already the containing block's used
+        // width (`bl-content-final`); elsewhere it shrinks as before.
+        if (settled == 1) {
+            if ((sized == 1) && (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) == Display.otInline())) {
+                if ((nome.Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 4) == 0) {
+                    if (Sizing.szIsAuto(avail) == 0) {
+                        if (Sizing.szIsAuto(bmAt(model, box, bmInlinePct())) == 0) {
+                            nome.Port.cellsSet(model, (box * bmStride()) + bmInlineSize(), content);
+                            nome.Port.cellsSet(model, (box * bmStride()) + bmInlinePct(), Sizing.szAuto());
+                        }
+                    }
+                }
+            }
+        }
         if (bmAt(model, box, bmGridRowtab()) >= 0) {
             Replacedsize.nrInline(model, box, content, bmBlockSize());
         }
@@ -996,14 +1104,23 @@ public final class Blocklayout {
             kidavail = blMcWidth(model, box, content);
         }
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int kidfinal = blContentFinal(model, boxes, box, settled);
         int k = 0;
         while (k < n) {
             // BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.
             int kid = Boxtree.bxKid(boxes, kids, box, k);
-            blContentInlineCache(model, boxes, kids, kid, kidavail, dir, out, availables);
+            blContentWalk(model, boxes, kids, kid, kidavail, dir, out, availables, kidfinal);
             k += 1;
         }
         return content;
+    }
+    public static int blContentInlineCache(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells out, nome.Port.Cells availables) {
+        return blContentWalk(model, boxes, kids, box, avail, dir, out, availables, 1);
+    }
+    public static int blContentInlineUnsettled(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells out) {
+        // `bl-content-inline` for a box whose own width a later pass may
+        // still change (a flex item): no percentage is settled under it.
+        return blContentWalk(model, boxes, kids, box, avail, dir, out, nome.Port.newCells(), 0);
     }
     public static int blContentInline(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells out) {
         return blContentInlineCache(model, boxes, kids, box, avail, dir, out, nome.Port.newCells());

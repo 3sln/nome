@@ -16,6 +16,7 @@ use crate::nome::metrics::*;
 use crate::nome::paintfill::*;
 use crate::nome::para::*;
 use crate::nome::sizing::*;
+use crate::nome::tags::*;
 use crate::nome::urange::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -387,7 +388,7 @@ pub fn tf_face_drawing(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crat
     crate::port::cells_set(memo, held, heldn + 1);
     return f;
 }
-pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `nome.linebox`'s arena, seven cells a box (D896): the ascent,
     // descent and x-height of the box's own face at its own size, its
     // used `line-height` (the content area for `normal`), its
@@ -505,17 +506,44 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
             align = lb_baseline();
             shift = 0;
         }
+        // AND AN EMPTY ONE THAT IS NOT A PICTURE (D1220): an
+        // inline-block with no children lays nothing out, so
+        // `tp-inline-block-metrics` never answers for it -- its
+        // margin box is its own `height` (nought for `auto`, within
+        // `min-height` and `max-height`) and its baseline its bottom
+        // margin edge, CSS 2.1 10.8.1's `no in-flow line boxes`. It
+        // took the line's own metrics, so `height` was ignored.
+        // Not one of CSS Display 3 Appendix B's elements (a form
+        // control, a canvas, an iframe) nor a `button`, whose
+        // rendering is not CSS's alone.
         if el >= 0 {
             if pa_atomic_box(boxes, b) == 1 {
                 if bm_at(model, b, bm_float()) == 0 {
+                    let mut abs: i32 = bm_at(model, b, bm_block_size());
+                    let mut asized: i32 = 0;
                     if pf_image_width(imgs, el) >= 0 {
-                        let bs: i32 = bm_at(model, b, bm_block_size());
-                        if sz_is_auto(bs) == 0 {
-                            let hgt: i32 = (((bs + bm_at(model, b, bm_edges_block_start())) + bm_at(model, b, bm_edges_block_end())) + bm_at(model, b, bm_margin_block_start())) + bm_at(model, b, bm_margin_block_end());
-                            asc = lb_atomic_ascent(hgt, 0, 0, 1);
-                            desc = lb_atomic_descent(hgt, 0, 0, 1);
-                            lh = hgt;
+                        if sz_is_auto(abs) == 0 {
+                            asized = 1;
                         }
+                    } else if (bx_at(boxes, b, bf_count()) == 0) && ((unusual_of(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span())) == un_none()) && (node_at(nodes, el, nf_tag()) != tag_button())) {
+                        if sz_is_auto(abs) == 1 {
+                            abs = 0;
+                        }
+                        if bm_at(model, b, bm_max_block()) != sz_no_max() {
+                            if abs > bm_at(model, b, bm_max_block()) {
+                                abs = bm_at(model, b, bm_max_block());
+                            }
+                        }
+                        if abs < bm_at(model, b, bm_min_block()) {
+                            abs = bm_at(model, b, bm_min_block());
+                        }
+                        asized = 1;
+                    }
+                    if asized == 1 {
+                        let hgt: i32 = (((abs + bm_at(model, b, bm_edges_block_start())) + bm_at(model, b, bm_edges_block_end())) + bm_at(model, b, bm_margin_block_start())) + bm_at(model, b, bm_margin_block_end());
+                        asc = lb_atomic_ascent(hgt, 0, 0, 1);
+                        desc = lb_atomic_descent(hgt, 0, 0, 1);
+                        lh = hgt;
                     }
                 }
             }

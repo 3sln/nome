@@ -184,7 +184,9 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         mg_page_counters(cpg, cdt, cdx, cdb, 1, rd_projection_progression(brk, broot, mode, dir), xpgc);
         xp_apply_registry(boxes, kids, nodes, attrs, text, xsave, &mut crate::port::Cells::new(), xpgc, 1, relem, tdirty, &mut crate::port::Cells::new(), gcx);
     }
-    if mm_row_count(model, 57) > 0 {
+    // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
+    // text pass reads to measure its line.
+    if (mm_row_count(model, 57) > 0) || (bm_atomic_pct_blocks(model, boxes) == 1) {
         let prewidths: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut pi: i32 = 0;
         let mut pp: i32 = 0;

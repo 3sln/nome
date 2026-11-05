@@ -1836,7 +1836,7 @@ pub(crate) fn rd_refresh_under(mut model: &mut crate::port::Cells, boxes: &mut c
     let mut k: i32 = 0;
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, b, k);
-        bl_content_inline(model, boxes, kids, kid, crate::port::cells_at(widths, b), dir, widths);
+        bl_content_inline_unsettled(model, boxes, kids, kid, crate::port::cells_at(widths, b), dir, widths);
         k += 1;
     }
     return 0;

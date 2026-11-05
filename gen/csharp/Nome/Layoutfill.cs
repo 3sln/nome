@@ -731,6 +731,11 @@ public static class Layoutfill {
                 Aspectratio.ArNaturalBox(model, row);
             }
         }
+        // A PICTURE (D1220): its percentage width is its own business,
+        // not `bl-content-walk`'s.
+        if (nwpx >= 0) {
+            Blocklayout.BmSetPicture(model, row);
+        }
         int block = 0;
         int hauto = 0;
         int hzero = 0;

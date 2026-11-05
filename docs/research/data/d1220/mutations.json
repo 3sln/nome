@@ -1,0 +1,55 @@
+{
+ "decision": "D1220",
+ "gate": "engine (remote, GitHub Linux, one snapshot per mutant)",
+ "mutants": [
+  {
+   "name": "empty-height-ignored",
+   "file": "kin/textfaces.kin",
+   "change": "empty non-picture atomic not sized (asized 0)",
+   "run": 41919775705,
+   "engine": "3529/3536",
+   "result": "RED"
+  },
+  {
+   "name": "pct-not-settled",
+   "file": "kin/blocklayout.kin",
+   "change": "percentage width never settled (settled == 2)",
+   "run": 41919787248,
+   "engine": "3528/3536",
+   "result": "RED"
+  },
+  {
+   "name": "shrink-context-settled",
+   "file": "kin/blocklayout.kin",
+   "change": "shrink-to-fit box settles its children (return 1)",
+   "run": 41919798107,
+   "engine": "3531/3536",
+   "result": "RED"
+  },
+  {
+   "name": "kids-get-container-height",
+   "file": "kin/blocklayout.kin",
+   "change": "inline-block hands children its container block size (plain unless table); first draft referred an unreferred it-none and failed emit (run 41919808873), rerun valid",
+   "run": 41931108629,
+   "engine": "3535/3536",
+   "result": "RED"
+  },
+  {
+   "name": "pct-height-after-text",
+   "file": "kin/projloop.kin",
+   "change": "no pre-pass for atomic percentage/border-box block sizes",
+   "run": 41919819428,
+   "engine": "3530/3536",
+   "result": "RED"
+  },
+  {
+   "name": "form-controls-included",
+   "file": "kin/textfaces.kin",
+   "change": "unusual-element exclusion always true (>= un-none)",
+   "run": 41919829350,
+   "engine": "3530/3536",
+   "result": "RED"
+  }
+ ],
+ "restored": "byte-identical (cmp), .mutation-lock removed"
+}

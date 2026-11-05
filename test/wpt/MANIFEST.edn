@@ -29,7 +29,7 @@
    :suite "css-break",
    :expect "fail",
    :reason
-   "nome limitation (D1212, D1218): since D1215-D1218 the fixed-size block's definite size is consumed across the four auto-fill columns and the 200px green descendant overflowing it fragments as a parallel flow (css-break-3 2.1) into columns three and four while the second inline-block follows the block in column two; against a CDATA-free control of the XHTML reference the difference falls from 10850 to 2551 pixels. What remains is inline-block sizing, not fragmentation: an empty inline-block's height:50px is not honoured (its line is one line tall) and width:100% resolves shrink-to-fit, so the two green inline-blocks paint nothing. The reference is also blank as HTML; see angle-units-001."}
+   "reference transport (D1212, D1218, D1220): since D1215-D1218 the fixed-size block's definite size is consumed across the four auto-fill columns and the 200px green descendant overflowing it fragments as a parallel flow (css-break-3 2.1) into columns three and four; since D1220 the two empty inline-blocks take their height:50px and resolve width:100% against the 25px column (CSS 2.1 10.3.9, 10.6.6), so the test paints the whole 100px square green. Against a CDATA-free control of the XHTML reference the difference fell from 10850 to 2551 (D1218) to 1 antialiased corner pixel (Darwin Poppler 26.08.0). It stays a known difference only because the reference is blank as HTML; see angle-units-001."}
   {:test "css/css-break/abspos-001-print.html",
    :suite "css-break",
    :expect "pass"}

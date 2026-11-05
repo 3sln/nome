@@ -198,7 +198,9 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
 		pageref.XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, port.NewCells(), xpgc, 1, relem, tdirty, port.NewCells(), gcx)
 	}
-	if modelmeta.MmRowCount(model, 57) > 0 {
+	// AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
+	// text pass reads to measure its line.
+	if (modelmeta.MmRowCount(model, 57) > 0) || (blocklayout.BmAtomicPctBlocks(model, boxes) == 1) {
 		var prewidths *port.Cells = port.NewCells()
 		var pi int32 = 0
 		var pp int32 = 0

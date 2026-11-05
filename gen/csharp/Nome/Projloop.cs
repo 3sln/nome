@@ -161,7 +161,9 @@ public static class Projloop {
             Margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, Round.RdProjectionProgression(brk, broot, mode, dir), xpgc);
             Pageref.XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, nome.Port.NewCells(), xpgc, 1, relem, tdirty, nome.Port.NewCells(), gcx);
         }
-        if (Modelmeta.MmRowCount(model, 57) > 0) {
+        // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
+        // text pass reads to measure its line.
+        if ((Modelmeta.MmRowCount(model, 57) > 0) || (Blocklayout.BmAtomicPctBlocks(model, boxes) == 1)) {
             nome.Port.Cells prewidths = nome.Port.NewCells();
             int pi = 0;
             int pp = 0;

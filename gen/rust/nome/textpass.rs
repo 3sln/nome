@@ -2324,7 +2324,7 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
         tf_face_set(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
     }
     sh_pos_digest_start(pd, (faces).len() as i32);
-    tf_line_metrics(boxes, kids, nodes, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);
+    tf_line_metrics(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);
     // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
     // every box's parent; only an element's inline box is asked.
     pa_metric_parents(boxes, kids, nodes, bparents);

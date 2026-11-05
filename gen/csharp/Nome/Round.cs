@@ -1810,7 +1810,7 @@ public static class Round {
         int k = 0;
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, b, k);
-            Blocklayout.BlContentInline(model, boxes, kids, kid, nome.Port.CellsAt(widths, b), dir, widths);
+            Blocklayout.BlContentInlineUnsettled(model, boxes, kids, kid, nome.Port.CellsAt(widths, b), dir, widths);
             k += 1;
         }
         return 0;

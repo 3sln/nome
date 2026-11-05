@@ -68,7 +68,7 @@
                                       bl-in-at bl-in-min bl-in-max
                                       bl-after bm-border-block-start
                                       bm-border-inline-start bm-border-inline-end bm-stride
-                                      bm-inline-size bl-content-inline
+                                      bm-inline-size bl-content-inline bl-content-inline-unsettled
                                       bm-inline-pct bm-flex-grow bm-flex-shrink bm-flex-basis bm-basis-pct
                                       bm-flex-dir bm-col-gap bm-cross-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
@@ -2114,8 +2114,8 @@
         ^:mut ^I32 k 0]
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids b k)]
-            (bl-content-inline model boxes kids kid (cells-at widths b) dir
-                               widths))
+            (bl-content-inline-unsettled model boxes kids kid (cells-at widths b)
+                                         dir widths))
           (set k (+ k 1)))))
   (return 0))
 

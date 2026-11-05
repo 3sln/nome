@@ -2267,7 +2267,7 @@
     (if (== (cells-len memo) 0)
       (tf-face-set faces fdesc fspan nnodes ff fnm ftx cover ranges memo))
     (sh-pos-digest-start pd (blobs-len faces))
-    (tf-line-metrics boxes kids nodes t rows sizes lens imgs faces ff fnm ftx
+    (tf-line-metrics boxes kids nodes text t rows sizes lens imgs faces ff fnm ftx
                      memo model root lmetrics)
     (comment "EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with")
     (comment "every box's parent; only an element's inline box is asked.")
