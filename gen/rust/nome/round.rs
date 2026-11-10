@@ -4135,7 +4135,11 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // §9.6.1 says the page area is the containing block.
     let ls: i32 = mp_eval(model, r#box, 102, avail, rd_fx_inset(fixed, i, rd_fx_inline_start(), rd_fx_inline_start_pct(), avail));
     let le: i32 = mp_eval(model, r#box, 103, avail, rd_fx_inset(fixed, i, rd_fx_inline_end(), rd_fx_inline_end_pct(), avail));
-    po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
+    // A PERCENTAGE WIDTH IS OF THE CONTAINING BLOCK (D1236; CSS 2.1
+    // 10.2, 10.3.7): `avail`, resolved here -- the size cell alone
+    // said `auto` for it and the ladder shrank the box to fit, which a
+    // border-box one escaped only while D1232's walk froze it as a length.
+    po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), bm_used_inline(model, r#box, avail), ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
     // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
     // box's own inline size against the space it is given, so the
     // space to give it is the width the ladder chose plus the box's
@@ -4148,6 +4152,13 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // mutation removing it showed -- so it is here for the caller and
     // not for the answer.
     crate::port::cells_drop(fxtokens, 0);
+    // AND A PERCENTAGE ONE IS WRITTEN AS THAT WIDTH (D1236), so the
+    // layout below, which resolves the box against the space it is
+    // given, does not take the percentage of its own width again.
+    if sz_is_auto(bm_pct_of(model, r#box)) == 0 {
+        crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_size(), po_size(poi));
+        crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_pct(), sz_auto());
+    }
     // A formatting context of its own, so no float reaches it (D978).
     crate::port::cells_drop(flts, 0);
     let inner: i32 = lu_add(po_size(poi), bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end()));

@@ -1,0 +1,21 @@
+engine rc=0 FAIL=0 198s
+unit rc=0 FAIL=0 61s
+limits rc=0 FAIL=0 85s
+identity rc=0 FAIL=0 86s
+driver rc=0 FAIL=0 152s
+check rc=0 FAIL=0 24s
+harnesses rc=0 FAIL=0 55s
+positioned rc=0 FAIL=0 1s
+absolute rc=0 FAIL=0 3s
+fragmentainer rc=0 FAIL=0 0s
+pagebox rc=0 FAIL=0 0s
+multicol rc=0 FAIL=0 0s
+footnote rc=0 FAIL=0 0s
+running rc=0 FAIL=0 0s
+wpt rc=0 FAIL=0 38s
+reftest rc=0 FAIL=0 35s
+acceptance-check rc=0 FAIL=0 64s
+acceptance --verify rc=0 FAIL=0 35s
+fonts rc=0 FAIL=0 286s
+fuzz-replay rc=0 FAIL=0 432s
+# local, one gate at a time, on an export of the committed tree (GitHub Actions refusing jobs)

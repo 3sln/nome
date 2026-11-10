@@ -4319,7 +4319,11 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// §9.6.1 says the page area is the containing block.
 	var ls int32 = layoutplans.MpEval(model, box, 102, avail, rdFxInset(fixed, i, RdFxInlineStart(), RdFxInlineStartPct(), avail))
 	var le int32 = layoutplans.MpEval(model, box, 103, avail, rdFxInset(fixed, i, RdFxInlineEnd(), RdFxInlineEndPct(), avail))
-	positioned.PoInline(avail, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), blocklayout.BmInlineOf(model, box), ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), rtl, poi)
+	// A PERCENTAGE WIDTH IS OF THE CONTAINING BLOCK (D1236; CSS 2.1
+	// 10.2, 10.3.7): `avail`, resolved here -- the size cell alone
+	// said `auto` for it and the ladder shrank the box to fit, which a
+	// border-box one escaped only while D1232's walk froze it as a length.
+	positioned.PoInline(avail, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), blocklayout.BmUsedInline(model, box, avail), ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), rtl, poi)
 	// AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
 	// box's own inline size against the space it is given, so the
 	// space to give it is the width the ladder chose plus the box's
@@ -4332,6 +4336,13 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// mutation removing it showed -- so it is here for the caller and
 	// not for the answer.
 	port.CellsDrop(fxtokens, 0)
+	// AND A PERCENTAGE ONE IS WRITTEN AS THAT WIDTH (D1236), so the
+	// layout below, which resolves the box against the space it is
+	// given, does not take the percentage of its own width again.
+	if sizing.SzIsAuto(blocklayout.BmPctOf(model, box)) == 0 {
+		port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlineSize(), positioned.PoSize(poi))
+		port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlinePct(), sizing.SzAuto())
+	}
 	// A formatting context of its own, so no float reaches it (D978).
 	port.CellsDrop(flts, 0)
 	var inner int32 = lu.LuAdd(positioned.PoSize(poi), blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))

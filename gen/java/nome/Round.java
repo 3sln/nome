@@ -4109,7 +4109,11 @@ public final class Round {
         // §9.6.1 says the page area is the containing block.
         int ls = Layoutplans.mpEval(model, box, 102, avail, rdFxInset(fixed, i, rdFxInlineStart(), rdFxInlineStartPct(), avail));
         int le = Layoutplans.mpEval(model, box, 103, avail, rdFxInset(fixed, i, rdFxInlineEnd(), rdFxInlineEndPct(), avail));
-        Positioned.poInline(avail, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), Blocklayout.bmInlineOf(model, box), ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), rtl, poi);
+        // A PERCENTAGE WIDTH IS OF THE CONTAINING BLOCK (D1236; CSS 2.1
+        // 10.2, 10.3.7): `avail`, resolved here -- the size cell alone
+        // said `auto` for it and the ladder shrank the box to fit, which a
+        // border-box one escaped only while D1232's walk froze it as a length.
+        Positioned.poInline(avail, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), Blocklayout.bmUsedInline(model, box, avail), ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), rtl, poi);
         // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
         // box's own inline size against the space it is given, so the
         // space to give it is the width the ladder chose plus the box's
@@ -4122,6 +4126,13 @@ public final class Round {
         // mutation removing it showed -- so it is here for the caller and
         // not for the answer.
         nome.Port.cellsDrop(fxtokens, 0);
+        // AND A PERCENTAGE ONE IS WRITTEN AS THAT WIDTH (D1236), so the
+        // layout below, which resolves the box against the space it is
+        // given, does not take the percentage of its own width again.
+        if (Sizing.szIsAuto(Blocklayout.bmPctOf(model, box)) == 0) {
+            nome.Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), Positioned.poSize(poi));
+            nome.Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmInlinePct(), Sizing.szAuto());
+        }
         // A formatting context of its own, so no float reaches it (D978).
         nome.Port.cellsDrop(flts, 0);
         int inner = Lu.luAdd(Positioned.poSize(poi), Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()));

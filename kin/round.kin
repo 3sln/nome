@@ -4307,10 +4307,14 @@
     (comment "§9.6.1 says the page area is the containing block.")
     (let [^I32 ls (mp-eval model box 102 avail (rd-fx-inset fixed i (rd-fx-inline-start) (rd-fx-inline-start-pct) avail))
           ^I32 le (mp-eval model box 103 avail (rd-fx-inset fixed i (rd-fx-inline-end) (rd-fx-inline-end-pct) avail))]
+    (comment "A PERCENTAGE WIDTH IS OF THE CONTAINING BLOCK (D1236; CSS 2.1")
+    (comment "10.2, 10.3.7): `avail`, resolved here -- the size cell alone")
+    (comment "said `auto` for it and the ladder shrank the box to fit, which a")
+    (comment "border-box one escaped only while D1232's walk froze it as a length.")
     (po-inline avail
                (bm-at model box (bm-edges-inline-start)) 0 0
                (bm-at model box (bm-edges-inline-end))
-               (bm-inline-of model box)
+               (bm-used-inline model box avail)
                ls
                le
                (bm-at model box (bm-margin-inline-start))
@@ -4330,6 +4334,12 @@
     (comment "mutation removing it showed -- so it is here for the caller and")
     (comment "not for the answer.")
     (cells-drop fxtokens 0)
+    (comment "AND A PERCENTAGE ONE IS WRITTEN AS THAT WIDTH (D1236), so the")
+    (comment "layout below, which resolves the box against the space it is")
+    (comment "given, does not take the percentage of its own width again.")
+    (if (== (sz-is-auto (bm-pct-of model box)) 0)
+      (do (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) (po-size poi))
+          (cells-set model (+ (* box (bm-stride)) (bm-inline-pct)) (sz-auto))))
     (comment "A formatting context of its own, so no float reaches it (D978).")
     (cells-drop flts 0)
     (let [^I32 inner (lu-add (po-size poi)

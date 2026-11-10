@@ -4109,7 +4109,11 @@ public static class Round {
         // §9.6.1 says the page area is the containing block.
         int ls = Layoutplans.MpEval(model, box, 102, avail, RdFxInset(@fixed, i, RdFxInlineStart(), RdFxInlineStartPct(), avail));
         int le = Layoutplans.MpEval(model, box, 103, avail, RdFxInset(@fixed, i, RdFxInlineEnd(), RdFxInlineEndPct(), avail));
-        Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), Blocklayout.BmInlineOf(model, box), ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
+        // A PERCENTAGE WIDTH IS OF THE CONTAINING BLOCK (D1236; CSS 2.1
+        // 10.2, 10.3.7): `avail`, resolved here -- the size cell alone
+        // said `auto` for it and the ladder shrank the box to fit, which a
+        // border-box one escaped only while D1232's walk froze it as a length.
+        Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), Blocklayout.BmUsedInline(model, box, avail), ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
         // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
         // box's own inline size against the space it is given, so the
         // space to give it is the width the ladder chose plus the box's
@@ -4122,6 +4126,13 @@ public static class Round {
         // mutation removing it showed -- so it is here for the caller and
         // not for the answer.
         nome.Port.CellsDrop(fxtokens, 0);
+        // AND A PERCENTAGE ONE IS WRITTEN AS THAT WIDTH (D1236), so the
+        // layout below, which resolves the box against the space it is
+        // given, does not take the percentage of its own width again.
+        if (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, box)) == 0) {
+            nome.Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Positioned.PoSize(poi));
+            nome.Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmInlinePct(), Sizing.SzAuto());
+        }
         // A formatting context of its own, so no float reaches it (D978).
         nome.Port.CellsDrop(flts, 0);
         int inner = Lu.LuAdd(Positioned.PoSize(poi), Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()));

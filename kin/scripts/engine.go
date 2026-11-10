@@ -648,6 +648,34 @@ func main() {
         check("pseudo-element box: a counter in it takes its style too",ink(`ol{list-style:none;margin:0;padding:0;counter-reset:i}li{counter-increment:i}li::before{content:counter(i) ".";background:blue;font-size:32px}`,`<ol><li>a</li></ol>`),"[B0,0,1536,2268 20@0,1825 17@1024,1825 68@1536,1825]")
     }
 
+    // D1236: an absolutely positioned box's percentage width is of its
+    // containing block (CSS 2.1 10.2, 10.3.7). The positioning ladder read the
+    // size cell, which says `auto` for a percentage, and shrank the box to
+    // fit; a border-box one escaped only while it was frozen as a length,
+    // which D1232 stopped. Red fills `x,y,w,h` in LU; the containing block
+    // 400x100px; padding 10px each side.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        red:=func(bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=e.Expand(`<!doctype html><style>body{margin:0}.p{position:relative;width:400px;height:100px}.r{position:absolute;top:0;height:50%;background:red;padding:0 10px}</style>`+body);d.Resolve(e)
+                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-65536 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        check("abspos percentage width: of its containing block, content-box and border-box",red(`<div class=p><div class=r style="left:0;width:50%">a</div></div>`,`<div class=p><div class=r style="left:0;width:50%;box-sizing:border-box">a</div></div>`,`<div class=p><div class=r style="right:0;width:50%">a</div></div>`),"[0,0,14080,3200] [0,0,12800,3200] [11520,0,14080,3200]")
+        check("abspos percentage width: auto still shrinks and a length is its own",red(`<div class=p><div class=r style="left:0">a</div></div>`,`<div class=p><div class=r style="left:0;width:100px">a</div></div>`),"[0,0,1735,3200] [0,0,7680,3200]")
+    }
+
     // D1225: a floated picture with no line box after it is drawn. Inline
     // content that is only floats makes no line (CSS 2.1 9.4.2), so the
     // float's anchor is line -1 and `bl-layout`'s walk over the lines a
