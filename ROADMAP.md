@@ -13672,8 +13672,18 @@ have it.
     (Overflow 3); `repro/pre-overflow-clip`.
   - [ ] CD23 a `select` is narrower than its widest option (HTML 15.5.15);
     `repro/legend-select-width`.
+  - [ ] CD24 an empty block whose only height is a percentage `padding-top`
+    (the 16:9 `padding-top:56.25%` box) is collapsed through and takes no
+    flow height (CSS 2.1 8.3.1, 10.6.3); `fw-aspect-ratio`. Found by the
+    re-run after D1231-D1236.
+  - [ ] CD25 a percentage picture inside a shrink-to-fit inline-block or an
+    auto table cell draws at its natural width (css-sizing-3 5.2.1c; the box
+    shrinks right, D967's loop keeps its subtree unsettled); D1234's open
+    part.
   - [ ] Re-run `bb chromediff` after the above and reduce the four unreduced
-    residues listed in the note.
+    residues listed in the note. (Re-run after CD1-CD5: corpus geometry
+    56 -> 50, pixel tier 13 -> 19, 25 documents better, 2 explained; repros
+    25 -> 18 geometry; the four residues unchanged. See the note.)
 
 ---
 

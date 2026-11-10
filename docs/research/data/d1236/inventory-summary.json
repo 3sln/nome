@@ -1,0 +1,331 @@
+{
+ "decisions": "D1231-D1236 (P8.9 CD1-CD5 and the D1236 follow-up)",
+ "listing": "2a688e7 (D1204, 1090 inputs), inputs and roots as kin/scripts/overflow-inventory",
+ "method": "driver-go --stage=render --base=https://example.org/d/ --root=<root>; Go only; each changed input re-rendered with a driver built at every landed commit to attribute it",
+ "before": "a353120b (tip before D1231)",
+ "after": "f2bc855b (D1236)",
+ "inputs": 1090,
+ "identical": 989,
+ "changed": 101,
+ "errors": [],
+ "attribution": {
+  "test/acceptance/invoice-multipage.html": [
+   "D1231"
+  ],
+  "test/acceptance/invoice-services.html": [
+   "D1231"
+  ],
+  "test/acceptance/invoice-single.html": [
+   "D1231"
+  ],
+  "test/acceptance/invoice-spans.html": [
+   "D1231"
+  ],
+  "test/acceptance/packing-list.html": [
+   "D1231"
+  ],
+  "test/acceptance/quote.html": [
+   "D1231"
+  ],
+  "test/acceptance/receipt-return.html": [
+   "D1231"
+  ],
+  "test/acceptance/report-quarterly.html": [
+   "D1231"
+  ],
+  "test/acceptance/report-toc.html": [
+   "D1235"
+  ],
+  "test/acceptance/shipping-customs.html": [
+   "D1231"
+  ],
+  "test/acceptance/statement-account.html": [
+   "D1231"
+  ],
+  "test/acceptance/statement-bank.html": [
+   "D1231"
+  ],
+  "test/acceptance/transforminput/tag-control.html": [
+   "D1232"
+  ],
+  "test/background/css-backgrounds-3.html": [
+   "D1235"
+  ],
+  "test/background/css-images-3.html": [
+   "D1235"
+  ],
+  "test/bookmark/css-content-3.html": [
+   "D1235"
+  ],
+  "test/bookmark/css-gcpm-3.html": [
+   "D1235"
+  ],
+  "test/boxtree/css-display-3.html": [
+   "D1235"
+  ],
+  "test/breaks/css-break-3.html": [
+   "D1235"
+  ],
+  "test/clip/css-masking-1.html": [
+   "D1235"
+  ],
+  "test/clip/css-shapes-1.html": [
+   "D1235"
+  ],
+  "test/clip/filter-effects-1.html": [
+   "D1231",
+   "D1235"
+  ],
+  "test/counters/css-counter-styles-3.html": [
+   "D1235"
+  ],
+  "test/counters/css-lists-3-ed.html": [
+   "D1235"
+  ],
+  "test/counters/css-lists-3.html": [
+   "D1235"
+  ],
+  "test/driver/render/report.html": [
+   "D1235"
+  ],
+  "test/driver/render/root-break.html": [
+   "D1235"
+  ],
+  "test/firstletter/css-pseudo-4.html": [
+   "D1235"
+  ],
+  "test/flex/css-flexbox-1.html": [
+   "D1232",
+   "D1235"
+  ],
+  "test/gradient/css-images-4.html": [
+   "D1235"
+  ],
+  "test/grid/css-grid-2.html": [
+   "D1235"
+  ],
+  "test/logical/css-logical-1.html": [
+   "D1235"
+  ],
+  "test/mathfn/css-values-4.html": [
+   "D1235"
+  ],
+  "test/multicol/css-multicol-1.html": [
+   "D1235"
+  ],
+  "test/pagebox/css-page-3.html": [
+   "D1235"
+  ],
+  "test/pagefloats/css-page-floats-3.html": [
+   "D1235"
+  ],
+  "test/png/png-3.html": [
+   "D1235"
+  ],
+  "test/running/css-gcpm-3.html": [
+   "D1235"
+  ],
+  "test/selectors/content.html": [
+   "D1231"
+  ],
+  "test/selectors/selectors-4.html": [
+   "D1235"
+  ],
+  "test/surface/compositing-1.html": [
+   "D1235"
+  ],
+  "test/transform/css-transforms-1.html": [
+   "D1231",
+   "D1235"
+  ],
+  "test/transform/css-transforms-2.html": [
+   "D1235"
+  ],
+  "test/wm/css-writing-modes-4.html": [
+   "D1235"
+  ],
+  "test/woff/woff1.html": [
+   "D1235"
+  ],
+  "test/woff2/woff2.html": [
+   "D1235"
+  ],
+  "test/wspace/css-text-3.html": [
+   "D1235"
+  ],
+  "test/xref/css-content-3.html": [
+   "D1235"
+  ],
+  "small/0": [
+   "D1231"
+  ],
+  "small/2": [
+   "D1231"
+  ],
+  "small/4": [
+   "D1231"
+  ],
+  "small/6": [
+   "D1231"
+  ],
+  "small/12": [
+   "D1231"
+  ],
+  "small/14": [
+   "D1231"
+  ],
+  "small/16": [
+   "D1231"
+  ],
+  "small/18": [
+   "D1231"
+  ],
+  "small/22": [
+   "D1231"
+  ],
+  "small/24": [
+   "D1231"
+  ],
+  "small/26": [
+   "D1231"
+  ],
+  "small/28": [
+   "D1231"
+  ],
+  "small/30": [
+   "D1231"
+  ],
+  "small/32": [
+   "D1231"
+  ],
+  "small/34": [
+   "D1231"
+  ],
+  "small/36": [
+   "D1231"
+  ],
+  "small/38": [
+   "D1231"
+  ],
+  "small/40": [
+   "D1231"
+  ],
+  "small/42": [
+   "D1231"
+  ],
+  "small/44": [
+   "D1231"
+  ],
+  "small/46": [
+   "D1231"
+  ],
+  "small/48": [
+   "D1231"
+  ],
+  "small/50": [
+   "D1231"
+  ],
+  "small/52": [
+   "D1231"
+  ],
+  "small/54": [
+   "D1231"
+  ],
+  "small/56": [
+   "D1231"
+  ],
+  "small/60": [
+   "D1231"
+  ],
+  "small/62": [
+   "D1231"
+  ],
+  "small/64": [
+   "D1231"
+  ],
+  "small/66": [
+   "D1231"
+  ],
+  "small/68": [
+   "D1231"
+  ],
+  "small/70": [
+   "D1231"
+  ],
+  "small/72": [
+   "D1231"
+  ],
+  "small/74": [
+   "D1231"
+  ],
+  "small/76": [
+   "D1231"
+  ],
+  "small/78": [
+   "D1231"
+  ],
+  "small/80": [
+   "D1231"
+  ],
+  "small/82": [
+   "D1231"
+  ],
+  "small/84": [
+   "D1231"
+  ],
+  "small/86": [
+   "D1231"
+  ],
+  "small/88": [
+   "D1231"
+  ],
+  "small/90": [
+   "D1231"
+  ],
+  "small/92": [
+   "D1231"
+  ],
+  "small/94": [
+   "D1231"
+  ],
+  "small/96": [
+   "D1231"
+  ],
+  "small/182": [
+   "D1231"
+  ],
+  "book/3": [
+   "D1235"
+  ],
+  "book/6": [
+   "D1231",
+   "D1235"
+  ],
+  "book/12": [
+   "D1231",
+   "D1235"
+  ],
+  "book/24": [
+   "D1231",
+   "D1235"
+  ],
+  "book/48": [
+   "D1231",
+   "D1235"
+  ],
+  "book/96": [
+   "D1231",
+   "D1235"
+  ],
+  "book/192": [
+   "D1231",
+   "D1235"
+  ]
+ },
+ "explanations": {
+  "D1231": "intrinsic widths now the larger of the plain and refined readings: shrink-to-fit/auto-table widths up to one LU wider (word origins move <= 0.023pt), and boxes that wrapped their last word at max-content no longer do (small/0, small/2: the right-aligned date header is one line, 48.5pt)",
+  "D1232": "border-box auto heights keep their vertical padding (tag-control `.route` 12px padding restored, 15pt) ; css-flexbox-1",
+  "D1235": "pseudo-elements take their own style: the W3C specs' ::before/::after (element-name brackets, labels) set in their own font/colour, all 7 books, report-toc's leader takes the link colour/underline, driver render report/root-break"
+ },
+ "four_host": "after-tree four-host agreement covered by bb driver/identity/check on each landed commit; the inventory itself ran the Go arm"
+}

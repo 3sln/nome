@@ -390,6 +390,117 @@ is fixed.
 
 Four residues remain unreduced.
 
+## After CD1-CD5 (D1231-D1236)
+
+Re-run on 2026-11-10 with the same corpus, Chrome 157.0.8103.39 and Poppler
+26.08.0, using the Go driver built from D1236. "Before" is the D1229 run
+above.
+
+| | render error | page count/size | geometry | pixels |
+| --- | --- | --- | --- | --- |
+| corpus, before | 0 | 4 | 56 | 13 |
+| corpus, after | 0 | 4 | 50 | 19 |
+| repros, before | 0 | 2 | 25 | 4 |
+| repros, after | 0 | 1 | 18 | 12 |
+
+**Per document.** A document counts as better or worse when its displaced
+fraction moves by more than 2 points, or its largest shift by more than 2pt,
+or its page count starts or stops matching.
+
+- **Corpus:** 25 better, 46 the same, 2 worse.
+- **Repros:** 11 better, 20 the same, none worse.
+
+Documents that now match Chrome, with 0 displaced words:
+
+- fw-flex-wrap-gap, invoice-float-layout and label-shipping;
+- page-margin-boxes and report-kpi-flex;
+- resume-timeline and resume-two-column;
+- statement-bank and statement-utility;
+- fw-tailwind-utilities (61% displaced before).
+
+Other large improvements:
+
+- invoice-tailwind: 98% -> 1% displaced.
+- doc-code-blocks: 19% -> 2%.
+- table-nested: 89% -> 36%.
+- spec-sheet: 91% -> 42%.
+- newsletter-email-style: 2 pages -> 1, as in Chrome.
+- catalog-grid-cards: 3 pages -> 2.
+
+**The two "worse" documents are explained, not regressions:**
+
+- **fw-navbar-cards** (0% -> 16% displaced, at most 1.8pt). Before, the card
+  list's words did not match at all: the card was blown up by the CD3
+  picture. They match now, and the only difference is the `line-height:
+  normal` line gap, which is on the keep-nome list.
+- **fw-aspect-ratio** (2/2 pages -> 1/2). The pictures now match Chrome.
+  Two later bugs are left:
+  - The 16:9 box is `position:relative; padding-top:56.25%`, empty apart
+    from an absolutely positioned child. nome lets margins collapse through
+    it and takes no flow height for it (probe: `<div
+    style="padding-top:50%"></div>` puts the next block at y=0). The square
+    that follows therefore overlaps it. This is new and recorded as **CD24**.
+  - The abspos label is CD8.
+
+The page count matched before only because the oversized pictures pushed the
+square onto page 2.
+
+**Found by the re-run and fixed: D1236.** fw-positioned-badges' rooms
+(`position:absolute; width:40%`) moved 38 -> 114pt after D1232. The
+positioning ladder never resolved an absolutely positioned box's
+percentage width. It shrank the box to fit instead. A content-box box had
+always been shrunk this way. A border-box box escaped only while D1232's
+walk froze it as a length. The document is now 32.6pt, better than before.
+
+**The four residues listed above** (ticket-boarding-pass, certificate-award,
+report-cover-page and catalog-price-list) are unchanged. ticket-boarding-pass
+moved from 85% to 55% displaced, but its column-4 overflow remains.
+
+**Not done, recorded as CD25.** A percentage picture inside a shrink-to-fit
+inline-block or an auto table cell still draws at its natural width. The box
+itself shrinks correctly. D967's re-shrink loop keeps that subtree
+unsettled.
+
+### Inventory
+
+**Method.** The Go driver rendered the 1090-input inventory, using D1204's
+listing and `kin/scripts/overflow-inventory`'s inputs and roots. Base was
+a353120b, the tip before D1231; the comparison was against D1236. Each
+changed input was then rendered with a driver built at every landed commit,
+to attribute the change. Four-host agreement on every after-tree is covered
+by `driver`, `identity` and `check` on each commit.
+
+**Result.** 989 inputs are byte-identical and 101 changed. No input errored.
+Attribution: 66 to D1231, 2 to D1232, none to D1233 or D1234, 42 to D1235,
+and none to D1236. Nine inputs changed in both D1231 and D1235. Data is in
+`data/d1236/inventory-*.json`.
+
+**D1231 (CD1)** changed 46 small documents, 11 acceptance invoices,
+statements and reports, 6 books, filter-effects-1, css-transforms-1 and
+selectors/content.
+
+- Most of these widen a shrink-to-fit or auto-table width by the fraction
+  the breaker counts. Word origins move by at most 0.023pt (invoice-single
+  0.012pt, report-quarterly 0.023pt, book/6 0.012pt).
+- Some documents lose a wrong wrap. In small/0 and small/2, the
+  right-aligned "Date: 2026-09-24" header no longer breaks after "Date:",
+  so everything below rises one line (48.5pt). That is CD1 itself.
+
+**D1232 (CD2)** changed two documents.
+
+- acceptance tag-control (`*{box-sizing:border-box}`): the `.route` box gets
+  its 12px vertical padding back, and what follows moves down by 15pt.
+- css-flexbox-1.
+
+**D1235 (CD4)** changed 42 inputs. Most are the W3C specifications, whose
+sheets style `::before`/`::after`, plus acceptance report-toc, all 7 books and
+driver report/root-break. The pseudo-element's own font, colour and
+background now apply. css-lists-3's `<li>` brackets, for example, are now
+set in the element-name style and extract as one word instead of three.
+The text is otherwise unchanged. In report-toc, the ::after leader and page
+number take the link colour and underline. The manifest records that
+(bound 0.67).
+
 ## Rust spot check
 
 The Rust driver, built from the same HEAD in a detached worktree, produced
