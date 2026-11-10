@@ -299,7 +299,15 @@ public final class Styleshare {
         // its child -- the tree builder's adoption agency moves existing
         // nodes under a new element -- so a node's unclassified ancestors
         // are classified first, top down.
+        // AND AGAIN WHEN THE STYLE ARENA HAS GROWN (D1241): a ::before or
+        // ::after wrapper made after the first fill (D1235) has rows of its
+        // own, appended after the index was built, and an element past the
+        // index reads as row-less -- one class with every row-less span, so a
+        // wrapper after one took that span's style. Old rows keep their ids,
+        // so the classes already made are unchanged.
         if (nome.Port.cellsLen(byel) == 0) {
+            syIndex(style, nodes, byel);
+        } else if (nome.Port.cellsAt(byel, nome.Port.cellsAt(byel, 0) + 1) != Computed.svCount(style)) {
             syIndex(style, nodes, byel);
         }
         if (nome.Port.cellsLen(buckets) == 0) {

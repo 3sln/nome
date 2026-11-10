@@ -1,0 +1,3 @@
+D1241-M1 the index not rebuilt when the arena grows (HEAD) RED |engine: 5 of 6 (83.3%)
+D1241-M2 the growth test inverted RED |engine: 5 of 6 (83.3%)
+D1241-M3 an ::after wrapper given no declarations (the fixture reads its style) RED |engine: 4 of 6 (66.7%)

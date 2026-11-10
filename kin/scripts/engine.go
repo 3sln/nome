@@ -645,6 +645,10 @@ func main() {
         check("pseudo-element box: an empty inline-block rule and an empty block are drawn",ink(`.x::before{content:"";display:inline-block;width:60px;height:3px;background:blue}.y::before{content:"";display:block;height:10px;background:red}`,`<p class=x>a</p>`,`<p class=y>a</p>`),"[B0,721,3840,192 68@3840,913] [R0,0,25600,640 68@0,1553]")
         check("pseudo-element box: its own font size, background and padding",ink(`.z::before{content:"b";font-size:32px;background:blue;padding:0 4px}`,`<p class=z>a</p>`),"[B0,0,1536,2268 69@256,1825 68@1536,1825]")
         check("pseudo-element box: none, normal and no content still make none",ink(`.n::before{content:none;display:block;height:10px;background:blue}.m::after{display:block;height:10px;background:blue}.o::before{content:normal;display:block;height:10px;background:red}`,`<p class=n>a</p>`,`<p class=m>a</p>`,`<p class=o>a</p>`),"[68@0,913] [68@0,913] [68@0,913]")
+        // D1241: a wrapper made after the computed table's first fill has
+        // rows the style-sharing index had not seen; it read as row-less and
+        // shared the style of a row-less `span` before it.
+        check("pseudo-element box: after a span with no style rows it keeps its own",ink(`.d::after{content:"b";background:blue}`,`<div class=d><span>a</span></div>`,`<div class=d>a<span>a</span></div>`,`<div class=d>a<i>a</i>a</div>`),"[68@0,913 B455,0,512,1135 69@455,913] [68@0,913 68@455,913 B910,0,512,1135 69@910,913] [68@0,913 68@455,913 68@910,913 B1365,0,512,1135 69@1365,913]")
         check("pseudo-element box: a counter in it takes its style too",ink(`ol{list-style:none;margin:0;padding:0;counter-reset:i}li{counter-increment:i}li::before{content:counter(i) ".";background:blue;font-size:32px}`,`<ol><li>a</li></ol>`),"[B0,0,1536,2268 20@0,1825 17@1024,1825 68@1536,1825]")
     }
 

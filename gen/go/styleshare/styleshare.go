@@ -330,7 +330,15 @@ func SyClassify(style *port.Cells, nodes *port.Cells, rows *port.Cells, byel *po
 	// its child -- the tree builder's adoption agency moves existing
 	// nodes under a new element -- so a node's unclassified ancestors
 	// are classified first, top down.
+	// AND AGAIN WHEN THE STYLE ARENA HAS GROWN (D1241): a ::before or
+	// ::after wrapper made after the first fill (D1235) has rows of its
+	// own, appended after the index was built, and an element past the
+	// index reads as row-less -- one class with every row-less span, so a
+	// wrapper after one took that span's style. Old rows keep their ids,
+	// so the classes already made are unchanged.
 	if port.CellsLen(byel) == 0 {
+		SyIndex(style, nodes, byel)
+	} else if port.CellsAt(byel, port.CellsAt(byel, 0)+1) != computed.SvCount(style) {
 		SyIndex(style, nodes, byel)
 	}
 	if port.CellsLen(buckets) == 0 {

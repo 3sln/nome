@@ -299,7 +299,15 @@ pub fn sy_classify(style: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     // its child -- the tree builder's adoption agency moves existing
     // nodes under a new element -- so a node's unclassified ancestors
     // are classified first, top down.
+    // AND AGAIN WHEN THE STYLE ARENA HAS GROWN (D1241): a ::before or
+    // ::after wrapper made after the first fill (D1235) has rows of its
+    // own, appended after the index was built, and an element past the
+    // index reads as row-less -- one class with every row-less span, so a
+    // wrapper after one took that span's style. Old rows keep their ids,
+    // so the classes already made are unchanged.
     if crate::port::cells_len(byel) == 0 {
+        sy_index(style, nodes, byel);
+    } else if crate::port::cells_at(byel, crate::port::cells_at(byel, 0) + 1) != sv_count(style) {
         sy_index(style, nodes, byel);
     }
     if crate::port::cells_len(buckets) == 0 {
