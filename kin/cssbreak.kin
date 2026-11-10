@@ -3,7 +3,7 @@
 (ns nome.cssbreak
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
-            [nome.usedtext :refer [ut-white-space ut-word ut-primary-lang
+            [nome.usedtext :refer [ut-sparse-count ut-white-space ut-word ut-primary-lang
                                    us-word-break us-overflow-wrap us-line-break]]
             [nome.kwtable :refer [kwt-word-break kwt-overflow-wrap kwt-line-break kwt-cjk]]
             [nome.dom :refer [node-at nf-parent]]
@@ -34,6 +34,9 @@
   (let [^I32 n (cells-len rows)]
     (if (< n 3) (return 0))
     (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+    (let [^I32 c133 (ut-sparse-count rows 133)]
+      (if (>= c133 0)
+        (if (> (+ c133 (+ (ut-sparse-count rows 134) (ut-sparse-count rows 135))) 0) (return 1) (return 0))))
     (let [^:mut ^I32 at (cells-at rows (- n 3)) ^I32 count (cells-at rows (- n 2))
           ^:mut ^I32 i 0]
       (while (< i count)

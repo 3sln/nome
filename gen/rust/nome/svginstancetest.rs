@@ -368,3 +368,27 @@ fn test_svg_same_source_instances_share_their_source_but_charge_its_size() {
     crate::port::assert_eq(crate::port::cells_len(colours), 1000, "every shared instance draws its rect");
     crate::port::assert_eq(st_draw(&(large)[..], 6400, 6400, refused), 0, "fifty more groups charged per instance do not fit");
 }
+#[test]
+fn test_svg_uses_of_alternating_external_sources_bind_each_to_its_own() {
+    // D1228: a reference naming the document the one before it named reuses that document's unpack;
+    // one naming another document unpacks that one, so A#p, B#q, A#p, A#p draw red, blue, red, red.
+    let pa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let catalog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let asset: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let names: &mut Vec<u8> = &mut Vec::<u8>::new();
+    sa_read(&crate::port::text_blob("<svg xmlns='http://www.w3.org/2000/svg'><rect id='p' width='10' height='10' fill='red'/></svg>")[..], pa);
+    sa_read(&crate::port::text_blob("<svg xmlns='http://www.w3.org/2000/svg'><rect id='q' width='10' height='10' fill='blue'/></svg>")[..], pb);
+    sr_step(pa, &crate::port::text_blob("")[..], &crate::port::text_blob("https://e.test/parts/a.svg")[..], -2, 0, rows, names, catalog);
+    sr_step(pb, &crate::port::text_blob("")[..], &crate::port::text_blob("https://e.test/parts/b.svg")[..], -2, 0, rows, names, catalog);
+    st_prepare(&crate::port::text_blob("<svg xmlns='http://www.w3.org/2000/svg'><use href='parts/a.svg#p'/><use href='parts/b.svg#q'/><use href='parts/a.svg#p'/><use href='parts/a.svg#p'/><use href='parts/b.svg#p'/></svg>")[..], 1, &crate::port::text_blob("https://e.test/invoice.svg")[..], catalog, asset);
+    crate::port::assert_eq(sg_paint(asset, 6400, 6400, tape), 1, "two external source graphs");
+    st_colours(tape, colours);
+    crate::port::assert_eq(crate::port::cells_len(colours), 4, "four uses find their target; b.svg has no #p");
+    crate::port::assert_that(crate::port::cells_at(colours, 0) != crate::port::cells_at(colours, 1), "a.svg's red and b.svg's blue differ");
+    crate::port::assert_eq(crate::port::cells_at(colours, 2), crate::port::cells_at(colours, 0), "back to a.svg after b.svg");
+    crate::port::assert_eq(crate::port::cells_at(colours, 3), crate::port::cells_at(colours, 0), "a.svg again, from the reused unpack");
+}

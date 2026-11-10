@@ -189,12 +189,82 @@ public final class Svgresolve {
         }
         return 0;
     }
+    public static int srBindTo(nome.Port.Cells targetAsset, nome.Port.Cells tn, nome.Port.Cells ta, nome.Port.Cells tt, nome.Port.Cells ts, nome.Port.Cells tv, nome.Port.Cells state, byte[] fragment, nome.Port.Cells nodes, int el, int source, int targetSource, int image, nome.Port.Cells variants) {
+        if (nome.Port.cellsLen(targetAsset) < 12) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(targetAsset, 6) < 0) {
+            if (image == 1) {
+                return 0;
+            }
+            return -1;
+        }
+        if (nome.Port.cellsLen(state) == 0) {
+            nome.Port.cellsPush(state, Svgasset.saUnpack(targetAsset, tn, ta, tt, ts, tv));
+        }
+        if (nome.Port.cellsAt(state, 0) < 0) {
+            return -1;
+        }
+        int target = Svgref.sfTarget(targetAsset, tn, ta, tt, fragment);
+        if ((targetSource == source) && (target >= 0)) {
+            if (srAncestor(nodes, target, el) == 1) {
+                target = -1;
+            }
+        }
+        if ((image == 0) && (target >= 0)) {
+            nome.Port.Cells vs = nome.Port.newCells();
+            nome.Port.Cells vv = nome.Port.newCells();
+            if (Svgref.sfVariant(variants, targetSource, target, vs, vv) == 0) {
+                Svgstyle.ssShadow(tn, ta, tt, target, vs, vv);
+                if ((nome.Port.cellsLen(variants) + 4 + nome.Port.cellsLen(vs) + nome.Port.cellsLen(vv)) > 4194304) {
+                    return -2;
+                }
+                nome.Port.cellsPush(variants, targetSource);
+                nome.Port.cellsPush(variants, target);
+                nome.Port.cellsPush(variants, nome.Port.cellsLen(vs));
+                nome.Port.cellsPush(variants, nome.Port.cellsLen(vv));
+                Svgasset.saCopy(vs, 0, nome.Port.cellsLen(vs), variants);
+                Svgasset.saCopy(vv, 0, nome.Port.cellsLen(vv), variants);
+            }
+        }
+        return target;
+    }
+    public static int srBytesSame(nome.Port.Bytes a, nome.Port.Bytes b) {
+        if (nome.Port.bytesLen(a) != nome.Port.bytesLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.bytesLen(a)) {
+            if (nome.Port.bytesAt(a, i) != nome.Port.bytesAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
     public static int srBind(nome.Port.Cells asset, int source, int mode, byte[] base, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants) {
         nome.Port.Cells nodes = nome.Port.newCells();
         nome.Port.Cells attrs = nome.Port.newCells();
         nome.Port.Cells text = nome.Port.newCells();
         nome.Port.Cells styles = nome.Port.newCells();
         nome.Port.Cells values = nome.Port.newCells();
+        nome.Port.Cells selfAsset = nome.Port.newCells();
+        nome.Port.Cells sn = nome.Port.newCells();
+        nome.Port.Cells sat = nome.Port.newCells();
+        nome.Port.Cells stx = nome.Port.newCells();
+        nome.Port.Cells sst = nome.Port.newCells();
+        nome.Port.Cells ssv = nome.Port.newCells();
+        nome.Port.Cells selfState = nome.Port.newCells();
+        nome.Port.Cells extAsset = nome.Port.newCells();
+        nome.Port.Cells xn = nome.Port.newCells();
+        nome.Port.Cells xat = nome.Port.newCells();
+        nome.Port.Cells xtx = nome.Port.newCells();
+        nome.Port.Cells xst = nome.Port.newCells();
+        nome.Port.Cells xsv = nome.Port.newCells();
+        nome.Port.Cells extState = nome.Port.newCells();
+        nome.Port.Bytes extUrl = nome.Port.newBytes();
+        int extProc = -2;
+        int extSource = -1;
         int el = 0;
         if (nome.Port.cellsAt(asset, 6) < 0) {
             return 1;
@@ -209,66 +279,56 @@ public final class Svgresolve {
                 nome.Port.Bytes url = nome.Port.newBytes();
                 nome.Port.Bytes own = nome.Port.newBytes();
                 int image = Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snImage());
-                nome.Port.Cells targetAsset = nome.Port.newCells();
                 int targetSource = source;
                 int target = -1;
+                int sameDoc = 0;
+                int ext = 0;
                 srHref(nodes, attrs, text, el, href);
                 if (nome.Port.bytesLen(href) > 0) {
                     Svgref.sfFragment(nome.Port.bytesBlob(href), fragment);
                     if (nome.Port.blobU8(nome.Port.bytesBlob(href), 0) == 35) {
-                        int sourceSize = Svgasset.saSourceSize(asset);
-                        Svgasset.saCopy(asset, 0, sourceSize, targetAsset);
+                        sameDoc = 1;
                     } else {
                         srFetch(base, base, own);
                         if (srFetch(base, nome.Port.bytesBlob(href), url) == 1) {
                             if (srUrlEqual(nome.Port.bytesBlob(url), nome.Port.bytesBlob(own)) == 1) {
-                                int sourceSize = Svgasset.saSourceSize(asset);
-                                Svgasset.saCopy(asset, 0, sourceSize, targetAsset);
+                                sameDoc = 1;
                             } else if ((mode == 1) || ((image == 1) && (srData(nome.Port.bytesBlob(url)) == 1))) {
                                 int processing = 1;
                                 if (image == 1) {
                                     processing = 0;
                                 }
-                                targetSource = Svgref.sfCatalogFindMode(catalog, nome.Port.bytesBlob(url), processing, targetAsset);
+                                if ((processing == extProc) && (srBytesSame(url, extUrl) == 1)) {
+                                    targetSource = extSource;
+                                } else {
+                                    int k = 0;
+                                    nome.Port.cellsDrop(extAsset, 0);
+                                    nome.Port.cellsDrop(extState, 0);
+                                    nome.Port.bytesDrop(extUrl, 0);
+                                    while (k < nome.Port.bytesLen(url)) {
+                                        nome.Port.bytesPush(extUrl, nome.Port.bytesAt(url, k));
+                                        k += 1;
+                                    }
+                                    extProc = processing;
+                                    extSource = Svgref.sfCatalogFindMode(catalog, nome.Port.bytesBlob(url), processing, extAsset);
+                                    targetSource = extSource;
+                                }
+                                ext = 1;
                             }
                         }
                     }
-                    if (nome.Port.cellsLen(targetAsset) >= 12) {
-                        if (nome.Port.cellsAt(targetAsset, 6) < 0) {
-                            if (image == 1) {
-                                target = 0;
-                            }
-                        } else {
-                            nome.Port.Cells tn = nome.Port.newCells();
-                            nome.Port.Cells ta = nome.Port.newCells();
-                            nome.Port.Cells tt = nome.Port.newCells();
-                            nome.Port.Cells ts = nome.Port.newCells();
-                            nome.Port.Cells tv = nome.Port.newCells();
-                            if (Svgasset.saUnpack(targetAsset, tn, ta, tt, ts, tv) >= 0) {
-                                target = Svgref.sfTarget(targetAsset, tn, ta, tt, nome.Port.bytesBlob(fragment));
-                                if ((targetSource == source) && (target >= 0)) {
-                                    if (srAncestor(nodes, target, el) == 1) {
-                                        target = -1;
-                                    }
-                                }
-                                if ((image == 0) && (target >= 0)) {
-                                    nome.Port.Cells vs = nome.Port.newCells();
-                                    nome.Port.Cells vv = nome.Port.newCells();
-                                    if (Svgref.sfVariant(variants, targetSource, target, vs, vv) == 0) {
-                                        Svgstyle.ssShadow(tn, ta, tt, target, vs, vv);
-                                        if ((nome.Port.cellsLen(variants) + 4 + nome.Port.cellsLen(vs) + nome.Port.cellsLen(vv)) > 4194304) {
-                                            return 0;
-                                        }
-                                        nome.Port.cellsPush(variants, targetSource);
-                                        nome.Port.cellsPush(variants, target);
-                                        nome.Port.cellsPush(variants, nome.Port.cellsLen(vs));
-                                        nome.Port.cellsPush(variants, nome.Port.cellsLen(vv));
-                                        Svgasset.saCopy(vs, 0, nome.Port.cellsLen(vs), variants);
-                                        Svgasset.saCopy(vv, 0, nome.Port.cellsLen(vv), variants);
-                                    }
-                                }
-                            }
+                    if (sameDoc == 1) {
+                        if (nome.Port.cellsLen(selfAsset) == 0) {
+                            int sourceSize = Svgasset.saSourceSize(asset);
+                            Svgasset.saCopy(asset, 0, sourceSize, selfAsset);
                         }
+                        target = srBindTo(selfAsset, sn, sat, stx, sst, ssv, selfState, nome.Port.bytesBlob(fragment), nodes, el, source, targetSource, image, variants);
+                    }
+                    if (ext == 1) {
+                        target = srBindTo(extAsset, xn, xat, xtx, xst, xsv, extState, nome.Port.bytesBlob(fragment), nodes, el, source, targetSource, image, variants);
+                    }
+                    if (target == -2) {
+                        return 0;
                     }
                 }
                 if (nome.Port.cellsLen(edges) > 262140) {

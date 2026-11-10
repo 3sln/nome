@@ -419,6 +419,16 @@ pub fn ff_style_active(rows: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_at(rows, n - 1) != -1156001 {
         return 0;
     }
+    if ut_sparse_count(rows, 136) >= 0 {
+        let mut s: i32 = 136;
+        while s < us_transform() {
+            if ut_sparse_count(rows, s) > 0 {
+                return 1;
+            }
+            s += 1;
+        }
+        return 0;
+    }
     let mut at: i32 = crate::port::cells_at(rows, n - 3);
     let count: i32 = crate::port::cells_at(rows, n - 2);
     let mut i: i32 = 0;

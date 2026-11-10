@@ -364,4 +364,28 @@ public static class Svginstancetest {
         nome.Port.AssertEq(nome.Port.CellsLen(colours), 1000, "every shared instance draws its rect");
         nome.Port.AssertEq(StDraw(nome.Port.BytesBlob(large), 6400, 6400, refused), 0, "fifty more groups charged per instance do not fit");
     }
+    [Xunit.Fact]
+    public static void TestSvgUsesOfAlternatingExternalSourcesBindEachToItsOwn() {
+        // D1228: a reference naming the document the one before it named reuses that document's unpack;
+        // one naming another document unpacks that one, so A#p, B#q, A#p, A#p draw red, blue, red, red.
+        nome.Port.Cells pa = nome.Port.NewCells();
+        nome.Port.Cells pb = nome.Port.NewCells();
+        nome.Port.Cells catalog = nome.Port.NewCells();
+        nome.Port.Cells asset = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Bytes names = nome.Port.NewBytes();
+        Svgasset.SaRead(nome.Port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><rect id='p' width='10' height='10' fill='red'/></svg>"), pa);
+        Svgasset.SaRead(nome.Port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><rect id='q' width='10' height='10' fill='blue'/></svg>"), pb);
+        Svgresolve.SrStep(pa, nome.Port.TextBlob(""), nome.Port.TextBlob("https://e.test/parts/a.svg"), -2, 0, rows, names, catalog);
+        Svgresolve.SrStep(pb, nome.Port.TextBlob(""), nome.Port.TextBlob("https://e.test/parts/b.svg"), -2, 0, rows, names, catalog);
+        StPrepare(nome.Port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><use href='parts/a.svg#p'/><use href='parts/b.svg#q'/><use href='parts/a.svg#p'/><use href='parts/a.svg#p'/><use href='parts/b.svg#p'/></svg>"), 1, nome.Port.TextBlob("https://e.test/invoice.svg"), catalog, asset);
+        nome.Port.AssertEq(Svgpaint.SgPaint(asset, 6400, 6400, tape), 1, "two external source graphs");
+        StColours(tape, colours);
+        nome.Port.AssertEq(nome.Port.CellsLen(colours), 4, "four uses find their target; b.svg has no #p");
+        nome.Port.AssertThat(nome.Port.CellsAt(colours, 0) != nome.Port.CellsAt(colours, 1), "a.svg's red and b.svg's blue differ");
+        nome.Port.AssertEq(nome.Port.CellsAt(colours, 2), nome.Port.CellsAt(colours, 0), "back to a.svg after b.svg");
+        nome.Port.AssertEq(nome.Port.CellsAt(colours, 3), nome.Port.CellsAt(colours, 0), "a.svg again, from the reused unpack");
+    }
 }

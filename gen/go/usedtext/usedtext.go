@@ -1369,6 +1369,58 @@ func UtSlotRow(slot int32) int32 {
 	return props.PropCaptionSide()
 }
 
+func UtSparseBase() int32 {
+	return 128
+}
+
+func UtSparseWidth() int32 {
+	return 48
+}
+
+func UtSparseEnd(rows *port.Cells) int32 {
+	var n int32 = port.CellsLen(rows)
+	if n < 3 {
+		return -1
+	}
+	if port.CellsAt(rows, n-1) != -1156001 {
+		return -1
+	}
+	return port.CellsAt(rows, n-3) + (port.CellsAt(rows, n-2) * 5)
+}
+
+func UtSparsePushPresence(rows *port.Cells, start int32, count int32) int32 {
+	var at int32 = port.CellsLen(rows)
+	var i int32 = 0
+	for i < UtSparseWidth() {
+		port.CellsPush(rows, 0)
+		i += 1
+	}
+	i = 0
+	for i < count {
+		var k int32 = port.CellsAt(rows, (start+(i*5))+1) - UtSparseBase()
+		if (k >= 0) && (k < UtSparseWidth()) {
+			port.CellsSet(rows, at+k, port.CellsAt(rows, at+k)+1)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func UtSparseCount(rows *port.Cells, slot int32) int32 {
+	var end int32 = UtSparseEnd(rows)
+	var k int32 = slot - UtSparseBase()
+	if end < 0 {
+		return 0
+	}
+	if ((port.CellsLen(rows) - 3) - end) != UtSparseWidth() {
+		return -1
+	}
+	if (k < 0) || (k >= UtSparseWidth()) {
+		return -1
+	}
+	return port.CellsAt(rows, end+k)
+}
+
 func UtDenseLen(rows *port.Cells) int32 {
 	var n int32 = port.CellsLen(rows)
 	if n >= 3 {
@@ -2209,8 +2261,11 @@ func UtAnyClip(t []byte, rows *port.Cells) int32 {
 	if port.CellsAt(rows, n-1) != -1156001 {
 		return 0
 	}
+	if UtSparseCount(rows, UsClipPath()) == 0 {
+		return 0
+	}
 	var at int32 = port.CellsAt(rows, n-3)
-	for at < (n - 3) {
+	for at < UtSparseEnd(rows) {
 		if port.CellsAt(rows, at+1) == UsClipPath() {
 			if UtClipActive(t, rows, port.CellsAt(rows, at)) == 1 {
 				return 1
@@ -2253,8 +2308,11 @@ func UtAnyMask(t []byte, rows *port.Cells) int32 {
 	if port.CellsAt(rows, n-1) != -1156001 {
 		return 0
 	}
+	if UtSparseCount(rows, UsMaskImage()) == 0 {
+		return 0
+	}
 	var at int32 = port.CellsAt(rows, n-3)
-	for at < (n - 3) {
+	for at < UtSparseEnd(rows) {
 		if port.CellsAt(rows, at+1) == UsMaskImage() {
 			if UtMaskActive(t, rows, port.CellsAt(rows, at)) == 1 {
 				return 1
@@ -2296,8 +2354,11 @@ func UtAnyBlend(t []byte, rows *port.Cells) int32 {
 	if port.CellsAt(rows, n-1) != -1156001 {
 		return 0
 	}
+	if (UtSparseCount(rows, UsMixBlendMode()) == 0) && (UtSparseCount(rows, UsIsolation()) == 0) {
+		return 0
+	}
 	var at int32 = port.CellsAt(rows, n-3)
-	var end int32 = n - 3
+	var end int32 = UtSparseEnd(rows)
 	for at < end {
 		var slot int32 = port.CellsAt(rows, at+1)
 		var el int32 = port.CellsAt(rows, at)

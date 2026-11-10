@@ -773,6 +773,7 @@ public static class Substitute {
                 node += 1;
             }
             if (count > 0) {
+                Usedtext.UtSparsePushPresence(rows, start, count);
                 nome.Port.CellsPush(rows, start);
                 nome.Port.CellsPush(rows, count);
                 nome.Port.CellsPush(rows, -1156001);

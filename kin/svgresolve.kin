@@ -84,8 +84,49 @@
 (defn ^I32 sr-ancestor [^Cells nodes ^I32 target ^I32 el]
   (let [^:mut ^I32 at el] (while (>= at 0)
     (do (if (== at target) (return 1)) (set at (node-at nodes at (nf-parent)))))) (return 0))
+;; ONE UNPACK PER TARGET DOCUMENT (D1228). A `<use>` or `<image>` naming its
+;; own document, or the document the one before it named, binds against the
+;; copy and unpack that one already made: before, every reference copied and
+;; unpacked its whole target again, so an SVG of n elements and u uses cost
+;; u x n (a sprite sheet, or a pattern drawn as tiles). `state` is empty until
+;; `target-asset` is unpacked into `tn`..`tv`, then holds what that answered;
+;; `ss-shadow` and `sf-target` only read the unpacked arrays.
+(defn ^I32 sr-bind-to [^Cells target-asset ^:mut ^Cells tn ^:mut ^Cells ta ^:mut ^Cells tt
+                       ^:mut ^Cells ts ^:mut ^Cells tv ^:mut ^Cells state ^Blob fragment
+                       ^Cells nodes ^I32 el ^I32 source ^I32 target-source ^I32 image
+                       ^:mut ^Cells variants]
+  ;; The target, -1 for none, or -2 when the variants outgrow their bound.
+  (if (< (cells-len target-asset) 12) (return -1))
+  (if (< (cells-at target-asset 6) 0)
+    (do (if (== image 1) (return 0))
+        (return -1)))
+  (if (== (cells-len state) 0) (cells-push state (sa-unpack target-asset tn ta tt ts tv)))
+  (if (< (cells-at state 0) 0) (return -1))
+  (let [^:mut ^I32 target (sf-target target-asset tn ta tt fragment)]
+    (if (and (== target-source source) (>= target 0)) (if (== (sr-ancestor nodes target el) 1) (set target -1)))
+    (if (and (== image 0) (>= target 0))
+      (let [^Cells vs (new-cells) ^Cells vv (new-cells)]
+        (if (== (sf-variant variants target-source target vs vv) 0)
+          (do (ss-shadow tn ta tt target vs vv)
+              (if (> (+ (cells-len variants) 4 (cells-len vs) (cells-len vv)) 4194304) (return -2))
+              (cells-push variants target-source) (cells-push variants target)
+              (cells-push variants (cells-len vs)) (cells-push variants (cells-len vv))
+              (sa-copy vs 0 (cells-len vs) variants) (sa-copy vv 0 (cells-len vv) variants)))))
+    (return target)))
+(defn ^I32 sr-bytes-same [^Bytes a ^Bytes b]
+  (if (!= (bytes-len a) (bytes-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len a))
+      (do (if (!= (bytes-at a i) (bytes-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
 (defn ^I32 sr-bind [^Cells asset ^I32 source ^I32 mode ^Blob base ^Cells catalog ^:mut ^Cells edges ^:mut ^Cells variants]
   (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells)
+        ^Cells self-asset (new-cells) ^Cells sn (new-cells) ^Cells sat (new-cells) ^Cells stx (new-cells)
+        ^Cells sst (new-cells) ^Cells ssv (new-cells) ^Cells self-state (new-cells)
+        ^Cells ext-asset (new-cells) ^Cells xn (new-cells) ^Cells xat (new-cells) ^Cells xtx (new-cells)
+        ^Cells xst (new-cells) ^Cells xsv (new-cells) ^Cells ext-state (new-cells)
+        ^Bytes ext-url (new-bytes) ^:mut ^I32 ext-proc -2 ^:mut ^I32 ext-source -1
         ^:mut ^I32 el 0]
     (if (< (cells-at asset 6) 0) (return 1))
     (if (< (sa-unpack asset nodes attrs text styles values) 0) (return 0))
@@ -95,34 +136,38 @@
                        (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-image)) 1)))
             (let [^Bytes href (new-bytes) ^Bytes fragment (new-bytes) ^Bytes url (new-bytes) ^Bytes own (new-bytes)
                   ^I32 image (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-image))
-                  ^Cells target-asset (new-cells) ^:mut ^I32 target-source source ^:mut ^I32 target -1]
+                  ^:mut ^I32 target-source source ^:mut ^I32 target -1
+                  ^:mut ^I32 same-doc 0 ^:mut ^I32 ext 0]
               (sr-href nodes attrs text el href)
               (if (> (bytes-len href) 0)
                 (do (sf-fragment (bytes-blob href) fragment)
                     (if (== (blob-u8 (bytes-blob href) 0) 35)
-                      (let [^I32 source-size (sa-source-size asset)] (sa-copy asset 0 source-size target-asset))
+                      (set same-doc 1)
                       (do (sr-fetch base base own)
                           (if (== (sr-fetch base (bytes-blob href) url) 1)
                             (if (== (sr-url-equal (bytes-blob url) (bytes-blob own)) 1)
-                              (let [^I32 source-size (sa-source-size asset)] (sa-copy asset 0 source-size target-asset))
+                              (set same-doc 1)
                               (if (or (== mode 1) (and (== image 1) (== (sr-data (bytes-blob url)) 1)))
                                 (let [^:mut ^I32 processing 1] (if (== image 1) (set processing 0))
-                                  (set target-source (sf-catalog-find-mode catalog (bytes-blob url) processing target-asset))))))))
-                    (if (>= (cells-len target-asset) 12)
-                      (if (< (cells-at target-asset 6) 0)
-                        (if (== image 1) (set target 0))
-                      (let [^Cells tn (new-cells) ^Cells ta (new-cells) ^Cells tt (new-cells) ^Cells ts (new-cells) ^Cells tv (new-cells)]
-                        (if (>= (sa-unpack target-asset tn ta tt ts tv) 0)
-                          (do (set target (sf-target target-asset tn ta tt (bytes-blob fragment)))
-                              (if (and (== target-source source) (>= target 0)) (if (== (sr-ancestor nodes target el) 1) (set target -1)))
-                              (if (and (== image 0) (>= target 0))
-                                (let [^Cells vs (new-cells) ^Cells vv (new-cells)]
-                                  (if (== (sf-variant variants target-source target vs vv) 0)
-                                    (do (ss-shadow tn ta tt target vs vv)
-                                        (if (> (+ (cells-len variants) 4 (cells-len vs) (cells-len vv)) 4194304) (return 0))
-                                        (cells-push variants target-source) (cells-push variants target)
-                                        (cells-push variants (cells-len vs)) (cells-push variants (cells-len vv))
-                                        (sa-copy vs 0 (cells-len vs) variants) (sa-copy vv 0 (cells-len vv) variants))))))))))))
+                                  (if (and (== processing ext-proc) (== (sr-bytes-same url ext-url) 1))
+                                    (set target-source ext-source)
+                                    (let [^:mut ^I32 k 0]
+                                      (cells-drop ext-asset 0) (cells-drop ext-state 0) (bytes-drop ext-url 0)
+                                      (while (< k (bytes-len url))
+                                        (do (bytes-push ext-url (bytes-at url k)) (set k (+ k 1))))
+                                      (set ext-proc processing)
+                                      (set ext-source (sf-catalog-find-mode catalog (bytes-blob url) processing ext-asset))
+                                      (set target-source ext-source)))
+                                  (set ext 1)))))))
+                    (if (== same-doc 1)
+                      (do (if (== (cells-len self-asset) 0)
+                            (let [^I32 source-size (sa-source-size asset)] (sa-copy asset 0 source-size self-asset)))
+                          (set target (sr-bind-to self-asset sn sat stx sst ssv self-state (bytes-blob fragment)
+                                                  nodes el source target-source image variants))))
+                    (if (== ext 1)
+                      (set target (sr-bind-to ext-asset xn xat xtx xst xsv ext-state (bytes-blob fragment)
+                                              nodes el source target-source image variants)))
+                    (if (== target -2) (return 0))))
               (if (> (cells-len edges) 262140) (return 0))
               (cells-push edges source) (cells-push edges el) (cells-push edges target-source) (cells-push edges target)))
           (set el (+ el 1))))) (return 1))

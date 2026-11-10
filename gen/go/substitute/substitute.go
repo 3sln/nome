@@ -812,6 +812,7 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 			node += 1
 		}
 		if count > 0 {
+			usedtext.UtSparsePushPresence(rows, start, count)
 			port.CellsPush(rows, start)
 			port.CellsPush(rows, count)
 			port.CellsPush(rows, -1156001)

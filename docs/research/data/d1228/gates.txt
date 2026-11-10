@@ -1,0 +1,40 @@
+D1228 gates, local (GitHub Actions refuses jobs: billing), one at a time, cap 900, on the tree committed
+engine rc=0 FAIL=0 164s
+unit rc=0 FAIL=0 130s
+limits rc=0 FAIL=0 121s
+identity rc=0 FAIL=0 90s
+driver rc=0 FAIL=0 139s
+check rc=0 FAIL=0 47s
+harnesses rc=0 FAIL=0 100s
+svginput rc=0 FAIL=0 174s
+svgprofile rc=0 FAIL=0 37s
+svgmask rc=0 FAIL=0 47s
+inlinebox rc=0 FAIL=0 7s
+filter rc=0 FAIL=0 2s
+wpt rc=0 FAIL=0 57s
+reftest rc=0 FAIL=0 61s
+acceptance-check rc=0 FAIL=0 139s
+acceptance --verify rc=0 FAIL=0 70s
+fonts rc=0 FAIL=0 689s
+fuzz-replay rc=0 FAIL=0 603s
+shadow rc=0 FAIL=0 2s
+transform rc=0 FAIL=0 2s
+clip rc=0 FAIL=0 2s
+mask rc=0 FAIL=0 2s
+blend rc=0 FAIL=0 3s
+surface rc=0 FAIL=0 12s
+softmask rc=0 FAIL=0 3s
+footnote rc=0 FAIL=0 2s
+driverua rc=0 FAIL=0 3s
+driverboxtree rc=0 FAIL=0 159s
+embedders rc=0 FAIL=0 262s
+computed rc=0 FAIL=0 8s
+values rc=0 FAIL=0 2s
+ua rc=0 FAIL=0 10s
+linebox rc=0 FAIL=0 2s
+lines rc=0 FAIL=0 7s
+exclusion rc=0 FAIL=0 9s
+floats rc=0 FAIL=0 2s
+driverdocs cascade rc=0 FAIL=0 9s
+driverdocs computed rc=0 FAIL=0 4s
+cssbreak-proof, transforms-proof, fontfeatures-proof, overflow-proof (--drivers this tree's build) rc=0 FAIL=0 PASS

@@ -2,6 +2,7 @@
 // source: nome.inlinerecttest
 
 use crate::nome::boxtree::*;
+use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::fragment::*;
 use crate::nome::inlinerect::*;
@@ -137,4 +138,74 @@ fn test_inline_font_baseline_follows_text_aliases_and_nested_ancestor_rows() {
     crate::port::cells_set(owner, 0, 3);
     crate::port::assert_eq(pa_box_baseline_of(out, owner, metrics, 0, 0, 3, lbs), 11, "nested child has its own additional two-unit raise");
     crate::port::assert_eq(ir_baseline(boxes, nodes, up, out, owner, metrics, 0, 0, 1, lbs), 13, "background retains the ancestor's baseline rather than the child's");
+}
+pub(crate) fn cand_box(mut boxes: &mut crate::port::Cells, mut up: &mut crate::port::Cells, outer: i32, inner: i32, parent: i32) -> i32 {
+    let b: i32 = crate::port::cells_len(boxes) / box_stride();
+    let mut f: i32 = 0;
+    while f < box_stride() {
+        if f == bf_el() {
+            crate::port::cells_push(boxes, b);
+        } else if f == bf_outer() {
+            crate::port::cells_push(boxes, outer);
+        } else if f == bf_inner() {
+            crate::port::cells_push(boxes, inner);
+        } else {
+            crate::port::cells_push(boxes, 0);
+        }
+        f += 1;
+    }
+    crate::port::cells_push(up, parent);
+    return 0;
+}
+pub(crate) fn cand_run(mut owner: &mut crate::port::Cells, who: i32, n: i32) -> i32 {
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(owner, who);
+        i += 1;
+    }
+    return 0;
+}
+#[test]
+fn test_inline_candidates_are_found_once_per_owner_run() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    new_node(nodes, nk_element(), 0, 0);
+    new_node(nodes, nk_element(), 0, 0);
+    new_node(nodes, nk_element(), 0, 0);
+    new_node(nodes, nk_text(), 0, 1);
+    new_node(nodes, nk_element(), 0, 0);
+    new_node(nodes, nk_text(), 0, 1);
+    new_node(nodes, nk_element(), 0, 0);
+    new_node(nodes, nk_text(), 0, 1);
+    cand_box(boxes, up, ot_block(), it_flow_root(), -1);
+    cand_box(boxes, up, ot_inline(), it_flow(), 0);
+    cand_box(boxes, up, ot_inline(), it_flow(), 1);
+    cand_box(boxes, up, ot_inline(), it_flow(), 2);
+    cand_box(boxes, up, ot_inline(), it_flow(), 0);
+    cand_box(boxes, up, ot_inline(), it_flow(), 4);
+    cand_box(boxes, up, ot_inline(), it_flow_root(), 0);
+    cand_box(boxes, up, ot_inline(), it_flow(), 1);
+    cand_run(owner, 7, 3);
+    cand_run(owner, 3, 2);
+    cand_run(owner, 7, 1);
+    cand_run(owner, 5, 4);
+    cand_run(owner, 6, 1);
+    cand_run(owner, 0, 1);
+    cand_run(owner, 7, 1);
+    crate::port::assert_eq(ir_candidates(boxes, nodes, up, owner, 0, cand, lo, hi), 7, "seven owner runs over thirteen characters: one chain each");
+    crate::port::assert_eq(crate::port::cells_len(cand), 3, "A, B and C once each; the inline-block and the paragraph are not candidates");
+    crate::port::assert_eq(crate::port::cells_at(cand, 0), 1, "A first, at its first character");
+    crate::port::assert_eq(crate::port::cells_at(cand, 1), 2, "B, nested in A, second");
+    crate::port::assert_eq(crate::port::cells_at(cand, 2), 4, "C third");
+    crate::port::assert_eq(crate::port::cells_at(lo, 0), 0, "A starts at character 0");
+    crate::port::assert_eq(crate::port::cells_at(hi, 0), 12, "A's last character is 12, past the paragraph's own: found again, not added again");
+    crate::port::assert_eq(crate::port::cells_at(lo, 1), 3, "B starts at 3");
+    crate::port::assert_eq(crate::port::cells_at(hi, 1), 4, "B ends at 4");
+    crate::port::assert_eq(crate::port::cells_at(lo, 2), 6, "C starts at 6");
+    crate::port::assert_eq(crate::port::cells_at(hi, 2), 9, "C ends at 9");
 }

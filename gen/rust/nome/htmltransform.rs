@@ -58,8 +58,11 @@ pub fn ht_any(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_at(rows, n - 1) != -1156001 {
         return 0;
     }
+    if ut_sparse_count(rows, us_transform()) == 0 {
+        return 0;
+    }
     let mut p: i32 = crate::port::cells_at(rows, n - 3);
-    let end: i32 = n - 3;
+    let end: i32 = ut_sparse_end(rows);
     while p < end {
         if crate::port::cells_at(rows, p + 1) == us_transform() {
             let from: i32 = crate::port::cells_at(rows, p + 2);

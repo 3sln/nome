@@ -250,10 +250,18 @@ public final class Shadowvalue {
     }
     public static int svTextEnabled(nome.Port.Cells rows) {
         int n = nome.Port.cellsLen(rows);
+        int known = Usedtext.utSparseCount(rows, Usedtext.usTextShadow());
+        if (known >= 0) {
+            if (known > 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
         if (n >= 3) {
             if (nome.Port.cellsAt(rows, n - 1) == -1156001) {
                 int at = nome.Port.cellsAt(rows, n - 3);
-                while (at < (n - 3)) {
+                while (at < Usedtext.utSparseEnd(rows)) {
                     if (nome.Port.cellsAt(rows, at + 1) == Usedtext.usTextShadow()) {
                         return 1;
                     }
@@ -343,10 +351,18 @@ public final class Shadowvalue {
     }
     public static int svEnabled(nome.Port.Cells rows) {
         int n = nome.Port.cellsLen(rows);
+        int known = Usedtext.utSparseCount(rows, Usedtext.usBoxShadow());
+        if (known >= 0) {
+            if ((known + (Usedtext.utSparseCount(rows, Usedtext.usTextShadow()) + Usedtext.utSparseCount(rows, Usedtext.usOutlineStyle()))) > 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
         if (n >= 3) {
             if (nome.Port.cellsAt(rows, n - 1) == -1156001) {
                 int at = nome.Port.cellsAt(rows, n - 3);
-                while (at < (n - 3)) {
+                while (at < Usedtext.utSparseEnd(rows)) {
                     if ((nome.Port.cellsAt(rows, at + 1) == Usedtext.usOutlineStyle()) || ((nome.Port.cellsAt(rows, at + 1) == Usedtext.usBoxShadow()) || (nome.Port.cellsAt(rows, at + 1) == Usedtext.usTextShadow()))) {
                         return 1;
                     }

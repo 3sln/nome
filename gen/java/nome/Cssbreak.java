@@ -37,6 +37,14 @@ public final class Cssbreak {
         if (nome.Port.cellsAt(rows, n - 1) != -1156001) {
             return 0;
         }
+        int c133 = Usedtext.utSparseCount(rows, 133);
+        if (c133 >= 0) {
+            if ((c133 + (Usedtext.utSparseCount(rows, 134) + Usedtext.utSparseCount(rows, 135))) > 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
         int at = nome.Port.cellsAt(rows, n - 3);
         int count = nome.Port.cellsAt(rows, n - 2);
         int i = 0;

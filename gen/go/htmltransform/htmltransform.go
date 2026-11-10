@@ -66,8 +66,11 @@ func HtAny(t []byte, rows *port.Cells) int32 {
 	if port.CellsAt(rows, n-1) != -1156001 {
 		return 0
 	}
+	if usedtext.UtSparseCount(rows, usedtext.UsTransform()) == 0 {
+		return 0
+	}
 	var p int32 = port.CellsAt(rows, n-3)
-	var end int32 = n - 3
+	var end int32 = usedtext.UtSparseEnd(rows)
 	for p < end {
 		if port.CellsAt(rows, p+1) == usedtext.UsTransform() {
 			var from int32 = port.CellsAt(rows, p+2)

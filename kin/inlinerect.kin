@@ -13,7 +13,9 @@
             [nome.geom :refer [gm-x gm-y gm-width gm-height]]
             [nome.para :refer [pa-atomic-box pa-line-boxes pa-chain-len pa-visual-glyphs pa-inline-pieces-v
                                pa-line-offset pa-line-stretch pa-line-top-of
-                               pa-metric-at]]
+                               pa-line-box-height pa-metric-at]]
+            [nome.lu :refer [lu-add]]
+            [nome.shape :refer [sh-cluster-at]]
             [nome.linebox :refer [lb-baseline-from-top lb-row-baseline-from-top]]
             [nome.lines :refer [ln-line-count ln-line-start ln-line-end]]
             [nome.blocklayout :refer [bm-at bm-edges-block-start bm-edges-block-end bm-edges-inline-start bm-edges-inline-end]]
@@ -57,6 +59,65 @@
 
 ;; [inline box, paragraph, logical line, x, y, width, height]. One row per
 ;; contiguous visual piece; adjacent descendants share a piece automatically.
+;;
+;; LINEAR IN THE PARAGRAPH (D1228). What a line answers whichever box asks --
+;; its visual glyphs, its left edge, its stretch, its top -- is made once per
+;; line, and a box visits only the lines its own characters can reach. Before,
+;; every inline box re-made every line and each line's top re-summed every line
+;; above it (`pa-line-top-of`), so a paragraph of k boxes and n lines cost
+;; k x n x n line-box walks: filter-effects-1's index spent 117 of its 143
+;; CPU seconds here. Each box's characters are found once, by owner runs.
+(defn ^I32 ir-chain-has [^Cells chain ^I32 box]
+  ;; Where `box` sits in `chain` (an owner run's inline ancestors),
+  ;; or -1.
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len chain))
+      (do (if (== (cells-at chain i) box) (return i))
+          (set i (+ i 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 ir-candidates [^Cells boxes ^Cells nodes ^Cells up ^Cells owner ^I32 paragraph
+                                ^:mut ^Cells candidates ^:mut ^Cells clo ^:mut ^Cells chi]
+  ;; THE INLINE ANCESTORS OF EACH OWNER RUN, in first-seen order, with
+  ;; the first and last character each covers (`clo`, `chi`). A run's chain
+  ;; is made once; an ancestor the run before also had is found in its
+  ;; chain, any other in the list so far. Answers how many chains it made,
+  ;; one per run of characters with one owner.
+  (cells-drop candidates 0) (cells-drop clo 0) (cells-drop chi 0)
+  (let [^Cells chain (new-cells) ^Cells cidx (new-cells) ^Cells pchain (new-cells) ^Cells pidx (new-cells)
+        ^:mut ^I32 oi 0 ^:mut ^I32 runs 0 ^I32 nown (cells-len owner)]
+      (while (< oi nown)
+        (let [^I32 who (cells-at owner oi) ^:mut ^I32 e (+ oi 1)]
+          (while (and (< e nown) (== (cells-at owner e) who)) (set e (+ e 1)))
+          (cells-drop chain 0) (cells-drop cidx 0)
+          (let [^:mut ^I32 ancestor who]
+            (while (and (>= ancestor 0) (!= ancestor paragraph))
+              (let [^I32 ae (bx-at boxes ancestor (bf-el))]
+                (if (and (>= ae 0) (== (node-at nodes ae (nf-kind)) (nk-element)))
+                  (if (and (== (bx-at boxes ancestor (bf-outer)) (ot-inline)) (== (pa-atomic-box boxes ancestor) 0))
+                    (let [^I32 inprev (ir-chain-has pchain ancestor) ^:mut ^I32 idx -1]
+                      (if (>= inprev 0)
+                        (set idx (cells-at pidx inprev))
+                        (let [^:mut ^I32 scan 0]
+                          (while (and (< scan (cells-len candidates)) (< idx 0))
+                            (do (if (== (cells-at candidates scan) ancestor) (set idx scan))
+                                (set scan (+ scan 1))))))
+                      (if (< idx 0)
+                        (do (set idx (cells-len candidates))
+                            (cells-push candidates ancestor)
+                            (cells-push clo oi) (cells-push chi oi)))
+                      (cells-set chi idx (- e 1))
+                      (cells-push chain ancestor) (cells-push cidx idx))))
+                (set ancestor (cells-at up ancestor)))))
+          (cells-drop pchain 0) (cells-drop pidx 0)
+          (let [^:mut ^I32 q 0]
+            (while (< q (cells-len chain))
+              (do (cells-push pchain (cells-at chain q)) (cells-push pidx (cells-at cidx q))
+                  (set q (+ q 1)))))
+          (set runs (+ runs 1))
+          (set oi e)))
+    (return runs)))
+
 (defn ^:pub ^I32 ir-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells model ^Cells up
                              ^Cells cps ^Cells owner ^Cells buf ^Cells out
                              ^Cells levels ^Cells metrics ^:mut ^Cells lbs
@@ -65,65 +126,92 @@
                              ^I32 x0 ^I32 y0 ^:mut ^Cells rects]
   (let [^:mut ^I32 b 0 ^Cells mapped (new-cells) ^Cells vis (new-cells)
         ^Cells glevels (new-cells) ^Cells pieces (new-cells)]
-    (let [^Cells candidates (new-cells) ^:mut ^I32 ci 0 ^:mut ^I32 oi 0]
-      (while (< oi (cells-len owner))
-        (let [^:mut ^I32 ancestor (cells-at owner oi)]
-          (while (and (>= ancestor 0) (!= ancestor paragraph))
-            (let [^I32 ae (bx-at boxes ancestor (bf-el)) ^:mut ^I32 seen 0 ^:mut ^I32 scan 0]
-              (if (and (>= ae 0) (== (node-at nodes ae (nf-kind)) (nk-element)))
-                (if (and (== (bx-at boxes ancestor (bf-outer)) (ot-inline)) (== (pa-atomic-box boxes ancestor) 0))
-                  (do (while (< scan (cells-len candidates))
-                        (do (if (== (cells-at candidates scan) ancestor) (set seen 1))
-                            (set scan (+ scan 1))))
-                      (if (== seen 0) (cells-push candidates ancestor)))))
-              (set ancestor (cells-at up ancestor)))))
-          (set oi (+ oi 1))))
-      (while (< ci (cells-len candidates))
-        (do (set b (cells-at candidates ci))
-      (do (let [^I32 el (bx-at boxes b (bf-el))]
-            (if (and (>= el 0) (== (bx-at boxes b (bf-outer)) (ot-inline)))
-              (if (and (== (node-at nodes el (nf-kind)) (nk-element))
-                       (== (pa-atomic-box boxes b) 0))
-                (let [^:mut ^I32 j 0 ^:mut ^I32 line 0
-                      ^I32 asc (pa-metric-at metrics b 0)
-                      ^I32 desc (pa-metric-at metrics b 1)
-                      ^I32 before (bm-at model b (bm-edges-block-start))
-                      ^I32 after (bm-at model b (bm-edges-block-end))]
-                  ;; Each paragraph can contain only part of a split inline.
-                  (while (< j (cells-len owner))
-                    (do (let [^I32 ob (cells-at owner j) ^I32 cp (cells-at cps j)]
-                          (if (and (== ob b) (or (== cp 8291) (== cp 8292)))
-                            (cells-push mapped -1)
-                            (if (== (ir-under up ob b) 1)
-                              (cells-push mapped b) (cells-push mapped -1))))
-                        (set j (+ j 1))))
-                  (while (< line (ln-line-count out))
-                    (do (pa-visual-glyphs buf cps out line levels glevels vis)
-                        (let [^I32 avail (cells-at bavail line)
-                              ^I32 lx (+ (+ x0 (cells-at bstart line))
-                                         (pa-line-offset cps buf out line align rtl avail indent))
-                              ^I32 stretch (pa-line-stretch cps buf out line align avail indent)
-                              ^I32 count (pa-inline-pieces-v cps buf out mapped b line lx stretch vis pieces)
-                              ^I32 top (pa-line-top-of out owner metrics paragraph lbs line)
-                              ^I32 base (ir-baseline boxes nodes up out owner metrics paragraph line b lbs)
-                              ^I32 y (- (- (+ (+ (+ y0 top) base) (cells-at cum line)) asc) before)
-                              ^I32 h (+ (+ (+ asc desc) before) after)
-                              ^:mut ^I32 p 0]
-                          (while (< p count)
-                            (do (let [^:mut ^I32 piece p]
-                                  (if (== (ut-rtl t rows el) 1) (set piece (- (- count 1) p)))
-                                  (let [^I32 lo (cells-at pieces (* piece 2))
-                                        ^I32 hi (cells-at pieces (+ (* piece 2) 1))]
-                                  (if (and (>= hi lo) (> h 0))
-                                    (do (cells-push rects b) (cells-push rects paragraph)
-                                        (cells-push rects line) (cells-push rects lo)
-                                        (cells-push rects y) (cells-push rects (- hi lo))
-                                        (cells-push rects h)))))
-                                (set p (+ p 1)))))
-                        (set line (+ line 1))))
-                  ;; Reuse the mapping storage for the next inline box.
-                  (cells-drop mapped 0)))))
-          (set ci (+ ci 1)))))
+    (let [^Cells candidates (new-cells) ^Cells clo (new-cells) ^Cells chi (new-cells)
+          ^:mut ^I32 ci 0 ^I32 nown (cells-len owner)]
+      (ir-candidates boxes nodes up owner paragraph candidates clo chi)
+      (if (== (cells-len candidates) 0) (return 0))
+      (let [^I32 nlines (ln-line-count out)
+            ^Cells lxs (new-cells) ^Cells stretches (new-cells) ^Cells tops (new-cells)
+            ^Cells voff (new-cells) ^Cells vall (new-cells) ^Cells cmin (new-cells) ^Cells cmax (new-cells)
+            ^:mut ^I32 line 0 ^:mut ^I32 top 0]
+        ;; WHAT EACH LINE ANSWERS WHOEVER ASKS, once: the same calls the
+        ;; per-box loop made, and `pa-line-top-of`'s sum kept running.
+        (while (< line nlines)
+          (let [^I32 avail (cells-at bavail line)
+                ^:mut ^I32 lmin -1 ^:mut ^I32 lmax -1 ^:mut ^I32 v 0]
+            (cells-push lxs (+ (+ x0 (cells-at bstart line))
+                               (pa-line-offset cps buf out line align rtl avail indent)))
+            (cells-push stretches (pa-line-stretch cps buf out line align avail indent))
+            (cells-push tops top)
+            (set top (lu-add top (pa-line-box-height out owner metrics paragraph line lbs)))
+            (pa-visual-glyphs buf cps out line levels glevels vis)
+            (cells-push voff (cells-len vall))
+            (while (< v (cells-len vis))
+              (let [^I32 c (sh-cluster-at buf (cells-at vis v))]
+                (cells-push vall (cells-at vis v))
+                (if (or (< lmin 0) (< c lmin)) (set lmin c))
+                (if (> c lmax) (set lmax c))
+                (set v (+ v 1))))
+            (cells-push cmin lmin) (cells-push cmax lmax)
+            (set line (+ line 1))))
+        (cells-push voff (cells-len vall))
+        (let [^:mut ^I32 mj 0]
+          (while (< mj nown)
+            (do (cells-push mapped -1) (set mj (+ mj 1)))))
+        (while (< ci (cells-len candidates))
+          (do (set b (cells-at candidates ci))
+              (let [^I32 el (bx-at boxes b (bf-el))
+                    ^I32 lo (cells-at clo ci) ^I32 hi (cells-at chi ci)]
+                (if (and (>= el 0) (== (bx-at boxes b (bf-outer)) (ot-inline)))
+                  (if (and (== (node-at nodes el (nf-kind)) (nk-element))
+                           (== (pa-atomic-box boxes b) 0))
+                    (let [^:mut ^I32 j lo ^:mut ^I32 ln 0
+                          ^I32 asc (pa-metric-at metrics b 0)
+                          ^I32 desc (pa-metric-at metrics b 1)
+                          ^I32 before (bm-at model b (bm-edges-block-start))
+                          ^I32 after (bm-at model b (bm-edges-block-end))]
+                      ;; Each paragraph can contain only part of a split inline.
+                      ;; Outside its first and last character no owner is under it.
+                      (while (<= j hi)
+                        (do (let [^I32 ob (cells-at owner j) ^I32 cp (cells-at cps j)]
+                              (if (and (== ob b) (or (== cp 8291) (== cp 8292)))
+                                (cells-set mapped j -1)
+                                (if (== (ir-under up ob b) 1)
+                                  (cells-set mapped j b) (cells-set mapped j -1))))
+                            (set j (+ j 1))))
+                      ;; A LINE WHOSE GLYPHS STAND FOR NONE OF ITS CHARACTERS
+                      ;; has no piece of it, so it is not walked.
+                      (while (< ln nlines)
+                        (do (if (and (>= (cells-at cmax ln) lo) (>= (cells-at cmin ln) 0) (<= (cells-at cmin ln) hi))
+                              (let [^:mut ^I32 vv (cells-at voff ln)]
+                                (cells-drop vis 0)
+                                (while (< vv (cells-at voff (+ ln 1)))
+                                  (do (cells-push vis (cells-at vall vv)) (set vv (+ vv 1))))
+                                (let [^I32 lx (cells-at lxs ln)
+                                      ^I32 stretch (cells-at stretches ln)
+                                      ^I32 count (pa-inline-pieces-v cps buf out mapped b ln lx stretch vis pieces)]
+                                  (if (> count 0)
+                                    (let [^I32 base (ir-baseline boxes nodes up out owner metrics paragraph ln b lbs)
+                                          ^I32 y (- (- (+ (+ (+ y0 (cells-at tops ln)) base) (cells-at cum ln)) asc) before)
+                                          ^I32 h (+ (+ (+ asc desc) before) after)
+                                          ^:mut ^I32 p 0]
+                                      (while (< p count)
+                                        (do (let [^:mut ^I32 piece p]
+                                              (if (== (ut-rtl t rows el) 1) (set piece (- (- count 1) p)))
+                                              (let [^I32 plo (cells-at pieces (* piece 2))
+                                                    ^I32 phi (cells-at pieces (+ (* piece 2) 1))]
+                                              (if (and (>= phi plo) (> h 0))
+                                                (do (cells-push rects b) (cells-push rects paragraph)
+                                                    (cells-push rects ln) (cells-push rects plo)
+                                                    (cells-push rects y) (cells-push rects (- phi plo))
+                                                    (cells-push rects h)))))
+                                            (set p (+ p 1)))))))))
+                            (set ln (+ ln 1))))
+                      ;; Reuse the mapping storage for the next inline box.
+                      (set j lo)
+                      (while (<= j hi)
+                        (do (cells-set mapped j -1) (set j (+ j 1))))))))
+              (set ci (+ ci 1))))))
     (return 0)))
 
 (defn ^:pub ^I32 ir-place [^Cells rects ^:mut ^Cells frags ^:mut ^Cells placed
@@ -180,7 +268,7 @@
     (return (rd-fp-count placed))))
 
 (defn ^I32 ir-box-needed [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model
-                            ^I32 b ^I32 shadows ^:mut ^Cells scratch]
+                            ^I32 b ^I32 shadows ^I32 filters ^:mut ^Cells scratch]
   (let [^I32 el (bx-at boxes b (bf-el))]
     (if (< el 0) (return 0))
     (if (!= (bx-at boxes b (bf-outer)) (ot-inline)) (return 0))
@@ -189,7 +277,7 @@
     (if (== shadows 1)
       (do (if (== (sv-active t rows el (us-box-shadow)) 1) (return 1))
           (if (> (sv-outline-style t rows el) 0) (return 1))))
-    (if (and (== (fv-enabled rows) 1) (== (fv-active t rows el) 1)) (return 1))
+    (if (and (== filters 1) (== (fv-active t rows el) 1)) (return 1))
     (if (< (ul-alpha lens nodes el) 255) (return 1))
     (if (or (> (bm-at model b (bm-edges-block-start)) 0) (> (bm-at model b (bm-edges-block-end)) 0)) (return 1))
     (if (or (> (bm-at model b (bm-edges-inline-start)) 0) (> (bm-at model b (bm-edges-inline-end)) 0)) (return 1))
@@ -199,9 +287,11 @@
   (return 0))
 
 (defn ^:pub ^I32 ir-image-needed [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model]
-  (let [^:mut ^I32 b 0 ^Cells scratch (new-cells) ^I32 shadows (sv-enabled rows)]
+  (let [^:mut ^I32 b 0 ^Cells scratch (new-cells) ^I32 shadows (sv-enabled rows)
+        ;; ONCE A WALK (D1228): `fv-enabled` scans the property index.
+        ^I32 filters (fv-enabled rows)]
     (while (< b (bx-count boxes))
-      (do (if (== (ir-box-needed boxes nodes t rows lens model b shadows scratch) 1) (return 1))
+      (do (if (== (ir-box-needed boxes nodes t rows lens model b shadows filters scratch) 1) (return 1))
           (set b (+ b 1)))))
   (return 0))
 
@@ -209,10 +299,12 @@
 (defn ^:pub ^I32 ir-image-finish [^Cells rects ^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model ^:mut ^Cells stats]
   (while (< (cells-len stats) 4) (cells-push stats 0))
   (cells-drop stats 4)
-  (let [^:mut ^I32 at 1 ^Cells scratch (new-cells) ^I32 shadows (sv-enabled rows)]
+  (let [^:mut ^I32 at 1 ^Cells scratch (new-cells) ^I32 shadows (sv-enabled rows)
+        ;; ONCE A WALK (D1228): `fv-enabled` scans the property index.
+        ^I32 filters (fv-enabled rows)]
     (while (< (+ at 6) (cells-len rects))
       (let [^I32 box (cells-at rects at) ^:mut ^I32 k 0]
-        (if (== (ir-box-needed boxes nodes t rows lens model box shadows scratch) 1)
+        (if (== (ir-box-needed boxes nodes t rows lens model box shadows filters scratch) 1)
           (while (< k 7) (do (cells-push stats (cells-at rects (+ at k))) (set k (+ k 1)))))
         (set at (+ at 7)))))
   (cells-push stats (ir-image-marker)) (return 0))

@@ -1194,6 +1194,53 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     }
     return prop_caption_side();
 }
+pub fn ut_sparse_base() -> i32 {
+    return 128;
+}
+pub fn ut_sparse_width() -> i32 {
+    return 48;
+}
+pub fn ut_sparse_end(rows: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(rows);
+    if n < 3 {
+        return -1;
+    }
+    if crate::port::cells_at(rows, n - 1) != -1156001 {
+        return -1;
+    }
+    return crate::port::cells_at(rows, n - 3) + (crate::port::cells_at(rows, n - 2) * 5);
+}
+pub fn ut_sparse_push_presence(mut rows: &mut crate::port::Cells, start: i32, count: i32) -> i32 {
+    let at: i32 = crate::port::cells_len(rows);
+    let mut i: i32 = 0;
+    while i < ut_sparse_width() {
+        crate::port::cells_push(rows, 0);
+        i += 1;
+    }
+    i = 0;
+    while i < count {
+        let k: i32 = crate::port::cells_at(rows, (start + (i * 5)) + 1) - ut_sparse_base();
+        if (k >= 0) && (k < ut_sparse_width()) {
+            crate::port::cells_set(rows, at + k, crate::port::cells_at(rows, at + k) + 1);
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn ut_sparse_count(rows: &mut crate::port::Cells, slot: i32) -> i32 {
+    let end: i32 = ut_sparse_end(rows);
+    let k: i32 = slot - ut_sparse_base();
+    if end < 0 {
+        return 0;
+    }
+    if ((crate::port::cells_len(rows) - 3) - end) != ut_sparse_width() {
+        return -1;
+    }
+    if (k < 0) || (k >= ut_sparse_width()) {
+        return -1;
+    }
+    return crate::port::cells_at(rows, end + k);
+}
 pub fn ut_dense_len(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
     if n >= 3 {
@@ -1992,8 +2039,11 @@ pub fn ut_any_clip(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_at(rows, n - 1) != -1156001 {
         return 0;
     }
+    if ut_sparse_count(rows, us_clip_path()) == 0 {
+        return 0;
+    }
     let mut at: i32 = crate::port::cells_at(rows, n - 3);
-    while at < (n - 3) {
+    while at < ut_sparse_end(rows) {
         if crate::port::cells_at(rows, at + 1) == us_clip_path() {
             if ut_clip_active(t, rows, crate::port::cells_at(rows, at)) == 1 {
                 return 1;
@@ -2034,8 +2084,11 @@ pub fn ut_any_mask(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_at(rows, n - 1) != -1156001 {
         return 0;
     }
+    if ut_sparse_count(rows, us_mask_image()) == 0 {
+        return 0;
+    }
     let mut at: i32 = crate::port::cells_at(rows, n - 3);
-    while at < (n - 3) {
+    while at < ut_sparse_end(rows) {
         if crate::port::cells_at(rows, at + 1) == us_mask_image() {
             if ut_mask_active(t, rows, crate::port::cells_at(rows, at)) == 1 {
                 return 1;
@@ -2074,8 +2127,11 @@ pub fn ut_any_blend(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_at(rows, n - 1) != -1156001 {
         return 0;
     }
+    if (ut_sparse_count(rows, us_mix_blend_mode()) == 0) && (ut_sparse_count(rows, us_isolation()) == 0) {
+        return 0;
+    }
     let mut at: i32 = crate::port::cells_at(rows, n - 3);
-    let end: i32 = n - 3;
+    let end: i32 = ut_sparse_end(rows);
     while at < end {
         let slot: i32 = crate::port::cells_at(rows, at + 1);
         let el: i32 = crate::port::cells_at(rows, at);

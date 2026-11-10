@@ -273,10 +273,18 @@ func SvHas(data *port.Cells, box int32, kind int32) int32 {
 
 func SvTextEnabled(rows *port.Cells) int32 {
 	var n int32 = port.CellsLen(rows)
+	var known int32 = usedtext.UtSparseCount(rows, usedtext.UsTextShadow())
+	if known >= 0 {
+		if known > 0 {
+			return 1
+		} else {
+			return 0
+		}
+	}
 	if n >= 3 {
 		if port.CellsAt(rows, n-1) == -1156001 {
 			var at int32 = port.CellsAt(rows, n-3)
-			for at < (n - 3) {
+			for at < usedtext.UtSparseEnd(rows) {
 				if port.CellsAt(rows, at+1) == usedtext.UsTextShadow() {
 					return 1
 				}
@@ -371,10 +379,18 @@ func svOutlineRecord(t []byte, rows *port.Cells, sizes *port.Cells, root int32, 
 
 func SvEnabled(rows *port.Cells) int32 {
 	var n int32 = port.CellsLen(rows)
+	var known int32 = usedtext.UtSparseCount(rows, usedtext.UsBoxShadow())
+	if known >= 0 {
+		if (known + (usedtext.UtSparseCount(rows, usedtext.UsTextShadow()) + usedtext.UtSparseCount(rows, usedtext.UsOutlineStyle()))) > 0 {
+			return 1
+		} else {
+			return 0
+		}
+	}
 	if n >= 3 {
 		if port.CellsAt(rows, n-1) == -1156001 {
 			var at int32 = port.CellsAt(rows, n-3)
-			for at < (n - 3) {
+			for at < usedtext.UtSparseEnd(rows) {
 				if (port.CellsAt(rows, at+1) == usedtext.UsOutlineStyle()) || ((port.CellsAt(rows, at+1) == usedtext.UsBoxShadow()) || (port.CellsAt(rows, at+1) == usedtext.UsTextShadow())) {
 					return 1
 				}

@@ -1180,6 +1180,53 @@ public final class Usedtext {
         }
         return Props.propCaptionSide();
     }
+    public static int utSparseBase() {
+        return 128;
+    }
+    public static int utSparseWidth() {
+        return 48;
+    }
+    public static int utSparseEnd(nome.Port.Cells rows) {
+        int n = nome.Port.cellsLen(rows);
+        if (n < 3) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(rows, n - 1) != -1156001) {
+            return -1;
+        }
+        return nome.Port.cellsAt(rows, n - 3) + (nome.Port.cellsAt(rows, n - 2) * 5);
+    }
+    public static int utSparsePushPresence(nome.Port.Cells rows, int start, int count) {
+        int at = nome.Port.cellsLen(rows);
+        int i = 0;
+        while (i < utSparseWidth()) {
+            nome.Port.cellsPush(rows, 0);
+            i += 1;
+        }
+        i = 0;
+        while (i < count) {
+            int k = nome.Port.cellsAt(rows, (start + (i * 5)) + 1) - utSparseBase();
+            if ((k >= 0) && (k < utSparseWidth())) {
+                nome.Port.cellsSet(rows, at + k, nome.Port.cellsAt(rows, at + k) + 1);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int utSparseCount(nome.Port.Cells rows, int slot) {
+        int end = utSparseEnd(rows);
+        int k = slot - utSparseBase();
+        if (end < 0) {
+            return 0;
+        }
+        if (((nome.Port.cellsLen(rows) - 3) - end) != utSparseWidth()) {
+            return -1;
+        }
+        if ((k < 0) || (k >= utSparseWidth())) {
+            return -1;
+        }
+        return nome.Port.cellsAt(rows, end + k);
+    }
     public static int utDenseLen(nome.Port.Cells rows) {
         int n = nome.Port.cellsLen(rows);
         if (n >= 3) {
@@ -1978,8 +2025,11 @@ public final class Usedtext {
         if (nome.Port.cellsAt(rows, n - 1) != -1156001) {
             return 0;
         }
+        if (utSparseCount(rows, usClipPath()) == 0) {
+            return 0;
+        }
         int at = nome.Port.cellsAt(rows, n - 3);
-        while (at < (n - 3)) {
+        while (at < utSparseEnd(rows)) {
             if (nome.Port.cellsAt(rows, at + 1) == usClipPath()) {
                 if (utClipActive(t, rows, nome.Port.cellsAt(rows, at)) == 1) {
                     return 1;
@@ -2020,8 +2070,11 @@ public final class Usedtext {
         if (nome.Port.cellsAt(rows, n - 1) != -1156001) {
             return 0;
         }
+        if (utSparseCount(rows, usMaskImage()) == 0) {
+            return 0;
+        }
         int at = nome.Port.cellsAt(rows, n - 3);
-        while (at < (n - 3)) {
+        while (at < utSparseEnd(rows)) {
             if (nome.Port.cellsAt(rows, at + 1) == usMaskImage()) {
                 if (utMaskActive(t, rows, nome.Port.cellsAt(rows, at)) == 1) {
                     return 1;
@@ -2060,8 +2113,11 @@ public final class Usedtext {
         if (nome.Port.cellsAt(rows, n - 1) != -1156001) {
             return 0;
         }
+        if ((utSparseCount(rows, usMixBlendMode()) == 0) && (utSparseCount(rows, usIsolation()) == 0)) {
+            return 0;
+        }
         int at = nome.Port.cellsAt(rows, n - 3);
-        int end = n - 3;
+        int end = utSparseEnd(rows);
         while (at < end) {
             int slot = nome.Port.cellsAt(rows, at + 1);
             int el = nome.Port.cellsAt(rows, at);

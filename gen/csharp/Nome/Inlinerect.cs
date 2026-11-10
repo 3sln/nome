@@ -47,6 +47,79 @@ public static class Inlinerect {
         }
         return Linebox.LbBaselineFromTop(lbs);
     }
+    internal static int IrChainHas(nome.Port.Cells chain, int box) {
+        int i = 0;
+        while (i < nome.Port.CellsLen(chain)) {
+            if (nome.Port.CellsAt(chain, i) == box) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    public static int IrCandidates(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells up, nome.Port.Cells owner, int paragraph, nome.Port.Cells candidates, nome.Port.Cells clo, nome.Port.Cells chi) {
+        nome.Port.CellsDrop(candidates, 0);
+        nome.Port.CellsDrop(clo, 0);
+        nome.Port.CellsDrop(chi, 0);
+        nome.Port.Cells chain = nome.Port.NewCells();
+        nome.Port.Cells cidx = nome.Port.NewCells();
+        nome.Port.Cells pchain = nome.Port.NewCells();
+        nome.Port.Cells pidx = nome.Port.NewCells();
+        int oi = 0;
+        int runs = 0;
+        int nown = nome.Port.CellsLen(owner);
+        while (oi < nown) {
+            int who = nome.Port.CellsAt(owner, oi);
+            int e = oi + 1;
+            while ((e < nown) && (nome.Port.CellsAt(owner, e) == who)) {
+                e += 1;
+            }
+            nome.Port.CellsDrop(chain, 0);
+            nome.Port.CellsDrop(cidx, 0);
+            int ancestor = who;
+            while ((ancestor >= 0) && (ancestor != paragraph)) {
+                int ae = Boxtree.BxAt(boxes, ancestor, Boxtree.BfEl());
+                if ((ae >= 0) && (Dom.NodeAt(nodes, ae, Dom.NfKind()) == Dom.NkElement())) {
+                    if ((Boxtree.BxAt(boxes, ancestor, Boxtree.BfOuter()) == Display.OtInline()) && (Para.PaAtomicBox(boxes, ancestor) == 0)) {
+                        int inprev = IrChainHas(pchain, ancestor);
+                        int idx = -1;
+                        if (inprev >= 0) {
+                            idx = nome.Port.CellsAt(pidx, inprev);
+                        } else {
+                            int scan = 0;
+                            while ((scan < nome.Port.CellsLen(candidates)) && (idx < 0)) {
+                                if (nome.Port.CellsAt(candidates, scan) == ancestor) {
+                                    idx = scan;
+                                }
+                                scan += 1;
+                            }
+                        }
+                        if (idx < 0) {
+                            idx = nome.Port.CellsLen(candidates);
+                            nome.Port.CellsPush(candidates, ancestor);
+                            nome.Port.CellsPush(clo, oi);
+                            nome.Port.CellsPush(chi, oi);
+                        }
+                        nome.Port.CellsSet(chi, idx, e - 1);
+                        nome.Port.CellsPush(chain, ancestor);
+                        nome.Port.CellsPush(cidx, idx);
+                    }
+                }
+                ancestor = nome.Port.CellsAt(up, ancestor);
+            }
+            nome.Port.CellsDrop(pchain, 0);
+            nome.Port.CellsDrop(pidx, 0);
+            int q = 0;
+            while (q < nome.Port.CellsLen(chain)) {
+                nome.Port.CellsPush(pchain, nome.Port.CellsAt(chain, q));
+                nome.Port.CellsPush(pidx, nome.Port.CellsAt(cidx, q));
+                q += 1;
+            }
+            runs += 1;
+            oi = e;
+        }
+        return runs;
+    }
     public static int IrBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells model, nome.Port.Cells up, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells metrics, nome.Port.Cells lbs, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int paragraph, int align, int rtl, int indent, int x0, int y0, nome.Port.Cells rects) {
         int b = 0;
         nome.Port.Cells mapped = nome.Port.NewCells();
@@ -54,86 +127,124 @@ public static class Inlinerect {
         nome.Port.Cells glevels = nome.Port.NewCells();
         nome.Port.Cells pieces = nome.Port.NewCells();
         nome.Port.Cells candidates = nome.Port.NewCells();
+        nome.Port.Cells clo = nome.Port.NewCells();
+        nome.Port.Cells chi = nome.Port.NewCells();
         int ci = 0;
-        int oi = 0;
-        while (oi < nome.Port.CellsLen(owner)) {
-            int ancestor = nome.Port.CellsAt(owner, oi);
-            while ((ancestor >= 0) && (ancestor != paragraph)) {
-                int ae = Boxtree.BxAt(boxes, ancestor, Boxtree.BfEl());
-                int seen = 0;
-                int scan = 0;
-                if ((ae >= 0) && (Dom.NodeAt(nodes, ae, Dom.NfKind()) == Dom.NkElement())) {
-                    if ((Boxtree.BxAt(boxes, ancestor, Boxtree.BfOuter()) == Display.OtInline()) && (Para.PaAtomicBox(boxes, ancestor) == 0)) {
-                        while (scan < nome.Port.CellsLen(candidates)) {
-                            if (nome.Port.CellsAt(candidates, scan) == ancestor) {
-                                seen = 1;
-                            }
-                            scan += 1;
-                        }
-                        if (seen == 0) {
-                            nome.Port.CellsPush(candidates, ancestor);
-                        }
-                    }
+        int nown = nome.Port.CellsLen(owner);
+        IrCandidates(boxes, nodes, up, owner, paragraph, candidates, clo, chi);
+        if (nome.Port.CellsLen(candidates) == 0) {
+            return 0;
+        }
+        int nlines = Lines.LnLineCount(@out);
+        nome.Port.Cells lxs = nome.Port.NewCells();
+        nome.Port.Cells stretches = nome.Port.NewCells();
+        nome.Port.Cells tops = nome.Port.NewCells();
+        nome.Port.Cells voff = nome.Port.NewCells();
+        nome.Port.Cells vall = nome.Port.NewCells();
+        nome.Port.Cells cmin = nome.Port.NewCells();
+        nome.Port.Cells cmax = nome.Port.NewCells();
+        int line = 0;
+        int top = 0;
+        while (line < nlines) {
+            int avail = nome.Port.CellsAt(bavail, line);
+            int lmin = -1;
+            int lmax = -1;
+            int v = 0;
+            nome.Port.CellsPush(lxs, (x0 + nome.Port.CellsAt(bstart, line)) + Para.PaLineOffset(cps, buf, @out, line, align, rtl, avail, indent));
+            nome.Port.CellsPush(stretches, Para.PaLineStretch(cps, buf, @out, line, align, avail, indent));
+            nome.Port.CellsPush(tops, top);
+            top = Lu.LuAdd(top, Para.PaLineBoxHeight(@out, owner, metrics, paragraph, line, lbs));
+            Para.PaVisualGlyphs(buf, cps, @out, line, levels, glevels, vis);
+            nome.Port.CellsPush(voff, nome.Port.CellsLen(vall));
+            while (v < nome.Port.CellsLen(vis)) {
+                int c = Shape.ShClusterAt(buf, nome.Port.CellsAt(vis, v));
+                nome.Port.CellsPush(vall, nome.Port.CellsAt(vis, v));
+                if ((lmin < 0) || (c < lmin)) {
+                    lmin = c;
                 }
-                ancestor = nome.Port.CellsAt(up, ancestor);
+                if (c > lmax) {
+                    lmax = c;
+                }
+                v += 1;
             }
-            oi += 1;
+            nome.Port.CellsPush(cmin, lmin);
+            nome.Port.CellsPush(cmax, lmax);
+            line += 1;
+        }
+        nome.Port.CellsPush(voff, nome.Port.CellsLen(vall));
+        int mj = 0;
+        while (mj < nown) {
+            nome.Port.CellsPush(mapped, -1);
+            mj += 1;
         }
         while (ci < nome.Port.CellsLen(candidates)) {
             b = nome.Port.CellsAt(candidates, ci);
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int lo = nome.Port.CellsAt(clo, ci);
+            int hi = nome.Port.CellsAt(chi, ci);
             if ((el >= 0) && (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline())) {
                 if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Para.PaAtomicBox(boxes, b) == 0)) {
-                    int j = 0;
-                    int line = 0;
+                    int j = lo;
+                    int ln = 0;
                     int asc = Para.PaMetricAt(metrics, b, 0);
                     int desc = Para.PaMetricAt(metrics, b, 1);
                     int before = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
                     int after = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockEnd());
-                    while (j < nome.Port.CellsLen(owner)) {
+                    while (j <= hi) {
                         int ob = nome.Port.CellsAt(owner, j);
                         int cp = nome.Port.CellsAt(cps, j);
                         if ((ob == b) && ((cp == 8291) || (cp == 8292))) {
-                            nome.Port.CellsPush(mapped, -1);
+                            nome.Port.CellsSet(mapped, j, -1);
                         } else if (IrUnder(up, ob, b) == 1) {
-                            nome.Port.CellsPush(mapped, b);
+                            nome.Port.CellsSet(mapped, j, b);
                         } else {
-                            nome.Port.CellsPush(mapped, -1);
+                            nome.Port.CellsSet(mapped, j, -1);
                         }
                         j += 1;
                     }
-                    while (line < Lines.LnLineCount(@out)) {
-                        Para.PaVisualGlyphs(buf, cps, @out, line, levels, glevels, vis);
-                        int avail = nome.Port.CellsAt(bavail, line);
-                        int lx = (x0 + nome.Port.CellsAt(bstart, line)) + Para.PaLineOffset(cps, buf, @out, line, align, rtl, avail, indent);
-                        int stretch = Para.PaLineStretch(cps, buf, @out, line, align, avail, indent);
-                        int count = Para.PaInlinePiecesV(cps, buf, @out, mapped, b, line, lx, stretch, vis, pieces);
-                        int top = Para.PaLineTopOf(@out, owner, metrics, paragraph, lbs, line);
-                        int @base = IrBaseline(boxes, nodes, up, @out, owner, metrics, paragraph, line, b, lbs);
-                        int y = ((((y0 + top) + @base) + nome.Port.CellsAt(cum, line)) - asc) - before;
-                        int h = ((asc + desc) + before) + after;
-                        int p = 0;
-                        while (p < count) {
-                            int piece = p;
-                            if (Usedtext.UtRtl(t, rows, el) == 1) {
-                                piece = (count - 1) - p;
+                    while (ln < nlines) {
+                        if ((nome.Port.CellsAt(cmax, ln) >= lo) && (nome.Port.CellsAt(cmin, ln) >= 0) && (nome.Port.CellsAt(cmin, ln) <= hi)) {
+                            int vv = nome.Port.CellsAt(voff, ln);
+                            nome.Port.CellsDrop(vis, 0);
+                            while (vv < nome.Port.CellsAt(voff, ln + 1)) {
+                                nome.Port.CellsPush(vis, nome.Port.CellsAt(vall, vv));
+                                vv += 1;
                             }
-                            int lo = nome.Port.CellsAt(pieces, piece * 2);
-                            int hi = nome.Port.CellsAt(pieces, (piece * 2) + 1);
-                            if ((hi >= lo) && (h > 0)) {
-                                nome.Port.CellsPush(rects, b);
-                                nome.Port.CellsPush(rects, paragraph);
-                                nome.Port.CellsPush(rects, line);
-                                nome.Port.CellsPush(rects, lo);
-                                nome.Port.CellsPush(rects, y);
-                                nome.Port.CellsPush(rects, hi - lo);
-                                nome.Port.CellsPush(rects, h);
+                            int lx = nome.Port.CellsAt(lxs, ln);
+                            int stretch = nome.Port.CellsAt(stretches, ln);
+                            int count = Para.PaInlinePiecesV(cps, buf, @out, mapped, b, ln, lx, stretch, vis, pieces);
+                            if (count > 0) {
+                                int @base = IrBaseline(boxes, nodes, up, @out, owner, metrics, paragraph, ln, b, lbs);
+                                int y = ((((y0 + nome.Port.CellsAt(tops, ln)) + @base) + nome.Port.CellsAt(cum, ln)) - asc) - before;
+                                int h = ((asc + desc) + before) + after;
+                                int p = 0;
+                                while (p < count) {
+                                    int piece = p;
+                                    if (Usedtext.UtRtl(t, rows, el) == 1) {
+                                        piece = (count - 1) - p;
+                                    }
+                                    int plo = nome.Port.CellsAt(pieces, piece * 2);
+                                    int phi = nome.Port.CellsAt(pieces, (piece * 2) + 1);
+                                    if ((phi >= plo) && (h > 0)) {
+                                        nome.Port.CellsPush(rects, b);
+                                        nome.Port.CellsPush(rects, paragraph);
+                                        nome.Port.CellsPush(rects, ln);
+                                        nome.Port.CellsPush(rects, plo);
+                                        nome.Port.CellsPush(rects, y);
+                                        nome.Port.CellsPush(rects, phi - plo);
+                                        nome.Port.CellsPush(rects, h);
+                                    }
+                                    p += 1;
+                                }
                             }
-                            p += 1;
                         }
-                        line += 1;
+                        ln += 1;
                     }
-                    nome.Port.CellsDrop(mapped, 0);
+                    j = lo;
+                    while (j <= hi) {
+                        nome.Port.CellsSet(mapped, j, -1);
+                        j += 1;
+                    }
                 }
             }
             ci += 1;
@@ -215,7 +326,7 @@ public static class Inlinerect {
         }
         return Round.RdFpCount(placed);
     }
-    internal static int IrBoxNeeded(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int b, int shadows, nome.Port.Cells scratch) {
+    internal static int IrBoxNeeded(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int b, int shadows, int filters, nome.Port.Cells scratch) {
         int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
         if (el < 0) {
             return 0;
@@ -237,7 +348,7 @@ public static class Inlinerect {
                 return 1;
             }
         }
-        if ((Filtervalue.FvEnabled(rows) == 1) && (Filtervalue.FvActive(t, rows, el) == 1)) {
+        if ((filters == 1) && (Filtervalue.FvActive(t, rows, el) == 1)) {
             return 1;
         }
         if (Usedlen.UlAlpha(lens, nodes, el) < 255) {
@@ -264,8 +375,9 @@ public static class Inlinerect {
         int b = 0;
         nome.Port.Cells scratch = nome.Port.NewCells();
         int shadows = Shadowvalue.SvEnabled(rows);
+        int filters = Filtervalue.FvEnabled(rows);
         while (b < Boxtree.BxCount(boxes)) {
-            if (IrBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, scratch) == 1) {
+            if (IrBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1) {
                 return 1;
             }
             b += 1;
@@ -283,10 +395,11 @@ public static class Inlinerect {
         int at = 1;
         nome.Port.Cells scratch = nome.Port.NewCells();
         int shadows = Shadowvalue.SvEnabled(rows);
+        int filters = Filtervalue.FvEnabled(rows);
         while ((at + 6) < nome.Port.CellsLen(rects)) {
             int box = nome.Port.CellsAt(rects, at);
             int k = 0;
-            if (IrBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, scratch) == 1) {
+            if (IrBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, filters, scratch) == 1) {
                 while (k < 7) {
                     nome.Port.CellsPush(stats, nome.Port.CellsAt(rects, at + k));
                     k += 1;

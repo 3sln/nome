@@ -47,6 +47,79 @@ public final class Inlinerect {
         }
         return Linebox.lbBaselineFromTop(lbs);
     }
+    public static int irChainHas(nome.Port.Cells chain, int box) {
+        int i = 0;
+        while (i < nome.Port.cellsLen(chain)) {
+            if (nome.Port.cellsAt(chain, i) == box) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    public static int irCandidates(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells up, nome.Port.Cells owner, int paragraph, nome.Port.Cells candidates, nome.Port.Cells clo, nome.Port.Cells chi) {
+        nome.Port.cellsDrop(candidates, 0);
+        nome.Port.cellsDrop(clo, 0);
+        nome.Port.cellsDrop(chi, 0);
+        nome.Port.Cells chain = nome.Port.newCells();
+        nome.Port.Cells cidx = nome.Port.newCells();
+        nome.Port.Cells pchain = nome.Port.newCells();
+        nome.Port.Cells pidx = nome.Port.newCells();
+        int oi = 0;
+        int runs = 0;
+        int nown = nome.Port.cellsLen(owner);
+        while (oi < nown) {
+            int who = nome.Port.cellsAt(owner, oi);
+            int e = oi + 1;
+            while ((e < nown) && (nome.Port.cellsAt(owner, e) == who)) {
+                e += 1;
+            }
+            nome.Port.cellsDrop(chain, 0);
+            nome.Port.cellsDrop(cidx, 0);
+            int ancestor = who;
+            while ((ancestor >= 0) && (ancestor != paragraph)) {
+                int ae = Boxtree.bxAt(boxes, ancestor, Boxtree.bfEl());
+                if ((ae >= 0) && (Dom.nodeAt(nodes, ae, Dom.nfKind()) == Dom.nkElement())) {
+                    if ((Boxtree.bxAt(boxes, ancestor, Boxtree.bfOuter()) == Display.otInline()) && (Para.paAtomicBox(boxes, ancestor) == 0)) {
+                        int inprev = irChainHas(pchain, ancestor);
+                        int idx = -1;
+                        if (inprev >= 0) {
+                            idx = nome.Port.cellsAt(pidx, inprev);
+                        } else {
+                            int scan = 0;
+                            while ((scan < nome.Port.cellsLen(candidates)) && (idx < 0)) {
+                                if (nome.Port.cellsAt(candidates, scan) == ancestor) {
+                                    idx = scan;
+                                }
+                                scan += 1;
+                            }
+                        }
+                        if (idx < 0) {
+                            idx = nome.Port.cellsLen(candidates);
+                            nome.Port.cellsPush(candidates, ancestor);
+                            nome.Port.cellsPush(clo, oi);
+                            nome.Port.cellsPush(chi, oi);
+                        }
+                        nome.Port.cellsSet(chi, idx, e - 1);
+                        nome.Port.cellsPush(chain, ancestor);
+                        nome.Port.cellsPush(cidx, idx);
+                    }
+                }
+                ancestor = nome.Port.cellsAt(up, ancestor);
+            }
+            nome.Port.cellsDrop(pchain, 0);
+            nome.Port.cellsDrop(pidx, 0);
+            int q = 0;
+            while (q < nome.Port.cellsLen(chain)) {
+                nome.Port.cellsPush(pchain, nome.Port.cellsAt(chain, q));
+                nome.Port.cellsPush(pidx, nome.Port.cellsAt(cidx, q));
+                q += 1;
+            }
+            runs += 1;
+            oi = e;
+        }
+        return runs;
+    }
     public static int irBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells model, nome.Port.Cells up, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells metrics, nome.Port.Cells lbs, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int paragraph, int align, int rtl, int indent, int x0, int y0, nome.Port.Cells rects) {
         int b = 0;
         nome.Port.Cells mapped = nome.Port.newCells();
@@ -54,86 +127,124 @@ public final class Inlinerect {
         nome.Port.Cells glevels = nome.Port.newCells();
         nome.Port.Cells pieces = nome.Port.newCells();
         nome.Port.Cells candidates = nome.Port.newCells();
+        nome.Port.Cells clo = nome.Port.newCells();
+        nome.Port.Cells chi = nome.Port.newCells();
         int ci = 0;
-        int oi = 0;
-        while (oi < nome.Port.cellsLen(owner)) {
-            int ancestor = nome.Port.cellsAt(owner, oi);
-            while ((ancestor >= 0) && (ancestor != paragraph)) {
-                int ae = Boxtree.bxAt(boxes, ancestor, Boxtree.bfEl());
-                int seen = 0;
-                int scan = 0;
-                if ((ae >= 0) && (Dom.nodeAt(nodes, ae, Dom.nfKind()) == Dom.nkElement())) {
-                    if ((Boxtree.bxAt(boxes, ancestor, Boxtree.bfOuter()) == Display.otInline()) && (Para.paAtomicBox(boxes, ancestor) == 0)) {
-                        while (scan < nome.Port.cellsLen(candidates)) {
-                            if (nome.Port.cellsAt(candidates, scan) == ancestor) {
-                                seen = 1;
-                            }
-                            scan += 1;
-                        }
-                        if (seen == 0) {
-                            nome.Port.cellsPush(candidates, ancestor);
-                        }
-                    }
+        int nown = nome.Port.cellsLen(owner);
+        irCandidates(boxes, nodes, up, owner, paragraph, candidates, clo, chi);
+        if (nome.Port.cellsLen(candidates) == 0) {
+            return 0;
+        }
+        int nlines = Lines.lnLineCount(out);
+        nome.Port.Cells lxs = nome.Port.newCells();
+        nome.Port.Cells stretches = nome.Port.newCells();
+        nome.Port.Cells tops = nome.Port.newCells();
+        nome.Port.Cells voff = nome.Port.newCells();
+        nome.Port.Cells vall = nome.Port.newCells();
+        nome.Port.Cells cmin = nome.Port.newCells();
+        nome.Port.Cells cmax = nome.Port.newCells();
+        int line = 0;
+        int top = 0;
+        while (line < nlines) {
+            int avail = nome.Port.cellsAt(bavail, line);
+            int lmin = -1;
+            int lmax = -1;
+            int v = 0;
+            nome.Port.cellsPush(lxs, (x0 + nome.Port.cellsAt(bstart, line)) + Para.paLineOffset(cps, buf, out, line, align, rtl, avail, indent));
+            nome.Port.cellsPush(stretches, Para.paLineStretch(cps, buf, out, line, align, avail, indent));
+            nome.Port.cellsPush(tops, top);
+            top = Lu.luAdd(top, Para.paLineBoxHeight(out, owner, metrics, paragraph, line, lbs));
+            Para.paVisualGlyphs(buf, cps, out, line, levels, glevels, vis);
+            nome.Port.cellsPush(voff, nome.Port.cellsLen(vall));
+            while (v < nome.Port.cellsLen(vis)) {
+                int c = Shape.shClusterAt(buf, nome.Port.cellsAt(vis, v));
+                nome.Port.cellsPush(vall, nome.Port.cellsAt(vis, v));
+                if ((lmin < 0) || (c < lmin)) {
+                    lmin = c;
                 }
-                ancestor = nome.Port.cellsAt(up, ancestor);
+                if (c > lmax) {
+                    lmax = c;
+                }
+                v += 1;
             }
-            oi += 1;
+            nome.Port.cellsPush(cmin, lmin);
+            nome.Port.cellsPush(cmax, lmax);
+            line += 1;
+        }
+        nome.Port.cellsPush(voff, nome.Port.cellsLen(vall));
+        int mj = 0;
+        while (mj < nown) {
+            nome.Port.cellsPush(mapped, -1);
+            mj += 1;
         }
         while (ci < nome.Port.cellsLen(candidates)) {
             b = nome.Port.cellsAt(candidates, ci);
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int lo = nome.Port.cellsAt(clo, ci);
+            int hi = nome.Port.cellsAt(chi, ci);
             if ((el >= 0) && (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline())) {
                 if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Para.paAtomicBox(boxes, b) == 0)) {
-                    int j = 0;
-                    int line = 0;
+                    int j = lo;
+                    int ln = 0;
                     int asc = Para.paMetricAt(metrics, b, 0);
                     int desc = Para.paMetricAt(metrics, b, 1);
                     int before = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
                     int after = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockEnd());
-                    while (j < nome.Port.cellsLen(owner)) {
+                    while (j <= hi) {
                         int ob = nome.Port.cellsAt(owner, j);
                         int cp = nome.Port.cellsAt(cps, j);
                         if ((ob == b) && ((cp == 8291) || (cp == 8292))) {
-                            nome.Port.cellsPush(mapped, -1);
+                            nome.Port.cellsSet(mapped, j, -1);
                         } else if (irUnder(up, ob, b) == 1) {
-                            nome.Port.cellsPush(mapped, b);
+                            nome.Port.cellsSet(mapped, j, b);
                         } else {
-                            nome.Port.cellsPush(mapped, -1);
+                            nome.Port.cellsSet(mapped, j, -1);
                         }
                         j += 1;
                     }
-                    while (line < Lines.lnLineCount(out)) {
-                        Para.paVisualGlyphs(buf, cps, out, line, levels, glevels, vis);
-                        int avail = nome.Port.cellsAt(bavail, line);
-                        int lx = (x0 + nome.Port.cellsAt(bstart, line)) + Para.paLineOffset(cps, buf, out, line, align, rtl, avail, indent);
-                        int stretch = Para.paLineStretch(cps, buf, out, line, align, avail, indent);
-                        int count = Para.paInlinePiecesV(cps, buf, out, mapped, b, line, lx, stretch, vis, pieces);
-                        int top = Para.paLineTopOf(out, owner, metrics, paragraph, lbs, line);
-                        int base = irBaseline(boxes, nodes, up, out, owner, metrics, paragraph, line, b, lbs);
-                        int y = ((((y0 + top) + base) + nome.Port.cellsAt(cum, line)) - asc) - before;
-                        int h = ((asc + desc) + before) + after;
-                        int p = 0;
-                        while (p < count) {
-                            int piece = p;
-                            if (Usedtext.utRtl(t, rows, el) == 1) {
-                                piece = (count - 1) - p;
+                    while (ln < nlines) {
+                        if ((nome.Port.cellsAt(cmax, ln) >= lo) && (nome.Port.cellsAt(cmin, ln) >= 0) && (nome.Port.cellsAt(cmin, ln) <= hi)) {
+                            int vv = nome.Port.cellsAt(voff, ln);
+                            nome.Port.cellsDrop(vis, 0);
+                            while (vv < nome.Port.cellsAt(voff, ln + 1)) {
+                                nome.Port.cellsPush(vis, nome.Port.cellsAt(vall, vv));
+                                vv += 1;
                             }
-                            int lo = nome.Port.cellsAt(pieces, piece * 2);
-                            int hi = nome.Port.cellsAt(pieces, (piece * 2) + 1);
-                            if ((hi >= lo) && (h > 0)) {
-                                nome.Port.cellsPush(rects, b);
-                                nome.Port.cellsPush(rects, paragraph);
-                                nome.Port.cellsPush(rects, line);
-                                nome.Port.cellsPush(rects, lo);
-                                nome.Port.cellsPush(rects, y);
-                                nome.Port.cellsPush(rects, hi - lo);
-                                nome.Port.cellsPush(rects, h);
+                            int lx = nome.Port.cellsAt(lxs, ln);
+                            int stretch = nome.Port.cellsAt(stretches, ln);
+                            int count = Para.paInlinePiecesV(cps, buf, out, mapped, b, ln, lx, stretch, vis, pieces);
+                            if (count > 0) {
+                                int base = irBaseline(boxes, nodes, up, out, owner, metrics, paragraph, ln, b, lbs);
+                                int y = ((((y0 + nome.Port.cellsAt(tops, ln)) + base) + nome.Port.cellsAt(cum, ln)) - asc) - before;
+                                int h = ((asc + desc) + before) + after;
+                                int p = 0;
+                                while (p < count) {
+                                    int piece = p;
+                                    if (Usedtext.utRtl(t, rows, el) == 1) {
+                                        piece = (count - 1) - p;
+                                    }
+                                    int plo = nome.Port.cellsAt(pieces, piece * 2);
+                                    int phi = nome.Port.cellsAt(pieces, (piece * 2) + 1);
+                                    if ((phi >= plo) && (h > 0)) {
+                                        nome.Port.cellsPush(rects, b);
+                                        nome.Port.cellsPush(rects, paragraph);
+                                        nome.Port.cellsPush(rects, ln);
+                                        nome.Port.cellsPush(rects, plo);
+                                        nome.Port.cellsPush(rects, y);
+                                        nome.Port.cellsPush(rects, phi - plo);
+                                        nome.Port.cellsPush(rects, h);
+                                    }
+                                    p += 1;
+                                }
                             }
-                            p += 1;
                         }
-                        line += 1;
+                        ln += 1;
                     }
-                    nome.Port.cellsDrop(mapped, 0);
+                    j = lo;
+                    while (j <= hi) {
+                        nome.Port.cellsSet(mapped, j, -1);
+                        j += 1;
+                    }
                 }
             }
             ci += 1;
@@ -215,7 +326,7 @@ public final class Inlinerect {
         }
         return Round.rdFpCount(placed);
     }
-    public static int irBoxNeeded(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int b, int shadows, nome.Port.Cells scratch) {
+    public static int irBoxNeeded(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int b, int shadows, int filters, nome.Port.Cells scratch) {
         int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
         if (el < 0) {
             return 0;
@@ -237,7 +348,7 @@ public final class Inlinerect {
                 return 1;
             }
         }
-        if ((Filtervalue.fvEnabled(rows) == 1) && (Filtervalue.fvActive(t, rows, el) == 1)) {
+        if ((filters == 1) && (Filtervalue.fvActive(t, rows, el) == 1)) {
             return 1;
         }
         if (Usedlen.ulAlpha(lens, nodes, el) < 255) {
@@ -264,8 +375,9 @@ public final class Inlinerect {
         int b = 0;
         nome.Port.Cells scratch = nome.Port.newCells();
         int shadows = Shadowvalue.svEnabled(rows);
+        int filters = Filtervalue.fvEnabled(rows);
         while (b < Boxtree.bxCount(boxes)) {
-            if (irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, scratch) == 1) {
+            if (irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1) {
                 return 1;
             }
             b += 1;
@@ -283,10 +395,11 @@ public final class Inlinerect {
         int at = 1;
         nome.Port.Cells scratch = nome.Port.newCells();
         int shadows = Shadowvalue.svEnabled(rows);
+        int filters = Filtervalue.fvEnabled(rows);
         while ((at + 6) < nome.Port.cellsLen(rects)) {
             int box = nome.Port.cellsAt(rects, at);
             int k = 0;
-            if (irBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, scratch) == 1) {
+            if (irBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, filters, scratch) == 1) {
                 while (k < 7) {
                     nome.Port.cellsPush(stats, nome.Port.cellsAt(rects, at + k));
                     k += 1;

@@ -52,8 +52,11 @@ public final class Htmltransform {
         if (nome.Port.cellsAt(rows, n - 1) != -1156001) {
             return 0;
         }
+        if (Usedtext.utSparseCount(rows, Usedtext.usTransform()) == 0) {
+            return 0;
+        }
         int p = nome.Port.cellsAt(rows, n - 3);
-        int end = n - 3;
+        int end = Usedtext.utSparseEnd(rows);
         while (p < end) {
             if (nome.Port.cellsAt(rows, p + 1) == Usedtext.usTransform()) {
                 int from = nome.Port.cellsAt(rows, p + 2);

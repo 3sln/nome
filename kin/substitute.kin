@@ -52,7 +52,7 @@
             [nome.cascadeloop :refer [cw-text-at cw-text-len cw-text-var
                                       cw-text-url cw-css-space]]
             [nome.styleshare :refer [sy-fill]]
-            [nome.usedtext :refer [ut-slot-count ut-slot-row ut-extra-count ut-extra-prop ut-extra-field]]
+            [nome.usedtext :refer [ut-slot-count ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence]]
             [kin.lang :refer [defn declarefn return let set while if do
                               comment quot rem bit-or + - * < > <= >= == != and
                               or]]))
@@ -693,7 +693,8 @@
                                 (cells-push rows xw) (set count (+ count 1))))))
                       (set xf (+ xf 1)))))
               (set node (+ node 1))))
-        (if (> count 0) (do (cells-push rows start) (cells-push rows count) (cells-push rows -1156001)))))
+        (if (> count 0) (do (ut-sparse-push-presence rows start count)
+                             (cells-push rows start) (cells-push rows count) (cells-push rows -1156001)))))
     (return resolved)))
 
 ;; --------------------------------------------- which properties name a url

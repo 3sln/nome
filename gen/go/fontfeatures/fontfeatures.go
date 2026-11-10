@@ -443,6 +443,16 @@ func FfStyleActive(rows *port.Cells) int32 {
 	if port.CellsAt(rows, n-1) != -1156001 {
 		return 0
 	}
+	if usedtext.UtSparseCount(rows, 136) >= 0 {
+		var s int32 = 136
+		for s < usedtext.UsTransform() {
+			if usedtext.UtSparseCount(rows, s) > 0 {
+				return 1
+			}
+			s += 1
+		}
+		return 0
+	}
 	var at int32 = port.CellsAt(rows, n-3)
 	var count int32 = port.CellsAt(rows, n-2)
 	var i int32 = 0

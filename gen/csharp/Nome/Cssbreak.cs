@@ -37,6 +37,14 @@ public static class Cssbreak {
         if (nome.Port.CellsAt(rows, n - 1) != -1156001) {
             return 0;
         }
+        int c133 = Usedtext.UtSparseCount(rows, 133);
+        if (c133 >= 0) {
+            if ((c133 + (Usedtext.UtSparseCount(rows, 134) + Usedtext.UtSparseCount(rows, 135))) > 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
         int at = nome.Port.CellsAt(rows, n - 3);
         int count = nome.Port.CellsAt(rows, n - 2);
         int i = 0;

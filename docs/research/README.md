@@ -39,6 +39,7 @@ notes and evidence directories.
 - [footnotes.md](footnotes.md) — Production footnote integration, policies, area layout and subsequent implementation receipts.
 - [fuzzing.md](fuzzing.md) — Native Go fuzzing of nome's parsers, codecs and render; crashers, fixes and four-host replay (D1202–D1204).
 - [host-to-kin.md](host-to-kin.md) — Host-policy migration, arena enablers and the progress behind track HK.
+- [inventory-cpu.md](inventory-cpu.md) — The inventory's slowest inputs profiled: inline rectangles, sparse-row scans and SVG rebinding made linear; top ten per host (D1228).
 - [inline-boxes.md](inline-boxes.md) — Ordinary inline decoration, fragment geometry and independent printed measurements (D1169).
 - [leaders.md](leaders.md) — Multiple generated leaders, float bands and native line filling (D1165).
 - [locale-determinism.md](locale-determinism.md) — UTF-8 boundaries, invariant culture and the cross-host locale matrix (D1189).

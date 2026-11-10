@@ -193,12 +193,82 @@ pub(crate) fn sr_ancestor(nodes: &mut crate::port::Cells, target: i32, el: i32) 
     }
     return 0;
 }
+pub(crate) fn sr_bind_to(target_asset: &mut crate::port::Cells, mut tn: &mut crate::port::Cells, mut ta: &mut crate::port::Cells, mut tt: &mut crate::port::Cells, mut ts: &mut crate::port::Cells, mut tv: &mut crate::port::Cells, mut state: &mut crate::port::Cells, fragment: &[u8], nodes: &mut crate::port::Cells, el: i32, source: i32, target_source: i32, image: i32, mut variants: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(target_asset) < 12 {
+        return -1;
+    }
+    if crate::port::cells_at(target_asset, 6) < 0 {
+        if image == 1 {
+            return 0;
+        }
+        return -1;
+    }
+    if crate::port::cells_len(state) == 0 {
+        crate::port::cells_push(state, sa_unpack(target_asset, tn, ta, tt, ts, tv));
+    }
+    if crate::port::cells_at(state, 0) < 0 {
+        return -1;
+    }
+    let mut target: i32 = sf_target(target_asset, tn, ta, tt, fragment);
+    if (target_source == source) && (target >= 0) {
+        if sr_ancestor(nodes, target, el) == 1 {
+            target = -1;
+        }
+    }
+    if (image == 0) && (target >= 0) {
+        let vs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let vv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if sf_variant(variants, target_source, target, vs, vv) == 0 {
+            ss_shadow(tn, ta, tt, target, vs, vv);
+            if (crate::port::cells_len(variants) + 4 + crate::port::cells_len(vs) + crate::port::cells_len(vv)) > 4194304 {
+                return -2;
+            }
+            crate::port::cells_push(variants, target_source);
+            crate::port::cells_push(variants, target);
+            crate::port::cells_push(variants, crate::port::cells_len(vs));
+            crate::port::cells_push(variants, crate::port::cells_len(vv));
+            sa_copy(vs, 0, crate::port::cells_len(vs), variants);
+            sa_copy(vv, 0, crate::port::cells_len(vv), variants);
+        }
+    }
+    return target;
+}
+pub(crate) fn sr_bytes_same(a: &mut Vec<u8>, b: &mut Vec<u8>) -> i32 {
+    if ((a).len() as i32) != ((b).len() as i32) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < ((a).len() as i32) {
+        if ((a)[(i) as usize] as i32) != ((b)[(i) as usize] as i32) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
 pub(crate) fn sr_bind(asset: &mut crate::port::Cells, source: i32, mode: i32, base: &[u8], catalog: &mut crate::port::Cells, mut edges: &mut crate::port::Cells, mut variants: &mut crate::port::Cells) -> i32 {
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let styles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let values: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let self_asset: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sat: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ssv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let self_state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ext_asset: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xat: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xtx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xsv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ext_state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ext_url: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut ext_proc: i32 = -2;
+    let mut ext_source: i32 = -1;
     let mut el: i32 = 0;
     if crate::port::cells_at(asset, 6) < 0 {
         return 1;
@@ -213,66 +283,56 @@ pub(crate) fn sr_bind(asset: &mut crate::port::Cells, source: i32, mode: i32, ba
             let url: &mut Vec<u8> = &mut Vec::<u8>::new();
             let own: &mut Vec<u8> = &mut Vec::<u8>::new();
             let image: i32 = sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_image());
-            let target_asset: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let mut target_source: i32 = source;
             let mut target: i32 = -1;
+            let mut same_doc: i32 = 0;
+            let mut ext: i32 = 0;
             sr_href(nodes, attrs, text, el, href);
             if ((href).len() as i32) > 0 {
                 sf_fragment(&(href)[..], fragment);
                 if crate::port::blob_u8(&(href)[..], 0) == 35 {
-                    let source_size: i32 = sa_source_size(asset);
-                    sa_copy(asset, 0, source_size, target_asset);
+                    same_doc = 1;
                 } else {
                     sr_fetch(base, base, own);
                     if sr_fetch(base, &(href)[..], url) == 1 {
                         if sr_url_equal(&(url)[..], &(own)[..]) == 1 {
-                            let source_size: i32 = sa_source_size(asset);
-                            sa_copy(asset, 0, source_size, target_asset);
+                            same_doc = 1;
                         } else if (mode == 1) || ((image == 1) && (sr_data(&(url)[..]) == 1)) {
                             let mut processing: i32 = 1;
                             if image == 1 {
                                 processing = 0;
                             }
-                            target_source = sf_catalog_find_mode(catalog, &(url)[..], processing, target_asset);
+                            if (processing == ext_proc) && (sr_bytes_same(url, ext_url) == 1) {
+                                target_source = ext_source;
+                            } else {
+                                let mut k: i32 = 0;
+                                crate::port::cells_drop(ext_asset, 0);
+                                crate::port::cells_drop(ext_state, 0);
+                                crate::port::bytes_drop(ext_url, 0);
+                                while k < ((url).len() as i32) {
+                                    crate::port::bytes_push(ext_url, (url)[(k) as usize] as i32);
+                                    k += 1;
+                                }
+                                ext_proc = processing;
+                                ext_source = sf_catalog_find_mode(catalog, &(url)[..], processing, ext_asset);
+                                target_source = ext_source;
+                            }
+                            ext = 1;
                         }
                     }
                 }
-                if crate::port::cells_len(target_asset) >= 12 {
-                    if crate::port::cells_at(target_asset, 6) < 0 {
-                        if image == 1 {
-                            target = 0;
-                        }
-                    } else {
-                        let tn: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                        let ta: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                        let tt: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                        let ts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                        let tv: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                        if sa_unpack(target_asset, tn, ta, tt, ts, tv) >= 0 {
-                            target = sf_target(target_asset, tn, ta, tt, &(fragment)[..]);
-                            if (target_source == source) && (target >= 0) {
-                                if sr_ancestor(nodes, target, el) == 1 {
-                                    target = -1;
-                                }
-                            }
-                            if (image == 0) && (target >= 0) {
-                                let vs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                                let vv: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                                if sf_variant(variants, target_source, target, vs, vv) == 0 {
-                                    ss_shadow(tn, ta, tt, target, vs, vv);
-                                    if (crate::port::cells_len(variants) + 4 + crate::port::cells_len(vs) + crate::port::cells_len(vv)) > 4194304 {
-                                        return 0;
-                                    }
-                                    crate::port::cells_push(variants, target_source);
-                                    crate::port::cells_push(variants, target);
-                                    crate::port::cells_push(variants, crate::port::cells_len(vs));
-                                    crate::port::cells_push(variants, crate::port::cells_len(vv));
-                                    sa_copy(vs, 0, crate::port::cells_len(vs), variants);
-                                    sa_copy(vv, 0, crate::port::cells_len(vv), variants);
-                                }
-                            }
-                        }
+                if same_doc == 1 {
+                    if crate::port::cells_len(self_asset) == 0 {
+                        let source_size: i32 = sa_source_size(asset);
+                        sa_copy(asset, 0, source_size, self_asset);
                     }
+                    target = sr_bind_to(self_asset, sn, sat, stx, sst, ssv, self_state, &(fragment)[..], nodes, el, source, target_source, image, variants);
+                }
+                if ext == 1 {
+                    target = sr_bind_to(ext_asset, xn, xat, xtx, xst, xsv, ext_state, &(fragment)[..], nodes, el, source, target_source, image, variants);
+                }
+                if target == -2 {
+                    return 0;
                 }
             }
             if crate::port::cells_len(edges) > 262140 {

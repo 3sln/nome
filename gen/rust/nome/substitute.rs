@@ -781,6 +781,7 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
             node += 1;
         }
         if count > 0 {
+            ut_sparse_push_presence(rows, start, count);
             crate::port::cells_push(rows, start);
             crate::port::cells_push(rows, count);
             crate::port::cells_push(rows, -1156001);

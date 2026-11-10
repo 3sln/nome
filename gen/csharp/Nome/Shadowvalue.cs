@@ -250,10 +250,18 @@ public static class Shadowvalue {
     }
     public static int SvTextEnabled(nome.Port.Cells rows) {
         int n = nome.Port.CellsLen(rows);
+        int known = Usedtext.UtSparseCount(rows, Usedtext.UsTextShadow());
+        if (known >= 0) {
+            if (known > 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
         if (n >= 3) {
             if (nome.Port.CellsAt(rows, n - 1) == -1156001) {
                 int at = nome.Port.CellsAt(rows, n - 3);
-                while (at < (n - 3)) {
+                while (at < Usedtext.UtSparseEnd(rows)) {
                     if (nome.Port.CellsAt(rows, at + 1) == Usedtext.UsTextShadow()) {
                         return 1;
                     }
@@ -343,10 +351,18 @@ public static class Shadowvalue {
     }
     public static int SvEnabled(nome.Port.Cells rows) {
         int n = nome.Port.CellsLen(rows);
+        int known = Usedtext.UtSparseCount(rows, Usedtext.UsBoxShadow());
+        if (known >= 0) {
+            if ((known + (Usedtext.UtSparseCount(rows, Usedtext.UsTextShadow()) + Usedtext.UtSparseCount(rows, Usedtext.UsOutlineStyle()))) > 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
         if (n >= 3) {
             if (nome.Port.CellsAt(rows, n - 1) == -1156001) {
                 int at = nome.Port.CellsAt(rows, n - 3);
-                while (at < (n - 3)) {
+                while (at < Usedtext.UtSparseEnd(rows)) {
                     if ((nome.Port.CellsAt(rows, at + 1) == Usedtext.UsOutlineStyle()) || ((nome.Port.CellsAt(rows, at + 1) == Usedtext.UsBoxShadow()) || (nome.Port.CellsAt(rows, at + 1) == Usedtext.UsTextShadow()))) {
                         return 1;
                     }

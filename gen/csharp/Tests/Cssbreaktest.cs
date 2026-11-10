@@ -5,6 +5,41 @@ namespace nome;
 
 
 public static class Cssbreaktest {
+    [Xunit.Fact]
+    public static void TestSparsePresenceAnswersDocumentWideQuestionsInOneRead() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 125);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 6);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 1);
+        nome.Port.CellsPush(rows, 134);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 6);
+        nome.Port.CellsPush(rows, 1);
+        nome.Port.CellsPush(rows, 2);
+        nome.Port.CellsPush(rows, 169);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 6);
+        nome.Port.CellsPush(rows, 2);
+        Usedtext.UtSparsePushPresence(rows, 0, 3);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 3);
+        nome.Port.CellsPush(rows, -1156001);
+        nome.Port.AssertEq(nome.Port.CellsLen(rows), 66, "15 row cells, 48 counts, 3 trailer cells");
+        nome.Port.AssertEq(Usedtext.UtSparseEnd(rows), 15, "the rows end where the counts begin");
+        nome.Port.AssertEq(Usedtext.UtSparseCount(rows, 134), 1, "one overflow-wrap row");
+        nome.Port.AssertEq(Usedtext.UtSparseCount(rows, 169), 1, "one filter row");
+        nome.Port.AssertEq(Usedtext.UtSparseCount(rows, 133), 0, "no row for slot 133");
+        nome.Port.AssertEq(Usedtext.UtSparseCount(rows, 125), -1, "a slot below the table is unknown");
+        nome.Port.AssertEq(Cssbreak.CbOptional(rows), 1, "overflow-wrap requires the production controls");
+        nome.Port.AssertEq(Filtervalue.FvEnabled(rows), 1, "a filter is declared");
+        nome.Port.CellsSet(rows, 15 + (134 - 128), 0);
+        nome.Port.CellsSet(rows, 15 + (169 - 128), 0);
+        nome.Port.AssertEq(Cssbreak.CbOptional(rows), 0, "cb-optional reads the count, not the rows");
+        nome.Port.AssertEq(Filtervalue.FvEnabled(rows), 0, "fv-enabled reads the count, not the rows");
+    }
     internal static int Sample(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells controls, int ws, int tailor, int overflow, int spaces) {
         nome.Port.CellsDrop(text, 0);
         nome.Port.CellsDrop(buf, 0);

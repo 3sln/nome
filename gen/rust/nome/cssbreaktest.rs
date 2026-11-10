@@ -2,12 +2,49 @@
 // source: nome.cssbreaktest
 
 use crate::nome::cssbreak::*;
+use crate::nome::filtervalue::*;
 use crate::nome::intrinsic::*;
 use crate::nome::linebreak::*;
 use crate::nome::lines::*;
 use crate::nome::para::*;
+use crate::nome::usedtext::*;
 use crate::nome::wspace::*;
 
+#[test]
+fn test_sparse_presence_answers_document_wide_questions_in_one_read() {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 125);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 6);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 1);
+    crate::port::cells_push(rows, 134);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 6);
+    crate::port::cells_push(rows, 1);
+    crate::port::cells_push(rows, 2);
+    crate::port::cells_push(rows, 169);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 6);
+    crate::port::cells_push(rows, 2);
+    ut_sparse_push_presence(rows, 0, 3);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 3);
+    crate::port::cells_push(rows, -1156001);
+    crate::port::assert_eq(crate::port::cells_len(rows), 66, "15 row cells, 48 counts, 3 trailer cells");
+    crate::port::assert_eq(ut_sparse_end(rows), 15, "the rows end where the counts begin");
+    crate::port::assert_eq(ut_sparse_count(rows, 134), 1, "one overflow-wrap row");
+    crate::port::assert_eq(ut_sparse_count(rows, 169), 1, "one filter row");
+    crate::port::assert_eq(ut_sparse_count(rows, 133), 0, "no row for slot 133");
+    crate::port::assert_eq(ut_sparse_count(rows, 125), -1, "a slot below the table is unknown");
+    crate::port::assert_eq(cb_optional(rows), 1, "overflow-wrap requires the production controls");
+    crate::port::assert_eq(fv_enabled(rows), 1, "a filter is declared");
+    crate::port::cells_set(rows, 15 + (134 - 128), 0);
+    crate::port::cells_set(rows, 15 + (169 - 128), 0);
+    crate::port::assert_eq(cb_optional(rows), 0, "cb-optional reads the count, not the rows");
+    crate::port::assert_eq(fv_enabled(rows), 0, "fv-enabled reads the count, not the rows");
+}
 pub(crate) fn sample(mut text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut controls: &mut crate::port::Cells, ws: i32, tailor: i32, overflow: i32, spaces: i32) -> i32 {
     crate::port::cells_drop(text, 0);
     crate::port::cells_drop(buf, 0);

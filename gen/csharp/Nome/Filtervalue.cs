@@ -56,10 +56,18 @@ public static class Filtervalue {
     }
     public static int FvEnabled(nome.Port.Cells rows) {
         int n = nome.Port.CellsLen(rows);
+        int known = Usedtext.UtSparseCount(rows, Usedtext.UsFilter());
+        if (known >= 0) {
+            if (known > 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
         if (n >= 3) {
             if (nome.Port.CellsAt(rows, n - 1) == -1156001) {
                 int p = nome.Port.CellsAt(rows, n - 3);
-                while (p < (n - 3)) {
+                while (p < Usedtext.UtSparseEnd(rows)) {
                     if (nome.Port.CellsAt(rows, p + 1) == Usedtext.UsFilter()) {
                         return 1;
                     }

@@ -30,7 +30,7 @@
   (:require [nome.blendvalue :refer [bv-mode bv-isolation]]
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 new-cells]]
-            [nome.port :refer [cells-at cells-len cells-drop cells-push blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
             [nome.props :refer [prop-appearance prop-accent-color prop-filter prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
@@ -603,6 +603,47 @@
   (if (== slot (us-table-layout)) (return (prop-table-layout)))
   (if (== slot (us-empty-cells)) (return (prop-empty-cells)))
   (return (prop-caption-side)))
+
+;; THE SPARSE EXTENSION'S PRESENCE TABLE (D1228). `su-fill-text` writes the
+;; sparse rows -- five cells each, `[node slot from length writer]`, by node
+;; then slot -- and after them one count per sparse slot (128 up to 176),
+;; before the `[start count -1156001]` trailer. "Does any element declare a
+;; filter / a transform / a shadow" is then one read: those questions were
+;; asked once a paragraph or once a box and each walked every sparse row, so
+;; a document of p paragraphs and r sparse rows cost p x r (css-flexbox-1:
+;; a quarter of the Go run). An arena without the table -- a hand-built row
+;; arena -- answers -1 and its readers walk the rows as before.
+(defn ^:pub ^I32 ut-sparse-base [] (return 128))
+(defn ^:pub ^I32 ut-sparse-width [] (return 48))
+
+(defn ^:pub ^I32 ut-sparse-end [^Cells rows]
+  ;; One past the last sparse row, or -1 when the arena has no sparse part.
+  (let [^I32 n (cells-len rows)]
+    (if (< n 3) (return -1))
+    (if (!= (cells-at rows (- n 1)) -1156001) (return -1))
+    (return (+ (cells-at rows (- n 3)) (* (cells-at rows (- n 2)) 5)))))
+
+(defn ^:pub ^I32 ut-sparse-push-presence [^:mut ^Cells rows ^I32 start ^I32 count]
+  ;; Appends the table over the `count` rows at `start`.
+  (let [^I32 at (cells-len rows) ^:mut ^I32 i 0]
+    (while (< i (ut-sparse-width))
+      (do (cells-push rows 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i count)
+      (let [^I32 k (- (cells-at rows (+ (+ start (* i 5)) 1)) (ut-sparse-base))]
+        (if (and (>= k 0) (< k (ut-sparse-width)))
+          (cells-set rows (+ at k) (+ (cells-at rows (+ at k)) 1)))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ut-sparse-count [^Cells rows ^I32 slot]
+  ;; How many sparse rows name `slot`: 0 for an arena with no sparse part,
+  ;; -1 when it has one without the table (or `slot` is outside it).
+  (let [^I32 end (ut-sparse-end rows) ^I32 k (- slot (ut-sparse-base))]
+    (if (< end 0) (return 0))
+    (if (!= (- (- (cells-len rows) 3) end) (ut-sparse-width)) (return -1))
+    (if (or (< k 0) (>= k (ut-sparse-width))) (return -1))
+    (return (cells-at rows (+ end k)))))
 
 (defn ^:pub ^I32 ut-dense-len [^Cells rows]
   (let [^I32 n (cells-len rows)]
@@ -1214,8 +1255,9 @@
   (let [^I32 n (cells-len rows)]
     (if (< n 3) (return 0))
     (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+    (if (== (ut-sparse-count rows (us-clip-path)) 0) (return 0))
     (let [^:mut ^I32 at (cells-at rows (- n 3))]
-      (while (< at (- n 3))
+      (while (< at (ut-sparse-end rows))
         (do (if (== (cells-at rows (+ at 1)) (us-clip-path))
               (if (== (ut-clip-active t rows (cells-at rows at)) 1) (return 1)))
             (set at (+ at 5))))))
@@ -1238,8 +1280,9 @@
 (defn ^:pub ^I32 ut-any-mask [^Blob t ^Cells rows]
  (let [^I32 n (cells-len rows)]
   (if (< n 3) (return 0)) (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+  (if (== (ut-sparse-count rows (us-mask-image)) 0) (return 0))
   (let [^:mut ^I32 at (cells-at rows (- n 3))]
-   (while (< at (- n 3))
+   (while (< at (ut-sparse-end rows))
     (do (if (== (cells-at rows (+ at 1)) (us-mask-image))
           (if (== (ut-mask-active t rows (cells-at rows at)) 1) (return 1)))
         (set at (+ at 5)))))) (return 0))
@@ -1258,7 +1301,8 @@
  (let [^I32 n (cells-len rows)]
   (if (< n 3) (return 0))
   (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
-  (let [^:mut ^I32 at (cells-at rows (- n 3)) ^I32 end (- n 3)]
+  (if (and (== (ut-sparse-count rows (us-mix-blend-mode)) 0) (== (ut-sparse-count rows (us-isolation)) 0)) (return 0))
+  (let [^:mut ^I32 at (cells-at rows (- n 3)) ^I32 end (ut-sparse-end rows)]
    (while (< at end)
     (let [^I32 slot (cells-at rows (+ at 1)) ^I32 el (cells-at rows at)]
      (if (== slot (us-mix-blend-mode)) (if (> (ut-blend-mode t rows el) 0) (return 1)))

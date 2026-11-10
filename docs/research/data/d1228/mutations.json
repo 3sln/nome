@@ -1,0 +1,66 @@
+[
+ {
+  "name": "d1228-candidates-no-fallback",
+  "file": "kin/inlinerect.kin",
+  "change": "(while (and (< scan (cells-len candidates)) (< idx 0)) -> (while (and (< scan 0) (< idx 0))",
+  "gate": "unit go arm: go test nome/inlinerecttest",
+  "result": "RED",
+  "detail": "--- FAIL: TestInlineCandidatesAreFoundOncePerOwnerRun (0.00s) | want 3 | want 12"
+ },
+ {
+  "name": "d1228-candidates-hi-at-run-start",
+  "file": "kin/inlinerect.kin",
+  "change": "(cells-set chi idx (- e 1)) -> (cells-set chi idx oi)",
+  "gate": "unit go arm: go test nome/inlinerecttest",
+  "result": "RED",
+  "detail": "--- FAIL: TestInlineCandidatesAreFoundOncePerOwnerRun (0.00s) | want 4 | want 9"
+ },
+ {
+  "name": "d1228-candidates-no-prev-chain",
+  "file": "kin/inlinerect.kin",
+  "change": "(if (>= inprev 0)                         (set idx (cells-at pidx inprev)) -> (if (>= inprev 0)                         (set idx -1)",
+  "gate": "unit go arm: go test nome/inlinerecttest",
+  "result": "RED",
+  "detail": "--- FAIL: TestInlineCandidatesAreFoundOncePerOwnerRun (0.00s) | want 3 | want 4"
+ },
+ {
+  "name": "d1228-ext-cache-ignores-url",
+  "file": "kin/svgresolve.kin",
+  "change": "(== (sr-bytes-same url ext-url) 1) -> (>= (sr-bytes-same url ext-url) 0)",
+  "gate": "unit go arm: go test nome/svginstancetest",
+  "result": "RED",
+  "detail": "--- FAIL: TestSvgUsesOfAlternatingExternalSourcesBindEachToItsOwn (0.00s) | FAIL | FAIL\tnome/svginstancetest\t2.336s"
+ },
+ {
+  "name": "d1228-presence-off-by-one",
+  "file": "kin/usedtext.kin",
+  "change": "(cells-set rows (+ at k) (+ (cells-at rows (+ at k)) 1)) -> (cells-set rows (+ at (+ k 1)) (+ (cells-at rows (+ at k)) 1))",
+  "gate": "unit go arm: go test nome/cssbreaktest",
+  "result": "RED",
+  "detail": "--- FAIL: TestSparsePresenceAnswersDocumentWideQuestionsInOneRead (0.00s) | want 1 | want 1"
+ },
+ {
+  "name": "d1228-cb-optional-walks",
+  "file": "kin/cssbreak.kin",
+  "change": "(if (>= c133 0) -> (if (>= c133 9)",
+  "gate": "unit go arm: go test nome/cssbreaktest",
+  "result": "RED",
+  "detail": "--- FAIL: TestSparsePresenceAnswersDocumentWideQuestionsInOneRead (0.00s) | want 0 | FAIL"
+ },
+ {
+  "name": "d1228-fv-enabled-walks",
+  "file": "kin/filtervalue.kin",
+  "change": "(if (>= known 0) (if (> known 0) (return 1) (return 0))) -> (if (>= known 9) (if (> known 0) (return 1) (return 0)))",
+  "gate": "unit go arm: go test nome/cssbreaktest",
+  "result": "RED",
+  "detail": "--- FAIL: TestSparsePresenceAnswersDocumentWideQuestionsInOneRead (0.00s) | want 0 | FAIL"
+ },
+ {
+  "name": "d1228-ext-cache-keeps-stale-unpack",
+  "file": "kin/svgresolve.kin",
+  "change": "(cells-drop ext-asset 0) (cells-drop ext-state 0) -> (cells-drop ext-asset 0)",
+  "gate": "unit go arm: go test nome/svginstancetest",
+  "result": "RED",
+  "detail": "--- FAIL: TestSvgUsesOfAlternatingExternalSourcesBindEachToItsOwn (0.00s) | want 4 | FAIL\tnome/svginstancetest\t2.028s"
+ }
+]

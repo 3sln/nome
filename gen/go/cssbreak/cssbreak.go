@@ -48,6 +48,14 @@ func CbOptional(rows *port.Cells) int32 {
 	if port.CellsAt(rows, n-1) != -1156001 {
 		return 0
 	}
+	var c133 int32 = usedtext.UtSparseCount(rows, 133)
+	if c133 >= 0 {
+		if (c133 + (usedtext.UtSparseCount(rows, 134) + usedtext.UtSparseCount(rows, 135))) > 0 {
+			return 1
+		} else {
+			return 0
+		}
+	}
 	var at int32 = port.CellsAt(rows, n-3)
 	var count int32 = port.CellsAt(rows, n-2)
 	var i int32 = 0

@@ -418,6 +418,16 @@ public final class Fontfeatures {
         if (nome.Port.cellsAt(rows, n - 1) != -1156001) {
             return 0;
         }
+        if (Usedtext.utSparseCount(rows, 136) >= 0) {
+            int s = 136;
+            while (s < Usedtext.usTransform()) {
+                if (Usedtext.utSparseCount(rows, s) > 0) {
+                    return 1;
+                }
+                s += 1;
+            }
+            return 0;
+        }
         int at = nome.Port.cellsAt(rows, n - 3);
         int count = nome.Port.cellsAt(rows, n - 2);
         int i = 0;

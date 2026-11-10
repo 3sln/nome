@@ -382,3 +382,27 @@ func TestSvgSameSourceInstancesShareTheirSourceButChargeItsSize(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(colours), 1000, "every shared instance draws its rect")
 	port.AssertEq(t, stDraw(port.BytesBlob(large), 6400, 6400, refused), 0, "fifty more groups charged per instance do not fit")
 }
+
+func TestSvgUsesOfAlternatingExternalSourcesBindEachToItsOwn(t *testing.T) {
+	// D1228: a reference naming the document the one before it named reuses that document's unpack;
+	// one naming another document unpacks that one, so A#p, B#q, A#p, A#p draw red, blue, red, red.
+	var pa *port.Cells = port.NewCells()
+	var pb *port.Cells = port.NewCells()
+	var catalog *port.Cells = port.NewCells()
+	var asset *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var names *port.Bytes = port.NewBytes()
+	svgasset.SaRead(port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><rect id='p' width='10' height='10' fill='red'/></svg>"), pa)
+	svgasset.SaRead(port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><rect id='q' width='10' height='10' fill='blue'/></svg>"), pb)
+	svgresolve.SrStep(pa, port.TextBlob(""), port.TextBlob("https://e.test/parts/a.svg"), -2, 0, rows, names, catalog)
+	svgresolve.SrStep(pb, port.TextBlob(""), port.TextBlob("https://e.test/parts/b.svg"), -2, 0, rows, names, catalog)
+	stPrepare(port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><use href='parts/a.svg#p'/><use href='parts/b.svg#q'/><use href='parts/a.svg#p'/><use href='parts/a.svg#p'/><use href='parts/b.svg#p'/></svg>"), 1, port.TextBlob("https://e.test/invoice.svg"), catalog, asset)
+	port.AssertEq(t, svgpaint.SgPaint(asset, 6400, 6400, tape), 1, "two external source graphs")
+	stColours(tape, colours)
+	port.AssertEq(t, port.CellsLen(colours), 4, "four uses find their target; b.svg has no #p")
+	port.AssertThat(t, port.CellsAt(colours, 0) != port.CellsAt(colours, 1), "a.svg's red and b.svg's blue differ")
+	port.AssertEq(t, port.CellsAt(colours, 2), port.CellsAt(colours, 0), "back to a.svg after b.svg")
+	port.AssertEq(t, port.CellsAt(colours, 3), port.CellsAt(colours, 0), "a.svg again, from the reused unpack")
+}

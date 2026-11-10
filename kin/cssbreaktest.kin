@@ -1,3 +1,28 @@
+(deftest test-sparse-presence-answers-document-wide-questions-in-one-read
+  ;; D1228: the computed-text table's sparse rows carry one count per slot
+  ;; 128..175 after them. Rows: math-style (125) on node 0, overflow-wrap
+  ;; (134) on node 1, filter (169) on node 2.
+  (let [^Cells rows (new-cells)]
+    (cells-push rows 0) (cells-push rows 125) (cells-push rows 0) (cells-push rows 6) (cells-push rows 0)
+    (cells-push rows 1) (cells-push rows 134) (cells-push rows 0) (cells-push rows 6) (cells-push rows 1)
+    (cells-push rows 2) (cells-push rows 169) (cells-push rows 0) (cells-push rows 6) (cells-push rows 2)
+    (ut-sparse-push-presence rows 0 3)
+    (cells-push rows 0) (cells-push rows 3) (cells-push rows -1156001)
+    (assert-eq (cells-len rows) 66 "15 row cells, 48 counts, 3 trailer cells")
+    (assert-eq (ut-sparse-end rows) 15 "the rows end where the counts begin")
+    (assert-eq (ut-sparse-count rows 134) 1 "one overflow-wrap row")
+    (assert-eq (ut-sparse-count rows 169) 1 "one filter row")
+    (assert-eq (ut-sparse-count rows 133) 0 "no row for slot 133")
+    (assert-eq (ut-sparse-count rows 125) -1 "a slot below the table is unknown")
+    (assert-eq (cb-optional rows) 1 "overflow-wrap requires the production controls")
+    (assert-eq (fv-enabled rows) 1 "a filter is declared")
+    ;; THE ANSWER IS THE TABLE'S, NOT A WALK: zero the counts and the rows
+    ;; are not consulted -- the per-paragraph question costs one read.
+    (cells-set rows (+ 15 (- 134 128)) 0)
+    (cells-set rows (+ 15 (- 169 128)) 0)
+    (assert-eq (cb-optional rows) 0 "cb-optional reads the count, not the rows")
+    (assert-eq (fv-enabled rows) 0 "fv-enabled reads the count, not the rows")))
+
 ;; Spec arithmetic over ten-unit letters and five-unit preserved spaces.
 (ns nome.cssbreaktest
   (:require [nome.lang :refer [I32 Cells]]
@@ -8,8 +33,10 @@
             [nome.cssbreak :refer [cb-index cb-opportunity cb-index-ws cb-common-el cb-chain-needed cb-optional]]
             [nome.lines :refer [ln-index ln-line-count ln-line-width ln-css-mode ln-paint-width-x ln-render-lines ln-visible-line-end ln-css-at ln-inline-marker]]
             [nome.intrinsic :refer [in-para-min-x in-para-max-x]]
+            [nome.usedtext :refer [ut-sparse-push-presence ut-sparse-count ut-sparse-end]]
+            [nome.filtervalue :refer [fv-enabled]]
             [nome.linebreak :refer [lb-tailor lb-loose lb-strict lb-wb-keep-all]]
-            [kin.lang :refer [defn return let set while if do + * < ==]]))
+            [kin.lang :refer [defn return let set while if do + - * < ==]]))
 
 (defn ^I32 sample [^:mut ^Cells text ^:mut ^Cells buf ^:mut ^Cells controls
                      ^I32 ws ^I32 tailor ^I32 overflow ^I32 spaces]

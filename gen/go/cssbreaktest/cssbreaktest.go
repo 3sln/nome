@@ -5,14 +5,51 @@ package cssbreaktest
 
 import (
 	"nome/cssbreak"
+	"nome/filtervalue"
 	"nome/intrinsic"
 	"nome/linebreak"
 	"nome/lines"
 	"nome/para"
 	"nome/port"
+	"nome/usedtext"
 	"nome/wspace"
 	"testing"
 )
+
+func TestSparsePresenceAnswersDocumentWideQuestionsInOneRead(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 125)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 6)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 1)
+	port.CellsPush(rows, 134)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 6)
+	port.CellsPush(rows, 1)
+	port.CellsPush(rows, 2)
+	port.CellsPush(rows, 169)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 6)
+	port.CellsPush(rows, 2)
+	usedtext.UtSparsePushPresence(rows, 0, 3)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 3)
+	port.CellsPush(rows, -1156001)
+	port.AssertEq(t, port.CellsLen(rows), 66, "15 row cells, 48 counts, 3 trailer cells")
+	port.AssertEq(t, usedtext.UtSparseEnd(rows), 15, "the rows end where the counts begin")
+	port.AssertEq(t, usedtext.UtSparseCount(rows, 134), 1, "one overflow-wrap row")
+	port.AssertEq(t, usedtext.UtSparseCount(rows, 169), 1, "one filter row")
+	port.AssertEq(t, usedtext.UtSparseCount(rows, 133), 0, "no row for slot 133")
+	port.AssertEq(t, usedtext.UtSparseCount(rows, 125), -1, "a slot below the table is unknown")
+	port.AssertEq(t, cssbreak.CbOptional(rows), 1, "overflow-wrap requires the production controls")
+	port.AssertEq(t, filtervalue.FvEnabled(rows), 1, "a filter is declared")
+	port.CellsSet(rows, 15+(134-128), 0)
+	port.CellsSet(rows, 15+(169-128), 0)
+	port.AssertEq(t, cssbreak.CbOptional(rows), 0, "cb-optional reads the count, not the rows")
+	port.AssertEq(t, filtervalue.FvEnabled(rows), 0, "fv-enabled reads the count, not the rows")
+}
 
 func sample(text *port.Cells, buf *port.Cells, controls *port.Cells, ws int32, tailor int32, overflow int32, spaces int32) int32 {
 	port.CellsDrop(text, 0)

@@ -4,7 +4,7 @@
 (ns nome.filtervalue
  (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i64 i32]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
-           [nome.usedtext :refer [ut-from ut-to ut-writer ut-colour-word us-filter us-color]]
+           [nome.usedtext :refer [ut-from ut-to ut-writer ut-colour-word us-filter us-color ut-sparse-count ut-sparse-end]]
            [nome.boxtree :refer [bx-count bx-at bf-el]]
            [nome.dom :refer [node-at nf-kind nk-text]]
            [nome.usedlen :refer [ul-font-size]]
@@ -33,10 +33,11 @@
  (if (< el 0) (return 0))
  (return (sv-active t rows el (us-filter))))
 (defn ^:pub ^I32 fv-enabled [^Cells rows]
- (let [^I32 n (cells-len rows)]
+ (let [^I32 n (cells-len rows) ^I32 known (ut-sparse-count rows (us-filter))]
+  (if (>= known 0) (if (> known 0) (return 1) (return 0)))
   (if (>= n 3) (if (== (cells-at rows (- n 1)) -1156001)
    (let [^:mut ^I32 p (cells-at rows (- n 3))]
-    (while (< p (- n 3)) (do (if (== (cells-at rows (+ p 1)) (us-filter)) (return 1)) (set p (+ p 5)))))))) (return 0))
+    (while (< p (ut-sparse-end rows)) (do (if (== (cells-at rows (+ p 1)) (us-filter)) (return 1)) (set p (+ p 5)))))))) (return 0))
 (defn ^:pub ^I32 fv-read [^Blob t ^I32 from ^I32 to ^I32 current ^Cells context ^:mut ^Cells out]
  (cells-drop out 0)
  (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells)

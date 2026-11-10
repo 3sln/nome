@@ -255,10 +255,18 @@ pub fn sv_has(data: &mut crate::port::Cells, r#box: i32, kind: i32) -> i32 {
 }
 pub fn sv_text_enabled(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
+    let known: i32 = ut_sparse_count(rows, us_text_shadow());
+    if known >= 0 {
+        if known > 0 {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
     if n >= 3 {
         if crate::port::cells_at(rows, n - 1) == -1156001 {
             let mut at: i32 = crate::port::cells_at(rows, n - 3);
-            while at < (n - 3) {
+            while at < ut_sparse_end(rows) {
                 if crate::port::cells_at(rows, at + 1) == us_text_shadow() {
                     return 1;
                 }
@@ -348,10 +356,18 @@ pub(crate) fn sv_outline_record(t: &[u8], rows: &mut crate::port::Cells, sizes: 
 }
 pub fn sv_enabled(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
+    let known: i32 = ut_sparse_count(rows, us_box_shadow());
+    if known >= 0 {
+        if (known + (ut_sparse_count(rows, us_text_shadow()) + ut_sparse_count(rows, us_outline_style()))) > 0 {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
     if n >= 3 {
         if crate::port::cells_at(rows, n - 1) == -1156001 {
             let mut at: i32 = crate::port::cells_at(rows, n - 3);
-            while at < (n - 3) {
+            while at < ut_sparse_end(rows) {
                 if (crate::port::cells_at(rows, at + 1) == us_outline_style()) || ((crate::port::cells_at(rows, at + 1) == us_box_shadow()) || (crate::port::cells_at(rows, at + 1) == us_text_shadow())) {
                     return 1;
                 }

@@ -418,6 +418,16 @@ public static class Fontfeatures {
         if (nome.Port.CellsAt(rows, n - 1) != -1156001) {
             return 0;
         }
+        if (Usedtext.UtSparseCount(rows, 136) >= 0) {
+            int s = 136;
+            while (s < Usedtext.UsTransform()) {
+                if (Usedtext.UtSparseCount(rows, s) > 0) {
+                    return 1;
+                }
+                s += 1;
+            }
+            return 0;
+        }
         int at = nome.Port.CellsAt(rows, n - 3);
         int count = nome.Port.CellsAt(rows, n - 2);
         int i = 0;

@@ -5,6 +5,7 @@ package inlinerecttest
 
 import (
 	"nome/boxtree"
+	"nome/display"
 	"nome/dom"
 	"nome/fragment"
 	"nome/inlinerect"
@@ -145,4 +146,76 @@ func TestInlineFontBaselineFollowsTextAliasesAndNestedAncestorRows(t *testing.T)
 	port.CellsSet(owner, 0, 3)
 	port.AssertEq(t, para.PaBoxBaselineOf(out, owner, metrics, 0, 0, 3, lbs), 11, "nested child has its own additional two-unit raise")
 	port.AssertEq(t, inlinerect.IrBaseline(boxes, nodes, up, out, owner, metrics, 0, 0, 1, lbs), 13, "background retains the ancestor's baseline rather than the child's")
+}
+
+func candBox(boxes *port.Cells, up *port.Cells, outer int32, inner int32, parent int32) int32 {
+	var b int32 = port.CellsLen(boxes) / boxtree.BoxStride()
+	var f int32 = 0
+	for f < boxtree.BoxStride() {
+		if f == boxtree.BfEl() {
+			port.CellsPush(boxes, b)
+		} else if f == boxtree.BfOuter() {
+			port.CellsPush(boxes, outer)
+		} else if f == boxtree.BfInner() {
+			port.CellsPush(boxes, inner)
+		} else {
+			port.CellsPush(boxes, 0)
+		}
+		f += 1
+	}
+	port.CellsPush(up, parent)
+	return 0
+}
+
+func candRun(owner *port.Cells, who int32, n int32) int32 {
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(owner, who)
+		i += 1
+	}
+	return 0
+}
+
+func TestInlineCandidatesAreFoundOncePerOwnerRun(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var up *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var cand *port.Cells = port.NewCells()
+	var lo *port.Cells = port.NewCells()
+	var hi *port.Cells = port.NewCells()
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkText(), 0, 1)
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkText(), 0, 1)
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkText(), 0, 1)
+	candBox(boxes, up, display.OtBlock(), display.ItFlowRoot(), -1)
+	candBox(boxes, up, display.OtInline(), display.ItFlow(), 0)
+	candBox(boxes, up, display.OtInline(), display.ItFlow(), 1)
+	candBox(boxes, up, display.OtInline(), display.ItFlow(), 2)
+	candBox(boxes, up, display.OtInline(), display.ItFlow(), 0)
+	candBox(boxes, up, display.OtInline(), display.ItFlow(), 4)
+	candBox(boxes, up, display.OtInline(), display.ItFlowRoot(), 0)
+	candBox(boxes, up, display.OtInline(), display.ItFlow(), 1)
+	candRun(owner, 7, 3)
+	candRun(owner, 3, 2)
+	candRun(owner, 7, 1)
+	candRun(owner, 5, 4)
+	candRun(owner, 6, 1)
+	candRun(owner, 0, 1)
+	candRun(owner, 7, 1)
+	port.AssertEq(t, inlinerect.IrCandidates(boxes, nodes, up, owner, 0, cand, lo, hi), 7, "seven owner runs over thirteen characters: one chain each")
+	port.AssertEq(t, port.CellsLen(cand), 3, "A, B and C once each; the inline-block and the paragraph are not candidates")
+	port.AssertEq(t, port.CellsAt(cand, 0), 1, "A first, at its first character")
+	port.AssertEq(t, port.CellsAt(cand, 1), 2, "B, nested in A, second")
+	port.AssertEq(t, port.CellsAt(cand, 2), 4, "C third")
+	port.AssertEq(t, port.CellsAt(lo, 0), 0, "A starts at character 0")
+	port.AssertEq(t, port.CellsAt(hi, 0), 12, "A's last character is 12, past the paragraph's own: found again, not added again")
+	port.AssertEq(t, port.CellsAt(lo, 1), 3, "B starts at 3")
+	port.AssertEq(t, port.CellsAt(hi, 1), 4, "B ends at 4")
+	port.AssertEq(t, port.CellsAt(lo, 2), 6, "C starts at 6")
+	port.AssertEq(t, port.CellsAt(hi, 2), 9, "C ends at 9")
 }

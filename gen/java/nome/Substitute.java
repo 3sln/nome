@@ -773,6 +773,7 @@ public final class Substitute {
                 node += 1;
             }
             if (count > 0) {
+                Usedtext.utSparsePushPresence(rows, start, count);
                 nome.Port.cellsPush(rows, start);
                 nome.Port.cellsPush(rows, count);
                 nome.Port.cellsPush(rows, -1156001);

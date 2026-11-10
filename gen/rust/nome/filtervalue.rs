@@ -62,10 +62,18 @@ pub fn fv_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
 }
 pub fn fv_enabled(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
+    let known: i32 = ut_sparse_count(rows, us_filter());
+    if known >= 0 {
+        if known > 0 {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
     if n >= 3 {
         if crate::port::cells_at(rows, n - 1) == -1156001 {
             let mut p: i32 = crate::port::cells_at(rows, n - 3);
-            while p < (n - 3) {
+            while p < ut_sparse_end(rows) {
                 if crate::port::cells_at(rows, p + 1) == us_filter() {
                     return 1;
                 }

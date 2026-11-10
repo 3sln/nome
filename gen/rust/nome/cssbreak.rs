@@ -41,6 +41,14 @@ pub fn cb_optional(rows: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_at(rows, n - 1) != -1156001 {
         return 0;
     }
+    let c133: i32 = ut_sparse_count(rows, 133);
+    if c133 >= 0 {
+        if (c133 + (ut_sparse_count(rows, 134) + ut_sparse_count(rows, 135))) > 0 {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
     let mut at: i32 = crate::port::cells_at(rows, n - 3);
     let count: i32 = crate::port::cells_at(rows, n - 2);
     let mut i: i32 = 0;

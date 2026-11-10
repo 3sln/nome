@@ -1,16 +1,17 @@
 (ns nome.inlinerecttest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
-            [nome.port :refer [cells-at cells-push cells-set]]
-            [nome.inlinerect :refer [ir-place ir-baseline]]
-            [nome.boxtree :refer [box-stride bf-el]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set]]
+            [nome.inlinerect :refer [ir-place ir-baseline ir-candidates]]
+            [nome.boxtree :refer [box-stride bf-el bf-outer bf-inner]]
+            [nome.display :refer [ot-block ot-inline it-flow it-flow-root]]
             [nome.dom :refer [new-node nk-element nk-text node-stride]]
             [nome.linebox :refer [lb-length]]
             [nome.para :refer [pa-box-baseline-of]]
             [nome.fragment :refer [fr-push fr-at ff-inline-size ff-block-size ff-strip-offset ff-strip-size fr-no-baseline fr-complete]]
             [nome.round :refer [rd-fp-at rd-fp-count rd-fp-box rd-fp-inline rd-fp-block rd-fp-page]]
             [nome.lu :refer [lu-none]]
-            [kin.lang :refer [defn return let set while if do + - * < ==]]))
+            [kin.lang :refer [defn return let set while if do quot + - * < ==]]))
 
 (defn ^I32 parent-placement [^:mut ^Cells frags ^:mut ^Cells placed]
   (fr-push frags 7 100 100 0 0 0 (fr-no-baseline) (fr-no-baseline) (fr-complete))
@@ -89,3 +90,51 @@
     (cells-set owner 0 3)
     (assert-eq (pa-box-baseline-of out owner metrics 0 0 3 lbs) 11 "nested child has its own additional two-unit raise")
     (assert-eq (ir-baseline boxes nodes up out owner metrics 0 0 1 lbs) 13 "background retains the ancestor's baseline rather than the child's")))
+
+(defn ^I32 cand-box [^:mut ^Cells boxes ^:mut ^Cells up ^I32 outer ^I32 inner ^I32 parent]
+  (let [^I32 b (quot (cells-len boxes) (box-stride)) ^:mut ^I32 f 0]
+    (while (< f (box-stride))
+      (do (if (== f (bf-el)) (cells-push boxes b)
+            (if (== f (bf-outer)) (cells-push boxes outer)
+              (if (== f (bf-inner)) (cells-push boxes inner) (cells-push boxes 0))))
+          (set f (+ f 1))))
+    (cells-push up parent))
+  (return 0))
+
+(defn ^I32 cand-run [^:mut ^Cells owner ^I32 who ^I32 n]
+  (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push owner who) (set i (+ i 1)))))
+  (return 0))
+
+(deftest test-inline-candidates-are-found-once-per-owner-run
+  ;; D1228: ir-build's boxes come from ONE chain walk per run of characters
+  ;; with one owner, not one per character, each box once with the first and
+  ;; last character under it. Paragraph 0; span A (1) holds span B (2, text 3)
+  ;; and its own text 7; span C (4, text 5); an inline-block 6 is atomic.
+  (let [^Cells boxes (new-cells) ^Cells nodes (new-cells) ^Cells up (new-cells)
+        ^Cells owner (new-cells) ^Cells cand (new-cells) ^Cells lo (new-cells) ^Cells hi (new-cells)]
+    (new-node nodes (nk-element) 0 0) (new-node nodes (nk-element) 0 0) (new-node nodes (nk-element) 0 0)
+    (new-node nodes (nk-text) 0 1) (new-node nodes (nk-element) 0 0) (new-node nodes (nk-text) 0 1)
+    (new-node nodes (nk-element) 0 0) (new-node nodes (nk-text) 0 1)
+    (cand-box boxes up (ot-block) (it-flow-root) -1)
+    (cand-box boxes up (ot-inline) (it-flow) 0)
+    (cand-box boxes up (ot-inline) (it-flow) 1)
+    (cand-box boxes up (ot-inline) (it-flow) 2)
+    (cand-box boxes up (ot-inline) (it-flow) 0)
+    (cand-box boxes up (ot-inline) (it-flow) 4)
+    (cand-box boxes up (ot-inline) (it-flow-root) 0)
+    (cand-box boxes up (ot-inline) (it-flow) 1)
+    ;; chars 0-2 A's text, 3-4 B's, 5 A's, 6-9 C's, 10 the inline-block,
+    ;; 11 the paragraph's own, and 12 A's again after it.
+    (cand-run owner 7 3) (cand-run owner 3 2) (cand-run owner 7 1) (cand-run owner 5 4)
+    (cand-run owner 6 1) (cand-run owner 0 1) (cand-run owner 7 1)
+    (assert-eq (ir-candidates boxes nodes up owner 0 cand lo hi) 7 "seven owner runs over thirteen characters: one chain each")
+    (assert-eq (cells-len cand) 3 "A, B and C once each; the inline-block and the paragraph are not candidates")
+    (assert-eq (cells-at cand 0) 1 "A first, at its first character")
+    (assert-eq (cells-at cand 1) 2 "B, nested in A, second")
+    (assert-eq (cells-at cand 2) 4 "C third")
+    (assert-eq (cells-at lo 0) 0 "A starts at character 0")
+    (assert-eq (cells-at hi 0) 12 "A's last character is 12, past the paragraph's own: found again, not added again")
+    (assert-eq (cells-at lo 1) 3 "B starts at 3")
+    (assert-eq (cells-at hi 1) 4 "B ends at 4")
+    (assert-eq (cells-at lo 2) 6 "C starts at 6")
+    (assert-eq (cells-at hi 2) 9 "C ends at 9")))

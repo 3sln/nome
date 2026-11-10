@@ -13,11 +13,13 @@ import (
 	"nome/geom"
 	"nome/linebox"
 	"nome/lines"
+	"nome/lu"
 	"nome/paintfill"
 	"nome/para"
 	"nome/port"
 	"nome/round"
 	"nome/shadowvalue"
+	"nome/shape"
 	"nome/usedlen"
 	"nome/usedtext"
 )
@@ -66,6 +68,81 @@ func IrBaseline(boxes *port.Cells, nodes *port.Cells, up *port.Cells, out *port.
 	return linebox.LbBaselineFromTop(lbs)
 }
 
+func irChainHas(chain *port.Cells, box int32) int32 {
+	var i int32 = 0
+	for i < port.CellsLen(chain) {
+		if port.CellsAt(chain, i) == box {
+			return i
+		}
+		i += 1
+	}
+	return -1
+}
+
+func IrCandidates(boxes *port.Cells, nodes *port.Cells, up *port.Cells, owner *port.Cells, paragraph int32, candidates *port.Cells, clo *port.Cells, chi *port.Cells) int32 {
+	port.CellsDrop(candidates, 0)
+	port.CellsDrop(clo, 0)
+	port.CellsDrop(chi, 0)
+	var chain *port.Cells = port.NewCells()
+	var cidx *port.Cells = port.NewCells()
+	var pchain *port.Cells = port.NewCells()
+	var pidx *port.Cells = port.NewCells()
+	var oi int32 = 0
+	var runs int32 = 0
+	var nown int32 = port.CellsLen(owner)
+	for oi < nown {
+		var who int32 = port.CellsAt(owner, oi)
+		var e int32 = oi + 1
+		for (e < nown) && (port.CellsAt(owner, e) == who) {
+			e += 1
+		}
+		port.CellsDrop(chain, 0)
+		port.CellsDrop(cidx, 0)
+		var ancestor int32 = who
+		for (ancestor >= 0) && (ancestor != paragraph) {
+			var ae int32 = boxtree.BxAt(boxes, ancestor, boxtree.BfEl())
+			if (ae >= 0) && (dom.NodeAt(nodes, ae, dom.NfKind()) == dom.NkElement()) {
+				if (boxtree.BxAt(boxes, ancestor, boxtree.BfOuter()) == display.OtInline()) && (para.PaAtomicBox(boxes, ancestor) == 0) {
+					var inprev int32 = irChainHas(pchain, ancestor)
+					var idx int32 = -1
+					if inprev >= 0 {
+						idx = port.CellsAt(pidx, inprev)
+					} else {
+						var scan int32 = 0
+						for (scan < port.CellsLen(candidates)) && (idx < 0) {
+							if port.CellsAt(candidates, scan) == ancestor {
+								idx = scan
+							}
+							scan += 1
+						}
+					}
+					if idx < 0 {
+						idx = port.CellsLen(candidates)
+						port.CellsPush(candidates, ancestor)
+						port.CellsPush(clo, oi)
+						port.CellsPush(chi, oi)
+					}
+					port.CellsSet(chi, idx, e-1)
+					port.CellsPush(chain, ancestor)
+					port.CellsPush(cidx, idx)
+				}
+			}
+			ancestor = port.CellsAt(up, ancestor)
+		}
+		port.CellsDrop(pchain, 0)
+		port.CellsDrop(pidx, 0)
+		var q int32 = 0
+		for q < port.CellsLen(chain) {
+			port.CellsPush(pchain, port.CellsAt(chain, q))
+			port.CellsPush(pidx, port.CellsAt(cidx, q))
+			q += 1
+		}
+		runs += 1
+		oi = e
+	}
+	return runs
+}
+
 func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, model *port.Cells, up *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, metrics *port.Cells, lbs *port.Cells, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, paragraph int32, align int32, rtl int32, indent int32, x0 int32, y0 int32, rects *port.Cells) int32 {
 	var b int32 = 0
 	var mapped *port.Cells = port.NewCells()
@@ -73,86 +150,124 @@ func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, m
 	var glevels *port.Cells = port.NewCells()
 	var pieces *port.Cells = port.NewCells()
 	var candidates *port.Cells = port.NewCells()
+	var clo *port.Cells = port.NewCells()
+	var chi *port.Cells = port.NewCells()
 	var ci int32 = 0
-	var oi int32 = 0
-	for oi < port.CellsLen(owner) {
-		var ancestor int32 = port.CellsAt(owner, oi)
-		for (ancestor >= 0) && (ancestor != paragraph) {
-			var ae int32 = boxtree.BxAt(boxes, ancestor, boxtree.BfEl())
-			var seen int32 = 0
-			var scan int32 = 0
-			if (ae >= 0) && (dom.NodeAt(nodes, ae, dom.NfKind()) == dom.NkElement()) {
-				if (boxtree.BxAt(boxes, ancestor, boxtree.BfOuter()) == display.OtInline()) && (para.PaAtomicBox(boxes, ancestor) == 0) {
-					for scan < port.CellsLen(candidates) {
-						if port.CellsAt(candidates, scan) == ancestor {
-							seen = 1
-						}
-						scan += 1
-					}
-					if seen == 0 {
-						port.CellsPush(candidates, ancestor)
-					}
-				}
+	var nown int32 = port.CellsLen(owner)
+	IrCandidates(boxes, nodes, up, owner, paragraph, candidates, clo, chi)
+	if port.CellsLen(candidates) == 0 {
+		return 0
+	}
+	var nlines int32 = lines.LnLineCount(out)
+	var lxs *port.Cells = port.NewCells()
+	var stretches *port.Cells = port.NewCells()
+	var tops *port.Cells = port.NewCells()
+	var voff *port.Cells = port.NewCells()
+	var vall *port.Cells = port.NewCells()
+	var cmin *port.Cells = port.NewCells()
+	var cmax *port.Cells = port.NewCells()
+	var line int32 = 0
+	var top int32 = 0
+	for line < nlines {
+		var avail int32 = port.CellsAt(bavail, line)
+		var lmin int32 = -1
+		var lmax int32 = -1
+		var v int32 = 0
+		port.CellsPush(lxs, (x0+port.CellsAt(bstart, line))+para.PaLineOffset(cps, buf, out, line, align, rtl, avail, indent))
+		port.CellsPush(stretches, para.PaLineStretch(cps, buf, out, line, align, avail, indent))
+		port.CellsPush(tops, top)
+		top = lu.LuAdd(top, para.PaLineBoxHeight(out, owner, metrics, paragraph, line, lbs))
+		para.PaVisualGlyphs(buf, cps, out, line, levels, glevels, vis)
+		port.CellsPush(voff, port.CellsLen(vall))
+		for v < port.CellsLen(vis) {
+			var c int32 = shape.ShClusterAt(buf, port.CellsAt(vis, v))
+			port.CellsPush(vall, port.CellsAt(vis, v))
+			if (lmin < 0) || (c < lmin) {
+				lmin = c
 			}
-			ancestor = port.CellsAt(up, ancestor)
+			if c > lmax {
+				lmax = c
+			}
+			v += 1
 		}
-		oi += 1
+		port.CellsPush(cmin, lmin)
+		port.CellsPush(cmax, lmax)
+		line += 1
+	}
+	port.CellsPush(voff, port.CellsLen(vall))
+	var mj int32 = 0
+	for mj < nown {
+		port.CellsPush(mapped, -1)
+		mj += 1
 	}
 	for ci < port.CellsLen(candidates) {
 		b = port.CellsAt(candidates, ci)
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var lo int32 = port.CellsAt(clo, ci)
+		var hi int32 = port.CellsAt(chi, ci)
 		if (el >= 0) && (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) {
 			if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (para.PaAtomicBox(boxes, b) == 0) {
-				var j int32 = 0
-				var line int32 = 0
+				var j int32 = lo
+				var ln int32 = 0
 				var asc int32 = para.PaMetricAt(metrics, b, 0)
 				var desc int32 = para.PaMetricAt(metrics, b, 1)
 				var before int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 				var after int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd())
-				for j < port.CellsLen(owner) {
+				for j <= hi {
 					var ob int32 = port.CellsAt(owner, j)
 					var cp int32 = port.CellsAt(cps, j)
 					if (ob == b) && ((cp == 8291) || (cp == 8292)) {
-						port.CellsPush(mapped, -1)
+						port.CellsSet(mapped, j, -1)
 					} else if irUnder(up, ob, b) == 1 {
-						port.CellsPush(mapped, b)
+						port.CellsSet(mapped, j, b)
 					} else {
-						port.CellsPush(mapped, -1)
+						port.CellsSet(mapped, j, -1)
 					}
 					j += 1
 				}
-				for line < lines.LnLineCount(out) {
-					para.PaVisualGlyphs(buf, cps, out, line, levels, glevels, vis)
-					var avail int32 = port.CellsAt(bavail, line)
-					var lx int32 = (x0 + port.CellsAt(bstart, line)) + para.PaLineOffset(cps, buf, out, line, align, rtl, avail, indent)
-					var stretch int32 = para.PaLineStretch(cps, buf, out, line, align, avail, indent)
-					var count int32 = para.PaInlinePiecesV(cps, buf, out, mapped, b, line, lx, stretch, vis, pieces)
-					var top int32 = para.PaLineTopOf(out, owner, metrics, paragraph, lbs, line)
-					var base int32 = IrBaseline(boxes, nodes, up, out, owner, metrics, paragraph, line, b, lbs)
-					var y int32 = ((((y0 + top) + base) + port.CellsAt(cum, line)) - asc) - before
-					var h int32 = ((asc + desc) + before) + after
-					var p int32 = 0
-					for p < count {
-						var piece int32 = p
-						if usedtext.UtRtl(t, rows, el) == 1 {
-							piece = (count - 1) - p
+				for ln < nlines {
+					if (port.CellsAt(cmax, ln) >= lo) && (port.CellsAt(cmin, ln) >= 0) && (port.CellsAt(cmin, ln) <= hi) {
+						var vv int32 = port.CellsAt(voff, ln)
+						port.CellsDrop(vis, 0)
+						for vv < port.CellsAt(voff, ln+1) {
+							port.CellsPush(vis, port.CellsAt(vall, vv))
+							vv += 1
 						}
-						var lo int32 = port.CellsAt(pieces, piece*2)
-						var hi int32 = port.CellsAt(pieces, (piece*2)+1)
-						if (hi >= lo) && (h > 0) {
-							port.CellsPush(rects, b)
-							port.CellsPush(rects, paragraph)
-							port.CellsPush(rects, line)
-							port.CellsPush(rects, lo)
-							port.CellsPush(rects, y)
-							port.CellsPush(rects, hi-lo)
-							port.CellsPush(rects, h)
+						var lx int32 = port.CellsAt(lxs, ln)
+						var stretch int32 = port.CellsAt(stretches, ln)
+						var count int32 = para.PaInlinePiecesV(cps, buf, out, mapped, b, ln, lx, stretch, vis, pieces)
+						if count > 0 {
+							var base int32 = IrBaseline(boxes, nodes, up, out, owner, metrics, paragraph, ln, b, lbs)
+							var y int32 = ((((y0 + port.CellsAt(tops, ln)) + base) + port.CellsAt(cum, ln)) - asc) - before
+							var h int32 = ((asc + desc) + before) + after
+							var p int32 = 0
+							for p < count {
+								var piece int32 = p
+								if usedtext.UtRtl(t, rows, el) == 1 {
+									piece = (count - 1) - p
+								}
+								var plo int32 = port.CellsAt(pieces, piece*2)
+								var phi int32 = port.CellsAt(pieces, (piece*2)+1)
+								if (phi >= plo) && (h > 0) {
+									port.CellsPush(rects, b)
+									port.CellsPush(rects, paragraph)
+									port.CellsPush(rects, ln)
+									port.CellsPush(rects, plo)
+									port.CellsPush(rects, y)
+									port.CellsPush(rects, phi-plo)
+									port.CellsPush(rects, h)
+								}
+								p += 1
+							}
 						}
-						p += 1
 					}
-					line += 1
+					ln += 1
 				}
-				port.CellsDrop(mapped, 0)
+				j = lo
+				for j <= hi {
+					port.CellsSet(mapped, j, -1)
+					j += 1
+				}
 			}
 		}
 		ci += 1
@@ -236,7 +351,7 @@ func IrPlace(rects *port.Cells, frags *port.Cells, placed *port.Cells, windows *
 	return round.RdFpCount(placed)
 }
 
-func irBoxNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, b int32, shadows int32, scratch *port.Cells) int32 {
+func irBoxNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, b int32, shadows int32, filters int32, scratch *port.Cells) int32 {
 	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 	if el < 0 {
 		return 0
@@ -258,7 +373,7 @@ func irBoxNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 			return 1
 		}
 	}
-	if (filtervalue.FvEnabled(rows) == 1) && (filtervalue.FvActive(t, rows, el) == 1) {
+	if (filters == 1) && (filtervalue.FvActive(t, rows, el) == 1) {
 		return 1
 	}
 	if usedlen.UlAlpha(lens, nodes, el) < 255 {
@@ -286,8 +401,9 @@ func IrImageNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	var b int32 = 0
 	var scratch *port.Cells = port.NewCells()
 	var shadows int32 = shadowvalue.SvEnabled(rows)
+	var filters int32 = filtervalue.FvEnabled(rows)
 	for b < boxtree.BxCount(boxes) {
-		if irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, scratch) == 1 {
+		if irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1 {
 			return 1
 		}
 		b += 1
@@ -307,10 +423,11 @@ func IrImageFinish(rects *port.Cells, boxes *port.Cells, nodes *port.Cells, t []
 	var at int32 = 1
 	var scratch *port.Cells = port.NewCells()
 	var shadows int32 = shadowvalue.SvEnabled(rows)
+	var filters int32 = filtervalue.FvEnabled(rows)
 	for (at + 6) < port.CellsLen(rects) {
 		var box int32 = port.CellsAt(rects, at)
 		var k int32 = 0
-		if irBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, scratch) == 1 {
+		if irBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, filters, scratch) == 1 {
 			for k < 7 {
 				port.CellsPush(stats, port.CellsAt(rects, at+k))
 				k += 1

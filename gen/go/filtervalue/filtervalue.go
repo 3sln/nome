@@ -72,10 +72,18 @@ func FvActive(t []byte, rows *port.Cells, el int32) int32 {
 
 func FvEnabled(rows *port.Cells) int32 {
 	var n int32 = port.CellsLen(rows)
+	var known int32 = usedtext.UtSparseCount(rows, usedtext.UsFilter())
+	if known >= 0 {
+		if known > 0 {
+			return 1
+		} else {
+			return 0
+		}
+	}
 	if n >= 3 {
 		if port.CellsAt(rows, n-1) == -1156001 {
 			var p int32 = port.CellsAt(rows, n-3)
-			for p < (n - 3) {
+			for p < usedtext.UtSparseEnd(rows) {
 				if port.CellsAt(rows, p+1) == usedtext.UsFilter() {
 					return 1
 				}

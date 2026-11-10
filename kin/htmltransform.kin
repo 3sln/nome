@@ -9,7 +9,7 @@
             [nome.dom :refer [node-at nf-kind nf-tag nk-element]]
             [nome.tags :refer [tag-img tag-svg tag-math tag-object tag-iframe]]
             [nome.display :refer [it-flow it-flow-root it-table it-table-column it-table-column-group ot-inline]]
-            [nome.usedtext :refer [ut-from ut-to ut-at us-transform us-transform-origin us-transform-box]]
+            [nome.usedtext :refer [ut-from ut-to ut-at us-transform us-transform-origin us-transform-box ut-sparse-count ut-sparse-end]]
             [nome.csstokens :refer [css-tokenize-range ct-function ct-lparen ct-rparen ct-comma ct-whitespace ct-comment name-cp name-next]]
             [nome.kwtable :refer [kw-fold]]
             [nome.cssvalues :refer [abs-length math-value math-wide-value ctx-fill cx-basis cx-basis-ok ev-length ev-number ev-angle ev-invalid one]]
@@ -32,7 +32,8 @@
   (let [^I32 n (cells-len rows)]
     (if (< n 3) (return 0))
     (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
-    (let [^:mut ^I32 p (cells-at rows (- n 3)) ^I32 end (- n 3)]
+    (if (== (ut-sparse-count rows (us-transform)) 0) (return 0))
+    (let [^:mut ^I32 p (cells-at rows (- n 3)) ^I32 end (ut-sparse-end rows)]
       (while (< p end)
         (do (if (== (cells-at rows (+ p 1)) (us-transform))
               (let [^I32 from (cells-at rows (+ p 2)) ^I32 to (+ from (cells-at rows (+ p 3)))]

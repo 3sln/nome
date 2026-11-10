@@ -52,8 +52,11 @@ public static class Htmltransform {
         if (nome.Port.CellsAt(rows, n - 1) != -1156001) {
             return 0;
         }
+        if (Usedtext.UtSparseCount(rows, Usedtext.UsTransform()) == 0) {
+            return 0;
+        }
         int p = nome.Port.CellsAt(rows, n - 3);
-        int end = n - 3;
+        int end = Usedtext.UtSparseEnd(rows);
         while (p < end) {
             if (nome.Port.CellsAt(rows, p + 1) == Usedtext.UsTransform()) {
                 int from = nome.Port.CellsAt(rows, p + 2);

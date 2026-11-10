@@ -1,0 +1,248 @@
+{
+ "decision": "D1228",
+ "listing": "D1225's 1090 inputs (svg/1..99 render the same file as svg/0 and are counted once: 991 renders)",
+ "method": "driver-<host> --stage=render --base=file:/// --root=<input dir>, NOME_LIMIT_STAGE_MS=1800000, CPU = wait4 utime+stime, one run each under load 6-10",
+ "before": "HEAD 77b4b974 drivers (.cache/driver/fa15d2ef), Go arm",
+ "after": "this tree's drivers (.cache/driver/e9362ad2), four arms",
+ "changed": {
+  "go": [],
+  "rust": [],
+  "java": [],
+  "csharp": []
+ },
+ "errors": {
+  "go": [],
+  "rust": [],
+  "java": [],
+  "csharp": []
+ },
+ "total_cpu_s": {
+  "go_before": 348.6,
+  "go_after": 259.5,
+  "rust_after": 179.5,
+  "java_after": 1992.2,
+  "csharp_after": 1416.4
+ },
+ "top10_after": {
+  "go": [
+   [
+    "book/192",
+    81.059
+   ],
+   [
+    "book/96",
+    37.243
+   ],
+   [
+    "book/48",
+    17.528
+   ],
+   [
+    "book/24",
+    5.25
+   ],
+   [
+    "test/flex/css-flexbox-1.html",
+    4.441
+   ],
+   [
+    "test/clip/filter-effects-1.html",
+    4.075
+   ],
+   [
+    "test/selectors/selectors-4.html",
+    2.97
+   ],
+   [
+    "test/acceptance/manual/svg-patterns-diagram.html",
+    2.866
+   ],
+   [
+    "book/12",
+    2.687
+   ],
+   [
+    "test/acceptance/svginput/patterns-markers-oracle.html",
+    2.546
+   ]
+  ],
+  "rust": [
+   [
+    "book/192",
+    35.556
+   ],
+   [
+    "book/96",
+    19.004
+   ],
+   [
+    "book/48",
+    8.634
+   ],
+   [
+    "test/flex/css-flexbox-1.html",
+    6.422
+   ],
+   [
+    "test/clip/filter-effects-1.html",
+    4.946
+   ],
+   [
+    "book/24",
+    4.147
+   ],
+   [
+    "test/gradient/css-images-4.html",
+    3.08
+   ],
+   [
+    "test/mathfn/css-values-4.html",
+    2.521
+   ],
+   [
+    "test/grid/css-grid-2.html",
+    2.502
+   ],
+   [
+    "test/selectors/selectors-4.html",
+    2.238
+   ]
+  ],
+  "java": [
+   [
+    "book/192",
+    148.007
+   ],
+   [
+    "book/96",
+    82.734
+   ],
+   [
+    "book/48",
+    60.311
+   ],
+   [
+    "test/flex/css-flexbox-1.html",
+    49.956
+   ],
+   [
+    "test/gradient/css-images-4.html",
+    38.073
+   ],
+   [
+    "test/clip/filter-effects-1.html",
+    37.746
+   ],
+   [
+    "book/24",
+    35.891
+   ],
+   [
+    "book/12",
+    33.376
+   ],
+   [
+    "test/mathfn/css-values-4.html",
+    30.775
+   ],
+   [
+    "test/selectors/selectors-4.html",
+    28.194
+   ]
+  ],
+  "csharp": [
+   [
+    "book/192",
+    119.915
+   ],
+   [
+    "book/96",
+    59.608
+   ],
+   [
+    "book/48",
+    30.966
+   ],
+   [
+    "test/flex/css-flexbox-1.html",
+    26.207
+   ],
+   [
+    "test/clip/filter-effects-1.html",
+    24.816
+   ],
+   [
+    "test/gradient/css-images-4.html",
+    19.102
+   ],
+   [
+    "test/selectors/selectors-4.html",
+    18.612
+   ],
+   [
+    "test/png/png-3.html",
+    18.347
+   ],
+   [
+    "book/24",
+    18.289
+   ],
+   [
+    "test/mathfn/css-values-4.html",
+    17.422
+   ]
+  ]
+ },
+ "top10_go_before": [
+  [
+   "test/clip/filter-effects-1.html",
+   144.246
+  ],
+  [
+   "book/192",
+   51.53
+  ],
+  [
+   "book/96",
+   23.608
+  ],
+  [
+   "book/48",
+   11.507
+  ],
+  [
+   "test/flex/css-flexbox-1.html",
+   7.665
+  ],
+  [
+   "book/24",
+   5.227
+  ],
+  [
+   "test/acceptance/svginput/patterns-markers-oracle.html",
+   5.006
+  ],
+  [
+   "test/acceptance/manual/svg-patterns-diagram.html",
+   4.637
+  ],
+  [
+   "test/selectors/selectors-4.html",
+   3.508
+  ],
+  [
+   "test/mathfn/css-values-4.html",
+   3.166
+  ]
+ ],
+ "ab_interleaved": [
+  "filter-effects-1.html go base min 266.72 med 269.74 new min 7.57 med 7.83 same",
+  "css-flexbox-1.html go base min 16.09 med 17.48 new min 8.80 med 9.30 same",
+  "patterns-markers-oracle.html go base min 10.08 med 10.13 new min 4.39 med 4.61 same",
+  "svg-patterns-diagram.html go base min 9.59 med 9.64 new min 3.47 med 3.71 same",
+  "book24.html go base min 11.45 med 11.90 new min 9.61 med 11.41 same",
+  "filter-effects-1.html rust base min 220.24 med 233.83 new min 5.52 med 6.18 same",
+  "css-flexbox-1.html rust base min 14.69 med 15.34 new min 6.33 med 6.44 same",
+  "patterns-markers-oracle.html rust base min 6.26 med 6.39 new min 2.98 med 3.07 same"
+ ]
+}

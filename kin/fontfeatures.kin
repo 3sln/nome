@@ -6,7 +6,7 @@
             [nome.featuretags :refer [ft-read ft-keyword ft-sig]]
             [nome.csstokens :refer [css-tokenize-range ct-ident ct-colon ct-semicolon]]
             [nome.shape :refer [sh-default-features sh-feature-supported sh-feature-marker sh-table sh-tag-arab]]
-            [nome.usedtext :refer [ut-from ut-to us-transform]]
+            [nome.usedtext :refer [ut-from ut-to us-transform ut-sparse-count]]
             [kin.lang :refer [defn return let set while if do comment and or + - * < > <= >= == != quot]]))
 
 (defn ^:pub ^I32 ff-marker [] (return (sh-feature-marker)))
@@ -203,6 +203,12 @@
   (let [^I32 n (cells-len rows)]
     (if (< n 3) (return 0))
     (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+    (if (>= (ut-sparse-count rows 136) 0)
+      (let [^:mut ^I32 s 136]
+        (while (< s (us-transform))
+          (do (if (> (ut-sparse-count rows s) 0) (return 1))
+              (set s (+ s 1))))
+        (return 0)))
     (let [^:mut ^I32 at (cells-at rows (- n 3)) ^I32 count (cells-at rows (- n 2))
           ^:mut ^I32 i 0]
       (while (< i count)

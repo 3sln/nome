@@ -133,4 +133,74 @@ public static class Inlinerecttest {
         nome.Port.AssertEq(Para.PaBoxBaselineOf(@out, owner, metrics, 0, 0, 3, lbs), 11, "nested child has its own additional two-unit raise");
         nome.Port.AssertEq(Inlinerect.IrBaseline(boxes, nodes, up, @out, owner, metrics, 0, 0, 1, lbs), 13, "background retains the ancestor's baseline rather than the child's");
     }
+    internal static int CandBox(nome.Port.Cells boxes, nome.Port.Cells up, int outer, int inner, int parent) {
+        int b = nome.Port.CellsLen(boxes) / Boxtree.BoxStride();
+        int f = 0;
+        while (f < Boxtree.BoxStride()) {
+            if (f == Boxtree.BfEl()) {
+                nome.Port.CellsPush(boxes, b);
+            } else if (f == Boxtree.BfOuter()) {
+                nome.Port.CellsPush(boxes, outer);
+            } else if (f == Boxtree.BfInner()) {
+                nome.Port.CellsPush(boxes, inner);
+            } else {
+                nome.Port.CellsPush(boxes, 0);
+            }
+            f += 1;
+        }
+        nome.Port.CellsPush(up, parent);
+        return 0;
+    }
+    internal static int CandRun(nome.Port.Cells owner, int who, int n) {
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(owner, who);
+            i += 1;
+        }
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestInlineCandidatesAreFoundOncePerOwnerRun() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells up = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells cand = nome.Port.NewCells();
+        nome.Port.Cells lo = nome.Port.NewCells();
+        nome.Port.Cells hi = nome.Port.NewCells();
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkText(), 0, 1);
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkText(), 0, 1);
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkText(), 0, 1);
+        CandBox(boxes, up, Display.OtBlock(), Display.ItFlowRoot(), -1);
+        CandBox(boxes, up, Display.OtInline(), Display.ItFlow(), 0);
+        CandBox(boxes, up, Display.OtInline(), Display.ItFlow(), 1);
+        CandBox(boxes, up, Display.OtInline(), Display.ItFlow(), 2);
+        CandBox(boxes, up, Display.OtInline(), Display.ItFlow(), 0);
+        CandBox(boxes, up, Display.OtInline(), Display.ItFlow(), 4);
+        CandBox(boxes, up, Display.OtInline(), Display.ItFlowRoot(), 0);
+        CandBox(boxes, up, Display.OtInline(), Display.ItFlow(), 1);
+        CandRun(owner, 7, 3);
+        CandRun(owner, 3, 2);
+        CandRun(owner, 7, 1);
+        CandRun(owner, 5, 4);
+        CandRun(owner, 6, 1);
+        CandRun(owner, 0, 1);
+        CandRun(owner, 7, 1);
+        nome.Port.AssertEq(Inlinerect.IrCandidates(boxes, nodes, up, owner, 0, cand, lo, hi), 7, "seven owner runs over thirteen characters: one chain each");
+        nome.Port.AssertEq(nome.Port.CellsLen(cand), 3, "A, B and C once each; the inline-block and the paragraph are not candidates");
+        nome.Port.AssertEq(nome.Port.CellsAt(cand, 0), 1, "A first, at its first character");
+        nome.Port.AssertEq(nome.Port.CellsAt(cand, 1), 2, "B, nested in A, second");
+        nome.Port.AssertEq(nome.Port.CellsAt(cand, 2), 4, "C third");
+        nome.Port.AssertEq(nome.Port.CellsAt(lo, 0), 0, "A starts at character 0");
+        nome.Port.AssertEq(nome.Port.CellsAt(hi, 0), 12, "A's last character is 12, past the paragraph's own: found again, not added again");
+        nome.Port.AssertEq(nome.Port.CellsAt(lo, 1), 3, "B starts at 3");
+        nome.Port.AssertEq(nome.Port.CellsAt(hi, 1), 4, "B ends at 4");
+        nome.Port.AssertEq(nome.Port.CellsAt(lo, 2), 6, "C starts at 6");
+        nome.Port.AssertEq(nome.Port.CellsAt(hi, 2), 9, "C ends at 9");
+    }
 }

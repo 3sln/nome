@@ -56,10 +56,18 @@ public final class Filtervalue {
     }
     public static int fvEnabled(nome.Port.Cells rows) {
         int n = nome.Port.cellsLen(rows);
+        int known = Usedtext.utSparseCount(rows, Usedtext.usFilter());
+        if (known >= 0) {
+            if (known > 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
         if (n >= 3) {
             if (nome.Port.cellsAt(rows, n - 1) == -1156001) {
                 int p = nome.Port.cellsAt(rows, n - 3);
-                while (p < (n - 3)) {
+                while (p < Usedtext.utSparseEnd(rows)) {
                     if (nome.Port.cellsAt(rows, p + 1) == Usedtext.usFilter()) {
                         return 1;
                     }
