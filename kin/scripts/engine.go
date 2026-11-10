@@ -500,6 +500,40 @@ func main() {
         check("cell inline-block: a narrow cell still shrinks it to fit",ink(`<table style="width:40px"><tr><td><span style="display:inline-block">aa bb</span></td></tr></table>`,`<div style="width:30px"><span style="display:inline-block">aa bb cc</span></div>`),"[68@192,1105 68@647,1105 69@192,2240 69@704,2240] [68@0,913 68@455,913 69@0,2048 69@512,2048 70@0,3183 70@455,3183]")
     }
 
+    // D1232 (CD2): `box-sizing` reads a SPECIFIED size (css-box-sizing-3 4.1);
+    // an `auto` height is the content height with the padding and border
+    // outside it (CSS 2.1 10.6.3, 17.5.3). The text pass wrote a paragraph's
+    // line total into its auto block-size cell, and the border-box walk took
+    // the edges off it: a one-line block with 12px padding drew its padding
+    // only, three lines drew no padding. And a border-box percentage width
+    // is a percentage of its own containing block (CSS 2.1 10.3), a grid area
+    // here, not of the grid container it was frozen against before the grid
+    // was sized. LU; fills x,y,w,h; a line 1135; the medium 400px.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        blue:=func(bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}.b{background:blue}*{box-sizing:border-box}</style>`+body);d.Resolve(e)
+                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        check("border-box auto height: a block keeps its vertical padding",blue(`<div class=b style="padding:12px 8px">x</div>`,`<div class=b style="padding:12px 8px">x<br>y<br>z</div>`,`<div class=b style="padding:12px 8px;box-sizing:content-box">x</div>`),"[0,0,25600,2671] [0,0,25600,4941] [0,0,25600,2671]")
+        check("border-box auto height: and so do a cell, a float and an inline-block",blue(`<table style="border-spacing:0"><tr><td class=b style="padding:12px 8px">x</td></tr></table>`,`<div class=b style="float:left;padding:12px 8px">x</div>`,`<span class=b style="display:inline-block;padding:12px 8px">x</span>`),"[0,0,1536,2671] [0,0,1536,2671] [0,0,1536,2671]")
+        check("border-box auto height: a specified height still includes it",blue(`<div class=b style="padding:12px 8px;height:50px">x</div>`,`<div class=b style="padding:12px 8px;min-height:50px">x</div>`),"[0,0,25600,3200] [0,0,25600,3200]")
+        check("border-box percentage width: of its grid area, not the grid",blue(`<div style="display:grid;grid-template-columns:120px 1fr"><div style="padding:8px"><div class=b style="width:50%;height:5px"></div></div><div>m</div></div>`,`<div style="display:grid;grid-template-columns:120px 1fr"><div style="padding:8px"><div class=b style="width:50%;height:5px;padding:0 10px"></div></div><div>m</div></div>`),"[512,512,3328,320] [512,512,3328,320]")
+        check("border-box percentage width: its edges off it, the content never below nought",blue(`<div style="width:200px"><div class=b style="width:50%;padding:0 10px;height:5px"></div></div>`,`<div style="width:200px"><div class=b style="width:5%;padding:0 10px;height:5px"></div></div>`,`<div style="width:200px"><div class=b style="width:calc(50% - 20px);padding:0 10px;height:5px"></div></div>`),"[0,0,6400,320] [0,0,1280,320] [0,0,5120,320]")
+    }
+
     // D1225: a floated picture with no line box after it is drawn. Inline
     // content that is only floats makes no line (CSS 2.1 9.4.2), so the
     // float's anchor is line -1 and `bl-layout`'s walk over the lines a

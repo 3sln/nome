@@ -649,12 +649,14 @@ func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 		var isz int32 = port.CellsAt(model, row+BmInlineSize())
 		var lo int32 = port.CellsAt(model, row+BmMinInlineSize())
 		var hi int32 = port.CellsAt(model, row+BmMaxInlineSize())
-		// A PERCENTAGE WIDTH IS RESOLVED HERE rather than in layout,
-		// because its edges have to come off it and `avail` is in
-		// hand: the same number `bm-used-inline` would reach.
+		// A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off
+		// what it adds, as `calc(P% - edges)` would: `avail` is the
+		// containing block as this walk sees it, which a grid area or
+		// flex item is not yet, so resolving it here froze a grid
+		// item's child at a percentage of the grid container.
+		// `bm-used-inline` resolves it against the real one.
 		if sizing.SzIsAuto(pct) == 0 {
-			port.CellsSet(model, row+BmInlineSize(), bmLessEdges(lu.LuAdd(lu.LuScale(avail, pct, 6400), port.CellsAt(model, row+BmInlinePctAdd())), edges))
-			port.CellsSet(model, row+BmInlinePct(), sizing.SzAuto())
+			port.CellsSet(model, row+BmInlinePctAdd(), lu.LuSub(port.CellsAt(model, row+BmInlinePctAdd()), edges))
 		}
 		if sizing.SzIsAuto(pct) == 1 {
 			if sizing.SzIsAuto(isz) == 0 {
@@ -685,7 +687,9 @@ func BmUsedInline(model *port.Cells, box int32, avail int32) int32 {
 	if sizing.SzIsAuto(avail) == 1 {
 		return sizing.SzAuto()
 	}
-	// AND WHAT A `calc()` ADDS (D906), nought for a bare percentage.
+	// AND WHAT A `calc()` ADDS (D906), nought for a bare percentage --
+	// and a border-box one's edges taken off (D1232). Below nought is
+	// `sz-inline-mm`'s to floor, as for any negative size.
 	return lu.LuAdd(lu.LuScale(avail, pct, 6400), BmPctAddOf(model, box))
 }
 

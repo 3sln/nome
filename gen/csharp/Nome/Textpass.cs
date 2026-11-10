@@ -845,6 +845,12 @@ public static class Textpass {
         }
         return 0;
     }
+    internal static int TpPendingBlockEdges(nome.Port.Cells model, int b) {
+        if ((Blocklayout.BmAt(model, b, Blocklayout.BmBorderBox()) & 2) == 2) {
+            return Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockEnd());
+        }
+        return 0;
+    }
     public static int TpParaIntrinsic(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells owner, int b, nome.Port.Cells minlines, nome.Port.Cells maxlines) {
         // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
         // with no room and with no limit -- and its INLINE FLOATS (P3.13),
@@ -1740,8 +1746,9 @@ public static class Textpass {
             }
         }
         if ((Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize()) == Sizing.SzAuto()) || (nome.Port.CellsAt(auto, b) == 1)) {
+            int pending = TpPendingBlockEdges(model, b);
             nome.Port.CellsSet(auto, b, 1);
-            nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), total);
+            nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), total + pending);
         }
         if ((traced > 0) || ((nome.Port.CellsLen(rects) > 0) && (nome.Port.CellsAt(rects, 0) == Inlinerect.IrImageMarker()))) {
             int irx = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart());

@@ -567,12 +567,14 @@ pub fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, avail: i
         let isz: i32 = crate::port::cells_at(model, row + bm_inline_size());
         let lo: i32 = crate::port::cells_at(model, row + bm_min_inline_size());
         let hi: i32 = crate::port::cells_at(model, row + bm_max_inline_size());
-        // A PERCENTAGE WIDTH IS RESOLVED HERE rather than in layout,
-        // because its edges have to come off it and `avail` is in
-        // hand: the same number `bm-used-inline` would reach.
+        // A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off
+        // what it adds, as `calc(P% - edges)` would: `avail` is the
+        // containing block as this walk sees it, which a grid area or
+        // flex item is not yet, so resolving it here froze a grid
+        // item's child at a percentage of the grid container.
+        // `bm-used-inline` resolves it against the real one.
         if sz_is_auto(pct) == 0 {
-            crate::port::cells_set(model, row + bm_inline_size(), bm_less_edges(lu_add(lu_scale(avail, pct, 6400), crate::port::cells_at(model, row + bm_inline_pct_add())), edges));
-            crate::port::cells_set(model, row + bm_inline_pct(), sz_auto());
+            crate::port::cells_set(model, row + bm_inline_pct_add(), lu_sub(crate::port::cells_at(model, row + bm_inline_pct_add()), edges));
         }
         if sz_is_auto(pct) == 1 {
             if sz_is_auto(isz) == 0 {
@@ -602,7 +604,9 @@ pub fn bm_used_inline(model: &mut crate::port::Cells, r#box: i32, avail: i32) ->
     if sz_is_auto(avail) == 1 {
         return sz_auto();
     }
-    // AND WHAT A `calc()` ADDS (D906), nought for a bare percentage.
+    // AND WHAT A `calc()` ADDS (D906), nought for a bare percentage --
+    // and a border-box one's edges taken off (D1232). Below nought is
+    // `sz-inline-mm`'s to floor, as for any negative size.
     return lu_add(lu_scale(avail, pct, 6400), bm_pct_add_of(model, r#box));
 }
 pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32, minsize: i32, maxsize: i32) -> i32 {

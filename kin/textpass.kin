@@ -120,6 +120,7 @@
                                       bm-inline-of
                                       bm-edges-inline-start
                                       bm-edges-block-start
+                                      bm-edges-block-end bm-border-box
                                       bm-margin-block-start
                                       bm-margin-block-end bm-set-anchor
                                       bm-set-baselines bl-content-inline
@@ -874,6 +875,21 @@
       (do (tp-shift-glyph buf lx n (cells-at saved k) (cells-at saved (+ k 1))
                           (- 0 (cells-at saved (+ k 2))))
           (set k (+ k 3)))))
+  (return 0))
+
+;; AN AUTO HEIGHT IS THE CONTENT'S, WHATEVER `box-sizing` SAYS (D1232). CSS
+;; Box Sizing 3 4.1: `box-sizing` changes how a SPECIFIED `height` is read,
+;; and CSS 2.1 10.6.3 makes an `auto` one the content height, the padding and
+;; border outside it. The text pass writes a paragraph's line total into its
+;; `auto` block-size cell, and while `bm-resolve-blocks` has yet to clear the
+;; box's pending border-box bit it reads that cell as a border-box length and
+;; takes the edges off: `*{box-sizing:border-box}` lost every paragraph's
+;; vertical padding. So the total goes in as the border-box length it is read
+;; as, the same convention `fg-style-size` keeps for an intrinsic assignment.
+(defn ^I32 tp-pending-block-edges [^Cells model ^I32 b]
+  (if (== (bit-and (bm-at model b (bm-border-box)) 2) 2)
+    (return (+ (bm-at model b (bm-edges-block-start))
+               (bm-at model b (bm-edges-block-end)))))
   (return 0))
 
 (defn ^:pub ^I32 tp-para-intrinsic [^Cells boxes ^Cells kids ^Cells facts
@@ -1728,8 +1744,10 @@
           (cells-set model (+ (* b (bm-stride)) (bm-block-size)) total)))
       (if (or (== (bm-at model b (bm-block-size)) (sz-auto))
               (== (cells-at auto b) 1))
-        (do (cells-set auto b 1)
-            (cells-set model (+ (* b (bm-stride)) (bm-block-size)) total))))
+        (let [^I32 pending (tp-pending-block-edges model b)]
+          (cells-set auto b 1)
+          (cells-set model (+ (* b (bm-stride)) (bm-block-size))
+                     (+ total pending)))))
     (if (or (> traced 0) (and (> (cells-len rects) 0) (== (cells-at rects 0) (ir-image-marker))))
       (let [^I32 irx (bm-at model b (bm-edges-inline-start))
             ^I32 iry (bm-at model b (bm-edges-block-start))

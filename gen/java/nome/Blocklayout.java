@@ -547,12 +547,14 @@ public final class Blocklayout {
             int isz = nome.Port.cellsAt(model, row + bmInlineSize());
             int lo = nome.Port.cellsAt(model, row + bmMinInlineSize());
             int hi = nome.Port.cellsAt(model, row + bmMaxInlineSize());
-            // A PERCENTAGE WIDTH IS RESOLVED HERE rather than in layout,
-            // because its edges have to come off it and `avail` is in
-            // hand: the same number `bm-used-inline` would reach.
+            // A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off
+            // what it adds, as `calc(P% - edges)` would: `avail` is the
+            // containing block as this walk sees it, which a grid area or
+            // flex item is not yet, so resolving it here froze a grid
+            // item's child at a percentage of the grid container.
+            // `bm-used-inline` resolves it against the real one.
             if (Sizing.szIsAuto(pct) == 0) {
-                nome.Port.cellsSet(model, row + bmInlineSize(), bmLessEdges(Lu.luAdd(Lu.luScale(avail, pct, 6400), nome.Port.cellsAt(model, row + bmInlinePctAdd())), edges));
-                nome.Port.cellsSet(model, row + bmInlinePct(), Sizing.szAuto());
+                nome.Port.cellsSet(model, row + bmInlinePctAdd(), Lu.luSub(nome.Port.cellsAt(model, row + bmInlinePctAdd()), edges));
             }
             if (Sizing.szIsAuto(pct) == 1) {
                 if (Sizing.szIsAuto(isz) == 0) {
@@ -582,7 +584,9 @@ public final class Blocklayout {
         if (Sizing.szIsAuto(avail) == 1) {
             return Sizing.szAuto();
         }
-        // AND WHAT A `calc()` ADDS (D906), nought for a bare percentage.
+        // AND WHAT A `calc()` ADDS (D906), nought for a bare percentage --
+        // and a border-box one's edges taken off (D1232). Below nought is
+        // `sz-inline-mm`'s to floor, as for any negative size.
         return Lu.luAdd(Lu.luScale(avail, pct, 6400), bmPctAddOf(model, box));
     }
     public static int bmPushBounded(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie, int minsize, int maxsize) {

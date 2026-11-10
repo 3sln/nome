@@ -921,6 +921,13 @@ func tpAtomicsBack(buf *port.Cells, lx *port.Cells, n int32, saved *port.Cells) 
 	return 0
 }
 
+func tpPendingBlockEdges(model *port.Cells, b int32) int32 {
+	if (blocklayout.BmAt(model, b, blocklayout.BmBorderBox()) & 2) == 2 {
+		return blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd())
+	}
+	return 0
+}
+
 func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, lx *port.Cells, owner *port.Cells, b int32, minlines *port.Cells, maxlines *port.Cells) int32 {
 	// THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
 	// with no room and with no limit -- and its INLINE FLOATS (P3.13),
@@ -1827,8 +1834,9 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		}
 	}
 	if (blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) == sizing.SzAuto()) || (port.CellsAt(auto, b) == 1) {
+		var pending int32 = tpPendingBlockEdges(model, b)
 		port.CellsSet(auto, b, 1)
-		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total)
+		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total+pending)
 	}
 	if (traced > 0) || ((port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker())) {
 		var irx int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())

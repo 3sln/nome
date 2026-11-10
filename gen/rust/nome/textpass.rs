@@ -887,6 +887,12 @@ pub(crate) fn tp_atomics_back(mut buf: &mut crate::port::Cells, mut lx: &mut cra
     }
     return 0;
 }
+pub(crate) fn tp_pending_block_edges(model: &mut crate::port::Cells, b: i32) -> i32 {
+    if (bm_at(model, b, bm_border_box()) & 2) == 2 {
+        return bm_at(model, b, bm_edges_block_start()) + bm_at(model, b, bm_edges_block_end());
+    }
+    return 0;
+}
 pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32, mut minlines: &mut crate::port::Cells, mut maxlines: &mut crate::port::Cells) -> i32 {
     // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
     // with no room and with no limit -- and its INLINE FLOATS (P3.13),
@@ -1782,8 +1788,9 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
         }
     }
     if (bm_at(model, b, bm_block_size()) == sz_auto()) || (crate::port::cells_at(auto, b) == 1) {
+        let pending: i32 = tp_pending_block_edges(model, b);
         crate::port::cells_set(auto, b, 1);
-        crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), total);
+        crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), total + pending);
     }
     if (traced > 0) || ((crate::port::cells_len(rects) > 0) && (crate::port::cells_at(rects, 0) == ir_image_marker())) {
         let irx: i32 = bm_at(model, b, bm_edges_inline_start());
