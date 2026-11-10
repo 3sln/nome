@@ -1,0 +1,289 @@
+{
+ "decision": "D1230",
+ "listing": "D1225's 1090 inputs (svg/1..99 render the same file as svg/0 and are counted once: 991 renders)",
+ "method": "kin/scripts/driver build drivers, --stage=render --base=file:/// --root=<input dir>, NOME_LIMIT_STAGE_MS=1800000, CPU = wait4 utime+stime, ru_maxrss; the four hosts run concurrently (and beside the gates), so CPU totals are not comparable with D1228's",
+ "before": "D1228's after arm (.cache/driver/e9362ad2), its per-input hashes, CPU and RSS",
+ "after": "this tree (.cache/driver/90e29830), four arms",
+ "hosts": {
+  "go": {
+   "inputs": 991,
+   "changed_vs_head_go": [],
+   "errors": [],
+   "cpu_before": 259.5,
+   "cpu_after": 489.6,
+   "top10_after": [
+    [
+     "book/192",
+     114.221
+    ],
+    [
+     "book/96",
+     58.88
+    ],
+    [
+     "book/48",
+     27.496
+    ],
+    [
+     "book/24",
+     12.716
+    ],
+    [
+     "test/flex/css-flexbox-1.html",
+     12.37
+    ],
+    [
+     "test/clip/filter-effects-1.html",
+     10.967
+    ],
+    [
+     "test/selectors/selectors-4.html",
+     7.947
+    ],
+    [
+     "test/mathfn/css-values-4.html",
+     7.1
+    ],
+    [
+     "book/12",
+     6.785
+    ],
+    [
+     "test/png/png-3.html",
+     6.474
+    ]
+   ],
+   "peak_rss_mib": {
+    "before": {
+     "book/192": 3469,
+     "book/96": 2405,
+     "test/clip/filter-effects-1.html": 760
+    },
+    "after": {
+     "book/192": 1750,
+     "book/96": 881,
+     "test/clip/filter-effects-1.html": 700
+    }
+   },
+   "book192": {
+    "cpu_before": 81.059,
+    "cpu_after": 114.221,
+    "rss_before_mib": 3469,
+    "rss_after_mib": 1750
+   }
+  },
+  "rust": {
+   "inputs": 991,
+   "changed_vs_head_go": [],
+   "errors": [],
+   "cpu_before": 179.5,
+   "cpu_after": 305.8,
+   "top10_after": [
+    [
+     "book/192",
+     65.196
+    ],
+    [
+     "book/96",
+     31.517
+    ],
+    [
+     "book/48",
+     16.114
+    ],
+    [
+     "book/24",
+     7.438
+    ],
+    [
+     "test/flex/css-flexbox-1.html",
+     7.2
+    ],
+    [
+     "test/clip/filter-effects-1.html",
+     6.883
+    ],
+    [
+     "test/selectors/selectors-4.html",
+     4.856
+    ],
+    [
+     "test/mathfn/css-values-4.html",
+     4.113
+    ],
+    [
+     "test/png/png-3.html",
+     3.933
+    ],
+    [
+     "test/transform/css-transforms-1.html",
+     3.843
+    ]
+   ],
+   "peak_rss_mib": {
+    "before": {
+     "book/192": 1695,
+     "book/96": 1069,
+     "test/transform/css-transforms-1.html": 436
+    },
+    "after": {
+     "book/192": 899,
+     "book/96": 511,
+     "test/transform/css-transforms-1.html": 440
+    }
+   },
+   "book192": {
+    "cpu_before": 35.556,
+    "cpu_after": 65.196,
+    "rss_before_mib": 1695,
+    "rss_after_mib": 899
+   }
+  },
+  "java": {
+   "inputs": 991,
+   "changed_vs_head_go": [],
+   "errors": [],
+   "cpu_before": 1992.2,
+   "cpu_after": 1414.3,
+   "top10_after": [
+    [
+     "book/192",
+     129.169
+    ],
+    [
+     "book/96",
+     58.636
+    ],
+    [
+     "book/48",
+     31.221
+    ],
+    [
+     "test/clip/filter-effects-1.html",
+     22.857
+    ],
+    [
+     "test/flex/css-flexbox-1.html",
+     20.817
+    ],
+    [
+     "test/selectors/selectors-4.html",
+     16.842
+    ],
+    [
+     "book/24",
+     15.745
+    ],
+    [
+     "test/png/png-3.html",
+     14.417
+    ],
+    [
+     "test/mathfn/css-values-4.html",
+     14.103
+    ],
+    [
+     "test/transform/css-transforms-1.html",
+     13.031
+    ]
+   ],
+   "peak_rss_mib": {
+    "before": {
+     "book/192": 1928,
+     "book/96": 1666,
+     "test/acceptance/svginput/patterns-markers-oracle.html": 1310
+    },
+    "after": {
+     "book/192": 2252,
+     "book/96": 1219,
+     "test/acceptance/svginput/patterns-markers-oracle.html": 1034
+    }
+   },
+   "book192": {
+    "cpu_before": 148.007,
+    "cpu_after": 129.169,
+    "rss_before_mib": 1928,
+    "rss_after_mib": 2252
+   }
+  },
+  "csharp": {
+   "inputs": 991,
+   "changed_vs_head_go": [],
+   "errors": [],
+   "cpu_before": 1416.4,
+   "cpu_after": 1318.8,
+   "top10_after": [
+    [
+     "book/192",
+     82.245
+    ],
+    [
+     "book/96",
+     40.274
+    ],
+    [
+     "book/48",
+     26.009
+    ],
+    [
+     "test/clip/filter-effects-1.html",
+     22.279
+    ],
+    [
+     "test/flex/css-flexbox-1.html",
+     21.32
+    ],
+    [
+     "test/mathfn/css-values-4.html",
+     19.134
+    ],
+    [
+     "test/gradient/css-images-4.html",
+     16.687
+    ],
+    [
+     "book/24",
+     15.559
+    ],
+    [
+     "test/selectors/selectors-4.html",
+     15.507
+    ],
+    [
+     "test/png/png-3.html",
+     14.39
+    ]
+   ],
+   "peak_rss_mib": {
+    "before": {
+     "book/192": 1769,
+     "book/96": 1559,
+     "book/48": 947
+    },
+    "after": {
+     "book/192": 1367,
+     "book/96": 818,
+     "book/48": 742
+    }
+   },
+   "book192": {
+    "cpu_before": 119.915,
+    "cpu_after": 82.245,
+    "rss_before_mib": 1769,
+    "rss_after_mib": 1367
+   }
+  }
+ },
+ "four_host_after_identical_to_head_go": true,
+ "csharp_rerun_with_conserve_memory": {
+  "drivers": ".cache/driver/522e0bba (this tree, committed driver script)",
+  "inputs": 991,
+  "changed_vs_head_go": [],
+  "errors": [],
+  "cpu_total": 1187.7,
+  "book192": {
+   "cpu": 78.0,
+   "rss_mib": 1234
+  }
+ }
+}

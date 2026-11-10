@@ -1,0 +1,33 @@
+D1230 gates, local (GitHub Actions refuses jobs: billing), one at a time, cap 900, on the tree committed (drivers .cache/driver/522e0bba)
+unit rc=0 FAIL=0 146s
+engine rc=0 FAIL=0 270s
+limits rc=0 FAIL=0 162s
+identity rc=0 FAIL=0 185s
+driver rc=0 FAIL=0 146s
+check rc=0 FAIL=0 38s
+harnesses rc=0 FAIL=0 53s
+pdfwrite rc=0 FAIL=0 1s
+deflate rc=0 FAIL=0 2s
+pdfpage rc=0 FAIL=0 1s
+link rc=0 FAIL=0 1s
+dest rc=0 FAIL=0 1s
+annot rc=0 FAIL=0 1s
+conform rc=0 FAIL=0 0s
+xref rc=0 FAIL=0 1s
+impose rc=0 FAIL=0 2s
+settings rc=0 FAIL=0 97s
+footnote rc=0 FAIL=0 1s
+pdfimage rc=0 FAIL=0 10s
+pdffont rc=0 FAIL=0 2s
+outline rc=0 FAIL=0 1s
+imposition-proof rc=0 FAIL=0 8s
+wpt rc=0 FAIL=0 57s
+reftest rc=0 FAIL=0 57s
+acceptance-check rc=0 FAIL=0 102s
+acceptance --verify rc=0 FAIL=0 74s
+fonts rc=0 FAIL=0 23s
+fuzz-replay rc=0 FAIL=0 511s
+arena-check rc=0 FAIL=0 163s
+embedders rc=0 FAIL=0 218s
+(first pass on the tree before the C# GC setting, .cache/driver/90e29830: the same list green except fonts, whose wasm arm read a $TMPDIR/nome-wasm build another worktree had overwritten with HEAD's sources at the same minute; rerun alone green)
+mutation receipts: mutations.json

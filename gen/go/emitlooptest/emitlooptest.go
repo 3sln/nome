@@ -4,8 +4,10 @@
 package emitlooptest
 
 import (
+	"nome/deflate"
 	"nome/emitloop"
 	"nome/pagectx"
+	"nome/pdfdl"
 	"nome/port"
 	"testing"
 )
@@ -63,4 +65,51 @@ func TestAPageReadsTheFirstALeftOrARightRow(t *testing.T) {
 	port.AssertEq(t, emitloop.EpPageGeo(geo, 0, 0, pagectx.PcxGeoBoxWidth()), 0, "page 0 reads the first row")
 	port.AssertEq(t, emitloop.EpPageGeo(geo, 0, 1, pagectx.PcxGeoBoxWidth()), pagectx.PcxGeoStride(), "page 1 of a left-to-right progression is a left page")
 	port.AssertEq(t, emitloop.EpPageGeo(geo, 0, 2, pagectx.PcxGeoBoxWidth()), 2*pagectx.PcxGeoStride(), "and page 2 a right one")
+}
+
+func egRun(c *port.Cells, base int32, many int32) int32 {
+	var i int32 = 0
+	for i < many {
+		port.CellsPush(c, base+(i%5))
+		i += 1
+	}
+	return many
+}
+
+func TestAFinishedPageIsHeldDeflated(t *testing.T) {
+	var shift *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var ops2 *port.Cells = port.NewCells()
+	var streams *port.Cells = port.NewCells()
+	var pindex *port.Cells = port.NewCells()
+	var whole *port.Cells = port.NewCells()
+	var zout *port.Cells = port.NewCells()
+	var ztmp *port.Cells = port.NewCells()
+	var zst *port.Cells = port.NewCells()
+	var zhead *port.Cells = port.NewCells()
+	var zprev *port.Cells = port.NewCells()
+	var zbest *port.Cells = port.NewCells()
+	var ztoks *port.Cells = port.NewCells()
+	var both *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	var i int32 = 0
+	egRun(shift, 48, 12)
+	egRun(ops, 65, 600)
+	egRun(ops2, 97, 500)
+	egRun(both, 48, 12)
+	egRun(both, 65, 600)
+	deflate.DzZlib(both, want, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	port.AssertEq(t, emitloop.EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks), port.CellsLen(want), "the page's stream is the shift and operators deflated")
+	port.AssertEq(t, port.CellsAt(pindex, 0), 0, "the first page starts the arena")
+	port.AssertEq(t, pdfdl.PdIndexZlibLen(port.CellsAt(pindex, 1)), port.CellsLen(want), "and its length says it is deflated")
+	port.AssertEq(t, port.CellsLen(streams), port.CellsLen(want), "nothing else is held")
+	for i < port.CellsLen(want) {
+		port.AssertEq(t, port.CellsAt(streams, i), port.CellsAt(want, i), "byte for byte")
+		i += 1
+	}
+	port.AssertThat(t, (8*port.CellsLen(streams)) < (port.CellsLen(shift)+port.CellsLen(ops)), "compressed, not the operators")
+	emitloop.EpPageStream(shift, ops2, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	port.AssertEq(t, port.CellsAt(pindex, 2), port.CellsLen(want), "the second page follows the first")
+	port.AssertEq(t, port.CellsAt(pindex, 2)+pdfdl.PdIndexZlibLen(port.CellsAt(pindex, 3)), port.CellsLen(streams), "and ends the arena")
+	port.AssertEq(t, port.CellsAt(streams, port.CellsAt(pindex, 2)), 120, "a zlib stream of its own, CMF first")
 }

@@ -1808,6 +1808,17 @@ public static class Pdfdl {
     public static int PdPages(nome.Port.Cells index) {
         return nome.Port.CellsLen(index) / PdIndexStride();
     }
+    public static int PdIndexZlib(int many) {
+        return -1 - many;
+    }
+    public static int PdIndexZlibLen(int many) {
+        // The zlib stream's byte count of a deflated page; -1 for a page
+        // of operators.
+        if (many < 0) {
+            return -1 - many;
+        }
+        return -1;
+    }
     internal static int PdNFilterFlate(nome.Port.Cells @out) {
         // `/Filter /FlateDecode`, §7.4.4's zlib stream.
         nome.Port.CellsPush(@out, 47);
@@ -3137,16 +3148,23 @@ public static class Pdfdl {
             }
             int many = nome.Port.CellsAt(index, (p * PdIndexStride()) + 1);
             int at = nome.Port.CellsAt(index, p * PdIndexStride());
-            PdCopy(buf, streams, at, many);
             // COMPRESSED WHEN ASKED, and the dictionary says
             // so: a content stream is text, and text deflates.
-            if (flate == 1) {
-                Deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            // A page deflated as it was made is a zlib stream already.
+            if (many < 0) {
+                PdCopy(zout, streams, at, PdIndexZlibLen(many));
                 PdStreamDict(@out, nome.Port.CellsLen(zout), 1);
                 Pdfwrite.PwStream(@out, zout);
             } else {
-                PdStreamDict(@out, many, 0);
-                Pdfwrite.PwStream(@out, buf);
+                PdCopy(buf, streams, at, many);
+                if (flate == 1) {
+                    Deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                    PdStreamDict(@out, nome.Port.CellsLen(zout), 1);
+                    Pdfwrite.PwStream(@out, zout);
+                } else {
+                    PdStreamDict(@out, many, 0);
+                    Pdfwrite.PwStream(@out, buf);
+                }
             }
             Pdfwrite.PwClose(@out);
             p += 1;
@@ -3363,11 +3381,21 @@ public static class Pdfdl {
         return root;
     }
     internal static int PdLogicalForm(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, int logical, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
-        PdCopy(buf, streams, nome.Port.CellsAt(index, logical * PdIndexStride()), nome.Port.CellsAt(index, (logical * PdIndexStride()) + 1));
-        if (flate == 1) {
-            Deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        int lat = nome.Port.CellsAt(index, logical * PdIndexStride());
+        int lmany = nome.Port.CellsAt(index, (logical * PdIndexStride()) + 1);
+        if (lmany < 0) {
+            PdCopy(zout, streams, lat, PdIndexZlibLen(lmany));
+        } else {
+            PdCopy(buf, streams, lat, lmany);
+            if (flate == 1) {
+                Deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            }
         }
+        int zlib = flate;
         int @object = Pdfwrite.PwOpen(@out, xref);
+        if (nome.Port.CellsAt(index, (logical * PdIndexStride()) + 1) < 0) {
+            zlib = 1;
+        }
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
         PdNForm(@out);
@@ -3385,7 +3413,7 @@ public static class Pdfdl {
         PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst);
         PdNLength(@out);
         Pdfwrite.PwSpace(@out);
-        if (flate == 1) {
+        if (zlib == 1) {
             Pdfwrite.PwInt(@out, nome.Port.CellsLen(zout));
             Pdfwrite.PwSpace(@out);
             PdNFilterFlate(@out);
@@ -3395,7 +3423,7 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwDictClose(@out);
         Pdfwrite.PwLine(@out);
-        if (flate == 1) {
+        if (zlib == 1) {
             Pdfwrite.PwStream(@out, zout);
         } else {
             Pdfwrite.PwStream(@out, buf);

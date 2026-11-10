@@ -1613,6 +1613,22 @@
 (defn ^:pub ^I32 pd-pages [^Cells index]
   (return (quot (cells-len index) (pd-index-stride))))
 
+;; A PAGE ALREADY DEFLATED (D1230) says so by its length: `pd-index-zlib`
+;; of the zlib stream's byte count, which is negative, where a page of
+;; operators says how many bytes it has. `ep-pages-budget` deflates each
+;; page as it finishes, so the operators of one page and not of the whole
+;; document are what a render holds; the writer copies such a stream as it
+;; is, the same bytes `dz-zlib` would have made of the operators here.
+
+(defn ^:pub ^I32 pd-index-zlib [^I32 many]
+  (return (- -1 many)))
+
+(defn ^:pub ^I32 pd-index-zlib-len [^I32 many]
+  (comment "The zlib stream's byte count of a deflated page; -1 for a page")
+  (comment "of operators.")
+  (if (< many 0) (return (- -1 many)))
+  (return -1))
+
 (defn ^I32 pd-n-filter-flate [^:mut ^Cells out]
   (comment "`/Filter /FlateDecode`, §7.4.4's zlib stream.")
   (cells-push out 47)
@@ -2685,15 +2701,20 @@
             (let [^I32 many (cells-at index
                                       (+ (* p (pd-index-stride)) 1))
                   ^I32 at (cells-at index (* p (pd-index-stride)))]
-              (pd-copy buf streams at many)
               (comment "COMPRESSED WHEN ASKED, and the dictionary says")
               (comment "so: a content stream is text, and text deflates.")
-              (if (== flate 1)
-                (do (dz-zlib buf zout ztmp zst zhead zprev zbest ztoks)
+              (comment "A page deflated as it was made is a zlib stream already.")
+              (if (< many 0)
+                (do (pd-copy zout streams at (pd-index-zlib-len many))
                     (pd-stream-dict out (cells-len zout) 1)
                     (pw-stream out zout))
-                (do (pd-stream-dict out many 0)
-                    (pw-stream out buf))))
+                (do (pd-copy buf streams at many)
+                    (if (== flate 1)
+                      (do (dz-zlib buf zout ztmp zst zhead zprev zbest ztoks)
+                          (pd-stream-dict out (cells-len zout) 1)
+                          (pw-stream out zout))
+                      (do (pd-stream-dict out many 0)
+                          (pw-stream out buf))))))
             (pw-close out)
             (set p (+ p 1))))
       (comment "AND THE LINK ANNOTATIONS (D956), one object each, after the")
@@ -2883,21 +2904,25 @@
                            ^I32 flate ^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells xref
                            ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
                            ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
- (pd-copy buf streams (cells-at index (* logical (pd-index-stride)))
-                      (cells-at index (+ (* logical (pd-index-stride)) 1)))
- (if (== flate 1) (dz-zlib buf zout ztmp zst zhead zprev zbest ztoks))
- (let [^I32 object (pw-open out xref)]
+ (let [^I32 lat (cells-at index (* logical (pd-index-stride)))
+       ^I32 lmany (cells-at index (+ (* logical (pd-index-stride)) 1))]
+  (if (< lmany 0)
+   (pd-copy zout streams lat (pd-index-zlib-len lmany))
+   (do (pd-copy buf streams lat lmany)
+       (if (== flate 1) (dz-zlib buf zout ztmp zst zhead zprev zbest ztoks)))))
+ (let [^:mut ^I32 zlib flate ^I32 object (pw-open out xref)]
+  (if (< (cells-at index (+ (* logical (pd-index-stride)) 1)) 0) (set zlib 1))
   (pw-dict-open out) (pw-space out) (pd-n-form out) (pw-space out)
   (pw-array-open out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
   (pw-lu out (cells-at sizes (* logical 2))) (pw-space out)
   (pw-lu out (cells-at sizes (+ (* logical 2) 1))) (pw-array-close out) (pw-space out)
   (pd-resources out fonts alphas xobjects patterns pobjs logical forms ffirst)
   (pd-n-length out) (pw-space out)
-  (if (== flate 1)
+  (if (== zlib 1)
    (do (pw-int out (cells-len zout)) (pw-space out) (pd-n-filter-flate out))
    (pw-int out (cells-len buf)))
   (pw-space out) (pw-dict-close out) (pw-line out)
-  (if (== flate 1) (pw-stream out zout) (pw-stream out buf))
+  (if (== zlib 1) (pw-stream out zout) (pw-stream out buf))
   (pw-close out)
   (return object)))
 

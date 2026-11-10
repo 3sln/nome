@@ -1929,4 +1929,69 @@ public static class Pdfdltest {
         nome.Port.AssertEq(nome.Port.CellsAt(xref, 404), 1, "the stream is an ordinary indirect object");
         nome.Port.AssertEq(Pdfwrite.PwOffset(xref, 202), 15, "first stream replaces dictionaries after the header");
     }
+    internal static int ZlibPage(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, int @byte, int many, int w, int h) {
+        nome.Port.Cells page = nome.Port.NewCells();
+        nome.Port.Cells z = nome.Port.NewCells();
+        int i = 0;
+        while (i < many) {
+            nome.Port.CellsPush(page, @byte + (i % 3));
+            i += 1;
+        }
+        Deflate.DzZlib(page, z, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        nome.Port.CellsPush(index, nome.Port.CellsLen(streams));
+        nome.Port.CellsPush(index, Pdfdl.PdIndexZlib(nome.Port.CellsLen(z)));
+        nome.Port.CellsPush(sizes, w);
+        nome.Port.CellsPush(sizes, h);
+        i = 0;
+        while (i < nome.Port.CellsLen(z)) {
+            nome.Port.CellsPush(streams, nome.Port.CellsAt(z, i));
+            i += 1;
+        }
+        return nome.Port.CellsLen(z);
+    }
+    internal static int RawPage(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, int @byte, int many, int w, int h) {
+        int i = 0;
+        nome.Port.CellsPush(index, nome.Port.CellsLen(streams));
+        nome.Port.CellsPush(index, many);
+        nome.Port.CellsPush(sizes, w);
+        nome.Port.CellsPush(sizes, h);
+        while (i < many) {
+            nome.Port.CellsPush(streams, @byte + (i % 3));
+            i += 1;
+        }
+        return many;
+    }
+    internal static int BodyOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, int flate, nome.Port.Cells @out) {
+        nome.Port.Cells xref = nome.Port.NewCells();
+        Pdfwrite.PwBegin(@out, xref);
+        return Pdfdl.PdBody(streams, index, sizes, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), @out, xref, flate, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+    }
+    [Xunit.Fact]
+    public static void TestAPageDeflatedAsMadeIsTheSameFile() {
+        nome.Port.Cells rs = nome.Port.NewCells();
+        nome.Port.Cells ri = nome.Port.NewCells();
+        nome.Port.Cells rz = nome.Port.NewCells();
+        nome.Port.Cells zs = nome.Port.NewCells();
+        nome.Port.Cells zi = nome.Port.NewCells();
+        nome.Port.Cells zz = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        nome.Port.Cells got = nome.Port.NewCells();
+        nome.Port.Cells plain = nome.Port.NewCells();
+        RawPage(rs, ri, rz, 65, 400, 40800, 52800);
+        RawPage(rs, ri, rz, 97, 300, 30000, 52800);
+        ZlibPage(zs, zi, zz, 65, 400, 40800, 52800);
+        ZlibPage(zs, zi, zz, 97, 300, 30000, 52800);
+        nome.Port.AssertEq(Pdfdl.PdPages(zi), 2, "two pages either way");
+        nome.Port.AssertThat(nome.Port.CellsAt(zi, 1) < 0, "a deflated page's length says so");
+        nome.Port.AssertEq(Pdfdl.PdIndexZlibLen(Pdfdl.PdIndexZlib(7)), 7, "and gives its zlib stream's count back");
+        nome.Port.AssertEq(Pdfdl.PdIndexZlibLen(Pdfdl.PdIndexZlib(0)), 0, "even an empty one");
+        nome.Port.AssertEq(Pdfdl.PdIndexZlibLen(5), -1, "and a page of operators is not one");
+        nome.Port.AssertEq(nome.Port.CellsAt(zi, 2), Pdfdl.PdIndexZlibLen(nome.Port.CellsAt(zi, 1)), "the second page starts where the first stream ends");
+        nome.Port.AssertThat((8 * nome.Port.CellsLen(zs)) < nome.Port.CellsLen(rs), "what is held is the compressed pages");
+        nome.Port.AssertThat(BodyOf(rs, ri, rz, 1, want) > 0, "the operators, deflated by the writer");
+        nome.Port.AssertThat(BodyOf(zs, zi, zz, 1, got) > 0, "the pages, deflated as made");
+        nome.Port.AssertEq(SameBytes(got, want), -1, "the same file");
+        nome.Port.AssertThat(BodyOf(zs, zi, zz, 0, plain) > 0, "and when the writer would not deflate");
+        nome.Port.AssertEq(SameBytes(plain, want), -1, "a deflated page is still written as one");
+    }
 }

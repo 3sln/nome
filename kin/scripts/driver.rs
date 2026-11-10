@@ -407,12 +407,17 @@ fn main() {
             render(&format!("{}{}",src,r#"<svg width="8" height="8"><rect width="8" height="8" fill="red"/></svg>"#));
             assert_eq!(pdf,render(&src),"reordered SVG documents changed PDF");
         }
-        let mut out = pdf.len().to_string();
+        // STREAMED (D1230), as the Go half says.
+        drop(p);
+        drop(d);
+        use std::io::Write;
+        let stdout = std::io::stdout();
+        let mut w = std::io::BufWriter::with_capacity(1 << 16, stdout.lock());
+        write!(w, "{}", pdf.len()).unwrap();
         for c in &pdf {
-            out.push(' ');
-            out.push_str(&c.to_string());
+            write!(w, " {}", c).unwrap();
         }
-        print!("{}", out);
+        w.flush().unwrap();
         return;
     }
     let text = d.marshal();

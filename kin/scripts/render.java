@@ -74,12 +74,18 @@ public class Render {
             eng.render(html+"<svg width='8' height='8'><rect width='8' height='8' fill='red'/></svg>",medium);
             if (!java.util.Arrays.equals(pdf,eng.render(html,medium))) throw new IllegalStateException("reordered SVG documents changed PDF");
         }
-        StringBuilder sb = new StringBuilder();
-        sb.append(pdf.length);
+        // STREAMED (D1230): the decimal text of a 44 MB PDF is 153 MB, and
+        // a StringBuilder, its String and the PrintStream's encoding of it
+        // were three copies at the end of a long render.
+        java.io.OutputStream o = new java.io.BufferedOutputStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), 1 << 16);
+        o.write(Integer.toString(pdf.length).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
         for (byte c : pdf) {
-            sb.append(' ');
-            sb.append(c & 0xff);
+            int v = c & 0xff;
+            o.write(' ');
+            if (v >= 100) o.write('0' + v / 100);
+            if (v >= 10) o.write('0' + v / 10 % 10);
+            o.write('0' + v % 10);
         }
-        System.out.print(sb);
+        o.flush();
     }
 }

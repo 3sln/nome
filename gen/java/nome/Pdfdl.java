@@ -1808,6 +1808,17 @@ public final class Pdfdl {
     public static int pdPages(nome.Port.Cells index) {
         return nome.Port.cellsLen(index) / pdIndexStride();
     }
+    public static int pdIndexZlib(int many) {
+        return -1 - many;
+    }
+    public static int pdIndexZlibLen(int many) {
+        // The zlib stream's byte count of a deflated page; -1 for a page
+        // of operators.
+        if (many < 0) {
+            return -1 - many;
+        }
+        return -1;
+    }
     public static int pdNFilterFlate(nome.Port.Cells out) {
         // `/Filter /FlateDecode`, §7.4.4's zlib stream.
         nome.Port.cellsPush(out, 47);
@@ -3137,16 +3148,23 @@ public final class Pdfdl {
             }
             int many = nome.Port.cellsAt(index, (p * pdIndexStride()) + 1);
             int at = nome.Port.cellsAt(index, p * pdIndexStride());
-            pdCopy(buf, streams, at, many);
             // COMPRESSED WHEN ASKED, and the dictionary says
             // so: a content stream is text, and text deflates.
-            if (flate == 1) {
-                Deflate.dzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            // A page deflated as it was made is a zlib stream already.
+            if (many < 0) {
+                pdCopy(zout, streams, at, pdIndexZlibLen(many));
                 pdStreamDict(out, nome.Port.cellsLen(zout), 1);
                 Pdfwrite.pwStream(out, zout);
             } else {
-                pdStreamDict(out, many, 0);
-                Pdfwrite.pwStream(out, buf);
+                pdCopy(buf, streams, at, many);
+                if (flate == 1) {
+                    Deflate.dzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                    pdStreamDict(out, nome.Port.cellsLen(zout), 1);
+                    Pdfwrite.pwStream(out, zout);
+                } else {
+                    pdStreamDict(out, many, 0);
+                    Pdfwrite.pwStream(out, buf);
+                }
             }
             Pdfwrite.pwClose(out);
             p += 1;
@@ -3363,11 +3381,21 @@ public final class Pdfdl {
         return root;
     }
     public static int pdLogicalForm(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, int logical, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
-        pdCopy(buf, streams, nome.Port.cellsAt(index, logical * pdIndexStride()), nome.Port.cellsAt(index, (logical * pdIndexStride()) + 1));
-        if (flate == 1) {
-            Deflate.dzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        int lat = nome.Port.cellsAt(index, logical * pdIndexStride());
+        int lmany = nome.Port.cellsAt(index, (logical * pdIndexStride()) + 1);
+        if (lmany < 0) {
+            pdCopy(zout, streams, lat, pdIndexZlibLen(lmany));
+        } else {
+            pdCopy(buf, streams, lat, lmany);
+            if (flate == 1) {
+                Deflate.dzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            }
         }
+        int zlib = flate;
         int object = Pdfwrite.pwOpen(out, xref);
+        if (nome.Port.cellsAt(index, (logical * pdIndexStride()) + 1) < 0) {
+            zlib = 1;
+        }
         Pdfwrite.pwDictOpen(out);
         Pdfwrite.pwSpace(out);
         pdNForm(out);
@@ -3385,7 +3413,7 @@ public final class Pdfdl {
         pdResources(out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst);
         pdNLength(out);
         Pdfwrite.pwSpace(out);
-        if (flate == 1) {
+        if (zlib == 1) {
             Pdfwrite.pwInt(out, nome.Port.cellsLen(zout));
             Pdfwrite.pwSpace(out);
             pdNFilterFlate(out);
@@ -3395,7 +3423,7 @@ public final class Pdfdl {
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwDictClose(out);
         Pdfwrite.pwLine(out);
-        if (flate == 1) {
+        if (zlib == 1) {
             Pdfwrite.pwStream(out, zout);
         } else {
             Pdfwrite.pwStream(out, buf);

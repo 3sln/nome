@@ -1,0 +1,6 @@
+csharp before rep1 rss_mib=1884 foot_mib=3759 cpu_s=119.21 sha=62ec7b047300
+csharp after rep1 rss_mib=1120 foot_mib=1626 cpu_s=87.25 sha=62ec7b047300
+csharp before rep2 rss_mib=2301 foot_mib=3759 cpu_s=98.91 sha=62ec7b047300
+csharp after rep2 rss_mib=1050 foot_mib=1638 cpu_s=103.19 sha=62ec7b047300
+csharp before rep3 rss_mib=2083 foot_mib=5457 cpu_s=111.47 sha=62ec7b047300
+csharp after rep3 rss_mib=1170 foot_mib=1619 cpu_s=119.37 sha=62ec7b047300

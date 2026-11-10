@@ -9,6 +9,7 @@ import (
 	"nome/boxtree"
 	"nome/clipeffect"
 	"nome/cssvalues"
+	"nome/deflate"
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/ellipsis"
@@ -536,6 +537,26 @@ func EpGroupKeeps(pairs *port.Cells, nfaces int32, keeps *port.Cells, kspan *por
 	return port.CellsLen(keeps)
 }
 
+func EpPageStream(shift *port.Cells, ops *port.Cells, streams *port.Cells, pindex *port.Cells, whole *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	// One finished page onto `streams` AS ITS ZLIB STREAM (D1230): the
+	// `shift` and the operators, deflated now and not when the file is
+	// written, with `pindex` saying where and `pd-index-zlib` of how many
+	// bytes. The writer copies it as it is, and it is the stream `dz-zlib`
+	// would have made there -- but a render holds the document's
+	// compressed pages and one page's operators, not every page's: a
+	// 1536-page book's operators were 600 MB, four bytes a cell, and the
+	// arena doubling to hold them was most of the render's peak memory.
+	// Answers the stream's byte count.
+	port.CellsDrop(whole, 0)
+	EpCopy(shift, whole)
+	EpCopy(ops, whole)
+	deflate.DzZlib(whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	port.CellsPush(pindex, port.CellsLen(streams))
+	port.CellsPush(pindex, pdfdl.PdIndexZlib(port.CellsLen(zout)))
+	EpCopy(zout, streams)
+	return port.CellsLen(zout)
+}
+
 func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells) int32 {
 	// Every page's display list as a content stream: the area moved
 	// right by the left margin ahead of the page's operators (D959),
@@ -553,8 +574,18 @@ func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	// (D1099). A glyph's width is kept in `kseen`, plus one -- the cell
 	// that already said whether the glyph was seen -- so the tape is read
 	// BEFORE `pd-ops` and not after it, in the same order.
+	//
+	// EACH PAGE IS DEFLATED AS IT IS FINISHED (D1230, `ep-page-stream`).
 	var nfaces int32 = int32(len(faces))
 	var svg int32 = svgimage.SiNeeded(imgrows)
+	var whole *port.Cells = port.NewCells()
+	var zout *port.Cells = port.NewCells()
+	var ztmp *port.Cells = port.NewCells()
+	var zst *port.Cells = port.NewCells()
+	var zhead *port.Cells = port.NewCells()
+	var zprev *port.Cells = port.NewCells()
+	var zbest *port.Cells = port.NewCells()
+	var ztoks *port.Cells = port.NewCells()
 	var ops *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
@@ -659,10 +690,7 @@ func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 		}
 		pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen, tags)
 		pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))
-		port.CellsPush(pindex, port.CellsLen(streams))
-		port.CellsPush(pindex, port.CellsLen(shift)+port.CellsLen(ops))
-		EpCopy(shift, streams)
-		EpCopy(ops, streams)
+		EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()))
 		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxHeight()))
 		pg += 1

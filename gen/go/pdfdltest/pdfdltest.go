@@ -4,6 +4,7 @@
 package pdfdltest
 
 import (
+	"nome/deflate"
 	"nome/displaylist"
 	"nome/pdfdl"
 	"nome/pdfwrite"
@@ -1943,4 +1944,72 @@ func TestStructureObjectStreamIndices(t *testing.T) {
 	port.AssertEq(t, pdfwrite.PwOffset(xref, 201), 0, "indices restart in each batch")
 	port.AssertEq(t, port.CellsAt(xref, 404), 1, "the stream is an ordinary indirect object")
 	port.AssertEq(t, pdfwrite.PwOffset(xref, 202), 15, "first stream replaces dictionaries after the header")
+}
+
+func zlibPage(streams *port.Cells, index *port.Cells, sizes *port.Cells, byte int32, many int32, w int32, h int32) int32 {
+	var page *port.Cells = port.NewCells()
+	var z *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < many {
+		port.CellsPush(page, byte+(i%3))
+		i += 1
+	}
+	deflate.DzZlib(page, z, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	port.CellsPush(index, port.CellsLen(streams))
+	port.CellsPush(index, pdfdl.PdIndexZlib(port.CellsLen(z)))
+	port.CellsPush(sizes, w)
+	port.CellsPush(sizes, h)
+	i = 0
+	for i < port.CellsLen(z) {
+		port.CellsPush(streams, port.CellsAt(z, i))
+		i += 1
+	}
+	return port.CellsLen(z)
+}
+
+func rawPage(streams *port.Cells, index *port.Cells, sizes *port.Cells, byte int32, many int32, w int32, h int32) int32 {
+	var i int32 = 0
+	port.CellsPush(index, port.CellsLen(streams))
+	port.CellsPush(index, many)
+	port.CellsPush(sizes, w)
+	port.CellsPush(sizes, h)
+	for i < many {
+		port.CellsPush(streams, byte+(i%3))
+		i += 1
+	}
+	return many
+}
+
+func bodyOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, flate int32, out *port.Cells) int32 {
+	var xref *port.Cells = port.NewCells()
+	pdfwrite.PwBegin(out, xref)
+	return pdfdl.PdBody(streams, index, sizes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), out, xref, flate, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+}
+
+func TestAPageDeflatedAsMadeIsTheSameFile(t *testing.T) {
+	var rs *port.Cells = port.NewCells()
+	var ri *port.Cells = port.NewCells()
+	var rz *port.Cells = port.NewCells()
+	var zs *port.Cells = port.NewCells()
+	var zi *port.Cells = port.NewCells()
+	var zz *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	var got *port.Cells = port.NewCells()
+	var plain *port.Cells = port.NewCells()
+	rawPage(rs, ri, rz, 65, 400, 40800, 52800)
+	rawPage(rs, ri, rz, 97, 300, 30000, 52800)
+	zlibPage(zs, zi, zz, 65, 400, 40800, 52800)
+	zlibPage(zs, zi, zz, 97, 300, 30000, 52800)
+	port.AssertEq(t, pdfdl.PdPages(zi), 2, "two pages either way")
+	port.AssertThat(t, port.CellsAt(zi, 1) < 0, "a deflated page's length says so")
+	port.AssertEq(t, pdfdl.PdIndexZlibLen(pdfdl.PdIndexZlib(7)), 7, "and gives its zlib stream's count back")
+	port.AssertEq(t, pdfdl.PdIndexZlibLen(pdfdl.PdIndexZlib(0)), 0, "even an empty one")
+	port.AssertEq(t, pdfdl.PdIndexZlibLen(5), -1, "and a page of operators is not one")
+	port.AssertEq(t, port.CellsAt(zi, 2), pdfdl.PdIndexZlibLen(port.CellsAt(zi, 1)), "the second page starts where the first stream ends")
+	port.AssertThat(t, (8*port.CellsLen(zs)) < port.CellsLen(rs), "what is held is the compressed pages")
+	port.AssertThat(t, bodyOf(rs, ri, rz, 1, want) > 0, "the operators, deflated by the writer")
+	port.AssertThat(t, bodyOf(zs, zi, zz, 1, got) > 0, "the pages, deflated as made")
+	port.AssertEq(t, sameBytes(got, want), -1, "the same file")
+	port.AssertThat(t, bodyOf(zs, zi, zz, 0, plain) > 0, "and when the writer would not deflate")
+	port.AssertEq(t, sameBytes(plain, want), -1, "a deflated page is still written as one")
 }

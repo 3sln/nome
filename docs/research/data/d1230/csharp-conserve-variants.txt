@@ -1,0 +1,16 @@
+css-flexbox-1.html X=1 742 759  15.05 30af5aff
+css-flexbox-1.html DOTNET_GCConserveMemory=7 317 331  14.78 30af5aff
+selectors-4.html X=1 334 350  14.39 df005062
+selectors-4.html DOTNET_GCConserveMemory=7 242 273  14.54 df005062
+small0.html X=1 94 71  0.79 eb0d05f0
+small0.html DOTNET_GCConserveMemory=7 89 66  0.77 eb0d05f0
+book-24.html X=1 420 397  12.9 622d6baf
+book-24.html DOTNET_GCConserveMemory=7 233 284  14.54 622d6baf
+css-flexbox-1.html X=1 703 762  17 30af5aff
+css-flexbox-1.html DOTNET_GCConserveMemory=7 339 334  17.42 30af5aff
+selectors-4.html X=1 364 355  13.75 df005062
+selectors-4.html DOTNET_GCConserveMemory=7 239 277  14.56 df005062
+small0.html X=1 94 71  0.8 eb0d05f0
+small0.html DOTNET_GCConserveMemory=7 90 67  0.82 eb0d05f0
+book-24.html X=1 336 397  14.48 622d6baf
+book-24.html DOTNET_GCConserveMemory=7 290 286  12.54 622d6baf

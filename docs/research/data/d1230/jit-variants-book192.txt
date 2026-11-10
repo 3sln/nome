@@ -1,0 +1,5 @@
+book-192.html java default rep1 rss_mib=2752 foot_mib=3663 cpu_s=160.24 wall_s=120.47 sha=62ec7b047300
+book-192.html java c1-serial rep1 rss_mib=1707 foot_mib=4176 cpu_s=128.13 wall_s=137.14 sha=62ec7b047300
+book-192.html java c1 rep1 rss_mib=2542 foot_mib=3820 cpu_s=133.75 wall_s=146.41 sha=62ec7b047300
+book-192.html cs default rep1 rss_mib=1358 foot_mib=2886 cpu_s=114.21 wall_s=129.28 sha=62ec7b047300
+book-192.html cs nopgo rep1 rss_mib=1521 foot_mib=2916 cpu_s=179.93 wall_s=203.56 sha=62ec7b047300

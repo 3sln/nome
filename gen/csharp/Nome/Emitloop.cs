@@ -478,6 +478,25 @@ public static class Emitloop {
         }
         return nome.Port.CellsLen(keeps);
     }
+    public static int EpPageStream(nome.Port.Cells shift, nome.Port.Cells ops, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells whole, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        // One finished page onto `streams` AS ITS ZLIB STREAM (D1230): the
+        // `shift` and the operators, deflated now and not when the file is
+        // written, with `pindex` saying where and `pd-index-zlib` of how many
+        // bytes. The writer copies it as it is, and it is the stream `dz-zlib`
+        // would have made there -- but a render holds the document's
+        // compressed pages and one page's operators, not every page's: a
+        // 1536-page book's operators were 600 MB, four bytes a cell, and the
+        // arena doubling to hold them was most of the render's peak memory.
+        // Answers the stream's byte count.
+        nome.Port.CellsDrop(whole, 0);
+        EpCopy(shift, whole);
+        EpCopy(ops, whole);
+        Deflate.DzZlib(whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        nome.Port.CellsPush(pindex, nome.Port.CellsLen(streams));
+        nome.Port.CellsPush(pindex, Pdfdl.PdIndexZlib(nome.Port.CellsLen(zout)));
+        EpCopy(zout, streams);
+        return nome.Port.CellsLen(zout);
+    }
     public static int EpPagesBudget(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget) {
         // Every page's display list as a content stream: the area moved
         // right by the left margin ahead of the page's operators (D959),
@@ -495,8 +514,18 @@ public static class Emitloop {
         // (D1099). A glyph's width is kept in `kseen`, plus one -- the cell
         // that already said whether the glyph was seen -- so the tape is read
         // BEFORE `pd-ops` and not after it, in the same order.
+        // 
+        // EACH PAGE IS DEFLATED AS IT IS FINISHED (D1230, `ep-page-stream`).
         int nfaces = (faces).Length;
         int svg = Svgimage.SiNeeded(imgrows);
+        nome.Port.Cells whole = nome.Port.NewCells();
+        nome.Port.Cells zout = nome.Port.NewCells();
+        nome.Port.Cells ztmp = nome.Port.NewCells();
+        nome.Port.Cells zst = nome.Port.NewCells();
+        nome.Port.Cells zhead = nome.Port.NewCells();
+        nome.Port.Cells zprev = nome.Port.NewCells();
+        nome.Port.Cells zbest = nome.Port.NewCells();
+        nome.Port.Cells ztoks = nome.Port.NewCells();
         nome.Port.Cells ops = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
@@ -601,10 +630,7 @@ public static class Emitloop {
             }
             Pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), kseen, tags);
             Pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()));
-            nome.Port.CellsPush(pindex, nome.Port.CellsLen(streams));
-            nome.Port.CellsPush(pindex, nome.Port.CellsLen(shift) + nome.Port.CellsLen(ops));
-            EpCopy(shift, streams);
-            EpCopy(ops, streams);
+            EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             nome.Port.CellsPush(psizes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()));
             nome.Port.CellsPush(psizes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxHeight()));
             pg += 1;

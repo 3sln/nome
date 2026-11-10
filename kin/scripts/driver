@@ -217,6 +217,10 @@ case "$todo" in *csharp*)
   </PropertyGroup>
 </Project>
 PROJ
+  # GC CONSERVE MEMORY (D1230): the workstation GC otherwise keeps a committed
+  # heap of twice what a long render has live -- book/192's footprint 3.4 GB
+  # against 1.6 GB with it, at the same CPU and the same bytes.
+  printf '{"configProperties": {"System.GC.ConserveMemory": 7}}\n' > "$work/cs/runtimeconfig.template.json"
   (cd "$work/cs" && "$nome_cap" 900 dotnet build -v q -c Release -o "$work/csbin"      > "$work/cs.log" 2>&1      || { echo "  FAIL dotnet refused the driver:"; sed 's/^/    /' "$work/cs.log" | head -30; exit 1; })
   printf '#!/bin/sh
 exec dotnet "%s/cs.dll" "$@"
@@ -239,8 +243,13 @@ case "$todo" in *java*)
   (cd "$work/java" && "$nome_cap" 900 "$JDK/bin/javac" -encoding UTF-8 -nowarn -d "$work/javabin" nome/*.java Render.java Driver.java \
      > "$work/java.log" 2>&1) \
      || { echo "  FAIL javac refused the java arm:"; sed 's/^/    /' "$work/java.log" | head -30; exit 1; }
-  printf '#!/bin/sh\nexec "%s/bin/java" -cp "%s" Render "$@"\n' "$JDK" "$work/javabin" > "$out/render-java"
-  printf '#!/bin/sh\nexec "%s/bin/java" -cp "%s" Driver "$@"\n' "$JDK" "$work/javabin" > "$out/driver-java"
+  # C1 ONLY (D1230): a driver is one render in a fresh JVM, and C2 compiling
+  # the generated code's ~8,000 hot methods was most of its CPU -- 46 s of
+  # compiler time against css-flexbox-1's 9 s of steady-state work -- while
+  # C1's code renders a warm document no slower here. Three times less CPU on
+  # the spec documents, the same bytes.
+  printf '#!/bin/sh\nexec "%s/bin/java" -XX:TieredStopAtLevel=1 -cp "%s" Render "$@"\n' "$JDK" "$work/javabin" > "$out/render-java"
+  printf '#!/bin/sh\nexec "%s/bin/java" -XX:TieredStopAtLevel=1 -cp "%s" Driver "$@"\n' "$JDK" "$work/javabin" > "$out/driver-java"
   chmod +x "$out/render-java" "$out/driver-java"
   ;;
 esac

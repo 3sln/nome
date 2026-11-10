@@ -4,13 +4,15 @@
 ;; reads.
 (ns nome.emitlooptest
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at]]
             [nome.emitloop :refer [ep-group-keeps ep-keep-face ep-keep-count
-                                   ep-note-alpha ep-page-geo]]
+                                   ep-note-alpha ep-page-geo ep-page-stream]]
+            [nome.deflate :refer [dz-zlib]]
+            [nome.pdfdl :refer [pd-index-zlib pd-index-zlib-len]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width]]
             [kin.lang :refer [defn return let set while if do comment + - *
-                              <]]))
+                              < rem]]))
 
 (defn ^I32 eg-pair [^:mut ^Cells pairs ^I32 face ^I32 id]
   (cells-push pairs face)
@@ -60,3 +62,42 @@
                "page 1 of a left-to-right progression is a left page")
     (assert-eq (ep-page-geo geo 0 2 (pcx-geo-box-width))
                (* 2 (pcx-geo-stride)) "and page 2 a right one")))
+
+;; A FINISHED PAGE IS HELD AS ITS ZLIB STREAM (D1230): the shift and the
+;; operators deflated together, the index saying where and, by a negative
+;; length, how many compressed bytes -- so a render holds compressed pages
+;; and not every page's operators.
+(defn ^I32 eg-run [^:mut ^Cells c ^I32 base ^I32 many]
+  (let [^:mut ^I32 i 0]
+    (while (< i many)
+      (do (cells-push c (+ base (rem i 5))) (set i (+ i 1))))
+    (return many)))
+
+(deftest test-a-finished-page-is-held-deflated
+  (let [^Cells shift (new-cells) ^Cells ops (new-cells) ^Cells ops2 (new-cells)
+        ^Cells streams (new-cells) ^Cells pindex (new-cells) ^Cells whole (new-cells)
+        ^Cells zout (new-cells) ^Cells ztmp (new-cells) ^Cells zst (new-cells)
+        ^Cells zhead (new-cells) ^Cells zprev (new-cells) ^Cells zbest (new-cells)
+        ^Cells ztoks (new-cells) ^Cells both (new-cells) ^Cells want (new-cells)
+        ^:mut ^I32 i 0]
+    (eg-run shift 48 12)
+    (eg-run ops 65 600)
+    (eg-run ops2 97 500)
+    (eg-run both 48 12)
+    (eg-run both 65 600)
+    (dz-zlib both want (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+    (assert-eq (ep-page-stream shift ops streams pindex whole zout ztmp zst zhead zprev zbest ztoks)
+               (cells-len want) "the page's stream is the shift and operators deflated")
+    (assert-eq (cells-at pindex 0) 0 "the first page starts the arena")
+    (assert-eq (pd-index-zlib-len (cells-at pindex 1)) (cells-len want) "and its length says it is deflated")
+    (assert-eq (cells-len streams) (cells-len want) "nothing else is held")
+    (while (< i (cells-len want))
+      (do (assert-eq (cells-at streams i) (cells-at want i) "byte for byte")
+          (set i (+ i 1))))
+    (assert-that (< (* 8 (cells-len streams)) (+ (cells-len shift) (cells-len ops)))
+                 "compressed, not the operators")
+    (ep-page-stream shift ops2 streams pindex whole zout ztmp zst zhead zprev zbest ztoks)
+    (assert-eq (cells-at pindex 2) (cells-len want) "the second page follows the first")
+    (assert-eq (+ (cells-at pindex 2) (pd-index-zlib-len (cells-at pindex 3))) (cells-len streams)
+               "and ends the arena")
+    (assert-eq (cells-at streams (cells-at pindex 2)) 120 "a zlib stream of its own, CMF first")))

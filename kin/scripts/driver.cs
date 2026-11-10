@@ -1483,13 +1483,20 @@ static class Driver {
             eng.Render(html+"<svg width='8' height='8'><rect width='8' height='8' fill='red'/></svg>",medium);
             if (!System.Linq.Enumerable.SequenceEqual(pdf,eng.Render(html,medium))) throw new ArgumentException("reordered SVG documents changed PDF");
         }
-        var sb = new StringBuilder();
-        sb.Append(pdf.Length);
-        foreach (byte c in pdf) {
-            sb.Append(' ');
-            sb.Append((int)c);
+        // STREAMED (D1230), as render.java says: no StringBuilder of the
+        // whole decimal text, its string, or the console's encoding of it.
+        Console.Out.Flush();
+        using (var o = new System.IO.BufferedStream(Console.OpenStandardOutput(), 1 << 16)) {
+            byte[] head = System.Text.Encoding.ASCII.GetBytes(pdf.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            o.Write(head, 0, head.Length);
+            foreach (byte c in pdf) {
+                int v = c;
+                o.WriteByte((byte)' ');
+                if (v >= 100) o.WriteByte((byte)('0' + v / 100));
+                if (v >= 10) o.WriteByte((byte)('0' + v / 10 % 10));
+                o.WriteByte((byte)('0' + v % 10));
+            }
         }
-        Console.Out.Write(sb.ToString());
         return 0;
     }
 

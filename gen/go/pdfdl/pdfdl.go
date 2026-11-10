@@ -1935,6 +1935,19 @@ func PdPages(index *port.Cells) int32 {
 	return port.CellsLen(index) / PdIndexStride()
 }
 
+func PdIndexZlib(many int32) int32 {
+	return -1 - many
+}
+
+func PdIndexZlibLen(many int32) int32 {
+	// The zlib stream's byte count of a deflated page; -1 for a page
+	// of operators.
+	if many < 0 {
+		return -1 - many
+	}
+	return -1
+}
+
 func pdNFilterFlate(out *port.Cells) int32 {
 	// `/Filter /FlateDecode`, §7.4.4's zlib stream.
 	port.CellsPush(out, 47)
@@ -3293,16 +3306,23 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		}
 		var many int32 = port.CellsAt(index, (p*PdIndexStride())+1)
 		var at int32 = port.CellsAt(index, p*PdIndexStride())
-		pdCopy(buf, streams, at, many)
 		// COMPRESSED WHEN ASKED, and the dictionary says
 		// so: a content stream is text, and text deflates.
-		if flate == 1 {
-			deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		// A page deflated as it was made is a zlib stream already.
+		if many < 0 {
+			pdCopy(zout, streams, at, PdIndexZlibLen(many))
 			pdStreamDict(out, port.CellsLen(zout), 1)
 			pdfwrite.PwStream(out, zout)
 		} else {
-			pdStreamDict(out, many, 0)
-			pdfwrite.PwStream(out, buf)
+			pdCopy(buf, streams, at, many)
+			if flate == 1 {
+				deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+				pdStreamDict(out, port.CellsLen(zout), 1)
+				pdfwrite.PwStream(out, zout)
+			} else {
+				pdStreamDict(out, many, 0)
+				pdfwrite.PwStream(out, buf)
+			}
 		}
 		pdfwrite.PwClose(out)
 		p += 1
@@ -3520,11 +3540,21 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 }
 
 func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, logical int32, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
-	pdCopy(buf, streams, port.CellsAt(index, logical*PdIndexStride()), port.CellsAt(index, (logical*PdIndexStride())+1))
-	if flate == 1 {
-		deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	var lat int32 = port.CellsAt(index, logical*PdIndexStride())
+	var lmany int32 = port.CellsAt(index, (logical*PdIndexStride())+1)
+	if lmany < 0 {
+		pdCopy(zout, streams, lat, PdIndexZlibLen(lmany))
+	} else {
+		pdCopy(buf, streams, lat, lmany)
+		if flate == 1 {
+			deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		}
 	}
+	var zlib int32 = flate
 	var object int32 = pdfwrite.PwOpen(out, xref)
+	if port.CellsAt(index, (logical*PdIndexStride())+1) < 0 {
+		zlib = 1
+	}
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
 	pdNForm(out)
@@ -3542,7 +3572,7 @@ func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, lo
 	pdResources(out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst)
 	pdNLength(out)
 	pdfwrite.PwSpace(out)
-	if flate == 1 {
+	if zlib == 1 {
 		pdfwrite.PwInt(out, port.CellsLen(zout))
 		pdfwrite.PwSpace(out)
 		pdNFilterFlate(out)
@@ -3552,7 +3582,7 @@ func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, lo
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwLine(out)
-	if flate == 1 {
+	if zlib == 1 {
 		pdfwrite.PwStream(out, zout)
 	} else {
 		pdfwrite.PwStream(out, buf)

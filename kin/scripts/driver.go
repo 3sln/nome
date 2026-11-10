@@ -26,6 +26,7 @@ package main
 // observable from outside.
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"os"
@@ -437,13 +438,18 @@ func main() {
 				die("reordered SVG documents changed PDF")
 			}
 		}
-		var sb strings.Builder
-		sb.WriteString(strconv.Itoa(len(pdf)))
+		// STREAMED (D1230): a 44 MB PDF is a 153 MB decimal text, which
+		// built whole was the last peak of a long render's memory.
+		w := bufio.NewWriterSize(os.Stdout, 1<<16)
+		num := make([]byte, 0, 12)
+		w.Write(strconv.AppendInt(num, int64(len(pdf)), 10))
 		for _, c := range pdf {
-			sb.WriteByte(' ')
-			sb.WriteString(strconv.Itoa(int(c)))
+			w.WriteByte(' ')
+			w.Write(strconv.AppendInt(num[:0], int64(c), 10))
 		}
-		fmt.Print(sb.String())
+		if err := w.Flush(); err != nil {
+			die(err.Error())
+		}
 		return
 	}
 	text := d.Marshal()

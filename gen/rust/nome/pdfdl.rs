@@ -1834,6 +1834,17 @@ pub fn pd_size_stride() -> i32 {
 pub fn pd_pages(index: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(index) / pd_index_stride();
 }
+pub fn pd_index_zlib(many: i32) -> i32 {
+    return -1 - many;
+}
+pub fn pd_index_zlib_len(many: i32) -> i32 {
+    // The zlib stream's byte count of a deflated page; -1 for a page
+    // of operators.
+    if many < 0 {
+        return -1 - many;
+    }
+    return -1;
+}
 pub(crate) fn pd_n_filter_flate(mut out: &mut crate::port::Cells) -> i32 {
     // `/Filter /FlateDecode`, §7.4.4's zlib stream.
     crate::port::cells_push(out, 47);
@@ -3163,16 +3174,23 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
         }
         let many: i32 = crate::port::cells_at(index, (p * pd_index_stride()) + 1);
         let at: i32 = crate::port::cells_at(index, p * pd_index_stride());
-        pd_copy(buf, streams, at, many);
         // COMPRESSED WHEN ASKED, and the dictionary says
         // so: a content stream is text, and text deflates.
-        if flate == 1 {
-            dz_zlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        // A page deflated as it was made is a zlib stream already.
+        if many < 0 {
+            pd_copy(zout, streams, at, pd_index_zlib_len(many));
             pd_stream_dict(out, crate::port::cells_len(zout), 1);
             pw_stream(out, zout);
         } else {
-            pd_stream_dict(out, many, 0);
-            pw_stream(out, buf);
+            pd_copy(buf, streams, at, many);
+            if flate == 1 {
+                dz_zlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                pd_stream_dict(out, crate::port::cells_len(zout), 1);
+                pw_stream(out, zout);
+            } else {
+                pd_stream_dict(out, many, 0);
+                pw_stream(out, buf);
+            }
         }
         pw_close(out);
         p += 1;
@@ -3389,11 +3407,21 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
     return root;
 }
 pub(crate) fn pd_logical_form(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, logical: i32, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32, flate: i32, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
-    pd_copy(buf, streams, crate::port::cells_at(index, logical * pd_index_stride()), crate::port::cells_at(index, (logical * pd_index_stride()) + 1));
-    if flate == 1 {
-        dz_zlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    let lat: i32 = crate::port::cells_at(index, logical * pd_index_stride());
+    let lmany: i32 = crate::port::cells_at(index, (logical * pd_index_stride()) + 1);
+    if lmany < 0 {
+        pd_copy(zout, streams, lat, pd_index_zlib_len(lmany));
+    } else {
+        pd_copy(buf, streams, lat, lmany);
+        if flate == 1 {
+            dz_zlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        }
     }
+    let mut zlib: i32 = flate;
     let object: i32 = pw_open(out, xref);
+    if crate::port::cells_at(index, (logical * pd_index_stride()) + 1) < 0 {
+        zlib = 1;
+    }
     pw_dict_open(out);
     pw_space(out);
     pd_n_form(out);
@@ -3411,7 +3439,7 @@ pub(crate) fn pd_logical_form(streams: &mut crate::port::Cells, index: &mut crat
     pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst);
     pd_n_length(out);
     pw_space(out);
-    if flate == 1 {
+    if zlib == 1 {
         pw_int(out, crate::port::cells_len(zout));
         pw_space(out);
         pd_n_filter_flate(out);
@@ -3421,7 +3449,7 @@ pub(crate) fn pd_logical_form(streams: &mut crate::port::Cells, index: &mut crat
     pw_space(out);
     pw_dict_close(out);
     pw_line(out);
-    if flate == 1 {
+    if zlib == 1 {
         pw_stream(out, zout);
     } else {
         pw_stream(out, buf);

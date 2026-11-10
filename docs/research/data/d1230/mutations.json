@@ -1,0 +1,56 @@
+[
+ {
+  "name": "d1230-zlib-page-read-as-operators",
+  "file": "kin/pdfdl.kin",
+  "change": "(if (< many 0)                 (do (pd-copy zout streams at (pd-index-zlib-len many)) -> (if (< many -2000000000)                 (do (pd-copy zout streams at (pd-index-zlib-len many))",
+  "gate": "unit go arm (kin/scripts/unit go)",
+  "exit": 1,
+  "result": "RED",
+  "detail": "FAIL go | want -1 | want -1 | --- FAIL: TestAPageDeflatedAsMadeIsTheSameFile (0.00s)"
+ },
+ {
+  "name": "d1230-index-zlib-off-by-one",
+  "file": "kin/pdfdl.kin",
+  "change": "(defn ^:pub ^I32 pd-index-zlib [^I32 many]   (return (- -1 many))) -> (defn ^:pub ^I32 pd-index-zlib [^I32 many]   (return (- 0 many)))",
+  "gate": "unit go arm (kin/scripts/unit go)",
+  "exit": 1,
+  "result": "RED",
+  "detail": "FAIL go | want 25 | want 48 | --- FAIL: TestAFinishedPageIsHeldDeflated (0.00s)"
+ },
+ {
+  "name": "d1230-page-stream-drops-shift",
+  "file": "kin/emitloop.kin",
+  "change": "(cells-drop whole 0)   (ep-copy shift whole) -> (cells-drop whole 0)",
+  "gate": "unit go arm (kin/scripts/unit go)",
+  "exit": 1,
+  "result": "RED",
+  "detail": "FAIL go | want 25 | want 25 | want 25"
+ },
+ {
+  "name": "d1230-page-stream-held-raw",
+  "file": "kin/emitloop.kin",
+  "change": "(dz-zlib whole zout ztmp zst zhead zprev zbest ztoks)   (cells-push pindex (cells-len streams))   (cells-push pindex (pd -> (dz-zlib whole zout ztmp zst zhead zprev zbest ztoks)   (cells-push pindex (cells-len streams))   (cells-push pindex (pd",
+  "gate": "unit go arm (kin/scripts/unit go)",
+  "exit": 1,
+  "result": "RED",
+  "detail": "FAIL go | want 25 | want 120 | want 156"
+ },
+ {
+  "name": "d1230-page-stream-start-after",
+  "file": "kin/emitloop.kin",
+  "change": "(cells-push pindex (cells-len streams))   (cells-push pindex (pd-index-zlib (cells-len zout))) -> (cells-push pindex (+ (cells-len streams) 1))   (cells-push pindex (pd-index-zlib (cells-len zout)))",
+  "gate": "unit go arm (kin/scripts/unit go)",
+  "exit": 1,
+  "result": "RED",
+  "detail": "FAIL go | want 0 | want 25 | want 48"
+ },
+ {
+  "name": "d1230-logical-form-read-as-operators",
+  "file": "kin/pdfdl.kin",
+  "change": "(if (< lmany 0) (pd-copy zout streams lat ...) -> (if (< lmany -2000000000) (pd-copy zout streams lat ...)",
+  "gate": "kin/scripts/imposition-proof <mutant drivers>",
+  "exit": 1,
+  "result": "RED",
+  "detail": "KeyError: 'e3b0c442...' -- an imposed page's Form XObject is the empty stream"
+ }
+]

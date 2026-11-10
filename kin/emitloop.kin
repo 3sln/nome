@@ -55,7 +55,8 @@
                                       dl-glyph-colour dl-glyph-font
                                       dl-glyph-count dl-glyph-id dl-owner dl-arg dl-put-fill]]
             [nome.raster :refer [ra-nonzero]]
-            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride]]
+            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib]]
+            [nome.deflate :refer [dz-zlib]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
             [nome.para :refer [pa-uni-face]]
@@ -460,6 +461,29 @@
               (set i (+ i 1))))))
     (return (cells-len keeps)))
 
+(defn ^:pub ^I32 ep-page-stream [^Cells shift ^Cells ops ^:mut ^Cells streams
+                                 ^:mut ^Cells pindex ^:mut ^Cells whole
+                                 ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
+                                 ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest
+                                 ^:mut ^Cells ztoks]
+  (comment "One finished page onto `streams` AS ITS ZLIB STREAM (D1230): the")
+  (comment "`shift` and the operators, deflated now and not when the file is")
+  (comment "written, with `pindex` saying where and `pd-index-zlib` of how many")
+  (comment "bytes. The writer copies it as it is, and it is the stream `dz-zlib`")
+  (comment "would have made there -- but a render holds the document's")
+  (comment "compressed pages and one page's operators, not every page's: a")
+  (comment "1536-page book's operators were 600 MB, four bytes a cell, and the")
+  (comment "arena doubling to hold them was most of the render's peak memory.")
+  (comment "Answers the stream's byte count.")
+  (cells-drop whole 0)
+  (ep-copy shift whole)
+  (ep-copy ops whole)
+  (dz-zlib whole zout ztmp zst zhead zprev zbest ztoks)
+  (cells-push pindex (cells-len streams))
+  (cells-push pindex (pd-index-zlib (cells-len zout)))
+  (ep-copy zout streams)
+  (return (cells-len zout)))
+
 (defn ^:pub ^I32 ep-pages-budget [^Cells steps ^Cells colours ^Cells borders
                            ^Cells radii ^Cells images ^Cells lattice
                            ^Cells index ^Cells placed ^Cells windows
@@ -487,7 +511,12 @@
   (comment "(D1099). A glyph's width is kept in `kseen`, plus one -- the cell")
   (comment "that already said whether the glyph was seen -- so the tape is read")
   (comment "BEFORE `pd-ops` and not after it, in the same order.")
+  (comment "")
+  (comment "EACH PAGE IS DEFLATED AS IT IS FINISHED (D1230, `ep-page-stream`).")
   (let [^I32 nfaces (blobs-len faces) ^:mut ^I32 svg (si-needed imgrows)
+        ^Cells whole (new-cells) ^Cells zout (new-cells) ^Cells ztmp (new-cells)
+        ^Cells zst (new-cells) ^Cells zhead (new-cells) ^Cells zprev (new-cells)
+        ^Cells zbest (new-cells) ^Cells ztoks (new-cells)
         ^Cells ops (new-cells)
         ^Cells path (new-cells)
         ^Cells quad (new-cells)
@@ -564,10 +593,7 @@
                 gforms gbytes (ep-page-geo geo prog pg (pcx-geo-area-left))
                 kseen tags)
         (pd-shift shift (ep-page-geo geo prog pg (pcx-geo-area-left)))
-        (cells-push pindex (cells-len streams))
-        (cells-push pindex (+ (cells-len shift) (cells-len ops)))
-        (ep-copy shift streams)
-        (ep-copy ops streams)
+        (ep-page-stream shift ops streams pindex whole zout ztmp zst zhead zprev zbest ztoks)
         (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-width)))
         (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-height)))
         (set pg (+ pg 1))))

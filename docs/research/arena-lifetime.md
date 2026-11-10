@@ -134,3 +134,26 @@ gates, all bindings, fonts, acceptance-check/verification72/72 and nine clean
 package consumers pass. All1090 prior inputs produce byte-identical PDFs in
 all four hosts (4360 fresh comparisons); production sources and copied driver
 sources remain unchanged. No acceptance contract, reference or threshold changes.
+
+## D1230: the full render's peak was the writer's input, not the rounds
+
+The 50,000-page workload above has one line a page; book/192 (1,536 pages of
+real text, `benchbook.py 192`) has ~400 KB of content-stream operators a page,
+and there the end-to-end peak was neither the document nor the round arenas
+but `ep-pages-budget`'s `streams`: every page's operators, one cell a byte,
+kept until the writer deflated them after the fonts. In Go that arena was
+2.4 GB of a 7.4 GB peak heap. It now holds each page's zlib stream, made when
+the page is finished (`ep-page-stream`; `pd-index-zlib` marks it in the page
+index, and the writer copies it as it is), so a render holds the compressed
+pages and one page's operators. Same bytes in four hosts over the 1,090-input
+inventory.
+
+Peak memory footprint, book/192, three interleaved repeats, median: Go 8270
+-> 2054 MiB, Rust 2845 -> 1270, Java 7475 -> 3289, C# 3759 -> 1626 (with
+the C# driver's `System.GC.ConserveMemory` 7; without it the CLR kept a
+3.4 GB committed heap over 1.4 GB resident). The
+ownership decision above stands: what remains is document-owned and read by
+every round -- the computed-text rows (287 MB in Go at this size), the used
+lengths (148 MB), the text pass, cascade and layout tables -- plus each
+runtime's collector headroom. `docs/research/inventory-cpu.md` has the
+breakdown and the next levers.

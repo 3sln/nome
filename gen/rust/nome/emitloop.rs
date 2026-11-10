@@ -6,6 +6,7 @@ use crate::nome::borderimage::*;
 use crate::nome::boxtree::*;
 use crate::nome::clipeffect::*;
 use crate::nome::cssvalues::*;
+use crate::nome::deflate::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::ellipsis::*;
@@ -509,6 +510,25 @@ pub fn ep_group_keeps(pairs: &mut crate::port::Cells, nfaces: i32, mut keeps: &m
     }
     return crate::port::cells_len(keeps);
 }
+pub fn ep_page_stream(shift: &mut crate::port::Cells, ops: &mut crate::port::Cells, mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut whole: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    // One finished page onto `streams` AS ITS ZLIB STREAM (D1230): the
+    // `shift` and the operators, deflated now and not when the file is
+    // written, with `pindex` saying where and `pd-index-zlib` of how many
+    // bytes. The writer copies it as it is, and it is the stream `dz-zlib`
+    // would have made there -- but a render holds the document's
+    // compressed pages and one page's operators, not every page's: a
+    // 1536-page book's operators were 600 MB, four bytes a cell, and the
+    // arena doubling to hold them was most of the render's peak memory.
+    // Answers the stream's byte count.
+    crate::port::cells_drop(whole, 0);
+    ep_copy(shift, whole);
+    ep_copy(ops, whole);
+    dz_zlib(whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    crate::port::cells_push(pindex, crate::port::cells_len(streams));
+    crate::port::cells_push(pindex, pd_index_zlib(crate::port::cells_len(zout)));
+    ep_copy(zout, streams);
+    return crate::port::cells_len(zout);
+}
 pub fn ep_pages_budget(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     // Every page's display list as a content stream: the area moved
     // right by the left margin ahead of the page's operators (D959),
@@ -526,8 +546,18 @@ pub fn ep_pages_budget(steps: &mut crate::port::Cells, colours: &mut crate::port
     // (D1099). A glyph's width is kept in `kseen`, plus one -- the cell
     // that already said whether the glyph was seen -- so the tape is read
     // BEFORE `pd-ops` and not after it, in the same order.
+    // 
+    // EACH PAGE IS DEFLATED AS IT IS FINISHED (D1230, `ep-page-stream`).
     let nfaces: i32 = (faces).len() as i32;
     let mut svg: i32 = si_needed(imgrows);
+    let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ztmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zhead: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zprev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zbest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ztoks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -632,10 +662,7 @@ pub fn ep_pages_budget(steps: &mut crate::port::Cells, colours: &mut crate::port
         }
         pd_tagged_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, ep_page_geo(geo, prog, pg, pcx_geo_area_left()), kseen, tags);
         pd_shift(shift, ep_page_geo(geo, prog, pg, pcx_geo_area_left()));
-        crate::port::cells_push(pindex, crate::port::cells_len(streams));
-        crate::port::cells_push(pindex, crate::port::cells_len(shift) + crate::port::cells_len(ops));
-        ep_copy(shift, streams);
-        ep_copy(ops, streams);
+        ep_page_stream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         crate::port::cells_push(psizes, ep_page_geo(geo, prog, pg, pcx_geo_box_width()));
         crate::port::cells_push(psizes, ep_page_geo(geo, prog, pg, pcx_geo_box_height()));
         pg += 1;

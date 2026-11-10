@@ -59,4 +59,50 @@ public static class Emitlooptest {
         nome.Port.AssertEq(Emitloop.EpPageGeo(geo, 0, 1, Pagectx.PcxGeoBoxWidth()), Pagectx.PcxGeoStride(), "page 1 of a left-to-right progression is a left page");
         nome.Port.AssertEq(Emitloop.EpPageGeo(geo, 0, 2, Pagectx.PcxGeoBoxWidth()), 2 * Pagectx.PcxGeoStride(), "and page 2 a right one");
     }
+    internal static int EgRun(nome.Port.Cells c, int @base, int many) {
+        int i = 0;
+        while (i < many) {
+            nome.Port.CellsPush(c, @base + (i % 5));
+            i += 1;
+        }
+        return many;
+    }
+    [Xunit.Fact]
+    public static void TestAFinishedPageIsHeldDeflated() {
+        nome.Port.Cells shift = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells ops2 = nome.Port.NewCells();
+        nome.Port.Cells streams = nome.Port.NewCells();
+        nome.Port.Cells pindex = nome.Port.NewCells();
+        nome.Port.Cells whole = nome.Port.NewCells();
+        nome.Port.Cells zout = nome.Port.NewCells();
+        nome.Port.Cells ztmp = nome.Port.NewCells();
+        nome.Port.Cells zst = nome.Port.NewCells();
+        nome.Port.Cells zhead = nome.Port.NewCells();
+        nome.Port.Cells zprev = nome.Port.NewCells();
+        nome.Port.Cells zbest = nome.Port.NewCells();
+        nome.Port.Cells ztoks = nome.Port.NewCells();
+        nome.Port.Cells both = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        int i = 0;
+        EgRun(shift, 48, 12);
+        EgRun(ops, 65, 600);
+        EgRun(ops2, 97, 500);
+        EgRun(both, 48, 12);
+        EgRun(both, 65, 600);
+        Deflate.DzZlib(both, want, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        nome.Port.AssertEq(Emitloop.EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks), nome.Port.CellsLen(want), "the page's stream is the shift and operators deflated");
+        nome.Port.AssertEq(nome.Port.CellsAt(pindex, 0), 0, "the first page starts the arena");
+        nome.Port.AssertEq(Pdfdl.PdIndexZlibLen(nome.Port.CellsAt(pindex, 1)), nome.Port.CellsLen(want), "and its length says it is deflated");
+        nome.Port.AssertEq(nome.Port.CellsLen(streams), nome.Port.CellsLen(want), "nothing else is held");
+        while (i < nome.Port.CellsLen(want)) {
+            nome.Port.AssertEq(nome.Port.CellsAt(streams, i), nome.Port.CellsAt(want, i), "byte for byte");
+            i += 1;
+        }
+        nome.Port.AssertThat((8 * nome.Port.CellsLen(streams)) < (nome.Port.CellsLen(shift) + nome.Port.CellsLen(ops)), "compressed, not the operators");
+        Emitloop.EpPageStream(shift, ops2, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        nome.Port.AssertEq(nome.Port.CellsAt(pindex, 2), nome.Port.CellsLen(want), "the second page follows the first");
+        nome.Port.AssertEq(nome.Port.CellsAt(pindex, 2) + Pdfdl.PdIndexZlibLen(nome.Port.CellsAt(pindex, 3)), nome.Port.CellsLen(streams), "and ends the arena");
+        nome.Port.AssertEq(nome.Port.CellsAt(streams, nome.Port.CellsAt(pindex, 2)), 120, "a zlib stream of its own, CMF first");
+    }
 }

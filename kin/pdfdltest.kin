@@ -19,7 +19,9 @@
                                 pd-index-stride pd-size-stride
                                 pd-keep-flags pd-pattern-stride
                                 pd-body pd-form-stride pd-form-page
-                                pd-form-alpha pd-form-at pd-form-len]]
+                                pd-form-alpha pd-form-at pd-form-len
+                                pd-index-zlib pd-index-zlib-len]]
+            [nome.deflate :refer [dz-zlib]]
             [nome.pdfwrite :refer [pw-objects pw-begin pw-open pw-close pw-offset]]
             [nome.displaylist :refer [dl-fill dl-glyphs dl-image dl-tile
                                       dl-put-fill dl-put-glyphs dl-put-image
@@ -1547,3 +1549,64 @@
     (assert-eq (pw-offset xref 201) 0 "indices restart in each batch")
     (assert-eq (cells-at xref 404) 1 "the stream is an ordinary indirect object")
     (assert-eq (pw-offset xref 202) 15 "first stream replaces dictionaries after the header")))
+
+;; A PAGE DEFLATED AS IT WAS MADE (D1230) IS WRITTEN AS THE SAME BYTES. The
+;; emission loop deflates each page when it is finished, so a render holds
+;; one page's operators and not the document's; its index length is
+;; `pd-index-zlib` of the zlib stream's. The file must be the file `pd-body`
+;; writes when it deflates the operators itself, whatever `flate` says.
+(defn ^I32 zlib-page [^:mut ^Cells streams ^:mut ^Cells index ^:mut ^Cells sizes
+                      ^I32 byte ^I32 many ^I32 w ^I32 h]
+  (let [^Cells page (new-cells) ^Cells z (new-cells) ^:mut ^I32 i 0]
+    (while (< i many)
+      (do (cells-push page (+ byte (rem i 3))) (set i (+ i 1))))
+    (dz-zlib page z (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+    (cells-push index (cells-len streams))
+    (cells-push index (pd-index-zlib (cells-len z)))
+    (cells-push sizes w)
+    (cells-push sizes h)
+    (set i 0)
+    (while (< i (cells-len z))
+      (do (cells-push streams (cells-at z i)) (set i (+ i 1))))
+    (return (cells-len z))))
+
+(defn ^I32 raw-page [^:mut ^Cells streams ^:mut ^Cells index ^:mut ^Cells sizes
+                     ^I32 byte ^I32 many ^I32 w ^I32 h]
+  (let [^:mut ^I32 i 0]
+    (cells-push index (cells-len streams))
+    (cells-push index many)
+    (cells-push sizes w)
+    (cells-push sizes h)
+    (while (< i many)
+      (do (cells-push streams (+ byte (rem i 3))) (set i (+ i 1))))
+    (return many)))
+
+(defn ^I32 body-of [^Cells streams ^Cells index ^Cells sizes ^I32 flate ^:mut ^Cells out]
+  (let [^Cells xref (new-cells)]
+    (pw-begin out xref)
+    (return (pd-body streams index sizes (new-cells) (new-cells) (new-cells)
+                     (new-cells) (new-cells) (new-cells) (new-cells) out xref flate
+                     (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+                     (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+                     (new-cells) (new-cells) (new-cells) (new-cells)))))
+
+(deftest test-a-page-deflated-as-made-is-the-same-file
+  (let [^Cells rs (new-cells) ^Cells ri (new-cells) ^Cells rz (new-cells)
+        ^Cells zs (new-cells) ^Cells zi (new-cells) ^Cells zz (new-cells)
+        ^Cells want (new-cells) ^Cells got (new-cells) ^Cells plain (new-cells)]
+    (raw-page rs ri rz 65 400 40800 52800)
+    (raw-page rs ri rz 97 300 30000 52800)
+    (zlib-page zs zi zz 65 400 40800 52800)
+    (zlib-page zs zi zz 97 300 30000 52800)
+    (assert-eq (pd-pages zi) 2 "two pages either way")
+    (assert-that (< (cells-at zi 1) 0) "a deflated page's length says so")
+    (assert-eq (pd-index-zlib-len (pd-index-zlib 7)) 7 "and gives its zlib stream's count back")
+    (assert-eq (pd-index-zlib-len (pd-index-zlib 0)) 0 "even an empty one")
+    (assert-eq (pd-index-zlib-len 5) -1 "and a page of operators is not one")
+    (assert-eq (cells-at zi 2) (pd-index-zlib-len (cells-at zi 1)) "the second page starts where the first stream ends")
+    (assert-that (< (* 8 (cells-len zs)) (cells-len rs)) "what is held is the compressed pages")
+    (assert-that (> (body-of rs ri rz 1 want) 0) "the operators, deflated by the writer")
+    (assert-that (> (body-of zs zi zz 1 got) 0) "the pages, deflated as made")
+    (assert-eq (same-bytes got want) -1 "the same file")
+    (assert-that (> (body-of zs zi zz 0 plain) 0) "and when the writer would not deflate")
+    (assert-eq (same-bytes plain want) -1 "a deflated page is still written as one")))
