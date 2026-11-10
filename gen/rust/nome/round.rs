@@ -1717,7 +1717,7 @@ pub fn rd_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port
     let count: i32 = rd_fx_count(rows);
     let mut moved: i32 = 0;
     let mut i: i32 = 0;
-    if count >= 0 {
+    if count == 0 {
         return 0;
     }
     if root < 0 {

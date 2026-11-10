@@ -1691,7 +1691,7 @@ public final class Round {
         int count = rdFxCount(rows);
         int moved = 0;
         int i = 0;
-        if (count >= 0) {
+        if (count == 0) {
             return 0;
         }
         if (root < 0) {

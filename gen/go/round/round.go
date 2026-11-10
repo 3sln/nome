@@ -1820,7 +1820,7 @@ func RdAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *p
 	var count int32 = RdFxCount(rows)
 	var moved int32 = 0
 	var i int32 = 0
-	if count >= 0 {
+	if count == 0 {
 		return 0
 	}
 	if root < 0 {
