@@ -737,6 +737,13 @@ func main() {
         check("atomic advance: min-width, right-aligned after text",ink(`.w{width:300px;text-align:right}.i{display:inline-block;min-width:120px;padding:0 8px}`,`<p class=w>a<span class="i r">a</span></p>`,`<p class=w>a<span class="i r" style="box-sizing:border-box">a</span></p>`),"[68@10041 R10496,0,8704,1135 68@18233] [68@11065 R11520,0,7680,1135 68@18233]")
         check("atomic advance: max-width and a margin, then text",ink(`.i{display:inline-block;max-width:20px;padding:0 8px;margin:0 4px}`,`<p><span class="i r">aaaaaa</span>a</p>`,`<p><span class="i r" style="min-width:100px">a</span>a</p>`),"[R256,0,2304,1135 68@768 68@1223 68@1678 68@2133 68@2588 68@3043 68@2816] [R256,0,7424,1135 68@768 68@7936]")
         check("atomic advance: a float's min-width and max-width hold the text beside it",ink(`.f{float:left;padding:0 8px}`,`<p><span class="f r" style="min-width:100px">a</span>a</p>`,`<p><span class="f r" style="max-width:20px">aaaaaa</span>a</p>`),"[R0,0,7424,1135 68@512 68@7424] [R0,0,2304,1135 68@512 68@967 68@1422 68@1877 68@2332 68@2787 68@2304]")
+        // D1239: CSS Color 4 6.3's deprecated system colours are valid
+        // (each maps to a 6.2 one); HTML's `fieldset{border:groove 2px
+        // ThreeDFace}` was dropped whole, so a legend sat 2px out and no
+        // fieldset had a border. Default fieldset: border 2px (128) and
+        // padding 0.75em (768), legend padding 2px (128).
+        check("deprecated system colour: a fieldset has its UA border, so its legend sits inside it",ink(`fieldset{margin:0}.z{padding:0;border:0}`,`<fieldset class=z><legend class=r>a</legend></fieldset>`,`<fieldset class=z><legend class=r style="padding:0 10px">a</legend></fieldset>`,`<fieldset><legend class=r>a</legend></fieldset>`,`<fieldset style="width:300px"><legend class=r>a</legend><select><option>aa</option></select></fieldset>`),"[R0,0,711,1135 68@128] [R0,0,1735,1135 68@640] [R896,0,711,1135 68@1024] [R896,0,711,1135 68@1024 68@1344 68@1818]")
+        check("deprecated system colour: a border in one, and the colour itself",ink(`.k{border-left:10px solid ThreeDFace}.w{color:windowtext;background:red}`,`<p class=k>a</p>`,`<p class=w style="border-left:10px solid buttonhighlight">a</p>`),"[68@640] [R0,0,25600,1135 68@640]")
     }
 
     // D1225: a floated picture with no line box after it is drawn. Inline

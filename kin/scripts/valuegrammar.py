@@ -704,6 +704,14 @@ def main(dir):
     # https://www.w3.org/TR/css-text-3/#text-justify-property
     if "distribute" not in (wprops.get("text-justify") or props["text-justify"]["syntax"]):
         wnews.setdefault("text-justify", []).append("distribute")
+    # CSS Color 4 6.3 requires the deprecated system colours in prose ("User
+    # agents must support these keywords", each mapped to a 6.2 colour), while
+    # webref's `<color>` names only `<system-color>`; mdn's
+    # `<deprecated-system-color>` lists them. HTML's own UA sheet uses one
+    # (`fieldset{border:groove 2px ThreeDFace}`), so without it every
+    # fieldset lost its border (D1239).
+    if "deprecated-system-color" not in wvals["color"]:
+        wvals["color"] = wvals["color"] + " | <deprecated-system-color>"
     e = Emitter(props, syn, wprops, wvals, wnews)
     order = property_order(props, drafts)
     prop_entry = []
