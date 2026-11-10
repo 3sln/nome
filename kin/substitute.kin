@@ -34,10 +34,13 @@
                               bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.dom :refer [node-at nf-parent node-count nf-kind nk-element nf-ns ns-mathml]]
-            [nome.props :refer [prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
+            [nome.dom :refer [node-at nf-parent node-count nf-kind nk-element nf-ns ns-mathml ns-html nf-tag]]
+            [nome.tags :refer [tag-th]]
+            [nome.cascade :refer [or-ua]]
+            [nome.kwtable :refer [kw-index kwt-text-align]]
+            [nome.props :refer [prop-text-align prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-whitespace]]
-            [nome.computed :refer [cv-specified sv-at sv-find vf-el vf-sheet
+            [nome.computed :refer [cv-specified sv-at sv-find vf-el vf-sheet vf-origin
                                    vf-decl vf-prop vf-wide vf-overall
                                    sv-count]]
             [nome.custom :refer [cp-is-custom cp-index cp-key cn-count cn-at
@@ -306,6 +309,28 @@
   (cells-drop info 0)
   (return 0))
 
+;; HTML 15.3.8's prose rule (D1237): "a rule in their user agent style sheet
+;; that matches th elements that have a parent node whose computed value for
+;; the 'text-align' property is its initial value, whose declaration block
+;; consists of just a single declaration that sets the 'text-align' property
+;; to the value 'center'". The declaration is nome's sheet's
+;; `th{text-align:center}` (`nome.ua`); the match condition reads a COMPUTED
+;; value, which no selector can, so it is applied here, where that value is
+;; known: when the winning row is a UA-origin `text-align` on an HTML `th`
+;; (no other UA rule sets it there) and the th's parent's value is not
+;; `start`, the rule did not match and the th inherits. A descendant reaches
+;; the same row by inheritance and is decided the same way, and an author's
+;; declaration, or a presentational hint, outranks the row before this runs.
+(defn ^I32 su-th-rule [^Cells style ^Cells nodes ^I32 r ^I32 prop]
+  (if (!= prop (prop-text-align)) (return 0))
+  (if (!= (sv-at style r (vf-origin)) (or-ua)) (return 0))
+  (let [^I32 at (sv-at style r (vf-el))]
+    (if (< at 0) (return 0))
+    (if (!= (node-at nodes at (nf-kind)) (nk-element)) (return 0))
+    (if (!= (node-at nodes at (nf-ns)) (ns-html)) (return 0))
+    (if (== (node-at nodes at (nf-tag)) (tag-th)) (return 1)))
+  (return 0))
+
 (defn ^:pub ^I32 su-value [^Cells style ^Cells index ^Cells nodes
                            ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
                            ^Cells cdb ^I32 el ^I32 row ^I32 depth
@@ -327,6 +352,14 @@
             (if (== (su-registered-initial cnames ctext row out) 1)
               (return (su-answer info el -1))))
           (return 0)))
+    (if (== (su-th-rule style nodes r row) 1)
+      (let [^I32 up (node-at nodes (sv-at style r (vf-el)) (nf-parent))]
+        (if (>= up 0)
+          (if (== (su-value style index nodes cnames ctext cdt cdx cdb up row (+ depth 1) out info) 1)
+            (if (!= (kw-index (bytes-blob out) 0 (bytes-len out) (kwt-text-align)) 0)
+              (return 1))))
+        (bytes-drop out 0)
+        (cells-drop info 0)))
     (let [^I32 at (sv-at style r (vf-el))
           ^Bytes raw (new-bytes)]
       (su-decl-text cdt cdx cdb (sv-at style r (vf-sheet)) (sv-at style r (vf-decl))

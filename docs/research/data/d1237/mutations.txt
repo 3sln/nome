@@ -1,0 +1,4 @@
+D1237-M1 th rule never applies its condition (always centre) RED ['  engine: 2 of 3 (66.7%)']
+D1237-M2 no th rule in nome's sheet RED ['  engine: 1 of 3 (33.3%)']
+D1237-M3 parent's start not tested: always inherit RED ['  engine: 2 of 3 (66.7%)']
+D1237-M4 the rule read as td's RED ['  engine: 2 of 3 (66.7%)']

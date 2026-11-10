@@ -266,6 +266,28 @@ public static class Substitute {
         nome.Port.CellsDrop(info, 0);
         return 0;
     }
+    internal static int SuThRule(nome.Port.Cells style, nome.Port.Cells nodes, int r, int prop) {
+        if (prop != Props.PropTextAlign()) {
+            return 0;
+        }
+        if (Computed.SvAt(style, r, Computed.VfOrigin()) != Cascade.OrUa()) {
+            return 0;
+        }
+        int at = Computed.SvAt(style, r, Computed.VfEl());
+        if (at < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, at, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, at, Dom.NfNs()) != Dom.NsHtml()) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, at, Dom.NfTag()) == Tags.TagTh()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int SuValue(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int row, int depth, nome.Port.Bytes @out, nome.Port.Cells info) {
         // A property's computed value on an element as text, with every
         // `var()` gone and the result re-checked (substitute.go's
@@ -287,6 +309,18 @@ public static class Substitute {
                 }
             }
             return 0;
+        }
+        if (SuThRule(style, nodes, r, row) == 1) {
+            int up = Dom.NodeAt(nodes, Computed.SvAt(style, r, Computed.VfEl()), Dom.NfParent());
+            if (up >= 0) {
+                if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, up, row, depth + 1, @out, info) == 1) {
+                    if (Kwtable.KwIndex(nome.Port.BytesBlob(@out), 0, nome.Port.BytesLen(@out), Kwtable.KwtTextAlign()) != 0) {
+                        return 1;
+                    }
+                }
+            }
+            nome.Port.BytesDrop(@out, 0);
+            nome.Port.CellsDrop(info, 0);
         }
         int at = Computed.SvAt(style, r, Computed.VfEl());
         nome.Port.Bytes raw = nome.Port.NewBytes();

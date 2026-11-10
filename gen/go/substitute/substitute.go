@@ -4,16 +4,19 @@
 package substitute
 
 import (
+	"nome/cascade"
 	"nome/cascadeloop"
 	"nome/computed"
 	"nome/csstokens"
 	"nome/custom"
 	"nome/dom"
+	"nome/kwtable"
 	"nome/pending"
 	"nome/port"
 	"nome/propname"
 	"nome/props"
 	"nome/styleshare"
+	"nome/tags"
 	"nome/usedtext"
 	"nome/values"
 )
@@ -294,6 +297,29 @@ func SuUnset(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 	return 0
 }
 
+func suThRule(style *port.Cells, nodes *port.Cells, r int32, prop int32) int32 {
+	if prop != props.PropTextAlign() {
+		return 0
+	}
+	if computed.SvAt(style, r, computed.VfOrigin()) != cascade.OrUa() {
+		return 0
+	}
+	var at int32 = computed.SvAt(style, r, computed.VfEl())
+	if at < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, at, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if dom.NodeAt(nodes, at, dom.NfNs()) != dom.NsHtml() {
+		return 0
+	}
+	if dom.NodeAt(nodes, at, dom.NfTag()) == tags.TagTh() {
+		return 1
+	}
+	return 0
+}
+
 func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, row int32, depth int32, out *port.Bytes, info *port.Cells) int32 {
 	// A property's computed value on an element as text, with every
 	// `var()` gone and the result re-checked (substitute.go's
@@ -315,6 +341,18 @@ func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 			}
 		}
 		return 0
+	}
+	if suThRule(style, nodes, r, row) == 1 {
+		var up int32 = dom.NodeAt(nodes, computed.SvAt(style, r, computed.VfEl()), dom.NfParent())
+		if up >= 0 {
+			if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, up, row, depth+1, out, info) == 1 {
+				if kwtable.KwIndex(port.BytesBlob(out), 0, port.BytesLen(out), kwtable.KwtTextAlign()) != 0 {
+					return 1
+				}
+			}
+		}
+		port.BytesDrop(out, 0)
+		port.CellsDrop(info, 0)
 	}
 	var at int32 = computed.SvAt(style, r, computed.VfEl())
 	var raw *port.Bytes = port.NewBytes()

@@ -266,6 +266,28 @@ public final class Substitute {
         nome.Port.cellsDrop(info, 0);
         return 0;
     }
+    public static int suThRule(nome.Port.Cells style, nome.Port.Cells nodes, int r, int prop) {
+        if (prop != Props.propTextAlign()) {
+            return 0;
+        }
+        if (Computed.svAt(style, r, Computed.vfOrigin()) != Cascade.orUa()) {
+            return 0;
+        }
+        int at = Computed.svAt(style, r, Computed.vfEl());
+        if (at < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, at, Dom.nfKind()) != Dom.nkElement()) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, at, Dom.nfNs()) != Dom.nsHtml()) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, at, Dom.nfTag()) == Tags.tagTh()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int suValue(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int row, int depth, nome.Port.Bytes out, nome.Port.Cells info) {
         // A property's computed value on an element as text, with every
         // `var()` gone and the result re-checked (substitute.go's
@@ -287,6 +309,18 @@ public final class Substitute {
                 }
             }
             return 0;
+        }
+        if (suThRule(style, nodes, r, row) == 1) {
+            int up = Dom.nodeAt(nodes, Computed.svAt(style, r, Computed.vfEl()), Dom.nfParent());
+            if (up >= 0) {
+                if (suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, up, row, depth + 1, out, info) == 1) {
+                    if (Kwtable.kwIndex(nome.Port.bytesBlob(out), 0, nome.Port.bytesLen(out), Kwtable.kwtTextAlign()) != 0) {
+                        return 1;
+                    }
+                }
+            }
+            nome.Port.bytesDrop(out, 0);
+            nome.Port.cellsDrop(info, 0);
         }
         int at = Computed.svAt(style, r, Computed.vfEl());
         nome.Port.Bytes raw = nome.Port.newBytes();

@@ -676,6 +676,37 @@ func main() {
         check("abspos percentage width: auto still shrinks and a length is its own",red(`<div class=p><div class=r style="left:0">a</div></div>`,`<div class=p><div class=r style="left:0;width:100px">a</div></div>`),"[0,0,1735,3200] [0,0,7680,3200]")
     }
 
+    // D1237 (CD9): HTML 15.3.8's prose rule -- a `th` whose parent's computed
+    // `text-align` is its initial value is centred, by a UA rule an author's
+    // `text-align` on the `th` overrides; otherwise the `th` inherits. The
+    // rule is prose, so `uasheet.py` never extracted it and every header
+    // cell started. Glyph x of each `a` (`id@x`), LU; a 400px table with no
+    // spacing, so a cell's content box is 1px (64) in and 398px (25472)
+    // wide; `a` advances 455, so centred is 64+(25472-455)/2 = 12572 and
+    // end is 64+25472-455 = 25081.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        xs:=func(bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=e.Expand(`<!doctype html><style>body{margin:0}table{width:400px;border-spacing:0}</style>`+body);d.Resolve(e)
+                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    switch displaylist.DlOp(t,a) {
+                    case displaylist.DlGlyphs(), 29:
+                        for k:=int32(0);k<displaylist.DlGlyphCount(t,a);k++ { out=append(out,fmt.Sprint(displaylist.DlGlyphId(t,a,k),"@",displaylist.DlGlyphX(t,a,k))) }
+                    }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        check("th centre: by default, and a block inside it, but not a td",xs(`<table><tr><th>a</th></tr></table>`,`<table><tr><th><div>a</div></th></tr></table>`,`<table><tr><td>a</td></tr></table>`),"[68@12572] [68@12572] [68@64]")
+        check("th centre: a parent whose text-align is its initial value, even declared",xs(`<table><tr style="text-align:start"><th>a</th></tr></table>`,`<table style="text-align:start"><tr><th>a</th></tr></table>`),"[68@12572] [68@12572]")
+        check("th centre: a parent's other text-align is inherited, and the author's wins",xs(`<table><tr style="text-align:left"><th>a</th></tr></table>`,`<table style="text-align:right"><tr><th>a</th></tr></table>`,`<table><tr><th style="text-align:start">a</th></tr></table>`,`<table><tr><th style="text-align:inherit">a</th></tr></table>`,`<table><tr style="text-align:end"><th>a</th></tr></table>`),"[68@64] [68@25081] [68@64] [68@64] [68@25081]")
+    }
+
     // D1225: a floated picture with no line box after it is drawn. Inline
     // content that is only floats makes no line (CSS 2.1 9.4.2), so the
     // float's anchor is line -1 and `bl-layout`'s walk over the lines a
