@@ -816,6 +816,19 @@ public static class Textpass {
                     if (c < n) {
                         if (nome.Port.CellsAt(cps, c) == Para.PaObject()) {
                             int box = nome.Port.CellsAt(owner, c);
+                            // A PICTURE WITH A PERCENTAGE WIDTH CONTRIBUTES ITS
+                            // EDGES ALONE to a min-content size (D1234,
+                            // css-sizing-3 5.2.1c), the line's as well as a box's.
+                            if ((field == Intrinsic.InMin()) && (Blocklayout.BmCompressible(model, box) == 1)) {
+                                int cwant = Intrinsic.InOuter(model, box, 0);
+                                int cdelta = cwant - Shape.ShAdvanceAt(buf, j);
+                                if (cdelta != 0) {
+                                    TpShiftGlyph(buf, lx, n, j, c, cdelta);
+                                    nome.Port.CellsPush(saved, j);
+                                    nome.Port.CellsPush(saved, c);
+                                    nome.Port.CellsPush(saved, cdelta);
+                                }
+                            }
                             if (TpShrinks(boxes, facts, model, box) == 1) {
                                 int inner = Intrinsic.InInner(boxes, kids, facts, model, intr, box, field);
                                 int want = Intrinsic.InOuter(model, box, inner);

@@ -293,6 +293,11 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	}
 	var said int32 = blocklayout.BmInlineOf(model, box)
 	if sizing.SzIsAuto(said) == 0 {
+		if field == InMin() {
+			if blocklayout.BmCompressible(model, box) == 1 {
+				return 0
+			}
+		}
 		return lu.LuClamp(said)
 	}
 	if para.PaContext(boxes, kids, facts, box) == 1 {
@@ -347,9 +352,19 @@ func InFill(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.
 		inSet(intr, box, flexmin, flexmax)
 		return 0
 	}
+	// A PICTURE WITH A PERCENTAGE `width` OR `max-width` (D1234): its
+	// size cell is its natural width (D1222), which is its max-content
+	// contribution, but css-sizing-3 5.2.1c resolves the cyclic
+	// percentage against nought for its min-content one -- so a `1fr`
+	// column or a flex item holding `img{width:100%}` is not as wide
+	// as the picture's natural width at its minimum.
 	var said int32 = blocklayout.BmInlineOf(model, box)
 	if sizing.SzIsAuto(said) == 0 {
-		inSet(intr, box, lu.LuClamp(said), lu.LuClamp(said))
+		if blocklayout.BmCompressible(model, box) == 1 {
+			inSet(intr, box, 0, lu.LuClamp(said))
+		} else {
+			inSet(intr, box, lu.LuClamp(said), lu.LuClamp(said))
+		}
 		return 0
 	}
 	var many int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())

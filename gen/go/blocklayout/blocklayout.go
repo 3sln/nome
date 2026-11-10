@@ -392,6 +392,58 @@ func BmSetPicture(model *port.Cells, box int32) int32 {
 	return 0
 }
 
+func BmSetCompressible(model *port.Cells, box int32) int32 {
+	// Mark a picture whose `width` or `max-width` is a percentage
+	// (D1234), bit 8 of the `box-sizing` cell: css-sizing-3 5.2.1c
+	// resolves that cyclic percentage against nought for its
+	// min-content contribution, so the contribution is its edges alone.
+	var at int32 = (box * BmStride()) + BmBorderBox()
+	var flags int32 = port.CellsAt(model, at)
+	if (flags & 8) == 0 {
+		port.CellsSet(model, at, flags+8)
+	}
+	return 0
+}
+
+func BmCompressible(model *port.Cells, box int32) int32 {
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	if (port.CellsAt(model, (box*BmStride())+BmBorderBox()) & 8) == 8 {
+		return 1
+	}
+	return 0
+}
+
+func BmSetExplicitMin(model *port.Cells, box int32) int32 {
+	// Mark a box whose inline-axis minimum is NOT `auto` (D1234), bit
+	// 16 of the `box-sizing` cell: `min-width: 0` is a minimum of
+	// nought, where `auto` is css-flexbox-1 4.5's automatic one, and
+	// both are a nought in `bm-min-inline-size`.
+	var at int32 = (box * BmStride()) + BmBorderBox()
+	var flags int32 = port.CellsAt(model, at)
+	if (flags & 16) == 0 {
+		port.CellsSet(model, at, flags+16)
+	}
+	return 0
+}
+
+func BmExplicitMin(model *port.Cells, box int32) int32 {
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	if (port.CellsAt(model, (box*BmStride())+BmBorderBox()) & 16) == 16 {
+		return 1
+	}
+	return 0
+}
+
 func bmLessEdges(v int32, edges int32) int32 {
 	// A border-box length as a content-box one: less the edges, never
 	// below nought -- CSS Box Sizing 3 floors the content size there.

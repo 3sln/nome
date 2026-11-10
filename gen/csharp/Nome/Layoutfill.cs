@@ -746,6 +746,24 @@ public static class Layoutfill {
         if (nwpx >= 0) {
             Blocklayout.BmSetPicture(model, row);
         }
+        // A PICTURE'S PERCENTAGE `width` OR `max-width` CONTRIBUTES
+        // NOTHING TO A MIN-CONTENT SIZE (D1234, css-sizing-3 5.2.1c).
+        if (nwpx >= 0) {
+            if ((Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 1) || (Usedtext.UtHasByte(t, rows, el, Usedtext.UsMaxWidth(), 37) == 1)) {
+                Blocklayout.BmSetCompressible(model, row);
+            }
+        }
+        // AND AN AUTHORED INLINE MINIMUM IS NOT THE AUTOMATIC ONE
+        // (D1234, css-flexbox-1 4.5): `min-width: 0` says nought.
+        int explicitSlot = Usedtext.UsMinWidth();
+        if (Wm.WmVertical(mode) == 1) {
+            explicitSlot = Usedtext.UsMinHeight();
+        }
+        if (Usedtext.UtBlank(t, rows, el, explicitSlot) == 0) {
+            if (Lengthattach.MpAutoMin(t, rows, el, explicitSlot) == 0) {
+                Blocklayout.BmSetExplicitMin(model, row);
+            }
+        }
         int block = 0;
         int hauto = 0;
         int hzero = 0;

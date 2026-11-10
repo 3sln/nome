@@ -18,7 +18,7 @@
   (let [^I32 at (lp-copy lens p model)]
    (if (< at 0) (return 0))
    (cells-push plans key) (cells-push plans at) (cells-push plans basis))) (return 1))
-(defn ^I32 mp-auto-min [^Blob t ^Cells rows ^I32 el ^I32 slot]
+(defn ^:pub ^I32 mp-auto-min [^Blob t ^Cells rows ^I32 el ^I32 slot]
  (if (or (== (ut-blank t rows el slot) 1) (== (ut-word t rows el slot (kwt-box-length)) 0))
   (if (and (>= (ut-word t rows el (us-overflow-x) (kwt-overflow)) 0) (>= (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0)) (return 1)))
  (return 0))

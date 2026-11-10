@@ -298,6 +298,54 @@ public final class Blocklayout {
         }
         return 0;
     }
+    public static int bmSetCompressible(nome.Port.Cells model, int box) {
+        // Mark a picture whose `width` or `max-width` is a percentage
+        // (D1234), bit 8 of the `box-sizing` cell: css-sizing-3 5.2.1c
+        // resolves that cyclic percentage against nought for its
+        // min-content contribution, so the contribution is its edges alone.
+        int at = (box * bmStride()) + bmBorderBox();
+        int flags = nome.Port.cellsAt(model, at);
+        if ((flags & 8) == 0) {
+            nome.Port.cellsSet(model, at, flags + 8);
+        }
+        return 0;
+    }
+    public static int bmCompressible(nome.Port.Cells model, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        if ((nome.Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 8) == 8) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int bmSetExplicitMin(nome.Port.Cells model, int box) {
+        // Mark a box whose inline-axis minimum is NOT `auto` (D1234), bit
+        // 16 of the `box-sizing` cell: `min-width: 0` is a minimum of
+        // nought, where `auto` is css-flexbox-1 4.5's automatic one, and
+        // both are a nought in `bm-min-inline-size`.
+        int at = (box * bmStride()) + bmBorderBox();
+        int flags = nome.Port.cellsAt(model, at);
+        if ((flags & 16) == 0) {
+            nome.Port.cellsSet(model, at, flags + 16);
+        }
+        return 0;
+    }
+    public static int bmExplicitMin(nome.Port.Cells model, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        if ((nome.Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 16) == 16) {
+            return 1;
+        }
+        return 0;
+    }
     public static int bmLessEdges(int v, int edges) {
         // A border-box length as a content-box one: less the edges, never
         // below nought -- CSS Box Sizing 3 floors the content size there.

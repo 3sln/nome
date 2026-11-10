@@ -890,6 +890,19 @@ func tpAtomicsTo(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 				if c < n {
 					if port.CellsAt(cps, c) == para.PaObject() {
 						var box int32 = port.CellsAt(owner, c)
+						// A PICTURE WITH A PERCENTAGE WIDTH CONTRIBUTES ITS
+						// EDGES ALONE to a min-content size (D1234,
+						// css-sizing-3 5.2.1c), the line's as well as a box's.
+						if (field == intrinsic.InMin()) && (blocklayout.BmCompressible(model, box) == 1) {
+							var cwant int32 = intrinsic.InOuter(model, box, 0)
+							var cdelta int32 = cwant - shape.ShAdvanceAt(buf, j)
+							if cdelta != 0 {
+								tpShiftGlyph(buf, lx, n, j, c, cdelta)
+								port.CellsPush(saved, j)
+								port.CellsPush(saved, c)
+								port.CellsPush(saved, cdelta)
+							}
+						}
 						if tpShrinks(boxes, facts, model, box) == 1 {
 							var inner int32 = intrinsic.InInner(boxes, kids, facts, model, intr, box, field)
 							var want int32 = intrinsic.InOuter(model, box, inner)

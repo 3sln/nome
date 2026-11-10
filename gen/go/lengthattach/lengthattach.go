@@ -31,7 +31,7 @@ func mpAdd(model *port.Cells, lens *port.Cells, el int32, slot int32, key int32,
 	return 1
 }
 
-func mpAutoMin(t []byte, rows *port.Cells, el int32, slot int32) int32 {
+func MpAutoMin(t []byte, rows *port.Cells, el int32, slot int32) int32 {
 	if (usedtext.UtBlank(t, rows, el, slot) == 1) || (usedtext.UtWord(t, rows, el, slot, kwtable.KwtBoxLength()) == 0) {
 		if (usedtext.UtWord(t, rows, el, usedtext.UsOverflowX(), kwtable.KwtOverflow()) >= 0) && (usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) >= 0) {
 			return 1
@@ -70,10 +70,10 @@ func MpAttach(model *port.Cells, lens *port.Cells, t []byte, rows *port.Cells, e
 	if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 0 {
 		flags |= 512
 	}
-	if mpAutoMin(t, rows, el, mini) == 1 {
+	if MpAutoMin(t, rows, el, mini) == 1 {
 		flags |= 1
 	}
-	if mpAutoMin(t, rows, el, minb) == 1 {
+	if MpAutoMin(t, rows, el, minb) == 1 {
 		flags |= 2
 	}
 	if usedtext.UtWord(t, rows, el, usedtext.UsBoxSizing(), kwtable.KwtBoxSizing()) == 0 {

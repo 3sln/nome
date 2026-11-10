@@ -746,6 +746,24 @@ public final class Layoutfill {
         if (nwpx >= 0) {
             Blocklayout.bmSetPicture(model, row);
         }
+        // A PICTURE'S PERCENTAGE `width` OR `max-width` CONTRIBUTES
+        // NOTHING TO A MIN-CONTENT SIZE (D1234, css-sizing-3 5.2.1c).
+        if (nwpx >= 0) {
+            if ((Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 1) || (Usedtext.utHasByte(t, rows, el, Usedtext.usMaxWidth(), 37) == 1)) {
+                Blocklayout.bmSetCompressible(model, row);
+            }
+        }
+        // AND AN AUTHORED INLINE MINIMUM IS NOT THE AUTOMATIC ONE
+        // (D1234, css-flexbox-1 4.5): `min-width: 0` says nought.
+        int explicitSlot = Usedtext.usMinWidth();
+        if (Wm.wmVertical(mode) == 1) {
+            explicitSlot = Usedtext.usMinHeight();
+        }
+        if (Usedtext.utBlank(t, rows, el, explicitSlot) == 0) {
+            if (Lengthattach.mpAutoMin(t, rows, el, explicitSlot) == 0) {
+                Blocklayout.bmSetExplicitMin(model, row);
+            }
+        }
         int block = 0;
         int hauto = 0;
         int hzero = 0;

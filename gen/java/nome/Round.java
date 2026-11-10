@@ -1810,7 +1810,11 @@ public final class Round {
         int k = 0;
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, b, k);
-            Blocklayout.blContentInlineUnsettled(model, boxes, kids, kid, nome.Port.cellsAt(widths, b), dir, widths);
+            // SETTLED NOW (D1234): the item's width is written, so a
+            // percentage-sized atomic inline under it -- `img{width:100%}`
+            // -- is a percentage of THAT, as D1220 settles one under a
+            // block; left unsettled the picture drew at its natural width.
+            Blocklayout.blContentInline(model, boxes, kids, kid, nome.Port.cellsAt(widths, b), dir, widths);
             k += 1;
         }
         return 0;
@@ -1891,7 +1895,10 @@ public final class Round {
                                 base = Lu.luScale(nome.Port.cellsAt(widths, b), Blocklayout.bmAt(model, kid, Blocklayout.bmBasisPct()), 6400);
                             }
                             base = Layoutplans.mpEval(model, kid, 37, containingWidth, base);
-                            if ((lo == 0) && ((Modelmeta.mmHeadAt(model, Layoutplans.mpAddress(kid)) < 0) || ((Layoutplans.mpFlags(model, kid) & 1) == 1))) {
+                            // AN AUTHORED `min-width: 0` IS NOUGHT (D1234,
+                            // css-flexbox-1 4.5): only `auto` is the automatic
+                            // minimum, which both used to read off the nought.
+                            if ((lo == 0) && (((Modelmeta.mmHeadAt(model, Layoutplans.mpAddress(kid)) < 0) && (Blocklayout.bmExplicitMin(model, kid) == 0)) || ((Layoutplans.mpFlags(model, kid) & 1) == 1))) {
                                 lo = imin;
                                 if (Sizing.szIsAuto(width) == 0) {
                                     if (width < lo) {
@@ -2279,9 +2286,16 @@ public final class Round {
                         int edge = (Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd())));
                         int lo = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
                         int hi = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
+                        // A PERCENTAGE WIDTH IS CYCLIC HERE (D1234,
+                        // css-sizing-3 5.2.1c): it is the area's, which
+                        // these tracks are about to decide, so the item
+                        // contributes as `auto` -- and a picture's size
+                        // cell, its natural width, is no definite one.
                         if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid)) == 0) {
-                            lo = Blocklayout.bmInlineOf(model, kid);
-                            hi = lo;
+                            if ((Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 1) && (Blocklayout.bmCompressible(model, kid) == 0)) {
+                                lo = Blocklayout.bmInlineOf(model, kid);
+                                hi = lo;
+                            }
                         }
                         nome.Port.cellsPush(gitems, Gridplace.gpPlacedCol(gpout, i) - 1);
                         nome.Port.cellsPush(gitems, Gridplace.gpColSpan(gpitems, i));
@@ -2350,8 +2364,37 @@ public final class Round {
                         if (auto == 0) {
                             used = Blocklayout.bmInlineOf(model, kid);
                         }
-                        if (auto == 1) {
+                        // AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
+                        // 11.1: the grid area is the item's containing
+                        // block), written as a length, as D1220 does for
+                        // an atomic inline whose containing block is
+                        // settled -- left a percentage, layout took it of
+                        // the grid container.
+                        if (Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 0) {
+                            used = Blocklayout.bmUsedInline(model, kid, w);
                             nome.Port.cellsSet(model, at + Blocklayout.bmInlineSize(), used);
+                            nome.Port.cellsSet(model, at + Blocklayout.bmInlinePct(), Sizing.szAuto());
+                        }
+                        // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
+                        // (`img{max-width:100%}`): the walk resolved the
+                        // clamp against the container's content width,
+                        // before the tracks existed; scaled to the area it
+                        // is the same percentage of the right block.
+                        if ((Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 1) && (Blocklayout.bmCompressible(model, kid) == 1)) {
+                            int cmax = Blocklayout.bmAt(model, kid, Blocklayout.bmMaxInlineSize());
+                            int basis = nome.Port.cellsAt(widths, b);
+                            if ((cmax >= 0) && (basis > 0)) {
+                                int amax = Lu.luScale(cmax, w, basis);
+                                nome.Port.cellsSet(model, at + Blocklayout.bmMaxInlineSize(), amax);
+                                if (used > amax) {
+                                    used = amax;
+                                }
+                            }
+                        }
+                        if (auto == 1) {
+                            if (Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 1) {
+                                nome.Port.cellsSet(model, at + Blocklayout.bmInlineSize(), used);
+                            }
                         }
                         if (js == Flexcross.caFlexEnd()) {
                             x += fill - used;

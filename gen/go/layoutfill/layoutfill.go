@@ -802,6 +802,24 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	if nwpx >= 0 {
 		blocklayout.BmSetPicture(model, row)
 	}
+	// A PICTURE'S PERCENTAGE `width` OR `max-width` CONTRIBUTES
+	// NOTHING TO A MIN-CONTENT SIZE (D1234, css-sizing-3 5.2.1c).
+	if nwpx >= 0 {
+		if (usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 1) || (usedtext.UtHasByte(t, rows, el, usedtext.UsMaxWidth(), 37) == 1) {
+			blocklayout.BmSetCompressible(model, row)
+		}
+	}
+	// AND AN AUTHORED INLINE MINIMUM IS NOT THE AUTOMATIC ONE
+	// (D1234, css-flexbox-1 4.5): `min-width: 0` says nought.
+	var explicitSlot int32 = usedtext.UsMinWidth()
+	if wm.WmVertical(mode) == 1 {
+		explicitSlot = usedtext.UsMinHeight()
+	}
+	if usedtext.UtBlank(t, rows, el, explicitSlot) == 0 {
+		if lengthattach.MpAutoMin(t, rows, el, explicitSlot) == 0 {
+			blocklayout.BmSetExplicitMin(model, row)
+		}
+	}
 	var block int32 = 0
 	var hauto int32 = 0
 	var hzero int32 = 0

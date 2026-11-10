@@ -858,6 +858,19 @@ pub(crate) fn tp_atomics_to(boxes: &mut crate::port::Cells, kids: &mut crate::po
                 if c < n {
                     if crate::port::cells_at(cps, c) == pa_object() {
                         let r#box: i32 = crate::port::cells_at(owner, c);
+                        // A PICTURE WITH A PERCENTAGE WIDTH CONTRIBUTES ITS
+                        // EDGES ALONE to a min-content size (D1234,
+                        // css-sizing-3 5.2.1c), the line's as well as a box's.
+                        if (field == in_min()) && (bm_compressible(model, r#box) == 1) {
+                            let cwant: i32 = in_outer(model, r#box, 0);
+                            let cdelta: i32 = cwant - sh_advance_at(buf, j);
+                            if cdelta != 0 {
+                                tp_shift_glyph(buf, lx, n, j, c, cdelta);
+                                crate::port::cells_push(saved, j);
+                                crate::port::cells_push(saved, c);
+                                crate::port::cells_push(saved, cdelta);
+                            }
+                        }
                         if tp_shrinks(boxes, facts, model, r#box) == 1 {
                             let inner: i32 = in_inner(boxes, kids, facts, model, intr, r#box, field);
                             let want: i32 = in_outer(model, r#box, inner);

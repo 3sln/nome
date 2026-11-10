@@ -10,7 +10,7 @@
 ;; the arenas and the scratch kin cannot allocate.
 (ns nome.layoutfill
   (:require [nome.formvalue :refer [fc-type]]
-            [nome.lengthattach :refer [mp-attach]]
+            [nome.lengthattach :refer [mp-attach mp-auto-min]]
             [nome.modelmeta :refer [mm-head-at mm-create-at]]
             [nome.tabledata :refer [td-model-stride td-slot]]
             [nome.aspectratio :refer [ar-set ar-set-natural ar-natural-box]]
@@ -35,7 +35,7 @@
             [nome.geom :refer [gm-block-size gm-inline-size]]
             [nome.adjoin :refer [af-push af-set af-dir af-bfc aj-new-bfc]]
             [nome.usedtext :refer [ut-word ut-from ut-to ut-blank ut-has-byte
-                                   us-min-height us-min-width ut-integer ut-writer ut-flex-align ut-items-align
+                                   us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
                                    us-flex-direction us-justify-content
                                    us-flex-wrap us-align-content
@@ -83,7 +83,8 @@
                                       bm-set-block-bound-pct
                                       bm-set-block-bounds bm-set-grid-lines
                                       bm-set-justify-self bm-set-grid-flow
-                                      bm-set-border-box bm-set-picture bm-set-float]]
+                                      bm-set-border-box bm-set-picture bm-set-float
+                                      bm-set-compressible bm-set-explicit-min]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
                                    mn-space-between mn-space-around
                                    mn-space-evenly]]
@@ -735,6 +736,19 @@
         (comment "A PICTURE (D1220): its percentage width is its own business,")
         (comment "not `bl-content-walk`'s.")
         (if (>= nwpx 0) (bm-set-picture model row))
+        (comment "A PICTURE'S PERCENTAGE `width` OR `max-width` CONTRIBUTES")
+        (comment "NOTHING TO A MIN-CONTENT SIZE (D1234, css-sizing-3 5.2.1c).")
+        (if (>= nwpx 0)
+          (if (or (== (ut-has-byte t rows el (us-width) 37) 1)
+                  (== (ut-has-byte t rows el (us-max-width) 37) 1))
+            (bm-set-compressible model row)))
+        (comment "AND AN AUTHORED INLINE MINIMUM IS NOT THE AUTOMATIC ONE")
+        (comment "(D1234, css-flexbox-1 4.5): `min-width: 0` says nought.")
+        (let [^:mut ^I32 explicit-slot (us-min-width)]
+          (if (== (wm-vertical mode) 1) (set explicit-slot (us-min-height)))
+          (if (== (ut-blank t rows el explicit-slot) 0)
+            (if (== (mp-auto-min t rows el explicit-slot) 0)
+              (bm-set-explicit-min model row))))
         (let [^:mut ^I32 block 0
               ^:mut ^I32 hauto 0
               ^:mut ^I32 hzero 0

@@ -267,6 +267,11 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
     }
     let said: i32 = bm_inline_of(model, r#box);
     if sz_is_auto(said) == 0 {
+        if field == in_min() {
+            if bm_compressible(model, r#box) == 1 {
+                return 0;
+            }
+        }
         return lu_clamp(said);
     }
     if pa_context(boxes, kids, facts, r#box) == 1 {
@@ -319,9 +324,19 @@ pub fn in_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, fa
         in_set(intr, r#box, flexmin, flexmax);
         return 0;
     }
+    // A PICTURE WITH A PERCENTAGE `width` OR `max-width` (D1234): its
+    // size cell is its natural width (D1222), which is its max-content
+    // contribution, but css-sizing-3 5.2.1c resolves the cyclic
+    // percentage against nought for its min-content one -- so a `1fr`
+    // column or a flex item holding `img{width:100%}` is not as wide
+    // as the picture's natural width at its minimum.
     let said: i32 = bm_inline_of(model, r#box);
     if sz_is_auto(said) == 0 {
-        in_set(intr, r#box, lu_clamp(said), lu_clamp(said));
+        if bm_compressible(model, r#box) == 1 {
+            in_set(intr, r#box, 0, lu_clamp(said));
+        } else {
+            in_set(intr, r#box, lu_clamp(said), lu_clamp(said));
+        }
         return 0;
     }
     let many: i32 = bx_at(boxes, r#box, bf_count());

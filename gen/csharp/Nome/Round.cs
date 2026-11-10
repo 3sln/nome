@@ -1810,7 +1810,11 @@ public static class Round {
         int k = 0;
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, b, k);
-            Blocklayout.BlContentInlineUnsettled(model, boxes, kids, kid, nome.Port.CellsAt(widths, b), dir, widths);
+            // SETTLED NOW (D1234): the item's width is written, so a
+            // percentage-sized atomic inline under it -- `img{width:100%}`
+            // -- is a percentage of THAT, as D1220 settles one under a
+            // block; left unsettled the picture drew at its natural width.
+            Blocklayout.BlContentInline(model, boxes, kids, kid, nome.Port.CellsAt(widths, b), dir, widths);
             k += 1;
         }
         return 0;
@@ -1891,7 +1895,10 @@ public static class Round {
                                 @base = Lu.LuScale(nome.Port.CellsAt(widths, b), Blocklayout.BmAt(model, kid, Blocklayout.BmBasisPct()), 6400);
                             }
                             @base = Layoutplans.MpEval(model, kid, 37, containingWidth, @base);
-                            if ((lo == 0) && ((Modelmeta.MmHeadAt(model, Layoutplans.MpAddress(kid)) < 0) || ((Layoutplans.MpFlags(model, kid) & 1) == 1))) {
+                            // AN AUTHORED `min-width: 0` IS NOUGHT (D1234,
+                            // css-flexbox-1 4.5): only `auto` is the automatic
+                            // minimum, which both used to read off the nought.
+                            if ((lo == 0) && (((Modelmeta.MmHeadAt(model, Layoutplans.MpAddress(kid)) < 0) && (Blocklayout.BmExplicitMin(model, kid) == 0)) || ((Layoutplans.MpFlags(model, kid) & 1) == 1))) {
                                 lo = imin;
                                 if (Sizing.SzIsAuto(width) == 0) {
                                     if (width < lo) {
@@ -2279,9 +2286,16 @@ public static class Round {
                         int edge = (Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd())));
                         int lo = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
                         int hi = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
+                        // A PERCENTAGE WIDTH IS CYCLIC HERE (D1234,
+                        // css-sizing-3 5.2.1c): it is the area's, which
+                        // these tracks are about to decide, so the item
+                        // contributes as `auto` -- and a picture's size
+                        // cell, its natural width, is no definite one.
                         if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, kid)) == 0) {
-                            lo = Blocklayout.BmInlineOf(model, kid);
-                            hi = lo;
+                            if ((Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 1) && (Blocklayout.BmCompressible(model, kid) == 0)) {
+                                lo = Blocklayout.BmInlineOf(model, kid);
+                                hi = lo;
+                            }
                         }
                         nome.Port.CellsPush(gitems, Gridplace.GpPlacedCol(gpout, i) - 1);
                         nome.Port.CellsPush(gitems, Gridplace.GpColSpan(gpitems, i));
@@ -2350,8 +2364,37 @@ public static class Round {
                         if (auto == 0) {
                             used = Blocklayout.BmInlineOf(model, kid);
                         }
-                        if (auto == 1) {
+                        // AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
+                        // 11.1: the grid area is the item's containing
+                        // block), written as a length, as D1220 does for
+                        // an atomic inline whose containing block is
+                        // settled -- left a percentage, layout took it of
+                        // the grid container.
+                        if (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 0) {
+                            used = Blocklayout.BmUsedInline(model, kid, w);
                             nome.Port.CellsSet(model, at + Blocklayout.BmInlineSize(), used);
+                            nome.Port.CellsSet(model, at + Blocklayout.BmInlinePct(), Sizing.SzAuto());
+                        }
+                        // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
+                        // (`img{max-width:100%}`): the walk resolved the
+                        // clamp against the container's content width,
+                        // before the tracks existed; scaled to the area it
+                        // is the same percentage of the right block.
+                        if ((Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 1) && (Blocklayout.BmCompressible(model, kid) == 1)) {
+                            int cmax = Blocklayout.BmAt(model, kid, Blocklayout.BmMaxInlineSize());
+                            int basis = nome.Port.CellsAt(widths, b);
+                            if ((cmax >= 0) && (basis > 0)) {
+                                int amax = Lu.LuScale(cmax, w, basis);
+                                nome.Port.CellsSet(model, at + Blocklayout.BmMaxInlineSize(), amax);
+                                if (used > amax) {
+                                    used = amax;
+                                }
+                            }
+                        }
+                        if (auto == 1) {
+                            if (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 1) {
+                                nome.Port.CellsSet(model, at + Blocklayout.BmInlineSize(), used);
+                            }
                         }
                         if (js == Flexcross.CaFlexEnd()) {
                             x += fill - used;

@@ -318,6 +318,54 @@ pub fn bm_set_picture(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return 0;
 }
+pub fn bm_set_compressible(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Mark a picture whose `width` or `max-width` is a percentage
+    // (D1234), bit 8 of the `box-sizing` cell: css-sizing-3 5.2.1c
+    // resolves that cyclic percentage against nought for its
+    // min-content contribution, so the contribution is its edges alone.
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    if (flags & 8) == 0 {
+        crate::port::cells_set(model, at, flags + 8);
+    }
+    return 0;
+}
+pub fn bm_compressible(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 8) == 8 {
+        return 1;
+    }
+    return 0;
+}
+pub fn bm_set_explicit_min(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Mark a box whose inline-axis minimum is NOT `auto` (D1234), bit
+    // 16 of the `box-sizing` cell: `min-width: 0` is a minimum of
+    // nought, where `auto` is css-flexbox-1 4.5's automatic one, and
+    // both are a nought in `bm-min-inline-size`.
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    if (flags & 16) == 0 {
+        crate::port::cells_set(model, at, flags + 16);
+    }
+    return 0;
+}
+pub fn bm_explicit_min(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 16) == 16 {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn bm_less_edges(v: i32, edges: i32) -> i32 {
     // A border-box length as a content-box one: less the edges, never
     // below nought -- CSS Box Sizing 3 floors the content size there.

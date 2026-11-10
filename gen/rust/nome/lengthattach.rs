@@ -25,7 +25,7 @@ pub(crate) fn mp_add(mut model: &mut crate::port::Cells, lens: &mut crate::port:
     crate::port::cells_push(plans, basis);
     return 1;
 }
-pub(crate) fn mp_auto_min(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+pub fn mp_auto_min(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     if (ut_blank(t, rows, el, slot) == 1) || (ut_word(t, rows, el, slot, kwt_box_length()) == 0) {
         if (ut_word(t, rows, el, us_overflow_x(), kwt_overflow()) >= 0) && (ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) >= 0) {
             return 1;

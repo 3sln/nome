@@ -1,0 +1,7 @@
+CD3-M1 compressible picture keeps its natural minimum (fill) RED rc=1   engine: 1 of 3 (33.3%) | percentage picture: three in 1fr columns share the row; percentage picture: a max-width one contributes nothing at its minimum either
+CD3-M2 picture in a line keeps its natural minimum RED rc=1   engine: 2 of 3 (66.7%) | percentage picture: a flex item holding one takes its share, min-width 0 or auto
+CD3-M3 max-width percentage not marked RED rc=1   engine: 2 of 3 (66.7%) | percentage picture: a max-width one contributes nothing at its minimum either
+CD3-M4 grid item percentage left to layout RED rc=1   engine: 0 of 1 (0.0%) | grid item percentage: of its area, not of the grid
+CD3-M5 authored min-width 0 read as automatic RED rc=1   engine: 0 of 1 (0.0%) | flex min-width: an authored nought is no automatic minimum
+CD3-M6 flex items unsettled again RED rc=1   engine: 2 of 3 (66.7%) | percentage picture: a flex item holding one takes its share, min-width 0 or auto
+CD3-M7 max-width percentage kept against the container RED rc=1   engine: 2 of 3 (66.7%) | percentage picture: a max-width one contributes nothing at its minimum either

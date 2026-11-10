@@ -1944,7 +1944,11 @@ func rdRefreshUnder(model *port.Cells, boxes *port.Cells, kids *port.Cells, widt
 	var k int32 = 0
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
-		blocklayout.BlContentInlineUnsettled(model, boxes, kids, kid, port.CellsAt(widths, b), dir, widths)
+		// SETTLED NOW (D1234): the item's width is written, so a
+		// percentage-sized atomic inline under it -- `img{width:100%}`
+		// -- is a percentage of THAT, as D1220 settles one under a
+		// block; left unsettled the picture drew at its natural width.
+		blocklayout.BlContentInline(model, boxes, kids, kid, port.CellsAt(widths, b), dir, widths)
 		k += 1
 	}
 	return 0
@@ -2026,7 +2030,10 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 							base = lu.LuScale(port.CellsAt(widths, b), blocklayout.BmAt(model, kid, blocklayout.BmBasisPct()), 6400)
 						}
 						base = layoutplans.MpEval(model, kid, 37, containingWidth, base)
-						if (lo == 0) && ((modelmeta.MmHeadAt(model, layoutplans.MpAddress(kid)) < 0) || ((layoutplans.MpFlags(model, kid) & 1) == 1)) {
+						// AN AUTHORED `min-width: 0` IS NOUGHT (D1234,
+						// css-flexbox-1 4.5): only `auto` is the automatic
+						// minimum, which both used to read off the nought.
+						if (lo == 0) && (((modelmeta.MmHeadAt(model, layoutplans.MpAddress(kid)) < 0) && (blocklayout.BmExplicitMin(model, kid) == 0)) || ((layoutplans.MpFlags(model, kid) & 1) == 1)) {
 							lo = imin
 							if sizing.SzIsAuto(width) == 0 {
 								if width < lo {
@@ -2420,9 +2427,16 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					var edge int32 = (blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd())))
 					var lo int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
 					var hi int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
+					// A PERCENTAGE WIDTH IS CYCLIC HERE (D1234,
+					// css-sizing-3 5.2.1c): it is the area's, which
+					// these tracks are about to decide, so the item
+					// contributes as `auto` -- and a picture's size
+					// cell, its natural width, is no definite one.
 					if sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid)) == 0 {
-						lo = blocklayout.BmInlineOf(model, kid)
-						hi = lo
+						if (sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 1) && (blocklayout.BmCompressible(model, kid) == 0) {
+							lo = blocklayout.BmInlineOf(model, kid)
+							hi = lo
+						}
 					}
 					port.CellsPush(gitems, gridplace.GpPlacedCol(gpout, i)-1)
 					port.CellsPush(gitems, gridplace.GpColSpan(gpitems, i))
@@ -2491,8 +2505,37 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					if auto == 0 {
 						used = blocklayout.BmInlineOf(model, kid)
 					}
-					if auto == 1 {
+					// AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
+					// 11.1: the grid area is the item's containing
+					// block), written as a length, as D1220 does for
+					// an atomic inline whose containing block is
+					// settled -- left a percentage, layout took it of
+					// the grid container.
+					if sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 0 {
+						used = blocklayout.BmUsedInline(model, kid, w)
 						port.CellsSet(model, at+blocklayout.BmInlineSize(), used)
+						port.CellsSet(model, at+blocklayout.BmInlinePct(), sizing.SzAuto())
+					}
+					// A PICTURE WHOSE `max-width` IS THE PERCENTAGE
+					// (`img{max-width:100%}`): the walk resolved the
+					// clamp against the container's content width,
+					// before the tracks existed; scaled to the area it
+					// is the same percentage of the right block.
+					if (sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 1) && (blocklayout.BmCompressible(model, kid) == 1) {
+						var cmax int32 = blocklayout.BmAt(model, kid, blocklayout.BmMaxInlineSize())
+						var basis int32 = port.CellsAt(widths, b)
+						if (cmax >= 0) && (basis > 0) {
+							var amax int32 = lu.LuScale(cmax, w, basis)
+							port.CellsSet(model, at+blocklayout.BmMaxInlineSize(), amax)
+							if used > amax {
+								used = amax
+							}
+						}
+					}
+					if auto == 1 {
+						if sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 1 {
+							port.CellsSet(model, at+blocklayout.BmInlineSize(), used)
+						}
 					}
 					if js == flexcross.CaFlexEnd() {
 						x += fill - used

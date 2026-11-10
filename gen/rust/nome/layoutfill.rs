@@ -777,6 +777,24 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     if nwpx >= 0 {
         bm_set_picture(model, row);
     }
+    // A PICTURE'S PERCENTAGE `width` OR `max-width` CONTRIBUTES
+    // NOTHING TO A MIN-CONTENT SIZE (D1234, css-sizing-3 5.2.1c).
+    if nwpx >= 0 {
+        if (ut_has_byte(t, rows, el, us_width(), 37) == 1) || (ut_has_byte(t, rows, el, us_max_width(), 37) == 1) {
+            bm_set_compressible(model, row);
+        }
+    }
+    // AND AN AUTHORED INLINE MINIMUM IS NOT THE AUTOMATIC ONE
+    // (D1234, css-flexbox-1 4.5): `min-width: 0` says nought.
+    let mut explicit_slot: i32 = us_min_width();
+    if wm_vertical(mode) == 1 {
+        explicit_slot = us_min_height();
+    }
+    if ut_blank(t, rows, el, explicit_slot) == 0 {
+        if mp_auto_min(t, rows, el, explicit_slot) == 0 {
+            bm_set_explicit_min(model, row);
+        }
+    }
     let mut block: i32 = 0;
     let mut hauto: i32 = 0;
     let mut hzero: i32 = 0;

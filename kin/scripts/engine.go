@@ -564,6 +564,51 @@ func main() {
         check("grid zero breadth: while 1fr's automatic minimum still holds the word",blue(`<div class=g style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">`+long+`</div>`),"[0,0,1707,1135 2219,0,1806,1135 4537,0,27869,1135]")
     }
 
+    // D1234 (CD3): a percentage width is cyclic in an intrinsic contribution
+    // (css-sizing-3 5.2.1c). A picture's resolves against nought for its
+    // min-content contribution, so `img{width:100%}` in a `1fr` column or a
+    // flex item does not hold the track or item at its natural width; a grid
+    // item's percentage is of its grid area (css-grid-1 11.1), not of the
+    // grid container; and an authored `min-width: 0` on a flex item is a
+    // minimum of nought, not the automatic one (css-flexbox-1 4.5). Pictures
+    // 400x200 (natural); `Ix,y,w,h` and blue fills, LU; the medium 400px.
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/i/"
+        cfg.Resolver("https",func(u string) resources.Outcome { return resources.Outcome{Kind:resources.Found,Bytes:onePNG(400,200)} })
+        g:=nomeapi.New(cfg)
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        ink:=func(bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=g.Expand(`<!doctype html><style>body{margin:0}.b{background:blue}</style>`+body);d.Resolve(g)
+                pr:=g.Project(d,med);var out []string
+                for pg:=int32(0);pg<pr.Pages();pg++ {
+                    t:=port.NewCells();pr.DisplayList(g,d,pg,t)
+                    if pg>0 {out=append(out,fmt.Sprint("p",pg))}
+                    for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                        switch displaylist.DlOp(t,a) {
+                        case displaylist.DlImage(): out=append(out,fmt.Sprint("I",displaylist.DlImageX(t,a),",",displaylist.DlImageY(t,a),",",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a)))
+                        case displaylist.DlFill():
+                            if displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                            p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                            for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                            out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                        }
+                    }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        img:=`<img src=a.png style="width:100%;display:block">`
+        check("percentage picture: three in 1fr columns share the row",ink(`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">`+img+img+img+`</div>`),"[I0,0,8192,4096 I8704,0,8192,4096 I17408,0,8192,4096]")
+        check("percentage picture: a flex item holding one takes its share, min-width 0 or auto",ink(`<div style="display:flex;gap:8px"><div style="flex:1;min-width:0"><img src=a.png style="width:100%"></div><div class=b style="flex:1;height:5px"></div></div>`,`<div style="display:flex;gap:8px"><div style="flex:1"><img src=a.png style="width:100%"></div><div class=b style="flex:1;height:5px"></div></div>`),"[13056,0,12544,320 I0,0,12544,6272] [13056,0,12544,320 I0,0,12544,6272]")
+        check("percentage picture: a max-width one contributes nothing at its minimum either",ink(`<div style="display:grid;grid-template-columns:1fr 1fr"><img src=a.png style="max-width:100%;display:block"><div class=b style="height:5px"></div></div>`),"[12800,0,12800,320 I0,0,12800,6400]")
+        check("grid item percentage: of its area, not of the grid",ink(`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="width:50%;height:5px"></div><div class=b style="height:5px"></div></div>`),"[0,0,3200,320 6400,0,6400,320]")
+        long:=`<div class=b style="flex:1;height:5px;%s">Loooooooooooooooooooooooooooooooooong</div><div class=b style="flex:1;height:5px"></div>`
+        check("flex min-width: an authored nought is no automatic minimum",ink(`<div style="display:flex;width:100px">`+fmt.Sprintf(long,"min-width:0")+`</div>`,`<div style="display:flex;width:100px">`+fmt.Sprintf(long,"")+`</div>`),"[0,0,3200,320 3200,0,3200,320] [0,0,19058,320 19058,0,0,320]")
+    }
+
     // D1225: a floated picture with no line box after it is drawn. Inline
     // content that is only floats makes no line (CSS 2.1 9.4.2), so the
     // float's anchor is line -1 and `bl-layout`'s walk over the lines a

@@ -260,6 +260,11 @@ public static class Intrinsic {
         }
         int said = Blocklayout.BmInlineOf(model, box);
         if (Sizing.SzIsAuto(said) == 0) {
+            if (field == InMin()) {
+                if (Blocklayout.BmCompressible(model, box) == 1) {
+                    return 0;
+                }
+            }
             return Lu.LuClamp(said);
         }
         if (Para.PaContext(boxes, kids, facts, box) == 1) {
@@ -312,9 +317,19 @@ public static class Intrinsic {
             InSet(intr, box, flexmin, flexmax);
             return 0;
         }
+        // A PICTURE WITH A PERCENTAGE `width` OR `max-width` (D1234): its
+        // size cell is its natural width (D1222), which is its max-content
+        // contribution, but css-sizing-3 5.2.1c resolves the cyclic
+        // percentage against nought for its min-content one -- so a `1fr`
+        // column or a flex item holding `img{width:100%}` is not as wide
+        // as the picture's natural width at its minimum.
         int said = Blocklayout.BmInlineOf(model, box);
         if (Sizing.SzIsAuto(said) == 0) {
-            InSet(intr, box, Lu.LuClamp(said), Lu.LuClamp(said));
+            if (Blocklayout.BmCompressible(model, box) == 1) {
+                InSet(intr, box, 0, Lu.LuClamp(said));
+            } else {
+                InSet(intr, box, Lu.LuClamp(said), Lu.LuClamp(said));
+            }
             return 0;
         }
         int many = Boxtree.BxAt(boxes, box, Boxtree.BfCount());

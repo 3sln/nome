@@ -121,6 +121,7 @@
                                       bm-edges-inline-start
                                       bm-edges-block-start
                                       bm-edges-block-end bm-border-box
+                                      bm-compressible
                                       bm-margin-block-start
                                       bm-margin-block-end bm-set-anchor
                                       bm-set-baselines bl-content-inline
@@ -853,6 +854,17 @@
                 (if (< c n)
                   (if (== (cells-at cps c) (pa-object))
                     (let [^I32 box (cells-at owner c)]
+                      (comment "A PICTURE WITH A PERCENTAGE WIDTH CONTRIBUTES ITS")
+                      (comment "EDGES ALONE to a min-content size (D1234,")
+                      (comment "css-sizing-3 5.2.1c), the line's as well as a box's.")
+                      (if (and (== field (in-min)) (== (bm-compressible model box) 1))
+                        (let [^I32 cwant (in-outer model box 0)
+                              ^I32 cdelta (- cwant (sh-advance-at buf j))]
+                          (if (!= cdelta 0)
+                            (do (tp-shift-glyph buf lx n j c cdelta)
+                                (cells-push saved j)
+                                (cells-push saved c)
+                                (cells-push saved cdelta)))))
                       (if (== (tp-shrinks boxes facts model box) 1)
                         (let [^I32 inner (in-inner boxes kids facts model intr box
                                                    field)

@@ -56,7 +56,7 @@
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
             [nome.tablepage :refer [tp-repeated]]
-            [nome.blocklayout :refer [bm-base-first bl-layout bl-break-at bl-before bl-stride
+            [nome.blocklayout :refer [bm-base-first bl-layout bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
                                       bl-token-at
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -2114,8 +2114,11 @@
         ^:mut ^I32 k 0]
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids b k)]
-            (bl-content-inline-unsettled model boxes kids kid (cells-at widths b)
-                                         dir widths))
+            (comment "SETTLED NOW (D1234): the item's width is written, so a")
+            (comment "percentage-sized atomic inline under it -- `img{width:100%}`")
+            (comment "-- is a percentage of THAT, as D1220 settles one under a")
+            (comment "block; left unsettled the picture drew at its natural width.")
+            (bl-content-inline model boxes kids kid (cells-at widths b) dir widths))
           (set k (+ k 1)))))
   (return 0))
 
@@ -2193,7 +2196,10 @@
                                                   (bm-at model kid (bm-basis-pct))
                                                   6400)))
                             (set base (mp-eval model kid 37 containing-width base))
-                            (if (and (== lo 0) (or (< (mm-head-at model (mp-address kid)) 0) (== (bit-and (mp-flags model kid) 1) 1)))
+                            (comment "AN AUTHORED `min-width: 0` IS NOUGHT (D1234,")
+                            (comment "css-flexbox-1 4.5): only `auto` is the automatic")
+                            (comment "minimum, which both used to read off the nought.")
+                            (if (and (== lo 0) (or (and (< (mm-head-at model (mp-address kid)) 0) (== (bm-explicit-min model kid) 0)) (== (bit-and (mp-flags model kid) 1) 1)))
                               (do (set lo imin)
                                   (if (== (sz-is-auto width) 0)
                                     (if (< width lo)
@@ -2542,9 +2548,16 @@
                                               (bl-margin (bm-at model kid (bm-margin-inline-end)))))
                               ^:mut ^I32 lo (bl-in-at intr kid (bl-in-min))
                               ^:mut ^I32 hi (bl-in-at intr kid (bl-in-max))]
+                          (comment "A PERCENTAGE WIDTH IS CYCLIC HERE (D1234,")
+                          (comment "css-sizing-3 5.2.1c): it is the area's, which")
+                          (comment "these tracks are about to decide, so the item")
+                          (comment "contributes as `auto` -- and a picture's size")
+                          (comment "cell, its natural width, is no definite one.")
                           (if (== (sz-is-auto (bm-inline-of model kid)) 0)
-                            (do (set lo (bm-inline-of model kid))
-                                (set hi lo)))
+                            (if (and (== (sz-is-auto (bm-pct-of model kid)) 1)
+                                     (== (bm-compressible model kid) 0))
+                              (do (set lo (bm-inline-of model kid))
+                                  (set hi lo))))
                           (cells-push gitems (- (gp-placed-col gpout i) 1))
                           (cells-push gitems (gp-col-span gpitems i))
                           (cells-push gitems (+ lo edge))
@@ -2606,8 +2619,33 @@
                                     (set used (bl-in-at intr kid (bl-in-min))))))
                             (if (== auto 0)
                               (set used (bm-inline-of model kid)))
+                            (comment "AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1")
+                            (comment "11.1: the grid area is the item's containing")
+                            (comment "block), written as a length, as D1220 does for")
+                            (comment "an atomic inline whose containing block is")
+                            (comment "settled -- left a percentage, layout took it of")
+                            (comment "the grid container.")
+                            (if (== (sz-is-auto (bm-pct-of model kid)) 0)
+                              (do (set used (bm-used-inline model kid w))
+                                  (cells-set model (+ at (bm-inline-size)) used)
+                                  (cells-set model (+ at (bm-inline-pct)) (sz-auto))))
+                            (comment "A PICTURE WHOSE `max-width` IS THE PERCENTAGE")
+                            (comment "(`img{max-width:100%}`): the walk resolved the")
+                            (comment "clamp against the container's content width,")
+                            (comment "before the tracks existed; scaled to the area it")
+                            (comment "is the same percentage of the right block.")
+                            (if (and (== (sz-is-auto (bm-pct-of model kid)) 1)
+                                     (== (bm-compressible model kid) 1))
+                              (let [^I32 cmax (bm-at model kid (bm-max-inline-size))
+                                    ^I32 basis (cells-at widths b)]
+                                (if (and (>= cmax 0) (> basis 0))
+                                  (let [^I32 amax (lu-scale cmax w basis)]
+                                    (cells-set model (+ at (bm-max-inline-size)) amax)
+                                    (if (> used amax)
+                                      (set used amax))))))
                             (if (== auto 1)
-                              (cells-set model (+ at (bm-inline-size)) used))
+                              (if (== (sz-is-auto (bm-pct-of model kid)) 1)
+                                (cells-set model (+ at (bm-inline-size)) used)))
                             (if (== js (ca-flex-end))
                               (set x (+ x (- fill used))))
                             (if (== js (ca-center))

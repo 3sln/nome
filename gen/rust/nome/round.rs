@@ -1836,7 +1836,11 @@ pub(crate) fn rd_refresh_under(mut model: &mut crate::port::Cells, boxes: &mut c
     let mut k: i32 = 0;
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, b, k);
-        bl_content_inline_unsettled(model, boxes, kids, kid, crate::port::cells_at(widths, b), dir, widths);
+        // SETTLED NOW (D1234): the item's width is written, so a
+        // percentage-sized atomic inline under it -- `img{width:100%}`
+        // -- is a percentage of THAT, as D1220 settles one under a
+        // block; left unsettled the picture drew at its natural width.
+        bl_content_inline(model, boxes, kids, kid, crate::port::cells_at(widths, b), dir, widths);
         k += 1;
     }
     return 0;
@@ -1917,7 +1921,10 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                             base = lu_scale(crate::port::cells_at(widths, b), bm_at(model, kid, bm_basis_pct()), 6400);
                         }
                         base = mp_eval(model, kid, 37, containing_width, base);
-                        if (lo == 0) && ((mm_head_at(model, mp_address(kid)) < 0) || ((mp_flags(model, kid) & 1) == 1)) {
+                        // AN AUTHORED `min-width: 0` IS NOUGHT (D1234,
+                        // css-flexbox-1 4.5): only `auto` is the automatic
+                        // minimum, which both used to read off the nought.
+                        if (lo == 0) && (((mm_head_at(model, mp_address(kid)) < 0) && (bm_explicit_min(model, kid) == 0)) || ((mp_flags(model, kid) & 1) == 1)) {
                             lo = imin;
                             if sz_is_auto(width) == 0 {
                                 if width < lo {
@@ -2305,9 +2312,16 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     let edge: i32 = (bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end())));
                     let mut lo: i32 = bl_in_at(intr, kid, bl_in_min());
                     let mut hi: i32 = bl_in_at(intr, kid, bl_in_max());
+                    // A PERCENTAGE WIDTH IS CYCLIC HERE (D1234,
+                    // css-sizing-3 5.2.1c): it is the area's, which
+                    // these tracks are about to decide, so the item
+                    // contributes as `auto` -- and a picture's size
+                    // cell, its natural width, is no definite one.
                     if sz_is_auto(bm_inline_of(model, kid)) == 0 {
-                        lo = bm_inline_of(model, kid);
-                        hi = lo;
+                        if (sz_is_auto(bm_pct_of(model, kid)) == 1) && (bm_compressible(model, kid) == 0) {
+                            lo = bm_inline_of(model, kid);
+                            hi = lo;
+                        }
                     }
                     crate::port::cells_push(gitems, gp_placed_col(gpout, i) - 1);
                     crate::port::cells_push(gitems, gp_col_span(gpitems, i));
@@ -2376,8 +2390,37 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     if auto == 0 {
                         used = bm_inline_of(model, kid);
                     }
-                    if auto == 1 {
+                    // AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
+                    // 11.1: the grid area is the item's containing
+                    // block), written as a length, as D1220 does for
+                    // an atomic inline whose containing block is
+                    // settled -- left a percentage, layout took it of
+                    // the grid container.
+                    if sz_is_auto(bm_pct_of(model, kid)) == 0 {
+                        used = bm_used_inline(model, kid, w);
                         crate::port::cells_set(model, at + bm_inline_size(), used);
+                        crate::port::cells_set(model, at + bm_inline_pct(), sz_auto());
+                    }
+                    // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
+                    // (`img{max-width:100%}`): the walk resolved the
+                    // clamp against the container's content width,
+                    // before the tracks existed; scaled to the area it
+                    // is the same percentage of the right block.
+                    if (sz_is_auto(bm_pct_of(model, kid)) == 1) && (bm_compressible(model, kid) == 1) {
+                        let cmax: i32 = bm_at(model, kid, bm_max_inline_size());
+                        let basis: i32 = crate::port::cells_at(widths, b);
+                        if (cmax >= 0) && (basis > 0) {
+                            let amax: i32 = lu_scale(cmax, w, basis);
+                            crate::port::cells_set(model, at + bm_max_inline_size(), amax);
+                            if used > amax {
+                                used = amax;
+                            }
+                        }
+                    }
+                    if auto == 1 {
+                        if sz_is_auto(bm_pct_of(model, kid)) == 1 {
+                            crate::port::cells_set(model, at + bm_inline_size(), used);
+                        }
                     }
                     if js == ca_flex_end() {
                         x += fill - used;

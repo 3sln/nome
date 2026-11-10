@@ -816,6 +816,19 @@ public final class Textpass {
                     if (c < n) {
                         if (nome.Port.cellsAt(cps, c) == Para.paObject()) {
                             int box = nome.Port.cellsAt(owner, c);
+                            // A PICTURE WITH A PERCENTAGE WIDTH CONTRIBUTES ITS
+                            // EDGES ALONE to a min-content size (D1234,
+                            // css-sizing-3 5.2.1c), the line's as well as a box's.
+                            if ((field == Intrinsic.inMin()) && (Blocklayout.bmCompressible(model, box) == 1)) {
+                                int cwant = Intrinsic.inOuter(model, box, 0);
+                                int cdelta = cwant - Shape.shAdvanceAt(buf, j);
+                                if (cdelta != 0) {
+                                    tpShiftGlyph(buf, lx, n, j, c, cdelta);
+                                    nome.Port.cellsPush(saved, j);
+                                    nome.Port.cellsPush(saved, c);
+                                    nome.Port.cellsPush(saved, cdelta);
+                                }
+                            }
                             if (tpShrinks(boxes, facts, model, box) == 1) {
                                 int inner = Intrinsic.inInner(boxes, kids, facts, model, intr, box, field);
                                 int want = Intrinsic.inOuter(model, box, inner);

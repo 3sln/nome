@@ -260,6 +260,11 @@ public final class Intrinsic {
         }
         int said = Blocklayout.bmInlineOf(model, box);
         if (Sizing.szIsAuto(said) == 0) {
+            if (field == inMin()) {
+                if (Blocklayout.bmCompressible(model, box) == 1) {
+                    return 0;
+                }
+            }
             return Lu.luClamp(said);
         }
         if (Para.paContext(boxes, kids, facts, box) == 1) {
@@ -312,9 +317,19 @@ public final class Intrinsic {
             inSet(intr, box, flexmin, flexmax);
             return 0;
         }
+        // A PICTURE WITH A PERCENTAGE `width` OR `max-width` (D1234): its
+        // size cell is its natural width (D1222), which is its max-content
+        // contribution, but css-sizing-3 5.2.1c resolves the cyclic
+        // percentage against nought for its min-content one -- so a `1fr`
+        // column or a flex item holding `img{width:100%}` is not as wide
+        // as the picture's natural width at its minimum.
         int said = Blocklayout.bmInlineOf(model, box);
         if (Sizing.szIsAuto(said) == 0) {
-            inSet(intr, box, Lu.luClamp(said), Lu.luClamp(said));
+            if (Blocklayout.bmCompressible(model, box) == 1) {
+                inSet(intr, box, 0, Lu.luClamp(said));
+            } else {
+                inSet(intr, box, Lu.luClamp(said), Lu.luClamp(said));
+            }
             return 0;
         }
         int many = Boxtree.bxAt(boxes, box, Boxtree.bfCount());

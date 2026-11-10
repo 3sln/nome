@@ -19,7 +19,7 @@ public static class Lengthattach {
         nome.Port.CellsPush(plans, basis);
         return 1;
     }
-    internal static int MpAutoMin(byte[] t, nome.Port.Cells rows, int el, int slot) {
+    public static int MpAutoMin(byte[] t, nome.Port.Cells rows, int el, int slot) {
         if ((Usedtext.UtBlank(t, rows, el, slot) == 1) || (Usedtext.UtWord(t, rows, el, slot, Kwtable.KwtBoxLength()) == 0)) {
             if ((Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()) >= 0) && (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtOverflow()) >= 0)) {
                 return 1;
