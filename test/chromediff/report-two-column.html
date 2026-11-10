@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Journal article</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:letter;margin:0.75in;@bottom-center{content:counter(page);font-size:9pt}}
+body{margin:0;font-family:Serif;font-size:9.5pt;line-height:1.4}
+.head{text-align:center;margin-bottom:14px}
+.head h1{font-size:16pt;margin:0 0 6px}
+.authors{font-size:10pt}
+.abstract{margin:10px 40px 16px;font-size:9pt}
+.abstract b{font-family:Sans}
+.cols{column-count:2;column-gap:0.3in;text-align:justify}
+h2{font-family:Sans;font-size:10pt;margin:10px 0 4px;break-after:avoid}
+p{margin:0;text-indent:1.5em}
+h2+p{text-indent:0}
+figure{margin:8px 0;break-inside:avoid}
+figure img{width:100%}
+figcaption{font-size:8pt}
+.wide{column-span:all;margin:10px 0}
+table{width:100%;border-collapse:collapse;font-size:8.5pt}
+th,td{border-top:1px solid #000;border-bottom:1px solid #000;padding:2px 4px;text-align:center}
+</style></head><body>
+<div class="head"><h1>Low-Cost Soil Moisture Sensing for Smallholder Irrigation</h1><div class="authors">A. Mensah<sup>1</sup>, R. Patel<sup>2</sup>, L. Novak<sup>1</sup><br><small><sup>1</sup>University of Ghana · <sup>2</sup>IIT Bombay</small></div></div>
+<div class="abstract"><b>Abstract.</b> We evaluate a capacitive soil moisture probe costing under USD 4 against a reference time-domain reflectometer across three soil types. After a two-point calibration, the probe achieves a root-mean-square error of 2.1 percent volumetric water content, sufficient for irrigation scheduling decisions on smallholder farms.</div>
+<div class="cols">
+<h2>1. Introduction</h2>
+<p>Irrigation accounts for about 70 percent of global freshwater withdrawals, yet most smallholder farmers schedule watering by habit rather than measurement. Commercial soil moisture sensors cost between USD 80 and 400, placing them beyond reach for farms under two hectares.</p>
+<p>Capacitive probes built around a 555 timer and a printed-circuit electrode have become popular among hobbyists. Their accuracy in field conditions, however, has rarely been characterised against laboratory references.</p>
+<h2>2. Methods</h2>
+<p>We installed 36 probes at 15 cm depth in sandy loam, clay loam and silty clay plots at two research stations. Each probe was paired with a reference reflectometer within 10 cm. Readings were logged every 15 minutes for 90 days.</p>
+<figure><img src="assets/chart.svg" alt=""><figcaption>Fig. 1. Daily mean readings, clay loam plot.</figcaption></figure>
+<p>Calibration used two points per soil type: oven-dry and field capacity. A linear transfer function mapped raw counts to volumetric water content.</p>
+<div class="wide"><table><tr><th>Soil</th><th>n</th><th>RMSE (%)</th><th>Bias (%)</th><th>R²</th></tr><tr><td>Sandy loam</td><td>12</td><td>1.8</td><td>+0.3</td><td>0.94</td></tr><tr><td>Clay loam</td><td>12</td><td>2.0</td><td>−0.4</td><td>0.92</td></tr><tr><td>Silty clay</td><td>12</td><td>2.6</td><td>+0.9</td><td>0.89</td></tr></table></div>
+<h2>3. Results</h2>
+<p>Across all soils, RMSE was 2.1 percent after calibration and 6.8 percent before. Temperature sensitivity was modest: readings drifted by 0.12 percent per degree Celsius, which we corrected using an onboard thermistor.</p>
+<p>Probe failures were concentrated in the first two weeks and traced to inadequate conformal coating at the electrode edge. Coated probes survived the full trial.</p>
+<h2>4. Conclusion</h2>
+<p>With simple calibration and coating, low-cost capacitive probes provide useful accuracy for irrigation decisions. We release our calibration scripts and enclosure designs under an open licence.</p>
+</div>
+</body></html>

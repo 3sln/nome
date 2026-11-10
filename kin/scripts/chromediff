@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""Differential report: nome vs pinned headless Chrome on realistic documents.
+
+A REPORT TOOL, NOT A GATE. Chrome is a reference to investigate, never an
+oracle: docs/research/chromediff.md triages each difference and records the
+cases where nome is right and Chrome is not ("keep nome"). Exit status is 0
+unless the harness itself breaks (missing tool, driver build, invalid corpus).
+
+    bb chromediff                          every document in test/chromediff
+    bb chromediff --only invoice           documents whose name contains it
+    bb chromediff --driver PATH            an already built driver-go/-rust
+    bb chromediff --host rust              build and use the Rust arm
+    bb chromediff --out DIR                artifacts (default .cache/chromediff)
+
+Both engines receive the same bytes over the same relative URLs; fonts are
+the bundled test/fonts faces only. Comparison, per document:
+  1. page count and per-page MediaBox size (pdfinfo);
+  2. geometry: every word of both PDFs (pdftotext -bbox, page coordinates in
+     pt) is aligned by word sequence, and matched words compare their origins.
+     Runs of consecutively displaced words with one shared offset are reported
+     with their text, so a moved paragraph/column/cell reads as one finding;
+  3. pixels: pinned Poppler (test/reftests/rasterizer.edn) at 96 dpi grey,
+     4x4 ink-cell mean absolute error per page, in fixed page coordinates.
+The ranked report lists page-count/size mismatches first, then geometry,
+then pixels.
+"""
+import argparse
+import concurrent.futures
+import difflib
+import html
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.parse
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+
+REPO = Path(__file__).resolve().parents[2]
+CORPUS = REPO / 'test/chromediff'
+BASE_URL = 'http://chromediff.invalid/'
+FAMILIES = {'Sans', 'Serif', 'Mono', 'inherit'}
+DPI, TILE = 96, 4
+SHIFT_PT = 1.5          # word origin difference that counts as displaced
+GEOMETRY_TIER = (0.05, 6.0)  # displaced fraction or max run shift (pt) for tier 1
+
+
+def load_acceptance():
+    # Reuse the acceptance harness's Chrome launcher and raster helpers so the
+    # two differentials cannot drift apart in how they drive Chrome/Poppler.
+    loader = importlib.machinery.SourceFileLoader('nome_acceptance', str(REPO/'kin/scripts/acceptance'))
+    spec = importlib.util.spec_from_loader('nome_acceptance', loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+acc = load_acceptance()
+run = acc.run
+
+
+def lint(paths):
+    problems = []
+    for path in paths:
+        text = path.read_text()
+        name = path.name
+        if re.search(r'<script\b|\bon\w+\s*=', text, re.I):
+            problems.append(name+': script')
+        if re.search(r'(?:src|href)\s*=\s*["\']?(?:https?:)?//', text, re.I) or re.search(r'url\(\s*["\']?(?:https?:)?//', text):
+            problems.append(name+': network URL')
+        if '@page' not in text:
+            problems.append(name+': no @page rule')
+        if 'fonts.css' not in text:
+            problems.append(name+': does not link fonts.css')
+        for family in re.findall(r'font-family\s*:\s*([^;}"]+)', text):
+            for f in family.split(','):
+                if f.strip().strip('\'"') not in FAMILIES:
+                    problems.append(name+': unbundled family '+f.strip())
+        for value in re.findall(r'(?<![-\w])font\s*:\s*([^;}]+)', text):
+            last = value.split(',')[-1].split()[-1].strip('\'"')
+            if last not in FAMILIES:
+                problems.append(name+': unbundled font shorthand '+value)
+    if problems:
+        raise RuntimeError('corpus lint:\n  '+'\n  '.join(problems))
+
+
+class Server:
+    def __init__(self):
+        root = CORPUS.resolve()
+        allowed = [root, (REPO/'test/fonts').resolve()]
+
+        class Handler(SimpleHTTPRequestHandler):
+            def __init__(self, *a, **k): super().__init__(*a, directory=str(root), **k)
+            def log_message(self, *a): pass
+            def do_GET(self):
+                rel = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path).lstrip('/')
+                target = (root/rel).resolve()
+                if not any(target.is_relative_to(a) for a in allowed) or not target.is_file():
+                    self.send_error(404); return
+                super().do_GET()
+        self.http = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.origin = 'http://127.0.0.1:'+str(self.http.server_port)
+        self.thread = threading.Thread(target=self.http.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.http.shutdown(); self.http.server_close(); self.thread.join()
+
+
+def build_driver(host):
+    mode = 'build-go' if host == 'go' else 'build'
+    out = run(['kin/scripts/driver', mode], timeout=1800, cwd=REPO).decode()
+    m = re.search(r'(?:into|in) (\S+)\s*$', out)
+    if not m:
+        raise RuntimeError('driver build did not report its directory:\n'+out)
+    binary = Path(m[1])/('driver-'+host)
+    if not binary.is_file():
+        raise RuntimeError('driver build produced no '+str(binary))
+    return binary
+
+
+def nome_render(binary, doc, pdf):
+    rel = doc.parent.relative_to(CORPUS).as_posix()
+    base = BASE_URL + ('' if rel == '.' else rel+'/')
+    # The driver maps --base onto --root, so a subdirectory is its own root
+    # (repro/ carries fonts.css and fonts links of its own).
+    stream = run([binary, '--stage=render', '--base='+base, '--root='+str(doc.parent), doc], timeout=300)
+    cells = stream.split()
+    data = bytes(map(int, cells[1:]))
+    if int(cells[0]) != len(data) or not data.startswith(b'%PDF-'):
+        raise RuntimeError('malformed PDF stream')
+    pdf.write_bytes(data)
+
+
+def page_sizes(pdf):
+    info = run(['pdfinfo', '-f', '1', '-l', '9999', pdf]).decode()
+    return [(float(w), float(h)) for w, h in re.findall(r'^Page\s+\d+ size:\s+([\d.]+) x ([\d.]+)', info, re.M)]
+
+
+WORD = re.compile(r'<word xMin="([\d.-]+)" yMin="([\d.-]+)" xMax="([\d.-]+)" yMax="([\d.-]+)">(.*?)</word>')
+
+
+def words(pdf):
+    out = run(['pdftotext', '-bbox', '-enc', 'UTF-8', pdf, '-']).decode()
+    result = []
+    for page, chunk in enumerate(out.split('<page ')[1:], 1):
+        for x0, y0, x1, y1, text in WORD.findall(chunk):
+            result.append({'p': page, 'x': float(x0), 'y': float(y1), 'w': float(x1)-float(x0), 't': html.unescape(text)})
+    return result
+
+
+def raster(pdf, target):
+    return acc.raster(pdf, target, {'dpi': DPI, 'tile': TILE})
+
+
+def pixel_scores(a_pages, b_pages):
+    # acceptance.compare pads the far edges for physical-size quantization;
+    # it never translates or rescales page content.
+    settings = {'max_size_delta_px': 10**6, 'max_mae': 1, 'max_ink_diff': 1, 'tile': TILE}
+    result = acc.compare({'pages': 0, 'rasters': a_pages, 'words': []},
+                         {'pages': 0, 'rasters': b_pages, 'words': []}, settings, 1)
+    return [round(s['mae'], 5) for s in result['per_page']]
+
+
+def geometry(nw, cw):
+    matcher = difflib.SequenceMatcher(None, [w['t'] for w in nw], [w['t'] for w in cw], autojunk=False)
+    pairs = []
+    for a, b, size in matcher.get_matching_blocks():
+        pairs += [(nw[a+i], cw[b+i]) for i in range(size)]
+    unmatched = len(nw)+len(cw)-2*len(pairs)
+    runs, cur = [], None
+    displaced = 0
+    for n, c in pairs:
+        dx, dy = round(n['x']-c['x'], 1), round(n['y']-c['y'], 1)
+        moved = n['p'] != c['p'] or abs(dx) > SHIFT_PT or abs(dy) > SHIFT_PT
+        displaced += moved
+        if not moved:
+            cur = None; continue
+        key = (n['p']-c['p'], dx, dy)
+        if cur and cur['dpage'] == key[0] and abs(cur['dx']-dx) <= 1 and abs(cur['dy']-dy) <= 1:
+            cur['n'] += 1
+            if len(cur['text']) < 8: cur['text'].append(c['t'])
+            continue
+        cur = {'dpage': key[0], 'dx': dx, 'dy': dy, 'n': 1, 'page': c['p'],
+               'at': [round(c['x']), round(c['y'])], 'text': [c['t']]}
+        runs.append(cur)
+    for r in runs:
+        r['shift'] = 999.0 if r['dpage'] else round(max(abs(r['dx']), abs(r['dy'])), 1)
+        r['text'] = ' '.join(r['text'])
+    runs.sort(key=lambda r: (-(r['n']*min(r['shift'], 200)), r['page'], r['at'][1]))
+    total = max(1, len(pairs)+unmatched)
+    edits = [{'op': tag, 'nome': ' '.join(w['t'] for w in nw[a:b])[:80], 'chrome': ' '.join(w['t'] for w in cw[c:d])[:80]}
+             for tag, a, b, c, d in matcher.get_opcodes() if tag != 'equal']
+    significant = [r for r in runs if r['n'] >= 2 or r['shift'] >= 6]
+    return {'words': [len(nw), len(cw)], 'matched': len(pairs), 'displaced': displaced,
+            'score': round((displaced+unmatched)/total, 4),
+            'max_shift': max((r['shift'] for r in significant), default=0.0),
+            'runs': runs[:6], 'text_edits': edits[:6], 'text_edit_count': len(edits)}
+
+
+def compare_doc(doc, binary, chrome, out):
+    name = doc.stem
+    folder = out/name
+    folder.mkdir(parents=True, exist_ok=True)
+    result = {'id': name}
+    npdf, cpdf = folder/'nome.pdf', folder/'chrome.pdf'
+    try:
+        nome_render(binary, doc, npdf)
+    except Exception as error:
+        result['error'] = 'nome: '+str(error).split('\n', 1)[-1][-600:]
+    try:
+        run(['node', 'kin/scripts/chromediff-chrome.mjs', chrome.endpoint, chrome.origin+'/'+doc.relative_to(CORPUS).as_posix(), cpdf], timeout=120)
+    except Exception as error:
+        result.setdefault('error', '')
+        result['error'] += ' chrome: '+str(error).split('\n', 1)[-1][-600:]
+    if 'error' in result:
+        return result
+    ns, cs = page_sizes(npdf), page_sizes(cpdf)
+    result['pages'] = [len(ns), len(cs)]
+    result['size_mismatch'] = [i+1 for i, (a, b) in enumerate(zip(ns, cs))
+                               if abs(a[0]-b[0]) > 1 or abs(a[1]-b[1]) > 1]
+    result['geometry'] = geometry(words(npdf), words(cpdf))
+    result['mae'] = pixel_scores(raster(npdf, folder/'nome'), raster(cpdf, folder/'chrome'))
+    result['max_mae'] = max(result['mae'], default=0)
+    return result
+
+
+def tier(r):
+    if 'error' in r: return 0
+    if r['pages'][0] != r['pages'][1] or r['size_mismatch']: return 1
+    g = r['geometry']
+    if g['score'] >= GEOMETRY_TIER[0] or g['max_shift'] >= GEOMETRY_TIER[1]: return 2
+    return 3
+
+
+def rank_key(r):
+    t = tier(r)
+    if t == 0: return (0, 0, r['id'])
+    if t == 1: return (1, -abs(r['pages'][0]-r['pages'][1]), r['id'])
+    if t == 2: return (2, -(r['geometry']['score']+min(r['geometry']['max_shift'], 200)/200), r['id'])
+    return (3, -r['max_mae'], r['id'])
+
+
+TIER_NAMES = ['render error', 'page count/size', 'geometry', 'pixels']
+
+
+def describe(r):
+    if 'error' in r: return r['error'][:160]
+    bits = []
+    for run_ in r['geometry']['runs'][:2]:
+        where = 'p%d@%d,%d' % (run_['page'], run_['at'][0], run_['at'][1])
+        delta = ('page%+d' % run_['dpage']) if run_['dpage'] else 'dx%+g dy%+g' % (run_['dx'], run_['dy'])
+        bits.append('%s %s x%d "%s"' % (where, delta, run_['n'], run_['text'][:40]))
+    return '; '.join(bits)
+
+
+def report(results, meta, out):
+    results.sort(key=rank_key)
+    lines = ['# chromediff report', '',
+             'nome `%s` (%s) vs %s; Poppler %s at %d dpi. Tiers: %s.' % (
+                 meta['driver'], meta['host'], meta['chrome'], meta['poppler'], DPI, ', '.join(TIER_NAMES)), '',
+             '| # | document | tier | pages n/c | displaced | max shift pt | max MAE | top displaced runs |',
+             '| - | - | - | - | - | - | - | - |']
+    for i, r in enumerate(results, 1):
+        if 'error' in r:
+            lines.append('| %d | %s | %s | - | - | - | - | %s |' % (i, r['id'], TIER_NAMES[0], describe(r)))
+            continue
+        g = r['geometry']
+        lines.append('| %d | %s | %s | %d/%d | %.1f%% | %s | %.4f | %s |' % (
+            i, r['id'], TIER_NAMES[tier(r)], r['pages'][0], r['pages'][1], 100*g['score'],
+            g['max_shift'], r['max_mae'], describe(r).replace('|', '\\|')))
+    (out/'report.md').write_text('\n'.join(lines)+'\n')
+    (out/'report.json').write_text(json.dumps({'meta': meta, 'results': results}, indent=1)+'\n')
+    return lines
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--only', action='append', default=[], help='substring of document names (repeatable)')
+    parser.add_argument('--driver', help='prebuilt driver-go or driver-rust binary')
+    parser.add_argument('--host', default='go', choices=['go', 'rust'])
+    parser.add_argument('--out', default=str(REPO/'.cache/chromediff'))
+    parser.add_argument('--jobs', type=int, default=4)
+    parser.add_argument('--dir', default='.', help='subdirectory of test/chromediff, e.g. repro')
+    args = parser.parse_args()
+    os.chdir(REPO)
+    acc.disk_check()
+    for tool in ('pdftoppm', 'pdftotext', 'pdfinfo', 'node'):
+        if not shutil.which(tool): raise RuntimeError(tool+' missing')
+    pin = re.search(r'"%s" "([^"]+)"' % platform.system(), (REPO/'test/reftests/rasterizer.edn').read_text())
+    poppler = re.search(r'([\d.]+)', subprocess.run(['pdftoppm', '-v'], capture_output=True, text=True).stderr)[1]
+    if pin and pin[1] != poppler:
+        print('WARN Poppler %s differs from pin %s' % (poppler, pin[1]), flush=True)
+    docs = sorted(p for p in (CORPUS/args.dir).glob('*.html') if not args.only or any(o in p.stem for o in args.only))
+    if not docs: raise RuntimeError('no documents selected')
+    lint(sorted((CORPUS/args.dir).glob('*.html')))
+    binary = Path(args.driver).resolve() if args.driver else build_driver(args.host)
+    out = Path(args.out).resolve()
+    if out.exists(): shutil.rmtree(out)
+    out.mkdir(parents=True)
+    server = Server()
+    work = tempfile.TemporaryDirectory(prefix='nome-chromediff-')
+    chrome = None
+    try:
+        chrome = acc.Chrome(Path(work.name), server.origin)
+        pinned = json.loads((REPO/'test/acceptance/manifest.json').read_text())['chrome']
+        if chrome.version != pinned:
+            print('WARN %s differs from the acceptance pin %s' % (chrome.version, pinned), flush=True)
+        meta = {'driver': str(binary), 'host': args.host, 'chrome': chrome.version, 'poppler': poppler,
+                'documents': len(docs)}
+        print('chromediff: %d documents, %s, %s' % (len(docs), args.host, chrome.version), flush=True)
+        results = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            for r in pool.map(lambda d: compare_doc(d, binary, chrome, out), docs):
+                results.append(r)
+                status = r.get('error', '')[:60] if 'error' in r else '%d/%d pages  geo %.3f  shift %s  mae %.4f' % (
+                    r['pages'][0], r['pages'][1], r['geometry']['score'], r['geometry']['max_shift'], r['max_mae'])
+                print('  %-36s %s' % (r['id'], status), flush=True)
+        lines = report(results, meta, out)
+        print('\n'.join(lines[4:]))
+        counts = {name: sum(1 for r in results if tier(r) == i) for i, name in enumerate(TIER_NAMES)}
+        print('summary: %s; report %s' % (', '.join('%s %d' % kv for kv in counts.items()), out/'report.md'))
+    finally:
+        if chrome: chrome.close()
+        server.close()
+        work.cleanup()
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except Exception as error:
+        print('chromediff harness error: '+str(error), file=sys.stderr)
+        sys.exit(2)

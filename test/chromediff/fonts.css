@@ -1,0 +1,16 @@
+/* Bundled faces only, so both engines shape the same glyphs. Every weight and
+   style maps to one real file: neither engine synthesizes bold or oblique. */
+@font-face{font-family:Sans;src:url(fonts/LiberationSansBold.ttf);font-weight:400;font-style:normal}
+@font-face{font-family:Sans;src:url(fonts/LiberationSansBold.ttf);font-weight:700;font-style:normal}
+@font-face{font-family:Sans;src:url(fonts/LiberationSansBold.ttf);font-weight:400;font-style:italic}
+@font-face{font-family:Sans;src:url(fonts/LiberationSansBold.ttf);font-weight:700;font-style:italic}
+@font-face{font-family:Serif;src:url(fonts/InvoiceSerif.ttf);font-weight:400;font-style:normal}
+@font-face{font-family:Serif;src:url(fonts/InvoiceSerif.ttf);font-weight:700;font-style:normal}
+@font-face{font-family:Serif;src:url(fonts/InvoiceSerif.ttf);font-weight:400;font-style:italic}
+@font-face{font-family:Serif;src:url(fonts/InvoiceSerif.ttf);font-weight:700;font-style:italic}
+@font-face{font-family:Mono;src:url(fonts/LiberationSansBold.ttf);font-weight:400;font-style:normal}
+@font-face{font-family:Mono;src:url(fonts/LiberationSansBold.ttf);font-weight:700;font-style:normal}
+/* The preflight most frameworks ship: controls inherit the document font. */
+html{font-family:Sans}
+button,input,select,textarea{font-family:inherit;font-size:100%}
+code,kbd,pre,samp{font-family:Mono}

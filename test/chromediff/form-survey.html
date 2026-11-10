@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Survey</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:letter;margin:0.7in}
+body{margin:0;font-size:10pt;line-height:1.45}
+h1{font-size:16pt;margin:0}
+.q{margin:14px 0;break-inside:avoid}
+.q p{font-weight:700;margin:0 0 6px}
+.scale{width:100%;border-collapse:collapse;text-align:center}
+.scale th{font-weight:400;font-size:8pt;color:#555;padding:2px}
+.scale td{border-top:1px solid #ddd;padding:4px}
+.scale td:first-child{text-align:left}
+.opts label{display:inline-block;margin-right:16px}
+textarea{width:100%;height:70px;border:1px solid #999;box-sizing:border-box}
+input[type=text]{border:0;border-bottom:1px solid #000;width:200px}
+</style></head><body>
+<h1>Patient experience survey</h1>
+<p>Thank you for visiting Meadowbrook Health Centre. Your answers are anonymous.</p>
+<div class="q"><p>1. How would you rate the following?</p>
+<table class="scale"><tr><th></th><th>Very poor</th><th>Poor</th><th>Fair</th><th>Good</th><th>Excellent</th></tr>
+<tr><td>Ease of booking</td><td><input type="radio" name="a"></td><td><input type="radio" name="a"></td><td><input type="radio" name="a"></td><td><input type="radio" name="a" checked></td><td><input type="radio" name="a"></td></tr>
+<tr><td>Waiting time</td><td><input type="radio" name="b"></td><td><input type="radio" name="b"></td><td><input type="radio" name="b" checked></td><td><input type="radio" name="b"></td><td><input type="radio" name="b"></td></tr>
+<tr><td>Courtesy of reception staff</td><td><input type="radio" name="c"></td><td><input type="radio" name="c"></td><td><input type="radio" name="c"></td><td><input type="radio" name="c"></td><td><input type="radio" name="c" checked></td></tr>
+<tr><td>Explanation of treatment</td><td><input type="radio" name="d"></td><td><input type="radio" name="d"></td><td><input type="radio" name="d"></td><td><input type="radio" name="d" checked></td><td><input type="radio" name="d"></td></tr></table></div>
+<div class="q"><p>2. Which services did you use today?</p><div class="opts"><label><input type="checkbox" checked> GP appointment</label><label><input type="checkbox"> Nurse clinic</label><label><input type="checkbox" checked> Pharmacy</label><label><input type="checkbox"> Blood test</label></div></div>
+<div class="q"><p>3. How did you hear about online booking?</p><select><option>Practice website</option><option>Text message</option><option>Poster in waiting room</option></select></div>
+<div class="q"><p>4. Is there anything we could do better?</p><textarea>Parking is difficult in the mornings.</textarea></div>
+<div class="q"><p>5. Postcode (optional)</p><input type="text" value="LS6 2AB"></div>
+</body></html>

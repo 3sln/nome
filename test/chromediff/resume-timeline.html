@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Resume timeline</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:14mm}
+body{margin:0;font-size:9.5pt;line-height:1.45;color:#222}
+.top{display:flex;align-items:center;gap:16px;padding-bottom:12px;border-bottom:4px solid #f59e0b}
+.top img{width:70px;height:70px;border-radius:8px}
+.top h1{margin:0;font-size:20pt}
+.top .role{color:#b45309;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.chip{border:1px solid #f59e0b;border-radius:999px;padding:2px 10px;font-size:8.5pt;background:#fffbeb}
+.timeline{position:relative;margin:16px 0 0 10px;padding-left:22px;border-left:2px solid #fcd34d}
+.item{position:relative;margin-bottom:14px}
+.item::before{content:"";position:absolute;left:-29px;top:3px;width:10px;height:10px;border-radius:50%;background:#f59e0b;border:2px solid #fff}
+.item h3{margin:0;font-size:10.5pt}
+.item .meta{color:#666;font-size:8.5pt}
+.item p{margin:4px 0 0}
+h2{font-size:12pt;margin:18px 0 0}
+</style></head><body>
+<div class="top"><img src="assets/photo.jpg" alt=""><div><h1>Lucía Fernández</h1><div class="role">Product Designer</div><div>Barcelona · lucia.f@mail.example · +34 600 000 000</div></div></div>
+<div class="chips"><span class="chip">User research</span><span class="chip">Interaction design</span><span class="chip">Design systems</span><span class="chip">Prototyping</span><span class="chip">Accessibility</span><span class="chip">Workshop facilitation</span><span class="chip">Figma</span><span class="chip">HTML &amp; CSS</span></div>
+<h2>Experience</h2>
+<div class="timeline">
+<div class="item"><h3>Lead Product Designer · Trenalia</h3><div class="meta">Mar 2023 – present · Barcelona</div><p>Leads design for the ticketing app (2.4M monthly users). Redesigned checkout, raising conversion by 11%. Built a design system adopted by four product squads.</p></div>
+<div class="item"><h3>Senior Product Designer · Cuadra</h3><div class="meta">Jan 2020 – Feb 2023 · Madrid</div><p>Designed a scheduling tool for clinics; ran 60+ interviews with receptionists and doctors; shipped an accessible calendar component meeting WCAG 2.1 AA.</p></div>
+<div class="item"><h3>UX Designer · Estudio Norte</h3><div class="meta">Sep 2017 – Dec 2019 · Bilbao</div><p>Agency work for retail and banking clients, from discovery workshops to high-fidelity prototypes.</p></div>
+</div>
+<h2>Education</h2>
+<div class="timeline"><div class="item"><h3>Master in Interaction Design · Elisava</h3><div class="meta">2016 – 2017</div></div><div class="item"><h3>BA Fine Arts · Universidad del País Vasco</h3><div class="meta">2012 – 2016</div></div></div>
+</body></html>

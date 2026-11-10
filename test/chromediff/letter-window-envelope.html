@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>DIN 5008 letter</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:0}
+body{margin:0;font-size:10.5pt;line-height:1.4}
+.page{position:relative;width:210mm;height:297mm}
+.fold1,.fold2,.punch{position:absolute;left:4mm;width:5mm;border-top:0.3pt solid #999}
+.fold1{top:105mm}.fold2{top:210mm}.punch{top:148.5mm;width:7mm}
+.sender{position:absolute;left:25mm;top:45mm;width:85mm;font-size:7pt;border-bottom:0.5pt solid #000;padding-bottom:1mm}
+.recipient{position:absolute;left:25mm;top:50.7mm;width:85mm;height:27.3mm}
+.infoblock{position:absolute;left:125mm;top:50mm;width:75mm;font-size:9pt}
+.infoblock div{display:flex}
+.infoblock span{width:30mm;color:#555}
+.body{position:absolute;left:25mm;right:20mm;top:98.46mm}
+.subject{font-weight:700;margin-bottom:8mm}
+.footer{position:absolute;left:25mm;right:20mm;bottom:10mm;display:flex;justify-content:space-between;font-size:7pt;color:#555;border-top:0.5pt solid #ccc;padding-top:2mm}
+.logo{position:absolute;right:20mm;top:15mm;width:36mm}
+</style></head><body>
+<div class="page">
+<img class="logo" src="assets/logo.png" alt="">
+<div class="fold1"></div><div class="punch"></div><div class="fold2"></div>
+<div class="sender">Meyer Software AG · Bahnhofstraße 12 · 80335 München</div>
+<div class="recipient">Herrn<br>Dr. Klaus Bergmann<br>Lindenallee 45<br>50968 Köln</div>
+<div class="infoblock"><div><span>Ihr Zeichen</span>KB/2026-11</div><div><span>Unser Zeichen</span>MS-VT-0442</div><div><span>Telefon</span>089 555 1200</div><div><span>Datum</span>9. November 2026</div></div>
+<div class="body">
+<div class="subject">Ihr Wartungsvertrag Nr. 0442 – Verlängerung</div>
+<p>Sehr geehrter Herr Dr. Bergmann,</p>
+<p>vielen Dank für Ihr Schreiben vom 2. November. Gern bestätigen wir die Verlängerung Ihres Wartungsvertrags um weitere zwölf Monate zu unveränderten Konditionen. Die neue Laufzeit beginnt am 1. Januar 2027.</p>
+<p>Wie besprochen erhalten Sie zusätzlich ohne Aufpreis Zugang zu unserem erweiterten Support-Portal. Die Zugangsdaten senden wir Ihnen in einem separaten Schreiben zu.</p>
+<p>Für Rückfragen stehen wir Ihnen jederzeit gern zur Verfügung.</p>
+<p>Mit freundlichen Grüßen</p>
+<p style="margin-top:14mm">Sabine Hofmann<br>Vertrieb</p>
+</div>
+<div class="footer"><div>Meyer Software AG<br>Bahnhofstraße 12<br>80335 München</div><div>Vorstand: A. Meyer<br>Amtsgericht München<br>HRB 123456</div><div>Stadtsparkasse München<br>IBAN DE12 7015 0000 0012 3456 78<br>BIC SSKMDEMMXXX</div></div>
+</div>
+</body></html>

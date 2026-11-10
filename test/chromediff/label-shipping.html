@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Shipping label</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:4in 6in;margin:0.12in}
+*{box-sizing:border-box}
+body{margin:0;font-size:8pt;line-height:1.25}
+.label{border:2px solid #000;height:5.76in;display:flex;flex-direction:column}
+.row{border-bottom:2px solid #000;padding:4px 6px}
+.from{font-size:7pt}
+.svc{display:flex;align-items:center;justify-content:space-between}
+.svc .big{font-size:40pt;font-weight:700;line-height:1;border:3px solid #000;padding:0 8px}
+.svc .name{font-size:14pt;font-weight:700;text-align:right}
+.to{flex:1;font-size:11pt;line-height:1.35;padding:8px 10px}
+.to small{display:block;font-size:7pt}
+.bc{height:70px;margin:6px 10px 2px;background:repeating-linear-gradient(90deg,#000 0 2px,#fff 2px 3px,#000 3px 4px,#fff 4px 7px,#000 7px 10px,#fff 10px 11px)}
+.trk{text-align:center;font-size:10pt;letter-spacing:.1em;padding-bottom:6px}
+.meta{display:grid;grid-template-columns:repeat(3,1fr);font-size:7pt}
+.meta div{border-right:1px solid #000;padding:3px 5px}.meta div:last-child{border:0}
+</style></head><body>
+<div class="label">
+ <div class="row from">FROM: Kettle &amp; Crumb Bakery Supplies<br>950 Commerce Dr, Unit 12<br>Dayton OH 45402</div>
+ <div class="row svc"><div class="big">P</div><div class="name">PRIORITY<br>2-DAY</div></div>
+ <div class="row to"><small>SHIP TO:</small>AMELIA RODRIGUEZ<br>4417 W SUNSET BLVD APT 3<br>LOS ANGELES CA 90027-6012</div>
+ <div class="row"><div class="bc"></div><div class="trk">9405 5112 0620 4417 3301 88</div></div>
+ <div class="meta"><div>WT 3 LB 4 OZ</div><div>REF ORD-77120</div><div>11/09/2026</div></div>
+</div>
+</body></html>

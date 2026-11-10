@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Electricity bill</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:12mm}
+body{margin:0;font-size:9pt;line-height:1.35;color:#1a1a1a}
+.band{background:#0f766e;color:#fff;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;border-radius:4px}
+.band h1{margin:0;font-size:15pt}
+.cols{display:flex;gap:14px;margin-top:14px}
+.left{flex:2}.right{flex:1}
+.panel{border:1px solid #99c8c2;border-radius:4px;padding:10px;margin-bottom:12px}
+.panel h3{margin:0 0 6px;font-size:10pt;color:#0f766e}
+.due{font-size:20pt;font-weight:700;color:#0f766e}
+.kv{display:flex;justify-content:space-between;border-bottom:1px dotted #bbb;padding:2px 0}
+.chart{display:flex;align-items:flex-end;gap:4px;height:90px;border-bottom:1px solid #333;padding:0 4px}
+.chart div{flex:1;background:#5eead4}
+.chart div.now{background:#0f766e}
+.months{display:flex;gap:4px;padding:2px 4px 0;font-size:6.5pt;color:#555}
+.months span{flex:1;text-align:center}
+.stub{margin-top:18px;border-top:1px dashed #333;padding-top:10px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.stub div{border:1px solid #333;padding:6px;min-height:42px}
+.stub small{display:block;color:#555}
+</style></head><body>
+<div class="band"><h1>Greenfield Energy</h1><div>Account 7730 1148 22 · Bill date 1 Nov 2026</div></div>
+<div class="cols">
+ <div class="left">
+  <div class="panel"><h3>Your charges this period (2 Oct – 31 Oct)</h3>
+   <div class="kv"><span>Standing charge 30 days × 53.35p</span><span>£16.01</span></div>
+   <div class="kv"><span>Day units 214 kWh × 24.50p</span><span>£52.43</span></div>
+   <div class="kv"><span>Night units 96 kWh × 13.10p</span><span>£12.58</span></div>
+   <div class="kv"><span>VAT at 5%</span><span>£4.05</span></div>
+   <div class="kv" style="font-weight:700"><span>Total charges</span><span>£85.07</span></div>
+  </div>
+  <div class="panel"><h3>Your usage over the past 12 months (kWh)</h3>
+   <div class="chart"><div style="height:62%"></div><div style="height:70%"></div><div style="height:58%"></div><div style="height:44%"></div><div style="height:38%"></div><div style="height:30%"></div><div style="height:28%"></div><div style="height:31%"></div><div style="height:36%"></div><div style="height:47%"></div><div style="height:55%"></div><div class="now" style="height:60%"></div></div>
+   <div class="months"><span>Nov</span><span>Dec</span><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span></div>
+  </div>
+ </div>
+ <div class="right">
+  <div class="panel"><h3>Amount due</h3><div class="due">£85.07</div>Collected by Direct Debit on or after 15 Nov 2026.</div>
+  <div class="panel"><h3>Meter readings</h3><div class="kv"><span>Day, actual</span><span>41 872</span></div><div class="kv"><span>Night, actual</span><span>18 006</span></div><div class="kv"><span>Meter</span><span>S1A 04419</span></div></div>
+  <div class="panel"><h3>Need help?</h3>0800 555 0123<br>help@greenfield.example<br>Mon–Fri 8am–8pm</div>
+ </div>
+</div>
+<div class="stub"><div><small>Account number</small>7730 1148 22</div><div><small>Amount</small>£85.07</div><div><small>Payment reference</small>GE77301148</div></div>
+</body></html>

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Dashboard print</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4 landscape;margin:10mm}
+*{box-sizing:border-box}
+body{margin:0;font-size:9pt;color:#111827}
+.nav{display:flex;align-items:center;gap:16px;background:#111827;color:#e5e7eb;padding:8px 14px;border-radius:6px}
+.nav .brand{font-weight:700;font-size:12pt;color:#fff;margin-right:auto;display:flex;align-items:center;gap:6px}
+.nav .brand img{width:20px;height:20px}
+.nav a{color:#9ca3af;text-decoration:none}
+.nav a.active{color:#fff;border-bottom:2px solid #60a5fa;padding-bottom:2px}
+.nav .avatar{width:24px;height:24px;border-radius:50%;background:#60a5fa;color:#111827;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:8pt}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+.stat{border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px}
+.stat .l{color:#6b7280;font-size:8pt}
+.stat .v{font-size:18pt;font-weight:700;margin:2px 0}
+.stat .d{font-size:8pt;font-weight:700}
+.up{color:#059669}.down{color:#dc2626}
+.row{display:flex;gap:10px}
+.card{border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;flex:1;min-width:0}
+.card.w2{flex:2}
+.card h3{margin:0 0 6px;font-size:10pt}
+.card img{width:100%;height:auto}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #f3f4f6}
+.pill{display:inline-block;border-radius:999px;padding:0 6px;font-size:7.5pt;background:#eef2ff;color:#4338ca}
+</style></head><body>
+<div class="nav"><div class="brand"><img src="assets/mark.svg" alt="">Metricly</div><a class="active" href="#">Overview</a><a href="#">Revenue</a><a href="#">Customers</a><a href="#">Reports</a><div class="avatar">JD</div></div>
+<div class="stats">
+<div class="stat"><div class="l">Monthly recurring revenue</div><div class="v">$284,120</div><div class="d up">+4.2% vs last month</div></div>
+<div class="stat"><div class="l">Active subscriptions</div><div class="v">3,912</div><div class="d up">+118</div></div>
+<div class="stat"><div class="l">Churn rate</div><div class="v">1.9%</div><div class="d down">+0.3 pts</div></div>
+<div class="stat"><div class="l">Average revenue per account</div><div class="v">$72.63</div><div class="d up">+$1.10</div></div>
+</div>
+<div class="row">
+<div class="card w2"><h3>Revenue, last 6 months</h3><img src="assets/chart.svg" alt=""></div>
+<div class="card"><h3>Top plans</h3><ul class="list"><li><span>Growth <span class="pill">annual</span></span><b>$121,400</b></li><li><span>Growth <span class="pill">monthly</span></span><b>$68,250</b></li><li><span>Scale</span><b>$54,900</b></li><li><span>Starter</span><b>$39,570</b></li></ul></div>
+</div>
+</body></html>

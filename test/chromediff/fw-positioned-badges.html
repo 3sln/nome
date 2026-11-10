@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Floor plan legend</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:letter;margin:0.6in}
+*{box-sizing:border-box}
+body{margin:0;font-size:9pt}
+.card{position:relative;border:1px solid #d1d5db;border-radius:8px;padding:14px;margin-bottom:14px;width:60%}
+.card .ribbon{position:absolute;top:10px;right:-6px;background:#dc2626;color:#fff;padding:2px 10px;font-size:8pt;font-weight:700}
+.card .count{position:absolute;top:-8px;left:-8px;width:22px;height:22px;border-radius:50%;background:#2563eb;color:#fff;text-align:center;line-height:22px;font-size:8pt;font-weight:700}
+.plan{position:relative;height:260px;border:2px solid #111;margin-top:10px;background:#fafafa}
+.room{position:absolute;border:1px solid #111;display:flex;align-items:center;justify-content:center;text-align:center}
+.pin{position:absolute;width:14px;height:14px;border-radius:50% 50% 50% 0;background:#16a34a;transform:rotate(-45deg)}
+.legend{position:absolute;right:8px;bottom:8px;background:#fff;border:1px solid #999;padding:4px 8px;font-size:7.5pt}
+.sticky-note{position:relative;left:62%;top:-120px;width:35%;background:#fef08a;padding:8px;transform:rotate(2deg);box-shadow:2px 2px 4px rgba(0,0,0,.2)}
+</style></head><body>
+<div class="card"><span class="count">3</span><span class="ribbon">URGENT</span><b>Maintenance requests</b><br>Three open requests for the second floor. Plumber booked for Thursday morning.</div>
+<div class="card"><span class="count">1</span><b>Deliveries</b><br>Pallet of printer paper arriving Friday; please clear the loading bay.</div>
+<div class="sticky-note">Remember: fire drill on Tuesday at 11:00. Assemble in the north car park.</div>
+<div class="plan">
+<div class="room" style="left:0;top:0;width:40%;height:50%">Open office<br>24 desks</div>
+<div class="room" style="left:40%;top:0;width:25%;height:50%">Meeting room A</div>
+<div class="room" style="left:65%;top:0;right:0;height:50%">Kitchen</div>
+<div class="room" style="left:0;top:50%;width:30%;bottom:0">Reception</div>
+<div class="room" style="left:30%;top:50%;width:35%;bottom:0">Print &amp; post</div>
+<div class="pin" style="left:15%;top:20%"></div><div class="pin" style="left:52%;top:30%"></div><div class="pin" style="left:44%;top:75%"></div>
+<div class="legend">Green pin = open request</div>
+</div>
+</body></html>

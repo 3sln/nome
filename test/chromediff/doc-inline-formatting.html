@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Inline formatting</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:20mm}
+body{margin:0;font-family:Serif;font-size:11pt;line-height:1.6}
+.badge{display:inline-block;padding:0 6px;border-radius:3px;background:#e0e7ff;color:#3730a3;font-family:Sans;font-size:8pt;line-height:16px;vertical-align:middle}
+.sc{font-variant:small-caps;letter-spacing:.05em}
+.track{letter-spacing:.2em;text-transform:uppercase;font-family:Sans;font-size:8pt}
+mark{background:#fef08a;padding:0 2px}
+abbr{text-decoration:underline dotted}
+.hl{background:linear-gradient(transparent 60%,#bbf7d0 60%)}
+.ib{display:inline-block;width:80px;border:1px solid #999;text-align:center;font-family:Sans;font-size:9pt}
+.lh{line-height:2.2}
+.icon{display:inline-block;width:12px;height:12px;border-radius:2px;background:#3b82f6;vertical-align:-1px}
+small{font-size:80%}
+</style></head><body>
+<h2>Release notes <span class="badge">v4.2.0</span></h2>
+<p>This release adds <strong>offline maps</strong>, <em>faster sync</em>, and a <span class="sc">Dark Mode</span> setting. Water is H<sub>2</sub>O; Einstein wrote E = mc<sup>2</sup>; the 1<sup>st</sup> and 2<sup>nd</sup> editions differ. See <abbr title="Frequently Asked Questions">FAQ</abbr> for details.</p>
+<p class="track">Section heading in tracked capitals</p>
+<p>Inline boxes such as <span class="ib">Draft</span> and <span class="ib">Approved<br>by legal</span> sit on the baseline of their last line box, while <mark>highlighted text</mark> and <span class="hl">underline-style highlights</span> stay inline. A small icon <span class="icon"></span> aligns slightly below the baseline.</p>
+<p class="lh">This paragraph has a tall line-height so that inline backgrounds like <mark>this mark</mark> and <span class="badge">badges</span> show how half-leading is distributed above and below the glyphs on each line of text.</p>
+<p><small>Small print: features may vary by region. <a href="#">Learn more</a>.</small></p>
+<p>Non-breaking: Mr.&nbsp;Smith paid £1&nbsp;200&nbsp;000 on 9&nbsp;November. Soft hyphens: inter&shy;nationalisation, super&shy;cali&shy;fragilistic&shy;expialidocious appears here in a long sentence so that it may need to break across lines at a soft hyphen opportunity.</p>
+</body></html>

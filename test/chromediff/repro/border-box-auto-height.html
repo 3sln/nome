@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>border-box auto height</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:400px 300px;margin:10px}
+body{margin:0;font-size:12px;line-height:16px}
+div,td{box-sizing:border-box}
+.a{background:#cde;padding:12px 8px}
+table{border-collapse:collapse;margin-top:10px}
+td{padding:12px 8px;border:1px solid #000}
+</style></head><body>
+<div class="a">Block with 12px vertical padding: 40px tall.</div>
+<table><tr><td>Cell with 12px vertical padding: 41px row.</td></tr></table>
+<div class="a" style="box-sizing:content-box">content-box control</div>
+</body></html>

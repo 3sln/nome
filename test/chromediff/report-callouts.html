@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Incident report</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:letter;margin:0.8in}
+body{margin:0;font-size:10pt;line-height:1.5;color:#1f2937}
+h1{font-size:18pt;margin:0}
+.status{display:inline-block;margin:6px 0 16px;padding:2px 8px;border-radius:4px;background:#dcfce7;color:#166534;font-weight:700;font-size:8.5pt}
+.callout{border:1px solid;border-left-width:5px;border-radius:4px;padding:8px 12px;margin:10px 0}
+.callout .t{font-weight:700;margin-bottom:2px}
+.info{border-color:#3b82f6;background:#eff6ff}
+.warn{border-color:#f59e0b;background:#fffbeb}
+.danger{border-color:#ef4444;background:#fef2f2}
+dl.timeline{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:8px 0}
+dl.timeline dt{font-variant-numeric:tabular-nums;color:#6b7280}
+dl.timeline dd{margin:0}
+h2{font-size:12pt;margin:18px 0 6px}
+</style></head><body>
+<h1>Post-incident review: checkout latency, 4 November 2026</h1>
+<span class="status">RESOLVED</span>
+<div class="callout info"><div class="t">Summary</div>Between 14:02 and 14:49 UTC, 23% of checkout requests exceeded 5 seconds. No orders were lost. Root cause was connection pool exhaustion following a configuration change.</div>
+<h2>Timeline (UTC)</h2>
+<dl class="timeline"><dt>13:55</dt><dd>Config change deployed reducing pool size from 200 to 50 per instance.</dd><dt>14:02</dt><dd>Latency alerts fire for checkout-api p95.</dd><dt>14:11</dt><dd>Incident declared; on-call begins investigation.</dd><dt>14:38</dt><dd>Config change identified and rolled back.</dd><dt>14:49</dt><dd>Latency returns to baseline; monitoring continues.</dd></dl>
+<div class="callout warn"><div class="t">Contributing factor</div>The change was reviewed, but the review template does not ask whether limits affect peak traffic. Peak traffic was 2.4× the staging load test.</div>
+<div class="callout danger"><div class="t">Customer impact</div>Approximately 4,100 customers experienced slow checkouts; 312 abandoned carts were attributed to the incident.</div>
+<h2>Actions</h2>
+<ol><li>Add capacity impact question to the config review template (owner: Platform, due 15 Nov).</li><li>Alert on pool wait time, not only on latency (owner: SRE, due 22 Nov).</li><li>Run load tests at 3× peak before limit changes (owner: QA, due 30 Nov).</li></ol>
+</body></html>

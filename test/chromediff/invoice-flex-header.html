@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Invoice INV-2026-0187</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:18mm 16mm 20mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font-size:9pt;color:#666}}
+*{box-sizing:border-box}
+body{margin:0;font-size:10pt;line-height:1.45;color:#222}
+.header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1d4ed8;padding-bottom:12px;margin-bottom:20px}
+.brand{display:flex;align-items:center;gap:10px}
+.brand img{width:40px;height:40px}
+.brand h1{font-size:18pt;margin:0;color:#1d4ed8}
+.meta{text-align:right}
+.meta div{margin:2px 0}
+.parties{display:flex;gap:24px;margin-bottom:24px}
+.parties>div{flex:1}
+.label{font-size:8pt;text-transform:uppercase;letter-spacing:.06em;color:#777;margin-bottom:4px}
+table{width:100%;border-collapse:collapse}
+th{background:#f1f5f9;text-align:left;font-weight:700;padding:8px;border-bottom:1px solid #cbd5e1}
+td{padding:8px;border-bottom:1px solid #e2e8f0;vertical-align:top}
+.r{text-align:right}
+.totals{width:45%;margin-left:auto;margin-top:16px}
+.totals td{border:0;padding:4px 8px}
+.totals .grand td{border-top:2px solid #222;font-weight:700;font-size:12pt}
+.notes{margin-top:32px;font-size:9pt;color:#555}
+</style></head><body>
+<div class="header">
+ <div class="brand"><img src="assets/mark.svg" alt=""><div><h1>Northwind Labs</h1><div>412 Elm Street, Suite 9<br>Portland, OR 97204</div></div></div>
+ <div class="meta"><div><strong>INVOICE</strong></div><div>No. INV-2026-0187</div><div>Date: 3 November 2026</div><div>Due: 3 December 2026</div></div>
+</div>
+<div class="parties">
+ <div><div class="label">Bill to</div>Harbor &amp; Pine Ltd.<br>Attn: Accounts Payable<br>77 Water Street<br>Seattle, WA 98101</div>
+ <div><div class="label">Ship to</div>Harbor &amp; Pine Warehouse<br>1200 Industrial Way<br>Tacoma, WA 98421</div>
+ <div><div class="label">Terms</div>Net 30<br>PO 55-1931<br>Account 004417</div>
+</div>
+<table>
+ <thead><tr><th style="width:50%">Description</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead>
+ <tbody>
+  <tr><td>Annual platform subscription<br><small>1 Nov 2026 – 31 Oct 2027</small></td><td class="r">1</td><td class="r">$12,000.00</td><td class="r">$12,000.00</td></tr>
+  <tr><td>Additional seats</td><td class="r">25</td><td class="r">$48.00</td><td class="r">$1,200.00</td></tr>
+  <tr><td>Onboarding workshop (remote, two sessions)</td><td class="r">2</td><td class="r">$750.00</td><td class="r">$1,500.00</td></tr>
+  <tr><td>Priority support add-on</td><td class="r">1</td><td class="r">$2,400.00</td><td class="r">$2,400.00</td></tr>
+ </tbody>
+</table>
+<table class="totals">
+ <tr><td>Subtotal</td><td class="r">$17,100.00</td></tr>
+ <tr><td>Discount (5%)</td><td class="r">−$855.00</td></tr>
+ <tr><td>Tax (8.25%)</td><td class="r">$1,340.21</td></tr>
+ <tr class="grand"><td>Total due</td><td class="r">$17,585.21</td></tr>
+</table>
+<div class="notes"><p>Please remit payment to Northwind Labs, account 2201-4471-09, routing 123000848. Include the invoice number with your payment.</p><p>Questions? Contact billing@northwind.example or call (503) 555-0142.</p></div>
+</body></html>

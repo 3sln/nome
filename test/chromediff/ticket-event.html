@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Concert ticket</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:210mm 80mm;margin:0}
+*{box-sizing:border-box}
+body{margin:0;font-size:9pt}
+.ticket{display:flex;height:80mm;width:210mm}
+.main{flex:1;padding:8mm 10mm;background:#18181b;color:#fafafa;position:relative}
+.main h1{font-size:22pt;margin:0;letter-spacing:.02em}
+.main .sub{color:#a1a1aa;margin:2px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(4,auto);gap:4mm 8mm;justify-content:start}
+.grid span{display:block;font-size:7pt;color:#a1a1aa;text-transform:uppercase;letter-spacing:.1em}
+.grid b{font-size:12pt}
+.stub{width:55mm;border-left:2px dashed #52525b;background:#fafafa;padding:8mm 6mm;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center}
+.qr{width:30mm;height:30mm;background:conic-gradient(#000 25%,#fff 0 50%,#000 0 75%,#fff 0) 0 0/6mm 6mm;border:2mm solid #fff;outline:1px solid #000}
+.code{font-family:Mono;letter-spacing:.15em;font-size:8pt}
+.badge{position:absolute;right:10mm;top:8mm;border:1px solid #f472b6;color:#f472b6;padding:2px 8px;border-radius:999px;font-size:7.5pt}
+</style></head><body>
+<div class="ticket">
+ <div class="main"><span class="badge">GENERAL ADMISSION</span><h1>The Midnight Orchards</h1><div class="sub">Autumn Tour 2026 · with special guest Lake Arden</div>
+  <div class="grid"><div><span>Date</span><b>Sat 21 Nov</b></div><div><span>Doors</span><b>19:00</b></div><div><span>Venue</span><b>Roundhouse</b></div><div><span>Price</span><b>£38.50</b></div><div><span>Section</span><b>Floor</b></div><div><span>Row</span><b>—</b></div><div><span>Seat</span><b>—</b></div><div><span>Order</span><b>RH-55102</b></div></div>
+ </div>
+ <div class="stub"><div><b>ADMIT ONE</b><br>Sat 21 Nov 2026</div><div class="qr"></div><div class="code">4410 8823 1907</div></div>
+</div>
+</body></html>

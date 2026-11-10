@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Checklist</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:letter;margin:0.8in}
+body{margin:0;font-size:10pt;line-height:1.5}
+ol{list-style:decimal}
+ol ol{list-style:lower-alpha}
+ol ol ol{list-style:lower-roman}
+ul{list-style:disc}
+ul ul{list-style:circle}
+ul ul ul{list-style:square}
+li{margin:2px 0}
+.inside{list-style-position:inside;padding-left:0}
+.none{list-style:none;padding-left:0}
+.none li::before{content:"\2013  ";color:#888}
+ol.upper{list-style:upper-roman}
+ol[start]{color:#1e3a8a}
+</style></head><body>
+<h2>Office move checklist</h2>
+<ol>
+<li>Four weeks before
+ <ol><li>Confirm the moving date with the landlord and removal company.</li><li>Order new stationery with the new address.
+  <ol><li>Letterheads</li><li>Business cards</li><li>Compliment slips</li></ol></li><li>Notify clients and suppliers.</li></ol></li>
+<li>Two weeks before
+ <ol><li>Book lift access at both buildings.</li><li>Label every desk and cabinet with its new location.</li></ol></li>
+<li>Moving day</li>
+</ol>
+<h2>Equipment</h2>
+<ul><li>Computers<ul><li>Laptops (32)<ul><li>Docking stations</li><li>Chargers</li></ul></li><li>Monitors (40)</li></ul></li><li>Furniture<ul><li>Desks</li><li>Chairs</li></ul></li></ul>
+<h2>Inside markers</h2>
+<ul class="inside"><li>A list item whose marker sits inside the content box, so the second line of text wraps back underneath the marker rather than aligning with the first word.</li><li>Short item.</li></ul>
+<h2>Custom markers</h2>
+<ul class="none"><li>Dash-style item one</li><li>Dash-style item two</li></ul>
+<ol class="upper"><li>Upper roman one</li><li>Upper roman two</li><li>Upper roman three</li><li>Upper roman four</li></ol>
+<ol start="7"><li>Seventh</li><li>Eighth</li><li>Ninth</li><li>Tenth</li><li>Eleventh</li></ol>
+</body></html>

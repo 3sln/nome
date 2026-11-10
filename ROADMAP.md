@@ -13600,6 +13600,74 @@ have it.
 
 ---
 
+- [ ] **P8.9 — Chrome differential findings (D1229).** `bb chromediff` renders
+  73 realistic documents (`test/chromediff/`: invoices, letters, resumes,
+  reports, labels, forms, framework CSS, `@page`) in nome and pinned headless
+  Chrome and ranks page-count, word-geometry and pixel differences. It is a
+  report, not a gate. Triage, spec citations and the **keep-nome** list (GCPM
+  running/string-set/leaders/footnotes, Chrome's shrink-to-fit scaling,
+  sub-pixel border snapping, `line-height:normal` line gap) are in
+  `docs/research/chromediff.md`. Do not "fix" those toward Chrome. Each step
+  below has a minimal repro, `bb chromediff --dir repro --only <name>`,
+  ranked by how many corpus documents it visibly breaks:
+  - [ ] CD1 flex items sized at min-content instead of max-content
+    (Flexbox 9.2 3E, 9.4 step 11); `repro/flex-item-max-content` (~14 docs).
+  - [ ] CD2 `box-sizing:border-box` drops vertical padding from auto heights
+    (blocks, cells; Box Sizing 3 4.1, CSS2 10.6.3), and border-box % width in
+    a grid item resolves against the grid container;
+    `repro/border-box-auto-height`, `repro/border-box-pct-width`.
+  - [ ] CD3 percentage-sized descendants (img/div/table `width:%`) inflate
+    min-content contributions, so grid `1fr`/flex `min-width:0`/auto tables
+    blow up (Sizing 3 5.2.1c, 5.2.2); `repro/pct-image-min-content`,
+    `repro/pct-block-min-content`.
+  - [ ] CD4 `content:""` pseudo-elements generate no box, which breaks the
+    clearfix and decorative rules (CSS2 12.2); `repro/clearfix`,
+    `repro/empty-pseudo-inline-block`.
+  - [ ] CD5 `repeat(N,minmax(0,1fr))` collapses to one column (every Tailwind
+    `grid-cols-*`), and an `auto` track is narrower than max-content
+    (Grid 7.2.3/7.2.4, 12.6); `repro/grid-minmax-fr`.
+  - [ ] CD6 shrink-to-fit/auto-table/legend widths omit the box's own
+    padding+border (Sizing 3 5.1, CSS2 10.3.9/17.5.2.2, HTML 15.3.12);
+    `repro/inline-block-padding`, `repro/table-auto-width`,
+    `repro/legend-select-width`.
+  - [ ] CD7 absolutely positioned `::before/::after` are laid out in flow
+    (CSS2 12.1, 9.3.1); `repro/abspos-pseudo`.
+  - [ ] CD8 abspos auto width/height not solved from left+right/top+bottom
+    (CSS2 10.3.7, 10.6.4); `repro/abspos-insets`.
+  - [ ] CD9 `th` not centred by default (HTML 15.3.8 prose rule, missed by
+    `uasheet.py`); `repro/th-center`.
+  - [ ] CD10 an outside marker gets its own line when the li's text is
+    followed by a nested list (Lists 3 3.1); `repro/list-nested-marker`.
+  - [ ] CD11 flex containers ignore a flexed/stretched definite size and their
+    own `min-height` (Flexbox 9.8, 9.3); `repro/flex-nested-definite`,
+    `repro/flex-min-height`.
+  - [ ] CD12 `column-span:all` ignored (Multicol 6.1); `repro/column-span`.
+  - [ ] CD13 the `page` property does not select named pages or force the
+    break (css-page-3 8.1); `repro/named-page`.
+  - [ ] CD14 a `textarea` reserves no height in flow; `repro/textarea-height`.
+  - [ ] CD15 `::first-line`/`::first-letter` not applied (Pseudo 4 2.1/2.2);
+    `repro/first-line`, `repro/first-letter-float`.
+  - [ ] CD16 inline-block vertical margins excluded from the line box
+    (CSS2 10.8.1); `repro/inline-block-margin`.
+  - [ ] CD17 an inline-block with `margin:… auto` paints no text;
+    `repro/inline-block-auto-margin`.
+  - [ ] CD18 cross-axis auto margins on flex items do not centre
+    (Flexbox 8.1); `repro/flex-auto-margin-cross`.
+  - [ ] CD19 `<br>` inside a flex container's anonymous text item ignored
+    (Flexbox 4); `repro/flex-br`.
+  - [ ] CD20 grid `min-height` does not stretch auto rows (Grid 12.8);
+    `repro/grid-min-height`.
+  - [ ] CD21 `@page{background}` not painted (css-page-3 3.1);
+    `repro/page-background`.
+  - [ ] CD22 `overflow` clips at the content box, not the padding box
+    (Overflow 3); `repro/pre-overflow-clip`.
+  - [ ] CD23 a `select` is narrower than its widest option (HTML 15.5.15);
+    `repro/legend-select-width`.
+  - [ ] Re-run `bb chromediff` after the above and reduce the four unreduced
+    residues listed in the note.
+
+---
+
 ## Track HK — the host layer moves into kin
 
 **Why this track exists.** A survey at `9cc86eeb` (D1033) found the four
@@ -16386,3 +16454,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1225 | A FLOATED PICTURE ALONE IN ITS BLOCK IS DRAWN, AND VIEWPORT UNITS ARE THE FIRST PAGE'S AREA | P8.2, D1224's two recorded steps. (1) CSS 2.1 9.4.2, 9.5.1: inline content that is only floats (and collapsed white space) makes no line box, so its floats anchor on line -1 (`pa-anchor-line`) and `bl-layout`'s walk over the lines a fragment takes (`bl-inline-floats`, gated on a line count above 0) never laid them out: `<div><img style="float:right"></div>`, a header's logo, drew nothing. A paragraph of no lines whose children are inline now places its floats at the content's top as line -1 of a one-line span (`kin/blocklayout.kin`), deferring one that does not fit to the next page; `bl-anchor-top` answers `top` for line -1. Swept: raster/SVG `<img>`, inline `<svg>`, a floated inline-block, inside an inline, last child after a block, an empty block after text, a table cell (which holds it), a flex and a grid item, a flow root, two floats, page deferral: all drawn where a block-level float is. (2) css-values-4 6.1.2 and css-page-3 3: viewport units are the initial containing block's, the first page's page area, one value on every page; Chrome 156's print output agrees, and resolves `@page` margins against the default page (docs/research/paged-viewport.md). All four hosts used the config's 800x600. `kin/projloop.kin` gains `pj-page-geometry` (pj-project's prelude, now shared: breaks, first page side, named first page, `@page` against the medium's box), `pj-viewport-guess` (no facts needed) and `pj-viewport` (exact, on scratch copies; answers whether it moved), `pj-medium-box`/`pj-first-area` (physical, a vertical medium's inline extent is its height). Each host guesses before the box tree, asks exactly after the facts and refills the used lengths and facts only when it moved (a named first page); the used lengths, float shapes, images, lattices, radii, paint inputs and pj-project use the document's current viewport, a Projection keeps its own. The config viewport still answers media queries and the resource stage (SPEC 2.2). Engine rows 7 `floated picture` + 7 `page viewport`, all RED at a HEAD worktree. Reftest `float-pictures` (10 cases, pixel-identical to block-level pictures) fails at HEAD; WPT grid-fragmentation-between-rows-001 passes again. Mutants 10/11 RED (d1225/mutations.json): no-lines branch off, span from line 0, inline guard flipped, deferral not pending, vertical not swapped, area axes swapped, @page rules not against the medium, exact never moves, host guess unused, host no refill; the line -1 guard in `bl-anchor-top` survived as equivalent (no-lines boxes read no heights) and is kept defensively. Restored byte-exactly, lock removed, re-emitted, then all gates on the exact tree. Go inventory of the 1090 inputs (HEAD 5e3b7f35 vs this tree): 0 changed (d1225/inventory-summary.json); filter-effects-1 breached the 300s stage limit in both arms under load and is identical rendered alone. Four hosts agree (driver, identity, reftest, wpt). GitHub Actions refused jobs (billing), so every gate ran locally: engine, unit, limits, identity, driver, check, harnesses, boxtree, driverboxtree, inlinebox, lines, linebox, floats, exclusion, flexline, flexmain, flexcross, gridplace, gridtrack, tablefix, tableauto, tables, paint, footnote, positioned, absolute, pagebox, pagecol, multicol, fragmentainer, values, wpt, reftest 20/20, acceptance-check, acceptance --verify, fuzz-replay, fonts, docs --check, research-index (d1225/gates.txt). |
 | [x] | D1226 | THE VIEWPORT IS KIN'S ARENA, AND THE HOSTS MAKE ONE CALL | Follows D1225, whose viewport plumbing added ~220 net host lines (Go 56, Rust 54, Java 56, C# 58) against keeping logic in kin. Now `nome.cssvalues` holds the document's viewport arena `vp` (`[width height filled-width filled-height]`, -1 unset; empty = the config's, which every reader is handed: `vp-width`, `vp-height`, `vp-set`); `nome.unitfaces`' `uf-stale`/`uf-viewport-fill` refill the used lengths when the viewport moved since their last fill (replacing each host's flag, getters and drop); `pj-viewport-guess` writes the guess into `vp`; `pj-project` (the old loop renamed `pj-run`) runs `pj-viewport` itself and, when a named or `:left`/`:right` first page moved the area, refills the used lengths and layout facts once, then reads the floats' `shape-outside` records (`pj-float-shapes`, the four hosts' `floatShapes` moved to kin) at the settled viewport; `pj-use-viewport` makes a projection's first area current from its geometry rows before its paint inputs (`ep-table-paint-inputs` takes `vp`). Hosts: one guess call in project, one use call in paint inputs, `vp` passed through. Net host lines vs 5e3b7f35: -117 (Go -39, Rust -33, Java -23, C# -22; D1225 had added +224). Engine rows 3 new `page viewport` (lengths filled before the projection are refilled; an earlier projection emitted after another paints at its own radius; a 200px float's `inset(0 25vw 0 0)` is 125px wide at a named first page's 300px area, so its text starts at 8000 LU). Mutants 6/6 RED (d1226/mutations.json): use-viewport no-op (RED after its row was strengthened from an image size, which layout fixes, to a paint-time `border-radius:10vw`), stale ignores the viewport, fill keeps old lengths, no refill on move, shapes at the config viewport, `vp-width` always the config. Restored, re-emitted, all gates on the exact tree. Four-host inventory of the 1090 inputs against D1225's hashes: go, rust, java, csharp each 1089 identical; filter-effects-1 breached the 300s stage limit under load as before and is byte-identical (sha1 763f7d0f...) rendered alone at HEAD and here. GitHub Actions refused jobs (billing), so every gate ran locally (d1226/gates.txt). |
 | [x] | D1227 | MEDIA QUERIES ASK THE DEFAULT PAGE, AND THE MEDIUM IS KIN'S | Follows D1225's open item. mediaqueries-4 4 asks a paged medium's `width`/`height` of the page box, and css-page-3's page-size cascading issue evaluates queries against the UA DEFAULT page so `@page` never depends on a query about itself. Chrome 156 (CDP printToPDF, zero margins as acceptance prints) answers the printer's paper whatever `@page` says: 816x1056 on Letter, 480x672 on 5x7in, 1056x816 landscape on 11x8.5in; `@page{size:...}` and `size:landscape` move nothing; `@media (min-width:700px){@page{size:300px}}` applies on Letter and not on 5x7in (d1227/chrome-media.json; `--print-to-pdf` with its default margins answers 741x981). nome follows: (1) `md-fill` (`kin/media.kin`) is the medium -- the page size, ratio, orientation, resolution and the device facts as a `name:value;` defdata -- replacing four host builders (~120 lines each; Rust's had filled 0 rather than -1 and set no device facts, a latent disagreement no inventory input reached). (2) `rb-build` takes the config's numbers; `rb-mark` (`kin/resolvesheet.kin`) marks a built sheet again against a projection's medium box (physical, swapped for a vertical medium) and answers whether a mark moved. (3) Each host's `media` (one loop) runs it over every sheet at the start of `project` and before a projection's paint inputs, cascading again (and dropping the display, generated content and box tree) when one moved. `rs-image-plan` takes numbers too; the resource stage still asks the config (open item). `device-*` stay the page's (Chrome answers its screen). Engine rows 7 `page media` (box not config; orientation and aspect-ratio; vertical medium; device facts; `@page` does not feed back; `@page` inside a query of the default page; an earlier projection paints its own medium's cascade) plus `resolvesheettest`'s `rb-mark` law; reftest `page-media` (21/21), which differs from its reference at D1226. Mutants 7/7 RED (d1227/mutations.json): mark never moves, no vertical swap, orientation flipped, aspect-ratio absent, device keywords misread, project skips media, paint skips media (RED once its row compared paint-time colours rather than layout positions). They ran with `md-fill` requiring `nome.srcset`'s `ss-one`; `check`/`harnesses` keep the media module's dependencies to the parser's, so it is the literal 1000000 now, the same number; gates ran on that tree. Four-host inventory (d1227/inventory-summary.json): 2 of 1090 change, identical in go/rust/java/csharp -- css-logical-1 (`min-width: 40em` = 640px no longer holds on the 637.5px medium: two figures stack instead of floating at 49%) and png-3 (`max-width:767px` now holds: `dd` lose their indent); pages unchanged; filter-effects-1 again identical rendered alone (763f7d0f...); java book/96 and book/192 breached the stage limit at load ~130 from other projects and equal the reference rendered alone. Net host lines vs 5e3b7f35 after D1226 and D1227: -530 (Go -156, Rust -104, Java -140, C# -130). engine and identity hit the 900s cap at load 130-270 and were rerun at 1800 (d1227/gates.txt). GitHub Actions refused jobs (billing), so every gate ran locally. |
+| [x] | D1229 | A CHROME DIFFERENTIAL OVER REALISTIC DOCUMENTS FINDS THE EVERYDAY BUGS | P8.9. D1220-D1225 were ordinary layouts the gates missed, so `bb chromediff` (kin/scripts/chromediff, report-only, exit 0 unless the harness breaks) renders 73 realistic documents in test/chromediff (invoices, receipts, statements, letters, resumes, reports, tickets/labels, certificates, newsletters, catalogues, data tables, forms, Bootstrap/Tailwind-style utility CSS, @page margin boxes/named/left-right pages) with bundled fonts only (fonts.css maps every weight/style to one real file, so nothing is synthesized) through the driver and through pinned headless Chrome over CDP (chromediff-chrome.mjs: acceptance-chrome.mjs that also loads every declared face). It reuses acceptance's Chrome launcher and Poppler raster/MAE code, then ranks page count/MediaBox, word-origin geometry (pdftotext -bbox words aligned by sequence, displaced runs reported with text and offset; paginated on both sides, which CDP getBoundingClientRect under print emulation is not) and 96-dpi ink MAE. First run on Chrome 157.0.8103.39 (acceptance pin 155; warned, not refused) and Poppler 26.08.0: 0 render errors, 4 page-count mismatches, 56 geometry, 13 pixel-only. 31 minimal repros in test/chromediff/repro confirm 23 nome bugs, CD1-CD23, added to P8.9 ranked by affected corpus documents, each with a spec citation: flex items at min-content, border-box auto heights losing padding, percentage descendants inflating min-content, `content:""` pseudo boxes dropped (clearfix), Tailwind `minmax(0,1fr)` grids collapsing, and others. 7 keep-nome cases (GCPM running/string-set/leader+target-counter/footnotes, Chrome's whole-page shrink of overflowing content, sub-pixel border snapping, `line-height:normal` line gap, which css-inline-3 5.3 leaves optional) are recorded so that no fix moves toward Chrome; 5 noise, 0 isolated unsupported, 4 residues to re-check after the fixes. The Rust driver built from the same HEAD gives byte-identical PDFs to Go for all 73. No kin, gen or host change; no gate added. The corpus is 488 KB, with tiny generated or copied assets. docs/research/chromediff.md. |

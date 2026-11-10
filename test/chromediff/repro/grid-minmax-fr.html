@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>grid minmax(0,1fr)</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:400px 300px;margin:10px}
+body{margin:0;font-size:12px;line-height:16px}
+.g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.g div{background:#cde}
+.h{display:grid;grid-template-columns:1fr auto;margin-top:10px}
+.h div{background:#edc}
+</style></head><body>
+<div class="g"><div>One</div><div>Two</div><div>Three</div></div>
+<div class="h"><div>Title</div><div>No. 4471 · 28 Oct 2026</div></div>
+</body></html>

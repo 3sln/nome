@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Boarding pass</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:15mm}
+body{margin:0;font-size:9pt}
+.pass{border:1px solid #94a3b8;border-radius:10px;overflow:hidden;width:170mm}
+.top{background:#0369a1;color:#fff;padding:4mm 6mm;display:flex;justify-content:space-between;align-items:center}
+.top b{font-size:13pt}
+.body{display:grid;grid-template-columns:1fr 1fr 1fr 45mm;grid-template-rows:auto auto auto;gap:4mm 6mm;padding:6mm}
+.route{grid-column:1/4;display:flex;align-items:center;gap:6mm}
+.route .ap{font-size:30pt;font-weight:700;line-height:1}
+.route .city{color:#64748b}
+.route .plane{flex:1;border-top:2px dotted #94a3b8;position:relative;height:0}
+.f span{display:block;font-size:7pt;color:#64748b;text-transform:uppercase}
+.f b{font-size:12pt}
+.barcode{grid-column:4;grid-row:1/4;background:repeating-linear-gradient(0deg,#000 0 1px,#fff 1px 3px,#000 3px 5px,#fff 5px 6px);border:3mm solid #fff;outline:1px solid #cbd5e1}
+.cut{border-top:1px dashed #94a3b8;margin:0 6mm}
+.foot{padding:3mm 6mm;color:#64748b;font-size:8pt}
+</style></head><body>
+<div class="pass">
+ <div class="top"><b>SKYWARD AIRLINES</b><span>BOARDING PASS · ECONOMY</span></div>
+ <div class="body">
+  <div class="route"><div><div class="ap">LHR</div><div class="city">London Heathrow</div></div><div class="plane"></div><div><div class="ap">JFK</div><div class="city">New York JFK</div></div></div>
+  <div class="f"><span>Passenger</span><b>NAKAMURA / KENJI MR</b></div><div class="f"><span>Flight</span><b>SK 117</b></div><div class="f"><span>Date</span><b>14 NOV</b></div>
+  <div class="f"><span>Boarding</span><b>10:25</b></div><div class="f"><span>Gate</span><b>B42</b></div><div class="f"><span>Seat</span><b>27K</b></div>
+  <div class="barcode"></div>
+ </div>
+ <div class="cut"></div>
+ <div class="foot">Gate closes 20 minutes before departure. Booking ref QX7P2M · Seq 118 · Zone 4</div>
+</div>
+</body></html>

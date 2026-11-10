@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Data sheet</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:letter;margin:0.5in 0.6in;@bottom-left{content:"DS-4420 Rev. 3 · Nov 2026";font-size:7pt}@bottom-right{content:counter(page) " of " counter(pages);font-size:7pt}}
+body{margin:0;font-size:8.5pt;line-height:1.35}
+.title{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #c2410c;padding-bottom:4px;margin-bottom:8px}
+.title h1{margin:0;font-size:20pt}
+.title .pn{font-size:11pt;color:#c2410c;font-weight:700}
+.cols{display:flex;gap:16px}
+.cols>div{flex:1}
+h2{font-size:10pt;background:#c2410c;color:#fff;padding:2px 6px;margin:10px 0 4px}
+table{width:100%;border-collapse:collapse}
+th,td{border:0.5pt solid #999;padding:2px 4px;text-align:center}
+th{background:#fde7d9}
+td:first-child{text-align:left}
+ul{margin:0;padding-left:14px}
+.pinout{display:flex;align-items:center;justify-content:center;gap:8px;margin:6px 0}
+.chip{width:60px;height:90px;border:2px solid #333;border-radius:4px;position:relative;background:#333}
+.pins{display:flex;flex-direction:column;justify-content:space-around;height:90px;font-size:7pt}
+</style></head><body>
+<div class="title"><div><h1>LM-4420</h1>Low-dropout linear regulator, 500 mA</div><div class="pn">PRELIMINARY</div></div>
+<div class="cols">
+<div><h2>Features</h2><ul><li>Input voltage 2.5 V to 16 V</li><li>Dropout 180 mV at 500 mA</li><li>Quiescent current 25 µA</li><li>±1% output accuracy over temperature</li><li>Thermal shutdown and current limit</li><li>SOT-23-5 and DFN-6 packages</li></ul>
+<h2>Applications</h2><ul><li>Battery-powered sensors</li><li>Post-regulation for switching supplies</li><li>Industrial IoT nodes</li></ul></div>
+<div><h2>Pin configuration</h2><div class="pinout"><div class="pins" style="text-align:right"><span>IN 1</span><span>GND 2</span><span>EN 3</span></div><div class="chip"></div><div class="pins"><span>5 OUT</span><span>4 NC</span><span></span></div></div>
+<h2>Ordering information</h2><table><tr><th>Part</th><th>Vout</th><th>Package</th></tr><tr><td>LM-4420-33SOT</td><td>3.3 V</td><td>SOT-23-5</td></tr><tr><td>LM-4420-50SOT</td><td>5.0 V</td><td>SOT-23-5</td></tr><tr><td>LM-4420-ADJDFN</td><td>Adj.</td><td>DFN-6</td></tr></table></div>
+</div>
+<h2>Electrical characteristics (T<sub>A</sub> = 25 °C, V<sub>IN</sub> = V<sub>OUT</sub> + 1 V)</h2>
+<table><tr><th>Parameter</th><th>Symbol</th><th>Conditions</th><th>Min</th><th>Typ</th><th>Max</th><th>Unit</th></tr>
+<tr><td>Output voltage accuracy</td><td>ΔV<sub>OUT</sub></td><td>I<sub>OUT</sub> = 1 mA</td><td>−1</td><td></td><td>+1</td><td>%</td></tr>
+<tr><td>Dropout voltage</td><td>V<sub>DO</sub></td><td>I<sub>OUT</sub> = 500 mA</td><td></td><td>180</td><td>260</td><td>mV</td></tr>
+<tr><td>Quiescent current</td><td>I<sub>Q</sub></td><td>No load</td><td></td><td>25</td><td>40</td><td>µA</td></tr>
+<tr><td>Line regulation</td><td></td><td>V<sub>IN</sub> = 2.5 V to 16 V</td><td></td><td>0.02</td><td>0.1</td><td>%/V</td></tr>
+<tr><td>Load regulation</td><td></td><td>1 mA to 500 mA</td><td></td><td>0.2</td><td>0.6</td><td>%</td></tr>
+<tr><td>PSRR</td><td></td><td>f = 1 kHz</td><td></td><td>68</td><td></td><td>dB</td></tr>
+<tr><td>Thermal shutdown</td><td>T<sub>SD</sub></td><td></td><td></td><td>160</td><td></td><td>°C</td></tr></table>
+</body></html>

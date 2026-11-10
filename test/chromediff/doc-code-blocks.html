@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>README export</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+/* GitHub-markdown-like export */
+@page{size:A4;margin:16mm}
+body{margin:0;font-size:10pt;line-height:1.5;color:#1f2328}
+h1,h2{border-bottom:1px solid #d1d9e0;padding-bottom:.3em}
+h1{font-size:2em;margin:0 0 16px}h2{font-size:1.5em;margin:24px 0 16px}
+p{margin:0 0 16px}
+code{padding:.2em .4em;font-size:85%;background:rgba(129,139,152,.12);border-radius:6px}
+pre{padding:16px;overflow:auto;font-size:85%;line-height:1.45;background:#f6f8fa;border-radius:6px;margin:0 0 16px}
+pre code{padding:0;background:transparent;font-size:100%}
+blockquote{margin:0 0 16px;padding:0 1em;color:#59636e;border-left:.25em solid #d1d9e0}
+table{border-collapse:collapse;margin-bottom:16px}
+th,td{padding:6px 13px;border:1px solid #d1d9e0}
+tr:nth-child(2n){background:#f6f8fa}
+kbd{display:inline-block;padding:3px 5px;font-size:75%;line-height:1;border:1px solid #d1d9e0;border-bottom-color:#c8d1da;border-radius:6px;box-shadow:inset 0 -1px 0 #c8d1da;background:#f6f8fa}
+.k{color:#cf222e}.s{color:#0a3069}.c{color:#59636e;font-style:italic}
+</style></head><body>
+<h1>tinyqueue</h1>
+<p>A small, fast, dependency-free priority queue for <code>Node.js</code> and browsers. Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop the demo.</p>
+<h2>Install</h2>
+<pre><code>npm install tinyqueue</code></pre>
+<h2>Usage</h2>
+<pre><code><span class="k">import</span> TinyQueue <span class="k">from</span> <span class="s">'tinyqueue'</span>;
+
+<span class="c">// create a queue with a custom comparator</span>
+<span class="k">const</span> queue = <span class="k">new</span> TinyQueue([], (a, b) =&gt; a.priority - b.priority);
+queue.push({ priority: 3, task: <span class="s">'write docs'</span> });
+queue.push({ priority: 1, task: <span class="s">'fix bug'</span> });
+<span class="k">while</span> (queue.length) console.log(queue.pop().task);</code></pre>
+<blockquote><p>Note: the queue is a binary heap; <code>push</code> and <code>pop</code> are O(log n).</p></blockquote>
+<h2>API</h2>
+<table><thead><tr><th>Method</th><th>Description</th></tr></thead><tbody><tr><td><code>push(item)</code></td><td>Adds an item to the queue.</td></tr><tr><td><code>pop()</code></td><td>Removes and returns the smallest item.</td></tr><tr><td><code>peek()</code></td><td>Returns the smallest item without removing it.</td></tr></tbody></table>
+<pre><code>This line is deliberately long so that a preformatted block without wrapping overflows its container on narrow pages: 0123456789 0123456789 0123456789</code></pre>
+</body></html>

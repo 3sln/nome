@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Report with landscape appendix</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4 portrait;margin:20mm;@bottom-center{content:counter(page);font-size:9pt}}
+@page wide{size:A4 landscape;margin:15mm}
+body{margin:0;font-size:10pt;line-height:1.5}
+.appendix{page:wide}
+h1{font-size:18pt;margin:0 0 10px}
+h2{font-size:13pt}
+table{width:100%;border-collapse:collapse;font-size:8.5pt}
+th,td{border:1px solid #999;padding:3px 5px;text-align:right}
+th:first-child,td:first-child{text-align:left}
+thead th{background:#e5e7eb}
+</style></head><body>
+<h1>Regional Sales Analysis 2026</h1>
+<p>This report summarises sales performance across our eight regions. Detailed monthly figures are provided in the landscape appendix.</p>
+<h2>Highlights</h2>
+<ul><li>Total sales rose 7.4 percent to $182 million.</li><li>The Southwest region grew fastest at 15.2 percent.</li><li>Average order value increased in every region except the Northeast.</li></ul>
+<p>The appendix tables are laid out on landscape pages to keep all twelve months readable without reducing the type size further.</p>
+<section class="appendix">
+<h2>Appendix A — Monthly sales by region ($000)</h2>
+<table><thead><tr><th>Region</th><th>Jan</th><th>Feb</th><th>Mar</th><th>Apr</th><th>May</th><th>Jun</th><th>Jul</th><th>Aug</th><th>Sep</th><th>Oct</th><th>Nov</th><th>Dec</th><th>Total</th></tr></thead><tbody>
+<tr><td>Northeast</td><td>1,820</td><td>1,744</td><td>1,903</td><td>1,955</td><td>2,010</td><td>2,044</td><td>1,980</td><td>1,962</td><td>2,105</td><td>2,190</td><td>2,388</td><td>2,612</td><td>24,713</td></tr>
+<tr><td>Mid-Atlantic</td><td>1,640</td><td>1,602</td><td>1,711</td><td>1,780</td><td>1,822</td><td>1,860</td><td>1,804</td><td>1,795</td><td>1,912</td><td>1,988</td><td>2,140</td><td>2,377</td><td>22,431</td></tr>
+<tr><td>Southeast</td><td>1,905</td><td>1,860</td><td>2,018</td><td>2,075</td><td>2,140</td><td>2,190</td><td>2,120</td><td>2,098</td><td>2,230</td><td>2,320</td><td>2,511</td><td>2,780</td><td>26,247</td></tr>
+<tr><td>Midwest</td><td>1,712</td><td>1,688</td><td>1,790</td><td>1,840</td><td>1,893</td><td>1,930</td><td>1,872</td><td>1,860</td><td>1,980</td><td>2,066</td><td>2,240</td><td>2,488</td><td>23,359</td></tr>
+<tr><td>South Central</td><td>1,560</td><td>1,520</td><td>1,640</td><td>1,700</td><td>1,750</td><td>1,795</td><td>1,740</td><td>1,722</td><td>1,840</td><td>1,912</td><td>2,066</td><td>2,290</td><td>21,535</td></tr>
+<tr><td>Mountain</td><td>980</td><td>962</td><td>1,040</td><td>1,082</td><td>1,120</td><td>1,148</td><td>1,110</td><td>1,098</td><td>1,170</td><td>1,220</td><td>1,318</td><td>1,460</td><td>13,708</td></tr>
+<tr><td>Southwest</td><td>1,410</td><td>1,402</td><td>1,520</td><td>1,590</td><td>1,650</td><td>1,700</td><td>1,660</td><td>1,650</td><td>1,770</td><td>1,850</td><td>2,010</td><td>2,240</td><td>20,452</td></tr>
+<tr><td>Pacific</td><td>2,240</td><td>2,190</td><td>2,370</td><td>2,440</td><td>2,510</td><td>2,560</td><td>2,480</td><td>2,455</td><td>2,610</td><td>2,720</td><td>2,940</td><td>3,250</td><td>30,805</td></tr>
+</tbody></table>
+</section>
+</body></html>

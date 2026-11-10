@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Tax form</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:letter;margin:0.5in}
+body{margin:0;font-size:8pt;line-height:1.25}
+.hdr{display:grid;grid-template-columns:1.2in 1fr 1.5in;border:1px solid #000;border-width:2px 0}
+.hdr>div{padding:4px;border-right:1px solid #000}.hdr>div:last-child{border:0}
+.hdr .big{font-size:22pt;font-weight:700;line-height:1}
+.hdr .t{font-size:11pt;font-weight:700;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);border-left:1px solid #000;border-top:1px solid #000}
+.grid>div{border-right:1px solid #000;border-bottom:1px solid #000;padding:2px 4px;min-height:0.42in;position:relative}
+.grid .span2{grid-column:span 2}.grid .span4{grid-column:span 4}
+.n{font-weight:700;margin-right:3px}
+.v{position:absolute;right:4px;bottom:2px;font-family:Mono;font-size:10pt}
+.boxes{display:flex;gap:0;margin-top:3px}
+.boxes span{width:14px;height:16px;border:1px solid #000;margin-right:-1px;text-align:center;font-family:Mono;font-size:9pt;line-height:16px}
+.shade{background:#e5e7eb}
+</style></head><body>
+<div class="hdr"><div>Form<div class="big">1099-NEC</div>(Rev. 2026)</div><div class="t">Nonemployee Compensation<br><span style="font-weight:400;font-size:8pt">Copy B — For Recipient</span></div><div>OMB No. 1545-0116<br>For calendar year<br><b style="font-size:12pt">2026</b></div></div>
+<div class="grid">
+<div class="span2">PAYER'S name, street address, city, state, ZIP<br><b>Lakeside Media LLC<br>800 Lake Shore Dr, Chicago IL 60611</b></div>
+<div class="span2"><span class="n">1</span>Nonemployee compensation<span class="v">$ 18,450.00</span></div>
+<div>PAYER'S TIN<div class="boxes"><span>3</span><span>6</span><span>-</span><span>4</span><span>4</span><span>1</span><span>2</span><span>0</span><span>9</span><span>8</span></div></div>
+<div>RECIPIENT'S TIN<div class="boxes"><span>*</span><span>*</span><span>*</span><span>-</span><span>*</span><span>*</span><span>-</span><span>7</span><span>7</span><span>1</span><span>4</span></div></div>
+<div class="span2"><span class="n">2</span>Payer made direct sales totaling $5,000 or more of consumer products to recipient for resale</div>
+<div class="span2">RECIPIENT'S name<br><b>Morgan T. Ellery</b></div>
+<div class="span2 shade"></div>
+<div class="span2">Street address (including apt. no.)<br><b>1420 W Belmont Ave, Apt 2R</b></div>
+<div class="span2"><span class="n">4</span>Federal income tax withheld<span class="v">$ 0.00</span></div>
+<div class="span2">City or town, state or province, country, and ZIP<br><b>Chicago IL 60657</b></div>
+<div><span class="n">5</span>State tax withheld<span class="v">$ 0.00</span></div><div><span class="n">6</span>State/Payer's state no.<span class="v">IL 0044</span></div>
+<div class="span4">Account number (see instructions)</div>
+</div>
+<p>This is important tax information and is being furnished to the IRS. If you are required to file a return, a negligence penalty or other sanction may be imposed on you if this income is taxable and the IRS determines that it has not been reported.</p>
+</body></html>

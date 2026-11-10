@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Monthly KPI report</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:14mm;@top-right{content:"October 2026";font-size:8pt;color:#666}}
+*{box-sizing:border-box}
+body{margin:0;font-size:9pt;line-height:1.4;color:#1f2937}
+h1{font-size:18pt;margin:0 0 2mm}
+.row{display:flex;gap:4mm;margin-bottom:4mm}
+.kpi{flex:1;border-radius:6px;padding:3mm;color:#fff}
+.kpi .v{font-size:20pt;font-weight:700;line-height:1.1}
+.kpi .l{opacity:.9}
+.a{background:#0369a1}.b{background:#047857}.c{background:#b45309}.d{background:#7c3aed}
+.panel{flex:1;border:1px solid #e5e7eb;border-radius:6px;padding:3mm}
+.panel h2{font-size:10.5pt;margin:0 0 2mm}
+.bar{display:flex;align-items:center;gap:2mm;margin-bottom:1.5mm}
+.bar .name{width:28mm;flex-shrink:0}
+.bar .track{flex:1;height:4mm;background:#f3f4f6;border-radius:2mm;overflow:hidden}
+.bar .fill{height:100%;background:#0369a1}
+.bar .num{width:12mm;text-align:right}
+.split{display:flex;height:6mm;border-radius:3mm;overflow:hidden;margin:2mm 0}
+.split div{height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:1mm 4mm;font-size:8pt}
+.legend span::before{content:"";display:inline-block;width:2.5mm;height:2.5mm;border-radius:50%;margin-right:1mm;background:var(--c)}
+table{width:100%;border-collapse:collapse}
+td,th{padding:1.2mm 1.5mm;border-bottom:1px solid #f3f4f6;text-align:left}
+td:last-child,th:last-child{text-align:right}
+</style></head><body>
+<h1>Customer Support — Monthly KPIs</h1>
+<div class="row"><div class="kpi a"><div class="v">12,480</div><div class="l">Tickets resolved</div></div><div class="kpi b"><div class="v">94.2%</div><div class="l">CSAT</div></div><div class="kpi c"><div class="v">3h 12m</div><div class="l">Median first response</div></div><div class="kpi d"><div class="v">71%</div><div class="l">Self-service rate</div></div></div>
+<div class="row">
+<div class="panel"><h2>Tickets by channel</h2>
+<div class="bar"><span class="name">Email</span><div class="track"><div class="fill" style="width:82%"></div></div><span class="num">5,110</span></div>
+<div class="bar"><span class="name">Chat</span><div class="track"><div class="fill" style="width:64%"></div></div><span class="num">3,990</span></div>
+<div class="bar"><span class="name">Phone</span><div class="track"><div class="fill" style="width:35%"></div></div><span class="num">2,180</span></div>
+<div class="bar"><span class="name">Social media</span><div class="track"><div class="fill" style="width:19%"></div></div><span class="num">1,200</span></div></div>
+<div class="panel"><h2>Contact reasons</h2>
+<div class="split"><div style="width:38%;background:#0369a1"></div><div style="width:24%;background:#047857"></div><div style="width:18%;background:#b45309"></div><div style="width:20%;background:#9ca3af"></div></div>
+<div class="legend"><span style="--c:#0369a1">Billing 38%</span><span style="--c:#047857">Delivery 24%</span><span style="--c:#b45309">Returns 18%</span><span style="--c:#9ca3af">Other 20%</span></div>
+<table style="margin-top:3mm"><tr><th>Team</th><th>CSAT</th></tr><tr><td>Tier 1 — UK</td><td>95.1%</td></tr><tr><td>Tier 1 — Manila</td><td>93.8%</td></tr><tr><td>Tier 2 — Specialists</td><td>92.4%</td></tr></table></div>
+</div>
+</body></html>

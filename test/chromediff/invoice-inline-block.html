@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Invoice (wkhtmltopdf-era template)</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:15mm}
+body{margin:0;font-size:10pt;line-height:1.4}
+.col{display:inline-block;vertical-align:top}
+.w50{width:49%}.w33{width:32%}
+.right{text-align:right}
+.box{border:1px solid #333;padding:8px;margin-bottom:10px}
+.title{font-size:22px;font-weight:700;letter-spacing:1px}
+.items{width:100%;border-collapse:collapse;margin:10px 0}
+.items td,.items th{border:1px solid #333;padding:5px}
+.items th{background:#ddd}
+.summary .col{padding:4px 0}
+.stamp{display:inline-block;border:3px solid #16a34a;color:#16a34a;font-weight:700;padding:4px 12px;transform:rotate(-8deg);font-size:16px;margin-top:10px}
+img.logo{width:120px;height:auto}
+</style></head><body>
+<div><div class="col w50"><img class="logo" src="assets/logo.png" alt=""><br>Bluebird Print House<br>14 Station Road, Bristol BS1 6QH</div><div class="col w50 right"><span class="title">INVOICE</span><br>No. BPH-5520<br>9 November 2026</div></div>
+<br>
+<div><div class="col w33 box">Customer<br><b>Avon Valley Theatre</b><br>Box Office Lane<br>Bath BA1 1AA</div> <div class="col w33 box">Job<br><b>Winter season brochure</b><br>A5, 24pp + cover</div> <div class="col w33 box">Delivery<br><b>18 November</b><br>by courier</div></div>
+<table class="items"><tr><th>Description</th><th>Qty</th><th>Unit</th><th>Total</th></tr><tr><td>A5 brochure, 24pp, 130gsm silk, 4/4</td><td class="right">5,000</td><td class="right">£0.31</td><td class="right">£1,550.00</td></tr><tr><td>Cover, 300gsm silk, matt laminate outer</td><td class="right">5,000</td><td class="right">£0.08</td><td class="right">£400.00</td></tr><tr><td>Saddle stitching and trimming</td><td class="right">5,000</td><td class="right">£0.03</td><td class="right">£150.00</td></tr><tr><td>Courier delivery</td><td class="right">1</td><td class="right">£35.00</td><td class="right">£35.00</td></tr></table>
+<div class="summary"><div class="col w50">&nbsp;</div><div class="col w50"><div class="col w50">Subtotal</div><div class="col w50 right">£2,135.00</div><div class="col w50">VAT 20%</div><div class="col w50 right">£427.00</div><div class="col w50"><b>Total</b></div><div class="col w50 right"><b>£2,562.00</b></div></div></div>
+<div class="stamp">PAID</div>
+</body></html>

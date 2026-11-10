@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Memo</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:letter;margin:0.9in;@top-right{content:"INTERNAL";font-size:8pt;letter-spacing:.2em;color:#a00}}
+body{margin:0;font-size:11pt;line-height:1.5}
+h1{font-size:26pt;letter-spacing:.3em;margin:0 0 16px;font-weight:700}
+.hdr{display:grid;grid-template-columns:80px 1fr;row-gap:4px;border-bottom:2px solid #000;padding-bottom:12px;margin-bottom:18px}
+.hdr dt{font-weight:700}.hdr dd{margin:0}
+ul{padding-left:1.2em}
+li{margin-bottom:4px}
+li::marker{color:#a00}
+h2{font-size:12pt;margin:18px 0 6px}
+</style></head><body>
+<h1>MEMO</h1>
+<dl class="hdr"><dt>To:</dt><dd>All engineering staff</dd><dt>From:</dt><dd>Priya Raman, VP Engineering</dd><dt>Date:</dt><dd>November 9, 2026</dd><dt>Re:</dt><dd>Q4 on-call rotation and change freeze</dd></dl>
+<p>As we approach the end-of-year peak, we are adjusting on-call coverage and introducing a change freeze for customer-facing services. Please read the details below and confirm with your manager by Friday.</p>
+<h2>Change freeze</h2>
+<ul><li>From November 24 to January 5, production deploys require director approval.</li><li>Security patches and incident remediations are exempt but must be logged in the change calendar.</li><li>Feature flags may be toggled only by the owning team's on-call engineer.</li></ul>
+<h2>On-call rotation</h2>
+<ol><li>Each team will run a two-tier rotation with a primary and a secondary.</li><li>Holiday shifts (Nov 26–27, Dec 24–26, Dec 31–Jan 1) carry an additional day of leave.</li><li>Swap requests go through the scheduling tool, not chat.</li></ol>
+<p>Thank you for your flexibility during this busy season.</p>
+</body></html>

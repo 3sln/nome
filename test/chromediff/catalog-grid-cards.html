@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Catalogue</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:12mm;@top-center{content:"Autumn/Winter 2026 Catalogue";font-size:8pt;color:#888}@bottom-right{content:counter(page);font-size:8pt}}
+*{box-sizing:border-box}
+body{margin:0;font-size:9pt;line-height:1.35}
+h1{font-size:18pt;margin:0 0 8px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm}
+.card{border:1px solid #e5e5e5;border-radius:6px;overflow:hidden;break-inside:avoid;display:flex;flex-direction:column}
+.card img{width:100%;aspect-ratio:4/3;object-fit:cover;background:#eee}
+.card .body{padding:3mm;flex:1;display:flex;flex-direction:column}
+.card h3{font-size:10pt;margin:0 0 1mm}
+.card .sku{color:#888;font-size:7.5pt}
+.card .desc{flex:1;margin:2mm 0}
+.price{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid #eee;padding-top:2mm}
+.price b{font-size:12pt;color:#b91c1c}
+.price s{color:#888}
+.tag{position:relative}
+.tag::after{content:"NEW";position:absolute;top:2mm;left:2mm;background:#b91c1c;color:#fff;font-size:7pt;font-weight:700;padding:1px 5px;border-radius:3px}
+</style></head><body>
+<h1>Outdoor &amp; Camping</h1>
+<div class="grid">
+<div class="card"><div class="tag"><img src="assets/product.svg" alt=""></div><div class="body"><h3>Ridgeline 2 Tent</h3><div class="sku">SKU OT-2201</div><div class="desc">Two-person, three-season tent with dual doors and vestibules. Packed weight 1.6 kg.</div><div class="price"><b>£219</b><s>£249</s></div></div></div>
+<div class="card"><img src="assets/product.svg" alt=""><div class="body"><h3>Thermal Down Bag −5°C</h3><div class="sku">SKU OT-3104</div><div class="desc">700-fill responsibly sourced down, water-resistant shell.</div><div class="price"><b>£179</b></div></div></div>
+<div class="card"><img src="assets/product.svg" alt=""><div class="body"><h3>Trail Stove Kit</h3><div class="sku">SKU OT-1180</div><div class="desc">Compact canister stove with 1 L pot, windscreen and piezo ignition.</div><div class="price"><b>£64</b></div></div></div>
+<div class="card"><img src="assets/photo.png" alt=""><div class="body"><h3>Alpine Trekking Poles</h3><div class="sku">SKU OT-5501</div><div class="desc">Carbon, three-section, cork grips, flick locks.</div><div class="price"><b>£89</b><s>£99</s></div></div></div>
+<div class="card"><div class="tag"><img src="assets/product.svg" alt=""></div><div class="body"><h3>Headlamp 400</h3><div class="sku">SKU OT-0912</div><div class="desc">400 lumens, red night mode, USB-C rechargeable, IPX7.</div><div class="price"><b>£39</b></div></div></div>
+<div class="card"><img src="assets/product.svg" alt=""><div class="body"><h3>Insulated Sleeping Mat</h3><div class="sku">SKU OT-3320</div><div class="desc">R-value 4.2, inflates in 12 breaths with the included pump sack. Ideal for shoulder-season trips.</div><div class="price"><b>£119</b></div></div></div>
+<div class="card"><img src="assets/product.svg" alt=""><div class="body"><h3>Dry Bag Set</h3><div class="sku">SKU OT-7703</div><div class="desc">3, 8 and 13 litre roll-top bags.</div><div class="price"><b>£29</b></div></div></div>
+<div class="card"><img src="assets/photo.jpg" alt=""><div class="body"><h3>Camp Chair Lite</h3><div class="sku">SKU OT-6110</div><div class="desc">Weighs 890 g, supports 120 kg.</div><div class="price"><b>£75</b></div></div></div>
+<div class="card"><img src="assets/product.svg" alt=""><div class="body"><h3>Water Filter Squeeze</h3><div class="sku">SKU OT-4407</div><div class="desc">0.1 micron hollow fibre filter, 1 L pouch.</div><div class="price"><b>£34</b></div></div></div>
+</div>
+</body></html>

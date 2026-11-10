@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Conference badges</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:10mm}
+*{box-sizing:border-box}
+body{margin:0}
+.grid{display:flex;flex-wrap:wrap;gap:10mm}
+.badge{width:90mm;height:130mm;border:1px solid #ccc;border-radius:4mm;overflow:hidden;display:flex;flex-direction:column;break-inside:avoid}
+.band{height:28mm;background:#7c3aed;color:#fff;display:flex;align-items:center;justify-content:center;gap:4mm;font-size:13pt;font-weight:700}
+.band img{width:12mm;height:12mm}
+.who{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 6mm}
+.first{font-size:32pt;font-weight:700;line-height:1.05}
+.last{font-size:16pt}
+.org{margin-top:4mm;font-size:11pt;color:#555}
+.role{height:16mm;display:flex;align-items:center;justify-content:center;font-size:12pt;letter-spacing:.2em;color:#fff}
+.speaker{background:#dc2626}.attendee{background:#2563eb}.staff{background:#16a34a}.sponsor{background:#d97706}
+</style></head><body>
+<div class="grid">
+<div class="badge"><div class="band"><img src="assets/mark.svg" alt="">DevSummit 26</div><div class="who"><div class="first">Ana</div><div class="last">Lima-Rosenthal</div><div class="org">Fintech Garage, Lisbon</div></div><div class="role speaker">SPEAKER</div></div>
+<div class="badge"><div class="band"><img src="assets/mark.svg" alt="">DevSummit 26</div><div class="who"><div class="first">Bartholomew</div><div class="last">O'Connell</div><div class="org">Cloud Infrastructure Group</div></div><div class="role attendee">ATTENDEE</div></div>
+<div class="badge"><div class="band"><img src="assets/mark.svg" alt="">DevSummit 26</div><div class="who"><div class="first">Mei</div><div class="last">Tanaka</div><div class="org">Organising Committee</div></div><div class="role staff">STAFF</div></div>
+<div class="badge"><div class="band"><img src="assets/mark.svg" alt="">DevSummit 26</div><div class="who"><div class="first">Oluwaseun</div><div class="last">Adeyemi-Clarke</div><div class="org">Northwind Labs</div></div><div class="role sponsor">SPONSOR</div></div>
+</div>
+</body></html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Photo contact sheet</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:12mm}
+*{box-sizing:border-box}
+body{margin:0;font-size:8pt}
+h1{font-size:14pt;margin:0 0 6px}
+.sheet{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm}
+figure{margin:0}
+figure img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:3px;display:block}
+figure.wide{grid-column:span 2}
+figure.wide img{aspect-ratio:2/1}
+figcaption{display:flex;justify-content:space-between;margin-top:1mm;color:#555}
+.video{position:relative;width:100%;padding-top:56.25%;background:#111;margin-top:6mm;border-radius:4px}
+.video span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12pt}
+.sq{width:30%;aspect-ratio:1/1;background:#a5b4fc;margin-top:6mm;display:flex;align-items:center;justify-content:center}
+</style></head><body>
+<h1>Contact sheet — Harbour shoot, roll 3</h1>
+<div class="sheet">
+<figure><img src="assets/photo.png" alt=""><figcaption><span>DSC_0412</span><span>1/250 f8</span></figcaption></figure>
+<figure><img src="assets/photo.jpg" alt=""><figcaption><span>DSC_0413</span><span>1/250 f8</span></figcaption></figure>
+<figure class="wide"><img src="assets/product.svg" alt=""><figcaption><span>DSC_0414 (pano)</span><span>1/500 f11</span></figcaption></figure>
+<figure><img src="assets/photo.png" alt=""><figcaption><span>DSC_0415</span><span>1/125 f5.6</span></figcaption></figure>
+<figure><img src="assets/product.svg" alt=""><figcaption><span>DSC_0416</span><span>1/125 f5.6</span></figcaption></figure>
+<figure><img src="assets/photo.jpg" alt=""><figcaption><span>DSC_0417</span><span>1/60 f4</span></figcaption></figure>
+<figure><img src="assets/photo.png" alt=""><figcaption><span>DSC_0418</span><span>1/60 f4</span></figcaption></figure>
+</div>
+<div class="video"><span>Video still placeholder, 16:9</span></div>
+<div class="sq">Square 1:1</div>
+</body></html>

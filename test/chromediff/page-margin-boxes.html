@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Contract</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:A4;margin:28mm 22mm 26mm;
+ @top-left{content:"Master Services Agreement";font-size:8pt;color:#555;vertical-align:bottom}
+ @top-right{content:"Confidential";font-size:8pt;color:#a00;vertical-align:bottom}
+ @bottom-left{content:"MSA-2026-118 v2";font-size:7.5pt;color:#555}
+ @bottom-center{content:"Page " counter(page) " of " counter(pages);font-size:8pt}
+ @bottom-right{content:"Initials: ______";font-size:7.5pt;color:#555}}
+@page:first{@top-left{content:none}@top-right{content:none}}
+body{margin:0;font-family:Serif;font-size:10.5pt;line-height:1.55}
+h1{font-family:Sans;text-align:center;font-size:15pt;margin:0 0 4mm}
+.parties{text-align:center;margin-bottom:8mm}
+ol.clauses{padding-left:0;list-style:none;counter-reset:c}
+ol.clauses>li{counter-increment:c;margin-bottom:4mm}
+ol.clauses>li>h2{font-family:Sans;font-size:10.5pt;margin:0 0 1mm}
+ol.clauses>li>h2::before{content:counter(c) ". "}
+ol.sub{list-style:none;counter-reset:s;padding-left:8mm}
+ol.sub>li{counter-increment:s;margin-bottom:1.5mm;text-indent:-8mm}
+ol.sub>li::before{content:counter(c) "." counter(s);display:inline-block;width:8mm;text-indent:0}
+p{margin:0 0 2mm;text-align:justify}
+</style></head><body>
+<h1>MASTER SERVICES AGREEMENT</h1>
+<div class="parties">between <b>Quayside Analytics Ltd</b> (“Supplier”) and <b>Hartwell Retail Group plc</b> (“Customer”)<br>dated 2 November 2026</div>
+<ol class="clauses">
+<li><h2>Definitions</h2><ol class="sub"><li>“Services” means the data analytics services described in each Statement of Work.</li><li>“Deliverables” means all documents, reports, dashboards and other materials provided by the Supplier in performing the Services.</li><li>“Business Day” means a day other than a Saturday, Sunday or public holiday in England.</li></ol></li>
+<li><h2>Supply of services</h2><ol class="sub"><li>The Supplier shall provide the Services in accordance with this Agreement and each Statement of Work, using reasonable skill and care and in accordance with good industry practice.</li><li>The Supplier shall use reasonable endeavours to meet any performance dates specified in a Statement of Work, but such dates shall be estimates only and time shall not be of the essence.</li><li>The Supplier shall ensure that its personnel comply with the Customer's site rules and information security policies notified to it in writing.</li></ol></li>
+<li><h2>Customer obligations</h2><ol class="sub"><li>The Customer shall co-operate with the Supplier in all matters relating to the Services and provide timely access to data, systems and personnel reasonably required.</li><li>If the Supplier's performance is prevented or delayed by any act or omission of the Customer, the Supplier shall not be liable for any costs or losses arising from that delay.</li></ol></li>
+<li><h2>Charges and payment</h2><ol class="sub"><li>The Customer shall pay the charges set out in each Statement of Work. Unless otherwise stated, charges are exclusive of VAT.</li><li>The Supplier shall invoice monthly in arrears. Invoices are payable within thirty days of receipt.</li><li>If the Customer fails to pay any undisputed amount by the due date, interest shall accrue at four per cent per annum above the Bank of England base rate.</li></ol></li>
+<li><h2>Intellectual property</h2><ol class="sub"><li>All intellectual property rights in the Deliverables shall vest in the Customer on payment in full of the relevant charges.</li><li>The Supplier retains ownership of its pre-existing materials, tools and know-how, and grants the Customer a non-exclusive licence to use them to the extent necessary to receive the Deliverables.</li></ol></li>
+<li><h2>Confidentiality</h2><ol class="sub"><li>Each party shall keep confidential all information of the other party disclosed in connection with this Agreement and shall not use it except to perform its obligations.</li><li>This clause shall survive termination of this Agreement for five years.</li></ol></li>
+<li><h2>Limitation of liability</h2><ol class="sub"><li>Nothing in this Agreement limits liability for death or personal injury caused by negligence, or for fraud.</li><li>Subject to clause 7.1, each party's total liability in each contract year shall not exceed the charges paid in that year.</li></ol></li>
+</ol>
+</body></html>

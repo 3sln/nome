@@ -16,6 +16,7 @@ notes and evidence directories.
 - [arena-lifetime.md](arena-lifetime.md) — Four-host 50,000-page arena lifetime, allocation counts and peak RSS (D1201).
 - [border-images.md](border-images.md) — Nine-slice native border images, repeat geometry and browser validation (D1163).
 - [chrome-baseline.md](chrome-baseline.md) — Chrome throughput baselines, measurement corrections and later same-sitting CPU comparisons.
+- [chromediff.md](chromediff.md) — Report-only Chrome differential on 73 realistic documents: triaged nome bugs CD1–CD23 with repros, and keep-nome cases.
 - [css-aspect-ratio.md](css-aspect-ratio.md) — Preferred ratios, replaced sizing and flex automatic minimums (D1177).
 - [css-blending.md](css-blending.md) — Native PDF blend modes, isolation and backdrop ownership (D1183).
 - [css-counter-rules.md](css-counter-rules.md) — Named counter-style registries, inheritance, scopes and cycle handling (D1180).

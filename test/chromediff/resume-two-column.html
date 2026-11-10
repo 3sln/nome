@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Resume</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+@page{size:letter;margin:0}
+*{box-sizing:border-box}
+body{margin:0;font-size:9.5pt;line-height:1.45;color:#2d2d2d}
+.wrap{display:grid;grid-template-columns:2.3in 1fr;min-height:11in}
+aside{background:#1e293b;color:#e2e8f0;padding:0.5in 0.3in}
+aside img{width:96px;height:96px;border-radius:50%;object-fit:cover;display:block;margin:0 auto 14px;border:3px solid #64748b}
+aside h2{font-size:9pt;letter-spacing:.15em;text-transform:uppercase;color:#94a3b8;margin:18px 0 6px;border-bottom:1px solid #475569;padding-bottom:3px}
+aside ul{list-style:none;margin:0;padding:0}
+aside li{margin-bottom:3px}
+.bar{height:5px;background:#475569;border-radius:3px;margin:2px 0 6px}
+.bar span{display:block;height:100%;background:#38bdf8;border-radius:3px}
+main{padding:0.5in 0.45in}
+h1{font-size:26pt;margin:0;line-height:1.1}
+.title{font-size:12pt;color:#0369a1;margin:4px 0 18px}
+main h2{font-size:11pt;text-transform:uppercase;letter-spacing:.1em;color:#0369a1;margin:18px 0 8px}
+.job{margin-bottom:12px}
+.job-head{display:flex;justify-content:space-between;align-items:baseline}
+.job-head b{font-size:10.5pt}
+.when{font-size:8.5pt;color:#64748b;white-space:nowrap}
+.org{font-style:italic;color:#475569}
+.job ul{margin:4px 0 0;padding-left:16px}
+</style></head><body>
+<div class="wrap">
+<aside>
+<img src="assets/photo.png" alt="">
+<h2>Contact</h2><ul><li>(415) 555-0133</li><li>sam.okonkwo@mail.example</li><li>San Francisco, CA</li><li>github.com/samok</li></ul>
+<h2>Skills</h2>
+TypeScript<div class="bar"><span style="width:95%"></span></div>Go<div class="bar"><span style="width:85%"></span></div>PostgreSQL<div class="bar"><span style="width:80%"></span></div>Kubernetes<div class="bar"><span style="width:70%"></span></div>Rust<div class="bar"><span style="width:55%"></span></div>
+<h2>Education</h2>B.S. Computer Science<br>UC San Diego, 2016
+<h2>Languages</h2><ul><li>English (native)</li><li>Igbo (fluent)</li><li>Spanish (conversational)</li></ul>
+</aside>
+<main>
+<h1>Samuel Okonkwo</h1><div class="title">Senior Software Engineer</div>
+<p>Backend engineer with eight years of experience building reliable payment and data platforms. I enjoy turning ambiguous problems into simple systems, mentoring engineers, and making on-call boring.</p>
+<h2>Experience</h2>
+<div class="job"><div class="job-head"><b>Staff Engineer</b><span class="when">2022 – present</span></div><div class="org">Ledgerly, San Francisco</div><ul><li>Led the redesign of the settlement pipeline, cutting end-of-day processing from 4 hours to 25 minutes.</li><li>Introduced idempotency keys across 40 services, eliminating duplicate payouts.</li><li>Mentored six engineers; two promoted to senior.</li></ul></div>
+<div class="job"><div class="job-head"><b>Senior Software Engineer</b><span class="when">2019 – 2022</span></div><div class="org">Parcelwise, Oakland</div><ul><li>Built a routing service in Go handling 12k requests per second at p99 under 40 ms.</li><li>Migrated the monolith's order data to sharded PostgreSQL with zero downtime.</li></ul></div>
+<div class="job"><div class="job-head"><b>Software Engineer</b><span class="when">2016 – 2019</span></div><div class="org">Brightcart, San Diego</div><ul><li>Shipped the first version of the merchant analytics dashboard used by 8,000 stores.</li><li>Owned CI/CD; reduced build times by 60% with caching and test sharding.</li></ul></div>
+<h2>Projects</h2>
+<div class="job"><div class="job-head"><b>pgshadow</b><span class="when">open source</span></div>A tool for replaying production query traffic against staging databases; 2.1k stars.</div>
+</main>
+</div>
+</body></html>

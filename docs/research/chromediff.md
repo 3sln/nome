@@ -1,0 +1,397 @@
+# Chrome differential on realistic documents (D1229)
+
+Measured 2026-11-09 on macOS. nome is the Go driver built from HEAD 77b4b974
+(D1227); Chrome is **Google Chrome 157.0.8103.39**, two minor versions past the
+acceptance pin (155). Poppler is 26.08.0, the Darwin pin.
+
+**Why.** D1220–D1225 each fixed an ordinary layout bug that every test had
+missed: inline-block sizing, percentage images, images inside inline-blocks,
+flex text, floats and viewport units. `test/acceptance` (72 documents) is a
+regression gate. Its documents are deliberately conservative, and each one is
+tuned until it passes. This corpus is the opposite. It is written the way
+adopters write print HTML: framework CSS, `*{box-sizing:border-box}`, flex and
+grid everywhere, pseudo-element decorations and `@page` rules. It is a report,
+not a gate.
+
+**Chrome is a reference to investigate, not an oracle.** Every difference
+below was checked against the spec before it was classified. The cases where
+nome is right or allowed, and Chrome is not, are recorded under (b) **keep
+nome**, so that later fixes are not made "towards Chrome".
+
+## Running it
+
+```
+bb chromediff                      # 73 documents, Go driver built from the working tree
+bb chromediff --dir repro          # the 31 minimal repros below
+bb chromediff --only invoice --driver PATH/driver-rust
+```
+
+The output (`.cache/chromediff/` by default) contains `report.md` and
+`report.json`, plus both PDFs for each document. The harness exits 0 unless
+the harness itself breaks.
+
+- **Inputs.** Both engines get the same bytes and the same relative URLs.
+  Chrome loads them from a loopback server; network access is blocked through
+  the `acceptance-chrome.mjs` CDP pattern. Fonts are only the bundled
+  `test/fonts` faces, through `test/chromediff/fonts.css`. That file maps every
+  weight and style to one real file, so neither engine synthesizes bold or
+  oblique. Lint rejects any other family, scripts and network URLs.
+- **Comparison.**
+  1. Page count and per-page MediaBox size.
+  2. Geometry. Every word of both PDFs (`pdftotext -bbox`, page coordinates in
+     points) is aligned by word sequence, and matched words compare their
+     origins. Runs of consecutively displaced words that share one offset are
+     reported with their text, page and position, so a moved column reads as
+     one finding.
+  3. Pixels. These use the pinned Poppler at 96 dpi grey: the mean absolute
+     error of 4×4 ink cells per page, in fixed page coordinates, reusing the
+     acceptance harness's raster code.
+- **Ranking.** Render errors come first, then page-count or size mismatches,
+  then geometry (≥5% of words displaced, or a run moved ≥6pt), then pixels.
+- **Why word geometry instead of DOM rectangles.** CDP `getBoundingClientRect`
+  under print emulation measures Chrome's continuous screen layout, not its
+  paginated boxes. nome has no fragment-dump stage either. PDF word boxes are
+  paginated on both sides and need no instrumentation. Text-free boxes are
+  covered by the pixel score and by the repros.
+- **Subdirectories.** The driver maps `--base` onto `--root`, so a
+  subdirectory is its own root. `repro/` carries `fonts.css`, `fonts` and
+  `assets` symlinks.
+
+## Corpus
+
+There are 73 documents (488 KB including assets; the assets are three tiny
+SVGs and three small raster images):
+
+- invoices (7);
+- receipts and folios (3);
+- statements (2);
+- letters, including a DIN 5008 window letter and a GCPM running header (6);
+- resumes (3);
+- reports, including TOC/leaders, numbered headings, GCPM footnotes,
+  endnotes, figures, callouts, two-column, a landscape named-page appendix,
+  a cover page and KPI cards (11);
+- tickets, labels and badges (5);
+- certificates (2);
+- newsletters, including multicol, email-table and float layouts (3);
+- catalogue, menu and spec sheets (5);
+- data tables: striped, rowspan/colspan, nested, wide, fixed, financial,
+  long with repeated headers, vertical-align (8);
+- forms (3);
+- framework patterns: Bootstrap- and Tailwind-style utilities, navbar and
+  cards, pricing, media objects, hero, flex-wrap, aspect-ratio, positioned
+  badges (8);
+- `@page` usage: margin boxes, left/right pages, break-avoid, string-set (4);
+- text: nested lists, code blocks, inline formatting, justification and
+  hyphens, definition lists (5).
+
+### First run
+
+All 73 rendered in both engines.
+
+- **Page count.** 4 differ: catalog-grid-cards 3/1, newsletter-email-style
+  2/1, report-cover-page 3/2 and report-landscape-appendix 1/2.
+- **Geometry.** 56 documents are in the geometry tier. Most of these trace to
+  a few causes: CD1, CD2 and CD3 alone touch about 30.
+- **Pixels.** 13 documents are in the pixel tier, which means they agree
+  closely: invoice-bootstrap, label-sheet, table-fixed-layout,
+  fw-media-objects, receipts, report-endnotes, page-left-right and others.
+
+## Triage
+
+**Classes.** (a) nome bug; (b) Chrome deviates from the spec, or nome is
+legitimately better or allowed: keep nome; (c) font, antialiasing or
+extraction noise; (d) unsupported feature.
+
+### (a) nome bugs, ranked by real-document impact
+
+Each bug has a minimal repro in `test/chromediff/repro/`, confirmed against
+Chrome with `bb chromediff --dir repro`. "Docs" lists the corpus documents
+where the bug is visible.
+
+1. **CD1. Flex items are sized at min-content, not max-content.**
+   - *Repro:* `flex-item-max-content`.
+   - *Behaviour:* with `flex-basis:auto` and `width:auto`, nome wraps an item
+     ("Northwind / Labs") even when every item's max-content fits. The same
+     happens to the fit-content cross size of `align-items:center` items in
+     column flex. This is the single most common difference.
+   - *Spec:* CSS Flexbox 1 §9.2 step 3 (E): a content-sized flex base size is
+     the max-content size. §9.7 shrinks only when the line overflows. §9.4
+     step 11 uses fit-content for non-stretched cross sizes.
+   - *Docs:* invoice-flex-header, resume-two-column, resume-timeline,
+     statement-utility, statement-bank, letter-window-envelope, spec-sheet,
+     form-application, fw-flex-wrap-gap, fw-tailwind-utilities, ticket-event,
+     certificate-completion and flex-min-height (about 14).
+2. **CD2. `box-sizing:border-box` drops vertical padding from auto heights.**
+   - *Repros:* `border-box-auto-height`, `border-box-pct-width`.
+   - *Behaviour:* a block or table cell with `height:auto` is laid out as
+     tall as its content, and its padding then overlaps the content or the
+     next box. Every `*{box-sizing:border-box}` document is exposed: buttons
+     whose text is struck through by their border, and table rows without
+     their padding. It is not universal: Bootstrap card bodies inside flex
+     items render correctly. A related symptom: under border-box, a
+     percentage width inside a grid item resolves against the grid container,
+     not the grid area. Resume skill bars run across the page.
+   - *Spec:* CSS Box Sizing 3 §4.1: `box-sizing` changes only how a
+     specified `width`/`height` is interpreted. CSS 2.1 §10.6.3: an auto
+     height is the content height, and padding is added outside it.
+   - *Docs:* invoice-flex-header, invoice-tailwind, fw-pricing,
+     resume-two-column, label-shipping, ticket-event and others among the 20
+     border-box documents.
+3. **CD3. Percentage-sized descendants inflate min-content contributions.**
+   - *Repros:* `pct-image-min-content`, `pct-block-min-content`.
+   - *Behaviour:* an `img{width:100%}` in a `1fr` grid column or a
+     `flex:1; min-width:0` item contributes its natural width. The same
+     happens with a `div{width:82%}` progress fill or a `table{width:100%}`,
+     which contribute a size resolved against something large. Grids and flex
+     rows blow up: catalog-grid-cards goes from 1 page to 3, and fw-aspect-ratio
+     shows one image the width of the page. Nested `width:100%` tables
+     inflate auto-table columns the same way (table-nested,
+     newsletter-email-style 2 pages vs 1).
+   - *Spec:* CSS Sizing 3 §5.2.1c: a cyclic percentage is treated as `auto`
+     for the min-content contribution. §5.2.2: compressible replaced
+     elements, and `img` with a percentage width, contribute zero. CSS Grid 1
+     §6.6 and Flexbox §4.5 use those contributions; `min-width:0` must zero
+     the automatic minimum.
+   - *Docs:* catalog-grid-cards, fw-aspect-ratio, fw-navbar-cards,
+     report-kpi-flex, spec-sheet, newsletter-email-style, table-nested and
+     form-application (inputs).
+4. **CD4. `content:""` pseudo-elements generate no box.**
+   - *Repros:* `clearfix`, `empty-pseudo-inline-block`.
+   - *Behaviour:* the classic clearfix (`.cf::after{content:"";display:table;
+     clear:both}`) does not contain its floats. The next row's floats stack
+     beside the previous ones, and the container's background and border
+     collapse. Decorative rules (`h2::before{content:"";display:inline-block;
+     width:60px;border-top:…}`), checkmarks and timeline dots disappear.
+   - *Spec:* CSS 2.1 §12.2 and CSS Generated Content 3 §1: only
+     `none`/`normal` suppress the box. An empty string generates one.
+   - *Docs:* invoice-float-layout, menu-restaurant, fw-pricing,
+     resume-timeline and doc-definition-list.
+5. **CD5. Grid track lists: `repeat(N, minmax(0,1fr))` collapses to one
+   column, and an `auto` track is narrower than max-content.**
+   - *Repro:* `grid-minmax-fr`.
+   - *Behaviour:* every Tailwind `grid-cols-*` uses `minmax(0,1fr)`, and nome
+     stacks those items in one column. `1fr auto` wraps the auto column's
+     text.
+   - *Spec:* CSS Grid 1 §7.2.3 (repeat), §7.2.4 (minmax), and §12.6
+     (maximize tracks), which grows an auto track to its max-content growth
+     limit before §12.7 expands the flexible tracks.
+   - *Docs:* invoice-tailwind, fw-tailwind-utilities and invoice-grid-totals.
+6. **CD6. Shrink-to-fit and auto-table widths omit the box's own padding and
+   border.**
+   - *Repros:* `inline-block-padding`, `table-auto-width`,
+     `legend-select-width`.
+   - *Behaviour:* `display:inline-block` buttons with padding wrap ("See what
+     is / new"). A right-aligned inline-block with padding overlaps the text
+     before it, because its painted box is wider than its advance. A
+     shrink-to-fit table wraps its longest cell. A `legend` wraps.
+   - *Spec:* CSS Sizing 3 §5.1: a box's intrinsic contribution includes its
+     padding and border. CSS 2.1 §10.3.9 and §17.5.2.2: shrink-to-fit and
+     automatic table layout. HTML §15.3.12: a legend's auto inline size is
+     fit-content.
+   - *Docs:* newsletter-email-style, receipt-hotel-folio, form-survey,
+     form-application, fw-flex-wrap-gap and doc-code-blocks.
+7. **CD7. Absolutely positioned `::before`/`::after` are laid out in flow.**
+   - *Repro:* `abspos-pseudo`.
+   - *Behaviour:* a "NEW" badge with `content:"NEW"` and
+     `position:absolute; top; right` is drawn inline after the text.
+     Ribbons, "Most popular" pills and list bullets drawn with abspos
+     pseudo-elements land in the wrong place or vanish.
+   - *Spec:* CSS 2.1 §12.1 and §9.3.1: generated boxes take `position` like
+     any other box.
+   - *Docs:* catalog-grid-cards, fw-pricing and resume-timeline.
+8. **CD8. Absolutely positioned boxes do not solve auto sizes from two
+   insets.**
+   - *Repro:* `abspos-insets`.
+   - *Behaviour:* `left:25mm; right:20mm; width:auto` should give the
+     containing-block width minus both insets, but nome uses a shrink-to-fit
+     width. The letter body overruns the page edge. `top:50%; bottom:0;
+     height:auto` takes the content height instead of the remaining space.
+     `bottom:2px` inside a stretched grid item resolves against the item's
+     pre-stretch height.
+   - *Spec:* CSS 2.1 §10.3.7 (rule 5) and §10.6.4 (rule 5); CSS Position 3
+     §4.1.
+   - *Docs:* letter-window-envelope, fw-positioned-badges and form-tax-boxes.
+9. **CD9. `th` is not centred by default.**
+   - *Repro:* `th-center`.
+   - *Spec:* HTML §15.3.8 requires a UA rule that centres `th` whose parent's
+     `text-align` is its initial value. It is prose rather than a CSS block,
+     so `uasheet.py` never extracted it.
+   - *Docs:* invoice-inline-block, doc-code-blocks and every table header
+     without an explicit `text-align`.
+10. **CD10. A list item whose text is followed by a nested list puts its
+    marker on a line of its own.**
+    - *Repro:* `list-nested-marker`.
+    - *Behaviour:* `<li>Four weeks before<ol>…` draws "1." above the text.
+    - *Spec:* CSS Lists 3 §3.1 and CSS 2.1 §12.5.1: an outside marker is
+      placed against the first line box of the principal box, here the
+      anonymous block that holds the text.
+    - *Docs:* doc-lists-nested; any nested list.
+11. **CD11. Flex containers ignore definite sizes from their parent and their
+    own `min-height`.**
+    - *Repros:* `flex-nested-definite`, `flex-min-height`.
+    - *Behaviour:* a column flex item that was flexed (`flex:1`) or
+      stretched does not lay out its own children against that size, so
+      `justify-content:center` and an inner `flex:1` do nothing. Badges are
+      not centred and pricing buttons are not bottom-aligned.
+      `min-height:120px` or `100vh` on a flex container is ignored; the hero
+      poster is half height.
+    - *Spec:* CSS Flexbox 1 §9.8: the flexed main size and stretched cross
+      size are definite. §9.2 step 4 and §9.3 clamp the container's main
+      size by its min/max.
+    - *Docs:* badge-conference, fw-pricing, fw-hero-centered and
+      certificate-completion.
+12. **CD12. `column-span:all` is ignored.**
+    - *Repro:* `column-span`.
+    - *Behaviour:* the spanner stays inside one column and following content
+      overlaps it.
+    - *Spec:* CSS Multi-column 1 §6.1.
+    - *Docs:* newsletter-columns and report-two-column.
+13. **CD13. The `page` property does not select named pages.**
+    - *Repro:* `named-page`.
+    - *Behaviour:* there is no forced break and no `@page wide` size or
+      margins. A `margin:0` cover page keeps the default margins, and a
+      landscape appendix stays portrait.
+    - *Spec:* CSS Paged Media 3 §8.1: a page-name mismatch at a class A break
+      point forces a page break, and the first page takes the root's start
+      value. Chrome supports this; nome has a `namedpage` gate, so this may
+      be a narrower path than the gate covers.
+    - *Docs:* report-cover-page and report-landscape-appendix.
+14. **CD14. A `textarea` does not reserve its height in flow.**
+    - *Repro:* `textarea-height`.
+    - *Behaviour:* content after it is drawn underneath it or hidden.
+    - *Spec:* HTML §15.5.16: a textarea is an inline-block replaced-like
+      widget with the given height.
+    - *Docs:* form-survey.
+15. **CD15. `::first-line` and `::first-letter` are not applied.**
+    - *Repros:* `first-line`, `first-letter-float`.
+    - *Behaviour:* there are no small-caps first lines and no drop caps.
+    - *Spec:* CSS Pseudo-Elements 4 §2.1 and §2.2.
+    - *Docs:* doc-justify-hyphens and newsletter-columns.
+16. **CD16. Inline-block vertical margins do not enter the line box.**
+    - *Repro:* `inline-block-margin`.
+    - *Spec:* CSS 2.1 §10.8.1: an inline-block's margin box is used for the
+      line box height.
+    - *Docs:* report-callouts.
+17. **CD17. An inline-block with `margin:… auto` loses its text.**
+    - *Repro:* `inline-block-auto-margin`.
+    - *Behaviour:* only the border is painted.
+    - *Spec:* CSS 2.1 §10.3.9: auto margins on inline-blocks are 0.
+    - *Docs:* certificate-completion (the recipient's name is missing).
+18. **CD18. Cross-axis auto margins on flex items do not centre.**
+    - *Repro:* `flex-auto-margin-cross`.
+    - *Spec:* CSS Flexbox 1 §8.1 and §9.6.
+    - *Docs:* certificate-completion.
+19. **CD19. `<br>` inside a flex container's anonymous text item is
+    ignored.**
+    - *Repro:* `flex-br`.
+    - *Behaviour:* "SEAL<br>2026" renders as one line.
+    - *Spec:* CSS Flexbox 1 §4: contiguous text and inline content become one
+      anonymous item, and the forced break applies inside it.
+    - *Docs:* certificate-completion.
+20. **CD20. A grid's `min-height` does not stretch its auto rows.**
+    - *Repro:* `grid-min-height`.
+    - *Spec:* CSS Grid 1 §12.8 (stretch auto tracks), with `align-content:
+      normal` behaving as stretch.
+    - *Docs:* resume-two-column (the sidebar stops short).
+21. **CD21. `@page { background }` is not painted.**
+    - *Repro:* `page-background`.
+    - *Spec:* CSS Paged Media 3 §3.1: the page background's painting area is
+      the bleed area, the whole page box including its margins.
+    - *Docs:* menu-restaurant.
+22. **CD22. `overflow:auto|hidden` clips at the content box, not the padding
+    box.**
+    - *Repro:* `pre-overflow-clip`.
+    - *Spec:* CSS Overflow 3 §3: the overflow clip edge is the padding edge
+      (`overflow-clip-margin` 0, `padding-box`).
+    - *Docs:* doc-code-blocks.
+23. **CD23. A `select` is narrower than its widest option.**
+    - *Repro:* `legend-select-width`.
+    - *Behaviour:* "Practice websit" is cut off.
+    - *Spec:* HTML §15.5.15: a drop-down select's intrinsic width fits its
+      widest option.
+    - *Docs:* form-survey.
+
+**Not yet reduced.** Some smaller residues may be consequences of the bugs
+above; re-run after the fixes:
+
+- ticket-boarding-pass: a flex row spanning grid columns 1–3 overflows into
+  column 4.
+- certificate-award: a negative `outline-offset` band sits at a different
+  inset.
+- report-cover-page: the cover's SVG logo has no blue square.
+- catalog-price-list: flex dot leaders overflow their grid column. Probably
+  CD1/CD3.
+
+### (b) Keep nome: Chrome deviates, or both are allowed
+
+Do **not** change nome towards Chrome for these.
+
+- **GCPM running elements** (letter-running-header). Chrome 157 does not
+  implement `position: running()` or `element()`, so it prints the header
+  inline at the top of page 1. nome moves it to the margin box and honours
+  `@page:first{…:none}`. See CSS GCPM 3 §2.2.
+- **`string-set`/`string()`** (page-string-set). Chrome has no running
+  strings; nome prints the chapter in `@top-center`. See CSS GCPM 3 §2.1.
+- **`leader()` and `target-counter()`** (report-toc-leaders). Chrome prints
+  bare TOC entries; nome prints dotted leaders and page numbers. See CSS
+  GCPM 3 §5 and CSS Generated Content 3 §3. This matches acceptance gap X.
+- **`float: footnote`** (report-footnotes). Chrome renders footnotes inline;
+  nome moves them to the footnote area. See CSS GCPM 3 §3. This matches
+  acceptance gap G.
+- **Wide content is not scaled** (table-wide). When content overflows the
+  page width, Chrome's print path scales the *whole page* down to fit; the
+  geometry differs by up to 388pt. No CSS spec does this. CSS Overflow 3
+  makes overflow visible, and the page clips it. nome keeps 100% scale, which
+  is what an author who set `@page { size }` asked for.
+- **Sub-pixel borders are not snapped** (thin-borders,
+  invoice-multipage-thead). Chrome rounds `0.5px` up to one CSS px, because
+  its print device pixel is 1 CSS px. CSS Values 4 snaps border widths to
+  *device* pixels, and a PDF has no such grid: a 0.5px hairline is 0.375pt,
+  which printers render. Rows are about 0.5px shorter per bordered row in
+  nome, so pagination can differ by a row.
+- **`line-height: normal` excludes the font's line gap** (`line-height-normal`
+  repro; table-striped, statement-bank, table-financial and
+  table-long-repeat). At 12px in Liberation Sans, nome's normal line is
+  A+D = 13.41px. Chrome's is 14px: it rounds ascent, descent and line gap to
+  whole pixels, 11+3+0. CSS Inline 3 §5.3 says the line gap "may" be
+  incorporated, so both are conformant. Chrome's integer rounding is an
+  engine detail. The effect is about 0.6px per line, which shifts page
+  breaks in long tables by about one row per page. This is a policy
+  question, not a bug: if matching browser pagination becomes a goal, the
+  spec allows adding the line gap, but per-pixel rounding should not be
+  copied. D1130's engine rows pin the current choice.
+
+### (c) Noise
+
+- Bullet markers extract as words in nome PDFs and not in Chrome's. This is
+  acceptance's T allowance.
+- `letter-spacing` text extracts letter by letter from Chrome.
+- Text order differs at margin boxes and figure captions. The difflib
+  alignment then pairs words across lines, as in the page-margin-boxes
+  "Confidential" run: the word origins are identical within 0.4pt.
+- Subpixel serif justification sometimes moves one word across a line break
+  (letter-block, "fixed").
+- QR conic-gradient tiles in ticket-event differ.
+
+### (d) Unsupported
+
+None was isolated. `text-overflow: ellipsis` (fw-tailwind-utilities) could
+not be judged, because CD5 changes that column's width. Re-check it once CD5
+is fixed.
+
+### Class counts
+
+| Class | Count |
+| --- | --- |
+| (a) nome bugs | 23 |
+| (b) keep nome | 7 |
+| (c) noise | 5 |
+| (d) unsupported | 0 |
+
+Four residues remain unreduced.
+
+## Rust spot check
+
+The Rust driver, built from the same HEAD in a detached worktree, produced
+PDFs **byte-identical to Go's for all 73 documents**. Every finding above is
+therefore host-independent kin behaviour.
