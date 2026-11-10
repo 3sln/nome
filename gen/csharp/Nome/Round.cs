@@ -1627,8 +1627,12 @@ public static class Round {
         b = 0;
         while (b < n) {
             nome.Port.CellsPush(widths, Blocklayout.BmAt(model, b, Blocklayout.BmInlineSize()));
+            // ONLY ITS OWN (D1240): an absolutely positioned box's
+            // pre-solved width (`rd-abs-widths`) is that function's to redo.
             if (Blocklayout.BmAt(model, b, Blocklayout.BmShrunk()) == 1) {
-                nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Sizing.SzAuto());
+                if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) || (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0)) {
+                    nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Sizing.SzAuto());
+                }
             }
             b += 1;
         }
@@ -1682,6 +1686,54 @@ public static class Round {
             b += 1;
         }
         return wrote;
+    }
+    public static int RdAbsWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells rows, nome.Port.Cells posn, nome.Port.Cells parents, nome.Port.Cells widths, nome.Port.Cells poi, int @fixed, int root, int inline, int dir) {
+        int count = RdFxCount(rows);
+        int moved = 0;
+        int i = 0;
+        if (count >= 0) {
+            return 0;
+        }
+        if (root < 0) {
+            return 0;
+        }
+        Positioned.PoParents(boxes, kids, parents);
+        nome.Port.CellsDrop(widths, 0);
+        int w = 0;
+        while (w < Boxtree.BxCount(boxes)) {
+            nome.Port.CellsPush(widths, 0);
+            w += 1;
+        }
+        Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
+        while (i < count) {
+            int box = RdFxAt(rows, i, RdFxBox());
+            int cb = -1;
+            int wide = inline;
+            if (@fixed == 0) {
+                cb = Positioned.PoContainer(parents, posn, box);
+            }
+            if (cb >= 0) {
+                wide = nome.Port.CellsAt(widths, cb) + ((Blocklayout.BmAt(model, cb, Blocklayout.BmEdgesInlineStart()) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart())) + (Blocklayout.BmAt(model, cb, Blocklayout.BmEdgesInlineEnd()) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineEnd())));
+            }
+            if ((Sizing.SzIsAuto(Blocklayout.BmPctOf(model, box)) == 1) && ((Blocklayout.BmAt(model, box, Blocklayout.BmShrunk()) == 1) || (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1))) {
+                int ls = Layoutplans.MpEval(model, box, 102, wide, RdFxInset(rows, i, RdFxInlineStart(), RdFxInlineStartPct(), wide));
+                int le = Layoutplans.MpEval(model, box, 103, wide, RdFxInset(rows, i, RdFxInlineEnd(), RdFxInlineEndPct(), wide));
+                if ((ls != Positioned.PoAuto()) || (le != Positioned.PoAuto())) {
+                    Positioned.PoInline(wide, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), Sizing.SzAuto(), ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), 0, Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), 0, poi);
+                    int used = Blocklayout.BmClampInline(model, box, Positioned.PoSize(poi));
+                    if (used < 0) {
+                        used = 0;
+                    }
+                    if (used != Blocklayout.BmAt(model, box, Blocklayout.BmInlineSize())) {
+                        moved += 1;
+                    }
+                    nome.Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
+                    nome.Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmShrunk(), 1);
+                }
+            }
+            i += 1;
+        }
+        return moved;
     }
     internal static int RdFlexKid(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int b, int which) {
         // Container `b`'s in-flow child number `which`, or -1.
@@ -4087,6 +4139,12 @@ public static class Round {
         }
         return filled;
     }
+    internal static int RdFxSize(nome.Port.Cells model, int box, int avail) {
+        if (Blocklayout.BmAt(model, box, Blocklayout.BmShrunk()) == 1) {
+            return Sizing.SzAuto();
+        }
+        return Blocklayout.BmUsedInline(model, box, avail);
+    }
     internal static int RdFxOne(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells @fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob) {
         // One fixed box on one page, appended to the placements.
         // `oi` and `ob` are where the containing block's padding box starts
@@ -4114,7 +4172,9 @@ public static class Round {
         // 10.2, 10.3.7): `avail`, resolved here -- the size cell alone
         // said `auto` for it and the ladder shrank the box to fit, which a
         // border-box one escaped only while D1232's walk froze it as a length.
-        Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), Blocklayout.BmUsedInline(model, box, avail), ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
+        // A WIDTH `rd-abs-widths` PRE-SOLVED (D1240) is `auto` again here,
+        // solved against the containing block as laid out.
+        Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), RdFxSize(model, box, avail), ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
         // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
         // box's own inline size against the space it is given, so the
         // space to give it is the width the ladder chose plus the box's
@@ -4133,6 +4193,43 @@ public static class Round {
         if (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, box)) == 0) {
             nome.Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Positioned.PoSize(poi));
             nome.Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmInlinePct(), Sizing.SzAuto());
+        }
+        if (Blocklayout.BmAt(model, box, Blocklayout.BmShrunk()) == 1) {
+            nome.Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Positioned.PoSize(poi));
+        }
+        // AND AN `auto` HEIGHT BETWEEN `top` AND `bottom` IS THE REST OF THE
+        // CONTAINING BLOCK (D1240; CSS 2.1 10.6.4 rule 5, its margins'
+        // `auto` nought), written before the layout below, which draws the
+        // box at its size cell -- the ladder after it only places the box.
+        // An `auto` one the text pass filled with its line total is
+        // `bm-content-block`'s. 10.7's clamps follow it.
+        int pbs = Layoutplans.MpEval(model, box, 100, room, RdFxInset(@fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room));
+        int pbe = Layoutplans.MpEval(model, box, 101, room, RdFxInset(@fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room));
+        int cell = Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize());
+        if (((pbs != Positioned.PoAuto()) && (pbe != Positioned.PoAuto())) && ((Sizing.SzIsAuto(cell) == 1) || (Blocklayout.BmContentBlock(model, box) == 1))) {
+            int ms = Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart());
+            int me = Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd());
+            if (Sizing.SzIsAuto(ms) == 1) {
+                ms = 0;
+            }
+            if (Sizing.SzIsAuto(me) == 1) {
+                me = 0;
+            }
+            int h = room - ((pbs + pbe) + ((ms + me) + (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()))));
+            int hi = Blocklayout.BmAt(model, box, Blocklayout.BmMaxBlock());
+            int lo = Blocklayout.BmAt(model, box, Blocklayout.BmMinBlock());
+            if (Sizing.SzIsAuto(hi) == 0) {
+                if (h > hi) {
+                    h = hi;
+                }
+            }
+            if (lo > h) {
+                h = lo;
+            }
+            if (h < 0) {
+                h = 0;
+            }
+            nome.Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), h);
         }
         // A formatting context of its own, so no float reaches it (D978).
         nome.Port.CellsDrop(flts, 0);

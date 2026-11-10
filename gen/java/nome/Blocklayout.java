@@ -376,6 +376,36 @@ public final class Blocklayout {
         }
         return 0;
     }
+    public static int bmSetContentBlock(nome.Port.Cells model, int box) {
+        // Mark a box whose `auto` block size the text pass wrote as its
+        // line total (D1240), bit 32 of the `box-sizing` cell: the size
+        // cell then holds a length, and an absolutely positioned box still
+        // has to be read as `auto` by CSS 2.1 10.6.4's ladder.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        int at = (box * bmStride()) + bmBorderBox();
+        int flags = nome.Port.cellsAt(model, at);
+        if ((flags & 32) == 0) {
+            nome.Port.cellsSet(model, at, flags + 32);
+        }
+        return 0;
+    }
+    public static int bmContentBlock(nome.Port.Cells model, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        if ((nome.Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 32) == 32) {
+            return 1;
+        }
+        return 0;
+    }
     public static int bmLessEdges(int v, int edges) {
         // A border-box length as a content-box one: less the edges, never
         // below nought -- CSS Box Sizing 3 floors the content size there.

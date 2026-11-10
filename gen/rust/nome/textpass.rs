@@ -1803,6 +1803,7 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     if (bm_at(model, b, bm_block_size()) == sz_auto()) || (crate::port::cells_at(auto, b) == 1) {
         let pending: i32 = tp_pending_block_edges(model, b);
         crate::port::cells_set(auto, b, 1);
+        bm_set_content_block(model, b);
         crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), total + pending);
     }
     if (traced > 0) || ((crate::port::cells_len(rects) > 0) && (crate::port::cells_at(rects, 0) == ir_image_marker())) {

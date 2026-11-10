@@ -396,6 +396,36 @@ pub fn bm_explicit_min(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return 0;
 }
+pub fn bm_set_content_block(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Mark a box whose `auto` block size the text pass wrote as its
+    // line total (D1240), bit 32 of the `box-sizing` cell: the size
+    // cell then holds a length, and an absolutely positioned box still
+    // has to be read as `auto` by CSS 2.1 10.6.4's ladder.
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    if (flags & 32) == 0 {
+        crate::port::cells_set(model, at, flags + 32);
+    }
+    return 0;
+}
+pub fn bm_content_block(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 32) == 32 {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn bm_less_edges(v: i32, edges: i32) -> i32 {
     // A border-box length as a content-box one: less the edges, never
     // below nought -- CSS Box Sizing 3 floors the content size there.

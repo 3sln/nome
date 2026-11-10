@@ -29,6 +29,13 @@ public static class Projloop {
     public static int PjInfoProgression() {
         return 7;
     }
+    internal static int PjAbsWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells pfixed, nome.Port.Cells pabs, nome.Port.Cells pposn, int broot, int inline, int dir) {
+        // Every absolutely positioned and fixed box's width before its
+        // lines are broken (D1240, `rd-abs-widths`); how many moved.
+        int a = Round.RdAbsWidths(model, boxes, kids, intr, pabs, pposn, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 0, broot, inline, dir);
+        int f = Round.RdAbsWidths(model, boxes, kids, intr, pfixed, pposn, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1, broot, inline, dir);
+        return a + f;
+    }
     internal static int PjClearText(nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics) {
         // The six arenas a text pass refills, emptied before it does.
         nome.Port.CellsDrop(lines, 0);
@@ -354,8 +361,15 @@ public static class Projloop {
         Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
         if (broot >= 0) {
             nome.Port.Cells gridcols = nome.Port.NewCells();
+            nome.Port.Cells pfixed = nome.Port.NewCells();
+            nome.Port.Cells pabs = nome.Port.NewCells();
+            nome.Port.Cells pposn = nome.Port.NewCells();
+            nome.Port.Cells prel = nome.Port.NewCells();
             int moved = 0;
             int pass = 0;
+            // THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
+            Layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, nome.Port.NewCells());
+            Transformlayout.TlPosition(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
             // THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:
             // auto` inline-block shrinks to fit (D944), a flex row's items
             // take their widths (D946), a grid's are placed and sized
@@ -367,16 +381,18 @@ public static class Projloop {
             int gridded = Round.RdGridWidths(model, boxes, kids, facts, intr, gridcols, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), broot, inline, dir);
             int legends = Formlayout.FlResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
             int shrunk = Round.RdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.NewCells(), broot, inline, dir);
+            int absw = PjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
             int tabled = 0;
             if (tables > 0) {
                 tabled = Tablelayout.TlWidths(boxes, kids, facts, intr, broot, inline, dir, model);
             }
-            moved = (((shrunk + flexed) + gridded) + tabled) + legends;
+            moved = ((((shrunk + absw) + flexed) + gridded) + tabled) + legends;
             while ((moved > 0) && (pass < 4)) {
                 PjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
                 Intrinsic.InFill(boxes, kids, facts, model, intr, broot);
                 moved = Round.RdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.NewCells(), broot, inline, dir);
+                moved += PjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
                 pass += 1;
             }
         }

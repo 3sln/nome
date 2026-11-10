@@ -1,0 +1,6 @@
+D1240-M1 no width pre-pass (HEAD) RED |# nome/projloop projloop/projloop.go:78:6: a declared and not used projloop/projloop.go:79:6: f declared and not used Error while executing task: engine
+D1240-M2 no height pre-solve RED |engine: 0 of 4 (0.0%)
+D1240-M3 a text-filled auto height read as a height RED |engine: 3 of 4 (75.0%)
+D1240-M4 the pre-pass needs both offsets (shrink rules skipped) RED |engine: 3 of 4 (75.0%)
+D1240-M5 no width pre-pass (HEAD, as an assertion) RED |engine: 2 of 4 (50.0%)
+D1240-M6 no height pre-solve (bottom ignored) RED |- /private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/wt-cd8/./kin/scripts/emit:85:37 user                                            - /privat

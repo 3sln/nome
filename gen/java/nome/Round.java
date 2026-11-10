@@ -1627,8 +1627,12 @@ public final class Round {
         b = 0;
         while (b < n) {
             nome.Port.cellsPush(widths, Blocklayout.bmAt(model, b, Blocklayout.bmInlineSize()));
+            // ONLY ITS OWN (D1240): an absolutely positioned box's
+            // pre-solved width (`rd-abs-widths`) is that function's to redo.
             if (Blocklayout.bmAt(model, b, Blocklayout.bmShrunk()) == 1) {
-                nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), Sizing.szAuto());
+                if ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) || (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0)) {
+                    nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), Sizing.szAuto());
+                }
             }
             b += 1;
         }
@@ -1682,6 +1686,54 @@ public final class Round {
             b += 1;
         }
         return wrote;
+    }
+    public static int rdAbsWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells rows, nome.Port.Cells posn, nome.Port.Cells parents, nome.Port.Cells widths, nome.Port.Cells poi, int fixed, int root, int inline, int dir) {
+        int count = rdFxCount(rows);
+        int moved = 0;
+        int i = 0;
+        if (count >= 0) {
+            return 0;
+        }
+        if (root < 0) {
+            return 0;
+        }
+        Positioned.poParents(boxes, kids, parents);
+        nome.Port.cellsDrop(widths, 0);
+        int w = 0;
+        while (w < Boxtree.bxCount(boxes)) {
+            nome.Port.cellsPush(widths, 0);
+            w += 1;
+        }
+        Blocklayout.blContentInline(model, boxes, kids, root, inline, dir, widths);
+        while (i < count) {
+            int box = rdFxAt(rows, i, rdFxBox());
+            int cb = -1;
+            int wide = inline;
+            if (fixed == 0) {
+                cb = Positioned.poContainer(parents, posn, box);
+            }
+            if (cb >= 0) {
+                wide = nome.Port.cellsAt(widths, cb) + ((Blocklayout.bmAt(model, cb, Blocklayout.bmEdgesInlineStart()) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart())) + (Blocklayout.bmAt(model, cb, Blocklayout.bmEdgesInlineEnd()) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineEnd())));
+            }
+            if ((Sizing.szIsAuto(Blocklayout.bmPctOf(model, box)) == 1) && ((Blocklayout.bmAt(model, box, Blocklayout.bmShrunk()) == 1) || (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1))) {
+                int ls = Layoutplans.mpEval(model, box, 102, wide, rdFxInset(rows, i, rdFxInlineStart(), rdFxInlineStartPct(), wide));
+                int le = Layoutplans.mpEval(model, box, 103, wide, rdFxInset(rows, i, rdFxInlineEnd(), rdFxInlineEndPct(), wide));
+                if ((ls != Positioned.poAuto()) || (le != Positioned.poAuto())) {
+                    Positioned.poInline(wide, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), Sizing.szAuto(), ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), 0, Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), 0, poi);
+                    int used = Blocklayout.bmClampInline(model, box, Positioned.poSize(poi));
+                    if (used < 0) {
+                        used = 0;
+                    }
+                    if (used != Blocklayout.bmAt(model, box, Blocklayout.bmInlineSize())) {
+                        moved += 1;
+                    }
+                    nome.Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
+                    nome.Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmShrunk(), 1);
+                }
+            }
+            i += 1;
+        }
+        return moved;
     }
     public static int rdFlexKid(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int b, int which) {
         // Container `b`'s in-flow child number `which`, or -1.
@@ -4087,6 +4139,12 @@ public final class Round {
         }
         return filled;
     }
+    public static int rdFxSize(nome.Port.Cells model, int box, int avail) {
+        if (Blocklayout.bmAt(model, box, Blocklayout.bmShrunk()) == 1) {
+            return Sizing.szAuto();
+        }
+        return Blocklayout.bmUsedInline(model, box, avail);
+    }
     public static int rdFxOne(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob) {
         // One fixed box on one page, appended to the placements.
         // `oi` and `ob` are where the containing block's padding box starts
@@ -4114,7 +4172,9 @@ public final class Round {
         // 10.2, 10.3.7): `avail`, resolved here -- the size cell alone
         // said `auto` for it and the ladder shrank the box to fit, which a
         // border-box one escaped only while D1232's walk froze it as a length.
-        Positioned.poInline(avail, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), Blocklayout.bmUsedInline(model, box, avail), ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), rtl, poi);
+        // A WIDTH `rd-abs-widths` PRE-SOLVED (D1240) is `auto` again here,
+        // solved against the containing block as laid out.
+        Positioned.poInline(avail, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), rdFxSize(model, box, avail), ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), rtl, poi);
         // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
         // box's own inline size against the space it is given, so the
         // space to give it is the width the ladder chose plus the box's
@@ -4133,6 +4193,43 @@ public final class Round {
         if (Sizing.szIsAuto(Blocklayout.bmPctOf(model, box)) == 0) {
             nome.Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), Positioned.poSize(poi));
             nome.Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmInlinePct(), Sizing.szAuto());
+        }
+        if (Blocklayout.bmAt(model, box, Blocklayout.bmShrunk()) == 1) {
+            nome.Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), Positioned.poSize(poi));
+        }
+        // AND AN `auto` HEIGHT BETWEEN `top` AND `bottom` IS THE REST OF THE
+        // CONTAINING BLOCK (D1240; CSS 2.1 10.6.4 rule 5, its margins'
+        // `auto` nought), written before the layout below, which draws the
+        // box at its size cell -- the ladder after it only places the box.
+        // An `auto` one the text pass filled with its line total is
+        // `bm-content-block`'s. 10.7's clamps follow it.
+        int pbs = Layoutplans.mpEval(model, box, 100, room, rdFxInset(fixed, i, rdFxBlockStart(), rdFxBlockStartPct(), room));
+        int pbe = Layoutplans.mpEval(model, box, 101, room, rdFxInset(fixed, i, rdFxBlockEnd(), rdFxBlockEndPct(), room));
+        int cell = Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize());
+        if (((pbs != Positioned.poAuto()) && (pbe != Positioned.poAuto())) && ((Sizing.szIsAuto(cell) == 1) || (Blocklayout.bmContentBlock(model, box) == 1))) {
+            int ms = Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart());
+            int me = Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd());
+            if (Sizing.szIsAuto(ms) == 1) {
+                ms = 0;
+            }
+            if (Sizing.szIsAuto(me) == 1) {
+                me = 0;
+            }
+            int h = room - ((pbs + pbe) + ((ms + me) + (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()))));
+            int hi = Blocklayout.bmAt(model, box, Blocklayout.bmMaxBlock());
+            int lo = Blocklayout.bmAt(model, box, Blocklayout.bmMinBlock());
+            if (Sizing.szIsAuto(hi) == 0) {
+                if (h > hi) {
+                    h = hi;
+                }
+            }
+            if (lo > h) {
+                h = lo;
+            }
+            if (h < 0) {
+                h = 0;
+            }
+            nome.Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), h);
         }
         // A formatting context of its own, so no float reaches it (D978).
         nome.Port.cellsDrop(flts, 0);

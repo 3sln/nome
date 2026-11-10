@@ -746,6 +746,44 @@ func main() {
         check("deprecated system colour: a border in one, and the colour itself",ink(`.k{border-left:10px solid ThreeDFace}.w{color:windowtext;background:red}`,`<p class=k>a</p>`,`<p class=w style="border-left:10px solid buttonhighlight">a</p>`),"[68@640] [R0,0,25600,1135 68@640]")
     }
 
+    // D1240 (CD8): an absolutely positioned box's auto size between two
+    // insets is the rest of its containing block (CSS 2.1 10.3.7 rule 5,
+    // 10.6.4 rule 5), and with one inset it shrinks to fit what is left
+    // (rules 1 and 3). The ladder solved the width, but the text pass had
+    // broken the box's lines at the parent's width, and the block axis read
+    // the line total the text pass writes into an auto height as a height.
+    // Red fills `x,y,w,h` and glyphs `id@x,y`, LU; the containing block
+    // 400x200px; 16px serif, `a` 455, a line 1135.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        ink:=func(bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=e.Expand(`<!doctype html><style>body{margin:0}.cb{position:relative;width:400px;height:200px}.r{position:absolute;background:red}</style><div class=cb>`+body+`</div>`);d.Resolve(e)
+                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    switch displaylist.DlOp(t,a) {
+                    case displaylist.DlFill():
+                        if displaylist.DlFillColour(t,a)!=-65536 {continue}
+                        p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                        for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                        out=append(out,fmt.Sprint("R",x0,",",y0,",",x1-x0,",",y1-y0))
+                    case displaylist.DlGlyphs(), 29:
+                        for k:=int32(0);k<displaylist.DlGlyphCount(t,a);k++ { if displaylist.DlGlyphId(t,a,k)!=3 {out=append(out,fmt.Sprint(displaylist.DlGlyphX(t,a,k),",",displaylist.DlGlyphY(t,a,k)))} }
+                    }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        w:=`aaaa aaaa aaaa aaaa aaaa aaaa`
+        check("abspos insets: left and right give the width and its lines",ink(`<div class=r style="left:10px;right:200px;top:0">`+w+`</div>`,`<div class=r style="left:10px;right:200px;top:0;padding:0 5px">`+w+`</div>`),"[R640,0,12160,2270 640,913 1095,913 1550,913 2005,913 2716,913 3171,913 3626,913 4081,913 4792,913 5247,913 5702,913 6157,913 6868,913 7323,913 7778,913 8233,913 8944,913 9399,913 9854,913 10309,913 640,2048 1095,2048 1550,2048 2005,2048] [R640,0,12160,2270 960,913 1415,913 1870,913 2325,913 3036,913 3491,913 3946,913 4401,913 5112,913 5567,913 6022,913 6477,913 7188,913 7643,913 8098,913 8553,913 9264,913 9719,913 10174,913 10629,913 960,2048 1415,2048 1870,2048 2325,2048]")
+        check("abspos insets: one inset shrinks to what is left",ink(`<div class=r style="right:300px;top:0">`+w+`</div>`,`<div class=r style="left:300px;top:0">`+w+`</div>`),"[R0,0,6400,2270 0,913 455,913 910,913 1365,913 2076,913 2531,913 2986,913 3441,913 4152,913 4607,913 5062,913 5517,913 0,2048 455,2048 910,2048 1365,2048 2076,2048 2531,2048 2986,2048 3441,2048 4152,2048 4607,2048 5062,2048 5517,2048] [R19200,0,6400,2270 19200,913 19655,913 20110,913 20565,913 21276,913 21731,913 22186,913 22641,913 23352,913 23807,913 24262,913 24717,913 19200,2048 19655,2048 20110,2048 20565,2048 21276,2048 21731,2048 22186,2048 22641,2048 23352,2048 23807,2048 24262,2048 24717,2048]")
+        check("abspos insets: top and bottom give the height",ink(`<div class=r style="left:0;width:100px;top:100px;bottom:10px">a</div>`,`<div class=r style="left:0;width:100px;top:100px;bottom:10px"><p style="margin:0">a</p></div>`,`<div class=r style="left:0;width:100px;top:50%;bottom:0">a</div>`),"[R0,6400,6400,5760 0,7313] [R0,6400,6400,5760 0,7313] [R0,6400,6400,6400 0,7313]")
+        check("abspos insets: an auto width or height without both insets is the content's",ink(`<div class=r style="left:10px;top:0">aa</div>`,`<div class=r style="left:0;width:100px;top:100px">a</div>`),"[R640,0,910,1135 640,913 1095,913] [R0,6400,6400,1135 0,7313]")
+    }
+
     // D1225: a floated picture with no line box after it is drawn. Inline
     // content that is only floats makes no line (CSS 2.1 9.4.2), so the
     // float's anchor is line -1 and `bl-layout`'s walk over the lines a

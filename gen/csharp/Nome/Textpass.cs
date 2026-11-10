@@ -1761,6 +1761,7 @@ public static class Textpass {
         if ((Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize()) == Sizing.SzAuto()) || (nome.Port.CellsAt(auto, b) == 1)) {
             int pending = TpPendingBlockEdges(model, b);
             nome.Port.CellsSet(auto, b, 1);
+            Blocklayout.BmSetContentBlock(model, b);
             nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), total + pending);
         }
         if ((traced > 0) || ((nome.Port.CellsLen(rects) > 0) && (nome.Port.CellsAt(rects, 0) == Inlinerect.IrImageMarker()))) {

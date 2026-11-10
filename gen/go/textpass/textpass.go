@@ -1849,6 +1849,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	if (blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) == sizing.SzAuto()) || (port.CellsAt(auto, b) == 1) {
 		var pending int32 = tpPendingBlockEdges(model, b)
 		port.CellsSet(auto, b, 1)
+		blocklayout.BmSetContentBlock(model, b)
 		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total+pending)
 	}
 	if (traced > 0) || ((port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker())) {

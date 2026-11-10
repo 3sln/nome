@@ -116,7 +116,7 @@
                                 rd-bands-at rd-bands-para rd-bands-stride]]
             [nome.fragment :refer [fr-at ff-block-size]]
             [nome.adjoin :refer [af-stride af-at af-flow]]
-            [nome.blocklayout :refer [bm-at bm-stride bm-block-size bm-shrunk
+            [nome.blocklayout :refer [bm-set-content-block bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of
                                       bm-edges-inline-start
                                       bm-edges-block-start
@@ -1758,6 +1758,7 @@
               (== (cells-at auto b) 1))
         (let [^I32 pending (tp-pending-block-edges model b)]
           (cells-set auto b 1)
+          (bm-set-content-block model b)
           (cells-set model (+ (* b (bm-stride)) (bm-block-size))
                      (+ total pending)))))
     (if (or (> traced 0) (and (> (cells-len rects) 0) (== (cells-at rects 0) (ir-image-marker))))

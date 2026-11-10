@@ -1653,8 +1653,12 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
     b = 0;
     while b < n {
         crate::port::cells_push(widths, bm_at(model, b, bm_inline_size()));
+        // ONLY ITS OWN (D1240): an absolutely positioned box's
+        // pre-solved width (`rd-abs-widths`) is that function's to redo.
         if bm_at(model, b, bm_shrunk()) == 1 {
-            crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), sz_auto());
+            if (bx_at(boxes, b, bf_outer()) == ot_inline()) || (bm_at(model, b, bm_float()) != 0) {
+                crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), sz_auto());
+            }
         }
         b += 1;
     }
@@ -1708,6 +1712,54 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
         b += 1;
     }
     return wrote;
+}
+pub fn rd_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, rows: &mut crate::port::Cells, posn: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, fixed: i32, root: i32, inline: i32, dir: i32) -> i32 {
+    let count: i32 = rd_fx_count(rows);
+    let mut moved: i32 = 0;
+    let mut i: i32 = 0;
+    if count >= 0 {
+        return 0;
+    }
+    if root < 0 {
+        return 0;
+    }
+    po_parents(boxes, kids, parents);
+    crate::port::cells_drop(widths, 0);
+    let mut w: i32 = 0;
+    while w < bx_count(boxes) {
+        crate::port::cells_push(widths, 0);
+        w += 1;
+    }
+    bl_content_inline(model, boxes, kids, root, inline, dir, widths);
+    while i < count {
+        let r#box: i32 = rd_fx_at(rows, i, rd_fx_box());
+        let mut cb: i32 = -1;
+        let mut wide: i32 = inline;
+        if fixed == 0 {
+            cb = po_container(parents, posn, r#box);
+        }
+        if cb >= 0 {
+            wide = crate::port::cells_at(widths, cb) + ((bm_at(model, cb, bm_edges_inline_start()) - bm_at(model, cb, bm_border_inline_start())) + (bm_at(model, cb, bm_edges_inline_end()) - bm_at(model, cb, bm_border_inline_end())));
+        }
+        if (sz_is_auto(bm_pct_of(model, r#box)) == 1) && ((bm_at(model, r#box, bm_shrunk()) == 1) || (sz_is_auto(bm_inline_of(model, r#box)) == 1)) {
+            let ls: i32 = mp_eval(model, r#box, 102, wide, rd_fx_inset(rows, i, rd_fx_inline_start(), rd_fx_inline_start_pct(), wide));
+            let le: i32 = mp_eval(model, r#box, 103, wide, rd_fx_inset(rows, i, rd_fx_inline_end(), rd_fx_inline_end_pct(), wide));
+            if (ls != po_auto()) || (le != po_auto()) {
+                po_inline(wide, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), sz_auto(), ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), 0, bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), 0, poi);
+                let mut used: i32 = bm_clamp_inline(model, r#box, po_size(poi));
+                if used < 0 {
+                    used = 0;
+                }
+                if used != bm_at(model, r#box, bm_inline_size()) {
+                    moved += 1;
+                }
+                crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_size(), used);
+                crate::port::cells_set(model, (r#box * bm_stride()) + bm_shrunk(), 1);
+            }
+        }
+        i += 1;
+    }
+    return moved;
 }
 pub(crate) fn rd_flex_kid(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, b: i32, which: i32) -> i32 {
     // Container `b`'s in-flow child number `which`, or -1.
@@ -4113,6 +4165,12 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
     }
     return filled;
 }
+pub(crate) fn rd_fx_size(model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
+    if bm_at(model, r#box, bm_shrunk()) == 1 {
+        return sz_auto();
+    }
+    return bm_used_inline(model, r#box, avail);
+}
 pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32, oi: i32, ob: i32) -> i32 {
     // One fixed box on one page, appended to the placements.
     // `oi` and `ob` are where the containing block's padding box starts
@@ -4140,7 +4198,9 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // 10.2, 10.3.7): `avail`, resolved here -- the size cell alone
     // said `auto` for it and the ladder shrank the box to fit, which a
     // border-box one escaped only while D1232's walk froze it as a length.
-    po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), bm_used_inline(model, r#box, avail), ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
+    // A WIDTH `rd-abs-widths` PRE-SOLVED (D1240) is `auto` again here,
+    // solved against the containing block as laid out.
+    po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), rd_fx_size(model, r#box, avail), ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
     // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
     // box's own inline size against the space it is given, so the
     // space to give it is the width the ladder chose plus the box's
@@ -4159,6 +4219,43 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     if sz_is_auto(bm_pct_of(model, r#box)) == 0 {
         crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_size(), po_size(poi));
         crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_pct(), sz_auto());
+    }
+    if bm_at(model, r#box, bm_shrunk()) == 1 {
+        crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_size(), po_size(poi));
+    }
+    // AND AN `auto` HEIGHT BETWEEN `top` AND `bottom` IS THE REST OF THE
+    // CONTAINING BLOCK (D1240; CSS 2.1 10.6.4 rule 5, its margins'
+    // `auto` nought), written before the layout below, which draws the
+    // box at its size cell -- the ladder after it only places the box.
+    // An `auto` one the text pass filled with its line total is
+    // `bm-content-block`'s. 10.7's clamps follow it.
+    let pbs: i32 = mp_eval(model, r#box, 100, room, rd_fx_inset(fixed, i, rd_fx_block_start(), rd_fx_block_start_pct(), room));
+    let pbe: i32 = mp_eval(model, r#box, 101, room, rd_fx_inset(fixed, i, rd_fx_block_end(), rd_fx_block_end_pct(), room));
+    let cell: i32 = bm_at(model, r#box, bm_block_size());
+    if ((pbs != po_auto()) && (pbe != po_auto())) && ((sz_is_auto(cell) == 1) || (bm_content_block(model, r#box) == 1)) {
+        let mut ms: i32 = bm_at(model, r#box, bm_margin_block_start());
+        let mut me: i32 = bm_at(model, r#box, bm_margin_block_end());
+        if sz_is_auto(ms) == 1 {
+            ms = 0;
+        }
+        if sz_is_auto(me) == 1 {
+            me = 0;
+        }
+        let mut h: i32 = room - ((pbs + pbe) + ((ms + me) + (bm_at(model, r#box, bm_edges_block_start()) + bm_at(model, r#box, bm_edges_block_end()))));
+        let hi: i32 = bm_at(model, r#box, bm_max_block());
+        let lo: i32 = bm_at(model, r#box, bm_min_block());
+        if sz_is_auto(hi) == 0 {
+            if h > hi {
+                h = hi;
+            }
+        }
+        if lo > h {
+            h = lo;
+        }
+        if h < 0 {
+            h = 0;
+        }
+        crate::port::cells_set(model, (r#box * bm_stride()) + bm_block_size(), h);
     }
     // A formatting context of its own, so no float reaches it (D978).
     crate::port::cells_drop(flts, 0);

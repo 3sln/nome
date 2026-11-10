@@ -1761,6 +1761,7 @@ public final class Textpass {
         if ((Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize()) == Sizing.szAuto()) || (nome.Port.cellsAt(auto, b) == 1)) {
             int pending = tpPendingBlockEdges(model, b);
             nome.Port.cellsSet(auto, b, 1);
+            Blocklayout.bmSetContentBlock(model, b);
             nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), total + pending);
         }
         if ((traced > 0) || ((nome.Port.cellsLen(rects) > 0) && (nome.Port.cellsAt(rects, 0) == Inlinerect.irImageMarker()))) {

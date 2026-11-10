@@ -56,7 +56,7 @@
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-check-cap se-winner se-holds
                                  se-cycle-length]]
-            [nome.round :refer [rd-printed-break rd-placements rd-line-windows
+            [nome.round :refer [rd-abs-widths rd-printed-break rd-placements rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-next
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-flex-widths
@@ -86,6 +86,15 @@
 (defn ^:pub ^I32 pj-info-replayed [] (return 5))
 (defn ^:pub ^I32 pj-info-forgot [] (return 6))
 (defn ^:pub ^I32 pj-info-progression [] (return 7))
+
+(defn ^I32 pj-abs-widths [^:mut ^Cells model ^Cells boxes ^Cells kids ^Cells intr
+                         ^Cells pfixed ^Cells pabs ^Cells pposn ^I32 broot
+                         ^I32 inline ^I32 dir]
+  (comment "Every absolutely positioned and fixed box's width before its")
+  (comment "lines are broken (D1240, `rd-abs-widths`); how many moved.")
+  (let [^I32 a (rd-abs-widths model boxes kids intr pabs pposn (new-cells) (new-cells) (new-cells) 0 broot inline dir)
+        ^I32 f (rd-abs-widths model boxes kids intr pfixed pposn (new-cells) (new-cells) (new-cells) 1 broot inline dir)]
+    (return (+ a f))))
 
 (defn ^I32 pj-clear-text [^:mut ^Cells lines ^:mut ^Cells heights
                           ^:mut ^Cells texts ^:mut ^Cells runs
@@ -446,8 +455,12 @@
                       inline dir root 1)
     (if (>= broot 0)
       (let [^Cells gridcols (new-cells)
+            ^Cells pfixed (new-cells) ^Cells pabs (new-cells) ^Cells pposn (new-cells) ^Cells prel (new-cells)
             ^:mut ^I32 moved 0
             ^:mut ^I32 pass 0]
+        (comment "THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.")
+        (lo-positioned-rows boxes t rows lens wmd pfixed pabs pposn prel (new-cells))
+        (tl-position boxes kids nodes t rows pfixed pabs pposn prel)
         (comment "THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:")
         (comment "auto` inline-block shrinks to fit (D944), a flex row's items")
         (comment "take their widths (D946), a grid's are placed and sized")
@@ -471,10 +484,11 @@
               ^I32 legends (fl-resolve boxes kids nodes text t rows lens intr model broot inline dir)
               ^I32 shrunk (rd-shrink-inline-blocks model boxes kids intr
                                                    (new-cells) broot inline
-                                                   dir)]
+                                                   dir)
+              ^I32 absw (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)]
           (let [^:mut ^I32 tabled 0]
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
-            (set moved (+ (+ (+ (+ shrunk flexed) gridded) tabled) legends))))
+            (set moved (+ (+ (+ (+ (+ shrunk absw) flexed) gridded) tabled) legends))))
         (while (and (> moved 0) (< pass 4))
           (do (pj-clear-text lines heights texts runs uni atomics)
               (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
@@ -487,6 +501,7 @@
               (set moved (rd-shrink-inline-blocks model boxes kids intr
                                                   (new-cells) broot inline
                                                   dir))
+              (set moved (+ moved (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)))
               (set pass (+ pass 1))))))
     (comment "AND EVERY PERCENTAGE HEIGHT against a definite containing")
     (comment "block's (D883), after the text pass's percentage paddings.")

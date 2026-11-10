@@ -72,6 +72,14 @@ func PjInfoProgression() int32 {
 	return 7
 }
 
+func pjAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, pfixed *port.Cells, pabs *port.Cells, pposn *port.Cells, broot int32, inline int32, dir int32) int32 {
+	// Every absolutely positioned and fixed box's width before its
+	// lines are broken (D1240, `rd-abs-widths`); how many moved.
+	var a int32 = round.RdAbsWidths(model, boxes, kids, intr, pabs, pposn, port.NewCells(), port.NewCells(), port.NewCells(), 0, broot, inline, dir)
+	var f int32 = round.RdAbsWidths(model, boxes, kids, intr, pfixed, pposn, port.NewCells(), port.NewCells(), port.NewCells(), 1, broot, inline, dir)
+	return a + f
+}
+
 func pjClearText(lines *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells) int32 {
 	// The six arenas a text pass refills, emptied before it does.
 	port.CellsDrop(lines, 0)
@@ -407,8 +415,15 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
 	if broot >= 0 {
 		var gridcols *port.Cells = port.NewCells()
+		var pfixed *port.Cells = port.NewCells()
+		var pabs *port.Cells = port.NewCells()
+		var pposn *port.Cells = port.NewCells()
+		var prel *port.Cells = port.NewCells()
 		var moved int32 = 0
 		var pass int32 = 0
+		// THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
+		layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, port.NewCells())
+		transformlayout.TlPosition(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel)
 		// THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:
 		// auto` inline-block shrinks to fit (D944), a flex row's items
 		// take their widths (D946), a grid's are placed and sized
@@ -420,16 +435,18 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var gridded int32 = round.RdGridWidths(model, boxes, kids, facts, intr, gridcols, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir)
 		var legends int32 = formlayout.FlResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir)
 		var shrunk int32 = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, inline, dir)
+		var absw int32 = pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
 		var tabled int32 = 0
 		if tables > 0 {
 			tabled = tablelayout.TlWidths(boxes, kids, facts, intr, broot, inline, dir, model)
 		}
-		moved = (((shrunk + flexed) + gridded) + tabled) + legends
+		moved = ((((shrunk + absw) + flexed) + gridded) + tabled) + legends
 		for (moved > 0) && (pass < 4) {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
 			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
 			intrinsic.InFill(boxes, kids, facts, model, intr, broot)
 			moved = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, inline, dir)
+			moved += pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
 			pass += 1
 		}
 	}

@@ -1755,8 +1755,12 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 	b = 0
 	for b < n {
 		port.CellsPush(widths, blocklayout.BmAt(model, b, blocklayout.BmInlineSize()))
+		// ONLY ITS OWN (D1240): an absolutely positioned box's
+		// pre-solved width (`rd-abs-widths`) is that function's to redo.
 		if blocklayout.BmAt(model, b, blocklayout.BmShrunk()) == 1 {
-			port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), sizing.SzAuto())
+			if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) || (blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0) {
+				port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), sizing.SzAuto())
+			}
 		}
 		b += 1
 	}
@@ -1810,6 +1814,55 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		b += 1
 	}
 	return wrote
+}
+
+func RdAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, rows *port.Cells, posn *port.Cells, parents *port.Cells, widths *port.Cells, poi *port.Cells, fixed int32, root int32, inline int32, dir int32) int32 {
+	var count int32 = RdFxCount(rows)
+	var moved int32 = 0
+	var i int32 = 0
+	if count >= 0 {
+		return 0
+	}
+	if root < 0 {
+		return 0
+	}
+	positioned.PoParents(boxes, kids, parents)
+	port.CellsDrop(widths, 0)
+	var w int32 = 0
+	for w < boxtree.BxCount(boxes) {
+		port.CellsPush(widths, 0)
+		w += 1
+	}
+	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
+	for i < count {
+		var box int32 = RdFxAt(rows, i, RdFxBox())
+		var cb int32 = -1
+		var wide int32 = inline
+		if fixed == 0 {
+			cb = positioned.PoContainer(parents, posn, box)
+		}
+		if cb >= 0 {
+			wide = port.CellsAt(widths, cb) + ((blocklayout.BmAt(model, cb, blocklayout.BmEdgesInlineStart()) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())) + (blocklayout.BmAt(model, cb, blocklayout.BmEdgesInlineEnd()) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())))
+		}
+		if (sizing.SzIsAuto(blocklayout.BmPctOf(model, box)) == 1) && ((blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1) || (sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1)) {
+			var ls int32 = layoutplans.MpEval(model, box, 102, wide, rdFxInset(rows, i, RdFxInlineStart(), RdFxInlineStartPct(), wide))
+			var le int32 = layoutplans.MpEval(model, box, 103, wide, rdFxInset(rows, i, RdFxInlineEnd(), RdFxInlineEndPct(), wide))
+			if (ls != positioned.PoAuto()) || (le != positioned.PoAuto()) {
+				positioned.PoInline(wide, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), sizing.SzAuto(), ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), 0, blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), 0, poi)
+				var used int32 = blocklayout.BmClampInline(model, box, positioned.PoSize(poi))
+				if used < 0 {
+					used = 0
+				}
+				if used != blocklayout.BmAt(model, box, blocklayout.BmInlineSize()) {
+					moved += 1
+				}
+				port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
+				port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmShrunk(), 1)
+			}
+		}
+		i += 1
+	}
+	return moved
 }
 
 func rdFlexKid(boxes *port.Cells, kids *port.Cells, facts *port.Cells, b int32, which int32) int32 {
@@ -4297,6 +4350,13 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 	return filled
 }
 
+func rdFxSize(model *port.Cells, box int32, avail int32) int32 {
+	if blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1 {
+		return sizing.SzAuto()
+	}
+	return blocklayout.BmUsedInline(model, box, avail)
+}
+
 func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, page int32, i int32, avail int32, room int32, mode int32, dir int32, oi int32, ob int32) int32 {
 	// One fixed box on one page, appended to the placements.
 	// `oi` and `ob` are where the containing block's padding box starts
@@ -4324,7 +4384,9 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// 10.2, 10.3.7): `avail`, resolved here -- the size cell alone
 	// said `auto` for it and the ladder shrank the box to fit, which a
 	// border-box one escaped only while D1232's walk froze it as a length.
-	positioned.PoInline(avail, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), blocklayout.BmUsedInline(model, box, avail), ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), rtl, poi)
+	// A WIDTH `rd-abs-widths` PRE-SOLVED (D1240) is `auto` again here,
+	// solved against the containing block as laid out.
+	positioned.PoInline(avail, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), rdFxSize(model, box, avail), ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), rtl, poi)
 	// AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
 	// box's own inline size against the space it is given, so the
 	// space to give it is the width the ladder chose plus the box's
@@ -4343,6 +4405,43 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	if sizing.SzIsAuto(blocklayout.BmPctOf(model, box)) == 0 {
 		port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlineSize(), positioned.PoSize(poi))
 		port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlinePct(), sizing.SzAuto())
+	}
+	if blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1 {
+		port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlineSize(), positioned.PoSize(poi))
+	}
+	// AND AN `auto` HEIGHT BETWEEN `top` AND `bottom` IS THE REST OF THE
+	// CONTAINING BLOCK (D1240; CSS 2.1 10.6.4 rule 5, its margins'
+	// `auto` nought), written before the layout below, which draws the
+	// box at its size cell -- the ladder after it only places the box.
+	// An `auto` one the text pass filled with its line total is
+	// `bm-content-block`'s. 10.7's clamps follow it.
+	var pbs int32 = layoutplans.MpEval(model, box, 100, room, rdFxInset(fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room))
+	var pbe int32 = layoutplans.MpEval(model, box, 101, room, rdFxInset(fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room))
+	var cell int32 = blocklayout.BmAt(model, box, blocklayout.BmBlockSize())
+	if ((pbs != positioned.PoAuto()) && (pbe != positioned.PoAuto())) && ((sizing.SzIsAuto(cell) == 1) || (blocklayout.BmContentBlock(model, box) == 1)) {
+		var ms int32 = blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart())
+		var me int32 = blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd())
+		if sizing.SzIsAuto(ms) == 1 {
+			ms = 0
+		}
+		if sizing.SzIsAuto(me) == 1 {
+			me = 0
+		}
+		var h int32 = room - ((pbs + pbe) + ((ms + me) + (blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()))))
+		var hi int32 = blocklayout.BmAt(model, box, blocklayout.BmMaxBlock())
+		var lo int32 = blocklayout.BmAt(model, box, blocklayout.BmMinBlock())
+		if sizing.SzIsAuto(hi) == 0 {
+			if h > hi {
+				h = hi
+			}
+		}
+		if lo > h {
+			h = lo
+		}
+		if h < 0 {
+			h = 0
+		}
+		port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmBlockSize(), h)
 	}
 	// A formatting context of its own, so no float reaches it (D978).
 	port.CellsDrop(flts, 0)

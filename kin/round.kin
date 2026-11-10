@@ -56,7 +56,7 @@
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
             [nome.tablepage :refer [tp-repeated]]
-            [nome.blocklayout :refer [bm-clamp-inline bm-base-first bl-layout bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
+            [nome.blocklayout :refer [bm-content-block bm-clamp-inline bm-base-first bl-layout bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
                                       bl-token-at
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -1950,8 +1950,11 @@
     (set b 0)
     (while (< b n)
       (do (cells-push widths (bm-at model b (bm-inline-size)))
+          (comment "ONLY ITS OWN (D1240): an absolutely positioned box's")
+          (comment "pre-solved width (`rd-abs-widths`) is that function's to redo.")
           (if (== (bm-at model b (bm-shrunk)) 1)
-            (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) (sz-auto)))
+            (if (or (== (bx-at boxes b (bf-outer)) (ot-inline)) (!= (bm-at model b (bm-float)) 0))
+              (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) (sz-auto))))
           (set b (+ b 1))))
     (let [^:mut ^I32 ratio-box 0]
       (while (< ratio-box n)
@@ -1993,6 +1996,64 @@
                     (cells-set model (+ (* b (bm-stride)) (bm-shrunk)) 1))))))
           (set b (+ b 1))))
     (return wrote)))
+
+;; AN ABSOLUTELY POSITIONED BOX'S LINES ARE BROKEN AT ITS OWN WIDTH (D1240).
+;; CSS 2.1 10.3.7: with `width: auto`, `left` and `right` both given make the
+;; width the rest of the containing block (rule 5), and one of them given
+;; makes it shrink to fit what the other leaves (rules 1 and 3). The ladder
+;; (`rd-fx-one`) solves that after layout, but the text pass breaks every
+;; paragraph before it, at the width the content walk hands the box -- its
+;; PARENT's -- so a `left:10px; right:200px` box kept its text on one line
+;; and ran past its own edge. So the same ladder runs here, beside
+;; `rd-shrink-inline-blocks` and in its loop, against the containing block's
+;; padding box as the walk sees it (the initial one is `inline`), and the
+;; width is written as a used size with `bm-shrunk` set; `rd-fx-one` solves
+;; again against the laid-out containing block. With both offsets `auto` the
+;; width depends on the static position, which only layout knows, and is
+;; left as before. Answers how many widths moved.
+(defn ^:pub ^I32 rd-abs-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
+                                ^Cells intr ^Cells rows ^Cells posn
+                                ^:mut ^Cells parents ^:mut ^Cells widths
+                                ^:mut ^Cells poi ^I32 fixed ^I32 root
+                                ^I32 inline ^I32 dir]
+  (let [^I32 count (rd-fx-count rows) ^:mut ^I32 moved 0 ^:mut ^I32 i 0]
+    (if (== count 0) (return 0))
+    (if (< root 0) (return 0))
+    (po-parents boxes kids parents)
+    (cells-drop widths 0)
+    (let [^:mut ^I32 w 0]
+      (while (< w (bx-count boxes)) (do (cells-push widths 0) (set w (+ w 1)))))
+    (bl-content-inline model boxes kids root inline dir widths)
+    (while (< i count)
+      (do (let [^I32 box (rd-fx-at rows i (rd-fx-box))
+                ^:mut ^I32 cb -1 ^:mut ^I32 wide inline]
+            (if (== fixed 0) (set cb (po-container parents posn box)))
+            (if (>= cb 0)
+              (set wide (+ (cells-at widths cb)
+                           (+ (- (bm-at model cb (bm-edges-inline-start)) (bm-at model cb (bm-border-inline-start)))
+                              (- (bm-at model cb (bm-edges-inline-end)) (bm-at model cb (bm-border-inline-end)))))))
+            (if (and (== (sz-is-auto (bm-pct-of model box)) 1)
+                     (or (== (bm-at model box (bm-shrunk)) 1) (== (sz-is-auto (bm-inline-of model box)) 1)))
+              (let [^I32 ls (mp-eval model box 102 wide (rd-fx-inset rows i (rd-fx-inline-start) (rd-fx-inline-start-pct) wide))
+                    ^I32 le (mp-eval model box 103 wide (rd-fx-inset rows i (rd-fx-inline-end) (rd-fx-inline-end-pct) wide))]
+                (if (or (!= ls (po-auto)) (!= le (po-auto)))
+                  (do (po-inline wide
+                                 (bm-at model box (bm-edges-inline-start)) 0 0
+                                 (bm-at model box (bm-edges-inline-end))
+                                 (sz-auto) ls le
+                                 (bm-at model box (bm-margin-inline-start))
+                                 (bm-at model box (bm-margin-inline-end))
+                                 0
+                                 (bl-in-at intr box (bl-in-min))
+                                 (bl-in-at intr box (bl-in-max)) 0 poi)
+                      (let [^:mut ^I32 used (bm-clamp-inline model box (po-size poi))]
+                        (if (< used 0) (set used 0))
+                        (if (!= used (bm-at model box (bm-inline-size)))
+                          (set moved (+ moved 1)))
+                        (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) used)
+                        (cells-set model (+ (* box (bm-stride)) (bm-shrunk)) 1)))))))
+          (set i (+ i 1))))
+    (return moved)))
 
 (defn ^I32 rd-flex-kid [^Cells boxes ^Cells kids ^Cells facts ^I32 b ^I32 which]
   (comment "Container `b`'s in-flow child number `which`, or -1.")
@@ -4279,6 +4340,10 @@
           (set i (+ i 1))))
     (return filled)))
 
+(defn ^I32 rd-fx-size [^Cells model ^I32 box ^I32 avail]
+  (if (== (bm-at model box (bm-shrunk)) 1) (return (sz-auto)))
+  (return (bm-used-inline model box avail)))
+
 (defn ^I32 rd-fx-one [^:mut ^Cells frags ^:mut ^Cells links
                       ^:mut ^Cells results ^:mut ^Cells struts
                       ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -4312,10 +4377,12 @@
     (comment "10.2, 10.3.7): `avail`, resolved here -- the size cell alone")
     (comment "said `auto` for it and the ladder shrank the box to fit, which a")
     (comment "border-box one escaped only while D1232's walk froze it as a length.")
+    (comment "A WIDTH `rd-abs-widths` PRE-SOLVED (D1240) is `auto` again here,")
+    (comment "solved against the containing block as laid out.")
     (po-inline avail
                (bm-at model box (bm-edges-inline-start)) 0 0
                (bm-at model box (bm-edges-inline-end))
-               (bm-used-inline model box avail)
+               (rd-fx-size model box avail)
                ls
                le
                (bm-at model box (bm-margin-inline-start))
@@ -4341,6 +4408,31 @@
     (if (== (sz-is-auto (bm-pct-of model box)) 0)
       (do (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) (po-size poi))
           (cells-set model (+ (* box (bm-stride)) (bm-inline-pct)) (sz-auto))))
+    (if (== (bm-at model box (bm-shrunk)) 1)
+      (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) (po-size poi)))
+    (comment "AND AN `auto` HEIGHT BETWEEN `top` AND `bottom` IS THE REST OF THE")
+    (comment "CONTAINING BLOCK (D1240; CSS 2.1 10.6.4 rule 5, its margins'")
+    (comment "`auto` nought), written before the layout below, which draws the")
+    (comment "box at its size cell -- the ladder after it only places the box.")
+    (comment "An `auto` one the text pass filled with its line total is")
+    (comment "`bm-content-block`'s. 10.7's clamps follow it.")
+    (let [^I32 pbs (mp-eval model box 100 room (rd-fx-inset fixed i (rd-fx-block-start) (rd-fx-block-start-pct) room))
+          ^I32 pbe (mp-eval model box 101 room (rd-fx-inset fixed i (rd-fx-block-end) (rd-fx-block-end-pct) room))
+          ^I32 cell (bm-at model box (bm-block-size))]
+      (if (and (and (!= pbs (po-auto)) (!= pbe (po-auto)))
+               (or (== (sz-is-auto cell) 1) (== (bm-content-block model box) 1)))
+        (let [^:mut ^I32 ms (bm-at model box (bm-margin-block-start))
+              ^:mut ^I32 me (bm-at model box (bm-margin-block-end))]
+          (if (== (sz-is-auto ms) 1) (set ms 0))
+          (if (== (sz-is-auto me) 1) (set me 0))
+          (let [^:mut ^I32 h (- room (+ (+ pbs pbe) (+ (+ ms me)
+                                     (+ (bm-at model box (bm-edges-block-start)) (bm-at model box (bm-edges-block-end))))))
+                ^I32 hi (bm-at model box (bm-max-block))
+                ^I32 lo (bm-at model box (bm-min-block))]
+            (if (== (sz-is-auto hi) 0) (if (> h hi) (set h hi)))
+            (if (> lo h) (set h lo))
+            (if (< h 0) (set h 0))
+            (cells-set model (+ (* box (bm-stride)) (bm-block-size)) h)))))
     (comment "A formatting context of its own, so no float reaches it (D978).")
     (cells-drop flts 0)
     (let [^I32 inner (lu-add (po-size poi)
