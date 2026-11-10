@@ -921,13 +921,14 @@ func tpAtomicsBack(buf *port.Cells, lx *port.Cells, n int32, saved *port.Cells) 
 	return 0
 }
 
-func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, lx *port.Cells, owner *port.Cells, b int32) int32 {
+func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, lx *port.Cells, owner *port.Cells, b int32, minlines *port.Cells, maxlines *port.Cells) int32 {
 	// THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
 	// with no room and with no limit -- and its INLINE FLOATS (P3.13),
 	// whose placeholders measured nothing: the paragraph is at least
 	// as wide as its widest float, and its widest line is its text
 	// with every float beside it.
-	var imeas *port.Cells = port.NewCells()
+	// The lines of each measurement stay in `minlines` and `maxlines`
+	// for `tp-intrinsic-refined`.
 	var saved *port.Cells = port.NewCells()
 	var at int32 = b * intrinsic.InStride()
 	var lo int32 = 0
@@ -936,10 +937,10 @@ func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mod
 	var pmax int32 = 0
 	var i int32 = 0
 	tpAtomicsTo(boxes, kids, facts, model, intr, cps, buf, lx, owner, intrinsic.InMin(), saved)
-	lo = tpIntrinsicMin(cps, buf, lx, imeas)
+	lo = tpIntrinsicMin(cps, buf, lx, minlines)
 	tpAtomicsBack(buf, lx, port.CellsLen(cps), saved)
 	tpAtomicsTo(boxes, kids, facts, model, intr, cps, buf, lx, owner, intrinsic.InMax(), saved)
-	hi = tpIntrinsicMax(cps, buf, lx, imeas)
+	hi = tpIntrinsicMax(cps, buf, lx, maxlines)
 	tpAtomicsBack(buf, lx, port.CellsLen(cps), saved)
 	pmin = lo
 	pmax = hi
@@ -964,6 +965,46 @@ func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mod
 	port.CellsSet(intr, at+intrinsic.InMin(), pmin)
 	port.CellsSet(intr, at+intrinsic.InMax(), pmax)
 	return pmax
+}
+
+func tpRefinedWidest(cps *port.Cells, lx *port.Cells, painted *port.Cells, measured *port.Cells, mode int32) int32 {
+	if port.CellsLen(painted) < (port.CellsLen(cps) + 3) {
+		return 0
+	}
+	lines.LnCssMode(lx, mode)
+	var n int32 = lines.LnLineCount(measured)
+	var wide int32 = 0
+	var i int32 = 0
+	for i < n {
+		var from int32 = lines.LnLineStart(measured, i)
+		var to int32 = lines.LnVisibleEndX(cps, lx, from, lines.LnLineEnd(measured, i))
+		var refined int32 = lines.LnLineWidth(measured, i) + ((port.CellsAt(lx, 2+to) - port.CellsAt(painted, 2+to)) - (port.CellsAt(lx, 2+from) - port.CellsAt(painted, 2+from)))
+		if to > from {
+			if refined > wide {
+				wide = refined
+			}
+		}
+		i += 1
+	}
+	lines.LnCssMode(lx, 0)
+	return wide
+}
+
+func TpIntrinsicRefined(intr *port.Cells, cps *port.Cells, lx *port.Cells, painted *port.Cells, minlines *port.Cells, maxlines *port.Cells, b int32) int32 {
+	var at int32 = b * intrinsic.InStride()
+	var lo int32 = intrinsic.InWidest(minlines)
+	var hi int32 = intrinsic.InWidest(maxlines)
+	var rlo int32 = tpRefinedWidest(cps, lx, painted, minlines, 1)
+	var rhi int32 = tpRefinedWidest(cps, lx, painted, maxlines, 2)
+	if rlo > lo {
+		if rlo > port.CellsAt(intr, at+intrinsic.InMin()) {
+			port.CellsSet(intr, at+intrinsic.InMin(), rlo)
+		}
+	}
+	if rhi > hi {
+		port.CellsSet(intr, at+intrinsic.InMax(), port.CellsAt(intr, at+intrinsic.InMax())+(rhi-hi))
+	}
+	return 0
 }
 
 func TpParaAnchors(facts *port.Cells, model *port.Cells, cps *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, indent int32) int32 {
@@ -1551,6 +1592,8 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var out *port.Cells = port.NewCells()
 	var lx *port.Cells = port.NewCells()
 	var painted *port.Cells = port.NewCells()
+	var minlines *port.Cells = port.NewCells()
+	var maxlines *port.Cells = port.NewCells()
 	var controls *port.Cells = port.NewCells()
 	var boundaries *port.Cells = port.NewCells()
 	var avail int32 = port.CellsAt(widths, b)
@@ -1591,8 +1634,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries)
 	}
 	cssbreak.CbIndexWs(cps, controls, boundaries, lx)
-	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b)
+	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b, minlines, maxlines)
 	lines.LnRefine(cps, buf, precision, lx, painted)
+	TpIntrinsicRefined(intr, cps, lx, painted, minlines, maxlines, b)
 	var count int32 = 0
 	var spots *port.Cells = port.NewCells()
 	var banded int32 = 0

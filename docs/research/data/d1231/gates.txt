@@ -1,0 +1,26 @@
+engine rc=0 FAIL=0 494s
+unit rc=0 FAIL=0 200s
+limits rc=0 FAIL=0 190s
+identity rc=0 FAIL=0 188s
+check rc=0 FAIL=0 58s
+harnesses rc=0 FAIL=0 164s
+lines rc=0 FAIL=0 6s
+linebox rc=0 FAIL=0 1s
+floats rc=0 FAIL=0 1s
+flexline rc=0 FAIL=0 1s
+flexmain rc=0 FAIL=0 1s
+flexcross rc=0 FAIL=0 1s
+gridtrack rc=0 FAIL=0 1s
+tables rc=0 FAIL=0 12s
+tableauto rc=0 FAIL=0 2s
+positioned rc=0 FAIL=0 2s
+values rc=0 FAIL=0 2s
+acceptance --verify rc=0 FAIL=0 87s
+fuzz-replay rc=0 FAIL=0 546s
+driver rc=0 FAIL=0 267s
+inlinebox rc=0 FAIL=0 4s
+wpt rc=0 FAIL=0 49s
+reftest rc=0 FAIL=0 49s
+acceptance-check rc=0 FAIL=0 100s
+fonts rc=0 FAIL=0 (rerun alone; the first run failed in its wasm arm on a cold build)
+# local, one gate at a time, on an export of the committed tree (GitHub Actions refusing jobs)

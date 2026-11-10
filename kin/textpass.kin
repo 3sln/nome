@@ -109,7 +109,8 @@
                                 ln-line-count]]
             [nome.intrinsic :refer [in-stride in-min in-max in-para-min
                                     in-para-max in-inner in-outer
-                                    in-para-min-x in-para-max-x]]
+                                    in-para-min-x in-para-max-x
+                                    in-widest]]
             [nome.round :refer [rd-is-inline-block rd-ib-layout
                                 rd-last-baseline rd-para-flts rd-bands-count
                                 rd-bands-at rd-bands-para rd-bands-stride]]
@@ -878,14 +879,16 @@
 (defn ^:pub ^I32 tp-para-intrinsic [^Cells boxes ^Cells kids ^Cells facts
                                     ^Cells model ^:mut ^Cells intr
                                     ^Cells cps ^:mut ^Cells buf ^:mut ^Cells lx
-                                    ^Cells owner ^I32 b]
+                                    ^Cells owner ^I32 b ^:mut ^Cells minlines
+                                    ^:mut ^Cells maxlines]
   (comment "THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker")
   (comment "with no room and with no limit -- and its INLINE FLOATS (P3.13),")
   (comment "whose placeholders measured nothing: the paragraph is at least")
   (comment "as wide as its widest float, and its widest line is its text")
   (comment "with every float beside it.")
-  (let [^Cells imeas (new-cells)
-        ^Cells saved (new-cells)
+  (comment "The lines of each measurement stay in `minlines` and `maxlines`")
+  (comment "for `tp-intrinsic-refined`.")
+  (let [^Cells saved (new-cells)
         ^I32 at (* b (in-stride))
         ^:mut ^I32 lo 0
         ^:mut ^I32 hi 0
@@ -893,10 +896,10 @@
         ^:mut ^I32 pmax 0
         ^:mut ^I32 i 0]
     (tp-atomics-to boxes kids facts model intr cps buf lx owner (in-min) saved)
-    (set lo (tp-intrinsic-min cps buf lx imeas))
+    (set lo (tp-intrinsic-min cps buf lx minlines))
     (tp-atomics-back buf lx (cells-len cps) saved)
     (tp-atomics-to boxes kids facts model intr cps buf lx owner (in-max) saved)
-    (set hi (tp-intrinsic-max cps buf lx imeas))
+    (set hi (tp-intrinsic-max cps buf lx maxlines))
     (tp-atomics-back buf lx (cells-len cps) saved)
     (set pmin lo)
     (set pmax hi)
@@ -919,6 +922,52 @@
     (cells-set intr (+ at (in-min)) pmin)
     (cells-set intr (+ at (in-max)) pmax)
     (return pmax)))
+
+;; A BOX AT ITS MAX-CONTENT HOLDS ITS TEXT ON ONE LINE (D1231; css-sizing-3
+;; 5.1: the max-content size is the width with no soft wrap). The breaker fits
+;; with D1133's refined widths, which carry the sub-LU fractions per-glyph
+;; rounding dropped, and paints with the plain ones; the intrinsic sizes were
+;; measured with the plain ones only. Where the fractions sum up, the widest
+;; line came out short of what the breaker measures, so a shrink-to-fit box,
+;; a float or a flex item (css-flexbox-1 9.2 3E) wrapped its last word. Each
+;; size is the larger of the two readings of the SAME lines -- the breaks do
+;; not move, at no room or at no limit -- so the box holds the line as the
+;; breaker measures it and as it is painted. A line's refinement is the
+;; difference between the two indexes' running widths at its visible end and
+;; at its start (`painted` keeps the plain ones, `lx` the refined).
+(defn ^I32 tp-refined-widest [^Cells cps ^:mut ^Cells lx ^Cells painted
+                              ^Cells measured ^I32 mode]
+  (if (< (cells-len painted) (+ (cells-len cps) 3)) (return 0))
+  (ln-css-mode lx mode)
+  (let [^I32 n (ln-line-count measured)
+        ^:mut ^I32 wide 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 from (ln-line-start measured i)
+                ^I32 to (ln-visible-end-x cps lx from (ln-line-end measured i))
+                ^I32 refined (+ (ln-line-width measured i)
+                                (- (- (cells-at lx (+ 2 to)) (cells-at painted (+ 2 to)))
+                                   (- (cells-at lx (+ 2 from)) (cells-at painted (+ 2 from)))))]
+            (if (> to from)
+              (if (> refined wide) (set wide refined))))
+          (set i (+ i 1))))
+    (ln-css-mode lx 0)
+    (return wide)))
+
+(defn ^:pub ^I32 tp-intrinsic-refined [^:mut ^Cells intr ^Cells cps ^:mut ^Cells lx
+                                       ^Cells painted ^Cells minlines
+                                       ^Cells maxlines ^I32 b]
+  (let [^I32 at (* b (in-stride))
+        ^I32 lo (in-widest minlines)
+        ^I32 hi (in-widest maxlines)
+        ^I32 rlo (tp-refined-widest cps lx painted minlines 1)
+        ^I32 rhi (tp-refined-widest cps lx painted maxlines 2)]
+    (if (> rlo lo)
+      (if (> rlo (cells-at intr (+ at (in-min))))
+        (cells-set intr (+ at (in-min)) rlo)))
+    (if (> rhi hi)
+      (cells-set intr (+ at (in-max)) (+ (cells-at intr (+ at (in-max))) (- rhi hi))))
+    (return 0)))
 
 (defn ^:pub ^I32 tp-para-anchors [^Cells facts ^:mut ^Cells model
                                   ^Cells cps ^Cells buf ^Cells out
@@ -1446,6 +1495,8 @@
           (let [^Cells out (new-cells)
                 ^Cells lx (new-cells)
                 ^Cells painted (new-cells)
+                ^Cells minlines (new-cells)
+                ^Cells maxlines (new-cells)
                 ^Cells controls (new-cells)
                 ^Cells boundaries (new-cells)
                 ^I32 avail (cells-at widths b)
@@ -1479,8 +1530,10 @@
             (if (or (!= (bit-and gathered 4) 0) (== (cb-optional rows) 1))
               (cb-build boxes nodes attrs text t rows cps owner el controls boundaries))
             (cb-index-ws cps controls boundaries lx)
-            (tp-para-intrinsic boxes kids facts model intr cps buf lx owner b)
+            (tp-para-intrinsic boxes kids facts model intr cps buf lx owner b
+                               minlines maxlines)
             (ln-refine cps buf precision lx painted)
+            (tp-intrinsic-refined intr cps lx painted minlines maxlines b)
             (let [^:mut ^I32 count 0
                   ^Cells spots (new-cells)
                   ^:mut ^I32 banded 0

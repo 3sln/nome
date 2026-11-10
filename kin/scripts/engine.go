@@ -2869,6 +2869,47 @@ func main() {
 		fmt.Sprint(lc(`<style>`+fontCSS+`p{font:12px A;line-height:16px;width:536px;hyphens:none}</style><p>`+scheduleText+`</p>`)), "[2]")
 	check("wrapping precision: the schedule fits when 537px is available",
 		fmt.Sprint(lc(`<style>`+fontCSS+`p{font:12px A;line-height:16px;width:537px}</style><p>`+scheduleText+`</p>`)), "[1]")
+	// D1231 (CD1), css-sizing-3 5.1: the max-content size is the width with no
+	// soft wrap, so a box sized at it holds its text on one line. The
+	// intrinsic measure read the width index before D1133's fractions went in
+	// and the breaker read it after, so the widest line came out short and a
+	// shrink-to-fit box, a float
+	// or a flex item (css-flexbox-1 9.2 3E: its max-content) wrapped its last
+	// word: 34299 LU and two lines, where the breaker's line is 34310. Each
+	// size is the larger of the two readings: `schedule` is 3329 refined and
+	// 3328 painted, `November;` 4011 refined and 4012 painted.
+	// Blue fills `x,y,w,h` in LU; a line is 16px (1024); the inline-block sits
+	// on its line's baseline.
+	{
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/f/"
+		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
+		g := nomeapi.New(cfg)
+		med := nomeapi.Medium{Inline: 51200, FirstRoom: 51200, NextRoom: 51200, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
+		blue := func(body string) string {
+			d := g.Expand(`<style>` + fontCSS + `body{margin:0}p{margin:0;font:12px A;line-height:16px}.b{background:blue}</style>` + body)
+			d.Resolve(g)
+			pr := g.Project(d, med)
+			t := port.NewCells()
+			pr.DisplayList(g, d, 0, t)
+			var out []string
+			for a := int32(0); a < port.CellsLen(t); a = displaylist.DlNext(t, a) {
+				if displaylist.DlOp(t, a) != displaylist.DlFill() || displaylist.DlFillColour(t, a) != -16776961 {
+					continue
+				}
+				p := displaylist.DlFillPathAt(t, a)
+				out = append(out, fmt.Sprint(port.CellsAt(t, p+2), ",", port.CellsAt(t, p+3), ",", port.CellsAt(t, p+6)-port.CellsAt(t, p+2), ",", port.CellsAt(t, p+7)-port.CellsAt(t, p+3)))
+			}
+			return strings.Join(out, " ")
+		}
+		check("wrapping precision: a box at its max-content keeps its one line",
+			blue(`<p class=b style="display:inline-block">`+scheduleText+`</p>`)+" "+blue(`<p class=b style="float:left">`+scheduleText+`</p>`)+" "+blue(`<div style="display:flex"><p class=b>`+scheduleText+`</p></div>`),
+			"0,149,34310,1024 0,0,34310,1024 0,0,34310,1024")
+		check("wrapping precision: and after a forced break",
+			blue(`<p class=b style="display:inline-block">ab<br>`+scheduleText+`</p>`)+" "+blue(`<p class=b style="display:inline-block">`+scheduleText+` <br>ab</p>`)+" "+blue(`<p class=b style="display:inline-block;white-space:pre-wrap">`+scheduleText+`   <br>ab</p>`), "0,0,34310,2048 0,0,34310,2048 0,0,34950,2048")
+		check("wrapping precision: and at its min-content its widest word, whichever reading is wider",
+			blue(`<div style="width:0"><p class=b style="display:inline-block">schedule schedule</p></div>`)+" "+blue(`<div style="width:0"><p class=b style="display:inline-block">`+scheduleText+`</p></div>`), "0,0,3329,2048 0,0,4012,10240")
+	}
 	// AND THE TEXT PASS MEASURES EVERY PARAGRAPH'S INTRINSIC SIZES (D938):
 	// `intr` went into layout empty, so every min- and max-content size was
 	// nought. `hello world` is as wide as `hello` at its minimum and as both

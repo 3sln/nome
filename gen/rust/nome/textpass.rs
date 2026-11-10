@@ -887,13 +887,14 @@ pub(crate) fn tp_atomics_back(mut buf: &mut crate::port::Cells, mut lx: &mut cra
     }
     return 0;
 }
-pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32) -> i32 {
+pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32, mut minlines: &mut crate::port::Cells, mut maxlines: &mut crate::port::Cells) -> i32 {
     // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
     // with no room and with no limit -- and its INLINE FLOATS (P3.13),
     // whose placeholders measured nothing: the paragraph is at least
     // as wide as its widest float, and its widest line is its text
     // with every float beside it.
-    let imeas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // The lines of each measurement stay in `minlines` and `maxlines`
+    // for `tp-intrinsic-refined`.
     let saved: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let at: i32 = b * in_stride();
     let mut lo: i32 = 0;
@@ -902,10 +903,10 @@ pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     let mut pmax: i32 = 0;
     let mut i: i32 = 0;
     tp_atomics_to(boxes, kids, facts, model, intr, cps, buf, lx, owner, in_min(), saved);
-    lo = tp_intrinsic_min(cps, buf, lx, imeas);
+    lo = tp_intrinsic_min(cps, buf, lx, minlines);
     tp_atomics_back(buf, lx, crate::port::cells_len(cps), saved);
     tp_atomics_to(boxes, kids, facts, model, intr, cps, buf, lx, owner, in_max(), saved);
-    hi = tp_intrinsic_max(cps, buf, lx, imeas);
+    hi = tp_intrinsic_max(cps, buf, lx, maxlines);
     tp_atomics_back(buf, lx, crate::port::cells_len(cps), saved);
     pmin = lo;
     pmax = hi;
@@ -930,6 +931,44 @@ pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     crate::port::cells_set(intr, at + in_min(), pmin);
     crate::port::cells_set(intr, at + in_max(), pmax);
     return pmax;
+}
+pub(crate) fn tp_refined_widest(cps: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, painted: &mut crate::port::Cells, measured: &mut crate::port::Cells, mode: i32) -> i32 {
+    if crate::port::cells_len(painted) < (crate::port::cells_len(cps) + 3) {
+        return 0;
+    }
+    ln_css_mode(lx, mode);
+    let n: i32 = ln_line_count(measured);
+    let mut wide: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        let from: i32 = ln_line_start(measured, i);
+        let to: i32 = ln_visible_end_x(cps, lx, from, ln_line_end(measured, i));
+        let refined: i32 = ln_line_width(measured, i) + ((crate::port::cells_at(lx, 2 + to) - crate::port::cells_at(painted, 2 + to)) - (crate::port::cells_at(lx, 2 + from) - crate::port::cells_at(painted, 2 + from)));
+        if to > from {
+            if refined > wide {
+                wide = refined;
+            }
+        }
+        i += 1;
+    }
+    ln_css_mode(lx, 0);
+    return wide;
+}
+pub fn tp_intrinsic_refined(mut intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, painted: &mut crate::port::Cells, minlines: &mut crate::port::Cells, maxlines: &mut crate::port::Cells, b: i32) -> i32 {
+    let at: i32 = b * in_stride();
+    let lo: i32 = in_widest(minlines);
+    let hi: i32 = in_widest(maxlines);
+    let rlo: i32 = tp_refined_widest(cps, lx, painted, minlines, 1);
+    let rhi: i32 = tp_refined_widest(cps, lx, painted, maxlines, 2);
+    if rlo > lo {
+        if rlo > crate::port::cells_at(intr, at + in_min()) {
+            crate::port::cells_set(intr, at + in_min(), rlo);
+        }
+    }
+    if rhi > hi {
+        crate::port::cells_set(intr, at + in_max(), crate::port::cells_at(intr, at + in_max()) + (rhi - hi));
+    }
+    return 0;
 }
 pub fn tp_para_anchors(facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, indent: i32) -> i32 {
     // WHERE EACH INLINE FLOAT AND EACH ABSPOS BOX IS ANCHORED (P3.13,
@@ -1509,6 +1548,8 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let painted: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let minlines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let maxlines: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let controls: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boundaries: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let avail: i32 = crate::port::cells_at(widths, b);
@@ -1549,8 +1590,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         cb_build(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
     }
     cb_index_ws(cps, controls, boundaries, lx);
-    tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
+    tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b, minlines, maxlines);
     ln_refine(cps, buf, precision, lx, painted);
+    tp_intrinsic_refined(intr, cps, lx, painted, minlines, maxlines, b);
     let mut count: i32 = 0;
     let spots: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut banded: i32 = 0;

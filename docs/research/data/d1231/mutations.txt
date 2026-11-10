@@ -1,0 +1,5 @@
+CD1-M1 no refined reading rc=1   engine: 6 of 9 (66.7%) | red rows: wrapping precision: a box at its max-content keeps its one line; wrapping precision: and after a forced break; wrapping precision: and at its min-content its widest word, whichever reading is wider
+CD1-M2 line start not refined rc=1   engine: 8 of 9 (88.9%) | red rows: wrapping precision: and at its min-content its widest word, whichever reading is wider
+CD1-M3 min-content keeps the painted reading rc=1   engine: 8 of 9 (88.9%) | red rows: wrapping precision: and at its min-content its widest word, whichever reading is wider
+CD1-M4 max-content refined at the line end, not its visible end rc=0   engine: 9 of 9 (100.0%) | red rows: 
+CD1-M4 max-content refined at the line end, not its visible end SURVIVED rc=0   engine: 9 of 9 (100.0%) | 

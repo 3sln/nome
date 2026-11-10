@@ -845,13 +845,14 @@ public final class Textpass {
         }
         return 0;
     }
-    public static int tpParaIntrinsic(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells owner, int b) {
+    public static int tpParaIntrinsic(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells owner, int b, nome.Port.Cells minlines, nome.Port.Cells maxlines) {
         // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
         // with no room and with no limit -- and its INLINE FLOATS (P3.13),
         // whose placeholders measured nothing: the paragraph is at least
         // as wide as its widest float, and its widest line is its text
         // with every float beside it.
-        nome.Port.Cells imeas = nome.Port.newCells();
+        // The lines of each measurement stay in `minlines` and `maxlines`
+        // for `tp-intrinsic-refined`.
         nome.Port.Cells saved = nome.Port.newCells();
         int at = b * Intrinsic.inStride();
         int lo = 0;
@@ -860,10 +861,10 @@ public final class Textpass {
         int pmax = 0;
         int i = 0;
         tpAtomicsTo(boxes, kids, facts, model, intr, cps, buf, lx, owner, Intrinsic.inMin(), saved);
-        lo = tpIntrinsicMin(cps, buf, lx, imeas);
+        lo = tpIntrinsicMin(cps, buf, lx, minlines);
         tpAtomicsBack(buf, lx, nome.Port.cellsLen(cps), saved);
         tpAtomicsTo(boxes, kids, facts, model, intr, cps, buf, lx, owner, Intrinsic.inMax(), saved);
-        hi = tpIntrinsicMax(cps, buf, lx, imeas);
+        hi = tpIntrinsicMax(cps, buf, lx, maxlines);
         tpAtomicsBack(buf, lx, nome.Port.cellsLen(cps), saved);
         pmin = lo;
         pmax = hi;
@@ -888,6 +889,44 @@ public final class Textpass {
         nome.Port.cellsSet(intr, at + Intrinsic.inMin(), pmin);
         nome.Port.cellsSet(intr, at + Intrinsic.inMax(), pmax);
         return pmax;
+    }
+    public static int tpRefinedWidest(nome.Port.Cells cps, nome.Port.Cells lx, nome.Port.Cells painted, nome.Port.Cells measured, int mode) {
+        if (nome.Port.cellsLen(painted) < (nome.Port.cellsLen(cps) + 3)) {
+            return 0;
+        }
+        Lines.lnCssMode(lx, mode);
+        int n = Lines.lnLineCount(measured);
+        int wide = 0;
+        int i = 0;
+        while (i < n) {
+            int from = Lines.lnLineStart(measured, i);
+            int to = Lines.lnVisibleEndX(cps, lx, from, Lines.lnLineEnd(measured, i));
+            int refined = Lines.lnLineWidth(measured, i) + ((nome.Port.cellsAt(lx, 2 + to) - nome.Port.cellsAt(painted, 2 + to)) - (nome.Port.cellsAt(lx, 2 + from) - nome.Port.cellsAt(painted, 2 + from)));
+            if (to > from) {
+                if (refined > wide) {
+                    wide = refined;
+                }
+            }
+            i += 1;
+        }
+        Lines.lnCssMode(lx, 0);
+        return wide;
+    }
+    public static int tpIntrinsicRefined(nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells lx, nome.Port.Cells painted, nome.Port.Cells minlines, nome.Port.Cells maxlines, int b) {
+        int at = b * Intrinsic.inStride();
+        int lo = Intrinsic.inWidest(minlines);
+        int hi = Intrinsic.inWidest(maxlines);
+        int rlo = tpRefinedWidest(cps, lx, painted, minlines, 1);
+        int rhi = tpRefinedWidest(cps, lx, painted, maxlines, 2);
+        if (rlo > lo) {
+            if (rlo > nome.Port.cellsAt(intr, at + Intrinsic.inMin())) {
+                nome.Port.cellsSet(intr, at + Intrinsic.inMin(), rlo);
+            }
+        }
+        if (rhi > hi) {
+            nome.Port.cellsSet(intr, at + Intrinsic.inMax(), nome.Port.cellsAt(intr, at + Intrinsic.inMax()) + (rhi - hi));
+        }
+        return 0;
     }
     public static int tpParaAnchors(nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int indent) {
         // WHERE EACH INLINE FLOAT AND EACH ABSPOS BOX IS ANCHORED (P3.13,
@@ -1467,6 +1506,8 @@ public final class Textpass {
         nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells lx = nome.Port.newCells();
         nome.Port.Cells painted = nome.Port.newCells();
+        nome.Port.Cells minlines = nome.Port.newCells();
+        nome.Port.Cells maxlines = nome.Port.newCells();
         nome.Port.Cells controls = nome.Port.newCells();
         nome.Port.Cells boundaries = nome.Port.newCells();
         int avail = nome.Port.cellsAt(widths, b);
@@ -1507,8 +1548,9 @@ public final class Textpass {
             Cssbreak.cbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
         }
         Cssbreak.cbIndexWs(cps, controls, boundaries, lx);
-        tpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
+        tpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b, minlines, maxlines);
         Lines.lnRefine(cps, buf, precision, lx, painted);
+        tpIntrinsicRefined(intr, cps, lx, painted, minlines, maxlines, b);
         int count = 0;
         nome.Port.Cells spots = nome.Port.newCells();
         int banded = 0;
