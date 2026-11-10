@@ -42,3 +42,11 @@ schemes are opt-in. Pin resource bytes and keep bundled fonts for the
 the local packaged artifact and compares its PDF with the checked-in invoice.
 Platform-specific install commands above are instructions, not a claim of
 executed Windows/Linux validation.
+
+## Performance
+
+For large documents, consider setting the .NET GC's conserve-memory level:
+`"System.GC.ConserveMemory": 7` in `runtimeconfig.json`, or
+`DOTNET_GCConserveMemory=7` in the environment. Without it, D1230 measured the
+CLR keeping a 3.4 GB committed heap over 1.4 GB resident on a 192-chapter book,
+at the same CPU cost. Output is the same either way.

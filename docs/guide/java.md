@@ -52,3 +52,11 @@ schemes are opt-in. Pin resource bytes and keep bundled fonts for the
 the local packaged artifact and compares its PDF with the checked-in invoice.
 Platform-specific install commands above are instructions, not a claim of
 executed Windows/Linux validation.
+
+## Performance
+
+A long-running server warms the JIT once and can keep the JVM's defaults. A
+command that renders one document and exits spends much of its time compiling
+(D1230 measured 46 s of JIT on one spec document). For short-lived processes,
+run with `-XX:TieredStopAtLevel=1`, which cut CPU on that input from about 45 s
+to 16 s. Output is the same either way.
