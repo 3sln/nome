@@ -252,6 +252,36 @@ pub fn bm_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return crate::port::cells_at(model, (r#box * bm_stride()) + bm_max_inline_size());
 }
+pub fn bm_clamp_inline(model: &mut crate::port::Cells, r#box: i32, used: i32) -> i32 {
+    if r#box < 0 {
+        return used;
+    }
+    if r#box >= bm_count(model) {
+        return used;
+    }
+    let row: i32 = r#box * bm_stride();
+    let mut got: i32 = used;
+    if (crate::port::cells_at(model, row + bm_border_box()) & 1) == 1 {
+        return used;
+    }
+    if sz_is_auto(crate::port::cells_at(model, row + bm_bound_pct())) == 0 {
+        return used;
+    }
+    if sz_is_auto(crate::port::cells_at(model, row + (bm_bound_pct() + 1))) == 0 {
+        return used;
+    }
+    let hi: i32 = crate::port::cells_at(model, row + bm_max_inline_size());
+    let lo: i32 = crate::port::cells_at(model, row + bm_min_inline_size());
+    if hi != sz_no_max() {
+        if got > hi {
+            got = hi;
+        }
+    }
+    if lo > got {
+        got = lo;
+    }
+    return got;
+}
 pub fn bm_pct_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The box's percentage inline size, or `auto` -- off the end of
     // the arena too, where `bm-at`'s zero would read as `0%`.

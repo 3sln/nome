@@ -317,6 +317,37 @@ func BmMaxOf(model *port.Cells, box int32) int32 {
 	return port.CellsAt(model, (box*BmStride())+BmMaxInlineSize())
 }
 
+func BmClampInline(model *port.Cells, box int32, used int32) int32 {
+	if box < 0 {
+		return used
+	}
+	if box >= BmCount(model) {
+		return used
+	}
+	var row int32 = box * BmStride()
+	var got int32 = used
+	if (port.CellsAt(model, row+BmBorderBox()) & 1) == 1 {
+		return used
+	}
+	if sizing.SzIsAuto(port.CellsAt(model, row+BmBoundPct())) == 0 {
+		return used
+	}
+	if sizing.SzIsAuto(port.CellsAt(model, row+(BmBoundPct()+1))) == 0 {
+		return used
+	}
+	var hi int32 = port.CellsAt(model, row+BmMaxInlineSize())
+	var lo int32 = port.CellsAt(model, row+BmMinInlineSize())
+	if hi != sizing.SzNoMax() {
+		if got > hi {
+			got = hi
+		}
+	}
+	if lo > got {
+		got = lo
+	}
+	return got
+}
+
 func BmPctOf(model *port.Cells, box int32) int32 {
 	// The box's percentage inline size, or `auto` -- off the end of
 	// the arena too, where `bm-at`'s zero would read as `0%`.

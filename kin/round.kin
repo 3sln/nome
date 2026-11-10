@@ -56,7 +56,7 @@
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
             [nome.tablepage :refer [tp-repeated]]
-            [nome.blocklayout :refer [bm-base-first bl-layout bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
+            [nome.blocklayout :refer [bm-clamp-inline bm-base-first bl-layout bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
                                       bl-token-at
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -1982,6 +1982,7 @@
                       (set used lo))
                     (if (> used hi)
                       (set used hi))
+                    (set used (bm-clamp-inline model b used))
                     (comment "COUNTED ONLY WHEN IT MOVED (D967), so a caller")
                     (comment "can run the text pass and this again until")
                     (comment "nothing does: each pass knows one more level of")

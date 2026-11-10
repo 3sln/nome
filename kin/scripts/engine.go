@@ -706,6 +706,38 @@ func main() {
         check("th centre: a parent whose text-align is its initial value, even declared",xs(`<table><tr style="text-align:start"><th>a</th></tr></table>`,`<table style="text-align:start"><tr><th>a</th></tr></table>`),"[68@12572] [68@12572]")
         check("th centre: a parent's other text-align is inherited, and the author's wins",xs(`<table><tr style="text-align:left"><th>a</th></tr></table>`,`<table style="text-align:right"><tr><th>a</th></tr></table>`,`<table><tr><th style="text-align:start">a</th></tr></table>`,`<table><tr><th style="text-align:inherit">a</th></tr></table>`,`<table><tr style="text-align:end"><th>a</th></tr></table>`),"[68@64] [68@25081] [68@64] [68@64] [68@25081]")
     }
+    // D1238 (CD6): an atomic inline's advance in its line is its margin box
+    // at its used width (CSS 2.1 10.3.10 and 10.4: shrink-to-fit, then
+    // `min-width`/`max-width`); the box drew at its minimum while its line
+    // advanced by the shrunk width alone. A float is the same width. Red fills
+    // `x,y,w,h` and glyphs `id@x`, LU; the medium 400px; 16px serif, `a` 455.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        ink:=func(css string, bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}.r{background:red}`+css+`</style>`+body);d.Resolve(e)
+                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    switch displaylist.DlOp(t,a) {
+                    case displaylist.DlFill():
+                        if displaylist.DlFillColour(t,a)!=-65536 {continue}
+                        p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                        for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                        out=append(out,fmt.Sprint("R",x0,",",y0,",",x1-x0,",",y1-y0))
+                    case displaylist.DlGlyphs(), 29:
+                        for k:=int32(0);k<displaylist.DlGlyphCount(t,a);k++ { out=append(out,fmt.Sprint(displaylist.DlGlyphId(t,a,k),"@",displaylist.DlGlyphX(t,a,k))) }
+                    }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        check("atomic advance: min-width, right-aligned after text",ink(`.w{width:300px;text-align:right}.i{display:inline-block;min-width:120px;padding:0 8px}`,`<p class=w>a<span class="i r">a</span></p>`,`<p class=w>a<span class="i r" style="box-sizing:border-box">a</span></p>`),"[68@10041 R10496,0,8704,1135 68@18233] [68@11065 R11520,0,7680,1135 68@18233]")
+        check("atomic advance: max-width and a margin, then text",ink(`.i{display:inline-block;max-width:20px;padding:0 8px;margin:0 4px}`,`<p><span class="i r">aaaaaa</span>a</p>`,`<p><span class="i r" style="min-width:100px">a</span>a</p>`),"[R256,0,2304,1135 68@768 68@1223 68@1678 68@2133 68@2588 68@3043 68@2816] [R256,0,7424,1135 68@768 68@7936]")
+        check("atomic advance: a float's min-width and max-width hold the text beside it",ink(`.f{float:left;padding:0 8px}`,`<p><span class="f r" style="min-width:100px">a</span>a</p>`,`<p><span class="f r" style="max-width:20px">aaaaaa</span>a</p>`),"[R0,0,7424,1135 68@512 68@7424] [R0,0,2304,1135 68@512 68@967 68@1422 68@1877 68@2332 68@2787 68@2304]")
+    }
 
     // D1225: a floated picture with no line box after it is drawn. Inline
     // content that is only floats makes no line (CSS 2.1 9.4.2), so the

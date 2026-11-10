@@ -1,0 +1,7 @@
+D1238-M1 shrink-to-fit not clamped (HEAD) RED |  engine: 1 of 3 (33.3%)
+D1238-M2 max-width not applied SURVIVED |  engine: 3 of 3 (100.0%)
+D1238-M3 min-width not applied SURVIVED |  engine: 3 of 3 (100.0%)
+D1238-M4 a border-box bound read as content-box SURVIVED |  engine: 3 of 3 (100.0%)
+D1238-M5 max-width never applied RED |  engine: 2 of 3 (66.7%)
+D1238-M6 min-width never applied RED |  engine: 1 of 3 (33.3%)
+D1238-M7 the bounds always taken as still pending RED |  engine: 1 of 3 (33.3%)

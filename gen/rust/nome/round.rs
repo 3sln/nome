@@ -1692,6 +1692,7 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
                     if used > hi {
                         used = hi;
                     }
+                    used = bm_clamp_inline(model, b, used);
                     // COUNTED ONLY WHEN IT MOVED (D967), so a caller
                     // can run the text pass and this again until
                     // nothing does: each pass knows one more level of

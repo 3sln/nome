@@ -1666,6 +1666,7 @@ public final class Round {
                         if (used > hi) {
                             used = hi;
                         }
+                        used = Blocklayout.bmClampInline(model, b, used);
                         // COUNTED ONLY WHEN IT MOVED (D967), so a caller
                         // can run the text pass and this again until
                         // nothing does: each pass knows one more level of

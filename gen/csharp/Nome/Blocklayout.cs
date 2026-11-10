@@ -232,6 +232,36 @@ public static class Blocklayout {
         }
         return nome.Port.CellsAt(model, (box * BmStride()) + BmMaxInlineSize());
     }
+    public static int BmClampInline(nome.Port.Cells model, int box, int used) {
+        if (box < 0) {
+            return used;
+        }
+        if (box >= BmCount(model)) {
+            return used;
+        }
+        int row = box * BmStride();
+        int got = used;
+        if ((nome.Port.CellsAt(model, row + BmBorderBox()) & 1) == 1) {
+            return used;
+        }
+        if (Sizing.SzIsAuto(nome.Port.CellsAt(model, row + BmBoundPct())) == 0) {
+            return used;
+        }
+        if (Sizing.SzIsAuto(nome.Port.CellsAt(model, row + (BmBoundPct() + 1))) == 0) {
+            return used;
+        }
+        int hi = nome.Port.CellsAt(model, row + BmMaxInlineSize());
+        int lo = nome.Port.CellsAt(model, row + BmMinInlineSize());
+        if (hi != Sizing.SzNoMax()) {
+            if (got > hi) {
+                got = hi;
+            }
+        }
+        if (lo > got) {
+            got = lo;
+        }
+        return got;
+    }
     public static int BmPctOf(nome.Port.Cells model, int box) {
         // The box's percentage inline size, or `auto` -- off the end of
         // the arena too, where `bm-at`'s zero would read as `0%`.

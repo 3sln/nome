@@ -375,6 +375,28 @@
     (return (sz-no-max)))
   (return (cells-at model (+ (* box (bm-stride)) (bm-max-inline-size)))))
 
+;; A SHRUNK WIDTH IS ONLY TENTATIVE (D1238): CSS 2.1 10.4 runs `min-width`
+;; and `max-width` on whatever width 10.3 gave, shrink-to-fit included
+;; (10.3.5/10.3.9). The clamp was left to layout, so the box drew at its
+;; minimum while its line, which reads the model's size cell, advanced by the
+;; shrunk width alone: a right-aligned `min-width` badge ran past its line.
+;; Only bounds that are lengths of the content box by now are applied -- a
+;; percentage one still pending, or a border-box one not yet converted, is
+;; layout's as before.
+(defn ^:pub ^I32 bm-clamp-inline [^Cells model ^I32 box ^I32 used]
+  (if (< box 0) (return used))
+  (if (>= box (bm-count model)) (return used))
+  (let [^I32 row (* box (bm-stride))
+        ^:mut ^I32 got used]
+    (if (== (bit-and (cells-at model (+ row (bm-border-box))) 1) 1) (return used))
+    (if (== (sz-is-auto (cells-at model (+ row (bm-bound-pct)))) 0) (return used))
+    (if (== (sz-is-auto (cells-at model (+ row (+ (bm-bound-pct) 1)))) 0) (return used))
+    (let [^I32 hi (cells-at model (+ row (bm-max-inline-size)))
+          ^I32 lo (cells-at model (+ row (bm-min-inline-size)))]
+      (if (!= hi (sz-no-max)) (if (> got hi) (set got hi)))
+      (if (> lo got) (set got lo)))
+    (return got)))
+
 (defn ^:pub ^I32 bm-pct-of [^Cells model ^I32 box]
   (comment "The box's percentage inline size, or `auto` -- off the end of")
   (comment "the arena too, where `bm-at`'s zero would read as `0%`.")
