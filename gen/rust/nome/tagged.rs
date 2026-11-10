@@ -615,10 +615,13 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     if st_at(tree, el, 1) >= 0 {
         return el;
     }
-    let up: i32 = node_at(nodes, el, nf_parent());
+    let mut up: i32 = node_at(nodes, el, nf_parent());
     let mut parent: i32 = fallback;
     let kind: i32 = node_at(nodes, el, nf_kind());
     let mut role: i32 = -1;
+    if bx_generated_el(nodes, text, up) < -1 {
+        up = -1;
+    }
     if up >= 0 {
         parent = st_ensure(nodes, attrs, text, up, doc, tree);
     }

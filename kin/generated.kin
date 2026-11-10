@@ -63,7 +63,7 @@
                                xr-fn-counters xr-arg-at xr-style-at xr-sep-at
                                xr-resolve]]
             [nome.boxtree :refer [pg-stride pg-size pg-before pg-after
-                                  pg-self pg-empty pg-text pg-marker pg-footnote-call pg-footnote-marker bx-count bx-at bf-el]]
+                                  pg-self pg-empty pg-text pg-marker pg-footnote-call pg-footnote-marker pg-wrappers bx-count bx-at bf-el]]
             [nome.display :refer [dp-parse dp-marker ot-none ot-inline
                                   it-flow]]
             [nome.marker :refer [mk-content mk-image mk-string mk-space-cp]]
@@ -1270,12 +1270,34 @@
                 (return 0))))
         (return 1)))))
 
+(defn ^:pub ^I32 gn-wrap-marker [^I32 slot]
+  (comment "The cell after a pseudo-element wrapper's name (D1235): which")
+  (comment "slot it is, so `mg-pseudo-box` can find it among a box's children.")
+  (return (- -1171001 slot)))
+
+(defn ^I32 gn-new-wrapper [^:mut ^Cells nodes ^:mut ^Cells text
+                           ^:mut ^Cells wraps ^I32 el ^I32 slot]
+  (comment "THE PSEUDO-ELEMENT'S OWN NODE (D1235): a detached `span` whose")
+  (comment "parent is `el`, made BEFORE its content so that its content's nodes")
+  (comment "come after it, as children do. `gn-wrap` gives it the content and")
+  (comment "the pseudo-element's declarations once every slot is resolved.")
+  (let [^I32 name-at (cells-len text)
+        ^I32 w (new-element nodes name-at 4 (tag-span) 0)]
+    (cells-push text 115) (cells-push text 112)
+    (cells-push text 97) (cells-push text 110)
+    (cells-push text (gn-wrap-marker slot))
+    (node-put nodes w (nf-parent) el)
+    (cells-push wraps el)
+    (cells-push wraps slot)
+    (cells-push wraps w)
+    (return w)))
+
 (defn ^I32 gn-pseudo [^Cells pstyle ^Cells pidx ^:mut ^Cells nodes
                       ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells attrs
                       ^Cells cimg ^:mut ^Cells text ^:mut ^Cells pgen
                       ^:mut ^Cells pimg ^:mut ^Cells dfr ^:mut ^Cells cnm
                       ^:mut ^Cells cno ^:mut ^Cells cx ^I32 el ^I32 slot
-                      ^I32 code ^I32 free]
+                      ^I32 code ^I32 free ^:mut ^Cells wraps]
   (comment "One `::before` or `::after` (`generate`): its content read, its")
   (comment "characters put in nodes, its row written. Nothing declared is no")
   (comment "box and so is `normal`, which css-content-3 2 computes to `none`")
@@ -1296,13 +1318,16 @@
       (let [^I32 n (cells-len toks)]
         (if (!= (cl-value b toks 0 n) (cl-list))
           (return 0))
-        (let [^I32 later (gn-defers b toks n)
+        (let [^I32 wrapper (gn-new-wrapper nodes text wraps el slot)
+              ^I32 later (gn-defers b toks n)
               ^:mut ^I32 node -1
               ^:mut ^I32 outer (ot-inline)
               ^:mut ^I32 inner (it-flow)
               ^Bytes dv (new-bytes)
               ^Bytes dt (new-bytes)
               ^I32 base (+ (* el (pg-stride)) (* slot (pg-size)))]
+          (if (< wrapper 0)
+            (return 0))
           (if (== later 0)
             (set node (gn-content-node nodes text attrs cimg pimg b nb toks n
                                        el (prop-content) code cx (new-cells) (new-cells) (new-cells))))
@@ -1954,7 +1979,7 @@
                               ^Cells pa ^Cells pm ^Blob t ^Cells rows
                               ^Cells attrs ^Cells cimg ^:mut ^Cells text
                               ^:mut ^Cells pgen ^:mut ^Cells pimg
-                              ^:mut ^Cells gcx]
+                              ^:mut ^Cells gcx ^:mut ^Cells wraps]
   (comment "The `pgen` arena (`Generated`): one row per node up to the last")
   (comment "element, `ot-none` in every cell -- what a node past the end")
   (comment "reads -- and per element in document order its own `content`")
@@ -2008,11 +2033,11 @@
           (set free 0)
           (set free 1))
         (if (== (gn-pseudo pb ib nodes cdt cdx cdb attrs cimg text pgen pimg
-                           dfr cnm cno cx el (pg-before) (ps-before) free)
+                           dfr cnm cno cx el (pg-before) (ps-before) free wraps)
                 1)
           (set free 0))
         (gn-pseudo pa ia nodes cdt cdx cdb attrs cimg text pgen pimg dfr cnm cno
-                   cx el (pg-after) (ps-after) free)
+                   cx el (pg-after) (ps-after) free wraps)
         (gn-marker style index nodes cnames ctext cdt cdx cdb cel pm im t rows
                    attrs cimg text pgen pimg livals dfr cnm cno cx el gcx)
         (set p (+ p 1))))
@@ -2108,6 +2133,82 @@
     (cells-set pgen (+ at 2) (+ pseudo 1))
     (return pseudo)))
 
+;; A ::before OR ::after BOX IS ITS PSEUDO-ELEMENT'S, STYLED (D1235). CSS 2.1
+;; 12.1 and css-pseudo-4 2: the pseudo-element is a box like an element's,
+;; and every property applies to it; css-content-3 1: only `none`/`normal`
+;; suppress it, an empty string does not. The box was anonymous -- its `el`
+;; a sentinel -- so layout and paint saw no style of its own: no width,
+;; height, border, background, margin, padding, `clear` or `float`, and its
+;; text took the element's font, colour and size. `content:""` made no
+;; content node, and with no style an empty box is nothing: the clearfix
+;; (`::after{content:"";display:table;clear:both}`) and every drawn rule or
+;; dot vanished. Each pseudo-element now has a detached `span` node (made
+;; before its content, `gn-new-wrapper`) holding its content as children and
+;; its declarations as its own -- the same shape as the footnote pseudos --
+;; and its content's nodes are the wrapper's children; `pg-wrappers` names it
+;; for the box tree. `-1` (`contents`) keeps its meaning and keeps no wrapper.
+(defn ^I32 gn-wrap [^:mut ^Cells style ^:mut ^Cells index ^:mut ^Cells nodes
+                    ^Cells text ^Cells pb ^Cells pa ^:mut ^Cells pgen ^Cells wraps]
+  (if (== (cells-len wraps) 0) (return 0))
+  (let [^I32 count (node-count nodes)
+        ^Cells wb (new-cells)
+        ^Cells wa (new-cells)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 made 0]
+    (while (< i count)
+      (do (cells-push wb -1) (cells-push wa -1) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len wraps))
+      (do (let [^I32 el (cells-at wraps i)
+                ^I32 slot (cells-at wraps (+ i 1))
+                ^I32 w (cells-at wraps (+ i 2))
+                ^I32 at (+ (* el (pg-stride)) (* slot (pg-size)))]
+            (if (< (+ at 2) (cells-len pgen))
+              (let [^I32 cell (cells-at pgen (+ at 2))]
+                (if (and (!= (cells-at pgen at) (ot-none)) (>= cell 0))
+                  (let [^:mut ^I32 c (- cell 1)]
+                    (comment "THE CONTENT CELL STILL NAMES THE FIRST CONTENT NODE,")
+                    (comment "as embedders read it; the wrapper goes in its own slot.")
+                    (cells-set pgen (+ (+ (* el (pg-stride)) (* (pg-wrappers) (pg-size))) slot)
+                               (+ w 1))
+                    (if (>= c 0) (node-put nodes w (nf-first) c))
+                    (while (>= c 0)
+                      (do (node-put nodes c (nf-parent) w)
+                          (node-put nodes w (nf-last) c)
+                          (set c (node-at nodes c (nf-next)))))
+                    (if (== slot (pg-before)) (cells-set wb el w) (cells-set wa el w))
+                    (set made (+ made 1)))))))
+          (set i (+ i 3))))
+    (if (== made 0) (return 0))
+    (comment "THE DECLARATIONS, one pass over each pseudo arena, every row")
+    (comment "whose element was wrapped copied with the wrapper as its owner.")
+    (let [^:mut ^I32 r 0]
+      (while (< r (sv-count pb))
+        (do (let [^I32 el (sv-at pb r (vf-el))]
+              (if (and (>= el 0) (< el count))
+                (let [^I32 w (cells-at wb el)]
+                  (if (>= w 0)
+                    (let [^:mut ^I32 f 0]
+                      (while (< f (sv-stride))
+                        (do (if (== f (vf-el)) (cells-push style w)
+                              (cells-push style (sv-at pb r f)))
+                            (set f (+ f 1)))))))))
+            (set r (+ r 1)))))
+    (let [^:mut ^I32 r2 0]
+      (while (< r2 (sv-count pa))
+        (do (let [^I32 el (sv-at pa r2 (vf-el))]
+              (if (and (>= el 0) (< el count))
+                (let [^I32 w (cells-at wa el)]
+                  (if (>= w 0)
+                    (let [^:mut ^I32 f 0]
+                      (while (< f (sv-stride))
+                        (do (if (== f (vf-el)) (cells-push style w)
+                              (cells-push style (sv-at pa r2 f)))
+                            (set f (+ f 1)))))))))
+            (set r2 (+ r2 1)))))
+    (sv-index style index)
+    (return made)))
+
 (defn ^:pub ^I32 gn-generate [^:mut ^Cells style ^:mut ^Cells index
                               ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
                               ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells cel
@@ -2122,9 +2223,12 @@
     (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pm (ps-marker))
     ;; gn-base already checked for active notes while preparing counters.
     ;; Ordinary documents do not need a second source scan or pseudo arenas.
-    (if (== (gn-base style index nodes cnames ctext cdt cdx cdb cel pb pa pm
-                     t rows attrs cimg text pgen pimg gcx) 0)
-      (return (cw-el-count cel)))
+    (let [^Cells wraps (new-cells)
+          ^I32 any-notes (gn-base style index nodes cnames ctext cdt cdx cdb cel pb pa pm
+                                  t rows attrs cimg text pgen pimg gcx wraps)]
+      (gn-wrap style index nodes text pb pa pgen wraps)
+      (if (== any-notes 0)
+        (return (cw-el-count cel))))
     (let [^Cells call (new-cells) ^Cells marker (new-cells)]
       (while (< i (cw-el-count cel))
         (do (let [^I32 el (cw-el-at cel i)]

@@ -2062,7 +2062,9 @@ fn box_record(d: &mut nome_api::Document, boxes: &mut port::Cells, kids: &mut po
     if b < 0 {
         return 0;
     }
-    let el = nome::boxtree::bx_at(boxes, b, nome::boxtree::bf_el());
+    // A PSEUDO-ELEMENT'S OWN NODE (D1235) reads as its sentinel, as the Go arm says.
+    let raw = nome::boxtree::bx_at(boxes, b, nome::boxtree::bf_el());
+    let el = nome::boxtree::bx_generated_el(&mut d.nodes, &mut d.text, raw);
     let inner = nome::boxtree::bx_at(boxes, b, nome::boxtree::bf_inner());
     let n = nome::boxtree::bx_at(boxes, b, nome::boxtree::bf_count());
     let mut cls = 2;

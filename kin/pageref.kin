@@ -311,7 +311,7 @@
           (if (== which (ss-text))
             (ss-value nodes text target raw out wmap))
           (if (or (== which (ss-before)) (== which (ss-after)))
-            (let [^I32 pb (mg-pseudo-box boxes kids target which)]
+            (let [^I32 pb (mg-pseudo-box boxes kids nodes text target which)]
               (if (>= pb 0)
                 (do (mg-box-text boxes kids nodes text pb raw)
                     (ws-string raw out wmap)))))

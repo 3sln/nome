@@ -869,7 +869,7 @@ func PgSize() int32 {
 }
 
 func PgStride() int32 {
-	return 18
+	return 21
 }
 
 func PgBefore() int32 {
@@ -898,6 +898,10 @@ func PgText() int32 {
 
 func PgMarker() int32 {
 	return 3
+}
+
+func PgWrappers() int32 {
+	return 6
 }
 
 func PgFootnoteCall() int32 {
@@ -941,6 +945,46 @@ func pgKeepsHere(pgen *port.Cells, node int32, which int32) int32 {
 		return 1
 	}
 	return 0
+}
+
+func BxGeneratedEl(nodes *port.Cells, text *port.Cells, el int32) int32 {
+	// A box element as the anonymous box tree read it (D1235): a
+	// pseudo-element's own node -- `gn-wrap`'s detached `span`, its name
+	// followed by -1171001 for ::before or -1171002 for ::after -- is
+	// `bx-before`/`bx-after`, every other element itself. For a reader
+	// that names generated boxes as such: tagging, the box-tree corpus.
+	if el < 0 {
+		return el
+	}
+	if el >= dom.NodeCount(nodes) {
+		return el
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return el
+	}
+	if dom.NodeAt(nodes, el, dom.NfSpan()) != 4 {
+		return el
+	}
+	var after int32 = dom.NodeAt(nodes, el, dom.NfStart()) + 4
+	if after >= port.CellsLen(text) {
+		return el
+	}
+	if port.CellsAt(text, after) == -1171001 {
+		return BxBefore()
+	}
+	if port.CellsAt(text, after) == -1171002 {
+		return BxAfter()
+	}
+	return el
+}
+
+func PgWrapper(pgen *port.Cells, node int32, which int32) int32 {
+	// The ::before's (`which` 0) or ::after's (1) own node (D1235), or
+	// -1 where `gn-wrap` gave it none.
+	if which > 1 {
+		return -1
+	}
+	return pgCell(pgen, node, PgWrappers(), which) - 1
 }
 
 func pgTextNode(pgen *port.Cells, node int32, which int32) int32 {
@@ -1051,10 +1095,16 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 		return 1
 	}
 	var inner int32 = pgCell(pgen, node, which, 1)
+	var wrapper int32 = PgWrapper(pgen, node, which)
 	var el int32 = BxAfter()
 	var b int32 = -1
 	if which == PgBefore() {
 		el = BxBefore()
+	}
+	// ITS OWN NODE WHEN IT HAS ONE (D1235), so layout and paint
+	// read the pseudo-element's style for its box.
+	if wrapper >= 0 {
+		el = wrapper
 	}
 	b = bxAdd(boxes, el, outer, inner, 0)
 	// AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the
@@ -1109,7 +1159,11 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 	} else {
 		port.CellsPush(scratch, b)
 		var first int32 = port.CellsLen(kids)
-		var n int32 = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, which))
+		var head int32 = pgTextNode(pgen, node, which)
+		if wrapper >= 0 {
+			head = dom.NodeAt(nodes, wrapper, dom.NfFirst())
+		}
+		var n int32 = contentRun(boxes, kids, nodes, disp, head)
 		if n > 0 {
 			bxSet(boxes, b, BfFirst(), first)
 			bxSet(boxes, b, BfCount(), n)
@@ -1975,6 +2029,9 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 			port.CellsPush(pgen, 0)
 			port.CellsPush(pgen, 0)
 		}
+		port.CellsPush(pgen, 0)
+		port.CellsPush(pgen, 0)
+		port.CellsPush(pgen, 0)
 		port.CellsPush(pgen, 0)
 		port.CellsPush(pgen, 0)
 		port.CellsPush(pgen, 0)

@@ -42,10 +42,11 @@
                                cells-set blob-u8]]
             [nome.dom :refer [node-at node-put node-count new-node new-element
                               append-child first-child nk-text nk-element
-                              nf-kind nf-start nf-span nf-next nf-parent
+                              nf-kind nf-start nf-span nf-next nf-parent nf-first
                               nf-tag nf-ns nf-attrs nf-attrs-last nf-text-alt-at nf-text-alt-span]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-el bf-count
-                                  bx-before bx-after pg-stride pg-size]]
+                                  bx-before bx-after pg-stride pg-size
+                                  pg-before pg-after]]
             [nome.cascade :refer [cc-winner cand-at cand-count cf-sheet
                                   cf-decl]]
             [nome.cascadeloop :refer [cw-text-at cw-text-len cw-margin-code]]
@@ -56,7 +57,8 @@
                                       cl-count cl-kind cl-token cl-detail
                                       ci-string ci-counter ci-image
                                       ci-string-fn ci-attr]]
-            [nome.generated :refer [gn-counter-text gn-attr-text gx-erow gn-picture-list]]
+            [nome.generated :refer [gn-counter-text gn-attr-text gx-erow gn-picture-list
+                                    gn-wrap-marker]]
             [nome.stringset :refer [ss-which ss-value ss-text ss-before
                                     ss-after]]
             [nome.wspace :refer [ws-string]]
@@ -735,7 +737,8 @@
 
 (defn ^:pub ^I32 mg-str-stride [] (return 7))
 
-(defn ^:pub ^I32 mg-pseudo-box [^Cells boxes ^Cells kids ^I32 el ^I32 which]
+(defn ^:pub ^I32 mg-pseudo-box [^Cells boxes ^Cells kids ^Cells nodes
+                                ^Cells text ^I32 el ^I32 which]
   (comment "The `::before` (`ss-before`) or `::after` box of `el`'s first")
   (comment "box, or -1.")
   (let [^I32 nb (bx-count boxes)
@@ -752,11 +755,24 @@
           ^:mut ^I32 k 0]
       (if (== which (ss-after))
         (set want (bx-after)))
-      (while (< k nk)
-        (do (let [^I32 kid (bx-kid boxes kids eb k)]
-              (if (== (bx-at boxes kid (bf-el)) want)
-                (return kid)))
-            (set k (+ k 1))))
+      (comment "OR THE PSEUDO-ELEMENT'S OWN NODE (D1235): a child of `el`")
+      (comment "whose name carries the slot's marker.")
+      (let [^:mut ^I32 marker (gn-wrap-marker (pg-before))]
+        (if (== which (ss-after))
+          (set marker (gn-wrap-marker (pg-after))))
+        (while (< k nk)
+          (do (let [^I32 kid (bx-kid boxes kids eb k)
+                    ^I32 kel (bx-at boxes kid (bf-el))]
+                (if (== kel want)
+                  (return kid))
+                (if (>= kel 0)
+                  (if (== (node-at nodes kel (nf-kind)) (nk-element))
+                    (if (== (node-at nodes kel (nf-parent)) el)
+                      (let [^I32 after (+ (node-at nodes kel (nf-start)) 4)]
+                        (if (< after (cells-len text))
+                          (if (== (cells-at text after) marker)
+                            (return kid))))))))
+              (set k (+ k 1)))))
       (return -1))))
 
 (defn ^:pub ^I32 mg-box-text [^Cells boxes ^Cells kids ^Cells nodes ^Cells text
@@ -823,7 +839,7 @@
                         (if (== which (ss-text))
                           (ss-value nodes text el raw piece wmap))
                         (if (or (== which (ss-before)) (== which (ss-after)))
-                          (let [^I32 pb (mg-pseudo-box boxes kids el which)]
+                          (let [^I32 pb (mg-pseudo-box boxes kids nodes text el which)]
                             (cells-drop raw 0)
                             (if (>= pb 0)
                               (do (mg-box-text boxes kids nodes text pb raw)
@@ -1366,9 +1382,11 @@
               (let [^:mut ^I32 k 0
                     ^:mut ^I32 old (- (cells-at dpgen (+ src 2)) 1)
                     ^:mut ^I32 first -1 ^:mut ^I32 prev -1]
+
                 (while (< k 3)
                   (do (cells-set pgen (+ dst k) (cells-at dpgen (+ src k)))
                       (set k (+ k 1))))
+
                 (while (>= old 0)
                   (let [^I32 fresh (mg-clone dnodes t rows nodes mrows mt icache
                                              pairs old c c 0)]

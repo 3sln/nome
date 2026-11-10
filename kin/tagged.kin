@@ -10,7 +10,8 @@
             [nome.dom :refer [node-count node-at nf-kind nf-parent nf-tag nf-start
                               nf-span nf-attrs nk-element nk-text attr-at af-name
                               af-name-span af-value af-value-span af-next first-child nf-last nf-prev nf-next nf-shadow]]
-            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bx-marker]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bx-marker
+                                  bx-generated-el]]
             [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-form ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot]]
             [nome.kwtable :refer [kw-space]]
             [nome.genalt :refer [ga-image ga-alt-at ga-alt-span]]
@@ -504,16 +505,24 @@
           (set i (+ i 1)))))
   (return 1))
 
+;; A PSEUDO-ELEMENT'S OWN NODE (D1235) IS NO PARENT IN THE STRUCTURE TREE:
+;; its content stays detached there, as it was before it had one, so a content
+;; list's alternative text (css-content-3 2.4) keeps the wrapper the box walk
+;; gives it -- read as its parent, a `content:url(x)/"alt"` image became a
+;; Figure without one and PDF/UA refused the document. The wrapper itself is a
+;; `span`, which takes no role (`st-ensure` returns its parent).
+
 (declarefn st-ensure)
 (defn ^I32 st-ensure [^Cells nodes ^Cells attrs ^Cells text ^I32 el
                       ^I32 fallback ^:mut ^Cells tree]
   (let [^I32 doc (- (cells-at tree 0) 1)]
     (if (< el 0) (return fallback))
     (if (>= (st-at tree el 1) 0) (return el))
-    (let [^I32 up (node-at nodes el (nf-parent))
+    (let [^:mut ^I32 up (node-at nodes el (nf-parent))
           ^:mut ^I32 parent fallback
           ^I32 kind (node-at nodes el (nf-kind))
           ^:mut ^I32 role -1]
+      (if (< (bx-generated-el nodes text up) -1) (set up -1))
       (if (>= up 0) (set parent (st-ensure nodes attrs text up doc tree)))
       (if (>= (st-at tree parent 14) 0) (set parent (st-at tree parent 14)))
       (if (== kind (nk-element))

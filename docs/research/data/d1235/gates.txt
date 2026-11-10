@@ -1,0 +1,91 @@
+# round 1 (before the probe/notation/manifest fixes)
+unit rc=0 FAIL=0 228s
+limits rc=0 FAIL=0 127s
+identity rc=0 FAIL=0 119s
+engine rc=0 FAIL=0 251s
+driver rc=0 FAIL=0 246s
+check rc=1 FAIL=4 43s
+harnesses rc=0 FAIL=0 86s
+boxtree rc=0 FAIL=0 6s
+driverboxtree rc=1 FAIL=1 117s
+counters rc=0 FAIL=0 2s
+counterstyle rc=0 FAIL=0 1s
+quotes rc=0 FAIL=0 1s
+contentlist rc=0 FAIL=0 1s
+stringset rc=0 FAIL=0 1s
+running rc=0 FAIL=0 1s
+footnote rc=0 FAIL=0 1s
+marker rc=0 FAIL=0 1s
+firstletter rc=0 FAIL=0 2s
+leader rc=0 FAIL=0 1s
+link rc=0 FAIL=0 1s
+roles rc=0 FAIL=0 1s
+conform rc=0 FAIL=0 1s
+dest rc=0 FAIL=0 1s
+namedpage rc=0 FAIL=0 4s
+pagesel rc=0 FAIL=0 1s
+cascade rc=0 FAIL=0 4s
+computed rc=0 FAIL=0 5s
+values rc=0 FAIL=0 1s
+ua rc=0 FAIL=0 6s
+driverua rc=0 FAIL=0 1s
+floats rc=0 FAIL=0 1s
+tables rc=0 FAIL=0 9s
+positioned rc=0 FAIL=0 3s
+absolute rc=0 FAIL=0 7s
+pagebox rc=0 FAIL=0 1s
+fragmentainer rc=0 FAIL=0 1s
+multicol rc=0 FAIL=0 1s
+wpt rc=0 FAIL=0 72s
+reftest rc=0 FAIL=0 58s
+acceptance-check rc=0 FAIL=0 118s
+acceptance --verify rc=1 FAIL=2 47s
+fonts rc=0 FAIL=0 463s
+fuzz-replay rc=0 FAIL=0 480s
+# done
+# round 2
+check rc=0 FAIL=0 145s
+unit rc=0 FAIL=0 114s
+limits rc=0 FAIL=0 115s
+identity rc=0 FAIL=0 97s
+engine rc=0 FAIL=0 193s
+driver rc=0 FAIL=0 196s
+harnesses rc=0 FAIL=0 69s
+boxtree rc=0 FAIL=0 6s
+driverboxtree rc=0 FAIL=0 85s
+conform rc=0 FAIL=0 1s
+roles rc=0 FAIL=0 0s
+link rc=0 FAIL=0 0s
+dest rc=0 FAIL=0 0s
+stringset rc=0 FAIL=0 0s
+running rc=0 FAIL=0 0s
+counters rc=0 FAIL=0 1s
+quotes rc=0 FAIL=0 0s
+footnote rc=0 FAIL=0 0s
+marker rc=0 FAIL=0 0s
+wpt rc=0 FAIL=0 41s
+reftest rc=0 FAIL=0 35s
+acceptance-check rc=0 FAIL=0 73s
+acceptance --verify rc=0 FAIL=0 39s
+fonts rc=0 FAIL=0 408s
+fuzz-replay rc=0 FAIL=0 476s
+# done
+# round 3 (final tree)
+engine rc=0 FAIL=0 309s
+unit rc=0 FAIL=0 106s
+limits rc=0 FAIL=0 114s
+identity rc=0 FAIL=0 128s
+driver rc=0 FAIL=0 267s
+check rc=0 FAIL=0 58s
+harnesses rc=0 FAIL=0 53s
+conform rc=0 FAIL=0 1s
+roles rc=0 FAIL=0 1s
+link rc=0 FAIL=0 1s
+driverboxtree rc=0 FAIL=0 109s
+wpt rc=0 FAIL=0 61s
+reftest rc=0 FAIL=0 53s
+acceptance-check rc=0 FAIL=0 104s
+acceptance --verify rc=0 FAIL=0 64s
+fuzz-replay rc=0 FAIL=0 (rerun with cap 1800: the first run hit the 10s per-case cap on java Render-bidi-controls under load; that case passed in rounds 1 and 2)
+# done
+# local, one gate at a time, on an export of the committed tree (GitHub Actions refusing jobs)

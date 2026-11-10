@@ -808,7 +808,7 @@ pub fn pg_size() -> i32 {
     return 3;
 }
 pub fn pg_stride() -> i32 {
-    return 18;
+    return 21;
 }
 pub fn pg_before() -> i32 {
     return 0;
@@ -830,6 +830,9 @@ pub fn pg_text() -> i32 {
 }
 pub fn pg_marker() -> i32 {
     return 3;
+}
+pub fn pg_wrappers() -> i32 {
+    return 6;
 }
 pub fn pg_footnote_call() -> i32 {
     return 4;
@@ -868,6 +871,44 @@ pub(crate) fn pg_keeps_here(pgen: &mut crate::port::Cells, node: i32, which: i32
         return 1;
     }
     return 0;
+}
+pub fn bx_generated_el(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // A box element as the anonymous box tree read it (D1235): a
+    // pseudo-element's own node -- `gn-wrap`'s detached `span`, its name
+    // followed by -1171001 for ::before or -1171002 for ::after -- is
+    // `bx-before`/`bx-after`, every other element itself. For a reader
+    // that names generated boxes as such: tagging, the box-tree corpus.
+    if el < 0 {
+        return el;
+    }
+    if el >= node_count(nodes) {
+        return el;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return el;
+    }
+    if node_at(nodes, el, nf_span()) != 4 {
+        return el;
+    }
+    let after: i32 = node_at(nodes, el, nf_start()) + 4;
+    if after >= crate::port::cells_len(text) {
+        return el;
+    }
+    if crate::port::cells_at(text, after) == -1171001 {
+        return bx_before();
+    }
+    if crate::port::cells_at(text, after) == -1171002 {
+        return bx_after();
+    }
+    return el;
+}
+pub fn pg_wrapper(pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
+    // The ::before's (`which` 0) or ::after's (1) own node (D1235), or
+    // -1 where `gn-wrap` gave it none.
+    if which > 1 {
+        return -1;
+    }
+    return pg_cell(pgen, node, pg_wrappers(), which) - 1;
 }
 pub(crate) fn pg_text_node(pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
     // The FIRST content node of a pseudo-element's content, or -1 -- and
@@ -973,10 +1014,16 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
         return 1;
     }
     let inner: i32 = pg_cell(pgen, node, which, 1);
+    let wrapper: i32 = pg_wrapper(pgen, node, which);
     let mut el: i32 = bx_after();
     let mut b: i32 = -1;
     if which == pg_before() {
         el = bx_before();
+    }
+    // ITS OWN NODE WHEN IT HAS ONE (D1235), so layout and paint
+    // read the pseudo-element's style for its box.
+    if wrapper >= 0 {
+        el = wrapper;
     }
     b = bx_add(boxes, el, outer, inner, 0);
     // AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the
@@ -1031,7 +1078,11 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
     } else {
         crate::port::cells_push(scratch, b);
         let first: i32 = crate::port::cells_len(kids);
-        let n: i32 = content_run(boxes, kids, nodes, disp, pg_text_node(pgen, node, which));
+        let mut head: i32 = pg_text_node(pgen, node, which);
+        if wrapper >= 0 {
+            head = node_at(nodes, wrapper, nf_first());
+        }
+        let n: i32 = content_run(boxes, kids, nodes, disp, head);
         if n > 0 {
             bx_set(boxes, b, bf_first(), first);
             bx_set(boxes, b, bf_count(), n);
@@ -1878,6 +1929,9 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
             crate::port::cells_push(pgen, 0);
             crate::port::cells_push(pgen, 0);
         }
+        crate::port::cells_push(pgen, 0);
+        crate::port::cells_push(pgen, 0);
+        crate::port::cells_push(pgen, 0);
         crate::port::cells_push(pgen, 0);
         crate::port::cells_push(pgen, 0);
         crate::port::cells_push(pgen, 0);

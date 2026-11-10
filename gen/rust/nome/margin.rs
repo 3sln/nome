@@ -941,7 +941,7 @@ pub fn mg_element_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32,
 pub fn mg_str_stride() -> i32 {
     return 7;
 }
-pub fn mg_pseudo_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, el: i32, which: i32) -> i32 {
+pub fn mg_pseudo_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, which: i32) -> i32 {
     // The `::before` (`ss-before`) or `::after` box of `el`'s first
     // box, or -1.
     let nb: i32 = bx_count(boxes);
@@ -962,10 +962,29 @@ pub fn mg_pseudo_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if which == ss_after() {
         want = bx_after();
     }
+    // OR THE PSEUDO-ELEMENT'S OWN NODE (D1235): a child of `el`
+    // whose name carries the slot's marker.
+    let mut marker: i32 = gn_wrap_marker(pg_before());
+    if which == ss_after() {
+        marker = gn_wrap_marker(pg_after());
+    }
     while k < nk {
         let kid: i32 = bx_kid(boxes, kids, eb, k);
-        if bx_at(boxes, kid, bf_el()) == want {
+        let kel: i32 = bx_at(boxes, kid, bf_el());
+        if kel == want {
             return kid;
+        }
+        if kel >= 0 {
+            if node_at(nodes, kel, nf_kind()) == nk_element() {
+                if node_at(nodes, kel, nf_parent()) == el {
+                    let after: i32 = node_at(nodes, kel, nf_start()) + 4;
+                    if after < crate::port::cells_len(text) {
+                        if crate::port::cells_at(text, after) == marker {
+                            return kid;
+                        }
+                    }
+                }
+            }
         }
         k += 1;
     }
@@ -1042,7 +1061,7 @@ pub fn mg_string_value(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i
                         ss_value(nodes, text, el, raw, piece, wmap);
                     }
                     if (which == ss_before()) || (which == ss_after()) {
-                        let pb: i32 = mg_pseudo_box(boxes, kids, el, which);
+                        let pb: i32 = mg_pseudo_box(boxes, kids, nodes, text, el, which);
                         crate::port::cells_drop(raw, 0);
                         if pb >= 0 {
                             mg_box_text(boxes, kids, nodes, text, pb, raw);

@@ -609,6 +609,45 @@ func main() {
         check("flex min-width: an authored nought is no automatic minimum",ink(`<div style="display:flex;width:100px">`+fmt.Sprintf(long,"min-width:0")+`</div>`,`<div style="display:flex;width:100px">`+fmt.Sprintf(long,"")+`</div>`),"[0,0,3200,320 3200,0,3200,320] [0,0,19058,320 19058,0,0,320]")
     }
 
+    // D1235 (CD4): a ::before or ::after box is its pseudo-element's, with
+    // that pseudo-element's style (CSS 2.1 12.1, css-pseudo-4 2), and an empty
+    // string generates one (css-content-3 1: only `none`/`normal` do not).
+    // The box was anonymous to layout and paint: no width, height, border,
+    // background, `clear` or font of its own, so the clearfix collapsed and
+    // every drawn rule vanished. Blue and red fills `x,y,w,h` and glyphs
+    // `id@x,y`, LU; the medium 400px; default 16px serif, a line 1135.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        ink:=func(css string, bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}`+css+`</style>`+body);d.Resolve(e)
+                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    switch displaylist.DlOp(t,a) {
+                    case displaylist.DlFill():
+                        c:=displaylist.DlFillColour(t,a)
+                        if c!=-16776961 && c!=-65536 {continue}
+                        p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                        for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                        name:="B";if c==-65536 {name="R"}
+                        out=append(out,fmt.Sprint(name,x0,",",y0,",",x1-x0,",",y1-y0))
+                    case displaylist.DlGlyphs(), 29:
+                        for k:=int32(0);k<displaylist.DlGlyphCount(t,a);k++ { out=append(out,fmt.Sprint(displaylist.DlGlyphId(t,a,k),"@",displaylist.DlGlyphX(t,a,k),",",displaylist.DlGlyphY(t,a,k))) }
+                    }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        check("pseudo-element box: content \"\" clears its floats (the clearfix)",ink(`.cf{background:blue}.cf::after{content:"";display:table;clear:both}.l{float:left;width:100px;height:40px;background:red}`,`<div class=cf><div class=l></div></div>`,`<div class=cf><div class=l></div>a</div>`),"[B0,0,25600,2560 R0,0,6400,2560] [B0,0,25600,2560 R0,0,6400,2560 68@6400,913]")
+        check("pseudo-element box: an empty inline-block rule and an empty block are drawn",ink(`.x::before{content:"";display:inline-block;width:60px;height:3px;background:blue}.y::before{content:"";display:block;height:10px;background:red}`,`<p class=x>a</p>`,`<p class=y>a</p>`),"[B0,721,3840,192 68@3840,913] [R0,0,25600,640 68@0,1553]")
+        check("pseudo-element box: its own font size, background and padding",ink(`.z::before{content:"b";font-size:32px;background:blue;padding:0 4px}`,`<p class=z>a</p>`),"[B0,0,1536,2268 69@256,1825 68@1536,1825]")
+        check("pseudo-element box: none, normal and no content still make none",ink(`.n::before{content:none;display:block;height:10px;background:blue}.m::after{display:block;height:10px;background:blue}.o::before{content:normal;display:block;height:10px;background:red}`,`<p class=n>a</p>`,`<p class=m>a</p>`,`<p class=o>a</p>`),"[68@0,913] [68@0,913] [68@0,913]")
+        check("pseudo-element box: a counter in it takes its style too",ink(`ol{list-style:none;margin:0;padding:0;counter-reset:i}li{counter-increment:i}li::before{content:counter(i) ".";background:blue;font-size:32px}`,`<ol><li>a</li></ol>`),"[B0,0,1536,2268 20@0,1825 17@1024,1825 68@1536,1825]")
+    }
+
     // D1225: a floated picture with no line box after it is drawn. Inline
     // content that is only floats makes no line (CSS 2.1 9.4.2), so the
     // float's anchor is line -1 and `bl-layout`'s walk over the lines a

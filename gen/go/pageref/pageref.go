@@ -339,7 +339,7 @@ func XpItemRegistry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 			stringset.SsValue(nodes, text, target, raw, out, wmap)
 		}
 		if (which == stringset.SsBefore()) || (which == stringset.SsAfter()) {
-			var pb int32 = margin.MgPseudoBox(boxes, kids, target, which)
+			var pb int32 = margin.MgPseudoBox(boxes, kids, nodes, text, target, which)
 			if pb >= 0 {
 				margin.MgBoxText(boxes, kids, nodes, text, pb, raw)
 				wspace.WsString(raw, out, wmap)

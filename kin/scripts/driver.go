@@ -2360,7 +2360,9 @@ func boxRecord(d *nomeapi.Document, boxes, kids *port.Cells, b int32,
 	if b < 0 {
 		return 0
 	}
-	el := boxtree.BxAt(boxes, b, boxtree.BfEl())
+	// A PSEUDO-ELEMENT'S OWN NODE (D1235) reads as its sentinel here: the
+	// notation names the generated box, not the node that styles it.
+	el := boxtree.BxGeneratedEl(d.Nodes, d.Text, boxtree.BxAt(boxes, b, boxtree.BfEl()))
 	inner := boxtree.BxAt(boxes, b, boxtree.BfInner())
 	n := boxtree.BxAt(boxes, b, boxtree.BfCount())
 	cls, name := int32(2), ""

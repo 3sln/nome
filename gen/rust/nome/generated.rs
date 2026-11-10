@@ -1372,7 +1372,30 @@ pub(crate) fn gn_self(style: &mut crate::port::Cells, index: &mut crate::port::C
     }
     return 1;
 }
-pub(crate) fn gn_pseudo(pstyle: &mut crate::port::Cells, pidx: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut dfr: &mut crate::port::Cells, mut cnm: &mut crate::port::Cells, mut cno: &mut crate::port::Cells, mut cx: &mut crate::port::Cells, el: i32, slot: i32, code: i32, free: i32) -> i32 {
+pub fn gn_wrap_marker(slot: i32) -> i32 {
+    // The cell after a pseudo-element wrapper's name (D1235): which
+    // slot it is, so `mg-pseudo-box` can find it among a box's children.
+    return -1171001 - slot;
+}
+pub(crate) fn gn_new_wrapper(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut wraps: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // THE PSEUDO-ELEMENT'S OWN NODE (D1235): a detached `span` whose
+    // parent is `el`, made BEFORE its content so that its content's nodes
+    // come after it, as children do. `gn-wrap` gives it the content and
+    // the pseudo-element's declarations once every slot is resolved.
+    let name_at: i32 = crate::port::cells_len(text);
+    let w: i32 = new_element(nodes, name_at, 4, tag_span(), 0);
+    crate::port::cells_push(text, 115);
+    crate::port::cells_push(text, 112);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 110);
+    crate::port::cells_push(text, gn_wrap_marker(slot));
+    node_put(nodes, w, nf_parent(), el);
+    crate::port::cells_push(wraps, el);
+    crate::port::cells_push(wraps, slot);
+    crate::port::cells_push(wraps, w);
+    return w;
+}
+pub(crate) fn gn_pseudo(pstyle: &mut crate::port::Cells, pidx: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut dfr: &mut crate::port::Cells, mut cnm: &mut crate::port::Cells, mut cno: &mut crate::port::Cells, mut cx: &mut crate::port::Cells, el: i32, slot: i32, code: i32, free: i32, mut wraps: &mut crate::port::Cells) -> i32 {
     // One `::before` or `::after` (`generate`): its content read, its
     // characters put in nodes, its row written. Nothing declared is no
     // box and so is `normal`, which css-content-3 2 computes to `none`
@@ -1396,6 +1419,7 @@ pub(crate) fn gn_pseudo(pstyle: &mut crate::port::Cells, pidx: &mut crate::port:
     if cl_value(b, toks, 0, n) != cl_list() {
         return 0;
     }
+    let wrapper: i32 = gn_new_wrapper(nodes, text, wraps, el, slot);
     let later: i32 = gn_defers(b, toks, n);
     let mut node: i32 = -1;
     let mut outer: i32 = ot_inline();
@@ -1403,6 +1427,9 @@ pub(crate) fn gn_pseudo(pstyle: &mut crate::port::Cells, pidx: &mut crate::port:
     let dv: &mut Vec<u8> = &mut Vec::<u8>::new();
     let dt: &mut Vec<u8> = &mut Vec::<u8>::new();
     let base: i32 = (el * pg_stride()) + (slot * pg_size());
+    if wrapper < 0 {
+        return 0;
+    }
     if later == 0 {
         node = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop_content(), code, cx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     }
@@ -2098,7 +2125,7 @@ pub(crate) fn gn_active_footnote(nodes: &mut crate::port::Cells, t: &[u8], rows:
     }
     return 1;
 }
-pub(crate) fn gn_base(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pm: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells) -> i32 {
+pub(crate) fn gn_base(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pm: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells, mut wraps: &mut crate::port::Cells) -> i32 {
     // The `pgen` arena (`Generated`): one row per node up to the last
     // element, `ot-none` in every cell -- what a node past the end
     // reads -- and per element in document order its own `content`
@@ -2156,10 +2183,10 @@ pub(crate) fn gn_base(style: &mut crate::port::Cells, index: &mut crate::port::C
         } else {
             free = 1;
         }
-        if gn_pseudo(pb, ib, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, pg_before(), ps_before(), free) == 1 {
+        if gn_pseudo(pb, ib, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, pg_before(), ps_before(), free, wraps) == 1 {
             free = 0;
         }
-        gn_pseudo(pa, ia, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, pg_after(), ps_after(), free);
+        gn_pseudo(pa, ia, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, pg_after(), ps_after(), free, wraps);
         gn_marker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx);
         p += 1;
     }
@@ -2277,6 +2304,97 @@ pub(crate) fn gn_footnote_pseudo(mut style: &mut crate::port::Cells, index: &mut
     crate::port::cells_set(pgen, at + 2, pseudo + 1);
     return pseudo;
 }
+pub(crate) fn gn_wrap(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, pb: &mut crate::port::Cells, pa: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, wraps: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(wraps) == 0 {
+        return 0;
+    }
+    let count: i32 = node_count(nodes);
+    let wb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut made: i32 = 0;
+    while i < count {
+        crate::port::cells_push(wb, -1);
+        crate::port::cells_push(wa, -1);
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(wraps) {
+        let el: i32 = crate::port::cells_at(wraps, i);
+        let slot: i32 = crate::port::cells_at(wraps, i + 1);
+        let w: i32 = crate::port::cells_at(wraps, i + 2);
+        let at: i32 = (el * pg_stride()) + (slot * pg_size());
+        if (at + 2) < crate::port::cells_len(pgen) {
+            let cell: i32 = crate::port::cells_at(pgen, at + 2);
+            if (crate::port::cells_at(pgen, at) != ot_none()) && (cell >= 0) {
+                let mut c: i32 = cell - 1;
+                // THE CONTENT CELL STILL NAMES THE FIRST CONTENT NODE,
+                // as embedders read it; the wrapper goes in its own slot.
+                crate::port::cells_set(pgen, ((el * pg_stride()) + (pg_wrappers() * pg_size())) + slot, w + 1);
+                if c >= 0 {
+                    node_put(nodes, w, nf_first(), c);
+                }
+                while c >= 0 {
+                    node_put(nodes, c, nf_parent(), w);
+                    node_put(nodes, w, nf_last(), c);
+                    c = node_at(nodes, c, nf_next());
+                }
+                if slot == pg_before() {
+                    crate::port::cells_set(wb, el, w);
+                } else {
+                    crate::port::cells_set(wa, el, w);
+                }
+                made += 1;
+            }
+        }
+        i += 3;
+    }
+    if made == 0 {
+        return 0;
+    }
+    // THE DECLARATIONS, one pass over each pseudo arena, every row
+    // whose element was wrapped copied with the wrapper as its owner.
+    let mut r: i32 = 0;
+    while r < sv_count(pb) {
+        let el: i32 = sv_at(pb, r, vf_el());
+        if (el >= 0) && (el < count) {
+            let w: i32 = crate::port::cells_at(wb, el);
+            if w >= 0 {
+                let mut f: i32 = 0;
+                while f < sv_stride() {
+                    if f == vf_el() {
+                        crate::port::cells_push(style, w);
+                    } else {
+                        crate::port::cells_push(style, sv_at(pb, r, f));
+                    }
+                    f += 1;
+                }
+            }
+        }
+        r += 1;
+    }
+    let mut r2: i32 = 0;
+    while r2 < sv_count(pa) {
+        let el: i32 = sv_at(pa, r2, vf_el());
+        if (el >= 0) && (el < count) {
+            let w: i32 = crate::port::cells_at(wa, el);
+            if w >= 0 {
+                let mut f: i32 = 0;
+                while f < sv_stride() {
+                    if f == vf_el() {
+                        crate::port::cells_push(style, w);
+                    } else {
+                        crate::port::cells_push(style, sv_at(pa, r2, f));
+                    }
+                    f += 1;
+                }
+            }
+        }
+        r2 += 1;
+    }
+    sv_index(style, index);
+    return made;
+}
 pub fn gn_generate(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cpp: &mut crate::port::Cells, cor: &mut crate::port::Cells, cwm: &mut crate::port::Cells, t: &[u8], mut rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells) -> i32 {
     let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pa: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2286,7 +2404,10 @@ pub fn gn_generate(mut style: &mut crate::port::Cells, mut index: &mut crate::po
     cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, ps_before());
     cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pa, ps_after());
     cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pm, ps_marker());
-    if gn_base(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx) == 0 {
+    let wraps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let any_notes: i32 = gn_base(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx, wraps);
+    gn_wrap(style, index, nodes, text, pb, pa, pgen, wraps);
+    if any_notes == 0 {
         return cw_el_count(cel);
     }
     let call: &mut crate::port::Cells = &mut crate::port::Cells::new();

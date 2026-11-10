@@ -314,7 +314,7 @@ public final class Pageref {
                 Stringset.ssValue(nodes, text, target, raw, out, wmap);
             }
             if ((which == Stringset.ssBefore()) || (which == Stringset.ssAfter())) {
-                int pb = Margin.mgPseudoBox(boxes, kids, target, which);
+                int pb = Margin.mgPseudoBox(boxes, kids, nodes, text, target, which);
                 if (pb >= 0) {
                     Margin.mgBoxText(boxes, kids, nodes, text, pb, raw);
                     Wspace.wsString(raw, out, wmap);

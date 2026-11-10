@@ -38,7 +38,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.dom :refer [nf-kind nf-start nf-span nf-next nk-element
+            [nome.dom :refer [nf-kind nf-start nf-span nf-next nf-first nf-parent nk-element
                               nk-text node-at node-count node-put new-node
                               new-element]]
             [nome.flat :refer [flat-children]]
@@ -929,7 +929,7 @@
 ;; `<image>`, which is a REPLACED box and not text; the host resolves the items
 ;; it can to characters and this puts them in one text box.
 (defn ^:pub ^I32 pg-size [] (return 3))
-(defn ^:pub ^I32 pg-stride [] (return 18))
+(defn ^:pub ^I32 pg-stride [] (return 21))
 (defn ^:pub ^I32 pg-before [] (return 0))
 (defn ^:pub ^I32 pg-after [] (return 1))
 ;; AND A THIRD SLOT FOR THE ELEMENT ITSELF (D736), because `content` applies to
@@ -966,6 +966,11 @@
 ;; stride and a slot whose cells meant different things in different places is
 ;; how an arena becomes unreadable.
 (defn ^:pub ^I32 pg-marker [] (return 3))
+;; AND A SEVENTH FOR THE PSEUDO-ELEMENTS' OWN NODES (D1235): cell 0 is the
+;; ::before's wrapper PLUS ONE, cell 1 the ::after's, nought for none -- so an
+;; empty arena is a document whose pseudo-elements have none, and every other
+;; slot keeps what it said. `gn-wrap` fills it.
+(defn ^:pub ^I32 pg-wrappers [] (return 6))
 (defn ^:pub ^I32 pg-footnote-call [] (return 4))
 (defn ^:pub ^I32 pg-footnote-marker [] (return 5))
 (defn ^:pub ^I32 pg-footnote-node [^Cells pgen ^I32 el ^I32 slot]
@@ -993,6 +998,28 @@
   (if (== (pg-cell pgen node which 2) -1)
     (return 1))
   (return 0))
+
+(defn ^:pub ^I32 bx-generated-el [^Cells nodes ^Cells text ^I32 el]
+  (comment "A box element as the anonymous box tree read it (D1235): a")
+  (comment "pseudo-element's own node -- `gn-wrap`'s detached `span`, its name")
+  (comment "followed by -1171001 for ::before or -1171002 for ::after -- is")
+  (comment "`bx-before`/`bx-after`, every other element itself. For a reader")
+  (comment "that names generated boxes as such: tagging, the box-tree corpus.")
+  (if (< el 0) (return el))
+  (if (>= el (node-count nodes)) (return el))
+  (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return el))
+  (if (!= (node-at nodes el (nf-span)) 4) (return el))
+  (let [^I32 after (+ (node-at nodes el (nf-start)) 4)]
+    (if (>= after (cells-len text)) (return el))
+    (if (== (cells-at text after) -1171001) (return (bx-before)))
+    (if (== (cells-at text after) -1171002) (return (bx-after))))
+  (return el))
+
+(defn ^:pub ^I32 pg-wrapper [^Cells pgen ^I32 node ^I32 which]
+  (comment "The ::before's (`which` 0) or ::after's (1) own node (D1235), or")
+  (comment "-1 where `gn-wrap` gave it none.")
+  (if (> which 1) (return -1))
+  (return (- (pg-cell pgen node (pg-wrappers) which) 1)))
 
 (defn ^I32 pg-text-node [^Cells pgen ^I32 node ^I32 which]
   (comment "The FIRST content node of a pseudo-element's content, or -1 -- and")
@@ -1100,10 +1127,15 @@
             (gather boxes kids scratch fkids fstack nodes slotof text disp pgen pseudo pb)))
         (return 1)))
     (let [^I32 inner (pg-cell pgen node which 1)
+          ^I32 wrapper (pg-wrapper pgen node which)
           ^:mut ^I32 el (bx-after)
           ^:mut ^I32 b -1]
       (if (== which (pg-before))
         (set el (bx-before)))
+      (comment "ITS OWN NODE WHEN IT HAS ONE (D1235), so layout and paint")
+      (comment "read the pseudo-element's style for its box.")
+      (if (>= wrapper 0)
+        (set el wrapper))
       (set b (bx-add boxes el outer inner 0))
       (comment "AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the")
       (comment "list the caller made, attached at once because a generated box")
@@ -1157,11 +1189,13 @@
                   (cells-push scratch b)))))
         (do (cells-push scratch b)
             (let [^I32 first (cells-len kids)
-                  ^I32 n (content-run boxes kids nodes disp
-                                      (pg-text-node pgen node which))]
+                  ^:mut ^I32 head (pg-text-node pgen node which)]
+              (if (>= wrapper 0)
+                (set head (node-at nodes wrapper (nf-first))))
+              (let [^I32 n (content-run boxes kids nodes disp head)]
               (if (> n 0)
                 (do (bx-set boxes b (bf-first) first)
-                    (bx-set boxes b (bf-count) n))))))))
+                    (bx-set boxes b (bf-count) n)))))))))
   (return 1))
 
 (defn ^I32 gather [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
@@ -2044,8 +2078,10 @@
             (do (cells-push pgen 0)
                 (cells-push pgen 0)
                 (cells-push pgen 0)))
-          ;; Two inactive footnote pseudo slots preserve the established
-          ;; probe tree while exercising the production record stride.
+          ;; Two inactive footnote pseudo slots and no pseudo-element
+          ;; wrappers (D1235) preserve the established probe tree while
+          ;; exercising the production record stride.
+          (cells-push pgen 0) (cells-push pgen 0) (cells-push pgen 0)
           (cells-push pgen 0) (cells-push pgen 0) (cells-push pgen 0)
           (cells-push pgen 0) (cells-push pgen 0) (cells-push pgen 0)
           (set i (+ i 1)))))

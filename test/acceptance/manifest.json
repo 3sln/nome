@@ -339,10 +339,10 @@
         "Outlook\\s*\\.+4"
       ],
       "exception": {
-        "reason": "D1137: after forced-break margin retention, matched body/footer word origins agree within 0.14pt x / 0.41pt y. Chrome 155 omits leader()/target-counter(); permit only the two complete indexed generated-navigation edits below. Nome separately asserts dotted leaders and target pages 2/3/4. Per-page residual ink is 0.4851 on the contents page (additional leader ink), at most 0.2856 on body pages; max MAE 0.00416. Ink bound 0.51 retains default MAE/size/pages and rejects the original 11.6pt heading shift (ink 1.7347). Raw text difference and edits stay visible. See docs/research/acceptance.md.",
-        "issue": "ROADMAP D1137",
+        "reason": "D1137: after forced-break margin retention, matched body/footer word origins agree within 0.14pt x / 0.41pt y. Chrome 155 omits leader()/target-counter(); permit only the two complete indexed generated-navigation edits below. Nome separately asserts dotted leaders and target pages 2/3/4. Per-page residual ink is 0.4851 on the contents page (additional leader ink), at most 0.2856 on body pages; max MAE 0.00416. Ink bound 0.51 retains default MAE/size/pages and rejects the original 11.6pt heading shift (ink 1.7347). Raw text difference and edits stay visible. See docs/research/acceptance.md. D1235: the ::after is now its pseudo-element's styled box (css-pseudo-4 2), so the leader and page number inherit the link colour and the link's underline propagates through them (css-text-decor-3 2.1); contents-page ink 0.6598 against Chrome 155, which draws neither; bound 0.67.",
+        "issue": "ROADMAP D1137, D1235",
         "raster": {
-          "max_ink_diff": 0.51
+          "max_ink_diff": 0.67
         },
         "permitted_text_edits": [
           {

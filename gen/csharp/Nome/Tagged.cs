@@ -609,6 +609,9 @@ public static class Tagged {
         int parent = fallback;
         int kind = Dom.NodeAt(nodes, el, Dom.NfKind());
         int role = -1;
+        if (Boxtree.BxGeneratedEl(nodes, text, up) < -1) {
+            up = -1;
+        }
         if (up >= 0) {
             parent = StEnsure(nodes, attrs, text, up, doc, tree);
         }

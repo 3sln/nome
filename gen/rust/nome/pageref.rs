@@ -326,7 +326,7 @@ pub fn xp_item_registry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
             ss_value(nodes, text, target, raw, out, wmap);
         }
         if (which == ss_before()) || (which == ss_after()) {
-            let pb: i32 = mg_pseudo_box(boxes, kids, target, which);
+            let pb: i32 = mg_pseudo_box(boxes, kids, nodes, text, target, which);
             if pb >= 0 {
                 mg_box_text(boxes, kids, nodes, text, pb, raw);
                 ws_string(raw, out, wmap);

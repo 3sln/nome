@@ -971,7 +971,7 @@ func MgStrStride() int32 {
 	return 7
 }
 
-func MgPseudoBox(boxes *port.Cells, kids *port.Cells, el int32, which int32) int32 {
+func MgPseudoBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, el int32, which int32) int32 {
 	// The `::before` (`ss-before`) or `::after` box of `el`'s first
 	// box, or -1.
 	var nb int32 = boxtree.BxCount(boxes)
@@ -992,10 +992,29 @@ func MgPseudoBox(boxes *port.Cells, kids *port.Cells, el int32, which int32) int
 	if which == stringset.SsAfter() {
 		want = boxtree.BxAfter()
 	}
+	// OR THE PSEUDO-ELEMENT'S OWN NODE (D1235): a child of `el`
+	// whose name carries the slot's marker.
+	var marker int32 = generated.GnWrapMarker(boxtree.PgBefore())
+	if which == stringset.SsAfter() {
+		marker = generated.GnWrapMarker(boxtree.PgAfter())
+	}
 	for k < nk {
 		var kid int32 = boxtree.BxKid(boxes, kids, eb, k)
-		if boxtree.BxAt(boxes, kid, boxtree.BfEl()) == want {
+		var kel int32 = boxtree.BxAt(boxes, kid, boxtree.BfEl())
+		if kel == want {
 			return kid
+		}
+		if kel >= 0 {
+			if dom.NodeAt(nodes, kel, dom.NfKind()) == dom.NkElement() {
+				if dom.NodeAt(nodes, kel, dom.NfParent()) == el {
+					var after int32 = dom.NodeAt(nodes, kel, dom.NfStart()) + 4
+					if after < port.CellsLen(text) {
+						if port.CellsAt(text, after) == marker {
+							return kid
+						}
+					}
+				}
+			}
 		}
 		k += 1
 	}
@@ -1074,7 +1093,7 @@ func MgStringValue(b []byte, toks *port.Cells, from int32, to int32, boxes *port
 						stringset.SsValue(nodes, text, el, raw, piece, wmap)
 					}
 					if (which == stringset.SsBefore()) || (which == stringset.SsAfter()) {
-						var pb int32 = MgPseudoBox(boxes, kids, el, which)
+						var pb int32 = MgPseudoBox(boxes, kids, nodes, text, el, which)
 						port.CellsDrop(raw, 0)
 						if pb >= 0 {
 							MgBoxText(boxes, kids, nodes, text, pb, raw)

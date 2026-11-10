@@ -903,7 +903,7 @@ public static class Margin {
     public static int MgStrStride() {
         return 7;
     }
-    public static int MgPseudoBox(nome.Port.Cells boxes, nome.Port.Cells kids, int el, int which) {
+    public static int MgPseudoBox(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int el, int which) {
         // The `::before` (`ss-before`) or `::after` box of `el`'s first
         // box, or -1.
         int nb = Boxtree.BxCount(boxes);
@@ -924,10 +924,29 @@ public static class Margin {
         if (which == Stringset.SsAfter()) {
             want = Boxtree.BxAfter();
         }
+        // OR THE PSEUDO-ELEMENT'S OWN NODE (D1235): a child of `el`
+        // whose name carries the slot's marker.
+        int marker = Generated.GnWrapMarker(Boxtree.PgBefore());
+        if (which == Stringset.SsAfter()) {
+            marker = Generated.GnWrapMarker(Boxtree.PgAfter());
+        }
         while (k < nk) {
             int kid = Boxtree.BxKid(boxes, kids, eb, k);
-            if (Boxtree.BxAt(boxes, kid, Boxtree.BfEl()) == want) {
+            int kel = Boxtree.BxAt(boxes, kid, Boxtree.BfEl());
+            if (kel == want) {
                 return kid;
+            }
+            if (kel >= 0) {
+                if (Dom.NodeAt(nodes, kel, Dom.NfKind()) == Dom.NkElement()) {
+                    if (Dom.NodeAt(nodes, kel, Dom.NfParent()) == el) {
+                        int after = Dom.NodeAt(nodes, kel, Dom.NfStart()) + 4;
+                        if (after < nome.Port.CellsLen(text)) {
+                            if (nome.Port.CellsAt(text, after) == marker) {
+                                return kid;
+                            }
+                        }
+                    }
+                }
             }
             k += 1;
         }
@@ -1004,7 +1023,7 @@ public static class Margin {
                             Stringset.SsValue(nodes, text, el, raw, piece, wmap);
                         }
                         if ((which == Stringset.SsBefore()) || (which == Stringset.SsAfter())) {
-                            int pb = MgPseudoBox(boxes, kids, el, which);
+                            int pb = MgPseudoBox(boxes, kids, nodes, text, el, which);
                             nome.Port.CellsDrop(raw, 0);
                             if (pb >= 0) {
                                 MgBoxText(boxes, kids, nodes, text, pb, raw);

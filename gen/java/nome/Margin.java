@@ -903,7 +903,7 @@ public final class Margin {
     public static int mgStrStride() {
         return 7;
     }
-    public static int mgPseudoBox(nome.Port.Cells boxes, nome.Port.Cells kids, int el, int which) {
+    public static int mgPseudoBox(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int el, int which) {
         // The `::before` (`ss-before`) or `::after` box of `el`'s first
         // box, or -1.
         int nb = Boxtree.bxCount(boxes);
@@ -924,10 +924,29 @@ public final class Margin {
         if (which == Stringset.ssAfter()) {
             want = Boxtree.bxAfter();
         }
+        // OR THE PSEUDO-ELEMENT'S OWN NODE (D1235): a child of `el`
+        // whose name carries the slot's marker.
+        int marker = Generated.gnWrapMarker(Boxtree.pgBefore());
+        if (which == Stringset.ssAfter()) {
+            marker = Generated.gnWrapMarker(Boxtree.pgAfter());
+        }
         while (k < nk) {
             int kid = Boxtree.bxKid(boxes, kids, eb, k);
-            if (Boxtree.bxAt(boxes, kid, Boxtree.bfEl()) == want) {
+            int kel = Boxtree.bxAt(boxes, kid, Boxtree.bfEl());
+            if (kel == want) {
                 return kid;
+            }
+            if (kel >= 0) {
+                if (Dom.nodeAt(nodes, kel, Dom.nfKind()) == Dom.nkElement()) {
+                    if (Dom.nodeAt(nodes, kel, Dom.nfParent()) == el) {
+                        int after = Dom.nodeAt(nodes, kel, Dom.nfStart()) + 4;
+                        if (after < nome.Port.cellsLen(text)) {
+                            if (nome.Port.cellsAt(text, after) == marker) {
+                                return kid;
+                            }
+                        }
+                    }
+                }
             }
             k += 1;
         }
@@ -1004,7 +1023,7 @@ public final class Margin {
                             Stringset.ssValue(nodes, text, el, raw, piece, wmap);
                         }
                         if ((which == Stringset.ssBefore()) || (which == Stringset.ssAfter())) {
-                            int pb = mgPseudoBox(boxes, kids, el, which);
+                            int pb = mgPseudoBox(boxes, kids, nodes, text, el, which);
                             nome.Port.cellsDrop(raw, 0);
                             if (pb >= 0) {
                                 mgBoxText(boxes, kids, nodes, text, pb, raw);

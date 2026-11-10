@@ -1,0 +1,8 @@
+CD4-M1 no wrappers made RED rc=1   engine: 1 of 5 (20.0%) | pseudo-element box: content "" clears its floats (the clearfix); pseudo-element box: an empty inline-block rule and an empty block are drawn; pseudo-element box: its own font size, background and padding; pseudo-element box: a counter in it takes its style too
+CD4-M2 wrapper without the pseudo-element's declarations RED rc=1   engine: 2 of 5 (40.0%) | pseudo-element box: an empty inline-block rule and an empty block are drawn; pseudo-element box: its own font size, background and padding; pseudo-element box: a counter in it takes its style too
+CD4-M3 box keeps the anonymous sentinel RED rc=1   engine: 1 of 5 (20.0%) | pseudo-element box: content "" clears its floats (the clearfix); pseudo-element box: an empty inline-block rule and an empty block are drawn; pseudo-element box: its own font size, background and padding; pseudo-element box: a counter in it takes its style too
+CD4-M4 string-set content(before) misses the wrapper BUILD-RED rc=1  | 
+CD4-M4b string-set content(before) misses the wrapper RED rc=1   engine: 2 of 4 (50.0%) | string: content(before) is the ::before's text; string: and collapsed as content(text) is
+CD4-M5 tagging reads the wrapper as an element SURVIVED rc=0   engine: 54 of 54 (100.0%) | 
+CD4-M6 a wrapper's content keeps the wrapper as its tagging parent BUILD-RED rc=1  | 
+CD4-M6 a wrapper's content keeps the wrapper as its tagging parent RED(panic: PDF/UA Figure requires alternative text) rc=1  | 

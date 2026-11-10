@@ -657,6 +657,9 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 	var parent int32 = fallback
 	var kind int32 = dom.NodeAt(nodes, el, dom.NfKind())
 	var role int32 = -1
+	if boxtree.BxGeneratedEl(nodes, text, up) < -1 {
+		up = -1
+	}
 	if up >= 0 {
 		parent = stEnsure(nodes, attrs, text, up, doc, tree)
 	}

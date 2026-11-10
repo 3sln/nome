@@ -806,7 +806,7 @@ public static class Boxtree {
         return 3;
     }
     public static int PgStride() {
-        return 18;
+        return 21;
     }
     public static int PgBefore() {
         return 0;
@@ -828,6 +828,9 @@ public static class Boxtree {
     }
     public static int PgMarker() {
         return 3;
+    }
+    public static int PgWrappers() {
+        return 6;
     }
     public static int PgFootnoteCall() {
         return 4;
@@ -866,6 +869,44 @@ public static class Boxtree {
             return 1;
         }
         return 0;
+    }
+    public static int BxGeneratedEl(nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        // A box element as the anonymous box tree read it (D1235): a
+        // pseudo-element's own node -- `gn-wrap`'s detached `span`, its name
+        // followed by -1171001 for ::before or -1171002 for ::after -- is
+        // `bx-before`/`bx-after`, every other element itself. For a reader
+        // that names generated boxes as such: tagging, the box-tree corpus.
+        if (el < 0) {
+            return el;
+        }
+        if (el >= Dom.NodeCount(nodes)) {
+            return el;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return el;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfSpan()) != 4) {
+            return el;
+        }
+        int after = Dom.NodeAt(nodes, el, Dom.NfStart()) + 4;
+        if (after >= nome.Port.CellsLen(text)) {
+            return el;
+        }
+        if (nome.Port.CellsAt(text, after) == -1171001) {
+            return BxBefore();
+        }
+        if (nome.Port.CellsAt(text, after) == -1171002) {
+            return BxAfter();
+        }
+        return el;
+    }
+    public static int PgWrapper(nome.Port.Cells pgen, int node, int which) {
+        // The ::before's (`which` 0) or ::after's (1) own node (D1235), or
+        // -1 where `gn-wrap` gave it none.
+        if (which > 1) {
+            return -1;
+        }
+        return PgCell(pgen, node, PgWrappers(), which) - 1;
     }
     internal static int PgTextNode(nome.Port.Cells pgen, int node, int which) {
         // The FIRST content node of a pseudo-element's content, or -1 -- and
@@ -971,10 +1012,16 @@ public static class Boxtree {
             return 1;
         }
         int inner = PgCell(pgen, node, which, 1);
+        int wrapper = PgWrapper(pgen, node, which);
         int el = BxAfter();
         int b = -1;
         if (which == PgBefore()) {
             el = BxBefore();
+        }
+        // ITS OWN NODE WHEN IT HAS ONE (D1235), so layout and paint
+        // read the pseudo-element's style for its box.
+        if (wrapper >= 0) {
+            el = wrapper;
         }
         b = BxAdd(boxes, el, outer, inner, 0);
         // AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the
@@ -1029,7 +1076,11 @@ public static class Boxtree {
         } else {
             nome.Port.CellsPush(scratch, b);
             int first = nome.Port.CellsLen(kids);
-            int n = ContentRun(boxes, kids, nodes, disp, PgTextNode(pgen, node, which));
+            int head = PgTextNode(pgen, node, which);
+            if (wrapper >= 0) {
+                head = Dom.NodeAt(nodes, wrapper, Dom.NfFirst());
+            }
+            int n = ContentRun(boxes, kids, nodes, disp, head);
             if (n > 0) {
                 BxSet(boxes, b, BfFirst(), first);
                 BxSet(boxes, b, BfCount(), n);
@@ -1876,6 +1927,9 @@ public static class Boxtree {
                 nome.Port.CellsPush(pgen, 0);
                 nome.Port.CellsPush(pgen, 0);
             }
+            nome.Port.CellsPush(pgen, 0);
+            nome.Port.CellsPush(pgen, 0);
+            nome.Port.CellsPush(pgen, 0);
             nome.Port.CellsPush(pgen, 0);
             nome.Port.CellsPush(pgen, 0);
             nome.Port.CellsPush(pgen, 0);

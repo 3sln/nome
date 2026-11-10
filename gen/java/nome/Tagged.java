@@ -609,6 +609,9 @@ public final class Tagged {
         int parent = fallback;
         int kind = Dom.nodeAt(nodes, el, Dom.nfKind());
         int role = -1;
+        if (Boxtree.bxGeneratedEl(nodes, text, up) < -1) {
+            up = -1;
+        }
         if (up >= 0) {
             parent = stEnsure(nodes, attrs, text, up, doc, tree);
         }

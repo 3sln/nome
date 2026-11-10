@@ -1343,7 +1343,30 @@ public static class Generated {
         }
         return 1;
     }
-    internal static int GnPseudo(nome.Port.Cells pstyle, nome.Port.Cells pidx, nome.Port.Cells nodes, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells dfr, nome.Port.Cells cnm, nome.Port.Cells cno, nome.Port.Cells cx, int el, int slot, int code, int free) {
+    public static int GnWrapMarker(int slot) {
+        // The cell after a pseudo-element wrapper's name (D1235): which
+        // slot it is, so `mg-pseudo-box` can find it among a box's children.
+        return -1171001 - slot;
+    }
+    internal static int GnNewWrapper(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells wraps, int el, int slot) {
+        // THE PSEUDO-ELEMENT'S OWN NODE (D1235): a detached `span` whose
+        // parent is `el`, made BEFORE its content so that its content's nodes
+        // come after it, as children do. `gn-wrap` gives it the content and
+        // the pseudo-element's declarations once every slot is resolved.
+        int nameAt = nome.Port.CellsLen(text);
+        int w = Dom.NewElement(nodes, nameAt, 4, Tags.TagSpan(), 0);
+        nome.Port.CellsPush(text, 115);
+        nome.Port.CellsPush(text, 112);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 110);
+        nome.Port.CellsPush(text, GnWrapMarker(slot));
+        Dom.NodePut(nodes, w, Dom.NfParent(), el);
+        nome.Port.CellsPush(wraps, el);
+        nome.Port.CellsPush(wraps, slot);
+        nome.Port.CellsPush(wraps, w);
+        return w;
+    }
+    internal static int GnPseudo(nome.Port.Cells pstyle, nome.Port.Cells pidx, nome.Port.Cells nodes, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells dfr, nome.Port.Cells cnm, nome.Port.Cells cno, nome.Port.Cells cx, int el, int slot, int code, int free, nome.Port.Cells wraps) {
         // One `::before` or `::after` (`generate`): its content read, its
         // characters put in nodes, its row written. Nothing declared is no
         // box and so is `normal`, which css-content-3 2 computes to `none`
@@ -1367,6 +1390,7 @@ public static class Generated {
         if (Contentlist.ClValue(b, toks, 0, n) != Contentlist.ClList()) {
             return 0;
         }
+        int wrapper = GnNewWrapper(nodes, text, wraps, el, slot);
         int later = GnDefers(b, toks, n);
         int node = -1;
         int outer = Display.OtInline();
@@ -1374,6 +1398,9 @@ public static class Generated {
         nome.Port.Bytes dv = nome.Port.NewBytes();
         nome.Port.Bytes dt = nome.Port.NewBytes();
         int @base = (el * Boxtree.PgStride()) + (slot * Boxtree.PgSize());
+        if (wrapper < 0) {
+            return 0;
+        }
         if (later == 0) {
             node = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, Props.PropContent(), code, cx, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         }
@@ -2069,7 +2096,7 @@ public static class Generated {
         }
         return 1;
     }
-    internal static int GnBase(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pb, nome.Port.Cells pa, nome.Port.Cells pm, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx) {
+    internal static int GnBase(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pb, nome.Port.Cells pa, nome.Port.Cells pm, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells wraps) {
         // The `pgen` arena (`Generated`): one row per node up to the last
         // element, `ot-none` in every cell -- what a node past the end
         // reads -- and per element in document order its own `content`
@@ -2127,10 +2154,10 @@ public static class Generated {
             } else {
                 free = 1;
             }
-            if (GnPseudo(pb, ib, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, Boxtree.PgBefore(), Selectors.PsBefore(), free) == 1) {
+            if (GnPseudo(pb, ib, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, Boxtree.PgBefore(), Selectors.PsBefore(), free, wraps) == 1) {
                 free = 0;
             }
-            GnPseudo(pa, ia, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, Boxtree.PgAfter(), Selectors.PsAfter(), free);
+            GnPseudo(pa, ia, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, Boxtree.PgAfter(), Selectors.PsAfter(), free, wraps);
             GnMarker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx);
             p += 1;
         }
@@ -2248,6 +2275,97 @@ public static class Generated {
         nome.Port.CellsSet(pgen, at + 2, pseudo + 1);
         return pseudo;
     }
+    internal static int GnWrap(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells pb, nome.Port.Cells pa, nome.Port.Cells pgen, nome.Port.Cells wraps) {
+        if (nome.Port.CellsLen(wraps) == 0) {
+            return 0;
+        }
+        int count = Dom.NodeCount(nodes);
+        nome.Port.Cells wb = nome.Port.NewCells();
+        nome.Port.Cells wa = nome.Port.NewCells();
+        int i = 0;
+        int made = 0;
+        while (i < count) {
+            nome.Port.CellsPush(wb, -1);
+            nome.Port.CellsPush(wa, -1);
+            i += 1;
+        }
+        i = 0;
+        while (i < nome.Port.CellsLen(wraps)) {
+            int el = nome.Port.CellsAt(wraps, i);
+            int slot = nome.Port.CellsAt(wraps, i + 1);
+            int w = nome.Port.CellsAt(wraps, i + 2);
+            int at = (el * Boxtree.PgStride()) + (slot * Boxtree.PgSize());
+            if ((at + 2) < nome.Port.CellsLen(pgen)) {
+                int cell = nome.Port.CellsAt(pgen, at + 2);
+                if ((nome.Port.CellsAt(pgen, at) != Display.OtNone()) && (cell >= 0)) {
+                    int c = cell - 1;
+                    // THE CONTENT CELL STILL NAMES THE FIRST CONTENT NODE,
+                    // as embedders read it; the wrapper goes in its own slot.
+                    nome.Port.CellsSet(pgen, ((el * Boxtree.PgStride()) + (Boxtree.PgWrappers() * Boxtree.PgSize())) + slot, w + 1);
+                    if (c >= 0) {
+                        Dom.NodePut(nodes, w, Dom.NfFirst(), c);
+                    }
+                    while (c >= 0) {
+                        Dom.NodePut(nodes, c, Dom.NfParent(), w);
+                        Dom.NodePut(nodes, w, Dom.NfLast(), c);
+                        c = Dom.NodeAt(nodes, c, Dom.NfNext());
+                    }
+                    if (slot == Boxtree.PgBefore()) {
+                        nome.Port.CellsSet(wb, el, w);
+                    } else {
+                        nome.Port.CellsSet(wa, el, w);
+                    }
+                    made += 1;
+                }
+            }
+            i += 3;
+        }
+        if (made == 0) {
+            return 0;
+        }
+        // THE DECLARATIONS, one pass over each pseudo arena, every row
+        // whose element was wrapped copied with the wrapper as its owner.
+        int r = 0;
+        while (r < Computed.SvCount(pb)) {
+            int el = Computed.SvAt(pb, r, Computed.VfEl());
+            if ((el >= 0) && (el < count)) {
+                int w = nome.Port.CellsAt(wb, el);
+                if (w >= 0) {
+                    int f = 0;
+                    while (f < Computed.SvStride()) {
+                        if (f == Computed.VfEl()) {
+                            nome.Port.CellsPush(style, w);
+                        } else {
+                            nome.Port.CellsPush(style, Computed.SvAt(pb, r, f));
+                        }
+                        f += 1;
+                    }
+                }
+            }
+            r += 1;
+        }
+        int r2 = 0;
+        while (r2 < Computed.SvCount(pa)) {
+            int el = Computed.SvAt(pa, r2, Computed.VfEl());
+            if ((el >= 0) && (el < count)) {
+                int w = nome.Port.CellsAt(wa, el);
+                if (w >= 0) {
+                    int f = 0;
+                    while (f < Computed.SvStride()) {
+                        if (f == Computed.VfEl()) {
+                            nome.Port.CellsPush(style, w);
+                        } else {
+                            nome.Port.CellsPush(style, Computed.SvAt(pa, r2, f));
+                        }
+                        f += 1;
+                    }
+                }
+            }
+            r2 += 1;
+        }
+        Computed.SvIndex(style, index);
+        return made;
+    }
     public static int GnGenerate(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cpp, nome.Port.Cells cor, nome.Port.Cells cwm, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx) {
         nome.Port.Cells pb = nome.Port.NewCells();
         nome.Port.Cells pa = nome.Port.NewCells();
@@ -2257,7 +2375,10 @@ public static class Generated {
         Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, Selectors.PsBefore());
         Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pa, Selectors.PsAfter());
         Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pm, Selectors.PsMarker());
-        if (GnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx) == 0) {
+        nome.Port.Cells wraps = nome.Port.NewCells();
+        int anyNotes = GnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx, wraps);
+        GnWrap(style, index, nodes, text, pb, pa, pgen, wraps);
+        if (anyNotes == 0) {
             return Cascadeloop.CwElCount(cel);
         }
         nome.Port.Cells call = nome.Port.NewCells();

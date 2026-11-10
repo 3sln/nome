@@ -1429,7 +1429,32 @@ func gnSelf(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	return 1
 }
 
-func gnPseudo(pstyle *port.Cells, pidx *port.Cells, nodes *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, dfr *port.Cells, cnm *port.Cells, cno *port.Cells, cx *port.Cells, el int32, slot int32, code int32, free int32) int32 {
+func GnWrapMarker(slot int32) int32 {
+	// The cell after a pseudo-element wrapper's name (D1235): which
+	// slot it is, so `mg-pseudo-box` can find it among a box's children.
+	return -1171001 - slot
+}
+
+func gnNewWrapper(nodes *port.Cells, text *port.Cells, wraps *port.Cells, el int32, slot int32) int32 {
+	// THE PSEUDO-ELEMENT'S OWN NODE (D1235): a detached `span` whose
+	// parent is `el`, made BEFORE its content so that its content's nodes
+	// come after it, as children do. `gn-wrap` gives it the content and
+	// the pseudo-element's declarations once every slot is resolved.
+	var nameAt int32 = port.CellsLen(text)
+	var w int32 = dom.NewElement(nodes, nameAt, 4, tags.TagSpan(), 0)
+	port.CellsPush(text, 115)
+	port.CellsPush(text, 112)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 110)
+	port.CellsPush(text, GnWrapMarker(slot))
+	dom.NodePut(nodes, w, dom.NfParent(), el)
+	port.CellsPush(wraps, el)
+	port.CellsPush(wraps, slot)
+	port.CellsPush(wraps, w)
+	return w
+}
+
+func gnPseudo(pstyle *port.Cells, pidx *port.Cells, nodes *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, dfr *port.Cells, cnm *port.Cells, cno *port.Cells, cx *port.Cells, el int32, slot int32, code int32, free int32, wraps *port.Cells) int32 {
 	// One `::before` or `::after` (`generate`): its content read, its
 	// characters put in nodes, its row written. Nothing declared is no
 	// box and so is `normal`, which css-content-3 2 computes to `none`
@@ -1453,6 +1478,7 @@ func gnPseudo(pstyle *port.Cells, pidx *port.Cells, nodes *port.Cells, cdt *port
 	if contentlist.ClValue(b, toks, 0, n) != contentlist.ClList() {
 		return 0
 	}
+	var wrapper int32 = gnNewWrapper(nodes, text, wraps, el, slot)
 	var later int32 = GnDefers(b, toks, n)
 	var node int32 = -1
 	var outer int32 = display.OtInline()
@@ -1460,6 +1486,9 @@ func gnPseudo(pstyle *port.Cells, pidx *port.Cells, nodes *port.Cells, cdt *port
 	var dv *port.Bytes = port.NewBytes()
 	var dt *port.Bytes = port.NewBytes()
 	var base int32 = (el * boxtree.PgStride()) + (slot * boxtree.PgSize())
+	if wrapper < 0 {
+		return 0
+	}
 	if later == 0 {
 		node = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, props.PropContent(), code, cx, port.NewCells(), port.NewCells(), port.NewCells())
 	}
@@ -2172,7 +2201,7 @@ func gnActiveFootnote(nodes *port.Cells, t []byte, rows *port.Cells, el int32) i
 	return 1
 }
 
-func gnBase(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, pa *port.Cells, pm *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells) int32 {
+func gnBase(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, pa *port.Cells, pm *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, wraps *port.Cells) int32 {
 	// The `pgen` arena (`Generated`): one row per node up to the last
 	// element, `ot-none` in every cell -- what a node past the end
 	// reads -- and per element in document order its own `content`
@@ -2230,10 +2259,10 @@ func gnBase(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		} else {
 			free = 1
 		}
-		if gnPseudo(pb, ib, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, boxtree.PgBefore(), selectors.PsBefore(), free) == 1 {
+		if gnPseudo(pb, ib, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, boxtree.PgBefore(), selectors.PsBefore(), free, wraps) == 1 {
 			free = 0
 		}
-		gnPseudo(pa, ia, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, boxtree.PgAfter(), selectors.PsAfter(), free)
+		gnPseudo(pa, ia, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, boxtree.PgAfter(), selectors.PsAfter(), free, wraps)
 		gnMarker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx)
 		p += 1
 	}
@@ -2353,6 +2382,98 @@ func gnFootnotePseudo(style *port.Cells, index *port.Cells, nodes *port.Cells, c
 	return pseudo
 }
 
+func gnWrap(style *port.Cells, index *port.Cells, nodes *port.Cells, text *port.Cells, pb *port.Cells, pa *port.Cells, pgen *port.Cells, wraps *port.Cells) int32 {
+	if port.CellsLen(wraps) == 0 {
+		return 0
+	}
+	var count int32 = dom.NodeCount(nodes)
+	var wb *port.Cells = port.NewCells()
+	var wa *port.Cells = port.NewCells()
+	var i int32 = 0
+	var made int32 = 0
+	for i < count {
+		port.CellsPush(wb, -1)
+		port.CellsPush(wa, -1)
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(wraps) {
+		var el int32 = port.CellsAt(wraps, i)
+		var slot int32 = port.CellsAt(wraps, i+1)
+		var w int32 = port.CellsAt(wraps, i+2)
+		var at int32 = (el * boxtree.PgStride()) + (slot * boxtree.PgSize())
+		if (at + 2) < port.CellsLen(pgen) {
+			var cell int32 = port.CellsAt(pgen, at+2)
+			if (port.CellsAt(pgen, at) != display.OtNone()) && (cell >= 0) {
+				var c int32 = cell - 1
+				// THE CONTENT CELL STILL NAMES THE FIRST CONTENT NODE,
+				// as embedders read it; the wrapper goes in its own slot.
+				port.CellsSet(pgen, ((el*boxtree.PgStride())+(boxtree.PgWrappers()*boxtree.PgSize()))+slot, w+1)
+				if c >= 0 {
+					dom.NodePut(nodes, w, dom.NfFirst(), c)
+				}
+				for c >= 0 {
+					dom.NodePut(nodes, c, dom.NfParent(), w)
+					dom.NodePut(nodes, w, dom.NfLast(), c)
+					c = dom.NodeAt(nodes, c, dom.NfNext())
+				}
+				if slot == boxtree.PgBefore() {
+					port.CellsSet(wb, el, w)
+				} else {
+					port.CellsSet(wa, el, w)
+				}
+				made += 1
+			}
+		}
+		i += 3
+	}
+	if made == 0 {
+		return 0
+	}
+	// THE DECLARATIONS, one pass over each pseudo arena, every row
+	// whose element was wrapped copied with the wrapper as its owner.
+	var r int32 = 0
+	for r < computed.SvCount(pb) {
+		var el int32 = computed.SvAt(pb, r, computed.VfEl())
+		if (el >= 0) && (el < count) {
+			var w int32 = port.CellsAt(wb, el)
+			if w >= 0 {
+				var f int32 = 0
+				for f < computed.SvStride() {
+					if f == computed.VfEl() {
+						port.CellsPush(style, w)
+					} else {
+						port.CellsPush(style, computed.SvAt(pb, r, f))
+					}
+					f += 1
+				}
+			}
+		}
+		r += 1
+	}
+	var r2 int32 = 0
+	for r2 < computed.SvCount(pa) {
+		var el int32 = computed.SvAt(pa, r2, computed.VfEl())
+		if (el >= 0) && (el < count) {
+			var w int32 = port.CellsAt(wa, el)
+			if w >= 0 {
+				var f int32 = 0
+				for f < computed.SvStride() {
+					if f == computed.VfEl() {
+						port.CellsPush(style, w)
+					} else {
+						port.CellsPush(style, computed.SvAt(pa, r2, f))
+					}
+					f += 1
+				}
+			}
+		}
+		r2 += 1
+	}
+	computed.SvIndex(style, index)
+	return made
+}
+
 func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cpp *port.Cells, cor *port.Cells, cwm *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells) int32 {
 	var pb *port.Cells = port.NewCells()
 	var pa *port.Cells = port.NewCells()
@@ -2362,7 +2483,10 @@ func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, selectors.PsBefore())
 	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pa, selectors.PsAfter())
 	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pm, selectors.PsMarker())
-	if gnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx) == 0 {
+	var wraps *port.Cells = port.NewCells()
+	var anyNotes int32 = gnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx, wraps)
+	gnWrap(style, index, nodes, text, pb, pa, pgen, wraps)
+	if anyNotes == 0 {
 		return cascadeloop.CwElCount(cel)
 	}
 	var call *port.Cells = port.NewCells()

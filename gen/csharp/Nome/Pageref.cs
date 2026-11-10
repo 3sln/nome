@@ -314,7 +314,7 @@ public static class Pageref {
                 Stringset.SsValue(nodes, text, target, raw, @out, wmap);
             }
             if ((which == Stringset.SsBefore()) || (which == Stringset.SsAfter())) {
-                int pb = Margin.MgPseudoBox(boxes, kids, target, which);
+                int pb = Margin.MgPseudoBox(boxes, kids, nodes, text, target, which);
                 if (pb >= 0) {
                     Margin.MgBoxText(boxes, kids, nodes, text, pb, raw);
                     Wspace.WsString(raw, @out, wmap);

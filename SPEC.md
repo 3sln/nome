@@ -2730,6 +2730,11 @@ were measured at 121 slots and are not a new 125-slot measurement.
 list, the three pseudo-element arenas (`::before`, `::after`, `::marker`), the
 computed-text table and the `cimg` image table in; `pgen`, the new nodes and
 text, and the image nodes (`pimg`, which `lo-display` makes replaced) out.
+Each `::before`/`::after` that generates a box gets a detached `span` node
+(D1235) holding its content as children and its pseudo-element's
+declarations as its own; it is the box's element, so the box takes the
+pseudo-element's style, and `pgen`'s seventh slot (`pg-wrappers`) names it.
+The content cell still names the first content node.
 The resolved counter context (`gcx`, D1116) is also output: named strings
 and in-document target counters read this same resolution. Generated image
 attachment keys are kin data (`gn-image-keys`); the host attaches the fetched
