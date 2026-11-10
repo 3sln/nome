@@ -534,6 +534,36 @@ func main() {
         check("border-box percentage width: its edges off it, the content never below nought",blue(`<div style="width:200px"><div class=b style="width:50%;padding:0 10px;height:5px"></div></div>`,`<div style="width:200px"><div class=b style="width:5%;padding:0 10px;height:5px"></div></div>`,`<div style="width:200px"><div class=b style="width:calc(50% - 20px);padding:0 10px;height:5px"></div></div>`),"[0,0,6400,320] [0,0,1280,320] [0,0,5120,320]")
     }
 
+    // D1233 (CD5): a bare zero is a <length> (css-values-4 6.1), so it is a
+    // track breadth (css-grid-1 7.2.1) and `minmax(0, 1fr)` (7.2.4) -- every
+    // utility framework's `grid-cols-N` -- is three equal columns that a long
+    // word does not widen, where `1fr` is `minmax(auto, 1fr)` and does (12.7.1).
+    // The zero was read as a <number>, refused, and with it the whole list:
+    // one column. LU; fills x,y,w,h; a line 1135; the medium 400px; gap 8px.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        blue:=func(bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
+                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        long:=`<div>One</div><div>Two</div><div>Threeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee</div>`
+        check("grid zero breadth: repeat(3, minmax(0, 1fr)) is three equal columns",blue(`<div class=g style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">`+long+`</div>`,`<div class=g style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px">`+long+`</div>`),"[0,0,8192,1135 8704,0,8192,1135 17408,0,8192,1135] [0,0,8192,1135 8704,0,8192,1135 17408,0,8192,1135]")
+        check("grid zero breadth: and a bare zero is a fixed track of nought",blue(`<div class=g style="display:grid;grid-template-columns:minmax(0,100px) 0 100px"><div>a</div><div>b</div><div>c</div></div>`,`<div class=g style="display:grid;grid-template-columns:0 1fr"><div>a</div><div>b</div></div>`),"[0,0,6400,1135 6400,0,0,1135 6400,0,6400,1135] [0,0,0,1135 0,0,25600,1135]")
+        check("grid zero breadth: while 1fr's automatic minimum still holds the word",blue(`<div class=g style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">`+long+`</div>`),"[0,0,1707,1135 2219,0,1806,1135 4537,0,27869,1135]")
+    }
+
     // D1225: a floated picture with no line box after it is drawn. Inline
     // content that is only floats makes no line (CSS 2.1 9.4.2), so the
     // float's anchor is line -1 and `bl-layout`'s walk over the lines a

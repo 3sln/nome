@@ -258,6 +258,18 @@ pub(crate) fn tg_breadth(b: &[u8], toks: &mut crate::port::Cells, i: i32, end: i
             }
         }
     }
+    // A BARE ZERO IS A LENGTH (D1233; css-values-4 6.1: `for zero
+    // lengths the unit identifier is optional`). `abs-length` reads it
+    // as a <number>, so `minmax(0, 1fr)` -- every `grid-cols-*` a
+    // utility framework writes -- was refused, and with it the whole
+    // track list: one column.
+    if kind == ct_number() {
+        if number_value(b, at, span) == 0 {
+            crate::port::cells_push(out, gt_length());
+            crate::port::cells_push(out, 0);
+            return after;
+        }
+    }
     // AND ANYTHING ELSE IS A LENGTH OR NOTHING: a dimension, a zero,
     // a `calc()`. The range is the token and whatever rides with it,
     // or the whole function to its closing parenthesis.

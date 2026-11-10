@@ -1,0 +1,3 @@
+CD5-M1 zero test never true RED rc=1   engine: 1 of 3 (33.3%) | grid zero breadth: repeat(3, minmax(0, 1fr)) is three equal columns; grid zero breadth: and a bare zero is a fixed track of nought
+CD5-M2 zero breadth one LU RED rc=1   engine: 2 of 3 (66.7%) | grid zero breadth: and a bare zero is a fixed track of nought
+CD5-M3 zero read as auto RED rc=1   engine: 1 of 3 (33.3%) | grid zero breadth: repeat(3, minmax(0, 1fr)) is three equal columns; grid zero breadth: and a bare zero is a fixed track of nought

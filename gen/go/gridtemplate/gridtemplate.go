@@ -285,6 +285,18 @@ func tgBreadth(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells, 
 			}
 		}
 	}
+	// A BARE ZERO IS A LENGTH (D1233; css-values-4 6.1: `for zero
+	// lengths the unit identifier is optional`). `abs-length` reads it
+	// as a <number>, so `minmax(0, 1fr)` -- every `grid-cols-*` a
+	// utility framework writes -- was refused, and with it the whole
+	// track list: one column.
+	if kind == csstokens.CtNumber() {
+		if cssvalues.NumberValue(b, at, span) == 0 {
+			port.CellsPush(out, gridtrack.GtLength())
+			port.CellsPush(out, 0)
+			return after
+		}
+	}
 	// AND ANYTHING ELSE IS A LENGTH OR NOTHING: a dimension, a zero,
 	// a `calc()`. The range is the token and whatever rides with it,
 	// or the whole function to its closing parenthesis.
