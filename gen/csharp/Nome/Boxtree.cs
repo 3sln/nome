@@ -1263,7 +1263,17 @@ public static class Boxtree {
             }
             count += n;
         } else {
-            count += WrapRun(boxes, kids, scratch, mark, n);
+            int lead = -1;
+            if (own == 1) {
+                if (n > 0) {
+                    if (BxAt(boxes, nome.Port.CellsAt(scratch, mark), BfOuter()) != Display.OtBlock()) {
+                        lead = nome.Port.CellsAt(kids, first);
+                        nome.Port.CellsDrop(kids, first);
+                        count -= 1;
+                    }
+                }
+            }
+            count += WrapRun(boxes, kids, scratch, mark, n, lead);
         }
         BxSet(boxes, box, BfFirst(), first);
         BxSet(boxes, box, BfCount(), count);
@@ -1398,7 +1408,7 @@ public static class Boxtree {
         }
         return b;
     }
-    internal static int WrapRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int mark, int n) {
+    internal static int WrapRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int mark, int n, int lead) {
         // Each run of inline children wrapped in one anonymous block.
         // 
         // ONE BOX PER RUN, not one per child: `a<b>c</b>d<div/>e` is two
@@ -1444,7 +1454,13 @@ public static class Boxtree {
                         }
                     }
                 }
-                nome.Port.CellsPush(kids, BxAdd(boxes, -1, Display.OtBlock(), Display.ItFlow(), 0));
+                int marked = 0;
+                // `lead`, an outside marker, opens the first run
+                // (D1243), which `nome.markerlayout` then hangs.
+                if ((lead >= 0) && (from == 0)) {
+                    marked = 1;
+                }
+                nome.Port.CellsPush(kids, BxAdd(boxes, -1, Display.OtBlock(), Display.ItFlow(), marked));
                 nome.Port.CellsPush(scratch, from);
                 nome.Port.CellsPush(scratch, stop);
                 i = stop;
@@ -1458,13 +1474,18 @@ public static class Boxtree {
             int from = nome.Port.CellsAt(scratch, runs + r);
             int stop = nome.Port.CellsAt(scratch, runs + (r + 1));
             int first = nome.Port.CellsLen(kids);
+            int leadN = 0;
             int k = from;
+            if ((lead >= 0) && (from == 0)) {
+                nome.Port.CellsPush(kids, lead);
+                leadN = 1;
+            }
             while (k < stop) {
                 nome.Port.CellsPush(kids, nome.Port.CellsAt(scratch, mark + k));
                 k += 1;
             }
             BxSet(boxes, anon, BfFirst(), first);
-            BxSet(boxes, anon, BfCount(), stop - from);
+            BxSet(boxes, anon, BfCount(), leadN + (stop - from));
             anon += 1;
             r += 2;
         }

@@ -1387,6 +1387,18 @@ public final class Textpass {
         if (Para.paContext(boxes, kids, facts, b) != 1) {
             return 0;
         }
+        // AN OUTSIDE MARKER IN A PARAGRAPH IS THAT PARAGRAPH'S TEXT (D1243),
+        // hung by `ml-position`, and not a paragraph of its own: measured as
+        // one after its paragraph, as it is once it opens an anonymous block
+        // (a higher box number), its runs replaced the paragraph's.
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfEl()) == Boxtree.bxMarker()) {
+            int upB = nome.Port.cellsAt(up, b);
+            if (upB >= 0) {
+                if (Para.paContext(boxes, kids, facts, upB) == 1) {
+                    return 0;
+                }
+            }
+        }
         // AND IT NEEDS A FONT: nome has no system font source (P2.23).
         if ((faces).length == 0) {
             return 0;

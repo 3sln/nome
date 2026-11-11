@@ -1474,6 +1474,18 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if para.PaContext(boxes, kids, facts, b) != 1 {
 		return 0
 	}
+	// AN OUTSIDE MARKER IN A PARAGRAPH IS THAT PARAGRAPH'S TEXT (D1243),
+	// hung by `ml-position`, and not a paragraph of its own: measured as
+	// one after its paragraph, as it is once it opens an anonymous block
+	// (a higher box number), its runs replaced the paragraph's.
+	if boxtree.BxAt(boxes, b, boxtree.BfEl()) == boxtree.BxMarker() {
+		var upB int32 = port.CellsAt(up, b)
+		if upB >= 0 {
+			if para.PaContext(boxes, kids, facts, upB) == 1 {
+				return 0
+			}
+		}
+	}
 	// AND IT NEEDS A FONT: nome has no system font source (P2.23).
 	if int32(len(faces)) == 0 {
 		return 0

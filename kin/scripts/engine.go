@@ -822,6 +822,34 @@ func main() {
         check("pseudo out of flow: an empty sized one still draws, and an inline one stays inline",ink(`.c::before{content:"";position:absolute;left:4px;top:4px;width:8px;height:8px;background:red}.d::after{content:"b";background:red}`,`<div class=c>a</div>`,`<div class=d>a</div>`),"[68@0,913 R256,256,512,512] [68@0,913 R455,0,512,1135 69@455,913]")
     }
 
+    // D1243 (CD10): an outside marker hangs beside the first line box of
+    // its list item (CSS Lists 3 3.5, CSS 2.1 12.5.1). With a block child
+    // after the item's text -- a nested list -- the text is wrapped in an
+    // anonymous block and the marker, left the item's own child, took a line
+    // of its own above it. Glyphs `id@x,y`, LU; 16px serif, a line 1135; a
+    // list's padding 40px (2560).
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        gl:=func(bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=e.Expand(`<!doctype html><style>body{margin:0}ol,ul{margin:0}</style>`+body);d.Resolve(e)
+                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    switch displaylist.DlOp(t,a) {
+                    case displaylist.DlGlyphs(), 29:
+                        for k:=int32(0);k<displaylist.DlGlyphCount(t,a);k++ { out=append(out,fmt.Sprint(displaylist.DlGlyphId(t,a,k),"@",displaylist.DlGlyphX(t,a,k),",",displaylist.DlGlyphY(t,a,k))) }
+                    }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        check("nested list marker: on the item's first line, before a nested list",gl(`<ol><li>a<ol><li>b</li></ol></li></ol>`,`<ul><li>a<ul><li>b</li></ul></li></ul>`),"[69@5120,2048 20@4096,2048 17@4608,2048 3@4864,2048 20@1536,913 17@2048,913 3@2304,913 68@2560,913] [69@5120,2048 404@4501,2048 3@4864,2048 135@1945,913 3@2304,913 68@2560,913]")
+        check("nested list marker: before a div, and a plain item unchanged",gl(`<ol><li>a<div>b</div></li></ol>`,`<ol><li>a</li></ol>`),"[69@2560,2048 20@1536,913 17@2048,913 3@2304,913 68@2560,913] [68@2560,913 20@1536,913 17@2048,913 3@2304,913]")
+    }
+
     // D1225: a floated picture with no line box after it is drawn. Inline
     // content that is only floats makes no line (CSS 2.1 9.4.2), so the
     // float's anchor is line -1 and `bl-layout`'s walk over the lines a

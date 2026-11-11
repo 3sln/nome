@@ -1265,7 +1265,17 @@ pub(crate) fn attach_grouped(mut boxes: &mut crate::port::Cells, mut kids: &mut 
         }
         count += n;
     } else {
-        count += wrap_run(boxes, kids, scratch, mark, n);
+        let mut lead: i32 = -1;
+        if own == 1 {
+            if n > 0 {
+                if bx_at(boxes, crate::port::cells_at(scratch, mark), bf_outer()) != ot_block() {
+                    lead = crate::port::cells_at(kids, first);
+                    crate::port::cells_drop(kids, first);
+                    count -= 1;
+                }
+            }
+        }
+        count += wrap_run(boxes, kids, scratch, mark, n, lead);
     }
     bx_set(boxes, r#box, bf_first(), first);
     bx_set(boxes, r#box, bf_count(), count);
@@ -1400,7 +1410,7 @@ pub(crate) fn marker_box(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     }
     return b;
 }
-pub(crate) fn wrap_run(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mark: i32, n: i32) -> i32 {
+pub(crate) fn wrap_run(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mark: i32, n: i32, lead: i32) -> i32 {
     // Each run of inline children wrapped in one anonymous block.
     // 
     // ONE BOX PER RUN, not one per child: `a<b>c</b>d<div/>e` is two
@@ -1446,7 +1456,13 @@ pub(crate) fn wrap_run(mut boxes: &mut crate::port::Cells, mut kids: &mut crate:
                     }
                 }
             }
-            crate::port::cells_push(kids, bx_add(boxes, -1, ot_block(), it_flow(), 0));
+            let mut marked: i32 = 0;
+            // `lead`, an outside marker, opens the first run
+            // (D1243), which `nome.markerlayout` then hangs.
+            if (lead >= 0) && (from == 0) {
+                marked = 1;
+            }
+            crate::port::cells_push(kids, bx_add(boxes, -1, ot_block(), it_flow(), marked));
             crate::port::cells_push(scratch, from);
             crate::port::cells_push(scratch, stop);
             i = stop;
@@ -1460,13 +1476,18 @@ pub(crate) fn wrap_run(mut boxes: &mut crate::port::Cells, mut kids: &mut crate:
         let from: i32 = crate::port::cells_at(scratch, runs + r);
         let stop: i32 = crate::port::cells_at(scratch, runs + (r + 1));
         let first: i32 = crate::port::cells_len(kids);
+        let mut lead_n: i32 = 0;
         let mut k: i32 = from;
+        if (lead >= 0) && (from == 0) {
+            crate::port::cells_push(kids, lead);
+            lead_n = 1;
+        }
         while k < stop {
             crate::port::cells_push(kids, crate::port::cells_at(scratch, mark + k));
             k += 1;
         }
         bx_set(boxes, anon, bf_first(), first);
-        bx_set(boxes, anon, bf_count(), stop - from);
+        bx_set(boxes, anon, bf_count(), lead_n + (stop - from));
         anon += 1;
         r += 2;
     }

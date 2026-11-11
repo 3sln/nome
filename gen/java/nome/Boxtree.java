@@ -1263,7 +1263,17 @@ public final class Boxtree {
             }
             count += n;
         } else {
-            count += wrapRun(boxes, kids, scratch, mark, n);
+            int lead = -1;
+            if (own == 1) {
+                if (n > 0) {
+                    if (bxAt(boxes, nome.Port.cellsAt(scratch, mark), bfOuter()) != Display.otBlock()) {
+                        lead = nome.Port.cellsAt(kids, first);
+                        nome.Port.cellsDrop(kids, first);
+                        count -= 1;
+                    }
+                }
+            }
+            count += wrapRun(boxes, kids, scratch, mark, n, lead);
         }
         bxSet(boxes, box, bfFirst(), first);
         bxSet(boxes, box, bfCount(), count);
@@ -1398,7 +1408,7 @@ public final class Boxtree {
         }
         return b;
     }
-    public static int wrapRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int mark, int n) {
+    public static int wrapRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int mark, int n, int lead) {
         // Each run of inline children wrapped in one anonymous block.
         // 
         // ONE BOX PER RUN, not one per child: `a<b>c</b>d<div/>e` is two
@@ -1444,7 +1454,13 @@ public final class Boxtree {
                         }
                     }
                 }
-                nome.Port.cellsPush(kids, bxAdd(boxes, -1, Display.otBlock(), Display.itFlow(), 0));
+                int marked = 0;
+                // `lead`, an outside marker, opens the first run
+                // (D1243), which `nome.markerlayout` then hangs.
+                if ((lead >= 0) && (from == 0)) {
+                    marked = 1;
+                }
+                nome.Port.cellsPush(kids, bxAdd(boxes, -1, Display.otBlock(), Display.itFlow(), marked));
                 nome.Port.cellsPush(scratch, from);
                 nome.Port.cellsPush(scratch, stop);
                 i = stop;
@@ -1458,13 +1474,18 @@ public final class Boxtree {
             int from = nome.Port.cellsAt(scratch, runs + r);
             int stop = nome.Port.cellsAt(scratch, runs + (r + 1));
             int first = nome.Port.cellsLen(kids);
+            int leadN = 0;
             int k = from;
+            if ((lead >= 0) && (from == 0)) {
+                nome.Port.cellsPush(kids, lead);
+                leadN = 1;
+            }
             while (k < stop) {
                 nome.Port.cellsPush(kids, nome.Port.cellsAt(scratch, mark + k));
                 k += 1;
             }
             bxSet(boxes, anon, bfFirst(), first);
-            bxSet(boxes, anon, bfCount(), stop - from);
+            bxSet(boxes, anon, bfCount(), leadN + (stop - from));
             anon += 1;
             r += 2;
         }

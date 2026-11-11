@@ -1370,7 +1370,21 @@
             (do (cells-push kids (cells-at scratch (+ mark i)))
                 (set i (+ i 1))))
           (set count (+ count n)))
-      (set count (+ count (wrap-run boxes kids scratch mark n))))
+      ;; AN OUTSIDE MARKER GOES WITH THE FIRST LINE (D1243). CSS Lists 3
+      ;; 3.5 and CSS 2.1 12.5.1 place it against the first line box of the
+      ;; principal box, which -- once a block sibling forces the wrap --
+      ;; is in the anonymous block holding the first inline run. Left a
+      ;; child of the list item it made a line of its own above that text.
+      ;; When the first child is itself a block the marker stays where it
+      ;; was.
+      (let [^:mut ^I32 lead -1]
+        (if (== own 1)
+          (if (> n 0)
+            (if (!= (bx-at boxes (cells-at scratch mark) (bf-outer)) (ot-block))
+              (do (set lead (cells-at kids first))
+                  (cells-drop kids first)
+                  (set count (- count 1))))))
+        (set count (+ count (wrap-run boxes kids scratch mark n lead)))))
     (bx-set boxes box (bf-first) first)
     ;; THE PARENT'S OWN COUNT, which is what `wrap-run` answers and is
     ;; NOT the number of cells it appended: an anonymous box's children
@@ -1504,7 +1518,7 @@
         (return b)))))
 
 (defn ^I32 wrap-run [^:mut ^Cells boxes ^:mut ^Cells kids
-                     ^:mut ^Cells scratch ^I32 mark ^I32 n]
+                     ^:mut ^Cells scratch ^I32 mark ^I32 n ^I32 lead]
   (comment "Each run of inline children wrapped in one anonymous block.")
   (comment "")
   (comment "ONE BOX PER RUN, not one per child: `a<b>c</b>d<div/>e` is two")
@@ -1548,7 +1562,11 @@
                                   (do (set stop k)
                                       (set k n))
                                   (set k (+ k 1)))))))) 
-                  (cells-push kids (bx-add boxes -1 (ot-block) (it-flow) 0))
+                  (let [^:mut ^I32 marked 0]
+                    (comment "`lead`, an outside marker, opens the first run")
+                    (comment "(D1243), which `nome.markerlayout` then hangs.")
+                    (if (and (>= lead 0) (== from 0)) (set marked 1))
+                    (cells-push kids (bx-add boxes -1 (ot-block) (it-flow) marked)))
                   (cells-push scratch from)
                   (cells-push scratch stop)
                   (set i stop))))))) 
@@ -1561,12 +1579,15 @@
         (do (let [^I32 from (cells-at scratch (+ runs r))
                   ^I32 stop (cells-at scratch (+ runs (+ r 1)))
                   ^I32 first (cells-len kids)
+                  ^:mut ^I32 lead-n 0
                   ^:mut ^I32 k from]
+              (if (and (>= lead 0) (== from 0))
+                (do (cells-push kids lead) (set lead-n 1)))
               (while (< k stop)
                 (do (cells-push kids (cells-at scratch (+ mark k)))
                     (set k (+ k 1))))
               (bx-set boxes anon (bf-first) first)
-              (bx-set boxes anon (bf-count) (- stop from))
+              (bx-set boxes anon (bf-count) (+ lead-n (- stop from)))
               (set anon (+ anon 1)))
             (set r (+ r 2))))
       (cells-drop scratch runs))

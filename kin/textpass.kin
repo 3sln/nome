@@ -37,7 +37,7 @@
                                new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8]]
-            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
+            [nome.boxtree :refer [bx-marker bx-count bx-at bx-kid bf-el bf-outer
                                   bf-inner bf-count]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nf-start nf-span
                               nf-attrs nk-text nk-element attr-at af-next
@@ -1424,6 +1424,15 @@
                           model lns heights texts runs uni intr auto last-base wrote b root (cells-at widths b))))
   (if (!= (pa-context boxes kids facts b) 1)
     (return 0))
+  (comment "AN OUTSIDE MARKER IN A PARAGRAPH IS THAT PARAGRAPH'S TEXT (D1243),")
+  (comment "hung by `ml-position`, and not a paragraph of its own: measured as")
+  (comment "one after its paragraph, as it is once it opens an anonymous block")
+  (comment "(a higher box number), its runs replaced the paragraph's.")
+  (if (== (bx-at boxes b (bf-el)) (bx-marker))
+    (let [^I32 up-b (cells-at up b)]
+      (if (>= up-b 0)
+        (if (== (pa-context boxes kids facts up-b) 1)
+          (return 0)))))
   (comment "AND IT NEEDS A FONT: nome has no system font source (P2.23).")
   (if (== (blobs-len faces) 0)
     (return 0))

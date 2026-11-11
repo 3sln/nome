@@ -1429,6 +1429,18 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     if pa_context(boxes, kids, facts, b) != 1 {
         return 0;
     }
+    // AN OUTSIDE MARKER IN A PARAGRAPH IS THAT PARAGRAPH'S TEXT (D1243),
+    // hung by `ml-position`, and not a paragraph of its own: measured as
+    // one after its paragraph, as it is once it opens an anonymous block
+    // (a higher box number), its runs replaced the paragraph's.
+    if bx_at(boxes, b, bf_el()) == bx_marker() {
+        let up_b: i32 = crate::port::cells_at(up, b);
+        if up_b >= 0 {
+            if pa_context(boxes, kids, facts, up_b) == 1 {
+                return 0;
+            }
+        }
+    }
     // AND IT NEEDS A FONT: nome has no system font source (P2.23).
     if ((faces).len() as i32) == 0 {
         return 0;

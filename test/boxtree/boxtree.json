@@ -393,6 +393,15 @@
    }
   },
   {
+   "name": "but it opens the first anonymous block when the item starts with inline content, its first line's (D1243)",
+   "html": "<ul><li>a<p>b</p></li></ul>",
+   "css": "",
+   "want": "html[body[ul[li[anon[marker['•']|'a']|p['b']]]]]",
+   "markerText": {
+    "li": "• "
+   }
+  },
+  {
    "name": "an empty list item still has a marker",
    "html": "<div class=m></div>",
    "css": ".m{display:list-item}",

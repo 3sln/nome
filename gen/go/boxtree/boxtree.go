@@ -1350,7 +1350,17 @@ func attachGrouped(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, tex
 		}
 		count += n
 	} else {
-		count += wrapRun(boxes, kids, scratch, mark, n)
+		var lead int32 = -1
+		if own == 1 {
+			if n > 0 {
+				if BxAt(boxes, port.CellsAt(scratch, mark), BfOuter()) != display.OtBlock() {
+					lead = port.CellsAt(kids, first)
+					port.CellsDrop(kids, first)
+					count -= 1
+				}
+			}
+		}
+		count += wrapRun(boxes, kids, scratch, mark, n, lead)
 	}
 	bxSet(boxes, box, BfFirst(), first)
 	bxSet(boxes, box, BfCount(), count)
@@ -1491,7 +1501,7 @@ func markerBox(boxes *port.Cells, kids *port.Cells, disp *port.Cells, pgen *port
 	return b
 }
 
-func wrapRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark int32, n int32) int32 {
+func wrapRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark int32, n int32, lead int32) int32 {
 	// Each run of inline children wrapped in one anonymous block.
 	//
 	// ONE BOX PER RUN, not one per child: `a<b>c</b>d<div/>e` is two
@@ -1537,7 +1547,13 @@ func wrapRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark int3
 					}
 				}
 			}
-			port.CellsPush(kids, bxAdd(boxes, -1, display.OtBlock(), display.ItFlow(), 0))
+			var marked int32 = 0
+			// `lead`, an outside marker, opens the first run
+			// (D1243), which `nome.markerlayout` then hangs.
+			if (lead >= 0) && (from == 0) {
+				marked = 1
+			}
+			port.CellsPush(kids, bxAdd(boxes, -1, display.OtBlock(), display.ItFlow(), marked))
 			port.CellsPush(scratch, from)
 			port.CellsPush(scratch, stop)
 			i = stop
@@ -1551,13 +1567,18 @@ func wrapRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark int3
 		var from int32 = port.CellsAt(scratch, runs+r)
 		var stop int32 = port.CellsAt(scratch, runs+(r+1))
 		var first int32 = port.CellsLen(kids)
+		var leadN int32 = 0
 		var k int32 = from
+		if (lead >= 0) && (from == 0) {
+			port.CellsPush(kids, lead)
+			leadN = 1
+		}
 		for k < stop {
 			port.CellsPush(kids, port.CellsAt(scratch, mark+k))
 			k += 1
 		}
 		bxSet(boxes, anon, BfFirst(), first)
-		bxSet(boxes, anon, BfCount(), stop-from)
+		bxSet(boxes, anon, BfCount(), leadN+(stop-from))
 		anon += 1
 		r += 2
 	}
