@@ -1,0 +1,4 @@
+D1247-M1 every clipped single line cut at its content edge (HEAD) RED |engine: 22 of 24 (91.7%)
+D1247-M2 no line record even for an ellipsis RED |engine: 8 of 24 (33.3%)
+D1247-M3 the line cut only where text-overflow is not ellipsis RED |engine: 7 of 24 (29.2%)
+D1247-M4 a form control's value loses its content-area cut RED |engine: 23 of 24 (95.8%)

@@ -921,7 +921,9 @@ This stage owns:
   descendants. Root/body overflow propagates to the page viewport.
   Each fragment uses its own clip; slice also intersects the joined rounded
   outline, while clone repeats its full decoration. One horizontal line
-  supports `text-overflow:clip` and visual-end `ellipsis`, preserving layout,
+  supports `text-overflow:clip` (cut at the padding edge by the overflow clip,
+  D1247; a form control's value keeps its content-area cut) and visual-end
+  `ellipsis` (cut at the line edge), preserving layout,
   whole grapheme/shaping clusters and the first character or atomic inline.
   Elided atomic subtrees do not paint. Markers use the block's font/color/
   baseline and are clipped when space is insufficient. Line-clamp, vertical

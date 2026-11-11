@@ -1170,8 +1170,20 @@ public final class Textpass {
         nome.Port.cellsPush(vstart, nome.Port.cellsLen(visall));
         if ((count == 1) && (Usedtext.utWritingMode(t, rows, el) == Wm.wmHorizontalTb())) {
             int overflow = Overflowpaint.ovFlags(Overflowpaint.ovAxis(t, rows, el, Usedtext.usOverflowX()), Overflowpaint.ovAxis(t, rows, el, Usedtext.usOverflowY()));
+            // CD22: only `text-overflow: ellipsis` cuts the line at its own
+            // edge, where the marker goes. `clip` (the initial value) clips
+            // inline content at the block's overflow clip edge (css-overflow-3
+            // 5.1), which is its PADDING edge (3, `overflow-clip-margin` 0) --
+            // the overflow clip itself (`db-overflow`), as a line of several
+            // lines always was. A content-edge cut here hid what overflowed
+            // into the padding. A form control's value (`fl-text-control`:
+            // input, select, button) keeps the cut at its content area: HTML
+            // draws a widget's value there, the select's arrow in its padding
+            // (HTML 15.5.15) -- widget rendering, not CSS overflow.
             if ((overflow % 2) == 1) {
-                clipText = 1;
+                if ((Usedtext.utWord(t, rows, el, Usedtext.usTextOverflow(), Kwtable.kwtTextOverflow()) == 1) || (Formlayout.flTextControl(boxes, nodes, b) == 1)) {
+                    clipText = 1;
+                }
                 if (Usedtext.utWord(t, rows, el, Usedtext.usTextOverflow(), Kwtable.kwtTextOverflow()) == 1) {
                     int font = Cmap.glyphFor((faces)[pface], 8230);
                     int markWidth = Lu.luScale(Metrics.advance((faces)[pface], font), size, Metrics.unitsPerEm((faces)[pface]));

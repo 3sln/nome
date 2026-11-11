@@ -1170,8 +1170,20 @@ public static class Textpass {
         nome.Port.CellsPush(vstart, nome.Port.CellsLen(visall));
         if ((count == 1) && (Usedtext.UtWritingMode(t, rows, el) == Wm.WmHorizontalTb())) {
             int overflow = Overflowpaint.OvFlags(Overflowpaint.OvAxis(t, rows, el, Usedtext.UsOverflowX()), Overflowpaint.OvAxis(t, rows, el, Usedtext.UsOverflowY()));
+            // CD22: only `text-overflow: ellipsis` cuts the line at its own
+            // edge, where the marker goes. `clip` (the initial value) clips
+            // inline content at the block's overflow clip edge (css-overflow-3
+            // 5.1), which is its PADDING edge (3, `overflow-clip-margin` 0) --
+            // the overflow clip itself (`db-overflow`), as a line of several
+            // lines always was. A content-edge cut here hid what overflowed
+            // into the padding. A form control's value (`fl-text-control`:
+            // input, select, button) keeps the cut at its content area: HTML
+            // draws a widget's value there, the select's arrow in its padding
+            // (HTML 15.5.15) -- widget rendering, not CSS overflow.
             if ((overflow % 2) == 1) {
-                clipText = 1;
+                if ((Usedtext.UtWord(t, rows, el, Usedtext.UsTextOverflow(), Kwtable.KwtTextOverflow()) == 1) || (Formlayout.FlTextControl(boxes, nodes, b) == 1)) {
+                    clipText = 1;
+                }
                 if (Usedtext.UtWord(t, rows, el, Usedtext.UsTextOverflow(), Kwtable.KwtTextOverflow()) == 1) {
                     int font = Cmap.GlyphFor((faces)[pface], 8230);
                     int markWidth = Lu.LuScale(Metrics.Advance((faces)[pface], font), size, Metrics.UnitsPerEm((faces)[pface]));

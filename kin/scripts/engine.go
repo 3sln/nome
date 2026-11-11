@@ -2727,6 +2727,33 @@ func main() {
 		s,_=overflowProbe(`#box{height:auto;overflow:hidden;border-radius:12px}`,`<div id=box><div style="width:160px;height:80px;background:red"></div><div style="width:160px;height:80px;background:red"></div></div>`,6400)
 		check("HTML overflow: rounded slice uses one joined outline across pages",fmt.Sprint(s),"[0:[rect:128,128,7040,6272 round:128,128,7040,10880] 0:[rect:128,128,7040,6272 round:128,128,7040,10880] 1:[rect:128,0,7040,4608 round:128,-6272,7040,10880]]")
 	}
+	{
+		// CD22, Overflow3 3 and 5.1: the overflow clip edge is the padding
+		// edge (#box: border 2px=128LU, padding box 110x30=7040x1920), and
+		// text-overflow:clip cuts nothing nearer. Only an ellipsis line keeps
+		// its line-edge cut (content x 7px=448LU, 100px=6400LU). Each
+		// distinct clip stack around the glyph runs, once.
+		glyphClips:=func(css,body string) string {
+			cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/f/"
+			cfg.Resolver("https",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
+			g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0;padding:0}body{font:16px A}div{margin:0}#box{width:100px;height:20px;padding:5px;border:2px solid blue}`+css+`</style>`+body);d.Resolve(g)
+			pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:19200,NextRoom:19200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+			var out []string
+			for pg:=int32(0);pg<pr.Pages();pg++ {t:=port.NewCells();pr.DisplayList(g,d,pg,t);var clips []string
+				for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {op:=displaylist.DlOp(t,a)
+					if op==displaylist.DlClipPush() {pa:=displaylist.DlClipPathAt(t,a);n:=port.CellsAt(t,pa+1);loX,loY,hiX,hiY:=int32(134217727),int32(134217727),int32(-134217728),int32(-134217728)
+						for j:=int32(0);j<n;j++ {x,y:=port.CellsAt(t,pa+2+j*2),port.CellsAt(t,pa+3+j*2);if x<loX {loX=x};if y<loY {loY=y};if x>hiX {hiX=x};if y>hiY {hiY=y}}
+						clips=append(clips,fmt.Sprintf("%d,%d,%d,%d",loX,loY,hiX-loX,hiY-loY))}
+					if op==displaylist.DlClipPop() {clips=clips[:len(clips)-1]}
+					if op==displaylist.DlGlyphs() || op==29 {c:=fmt.Sprint(clips);seen:=false;for _,o:=range out {if o==c {seen=true}};if !seen {out=append(out,c)}}}}
+			return strings.Join(out," ")
+		}
+		check("HTML overflow text: one clipped line is clipped at the padding edge",glyphClips(`#box{overflow:hidden;white-space:nowrap}`,`<div id=box>AAAAAAAAAAAA</div>`),"[128,128,7040,1920]")
+		check("HTML overflow text: text-overflow clip on overflow auto cuts at the padding edge too",glyphClips(`#box{overflow:auto;white-space:nowrap;text-overflow:clip}`,`<div id=box>AAAAAAAAAAAA</div>`),"[128,128,7040,1920]")
+		check("HTML overflow text: two lines were already clipped at the padding edge",glyphClips(`#box{overflow:hidden;white-space:pre}`,"<div id=box>AAAAAAAAAAAA\nAAAAAAAAAAAA</div>"),"[128,128,7040,1920]")
+		check("HTML overflow text: a select's value keeps its content-area cut",fmt.Sprint(len(strings.Fields(glyphClips(``,`<select style="width:60px"><option>AAAA</option></select>`)))),"2")
+		check("HTML overflow text: an ellipsis line keeps its line-edge cut",glyphClips(`#box{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}`,`<div id=box>AAAAAAAAAAAA</div>`),"[128,128,7040,1920 448,-134217728,6400,268435455]")
+	}
 	for _,tc:=range []struct{name,css,text string;n int}{
 		{"ellipsis","overflow:hidden;text-overflow:ellipsis","AAAA",3},
 		{"clip","overflow:hidden;text-overflow:clip","AAAA",4},

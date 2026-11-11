@@ -1256,8 +1256,20 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	port.CellsPush(vstart, port.CellsLen(visall))
 	if (count == 1) && (usedtext.UtWritingMode(t, rows, el) == wm.WmHorizontalTb()) {
 		var overflow int32 = overflowpaint.OvFlags(overflowpaint.OvAxis(t, rows, el, usedtext.UsOverflowX()), overflowpaint.OvAxis(t, rows, el, usedtext.UsOverflowY()))
+		// CD22: only `text-overflow: ellipsis` cuts the line at its own
+		// edge, where the marker goes. `clip` (the initial value) clips
+		// inline content at the block's overflow clip edge (css-overflow-3
+		// 5.1), which is its PADDING edge (3, `overflow-clip-margin` 0) --
+		// the overflow clip itself (`db-overflow`), as a line of several
+		// lines always was. A content-edge cut here hid what overflowed
+		// into the padding. A form control's value (`fl-text-control`:
+		// input, select, button) keeps the cut at its content area: HTML
+		// draws a widget's value there, the select's arrow in its padding
+		// (HTML 15.5.15) -- widget rendering, not CSS overflow.
 		if (overflow % 2) == 1 {
-			clipText = 1
+			if (usedtext.UtWord(t, rows, el, usedtext.UsTextOverflow(), kwtable.KwtTextOverflow()) == 1) || (formlayout.FlTextControl(boxes, nodes, b) == 1) {
+				clipText = 1
+			}
 			if usedtext.UtWord(t, rows, el, usedtext.UsTextOverflow(), kwtable.KwtTextOverflow()) == 1 {
 				var font int32 = cmap.GlyphFor((faces)[pface], 8230)
 				var markWidth int32 = lu.LuScale(metrics.Advance((faces)[pface], font), size, metrics.UnitsPerEm((faces)[pface]))

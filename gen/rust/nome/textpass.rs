@@ -1212,8 +1212,20 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     crate::port::cells_push(vstart, crate::port::cells_len(visall));
     if (count == 1) && (ut_writing_mode(t, rows, el) == wm_horizontal_tb()) {
         let overflow: i32 = ov_flags(ov_axis(t, rows, el, us_overflow_x()), ov_axis(t, rows, el, us_overflow_y()));
+        // CD22: only `text-overflow: ellipsis` cuts the line at its own
+        // edge, where the marker goes. `clip` (the initial value) clips
+        // inline content at the block's overflow clip edge (css-overflow-3
+        // 5.1), which is its PADDING edge (3, `overflow-clip-margin` 0) --
+        // the overflow clip itself (`db-overflow`), as a line of several
+        // lines always was. A content-edge cut here hid what overflowed
+        // into the padding. A form control's value (`fl-text-control`:
+        // input, select, button) keeps the cut at its content area: HTML
+        // draws a widget's value there, the select's arrow in its padding
+        // (HTML 15.5.15) -- widget rendering, not CSS overflow.
         if (overflow % 2) == 1 {
-            clip_text = 1;
+            if (ut_word(t, rows, el, us_text_overflow(), kwt_text_overflow()) == 1) || (fl_text_control(boxes, nodes, b) == 1) {
+                clip_text = 1;
+            }
             if ut_word(t, rows, el, us_text_overflow(), kwt_text_overflow()) == 1 {
                 let font: i32 = glyph_for((faces)[(pface) as usize], 8230);
                 let mark_width: i32 = lu_scale(advance((faces)[(pface) as usize], font), size, units_per_em((faces)[(pface) as usize]));
