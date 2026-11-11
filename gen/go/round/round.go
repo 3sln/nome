@@ -2000,6 +2000,15 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 }
 
 func rdIsStretch(model *port.Cells, kid int32) int32 {
+	// §9.4 step 11: stretched only when NEITHER cross-axis margin is
+	// `auto` (CD18) -- in a column those are the inline margins; an
+	// item with one is its fit-content width and the margin places it.
+	if sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) == 1 {
+		return 0
+	}
+	if sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd())) == 1 {
+		return 0
+	}
 	if blocklayout.BmAt(model, kid, blocklayout.BmAlignSelf()) == flexcross.CaStretch() {
 		return 1
 	}

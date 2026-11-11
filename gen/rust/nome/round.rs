@@ -1893,6 +1893,15 @@ pub(crate) fn rd_flex_lines(mut model: &mut crate::port::Cells, boxes: &mut crat
     return lines;
 }
 pub(crate) fn rd_is_stretch(model: &mut crate::port::Cells, kid: i32) -> i32 {
+    // §9.4 step 11: stretched only when NEITHER cross-axis margin is
+    // `auto` (CD18) -- in a column those are the inline margins; an
+    // item with one is its fit-content width and the margin places it.
+    if sz_is_auto(bm_at(model, kid, bm_margin_inline_start())) == 1 {
+        return 0;
+    }
+    if sz_is_auto(bm_at(model, kid, bm_margin_inline_end())) == 1 {
+        return 0;
+    }
     if bm_at(model, kid, bm_align_self()) == ca_stretch() {
         return 1;
     }

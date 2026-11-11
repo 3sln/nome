@@ -1867,6 +1867,15 @@ public final class Round {
         return lines;
     }
     public static int rdIsStretch(nome.Port.Cells model, int kid) {
+        // §9.4 step 11: stretched only when NEITHER cross-axis margin is
+        // `auto` (CD18) -- in a column those are the inline margins; an
+        // item with one is its fit-content width and the margin places it.
+        if (Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) == 1) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd())) == 1) {
+            return 0;
+        }
         if (Blocklayout.bmAt(model, kid, Blocklayout.bmAlignSelf()) == Flexcross.caStretch()) {
             return 1;
         }

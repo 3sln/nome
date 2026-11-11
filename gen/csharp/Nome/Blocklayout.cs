@@ -2989,7 +2989,7 @@ public static class Blocklayout {
                     int bot = BlMargin(BmAt(model, kq, BmMarginBlockEnd()));
                     int used = Flexcross.CaItemCross(cands, cidx, cross, Flexcross.CaNone(), Flexcross.CaNone(), Adjoin.AfAt(facts, kq, Adjoin.AfHeightAuto()));
                     int lasc = Flexcross.CaLineAscent(cands);
-                    int down = ebs + ((cursor + shift) + (top + Flexcross.CaOffset(cands, cidx, cross, used, lasc)));
+                    int down = ebs + ((cursor + shift) + (top + (Flexcross.CaOffset(cands, cidx, cross, used, lasc) + Flexcross.CaAutoOffset(cross, used, Sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockStart())), Sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockEnd()))))));
                     // AND `stretch` MAKES THE ITEM AS TALL AS
                     // THE LINE (D947), §9.4 step 11 by
                     // `ca-item-cross`, whose `auto` is the
@@ -3380,7 +3380,9 @@ public static class Blocklayout {
             int left = BlMargin(BmAt(model, kq, BmMarginInlineStart()));
             int right = BlMargin(BmAt(model, kq, BmMarginInlineEnd()));
             int used = Flexcross.CaOuter(cands, q - ls);
-            int across = eis + (xoff + (left + Flexcross.CaOffset(cands, q - ls, lw, used, 0)));
+            int across = eis + (xoff + (left + (Flexcross.CaOffset(cands, q - ls, lw, used, 0) + Flexcross.CaAutoOffset(lw, used, Sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineStart())), Sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineEnd()))))));
+            // CD18: an auto cross margin centres or ends the item
+            // (§9.6 step 1), which `ca-offset` leaves to it.
             // A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S
             // WIDTH, having been laid out at its own (D972).
             if (wrap != 0) {

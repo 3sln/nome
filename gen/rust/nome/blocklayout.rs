@@ -3009,7 +3009,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 let bot: i32 = bl_margin(bm_at(model, kq, bm_margin_block_end()));
                 let used: i32 = ca_item_cross(cands, cidx, cross, ca_none(), ca_none(), af_at(facts, kq, af_height_auto()));
                 let lasc: i32 = ca_line_ascent(cands);
-                let down: i32 = ebs + ((cursor + shift) + (top + ca_offset(cands, cidx, cross, used, lasc)));
+                let down: i32 = ebs + ((cursor + shift) + (top + (ca_offset(cands, cidx, cross, used, lasc) + ca_auto_offset(cross, used, sz_is_auto(bm_at(model, kq, bm_margin_block_start())), sz_is_auto(bm_at(model, kq, bm_margin_block_end()))))));
                 // AND `stretch` MAKES THE ITEM AS TALL AS
                 // THE LINE (D947), §9.4 step 11 by
                 // `ca-item-cross`, whose `auto` is the
@@ -3400,7 +3400,9 @@ pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut c
         let left: i32 = bl_margin(bm_at(model, kq, bm_margin_inline_start()));
         let right: i32 = bl_margin(bm_at(model, kq, bm_margin_inline_end()));
         let used: i32 = ca_outer(cands, q - ls);
-        let across: i32 = eis + (xoff + (left + ca_offset(cands, q - ls, lw, used, 0)));
+        let across: i32 = eis + (xoff + (left + (ca_offset(cands, q - ls, lw, used, 0) + ca_auto_offset(lw, used, sz_is_auto(bm_at(model, kq, bm_margin_inline_start())), sz_is_auto(bm_at(model, kq, bm_margin_inline_end()))))));
+        // CD18: an auto cross margin centres or ends the item
+        // (§9.6 step 1), which `ca-offset` leaves to it.
         // A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S
         // WIDTH, having been laid out at its own (D972).
         if wrap != 0 {

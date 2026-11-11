@@ -1,0 +1,21 @@
+unit rc=0 FAIL=0
+limits rc=0 FAIL=0
+engine rc=0 FAIL=0
+identity rc=0 FAIL=0
+driver rc=1 FAIL=2
+check rc=0 FAIL=0
+harnesses rc=0 FAIL=0
+flexcross rc=0 FAIL=0
+flexmain rc=0 FAIL=0
+flexline rc=0 FAIL=0
+wpt rc=1 FAIL=1
+reftest rc=1 FAIL=1
+acceptance-check rc=2 FAIL=1
+acceptance--verify rc=0 FAIL=0
+fonts rc=0 FAIL=0 (cap 900 fired; rerun at cap 1800)
+fuzz-replay rc=0 FAIL=0
+rerun (the first run's C# driver build failed writing cs.dll, Access denied, a transient the next build did not repeat):
+driver rc=0 FAIL=0
+wpt rc=0 FAIL=0
+reftest rc=0 FAIL=0
+acceptance-check rc=0 FAIL=0

@@ -193,6 +193,24 @@
       (return (- line-ascent (ca-ascent items i))))
     (return 0)))
 
+(defn ^:pub ^I32 ca-auto-offset [^I32 line ^I32 used ^I32 start-auto
+                                 ^I32 end-auto]
+  (comment "§9.6 step 1 (and §8.1): an item with an `auto` cross-axis margin.")
+  (comment "`If its outer cross size (treating those auto margins as zero) is")
+  (comment "less than the cross size of its line, distribute the difference")
+  (comment "in those sizes equally to the auto margins. Otherwise, if the")
+  (comment "block-start or inline-start margin ... is auto, set it to zero.`")
+  (comment "Answers the start margin's share, the item's offset from the")
+  (comment "line's cross-start edge: half the free space with both margins")
+  (comment "auto, all of it with only the start one, nought otherwise.")
+  (let [^I32 free (- line used)]
+    (if (<= free 0) (return 0))
+    (if (== start-auto 1)
+      (if (== end-auto 1)
+        (return (quot free 2))
+        (return free)))
+    (return 0)))
+
 (defn ^:pub ^I32 ca-line-ascent [^Cells items]
   (comment "The largest ascent among the baseline group, which is where")
   (comment "the shared baseline falls in the line.")

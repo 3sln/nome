@@ -1,0 +1,4 @@
+corpus (vs D1247) better 1 worse 0 same 72
+  + certificate-completion 64%->26% 76.3->1.8pt pages [1, 1]->[1, 1] mae 0.01374->0.01102
+repro (vs D1247) better 1 worse 0 same 30
+  + flex-auto-margin-cross 100%->0% 66.7->0.0pt pages [1, 1]->[1, 1] mae 0.01408->0.00259

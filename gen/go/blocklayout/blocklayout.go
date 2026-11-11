@@ -3239,7 +3239,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 				var bot int32 = BlMargin(BmAt(model, kq, BmMarginBlockEnd()))
 				var used int32 = flexcross.CaItemCross(cands, cidx, cross, flexcross.CaNone(), flexcross.CaNone(), adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()))
 				var lasc int32 = flexcross.CaLineAscent(cands)
-				var down int32 = ebs + ((cursor + shift) + (top + flexcross.CaOffset(cands, cidx, cross, used, lasc)))
+				var down int32 = ebs + ((cursor + shift) + (top + (flexcross.CaOffset(cands, cidx, cross, used, lasc) + flexcross.CaAutoOffset(cross, used, sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockStart())), sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockEnd()))))))
 				// AND `stretch` MAKES THE ITEM AS TALL AS
 				// THE LINE (D947), §9.4 step 11 by
 				// `ca-item-cross`, whose `auto` is the
@@ -3634,7 +3634,9 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 		var left int32 = BlMargin(BmAt(model, kq, BmMarginInlineStart()))
 		var right int32 = BlMargin(BmAt(model, kq, BmMarginInlineEnd()))
 		var used int32 = flexcross.CaOuter(cands, q-ls)
-		var across int32 = eis + (xoff + (left + flexcross.CaOffset(cands, q-ls, lw, used, 0)))
+		var across int32 = eis + (xoff + (left + (flexcross.CaOffset(cands, q-ls, lw, used, 0) + flexcross.CaAutoOffset(lw, used, sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineStart())), sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineEnd()))))))
+		// CD18: an auto cross margin centres or ends the item
+		// (§9.6 step 1), which `ca-offset` leaves to it.
 		// A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S
 		// WIDTH, having been laid out at its own (D972).
 		if wrap != 0 {

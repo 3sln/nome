@@ -1,0 +1,4 @@
+D1248-M1 no auto-margin offset and the item still stretched (HEAD) RED |engine: 1 of 4 (25.0%)
+D1248-M2 both auto margins give the item all the free space RED |engine: 2 of 4 (50.0%)
+D1248-M3 a column item with an auto inline margin still stretched RED |engine: 2 of 4 (50.0%)
+D1248-M4 a row item's auto block margins ignored RED |engine: 3 of 4 (75.0%)

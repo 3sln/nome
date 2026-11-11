@@ -194,6 +194,28 @@ pub fn ca_offset(items: &mut crate::port::Cells, i: i32, line: i32, used: i32, l
     }
     return 0;
 }
+pub fn ca_auto_offset(line: i32, used: i32, start_auto: i32, end_auto: i32) -> i32 {
+    // §9.6 step 1 (and §8.1): an item with an `auto` cross-axis margin.
+    // `If its outer cross size (treating those auto margins as zero) is
+    // less than the cross size of its line, distribute the difference
+    // in those sizes equally to the auto margins. Otherwise, if the
+    // block-start or inline-start margin ... is auto, set it to zero.`
+    // Answers the start margin's share, the item's offset from the
+    // line's cross-start edge: half the free space with both margins
+    // auto, all of it with only the start one, nought otherwise.
+    let free: i32 = line - used;
+    if free <= 0 {
+        return 0;
+    }
+    if start_auto == 1 {
+        if end_auto == 1 {
+            return free / 2;
+        } else {
+            return free;
+        }
+    }
+    return 0;
+}
 pub fn ca_line_ascent(items: &mut crate::port::Cells) -> i32 {
     // The largest ascent among the baseline group, which is where
     // the shared baseline falls in the line.

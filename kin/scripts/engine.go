@@ -6053,6 +6053,22 @@ func main() {
 			at(`<div style="display:flex">`+item("margin-left:20px", "ab")+item("", "cd")+`</div>`, 0)+" / "+
 				at(`<div style="display:flex">`+item("margin-left:20px", "ab")+item("", "cd")+`</div>`, 2),
 			"15 607.08984375 / 29.015625 607.08984375")
+		// CD18, Flexbox 8.1 and 9.6 step 1: auto cross-axis margins take the
+		// free space. A column item with `margin:0 auto` is not stretched
+		// (9.4 step 11) but fit-content, "ab" 14.015625pt, so it starts at
+		// (478.125-14.015625)/2; with only margin-left auto, at the end; with
+		// only margin-right auto, at the start (the control). In a 100px row,
+		// `margin:auto 0` puts the item halfway between its flex-start and
+		// flex-end places (margins 0 in all three).
+		cd18x:=func(s string) string { return strings.Fields(s)[0] }
+		cd18y:=func(s string) float64 { v,_:=strconv.ParseFloat(strings.Fields(s)[1],64); return v }
+		cd18col:=`<div style="display:flex;flex-direction:column">`
+		check("CD18: a column item's auto inline margins centre it",cd18x(at(cd18col+item("margin:0 auto","ab")+`</div>`,0)),fmt.Sprint((478.125-14.015625)/2))
+		check("CD18: a column item's auto start margin puts it at the end",cd18x(at(cd18col+item("margin:0 0 0 auto","ab")+`</div>`,0)),fmt.Sprint(478.125-14.015625))
+		check("CD18: a column item's auto end margin keeps it at the start",cd18x(at(cd18col+item("margin:0 auto 0 0","ab")+`</div>`,0)),"0")
+		cd18start:=cd18y(at(`<div style="display:flex;height:100px">`+item("margin:0;align-self:flex-start","ab")+`</div>`,0))
+		cd18end:=cd18y(at(`<div style="display:flex;height:100px">`+item("margin:0;align-self:flex-end","ab")+`</div>`,0))
+		check("CD18: a row item's auto block margins centre it in the line",fmt.Sprint(cd18y(at(`<div style="display:flex;height:100px">`+item("margin:auto 0","ab")+`</div>`,0))),fmt.Sprint((cd18start+cd18end)/2))
 		// AND `stretch`, THE INITIAL VALUE, MAKES AN ITEM AS TALL AS ITS LINE
 		// (D947): a 20px item's green background beside a 60px one is 60px,
 		// 45pt -- and 15pt with `align-self: flex-start`.

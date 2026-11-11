@@ -219,6 +219,29 @@ func CaOffset(items *port.Cells, i int32, line int32, used int32, lineAscent int
 	return 0
 }
 
+func CaAutoOffset(line int32, used int32, startAuto int32, endAuto int32) int32 {
+	// §9.6 step 1 (and §8.1): an item with an `auto` cross-axis margin.
+	// `If its outer cross size (treating those auto margins as zero) is
+	// less than the cross size of its line, distribute the difference
+	// in those sizes equally to the auto margins. Otherwise, if the
+	// block-start or inline-start margin ... is auto, set it to zero.`
+	// Answers the start margin's share, the item's offset from the
+	// line's cross-start edge: half the free space with both margins
+	// auto, all of it with only the start one, nought otherwise.
+	var free int32 = line - used
+	if free <= 0 {
+		return 0
+	}
+	if startAuto == 1 {
+		if endAuto == 1 {
+			return free / 2
+		} else {
+			return free
+		}
+	}
+	return 0
+}
+
 func CaLineAscent(items *port.Cells) int32 {
 	// The largest ascent among the baseline group, which is where
 	// the shared baseline falls in the line.

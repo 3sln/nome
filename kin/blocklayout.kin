@@ -56,7 +56,7 @@
                                     ca-item-cross ca-stretch ca-flex-end
                                     ca-line-ascent
                                     ca-center
-                                    ca-stretch-lines ca-content-offset]]
+                                    ca-stretch-lines ca-content-offset ca-auto-offset]]
             [nome.floats :refer [fl-clear fl-fit fl-band-width fl-hold fl-held
                                  fl-band-start fl-shift fl-add fl-n
                                  fl-inline-start fl-block-start
@@ -3384,8 +3384,11 @@
                                                                 (af-height-auto)))
                                 ^I32 lasc (ca-line-ascent cands)
                                 ^I32 down (+ ebs (+ (+ cursor shift)
-                                                    (+ top (ca-offset cands cidx cross
-                                                                      used lasc))))]
+                                                    (+ top (+ (ca-offset cands cidx cross
+                                                                         used lasc)
+                                                              (ca-auto-offset cross used
+                                                                              (sz-is-auto (bm-at model kq (bm-margin-block-start)))
+                                                                              (sz-is-auto (bm-at model kq (bm-margin-block-end))))))))]
                             (comment "AND `stretch` MAKES THE ITEM AS TALL AS")
                             (comment "THE LINE (D947), §9.4 step 11 by")
                             (comment "`ca-item-cross`, whose `auto` is the")
@@ -3771,8 +3774,13 @@
                   ^I32 left (bl-margin (bm-at model kq (bm-margin-inline-start)))
                   ^I32 right (bl-margin (bm-at model kq (bm-margin-inline-end)))
                   ^I32 used (ca-outer cands (- q ls))
-                  ^I32 across (+ eis (+ xoff (+ left (ca-offset cands (- q ls) lw
-                                                                used 0))))]
+                  ^I32 across (+ eis (+ xoff (+ left (+ (ca-offset cands (- q ls) lw
+                                                                   used 0)
+                                                        (ca-auto-offset lw used
+                                                                        (sz-is-auto (bm-at model kq (bm-margin-inline-start)))
+                                                                        (sz-is-auto (bm-at model kq (bm-margin-inline-end))))))))]
+              (comment "CD18: an auto cross margin centres or ends the item")
+              (comment "(§9.6 step 1), which `ca-offset` leaves to it.")
               (comment "A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S")
               (comment "WIDTH, having been laid out at its own (D972).")
               (if (!= wrap 0)
