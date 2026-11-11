@@ -933,6 +933,23 @@
   (if (< c (cells-len blank)) (return (cells-at blank c)))
   (return 0))
 
+(defn ^I32 rd-pr-merge [^:mut ^Cells brk ^I32 prev ^I32 c]
+  (comment "A forced `break-after` on `prev` moved onto `c`'s `break-before`")
+  (comment "(combined, §4.3), when only blank white-space blocks lie between")
+  (comment "them: answers 1 when it moved one.")
+  (let [^I32 pa (+ (* prev (bl-stride)) (bl-after))
+        ^I32 cb (+ (* c (bl-stride)) (bl-before))]
+    (if (>= pa (cells-len brk)) (return 0))
+    (if (>= cb (cells-len brk)) (return 0))
+    (let [^I32 av (cells-at brk pa) ^I32 bv (cells-at brk cb)]
+      (if (and (== (bk-forces av (bk-type-page)) 0) (== (bk-forces av (bk-type-column)) 0))
+        (return 0))
+      (if (or (== (bk-forces bv (bk-type-page)) 1) (== (bk-forces bv (bk-type-column)) 1))
+        (cells-set brk cb (bk-combine av bv))
+        (cells-set brk cb av))
+      (cells-set brk pa (bk-auto))
+      (return 1))))
+
 (defn ^:pub ^I32 rd-propagate-breaks [^Cells boxes ^Cells kids ^Cells facts
                                       ^Cells model ^I32 root ^Cells blank
                                       ^:mut ^Cells brk]
@@ -1052,6 +1069,32 @@
                 (do (cells-set brk cell (bk-auto))
                     (set changed (+ changed 1))))))
           (set m (+ m 2)))))
+    (comment "AND ONE BREAK POINT ACROSS BLANK BLOCKS: a white-space-only")
+    (comment "anonymous block is no box (CSS 2.1 9.2.1.1, D1209), so a")
+    (comment "sibling's forced `break-after` and the next sibling's")
+    (comment "`break-before` are at ONE class A break point (css-break-3 4.1)")
+    (comment "and combine there (4.3) -- one break, not two with an empty page")
+    (comment "between them. The value moves to the later sibling's before.")
+    (let [^:mut ^I32 sq 0]
+      (while (< sq (cells-len order))
+        (let [^I32 sb (cells-at order sq)
+              ^I32 snk (bx-at boxes sb (bf-count))
+              ^:mut ^I32 sprev -1
+              ^:mut ^I32 sgap 0
+              ^:mut ^I32 sk 0]
+          (if (and (!= (bx-at boxes sb (bf-inner)) (it-flex)) (!= (bx-at boxes sb (bf-inner)) (it-grid)))
+            (while (< sk snk)
+              (do (let [^I32 sc (bx-kid boxes kids sb sk)]
+                    (if (and (>= sc 0) (< sc n))
+                      (if (== (rd-pr-takes boxes facts sc) 1)
+                        (if (== (rd-pr-blank blank sc) 1)
+                          (if (>= sprev 0) (set sgap 1))
+                          (do (if (== sgap 1)
+                                (set changed (+ changed (rd-pr-merge brk sprev sc))))
+                              (set sprev sc)
+                              (set sgap 0))))))
+                  (set sk (+ sk 1)))))
+          (set sq (+ sq 1)))))
     (return changed)))
 
 (defn ^:pub ^I32 rd-lead-blanks [^Cells brk ^I32 rootbox ^I32 progression]

@@ -678,6 +678,31 @@ pub(crate) fn rd_pr_blank(blank: &mut crate::port::Cells, c: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn rd_pr_merge(mut brk: &mut crate::port::Cells, prev: i32, c: i32) -> i32 {
+    // A forced `break-after` on `prev` moved onto `c`'s `break-before`
+    // (combined, §4.3), when only blank white-space blocks lie between
+    // them: answers 1 when it moved one.
+    let pa: i32 = (prev * bl_stride()) + bl_after();
+    let cb: i32 = (c * bl_stride()) + bl_before();
+    if pa >= crate::port::cells_len(brk) {
+        return 0;
+    }
+    if cb >= crate::port::cells_len(brk) {
+        return 0;
+    }
+    let av: i32 = crate::port::cells_at(brk, pa);
+    let bv: i32 = crate::port::cells_at(brk, cb);
+    if (bk_forces(av, bk_type_page()) == 0) && (bk_forces(av, bk_type_column()) == 0) {
+        return 0;
+    }
+    if (bk_forces(bv, bk_type_page()) == 1) || (bk_forces(bv, bk_type_column()) == 1) {
+        crate::port::cells_set(brk, cb, bk_combine(av, bv));
+    } else {
+        crate::port::cells_set(brk, cb, av);
+    }
+    crate::port::cells_set(brk, pa, bk_auto());
+    return 1;
+}
 pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, blank: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -829,6 +854,42 @@ pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::por
             }
         }
         m += 2;
+    }
+    // AND ONE BREAK POINT ACROSS BLANK BLOCKS: a white-space-only
+    // anonymous block is no box (CSS 2.1 9.2.1.1, D1209), so a
+    // sibling's forced `break-after` and the next sibling's
+    // `break-before` are at ONE class A break point (css-break-3 4.1)
+    // and combine there (4.3) -- one break, not two with an empty page
+    // between them. The value moves to the later sibling's before.
+    let mut sq: i32 = 0;
+    while sq < crate::port::cells_len(order) {
+        let sb: i32 = crate::port::cells_at(order, sq);
+        let snk: i32 = bx_at(boxes, sb, bf_count());
+        let mut sprev: i32 = -1;
+        let mut sgap: i32 = 0;
+        let mut sk: i32 = 0;
+        if (bx_at(boxes, sb, bf_inner()) != it_flex()) && (bx_at(boxes, sb, bf_inner()) != it_grid()) {
+            while sk < snk {
+                let sc: i32 = bx_kid(boxes, kids, sb, sk);
+                if (sc >= 0) && (sc < n) {
+                    if rd_pr_takes(boxes, facts, sc) == 1 {
+                        if rd_pr_blank(blank, sc) == 1 {
+                            if sprev >= 0 {
+                                sgap = 1;
+                            }
+                        } else {
+                            if sgap == 1 {
+                                changed += rd_pr_merge(brk, sprev, sc);
+                            }
+                            sprev = sc;
+                            sgap = 0;
+                        }
+                    }
+                }
+                sk += 1;
+            }
+        }
+        sq += 1;
     }
     return changed;
 }

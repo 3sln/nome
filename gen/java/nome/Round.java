@@ -652,6 +652,31 @@ public final class Round {
         }
         return 0;
     }
+    public static int rdPrMerge(nome.Port.Cells brk, int prev, int c) {
+        // A forced `break-after` on `prev` moved onto `c`'s `break-before`
+        // (combined, §4.3), when only blank white-space blocks lie between
+        // them: answers 1 when it moved one.
+        int pa = (prev * Blocklayout.blStride()) + Blocklayout.blAfter();
+        int cb = (c * Blocklayout.blStride()) + Blocklayout.blBefore();
+        if (pa >= nome.Port.cellsLen(brk)) {
+            return 0;
+        }
+        if (cb >= nome.Port.cellsLen(brk)) {
+            return 0;
+        }
+        int av = nome.Port.cellsAt(brk, pa);
+        int bv = nome.Port.cellsAt(brk, cb);
+        if ((Breaks.bkForces(av, Breaks.bkTypePage()) == 0) && (Breaks.bkForces(av, Breaks.bkTypeColumn()) == 0)) {
+            return 0;
+        }
+        if ((Breaks.bkForces(bv, Breaks.bkTypePage()) == 1) || (Breaks.bkForces(bv, Breaks.bkTypeColumn()) == 1)) {
+            nome.Port.cellsSet(brk, cb, Breaks.bkCombine(av, bv));
+        } else {
+            nome.Port.cellsSet(brk, cb, av);
+        }
+        nome.Port.cellsSet(brk, pa, Breaks.bkAuto());
+        return 1;
+    }
     public static int rdPropagateBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int root, nome.Port.Cells blank, nome.Port.Cells brk) {
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells order = nome.Port.newCells();
@@ -803,6 +828,42 @@ public final class Round {
                 }
             }
             m += 2;
+        }
+        // AND ONE BREAK POINT ACROSS BLANK BLOCKS: a white-space-only
+        // anonymous block is no box (CSS 2.1 9.2.1.1, D1209), so a
+        // sibling's forced `break-after` and the next sibling's
+        // `break-before` are at ONE class A break point (css-break-3 4.1)
+        // and combine there (4.3) -- one break, not two with an empty page
+        // between them. The value moves to the later sibling's before.
+        int sq = 0;
+        while (sq < nome.Port.cellsLen(order)) {
+            int sb = nome.Port.cellsAt(order, sq);
+            int snk = Boxtree.bxAt(boxes, sb, Boxtree.bfCount());
+            int sprev = -1;
+            int sgap = 0;
+            int sk = 0;
+            if ((Boxtree.bxAt(boxes, sb, Boxtree.bfInner()) != Display.itFlex()) && (Boxtree.bxAt(boxes, sb, Boxtree.bfInner()) != Display.itGrid())) {
+                while (sk < snk) {
+                    int sc = Boxtree.bxKid(boxes, kids, sb, sk);
+                    if ((sc >= 0) && (sc < n)) {
+                        if (rdPrTakes(boxes, facts, sc) == 1) {
+                            if (rdPrBlank(blank, sc) == 1) {
+                                if (sprev >= 0) {
+                                    sgap = 1;
+                                }
+                            } else {
+                                if (sgap == 1) {
+                                    changed += rdPrMerge(brk, sprev, sc);
+                                }
+                                sprev = sc;
+                                sgap = 0;
+                            }
+                        }
+                    }
+                    sk += 1;
+                }
+            }
+            sq += 1;
         }
         return changed;
     }

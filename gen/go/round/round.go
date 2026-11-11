@@ -720,6 +720,32 @@ func rdPrBlank(blank *port.Cells, c int32) int32 {
 	return 0
 }
 
+func rdPrMerge(brk *port.Cells, prev int32, c int32) int32 {
+	// A forced `break-after` on `prev` moved onto `c`'s `break-before`
+	// (combined, §4.3), when only blank white-space blocks lie between
+	// them: answers 1 when it moved one.
+	var pa int32 = (prev * blocklayout.BlStride()) + blocklayout.BlAfter()
+	var cb int32 = (c * blocklayout.BlStride()) + blocklayout.BlBefore()
+	if pa >= port.CellsLen(brk) {
+		return 0
+	}
+	if cb >= port.CellsLen(brk) {
+		return 0
+	}
+	var av int32 = port.CellsAt(brk, pa)
+	var bv int32 = port.CellsAt(brk, cb)
+	if (breaks.BkForces(av, breaks.BkTypePage()) == 0) && (breaks.BkForces(av, breaks.BkTypeColumn()) == 0) {
+		return 0
+	}
+	if (breaks.BkForces(bv, breaks.BkTypePage()) == 1) || (breaks.BkForces(bv, breaks.BkTypeColumn()) == 1) {
+		port.CellsSet(brk, cb, breaks.BkCombine(av, bv))
+	} else {
+		port.CellsSet(brk, cb, av)
+	}
+	port.CellsSet(brk, pa, breaks.BkAuto())
+	return 1
+}
+
 func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, root int32, blank *port.Cells, brk *port.Cells) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var order *port.Cells = port.NewCells()
@@ -871,6 +897,42 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 			}
 		}
 		m += 2
+	}
+	// AND ONE BREAK POINT ACROSS BLANK BLOCKS: a white-space-only
+	// anonymous block is no box (CSS 2.1 9.2.1.1, D1209), so a
+	// sibling's forced `break-after` and the next sibling's
+	// `break-before` are at ONE class A break point (css-break-3 4.1)
+	// and combine there (4.3) -- one break, not two with an empty page
+	// between them. The value moves to the later sibling's before.
+	var sq int32 = 0
+	for sq < port.CellsLen(order) {
+		var sb int32 = port.CellsAt(order, sq)
+		var snk int32 = boxtree.BxAt(boxes, sb, boxtree.BfCount())
+		var sprev int32 = -1
+		var sgap int32 = 0
+		var sk int32 = 0
+		if (boxtree.BxAt(boxes, sb, boxtree.BfInner()) != display.ItFlex()) && (boxtree.BxAt(boxes, sb, boxtree.BfInner()) != display.ItGrid()) {
+			for sk < snk {
+				var sc int32 = boxtree.BxKid(boxes, kids, sb, sk)
+				if (sc >= 0) && (sc < n) {
+					if rdPrTakes(boxes, facts, sc) == 1 {
+						if rdPrBlank(blank, sc) == 1 {
+							if sprev >= 0 {
+								sgap = 1
+							}
+						} else {
+							if sgap == 1 {
+								changed += rdPrMerge(brk, sprev, sc)
+							}
+							sprev = sc
+							sgap = 0
+						}
+					}
+				}
+				sk += 1
+			}
+		}
+		sq += 1
 	}
 	return changed
 }

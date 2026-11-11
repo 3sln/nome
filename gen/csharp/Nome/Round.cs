@@ -652,6 +652,31 @@ public static class Round {
         }
         return 0;
     }
+    internal static int RdPrMerge(nome.Port.Cells brk, int prev, int c) {
+        // A forced `break-after` on `prev` moved onto `c`'s `break-before`
+        // (combined, §4.3), when only blank white-space blocks lie between
+        // them: answers 1 when it moved one.
+        int pa = (prev * Blocklayout.BlStride()) + Blocklayout.BlAfter();
+        int cb = (c * Blocklayout.BlStride()) + Blocklayout.BlBefore();
+        if (pa >= nome.Port.CellsLen(brk)) {
+            return 0;
+        }
+        if (cb >= nome.Port.CellsLen(brk)) {
+            return 0;
+        }
+        int av = nome.Port.CellsAt(brk, pa);
+        int bv = nome.Port.CellsAt(brk, cb);
+        if ((Breaks.BkForces(av, Breaks.BkTypePage()) == 0) && (Breaks.BkForces(av, Breaks.BkTypeColumn()) == 0)) {
+            return 0;
+        }
+        if ((Breaks.BkForces(bv, Breaks.BkTypePage()) == 1) || (Breaks.BkForces(bv, Breaks.BkTypeColumn()) == 1)) {
+            nome.Port.CellsSet(brk, cb, Breaks.BkCombine(av, bv));
+        } else {
+            nome.Port.CellsSet(brk, cb, av);
+        }
+        nome.Port.CellsSet(brk, pa, Breaks.BkAuto());
+        return 1;
+    }
     public static int RdPropagateBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int root, nome.Port.Cells blank, nome.Port.Cells brk) {
         int n = Boxtree.BxCount(boxes);
         nome.Port.Cells order = nome.Port.NewCells();
@@ -803,6 +828,42 @@ public static class Round {
                 }
             }
             m += 2;
+        }
+        // AND ONE BREAK POINT ACROSS BLANK BLOCKS: a white-space-only
+        // anonymous block is no box (CSS 2.1 9.2.1.1, D1209), so a
+        // sibling's forced `break-after` and the next sibling's
+        // `break-before` are at ONE class A break point (css-break-3 4.1)
+        // and combine there (4.3) -- one break, not two with an empty page
+        // between them. The value moves to the later sibling's before.
+        int sq = 0;
+        while (sq < nome.Port.CellsLen(order)) {
+            int sb = nome.Port.CellsAt(order, sq);
+            int snk = Boxtree.BxAt(boxes, sb, Boxtree.BfCount());
+            int sprev = -1;
+            int sgap = 0;
+            int sk = 0;
+            if ((Boxtree.BxAt(boxes, sb, Boxtree.BfInner()) != Display.ItFlex()) && (Boxtree.BxAt(boxes, sb, Boxtree.BfInner()) != Display.ItGrid())) {
+                while (sk < snk) {
+                    int sc = Boxtree.BxKid(boxes, kids, sb, sk);
+                    if ((sc >= 0) && (sc < n)) {
+                        if (RdPrTakes(boxes, facts, sc) == 1) {
+                            if (RdPrBlank(blank, sc) == 1) {
+                                if (sprev >= 0) {
+                                    sgap = 1;
+                                }
+                            } else {
+                                if (sgap == 1) {
+                                    changed += RdPrMerge(brk, sprev, sc);
+                                }
+                                sprev = sc;
+                                sgap = 0;
+                            }
+                        }
+                    }
+                    sk += 1;
+                }
+            }
+            sq += 1;
         }
         return changed;
     }

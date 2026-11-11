@@ -1,0 +1,3 @@
+corpus (vs D1244) better 1 worse 0 same 72
+  + report-cover-page 93%->91% 999.0->166.3pt pages [3, 2]->[2, 2] mae 0.02126->0.03893
+repro (vs D1244) better 0 worse 0 same 31

@@ -3080,6 +3080,17 @@ func main() {
     // and a named element's trailing white space is no box: no third page.
     namedTrail:=footGeometry(namedFootCSS,"<div class=narrow><p>a</p></div><div class=wide><p>b</p></div>\n ",6400,6400)
     check("named page without a footnote: trailing white space adds no page",namedTrail["pages"]+" "+namedTrail["box-widths"],"2 6400 12800")
+    // css-break-3 4.1/4.3: a break-after and the next sibling's
+    // break-before with only white space between them are one break point
+    // (the blank block is no box, D1209): two pages, not three. Without
+    // the white space it was already two; a lone break-after across it too.
+    brkWS:=footGeometry(``,"<div class=tail style=\"break-after:page\"></div>\n<p style=\"break-before:page\">a</p>",6400,6400)
+    brkNoWS:=footGeometry(``,"<div class=tail style=\"break-after:page\"></div><p style=\"break-before:page\">a</p>",6400,6400)
+    brkAfter:=footGeometry(``,"<div class=tail style=\"break-after:page\"></div>\n<p>a</p>",6400,6400)
+    check("forced breaks across white space: break-after and break-before are one break",brkWS["pages"]+" "+brkWS["tail"],"2 0:0,0,12800,1280")
+    check("forced breaks across white space: controls",brkNoWS["pages"]+" "+brkAfter["pages"],"2 2")
+    namedWS:=footGeometry(namedFootCSS,"<div class=narrow style=\"break-after:page\"><p>a</p></div>\n<div class=wide><p>b</p></div>",6400,6400)
+    check("forced breaks across white space: and a named page's forced break",namedWS["pages"]+" "+namedWS["box-widths"],"2 6400 12800")
     namedSame:=footGeometry(namedFootCSS,`<div class=narrow><p>a</p></div><div class=narrow><p>b</p></div>`,6400,6400)
     check("named page without a footnote: equal names share a page of that name",namedSame["pages"]+" "+namedSame["box-widths"],"1 6400")
     namedAuto:=footGeometry(`.x{page:auto}`,`<p>a</p><div class=x><p>b</p><div class=tail></div></div>`,6400,6400)
