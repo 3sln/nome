@@ -788,6 +788,40 @@ func main() {
         check("abspos insets: an auto width or height without both insets is the content's",ink(`<div class=r style="left:10px;top:0">aa</div>`,`<div class=r style="left:0;width:100px;top:100px">a</div>`),"[R640,0,910,1135 640,913 1095,913] [R0,6400,6400,1135 0,7313]")
     }
 
+    // D1241 (CD7): a ::before or ::after box with `position: absolute` or
+    // `float` is blockified (CSS 2.1 9.7) like an element's: its inner
+    // display becomes `flow-root`, so it is an atomic whose text is its own
+    // and its placeholder holds no room in the line. Its `display: inline`
+    // stayed a plain inline box, and its text vanished. Red fills `x,y,w,h`
+    // and glyphs `id@x,y`, LU; the containing block 400x100px.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        ink:=func(css string, bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=e.Expand(`<!doctype html><style>body{margin:0}.c{position:relative;width:400px;height:100px}`+css+`</style>`+body);d.Resolve(e)
+                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    switch displaylist.DlOp(t,a) {
+                    case displaylist.DlFill():
+                        if displaylist.DlFillColour(t,a)!=-65536 {continue}
+                        p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                        for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                        out=append(out,fmt.Sprint("R",x0,",",y0,",",x1-x0,",",y1-y0))
+                    case displaylist.DlGlyphs(), 29:
+                        for k:=int32(0);k<displaylist.DlGlyphCount(t,a);k++ { out=append(out,fmt.Sprint(displaylist.DlGlyphId(t,a,k),"@",displaylist.DlGlyphX(t,a,k),",",displaylist.DlGlyphY(t,a,k))) }
+                    }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        check("pseudo out of flow: an absolutely positioned ::after with text",ink(`.c::after{content:"b";position:absolute;top:4px;right:4px;background:red}`,`<div class=c>a</div>`,`<div class=c>a<span>a</span></div>`),"[68@0,913 R24832,256,512,1135 69@24832,1169] [68@0,913 68@455,913 R24832,256,512,1135 69@24832,1169]")
+        check("pseudo out of flow: a floated ::before with text",ink(`.c::before{content:"b";float:right;background:red}`,`<div class=c>a</div>`),"[R25088,0,512,1135 69@25088,913 68@0,913]")
+        check("pseudo out of flow: an empty sized one still draws, and an inline one stays inline",ink(`.c::before{content:"";position:absolute;left:4px;top:4px;width:8px;height:8px;background:red}.d::after{content:"b";background:red}`,`<div class=c>a</div>`,`<div class=d>a</div>`),"[68@0,913 R256,256,512,512] [68@0,913 R455,0,512,1135 69@455,913]")
+    }
+
     // D1225: a floated picture with no line box after it is drawn. Inline
     // content that is only floats makes no line (CSS 2.1 9.4.2), so the
     // float's anchor is line -1 and `bl-layout`'s walk over the lines a

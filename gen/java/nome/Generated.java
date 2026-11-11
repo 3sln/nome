@@ -60,6 +60,24 @@ public final class Generated {
         int decl = Computed.svAt(pstyle, r, Computed.vfDecl());
         return Substitute.suDeclText(cdt, cdx, cdb, which, decl, out);
     }
+    public static int gnOutOfFlow(nome.Port.Cells pstyle, nome.Port.Cells pidx, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el) {
+        // 1 when a pseudo-element's own `position` is `absolute` or `fixed`
+        // or its `float` is `left` or `right` -- CSS 2.1 9.7's blockifying
+        // cases, read off its winning declarations (D1241).
+        nome.Port.Bytes v = nome.Port.newBytes();
+        if (gnWinner(pstyle, pidx, cdt, cdx, cdb, el, Props.propPosition(), v) > 0) {
+            if (Kwtable.kwIndex(nome.Port.bytesBlob(v), 0, nome.Port.bytesLen(v), Kwtable.kwtOutOfFlow()) >= 0) {
+                return 1;
+            }
+        }
+        if (gnWinner(pstyle, pidx, cdt, cdx, cdb, el, Props.propFloat(), v) > 0) {
+            int w = Kwtable.kwIndex(nome.Port.bytesBlob(v), 0, nome.Port.bytesLen(v), Kwtable.kwtFloatSide());
+            if ((w == 0) || (w == 1)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
     public static int gnValue(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int row, nome.Port.Bytes raw, nome.Port.Bytes out) {
         // An element's computed value as `Value` answers it, trimmed of
         // CSS white space, into `out`. Answers its length.
@@ -1421,6 +1439,15 @@ public final class Generated {
                     outer = nome.Port.cellsAt(drow, 0);
                     inner = nome.Port.cellsAt(drow, 1);
                 }
+            }
+        }
+        // AN OUT-OF-FLOW ONE IS BLOCKIFIED (D1241; CSS 2.1 9.7), as
+        // layoutfill does for an element: kept outer-inline where it is,
+        // the placeholder its anchor, with a `flow-root` inside, so its
+        // text is its own and not its parent's line's.
+        if ((outer == Display.otInline()) && (inner == Display.itFlow())) {
+            if (gnOutOfFlow(pstyle, pidx, cdt, cdx, cdb, el) == 1) {
+                inner = Display.itFlowRoot();
             }
         }
         nome.Port.cellsSet(pgen, base, outer);

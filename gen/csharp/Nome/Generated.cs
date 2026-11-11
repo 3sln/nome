@@ -60,6 +60,24 @@ public static class Generated {
         int decl = Computed.SvAt(pstyle, r, Computed.VfDecl());
         return Substitute.SuDeclText(cdt, cdx, cdb, which, decl, @out);
     }
+    internal static int GnOutOfFlow(nome.Port.Cells pstyle, nome.Port.Cells pidx, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el) {
+        // 1 when a pseudo-element's own `position` is `absolute` or `fixed`
+        // or its `float` is `left` or `right` -- CSS 2.1 9.7's blockifying
+        // cases, read off its winning declarations (D1241).
+        nome.Port.Bytes v = nome.Port.NewBytes();
+        if (GnWinner(pstyle, pidx, cdt, cdx, cdb, el, Props.PropPosition(), v) > 0) {
+            if (Kwtable.KwIndex(nome.Port.BytesBlob(v), 0, nome.Port.BytesLen(v), Kwtable.KwtOutOfFlow()) >= 0) {
+                return 1;
+            }
+        }
+        if (GnWinner(pstyle, pidx, cdt, cdx, cdb, el, Props.PropFloat(), v) > 0) {
+            int w = Kwtable.KwIndex(nome.Port.BytesBlob(v), 0, nome.Port.BytesLen(v), Kwtable.KwtFloatSide());
+            if ((w == 0) || (w == 1)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
     internal static int GnValue(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int row, nome.Port.Bytes raw, nome.Port.Bytes @out) {
         // An element's computed value as `Value` answers it, trimmed of
         // CSS white space, into `out`. Answers its length.
@@ -1421,6 +1439,15 @@ public static class Generated {
                     outer = nome.Port.CellsAt(drow, 0);
                     inner = nome.Port.CellsAt(drow, 1);
                 }
+            }
+        }
+        // AN OUT-OF-FLOW ONE IS BLOCKIFIED (D1241; CSS 2.1 9.7), as
+        // layoutfill does for an element: kept outer-inline where it is,
+        // the placeholder its anchor, with a `flow-root` inside, so its
+        // text is its own and not its parent's line's.
+        if ((outer == Display.OtInline()) && (inner == Display.ItFlow())) {
+            if (GnOutOfFlow(pstyle, pidx, cdt, cdx, cdb, el) == 1) {
+                inner = Display.ItFlowRoot();
             }
         }
         nome.Port.CellsSet(pgen, @base, outer);

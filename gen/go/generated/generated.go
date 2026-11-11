@@ -98,6 +98,25 @@ func GnWinner(pstyle *port.Cells, pidx *port.Cells, cdt *port.Bytes, cdx *port.C
 	return substitute.SuDeclText(cdt, cdx, cdb, which, decl, out)
 }
 
+func gnOutOfFlow(pstyle *port.Cells, pidx *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32) int32 {
+	// 1 when a pseudo-element's own `position` is `absolute` or `fixed`
+	// or its `float` is `left` or `right` -- CSS 2.1 9.7's blockifying
+	// cases, read off its winning declarations (D1241).
+	var v *port.Bytes = port.NewBytes()
+	if GnWinner(pstyle, pidx, cdt, cdx, cdb, el, props.PropPosition(), v) > 0 {
+		if kwtable.KwIndex(port.BytesBlob(v), 0, port.BytesLen(v), kwtable.KwtOutOfFlow()) >= 0 {
+			return 1
+		}
+	}
+	if GnWinner(pstyle, pidx, cdt, cdx, cdb, el, props.PropFloat(), v) > 0 {
+		var w int32 = kwtable.KwIndex(port.BytesBlob(v), 0, port.BytesLen(v), kwtable.KwtFloatSide())
+		if (w == 0) || (w == 1) {
+			return 1
+		}
+	}
+	return 0
+}
+
 func gnValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, row int32, raw *port.Bytes, out *port.Bytes) int32 {
 	// An element's computed value as `Value` answers it, trimmed of
 	// CSS white space, into `out`. Answers its length.
@@ -1509,6 +1528,15 @@ func gnPseudo(pstyle *port.Cells, pidx *port.Cells, nodes *port.Cells, cdt *port
 				outer = port.CellsAt(drow, 0)
 				inner = port.CellsAt(drow, 1)
 			}
+		}
+	}
+	// AN OUT-OF-FLOW ONE IS BLOCKIFIED (D1241; CSS 2.1 9.7), as
+	// layoutfill does for an element: kept outer-inline where it is,
+	// the placeholder its anchor, with a `flow-root` inside, so its
+	// text is its own and not its parent's line's.
+	if (outer == display.OtInline()) && (inner == display.ItFlow()) {
+		if gnOutOfFlow(pstyle, pidx, cdt, cdx, cdb, el) == 1 {
+			inner = display.ItFlowRoot()
 		}
 	}
 	port.CellsSet(pgen, base, outer)

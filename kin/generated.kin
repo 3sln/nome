@@ -65,14 +65,14 @@
             [nome.boxtree :refer [pg-stride pg-size pg-before pg-after
                                   pg-self pg-empty pg-text pg-marker pg-footnote-call pg-footnote-marker pg-wrappers bx-count bx-at bf-el]]
             [nome.display :refer [dp-parse dp-marker ot-none ot-inline
-                                  it-flow]]
+                                  it-flow it-flow-root]]
             [nome.marker :refer [mk-content mk-image mk-string mk-space-cp]]
             [nome.selectors :refer [ps-before ps-after ps-marker ps-footnote-call ps-footnote-marker]]
             [nome.propname :refer [inherits row-list-style-image]]
             [nome.props :refer [prop-content prop-display prop-width prop-height
                                 prop-list-style-type prop-counter-reset
                                 prop-counter-increment prop-counter-set
-                                prop-quotes prop-float prop-footnote-policy prop-footnote-display]]
+                                prop-quotes prop-float prop-position prop-footnote-policy prop-footnote-display]]
             [nome.counters :refer [ct-push-row ct-resolve ct-implicit
                                    ct-not-implicit ct-value ct-depth ct-nth
                                    ct-names-list-item ct-reset-kind
@@ -86,7 +86,7 @@
             [nome.paintfill :refer [pf-cimg-stride pf-cimg-count pf-image-width]]
             [nome.layoutfill :refer [lo-running]]
             [nome.leader :refer [ld-chars ld-clean ld-node-tag ld-arg-at]]
-            [nome.kwtable :refer [kw-index kwt-float-side kwt-footnote-word kwt-layout-word kwt-footnote-atomic]]
+            [nome.kwtable :refer [kw-index kwt-out-of-flow kwt-float-side kwt-footnote-word kwt-layout-word kwt-footnote-atomic]]
             [nome.tags :refer [tag-span]]
             [kin.lang :refer [defdata defn declarefn return let set while if do comment
                               quot rem + - * < > <= >= == != and or]]))
@@ -140,6 +140,20 @@
           ^I32 decl (sv-at pstyle r (vf-decl))]
       (return (su-decl-text cdt cdx cdb which decl out)))))
 
+
+(defn ^I32 gn-out-of-flow [^Cells pstyle ^Cells pidx ^Bytes cdt ^Cells cdx
+                           ^Cells cdb ^I32 el]
+  (comment "1 when a pseudo-element's own `position` is `absolute` or `fixed`")
+  (comment "or its `float` is `left` or `right` -- CSS 2.1 9.7's blockifying")
+  (comment "cases, read off its winning declarations (D1241).")
+  (let [^Bytes v (new-bytes)]
+    (if (> (gn-winner pstyle pidx cdt cdx cdb el (prop-position) v) 0)
+      (if (>= (kw-index (bytes-blob v) 0 (bytes-len v) (kwt-out-of-flow)) 0)
+        (return 1)))
+    (if (> (gn-winner pstyle pidx cdt cdx cdb el (prop-float) v) 0)
+      (let [^I32 w (kw-index (bytes-blob v) 0 (bytes-len v) (kwt-float-side))]
+        (if (or (== w 0) (== w 1)) (return 1)))))
+  (return 0))
 (defn ^I32 gn-value [^Cells style ^Cells index ^Cells nodes ^Cells cnames
                      ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 el
                      ^I32 row ^:mut ^Bytes raw ^:mut ^Bytes out]
@@ -1344,6 +1358,13 @@
                     (if (== (gn-display dt drow) 1)
                       (do (set outer (cells-at drow 0))
                           (set inner (cells-at drow 1))))))))
+          (comment "AN OUT-OF-FLOW ONE IS BLOCKIFIED (D1241; CSS 2.1 9.7), as")
+          (comment "layoutfill does for an element: kept outer-inline where it is,")
+          (comment "the placeholder its anchor, with a `flow-root` inside, so its")
+          (comment "text is its own and not its parent's line's.")
+          (if (and (== outer (ot-inline)) (== inner (it-flow)))
+            (if (== (gn-out-of-flow pstyle pidx cdt cdx cdb el) 1)
+              (set inner (it-flow-root))))
           (cells-set pgen base outer)
           (cells-set pgen (+ base 1) inner)
           (if (== free 1)

@@ -89,6 +89,24 @@ pub fn gn_winner(pstyle: &mut crate::port::Cells, pidx: &mut crate::port::Cells,
     let decl: i32 = sv_at(pstyle, r, vf_decl());
     return su_decl_text(cdt, cdx, cdb, which, decl, out);
 }
+pub(crate) fn gn_out_of_flow(pstyle: &mut crate::port::Cells, pidx: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 when a pseudo-element's own `position` is `absolute` or `fixed`
+    // or its `float` is `left` or `right` -- CSS 2.1 9.7's blockifying
+    // cases, read off its winning declarations (D1241).
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    if gn_winner(pstyle, pidx, cdt, cdx, cdb, el, prop_position(), v) > 0 {
+        if kw_index(&(v)[..], 0, (v).len() as i32, kwt_out_of_flow()) >= 0 {
+            return 1;
+        }
+    }
+    if gn_winner(pstyle, pidx, cdt, cdx, cdb, el, prop_float(), v) > 0 {
+        let w: i32 = kw_index(&(v)[..], 0, (v).len() as i32, kwt_float_side());
+        if (w == 0) || (w == 1) {
+            return 1;
+        }
+    }
+    return 0;
+}
 pub(crate) fn gn_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, row: i32, mut raw: &mut Vec<u8>, mut out: &mut Vec<u8>) -> i32 {
     // An element's computed value as `Value` answers it, trimmed of
     // CSS white space, into `out`. Answers its length.
@@ -1450,6 +1468,15 @@ pub(crate) fn gn_pseudo(pstyle: &mut crate::port::Cells, pidx: &mut crate::port:
                 outer = crate::port::cells_at(drow, 0);
                 inner = crate::port::cells_at(drow, 1);
             }
+        }
+    }
+    // AN OUT-OF-FLOW ONE IS BLOCKIFIED (D1241; CSS 2.1 9.7), as
+    // layoutfill does for an element: kept outer-inline where it is,
+    // the placeholder its anchor, with a `flow-root` inside, so its
+    // text is its own and not its parent's line's.
+    if (outer == ot_inline()) && (inner == it_flow()) {
+        if gn_out_of_flow(pstyle, pidx, cdt, cdx, cdb, el) == 1 {
+            inner = it_flow_root();
         }
     }
     crate::port::cells_set(pgen, base, outer);

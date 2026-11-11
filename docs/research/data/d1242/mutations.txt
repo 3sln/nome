@@ -1,0 +1,3 @@
+D1242-M1 no blockification (HEAD) RED |engine: 0 of 3 (0.0%)
+D1242-M2 a float not blockified RED |engine: 2 of 3 (66.7%)
+D1242-M3 an absolute or fixed one not blockified RED |engine: 1 of 3 (33.3%)
