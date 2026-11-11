@@ -1,0 +1,4 @@
+corpus (vs D1248) better 1 worse 0 same 72
+  + fw-hero-centered 91%->91% 234.9->121.6pt pages [1, 1]->[1, 1] mae 0.28032->0.02726
+repro (vs D1248) better 1 worse 0 same 30
+  + flex-min-height 100%->0% 101.9->0.0pt pages [1, 1]->[1, 1] mae 0.09087->0.00587

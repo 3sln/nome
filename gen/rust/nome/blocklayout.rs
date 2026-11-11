@@ -2844,6 +2844,28 @@ pub fn bl_baselines(mut frags: &mut crate::port::Cells, links: &mut crate::port:
     crate::port::cells_set(frags, at + ff_baseline_last(), last);
     return fr_has_baseline(first);
 }
+pub(crate) fn bl_flex_auto_main(model: &mut crate::port::Cells, r#box: i32, v: i32) -> i32 {
+    // CD11: a flex container with no size of its own on the block axis
+    // is its content's size CLAMPED by its own `min-height` and
+    // `max-height` (css-flexbox-1 9.2 step 4 and 9.3, which take the
+    // container's main size from its formatting context; 9.4 step 8
+    // for a single-line row's cross size). `v` is a content height;
+    // the clamp is `bl-block-size`'s (CSS 2.1 10.7: max, then min).
+    let hi: i32 = bm_block_max_of(model, r#box);
+    let lo: i32 = bm_at(model, r#box, bm_min_block());
+    let mut out: i32 = v;
+    if sz_is_auto(hi) == 0 {
+        if hi != sz_no_max() {
+            if out > hi {
+                out = hi;
+            }
+        }
+    }
+    if out < lo {
+        out = lo;
+    }
+    return out;
+}
 pub(crate) fn bl_flex_cross_cands(mut cands: &mut crate::port::Cells, frags: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, model: &mut crate::port::Cells, ln: i32) -> i32 {
     // Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
     // emptied first: the outer cross size, the resolved `align-self`,
@@ -2932,6 +2954,20 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
     }
     if nlines == 1 {
         single = 1;
+    }
+    // CD11, 9.4 step 8: `If the flex container is single-line, then
+    // clamp the line's cross-size to be within the container's
+    // computed min and max cross sizes` -- so a `min-height` row's
+    // one line is that tall and `align-items` has the room.
+    if single == 1 {
+        if own == ca_none() {
+            bl_flex_cross_cands(cands, frags, kidbuf, kmark, count, model, 0);
+            let lcross: i32 = ca_line_cross(cands, 1, ca_none());
+            let lclamped: i32 = bl_flex_auto_main(model, r#box, lcross);
+            if lclamped != lcross {
+                own = lclamped;
+            }
+        }
     }
     // `align-content` (D960), §9.4 step 15 and §9.6 step 4: the
     // lines' sizes summed WITH the gaps between them first, because
@@ -3469,21 +3505,42 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let mut tallest: i32 = 0;
     let mut xoff: i32 = 0;
     let mut ls: i32 = 0;
+    let mut cpass: i32 = 0;
     if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
         if af_at(facts, r#box, af_height_auto()) == 0 {
             definite = 1;
             content = bm_at(model, r#box, bm_block_size());
         }
     }
-    while ls < count {
-        let le: i32 = bl_col_line_end(cands, frags, model, facts, r#box, kidbuf, kmark, count, ls, gap, wrap, definite, content);
-        let lw: i32 = bl_col_line(frags, kidbuf, model, facts, cands, r#box, kmark, ls, le, gap, justify, definite, content, inner, eis, ebs, reverse, wrap, xoff);
-        let lh: i32 = bl_col_line_height(frags, model, kidbuf, kmark, ls, le, gap);
-        if lh > tallest {
-            tallest = lh;
+    // CD11: an auto-height column's main size is its lines' height
+    // clamped by its own min/max height (`bl-flex-auto-main`). When
+    // the clamp moves it, the line is resolved and placed again
+    // against that DEFINITE size, so `flex-grow` and
+    // `justify-content` have its free space (9.7, 9.5). A wrapping
+    // column is left to its content, as before.
+    while cpass < 2 {
+        ls = 0;
+        xoff = 0;
+        tallest = 0;
+        while ls < count {
+            let le: i32 = bl_col_line_end(cands, frags, model, facts, r#box, kidbuf, kmark, count, ls, gap, wrap, definite, content);
+            let lw: i32 = bl_col_line(frags, kidbuf, model, facts, cands, r#box, kmark, ls, le, gap, justify, definite, content, inner, eis, ebs, reverse, wrap, xoff);
+            let lh: i32 = bl_col_line_height(frags, model, kidbuf, kmark, ls, le, gap);
+            if lh > tallest {
+                tallest = lh;
+            }
+            xoff += lw + cgap;
+            ls = le;
         }
-        xoff += lw + cgap;
-        ls = le;
+        cpass = 2;
+        if (definite == 0) && (wrap == 0) {
+            let cmain: i32 = bl_flex_auto_main(model, r#box, tallest);
+            if cmain != tallest {
+                definite = 1;
+                content = cmain;
+                cpass = 1;
+            }
+        }
     }
     if definite == 0 {
         content = tallest;

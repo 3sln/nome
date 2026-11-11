@@ -1,0 +1,3 @@
+D1249-M1 no min/max clamp of an auto-height flex container (HEAD) RED |engine: 1 of 4 (25.0%)
+D1249-M2 the column's line not resolved again against the clamped size RED |engine: 2 of 4 (50.0%)
+D1249-M3 a single-line row's line not clamped RED |engine: 3 of 4 (75.0%)

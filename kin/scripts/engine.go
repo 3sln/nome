@@ -6081,6 +6081,19 @@ func main() {
 			b, _ := strconv.ParseFloat(m[2], 64)
 			return fmt.Sprint(a - b)
 		}
+		// CD11, Flexbox 9.2/9.3 and 9.4 step 8: an auto-height container is
+		// clamped by its own min-height. A 100px min-height row centres its
+		// item halfway between its flex-start and flex-end places; a column
+		// with justify-content:center does the same along its main axis, and
+		// a flex:1 column item fills it (its background 100px, 75pt). The
+		// control without min-height keeps the item at the start.
+		cd11y:=func(s string) float64 { v,_:=strconv.ParseFloat(strings.Fields(s)[1],64); return v }
+		cd11s:=cd11y(at(`<div style="display:flex;height:100px">`+item("margin:0;align-self:flex-start","ab")+`</div>`,0))
+		cd11e:=cd11y(at(`<div style="display:flex;height:100px">`+item("margin:0;align-self:flex-end","ab")+`</div>`,0))
+		check("CD11: a min-height row's single line is that tall",fmt.Sprint(cd11y(at(`<div style="display:flex;min-height:100px;align-items:center">`+item("margin:0","ab")+`</div>`,0))),fmt.Sprint((cd11s+cd11e)/2))
+		check("CD11: a min-height column centres along its main axis",fmt.Sprint(cd11y(at(`<div style="display:flex;flex-direction:column;min-height:100px;justify-content:center">`+item("margin:0","ab")+`</div>`,0))),fmt.Sprint((cd11s+cd11e)/2))
+		check("CD11: a min-height column's flex:1 item fills it",fillH(`<div style="display:flex;flex-direction:column;min-height:100px">`+item("margin:0;flex:1;background-color:#00ff00","ab")+`</div>`),"75")
+		check("CD11: without min-height the column is its content",fmt.Sprint(cd11y(at(`<div style="display:flex;flex-direction:column;justify-content:center">`+item("margin:0","ab")+`</div>`,0))),fmt.Sprint(cd11s))
 		check("and stretch makes an item as tall as its line",
 			fillH(`<div style="display:flex">`+item("background-color:#00ff00", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;align-self:flex-start", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+

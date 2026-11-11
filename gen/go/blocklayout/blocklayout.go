@@ -3073,6 +3073,29 @@ func BlBaselines(frags *port.Cells, links *port.Cells, model *port.Cells, lines 
 	return fragment.FrHasBaseline(first)
 }
 
+func blFlexAutoMain(model *port.Cells, box int32, v int32) int32 {
+	// CD11: a flex container with no size of its own on the block axis
+	// is its content's size CLAMPED by its own `min-height` and
+	// `max-height` (css-flexbox-1 9.2 step 4 and 9.3, which take the
+	// container's main size from its formatting context; 9.4 step 8
+	// for a single-line row's cross size). `v` is a content height;
+	// the clamp is `bl-block-size`'s (CSS 2.1 10.7: max, then min).
+	var hi int32 = bmBlockMaxOf(model, box)
+	var lo int32 = BmAt(model, box, BmMinBlock())
+	var out int32 = v
+	if sizing.SzIsAuto(hi) == 0 {
+		if hi != sizing.SzNoMax() {
+			if out > hi {
+				out = hi
+			}
+		}
+	}
+	if out < lo {
+		out = lo
+	}
+	return out
+}
+
 func blFlexCrossCands(cands *port.Cells, frags *port.Cells, kidbuf *port.Cells, kmark int32, count int32, model *port.Cells, ln int32) int32 {
 	// Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
 	// emptied first: the outer cross size, the resolved `align-self`,
@@ -3162,6 +3185,20 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	}
 	if nlines == 1 {
 		single = 1
+	}
+	// CD11, 9.4 step 8: `If the flex container is single-line, then
+	// clamp the line's cross-size to be within the container's
+	// computed min and max cross sizes` -- so a `min-height` row's
+	// one line is that tall and `align-items` has the room.
+	if single == 1 {
+		if own == flexcross.CaNone() {
+			blFlexCrossCands(cands, frags, kidbuf, kmark, count, model, 0)
+			var lcross int32 = flexcross.CaLineCross(cands, 1, flexcross.CaNone())
+			var lclamped int32 = blFlexAutoMain(model, box, lcross)
+			if lclamped != lcross {
+				own = lclamped
+			}
+		}
 	}
 	// `align-content` (D960), §9.4 step 15 and §9.6 step 4: the
 	// lines' sizes summed WITH the gaps between them first, because
@@ -3704,21 +3741,42 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var tallest int32 = 0
 	var xoff int32 = 0
 	var ls int32 = 0
+	var cpass int32 = 0
 	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
 		if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
 			definite = 1
 			content = BmAt(model, box, BmBlockSize())
 		}
 	}
-	for ls < count {
-		var le int32 = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content)
-		var lw int32 = blColLine(frags, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, definite, content, inner, eis, ebs, reverse, wrap, xoff)
-		var lh int32 = blColLineHeight(frags, model, kidbuf, kmark, ls, le, gap)
-		if lh > tallest {
-			tallest = lh
+	// CD11: an auto-height column's main size is its lines' height
+	// clamped by its own min/max height (`bl-flex-auto-main`). When
+	// the clamp moves it, the line is resolved and placed again
+	// against that DEFINITE size, so `flex-grow` and
+	// `justify-content` have its free space (9.7, 9.5). A wrapping
+	// column is left to its content, as before.
+	for cpass < 2 {
+		ls = 0
+		xoff = 0
+		tallest = 0
+		for ls < count {
+			var le int32 = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content)
+			var lw int32 = blColLine(frags, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, definite, content, inner, eis, ebs, reverse, wrap, xoff)
+			var lh int32 = blColLineHeight(frags, model, kidbuf, kmark, ls, le, gap)
+			if lh > tallest {
+				tallest = lh
+			}
+			xoff += lw + cgap
+			ls = le
 		}
-		xoff += lw + cgap
-		ls = le
+		cpass = 2
+		if (definite == 0) && (wrap == 0) {
+			var cmain int32 = blFlexAutoMain(model, box, tallest)
+			if cmain != tallest {
+				definite = 1
+				content = cmain
+				cpass = 1
+			}
+		}
 	}
 	if definite == 0 {
 		content = tallest

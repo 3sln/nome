@@ -2824,6 +2824,28 @@ public final class Blocklayout {
         nome.Port.cellsSet(frags, at + Fragment.ffBaselineLast(), last);
         return Fragment.frHasBaseline(first);
     }
+    public static int blFlexAutoMain(nome.Port.Cells model, int box, int v) {
+        // CD11: a flex container with no size of its own on the block axis
+        // is its content's size CLAMPED by its own `min-height` and
+        // `max-height` (css-flexbox-1 9.2 step 4 and 9.3, which take the
+        // container's main size from its formatting context; 9.4 step 8
+        // for a single-line row's cross size). `v` is a content height;
+        // the clamp is `bl-block-size`'s (CSS 2.1 10.7: max, then min).
+        int hi = bmBlockMaxOf(model, box);
+        int lo = bmAt(model, box, bmMinBlock());
+        int out = v;
+        if (Sizing.szIsAuto(hi) == 0) {
+            if (hi != Sizing.szNoMax()) {
+                if (out > hi) {
+                    out = hi;
+                }
+            }
+        }
+        if (out < lo) {
+            out = lo;
+        }
+        return out;
+    }
     public static int blFlexCrossCands(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells kidbuf, int kmark, int count, nome.Port.Cells model, int ln) {
         // Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
         // emptied first: the outer cross size, the resolved `align-self`,
@@ -2912,6 +2934,20 @@ public final class Blocklayout {
         }
         if (nlines == 1) {
             single = 1;
+        }
+        // CD11, 9.4 step 8: `If the flex container is single-line, then
+        // clamp the line's cross-size to be within the container's
+        // computed min and max cross sizes` -- so a `min-height` row's
+        // one line is that tall and `align-items` has the room.
+        if (single == 1) {
+            if (own == Flexcross.caNone()) {
+                blFlexCrossCands(cands, frags, kidbuf, kmark, count, model, 0);
+                int lcross = Flexcross.caLineCross(cands, 1, Flexcross.caNone());
+                int lclamped = blFlexAutoMain(model, box, lcross);
+                if (lclamped != lcross) {
+                    own = lclamped;
+                }
+            }
         }
         // `align-content` (D960), §9.4 step 15 and §9.6 step 4: the
         // lines' sizes summed WITH the gaps between them first, because
@@ -3449,21 +3485,42 @@ public final class Blocklayout {
         int tallest = 0;
         int xoff = 0;
         int ls = 0;
+        int cpass = 0;
         if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
             if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
                 definite = 1;
                 content = bmAt(model, box, bmBlockSize());
             }
         }
-        while (ls < count) {
-            int le = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content);
-            int lw = blColLine(frags, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, definite, content, inner, eis, ebs, reverse, wrap, xoff);
-            int lh = blColLineHeight(frags, model, kidbuf, kmark, ls, le, gap);
-            if (lh > tallest) {
-                tallest = lh;
+        // CD11: an auto-height column's main size is its lines' height
+        // clamped by its own min/max height (`bl-flex-auto-main`). When
+        // the clamp moves it, the line is resolved and placed again
+        // against that DEFINITE size, so `flex-grow` and
+        // `justify-content` have its free space (9.7, 9.5). A wrapping
+        // column is left to its content, as before.
+        while (cpass < 2) {
+            ls = 0;
+            xoff = 0;
+            tallest = 0;
+            while (ls < count) {
+                int le = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content);
+                int lw = blColLine(frags, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, definite, content, inner, eis, ebs, reverse, wrap, xoff);
+                int lh = blColLineHeight(frags, model, kidbuf, kmark, ls, le, gap);
+                if (lh > tallest) {
+                    tallest = lh;
+                }
+                xoff += lw + cgap;
+                ls = le;
             }
-            xoff += lw + cgap;
-            ls = le;
+            cpass = 2;
+            if ((definite == 0) && (wrap == 0)) {
+                int cmain = blFlexAutoMain(model, box, tallest);
+                if (cmain != tallest) {
+                    definite = 1;
+                    content = cmain;
+                    cpass = 1;
+                }
+            }
         }
         if (definite == 0) {
             content = tallest;

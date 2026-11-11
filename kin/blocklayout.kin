@@ -3206,6 +3206,24 @@
     (cells-set frags (+ at (ff-baseline-last)) last)
     (return (fr-has-baseline first))))
 
+(defn ^I32 bl-flex-auto-main [^Cells model ^I32 box ^I32 v]
+  (comment "CD11: a flex container with no size of its own on the block axis")
+  (comment "is its content's size CLAMPED by its own `min-height` and")
+  (comment "`max-height` (css-flexbox-1 9.2 step 4 and 9.3, which take the")
+  (comment "container's main size from its formatting context; 9.4 step 8")
+  (comment "for a single-line row's cross size). `v` is a content height;")
+  (comment "the clamp is `bl-block-size`'s (CSS 2.1 10.7: max, then min).")
+  (let [^I32 hi (bm-block-max-of model box)
+        ^I32 lo (bm-at model box (bm-min-block))
+        ^:mut ^I32 out v]
+    (if (== (sz-is-auto hi) 0)
+      (if (!= hi (sz-no-max))
+        (if (> out hi)
+          (set out hi))))
+    (if (< out lo)
+      (set out lo))
+    (return out)))
+
 (defn ^I32 bl-flex-cross-cands [^:mut ^Cells cands ^Cells frags ^Cells kidbuf
                                 ^I32 kmark ^I32 count ^Cells model ^I32 ln]
   (comment "Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,")
@@ -3304,6 +3322,17 @@
             (set i (+ i 1))))
       (if (== nlines 1)
         (set single 1))
+      (comment "CD11, 9.4 step 8: `If the flex container is single-line, then")
+      (comment "clamp the line's cross-size to be within the container's")
+      (comment "computed min and max cross sizes` -- so a `min-height` row's")
+      (comment "one line is that tall and `align-items` has the room.")
+      (if (== single 1)
+        (if (== own (ca-none))
+          (do (bl-flex-cross-cands cands frags kidbuf kmark count model 0)
+              (let [^I32 lcross (ca-line-cross cands 1 (ca-none))
+                    ^I32 lclamped (bl-flex-auto-main model box lcross)]
+                (if (!= lclamped lcross)
+                  (set own lclamped))))))
       (comment "`align-content` (D960), §9.4 step 15 and §9.6 step 4: the")
       (comment "lines' sizes summed WITH the gaps between them first, because")
       (comment "the slack is the container's inner cross size less both. A")
@@ -3850,22 +3879,38 @@
           ^:mut ^I32 content 0
           ^:mut ^I32 tallest 0
           ^:mut ^I32 xoff 0
-          ^:mut ^I32 ls 0]
+          ^:mut ^I32 ls 0
+          ^:mut ^I32 cpass 0]
       (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
         (if (== (af-at facts box (af-height-auto)) 0)
           (do (set definite 1)
               (set content (bm-at model box (bm-block-size))))))
-      (while (< ls count)
-        (let [^I32 le (bl-col-line-end cands frags model facts box kidbuf kmark
-                                       count ls gap wrap definite content)
-              ^I32 lw (bl-col-line frags kidbuf model facts cands box kmark ls
-                                   le gap justify definite content inner eis
-                                   ebs reverse wrap xoff)
-              ^I32 lh (bl-col-line-height frags model kidbuf kmark ls le gap)]
-          (if (> lh tallest)
-            (set tallest lh))
-          (set xoff (+ xoff (+ lw cgap)))
-          (set ls le)))
+      (comment "CD11: an auto-height column's main size is its lines' height")
+      (comment "clamped by its own min/max height (`bl-flex-auto-main`). When")
+      (comment "the clamp moves it, the line is resolved and placed again")
+      (comment "against that DEFINITE size, so `flex-grow` and")
+      (comment "`justify-content` have its free space (9.7, 9.5). A wrapping")
+      (comment "column is left to its content, as before.")
+      (while (< cpass 2)
+        (do (set ls 0) (set xoff 0) (set tallest 0)
+            (while (< ls count)
+              (let [^I32 le (bl-col-line-end cands frags model facts box kidbuf kmark
+                                             count ls gap wrap definite content)
+                    ^I32 lw (bl-col-line frags kidbuf model facts cands box kmark ls
+                                         le gap justify definite content inner eis
+                                         ebs reverse wrap xoff)
+                    ^I32 lh (bl-col-line-height frags model kidbuf kmark ls le gap)]
+                (if (> lh tallest)
+                  (set tallest lh))
+                (set xoff (+ xoff (+ lw cgap)))
+                (set ls le)))
+            (set cpass 2)
+            (if (and (== definite 0) (== wrap 0))
+              (let [^I32 cmain (bl-flex-auto-main model box tallest)]
+                (if (!= cmain tallest)
+                  (do (set definite 1)
+                      (set content cmain)
+                      (set cpass 1)))))))
       (if (== definite 0)
         (set content tallest))
       (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
