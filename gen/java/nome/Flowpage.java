@@ -42,7 +42,17 @@ public final class Flowpage {
         }
         return from;
     }
-    public static int fgInit(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Bytes names, nome.Port.Cells pages, nome.Port.Cells used) {
+    public static int fgDeclared(nome.Port.Cells style) {
+        int r = 0;
+        while (r < Computed.svCount(style)) {
+            if ((Computed.svAt(style, r, Computed.vfOverall()) == 1) && (Computed.svAt(style, r, Computed.vfProp()) == Props.propPage())) {
+                return 1;
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    public static int fgInit(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells blank, nome.Port.Bytes names, nome.Port.Cells pages, nome.Port.Cells used) {
         nome.Port.cellsDrop(pages, 0);
         nome.Port.bytesDrop(names, 0);
         nome.Port.Cells up = nome.Port.newCells();
@@ -58,6 +68,11 @@ public final class Flowpage {
                     applies = 1;
                 } else if (fgFlow(Boxtree.bxAt(boxes, parent, Boxtree.bfInner())) == 1) {
                     applies = 1;
+                }
+            }
+            if (b < nome.Port.cellsLen(blank)) {
+                if (nome.Port.cellsAt(blank, b) == 1) {
+                    applies = 0;
                 }
             }
             nome.Port.cellsPush(pages, applies);

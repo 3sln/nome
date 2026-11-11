@@ -6,6 +6,7 @@ use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::breaks::*;
 use crate::nome::cascadeloop::*;
+use crate::nome::computed::*;
 use crate::nome::csstokens::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
@@ -60,7 +61,17 @@ pub(crate) fn fg_specified(nodes: &mut crate::port::Cells, style: &mut crate::po
     }
     return from;
 }
-pub fn fg_init(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut names: &mut Vec<u8>, mut pages: &mut crate::port::Cells, mut used: &mut crate::port::Cells) -> i32 {
+pub fn fg_declared(style: &mut crate::port::Cells) -> i32 {
+    let mut r: i32 = 0;
+    while r < sv_count(style) {
+        if (sv_at(style, r, vf_overall()) == 1) && (sv_at(style, r, vf_prop()) == prop_page()) {
+            return 1;
+        }
+        r += 1;
+    }
+    return 0;
+}
+pub fn fg_init(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, blank: &mut crate::port::Cells, mut names: &mut Vec<u8>, mut pages: &mut crate::port::Cells, mut used: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(pages, 0);
     crate::port::bytes_drop(names, 0);
     let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -76,6 +87,11 @@ pub fn fg_init(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
                 applies = 1;
             } else if fg_flow(bx_at(boxes, parent, bf_inner())) == 1 {
                 applies = 1;
+            }
+        }
+        if b < crate::port::cells_len(blank) {
+            if crate::port::cells_at(blank, b) == 1 {
+                applies = 0;
             }
         }
         crate::port::cells_push(pages, applies);

@@ -43,7 +43,7 @@
             [nome.blocklayout :refer [bm-at bm-float]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks]]
-            [nome.flowpage :refer [fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw]]
+            [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw]]
             [nome.intrinsic :refer [in-fill]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
             [nome.footarea :refer [fa-style fa-tape]]
@@ -152,6 +152,13 @@
     (pj-first-area geo mode area)
     (return (vp-set vp 0 (cells-at area 0) (cells-at area 1)))))
 
+(defn ^:pub ^I32 pj-flow [^Cells notes ^Cells style]
+  (comment "Whether a projection takes the footnote/named-page path: a")
+  (comment "footnote, or a declared `page` (CD13, css-page-3 8.1). Every")
+  (comment "other document keeps the ordinary path and its bytes.")
+  (if (> (fn-record-count notes) 0) (return 1))
+  (return (fg-declared style)))
+
 (defn ^:pub ^I32 pj-page-geometry [^Cells boxes ^Cells kids ^Cells nodes
                                    ^Cells text ^Blob t ^Cells rows
                                    ^:mut ^Cells facts ^Cells model ^Cells pgen
@@ -173,14 +180,16 @@
   (comment "named flow).")
   (let [^Cells mbox (new-cells)
         ^Cells blank (new-cells)
-        ^:mut ^I32 pfirst 0]
+        ^:mut ^I32 pfirst 0
+        ^:mut ^I32 flow 0]
     (pj-medium-box inline first-room mode mbox)
     (lb-fill boxes kids nodes t rows brk)
     (fl-init boxes nodes text pgen t rows facts notes)
-    (if (> (fn-record-count notes) 0)
-      (do (fg-init boxes kids nodes facts style sindex cnames ctext cdt cdx cdb ptext pnames pused)
-          (fg-breaks boxes kids (bytes-blob ptext) pnames pused brk)))
+    (set flow (pj-flow notes style))
     (lb-blank-blocks boxes kids nodes text t rows blank)
+    (if (== flow 1)
+      (do (fg-init boxes kids nodes facts style sindex cnames ctext cdt cdx cdb blank ptext pnames pused)
+          (fg-breaks boxes kids (bytes-blob ptext) pnames pused brk)))
     (rd-propagate-breaks boxes kids facts model broot blank brk)
     (let [^I32 prog (rd-projection-progression brk broot mode dir)
           ^I32 mw (cells-at mbox 0)
@@ -188,7 +197,7 @@
       (cells-drop geo 0)
       (cw-page-geometry-progression cpg cdt cdx cdb root mw mh mode dir
                                     inline first-room next-room prog geo)
-      (if (> (fn-record-count notes) 0)
+      (if (== flow 1)
         (do (fg-cache cpg cdt cdx cdb root mw mh mode dir inline first-room next-room prog pcache)
             (set pfirst (fg-first cpg boxes kids (bytes-blob ptext) pnames pused broot))
             (fg-root-geo pcache pfirst geo))))
@@ -398,6 +407,7 @@
         ^Cells pcache (new-cells) ^Cells pmetrics (new-cells) ^Cells pframes (new-cells) ^Cells pbudget (new-cells) ^Cells praw (new-cells) ^Cells pmask (new-cells)
         ^Cells pview (new-cells) ^:mut ^I32 pfirst 0 ^:mut ^I32 pvary 0 ^:mut ^I32 pwidth 0
         ^:mut ^I32 tables 0
+        ^:mut ^I32 flow 0
         ^:mut ^I32 xchanged 0
         ^:mut ^I32 relem -1
         ^:mut ^I32 width 0
@@ -413,8 +423,9 @@
                                   cpg cdt cdx cdb style sindex cnames ctext brk
                                   notes ptext pnames pused pcache geo broot
                                   inline first-room next-room mode dir root))
+    (set flow (pj-flow notes style))
     (let [^I32 prog (rd-projection-progression brk broot mode dir)]
-      (if (> (fn-record-count notes) 0)
+      (if (== flow 1)
         (do (fg-metrics cpg cdt cdx cdb pcache boxes kids facts nodes (bytes-blob ptext)
                         pnames pused t rows pfirst relem prog root vw vh pmetrics)
             (set pvary (cells-at pmetrics 1)) (set pwidth (cells-at pmetrics 0)))))
@@ -425,14 +436,14 @@
     (comment "back to `next-room` (`rd-page-avail`/`rd-page-room`).")
     (cells-push psizes inline)
     (cells-push psizes first-room)
-    (if (> (fn-record-count notes) 0) (set inline pwidth))
+    (if (== flow 1) (set inline pwidth))
     (comment "STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13")
     (comment "S4), and nothing left over from an earlier projection.")
     (cells-drop auto 0)
     (comment "AND THE PAGE REFERENCES' TEXT (D1113), round 0's from no pages:")
     (comment "every target on the first (SPEC 13, question 9).")
-    (if (> (fn-record-count notes) 0) (fg-raw model praw))
-    (if (> (fn-record-count notes) 0)
+    (if (== flow 1) (fg-raw model praw))
+    (if (== flow 1)
       (fl-widths notes (cells-at pmetrics 2) model))
     (if (> (xp-begin nodes text boxes xsave) 0)
       (do (mg-page-counters cpg cdt cdx cdb 1 (rd-projection-progression brk broot mode dir) xpgc)
@@ -510,7 +521,7 @@
     (while (== going 1)
       (do (comment "`rd-printed-break`, not `rd-run` (D685): layout with a page's")
           (comment "ROOM, the token it gives back, and again.")
-          (if (> (fn-record-count notes) 0)
+          (if (== flow 1)
             (let [^I32 note-prog (rd-projection-progression brk broot mode dir)]
               (fl-run frags links pagefrags pages state boxes kids nodes facts
                       model brk lines intr heights psizes texts runs notes noteout arects
@@ -527,7 +538,7 @@
                 ^Cells rwindows (new-cells)]
             (rd-placements frags links pagefrags psizes inline next-room
                            rplaced)
-            (if (> (fn-record-count notes) 0)
+            (if (== flow 1)
               (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
                         broot inline dir rwindows bands)
               (do (rd-line-windows frags rplaced lines heights model brk (new-cells) rwindows)
@@ -609,7 +620,7 @@
     (cells-drop windows 0)
     (rd-placements frags links pagefrags psizes inline next-room placed)
     (rd-place-out frags links noteout placed)
-    (if (> (fn-record-count notes) 0)
+    (if (== flow 1)
       (fg-windows boxes kids facts praw model pframes placed frags lines heights brk broot inline dir windows)
       (rd-line-windows frags placed lines heights model brk (new-cells) windows))
     (rd-column-rules frags links facts model brk placed windows)
@@ -685,7 +696,7 @@
                fspan uni mtape relem (cells-len pagefrags) mode dir
                (rd-projection-progression brk broot mode dir) root vw vh)
       (cells-drop geo (* 3 (pcx-geo-stride)))
-      (if (> (fn-record-count notes) 0)
+      (if (== flow 1)
         (let [^Cells atape (new-cells) ^Cells combined (new-cells) ^:mut ^I32 a 0]
           (fa-tape cpg cdt cdx cdb t rows relem arects pframes (cells-len pagefrags)
                    mode dir (rd-projection-progression brk broot mode dir)
@@ -699,7 +710,7 @@
         (while (< g (cells-len mtape))
           (do (cells-push geo (cells-at mtape g))
               (set g (+ g 1))))))
-    (if (> (fn-record-count notes) 0)
+    (if (== flow 1)
       (let [^:mut ^I32 m 0]
         (cells-push geo (fpd-marker)) (cells-push geo (cells-len flinks))
         (while (< m (cells-len flinks))

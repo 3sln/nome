@@ -9,6 +9,7 @@ import (
 	"nome/boxtree"
 	"nome/breaks"
 	"nome/cascadeloop"
+	"nome/computed"
 	"nome/csstokens"
 	"nome/display"
 	"nome/dom"
@@ -67,7 +68,18 @@ func fgSpecified(nodes *port.Cells, style *port.Cells, index *port.Cells, cnames
 	return from
 }
 
-func FgInit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, names *port.Bytes, pages *port.Cells, used *port.Cells) int32 {
+func FgDeclared(style *port.Cells) int32 {
+	var r int32 = 0
+	for r < computed.SvCount(style) {
+		if (computed.SvAt(style, r, computed.VfOverall()) == 1) && (computed.SvAt(style, r, computed.VfProp()) == props.PropPage()) {
+			return 1
+		}
+		r += 1
+	}
+	return 0
+}
+
+func FgInit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, blank *port.Cells, names *port.Bytes, pages *port.Cells, used *port.Cells) int32 {
 	port.CellsDrop(pages, 0)
 	port.BytesDrop(names, 0)
 	var up *port.Cells = port.NewCells()
@@ -83,6 +95,11 @@ func FgInit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.
 				applies = 1
 			} else if fgFlow(boxtree.BxAt(boxes, parent, boxtree.BfInner())) == 1 {
 				applies = 1
+			}
+		}
+		if b < port.CellsLen(blank) {
+			if port.CellsAt(blank, b) == 1 {
+				applies = 0
 			}
 		}
 		port.CellsPush(pages, applies)

@@ -1,0 +1,5 @@
+corpus better 2 worse 0 same 71
+  + report-cover-page 100%->93% 999.0->999.0pt pages [3, 2]->[3, 2] mae 0.28893->0.02126
+  + report-landscape-appendix 67%->66% 999.0->21.3pt pages [1, 2]->[2, 2] mae 0.02599->0.02443
+repro better 1 worse 0 same 30
+  + named-page 74%->0% 999.0->0.0pt pages [1, 2]->[2, 2] mae 0.01409->0.00438

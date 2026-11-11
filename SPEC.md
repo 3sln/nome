@@ -1229,8 +1229,10 @@ the temporary owner commands. Shared footer tapes keep their existing order.
 
 Named page candidates retain the seven-cell cascade schema in separate banks
 of 72 page/margin/footnote contexts. Accepted frames ride the private projection
-geometry tail; hosts read Kin's geometry and logical area dimensions. Ordinary
-projections retain their existing geometry and output path. This milestone
+geometry tail; hosts read Kin's geometry and logical area dimensions. A
+projection takes this path when it has a footnote OR a declared `page` (D1244,
+css-page-3 8.1); ordinary projections retain their existing geometry and
+output path. This milestone
 covers horizontal ordinary-flow paragraph reflow; varying-width multicolumn
 or table track sizing, page-scoped footnote counter resets and the excluded
 call contexts are not inferred from these assertions.

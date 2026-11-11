@@ -42,7 +42,17 @@ public static class Flowpage {
         }
         return from;
     }
-    public static int FgInit(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Bytes names, nome.Port.Cells pages, nome.Port.Cells used) {
+    public static int FgDeclared(nome.Port.Cells style) {
+        int r = 0;
+        while (r < Computed.SvCount(style)) {
+            if ((Computed.SvAt(style, r, Computed.VfOverall()) == 1) && (Computed.SvAt(style, r, Computed.VfProp()) == Props.PropPage())) {
+                return 1;
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    public static int FgInit(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells blank, nome.Port.Bytes names, nome.Port.Cells pages, nome.Port.Cells used) {
         nome.Port.CellsDrop(pages, 0);
         nome.Port.BytesDrop(names, 0);
         nome.Port.Cells up = nome.Port.NewCells();
@@ -58,6 +68,11 @@ public static class Flowpage {
                     applies = 1;
                 } else if (FgFlow(Boxtree.BxAt(boxes, parent, Boxtree.BfInner())) == 1) {
                     applies = 1;
+                }
+            }
+            if (b < nome.Port.CellsLen(blank)) {
+                if (nome.Port.CellsAt(blank, b) == 1) {
+                    applies = 0;
                 }
             }
             nome.Port.CellsPush(pages, applies);

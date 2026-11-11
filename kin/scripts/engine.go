@@ -3067,6 +3067,23 @@ func main() {
     check("production footnote widths: named page boundaries select their physical boxes",namedSimple["box-widths"],"6400 12800")
     check("production footnote widths: named body placements use their own page widths",namedSimple["notes"],"0:0,5120,6400,1280 1:0,5120,12800,1280")
     check("production footnote widths: named main flow resumes after the boundary",namedSimple["tail"],"1:0,1280,12800,1280")
+    // CD13, Page3 8.1 with no footnote: a page name is not a footnote
+    // document's alone. narrow->wide differ at a class A break point, so a
+    // page break is forced and each page takes its @page size (100px=6400,
+    // 200px=12800LU); the unnamed root's first page keeps the medium's
+    // 12800; two narrow siblings share one page; `page:auto` forces nothing.
+    namedPlain:=footGeometry(namedFootCSS,`<div class=narrow><p>a</p></div><div class=wide><p>b</p><div class=tail></div></div>`,6400,6400)
+    check("named page without a footnote: differing names force a break and select their boxes",namedPlain["pages"]+" "+namedPlain["box-widths"],"2 6400 12800")
+    check("named page without a footnote: the main flow resumes after the boundary",namedPlain["tail"],"1:0,1280,12800,1280")
+    namedAfterRoot:=footGeometry(namedFootCSS,`<p>a</p><div class=narrow><p>b</p><div class=tail></div></div>`,6400,6400)
+    check("named page without a footnote: an unnamed first page, then the named one",namedAfterRoot["pages"]+" "+namedAfterRoot["box-widths"]+" "+namedAfterRoot["tail"],"2 12800 6400 1:0,1280,6400,1280")
+    // and a named element's trailing white space is no box: no third page.
+    namedTrail:=footGeometry(namedFootCSS,"<div class=narrow><p>a</p></div><div class=wide><p>b</p></div>\n ",6400,6400)
+    check("named page without a footnote: trailing white space adds no page",namedTrail["pages"]+" "+namedTrail["box-widths"],"2 6400 12800")
+    namedSame:=footGeometry(namedFootCSS,`<div class=narrow><p>a</p></div><div class=narrow><p>b</p></div>`,6400,6400)
+    check("named page without a footnote: equal names share a page of that name",namedSame["pages"]+" "+namedSame["box-widths"],"1 6400")
+    namedAuto:=footGeometry(`.x{page:auto}`,`<p>a</p><div class=x><p>b</p><div class=tail></div></div>`,6400,6400)
+    check("named page without a footnote: page auto forces no break",namedAuto["pages"]+" "+namedAuto["tail"],"1 0:0,2560,12800,1280")
 
     check("production footnote widths: public area dimensions follow accepted pages",physicalInline["area-widths"]+" / "+physicalInline["area-heights"],"6400 12800 / 6400 6400")
     physicalPad:=footGeometry(physicalFootCSS+`p{padding:10%}p+p{break-before:page}`,`<p>NNNN<span class=note>M</span></p><p>NNNN<span class=note>M</span></p>`,6400,6400)

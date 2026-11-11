@@ -1,0 +1,4 @@
+D1244-M1 a declared page does not select the named-page path (HEAD) RED |engine: 1 of 5 (20.0%)
+D1244-M2 the projection loop keeps the ordinary path after the prelude chose the named one RED |engine: 2 of 5 (40.0%)
+D1244-M3 a page declaration that won nowhere is the only one read RED |engine: 1 of 5 (20.0%)
+D1244-M4 a white-space anonymous block still takes part in named-page breaks RED |engine: 5 of 6 (83.3%)
