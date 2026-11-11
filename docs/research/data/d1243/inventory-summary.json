@@ -1,0 +1,177 @@
+{
+ "decisions": "D1237-D1243 (P8.9 CD6-CD10)",
+ "listing": "2a688e7 (D1204, 1090 inputs), inputs and roots as kin/scripts/overflow-inventory",
+ "method": "every input rendered by all four hosts (--stage=render --base=https://example.org/d/) at 047e09e8 and at 543aa3c2; each changed input re-rendered with a Go driver built at every commit to attribute it",
+ "before": "047e09e8 (all four hosts agree on all 1090; Go equals d1236's after hashes)",
+ "after": "543aa3c2 (D1243; all four hosts agree on all 1090)",
+ "inputs": 1090,
+ "identical": 1051,
+ "changed": 39,
+ "errors": [],
+ "per_decision": {
+  "D1243": 39,
+  "D1237": 34,
+  "D1241": 3,
+  "D1242": 2,
+  "D1240": 1
+ },
+ "attribution": {
+  "test/adjoin/css2-box.html": [
+   "D1243"
+  ],
+  "test/background/css-backgrounds-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/background/css-images-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/bookmark/css-content-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/bookmark/css-gcpm-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/boxtree/css-display-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/breaks/css-break-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/clip/css-masking-1.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/clip/css-shapes-1.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/clip/filter-effects-1.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/counters/css-counter-styles-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/counters/css-lists-3-ed.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/counters/css-lists-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/driver/render/tagged.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/firstletter/css-pseudo-4.html": [
+   "D1243"
+  ],
+  "test/flex/css-flexbox-1.html": [
+   "D1237",
+   "D1241",
+   "D1242",
+   "D1243"
+  ],
+  "test/floats/css2-visuren.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/gradient/css-images-4.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/grid/css-grid-2.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/linebox/css2-visudet.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/logical/css-logical-1.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/mathfn/css-values-4.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/multicol/css-multicol-1.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/pagebox/css-page-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/pagefloats/css-page-floats-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/paint/css2-zindex.html": [
+   "D1243"
+  ],
+  "test/png/png-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/running/css-gcpm-3.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/selectors/selectors-4.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/sizing/css2-visudet.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/surface/compositing-1.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/tables/css2-tables.html": [
+   "D1243"
+  ],
+  "test/transform/css-transforms-1.html": [
+   "D1243"
+  ],
+  "test/transform/css-transforms-2.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/ua/rendering.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/wm/css-writing-modes-4.html": [
+   "D1237",
+   "D1243"
+  ],
+  "test/woff2/woff2.html": [
+   "D1237",
+   "D1241",
+   "D1243"
+  ],
+  "test/wspace/css-text-3.html": [
+   "D1237",
+   "D1240",
+   "D1241",
+   "D1242",
+   "D1243"
+  ],
+  "test/xref/css-content-3.html": [
+   "D1237",
+   "D1243"
+  ]
+ }
+}

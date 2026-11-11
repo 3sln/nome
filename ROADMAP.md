@@ -13680,10 +13680,18 @@ have it.
     auto table cell draws at its natural width (css-sizing-3 5.2.1c; the box
     shrinks right, D967's loop keeps its subtree unsettled); D1234's open
     part.
+  - [ ] CD26 a list item that starts with a block (`<li><p>`) draws its
+    outside marker on a line of its own (Lists 3 3.5: the `p`'s first line);
+    found with D1243.
+  - [ ] CD27 `td`/`th` `align=left|right|center|justify` are not
+    presentational hints (HTML 15.3.8 prose); found with D1237.
   - [ ] Re-run `bb chromediff` after the above and reduce the four unreduced
     residues listed in the note. (Re-run after CD1-CD5: corpus geometry
     56 -> 50, pixel tier 13 -> 19, 25 documents better, 2 explained; repros
-    25 -> 18 geometry; the four residues unchanged. See the note.)
+    25 -> 18 geometry; the four residues unchanged. After CD6-CD10
+    (D1237-D1243): corpus geometry 50 -> 48, pixels 19 -> 21, 8 better, none
+    worse; repros 18 -> 14 geometry; the 1090-input inventory agrees in all
+    four hosts before and after, 39 specifications changed. See the note.)
 
 ---
 

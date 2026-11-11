@@ -1,0 +1,15 @@
+corpus better 8 worse 0 same 65
+  + fw-aspect-ratio 51%->43% 315.1->1.6pt pages [1, 2]->[1, 2]
+  + doc-lists-nested 98%->26% 999.0->437.4pt pages [2, 2]->[2, 2]
+  + letter-window-envelope 59%->19% 433.5->6.0pt pages [1, 1]->[1, 1]
+  + fw-positioned-badges 97%->97% 32.6->24.4pt pages [1, 1]->[1, 1]
+  + invoice-inline-block 6%->1% 124.4->0.0pt pages [1, 1]->[1, 1]
+  + table-vertical-align 16%->3% 65.6->11.5pt pages [1, 1]->[1, 1]
+  + doc-code-blocks 3%->2% 81.9->49.6pt pages [1, 1]->[1, 1]
+  + receipt-hotel-folio 6%->2% 36.9->1.7pt pages [1, 1]->[1, 1]
+repro better 5 worse 0 same 26
+  + th-center 100%->0% 124.5->0.0pt pages [1, 1]->[1, 1]
+  + abspos-insets 56%->0% 228.0->0.0pt pages [1, 1]->[1, 1]
+  + list-nested-marker 100%->17% 24.1->0.0pt pages [1, 1]->[1, 1]
+  + inline-block-padding 33%->0% 50.8->0.0pt pages [1, 1]->[1, 1]
+  + abspos-pseudo 6%->0% 0.0->0.0pt pages [1, 1]->[1, 1]

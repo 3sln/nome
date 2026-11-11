@@ -501,6 +501,93 @@ The text is otherwise unchanged. In report-toc, the ::after leader and page
 number take the link colour and underline. The manifest records that
 (bound 0.67).
 
+## After CD6-CD10 (D1237-D1243)
+
+Re-run on 2026-11-10 with the same corpus, Chrome 157.0.8103.39 and Poppler
+26.08.0. "Before" is the Go driver built at 047e09e8 (the state described in
+the previous section, re-measured: identical counts); "after" is 543aa3c2.
+
+| | render error | page count/size | geometry | pixels |
+| --- | --- | --- | --- | --- |
+| corpus, before | 0 | 4 | 50 | 19 |
+| corpus, after | 0 | 4 | 48 | 21 |
+| repros, before | 0 | 1 | 18 | 12 |
+| repros, after | 0 | 1 | 14 | 16 |
+
+Same better/worse rule as above. **Corpus: 8 better, 65 the same, none
+worse. Repros: 5 better, 26 the same, none worse** (data/d1243/chromediff-compare.txt).
+
+- invoice-inline-block (CD9's `th`): 124.4pt -> 0.0pt; table-vertical-align
+  65.6 -> 11.5pt; receipt-hotel-folio 36.9 -> 1.7pt.
+- letter-window-envelope (CD8, the `left`/`right` letter body): 59% -> 19%
+  displaced, 433.5 -> 6.0pt. fw-positioned-badges 32.6 -> 24.4pt.
+- fw-aspect-ratio (CD8's abspos label): 315.1 -> 1.6pt; CD24 remains.
+- doc-lists-nested (CD10): 98% -> 26% displaced; what is left is the
+  `<li><p>` case below and the `line-height: normal` gap (keep nome).
+- doc-code-blocks 81.9 -> 49.6pt.
+- Repros: th-center, abspos-insets, inline-block-padding and abspos-pseudo
+  now have no displaced word; list-nested-marker 100% -> 17%, max shift 0
+  (the rest is the bullet glyph: Chrome's `◦` comes from a different face).
+  legend-select-width: the fieldset's groove border is drawn now (D1239), as
+  in Chrome; its ink MAE moved 0.0055 -> 0.0064 because the select is still
+  narrower than Chrome's (CD23) and the groove's shades differ.
+
+What each decision did:
+
+- **D1237 (CD9)** HTML 15.3.8's prose `th` rule, in nome's sheet with its
+  computed-value condition in `su-value`.
+- **D1238 (CD6)** a shrink-to-fit width runs `min-width`/`max-width` (CSS
+  2.1 10.4) before the line uses it.
+- **D1239 (CD6, legend)** the deprecated system colours (CSS Color 4 6.3) are
+  valid, so HTML's `fieldset{border:groove 2px ThreeDFace}` applies and a
+  legend sits inside the border. The note's legend diagnosis ("its own
+  padding") was wrong: the legend's padding was right and the fieldset had
+  no border.
+- **D1240 (CD8)** abspos widths are solved before line breaking, and an auto
+  height between `top` and `bottom` before layout draws the box.
+- **D1241 (CD7)** style sharing re-indexes a grown style arena, so a
+  ::before/::after wrapper after a row-less `span` keeps its own style
+  (a D1235 follow-up found while fixing CD7).
+- **D1242 (CD7)** an absolutely positioned or floated ::before/::after is
+  blockified (CSS 2.1 9.7).
+- **D1243 (CD10)** an outside marker hangs beside the first line when a
+  block follows the item's text.
+
+None of these moves nome towards Chrome against the keep-nome list: each is
+the spec's rule and Chrome happens to agree.
+
+**Found, not done.** (1) A list item that STARTS with a block (`<li><p>`)
+still draws its outside marker on a line of its own; Chrome places it on the
+`p`'s first line (CSS Lists 3 3.5). (2) HTML 15.3.8's `td`/`th`
+`align=left|right|center|justify` prose hints are not implemented. CD24 and
+CD25 do not share a root cause with CD6-CD10 and are open.
+
+### Inventory after CD6-CD10
+
+**Method.** All four hosts rendered the 1090-input inventory (D1204's listing,
+`kin/scripts/overflow-inventory`'s inputs and roots) at 047e09e8 and at
+543aa3c2. At 047e09e8 all four agree byte for byte on all 1090 inputs, and
+Go's hashes equal d1236's recorded after-hashes, so the D1231-D1236 Go-only
+inventory holds in every host. Each changed input was then rendered with a Go
+driver built at every landed commit to attribute it.
+
+**Result.** At 543aa3c2 all four hosts agree on all 1090. 1051 are
+byte-identical to 047e09e8 and 39 changed, none errored. All 39 are W3C
+specifications (and driver render/tagged.html); no acceptance document, small
+document, book or SVG invoice changed. Attribution: D1243 39, D1237 34, D1241
+3, D1242 2, D1240 1; D1238 and D1239 none.
+
+- **D1243**: the specifications' tables of contents are nested lists whose
+  items start with a link and hold a nested `ol`; each item's bullet or
+  number now hangs beside its text instead of taking a line above it.
+  css2-box goes 15 -> 14 pages, css-flexbox-1 124 -> 121, css2-tables 24 -> 23.
+- **D1237**: the specifications' `th` cells are centred.
+- **D1241/D1242**: css-flexbox-1, woff2 and css-text-3 style their
+  pseudo-elements after `span`s or position/float them.
+- **D1240**: css-text-3 has an absolutely positioned box with both insets.
+
+Data: data/d1243/inventory-four-host.json.gz, inventory-summary.json.
+
 ## Rust spot check
 
 The Rust driver, built from the same HEAD in a detached worktree, produced
