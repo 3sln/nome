@@ -2314,6 +2314,65 @@ public static class Margin {
         }
         return 0;
     }
+    public static int MgPageBackgrounds(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, byte[] t, nome.Port.Cells drows, int rel, int pages, int mode, int prog, nome.Port.Cells @out) {
+        // CD21, css-page-3 3.1: each page's page background, the page
+        // context's own `background-color` (the page box is an element
+        // whose parent is the root, 5.1, built as a margin box's is), as
+        // `pcx-page-bg-stride` cells a page into `out`: space, word, and
+        // the whole page box -- its margins included, the bleed area with
+        // no bleed -- in page-area coordinates. `out` stays EMPTY when no
+        // page declares a background, so such a document is unchanged.
+        // Only the colour: a page background image is not painted yet.
+        // Horizontal writing only, as the margin boxes (`mg-pass`).
+        nome.Port.CellsDrop(@out, 0);
+        if (rel < 0) {
+            return 0;
+        }
+        if (Wm.WmVertical(mode) == 1) {
+            return 0;
+        }
+        nome.Port.Cells pcand = nome.Port.NewCells();
+        nome.Port.Bytes v = nome.Port.NewBytes();
+        int any = 0;
+        int p = 0;
+        while (p < pages) {
+            int space = Dlbuild.BgNone();
+            int word = 0;
+            MgFrameCands(cpg, geo, p, MgContext(p, prog), pcand);
+            if (MgText(pcand, Props.PropBackgroundColor(), cdt, cdx, cdb, v) == 1) {
+                nome.Port.Cells rows = nome.Port.NewCells();
+                nome.Port.Bytes mt = nome.Port.NewBytes();
+                nome.Port.Cells icache = nome.Port.NewCells();
+                nome.Port.Cells col = nome.Port.NewCells();
+                nome.Port.Cells bcand = nome.Port.NewCells();
+                int ci = 0;
+                // The page box's own candidates are both its box's and its
+                // context's: a copy, since one arena may not be passed twice.
+                while (ci < nome.Port.CellsLen(pcand)) {
+                    nome.Port.CellsPush(bcand, nome.Port.CellsAt(pcand, ci));
+                    ci += 1;
+                }
+                MgRootRows(rows, mt, icache, t, drows, rel);
+                MgBoxRows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16);
+                if (Paintfill.PfColour(nome.Port.BytesBlob(mt), rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), col, 1, Usedtext.UsBackgroundColor()) == 1) {
+                    space = Displaylist.DlSrgb();
+                    word = nome.Port.CellsAt(col, 0);
+                    any = 1;
+                }
+            }
+            nome.Port.CellsPush(@out, space);
+            nome.Port.CellsPush(@out, word);
+            nome.Port.CellsPush(@out, 0 - MgGeo(geo, prog, p, 5));
+            nome.Port.CellsPush(@out, 0 - MgGeo(geo, prog, p, 2));
+            nome.Port.CellsPush(@out, MgGeo(geo, prog, p, 0));
+            nome.Port.CellsPush(@out, MgGeo(geo, prog, p, 1));
+            p += 1;
+        }
+        if (any == 0) {
+            nome.Port.CellsDrop(@out, 0);
+        }
+        return any;
+    }
     public static int MgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is

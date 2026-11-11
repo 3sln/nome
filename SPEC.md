@@ -1232,7 +1232,14 @@ of 72 page/margin/footnote contexts. Accepted frames ride the private projection
 geometry tail; hosts read Kin's geometry and logical area dimensions. A
 projection takes this path when it has a footnote OR a declared `page` (D1244,
 css-page-3 8.1); ordinary projections retain their existing geometry and
-output path. This milestone
+output path.
+
+When a page context declares a `background-color`, the projection geometry
+carries a page-background section right after the three geometry rows (marker,
+page count, six cells a page: colour space and word, and the whole page box in
+page-area coordinates); every later section starts at `pcx-geo-base`. Emission
+prepends each page's fill beneath the document canvas (css-page-3 3.1, D1246).
+Page background images and vertical writing modes are not painted. This milestone
 covers horizontal ordinary-flow paragraph reflow; varying-width multicolumn
 or table track sizing, page-scoped footnote counter resets and the excluded
 call contexts are not inferred from these assertions.

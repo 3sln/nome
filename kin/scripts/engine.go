@@ -3093,6 +3093,21 @@ func main() {
     check("forced breaks across white space: and a named page's forced break",namedWS["pages"]+" "+namedWS["box-widths"],"2 6400 12800")
     namedSame:=footGeometry(namedFootCSS,`<div class=narrow><p>a</p></div><div class=narrow><p>b</p></div>`,6400,6400)
     check("named page without a footnote: equal names share a page of that name",namedSame["pages"]+" "+namedSame["box-widths"],"1 6400")
+    // CD21, Page3 3.1: the page background paints the whole page box --
+    // the bleed area, margins included -- under the document canvas. Area
+    // origin is the tape's (0,0), so the box starts at -(left,top):
+    // 40px=2560LU, 10px=640LU; 200x100px=12800x6400LU. Contexts select it
+    // (:left is page 1 of LTR) and so do named pages; no background, or a
+    // transparent one, paints nothing (and adds no geometry section).
+    pageBg:=footGeometry(`@page{size:200px 100px;margin:10px 20px 30px 40px;background:#00ff00}html{background:white}`,`<p>a</p>`,6400,6400)
+    check("page background: the whole page box, margins included",pageBg["area"],"0:-2560,-640,12800,6400")
+    check("page background: painted under the document canvas",pageBg["paint-order"],"area canvas")
+    pageBgLeft:=footGeometry(`@page{size:200px 100px;margin:0}@page:left{background:#00ff00}.b{break-before:page}`,`<p>a</p><p class=b>b</p><p class=b>c</p>`,6400,6400)
+    check("page background: a page context selects it",pageBgLeft["pages"]+" "+pageBgLeft["area"],"3 1:0,0,12800,6400")
+    pageBgNamed:=footGeometry(namedFootCSS+`@page wide{margin:0;background:#00ff00}`,`<div class=narrow><p>a</p></div><div class=wide><p>b</p></div>`,6400,6400)
+    check("page background: a named page selects it",pageBgNamed["area"],"1:0,0,12800,6400")
+    pageBgNone:=footGeometry(`@page{size:200px 100px;background:transparent}html{background:white}`,`<p>a</p>`,6400,6400)
+    check("page background: transparent paints nothing",pageBgNone["area"]+"|"+pageBgNone["paint-order"],"|canvas")
     namedAuto:=footGeometry(`.x{page:auto}`,`<p>a</p><div class=x><p>b</p><div class=tail></div></div>`,6400,6400)
     check("named page without a footnote: page auto forces no break",namedAuto["pages"]+" "+namedAuto["tail"],"1 0:0,2560,12800,1280")
 

@@ -13,7 +13,7 @@ func FpdMarker() int32 {
 }
 
 func FpdMeta(geo *port.Cells) int32 {
-	var base int32 = 3 * pagectx.PcxGeoStride()
+	var base int32 = pagectx.PcxGeoBase(geo)
 	if port.CellsLen(geo) <= (base + 1) {
 		return -1
 	}

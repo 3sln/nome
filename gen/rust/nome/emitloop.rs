@@ -397,8 +397,55 @@ pub fn ep_canvas(steps: &mut crate::port::Cells, colours: &mut crate::port::Cell
     }
     return 1;
 }
+pub fn ep_page_background(geo: &mut crate::port::Cells, page: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    // CD21, css-page-3 3.1: the page background is painted under
+    // everything else on the page, the canvas included, over the whole
+    // page box (the bleed area, with no bleed). Prepends the page's
+    // fill from the geometry's page background section; answers 1 if
+    // it did.
+    let space: i32 = pcx_page_bg(geo, page, 0);
+    let word: i32 = pcx_page_bg(geo, page, 1);
+    let x: i32 = pcx_page_bg(geo, page, 2);
+    let y: i32 = pcx_page_bg(geo, page, 3);
+    let w: i32 = pcx_page_bg(geo, page, 4);
+    let h: i32 = pcx_page_bg(geo, page, 5);
+    if space == bg_none() {
+        return 0;
+    }
+    if (word >= 0) && (word < 16777216) {
+        return 0;
+    }
+    if (w <= 0) || (h <= 0) {
+        return 0;
+    }
+    let rest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(tape) {
+        crate::port::cells_push(rest, crate::port::cells_at(tape, k));
+        k += 1;
+    }
+    crate::port::cells_drop(tape, 0);
+    crate::port::cells_push(path, 1);
+    crate::port::cells_push(path, 4);
+    crate::port::cells_push(path, x);
+    crate::port::cells_push(path, y);
+    crate::port::cells_push(path, x + w);
+    crate::port::cells_push(path, y);
+    crate::port::cells_push(path, x + w);
+    crate::port::cells_push(path, y + h);
+    crate::port::cells_push(path, x);
+    crate::port::cells_push(path, y + h);
+    dl_put_fill(tape, ra_nonzero(), space, word, path);
+    k = 0;
+    while k < crate::port::cells_len(rest) {
+        crate::port::cells_push(tape, crate::port::cells_at(rest, k));
+        k += 1;
+    }
+    return 1;
+}
 pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, index: &mut crate::port::Cells, geo: &mut crate::port::Cells, tags: &mut crate::port::Cells) -> i32 {
-    let base: i32 = 3 * pcx_geo_stride();
+    let base: i32 = pcx_geo_base(geo);
     let mut wrote: i32 = 0;
     if (crate::port::cells_len(geo) > base) && (crate::port::cells_at(geo, base) == pcx_footnote_tape_marker()) {
         let main: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -430,6 +477,7 @@ pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::p
         wrote += margin;
     }
     ep_canvas(steps, colours, geo, page, tape);
+    ep_page_background(geo, page, tape);
     if crate::port::cells_len(tags) > 0 {
         ep_structure_owners(tags, tape);
     }

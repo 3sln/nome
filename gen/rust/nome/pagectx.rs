@@ -866,6 +866,40 @@ pub fn pcx_only_size(mut cand: &mut crate::port::Cells, decls: &mut crate::port:
 pub fn pcx_geo_stride() -> i32 {
     return 6;
 }
+pub fn pcx_page_bg_marker() -> i32 {
+    return -1145;
+}
+pub fn pcx_page_bg_stride() -> i32 {
+    return 6;
+}
+pub fn pcx_geo_base(geo: &mut crate::port::Cells) -> i32 {
+    let base: i32 = 3 * pcx_geo_stride();
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return base;
+    }
+    if crate::port::cells_at(geo, base) != pcx_page_bg_marker() {
+        return base;
+    }
+    return (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bg_stride());
+}
+pub fn pcx_page_bg(geo: &mut crate::port::Cells, page: i32, field: i32) -> i32 {
+    // A page's background cell `field` (0 space .. 5 height), or -1
+    // when the geometry has no section or no row for `page`.
+    let base: i32 = 3 * pcx_geo_stride();
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, base) != pcx_page_bg_marker() {
+        return -1;
+    }
+    if page < 0 {
+        return -1;
+    }
+    if page >= crate::port::cells_at(geo, base + 1) {
+        return -1;
+    }
+    return crate::port::cells_at(geo, ((base + 2) + (page * pcx_page_bg_stride())) + field);
+}
 pub fn pcx_geo_box_width() -> i32 {
     return 0;
 }

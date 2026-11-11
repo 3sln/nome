@@ -2352,6 +2352,65 @@ pub(crate) fn mg_frame_has_any(cpg: &mut crate::port::Cells, geo: &mut crate::po
     }
     return 0;
 }
+pub fn mg_page_backgrounds(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, t: &[u8], drows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // CD21, css-page-3 3.1: each page's page background, the page
+    // context's own `background-color` (the page box is an element
+    // whose parent is the root, 5.1, built as a margin box's is), as
+    // `pcx-page-bg-stride` cells a page into `out`: space, word, and
+    // the whole page box -- its margins included, the bleed area with
+    // no bleed -- in page-area coordinates. `out` stays EMPTY when no
+    // page declares a background, so such a document is unchanged.
+    // Only the colour: a page background image is not painted yet.
+    // Horizontal writing only, as the margin boxes (`mg-pass`).
+    crate::port::cells_drop(out, 0);
+    if rel < 0 {
+        return 0;
+    }
+    if wm_vertical(mode) == 1 {
+        return 0;
+    }
+    let pcand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut any: i32 = 0;
+    let mut p: i32 = 0;
+    while p < pages {
+        let mut space: i32 = bg_none();
+        let mut word: i32 = 0;
+        mg_frame_cands(cpg, geo, p, mg_context(p, prog), pcand);
+        if mg_text(pcand, prop_background_color(), cdt, cdx, cdb, v) == 1 {
+            let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mt: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let icache: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let bcand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut ci: i32 = 0;
+            // The page box's own candidates are both its box's and its
+            // context's: a copy, since one arena may not be passed twice.
+            while ci < crate::port::cells_len(pcand) {
+                crate::port::cells_push(bcand, crate::port::cells_at(pcand, ci));
+                ci += 1;
+            }
+            mg_root_rows(rows, mt, icache, t, drows, rel);
+            mg_box_rows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16);
+            if pf_colour(&(mt)[..], rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), col, 1, us_background_color()) == 1 {
+                space = dl_srgb();
+                word = crate::port::cells_at(col, 0);
+                any = 1;
+            }
+        }
+        crate::port::cells_push(out, space);
+        crate::port::cells_push(out, word);
+        crate::port::cells_push(out, 0 - mg_geo(geo, prog, p, 5));
+        crate::port::cells_push(out, 0 - mg_geo(geo, prog, p, 2));
+        crate::port::cells_push(out, mg_geo(geo, prog, p, 0));
+        crate::port::cells_push(out, mg_geo(geo, prog, p, 1));
+        p += 1;
+    }
+    if any == 0 {
+        crate::port::cells_drop(out, 0);
+    }
+    return any;
+}
 pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32) -> i32 {
     // Every page's margin boxes, laid out and painted into `mtape`; the
     // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is

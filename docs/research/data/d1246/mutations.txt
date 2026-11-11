@@ -1,0 +1,4 @@
+D1246-M1 no page background painted (HEAD) RED |engine: 1 of 5 (20.0%)
+D1246-M2 the page background painted above the canvas RED |engine: 4 of 5 (80.0%)
+D1246-M3 the fill covers the page area and not the margins RED |engine: 4 of 5 (80.0%)
+D1246-M4 every page reads the first page's context RED |engine: 4 of 5 (80.0%)

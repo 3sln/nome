@@ -861,6 +861,40 @@ public final class Pagectx {
     public static int pcxGeoStride() {
         return 6;
     }
+    public static int pcxPageBgMarker() {
+        return -1145;
+    }
+    public static int pcxPageBgStride() {
+        return 6;
+    }
+    public static int pcxGeoBase(nome.Port.Cells geo) {
+        int base = 3 * pcxGeoStride();
+        if ((base + 1) >= nome.Port.cellsLen(geo)) {
+            return base;
+        }
+        if (nome.Port.cellsAt(geo, base) != pcxPageBgMarker()) {
+            return base;
+        }
+        return (base + 2) + (nome.Port.cellsAt(geo, base + 1) * pcxPageBgStride());
+    }
+    public static int pcxPageBg(nome.Port.Cells geo, int page, int field) {
+        // A page's background cell `field` (0 space .. 5 height), or -1
+        // when the geometry has no section or no row for `page`.
+        int base = 3 * pcxGeoStride();
+        if ((base + 1) >= nome.Port.cellsLen(geo)) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(geo, base) != pcxPageBgMarker()) {
+            return -1;
+        }
+        if (page < 0) {
+            return -1;
+        }
+        if (page >= nome.Port.cellsAt(geo, base + 1)) {
+            return -1;
+        }
+        return nome.Port.cellsAt(geo, ((base + 2) + (page * pcxPageBgStride())) + field);
+    }
     public static int pcxGeoBoxWidth() {
         return 0;
     }

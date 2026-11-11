@@ -649,6 +649,18 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	footpayload.FpdFrameView(geo, pframes, pview)
 	margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh)
 	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())
+	// THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.
+	var pbg *port.Cells = port.NewCells()
+	var bgi int32 = 0
+	margin.MgPageBackgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, round.RdProjectionProgression(brk, broot, mode, dir), pbg)
+	if port.CellsLen(pbg) > 0 {
+		port.CellsPush(geo, pagectx.PcxPageBgMarker())
+		port.CellsPush(geo, port.CellsLen(pagefrags))
+		for bgi < port.CellsLen(pbg) {
+			port.CellsPush(geo, port.CellsAt(pbg, bgi))
+			bgi += 1
+		}
+	}
 	if flow == 1 {
 		var atape *port.Cells = port.NewCells()
 		var combined *port.Cells = port.NewCells()

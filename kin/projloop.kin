@@ -65,10 +65,10 @@
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
-            [nome.margin :refer [mg-pass mg-page-counters mg-page-counters-frames]]
+            [nome.margin :refer [mg-page-backgrounds mg-pass mg-page-counters mg-page-counters-frames]]
             [nome.pageref :refer [xp-begin xp-count xp-apply xp-apply-anchors xp-apply-registry xp-end]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
-                                  pcx-footnote-tape-marker]]
+                                  pcx-footnote-tape-marker pcx-page-bg-marker]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
             [nome.wm :refer [wm-vertical]]
             [nome.textpass :refer [tp-text-pass-inc tc-stat-broken
@@ -696,6 +696,14 @@
                fspan uni mtape relem (cells-len pagefrags) mode dir
                (rd-projection-progression brk broot mode dir) root vw vh)
       (cells-drop geo (* 3 (pcx-geo-stride)))
+      (comment "THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.")
+      (let [^Cells pbg (new-cells) ^:mut ^I32 bgi 0]
+        (mg-page-backgrounds cpg cdt cdx cdb pview t rows relem (cells-len pagefrags) mode
+                             (rd-projection-progression brk broot mode dir) pbg)
+        (if (> (cells-len pbg) 0)
+          (do (cells-push geo (pcx-page-bg-marker)) (cells-push geo (cells-len pagefrags))
+              (while (< bgi (cells-len pbg))
+                (do (cells-push geo (cells-at pbg bgi)) (set bgi (+ bgi 1)))))))
       (if (== flow 1)
         (let [^Cells atape (new-cells) ^Cells combined (new-cells) ^:mut ^I32 a 0]
           (fa-tape cpg cdt cdx cdb t rows relem arects pframes (cells-len pagefrags)

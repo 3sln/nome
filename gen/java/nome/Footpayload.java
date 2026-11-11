@@ -9,7 +9,7 @@ public final class Footpayload {
         return -1143;
     }
     public static int fpdMeta(nome.Port.Cells geo) {
-        int base = 3 * Pagectx.pcxGeoStride();
+        int base = Pagectx.pcxGeoBase(geo);
         if (nome.Port.cellsLen(geo) <= (base + 1)) {
             return -1;
         }

@@ -63,7 +63,8 @@
             [nome.pdfwrite :refer [pw-int]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width
                                   pcx-geo-box-height pcx-geo-area-left
-                                  pcx-geo-area-top pcx-geo-area-width pcx-geo-area-height pcx-footnote-tape-marker]]
+                                  pcx-geo-area-top pcx-geo-area-width pcx-geo-area-height pcx-footnote-tape-marker
+                                  pcx-geo-base pcx-page-bg]]
             [nome.round :refer [rd-page-left]]
             [nome.wm :refer [wm-horizontal-tb]]
             [kin.lang :refer [defn return let set while if do panic comment rem quot
@@ -349,6 +350,31 @@
           (do (cells-push tape (cells-at rest k)) (set k (+ k 1))))
         (return 1)))))
 
+(defn ^:pub ^I32 ep-page-background [^Cells geo ^I32 page ^:mut ^Cells tape]
+  (comment "CD21, css-page-3 3.1: the page background is painted under")
+  (comment "everything else on the page, the canvas included, over the whole")
+  (comment "page box (the bleed area, with no bleed). Prepends the page's")
+  (comment "fill from the geometry's page background section; answers 1 if")
+  (comment "it did.")
+  (let [^I32 space (pcx-page-bg geo page 0) ^I32 word (pcx-page-bg geo page 1)
+        ^I32 x (pcx-page-bg geo page 2) ^I32 y (pcx-page-bg geo page 3)
+        ^I32 w (pcx-page-bg geo page 4) ^I32 h (pcx-page-bg geo page 5)]
+    (if (== space (bg-none)) (return 0))
+    (if (and (>= word 0) (< word 16777216)) (return 0))
+    (if (or (<= w 0) (<= h 0)) (return 0))
+    (let [^Cells rest (new-cells) ^Cells path (new-cells) ^:mut ^I32 k 0]
+      (while (< k (cells-len tape))
+        (do (cells-push rest (cells-at tape k)) (set k (+ k 1))))
+      (cells-drop tape 0)
+      (cells-push path 1) (cells-push path 4)
+      (cells-push path x) (cells-push path y) (cells-push path (+ x w)) (cells-push path y)
+      (cells-push path (+ x w)) (cells-push path (+ y h)) (cells-push path x) (cells-push path (+ y h))
+      (dl-put-fill tape (ra-nonzero) space word path)
+      (set k 0)
+      (while (< k (cells-len rest))
+        (do (cells-push tape (cells-at rest k)) (set k (+ k 1))))
+      (return 1))))
+
 (defn ^:pub ^I32 ep-tagged-page-tape [^Cells steps ^Cells placed ^Cells windows
                                ^Cells frags ^Cells colours ^Cells borders
                                ^Cells radii ^Cells texts ^Cells runs
@@ -357,7 +383,7 @@
                                ^:mut ^Cells tape ^Cells index ^Cells geo ^Cells tags]
   ;; Footnote decoration precedes content. Margin boxes still follow it.
   ;; An ordinary document retains the original direct-to-tape path.
-  (let [^I32 base (* 3 (pcx-geo-stride)) ^:mut ^I32 wrote 0]
+  (let [^I32 base (pcx-geo-base geo) ^:mut ^I32 wrote 0]
     (if (and (> (cells-len geo) base)
              (== (cells-at geo base) (pcx-footnote-tape-marker)))
       (let [^Cells main (new-cells) ^Cells owned-index (new-cells)
@@ -382,6 +408,7 @@
           (let [^I32 margin (ep-append-page-tape geo base page tape)]
             (set wrote (+ wrote margin)))))
     (ep-canvas steps colours geo page tape)
+    (ep-page-background geo page tape)
     (if (> (cells-len tags) 0) (ep-structure-owners tags tape))
     ;; Helper counts predate native scopes and exclude some clips/owners.
     ;; The public count describes the published tape, including native marks.

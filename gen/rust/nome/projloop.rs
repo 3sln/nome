@@ -624,6 +624,18 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     fpd_frame_view(geo, pframes, pview);
     mg_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, rd_projection_progression(brk, broot, mode, dir), root, vw, vh);
     crate::port::cells_drop(geo, 3 * pcx_geo_stride());
+    // THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.
+    let pbg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut bgi: i32 = 0;
+    mg_page_backgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, crate::port::cells_len(pagefrags), mode, rd_projection_progression(brk, broot, mode, dir), pbg);
+    if crate::port::cells_len(pbg) > 0 {
+        crate::port::cells_push(geo, pcx_page_bg_marker());
+        crate::port::cells_push(geo, crate::port::cells_len(pagefrags));
+        while bgi < crate::port::cells_len(pbg) {
+            crate::port::cells_push(geo, crate::port::cells_at(pbg, bgi));
+            bgi += 1;
+        }
+    }
     if flow == 1 {
         let atape: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let combined: &mut crate::port::Cells = &mut crate::port::Cells::new();

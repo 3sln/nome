@@ -2314,6 +2314,65 @@ public final class Margin {
         }
         return 0;
     }
+    public static int mgPageBackgrounds(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, byte[] t, nome.Port.Cells drows, int rel, int pages, int mode, int prog, nome.Port.Cells out) {
+        // CD21, css-page-3 3.1: each page's page background, the page
+        // context's own `background-color` (the page box is an element
+        // whose parent is the root, 5.1, built as a margin box's is), as
+        // `pcx-page-bg-stride` cells a page into `out`: space, word, and
+        // the whole page box -- its margins included, the bleed area with
+        // no bleed -- in page-area coordinates. `out` stays EMPTY when no
+        // page declares a background, so such a document is unchanged.
+        // Only the colour: a page background image is not painted yet.
+        // Horizontal writing only, as the margin boxes (`mg-pass`).
+        nome.Port.cellsDrop(out, 0);
+        if (rel < 0) {
+            return 0;
+        }
+        if (Wm.wmVertical(mode) == 1) {
+            return 0;
+        }
+        nome.Port.Cells pcand = nome.Port.newCells();
+        nome.Port.Bytes v = nome.Port.newBytes();
+        int any = 0;
+        int p = 0;
+        while (p < pages) {
+            int space = Dlbuild.bgNone();
+            int word = 0;
+            mgFrameCands(cpg, geo, p, mgContext(p, prog), pcand);
+            if (mgText(pcand, Props.propBackgroundColor(), cdt, cdx, cdb, v) == 1) {
+                nome.Port.Cells rows = nome.Port.newCells();
+                nome.Port.Bytes mt = nome.Port.newBytes();
+                nome.Port.Cells icache = nome.Port.newCells();
+                nome.Port.Cells col = nome.Port.newCells();
+                nome.Port.Cells bcand = nome.Port.newCells();
+                int ci = 0;
+                // The page box's own candidates are both its box's and its
+                // context's: a copy, since one arena may not be passed twice.
+                while (ci < nome.Port.cellsLen(pcand)) {
+                    nome.Port.cellsPush(bcand, nome.Port.cellsAt(pcand, ci));
+                    ci += 1;
+                }
+                mgRootRows(rows, mt, icache, t, drows, rel);
+                mgBoxRows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16);
+                if (Paintfill.pfColour(nome.Port.bytesBlob(mt), rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), col, 1, Usedtext.usBackgroundColor()) == 1) {
+                    space = Displaylist.dlSrgb();
+                    word = nome.Port.cellsAt(col, 0);
+                    any = 1;
+                }
+            }
+            nome.Port.cellsPush(out, space);
+            nome.Port.cellsPush(out, word);
+            nome.Port.cellsPush(out, 0 - mgGeo(geo, prog, p, 5));
+            nome.Port.cellsPush(out, 0 - mgGeo(geo, prog, p, 2));
+            nome.Port.cellsPush(out, mgGeo(geo, prog, p, 0));
+            nome.Port.cellsPush(out, mgGeo(geo, prog, p, 1));
+            p += 1;
+        }
+        if (any == 0) {
+            nome.Port.cellsDrop(out, 0);
+        }
+        return any;
+    }
     public static int mgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is

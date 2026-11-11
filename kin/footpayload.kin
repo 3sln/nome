@@ -2,13 +2,13 @@
 (ns nome.footpayload
   (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
-            [nome.pagectx :refer [pcx-geo-stride pcx-footnote-tape-marker]]
+            [nome.pagectx :refer [pcx-geo-stride pcx-footnote-tape-marker pcx-geo-base]]
             [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
 
 (defn ^:pub ^I32 fpd-marker [] (return -1143))
 
 (defn ^:pub ^I32 fpd-meta [^Cells geo]
-  (let [^I32 base (* 3 (pcx-geo-stride))]
+  (let [^I32 base (pcx-geo-base geo)]
     (if (<= (cells-len geo) (+ base 1)) (return -1))
     (if (!= (cells-at geo base) (pcx-footnote-tape-marker)) (return -1))
     (let [^:mut ^I32 at (+ (+ base 2) (cells-at geo (+ base 1)))]

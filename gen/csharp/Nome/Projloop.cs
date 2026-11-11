@@ -594,6 +594,18 @@ public static class Projloop {
         Footpayload.FpdFrameView(geo, pframes, pview);
         Margin.MgPass(cpg, cdt, cdx, cdb, pview, nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, @out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.CellsLen(pagefrags), mode, dir, Round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh);
         nome.Port.CellsDrop(geo, 3 * Pagectx.PcxGeoStride());
+        // THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.
+        nome.Port.Cells pbg = nome.Port.NewCells();
+        int bgi = 0;
+        Margin.MgPageBackgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.CellsLen(pagefrags), mode, Round.RdProjectionProgression(brk, broot, mode, dir), pbg);
+        if (nome.Port.CellsLen(pbg) > 0) {
+            nome.Port.CellsPush(geo, Pagectx.PcxPageBgMarker());
+            nome.Port.CellsPush(geo, nome.Port.CellsLen(pagefrags));
+            while (bgi < nome.Port.CellsLen(pbg)) {
+                nome.Port.CellsPush(geo, nome.Port.CellsAt(pbg, bgi));
+                bgi += 1;
+            }
+        }
         if (flow == 1) {
             nome.Port.Cells atape = nome.Port.NewCells();
             nome.Port.Cells combined = nome.Port.NewCells();

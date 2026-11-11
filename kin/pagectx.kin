@@ -767,6 +767,32 @@
     (return moved)))
 
 (defn ^:pub ^I32 pcx-geo-stride [] (return 6))
+
+;; CD21, css-page-3 3.1: THE PAGE BACKGROUND SECTION. When some page's
+;; context declares a background, `pj-project` writes it right after the
+;; three geometry rows: the marker, the page count P, then six cells a page
+;; -- colour space (-1 for none), colour word, and the fill's rectangle x, y,
+;; width, height in the page tape's coordinates (the page area's top-left is
+;; the origin, so the page box starts at minus its left and top margins). A
+;; document whose pages declare none has no section and its bytes are as
+;; before. Every reader of the sections after the rows starts at
+;; `pcx-geo-base`.
+(defn ^:pub ^I32 pcx-page-bg-marker [] (return -1145))
+(defn ^:pub ^I32 pcx-page-bg-stride [] (return 6))
+(defn ^:pub ^I32 pcx-geo-base [^Cells geo]
+  (let [^I32 base (* 3 (pcx-geo-stride))]
+    (if (>= (+ base 1) (cells-len geo)) (return base))
+    (if (!= (cells-at geo base) (pcx-page-bg-marker)) (return base))
+    (return (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bg-stride))))))
+(defn ^:pub ^I32 pcx-page-bg [^Cells geo ^I32 page ^I32 field]
+  (comment "A page's background cell `field` (0 space .. 5 height), or -1")
+  (comment "when the geometry has no section or no row for `page`.")
+  (let [^I32 base (* 3 (pcx-geo-stride))]
+    (if (>= (+ base 1) (cells-len geo)) (return -1))
+    (if (!= (cells-at geo base) (pcx-page-bg-marker)) (return -1))
+    (if (< page 0) (return -1))
+    (if (>= page (cells-at geo (+ base 1))) (return -1))
+    (return (cells-at geo (+ (+ (+ base 2) (* page (pcx-page-bg-stride))) field)))))
 (defn ^:pub ^I32 pcx-geo-box-width [] (return 0))
 (defn ^:pub ^I32 pcx-geo-box-height [] (return 1))
 (defn ^:pub ^I32 pcx-geo-area-left [] (return 2))

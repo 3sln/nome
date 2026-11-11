@@ -7,7 +7,7 @@ pub fn fpd_marker() -> i32 {
     return -1143;
 }
 pub fn fpd_meta(geo: &mut crate::port::Cells) -> i32 {
-    let base: i32 = 3 * pcx_geo_stride();
+    let base: i32 = pcx_geo_base(geo);
     if crate::port::cells_len(geo) <= (base + 1) {
         return -1;
     }

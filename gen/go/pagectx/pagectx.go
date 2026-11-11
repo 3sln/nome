@@ -902,6 +902,44 @@ func PcxGeoStride() int32 {
 	return 6
 }
 
+func PcxPageBgMarker() int32 {
+	return -1145
+}
+
+func PcxPageBgStride() int32 {
+	return 6
+}
+
+func PcxGeoBase(geo *port.Cells) int32 {
+	var base int32 = 3 * PcxGeoStride()
+	if (base + 1) >= port.CellsLen(geo) {
+		return base
+	}
+	if port.CellsAt(geo, base) != PcxPageBgMarker() {
+		return base
+	}
+	return (base + 2) + (port.CellsAt(geo, base+1) * PcxPageBgStride())
+}
+
+func PcxPageBg(geo *port.Cells, page int32, field int32) int32 {
+	// A page's background cell `field` (0 space .. 5 height), or -1
+	// when the geometry has no section or no row for `page`.
+	var base int32 = 3 * PcxGeoStride()
+	if (base + 1) >= port.CellsLen(geo) {
+		return -1
+	}
+	if port.CellsAt(geo, base) != PcxPageBgMarker() {
+		return -1
+	}
+	if page < 0 {
+		return -1
+	}
+	if page >= port.CellsAt(geo, base+1) {
+		return -1
+	}
+	return port.CellsAt(geo, ((base+2)+(page*PcxPageBgStride()))+field)
+}
+
 func PcxGeoBoxWidth() int32 {
 	return 0
 }

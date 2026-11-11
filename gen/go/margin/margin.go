@@ -2437,6 +2437,66 @@ func mgFrameHasAny(cpg *port.Cells, geo *port.Cells) int32 {
 	return 0
 }
 
+func MgPageBackgrounds(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, t []byte, drows *port.Cells, rel int32, pages int32, mode int32, prog int32, out *port.Cells) int32 {
+	// CD21, css-page-3 3.1: each page's page background, the page
+	// context's own `background-color` (the page box is an element
+	// whose parent is the root, 5.1, built as a margin box's is), as
+	// `pcx-page-bg-stride` cells a page into `out`: space, word, and
+	// the whole page box -- its margins included, the bleed area with
+	// no bleed -- in page-area coordinates. `out` stays EMPTY when no
+	// page declares a background, so such a document is unchanged.
+	// Only the colour: a page background image is not painted yet.
+	// Horizontal writing only, as the margin boxes (`mg-pass`).
+	port.CellsDrop(out, 0)
+	if rel < 0 {
+		return 0
+	}
+	if wm.WmVertical(mode) == 1 {
+		return 0
+	}
+	var pcand *port.Cells = port.NewCells()
+	var v *port.Bytes = port.NewBytes()
+	var any int32 = 0
+	var p int32 = 0
+	for p < pages {
+		var space int32 = dlbuild.BgNone()
+		var word int32 = 0
+		mgFrameCands(cpg, geo, p, MgContext(p, prog), pcand)
+		if MgText(pcand, props.PropBackgroundColor(), cdt, cdx, cdb, v) == 1 {
+			var rows *port.Cells = port.NewCells()
+			var mt *port.Bytes = port.NewBytes()
+			var icache *port.Cells = port.NewCells()
+			var col *port.Cells = port.NewCells()
+			var bcand *port.Cells = port.NewCells()
+			var ci int32 = 0
+			// The page box's own candidates are both its box's and its
+			// context's: a copy, since one arena may not be passed twice.
+			for ci < port.CellsLen(pcand) {
+				port.CellsPush(bcand, port.CellsAt(pcand, ci))
+				ci += 1
+			}
+			MgRootRows(rows, mt, icache, t, drows, rel)
+			MgBoxRows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16)
+			if paintfill.PfColour(port.BytesBlob(mt), rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), col, 1, usedtext.UsBackgroundColor()) == 1 {
+				space = displaylist.DlSrgb()
+				word = port.CellsAt(col, 0)
+				any = 1
+			}
+		}
+		port.CellsPush(out, space)
+		port.CellsPush(out, word)
+		port.CellsPush(out, 0-mgGeo(geo, prog, p, 5))
+		port.CellsPush(out, 0-mgGeo(geo, prog, p, 2))
+		port.CellsPush(out, mgGeo(geo, prog, p, 0))
+		port.CellsPush(out, mgGeo(geo, prog, p, 1))
+		p += 1
+	}
+	if any == 0 {
+		port.CellsDrop(out, 0)
+	}
+	return any
+}
+
 func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
 	// Every page's margin boxes, laid out and painted into `mtape`; the
 	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is

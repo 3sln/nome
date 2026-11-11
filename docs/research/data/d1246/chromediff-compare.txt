@@ -1,0 +1,4 @@
+corpus (vs D1245) better 1 worse 0 same 72
+  + menu-restaurant 19%->19% 3.3->3.3pt pages [1, 1]->[1, 1] mae 0.03219->0.01014
+repro (vs D1245) better 1 worse 0 same 30
+  + page-background 0%->0% 0.0->0.0pt pages [1, 1]->[1, 1] mae 0.08663->0.00694

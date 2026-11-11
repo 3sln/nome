@@ -37,7 +37,7 @@
             [nome.pagenames :refer [pn-context pn-span]]
             [nome.footpayload :refer [fpd-page-name]]
             [nome.tagged :refer [st-enabled]]
-            [nome.displaylist :refer [dl-op dl-next dl-owner dl-arg]]
+            [nome.displaylist :refer [dl-op dl-next dl-owner dl-arg dl-srgb]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8]]
             [nome.dom :refer [node-at node-put node-count new-node new-element
@@ -69,11 +69,12 @@
             [nome.counterdata :refer [cr-lookup]]
             [nome.counterformat :refer [cf-text]]
             [nome.propname :refer [inherits]]
-            [nome.props :refer [prop-content prop-counter-reset
+            [nome.props :refer [prop-content prop-counter-reset prop-background-color
                                 prop-counter-increment]]
             [nome.usedtext :refer [ut-slot-count ut-slot-row ut-at ut-writer
                                    us-display us-text-align us-vertical-align
-                                   us-position us-float us-string-set]]
+                                   us-position us-float us-string-set
+                                   us-background-color]]
             [nome.substitute :refer [su-initial-text]]
             [nome.usedlen :refer [ul-count ul-stride]]
             [nome.unitfaces :refer [uf-used-fill]]
@@ -101,8 +102,8 @@
                                   pcx-geo-area-width pcx-geo-area-height]]
             [nome.round :refer [rd-page-left rd-place-out rd-place-atomics]]
             [nome.emitloop :refer [ep-paint-inputs ep-page-geo]]
-            [nome.dlbuild :refer [db-page-ix im-stride]]
-            [nome.paintfill :refer [pf-image-width pf-image-height]]
+            [nome.dlbuild :refer [db-page-ix im-stride bg-none]]
+            [nome.paintfill :refer [pf-image-width pf-image-height pf-colour]]
             [nome.lu :refer [lu-none lu-max]]
             [nome.breaks :refer [bk-type-page]]
             [nome.wm :refer [wm-vertical]]
@@ -1986,6 +1987,45 @@
                 (if (and (>= code 4) (< code 68)) (return 1)))))
           (set at (+ at 7)))))
   (return 0))
+
+(defn ^:pub ^I32 mg-page-backgrounds [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                     ^Cells geo ^Blob t ^Cells drows ^I32 rel
+                                     ^I32 pages ^I32 mode ^I32 prog ^:mut ^Cells out]
+  (comment "CD21, css-page-3 3.1: each page's page background, the page")
+  (comment "context's own `background-color` (the page box is an element")
+  (comment "whose parent is the root, 5.1, built as a margin box's is), as")
+  (comment "`pcx-page-bg-stride` cells a page into `out`: space, word, and")
+  (comment "the whole page box -- its margins included, the bleed area with")
+  (comment "no bleed -- in page-area coordinates. `out` stays EMPTY when no")
+  (comment "page declares a background, so such a document is unchanged.")
+  (comment "Only the colour: a page background image is not painted yet.")
+  (comment "Horizontal writing only, as the margin boxes (`mg-pass`).")
+  (cells-drop out 0)
+  (if (< rel 0) (return 0))
+  (if (== (wm-vertical mode) 1) (return 0))
+  (let [^Cells pcand (new-cells) ^Bytes v (new-bytes)
+        ^:mut ^I32 any 0 ^:mut ^I32 p 0]
+    (while (< p pages)
+      (let [^:mut ^I32 space (bg-none) ^:mut ^I32 word 0]
+        (mg-frame-cands cpg geo p (mg-context p prog) pcand)
+        (if (== (mg-text pcand (prop-background-color) cdt cdx cdb v) 1)
+          (let [^Cells rows (new-cells) ^Bytes mt (new-bytes) ^Cells icache (new-cells)
+                ^Cells col (new-cells) ^Cells bcand (new-cells) ^:mut ^I32 ci 0]
+            (comment "The page box's own candidates are both its box's and its")
+            (comment "context's: a copy, since one arena may not be passed twice.")
+            (while (< ci (cells-len pcand))
+              (do (cells-push bcand (cells-at pcand ci)) (set ci (+ ci 1))))
+            (mg-root-rows rows mt icache t drows rel)
+            (mg-box-rows rows mt icache bcand pcand cdt cdx cdb 1 0 16)
+            (if (== (pf-colour (bytes-blob mt) rows (new-cells) (new-cells) (new-cells)
+                               (new-cells) (new-cells) col 1 (us-background-color)) 1)
+              (do (set space (dl-srgb)) (set word (cells-at col 0)) (set any 1)))))
+        (cells-push out space) (cells-push out word)
+        (cells-push out (- 0 (mg-geo geo prog p 5))) (cells-push out (- 0 (mg-geo geo prog p 2)))
+        (cells-push out (mg-geo geo prog p 0)) (cells-push out (mg-geo geo prog p 1))
+        (set p (+ p 1))))
+    (if (== any 0) (cells-drop out 0))
+    (return any)))
 
 (defn ^:pub ^I32 mg-pass [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                           ^Cells geo ^Cells mboxes ^Cells mkids

@@ -594,6 +594,18 @@ public final class Projloop {
         Footpayload.fpdFrameView(geo, pframes, pview);
         Margin.mgPass(cpg, cdt, cdx, cdb, pview, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh);
         nome.Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());
+        // THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.
+        nome.Port.Cells pbg = nome.Port.newCells();
+        int bgi = 0;
+        Margin.mgPageBackgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.cellsLen(pagefrags), mode, Round.rdProjectionProgression(brk, broot, mode, dir), pbg);
+        if (nome.Port.cellsLen(pbg) > 0) {
+            nome.Port.cellsPush(geo, Pagectx.pcxPageBgMarker());
+            nome.Port.cellsPush(geo, nome.Port.cellsLen(pagefrags));
+            while (bgi < nome.Port.cellsLen(pbg)) {
+                nome.Port.cellsPush(geo, nome.Port.cellsAt(pbg, bgi));
+                bgi += 1;
+            }
+        }
         if (flow == 1) {
             nome.Port.Cells atape = nome.Port.newCells();
             nome.Port.Cells combined = nome.Port.newCells();

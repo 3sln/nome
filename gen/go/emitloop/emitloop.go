@@ -418,8 +418,56 @@ func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int3
 	return 1
 }
 
+func EpPageBackground(geo *port.Cells, page int32, tape *port.Cells) int32 {
+	// CD21, css-page-3 3.1: the page background is painted under
+	// everything else on the page, the canvas included, over the whole
+	// page box (the bleed area, with no bleed). Prepends the page's
+	// fill from the geometry's page background section; answers 1 if
+	// it did.
+	var space int32 = pagectx.PcxPageBg(geo, page, 0)
+	var word int32 = pagectx.PcxPageBg(geo, page, 1)
+	var x int32 = pagectx.PcxPageBg(geo, page, 2)
+	var y int32 = pagectx.PcxPageBg(geo, page, 3)
+	var w int32 = pagectx.PcxPageBg(geo, page, 4)
+	var h int32 = pagectx.PcxPageBg(geo, page, 5)
+	if space == dlbuild.BgNone() {
+		return 0
+	}
+	if (word >= 0) && (word < 16777216) {
+		return 0
+	}
+	if (w <= 0) || (h <= 0) {
+		return 0
+	}
+	var rest *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var k int32 = 0
+	for k < port.CellsLen(tape) {
+		port.CellsPush(rest, port.CellsAt(tape, k))
+		k += 1
+	}
+	port.CellsDrop(tape, 0)
+	port.CellsPush(path, 1)
+	port.CellsPush(path, 4)
+	port.CellsPush(path, x)
+	port.CellsPush(path, y)
+	port.CellsPush(path, x+w)
+	port.CellsPush(path, y)
+	port.CellsPush(path, x+w)
+	port.CellsPush(path, y+h)
+	port.CellsPush(path, x)
+	port.CellsPush(path, y+h)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), space, word, path)
+	k = 0
+	for k < port.CellsLen(rest) {
+		port.CellsPush(tape, port.CellsAt(rest, k))
+		k += 1
+	}
+	return 1
+}
+
 func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, index *port.Cells, geo *port.Cells, tags *port.Cells) int32 {
-	var base int32 = 3 * pagectx.PcxGeoStride()
+	var base int32 = pagectx.PcxGeoBase(geo)
 	var wrote int32 = 0
 	if (port.CellsLen(geo) > base) && (port.CellsAt(geo, base) == pagectx.PcxFootnoteTapeMarker()) {
 		var main *port.Cells = port.NewCells()
@@ -451,6 +499,7 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 		wrote += margin
 	}
 	EpCanvas(steps, colours, geo, page, tape)
+	EpPageBackground(geo, page, tape)
 	if port.CellsLen(tags) > 0 {
 		EpStructureOwners(tags, tape)
 	}
