@@ -588,6 +588,97 @@ document, book or SVG invoice changed. Attribution: D1243 39, D1237 34, D1241
 
 Data: data/d1243/inventory-four-host.json.gz, inventory-summary.json.
 
+## After CD13, CD21, CD22, CD18 and CD11 (D1244-D1249)
+
+Re-run on 2026-11-11 with the same corpus, Chrome 157.0.8103.39 and Poppler
+26.08.0. "Before" is the Go driver built at 52d870a7 (the state described in
+the previous section, re-measured: identical counts); "after" is 96574282.
+Each decision was also measured against the one before it
+(docs/research/data/d1244 ... d1249, chromediff-compare.txt).
+
+| | render error | page count/size | geometry | pixels |
+| --- | --- | --- | --- | --- |
+| corpus, before | 0 | 4 | 48 | 21 |
+| corpus, after | 0 | 2 | 50 | 21 |
+| repros, before | 0 | 1 | 14 | 16 |
+| repros, after | 0 | 0 | 12 | 19 |
+
+**Corpus: 5 better, 68 the same, none worse. Repros: 5 better, 26 the same,
+none worse** (data/d1249/chromediff-overall.txt). The geometry tier grows by
+two because report-cover-page and report-landscape-appendix left the
+page-count tier: their page counts now match Chrome's, and what remains of
+them is geometry.
+
+- report-cover-page (CD13 with D1245): 3 -> 2 pages, 999 -> 166.3pt, ink
+  MAE 0.289 -> 0.039. The `margin:0` cover is its own page; the rest is the
+  A4 body's `line-height` and the cover's absolutely positioned block.
+- report-landscape-appendix (CD13): 1 -> 2 pages, as Chrome; 999 -> 21.3pt.
+- menu-restaurant (CD21): the tan stock is painted, ink MAE 0.032 -> 0.010.
+- certificate-completion (CD18): 64% -> 26% displaced, 76.3 -> 1.8pt.
+- fw-hero-centered (CD11's min-height half): ink MAE 0.280 -> 0.027, max
+  shift 234.9 -> 121.6pt (the `100vh` poster is full height again; the rest
+  is CD11's nested-definite half).
+- Repros: named-page 74% -> 0%, flex-auto-margin-cross 100% -> 0%,
+  flex-min-height 100% -> 0%, page-background ink MAE 0.087 -> 0.007,
+  pre-overflow-clip 0.0024 -> 0.0020 (the `0` that overflows into the
+  padding is drawn, as in Chrome).
+
+What each decision did:
+
+- **D1244 (CD13)** a declared `page` takes the named-page path, which only
+  footnote documents used to enter; a white-space-only anonymous block takes
+  no part in it.
+- **D1245** a forced `break-after` and the next sibling's `break-before`
+  with only white space between them are one break (css-break-3 4.1/4.3);
+  report-cover-page's third page came from that, not from CD13.
+- **D1246 (CD21)** each page context's `background-color` is painted over
+  the whole page box, under D1210's canvas (css-page-3 3.1). Colour only.
+- **D1247 (CD22)** a clipped single line is cut at the padding edge; only an
+  ellipsis cuts it at its own edge, and a form control's value keeps its
+  content-area cut.
+- **D1248 (CD18)** auto cross-axis margins take the free space and keep a
+  column item from stretching.
+- **D1249 (CD11, half)** an auto-height flex container is clamped by its own
+  min/max height (the column's main size, the single row line's cross size).
+
+Every one of these is the spec's rule, cited in its D row, and Chrome
+happens to agree; none touches the keep-nome list (GCPM, no shrink-to-fit,
+unsnapped hairlines, `line-height: normal`).
+
+**Found, not done.** (1) CD11's other half: a flexed or stretched item laid
+out again against its definite size (9.8): badge-conference, fw-pricing,
+repro flex-nested-definite. (2) CD28: a `select` inside an inline-block sets
+its value on the container's strut (2.55px high), hidden until D1247 by the
+content-box cut. (3) CD29: page background images and vertical writing modes.
+
+### Inventory after CD13-CD22 (D1244-D1249)
+
+**Method.** All four hosts rendered the 1090-input inventory (D1204's listing,
+`kin/scripts/overflow-inventory`'s inputs and roots) at 96574282. "Before" is
+d1243's recorded after-hashes: 52d870a7 has 543aa3c2's kin and gen, and all
+four hosts agreed there; a Go driver built at 52d870a7 reproduced the before
+hash of every changed input. Each changed input was then rendered with a Go
+driver built at every decision to attribute it.
+
+**Result.** At 96574282 all four hosts agree on all 1090. 1069 are
+byte-identical to 52d870a7 and 21 changed, none errored. Attribution: D1247
+20, D1244 1; D1245, D1246, D1248 and D1249 changed no inventory input.
+
+- **D1247** (20): W3C specifications (css-values-4, css-text-3,
+  css-transforms-1, css-masking-1, css-lists-3, selectors-4 and others),
+  acceptance probes (overflowinput, htmlclipinput, outlineinput,
+  forminput/case-26) and driver render/doc.html. Each has a one-line block
+  with `overflow: auto|hidden|scroll` (the spec sheets' `pre`/`.overlarge`
+  rules); its text that runs into the padding is no longer cut at the
+  content edge. Intended: css-overflow-3 3 and 5.1.
+- **D1244** (1): driver render/footnote-report.html. Its last element is a
+  `page: wide` div followed by a newline; the footnote-only sixth page was
+  an unnamed 420px page because the newline's anonymous block carried the
+  root's empty name; it is now the `wide` 480px page the content before it
+  is on. Intended: css-page-3 8.1 (the blank block is no box).
+
+Data: data/d1249/inventory-four-host.json.gz, inventory-summary.json.
+
 ## Rust spot check
 
 The Rust driver, built from the same HEAD in a detached worktree, produced

@@ -1,0 +1,80 @@
+{
+ "decisions": "D1244-D1249 (P8.9 CD13, D1245, CD21, CD22, CD18, CD11)",
+ "listing": "2a688e7 (D1204, 1090 inputs), inputs and roots as kin/scripts/overflow-inventory",
+ "method": "every input rendered by all four hosts (--stage=render --base=https://example.org/d/) at 96574282; before = d1243's recorded after-hashes (543aa3c2, whose kin and gen 52d870a7 shares; all four hosts agreed there), re-checked by a Go driver at 52d870a7 for every changed input; each changed input re-rendered with a Go driver built at every decision to attribute it",
+ "before": "52d870a7 (= 543aa3c2's runtime)",
+ "after": "96574282 (D1249; all four hosts agree on all 1090)",
+ "inputs": 1090,
+ "identical": 1069,
+ "changed": 21,
+ "errors": [],
+ "per_decision": {
+  "D1247": 20,
+  "D1244": 1
+ },
+ "attribution": {
+  "test/acceptance/overflowinput/probes.html": [
+   "D1247"
+  ],
+  "test/mathfn/css-values-4.html": [
+   "D1247"
+  ],
+  "test/transform/css-transforms-1.html": [
+   "D1247"
+  ],
+  "test/bookmark/css-content-3.html": [
+   "D1247"
+  ],
+  "test/clip/css-masking-1.html": [
+   "D1247"
+  ],
+  "test/counters/css-lists-3-ed.html": [
+   "D1247"
+  ],
+  "test/selectors/selectors-4.html": [
+   "D1247"
+  ],
+  "test/wspace/css-text-3.html": [
+   "D1247"
+  ],
+  "test/acceptance/forminput/case-26.html": [
+   "D1247"
+  ],
+  "test/acceptance/outlineinput/contexts.html": [
+   "D1247"
+  ],
+  "test/clip/css-shapes-1.html": [
+   "D1247"
+  ],
+  "test/counters/css-lists-3.html": [
+   "D1247"
+  ],
+  "test/driver/render/doc.html": [
+   "D1247"
+  ],
+  "test/multicol/css-multicol-1.html": [
+   "D1247"
+  ],
+  "test/png/png-3.html": [
+   "D1247"
+  ],
+  "test/xref/css-content-3.html": [
+   "D1247"
+  ],
+  "test/acceptance/htmlclipinput/values.html": [
+   "D1247"
+  ],
+  "test/clip/filter-effects-1.html": [
+   "D1247"
+  ],
+  "test/driver/render/footnote-report.html": [
+   "D1244"
+  ],
+  "test/firstletter/css-pseudo-4.html": [
+   "D1247"
+  ],
+  "test/gradient/css-images-4.html": [
+   "D1247"
+  ]
+ }
+}

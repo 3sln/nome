@@ -1,0 +1,12 @@
+corpus (52d870a7 -> 96574282) better 5 worse 0 same 68
+  + certificate-completion 64%->26% 76.3->1.8pt pages [1, 1]->[1, 1] mae 0.01374->0.01102
+  + fw-hero-centered 91%->91% 234.9->121.6pt pages [1, 1]->[1, 1] mae 0.28032->0.02726
+  + menu-restaurant 19%->19% 3.3->3.3pt pages [1, 1]->[1, 1] mae 0.03219->0.01014
+  + report-cover-page 100%->91% 999.0->166.3pt pages [3, 2]->[2, 2] mae 0.28893->0.03893
+  + report-landscape-appendix 67%->66% 999.0->21.3pt pages [1, 2]->[2, 2] mae 0.02599->0.02443
+repro (52d870a7 -> 96574282) better 5 worse 0 same 26
+  + flex-auto-margin-cross 100%->0% 66.7->0.0pt pages [1, 1]->[1, 1] mae 0.01408->0.00259
+  + flex-min-height 100%->0% 101.9->0.0pt pages [1, 1]->[1, 1] mae 0.09087->0.00587
+  + named-page 74%->0% 999.0->0.0pt pages [1, 2]->[2, 2] mae 0.01409->0.00438
+  + page-background 0%->0% 0.0->0.0pt pages [1, 1]->[1, 1] mae 0.08663->0.00694
+  + pre-overflow-clip 40%->40% 0.0->0.0pt pages [1, 1]->[1, 1] mae 0.00235->0.00203

@@ -13699,7 +13699,12 @@ have it.
     25 -> 18 geometry; the four residues unchanged. After CD6-CD10
     (D1237-D1243): corpus geometry 50 -> 48, pixels 19 -> 21, 8 better, none
     worse; repros 18 -> 14 geometry; the 1090-input inventory agrees in all
-    four hosts before and after, 39 specifications changed. See the note.)
+    four hosts before and after, 39 specifications changed. After CD13,
+    CD21, CD22, CD18 and CD11's min-height half (D1244-D1249): page-count
+    tier 4 -> 2, geometry 48 -> 50 (the two documents whose page counts now
+    match moved to it), 5 better, none worse; repros 14 -> 12 geometry, 1 -> 0
+    page count; the 1090-input inventory agrees in all four hosts, 21 changed
+    (D1247 20, D1244 1). See the note.)
 
 ---
 
