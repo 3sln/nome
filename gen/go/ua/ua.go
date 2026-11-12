@@ -141,7 +141,7 @@ func HintsFill(out *port.Cells) int32 {
 	// would lose to the author too, but a UA-origin IMPORTANT one
 	// would win, and an author `!important` could never be overridden
 	// by the page's own later rules the way the cascade intends.
-	var n int32 = 7527
+	var n int32 = 8282
 	var i int32 = 0
 	for i < n {
 		port.CellsPush(out, uasheet.HintsSheetBytes[i])

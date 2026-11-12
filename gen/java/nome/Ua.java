@@ -132,7 +132,7 @@ public final class Ua {
         // would lose to the author too, but a UA-origin IMPORTANT one
         // would win, and an author `!important` could never be overridden
         // by the page's own later rules the way the cascade intends.
-        int n = 7527;
+        int n = 8282;
         int i = 0;
         while (i < n) {
             nome.Port.cellsPush(out, Uasheet.HINTS_SHEET_BYTES[i]);

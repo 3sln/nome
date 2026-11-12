@@ -132,7 +132,7 @@ pub fn hints_fill(mut out: &mut crate::port::Cells) -> i32 {
     // would lose to the author too, but a UA-origin IMPORTANT one
     // would win, and an author `!important` could never be overridden
     // by the page's own later rules the way the cascade intends.
-    let n: i32 = 7527;
+    let n: i32 = 8282;
     let mut i: i32 = 0;
     while i < n {
         crate::port::cells_push(out, HINTS_SHEET_BYTES[(i) as usize]);

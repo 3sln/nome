@@ -221,8 +221,24 @@ def main():
                       if l.strip() != NS)
     qcss = NS + "\n" + qbody.strip() + "\n"
 
+    # TABLE_ALIGN_SUPPLEMENT (D1250, P8.9 CD27) is 15.3.8's PROSE hints, which
+    # no `<pre><code>` block carries: thead, tbody, tfoot, tr, td and th "when
+    # they have an align attribute whose value is an ASCII case-insensitive
+    # match for" center or middle / left / right / justify "are expected to
+    # center (left-align, right-align, full-justify) text within themselves,
+    # as if they had their 'text-align' property set to" that value "in a
+    # presentational hint". Written as the hints the prose names, appended
+    # after the extracted ones. Its other half, "and to align descendants"
+    # (the legacy block alignment HTML also asks of `div[align]`), is not CSS
+    # and is not done.
+    TABLE_ALIGN_SUPPLEMENT = "".join(
+        ", ".join(f"{t}[align={v} i]" for v in values for t in
+                  ("thead", "tbody", "tfoot", "tr", "td", "th"))
+        + f" {{ text-align: {align}; }}\n"
+        for values, align in ((("center", "middle"), "center"), (("left",), "left"),
+                              (("right",), "right"), (("justify",), "justify")))
     hbody = "\n".join(l for l in "\n".join(hints).splitlines()
-                      if l.strip() != NS)
+                      if l.strip() != NS) + "\n" + TABLE_ALIGN_SUPPLEMENT
     hcss = NS + "\n" + zero_specificity(hbody.strip()) + "\n"
 
     ebody = "\n".join(l for l in "\n".join(encoding).splitlines()

@@ -709,6 +709,16 @@ func main() {
         check("th centre: by default, and a block inside it, but not a td",xs(`<table><tr><th>a</th></tr></table>`,`<table><tr><th><div>a</div></th></tr></table>`,`<table><tr><td>a</td></tr></table>`),"[68@12572] [68@12572] [68@64]")
         check("th centre: a parent whose text-align is its initial value, even declared",xs(`<table><tr style="text-align:start"><th>a</th></tr></table>`,`<table style="text-align:start"><tr><th>a</th></tr></table>`),"[68@12572] [68@12572]")
         check("th centre: a parent's other text-align is inherited, and the author's wins",xs(`<table><tr style="text-align:left"><th>a</th></tr></table>`,`<table style="text-align:right"><tr><th>a</th></tr></table>`,`<table><tr><th style="text-align:start">a</th></tr></table>`,`<table><tr><th style="text-align:inherit">a</th></tr></table>`,`<table><tr style="text-align:end"><th>a</th></tr></table>`),"[68@64] [68@25081] [68@64] [68@64] [68@25081]")
+        // D1250 (CD27): HTML 15.3.8's prose hints -- thead, tbody, tfoot, tr,
+        // td and th with `align=left|right|center|middle|justify` (ASCII
+        // case-insensitive) take that `text-align` as a presentational hint
+        // (author origin, zero specificity). Same arithmetic as above: start
+        // 64, centre 12572, end 25081. A one-line `justify` cell is at the
+        // start (its last line), which on a `th` is not the UA centre.
+        check("CD27: td align=right, center, MIDDLE",xs(`<table><tr><td align=right>a</td></tr></table>`,`<table><tr><td align=center>a</td></tr></table>`,`<table><tr><td align=MIDDLE>a</td></tr></table>`),"[68@25081] [68@12572] [68@12572]")
+        check("CD27: th align=left and justify are not centred",xs(`<table><tr><th align=left>a</th></tr></table>`,`<table><tr><th align=justify>a</th></tr></table>`),"[68@64] [68@64]")
+        check("CD27: a row's and a body's align is inherited by their cells",xs(`<table><tr align=right><td>a</td></tr></table>`,`<table><tbody align=right><tr><th>a</th></tr></tbody></table>`),"[68@25081] [68@25081]")
+        check("CD27: an author's text-align wins, and another value is no hint",xs(`<table><tr><td align=right style="text-align:left">a</td></tr></table>`,`<table><tr><td align=top>a</td></tr></table>`,`<table><tr><th align=top>a</th></tr></table>`),"[68@64] [68@64] [68@12572]")
     }
     // D1238 (CD6): an atomic inline's advance in its line is its margin box
     // at its used width (CSS 2.1 10.3.10 and 10.4: shrink-to-fit, then

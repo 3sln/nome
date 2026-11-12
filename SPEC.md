@@ -686,7 +686,10 @@ Input: expanded HTML, plus stylesheets. Output: a `Document`.
   The section's conditional and scoped sheets are **not** supplied: the
   quirks-mode rules, the presentational hints, the ISO-8859-8 rules and the
   user-agent shadow trees each need a thing nome does not have, and each is
-  named in the roadmap with which thing.
+  named in the roadmap with which thing. (The presentational hints have since
+  been supplied as an author-origin `:where()` sheet; HTML 15.3.8's PROSE
+  `align` hints on table groups, rows and cells are transcribed beside the
+  extracted ones, D1250.)
 
 A `Document` holds computed values. It does *not* know the page size, because
 it does not yet know the medium.
