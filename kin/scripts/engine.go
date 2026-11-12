@@ -6198,6 +6198,23 @@ func main() {
 		check("CD24: and its percentage padding-bottom",at(`<div style="padding-bottom:10%"></div>`+item("","ab"),0),fmt.Sprint("0 ",607.08984375-47.8125))
 		check("CD24: a percentage padding-top keeps a child's margin in",at(item("margin-bottom:20px","ab")+`<div style="padding-top:10%">`+item("margin-top:20px","cd")+`</div>`,2),fmt.Sprint("0 ",607.08984375-15-15-47.8125-15))
 		check("CD24: a 0% padding is none",at(`<div style="padding-top:0%"></div>`+item("","ab"),0),"0 607.08984375")
+		// CD20, css-grid-2 12.8: an auto-height grid with a definite
+		// min-height stretches its auto rows to fill it. One auto row is the
+		// whole 100px (its item's background 75pt); two share the 60px of
+		// slack, so the second starts 50px (37.5pt) down; with
+		// align-content:center a 20px row sits 40px (30pt) down, and the
+		// grid itself is 100px tall (CSS 2.1 10.7), so what follows starts
+		// 75pt down. A
+		// min-height below the rows' own height changes nothing (the
+		// control), and an explicit 20px row is not stretched.
+		cd20g:=`<div style="display:grid;min-height:100px`
+		check("CD20: a min-height grid's auto row fills it",fillH(cd20g+`">`+item("background-color:#00ff00","ab")+`</div>`),"75")
+		check("CD20: two auto rows share its slack",at(cd20g+`">`+item("","ab")+item("","cd")+`</div>`,2),fmt.Sprint("0 ",607.08984375-37.5))
+		check("CD20: align-content centres the rows in it",at(cd20g+`;align-content:center">`+item("","ab")+`</div>`,0),fmt.Sprint("0 ",607.08984375-30))
+		check("CD20: and the grid is as tall as its min-height",at(cd20g+`;align-content:center">`+item("","ab")+`</div>`+item("","cd"),2),fmt.Sprint("0 ",607.08984375-75))
+		check("CD20: a smaller min-height changes nothing",fillH(`<div style="display:grid;min-height:10px">`+item("background-color:#00ff00","ab")+`</div>`),"15")
+		check("CD20: a smaller min-height does not move centred rows",at(`<div style="display:grid;min-height:10px;align-content:center">`+item("","ab")+`</div>`,0),"0 607.08984375")
+		check("CD20: an explicit row is not stretched",fillH(cd20g+`;grid-template-rows:20px auto">`+item("background-color:#00ff00","ab")+item("","cd")+`</div>`),"15")
 		check("and stretch makes an item as tall as its line",
 			fillH(`<div style="display:flex">`+item("background-color:#00ff00", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;align-self:flex-start", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+

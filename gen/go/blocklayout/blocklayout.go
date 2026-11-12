@@ -4330,6 +4330,19 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		rsum += port.CellsAt(cands, ar)
 		ar += 1
 	}
+	// AN AUTO HEIGHT WITH A DEFINITE `min-height` (D1257, CD20):
+	// css-grid-2 12.8, `if the free space is indefinite, but the grid
+	// container has a definite min-width/height, use that size to
+	// calculate the free space for this step instead` -- so
+	// `min-height:200px` stretches the auto rows to fill it, and the
+	// rows are then aligned within the box it gives. Only when it is
+	// taller than the rows: below them the box is the rows' own height.
+	if own == flexcross.CaNone() {
+		var lo int32 = BmAt(model, box, BmMinBlock())
+		if lo > rsum {
+			own = lo
+		}
+	}
 	ar = 0
 	for ar < nrows {
 		// EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
@@ -4543,6 +4556,17 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 				if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
 					content = BmAt(model, box, BmBlockSize())
 				}
+			}
+		}
+	}
+	// AND AN AUTO HEIGHT IS CLAMPED BY `min-height` AND `max-height`
+	// (D1257, CD20; CSS 2.1 10.7, css-grid-2 12.8's stretch has filled
+	// it): the grid container is a block-level box like any other,
+	// and its own height was its rows' alone.
+	if r0 == 0 {
+		if out == fragment.FrComplete() {
+			if (adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 1) || (sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1) {
+				content = blFlexAutoMain(model, box, content)
 			}
 		}
 	}

@@ -4055,6 +4055,19 @@ public final class Blocklayout {
             rsum += nome.Port.cellsAt(cands, ar);
             ar += 1;
         }
+        // AN AUTO HEIGHT WITH A DEFINITE `min-height` (D1257, CD20):
+        // css-grid-2 12.8, `if the free space is indefinite, but the grid
+        // container has a definite min-width/height, use that size to
+        // calculate the free space for this step instead` -- so
+        // `min-height:200px` stretches the auto rows to fill it, and the
+        // rows are then aligned within the box it gives. Only when it is
+        // taller than the rows: below them the box is the rows' own height.
+        if (own == Flexcross.caNone()) {
+            int lo = bmAt(model, box, bmMinBlock());
+            if (lo > rsum) {
+                own = lo;
+            }
+        }
         ar = 0;
         while (ar < nrows) {
             // EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
@@ -4268,6 +4281,17 @@ public final class Blocklayout {
                     if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
                         content = bmAt(model, box, bmBlockSize());
                     }
+                }
+            }
+        }
+        // AND AN AUTO HEIGHT IS CLAMPED BY `min-height` AND `max-height`
+        // (D1257, CD20; CSS 2.1 10.7, css-grid-2 12.8's stretch has filled
+        // it): the grid container is a block-level box like any other,
+        // and its own height was its rows' alone.
+        if (r0 == 0) {
+            if (out == Fragment.frComplete()) {
+                if ((Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 1) || (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 1)) {
+                    content = blFlexAutoMain(model, box, content);
                 }
             }
         }
