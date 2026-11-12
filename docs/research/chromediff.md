@@ -360,6 +360,12 @@ Do **not** change nome towards Chrome for these.
   question, not a bug: if matching browser pagination becomes a goal, the
   spec allows adding the line gap, but per-pixel rounding should not be
   copied. D1130's engine rows pin the current choice.
+- **Orphans and widows hold in a balanced column set** (`column-span` repro,
+  D1259). A three-line paragraph under the initial `orphans: 2; widows: 2`
+  cannot be split between two columns, so nome keeps it whole in a taller
+  first column. Chrome splits it 2+1. css-break-3 3.3 makes both rules
+  apply to column breaks, and 4.4 relaxes them only when no break satisfies
+  them; a taller column does. Every displaced word left in the repro is this.
 
 ### (c) Noise
 
@@ -763,6 +769,82 @@ D1250, D1251 and D1255 changed no inventory input.
   inline-block) are drawn. Intended: CSS 2.1 10.3.9.
 
 Data: data/d1250-d1255/inventory-four-host.json.gz, inventory-summary.json.
+
+## After CD24, CD20, CD25, CD12 and CD15 (D1256-D1260)
+
+Re-run on 2026-11-12 with the same corpus, Chrome 157.0.8103.78 and Poppler
+26.08.0. "Before" is the Go driver built at the D1255 tree (re-measured with
+this Chrome: the same counts as D1255's after); "after" is the D1260 tree.
+
+| | render error | page count/size | geometry | pixels |
+| --- | --- | --- | --- | --- |
+| corpus, before | 0 | 2 | 48 | 23 |
+| corpus, after | 0 | 1 | 48 | 24 |
+| repros, before | 0 | 0 | 8 | 23 |
+| repros, after | 0 | 0 | 7 | 24 |
+
+**Corpus: 7 better, 66 the same, none worse. Repros: 2 better, 28 the same,
+one explained** (data/d1256-d1260/chromediff-compare.txt).
+
+- newsletter-columns (CD12, and its drop cap, CD15): 98% -> 39% displaced,
+  463.4 -> 267.0pt; its spanning headline is across both columns and its
+  sets' rules are drawn.
+- report-two-column (CD12): 93% -> 81%, 491.6 -> 233.5pt.
+- fw-aspect-ratio (CD24): the page count matches (1/2 -> 2/2); the 16:9 box
+  holds its height. What is left is the `line-height: normal` gap.
+- fw-positioned-badges: 97% -> 73%, 10.7 -> 2.6pt (an absolutely positioned
+  badge's strut no longer sizes its line, D1260).
+- resume-two-column (CD20): the sidebar fills the page, ink MAE 0.084 -> 0.010.
+- form-tax-boxes (D1260, an out-of-flow placeholder's strut): 9% -> 0%;
+  newsletter-email-style (D1258, a percentage picture in a cell), ink only.
+- Repros: first-letter-float 100% -> 0% (the drop cap and its lines are
+  Chrome's); grid-min-height ink MAE 0.141 -> 0.003. **Explained:**
+  column-span keeps 68% displaced (150pt) and its ink MAE rises 0.041 ->
+  0.049: the spanners now span, and its paragraphs keep their orphans and
+  widows where Chrome splits them (keep nome, above), so its full-width bands
+  sit a line from Chrome's. first-line is unchanged (not done).
+
+What each decision did:
+
+- **D1256 (CD24)** a percentage padding is a top or bottom edge for margin
+  collapsing, so an empty `padding-top:%` box is that tall.
+- **D1257 (CD20)** an auto-height grid stretches its auto rows to a definite
+  `min-height` and is clamped by `min-height`/`max-height`.
+- **D1258 (CD25)** a percentage picture under a shrunk inline-block or float,
+  or in a table cell, resolves against that box's used width.
+- **D1259 (CD12)** `column-span: all` splits a multicol container into column
+  sets; a balanced column holding only empty boxes is no fit.
+- **D1260 (CD15)** `::first-letter` is generated as a span around the first
+  letter, with 2.5's properties; an out-of-flow placeholder is no part of its
+  line's height.
+
+Every one is the spec's rule, cited in its D row; Chrome agrees except where
+the keep-nome list says (orphans and widows in a balanced set).
+
+**Found, not done.** `::first-line`; a spanner deeper than a child of its
+multicol container; a first letter inside `::before`, and `initial-letter`.
+
+### Inventory after CD24-CD15 (D1256-D1260)
+
+**Method.** All four hosts rendered the 1090-input inventory with drivers
+built from the D1260 tree; "before" is d1250-d1255's recorded after-hashes
+(the D1255 tree). Each changed input was rendered again with a Go driver
+built at each of the five stages to attribute it, and its words, rasters and
+content streams compared with D1255's.
+
+**Result.** All four hosts agree on all 1090. 1087 are byte-identical and 3
+changed, none errored. Attribution: D1258 1, D1260 2; D1256, D1257 and D1259
+changed no inventory input.
+
+- **D1258** (1): css-flexbox-1's overview `BUY NOW` buttons (`width: 90%` in
+  a table cell) are 90% of the cell, their text centred in them; it had
+  overflowed them. Intended: CSS 2.1 10.2.
+- **D1260** (2): acceptance invoice-static-controls and
+  transforminput/objects, an invisible space glyph each, 3pt and 19.3pt
+  higher (a white-space line holding an out-of-flow placeholder); no word
+  and no raster at 72 dpi moves. Intended: CSS 2.1 10.8.
+
+Data: data/d1256-d1260/inventory-four-host.json.gz, inventory-summary.json.
 
 ## Rust spot check
 

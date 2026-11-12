@@ -17,6 +17,7 @@ import (
 	"nome/csstokens"
 	"nome/display"
 	"nome/dom"
+	"nome/firstletter"
 	"nome/formvalue"
 	"nome/genalt"
 	"nome/gradientname"
@@ -2502,6 +2503,240 @@ func gnWrap(style *port.Cells, index *port.Cells, nodes *port.Cells, text *port.
 	return made
 }
 
+func gnNameStarts(prop int32, n int32, c0 int32, c1 int32, c2 int32, c3 int32, c4 int32, c5 int32, exact int32) int32 {
+	// Does property `prop`'s name begin with the `n` (at most six)
+	// characters given -- or, `exact` 1, is it them?
+	var off int32 = props.PropRows[prop*10+propname.PfName()]
+	var nlen int32 = props.PropRows[prop*10+propname.PfNameLen()]
+	var want *port.Cells = port.NewCells()
+	var i int32 = 0
+	if nlen < n {
+		return 0
+	}
+	if (exact == 1) && (nlen != n) {
+		return 0
+	}
+	port.CellsPush(want, c0)
+	port.CellsPush(want, c1)
+	port.CellsPush(want, c2)
+	port.CellsPush(want, c3)
+	port.CellsPush(want, c4)
+	port.CellsPush(want, c5)
+	for i < n {
+		if props.PropNameBytes[off+i] != port.CellsAt(want, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func GnFlAllows(prop int32) int32 {
+	// css-pseudo-4 2.5: the properties that apply to `::first-letter`.
+	// `font`, `color`, `opacity`, `background`, `margin`, `padding`,
+	// `border`, `box-shadow`, `float`, `vertical-align`, `line-height`,
+	// `text-decoration`, `text-transform`, `text-shadow`,
+	// `letter-spacing`, `word-spacing`.
+	if gnNameStarts(prop, 4, 102, 111, 110, 116, 0, 0, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 5, 99, 111, 108, 111, 114, 0, 1) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 111, 112, 97, 99, 105, 116, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 98, 97, 99, 107, 103, 114, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 109, 97, 114, 103, 105, 110, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 112, 97, 100, 100, 105, 110, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 98, 111, 114, 100, 101, 114, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 98, 111, 120, 45, 115, 104, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 5, 102, 108, 111, 97, 116, 0, 1) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 118, 101, 114, 116, 105, 99, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 108, 105, 110, 101, 45, 104, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 116, 101, 120, 116, 45, 100, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 116, 101, 120, 116, 45, 116, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 116, 101, 120, 116, 45, 115, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 108, 101, 116, 116, 101, 114, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 119, 111, 114, 100, 45, 115, 0) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func gnFlSpace(c int32) int32 {
+	if (c == 32) || ((c == 9) || ((c == 10) || ((c == 12) || (c == 13)))) {
+		return 1
+	}
+	return 0
+}
+
+func gnFlBlank(nodes *port.Cells, text *port.Cells, n int32) int32 {
+	// Is text node `n` only white space (or empty)?
+	var s int32 = dom.NodeAt(nodes, n, dom.NfStart())
+	var e int32 = s + dom.NodeAt(nodes, n, dom.NfSpan())
+	var i int32 = s
+	for i < e {
+		if gnFlSpace(port.CellsAt(text, i)) == 0 {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func gnFlFind(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, el int32, depth int32) int32 {
+	// The text node holding `el`'s first letter: the first non-blank
+	// text in tree order, entering inline and block children alike
+	// (the first formatted line may be a descendant block's, 2.2.2),
+	// passing over a `display:none`, floated or absolutely positioned
+	// one. -1 for none found, -2 where in-flow content that is not text
+	// comes first -- a replaced element, an inline-block, a `br`, a
+	// flex, grid or table box -- and so no first letter.
+	if depth > 64 {
+		return -2
+	}
+	var c int32 = dom.NodeAt(nodes, el, dom.NfFirst())
+	for c >= 0 {
+		var kind int32 = dom.NodeAt(nodes, c, dom.NfKind())
+		if kind == dom.NkText() {
+			if gnFlBlank(nodes, text, c) == 0 {
+				return c
+			}
+		}
+		if kind == dom.NkElement() {
+			if usedtext.UtWord(t, rows, c, usedtext.UsDisplay(), kwtable.KwtLayoutWord()) != 2 {
+				if (usedtext.UtOutOfFlow(t, rows, nodes, c) == 0) && (usedtext.UtFloats(t, rows, nodes, c) == 0) {
+					if dom.NodeAt(nodes, c, dom.NfTag()) == tags.TagBr() {
+						return -2
+					}
+					if tags.UnusualOf(text, dom.NodeAt(nodes, c, dom.NfStart()), dom.NodeAt(nodes, c, dom.NfSpan())) >= tags.UnReplaced() {
+						return -2
+					}
+					if usedtext.UtWord(t, rows, c, usedtext.UsDisplay(), kwtable.KwtFootnoteAtomic()) >= 0 {
+						return -2
+					}
+					if usedtext.UtWord(t, rows, c, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()) >= 0 {
+						return -2
+					}
+					if usedtext.UtHasByte(t, rows, c, usedtext.UsDisplay(), 116) == 1 {
+						return -2
+					}
+					var r int32 = gnFlFind(nodes, text, t, rows, c, depth+1)
+					if r != -1 {
+						return r
+					}
+				}
+			}
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return -1
+}
+
+func gnFirstLetters(style *port.Cells, index *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, pfl *port.Cells, pgen *port.Cells) int32 {
+	// Every `::first-letter` in the document (see above). Answers how
+	// many it made.
+	if computed.SvCount(pfl) == 0 {
+		return 0
+	}
+	var count int32 = dom.NodeCount(nodes)
+	var made int32 = 0
+	var r int32 = 0
+	var last int32 = -1
+	for r < computed.SvCount(pfl) {
+		var el int32 = computed.SvAt(pfl, r, computed.VfEl())
+		if (el != last) && ((el >= 0) && (el < count)) {
+			last = el
+			// A BLOCK CONTAINER'S, not an inline's: `display`
+			// blank or `inline` or an atomic inline has none.
+			if (usedtext.UtBlank(t, rows, el, usedtext.UsDisplay()) == 0) && ((usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteWord()) != 3) && (usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteAtomic()) < 0)) {
+				if boxtree.PgWrapper(pgen, el, 0) < 0 {
+					var tn int32 = gnFlFind(nodes, text, t, rows, el, 0)
+					if tn >= 0 {
+						var s int32 = dom.NodeAt(nodes, tn, dom.NfStart())
+						var n int32 = dom.NodeAt(nodes, tn, dom.NfSpan())
+						var up int32 = dom.NodeAt(nodes, tn, dom.NfParent())
+						var lead int32 = 0
+						for (lead < n) && (gnFlSpace(port.CellsAt(text, s+lead)) == 1) {
+							lead += 1
+						}
+						var ext int32 = firstletter.FlExtent(text, s+lead, s+n)
+						if ext > 0 {
+							var nameAt int32 = port.CellsLen(text)
+							var w int32 = dom.NewElement(nodes, nameAt, 4, tags.TagSpan(), 0)
+							port.CellsPush(text, 115)
+							port.CellsPush(text, 112)
+							port.CellsPush(text, 97)
+							port.CellsPush(text, 110)
+							port.CellsPush(text, GnWrapMarker(8))
+							if lead > 0 {
+								var ws int32 = dom.NewNode(nodes, dom.NkText(), s, lead)
+								dom.InsertBefore(nodes, up, ws, tn)
+							}
+							dom.InsertBefore(nodes, up, w, tn)
+							var letter int32 = dom.NewNode(nodes, dom.NkText(), s+lead, ext)
+							dom.AppendChild(nodes, w, letter)
+							dom.NodePut(nodes, tn, dom.NfStart(), (s+lead)+ext)
+							dom.NodePut(nodes, tn, dom.NfSpan(), (n-lead)-ext)
+							if dom.NodeAt(nodes, tn, dom.NfSpan()) == 0 {
+								dom.Detach(nodes, tn)
+							}
+							var q int32 = 0
+							for q < computed.SvCount(pfl) {
+								if computed.SvAt(pfl, q, computed.VfEl()) == el {
+									if GnFlAllows(computed.SvAt(pfl, q, computed.VfProp())) == 1 {
+										var f int32 = 0
+										for f < computed.SvStride() {
+											if f == computed.VfEl() {
+												port.CellsPush(style, w)
+											} else {
+												port.CellsPush(style, computed.SvAt(pfl, q, f))
+											}
+											f += 1
+										}
+									}
+								}
+								q += 1
+							}
+							made += 1
+						}
+					}
+				}
+			}
+		}
+		r += 1
+	}
+	if made > 0 {
+		computed.SvIndex(style, index)
+	}
+	return made
+}
+
 func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cpp *port.Cells, cor *port.Cells, cwm *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells) int32 {
 	var pb *port.Cells = port.NewCells()
 	var pa *port.Cells = port.NewCells()
@@ -2514,6 +2749,10 @@ func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	var wraps *port.Cells = port.NewCells()
 	var anyNotes int32 = gnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx, wraps)
 	gnWrap(style, index, nodes, text, pb, pa, pgen, wraps)
+	// AND EACH ::first-letter (D1260), once the wrappers are made.
+	var pfl *port.Cells = port.NewCells()
+	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pfl, selectors.PsFirstLetter())
+	gnFirstLetters(style, index, nodes, text, t, rows, pfl, pgen)
 	if anyNotes == 0 {
 		return cascadeloop.CwElCount(cel)
 	}

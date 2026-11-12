@@ -6246,6 +6246,26 @@ func main() {
 		check("CD12: column-span none is the plain container",at(cd12("column-span:none"),4),at(`<div style="columns:2;column-gap:0">`+item("","ab")+item("","cd")+`<p style="width:auto;margin:0">ef</p>`+item("","gh")+item("","ij")+`</div>`,4))
 		check("CD12: each column set draws its rule",fmt.Sprint(strings.Count(string(dtDoc(`<div style="column-rule:2px solid #00ff00;`+cd12("column-span:all")[len(`<div style="`):])), "0 0.99609375 0 rg")),"2")
 		check("CD12: a set's first column is not left empty",at(`<div style="columns:2;column-gap:0"><div></div><p style="width:auto;margin:20px 0 0">aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii</p></div>`,0),"0 592.08984375")
+		// CD15, css-pseudo-4 2.2 and 2.5: ::first-letter styles the first
+		// letter of a block container's first line. At 32px "b" starts where
+		// it does after a 32px span's "a"; the colour is drawn; a floated
+		// 40px drop cap puts "b" beside it, where a 40px floated span puts it,
+		// on the FIRST line (an out-of-flow placeholder is no
+		// part of its line's height, CSS 2.1 10.8); `width`, which 2.5 does
+		// not let the pseudo-element have, is ignored; a div's first letter
+		// is its first paragraph's. An inline element has none (the
+		// control).
+		fl1:=func(body string) float64 { v,_:=strconv.ParseFloat(strings.Fields(at(body,1))[0],64); return v }
+		fly:=func(body string) string { return strings.Fields(at(body,1))[1] }
+		cd15a:=fl1(item("","ab"))
+		cd15big:=fl1(`<p style="width:auto"><span style="font-size:32px">a</span>b</p>`)
+		cd15cap:=fl1(`<p style="width:auto"><span style="float:left;font-size:40px;line-height:40px">a</span>b</p>`)
+		check("CD15: ::first-letter takes its own font size",fmt.Sprint(fl1(`<style>p::first-letter{font-size:32px}</style>`+item("","ab"))),fmt.Sprint(cd15big))
+		check("CD15: and its colour",fmt.Sprint(strings.Contains(string(dtDoc(`<style>p::first-letter{color:#ff0000}</style>`+item("","ab"))),"0.99609375 0 0 rg")),"true")
+		check("CD15: a floated first letter is a drop cap beside the first line",fmt.Sprint(fl1(`<style>p::first-letter{float:left;font-size:40px;line-height:40px}</style>`+item("","ab")))+" "+fly(`<style>p::first-letter{float:left;font-size:40px;line-height:40px}</style>`+item("","ab")),fmt.Sprint(cd15cap," 607.08984375"))
+		check("CD15: a property it may not have is ignored",fmt.Sprint(fl1(`<style>p::first-letter{float:left;width:100px}</style>`+item("","ab"))),fmt.Sprint(cd15a))
+		check("CD15: a div's first letter is its first paragraph's",fmt.Sprint(fl1(`<style>div::first-letter{font-size:32px}</style><div>`+item("","ab")+`</div>`)),fmt.Sprint(cd15big))
+		check("CD15: an inline element has none",fmt.Sprint(fl1(`<style>span::first-letter{font-size:32px}</style><p style="width:auto"><span>ab</span></p>`)),fmt.Sprint(cd15a))
 		check("and stretch makes an item as tall as its line",
 			fillH(`<div style="display:flex">`+item("background-color:#00ff00", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;align-self:flex-start", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+

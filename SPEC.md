@@ -1375,7 +1375,9 @@ lines cannot know a float's band before layout has placed the float, so the
 first round lays out unbanded lines and the next one corrects them.
 
 **A float inside inline content adds nothing to what is carried** (P3.13 inline
-floats, D985). Its ANCHOR — the line its placeholder fell on and the advance
+floats, D985), nor to its line's height: its placeholder's line metrics are
+nought once its own lines are broken (D1260, CSS 2.1 10.8), as an absolutely
+positioned box's are. Its ANCHOR — the line its placeholder fell on and the advance
 before it there — is produced by the SAME round's text stage and read by that
 round's layout, which places the float from it; the paragraph's own floats then
 band it in the next round exactly as any other float does. A banded break can
@@ -2761,6 +2763,14 @@ Each `::before`/`::after` that generates a box gets a detached `span` node
 declarations as its own; it is the box's element, so the box takes the
 pseudo-element's style, and `pgen`'s seventh slot (`pg-wrappers`) names it.
 The content cell still names the first content node.
+A `::first-letter` (D1260, css-pseudo-4 2.2) is generated the same way, once
+the wrappers are made: the text node holding the first letter of a block
+container's first line (2.2.1's letter unit, `fl-extent`; descending into
+inline and block children, stopping at a replaced element, an atomic inline, a
+`br` or a flex, grid or table box) is split, its letter moved into a detached
+`span` carrying only the declarations 2.5 lets the pseudo-element have. Not
+yet: one inside the element's `::before`, `initial-letter`, and
+`::first-line`, which needs the first line's extent before the text stage.
 The resolved counter context (`gcx`, D1116) is also output: named strings
 and in-document target counters read this same resolution. Generated image
 attachment keys are kin data (`gn-image-keys`); the host attaches the fetched

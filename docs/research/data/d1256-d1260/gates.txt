@@ -1,0 +1,63 @@
+engine rc=0 FAIL=0
+unit rc=0 FAIL=0
+limits rc=0 FAIL=0
+identity rc=0 FAIL=0
+driver rc=0 FAIL=0
+check rc=0 FAIL=0
+harnesses rc=0 FAIL=0
+values rc=0 FAIL=0
+ua rc=0 FAIL=0
+driverua rc=0 FAIL=0
+cascade rc=0 FAIL=0
+computed rc=0 FAIL=0
+tables rc=0 FAIL=0
+tableauto rc=0 FAIL=0
+tablefix rc=0 FAIL=0
+linebox rc=0 FAIL=0
+lines rc=0 FAIL=0
+floats rc=0 FAIL=0
+boxtree rc=0 FAIL=0
+driverboxtree rc=0 FAIL=0
+multicol rc=0 FAIL=0
+pagecol rc=0 FAIL=0
+fragmentainer rc=0 FAIL=0
+gridtrack rc=0 FAIL=0
+gridplace rc=0 FAIL=0
+gridline rc=0 FAIL=0
+gridgap rc=0 FAIL=0
+subgrid rc=0 FAIL=0
+flexline rc=0 FAIL=0
+flexmain rc=0 FAIL=0
+flexcross rc=0 FAIL=0
+positioned rc=0 FAIL=0
+objectfit rc=0 FAIL=0
+automin rc=0 FAIL=0
+pagebox rc=0 FAIL=0
+firstletter rc=0 FAIL=0
+counters rc=0 FAIL=0
+footnote rc=0 FAIL=0
+paint rc=0 FAIL=0
+inlinebox rc=0 FAIL=0
+absolute rc=0 FAIL=0
+background rc=0 FAIL=0
+border rc=0 FAIL=0
+wpt rc=0 FAIL=0
+reftest rc=0 FAIL=0
+acceptance-check rc=0 FAIL=0
+acceptance--verify rc=0 FAIL=0
+fonts rc=0 FAIL=0
+fuzz-replay rc=0 FAIL=0
+All on the D1260 tree, local, one at a time (rc 0, no FAIL); no cap fired. unit and engine also re-run on each of the four earlier commits' own trees (see stage lines below).
+D1256 tree: emit-stable
+D1256 tree: unit rc=0 FAIL=0 
+D1256 tree: engine rc=0 FAIL=0 engine: 3677 of 3677
+D1257 tree: emit-stable
+D1257 tree: unit rc=0 FAIL=0 
+D1257 tree: engine rc=0 FAIL=0 engine: 3684 of 3684
+D1258 tree: emit-stable
+D1258 tree: unit rc=0 FAIL=0 
+D1258 tree: engine rc=0 FAIL=0 engine: 3688 of 3688
+D1259 tree: emit-stable
+D1259 tree: unit rc=0 FAIL=0 
+D1259 tree: engine rc=0 FAIL=0 engine: 3693 of 3693
+drift (after committing D1256-D1260): rc=0, no drift

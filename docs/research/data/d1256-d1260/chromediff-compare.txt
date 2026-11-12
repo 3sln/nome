@@ -1,0 +1,15 @@
+corpus (vs D1255, Go driver; Google Chrome 157.0.8103.78, Poppler 26.08.0)
+better 7 worse 0 same 66
+  + form-tax-boxes 9%->0% 2.5->0.0pt pages [1, 1]->[1, 1] mae 0.00764->0.006
+  + fw-aspect-ratio 43%->43% 1.6->1.6pt pages [1, 2]->[2, 2] mae 0.01783->0.01785
+  + fw-positioned-badges 97%->73% 10.7->2.6pt pages [1, 1]->[1, 1] mae 0.02548->0.01645
+  + newsletter-columns 98%->39% 463.4->267.0pt pages [1, 1]->[1, 1] mae 0.05189->0.01623
+  + newsletter-email-style 100%->100% 11.6->11.6pt pages [1, 1]->[1, 1] mae 0.04861->0.03338
+  + report-two-column 93%->81% 491.6->233.5pt pages [1, 1]->[1, 1] mae 0.04841->0.02638
+  + resume-two-column 20%->20% 0.0->0.0pt pages [1, 1]->[1, 1] mae 0.0839->0.01016
+
+repro (vs D1255, Go driver)
+better 2 worse 1 same 28
+  + first-letter-float 100%->0% 233.6->0.0pt pages [1, 1]->[1, 1] mae 0.00906->0.00449
+  + grid-min-height 0%->0% 0.0->0.0pt pages [1, 1]->[1, 1] mae 0.14113->0.00296
+  - column-span 68%->68% 150.0->150.0pt pages [1, 1]->[1, 1] mae 0.04054->0.04901

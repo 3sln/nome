@@ -2393,6 +2393,234 @@ public final class Generated {
         Computed.svIndex(style, index);
         return made;
     }
+    public static int gnNameStarts(int prop, int n, int c0, int c1, int c2, int c3, int c4, int c5, int exact) {
+        // Does property `prop`'s name begin with the `n` (at most six)
+        // characters given -- or, `exact` 1, is it them?
+        int off = Props.PROP_ROWS[prop * 10 + Propname.pfName()];
+        int nlen = Props.PROP_ROWS[prop * 10 + Propname.pfNameLen()];
+        nome.Port.Cells want = nome.Port.newCells();
+        int i = 0;
+        if (nlen < n) {
+            return 0;
+        }
+        if ((exact == 1) && (nlen != n)) {
+            return 0;
+        }
+        nome.Port.cellsPush(want, c0);
+        nome.Port.cellsPush(want, c1);
+        nome.Port.cellsPush(want, c2);
+        nome.Port.cellsPush(want, c3);
+        nome.Port.cellsPush(want, c4);
+        nome.Port.cellsPush(want, c5);
+        while (i < n) {
+            if (Props.PROP_NAME_BYTES[off + i] != nome.Port.cellsAt(want, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int gnFlAllows(int prop) {
+        // css-pseudo-4 2.5: the properties that apply to `::first-letter`.
+        // `font`, `color`, `opacity`, `background`, `margin`, `padding`,
+        // `border`, `box-shadow`, `float`, `vertical-align`, `line-height`,
+        // `text-decoration`, `text-transform`, `text-shadow`,
+        // `letter-spacing`, `word-spacing`.
+        if (gnNameStarts(prop, 4, 102, 111, 110, 116, 0, 0, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 5, 99, 111, 108, 111, 114, 0, 1) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 111, 112, 97, 99, 105, 116, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 98, 97, 99, 107, 103, 114, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 109, 97, 114, 103, 105, 110, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 112, 97, 100, 100, 105, 110, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 98, 111, 114, 100, 101, 114, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 98, 111, 120, 45, 115, 104, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 5, 102, 108, 111, 97, 116, 0, 1) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 118, 101, 114, 116, 105, 99, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 108, 105, 110, 101, 45, 104, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 116, 101, 120, 116, 45, 100, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 116, 101, 120, 116, 45, 116, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 116, 101, 120, 116, 45, 115, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 108, 101, 116, 116, 101, 114, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 119, 111, 114, 100, 45, 115, 0) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int gnFlSpace(int c) {
+        if ((c == 32) || ((c == 9) || ((c == 10) || ((c == 12) || (c == 13))))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int gnFlBlank(nome.Port.Cells nodes, nome.Port.Cells text, int n) {
+        // Is text node `n` only white space (or empty)?
+        int s = Dom.nodeAt(nodes, n, Dom.nfStart());
+        int e = s + Dom.nodeAt(nodes, n, Dom.nfSpan());
+        int i = s;
+        while (i < e) {
+            if (gnFlSpace(nome.Port.cellsAt(text, i)) == 0) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int gnFlFind(nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int el, int depth) {
+        // The text node holding `el`'s first letter: the first non-blank
+        // text in tree order, entering inline and block children alike
+        // (the first formatted line may be a descendant block's, 2.2.2),
+        // passing over a `display:none`, floated or absolutely positioned
+        // one. -1 for none found, -2 where in-flow content that is not text
+        // comes first -- a replaced element, an inline-block, a `br`, a
+        // flex, grid or table box -- and so no first letter.
+        if (depth > 64) {
+            return -2;
+        }
+        int c = Dom.nodeAt(nodes, el, Dom.nfFirst());
+        while (c >= 0) {
+            int kind = Dom.nodeAt(nodes, c, Dom.nfKind());
+            if (kind == Dom.nkText()) {
+                if (gnFlBlank(nodes, text, c) == 0) {
+                    return c;
+                }
+            }
+            if (kind == Dom.nkElement()) {
+                if (Usedtext.utWord(t, rows, c, Usedtext.usDisplay(), Kwtable.kwtLayoutWord()) != 2) {
+                    if ((Usedtext.utOutOfFlow(t, rows, nodes, c) == 0) && (Usedtext.utFloats(t, rows, nodes, c) == 0)) {
+                        if (Dom.nodeAt(nodes, c, Dom.nfTag()) == Tags.tagBr()) {
+                            return -2;
+                        }
+                        if (Tags.unusualOf(text, Dom.nodeAt(nodes, c, Dom.nfStart()), Dom.nodeAt(nodes, c, Dom.nfSpan())) >= Tags.unReplaced()) {
+                            return -2;
+                        }
+                        if (Usedtext.utWord(t, rows, c, Usedtext.usDisplay(), Kwtable.kwtFootnoteAtomic()) >= 0) {
+                            return -2;
+                        }
+                        if (Usedtext.utWord(t, rows, c, Usedtext.usDisplay(), Kwtable.kwtFlexOrGrid()) >= 0) {
+                            return -2;
+                        }
+                        if (Usedtext.utHasByte(t, rows, c, Usedtext.usDisplay(), 116) == 1) {
+                            return -2;
+                        }
+                        int r = gnFlFind(nodes, text, t, rows, c, depth + 1);
+                        if (r != -1) {
+                            return r;
+                        }
+                    }
+                }
+            }
+            c = Dom.nodeAt(nodes, c, Dom.nfNext());
+        }
+        return -1;
+    }
+    public static int gnFirstLetters(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pfl, nome.Port.Cells pgen) {
+        // Every `::first-letter` in the document (see above). Answers how
+        // many it made.
+        if (Computed.svCount(pfl) == 0) {
+            return 0;
+        }
+        int count = Dom.nodeCount(nodes);
+        int made = 0;
+        int r = 0;
+        int last = -1;
+        while (r < Computed.svCount(pfl)) {
+            int el = Computed.svAt(pfl, r, Computed.vfEl());
+            if ((el != last) && ((el >= 0) && (el < count))) {
+                last = el;
+                // A BLOCK CONTAINER'S, not an inline's: `display`
+                // blank or `inline` or an atomic inline has none.
+                if ((Usedtext.utBlank(t, rows, el, Usedtext.usDisplay()) == 0) && ((Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) != 3) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteAtomic()) < 0))) {
+                    if (Boxtree.pgWrapper(pgen, el, 0) < 0) {
+                        int tn = gnFlFind(nodes, text, t, rows, el, 0);
+                        if (tn >= 0) {
+                            int s = Dom.nodeAt(nodes, tn, Dom.nfStart());
+                            int n = Dom.nodeAt(nodes, tn, Dom.nfSpan());
+                            int up = Dom.nodeAt(nodes, tn, Dom.nfParent());
+                            int lead = 0;
+                            while ((lead < n) && (gnFlSpace(nome.Port.cellsAt(text, s + lead)) == 1)) {
+                                lead += 1;
+                            }
+                            int ext = Firstletter.flExtent(text, s + lead, s + n);
+                            if (ext > 0) {
+                                int nameAt = nome.Port.cellsLen(text);
+                                int w = Dom.newElement(nodes, nameAt, 4, Tags.tagSpan(), 0);
+                                nome.Port.cellsPush(text, 115);
+                                nome.Port.cellsPush(text, 112);
+                                nome.Port.cellsPush(text, 97);
+                                nome.Port.cellsPush(text, 110);
+                                nome.Port.cellsPush(text, gnWrapMarker(8));
+                                if (lead > 0) {
+                                    int ws = Dom.newNode(nodes, Dom.nkText(), s, lead);
+                                    Dom.insertBefore(nodes, up, ws, tn);
+                                }
+                                Dom.insertBefore(nodes, up, w, tn);
+                                int letter = Dom.newNode(nodes, Dom.nkText(), s + lead, ext);
+                                Dom.appendChild(nodes, w, letter);
+                                Dom.nodePut(nodes, tn, Dom.nfStart(), (s + lead) + ext);
+                                Dom.nodePut(nodes, tn, Dom.nfSpan(), (n - lead) - ext);
+                                if (Dom.nodeAt(nodes, tn, Dom.nfSpan()) == 0) {
+                                    Dom.detach(nodes, tn);
+                                }
+                                int q = 0;
+                                while (q < Computed.svCount(pfl)) {
+                                    if (Computed.svAt(pfl, q, Computed.vfEl()) == el) {
+                                        if (gnFlAllows(Computed.svAt(pfl, q, Computed.vfProp())) == 1) {
+                                            int f = 0;
+                                            while (f < Computed.svStride()) {
+                                                if (f == Computed.vfEl()) {
+                                                    nome.Port.cellsPush(style, w);
+                                                } else {
+                                                    nome.Port.cellsPush(style, Computed.svAt(pfl, q, f));
+                                                }
+                                                f += 1;
+                                            }
+                                        }
+                                    }
+                                    q += 1;
+                                }
+                                made += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            r += 1;
+        }
+        if (made > 0) {
+            Computed.svIndex(style, index);
+        }
+        return made;
+    }
     public static int gnGenerate(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cpp, nome.Port.Cells cor, nome.Port.Cells cwm, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx) {
         nome.Port.Cells pb = nome.Port.newCells();
         nome.Port.Cells pa = nome.Port.newCells();
@@ -2405,6 +2633,10 @@ public final class Generated {
         nome.Port.Cells wraps = nome.Port.newCells();
         int anyNotes = gnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx, wraps);
         gnWrap(style, index, nodes, text, pb, pa, pgen, wraps);
+        // AND EACH ::first-letter (D1260), once the wrappers are made.
+        nome.Port.Cells pfl = nome.Port.newCells();
+        Cascadeloop.cwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pfl, Selectors.psFirstLetter());
+        gnFirstLetters(style, index, nodes, text, t, rows, pfl, pgen);
         if (anyNotes == 0) {
             return Cascadeloop.cwElCount(cel);
         }

@@ -38,7 +38,8 @@
             [nome.dom :refer [node-at node-put new-node new-element
                               node-count nf-kind nf-start nf-tag nf-parent nf-first nf-last nf-prev nf-next nf-attrs
                               nk-text nk-document attr-at af-name af-name-span af-value
-                              af-value-span af-next utf8-size utf8-cp]]
+                              af-value-span af-next utf8-size utf8-cp
+                              insert-before append-child detach nf-span nk-element]]
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-string
                                     ct-ident ct-function ct-rparen ct-number
                                     ct-comma ct-url ct-whitespace ct-comment name-cp
@@ -47,7 +48,7 @@
             [nome.counterwords :refer [ck-decode]]
             [nome.counterdata :refer [cr-count cr-scope cr-sheet-scope cr-lookup cr-attach cr-detach]]
             [nome.counterformat :refer [cf-text cf-marker]]
-            [nome.computed :refer [cv-specified vf-wide sv-find sv-at sv-index sv-count sv-stride vf-el vf-sheet vf-decl]]
+            [nome.computed :refer [cv-specified vf-wide sv-find sv-at sv-index sv-count sv-stride vf-el vf-prop vf-sheet vf-decl]]
             [nome.substitute :refer [su-value su-text su-decl-text su-trimmed
                                      su-blank su-append su-pseudo-value]]
             [nome.cascadeloop :refer [cw-el-count cw-el-at cw-pos-of
@@ -63,16 +64,19 @@
                                xr-fn-counters xr-arg-at xr-style-at xr-sep-at
                                xr-resolve]]
             [nome.boxtree :refer [pg-stride pg-size pg-before pg-after
-                                  pg-self pg-empty pg-text pg-marker pg-footnote-call pg-footnote-marker pg-wrappers bx-count bx-at bf-el]]
+                                  pg-self pg-empty pg-text pg-marker pg-footnote-call pg-footnote-marker pg-wrappers bx-count bx-at bf-el
+                                  pg-wrapper]]
             [nome.display :refer [dp-parse dp-marker ot-none ot-inline
                                   it-flow it-flow-root]]
             [nome.marker :refer [mk-content mk-image mk-string mk-space-cp]]
-            [nome.selectors :refer [ps-before ps-after ps-marker ps-footnote-call ps-footnote-marker]]
-            [nome.propname :refer [inherits row-list-style-image]]
+            [nome.selectors :refer [ps-before ps-after ps-marker ps-footnote-call ps-footnote-marker ps-first-letter]]
+            [nome.firstletter :refer [fl-extent]]
+            [nome.propname :refer [inherits row-list-style-image pf-name pf-name-len]]
             [nome.props :refer [prop-content prop-display prop-width prop-height
                                 prop-list-style-type prop-counter-reset
                                 prop-counter-increment prop-counter-set
-                                prop-quotes prop-float prop-position prop-footnote-policy prop-footnote-display]]
+                                prop-quotes prop-float prop-position prop-footnote-policy prop-footnote-display
+                                prop-at prop-byte]]
             [nome.counters :refer [ct-push-row ct-resolve ct-implicit
                                    ct-not-implicit ct-value ct-depth ct-nth
                                    ct-names-list-item ct-reset-kind
@@ -82,12 +86,13 @@
                                        cs-fixed cs-numeric cs-alphabetic]]
             [nome.quotes :refer [qt-mark-at qt-step]]
             [nome.usedtext :refer [ut-rtl ut-writing-mode ut-at
-                                   us-string-set us-position us-display ut-word ut-floats ut-out-of-flow ut-footnote]]
+                                   us-string-set us-position us-display ut-word ut-floats ut-out-of-flow ut-footnote
+                                   ut-blank ut-has-byte]]
             [nome.paintfill :refer [pf-cimg-stride pf-cimg-count pf-image-width]]
             [nome.layoutfill :refer [lo-running]]
             [nome.leader :refer [ld-chars ld-clean ld-node-tag ld-arg-at]]
-            [nome.kwtable :refer [kw-index kwt-out-of-flow kwt-float-side kwt-footnote-word kwt-layout-word kwt-footnote-atomic]]
-            [nome.tags :refer [tag-span]]
+            [nome.kwtable :refer [kw-index kwt-out-of-flow kwt-float-side kwt-footnote-word kwt-layout-word kwt-footnote-atomic kwt-flex-or-grid]]
+            [nome.tags :refer [tag-span tag-br unusual-of un-replaced]]
             [kin.lang :refer [defdata defn declarefn return let set while if do comment
                               quot rem + - * < > <= >= == != and or]]))
 
@@ -2230,6 +2235,170 @@
     (sv-index style index)
     (return made)))
 
+;; ------------------------------------------------------ ::first-letter
+;;
+;; css-pseudo-4 2.2 (D1260, P8.9 CD15): `::first-letter` is the first
+;; typographic letter unit of the first line of a block container, if no other
+;; in-flow content precedes it on that line (2.2.2), and it is styled as an
+;; inline box wrapped immediately around that text -- a `float` on it makes it
+;; a floated box, the drop cap. So it is generated here, beside `::before`,
+;; as a node: the text node that holds the letter is split, its letter moved
+;; into a detached `span` like `gn-new-wrapper`'s that takes the
+;; pseudo-element's declarations, the leading white space (which collapses at
+;; the line's start) kept before it. Only the properties 2.5 lets the
+;; pseudo-element have are copied: font, colour and opacity, background,
+;; margin, padding, border, `box-shadow`, `float`, `vertical-align`,
+;; `line-height`, and the text decoration, transform, shadow and spacing
+;; properties. NOT YET: a first letter inside the originating element's
+;; `::before` (the element is passed over), `initial-letter`, and the
+;; language tailoring 2.2.1 asks for.
+
+(defn ^I32 gn-name-starts [^I32 prop ^I32 n ^I32 c0 ^I32 c1 ^I32 c2 ^I32 c3
+                           ^I32 c4 ^I32 c5 ^I32 exact]
+  (comment "Does property `prop`'s name begin with the `n` (at most six)")
+  (comment "characters given -- or, `exact` 1, is it them?")
+  (let [^I32 off (prop-at 0 prop (pf-name))
+        ^I32 nlen (prop-at 0 prop (pf-name-len))
+        ^Cells want (new-cells)
+        ^:mut ^I32 i 0]
+    (if (< nlen n) (return 0))
+    (if (and (== exact 1) (!= nlen n)) (return 0))
+    (cells-push want c0) (cells-push want c1) (cells-push want c2)
+    (cells-push want c3) (cells-push want c4) (cells-push want c5)
+    (while (< i n)
+      (do (if (!= (prop-byte 0 (+ off i)) (cells-at want i)) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 gn-fl-allows [^I32 prop]
+  (comment "css-pseudo-4 2.5: the properties that apply to `::first-letter`.")
+  (comment "`font`, `color`, `opacity`, `background`, `margin`, `padding`,")
+  (comment "`border`, `box-shadow`, `float`, `vertical-align`, `line-height`,")
+  (comment "`text-decoration`, `text-transform`, `text-shadow`,")
+  (comment "`letter-spacing`, `word-spacing`.")
+  (if (== (gn-name-starts prop 4 102 111 110 116 0 0 0) 1) (return 1))
+  (if (== (gn-name-starts prop 5 99 111 108 111 114 0 1) 1) (return 1))
+  (if (== (gn-name-starts prop 6 111 112 97 99 105 116 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 98 97 99 107 103 114 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 109 97 114 103 105 110 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 112 97 100 100 105 110 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 98 111 114 100 101 114 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 98 111 120 45 115 104 0) 1) (return 1))
+  (if (== (gn-name-starts prop 5 102 108 111 97 116 0 1) 1) (return 1))
+  (if (== (gn-name-starts prop 6 118 101 114 116 105 99 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 108 105 110 101 45 104 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 116 101 120 116 45 100 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 116 101 120 116 45 116 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 116 101 120 116 45 115 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 108 101 116 116 101 114 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 119 111 114 100 45 115 0) 1) (return 1))
+  (return 0))
+
+(defn ^I32 gn-fl-space [^I32 c]
+  (if (or (== c 32) (or (== c 9) (or (== c 10) (or (== c 12) (== c 13)))))
+    (return 1))
+  (return 0))
+
+(defn ^I32 gn-fl-blank [^Cells nodes ^Cells text ^I32 n]
+  (comment "Is text node `n` only white space (or empty)?")
+  (let [^I32 s (node-at nodes n (nf-start))
+        ^I32 e (+ s (node-at nodes n (nf-span)))
+        ^:mut ^I32 i s]
+    (while (< i e)
+      (do (if (== (gn-fl-space (cells-at text i)) 0) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 gn-fl-find [^Cells nodes ^Cells text ^Blob t ^Cells rows ^I32 el
+                       ^I32 depth]
+  (comment "The text node holding `el`'s first letter: the first non-blank")
+  (comment "text in tree order, entering inline and block children alike")
+  (comment "(the first formatted line may be a descendant block's, 2.2.2),")
+  (comment "passing over a `display:none`, floated or absolutely positioned")
+  (comment "one. -1 for none found, -2 where in-flow content that is not text")
+  (comment "comes first -- a replaced element, an inline-block, a `br`, a")
+  (comment "flex, grid or table box -- and so no first letter.")
+  (if (> depth 64) (return -2))
+  (let [^:mut ^I32 c (node-at nodes el (nf-first))]
+    (while (>= c 0)
+      (do (let [^I32 kind (node-at nodes c (nf-kind))]
+            (if (== kind (nk-text))
+              (if (== (gn-fl-blank nodes text c) 0)
+                (return c)))
+            (if (== kind (nk-element))
+              (if (!= (ut-word t rows c (us-display) (kwt-layout-word)) 2)
+                (if (and (== (ut-out-of-flow t rows nodes c) 0) (== (ut-floats t rows nodes c) 0))
+                  (do (if (== (node-at nodes c (nf-tag)) (tag-br)) (return -2))
+                      (if (>= (unusual-of text (node-at nodes c (nf-start)) (node-at nodes c (nf-span))) (un-replaced))
+                        (return -2))
+                      (if (>= (ut-word t rows c (us-display) (kwt-footnote-atomic)) 0) (return -2))
+                      (if (>= (ut-word t rows c (us-display) (kwt-flex-or-grid)) 0) (return -2))
+                      (if (== (ut-has-byte t rows c (us-display) 116) 1) (return -2))
+                      (let [^I32 r (gn-fl-find nodes text t rows c (+ depth 1))]
+                        (if (!= r -1) (return r))))))))
+          (set c (node-at nodes c (nf-next)))))
+    (return -1)))
+
+(defn ^I32 gn-first-letters [^:mut ^Cells style ^:mut ^Cells index
+                             ^:mut ^Cells nodes ^:mut ^Cells text ^Blob t
+                             ^Cells rows ^Cells pfl ^Cells pgen]
+  (comment "Every `::first-letter` in the document (see above). Answers how")
+  (comment "many it made.")
+  (if (== (sv-count pfl) 0) (return 0))
+  (let [^I32 count (node-count nodes)
+        ^:mut ^I32 made 0
+        ^:mut ^I32 r 0
+        ^:mut ^I32 last -1]
+    (while (< r (sv-count pfl))
+      (do (let [^I32 el (sv-at pfl r (vf-el))]
+            (if (and (!= el last) (and (>= el 0) (< el count)))
+              (do (set last el)
+                  (comment "A BLOCK CONTAINER'S, not an inline's: `display`")
+                  (comment "blank or `inline` or an atomic inline has none.")
+                  (if (and (== (ut-blank t rows el (us-display)) 0)
+                           (and (!= (ut-word t rows el (us-display) (kwt-footnote-word)) 3)
+                                (< (ut-word t rows el (us-display) (kwt-footnote-atomic)) 0)))
+                    (if (< (pg-wrapper pgen el 0) 0)
+                      (let [^I32 tn (gn-fl-find nodes text t rows el 0)]
+                        (if (>= tn 0)
+                          (let [^I32 s (node-at nodes tn (nf-start))
+                                ^I32 n (node-at nodes tn (nf-span))
+                                ^I32 up (node-at nodes tn (nf-parent))
+                                ^:mut ^I32 lead 0]
+                            (while (and (< lead n) (== (gn-fl-space (cells-at text (+ s lead))) 1))
+                              (set lead (+ lead 1)))
+                            (let [^I32 ext (fl-extent text (+ s lead) (+ s n))]
+                              (if (> ext 0)
+                                (let [^I32 name-at (cells-len text)
+                                      ^I32 w (new-element nodes name-at 4 (tag-span) 0)]
+                                  (cells-push text 115) (cells-push text 112)
+                                  (cells-push text 97) (cells-push text 110)
+                                  (cells-push text (gn-wrap-marker 8))
+                                  (if (> lead 0)
+                                    (let [^I32 ws (new-node nodes (nk-text) s lead)]
+                                      (insert-before nodes up ws tn)))
+                                  (insert-before nodes up w tn)
+                                  (let [^I32 letter (new-node nodes (nk-text) (+ s lead) ext)]
+                                    (append-child nodes w letter))
+                                  (node-put nodes tn (nf-start) (+ (+ s lead) ext))
+                                  (node-put nodes tn (nf-span) (- (- n lead) ext))
+                                  (if (== (node-at nodes tn (nf-span)) 0)
+                                    (detach nodes tn))
+                                  (let [^:mut ^I32 q 0]
+                                    (while (< q (sv-count pfl))
+                                      (do (if (== (sv-at pfl q (vf-el)) el)
+                                            (if (== (gn-fl-allows (sv-at pfl q (vf-prop))) 1)
+                                              (let [^:mut ^I32 f 0]
+                                                (while (< f (sv-stride))
+                                                  (do (if (== f (vf-el)) (cells-push style w)
+                                                        (cells-push style (sv-at pfl q f)))
+                                                      (set f (+ f 1)))))))
+                                          (set q (+ q 1)))))
+                                  (set made (+ made 1)))))))))))))
+          (set r (+ r 1))))
+    (if (> made 0) (sv-index style index))
+    (return made)))
+
 (defn ^:pub ^I32 gn-generate [^:mut ^Cells style ^:mut ^Cells index
                               ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
                               ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells cel
@@ -2248,6 +2417,10 @@
           ^I32 any-notes (gn-base style index nodes cnames ctext cdt cdx cdb cel pb pa pm
                                   t rows attrs cimg text pgen pimg gcx wraps)]
       (gn-wrap style index nodes text pb pa pgen wraps)
+      (comment "AND EACH ::first-letter (D1260), once the wrappers are made.")
+      (let [^Cells pfl (new-cells)]
+        (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pfl (ps-first-letter))
+        (gn-first-letters style index nodes text t rows pfl pgen))
       (if (== any-notes 0)
         (return (cw-el-count cel))))
     (let [^Cells call (new-cells) ^Cells marker (new-cells)]

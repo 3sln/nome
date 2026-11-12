@@ -1,0 +1,24 @@
+Engine rows RED at HEAD (the D1255 tree with the new rows, `bb engine CD -v`):
+  CD24 3/4 (the 0% control holds); CD20 4/7 (the three controls hold); CD25 4/4;
+  CD12 4/5 (column-span:none holds); CD15 4/6 (the ignored-width row and the inline control hold).
+Mutants (each baked into a worktree copy of the final tree, `bb engine <CDnn> -v`, .mutation-lock held):
+CD24 RED engine: the top edge not set by a percentage (kin/layoutfill.kin) -- 2 of 4 pass
+CD24 RED engine: the bottom edge not set by a percentage (kin/layoutfill.kin) -- 3 of 4 pass
+CD24 RED engine: block-start read from the inline-start side (kin/layoutfill.kin) -- 2 of 4 pass
+CD20 RED engine: no min-height stretch, no clamp (HEAD) (kin/blocklayout.kin) -- 2 of 6 pass
+CD20 RED engine: the stretch ignores min-height (kin/blocklayout.kin) -- 3 of 6 pass
+CD20 RED engine: the grid's height not clamped (kin/blocklayout.kin) -- 5 of 6 pass
+CD20 RED engine: min-height taken even below the rows (kin/blocklayout.kin) -- 6 of 7 pass [first survived 6/6; the centred-rows row was added for it]
+CD25 RED engine: nothing settled (HEAD) (kin/projloop.kin, kin/tablelayout.kin) -- 0 of 4 pass
+CD25 RED engine: shrunk boxes not settled (kin/projloop.kin) -- 1 of 4 pass
+CD25 RED engine: cells not settled (kin/tablelayout.kin) -- 3 of 4 pass [a first version did not compile in Go and was redone]
+CD25 RED engine: floats not settled (kin/round.kin) -- 3 of 4 pass
+CD12 RED engine: the container left multicol beside its sets (kin/layoutfill.kin) -- 2 of 5 pass
+CD12 RED engine: the sets draw no rule (kin/emitloop.kin) -- 4 of 5 pass
+CD12 RED engine: a column of empty boxes accepted (kin/blocklayout.kin) -- 4 of 5 pass
+CD12 [superseded] a zero-line opening rule survived (its row is caught by the empty-column rule alone); the rule was removed
+CD15 RED engine: no first letters, no zero metrics (HEAD) (kin/generated.kin, kin/textpass.kin) -- 2 of 6 pass
+CD15 RED engine: every property allowed (kin/generated.kin) -- 5 of 6 pass
+CD15 RED engine: no descent into child elements (kin/generated.kin) -- 5 of 6 pass
+CD15 RED engine: the float placeholder keeps its strut (kin/textpass.kin) -- 5 of 6 pass
+After the mutation runs (all in a separate worktree, never this tree): no mutant text in kin/ or gen/, gen/ re-emitted with no unexpected change, unit and engine re-run on each commit's own tree.

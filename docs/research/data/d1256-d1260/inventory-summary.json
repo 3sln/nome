@@ -1,0 +1,33 @@
+{
+ "decisions": "D1256-D1260 (P8.9 CD24, CD20, CD25, CD12, CD15)",
+ "listing": "2a688e7 (D1204, 1090 inputs), inputs and roots as kin/scripts/overflow-inventory",
+ "method": "every input rendered by all four hosts (--stage=render --base=https://example.org/d/) with drivers built from the D1260 tree, compared with d1250-d1255's recorded after-hashes (the D1255 tree, HEAD before these five); each changed input re-rendered with a Go driver built at each of the five stages to attribute it, and its words (pdftotext -bbox), rasters (72 dpi) and content streams compared with D1255's.",
+ "inputs": 1090,
+ "identical": 1087,
+ "changed": 3,
+ "errors": [],
+ "all_four_agree": true,
+ "per_decision": {
+  "D1256": 0,
+  "D1257": 0,
+  "D1258": 1,
+  "D1259": 0,
+  "D1260": 2
+ },
+ "attribution": {
+  "test/flex/css-flexbox-1.html": [
+   "D1258"
+  ],
+  "test/acceptance/invoice-static-controls.html": [
+   "D1260"
+  ],
+  "test/acceptance/transforminput/objects.html": [
+   "D1260"
+  ]
+ },
+ "notes": {
+  "test/flex/css-flexbox-1.html": "the overview example's BUY NOW buttons (width:90% in a table cell) are centred in their buttons; their text had overflowed them",
+  "test/acceptance/invoice-static-controls.html": "an invisible space glyph 3pt higher; no word or raster moves",
+  "test/acceptance/transforminput/objects.html": "an invisible space glyph 19.3pt higher; no word or raster moves"
+ }
+}

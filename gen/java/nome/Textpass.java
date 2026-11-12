@@ -101,6 +101,23 @@ public final class Textpass {
         // line or whose `overflow` is not `visible`. NOT A FLOAT, whose
         // height is no line's business (P3.13). Every host's
         // `inlineBlockMetrics`. Answers 1 when it wrote the row.
+        // AN OUT-OF-FLOW PLACEHOLDER IS NO PART OF ITS LINE'S HEIGHT
+        // (D1260, CSS 2.1 9.5 and 10.8): a float or an absolutely
+        // positioned box among a paragraph's inline content kept its own
+        // font's strut in the row its placeholder's line read, so a
+        // `font-size:3em` drop cap pushed the first line of text a line
+        // down. Its own lines are broken by now (they come first in the
+        // walk) and the rows are rebuilt every pass, so the row is nought
+        // from here to the end of this pass.
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
+            if ((Para.paFloatBox(facts, model, b) == 1) || (Para.paAbsBox(facts, model, b) == 1)) {
+                int zat = b * Linebox.lbStride();
+                nome.Port.cellsSet(lmetrics, zat, 0);
+                nome.Port.cellsSet(lmetrics, zat + 1, 0);
+                nome.Port.cellsSet(lmetrics, zat + 2, 0);
+                return 0;
+            }
+        }
         if (Round.rdIsInlineBlock(boxes, model, b) != 1) {
             return 0;
         }
