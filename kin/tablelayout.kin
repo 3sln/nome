@@ -5,6 +5,7 @@
            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
            [nome.boxtree :refer [bx-at bx-kid bx-count bf-inner bf-count bf-el]]
            [nome.display :refer [it-table it-table-cell it-table-row
+                                 it-table-row-group it-table-header-group it-table-footer-group
                                  it-table-column it-table-column-group it-table-caption]]
            [nome.tablegrid :refer [tg-build tg-group]]
            [nome.tableedges :refer [te-build-objects te-grid-index te-object-list]]
@@ -282,6 +283,35 @@
                   (tl-place-cell result b sx model))))
             (set object (+ object 1))))))
   (return 0))
+(defn ^I32 tl-settle-cells [^:mut ^Cells model ^Cells boxes ^Cells kids
+                            ^:mut ^Cells widths ^I32 box ^I32 dir]
+  (comment "A PERCENTAGE IN A CELL IS OF THE CELL'S WIDTH ONCE THE TABLE IS")
+  (comment "SOLVED (D1258, CD25; css-sizing-3 5.2.1c, CSS 2.1 10.2): a table's")
+  (comment "parts leave their subtree unsettled (`bl-content-final`), so a")
+  (comment "`width:100%` picture in an auto cell kept its natural width. Every")
+  (comment "cell under table part `box`, rows and groups walked through,")
+  (comment "settles its children against its content width in `widths`.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)
+                ^I32 inner (bx-at boxes kid (bf-inner))]
+            (if (== inner (it-table-cell))
+              (let [^I32 cn (bx-at boxes kid (bf-count))
+                    ^I32 cw (cells-at widths kid)
+                    ^:mut ^I32 c 0]
+                (while (< c cn)
+                  (do (let [^I32 ck (bx-kid boxes kids kid c)]
+                        (bl-content-inline model boxes kids ck cw dir widths))
+                      (set c (+ c 1)))))
+              (if (or (== inner (it-table-row))
+                      (or (== inner (it-table-row-group))
+                          (or (== inner (it-table-header-group))
+                              (== inner (it-table-footer-group)))))
+                (tl-settle-cells model boxes kids widths kid dir))))
+          (set k (+ k 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 tl-widths [^Cells boxes ^Cells kids ^Cells facts ^Cells intr
                              ^I32 rootbox ^I32 avail ^I32 dir ^:mut ^Cells model]
   (let [^I32 n (bx-count boxes) ^Cells widths (new-cells) ^Cells availables (new-cells)
@@ -305,6 +335,7 @@
               (let [^:mut ^I32 changed-root b]
                 (if (>= wrap 0) (set changed-root wrap))
                 (let [^I32 incoming (cells-at availables changed-root)]
-                  (bl-content-inline-cache model boxes kids changed-root incoming dir widths availables)))))
+                  (bl-content-inline-cache model boxes kids changed-root incoming dir widths availables)))
+              (tl-settle-cells model boxes kids widths b dir)))
           (set b (+ b 1))))
     (return changed)))

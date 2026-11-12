@@ -1968,6 +1968,48 @@ pub(crate) fn rd_refresh_under(mut model: &mut crate::port::Cells, boxes: &mut c
     }
     return 0;
 }
+pub fn rd_settle_shrunk(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut before: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
+    crate::port::cells_drop(widths, 0);
+    crate::port::cells_drop(before, 0);
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    let mut moved: i32 = 0;
+    while b < n {
+        crate::port::cells_push(widths, 0);
+        crate::port::cells_push(before, bm_at(model, b, bm_inline_size()));
+        b += 1;
+    }
+    if root < 0 {
+        return 0;
+    }
+    bl_content_inline(model, boxes, kids, root, inline, dir, widths);
+    b = 0;
+    while b < n {
+        if bm_at(model, b, bm_shrunk()) == 1 {
+            let mut shrinks: i32 = 0;
+            if bx_at(boxes, b, bf_outer()) == ot_inline() {
+                if bx_at(boxes, b, bf_inner()) != it_flow() {
+                    shrinks = 1;
+                }
+            }
+            if bm_at(model, b, bm_float()) != 0 {
+                shrinks = 1;
+            }
+            if shrinks == 1 {
+                rd_refresh_under(model, boxes, kids, widths, b, dir);
+            }
+        }
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        if bm_at(model, b, bm_inline_size()) != crate::port::cells_at(before, b) {
+            moved += 1;
+        }
+        b += 1;
+    }
+    return moved;
+}
 pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells, mut fitems: &mut crate::port::Cells, mut flines: &mut crate::port::Cells, mut lineitems: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
     // Every `row` flex container's item widths, resolved and written
     // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,

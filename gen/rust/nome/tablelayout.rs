@@ -420,6 +420,34 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     }
     return 0;
 }
+pub(crate) fn tl_settle_cells(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, r#box: i32, dir: i32) -> i32 {
+    // A PERCENTAGE IN A CELL IS OF THE CELL'S WIDTH ONCE THE TABLE IS
+    // SOLVED (D1258, CD25; css-sizing-3 5.2.1c, CSS 2.1 10.2): a table's
+    // parts leave their subtree unsettled (`bl-content-final`), so a
+    // `width:100%` picture in an auto cell kept its natural width. Every
+    // cell under table part `box`, rows and groups walked through,
+    // settles its children against its content width in `widths`.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        let inner: i32 = bx_at(boxes, kid, bf_inner());
+        if inner == it_table_cell() {
+            let cn: i32 = bx_at(boxes, kid, bf_count());
+            let cw: i32 = crate::port::cells_at(widths, kid);
+            let mut c: i32 = 0;
+            while c < cn {
+                let ck: i32 = bx_kid(boxes, kids, kid, c);
+                bl_content_inline(model, boxes, kids, ck, cw, dir, widths);
+                c += 1;
+            }
+        } else if (inner == it_table_row()) || ((inner == it_table_row_group()) || ((inner == it_table_header_group()) || (inner == it_table_footer_group()))) {
+            tl_settle_cells(model, boxes, kids, widths, kid, dir);
+        }
+        k += 1;
+    }
+    return 0;
+}
 pub fn tl_widths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, rootbox: i32, avail: i32, dir: i32, mut model: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -455,6 +483,7 @@ pub fn tl_widths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
             }
             let incoming: i32 = crate::port::cells_at(availables, changed_root);
             bl_content_inline_cache(model, boxes, kids, changed_root, incoming, dir, widths, availables);
+            tl_settle_cells(model, boxes, kids, widths, b, dir);
         }
         b += 1;
     }

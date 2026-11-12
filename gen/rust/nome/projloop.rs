@@ -438,6 +438,16 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             moved += pj_abs_widths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
             pass += 1;
         }
+        // AND A PERCENTAGE UNDER A SHRUNK BOX IS OF ITS WIDTH NOW (D1258,
+        // CD25): settled once the widths are, and the text measured again
+        // -- one more pass of the loop's body -- only when one moved.
+        if rd_settle_shrunk(model, boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir) > 0 {
+            pj_clear_text(lines, heights, texts, runs, uni, atomics);
+            tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
+            in_fill(boxes, kids, facts, model, intr, broot);
+            rd_shrink_inline_blocks(model, boxes, kids, intr, &mut crate::port::Cells::new(), broot, inline, dir);
+            pj_abs_widths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
+        }
     }
     // AND EVERY PERCENTAGE HEIGHT against a definite containing
     // block's (D883), after the text pass's percentage paddings.

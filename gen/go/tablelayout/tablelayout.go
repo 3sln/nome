@@ -436,6 +436,35 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	return 0
 }
 
+func tlSettleCells(model *port.Cells, boxes *port.Cells, kids *port.Cells, widths *port.Cells, box int32, dir int32) int32 {
+	// A PERCENTAGE IN A CELL IS OF THE CELL'S WIDTH ONCE THE TABLE IS
+	// SOLVED (D1258, CD25; css-sizing-3 5.2.1c, CSS 2.1 10.2): a table's
+	// parts leave their subtree unsettled (`bl-content-final`), so a
+	// `width:100%` picture in an auto cell kept its natural width. Every
+	// cell under table part `box`, rows and groups walked through,
+	// settles its children against its content width in `widths`.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		var inner int32 = boxtree.BxAt(boxes, kid, boxtree.BfInner())
+		if inner == display.ItTableCell() {
+			var cn int32 = boxtree.BxAt(boxes, kid, boxtree.BfCount())
+			var cw int32 = port.CellsAt(widths, kid)
+			var c int32 = 0
+			for c < cn {
+				var ck int32 = boxtree.BxKid(boxes, kids, kid, c)
+				blocklayout.BlContentInline(model, boxes, kids, ck, cw, dir, widths)
+				c += 1
+			}
+		} else if (inner == display.ItTableRow()) || ((inner == display.ItTableRowGroup()) || ((inner == display.ItTableHeaderGroup()) || (inner == display.ItTableFooterGroup()))) {
+			tlSettleCells(model, boxes, kids, widths, kid, dir)
+		}
+		k += 1
+	}
+	return 0
+}
+
 func TlWidths(boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, rootbox int32, avail int32, dir int32, model *port.Cells) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var widths *port.Cells = port.NewCells()
@@ -471,6 +500,7 @@ func TlWidths(boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port
 			}
 			var incoming int32 = port.CellsAt(availables, changedRoot)
 			blocklayout.BlContentInlineCache(model, boxes, kids, changedRoot, incoming, dir, widths, availables)
+			tlSettleCells(model, boxes, kids, widths, b, dir)
 		}
 		b += 1
 	}

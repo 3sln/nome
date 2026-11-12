@@ -60,7 +60,7 @@
                                 rd-para-bands rd-bands-begin rd-bands-next
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-flex-widths
-                                rd-grid-widths rd-shrink-inline-blocks
+                                rd-grid-widths rd-shrink-inline-blocks rd-settle-shrunk
                                 rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-fp-count
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
@@ -513,7 +513,22 @@
                                                   (new-cells) broot inline
                                                   dir))
               (set moved (+ moved (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)))
-              (set pass (+ pass 1))))))
+              (set pass (+ pass 1))))
+        (comment "AND A PERCENTAGE UNDER A SHRUNK BOX IS OF ITS WIDTH NOW (D1258,")
+        (comment "CD25): settled once the widths are, and the text measured again")
+        (comment "-- one more pass of the loop's body -- only when one moved.")
+        (if (> (rd-settle-shrunk model boxes kids (new-cells) (new-cells) broot inline dir) 0)
+          (do (pj-clear-text lines heights texts runs uni atomics)
+              (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
+                                wmd imgs faces fdesc fspan facts model lines
+                                heights texts runs uni atomics intr tbands auto
+                                tlinks tc tdata tdirty tsnap tstat tff tfnm
+                                tftx tcover tranges tmemo tpd twc broot inline
+                                dir root 1)
+              (in-fill boxes kids facts model intr broot)
+              (rd-shrink-inline-blocks model boxes kids intr (new-cells) broot
+                                       inline dir)
+              (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)))))
     (comment "AND EVERY PERCENTAGE HEIGHT against a definite containing")
     (comment "block's (D883), after the text pass's percentage paddings.")
     (bm-resolve-blocks model facts boxes kids broot first-room)

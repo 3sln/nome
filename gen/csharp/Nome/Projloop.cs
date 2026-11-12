@@ -408,6 +408,16 @@ public static class Projloop {
                 moved += PjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
                 pass += 1;
             }
+            // AND A PERCENTAGE UNDER A SHRUNK BOX IS OF ITS WIDTH NOW (D1258,
+            // CD25): settled once the widths are, and the text measured again
+            // -- one more pass of the loop's body -- only when one moved.
+            if (Round.RdSettleShrunk(model, boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), broot, inline, dir) > 0) {
+                PjClearText(lines, heights, texts, runs, uni, atomics);
+                Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
+                Intrinsic.InFill(boxes, kids, facts, model, intr, broot);
+                Round.RdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.NewCells(), broot, inline, dir);
+                PjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
+            }
         }
         // AND EVERY PERCENTAGE HEIGHT against a definite containing
         // block's (D883), after the text pass's percentage paddings.

@@ -604,6 +604,17 @@ func main() {
         check("percentage picture: three in 1fr columns share the row",ink(`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">`+img+img+img+`</div>`),"[I0,0,8192,4096 I8704,0,8192,4096 I17408,0,8192,4096]")
         check("percentage picture: a flex item holding one takes its share, min-width 0 or auto",ink(`<div style="display:flex;gap:8px"><div style="flex:1;min-width:0"><img src=a.png style="width:100%"></div><div class=b style="flex:1;height:5px"></div></div>`,`<div style="display:flex;gap:8px"><div style="flex:1"><img src=a.png style="width:100%"></div><div class=b style="flex:1;height:5px"></div></div>`),"[13056,0,12544,320 I0,0,12544,6272] [13056,0,12544,320 I0,0,12544,6272]")
         check("percentage picture: a max-width one contributes nothing at its minimum either",ink(`<div style="display:grid;grid-template-columns:1fr 1fr"><img src=a.png style="max-width:100%;display:block"><div class=b style="height:5px"></div></div>`),"[12800,0,12800,320 I0,0,12800,6400]")
+        // CD25, css-sizing-3 5.2.1c and CSS 2.1 10.2/10.3.9: a percentage picture
+        // under a shrink-to-fit box contributes as `auto` (its natural 400px) to
+        // the box's size, and once the box's size is decided resolves against
+        // it. In a 100px block, an inline-block, a float and an auto table cell
+        // shrink to 100px, so `width:100%` and `max-width:100%` draw it 100px
+        // by 50px (6400x3200 LU); with room, an inline-block is 400px and a
+        // `width:50%` picture in it 200px by 100px.
+        check("CD25: a percentage picture in a shrunk inline-block is of its width",ink(`<div style="width:100px"><span style="display:inline-block"><img src=a.png style="width:100%"></span></div>`,`<div style="width:100px"><span style="display:inline-block"><img src=a.png style="max-width:100%"></span></div>`),"[I0,0,6400,3200] [I0,0,6400,3200]")
+        check("CD25: and in a float",ink(`<div style="width:100px"><div style="float:left"><img src=a.png style="width:100%"></div></div>`),"[I0,0,6400,3200]")
+        check("CD25: and in an auto table cell",ink(`<table style="width:100px;border-spacing:0"><tr><td style="padding:0"><img src=a.png style="width:100%"></td></tr></table>`),"[I0,0,6400,3200]")
+        check("CD25: a half-width picture in an inline-block with room is half its natural width",ink(`<span style="display:inline-block"><img src=a.png style="width:50%"></span>`),"[I0,0,12800,6400]")
         check("grid item percentage: of its area, not of the grid",ink(`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="width:50%;height:5px"></div><div class=b style="height:5px"></div></div>`),"[0,0,3200,320 6400,0,6400,320]")
         long:=`<div class=b style="flex:1;height:5px;%s">Loooooooooooooooooooooooooooooooooong</div><div class=b style="flex:1;height:5px"></div>`
         check("flex min-width: an authored nought is no automatic minimum",ink(`<div style="display:flex;width:100px">`+fmt.Sprintf(long,"min-width:0")+`</div>`,`<div style="display:flex;width:100px">`+fmt.Sprintf(long,"")+`</div>`),"[0,0,3200,320 3200,0,3200,320] [0,0,19058,320 19058,0,0,320]")

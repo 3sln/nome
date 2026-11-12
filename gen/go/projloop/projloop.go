@@ -463,6 +463,16 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			moved += pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
 			pass += 1
 		}
+		// AND A PERCENTAGE UNDER A SHRUNK BOX IS OF ITS WIDTH NOW (D1258,
+		// CD25): settled once the widths are, and the text measured again
+		// -- one more pass of the loop's body -- only when one moved.
+		if round.RdSettleShrunk(model, boxes, kids, port.NewCells(), port.NewCells(), broot, inline, dir) > 0 {
+			pjClearText(lines, heights, texts, runs, uni, atomics)
+			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
+			intrinsic.InFill(boxes, kids, facts, model, intr, broot)
+			round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, inline, dir)
+			pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
+		}
 	}
 	// AND EVERY PERCENTAGE HEIGHT against a definite containing
 	// block's (D883), after the text pass's percentage paddings.

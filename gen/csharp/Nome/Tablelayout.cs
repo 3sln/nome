@@ -411,6 +411,34 @@ public static class Tablelayout {
         }
         return 0;
     }
+    internal static int TlSettleCells(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells widths, int box, int dir) {
+        // A PERCENTAGE IN A CELL IS OF THE CELL'S WIDTH ONCE THE TABLE IS
+        // SOLVED (D1258, CD25; css-sizing-3 5.2.1c, CSS 2.1 10.2): a table's
+        // parts leave their subtree unsettled (`bl-content-final`), so a
+        // `width:100%` picture in an auto cell kept its natural width. Every
+        // cell under table part `box`, rows and groups walked through,
+        // settles its children against its content width in `widths`.
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            int inner = Boxtree.BxAt(boxes, kid, Boxtree.BfInner());
+            if (inner == Display.ItTableCell()) {
+                int cn = Boxtree.BxAt(boxes, kid, Boxtree.BfCount());
+                int cw = nome.Port.CellsAt(widths, kid);
+                int c = 0;
+                while (c < cn) {
+                    int ck = Boxtree.BxKid(boxes, kids, kid, c);
+                    Blocklayout.BlContentInline(model, boxes, kids, ck, cw, dir, widths);
+                    c += 1;
+                }
+            } else if ((inner == Display.ItTableRow()) || ((inner == Display.ItTableRowGroup()) || ((inner == Display.ItTableHeaderGroup()) || (inner == Display.ItTableFooterGroup())))) {
+                TlSettleCells(model, boxes, kids, widths, kid, dir);
+            }
+            k += 1;
+        }
+        return 0;
+    }
     public static int TlWidths(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, int rootbox, int avail, int dir, nome.Port.Cells model) {
         int n = Boxtree.BxCount(boxes);
         nome.Port.Cells widths = nome.Port.NewCells();
@@ -446,6 +474,7 @@ public static class Tablelayout {
                 }
                 int incoming = nome.Port.CellsAt(availables, changedRoot);
                 Blocklayout.BlContentInlineCache(model, boxes, kids, changedRoot, incoming, dir, widths, availables);
+                TlSettleCells(model, boxes, kids, widths, b, dir);
             }
             b += 1;
         }

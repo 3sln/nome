@@ -1942,6 +1942,48 @@ public final class Round {
         }
         return 0;
     }
+    public static int rdSettleShrunk(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells widths, nome.Port.Cells before, int root, int inline, int dir) {
+        nome.Port.cellsDrop(widths, 0);
+        nome.Port.cellsDrop(before, 0);
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        int moved = 0;
+        while (b < n) {
+            nome.Port.cellsPush(widths, 0);
+            nome.Port.cellsPush(before, Blocklayout.bmAt(model, b, Blocklayout.bmInlineSize()));
+            b += 1;
+        }
+        if (root < 0) {
+            return 0;
+        }
+        Blocklayout.blContentInline(model, boxes, kids, root, inline, dir, widths);
+        b = 0;
+        while (b < n) {
+            if (Blocklayout.bmAt(model, b, Blocklayout.bmShrunk()) == 1) {
+                int shrinks = 0;
+                if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
+                    if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlow()) {
+                        shrinks = 1;
+                    }
+                }
+                if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0) {
+                    shrinks = 1;
+                }
+                if (shrinks == 1) {
+                    rdRefreshUnder(model, boxes, kids, widths, b, dir);
+                }
+            }
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            if (Blocklayout.bmAt(model, b, Blocklayout.bmInlineSize()) != nome.Port.cellsAt(before, b)) {
+                moved += 1;
+            }
+            b += 1;
+        }
+        return moved;
+    }
     public static int rdFlexWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, nome.Port.Cells fitems, nome.Port.Cells flines, nome.Port.Cells lineitems, int root, int inline, int dir) {
         // Every `row` flex container's item widths, resolved and written
         // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,

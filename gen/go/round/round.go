@@ -2079,6 +2079,49 @@ func rdRefreshUnder(model *port.Cells, boxes *port.Cells, kids *port.Cells, widt
 	return 0
 }
 
+func RdSettleShrunk(model *port.Cells, boxes *port.Cells, kids *port.Cells, widths *port.Cells, before *port.Cells, root int32, inline int32, dir int32) int32 {
+	port.CellsDrop(widths, 0)
+	port.CellsDrop(before, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	var moved int32 = 0
+	for b < n {
+		port.CellsPush(widths, 0)
+		port.CellsPush(before, blocklayout.BmAt(model, b, blocklayout.BmInlineSize()))
+		b += 1
+	}
+	if root < 0 {
+		return 0
+	}
+	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
+	b = 0
+	for b < n {
+		if blocklayout.BmAt(model, b, blocklayout.BmShrunk()) == 1 {
+			var shrinks int32 = 0
+			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
+				if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow() {
+					shrinks = 1
+				}
+			}
+			if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
+				shrinks = 1
+			}
+			if shrinks == 1 {
+				rdRefreshUnder(model, boxes, kids, widths, b, dir)
+			}
+		}
+		b += 1
+	}
+	b = 0
+	for b < n {
+		if blocklayout.BmAt(model, b, blocklayout.BmInlineSize()) != port.CellsAt(before, b) {
+			moved += 1
+		}
+		b += 1
+	}
+	return moved
+}
+
 func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, fitems *port.Cells, flines *port.Cells, lineitems *port.Cells, root int32, inline int32, dir int32) int32 {
 	// Every `row` flex container's item widths, resolved and written
 	// into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
