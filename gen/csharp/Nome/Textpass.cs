@@ -107,6 +107,13 @@ public static class Textpass {
         if (Para.PaFloatBox(facts, model, b) == 1) {
             return 0;
         }
+        // NOR AN ABSOLUTELY POSITIONED ONE (D1252, CSS 2.1 9.6/10.8): out
+        // of flow, its placeholder takes no room on the line. Its 50px
+        // height made a line 50px tall, which the box-number walk hid in
+        // an anonymous block until `tp-needs-postorder`.
+        if (Para.PaAbsBox(facts, model, b) == 1) {
+            return 0;
+        }
         int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
         int mode = Wm.WmHorizontalTb();
         int dir = Wm.WmLtr();
@@ -2360,6 +2367,54 @@ public static class Textpass {
         }
         return 0;
     }
+    internal static int TpHoldsAtomic(nome.Port.Cells boxes, nome.Port.Cells kids, int top) {
+        // Whether box `top` is, or holds, an atomic inline (an inline box
+        // whose inner display is not `flow`: an inline-block, a picture, an
+        // inline float's placeholder), whose metrics or sizes a paragraph
+        // around it reads.
+        nome.Port.Cells stack = nome.Port.NewCells();
+        int n = Boxtree.BxCount(boxes);
+        nome.Port.CellsPush(stack, top);
+        while (nome.Port.CellsLen(stack) > 0) {
+            int at = nome.Port.CellsLen(stack) - 1;
+            int box = nome.Port.CellsAt(stack, at);
+            nome.Port.CellsDrop(stack, at);
+            if ((Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) == Display.OtInline()) && (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) != Display.ItFlow())) {
+                return 1;
+            }
+            int k = 0;
+            while (k < Boxtree.BxAt(boxes, box, Boxtree.BfCount())) {
+                int child = Boxtree.BxKid(boxes, kids, box, k);
+                if ((child >= 0) && (child < n)) {
+                    nome.Port.CellsPush(stack, child);
+                }
+                k += 1;
+            }
+        }
+        return 0;
+    }
+    internal static int TpNeedsPostorder(nome.Port.Cells boxes, nome.Port.Cells kids) {
+        // Whether a walk down the box numbers would break a paragraph
+        // before an atomic inline inside it has its metrics (D1252): some
+        // box -- an anonymous block, numbered after what it wraps -- has a
+        // child numbered BEFORE it that is or holds an atomic inline.
+        int n = Boxtree.BxCount(boxes);
+        int p = 0;
+        while (p < n) {
+            int k = 0;
+            while (k < Boxtree.BxAt(boxes, p, Boxtree.BfCount())) {
+                int c = Boxtree.BxKid(boxes, kids, p, k);
+                if ((c >= 0) && (c < p)) {
+                    if (TpHoldsAtomic(boxes, kids, c) == 1) {
+                        return 1;
+                    }
+                }
+                k += 1;
+            }
+            p += 1;
+        }
+        return 0;
+    }
     public static int TpTextPassInc(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells pd, nome.Port.Cells wc, int broot, int inline, int dir, int root, int reuse) {
         // SPEC 2.2.1's text stage over the whole box tree -- every host's
         // `TextPass`. Answers how many paragraphs it measured.
@@ -2500,8 +2555,23 @@ public static class Textpass {
         } else {
             b = n - 1;
         }
-        if ((hasMath == 1) || (Paintfill.PfHasVector(imgs) == 1)) {
-            TpBoxPostorder(boxes, kids, boxOrder);
+        // IN POST-ORDER, every box after the boxes inside it (D1252, P8.9
+        // CD16): an inline-block's metrics are taken once its own lines
+        // are, and the paragraph that holds it reads them. Box numbers
+        // are not that order -- an anonymous block is numbered AFTER the
+        // inline-level boxes it wraps -- so a walk down the numbers broke
+        // an anonymous block's lines before its inline-blocks had metrics,
+        // and CSS 2.1 10.8.1's margin box never reached the line: a tall
+        // or margined inline-block between two blocks sat on a strut-high
+        // line. D1151 took this order for math and vector images.
+        // ONLY WHERE THE NUMBERS ARE WRONG FOR IT (`tp-needs-postorder`):
+        // the walk's order is also the order glyphs are first used, which
+        // the embedded fonts' subsets follow, so every other document keeps
+        // its walk and its bytes.
+        if (b >= 0) {
+            if (((hasMath == 1) || (Paintfill.PfHasVector(imgs) == 1)) || (TpNeedsPostorder(boxes, kids) == 1)) {
+                TpBoxPostorder(boxes, kids, boxOrder);
+            }
         }
         cursor = b;
         while (cursor >= -1) {

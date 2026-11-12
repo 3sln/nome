@@ -2047,7 +2047,11 @@ An atomic inline (a picture, an inline `<svg>`, `<math>`, a form control or an
 inline-block) is placed from the placement of the paragraph whose line holds it
 (D927, D944). Projection places the atomics on a line inside an inline-block, in
 normal flow, a footnote or a positioned box, only after that inline-block's own
-paragraphs have their placements (D1223), so every one is drawn once. A flex or
+paragraphs have their placements (D1223), so every one is drawn once. Its margin
+box is its height on the line (CSS 2.1 §10.8.1) in an anonymous block too: the
+text pass walks the boxes in post-order wherever a box holds an atomic inline
+numbered before it (D1252), and an absolutely positioned box takes no room on
+its line. A flex or
 grid container's children are its items, placed by its own layout; the line the
 text pass measures for that container never places one again (D1223).
 

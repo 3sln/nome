@@ -760,6 +760,48 @@ func main() {
         check("deprecated system colour: a border in one, and the colour itself",ink(`.k{border-left:10px solid ThreeDFace}.w{color:windowtext;background:red}`,`<p class=k>a</p>`,`<p class=w style="border-left:10px solid buttonhighlight">a</p>`),"[68@640] [R0,0,25600,1135 68@640]")
     }
 
+    // D1252: P8.9 CD16. Red fills `Rx,y,w,h` and glyphs
+    // `id@x,baseline`, LU, the medium 400px, 16px serif: a line 1135, `a` 455.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        inkxy:=func(css string, bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}.r{background:red}.i{display:inline-block}`+css+`</style>`+body);d.Resolve(e)
+                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    switch displaylist.DlOp(t,a) {
+                    case displaylist.DlFill():
+                        if displaylist.DlFillColour(t,a)!=-65536 {continue}
+                        p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                        for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                        out=append(out,fmt.Sprint("R",x0,",",y0,",",x1-x0,",",y1-y0))
+                    case displaylist.DlGlyphs(), 29:
+                        for k:=int32(0);k<displaylist.DlGlyphCount(t,a);k++ { out=append(out,fmt.Sprint(displaylist.DlGlyphId(t,a,k),"@",displaylist.DlGlyphX(t,a,k),",",displaylist.DlGlyphY(t,a,k))) }
+                    }
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        // CD16, CSS 2.1 10.8.1: an inline-block's margin box is its height
+        // on the line, also in the anonymous block between two blocks
+        // (`<p>z</p><span>…</span><p>`), whose line was broken before the
+        // inline-block had metrics and stayed a strut, 1135, high. 20px
+        // above and 40px below a 1135 line: the second `p` starts at
+        // 1135 + 1280 + 1135 + 2560 = 6110, also inside an `em`; an 80px-high one, 1135 + 5120
+        // = 6255 (its baseline is its own line's, 913 down). The same box
+        // without a block sibling (the control) was always right.
+        check("CD16: an inline-block's vertical margins make its line in an anonymous block",inkxy(``,`<p>z</p><em><span class="i" style="margin:20px 0 40px">a</span></em><p class=r>b</p>`,`<p>z</p><span class="i" style="margin:20px 0 40px">a</span><p class=r>b</p>`,`<div><span class="i" style="margin:20px 0 40px">a</span></div><p class=r>b</p>`),"[R0,6110,25600,1135 93@0,913 69@0,7023 68@0,3328] [R0,6110,25600,1135 93@0,913 69@0,7023 68@0,3328] [R0,4975,25600,1135 68@0,2193 69@0,5888]")
+        check("CD16: so does its height",inkxy(``,`<p>z</p><span class="i" style="height:80px">a</span><p class=r>b</p>`),"[R0,6255,25600,1135 93@0,913 69@0,7168 68@0,2048]")
+        // And an absolutely positioned box takes no room on its line (CSS
+        // 2.1 9.6, 10.8): its 50px made the line 50px tall, which the
+        // box-number walk had hidden in an anonymous block; `b` is one
+        // 1135 line down.
+        check("CD16: an absolutely positioned box takes no room on its line",inkxy(``,`<div><a style="position:absolute;width:20px;height:50px">x</a>q</div><p class=r>b</p>`),"[R0,1135,25600,1135 84@0,913 69@0,2048 91@0,913]")
+    }
+
     // D1240 (CD8): an absolutely positioned box's auto size between two
     // insets is the rest of its containing block (CSS 2.1 10.3.7 rule 5,
     // 10.6.4 rule 5), and with one inset it shrinks to fit what is left

@@ -156,6 +156,13 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 	if para.PaFloatBox(facts, model, b) == 1 {
 		return 0
 	}
+	// NOR AN ABSOLUTELY POSITIONED ONE (D1252, CSS 2.1 9.6/10.8): out
+	// of flow, its placeholder takes no room on the line. Its 50px
+	// height made a line 50px tall, which the box-number walk hid in
+	// an anonymous block until `tp-needs-postorder`.
+	if para.PaAbsBox(facts, model, b) == 1 {
+		return 0
+	}
 	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 	var mode int32 = wm.WmHorizontalTb()
 	var dir int32 = wm.WmLtr()
@@ -2493,6 +2500,56 @@ func tpBoxPostorder(boxes *port.Cells, kids *port.Cells, order *port.Cells) int3
 	return 0
 }
 
+func tpHoldsAtomic(boxes *port.Cells, kids *port.Cells, top int32) int32 {
+	// Whether box `top` is, or holds, an atomic inline (an inline box
+	// whose inner display is not `flow`: an inline-block, a picture, an
+	// inline float's placeholder), whose metrics or sizes a paragraph
+	// around it reads.
+	var stack *port.Cells = port.NewCells()
+	var n int32 = boxtree.BxCount(boxes)
+	port.CellsPush(stack, top)
+	for port.CellsLen(stack) > 0 {
+		var at int32 = port.CellsLen(stack) - 1
+		var box int32 = port.CellsAt(stack, at)
+		port.CellsDrop(stack, at)
+		if (boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItFlow()) {
+			return 1
+		}
+		var k int32 = 0
+		for k < boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+			var child int32 = boxtree.BxKid(boxes, kids, box, k)
+			if (child >= 0) && (child < n) {
+				port.CellsPush(stack, child)
+			}
+			k += 1
+		}
+	}
+	return 0
+}
+
+func tpNeedsPostorder(boxes *port.Cells, kids *port.Cells) int32 {
+	// Whether a walk down the box numbers would break a paragraph
+	// before an atomic inline inside it has its metrics (D1252): some
+	// box -- an anonymous block, numbered after what it wraps -- has a
+	// child numbered BEFORE it that is or holds an atomic inline.
+	var n int32 = boxtree.BxCount(boxes)
+	var p int32 = 0
+	for p < n {
+		var k int32 = 0
+		for k < boxtree.BxAt(boxes, p, boxtree.BfCount()) {
+			var c int32 = boxtree.BxKid(boxes, kids, p, k)
+			if (c >= 0) && (c < p) {
+				if tpHoldsAtomic(boxes, kids, c) == 1 {
+					return 1
+				}
+			}
+			k += 1
+		}
+		p += 1
+	}
+	return 0
+}
+
 func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32) int32 {
 	// SPEC 2.2.1's text stage over the whole box tree -- every host's
 	// `TextPass`. Answers how many paragraphs it measured.
@@ -2633,8 +2690,23 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	} else {
 		b = n - 1
 	}
-	if (hasMath == 1) || (paintfill.PfHasVector(imgs) == 1) {
-		tpBoxPostorder(boxes, kids, boxOrder)
+	// IN POST-ORDER, every box after the boxes inside it (D1252, P8.9
+	// CD16): an inline-block's metrics are taken once its own lines
+	// are, and the paragraph that holds it reads them. Box numbers
+	// are not that order -- an anonymous block is numbered AFTER the
+	// inline-level boxes it wraps -- so a walk down the numbers broke
+	// an anonymous block's lines before its inline-blocks had metrics,
+	// and CSS 2.1 10.8.1's margin box never reached the line: a tall
+	// or margined inline-block between two blocks sat on a strut-high
+	// line. D1151 took this order for math and vector images.
+	// ONLY WHERE THE NUMBERS ARE WRONG FOR IT (`tp-needs-postorder`):
+	// the walk's order is also the order glyphs are first used, which
+	// the embedded fonts' subsets follow, so every other document keeps
+	// its walk and its bytes.
+	if b >= 0 {
+		if ((hasMath == 1) || (paintfill.PfHasVector(imgs) == 1)) || (tpNeedsPostorder(boxes, kids) == 1) {
+			tpBoxPostorder(boxes, kids, boxOrder)
+		}
 	}
 	cursor = b
 	for cursor >= -1 {

@@ -149,6 +149,13 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
     if pa_float_box(facts, model, b) == 1 {
         return 0;
     }
+    // NOR AN ABSOLUTELY POSITIONED ONE (D1252, CSS 2.1 9.6/10.8): out
+    // of flow, its placeholder takes no room on the line. Its 50px
+    // height made a line 50px tall, which the box-number walk hid in
+    // an anonymous block until `tp-needs-postorder`.
+    if pa_abs_box(facts, model, b) == 1 {
+        return 0;
+    }
     let el: i32 = bx_at(boxes, b, bf_el());
     let mut mode: i32 = wm_horizontal_tb();
     let mut dir: i32 = wm_ltr();
@@ -2402,6 +2409,54 @@ pub(crate) fn tp_box_postorder(boxes: &mut crate::port::Cells, kids: &mut crate:
     }
     return 0;
 }
+pub(crate) fn tp_holds_atomic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, top: i32) -> i32 {
+    // Whether box `top` is, or holds, an atomic inline (an inline box
+    // whose inner display is not `flow`: an inline-block, a picture, an
+    // inline float's placeholder), whose metrics or sizes a paragraph
+    // around it reads.
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = bx_count(boxes);
+    crate::port::cells_push(stack, top);
+    while crate::port::cells_len(stack) > 0 {
+        let at: i32 = crate::port::cells_len(stack) - 1;
+        let r#box: i32 = crate::port::cells_at(stack, at);
+        crate::port::cells_drop(stack, at);
+        if (bx_at(boxes, r#box, bf_outer()) == ot_inline()) && (bx_at(boxes, r#box, bf_inner()) != it_flow()) {
+            return 1;
+        }
+        let mut k: i32 = 0;
+        while k < bx_at(boxes, r#box, bf_count()) {
+            let child: i32 = bx_kid(boxes, kids, r#box, k);
+            if (child >= 0) && (child < n) {
+                crate::port::cells_push(stack, child);
+            }
+            k += 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn tp_needs_postorder(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells) -> i32 {
+    // Whether a walk down the box numbers would break a paragraph
+    // before an atomic inline inside it has its metrics (D1252): some
+    // box -- an anonymous block, numbered after what it wraps -- has a
+    // child numbered BEFORE it that is or holds an atomic inline.
+    let n: i32 = bx_count(boxes);
+    let mut p: i32 = 0;
+    while p < n {
+        let mut k: i32 = 0;
+        while k < bx_at(boxes, p, bf_count()) {
+            let c: i32 = bx_kid(boxes, kids, p, k);
+            if (c >= 0) && (c < p) {
+                if tp_holds_atomic(boxes, kids, c) == 1 {
+                    return 1;
+                }
+            }
+            k += 1;
+        }
+        p += 1;
+    }
+    return 0;
+}
 pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tsnap: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, broot: i32, inline: i32, dir: i32, root: i32, reuse: i32) -> i32 {
     // SPEC 2.2.1's text stage over the whole box tree -- every host's
     // `TextPass`. Answers how many paragraphs it measured.
@@ -2542,8 +2597,23 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     } else {
         b = n - 1;
     }
-    if (has_math == 1) || (pf_has_vector(imgs) == 1) {
-        tp_box_postorder(boxes, kids, box_order);
+    // IN POST-ORDER, every box after the boxes inside it (D1252, P8.9
+    // CD16): an inline-block's metrics are taken once its own lines
+    // are, and the paragraph that holds it reads them. Box numbers
+    // are not that order -- an anonymous block is numbered AFTER the
+    // inline-level boxes it wraps -- so a walk down the numbers broke
+    // an anonymous block's lines before its inline-blocks had metrics,
+    // and CSS 2.1 10.8.1's margin box never reached the line: a tall
+    // or margined inline-block between two blocks sat on a strut-high
+    // line. D1151 took this order for math and vector images.
+    // ONLY WHERE THE NUMBERS ARE WRONG FOR IT (`tp-needs-postorder`):
+    // the walk's order is also the order glyphs are first used, which
+    // the embedded fonts' subsets follow, so every other document keeps
+    // its walk and its bytes.
+    if b >= 0 {
+        if ((has_math == 1) || (pf_has_vector(imgs) == 1)) || (tp_needs_postorder(boxes, kids) == 1) {
+            tp_box_postorder(boxes, kids, box_order);
+        }
     }
     cursor = b;
     while cursor >= -1 {
