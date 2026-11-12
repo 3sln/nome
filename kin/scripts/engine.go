@@ -760,7 +760,7 @@ func main() {
         check("deprecated system colour: a border in one, and the colour itself",ink(`.k{border-left:10px solid ThreeDFace}.w{color:windowtext;background:red}`,`<p class=k>a</p>`,`<p class=w style="border-left:10px solid buttonhighlight">a</p>`),"[68@640] [R0,0,25600,1135 68@640]")
     }
 
-    // D1252-D1253: P8.9 CD16 and CD17. Red fills `Rx,y,w,h` and glyphs
+    // D1252-D1254: P8.9 CD16, CD17 and CD26. Red fills `Rx,y,w,h` and glyphs
     // `id@x,baseline`, LU, the medium 400px, 16px serif: a line 1135, `a` 455.
     {
         e:=nomeapi.New(nomeapi.NewConfig())
@@ -804,6 +804,15 @@ func main() {
         // are 0, so `margin:0 auto` centres it by `text-align` like
         // `margin:0` ((25600-455)/2, floored), and `margin:10px auto` is 640 down.
         check("CD17: an inline-block's auto margins are nought",inkxy(`.c{text-align:center}`,`<div class=c><span class="i r" style="margin:0 auto">a</span></div>`,`<div class=c><span class="i r" style="margin:10px auto">a</span></div>`,`<div class=c><span class="i r" style="margin:0">a</span></div>`),"[R12572,0,455,1135 68@12572,913] [R12572,640,455,1135 68@12572,1553] [R12572,0,455,1135 68@12572,913]")
+        // CD26, CSS Lists 3 3.5 and CSS 2.1 12.5.1: an outside marker is
+        // placed against the list item's first line box, which in
+        // `<li><p>` is the `p`'s -- one line, the bullet and its space hung
+        // left of the text at 2560 (40px), ending there -- and down a `div`
+        // to the first `p`. A
+        // nested list item keeps its own line (the control, unchanged).
+        mk:=func(s string) string { f:=strings.Fields(strings.Trim(s,"[]")); var ys []string; for _,g:=range f { ys=append(ys,g[strings.Index(g,",")+1:]) }; return strings.Join(ys," ") }
+        check("CD26: <li><p> puts its marker on the p's first line",inkxy(`ul{margin:0}`,`<ul><li><p>a</p></li></ul>`)+" / "+mk(inkxy(`ul{margin:0}`,`<ul><li><div><p>a</p><p>b</p></div></li></ul>`)),"[68@2560,913 135@1945,913 3@2304,913] / 913 2048 913 913")
+        check("CD26: a nested list item keeps the outer marker's line",mk(inkxy(`ul{margin:0}`,`<ul><li><ul><li>a</li></ul></li></ul>`)),"2048 2048 2048 913")
     }
 
     // D1240 (CD8): an absolutely positioned box's auto size between two

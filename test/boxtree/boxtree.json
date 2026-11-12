@@ -384,10 +384,10 @@
    }
   },
   {
-   "name": "an outside marker is not part of the content the anonymous pass groups",
+   "name": "an outside marker is not part of the content the anonymous pass groups, and opens a leading block's first line (D1254)",
    "html": "<ul><li><p>a</p>b</li></ul>",
    "css": "",
-   "want": "html[body[ul[li[marker['•']|p['a']|anon['b']]]]]",
+   "want": "html[body[ul[li[p[marker['•']|'a']|anon['b']]]]]",
    "markerText": {
     "li": "• "
    }
@@ -465,7 +465,7 @@
    "markerText": {
     "li": "1."
    },
-   "want": "html[body[ul[li[marker['1.']|p['a']|anon['b']]]]]"
+   "want": "html[body[ul[li[p[marker['1.']|'a']|anon['b']]]]]"
   },
   {
    "name": "a split inline list item's marker keeps its contents on the first fragment",

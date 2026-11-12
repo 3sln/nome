@@ -1361,6 +1361,49 @@
       (cells-drop scratch (+ mark m))
       (return m))))
 
+(defn ^I32 marker-target [^Cells boxes ^Cells kids ^I32 b]
+  (comment "The block whose run an outside marker opens when a list item's")
+  (comment "first child `b` is a block (D1254, CSS Lists 3 3.5 / CSS 2.1")
+  (comment "12.5.1: the marker sits against the principal box's FIRST LINE")
+  (comment "BOX, here a descendant's): down the first children while they are")
+  (comment "`flow` blocks, to the first that holds inline content. -1, and the")
+  (comment "marker keeps its own line, for an empty block, a table, flex,")
+  (comment "grid or other formatting root, and a nested list item (whose own")
+  (comment "marker is there).")
+  (let [^:mut ^I32 at b]
+    (while (>= at 0)
+      (do (if (!= (bx-at boxes at (bf-inner)) (it-flow))
+            (return -1))
+          (if (!= (bx-at boxes at (bf-marker)) 0)
+            (return -1))
+          (if (== (bx-at boxes at (bf-count)) 0)
+            (return -1))
+          (let [^I32 k (bx-kid boxes kids at 0)]
+            (if (== (bx-at boxes k (bf-el)) (bx-marker))
+              (return -1))
+            (if (!= (bx-at boxes k (bf-outer)) (ot-block))
+              (return at))
+            (set at k))))
+    (return -1)))
+
+(defn ^I32 marker-into [^:mut ^Cells boxes ^:mut ^Cells kids ^I32 b
+                        ^I32 marker]
+  (comment "`b`'s run again, the marker box first, appended where the")
+  (comment "arena ends (a run is contiguous, and the old one is left behind),")
+  (comment "and `b` marked as the paragraph `nome.markerlayout` hangs it in.")
+  (let [^I32 n (bx-at boxes b (bf-count))
+        ^I32 from (bx-at boxes b (bf-first))
+        ^I32 first (cells-len kids)
+        ^:mut ^I32 k 0]
+    (cells-push kids marker)
+    (while (< k n)
+      (do (cells-push kids (cells-at kids (+ from k)))
+          (set k (+ k 1))))
+    (bx-set boxes b (bf-first) first)
+    (bx-set boxes b (bf-count) (+ n 1))
+    (bx-set boxes b (bf-marker) 1)
+    (return 0)))
+
 (defn ^I32 attach-grouped [^:mut ^Cells boxes ^:mut ^Cells kids
                            ^:mut ^Cells scratch ^Cells text ^Cells nodes
                            ^I32 box ^I32 mark ^I32 n0
@@ -1409,14 +1452,28 @@
       ;; child of the list item it made a line of its own above that text.
       ;; When the first child is itself a block the marker stays where it
       ;; was.
-      (let [^:mut ^I32 lead -1]
+      ;; AND WHEN THE FIRST CHILD IS A BLOCK (D1254, P8.9 CD26) the first
+      ;; line box is inside it -- `<li><p>` -- so the marker opens THAT
+      ;; block's run (`marker-target`, `marker-into`) and hangs beside the
+      ;; `p`'s first line, where it made a line of its own above it.
+      (let [^:mut ^I32 lead -1
+            ^:mut ^I32 deep -1
+            ^:mut ^I32 hung -1]
         (if (== own 1)
           (if (> n 0)
             (if (!= (bx-at boxes (cells-at scratch mark) (bf-outer)) (ot-block))
               (do (set lead (cells-at kids first))
                   (cells-drop kids first)
-                  (set count (- count 1))))))
-        (set count (+ count (wrap-run boxes kids scratch mark n lead)))))
+                  (set count (- count 1)))
+              (if (== inner (it-flow))
+                (do (set deep (marker-target boxes kids (cells-at scratch mark)))
+                    (if (>= deep 0)
+                      (do (set hung (cells-at kids first))
+                          (cells-drop kids first)
+                          (set count (- count 1)))))))))
+        (set count (+ count (wrap-run boxes kids scratch mark n lead)))
+        (if (>= hung 0)
+          (marker-into boxes kids deep hung))))
     (bx-set boxes box (bf-first) first)
     ;; THE PARENT'S OWN COUNT, which is what `wrap-run` answers and is
     ;; NOT the number of cells it appended: an anonymous box's children

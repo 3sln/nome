@@ -1347,6 +1347,57 @@ func itemsFix(boxes *port.Cells, scratch *port.Cells, text *port.Cells, nodes *p
 	return m
 }
 
+func markerTarget(boxes *port.Cells, kids *port.Cells, b int32) int32 {
+	// The block whose run an outside marker opens when a list item's
+	// first child `b` is a block (D1254, CSS Lists 3 3.5 / CSS 2.1
+	// 12.5.1: the marker sits against the principal box's FIRST LINE
+	// BOX, here a descendant's): down the first children while they are
+	// `flow` blocks, to the first that holds inline content. -1, and the
+	// marker keeps its own line, for an empty block, a table, flex,
+	// grid or other formatting root, and a nested list item (whose own
+	// marker is there).
+	var at int32 = b
+	for at >= 0 {
+		if BxAt(boxes, at, BfInner()) != display.ItFlow() {
+			return -1
+		}
+		if BxAt(boxes, at, BfMarker()) != 0 {
+			return -1
+		}
+		if BxAt(boxes, at, BfCount()) == 0 {
+			return -1
+		}
+		var k int32 = BxKid(boxes, kids, at, 0)
+		if BxAt(boxes, k, BfEl()) == BxMarker() {
+			return -1
+		}
+		if BxAt(boxes, k, BfOuter()) != display.OtBlock() {
+			return at
+		}
+		at = k
+	}
+	return -1
+}
+
+func markerInto(boxes *port.Cells, kids *port.Cells, b int32, marker int32) int32 {
+	// `b`'s run again, the marker box first, appended where the
+	// arena ends (a run is contiguous, and the old one is left behind),
+	// and `b` marked as the paragraph `nome.markerlayout` hangs it in.
+	var n int32 = BxAt(boxes, b, BfCount())
+	var from int32 = BxAt(boxes, b, BfFirst())
+	var first int32 = port.CellsLen(kids)
+	var k int32 = 0
+	port.CellsPush(kids, marker)
+	for k < n {
+		port.CellsPush(kids, port.CellsAt(kids, from+k))
+		k += 1
+	}
+	bxSet(boxes, b, BfFirst(), first)
+	bxSet(boxes, b, BfCount(), n+1)
+	bxSet(boxes, b, BfMarker(), 1)
+	return 0
+}
+
 func attachGrouped(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, text *port.Cells, nodes *port.Cells, box int32, mark int32, n0 int32, own int32, first int32, inner int32) int32 {
 	// `n` children waiting in `scratch` from `mark`, grouped and attached
 	// to `box`. `own` is how many cells of the run the caller has already
@@ -1388,16 +1439,28 @@ func attachGrouped(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, tex
 		count += n
 	} else {
 		var lead int32 = -1
+		var deep int32 = -1
+		var hung int32 = -1
 		if own == 1 {
 			if n > 0 {
 				if BxAt(boxes, port.CellsAt(scratch, mark), BfOuter()) != display.OtBlock() {
 					lead = port.CellsAt(kids, first)
 					port.CellsDrop(kids, first)
 					count -= 1
+				} else if inner == display.ItFlow() {
+					deep = markerTarget(boxes, kids, port.CellsAt(scratch, mark))
+					if deep >= 0 {
+						hung = port.CellsAt(kids, first)
+						port.CellsDrop(kids, first)
+						count -= 1
+					}
 				}
 			}
 		}
 		count += wrapRun(boxes, kids, scratch, mark, n, lead)
+		if hung >= 0 {
+			markerInto(boxes, kids, deep, hung)
+		}
 	}
 	bxSet(boxes, box, BfFirst(), first)
 	bxSet(boxes, box, BfCount(), count)

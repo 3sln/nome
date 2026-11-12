@@ -1258,6 +1258,55 @@ public final class Boxtree {
         nome.Port.cellsDrop(scratch, mark + m);
         return m;
     }
+    public static int markerTarget(nome.Port.Cells boxes, nome.Port.Cells kids, int b) {
+        // The block whose run an outside marker opens when a list item's
+        // first child `b` is a block (D1254, CSS Lists 3 3.5 / CSS 2.1
+        // 12.5.1: the marker sits against the principal box's FIRST LINE
+        // BOX, here a descendant's): down the first children while they are
+        // `flow` blocks, to the first that holds inline content. -1, and the
+        // marker keeps its own line, for an empty block, a table, flex,
+        // grid or other formatting root, and a nested list item (whose own
+        // marker is there).
+        int at = b;
+        while (at >= 0) {
+            if (bxAt(boxes, at, bfInner()) != Display.itFlow()) {
+                return -1;
+            }
+            if (bxAt(boxes, at, bfMarker()) != 0) {
+                return -1;
+            }
+            if (bxAt(boxes, at, bfCount()) == 0) {
+                return -1;
+            }
+            int k = bxKid(boxes, kids, at, 0);
+            if (bxAt(boxes, k, bfEl()) == bxMarker()) {
+                return -1;
+            }
+            if (bxAt(boxes, k, bfOuter()) != Display.otBlock()) {
+                return at;
+            }
+            at = k;
+        }
+        return -1;
+    }
+    public static int markerInto(nome.Port.Cells boxes, nome.Port.Cells kids, int b, int marker) {
+        // `b`'s run again, the marker box first, appended where the
+        // arena ends (a run is contiguous, and the old one is left behind),
+        // and `b` marked as the paragraph `nome.markerlayout` hangs it in.
+        int n = bxAt(boxes, b, bfCount());
+        int from = bxAt(boxes, b, bfFirst());
+        int first = nome.Port.cellsLen(kids);
+        int k = 0;
+        nome.Port.cellsPush(kids, marker);
+        while (k < n) {
+            nome.Port.cellsPush(kids, nome.Port.cellsAt(kids, from + k));
+            k += 1;
+        }
+        bxSet(boxes, b, bfFirst(), first);
+        bxSet(boxes, b, bfCount(), n + 1);
+        bxSet(boxes, b, bfMarker(), 1);
+        return 0;
+    }
     public static int attachGrouped(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells text, nome.Port.Cells nodes, int box, int mark, int n0, int own, int first, int inner) {
         // `n` children waiting in `scratch` from `mark`, grouped and attached
         // to `box`. `own` is how many cells of the run the caller has already
@@ -1299,16 +1348,28 @@ public final class Boxtree {
             count += n;
         } else {
             int lead = -1;
+            int deep = -1;
+            int hung = -1;
             if (own == 1) {
                 if (n > 0) {
                     if (bxAt(boxes, nome.Port.cellsAt(scratch, mark), bfOuter()) != Display.otBlock()) {
                         lead = nome.Port.cellsAt(kids, first);
                         nome.Port.cellsDrop(kids, first);
                         count -= 1;
+                    } else if (inner == Display.itFlow()) {
+                        deep = markerTarget(boxes, kids, nome.Port.cellsAt(scratch, mark));
+                        if (deep >= 0) {
+                            hung = nome.Port.cellsAt(kids, first);
+                            nome.Port.cellsDrop(kids, first);
+                            count -= 1;
+                        }
                     }
                 }
             }
             count += wrapRun(boxes, kids, scratch, mark, n, lead);
+            if (hung >= 0) {
+                markerInto(boxes, kids, deep, hung);
+            }
         }
         bxSet(boxes, box, bfFirst(), first);
         bxSet(boxes, box, bfCount(), count);

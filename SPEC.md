@@ -3099,7 +3099,10 @@ answer, of a property that is not `display`. The box tree needs it per node
 because css-lists-3 §3.5 makes an `inside` marker part of the content the
 anonymous-block pass groups where an `outside` one is not — and the two differ in
 what the box IS as well as where it goes, since an outside marker is block-level
-and an inside one is an inline box at the start of the contents.
+and an inside one is an inline box at the start of the contents. An outside
+marker opens the run of the list item's first line box: the anonymous block
+holding its first inline run (D1243) or, when the item starts with a block, the
+first `flow` block down its first children that holds inline content (D1254).
 
 **So the arena has three provenances and one rule.** A value parsed from
 `display`; an answer from `nome.tags` and from what the element represents, which

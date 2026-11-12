@@ -261,7 +261,7 @@ boxes exist for list items and for nothing else — on any other element
 | `and nothing else does` | |
 | `the flag is what asks, not the element` | `display: list-item` on a `<div>` |
 | `an INLINE list item has one too` | the `list-item` flag combines with any outer type, so `inline list-item` is a marker on an inline box |
-| `an outside marker is not part of the content the anonymous pass groups` | `<li><p>a</p>b</li>` is `marker, p, anon['b']` and not `anon[marker], p, anon['b']` |
+| `an outside marker is not part of the content the anonymous pass groups, and opens a leading block's first line (D1254)` | `<li><p>a</p>b</li>` is `p[marker, 'a'], anon['b']`: not `anon[marker], p, anon['b']`, and since D1254 not `marker, p, anon['b']` either -- CSS Lists 3 §3.5 places it against the first line box, which is the `p`'s |
 | `an empty list item still has a marker` | |
 | `a summary is a list item` | which is where the disclosure triangle comes from — HTML's sheet says `details > summary:first-of-type { display: list-item }` |
 | `a split inline list item has ONE marker, on the first fragment` | one box in several fragments is still one box |

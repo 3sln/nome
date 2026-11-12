@@ -1260,6 +1260,55 @@ pub(crate) fn items_fix(mut boxes: &mut crate::port::Cells, mut scratch: &mut cr
     crate::port::cells_drop(scratch, mark + m);
     return m;
 }
+pub(crate) fn marker_target(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, b: i32) -> i32 {
+    // The block whose run an outside marker opens when a list item's
+    // first child `b` is a block (D1254, CSS Lists 3 3.5 / CSS 2.1
+    // 12.5.1: the marker sits against the principal box's FIRST LINE
+    // BOX, here a descendant's): down the first children while they are
+    // `flow` blocks, to the first that holds inline content. -1, and the
+    // marker keeps its own line, for an empty block, a table, flex,
+    // grid or other formatting root, and a nested list item (whose own
+    // marker is there).
+    let mut at: i32 = b;
+    while at >= 0 {
+        if bx_at(boxes, at, bf_inner()) != it_flow() {
+            return -1;
+        }
+        if bx_at(boxes, at, bf_marker()) != 0 {
+            return -1;
+        }
+        if bx_at(boxes, at, bf_count()) == 0 {
+            return -1;
+        }
+        let k: i32 = bx_kid(boxes, kids, at, 0);
+        if bx_at(boxes, k, bf_el()) == bx_marker() {
+            return -1;
+        }
+        if bx_at(boxes, k, bf_outer()) != ot_block() {
+            return at;
+        }
+        at = k;
+    }
+    return -1;
+}
+pub(crate) fn marker_into(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, b: i32, marker: i32) -> i32 {
+    // `b`'s run again, the marker box first, appended where the
+    // arena ends (a run is contiguous, and the old one is left behind),
+    // and `b` marked as the paragraph `nome.markerlayout` hangs it in.
+    let n: i32 = bx_at(boxes, b, bf_count());
+    let from: i32 = bx_at(boxes, b, bf_first());
+    let first: i32 = crate::port::cells_len(kids);
+    let mut k: i32 = 0;
+    crate::port::cells_push(kids, marker);
+    while k < n {
+        crate::port::cells_push(kids, crate::port::cells_at(kids, from + k));
+        k += 1;
+    }
+    bx_set(boxes, b, bf_first(), first);
+    bx_set(boxes, b, bf_count(), n + 1);
+    bx_set(boxes, b, bf_marker(), 1);
+    return 0;
+}
 pub(crate) fn attach_grouped(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, text: &mut crate::port::Cells, nodes: &mut crate::port::Cells, r#box: i32, mark: i32, n0: i32, own: i32, first: i32, inner: i32) -> i32 {
     // `n` children waiting in `scratch` from `mark`, grouped and attached
     // to `box`. `own` is how many cells of the run the caller has already
@@ -1301,16 +1350,28 @@ pub(crate) fn attach_grouped(mut boxes: &mut crate::port::Cells, mut kids: &mut 
         count += n;
     } else {
         let mut lead: i32 = -1;
+        let mut deep: i32 = -1;
+        let mut hung: i32 = -1;
         if own == 1 {
             if n > 0 {
                 if bx_at(boxes, crate::port::cells_at(scratch, mark), bf_outer()) != ot_block() {
                     lead = crate::port::cells_at(kids, first);
                     crate::port::cells_drop(kids, first);
                     count -= 1;
+                } else if inner == it_flow() {
+                    deep = marker_target(boxes, kids, crate::port::cells_at(scratch, mark));
+                    if deep >= 0 {
+                        hung = crate::port::cells_at(kids, first);
+                        crate::port::cells_drop(kids, first);
+                        count -= 1;
+                    }
                 }
             }
         }
         count += wrap_run(boxes, kids, scratch, mark, n, lead);
+        if hung >= 0 {
+            marker_into(boxes, kids, deep, hung);
+        }
     }
     bx_set(boxes, r#box, bf_first(), first);
     bx_set(boxes, r#box, bf_count(), count);
