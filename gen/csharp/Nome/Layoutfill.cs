@@ -178,6 +178,47 @@ public static class Layoutfill {
         Blocklayout.BmSetMulticol(model, row, width, count, gap, fill);
         return 1;
     }
+    internal static int LoSpanner(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, int k) {
+        // Is child box `k` of a multicol container a SPANNER (D1259,
+        // css-multicol-1 6.1): an in-flow block-level element whose
+        // `column-span` is `all`? A float or an absolutely positioned box is
+        // not in flow and does not span.
+        int el = Boxtree.BxAt(boxes, k, Boxtree.BfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, k, Boxtree.BfOuter()) != Display.OtBlock()) {
+            return 0;
+        }
+        if (Usedtext.UtWord(t, rows, el, Usedtext.UsColumnSpan(), Kwtable.KwtColumnSpan()) != 1) {
+            return 0;
+        }
+        if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtOutOfFlow()) >= 0) {
+            return 0;
+        }
+        if (Usedtext.UtBlank(t, rows, el, Usedtext.UsFloat()) == 0) {
+            if (LoWord(t, rows, el, Usedtext.UsFloat()) != 2) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    internal static int LoSpans(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, int b, nome.Port.Cells spans) {
+        // One cell per child of `b` into `spans`, 1 for a spanner; answers
+        // how many are.
+        nome.Port.CellsDrop(spans, 0);
+        int n = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+        int got = 0;
+        int k = 0;
+        while (k < n) {
+            int sk = Boxtree.BxKid(boxes, kids, b, k);
+            int s = LoSpanner(boxes, t, rows, sk);
+            nome.Port.CellsPush(spans, s);
+            got += s;
+            k += 1;
+        }
+        return got;
+    }
     public static int LoWrapMulticol(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, nome.Port.Cells probe) {
         // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
         // directly in one is moved into an anonymous block child, which the
@@ -195,6 +236,11 @@ public static class Layoutfill {
             if (el >= 0) {
                 if (LoMulticolCells(t, rows, sizes, lens, el, inner, outer, 0, root, probe) == 1) {
                     Boxtree.BtWrapInline(boxes, kids, b);
+                    // AND ITS SPANNERS SPLIT IT INTO COLUMN SETS (D1259).
+                    nome.Port.Cells spans = nome.Port.NewCells();
+                    if (LoSpans(boxes, kids, t, rows, b, spans) > 0) {
+                        Boxtree.BtColumnSets(boxes, kids, b, spans);
+                    }
                 }
             }
             b += 1;
@@ -992,6 +1038,39 @@ public static class Layoutfill {
                 }
             } else {
                 LoFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
+            }
+            b += 1;
+        }
+        // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
+        // its column sets are. Each anonymous child of one -- every child
+        // but a spanner is in a set -- takes its column cells and becomes
+        // a formatting context, as a multicol container is; the container
+        // keeps its own (css-multicol-1 6.1) and lays its sets and spanners
+        // out as blocks, each spanner the container's whole width.
+        b = 0;
+        while (b < n) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfEl()) >= 0) {
+                if (Multicol.MuIsMulticol(Blocklayout.BmAt(model, b, Blocklayout.BmMcWidth()), Blocklayout.BmAt(model, b, Blocklayout.BmMcCount())) == 1) {
+                    nome.Port.Cells spans = nome.Port.NewCells();
+                    if (LoSpans(boxes, kids, t, rows, b, spans) > 0) {
+                        int cw = Blocklayout.BmAt(model, b, Blocklayout.BmMcWidth());
+                        int cc = Blocklayout.BmAt(model, b, Blocklayout.BmMcCount());
+                        int cg = Blocklayout.BmAt(model, b, Blocklayout.BmMcGap());
+                        int cf = Blocklayout.BmAt(model, b, Blocklayout.BmMcFill());
+                        int k = 0;
+                        while (k < Boxtree.BxAt(boxes, b, Boxtree.BfCount())) {
+                            int setBox = Boxtree.BxKid(boxes, kids, b, k);
+                            if (Boxtree.BxAt(boxes, setBox, Boxtree.BfEl()) < 0) {
+                                Blocklayout.BmSetMulticol(model, setBox, cw, cc, cg, cf);
+                                Adjoin.AfSet(facts, setBox, Adjoin.AfBfc(), 1);
+                                int bdir = Adjoin.AfAt(facts, b, Adjoin.AfDir());
+                                Adjoin.AfSet(facts, setBox, Adjoin.AfDir(), bdir);
+                            }
+                            k += 1;
+                        }
+                        Blocklayout.BmSetMulticol(model, b, Multicol.MuAuto(), Multicol.MuAuto(), 0, cf);
+                    }
+                }
             }
             b += 1;
         }

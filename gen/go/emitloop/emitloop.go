@@ -208,6 +208,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 		g += 1
 	}
 	paintfill.PfBorders(boxes, nodes, t, rows, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), borders)
+	paintfill.PfSetRules(boxes, kids, borders)
 	paintfill.PfRadii(boxes, nodes, t, rows, sizes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, radii)
 	if shadowvalue.SvEnabled(rows) == 1 {
 		var hidden *port.Cells = port.NewCells()

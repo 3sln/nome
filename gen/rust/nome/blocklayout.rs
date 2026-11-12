@@ -4541,6 +4541,28 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
         let mut j: i32 = cfirst;
         let mut r: i32 = fm;
         crate::port::cells_drop(flts, fl0);
+        // A COLUMN THAT HOLDS ONLY EMPTY BOXES BEFORE THE CONTENT RUNS
+        // OUT (D1259) -- an empty block or white space, and the
+        // paragraph after it pushed whole to the next column, or a
+        // paragraph that took none of its lines -- breaks at the very
+        // start of a fragmentainer, which css-break-3 4.4 relaxes the
+        // orphans and widows rules before it takes. A balanced height
+        // at which the first column holds nothing but a three-line
+        // paragraph's top margin, the next column truncating it, is
+        // one no legal break fits, as `illegal` says.
+        let mut lk: i32 = cfirst;
+        let mut empty: i32 = 1;
+        while (empty == 1) && (lk < cend) {
+            if fr_at(frags, fl_at(links, lk, fl_frag()), ff_block_size()) > 0 {
+                empty = 0;
+            }
+            lk += 1;
+        }
+        if empty == 1 {
+            if cstop != fr_complete() {
+                illegal = 1;
+            }
+        }
         while j < cend {
             let jf: i32 = fl_at(links, j, fl_frag());
             let mut jx: i32 = fl_at(links, j, fl_inline_offset());

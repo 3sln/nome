@@ -21,7 +21,8 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
-                                  bf-first bf-count bt-wrap-inline]]
+                                  bf-first bf-count bt-wrap-inline
+                                  bt-column-sets bx-kid]]
             [nome.dom :refer [node-at nf-kind nf-parent nk-element nf-attrs
                               nf-start nf-span nf-next nf-shadow first-child
                               node-count attr-at af-next af-name af-name-span
@@ -33,14 +34,14 @@
             [nome.paintfill :refer [pf-image-width pf-image-height pf-natural]]
             [nome.lu :refer [lu-from-px]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
-            [nome.adjoin :refer [af-push af-set af-dir af-bfc aj-new-bfc]]
+            [nome.adjoin :refer [af-push af-set af-at af-dir af-bfc aj-new-bfc]]
             [nome.usedtext :refer [ut-word ut-from ut-to ut-blank ut-has-byte
                                    us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
                                    us-flex-direction us-justify-content
                                    us-flex-wrap us-align-content
                                    us-column-width us-column-count
-                                   us-column-gap us-column-fill
+                                   us-column-gap us-column-fill us-column-span
                                    us-grid-template-columns
                                    us-grid-template-rows us-grid-auto-rows
                                    us-grid-auto-columns
@@ -63,7 +64,7 @@
                                   ul-pct ul-pct-add ul-min ul-max]]
             [nome.kwtable :refer [kwt-flex-direction kwt-justify-content
                                   kwt-flex-wrap kwt-align-content
-                                  kwt-column-fill kwt-layout-word
+                                  kwt-column-fill kwt-column-span kwt-layout-word
                                   kwt-positioned kwt-justify kwt-grid-flow
                                   kwt-box-length kwt-box-sizing kwt-overflow kwt-clear
                                   kwt-out-of-flow kwt-float-side
@@ -85,7 +86,9 @@
                                       bm-set-justify-self bm-set-grid-flow
                                       bm-set-border-box bm-set-picture bm-set-float
                                       bm-zero-auto-margins
-                                      bm-set-compressible bm-set-explicit-min]]
+                                      bm-set-compressible bm-set-explicit-min
+                                      bm-at bm-mc-width bm-mc-count bm-mc-gap
+                                      bm-mc-fill]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
                                    mn-space-between mn-space-around
                                    mn-space-evenly]]
@@ -250,6 +253,36 @@
       (bm-set-multicol model row width count gap fill)
       (return 1))))
 
+(defn ^I32 lo-spanner [^Cells boxes ^Blob t ^Cells rows ^I32 k]
+  (comment "Is child box `k` of a multicol container a SPANNER (D1259,")
+  (comment "css-multicol-1 6.1): an in-flow block-level element whose")
+  (comment "`column-span` is `all`? A float or an absolutely positioned box is")
+  (comment "not in flow and does not span.")
+  (let [^I32 el (bx-at boxes k (bf-el))]
+    (if (< el 0) (return 0))
+    (if (!= (bx-at boxes k (bf-outer)) (ot-block)) (return 0))
+    (if (!= (ut-word t rows el (us-column-span) (kwt-column-span)) 1) (return 0))
+    (if (>= (ut-word t rows el (us-position) (kwt-out-of-flow)) 0) (return 0))
+    (if (== (ut-blank t rows el (us-float)) 0)
+      (if (!= (lo-word t rows el (us-float)) 2) (return 0)))
+    (return 1)))
+
+(defn ^I32 lo-spans [^Cells boxes ^Cells kids ^Blob t ^Cells rows ^I32 b
+                     ^:mut ^Cells spans]
+  (comment "One cell per child of `b` into `spans`, 1 for a spanner; answers")
+  (comment "how many are.")
+  (cells-drop spans 0)
+  (let [^I32 n (bx-at boxes b (bf-count))
+        ^:mut ^I32 got 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 sk (bx-kid boxes kids b k)
+                ^I32 s (lo-spanner boxes t rows sk)]
+            (cells-push spans s)
+            (set got (+ got s)))
+          (set k (+ k 1))))
+    (return got)))
+
 (defn ^:pub ^I32 lo-wrap-multicol [^:mut ^Cells boxes ^:mut ^Cells kids
                                    ^Blob t ^Cells rows ^Cells sizes
                                    ^Cells lens ^I32 root ^:mut ^Cells probe]
@@ -269,7 +302,11 @@
             (if (>= el 0)
               (if (== (lo-multicol-cells t rows sizes lens el inner outer 0 root
                                          probe) 1)
-                (bt-wrap-inline boxes kids b))))
+                (do (bt-wrap-inline boxes kids b)
+                    (comment "AND ITS SPANNERS SPLIT IT INTO COLUMN SETS (D1259).")
+                    (let [^Cells spans (new-cells)]
+                      (if (> (lo-spans boxes kids t rows b spans) 0)
+                        (bt-column-sets boxes kids b spans)))))))
           (set b (+ b 1))))
     (return n)))
 
@@ -927,6 +964,34 @@
                                           model)))))))
               (lo-facts-row boxes nodes source present t rows sizes lens imgs wmd names text
                             toks b el isroot root facts model)))
+          (set b (+ b 1))))
+    (comment "A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:")
+    (comment "its column sets are. Each anonymous child of one -- every child")
+    (comment "but a spanner is in a set -- takes its column cells and becomes")
+    (comment "a formatting context, as a multicol container is; the container")
+    (comment "keeps its own (css-multicol-1 6.1) and lays its sets and spanners")
+    (comment "out as blocks, each spanner the container's whole width.")
+    (set b 0)
+    (while (< b n)
+      (do (if (>= (bx-at boxes b (bf-el)) 0)
+            (if (== (mu-is-multicol (bm-at model b (bm-mc-width))
+                                    (bm-at model b (bm-mc-count))) 1)
+              (let [^Cells spans (new-cells)]
+                (if (> (lo-spans boxes kids t rows b spans) 0)
+                  (let [^I32 cw (bm-at model b (bm-mc-width))
+                        ^I32 cc (bm-at model b (bm-mc-count))
+                        ^I32 cg (bm-at model b (bm-mc-gap))
+                        ^I32 cf (bm-at model b (bm-mc-fill))
+                        ^:mut ^I32 k 0]
+                    (while (< k (bx-at boxes b (bf-count)))
+                      (do (let [^I32 set-box (bx-kid boxes kids b k)]
+                            (if (< (bx-at boxes set-box (bf-el)) 0)
+                              (do (bm-set-multicol model set-box cw cc cg cf)
+                                  (af-set facts set-box (af-bfc) 1)
+                                  (let [^I32 bdir (af-at facts b (af-dir))]
+                                    (af-set facts set-box (af-dir) bdir)))))
+                          (set k (+ k 1))))
+                    (bm-set-multicol model b (mu-auto) (mu-auto) 0 cf))))))
           (set b (+ b 1))))
     (comment "A PICTURE WHOSE SIZE LAYOUT FINISHES (D1222): a percentage `width` or `height`, or any")
     (comment "`min-`/`max-` clamp, needs its containing block, so its other axis follows from its ratio")

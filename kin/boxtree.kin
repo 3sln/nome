@@ -35,7 +35,7 @@
 ;; it, so the host hands in one `display` triple per element, already parsed
 ;; by `nome.display`. The walk owns the tree; the cascade owns the value.
 (ns nome.boxtree
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.dom :refer [nf-kind nf-tag nf-start nf-span nf-next nf-first nf-parent nk-element
@@ -53,7 +53,7 @@
                                   dp-marker dp-replaced dp-size
                                   dp-position lp-outside lp-inside
                                   dp-skips dp-caption-side cp-bottom]]
-            [kin.lang :refer [defn declarefn return let set while if comment do and
+            [kin.lang :refer [defn declarefn return let set while if comment do and or
                               + - * < > <= >= == != quot rem]]))
 
 (declarefn bx-add)
@@ -847,6 +847,53 @@
       (bx-set boxes b (bf-first) at)
       (bx-set boxes b (bf-count) 1)
       (return a))))
+
+(defn ^:pub ^I32 bt-column-sets [^:mut ^Cells boxes ^:mut ^Cells kids
+                                  ^I32 b ^Cells spans]
+  (comment "A MULTICOL CONTAINER WITH SPANNERS IS COLUMN SETS AND SPANNERS")
+  (comment "(D1259, css-multicol-1 6.1): `column-span: all` splits the")
+  (comment "container's content into column sets above and below each spanner,")
+  (comment "and the spanner spans them all. Box `b`'s children are regrouped:")
+  (comment "each maximal run of children `spans` does not mark (one cell per")
+  (comment "child, 1 for a spanner) moves into ONE new anonymous block -- the")
+  (comment "column set, which `nome.layoutfill` makes the multicol box -- and")
+  (comment "the spanners stay `b`'s own children between them. The runs keep")
+  (comment "their slots in `kids`; `b`'s new list is appended. Answers how many")
+  (comment "sets it made; nought, and nothing moved, where none is a spanner.")
+  (let [^I32 n (bx-at boxes b (bf-count))
+        ^I32 first (bx-at boxes b (bf-first))
+        ^Cells order (new-cells)
+        ^:mut ^I32 any 0
+        ^:mut ^I32 sets 0
+        ^:mut ^I32 run -1
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (if (== (cells-at spans k) 1) (set any 1))
+          (set k (+ k 1))))
+    (if (== any 0)
+      (return 0))
+    (set k 0)
+    (while (<= k n)
+      (do (if (or (== k n) (== (cells-at spans k) 1))
+            (do (if (>= run 0)
+                  (let [^I32 a (bx-add boxes -1 (ot-block) (it-flow) 0)]
+                    (bx-set boxes a (bf-first) (+ first run))
+                    (bx-set boxes a (bf-count) (- k run))
+                    (cells-push order a)
+                    (set sets (+ sets 1))
+                    (set run -1)))
+                (if (< k n)
+                  (cells-push order (cells-at kids (+ first k)))))
+            (if (< run 0) (set run k)))
+          (set k (+ k 1))))
+    (let [^I32 at (cells-len kids)
+          ^:mut ^I32 j 0]
+      (while (< j (cells-len order))
+        (do (cells-push kids (cells-at order j))
+            (set j (+ j 1))))
+      (bx-set boxes b (bf-first) at)
+      (bx-set boxes b (bf-count) (cells-len order)))
+    (return sets)))
 
 (defn ^I32 splits-around [^Cells disp ^I32 n]
   (comment "Does a block-level child BREAK this box rather than sit inside")

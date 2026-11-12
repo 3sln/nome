@@ -511,8 +511,11 @@ pub fn us_appearance() -> i32 {
 pub fn us_accent_color() -> i32 {
     return 171;
 }
+pub fn us_column_span() -> i32 {
+    return 172;
+}
 pub fn ut_extra_count() -> i32 {
-    return 39;
+    return 40;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -629,7 +632,10 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 37 {
         return prop_appearance();
     }
-    return prop_accent_color();
+    if field == 38 {
+        return prop_accent_color();
+    }
+    return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
     if prop == prop_appearance() {
@@ -637,6 +643,9 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_accent_color() {
         return 38;
+    }
+    if prop == prop_column_span() {
+        return 39;
     }
     if prop == prop_filter() {
         return 36;

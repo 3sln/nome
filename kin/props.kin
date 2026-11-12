@@ -1233,4 +1233,5 @@
 (defn ^:pub ^I32 prop-filter [] (return 175))
 (defn ^:pub ^I32 prop-appearance [] (return 18))
 (defn ^:pub ^I32 prop-accent-color [] (return 0))
+(defn ^:pub ^I32 prop-column-span [] (return 128))
 (defn ^:pub ^I32 prop-extension-start [] (return 508))

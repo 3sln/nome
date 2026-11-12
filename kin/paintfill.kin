@@ -29,7 +29,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8 blob-len]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
-                                  bf-count]]
+                                  bf-count bf-inner]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
                               nk-element nf-tag]]
             [nome.tags :refer [tag-html tag-body]]
@@ -61,7 +61,7 @@
             [nome.paint :refer [pa-block pa-inline pa-inline-replaced
                                 pa-replaced pa-text pa-tr-opacity
                                 pa-as-positioned pa-as-z pa-as-z-auto]]
-            [nome.display :refer [ot-inline]]
+            [nome.display :refer [ot-inline ot-block it-flow]]
             [nome.objectfit :refer [of-fill of-contain of-cover of-none
                                     of-scale-down]]
             [nome.lu :refer [lu-from-px]]
@@ -335,6 +335,36 @@
           (set b (+ b 1))))
     (pf-canvas-propagate boxes nodes t rows out)
     (return n)))
+
+(defn ^:pub ^I32 pf-set-rules [^Cells boxes ^Cells kids ^:mut ^Cells out]
+  (comment "A COLUMN SET'S RULE IS ITS CONTAINER'S (D1259): the column sets of")
+  (comment "a multicol container with spanners are anonymous blocks, which")
+  (comment "`pf-borders` gives no sides, and the rule between their columns is")
+  (comment "the container's `column-rule`. So each anonymous block-flow child")
+  (comment "of an element box takes that box's fifth side as `pf-borders` wrote")
+  (comment "it (20 cells a box, the rule's the last four); only a multicol box")
+  (comment "draws one, so an ordinary anonymous block holds it unread. Answers")
+  (comment "how many it wrote.")
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 wrote 0
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (if (>= (bx-at boxes b (bf-el)) 0)
+            (let [^:mut ^I32 k 0]
+              (while (< k (bx-at boxes b (bf-count)))
+                (do (let [^I32 kid (bx-kid boxes kids b k)]
+                      (if (and (>= kid 0) (< kid n))
+                        (if (< (bx-at boxes kid (bf-el)) 0)
+                          (if (and (== (bx-at boxes kid (bf-outer)) (ot-block))
+                                   (== (bx-at boxes kid (bf-inner)) (it-flow)))
+                            (let [^:mut ^I32 c 16]
+                              (while (< c 20)
+                                (do (cells-set out (+ (* kid 20) c) (cells-at out (+ (* b 20) c)))
+                                    (set c (+ c 1))))
+                              (set wrote (+ wrote 1)))))))
+                    (set k (+ k 1))))))
+          (set b (+ b 1))))
+    (return wrote)))
 
 (defn ^:pub ^I32 pf-borders [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
                              ^Cells lens ^:mut ^Cells toks ^:mut ^Cells prog

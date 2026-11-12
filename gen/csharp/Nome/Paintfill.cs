@@ -294,6 +294,42 @@ public static class Paintfill {
         PfCanvasPropagate(boxes, nodes, t, rows, @out);
         return n;
     }
+    public static int PfSetRules(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells @out) {
+        // A COLUMN SET'S RULE IS ITS CONTAINER'S (D1259): the column sets of
+        // a multicol container with spanners are anonymous blocks, which
+        // `pf-borders` gives no sides, and the rule between their columns is
+        // the container's `column-rule`. So each anonymous block-flow child
+        // of an element box takes that box's fifth side as `pf-borders` wrote
+        // it (20 cells a box, the rule's the last four); only a multicol box
+        // draws one, so an ordinary anonymous block holds it unread. Answers
+        // how many it wrote.
+        int n = Boxtree.BxCount(boxes);
+        int wrote = 0;
+        int b = 0;
+        while (b < n) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfEl()) >= 0) {
+                int k = 0;
+                while (k < Boxtree.BxAt(boxes, b, Boxtree.BfCount())) {
+                    int kid = Boxtree.BxKid(boxes, kids, b, k);
+                    if ((kid >= 0) && (kid < n)) {
+                        if (Boxtree.BxAt(boxes, kid, Boxtree.BfEl()) < 0) {
+                            if ((Boxtree.BxAt(boxes, kid, Boxtree.BfOuter()) == Display.OtBlock()) && (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItFlow())) {
+                                int c = 16;
+                                while (c < 20) {
+                                    nome.Port.CellsSet(@out, (kid * 20) + c, nome.Port.CellsAt(@out, (b * 20) + c));
+                                    c += 1;
+                                }
+                                wrote += 1;
+                            }
+                        }
+                    }
+                    k += 1;
+                }
+            }
+            b += 1;
+        }
+        return wrote;
+    }
     public static int PfBorders(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells col, nome.Port.Cells @out) {
         // `nome.dlbuild`'s border arena: five sides a box -- top, right,
         // bottom, left and the COLUMN RULE (D1012), whose three longhands

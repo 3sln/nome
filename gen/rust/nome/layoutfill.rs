@@ -209,6 +209,47 @@ pub fn lo_multicol_cells(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut cr
     bm_set_multicol(model, row, width, count, gap, fill);
     return 1;
 }
+pub(crate) fn lo_spanner(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, k: i32) -> i32 {
+    // Is child box `k` of a multicol container a SPANNER (D1259,
+    // css-multicol-1 6.1): an in-flow block-level element whose
+    // `column-span` is `all`? A float or an absolutely positioned box is
+    // not in flow and does not span.
+    let el: i32 = bx_at(boxes, k, bf_el());
+    if el < 0 {
+        return 0;
+    }
+    if bx_at(boxes, k, bf_outer()) != ot_block() {
+        return 0;
+    }
+    if ut_word(t, rows, el, us_column_span(), kwt_column_span()) != 1 {
+        return 0;
+    }
+    if ut_word(t, rows, el, us_position(), kwt_out_of_flow()) >= 0 {
+        return 0;
+    }
+    if ut_blank(t, rows, el, us_float()) == 0 {
+        if lo_word(t, rows, el, us_float()) != 2 {
+            return 0;
+        }
+    }
+    return 1;
+}
+pub(crate) fn lo_spans(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32, mut spans: &mut crate::port::Cells) -> i32 {
+    // One cell per child of `b` into `spans`, 1 for a spanner; answers
+    // how many are.
+    crate::port::cells_drop(spans, 0);
+    let n: i32 = bx_at(boxes, b, bf_count());
+    let mut got: i32 = 0;
+    let mut k: i32 = 0;
+    while k < n {
+        let sk: i32 = bx_kid(boxes, kids, b, k);
+        let s: i32 = lo_spanner(boxes, t, rows, sk);
+        crate::port::cells_push(spans, s);
+        got += s;
+        k += 1;
+    }
+    return got;
+}
 pub fn lo_wrap_multicol(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, mut probe: &mut crate::port::Cells) -> i32 {
     // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
     // directly in one is moved into an anonymous block child, which the
@@ -226,6 +267,11 @@ pub fn lo_wrap_multicol(mut boxes: &mut crate::port::Cells, mut kids: &mut crate
         if el >= 0 {
             if lo_multicol_cells(t, rows, sizes, lens, el, inner, outer, 0, root, probe) == 1 {
                 bt_wrap_inline(boxes, kids, b);
+                // AND ITS SPANNERS SPLIT IT INTO COLUMN SETS (D1259).
+                let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                if lo_spans(boxes, kids, t, rows, b, spans) > 0 {
+                    bt_column_sets(boxes, kids, b, spans);
+                }
             }
         }
         b += 1;
@@ -1023,6 +1069,39 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
             }
         } else {
             lo_facts_row(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
+        }
+        b += 1;
+    }
+    // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
+    // its column sets are. Each anonymous child of one -- every child
+    // but a spanner is in a set -- takes its column cells and becomes
+    // a formatting context, as a multicol container is; the container
+    // keeps its own (css-multicol-1 6.1) and lays its sets and spanners
+    // out as blocks, each spanner the container's whole width.
+    b = 0;
+    while b < n {
+        if bx_at(boxes, b, bf_el()) >= 0 {
+            if mu_is_multicol(bm_at(model, b, bm_mc_width()), bm_at(model, b, bm_mc_count())) == 1 {
+                let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                if lo_spans(boxes, kids, t, rows, b, spans) > 0 {
+                    let cw: i32 = bm_at(model, b, bm_mc_width());
+                    let cc: i32 = bm_at(model, b, bm_mc_count());
+                    let cg: i32 = bm_at(model, b, bm_mc_gap());
+                    let cf: i32 = bm_at(model, b, bm_mc_fill());
+                    let mut k: i32 = 0;
+                    while k < bx_at(boxes, b, bf_count()) {
+                        let set_box: i32 = bx_kid(boxes, kids, b, k);
+                        if bx_at(boxes, set_box, bf_el()) < 0 {
+                            bm_set_multicol(model, set_box, cw, cc, cg, cf);
+                            af_set(facts, set_box, af_bfc(), 1);
+                            let bdir: i32 = af_at(facts, b, af_dir());
+                            af_set(facts, set_box, af_dir(), bdir);
+                        }
+                        k += 1;
+                    }
+                    bm_set_multicol(model, b, mu_auto(), mu_auto(), 0, cf);
+                }
+            }
         }
         b += 1;
     }

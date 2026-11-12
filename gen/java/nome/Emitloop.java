@@ -164,6 +164,7 @@ public final class Emitloop {
             g += 1;
         }
         Paintfill.pfBorders(boxes, nodes, t, rows, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), borders);
+        Paintfill.pfSetRules(boxes, kids, borders);
         Paintfill.pfRadii(boxes, nodes, t, rows, sizes, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, radii);
         if (Shadowvalue.svEnabled(rows) == 1) {
             nome.Port.Cells hidden = nome.Port.newCells();

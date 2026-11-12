@@ -96,7 +96,7 @@ func TestCssBlendSparseAdmissionKeepsTheDenseInterfaceFixed(t *testing.T) {
 	blendSparse(mode, usedtext.UsMixBlendMode(), a)
 	blendSparse(automatic, usedtext.UsIsolation(), b)
 	port.AssertEq(t, usedtext.UtSlotCount(), 125, "host dense table stays fixed")
-	port.AssertEq(t, usedtext.UtExtraCount(), 39, "static controls add appearance and accent fields")
+	port.AssertEq(t, usedtext.UtExtraCount(), 40, "static controls add appearance and accent fields; column-span one more")
 	port.AssertEq(t, usedtext.UtExtraField(props.PropMixBlendMode()), 33, "mode routes independently")
 	port.AssertEq(t, usedtext.UtExtraField(props.PropIsolation()), 34, "isolation routes independently")
 	port.AssertEq(t, usedtext.UtBlendMode(mode, a, 0), 1, "production used value")

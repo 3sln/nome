@@ -838,6 +838,63 @@ func BtWrapInline(boxes *port.Cells, kids *port.Cells, b int32) int32 {
 	return a
 }
 
+func BtColumnSets(boxes *port.Cells, kids *port.Cells, b int32, spans *port.Cells) int32 {
+	// A MULTICOL CONTAINER WITH SPANNERS IS COLUMN SETS AND SPANNERS
+	// (D1259, css-multicol-1 6.1): `column-span: all` splits the
+	// container's content into column sets above and below each spanner,
+	// and the spanner spans them all. Box `b`'s children are regrouped:
+	// each maximal run of children `spans` does not mark (one cell per
+	// child, 1 for a spanner) moves into ONE new anonymous block -- the
+	// column set, which `nome.layoutfill` makes the multicol box -- and
+	// the spanners stay `b`'s own children between them. The runs keep
+	// their slots in `kids`; `b`'s new list is appended. Answers how many
+	// sets it made; nought, and nothing moved, where none is a spanner.
+	var n int32 = BxAt(boxes, b, BfCount())
+	var first int32 = BxAt(boxes, b, BfFirst())
+	var order *port.Cells = port.NewCells()
+	var any int32 = 0
+	var sets int32 = 0
+	var run int32 = -1
+	var k int32 = 0
+	for k < n {
+		if port.CellsAt(spans, k) == 1 {
+			any = 1
+		}
+		k += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	k = 0
+	for k <= n {
+		if (k == n) || (port.CellsAt(spans, k) == 1) {
+			if run >= 0 {
+				var a int32 = bxAdd(boxes, -1, display.OtBlock(), display.ItFlow(), 0)
+				bxSet(boxes, a, BfFirst(), first+run)
+				bxSet(boxes, a, BfCount(), k-run)
+				port.CellsPush(order, a)
+				sets += 1
+				run = -1
+			}
+			if k < n {
+				port.CellsPush(order, port.CellsAt(kids, first+k))
+			}
+		} else if run < 0 {
+			run = k
+		}
+		k += 1
+	}
+	var at int32 = port.CellsLen(kids)
+	var j int32 = 0
+	for j < port.CellsLen(order) {
+		port.CellsPush(kids, port.CellsAt(order, j))
+		j += 1
+	}
+	bxSet(boxes, b, BfFirst(), at)
+	bxSet(boxes, b, BfCount(), port.CellsLen(order))
+	return sets
+}
+
 func splitsAround(disp *port.Cells, n int32) int32 {
 	// Does a block-level child BREAK this box rather than sit inside
 	// it? Only a real inline box -- outer inline and inner flow.

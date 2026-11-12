@@ -4977,6 +4977,24 @@
               ^:mut ^I32 j cfirst
               ^:mut ^I32 r fm]
           (cells-drop flts fl0)
+          (comment "A COLUMN THAT HOLDS ONLY EMPTY BOXES BEFORE THE CONTENT RUNS")
+          (comment "OUT (D1259) -- an empty block or white space, and the")
+          (comment "paragraph after it pushed whole to the next column, or a")
+          (comment "paragraph that took none of its lines -- breaks at the very")
+          (comment "start of a fragmentainer, which css-break-3 4.4 relaxes the")
+          (comment "orphans and widows rules before it takes. A balanced height")
+          (comment "at which the first column holds nothing but a three-line")
+          (comment "paragraph's top margin, the next column truncating it, is")
+          (comment "one no legal break fits, as `illegal` says.")
+          (let [^:mut ^I32 lk cfirst
+                ^:mut ^I32 empty 1]
+            (while (and (== empty 1) (< lk cend))
+              (do (if (> (fr-at frags (fl-at links lk (fl-frag)) (ff-block-size)) 0)
+                    (set empty 0))
+                  (set lk (+ lk 1))))
+            (if (== empty 1)
+              (if (!= cstop (fr-complete))
+                (set illegal 1))))
           (while (< j cend)
             (do (let [^I32 jf (fl-at links j (fl-frag))
                       ^:mut ^I32 jx (fl-at links j (fl-inline-offset))

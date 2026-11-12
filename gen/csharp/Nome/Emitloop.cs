@@ -164,6 +164,7 @@ public static class Emitloop {
             g += 1;
         }
         Paintfill.PfBorders(boxes, nodes, t, rows, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), borders);
+        Paintfill.PfSetRules(boxes, kids, borders);
         Paintfill.PfRadii(boxes, nodes, t, rows, sizes, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, radii);
         if (Shadowvalue.SvEnabled(rows) == 1) {
             nome.Port.Cells hidden = nome.Port.NewCells();

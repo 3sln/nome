@@ -2511,6 +2511,9 @@ public final class Props {
     public static int propAccentColor() {
         return 0;
     }
+    public static int propColumnSpan() {
+        return 128;
+    }
     public static int propExtensionStart() {
         return 508;
     }

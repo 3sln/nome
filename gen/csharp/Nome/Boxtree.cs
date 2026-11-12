@@ -779,6 +779,62 @@ public static class Boxtree {
         BxSet(boxes, b, BfCount(), 1);
         return a;
     }
+    public static int BtColumnSets(nome.Port.Cells boxes, nome.Port.Cells kids, int b, nome.Port.Cells spans) {
+        // A MULTICOL CONTAINER WITH SPANNERS IS COLUMN SETS AND SPANNERS
+        // (D1259, css-multicol-1 6.1): `column-span: all` splits the
+        // container's content into column sets above and below each spanner,
+        // and the spanner spans them all. Box `b`'s children are regrouped:
+        // each maximal run of children `spans` does not mark (one cell per
+        // child, 1 for a spanner) moves into ONE new anonymous block -- the
+        // column set, which `nome.layoutfill` makes the multicol box -- and
+        // the spanners stay `b`'s own children between them. The runs keep
+        // their slots in `kids`; `b`'s new list is appended. Answers how many
+        // sets it made; nought, and nothing moved, where none is a spanner.
+        int n = BxAt(boxes, b, BfCount());
+        int first = BxAt(boxes, b, BfFirst());
+        nome.Port.Cells order = nome.Port.NewCells();
+        int any = 0;
+        int sets = 0;
+        int run = -1;
+        int k = 0;
+        while (k < n) {
+            if (nome.Port.CellsAt(spans, k) == 1) {
+                any = 1;
+            }
+            k += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        k = 0;
+        while (k <= n) {
+            if ((k == n) || (nome.Port.CellsAt(spans, k) == 1)) {
+                if (run >= 0) {
+                    int a = BxAdd(boxes, -1, Display.OtBlock(), Display.ItFlow(), 0);
+                    BxSet(boxes, a, BfFirst(), first + run);
+                    BxSet(boxes, a, BfCount(), k - run);
+                    nome.Port.CellsPush(order, a);
+                    sets += 1;
+                    run = -1;
+                }
+                if (k < n) {
+                    nome.Port.CellsPush(order, nome.Port.CellsAt(kids, first + k));
+                }
+            } else if (run < 0) {
+                run = k;
+            }
+            k += 1;
+        }
+        int at = nome.Port.CellsLen(kids);
+        int j = 0;
+        while (j < nome.Port.CellsLen(order)) {
+            nome.Port.CellsPush(kids, nome.Port.CellsAt(order, j));
+            j += 1;
+        }
+        BxSet(boxes, b, BfFirst(), at);
+        BxSet(boxes, b, BfCount(), nome.Port.CellsLen(order));
+        return sets;
+    }
     internal static int SplitsAround(nome.Port.Cells disp, int n) {
         // Does a block-level child BREAK this box rather than sit inside
         // it? Only a real inline box -- outer inline and inner flow.

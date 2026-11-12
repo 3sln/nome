@@ -4521,6 +4521,28 @@ public final class Blocklayout {
             int j = cfirst;
             int r = fm;
             nome.Port.cellsDrop(flts, fl0);
+            // A COLUMN THAT HOLDS ONLY EMPTY BOXES BEFORE THE CONTENT RUNS
+            // OUT (D1259) -- an empty block or white space, and the
+            // paragraph after it pushed whole to the next column, or a
+            // paragraph that took none of its lines -- breaks at the very
+            // start of a fragmentainer, which css-break-3 4.4 relaxes the
+            // orphans and widows rules before it takes. A balanced height
+            // at which the first column holds nothing but a three-line
+            // paragraph's top margin, the next column truncating it, is
+            // one no legal break fits, as `illegal` says.
+            int lk = cfirst;
+            int empty = 1;
+            while ((empty == 1) && (lk < cend)) {
+                if (Fragment.frAt(frags, Fragment.flAt(links, lk, Fragment.flFrag()), Fragment.ffBlockSize()) > 0) {
+                    empty = 0;
+                }
+                lk += 1;
+            }
+            if (empty == 1) {
+                if (cstop != Fragment.frComplete()) {
+                    illegal = 1;
+                }
+            }
             while (j < cend) {
                 int jf = Fragment.flAt(links, j, Fragment.flFrag());
                 int jx = Fragment.flAt(links, j, Fragment.flInlineOffset());

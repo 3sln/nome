@@ -680,8 +680,12 @@ func UsAccentColor() int32 {
 	return 171
 }
 
+func UsColumnSpan() int32 {
+	return 172
+}
+
 func UtExtraCount() int32 {
-	return 39
+	return 40
 }
 
 func UtExtraProp(field int32) int32 {
@@ -799,7 +803,10 @@ func UtExtraProp(field int32) int32 {
 	if field == 37 {
 		return props.PropAppearance()
 	}
-	return props.PropAccentColor()
+	if field == 38 {
+		return props.PropAccentColor()
+	}
+	return props.PropColumnSpan()
 }
 
 func UtExtraField(prop int32) int32 {
@@ -808,6 +815,9 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropAccentColor() {
 		return 38
+	}
+	if prop == props.PropColumnSpan() {
+		return 39
 	}
 	if prop == props.PropFilter() {
 		return 36

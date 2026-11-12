@@ -196,6 +196,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
         g += 1;
     }
     pf_borders(boxes, nodes, t, rows, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), borders);
+    pf_set_rules(boxes, kids, borders);
     pf_radii(boxes, nodes, t, rows, sizes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, radii);
     if sv_enabled(rows) == 1 {
         let hidden: &mut crate::port::Cells = &mut crate::port::Cells::new();

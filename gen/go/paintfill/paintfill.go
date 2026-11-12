@@ -331,6 +331,43 @@ func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	return n
 }
 
+func PfSetRules(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
+	// A COLUMN SET'S RULE IS ITS CONTAINER'S (D1259): the column sets of
+	// a multicol container with spanners are anonymous blocks, which
+	// `pf-borders` gives no sides, and the rule between their columns is
+	// the container's `column-rule`. So each anonymous block-flow child
+	// of an element box takes that box's fifth side as `pf-borders` wrote
+	// it (20 cells a box, the rule's the last four); only a multicol box
+	// draws one, so an ordinary anonymous block holds it unread. Answers
+	// how many it wrote.
+	var n int32 = boxtree.BxCount(boxes)
+	var wrote int32 = 0
+	var b int32 = 0
+	for b < n {
+		if boxtree.BxAt(boxes, b, boxtree.BfEl()) >= 0 {
+			var k int32 = 0
+			for k < boxtree.BxAt(boxes, b, boxtree.BfCount()) {
+				var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+				if (kid >= 0) && (kid < n) {
+					if boxtree.BxAt(boxes, kid, boxtree.BfEl()) < 0 {
+						if (boxtree.BxAt(boxes, kid, boxtree.BfOuter()) == display.OtBlock()) && (boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItFlow()) {
+							var c int32 = 16
+							for c < 20 {
+								port.CellsSet(out, (kid*20)+c, port.CellsAt(out, (b*20)+c))
+								c += 1
+							}
+							wrote += 1
+						}
+					}
+				}
+				k += 1
+			}
+		}
+		b += 1
+	}
+	return wrote
+}
+
 func PfBorders(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, col *port.Cells, out *port.Cells) int32 {
 	// `nome.dlbuild`'s border arena: five sides a box -- top, right,
 	// bottom, left and the COLUMN RULE (D1012), whose three longhands

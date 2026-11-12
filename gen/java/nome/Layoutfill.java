@@ -178,6 +178,47 @@ public final class Layoutfill {
         Blocklayout.bmSetMulticol(model, row, width, count, gap, fill);
         return 1;
     }
+    public static int loSpanner(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, int k) {
+        // Is child box `k` of a multicol container a SPANNER (D1259,
+        // css-multicol-1 6.1): an in-flow block-level element whose
+        // `column-span` is `all`? A float or an absolutely positioned box is
+        // not in flow and does not span.
+        int el = Boxtree.bxAt(boxes, k, Boxtree.bfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, k, Boxtree.bfOuter()) != Display.otBlock()) {
+            return 0;
+        }
+        if (Usedtext.utWord(t, rows, el, Usedtext.usColumnSpan(), Kwtable.kwtColumnSpan()) != 1) {
+            return 0;
+        }
+        if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtOutOfFlow()) >= 0) {
+            return 0;
+        }
+        if (Usedtext.utBlank(t, rows, el, Usedtext.usFloat()) == 0) {
+            if (loWord(t, rows, el, Usedtext.usFloat()) != 2) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    public static int loSpans(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, int b, nome.Port.Cells spans) {
+        // One cell per child of `b` into `spans`, 1 for a spanner; answers
+        // how many are.
+        nome.Port.cellsDrop(spans, 0);
+        int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int got = 0;
+        int k = 0;
+        while (k < n) {
+            int sk = Boxtree.bxKid(boxes, kids, b, k);
+            int s = loSpanner(boxes, t, rows, sk);
+            nome.Port.cellsPush(spans, s);
+            got += s;
+            k += 1;
+        }
+        return got;
+    }
     public static int loWrapMulticol(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, nome.Port.Cells probe) {
         // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
         // directly in one is moved into an anonymous block child, which the
@@ -195,6 +236,11 @@ public final class Layoutfill {
             if (el >= 0) {
                 if (loMulticolCells(t, rows, sizes, lens, el, inner, outer, 0, root, probe) == 1) {
                     Boxtree.btWrapInline(boxes, kids, b);
+                    // AND ITS SPANNERS SPLIT IT INTO COLUMN SETS (D1259).
+                    nome.Port.Cells spans = nome.Port.newCells();
+                    if (loSpans(boxes, kids, t, rows, b, spans) > 0) {
+                        Boxtree.btColumnSets(boxes, kids, b, spans);
+                    }
                 }
             }
             b += 1;
@@ -992,6 +1038,39 @@ public final class Layoutfill {
                 }
             } else {
                 loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
+            }
+            b += 1;
+        }
+        // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
+        // its column sets are. Each anonymous child of one -- every child
+        // but a spanner is in a set -- takes its column cells and becomes
+        // a formatting context, as a multicol container is; the container
+        // keeps its own (css-multicol-1 6.1) and lays its sets and spanners
+        // out as blocks, each spanner the container's whole width.
+        b = 0;
+        while (b < n) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfEl()) >= 0) {
+                if (Multicol.muIsMulticol(Blocklayout.bmAt(model, b, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, b, Blocklayout.bmMcCount())) == 1) {
+                    nome.Port.Cells spans = nome.Port.newCells();
+                    if (loSpans(boxes, kids, t, rows, b, spans) > 0) {
+                        int cw = Blocklayout.bmAt(model, b, Blocklayout.bmMcWidth());
+                        int cc = Blocklayout.bmAt(model, b, Blocklayout.bmMcCount());
+                        int cg = Blocklayout.bmAt(model, b, Blocklayout.bmMcGap());
+                        int cf = Blocklayout.bmAt(model, b, Blocklayout.bmMcFill());
+                        int k = 0;
+                        while (k < Boxtree.bxAt(boxes, b, Boxtree.bfCount())) {
+                            int setBox = Boxtree.bxKid(boxes, kids, b, k);
+                            if (Boxtree.bxAt(boxes, setBox, Boxtree.bfEl()) < 0) {
+                                Blocklayout.bmSetMulticol(model, setBox, cw, cc, cg, cf);
+                                Adjoin.afSet(facts, setBox, Adjoin.afBfc(), 1);
+                                int bdir = Adjoin.afAt(facts, b, Adjoin.afDir());
+                                Adjoin.afSet(facts, setBox, Adjoin.afDir(), bdir);
+                            }
+                            k += 1;
+                        }
+                        Blocklayout.bmSetMulticol(model, b, Multicol.muAuto(), Multicol.muAuto(), 0, cf);
+                    }
+                }
             }
             b += 1;
         }

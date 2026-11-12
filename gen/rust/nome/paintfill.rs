@@ -317,6 +317,42 @@ pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
     pf_canvas_propagate(boxes, nodes, t, rows, out);
     return n;
 }
+pub fn pf_set_rules(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // A COLUMN SET'S RULE IS ITS CONTAINER'S (D1259): the column sets of
+    // a multicol container with spanners are anonymous blocks, which
+    // `pf-borders` gives no sides, and the rule between their columns is
+    // the container's `column-rule`. So each anonymous block-flow child
+    // of an element box takes that box's fifth side as `pf-borders` wrote
+    // it (20 cells a box, the rule's the last four); only a multicol box
+    // draws one, so an ordinary anonymous block holds it unread. Answers
+    // how many it wrote.
+    let n: i32 = bx_count(boxes);
+    let mut wrote: i32 = 0;
+    let mut b: i32 = 0;
+    while b < n {
+        if bx_at(boxes, b, bf_el()) >= 0 {
+            let mut k: i32 = 0;
+            while k < bx_at(boxes, b, bf_count()) {
+                let kid: i32 = bx_kid(boxes, kids, b, k);
+                if (kid >= 0) && (kid < n) {
+                    if bx_at(boxes, kid, bf_el()) < 0 {
+                        if (bx_at(boxes, kid, bf_outer()) == ot_block()) && (bx_at(boxes, kid, bf_inner()) == it_flow()) {
+                            let mut c: i32 = 16;
+                            while c < 20 {
+                                crate::port::cells_set(out, (kid * 20) + c, crate::port::cells_at(out, (b * 20) + c));
+                                c += 1;
+                            }
+                            wrote += 1;
+                        }
+                    }
+                }
+                k += 1;
+            }
+        }
+        b += 1;
+    }
+    return wrote;
+}
 pub fn pf_borders(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut col: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `nome.dlbuild`'s border arena: five sides a box -- top, right,
     // bottom, left and the COLUMN RULE (D1012), whose three longhands

@@ -220,6 +220,49 @@ func LoMulticolCells(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.C
 	return 1
 }
 
+func loSpanner(boxes *port.Cells, t []byte, rows *port.Cells, k int32) int32 {
+	// Is child box `k` of a multicol container a SPANNER (D1259,
+	// css-multicol-1 6.1): an in-flow block-level element whose
+	// `column-span` is `all`? A float or an absolutely positioned box is
+	// not in flow and does not span.
+	var el int32 = boxtree.BxAt(boxes, k, boxtree.BfEl())
+	if el < 0 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, k, boxtree.BfOuter()) != display.OtBlock() {
+		return 0
+	}
+	if usedtext.UtWord(t, rows, el, usedtext.UsColumnSpan(), kwtable.KwtColumnSpan()) != 1 {
+		return 0
+	}
+	if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtOutOfFlow()) >= 0 {
+		return 0
+	}
+	if usedtext.UtBlank(t, rows, el, usedtext.UsFloat()) == 0 {
+		if loWord(t, rows, el, usedtext.UsFloat()) != 2 {
+			return 0
+		}
+	}
+	return 1
+}
+
+func loSpans(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, b int32, spans *port.Cells) int32 {
+	// One cell per child of `b` into `spans`, 1 for a spanner; answers
+	// how many are.
+	port.CellsDrop(spans, 0)
+	var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var got int32 = 0
+	var k int32 = 0
+	for k < n {
+		var sk int32 = boxtree.BxKid(boxes, kids, b, k)
+		var s int32 = loSpanner(boxes, t, rows, sk)
+		port.CellsPush(spans, s)
+		got += s
+		k += 1
+	}
+	return got
+}
+
 func LoWrapMulticol(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, probe *port.Cells) int32 {
 	// A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
 	// directly in one is moved into an anonymous block child, which the
@@ -237,6 +280,11 @@ func LoWrapMulticol(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Ce
 		if el >= 0 {
 			if LoMulticolCells(t, rows, sizes, lens, el, inner, outer, 0, root, probe) == 1 {
 				boxtree.BtWrapInline(boxes, kids, b)
+				// AND ITS SPANNERS SPLIT IT INTO COLUMN SETS (D1259).
+				var spans *port.Cells = port.NewCells()
+				if loSpans(boxes, kids, t, rows, b, spans) > 0 {
+					boxtree.BtColumnSets(boxes, kids, b, spans)
+				}
 			}
 		}
 		b += 1
@@ -1051,6 +1099,39 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 			}
 		} else {
 			loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
+		}
+		b += 1
+	}
+	// A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
+	// its column sets are. Each anonymous child of one -- every child
+	// but a spanner is in a set -- takes its column cells and becomes
+	// a formatting context, as a multicol container is; the container
+	// keeps its own (css-multicol-1 6.1) and lays its sets and spanners
+	// out as blocks, each spanner the container's whole width.
+	b = 0
+	for b < n {
+		if boxtree.BxAt(boxes, b, boxtree.BfEl()) >= 0 {
+			if multicol.MuIsMulticol(blocklayout.BmAt(model, b, blocklayout.BmMcWidth()), blocklayout.BmAt(model, b, blocklayout.BmMcCount())) == 1 {
+				var spans *port.Cells = port.NewCells()
+				if loSpans(boxes, kids, t, rows, b, spans) > 0 {
+					var cw int32 = blocklayout.BmAt(model, b, blocklayout.BmMcWidth())
+					var cc int32 = blocklayout.BmAt(model, b, blocklayout.BmMcCount())
+					var cg int32 = blocklayout.BmAt(model, b, blocklayout.BmMcGap())
+					var cf int32 = blocklayout.BmAt(model, b, blocklayout.BmMcFill())
+					var k int32 = 0
+					for k < boxtree.BxAt(boxes, b, boxtree.BfCount()) {
+						var setBox int32 = boxtree.BxKid(boxes, kids, b, k)
+						if boxtree.BxAt(boxes, setBox, boxtree.BfEl()) < 0 {
+							blocklayout.BmSetMulticol(model, setBox, cw, cc, cg, cf)
+							adjoin.AfSet(facts, setBox, adjoin.AfBfc(), 1)
+							var bdir int32 = adjoin.AfAt(facts, b, adjoin.AfDir())
+							adjoin.AfSet(facts, setBox, adjoin.AfDir(), bdir)
+						}
+						k += 1
+					}
+					blocklayout.BmSetMulticol(model, b, multicol.MuAuto(), multicol.MuAuto(), 0, cf)
+				}
+			}
 		}
 		b += 1
 	}

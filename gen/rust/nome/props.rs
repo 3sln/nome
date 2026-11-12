@@ -1734,6 +1734,9 @@ pub fn prop_appearance() -> i32 {
 pub fn prop_accent_color() -> i32 {
     return 0;
 }
+pub fn prop_column_span() -> i32 {
+    return 128;
+}
 pub fn prop_extension_start() -> i32 {
     return 508;
 }

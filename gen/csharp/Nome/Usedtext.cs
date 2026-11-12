@@ -497,8 +497,11 @@ public static class Usedtext {
     public static int UsAccentColor() {
         return 171;
     }
+    public static int UsColumnSpan() {
+        return 172;
+    }
     public static int UtExtraCount() {
-        return 39;
+        return 40;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -615,7 +618,10 @@ public static class Usedtext {
         if (field == 37) {
             return Props.PropAppearance();
         }
-        return Props.PropAccentColor();
+        if (field == 38) {
+            return Props.PropAccentColor();
+        }
+        return Props.PropColumnSpan();
     }
     public static int UtExtraField(int prop) {
         if (prop == Props.PropAppearance()) {
@@ -623,6 +629,9 @@ public static class Usedtext {
         }
         if (prop == Props.PropAccentColor()) {
             return 38;
+        }
+        if (prop == Props.PropColumnSpan()) {
+            return 39;
         }
         if (prop == Props.PropFilter()) {
             return 36;

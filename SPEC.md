@@ -3532,8 +3532,16 @@ Carried into `ROADMAP.md` rather than guessed at here.
    piece by piece, each by the floats beside that piece. **Text directly in
    a multicol container** (D1016) is an anonymous block child of it, which
    breaks across the columns like any paragraph; an anonymous block's
-   `orphans` and `widows` are its nearest styled ancestor's. **Not yet:**
-   `column-span`,
-   columns overflowing past N, nested multicol, absolute boxes and
+   `orphans` and `widows` are its nearest styled ancestor's. **A spanner**
+   (D1259), an in-flow block-level child whose `column-span` is `all`,
+   splits the container's other children into column sets, anonymous
+   blocks that are the multicol boxes (each takes the container's column
+   cells and rule) with the spanners between them laid out as blocks the
+   container's whole width, so a spanner fragments across pages as any
+   block does. A balanced height at which a column opens with a paragraph
+   taking none of its lines, or holds only empty boxes before the content
+   runs out, is not a fit (css-break-3 4.4). **Not yet:** a spanner that is
+   not a child of the container (css-multicol-1 6.1 allows a descendant in
+   the same formatting context), columns overflowing past N, nested multicol, absolute boxes and
    footnotes in columns, vertical writing modes (no rules there either),
    and non-solid column rules (drawn as nothing).

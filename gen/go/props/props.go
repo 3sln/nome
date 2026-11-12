@@ -1936,6 +1936,10 @@ func PropAccentColor() int32 {
 	return 0
 }
 
+func PropColumnSpan() int32 {
+	return 128
+}
+
 func PropExtensionStart() int32 {
 	return 508
 }

@@ -6226,6 +6226,26 @@ func main() {
 		check("CD20: a smaller min-height changes nothing",fillH(`<div style="display:grid;min-height:10px">`+item("background-color:#00ff00","ab")+`</div>`),"15")
 		check("CD20: a smaller min-height does not move centred rows",at(`<div style="display:grid;min-height:10px;align-content:center">`+item("","ab")+`</div>`,0),"0 607.08984375")
 		check("CD20: an explicit row is not stretched",fillH(cd20g+`;grid-template-rows:20px auto">`+item("background-color:#00ff00","ab")+item("","cd")+`</div>`),"15")
+		// CD12, css-multicol-1 6.1: a `column-span: all` child splits its
+		// multicol container into column sets above and below it, and spans
+		// the container's whole width. Two columns of 318.75px (239.0625pt):
+		// "ab" and "cd" balance into the first set's two columns, the
+		// spanner "ef" is the next line across both, and "gh"/"ij" balance
+		// into the second set below it; a right-aligned spanner ends at the
+		// container's end, not its column's. `column-span: none` is the
+		// plain container (the control), and the column rule is drawn in
+		// each set (two green rules, not one). A set that opens with an
+		// empty box and a three-line paragraph whose top margin a second
+		// column would truncate does not leave its first column empty
+		// (css-break-3 4.4): "aaaa" starts the first column, 20px (15pt) down.
+		cd12:=func(span string) string {
+			return `<div style="columns:2;column-gap:0">`+item("","ab")+item("","cd")+`<p style="width:auto;margin:0;`+span+`">ef</p>`+item("","gh")+item("","ij")+`</div>`
+		}
+		check("CD12: a spanner splits the columns into sets",at(cd12("column-span:all"),4)+" / "+at(cd12("column-span:all"),6)+" / "+at(cd12("column-span:all"),8),"0 592.08984375 / 0 577.08984375 / 239.0625 577.08984375")
+		check("CD12: a spanner is the container's whole width",strings.Fields(at(cd12("column-span:all;text-align:right"),4))[0],strings.Fields(at(`<p style="width:auto;margin:0;text-align:right">ef</p>`,0))[0])
+		check("CD12: column-span none is the plain container",at(cd12("column-span:none"),4),at(`<div style="columns:2;column-gap:0">`+item("","ab")+item("","cd")+`<p style="width:auto;margin:0">ef</p>`+item("","gh")+item("","ij")+`</div>`,4))
+		check("CD12: each column set draws its rule",fmt.Sprint(strings.Count(string(dtDoc(`<div style="column-rule:2px solid #00ff00;`+cd12("column-span:all")[len(`<div style="`):])), "0 0.99609375 0 rg")),"2")
+		check("CD12: a set's first column is not left empty",at(`<div style="columns:2;column-gap:0"><div></div><p style="width:auto;margin:20px 0 0">aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii</p></div>`,0),"0 592.08984375")
 		check("and stretch makes an item as tall as its line",
 			fillH(`<div style="display:flex">`+item("background-color:#00ff00", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;align-self:flex-start", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+

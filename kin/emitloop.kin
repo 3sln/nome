@@ -46,7 +46,7 @@
                                cells-set blob-len blob-u8]]
             [nome.tablepaint :refer [tp-paint-inputs]]
             [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
-            [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
+            [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders pf-set-rules
                                     pf-radii pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
             [nome.dlbuild :refer [bg-space bg-colour bg-none bg-stride bs-stride bs-side-stride bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-owned-marker tx-stride tx-deco-colour]]
@@ -186,6 +186,7 @@
             (set g (+ g 1)))))
     (pf-borders boxes nodes t rows lens (new-cells) (new-cells) (new-cells)
                 (new-cells) (new-cells) (new-cells) borders)
+    (pf-set-rules boxes kids borders)
     (pf-radii boxes nodes t rows sizes (new-cells) (new-cells) (new-cells)
               (new-cells) (new-cells) (new-cells) root vw vh radii)
     (if (== (sv-enabled rows) 1)

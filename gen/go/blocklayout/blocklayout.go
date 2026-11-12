@@ -4806,6 +4806,28 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		var j int32 = cfirst
 		var r int32 = fm
 		port.CellsDrop(flts, fl0)
+		// A COLUMN THAT HOLDS ONLY EMPTY BOXES BEFORE THE CONTENT RUNS
+		// OUT (D1259) -- an empty block or white space, and the
+		// paragraph after it pushed whole to the next column, or a
+		// paragraph that took none of its lines -- breaks at the very
+		// start of a fragmentainer, which css-break-3 4.4 relaxes the
+		// orphans and widows rules before it takes. A balanced height
+		// at which the first column holds nothing but a three-line
+		// paragraph's top margin, the next column truncating it, is
+		// one no legal break fits, as `illegal` says.
+		var lk int32 = cfirst
+		var empty int32 = 1
+		for (empty == 1) && (lk < cend) {
+			if fragment.FrAt(frags, fragment.FlAt(links, lk, fragment.FlFrag()), fragment.FfBlockSize()) > 0 {
+				empty = 0
+			}
+			lk += 1
+		}
+		if empty == 1 {
+			if cstop != fragment.FrComplete() {
+				illegal = 1
+			}
+		}
 		for j < cend {
 			var jf int32 = fragment.FlAt(links, j, fragment.FlFrag())
 			var jx int32 = fragment.FlAt(links, j, fragment.FlInlineOffset())

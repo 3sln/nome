@@ -781,6 +781,62 @@ pub fn bt_wrap_inline(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
     bx_set(boxes, b, bf_count(), 1);
     return a;
 }
+pub fn bt_column_sets(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, b: i32, spans: &mut crate::port::Cells) -> i32 {
+    // A MULTICOL CONTAINER WITH SPANNERS IS COLUMN SETS AND SPANNERS
+    // (D1259, css-multicol-1 6.1): `column-span: all` splits the
+    // container's content into column sets above and below each spanner,
+    // and the spanner spans them all. Box `b`'s children are regrouped:
+    // each maximal run of children `spans` does not mark (one cell per
+    // child, 1 for a spanner) moves into ONE new anonymous block -- the
+    // column set, which `nome.layoutfill` makes the multicol box -- and
+    // the spanners stay `b`'s own children between them. The runs keep
+    // their slots in `kids`; `b`'s new list is appended. Answers how many
+    // sets it made; nought, and nothing moved, where none is a spanner.
+    let n: i32 = bx_at(boxes, b, bf_count());
+    let first: i32 = bx_at(boxes, b, bf_first());
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut any: i32 = 0;
+    let mut sets: i32 = 0;
+    let mut run: i32 = -1;
+    let mut k: i32 = 0;
+    while k < n {
+        if crate::port::cells_at(spans, k) == 1 {
+            any = 1;
+        }
+        k += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    k = 0;
+    while k <= n {
+        if (k == n) || (crate::port::cells_at(spans, k) == 1) {
+            if run >= 0 {
+                let a: i32 = bx_add(boxes, -1, ot_block(), it_flow(), 0);
+                bx_set(boxes, a, bf_first(), first + run);
+                bx_set(boxes, a, bf_count(), k - run);
+                crate::port::cells_push(order, a);
+                sets += 1;
+                run = -1;
+            }
+            if k < n {
+                crate::port::cells_push(order, crate::port::cells_at(kids, first + k));
+            }
+        } else if run < 0 {
+            run = k;
+        }
+        k += 1;
+    }
+    let at: i32 = crate::port::cells_len(kids);
+    let mut j: i32 = 0;
+    while j < crate::port::cells_len(order) {
+        crate::port::cells_push(kids, crate::port::cells_at(order, j));
+        j += 1;
+    }
+    bx_set(boxes, b, bf_first(), at);
+    bx_set(boxes, b, bf_count(), crate::port::cells_len(order));
+    return sets;
+}
 pub(crate) fn splits_around(disp: &mut crate::port::Cells, n: i32) -> i32 {
     // Does a block-level child BREAK this box rather than sit inside
     // it? Only a real inline box -- outer inline and inner flow.
