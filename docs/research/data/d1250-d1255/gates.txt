@@ -1,0 +1,27 @@
+engine rc=0 FAIL=0 (cap 900 fired; rerun at cap 1800)
+unit rc=0 FAIL=0
+limits rc=0 FAIL=0
+identity rc=0 FAIL=0
+driver rc=0 FAIL=0
+check rc=0 FAIL=0
+harnesses rc=0 FAIL=0
+ua rc=0 FAIL=0
+driverua rc=0 FAIL=0
+cascade rc=0 FAIL=0
+computed rc=0 FAIL=0
+values rc=0 FAIL=0
+tables rc=0 FAIL=0
+linebox rc=0 FAIL=0
+lines rc=0 FAIL=0
+flexcross rc=0 FAIL=0
+flexmain rc=0 FAIL=0
+flexline rc=0 FAIL=0
+boxtree rc=0 FAIL=0 (first run 133/135: two cases pinned the old marker placement, updated for D1254, then rerun)
+counters rc=0 FAIL=0
+wpt rc=0 FAIL=0
+reftest rc=0 FAIL=0
+acceptance-check rc=0 FAIL=0
+acceptance--verify rc=0 FAIL=0
+fonts rc=0 FAIL=0 (cap 900 fired; rerun at cap 1800)
+fuzz-replay rc=0 FAIL=0
+DONE

@@ -2896,7 +2896,17 @@ public static class Blocklayout {
         }
         return 0;
     }
-    internal static int BlFlexRow(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir, int reverse) {
+    internal static int BlFlexNaturals(nome.Port.Cells kidbuf, nome.Port.Cells frags, int kmark, int count) {
+        // Each item's block size as first laid out, one cell an item
+        // after the `count` item rows from `kmark`, for `bl-flex-relay`.
+        int i = 0;
+        while (i < count) {
+            nome.Port.CellsPush(kidbuf, Fragment.FrAt(frags, nome.Port.CellsAt(kidbuf, kmark + (i * 3)), Fragment.FfBlockSize()));
+            i += 1;
+        }
+        return count;
+    }
+    internal static int BlFlexRow(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir, int reverse, int forced) {
         int isize = BlInlineSize(model, box, avail, dir);
         int inner = BlContentAvail(model, box, isize);
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
@@ -2921,6 +2931,7 @@ public static class Blocklayout {
             }
             k += 1;
         }
+        BlFlexNaturals(kidbuf, frags, kmark, count);
         // LINE BY LINE (D949): `rd-flex-widths` collected the items into
         // lines and wrote each one's index into `bm-flex-line`, so a
         // `nowrap` container is one line and a wrapping one several. Each
@@ -2939,6 +2950,11 @@ public static class Blocklayout {
         int i = 0;
         if (Sizing.SzIsAuto(own) == 1) {
             own = Flexcross.CaNone();
+        }
+        // CD11, 9.8: a row laid out again as a flexed or stretched item
+        // (`bl-flex-relay`) has that DEFINITE height, as one of its own.
+        if (forced != Lu.LuNone()) {
+            own = forced;
         }
         while (i < count) {
             int li = BmAt(model, Fragment.FrAt(frags, nome.Port.CellsAt(kidbuf, kmark + (i * 3)), Fragment.FfBox()), BmFlexLine());
@@ -3074,7 +3090,7 @@ public static class Blocklayout {
         // item (`lx-sized-once`). A `nowrap` container is one line, and
         // `wrap-reverse` stacks its lines from the foot, so neither is
         // windowed: both stay monolithic, as a column does.
-        int lbase = kmark + (count * 3);
+        int lbase = kmark + (count * 4);
         int stop = nlines;
         int linked = count;
         int lshift = 0;
@@ -3191,7 +3207,8 @@ public static class Blocklayout {
         }
         if (stop == nlines) {
             if (l0 == 0) {
-                nome.Port.CellsDrop(kidbuf, lbase);
+                BlFlexRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, emarkF, emarkL, emarkR, inner, mode, dir);
+                nome.Port.CellsDrop(kidbuf, kmark + (count * 3));
                 if (own != Flexcross.CaNone()) {
                     content = own;
                 }
@@ -3450,11 +3467,14 @@ public static class Blocklayout {
         }
         return lw;
     }
-    internal static int BlFlexCol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir, int reverse) {
+    internal static int BlFlexCol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir, int reverse, int forced) {
         int isize = BlInlineSize(model, box, avail, dir);
         int inner = BlContentAvail(model, box, isize);
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
         int kmark = nome.Port.CellsLen(kidbuf);
+        int emarkF = nome.Port.CellsLen(frags);
+        int emarkL = nome.Port.CellsLen(links);
+        int emarkR = nome.Port.CellsLen(results);
         int gap = BmAt(model, box, BmColGap());
         int eis = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()));
         int ebs = Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()));
@@ -3470,6 +3490,7 @@ public static class Blocklayout {
             }
             k += 1;
         }
+        BlFlexNaturals(kidbuf, frags, kmark, count);
         // §9.7 ALONG THE BLOCK AXIS (D961): each item's flex base size is
         // its `flex-basis` where that is a length and its laid-out content
         // height otherwise; its automatic minimum (§4.5) is that content
@@ -3507,6 +3528,12 @@ public static class Blocklayout {
                 content = BmAt(model, box, BmBlockSize());
             }
         }
+        // CD11, 9.8: a column laid out again as a flexed or stretched
+        // item (`bl-flex-relay`) has that DEFINITE height.
+        if (forced != Lu.LuNone()) {
+            definite = 1;
+            content = forced;
+        }
         // CD11: an auto-height column's main size is its lines' height
         // clamped by its own min/max height (`bl-flex-auto-main`). When
         // the clamp moves it, the line is resolved and placed again
@@ -3540,10 +3567,110 @@ public static class Blocklayout {
         if (definite == 0) {
             content = tallest;
         }
+        BlFlexRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, emarkF, emarkL, emarkR, inner, mode, dir);
+        nome.Port.CellsDrop(kidbuf, kmark + (count * 3));
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int frag = BlFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
+    }
+    internal static int BlFlexRedo(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells frags, int kid, int f, int natural) {
+        // Whether an item is laid out again at its final size: a flex
+        // container whose `height` is `auto`, sized otherwise than its
+        // content.
+        if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) != Display.ItFlex()) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, kid, Adjoin.AfHeightAuto()) != 1) {
+            return 0;
+        }
+        if (Fragment.FrAt(frags, f, Fragment.FfBlockSize()) == natural) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BlFlexAgain(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int kid, int avail, int forced, int mode, int dir) {
+        // `bl-isolated` for a flex item laid out against a DEFINITE
+        // content block size `forced`: the same empty float arena, and
+        // the row or column algorithm asked directly with it.
+        int saved = nome.Port.CellsLen(flts);
+        int smark = nome.Port.CellsLen(kidbuf);
+        int fdir = BmAt(model, kid, BmFlexDir());
+        int f = -1;
+        int i = 0;
+        while (i < saved) {
+            nome.Port.CellsPush(kidbuf, nome.Port.CellsAt(flts, i));
+            i += 1;
+        }
+        nome.Port.CellsDrop(flts, 0);
+        if (fdir < 2) {
+            f = BlFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.LuNone(), mode, dir, fdir, forced);
+        } else {
+            f = BlFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, mode, dir, fdir - 2, forced);
+        }
+        nome.Port.CellsDrop(flts, 0);
+        i = 0;
+        while (i < saved) {
+            nome.Port.CellsPush(flts, nome.Port.CellsAt(kidbuf, smark + i));
+            i += 1;
+        }
+        nome.Port.CellsDrop(kidbuf, smark);
+        return f;
+    }
+    internal static int BlFlexRelay(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int kmark, int count, int emarkF, int emarkL, int emarkR, int inner, int mode, int dir) {
+        // The `count` placed items from `kmark`, their first block sizes
+        // after them (`bl-flex-naturals`), laid out again when one is a
+        // flex container that ended at another size (see above). Answers
+        // how many were laid out at a definite size.
+        int nat = kmark + (count * 3);
+        int need = 0;
+        int i = 0;
+        while (i < count) {
+            int f = nome.Port.CellsAt(kidbuf, kmark + (i * 3));
+            int fb = Fragment.FrAt(frags, f, Fragment.FfBox());
+            int fnat = nome.Port.CellsAt(kidbuf, nat + i);
+            if (BlFlexRedo(boxes, facts, frags, fb, f, fnat) == 1) {
+                need += 1;
+            }
+            i += 1;
+        }
+        if (need == 0) {
+            return 0;
+        }
+        // EACH ITEM'S BOX, FINAL SIZE AND WHETHER IT IS REDONE, kept
+        // above the naturals, before everything laid out is dropped.
+        int sbase = nome.Port.CellsLen(kidbuf);
+        int s = 0;
+        while (s < count) {
+            int f = nome.Port.CellsAt(kidbuf, kmark + (s * 3));
+            int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
+            int snat = nome.Port.CellsAt(kidbuf, nat + s);
+            int sredo = BlFlexRedo(boxes, facts, frags, kb, f, snat);
+            nome.Port.CellsPush(kidbuf, kb);
+            nome.Port.CellsPush(kidbuf, Fragment.FrAt(frags, f, Fragment.FfBlockSize()));
+            nome.Port.CellsPush(kidbuf, sredo);
+            s += 1;
+        }
+        nome.Port.CellsDrop(frags, emarkF);
+        nome.Port.CellsDrop(links, emarkL);
+        nome.Port.CellsDrop(results, emarkR);
+        s = 0;
+        while (s < count) {
+            int kb = nome.Port.CellsAt(kidbuf, sbase + (s * 3));
+            int size = nome.Port.CellsAt(kidbuf, (sbase + (s * 3)) + 1);
+            int forced = size - (Lu.LuClamp(BmAt(model, kb, BmEdgesBlockStart())) + Lu.LuClamp(BmAt(model, kb, BmEdgesBlockEnd())));
+            int rf = -1;
+            if (nome.Port.CellsAt(kidbuf, (sbase + (s * 3)) + 2) == 1) {
+                rf = BlFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, forced, mode, dir);
+            } else {
+                rf = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+            }
+            nome.Port.CellsSet(frags, (rf * Fragment.FrStride()) + Fragment.FfBlockSize(), size);
+            nome.Port.CellsSet(kidbuf, kmark + (s * 3), rf);
+            s += 1;
+        }
+        nome.Port.CellsDrop(kidbuf, sbase);
+        return need;
     }
     public static int BlGridLineOk(nome.Port.Cells spans, int sbase, int n, int r) {
         // P4.11 S1: whether row line `r` is a legal break -- true when
@@ -5182,9 +5309,9 @@ public static class Blocklayout {
         if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlex()) {
             int fdir = BmAt(model, box, BmFlexDir());
             if (fdir < 2) {
-                return BlFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir);
+                return BlFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir, Lu.LuNone());
             } else {
-                return BlFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir - 2);
+                return BlFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir - 2, Lu.LuNone());
             }
         }
         // AND A MULTICOL CONTAINER (P4.9 S2), a block container whose

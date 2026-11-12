@@ -3148,7 +3148,18 @@ func blFlexCrossCands(cands *port.Cells, frags *port.Cells, kidbuf *port.Cells, 
 	return 0
 }
 
-func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, reverse int32) int32 {
+func blFlexNaturals(kidbuf *port.Cells, frags *port.Cells, kmark int32, count int32) int32 {
+	// Each item's block size as first laid out, one cell an item
+	// after the `count` item rows from `kmark`, for `bl-flex-relay`.
+	var i int32 = 0
+	for i < count {
+		port.CellsPush(kidbuf, fragment.FrAt(frags, port.CellsAt(kidbuf, kmark+(i*3)), fragment.FfBlockSize()))
+		i += 1
+	}
+	return count
+}
+
+func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, reverse int32, forced int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
@@ -3173,6 +3184,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		}
 		k += 1
 	}
+	blFlexNaturals(kidbuf, frags, kmark, count)
 	// LINE BY LINE (D949): `rd-flex-widths` collected the items into
 	// lines and wrote each one's index into `bm-flex-line`, so a
 	// `nowrap` container is one line and a wrapping one several. Each
@@ -3191,6 +3203,11 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var i int32 = 0
 	if sizing.SzIsAuto(own) == 1 {
 		own = flexcross.CaNone()
+	}
+	// CD11, 9.8: a row laid out again as a flexed or stretched item
+	// (`bl-flex-relay`) has that DEFINITE height, as one of its own.
+	if forced != lu.LuNone() {
+		own = forced
 	}
 	for i < count {
 		var li int32 = BmAt(model, fragment.FrAt(frags, port.CellsAt(kidbuf, kmark+(i*3)), fragment.FfBox()), BmFlexLine())
@@ -3326,7 +3343,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// item (`lx-sized-once`). A `nowrap` container is one line, and
 	// `wrap-reverse` stacks its lines from the foot, so neither is
 	// windowed: both stay monolithic, as a column does.
-	var lbase int32 = kmark + (count * 3)
+	var lbase int32 = kmark + (count * 4)
 	var stop int32 = nlines
 	var linked int32 = count
 	var lshift int32 = 0
@@ -3443,7 +3460,8 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	}
 	if stop == nlines {
 		if l0 == 0 {
-			port.CellsDrop(kidbuf, lbase)
+			blFlexRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, emarkF, emarkL, emarkR, inner, mode, dir)
+			port.CellsDrop(kidbuf, kmark+(count*3))
 			if own != flexcross.CaNone() {
 				content = own
 			}
@@ -3707,11 +3725,14 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 	return lw
 }
 
-func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32, reverse int32) int32 {
+func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32, reverse int32, forced int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var kmark int32 = port.CellsLen(kidbuf)
+	var emarkF int32 = port.CellsLen(frags)
+	var emarkL int32 = port.CellsLen(links)
+	var emarkR int32 = port.CellsLen(results)
 	var gap int32 = BmAt(model, box, BmColGap())
 	var eis int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))
 	var ebs int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
@@ -3727,6 +3748,7 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		}
 		k += 1
 	}
+	blFlexNaturals(kidbuf, frags, kmark, count)
 	// §9.7 ALONG THE BLOCK AXIS (D961): each item's flex base size is
 	// its `flex-basis` where that is a length and its laid-out content
 	// height otherwise; its automatic minimum (§4.5) is that content
@@ -3764,6 +3786,12 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			content = BmAt(model, box, BmBlockSize())
 		}
 	}
+	// CD11, 9.8: a column laid out again as a flexed or stretched
+	// item (`bl-flex-relay`) has that DEFINITE height.
+	if forced != lu.LuNone() {
+		definite = 1
+		content = forced
+	}
 	// CD11: an auto-height column's main size is its lines' height
 	// clamped by its own min/max height (`bl-flex-auto-main`). When
 	// the clamp moves it, the line is resolved and placed again
@@ -3797,10 +3825,113 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	if definite == 0 {
 		content = tallest
 	}
+	blFlexRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, emarkF, emarkL, emarkR, inner, mode, dir)
+	port.CellsDrop(kidbuf, kmark+(count*3))
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
+}
+
+func blFlexRedo(boxes *port.Cells, facts *port.Cells, frags *port.Cells, kid int32, f int32, natural int32) int32 {
+	// Whether an item is laid out again at its final size: a flex
+	// container whose `height` is `auto`, sized otherwise than its
+	// content.
+	if boxtree.BxAt(boxes, kid, boxtree.BfInner()) != display.ItFlex() {
+		return 0
+	}
+	if adjoin.AfAt(facts, kid, adjoin.AfHeightAuto()) != 1 {
+		return 0
+	}
+	if fragment.FrAt(frags, f, fragment.FfBlockSize()) == natural {
+		return 0
+	}
+	return 1
+}
+
+func blFlexAgain(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, kid int32, avail int32, forced int32, mode int32, dir int32) int32 {
+	// `bl-isolated` for a flex item laid out against a DEFINITE
+	// content block size `forced`: the same empty float arena, and
+	// the row or column algorithm asked directly with it.
+	var saved int32 = port.CellsLen(flts)
+	var smark int32 = port.CellsLen(kidbuf)
+	var fdir int32 = BmAt(model, kid, BmFlexDir())
+	var f int32 = -1
+	var i int32 = 0
+	for i < saved {
+		port.CellsPush(kidbuf, port.CellsAt(flts, i))
+		i += 1
+	}
+	port.CellsDrop(flts, 0)
+	if fdir < 2 {
+		f = blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), mode, dir, fdir, forced)
+	} else {
+		f = blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, mode, dir, fdir-2, forced)
+	}
+	port.CellsDrop(flts, 0)
+	i = 0
+	for i < saved {
+		port.CellsPush(flts, port.CellsAt(kidbuf, smark+i))
+		i += 1
+	}
+	port.CellsDrop(kidbuf, smark)
+	return f
+}
+
+func blFlexRelay(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, kmark int32, count int32, emarkF int32, emarkL int32, emarkR int32, inner int32, mode int32, dir int32) int32 {
+	// The `count` placed items from `kmark`, their first block sizes
+	// after them (`bl-flex-naturals`), laid out again when one is a
+	// flex container that ended at another size (see above). Answers
+	// how many were laid out at a definite size.
+	var nat int32 = kmark + (count * 3)
+	var need int32 = 0
+	var i int32 = 0
+	for i < count {
+		var f int32 = port.CellsAt(kidbuf, kmark+(i*3))
+		var fb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var fnat int32 = port.CellsAt(kidbuf, nat+i)
+		if blFlexRedo(boxes, facts, frags, fb, f, fnat) == 1 {
+			need += 1
+		}
+		i += 1
+	}
+	if need == 0 {
+		return 0
+	}
+	// EACH ITEM'S BOX, FINAL SIZE AND WHETHER IT IS REDONE, kept
+	// above the naturals, before everything laid out is dropped.
+	var sbase int32 = port.CellsLen(kidbuf)
+	var s int32 = 0
+	for s < count {
+		var f int32 = port.CellsAt(kidbuf, kmark+(s*3))
+		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var snat int32 = port.CellsAt(kidbuf, nat+s)
+		var sredo int32 = blFlexRedo(boxes, facts, frags, kb, f, snat)
+		port.CellsPush(kidbuf, kb)
+		port.CellsPush(kidbuf, fragment.FrAt(frags, f, fragment.FfBlockSize()))
+		port.CellsPush(kidbuf, sredo)
+		s += 1
+	}
+	port.CellsDrop(frags, emarkF)
+	port.CellsDrop(links, emarkL)
+	port.CellsDrop(results, emarkR)
+	s = 0
+	for s < count {
+		var kb int32 = port.CellsAt(kidbuf, sbase+(s*3))
+		var size int32 = port.CellsAt(kidbuf, (sbase+(s*3))+1)
+		var forced int32 = size - (lu.LuClamp(BmAt(model, kb, BmEdgesBlockStart())) + lu.LuClamp(BmAt(model, kb, BmEdgesBlockEnd())))
+		var rf int32 = -1
+		if port.CellsAt(kidbuf, (sbase+(s*3))+2) == 1 {
+			rf = blFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, forced, mode, dir)
+		} else {
+			rf = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+		}
+		port.CellsSet(frags, (rf*fragment.FrStride())+fragment.FfBlockSize(), size)
+		port.CellsSet(kidbuf, kmark+(s*3), rf)
+		s += 1
+	}
+	port.CellsDrop(kidbuf, sbase)
+	return need
 }
 
 func BlGridLineOk(spans *port.Cells, sbase int32, n int32, r int32) int32 {
@@ -5488,9 +5619,9 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
 		var fdir int32 = BmAt(model, box, BmFlexDir())
 		if fdir < 2 {
-			return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir)
+			return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir, lu.LuNone())
 		} else {
-			return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir-2)
+			return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir-2, lu.LuNone())
 		}
 	}
 	// AND A MULTICOL CONTAINER (P4.9 S2), a block container whose

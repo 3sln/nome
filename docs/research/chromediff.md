@@ -679,6 +679,91 @@ byte-identical to 52d870a7 and 21 changed, none errored. Attribution: D1247
 
 Data: data/d1249/inventory-four-host.json.gz, inventory-summary.json.
 
+## After CD27, CD19, CD16, CD17, CD26 and CD11 (D1250-D1255)
+
+Re-run on 2026-11-11 with the same corpus, Chrome 157.0.8103.39 and Poppler
+26.08.0. "Before" is the Go driver built at e86c7dd8 (D1249's runtime,
+re-measured: identical counts); "after" is the D1255 tree.
+
+| | render error | page count/size | geometry | pixels |
+| --- | --- | --- | --- | --- |
+| corpus, before | 0 | 2 | 50 | 21 |
+| corpus, after | 0 | 2 | 48 | 23 |
+| repros, before | 0 | 0 | 12 | 19 |
+| repros, after | 0 | 0 | 8 | 23 |
+
+**Corpus: 9 better, 64 the same, none worse. Repros: 6 better, 25 the same,
+none worse** (data/d1250-d1255/chromediff-compare.txt).
+
+- badge-conference (CD11): 46% -> 0% displaced, 83.4 -> 0.0pt; the centred
+  name in its flexed column.
+- report-callouts (CD16): 96% -> 0%; the badge's margins make its line.
+- form-survey (CD16, CD14's textarea): 48.6 -> 7.9pt.
+- certificate-completion (CD17, CD19): the recipient's name is drawn and the
+  seal breaks at its `<br>`; 26% -> 24%.
+- fw-pricing (CD11): 65% -> 63%; what is left is horizontal (its columns).
+- fw-positioned-badges, ticket-event, invoice-bootstrap, invoice-inline-block:
+  smaller residues (inline-blocks in anonymous blocks).
+- Repros: flex-br, inline-block-auto-margin, inline-block-margin and
+  textarea-height 100/67/82/64% -> 0%; flex-nested-definite 89% -> 12%,
+  94.4 -> 0.0pt; legend-select-width ink MAE 0.0064 -> 0.0038 (its select
+  is an inline-block in an anonymous block).
+
+What each decision did:
+
+- **D1250 (CD27)** HTML 15.3.8's prose `align` hints on table groups, rows
+  and cells, transcribed beside the extracted hints.
+- **D1251 (CD19)** a `<br>`/`<wbr>` stays in a flex or grid container's child
+  text run.
+- **D1252 (CD16, CD14)** the text pass walks in post-order where an atomic
+  inline sits inside a box numbered after it (an anonymous block), so its
+  margin box reaches the line; an absolutely positioned box takes no room on
+  its line.
+- **D1253 (CD17)** an in-flow atomic inline's `auto` margins are 0.
+- **D1254 (CD26)** an outside marker opens a leading block's first line.
+- **D1255 (CD11)** a flexed or stretched item that is a flex container is laid
+  out again at its definite size.
+
+Every one is the spec's rule, cited in its D row, and Chrome happens to agree;
+none touches the keep-nome list (GCPM, no shrink-to-fit, unsnapped hairlines,
+`line-height: normal`).
+
+**Found, not done.** The legacy "align descendants" half of HTML's `align`
+attributes (also `div[align]`); a nested list item's outer marker
+(doc-lists-nested, `<li><ul><li>`), which still takes a line of its own;
+a windowed (paginated, wrapping) flex row does not lay an item out again at
+its definite size.
+
+### Inventory after CD27-CD11 (D1250-D1255)
+
+**Method.** All four hosts rendered the 1090-input inventory with drivers
+built from the D1255 tree; "before" is d1249's recorded after-hashes
+(96574282, whose runtime e86c7dd8 shares). Each changed input was rendered
+again with a Go driver built at e86c7dd8 plus each fix alone, and its words
+and rasters compared, to attribute it.
+
+**Result.** All four hosts agree on all 1090. 1052 are byte-identical and 38
+changed, none errored (book/192 in C# hit the 300s stage limit under gate
+load; with the limit raised it matches, at 117s CPU before and after).
+Attribution: D1252 35, D1254 3, D1253 1 (css-flexbox-1, also D1252's);
+D1250, D1251 and D1255 changed no inventory input.
+
+- **D1252** (35): 29 W3C specifications, whose `a.self-link` (absolutely
+  positioned, `height: 2em`) no longer makes a heading's line 2em tall
+  (26 of them one to three pages shorter) and whose inline-blocks in
+  anonymous blocks size their lines; driver render/doc.html (an inline-flex,
+  0.8pt) and selectors/content.html (two selects); and four acceptance probes
+  whose rasters are identical and whose bytes moved because the post-order
+  walk uses glyphs first in another order, which the font subsets follow.
+  Intended: CSS 2.1 10.8.1, 9.6.
+- **D1254** (3): css2-tables, HTML's rendering section (two pages shorter) and
+  woff1: `<li><p>` markers hang on the paragraph's first line. Intended: CSS
+  Lists 3 3.5.
+- **D1253** (1): css-flexbox-1's `BUY NOW` buttons (`margin: 0 auto` on an
+  inline-block) are drawn. Intended: CSS 2.1 10.3.9.
+
+Data: data/d1250-d1255/inventory-four-host.json.gz, inventory-summary.json.
+
 ## Rust spot check
 
 The Rust driver, built from the same HEAD in a detached worktree, produced

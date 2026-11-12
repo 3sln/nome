@@ -3271,6 +3271,36 @@
           (set c (+ c 1)))))
   (return 0))
 
+;; ------------------------------ a flexed item's definite size (CD11, D1255)
+;;
+;; css-flexbox-1 9.8: "If a flex item has a definite flex basis or the flex
+;; container has a definite main size, the item's post-flexing main size is
+;; treated as definite" and, 9.4 step 11, a stretched item's cross size is
+;; definite too -- so a flex container that is itself an item is laid out
+;; again AGAINST that size: a nested column's `justify-content` and `flex: 1`
+;; have its free space (repro flex-nested-definite; badge-conference,
+;; fw-pricing). The first layout of every item is at its content size; the
+;; container then grows or stretches it. When an item that is a flex
+;; container with an `auto` height ends at another size than it was laid out
+;; at, EVERY item is laid out again (D999's reason: a fragment laid out and
+;; left unlinked would be the one `fr-first-of` finds), that one at its final
+;; size (`bl-flex-again`) and the rest as before, pure and so identically, and
+;; each put back where it was placed. No such item, nothing is redone.
+
+(declarefn bl-flex-relay)
+(declarefn bl-flex-again)
+
+(defn ^I32 bl-flex-naturals [^:mut ^Cells kidbuf ^Cells frags ^I32 kmark
+                             ^I32 count]
+  (comment "Each item's block size as first laid out, one cell an item")
+  (comment "after the `count` item rows from `kmark`, for `bl-flex-relay`.")
+  (let [^:mut ^I32 i 0]
+    (while (< i count)
+      (do (cells-push kidbuf (fr-at frags (cells-at kidbuf (+ kmark (* i 3)))
+                                    (ff-block-size)))
+          (set i (+ i 1)))))
+  (return count))
+
 (defn ^I32 bl-flex-row [^:mut ^Cells frags ^:mut ^Cells links
                         ^:mut ^Cells results ^:mut ^Cells struts
                         ^:mut ^Cells kidbuf
@@ -3279,7 +3309,7 @@
                         ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                         ^:mut ^Cells tokens ^Cells intr ^Cells heights
                         ^I32 box ^I32 avail ^I32 room ^I32 mode ^I32 dir
-                        ^I32 reverse]
+                        ^I32 reverse ^I32 forced]
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
         ^I32 n (bx-at boxes box (bf-count))
@@ -3308,6 +3338,7 @@
                 (bl-buffer kidbuf f 0 0)
                 (set count (+ count 1)))))
           (set k (+ k 1))))
+    (bl-flex-naturals kidbuf frags kmark count)
     (comment "LINE BY LINE (D949): `rd-flex-widths` collected the items into")
     (comment "lines and wrote each one's index into `bm-flex-line`, so a")
     (comment "`nowrap` container is one line and a wrapping one several. Each")
@@ -3326,6 +3357,10 @@
           ^:mut ^I32 i 0]
       (if (== (sz-is-auto own) 1)
         (set own (ca-none)))
+      (comment "CD11, 9.8: a row laid out again as a flexed or stretched item")
+      (comment "(`bl-flex-relay`) has that DEFINITE height, as one of its own.")
+      (if (!= forced (lu-none))
+        (set own forced))
       (while (< i count)
         (do (let [^I32 li (bm-at model (fr-at frags (cells-at kidbuf (+ kmark (* i 3)))
                                               (ff-box))
@@ -3460,7 +3495,7 @@
       (comment "item (`lx-sized-once`). A `nowrap` container is one line, and")
       (comment "`wrap-reverse` stacks its lines from the foot, so neither is")
       (comment "windowed: both stay monolithic, as a column does.")
-      (let [^I32 lbase (+ kmark (* count 3))
+      (let [^I32 lbase (+ kmark (* count 4))
             ^:mut ^I32 stop nlines
             ^:mut ^I32 linked count
             ^:mut ^I32 lshift 0
@@ -3575,7 +3610,11 @@
               (cells-drop kidbuf wbase))))
         (if (== stop nlines)
           (if (== l0 0)
-            (do (cells-drop kidbuf lbase)
+            (do (bl-flex-relay frags links results struts kidbuf boxes kids
+                               facts cands model flts brk lines tokens intr
+                               heights kmark count emark-f emark-l emark-r
+                               inner mode dir)
+                (cells-drop kidbuf (+ kmark (* count 3)))
                 (if (!= own (ca-none))
                   (set content own)))))
         (comment "`wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each")
@@ -3842,11 +3881,15 @@
                         ^:mut ^Cells cands
                         ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                         ^:mut ^Cells tokens ^Cells intr ^Cells heights
-                        ^I32 box ^I32 avail ^I32 mode ^I32 dir ^I32 reverse]
+                        ^I32 box ^I32 avail ^I32 mode ^I32 dir ^I32 reverse
+                        ^I32 forced]
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
         ^I32 n (bx-at boxes box (bf-count))
         ^I32 kmark (cells-len kidbuf)
+        ^I32 emark-f (cells-len frags)
+        ^I32 emark-l (cells-len links)
+        ^I32 emark-r (cells-len results)
         ^I32 gap (bm-at model box (bm-col-gap))
         ^I32 eis (lu-clamp (bm-at model box (bm-edges-inline-start)))
         ^I32 ebs (lu-clamp (bm-at model box (bm-edges-block-start)))
@@ -3863,6 +3906,7 @@
                 (bl-buffer kidbuf f 0 0)
                 (set count (+ count 1)))))
           (set k (+ k 1))))
+    (bl-flex-naturals kidbuf frags kmark count)
     (comment "§9.7 ALONG THE BLOCK AXIS (D961): each item's flex base size is")
     (comment "its `flex-basis` where that is a length and its laid-out content")
     (comment "height otherwise; its automatic minimum (§4.5) is that content")
@@ -3898,6 +3942,11 @@
         (if (== (af-at facts box (af-height-auto)) 0)
           (do (set definite 1)
               (set content (bm-at model box (bm-block-size))))))
+      (comment "CD11, 9.8: a column laid out again as a flexed or stretched")
+      (comment "item (`bl-flex-relay`) has that DEFINITE height.")
+      (if (!= forced (lu-none))
+        (do (set definite 1)
+            (set content forced)))
       (comment "CD11: an auto-height column's main size is its lines' height")
       (comment "clamped by its own min/max height (`bl-flex-auto-main`). When")
       (comment "the clamp moves it, the line is resolved and placed again")
@@ -3926,6 +3975,10 @@
                       (set cpass 1)))))))
       (if (== definite 0)
         (set content tallest))
+      (bl-flex-relay frags links results struts kidbuf boxes kids facts cands
+                     model flts brk lines tokens intr heights kmark count
+                     emark-f emark-l emark-r inner mode dir)
+      (cells-drop kidbuf (+ kmark (* count 3)))
       (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
             ^I32 frag (bl-fragment model facts frags box isize (+ ebs (+ content ebe)) mode span
                                count (fr-no-baseline) (fr-no-baseline)
@@ -3934,6 +3987,119 @@
                 (bl-margin (bm-at model box (bm-margin-block-start)))
                 (bl-margin (bm-at model box (bm-margin-block-end))) 0)
         (return frag)))))
+
+(defn ^I32 bl-flex-redo [^Cells boxes ^Cells facts ^Cells frags
+                         ^I32 kid ^I32 f ^I32 natural]
+  (comment "Whether an item is laid out again at its final size: a flex")
+  (comment "container whose `height` is `auto`, sized otherwise than its")
+  (comment "content.")
+  (if (!= (bx-at boxes kid (bf-inner)) (it-flex))
+    (return 0))
+  (if (!= (af-at facts kid (af-height-auto)) 1)
+    (return 0))
+  (if (== (fr-at frags f (ff-block-size)) natural)
+    (return 0))
+  (return 1))
+
+(defn ^I32 bl-flex-again [^:mut ^Cells frags ^:mut ^Cells links
+                          ^:mut ^Cells results ^:mut ^Cells struts
+                          ^:mut ^Cells kidbuf
+                          ^Cells boxes ^Cells kids ^Cells facts
+                          ^:mut ^Cells cands
+                          ^Cells model ^:mut ^Cells flts ^Cells brk
+                          ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                          ^Cells heights
+                          ^I32 kid ^I32 avail ^I32 forced ^I32 mode ^I32 dir]
+  (comment "`bl-isolated` for a flex item laid out against a DEFINITE")
+  (comment "content block size `forced`: the same empty float arena, and")
+  (comment "the row or column algorithm asked directly with it.")
+  (let [^I32 saved (cells-len flts)
+        ^I32 smark (cells-len kidbuf)
+        ^I32 fdir (bm-at model kid (bm-flex-dir))
+        ^:mut ^I32 f -1
+        ^:mut ^I32 i 0]
+    (while (< i saved)
+      (do (cells-push kidbuf (cells-at flts i))
+          (set i (+ i 1))))
+    (cells-drop flts 0)
+    (if (< fdir 2)
+      (set f (bl-flex-row frags links results struts kidbuf boxes kids facts
+                          cands model flts brk lines tokens intr heights kid
+                          avail (lu-none) mode dir fdir forced))
+      (set f (bl-flex-col frags links results struts kidbuf boxes kids facts
+                          cands model flts brk lines tokens intr heights kid
+                          avail mode dir (- fdir 2) forced)))
+    (cells-drop flts 0)
+    (set i 0)
+    (while (< i saved)
+      (do (cells-push flts (cells-at kidbuf (+ smark i)))
+          (set i (+ i 1))))
+    (cells-drop kidbuf smark)
+    (return f)))
+
+(defn ^I32 bl-flex-relay [^:mut ^Cells frags ^:mut ^Cells links
+                          ^:mut ^Cells results ^:mut ^Cells struts
+                          ^:mut ^Cells kidbuf
+                          ^Cells boxes ^Cells kids ^Cells facts
+                          ^:mut ^Cells cands
+                          ^Cells model ^:mut ^Cells flts ^Cells brk
+                          ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                          ^Cells heights ^I32 kmark ^I32 count
+                          ^I32 emark-f ^I32 emark-l ^I32 emark-r
+                          ^I32 inner ^I32 mode ^I32 dir]
+  (comment "The `count` placed items from `kmark`, their first block sizes")
+  (comment "after them (`bl-flex-naturals`), laid out again when one is a")
+  (comment "flex container that ended at another size (see above). Answers")
+  (comment "how many were laid out at a definite size.")
+  (let [^I32 nat (+ kmark (* count 3))
+        ^:mut ^I32 need 0
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^I32 f (cells-at kidbuf (+ kmark (* i 3)))
+                ^I32 fb (fr-at frags f (ff-box))
+                ^I32 fnat (cells-at kidbuf (+ nat i))]
+            (if (== (bl-flex-redo boxes facts frags fb f fnat) 1)
+              (set need (+ need 1))))
+          (set i (+ i 1))))
+    (if (== need 0)
+      (return 0))
+    (comment "EACH ITEM'S BOX, FINAL SIZE AND WHETHER IT IS REDONE, kept")
+    (comment "above the naturals, before everything laid out is dropped.")
+    (let [^I32 sbase (cells-len kidbuf)
+          ^:mut ^I32 s 0]
+      (while (< s count)
+        (do (let [^I32 f (cells-at kidbuf (+ kmark (* s 3)))
+                  ^I32 kb (fr-at frags f (ff-box))
+                  ^I32 snat (cells-at kidbuf (+ nat s))
+                  ^I32 sredo (bl-flex-redo boxes facts frags kb f snat)]
+              (cells-push kidbuf kb)
+              (cells-push kidbuf (fr-at frags f (ff-block-size)))
+              (cells-push kidbuf sredo))
+            (set s (+ s 1))))
+      (cells-drop frags emark-f)
+      (cells-drop links emark-l)
+      (cells-drop results emark-r)
+      (set s 0)
+      (while (< s count)
+        (do (let [^I32 kb (cells-at kidbuf (+ sbase (* s 3)))
+                  ^I32 size (cells-at kidbuf (+ (+ sbase (* s 3)) 1))
+                  ^I32 forced (- size (+ (lu-clamp (bm-at model kb (bm-edges-block-start)))
+                                         (lu-clamp (bm-at model kb (bm-edges-block-end)))))
+                  ^:mut ^I32 rf -1]
+              (if (== (cells-at kidbuf (+ (+ sbase (* s 3)) 2)) 1)
+                (set rf (bl-flex-again frags links results struts kidbuf boxes
+                                       kids facts cands model flts brk lines
+                                       tokens intr heights kb inner forced
+                                       mode dir))
+                (set rf (bl-isolated frags links results struts kidbuf boxes
+                                     kids facts cands model flts brk lines
+                                     tokens intr heights kb inner (lu-none) -1
+                                     (bk-type-page) mode dir)))
+              (cells-set frags (+ (* rf (fr-stride)) (ff-block-size)) size)
+              (cells-set kidbuf (+ kmark (* s 3)) rf))
+            (set s (+ s 1))))
+      (cells-drop kidbuf sbase)
+      (return need))))
 
 ;; ----------------------------------------------------------- a grid (D951)
 ;;
@@ -5504,10 +5670,10 @@
       (if (< fdir 2)
         (return (bl-flex-row frags links results struts kidbuf boxes kids facts
                              cands model flts brk lines tokens intr heights box
-                             avail room mode dir fdir))
+                             avail room mode dir fdir (lu-none)))
         (return (bl-flex-col frags links results struts kidbuf boxes kids facts
                              cands model flts brk lines tokens intr heights box
-                             avail mode dir (- fdir 2))))))
+                             avail mode dir (- fdir 2) (lu-none))))))
   (comment "AND A MULTICOL CONTAINER (P4.9 S2), a block container whose")
   (comment "children are poured into columns. A box holding LINES directly")
   (comment "is not taken: its own lines are not broken at the column width.")

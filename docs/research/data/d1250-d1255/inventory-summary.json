@@ -1,0 +1,135 @@
+{
+ "decisions": "D1250-D1255 (P8.9 CD27, CD19, CD16, CD17, CD26, CD11)",
+ "listing": "2a688e7 (D1204, 1090 inputs), inputs and roots as kin/scripts/overflow-inventory",
+ "method": "every input rendered by all four hosts (--stage=render --base=https://example.org/d/) with drivers built from the D1255 tree, compared with d1249's recorded after-hashes (96574282, whose runtime e86c7dd8 shares); each changed input re-rendered with a Go driver built at e86c7dd8 plus each fix alone to attribute it, and its words (pdftotext -bbox) and rasters compared with e86c7dd8's. book/192 in C# hit the 300s stage limit under gate load and was re-rendered with NOME_LIMIT_STAGE_MS raised: same hash as the other three, 117s CPU before and after.",
+ "inputs": 1090,
+ "identical": 1052,
+ "changed": 38,
+ "errors": [],
+ "all_four_agree": true,
+ "per_decision": {
+  "D1250": 0,
+  "D1251": 0,
+  "D1252": 35,
+  "D1253": 1,
+  "D1254": 3,
+  "D1255": 0
+ },
+ "attribution": {
+  "test/acceptance/filterinput/case-94.html": [
+   "D1252"
+  ],
+  "test/acceptance/invoice-static-controls.html": [
+   "D1252"
+  ],
+  "test/acceptance/shadowinput/probes.html": [
+   "D1252"
+  ],
+  "test/acceptance/shadowinput/values.html": [
+   "D1252"
+  ],
+  "test/background/css-backgrounds-3.html": [
+   "D1252"
+  ],
+  "test/background/css-images-3.html": [
+   "D1252"
+  ],
+  "test/bookmark/css-content-3.html": [
+   "D1252"
+  ],
+  "test/bookmark/css-gcpm-3.html": [
+   "D1252"
+  ],
+  "test/boxtree/css-display-3.html": [
+   "D1252"
+  ],
+  "test/breaks/css-break-3.html": [
+   "D1252"
+  ],
+  "test/clip/css-masking-1.html": [
+   "D1252"
+  ],
+  "test/clip/css-shapes-1.html": [
+   "D1252"
+  ],
+  "test/clip/filter-effects-1.html": [
+   "D1252"
+  ],
+  "test/counters/css-counter-styles-3.html": [
+   "D1252"
+  ],
+  "test/counters/css-lists-3-ed.html": [
+   "D1252"
+  ],
+  "test/counters/css-lists-3.html": [
+   "D1252"
+  ],
+  "test/driver/render/doc.html": [
+   "D1252"
+  ],
+  "test/firstletter/css-pseudo-4.html": [
+   "D1252"
+  ],
+  "test/flex/css-flexbox-1.html": [
+   "D1252",
+   "D1253"
+  ],
+  "test/gradient/css-images-4.html": [
+   "D1252"
+  ],
+  "test/grid/css-grid-2.html": [
+   "D1252"
+  ],
+  "test/logical/css-logical-1.html": [
+   "D1252"
+  ],
+  "test/mathfn/css-values-4.html": [
+   "D1252"
+  ],
+  "test/multicol/css-multicol-1.html": [
+   "D1252"
+  ],
+  "test/pagebox/css-page-3.html": [
+   "D1252"
+  ],
+  "test/pagefloats/css-page-floats-3.html": [
+   "D1252"
+  ],
+  "test/running/css-gcpm-3.html": [
+   "D1252"
+  ],
+  "test/selectors/content.html": [
+   "D1252"
+  ],
+  "test/selectors/selectors-4.html": [
+   "D1252"
+  ],
+  "test/surface/compositing-1.html": [
+   "D1252"
+  ],
+  "test/tables/css2-tables.html": [
+   "D1254"
+  ],
+  "test/transform/css-transforms-1.html": [
+   "D1252"
+  ],
+  "test/transform/css-transforms-2.html": [
+   "D1252"
+  ],
+  "test/ua/rendering.html": [
+   "D1254"
+  ],
+  "test/wm/css-writing-modes-4.html": [
+   "D1252"
+  ],
+  "test/woff/woff1.html": [
+   "D1254"
+  ],
+  "test/wspace/css-text-3.html": [
+   "D1252"
+  ],
+  "test/xref/css-content-3.html": [
+   "D1252"
+  ]
+ }
+}

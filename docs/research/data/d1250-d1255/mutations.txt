@@ -1,0 +1,24 @@
+CD27 RED engine: no table align hints (HEAD) (kin/scripts/uasheet.py) -- CD27: td align=right, center, MIDDLE; CD27: th align=left and justify are not centred; CD27: a row's and a body's align is inherited by their cells
+CD19 RED engine: a br is not part of a text run (HEAD) (kin/boxtree.kin) -- CD19: a br breaks a flex container's anonymous item; CD19: a wbr is a break opportunity in it; CD19: a lone br between items is no item
+CD16 RED engine: postorder only for math/vector (HEAD) (kin/textpass.kin) [superseded: against the first CD16 version] -- CD16: an inline-block's vertical margins make its line in an anonymous block; CD16: so does its height
+CD17 RED engine: auto margins left auto (HEAD) (kin/blocklayout.kin) -- CD17: an inline-block's auto margins are nought
+CD26 RED engine: no marker target (HEAD) (kin/boxtree.kin) -- CD26: <li><p> puts its marker on the p's first line
+CD11 RED engine: no item laid out again (HEAD) (kin/blocklayout.kin) -- CD11: a flexed column item justifies against its flexed size; CD11: a stretched column item's flex:1 item fills it; CD11: a flexed row item's line is its flexed size
+CD27 RED engine: hints for groups and rows only, not cells (kin/scripts/uasheet.py) -- CD27: td align=right, center, MIDDLE; CD27: th align=left and justify are not centred
+CD19 RED engine: a br counts as content, so a lone br is an item (kin/boxtree.kin) -- CD19: a lone br between items is no item
+CD16 RED engine: postorder computed but its length guard refuses it (kin/textpass.kin) [superseded: against the first CD16 version] -- CD16: an inline-block's vertical margins make its line in an anonymous block; CD16: so does its height
+CD17 RED engine: only block-axis auto margins zeroed (kin/blocklayout.kin) -- CD17: an inline-block's auto margins are nought
+CD26 RED engine: the target block not marked, so the marker is not hung (kin/boxtree.kin) -- CD26: <li><p> puts its marker on the p's first line
+CD11 RED engine: a column ignores its forced size (kin/blocklayout.kin) -- CD11: a flexed column item justifies against its flexed size; CD11: a stretched column item's flex:1 item fills it
+CD27 RED engine: hints case-sensitive (kin/scripts/uasheet.py) -- CD27: td align=right, center, MIDDLE
+CD19 RED engine: a wbr is not part of a text run (kin/boxtree.kin) -- CD19: a wbr is a break opportunity in it
+CD16 RED engine: the walk runs the postorder backwards (parents first) (kin/textpass.kin) [superseded: against the first CD16 version] -- CD16: an inline-block's vertical margins make its line in an anonymous block; CD16: so does its height
+CD17 RED engine: zeroing applied to floats only (kin/layoutfill.kin) -- CD17: an inline-block's auto margins are nought
+CD26 RED engine: the descent stops below the first block (kin/boxtree.kin) -- CD26: <li><p> puts its marker on the p's first line
+CD11 RED engine: a row ignores its forced size (kin/blocklayout.kin) -- CD11: a flexed row item's line is its flexed size
+CD16 RED engine: the need test looks only at the child itself, not inside it (kin/textpass.kin) -- CD16: an inline-block's vertical margins make its line in an anonymous block
+CD16 RED engine: no postorder for an anonymous block (HEAD walk) (kin/textpass.kin) -- CD16: an inline-block's vertical margins make its line in an anonymous block; CD16: so does its height; CD16: an absolutely positioned box takes no room on its line
+CD16 RED engine: an absolutely positioned box measured onto its line (HEAD) (kin/textpass.kin) -- CD16: an inline-block's vertical margins make its line in an anonymous block; CD16: so does its height; CD16: an absolutely positioned box takes no room on its line
+CD16 RED engine: the need test looks for children numbered after their parent (kin/textpass.kin) -- CD16: an inline-block's vertical margins make its line in an anonymous block; CD16: so does its height
+CD16 RED engine: postorder computed but its length guard refuses it (kin/textpass.kin) -- CD16: an inline-block's vertical margins make its line in an anonymous block; CD16: so does its height
+Note: the three batches baked one mutant per fix at once and attribute RED by each fix's own CDnn rows; the CD11 mutants ran before the Rust-borrow rewrite of bl-flex-relay (locals bound first, same arithmetic).

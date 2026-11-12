@@ -6172,6 +6172,19 @@ func main() {
 		check("CD11: a min-height column centres along its main axis",fmt.Sprint(cd11y(at(`<div style="display:flex;flex-direction:column;min-height:100px;justify-content:center">`+item("margin:0","ab")+`</div>`,0))),fmt.Sprint((cd11s+cd11e)/2))
 		check("CD11: a min-height column's flex:1 item fills it",fillH(`<div style="display:flex;flex-direction:column;min-height:100px">`+item("margin:0;flex:1;background-color:#00ff00","ab")+`</div>`),"75")
 		check("CD11: without min-height the column is its content",fmt.Sprint(cd11y(at(`<div style="display:flex;flex-direction:column;justify-content:center">`+item("margin:0","ab")+`</div>`,0))),fmt.Sprint(cd11s))
+		// CD11, Flexbox 9.8 and 9.4 step 11: a flexed or stretched item's
+		// size is definite, so an item that is itself a flex container lays
+		// its own items out against it. A flex:1 column inside a 100px
+		// column centres its item with justify-content (halfway, as above);
+		// a column stretched by a 100px row gives its flex:1 item the whole
+		// 75pt; a flex:1 row's align-items:center has the 100px line. The
+		// control: in a column with no height nothing is flexed, and the
+		// item stays at the start.
+		cd11n:=`<div style="flex:1;display:flex;flex-direction:column;justify-content:center">`+item("margin:0","ab")+`</div>`
+		check("CD11: a flexed column item justifies against its flexed size",fmt.Sprint(cd11y(at(`<div style="display:flex;flex-direction:column;height:100px">`+cd11n+`</div>`,0))),fmt.Sprint((cd11s+cd11e)/2))
+		check("CD11: a stretched column item's flex:1 item fills it",fillH(`<div style="display:flex;height:100px"><div style="display:flex;flex-direction:column">`+item("margin:0;flex:1;background-color:#00ff00","ab")+`</div></div>`),"75")
+		check("CD11: a flexed row item's line is its flexed size",fmt.Sprint(cd11y(at(`<div style="display:flex;flex-direction:column;height:100px"><div style="flex:1;display:flex;align-items:center">`+item("margin:0","ab")+`</div></div>`,0))),fmt.Sprint((cd11s+cd11e)/2))
+		check("CD11: an unflexed column item keeps its content size",fmt.Sprint(cd11y(at(`<div style="display:flex;flex-direction:column">`+cd11n+`</div>`,0))),fmt.Sprint(cd11s))
 		check("and stretch makes an item as tall as its line",
 			fillH(`<div style="display:flex">`+item("background-color:#00ff00", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;align-self:flex-start", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
