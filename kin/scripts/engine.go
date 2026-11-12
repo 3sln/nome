@@ -6079,6 +6079,19 @@ func main() {
 		cd18start:=cd18y(at(`<div style="display:flex;height:100px">`+item("margin:0;align-self:flex-start","ab")+`</div>`,0))
 		cd18end:=cd18y(at(`<div style="display:flex;height:100px">`+item("margin:0;align-self:flex-end","ab")+`</div>`,0))
 		check("CD18: a row item's auto block margins centre it in the line",fmt.Sprint(cd18y(at(`<div style="display:flex;height:100px">`+item("margin:auto 0","ab")+`</div>`,0))),fmt.Sprint((cd18start+cd18end)/2))
+		// CD19, HTML 15.3.4 (`br { display-outside: newline }`, `wbr {
+		// display-outside: break-opportunity }`) and css-flexbox-1 4: a br or
+		// wbr is a break inside the container's child text run, not an item
+		// of its own, so `ab<br>cd` is one anonymous item of two lines ("c"
+		// at the start, one 20px line, 15pt, down); `ab<wbr>cd` in a 1px
+		// container shrinks to "ab" and breaks there; and a lone br between
+		// two items is a run of white space, no item, so one 20px gap (15pt)
+		// follows "ab" (14.015625pt), not two. A span stays an item of its
+		// own (the control).
+		check("CD19: a br breaks a flex container's anonymous item",at(`<div style="display:flex;line-height:20px">ab<br>cd</div>`,2),"0 592.08984375")
+		check("CD19: a wbr is a break opportunity in it",at(`<div style="display:flex;line-height:20px;width:1px">ab<wbr>cd</div>`,2),"0 592.08984375")
+		check("CD19: a lone br between items is no item",at(`<div style="display:flex;column-gap:20px">`+item("","ab")+`<br>`+item("","cd")+`</div>`,2),"29.015625 607.08984375")
+		check("CD19: a span is still an item of its own",at(`<div style="display:flex;line-height:20px">ab<span>cd</span></div>`,0),"14.015625 607.08984375")
 		// AND `stretch`, THE INITIAL VALUE, MAKES AN ITEM AS TALL AS ITS LINE
 		// (D947): a 20px item's green background beside a 60px one is 60px,
 		// 45pt -- and 15pt with `align-self: flex-start`.

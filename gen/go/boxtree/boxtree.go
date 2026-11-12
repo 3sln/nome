@@ -1242,6 +1242,41 @@ func isTextBox(boxes *port.Cells, nodes *port.Cells, b int32) int32 {
 	return 0
 }
 
+func isBreakBox(boxes *port.Cells, nodes *port.Cells, b int32) int32 {
+	// Is this box a `<br>` or `<wbr>` that is still inline? HTML 15.3.4
+	// gives them `display-outside: newline` and `break-opportunity`:
+	// a forced break and a break opportunity IN the inline content, not
+	// boxes of their own, so a flex or grid container's child text run
+	// goes through them (D1251, P8.9 CD19). An author `display` that
+	// made one a block keeps it an item.
+	var el int32 = BxAt(boxes, b, BfEl())
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if BxAt(boxes, b, BfOuter()) != display.OtInline() {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagBr() {
+		return 1
+	}
+	if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagWbr() {
+		return 1
+	}
+	return 0
+}
+
+func isRunBox(boxes *port.Cells, nodes *port.Cells, b int32) int32 {
+	// Does this box belong to a flex or grid container's child text run:
+	// a text box, or a `<br>`/`<wbr>` (`is-break-box`)?
+	if isTextBox(boxes, nodes, b) == 1 {
+		return 1
+	}
+	return isBreakBox(boxes, nodes, b)
+}
+
 func itemsFix(boxes *port.Cells, scratch *port.Cells, text *port.Cells, nodes *port.Cells, mark int32, n int32, inner int32) int32 {
 	// A FLEX OR GRID CONTAINER'S CHILDREN AS ITS ITEMS (D1224), the
 	// `n` boxes waiting in `scratch` at `mark`; answers the new count.
@@ -1266,16 +1301,18 @@ func itemsFix(boxes *port.Cells, scratch *port.Cells, text *port.Cells, nodes *p
 	var i int32 = 0
 	for i < n {
 		var b int32 = port.CellsAt(scratch, mark+i)
-		if isTextBox(boxes, nodes, b) == 1 {
+		if isRunBox(boxes, nodes, b) == 1 {
 			var j int32 = i
 			var blank int32 = 1
 			var more int32 = 1
 			for more == 1 {
 				if j < n {
 					var c int32 = port.CellsAt(scratch, mark+j)
-					if isTextBox(boxes, nodes, c) == 1 {
-						if onlySpace(boxes, text, nodes, c) == 0 {
-							blank = 0
+					if isRunBox(boxes, nodes, c) == 1 {
+						if isTextBox(boxes, nodes, c) == 1 {
+							if onlySpace(boxes, text, nodes, c) == 0 {
+								blank = 0
+							}
 						}
 						j += 1
 					} else {

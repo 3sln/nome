@@ -1158,6 +1158,39 @@ pub(crate) fn is_text_box(boxes: &mut crate::port::Cells, nodes: &mut crate::por
     }
     return 0;
 }
+pub(crate) fn is_break_box(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, b: i32) -> i32 {
+    // Is this box a `<br>` or `<wbr>` that is still inline? HTML 15.3.4
+    // gives them `display-outside: newline` and `break-opportunity`:
+    // a forced break and a break opportunity IN the inline content, not
+    // boxes of their own, so a flex or grid container's child text run
+    // goes through them (D1251, P8.9 CD19). An author `display` that
+    // made one a block keeps it an item.
+    let el: i32 = bx_at(boxes, b, bf_el());
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
+    if bx_at(boxes, b, bf_outer()) != ot_inline() {
+        return 0;
+    }
+    if node_at(nodes, el, nf_tag()) == tag_br() {
+        return 1;
+    }
+    if node_at(nodes, el, nf_tag()) == tag_wbr() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn is_run_box(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, b: i32) -> i32 {
+    // Does this box belong to a flex or grid container's child text run:
+    // a text box, or a `<br>`/`<wbr>` (`is-break-box`)?
+    if is_text_box(boxes, nodes, b) == 1 {
+        return 1;
+    }
+    return is_break_box(boxes, nodes, b);
+}
 pub(crate) fn items_fix(mut boxes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, text: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mark: i32, n: i32, inner: i32) -> i32 {
     // A FLEX OR GRID CONTAINER'S CHILDREN AS ITS ITEMS (D1224), the
     // `n` boxes waiting in `scratch` at `mark`; answers the new count.
@@ -1182,16 +1215,18 @@ pub(crate) fn items_fix(mut boxes: &mut crate::port::Cells, mut scratch: &mut cr
     let mut i: i32 = 0;
     while i < n {
         let b: i32 = crate::port::cells_at(scratch, mark + i);
-        if is_text_box(boxes, nodes, b) == 1 {
+        if is_run_box(boxes, nodes, b) == 1 {
             let mut j: i32 = i;
             let mut blank: i32 = 1;
             let mut more: i32 = 1;
             while more == 1 {
                 if j < n {
                     let c: i32 = crate::port::cells_at(scratch, mark + j);
-                    if is_text_box(boxes, nodes, c) == 1 {
-                        if only_space(boxes, text, nodes, c) == 0 {
-                            blank = 0;
+                    if is_run_box(boxes, nodes, c) == 1 {
+                        if is_text_box(boxes, nodes, c) == 1 {
+                            if only_space(boxes, text, nodes, c) == 0 {
+                                blank = 0;
+                            }
                         }
                         j += 1;
                     } else {

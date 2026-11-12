@@ -1156,6 +1156,39 @@ public static class Boxtree {
         }
         return 0;
     }
+    internal static int IsBreakBox(nome.Port.Cells boxes, nome.Port.Cells nodes, int b) {
+        // Is this box a `<br>` or `<wbr>` that is still inline? HTML 15.3.4
+        // gives them `display-outside: newline` and `break-opportunity`:
+        // a forced break and a break opportunity IN the inline content, not
+        // boxes of their own, so a flex or grid container's child text run
+        // goes through them (D1251, P8.9 CD19). An author `display` that
+        // made one a block keeps it an item.
+        int el = BxAt(boxes, b, BfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        if (BxAt(boxes, b, BfOuter()) != Display.OtInline()) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagBr()) {
+            return 1;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagWbr()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int IsRunBox(nome.Port.Cells boxes, nome.Port.Cells nodes, int b) {
+        // Does this box belong to a flex or grid container's child text run:
+        // a text box, or a `<br>`/`<wbr>` (`is-break-box`)?
+        if (IsTextBox(boxes, nodes, b) == 1) {
+            return 1;
+        }
+        return IsBreakBox(boxes, nodes, b);
+    }
     internal static int ItemsFix(nome.Port.Cells boxes, nome.Port.Cells scratch, nome.Port.Cells text, nome.Port.Cells nodes, int mark, int n, int inner) {
         // A FLEX OR GRID CONTAINER'S CHILDREN AS ITS ITEMS (D1224), the
         // `n` boxes waiting in `scratch` at `mark`; answers the new count.
@@ -1180,16 +1213,18 @@ public static class Boxtree {
         int i = 0;
         while (i < n) {
             int b = nome.Port.CellsAt(scratch, mark + i);
-            if (IsTextBox(boxes, nodes, b) == 1) {
+            if (IsRunBox(boxes, nodes, b) == 1) {
                 int j = i;
                 int blank = 1;
                 int more = 1;
                 while (more == 1) {
                     if (j < n) {
                         int c = nome.Port.CellsAt(scratch, mark + j);
-                        if (IsTextBox(boxes, nodes, c) == 1) {
-                            if (OnlySpace(boxes, text, nodes, c) == 0) {
-                                blank = 0;
+                        if (IsRunBox(boxes, nodes, c) == 1) {
+                            if (IsTextBox(boxes, nodes, c) == 1) {
+                                if (OnlySpace(boxes, text, nodes, c) == 0) {
+                                    blank = 0;
+                                }
                             }
                             j += 1;
                         } else {

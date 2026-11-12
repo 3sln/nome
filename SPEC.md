@@ -870,6 +870,9 @@ This stage owns:
   css-grid-2 §6, D1224). The box tree blockifies each in-flow child's outer
   display (css-display-3 §2.7) and wraps each contiguous run of child text in
   one anonymous block item; a run that is only white space generates nothing.
+  A still-inline `<br>` or `<wbr>` belongs to that run (HTML 15.3.4's
+  `display-outside: newline`/`break-opportunity`), not an item of its own
+  (D1251).
   So such a container never holds lines of its own. An anonymous item is
   `flex: 0 1 auto` and resolves `align-self`/`justify-self: auto` against its
   container's `align-items`/`justify-items`.
