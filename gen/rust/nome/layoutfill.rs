@@ -828,6 +828,18 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     if ebe > 0 {
         bottom_edge = 1;
     }
+    // A PERCENTAGE PADDING IS AN EDGE TOO (D1256, CSS 2.1 8.4,
+    // 8.3.1): it resolves against the containing block's inline
+    // size, which layout knows and this does not, so its length
+    // part is nought here -- but a positive one separates the
+    // margins all the same, and the `padding-top:56.25%` box
+    // must not collapse through.
+    if ul_pct(t, rows, lens, el, ul_padding() + wm_physical(lg_block_start(), mode, used)) > 0 {
+        top_edge = 1;
+    }
+    if ul_pct(t, rows, lens, el, ul_padding() + wm_physical(lg_block_end(), mode, used)) > 0 {
+        bottom_edge = 1;
+    }
     if bx_at(boxes, b, bf_inner()) == it_flow() {
         plain = 1;
     }

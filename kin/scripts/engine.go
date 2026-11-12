@@ -6185,6 +6185,19 @@ func main() {
 		check("CD11: a stretched column item's flex:1 item fills it",fillH(`<div style="display:flex;height:100px"><div style="display:flex;flex-direction:column">`+item("margin:0;flex:1;background-color:#00ff00","ab")+`</div></div>`),"75")
 		check("CD11: a flexed row item's line is its flexed size",fmt.Sprint(cd11y(at(`<div style="display:flex;flex-direction:column;height:100px"><div style="flex:1;display:flex;align-items:center">`+item("margin:0","ab")+`</div></div>`,0))),fmt.Sprint((cd11s+cd11e)/2))
 		check("CD11: an unflexed column item keeps its content size",fmt.Sprint(cd11y(at(`<div style="display:flex;flex-direction:column">`+cd11n+`</div>`,0))),fmt.Sprint(cd11s))
+		// CD24, CSS 2.1 8.4 and 8.3.1: a percentage padding resolves against
+		// the containing block's inline size (637.5px here), and a box with
+		// non-zero block-start or block-end padding does not collapse through.
+		// An empty `padding-top:10%` box is 63.75px (47.8125pt) tall, so the
+		// paragraph after it starts that far down, and the same for
+		// `padding-bottom`; a child's 20px top margin no longer escapes past
+		// the padding to join the paragraph above's 20px bottom margin, so
+		// "cd" is 20+63.75+20px below "ab"'s line, not 20+63.75. `0%` is no
+		// padding at all (the control).
+		check("CD24: an empty box's percentage padding-top is its height",at(`<div style="padding-top:10%"></div>`+item("","ab"),0),fmt.Sprint("0 ",607.08984375-47.8125))
+		check("CD24: and its percentage padding-bottom",at(`<div style="padding-bottom:10%"></div>`+item("","ab"),0),fmt.Sprint("0 ",607.08984375-47.8125))
+		check("CD24: a percentage padding-top keeps a child's margin in",at(item("margin-bottom:20px","ab")+`<div style="padding-top:10%">`+item("margin-top:20px","cd")+`</div>`,2),fmt.Sprint("0 ",607.08984375-15-15-47.8125-15))
+		check("CD24: a 0% padding is none",at(`<div style="padding-top:0%"></div>`+item("","ab"),0),"0 607.08984375")
 		check("and stretch makes an item as tall as its line",
 			fillH(`<div style="display:flex">`+item("background-color:#00ff00", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;align-self:flex-start", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+

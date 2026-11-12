@@ -853,6 +853,18 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	if ebe > 0 {
 		bottomEdge = 1
 	}
+	// A PERCENTAGE PADDING IS AN EDGE TOO (D1256, CSS 2.1 8.4,
+	// 8.3.1): it resolves against the containing block's inline
+	// size, which layout knows and this does not, so its length
+	// part is nought here -- but a positive one separates the
+	// margins all the same, and the `padding-top:56.25%` box
+	// must not collapse through.
+	if usedlen.UlPct(t, rows, lens, el, usedlen.UlPadding()+wm.WmPhysical(wm.LgBlockStart(), mode, used)) > 0 {
+		topEdge = 1
+	}
+	if usedlen.UlPct(t, rows, lens, el, usedlen.UlPadding()+wm.WmPhysical(wm.LgBlockEnd(), mode, used)) > 0 {
+		bottomEdge = 1
+	}
 	if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlow() {
 		plain = 1
 	}
