@@ -821,6 +821,16 @@ public static class Layoutfill {
             }
         }
         Blocklayout.BmSetFloat(model, row, fside);
+        // AN IN-FLOW ATOMIC INLINE'S `auto` MARGINS ARE NOUGHT (D1253,
+        // CSS 2.1 10.3.2/10.3.9, 10.6.2/10.6.6); an absolutely positioned
+        // or floated box keeps them for its own rules.
+        if ((oof < 0) && (floated == 0)) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
+                if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()) {
+                    Blocklayout.BmZeroAutoMargins(model, row);
+                }
+            }
+        }
         if (fside != 0) {
             flow = 0;
         }

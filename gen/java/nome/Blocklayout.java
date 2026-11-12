@@ -840,6 +840,21 @@ public final class Blocklayout {
         nome.Port.cellsSet(model, (box * bmStride()) + bmFloat(), side);
         return box;
     }
+    public static int bmZeroAutoMargins(nome.Port.Cells model, int box) {
+        // An atomic inline's `auto` margins as nought (D1253, P8.9 CD17):
+        // CSS 2.1 10.3.2 and 10.3.9 (inline replaced, inline-block) and
+        // 10.6.2/10.6.6 say a used `auto` margin there is 0. Left `auto`,
+        // `sz-auto`'s not-a-length was added into the box's place on its line
+        // and `margin: 0 auto` drew an inline-block's text off the page.
+        int k = 0;
+        while (k < 4) {
+            if (Sizing.szIsAuto(nome.Port.cellsAt(model, (box * bmStride()) + k)) == 1) {
+                nome.Port.cellsSet(model, (box * bmStride()) + k, 0);
+            }
+            k += 1;
+        }
+        return box;
+    }
     public static int bmSetAnchor(nome.Port.Cells model, int box, int line, int before) {
         // Where a float inside inline content is anchored: the paragraph
         // line its placeholder fell on (-1, none) and the inline advance

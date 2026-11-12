@@ -760,7 +760,7 @@ func main() {
         check("deprecated system colour: a border in one, and the colour itself",ink(`.k{border-left:10px solid ThreeDFace}.w{color:windowtext;background:red}`,`<p class=k>a</p>`,`<p class=w style="border-left:10px solid buttonhighlight">a</p>`),"[68@640] [R0,0,25600,1135 68@640]")
     }
 
-    // D1252: P8.9 CD16. Red fills `Rx,y,w,h` and glyphs
+    // D1252-D1253: P8.9 CD16 and CD17. Red fills `Rx,y,w,h` and glyphs
     // `id@x,baseline`, LU, the medium 400px, 16px serif: a line 1135, `a` 455.
     {
         e:=nomeapi.New(nomeapi.NewConfig())
@@ -800,6 +800,10 @@ func main() {
         // box-number walk had hidden in an anonymous block; `b` is one
         // 1135 line down.
         check("CD16: an absolutely positioned box takes no room on its line",inkxy(``,`<div><a style="position:absolute;width:20px;height:50px">x</a>q</div><p class=r>b</p>`),"[R0,1135,25600,1135 84@0,913 69@0,2048 91@0,913]")
+        // CD17, CSS 2.1 10.3.9 and 10.6.6: an inline-block's `auto` margins
+        // are 0, so `margin:0 auto` centres it by `text-align` like
+        // `margin:0` ((25600-455)/2, floored), and `margin:10px auto` is 640 down.
+        check("CD17: an inline-block's auto margins are nought",inkxy(`.c{text-align:center}`,`<div class=c><span class="i r" style="margin:0 auto">a</span></div>`,`<div class=c><span class="i r" style="margin:10px auto">a</span></div>`,`<div class=c><span class="i r" style="margin:0">a</span></div>`),"[R12572,0,455,1135 68@12572,913] [R12572,640,455,1135 68@12572,1553] [R12572,0,455,1135 68@12572,913]")
     }
 
     // D1240 (CD8): an absolutely positioned box's auto size between two

@@ -860,6 +860,21 @@ pub fn bm_set_float(mut model: &mut crate::port::Cells, r#box: i32, side: i32) -
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_float(), side);
     return r#box;
 }
+pub fn bm_zero_auto_margins(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // An atomic inline's `auto` margins as nought (D1253, P8.9 CD17):
+    // CSS 2.1 10.3.2 and 10.3.9 (inline replaced, inline-block) and
+    // 10.6.2/10.6.6 say a used `auto` margin there is 0. Left `auto`,
+    // `sz-auto`'s not-a-length was added into the box's place on its line
+    // and `margin: 0 auto` drew an inline-block's text off the page.
+    let mut k: i32 = 0;
+    while k < 4 {
+        if sz_is_auto(crate::port::cells_at(model, (r#box * bm_stride()) + k)) == 1 {
+            crate::port::cells_set(model, (r#box * bm_stride()) + k, 0);
+        }
+        k += 1;
+    }
+    return r#box;
+}
 pub fn bm_set_anchor(mut model: &mut crate::port::Cells, r#box: i32, line: i32, before: i32) -> i32 {
     // Where a float inside inline content is anchored: the paragraph
     // line its placeholder fell on (-1, none) and the inline advance

@@ -852,6 +852,16 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
         }
     }
     bm_set_float(model, row, fside);
+    // AN IN-FLOW ATOMIC INLINE'S `auto` MARGINS ARE NOUGHT (D1253,
+    // CSS 2.1 10.3.2/10.3.9, 10.6.2/10.6.6); an absolutely positioned
+    // or floated box keeps them for its own rules.
+    if (oof < 0) && (floated == 0) {
+        if bx_at(boxes, b, bf_outer()) == ot_inline() {
+            if bx_at(boxes, b, bf_inner()) != it_flow() {
+                bm_zero_auto_margins(model, row);
+            }
+        }
+    }
     if fside != 0 {
         flow = 0;
     }

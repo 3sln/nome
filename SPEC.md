@@ -2055,6 +2055,9 @@ its line. A flex or
 grid container's children are its items, placed by its own layout; the line the
 text pass measures for that container never places one again (D1223).
 
+An in-flow atomic inline's `auto` margins are 0 (CSS 2.1 §10.3.2, §10.3.9,
+§10.6.2, §10.6.6; D1253).
+
 An `auto`-width atomic inline whose width shrinks to fit contributes its own
 min- and max-content outer size to its paragraph's intrinsic sizes (css-sizing-3
 §5.2.1), measured before any round has shrunk it, rather than the advance its

@@ -911,6 +911,19 @@
   (cells-set model (+ (* box (bm-stride)) (bm-float)) side)
   (return box))
 
+(defn ^:pub ^I32 bm-zero-auto-margins [^:mut ^Cells model ^I32 box]
+  (comment "An atomic inline's `auto` margins as nought (D1253, P8.9 CD17):")
+  (comment "CSS 2.1 10.3.2 and 10.3.9 (inline replaced, inline-block) and")
+  (comment "10.6.2/10.6.6 say a used `auto` margin there is 0. Left `auto`,")
+  (comment "`sz-auto`'s not-a-length was added into the box's place on its line")
+  (comment "and `margin: 0 auto` drew an inline-block's text off the page.")
+  (let [^:mut ^I32 k 0]
+    (while (< k 4)
+      (do (if (== (sz-is-auto (cells-at model (+ (* box (bm-stride)) k))) 1)
+            (cells-set model (+ (* box (bm-stride)) k) 0))
+          (set k (+ k 1)))))
+  (return box))
+
 (defn ^:pub ^I32 bm-set-anchor [^:mut ^Cells model ^I32 box ^I32 line
                                 ^I32 before]
   (comment "Where a float inside inline content is anchored: the paragraph")

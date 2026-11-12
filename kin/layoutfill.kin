@@ -84,6 +84,7 @@
                                       bm-set-block-bounds bm-set-grid-lines
                                       bm-set-justify-self bm-set-grid-flow
                                       bm-set-border-box bm-set-picture bm-set-float
+                                      bm-zero-auto-margins
                                       bm-set-compressible bm-set-explicit-min]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
                                    mn-space-between mn-space-around
@@ -793,6 +794,13 @@
                                              (kwt-float-side))
                                     cb-used)))))
           (bm-set-float model row fside)
+          (comment "AN IN-FLOW ATOMIC INLINE'S `auto` MARGINS ARE NOUGHT (D1253,")
+          (comment "CSS 2.1 10.3.2/10.3.9, 10.6.2/10.6.6); an absolutely positioned")
+          (comment "or floated box keeps them for its own rules.")
+          (if (and (< oof 0) (== floated 0))
+            (if (== (bx-at boxes b (bf-outer)) (ot-inline))
+              (if (!= (bx-at boxes b (bf-inner)) (it-flow))
+                (bm-zero-auto-margins model row))))
           (if (!= fside 0)
             (set flow 0))
           (if (== (ut-blank t rows el (us-overflow-x)) 0)

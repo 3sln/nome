@@ -960,6 +960,22 @@ func BmSetFloat(model *port.Cells, box int32, side int32) int32 {
 	return box
 }
 
+func BmZeroAutoMargins(model *port.Cells, box int32) int32 {
+	// An atomic inline's `auto` margins as nought (D1253, P8.9 CD17):
+	// CSS 2.1 10.3.2 and 10.3.9 (inline replaced, inline-block) and
+	// 10.6.2/10.6.6 say a used `auto` margin there is 0. Left `auto`,
+	// `sz-auto`'s not-a-length was added into the box's place on its line
+	// and `margin: 0 auto` drew an inline-block's text off the page.
+	var k int32 = 0
+	for k < 4 {
+		if sizing.SzIsAuto(port.CellsAt(model, (box*BmStride())+k)) == 1 {
+			port.CellsSet(model, (box*BmStride())+k, 0)
+		}
+		k += 1
+	}
+	return box
+}
+
 func BmSetAnchor(model *port.Cells, box int32, line int32, before int32) int32 {
 	// Where a float inside inline content is anchored: the paragraph
 	// line its placeholder fell on (-1, none) and the inline advance

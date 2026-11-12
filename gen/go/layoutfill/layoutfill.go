@@ -877,6 +877,16 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 		}
 	}
 	blocklayout.BmSetFloat(model, row, fside)
+	// AN IN-FLOW ATOMIC INLINE'S `auto` MARGINS ARE NOUGHT (D1253,
+	// CSS 2.1 10.3.2/10.3.9, 10.6.2/10.6.6); an absolutely positioned
+	// or floated box keeps them for its own rules.
+	if (oof < 0) && (floated == 0) {
+		if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
+			if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow() {
+				blocklayout.BmZeroAutoMargins(model, row)
+			}
+		}
+	}
 	if fside != 0 {
 		flow = 0
 	}
