@@ -1118,3 +1118,143 @@ CD36: the text is not truncated because its flex row is the grid's width.
 Repros: 14 new (12 bugs, 2 keep-nome), all in the geometry tier or, for
 `first-letter-universal-crash`, a render error; `bb chromediff --dir repro`:
 render error 1, geometry 20, pixels 26. No kin, gen or host change.
+
+## After CD30-CD41 (D1267-D1277)
+
+Re-run on 2026-11-13 with the same corpus, Chrome 157.0.8103.78 and Poppler
+26.08.0. "Before" is the Go driver built at D1266's tree (623be16e); "after"
+is the D1276 tree. Both plain and `--normalize` (the seven default factors).
+
+| | render error | page count/size | geometry | pixels |
+| --- | --- | --- | --- | --- |
+| corpus, before | 0 | 1 | 48 | 24 |
+| corpus, after | 0 | 0 | 43 | 30 |
+| corpus normalised, before | 0 | 1 | 31 | 41 |
+| corpus normalised, after | 0 | 0 | 22 | 51 |
+| repros (47), before | 1 | 0 | 20 | 26 |
+| repros (47), after | 0 | 0 | 10 | 37 |
+
+**Corpus: 13 better, none worse, the rest byte-for-byte the same report row.
+Normalised: 14 better, none worse. Repros: 11 better, one explained**
+(data/d1267-d1277/chromediff-compare.txt).
+
+- Page count: catalog-grid-cards is one page, as in Chrome (CD37 with CD36:
+  the card's `width:100%` image is a quarter of the page, not 225pt tall).
+- To the pixel tier (plain): fw-hero-centered and invoice-flex-header (CD32),
+  fw-pricing (CD34), invoice-tailwind (CD32), fw-tailwind-utilities (CD36),
+  letter-window-envelope
+  (CD40). Normalised also catalog-price-list and ticket-boarding-pass (CD36),
+  newsletter-columns (CD41) and ticket-event (CD35).
+- Better within geometry: catalog-price-list 48% -> 7% (CD36), report-cover-page
+  91% -> 43% (CD39), report-landscape-appendix 66% -> 49% (CD39),
+  newsletter-email-style 100% at 11.6pt -> 95% at 1.8pt (CD38; what is left is
+  `line-height: normal`), newsletter-columns 39% -> 30% (CD41), ticket-event
+  56% -> 47% (CD35).
+- Repros fixed, each geometry -> pixels (or render error -> pixels):
+  first-letter-universal-crash (CD30), flex-shorthand-zero-basis (CD34),
+  flex-in-flex-max-content (CD32), grid-item-flex-grow (CD36),
+  grid-flex-wrapped-pct-image (CD37), named-page-margins (CD39),
+  grid-auto-justify-start (CD35), table-cellspacing (CD38),
+  abspos-flex-bottom-padding (CD40), flex-shrink-replaced-min (CD41),
+  first-line-flex (CD31).
+- **Explained:** pct-image-min-content (pixels) ink MAE 0.0031 -> 0.0034. Its
+  three 4:3 grid images are now 68.238pt tall, not 68.25pt: with the natural
+  ratio every picture has (CD41) the height is transferred through the ratio
+  by `ar-convert`, which truncates to the LayoutUnit (5823.75 -> 5823) where
+  the old path rounded. The text under them moves 0.012pt, closer to
+  Chrome's (82.71 against 82.60; it was 82.72).
+
+What each decision did:
+
+- **D1267 (CD30)** a node generation makes after the host filled the rows (a
+  `::first-letter`'s span) has no used-value row: `ut-at` bounds a dense index
+  by the dense rows, not by the arena, whose sparse tail it read as garbage.
+  Fuzz-replay seed crashers/Render-first-letter-universal.bin.
+- **D1268 (CD34)** `flex: 1 1 0`: a unitless zero after two factors is the
+  basis (css-flexbox-1 7.1.1).
+- **D1269 (CD32)** a row flex container's intrinsic sizes sum its items'
+  contributions and gaps (9.9.1); a multi-line row's min-content is its widest
+  item's. Only percentage-gap containers did (D1179); the block fold took the
+  widest item.
+- **D1270 (CD36, CD37)** flex containers inside grid items are resolved after
+  the grid's tracks, against their grid areas (css-grid-1 6.2, 11).
+- **D1271 (CD39)** the footnote and named-page flow laid each page out with a
+  fresh result arena while the fragment rows ran on, so every margin read
+  nought after page 1; the arena is padded to the fragment rows.
+- **D1272 (CD35)** `auto` grid tracks stretch only under a `normal` or
+  `stretch` justify-content (css-grid-1 12.8).
+- **D1273 (CD38)** `table[cellspacing]` maps to `border-spacing` (HTML
+  15.3.10) in the per-document hint sheet.
+- **D1274 (CD40)** an `auto`-height absolutely positioned box placed by
+  `bottom` counts its content height, not its border box (CSS 2.1 10.6.4).
+- **D1275 (CD41)** a picture without an `aspect-ratio` declaration has its
+  natural ratio (css-sizing-4: the initial `auto`), so its automatic flex
+  minimum is the smaller of its specified and content size suggestions
+  (css-flexbox-1 4.5); and a flex row stretches a ratio-bearing item whose
+  `height` is `auto` to its line (9.4 step 11).
+- **D1276 (CD31)** neither `::first-line` nor `::first-letter` is generated
+  for a flex or grid container (css-flexbox-1 4).
+- **D1277 (CD33)** keep nome, below.
+
+### CD33 is keep nome: HTML's `sub, sup { line-height: normal }`
+
+HTML 15.3.4 (vendored, test/ua/rendering.html) has `sub, sup { line-height:
+normal; font-size: smaller; }`, and nome's UA sheet is extracted from it.
+Chrome 157's html.css sets `vertical-align` and `font-size` on `sub`/`sup`
+but not `line-height`, so its superscript inherits the paragraph's 30px and
+its half-leading box reaches 5pt above the strut, where nome's `normal` box
+(the content area, css-inline-3 5.3) reaches 0.5pt. Proof: with
+`sub,sup{line-height:normal}` added to the repro, Chrome's line grows 0.49pt,
+as nome's does; only the superscript's own shift (the UA's "proper position",
+CSS 2.1 10.8.1) differs, 2.1pt. Both engines put every aligned box in the line
+box (10.8); nome follows HTML. CD33's three documents (doc-inline-formatting,
+spec-sheet, report-two-column) keep the difference.
+
+An aside found on the way: the corpus's `fonts.css` declares its faces under
+the family names `Sans`, `Serif` and `Mono`, and an unquoted `Serif` in a
+`font-family` value is the generic keyword (css-fonts-4 4.2: a family name
+that is a generic keyword must be quoted). nome therefore draws "Serif" text
+in its default serif face (Tinos, ascent 0.891 and descent 0.216 em; the
+PDF's font descriptor says so), not in InvoiceSerif, and Chrome's word widths
+are the same as nome's; the line metrics above are Tinos'. Not a bug in
+either engine; recorded so the corpus is not misread.
+
+### Inventory after CD30-CD41 (D1267-D1277)
+
+**Method.** All four hosts rendered the 1090-input inventory (D1204's listing,
+`kin/scripts/overflow-inventory`'s inputs and roots) with drivers built from
+the D1276 tree; "before" is d1261-d1265's recorded after-hashes (the D1265
+tree; D1266 changed no kin, gen or host). Each changed input was rendered
+again with a Go driver built at each decision's commit to attribute it, and
+its words compared with the D1266 driver's.
+
+**Result.** All four hosts agree on all 1090. 1084 are byte-identical and 6
+changed, none errored. Attribution: D1273 5, D1271 1; every other decision
+changed no inventory input.
+
+- **D1273** (5): test/adjoin/css2-box.html, test/floats/css2-visuren.html,
+  test/linebox/css2-visudet.html, test/sizing/css2-visudet.html and
+  test/tables/css2-tables.html, the vendored CSS 2.1 chapters, whose property
+  tables are `<table cellspacing=0>`: their rows close up by the 2px default
+  spacing they no longer have. Intended: HTML 15.3.10.
+- **D1271** (1): test/driver/render/footnote-report.html, whose second page's
+  paragraphs keep their margins (the footnote flow). Intended: CSS 2.1 8.3.1,
+  css-break-3 5.2.
+
+Data: data/d1267-d1277/inventory-four-host.json.gz, inventory-summary.json.
+
+### Where P8.9 stands
+
+**Fixed** (CD1-CD41 but CD33): every bug the runs found, each by the spec's
+rule, cited in its D row. **Keep nome** adds CD33 (HTML's `line-height:
+normal` on `sub`/`sup`) to the eleven of D1266.
+
+**Recorded, not done:** a grid inside a flex item inside a grid item is sized
+before the flex container around it is resolved against its area (D1270's two
+phases); grid items with a ratio are not stretched (css-align-3 lets `normal`
+behave as `start` for them, and nome does); the rest of D1265's list.
+
+**Residues** (normalised geometry 22): report-cover-page's page 2 still
+rewraps one line ("Reach net-zero emissions by 2030 and", 75pt), not triaged;
+newsletter-email-style is 1.8pt of `line-height: normal`; the D1266 keep-nome
+and noise documents are unchanged.

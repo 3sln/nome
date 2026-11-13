@@ -689,7 +689,9 @@ Input: expanded HTML, plus stylesheets. Output: a `Document`.
   named in the roadmap with which thing. (The presentational hints have since
   been supplied as an author-origin `:where()` sheet; HTML 15.3.8's PROSE
   `align` hints on table groups, rows and cells are transcribed beside the
-  extracted ones, D1250.)
+  extracted ones, D1250; a table's `cellspacing` is mapped to
+  `border-spacing` in the per-document attribute sheet, HTML 15.3.10,
+  D1273.)
 
 A `Document` holds computed values. It does *not* know the page size, because
 it does not yet know the medium.
@@ -2047,6 +2049,11 @@ zero minimums permit overflow. Flex items consume transferred automatic minimum
 suggestions. Measured paragraph minimums survive later width passes. Replaced
 intrinsic contributions transfer natural sizes through the preferred ratio;
 automatic natural sizes retain content-box ownership under border-box sizing.
+A replaced element with no `aspect-ratio` declaration has its natural ratio
+(the initial `auto`, D1275), so a picture's automatic flex minimum is the
+smaller of its specified and content size suggestions (css-flexbox-1 4.5); a
+flex row still stretches an item whose `height` is `auto` to its line (9.4
+step 11), a ratio notwithstanding.
 Independent dimensions, constraints, production/browser probes and
 integer precision are recorded in [the ratio research](docs/research/css-aspect-ratio.md).
 
@@ -2789,6 +2796,9 @@ inline and block children, stopping at a replaced element, an atomic inline, a
 `::before`'s content is searched first unless it is floated or positioned
 (D1263, 2.2.2), and a span this stage puts in a pseudo-element's content has
 its children boxed (`generated-subtrees`). Not yet: `initial-letter`.
+Neither pseudo-element is generated for a flex or grid container
+(css-flexbox-1 4, D1276): its text is an anonymous item, and a generated span
+there would be an item of its own.
 A `::first-line` (D1263, 2.1) has a first line's extent the generation stage
 cannot know, so it makes the material and the text pass picks: each text node
 of the first formatted line's container (the element, or its first in-flow

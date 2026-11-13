@@ -1,0 +1,69 @@
+# Gates, local, one at a time, on the D1267-D1276 tree (HEAD 1184c15b), 2026-11-13. exit, FAIL lines, seconds.
+limits exit=0 FAIL=0 112s 
+identity exit=0 FAIL=0 110s 
+driver exit=0 FAIL=0 262s 
+check exit=0 FAIL=0 46s 
+harnesses exit=0 FAIL=0 111s 
+drift exit=0 FAIL=0 95s 
+values exit=0 FAIL=0 3s 
+ua exit=0 FAIL=0 7s 
+driverua exit=0 FAIL=0 3s 
+cascade exit=0 FAIL=0 7s 
+computed exit=0 FAIL=0 6s 
+tables exit=0 FAIL=0 4s 
+tableauto exit=0 FAIL=0 1s 
+tablefix exit=0 FAIL=0 1s 
+flexline exit=0 FAIL=0 2s 
+flexmain exit=0 FAIL=0 1s 
+flexcross exit=0 FAIL=0 1s 
+gridtrack exit=0 FAIL=0 1s 
+gridplace exit=0 FAIL=0 2s 
+gridline exit=0 FAIL=0 1s 
+gridgap exit=0 FAIL=0 1s 
+subgrid exit=0 FAIL=0 1s 
+positioned exit=0 FAIL=0 2s 
+absolute exit=0 FAIL=0 6s 
+objectfit exit=0 FAIL=0 1s 
+automin exit=0 FAIL=0 2s 
+pagebox exit=0 FAIL=0 1s 
+namedpage exit=0 FAIL=0 5s 
+pagesel exit=0 FAIL=0 2s 
+footnote exit=0 FAIL=0 1s 
+firstletter exit=0 FAIL=0 2s 
+counters exit=0 FAIL=0 2s 
+boxtree exit=0 FAIL=0 5s 
+driverboxtree exit=0 FAIL=0 133s 
+fragmentainer exit=0 FAIL=0 2s 
+multicol exit=0 FAIL=0 2s 
+pagecol exit=0 FAIL=0 1s 
+linebox exit=0 FAIL=0 0s 
+lines exit=0 FAIL=0 4s 
+inlinebox exit=0 FAIL=0 5s 
+floats exit=0 FAIL=0 1s 
+paint exit=0 FAIL=0 1s 
+background exit=0 FAIL=0 1s 
+border exit=0 FAIL=0 1s 
+selectors exit=0 FAIL=0 2s 
+hosts exit=0 FAIL=0 2s 
+embedders exit=0 FAIL=0 188s 
+driverrows exit=0 FAIL=0 96s 
+wpt exit=0 FAIL=0 53s 
+reftest exit=0 FAIL=0 56s 
+acceptance-check exit=0 FAIL=0 120s 
+acceptance --verify exit=0 FAIL=0 69s 
+fonts exit=0 FAIL=0 364s 
+fuzz-replay exit=0 FAIL=0 508s 
+driverdocs cascade exit=0 FAIL=0 25s 
+driverdocs computed exit=0 FAIL=0 6s 
+# (a first driverdocs call without a kind refused to run: it wants cascade or computed)
+# unit and engine on each commit's own tree:
+D1267: GATE unit exit=0 FAIL=0 121s  GATE engine exit=0 FAIL=0 236s engine: 3718 of 3718 
+D1268: GATE unit exit=0 FAIL=0 100s  GATE engine exit=0 FAIL=0 514s engine: 3722 of 3722 
+D1269: GATE unit exit=0 FAIL=0 281s  GATE engine exit=0 FAIL=0 717s engine: 3727 of 3727 
+D1270: GATE unit exit=0 FAIL=0 175s  GATE engine exit=0 FAIL=0 322s engine: 3731 of 3731 
+D1271: GATE unit exit=0 FAIL=0 154s  GATE engine exit=0 FAIL=0 284s engine: 3733 of 3733 
+D1272: GATE unit exit=0 FAIL=0 140s  GATE engine exit=0 FAIL=0 333s engine: 3736 of 3736 
+D1273: GATE unit exit=0 FAIL=0 133s  GATE engine exit=0 FAIL=0 408s engine: 3739 of 3739 
+D1274: GATE unit exit=0 FAIL=0 199s  GATE engine exit=0 FAIL=0 341s engine: 3742 of 3742 
+D1275: GATE unit exit=0 FAIL=0 127s  GATE engine exit=0 FAIL=0 353s engine: 3748 of 3748 
+D1276: GATE unit exit=0 FAIL=0 136s  GATE engine exit=0 FAIL=0 216s engine: 3751 of 3751 

@@ -1,0 +1,51 @@
+{
+ "decisions": "D1267-D1277 (P8.9 CD30, CD34, CD32, CD36+CD37, CD39, CD35, CD38, CD40, CD41, CD31; CD33 keep nome)",
+ "listing": "2a688e7 (D1204, 1090 inputs), inputs and roots as kin/scripts/overflow-inventory",
+ "method": "every input rendered by all four hosts (--stage=render --base=https://example.org/d/) with drivers built from the D1276 tree, compared with d1261-d1265's recorded after-hashes (the D1265 tree; D1266 changed no kin, gen or host); each changed input re-rendered with a Go driver built at each decision's commit to attribute it",
+ "inputs": 1090,
+ "identical": 1084,
+ "changed": 6,
+ "errors": [],
+ "all_four_agree": true,
+ "per_decision": {
+  "D1267": 0,
+  "D1268": 0,
+  "D1269": 0,
+  "D1270": 0,
+  "D1271": 1,
+  "D1272": 0,
+  "D1273": 5,
+  "D1274": 0,
+  "D1275": 0,
+  "D1276": 0,
+  "D1277": 0
+ },
+ "attribution": {
+  "test/adjoin/css2-box.html": [
+   "D1273"
+  ],
+  "test/driver/render/footnote-report.html": [
+   "D1271"
+  ],
+  "test/floats/css2-visuren.html": [
+   "D1273"
+  ],
+  "test/linebox/css2-visudet.html": [
+   "D1273"
+  ],
+  "test/sizing/css2-visudet.html": [
+   "D1273"
+  ],
+  "test/tables/css2-tables.html": [
+   "D1273"
+  ]
+ },
+ "notes": {
+  "test/adjoin/css2-box.html": "its cellspacing=0 property tables lose the default 2px border-spacing",
+  "test/driver/render/footnote-report.html": "its second page's paragraphs keep their margins (the footnote flow)",
+  "test/floats/css2-visuren.html": "its cellspacing=0 property tables lose the default 2px border-spacing",
+  "test/linebox/css2-visudet.html": "its cellspacing=0 property tables lose the default 2px border-spacing",
+  "test/sizing/css2-visudet.html": "its cellspacing=0 property tables lose the default 2px border-spacing",
+  "test/tables/css2-tables.html": "its cellspacing=0 property tables lose the default 2px border-spacing"
+ }
+}

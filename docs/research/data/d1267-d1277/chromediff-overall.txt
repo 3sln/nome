@@ -1,0 +1,10 @@
+# chromediff before (D1266 tree, Go driver) vs after (D1276 tree), Chrome 157.0.8103.78, Poppler 26.08.0
+## plain
+before: summary: render error 0, page count/size 1, geometry 48, pixels 24
+after:  summary: render error 0, page count/size 0, geometry 43, pixels 30
+## norm
+before: summary: render error 0, page count/size 1, geometry 31, pixels 41
+after:  summary: render error 0, page count/size 0, geometry 22, pixels 51
+## repro
+before: summary: render error 1, page count/size 0, geometry 20, pixels 26
+after:  summary: render error 0, page count/size 0, geometry 10, pixels 37

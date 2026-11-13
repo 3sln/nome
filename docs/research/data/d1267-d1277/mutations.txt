@@ -1,0 +1,207 @@
+# D1267-D1276 mutations. Each run bakes one mutant per decision into the tree (.mutation-lock),
+# runs bb engine -v, restores the files; a decision's mutant is RED when its own rows fail.
+# Round 2's first run did not compile (CD32b left a local unused) and was rerun with a compiling CD32b;
+# round 3's first run panicked the engine harness (a broader CD30c) and was rerun with the CD30c below.
+
+## run 1 -- engine: 3726 of 3747
+- CD30a kin/usedtext.kin : '(if (>= (+ i 2) (ut-dense-len rows))' -> '(if (>= (+ i 2) (cells-len rows))'
+- CD34a kin/shorthand.kin : '(if (and (>= (cells-at got 1) 0) (< (cells-at got 2) 0))' -> '(if (and (>= (cells-at got 1) 99) (< (cells-at got 2) 0))'
+- CD32a kin/intrinsic.kin : '(if (< (bm-at model box (bm-flex-dir)) 2) (return 1))' -> '(if (< (bm-at model box (bm-flex-dir)) 0) (return 1))'
+- CD36a kin/round.kin : '(cells-set gridded gkid 1)' -> '(cells-set gridded gkid 0)'
+- CD39a kin/footflow.kin : '(* (fr-count frags) (br-stride))' -> '(* 0 (br-stride))'
+- CD35a kin/round.kin : '^:mut ^I32 stretch-auto 0]' -> '^:mut ^I32 stretch-auto 1]'
+- CD38a kin/counters.kin : '^I32 table-rules (th-append nodes attrs text out)' -> '^I32 table-rules 0'
+- CD40a kin/round.kin : '(lu-clamp (- (fr-at frags frag (ff-block-size))' -> '(lu-clamp (- (+ (fr-at frags frag (ff-block-size)) (+ (bm-at model box (bm-edges-block-st
+- CD41a kin/aspectvalue.kin : '(if (and (> nw 0) (> nh 0))\n       (do' -> '(if (and (> nw 0) (< nh 0))\n       (do'
+- CD31a kin/generated.kin : '(kwt-flex-or-grid)) 0))' -> '(kwt-flex-or-grid)) 99))'
+failing rows:
+    CD37: a wrapped percentage picture in a flex grid item fills its area
+    CD41: a replaced item shrinks to its transferred size
+    CD41: or to where it must, above its natural size
+    fuzz-input crashers/Render-first-letter-universal.bin
+    CD30: nested ::first-letters beside sparse rows do not panic
+    CD34: flex 1 1 0 is a zero basis
+    CD32: a row in a row lays its items out at max-content
+    CD32: a row in a column the same
+    CD36: a grid item's flex row grows against its grid area
+    CD36: a row in a block in a grid item the same
+    CD39: margins after a page-name change are kept
+    CD39: and on a page after a footnote
+    CD38: cellspacing 0 is border-spacing 0
+    CD38: cellspacing 8 is 8px
+    CD40: a flex container placed by bottom counts its padding once
+    CD40: a block of blocks the same
+    CD35: start does not stretch auto tracks
+    CD35: nor end
+    CD35: normal does
+    CD31: ::first-line does not apply to a flex container
+    CD31: nor either to a grid container
+
+## run 2 -- engine: 3688 of 3747
+- CD30b kin/usedtext.kin : '(if (>= (+ i 2) (ut-dense-len rows))' -> '(if (>= (+ i 2) (+ (ut-dense-len rows) (* (ut-slot-count) (ut-stride))))'
+- CD34b kin/shorthand.kin : '(if (== (cells-at got (+ 3 w)) 1)' -> '(if (== (cells-at got (+ 3 w)) 0)'
+- CD32b kin/intrinsic.kin : '(mp-eval model box 41 0 gap-len)' -> '(mp-eval model box 41 0 (- gap-len gap-len))'
+- CD36b kin/projloop.kin : '                                              dir 1)' -> '                                              dir 2)'
+- CD39b kin/footflow.kin : '(* (fr-count frags) (br-stride))' -> '(* (- (fr-count frags) 1) (br-stride))'
+- CD35b kin/layoutfill.kin : '(or (== (ut-blank t rows el (us-justify-content)) 1)' -> '(or (== (ut-blank t rows el (us-justify-content)) 7)'
+- CD38b kin/counters.kin : '(lh-is-tag nodes el (tag-table))' -> '(lh-is-tag nodes el (tag-img))'
+- CD40b kin/round.kin : '(lu-clamp (- (fr-at frags frag (ff-block-size))' -> '(lu-clamp (- (- (fr-at frags frag (ff-block-size)) (+ (bm-at model box (bm-edges-block-st
+- CD41b kin/aspectvalue.kin : '(do (cells-push out nw) (cells-push out nh) (cells-push out 0) (return 1)))\n      (retur -> '(do (cells-push out nh) (cells-push out nw) (cells-push out 0) (return 1)))\n      (retur
+- CD31b kin/generated.kin : '(kwt-flex-or-grid)) 0))' -> '(kwt-flex-or-grid)) 99))'
+failing rows:
+    picture size: a block picture's percentage width keeps its ratio
+    picture size: and an inline one's is drawn, of its containing block
+    picture size: an SVG picture's too
+    picture size: max-width 100% scales a large one down whole
+    CD37: a wrapped percentage picture in a flex grid item fills its area
+    CD41: a replaced item shrinks to its transferred size
+    CD41: or to where it must, above its natural size
+    CD41: min-width holds it
+    picture size: and clamps a length width, the height following
+    picture size: max-height keeps the ratio too, and min-width
+    picture size: a picture inside its clamps keeps its natural size
+    picture size: in a shrinking table cell a percentage is the natural width
+    replaced in atomic: a picture inside an inline-block is drawn after its text
+    replaced in atomic: an SVG picture and an inline svg too
+    replaced in atomic: and on its second line, in a percentage of its width
+    replaced in atomic: inside an inline-block in an inline-block, a float, a positioned box, a cell
+    replaced in atomic: a flex or grid item picture is drawn once, where its container put it
+    replaced in atomic: a footnote's inline-block picture is drawn
+    flex items: text beside a picture is its own item, before it
+    flex items: an anonymous item takes its container's align-items and justify-items
+    percentage picture: three in 1fr columns share the row
+    percentage picture: a flex item holding one takes its share, min-width 0 or auto
+    percentage picture: a max-width one contributes nothing at its minimum either
+    CD25: a percentage picture in a shrunk inline-block is of its width
+    CD25: and in a float
+    CD25: and in an auto table cell
+    CD25: a half-width picture in an inline-block with room is half its natural width
+    floated picture: alone in its block it is drawn, right, left or inside an inline
+    floated picture: the last child after a block, and in an empty block after text
+    floated picture: two beside each other, and below when they do not fit
+    floated picture: a floated inline-block holding one, and a floated inline svg
+    floated picture: in a table cell and a flex item, and a cell or flow root holds it
+    floated picture: and the next block's text wraps it
+    fuzz-input crashers/Render-first-letter-universal.bin
+    image hints: width alone retains the natural ratio
+    image hints: invalid signed dimensions leave natural dimensions
+    and a block image with no size is its natural size, laid out as one
+    an inline image is drawn on its line at its own size
+    CD30: nested ::first-letters beside sparse rows do not panic
+    CD34: flex 1 1 0 is a zero basis
+    CD32: a row in a row lays its items out at max-content
+    CD32: a row in a column the same
+    CD36: a grid item's flex row grows against its grid area
+    CD36: a row in a block in a grid item the same
+    CD36: space-between alone was right
+    CD39: margins after a page-name change are kept
+    CD39: and on a page after a footnote
+    CD38: cellspacing 0 is border-spacing 0
+    CD38: cellspacing 8 is 8px
+    CD40: a flex container placed by bottom counts its padding once
+    CD40: a block of blocks the same
+    CD31: nor ::first-letter
+    CD31: nor either to a grid container
+    running: an image in the subtree keeps its image and natural size
+    running: a generated image survives with its own id
+    svg: replaced sizing ratio.svg
+    svg: replaced sizing ratio.svg
+    svg4: CSS width with viewBox auto height
+    aspect ratio: replaced natural control
+
+## run 3 -- engine: 3697 of 3747
+- CD30c kin/usedtext.kin : '(if (>= (+ i 2) (ut-dense-len rows))' -> '(if (>= (+ i 2) (+ (ut-dense-len rows) 3))'
+- CD34c kin/shorthand.kin : '(do (cells-set got 2 w)' -> '(do (cells-set got 2 (- w 1))'
+- CD32c kin/intrinsic.kin : '(if (== lines 1) (return widest))' -> '(if (== lines 7) (return widest))'
+- CD36c kin/round.kin : '(== (cells-at gridded gb) 1))' -> '(== (cells-at gridded gb) 9))'
+- CD39c kin/footflow.kin : '(* (fr-count frags) (br-stride))' -> '(* (fr-count frags) 3)'
+- CD35c kin/layoutfill.kin : '(kwt-border-image-word)) 0)' -> '(kwt-border-image-word)) 1)'
+- CD38c kin/counters.kin : '(if (>= v 0)' -> '(if (>= v -100000)'
+- CD40c kin/round.kin : '(bm-edges-block-start)' -> '(bm-edges-inline-start)'
+- CD40c2 kin/round.kin : '(bm-edges-block-end)' -> '(bm-edges-inline-end)'
+- CD41c kin/aspectvalue.kin : '(do (cells-push out nw) (cells-push out nh) (cells-push out 0) (return 1)))\n      (retur -> '(do (cells-push out nw) (cells-push out nw) (cells-push out 0) (return 1)))\n      (retur
+- CD31c kin/generated.kin : '(kwt-flex-or-grid)) 0))' -> '(kwt-flex-or-grid)) 1))'
+failing rows:
+    picture size: a block picture's percentage width keeps its ratio
+    picture size: and an inline one's is drawn, of its containing block
+    picture size: an SVG picture's too
+    picture size: max-width 100% scales a large one down whole
+    CD37: a wrapped percentage picture in a flex grid item fills its area
+    CD41: a replaced item shrinks to its transferred size
+    CD41: or to where it must, above its natural size
+    CD41: min-width holds it
+    picture size: and clamps a length width, the height following
+    picture size: max-height keeps the ratio too, and min-width
+    picture size: a picture inside its clamps keeps its natural size
+    picture size: in a shrinking table cell a percentage is the natural width
+    replaced in atomic: a picture inside an inline-block is drawn after its text
+    replaced in atomic: an SVG picture and an inline svg too
+    replaced in atomic: and on its second line, in a percentage of its width
+    replaced in atomic: inside an inline-block in an inline-block, a float, a positioned box, a cell
+    replaced in atomic: a flex or grid item picture is drawn once, where its container put it
+    replaced in atomic: a footnote's inline-block picture is drawn
+    flex items: text beside a picture is its own item, before it
+    flex items: an anonymous item takes its container's align-items and justify-items
+    percentage picture: three in 1fr columns share the row
+    percentage picture: a flex item holding one takes its share, min-width 0 or auto
+    percentage picture: a max-width one contributes nothing at its minimum either
+    CD25: a percentage picture in a shrunk inline-block is of its width
+    CD25: and in a float
+    CD25: and in an auto table cell
+    CD25: a half-width picture in an inline-block with room is half its natural width
+    floated picture: alone in its block it is drawn, right, left or inside an inline
+    floated picture: the last child after a block, and in an empty block after text
+    floated picture: two beside each other, and below when they do not fit
+    floated picture: a floated inline-block holding one, and a floated inline svg
+    floated picture: in a table cell and a flex item, and a cell or flow root holds it
+    floated picture: and the next block's text wraps it
+    image hints: width alone retains the natural ratio
+    image hints: invalid signed dimensions leave natural dimensions
+    and a block image with no size is its natural size, laid out as one
+    an inline image is drawn on its line at its own size
+    CD36: a row in a block in a grid item the same
+    CD39: margins after a page-name change are kept
+    CD39: and on a page after a footnote
+    CD40: a flex container placed by bottom counts its padding once
+    CD40: a block of blocks the same
+    CD35: normal does
+    CD31: ::first-line does not apply to a flex container
+    running: an image in the subtree keeps its image and natural size
+    running: a generated image survives with its own id
+    svg: replaced sizing ratio.svg
+    svg: replaced sizing ratio.svg
+    svg4: CSS width with viewBox auto height
+    aspect ratio: replaced natural control
+
+## run 4 -- engine: 3738 of 3751
+- CD30d kin/usedtext.kin : '(if (>= (+ i 2) (ut-dense-len rows))' -> '(if (>= (+ i 2) (- (cells-len rows) 3))'
+- CD34d kin/shorthand.kin : '(longhand-at prop 2) w (+ w 1)) 1)' -> '(longhand-at prop 2) w (+ w 1)) (fits work accs vals n b toks flags mprog mops mstack mct
+- CD32c kin/intrinsic.kin : '(if (== lines 1) (return widest))' -> '(if (== lines 7) (return widest))'
+- CD35d kin/layoutfill.kin : '(kwt-layout-word)) 3)' -> '(kwt-layout-word)) 2)'
+- CD38d kin/counters.kin : '(lh-push-frag out 24)' -> '(lh-push-frag out 23)'
+- CD41s1 kin/blocklayout.kin : '(if (== (bit-and (ar-flags model kid) 1) 1) (return 1))' -> '(if (== (bit-and (ar-flags model kid) 1) 9) (return 1))'
+failing rows:
+    CD41: a picture is stretched to its flex line
+    CD41: one with an aspect-ratio too
+    replaced in atomic: a flex or grid item picture is drawn once, where its container put it
+    flex items: an anonymous item takes its container's align-items and justify-items
+    fuzz-input crashers/Render-first-letter-universal.bin
+    item margins: grid items retain the same independent context
+    CD30: nested ::first-letters beside sparse rows do not panic
+    CD32: a wrapping row's is its widest item's
+    CD38: cellspacing 0 is border-spacing 0
+    CD38: cellspacing 8 is 8px
+    CD35: normal does
+    grid-auto-flow: column fills a column before the next
+    and align-self down it
+
+## run 5 -- engine: 3749 of 3751
+- CD41s2 kin/blocklayout.kin : '(if (== (bit-and (ar-flags model kid) 1) 1) (return 1))' -> '(if (== (bit-and (ar-flags model kid) 16) 16) (return 1))'
+failing rows:
+    CD41: a picture is stretched to its flex line
+    CD41: one with an aspect-ratio too
+
+## run 6 -- engine: 3750 of 3751
+- CD34e kin/shorthand.kin : '(if (< w n)' -> '(if (< w 2)'
+failing rows:
+    CD34: flex 1 1 0 is a zero basis
