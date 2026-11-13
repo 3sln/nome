@@ -13787,6 +13787,62 @@ have it.
     block containers only); `repro/first-line-flex` (0 as authored;
     badge-conference under the rule). D1276 also keeps `::first-letter` off
     a flex or grid container.
+  - [x] **D1278 final round.** After D1277, `bb chromediff --normalize` left 22
+    documents in the geometry tier. Each was triaged as D1266 did (first
+    displaced word, minimal CSS, spec; the note's "The final round"): 5 nome
+    bugs, CD42-CD46, fixed in turn; one large feature, CD47; one bug
+    reached only under the opt-in `orphans` factor, CD48; the rest keep nome
+    or noise. `--normalize` gained `sub-sup` (CD33's keep-nome HTML rule and
+    the UA's sub/super position) and `controls` now aligns fields by their
+    tops (a field's baseline is the UA's). D1266's unverified clear-margin
+    keep-nome item is settled: Firefox 159 collapses through an empty `clear`
+    block with nothing to clear, as CSS 2.1 9.5.2/8.3.1 and nome do; Chrome
+    keeps both margins only when a float precedes it in the formatting
+    context. Ranked by documents; each has a repro:
+  - [ ] CD42 the shared result arena falls behind the fragment rows:
+    a replaced inline's fragments (`rd-place-atomics`) and the named-page or
+    footnote flow push fragments with no result row, so an inline-block or a
+    positioned box laid out afterwards reads its children's collapsed margins
+    from the wrong rows -- report-figures' captions under `inline-block`
+    figures lose `margin-top`, report-cover-page's cover `h1` its 10mm
+    bottom margin; `repro/result-rows-margins` (2).
+  - [ ] CD43 after a page-name change a table loses its margins and
+    every collapsed row grows by a border: `fg-rewidth` restores each page's
+    margins and edges from a copy of the box model taken before the table
+    pass (CSS 2.1 17.4, 17.6.2); `repro/named-page-table` (1:
+    report-landscape-appendix).
+  - [ ] CD44 a column flex container stretched by its grid row does
+    not flex to that height (css-grid-1 11: the grid area is definite for
+    the item's layout), so a card's `flex:1` description does not push its
+    price to the foot; `repro/grid-stretched-flex-column` (1:
+    catalog-grid-cards).
+  - [ ] CD45 the `cellpadding` attribute is ignored (HTML 15.3.10 maps
+    it to the padding of the table's own td and th); `repro/table-cellpadding`
+    (1: newsletter-email-style).
+  - [ ] CD46 text in an anonymous block takes its element's
+    `vertical-align`: a cell's text beside a block child (`td` is `middle`
+    by HTML's `inherit`) is middle-aligned and its line grows (CSS 2.1
+    9.2.1.1: `vertical-align` is not inherited);
+    `repro/anonymous-block-vertical-align` (1: table-rowspan-colspan, D1266's
+    "rowspan distribution" residue, which it was not).
+  - [ ] CD47 (LARGE FEATURE) pages of different widths in one flow (named
+    pages, css-page-3 8): the footnote and named-page flow resolves flex and
+    grid tracks, and shapes the text inside them, once against the nominal
+    width (the widest page, `fg-metrics`); `fg-rewidth` re-resolves only
+    block widths per page, and paragraphs get width bands, so report-cover-page's
+    three-column grid on its A4 page 2 keeps the 0-margin cover's 595pt
+    width (columns 206pt apart against 168pt). Needs: `rd-flex-widths` and
+    `rd-grid-widths` per page frame in `fg-rewidth`, and the text inside a
+    re-sized item shaped again for that frame (as D1144 does for a page's own
+    paragraphs); D1144 already lists varying-width multicolumn and table
+    tracks. `repro/named-page-grid-width` (1).
+  - [ ] CD48 under `orphans: 1` a balanced column set is not the shortest that
+    fits: two columns end at 231px where 157px holds everything (at 157px and
+    170px the walk is legal and nothing overflows), so the search in
+    `bl-multicol` takes a taller height than it needs -- the fit it tests is
+    not monotone in the height once a one-line orphan is legal.
+    `repro/multicol-balance-orphans` (0 as authored; report-two-column under
+    the opt-in `orphans` factor).
   - [ ] Re-run `bb chromediff` after the above and reduce the four unreduced
     residues listed in the note. (Re-run after CD1-CD5: corpus geometry
     56 -> 50, pixel tier 13 -> 19, 25 documents better, 2 explained; repros
@@ -16681,3 +16737,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1275 | A PICTURE HAS ITS NATURAL RATIO, SO A REPLACED FLEX ITEM MAY SHRINK, AND A FLEX ROW STRETCHES IT | P8.9 CD41. css-flexbox-1 4.5: a replaced item's automatic minimum is the smaller of its specified size suggestion and its content size suggestion -- its natural size, or transferred through its ratio from a definite cross size. `ar-flex-minimum` already said so, but `ar-read` (kin/aspectvalue.kin) gave no ratio to a picture without an `aspect-ratio` declaration, though the initial `auto` IS its natural ratio (css-sizing-4), so the flags were nought and the item held its specified width (repro flex-shrink-replaced-min; newsletter-columns). It now answers the natural ratio for a blank value. That made a picture's `auto` height definite to the facts, as a declared ratio already did, and a flex row stopped stretching it (catalog-product-detail's thumbnails): 9.4 step 11 stretches an item whose computed cross size is `auto`, so `bl-flex-cross-auto` (kin/blocklayout.kin) also counts a ratio-bearing item's automatic block size -- which also stretches a picture with an `aspect-ratio`, as Chrome does. Grid items are not touched (css-align-3's `normal` is `start` for a ratio item). Spec and Chrome agree. Engine rows `CD41: ...` (a 150px 2:1 picture beside a rigid 150px box in a 200px row is 60x30px with height 30px and 50x25px without; min-width holds it; a 40px picture beside a 60px box is stretched to 60px, with an `aspect-ratio` too; `flex-start` keeps its ratio): 4 RED at HEAD, two hold. Mutants: RED -- no natural ratio (HEAD), the ratio inverted, a square ratio (also existing CD25 rows); stretch: no ratio-bearing item stretched, the inline bit read for the block bit. A picture's ratio-transferred height is now truncated to the LayoutUnit where the old path rounded (pct-image-min-content, 0.012pt). Gates (local, one at a time, GitHub refusing jobs, on the D1267-D1276 tree): engine, unit, limits, identity, driver, check, harnesses, drift, values, ua, driverua, cascade, computed, tables, tableauto, tablefix, flexline, flexmain, flexcross, gridtrack, gridplace, gridline, gridgap, subgrid, positioned, absolute, objectfit, automin, pagebox, namedpage, pagesel, footnote, firstletter, counters, boxtree, driverboxtree, fragmentainer, multicol, pagecol, linebox, lines, inlinebox, floats, paint, background, border, selectors, hosts, embedders, driverrows, driverdocs (cascade, computed), wpt, reftest, acceptance-check, acceptance --verify, fonts, fuzz-replay green; unit and engine re-run on this commit's own tree (engine 3748/3748). Inventory: see D1277. No host change. |
 | [x] | D1276 | `::first-line` AND `::first-letter` DO NOT APPLY TO FLEX OR GRID CONTAINERS | P8.9 CD31. css-flexbox-1 4: "The ::first-line and ::first-letter pseudo-elements do not apply to flex containers" (css-grid-1 5 the same; css-pseudo-4 2.1: block containers). A flex container's text is an anonymous item, so `gn-first-lines`' twin span or `gn-first-letters`' letter span was an item of its own, with a gap (repro first-line-flex; badge-conference under the normaliser's rule). Both now pass over a `flex`, `inline-flex`, `grid` or `inline-grid` element (kin/generated.kin). Spec and Chrome agree. Engine rows `CD31: ...` (a flex container's first line and first letter at 32px leave it as without them; a grid container's too): all three RED at HEAD. Mutants (kin/generated.kin): RED -- the first-line test dropped, the first-letter test dropped, `flex` (the table's word 0) not excluded. Gates (local, one at a time, GitHub refusing jobs, on the D1267-D1276 tree): engine, unit, limits, identity, driver, check, harnesses, drift, values, ua, driverua, cascade, computed, tables, tableauto, tablefix, flexline, flexmain, flexcross, gridtrack, gridplace, gridline, gridgap, subgrid, positioned, absolute, objectfit, automin, pagebox, namedpage, pagesel, footnote, firstletter, counters, boxtree, driverboxtree, fragmentainer, multicol, pagecol, linebox, lines, inlinebox, floats, paint, background, border, selectors, hosts, embedders, driverrows, driverdocs (cascade, computed), wpt, reftest, acceptance-check, acceptance --verify, fonts, fuzz-replay green; unit and engine re-run on this commit's own tree (engine 3751/3751). Inventory: see D1277. No host change. |
 | [x] | D1277 | CD33 IS KEEP NOME, AND THE CD30-CD41 DIFFERENTIAL | P8.9 CD33. HTML 15.3.4 has `sub, sup { line-height: normal; font-size: smaller; }` (vendored test/ua/rendering.html; nome's UA sheet is extracted from it); Chrome 157's html.css sets the size and `vertical-align` but not `line-height`, so its superscript keeps the paragraph's 30px and its half-leading box reaches 5pt above the strut where nome's content-area box reaches 0.5pt. With `sub,sup{line-height:normal}` in the repro Chrome's line grows 0.49pt, as nome's does; only the superscript's shift (the UA's, CSS 2.1 10.8.1) differs. Both put every aligned box in the line box (10.8). Keep nome, recorded in docs/research/chromediff.md; no code. Chromediff (Chrome 157.0.8103.78, Poppler 26.08.0, Go drivers from the D1266 and D1276 trees): corpus 0/1/48/24 -> 0/0/43/30 (error/page/geometry/pixels), 13 better, none worse; `--normalize` 0/1/31/41 -> 0/0/22/51, 14 better, none worse; repros 1/0/20/26 -> 0/0/10/37, 11 better, pct-image-min-content explained (D1275's truncated ratio height, 0.012pt). Inventory: all four hosts render the 1090 inputs from the D1276 tree alike; 1084 byte-identical with d1261-d1265's after-hashes, 6 changed, each attributed with a Go driver built at each commit: D1273 5 (the vendored CSS 2.1 chapters' `cellspacing=0` property tables), D1271 1 (footnote-report's second page keeps its margins); every other decision changed none. Mutations: data/d1267-d1277/mutations.txt (batched one mutant per decision per engine run, each decision's own rows RED). Aside: the corpus's unquoted `Serif` family is the generic keyword (css-fonts-4 4.2), so nome draws it in its default serif face (Tinos) and Chrome's word widths agree; not a bug. docs/research/chromediff.md "After CD30-CD41", docs/research/data/d1267-d1277. |
+| [x] | D1278 | THE FINAL ROUND TRIAGED: 22 GEOMETRY DOCUMENTS ARE FIVE BUGS, ONE LARGE FEATURE AND KEEP-NOME OR NOISE | P8.9. After D1277, `bb chromediff --normalize` (Chrome 157.0.8103.78, Poppler 26.08.0) left 22 corpus documents in the geometry tier; each triaged as D1266 did (first displaced word, minimal CSS, spec; Firefox 159 headless where an engine question was open). (a) bugs, filed with repros in test/chromediff/repro and ranked: CD42 the shared result arena falls behind the fragment rows, so an inline-block or positioned box laid out after a replaced inline or a named-page/footnote flow loses its children's margins (2: report-figures, report-cover-page; repro result-rows-margins); CD43 the named-page flow restores table parts' pre-table margins and edges (1: report-landscape-appendix; named-page-table); CD44 a column flex container stretched by its grid row does not flex (1: catalog-grid-cards; grid-stretched-flex-column); CD45 `cellpadding` ignored (1: newsletter-email-style; table-cellpadding); CD46 text in an anonymous block takes its element's `vertical-align` (1: table-rowspan-colspan, D1266's "rowspan distribution" residue, which it was not; anonymous-block-vertical-align); CD47 pages of different widths size flex/grid tracks once at the widest (report-cover-page's page 2; named-page-grid-width), a large feature recorded as a ROADMAP step; CD48 a balanced column set under `orphans: 1` is not the shortest that fits (0 as authored; multicol-balance-orphans). `--normalize` gains `sub-sup` (CD33's keep-nome HTML `line-height: normal` on sub/sup and CSS 2.1 10.8.1's UA sub/super position; one number and one length for both engines) and `controls` aligns fields by their tops (a field's baseline is the UA's, HTML 15.5); nothing else. D1266's unverified clear-margin keep-nome item is settled with Firefox 159: an empty `clear` block with nothing to clear lets the margins collapse (12px), as CSS 2.1 9.5.2 and 8.3.1 and nome do; Chrome gives 18px when a float precedes it. Also measured: Chrome rounds a number `line-height` to whole px (form-application, 17.73px -> 18px), the same per-pixel rounding the `line-height: normal` keep-nome item refuses to copy. No kin, gen or host change; no gate. Written up in docs/research/chromediff.md "The final round" with D1284. |

@@ -77,11 +77,18 @@ NORMALIZERS = {
     'letter-spacing': '*,::before,::after{letter-spacing:0!important}',
     # HTML 15.5: a checkbox, radio, text field, select or button's intrinsic
     # size and margins are the UA's (Chrome's are 13px boxes with 3px 3px 0 5px
-    # margins). Fixed sizes give both one answer; an author rule still wins.
+    # margins), and so is a field's baseline (where its text sits): `top`
+    # aligns both engines' boxes by their edges. Fixed sizes give both one
+    # answer; an author rule still wins.
     'controls': 'input[type=checkbox],input[type=radio]{width:12px;height:12px;margin:0 4px 0 0;'
                 'vertical-align:-2px;padding:0}'
                 'input:not([type=checkbox]):not([type=radio]),select,button{height:20px;margin:0;'
-                'padding:0 4px;border:1px solid #777;box-sizing:border-box}',
+                'padding:0 4px;border:1px solid #777;box-sizing:border-box;vertical-align:top}',
+    # HTML 15.3.4 gives sub and sup `line-height: normal`, which Chrome's UA
+    # sheet lacks (CD33, keep nome), and CSS 2.1 10.8.1 leaves the 'proper
+    # position' of a sub/super baseline to the UA. One number and one length
+    # give both engines the same boxes; an author rule still wins.
+    'sub-sup': 'sub,sup{line-height:1.15}sub{vertical-align:-0.25em}sup{vertical-align:0.4em}',
     # css-text-3 6.1: automatic hyphenation opportunities and when to take one
     # are the UA's (its dictionary and its justification policy).
     'hyphens': '*{hyphens:manual!important}',
@@ -100,7 +107,7 @@ NORMALIZERS = {
 # orphans is opt-in: no corpus document reaches the balanced-column case, and
 # orphans:1 changes page breaks (and Chrome's) in documents that do not.
 DEFAULT_NORMALIZE = ('line-height', 'small-caps', 'letter-spacing', 'controls', 'hairlines', 'hyphens',
-                     'extraction')
+                     'sub-sup', 'extraction')
 BORDER_DECL = re.compile(r'((?:border(?:-(?:top|right|bottom|left))?(?:-width)?|outline(?:-width)?|column-rule(?:-width)?)\s*:\s*)([^;}"]+)')
 BORDER_LEN = re.compile(r'(?<![-\w.])(\d*\.?\d+)(px|pt)\b')
 
