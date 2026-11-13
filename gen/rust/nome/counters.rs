@@ -635,7 +635,7 @@ pub fn ct_push_row(mut tree: &mut crate::port::Cells, parent: i32, prev: i32, bo
     crate::port::cells_push(tree, list_item);
     return 0;
 }
-pub(crate) static LH_FRAG_BYTES: [i32; 317] = [
+pub(crate) static LH_FRAG_BYTES: [i32; 355] = [
     58, 119, 104, 101, 114, 101, 40, 111, 108, 58, 110, 111, 116, 40, 91, 114,
     101, 118, 101, 114, 115, 101, 100, 93, 41, 91, 115, 116, 97, 114, 116, 61,
     34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
@@ -655,9 +655,12 @@ pub(crate) static LH_FRAG_BYTES: [i32; 317] = [
     58, 119, 104, 101, 114, 101, 40, 105, 109, 103, 91, 61, 34, 34, 93, 41,
     123, 58, 112, 120, 125, 10, 37, 125, 10, 34, 93, 91, 104, 101, 105, 103,
     104, 116, 61, 34, 34, 93, 41, 123, 97, 115, 112, 101, 99, 116, 45, 114,
-    97, 116, 105, 111, 58, 97, 117, 116, 111, 32, 32, 47, 32
+    97, 116, 105, 111, 58, 97, 117, 116, 111, 32, 32, 47, 32, 58, 119, 104,
+    101, 114, 101, 40, 116, 97, 98, 108, 101, 91, 99, 101, 108, 108, 115, 112,
+    97, 99, 105, 110, 103, 98, 111, 114, 100, 101, 114, 45, 115, 112, 97, 99,
+    105, 110, 103
 ];
-pub(crate) static LH_FRAG_SLOTS: [i32; 44] = [
+pub(crate) static LH_FRAG_SLOTS: [i32; 50] = [
     0, 33,
     33, 28,
     61, 2,
@@ -679,7 +682,10 @@ pub(crate) static LH_FRAG_SLOTS: [i32; 44] = [
     278, 3,
     281, 11,
     292, 22,
-    314, 3
+    314, 3,
+    317, 13,
+    330, 11,
+    341, 14
 ];
 pub(crate) fn lh_push_frag(mut out: &mut crate::port::Cells, k: i32) -> i32 {
     let at: i32 = LH_FRAG_SLOTS[(k * 2 + 0) as usize];
@@ -993,6 +999,38 @@ pub(crate) fn ih_append(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     }
     return rules;
 }
+pub(crate) fn th_append(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let n: i32 = node_count(nodes);
+    let mut el: i32 = 0;
+    let mut rules: i32 = 0;
+    while el < n {
+        if lh_is_tag(nodes, el, tag_table()) == 1 {
+            let a: i32 = lh_attr(nodes, attrs, text, el, 23);
+            if a >= 0 {
+                let at: i32 = attr_at(attrs, a, af_value());
+                let span: i32 = attr_at(attrs, a, af_value_span());
+                let d: i32 = lh_digits_at(text, at, span);
+                if d >= 0 {
+                    let v: i32 = lh_int(text, at, span, d);
+                    if v >= 0 {
+                        lh_push_frag(out, 22);
+                        lh_push_frag(out, 23);
+                        lh_push_frag(out, 14);
+                        lh_push_string(out, text, at, span);
+                        lh_push_frag(out, 15);
+                        lh_push_frag(out, 24);
+                        lh_push_frag(out, 16);
+                        lh_push_int(out, v);
+                        lh_push_frag(out, 17);
+                        rules += 1;
+                    }
+                }
+            }
+        }
+        el += 1;
+    }
+    return rules;
+}
 pub fn lh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // The list and image-attribute hints for one document, as UTF-8 bytes of
     // CSS in `out`. Answers how many rules it wrote.
@@ -1048,5 +1086,6 @@ pub fn lh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
         el += 1;
     }
     let image_rules: i32 = ih_append(nodes, attrs, text, out);
-    return rules + image_rules;
+    let table_rules: i32 = th_append(nodes, attrs, text, out);
+    return (rules + image_rules) + table_rules;
 }

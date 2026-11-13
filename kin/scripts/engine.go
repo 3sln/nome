@@ -6386,6 +6386,16 @@ func main() {
 		check("CD39: margins after a page-name change are kept",tmAll(cd39(`<div style="page:x">`)),cd39ref)
 		lastTwo:=func(body string) string { g:=tm(body); if len(g)<2 { return fmt.Sprint(g) }; return fmt.Sprint(g[len(g)-2:]) }
 		check("CD39: and on a page after a footnote",lastTwo(`<p style="margin:0">ab<span style="float:footnote">n</span></p><div style="break-before:page"><p style="margin:0">cd</p><p style="margin:30px 0 0">ef</p></div>`),lastTwo(cd39(`<div style="break-before:page">`)))
+		// CD38, HTML 15.3.10: "The table element's cellspacing attribute
+		// maps to the pixel length property 'border-spacing' on the
+		// element" -- `cellspacing=0` sets the cells as `border-spacing:0`
+		// does, `8` as 8px; a negative value fails the rules for parsing
+		// non-negative integers and is no hint (the default 2px, the
+		// control).
+		cd38:=func(attr, style string) string { return tmAll(`<table `+attr+` style="`+style+`"><tr><td>ab</td><td>cd</td></tr><tr><td>ef</td><td>gh</td></tr></table>`) }
+		check("CD38: cellspacing 0 is border-spacing 0",cd38(`cellspacing="0"`,""),cd38("","border-spacing:0"))
+		check("CD38: cellspacing 8 is 8px",cd38(`cellspacing="8"`,""),cd38("","border-spacing:8px"))
+		check("CD38: a negative cellspacing is no hint",cd38(`cellspacing="-3"`,""),cd38("",""))
 		// CD35, css-grid-1 12.8: `auto` tracks are stretched into the free
 		// space only under a `normal` or `stretch` justify-content; under
 		// `start` the two columns are their contents' widths and "cd"

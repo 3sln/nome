@@ -654,7 +654,10 @@ public final class Counters {
         58, 119, 104, 101, 114, 101, 40, 105, 109, 103, 91, 61, 34, 34, 93, 41,
         123, 58, 112, 120, 125, 10, 37, 125, 10, 34, 93, 91, 104, 101, 105, 103,
         104, 116, 61, 34, 34, 93, 41, 123, 97, 115, 112, 101, 99, 116, 45, 114,
-        97, 116, 105, 111, 58, 97, 117, 116, 111, 32, 32, 47, 32
+        97, 116, 105, 111, 58, 97, 117, 116, 111, 32, 32, 47, 32, 58, 119, 104,
+        101, 114, 101, 40, 116, 97, 98, 108, 101, 91, 99, 101, 108, 108, 115, 112,
+        97, 99, 105, 110, 103, 98, 111, 114, 100, 101, 114, 45, 115, 112, 97, 99,
+        105, 110, 103
     };
     public static final int[] LH_FRAG_SLOTS = {
         0, 33,
@@ -678,7 +681,10 @@ public final class Counters {
         278, 3,
         281, 11,
         292, 22,
-        314, 3
+        314, 3,
+        317, 13,
+        330, 11,
+        341, 14
     };
     public static int lhPushFrag(nome.Port.Cells out, int k) {
         int at = LH_FRAG_SLOTS[k * 2 + 0];
@@ -992,6 +998,38 @@ public final class Counters {
         }
         return rules;
     }
+    public static int thAppend(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells out) {
+        int n = Dom.nodeCount(nodes);
+        int el = 0;
+        int rules = 0;
+        while (el < n) {
+            if (lhIsTag(nodes, el, Tags.tagTable()) == 1) {
+                int a = lhAttr(nodes, attrs, text, el, 23);
+                if (a >= 0) {
+                    int at = Dom.attrAt(attrs, a, Dom.afValue());
+                    int span = Dom.attrAt(attrs, a, Dom.afValueSpan());
+                    int d = lhDigitsAt(text, at, span);
+                    if (d >= 0) {
+                        int v = lhInt(text, at, span, d);
+                        if (v >= 0) {
+                            lhPushFrag(out, 22);
+                            lhPushFrag(out, 23);
+                            lhPushFrag(out, 14);
+                            lhPushString(out, text, at, span);
+                            lhPushFrag(out, 15);
+                            lhPushFrag(out, 24);
+                            lhPushFrag(out, 16);
+                            lhPushInt(out, v);
+                            lhPushFrag(out, 17);
+                            rules += 1;
+                        }
+                    }
+                }
+            }
+            el += 1;
+        }
+        return rules;
+    }
     public static int lhSheet(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells out) {
         // The list and image-attribute hints for one document, as UTF-8 bytes of
         // CSS in `out`. Answers how many rules it wrote.
@@ -1047,6 +1085,7 @@ public final class Counters {
             el += 1;
         }
         int imageRules = ihAppend(nodes, attrs, text, out);
-        return rules + imageRules;
+        int tableRules = thAppend(nodes, attrs, text, out);
+        return (rules + imageRules) + tableRules;
     }
 }

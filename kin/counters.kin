@@ -29,7 +29,7 @@
                               nf-attrs nk-element ns-html attr-at af-name
                               af-name-span af-value af-value-span af-next]]
             [nome.svghints :refer [sh-sheet]]
-            [nome.tags :refer [tag-ol tag-li tag-img]]
+            [nome.tags :refer [tag-ol tag-li tag-img tag-table]]
             [kin.lang :refer [defn defdata return let set while if
                               comment do and + - * < > <= >= == != quot
                               bit-or]]))
@@ -706,19 +706,21 @@
          116 101 109 41 32 119 105 100 116 104 104 101 105 103 104 116 58 119 104 101 114 101 40 105
          109 103 91 61 34 34 93 41 123 58 112 120 125 10 37 125 10 34 93 91 104 101 105 103
          104 116 61 34 34 93 41 123 97 115 112 101 99 116 45 114 97 116 105 111 58 97 117 116
-         111 32 32 47 32]
+         111 32 32 47 32
+         58 119 104 101 114 101 40 116 97 98 108 101 91 99 101 108 108 115 112 97 99 105 110 103 98 111 114 100 101 114 45 115 112 97 99 105 110 103]
   :accessors {^I32 lh-frag-len [^I32 ignored]
               ^I32 lh-frag-byte [^I32 ignored ^I32 i]})
 
 ;; The five fragments of a forward rule; the three attribute NAMES asked for,
 ;; `start`, `value` and `reversed` (5, 6 and 7); and the reversed list's three
 ;; (8 to 10) -- the whole rule for a bare `reversed`, then the two halves of
-;; one with a `start`.
+;; one with a `start`. 22 to 24 are the table's `cellspacing` (P8.9 CD38).
 (defdata lh-frag-slots
   :emitter kin.lang/flat-array
   :stride 2
   :data [0 33 33 28 61 2 63 17 80 26 106 5 111 5 116 8 124 56 180 27 207 38 245 5
-         250 6 256 11 267 2 269 4 273 1 274 4 278 3 281 11 292 22 314 3]
+         250 6 256 11 267 2 269 4 273 1 274 4 278 3 281 11 292 22 314 3
+         317 13 330 11 341 14]
   :accessors {^I32 lh-frag-count [^I32 ignored]
               ^I32 lh-frag-at [^I32 ignored ^I32 k ^I32 field]})
 
@@ -943,6 +945,31 @@
           (set el (+ el 1))))
     (return rules)))
 
+;; HTML 15.3.10: "The table element's cellspacing attribute maps to the
+;; pixel length property 'border-spacing' on the element" (P8.9 CD38) -- 2.3.4.2's
+;; rules for parsing non-negative integers, and a value that fails them is no
+;; hint: `:where(table[cellspacing="8"]){border-spacing:8px}`.
+(defn ^I32 th-append [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells out]
+  (let [^I32 n (node-count nodes) ^:mut ^I32 el 0 ^:mut ^I32 rules 0]
+    (while (< el n)
+      (do (if (== (lh-is-tag nodes el (tag-table)) 1)
+            (let [^I32 a (lh-attr nodes attrs text el 23)]
+              (if (>= a 0)
+                (let [^I32 at (attr-at attrs a (af-value))
+                      ^I32 span (attr-at attrs a (af-value-span))
+                      ^I32 d (lh-digits-at text at span)]
+                  (if (>= d 0)
+                    (let [^I32 v (lh-int text at span d)]
+                      (if (>= v 0)
+                        (do (lh-push-frag out 22) (lh-push-frag out 23)
+                            (lh-push-frag out 14) (lh-push-string out text at span)
+                            (lh-push-frag out 15) (lh-push-frag out 24)
+                            (lh-push-frag out 16) (lh-push-int out v)
+                            (lh-push-frag out 17)
+                            (set rules (+ rules 1))))))))))
+          (set el (+ el 1))))
+    (return rules)))
+
 (defn ^:pub ^I32 lh-sheet [^Cells nodes ^Cells attrs ^Cells text
                            ^:mut ^Cells out]
   (comment "The list and image-attribute hints for one document, as UTF-8 bytes of")
@@ -986,5 +1013,6 @@
                       (lh-push-frag out 2)
                       (set rules (+ rules 1)))))))
           (set el (+ el 1))))
-    (let [^I32 image-rules (ih-append nodes attrs text out)]
-      (return (+ rules image-rules)))))
+    (let [^I32 image-rules (ih-append nodes attrs text out)
+          ^I32 table-rules (th-append nodes attrs text out)]
+      (return (+ (+ rules image-rules) table-rules)))))
