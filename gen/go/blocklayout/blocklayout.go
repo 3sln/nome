@@ -3975,6 +3975,40 @@ func blFlexRelay(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	return need
 }
 
+func blGridRelay(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, ibase int32, linked int32, emarkF int32, emarkL int32, emarkR int32, inner int32, mode int32, dir int32) int32 {
+	var nat int32 = ibase + (linked * 3)
+	var need int32 = 0
+	var i int32 = 0
+	for i < linked {
+		var f int32 = port.CellsAt(kidbuf, ibase+(i*3))
+		var fbox int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var fnat int32 = port.CellsAt(kidbuf, nat+i)
+		if blFlexRedo(boxes, facts, frags, fbox, f, fnat) == 1 {
+			need += 1
+		}
+		i += 1
+	}
+	if need == 0 {
+		return 0
+	}
+	var cbase int32 = port.CellsLen(kidbuf)
+	var ncands int32 = port.CellsLen(cands)
+	var ci int32 = 0
+	for ci < ncands {
+		port.CellsPush(kidbuf, port.CellsAt(cands, ci))
+		ci += 1
+	}
+	var done int32 = blFlexRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ibase, linked, emarkF, emarkL, emarkR, inner, mode, dir)
+	port.CellsDrop(cands, 0)
+	ci = 0
+	for ci < ncands {
+		port.CellsPush(cands, port.CellsAt(kidbuf, cbase+ci))
+		ci += 1
+	}
+	port.CellsDrop(kidbuf, cbase)
+	return done
+}
+
 func BlGridLineOk(spans *port.Cells, sbase int32, n int32, r int32) int32 {
 	// P4.11 S1: whether row line `r` is a legal break -- true when
 	// no item's row span straddles it. An item occupying rows `row`
@@ -4524,7 +4558,9 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 			sj += 1
 		}
 	}
-	// THE ITEMS, each to its area's corner, stretched where it may be.
+	// THE ITEMS, each to its area's corner, stretched where it may be;
+	// their first block sizes go above them for `bl-grid-relay`.
+	blFlexNaturals(kidbuf, frags, ibase, linked)
 	var q int32 = 0
 	for q < linked {
 		var fq int32 = port.CellsAt(kidbuf, ibase+(q*3))
@@ -4571,6 +4607,8 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		port.CellsSet(kidbuf, (ibase+(q*3))+2, ebs+((y-shift)+top))
 		q += 1
 	}
+	blGridRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ibase, linked, emarkF, emarkL, emarkR, inner, mode, dir)
+	port.CellsDrop(kidbuf, ibase+(linked*3))
 	// THE CONTENT IS THE WINDOW'S ROWS and the gaps between them;
 	// a definite height is the whole grid's, so only an unbroken
 	// grid takes it.

@@ -6479,6 +6479,16 @@ func main() {
 		// after the table are where a `break-before: page` puts them.
 		cd43:=func(open string) string { return item("","x")+open+`<table style="border-collapse:collapse;margin:30px 0 30px 40px"><tr><td style="border:1px solid">ab</td></tr><tr><td style="border:1px solid">cd</td></tr></table>`+item("","ef")+`</div>` }
 		check("CD43: a table after a page-name change keeps its margins and collapsed rows",tmAll(cd43(`<div style="page:x">`)),tmAll(cd43(`<div style="break-before:page">`)))
+		// CD44, css-grid-1 11: "Each grid area's width and height are
+		// considered definite" for laying out its item, and a stretched item
+		// is the area's height -- so a column flex container stretched to its
+		// row lays its `flex: 1` item out against it and "e" ends the row
+		// where "c" does. `align-self: start` (no stretch) leaves "e" under
+		// "d", the control.
+		cd44:=func(al string) string { return `<div style="display:grid;grid-template-columns:1fr 1fr"><div style="display:flex;flex-direction:column">`+item("","a")+item("","b")+item("","c")+`</div><div style="display:flex;flex-direction:column;`+al+`">`+item("flex:1","d")+item("","e")+`</div></div>`+item("","z") }
+		cd44g:=tm(cd44(""))
+		check("CD44: a stretched column flex grid item flexes to its row, and the grid keeps its height",fmt.Sprint(cd44g[4][1]==cd44g[2][1]," ",cd44g[5][1]==cd44g[2][1]-15),"true true")
+		check("CD44: one aligned to the start does not",fmt.Sprint(tm(cd44("align-self:start"))[4][1]==tm(cd44("align-self:start"))[0][1]-15),"true")
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the

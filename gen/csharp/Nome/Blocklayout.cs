@@ -3712,6 +3712,39 @@ public static class Blocklayout {
         nome.Port.CellsDrop(kidbuf, sbase);
         return need;
     }
+    internal static int BlGridRelay(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int ibase, int linked, int emarkF, int emarkL, int emarkR, int inner, int mode, int dir) {
+        int nat = ibase + (linked * 3);
+        int need = 0;
+        int i = 0;
+        while (i < linked) {
+            int f = nome.Port.CellsAt(kidbuf, ibase + (i * 3));
+            int fbox = Fragment.FrAt(frags, f, Fragment.FfBox());
+            int fnat = nome.Port.CellsAt(kidbuf, nat + i);
+            if (BlFlexRedo(boxes, facts, frags, fbox, f, fnat) == 1) {
+                need += 1;
+            }
+            i += 1;
+        }
+        if (need == 0) {
+            return 0;
+        }
+        int cbase = nome.Port.CellsLen(kidbuf);
+        int ncands = nome.Port.CellsLen(cands);
+        int ci = 0;
+        while (ci < ncands) {
+            nome.Port.CellsPush(kidbuf, nome.Port.CellsAt(cands, ci));
+            ci += 1;
+        }
+        int done = BlFlexRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ibase, linked, emarkF, emarkL, emarkR, inner, mode, dir);
+        nome.Port.CellsDrop(cands, 0);
+        ci = 0;
+        while (ci < ncands) {
+            nome.Port.CellsPush(cands, nome.Port.CellsAt(kidbuf, cbase + ci));
+            ci += 1;
+        }
+        nome.Port.CellsDrop(kidbuf, cbase);
+        return done;
+    }
     public static int BlGridLineOk(nome.Port.Cells spans, int sbase, int n, int r) {
         // P4.11 S1: whether row line `r` is a legal break -- true when
         // no item's row span straddles it. An item occupying rows `row`
@@ -4248,7 +4281,9 @@ public static class Blocklayout {
                 sj += 1;
             }
         }
-        // THE ITEMS, each to its area's corner, stretched where it may be.
+        // THE ITEMS, each to its area's corner, stretched where it may be;
+        // their first block sizes go above them for `bl-grid-relay`.
+        BlFlexNaturals(kidbuf, frags, ibase, linked);
         int q = 0;
         while (q < linked) {
             int fq = nome.Port.CellsAt(kidbuf, ibase + (q * 3));
@@ -4295,6 +4330,8 @@ public static class Blocklayout {
             nome.Port.CellsSet(kidbuf, (ibase + (q * 3)) + 2, ebs + ((y - shift) + top));
             q += 1;
         }
+        BlGridRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ibase, linked, emarkF, emarkL, emarkR, inner, mode, dir);
+        nome.Port.CellsDrop(kidbuf, ibase + (linked * 3));
         // THE CONTENT IS THE WINDOW'S ROWS and the gaps between them;
         // a definite height is the whole grid's, so only an unbroken
         // grid takes it.

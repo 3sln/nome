@@ -3732,6 +3732,39 @@ pub(crate) fn bl_flex_relay(mut frags: &mut crate::port::Cells, mut links: &mut 
     crate::port::cells_drop(kidbuf, sbase);
     return need;
 }
+pub(crate) fn bl_grid_relay(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, ibase: i32, linked: i32, emark_f: i32, emark_l: i32, emark_r: i32, inner: i32, mode: i32, dir: i32) -> i32 {
+    let nat: i32 = ibase + (linked * 3);
+    let mut need: i32 = 0;
+    let mut i: i32 = 0;
+    while i < linked {
+        let f: i32 = crate::port::cells_at(kidbuf, ibase + (i * 3));
+        let fbox: i32 = fr_at(frags, f, ff_box());
+        let fnat: i32 = crate::port::cells_at(kidbuf, nat + i);
+        if bl_flex_redo(boxes, facts, frags, fbox, f, fnat) == 1 {
+            need += 1;
+        }
+        i += 1;
+    }
+    if need == 0 {
+        return 0;
+    }
+    let cbase: i32 = crate::port::cells_len(kidbuf);
+    let ncands: i32 = crate::port::cells_len(cands);
+    let mut ci: i32 = 0;
+    while ci < ncands {
+        crate::port::cells_push(kidbuf, crate::port::cells_at(cands, ci));
+        ci += 1;
+    }
+    let done: i32 = bl_flex_relay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ibase, linked, emark_f, emark_l, emark_r, inner, mode, dir);
+    crate::port::cells_drop(cands, 0);
+    ci = 0;
+    while ci < ncands {
+        crate::port::cells_push(cands, crate::port::cells_at(kidbuf, cbase + ci));
+        ci += 1;
+    }
+    crate::port::cells_drop(kidbuf, cbase);
+    return done;
+}
 pub fn bl_grid_line_ok(spans: &mut crate::port::Cells, sbase: i32, n: i32, r: i32) -> i32 {
     // P4.11 S1: whether row line `r` is a legal break -- true when
     // no item's row span straddles it. An item occupying rows `row`
@@ -4268,7 +4301,9 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
             sj += 1;
         }
     }
-    // THE ITEMS, each to its area's corner, stretched where it may be.
+    // THE ITEMS, each to its area's corner, stretched where it may be;
+    // their first block sizes go above them for `bl-grid-relay`.
+    bl_flex_naturals(kidbuf, frags, ibase, linked);
     let mut q: i32 = 0;
     while q < linked {
         let fq: i32 = crate::port::cells_at(kidbuf, ibase + (q * 3));
@@ -4315,6 +4350,8 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
         crate::port::cells_set(kidbuf, (ibase + (q * 3)) + 2, ebs + ((y - shift) + top));
         q += 1;
     }
+    bl_grid_relay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ibase, linked, emark_f, emark_l, emark_r, inner, mode, dir);
+    crate::port::cells_drop(kidbuf, ibase + (linked * 3));
     // THE CONTENT IS THE WINDOW'S ROWS and the gaps between them;
     // a definite height is the whole grid's, so only an unbroken
     // grid takes it.

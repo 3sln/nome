@@ -4139,6 +4139,57 @@
       (cells-drop kidbuf sbase)
       (return need))))
 
+;; A STRETCHED FLEX CONTAINER IN A GRID IS LAID OUT AGAIN (P8.9 CD44):
+;; css-grid-1 11's step "Lay out the grid items into their respective
+;; containing blocks. Each grid area's width and height are considered
+;; definite for this purpose", and css-align-3's `stretch` makes the item that
+;; tall -- so a column flex container stretched to its row has a definite
+;; main size and its `flex: 1` items grow into it (catalog-grid-cards'
+;; prices at the foot of every card in a row), as a flex item's does
+;; (`bl-flex-relay`, CD11). `ibase` holds the `linked` placed items, their
+;; first block sizes after them (`bl-flex-naturals`); the row heights in
+;; `cands` are kept above those while the items are laid out again, since an
+;; item's own layout may use `cands`. Answers how many were redone.
+(defn ^I32 bl-grid-relay [^:mut ^Cells frags ^:mut ^Cells links
+                          ^:mut ^Cells results ^:mut ^Cells struts
+                          ^:mut ^Cells kidbuf
+                          ^Cells boxes ^Cells kids ^Cells facts
+                          ^:mut ^Cells cands
+                          ^Cells model ^:mut ^Cells flts ^Cells brk
+                          ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                          ^Cells heights ^I32 ibase ^I32 linked
+                          ^I32 emark-f ^I32 emark-l ^I32 emark-r
+                          ^I32 inner ^I32 mode ^I32 dir]
+  (let [^I32 nat (+ ibase (* linked 3))
+        ^:mut ^I32 need 0
+        ^:mut ^I32 i 0]
+    (while (< i linked)
+      (do (let [^I32 f (cells-at kidbuf (+ ibase (* i 3)))
+                ^I32 fbox (fr-at frags f (ff-box))
+                ^I32 fnat (cells-at kidbuf (+ nat i))]
+            (if (== (bl-flex-redo boxes facts frags fbox f fnat) 1)
+              (set need (+ need 1))))
+          (set i (+ i 1))))
+    (if (== need 0)
+      (return 0))
+    (let [^I32 cbase (cells-len kidbuf)
+          ^I32 ncands (cells-len cands)
+          ^:mut ^I32 ci 0]
+      (while (< ci ncands)
+        (do (cells-push kidbuf (cells-at cands ci))
+            (set ci (+ ci 1))))
+      (let [^I32 done (bl-flex-relay frags links results struts kidbuf boxes kids
+                                     facts cands model flts brk lines tokens intr
+                                     heights ibase linked emark-f emark-l emark-r
+                                     inner mode dir)]
+        (cells-drop cands 0)
+        (set ci 0)
+        (while (< ci ncands)
+          (do (cells-push cands (cells-at kidbuf (+ cbase ci)))
+              (set ci (+ ci 1))))
+        (cells-drop kidbuf cbase)
+        (return done)))))
+
 ;; ----------------------------------------------------------- a grid (D951)
 ;;
 ;; css-grid-1 §11 for the auto rows of a grid whose columns `rd-grid-widths`
@@ -4667,7 +4718,9 @@
                     (set shift (+ shift rgap)))
                   (set shift (+ shift (cells-at cands sj)))
                   (set sj (+ sj 1))))))))
-    (comment "THE ITEMS, each to its area's corner, stretched where it may be.")
+    (comment "THE ITEMS, each to its area's corner, stretched where it may be;")
+    (comment "their first block sizes go above them for `bl-grid-relay`.")
+    (bl-flex-naturals kidbuf frags ibase linked)
     (let [^:mut ^I32 q 0]
       (while (< q linked)
         (do (let [^I32 fq (cells-at kidbuf (+ ibase (* q 3)))
@@ -4711,6 +4764,10 @@
               (cells-set kidbuf (+ (+ ibase (* q 3)) 2)
                          (+ ebs (+ (- y shift) top))))
             (set q (+ q 1)))))
+    (bl-grid-relay frags links results struts kidbuf boxes kids facts cands model
+                   flts brk lines tokens intr heights ibase linked emark-f emark-l
+                   emark-r inner mode dir)
+    (cells-drop kidbuf (+ ibase (* linked 3)))
     (comment "THE CONTENT IS THE WINDOW'S ROWS and the gaps between them;")
     (comment "a definite height is the whole grid's, so only an unbroken")
     (comment "grid takes it.")
