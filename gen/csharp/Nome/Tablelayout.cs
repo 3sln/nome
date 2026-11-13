@@ -71,11 +71,96 @@ public static class Tablelayout {
         }
         return Tableborder.BcHalfStart(w);
     }
+    internal static int TlPart(nome.Port.Cells target, int b, int kind, int wrap, int collapse, int w0, int w1, int w2, int w3) {
+        int k = 0;
+        if (kind == Display.ItTable()) {
+            if (wrap >= 0) {
+                while (k < 4) {
+                    int margin = Blocklayout.BmAt(target, b, k);
+                    TlSet(target, wrap, k, margin);
+                    TlSet(target, b, k, 0);
+                    k += 1;
+                }
+                int fl = Blocklayout.BmAt(target, b, Blocklayout.BmFloat());
+                TlSet(target, wrap, Blocklayout.BmFloat(), fl);
+                TlSet(target, b, Blocklayout.BmFloat(), 0);
+            }
+            if (collapse == 1) {
+                TlBorder(target, b, 0, w0);
+                TlSet(target, b, Blocklayout.BmEdgesBlockStart(), w0);
+                TlBorder(target, b, 1, w1);
+                TlSet(target, b, Blocklayout.BmEdgesInlineEnd(), w1);
+                TlBorder(target, b, 2, w2);
+                TlSet(target, b, Blocklayout.BmEdgesBlockEnd(), w2);
+                TlBorder(target, b, 3, w3);
+                TlSet(target, b, Blocklayout.BmEdgesInlineStart(), w3);
+            }
+        } else {
+            while (k < 4) {
+                TlSet(target, b, k, 0);
+                k += 1;
+            }
+            if (kind == Display.ItTableCell()) {
+                if (collapse == 1) {
+                    TlBorder(target, b, 0, w0);
+                    TlBorder(target, b, 1, w1);
+                    TlBorder(target, b, 2, w2);
+                    TlBorder(target, b, 3, w3);
+                }
+            } else {
+                k = 4;
+                while (k < 8) {
+                    TlSet(target, b, k, 0);
+                    k += 1;
+                }
+            }
+        }
+        return 0;
+    }
+    internal static int TlPartWs(nome.Port.Cells source, nome.Port.Cells boxes, int b, nome.Port.Cells ws) {
+        nome.Port.CellsDrop(ws, 0);
+        int grid = Tabledata.TdAt(source, b, Tabledata.TdGrid());
+        int kind = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
+        int collapse = Tabledata.TdAt(source, grid, Tabledata.TdCollapse());
+        int wrap = -1;
+        int k = 0;
+        if (kind == Display.ItTable()) {
+            wrap = Tabledata.TdAt(source, b, Tabledata.TdWrapper());
+        }
+        nome.Port.CellsPush(ws, kind);
+        nome.Port.CellsPush(ws, wrap);
+        nome.Port.CellsPush(ws, collapse);
+        while (k < 4) {
+            if ((collapse == 1) && ((kind == Display.ItTable()) || (kind == Display.ItTableCell()))) {
+                nome.Port.CellsPush(ws, TlCellBorders(source, grid, b, k));
+            } else {
+                nome.Port.CellsPush(ws, 0);
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int TlPartFrom(nome.Port.Cells target, int b, nome.Port.Cells ws) {
+        return TlPart(target, b, nome.Port.CellsAt(ws, 0), nome.Port.CellsAt(ws, 1), nome.Port.CellsAt(ws, 2), nome.Port.CellsAt(ws, 3), nome.Port.CellsAt(ws, 4), nome.Port.CellsAt(ws, 5), nome.Port.CellsAt(ws, 6));
+    }
+    public static int TlRawParts(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells raw) {
+        int b = 0;
+        nome.Port.Cells ws = nome.Port.NewCells();
+        while (b < Boxtree.BxCount(boxes)) {
+            if (Tabledata.TdBase(model, b) >= 0) {
+                TlPartWs(model, boxes, b, ws);
+                TlPartFrom(raw, b, ws);
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int TlPrepare(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, int vw, int vh, nome.Port.Cells facts, nome.Port.Cells model) {
         int count = Tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
         int n = Boxtree.BxCount(boxes);
         nome.Port.Cells members = nome.Port.NewCells();
         nome.Port.Cells objects = nome.Port.NewCells();
+        nome.Port.Cells ws = nome.Port.NewCells();
         int b = 0;
         if (count == 0) {
             return 0;
@@ -97,66 +182,11 @@ public static class Tablelayout {
         b = 0;
         while (b < n) {
             if (Tabledata.TdBase(model, b) >= 0) {
-                int grid = Tabledata.TdAt(model, b, Tabledata.TdGrid());
-                int kind = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
-                int collapse = Tabledata.TdAt(model, grid, Tabledata.TdCollapse());
-                int k = 0;
-                if (kind == Display.ItTable()) {
-                    int wrap = Tabledata.TdAt(model, b, Tabledata.TdWrapper());
-                    if (wrap >= 0) {
-                        while (k < 4) {
-                            int margin = Blocklayout.BmAt(model, b, k);
-                            TlSet(model, wrap, k, margin);
-                            TlSet(model, b, k, 0);
-                            k += 1;
-                        }
-                        int fl = Blocklayout.BmAt(model, b, Blocklayout.BmFloat());
-                        TlSet(model, wrap, Blocklayout.BmFloat(), fl);
-                        TlSet(model, b, Blocklayout.BmFloat(), 0);
-                    }
-                    if (collapse == 1) {
-                        k = 0;
-                        while (k < 4) {
-                            int w = TlCellBorders(model, grid, b, k);
-                            TlBorder(model, b, k, w);
-                            int edge = Blocklayout.BmEdgesBlockStart();
-                            if (k == 1) {
-                                edge = Blocklayout.BmEdgesInlineEnd();
-                            }
-                            if (k == 2) {
-                                edge = Blocklayout.BmEdgesBlockEnd();
-                            }
-                            if (k == 3) {
-                                edge = Blocklayout.BmEdgesInlineStart();
-                            }
-                            TlSet(model, b, edge, w);
-                            k += 1;
-                        }
-                    }
-                }
-                if (kind != Display.ItTable()) {
-                    while (k < 4) {
-                        TlSet(model, b, k, 0);
-                        k += 1;
-                    }
+                if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItTable()) {
                     Adjoin.AfSet(facts, b, Adjoin.AfBfc(), 1);
-                    if (kind == Display.ItTableCell()) {
-                        if (collapse == 1) {
-                            k = 0;
-                            while (k < 4) {
-                                int w = TlCellBorders(model, grid, b, k);
-                                TlBorder(model, b, k, w);
-                                k += 1;
-                            }
-                        }
-                    } else {
-                        k = 4;
-                        while (k < 8) {
-                            TlSet(model, b, k, 0);
-                            k += 1;
-                        }
-                    }
                 }
+                TlPartWs(model, boxes, b, ws);
+                TlPartFrom(model, b, ws);
             }
             b += 1;
         }

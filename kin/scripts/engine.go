@@ -6470,6 +6470,15 @@ func main() {
 		cd42abs:=func(page string) string { return `<div style="position:relative;height:300px;`+page+`"><div style="position:absolute;left:0;bottom:40px">`+item("margin:0 0 30px","ab")+item("margin:0","cd")+`</div></div>` }
 		check("CD42: and a positioned box's on a named page",gapOf(cd42abs("page:x")),gapOf(cd42abs("")))
 		check("CD42: and an inline-block's after a page-name change",gapOf(item("","x")+`<div style="page:x">`+cd42ib+`</div>`),gapOf(item("","x")+`<div style="break-before:page">`+cd42ib+`</div>`))
+		// CD43, CSS 2.1 17.4 and 17.6.2: a table's margins are its
+		// wrapper's, and in the collapsing model each cell edge has its
+		// border's half. The named-page flow restores each page's margins
+		// and edges from a copy of the box model taken before the table
+		// pass, so after a page-name change the table lost its margins and
+		// every collapsed row grew by a border: the rows and the paragraph
+		// after the table are where a `break-before: page` puts them.
+		cd43:=func(open string) string { return item("","x")+open+`<table style="border-collapse:collapse;margin:30px 0 30px 40px"><tr><td style="border:1px solid">ab</td></tr><tr><td style="border:1px solid">cd</td></tr></table>`+item("","ef")+`</div>` }
+		check("CD43: a table after a page-name change keeps its margins and collapsed rows",tmAll(cd43(`<div style="page:x">`)),tmAll(cd43(`<div style="break-before:page">`)))
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the

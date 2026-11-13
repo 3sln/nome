@@ -88,11 +88,100 @@ func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
 	return tableborder.BcHalfStart(w)
 }
 
+func tlPart(target *port.Cells, b int32, kind int32, wrap int32, collapse int32, w0 int32, w1 int32, w2 int32, w3 int32) int32 {
+	var k int32 = 0
+	if kind == display.ItTable() {
+		if wrap >= 0 {
+			for k < 4 {
+				var margin int32 = blocklayout.BmAt(target, b, k)
+				tlSet(target, wrap, k, margin)
+				tlSet(target, b, k, 0)
+				k += 1
+			}
+			var fl int32 = blocklayout.BmAt(target, b, blocklayout.BmFloat())
+			tlSet(target, wrap, blocklayout.BmFloat(), fl)
+			tlSet(target, b, blocklayout.BmFloat(), 0)
+		}
+		if collapse == 1 {
+			tlBorder(target, b, 0, w0)
+			tlSet(target, b, blocklayout.BmEdgesBlockStart(), w0)
+			tlBorder(target, b, 1, w1)
+			tlSet(target, b, blocklayout.BmEdgesInlineEnd(), w1)
+			tlBorder(target, b, 2, w2)
+			tlSet(target, b, blocklayout.BmEdgesBlockEnd(), w2)
+			tlBorder(target, b, 3, w3)
+			tlSet(target, b, blocklayout.BmEdgesInlineStart(), w3)
+		}
+	} else {
+		for k < 4 {
+			tlSet(target, b, k, 0)
+			k += 1
+		}
+		if kind == display.ItTableCell() {
+			if collapse == 1 {
+				tlBorder(target, b, 0, w0)
+				tlBorder(target, b, 1, w1)
+				tlBorder(target, b, 2, w2)
+				tlBorder(target, b, 3, w3)
+			}
+		} else {
+			k = 4
+			for k < 8 {
+				tlSet(target, b, k, 0)
+				k += 1
+			}
+		}
+	}
+	return 0
+}
+
+func tlPartWs(source *port.Cells, boxes *port.Cells, b int32, ws *port.Cells) int32 {
+	port.CellsDrop(ws, 0)
+	var grid int32 = tabledata.TdAt(source, b, tabledata.TdGrid())
+	var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+	var collapse int32 = tabledata.TdAt(source, grid, tabledata.TdCollapse())
+	var wrap int32 = -1
+	var k int32 = 0
+	if kind == display.ItTable() {
+		wrap = tabledata.TdAt(source, b, tabledata.TdWrapper())
+	}
+	port.CellsPush(ws, kind)
+	port.CellsPush(ws, wrap)
+	port.CellsPush(ws, collapse)
+	for k < 4 {
+		if (collapse == 1) && ((kind == display.ItTable()) || (kind == display.ItTableCell())) {
+			port.CellsPush(ws, tlCellBorders(source, grid, b, k))
+		} else {
+			port.CellsPush(ws, 0)
+		}
+		k += 1
+	}
+	return 0
+}
+
+func tlPartFrom(target *port.Cells, b int32, ws *port.Cells) int32 {
+	return tlPart(target, b, port.CellsAt(ws, 0), port.CellsAt(ws, 1), port.CellsAt(ws, 2), port.CellsAt(ws, 3), port.CellsAt(ws, 4), port.CellsAt(ws, 5), port.CellsAt(ws, 6))
+}
+
+func TlRawParts(model *port.Cells, boxes *port.Cells, raw *port.Cells) int32 {
+	var b int32 = 0
+	var ws *port.Cells = port.NewCells()
+	for b < boxtree.BxCount(boxes) {
+		if tabledata.TdBase(model, b) >= 0 {
+			tlPartWs(model, boxes, b, ws)
+			tlPartFrom(raw, b, ws)
+		}
+		b += 1
+	}
+	return 0
+}
+
 func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, facts *port.Cells, model *port.Cells) int32 {
 	var count int32 = tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model)
 	var n int32 = boxtree.BxCount(boxes)
 	var members *port.Cells = port.NewCells()
 	var objects *port.Cells = port.NewCells()
+	var ws *port.Cells = port.NewCells()
 	var b int32 = 0
 	if count == 0 {
 		return 0
@@ -114,66 +203,11 @@ func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	b = 0
 	for b < n {
 		if tabledata.TdBase(model, b) >= 0 {
-			var grid int32 = tabledata.TdAt(model, b, tabledata.TdGrid())
-			var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
-			var collapse int32 = tabledata.TdAt(model, grid, tabledata.TdCollapse())
-			var k int32 = 0
-			if kind == display.ItTable() {
-				var wrap int32 = tabledata.TdAt(model, b, tabledata.TdWrapper())
-				if wrap >= 0 {
-					for k < 4 {
-						var margin int32 = blocklayout.BmAt(model, b, k)
-						tlSet(model, wrap, k, margin)
-						tlSet(model, b, k, 0)
-						k += 1
-					}
-					var fl int32 = blocklayout.BmAt(model, b, blocklayout.BmFloat())
-					tlSet(model, wrap, blocklayout.BmFloat(), fl)
-					tlSet(model, b, blocklayout.BmFloat(), 0)
-				}
-				if collapse == 1 {
-					k = 0
-					for k < 4 {
-						var w int32 = tlCellBorders(model, grid, b, k)
-						tlBorder(model, b, k, w)
-						var edge int32 = blocklayout.BmEdgesBlockStart()
-						if k == 1 {
-							edge = blocklayout.BmEdgesInlineEnd()
-						}
-						if k == 2 {
-							edge = blocklayout.BmEdgesBlockEnd()
-						}
-						if k == 3 {
-							edge = blocklayout.BmEdgesInlineStart()
-						}
-						tlSet(model, b, edge, w)
-						k += 1
-					}
-				}
-			}
-			if kind != display.ItTable() {
-				for k < 4 {
-					tlSet(model, b, k, 0)
-					k += 1
-				}
+			if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItTable() {
 				adjoin.AfSet(facts, b, adjoin.AfBfc(), 1)
-				if kind == display.ItTableCell() {
-					if collapse == 1 {
-						k = 0
-						for k < 4 {
-							var w int32 = tlCellBorders(model, grid, b, k)
-							tlBorder(model, b, k, w)
-							k += 1
-						}
-					}
-				} else {
-					k = 4
-					for k < 8 {
-						tlSet(model, b, k, 0)
-						k += 1
-					}
-				}
 			}
+			tlPartWs(model, boxes, b, ws)
+			tlPartFrom(model, b, ws)
 		}
 		b += 1
 	}

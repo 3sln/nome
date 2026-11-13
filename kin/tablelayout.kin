@@ -57,12 +57,74 @@
           (set at (+ at 7))))
     (if (or (== side 0) (== side 3)) (return (bc-half-end w)))
     (return (bc-half-start w))))
+;; WHAT A TABLE DOES TO ITS PARTS' BOX MODEL (CSS 2.1 17.4, 17.6.2): a
+;; table's margins go to its wrapper, an internal part has none (and no
+;; padding unless it is a cell), and in the collapsing model every edge's
+;; border is the resolved half. `source` holds the grid; `target` is
+;; written -- the model itself, or (P8.9 CD43) the named-page flow's raw
+;; copy, taken before the table pass, which `fg-rewidth` restores each
+;; page's margins and edges from.
+(defn ^I32 tl-part [^:mut ^Cells target ^I32 b ^I32 kind ^I32 wrap ^I32 collapse
+                    ^I32 w0 ^I32 w1 ^I32 w2 ^I32 w3]
+  (let [^:mut ^I32 k 0]
+    (if (== kind (it-table))
+      (do (if (>= wrap 0)
+            (do (while (< k 4)
+                  (do (let [^I32 margin (bm-at target b k)]
+                        (tl-set target wrap k margin) (tl-set target b k 0))
+                      (set k (+ k 1))))
+                (let [^I32 fl (bm-at target b (bm-float))]
+                  (tl-set target wrap (bm-float) fl) (tl-set target b (bm-float) 0))))
+          (if (== collapse 1)
+            (do (tl-border target b 0 w0) (tl-set target b (bm-edges-block-start) w0)
+                (tl-border target b 1 w1) (tl-set target b (bm-edges-inline-end) w1)
+                (tl-border target b 2 w2) (tl-set target b (bm-edges-block-end) w2)
+                (tl-border target b 3 w3) (tl-set target b (bm-edges-inline-start) w3))))
+      (do (while (< k 4) (do (tl-set target b k 0) (set k (+ k 1))))
+          (if (== kind (it-table-cell))
+            (if (== collapse 1)
+              (do (tl-border target b 0 w0) (tl-border target b 1 w1)
+                  (tl-border target b 2 w2) (tl-border target b 3 w3)))
+            (do (set k 4)
+                (while (< k 8) (do (tl-set target b k 0) (set k (+ k 1)))))))))
+  (return 0))
+
+;; The part's kind, wrapper, collapse flag and four collapsed border
+;; widths, read from `source`, into `ws` -- so `tl-part` can then write the
+;; same arena it was read from.
+(defn ^I32 tl-part-ws [^Cells source ^Cells boxes ^I32 b ^:mut ^Cells ws]
+  (cells-drop ws 0)
+  (let [^I32 grid (td-at source b (td-grid))
+        ^I32 kind (bx-at boxes b (bf-inner))
+        ^I32 collapse (td-at source grid (td-collapse))
+        ^:mut ^I32 wrap -1 ^:mut ^I32 k 0]
+    (if (== kind (it-table)) (set wrap (td-at source b (td-wrapper))))
+    (cells-push ws kind) (cells-push ws wrap) (cells-push ws collapse)
+    (while (< k 4)
+      (do (if (and (== collapse 1) (or (== kind (it-table)) (== kind (it-table-cell))))
+            (cells-push ws (tl-cell-borders source grid b k))
+            (cells-push ws 0))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 tl-part-from [^:mut ^Cells target ^I32 b ^Cells ws]
+  (return (tl-part target b (cells-at ws 0) (cells-at ws 1) (cells-at ws 2)
+                   (cells-at ws 3) (cells-at ws 4) (cells-at ws 5) (cells-at ws 6))))
+
+(defn ^:pub ^I32 tl-raw-parts [^Cells model ^Cells boxes ^:mut ^Cells raw]
+  (let [^:mut ^I32 b 0 ^Cells ws (new-cells)]
+    (while (< b (bx-count boxes))
+      (do (if (>= (td-base model b) 0)
+            (do (tl-part-ws model boxes b ws) (tl-part-from raw b ws)))
+          (set b (+ b 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 tl-prepare [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
                               ^Cells text ^Blob t ^Cells rows ^Cells sizes ^Cells lens
                               ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells facts ^:mut ^Cells model]
   (let [^I32 count (tg-build boxes kids nodes attrs text t rows sizes root vw vh model)
         ^I32 n (bx-count boxes) ^Cells members (new-cells) ^Cells objects (new-cells)
-        ^:mut ^I32 b 0]
+        ^Cells ws (new-cells) ^:mut ^I32 b 0]
     (if (== count 0) (return 0))
     (te-grid-index boxes model members)
     (while (< b n)
@@ -75,46 +137,11 @@
           (set b (+ b 1))))
     (set b 0)
     (while (< b n)
-      (do
-        (if (>= (td-base model b) 0)
-          (let [^I32 grid (td-at model b (td-grid))
-                ^I32 kind (bx-at boxes b (bf-inner))
-                ^I32 collapse (td-at model grid (td-collapse))
-                ^:mut ^I32 k 0]
-            (if (== kind (it-table))
-              (let [^I32 wrap (td-at model b (td-wrapper))]
-                (if (>= wrap 0)
-                  (do
-                    (while (< k 4)
-                      (do (let [^I32 margin (bm-at model b k)]
-                            (tl-set model wrap k margin) (tl-set model b k 0))
-                          (set k (+ k 1))))
-                    (let [^I32 fl (bm-at model b (bm-float))]
-                      (tl-set model wrap (bm-float) fl) (tl-set model b (bm-float) 0))))
-                (if (== collapse 1)
-                  (do (set k 0)
-                      (while (< k 4)
-                        (do (let [^I32 w (tl-cell-borders model grid b k)]
-                              (tl-border model b k w)
-                              (let [^:mut ^I32 edge (bm-edges-block-start)]
-                                (if (== k 1) (set edge (bm-edges-inline-end)))
-                                (if (== k 2) (set edge (bm-edges-block-end)))
-                                (if (== k 3) (set edge (bm-edges-inline-start)))
-                                (tl-set model b edge w)))
-                            (set k (+ k 1))))))))
-            (if (!= kind (it-table))
-              (do
-                (while (< k 4) (do (tl-set model b k 0) (set k (+ k 1))))
-                (af-set facts b (af-bfc) 1)
-                (if (== kind (it-table-cell))
-                  (if (== collapse 1)
-                    (do (set k 0)
-                        (while (< k 4)
-                          (do (let [^I32 w (tl-cell-borders model grid b k)] (tl-border model b k w))
-                              (set k (+ k 1))))))
-                  (do (set k 4)
-                      (while (< k 8) (do (tl-set model b k 0) (set k (+ k 1))))))))))
-        (set b (+ b 1))))
+      (do (if (>= (td-base model b) 0)
+            (do (if (!= (bx-at boxes b (bf-inner)) (it-table))
+                  (af-set facts b (af-bfc) 1))
+                (tl-part-ws model boxes b ws) (tl-part-from model b ws)))
+          (set b (+ b 1))))
     (return count)))
 (defn ^I32 tl-want [^Cells model ^I32 b ^I32 basis ^I32 edges]
   (let [^I32 want (td-at model b (td-want)) ^I32 pct (td-at model b (td-pct))]

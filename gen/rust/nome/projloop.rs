@@ -401,6 +401,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
     }
     tables = tl_prepare(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, facts, model);
+    // AND THE SAME TO THE NAMED-PAGE FLOW'S RAW COPY (P8.9 CD43), taken
+    // before it: `fg-rewidth` restores each page's margins and edges
+    // from it, so a table's margins left its wrapper and a collapsed
+    // cell's borders were whole again on every page.
+    if (flow == 1) && (tables > 0) {
+        tl_raw_parts(model, boxes, praw);
+    }
     tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
     if broot >= 0 {
         let gridcols: &mut crate::port::Cells = &mut crate::port::Cells::new();

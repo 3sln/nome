@@ -80,11 +80,96 @@ pub(crate) fn tl_cell_borders(model: &mut crate::port::Cells, grid: i32, b: i32,
     }
     return bc_half_start(w);
 }
+pub(crate) fn tl_part(mut target: &mut crate::port::Cells, b: i32, kind: i32, wrap: i32, collapse: i32, w0: i32, w1: i32, w2: i32, w3: i32) -> i32 {
+    let mut k: i32 = 0;
+    if kind == it_table() {
+        if wrap >= 0 {
+            while k < 4 {
+                let margin: i32 = bm_at(target, b, k);
+                tl_set(target, wrap, k, margin);
+                tl_set(target, b, k, 0);
+                k += 1;
+            }
+            let fl: i32 = bm_at(target, b, bm_float());
+            tl_set(target, wrap, bm_float(), fl);
+            tl_set(target, b, bm_float(), 0);
+        }
+        if collapse == 1 {
+            tl_border(target, b, 0, w0);
+            tl_set(target, b, bm_edges_block_start(), w0);
+            tl_border(target, b, 1, w1);
+            tl_set(target, b, bm_edges_inline_end(), w1);
+            tl_border(target, b, 2, w2);
+            tl_set(target, b, bm_edges_block_end(), w2);
+            tl_border(target, b, 3, w3);
+            tl_set(target, b, bm_edges_inline_start(), w3);
+        }
+    } else {
+        while k < 4 {
+            tl_set(target, b, k, 0);
+            k += 1;
+        }
+        if kind == it_table_cell() {
+            if collapse == 1 {
+                tl_border(target, b, 0, w0);
+                tl_border(target, b, 1, w1);
+                tl_border(target, b, 2, w2);
+                tl_border(target, b, 3, w3);
+            }
+        } else {
+            k = 4;
+            while k < 8 {
+                tl_set(target, b, k, 0);
+                k += 1;
+            }
+        }
+    }
+    return 0;
+}
+pub(crate) fn tl_part_ws(source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, b: i32, mut ws: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(ws, 0);
+    let grid: i32 = td_at(source, b, td_grid());
+    let kind: i32 = bx_at(boxes, b, bf_inner());
+    let collapse: i32 = td_at(source, grid, td_collapse());
+    let mut wrap: i32 = -1;
+    let mut k: i32 = 0;
+    if kind == it_table() {
+        wrap = td_at(source, b, td_wrapper());
+    }
+    crate::port::cells_push(ws, kind);
+    crate::port::cells_push(ws, wrap);
+    crate::port::cells_push(ws, collapse);
+    while k < 4 {
+        if (collapse == 1) && ((kind == it_table()) || (kind == it_table_cell())) {
+            crate::port::cells_push(ws, tl_cell_borders(source, grid, b, k));
+        } else {
+            crate::port::cells_push(ws, 0);
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn tl_part_from(mut target: &mut crate::port::Cells, b: i32, ws: &mut crate::port::Cells) -> i32 {
+    return tl_part(target, b, crate::port::cells_at(ws, 0), crate::port::cells_at(ws, 1), crate::port::cells_at(ws, 2), crate::port::cells_at(ws, 3), crate::port::cells_at(ws, 4), crate::port::cells_at(ws, 5), crate::port::cells_at(ws, 6));
+}
+pub fn tl_raw_parts(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut raw: &mut crate::port::Cells) -> i32 {
+    let mut b: i32 = 0;
+    let ws: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while b < bx_count(boxes) {
+        if td_base(model, b) >= 0 {
+            tl_part_ws(model, boxes, b, ws);
+            tl_part_from(raw, b, ws);
+        }
+        b += 1;
+    }
+    return 0;
+}
 pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     let count: i32 = tg_build(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
     let n: i32 = bx_count(boxes);
     let members: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ws: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     if count == 0 {
         return 0;
@@ -106,66 +191,11 @@ pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     b = 0;
     while b < n {
         if td_base(model, b) >= 0 {
-            let grid: i32 = td_at(model, b, td_grid());
-            let kind: i32 = bx_at(boxes, b, bf_inner());
-            let collapse: i32 = td_at(model, grid, td_collapse());
-            let mut k: i32 = 0;
-            if kind == it_table() {
-                let wrap: i32 = td_at(model, b, td_wrapper());
-                if wrap >= 0 {
-                    while k < 4 {
-                        let margin: i32 = bm_at(model, b, k);
-                        tl_set(model, wrap, k, margin);
-                        tl_set(model, b, k, 0);
-                        k += 1;
-                    }
-                    let fl: i32 = bm_at(model, b, bm_float());
-                    tl_set(model, wrap, bm_float(), fl);
-                    tl_set(model, b, bm_float(), 0);
-                }
-                if collapse == 1 {
-                    k = 0;
-                    while k < 4 {
-                        let w: i32 = tl_cell_borders(model, grid, b, k);
-                        tl_border(model, b, k, w);
-                        let mut edge: i32 = bm_edges_block_start();
-                        if k == 1 {
-                            edge = bm_edges_inline_end();
-                        }
-                        if k == 2 {
-                            edge = bm_edges_block_end();
-                        }
-                        if k == 3 {
-                            edge = bm_edges_inline_start();
-                        }
-                        tl_set(model, b, edge, w);
-                        k += 1;
-                    }
-                }
-            }
-            if kind != it_table() {
-                while k < 4 {
-                    tl_set(model, b, k, 0);
-                    k += 1;
-                }
+            if bx_at(boxes, b, bf_inner()) != it_table() {
                 af_set(facts, b, af_bfc(), 1);
-                if kind == it_table_cell() {
-                    if collapse == 1 {
-                        k = 0;
-                        while k < 4 {
-                            let w: i32 = tl_cell_borders(model, grid, b, k);
-                            tl_border(model, b, k, w);
-                            k += 1;
-                        }
-                    }
-                } else {
-                    k = 4;
-                    while k < 8 {
-                        tl_set(model, b, k, 0);
-                        k += 1;
-                    }
-                }
             }
+            tl_part_ws(model, boxes, b, ws);
+            tl_part_from(model, b, ws);
         }
         b += 1;
     }

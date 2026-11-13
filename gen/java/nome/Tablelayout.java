@@ -71,11 +71,96 @@ public final class Tablelayout {
         }
         return Tableborder.bcHalfStart(w);
     }
+    public static int tlPart(nome.Port.Cells target, int b, int kind, int wrap, int collapse, int w0, int w1, int w2, int w3) {
+        int k = 0;
+        if (kind == Display.itTable()) {
+            if (wrap >= 0) {
+                while (k < 4) {
+                    int margin = Blocklayout.bmAt(target, b, k);
+                    tlSet(target, wrap, k, margin);
+                    tlSet(target, b, k, 0);
+                    k += 1;
+                }
+                int fl = Blocklayout.bmAt(target, b, Blocklayout.bmFloat());
+                tlSet(target, wrap, Blocklayout.bmFloat(), fl);
+                tlSet(target, b, Blocklayout.bmFloat(), 0);
+            }
+            if (collapse == 1) {
+                tlBorder(target, b, 0, w0);
+                tlSet(target, b, Blocklayout.bmEdgesBlockStart(), w0);
+                tlBorder(target, b, 1, w1);
+                tlSet(target, b, Blocklayout.bmEdgesInlineEnd(), w1);
+                tlBorder(target, b, 2, w2);
+                tlSet(target, b, Blocklayout.bmEdgesBlockEnd(), w2);
+                tlBorder(target, b, 3, w3);
+                tlSet(target, b, Blocklayout.bmEdgesInlineStart(), w3);
+            }
+        } else {
+            while (k < 4) {
+                tlSet(target, b, k, 0);
+                k += 1;
+            }
+            if (kind == Display.itTableCell()) {
+                if (collapse == 1) {
+                    tlBorder(target, b, 0, w0);
+                    tlBorder(target, b, 1, w1);
+                    tlBorder(target, b, 2, w2);
+                    tlBorder(target, b, 3, w3);
+                }
+            } else {
+                k = 4;
+                while (k < 8) {
+                    tlSet(target, b, k, 0);
+                    k += 1;
+                }
+            }
+        }
+        return 0;
+    }
+    public static int tlPartWs(nome.Port.Cells source, nome.Port.Cells boxes, int b, nome.Port.Cells ws) {
+        nome.Port.cellsDrop(ws, 0);
+        int grid = Tabledata.tdAt(source, b, Tabledata.tdGrid());
+        int kind = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
+        int collapse = Tabledata.tdAt(source, grid, Tabledata.tdCollapse());
+        int wrap = -1;
+        int k = 0;
+        if (kind == Display.itTable()) {
+            wrap = Tabledata.tdAt(source, b, Tabledata.tdWrapper());
+        }
+        nome.Port.cellsPush(ws, kind);
+        nome.Port.cellsPush(ws, wrap);
+        nome.Port.cellsPush(ws, collapse);
+        while (k < 4) {
+            if ((collapse == 1) && ((kind == Display.itTable()) || (kind == Display.itTableCell()))) {
+                nome.Port.cellsPush(ws, tlCellBorders(source, grid, b, k));
+            } else {
+                nome.Port.cellsPush(ws, 0);
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int tlPartFrom(nome.Port.Cells target, int b, nome.Port.Cells ws) {
+        return tlPart(target, b, nome.Port.cellsAt(ws, 0), nome.Port.cellsAt(ws, 1), nome.Port.cellsAt(ws, 2), nome.Port.cellsAt(ws, 3), nome.Port.cellsAt(ws, 4), nome.Port.cellsAt(ws, 5), nome.Port.cellsAt(ws, 6));
+    }
+    public static int tlRawParts(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells raw) {
+        int b = 0;
+        nome.Port.Cells ws = nome.Port.newCells();
+        while (b < Boxtree.bxCount(boxes)) {
+            if (Tabledata.tdBase(model, b) >= 0) {
+                tlPartWs(model, boxes, b, ws);
+                tlPartFrom(raw, b, ws);
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int tlPrepare(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, int vw, int vh, nome.Port.Cells facts, nome.Port.Cells model) {
         int count = Tablegrid.tgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells members = nome.Port.newCells();
         nome.Port.Cells objects = nome.Port.newCells();
+        nome.Port.Cells ws = nome.Port.newCells();
         int b = 0;
         if (count == 0) {
             return 0;
@@ -97,66 +182,11 @@ public final class Tablelayout {
         b = 0;
         while (b < n) {
             if (Tabledata.tdBase(model, b) >= 0) {
-                int grid = Tabledata.tdAt(model, b, Tabledata.tdGrid());
-                int kind = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
-                int collapse = Tabledata.tdAt(model, grid, Tabledata.tdCollapse());
-                int k = 0;
-                if (kind == Display.itTable()) {
-                    int wrap = Tabledata.tdAt(model, b, Tabledata.tdWrapper());
-                    if (wrap >= 0) {
-                        while (k < 4) {
-                            int margin = Blocklayout.bmAt(model, b, k);
-                            tlSet(model, wrap, k, margin);
-                            tlSet(model, b, k, 0);
-                            k += 1;
-                        }
-                        int fl = Blocklayout.bmAt(model, b, Blocklayout.bmFloat());
-                        tlSet(model, wrap, Blocklayout.bmFloat(), fl);
-                        tlSet(model, b, Blocklayout.bmFloat(), 0);
-                    }
-                    if (collapse == 1) {
-                        k = 0;
-                        while (k < 4) {
-                            int w = tlCellBorders(model, grid, b, k);
-                            tlBorder(model, b, k, w);
-                            int edge = Blocklayout.bmEdgesBlockStart();
-                            if (k == 1) {
-                                edge = Blocklayout.bmEdgesInlineEnd();
-                            }
-                            if (k == 2) {
-                                edge = Blocklayout.bmEdgesBlockEnd();
-                            }
-                            if (k == 3) {
-                                edge = Blocklayout.bmEdgesInlineStart();
-                            }
-                            tlSet(model, b, edge, w);
-                            k += 1;
-                        }
-                    }
-                }
-                if (kind != Display.itTable()) {
-                    while (k < 4) {
-                        tlSet(model, b, k, 0);
-                        k += 1;
-                    }
+                if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itTable()) {
                     Adjoin.afSet(facts, b, Adjoin.afBfc(), 1);
-                    if (kind == Display.itTableCell()) {
-                        if (collapse == 1) {
-                            k = 0;
-                            while (k < 4) {
-                                int w = tlCellBorders(model, grid, b, k);
-                                tlBorder(model, b, k, w);
-                                k += 1;
-                            }
-                        }
-                    } else {
-                        k = 4;
-                        while (k < 8) {
-                            tlSet(model, b, k, 0);
-                            k += 1;
-                        }
-                    }
                 }
+                tlPartWs(model, boxes, b, ws);
+                tlPartFrom(model, b, ws);
             }
             b += 1;
         }

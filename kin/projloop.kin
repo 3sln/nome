@@ -51,7 +51,7 @@
             [nome.footpayload :refer [fpd-marker fpd-frame-view fpd-frames]]
             [nome.footnote :refer [fn-record-count]]
             [nome.blocklayout :refer [bm-resolve-blocks bm-complete-fragment-edges bm-atomic-pct-blocks]]
-            [nome.tablelayout :refer [tl-prepare tl-widths]]
+            [nome.tablelayout :refer [tl-prepare tl-raw-parts tl-widths]]
             [nome.layoutfill :refer [lo-positioned-rows lo-grid-columns lo-layout-facts]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-check-cap se-winner se-holds
@@ -459,6 +459,11 @@
               (bm-resolve-blocks model facts boxes kids broot first-room)
               (set pp (+ pp 1))))))
     (set tables (tl-prepare boxes kids nodes attrs text t rows sizes lens root vw vh facts model))
+    (comment "AND THE SAME TO THE NAMED-PAGE FLOW'S RAW COPY (P8.9 CD43), taken")
+    (comment "before it: `fg-rewidth` restores each page's margins and edges")
+    (comment "from it, so a table's margins left its wrapper and a collapsed")
+    (comment "cell's borders were whole again on every page.")
+    (if (and (== flow 1) (> tables 0)) (tl-raw-parts model boxes praw))
     (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd imgs
                       faces fdesc fspan facts model lines heights texts runs uni
                       atomics intr tbands auto tlinks tc tdata tdirty tsnap
