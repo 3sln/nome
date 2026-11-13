@@ -14225,6 +14225,50 @@ once, on a bigger page count than any of them.
 1.0 s for 48 chapters, stop chasing CPU-seconds and make the small-document
 story and wall-clock parallelism the product claim instead.
 
+**THE 2026-11 CHECKPOINT (D1285, `docs/research/perf-checkpoint-2026-11.md`):
+BOTH CLAIMS ARE LOST AT HEAD, AND THE NEXT SLICES ARE RECOVERY.** Same-sitting
+interleaved batches against warm Chrome 157 (documents per CPU-second, Rust):
+mixed small documents **2.0x Chrome** (D1189 12.1x), invoices 1.9x (9.8x),
+SVG invoices 2.2x (10.6x), the 73 chromediff documents 1.5x (4.0x), the
+table report 0.87x (1.23x); books **0.27x / 0.23x / 0.22x** at 12 / 48
+/ 192 chapters (D1159 1.15x / 1.07x / 1.00x). Go is 1.0-1.6x on small
+documents and 0.12-0.15x on books. Bisected: **D1195** makes every document
+fetch and CRC-check all fourteen bundled faces (~6.9 MB, ~70-80 ms CPU a
+document; `bf-check` 72% of Rust's samples on the small-document mix);
+**D1169** turns off the incremental text pass for any document with an
+inline background or border (`ir-image-needed` sets `keep -1`: 0 replays in
+99,358 paragraph passes on book/12); **D1171** adds `cs-shape` per paragraph
+per round (24% of book/48) and writes synthesized small caps one glyph per
+`BT`/`Span` (book/12's PDF 0.71 -> 2.77 MB). D1196-D1284 moved neither
+workload. Neither regression was measured when it landed: D1188/D1190 ran the
+small-document batches only. Every slice below is measured with
+`NOME_BENCH_WORKLOADS="mixed invoices svg-invoices report chromediff book12
+book48" kin/scripts/chromebench batches` against a frozen pre-slice build,
+and adds an operation-count guard.
+   - [ ] **R1 -- bundled faces on demand, checked once.** Kin fetches a
+     bundled face only when a used `font-family` list reaches it and a
+     fallback only for an uncovered character; the native hosts CRC each
+     embedded face once a process and share its bytes. Scratch (CRC once):
+     mixed-200 Rust 18.9 -> 5.4 CPU-s; target D1189's level, ~5x, back to
+     ~10-12x Chrome.
+   - [ ] **R2 -- replay paragraphs that carry inline rectangles.** The text
+     cache keeps each paragraph's `ir` rows and `tc-replay` relocates them,
+     so `keep` is no longer forced to -1. Scratch (gate forced open): book/48
+     Go 25.8 -> 12.1 s, Rust 16.9 -> 8.2 s (~2x).
+   - [ ] **R3 -- feature-shaped and synthesized text at word cost.**
+     `cs-shape` exits on a presence read when nothing asks for it and maps
+     per word-cache unit where something does; synthesized runs are emitted
+     as one `BT`/`TJ`/`ActualText` span a run (bytes change once). ~1.4-1.6x
+     on books after R2.
+   - [ ] **Checkpoint**: small documents >=10x Chrome, books ~0.8-1.0x (Rust),
+     D1159's level; the staged plan resumes from there.
+   - [ ] **R4 -- emit's per-page cost**: deflate (14-18% of a book) and tagged
+     marked content (5-7%), then S-E's K1/K3 codegen for the arena accessors
+     and deflate's loop (in ~/Projects/@3sln/kin). 1.1-1.25x on books.
+   - [ ] **R5 -- per-page parallel emission through the `Task` port**
+     (`ep-page-stream`'s pages are already independent units): wall-clock
+     only, ~1.3-1.8x on books; after R1-R4; wasm stays serial.
+
 **Considered and judged infeasible: 50,000 pages in under a second** (D1062,
 still true). That is ~20 us a page INCLUDING writing the PDF -- less than
 formatting the page's content stream costs on its own, before any cascade,
@@ -14417,6 +14461,11 @@ print engine.
 - [ ] **Later, only on numbers**: an ancestor Bloom filter for descendant
   combinators; a style-sharing cache (high correctness surface: needs
   mutation-tested revalidation fixtures).
+  **Measured at D1285**: the cascade is 2-3% of a book and ~5% of a small
+  document once R1 lands (`match-from`, `text-matches`, `op-width` ~3%), so the
+  Bloom filter is worth 1-3% at best (take it with S2's integer compares in
+  `match-from`); computed style (`sy-fill`, `used`) is 2-3%, so the sharing
+  cache stays out until a profile shows style above ~10%.
 - [x] **With HK.6**: shape the kin cascade as a range-shaped API -- an element
   range in, arenas that range owns out, all per-run state in passed `Cells`.
   Done (D1104): `cw-sheet` matches positions `lo`..`hi`, `cw-modes` is the
@@ -14424,7 +14473,8 @@ print engine.
   arena it is given.
 - **Parked**: a parallel element-range runner through the `Task` port, until
   a named-document benchmark after S1-S4 and HK.6 justifies it (SPEC §6);
-  wasm stays serial.
+  wasm stays serial. D1285: the cascade is too small a share to parallelize; the first
+  `Task` caller for performance is per-page emission (R5 above).
 - **Never**: a work-stealing top-down traversal (nome's matching has no
   top-down dependency), Stylo's rule tree, restyle invalidation, threads
   inside kin.
@@ -16753,3 +16803,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1282 | A TABLE'S `cellpadding` ATTRIBUTE IS ITS CELLS' PADDING | P8.9 CD45. HTML 15.3.10: "The table element's cellpadding attribute maps to the pixel length properties 'padding-top', 'padding-right', 'padding-bottom', and 'padding-left' of any td and th elements that have corresponding cells in the table corresponding to the table element" (2.3.4.2's rules for non-negative integers; a value that fails them is no hint). D1273 mapped `cellspacing` and nothing mapped this, so an email-style `cellpadding="0"` table kept the UA's 1px cell padding (newsletter-email-style: its hero cell grew the 600px table to 602px; repro table-cellpadding). `th-append` (kin/counters.kin) now adds `:where(table[cellpadding="N"])>:where(tbody,thead,tfoot)>:where(tr)>:where(td,th),:where(table[cellpadding="N"])>:where(tr)>:where(td,th){padding:Npx}` to the per-document hint sheet (author origin, zero specificity, before every author sheet; three new fragments): the table's own rows' cells, not a nested table's. Spec and Chrome agree. Engine rows `CD45: ...` (`cellpadding=8` pads the cells as `padding: 8px` does; a cell's own padding wins; a nested table's cell keeps its 1px): 2 RED at HEAD, the second holds both ways. Mutants (kin/counters.kin): RED -- the hint read from `cellspacing`, the two selectors joined with the wrong fragment, the padding written as 0. The five vendored CSS 2.1 chapters' `cellpadding` tables change (inventory, intended). Gates (local, one at a time, GitHub refusing jobs, on the D1279-D1283 tree): limits, identity, driver, check, harnesses, values, ua, driverua, cascade, computed, tables, tableauto, tablefix, flexline, flexmain, flexcross, gridtrack, gridplace, gridline, gridgap, subgrid, positioned, absolute, objectfit, automin, pagebox, namedpage, pagesel, footnote, firstletter, counters, boxtree, driverboxtree, fragmentainer, multicol, pagecol, linebox, lines, inlinebox, floats, paint, background, border, selectors, hosts, embedders, driverrows, driverdocs (cascade, computed), wpt, reftest, acceptance-check, acceptance --verify, fonts, fuzz-replay (its 900s cap fired once; green on the one rerun at 1800s) green; drift after the commits; unit and engine re-run on this commit's own tree (engine 3760/3760). Inventory: see D1284. No host change. |
 | [x] | D1283 | TEXT IN AN ANONYMOUS BLOCK IS NOT ITS ELEMENT'S TO ALIGN | P8.9 CD46. CSS 2.1 9.2.1.1: an anonymous box inherits only the inheritable properties, and `vertical-align` is not one. A text box answers its element's line metrics (`tf-line-metrics`, D1005), `vertical-align` included; where a block child splits an element's text into an anonymous block, that made the text `middle`-aligned in a cell (HTML's `td { vertical-align: inherit }` under a row group's `middle`) and its line grew -- table-rowspan-colspan's two-line cells (`td small{display:block}`) were 1px taller, D1266's "rowspan distribution" residue, which differed with no rowspan at all; a block with its own `vertical-align` the same (repro anonymous-block-vertical-align). A text box whose parent box is anonymous is now `baseline` with no shift (kin/textfaces.kin), as a cell's own text already was (D1127's cell context). Spec and Chrome agree. Engine rows `CD46: ...` (a cell's "ab" beside a block "cd" is where a span around it puts it; a block with `vertical-align: 10px` the same; a span's own `vertical-align` still moves it, the control): 2 RED at HEAD, the control holds. Mutants (kin/textfaces.kin): RED -- the rule off (HEAD), its parent test inverted (also the control), the text box asked instead of its parent; survivor -- a first version also made the anonymous box's own row `baseline`, which no layout reads, and was removed. Three vendored specifications' definition tables (css-masking-1, filter-effects-1, css-text-3) close up by about 1.3pt a row (inventory, intended). In the plain corpus run table-rowspan-colspan rises from 38% (0pt) to 88% (3.3pt) displaced: the extra pixel had cancelled `line-height: normal`'s line gap (keep nome); normalised it is 0%. Gates (local, one at a time, GitHub refusing jobs, on the D1279-D1283 tree): limits, identity, driver, check, harnesses, values, ua, driverua, cascade, computed, tables, tableauto, tablefix, flexline, flexmain, flexcross, gridtrack, gridplace, gridline, gridgap, subgrid, positioned, absolute, objectfit, automin, pagebox, namedpage, pagesel, footnote, firstletter, counters, boxtree, driverboxtree, fragmentainer, multicol, pagecol, linebox, lines, inlinebox, floats, paint, background, border, selectors, hosts, embedders, driverrows, driverdocs (cascade, computed), wpt, reftest, acceptance-check, acceptance --verify, fonts, fuzz-replay (its 900s cap fired once; green on the one rerun at 1800s) green; drift after the commits; unit and engine re-run on this commit's own tree (engine 3763/3763). Inventory: see D1284. No host change. |
 | [x] | D1284 | THE CHROME DIFFERENTIAL'S RE-RUN IS CLOSED: EVERY DOCUMENT LEFT IS KEEP NOME, NOISE OR CD47 | P8.9. Chromediff (Chrome 157.0.8103.78, Poppler 26.08.0; Go drivers from HEAD 1f67ea90 and the D1279-D1283 tree; D1278's normaliser for both): corpus 0/0/43/30 -> 0/0/41/32 (error/page/geometry/pixels), 6 better and one explained (table-rowspan-colspan 38% at 0pt -> 88% at 3.3pt: CD46's extra pixel per two-line row had cancelled `line-height: normal`'s line gap, keep nome; 0% normalised); `--normalize` 0/0/19/54 -> 0/0/16/57 (D1277's 22 is 19 at HEAD with the two new factors), 7 better, none worse; repros (54) 0/0/17/37 -> 0/0/12/42, the five bug repros to pixels, nothing else changed. The 16 left: keep nome 10 (table-wide's page shrink; report-footnotes, letter-running-header and page-string-set, GCPM; doc-lists-nested's inside disc; fw-aspect-ratio's whole-box push; report-two-column's widows in balanced columns; table-vertical-align's baseline cells, which Firefox and Chrome's own screen rendering agree with; newsletter-floats' empty `clear` block, Firefox agrees; form-application's select internals and Chrome's whole-px number `line-height`), noise 5 (letter-block, report-figures and catalog-grid-cards each one word that fits Chrome's about 0.2% narrower text by under 0.6pt; invoice-grid-totals' system-face euro; doc-code-blocks' culled clipped glyphs), and report-cover-page (CD47, a large feature recorded as a ROADMAP step); none unsupported; nothing changed towards Chrome. The re-run bullet is closed; CD47 and CD48 stay open. Inventory: all four hosts render the 1090 inputs from the D1279-D1283 tree alike; 1082 byte-identical with HEAD's, 8 changed, each attributed with a Go driver built at each commit: D1282 5 (the vendored CSS 2.1 chapters' `cellpadding` tables), D1283 3 (css-masking-1, filter-effects-1, css-text-3: definition-table text beside a block child, about 1.3pt a row); D1279-D1281 none. SPEC 2.1's presentational-hints note gains `cellpadding` (D1282). Mutations: data/d1278-d1284/mutations.txt (batched one mutant per decision per engine run). drift green after the commits. docs/research/chromediff.md "The final round", docs/research/data/d1278-d1284. |
+| [x] | D1285 | THE NOVEMBER PERF CHECKPOINT: BOTH CLAIMS ARE LOST TO THREE BISECTED REGRESSIONS, AND THE NEXT SLICES ARE RECOVERY | Track CP, SPEC1.3. Same-sitting interleaved paired API batches (`rebaseline.py`, D1159's method: one warm-up, ten alternating rounds, three for book/192; fresh Config/Engine per document; native reaped-child CPU vs warm Chrome 157.0.8103.78's whole-tree full-job CPU over CDP; load 7.7-23.8, absolute CPU ~2.2x October's for every engine) of HEAD e5096129 against frozen D1189 (small documents) and D1159 (books), built from each commit's committed gen/hosts. Docs/CPU-s x Chrome, Rust (Go): mixed-200 2.01 (1.51), D1189 12.10; invoices 1.94 (1.44), D1189 9.78; SVG invoices 2.18 (1.60), D1189 10.65; NEW chromediff workload (D1229's 73 documents, `workloads.py`) 1.50 (0.99), D1189 4.01; table report 0.87 (0.50), D1189 1.23; book/12/48/192 0.27/0.23/0.22 (0.15/0.12/0.10), D1159 1.15/1.07/1.00 -- 4.2-4.7x D1159's Rust CPU, still linear per page. BISECTED with Go-only harnesses at 19 commits: D1195 alone (mixed-40 1.40 -> 5.11 s): every document fetches and CRCs all fourteen bundled faces (~6.9 MB; `bf-check` 71.8% of Rust samples, resolve 0.13 -> 12.8 s per 200; Rust also copies each face); D1169 (book/12 1.29 -> 2.77-3.04 s): `ir-image-needed` (the book's `code { background }`) forces `keep -1` in `tp-text-pass-inc`, 0 replays in 99,358 paragraph passes; D1170 +20%; D1171 (-> 5.60 s, PDF 0.71 -> 2.73 MB): `cs-shape` per paragraph per round (24% of book/48 Rust samples, `cm-map`/`gr-break-from`) and synthesized small caps written one glyph per BT/`Span ActualText` (content 3.9 -> 28.3 MB raw); D1196-D1284 flat. Never seen: D1188/D1190 ran small documents only, D1195 measured no CPU. Scratch (uncommitted) evidence: CRC once a process, mixed-200 Rust 18.9 -> 5.4 CPU-s; replay forced on, book/48 Go 25.8 -> 12.1 s, Rust 16.9 -> 8.2 s. Profiles (Rust `sample`, Go pprof; macOS pprof's `RawSyscall` share is an artifact, counted at <0.5%): stage splits, top 15 per host and workload in the note. NEXT, in order: R1 bundled faces on demand + CRC once a process (kin, thin host), R2 replay paragraphs with inline rectangles (kin), R3 `cs-shape` presence exit/word-unit mapping + one span a synthesized run (kin, bytes change once), checkpoint, R4 deflate/tagged ops then S-E K1/K3 (codegen), R5 per-page parallel emission via `Task`; the Bloom filter (1-3% at best) and sharing cache (style 2-3%) stay deferred on these numbers. Script fixes: `workloads.py`/`rebaseline.py` gain `chromediff`, `chromebench batches` passes `NOME_BENCH_WORKLOADS`. No kin, gen or host change. check, harnesses, research-index. docs/research/perf-checkpoint-2026-11.md, ROADMAP track CP. |

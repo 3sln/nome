@@ -46,6 +46,7 @@ notes and evidence directories.
 - [modern-colors.md](modern-colors.md) — Fixed-point sRGB paint conversion, local-MINDE gamut mapping and numeric references (D1168).
 - [paged-viewport.md](paged-viewport.md) — Viewport units resolve against the first page's page area, and media queries against the default page; Chrome print evidence (D1225, D1227).
 - [path-to-10x.md](path-to-10x.md) — Workload positioning, codegen experiments and the staged throughput plan (D1088 onward).
+- [perf-checkpoint-2026-11.md](perf-checkpoint-2026-11.md) — Same-sitting nome vs Chrome 157 on small documents, chromediff and books; bisected D1195/D1169/D1171 regressions and recovery slices R1–R6 (D1285).
 - [production-readiness.md](production-readiness.md) — User-approved production slices, release constraints and dated package-name checks (D1191).
 - [resolved-padding.md](resolved-padding.md) — Resolved percentage padding, layout snapshots and paint geometry (D1164).
 - [scaling.md](scaling.md) — Historical superlinear stages, measured fixes and the original track CP targets.

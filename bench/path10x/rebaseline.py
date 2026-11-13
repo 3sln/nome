@@ -19,6 +19,7 @@ import tempfile
 import time
 
 REPO = Path(__file__).resolve().parents[2]
+CHROMEDIFF = len(list((REPO/'test'/'chromediff').glob('*.html')))
 
 
 def main():
@@ -28,7 +29,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--reps', type=int, default=10)
     parser.add_argument('--large-reps', type=int, default=3)
-    parser.add_argument('--workloads', nargs='+', choices=['mixed','invoices','svg-invoices','report','book12','book48','book192'],
+    parser.add_argument('--workloads', nargs='+', choices=['mixed','invoices','svg-invoices','report','book12','book48','book192','chromediff'],
                         help='Only these workloads; omitted means the complete historical suite')
     args = parser.parse_args()
     assert args.reps >= 3 and args.large_reps >= 3
@@ -59,7 +60,7 @@ def main():
                 endpoint = 'http://127.0.0.1:'+active.read_text().splitlines()[0]
                 for label, workloads, reps in [
                     ('batches', [('mixed',200), ('invoices',100), ('svg-invoices',100),
-                                 ('report',10), ('book12',1), ('book48',1)], args.reps),
+                                 ('report',10), ('chromediff',CHROMEDIFF), ('book12',1), ('book48',1)], args.reps),
                     ('book192', [('book192',1)], args.large_reps),
                 ]:
                     if args.workloads:
@@ -72,7 +73,8 @@ def main():
                         for tag in ['before','after']:
                             for host in ['go','rust']:
                                 tasks[tag+'-'+host] = {'command': [str(work/tag/(host+'-batch')),
-                                    str(work/kind), str(REPO/'test'), str(count)], 'docs': count}
+                                    str(work/kind), str(work/kind if kind == 'chromediff' else REPO/'test'),
+                                    str(count)], 'docs': count}
                         tasks['chrome'] = {'command': ['node', str(REPO/'bench/path10x/smalldocscdp.mjs'),
                             endpoint, str(browser.pid), str(work/('chrome-'+kind)), str(count)],
                             'docs': count, 'cdp': True}

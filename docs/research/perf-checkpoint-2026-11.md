@@ -1,0 +1,522 @@
+# Performance checkpoint, 2026-11 (D1285)
+
+*Measured 2026-11-13 at HEAD `e5096129` (D1284) on the repo's M1 Pro (8P+2E,
+32 GiB), macOS 14.6.1, Go 1.21.3, Rust 1.92.0, **Chrome 157.0.8103.78**
+(headless, warm, over CDP). The machine was shared all afternoon: the 1-minute
+load average was 7.7–23.8 across the runs, and a 10M-iteration Python loop took
+1.8 s of user CPU against ~0.5 s on an idle P-core. Absolute CPU-seconds are
+therefore ~2.2× the October sittings for every engine, Chrome included. Only
+same-sitting ratios are comparable: nome against Chrome, and HEAD against the
+frozen older builds that were run in the same interleaved rounds.*
+
+**Verdict: performance has regressed badly since the last checkpoint, and
+nome does not currently meet either target in SPEC §1.3.**
+
+| Workload | Rust × Chrome, frozen build (same sitting) | **Rust × Chrome, HEAD** | Go × Chrome, HEAD | Main cause |
+|---|---:|---:|---:|---|
+| 200 invoices + letters (`mixed`) | 12.1 (D1189) | **2.0** | 1.5 | D1195 |
+| 100 invoices | 9.8 (D1189) | **1.9** | 1.4 | D1195 |
+| 100 SVG-logo invoices | 10.6 (D1189) | **2.2** | 1.6 | D1195 |
+| 73 chromediff documents | 4.0 (D1189) | **1.5** | 1.0 | D1195 |
+| 10 × 13-page table report | 1.23 (D1189) | **0.87** | 0.50 | D1169–D1171, D1195 |
+| book, 12 chapters | 1.15 (D1159) | **0.27** | 0.15 | D1169–D1171 |
+| book, 48 chapters | 1.07 (D1159) | **0.23** | 0.12 | D1169–D1171 |
+| book, 192 chapters | 1.00 (D1159) | **0.22** | 0.10 | D1169–D1171 |
+
+Ratios are documents per CPU-second, nome's over Chrome's (above 1 is nome
+ahead), on median CPU over ten interleaved rounds (three for 192 chapters).
+
+Two regressions account for nearly all of it, bisected to D1195 and to
+D1169–D1171:
+
+1. **D1195 (bundled fonts) makes every document fetch and CRC-check all
+   fourteen bundled faces (~6.9 MB), whether or not it uses them.** That is
+   ~70 ms of CPU a document in Rust and ~80 ms in Go. It costs small documents
+   **6×** in Rust (13.7× → 2.0× Chrome) and is ~5% of a book.
+2. **D1169 (painting inline boxes across lines) switched off the incremental
+   text pass (D1071) for any document with an inline background or border.
+   D1171 (CSS font features) then added a per-paragraph shaping pass
+   (`cs-shape`) and per-glyph marked content for synthesized small caps.** The
+   bench book has `code { background }` and `span.term { font-variant:
+   small-caps }`. Every round now re-breaks every paragraph, each paragraph
+   pays `cs-shape`, and the book's content streams are 7.2× larger. Books are
+   **4.2–4.7× slower** (Rust 1.15× → 0.27× Chrome at 12 chapters).
+
+Neither regression was seen when it landed. D1188 and D1190 measured only the
+small-document batches, so the book regression from D1169–D1171 (2026-10-23/24)
+was never measured. D1195 recorded sizes and byte identity, not CPU. Nothing
+between D1196 and D1284 moved either workload beyond noise
+([§3.3](#33-d1196d1284-correctness-work-did-not-move-the-numbers)). Most of the added
+cost is avoidable work: faces nobody uses, paragraphs re-broken although their
+bands did not move, and a shaping pass that paragraphs without features still
+pay. Only the small-caps mapping itself is new work the book needs.
+Scratch experiments in §3 recover **3.5×** on small documents (one of the two
+D1195 costs removed) and **2.1×** on the 48-chapter book (the replay restored).
+
+---
+
+## 1. Method
+
+- **Interleaved paired API batches** (`bench/path10x/rebaseline.py`, the D1159
+  method behind `kin/scripts/chromebench batches`). One warm-up and ten
+  alternating forward/reverse rounds of before-Go, before-Rust, after-Go,
+  after-Rust and Chrome. Native CPU is reaped-child user+system for one
+  process per batch with a fresh Config/Engine per document. Chrome's CPU is
+  the whole browser process tree from `Page.navigate` to the end of
+  `Page.printToPDF`, summed over the batch's jobs (10 ms `ps` resolution).
+  Load is recorded before and after every sample.
+- **Two runs**:
+  - *small documents*: before = **D1189** `4898aaf9`, the build behind D1190's
+    13.7×; workloads `mixed`, `invoices`, `svg-invoices`, `report` and the
+    new `chromediff`;
+  - *books*: before = **D1159** `70d7a38f`, the last build whose books were
+    measured; `book12`, `book48` (ten rounds), `book192` (three rounds, as in
+    D1159's API cross-check).
+
+  Both frozen builds are `kin/scripts/driver build` trees of their own
+  commit's committed `gen/` and hosts, built from a scratch worktree with the
+  emit step stubbed so the current kin compiler could not re-emit them.
+- **`chromediff` workload (new)**: the 73 realistic documents of
+  `test/chromediff` (D1229: invoices, receipts, statements, letters, resumes,
+  reports, labels, tickets, certificates, catalogues, newsletters, forms,
+  utility-CSS pages), each with its own `fonts.css`. Both engines read the
+  bytes as they are, with no `@page` override (the corpus sets its own). HEAD
+  and Chrome both make 93 pages; D1189 made 104, before the CD fixes.
+- **Bisection**: Go-only API harnesses (`smalldocsgo.go`) were built at 19
+  commits. Each pair of builds was interleaved 2–3 rounds on 40 `mixed`
+  documents or on `book12`. These are CPU ratios within one run, not
+  Chrome-relative numbers.
+- **Profiles**: a scratch per-stage harness in each host (Engine / Expand /
+  Resolve / Project / Emit, thread CPU in Rust, process CPU in Go). Rust was
+  sampled with macOS `sample` at 1 ms (self "top of stack" and outermost
+  inclusive counts from the call tree). Go was profiled with `runtime/pprof`.
+  **Caveat:** on macOS, pprof charges much of the time around a system call to
+  `syscall.RawSyscall`. pprof put 25% of `mixed` and 9% of `book48` in
+  `port.executionThreadID` (D1200's per-call thread id). A counting copy
+  measured 8,434 calls / 9.5 ms on 20 documents and 147,798 calls / 83 ms on
+  `book48`, under 0.5%. Those pprof rows are artifacts and are discounted.
+- Scratch experiments (copies of `gen/`/hosts in the scratchpad, never
+  committed) estimate each fix's gain. A scratch build does not keep the
+  output bytes where a fix would need new rows: the replay experiment leaves
+  out replayed paragraphs' inline rectangles. So these numbers are upper
+  bounds on CPU, not results.
+
+## 2. Results
+
+### 2.1 Small documents (D1189 vs HEAD, ten rounds)
+
+CPU and wall in seconds, min / median. "× Chrome" is docs/CPU-s over Chrome's
+in the same rounds.
+
+| Workload | Engine | Docs / pages | CPU min / median | Wall min / median | Docs/CPU-s | × Chrome | Load |
+|---|---|---:|---:|---:|---:|---:|---:|
+| mixed | D1189 Go | 200 / 211 | 4.832 / 5.409 | 4.550 / 6.179 | 36.98 | 5.80 | 14.1–21.4 |
+| mixed | D1189 Rust | 200 / 211 | 2.275 / 2.592 | 2.532 / 3.022 | 77.16 | **12.10** | 14.4–21.4 |
+| mixed | HEAD Go | 200 / 208 | 19.717 / 20.743 | 22.626 / 26.338 | 9.64 | 1.51 | 13.6–19.0 |
+| mixed | HEAD Rust | 200 / 208 | 14.453 / 15.606 | 17.236 / 18.939 | 12.82 | **2.01** | 14.4–19.1 |
+| mixed | Chrome | 200 / 215 | 30.51 / 31.375 | 22.744 / 25.274 | 6.37 | 1 | 12.8–20.7 |
+| invoices | D1189 Go | 100 / 111 | 3.180 / 3.619 | 3.284 / 3.920 | 27.63 | 4.52 | 13.3–21.3 |
+| invoices | D1189 Rust | 100 / 111 | 1.473 / 1.673 | 1.532 / 1.966 | 59.78 | **9.78** | 12.8–23.8 |
+| invoices | HEAD Go | 100 / 108 | 10.389 / 11.352 | 10.555 / 12.802 | 8.81 | 1.44 | 12.8–22.9 |
+| invoices | HEAD Rust | 100 / 108 | 7.718 / 8.435 | 7.963 / 9.485 | 11.86 | **1.94** | 12.5–21.7 |
+| invoices | Chrome | 100 / 115 | 15.09 / 16.36 | 10.196 / 11.970 | 6.11 | 1 | 12.4–22.0 |
+| svg-invoices | D1189 Go | 100 / 111 | 2.537 / 2.951 | 2.330 / 2.774 | 33.89 | 4.75 | 7.9–13.9 |
+| svg-invoices | D1189 Rust | 100 / 111 | 1.181 / 1.318 | 1.240 / 1.406 | 75.88 | **10.65** | 7.9–13.9 |
+| svg-invoices | HEAD Go | 100 / 108 | 7.515 / 8.782 | 7.281 / 8.506 | 11.39 | 1.60 | 8.2–13.0 |
+| svg-invoices | HEAD Rust | 100 / 108 | 5.811 / 6.432 | 5.885 / 6.700 | 15.55 | **2.18** | 8.4–12.5 |
+| svg-invoices | Chrome | 100 / 115 | 11.94 / 14.03 | 7.810 / 9.429 | 7.13 | 1 | 8.7–12.0 |
+| report | D1189 Go | 10 / 130 | 4.114 / 4.508 | 4.229 / 4.715 | 2.22 | 0.64 | 10.8–13.4 |
+| report | D1189 Rust | 10 / 130 | 2.061 / 2.325 | 2.187 / 2.503 | 4.30 | **1.23** | 10.8–13.9 |
+| report | HEAD Go | 10 / 130 | 4.928 / 5.716 | 5.135 / 6.360 | 1.75 | 0.50 | 10.8–13.9 |
+| report | HEAD Rust | 10 / 130 | 2.944 / 3.281 | 2.993 / 3.536 | 3.05 | **0.87** | 11.2–14.7 |
+| report | Chrome | 10 / 130 | 2.60 / 2.865 | 2.140 / 2.776 | 3.49 | 1 | 11.4–14.1 |
+| chromediff | D1189 Go | 73 / 104 | 7.871 / 8.436 | 7.358 / 8.179 | 8.65 | 1.84 | 8.3–15.2 |
+| chromediff | D1189 Rust | 73 / 104 | 3.457 / 3.865 | 3.626 / 4.229 | 18.89 | **4.01** | 8.1–16.2 |
+| chromediff | HEAD Go | 73 / 93 | 14.724 / 15.652 | 14.276 / 16.177 | 4.66 | 0.99 | 8.3–16.4 |
+| chromediff | HEAD Rust | 73 / 93 | 8.249 / 10.321 | 8.326 / 11.354 | 7.07 | **1.50** | 7.9–16.5 |
+| chromediff | Chrome | 73 / 93 | 14.12 / 15.49 | 9.902 / 11.517 | 4.71 | 1 | 7.7–17.7 |
+
+Per-sample 1-minute load medians: mixed 16.0, invoices 15.1, svg-invoices 9.5,
+report 12.0, chromediff 10.3. The D1189 rows reproduce D1190's sitting
+(13.7× mixed, 11.0× invoices, 10.1× SVG invoices) within its spread, so the
+frozen builds and the harness are sound. Output sizes are nearly unchanged
+(mixed 4,412,487 → 4,409,767 bytes), so none of the bundled faces' 6.9 MB is
+embedded; it is fetched and checked only.
+
+The chromediff corpus is the realistic small-document mix. Its documents are
+heavier than `smalldoc.py`'s: average 1.3 pages, `@font-face` sets, grids,
+flex and tables. At D1189 they were already only 4.0× Chrome in Rust, against
+12× on the synthetic mix. The ~10× claim rests on the synthetic invoices.
+Real documents with richer CSS were ~4× even before the regression.
+
+### 2.2 Books (D1159 vs HEAD)
+
+One warm-up plus ten alternating rounds for 12 and 48 chapters, three for 192
+(D1159's API cross-check count; a HEAD Go round is ~2 minutes). Same
+document bytes and matched 637.5×825 px page box for Chrome.
+
+| Book | Engine | Pages | CPU min / median | Wall min / median | Pages/CPU-s | Docs/CPU-s | × Chrome | Load |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 12 ch | D1159 Go | 97 | 1.389 / 1.585 | 1.442 / 1.730 | 61.2 | 0.6308 | 0.65 | 10.7–13.2 |
+| 12 ch | D1159 Rust | 97 | 0.746 / 0.896 | 0.770 / 1.034 | 108.3 | 1.1163 | **1.15** | 10.7–13.5 |
+| 12 ch | HEAD Go | 96 | 6.367 / 6.985 | 6.830 / 8.379 | 13.7 | 0.1432 | 0.15 | 11.1–13.5 |
+| 12 ch | HEAD Rust | 96 | 3.612 / 3.791 | 3.819 / 4.225 | 25.3 | 0.2638 | **0.27** | 11.1–13.4 |
+| 12 ch | Chrome | 96 | 0.93 / 1.03 | 1.234 / 1.381 | 93.2 | 0.9709 | 1 | 10.9–13.0 |
+| 48 ch | D1159 Go | 385 | 6.012 / 6.327 | 6.506 / 7.187 | 60.8 | 0.1580 | 0.59 | 11.4–15.7 |
+| 48 ch | D1159 Rust | 385 | 3.132 / 3.491 | 3.266 / 4.174 | 110.3 | 0.2864 | **1.07** | 11.1–15.4 |
+| 48 ch | HEAD Go | 384 | 28.444 / 30.447 | 30.553 / 35.310 | 12.6 | 0.0328 | 0.12 | 11.0–15.3 |
+| 48 ch | HEAD Rust | 384 | 14.961 / 16.344 | 16.579 / 18.741 | 23.5 | 0.0612 | **0.23** | 11.0–13.6 |
+| 48 ch | Chrome | 384 | 3.25 / 3.73 | 4.201 / 4.730 | 102.9 | 0.2681 | 1 | 11.0–13.7 |
+| 192 ch | D1159 Go | 1537 | 19.856 / 21.824 | 21.167 / 23.309 | 70.4 | 0.0458 | 0.53 | 12.2–13.1 |
+| 192 ch | D1159 Rust | 1537 | 11.036 / 11.545 | 12.131 / 12.390 | 133.1 | 0.0866 | **1.00** | 12.7–14.1 |
+| 192 ch | HEAD Go | 1536 | 100.624 / 110.541 | 112.443 / 134.770 | 13.9 | 0.0090 | 0.10 | 12.5–12.7 |
+| 192 ch | HEAD Rust | 1536 | 41.839 / 53.541 | 43.344 / 62.121 | 28.7 | 0.0187 | **0.22** | 8.8–13.4 |
+| 192 ch | Chrome | 1536 | 10.81 / 11.56 | 14.505 / 15.423 | 132.9 | 0.0865 | 1 | 8.3–10.4 |
+
+Per-sample load medians: 12.4 / 13.0 / 12.5. D1159's own rows reproduce its
+October ratios (0.84–1.16× Chrome then, `chrome-baseline.md` §9; 1.00–1.15× now, Chrome 156 → 157).
+Books are now **4.2× (12 ch), 4.7× (48 ch) and 4.6× (192 ch)** D1159's Rust
+CPU, and 4.4× / 4.8× / 5.1× its Go CPU. The book still scales linearly per
+page: HEAD Rust spends 39.5 ms a page at 12 chapters, 42.6 at 48 and 34.9 at
+192. This is a constant factor, not a new super-linear path. Chrome's book
+CPU per page is flat (10.7 / 9.7 / 7.5 ms).
+
+## 3. The regressions
+
+### 3.1 D1195: every document loads every bundled face
+
+Interleaved Go CPU on 40 `mixed` documents, 3 rounds, load 15.9–23.9:
+
+| Build | D1189 | D1194 | **D1195** | D1202 | D1230 | D1240 | D1260 | D1284 (HEAD) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| median CPU-s | 1.354 | 1.399 | **5.107** | 5.191 | 5.193 | 5.264 | 5.380 | 5.078 |
+
+The step is D1195 alone. Mechanism (Go pprof and Rust `sample` agree):
+
+- The resolve stage asks `Resources.Get` for all fourteen `nome-font:` URLs
+  each document: 15 fetches a document on `mixed`, which also has one
+  authored face. Every face is fetched even though the document's text
+  is covered by its own `@font-face` (`font-family: B, serif` with
+  LiberationSansBold).
+- Each fetch reads the embedded bytes and runs `bf-check`, kin's CRC-32 over
+  the whole file: two table reads, an `i64 quot` and an `i64` xor a byte,
+  ~10 ns/byte. The work is ~6.9 MB a document. `bf-check` is **71.8% of
+  Rust's samples** on `mixed` and 44% of Go's CPU (`BfCheck` inclusive of
+  `BlobU8`).
+- Rust also copies each face (`b.to_vec()`) into the document, and the copies
+  are freed again. That is `memmove` 6.5% plus `madvise` 4.1% of samples. In
+  the verify-once build it is 22% plus 21%.
+- Rust per-stage CPU, 200 `mixed` documents: resolve **0.130 s at D1189 →
+  12.8–15.3 s at HEAD**. Expand, project and emit are within 30% of D1189's.
+
+**Scratch experiment (Rust):** a process-wide bit per bundled face, so a face
+is CRC-checked once per process. The bytes are compiled into the binary and
+cannot change. Mixed-200 stage total **18.9 → 5.4 CPU-s** (resolve 15.1 →
+1.4 s). The remaining 1.3 s of resolve over D1189 is the copy and free of
+6.9 MB a document. Fetching only the faces a document uses removes that too,
+and should bring resolve back to D1189's ~0.13 s. The same harness's D1189
+total is 3.06 s, which leaves ~0.6 s (+20%) spread over expand, project and
+emit. Fewer pages (208 vs 211) and the correctness work since then explain
+some of it.
+
+### 3.2 D1169–D1171: the book loses its incremental text pass and gains a shaping pass
+
+Interleaved Go CPU on `book12`, 2 rounds per group:
+
+| Build | D1159 | D1160 | D1163 | D1165 | D1167 | D1168 | **D1169** | **D1170** | **D1171** | D1172 | D1174 | D1180 | D1189 | HEAD |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| median CPU-s | 1.15–1.30 | 1.16 | 1.13 | 1.12 | 1.17–1.31 | 1.29 | **2.77–3.04** | **3.33** | **5.60** | 5.01–5.45 | 5.21 | 5.60 | 5.30–5.83 | 6.13 |
+| book12 PDF bytes | 705,026 | | | | 705,026 | 705,026 | 716,703 | 716,703 | **2,726,848** | 2,726,848 | | | 2,726,848 | 2,770,808 |
+
+(Ranges are the same build's medians from separate interleaved groups.)
+
+- **D1169 (×2.2): the replay is off.** `tp-text-pass-inc` sets `keep -1`, which
+  re-breaks every paragraph, whenever `ir-image-needed` says the document has
+  an inline box with a background, border, shadow, filter or opacity. This
+  started in D1163 for border images. D1169 widened `ir-image-needed`, and the
+  book's `code { background: #f4f4f4 }` now trips it. The rectangles are made
+  during `tp-paragraph`, and a replayed paragraph would not make them. Counted
+  on `book12`: 99,358 `tp-paragraph` calls and **0 replays** at HEAD. With the
+  gate forced open (scratch): 16,613 replays, 4,219 kept re-breaks, and
+  **5.3 → 2.85 s Go CPU on book12; book48 25.8 → 12.1 s Go and 16.9 → 8.2 s
+  Rust**, with the rest of the pipeline unchanged.
+- **D1170 (+20%)**: white-space modes and break controls. The added time is
+  spread over `lb-class` / `ln-refine` and the inline-rectangle walks, with no
+  single hot spot.
+- **D1171 (×1.65, PDF ×3.9): CSS font features.** Two costs:
+  - `cs-shape` runs for every paragraph in every round, with case mapping
+    (`cm-map`, `cm-transform`) and grapheme breaks (`gr-break-from`) a
+    character. On HEAD's `book48` it is **24% of Rust samples** (inclusive)
+    and 20% of Go CPU. That is per paragraph per round while the replay is
+    off.
+  - The book's synthesized small caps (`span.term`; LiberationSansBold has no
+    `smcp`) are written **one glyph per `BT … ET`, each in its own `/Span
+    <</ActualText …>> BDC … EMC`**. The largest page's content stream grew from
+    54 KB to 388 KB. The book's raw content streams grew from 3.9 MB to 28.3 MB
+    (book12), and emit and deflate grew with them: Rust emit is ~4.4 s of
+    `book48`'s 8.2 s once the replay is back.
+
+The report workload has the same signature: 1.84× Chrome at D1159, 1.23× at
+D1189, 0.87× at HEAD. It is table-heavy and was never re-measured between.
+
+### 3.3 D1196–D1284: correctness work did not move the numbers
+
+Every build after D1195 sits within one sitting's noise on both workloads
+(median Go CPU, mixed40: 5.08–5.38 s from D1195 to HEAD; book12: 5.81–6.47 s from D1194 to HEAD). The page counts changed
+(mixed 211 → 208; book 97 → 96; chromediff 104 → 93 = Chrome), as intended by
+the CD fixes. D1228's linearizations and D1230's per-page deflation are
+in the HEAD numbers. They removed super-linear paths on inventory inputs and
+peak memory, not these costs.
+
+## 4. Profiles at HEAD
+
+### 4.1 Stage split (CPU seconds; shares of the five public stages)
+
+| Run | Engine | Expand (parse + cascade) | Resolve | Project (layout rounds + text pass) | Emit (incl. deflate) | Total |
+|---|---:|---:|---:|---:|---:|---:|
+| Rust, mixed 200, D1189 | 0.019 | 0.606 | 0.130 | 0.911 | 1.395 | 3.06 |
+| Rust, mixed 200, HEAD | 0.043 | 0.621 (3.9%) | 12.814 (80.4%) | 0.894 (5.6%) | 1.565 (9.8%) | 15.94 |
+| Rust, mixed 200, HEAD + verify once (scratch) | 0.074 | 0.736 (14%) | 1.317 (25%) | 1.098 (21%) | 1.959 (38%) | 5.19 |
+| Go, mixed 200, HEAD | 0.028 | 1.523 (5.6%) | 18.588 (68.1%) | 2.148 (7.9%) | 5.023 (18.4%) | 27.31 |
+| Rust, book48, HEAD (7 rounds, 384 pages) | 0.001 | 0.327 (2.3%) | 0.107 (0.7%) | 10.192 (71.0%) | 3.721 (25.9%) | 14.35 |
+| Rust, book48, HEAD + replay (scratch) | 0.000 | 0.374 | 0.102 | 3.293 | 4.415 | 8.18 |
+| Go, book48, HEAD (3 runs) | 0.001 | 2.221 (2.9%) | 0.319 (0.4%) | 56.083 (72.3%) | 18.908 (24.4%) | 77.53 |
+| Go, book48, HEAD + replay (scratch, 2 runs) | 0.001 | 1.281 (5.3%) | 0.186 (0.8%) | 11.199 (46.2%) | 11.588 (47.8%) | 24.26 |
+
+Inside the stages (inclusive, outermost):
+
+- **Rust `book48`, `sample`, 18,236 samples.** Project 74%. The text pass
+  (`tp-text-pass-inc`) is 65%: `cs-shape` 24%, `tp-para-lines` 19% (its
+  `tp-para-runs` 11%), `ln-index` 4%. Block layout 4.4%; the page-break rounds'
+  `rd-*` 2.3%. Emit's page loop (`ep-pages-budget`) 23%: `dz-zlib` (deflate)
+  14%, tagged marked content (`pd-tagged-ops`) 6.8%. Computed-style reads
+  (`Document::used`) 1.8%. The cascade is in Expand's 2.3%.
+- **Go `book48`, pprof.** Text pass 58.6%: `CsShape` 19.9%, `TpParaLines`
+  18.1% (`TpParaRuns` 11.6%, `IrBuild` 3.2%), `TpParaText` 5.6%, `LnIndex`
+  3.1%. `BlLayout` 3.9%; `RdPrintedBreak` 3.7%. Emit pages 19.5%:
+  `EpPageStream` 12.6% (deflate 10.3%), `PdTaggedOps` 4.8%. With the replay
+  forced on, emit is 48% of the run and deflate alone 18%.
+- **Rust `mixed` with the CRC fixed.** The rest of the font load (`memmove`
+  plus `madvise`) is ~35–40% of samples. Deflate `dz-zlib` is 10%; emit's page
+  loop 6%; `pf-embed` 3%. The cascade (`cw-sheet`, `match-from`,
+  `text-matches`, `op-width`) is ~5%; `sy-fill` 2%.
+
+### 4.2 Top 15 functions by self CPU
+
+**Rust, mixed 200, HEAD** (`sample`, 9,378 samples): `bf_check` 71.8%,
+`_platform_memmove` 6.5%, `madvise` 4.1%, `dz_zlib` 3.4%, `ep_pages_budget`
+1.8%, `pf_embed` 0.9%, `ef_file` 0.7%, `bm_push_bordered` 0.6%,
+`Document::used` 0.5%, `cw_sheet` 0.5%, `sy_fill` 0.4%, `read` 0.4%,
+`match_from` 0.4%, `sb_u32` 0.4%, `kw_index` 0.3%.
+
+**Rust, mixed 200, CRC once (scratch)** (5,729 samples): `_platform_memmove`
+21.9%, `madvise` 20.8%, `dz_zlib` 10.1%, `ep_pages_budget` 5.9%, `pf_embed`
+3.0%, `ef_file` 2.5%, `sy_fill` 1.9%, `cw_sheet` 1.7%, `read` 1.3%,
+`kw_index` 1.3%, `sb_u32` 1.2%, `match_from` 1.1%, `text_matches` 1.1%,
+`Document::used` 1.1%, `op_width` 0.9%.
+
+**Rust, book48, HEAD** (18,236 samples): `dz_zlib` 14.0%, `cm_map` 6.8%,
+`tp_para_runs` 6.3%, `gr_break_from` 4.5%, `pw_real_abs` 3.7%, `cs_shape`
+3.6%, `tp_paragraph` 3.4%, `ut_at` 2.8%, `pd_tagged_ops` 2.4%,
+`wc_emit_into` 2.1%, `kw_index` 1.8%, `bl_layout_body` 1.6%, `cm_transform`
+1.6%, `tp_para_lines` 1.6%, `ln_opportunities` 1.4%.
+
+**Go, mixed 200, HEAD** (pprof flat, 24.6 s sampled): `BfCheck` 31.2%,
+`syscall.RawSyscall` 25.6% (*artifact, see §1*), `runtime.madvise` 12.0%,
+`port.BlobU8` 9.9% (inside `BfCheck`), `runtime.asyncPreempt` 3.6%,
+`port.CellsPush` 2.2%, `pthread_cond_wait` 1.6%, `port.CellsAt` 1.3%,
+`pthread_cond_signal` 1.3%, `runtime.memmove` 1.2%, `pthread_kill` 0.8%,
+`kevent` 0.8%, `memclrNoHeapPointers` 0.6%, `pthread_cond_timedwait` 0.6%,
+`deflate.dzFind` 0.2%. Inclusive: `Resources.Get` 63.5% (`BfCheck` 44%,
+`charge` 19% of which nearly all is the syscall artifact).
+
+**Go, book48, HEAD** (pprof flat, 67.7 s sampled): `port.CellsAt` 17.8%,
+`port.CellsPush` 11.8%, `memclrNoHeapPointers` 6.1%, `pthread_cond_signal`
+3.8%, `syscall.RawSyscall` 2.9% (*artifact*), `mallocgc` 2.3%,
+`deflate.dzFind` 2.2%, `casemap.cmRunRow` 2.2%, `gbtable.GbClassOf` 1.9%,
+`port.CellsSet` 1.9%, `port.CellsLen` 1.7%, `casemap.cmSpecialRow` 1.6%,
+`runtime.memmove` 1.5%, `runtime.madvise` 1.4%, `pdfwrite.pwFracAt` 1.2%.
+Go inlines kin's arena accessors into their callers' samples, so its flat
+list is the arena primitives. `CellsPush`'s top callers are `TpParaRuns`
+(20%), `WcEmitInto` (8%), `EpCopy` (7%), `CmMap` (5%) and `csRun` (4%);
+`runtime.growslice` is 16% inclusive.
+
+## 5. Where the staged plan stands
+
+The plan (D1088, `path-to-10x.md` §6), and what is true at HEAD:
+
+| Stage | Status before this note | At HEAD |
+|---|---|---|
+| S-A quadratic fixes, K4/K5 | done (D1089, D1090) | holds: D1228 linearized three more paths |
+| S-B `TJ` runs, cheaper matcher | ≤20 B a glyph and ≤2.9 s met (D1099–D1101); emit ≤10% out of reach | **broken for synthesized text**: per-glyph `BT`/`Span` (D1171); emit 26% of the book, ~54% once the replay is back |
+| S-C typed style + sharing | sharing (D1091), cascade loop in kin (D1104), buckets/keys (D1105), kept matches (D1108); ≤5% style share met for the cascade | holds: the cascade is 2–3% of a book, ~5% of a small document |
+| S-D text pass | word cache, fast paths, first-pass cut (D1097, D1098, D1103); 48 ch ≤0.8 s not met | **regressed**: the incremental replay is off for documents with inline decorations (D1169); `cs-shape` adds ~24% (D1171) |
+| S-E kin codegen K1–K3, K6 | not started | not started |
+| later: per-page parallelism | parked (`Task` port exists, D813/D814) | parked |
+| D1159 recovery: books ~1.0× Chrome, small docs 12.6–13.9× | met | **lost**: books 0.2–0.3×, small docs ~2× |
+
+The **stop rule** in `path-to-10x.md` §6 ("if S-D lands above 1.0 s for 48
+chapters, make the small-document story and wall-clock parallelism the product
+claim") was written for engine limits, not regressions. It does not apply
+until the regressions below are recovered and re-measured.
+
+## 6. Next slices, in recommended order
+
+Labelled R1–R6 (recovery) to keep them apart from the CP track's own P1–P8.
+
+Every slice must be byte-identical unless it says otherwise (perf norm), and
+must be measured with this note's method: `chromebench batches` with
+`NOME_BENCH_WORKLOADS="mixed invoices svg-invoices report chromediff book12
+book48"` against a frozen pre-slice build. **Each slice also adds an
+operation-count guard**, because wall-time gates cannot catch this class of
+regression: a law that a document needing no bundled face fetches none, and
+a law that a document with an inline background replays its unchanged
+paragraphs.
+
+### R1. Bundled faces on demand, checked once (kin first; thin host)
+
+- **What.** kin resolve (`resolveloop` / `resolvefont` / `fontpick`) asks for a
+  bundled face only when a used `font-family` list reaches it. A fallback
+  face is fetched only after the earlier faces fail to cover a character,
+  through the staged resolve loop that wasm already uses for the deferred
+  fonts package. The native hosts verify each embedded face's CRC once per
+  process: the bytes are linked into the binary, so a bit per face id is
+  justified as host plumbing, as wasm already caches validated assets (D1195).
+  They hand out a shared slice rather than a copy (Rust `to_vec`). The
+  integrity law stays: the first use of each face is checked.
+- **Gain.** Mixed 200 Rust 15.6 → ~2.7–3.1 CPU-s. That is **~5×**, back to
+  ~10–12× Chrome. It is bounded by D1189's 2.59 s plus the ~20% residue in
+  §3.1. Invoices and SVG invoices are about the same; chromediff ~2.5×; books
+  ~5%.
+- **Evidence.** The bisection (§3.1). `bf_check` 72% of samples, plus the
+  copy 10%. The verify-once scratch build: 18.9 → 5.4 s.
+- **Risk.** Low–medium. The face order, first-use glyph order (subset bytes)
+  and wasm's deferred path must not change. The four-host inventory compare
+  and D1195's `bb fonts` proofs carry it. The CRC-once bit is the only host
+  logic.
+
+### R2. Replay paragraphs that carry inline rectangles (kin)
+
+- **What.** `tp-text-pass-inc` stops forcing `keep -1` when `ir-image-needed`.
+  The text cache (`tc` / `tdata`) keeps each paragraph's inline-rectangle rows
+  next to its other rows, and `tc-replay` re-emits them with offsets moved, the
+  way it moves `links`/`runs`. A paragraph whose rows cannot be relocated
+  stays a re-break: a taint, as for atomics.
+- **Gain.** **~2× on books**: book48 Go 25.8 → 12.1 s and Rust 16.9 → 8.2 s
+  in the scratch run, which skipped the rows. Every document with a `code`,
+  `mark`, badge or bordered span gains too; such spans are common in reports
+  and invoices.
+- **Evidence.** The bisection (§3.2); 0 replays out of 99,358 paragraph passes.
+- **Risk.** Medium. The rows must equal a fresh break. D1228's `ir-candidates`
+  operation counts and the inline-box gates (`inlinebox`, `filter`, `shadow`)
+  plus the inventory's byte compare are the guard. A cycling document must
+  still render the winning round.
+
+### R3. Synthesized and feature-shaped text at word cost (kin)
+
+- **What.**
+  - `cs-shape` exits after one read when a paragraph has no `text-transform`,
+    `font-variant-*`, `font-feature-settings` or caps synthesis: a presence
+    read in the style of D1228's sparse-slot counts.
+  - Where a paragraph does need it, the mapping happens once per word unit
+    inside the word cache, not once per character per round.
+  - In emit, consecutive synthesized glyphs that share a size and baseline
+    become one `BT`, one `TJ` and one `/Span /ActualText` per logical cluster
+    run. This is S-B's run shape, applied to D1171's output. **The bytes change
+    once**, for synthesized-caps text only; identity and driver expectations
+    are re-baselined with raster equality, as D1099 did.
+- **Gain.** `cs-shape` is 24% of Rust's book48 today and ~5% once R2 lands.
+  Emit is half of the book after R2, and its content streams for this book are
+  7.2× D1159's, so the emit change should take book48 emit ~4.4 → ~1.5 s Rust.
+  Together, after R2, **~1.4–1.6×** on books. Documents without small caps or
+  features get only the `cs-shape` exit.
+- **Evidence.** §3.2 and §4.1; the book12 PDF is 0.71 → 2.77 MB.
+- **Risk.**
+  - The fast path: low. It is a presence read, and D1171's 114 assertions guard
+    the output.
+  - The emit change: medium. Text extraction (ActualText), tagged spans and
+    `pdftotext` word geometry must still match. The acceptance verify and
+    chromediff word-origin comparisons cover this.
+
+**Checkpoint after R1–R3.** Re-run this note's batches. Expected: small
+documents ≥10× Chrome (Rust), books ~0.8–1.0× (Rust) at 48–192 chapters. That
+is where D1159 left them; the plan resumes from there.
+
+### R4. Emit's remaining per-page cost: deflate and tagged marked content (kin, then codegen)
+
+- **What.**
+  - Deflate (`dz-zlib`): 14% of Rust's book48 now, 18% of Go's once R2 lands.
+    It already runs per page (D1230).
+  - Tagged marked content (`pd-tagged-ops`): 5–7%.
+  - Kin options: skip the matcher on the per-page streams' repeated operator
+    text with a cheaper first probe, and stop re-reading the settings per
+    display item (`st-enabled` reaches `sk-claim` per page-draw op; the
+    host's `LimitOf`/`SettingOf` counted 147,798 calls on book48, ~1 µs each in
+    Go: small, but hoistable).
+  - Codegen (in `~/Projects/@3sln/kin`): the plan's S-E K1 (shift/bit ops)
+    and K3 (bounds-check elimination) are what deflate's inner loop and the
+    arena accessors (`CellsAt` + `CellsPush` are 30% of Go's book flat time)
+    need. A host deflate is ruled out: its bytes would differ by host.
+- **Gain.** 1.1–1.25× on books; ~5–10% on small documents (deflate is 10% of
+  the fixed mixed run).
+- **Risk.** Low for byte-identical kin work. Codegen changes reach all four
+  targets and need the kin repo's own tests.
+
+### R5. Per-page parallel emission through the `Task` port (host plumbing over kin units)
+
+- **What.** The CP track's parked parallel runner, started where the units
+  are already independent. `ep-page-stream` makes each page's operators and
+  zlib stream from immutable paint inputs. The host submits pages through
+  `task_run`, and the results merge in submission order (SPEC §6). `bb
+  taskport` and `bb repeat` already compare serial and parallel. Wasm stays
+  serial.
+- **Gain.** **Wall-clock only**; CPU-seconds unchanged or slightly worse. Emit
+  is ~25% of a book now and ~50% after R2, so 8 P-cores give the book
+  ~1.3–1.8× wall-clock. Per-paragraph text-pass parallelism would be the next
+  unit, and it needs the replay (R2) first.
+- **Evidence.** §4.1's emit shares.
+- **Risk.** Medium. Shared caches (glyph use order drives subset bytes) must
+  be collected before the parallel step or merged in page order.
+- **Order.** After R1–R3, so its numbers are not hiding regressions, and after
+  the per-page work is cheap (R4).
+
+### R6. The CP track's other deferred items (kin): measured, not yet worth it
+
+- **Ancestor Bloom filter** for descendant combinators. On a book the cascade
+  is inside Expand's 2–3%. On the fixed mixed run, `match-from`,
+  `text-matches` and `op-width` are ~3% of samples. Best case 1–3% on small
+  documents, ~0 on books. Low risk: it only rejects, and the bytes still
+  decide. Take it with S2's integer compares in `match-from` after R1–R4, or
+  when a document class with deep descendant selectors shows up in
+  chromediff's profile.
+- **Style-sharing cache** (Stylo-style sibling sharing beyond D1091's
+  classes). `sy-fill` plus `Document::used` are ~2–3% of either workload. The
+  correctness surface is high (the ROADMAP note asks for mutation-tested
+  revalidation fixtures). **Not recommended** until a profile shows computed
+  style above ~10%.
+- **The cross-document selector-bucket cache** was measured and declined
+  (D1190); nothing here changes that.
+
+**Recommended order: R1 → R2 → R3 → checkpoint → R4 → R5; R6 on evidence
+only.** R1 and R2 are independent and could run in parallel worktrees. R1 is
+first because the small-document ratio is the product's positioning. R3's
+emit half changes bytes and should land alone.
+
+## 7. Reproducing
+
+```
+kin/scripts/driver build /tmp/after                    # HEAD
+# a frozen build: worktree at the commit, `kin/scripts/emit` stubbed to exit 0
+# so the committed gen/ is what is built, then `kin/scripts/driver build DIR`
+NOME_BENCH_WORKLOADS="mixed invoices svg-invoices report chromediff" \
+  kin/scripts/chromebench batches /tmp/before /tmp/after /tmp/out 10
+python3 bench/path10x/rebaseline.py --before /tmp/d1159 --after /tmp/after \
+  --output /tmp/books --reps 10 --large-reps 3 --workloads book12 book48 book192
+```
+
+`workloads.py` now prepares a `chromediff` batch (the corpus' top-level
+documents with their `fonts.css`, `fonts/` and `assets/`; the native harness's
+resolver root is that folder), and `chromebench batches` passes
+`NOME_BENCH_WORKLOADS` through. The bisect builders, stage harnesses and
+scratch experiments were throwaway copies in the session scratchpad, so they
+are described here rather than committed.
