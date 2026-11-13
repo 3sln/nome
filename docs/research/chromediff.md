@@ -24,6 +24,8 @@ nome**, so that later fixes are not made "towards Chrome".
 bb chromediff                      # 73 documents, Go driver built from the working tree
 bb chromediff --dir repro          # the 31 minimal repros below
 bb chromediff --only invoice --driver PATH/driver-rust
+bb chromediff --normalize          # neutralise the keep-nome factors (D1266)
+bb chromediff --normalize line-height,extraction   # only some of them
 ```
 
 The output (`.cache/chromediff/` by default) contains `report.md` and
@@ -960,3 +962,159 @@ They are the next differential's work.
 The Rust driver, built from the same HEAD in a detached worktree, produced
 PDFs **byte-identical to Go's for all 73 documents**. Every finding above is
 therefore host-independent kin behaviour.
+
+## Decomposing the 48 (D1266)
+
+Run on 2026-11-12 with the same corpus, Chrome 157.0.8103.78 and Poppler
+26.08.0, using the Go driver built from D1265. The plain run reproduces the
+closing summary: page count 1, geometry 48, pixels 24.
+
+**Question.** Is the geometry tier mostly keep-nome and noise, or does a
+keep-nome factor hide real bugs behind it? `line-height: normal` was blamed
+for "every long table and multi-page document".
+
+### `--normalize`
+
+The harness can now neutralise each keep-nome factor in **both** renders.
+It copies the corpus to a temporary root and appends CSS to the copy's
+`fonts.css`, which every document links before its own style, so an author
+rule still wins unless the factor needs `!important`. It is a diagnostic,
+not a claim about what either engine should do. Each geometry result also
+records the first displaced word in Chrome's reading order.
+
+| factor | how | keep-nome reason |
+| --- | --- | --- |
+| `line-height` | `html` and form controls get `line-height: 1.15` | css-inline-3 5.3: the line gap "may" be included |
+| `small-caps` | `font-variant-caps: normal !important` on elements and on block text `::first-line` | css-fonts-4: synthesized small capitals are the UA's |
+| `letter-spacing` | `letter-spacing: 0 !important` | css-text-3 8.2: no spacing at the end of a line; Chrome appends it |
+| `controls` | fixed sizes for checkboxes, radios, fields, selects and buttons | HTML 15.5: a widget's intrinsic size and margins are the UA's |
+| `hairlines` | every px/pt border, outline and column-rule width is rewritten to Chrome's snapped integral px | CSS Values 4 snaps to device pixels; a PDF has none |
+| `hyphens` | `hyphens: manual !important` | css-text-3 6.1: automatic opportunities are the UA's |
+| `extraction` | (comparison only) bullet words dropped; words that only extraction split, joined or reordered are re-paired by glued text | class (c) noise: letter-spaced text extracts letter by letter, soft hyphens, margin-box and float order |
+| `orphans` | `orphans: 1; widows: 1` (opt-in, not in the default) | css-break-3 3.3/4.4 in a balanced column set |
+
+`::first-letter` and a universal `::first-line` are not injected: the first
+panics nome (CD30) and the second moves flex items (CD31). Both were found
+this way.
+
+### What each factor explains
+
+Plain run 48 geometry; all six default factors (before `hyphens`) 32;
+leave-one-out runs show which documents only one factor clears.
+
+| factor | alone, 48 -> | documents only it clears (leave one out) |
+| --- | --- | --- |
+| `line-height` | 43 | 8: table-striped, table-long-repeat, table-nested, table-financial (with extraction), fw-positioned-badges, fw-navbar-cards, certificate-award and certificate-completion (with letter-spacing) |
+| `extraction` | 41 | 5: resume-two-column, doc-definition-list, page-break-avoid, invoice-bootstrap, table-financial |
+| `letter-spacing` | 47 (with extraction 40) | 2: certificate-award, certificate-completion |
+| `hairlines` | 47 | 1: invoice-multipage-thead |
+| `hyphens` | - | 1: doc-justify-hyphens (with small-caps) |
+| `small-caps` | 48 | 0 alone; resume-classic and doc-justify-hyphens with others |
+| `controls` | 48 | 0 (form-survey 63% -> 23%, form-application 68% -> 47%) |
+
+label-shipping, menu-restaurant and resume-classic need two factors at once
+(letter-spaced text that Chrome also extracts letter by letter).
+
+**`line-height: normal` is not the blind spot.** It alone clears 5 of the
+48 and contributes to 3 more. 17 documents are noise or keep-nome in all;
+what remains is mostly real.
+
+One document moves the other way: table-rowspan-colspan is 0% displaced in
+the plain run and 67% (4pt) under `line-height`. nome's rows beside a
+spanning cell come out about 1px taller, which the 0.6px-per-line
+`line-height: normal` gap had cancelled. CSS 2.1 17.5.3 does not define how
+a spanning cell's height is distributed over its rows; recorded as a
+residue, not a bug.
+
+### Normalised tiers
+
+`bb chromediff --normalize` (all seven default factors): **render errors 0,
+page count 1, geometry 31, pixels 41** (plain: 0, 1, 48, 24).
+
+### The 32 that remain, by cause
+
+**(a) nome bugs: 17 documents, CD30-CD41** (ranked in ROADMAP P8.9, each with
+a repro in `test/chromediff/repro/`):
+
+| CD | bug | docs |
+| --- | --- | --- |
+| CD32 | a flex container that is a flex item lays out its items at min-content | invoice-flex-header, fw-hero-centered, invoice-tailwind |
+| CD33 | `vertical-align: sub`/`super` do not enter the line box height | doc-inline-formatting, spec-sheet, report-two-column |
+| CD36 | a growing flex item in a grid item flexes against the grid container's width | catalog-price-list, ticket-boarding-pass, fw-tailwind-utilities |
+| CD39 | after a page-name change, vertical margins vanish | report-cover-page, report-landscape-appendix |
+| CD34 | `flex: 1 1 0` (unitless zero basis) is rejected | fw-pricing |
+| CD35 | grid `auto` tracks stretch under `justify-content: start|end|center` | ticket-event |
+| CD37 | a `width:100%` image in a block in a column-flex grid card takes its natural size | catalog-grid-cards (2 pages vs 1) |
+| CD38 | the `cellspacing` attribute is ignored | newsletter-email-style |
+| CD40 | an absolutely positioned flex container placed by `bottom` counts its top padding twice | letter-window-envelope |
+| CD41 | a replaced flex item never shrinks below its specified width | newsletter-columns |
+| CD30 | a universal `::first-letter` rule panics nome (index out of range in `gnFirstLetters`) | none as authored; 3 under the rule |
+| CD31 | `::first-line` on a flex container inserts a flex item | none as authored; badge-conference under the rule |
+
+With `sub, sup { line-height: 0 }` added to both (which both agree on),
+spec-sheet and doc-inline-formatting drop to the pixel tier and
+report-two-column to 32%. Its remainder is a widow (below).
+
+**(b) keep nome: 11 documents.**
+
+- GCPM (report-footnotes, letter-running-header, page-string-set) and no
+  whole-page shrink (table-wide), as before.
+- **A `vertical-align: baseline` cell is aligned on the row's baseline**
+  (table-vertical-align; repro `table-cell-baseline`). CSS 2.1 17.5.3: a
+  baseline cell's first line baseline goes at the row's baseline. Chrome 157
+  top-aligns a cell whose first line is smaller than its neighbour's.
+- **An empty `clear: both` block with no float to clear does not stop
+  margins collapsing through it** (newsletter-floats; repro
+  `clear-empty-collapse`). CSS 2.1 9.5.2 introduces clearance only when the
+  hypothetical position is not past the floats, and 8.3.1 collapses through
+  a box with no clearance. Chrome keeps both margins (6px + 12px). Firefox
+  has not been checked.
+- **Symbolic inside markers are the bullet glyph and a space**
+  (doc-lists-nested). css-counter-styles-3 lets a UA draw `disc`/`square` as
+  a glyph or an image of its own size; Chrome's inside disc is about twice
+  as wide.
+- **Form controls' internals** (form-application, form-survey after
+  `controls`). Where a select's or text field's text sits in its box and its
+  baseline are the UA's (HTML 15.5).
+- **A box that does not fit is moved whole to the next page**
+  (fw-aspect-ratio's `aspect-ratio` square). css-break-3 4.4 lets the UA
+  choose among allowed breaks; Chrome splits it.
+- **Orphans and widows in a balanced column set** (report-two-column
+  after CD33): Chrome leaves "Coated probes survived the full trial." alone
+  at the top of the second column.
+- **Rowspan height distribution** (table-rowspan-colspan, above).
+
+**(c) noise: 4 documents.** invoice-grid-totals: Chrome draws the euro sign
+from a system face (8.2pt) although InvoiceSerif maps it (glyph 684, 500
+units; `hb-shape` agrees with nome). letter-block: one justified word
+crosses a line. doc-code-blocks: Chrome culls glyphs clipped by
+`overflow: auto` and nome does not, so extraction differs. report-figures:
+one word wraps after a 0.8pt drift over a line of body text, and its
+captions sit 3.4pt higher (not isolated: images match within 1px, and
+every reduced figure agrees).
+
+**(d) unsupported: 0.** fw-tailwind-utilities' `text-overflow: ellipsis` is
+CD36: the text is not truncated because its flex row is the grid's width.
+
+### Ten largest remaining displacements (normalised)
+
+1. catalog-grid-cards (2 pages vs 1): CD37. The first card's image is 225pt
+   tall, so the card's body moves to page 2.
+2. table-wide (100%, 388pt): keep nome. Chrome scales the page.
+3. report-footnotes (87%, page moves): keep nome. GCPM footnotes.
+4. report-two-column (80%, 263pt): CD33, then a widow nome keeps.
+5. report-cover-page (90%, 166pt): CD39. The cover h1's 10mm margin and
+   page 2's paragraph margins are gone.
+6. letter-running-header (57%, page moves): keep nome. GCPM running header.
+7. fw-hero-centered (91%, 122pt): CD32. The inline-flex buttons wrap "Free /
+   entry", and the centred column moves 6pt.
+8. invoice-flex-header (88%, 94pt): CD32. "Northwind / Labs" wraps, and the
+   following content is 31pt lower.
+9. doc-lists-nested (21%, 437pt): keep nome. The inside disc is narrower,
+   and one word rewraps.
+10. catalog-price-list (21%, 270pt): CD36. The left column's dot-leader
+    rows span the grid, so prices sit in the right column.
+
+Repros: 14 new (12 bugs, 2 keep-nome), all in the geometry tier or, for
+`first-letter-universal-crash`, a render error; `bb chromediff --dir repro`:
+render error 1, geometry 20, pixels 26. No kin, gen or host change.

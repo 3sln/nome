@@ -11,6 +11,14 @@ unless the harness itself breaks (missing tool, driver build, invalid corpus).
     bb chromediff --driver PATH            an already built driver-go/-rust
     bb chromediff --host rust              build and use the Rust arm
     bb chromediff --out DIR                artifacts (default .cache/chromediff)
+    bb chromediff --normalize              neutralise the keep-nome factors (below)
+    bb chromediff --normalize line-height  only some of them (comma-separated)
+
+--normalize copies the corpus to a temporary root and appends neutralising
+CSS to its fonts.css, so BOTH engines get it, ahead of every document's own
+style (fonts.css is linked first): a factor nome keeps on purpose (see
+docs/research/chromediff.md, "Keep nome") then no longer hides what follows.
+It is a diagnostic, never a claim about what either engine should do.
 
 Both engines receive the same bytes over the same relative URLs; fonts are
 the bundled test/fonts faces only. Comparison, per document:
@@ -50,6 +58,58 @@ FAMILIES = {'Sans', 'Serif', 'Mono', 'inherit'}
 DPI, TILE = 96, 4
 SHIFT_PT = 1.5          # word origin difference that counts as displaced
 GEOMETRY_TIER = (0.05, 6.0)  # displaced fraction or max run shift (pt) for tier 1
+# Keep-nome factors --normalize can neutralise. Each is CSS appended to
+# fonts.css, which every document links before its own style, so an author
+# rule still wins unless the factor needs !important to reach it.
+NORMALIZERS = {
+    # css-inline-3 5.3: normal "may" include the line gap; nome omits it and
+    # Chrome adds it with per-pixel rounding. A number gives both one value.
+    # Form controls get normal from the UA sheet in both engines.
+    'line-height': 'html{line-height:1.15}button,input,select,textarea{line-height:1.15}',
+    # css-fonts-4 6.10 leaves synthesized small capitals to the UA (nome 3/4).
+    # ::first-line only on block-level text elements: a universal
+    # ::first-letter panics nome (CD30) and ::first-line on a flex container
+    # moves its items (CD31), so neither may be injected everywhere.
+    'small-caps': '*,::before,::after,:is(p,li,dd,dt,blockquote,h1,h2,h3,h4,h5,h6)::first-line'
+                  '{font-variant-caps:normal!important}',
+    # css-text-3 8.2: letter spacing is not applied at the end of a line;
+    # Chrome still appends it, so centred and right-aligned tracked text moves.
+    'letter-spacing': '*,::before,::after{letter-spacing:0!important}',
+    # HTML 15.5: a checkbox, radio, text field, select or button's intrinsic
+    # size and margins are the UA's (Chrome's are 13px boxes with 3px 3px 0 5px
+    # margins). Fixed sizes give both one answer; an author rule still wins.
+    'controls': 'input[type=checkbox],input[type=radio]{width:12px;height:12px;margin:0 4px 0 0;'
+                'vertical-align:-2px;padding:0}'
+                'input:not([type=checkbox]):not([type=radio]),select,button{height:20px;margin:0;'
+                'padding:0 4px;border:1px solid #777;box-sizing:border-box}',
+    # css-text-3 6.1: automatic hyphenation opportunities and when to take one
+    # are the UA's (its dictionary and its justification policy).
+    'hyphens': '*{hyphens:manual!important}',
+    # css-break-3 3.3/4.4: nome keeps orphans/widows in a balanced column set.
+    'orphans': '*{orphans:1!important;widows:1!important}',
+    # Not CSS appended but a rewrite of each document: CSS Values 4 snaps
+    # border widths to device pixels and a PDF has none, so nome keeps 0.5px
+    # and 1.5px where Chrome's 1-CSS-px print device draws 1px (keep nome).
+    # Every px/pt border, outline and column-rule width becomes the integral
+    # px Chrome would snap it to (floor, at least 1), for both engines.
+    'hairlines': '',
+    # Not CSS: the comparison drops bullet words and re-pairs words that only
+    # extraction split, joined or reordered (see rematch).
+    'extraction': '',
+}
+# orphans is opt-in: no corpus document reaches the balanced-column case, and
+# orphans:1 changes page breaks (and Chrome's) in documents that do not.
+DEFAULT_NORMALIZE = ('line-height', 'small-caps', 'letter-spacing', 'controls', 'hairlines', 'hyphens',
+                     'extraction')
+BORDER_DECL = re.compile(r'((?:border(?:-(?:top|right|bottom|left))?(?:-width)?|outline(?:-width)?|column-rule(?:-width)?)\s*:\s*)([^;}"]+)')
+BORDER_LEN = re.compile(r'(?<![-\w.])(\d*\.?\d+)(px|pt)\b')
+
+
+def snap_borders(text):
+    def length(m):
+        px = float(m[1])*(4/3 if m[2] == 'pt' else 1)
+        return '%dpx' % max(1, int(px)) if px > 0 else m[0]
+    return BORDER_DECL.sub(lambda m: m[1]+BORDER_LEN.sub(length, m[2]), text)
 
 
 def load_acceptance():
@@ -169,20 +229,87 @@ def pixel_scores(a_pages, b_pages):
     return [round(s['mae'], 5) for s in result['per_page']]
 
 
-def geometry(nw, cw):
+BULLETS = re.compile('[\u2022\u25e6\u25aa\u25ab\u25a0\u25a1\u2023\u2043]')
+
+
+def glue(group):
+    return ''.join(w['t'] for w in group).replace('\xad', '').replace('\u2010', '-')
+
+
+def rematch(nw, cw, pairs_idx):
+    # Extraction noise (class c), not layout: the words difflib left unmatched
+    # are paired again when only extraction differs. Chrome extracts
+    # letter-spaced text letter by letter, soft hyphens and U+2010 differ, and
+    # the two engines order margin boxes, captions and floats differently.
+    # Each leftover word, then each same-line run of leftovers glued, pairs
+    # with the nearest unpaired leftover of the same glued text; a glued pair
+    # is compared at its first words' origins. Returns (pairs, absorbed) where
+    # absorbed counts the words a glued pair stands for.
+    ln = sorted(set(range(len(nw)))-{a for a, _ in pairs_idx})
+    lc = sorted(set(range(len(cw)))-{b for _, b in pairs_idx})
+    def lines(left, ws):
+        groups, cur = [], []
+        for i in left:
+            if cur and (cur[-1] != i-1 or ws[i]['p'] != ws[cur[-1]]['p'] or abs(ws[i]['y']-ws[cur[-1]]['y']) > 1):
+                groups.append(cur); cur = []
+            cur.append(i)
+        return groups+([cur] if cur else [])
+    extra, absorbed, used_n, used_c = [], 0, set(), set()
+    for level in ('word', 'line'):
+        gn = [[i] for i in ln if i not in used_n] if level == 'word' else \
+            [g for g in lines([i for i in ln if i not in used_n], nw)]
+        gc = [[j] for j in lc if j not in used_c] if level == 'word' else \
+            [g for g in lines([j for j in lc if j not in used_c], cw)]
+        if level == 'line':
+            # Allow a run to pair with any contiguous part of a line run.
+            gc = [g[a:b] for g in gc for a in range(len(g)) for b in range(a+1, len(g)+1)]
+            gn = [g[a:b] for g in gn for a in range(len(g)) for b in range(a+1, len(g)+1)]
+        byc = {}
+        for g in gc: byc.setdefault(glue([cw[j] for j in g]), []).append(g)
+        for g in sorted(gn, key=len, reverse=True):
+            if any(i in used_n for i in g): continue
+            text = glue([nw[i] for i in g])
+            if not text: continue
+            cands = [h for h in byc.get(text, []) if not any(j in used_c for j in h)]
+            if not cands: continue
+            n0 = nw[g[0]]
+            h = min(cands, key=lambda h: (cw[h[0]]['p'] != n0['p'], abs(cw[h[0]]['y']-n0['y'])+abs(cw[h[0]]['x']-n0['x'])))
+            used_n.update(g); used_c.update(h)
+            extra.append((g[0], h[0]))
+            absorbed += len(g)+len(h)-2
+    return extra, absorbed
+
+
+def geometry(nw, cw, extraction=False):
+    if extraction:
+        # nome extracts list bullets as words and Chrome does not (T allowance).
+        nw = [w for w in nw if not BULLETS.fullmatch(w['t'])]
+        cw = [w for w in cw if not BULLETS.fullmatch(w['t'])]
     matcher = difflib.SequenceMatcher(None, [w['t'] for w in nw], [w['t'] for w in cw], autojunk=False)
-    pairs = []
+    pairs_idx = []
     for a, b, size in matcher.get_matching_blocks():
-        pairs += [(nw[a+i], cw[b+i]) for i in range(size)]
-    unmatched = len(nw)+len(cw)-2*len(pairs)
+        pairs_idx += [(a+i, b+i) for i in range(size)]
+    absorbed = 0
+    if extraction:
+        extra, absorbed = rematch(nw, cw, pairs_idx)
+        pairs_idx = sorted(pairs_idx+extra, key=lambda ab: ab[1])
+    pairs = [(nw[a], cw[b]) for a, b in pairs_idx]
+    unmatched = len(nw)+len(cw)-2*len(pairs)-absorbed
     runs, cur = [], None
     displaced = 0
-    for n, c in pairs:
+    first = None
+    for i, (n, c) in enumerate(pairs):
         dx, dy = round(n['x']-c['x'], 1), round(n['y']-c['y'], 1)
         moved = n['p'] != c['p'] or abs(dx) > SHIFT_PT or abs(dy) > SHIFT_PT
         displaced += moved
         if not moved:
             cur = None; continue
+        if first is None:
+            # The first displaced word in Chrome's reading order, with its
+            # neighbours: where a cascade of later displacement starts.
+            first = {'index': i, 'of': len(pairs), 'page': c['p'], 'at': [round(c['x']), round(c['y'])],
+                     'dpage': n['p']-c['p'], 'dx': dx, 'dy': dy,
+                     'text': ' '.join(w['t'] for _, w in pairs[max(0, i-3):i+4]), 'word': c['t']}
         key = (n['p']-c['p'], dx, dy)
         if cur and cur['dpage'] == key[0] and abs(cur['dx']-dx) <= 1 and abs(cur['dy']-dy) <= 1:
             cur['n'] += 1
@@ -202,10 +329,10 @@ def geometry(nw, cw):
     return {'words': [len(nw), len(cw)], 'matched': len(pairs), 'displaced': displaced,
             'score': round((displaced+unmatched)/total, 4),
             'max_shift': max((r['shift'] for r in significant), default=0.0),
-            'runs': runs[:6], 'text_edits': edits[:6], 'text_edit_count': len(edits)}
+            'first': first, 'runs': runs[:6], 'text_edits': edits[:6], 'text_edit_count': len(edits)}
 
 
-def compare_doc(doc, binary, chrome, out):
+def compare_doc(doc, binary, chrome, out, extraction=False):
     name = doc.stem
     folder = out/name
     folder.mkdir(parents=True, exist_ok=True)
@@ -226,7 +353,7 @@ def compare_doc(doc, binary, chrome, out):
     result['pages'] = [len(ns), len(cs)]
     result['size_mismatch'] = [i+1 for i, (a, b) in enumerate(zip(ns, cs))
                                if abs(a[0]-b[0]) > 1 or abs(a[1]-b[1]) > 1]
-    result['geometry'] = geometry(words(npdf), words(cpdf))
+    result['geometry'] = geometry(words(npdf), words(cpdf), extraction)
     result['mae'] = pixel_scores(raster(npdf, folder/'nome'), raster(cpdf, folder/'chrome'))
     result['max_mae'] = max(result['mae'], default=0)
     return result
@@ -264,8 +391,9 @@ def describe(r):
 def report(results, meta, out):
     results.sort(key=rank_key)
     lines = ['# chromediff report', '',
-             'nome `%s` (%s) vs %s; Poppler %s at %d dpi. Tiers: %s.' % (
-                 meta['driver'], meta['host'], meta['chrome'], meta['poppler'], DPI, ', '.join(TIER_NAMES)), '',
+             'nome `%s` (%s) vs %s; Poppler %s at %d dpi; normalized: %s. Tiers: %s.' % (
+                 meta['driver'], meta['host'], meta['chrome'], meta['poppler'], DPI,
+                 ', '.join(meta['normalize']) or 'nothing', ', '.join(TIER_NAMES)), '',
              '| # | document | tier | pages n/c | displaced | max shift pt | max MAE | top displaced runs |',
              '| - | - | - | - | - | - | - | - |']
     for i, r in enumerate(results, 1):
@@ -282,6 +410,7 @@ def report(results, meta, out):
 
 
 def main():
+    global CORPUS
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--only', action='append', default=[], help='substring of document names (repeatable)')
     parser.add_argument('--driver', help='prebuilt driver-go or driver-rust binary')
@@ -289,7 +418,13 @@ def main():
     parser.add_argument('--out', default=str(REPO/'.cache/chromediff'))
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--dir', default='.', help='subdirectory of test/chromediff, e.g. repro')
+    parser.add_argument('--normalize', nargs='?', const=','.join(DEFAULT_NORMALIZE), default='',
+                        help='neutralise keep-nome factors in both renders: %s (default %s)' % (
+                            ', '.join(NORMALIZERS), ','.join(DEFAULT_NORMALIZE)))
     args = parser.parse_args()
+    factors = [f for f in args.normalize.split(',') if f]
+    for f in factors:
+        if f not in NORMALIZERS: parser.error('unknown --normalize factor '+f)
     os.chdir(REPO)
     acc.disk_check()
     for tool in ('pdftoppm', 'pdftotext', 'pdfinfo', 'node'):
@@ -305,8 +440,27 @@ def main():
     out = Path(args.out).resolve()
     if out.exists(): shutil.rmtree(out)
     out.mkdir(parents=True)
-    server = Server()
     work = tempfile.TemporaryDirectory(prefix='nome-chromediff-')
+    if factors:
+        # A copy whose links resolve to the real fonts and assets.
+        copy = Path(work.name)/'corpus'
+        shutil.copytree(CORPUS, copy, symlinks=True)
+        for link in list(copy.rglob('*')):
+            if link.is_symlink():
+                target = (CORPUS/link.relative_to(copy)).resolve()
+                link.unlink()
+                if target.is_relative_to(CORPUS.resolve()):
+                    (shutil.copytree if target.is_dir() else shutil.copyfile)(target, link)
+                else:
+                    link.symlink_to(target)
+        if 'hairlines' in factors:
+            for page in copy.rglob('*.html'):
+                page.write_text(snap_borders(page.read_text()))
+        for css in copy.rglob('fonts.css'):
+            css.write_text(css.read_text()+'\n/* chromediff --normalize */\n'+'\n'.join(NORMALIZERS[f] for f in factors if NORMALIZERS[f])+'\n')
+        docs = [copy/d.relative_to(CORPUS) for d in docs]
+        CORPUS = copy
+    server = Server()
     chrome = None
     try:
         chrome = acc.Chrome(Path(work.name), server.origin)
@@ -314,11 +468,11 @@ def main():
         if chrome.version != pinned:
             print('WARN %s differs from the acceptance pin %s' % (chrome.version, pinned), flush=True)
         meta = {'driver': str(binary), 'host': args.host, 'chrome': chrome.version, 'poppler': poppler,
-                'documents': len(docs)}
+                'documents': len(docs), 'normalize': factors}
         print('chromediff: %d documents, %s, %s' % (len(docs), args.host, chrome.version), flush=True)
         results = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            for r in pool.map(lambda d: compare_doc(d, binary, chrome, out), docs):
+            for r in pool.map(lambda d: compare_doc(d, binary, chrome, out, 'extraction' in factors), docs):
                 results.append(r)
                 status = r.get('error', '')[:60] if 'error' in r else '%d/%d pages  geo %.3f  shift %s  mae %.4f' % (
                     r['pages'][0], r['pages'][1], r['geometry']['score'], r['geometry']['max_shift'], r['max_mae'])

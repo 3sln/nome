@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="fonts.css">
+<style>@page{size:400px 200px;margin:0}body{margin:0;font-size:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;column-gap:20px;margin-bottom:10px}
+</style></head><body>
+<div class="two"><div style="display:flex"><span>Cut</span><span style="flex:1;border-bottom:1px dotted"></span><span>£48</span></div><div>right</div></div>
+<div class="two" style="grid-template-columns:150px 150px"><div><div style="display:flex"><span>Cut</span><span style="flex-grow:1">x</span><span>£48</span></div></div><div>right</div></div>
+<div class="two"><div style="display:flex;justify-content:space-between"><span>Cut</span><span>£48</span></div><div>right (no growing item: both agree)</div></div>
+</body></html>
