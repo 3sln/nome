@@ -4382,9 +4382,14 @@ public static class Round {
         nome.Port.CellsDrop(flts, 0);
         int inner = Lu.LuAdd(Positioned.PoSize(poi), Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()));
         int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+        // 10.6.4's `content` is the CONTENT height (P8.9 CD40): the
+        // fragment is the border box, and `po-block` adds the edges back,
+        // so an `auto`-height box placed by `bottom` with padding sat
+        // higher by it. One whose size cell the text pass filled never
+        // asks for it.
         int bs = Layoutplans.MpEval(model, box, 100, room, RdFxInset(@fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room));
         int be = Layoutplans.MpEval(model, box, 101, room, RdFxInset(@fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room));
-        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize()), bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxAt(@fixed, i, RdFxBlockHypo()), Fragment.FrAt(frags, frag, Fragment.FfBlockSize()), pob);
+        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize()), bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxAt(@fixed, i, RdFxBlockHypo()), Lu.LuClamp(Fragment.FrAt(frags, frag, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()))), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.

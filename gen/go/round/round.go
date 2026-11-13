@@ -4596,9 +4596,14 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	port.CellsDrop(flts, 0)
 	var inner int32 = lu.LuAdd(positioned.PoSize(poi), blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))
 	var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+	// 10.6.4's `content` is the CONTENT height (P8.9 CD40): the
+	// fragment is the border box, and `po-block` adds the edges back,
+	// so an `auto`-height box placed by `bottom` with padding sat
+	// higher by it. One whose size cell the text pass filled never
+	// asks for it.
 	var bs int32 = layoutplans.MpEval(model, box, 100, room, rdFxInset(fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room))
 	var be int32 = layoutplans.MpEval(model, box, 101, room, rdFxInset(fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room))
-	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), fragment.FrAt(frags, frag, fragment.FfBlockSize()), pob)
+	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), lu.LuClamp(fragment.FrAt(frags, frag, fragment.FfBlockSize())-(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()))), pob)
 	// AND THE POINT IS PHYSICAL (D931), as every other placement is:
 	// the page area's corner in its mode, measured from whichever
 	// edges the mode says, with the box's own size taken off a far one.

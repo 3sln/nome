@@ -6396,6 +6396,18 @@ func main() {
 		check("CD38: cellspacing 0 is border-spacing 0",cd38(`cellspacing="0"`,""),cd38("","border-spacing:0"))
 		check("CD38: cellspacing 8 is 8px",cd38(`cellspacing="8"`,""),cd38("","border-spacing:8px"))
 		check("CD38: a negative cellspacing is no hint",cd38(`cellspacing="-3"`,""),cd38("",""))
+		// CD40, CSS 2.1 10.6.4 rule 1: an `auto`-height box placed by
+		// `bottom` has its content's height and `top` follows -- the
+		// content height, not the border box, which already holds the
+		// padding: 100px up from the bottom of a 300px block, with 20px of
+		// padding over a 20px line, the box's top is 160px down, where
+		// `top:160px` puts it. A flex container and a block of blocks
+		// both; a block of text (its size cell filled), the control.
+		cd40:=func(place, display, inner string) string { return tmAll(`<div style="position:relative;height:300px"><div style="position:absolute;left:0;`+place+`;padding-top:20px;`+display+`">`+inner+`</div></div>`) }
+		cd40p:=`<p style="width:auto">ab</p>`
+		check("CD40: a flex container placed by bottom counts its padding once",cd40("bottom:100px","display:flex",cd40p),cd40("top:160px","display:flex",cd40p))
+		check("CD40: a block of blocks the same",cd40("bottom:100px","",cd40p),cd40("top:160px","",cd40p))
+		check("CD40: a block of text was right",cd40("bottom:100px","font:16px A;line-height:20px","ab"),cd40("top:160px","font:16px A;line-height:20px","ab"))
 		// CD35, css-grid-1 12.8: `auto` tracks are stretched into the free
 		// space only under a `normal` or `stretch` justify-content; under
 		// `start` the two columns are their contents' widths and "cd"
