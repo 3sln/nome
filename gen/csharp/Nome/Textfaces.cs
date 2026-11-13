@@ -486,6 +486,22 @@ public static class Textfaces {
                     }
                 }
             }
+            // AND TEXT IN AN ANONYMOUS BOX IS NOT ITS ELEMENT'S TO ALIGN
+            // (P8.9 CD46): the box inherits only the inheritable
+            // properties (CSS 2.1 9.2.1.1), and `vertical-align` is not
+            // one, so the text of the block that wraps a cell's (or any
+            // block's) text beside a block child is `baseline`, not the
+            // element's `middle`.
+            if (originalEl >= 0) {
+                if (Dom.NodeAt(nodes, originalEl, Dom.NfKind()) == Dom.NkText()) {
+                    int pbox = nome.Port.CellsAt(up, b);
+                    if (pbox >= 0) {
+                        if (Boxtree.BxAt(boxes, pbox, Boxtree.BfEl()) < 0) {
+                            cellContext = 1;
+                        }
+                    }
+                }
+            }
             if (cellContext == 1) {
                 align = Linebox.LbBaseline();
                 shift = 0;

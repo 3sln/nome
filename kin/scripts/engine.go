@@ -6500,6 +6500,18 @@ func main() {
 		check("CD45: a cell's own padding wins",cd45(`cellpadding="8"`,"padding:2px",""),cd45("","padding:2px",""))
 		cd45n:=`<table style="border-spacing:0"><tr><td>ef</td></tr></table>`
 		check("CD45: a nested table's cells are not the table's",cd45(`cellpadding="8"`,"",cd45n),cd45("","padding:8px",cd45n))
+		// CD46, CSS 2.1 9.2.1.1: an anonymous box inherits only the
+		// inheritable properties, and `vertical-align` is not one. The block
+		// that wraps a cell's text beside a block child took the cell's
+		// `middle` (HTML's `td { vertical-align: inherit }` under a row
+		// group's `middle`), so its line grew and the text moved down; a
+		// block's own `vertical-align` the same. A span around the text, the
+		// control (its own `vertical-align` is `baseline`).
+		cd46:=func(open, text, close string) string { return tmAll(open+text+item("margin:0","cd")+close+item("","z")) }
+		cd46td:=`<table style="border-spacing:0"><tr><td style="padding:0">`
+		check("CD46: a cell's anonymous block is baseline-aligned",cd46(cd46td,"ab",`</td></tr></table>`),cd46(cd46td,"<span>ab</span>",`</td></tr></table>`))
+		check("CD46: and a block's",cd46(`<div style="vertical-align:10px">`,"ab",`</div>`),cd46(`<div>`,"ab",`</div>`))
+		check("CD46: a span's own vertical-align still moves it",fmt.Sprint(cd46(`<div>`,`<span style="vertical-align:10px">ab</span>`,`</div>`)!=cd46(`<div>`,"ab",`</div>`)),"true")
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the

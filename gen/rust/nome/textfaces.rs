@@ -502,6 +502,22 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 }
             }
         }
+        // AND TEXT IN AN ANONYMOUS BOX IS NOT ITS ELEMENT'S TO ALIGN
+        // (P8.9 CD46): the box inherits only the inheritable
+        // properties (CSS 2.1 9.2.1.1), and `vertical-align` is not
+        // one, so the text of the block that wraps a cell's (or any
+        // block's) text beside a block child is `baseline`, not the
+        // element's `middle`.
+        if original_el >= 0 {
+            if node_at(nodes, original_el, nf_kind()) == nk_text() {
+                let pbox: i32 = crate::port::cells_at(up, b);
+                if pbox >= 0 {
+                    if bx_at(boxes, pbox, bf_el()) < 0 {
+                        cell_context = 1;
+                    }
+                }
+            }
+        }
         if cell_context == 1 {
             align = lb_baseline();
             shift = 0;

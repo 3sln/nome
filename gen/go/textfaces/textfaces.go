@@ -527,6 +527,22 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 				}
 			}
 		}
+		// AND TEXT IN AN ANONYMOUS BOX IS NOT ITS ELEMENT'S TO ALIGN
+		// (P8.9 CD46): the box inherits only the inheritable
+		// properties (CSS 2.1 9.2.1.1), and `vertical-align` is not
+		// one, so the text of the block that wraps a cell's (or any
+		// block's) text beside a block child is `baseline`, not the
+		// element's `middle`.
+		if originalEl >= 0 {
+			if dom.NodeAt(nodes, originalEl, dom.NfKind()) == dom.NkText() {
+				var pbox int32 = port.CellsAt(up, b)
+				if pbox >= 0 {
+					if boxtree.BxAt(boxes, pbox, boxtree.BfEl()) < 0 {
+						cellContext = 1
+					}
+				}
+			}
+		}
 		if cellContext == 1 {
 			align = linebox.LbBaseline()
 			shift = 0

@@ -486,6 +486,22 @@ public final class Textfaces {
                     }
                 }
             }
+            // AND TEXT IN AN ANONYMOUS BOX IS NOT ITS ELEMENT'S TO ALIGN
+            // (P8.9 CD46): the box inherits only the inheritable
+            // properties (CSS 2.1 9.2.1.1), and `vertical-align` is not
+            // one, so the text of the block that wraps a cell's (or any
+            // block's) text beside a block child is `baseline`, not the
+            // element's `middle`.
+            if (originalEl >= 0) {
+                if (Dom.nodeAt(nodes, originalEl, Dom.nfKind()) == Dom.nkText()) {
+                    int pbox = nome.Port.cellsAt(up, b);
+                    if (pbox >= 0) {
+                        if (Boxtree.bxAt(boxes, pbox, Boxtree.bfEl()) < 0) {
+                            cellContext = 1;
+                        }
+                    }
+                }
+            }
             if (cellContext == 1) {
                 align = Linebox.lbBaseline();
                 shift = 0;
