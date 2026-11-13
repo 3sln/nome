@@ -38,6 +38,7 @@ Repo: /Users/raystubbs/Projects/@3sln/nome. Kin sources `kin/*.kin` emit to `gen
 - Refactors and perf work must be byte-identical (corpus, render docs, bench books, smalldocs vs a pre-change driver; all four hosts agree).
 - Mutation testing: 2–3+ targeted mutants per commit must turn a gate RED (take `.mutation-lock`, restore in `finally`). A survivor usually means a weak fixture — strengthen it.
 - After any mutation run and before committing: confirm no mutant text remains, re-emit, re-run unit and engine on the exact tree you commit.
+- Perf regressions went unseen for D1169–D1195 (small docs 12x -> 2x Chrome, books 1x -> 0.25x; D1285) because only small docs were measured. Any change to fonts/resolve, the text pass, shaping, layout rounds or emit must compare HEAD against the pre-change build on BOTH `bench/path10x/smalldocs.sh` and a bench book (interleaved, CPU time) and report it in the D row.
 - Performance: `bb bench-doc [chapters] [runs]` and `bench/path10x/smalldocs.sh`; the machine is always loaded — use interleaved repeated runs, min/median, CPU time.
 
 ## Report
