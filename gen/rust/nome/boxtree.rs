@@ -1041,6 +1041,37 @@ pub(crate) fn content_run(mut boxes: &mut crate::port::Cells, mut out: &mut crat
     }
     return n;
 }
+pub(crate) fn generated_subtrees(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, first: i32, n: i32, depth: i32) -> i32 {
+    if depth > 8 {
+        return 0;
+    }
+    let mut i: i32 = first;
+    while i < (first + n) {
+        let r#box: i32 = crate::port::cells_at(kids, i);
+        let el: i32 = bx_at(boxes, r#box, bf_el());
+        if el >= 0 {
+            if node_at(nodes, el, nf_kind()) == nk_element() {
+                if node_at(nodes, el, nf_first()) >= 0 {
+                    let at: i32 = node_at(nodes, el, nf_start()) + 4;
+                    if at < crate::port::cells_len(text) {
+                        if (crate::port::cells_at(text, at) <= -1171001) && (crate::port::cells_at(text, at) >= -1171064) {
+                            let f2: i32 = crate::port::cells_len(kids);
+                            let head2: i32 = node_at(nodes, el, nf_first());
+                            let n2: i32 = content_run(boxes, kids, nodes, disp, head2);
+                            if n2 > 0 {
+                                bx_set(boxes, r#box, bf_first(), f2);
+                                bx_set(boxes, r#box, bf_count(), n2);
+                                generated_subtrees(boxes, kids, nodes, text, disp, f2, n2, depth + 1);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, pgen: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
     // The box one pseudo-element of `node` generates, pushed onto the
     // child list. Answers 1 when there was one.
@@ -1142,6 +1173,7 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
         if n > 0 {
             bx_set(boxes, b, bf_first(), first);
             bx_set(boxes, b, bf_count(), n);
+            generated_subtrees(boxes, kids, nodes, text, disp, first, n, 0);
         }
     }
     return 1;

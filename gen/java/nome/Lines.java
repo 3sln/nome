@@ -480,6 +480,31 @@ public final class Lines {
         }
         return 0;
     }
+    public static int lnFitCutX(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int avail, nome.Port.Cells out, int tailor, int overflow, int indent, int cut) {
+        int n = nome.Port.cellsLen(text);
+        int start = 0;
+        nome.Port.cellsDrop(out, 0);
+        if (n == 0) {
+            return 0;
+        }
+        while (start < n) {
+            int room = avail;
+            if (start == 0) {
+                room = avail - indent;
+            }
+            int best = lnLineBreakAtX(text, buf, lx, room, start, tailor, overflow);
+            if (start == 0) {
+                if ((cut > 0) && (cut < n)) {
+                    best = cut;
+                }
+            }
+            nome.Port.cellsPush(out, start);
+            nome.Port.cellsPush(out, best);
+            nome.Port.cellsPush(out, lnWidthX(text, buf, lx, start, best));
+            start = best;
+        }
+        return 0;
+    }
     public static int lnFitTi(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells out, int tailor, int overflow, int indent) {
         // `ln-fit-ti-x` with no index.
         nome.Port.Cells none = nome.Port.newCells();

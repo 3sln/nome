@@ -69,10 +69,10 @@
             [nome.display :refer [dp-parse dp-marker ot-none ot-inline
                                   it-flow it-flow-root]]
             [nome.marker :refer [mk-content mk-image mk-string mk-space-cp]]
-            [nome.selectors :refer [ps-before ps-after ps-marker ps-footnote-call ps-footnote-marker ps-first-letter]]
+            [nome.selectors :refer [ps-before ps-after ps-marker ps-footnote-call ps-footnote-marker ps-first-letter ps-first-line]]
             [nome.firstletter :refer [fl-extent]]
             [nome.propname :refer [inherits row-list-style-image pf-name pf-name-len]]
-            [nome.props :refer [prop-content prop-display prop-width prop-height
+            [nome.props :refer [prop-float prop-position prop-content prop-display prop-width prop-height
                                 prop-list-style-type prop-counter-reset
                                 prop-counter-increment prop-counter-set
                                 prop-quotes prop-float prop-position prop-footnote-policy prop-footnote-display
@@ -2339,9 +2339,35 @@
           (set c (node-at nodes c (nf-next)))))
     (return -1)))
 
+(defn ^I32 gn-pg-repoint [^:mut ^Cells pgen ^I32 el ^I32 was ^I32 now]
+  (comment "A node put before a ::before's or ::after's first content node")
+  (comment "(`was`) in its wrapper is its new first: the box tree walks the")
+  (comment "content from the slot's cell (`pg-text-node`).")
+  (if (< el 0) (return 0))
+  (let [^:mut ^I32 which (pg-before) ^:mut ^I32 moved 0]
+    (while (<= which (pg-after))
+      (let [^I32 at (+ (+ (* el (pg-stride)) (* which (pg-size))) 2)]
+        (if (< at (cells-len pgen))
+          (if (== (cells-at pgen at) (+ was 1))
+            (do (cells-set pgen at (+ now 1)) (set moved 1))))
+        (set which (+ which 1))))
+    (return moved)))
+
+(defn ^I32 gn-fl-before-in-line [^Cells style ^Cells index ^Cells pgen ^I32 el]
+  (comment "AND A FIRST LETTER IN ::before (P8.9 CD15, css-pseudo-4 2.2.2:")
+  (comment "the first letter includes generated content): `gn-fl-find` enters")
+  (comment "the ::before wrapper first. Not one floated or positioned (its")
+  (comment "rows are not computed yet), which is no part of the first line:")
+  (comment "the element's own text has the first letter then.")
+  (let [^I32 w (pg-wrapper pgen el 0)]
+    (if (< w 0) (return 1))
+    (if (>= (sv-find style index w (prop-float) 0 1) 0) (return 0))
+    (if (>= (sv-find style index w (prop-position) 0 1) 0) (return 0))
+    (return 1)))
+
 (defn ^I32 gn-first-letters [^:mut ^Cells style ^:mut ^Cells index
                              ^:mut ^Cells nodes ^:mut ^Cells text ^Blob t
-                             ^Cells rows ^Cells pfl ^Cells pgen]
+                             ^Cells rows ^Cells pfl ^:mut ^Cells pgen]
   (comment "Every `::first-letter` in the document (see above). Answers how")
   (comment "many it made.")
   (if (== (sv-count pfl) 0) (return 0))
@@ -2358,8 +2384,13 @@
                   (if (and (== (ut-blank t rows el (us-display)) 0)
                            (and (!= (ut-word t rows el (us-display) (kwt-footnote-word)) 3)
                                 (< (ut-word t rows el (us-display) (kwt-footnote-atomic)) 0)))
-                    (if (< (pg-wrapper pgen el 0) 0)
-                      (let [^I32 tn (gn-fl-find nodes text t rows el 0)]
+                    (do
+                      (let [^I32 bw (pg-wrapper pgen el 0)
+                            ^:mut ^I32 tn -1]
+                        (if (>= bw 0)
+                          (if (== (gn-fl-before-in-line style index pgen el) 1)
+                            (set tn (gn-fl-find nodes text t rows bw 0))))
+                        (if (== tn -1) (set tn (gn-fl-find nodes text t rows el 0)))
                         (if (>= tn 0)
                           (let [^I32 s (node-at nodes tn (nf-start))
                                 ^I32 n (node-at nodes tn (nf-span))
@@ -2376,8 +2407,10 @@
                                   (cells-push text (gn-wrap-marker 8))
                                   (if (> lead 0)
                                     (let [^I32 ws (new-node nodes (nk-text) s lead)]
-                                      (insert-before nodes up ws tn)))
+                                      (do (insert-before nodes up ws tn)
+                                          (gn-pg-repoint pgen (node-at nodes up (nf-parent)) tn ws))))
                                   (insert-before nodes up w tn)
+                                  (gn-pg-repoint pgen (node-at nodes up (nf-parent)) tn w)
                                   (let [^I32 letter (new-node nodes (nk-text) (+ s lead) ext)]
                                     (append-child nodes w letter))
                                   (node-put nodes tn (nf-start) (+ (+ s lead) ext))
@@ -2398,6 +2431,210 @@
           (set r (+ r 1))))
     (if (> made 0) (sv-index style index))
     (return made)))
+
+;; ::first-line (P8.9 CD15, css-pseudo-4 2.1, 2.5): the inline-level content
+;; of a block container's first formatted line is styled by its
+;; `::first-line`, and a child's fragment on that line inherits from it. The
+;; line's extent is a fact of the text pass, so this makes the material and
+;; the text pass picks: each text node of the first formatted line's
+;; container that may fall on that line gets a TWIN before it, an empty
+;; `span` (the slot marker `gn-fln-slot`) carrying the pseudo-element's
+;; declarations, and the text pass gives the characters it puts on the first
+;; line to the twin's box and the rest to the node's own (`tp-para-text`).
+(defn ^:pub ^I32 gn-fln-slot [] (return 9))
+
+(defn ^:pub ^I32 gn-fln-allows [^I32 prop]
+  (comment "css-pseudo-4 2.5: the properties that apply to `::first-line`:")
+  (comment "the font properties, `color`, `opacity`, the background")
+  (comment "properties, the typesetting and inline layout properties that")
+  (comment "apply to inline elements (`letter-spacing`, `word-spacing`,")
+  (comment "`text-transform`, `text-shadow`, `line-height`) and the text")
+  (comment "decoration properties (`text-decoration`, `text-emphasis`,")
+  (comment "`text-underline-*`).")
+  (if (== (gn-name-starts prop 4 102 111 110 116 0 0 0) 1) (return 1))
+  (if (== (gn-name-starts prop 5 99 111 108 111 114 0 1) 1) (return 1))
+  (if (== (gn-name-starts prop 6 111 112 97 99 105 116 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 98 97 99 107 103 114 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 108 105 110 101 45 104 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 116 101 120 116 45 100 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 116 101 120 116 45 101 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 116 101 120 116 45 117 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 116 101 120 116 45 116 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 116 101 120 116 45 115 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 108 101 116 116 101 114 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 119 111 114 100 45 115 0) 1) (return 1))
+  (return 0))
+
+(defn ^I32 gn-fln-wrapper [^Cells nodes ^Cells text ^I32 c]
+  (comment "Is element `c` a pseudo-element's wrapper this stage made (a")
+  (comment "`::before`/`::after` or `::first-letter` span, D1235, D1260)?")
+  (comment "It has no computed rows yet, and it is a `span`.")
+  (let [^I32 at (+ (node-at nodes c (nf-start)) 4)]
+    (if (>= at (cells-len text)) (return 0))
+    (let [^I32 m (cells-at text at)]
+      (if (and (<= m (gn-wrap-marker 0)) (>= m (gn-wrap-marker 63)))
+        (return 1))))
+  (return 0))
+
+(defn ^I32 gn-fln-inline [^Blob t ^Cells rows ^I32 c]
+  (comment "Is element `c` inline-level: `display: inline` or an atomic inline?")
+  (if (== (ut-word t rows c (us-display) (kwt-footnote-word)) 3) (return 1))
+  (if (>= (ut-word t rows c (us-display) (kwt-footnote-atomic)) 0) (return 1))
+  (return 0))
+
+(defn ^I32 gn-fln-skip [^Cells nodes ^Blob t ^Cells rows ^I32 c]
+  (comment "Is element `c` not in the flow at all: `display: none`, floated")
+  (comment "or absolutely positioned?")
+  (if (== (ut-word t rows c (us-display) (kwt-layout-word)) 2) (return 1))
+  (if (== (ut-out-of-flow t rows nodes c) 1) (return 1))
+  (if (== (ut-floats t rows nodes c) 1) (return 1))
+  (return 0))
+
+(defn ^I32 gn-fln-container [^Cells style ^Cells index ^Cells nodes
+                             ^Cells text ^Blob t ^Cells rows ^I32 el
+                             ^I32 depth]
+  (comment "The block container whose inline content is `el`'s first")
+  (comment "formatted line (2.1.1): `el` when its first in-flow content is")
+  (comment "inline-level, its first in-flow block child's otherwise. -1 for")
+  (comment "none: no content, or a first block that is a flex, grid or table")
+  (comment "box, which has no first formatted line of its own.")
+  (if (> depth 64) (return -1))
+  (let [^:mut ^I32 c (node-at nodes el (nf-first))]
+    (while (>= c 0)
+      (do (let [^I32 kind (node-at nodes c (nf-kind))]
+            (if (== kind (nk-text))
+              (if (== (gn-fl-blank nodes text c) 0)
+                (return el)))
+            (if (== kind (nk-element))
+              (if (== (gn-fln-wrapper nodes text c) 1)
+                (if (< (sv-find style index c (prop-float) 0 1) 0)
+                  (return el))))
+            (if (and (== kind (nk-element)) (== (gn-fln-wrapper nodes text c) 0))
+              (if (== (gn-fln-skip nodes t rows c) 0)
+                (do (if (== (gn-fln-inline t rows c) 1) (return el))
+                    (if (>= (ut-word t rows c (us-display) (kwt-flex-or-grid)) 0) (return -1))
+                    (if (!= (ut-word t rows c (us-display) (kwt-footnote-word)) 2)
+                      (if (== (ut-has-byte t rows c (us-display) 98) 1) (return -1)))
+                    (return (gn-fln-container style index nodes text t rows c (+ depth 1)))))))
+          (set c (node-at nodes c (nf-next)))))
+    (return -1)))
+
+(defn ^I32 gn-fln-wrap [^:mut ^Cells style ^Cells index ^:mut ^Cells nodes
+                        ^:mut ^Cells text ^Cells pfl ^:mut ^Cells pgen ^I32 el
+                        ^I32 box ^I32 tn]
+  (comment "Text node `tn`'s twin: an empty `span` before it with each of")
+  (comment "`el`'s `::first-line` declarations no element between `tn` and")
+  (comment "`box` (the container) declares itself -- a child's own value")
+  (comment "wins over the one it inherits from the pseudo-element. Answers")
+  (comment "1 if it made one.")
+  (let [^I32 up (node-at nodes tn (nf-parent))
+        ^Cells keep (new-cells)
+        ^:mut ^I32 q 0]
+    (while (< q (sv-count pfl))
+      (do (if (== (sv-at pfl q (vf-el)) el)
+            (if (== (gn-fln-allows (sv-at pfl q (vf-prop))) 1)
+              (let [^:mut ^I32 e up ^:mut ^I32 own 0 ^:mut ^I32 steps 0]
+                (while (and (>= e 0) (and (!= e box) (< steps 64)))
+                  (do (if (>= (sv-find style index e (sv-at pfl q (vf-prop)) 0 1) 0)
+                        (set own 1))
+                      (set e (node-at nodes e (nf-parent)))
+                      (set steps (+ steps 1))))
+                (if (== own 0) (cells-push keep q)))))
+          (set q (+ q 1))))
+    (if (== (cells-len keep) 0) (return 0))
+    (let [^I32 name-at (cells-len text)
+          ^I32 w (new-element nodes name-at 4 (tag-span) 0)
+          ^I32 tstart (node-at nodes tn (nf-start))
+          ^I32 empty (new-node nodes (nk-text) tstart 0)
+          ^:mut ^I32 k 0]
+      (cells-push text 115) (cells-push text 112)
+      (cells-push text 97) (cells-push text 110)
+      (cells-push text (gn-wrap-marker (gn-fln-slot)))
+      (insert-before nodes up w tn)
+      (gn-pg-repoint pgen (node-at nodes up (nf-parent)) tn w)
+      (append-child nodes w empty)
+      (while (< k (cells-len keep))
+        (let [^I32 row (cells-at keep k) ^:mut ^I32 f 0]
+          (while (< f (sv-stride))
+            (do (if (== f (vf-el)) (cells-push style w)
+                  (cells-push style (sv-at pfl row f)))
+                (set f (+ f 1))))
+          (set k (+ k 1))))
+      (return 1))))
+
+(defn ^I32 gn-fln-walk [^:mut ^Cells style ^Cells index ^:mut ^Cells nodes
+                        ^:mut ^Cells text ^Blob t ^Cells rows ^Cells pfl
+                        ^:mut ^Cells pgen
+                        ^I32 el ^I32 box ^I32 parent ^I32 depth
+                        ^:mut ^Cells made]
+  (comment "Twin every text node of `parent`'s inline content, in order,")
+  (comment "entering `display: inline` children and passing over atomic")
+  (comment "inlines and out-of-flow boxes, whose contents are on no line of")
+  (comment "this one. Answers 1 at the first in-flow block-level child,")
+  (comment "past which there is no first line.")
+  (if (> depth 64) (return 1))
+  (let [^:mut ^I32 c (node-at nodes parent (nf-first))]
+    (while (>= c 0)
+      (let [^I32 next (node-at nodes c (nf-next))
+            ^I32 kind (node-at nodes c (nf-kind))]
+        (if (== kind (nk-text))
+          (if (> (node-at nodes c (nf-span)) 0)
+            (if (== (gn-fln-wrap style index nodes text pfl pgen el box c) 1)
+              (cells-set made 0 (+ (cells-at made 0) 1)))))
+        (if (== kind (nk-element))
+          (if (== (gn-fln-wrapper nodes text c) 1)
+            (if (< (sv-find style index c (prop-float) 0 1) 0)
+              (if (== (gn-fln-walk style index nodes text t rows pfl pgen el box c (+ depth 1) made) 1)
+                (return 1)))))
+        (if (and (== kind (nk-element)) (== (gn-fln-wrapper nodes text c) 0))
+          (if (== (gn-fln-skip nodes t rows c) 0)
+            (if (== (gn-fln-inline t rows c) 0)
+              (return 1)
+              (if (== (ut-word t rows c (us-display) (kwt-footnote-word)) 3)
+                (if (< (unusual-of text (node-at nodes c (nf-start)) (node-at nodes c (nf-span))) (un-replaced))
+                  (if (== (gn-fln-walk style index nodes text t rows pfl pgen el box c (+ depth 1) made) 1)
+                    (return 1)))))))
+        (set c next)))
+    (return 0)))
+
+(defn ^I32 gn-first-lines [^:mut ^Cells style ^:mut ^Cells index
+                           ^:mut ^Cells nodes ^:mut ^Cells text ^Blob t
+                           ^Cells rows ^Cells pfl ^:mut ^Cells pgen]
+  (comment "Every `::first-line` in the document (see above): a block")
+  (comment "container's (not `display` inline or an atomic inline), as")
+  (comment "`gn-first-letters` asks. Answers how many twins it made.")
+  (if (== (sv-count pfl) 0) (return 0))
+  (let [^I32 count (node-count nodes)
+        ^Cells made (new-cells)
+        ^:mut ^I32 r 0
+        ^:mut ^I32 last -1]
+    (cells-push made 0)
+    (while (< r (sv-count pfl))
+      (do (let [^I32 el (sv-at pfl r (vf-el))]
+            (if (and (!= el last) (and (>= el 0) (< el count)))
+              (do (set last el)
+                  (if (and (== (ut-blank t rows el (us-display)) 0)
+                           (and (!= (ut-word t rows el (us-display) (kwt-footnote-word)) 3)
+                                (< (ut-word t rows el (us-display) (kwt-footnote-atomic)) 0)))
+                    (let [^I32 bw (pg-wrapper pgen el 0)
+                          ^I32 aw (pg-wrapper pgen el 1)
+                          ^:mut ^I32 box (gn-fln-container style index nodes text t rows el 0)
+                          ^:mut ^I32 stop 0]
+                      (comment "AND ITS ::before AND ::after, detached wrappers")
+                      (comment "(D1235) a DOM walk does not reach: an in-line")
+                      (comment "::before opens the first line, an ::after ends it.")
+                      (if (and (>= bw 0) (== (gn-fl-before-in-line style index pgen el) 1))
+                        (do (set box el)
+                            (set stop (gn-fln-walk style index nodes text t rows pfl pgen el box bw 0 made))))
+                      (if (and (>= box 0) (== stop 0))
+                        (set stop (gn-fln-walk style index nodes text t rows pfl pgen el box box 0 made)))
+                      (if (and (== box el) (and (== stop 0) (>= aw 0)))
+                        (if (and (< (sv-find style index aw (prop-float) 0 1) 0)
+                                 (< (sv-find style index aw (prop-position) 0 1) 0))
+                          (gn-fln-walk style index nodes text t rows pfl pgen el box aw 0 made))))))))
+          (set r (+ r 1))))
+    (if (> (cells-at made 0) 0) (sv-index style index))
+    (return (cells-at made 0))))
 
 (defn ^:pub ^I32 gn-generate [^:mut ^Cells style ^:mut ^Cells index
                               ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
@@ -2421,6 +2658,10 @@
       (let [^Cells pfl (new-cells)]
         (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pfl (ps-first-letter))
         (gn-first-letters style index nodes text t rows pfl pgen))
+      (comment "AND EACH ::first-line's twins (P8.9 CD15), around the letters.")
+      (let [^Cells pfn (new-cells)]
+        (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pfn (ps-first-line))
+        (gn-first-lines style index nodes text t rows pfn pgen))
       (if (== any-notes 0)
         (return (cw-el-count cel))))
     (let [^Cells call (new-cells) ^Cells marker (new-cells)]

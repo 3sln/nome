@@ -1039,6 +1039,37 @@ public static class Boxtree {
         }
         return n;
     }
+    internal static int GeneratedSubtrees(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells disp, int first, int n, int depth) {
+        if (depth > 8) {
+            return 0;
+        }
+        int i = first;
+        while (i < (first + n)) {
+            int box = nome.Port.CellsAt(kids, i);
+            int el = BxAt(boxes, box, BfEl());
+            if (el >= 0) {
+                if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
+                    if (Dom.NodeAt(nodes, el, Dom.NfFirst()) >= 0) {
+                        int at = Dom.NodeAt(nodes, el, Dom.NfStart()) + 4;
+                        if (at < nome.Port.CellsLen(text)) {
+                            if ((nome.Port.CellsAt(text, at) <= -1171001) && (nome.Port.CellsAt(text, at) >= -1171064)) {
+                                int f2 = nome.Port.CellsLen(kids);
+                                int head2 = Dom.NodeAt(nodes, el, Dom.NfFirst());
+                                int n2 = ContentRun(boxes, kids, nodes, disp, head2);
+                                if (n2 > 0) {
+                                    BxSet(boxes, box, BfFirst(), f2);
+                                    BxSet(boxes, box, BfCount(), n2);
+                                    GeneratedSubtrees(boxes, kids, nodes, text, disp, f2, n2, depth + 1);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
     internal static int PseudoChild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells pgen, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, int node, int which) {
         // The box one pseudo-element of `node` generates, pushed onto the
         // child list. Answers 1 when there was one.
@@ -1140,6 +1171,7 @@ public static class Boxtree {
             if (n > 0) {
                 BxSet(boxes, b, BfFirst(), first);
                 BxSet(boxes, b, BfCount(), n);
+                GeneratedSubtrees(boxes, kids, nodes, text, disp, first, n, 0);
             }
         }
         return 1;

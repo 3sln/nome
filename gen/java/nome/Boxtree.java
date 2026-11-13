@@ -1039,6 +1039,37 @@ public final class Boxtree {
         }
         return n;
     }
+    public static int generatedSubtrees(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells disp, int first, int n, int depth) {
+        if (depth > 8) {
+            return 0;
+        }
+        int i = first;
+        while (i < (first + n)) {
+            int box = nome.Port.cellsAt(kids, i);
+            int el = bxAt(boxes, box, bfEl());
+            if (el >= 0) {
+                if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                    if (Dom.nodeAt(nodes, el, Dom.nfFirst()) >= 0) {
+                        int at = Dom.nodeAt(nodes, el, Dom.nfStart()) + 4;
+                        if (at < nome.Port.cellsLen(text)) {
+                            if ((nome.Port.cellsAt(text, at) <= -1171001) && (nome.Port.cellsAt(text, at) >= -1171064)) {
+                                int f2 = nome.Port.cellsLen(kids);
+                                int head2 = Dom.nodeAt(nodes, el, Dom.nfFirst());
+                                int n2 = contentRun(boxes, kids, nodes, disp, head2);
+                                if (n2 > 0) {
+                                    bxSet(boxes, box, bfFirst(), f2);
+                                    bxSet(boxes, box, bfCount(), n2);
+                                    generatedSubtrees(boxes, kids, nodes, text, disp, f2, n2, depth + 1);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int pseudoChild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells pgen, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, int node, int which) {
         // The box one pseudo-element of `node` generates, pushed onto the
         // child list. Answers 1 when there was one.
@@ -1140,6 +1171,7 @@ public final class Boxtree {
             if (n > 0) {
                 bxSet(boxes, b, bfFirst(), first);
                 bxSet(boxes, b, bfCount(), n);
+                generatedSubtrees(boxes, kids, nodes, text, disp, first, n, 0);
             }
         }
         return 1;

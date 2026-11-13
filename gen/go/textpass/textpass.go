@@ -473,7 +473,7 @@ func TpLangDflt() int32 {
 	return 1684434036
 }
 
-func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, b int32, el int32, cps *port.Cells, owner *port.Cells) int32 {
+func tpParaTextOf(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, b int32, el int32, raw *port.Cells, rawown *port.Cells, cps *port.Cells, owner *port.Cells) int32 {
 	// Paragraph `b`'s characters and the box each belongs to: gathered
 	// (an EMPTY gather is not skipped, D1019), its white space
 	// collapsed each character by its own inline's `white-space`
@@ -481,8 +481,6 @@ func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	// and `text-transform` applied the same way (D890) -- which may
 	// LENGTHEN the text, so it is written into `cps`/`owner` afresh.
 	// Answers 0 for a paragraph whose lines do not count.
-	var raw *port.Cells = port.NewCells()
-	var rawown *port.Cells = port.NewCells()
 	var modes *port.Cells = port.NewCells()
 	var i int32 = 0
 	var last int32 = -1
@@ -493,7 +491,6 @@ func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	if paragraphMode != 0 {
 		controlled = 1
 	}
-	para.PaGatherInline(boxes, kids, facts, model, nodes, text, b, raw, rawown)
 	for i < port.CellsLen(rawown) {
 		var box int32 = port.CellsAt(rawown, i)
 		if box != last {
@@ -546,6 +543,111 @@ func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	port.CellsDrop(owner, 0)
 	casemap.CmTransform(tts, raw, rawown, cps, owner)
 	return (1 + marked) + (controlled * 4)
+}
+
+func tpFlnMarker() int32 {
+	return -1171010
+}
+
+func tpFlnTwinOf(boxes *port.Cells, nodes *port.Cells, text *port.Cells, box int32) int32 {
+	// The twin's text box for text box `box`, or -1 if it has none.
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	if el < 0 {
+		return -1
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText() {
+		return -1
+	}
+	var ps int32 = dom.NodeAt(nodes, el, dom.NfPrev())
+	if ps < 0 {
+		return -1
+	}
+	if dom.NodeAt(nodes, ps, dom.NfKind()) != dom.NkElement() {
+		return -1
+	}
+	var at int32 = dom.NodeAt(nodes, ps, dom.NfStart()) + 4
+	if at >= port.CellsLen(text) {
+		return -1
+	}
+	if port.CellsAt(text, at) != tpFlnMarker() {
+		return -1
+	}
+	var a int32 = dom.NodeAt(nodes, ps, dom.NfFirst())
+	var k int32 = box - 1
+	if a < 0 {
+		return -1
+	}
+	for k >= 0 {
+		if boxtree.BxAt(boxes, k, boxtree.BfEl()) == a {
+			return k
+		}
+		k -= 1
+	}
+	// A twin in a pseudo-element's content is boxed after it.
+	k = box + 1
+	for k < boxtree.BxCount(boxes) {
+		if boxtree.BxAt(boxes, k, boxtree.BfEl()) == a {
+			return k
+		}
+		k += 1
+	}
+	return -1
+}
+
+func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, b int32, el int32, cps *port.Cells, owner *port.Cells, cut int32) int32 {
+	// Paragraph `b`'s characters and their boxes (`tp-para-text-of`),
+	// with ::first-line's twins spliced at `cut`. Answers
+	// `tp-para-text-of`'s answer, plus 8 when it had twins.
+	var raw *port.Cells = port.NewCells()
+	var rawown *port.Cells = port.NewCells()
+	var twinned *port.Cells = port.NewCells()
+	var any int32 = 0
+	var i int32 = 0
+	var last int32 = -1
+	var twin int32 = -1
+	para.PaGatherInline(boxes, kids, facts, model, nodes, text, b, raw, rawown)
+	for i < port.CellsLen(rawown) {
+		var box int32 = port.CellsAt(rawown, i)
+		if box != last {
+			last = box
+			twin = tpFlnTwinOf(boxes, nodes, text, box)
+		}
+		if twin >= 0 {
+			any = 1
+			port.CellsPush(twinned, twin)
+		} else {
+			port.CellsPush(twinned, box)
+		}
+		i += 1
+	}
+	if any == 0 {
+		return tpParaTextOf(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, raw, rawown, cps, owner)
+	}
+	var rawa *port.Cells = port.NewCells()
+	var k int32 = 0
+	var got int32 = 0
+	for k < port.CellsLen(raw) {
+		port.CellsPush(rawa, port.CellsAt(raw, k))
+		k += 1
+	}
+	got = tpParaTextOf(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, rawa, twinned, cps, owner)
+	if got == 0 {
+		return 0
+	}
+	if cut >= 0 {
+		var bcps *port.Cells = port.NewCells()
+		var bown *port.Cells = port.NewCells()
+		tpParaTextOf(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, raw, rawown, bcps, bown)
+		if port.CellsLen(bcps) == port.CellsLen(cps) {
+			var m int32 = cut
+			for m < port.CellsLen(cps) {
+				port.CellsSet(cps, m, port.CellsAt(bcps, m))
+				port.CellsSet(owner, m, port.CellsAt(bown, m))
+				m += 1
+			}
+		}
+	}
+	return got + 8
 }
 
 func TpBelowRtl() int32 {
@@ -1555,7 +1657,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	return 0
 }
 
-func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells) int32 {
+func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, cut int32, amin int32, amax int32) int32 {
 	// Paragraph `b`: its lines into `lines` and `heights`, its height
 	// into the model where it is `auto`, its baselines, its atomics'
 	// and floats' places, its intrinsic sizes, its glyph runs. Answers
@@ -1607,7 +1709,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if lh <= 0 {
 		return 0
 	}
-	gathered = TpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner)
+	gathered = TpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner, cut)
 	if gathered == 0 {
 		return 0
 	}
@@ -1764,6 +1866,13 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	lines.LnRefine(cps, buf, precision, lx, painted)
 	TpIntrinsicRefined(intr, cps, lx, painted, minlines, maxlines, b)
 	tpSelectIntrinsic(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, owner, el, pface, root, bface, intr, b)
+	// A FIRST LINE'S SECOND BREAKING KEEPS THE FIRST'S INTRINSIC
+	// SIZES (CD15): at its max-content all of it is the first line
+	// and styled, which is how the first breaking measured it.
+	if cut >= 0 {
+		port.CellsSet(intr, (b*intrinsic.InStride())+intrinsic.InMin(), amin)
+		port.CellsSet(intr, (b*intrinsic.InStride())+intrinsic.InMax(), amax)
+	}
 	var count int32 = 0
 	var spots *port.Cells = port.NewCells()
 	var banded int32 = 0
@@ -1823,6 +1932,20 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 					para.PaRetab(cps, buf, out, tabw, half, indent)
 				}
 			}
+		}
+	}
+	// ::first-line (CD15): the first breaking, every twin styled,
+	// says where the first line ends; the paragraph is broken
+	// again with the twins spliced there, and that line ends
+	// there (`ln-fit-cut-x`) where nothing else breaks it.
+	if (gathered & 8) != 0 {
+		if cut < 0 {
+			if count > 1 {
+				return TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, lines.LnLineEnd(out, 0), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMin()), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMax()))
+			}
+		} else if (banded == 0) && (hmode == lines.LnHyManual()) {
+			lines.LnFitCutX(cps, buf, lx, avail, out, 0, lines.LnOwNormal(), indent, cut)
+			count = lines.LnLineCount(out)
 		}
 	}
 	if count <= 0 {
@@ -2523,7 +2646,7 @@ func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, att
 	var a0 int32 = port.CellsLen(atomics)
 	var l0 int32 = port.CellsLen(links)
 	port.CellsDrop(wrote, 0)
-	var got int32 = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects)
+	var got int32 = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1)
 	TcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase)
 	port.CellsSet(tdirty, b, 0)
 	TcTaint(up, tdirty, b)
@@ -2795,7 +2918,7 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 		}
 		if b >= 0 {
 			if keep == -1 {
-				measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects)
+				measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1)
 			} else if para.PaContext(boxes, kids, facts, b) == 1 {
 				if TcAt(tc, b, TcValid()) == 1 {
 					if port.CellsAt(tdirty, b) == 0 {

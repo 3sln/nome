@@ -1123,6 +1123,38 @@ func contentRun(boxes *port.Cells, out *port.Cells, nodes *port.Cells, disp *por
 	return n
 }
 
+func generatedSubtrees(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, disp *port.Cells, first int32, n int32, depth int32) int32 {
+	if depth > 8 {
+		return 0
+	}
+	var i int32 = first
+	for i < (first + n) {
+		var box int32 = port.CellsAt(kids, i)
+		var el int32 = BxAt(boxes, box, BfEl())
+		if el >= 0 {
+			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+				if dom.NodeAt(nodes, el, dom.NfFirst()) >= 0 {
+					var at int32 = dom.NodeAt(nodes, el, dom.NfStart()) + 4
+					if at < port.CellsLen(text) {
+						if (port.CellsAt(text, at) <= -1171001) && (port.CellsAt(text, at) >= -1171064) {
+							var f2 int32 = port.CellsLen(kids)
+							var head2 int32 = dom.NodeAt(nodes, el, dom.NfFirst())
+							var n2 int32 = contentRun(boxes, kids, nodes, disp, head2)
+							if n2 > 0 {
+								bxSet(boxes, box, BfFirst(), f2)
+								bxSet(boxes, box, BfCount(), n2)
+								generatedSubtrees(boxes, kids, nodes, text, disp, f2, n2, depth+1)
+							}
+						}
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
 func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, pgen *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, node int32, which int32) int32 {
 	// The box one pseudo-element of `node` generates, pushed onto the
 	// child list. Answers 1 when there was one.
@@ -1224,6 +1256,7 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 		if n > 0 {
 			bxSet(boxes, b, BfFirst(), first)
 			bxSet(boxes, b, BfCount(), n)
+			generatedSubtrees(boxes, kids, nodes, text, disp, first, n, 0)
 		}
 	}
 	return 1

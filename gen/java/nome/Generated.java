@@ -2543,6 +2543,45 @@ public final class Generated {
         }
         return -1;
     }
+    public static int gnPgRepoint(nome.Port.Cells pgen, int el, int was, int now) {
+        // A node put before a ::before's or ::after's first content node
+        // (`was`) in its wrapper is its new first: the box tree walks the
+        // content from the slot's cell (`pg-text-node`).
+        if (el < 0) {
+            return 0;
+        }
+        int which = Boxtree.pgBefore();
+        int moved = 0;
+        while (which <= Boxtree.pgAfter()) {
+            int at = ((el * Boxtree.pgStride()) + (which * Boxtree.pgSize())) + 2;
+            if (at < nome.Port.cellsLen(pgen)) {
+                if (nome.Port.cellsAt(pgen, at) == (was + 1)) {
+                    nome.Port.cellsSet(pgen, at, now + 1);
+                    moved = 1;
+                }
+            }
+            which += 1;
+        }
+        return moved;
+    }
+    public static int gnFlBeforeInLine(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells pgen, int el) {
+        // AND A FIRST LETTER IN ::before (P8.9 CD15, css-pseudo-4 2.2.2:
+        // the first letter includes generated content): `gn-fl-find` enters
+        // the ::before wrapper first. Not one floated or positioned (its
+        // rows are not computed yet), which is no part of the first line:
+        // the element's own text has the first letter then.
+        int w = Boxtree.pgWrapper(pgen, el, 0);
+        if (w < 0) {
+            return 1;
+        }
+        if (Computed.svFind(style, index, w, Props.propFloat(), 0, 1) >= 0) {
+            return 0;
+        }
+        if (Computed.svFind(style, index, w, Props.propPosition(), 0, 1) >= 0) {
+            return 0;
+        }
+        return 1;
+    }
     public static int gnFirstLetters(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pfl, nome.Port.Cells pgen) {
         // Every `::first-letter` in the document (see above). Answers how
         // many it made.
@@ -2560,56 +2599,65 @@ public final class Generated {
                 // A BLOCK CONTAINER'S, not an inline's: `display`
                 // blank or `inline` or an atomic inline has none.
                 if ((Usedtext.utBlank(t, rows, el, Usedtext.usDisplay()) == 0) && ((Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) != 3) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteAtomic()) < 0))) {
-                    if (Boxtree.pgWrapper(pgen, el, 0) < 0) {
-                        int tn = gnFlFind(nodes, text, t, rows, el, 0);
-                        if (tn >= 0) {
-                            int s = Dom.nodeAt(nodes, tn, Dom.nfStart());
-                            int n = Dom.nodeAt(nodes, tn, Dom.nfSpan());
-                            int up = Dom.nodeAt(nodes, tn, Dom.nfParent());
-                            int lead = 0;
-                            while ((lead < n) && (gnFlSpace(nome.Port.cellsAt(text, s + lead)) == 1)) {
-                                lead += 1;
+                    int bw = Boxtree.pgWrapper(pgen, el, 0);
+                    int tn = -1;
+                    if (bw >= 0) {
+                        if (gnFlBeforeInLine(style, index, pgen, el) == 1) {
+                            tn = gnFlFind(nodes, text, t, rows, bw, 0);
+                        }
+                    }
+                    if (tn == -1) {
+                        tn = gnFlFind(nodes, text, t, rows, el, 0);
+                    }
+                    if (tn >= 0) {
+                        int s = Dom.nodeAt(nodes, tn, Dom.nfStart());
+                        int n = Dom.nodeAt(nodes, tn, Dom.nfSpan());
+                        int up = Dom.nodeAt(nodes, tn, Dom.nfParent());
+                        int lead = 0;
+                        while ((lead < n) && (gnFlSpace(nome.Port.cellsAt(text, s + lead)) == 1)) {
+                            lead += 1;
+                        }
+                        int ext = Firstletter.flExtent(text, s + lead, s + n);
+                        if (ext > 0) {
+                            int nameAt = nome.Port.cellsLen(text);
+                            int w = Dom.newElement(nodes, nameAt, 4, Tags.tagSpan(), 0);
+                            nome.Port.cellsPush(text, 115);
+                            nome.Port.cellsPush(text, 112);
+                            nome.Port.cellsPush(text, 97);
+                            nome.Port.cellsPush(text, 110);
+                            nome.Port.cellsPush(text, gnWrapMarker(8));
+                            if (lead > 0) {
+                                int ws = Dom.newNode(nodes, Dom.nkText(), s, lead);
+                                Dom.insertBefore(nodes, up, ws, tn);
+                                gnPgRepoint(pgen, Dom.nodeAt(nodes, up, Dom.nfParent()), tn, ws);
                             }
-                            int ext = Firstletter.flExtent(text, s + lead, s + n);
-                            if (ext > 0) {
-                                int nameAt = nome.Port.cellsLen(text);
-                                int w = Dom.newElement(nodes, nameAt, 4, Tags.tagSpan(), 0);
-                                nome.Port.cellsPush(text, 115);
-                                nome.Port.cellsPush(text, 112);
-                                nome.Port.cellsPush(text, 97);
-                                nome.Port.cellsPush(text, 110);
-                                nome.Port.cellsPush(text, gnWrapMarker(8));
-                                if (lead > 0) {
-                                    int ws = Dom.newNode(nodes, Dom.nkText(), s, lead);
-                                    Dom.insertBefore(nodes, up, ws, tn);
-                                }
-                                Dom.insertBefore(nodes, up, w, tn);
-                                int letter = Dom.newNode(nodes, Dom.nkText(), s + lead, ext);
-                                Dom.appendChild(nodes, w, letter);
-                                Dom.nodePut(nodes, tn, Dom.nfStart(), (s + lead) + ext);
-                                Dom.nodePut(nodes, tn, Dom.nfSpan(), (n - lead) - ext);
-                                if (Dom.nodeAt(nodes, tn, Dom.nfSpan()) == 0) {
-                                    Dom.detach(nodes, tn);
-                                }
-                                int q = 0;
-                                while (q < Computed.svCount(pfl)) {
-                                    if (Computed.svAt(pfl, q, Computed.vfEl()) == el) {
-                                        if (gnFlAllows(Computed.svAt(pfl, q, Computed.vfProp())) == 1) {
-                                            int f = 0;
-                                            while (f < Computed.svStride()) {
-                                                if (f == Computed.vfEl()) {
-                                                    nome.Port.cellsPush(style, w);
-                                                } else {
-                                                    nome.Port.cellsPush(style, Computed.svAt(pfl, q, f));
-                                                }
-                                                f += 1;
+                            Dom.insertBefore(nodes, up, w, tn);
+                            gnPgRepoint(pgen, Dom.nodeAt(nodes, up, Dom.nfParent()), tn, w);
+                            int letter = Dom.newNode(nodes, Dom.nkText(), s + lead, ext);
+                            Dom.appendChild(nodes, w, letter);
+                            Dom.nodePut(nodes, tn, Dom.nfStart(), (s + lead) + ext);
+                            Dom.nodePut(nodes, tn, Dom.nfSpan(), (n - lead) - ext);
+                            if (Dom.nodeAt(nodes, tn, Dom.nfSpan()) == 0) {
+                                Dom.detach(nodes, tn);
+                            }
+                            int q = 0;
+                            while (q < Computed.svCount(pfl)) {
+                                if (Computed.svAt(pfl, q, Computed.vfEl()) == el) {
+                                    if (gnFlAllows(Computed.svAt(pfl, q, Computed.vfProp())) == 1) {
+                                        int f = 0;
+                                        while (f < Computed.svStride()) {
+                                            if (f == Computed.vfEl()) {
+                                                nome.Port.cellsPush(style, w);
+                                            } else {
+                                                nome.Port.cellsPush(style, Computed.svAt(pfl, q, f));
                                             }
+                                            f += 1;
                                         }
                                     }
-                                    q += 1;
                                 }
-                                made += 1;
+                                q += 1;
                             }
+                            made += 1;
                         }
                     }
                 }
@@ -2620,6 +2668,288 @@ public final class Generated {
             Computed.svIndex(style, index);
         }
         return made;
+    }
+    public static int gnFlnSlot() {
+        return 9;
+    }
+    public static int gnFlnAllows(int prop) {
+        // css-pseudo-4 2.5: the properties that apply to `::first-line`:
+        // the font properties, `color`, `opacity`, the background
+        // properties, the typesetting and inline layout properties that
+        // apply to inline elements (`letter-spacing`, `word-spacing`,
+        // `text-transform`, `text-shadow`, `line-height`) and the text
+        // decoration properties (`text-decoration`, `text-emphasis`,
+        // `text-underline-*`).
+        if (gnNameStarts(prop, 4, 102, 111, 110, 116, 0, 0, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 5, 99, 111, 108, 111, 114, 0, 1) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 111, 112, 97, 99, 105, 116, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 98, 97, 99, 107, 103, 114, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 108, 105, 110, 101, 45, 104, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 116, 101, 120, 116, 45, 100, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 116, 101, 120, 116, 45, 101, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 116, 101, 120, 116, 45, 117, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 116, 101, 120, 116, 45, 116, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 116, 101, 120, 116, 45, 115, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 108, 101, 116, 116, 101, 114, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 119, 111, 114, 100, 45, 115, 0) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int gnFlnWrapper(nome.Port.Cells nodes, nome.Port.Cells text, int c) {
+        // Is element `c` a pseudo-element's wrapper this stage made (a
+        // `::before`/`::after` or `::first-letter` span, D1235, D1260)?
+        // It has no computed rows yet, and it is a `span`.
+        int at = Dom.nodeAt(nodes, c, Dom.nfStart()) + 4;
+        if (at >= nome.Port.cellsLen(text)) {
+            return 0;
+        }
+        int m = nome.Port.cellsAt(text, at);
+        if ((m <= gnWrapMarker(0)) && (m >= gnWrapMarker(63))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int gnFlnInline(byte[] t, nome.Port.Cells rows, int c) {
+        // Is element `c` inline-level: `display: inline` or an atomic inline?
+        if (Usedtext.utWord(t, rows, c, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) == 3) {
+            return 1;
+        }
+        if (Usedtext.utWord(t, rows, c, Usedtext.usDisplay(), Kwtable.kwtFootnoteAtomic()) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int gnFlnSkip(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int c) {
+        // Is element `c` not in the flow at all: `display: none`, floated
+        // or absolutely positioned?
+        if (Usedtext.utWord(t, rows, c, Usedtext.usDisplay(), Kwtable.kwtLayoutWord()) == 2) {
+            return 1;
+        }
+        if (Usedtext.utOutOfFlow(t, rows, nodes, c) == 1) {
+            return 1;
+        }
+        if (Usedtext.utFloats(t, rows, nodes, c) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int gnFlnContainer(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int el, int depth) {
+        // The block container whose inline content is `el`'s first
+        // formatted line (2.1.1): `el` when its first in-flow content is
+        // inline-level, its first in-flow block child's otherwise. -1 for
+        // none: no content, or a first block that is a flex, grid or table
+        // box, which has no first formatted line of its own.
+        if (depth > 64) {
+            return -1;
+        }
+        int c = Dom.nodeAt(nodes, el, Dom.nfFirst());
+        while (c >= 0) {
+            int kind = Dom.nodeAt(nodes, c, Dom.nfKind());
+            if (kind == Dom.nkText()) {
+                if (gnFlBlank(nodes, text, c) == 0) {
+                    return el;
+                }
+            }
+            if (kind == Dom.nkElement()) {
+                if (gnFlnWrapper(nodes, text, c) == 1) {
+                    if (Computed.svFind(style, index, c, Props.propFloat(), 0, 1) < 0) {
+                        return el;
+                    }
+                }
+            }
+            if ((kind == Dom.nkElement()) && (gnFlnWrapper(nodes, text, c) == 0)) {
+                if (gnFlnSkip(nodes, t, rows, c) == 0) {
+                    if (gnFlnInline(t, rows, c) == 1) {
+                        return el;
+                    }
+                    if (Usedtext.utWord(t, rows, c, Usedtext.usDisplay(), Kwtable.kwtFlexOrGrid()) >= 0) {
+                        return -1;
+                    }
+                    if (Usedtext.utWord(t, rows, c, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) != 2) {
+                        if (Usedtext.utHasByte(t, rows, c, Usedtext.usDisplay(), 98) == 1) {
+                            return -1;
+                        }
+                    }
+                    return gnFlnContainer(style, index, nodes, text, t, rows, c, depth + 1);
+                }
+            }
+            c = Dom.nodeAt(nodes, c, Dom.nfNext());
+        }
+        return -1;
+    }
+    public static int gnFlnWrap(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells pfl, nome.Port.Cells pgen, int el, int box, int tn) {
+        // Text node `tn`'s twin: an empty `span` before it with each of
+        // `el`'s `::first-line` declarations no element between `tn` and
+        // `box` (the container) declares itself -- a child's own value
+        // wins over the one it inherits from the pseudo-element. Answers
+        // 1 if it made one.
+        int up = Dom.nodeAt(nodes, tn, Dom.nfParent());
+        nome.Port.Cells keep = nome.Port.newCells();
+        int q = 0;
+        while (q < Computed.svCount(pfl)) {
+            if (Computed.svAt(pfl, q, Computed.vfEl()) == el) {
+                if (gnFlnAllows(Computed.svAt(pfl, q, Computed.vfProp())) == 1) {
+                    int e = up;
+                    int own = 0;
+                    int steps = 0;
+                    while ((e >= 0) && ((e != box) && (steps < 64))) {
+                        if (Computed.svFind(style, index, e, Computed.svAt(pfl, q, Computed.vfProp()), 0, 1) >= 0) {
+                            own = 1;
+                        }
+                        e = Dom.nodeAt(nodes, e, Dom.nfParent());
+                        steps += 1;
+                    }
+                    if (own == 0) {
+                        nome.Port.cellsPush(keep, q);
+                    }
+                }
+            }
+            q += 1;
+        }
+        if (nome.Port.cellsLen(keep) == 0) {
+            return 0;
+        }
+        int nameAt = nome.Port.cellsLen(text);
+        int w = Dom.newElement(nodes, nameAt, 4, Tags.tagSpan(), 0);
+        int tstart = Dom.nodeAt(nodes, tn, Dom.nfStart());
+        int empty = Dom.newNode(nodes, Dom.nkText(), tstart, 0);
+        int k = 0;
+        nome.Port.cellsPush(text, 115);
+        nome.Port.cellsPush(text, 112);
+        nome.Port.cellsPush(text, 97);
+        nome.Port.cellsPush(text, 110);
+        nome.Port.cellsPush(text, gnWrapMarker(gnFlnSlot()));
+        Dom.insertBefore(nodes, up, w, tn);
+        gnPgRepoint(pgen, Dom.nodeAt(nodes, up, Dom.nfParent()), tn, w);
+        Dom.appendChild(nodes, w, empty);
+        while (k < nome.Port.cellsLen(keep)) {
+            int row = nome.Port.cellsAt(keep, k);
+            int f = 0;
+            while (f < Computed.svStride()) {
+                if (f == Computed.vfEl()) {
+                    nome.Port.cellsPush(style, w);
+                } else {
+                    nome.Port.cellsPush(style, Computed.svAt(pfl, row, f));
+                }
+                f += 1;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int gnFlnWalk(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pfl, nome.Port.Cells pgen, int el, int box, int parent, int depth, nome.Port.Cells made) {
+        // Twin every text node of `parent`'s inline content, in order,
+        // entering `display: inline` children and passing over atomic
+        // inlines and out-of-flow boxes, whose contents are on no line of
+        // this one. Answers 1 at the first in-flow block-level child,
+        // past which there is no first line.
+        if (depth > 64) {
+            return 1;
+        }
+        int c = Dom.nodeAt(nodes, parent, Dom.nfFirst());
+        while (c >= 0) {
+            int next = Dom.nodeAt(nodes, c, Dom.nfNext());
+            int kind = Dom.nodeAt(nodes, c, Dom.nfKind());
+            if (kind == Dom.nkText()) {
+                if (Dom.nodeAt(nodes, c, Dom.nfSpan()) > 0) {
+                    if (gnFlnWrap(style, index, nodes, text, pfl, pgen, el, box, c) == 1) {
+                        nome.Port.cellsSet(made, 0, nome.Port.cellsAt(made, 0) + 1);
+                    }
+                }
+            }
+            if (kind == Dom.nkElement()) {
+                if (gnFlnWrapper(nodes, text, c) == 1) {
+                    if (Computed.svFind(style, index, c, Props.propFloat(), 0, 1) < 0) {
+                        if (gnFlnWalk(style, index, nodes, text, t, rows, pfl, pgen, el, box, c, depth + 1, made) == 1) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            if ((kind == Dom.nkElement()) && (gnFlnWrapper(nodes, text, c) == 0)) {
+                if (gnFlnSkip(nodes, t, rows, c) == 0) {
+                    if (gnFlnInline(t, rows, c) == 0) {
+                        return 1;
+                    } else if (Usedtext.utWord(t, rows, c, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) == 3) {
+                        if (Tags.unusualOf(text, Dom.nodeAt(nodes, c, Dom.nfStart()), Dom.nodeAt(nodes, c, Dom.nfSpan())) < Tags.unReplaced()) {
+                            if (gnFlnWalk(style, index, nodes, text, t, rows, pfl, pgen, el, box, c, depth + 1, made) == 1) {
+                                return 1;
+                            }
+                        }
+                    }
+                }
+            }
+            c = next;
+        }
+        return 0;
+    }
+    public static int gnFirstLines(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pfl, nome.Port.Cells pgen) {
+        // Every `::first-line` in the document (see above): a block
+        // container's (not `display` inline or an atomic inline), as
+        // `gn-first-letters` asks. Answers how many twins it made.
+        if (Computed.svCount(pfl) == 0) {
+            return 0;
+        }
+        int count = Dom.nodeCount(nodes);
+        nome.Port.Cells made = nome.Port.newCells();
+        int r = 0;
+        int last = -1;
+        nome.Port.cellsPush(made, 0);
+        while (r < Computed.svCount(pfl)) {
+            int el = Computed.svAt(pfl, r, Computed.vfEl());
+            if ((el != last) && ((el >= 0) && (el < count))) {
+                last = el;
+                if ((Usedtext.utBlank(t, rows, el, Usedtext.usDisplay()) == 0) && ((Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) != 3) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteAtomic()) < 0))) {
+                    int bw = Boxtree.pgWrapper(pgen, el, 0);
+                    int aw = Boxtree.pgWrapper(pgen, el, 1);
+                    int box = gnFlnContainer(style, index, nodes, text, t, rows, el, 0);
+                    int stop = 0;
+                    // AND ITS ::before AND ::after, detached wrappers
+                    // (D1235) a DOM walk does not reach: an in-line
+                    // ::before opens the first line, an ::after ends it.
+                    if ((bw >= 0) && (gnFlBeforeInLine(style, index, pgen, el) == 1)) {
+                        box = el;
+                        stop = gnFlnWalk(style, index, nodes, text, t, rows, pfl, pgen, el, box, bw, 0, made);
+                    }
+                    if ((box >= 0) && (stop == 0)) {
+                        stop = gnFlnWalk(style, index, nodes, text, t, rows, pfl, pgen, el, box, box, 0, made);
+                    }
+                    if ((box == el) && ((stop == 0) && (aw >= 0))) {
+                        if ((Computed.svFind(style, index, aw, Props.propFloat(), 0, 1) < 0) && (Computed.svFind(style, index, aw, Props.propPosition(), 0, 1) < 0)) {
+                            gnFlnWalk(style, index, nodes, text, t, rows, pfl, pgen, el, box, aw, 0, made);
+                        }
+                    }
+                }
+            }
+            r += 1;
+        }
+        if (nome.Port.cellsAt(made, 0) > 0) {
+            Computed.svIndex(style, index);
+        }
+        return nome.Port.cellsAt(made, 0);
     }
     public static int gnGenerate(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cpp, nome.Port.Cells cor, nome.Port.Cells cwm, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx) {
         nome.Port.Cells pb = nome.Port.newCells();
@@ -2637,6 +2967,10 @@ public final class Generated {
         nome.Port.Cells pfl = nome.Port.newCells();
         Cascadeloop.cwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pfl, Selectors.psFirstLetter());
         gnFirstLetters(style, index, nodes, text, t, rows, pfl, pgen);
+        // AND EACH ::first-line's twins (P8.9 CD15), around the letters.
+        nome.Port.Cells pfn = nome.Port.newCells();
+        Cascadeloop.cwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pfn, Selectors.psFirstLine());
+        gnFirstLines(style, index, nodes, text, t, rows, pfn, pgen);
         if (anyNotes == 0) {
             return Cascadeloop.cwElCount(cel);
         }

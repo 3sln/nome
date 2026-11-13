@@ -2573,7 +2573,46 @@ pub(crate) fn gn_fl_find(nodes: &mut crate::port::Cells, text: &mut crate::port:
     }
     return -1;
 }
-pub(crate) fn gn_first_letters(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, pfl: &mut crate::port::Cells, pgen: &mut crate::port::Cells) -> i32 {
+pub(crate) fn gn_pg_repoint(mut pgen: &mut crate::port::Cells, el: i32, was: i32, now: i32) -> i32 {
+    // A node put before a ::before's or ::after's first content node
+    // (`was`) in its wrapper is its new first: the box tree walks the
+    // content from the slot's cell (`pg-text-node`).
+    if el < 0 {
+        return 0;
+    }
+    let mut which: i32 = pg_before();
+    let mut moved: i32 = 0;
+    while which <= pg_after() {
+        let at: i32 = ((el * pg_stride()) + (which * pg_size())) + 2;
+        if at < crate::port::cells_len(pgen) {
+            if crate::port::cells_at(pgen, at) == (was + 1) {
+                crate::port::cells_set(pgen, at, now + 1);
+                moved = 1;
+            }
+        }
+        which += 1;
+    }
+    return moved;
+}
+pub(crate) fn gn_fl_before_in_line(style: &mut crate::port::Cells, index: &mut crate::port::Cells, pgen: &mut crate::port::Cells, el: i32) -> i32 {
+    // AND A FIRST LETTER IN ::before (P8.9 CD15, css-pseudo-4 2.2.2:
+    // the first letter includes generated content): `gn-fl-find` enters
+    // the ::before wrapper first. Not one floated or positioned (its
+    // rows are not computed yet), which is no part of the first line:
+    // the element's own text has the first letter then.
+    let w: i32 = pg_wrapper(pgen, el, 0);
+    if w < 0 {
+        return 1;
+    }
+    if sv_find(style, index, w, prop_float(), 0, 1) >= 0 {
+        return 0;
+    }
+    if sv_find(style, index, w, prop_position(), 0, 1) >= 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn gn_first_letters(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, pfl: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells) -> i32 {
     // Every `::first-letter` in the document (see above). Answers how
     // many it made.
     if sv_count(pfl) == 0 {
@@ -2590,56 +2629,65 @@ pub(crate) fn gn_first_letters(mut style: &mut crate::port::Cells, mut index: &m
             // A BLOCK CONTAINER'S, not an inline's: `display`
             // blank or `inline` or an atomic inline has none.
             if (ut_blank(t, rows, el, us_display()) == 0) && ((ut_word(t, rows, el, us_display(), kwt_footnote_word()) != 3) && (ut_word(t, rows, el, us_display(), kwt_footnote_atomic()) < 0)) {
-                if pg_wrapper(pgen, el, 0) < 0 {
-                    let tn: i32 = gn_fl_find(nodes, text, t, rows, el, 0);
-                    if tn >= 0 {
-                        let s: i32 = node_at(nodes, tn, nf_start());
-                        let n: i32 = node_at(nodes, tn, nf_span());
-                        let up: i32 = node_at(nodes, tn, nf_parent());
-                        let mut lead: i32 = 0;
-                        while (lead < n) && (gn_fl_space(crate::port::cells_at(text, s + lead)) == 1) {
-                            lead += 1;
+                let bw: i32 = pg_wrapper(pgen, el, 0);
+                let mut tn: i32 = -1;
+                if bw >= 0 {
+                    if gn_fl_before_in_line(style, index, pgen, el) == 1 {
+                        tn = gn_fl_find(nodes, text, t, rows, bw, 0);
+                    }
+                }
+                if tn == -1 {
+                    tn = gn_fl_find(nodes, text, t, rows, el, 0);
+                }
+                if tn >= 0 {
+                    let s: i32 = node_at(nodes, tn, nf_start());
+                    let n: i32 = node_at(nodes, tn, nf_span());
+                    let up: i32 = node_at(nodes, tn, nf_parent());
+                    let mut lead: i32 = 0;
+                    while (lead < n) && (gn_fl_space(crate::port::cells_at(text, s + lead)) == 1) {
+                        lead += 1;
+                    }
+                    let ext: i32 = fl_extent(text, s + lead, s + n);
+                    if ext > 0 {
+                        let name_at: i32 = crate::port::cells_len(text);
+                        let w: i32 = new_element(nodes, name_at, 4, tag_span(), 0);
+                        crate::port::cells_push(text, 115);
+                        crate::port::cells_push(text, 112);
+                        crate::port::cells_push(text, 97);
+                        crate::port::cells_push(text, 110);
+                        crate::port::cells_push(text, gn_wrap_marker(8));
+                        if lead > 0 {
+                            let ws: i32 = new_node(nodes, nk_text(), s, lead);
+                            insert_before(nodes, up, ws, tn);
+                            gn_pg_repoint(pgen, node_at(nodes, up, nf_parent()), tn, ws);
                         }
-                        let ext: i32 = fl_extent(text, s + lead, s + n);
-                        if ext > 0 {
-                            let name_at: i32 = crate::port::cells_len(text);
-                            let w: i32 = new_element(nodes, name_at, 4, tag_span(), 0);
-                            crate::port::cells_push(text, 115);
-                            crate::port::cells_push(text, 112);
-                            crate::port::cells_push(text, 97);
-                            crate::port::cells_push(text, 110);
-                            crate::port::cells_push(text, gn_wrap_marker(8));
-                            if lead > 0 {
-                                let ws: i32 = new_node(nodes, nk_text(), s, lead);
-                                insert_before(nodes, up, ws, tn);
-                            }
-                            insert_before(nodes, up, w, tn);
-                            let letter: i32 = new_node(nodes, nk_text(), s + lead, ext);
-                            append_child(nodes, w, letter);
-                            node_put(nodes, tn, nf_start(), (s + lead) + ext);
-                            node_put(nodes, tn, nf_span(), (n - lead) - ext);
-                            if node_at(nodes, tn, nf_span()) == 0 {
-                                detach(nodes, tn);
-                            }
-                            let mut q: i32 = 0;
-                            while q < sv_count(pfl) {
-                                if sv_at(pfl, q, vf_el()) == el {
-                                    if gn_fl_allows(sv_at(pfl, q, vf_prop())) == 1 {
-                                        let mut f: i32 = 0;
-                                        while f < sv_stride() {
-                                            if f == vf_el() {
-                                                crate::port::cells_push(style, w);
-                                            } else {
-                                                crate::port::cells_push(style, sv_at(pfl, q, f));
-                                            }
-                                            f += 1;
+                        insert_before(nodes, up, w, tn);
+                        gn_pg_repoint(pgen, node_at(nodes, up, nf_parent()), tn, w);
+                        let letter: i32 = new_node(nodes, nk_text(), s + lead, ext);
+                        append_child(nodes, w, letter);
+                        node_put(nodes, tn, nf_start(), (s + lead) + ext);
+                        node_put(nodes, tn, nf_span(), (n - lead) - ext);
+                        if node_at(nodes, tn, nf_span()) == 0 {
+                            detach(nodes, tn);
+                        }
+                        let mut q: i32 = 0;
+                        while q < sv_count(pfl) {
+                            if sv_at(pfl, q, vf_el()) == el {
+                                if gn_fl_allows(sv_at(pfl, q, vf_prop())) == 1 {
+                                    let mut f: i32 = 0;
+                                    while f < sv_stride() {
+                                        if f == vf_el() {
+                                            crate::port::cells_push(style, w);
+                                        } else {
+                                            crate::port::cells_push(style, sv_at(pfl, q, f));
                                         }
+                                        f += 1;
                                     }
                                 }
-                                q += 1;
                             }
-                            made += 1;
+                            q += 1;
                         }
+                        made += 1;
                     }
                 }
             }
@@ -2650,6 +2698,288 @@ pub(crate) fn gn_first_letters(mut style: &mut crate::port::Cells, mut index: &m
         sv_index(style, index);
     }
     return made;
+}
+pub fn gn_fln_slot() -> i32 {
+    return 9;
+}
+pub fn gn_fln_allows(prop: i32) -> i32 {
+    // css-pseudo-4 2.5: the properties that apply to `::first-line`:
+    // the font properties, `color`, `opacity`, the background
+    // properties, the typesetting and inline layout properties that
+    // apply to inline elements (`letter-spacing`, `word-spacing`,
+    // `text-transform`, `text-shadow`, `line-height`) and the text
+    // decoration properties (`text-decoration`, `text-emphasis`,
+    // `text-underline-*`).
+    if gn_name_starts(prop, 4, 102, 111, 110, 116, 0, 0, 0) == 1 {
+        return 1;
+    }
+    if gn_name_starts(prop, 5, 99, 111, 108, 111, 114, 0, 1) == 1 {
+        return 1;
+    }
+    if gn_name_starts(prop, 6, 111, 112, 97, 99, 105, 116, 0) == 1 {
+        return 1;
+    }
+    if gn_name_starts(prop, 6, 98, 97, 99, 107, 103, 114, 0) == 1 {
+        return 1;
+    }
+    if gn_name_starts(prop, 6, 108, 105, 110, 101, 45, 104, 0) == 1 {
+        return 1;
+    }
+    if gn_name_starts(prop, 6, 116, 101, 120, 116, 45, 100, 0) == 1 {
+        return 1;
+    }
+    if gn_name_starts(prop, 6, 116, 101, 120, 116, 45, 101, 0) == 1 {
+        return 1;
+    }
+    if gn_name_starts(prop, 6, 116, 101, 120, 116, 45, 117, 0) == 1 {
+        return 1;
+    }
+    if gn_name_starts(prop, 6, 116, 101, 120, 116, 45, 116, 0) == 1 {
+        return 1;
+    }
+    if gn_name_starts(prop, 6, 116, 101, 120, 116, 45, 115, 0) == 1 {
+        return 1;
+    }
+    if gn_name_starts(prop, 6, 108, 101, 116, 116, 101, 114, 0) == 1 {
+        return 1;
+    }
+    if gn_name_starts(prop, 6, 119, 111, 114, 100, 45, 115, 0) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn gn_fln_wrapper(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, c: i32) -> i32 {
+    // Is element `c` a pseudo-element's wrapper this stage made (a
+    // `::before`/`::after` or `::first-letter` span, D1235, D1260)?
+    // It has no computed rows yet, and it is a `span`.
+    let at: i32 = node_at(nodes, c, nf_start()) + 4;
+    if at >= crate::port::cells_len(text) {
+        return 0;
+    }
+    let m: i32 = crate::port::cells_at(text, at);
+    if (m <= gn_wrap_marker(0)) && (m >= gn_wrap_marker(63)) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn gn_fln_inline(t: &[u8], rows: &mut crate::port::Cells, c: i32) -> i32 {
+    // Is element `c` inline-level: `display: inline` or an atomic inline?
+    if ut_word(t, rows, c, us_display(), kwt_footnote_word()) == 3 {
+        return 1;
+    }
+    if ut_word(t, rows, c, us_display(), kwt_footnote_atomic()) >= 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn gn_fln_skip(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, c: i32) -> i32 {
+    // Is element `c` not in the flow at all: `display: none`, floated
+    // or absolutely positioned?
+    if ut_word(t, rows, c, us_display(), kwt_layout_word()) == 2 {
+        return 1;
+    }
+    if ut_out_of_flow(t, rows, nodes, c) == 1 {
+        return 1;
+    }
+    if ut_floats(t, rows, nodes, c) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn gn_fln_container(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32, depth: i32) -> i32 {
+    // The block container whose inline content is `el`'s first
+    // formatted line (2.1.1): `el` when its first in-flow content is
+    // inline-level, its first in-flow block child's otherwise. -1 for
+    // none: no content, or a first block that is a flex, grid or table
+    // box, which has no first formatted line of its own.
+    if depth > 64 {
+        return -1;
+    }
+    let mut c: i32 = node_at(nodes, el, nf_first());
+    while c >= 0 {
+        let kind: i32 = node_at(nodes, c, nf_kind());
+        if kind == nk_text() {
+            if gn_fl_blank(nodes, text, c) == 0 {
+                return el;
+            }
+        }
+        if kind == nk_element() {
+            if gn_fln_wrapper(nodes, text, c) == 1 {
+                if sv_find(style, index, c, prop_float(), 0, 1) < 0 {
+                    return el;
+                }
+            }
+        }
+        if (kind == nk_element()) && (gn_fln_wrapper(nodes, text, c) == 0) {
+            if gn_fln_skip(nodes, t, rows, c) == 0 {
+                if gn_fln_inline(t, rows, c) == 1 {
+                    return el;
+                }
+                if ut_word(t, rows, c, us_display(), kwt_flex_or_grid()) >= 0 {
+                    return -1;
+                }
+                if ut_word(t, rows, c, us_display(), kwt_footnote_word()) != 2 {
+                    if ut_has_byte(t, rows, c, us_display(), 98) == 1 {
+                        return -1;
+                    }
+                }
+                return gn_fln_container(style, index, nodes, text, t, rows, c, depth + 1);
+            }
+        }
+        c = node_at(nodes, c, nf_next());
+    }
+    return -1;
+}
+pub(crate) fn gn_fln_wrap(mut style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, pfl: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, el: i32, r#box: i32, tn: i32) -> i32 {
+    // Text node `tn`'s twin: an empty `span` before it with each of
+    // `el`'s `::first-line` declarations no element between `tn` and
+    // `box` (the container) declares itself -- a child's own value
+    // wins over the one it inherits from the pseudo-element. Answers
+    // 1 if it made one.
+    let up: i32 = node_at(nodes, tn, nf_parent());
+    let keep: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut q: i32 = 0;
+    while q < sv_count(pfl) {
+        if sv_at(pfl, q, vf_el()) == el {
+            if gn_fln_allows(sv_at(pfl, q, vf_prop())) == 1 {
+                let mut e: i32 = up;
+                let mut own: i32 = 0;
+                let mut steps: i32 = 0;
+                while (e >= 0) && ((e != r#box) && (steps < 64)) {
+                    if sv_find(style, index, e, sv_at(pfl, q, vf_prop()), 0, 1) >= 0 {
+                        own = 1;
+                    }
+                    e = node_at(nodes, e, nf_parent());
+                    steps += 1;
+                }
+                if own == 0 {
+                    crate::port::cells_push(keep, q);
+                }
+            }
+        }
+        q += 1;
+    }
+    if crate::port::cells_len(keep) == 0 {
+        return 0;
+    }
+    let name_at: i32 = crate::port::cells_len(text);
+    let w: i32 = new_element(nodes, name_at, 4, tag_span(), 0);
+    let tstart: i32 = node_at(nodes, tn, nf_start());
+    let empty: i32 = new_node(nodes, nk_text(), tstart, 0);
+    let mut k: i32 = 0;
+    crate::port::cells_push(text, 115);
+    crate::port::cells_push(text, 112);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 110);
+    crate::port::cells_push(text, gn_wrap_marker(gn_fln_slot()));
+    insert_before(nodes, up, w, tn);
+    gn_pg_repoint(pgen, node_at(nodes, up, nf_parent()), tn, w);
+    append_child(nodes, w, empty);
+    while k < crate::port::cells_len(keep) {
+        let row: i32 = crate::port::cells_at(keep, k);
+        let mut f: i32 = 0;
+        while f < sv_stride() {
+            if f == vf_el() {
+                crate::port::cells_push(style, w);
+            } else {
+                crate::port::cells_push(style, sv_at(pfl, row, f));
+            }
+            f += 1;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn gn_fln_walk(mut style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, pfl: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, el: i32, r#box: i32, parent: i32, depth: i32, mut made: &mut crate::port::Cells) -> i32 {
+    // Twin every text node of `parent`'s inline content, in order,
+    // entering `display: inline` children and passing over atomic
+    // inlines and out-of-flow boxes, whose contents are on no line of
+    // this one. Answers 1 at the first in-flow block-level child,
+    // past which there is no first line.
+    if depth > 64 {
+        return 1;
+    }
+    let mut c: i32 = node_at(nodes, parent, nf_first());
+    while c >= 0 {
+        let next: i32 = node_at(nodes, c, nf_next());
+        let kind: i32 = node_at(nodes, c, nf_kind());
+        if kind == nk_text() {
+            if node_at(nodes, c, nf_span()) > 0 {
+                if gn_fln_wrap(style, index, nodes, text, pfl, pgen, el, r#box, c) == 1 {
+                    crate::port::cells_set(made, 0, crate::port::cells_at(made, 0) + 1);
+                }
+            }
+        }
+        if kind == nk_element() {
+            if gn_fln_wrapper(nodes, text, c) == 1 {
+                if sv_find(style, index, c, prop_float(), 0, 1) < 0 {
+                    if gn_fln_walk(style, index, nodes, text, t, rows, pfl, pgen, el, r#box, c, depth + 1, made) == 1 {
+                        return 1;
+                    }
+                }
+            }
+        }
+        if (kind == nk_element()) && (gn_fln_wrapper(nodes, text, c) == 0) {
+            if gn_fln_skip(nodes, t, rows, c) == 0 {
+                if gn_fln_inline(t, rows, c) == 0 {
+                    return 1;
+                } else if ut_word(t, rows, c, us_display(), kwt_footnote_word()) == 3 {
+                    if unusual_of(text, node_at(nodes, c, nf_start()), node_at(nodes, c, nf_span())) < un_replaced() {
+                        if gn_fln_walk(style, index, nodes, text, t, rows, pfl, pgen, el, r#box, c, depth + 1, made) == 1 {
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+        c = next;
+    }
+    return 0;
+}
+pub(crate) fn gn_first_lines(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, pfl: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells) -> i32 {
+    // Every `::first-line` in the document (see above): a block
+    // container's (not `display` inline or an atomic inline), as
+    // `gn-first-letters` asks. Answers how many twins it made.
+    if sv_count(pfl) == 0 {
+        return 0;
+    }
+    let count: i32 = node_count(nodes);
+    let made: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = 0;
+    let mut last: i32 = -1;
+    crate::port::cells_push(made, 0);
+    while r < sv_count(pfl) {
+        let el: i32 = sv_at(pfl, r, vf_el());
+        if (el != last) && ((el >= 0) && (el < count)) {
+            last = el;
+            if (ut_blank(t, rows, el, us_display()) == 0) && ((ut_word(t, rows, el, us_display(), kwt_footnote_word()) != 3) && (ut_word(t, rows, el, us_display(), kwt_footnote_atomic()) < 0)) {
+                let bw: i32 = pg_wrapper(pgen, el, 0);
+                let aw: i32 = pg_wrapper(pgen, el, 1);
+                let mut r#box: i32 = gn_fln_container(style, index, nodes, text, t, rows, el, 0);
+                let mut stop: i32 = 0;
+                // AND ITS ::before AND ::after, detached wrappers
+                // (D1235) a DOM walk does not reach: an in-line
+                // ::before opens the first line, an ::after ends it.
+                if (bw >= 0) && (gn_fl_before_in_line(style, index, pgen, el) == 1) {
+                    r#box = el;
+                    stop = gn_fln_walk(style, index, nodes, text, t, rows, pfl, pgen, el, r#box, bw, 0, made);
+                }
+                if (r#box >= 0) && (stop == 0) {
+                    stop = gn_fln_walk(style, index, nodes, text, t, rows, pfl, pgen, el, r#box, r#box, 0, made);
+                }
+                if (r#box == el) && ((stop == 0) && (aw >= 0)) {
+                    if (sv_find(style, index, aw, prop_float(), 0, 1) < 0) && (sv_find(style, index, aw, prop_position(), 0, 1) < 0) {
+                        gn_fln_walk(style, index, nodes, text, t, rows, pfl, pgen, el, r#box, aw, 0, made);
+                    }
+                }
+            }
+        }
+        r += 1;
+    }
+    if crate::port::cells_at(made, 0) > 0 {
+        sv_index(style, index);
+    }
+    return crate::port::cells_at(made, 0);
 }
 pub fn gn_generate(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cpp: &mut crate::port::Cells, cor: &mut crate::port::Cells, cwm: &mut crate::port::Cells, t: &[u8], mut rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells) -> i32 {
     let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2667,6 +2997,10 @@ pub fn gn_generate(mut style: &mut crate::port::Cells, mut index: &mut crate::po
     let pfl: &mut crate::port::Cells = &mut crate::port::Cells::new();
     cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pfl, ps_first_letter());
     gn_first_letters(style, index, nodes, text, t, rows, pfl, pgen);
+    // AND EACH ::first-line's twins (P8.9 CD15), around the letters.
+    let pfn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pfn, ps_first_line());
+    gn_first_lines(style, index, nodes, text, t, rows, pfn, pgen);
     if any_notes == 0 {
         return cw_el_count(cel);
     }

@@ -498,6 +498,35 @@
               (set start best))))))
   (return 0))
 
+;; THE FIRST LINE ENDS WHERE IT WAS DECIDED (P8.9 CD15): `::first-line`
+;; styles the characters on the first line, and the first line was broken
+;; with all of them styled. Broken again with only those styled, the next,
+;; unstyled, word could fit where its styled self did not; css-pseudo-4 2.1
+;; puts on the first line what fits when it is styled, so the line ends at
+;; `cut` and the rest are fitted from there as `ln-fit-ti-x` fits them.
+(defn ^:pub ^I32 ln-fit-cut-x [^Cells text ^Cells buf ^Cells lx ^I32 avail
+                               ^:mut ^Cells out ^I32 tailor ^I32 overflow
+                               ^I32 indent ^I32 cut]
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 start 0]
+    (cells-drop out 0)
+    (if (== n 0)
+      (return 0))
+    (while (< start n)
+      (do (let [^:mut ^I32 room avail]
+            (if (== start 0)
+              (set room (- avail indent)))
+            (let [^:mut ^I32 best (ln-line-break-at-x text buf lx room start
+                                                      tailor overflow)]
+              (if (== start 0)
+                (if (and (> cut 0) (< cut n))
+                  (set best cut)))
+              (cells-push out start)
+              (cells-push out best)
+              (cells-push out (ln-width-x text buf lx start best))
+              (set start best))))))
+  (return 0))
+
 (defn ^:pub ^I32 ln-fit-ti [^Cells text ^Cells buf ^I32 avail
                             ^:mut ^Cells out ^I32 tailor ^I32 overflow
                             ^I32 indent]

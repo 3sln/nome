@@ -6266,6 +6266,26 @@ func main() {
 		check("CD15: a property it may not have is ignored",fmt.Sprint(fl1(`<style>p::first-letter{float:left;width:100px}</style>`+item("","ab"))),fmt.Sprint(cd15a))
 		check("CD15: a div's first letter is its first paragraph's",fmt.Sprint(fl1(`<style>div::first-letter{font-size:32px}</style><div>`+item("","ab")+`</div>`)),fmt.Sprint(cd15big))
 		check("CD15: an inline element has none",fmt.Sprint(fl1(`<style>span::first-letter{font-size:32px}</style><p style="width:auto"><span>ab</span></p>`)),fmt.Sprint(cd15a))
+		// CD15, css-pseudo-4 2.1 and 2.5: ::first-line styles the inline
+		// content of a block container's first formatted line and nothing
+		// after it -- in a 30px paragraph "ab cd" is two lines, the first at
+		// 32px as a 32px span puts it and the second at 16px; the line is
+		// broken with its text styled, so at 70px, where an unstyled "cd"
+		// would still fit beside the 32px "ab ", it starts the second line
+		// (the reference breaks with a <br>); a child's own colour wins over
+		// the one it would inherit from the line; a div's first line is its
+		// first paragraph's. A first letter in ::before content is the
+		// ::before's (2.2.2). An inline element has no first line (the
+		// control).
+		tmAll:=func(body string) string { return fmt.Sprint(tm(body)) }
+		ends:=func(body string) string { g:=tm(body); if len(g)<4 { return fmt.Sprint(g) }; return fmt.Sprint(g[0],g[1],g[len(g)-2],g[len(g)-1]) }
+		check("CD15: ::first-line styles the first line and only it",tmAll(`<style>p::first-line{font-size:32px}</style><p style="width:30px">ab cd</p>`),tmAll(`<p style="width:30px"><span style="font-size:32px">ab </span>cd</p>`))
+		check("CD15: the first line ends where its styled text breaks",ends(`<style>p::first-line{font-size:32px}</style><p style="width:70px">ab cd</p>`),ends(`<p style="width:70px"><span style="font-size:32px">ab </span><br>cd</p>`))
+		check("CD15: a child's own colour wins on the first line",fmt.Sprint(strings.Contains(string(dtDoc(`<style>p::first-line{color:#ff0000}</style>`+item("","ab<span style=\"color:#00ff00\">cd</span>"))),"0.99609375 0 0 rg"),strings.Contains(string(dtDoc(`<style>p::first-line{color:#ff0000}</style>`+item("","ab<span style=\"color:#00ff00\">cd</span>"))),"0 0.99609375 0 rg")),"true true")
+		check("CD15: a div's first line is its first paragraph's",tmAll(`<style>div::first-line{font-size:32px}</style><div>`+item("","ab")+`</div>`),tmAll(`<p style="width:auto"><span style="font-size:32px">ab</span></p>`))
+		tmSorted:=func(body string) string { g:=tm(body); sort.Slice(g,func(i,j int) bool { if g[i][1]!=g[j][1] { return g[i][1]>g[j][1] }; return g[i][0]<g[j][0] }); return fmt.Sprint(g) }
+		check("CD15: a first letter in ::before content is the ::before's",tmSorted(`<style>p::before{content:"ab"}p::first-letter{font-size:32px}</style>`+item("","cd")),tmSorted(`<p style="width:auto"><span style="font-size:32px">a</span>bcd</p>`))
+		check("CD15: an inline element has no first line",tmAll(`<style>span::first-line{font-size:32px}</style><p style="width:auto"><span>ab</span></p>`),tmAll(item("","ab")))
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the

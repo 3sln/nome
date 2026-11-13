@@ -2543,6 +2543,45 @@ public static class Generated {
         }
         return -1;
     }
+    internal static int GnPgRepoint(nome.Port.Cells pgen, int el, int was, int now) {
+        // A node put before a ::before's or ::after's first content node
+        // (`was`) in its wrapper is its new first: the box tree walks the
+        // content from the slot's cell (`pg-text-node`).
+        if (el < 0) {
+            return 0;
+        }
+        int which = Boxtree.PgBefore();
+        int moved = 0;
+        while (which <= Boxtree.PgAfter()) {
+            int at = ((el * Boxtree.PgStride()) + (which * Boxtree.PgSize())) + 2;
+            if (at < nome.Port.CellsLen(pgen)) {
+                if (nome.Port.CellsAt(pgen, at) == (was + 1)) {
+                    nome.Port.CellsSet(pgen, at, now + 1);
+                    moved = 1;
+                }
+            }
+            which += 1;
+        }
+        return moved;
+    }
+    internal static int GnFlBeforeInLine(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells pgen, int el) {
+        // AND A FIRST LETTER IN ::before (P8.9 CD15, css-pseudo-4 2.2.2:
+        // the first letter includes generated content): `gn-fl-find` enters
+        // the ::before wrapper first. Not one floated or positioned (its
+        // rows are not computed yet), which is no part of the first line:
+        // the element's own text has the first letter then.
+        int w = Boxtree.PgWrapper(pgen, el, 0);
+        if (w < 0) {
+            return 1;
+        }
+        if (Computed.SvFind(style, index, w, Props.PropFloat(), 0, 1) >= 0) {
+            return 0;
+        }
+        if (Computed.SvFind(style, index, w, Props.PropPosition(), 0, 1) >= 0) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int GnFirstLetters(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pfl, nome.Port.Cells pgen) {
         // Every `::first-letter` in the document (see above). Answers how
         // many it made.
@@ -2560,56 +2599,65 @@ public static class Generated {
                 // A BLOCK CONTAINER'S, not an inline's: `display`
                 // blank or `inline` or an atomic inline has none.
                 if ((Usedtext.UtBlank(t, rows, el, Usedtext.UsDisplay()) == 0) && ((Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteWord()) != 3) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteAtomic()) < 0))) {
-                    if (Boxtree.PgWrapper(pgen, el, 0) < 0) {
-                        int tn = GnFlFind(nodes, text, t, rows, el, 0);
-                        if (tn >= 0) {
-                            int s = Dom.NodeAt(nodes, tn, Dom.NfStart());
-                            int n = Dom.NodeAt(nodes, tn, Dom.NfSpan());
-                            int up = Dom.NodeAt(nodes, tn, Dom.NfParent());
-                            int lead = 0;
-                            while ((lead < n) && (GnFlSpace(nome.Port.CellsAt(text, s + lead)) == 1)) {
-                                lead += 1;
+                    int bw = Boxtree.PgWrapper(pgen, el, 0);
+                    int tn = -1;
+                    if (bw >= 0) {
+                        if (GnFlBeforeInLine(style, index, pgen, el) == 1) {
+                            tn = GnFlFind(nodes, text, t, rows, bw, 0);
+                        }
+                    }
+                    if (tn == -1) {
+                        tn = GnFlFind(nodes, text, t, rows, el, 0);
+                    }
+                    if (tn >= 0) {
+                        int s = Dom.NodeAt(nodes, tn, Dom.NfStart());
+                        int n = Dom.NodeAt(nodes, tn, Dom.NfSpan());
+                        int up = Dom.NodeAt(nodes, tn, Dom.NfParent());
+                        int lead = 0;
+                        while ((lead < n) && (GnFlSpace(nome.Port.CellsAt(text, s + lead)) == 1)) {
+                            lead += 1;
+                        }
+                        int ext = Firstletter.FlExtent(text, s + lead, s + n);
+                        if (ext > 0) {
+                            int nameAt = nome.Port.CellsLen(text);
+                            int w = Dom.NewElement(nodes, nameAt, 4, Tags.TagSpan(), 0);
+                            nome.Port.CellsPush(text, 115);
+                            nome.Port.CellsPush(text, 112);
+                            nome.Port.CellsPush(text, 97);
+                            nome.Port.CellsPush(text, 110);
+                            nome.Port.CellsPush(text, GnWrapMarker(8));
+                            if (lead > 0) {
+                                int ws = Dom.NewNode(nodes, Dom.NkText(), s, lead);
+                                Dom.InsertBefore(nodes, up, ws, tn);
+                                GnPgRepoint(pgen, Dom.NodeAt(nodes, up, Dom.NfParent()), tn, ws);
                             }
-                            int ext = Firstletter.FlExtent(text, s + lead, s + n);
-                            if (ext > 0) {
-                                int nameAt = nome.Port.CellsLen(text);
-                                int w = Dom.NewElement(nodes, nameAt, 4, Tags.TagSpan(), 0);
-                                nome.Port.CellsPush(text, 115);
-                                nome.Port.CellsPush(text, 112);
-                                nome.Port.CellsPush(text, 97);
-                                nome.Port.CellsPush(text, 110);
-                                nome.Port.CellsPush(text, GnWrapMarker(8));
-                                if (lead > 0) {
-                                    int ws = Dom.NewNode(nodes, Dom.NkText(), s, lead);
-                                    Dom.InsertBefore(nodes, up, ws, tn);
-                                }
-                                Dom.InsertBefore(nodes, up, w, tn);
-                                int letter = Dom.NewNode(nodes, Dom.NkText(), s + lead, ext);
-                                Dom.AppendChild(nodes, w, letter);
-                                Dom.NodePut(nodes, tn, Dom.NfStart(), (s + lead) + ext);
-                                Dom.NodePut(nodes, tn, Dom.NfSpan(), (n - lead) - ext);
-                                if (Dom.NodeAt(nodes, tn, Dom.NfSpan()) == 0) {
-                                    Dom.Detach(nodes, tn);
-                                }
-                                int q = 0;
-                                while (q < Computed.SvCount(pfl)) {
-                                    if (Computed.SvAt(pfl, q, Computed.VfEl()) == el) {
-                                        if (GnFlAllows(Computed.SvAt(pfl, q, Computed.VfProp())) == 1) {
-                                            int f = 0;
-                                            while (f < Computed.SvStride()) {
-                                                if (f == Computed.VfEl()) {
-                                                    nome.Port.CellsPush(style, w);
-                                                } else {
-                                                    nome.Port.CellsPush(style, Computed.SvAt(pfl, q, f));
-                                                }
-                                                f += 1;
+                            Dom.InsertBefore(nodes, up, w, tn);
+                            GnPgRepoint(pgen, Dom.NodeAt(nodes, up, Dom.NfParent()), tn, w);
+                            int letter = Dom.NewNode(nodes, Dom.NkText(), s + lead, ext);
+                            Dom.AppendChild(nodes, w, letter);
+                            Dom.NodePut(nodes, tn, Dom.NfStart(), (s + lead) + ext);
+                            Dom.NodePut(nodes, tn, Dom.NfSpan(), (n - lead) - ext);
+                            if (Dom.NodeAt(nodes, tn, Dom.NfSpan()) == 0) {
+                                Dom.Detach(nodes, tn);
+                            }
+                            int q = 0;
+                            while (q < Computed.SvCount(pfl)) {
+                                if (Computed.SvAt(pfl, q, Computed.VfEl()) == el) {
+                                    if (GnFlAllows(Computed.SvAt(pfl, q, Computed.VfProp())) == 1) {
+                                        int f = 0;
+                                        while (f < Computed.SvStride()) {
+                                            if (f == Computed.VfEl()) {
+                                                nome.Port.CellsPush(style, w);
+                                            } else {
+                                                nome.Port.CellsPush(style, Computed.SvAt(pfl, q, f));
                                             }
+                                            f += 1;
                                         }
                                     }
-                                    q += 1;
                                 }
-                                made += 1;
+                                q += 1;
                             }
+                            made += 1;
                         }
                     }
                 }
@@ -2620,6 +2668,288 @@ public static class Generated {
             Computed.SvIndex(style, index);
         }
         return made;
+    }
+    public static int GnFlnSlot() {
+        return 9;
+    }
+    public static int GnFlnAllows(int prop) {
+        // css-pseudo-4 2.5: the properties that apply to `::first-line`:
+        // the font properties, `color`, `opacity`, the background
+        // properties, the typesetting and inline layout properties that
+        // apply to inline elements (`letter-spacing`, `word-spacing`,
+        // `text-transform`, `text-shadow`, `line-height`) and the text
+        // decoration properties (`text-decoration`, `text-emphasis`,
+        // `text-underline-*`).
+        if (GnNameStarts(prop, 4, 102, 111, 110, 116, 0, 0, 0) == 1) {
+            return 1;
+        }
+        if (GnNameStarts(prop, 5, 99, 111, 108, 111, 114, 0, 1) == 1) {
+            return 1;
+        }
+        if (GnNameStarts(prop, 6, 111, 112, 97, 99, 105, 116, 0) == 1) {
+            return 1;
+        }
+        if (GnNameStarts(prop, 6, 98, 97, 99, 107, 103, 114, 0) == 1) {
+            return 1;
+        }
+        if (GnNameStarts(prop, 6, 108, 105, 110, 101, 45, 104, 0) == 1) {
+            return 1;
+        }
+        if (GnNameStarts(prop, 6, 116, 101, 120, 116, 45, 100, 0) == 1) {
+            return 1;
+        }
+        if (GnNameStarts(prop, 6, 116, 101, 120, 116, 45, 101, 0) == 1) {
+            return 1;
+        }
+        if (GnNameStarts(prop, 6, 116, 101, 120, 116, 45, 117, 0) == 1) {
+            return 1;
+        }
+        if (GnNameStarts(prop, 6, 116, 101, 120, 116, 45, 116, 0) == 1) {
+            return 1;
+        }
+        if (GnNameStarts(prop, 6, 116, 101, 120, 116, 45, 115, 0) == 1) {
+            return 1;
+        }
+        if (GnNameStarts(prop, 6, 108, 101, 116, 116, 101, 114, 0) == 1) {
+            return 1;
+        }
+        if (GnNameStarts(prop, 6, 119, 111, 114, 100, 45, 115, 0) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int GnFlnWrapper(nome.Port.Cells nodes, nome.Port.Cells text, int c) {
+        // Is element `c` a pseudo-element's wrapper this stage made (a
+        // `::before`/`::after` or `::first-letter` span, D1235, D1260)?
+        // It has no computed rows yet, and it is a `span`.
+        int at = Dom.NodeAt(nodes, c, Dom.NfStart()) + 4;
+        if (at >= nome.Port.CellsLen(text)) {
+            return 0;
+        }
+        int m = nome.Port.CellsAt(text, at);
+        if ((m <= GnWrapMarker(0)) && (m >= GnWrapMarker(63))) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int GnFlnInline(byte[] t, nome.Port.Cells rows, int c) {
+        // Is element `c` inline-level: `display: inline` or an atomic inline?
+        if (Usedtext.UtWord(t, rows, c, Usedtext.UsDisplay(), Kwtable.KwtFootnoteWord()) == 3) {
+            return 1;
+        }
+        if (Usedtext.UtWord(t, rows, c, Usedtext.UsDisplay(), Kwtable.KwtFootnoteAtomic()) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int GnFlnSkip(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int c) {
+        // Is element `c` not in the flow at all: `display: none`, floated
+        // or absolutely positioned?
+        if (Usedtext.UtWord(t, rows, c, Usedtext.UsDisplay(), Kwtable.KwtLayoutWord()) == 2) {
+            return 1;
+        }
+        if (Usedtext.UtOutOfFlow(t, rows, nodes, c) == 1) {
+            return 1;
+        }
+        if (Usedtext.UtFloats(t, rows, nodes, c) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int GnFlnContainer(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int el, int depth) {
+        // The block container whose inline content is `el`'s first
+        // formatted line (2.1.1): `el` when its first in-flow content is
+        // inline-level, its first in-flow block child's otherwise. -1 for
+        // none: no content, or a first block that is a flex, grid or table
+        // box, which has no first formatted line of its own.
+        if (depth > 64) {
+            return -1;
+        }
+        int c = Dom.NodeAt(nodes, el, Dom.NfFirst());
+        while (c >= 0) {
+            int kind = Dom.NodeAt(nodes, c, Dom.NfKind());
+            if (kind == Dom.NkText()) {
+                if (GnFlBlank(nodes, text, c) == 0) {
+                    return el;
+                }
+            }
+            if (kind == Dom.NkElement()) {
+                if (GnFlnWrapper(nodes, text, c) == 1) {
+                    if (Computed.SvFind(style, index, c, Props.PropFloat(), 0, 1) < 0) {
+                        return el;
+                    }
+                }
+            }
+            if ((kind == Dom.NkElement()) && (GnFlnWrapper(nodes, text, c) == 0)) {
+                if (GnFlnSkip(nodes, t, rows, c) == 0) {
+                    if (GnFlnInline(t, rows, c) == 1) {
+                        return el;
+                    }
+                    if (Usedtext.UtWord(t, rows, c, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()) >= 0) {
+                        return -1;
+                    }
+                    if (Usedtext.UtWord(t, rows, c, Usedtext.UsDisplay(), Kwtable.KwtFootnoteWord()) != 2) {
+                        if (Usedtext.UtHasByte(t, rows, c, Usedtext.UsDisplay(), 98) == 1) {
+                            return -1;
+                        }
+                    }
+                    return GnFlnContainer(style, index, nodes, text, t, rows, c, depth + 1);
+                }
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return -1;
+    }
+    internal static int GnFlnWrap(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells pfl, nome.Port.Cells pgen, int el, int box, int tn) {
+        // Text node `tn`'s twin: an empty `span` before it with each of
+        // `el`'s `::first-line` declarations no element between `tn` and
+        // `box` (the container) declares itself -- a child's own value
+        // wins over the one it inherits from the pseudo-element. Answers
+        // 1 if it made one.
+        int up = Dom.NodeAt(nodes, tn, Dom.NfParent());
+        nome.Port.Cells keep = nome.Port.NewCells();
+        int q = 0;
+        while (q < Computed.SvCount(pfl)) {
+            if (Computed.SvAt(pfl, q, Computed.VfEl()) == el) {
+                if (GnFlnAllows(Computed.SvAt(pfl, q, Computed.VfProp())) == 1) {
+                    int e = up;
+                    int own = 0;
+                    int steps = 0;
+                    while ((e >= 0) && ((e != box) && (steps < 64))) {
+                        if (Computed.SvFind(style, index, e, Computed.SvAt(pfl, q, Computed.VfProp()), 0, 1) >= 0) {
+                            own = 1;
+                        }
+                        e = Dom.NodeAt(nodes, e, Dom.NfParent());
+                        steps += 1;
+                    }
+                    if (own == 0) {
+                        nome.Port.CellsPush(keep, q);
+                    }
+                }
+            }
+            q += 1;
+        }
+        if (nome.Port.CellsLen(keep) == 0) {
+            return 0;
+        }
+        int nameAt = nome.Port.CellsLen(text);
+        int w = Dom.NewElement(nodes, nameAt, 4, Tags.TagSpan(), 0);
+        int tstart = Dom.NodeAt(nodes, tn, Dom.NfStart());
+        int empty = Dom.NewNode(nodes, Dom.NkText(), tstart, 0);
+        int k = 0;
+        nome.Port.CellsPush(text, 115);
+        nome.Port.CellsPush(text, 112);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 110);
+        nome.Port.CellsPush(text, GnWrapMarker(GnFlnSlot()));
+        Dom.InsertBefore(nodes, up, w, tn);
+        GnPgRepoint(pgen, Dom.NodeAt(nodes, up, Dom.NfParent()), tn, w);
+        Dom.AppendChild(nodes, w, empty);
+        while (k < nome.Port.CellsLen(keep)) {
+            int row = nome.Port.CellsAt(keep, k);
+            int f = 0;
+            while (f < Computed.SvStride()) {
+                if (f == Computed.VfEl()) {
+                    nome.Port.CellsPush(style, w);
+                } else {
+                    nome.Port.CellsPush(style, Computed.SvAt(pfl, row, f));
+                }
+                f += 1;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    internal static int GnFlnWalk(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pfl, nome.Port.Cells pgen, int el, int box, int parent, int depth, nome.Port.Cells made) {
+        // Twin every text node of `parent`'s inline content, in order,
+        // entering `display: inline` children and passing over atomic
+        // inlines and out-of-flow boxes, whose contents are on no line of
+        // this one. Answers 1 at the first in-flow block-level child,
+        // past which there is no first line.
+        if (depth > 64) {
+            return 1;
+        }
+        int c = Dom.NodeAt(nodes, parent, Dom.NfFirst());
+        while (c >= 0) {
+            int next = Dom.NodeAt(nodes, c, Dom.NfNext());
+            int kind = Dom.NodeAt(nodes, c, Dom.NfKind());
+            if (kind == Dom.NkText()) {
+                if (Dom.NodeAt(nodes, c, Dom.NfSpan()) > 0) {
+                    if (GnFlnWrap(style, index, nodes, text, pfl, pgen, el, box, c) == 1) {
+                        nome.Port.CellsSet(made, 0, nome.Port.CellsAt(made, 0) + 1);
+                    }
+                }
+            }
+            if (kind == Dom.NkElement()) {
+                if (GnFlnWrapper(nodes, text, c) == 1) {
+                    if (Computed.SvFind(style, index, c, Props.PropFloat(), 0, 1) < 0) {
+                        if (GnFlnWalk(style, index, nodes, text, t, rows, pfl, pgen, el, box, c, depth + 1, made) == 1) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            if ((kind == Dom.NkElement()) && (GnFlnWrapper(nodes, text, c) == 0)) {
+                if (GnFlnSkip(nodes, t, rows, c) == 0) {
+                    if (GnFlnInline(t, rows, c) == 0) {
+                        return 1;
+                    } else if (Usedtext.UtWord(t, rows, c, Usedtext.UsDisplay(), Kwtable.KwtFootnoteWord()) == 3) {
+                        if (Tags.UnusualOf(text, Dom.NodeAt(nodes, c, Dom.NfStart()), Dom.NodeAt(nodes, c, Dom.NfSpan())) < Tags.UnReplaced()) {
+                            if (GnFlnWalk(style, index, nodes, text, t, rows, pfl, pgen, el, box, c, depth + 1, made) == 1) {
+                                return 1;
+                            }
+                        }
+                    }
+                }
+            }
+            c = next;
+        }
+        return 0;
+    }
+    internal static int GnFirstLines(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pfl, nome.Port.Cells pgen) {
+        // Every `::first-line` in the document (see above): a block
+        // container's (not `display` inline or an atomic inline), as
+        // `gn-first-letters` asks. Answers how many twins it made.
+        if (Computed.SvCount(pfl) == 0) {
+            return 0;
+        }
+        int count = Dom.NodeCount(nodes);
+        nome.Port.Cells made = nome.Port.NewCells();
+        int r = 0;
+        int last = -1;
+        nome.Port.CellsPush(made, 0);
+        while (r < Computed.SvCount(pfl)) {
+            int el = Computed.SvAt(pfl, r, Computed.VfEl());
+            if ((el != last) && ((el >= 0) && (el < count))) {
+                last = el;
+                if ((Usedtext.UtBlank(t, rows, el, Usedtext.UsDisplay()) == 0) && ((Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteWord()) != 3) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteAtomic()) < 0))) {
+                    int bw = Boxtree.PgWrapper(pgen, el, 0);
+                    int aw = Boxtree.PgWrapper(pgen, el, 1);
+                    int box = GnFlnContainer(style, index, nodes, text, t, rows, el, 0);
+                    int stop = 0;
+                    // AND ITS ::before AND ::after, detached wrappers
+                    // (D1235) a DOM walk does not reach: an in-line
+                    // ::before opens the first line, an ::after ends it.
+                    if ((bw >= 0) && (GnFlBeforeInLine(style, index, pgen, el) == 1)) {
+                        box = el;
+                        stop = GnFlnWalk(style, index, nodes, text, t, rows, pfl, pgen, el, box, bw, 0, made);
+                    }
+                    if ((box >= 0) && (stop == 0)) {
+                        stop = GnFlnWalk(style, index, nodes, text, t, rows, pfl, pgen, el, box, box, 0, made);
+                    }
+                    if ((box == el) && ((stop == 0) && (aw >= 0))) {
+                        if ((Computed.SvFind(style, index, aw, Props.PropFloat(), 0, 1) < 0) && (Computed.SvFind(style, index, aw, Props.PropPosition(), 0, 1) < 0)) {
+                            GnFlnWalk(style, index, nodes, text, t, rows, pfl, pgen, el, box, aw, 0, made);
+                        }
+                    }
+                }
+            }
+            r += 1;
+        }
+        if (nome.Port.CellsAt(made, 0) > 0) {
+            Computed.SvIndex(style, index);
+        }
+        return nome.Port.CellsAt(made, 0);
     }
     public static int GnGenerate(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cpp, nome.Port.Cells cor, nome.Port.Cells cwm, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx) {
         nome.Port.Cells pb = nome.Port.NewCells();
@@ -2637,6 +2967,10 @@ public static class Generated {
         nome.Port.Cells pfl = nome.Port.NewCells();
         Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pfl, Selectors.PsFirstLetter());
         GnFirstLetters(style, index, nodes, text, t, rows, pfl, pgen);
+        // AND EACH ::first-line's twins (P8.9 CD15), around the letters.
+        nome.Port.Cells pfn = nome.Port.NewCells();
+        Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pfn, Selectors.PsFirstLine());
+        GnFirstLines(style, index, nodes, text, t, rows, pfn, pgen);
         if (anyNotes == 0) {
             return Cascadeloop.CwElCount(cel);
         }

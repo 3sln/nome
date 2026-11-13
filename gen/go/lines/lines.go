@@ -517,6 +517,32 @@ func LnFitTiX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, ou
 	return 0
 }
 
+func LnFitCutX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32, indent int32, cut int32) int32 {
+	var n int32 = port.CellsLen(text)
+	var start int32 = 0
+	port.CellsDrop(out, 0)
+	if n == 0 {
+		return 0
+	}
+	for start < n {
+		var room int32 = avail
+		if start == 0 {
+			room = avail - indent
+		}
+		var best int32 = LnLineBreakAtX(text, buf, lx, room, start, tailor, overflow)
+		if start == 0 {
+			if (cut > 0) && (cut < n) {
+				best = cut
+			}
+		}
+		port.CellsPush(out, start)
+		port.CellsPush(out, best)
+		port.CellsPush(out, LnWidthX(text, buf, lx, start, best))
+		start = best
+	}
+	return 0
+}
+
 func LnFitTi(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32, indent int32) int32 {
 	// `ln-fit-ti-x` with no index.
 	var none *port.Cells = port.NewCells()

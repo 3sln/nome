@@ -412,7 +412,7 @@ public final class Textpass {
         // OpenType's `dflt` language tag.
         return 1684434036;
     }
-    public static int tpParaText(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, int b, int el, nome.Port.Cells cps, nome.Port.Cells owner) {
+    public static int tpParaTextOf(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, int b, int el, nome.Port.Cells raw, nome.Port.Cells rawown, nome.Port.Cells cps, nome.Port.Cells owner) {
         // Paragraph `b`'s characters and the box each belongs to: gathered
         // (an EMPTY gather is not skipped, D1019), its white space
         // collapsed each character by its own inline's `white-space`
@@ -420,8 +420,6 @@ public final class Textpass {
         // and `text-transform` applied the same way (D890) -- which may
         // LENGTHEN the text, so it is written into `cps`/`owner` afresh.
         // Answers 0 for a paragraph whose lines do not count.
-        nome.Port.Cells raw = nome.Port.newCells();
-        nome.Port.Cells rawown = nome.Port.newCells();
         nome.Port.Cells modes = nome.Port.newCells();
         int i = 0;
         int last = -1;
@@ -432,7 +430,6 @@ public final class Textpass {
         if (paragraphMode != 0) {
             controlled = 1;
         }
-        Para.paGatherInline(boxes, kids, facts, model, nodes, text, b, raw, rawown);
         while (i < nome.Port.cellsLen(rawown)) {
             int box = nome.Port.cellsAt(rawown, i);
             if (box != last) {
@@ -485,6 +482,108 @@ public final class Textpass {
         nome.Port.cellsDrop(owner, 0);
         Casemap.cmTransform(tts, raw, rawown, cps, owner);
         return (1 + marked) + (controlled * 4);
+    }
+    public static int tpFlnMarker() {
+        return -1171010;
+    }
+    public static int tpFlnTwinOf(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells text, int box) {
+        // The twin's text box for text box `box`, or -1 if it has none.
+        int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        if (el < 0) {
+            return -1;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkText()) {
+            return -1;
+        }
+        int ps = Dom.nodeAt(nodes, el, Dom.nfPrev());
+        if (ps < 0) {
+            return -1;
+        }
+        if (Dom.nodeAt(nodes, ps, Dom.nfKind()) != Dom.nkElement()) {
+            return -1;
+        }
+        int at = Dom.nodeAt(nodes, ps, Dom.nfStart()) + 4;
+        if (at >= nome.Port.cellsLen(text)) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(text, at) != tpFlnMarker()) {
+            return -1;
+        }
+        int a = Dom.nodeAt(nodes, ps, Dom.nfFirst());
+        int k = box - 1;
+        if (a < 0) {
+            return -1;
+        }
+        while (k >= 0) {
+            if (Boxtree.bxAt(boxes, k, Boxtree.bfEl()) == a) {
+                return k;
+            }
+            k -= 1;
+        }
+        // A twin in a pseudo-element's content is boxed after it.
+        k = box + 1;
+        while (k < Boxtree.bxCount(boxes)) {
+            if (Boxtree.bxAt(boxes, k, Boxtree.bfEl()) == a) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int tpParaText(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, int b, int el, nome.Port.Cells cps, nome.Port.Cells owner, int cut) {
+        // Paragraph `b`'s characters and their boxes (`tp-para-text-of`),
+        // with ::first-line's twins spliced at `cut`. Answers
+        // `tp-para-text-of`'s answer, plus 8 when it had twins.
+        nome.Port.Cells raw = nome.Port.newCells();
+        nome.Port.Cells rawown = nome.Port.newCells();
+        nome.Port.Cells twinned = nome.Port.newCells();
+        int any = 0;
+        int i = 0;
+        int last = -1;
+        int twin = -1;
+        Para.paGatherInline(boxes, kids, facts, model, nodes, text, b, raw, rawown);
+        while (i < nome.Port.cellsLen(rawown)) {
+            int box = nome.Port.cellsAt(rawown, i);
+            if (box != last) {
+                last = box;
+                twin = tpFlnTwinOf(boxes, nodes, text, box);
+            }
+            if (twin >= 0) {
+                any = 1;
+                nome.Port.cellsPush(twinned, twin);
+            } else {
+                nome.Port.cellsPush(twinned, box);
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return tpParaTextOf(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, raw, rawown, cps, owner);
+        }
+        nome.Port.Cells rawa = nome.Port.newCells();
+        int k = 0;
+        int got = 0;
+        while (k < nome.Port.cellsLen(raw)) {
+            nome.Port.cellsPush(rawa, nome.Port.cellsAt(raw, k));
+            k += 1;
+        }
+        got = tpParaTextOf(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, rawa, twinned, cps, owner);
+        if (got == 0) {
+            return 0;
+        }
+        if (cut >= 0) {
+            nome.Port.Cells bcps = nome.Port.newCells();
+            nome.Port.Cells bown = nome.Port.newCells();
+            tpParaTextOf(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, raw, rawown, bcps, bown);
+            if (nome.Port.cellsLen(bcps) == nome.Port.cellsLen(cps)) {
+                int m = cut;
+                while (m < nome.Port.cellsLen(cps)) {
+                    nome.Port.cellsSet(cps, m, nome.Port.cellsAt(bcps, m));
+                    nome.Port.cellsSet(owner, m, nome.Port.cellsAt(bown, m));
+                    m += 1;
+                }
+            }
+        }
+        return got + 8;
     }
     public static int tpBelowRtl() {
         // U+0590, the first code point a right-to-left, Arabic-number or
@@ -1466,7 +1565,7 @@ public final class Textpass {
         Ellipsis.elRestore(ellipsisPlan, buf);
         return 0;
     }
-    public static int tpParagraph(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, int b, int root, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells consumed, nome.Port.Cells trace, nome.Port.Cells rects) {
+    public static int tpParagraph(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, int b, int root, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells consumed, nome.Port.Cells trace, nome.Port.Cells rects, int cut, int amin, int amax) {
         // Paragraph `b`: its lines into `lines` and `heights`, its height
         // into the model where it is `auto`, its baselines, its atomics'
         // and floats' places, its intrinsic sizes, its glyph runs. Answers
@@ -1518,7 +1617,7 @@ public final class Textpass {
         if (lh <= 0) {
             return 0;
         }
-        gathered = tpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner);
+        gathered = tpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner, cut);
         if (gathered == 0) {
             return 0;
         }
@@ -1675,6 +1774,13 @@ public final class Textpass {
         Lines.lnRefine(cps, buf, precision, lx, painted);
         tpIntrinsicRefined(intr, cps, lx, painted, minlines, maxlines, b);
         tpSelectIntrinsic(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, owner, el, pface, root, bface, intr, b);
+        // A FIRST LINE'S SECOND BREAKING KEEPS THE FIRST'S INTRINSIC
+        // SIZES (CD15): at its max-content all of it is the first line
+        // and styled, which is how the first breaking measured it.
+        if (cut >= 0) {
+            nome.Port.cellsSet(intr, (b * Intrinsic.inStride()) + Intrinsic.inMin(), amin);
+            nome.Port.cellsSet(intr, (b * Intrinsic.inStride()) + Intrinsic.inMax(), amax);
+        }
         int count = 0;
         nome.Port.Cells spots = nome.Port.newCells();
         int banded = 0;
@@ -1734,6 +1840,20 @@ public final class Textpass {
                         Para.paRetab(cps, buf, out, tabw, half, indent);
                     }
                 }
+            }
+        }
+        // ::first-line (CD15): the first breaking, every twin styled,
+        // says where the first line ends; the paragraph is broken
+        // again with the twins spliced there, and that line ends
+        // there (`ln-fit-cut-x`) where nothing else breaks it.
+        if ((gathered & 8) != 0) {
+            if (cut < 0) {
+                if (count > 1) {
+                    return tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, Lines.lnLineEnd(out, 0), nome.Port.cellsAt(intr, (b * Intrinsic.inStride()) + Intrinsic.inMin()), nome.Port.cellsAt(intr, (b * Intrinsic.inStride()) + Intrinsic.inMax()));
+                }
+            } else if ((banded == 0) && (hmode == Lines.lnHyManual())) {
+                Lines.lnFitCutX(cps, buf, lx, avail, out, 0, Lines.lnOwNormal(), indent, cut);
+                count = Lines.lnLineCount(out);
             }
         }
         if (count <= 0) {
@@ -2391,7 +2511,7 @@ public final class Textpass {
         int a0 = nome.Port.cellsLen(atomics);
         int l0 = nome.Port.cellsLen(links);
         nome.Port.cellsDrop(wrote, 0);
-        int got = tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects);
+        int got = tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1);
         tcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase);
         nome.Port.cellsSet(tdirty, b, 0);
         tcTaint(up, tdirty, b);
@@ -2658,7 +2778,7 @@ public final class Textpass {
             }
             if (b >= 0) {
                 if (keep == -1) {
-                    measured += tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects);
+                    measured += tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1);
                 } else if (Para.paContext(boxes, kids, facts, b) == 1) {
                     if (tcAt(tc, b, tcValid()) == 1) {
                         if (nome.Port.cellsAt(tdirty, b) == 0) {

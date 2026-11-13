@@ -1142,6 +1142,35 @@
           (set tn (node-at nodes tn (nf-next)))))
     (return n)))
 
+;; A SPAN THE GENERATION STAGE PUT IN A PSEUDO-ELEMENT'S CONTENT HAS ITS
+;; CHILDREN (P8.9 CD15): a `::first-letter` span around the first letter of a
+;; `::before` (css-pseudo-4 2.2.2), and `::first-line`'s twins. `content-box`
+;; gives a content node no children, which is right for a string or an image
+;; and dropped such a span's letter. Its children follow the run, each run of
+;; them its own, as `content-run` lists any content.
+(defn ^I32 generated-subtrees [^:mut ^Cells boxes ^:mut ^Cells kids
+                               ^Cells nodes ^Cells text ^Cells disp
+                               ^I32 first ^I32 n ^I32 depth]
+  (if (> depth 8) (return 0))
+  (let [^:mut ^I32 i first]
+    (while (< i (+ first n))
+      (let [^I32 box (cells-at kids i) ^I32 el (bx-at boxes box (bf-el))]
+        (if (>= el 0)
+          (if (== (node-at nodes el (nf-kind)) (nk-element))
+            (if (>= (node-at nodes el (nf-first)) 0)
+              (let [^I32 at (+ (node-at nodes el (nf-start)) 4)]
+                (if (< at (cells-len text))
+                  (if (and (<= (cells-at text at) -1171001) (>= (cells-at text at) -1171064))
+                    (let [^I32 f2 (cells-len kids)
+                          ^I32 head2 (node-at nodes el (nf-first))
+                          ^I32 n2 (content-run boxes kids nodes disp head2)]
+                      (if (> n2 0)
+                        (do (bx-set boxes box (bf-first) f2)
+                            (bx-set boxes box (bf-count) n2)
+                            (generated-subtrees boxes kids nodes text disp f2 n2 (+ depth 1)))))))))))
+        (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 pseudo-child [^:mut ^Cells boxes ^:mut ^Cells kids
                          ^:mut ^Cells scratch ^:mut ^Cells fkids
                          ^:mut ^Cells fstack ^Cells pgen
@@ -1242,7 +1271,8 @@
               (let [^I32 n (content-run boxes kids nodes disp head)]
               (if (> n 0)
                 (do (bx-set boxes b (bf-first) first)
-                    (bx-set boxes b (bf-count) n)))))))))
+                    (bx-set boxes b (bf-count) n)
+                    (generated-subtrees boxes kids nodes text disp first n 0)))))))))
   (return 1))
 
 (defn ^I32 gather [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch

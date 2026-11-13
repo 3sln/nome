@@ -2774,9 +2774,23 @@ the wrappers are made: the text node holding the first letter of a block
 container's first line (2.2.1's letter unit, `fl-extent`; descending into
 inline and block children, stopping at a replaced element, an atomic inline, a
 `br` or a flex, grid or table box) is split, its letter moved into a detached
-`span` carrying only the declarations 2.5 lets the pseudo-element have. Not
-yet: one inside the element's `::before`, `initial-letter`, and
-`::first-line`, which needs the first line's extent before the text stage.
+`span` carrying only the declarations 2.5 lets the pseudo-element have; the
+`::before`'s content is searched first unless it is floated or positioned
+(D1263, 2.2.2), and a span this stage puts in a pseudo-element's content has
+its children boxed (`generated-subtrees`). Not yet: `initial-letter`.
+A `::first-line` (D1263, 2.1) has a first line's extent the generation stage
+cannot know, so it makes the material and the text pass picks: each text node
+of the first formatted line's container (the element, or its first in-flow
+block child's, down to a flex, grid or table box, which has none; its
+`::before` and `::after` included) that may fall on that line gets a TWIN
+before it, an empty `span` (wrapper slot 9) carrying the pseudo-element's
+2.5 declarations less those an element between the node and the container
+declares itself. `tp-para-text` gives the characters the first line holds to
+the twin's text box and the rest to the node's own; the paragraph is broken
+once with every twin styled, which says where the first line ends, and again
+with the twins spliced there, the first line ending there (`ln-fit-cut-x`)
+except beside a float or where `hyphens: auto` breaks it. A `font-size` in
+`em` and `inherit` are taken from the node's parent, not the container.
 The resolved counter context (`gcx`, D1116) is also output: named strings
 and in-document target counters read this same resolution. Generated image
 attachment keys are kin data (`gn-image-keys`); the host attaches the fetched

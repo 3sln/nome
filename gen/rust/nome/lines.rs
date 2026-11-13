@@ -483,6 +483,31 @@ pub fn ln_fit_ti_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, 
     }
     return 0;
 }
+pub fn ln_fit_cut_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32, indent: i32, cut: i32) -> i32 {
+    let n: i32 = crate::port::cells_len(text);
+    let mut start: i32 = 0;
+    crate::port::cells_drop(out, 0);
+    if n == 0 {
+        return 0;
+    }
+    while start < n {
+        let mut room: i32 = avail;
+        if start == 0 {
+            room = avail - indent;
+        }
+        let mut best: i32 = ln_line_break_at_x(text, buf, lx, room, start, tailor, overflow);
+        if start == 0 {
+            if (cut > 0) && (cut < n) {
+                best = cut;
+            }
+        }
+        crate::port::cells_push(out, start);
+        crate::port::cells_push(out, best);
+        crate::port::cells_push(out, ln_width_x(text, buf, lx, start, best));
+        start = best;
+    }
+    return 0;
+}
 pub fn ln_fit_ti(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32, indent: i32) -> i32 {
     // `ln-fit-ti-x` with no index.
     let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
