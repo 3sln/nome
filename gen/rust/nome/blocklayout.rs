@@ -2881,6 +2881,21 @@ pub(crate) fn bl_flex_auto_main(model: &mut crate::port::Cells, r#box: i32, v: i
     }
     return out;
 }
+pub(crate) fn bl_flex_cross_auto(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32) -> i32 {
+    // Whether a row item's computed `height` is `auto` for §9.4 step
+    // 11's stretch: the cascade's `af-height-auto`, or a ratio-bearing
+    // item's automatic block size (`ar-flags` bit 1), which the facts
+    // call definite because the ratio gives it -- a picture is stretched
+    // to its line as Chrome stretches it (P8.9 CD41, which gives every
+    // picture its natural ratio).
+    if af_at(facts, kid, af_height_auto()) == 1 {
+        return 1;
+    }
+    if (ar_flags(model, kid) & 1) == 1 {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_flex_cross_cands(mut cands: &mut crate::port::Cells, frags: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, model: &mut crate::port::Cells, ln: i32) -> i32 {
     // Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
     // emptied first: the outer cross size, the resolved `align-self`,
@@ -3074,7 +3089,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
             if bm_at(model, kq, bm_flex_line()) == ln {
                 let top: i32 = bl_margin(bm_at(model, kq, bm_margin_block_start()));
                 let bot: i32 = bl_margin(bm_at(model, kq, bm_margin_block_end()));
-                let used: i32 = ca_item_cross(cands, cidx, cross, ca_none(), ca_none(), af_at(facts, kq, af_height_auto()));
+                let used: i32 = ca_item_cross(cands, cidx, cross, ca_none(), ca_none(), bl_flex_cross_auto(facts, model, kq));
                 let lasc: i32 = ca_line_ascent(cands);
                 let down: i32 = ebs + ((cursor + shift) + (top + (ca_offset(cands, cidx, cross, used, lasc) + ca_auto_offset(cross, used, sz_is_auto(bm_at(model, kq, bm_margin_block_start())), sz_is_auto(bm_at(model, kq, bm_margin_block_end()))))));
                 // AND `stretch` MAKES THE ITEM AS TALL AS

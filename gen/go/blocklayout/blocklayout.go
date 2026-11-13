@@ -3112,6 +3112,22 @@ func blFlexAutoMain(model *port.Cells, box int32, v int32) int32 {
 	return out
 }
 
+func blFlexCrossAuto(facts *port.Cells, model *port.Cells, kid int32) int32 {
+	// Whether a row item's computed `height` is `auto` for §9.4 step
+	// 11's stretch: the cascade's `af-height-auto`, or a ratio-bearing
+	// item's automatic block size (`ar-flags` bit 1), which the facts
+	// call definite because the ratio gives it -- a picture is stretched
+	// to its line as Chrome stretches it (P8.9 CD41, which gives every
+	// picture its natural ratio).
+	if adjoin.AfAt(facts, kid, adjoin.AfHeightAuto()) == 1 {
+		return 1
+	}
+	if (aspectratio.ArFlags(model, kid) & 1) == 1 {
+		return 1
+	}
+	return 0
+}
+
 func blFlexCrossCands(cands *port.Cells, frags *port.Cells, kidbuf *port.Cells, kmark int32, count int32, model *port.Cells, ln int32) int32 {
 	// Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
 	// emptied first: the outer cross size, the resolved `align-self`,
@@ -3307,7 +3323,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			if BmAt(model, kq, BmFlexLine()) == ln {
 				var top int32 = BlMargin(BmAt(model, kq, BmMarginBlockStart()))
 				var bot int32 = BlMargin(BmAt(model, kq, BmMarginBlockEnd()))
-				var used int32 = flexcross.CaItemCross(cands, cidx, cross, flexcross.CaNone(), flexcross.CaNone(), adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()))
+				var used int32 = flexcross.CaItemCross(cands, cidx, cross, flexcross.CaNone(), flexcross.CaNone(), blFlexCrossAuto(facts, model, kq))
 				var lasc int32 = flexcross.CaLineAscent(cands)
 				var down int32 = ebs + ((cursor + shift) + (top + (flexcross.CaOffset(cands, cidx, cross, used, lasc) + flexcross.CaAutoOffset(cross, used, sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockStart())), sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockEnd()))))))
 				// AND `stretch` MAKES THE ITEM AS TALL AS

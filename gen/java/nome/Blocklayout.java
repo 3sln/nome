@@ -2861,6 +2861,21 @@ public final class Blocklayout {
         }
         return out;
     }
+    public static int blFlexCrossAuto(nome.Port.Cells facts, nome.Port.Cells model, int kid) {
+        // Whether a row item's computed `height` is `auto` for §9.4 step
+        // 11's stretch: the cascade's `af-height-auto`, or a ratio-bearing
+        // item's automatic block size (`ar-flags` bit 1), which the facts
+        // call definite because the ratio gives it -- a picture is stretched
+        // to its line as Chrome stretches it (P8.9 CD41, which gives every
+        // picture its natural ratio).
+        if (Adjoin.afAt(facts, kid, Adjoin.afHeightAuto()) == 1) {
+            return 1;
+        }
+        if ((Aspectratio.arFlags(model, kid) & 1) == 1) {
+            return 1;
+        }
+        return 0;
+    }
     public static int blFlexCrossCands(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells kidbuf, int kmark, int count, nome.Port.Cells model, int ln) {
         // Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
         // emptied first: the outer cross size, the resolved `align-self`,
@@ -3054,7 +3069,7 @@ public final class Blocklayout {
                 if (bmAt(model, kq, bmFlexLine()) == ln) {
                     int top = blMargin(bmAt(model, kq, bmMarginBlockStart()));
                     int bot = blMargin(bmAt(model, kq, bmMarginBlockEnd()));
-                    int used = Flexcross.caItemCross(cands, cidx, cross, Flexcross.caNone(), Flexcross.caNone(), Adjoin.afAt(facts, kq, Adjoin.afHeightAuto()));
+                    int used = Flexcross.caItemCross(cands, cidx, cross, Flexcross.caNone(), Flexcross.caNone(), blFlexCrossAuto(facts, model, kq));
                     int lasc = Flexcross.caLineAscent(cands);
                     int down = ebs + ((cursor + shift) + (top + (Flexcross.caOffset(cands, cidx, cross, used, lasc) + Flexcross.caAutoOffset(cross, used, Sizing.szIsAuto(bmAt(model, kq, bmMarginBlockStart())), Sizing.szIsAuto(bmAt(model, kq, bmMarginBlockEnd()))))));
                     // AND `stretch` MAKES THE ITEM AS TALL AS

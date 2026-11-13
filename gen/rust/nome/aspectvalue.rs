@@ -8,6 +8,12 @@ use crate::nome::usedtext::*;
 pub fn ar_read(t: &[u8], rows: &mut crate::port::Cells, el: i32, nw: i32, nh: i32, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     if ut_blank(t, rows, el, us_aspect_ratio()) == 1 {
+        if (nw > 0) && (nh > 0) {
+            crate::port::cells_push(out, nw);
+            crate::port::cells_push(out, nh);
+            crate::port::cells_push(out, 0);
+            return 1;
+        }
         return 0;
     }
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();

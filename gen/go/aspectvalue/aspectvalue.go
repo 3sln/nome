@@ -13,6 +13,12 @@ import (
 func ArRead(t []byte, rows *port.Cells, el int32, nw int32, nh int32, out *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	if usedtext.UtBlank(t, rows, el, usedtext.UsAspectRatio()) == 1 {
+		if (nw > 0) && (nh > 0) {
+			port.CellsPush(out, nw)
+			port.CellsPush(out, nh)
+			port.CellsPush(out, 0)
+			return 1
+		}
 		return 0
 	}
 	var toks *port.Cells = port.NewCells()

@@ -405,6 +405,27 @@ func main() {
         // area's width -- 100px of a 200px grid's two columns, 50px high --
         // once the flex container is laid out against its area.
         check("CD37: a wrapped percentage picture in a flex grid item fills its area",pics(`<div style="display:grid;grid-template-columns:1fr 1fr;width:200px"><div style="display:flex;flex-direction:column"><div><img src=a.png style="width:100%"></div></div><div></div></div>`),"0,0,6400,3200")
+        // CD41, css-flexbox-1 4.5: a replaced flex item's automatic minimum
+        // is the smaller of its specified size suggestion and its content
+        // size suggestion -- its natural size, or transferred through its
+        // ratio from a definite height. A 150px-wide 2:1 picture beside a
+        // rigid 150px box in a 200px row shrinks to 60px with height 30px
+        // (transferred) and to 50px without (its natural 40px is lower);
+        // nome had no ratio for a picture without an `aspect-ratio`
+        // declaration, so it never shrank. min-width 150px, the control.
+        cd41:=func(img string) string { return pics(`<div style="display:flex;width:200px"><img src=a.png style="`+img+`"><div style="width:150px;flex:none"></div></div>`) }
+        check("CD41: a replaced item shrinks to its transferred size",cd41("width:150px;height:30px"),"0,0,3840,1920")
+        check("CD41: or to where it must, above its natural size",cd41("width:150px"),"0,0,3200,1600")
+        check("CD41: min-width holds it",cd41("width:150px;min-width:150px"),"0,0,9600,4800")
+        // And css-flexbox-1 9.4 step 11: a picture whose `height` is `auto`
+        // is stretched to its line (a 60px box beside it), its ratio
+        // notwithstanding, as Chrome draws it -- the natural ratio made
+        // its height definite to the facts, as an `aspect-ratio` did.
+        // `align-self: flex-start` keeps the ratio, the control.
+        cd41s:=func(img string) string { return pics(`<div style="display:flex;width:200px"><img src=a.png style="width:40px;`+img+`"><div style="height:60px;width:10px"></div></div>`) }
+        check("CD41: a picture is stretched to its flex line",cd41s(""),"0,0,2560,3840")
+        check("CD41: one with an aspect-ratio too",cd41s("aspect-ratio:2/1"),"0,0,2560,3840")
+        check("CD41: flex-start keeps its ratio",cd41s("align-self:flex-start"),"0,0,2560,1280")
         check("picture size: and clamps a length width, the height following",pics(in200(`<img src=big.png style="width:800px;max-width:100%">`)),"0,0,12800,6400")
         check("picture size: max-height keeps the ratio too, and min-width",pics(in200(`<img src=big.png style="max-height:50px">`))+" "+pics(in200(`<img src=a.png style="min-width:100px">`)),"0,0,6400,3200 0,0,6400,3200")
         check("picture size: a picture inside its clamps keeps its natural size",pics(in200(`<img src=a.png style="max-width:100%">`)),"0,0,2560,1280")

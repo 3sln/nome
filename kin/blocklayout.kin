@@ -3237,6 +3237,17 @@
       (set out lo))
     (return out)))
 
+(defn ^I32 bl-flex-cross-auto [^Cells facts ^Cells model ^I32 kid]
+  (comment "Whether a row item's computed `height` is `auto` for §9.4 step")
+  (comment "11's stretch: the cascade's `af-height-auto`, or a ratio-bearing")
+  (comment "item's automatic block size (`ar-flags` bit 1), which the facts")
+  (comment "call definite because the ratio gives it -- a picture is stretched")
+  (comment "to its line as Chrome stretches it (P8.9 CD41, which gives every")
+  (comment "picture its natural ratio).")
+  (if (== (af-at facts kid (af-height-auto)) 1) (return 1))
+  (if (== (bit-and (ar-flags model kid) 1) 1) (return 1))
+  (return 0))
+
 (defn ^I32 bl-flex-cross-cands [^:mut ^Cells cands ^Cells frags ^Cells kidbuf
                                 ^I32 kmark ^I32 count ^Cells model ^I32 ln]
   (comment "Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,")
@@ -3458,8 +3469,7 @@
                                                            (bm-margin-block-end)))
                                 ^I32 used (ca-item-cross cands cidx cross (ca-none)
                                                          (ca-none)
-                                                         (af-at facts kq
-                                                                (af-height-auto)))
+                                                         (bl-flex-cross-auto facts model kq))
                                 ^I32 lasc (ca-line-ascent cands)
                                 ^I32 down (+ ebs (+ (+ cursor shift)
                                                     (+ top (+ (ca-offset cands cidx cross

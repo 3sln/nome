@@ -8,6 +8,12 @@ public final class Aspectvalue {
     public static int arRead(byte[] t, nome.Port.Cells rows, int el, int nw, int nh, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
         if (Usedtext.utBlank(t, rows, el, Usedtext.usAspectRatio()) == 1) {
+            if ((nw > 0) && (nh > 0)) {
+                nome.Port.cellsPush(out, nw);
+                nome.Port.cellsPush(out, nh);
+                nome.Port.cellsPush(out, 0);
+                return 1;
+            }
             return 0;
         }
         nome.Port.Cells toks = nome.Port.newCells();

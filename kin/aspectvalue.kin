@@ -9,7 +9,14 @@
            [kin.lang :refer [defn return let set while if do + - < > <= >= == != and or]]))
 (defn ^:pub ^I32 ar-read [^Blob t ^Cells rows ^I32 el ^I32 nw ^I32 nh ^:mut ^Cells out]
  (cells-drop out 0)
- (if (== (ut-blank t rows el (us-aspect-ratio)) 1) (return 0))
+ ;; P8.9 CD41: `aspect-ratio`'s initial value is `auto`, which for a replaced
+ ;; element with a natural ratio IS that ratio (css-sizing-4 2.1) -- so a picture
+ ;; without the declaration has it too, and Flexbox 4.5's content size and
+ ;; transferred size suggestions can read it.
+ (if (== (ut-blank t rows el (us-aspect-ratio)) 1)
+  (do (if (and (> nw 0) (> nh 0))
+       (do (cells-push out nw) (cells-push out nh) (cells-push out 0) (return 1)))
+      (return 0)))
  (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells ctx (new-cells)
        ^I32 from (ut-from t rows el (us-aspect-ratio)) ^I32 to (ut-to t rows el (us-aspect-ratio))
        ^:mut ^I32 at 0 ^:mut ^I32 first -1 ^:mut ^I32 end 0 ^:mut ^I32 slash -1 ^:mut ^I32 depth 0 ^:mut ^I32 auto 0]

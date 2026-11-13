@@ -8,6 +8,12 @@ public static class Aspectvalue {
     public static int ArRead(byte[] t, nome.Port.Cells rows, int el, int nw, int nh, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
         if (Usedtext.UtBlank(t, rows, el, Usedtext.UsAspectRatio()) == 1) {
+            if ((nw > 0) && (nh > 0)) {
+                nome.Port.CellsPush(@out, nw);
+                nome.Port.CellsPush(@out, nh);
+                nome.Port.CellsPush(@out, 0);
+                return 1;
+            }
             return 0;
         }
         nome.Port.Cells toks = nome.Port.NewCells();
