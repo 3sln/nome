@@ -61,7 +61,7 @@
                                  math-context wide-keyword decl-wide]]
             [kin.lang :refer [defn defdata declarefn return let set while if
                               comment do
-                              + - * < > <= >= == != quot bit-and bit-or or]]))
+                              + - * < > <= >= == != quot bit-and bit-or or and]]))
 
 (declarefn spread)
 (declarefn one-decl)
@@ -1792,6 +1792,19 @@
               (if (== (cells-at got (+ 3 w)) 0)
                 (do (cells-set got 2 w)
                     (set w (+ w 1))))))
+          ;; A UNITLESS ZERO AFTER TWO FACTORS IS THE BASIS (P8.9 CD34,
+          ;; css-flexbox-1 7.1.1: "A unitless zero that is not already
+          ;; preceded by two flex factors must be interpreted as a flex
+          ;; factor"; `flex: 1 1 0` is a zero basis). It fits a factor, so
+          ;; the walk above stopped on it; the basis's own grammar takes
+          ;; no other number.
+          (if (< w n)
+            (if (and (>= (cells-at got 1) 0) (< (cells-at got 2) 0))
+              (if (== (cells-at got (+ 3 w)) 1)
+                (if (== (fits work accs vals n b toks flags mprog mops
+                              mstack mctx (longhand-at prop 2) w (+ w 1)) 1)
+                  (do (cells-set got 2 w)
+                      (set w (+ w 1)))))))
           ;; A BASIS AND NO FACTOR AT ALL leaves both factor slots at -1
           ;; and they fall to the lexicon, which the defaults above
           ;; already say -- so there is nothing to do here for it.

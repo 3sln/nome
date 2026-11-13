@@ -1666,6 +1666,16 @@ public static class Shorthand {
                     }
                 }
             }
+            if (w < n) {
+                if ((nome.Port.CellsAt(got, 1) >= 0) && (nome.Port.CellsAt(got, 2) < 0)) {
+                    if (nome.Port.CellsAt(got, 3 + w) == 1) {
+                        if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, 2), w, w + 1) == 1) {
+                            nome.Port.CellsSet(got, 2, w);
+                            w += 1;
+                        }
+                    }
+                }
+            }
             if (w != n) {
                 return -1;
             }

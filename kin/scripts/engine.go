@@ -6330,6 +6330,17 @@ func main() {
 		}
 		check("CD30: nested ::first-letters beside sparse rows do not panic",cd30(`<style>div::first-letter,p::first-letter{color:#ff0000}td{text-overflow:ellipsis}</style><div><p>ab</p></div><table><tr>`+strings.Repeat(`<td></td>`,20)+`</tr></table>`),"true")
 		check("CD30: a first letter in a cell after them",cd30(`<style>td::first-letter{color:#ff0000}td{text-overflow:ellipsis}</style><table><tr>`+strings.Repeat(`<td></td>`,20)+`<td>ab</td></tr></table>`),"true")
+		// CD34, css-flexbox-1 7.1.1: "A unitless zero that is not already
+		// preceded by two flex factors must be interpreted as a flex
+		// factor" -- so after two it is the basis, and `flex: 1 1 0` shares
+		// a row equally as `1 1 0px` does: "cdcdcd" starts halfway across
+		// the 478.125pt page. `flex: 1 0` (a zero factor, basis 0%) the
+		// same, the control.
+		cd34:=func(f string) string { return at(`<div style="display:flex">`+item("flex:"+f,"ab")+item("flex:"+f,"cdcdcd")+`</div>`,2) }
+		check("CD34: flex 1 1 0 is a zero basis",cd34("1 1 0"),"239.0625 607.08984375")
+		check("CD34: as 1 1 0px is",cd34("1 1 0px"),"239.0625 607.08984375")
+		check("CD34: a zero after one factor is a factor",cd34("1 0"),"239.0625 607.08984375")
+		check("CD34: a non-zero number after two factors is no basis",cd34("1 1 2"),at(`<div style="display:flex">`+item("","ab")+item("","cdcdcd")+`</div>`,2))
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the

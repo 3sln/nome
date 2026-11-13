@@ -1729,6 +1729,16 @@ func expandFlex(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *po
 				}
 			}
 		}
+		if w < n {
+			if (port.CellsAt(got, 1) >= 0) && (port.CellsAt(got, 2) < 0) {
+				if port.CellsAt(got, 3+w) == 1 {
+					if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, 2), w, w+1) == 1 {
+						port.CellsSet(got, 2, w)
+						w += 1
+					}
+				}
+			}
+		}
 		if w != n {
 			return -1
 		}

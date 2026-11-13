@@ -1671,6 +1671,16 @@ pub(crate) fn expand_flex(mut rules: &mut crate::port::Cells, mut decls: &mut cr
                 }
             }
         }
+        if w < n {
+            if (crate::port::cells_at(got, 1) >= 0) && (crate::port::cells_at(got, 2) < 0) {
+                if crate::port::cells_at(got, 3 + w) == 1 {
+                    if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, 2), w, w + 1) == 1 {
+                        crate::port::cells_set(got, 2, w);
+                        w += 1;
+                    }
+                }
+            }
+        }
         if w != n {
             return -1;
         }
