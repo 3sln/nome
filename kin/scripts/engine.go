@@ -400,6 +400,11 @@ func main() {
         check("picture size: an SVG picture's too",pics(in200(`<img src=a.svg style="width:100%">`))+" "+pics(in200(`<img src=a.svg style="display:block;width:50%">`)),"0,0,12800,6400 0,0,6400,3200")
         check("picture size: a percentage height of a definite one sets the width",pics(`<div style="width:200px;height:100px"><img src=a.png style="display:block;height:50%"></div>`),"0,0,6400,3200")
         check("picture size: max-width 100% scales a large one down whole",pics(in200(`<img src=big.png style="max-width:100%">`))+" "+pics(in200(`<img src=big.png style="display:block;max-width:100%">`)),"0,0,12800,6400 0,0,12800,6400")
+        // CD37 (with CD36): a `width:100%` picture in a block in a column
+        // flex container that is a grid item is a percentage of the grid
+        // area's width -- 100px of a 200px grid's two columns, 50px high --
+        // once the flex container is laid out against its area.
+        check("CD37: a wrapped percentage picture in a flex grid item fills its area",pics(`<div style="display:grid;grid-template-columns:1fr 1fr;width:200px"><div style="display:flex;flex-direction:column"><div><img src=a.png style="width:100%"></div></div><div></div></div>`),"0,0,6400,3200")
         check("picture size: and clamps a length width, the height following",pics(in200(`<img src=big.png style="width:800px;max-width:100%">`)),"0,0,12800,6400")
         check("picture size: max-height keeps the ratio too, and min-width",pics(in200(`<img src=big.png style="max-height:50px">`))+" "+pics(in200(`<img src=a.png style="min-width:100px">`)),"0,0,6400,3200 0,0,6400,3200")
         check("picture size: a picture inside its clamps keeps its natural size",pics(in200(`<img src=a.png style="max-width:100%">`)),"0,0,2560,1280")
@@ -6358,6 +6363,17 @@ func main() {
 		cd32min:=func(wrap string) string { return tmSorted(`<div style="display:flex;width:1px"><div style="display:flex;column-gap:20px;`+wrap+`">`+item("","ab")+item("","cd")+`</div></div>`) }
 		check("CD32: a single-line row's min-content sums its items",cd32min(""),tmSorted(`<div style="display:flex;column-gap:20px">`+item("","ab")+item("","cd")+`</div>`))
 		check("CD32: a wrapping row's is its widest item's",cd32min("flex-wrap:wrap"),tmSorted(item("","ab")+item("","cd")))
+		// CD36, css-grid-1 6.2 and 11: a grid item's containing block is its
+		// grid area, so a flex row in a 1fr column of two grows its `flex:1`
+		// item against half the page and "cd" ends where it does in a row
+		// 50% wide; it flexed against the whole grid's width. A row in a
+		// block in the grid item the same; `space-between` alone was right.
+		cd36row:=func(style string) string { return `<div style="display:flex;`+style+`">`+item("","ab")+item("flex:1","")+item("","cd")+`</div>` }
+		cd36half:=at(cd36row("width:50%"),2)
+		check("CD36: a grid item's flex row grows against its grid area",at(`<div style="display:grid;grid-template-columns:1fr 1fr">`+cd36row("")+`<div></div></div>`,2),cd36half)
+		check("CD36: a row in a block in a grid item the same",at(`<div style="display:grid;grid-template-columns:1fr 1fr"><div>`+cd36row("")+`</div><div></div></div>`,2),cd36half)
+		cd36sb:=func(style string) string { return `<div style="display:flex;justify-content:space-between;`+style+`">`+item("","ab")+item("","cd")+`</div>` }
+		check("CD36: space-between alone was right",at(`<div style="display:grid;grid-template-columns:1fr 1fr">`+cd36sb("")+`<div></div></div>`,2),at(cd36sb("width:50%"),2))
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the

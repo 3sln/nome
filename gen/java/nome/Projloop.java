@@ -390,8 +390,9 @@ public final class Projloop {
             // (D967) -- capped, as every loop over passes is.
             Intrinsic.inFill(boxes, kids, facts, model, intr, broot);
             Layoutfill.loGridColumns(boxes, t, rows, sizes, gnames, gtext, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, gridcols);
-            int flexed = Round.rdFlexWidths(model, boxes, kids, facts, intr, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir);
+            int flexed = Round.rdFlexWidths(model, boxes, kids, facts, intr, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir, 0);
             int gridded = Round.rdGridWidths(model, boxes, kids, facts, intr, gridcols, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir);
+            int gridflexed = Round.rdFlexWidths(model, boxes, kids, facts, intr, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir, 1);
             int legends = Formlayout.flResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
             int shrunk = Round.rdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.newCells(), broot, inline, dir);
             int absw = pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
@@ -399,7 +400,7 @@ public final class Projloop {
             if (tables > 0) {
                 tabled = Tablelayout.tlWidths(boxes, kids, facts, intr, broot, inline, dir, model);
             }
-            moved = ((((shrunk + absw) + flexed) + gridded) + tabled) + legends;
+            moved = (((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends;
             while ((moved > 0) && (pass < 4)) {
                 pjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);

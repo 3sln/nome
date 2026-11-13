@@ -1984,7 +1984,7 @@ public final class Round {
         }
         return moved;
     }
-    public static int rdFlexWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, nome.Port.Cells fitems, nome.Port.Cells flines, nome.Port.Cells lineitems, int root, int inline, int dir) {
+    public static int rdFlexWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, nome.Port.Cells fitems, nome.Port.Cells flines, nome.Port.Cells lineitems, int root, int inline, int dir, int phase) {
         // Every `row` flex container's item widths, resolved and written
         // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
         // over rows of the flex base size (the `flex-basis` where it is a
@@ -1998,6 +1998,12 @@ public final class Round {
         // containers it resolved. `widths` and the four item arenas are
         // scratch; a container inside an item reads the width its parent
         // had before this ran, which is the nested case's stated gap.
+        // 
+        // TWICE, AROUND THE GRIDS (P8.9 CD36): phase 0 resolves every
+        // container that is not inside a grid container, and phase 1, after
+        // `rd-grid-widths` has sized the tracks, every one that is -- a grid
+        // item's content width is its grid area's (css-grid-1 6.2, 11), so a
+        // growing item flexed against the grid container's width before.
         nome.Port.cellsDrop(widths, 0);
         int n = Boxtree.bxCount(boxes);
         int b = 0;
@@ -2015,9 +2021,32 @@ public final class Round {
             ratioBox += 1;
         }
         Blocklayout.blContentInline(model, boxes, kids, root, inline, dir, widths);
+        nome.Port.Cells gridded = nome.Port.newCells();
+        int gb = 0;
+        while (gb < n) {
+            nome.Port.cellsPush(gridded, 0);
+            gb += 1;
+        }
+        // Boxes come after their ancestors, so one walk marks every
+        // box under a grid container.
+        gb = 0;
+        while (gb < n) {
+            if ((Boxtree.bxAt(boxes, gb, Boxtree.bfInner()) == Display.itGrid()) || (nome.Port.cellsAt(gridded, gb) == 1)) {
+                int gcount = Boxtree.bxAt(boxes, gb, Boxtree.bfCount());
+                int gk = 0;
+                while (gk < gcount) {
+                    int gkid = Boxtree.bxKid(boxes, kids, gb, gk);
+                    if ((gkid >= 0) && (gkid < n)) {
+                        nome.Port.cellsSet(gridded, gkid, 1);
+                    }
+                    gk += 1;
+                }
+            }
+            gb += 1;
+        }
         b = 0;
         while (b < n) {
-            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlex()) {
+            if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlex()) && (nome.Port.cellsAt(gridded, b) == phase)) {
                 if (Blocklayout.bmAt(model, b, Blocklayout.bmFlexDir()) < 2) {
                     int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
                     int got = 0;
@@ -2105,7 +2134,7 @@ public final class Round {
                     }
                 }
             }
-            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlex()) {
+            if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlex()) && (nome.Port.cellsAt(gridded, b) == phase)) {
                 if (Blocklayout.bmAt(model, b, Blocklayout.bmFlexDir()) >= 2) {
                     wrote += rdFlexColumnWidths(model, boxes, kids, facts, intr, widths, b);
                     rdRefreshUnder(model, boxes, kids, widths, b, dir);

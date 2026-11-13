@@ -2010,7 +2010,7 @@ pub fn rd_settle_shrunk(mut model: &mut crate::port::Cells, boxes: &mut crate::p
     }
     return moved;
 }
-pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells, mut fitems: &mut crate::port::Cells, mut flines: &mut crate::port::Cells, mut lineitems: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
+pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells, mut fitems: &mut crate::port::Cells, mut flines: &mut crate::port::Cells, mut lineitems: &mut crate::port::Cells, root: i32, inline: i32, dir: i32, phase: i32) -> i32 {
     // Every `row` flex container's item widths, resolved and written
     // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
     // over rows of the flex base size (the `flex-basis` where it is a
@@ -2024,6 +2024,12 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
     // containers it resolved. `widths` and the four item arenas are
     // scratch; a container inside an item reads the width its parent
     // had before this ran, which is the nested case's stated gap.
+    // 
+    // TWICE, AROUND THE GRIDS (P8.9 CD36): phase 0 resolves every
+    // container that is not inside a grid container, and phase 1, after
+    // `rd-grid-widths` has sized the tracks, every one that is -- a grid
+    // item's content width is its grid area's (css-grid-1 6.2, 11), so a
+    // growing item flexed against the grid container's width before.
     crate::port::cells_drop(widths, 0);
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
@@ -2041,9 +2047,32 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
         ratio_box += 1;
     }
     bl_content_inline(model, boxes, kids, root, inline, dir, widths);
+    let gridded: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut gb: i32 = 0;
+    while gb < n {
+        crate::port::cells_push(gridded, 0);
+        gb += 1;
+    }
+    // Boxes come after their ancestors, so one walk marks every
+    // box under a grid container.
+    gb = 0;
+    while gb < n {
+        if (bx_at(boxes, gb, bf_inner()) == it_grid()) || (crate::port::cells_at(gridded, gb) == 1) {
+            let gcount: i32 = bx_at(boxes, gb, bf_count());
+            let mut gk: i32 = 0;
+            while gk < gcount {
+                let gkid: i32 = bx_kid(boxes, kids, gb, gk);
+                if (gkid >= 0) && (gkid < n) {
+                    crate::port::cells_set(gridded, gkid, 1);
+                }
+                gk += 1;
+            }
+        }
+        gb += 1;
+    }
     b = 0;
     while b < n {
-        if bx_at(boxes, b, bf_inner()) == it_flex() {
+        if (bx_at(boxes, b, bf_inner()) == it_flex()) && (crate::port::cells_at(gridded, b) == phase) {
             if bm_at(model, b, bm_flex_dir()) < 2 {
                 let count: i32 = bx_at(boxes, b, bf_count());
                 let mut got: i32 = 0;
@@ -2131,7 +2160,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 }
             }
         }
-        if bx_at(boxes, b, bf_inner()) == it_flex() {
+        if (bx_at(boxes, b, bf_inner()) == it_flex()) && (crate::port::cells_at(gridded, b) == phase) {
             if bm_at(model, b, bm_flex_dir()) >= 2 {
                 wrote += rd_flex_column_widths(model, boxes, kids, facts, intr, widths, b);
                 rd_refresh_under(model, boxes, kids, widths, b, dir);

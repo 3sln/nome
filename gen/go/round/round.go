@@ -2122,7 +2122,7 @@ func RdSettleShrunk(model *port.Cells, boxes *port.Cells, kids *port.Cells, widt
 	return moved
 }
 
-func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, fitems *port.Cells, flines *port.Cells, lineitems *port.Cells, root int32, inline int32, dir int32) int32 {
+func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, fitems *port.Cells, flines *port.Cells, lineitems *port.Cells, root int32, inline int32, dir int32, phase int32) int32 {
 	// Every `row` flex container's item widths, resolved and written
 	// into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
 	// over rows of the flex base size (the `flex-basis` where it is a
@@ -2136,6 +2136,12 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 	// containers it resolved. `widths` and the four item arenas are
 	// scratch; a container inside an item reads the width its parent
 	// had before this ran, which is the nested case's stated gap.
+	//
+	// TWICE, AROUND THE GRIDS (P8.9 CD36): phase 0 resolves every
+	// container that is not inside a grid container, and phase 1, after
+	// `rd-grid-widths` has sized the tracks, every one that is -- a grid
+	// item's content width is its grid area's (css-grid-1 6.2, 11), so a
+	// growing item flexed against the grid container's width before.
 	port.CellsDrop(widths, 0)
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
@@ -2153,9 +2159,32 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 		ratioBox += 1
 	}
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
+	var gridded *port.Cells = port.NewCells()
+	var gb int32 = 0
+	for gb < n {
+		port.CellsPush(gridded, 0)
+		gb += 1
+	}
+	// Boxes come after their ancestors, so one walk marks every
+	// box under a grid container.
+	gb = 0
+	for gb < n {
+		if (boxtree.BxAt(boxes, gb, boxtree.BfInner()) == display.ItGrid()) || (port.CellsAt(gridded, gb) == 1) {
+			var gcount int32 = boxtree.BxAt(boxes, gb, boxtree.BfCount())
+			var gk int32 = 0
+			for gk < gcount {
+				var gkid int32 = boxtree.BxKid(boxes, kids, gb, gk)
+				if (gkid >= 0) && (gkid < n) {
+					port.CellsSet(gridded, gkid, 1)
+				}
+				gk += 1
+			}
+		}
+		gb += 1
+	}
 	b = 0
 	for b < n {
-		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex() {
+		if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex()) && (port.CellsAt(gridded, b) == phase) {
 			if blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) < 2 {
 				var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 				var got int32 = 0
@@ -2243,7 +2272,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				}
 			}
 		}
-		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex() {
+		if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex()) && (port.CellsAt(gridded, b) == phase) {
 			if blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) >= 2 {
 				wrote += rdFlexColumnWidths(model, boxes, kids, facts, intr, widths, b)
 				rdRefreshUnder(model, boxes, kids, widths, b, dir)

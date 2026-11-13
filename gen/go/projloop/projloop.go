@@ -445,8 +445,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// (D967) -- capped, as every loop over passes is.
 		intrinsic.InFill(boxes, kids, facts, model, intr, broot)
 		layoutfill.LoGridColumns(boxes, t, rows, sizes, gnames, gtext, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, gridcols)
-		var flexed int32 = round.RdFlexWidths(model, boxes, kids, facts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir)
+		var flexed int32 = round.RdFlexWidths(model, boxes, kids, facts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir, 0)
 		var gridded int32 = round.RdGridWidths(model, boxes, kids, facts, intr, gridcols, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir)
+		var gridflexed int32 = round.RdFlexWidths(model, boxes, kids, facts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir, 1)
 		var legends int32 = formlayout.FlResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir)
 		var shrunk int32 = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, inline, dir)
 		var absw int32 = pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
@@ -454,7 +455,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		if tables > 0 {
 			tabled = tablelayout.TlWidths(boxes, kids, facts, intr, broot, inline, dir, model)
 		}
-		moved = ((((shrunk + absw) + flexed) + gridded) + tabled) + legends
+		moved = (((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends
 		for (moved > 0) && (pass < 4) {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
 			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)

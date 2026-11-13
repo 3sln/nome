@@ -2285,7 +2285,7 @@
                                  ^:mut ^Cells frozen ^:mut ^Cells viol
                                  ^:mut ^Cells fitems ^:mut ^Cells flines
                                  ^:mut ^Cells lineitems
-                                 ^I32 root ^I32 inline ^I32 dir]
+                                 ^I32 root ^I32 inline ^I32 dir ^I32 phase]
   (comment "Every `row` flex container's item widths, resolved and written")
   (comment "into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,")
   (comment "over rows of the flex base size (the `flex-basis` where it is a")
@@ -2299,6 +2299,12 @@
   (comment "containers it resolved. `widths` and the four item arenas are")
   (comment "scratch; a container inside an item reads the width its parent")
   (comment "had before this ran, which is the nested case's stated gap.")
+  (comment "")
+  (comment "TWICE, AROUND THE GRIDS (P8.9 CD36): phase 0 resolves every")
+  (comment "container that is not inside a grid container, and phase 1, after")
+  (comment "`rd-grid-widths` has sized the tracks, every one that is -- a grid")
+  (comment "item's content width is its grid area's (css-grid-1 6.2, 11), so a")
+  (comment "growing item flexed against the grid container's width before.")
   (cells-drop widths 0)
   (let [^I32 n (bx-count boxes)
         ^:mut ^I32 b 0
@@ -2313,9 +2319,25 @@
         (do (ar-inline-minimum model ratio-box (bl-in-at intr ratio-box (bl-in-min)))
             (set ratio-box (+ ratio-box 1)))))
     (bl-content-inline model boxes kids root inline dir widths)
+    (let [^Cells gridded (new-cells) ^:mut ^I32 gb 0]
+      (while (< gb n)
+        (do (cells-push gridded 0)
+            (set gb (+ gb 1))))
+      (comment "Boxes come after their ancestors, so one walk marks every")
+      (comment "box under a grid container.")
+      (set gb 0)
+      (while (< gb n)
+        (do (if (or (== (bx-at boxes gb (bf-inner)) (it-grid)) (== (cells-at gridded gb) 1))
+              (let [^I32 gcount (bx-at boxes gb (bf-count)) ^:mut ^I32 gk 0]
+                (while (< gk gcount)
+                  (do (let [^I32 gkid (bx-kid boxes kids gb gk)]
+                        (if (and (>= gkid 0) (< gkid n))
+                          (cells-set gridded gkid 1)))
+                      (set gk (+ gk 1))))))
+            (set gb (+ gb 1))))
     (set b 0)
     (while (< b n)
-      (do (if (== (bx-at boxes b (bf-inner)) (it-flex))
+      (do (if (and (== (bx-at boxes b (bf-inner)) (it-flex)) (== (cells-at gridded b) phase))
             (if (< (bm-at model b (bm-flex-dir)) 2)
               (let [^I32 count (bx-at boxes b (bf-count))
                     ^:mut ^I32 got 0
@@ -2391,12 +2413,12 @@
                                      (cells-at widths b))
                       (rd-refresh-under model boxes kids widths b dir)
                       (set wrote (+ wrote 1)))))))
-          (if (== (bx-at boxes b (bf-inner)) (it-flex))
+          (if (and (== (bx-at boxes b (bf-inner)) (it-flex)) (== (cells-at gridded b) phase))
             (if (>= (bm-at model b (bm-flex-dir)) 2)
               (do (set wrote (+ wrote (rd-flex-column-widths model boxes kids facts
                                                              intr widths b)))
                   (rd-refresh-under model boxes kids widths b dir))))
-          (set b (+ b 1))))
+          (set b (+ b 1)))))
     (return wrote)))
 
 (defn ^I32 rd-grid-tracks [^Cells gridcols ^I32 b ^:mut ^Cells tracks]

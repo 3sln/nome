@@ -486,12 +486,17 @@
                                           (new-cells) (new-cells) (new-cells)
                                           (new-cells) (new-cells) (new-cells)
                                           (new-cells) (new-cells) broot inline
-                                          dir)
+                                          dir 0)
               ^I32 gridded (rd-grid-widths model boxes kids facts intr
                                            gridcols (new-cells) (new-cells)
                                            (new-cells) (new-cells) (new-cells)
                                            (new-cells) (new-cells) (new-cells)
                                            (new-cells) broot inline dir)
+              ^I32 gridflexed (rd-flex-widths model boxes kids facts intr
+                                              (new-cells) (new-cells) (new-cells)
+                                              (new-cells) (new-cells) (new-cells)
+                                              (new-cells) (new-cells) broot inline
+                                              dir 1)
               ^I32 legends (fl-resolve boxes kids nodes text t rows lens intr model broot inline dir)
               ^I32 shrunk (rd-shrink-inline-blocks model boxes kids intr
                                                    (new-cells) broot inline
@@ -499,7 +504,7 @@
               ^I32 absw (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)]
           (let [^:mut ^I32 tabled 0]
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
-            (set moved (+ (+ (+ (+ (+ shrunk absw) flexed) gridded) tabled) legends))))
+            (set moved (+ (+ (+ (+ (+ (+ shrunk absw) flexed) gridded) gridflexed) tabled) legends))))
         (while (and (> moved 0) (< pass 4))
           (do (pj-clear-text lines heights texts runs uni atomics)
               (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
