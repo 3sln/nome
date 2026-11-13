@@ -155,7 +155,13 @@ func LoFlexCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells
 		main = usedlen.UlRowGap()
 		cross = usedlen.UlColumnGap()
 	}
-	blocklayout.BmSetFlexBox(model, row, dir, LoJustify(usedtext.UtWord(t, rows, el, usedtext.UsJustifyContent(), kwtable.KwtJustifyContent())), usedlen.UlLength(lens, el, main))
+	var justify int32 = LoJustify(usedtext.UtWord(t, rows, el, usedtext.UsJustifyContent(), kwtable.KwtJustifyContent()))
+	// `normal` -- the initial value -- and `stretch` kept apart
+	// from `start` (P8.9 CD35): only they stretch a grid's tracks.
+	if (usedtext.UtWord(t, rows, el, usedtext.UsJustifyContent(), kwtable.KwtLayoutWord()) == 3) || (usedtext.UtWord(t, rows, el, usedtext.UsJustifyContent(), kwtable.KwtBorderImageWord()) == 0) {
+		justify = flexmain.MnJustifyNormal()
+	}
+	blocklayout.BmSetFlexBox(model, row, dir, justify, usedlen.UlLength(lens, el, main))
 	blocklayout.BmSetFlexWrap(model, row, wrap, usedlen.UlLength(lens, el, cross))
 	blocklayout.BmSetAlignContent(model, row, LoAlignContent(usedtext.UtWord(t, rows, el, usedtext.UsAlignContent(), kwtable.KwtAlignContent())))
 	return 0

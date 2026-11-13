@@ -19,6 +19,9 @@ pub fn mn_space_around() -> i32 {
 pub fn mn_space_evenly() -> i32 {
     return 5;
 }
+pub fn mn_justify_normal() -> i32 {
+    return 6;
+}
 pub fn mn_count(items: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(items) / 3;
 }

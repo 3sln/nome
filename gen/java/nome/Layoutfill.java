@@ -115,7 +115,13 @@ public final class Layoutfill {
             main = Usedlen.ulRowGap();
             cross = Usedlen.ulColumnGap();
         }
-        Blocklayout.bmSetFlexBox(model, row, dir, loJustify(Usedtext.utWord(t, rows, el, Usedtext.usJustifyContent(), Kwtable.kwtJustifyContent())), Usedlen.ulLength(lens, el, main));
+        int justify = loJustify(Usedtext.utWord(t, rows, el, Usedtext.usJustifyContent(), Kwtable.kwtJustifyContent()));
+        // `normal` -- the initial value -- and `stretch` kept apart
+        // from `start` (P8.9 CD35): only they stretch a grid's tracks.
+        if ((Usedtext.utWord(t, rows, el, Usedtext.usJustifyContent(), Kwtable.kwtLayoutWord()) == 3) || (Usedtext.utWord(t, rows, el, Usedtext.usJustifyContent(), Kwtable.kwtBorderImageWord()) == 0)) {
+            justify = Flexmain.mnJustifyNormal();
+        }
+        Blocklayout.bmSetFlexBox(model, row, dir, justify, Usedlen.ulLength(lens, el, main));
         Blocklayout.bmSetFlexWrap(model, row, wrap, Usedlen.ulLength(lens, el, cross));
         Blocklayout.bmSetAlignContent(model, row, loAlignContent(Usedtext.utWord(t, rows, el, Usedtext.usAlignContent(), Kwtable.kwtAlignContent())));
         return 0;

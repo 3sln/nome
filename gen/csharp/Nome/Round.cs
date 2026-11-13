@@ -2498,7 +2498,13 @@ public static class Round {
                         nome.Port.CellsPush(gitems, hi + edge);
                         i += 1;
                     }
-                    Gridtrack.GtSize(rtracks, gitems, sizes, gscratch, line, 1, Gridtrack.GtDefinite());
+                    // css-grid-1 12.8: `auto` tracks stretch only under a
+                    // `normal` or `stretch` justify-content (P8.9 CD35).
+                    int stretchAuto = 0;
+                    if (Blocklayout.BmAt(model, b, Blocklayout.BmJustify()) == Flexmain.MnJustifyNormal()) {
+                        stretchAuto = 1;
+                    }
+                    Gridtrack.GtSize(rtracks, gitems, sizes, gscratch, line, stretchAuto, Gridtrack.GtDefinite());
                     // `justify-content` (D964): the space the tracks
                     // leave in the content width, before each column by
                     // `nome.flexmain`'s arithmetic over the column count.

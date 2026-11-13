@@ -2642,7 +2642,13 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					port.CellsPush(gitems, hi+edge)
 					i += 1
 				}
-				gridtrack.GtSize(rtracks, gitems, sizes, gscratch, line, 1, gridtrack.GtDefinite())
+				// css-grid-1 12.8: `auto` tracks stretch only under a
+				// `normal` or `stretch` justify-content (P8.9 CD35).
+				var stretchAuto int32 = 0
+				if blocklayout.BmAt(model, b, blocklayout.BmJustify()) == flexmain.MnJustifyNormal() {
+					stretchAuto = 1
+				}
+				gridtrack.GtSize(rtracks, gitems, sizes, gscratch, line, stretchAuto, gridtrack.GtDefinite())
 				// `justify-content` (D964): the space the tracks
 				// leave in the content width, before each column by
 				// `nome.flexmain`'s arithmetic over the column count.

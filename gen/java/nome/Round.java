@@ -2498,7 +2498,13 @@ public final class Round {
                         nome.Port.cellsPush(gitems, hi + edge);
                         i += 1;
                     }
-                    Gridtrack.gtSize(rtracks, gitems, sizes, gscratch, line, 1, Gridtrack.gtDefinite());
+                    // css-grid-1 12.8: `auto` tracks stretch only under a
+                    // `normal` or `stretch` justify-content (P8.9 CD35).
+                    int stretchAuto = 0;
+                    if (Blocklayout.bmAt(model, b, Blocklayout.bmJustify()) == Flexmain.mnJustifyNormal()) {
+                        stretchAuto = 1;
+                    }
+                    Gridtrack.gtSize(rtracks, gitems, sizes, gscratch, line, stretchAuto, Gridtrack.gtDefinite());
                     // `justify-content` (D964): the space the tracks
                     // leave in the content width, before each column by
                     // `nome.flexmain`'s arithmetic over the column count.

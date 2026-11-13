@@ -65,6 +65,7 @@
             [nome.kwtable :refer [kwt-flex-direction kwt-justify-content
                                   kwt-flex-wrap kwt-align-content
                                   kwt-column-fill kwt-column-span kwt-layout-word
+                                  kwt-border-image-word
                                   kwt-positioned kwt-justify kwt-grid-flow
                                   kwt-box-length kwt-box-sizing kwt-overflow kwt-clear
                                   kwt-out-of-flow kwt-float-side
@@ -91,7 +92,7 @@
                                       bm-mc-fill]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
                                    mn-space-between mn-space-around
-                                   mn-space-evenly]]
+                                   mn-space-evenly mn-justify-normal]]
             [nome.flexcross :refer [ca-flex-start ca-flex-end ca-center
                                     ca-stretch ca-space-between
                                     ca-space-around ca-space-evenly]]
@@ -194,10 +195,14 @@
     (if (>= dir 2)
       (do (set main (ul-row-gap))
           (set cross (ul-column-gap))))
-    (bm-set-flex-box model row dir
-                     (lo-justify (ut-word t rows el (us-justify-content)
-                                          (kwt-justify-content)))
-                     (ul-length lens el main))
+    (let [^:mut ^I32 justify (lo-justify (ut-word t rows el (us-justify-content)
+                                                  (kwt-justify-content)))]
+      (comment "`normal` -- the initial value -- and `stretch` kept apart")
+      (comment "from `start` (P8.9 CD35): only they stretch a grid's tracks.")
+      (if (or (== (ut-word t rows el (us-justify-content) (kwt-layout-word)) 3)
+              (== (ut-word t rows el (us-justify-content) (kwt-border-image-word)) 0))
+        (set justify (mn-justify-normal)))
+      (bm-set-flex-box model row dir justify (ul-length lens el main)))
     (bm-set-flex-wrap model row wrap (ul-length lens el cross))
     (bm-set-align-content model row
                           (lo-align-content (ut-word t rows el

@@ -31,6 +31,10 @@ func MnSpaceEvenly() int32 {
 	return 5
 }
 
+func MnJustifyNormal() int32 {
+	return 6
+}
+
 func MnCount(items *port.Cells) int32 {
 	return port.CellsLen(items) / 3
 }

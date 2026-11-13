@@ -89,7 +89,7 @@
                                     ex-rec-taken ex-ref-margin ex-ref-border
                                     ex-ref-padding]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
-            [nome.flexmain :refer [mn-spread]]
+            [nome.flexmain :refer [mn-spread mn-justify-normal]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
                                      po-cb-block po-auto]]
@@ -2743,7 +2743,11 @@
                           (cells-push gitems (+ lo edge))
                           (cells-push gitems (+ hi edge)))
                         (set i (+ i 1))))
-                  (gt-size rtracks gitems sizes gscratch line 1 (gt-definite))
+                  (comment "css-grid-1 12.8: `auto` tracks stretch only under a")
+                  (comment "`normal` or `stretch` justify-content (P8.9 CD35).")
+                  (let [^:mut ^I32 stretch-auto 0]
+                    (if (== (bm-at model b (bm-justify)) (mn-justify-normal)) (set stretch-auto 1))
+                    (gt-size rtracks gitems sizes gscratch line stretch-auto (gt-definite)))
                   (comment "`justify-content` (D964): the space the tracks")
                   (comment "leave in the content width, before each column by")
                   (comment "`nome.flexmain`'s arithmetic over the column count.")

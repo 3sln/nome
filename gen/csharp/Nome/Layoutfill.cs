@@ -115,7 +115,13 @@ public static class Layoutfill {
             main = Usedlen.UlRowGap();
             cross = Usedlen.UlColumnGap();
         }
-        Blocklayout.BmSetFlexBox(model, row, dir, LoJustify(Usedtext.UtWord(t, rows, el, Usedtext.UsJustifyContent(), Kwtable.KwtJustifyContent())), Usedlen.UlLength(lens, el, main));
+        int justify = LoJustify(Usedtext.UtWord(t, rows, el, Usedtext.UsJustifyContent(), Kwtable.KwtJustifyContent()));
+        // `normal` -- the initial value -- and `stretch` kept apart
+        // from `start` (P8.9 CD35): only they stretch a grid's tracks.
+        if ((Usedtext.UtWord(t, rows, el, Usedtext.UsJustifyContent(), Kwtable.KwtLayoutWord()) == 3) || (Usedtext.UtWord(t, rows, el, Usedtext.UsJustifyContent(), Kwtable.KwtBorderImageWord()) == 0)) {
+            justify = Flexmain.MnJustifyNormal();
+        }
+        Blocklayout.BmSetFlexBox(model, row, dir, justify, Usedlen.UlLength(lens, el, main));
         Blocklayout.BmSetFlexWrap(model, row, wrap, Usedlen.UlLength(lens, el, cross));
         Blocklayout.BmSetAlignContent(model, row, LoAlignContent(Usedtext.UtWord(t, rows, el, Usedtext.UsAlignContent(), Kwtable.KwtAlignContent())));
         return 0;

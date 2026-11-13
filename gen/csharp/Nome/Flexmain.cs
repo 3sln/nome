@@ -22,6 +22,9 @@ public static class Flexmain {
     public static int MnSpaceEvenly() {
         return 5;
     }
+    public static int MnJustifyNormal() {
+        return 6;
+    }
     public static int MnCount(nome.Port.Cells items) {
         return nome.Port.CellsLen(items) / 3;
     }

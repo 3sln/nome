@@ -41,6 +41,11 @@
 ;; AND css-align-3's `space-evenly` (D964), which every host had been reading
 ;; as `space-around`: the same space at both ends as between the items.
 (defn ^:pub ^I32 mn-space-evenly [] (return 5))
+;; AND `normal` (or `stretch`), which a flex container's main axis treats as
+;; `flex-start` -- every function here falls through to the start for it --
+;; but which alone lets a grid's `auto` tracks stretch (css-grid-1 12.8; P8.9
+;; CD35), so the grid must tell it from an authored `start`.
+(defn ^:pub ^I32 mn-justify-normal [] (return 6))
 
 ;; An item is THREE CELLS: its outer main size with every margin that is not
 ;; `auto` already in it, then whether its main-start margin is `auto` and

@@ -146,7 +146,13 @@ pub fn lo_flex_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::
         main = ul_row_gap();
         cross = ul_column_gap();
     }
-    bm_set_flex_box(model, row, dir, lo_justify(ut_word(t, rows, el, us_justify_content(), kwt_justify_content())), ul_length(lens, el, main));
+    let mut justify: i32 = lo_justify(ut_word(t, rows, el, us_justify_content(), kwt_justify_content()));
+    // `normal` -- the initial value -- and `stretch` kept apart
+    // from `start` (P8.9 CD35): only they stretch a grid's tracks.
+    if (ut_word(t, rows, el, us_justify_content(), kwt_layout_word()) == 3) || (ut_word(t, rows, el, us_justify_content(), kwt_border_image_word()) == 0) {
+        justify = mn_justify_normal();
+    }
+    bm_set_flex_box(model, row, dir, justify, ul_length(lens, el, main));
     bm_set_flex_wrap(model, row, wrap, ul_length(lens, el, cross));
     bm_set_align_content(model, row, lo_align_content(ut_word(t, rows, el, us_align_content(), kwt_align_content())));
     return 0;

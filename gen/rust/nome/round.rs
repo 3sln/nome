@@ -2524,7 +2524,13 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     crate::port::cells_push(gitems, hi + edge);
                     i += 1;
                 }
-                gt_size(rtracks, gitems, sizes, gscratch, line, 1, gt_definite());
+                // css-grid-1 12.8: `auto` tracks stretch only under a
+                // `normal` or `stretch` justify-content (P8.9 CD35).
+                let mut stretch_auto: i32 = 0;
+                if bm_at(model, b, bm_justify()) == mn_justify_normal() {
+                    stretch_auto = 1;
+                }
+                gt_size(rtracks, gitems, sizes, gscratch, line, stretch_auto, gt_definite());
                 // `justify-content` (D964): the space the tracks
                 // leave in the content width, before each column by
                 // `nome.flexmain`'s arithmetic over the column count.

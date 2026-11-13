@@ -6386,6 +6386,16 @@ func main() {
 		check("CD39: margins after a page-name change are kept",tmAll(cd39(`<div style="page:x">`)),cd39ref)
 		lastTwo:=func(body string) string { g:=tm(body); if len(g)<2 { return fmt.Sprint(g) }; return fmt.Sprint(g[len(g)-2:]) }
 		check("CD39: and on a page after a footnote",lastTwo(`<p style="margin:0">ab<span style="float:footnote">n</span></p><div style="break-before:page"><p style="margin:0">cd</p><p style="margin:30px 0 0">ef</p></div>`),lastTwo(cd39(`<div style="break-before:page">`)))
+		// CD35, css-grid-1 12.8: `auto` tracks are stretched into the free
+		// space only under a `normal` or `stretch` justify-content; under
+		// `start` the two columns are their contents' widths and "cd"
+		// follows "ab" (14.015625pt), under `end` the two end the page as
+		// two flex-end items do.
+		// The initial value stretches them, the control.
+		cd35:=func(j string) string { return at(`<div style="display:grid;grid-template-columns:auto auto;`+j+`">`+item("","ab")+item("","cd")+`</div>`,2) }
+		check("CD35: start does not stretch auto tracks",cd35("justify-content:start"),"14.015625 607.08984375")
+		check("CD35: nor end",cd35("justify-content:end"),at(`<div style="display:flex;justify-content:flex-end">`+item("","ab")+item("","cd")+`</div>`,2))
+		check("CD35: normal does",fmt.Sprint(cd35("")!=cd35("justify-content:start"),cd35("")==cd35("justify-content:stretch")),"true true")
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the
