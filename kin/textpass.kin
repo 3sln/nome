@@ -22,6 +22,7 @@
 ;; link's text covers, which emission places).
 (ns nome.textpass
   (:require [nome.formlayout :refer [fl-text-control fl-center fl-text-inset fl-date-spacing]]
+            [nome.formvalue :refer [fc-option-labels]]
             [nome.aspectratio :refer [ar-content-min ar-record-content]]
             [nome.shadowvalue :refer [sv-text-enabled]]
             [nome.filtervalue :refer [fv-enabled]]
@@ -972,6 +973,69 @@
     (cells-set intr (+ at (in-max)) pmax)
     (return pmax)))
 
+;; A DROP-DOWN BOX IS AS WIDE AS ITS WIDEST OPTION (P8.9 CD23; HTML 15.5.15,
+;; the select element's rendering, and CSS Sizing 3 5.1's intrinsic sizes of a
+;; replaced-like widget). A select's content is its SELECTED option's label
+;; (`fc-generate`), so it shrank to that label, and the value inset its arrow
+;; takes (`fl-text-inset`) cut the label's end off ("Practice websit"). Each
+;; option's label is shaped in the select's own face and size, and the
+;; select's min- and max-content are the widest label plus the inset: the
+;; widget does not wrap, so both are that width.
+(defn ^I32 tp-select-intrinsic [^Cells boxes ^Cells nodes ^Cells attrs
+                                ^Cells text ^Blob t ^Cells rows ^Cells sizes
+                                ^Blobs faces ^Cells ff ^Cells fnm ^Cells ftx
+                                ^Cells cover ^Cells ranges ^:mut ^Cells memo
+                                ^Cells owner ^I32 el ^I32 pface ^I32 root
+                                ^:mut ^Cells bface ^:mut ^Cells intr ^I32 b]
+  (if (< el 0)
+    (return 0))
+  (if (== (cells-len owner) 0)
+    (return 0))
+  (let [^Cells labels (new-cells)
+        ^Cells starts (new-cells)
+        ^I32 count (fc-option-labels nodes attrs text el labels starts)
+        ^I32 at (* b (in-stride))
+        ^:mut ^I32 widest (cells-at intr (+ at (in-max)))
+        ^:mut ^I32 k 0]
+    (if (== count 0)
+      (return 0))
+    (while (< k count)
+      (let [^I32 from (cells-at starts k)
+            ^:mut ^I32 to (cells-len labels)
+            ^Cells lcps (new-cells)
+            ^Cells lowner (new-cells)
+            ^Cells lscripts (new-cells)
+            ^Cells lface (new-cells)
+            ^Cells lsizes (new-cells)
+            ^Cells lbuf (new-cells)
+            ^:mut ^I32 i 0
+            ^:mut ^I32 w 0]
+        (if (< (+ k 1) count)
+          (set to (cells-at starts (+ k 1))))
+        (set i from)
+        (while (< i to)
+          (do (cells-push lcps (cells-at labels i))
+              (cells-push lowner (cells-at owner 0))
+              (set i (+ i 1))))
+        (if (> (cells-len lcps) 0)
+          (let [^I32 lsize (tp-para-faces boxes nodes t rows sizes faces ff fnm
+                                          ftx cover ranges memo lcps lowner el
+                                          pface root bface lface lsizes)]
+            (tp-script-runs lcps lscripts)
+            (tp-para-shape faces memo lcps (new-cells) lscripts lface lsizes
+                           lsize lbuf)
+            (set i 0)
+            (while (< i (sh-buffer-len lbuf))
+              (do (set w (+ w (sh-advance-at lbuf i)))
+                  (set i (+ i 1))))
+            (if (> w widest)
+              (set widest w))))
+        (set k (+ k 1))))
+    (let [^I32 used (+ widest (fl-text-inset boxes nodes attrs text t rows b))]
+      (cells-set intr (+ at (in-min)) used)
+      (cells-set intr (+ at (in-max)) used)
+      (return used))))
+
 ;; A BOX AT ITS MAX-CONTENT HOLDS ITS TEXT ON ONE LINE (D1231; css-sizing-3
 ;; 5.1: the max-content size is the width with no soft wrap). The breaker fits
 ;; with D1133's refined widths, which carry the sub-LU fractions per-glyph
@@ -1604,6 +1668,9 @@
                                minlines maxlines)
             (ln-refine cps buf precision lx painted)
             (tp-intrinsic-refined intr cps lx painted minlines maxlines b)
+            (tp-select-intrinsic boxes nodes attrs text t rows sizes faces ff
+                                 fnm ftx cover ranges memo owner el pface root
+                                 bface intr b)
             (let [^:mut ^I32 count 0
                   ^Cells spots (new-cells)
                   ^:mut ^I32 banded 0

@@ -6285,6 +6285,20 @@ func main() {
 		cd28btn:=`<button style="font:16px A;vertical-align:top;margin:0;height:30px">ab</button>`
 		check("CD28: a select's value in an inline-block is where a top-level select's is",cd28("40px",cd28sel)+" / "+cd28("10px",cd28sel),cd28("",cd28sel)+" / "+cd28("",cd28sel))
 		check("CD28: and an input's and a button's",cd28("40px",cd28in)+" / "+cd28("40px",cd28btn),cd28("",cd28in)+" / "+cd28("",cd28btn))
+		// CD23, HTML 15.5.15: a drop-down box is as wide as its widest
+		// option, whichever is selected, and its value is not cut by the
+		// room its arrow takes (fl-text-inset, 4px): the "z" after a select
+		// of "ab" and "abcdef" is where it is after a select of "abcdef"
+		// alone, an optgroup's options count, and the inset is inside the
+		// widget's width (with `appearance:none`, which has no arrow, the
+		// "z" is 3pt to the left). A specified width still wins.
+		cd23:=func(opts, style string, z int) float64 {
+			v,_:=strconv.ParseFloat(strings.Fields(at(`<p style="width:auto"><select style="font:16px A;`+style+`">`+opts+`</select>z</p>`,z))[0],64); return v
+		}
+		cd23wide:=cd23(`<option>abcdef</option>`,"",6)
+		check("CD23: a select is as wide as its widest option",fmt.Sprint(cd23(`<option>ab</option><option>abcdef</option>`,"",2)," ",cd23(`<option>abcdef</option><option selected>ab</option>`,"",2)," ",cd23(`<option>ab</option><optgroup label=g><option>abcdef</option></optgroup>`,"",2)),fmt.Sprint(cd23wide," ",cd23wide," ",cd23wide))
+		check("CD23: its arrow's room is inside its width",fmt.Sprint(cd23wide-cd23(`<option>abcdef</option>`,"appearance:none",6)),"3")
+		check("CD23: a specified width still wins",fmt.Sprint(cd23(`<option>ab</option><option>abcdef</option>`,"width:40px",2)),fmt.Sprint(cd23(`<option>ab</option>`,"width:40px",2)))
 		check("and stretch makes an item as tall as its line",
 			fillH(`<div style="display:flex">`+item("background-color:#00ff00", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;align-self:flex-start", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+

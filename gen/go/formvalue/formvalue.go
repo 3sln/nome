@@ -269,6 +269,47 @@ func fcOptionText(nodes *port.Cells, attrs *port.Cells, text *port.Cells, option
 	return fcCopy(raw, 0, rawSize, out, 1)
 }
 
+// EVERY OPTION'S LABEL (P8.9 CD23, HTML 15.5.15): a drop-down box is as
+
+// wide as its widest option, so the text pass measures each. Each label
+
+// goes into `out`, its start into `starts`; answers how many.
+
+func FcOptionLabels(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells, starts *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	port.CellsDrop(starts, 0)
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfTag()) != tags.TagSelect() {
+		return 0
+	}
+	var stack *port.Cells = port.NewCells()
+	var kid int32 = dom.NodeAt(nodes, el, dom.NfLast())
+	for kid >= 0 {
+		port.CellsPush(stack, kid)
+		kid = dom.NodeAt(nodes, kid, dom.NfPrev())
+	}
+	for port.CellsLen(stack) > 0 {
+		var last int32 = port.CellsLen(stack) - 1
+		var item int32 = port.CellsAt(stack, last)
+		var tag int32 = dom.NodeAt(nodes, item, dom.NfTag())
+		port.CellsDrop(stack, last)
+		if tag == tags.TagOption() {
+			port.CellsPush(starts, port.CellsLen(out))
+			fcOptionText(nodes, attrs, text, item, out)
+		}
+		if tag == tags.TagOptgroup() {
+			var child int32 = dom.NodeAt(nodes, item, dom.NfLast())
+			for child >= 0 {
+				port.CellsPush(stack, child)
+				child = dom.NodeAt(nodes, child, dom.NfPrev())
+			}
+		}
+	}
+	return port.CellsLen(starts)
+}
+
 var fcDefaultBytes [21]int32 = [21]int32{
 	83, 117, 98, 109, 105, 116, 82, 101, 115, 101, 116, 109, 109, 47, 100, 100,
 	47, 121, 121, 121, 121,

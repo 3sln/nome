@@ -18,6 +18,7 @@ use crate::nome::ellipsis::*;
 use crate::nome::filtervalue::*;
 use crate::nome::fontfeatures::*;
 use crate::nome::formlayout::*;
+use crate::nome::formvalue::*;
 use crate::nome::fragment::*;
 use crate::nome::inlineflow::*;
 use crate::nome::inlinerect::*;
@@ -975,6 +976,62 @@ pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     crate::port::cells_set(intr, at + in_max(), pmax);
     return pmax;
 }
+pub(crate) fn tp_select_intrinsic(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, owner: &mut crate::port::Cells, el: i32, pface: i32, root: i32, mut bface: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, b: i32) -> i32 {
+    if el < 0 {
+        return 0;
+    }
+    if crate::port::cells_len(owner) == 0 {
+        return 0;
+    }
+    let labels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let count: i32 = fc_option_labels(nodes, attrs, text, el, labels, starts);
+    let at: i32 = b * in_stride();
+    let mut widest: i32 = crate::port::cells_at(intr, at + in_max());
+    let mut k: i32 = 0;
+    if count == 0 {
+        return 0;
+    }
+    while k < count {
+        let from: i32 = crate::port::cells_at(starts, k);
+        let mut to: i32 = crate::port::cells_len(labels);
+        let lcps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let lowner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let lscripts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let lface: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let lsizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let lbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut i: i32 = 0;
+        let mut w: i32 = 0;
+        if (k + 1) < count {
+            to = crate::port::cells_at(starts, k + 1);
+        }
+        i = from;
+        while i < to {
+            crate::port::cells_push(lcps, crate::port::cells_at(labels, i));
+            crate::port::cells_push(lowner, crate::port::cells_at(owner, 0));
+            i += 1;
+        }
+        if crate::port::cells_len(lcps) > 0 {
+            let lsize: i32 = tp_para_faces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, lcps, lowner, el, pface, root, bface, lface, lsizes);
+            tp_script_runs(lcps, lscripts);
+            tp_para_shape(faces, memo, lcps, &mut crate::port::Cells::new(), lscripts, lface, lsizes, lsize, lbuf);
+            i = 0;
+            while i < sh_buffer_len(lbuf) {
+                w += sh_advance_at(lbuf, i);
+                i += 1;
+            }
+            if w > widest {
+                widest = w;
+            }
+        }
+        k += 1;
+    }
+    let used: i32 = widest + fl_text_inset(boxes, nodes, attrs, text, t, rows, b);
+    crate::port::cells_set(intr, at + in_min(), used);
+    crate::port::cells_set(intr, at + in_max(), used);
+    return used;
+}
 pub(crate) fn tp_refined_widest(cps: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, painted: &mut crate::port::Cells, measured: &mut crate::port::Cells, mode: i32) -> i32 {
     if crate::port::cells_len(painted) < (crate::port::cells_len(cps) + 3) {
         return 0;
@@ -1660,6 +1717,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b, minlines, maxlines);
     ln_refine(cps, buf, precision, lx, painted);
     tp_intrinsic_refined(intr, cps, lx, painted, minlines, maxlines, b);
+    tp_select_intrinsic(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, owner, el, pface, root, bface, intr, b);
     let mut count: i32 = 0;
     let spots: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut banded: i32 = 0;

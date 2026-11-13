@@ -252,6 +252,43 @@ public final class Formvalue {
         int rawSize = nome.Port.cellsLen(raw);
         return fcCopy(raw, 0, rawSize, out, 1);
     }
+    // EVERY OPTION'S LABEL (P8.9 CD23, HTML 15.5.15): a drop-down box is as
+    // wide as its widest option, so the text pass measures each. Each label
+    // goes into `out`, its start into `starts`; answers how many.
+    public static int fcOptionLabels(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells out, nome.Port.Cells starts) {
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsDrop(starts, 0);
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfTag()) != Tags.tagSelect()) {
+            return 0;
+        }
+        nome.Port.Cells stack = nome.Port.newCells();
+        int kid = Dom.nodeAt(nodes, el, Dom.nfLast());
+        while (kid >= 0) {
+            nome.Port.cellsPush(stack, kid);
+            kid = Dom.nodeAt(nodes, kid, Dom.nfPrev());
+        }
+        while (nome.Port.cellsLen(stack) > 0) {
+            int last = nome.Port.cellsLen(stack) - 1;
+            int item = nome.Port.cellsAt(stack, last);
+            int tag = Dom.nodeAt(nodes, item, Dom.nfTag());
+            nome.Port.cellsDrop(stack, last);
+            if (tag == Tags.tagOption()) {
+                nome.Port.cellsPush(starts, nome.Port.cellsLen(out));
+                fcOptionText(nodes, attrs, text, item, out);
+            }
+            if (tag == Tags.tagOptgroup()) {
+                int child = Dom.nodeAt(nodes, item, Dom.nfLast());
+                while (child >= 0) {
+                    nome.Port.cellsPush(stack, child);
+                    child = Dom.nodeAt(nodes, child, Dom.nfPrev());
+                }
+            }
+        }
+        return nome.Port.cellsLen(starts);
+    }
     public static final int[] FC_DEFAULT_BYTES = {
         83, 117, 98, 109, 105, 116, 82, 101, 115, 101, 116, 109, 109, 47, 100, 100,
         47, 121, 121, 121, 121

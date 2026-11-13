@@ -21,6 +21,7 @@ import (
 	"nome/filtervalue"
 	"nome/fontfeatures"
 	"nome/formlayout"
+	"nome/formvalue"
 	"nome/fragment"
 	"nome/inlineflow"
 	"nome/inlinerect"
@@ -1011,6 +1012,63 @@ func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mod
 	return pmax
 }
 
+func tpSelectIntrinsic(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, owner *port.Cells, el int32, pface int32, root int32, bface *port.Cells, intr *port.Cells, b int32) int32 {
+	if el < 0 {
+		return 0
+	}
+	if port.CellsLen(owner) == 0 {
+		return 0
+	}
+	var labels *port.Cells = port.NewCells()
+	var starts *port.Cells = port.NewCells()
+	var count int32 = formvalue.FcOptionLabels(nodes, attrs, text, el, labels, starts)
+	var at int32 = b * intrinsic.InStride()
+	var widest int32 = port.CellsAt(intr, at+intrinsic.InMax())
+	var k int32 = 0
+	if count == 0 {
+		return 0
+	}
+	for k < count {
+		var from int32 = port.CellsAt(starts, k)
+		var to int32 = port.CellsLen(labels)
+		var lcps *port.Cells = port.NewCells()
+		var lowner *port.Cells = port.NewCells()
+		var lscripts *port.Cells = port.NewCells()
+		var lface *port.Cells = port.NewCells()
+		var lsizes *port.Cells = port.NewCells()
+		var lbuf *port.Cells = port.NewCells()
+		var i int32 = 0
+		var w int32 = 0
+		if (k + 1) < count {
+			to = port.CellsAt(starts, k+1)
+		}
+		i = from
+		for i < to {
+			port.CellsPush(lcps, port.CellsAt(labels, i))
+			port.CellsPush(lowner, port.CellsAt(owner, 0))
+			i += 1
+		}
+		if port.CellsLen(lcps) > 0 {
+			var lsize int32 = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, lcps, lowner, el, pface, root, bface, lface, lsizes)
+			TpScriptRuns(lcps, lscripts)
+			TpParaShape(faces, memo, lcps, port.NewCells(), lscripts, lface, lsizes, lsize, lbuf)
+			i = 0
+			for i < shape.ShBufferLen(lbuf) {
+				w += shape.ShAdvanceAt(lbuf, i)
+				i += 1
+			}
+			if w > widest {
+				widest = w
+			}
+		}
+		k += 1
+	}
+	var used int32 = widest + formlayout.FlTextInset(boxes, nodes, attrs, text, t, rows, b)
+	port.CellsSet(intr, at+intrinsic.InMin(), used)
+	port.CellsSet(intr, at+intrinsic.InMax(), used)
+	return used
+}
+
 func tpRefinedWidest(cps *port.Cells, lx *port.Cells, painted *port.Cells, measured *port.Cells, mode int32) int32 {
 	if port.CellsLen(painted) < (port.CellsLen(cps) + 3) {
 		return 0
@@ -1705,6 +1763,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b, minlines, maxlines)
 	lines.LnRefine(cps, buf, precision, lx, painted)
 	TpIntrinsicRefined(intr, cps, lx, painted, minlines, maxlines, b)
+	tpSelectIntrinsic(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, owner, el, pface, root, bface, intr, b)
 	var count int32 = 0
 	var spots *port.Cells = port.NewCells()
 	var banded int32 = 0

@@ -119,6 +119,28 @@
        (set kid (node-at nodes kid (nf-next)))))
   (let [^I32 raw-size (cells-len raw)] (return (fc-copy raw 0 raw-size out 1)))))
 
+(comment "EVERY OPTION'S LABEL (P8.9 CD23, HTML 15.5.15): a drop-down box is as")
+(comment "wide as its widest option, so the text pass measures each. Each label")
+(comment "goes into `out`, its start into `starts`; answers how many.")
+(defn ^:pub ^I32 fc-option-labels [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out ^:mut ^Cells starts]
+ (cells-drop out 0) (cells-drop starts 0)
+ (if (< el 0) (return 0))
+ (if (!= (node-at nodes el (nf-tag)) (tag-select)) (return 0))
+ (let [^Cells stack (new-cells) ^:mut ^I32 kid (node-at nodes el (nf-last))]
+  (while (>= kid 0)
+   (do (cells-push stack kid) (set kid (node-at nodes kid (nf-prev)))))
+  (while (> (cells-len stack) 0)
+   (let [^I32 last (- (cells-len stack) 1) ^I32 item (cells-at stack last)
+         ^I32 tag (node-at nodes item (nf-tag))]
+    (cells-drop stack last)
+    (if (== tag (tag-option))
+     (do (cells-push starts (cells-len out))
+         (fc-option-text nodes attrs text item out)))
+    (if (== tag (tag-optgroup))
+     (let [^:mut ^I32 child (node-at nodes item (nf-last))]
+      (while (>= child 0) (do (cells-push stack child) (set child (node-at nodes child (nf-prev)))))))))
+  (return (cells-len starts))))
+
 (defdata fc-default-bytes :emitter kin.lang/flat-array :data [83 117 98 109 105 116 82 101 115 101 116 109 109 47 100 100 47 121 121 121 121] :accessors {^I32 fc-default-byte [^I32 ignored ^I32 i]})
 (defn ^I32 fc-default [^I32 kind ^:mut ^Cells out]
  (let [^:mut ^I32 at 0 ^:mut ^I32 n 0 ^:mut ^I32 i 0]

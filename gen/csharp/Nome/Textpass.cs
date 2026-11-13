@@ -933,6 +933,62 @@ public static class Textpass {
         nome.Port.CellsSet(intr, at + Intrinsic.InMax(), pmax);
         return pmax;
     }
+    internal static int TpSelectIntrinsic(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells owner, int el, int pface, int root, nome.Port.Cells bface, nome.Port.Cells intr, int b) {
+        if (el < 0) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(owner) == 0) {
+            return 0;
+        }
+        nome.Port.Cells labels = nome.Port.NewCells();
+        nome.Port.Cells starts = nome.Port.NewCells();
+        int count = Formvalue.FcOptionLabels(nodes, attrs, text, el, labels, starts);
+        int at = b * Intrinsic.InStride();
+        int widest = nome.Port.CellsAt(intr, at + Intrinsic.InMax());
+        int k = 0;
+        if (count == 0) {
+            return 0;
+        }
+        while (k < count) {
+            int from = nome.Port.CellsAt(starts, k);
+            int to = nome.Port.CellsLen(labels);
+            nome.Port.Cells lcps = nome.Port.NewCells();
+            nome.Port.Cells lowner = nome.Port.NewCells();
+            nome.Port.Cells lscripts = nome.Port.NewCells();
+            nome.Port.Cells lface = nome.Port.NewCells();
+            nome.Port.Cells lsizes = nome.Port.NewCells();
+            nome.Port.Cells lbuf = nome.Port.NewCells();
+            int i = 0;
+            int w = 0;
+            if ((k + 1) < count) {
+                to = nome.Port.CellsAt(starts, k + 1);
+            }
+            i = from;
+            while (i < to) {
+                nome.Port.CellsPush(lcps, nome.Port.CellsAt(labels, i));
+                nome.Port.CellsPush(lowner, nome.Port.CellsAt(owner, 0));
+                i += 1;
+            }
+            if (nome.Port.CellsLen(lcps) > 0) {
+                int lsize = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, lcps, lowner, el, pface, root, bface, lface, lsizes);
+                TpScriptRuns(lcps, lscripts);
+                TpParaShape(faces, memo, lcps, nome.Port.NewCells(), lscripts, lface, lsizes, lsize, lbuf);
+                i = 0;
+                while (i < Shape.ShBufferLen(lbuf)) {
+                    w += Shape.ShAdvanceAt(lbuf, i);
+                    i += 1;
+                }
+                if (w > widest) {
+                    widest = w;
+                }
+            }
+            k += 1;
+        }
+        int used = widest + Formlayout.FlTextInset(boxes, nodes, attrs, text, t, rows, b);
+        nome.Port.CellsSet(intr, at + Intrinsic.InMin(), used);
+        nome.Port.CellsSet(intr, at + Intrinsic.InMax(), used);
+        return used;
+    }
     internal static int TpRefinedWidest(nome.Port.Cells cps, nome.Port.Cells lx, nome.Port.Cells painted, nome.Port.Cells measured, int mode) {
         if (nome.Port.CellsLen(painted) < (nome.Port.CellsLen(cps) + 3)) {
             return 0;
@@ -1618,6 +1674,7 @@ public static class Textpass {
         TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b, minlines, maxlines);
         Lines.LnRefine(cps, buf, precision, lx, painted);
         TpIntrinsicRefined(intr, cps, lx, painted, minlines, maxlines, b);
+        TpSelectIntrinsic(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, owner, el, pface, root, bface, intr, b);
         int count = 0;
         nome.Port.Cells spots = nome.Port.NewCells();
         int banded = 0;

@@ -253,6 +253,43 @@ pub(crate) fn fc_option_text(nodes: &mut crate::port::Cells, attrs: &mut crate::
     let raw_size: i32 = crate::port::cells_len(raw);
     return fc_copy(raw, 0, raw_size, out, 1);
 }
+// EVERY OPTION'S LABEL (P8.9 CD23, HTML 15.5.15): a drop-down box is as
+// wide as its widest option, so the text pass measures each. Each label
+// goes into `out`, its start into `starts`; answers how many.
+pub fn fc_option_labels(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells, mut starts: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_drop(starts, 0);
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_tag()) != tag_select() {
+        return 0;
+    }
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut kid: i32 = node_at(nodes, el, nf_last());
+    while kid >= 0 {
+        crate::port::cells_push(stack, kid);
+        kid = node_at(nodes, kid, nf_prev());
+    }
+    while crate::port::cells_len(stack) > 0 {
+        let last: i32 = crate::port::cells_len(stack) - 1;
+        let item: i32 = crate::port::cells_at(stack, last);
+        let tag: i32 = node_at(nodes, item, nf_tag());
+        crate::port::cells_drop(stack, last);
+        if tag == tag_option() {
+            crate::port::cells_push(starts, crate::port::cells_len(out));
+            fc_option_text(nodes, attrs, text, item, out);
+        }
+        if tag == tag_optgroup() {
+            let mut child: i32 = node_at(nodes, item, nf_last());
+            while child >= 0 {
+                crate::port::cells_push(stack, child);
+                child = node_at(nodes, child, nf_prev());
+            }
+        }
+    }
+    return crate::port::cells_len(starts);
+}
 pub(crate) static FC_DEFAULT_BYTES: [i32; 21] = [
     83, 117, 98, 109, 105, 116, 82, 101, 115, 101, 116, 109, 109, 47, 100, 100,
     47, 121, 121, 121, 121

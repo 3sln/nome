@@ -252,6 +252,43 @@ public static class Formvalue {
         int rawSize = nome.Port.CellsLen(raw);
         return FcCopy(raw, 0, rawSize, @out, 1);
     }
+    // EVERY OPTION'S LABEL (P8.9 CD23, HTML 15.5.15): a drop-down box is as
+    // wide as its widest option, so the text pass measures each. Each label
+    // goes into `out`, its start into `starts`; answers how many.
+    public static int FcOptionLabels(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells @out, nome.Port.Cells starts) {
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsDrop(starts, 0);
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfTag()) != Tags.TagSelect()) {
+            return 0;
+        }
+        nome.Port.Cells stack = nome.Port.NewCells();
+        int kid = Dom.NodeAt(nodes, el, Dom.NfLast());
+        while (kid >= 0) {
+            nome.Port.CellsPush(stack, kid);
+            kid = Dom.NodeAt(nodes, kid, Dom.NfPrev());
+        }
+        while (nome.Port.CellsLen(stack) > 0) {
+            int last = nome.Port.CellsLen(stack) - 1;
+            int item = nome.Port.CellsAt(stack, last);
+            int tag = Dom.NodeAt(nodes, item, Dom.NfTag());
+            nome.Port.CellsDrop(stack, last);
+            if (tag == Tags.TagOption()) {
+                nome.Port.CellsPush(starts, nome.Port.CellsLen(@out));
+                FcOptionText(nodes, attrs, text, item, @out);
+            }
+            if (tag == Tags.TagOptgroup()) {
+                int child = Dom.NodeAt(nodes, item, Dom.NfLast());
+                while (child >= 0) {
+                    nome.Port.CellsPush(stack, child);
+                    child = Dom.NodeAt(nodes, child, Dom.NfPrev());
+                }
+            }
+        }
+        return nome.Port.CellsLen(starts);
+    }
     internal static readonly int[] FcDefaultBytes = new int[] {
         83, 117, 98, 109, 105, 116, 82, 101, 115, 101, 116, 109, 109, 47, 100, 100,
         47, 121, 121, 121, 121

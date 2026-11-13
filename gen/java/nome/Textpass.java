@@ -933,6 +933,62 @@ public final class Textpass {
         nome.Port.cellsSet(intr, at + Intrinsic.inMax(), pmax);
         return pmax;
     }
+    public static int tpSelectIntrinsic(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells owner, int el, int pface, int root, nome.Port.Cells bface, nome.Port.Cells intr, int b) {
+        if (el < 0) {
+            return 0;
+        }
+        if (nome.Port.cellsLen(owner) == 0) {
+            return 0;
+        }
+        nome.Port.Cells labels = nome.Port.newCells();
+        nome.Port.Cells starts = nome.Port.newCells();
+        int count = Formvalue.fcOptionLabels(nodes, attrs, text, el, labels, starts);
+        int at = b * Intrinsic.inStride();
+        int widest = nome.Port.cellsAt(intr, at + Intrinsic.inMax());
+        int k = 0;
+        if (count == 0) {
+            return 0;
+        }
+        while (k < count) {
+            int from = nome.Port.cellsAt(starts, k);
+            int to = nome.Port.cellsLen(labels);
+            nome.Port.Cells lcps = nome.Port.newCells();
+            nome.Port.Cells lowner = nome.Port.newCells();
+            nome.Port.Cells lscripts = nome.Port.newCells();
+            nome.Port.Cells lface = nome.Port.newCells();
+            nome.Port.Cells lsizes = nome.Port.newCells();
+            nome.Port.Cells lbuf = nome.Port.newCells();
+            int i = 0;
+            int w = 0;
+            if ((k + 1) < count) {
+                to = nome.Port.cellsAt(starts, k + 1);
+            }
+            i = from;
+            while (i < to) {
+                nome.Port.cellsPush(lcps, nome.Port.cellsAt(labels, i));
+                nome.Port.cellsPush(lowner, nome.Port.cellsAt(owner, 0));
+                i += 1;
+            }
+            if (nome.Port.cellsLen(lcps) > 0) {
+                int lsize = tpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, lcps, lowner, el, pface, root, bface, lface, lsizes);
+                tpScriptRuns(lcps, lscripts);
+                tpParaShape(faces, memo, lcps, nome.Port.newCells(), lscripts, lface, lsizes, lsize, lbuf);
+                i = 0;
+                while (i < Shape.shBufferLen(lbuf)) {
+                    w += Shape.shAdvanceAt(lbuf, i);
+                    i += 1;
+                }
+                if (w > widest) {
+                    widest = w;
+                }
+            }
+            k += 1;
+        }
+        int used = widest + Formlayout.flTextInset(boxes, nodes, attrs, text, t, rows, b);
+        nome.Port.cellsSet(intr, at + Intrinsic.inMin(), used);
+        nome.Port.cellsSet(intr, at + Intrinsic.inMax(), used);
+        return used;
+    }
     public static int tpRefinedWidest(nome.Port.Cells cps, nome.Port.Cells lx, nome.Port.Cells painted, nome.Port.Cells measured, int mode) {
         if (nome.Port.cellsLen(painted) < (nome.Port.cellsLen(cps) + 3)) {
             return 0;
@@ -1618,6 +1674,7 @@ public final class Textpass {
         tpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b, minlines, maxlines);
         Lines.lnRefine(cps, buf, precision, lx, painted);
         tpIntrinsicRefined(intr, cps, lx, painted, minlines, maxlines, b);
+        tpSelectIntrinsic(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, owner, el, pface, root, bface, intr, b);
         int count = 0;
         nome.Port.Cells spots = nome.Port.newCells();
         int banded = 0;
