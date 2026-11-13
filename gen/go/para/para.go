@@ -2760,16 +2760,25 @@ func PaMetricParents(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, out
 		var rp int32 = port.CellsAt(out, b) - 1
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var hang int32 = -1
+		// AN ATOMIC INLINE ENDS THE CHAIN (P8.9 CD28, CSS 2.1 10.8):
+		// an inline-block, a form control or any inline-level box
+		// that is not `display: inline` lays its contents out in an
+		// inline formatting context of its own, whose root inline
+		// box is its strut. Only an inline box whose inner type is
+		// flow is a chain parent: a select's value in an
+		// inline-block took the inline-block's 40px line-height.
 		if rp >= 0 {
 			if boxtree.BxAt(boxes, rp, boxtree.BfOuter()) == display.OtInline() {
 				if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText()) {
 					var gp int32 = port.CellsAt(out, rp) - 1
 					if gp >= 0 {
 						if boxtree.BxAt(boxes, gp, boxtree.BfOuter()) == display.OtInline() {
-							hang = gp
+							if boxtree.BxAt(boxes, gp, boxtree.BfInner()) == display.ItFlow() {
+								hang = gp
+							}
 						}
 					}
-				} else {
+				} else if boxtree.BxAt(boxes, rp, boxtree.BfInner()) == display.ItFlow() {
 					hang = rp
 				}
 			}

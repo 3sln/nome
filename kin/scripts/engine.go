@@ -6266,6 +6266,25 @@ func main() {
 		check("CD15: a property it may not have is ignored",fmt.Sprint(fl1(`<style>p::first-letter{float:left;width:100px}</style>`+item("","ab"))),fmt.Sprint(cd15a))
 		check("CD15: a div's first letter is its first paragraph's",fmt.Sprint(fl1(`<style>div::first-letter{font-size:32px}</style><div>`+item("","ab")+`</div>`)),fmt.Sprint(cd15big))
 		check("CD15: an inline element has none",fmt.Sprint(fl1(`<style>span::first-letter{font-size:32px}</style><p style="width:auto"><span>ab</span></p>`)),fmt.Sprint(cd15a))
+		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
+		// inline formatting context of its own, whose root inline box is its
+		// strut, so a form control's value -- a text box that is the
+		// control's own child -- takes the control's line, not that of the
+		// inline-block around it. In a 40px line-height inline-block the
+		// value was set on a 40px line, 11px higher than a top-level
+		// select's (the D1247 replaced-in-atomic case, 2.55px there). Every
+		// box is top-aligned in a line-height:0 div, so the three readings
+		// are one; an input's and a button's value the same.
+		cd28:=func(lh, control string) string {
+			wrap:=control
+			if lh!="" { wrap=`<span style="display:inline-block;vertical-align:top;line-height:`+lh+`">`+control+`</span>` }
+			return at(`<div style="line-height:0">`+wrap+`</div>`,0)
+		}
+		cd28sel:=`<select style="font:16px A;vertical-align:top;margin:0;height:30px"><option>ab</option></select>`
+		cd28in:=`<input value="ab" style="font:16px A;vertical-align:top;margin:0;height:30px">`
+		cd28btn:=`<button style="font:16px A;vertical-align:top;margin:0;height:30px">ab</button>`
+		check("CD28: a select's value in an inline-block is where a top-level select's is",cd28("40px",cd28sel)+" / "+cd28("10px",cd28sel),cd28("",cd28sel)+" / "+cd28("",cd28sel))
+		check("CD28: and an input's and a button's",cd28("40px",cd28in)+" / "+cd28("40px",cd28btn),cd28("",cd28in)+" / "+cd28("",cd28btn))
 		check("and stretch makes an item as tall as its line",
 			fillH(`<div style="display:flex">`+item("background-color:#00ff00", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;align-self:flex-start", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+

@@ -2055,7 +2055,11 @@ paragraphs have their placements (D1223), so every one is drawn once. Its margin
 box is its height on the line (CSS 2.1 §10.8.1) in an anonymous block too: the
 text pass walks the boxes in post-order wherever a box holds an atomic inline
 numbered before it (D1252), and an absolutely positioned box takes no room on
-its line. A flex or
+its line. Its own paragraph's lines hang their inline boxes from its strut: a
+box's chain of inline ancestors (D935) stops at the first one that is not
+`display: inline`, so a form control's value -- a text box that is the
+control's own child -- is set on the control's line, not on that of an
+inline-block around it (D1261, CSS 2.1 §10.8). A flex or
 grid container's children are its items, placed by its own layout; the line the
 text pass measures for that container never places one again (D1223).
 

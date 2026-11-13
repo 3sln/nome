@@ -2629,16 +2629,25 @@ public final class Para {
             int rp = nome.Port.cellsAt(out, b) - 1;
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int hang = -1;
+            // AN ATOMIC INLINE ENDS THE CHAIN (P8.9 CD28, CSS 2.1 10.8):
+            // an inline-block, a form control or any inline-level box
+            // that is not `display: inline` lays its contents out in an
+            // inline formatting context of its own, whose root inline
+            // box is its strut. Only an inline box whose inner type is
+            // flow is a chain parent: a select's value in an
+            // inline-block took the inline-block's 40px line-height.
             if (rp >= 0) {
                 if (Boxtree.bxAt(boxes, rp, Boxtree.bfOuter()) == Display.otInline()) {
                     if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText())) {
                         int gp = nome.Port.cellsAt(out, rp) - 1;
                         if (gp >= 0) {
                             if (Boxtree.bxAt(boxes, gp, Boxtree.bfOuter()) == Display.otInline()) {
-                                hang = gp;
+                                if (Boxtree.bxAt(boxes, gp, Boxtree.bfInner()) == Display.itFlow()) {
+                                    hang = gp;
+                                }
                             }
                         }
-                    } else {
+                    } else if (Boxtree.bxAt(boxes, rp, Boxtree.bfInner()) == Display.itFlow()) {
                         hang = rp;
                     }
                 }

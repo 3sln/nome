@@ -2645,16 +2645,25 @@ pub fn pa_metric_parents(boxes: &mut crate::port::Cells, kids: &mut crate::port:
         let rp: i32 = crate::port::cells_at(out, b) - 1;
         let el: i32 = bx_at(boxes, b, bf_el());
         let mut hang: i32 = -1;
+        // AN ATOMIC INLINE ENDS THE CHAIN (P8.9 CD28, CSS 2.1 10.8):
+        // an inline-block, a form control or any inline-level box
+        // that is not `display: inline` lays its contents out in an
+        // inline formatting context of its own, whose root inline
+        // box is its strut. Only an inline box whose inner type is
+        // flow is a chain parent: a select's value in an
+        // inline-block took the inline-block's 40px line-height.
         if rp >= 0 {
             if bx_at(boxes, rp, bf_outer()) == ot_inline() {
                 if (el >= 0) && (node_at(nodes, el, nf_kind()) == nk_text()) {
                     let gp: i32 = crate::port::cells_at(out, rp) - 1;
                     if gp >= 0 {
                         if bx_at(boxes, gp, bf_outer()) == ot_inline() {
-                            hang = gp;
+                            if bx_at(boxes, gp, bf_inner()) == it_flow() {
+                                hang = gp;
+                            }
                         }
                     }
-                } else {
+                } else if bx_at(boxes, rp, bf_inner()) == it_flow() {
                     hang = rp;
                 }
             }
