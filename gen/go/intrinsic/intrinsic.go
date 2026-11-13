@@ -250,23 +250,58 @@ func inInnerMax(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 }
 
 func inFlex(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, field int32) int32 {
+	// css-flexbox-1 9.9.1: a row's max-content main size sums its
+	// items' max-content contributions and its gaps, and a single-line
+	// row's min-content size the min-content ones; a MULTI-LINE row's
+	// min-content size is its largest item's (P8.9 CD32).
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var i int32 = 0
 	var total int32 = 0
 	var count int32 = 0
+	var widest int32 = 0
+	var lines int32 = 0
+	if (field == InMin()) && (blocklayout.BmAt(model, box, blocklayout.BmFlexWrap()) != 0) {
+		lines = 1
+	}
 	for i < n {
 		var child int32 = boxtree.BxKid(boxes, kids, box, i)
 		if inCounts(facts, model, child) == 1 {
 			var inner int32 = InInner(boxes, kids, facts, model, intr, child, field)
-			total += InOuter(model, child, inner)
+			var outer int32 = InOuter(model, child, inner)
+			widest = lu.LuMax(widest, outer)
+			total += outer
 			count += 1
 		}
 		i += 1
 	}
+	if lines == 1 {
+		return widest
+	}
+	// The gap is a cyclic percentage's program where it has one
+	// (D1179, resolved against nought), else its length.
+	var gapLen int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmColGap()))
 	if count > 1 {
-		total += (count - 1) * layoutplans.MpEval(model, box, 41, 0, 0)
+		total += (count - 1) * layoutplans.MpEval(model, box, 41, 0, gapLen)
 	}
 	return total
+}
+
+func inSumsItems(boxes *port.Cells, model *port.Cells, box int32) int32 {
+	// Whether `box`'s intrinsic inline sizes are `in-flex`'s: a row
+	// flex container's always (P8.9 CD32; the block fold took its
+	// widest item, so a flex item that is a flex container laid its
+	// own items out at their minimum), and since D1179 any flex
+	// container with a cyclic percentage contribution.
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItFlex() {
+		return 0
+	}
+	if (layoutplans.MpFlags(model, box) & 128) == 128 {
+		return 1
+	}
+	if blocklayout.BmAt(model, box, blocklayout.BmFlexDir()) < 2 {
+		return 1
+	}
+	return 0
 }
 
 func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, field int32) int32 {
@@ -288,7 +323,7 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	// min is still the largest child, but max sums a run of floats --
 	// so `field` now picks the fold and not just the cell read at the
 	// bottom of it.
-	if ((layoutplans.MpFlags(model, box) & 128) == 128) && (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex()) {
+	if inSumsItems(boxes, model, box) == 1 {
 		return inFlex(boxes, kids, facts, model, intr, box, field)
 	}
 	var said int32 = blocklayout.BmInlineOf(model, box)
@@ -346,7 +381,7 @@ func InFill(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.
 		inSet(intr, box, ratioMin, ratioMax)
 		return 0
 	}
-	if ((layoutplans.MpFlags(model, box) & 128) == 128) && (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex()) {
+	if inSumsItems(boxes, model, box) == 1 {
 		var flexmin int32 = inFlex(boxes, kids, facts, model, intr, box, InMin())
 		var flexmax int32 = inFlex(boxes, kids, facts, model, intr, box, InMax())
 		inSet(intr, box, flexmin, flexmax)

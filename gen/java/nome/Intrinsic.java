@@ -218,23 +218,57 @@ public final class Intrinsic {
         return wide;
     }
     public static int inFlex(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box, int field) {
+        // css-flexbox-1 9.9.1: a row's max-content main size sums its
+        // items' max-content contributions and its gaps, and a single-line
+        // row's min-content size the min-content ones; a MULTI-LINE row's
+        // min-content size is its largest item's (P8.9 CD32).
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
         int i = 0;
         int total = 0;
         int count = 0;
+        int widest = 0;
+        int lines = 0;
+        if ((field == inMin()) && (Blocklayout.bmAt(model, box, Blocklayout.bmFlexWrap()) != 0)) {
+            lines = 1;
+        }
         while (i < n) {
             int child = Boxtree.bxKid(boxes, kids, box, i);
             if (inCounts(facts, model, child) == 1) {
                 int inner = inInner(boxes, kids, facts, model, intr, child, field);
-                total += inOuter(model, child, inner);
+                int outer = inOuter(model, child, inner);
+                widest = Lu.luMax(widest, outer);
+                total += outer;
                 count += 1;
             }
             i += 1;
         }
+        if (lines == 1) {
+            return widest;
+        }
+        // The gap is a cyclic percentage's program where it has one
+        // (D1179, resolved against nought), else its length.
+        int gapLen = Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmColGap()));
         if (count > 1) {
-            total += (count - 1) * Layoutplans.mpEval(model, box, 41, 0, 0);
+            total += (count - 1) * Layoutplans.mpEval(model, box, 41, 0, gapLen);
         }
         return total;
+    }
+    public static int inSumsItems(nome.Port.Cells boxes, nome.Port.Cells model, int box) {
+        // Whether `box`'s intrinsic inline sizes are `in-flex`'s: a row
+        // flex container's always (P8.9 CD32; the block fold took its
+        // widest item, so a flex item that is a flex container laid its
+        // own items out at their minimum), and since D1179 any flex
+        // container with a cyclic percentage contribution.
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itFlex()) {
+            return 0;
+        }
+        if ((Layoutplans.mpFlags(model, box) & 128) == 128) {
+            return 1;
+        }
+        if (Blocklayout.bmAt(model, box, Blocklayout.bmFlexDir()) < 2) {
+            return 1;
+        }
+        return 0;
     }
     public static int inInner(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box, int field) {
         // A box's own intrinsic inline size -- its CONTENT size, which
@@ -255,7 +289,7 @@ public final class Intrinsic {
         // min is still the largest child, but max sums a run of floats --
         // so `field` now picks the fold and not just the cell read at the
         // bottom of it.
-        if (((Layoutplans.mpFlags(model, box) & 128) == 128) && (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlex())) {
+        if (inSumsItems(boxes, model, box) == 1) {
             return inFlex(boxes, kids, facts, model, intr, box, field);
         }
         int said = Blocklayout.bmInlineOf(model, box);
@@ -311,7 +345,7 @@ public final class Intrinsic {
             inSet(intr, box, ratioMin, ratioMax);
             return 0;
         }
-        if (((Layoutplans.mpFlags(model, box) & 128) == 128) && (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlex())) {
+        if (inSumsItems(boxes, model, box) == 1) {
             int flexmin = inFlex(boxes, kids, facts, model, intr, box, inMin());
             int flexmax = inFlex(boxes, kids, facts, model, intr, box, inMax());
             inSet(intr, box, flexmin, flexmax);

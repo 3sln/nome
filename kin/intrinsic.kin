@@ -82,6 +82,7 @@
                                       bm-margin-inline-end
                                       bm-edges-inline-start
                                       bm-edges-inline-end
+                                      bm-flex-dir bm-flex-wrap bm-col-gap
                                       bl-in-stride bl-in-min bl-in-max
                                       bl-in-at]]
             [nome.sizing :refer [sz-is-auto sz-auto]]
@@ -337,15 +338,40 @@
     (return wide)))
 
 (defn ^I32 in-flex [^Cells boxes ^Cells kids ^Cells facts ^Cells model ^Cells intr ^I32 box ^I32 field]
-  (let [^I32 n (bx-at boxes box (bf-count)) ^:mut ^I32 i 0 ^:mut ^I32 total 0 ^:mut ^I32 count 0]
+  (comment "css-flexbox-1 9.9.1: a row's max-content main size sums its")
+  (comment "items' max-content contributions and its gaps, and a single-line")
+  (comment "row's min-content size the min-content ones; a MULTI-LINE row's")
+  (comment "min-content size is its largest item's (P8.9 CD32).")
+  (let [^I32 n (bx-at boxes box (bf-count)) ^:mut ^I32 i 0 ^:mut ^I32 total 0 ^:mut ^I32 count 0
+        ^:mut ^I32 widest 0
+        ^:mut ^I32 lines 0]
+    (if (and (== field (in-min)) (!= (bm-at model box (bm-flex-wrap)) 0))
+      (set lines 1))
     (while (< i n)
       (do (let [^I32 child (bx-kid boxes kids box i)]
             (if (== (in-counts facts model child) 1)
-              (let [^I32 inner (in-inner boxes kids facts model intr child field)]
-                (set total (+ total (in-outer model child inner))) (set count (+ count 1)))))
+              (let [^I32 inner (in-inner boxes kids facts model intr child field)
+                    ^I32 outer (in-outer model child inner)]
+                (set widest (lu-max widest outer))
+                (set total (+ total outer)) (set count (+ count 1)))))
           (set i (+ i 1))))
-    (if (> count 1) (set total (+ total (* (- count 1) (mp-eval model box 41 0 0)))))
+    (if (== lines 1) (return widest))
+    (comment "The gap is a cyclic percentage's program where it has one")
+    (comment "(D1179, resolved against nought), else its length.")
+    (let [^I32 gap-len (lu-clamp (bm-at model box (bm-col-gap)))]
+      (if (> count 1) (set total (+ total (* (- count 1) (mp-eval model box 41 0 gap-len))))))
     (return total)))
+
+(defn ^I32 in-sums-items [^Cells boxes ^Cells model ^I32 box]
+  (comment "Whether `box`'s intrinsic inline sizes are `in-flex`'s: a row")
+  (comment "flex container's always (P8.9 CD32; the block fold took its")
+  (comment "widest item, so a flex item that is a flex container laid its")
+  (comment "own items out at their minimum), and since D1179 any flex")
+  (comment "container with a cyclic percentage contribution.")
+  (if (!= (bx-at boxes box (bf-inner)) (it-flex)) (return 0))
+  (if (== (bit-and (mp-flags model box) 128) 128) (return 1))
+  (if (< (bm-at model box (bm-flex-dir)) 2) (return 1))
+  (return 0))
 
 (defn ^:pub ^I32 in-inner [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                            ^Cells intr ^I32 box ^I32 field]
@@ -367,7 +393,7 @@
   (comment "min is still the largest child, but max sums a run of floats --")
   (comment "so `field` now picks the fold and not just the cell read at the")
   (comment "bottom of it.")
-  (if (and (== (bit-and (mp-flags model box) 128) 128) (== (bx-at boxes box (bf-inner)) (it-flex)))
+  (if (== (in-sums-items boxes model box) 1)
     (return (in-flex boxes kids facts model intr box field)))
   (let [^I32 said (bm-inline-of model box)]
     (if (== (sz-is-auto said) 0)
@@ -416,7 +442,7 @@
     (let [^I32 ratio-min (ar-intrinsic model box (in-at intr box (in-min)))
           ^I32 ratio-max (ar-intrinsic model box (in-at intr box (in-max)))]
       (in-set intr box ratio-min ratio-max) (return 0)))
-  (if (and (== (bit-and (mp-flags model box) 128) 128) (== (bx-at boxes box (bf-inner)) (it-flex)))
+  (if (== (in-sums-items boxes model box) 1)
     (let [^I32 flexmin (in-flex boxes kids facts model intr box (in-min)) ^I32 flexmax (in-flex boxes kids facts model intr box (in-max))]
       (in-set intr box flexmin flexmax) (return 0)))
   (comment "A PICTURE WITH A PERCENTAGE `width` OR `max-width` (D1234): its")

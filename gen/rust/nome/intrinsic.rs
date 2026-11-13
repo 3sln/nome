@@ -225,23 +225,57 @@ pub(crate) fn in_inner_max(boxes: &mut crate::port::Cells, kids: &mut crate::por
     return wide;
 }
 pub(crate) fn in_flex(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // css-flexbox-1 9.9.1: a row's max-content main size sums its
+    // items' max-content contributions and its gaps, and a single-line
+    // row's min-content size the min-content ones; a MULTI-LINE row's
+    // min-content size is its largest item's (P8.9 CD32).
     let n: i32 = bx_at(boxes, r#box, bf_count());
     let mut i: i32 = 0;
     let mut total: i32 = 0;
     let mut count: i32 = 0;
+    let mut widest: i32 = 0;
+    let mut lines: i32 = 0;
+    if (field == in_min()) && (bm_at(model, r#box, bm_flex_wrap()) != 0) {
+        lines = 1;
+    }
     while i < n {
         let child: i32 = bx_kid(boxes, kids, r#box, i);
         if in_counts(facts, model, child) == 1 {
             let inner: i32 = in_inner(boxes, kids, facts, model, intr, child, field);
-            total += in_outer(model, child, inner);
+            let outer: i32 = in_outer(model, child, inner);
+            widest = lu_max(widest, outer);
+            total += outer;
             count += 1;
         }
         i += 1;
     }
+    if lines == 1 {
+        return widest;
+    }
+    // The gap is a cyclic percentage's program where it has one
+    // (D1179, resolved against nought), else its length.
+    let gap_len: i32 = lu_clamp(bm_at(model, r#box, bm_col_gap()));
     if count > 1 {
-        total += (count - 1) * mp_eval(model, r#box, 41, 0, 0);
+        total += (count - 1) * mp_eval(model, r#box, 41, 0, gap_len);
     }
     return total;
+}
+pub(crate) fn in_sums_items(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether `box`'s intrinsic inline sizes are `in-flex`'s: a row
+    // flex container's always (P8.9 CD32; the block fold took its
+    // widest item, so a flex item that is a flex container laid its
+    // own items out at their minimum), and since D1179 any flex
+    // container with a cyclic percentage contribution.
+    if bx_at(boxes, r#box, bf_inner()) != it_flex() {
+        return 0;
+    }
+    if (mp_flags(model, r#box) & 128) == 128 {
+        return 1;
+    }
+    if bm_at(model, r#box, bm_flex_dir()) < 2 {
+        return 1;
+    }
+    return 0;
 }
 pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     // A box's own intrinsic inline size -- its CONTENT size, which
@@ -262,7 +296,7 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
     // min is still the largest child, but max sums a run of floats --
     // so `field` now picks the fold and not just the cell read at the
     // bottom of it.
-    if ((mp_flags(model, r#box) & 128) == 128) && (bx_at(boxes, r#box, bf_inner()) == it_flex()) {
+    if in_sums_items(boxes, model, r#box) == 1 {
         return in_flex(boxes, kids, facts, model, intr, r#box, field);
     }
     let said: i32 = bm_inline_of(model, r#box);
@@ -318,7 +352,7 @@ pub fn in_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, fa
         in_set(intr, r#box, ratio_min, ratio_max);
         return 0;
     }
-    if ((mp_flags(model, r#box) & 128) == 128) && (bx_at(boxes, r#box, bf_inner()) == it_flex()) {
+    if in_sums_items(boxes, model, r#box) == 1 {
         let flexmin: i32 = in_flex(boxes, kids, facts, model, intr, r#box, in_min());
         let flexmax: i32 = in_flex(boxes, kids, facts, model, intr, r#box, in_max());
         in_set(intr, r#box, flexmin, flexmax);

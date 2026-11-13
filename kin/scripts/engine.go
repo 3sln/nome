@@ -6341,6 +6341,23 @@ func main() {
 		check("CD34: as 1 1 0px is",cd34("1 1 0px"),"239.0625 607.08984375")
 		check("CD34: a zero after one factor is a factor",cd34("1 0"),"239.0625 607.08984375")
 		check("CD34: a non-zero number after two factors is no basis",cd34("1 1 2"),at(`<div style="display:flex">`+item("","ab")+item("","cdcdcd")+`</div>`,2))
+		// CD32, css-flexbox-1 9.9.1: a row flex container's max-content size
+		// sums its items' max-content contributions and its gaps, so a row
+		// that is itself a flex item (of a row or a column) lays its items
+		// out at their max-content sizes, as at the top level; the block
+		// fold took its widest item, and "ab cd" wrapped. In a float (shrink
+		// to fit) the same, the control.
+		cd32in:=`<div style="display:flex;column-gap:20px">`+item("","ab cd")+item("","ef gh")+`</div>`
+		check("CD32: a row in a row lays its items out at max-content",tmSorted(`<div style="display:flex">`+cd32in+`</div>`),tmSorted(cd32in))
+		check("CD32: a row in a column the same",tmSorted(`<div style="display:flex;flex-direction:column;align-items:flex-start">`+cd32in+`</div>`),tmSorted(cd32in))
+		check("CD32: a row in a float the same",tmSorted(`<div style="float:left">`+cd32in+`</div>`),tmSorted(cd32in))
+		// And 9.9.1's min-content sizes, which a row that is an item of a
+		// 1px row is held at (4.5's automatic minimum): a single-line row's
+		// sums its items' (so "cd" stays beside "ab"), a wrapping one's is
+		// its widest item's (so "cd" wraps under "ab").
+		cd32min:=func(wrap string) string { return tmSorted(`<div style="display:flex;width:1px"><div style="display:flex;column-gap:20px;`+wrap+`">`+item("","ab")+item("","cd")+`</div></div>`) }
+		check("CD32: a single-line row's min-content sums its items",cd32min(""),tmSorted(`<div style="display:flex;column-gap:20px">`+item("","ab")+item("","cd")+`</div>`))
+		check("CD32: a wrapping row's is its widest item's",cd32min("flex-wrap:wrap"),tmSorted(item("","ab")+item("","cd")))
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the
