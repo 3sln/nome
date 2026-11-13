@@ -6196,6 +6196,13 @@ func main() {
 		check("CD11: a stretched column item's flex:1 item fills it",fillH(`<div style="display:flex;height:100px"><div style="display:flex;flex-direction:column">`+item("margin:0;flex:1;background-color:#00ff00","ab")+`</div></div>`),"75")
 		check("CD11: a flexed row item's line is its flexed size",fmt.Sprint(cd11y(at(`<div style="display:flex;flex-direction:column;height:100px"><div style="flex:1;display:flex;align-items:center">`+item("margin:0","ab")+`</div></div>`,0))),fmt.Sprint((cd11s+cd11e)/2))
 		check("CD11: an unflexed column item keeps its content size",fmt.Sprint(cd11y(at(`<div style="display:flex;flex-direction:column">`+cd11n+`</div>`,0))),fmt.Sprint(cd11s))
+		// And in a window (P8.9 CD11's paginated half, D1255 left it): a
+		// wrapping row whose second line is moved to the next page (an 825px
+		// page, a 700px spacer and a 100px first line) lays its stretched
+		// column item out at the line's 100px there too, so "ab" is centred
+		// where it is in the same line at the top of a page.
+		cd11line:=`<div style="height:100px;width:50px"></div><div style="display:flex;flex-direction:column;justify-content:center">`+item("margin:0","ab")+`</div>`
+		check("CD11: a paginated wrapping row's stretched column item justifies against its line",fmt.Sprint(cd11y(at(`<div style="height:700px"></div><div style="display:flex;flex-wrap:wrap"><div style="width:100%;height:100px"></div>`+cd11line+`</div>`,0))),fmt.Sprint(cd11y(at(`<div style="display:flex;flex-wrap:wrap">`+cd11line+`</div>`,0))))
 		// CD24, CSS 2.1 8.4 and 8.3.1: a percentage padding resolves against
 		// the containing block's inline size (637.5px here), and a box with
 		// non-zero block-start or block-end padding does not collapse through.

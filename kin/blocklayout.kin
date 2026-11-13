@@ -3289,6 +3289,7 @@
 
 (declarefn bl-flex-relay)
 (declarefn bl-flex-again)
+(declarefn bl-flex-redo)
 
 (defn ^I32 bl-flex-naturals [^:mut ^Cells kidbuf ^Cells frags ^I32 kmark
                              ^I32 count]
@@ -3553,6 +3554,7 @@
           (set linked -1))
         (if (== linked -1)
           (let [^I32 top0 (cells-at kidbuf (+ lbase (* l0 2)))
+                ^Cells wredo (new-cells)
                 ^I32 lastl (- stop 1)
                 ^:mut ^I32 wi 0
                 ^:mut ^I32 wk 0]
@@ -3563,12 +3565,15 @@
             (set linked 0)
             (while (< wi count)
               (do (let [^I32 wf (cells-at kidbuf (+ kmark (* wi 3)))
+                        ^I32 wbox (fr-at frags wf (ff-box))
                         ^I32 wl (bm-at model (fr-at frags wf (ff-box)) (bm-flex-line))
                         ^I32 wx (cells-at kidbuf (+ (+ kmark (* wi 3)) 1))
                         ^I32 wy (cells-at kidbuf (+ (+ kmark (* wi 3)) 2))]
                     (if (>= wl l0)
                       (if (< wl stop)
-                        (do (cells-set kidbuf (+ kmark (* linked 3)) wx)
+                        (do (cells-push wredo (bl-flex-redo boxes facts frags wbox wf
+                                                            (cells-at kidbuf (+ (+ kmark (* count 3)) wi))))
+                            (cells-set kidbuf (+ kmark (* linked 3)) wx)
                             (cells-set kidbuf (+ (+ kmark (* linked 3)) 1)
                                        (- wy lshift))
                             (cells-set kidbuf (+ (+ kmark (* linked 3)) 2)
@@ -3586,13 +3591,27 @@
                       (let [^I32 wline (bm-at model wkid (bm-flex-line))]
                         (if (>= wline l0)
                           (if (< wline stop)
-                            (let [^I32 rf (bl-isolated frags links results
-                                                       struts kidbuf boxes kids
-                                                       facts cands model flts
-                                                       brk lines tokens intr
-                                                       heights wkid inner
-                                                       (lu-none) -1
-                                                       (bk-type-page) mode dir)]
+                            (let [^I32 wsize (cells-at kidbuf (+ (+ kmark (* wi 3)) 2))
+                                  ^I32 wforced (- wsize (+ (lu-clamp (bm-at model wkid (bm-edges-block-start)))
+                                                           (lu-clamp (bm-at model wkid (bm-edges-block-end)))))
+                                  ^:mut ^I32 rf -1]
+                              (comment "AND A FLEXED OR STRETCHED ITEM THAT IS A FLEX")
+                              (comment "CONTAINER IS LAID OUT AT ITS DEFINITE SIZE (P8.9")
+                              (comment "CD11, css-flexbox-1 9.8, D1255's `bl-flex-relay`),")
+                              (comment "in a window as in a whole container.")
+                              (if (== (cells-at wredo wi) 1)
+                                (set rf (bl-flex-again frags links results struts
+                                                       kidbuf boxes kids facts cands
+                                                       model flts brk lines tokens
+                                                       intr heights wkid inner
+                                                       wforced mode dir))
+                                (set rf (bl-isolated frags links results
+                                                     struts kidbuf boxes kids
+                                                     facts cands model flts
+                                                     brk lines tokens intr
+                                                     heights wkid inner
+                                                     (lu-none) -1
+                                                     (bk-type-page) mode dir)))
                               (cells-set frags (+ (* rf (fr-stride)) (ff-block-size))
                                          (cells-at kidbuf (+ (+ kmark (* wi 3)) 2)))
                               (bl-buffer kidbuf rf

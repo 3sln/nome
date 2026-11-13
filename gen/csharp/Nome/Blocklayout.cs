@@ -3154,6 +3154,7 @@ public static class Blocklayout {
         }
         if (linked == -1) {
             int top0 = nome.Port.CellsAt(kidbuf, lbase + (l0 * 2));
+            nome.Port.Cells wredo = nome.Port.NewCells();
             int lastl = stop - 1;
             int wi = 0;
             int wk = 0;
@@ -3162,11 +3163,13 @@ public static class Blocklayout {
             linked = 0;
             while (wi < count) {
                 int wf = nome.Port.CellsAt(kidbuf, kmark + (wi * 3));
+                int wbox = Fragment.FrAt(frags, wf, Fragment.FfBox());
                 int wl = BmAt(model, Fragment.FrAt(frags, wf, Fragment.FfBox()), BmFlexLine());
                 int wx = nome.Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 1);
                 int wy = nome.Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 2);
                 if (wl >= l0) {
                     if (wl < stop) {
+                        nome.Port.CellsPush(wredo, BlFlexRedo(boxes, facts, frags, wbox, wf, nome.Port.CellsAt(kidbuf, (kmark + (count * 3)) + wi)));
                         nome.Port.CellsSet(kidbuf, kmark + (linked * 3), wx);
                         nome.Port.CellsSet(kidbuf, (kmark + (linked * 3)) + 1, wy - lshift);
                         nome.Port.CellsSet(kidbuf, (kmark + (linked * 3)) + 2, Fragment.FrAt(frags, wf, Fragment.FfBlockSize()));
@@ -3186,7 +3189,18 @@ public static class Blocklayout {
                     int wline = BmAt(model, wkid, BmFlexLine());
                     if (wline >= l0) {
                         if (wline < stop) {
-                            int rf = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+                            int wsize = nome.Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 2);
+                            int wforced = wsize - (Lu.LuClamp(BmAt(model, wkid, BmEdgesBlockStart())) + Lu.LuClamp(BmAt(model, wkid, BmEdgesBlockEnd())));
+                            int rf = -1;
+                            // AND A FLEXED OR STRETCHED ITEM THAT IS A FLEX
+                            // CONTAINER IS LAID OUT AT ITS DEFINITE SIZE (P8.9
+                            // CD11, css-flexbox-1 9.8, D1255's `bl-flex-relay`),
+                            // in a window as in a whole container.
+                            if (nome.Port.CellsAt(wredo, wi) == 1) {
+                                rf = BlFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wforced, mode, dir);
+                            } else {
+                                rf = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+                            }
                             nome.Port.CellsSet(frags, (rf * Fragment.FrStride()) + Fragment.FfBlockSize(), nome.Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 2));
                             BlBuffer(kidbuf, rf, nome.Port.CellsAt(kidbuf, kmark + (wi * 3)), nome.Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 1));
                             wi += 1;

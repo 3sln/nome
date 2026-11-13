@@ -3407,6 +3407,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	}
 	if linked == -1 {
 		var top0 int32 = port.CellsAt(kidbuf, lbase+(l0*2))
+		var wredo *port.Cells = port.NewCells()
 		var lastl int32 = stop - 1
 		var wi int32 = 0
 		var wk int32 = 0
@@ -3415,11 +3416,13 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		linked = 0
 		for wi < count {
 			var wf int32 = port.CellsAt(kidbuf, kmark+(wi*3))
+			var wbox int32 = fragment.FrAt(frags, wf, fragment.FfBox())
 			var wl int32 = BmAt(model, fragment.FrAt(frags, wf, fragment.FfBox()), BmFlexLine())
 			var wx int32 = port.CellsAt(kidbuf, (kmark+(wi*3))+1)
 			var wy int32 = port.CellsAt(kidbuf, (kmark+(wi*3))+2)
 			if wl >= l0 {
 				if wl < stop {
+					port.CellsPush(wredo, blFlexRedo(boxes, facts, frags, wbox, wf, port.CellsAt(kidbuf, (kmark+(count*3))+wi)))
 					port.CellsSet(kidbuf, kmark+(linked*3), wx)
 					port.CellsSet(kidbuf, (kmark+(linked*3))+1, wy-lshift)
 					port.CellsSet(kidbuf, (kmark+(linked*3))+2, fragment.FrAt(frags, wf, fragment.FfBlockSize()))
@@ -3439,7 +3442,18 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 				var wline int32 = BmAt(model, wkid, BmFlexLine())
 				if wline >= l0 {
 					if wline < stop {
-						var rf int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+						var wsize int32 = port.CellsAt(kidbuf, (kmark+(wi*3))+2)
+						var wforced int32 = wsize - (lu.LuClamp(BmAt(model, wkid, BmEdgesBlockStart())) + lu.LuClamp(BmAt(model, wkid, BmEdgesBlockEnd())))
+						var rf int32 = -1
+						// AND A FLEXED OR STRETCHED ITEM THAT IS A FLEX
+						// CONTAINER IS LAID OUT AT ITS DEFINITE SIZE (P8.9
+						// CD11, css-flexbox-1 9.8, D1255's `bl-flex-relay`),
+						// in a window as in a whole container.
+						if port.CellsAt(wredo, wi) == 1 {
+							rf = blFlexAgain(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wforced, mode, dir)
+						} else {
+							rf = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+						}
 						port.CellsSet(frags, (rf*fragment.FrStride())+fragment.FfBlockSize(), port.CellsAt(kidbuf, (kmark+(wi*3))+2))
 						blBuffer(kidbuf, rf, port.CellsAt(kidbuf, kmark+(wi*3)), port.CellsAt(kidbuf, (kmark+(wi*3))+1))
 						wi += 1

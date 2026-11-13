@@ -3174,6 +3174,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
     }
     if linked == -1 {
         let top0: i32 = crate::port::cells_at(kidbuf, lbase + (l0 * 2));
+        let wredo: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let lastl: i32 = stop - 1;
         let mut wi: i32 = 0;
         let mut wk: i32 = 0;
@@ -3182,11 +3183,13 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
         linked = 0;
         while wi < count {
             let wf: i32 = crate::port::cells_at(kidbuf, kmark + (wi * 3));
+            let wbox: i32 = fr_at(frags, wf, ff_box());
             let wl: i32 = bm_at(model, fr_at(frags, wf, ff_box()), bm_flex_line());
             let wx: i32 = crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 1);
             let wy: i32 = crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 2);
             if wl >= l0 {
                 if wl < stop {
+                    crate::port::cells_push(wredo, bl_flex_redo(boxes, facts, frags, wbox, wf, crate::port::cells_at(kidbuf, (kmark + (count * 3)) + wi)));
                     crate::port::cells_set(kidbuf, kmark + (linked * 3), wx);
                     crate::port::cells_set(kidbuf, (kmark + (linked * 3)) + 1, wy - lshift);
                     crate::port::cells_set(kidbuf, (kmark + (linked * 3)) + 2, fr_at(frags, wf, ff_block_size()));
@@ -3206,7 +3209,18 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 let wline: i32 = bm_at(model, wkid, bm_flex_line());
                 if wline >= l0 {
                     if wline < stop {
-                        let rf: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, lu_none(), -1, bk_type_page(), mode, dir);
+                        let wsize: i32 = crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 2);
+                        let wforced: i32 = wsize - (lu_clamp(bm_at(model, wkid, bm_edges_block_start())) + lu_clamp(bm_at(model, wkid, bm_edges_block_end())));
+                        let mut rf: i32 = -1;
+                        // AND A FLEXED OR STRETCHED ITEM THAT IS A FLEX
+                        // CONTAINER IS LAID OUT AT ITS DEFINITE SIZE (P8.9
+                        // CD11, css-flexbox-1 9.8, D1255's `bl-flex-relay`),
+                        // in a window as in a whole container.
+                        if crate::port::cells_at(wredo, wi) == 1 {
+                            rf = bl_flex_again(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wforced, mode, dir);
+                        } else {
+                            rf = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, lu_none(), -1, bk_type_page(), mode, dir);
+                        }
                         crate::port::cells_set(frags, (rf * fr_stride()) + ff_block_size(), crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 2));
                         bl_buffer(kidbuf, rf, crate::port::cells_at(kidbuf, kmark + (wi * 3)), crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 1));
                         wi += 1;

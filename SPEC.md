@@ -877,7 +877,8 @@ This stage owns:
   `flex: 0 1 auto` and resolves `align-self`/`justify-self: auto` against its
   container's `align-items`/`justify-items`. A flexed or stretched item that
   is itself a flex container with an `auto` height is laid out again at its
-  final size, which is definite (css-flexbox-1 §9.8, D1255).
+  final size, which is definite (css-flexbox-1 §9.8, D1255), in a wrapping
+  row's page window as in a whole container (D1264).
 * **The viewport is the first page's page area, and the three viewport-unit
   families are one.** `vw` and friends resolve against the page area of the
   first page of the projection (css-values-4 §6.1.2, css-page-3 §3: its edges
