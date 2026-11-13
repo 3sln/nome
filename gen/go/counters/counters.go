@@ -684,7 +684,7 @@ func CtPushRow(tree *port.Cells, parent int32, prev int32, boxed int32, hasReset
 	return 0
 }
 
-var lhFragBytes [355]int32 = [355]int32{
+var lhFragBytes [471]int32 = [471]int32{
 	58, 119, 104, 101, 114, 101, 40, 111, 108, 58, 110, 111, 116, 40, 91, 114,
 	101, 118, 101, 114, 115, 101, 100, 93, 41, 91, 115, 116, 97, 114, 116, 61,
 	34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
@@ -707,10 +707,17 @@ var lhFragBytes [355]int32 = [355]int32{
 	97, 116, 105, 111, 58, 97, 117, 116, 111, 32, 32, 47, 32, 58, 119, 104,
 	101, 114, 101, 40, 116, 97, 98, 108, 101, 91, 99, 101, 108, 108, 115, 112,
 	97, 99, 105, 110, 103, 98, 111, 114, 100, 101, 114, 45, 115, 112, 97, 99,
-	105, 110, 103,
+	105, 110, 103, 99, 101, 108, 108, 112, 97, 100, 100, 105, 110, 103, 34, 93,
+	41, 62, 58, 119, 104, 101, 114, 101, 40, 116, 98, 111, 100, 121, 44, 116,
+	104, 101, 97, 100, 44, 116, 102, 111, 111, 116, 41, 62, 58, 119, 104, 101,
+	114, 101, 40, 116, 114, 41, 62, 58, 119, 104, 101, 114, 101, 40, 116, 100,
+	44, 116, 104, 41, 44, 58, 119, 104, 101, 114, 101, 40, 116, 97, 98, 108,
+	101, 91, 34, 93, 41, 62, 58, 119, 104, 101, 114, 101, 40, 116, 114, 41,
+	62, 58, 119, 104, 101, 114, 101, 40, 116, 100, 44, 116, 104, 41, 123, 112,
+	97, 100, 100, 105, 110, 103, 58,
 }
 
-var lhFragSlots [50]int32 = [50]int32{
+var lhFragSlots [56]int32 = [56]int32{
 	0, 33,
 	33, 28,
 	61, 2,
@@ -736,6 +743,9 @@ var lhFragSlots [50]int32 = [50]int32{
 	317, 13,
 	330, 11,
 	341, 14,
+	355, 11,
+	366, 68,
+	434, 37,
 }
 
 func lhPushFrag(out *port.Cells, k int32) int32 {
@@ -1089,6 +1099,35 @@ func thAppend(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.
 						lhPushFrag(out, 24)
 						lhPushFrag(out, 16)
 						lhPushInt(out, v)
+						lhPushFrag(out, 17)
+						rules += 1
+					}
+				}
+			}
+			// AND ITS `cellpadding` (P8.9 CD45): HTML 15.3.10 maps it to
+			// the four padding properties of the td and th elements that
+			// have cells in THIS table -- its own rows', not a nested
+			// table's: `:where(table[cellpadding="8"])>:where(tbody,thead,
+			// tfoot)>:where(tr)>:where(td,th)` and the same without the
+			// row group, `{padding:8px}`.
+			var pa int32 = lhAttr(nodes, attrs, text, el, 25)
+			if pa >= 0 {
+				var pat int32 = dom.AttrAt(attrs, pa, dom.AfValue())
+				var pspan int32 = dom.AttrAt(attrs, pa, dom.AfValueSpan())
+				var pd int32 = lhDigitsAt(text, pat, pspan)
+				if pd >= 0 {
+					var pv int32 = lhInt(text, pat, pspan, pd)
+					if pv >= 0 {
+						lhPushFrag(out, 22)
+						lhPushFrag(out, 25)
+						lhPushFrag(out, 14)
+						lhPushString(out, text, pat, pspan)
+						lhPushFrag(out, 26)
+						lhPushFrag(out, 25)
+						lhPushFrag(out, 14)
+						lhPushString(out, text, pat, pspan)
+						lhPushFrag(out, 27)
+						lhPushInt(out, pv)
 						lhPushFrag(out, 17)
 						rules += 1
 					}

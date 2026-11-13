@@ -657,7 +657,14 @@ public final class Counters {
         97, 116, 105, 111, 58, 97, 117, 116, 111, 32, 32, 47, 32, 58, 119, 104,
         101, 114, 101, 40, 116, 97, 98, 108, 101, 91, 99, 101, 108, 108, 115, 112,
         97, 99, 105, 110, 103, 98, 111, 114, 100, 101, 114, 45, 115, 112, 97, 99,
-        105, 110, 103
+        105, 110, 103, 99, 101, 108, 108, 112, 97, 100, 100, 105, 110, 103, 34, 93,
+        41, 62, 58, 119, 104, 101, 114, 101, 40, 116, 98, 111, 100, 121, 44, 116,
+        104, 101, 97, 100, 44, 116, 102, 111, 111, 116, 41, 62, 58, 119, 104, 101,
+        114, 101, 40, 116, 114, 41, 62, 58, 119, 104, 101, 114, 101, 40, 116, 100,
+        44, 116, 104, 41, 44, 58, 119, 104, 101, 114, 101, 40, 116, 97, 98, 108,
+        101, 91, 34, 93, 41, 62, 58, 119, 104, 101, 114, 101, 40, 116, 114, 41,
+        62, 58, 119, 104, 101, 114, 101, 40, 116, 100, 44, 116, 104, 41, 123, 112,
+        97, 100, 100, 105, 110, 103, 58
     };
     public static final int[] LH_FRAG_SLOTS = {
         0, 33,
@@ -684,7 +691,10 @@ public final class Counters {
         314, 3,
         317, 13,
         330, 11,
-        341, 14
+        341, 14,
+        355, 11,
+        366, 68,
+        434, 37
     };
     public static int lhPushFrag(nome.Port.Cells out, int k) {
         int at = LH_FRAG_SLOTS[k * 2 + 0];
@@ -1020,6 +1030,35 @@ public final class Counters {
                             lhPushFrag(out, 24);
                             lhPushFrag(out, 16);
                             lhPushInt(out, v);
+                            lhPushFrag(out, 17);
+                            rules += 1;
+                        }
+                    }
+                }
+                // AND ITS `cellpadding` (P8.9 CD45): HTML 15.3.10 maps it to
+                // the four padding properties of the td and th elements that
+                // have cells in THIS table -- its own rows', not a nested
+                // table's: `:where(table[cellpadding="8"])>:where(tbody,thead,
+                // tfoot)>:where(tr)>:where(td,th)` and the same without the
+                // row group, `{padding:8px}`.
+                int pa = lhAttr(nodes, attrs, text, el, 25);
+                if (pa >= 0) {
+                    int pat = Dom.attrAt(attrs, pa, Dom.afValue());
+                    int pspan = Dom.attrAt(attrs, pa, Dom.afValueSpan());
+                    int pd = lhDigitsAt(text, pat, pspan);
+                    if (pd >= 0) {
+                        int pv = lhInt(text, pat, pspan, pd);
+                        if (pv >= 0) {
+                            lhPushFrag(out, 22);
+                            lhPushFrag(out, 25);
+                            lhPushFrag(out, 14);
+                            lhPushString(out, text, pat, pspan);
+                            lhPushFrag(out, 26);
+                            lhPushFrag(out, 25);
+                            lhPushFrag(out, 14);
+                            lhPushString(out, text, pat, pspan);
+                            lhPushFrag(out, 27);
+                            lhPushInt(out, pv);
                             lhPushFrag(out, 17);
                             rules += 1;
                         }

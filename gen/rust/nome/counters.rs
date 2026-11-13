@@ -635,7 +635,7 @@ pub fn ct_push_row(mut tree: &mut crate::port::Cells, parent: i32, prev: i32, bo
     crate::port::cells_push(tree, list_item);
     return 0;
 }
-pub(crate) static LH_FRAG_BYTES: [i32; 355] = [
+pub(crate) static LH_FRAG_BYTES: [i32; 471] = [
     58, 119, 104, 101, 114, 101, 40, 111, 108, 58, 110, 111, 116, 40, 91, 114,
     101, 118, 101, 114, 115, 101, 100, 93, 41, 91, 115, 116, 97, 114, 116, 61,
     34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
@@ -658,9 +658,16 @@ pub(crate) static LH_FRAG_BYTES: [i32; 355] = [
     97, 116, 105, 111, 58, 97, 117, 116, 111, 32, 32, 47, 32, 58, 119, 104,
     101, 114, 101, 40, 116, 97, 98, 108, 101, 91, 99, 101, 108, 108, 115, 112,
     97, 99, 105, 110, 103, 98, 111, 114, 100, 101, 114, 45, 115, 112, 97, 99,
-    105, 110, 103
+    105, 110, 103, 99, 101, 108, 108, 112, 97, 100, 100, 105, 110, 103, 34, 93,
+    41, 62, 58, 119, 104, 101, 114, 101, 40, 116, 98, 111, 100, 121, 44, 116,
+    104, 101, 97, 100, 44, 116, 102, 111, 111, 116, 41, 62, 58, 119, 104, 101,
+    114, 101, 40, 116, 114, 41, 62, 58, 119, 104, 101, 114, 101, 40, 116, 100,
+    44, 116, 104, 41, 44, 58, 119, 104, 101, 114, 101, 40, 116, 97, 98, 108,
+    101, 91, 34, 93, 41, 62, 58, 119, 104, 101, 114, 101, 40, 116, 114, 41,
+    62, 58, 119, 104, 101, 114, 101, 40, 116, 100, 44, 116, 104, 41, 123, 112,
+    97, 100, 100, 105, 110, 103, 58
 ];
-pub(crate) static LH_FRAG_SLOTS: [i32; 50] = [
+pub(crate) static LH_FRAG_SLOTS: [i32; 56] = [
     0, 33,
     33, 28,
     61, 2,
@@ -685,7 +692,10 @@ pub(crate) static LH_FRAG_SLOTS: [i32; 50] = [
     314, 3,
     317, 13,
     330, 11,
-    341, 14
+    341, 14,
+    355, 11,
+    366, 68,
+    434, 37
 ];
 pub(crate) fn lh_push_frag(mut out: &mut crate::port::Cells, k: i32) -> i32 {
     let at: i32 = LH_FRAG_SLOTS[(k * 2 + 0) as usize];
@@ -1021,6 +1031,35 @@ pub(crate) fn th_append(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
                         lh_push_frag(out, 24);
                         lh_push_frag(out, 16);
                         lh_push_int(out, v);
+                        lh_push_frag(out, 17);
+                        rules += 1;
+                    }
+                }
+            }
+            // AND ITS `cellpadding` (P8.9 CD45): HTML 15.3.10 maps it to
+            // the four padding properties of the td and th elements that
+            // have cells in THIS table -- its own rows', not a nested
+            // table's: `:where(table[cellpadding="8"])>:where(tbody,thead,
+            // tfoot)>:where(tr)>:where(td,th)` and the same without the
+            // row group, `{padding:8px}`.
+            let pa: i32 = lh_attr(nodes, attrs, text, el, 25);
+            if pa >= 0 {
+                let pat: i32 = attr_at(attrs, pa, af_value());
+                let pspan: i32 = attr_at(attrs, pa, af_value_span());
+                let pd: i32 = lh_digits_at(text, pat, pspan);
+                if pd >= 0 {
+                    let pv: i32 = lh_int(text, pat, pspan, pd);
+                    if pv >= 0 {
+                        lh_push_frag(out, 22);
+                        lh_push_frag(out, 25);
+                        lh_push_frag(out, 14);
+                        lh_push_string(out, text, pat, pspan);
+                        lh_push_frag(out, 26);
+                        lh_push_frag(out, 25);
+                        lh_push_frag(out, 14);
+                        lh_push_string(out, text, pat, pspan);
+                        lh_push_frag(out, 27);
+                        lh_push_int(out, pv);
                         lh_push_frag(out, 17);
                         rules += 1;
                     }

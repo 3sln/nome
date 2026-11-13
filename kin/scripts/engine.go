@@ -6489,6 +6489,17 @@ func main() {
 		cd44g:=tm(cd44(""))
 		check("CD44: a stretched column flex grid item flexes to its row, and the grid keeps its height",fmt.Sprint(cd44g[4][1]==cd44g[2][1]," ",cd44g[5][1]==cd44g[2][1]-15),"true true")
 		check("CD44: one aligned to the start does not",fmt.Sprint(tm(cd44("align-self:start"))[4][1]==tm(cd44("align-self:start"))[0][1]-15),"true")
+		// CD45, HTML 15.3.10: "The table element's cellpadding attribute
+		// maps to the pixel length properties 'padding-top', 'padding-right',
+		// 'padding-bottom', and 'padding-left' of any td and th elements that
+		// have corresponding cells in the table": `cellpadding=8` pads the
+		// cells as `padding: 8px` does; a cell's own padding wins; a nested
+		// table's cells are not its.
+		cd45:=func(attr, td, inner string) string { return tmAll(`<table `+attr+` style="border-spacing:0"><tr><td style="`+td+`">ab`+inner+`</td><td style="`+td+`">cd</td></tr></table>`) }
+		check("CD45: cellpadding 8 is 8px of padding",cd45(`cellpadding="8"`,"",""),cd45("","padding:8px",""))
+		check("CD45: a cell's own padding wins",cd45(`cellpadding="8"`,"padding:2px",""),cd45("","padding:2px",""))
+		cd45n:=`<table style="border-spacing:0"><tr><td>ef</td></tr></table>`
+		check("CD45: a nested table's cells are not the table's",cd45(`cellpadding="8"`,"",cd45n),cd45("","padding:8px",cd45n))
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the
