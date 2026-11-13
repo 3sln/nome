@@ -5,12 +5,15 @@ package resolveloop
 
 import (
 	"nome/cascade"
+	"nome/cascadeloop"
 	"nome/computed"
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/gradientcontext"
 	"nome/imagebudget"
 	"nome/media"
+	"nome/pagectx"
+	"nome/pagenames"
 	"nome/port"
 	"nome/props"
 	"nome/resolvefont"
@@ -440,7 +443,59 @@ func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *po
 	return 0
 }
 
-func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port.Cells, els *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, arena *port.Cells, bases [][]byte, base []byte, dpr int32, root int32, vw int32, vh int32, rows *port.Cells, names *port.Bytes) int32 {
+func rsPagePlan(nodes *port.Cells, els *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, bases [][]byte, base []byte, dpr int32, rows *port.Cells, names *port.Bytes) int32 {
+	// CD29, css-page-3 3.1: every page context's `background-image`
+	// declaration's pictures, wanted for the ROOT at `pcx-page-item`
+	// keys (a page box has no element of its own; its parent is the
+	// root, 5.1). Every context's, so every page has its own.
+	var rel int32 = -1
+	var i int32 = 0
+	var n int32 = port.CellsLen(cpg) / 7
+	for (i < port.CellsLen(els)) && (rel < 0) {
+		var e int32 = port.CellsAt(els, i)
+		var up int32 = dom.NodeAt(nodes, port.CellsAt(els, i), dom.NfParent())
+		if (up < 0) || (dom.NodeAt(nodes, up, dom.NfKind()) != dom.NkElement()) {
+			rel = e
+		}
+		i += 1
+	}
+	if rel < 0 {
+		return 0
+	}
+	i = 0
+	for i < n {
+		var raw int32 = port.CellsAt(cpg, i*7)
+		if (raw >= 0) && ((raw % pagenames.PnSpan()) < 4) {
+			if port.CellsAt(cpg, (i*7)+1) == props.PropBackgroundImage() {
+				var which int32 = port.CellsAt(cpg, (i*7)+2)
+				var decl int32 = port.CellsAt(cpg, (i*7)+3)
+				var at int32 = cascadeloop.CwTextAt(cdx, cdb, which, decl)
+				var tlen int32 = cascadeloop.CwTextLen(cdx, cdb, which, decl)
+				var value *port.Bytes = port.NewBytes()
+				var r0 int32 = port.CellsLen(rows) / 7
+				var k int32 = at
+				for k < (at + tlen) {
+					port.BytesPush(value, port.BytesAt(cdt, k))
+					k += 1
+				}
+				if (which >= 0) && ((which < int32(len(bases))) && (port.BlobLen((bases)[which]) > 0)) {
+					resolveplan.RpValue(port.BytesBlob(value), (bases)[which], dpr, rel, props.PropBackgroundImage(), 0, rows, names)
+				} else {
+					resolveplan.RpValue(port.BytesBlob(value), base, dpr, rel, props.PropBackgroundImage(), 0, rows, names)
+				}
+				k = r0
+				for k < (port.CellsLen(rows) / 7) {
+					port.CellsSet(rows, (k*7)+2, pagectx.PcxPageItem(at, port.CellsAt(rows, (k*7)+2)))
+					k += 1
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port.Cells, els *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, arena *port.Cells, bases [][]byte, base []byte, dpr int32, root int32, vw int32, vh int32, rows *port.Cells, names *port.Bytes, cpg *port.Cells) int32 {
 	port.CellsDrop(rows, 0)
 	port.BytesDrop(names, 0)
 	var urlprops *port.Cells = port.NewCells()
@@ -516,6 +571,9 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 			i += 1
 		}
 		p += 1
+	}
+	if RsCode(st) == 0 {
+		rsPagePlan(nodes, els, cpg, cdt, cdx, cdb, bases, base, dpr, rows, names)
 	}
 	return 0
 }

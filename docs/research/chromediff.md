@@ -366,6 +366,14 @@ Do **not** change nome towards Chrome for these.
   first column. Chrome splits it 2+1. css-break-3 3.3 makes both rules
   apply to column breaks, and 4.4 relaxes them only when no break satisfies
   them; a taller column does. Every displaced word left in the repro is this.
+- **Synthesized small capitals are 3/4 of the size** (`first-line` repro,
+  doc-justify-hyphens, D1263). Neither bundled face has `smcp`, so both
+  engines synthesize small capitals from scaled capitals: nome at 3/4 of the
+  font size (`sh-synthesis-size`), Chrome smaller. css-fonts-4 leaves the
+  simulation to the UA, so both are conformant; nome's wider small-caps line
+  breaks one word earlier, which displaces every word after it. With
+  `font-size` and `letter-spacing` instead of small caps the repro's first
+  line is Chrome's to the point.
 
 ### (c) Noise
 
@@ -845,6 +853,107 @@ changed no inventory input.
   and no raster at 72 dpi moves. Intended: CSS 2.1 10.8.
 
 Data: data/d1256-d1260/inventory-four-host.json.gz, inventory-summary.json.
+
+## After CD28, CD23, CD15, CD11 and CD29 (D1261-D1265): closing summary
+
+Re-run on 2026-11-12 with the same corpus, Chrome 157.0.8103.78 and Poppler
+26.08.0. "Before" is the Go driver built at the D1260 tree; "after" is the
+D1265 tree. Two repros were added: `select-in-inline-block` (CD28) and
+`page-background-image` (CD29).
+
+| | render error | page count/size | geometry | pixels |
+| --- | --- | --- | --- | --- |
+| corpus, before | 0 | 1 | 48 | 24 |
+| corpus, after | 0 | 1 | 48 | 24 |
+| repros (31), before | 0 | 0 | 7 | 24 |
+| repros (31), after | 0 | 0 | 7 | 24 |
+| repros (33), after | 0 | 0 | 7 | 26 |
+
+**Corpus: 72 the same, one explained. Repros: 30 the same, one explained;
+the two new ones better** (data/d1261-d1265/chromediff-compare.txt).
+
+- select-in-inline-block (CD28): 60% -> 0% displaced, 8.6 -> 0.0pt.
+- page-background-image (CD29): ink MAE 0.0158 -> 0.0077 (the logo is drawn
+  where Chrome draws it; Chrome also draws the `@top-center` box's image,
+  which nome does not, recorded below).
+- legend-select-width (CD23): ink MAE 0.0038 -> 0.0036; the label is whole.
+- **Explained:** first-line 59% -> 92% displaced and doc-justify-hyphens
+  53% -> 52% (its run 318.4 -> 325.6pt): their first lines are now styled,
+  and the style is `font-variant: small-caps`, whose synthesized scale is
+  nome's own (keep nome, above). The same repro with `font-size` and
+  `letter-spacing` has no displaced word.
+
+What each decision did:
+
+- **D1261 (CD28)** an atomic inline ends its text's chain of inline boxes, so
+  a form control's value is set on the control's own line.
+- **D1262 (CD23)** a drop-down `select` is as wide as its widest option plus
+  its arrow's room.
+- **D1263 (CD15)** `::first-line`, by twin spans the text pass splices at the
+  first line's end; a first letter in `::before` content.
+- **D1264 (CD11)** a flexed or stretched flex container in a paginated
+  wrapping row's window is laid out at its definite size.
+- **D1265 (CD29)** an `@page` background image, resolved for the root, laid
+  out in the page area, painted over the page box under the canvas.
+
+### Inventory after CD28-CD29 (D1261-D1265)
+
+**Method.** All four hosts rendered the 1090-input inventory (D1204's listing,
+`kin/scripts/overflow-inventory`'s inputs and roots) with drivers built from
+the D1265 tree; "before" is d1256-d1260's recorded after-hashes (the D1260
+tree, HEAD before these five). The changed input was rendered again with the
+D1260 Go driver and its words compared.
+
+**Result.** All four hosts agree on all 1090. 1089 are byte-identical and 1
+changed, none errored. Attribution: D1262 1.
+
+- **D1262** (1): test/selectors/content.html, whose single-letter selects
+  are now as wide as their widest option plus the arrow's room (the words
+  after the two selects move 3.6 and 6.6pt right). Intended: HTML 15.5.15.
+
+D1261, D1263, D1264 and D1265 changed no inventory input (none has a form
+control in an inline-block, a `::first-line`, a paginated wrapping flex row
+or an `@page` background image).
+
+Data: data/d1261-d1265/inventory-four-host.json.gz, inventory-summary.json.
+
+### Where P8.9 stands
+
+**Fixed** (CD1-CD29): every bug the first run found and the re-runs added.
+Each is the spec's rule, cited in its D row; Chrome agrees except where the
+keep-nome list says.
+
+**Keep nome** (above, nine): GCPM running elements, `string-set`, `leader()`
+and `target-counter()`, footnotes, no whole-page shrink of wide content,
+unsnapped sub-pixel borders, `line-height: normal` without the line gap,
+orphans and widows in a balanced column set, and synthesized small capitals
+at 3/4 of the size.
+
+**Recorded, not done:**
+
+- a `column-span: all` deeper than a child of its multicol container (6.1
+  allows one; it needs the blocks between split in the box tree);
+- HTML's "align descendants" for `align` on table parts, `div` and `center`
+  (not CSS; no corpus document uses it);
+- `background-attachment: fixed` on a page (nome has no such property),
+  vector page images, gradient page layers, margin boxes' background images
+  and page backgrounds in vertical writing modes; the `DisplayList` API draws
+  no page image;
+- a first-line `em` font size or `inherit` is the text's parent's, not the
+  container's; a first line beside a float or under `hyphens: auto` is not
+  forced to end where its styled breaking ended; `initial-letter`;
+- a select whose selected option is empty still has no width.
+
+**Residues.** The corpus has 48 documents in the geometry tier and one in the
+page-count tier. Most of what is left is the keep-nome list
+(`line-height: normal` alone moves every long table and multi-page document)
+and the four residues the first run left unreduced, which are still there:
+catalog-price-list (48%, its dot-leader prices 269pt right),
+ticket-boarding-pass (64%, the flex row spanning grid columns 1-3), report-cover-page
+(91%, from the second page) and certificate-award (87%, 3.4pt, the
+`outline-offset` band). catalog-grid-cards' page count (2 against 1) and
+invoice-flex-header (89%, 93.6pt) were not triaged past the CD list either.
+They are the next differential's work.
 
 ## Rust spot check
 

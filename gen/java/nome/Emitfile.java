@@ -5,7 +5,7 @@ package nome;
 
 
 public final class Emitfile {
-    public static int efPictureKeys(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells bgx, nome.Port.Cells bgn, nome.Port.Cells keys) {
+    public static int efPictureKeys(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells bgx, nome.Port.Cells bgn, nome.Port.Cells geo, nome.Port.Cells keys) {
         // Three cells a requested picture: element, property (-1 for an
         // element's picture), item. Replaced/running first, backgrounds last.
         nome.Port.Cells els = nome.Port.newCells();
@@ -33,6 +33,17 @@ public final class Emitfile {
                 nome.Port.cellsPush(keys, nome.Port.cellsAt(bg, (i * 2) + 1));
             }
             i += 1;
+        }
+        // AND THE PAGE BACKGROUND IMAGES' (CD29), the root's at their
+        // `pcx-page-item` keys, last: `ep-page-bg-images` numbers them so.
+        nome.Port.Cells pkeys = nome.Port.newCells();
+        int np = Emitloop.epPageBgKeys(geo, pkeys);
+        int pk = 0;
+        while (pk < np) {
+            nome.Port.cellsPush(keys, nome.Port.cellsAt(pkeys, pk * 2));
+            nome.Port.cellsPush(keys, Props.propBackgroundImage());
+            nome.Port.cellsPush(keys, nome.Port.cellsAt(pkeys, (pk * 2) + 1));
+            pk += 1;
         }
         return n;
     }

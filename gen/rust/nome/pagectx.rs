@@ -872,15 +872,47 @@ pub fn pcx_page_bg_marker() -> i32 {
 pub fn pcx_page_bg_stride() -> i32 {
     return 6;
 }
+pub fn pcx_page_item(at: i32, item: i32) -> i32 {
+    return 4096 + ((at * 64) + item);
+}
+pub fn pcx_page_bgi_marker() -> i32 {
+    return -1146;
+}
+pub fn pcx_page_bgi_stride() -> i32 {
+    return 13;
+}
+pub fn pcx_page_bgi_start(geo: &mut crate::port::Cells) -> i32 {
+    // Where the image section's marker is, or -1 when it has none.
+    let mut base: i32 = 3 * pcx_geo_stride();
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_bg_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bg_stride());
+    }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, base) != pcx_page_bgi_marker() {
+        return -1;
+    }
+    return base;
+}
 pub fn pcx_geo_base(geo: &mut crate::port::Cells) -> i32 {
-    let base: i32 = 3 * pcx_geo_stride();
+    let mut base: i32 = 3 * pcx_geo_stride();
     if (base + 1) >= crate::port::cells_len(geo) {
         return base;
     }
-    if crate::port::cells_at(geo, base) != pcx_page_bg_marker() {
+    if crate::port::cells_at(geo, base) == pcx_page_bg_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bg_stride());
+    }
+    if (base + 1) >= crate::port::cells_len(geo) {
         return base;
     }
-    return (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bg_stride());
+    if crate::port::cells_at(geo, base) == pcx_page_bgi_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bgi_stride());
+    }
+    return base;
 }
 pub fn pcx_page_bg(geo: &mut crate::port::Cells, page: i32, field: i32) -> i32 {
     // A page's background cell `field` (0 space .. 5 height), or -1

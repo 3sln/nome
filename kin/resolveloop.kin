@@ -2,7 +2,10 @@
 ;; arena-binding or I/O primitive and feeds its result back with rs-apply.
 (ns nome.resolveloop
   (:require [nome.systemfonts :refer [sf-request sf-plan]]
-            [nome.props :refer [prop-font-family]]
+            [nome.props :refer [prop-font-family prop-background-image]]
+            [nome.cascadeloop :refer [cw-text-at cw-text-len]]
+            [nome.pagenames :refer [pn-span]]
+            [nome.pagectx :refer [pcx-page-item]]
             [nome.settings :refer [sk-of sk-font-sources]]
             [nome.imagebudget :refer [ib-charge]] [nome.gradientcontext :refer [gc-normalize]]
             [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-at bytes-len bytes-drop bytes-push bytes-blob blobs-at blobs-len]]
@@ -11,7 +14,7 @@
             [nome.svgresolve :refer [sr-discover sr-step sr-inline sr-finish]]
             [nome.svginline :refer [sl-root sl-styled]]
             [nome.resolvefont :refer [rf-fonts]]
-            [nome.dom :refer [node-at nf-kind nf-tag nk-element]]
+            [nome.dom :refer [node-at nf-kind nf-tag nf-parent nk-element]]
             [nome.media :refer [md-fill]]
             [nome.cssvalues :refer [ctx-fill]]
             [nome.tags :refer [tag-img tag-object]]
@@ -176,7 +179,41 @@
               (let [^Bytes key (new-bytes)] (rs-inline-key el key) (rp-want rows names (bytes-blob key) el -3 0 0 1000000))))
           (set i (+ i 1))))) (return 0))
 
-(defn ^:pub ^I32 rs-css-plan [^:mut ^Cells st ^Cells style ^Cells index ^Cells nodes ^Cells els ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells arena ^Blobs bases ^Blob base ^I32 dpr ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells rows ^:mut ^Bytes names]
+(defn ^I32 rs-page-plan [^Cells nodes ^Cells els ^Cells cpg ^Bytes cdt ^Cells cdx
+                         ^Cells cdb ^Blobs bases ^Blob base ^I32 dpr
+                         ^:mut ^Cells rows ^:mut ^Bytes names]
+  (comment "CD29, css-page-3 3.1: every page context's `background-image`")
+  (comment "declaration's pictures, wanted for the ROOT at `pcx-page-item`")
+  (comment "keys (a page box has no element of its own; its parent is the")
+  (comment "root, 5.1). Every context's, so every page has its own.")
+  (let [^:mut ^I32 rel -1 ^:mut ^I32 i 0 ^I32 n (quot (cells-len cpg) 7)]
+    (while (and (< i (cells-len els)) (< rel 0))
+      (do (let [^I32 e (cells-at els i) ^I32 up (node-at nodes (cells-at els i) (nf-parent))]
+            (if (or (< up 0) (!= (node-at nodes up (nf-kind)) (nk-element)))
+              (set rel e)))
+          (set i (+ i 1))))
+    (if (< rel 0) (return 0))
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 raw (cells-at cpg (* i 7))]
+            (if (and (>= raw 0) (< (rem raw (pn-span)) 4))
+              (if (== (cells-at cpg (+ (* i 7) 1)) (prop-background-image))
+                (let [^I32 which (cells-at cpg (+ (* i 7) 2)) ^I32 decl (cells-at cpg (+ (* i 7) 3))
+                      ^I32 at (cw-text-at cdx cdb which decl) ^I32 tlen (cw-text-len cdx cdb which decl)
+                      ^Bytes value (new-bytes) ^I32 r0 (quot (cells-len rows) 7) ^:mut ^I32 k at]
+                  (while (< k (+ at tlen))
+                    (do (bytes-push value (bytes-at cdt k)) (set k (+ k 1))))
+                  (if (and (>= which 0) (and (< which (blobs-len bases)) (> (blob-len (blobs-at bases which)) 0)))
+                    (rp-value (bytes-blob value) (blobs-at bases which) dpr rel (prop-background-image) 0 rows names)
+                    (rp-value (bytes-blob value) base dpr rel (prop-background-image) 0 rows names))
+                  (set k r0)
+                  (while (< k (quot (cells-len rows) 7))
+                    (do (cells-set rows (+ (* k 7) 2) (pcx-page-item at (cells-at rows (+ (* k 7) 2))))
+                        (set k (+ k 1))))))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rs-css-plan [^:mut ^Cells st ^Cells style ^Cells index ^Cells nodes ^Cells els ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells arena ^Blobs bases ^Blob base ^I32 dpr ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells rows ^:mut ^Bytes names ^Cells cpg]
   (cells-drop rows 0) (bytes-drop names 0)
   (let [^Cells urlprops (new-cells) ^Bytes value (new-bytes) ^Cells info (new-cells) ^I32 code (rs-code st) ^:mut ^I32 p 0]
     (if (> (sk-of (sk-font-sources)) 0)
@@ -212,6 +249,8 @@
                   (rp-value (bytes-blob value) base dpr el prop code rows names))))
             (set i (+ i 1))))
         (set p (+ p 1)))))
+  (if (== (rs-code st) 0)
+    (rs-page-plan nodes els cpg cdt cdx cdb bases base dpr rows names))
   (return 0))
 
 (defn ^:pub ^I32 rs-object-plan [^Cells nodes ^Cells attrs ^Cells text ^Cells els ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names]

@@ -2,12 +2,15 @@
 // source: nome.resolveloop
 
 use crate::nome::cascade::*;
+use crate::nome::cascadeloop::*;
 use crate::nome::computed::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::gradientcontext::*;
 use crate::nome::imagebudget::*;
 use crate::nome::media::*;
+use crate::nome::pagectx::*;
+use crate::nome::pagenames::*;
 use crate::nome::props::*;
 use crate::nome::resolvefont::*;
 use crate::nome::resolveplan::*;
@@ -377,7 +380,58 @@ pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
     }
     return 0;
 }
-pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, els: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, arena: &mut crate::port::Cells, bases: &[&[u8]], base: &[u8], dpr: i32, root: i32, vw: i32, vh: i32, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
+pub(crate) fn rs_page_plan(nodes: &mut crate::port::Cells, els: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, bases: &[&[u8]], base: &[u8], dpr: i32, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
+    // CD29, css-page-3 3.1: every page context's `background-image`
+    // declaration's pictures, wanted for the ROOT at `pcx-page-item`
+    // keys (a page box has no element of its own; its parent is the
+    // root, 5.1). Every context's, so every page has its own.
+    let mut rel: i32 = -1;
+    let mut i: i32 = 0;
+    let n: i32 = crate::port::cells_len(cpg) / 7;
+    while (i < crate::port::cells_len(els)) && (rel < 0) {
+        let e: i32 = crate::port::cells_at(els, i);
+        let up: i32 = node_at(nodes, crate::port::cells_at(els, i), nf_parent());
+        if (up < 0) || (node_at(nodes, up, nf_kind()) != nk_element()) {
+            rel = e;
+        }
+        i += 1;
+    }
+    if rel < 0 {
+        return 0;
+    }
+    i = 0;
+    while i < n {
+        let raw: i32 = crate::port::cells_at(cpg, i * 7);
+        if (raw >= 0) && ((raw % pn_span()) < 4) {
+            if crate::port::cells_at(cpg, (i * 7) + 1) == prop_background_image() {
+                let which: i32 = crate::port::cells_at(cpg, (i * 7) + 2);
+                let decl: i32 = crate::port::cells_at(cpg, (i * 7) + 3);
+                let at: i32 = cw_text_at(cdx, cdb, which, decl);
+                let tlen: i32 = cw_text_len(cdx, cdb, which, decl);
+                let value: &mut Vec<u8> = &mut Vec::<u8>::new();
+                let r0: i32 = crate::port::cells_len(rows) / 7;
+                let mut k: i32 = at;
+                while k < (at + tlen) {
+                    crate::port::bytes_push(value, (cdt)[(k) as usize] as i32);
+                    k += 1;
+                }
+                if (which >= 0) && ((which < ((bases).len() as i32)) && (crate::port::blob_len((bases)[(which) as usize]) > 0)) {
+                    rp_value(&(value)[..], (bases)[(which) as usize], dpr, rel, prop_background_image(), 0, rows, names);
+                } else {
+                    rp_value(&(value)[..], base, dpr, rel, prop_background_image(), 0, rows, names);
+                }
+                k = r0;
+                while k < (crate::port::cells_len(rows) / 7) {
+                    crate::port::cells_set(rows, (k * 7) + 2, pcx_page_item(at, crate::port::cells_at(rows, (k * 7) + 2)));
+                    k += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, els: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, arena: &mut crate::port::Cells, bases: &[&[u8]], base: &[u8], dpr: i32, root: i32, vw: i32, vh: i32, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>, cpg: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(rows, 0);
     crate::port::bytes_drop(names, 0);
     let urlprops: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -453,6 +507,9 @@ pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cel
             i += 1;
         }
         p += 1;
+    }
+    if rs_code(st) == 0 {
+        rs_page_plan(nodes, els, cpg, cdt, cdx, cdb, bases, base, dpr, rows, names);
     }
     return 0;
 }

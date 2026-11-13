@@ -398,6 +398,126 @@ pub fn ep_canvas(steps: &mut crate::port::Cells, colours: &mut crate::port::Cell
     }
     return 1;
 }
+pub(crate) fn ep_page_bg_painted(geo: &mut crate::port::Cells, page: i32) -> i32 {
+    // Whether `ep-page-background` paints a colour on `page`.
+    let space: i32 = pcx_page_bg(geo, page, 0);
+    let word: i32 = pcx_page_bg(geo, page, 1);
+    if space == bg_none() {
+        return 0;
+    }
+    if (word >= 0) && (word < 16777216) {
+        return 0;
+    }
+    if (pcx_page_bg(geo, page, 4) <= 0) || (pcx_page_bg(geo, page, 5) <= 0) {
+        return 0;
+    }
+    return 1;
+}
+pub fn ep_page_bg_keys(geo: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // CD29: the page background images' pictures, each once, in the
+    // order their layers first come in the geometry's image section:
+    // two cells each, the root and the key item (`pcx-page-item`).
+    // Emission asks for them after every other picture. Answers how
+    // many.
+    crate::port::cells_drop(out, 0);
+    let start: i32 = pcx_page_bgi_start(geo);
+    if start < 0 {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_at(geo, start + 1);
+    let mut i: i32 = 0;
+    while i < n {
+        let at: i32 = (start + 2) + (i * pcx_page_bgi_stride());
+        let el: i32 = crate::port::cells_at(geo, at + 1);
+        let item: i32 = crate::port::cells_at(geo, at + 2);
+        let mut seen: i32 = 0;
+        let mut j: i32 = 0;
+        while j < crate::port::cells_len(out) {
+            if (crate::port::cells_at(out, j) == el) && (crate::port::cells_at(out, j + 1) == item) {
+                seen = 1;
+            }
+            j += 2;
+        }
+        if seen == 0 {
+            crate::port::cells_push(out, el);
+            crate::port::cells_push(out, item);
+        }
+        i += 1;
+    }
+    return crate::port::cells_len(out) / 2;
+}
+pub fn ep_page_bg_images(geo: &mut crate::port::Cells, page: i32, mut tape: &mut crate::port::Cells, idbase: i32) -> i32 {
+    // CD29, css-page-3 3.1: `page`'s background image layers, one tile
+    // command each over the whole page box, put between the page
+    // background colour (the bottom) and everything above it, the
+    // canvas included. A layer's picture id is `idbase` plus its key's
+    // place in `ep-page-bg-keys`. Answers how many it drew.
+    let start: i32 = pcx_page_bgi_start(geo);
+    if start < 0 {
+        return 0;
+    }
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cmds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = crate::port::cells_at(geo, start + 1);
+    let mut i: i32 = 0;
+    let mut drew: i32 = 0;
+    ep_page_bg_keys(geo, keys);
+    while i < n {
+        let at: i32 = (start + 2) + (i * pcx_page_bgi_stride());
+        if crate::port::cells_at(geo, at) == page {
+            let mut j: i32 = 0;
+            let mut k: i32 = -1;
+            while j < crate::port::cells_len(keys) {
+                if (crate::port::cells_at(keys, j) == crate::port::cells_at(geo, at + 1)) && (crate::port::cells_at(keys, j + 1) == crate::port::cells_at(geo, at + 2)) {
+                    if k < 0 {
+                        k = j / 2;
+                    }
+                }
+                j += 2;
+            }
+            let tx: i32 = crate::port::cells_at(geo, at + 3);
+            let ty: i32 = crate::port::cells_at(geo, at + 4);
+            let tw: i32 = crate::port::cells_at(geo, at + 5);
+            let th: i32 = crate::port::cells_at(geo, at + 6);
+            let lw: i32 = crate::port::cells_at(geo, at + 7);
+            let lh: i32 = crate::port::cells_at(geo, at + 8);
+            let sx: i32 = crate::port::cells_at(geo, at + 9);
+            let sy: i32 = crate::port::cells_at(geo, at + 10);
+            let ox: i32 = crate::port::cells_at(geo, at + 11);
+            let oy: i32 = crate::port::cells_at(geo, at + 12);
+            dl_put_tile(cmds, idbase + k, tx, ty, tw, th, lw, lh, sx, sy, ox, oy);
+            drew += 1;
+        }
+        i += 1;
+    }
+    if drew == 0 {
+        return 0;
+    }
+    let rest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut cut: i32 = 0;
+    let mut m: i32 = 0;
+    if ep_page_bg_painted(geo, page) == 1 {
+        if crate::port::cells_len(tape) > 0 {
+            cut = dl_next(tape, 0);
+        }
+    }
+    while m < crate::port::cells_len(tape) {
+        crate::port::cells_push(rest, crate::port::cells_at(tape, m));
+        m += 1;
+    }
+    crate::port::cells_drop(tape, cut);
+    m = 0;
+    while m < crate::port::cells_len(cmds) {
+        crate::port::cells_push(tape, crate::port::cells_at(cmds, m));
+        m += 1;
+    }
+    m = cut;
+    while m < crate::port::cells_len(rest) {
+        crate::port::cells_push(tape, crate::port::cells_at(rest, m));
+        m += 1;
+    }
+    return drew;
+}
 pub fn ep_page_background(geo: &mut crate::port::Cells, page: i32, mut tape: &mut crate::port::Cells) -> i32 {
     // CD21, css-page-3 3.1: the page background is painted under
     // everything else on the page, the canvas included, over the whole
@@ -630,6 +750,11 @@ pub fn ep_pages_budget(steps: &mut crate::port::Cells, colours: &mut crate::port
         let shift: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut at: i32 = 0;
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
+        // CD29: the page background images, whose pictures are the last.
+        let pkeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let pcount: i32 = ep_page_bg_keys(geo, pkeys);
+        let pidbase: i32 = ((crate::port::cells_len(imgrows) / pd_image_stride()) - bgbase) - pcount;
+        ep_page_bg_images(geo, pg, tape, pidbase);
         if sv_start(radii) < crate::port::cells_len(radii) {
             sr_expand_budget(tape, faces, imgbytes, imgrows, limit_budget);
         }

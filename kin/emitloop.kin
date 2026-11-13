@@ -53,7 +53,7 @@
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-mask-push dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
-                                      dl-glyph-count dl-glyph-id dl-owner dl-arg dl-put-fill]]
+                                      dl-glyph-count dl-glyph-id dl-owner dl-arg dl-put-fill dl-put-tile]]
             [nome.raster :refer [ra-nonzero]]
             [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib]]
             [nome.deflate :refer [dz-zlib]]
@@ -64,7 +64,7 @@
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width
                                   pcx-geo-box-height pcx-geo-area-left
                                   pcx-geo-area-top pcx-geo-area-width pcx-geo-area-height pcx-footnote-tape-marker
-                                  pcx-geo-base pcx-page-bg]]
+                                  pcx-geo-base pcx-page-bg pcx-page-bgi-start pcx-page-bgi-stride]]
             [nome.round :refer [rd-page-left]]
             [nome.wm :refer [wm-horizontal-tb]]
             [kin.lang :refer [defn return let set while if do panic comment rem quot
@@ -351,6 +351,79 @@
           (do (cells-push tape (cells-at rest k)) (set k (+ k 1))))
         (return 1)))))
 
+(defn ^I32 ep-page-bg-painted [^Cells geo ^I32 page]
+  (comment "Whether `ep-page-background` paints a colour on `page`.")
+  (let [^I32 space (pcx-page-bg geo page 0) ^I32 word (pcx-page-bg geo page 1)]
+    (if (== space (bg-none)) (return 0))
+    (if (and (>= word 0) (< word 16777216)) (return 0))
+    (if (or (<= (pcx-page-bg geo page 4) 0) (<= (pcx-page-bg geo page 5) 0)) (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 ep-page-bg-keys [^Cells geo ^:mut ^Cells out]
+  (comment "CD29: the page background images' pictures, each once, in the")
+  (comment "order their layers first come in the geometry's image section:")
+  (comment "two cells each, the root and the key item (`pcx-page-item`).")
+  (comment "Emission asks for them after every other picture. Answers how")
+  (comment "many.")
+  (cells-drop out 0)
+  (let [^I32 start (pcx-page-bgi-start geo)]
+    (if (< start 0) (return 0))
+    (let [^I32 n (cells-at geo (+ start 1)) ^:mut ^I32 i 0]
+      (while (< i n)
+        (let [^I32 at (+ (+ start 2) (* i (pcx-page-bgi-stride)))
+              ^I32 el (cells-at geo (+ at 1)) ^I32 item (cells-at geo (+ at 2))
+              ^:mut ^I32 seen 0 ^:mut ^I32 j 0]
+          (while (< j (cells-len out))
+            (do (if (and (== (cells-at out j) el) (== (cells-at out (+ j 1)) item)) (set seen 1))
+                (set j (+ j 2))))
+          (if (== seen 0) (do (cells-push out el) (cells-push out item)))
+          (set i (+ i 1))))))
+  (return (quot (cells-len out) 2)))
+
+(defn ^:pub ^I32 ep-page-bg-images [^Cells geo ^I32 page ^:mut ^Cells tape
+                                    ^I32 idbase]
+  (comment "CD29, css-page-3 3.1: `page`'s background image layers, one tile")
+  (comment "command each over the whole page box, put between the page")
+  (comment "background colour (the bottom) and everything above it, the")
+  (comment "canvas included. A layer's picture id is `idbase` plus its key's")
+  (comment "place in `ep-page-bg-keys`. Answers how many it drew.")
+  (let [^I32 start (pcx-page-bgi-start geo)]
+    (if (< start 0) (return 0))
+    (let [^Cells keys (new-cells) ^Cells cmds (new-cells)
+          ^I32 n (cells-at geo (+ start 1)) ^:mut ^I32 i 0 ^:mut ^I32 drew 0]
+      (ep-page-bg-keys geo keys)
+      (while (< i n)
+        (let [^I32 at (+ (+ start 2) (* i (pcx-page-bgi-stride)))]
+          (if (== (cells-at geo at) page)
+            (let [^:mut ^I32 j 0 ^:mut ^I32 k -1]
+              (while (< j (cells-len keys))
+                (do (if (and (== (cells-at keys j) (cells-at geo (+ at 1)))
+                             (== (cells-at keys (+ j 1)) (cells-at geo (+ at 2))))
+                      (if (< k 0) (set k (quot j 2))))
+                    (set j (+ j 2))))
+              (let [^I32 tx (cells-at geo (+ at 3)) ^I32 ty (cells-at geo (+ at 4))
+                    ^I32 tw (cells-at geo (+ at 5)) ^I32 th (cells-at geo (+ at 6))
+                    ^I32 lw (cells-at geo (+ at 7)) ^I32 lh (cells-at geo (+ at 8))
+                    ^I32 sx (cells-at geo (+ at 9)) ^I32 sy (cells-at geo (+ at 10))
+                    ^I32 ox (cells-at geo (+ at 11)) ^I32 oy (cells-at geo (+ at 12))]
+                (dl-put-tile cmds (+ idbase k) tx ty tw th lw lh sx sy ox oy))
+              (set drew (+ drew 1))))
+          (set i (+ i 1))))
+      (if (== drew 0) (return 0))
+      (let [^Cells rest (new-cells) ^:mut ^I32 cut 0 ^:mut ^I32 m 0]
+        (if (== (ep-page-bg-painted geo page) 1)
+          (if (> (cells-len tape) 0) (set cut (dl-next tape 0))))
+        (while (< m (cells-len tape))
+          (do (cells-push rest (cells-at tape m)) (set m (+ m 1))))
+        (cells-drop tape cut)
+        (set m 0)
+        (while (< m (cells-len cmds))
+          (do (cells-push tape (cells-at cmds m)) (set m (+ m 1))))
+        (set m cut)
+        (while (< m (cells-len rest))
+          (do (cells-push tape (cells-at rest m)) (set m (+ m 1)))))
+      (return drew))))
+
 (defn ^:pub ^I32 ep-page-background [^Cells geo ^I32 page ^:mut ^Cells tape]
   (comment "CD21, css-page-3 3.1: the page background is painted under")
   (comment "everything else on the page, the canvas included, over the whole")
@@ -567,6 +640,11 @@
             ^:mut ^I32 at 0]
         (ep-tagged-page-tape steps placed windows frags colours borders radii texts
                       runs images lattice pg mode path quad tape index geo tags)
+        (comment "CD29: the page background images, whose pictures are the last.")
+        (let [^Cells pkeys (new-cells)
+              ^I32 pcount (ep-page-bg-keys geo pkeys)
+              ^I32 pidbase (- (- (quot (cells-len imgrows) (pd-image-stride)) bgbase) pcount)]
+          (ep-page-bg-images geo pg tape pidbase))
         (if (< (sv-start radii) (cells-len radii)) (sr-expand-budget tape faces imgbytes imgrows limit-budget))
         (if (or (>= (hc-start images) 0) (>= (hm-start images) 0))
         (let [^I32 lowered (si-page-effects-budget tape faces (ep-page-geo geo prog pg (pcx-geo-box-width)) (ep-flip geo prog pg) svgprepared bgbase imgbytes imgrows limit-budget)]

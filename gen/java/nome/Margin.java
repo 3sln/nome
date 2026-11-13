@@ -2373,6 +2373,114 @@ public final class Margin {
         }
         return any;
     }
+    public static int mgPageBgImages(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, byte[] t, nome.Port.Cells drows, int rel, int pages, int mode, int prog, nome.Port.Cells cimg, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        if (rel < 0) {
+            return 0;
+        }
+        if (Wm.wmVertical(mode) == 1) {
+            return 0;
+        }
+        if (Paintfill.pfCimgCount(cimg) == 0) {
+            return 0;
+        }
+        nome.Port.Cells pcand = nome.Port.newCells();
+        int p = 0;
+        while (p < pages) {
+            mgFrameCands(cpg, geo, p, mgContext(p, prog), pcand);
+            int w = Cascade.ccWinner(pcand, Props.propBackgroundImage());
+            if (w >= 0) {
+                int at = Cascadeloop.cwTextAt(cdx, cdb, Cascade.candAt(pcand, w, Cascade.cfSheet()), Cascade.candAt(pcand, w, Cascade.cfDecl()));
+                nome.Port.Cells rows = nome.Port.newCells();
+                nome.Port.Bytes mt = nome.Port.newBytes();
+                nome.Port.Cells icache = nome.Port.newCells();
+                nome.Port.Cells bcand = nome.Port.newCells();
+                nome.Port.Cells msz = nome.Port.newCells();
+                nome.Port.Cells item = nome.Port.newCells();
+                nome.Port.Cells words = nome.Port.newCells();
+                nome.Port.Cells group = nome.Port.newCells();
+                nome.Port.Cells toks = nome.Port.newCells();
+                nome.Port.Cells cprog = nome.Port.newCells();
+                nome.Port.Cells ops = nome.Port.newCells();
+                nome.Port.Cells stack = nome.Port.newCells();
+                nome.Port.Cells ctx = nome.Port.newCells();
+                nome.Port.Cells szout = nome.Port.newCells();
+                nome.Port.Cells pos = nome.Port.newCells();
+                nome.Port.Cells quad = nome.Port.newCells();
+                nome.Port.Cells found = nome.Port.newCells();
+                int aw = Emitloop.epPageGeo(geo, prog, p, Pagectx.pcxGeoAreaWidth());
+                int ah = Emitloop.epPageGeo(geo, prog, p, Pagectx.pcxGeoAreaHeight());
+                int ci = 0;
+                int k = 0;
+                int fs = root;
+                // Each layer's picture: its row of `cimg`, or -1.
+                while (k < 64) {
+                    int want = Pagectx.pcxPageItem(at, k);
+                    int r = 0;
+                    int hit = -1;
+                    while (r < Paintfill.pfCimgCount(cimg)) {
+                        int c = r * Paintfill.pfCimgStride();
+                        if (((nome.Port.cellsAt(cimg, c) == rel) && (nome.Port.cellsAt(cimg, c + 1) == Props.propBackgroundImage())) && ((nome.Port.cellsAt(cimg, c + 2) == want) && (nome.Port.cellsAt(cimg, c + 3) == 0))) {
+                            hit = r;
+                        }
+                        r += 1;
+                    }
+                    nome.Port.cellsPush(found, hit);
+                    k += 1;
+                }
+                while (ci < nome.Port.cellsLen(pcand)) {
+                    nome.Port.cellsPush(bcand, nome.Port.cellsAt(pcand, ci));
+                    ci += 1;
+                }
+                mgRootRows(rows, mt, icache, t, drows, rel);
+                mgBoxRows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16);
+                if (rel < nome.Port.cellsLen(sizes)) {
+                    fs = nome.Port.cellsAt(sizes, rel);
+                }
+                nome.Port.cellsPush(msz, fs);
+                nome.Port.cellsPush(msz, fs);
+                k = 63;
+                while (k >= 0) {
+                    int h2 = nome.Port.cellsAt(found, k);
+                    if (h2 >= 0) {
+                        int c2 = h2 * Paintfill.pfCimgStride();
+                        int nw = Lu.luFromPx(nome.Port.cellsAt(cimg, c2 + 4));
+                        int nh = Lu.luFromPx(nome.Port.cellsAt(cimg, c2 + 5));
+                        // A raster picture: a vector one (it has `im-css-magic`
+                        // intrinsic rows) would need emission's SVG preparation.
+                        if (((nome.Port.cellsAt(cimg, c2 + 4) > 0) && (nome.Port.cellsAt(cimg, c2 + 5) > 0)) && (Imagemeta.imFind(cimg, Imagemeta.imCssMagic(), h2) < 0)) {
+                            int kx = Usedlen.ulBgSizeHalf(nome.Port.bytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout);
+                            int vx = nome.Port.cellsAt(szout, 0);
+                            int ky = Usedlen.ulBgSizeHalf(nome.Port.bytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout);
+                            int vy = nome.Port.cellsAt(szout, 0);
+                            int rx = Usedtext.utBgRepeatHalf(nome.Port.bytesBlob(mt), rows, item, 1, k, 0);
+                            int ry = Usedtext.utBgRepeatHalf(nome.Port.bytesBlob(mt), rows, item, 1, k, 1);
+                            Usedlen.ulBgPositionOf(nome.Port.bytesBlob(mt), rows, msz, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, Usedtext.usBackgroundPosition(), k, pos);
+                            Background.bgLayer(quad, aw, ah, nw, nh, nw, nh, kx, vx, ky, vy, rx, ry, nome.Port.cellsAt(pos, 0), nome.Port.cellsAt(pos, 1), nome.Port.cellsAt(pos, 2), nome.Port.cellsAt(pos, 3), nome.Port.cellsAt(pos, 4), nome.Port.cellsAt(pos, 5));
+                            if ((nome.Port.cellsAt(quad, 0) > 0) && (nome.Port.cellsAt(quad, 1) > 0)) {
+                                nome.Port.cellsPush(out, p);
+                                nome.Port.cellsPush(out, rel);
+                                nome.Port.cellsPush(out, Pagectx.pcxPageItem(at, k));
+                                nome.Port.cellsPush(out, 0 - mgGeo(geo, prog, p, 5));
+                                nome.Port.cellsPush(out, 0 - mgGeo(geo, prog, p, 2));
+                                nome.Port.cellsPush(out, mgGeo(geo, prog, p, 0));
+                                nome.Port.cellsPush(out, mgGeo(geo, prog, p, 1));
+                                nome.Port.cellsPush(out, nome.Port.cellsAt(quad, 0));
+                                nome.Port.cellsPush(out, nome.Port.cellsAt(quad, 1));
+                                nome.Port.cellsPush(out, nome.Port.cellsAt(quad, 2));
+                                nome.Port.cellsPush(out, nome.Port.cellsAt(quad, 3));
+                                nome.Port.cellsPush(out, nome.Port.cellsAt(quad, 4));
+                                nome.Port.cellsPush(out, nome.Port.cellsAt(quad, 5));
+                            }
+                        }
+                    }
+                    k -= 1;
+                }
+            }
+            p += 1;
+        }
+        return nome.Port.cellsLen(out) / Pagectx.pcxPageBgiStride();
+    }
     public static int mgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is

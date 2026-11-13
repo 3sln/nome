@@ -70,13 +70,15 @@
             [nome.counterformat :refer [cf-text]]
             [nome.propname :refer [inherits]]
             [nome.props :refer [prop-content prop-counter-reset prop-background-color
-                                prop-counter-increment]]
+                                prop-counter-increment prop-background-image]]
             [nome.usedtext :refer [ut-slot-count ut-slot-row ut-at ut-writer
                                    us-display us-text-align us-vertical-align
                                    us-position us-float us-string-set
-                                   us-background-color]]
+                                   us-background-color us-background-position]]
+            [nome.usedtext :refer [ut-bg-repeat-half]]
             [nome.substitute :refer [su-initial-text]]
-            [nome.usedlen :refer [ul-count ul-stride]]
+            [nome.usedlen :refer [ul-count ul-stride ul-bg-size-half ul-bg-position-of]]
+            [nome.background :refer [bg-layer]]
             [nome.unitfaces :refer [uf-used-fill]]
             [nome.layoutfill :refer [lo-display lo-layout-facts lo-running]]
             [nome.textpass :refer [tp-text-pass]]
@@ -99,12 +101,14 @@
             [nome.pagebox :refer [pb-resolve pb-position pb-fixed pb-auto]]
             [nome.pagectx :refer [pcx-boxes pcx-geo-box-width pcx-geo-box-height
                                   pcx-geo-area-left pcx-geo-area-top
-                                  pcx-geo-area-width pcx-geo-area-height]]
+                                  pcx-geo-area-width pcx-geo-area-height
+                                  pcx-page-bgi-stride pcx-page-item]]
             [nome.round :refer [rd-page-left rd-place-out rd-place-atomics]]
             [nome.emitloop :refer [ep-paint-inputs ep-page-geo]]
             [nome.dlbuild :refer [db-page-ix im-stride bg-none]]
-            [nome.paintfill :refer [pf-image-width pf-image-height pf-colour]]
-            [nome.lu :refer [lu-none lu-max]]
+            [nome.paintfill :refer [pf-image-width pf-image-height pf-colour pf-cimg-count pf-cimg-stride]]
+            [nome.lu :refer [lu-none lu-max lu-from-px]]
+            [nome.imagemeta :refer [im-find im-css-magic]]
             [nome.breaks :refer [bk-type-page]]
             [nome.wm :refer [wm-vertical]]
             [kin.lang :refer [defn return let set while if do comment quot rem
@@ -2026,6 +2030,92 @@
         (set p (+ p 1))))
     (if (== any 0) (cells-drop out 0))
     (return any)))
+
+;; CD29, css-page-3 3.1: A PAGE BACKGROUND IMAGE. "Page backgrounds are
+;; anchored within the page box's padding area by default", and painted over
+;; the bleed area, the whole page box, like the colour (D1246). The image is
+;; one the resolve stage fetched for the page context's `background-image`
+;; (`rs-page-plan`), keyed by the root and `pcx-page-item` of the declaration;
+;; its size, repetition and position are the page context's own values, read
+;; from the page box's computed rows as the colour is. One row a layer,
+;; `pcx-page-bgi-stride` cells, the bottom layer first: page, root, key item, the
+;; painting rectangle (x y w h, page-area coordinates), and `bg-layer`'s tile
+;; width and height, steps and origin, the origin already in page-area
+;; coordinates. Horizontal writing only, as the colour.
+(defn ^:pub ^I32 mg-page-bg-images [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                    ^Cells geo ^Blob t ^Cells drows ^I32 rel
+                                    ^I32 pages ^I32 mode ^I32 prog ^Cells cimg
+                                    ^Cells sizes ^I32 root ^I32 vw ^I32 vh
+                                    ^:mut ^Cells out]
+  (cells-drop out 0)
+  (if (< rel 0) (return 0))
+  (if (== (wm-vertical mode) 1) (return 0))
+  (if (== (pf-cimg-count cimg) 0) (return 0))
+  (let [^Cells pcand (new-cells) ^:mut ^I32 p 0]
+    (while (< p pages)
+      (do (mg-frame-cands cpg geo p (mg-context p prog) pcand)
+          (let [^I32 w (cc-winner pcand (prop-background-image))]
+            (if (>= w 0)
+              (let [^I32 at (cw-text-at cdx cdb (cand-at pcand w (cf-sheet)) (cand-at pcand w (cf-decl)))
+                    ^Cells rows (new-cells) ^Bytes mt (new-bytes) ^Cells icache (new-cells)
+                    ^Cells bcand (new-cells) ^Cells msz (new-cells)
+                    ^Cells item (new-cells) ^Cells words (new-cells) ^Cells group (new-cells)
+                    ^Cells toks (new-cells) ^Cells cprog (new-cells) ^Cells ops (new-cells)
+                    ^Cells stack (new-cells) ^Cells ctx (new-cells) ^Cells szout (new-cells)
+                    ^Cells pos (new-cells) ^Cells quad (new-cells)
+                    ^Cells found (new-cells)
+                    ^I32 aw (ep-page-geo geo prog p (pcx-geo-area-width))
+                    ^I32 ah (ep-page-geo geo prog p (pcx-geo-area-height))
+                    ^:mut ^I32 ci 0 ^:mut ^I32 k 0 ^:mut ^I32 fs root]
+                (comment "Each layer's picture: its row of `cimg`, or -1.")
+                (while (< k 64)
+                  (let [^I32 want (pcx-page-item at k) ^:mut ^I32 r 0 ^:mut ^I32 hit -1]
+                    (while (< r (pf-cimg-count cimg))
+                      (let [^I32 c (* r (pf-cimg-stride))]
+                        (if (and (and (== (cells-at cimg c) rel) (== (cells-at cimg (+ c 1)) (prop-background-image)))
+                                 (and (== (cells-at cimg (+ c 2)) want) (== (cells-at cimg (+ c 3)) 0)))
+                          (set hit r))
+                        (set r (+ r 1))))
+                    (cells-push found hit)
+                    (set k (+ k 1))))
+                (while (< ci (cells-len pcand))
+                  (do (cells-push bcand (cells-at pcand ci)) (set ci (+ ci 1))))
+                (mg-root-rows rows mt icache t drows rel)
+                (mg-box-rows rows mt icache bcand pcand cdt cdx cdb 1 0 16)
+                (if (< rel (cells-len sizes)) (set fs (cells-at sizes rel)))
+                (cells-push msz fs) (cells-push msz fs)
+                (set k 63)
+                (while (>= k 0)
+                  (do (let [^I32 h2 (cells-at found k)]
+                        (if (>= h2 0)
+                          (let [^I32 c2 (* h2 (pf-cimg-stride))
+                                ^I32 nw (lu-from-px (cells-at cimg (+ c2 4)))
+                                ^I32 nh (lu-from-px (cells-at cimg (+ c2 5)))]
+                            (comment "A raster picture: a vector one (it has `im-css-magic`")
+                            (comment "intrinsic rows) would need emission's SVG preparation.")
+                            (if (and (and (> (cells-at cimg (+ c2 4)) 0) (> (cells-at cimg (+ c2 5)) 0))
+                                     (< (im-find cimg (im-css-magic) h2) 0))
+                              (let [^I32 kx (ul-bg-size-half (bytes-blob mt) rows msz item toks cprog ops stack ctx root vw vh 1 k 0 szout)
+                                    ^I32 vx (cells-at szout 0)
+                                    ^I32 ky (ul-bg-size-half (bytes-blob mt) rows msz item toks cprog ops stack ctx root vw vh 1 k 1 szout)
+                                    ^I32 vy (cells-at szout 0)
+                                    ^I32 rx (ut-bg-repeat-half (bytes-blob mt) rows item 1 k 0)
+                                    ^I32 ry (ut-bg-repeat-half (bytes-blob mt) rows item 1 k 1)]
+                                (ul-bg-position-of (bytes-blob mt) rows msz item words group toks cprog ops stack ctx root vw vh 1
+                                                   (us-background-position) k pos)
+                                (bg-layer quad aw ah nw nh nw nh kx vx ky vy rx ry
+                                          (cells-at pos 0) (cells-at pos 1) (cells-at pos 2)
+                                          (cells-at pos 3) (cells-at pos 4) (cells-at pos 5))
+                                (if (and (> (cells-at quad 0) 0) (> (cells-at quad 1) 0))
+                                  (do (cells-push out p) (cells-push out rel) (cells-push out (pcx-page-item at k))
+                                      (cells-push out (- 0 (mg-geo geo prog p 5))) (cells-push out (- 0 (mg-geo geo prog p 2)))
+                                      (cells-push out (mg-geo geo prog p 0)) (cells-push out (mg-geo geo prog p 1))
+                                      (cells-push out (cells-at quad 0)) (cells-push out (cells-at quad 1))
+                                      (cells-push out (cells-at quad 2)) (cells-push out (cells-at quad 3))
+                                      (cells-push out (cells-at quad 4)) (cells-push out (cells-at quad 5)))))))))
+                      (set k (- k 1)))))))
+          (set p (+ p 1)))))
+  (return (quot (cells-len out) (pcx-page-bgi-stride))))
 
 (defn ^:pub ^I32 mg-pass [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                           ^Cells geo ^Cells mboxes ^Cells mkids

@@ -620,7 +620,7 @@ public sealed class Engine {
     private byte[] EmitStage(nome.Projection p, nome.Document d) {
         nome.Projection.PaintInputs paint = p.PaintInputsOf(this, d);
         nome.Port.Cells keys = nome.Port.NewCells(), output = nome.Port.NewCells();
-        byte[][] pictures = d.EmissionPictures(this, keys);
+        byte[][] pictures = d.EmissionPictures(this, keys, p.GeoCells());
         int bgBase = nome.Emitfile.EfBgBase(keys);
         d.EmitFile(p, paint, pictures, bgBase, output);
         byte[] file = new byte[nome.Port.CellsLen(output)];

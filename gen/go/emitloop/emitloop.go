@@ -419,6 +419,129 @@ func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int3
 	return 1
 }
 
+func epPageBgPainted(geo *port.Cells, page int32) int32 {
+	// Whether `ep-page-background` paints a colour on `page`.
+	var space int32 = pagectx.PcxPageBg(geo, page, 0)
+	var word int32 = pagectx.PcxPageBg(geo, page, 1)
+	if space == dlbuild.BgNone() {
+		return 0
+	}
+	if (word >= 0) && (word < 16777216) {
+		return 0
+	}
+	if (pagectx.PcxPageBg(geo, page, 4) <= 0) || (pagectx.PcxPageBg(geo, page, 5) <= 0) {
+		return 0
+	}
+	return 1
+}
+
+func EpPageBgKeys(geo *port.Cells, out *port.Cells) int32 {
+	// CD29: the page background images' pictures, each once, in the
+	// order their layers first come in the geometry's image section:
+	// two cells each, the root and the key item (`pcx-page-item`).
+	// Emission asks for them after every other picture. Answers how
+	// many.
+	port.CellsDrop(out, 0)
+	var start int32 = pagectx.PcxPageBgiStart(geo)
+	if start < 0 {
+		return 0
+	}
+	var n int32 = port.CellsAt(geo, start+1)
+	var i int32 = 0
+	for i < n {
+		var at int32 = (start + 2) + (i * pagectx.PcxPageBgiStride())
+		var el int32 = port.CellsAt(geo, at+1)
+		var item int32 = port.CellsAt(geo, at+2)
+		var seen int32 = 0
+		var j int32 = 0
+		for j < port.CellsLen(out) {
+			if (port.CellsAt(out, j) == el) && (port.CellsAt(out, j+1) == item) {
+				seen = 1
+			}
+			j += 2
+		}
+		if seen == 0 {
+			port.CellsPush(out, el)
+			port.CellsPush(out, item)
+		}
+		i += 1
+	}
+	return port.CellsLen(out) / 2
+}
+
+func EpPageBgImages(geo *port.Cells, page int32, tape *port.Cells, idbase int32) int32 {
+	// CD29, css-page-3 3.1: `page`'s background image layers, one tile
+	// command each over the whole page box, put between the page
+	// background colour (the bottom) and everything above it, the
+	// canvas included. A layer's picture id is `idbase` plus its key's
+	// place in `ep-page-bg-keys`. Answers how many it drew.
+	var start int32 = pagectx.PcxPageBgiStart(geo)
+	if start < 0 {
+		return 0
+	}
+	var keys *port.Cells = port.NewCells()
+	var cmds *port.Cells = port.NewCells()
+	var n int32 = port.CellsAt(geo, start+1)
+	var i int32 = 0
+	var drew int32 = 0
+	EpPageBgKeys(geo, keys)
+	for i < n {
+		var at int32 = (start + 2) + (i * pagectx.PcxPageBgiStride())
+		if port.CellsAt(geo, at) == page {
+			var j int32 = 0
+			var k int32 = -1
+			for j < port.CellsLen(keys) {
+				if (port.CellsAt(keys, j) == port.CellsAt(geo, at+1)) && (port.CellsAt(keys, j+1) == port.CellsAt(geo, at+2)) {
+					if k < 0 {
+						k = j / 2
+					}
+				}
+				j += 2
+			}
+			var tx int32 = port.CellsAt(geo, at+3)
+			var ty int32 = port.CellsAt(geo, at+4)
+			var tw int32 = port.CellsAt(geo, at+5)
+			var th int32 = port.CellsAt(geo, at+6)
+			var lw int32 = port.CellsAt(geo, at+7)
+			var lh int32 = port.CellsAt(geo, at+8)
+			var sx int32 = port.CellsAt(geo, at+9)
+			var sy int32 = port.CellsAt(geo, at+10)
+			var ox int32 = port.CellsAt(geo, at+11)
+			var oy int32 = port.CellsAt(geo, at+12)
+			displaylist.DlPutTile(cmds, idbase+k, tx, ty, tw, th, lw, lh, sx, sy, ox, oy)
+			drew += 1
+		}
+		i += 1
+	}
+	if drew == 0 {
+		return 0
+	}
+	var rest *port.Cells = port.NewCells()
+	var cut int32 = 0
+	var m int32 = 0
+	if epPageBgPainted(geo, page) == 1 {
+		if port.CellsLen(tape) > 0 {
+			cut = displaylist.DlNext(tape, 0)
+		}
+	}
+	for m < port.CellsLen(tape) {
+		port.CellsPush(rest, port.CellsAt(tape, m))
+		m += 1
+	}
+	port.CellsDrop(tape, cut)
+	m = 0
+	for m < port.CellsLen(cmds) {
+		port.CellsPush(tape, port.CellsAt(cmds, m))
+		m += 1
+	}
+	m = cut
+	for m < port.CellsLen(rest) {
+		port.CellsPush(tape, port.CellsAt(rest, m))
+		m += 1
+	}
+	return drew
+}
+
 func EpPageBackground(geo *port.Cells, page int32, tape *port.Cells) int32 {
 	// CD21, css-page-3 3.1: the page background is painted under
 	// everything else on the page, the canvas included, over the whole
@@ -659,6 +782,11 @@ func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 		var shift *port.Cells = port.NewCells()
 		var at int32 = 0
 		EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags)
+		// CD29: the page background images, whose pictures are the last.
+		var pkeys *port.Cells = port.NewCells()
+		var pcount int32 = EpPageBgKeys(geo, pkeys)
+		var pidbase int32 = ((port.CellsLen(imgrows) / pdfdl.PdImageStride()) - bgbase) - pcount
+		EpPageBgImages(geo, pg, tape, pidbase)
 		if shadowvalue.SvStart(radii) < port.CellsLen(radii) {
 			shadowraster.SrExpandBudget(tape, faces, imgbytes, imgrows, limitBudget)
 		}

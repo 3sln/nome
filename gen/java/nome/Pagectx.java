@@ -867,15 +867,47 @@ public final class Pagectx {
     public static int pcxPageBgStride() {
         return 6;
     }
+    public static int pcxPageItem(int at, int item) {
+        return 4096 + ((at * 64) + item);
+    }
+    public static int pcxPageBgiMarker() {
+        return -1146;
+    }
+    public static int pcxPageBgiStride() {
+        return 13;
+    }
+    public static int pcxPageBgiStart(nome.Port.Cells geo) {
+        // Where the image section's marker is, or -1 when it has none.
+        int base = 3 * pcxGeoStride();
+        if ((base + 1) >= nome.Port.cellsLen(geo)) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(geo, base) == pcxPageBgMarker()) {
+            base = (base + 2) + (nome.Port.cellsAt(geo, base + 1) * pcxPageBgStride());
+        }
+        if ((base + 1) >= nome.Port.cellsLen(geo)) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(geo, base) != pcxPageBgiMarker()) {
+            return -1;
+        }
+        return base;
+    }
     public static int pcxGeoBase(nome.Port.Cells geo) {
         int base = 3 * pcxGeoStride();
         if ((base + 1) >= nome.Port.cellsLen(geo)) {
             return base;
         }
-        if (nome.Port.cellsAt(geo, base) != pcxPageBgMarker()) {
+        if (nome.Port.cellsAt(geo, base) == pcxPageBgMarker()) {
+            base = (base + 2) + (nome.Port.cellsAt(geo, base + 1) * pcxPageBgStride());
+        }
+        if ((base + 1) >= nome.Port.cellsLen(geo)) {
             return base;
         }
-        return (base + 2) + (nome.Port.cellsAt(geo, base + 1) * pcxPageBgStride());
+        if (nome.Port.cellsAt(geo, base) == pcxPageBgiMarker()) {
+            base = (base + 2) + (nome.Port.cellsAt(geo, base + 1) * pcxPageBgiStride());
+        }
+        return base;
     }
     public static int pcxPageBg(nome.Port.Cells geo, int page, int field) {
         // A page's background cell `field` (0 space .. 5 height), or -1

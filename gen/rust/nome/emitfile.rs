@@ -29,7 +29,7 @@ use crate::nome::textfaces::*;
 use crate::nome::url::*;
 use crate::nome::usedtext::*;
 
-pub fn ef_picture_keys(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgn: &mut crate::port::Cells, mut keys: &mut crate::port::Cells) -> i32 {
+pub fn ef_picture_keys(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgn: &mut crate::port::Cells, geo: &mut crate::port::Cells, mut keys: &mut crate::port::Cells) -> i32 {
     // Three cells a requested picture: element, property (-1 for an
     // element's picture), item. Replaced/running first, backgrounds last.
     let els: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -57,6 +57,17 @@ pub fn ef_picture_keys(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
             crate::port::cells_push(keys, crate::port::cells_at(bg, (i * 2) + 1));
         }
         i += 1;
+    }
+    // AND THE PAGE BACKGROUND IMAGES' (CD29), the root's at their
+    // `pcx-page-item` keys, last: `ep-page-bg-images` numbers them so.
+    let pkeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let np: i32 = ep_page_bg_keys(geo, pkeys);
+    let mut pk: i32 = 0;
+    while pk < np {
+        crate::port::cells_push(keys, crate::port::cells_at(pkeys, pk * 2));
+        crate::port::cells_push(keys, prop_background_image());
+        crate::port::cells_push(keys, crate::port::cells_at(pkeys, (pk * 2) + 1));
+        pk += 1;
     }
     return n;
 }

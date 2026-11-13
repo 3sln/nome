@@ -484,7 +484,7 @@ public final class Document {
             } else if (cmd==nome.Resolveloop.rsPlanCss()) {
                 byte[][] bases=new byte[sheets.size()][]; for(int j=0;j<bases.length;j++) bases[j]=utf8(sheets.get(j).url);
                 int code=nome.Resolveloop.rsCode(st); nome.Port.Cells arena=code==0?style:pseudoStyleCode(e,code);
-                nome.Resolveloop.rsCssPlan(st,style,styleIndex,nodes,rsElements(),cnames,ctext,cdt,cw[3],cw[4],arena,bases,base,cfg.devicePixelRatio,cfg.rootFontSize,cfg.viewportWidth,cfg.viewportHeight,rows,names);
+                nome.Resolveloop.rsCssPlan(st,style,styleIndex,nodes,rsElements(),cnames,ctext,cdt,cw[3],cw[4],arena,bases,base,cfg.devicePixelRatio,cfg.rootFontSize,cfg.viewportWidth,cfg.viewportHeight,rows,names,cw[8]==null?nome.Port.newCells():cw[8]);
             } else if (cmd==nome.Resolveloop.rsPlanObjects()) {
                 nome.Resolveloop.rsObjectPlan(nodes,attrs,text,rsElements(),base,rows,names);
             } else if (cmd==nome.Resolveloop.rsLookupObject()) {
@@ -672,7 +672,7 @@ public final class Document {
             model, brk, gridNames, gridText, autoBlock, linkRows, frags, placed,
             windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, style, styleIndex, cnames, ctext, geo, boxRoot, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, utShare[1], cfg.viewportWidth,
-            cfg.viewportHeight, vp);
+            cfg.viewportHeight, vp, cssImageTable());
         return nome.Emitfile.efSvgRequest(imgs,cssImageTable());
     }
 
@@ -731,11 +731,11 @@ public final class Document {
         return out;
     }
 
-    byte[][] emissionPictures(nome.Engine e, nome.Port.Cells keys) {
+    byte[][] emissionPictures(nome.Engine e, nome.Port.Cells keys, nome.Port.Cells geo) {
         boxTree(e);
         used();
         nome.Port.Cells[] lt = layerTables();
-        nome.Emitfile.efPictureKeys(boxes, nodes, utText, utRows, imageTable(), pgen, lt[0], lt[2], keys);
+        nome.Emitfile.efPictureKeys(boxes, nodes, utText, utRows, imageTable(), pgen, lt[0], lt[2], geo, keys);
         byte[][] out = new byte[nome.Port.cellsLen(keys) / 3 * 3][];
         for (int i = 0; i < out.length / 3; i++) {
             int el = nome.Port.cellsAt(keys, i * 3), prop = nome.Port.cellsAt(keys, i * 3 + 1), n = nome.Port.cellsAt(keys, i * 3 + 2);

@@ -65,15 +65,15 @@
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
-            [nome.margin :refer [mg-page-backgrounds mg-pass mg-page-counters mg-page-counters-frames]]
+            [nome.margin :refer [mg-page-bg-images mg-page-backgrounds mg-pass mg-page-counters mg-page-counters-frames]]
             [nome.pageref :refer [xp-begin xp-count xp-apply xp-apply-anchors xp-apply-registry xp-end]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
-                                  pcx-footnote-tape-marker pcx-page-bg-marker]]
+                                  pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
             [nome.wm :refer [wm-vertical]]
             [nome.textpass :refer [tp-text-pass-inc tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
-            [kin.lang :refer [defn return let set while if do comment
+            [kin.lang :refer [defn return let set while if do comment quot
                               + - * < > >= == != and or]]))
 
 ;; ------------------------------------------------------------- the answer
@@ -355,7 +355,7 @@
                              ^:mut ^Cells geo
                              ^I32 broot ^:mut ^I32 inline ^:mut ^I32 first-room
                              ^:mut ^I32 next-room ^I32 mode ^I32 dir ^I32 root
-                             ^I32 vw ^I32 vh]
+                             ^I32 vw ^I32 vh ^Cells cimg]
   (comment "SPEC 2.2's loop over a document already cascaded and boxed:")
   (comment "the text, the shrink passes, then rounds until `nome.settle`")
   (comment "says the state settled or cycled, then every placement the")
@@ -719,6 +719,15 @@
           (do (cells-push geo (pcx-page-bg-marker)) (cells-push geo (cells-len pagefrags))
               (while (< bgi (cells-len pbg))
                 (do (cells-push geo (cells-at pbg bgi)) (set bgi (+ bgi 1)))))))
+      (comment "AND THEIR IMAGES (CD29), a section of their own after them.")
+      (let [^Cells pbi (new-cells) ^:mut ^I32 bii 0]
+        (mg-page-bg-images cpg cdt cdx cdb pview t rows relem (cells-len pagefrags) mode
+                           (rd-projection-progression brk broot mode dir) cimg sizes root vw vh pbi)
+        (if (> (cells-len pbi) 0)
+          (do (cells-push geo (pcx-page-bgi-marker))
+              (cells-push geo (quot (cells-len pbi) (pcx-page-bgi-stride)))
+              (while (< bii (cells-len pbi))
+                (do (cells-push geo (cells-at pbi bii)) (set bii (+ bii 1)))))))
       (if (== flow 1)
         (let [^Cells atape (new-cells) ^Cells combined (new-cells) ^:mut ^I32 a 0]
           (fa-tape cpg cdt cdx cdb t rows relem arects pframes (cells-len pagefrags)
@@ -781,7 +790,8 @@
                              ^:mut ^Cells geo
                              ^I32 broot ^I32 inline ^I32 first-room
                              ^I32 next-room ^I32 mode ^I32 dir ^I32 root
-                             ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp]
+                             ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp
+                             ^Cells cimg]
   (comment "SPEC 2.2's loop, every host's one call (D1226). The host filled")
   (comment "`sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the")
   (comment "`pj-viewport-guess` it made before the box tree (`vw` by `vh`,")
@@ -808,4 +818,4 @@
                     fdesc fspan facts model brk shapes gnames gtext auto tlinks
                     frags placed windows texts runs uni out info cpg cdt cdx cdb
                     pgen pimg gcx style sindex cnames ctext geo broot inline
-                    first-room next-room mode dir root w h))))
+                    first-room next-room mode dir root w h cimg))))

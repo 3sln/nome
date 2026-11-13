@@ -243,7 +243,7 @@ public final class Projloop {
         }
         return nome.Port.cellsLen(out);
     }
-    public static int pjRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh) {
+    public static int pjRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, nome.Port.Cells cimg) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
         // says the state settled or cycled, then every placement the
@@ -616,6 +616,18 @@ public final class Projloop {
                 bgi += 1;
             }
         }
+        // AND THEIR IMAGES (CD29), a section of their own after them.
+        nome.Port.Cells pbi = nome.Port.newCells();
+        int bii = 0;
+        Margin.mgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.cellsLen(pagefrags), mode, Round.rdProjectionProgression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi);
+        if (nome.Port.cellsLen(pbi) > 0) {
+            nome.Port.cellsPush(geo, Pagectx.pcxPageBgiMarker());
+            nome.Port.cellsPush(geo, nome.Port.cellsLen(pbi) / Pagectx.pcxPageBgiStride());
+            while (bii < nome.Port.cellsLen(pbi)) {
+                nome.Port.cellsPush(geo, nome.Port.cellsAt(pbi, bii));
+                bii += 1;
+            }
+        }
         if (flow == 1) {
             nome.Port.Cells atape = nome.Port.newCells();
             nome.Port.Cells combined = nome.Port.newCells();
@@ -678,7 +690,7 @@ public final class Projloop {
         nome.Port.cellsPush(info, Round.rdProjectionProgression(brk, broot, mode, dir));
         return nome.Port.cellsLen(pagefrags);
     }
-    public static int pjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells share, int vw, int vh, nome.Port.Cells vp) {
+    public static int pjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells share, int vw, int vh, nome.Port.Cells vp, nome.Port.Cells cimg) {
         // SPEC 2.2's loop, every host's one call (D1226). The host filled
         // `sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the
         // `pj-viewport-guess` it made before the box tree (`vw` by `vh`,
@@ -697,6 +709,6 @@ public final class Projloop {
         int h = Cssvalues.vpHeight(vp, vh);
         nome.Port.Cells shapes = nome.Port.newCells();
         pjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, shapes);
-        return pjRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h);
+        return pjRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg);
     }
 }

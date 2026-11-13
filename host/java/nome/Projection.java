@@ -24,6 +24,8 @@ public final class Projection {
     private final int firstRoom;
     private final int nextRoom;
     private final nome.Port.Cells geo;
+    /** The geometry arena, for emission's picture keys (CD29). */
+    nome.Port.Cells geoCells() { return geo; }
     private final int prog;
     nome.Medium medium;
 
@@ -137,7 +139,7 @@ public final class Projection {
     }
 
     void prepareSVG(nome.Engine e,nome.Document d) {
-        PaintInputs paint=paintInputs(e,d); nome.Port.Cells keys=nome.Port.newCells(); byte[][] pictures=d.emissionPictures(e,keys); nome.Port.Cells fspan=nome.Port.newCells(); byte[] fdesc=d.faceTable(fspan);
+        PaintInputs paint=paintInputs(e,d); nome.Port.Cells keys=nome.Port.newCells(); byte[][] pictures=d.emissionPictures(e,keys,geo); nome.Port.Cells fspan=nome.Port.newCells(); byte[] fdesc=d.faceTable(fspan);
         nome.Emitfile.efSvgProject(paint.steps,paint.colours,paint.borders,paint.radii,
             paint.images,paint.lattice,paint.index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,nome.Emitfile.efBgBase(keys),paint.tags,d.faceBlobs(),fdesc,fspan,uni,svg);
     }

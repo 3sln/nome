@@ -1,0 +1,25 @@
+{
+ "decisions": "D1261-D1265 (P8.9 CD28, CD23, CD15, CD11, CD29)",
+ "listing": "2a688e7 (D1204, 1090 inputs), inputs and roots as kin/scripts/overflow-inventory",
+ "method": "every input rendered by all four hosts (--stage=render --base=https://example.org/d/) with drivers built from the D1265 tree, compared with d1256-d1260's recorded after-hashes (the D1260 tree, HEAD before these five); the changed input re-rendered with the D1260 Go driver and its words (pdftotext -bbox) compared.",
+ "inputs": 1090,
+ "identical": 1089,
+ "changed": 1,
+ "errors": [],
+ "all_four_agree": true,
+ "per_decision": {
+  "D1261": 0,
+  "D1262": 1,
+  "D1263": 0,
+  "D1264": 0,
+  "D1265": 0
+ },
+ "attribution": {
+  "test/selectors/content.html": [
+   "D1262"
+  ]
+ },
+ "notes": {
+  "test/selectors/content.html": "its single-letter selects are as wide as their widest option plus the arrow's room; the words after them move 3.6 and 6.6pt right"
+ }
+}

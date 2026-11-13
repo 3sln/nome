@@ -1,0 +1,30 @@
+Mutation runs, engine (full, -v), one mutant per decision per round, each round's
+rows disjoint by decision; .mutation-lock held; restored and re-emitted after.
+Base (unmutated D1261-D1265 tree): engine 3715/3715.
+
+D1261 (CD28, kin/para.kin pa-metric-parents)
+  M1 grandparent always a chain parent (flow test dropped)   RED: CD28 rows (2)
+  M2 grandparent flow test inverted                          RED: CD28 rows (2), 3 inline-box rows
+  M3 grandparent's inline-level test dropped                 RED: wrapping-precision (3), production footnotes (5) rows
+D1262 (CD23, kin/textpass.kin tp-select-intrinsic, kin/formvalue.kin)
+  M1 no widening (early return)                              RED: widest option, arrow's room
+  M2 arrow inset not added                                   RED: arrow's room
+  M3 optgroup children not walked                            RED: widest option
+D1263 (CD15, kin/generated.kin, kin/textpass.kin, kin/lines.kin, kin/boxtree.kin)
+  M1 second breaking not cut (ln-fit-cut-x given -1)         RED: the first line ends where its styled text breaks
+  M2 every declaration kept over a child's own               RED: a child's own colour wins on the first line
+  M3 no descent into the first block child                   RED: a div's first line is its first paragraph's
+  M4 no subtree for a generated span                         RED: a first letter in ::before content
+D1264 (CD11, kin/blocklayout.kin windowed bl-flex-row)
+  M1 no relay in a window                                    RED: the paginated CD11 row
+  M2 the first window item's decision for every item         RED: the paginated CD11 row
+  M3 forced size of nought                                   RED: the paginated CD11 row
+D1265 (CD29, kin/margin.kin, kin/emitloop.kin)
+  M1 no page images                                          RED: the three page background image rows
+  M2 tiles above the canvas                                  RED: over the colour, under the canvas
+  M3 origin from the page box, not the page area             RED: placed in the page area
+  M4 every page reads the first page's context               RED: a page context selects it
+Two first spellings (round 3's forced nought as a literal, round 4's subtree
+call replaced by an unused expression) did not compile in Go and were
+respelled. No mutant text remains; post-mutation emit + unit + engine on each
+committed tree.

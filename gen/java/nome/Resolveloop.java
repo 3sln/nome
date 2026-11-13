@@ -362,7 +362,58 @@ public final class Resolveloop {
         }
         return 0;
     }
-    public static int rsCssPlan(nome.Port.Cells st, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells els, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells arena, byte[][] bases, byte[] base, int dpr, int root, int vw, int vh, nome.Port.Cells rows, nome.Port.Bytes names) {
+    public static int rsPagePlan(nome.Port.Cells nodes, nome.Port.Cells els, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[][] bases, byte[] base, int dpr, nome.Port.Cells rows, nome.Port.Bytes names) {
+        // CD29, css-page-3 3.1: every page context's `background-image`
+        // declaration's pictures, wanted for the ROOT at `pcx-page-item`
+        // keys (a page box has no element of its own; its parent is the
+        // root, 5.1). Every context's, so every page has its own.
+        int rel = -1;
+        int i = 0;
+        int n = nome.Port.cellsLen(cpg) / 7;
+        while ((i < nome.Port.cellsLen(els)) && (rel < 0)) {
+            int e = nome.Port.cellsAt(els, i);
+            int up = Dom.nodeAt(nodes, nome.Port.cellsAt(els, i), Dom.nfParent());
+            if ((up < 0) || (Dom.nodeAt(nodes, up, Dom.nfKind()) != Dom.nkElement())) {
+                rel = e;
+            }
+            i += 1;
+        }
+        if (rel < 0) {
+            return 0;
+        }
+        i = 0;
+        while (i < n) {
+            int raw = nome.Port.cellsAt(cpg, i * 7);
+            if ((raw >= 0) && ((raw % Pagenames.pnSpan()) < 4)) {
+                if (nome.Port.cellsAt(cpg, (i * 7) + 1) == Props.propBackgroundImage()) {
+                    int which = nome.Port.cellsAt(cpg, (i * 7) + 2);
+                    int decl = nome.Port.cellsAt(cpg, (i * 7) + 3);
+                    int at = Cascadeloop.cwTextAt(cdx, cdb, which, decl);
+                    int tlen = Cascadeloop.cwTextLen(cdx, cdb, which, decl);
+                    nome.Port.Bytes value = nome.Port.newBytes();
+                    int r0 = nome.Port.cellsLen(rows) / 7;
+                    int k = at;
+                    while (k < (at + tlen)) {
+                        nome.Port.bytesPush(value, nome.Port.bytesAt(cdt, k));
+                        k += 1;
+                    }
+                    if ((which >= 0) && ((which < (bases).length) && (nome.Port.blobLen((bases)[which]) > 0))) {
+                        Resolveplan.rpValue(nome.Port.bytesBlob(value), (bases)[which], dpr, rel, Props.propBackgroundImage(), 0, rows, names);
+                    } else {
+                        Resolveplan.rpValue(nome.Port.bytesBlob(value), base, dpr, rel, Props.propBackgroundImage(), 0, rows, names);
+                    }
+                    k = r0;
+                    while (k < (nome.Port.cellsLen(rows) / 7)) {
+                        nome.Port.cellsSet(rows, (k * 7) + 2, Pagectx.pcxPageItem(at, nome.Port.cellsAt(rows, (k * 7) + 2)));
+                        k += 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int rsCssPlan(nome.Port.Cells st, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells els, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells arena, byte[][] bases, byte[] base, int dpr, int root, int vw, int vh, nome.Port.Cells rows, nome.Port.Bytes names, nome.Port.Cells cpg) {
         nome.Port.cellsDrop(rows, 0);
         nome.Port.bytesDrop(names, 0);
         nome.Port.Cells urlprops = nome.Port.newCells();
@@ -438,6 +489,9 @@ public final class Resolveloop {
                 i += 1;
             }
             p += 1;
+        }
+        if (rsCode(st) == 0) {
+            rsPagePlan(nodes, els, cpg, cdt, cdx, cdb, bases, base, dpr, rows, names);
         }
         return 0;
     }

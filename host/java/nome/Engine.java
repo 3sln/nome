@@ -484,7 +484,7 @@ public final class Engine {
     private byte[] emitStage(nome.Projection p, nome.Document d) {
         nome.Projection.PaintInputs paint = p.paintInputs(this, d);
         nome.Port.Cells keys = nome.Port.newCells(), out = nome.Port.newCells();
-        byte[][] pictures = d.emissionPictures(this, keys);
+        byte[][] pictures = d.emissionPictures(this, keys, p.geoCells());
         int bgBase = nome.Emitfile.efBgBase(keys);
         d.emitFile(p, paint, pictures, bgBase, out);
         byte[] file = new byte[nome.Port.cellsLen(out)];

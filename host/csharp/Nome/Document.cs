@@ -479,7 +479,7 @@ public sealed class Document {
             } else if (cmd==nome.Resolveloop.RsPlanCss()) {
                 byte[][] baseDatas=new byte[Sheets.Count][]; for(int j=0;j<baseDatas.Length;j++) baseDatas[j]=Utf8(Sheets[j].Url);
                 int code=nome.Resolveloop.RsCode(st); nome.Port.Cells arena=code==0?Style:PseudoStyleCode(e,code);
-                nome.Resolveloop.RsCssPlan(st,Style,StyleIndex,Nodes,RsElements(),Cnames,Ctext,cdt,cw[3],cw[4],arena,baseDatas,baseData,Cfg.DevicePixelRatio,Cfg.RootFontSize,Cfg.ViewportWidth,Cfg.ViewportHeight,rows,names);
+                nome.Resolveloop.RsCssPlan(st,Style,StyleIndex,Nodes,RsElements(),Cnames,Ctext,cdt,cw[3],cw[4],arena,baseDatas,baseData,Cfg.DevicePixelRatio,Cfg.RootFontSize,Cfg.ViewportWidth,Cfg.ViewportHeight,rows,names,cw[8]??nome.Port.NewCells());
             } else if (cmd==nome.Resolveloop.RsPlanObjects()) {
                 nome.Resolveloop.RsObjectPlan(Nodes,Attrs,Text,RsElements(),baseData,rows,names);
             } else if (cmd==nome.Resolveloop.RsLookupObject()) {
@@ -735,7 +735,7 @@ public sealed class Document {
             model, brk, gridNames, gridText, AutoBlock, LinkRows, frags, placed,
             windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, Style, StyleIndex, Cnames, Ctext, geo, boxRoot, m.Inline, m.FirstRoom,
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, utShare[1], Cfg.ViewportWidth,
-            Cfg.ViewportHeight, vp);
+            Cfg.ViewportHeight, vp, CssImageTable());
         return nome.Emitfile.EfSvgRequest(imgs,CssImageTable());
     }
 
@@ -793,11 +793,11 @@ public sealed class Document {
         return output;
     }
 
-    internal byte[][] EmissionPictures(nome.Engine e, nome.Port.Cells keys) {
+    internal byte[][] EmissionPictures(nome.Engine e, nome.Port.Cells keys, nome.Port.Cells geo) {
         BoxTree(e);
         Used();
         nome.Port.Cells[] lt = LayerTables();
-        nome.Emitfile.EfPictureKeys(boxes, Nodes, utText, utRows, ImageTable(), pgen, lt[0], lt[2], keys);
+        nome.Emitfile.EfPictureKeys(boxes, Nodes, utText, utRows, ImageTable(), pgen, lt[0], lt[2], geo, keys);
         byte[][] output = new byte[nome.Port.CellsLen(keys) / 3 * 3][];
         for (int i = 0; i < output.Length / 3; i++) {
             int el = nome.Port.CellsAt(keys, i * 3), prop = nome.Port.CellsAt(keys, i * 3 + 1), n = nome.Port.CellsAt(keys, i * 3 + 2);

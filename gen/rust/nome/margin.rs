@@ -2,6 +2,7 @@
 // source: nome.margin
 
 use crate::nome::adjoin::*;
+use crate::nome::background::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::breaks::*;
@@ -20,6 +21,7 @@ use crate::nome::emitloop::*;
 use crate::nome::footpayload::*;
 use crate::nome::fragment::*;
 use crate::nome::generated::*;
+use crate::nome::imagemeta::*;
 use crate::nome::intrinsic::*;
 use crate::nome::layoutfill::*;
 use crate::nome::lu::*;
@@ -2410,6 +2412,114 @@ pub fn mg_page_backgrounds(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx:
         crate::port::cells_drop(out, 0);
     }
     return any;
+}
+pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, t: &[u8], drows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, prog: i32, cimg: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    if rel < 0 {
+        return 0;
+    }
+    if wm_vertical(mode) == 1 {
+        return 0;
+    }
+    if pf_cimg_count(cimg) == 0 {
+        return 0;
+    }
+    let pcand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut p: i32 = 0;
+    while p < pages {
+        mg_frame_cands(cpg, geo, p, mg_context(p, prog), pcand);
+        let w: i32 = cc_winner(pcand, prop_background_image());
+        if w >= 0 {
+            let at: i32 = cw_text_at(cdx, cdb, cand_at(pcand, w, cf_sheet()), cand_at(pcand, w, cf_decl()));
+            let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mt: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let icache: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let bcand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let msz: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let group: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let cprog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let szout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let pos: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let found: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let aw: i32 = ep_page_geo(geo, prog, p, pcx_geo_area_width());
+            let ah: i32 = ep_page_geo(geo, prog, p, pcx_geo_area_height());
+            let mut ci: i32 = 0;
+            let mut k: i32 = 0;
+            let mut fs: i32 = root;
+            // Each layer's picture: its row of `cimg`, or -1.
+            while k < 64 {
+                let want: i32 = pcx_page_item(at, k);
+                let mut r: i32 = 0;
+                let mut hit: i32 = -1;
+                while r < pf_cimg_count(cimg) {
+                    let c: i32 = r * pf_cimg_stride();
+                    if ((crate::port::cells_at(cimg, c) == rel) && (crate::port::cells_at(cimg, c + 1) == prop_background_image())) && ((crate::port::cells_at(cimg, c + 2) == want) && (crate::port::cells_at(cimg, c + 3) == 0)) {
+                        hit = r;
+                    }
+                    r += 1;
+                }
+                crate::port::cells_push(found, hit);
+                k += 1;
+            }
+            while ci < crate::port::cells_len(pcand) {
+                crate::port::cells_push(bcand, crate::port::cells_at(pcand, ci));
+                ci += 1;
+            }
+            mg_root_rows(rows, mt, icache, t, drows, rel);
+            mg_box_rows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16);
+            if rel < crate::port::cells_len(sizes) {
+                fs = crate::port::cells_at(sizes, rel);
+            }
+            crate::port::cells_push(msz, fs);
+            crate::port::cells_push(msz, fs);
+            k = 63;
+            while k >= 0 {
+                let h2: i32 = crate::port::cells_at(found, k);
+                if h2 >= 0 {
+                    let c2: i32 = h2 * pf_cimg_stride();
+                    let nw: i32 = lu_from_px(crate::port::cells_at(cimg, c2 + 4));
+                    let nh: i32 = lu_from_px(crate::port::cells_at(cimg, c2 + 5));
+                    // A raster picture: a vector one (it has `im-css-magic`
+                    // intrinsic rows) would need emission's SVG preparation.
+                    if ((crate::port::cells_at(cimg, c2 + 4) > 0) && (crate::port::cells_at(cimg, c2 + 5) > 0)) && (im_find(cimg, im_css_magic(), h2) < 0) {
+                        let kx: i32 = ul_bg_size_half(&(mt)[..], rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout);
+                        let vx: i32 = crate::port::cells_at(szout, 0);
+                        let ky: i32 = ul_bg_size_half(&(mt)[..], rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout);
+                        let vy: i32 = crate::port::cells_at(szout, 0);
+                        let rx: i32 = ut_bg_repeat_half(&(mt)[..], rows, item, 1, k, 0);
+                        let ry: i32 = ut_bg_repeat_half(&(mt)[..], rows, item, 1, k, 1);
+                        ul_bg_position_of(&(mt)[..], rows, msz, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, us_background_position(), k, pos);
+                        bg_layer(quad, aw, ah, nw, nh, nw, nh, kx, vx, ky, vy, rx, ry, crate::port::cells_at(pos, 0), crate::port::cells_at(pos, 1), crate::port::cells_at(pos, 2), crate::port::cells_at(pos, 3), crate::port::cells_at(pos, 4), crate::port::cells_at(pos, 5));
+                        if (crate::port::cells_at(quad, 0) > 0) && (crate::port::cells_at(quad, 1) > 0) {
+                            crate::port::cells_push(out, p);
+                            crate::port::cells_push(out, rel);
+                            crate::port::cells_push(out, pcx_page_item(at, k));
+                            crate::port::cells_push(out, 0 - mg_geo(geo, prog, p, 5));
+                            crate::port::cells_push(out, 0 - mg_geo(geo, prog, p, 2));
+                            crate::port::cells_push(out, mg_geo(geo, prog, p, 0));
+                            crate::port::cells_push(out, mg_geo(geo, prog, p, 1));
+                            crate::port::cells_push(out, crate::port::cells_at(quad, 0));
+                            crate::port::cells_push(out, crate::port::cells_at(quad, 1));
+                            crate::port::cells_push(out, crate::port::cells_at(quad, 2));
+                            crate::port::cells_push(out, crate::port::cells_at(quad, 3));
+                            crate::port::cells_push(out, crate::port::cells_at(quad, 4));
+                            crate::port::cells_push(out, crate::port::cells_at(quad, 5));
+                        }
+                    }
+                }
+                k -= 1;
+            }
+        }
+        p += 1;
+    }
+    return crate::port::cells_len(out) / pcx_page_bgi_stride();
 }
 pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32) -> i32 {
     // Every page's margin boxes, laid out and painted into `mtape`; the

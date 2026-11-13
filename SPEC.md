@@ -1250,7 +1250,17 @@ carries a page-background section right after the three geometry rows (marker,
 page count, six cells a page: colour space and word, and the whole page box in
 page-area coordinates); every later section starts at `pcx-geo-base`. Emission
 prepends each page's fill beneath the document canvas (css-page-3 3.1, D1246).
-Page background images and vertical writing modes are not painted. This milestone
+A page context's `background-image` (D1265) is resolved for the root at
+`pcx-page-item` keys (`rs-page-plan`: a page box has no element); the
+projection lays each layer out against the page area -- the page box's padding
+area, which nome's page boxes have no padding in -- with the context's own
+size, repetition and position, into a second section (`pcx-page-bgi-start`,
+thirteen cells a layer), and emission asks for those pictures after every
+other and puts each layer's tile over the whole page box, above the colour and
+below the document canvas. Not painted: `background-attachment: fixed`'s
+margin-box positioning (nome has no `background-attachment` property), vector
+page images, gradient layers, margin boxes' background images, and any page
+background in a vertical writing mode. This milestone
 covers horizontal ordinary-flow paragraph reflow; varying-width multicolumn
 or table track sizing, page-scoped footnote counter resets and the excluded
 call contexts are not inferred from these assertions.

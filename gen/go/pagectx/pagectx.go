@@ -910,15 +910,51 @@ func PcxPageBgStride() int32 {
 	return 6
 }
 
+func PcxPageItem(at int32, item int32) int32 {
+	return 4096 + ((at * 64) + item)
+}
+
+func PcxPageBgiMarker() int32 {
+	return -1146
+}
+
+func PcxPageBgiStride() int32 {
+	return 13
+}
+
+func PcxPageBgiStart(geo *port.Cells) int32 {
+	// Where the image section's marker is, or -1 when it has none.
+	var base int32 = 3 * PcxGeoStride()
+	if (base + 1) >= port.CellsLen(geo) {
+		return -1
+	}
+	if port.CellsAt(geo, base) == PcxPageBgMarker() {
+		base = (base + 2) + (port.CellsAt(geo, base+1) * PcxPageBgStride())
+	}
+	if (base + 1) >= port.CellsLen(geo) {
+		return -1
+	}
+	if port.CellsAt(geo, base) != PcxPageBgiMarker() {
+		return -1
+	}
+	return base
+}
+
 func PcxGeoBase(geo *port.Cells) int32 {
 	var base int32 = 3 * PcxGeoStride()
 	if (base + 1) >= port.CellsLen(geo) {
 		return base
 	}
-	if port.CellsAt(geo, base) != PcxPageBgMarker() {
+	if port.CellsAt(geo, base) == PcxPageBgMarker() {
+		base = (base + 2) + (port.CellsAt(geo, base+1) * PcxPageBgStride())
+	}
+	if (base + 1) >= port.CellsLen(geo) {
 		return base
 	}
-	return (base + 2) + (port.CellsAt(geo, base+1) * PcxPageBgStride())
+	if port.CellsAt(geo, base) == PcxPageBgiMarker() {
+		base = (base + 2) + (port.CellsAt(geo, base+1) * PcxPageBgiStride())
+	}
+	return base
 }
 
 func PcxPageBg(geo *port.Cells, page int32, field int32) int32 {

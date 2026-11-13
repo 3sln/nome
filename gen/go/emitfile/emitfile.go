@@ -34,7 +34,7 @@ import (
 	"nome/usedtext"
 )
 
-func EfPictureKeys(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, imgs *port.Cells, pgen *port.Cells, bgx *port.Cells, bgn *port.Cells, keys *port.Cells) int32 {
+func EfPictureKeys(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, imgs *port.Cells, pgen *port.Cells, bgx *port.Cells, bgn *port.Cells, geo *port.Cells, keys *port.Cells) int32 {
 	// Three cells a requested picture: element, property (-1 for an
 	// element's picture), item. Replaced/running first, backgrounds last.
 	var els *port.Cells = port.NewCells()
@@ -62,6 +62,17 @@ func EfPictureKeys(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 			port.CellsPush(keys, port.CellsAt(bg, (i*2)+1))
 		}
 		i += 1
+	}
+	// AND THE PAGE BACKGROUND IMAGES' (CD29), the root's at their
+	// `pcx-page-item` keys, last: `ep-page-bg-images` numbers them so.
+	var pkeys *port.Cells = port.NewCells()
+	var np int32 = emitloop.EpPageBgKeys(geo, pkeys)
+	var pk int32 = 0
+	for pk < np {
+		port.CellsPush(keys, port.CellsAt(pkeys, pk*2))
+		port.CellsPush(keys, props.PropBackgroundImage())
+		port.CellsPush(keys, port.CellsAt(pkeys, (pk*2)+1))
+		pk += 1
 	}
 	return n
 }

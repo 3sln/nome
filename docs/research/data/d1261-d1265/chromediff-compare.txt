@@ -1,0 +1,12 @@
+corpus (vs D1260, Go driver; Google Chrome 157.0.8103.78, Poppler 26.08.0)
+better 0 worse 1 mixed 0 same 72
+  - doc-justify-hyphens 53%->52% 318.4->325.6pt pages [1, 1]->[1, 1] mae 0.01791->0.01796
+
+repro (vs D1260, Go driver)
+better 0 worse 1 mixed 0 same 30
+  - first-line 59%->92% 2.8->253.9pt pages [1, 1]->[1, 1] mae 0.00467->0.00464
+
+new repros (D1261 select-in-inline-block, D1265 page-background-image), D1260 driver vs D1265 driver
+better 2 worse 0 mixed 0 same 0
+  + page-background-image 0%->0% 0.0->0.0pt pages [1, 1]->[1, 1] mae 0.0158->0.00766
+  + select-in-inline-block 60%->0% 8.6->0.0pt pages [1, 1]->[1, 1] mae 0.01068->0.00516

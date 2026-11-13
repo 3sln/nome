@@ -33,7 +33,7 @@
             [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-goto lk-uri]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.emitloop :refer [ep-tagged-page-tape ep-pages ep-pages-budget ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.emitloop :refer [ep-page-bg-keys ep-tagged-page-tape ep-pages ep-pages-budget ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-geo-area-left]]
             [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
@@ -42,7 +42,7 @@
 
 (defn ^:pub ^I32 ef-picture-keys [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
                                   ^Cells imgs ^Cells pgen ^Cells bgx ^Cells bgn
-                                  ^:mut ^Cells keys]
+                                  ^Cells geo ^:mut ^Cells keys]
   (comment "Three cells a requested picture: element, property (-1 for an")
   (comment "element's picture), item. Replaced/running first, backgrounds last.")
   (let [^Cells els (new-cells) ^Cells bg (new-cells)
@@ -60,6 +60,13 @@
             (do (cells-push keys (prop-border-image-source)) (cells-push keys 0))
             (do (cells-push keys (prop-background-image)) (cells-push keys (cells-at bg (+ (* i 2) 1))))))
           (set i (+ i 1))))
+    (comment "AND THE PAGE BACKGROUND IMAGES' (CD29), the root's at their")
+    (comment "`pcx-page-item` keys, last: `ep-page-bg-images` numbers them so.")
+    (let [^Cells pkeys (new-cells) ^I32 np (ep-page-bg-keys geo pkeys) ^:mut ^I32 pk 0]
+      (while (< pk np)
+        (do (cells-push keys (cells-at pkeys (* pk 2))) (cells-push keys (prop-background-image))
+            (cells-push keys (cells-at pkeys (+ (* pk 2) 1)))
+            (set pk (+ pk 1)))))
     (return n)))
 
 (defn ^:pub ^I32 ef-image-row [^Blob kind ^Blob b ^Blob vector ^:mut ^Cells data ^:mut ^Cells row]

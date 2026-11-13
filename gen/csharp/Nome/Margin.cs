@@ -2373,6 +2373,114 @@ public static class Margin {
         }
         return any;
     }
+    public static int MgPageBgImages(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, byte[] t, nome.Port.Cells drows, int rel, int pages, int mode, int prog, nome.Port.Cells cimg, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        if (rel < 0) {
+            return 0;
+        }
+        if (Wm.WmVertical(mode) == 1) {
+            return 0;
+        }
+        if (Paintfill.PfCimgCount(cimg) == 0) {
+            return 0;
+        }
+        nome.Port.Cells pcand = nome.Port.NewCells();
+        int p = 0;
+        while (p < pages) {
+            MgFrameCands(cpg, geo, p, MgContext(p, prog), pcand);
+            int w = Cascade.CcWinner(pcand, Props.PropBackgroundImage());
+            if (w >= 0) {
+                int at = Cascadeloop.CwTextAt(cdx, cdb, Cascade.CandAt(pcand, w, Cascade.CfSheet()), Cascade.CandAt(pcand, w, Cascade.CfDecl()));
+                nome.Port.Cells rows = nome.Port.NewCells();
+                nome.Port.Bytes mt = nome.Port.NewBytes();
+                nome.Port.Cells icache = nome.Port.NewCells();
+                nome.Port.Cells bcand = nome.Port.NewCells();
+                nome.Port.Cells msz = nome.Port.NewCells();
+                nome.Port.Cells item = nome.Port.NewCells();
+                nome.Port.Cells words = nome.Port.NewCells();
+                nome.Port.Cells group = nome.Port.NewCells();
+                nome.Port.Cells toks = nome.Port.NewCells();
+                nome.Port.Cells cprog = nome.Port.NewCells();
+                nome.Port.Cells ops = nome.Port.NewCells();
+                nome.Port.Cells stack = nome.Port.NewCells();
+                nome.Port.Cells ctx = nome.Port.NewCells();
+                nome.Port.Cells szout = nome.Port.NewCells();
+                nome.Port.Cells pos = nome.Port.NewCells();
+                nome.Port.Cells quad = nome.Port.NewCells();
+                nome.Port.Cells found = nome.Port.NewCells();
+                int aw = Emitloop.EpPageGeo(geo, prog, p, Pagectx.PcxGeoAreaWidth());
+                int ah = Emitloop.EpPageGeo(geo, prog, p, Pagectx.PcxGeoAreaHeight());
+                int ci = 0;
+                int k = 0;
+                int fs = root;
+                // Each layer's picture: its row of `cimg`, or -1.
+                while (k < 64) {
+                    int want = Pagectx.PcxPageItem(at, k);
+                    int r = 0;
+                    int hit = -1;
+                    while (r < Paintfill.PfCimgCount(cimg)) {
+                        int c = r * Paintfill.PfCimgStride();
+                        if (((nome.Port.CellsAt(cimg, c) == rel) && (nome.Port.CellsAt(cimg, c + 1) == Props.PropBackgroundImage())) && ((nome.Port.CellsAt(cimg, c + 2) == want) && (nome.Port.CellsAt(cimg, c + 3) == 0))) {
+                            hit = r;
+                        }
+                        r += 1;
+                    }
+                    nome.Port.CellsPush(found, hit);
+                    k += 1;
+                }
+                while (ci < nome.Port.CellsLen(pcand)) {
+                    nome.Port.CellsPush(bcand, nome.Port.CellsAt(pcand, ci));
+                    ci += 1;
+                }
+                MgRootRows(rows, mt, icache, t, drows, rel);
+                MgBoxRows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16);
+                if (rel < nome.Port.CellsLen(sizes)) {
+                    fs = nome.Port.CellsAt(sizes, rel);
+                }
+                nome.Port.CellsPush(msz, fs);
+                nome.Port.CellsPush(msz, fs);
+                k = 63;
+                while (k >= 0) {
+                    int h2 = nome.Port.CellsAt(found, k);
+                    if (h2 >= 0) {
+                        int c2 = h2 * Paintfill.PfCimgStride();
+                        int nw = Lu.LuFromPx(nome.Port.CellsAt(cimg, c2 + 4));
+                        int nh = Lu.LuFromPx(nome.Port.CellsAt(cimg, c2 + 5));
+                        // A raster picture: a vector one (it has `im-css-magic`
+                        // intrinsic rows) would need emission's SVG preparation.
+                        if (((nome.Port.CellsAt(cimg, c2 + 4) > 0) && (nome.Port.CellsAt(cimg, c2 + 5) > 0)) && (Imagemeta.ImFind(cimg, Imagemeta.ImCssMagic(), h2) < 0)) {
+                            int kx = Usedlen.UlBgSizeHalf(nome.Port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout);
+                            int vx = nome.Port.CellsAt(szout, 0);
+                            int ky = Usedlen.UlBgSizeHalf(nome.Port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout);
+                            int vy = nome.Port.CellsAt(szout, 0);
+                            int rx = Usedtext.UtBgRepeatHalf(nome.Port.BytesBlob(mt), rows, item, 1, k, 0);
+                            int ry = Usedtext.UtBgRepeatHalf(nome.Port.BytesBlob(mt), rows, item, 1, k, 1);
+                            Usedlen.UlBgPositionOf(nome.Port.BytesBlob(mt), rows, msz, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, Usedtext.UsBackgroundPosition(), k, pos);
+                            Background.BgLayer(quad, aw, ah, nw, nh, nw, nh, kx, vx, ky, vy, rx, ry, nome.Port.CellsAt(pos, 0), nome.Port.CellsAt(pos, 1), nome.Port.CellsAt(pos, 2), nome.Port.CellsAt(pos, 3), nome.Port.CellsAt(pos, 4), nome.Port.CellsAt(pos, 5));
+                            if ((nome.Port.CellsAt(quad, 0) > 0) && (nome.Port.CellsAt(quad, 1) > 0)) {
+                                nome.Port.CellsPush(@out, p);
+                                nome.Port.CellsPush(@out, rel);
+                                nome.Port.CellsPush(@out, Pagectx.PcxPageItem(at, k));
+                                nome.Port.CellsPush(@out, 0 - MgGeo(geo, prog, p, 5));
+                                nome.Port.CellsPush(@out, 0 - MgGeo(geo, prog, p, 2));
+                                nome.Port.CellsPush(@out, MgGeo(geo, prog, p, 0));
+                                nome.Port.CellsPush(@out, MgGeo(geo, prog, p, 1));
+                                nome.Port.CellsPush(@out, nome.Port.CellsAt(quad, 0));
+                                nome.Port.CellsPush(@out, nome.Port.CellsAt(quad, 1));
+                                nome.Port.CellsPush(@out, nome.Port.CellsAt(quad, 2));
+                                nome.Port.CellsPush(@out, nome.Port.CellsAt(quad, 3));
+                                nome.Port.CellsPush(@out, nome.Port.CellsAt(quad, 4));
+                                nome.Port.CellsPush(@out, nome.Port.CellsAt(quad, 5));
+                            }
+                        }
+                    }
+                    k -= 1;
+                }
+            }
+            p += 1;
+        }
+        return nome.Port.CellsLen(@out) / Pagectx.PcxPageBgiStride();
+    }
     public static int MgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is

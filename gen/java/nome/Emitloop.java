@@ -366,6 +366,126 @@ public final class Emitloop {
         }
         return 1;
     }
+    public static int epPageBgPainted(nome.Port.Cells geo, int page) {
+        // Whether `ep-page-background` paints a colour on `page`.
+        int space = Pagectx.pcxPageBg(geo, page, 0);
+        int word = Pagectx.pcxPageBg(geo, page, 1);
+        if (space == Dlbuild.bgNone()) {
+            return 0;
+        }
+        if ((word >= 0) && (word < 16777216)) {
+            return 0;
+        }
+        if ((Pagectx.pcxPageBg(geo, page, 4) <= 0) || (Pagectx.pcxPageBg(geo, page, 5) <= 0)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int epPageBgKeys(nome.Port.Cells geo, nome.Port.Cells out) {
+        // CD29: the page background images' pictures, each once, in the
+        // order their layers first come in the geometry's image section:
+        // two cells each, the root and the key item (`pcx-page-item`).
+        // Emission asks for them after every other picture. Answers how
+        // many.
+        nome.Port.cellsDrop(out, 0);
+        int start = Pagectx.pcxPageBgiStart(geo);
+        if (start < 0) {
+            return 0;
+        }
+        int n = nome.Port.cellsAt(geo, start + 1);
+        int i = 0;
+        while (i < n) {
+            int at = (start + 2) + (i * Pagectx.pcxPageBgiStride());
+            int el = nome.Port.cellsAt(geo, at + 1);
+            int item = nome.Port.cellsAt(geo, at + 2);
+            int seen = 0;
+            int j = 0;
+            while (j < nome.Port.cellsLen(out)) {
+                if ((nome.Port.cellsAt(out, j) == el) && (nome.Port.cellsAt(out, j + 1) == item)) {
+                    seen = 1;
+                }
+                j += 2;
+            }
+            if (seen == 0) {
+                nome.Port.cellsPush(out, el);
+                nome.Port.cellsPush(out, item);
+            }
+            i += 1;
+        }
+        return nome.Port.cellsLen(out) / 2;
+    }
+    public static int epPageBgImages(nome.Port.Cells geo, int page, nome.Port.Cells tape, int idbase) {
+        // CD29, css-page-3 3.1: `page`'s background image layers, one tile
+        // command each over the whole page box, put between the page
+        // background colour (the bottom) and everything above it, the
+        // canvas included. A layer's picture id is `idbase` plus its key's
+        // place in `ep-page-bg-keys`. Answers how many it drew.
+        int start = Pagectx.pcxPageBgiStart(geo);
+        if (start < 0) {
+            return 0;
+        }
+        nome.Port.Cells keys = nome.Port.newCells();
+        nome.Port.Cells cmds = nome.Port.newCells();
+        int n = nome.Port.cellsAt(geo, start + 1);
+        int i = 0;
+        int drew = 0;
+        epPageBgKeys(geo, keys);
+        while (i < n) {
+            int at = (start + 2) + (i * Pagectx.pcxPageBgiStride());
+            if (nome.Port.cellsAt(geo, at) == page) {
+                int j = 0;
+                int k = -1;
+                while (j < nome.Port.cellsLen(keys)) {
+                    if ((nome.Port.cellsAt(keys, j) == nome.Port.cellsAt(geo, at + 1)) && (nome.Port.cellsAt(keys, j + 1) == nome.Port.cellsAt(geo, at + 2))) {
+                        if (k < 0) {
+                            k = j / 2;
+                        }
+                    }
+                    j += 2;
+                }
+                int tx = nome.Port.cellsAt(geo, at + 3);
+                int ty = nome.Port.cellsAt(geo, at + 4);
+                int tw = nome.Port.cellsAt(geo, at + 5);
+                int th = nome.Port.cellsAt(geo, at + 6);
+                int lw = nome.Port.cellsAt(geo, at + 7);
+                int lh = nome.Port.cellsAt(geo, at + 8);
+                int sx = nome.Port.cellsAt(geo, at + 9);
+                int sy = nome.Port.cellsAt(geo, at + 10);
+                int ox = nome.Port.cellsAt(geo, at + 11);
+                int oy = nome.Port.cellsAt(geo, at + 12);
+                Displaylist.dlPutTile(cmds, idbase + k, tx, ty, tw, th, lw, lh, sx, sy, ox, oy);
+                drew += 1;
+            }
+            i += 1;
+        }
+        if (drew == 0) {
+            return 0;
+        }
+        nome.Port.Cells rest = nome.Port.newCells();
+        int cut = 0;
+        int m = 0;
+        if (epPageBgPainted(geo, page) == 1) {
+            if (nome.Port.cellsLen(tape) > 0) {
+                cut = Displaylist.dlNext(tape, 0);
+            }
+        }
+        while (m < nome.Port.cellsLen(tape)) {
+            nome.Port.cellsPush(rest, nome.Port.cellsAt(tape, m));
+            m += 1;
+        }
+        nome.Port.cellsDrop(tape, cut);
+        m = 0;
+        while (m < nome.Port.cellsLen(cmds)) {
+            nome.Port.cellsPush(tape, nome.Port.cellsAt(cmds, m));
+            m += 1;
+        }
+        m = cut;
+        while (m < nome.Port.cellsLen(rest)) {
+            nome.Port.cellsPush(tape, nome.Port.cellsAt(rest, m));
+            m += 1;
+        }
+        return drew;
+    }
     public static int epPageBackground(nome.Port.Cells geo, int page, nome.Port.Cells tape) {
         // CD21, css-page-3 3.1: the page background is painted under
         // everything else on the page, the canvas included, over the whole
@@ -598,6 +718,11 @@ public final class Emitloop {
             nome.Port.Cells shift = nome.Port.newCells();
             int at = 0;
             epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
+            // CD29: the page background images, whose pictures are the last.
+            nome.Port.Cells pkeys = nome.Port.newCells();
+            int pcount = epPageBgKeys(geo, pkeys);
+            int pidbase = ((nome.Port.cellsLen(imgrows) / Pdfdl.pdImageStride()) - bgbase) - pcount;
+            epPageBgImages(geo, pg, tape, pidbase);
             if (Shadowvalue.svStart(radii) < nome.Port.cellsLen(radii)) {
                 Shadowraster.srExpandBudget(tape, faces, imgbytes, imgrows, limitBudget);
             }

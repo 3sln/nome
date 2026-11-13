@@ -366,6 +366,126 @@ public static class Emitloop {
         }
         return 1;
     }
+    internal static int EpPageBgPainted(nome.Port.Cells geo, int page) {
+        // Whether `ep-page-background` paints a colour on `page`.
+        int space = Pagectx.PcxPageBg(geo, page, 0);
+        int word = Pagectx.PcxPageBg(geo, page, 1);
+        if (space == Dlbuild.BgNone()) {
+            return 0;
+        }
+        if ((word >= 0) && (word < 16777216)) {
+            return 0;
+        }
+        if ((Pagectx.PcxPageBg(geo, page, 4) <= 0) || (Pagectx.PcxPageBg(geo, page, 5) <= 0)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int EpPageBgKeys(nome.Port.Cells geo, nome.Port.Cells @out) {
+        // CD29: the page background images' pictures, each once, in the
+        // order their layers first come in the geometry's image section:
+        // two cells each, the root and the key item (`pcx-page-item`).
+        // Emission asks for them after every other picture. Answers how
+        // many.
+        nome.Port.CellsDrop(@out, 0);
+        int start = Pagectx.PcxPageBgiStart(geo);
+        if (start < 0) {
+            return 0;
+        }
+        int n = nome.Port.CellsAt(geo, start + 1);
+        int i = 0;
+        while (i < n) {
+            int at = (start + 2) + (i * Pagectx.PcxPageBgiStride());
+            int el = nome.Port.CellsAt(geo, at + 1);
+            int item = nome.Port.CellsAt(geo, at + 2);
+            int seen = 0;
+            int j = 0;
+            while (j < nome.Port.CellsLen(@out)) {
+                if ((nome.Port.CellsAt(@out, j) == el) && (nome.Port.CellsAt(@out, j + 1) == item)) {
+                    seen = 1;
+                }
+                j += 2;
+            }
+            if (seen == 0) {
+                nome.Port.CellsPush(@out, el);
+                nome.Port.CellsPush(@out, item);
+            }
+            i += 1;
+        }
+        return nome.Port.CellsLen(@out) / 2;
+    }
+    public static int EpPageBgImages(nome.Port.Cells geo, int page, nome.Port.Cells tape, int idbase) {
+        // CD29, css-page-3 3.1: `page`'s background image layers, one tile
+        // command each over the whole page box, put between the page
+        // background colour (the bottom) and everything above it, the
+        // canvas included. A layer's picture id is `idbase` plus its key's
+        // place in `ep-page-bg-keys`. Answers how many it drew.
+        int start = Pagectx.PcxPageBgiStart(geo);
+        if (start < 0) {
+            return 0;
+        }
+        nome.Port.Cells keys = nome.Port.NewCells();
+        nome.Port.Cells cmds = nome.Port.NewCells();
+        int n = nome.Port.CellsAt(geo, start + 1);
+        int i = 0;
+        int drew = 0;
+        EpPageBgKeys(geo, keys);
+        while (i < n) {
+            int at = (start + 2) + (i * Pagectx.PcxPageBgiStride());
+            if (nome.Port.CellsAt(geo, at) == page) {
+                int j = 0;
+                int k = -1;
+                while (j < nome.Port.CellsLen(keys)) {
+                    if ((nome.Port.CellsAt(keys, j) == nome.Port.CellsAt(geo, at + 1)) && (nome.Port.CellsAt(keys, j + 1) == nome.Port.CellsAt(geo, at + 2))) {
+                        if (k < 0) {
+                            k = j / 2;
+                        }
+                    }
+                    j += 2;
+                }
+                int tx = nome.Port.CellsAt(geo, at + 3);
+                int ty = nome.Port.CellsAt(geo, at + 4);
+                int tw = nome.Port.CellsAt(geo, at + 5);
+                int th = nome.Port.CellsAt(geo, at + 6);
+                int lw = nome.Port.CellsAt(geo, at + 7);
+                int lh = nome.Port.CellsAt(geo, at + 8);
+                int sx = nome.Port.CellsAt(geo, at + 9);
+                int sy = nome.Port.CellsAt(geo, at + 10);
+                int ox = nome.Port.CellsAt(geo, at + 11);
+                int oy = nome.Port.CellsAt(geo, at + 12);
+                Displaylist.DlPutTile(cmds, idbase + k, tx, ty, tw, th, lw, lh, sx, sy, ox, oy);
+                drew += 1;
+            }
+            i += 1;
+        }
+        if (drew == 0) {
+            return 0;
+        }
+        nome.Port.Cells rest = nome.Port.NewCells();
+        int cut = 0;
+        int m = 0;
+        if (EpPageBgPainted(geo, page) == 1) {
+            if (nome.Port.CellsLen(tape) > 0) {
+                cut = Displaylist.DlNext(tape, 0);
+            }
+        }
+        while (m < nome.Port.CellsLen(tape)) {
+            nome.Port.CellsPush(rest, nome.Port.CellsAt(tape, m));
+            m += 1;
+        }
+        nome.Port.CellsDrop(tape, cut);
+        m = 0;
+        while (m < nome.Port.CellsLen(cmds)) {
+            nome.Port.CellsPush(tape, nome.Port.CellsAt(cmds, m));
+            m += 1;
+        }
+        m = cut;
+        while (m < nome.Port.CellsLen(rest)) {
+            nome.Port.CellsPush(tape, nome.Port.CellsAt(rest, m));
+            m += 1;
+        }
+        return drew;
+    }
     public static int EpPageBackground(nome.Port.Cells geo, int page, nome.Port.Cells tape) {
         // CD21, css-page-3 3.1: the page background is painted under
         // everything else on the page, the canvas included, over the whole
@@ -598,6 +718,11 @@ public static class Emitloop {
             nome.Port.Cells shift = nome.Port.NewCells();
             int at = 0;
             EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
+            // CD29: the page background images, whose pictures are the last.
+            nome.Port.Cells pkeys = nome.Port.NewCells();
+            int pcount = EpPageBgKeys(geo, pkeys);
+            int pidbase = ((nome.Port.CellsLen(imgrows) / Pdfdl.PdImageStride()) - bgbase) - pcount;
+            EpPageBgImages(geo, pg, tape, pidbase);
             if (Shadowvalue.SvStart(radii) < nome.Port.CellsLen(radii)) {
                 Shadowraster.SrExpandBudget(tape, faces, imgbytes, imgrows, limitBudget);
             }

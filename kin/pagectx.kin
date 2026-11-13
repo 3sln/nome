@@ -779,11 +779,37 @@
 ;; `pcx-geo-base`.
 (defn ^:pub ^I32 pcx-page-bg-marker [] (return -1145))
 (defn ^:pub ^I32 pcx-page-bg-stride [] (return 6))
+;; CD29: A PAGE CONTEXT'S `background-image` (css-page-3 3.1) has no element,
+;; so its pictures are the ROOT's, keyed past any layer an element's own value
+;; can have: 4096, plus the declaration's text offset (`cw-text-at`) times 64,
+;; plus the item. The resolve stage (`rs-page-plan`), the projection
+;; (`mg-page-bg-images`) and emission agree on it through this.
+(defn ^:pub ^I32 pcx-page-item [^I32 at ^I32 item]
+  (return (+ 4096 (+ (* at 64) item))))
+
+;; CD29: AND THE PAGE BACKGROUND IMAGES' SECTION, after the colours' (or in
+;; their place when no page has a colour): the marker, the layer count L,
+;; then `pcx-page-bgi-stride` cells a layer (`mg-page-bg-images`).
+(defn ^:pub ^I32 pcx-page-bgi-marker [] (return -1146))
+(defn ^:pub ^I32 pcx-page-bgi-stride [] (return 13))
+(defn ^:pub ^I32 pcx-page-bgi-start [^Cells geo]
+  (comment "Where the image section's marker is, or -1 when it has none.")
+  (let [^:mut ^I32 base (* 3 (pcx-geo-stride))]
+    (if (>= (+ base 1) (cells-len geo)) (return -1))
+    (if (== (cells-at geo base) (pcx-page-bg-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bg-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return -1))
+    (if (!= (cells-at geo base) (pcx-page-bgi-marker)) (return -1))
+    (return base)))
 (defn ^:pub ^I32 pcx-geo-base [^Cells geo]
-  (let [^I32 base (* 3 (pcx-geo-stride))]
+  (let [^:mut ^I32 base (* 3 (pcx-geo-stride))]
     (if (>= (+ base 1) (cells-len geo)) (return base))
-    (if (!= (cells-at geo base) (pcx-page-bg-marker)) (return base))
-    (return (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bg-stride))))))
+    (if (== (cells-at geo base) (pcx-page-bg-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bg-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return base))
+    (if (== (cells-at geo base) (pcx-page-bgi-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bgi-stride)))))
+    (return base)))
 (defn ^:pub ^I32 pcx-page-bg [^Cells geo ^I32 page ^I32 field]
   (comment "A page's background cell `field` (0 space .. 5 height), or -1")
   (comment "when the geometry has no section or no row for `page`.")

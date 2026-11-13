@@ -5,6 +5,7 @@ package margin
 
 import (
 	"nome/adjoin"
+	"nome/background"
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/breaks"
@@ -23,6 +24,7 @@ import (
 	"nome/footpayload"
 	"nome/fragment"
 	"nome/generated"
+	"nome/imagemeta"
 	"nome/intrinsic"
 	"nome/layoutfill"
 	"nome/lu"
@@ -2495,6 +2497,115 @@ func MgPageBackgrounds(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *p
 		port.CellsDrop(out, 0)
 	}
 	return any
+}
+
+func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, t []byte, drows *port.Cells, rel int32, pages int32, mode int32, prog int32, cimg *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	if rel < 0 {
+		return 0
+	}
+	if wm.WmVertical(mode) == 1 {
+		return 0
+	}
+	if paintfill.PfCimgCount(cimg) == 0 {
+		return 0
+	}
+	var pcand *port.Cells = port.NewCells()
+	var p int32 = 0
+	for p < pages {
+		mgFrameCands(cpg, geo, p, MgContext(p, prog), pcand)
+		var w int32 = cascade.CcWinner(pcand, props.PropBackgroundImage())
+		if w >= 0 {
+			var at int32 = cascadeloop.CwTextAt(cdx, cdb, cascade.CandAt(pcand, w, cascade.CfSheet()), cascade.CandAt(pcand, w, cascade.CfDecl()))
+			var rows *port.Cells = port.NewCells()
+			var mt *port.Bytes = port.NewBytes()
+			var icache *port.Cells = port.NewCells()
+			var bcand *port.Cells = port.NewCells()
+			var msz *port.Cells = port.NewCells()
+			var item *port.Cells = port.NewCells()
+			var words *port.Cells = port.NewCells()
+			var group *port.Cells = port.NewCells()
+			var toks *port.Cells = port.NewCells()
+			var cprog *port.Cells = port.NewCells()
+			var ops *port.Cells = port.NewCells()
+			var stack *port.Cells = port.NewCells()
+			var ctx *port.Cells = port.NewCells()
+			var szout *port.Cells = port.NewCells()
+			var pos *port.Cells = port.NewCells()
+			var quad *port.Cells = port.NewCells()
+			var found *port.Cells = port.NewCells()
+			var aw int32 = emitloop.EpPageGeo(geo, prog, p, pagectx.PcxGeoAreaWidth())
+			var ah int32 = emitloop.EpPageGeo(geo, prog, p, pagectx.PcxGeoAreaHeight())
+			var ci int32 = 0
+			var k int32 = 0
+			var fs int32 = root
+			// Each layer's picture: its row of `cimg`, or -1.
+			for k < 64 {
+				var want int32 = pagectx.PcxPageItem(at, k)
+				var r int32 = 0
+				var hit int32 = -1
+				for r < paintfill.PfCimgCount(cimg) {
+					var c int32 = r * paintfill.PfCimgStride()
+					if ((port.CellsAt(cimg, c) == rel) && (port.CellsAt(cimg, c+1) == props.PropBackgroundImage())) && ((port.CellsAt(cimg, c+2) == want) && (port.CellsAt(cimg, c+3) == 0)) {
+						hit = r
+					}
+					r += 1
+				}
+				port.CellsPush(found, hit)
+				k += 1
+			}
+			for ci < port.CellsLen(pcand) {
+				port.CellsPush(bcand, port.CellsAt(pcand, ci))
+				ci += 1
+			}
+			MgRootRows(rows, mt, icache, t, drows, rel)
+			MgBoxRows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16)
+			if rel < port.CellsLen(sizes) {
+				fs = port.CellsAt(sizes, rel)
+			}
+			port.CellsPush(msz, fs)
+			port.CellsPush(msz, fs)
+			k = 63
+			for k >= 0 {
+				var h2 int32 = port.CellsAt(found, k)
+				if h2 >= 0 {
+					var c2 int32 = h2 * paintfill.PfCimgStride()
+					var nw int32 = lu.LuFromPx(port.CellsAt(cimg, c2+4))
+					var nh int32 = lu.LuFromPx(port.CellsAt(cimg, c2+5))
+					// A raster picture: a vector one (it has `im-css-magic`
+					// intrinsic rows) would need emission's SVG preparation.
+					if ((port.CellsAt(cimg, c2+4) > 0) && (port.CellsAt(cimg, c2+5) > 0)) && (imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), h2) < 0) {
+						var kx int32 = usedlen.UlBgSizeHalf(port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout)
+						var vx int32 = port.CellsAt(szout, 0)
+						var ky int32 = usedlen.UlBgSizeHalf(port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout)
+						var vy int32 = port.CellsAt(szout, 0)
+						var rx int32 = usedtext.UtBgRepeatHalf(port.BytesBlob(mt), rows, item, 1, k, 0)
+						var ry int32 = usedtext.UtBgRepeatHalf(port.BytesBlob(mt), rows, item, 1, k, 1)
+						usedlen.UlBgPositionOf(port.BytesBlob(mt), rows, msz, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, usedtext.UsBackgroundPosition(), k, pos)
+						background.BgLayer(quad, aw, ah, nw, nh, nw, nh, kx, vx, ky, vy, rx, ry, port.CellsAt(pos, 0), port.CellsAt(pos, 1), port.CellsAt(pos, 2), port.CellsAt(pos, 3), port.CellsAt(pos, 4), port.CellsAt(pos, 5))
+						if (port.CellsAt(quad, 0) > 0) && (port.CellsAt(quad, 1) > 0) {
+							port.CellsPush(out, p)
+							port.CellsPush(out, rel)
+							port.CellsPush(out, pagectx.PcxPageItem(at, k))
+							port.CellsPush(out, 0-mgGeo(geo, prog, p, 5))
+							port.CellsPush(out, 0-mgGeo(geo, prog, p, 2))
+							port.CellsPush(out, mgGeo(geo, prog, p, 0))
+							port.CellsPush(out, mgGeo(geo, prog, p, 1))
+							port.CellsPush(out, port.CellsAt(quad, 0))
+							port.CellsPush(out, port.CellsAt(quad, 1))
+							port.CellsPush(out, port.CellsAt(quad, 2))
+							port.CellsPush(out, port.CellsAt(quad, 3))
+							port.CellsPush(out, port.CellsAt(quad, 4))
+							port.CellsPush(out, port.CellsAt(quad, 5))
+						}
+					}
+				}
+				k -= 1
+			}
+		}
+		p += 1
+	}
+	return port.CellsLen(out) / pagectx.PcxPageBgiStride()
 }
 
 func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {

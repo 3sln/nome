@@ -886,7 +886,7 @@ pub struct Projection {
 impl Projection {
     fn prepare_svg(&mut self,e:&Engine,d:&mut Document) {
         let mut paint=self.paint_inputs(e,d);
-        let (pictures,bgbase)=d.emission_pictures(e);
+        let (pictures,bgbase)=d.emission_pictures(e,&mut self.geo);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
         let pages=self.pages; let (fdesc,mut fspan)=d.face_table(); let fb:Vec<&[u8]>=d.faces.iter().map(|f|f.sfnt.as_slice()).collect();
         emitfile::ef_svg_project(&mut paint.steps,&mut paint.colours,&mut paint.borders,&mut paint.radii,
@@ -1595,7 +1595,7 @@ impl Engine {
         let _stage_clock=StageClock::start();
         let baseurl=d.base_url();
         let mut paint = p.paint_inputs(self, d);
-        let (pictures,bg_base)=d.emission_pictures(self);
+        let (pictures,bg_base)=d.emission_pictures(self,&mut p.geo);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
         let (mut boxes,kids,root)=d.boxes.take().unwrap();
         let fb: Vec<&[u8]> = d.faces.iter().map(|f| &f.sfnt[..]).collect();
@@ -1657,6 +1657,7 @@ impl Engine {
         let mut out = port::Cells::new();
         let mut info = port::Cells::new();
         let fb: Vec<&[u8]> = d.faces.iter().map(|f| &f.sfnt[..]).collect();
+        let mut cimg = d.css_image_table();
         let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
         projloop::pj_project(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
             &mut d.text, &d.ut_text, &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens,
@@ -1667,7 +1668,7 @@ impl Engine {
             &mut d.cdt, cw_dx, cw_db, d.pgen.as_mut().unwrap(), &mut d.pimg,
             &mut d.gcx, &mut d.style, &mut d.style_index, &mut d.cnames, &mut d.ctext, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
             d.cfg.root_font_size, &mut d.ut_share[1], d.cfg.viewport_width,
-            d.cfg.viewport_height, &mut d.vp);
+            d.cfg.viewport_height, &mut d.vp, &mut cimg);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
         let mut projection=Projection {
@@ -2433,8 +2434,8 @@ impl Document {
                 let mut empty=port::Cells::new();
                 let arena=if code==0 { &mut empty } else { &mut self.pstyle.iter_mut().find(|(c,_)|*c==code).unwrap().1 };
                 let bases:Vec<&[u8]>=self.sheets.iter().map(|s|s.url.as_bytes()).collect();
-                let [_,_,_,cdx,cdb,_,_,_,_,_,_]=&mut self.cw;
-                resolveloop::rs_css_plan(&mut st,&mut self.style,&mut self.style_index,&mut self.nodes,&mut els,&mut self.cnames,&mut self.ctext,&mut self.cdt,cdx,cdb,arena,&bases,&base,self.cfg.device_pixel_ratio,self.cfg.root_font_size,self.cfg.viewport_width,self.cfg.viewport_height,&mut rows,&mut names);
+                let [_,_,_,cdx,cdb,_,_,_,cpg,_,_]=&mut self.cw;
+                resolveloop::rs_css_plan(&mut st,&mut self.style,&mut self.style_index,&mut self.nodes,&mut els,&mut self.cnames,&mut self.ctext,&mut self.cdt,cdx,cdb,arena,&bases,&base,self.cfg.device_pixel_ratio,self.cfg.root_font_size,self.cfg.viewport_width,self.cfg.viewport_height,&mut rows,&mut names,cpg);
             } else if cmd==resolveloop::rs_plan_objects() {
                 let mut els=self.rs_elements(); resolveloop::rs_object_plan(&mut self.nodes,&mut self.attrs,&mut self.text,&mut els,&base,&mut rows,&mut names);
             } else if cmd==resolveloop::rs_lookup_object() {
@@ -2927,7 +2928,7 @@ impl Document {
 
     /// `nome.paintfill`'s `imgs` arena (SPEC §5.6): each node's `image_of`,
     /// -1 and -1 for none.
-    fn emission_pictures(&mut self,e:&Engine) -> (Vec<(Vec<u8>,Vec<u8>,Vec<u8>)>,i32) {
+    fn emission_pictures(&mut self,e:&Engine,geo:&mut port::Cells) -> (Vec<(Vec<u8>,Vec<u8>,Vec<u8>)>,i32) {
         self.box_tree(e);
         let mut imgs = self.image_table();
         let (mut bgx, _, mut bgn) = self.layer_tables();
@@ -2935,7 +2936,7 @@ impl Document {
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
         let mut keys = port::Cells::new();
         let bg_base = emitfile::ef_picture_keys(&mut boxes, &mut self.nodes, &self.ut_text,
-            &mut self.ut_rows, &mut imgs, self.pgen.get_or_insert_with(port::Cells::new), &mut bgx, &mut bgn, &mut keys);
+            &mut self.ut_rows, &mut imgs, self.pgen.get_or_insert_with(port::Cells::new), &mut bgx, &mut bgn, geo, &mut keys);
         let mut pictures: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = Vec::new();
         for i in (0..port::cells_len(&keys)).step_by(3) {
             let el = port::cells_at(&keys, i);

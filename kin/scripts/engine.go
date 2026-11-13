@@ -3211,6 +3211,30 @@ func main() {
     check("page background: a named page selects it",pageBgNamed["area"],"1:0,0,12800,6400")
     pageBgNone:=footGeometry(`@page{size:200px 100px;background:transparent}html{background:white}`,`<p>a</p>`,6400,6400)
     check("page background: transparent paints nothing",pageBgNone["area"]+"|"+pageBgNone["paint-order"],"|canvas")
+    // CD29, Page3 3.1: a page background image is "anchored within the
+    // page box's padding area" (the page area: 40px,10px in) and painted
+    // over the bleed area like the colour -- the whole 200x100px page box,
+    // -30,0,150,75 in the content stream's points (the stream is moved
+    // right by the 30pt left margin). A 40x20px picture at 10px 5px has its
+    // tile at x (40+10)px = 37.5pt, y 75 - (10+5)*0.75 - 15 = 48.75pt. It
+    // is over the page's colour and under the document canvas; a page
+    // context selects it (:first, one page of two); no image, no pattern.
+    pbiDoc:=func(css, body string) string {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/p/"
+        cfg.Resolver("https",func(u string) resources.Outcome {
+            if strings.HasSuffix(u,".png") { return resources.Outcome{Kind:resources.Found,Bytes:tinyPNG(40,20,2)} }
+            return resources.Outcome{Kind:resources.Found,Bytes:realFont}
+        })
+        g:=nomeapi.New(cfg)
+        return string(inflated(g.Render(`<html><head><style>`+fontCSS+`body{margin:0;font:12px A}.b{break-before:page}`+css+`</style></head><body>`+body+`</body></html>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})))
+    }
+    pbiCSS:=`@page{size:200px 100px;margin:10px 20px 30px 40px;background:#00ff00 url(a.png) no-repeat 10px 5px}html{background:white}`
+    pbi:=pbiDoc(pbiCSS,`<p>a</p>`)
+    check("page background image: a tile over the whole page box, placed in the page area",fmt.Sprint(strings.Contains(pbi,"/P0 scn\n-30 0 150 75 re"),strings.Contains(pbi,"/Matrix [ 1 0 0 1 37.5 48.75 ]")),"true true")
+    pbiAt,pbiColour,pbiCanvas:=strings.Index(pbi,"/P0 scn"),strings.Index(pbi,"0 0.99609375 0 rg"),strings.Index(pbi,"0.99609375 0.99609375 0.99609375 rg")
+    check("page background image: over the page's colour, under the canvas",fmt.Sprint(pbiColour>=0 && pbiColour<pbiAt,pbiAt>=0 && pbiAt<pbiCanvas),"true true")
+    check("page background image: a page context selects it",fmt.Sprint(strings.Count(pbiDoc(`@page{size:200px 100px}@page:first{background-image:url(a.png)}`,`<p>a</p><p class=b>b</p>`)," scn\n")),"1")
+    check("page background image: none without one",fmt.Sprint(strings.Contains(pbiDoc(`@page{size:200px 100px;background:#00ff00}`,`<p>a</p>`),"/PatternType 1")),"false")
     namedAuto:=footGeometry(`.x{page:auto}`,`<p>a</p><div class=x><p>b</p><div class=tail></div></div>`,6400,6400)
     check("named page without a footnote: page auto forces no break",namedAuto["pages"]+" "+namedAuto["tail"],"1 0:0,2560,12800,1280")
 

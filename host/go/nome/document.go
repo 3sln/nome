@@ -976,7 +976,11 @@ func (d *Document) resolveStage(e *Engine) int {
 			if code != 0 {
 				arena = d.pseudoStyleCode(e, code)
 			}
-			resolveloop.RsCssPlan(st, d.style, d.styleIndex, d.Nodes, els, d.cnames, d.ctext, d.cdt, d.cw[3], d.cw[4], arena, bases, base, d.cfg.DevicePixelRatio, d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight, rows, names)
+			cpg := d.cw[8]
+			if cpg == nil {
+				cpg = port.NewCells()
+			}
+			resolveloop.RsCssPlan(st, d.style, d.styleIndex, d.Nodes, els, d.cnames, d.ctext, d.cdt, d.cw[3], d.cw[4], arena, bases, base, d.cfg.DevicePixelRatio, d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight, rows, names, cpg)
 		case resolveloop.RsPlanObjects():
 			els := port.NewCells()
 			for _, el := range d.Elements() {
@@ -2540,11 +2544,11 @@ func (p *Projection) PageOf(box int32) int32 {
 // Emit is SPEC §8's `emit(projection) → bytes`: a projection as a PDF file.
 //
 // Emission is kin's (HK.4); hosts bind the requested picture bytes and tables.
-func (d *Document) emissionPictures(e *Engine) ([][]byte, int32) {
+func (d *Document) emissionPictures(e *Engine, geo *port.Cells) ([][]byte, int32) {
 	t, r := d.used()
 	bgx, _, bgn := d.layerTables()
 	keys := port.NewCells()
-	bgBase := emitfile.EfPictureKeys(d.boxes, d.Nodes, t, r, d.imageTable(), d.pgen, bgx, bgn, keys)
+	bgBase := emitfile.EfPictureKeys(d.boxes, d.Nodes, t, r, d.imageTable(), d.pgen, bgx, bgn, geo, keys)
 	var pictures [][]byte
 	for i := int32(0); i < port.CellsLen(keys); i += 3 {
 		el, prop, n := port.CellsAt(keys, i), port.CellsAt(keys, i+1), port.CellsAt(keys, i+2)
@@ -2575,7 +2579,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 func (e *Engine) emitStage(p *Projection, d *Document) []byte {
 	paint := p.paintInputs(e, d)
 	t, r := d.used()
-	pictures, bgBase := d.emissionPictures(e)
+	pictures, bgBase := d.emissionPictures(e, p.geo)
 	faces, _, _ := d.faceTable()
 	out := port.NewCells()
 	rasterBudget := port.NewCells()
@@ -2654,7 +2658,7 @@ func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 		names, gtext, d.autoBlock, d.linkRows, frags,
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
 		d.cw[4], d.pgen, d.pimg, d.gcx, d.style, d.styleIndex, d.cnames, d.ctext, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
-		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp)
+		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable())
 	p := &Projection{
 		medium:    m,
 		svg:       port.NewCells(),
@@ -2684,7 +2688,7 @@ func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 
 func (p *Projection) prepareSVG(e *Engine, d *Document, faces [][]byte, fdesc []byte, fspan *port.Cells) {
 	paint := p.paintInputs(e, d)
-	pictures, bgbase := d.emissionPictures(e)
+	pictures, bgbase := d.emissionPictures(e, p.geo)
 	emitfile.EfSvgProject(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.Pages(), pictures, bgbase, paint.tags, faces, fdesc, fspan, p.uni, p.svg)
