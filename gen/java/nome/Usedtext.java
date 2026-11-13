@@ -1281,8 +1281,11 @@ public final class Usedtext {
             }
             return -1;
         }
+        // A node past the dense rows has none: not even a row of the
+        // sparse tail the dense index would land in (P8.9 CD30, a node
+        // generation made after the host filled the rows).
         int i = ((el * utSlotCount()) + slot) * utStride();
-        if ((i + 2) >= nome.Port.cellsLen(rows)) {
+        if ((i + 2) >= utDenseLen(rows)) {
             return -1;
         }
         return i;

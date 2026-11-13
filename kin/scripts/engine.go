@@ -6317,6 +6317,19 @@ func main() {
 		tmSorted:=func(body string) string { g:=tm(body); sort.Slice(g,func(i,j int) bool { if g[i][1]!=g[j][1] { return g[i][1]>g[j][1] }; return g[i][0]<g[j][0] }); return fmt.Sprint(g) }
 		check("CD15: a first letter in ::before content is the ::before's",tmSorted(`<style>p::before{content:"ab"}p::first-letter{font-size:32px}</style>`+item("","cd")),tmSorted(`<p style="width:auto"><span style="font-size:32px">a</span>bcd</p>`))
 		check("CD15: an inline element has no first line",tmAll(`<style>span::first-line{font-size:32px}</style><p style="width:auto"><span>ab</span></p>`),tmAll(item("","ab")))
+		// CD30: a node generation makes after the host filled the used-value
+		// rows (a ::first-letter's span) has no row: its dense index fell in
+		// the sparse tail a `text-overflow` cell appends, and a universal
+		// ::first-letter read garbage there and panicked. The letters are
+		// drawn red and nothing panics (a div's first letter made the span
+		// its paragraph's then walked). A cell's own first letter, the
+		// control.
+		cd30:=func(body string) (got string) {
+			defer func(){ if r:=recover(); r!=nil { got=fmt.Sprint("panic: ",r) } }()
+			return fmt.Sprint(strings.Contains(string(dtDoc(body)),"0.99609375 0 0 rg"))
+		}
+		check("CD30: nested ::first-letters beside sparse rows do not panic",cd30(`<style>div::first-letter,p::first-letter{color:#ff0000}td{text-overflow:ellipsis}</style><div><p>ab</p></div><table><tr>`+strings.Repeat(`<td></td>`,20)+`</tr></table>`),"true")
+		check("CD30: a first letter in a cell after them",cd30(`<style>td::first-letter{color:#ff0000}td{text-overflow:ellipsis}</style><table><tr>`+strings.Repeat(`<td></td>`,20)+`<td>ab</td></tr></table>`),"true")
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the

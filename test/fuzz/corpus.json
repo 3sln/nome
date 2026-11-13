@@ -712,6 +712,15 @@
       "origin": "native-fuzz-crasher",
       "note": "native (slow): a langsys naming the same feature again and again, each naming the same lookups -- the plan deduplicated by walking every row and sorted by insertion; 17 s before, 0.01 s after",
       "answer_sha256": "13848743748e003061d382492300e39a8f0c67428ffe45e6f0b59478d940ca8a"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-first-letter-universal.bin",
+      "sha256": "6934a04fff28fb42011fde33c19214548f008af9797d5d1e0d52e185eabafd80",
+      "origin": "chromediff-crasher",
+      "note": "P8.9 CD30: a universal ::first-letter beside text-overflow cells: the first letter's span had no used-value row and its dense index fell in the sparse tail (index out of range in UtWord)",
+      "answer_sha256": "5825a4c64020d80566419d491771a110aaca8a43989130ed597f590d7c6699d4"
     }
   ]
 }

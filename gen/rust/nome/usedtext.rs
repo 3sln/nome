@@ -1295,8 +1295,11 @@ pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
         }
         return -1;
     }
+    // A node past the dense rows has none: not even a row of the
+    // sparse tail the dense index would land in (P8.9 CD30, a node
+    // generation made after the host filled the rows).
     let i: i32 = ((el * ut_slot_count()) + slot) * ut_stride();
-    if (i + 2) >= crate::port::cells_len(rows) {
+    if (i + 2) >= ut_dense_len(rows) {
         return -1;
     }
     return i;

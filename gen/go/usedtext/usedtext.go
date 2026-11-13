@@ -1478,8 +1478,11 @@ func UtAt(rows *port.Cells, el int32, slot int32) int32 {
 		}
 		return -1
 	}
+	// A node past the dense rows has none: not even a row of the
+	// sparse tail the dense index would land in (P8.9 CD30, a node
+	// generation made after the host filled the rows).
 	var i int32 = ((el * UtSlotCount()) + slot) * UtStride()
-	if (i + 2) >= port.CellsLen(rows) {
+	if (i + 2) >= UtDenseLen(rows) {
 		return -1
 	}
 	return i
