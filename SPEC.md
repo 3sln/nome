@@ -691,7 +691,8 @@ Input: expanded HTML, plus stylesheets. Output: a `Document`.
   `align` hints on table groups, rows and cells are transcribed beside the
   extracted ones, D1250; a table's `cellspacing` is mapped to
   `border-spacing` in the per-document attribute sheet, HTML 15.3.10,
-  D1273.)
+  D1273, and its `cellpadding` to the padding of its own rows' `td` and `th`
+  there, D1282.)
 
 A `Document` holds computed values. It does *not* know the page size, because
 it does not yet know the medium.

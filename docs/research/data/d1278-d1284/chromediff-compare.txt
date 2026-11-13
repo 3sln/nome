@@ -1,0 +1,39 @@
+## plain (score, max shift pt, max ink MAE, pages) before -> after; unchanged documents omitted
+catalog-grid-cards (0.1325, 22.0, 0.00774, [1, 1]) -> (0.0738, 22.0, 0.00644, [1, 1])
+invoice-tailwind (0.0, 0.0, 0.0064, [1, 1]) -> (0.0, 0.0, 0.00143, [1, 1])
+newsletter-email-style (0.9524, 1.8, 0.0148, [1, 1]) -> (0.0, 0.0, 0.00575, [1, 1])
+report-cover-page (0.4275, 166.3, 0.01658, [2, 2]) -> (0.4122, 166.3, 0.01658, [2, 2])
+report-figures (0.1923, 430.7, 0.00514, [2, 2]) -> (0.0641, 430.7, 0.00514, [2, 2])
+report-landscape-appendix (0.4857, 6.3, 0.0232, [2, 2]) -> (0.0143, 0.0, 0.01327, [2, 2])
+table-rowspan-colspan (0.3822, 0.0, 0.00553, [1, 1]) -> (0.8782, 3.3, 0.01717, [1, 1])
+## normalised
+catalog-grid-cards (0.0822, 22.0, 0.00781, [1, 1]) -> (0.0342, 22.0, 0.00651, [1, 1])
+invoice-tailwind (0.0, 0.0, 0.00639, [1, 1]) -> (0.0, 0.0, 0.00143, [1, 1])
+newsletter-email-style (0.9524, 1.8, 0.0148, [1, 1]) -> (0.0, 0.0, 0.00575, [1, 1])
+report-cover-page (0.3802, 166.3, 0.01658, [2, 2]) -> (0.3636, 166.3, 0.01658, [2, 2])
+report-figures (0.1923, 430.7, 0.00514, [2, 2]) -> (0.0641, 430.7, 0.00514, [2, 2])
+report-landscape-appendix (0.4783, 6.3, 0.02321, [2, 2]) -> (0.0, 0.0, 0.01328, [2, 2])
+table-rowspan-colspan (0.6693, 4.0, 0.02021, [1, 1]) -> (0.0, 0.0, 0.00945, [1, 1])
+## repros (54)
+anonymous-block-vertical-align (0.6, 9.1, 0.01017, [1, 1]) -> (0.0, 0.0, 0.00349, [1, 1])
+grid-stretched-flex-column (0.25, 0.0, 0.00331, [1, 1]) -> (0.0, 0.0, 0.00198, [1, 1])
+named-page-table (0.6471, 41.1, 0.02099, [2, 2]) -> (0.0, 0.0, 0.00274, [2, 2])
+result-rows-margins (0.4, 22.5, 0.0063, [3, 3]) -> (0.0, 0.0, 0.00353, [3, 3])
+table-cellpadding (1.0, 30.6, 0.00992, [1, 1]) -> (0.0, 0.0, 0.00239, [1, 1])
+## normalised geometry tier after
+ table-wide | 100.0% | 387.8 
+ report-footnotes | 87.2% | 600.9 
+ letter-running-header | 57.1% | 999.0 
+ doc-lists-nested | 21.0% | 437.4 
+ report-cover-page | 36.4% | 166.3 
+ report-two-column | 10.3% | 262.8 
+ letter-block | 9.6% | 431.1 
+ report-figures | 6.4% | 430.7 
+ fw-aspect-ratio | 5.7% | 999.0 
+ page-string-set | 2.6% | 145.4 
+ form-application | 46.6% | 3.7 
+ doc-code-blocks | 1.6% | 49.6 
+ newsletter-floats | 14.7% | 3.4 
+ catalog-grid-cards | 3.4% | 22.0 
+ invoice-grid-totals | 10.6% | 2.7 
+ table-vertical-align | 3.1% | 11.5 

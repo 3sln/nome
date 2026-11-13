@@ -1,0 +1,10 @@
+# chromediff before (HEAD 1f67ea90, D1277, Go driver) vs after (the D1279-D1283 tree), Chrome 157.0.8103.78, Poppler 26.08.0; the D1278 normaliser for both
+## plain
+before: render error 0, page count/size 0, geometry 43, pixels 30
+after:  render error 0, page count/size 0, geometry 41, pixels 32
+## norm
+before: render error 0, page count/size 0, geometry 19, pixels 54
+after:  render error 0, page count/size 0, geometry 16, pixels 57
+## repro
+before: render error 0, page count/size 0, geometry 17, pixels 37
+after:  render error 0, page count/size 0, geometry 12, pixels 42

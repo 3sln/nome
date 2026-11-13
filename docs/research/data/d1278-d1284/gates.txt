@@ -1,0 +1,65 @@
+# Gates, local, one at a time, on the D1279-D1283 tree, 2026-11-13. exit, FAIL lines, seconds.
+limits exit=0 FAIL=0 213s 
+identity exit=0 FAIL=0 262s 
+driver exit=0 FAIL=0 282s 
+check exit=0 FAIL=0 65s 
+harnesses exit=0 FAIL=0 189s 
+values exit=0 FAIL=0 4s 
+ua exit=0 FAIL=0 10s 
+driverua exit=0 FAIL=0 3s 
+cascade exit=0 FAIL=0 8s 
+computed exit=0 FAIL=0 8s 
+tables exit=0 FAIL=0 6s 
+tableauto exit=0 FAIL=0 2s 
+tablefix exit=0 FAIL=0 2s 
+flexline exit=0 FAIL=0 1s 
+flexmain exit=0 FAIL=0 3s 
+flexcross exit=0 FAIL=0 3s 
+gridtrack exit=0 FAIL=0 7s 
+gridplace exit=0 FAIL=0 2s 
+gridline exit=0 FAIL=0 2s 
+gridgap exit=0 FAIL=0 2s 
+subgrid exit=0 FAIL=0 1s 
+positioned exit=0 FAIL=0 3s 
+absolute exit=0 FAIL=0 9s 
+objectfit exit=0 FAIL=0 3s 
+automin exit=0 FAIL=0 2s 
+pagebox exit=0 FAIL=0 2s 
+namedpage exit=0 FAIL=0 8s 
+pagesel exit=0 FAIL=0 2s 
+footnote exit=0 FAIL=0 1s 
+firstletter exit=0 FAIL=0 5s 
+counters exit=0 FAIL=0 2s 
+boxtree exit=0 FAIL=0 13s 
+driverboxtree exit=0 FAIL=0 213s 
+fragmentainer exit=0 FAIL=0 3s 
+multicol exit=0 FAIL=0 6s 
+pagecol exit=0 FAIL=0 3s 
+linebox exit=0 FAIL=0 2s 
+lines exit=0 FAIL=0 8s 
+inlinebox exit=0 FAIL=0 12s 
+floats exit=0 FAIL=0 3s 
+paint exit=0 FAIL=0 2s 
+background exit=0 FAIL=0 1s 
+border exit=0 FAIL=0 3s 
+selectors exit=0 FAIL=0 2s 
+hosts exit=0 FAIL=0 3s 
+embedders exit=0 FAIL=0 369s 
+driverrows exit=0 FAIL=0 255s 
+driverdocs cascade exit=0 FAIL=0 13s 
+driverdocs computed exit=0 FAIL=0 8s 
+wpt exit=0 FAIL=0 107s 
+reftest exit=0 FAIL=0 42s 
+acceptance-check exit=0 FAIL=0 104s 
+acceptance --verify exit=0 FAIL=0 53s 
+fonts exit=0 FAIL=0 684s 
+fuzz-replay exit=124 FAIL=1 918s 
+fuzz-replay exit=0 FAIL=0 808s 
+# fuzz-replay's first run hit its 900s cap (no other FAIL); rerun once at cap 1800, green.
+# unit and engine on each commit's own tree:
+D1279: GATE unit exit=0 FAIL=0 170s   GATE engine exit=0 FAIL=0 240s engine: 3754 of 3754  
+D1280: GATE unit exit=0 FAIL=0 158s   GATE engine exit=0 FAIL=0 423s engine: 3755 of 3755  
+D1281: GATE unit exit=0 FAIL=0 192s   GATE engine exit=0 FAIL=0 421s engine: 3757 of 3757  
+D1282: GATE unit exit=0 FAIL=0 220s   GATE engine exit=0 FAIL=0 790s engine: 3760 of 3760  
+D1283: GATE unit exit=0 FAIL=0 334s   GATE engine exit=0 FAIL=0 420s engine: 3763 of 3763  
+drift exit=0 FAIL=0 (after D1283, on the committed tree)

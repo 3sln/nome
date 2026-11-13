@@ -1258,3 +1258,182 @@ behave as `start` for them, and nome does); the rest of D1265's list.
 rewraps one line ("Reach net-zero emissions by 2030 and", 75pt), not triaged;
 newsletter-email-style is 1.8pt of `line-height: normal`; the D1266 keep-nome
 and noise documents are unchanged.
+
+## The final round (D1278-D1284)
+
+Re-run on 2026-11-13 with the same corpus, Chrome 157.0.8103.78 and Poppler
+26.08.0. After D1277, `bb chromediff --normalize` left **22** documents in the
+geometry tier. Each was triaged as D1266 did: the first displaced word, the
+smallest CSS that removes it, then the spec, with Firefox 159 (headless,
+screen) where an engine question was open.
+
+### `--normalize`, extended for two documented keep-nome factors
+
+| factor | how | keep-nome reason |
+| --- | --- | --- |
+| `sub-sup` (new, default) | `sub,sup{line-height:1.15}`, `sub{vertical-align:-0.25em}`, `sup{vertical-align:0.4em}` (no `!important`; an author rule wins) | CD33: HTML 15.3.4's `sub, sup { line-height: normal }`, which Chrome's UA sheet lacks, and CSS 2.1 10.8.1's UA "proper position" for sub/super |
+| `controls` (extended) | fields, selects and buttons also get `vertical-align: top` | HTML 15.5: where a field's text sits, and so its baseline, is the UA's |
+
+Nothing else was added. With them the old normaliser's 22 is 19 at HEAD
+(doc-inline-formatting and spec-sheet were only CD33; form-survey only a
+select's baseline).
+
+### The 22, triaged
+
+| document | first displaced | cause | class |
+| --- | --- | --- | --- |
+| report-figures | page 2 captions 3.4pt high | an inline-block's caption `margin-top` lost: the result arena behind the fragment rows | (a) CD42 |
+| report-cover-page | cover `h1` 28.5pt low | the positioned `.inner`'s `h1` bottom margin lost on the named cover page | (a) CD42 |
+| report-cover-page (page 2) | pillars 206pt apart, not 168pt | flex/grid tracks sized once against the widest page | (a) CD47, large |
+| report-landscape-appendix | each row 0.75pt taller | named-page flow restores table parts' pre-table edges | (a) CD43 |
+| catalog-grid-cards | prices not at the card foot | a stretched column flex grid item does not flex | (a) CD44 |
+| newsletter-email-style | 1px right, 1.8pt down | `cellpadding` ignored | (a) CD45 |
+| table-rowspan-colspan | two-line cells 1px taller | a cell's anonymous block took the cell's `middle` | (a) CD46 |
+| doc-inline-formatting, spec-sheet | superscript lines | CD33 (HTML's `line-height: normal` on sub/sup) | (b), now normalised |
+| form-survey | the line after a select | the select's baseline (HTML 15.5) | (b), now normalised |
+| report-two-column | "Coated probes ..." | widows in a balanced column set (as authored) | (b); CD48 under `orphans` |
+| table-wide, report-footnotes, letter-running-header, page-string-set | as D1266 | no whole-page shrink; GCPM | (b) |
+| doc-lists-nested, fw-aspect-ratio | as D1266 | inside disc's width; a box moved whole | (b) |
+| table-vertical-align | "Contact sales" | a baseline cell on the row's baseline | (b) |
+| newsletter-floats | "Advent calendar" | an empty `clear` block with nothing to clear | (b), settled below |
+| form-application | "Ms", then each check row | a select's internals; Chrome rounds a number `line-height` to whole px | (b) |
+| letter-block, report-figures (after CD42) | one word wraps | Chrome's text is about 0.2% narrower | (c) |
+| catalog-grid-cards (after CD44) | "USB-" | the same fit, 0.13pt | (c) |
+| invoice-grid-totals, doc-code-blocks | as D1266 | euro from a system face; culled clipped glyphs | (c) |
+
+**Bugs** (each with a repro in `test/chromediff/repro/`, fixed in D1279-D1283):
+
+- **CD42** (`result-rows-margins`, 2 documents). `bl-layout` reads a child's
+  collapsed margins at the child's fragment row in the shared result arena
+  (`br-at`), and `br-set` appended a row assuming the arena was level with
+  the fragments. It was not: `rd-place-atomics` pushes a fragment for every
+  replaced inline with no result, and the named-page flow's pages push
+  fragments that never reach the shared arena. An inline-block, a fixed or an
+  absolutely positioned box laid out after them read nought. `br-set` now
+  cuts or pads the arena to its row first (D1271's padding in `fl-layout` is
+  the same rule for one caller).
+- **CD43** (`named-page-table`, 1). The named-page flow's `fg-rewidth`
+  restores each page's margins and edges from `praw`, a copy of the box model
+  taken before `tl-prepare`; so a table's margins went back from its wrapper
+  to the table and a collapsed cell's borders were whole again. `tl-prepare`'s
+  part edits are now one function (`tl-part`) applied to the model and, in
+  the flow, to `praw`.
+- **CD44** (`grid-stretched-flex-column`, 1). css-grid-1 11 lays each item out
+  in a definite grid area, and `stretch` makes it that tall; `bl-grid` set the
+  fragment's height but never laid the item out again, so a column flex
+  card's `flex: 1` had no free space. `bl-grid-relay` reuses CD11's
+  `bl-flex-relay` for the stretched items.
+- **CD45** (`table-cellpadding`, 1). HTML 15.3.10 maps `cellpadding` to the
+  padding of the table's own `td` and `th`; the hint sheet now has
+  `:where(table[cellpadding=N])>:where(tbody,thead,tfoot)>:where(tr)>:where(td,th)`
+  (and without the row group) `{padding:Npx}`.
+- **CD46** (`anonymous-block-vertical-align`, 1). A text box answers for its
+  element's metrics, including `vertical-align`; in an anonymous block (a
+  cell's text beside `<small style="display:block">`) that is the cell's
+  `middle` (HTML's `td { vertical-align: inherit }`), so the line grew. CSS
+  2.1 9.2.1.1: an anonymous box inherits only the inheritable properties.
+  This was D1266's "rowspan distribution" residue: the rows differed with no
+  rowspan at all.
+- **CD47** (`named-page-grid-width`), a large feature, recorded in ROADMAP:
+  the flow sizes flex and grid tracks, and shapes their text, once at the
+  nominal (widest) width; only block widths are re-resolved per page.
+- **CD48** (`multicol-balance-orphans`, 0 as authored), recorded open: under
+  `orphans: 1` the balanced height search settles on a taller height than one
+  that fits.
+
+**Keep nome, settled.** D1266's clear-margin item: with Firefox 159, an empty
+`clear: both` block between a 6px bottom margin and a 12px top margin leaves
+a 12px gap both with no float in the context and with a float already
+cleared, which is CSS 2.1 9.5.2 (no clearance unless the hypothetical
+position is not past the floats) and 8.3.1 (a box without clearance
+collapses through). Chrome 157 gives 12px with no float and 18px with one
+before it. nome agrees with the spec and Firefox. The baseline-cell item:
+Firefox and Chrome's own screen rendering both put a baseline cell's text on
+the row baseline; only Chrome's print output top-aligns it.
+
+**Chrome rounds a number `line-height`.** Measured in form-application: at
+`9.5pt` and `line-height: 1.4` (17.73px) Chrome's lines are 18px apart and
+its glyphs about 1px higher in the line; with an integral `line-height` the
+two engines agree. CSS Inline 3 and CSS 2.1 10.8.1 compute the used value as
+the number times the font size; this is the same per-pixel rounding as the
+`line-height: normal` keep-nome item, so it is not copied. It also means the
+`line-height` factor's `1.15` is rounded by Chrome at most sizes.
+
+### Before and after
+
+Go drivers built from HEAD (D1277, 1f67ea90) and from the D1279-D1283 tree;
+the same normaliser for both.
+
+| | render error | page count/size | geometry | pixels |
+| --- | --- | --- | --- | --- |
+| corpus, before | 0 | 0 | 43 | 30 |
+| corpus, after | 0 | 0 | 41 | 32 |
+| corpus normalised, before | 0 | 0 | 19 | 54 |
+| corpus normalised, after | 0 | 0 | 16 | 57 |
+| repros (54), before | 0 | 0 | 17 | 37 |
+| repros (54), after | 0 | 0 | 12 | 42 |
+
+Normalised: 7 better (report-landscape-appendix, newsletter-email-style and
+table-rowspan-colspan to pixels; report-figures 19% -> 6%, report-cover-page
+38% -> 36%, catalog-grid-cards 8% -> 3%, invoice-tailwind ink 0.0064 ->
+0.0014), none worse. Plain: 7 changed, 6 better and one explained:
+table-rowspan-colspan 38% at 0pt -> 88% at 3.3pt, because CD46's extra pixel
+per two-line row had cancelled `line-height: normal`'s line gap (keep nome);
+normalised it is 0%. Repros: the five bug repros to pixels, nothing else
+changed (data/d1278-d1284/).
+
+### Inventory (D1279-D1283)
+
+All four hosts rendered the 1090-input inventory (D1204's listing,
+`kin/scripts/overflow-inventory`'s inputs and roots) with drivers built from
+the D1279-D1283 tree, against a Go driver built at HEAD (D1277, whose four
+hosts agreed). **All four hosts agree on all 1090; 1082 are byte-identical,
+8 changed, none errored.** Each changed input was rendered again with a Go
+driver built at each decision's commit:
+
+- **D1282** (5): test/adjoin/css2-box.html, test/floats/css2-visuren.html,
+  test/linebox/css2-visudet.html, test/sizing/css2-visudet.html and
+  test/tables/css2-tables.html, the vendored CSS 2.1 chapters, whose property
+  tables carry `cellpadding`: their cells take the attribute's padding.
+  Intended: HTML 15.3.10.
+- **D1283** (3): test/clip/css-masking-1.html, test/clip/filter-effects-1.html
+  and test/wspace/css-text-3.html, whose definition-table cells hold text
+  beside a block child: the text is baseline-aligned and those rows are about
+  1.3pt shorter. Intended: CSS 2.1 9.2.1.1.
+
+D1279, D1280 and D1281 changed no inventory input.
+Data: data/d1278-d1284/inventory-four-host.json.gz, inventory-summary.json.
+
+### Closing table: the 16 left in the normalised geometry tier
+
+| document | displaced / largest | reason | class |
+| --- | --- | --- | --- |
+| table-wide | 100% / 388pt | Chrome scales an overflowing page to fit; no spec does (CSS Overflow 3) | keep nome |
+| report-footnotes | 87% / page | `float: footnote`, GCPM 3 §3; Chrome prints notes inline | keep nome |
+| letter-running-header | 57% / page | `position: running()`, GCPM 3 §2.2; Chrome prints it inline | keep nome |
+| page-string-set | 3% / 145pt | `string-set`/`string()`, GCPM 3 §2.1, in a margin box | keep nome |
+| doc-lists-nested | 21% / 437pt | an inside `disc` is the bullet glyph and a space (css-counter-styles-3 leaves its form to the UA); one word rewraps | keep nome |
+| fw-aspect-ratio | 6% / page | a box that does not fit is moved whole (css-break-3 4.4 leaves the choice to the UA); Chrome splits it | keep nome |
+| report-two-column | 10% / 263pt | a three-line paragraph is not split 2+1 under `widows: 2` in a balanced column set (css-break-3 3.3, 4.4); under the opt-in `orphans` factor, CD48 | keep nome |
+| table-vertical-align | 3% / 12pt | a `baseline` cell sits on the row baseline (CSS 2.1 17.5.3); Firefox and Chrome's own screen rendering agree, only Chrome's print top-aligns | keep nome |
+| newsletter-floats | 15% / 3pt | an empty `clear` block with nothing to clear collapses its margins (CSS 2.1 9.5.2, 8.3.1); Firefox 159 agrees | keep nome |
+| form-application | 47% / 4pt | a select's text position (HTML 15.5), and Chrome rounding a number `line-height` to whole px | keep nome |
+| report-cover-page | 36% / 166pt | page 2's grid tracks are sized at the cover page's width | CD47, large feature |
+| letter-block | 10% / 431pt | one word that fits Chrome's line by 0.5pt wraps in nome: Chrome's text is about 0.2% narrower | noise |
+| report-figures | 6% / 431pt | the same, one word (its captions were CD42) | noise |
+| catalog-grid-cards | 3% / 22pt | the same, "USB-" by 0.13pt (its prices were CD44) | noise |
+| invoice-grid-totals | 11% / 3pt | Chrome draws the euro from a system face though the bundled face maps it (`hb-shape` agrees with nome) | noise |
+| doc-code-blocks | 2% / 50pt | Chrome culls glyphs clipped by `overflow: auto`, so extraction differs | noise |
+
+No document is unsupported. Every keep-nome entry cites the spec it follows,
+and nothing was changed towards Chrome.
+
+### Where P8.9 stands
+
+The re-run is closed: every document left in the normalised geometry tier is
+keep nome, noise, or CD47. Open: **CD47**, pages of different widths in one
+flow (flex/grid tracks and their text per page frame; a large feature,
+recorded as a ROADMAP step), and **CD48**, the balanced column height under
+`orphans: 1` (0 documents as authored). The old residues are all explained:
+report-cover-page's page-2 rewrap is CD47, newsletter-email-style was CD45,
+not `line-height: normal`.

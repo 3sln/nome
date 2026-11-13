@@ -1,0 +1,53 @@
+{
+ "decisions": "D1278-D1284 (P8.9 CD42-CD46; CD47 and CD48 recorded)",
+ "listing": "2a688e7 (D1204, 1090 inputs), inputs and roots as kin/scripts/overflow-inventory",
+ "method": "every input rendered by all four hosts (--stage=render --base=https://example.org/d/) with drivers built from the D1279-D1283 tree, against a Go driver built at HEAD 1f67ea90 (D1277; all four hosts agreed there, D1277); each changed input re-rendered with a Go driver built at each decision's commit to attribute it",
+ "inputs": 1090,
+ "identical": 1082,
+ "changed": 8,
+ "errors": [],
+ "all_four_agree": true,
+ "per_decision": {
+  "D1279": 0,
+  "D1280": 0,
+  "D1281": 0,
+  "D1282": 5,
+  "D1283": 3
+ },
+ "attribution": {
+  "test/adjoin/css2-box.html": [
+   "D1282"
+  ],
+  "test/floats/css2-visuren.html": [
+   "D1282"
+  ],
+  "test/linebox/css2-visudet.html": [
+   "D1282"
+  ],
+  "test/sizing/css2-visudet.html": [
+   "D1282"
+  ],
+  "test/tables/css2-tables.html": [
+   "D1282"
+  ],
+  "test/clip/css-masking-1.html": [
+   "D1283"
+  ],
+  "test/clip/filter-effects-1.html": [
+   "D1283"
+  ],
+  "test/wspace/css-text-3.html": [
+   "D1283"
+  ]
+ },
+ "notes": {
+  "test/adjoin/css2-box.html": "its cellpadding tables take the attribute's padding (HTML 15.3.10)",
+  "test/floats/css2-visuren.html": "its cellpadding tables take the attribute's padding (HTML 15.3.10)",
+  "test/linebox/css2-visudet.html": "its cellpadding tables take the attribute's padding (HTML 15.3.10)",
+  "test/sizing/css2-visudet.html": "its cellpadding tables take the attribute's padding (HTML 15.3.10)",
+  "test/tables/css2-tables.html": "its cellpadding tables take the attribute's padding (HTML 15.3.10)",
+  "test/clip/css-masking-1.html": "definition-table cells whose text sits beside a block child are baseline-aligned, rows about 1.3pt shorter (CSS 2.1 9.2.1.1)",
+  "test/clip/filter-effects-1.html": "definition-table cells whose text sits beside a block child are baseline-aligned, rows about 1.3pt shorter (CSS 2.1 9.2.1.1)",
+  "test/wspace/css-text-3.html": "definition-table cells whose text sits beside a block child are baseline-aligned, rows about 1.3pt shorter (CSS 2.1 9.2.1.1)"
+ }
+}
