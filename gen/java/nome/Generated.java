@@ -2597,8 +2597,9 @@ public final class Generated {
             if ((el != last) && ((el >= 0) && (el < count))) {
                 last = el;
                 // A BLOCK CONTAINER'S, not an inline's: `display`
-                // blank or `inline` or an atomic inline has none.
-                if ((Usedtext.utBlank(t, rows, el, Usedtext.usDisplay()) == 0) && ((Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) != 3) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteAtomic()) < 0))) {
+                // blank or `inline` or an atomic inline has none, nor a
+                // flex or grid container (P8.9 CD31, css-flexbox-1 4).
+                if (((Usedtext.utBlank(t, rows, el, Usedtext.usDisplay()) == 0) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFlexOrGrid()) < 0)) && ((Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) != 3) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteAtomic()) < 0))) {
                     int bw = Boxtree.pgWrapper(pgen, el, 0);
                     int tn = -1;
                     if (bw >= 0) {
@@ -2922,7 +2923,10 @@ public final class Generated {
             int el = Computed.svAt(pfl, r, Computed.vfEl());
             if ((el != last) && ((el >= 0) && (el < count))) {
                 last = el;
-                if ((Usedtext.utBlank(t, rows, el, Usedtext.usDisplay()) == 0) && ((Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) != 3) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteAtomic()) < 0))) {
+                // AND NOT A FLEX OR GRID CONTAINER (P8.9 CD31; css-flexbox-1
+                // 4: the pseudo-elements do not apply to one; css-grid-1 5):
+                // its text is an anonymous item, and a twin there was an item.
+                if (((Usedtext.utBlank(t, rows, el, Usedtext.usDisplay()) == 0) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFlexOrGrid()) < 0)) && ((Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) != 3) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteAtomic()) < 0))) {
                     int bw = Boxtree.pgWrapper(pgen, el, 0);
                     int aw = Boxtree.pgWrapper(pgen, el, 1);
                     int box = gnFlnContainer(style, index, nodes, text, t, rows, el, 0);

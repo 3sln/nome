@@ -2597,8 +2597,9 @@ public static class Generated {
             if ((el != last) && ((el >= 0) && (el < count))) {
                 last = el;
                 // A BLOCK CONTAINER'S, not an inline's: `display`
-                // blank or `inline` or an atomic inline has none.
-                if ((Usedtext.UtBlank(t, rows, el, Usedtext.UsDisplay()) == 0) && ((Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteWord()) != 3) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteAtomic()) < 0))) {
+                // blank or `inline` or an atomic inline has none, nor a
+                // flex or grid container (P8.9 CD31, css-flexbox-1 4).
+                if (((Usedtext.UtBlank(t, rows, el, Usedtext.UsDisplay()) == 0) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()) < 0)) && ((Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteWord()) != 3) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteAtomic()) < 0))) {
                     int bw = Boxtree.PgWrapper(pgen, el, 0);
                     int tn = -1;
                     if (bw >= 0) {
@@ -2922,7 +2923,10 @@ public static class Generated {
             int el = Computed.SvAt(pfl, r, Computed.VfEl());
             if ((el != last) && ((el >= 0) && (el < count))) {
                 last = el;
-                if ((Usedtext.UtBlank(t, rows, el, Usedtext.UsDisplay()) == 0) && ((Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteWord()) != 3) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteAtomic()) < 0))) {
+                // AND NOT A FLEX OR GRID CONTAINER (P8.9 CD31; css-flexbox-1
+                // 4: the pseudo-elements do not apply to one; css-grid-1 5):
+                // its text is an anonymous item, and a twin there was an item.
+                if (((Usedtext.UtBlank(t, rows, el, Usedtext.UsDisplay()) == 0) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()) < 0)) && ((Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteWord()) != 3) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteAtomic()) < 0))) {
                     int bw = Boxtree.PgWrapper(pgen, el, 0);
                     int aw = Boxtree.PgWrapper(pgen, el, 1);
                     int box = GnFlnContainer(style, index, nodes, text, t, rows, el, 0);

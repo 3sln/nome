@@ -6439,6 +6439,14 @@ func main() {
 		check("CD35: start does not stretch auto tracks",cd35("justify-content:start"),"14.015625 607.08984375")
 		check("CD35: nor end",cd35("justify-content:end"),at(`<div style="display:flex;justify-content:flex-end">`+item("","ab")+item("","cd")+`</div>`,2))
 		check("CD35: normal does",fmt.Sprint(cd35("")!=cd35("justify-content:start"),cd35("")==cd35("justify-content:stretch")),"true true")
+		// CD31, css-flexbox-1 4 (and css-grid-1 5): `::first-line` and
+		// `::first-letter` do not apply to a flex or grid container. Its
+		// text is an anonymous item, and the first line's twin span or the
+		// letter's span was an item of its own (a 20px gap moved "ab").
+		cd31:=func(rule, display string) string { return tmAll(rule+`<div style="display:`+display+`;column-gap:20px">ab<p style="width:auto;margin:0">cd</p></div>`) }
+		check("CD31: ::first-line does not apply to a flex container",cd31(`<style>div::first-line{font-size:32px}</style>`,"flex"),cd31("","flex"))
+		check("CD31: nor ::first-letter",cd31(`<style>div::first-letter{font-size:32px}</style>`,"flex"),cd31("","flex"))
+		check("CD31: nor either to a grid container",cd31(`<style>div::first-line,div::first-letter{font-size:32px}</style>`,"grid"),cd31("","grid"))
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the

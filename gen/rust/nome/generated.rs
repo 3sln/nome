@@ -2627,8 +2627,9 @@ pub(crate) fn gn_first_letters(mut style: &mut crate::port::Cells, mut index: &m
         if (el != last) && ((el >= 0) && (el < count)) {
             last = el;
             // A BLOCK CONTAINER'S, not an inline's: `display`
-            // blank or `inline` or an atomic inline has none.
-            if (ut_blank(t, rows, el, us_display()) == 0) && ((ut_word(t, rows, el, us_display(), kwt_footnote_word()) != 3) && (ut_word(t, rows, el, us_display(), kwt_footnote_atomic()) < 0)) {
+            // blank or `inline` or an atomic inline has none, nor a
+            // flex or grid container (P8.9 CD31, css-flexbox-1 4).
+            if ((ut_blank(t, rows, el, us_display()) == 0) && (ut_word(t, rows, el, us_display(), kwt_flex_or_grid()) < 0)) && ((ut_word(t, rows, el, us_display(), kwt_footnote_word()) != 3) && (ut_word(t, rows, el, us_display(), kwt_footnote_atomic()) < 0)) {
                 let bw: i32 = pg_wrapper(pgen, el, 0);
                 let mut tn: i32 = -1;
                 if bw >= 0 {
@@ -2952,7 +2953,10 @@ pub(crate) fn gn_first_lines(mut style: &mut crate::port::Cells, mut index: &mut
         let el: i32 = sv_at(pfl, r, vf_el());
         if (el != last) && ((el >= 0) && (el < count)) {
             last = el;
-            if (ut_blank(t, rows, el, us_display()) == 0) && ((ut_word(t, rows, el, us_display(), kwt_footnote_word()) != 3) && (ut_word(t, rows, el, us_display(), kwt_footnote_atomic()) < 0)) {
+            // AND NOT A FLEX OR GRID CONTAINER (P8.9 CD31; css-flexbox-1
+            // 4: the pseudo-elements do not apply to one; css-grid-1 5):
+            // its text is an anonymous item, and a twin there was an item.
+            if ((ut_blank(t, rows, el, us_display()) == 0) && (ut_word(t, rows, el, us_display(), kwt_flex_or_grid()) < 0)) && ((ut_word(t, rows, el, us_display(), kwt_footnote_word()) != 3) && (ut_word(t, rows, el, us_display(), kwt_footnote_atomic()) < 0)) {
                 let bw: i32 = pg_wrapper(pgen, el, 0);
                 let aw: i32 = pg_wrapper(pgen, el, 1);
                 let mut r#box: i32 = gn_fln_container(style, index, nodes, text, t, rows, el, 0);

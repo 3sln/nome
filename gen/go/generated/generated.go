@@ -2714,8 +2714,9 @@ func gnFirstLetters(style *port.Cells, index *port.Cells, nodes *port.Cells, tex
 		if (el != last) && ((el >= 0) && (el < count)) {
 			last = el
 			// A BLOCK CONTAINER'S, not an inline's: `display`
-			// blank or `inline` or an atomic inline has none.
-			if (usedtext.UtBlank(t, rows, el, usedtext.UsDisplay()) == 0) && ((usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteWord()) != 3) && (usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteAtomic()) < 0)) {
+			// blank or `inline` or an atomic inline has none, nor a
+			// flex or grid container (P8.9 CD31, css-flexbox-1 4).
+			if ((usedtext.UtBlank(t, rows, el, usedtext.UsDisplay()) == 0) && (usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()) < 0)) && ((usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteWord()) != 3) && (usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteAtomic()) < 0)) {
 				var bw int32 = boxtree.PgWrapper(pgen, el, 0)
 				var tn int32 = -1
 				if bw >= 0 {
@@ -3048,7 +3049,10 @@ func gnFirstLines(style *port.Cells, index *port.Cells, nodes *port.Cells, text 
 		var el int32 = computed.SvAt(pfl, r, computed.VfEl())
 		if (el != last) && ((el >= 0) && (el < count)) {
 			last = el
-			if (usedtext.UtBlank(t, rows, el, usedtext.UsDisplay()) == 0) && ((usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteWord()) != 3) && (usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteAtomic()) < 0)) {
+			// AND NOT A FLEX OR GRID CONTAINER (P8.9 CD31; css-flexbox-1
+			// 4: the pseudo-elements do not apply to one; css-grid-1 5):
+			// its text is an anonymous item, and a twin there was an item.
+			if ((usedtext.UtBlank(t, rows, el, usedtext.UsDisplay()) == 0) && (usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()) < 0)) && ((usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteWord()) != 3) && (usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteAtomic()) < 0)) {
 				var bw int32 = boxtree.PgWrapper(pgen, el, 0)
 				var aw int32 = boxtree.PgWrapper(pgen, el, 1)
 				var box int32 = gnFlnContainer(style, index, nodes, text, t, rows, el, 0)
