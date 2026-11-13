@@ -145,13 +145,17 @@ public final class Footflow {
     }
     public static int flLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells tokens, int box, int width, int room, int mode, int dir) {
         nome.Port.Cells tok = nome.Port.newCells();
+        nome.Port.Cells results = nome.Port.newCells();
         int usedRoom = room;
+        while (nome.Port.cellsLen(results) < (Fragment.frCount(frags) * Blocklayout.brStride())) {
+            nome.Port.cellsPush(results, 0);
+        }
         if ((Adjoin.afAt(facts, box, Adjoin.afFlow()) == 2) && (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0)) {
             usedRoom = Lu.luNone();
         }
         flCopy(tokens, tok);
         Round.rdTokenRoom(tok, Boxtree.bxCount(boxes), room, 0);
-        return Blocklayout.blLayout(frags, links, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), boxes, kids, facts, nome.Port.newCells(), model, nome.Port.newCells(), brk, lines, tok, intr, heights, box, width, usedRoom, -1, Breaks.bkTypePage(), mode, dir);
+        return Blocklayout.blLayout(frags, links, results, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, facts, nome.Port.newCells(), model, nome.Port.newCells(), brk, lines, tok, intr, heights, box, width, usedRoom, -1, Breaks.bkTypePage(), mode, dir);
     }
     public static int flPolicyRoom(nome.Port.Cells records, nome.Port.Cells called, int from, int count, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, int page, int room) {
         int i = from + count;

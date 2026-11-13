@@ -174,13 +174,17 @@ func flOut(out *port.Cells, page int32, box int32, frag int32, x int32, y int32)
 
 func flLayout(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, tokens *port.Cells, box int32, width int32, room int32, mode int32, dir int32) int32 {
 	var tok *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
 	var usedRoom int32 = room
+	for port.CellsLen(results) < (fragment.FrCount(frags) * blocklayout.BrStride()) {
+		port.CellsPush(results, 0)
+	}
 	if (adjoin.AfAt(facts, box, adjoin.AfFlow()) == 2) && (adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0) {
 		usedRoom = lu.LuNone()
 	}
 	flCopy(tokens, tok)
 	round.RdTokenRoom(tok, boxtree.BxCount(boxes), room, 0)
-	return blocklayout.BlLayout(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, port.NewCells(), model, port.NewCells(), brk, lines, tok, intr, heights, box, width, usedRoom, -1, breaks.BkTypePage(), mode, dir)
+	return blocklayout.BlLayout(frags, links, results, port.NewCells(), port.NewCells(), boxes, kids, facts, port.NewCells(), model, port.NewCells(), brk, lines, tok, intr, heights, box, width, usedRoom, -1, breaks.BkTypePage(), mode, dir)
 }
 
 func FlPolicyRoom(records *port.Cells, called *port.Cells, from int32, count int32, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, page int32, room int32) int32 {

@@ -16,7 +16,7 @@
             [nome.footpara :refer [fp-layout fp-costs]]
             [nome.display :refer [ot-block]]
             [nome.adjoin :refer [af-set af-at af-flow af-bfc af-height-auto]]
-            [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-inline-pct
+            [nome.blocklayout :refer [br-stride bm-at bm-stride bm-inline-size bm-inline-pct
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-margin-block-start
                                       bm-margin-block-end bm-resolve-edges bl-inline-size
@@ -161,7 +161,14 @@
                       ^Cells kids ^Cells facts ^Cells model ^Cells brk
                       ^Cells lines ^Cells intr ^Cells heights ^Cells tokens
                       ^I32 box ^I32 width ^I32 room ^I32 mode ^I32 dir]
-  (let [^Cells tok (new-cells) ^:mut ^I32 used-room room]
+  (let [^Cells tok (new-cells) ^Cells results (new-cells) ^:mut ^I32 used-room room]
+    ;; THE RESULT ROWS ARE THE FRAGMENT ROWS (P8.9 CD39): `bl-layout` reads
+    ;; a child's collapsed margins at the child's fragment row, and `frags`
+    ;; holds every earlier page's rows -- so a fresh arena answered nought
+    ;; for every margin on a page after the first (CSS 2.1 8.3.1; css-break-3
+    ;; 5.2 keeps those not adjoining an unforced break).
+    (while (< (cells-len results) (* (fr-count frags) (br-stride)))
+      (cells-push results 0))
     ;; A definite footnote body is measured whole, preserving its declared
     ;; height. Auto-height note paragraphs use the ordinary break tokens.
     (if (and (== (af-at facts box (af-flow)) 2)
@@ -169,7 +176,7 @@
       (set used-room (lu-none)))
     (fl-copy tokens tok)
     (rd-token-room tok (bx-count boxes) room 0)
-    (return (bl-layout frags links (new-cells) (new-cells) (new-cells)
+    (return (bl-layout frags links results (new-cells) (new-cells)
                        boxes kids facts (new-cells) model (new-cells) brk
                        lines tok intr heights box width used-room -1
                        (bk-type-page) mode dir))))

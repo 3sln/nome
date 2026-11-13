@@ -145,13 +145,17 @@ public static class Footflow {
     }
     internal static int FlLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells tokens, int box, int width, int room, int mode, int dir) {
         nome.Port.Cells tok = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
         int usedRoom = room;
+        while (nome.Port.CellsLen(results) < (Fragment.FrCount(frags) * Blocklayout.BrStride())) {
+            nome.Port.CellsPush(results, 0);
+        }
         if ((Adjoin.AfAt(facts, box, Adjoin.AfFlow()) == 2) && (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0)) {
             usedRoom = Lu.LuNone();
         }
         FlCopy(tokens, tok);
         Round.RdTokenRoom(tok, Boxtree.BxCount(boxes), room, 0);
-        return Blocklayout.BlLayout(frags, links, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, facts, nome.Port.NewCells(), model, nome.Port.NewCells(), brk, lines, tok, intr, heights, box, width, usedRoom, -1, Breaks.BkTypePage(), mode, dir);
+        return Blocklayout.BlLayout(frags, links, results, nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, facts, nome.Port.NewCells(), model, nome.Port.NewCells(), brk, lines, tok, intr, heights, box, width, usedRoom, -1, Breaks.BkTypePage(), mode, dir);
     }
     public static int FlPolicyRoom(nome.Port.Cells records, nome.Port.Cells called, int from, int count, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, int page, int room) {
         int i = from + count;

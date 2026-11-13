@@ -162,13 +162,17 @@ pub(crate) fn fl_out(mut out: &mut crate::port::Cells, page: i32, r#box: i32, fr
 }
 pub(crate) fn fl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, width: i32, room: i32, mode: i32, dir: i32) -> i32 {
     let tok: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut used_room: i32 = room;
+    while crate::port::cells_len(results) < (fr_count(frags) * br_stride()) {
+        crate::port::cells_push(results, 0);
+    }
     if (af_at(facts, r#box, af_flow()) == 2) && (af_at(facts, r#box, af_height_auto()) == 0) {
         used_room = lu_none();
     }
     fl_copy(tokens, tok);
     rd_token_room(tok, bx_count(boxes), room, 0);
-    return bl_layout(frags, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, &mut crate::port::Cells::new(), model, &mut crate::port::Cells::new(), brk, lines, tok, intr, heights, r#box, width, used_room, -1, bk_type_page(), mode, dir);
+    return bl_layout(frags, links, results, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, &mut crate::port::Cells::new(), model, &mut crate::port::Cells::new(), brk, lines, tok, intr, heights, r#box, width, used_room, -1, bk_type_page(), mode, dir);
 }
 pub fn fl_policy_room(records: &mut crate::port::Cells, called: &mut crate::port::Cells, from: i32, count: i32, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, page: i32, room: i32) -> i32 {
     let mut i: i32 = from + count;

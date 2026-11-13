@@ -6374,6 +6374,18 @@ func main() {
 		check("CD36: a row in a block in a grid item the same",at(`<div style="display:grid;grid-template-columns:1fr 1fr"><div>`+cd36row("")+`</div><div></div></div>`,2),cd36half)
 		cd36sb:=func(style string) string { return `<div style="display:flex;justify-content:space-between;`+style+`">`+item("","ab")+item("","cd")+`</div>` }
 		check("CD36: space-between alone was right",at(`<div style="display:grid;grid-template-columns:1fr 1fr">`+cd36sb("")+`<div></div></div>`,2),at(cd36sb("width:50%"),2))
+		// CD39, CSS 2.1 8.3.1 and css-break-3 5.2: a margin that does not
+		// adjoin an unforced break is kept on every page. The footnote and
+		// named-page flow laid each page out with a fresh result arena while
+		// the fragment rows ran on from earlier pages, so every margin read
+		// nought after the first page: a `page` change puts "ef" 30px under
+		// "cd" on the second page as a `break-before: page` does, and a page
+		// after a footnote's the same (its last two runs).
+		cd39:=func(open string) string { return `<p style="margin:0">ab</p>`+open+`<p style="margin:0">cd</p><p style="margin:30px 0 0">ef</p></div>` }
+		cd39ref:=tmAll(cd39(`<div style="break-before:page">`))
+		check("CD39: margins after a page-name change are kept",tmAll(cd39(`<div style="page:x">`)),cd39ref)
+		lastTwo:=func(body string) string { g:=tm(body); if len(g)<2 { return fmt.Sprint(g) }; return fmt.Sprint(g[len(g)-2:]) }
+		check("CD39: and on a page after a footnote",lastTwo(`<p style="margin:0">ab<span style="float:footnote">n</span></p><div style="break-before:page"><p style="margin:0">cd</p><p style="margin:30px 0 0">ef</p></div>`),lastTwo(cd39(`<div style="break-before:page">`)))
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the
