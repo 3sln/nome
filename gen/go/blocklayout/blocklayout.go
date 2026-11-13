@@ -1158,6 +1158,17 @@ func brSet(results *port.Cells, row int32, start int32, end int32, through int32
 	// because `bl-layout` pushes the fragment and the result together
 	// and in the same order -- so the row index is the same and there
 	// is nothing to keep in step.
+	// EXCEPT THAT `results` IS SHARED (P8.9 CD42): a fragment row may
+	// have been pushed by a layout that kept no result row, or a
+	// result row may be a discarded fragment's. So the arena is cut or
+	// padded to this row first; every caller passes the row it has
+	// just pushed, so nothing after it is live.
+	if port.CellsLen(results) > (row * BrStride()) {
+		port.CellsDrop(results, row*BrStride())
+	}
+	for port.CellsLen(results) < (row * BrStride()) {
+		port.CellsPush(results, 0)
+	}
 	port.CellsPush(results, start)
 	port.CellsPush(results, end)
 	port.CellsPush(results, through)

@@ -1034,6 +1034,17 @@ pub(crate) fn br_set(mut results: &mut crate::port::Cells, row: i32, start: i32,
     // because `bl-layout` pushes the fragment and the result together
     // and in the same order -- so the row index is the same and there
     // is nothing to keep in step.
+    // EXCEPT THAT `results` IS SHARED (P8.9 CD42): a fragment row may
+    // have been pushed by a layout that kept no result row, or a
+    // result row may be a discarded fragment's. So the arena is cut or
+    // padded to this row first; every caller passes the row it has
+    // just pushed, so nothing after it is live.
+    if crate::port::cells_len(results) > (row * br_stride()) {
+        crate::port::cells_drop(results, row * br_stride());
+    }
+    while crate::port::cells_len(results) < (row * br_stride()) {
+        crate::port::cells_push(results, 0);
+    }
     crate::port::cells_push(results, start);
     crate::port::cells_push(results, end);
     crate::port::cells_push(results, through);

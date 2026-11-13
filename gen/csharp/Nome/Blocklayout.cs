@@ -1014,6 +1014,17 @@ public static class Blocklayout {
         // because `bl-layout` pushes the fragment and the result together
         // and in the same order -- so the row index is the same and there
         // is nothing to keep in step.
+        // EXCEPT THAT `results` IS SHARED (P8.9 CD42): a fragment row may
+        // have been pushed by a layout that kept no result row, or a
+        // result row may be a discarded fragment's. So the arena is cut or
+        // padded to this row first; every caller passes the row it has
+        // just pushed, so nothing after it is live.
+        if (nome.Port.CellsLen(results) > (row * BrStride())) {
+            nome.Port.CellsDrop(results, row * BrStride());
+        }
+        while (nome.Port.CellsLen(results) < (row * BrStride())) {
+            nome.Port.CellsPush(results, 0);
+        }
         nome.Port.CellsPush(results, start);
         nome.Port.CellsPush(results, end);
         nome.Port.CellsPush(results, through);

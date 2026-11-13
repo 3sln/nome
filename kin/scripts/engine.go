@@ -6447,6 +6447,29 @@ func main() {
 		check("CD31: ::first-line does not apply to a flex container",cd31(`<style>div::first-line{font-size:32px}</style>`,"flex"),cd31("","flex"))
 		check("CD31: nor ::first-letter",cd31(`<style>div::first-letter{font-size:32px}</style>`,"flex"),cd31("","flex"))
 		check("CD31: nor either to a grid container",cd31(`<style>div::first-line,div::first-letter{font-size:32px}</style>`,"grid"),cd31("","grid"))
+		// CD42: a result row is written at its fragment's row. `bl-layout`
+		// reads a child's collapsed margins at the child's fragment row in
+		// the shared result arena, which ran behind the fragment rows once a
+		// layout had pushed fragments with no result (a replaced inline's,
+		// `rd-place-atomics`) or none at all (the named-page flow's pages):
+		// an inline-block laid out after them lost its children's margins.
+		// "cd" is 30px under "ab" in an inline-block after a line with a
+		// field in it, as in one after a line without (37.5pt between their
+		// baselines); in an absolutely positioned box placed by `bottom` on
+		// a named page, as on an ordinary one.
+		// (An `@page` rule, which takes the document through the page
+		// geometry path, is what lets the arena fall behind.)
+		gapOf:=func(body string) string {
+			var ys []float64
+			for _,p:=range tm(`<style>@page{margin:0}</style>`+body) { if len(ys)==0 || ys[len(ys)-1]!=p[1] { ys=append(ys,p[1]) } }
+			if len(ys)<2 { return fmt.Sprint(ys) }
+			return fmt.Sprint(ys[len(ys)-2]-ys[len(ys)-1])
+		}
+		cd42ib:=`<div style="display:inline-block">`+item("margin:0","ab")+item("margin:30px 0 0","cd")+`</div>`
+		check("CD42: an inline-block after a replaced inline keeps its children's margins",gapOf(item("","x <input style=\"width:20px;height:10px;margin:0\"> y")+cd42ib),gapOf(item("","x y")+cd42ib))
+		cd42abs:=func(page string) string { return `<div style="position:relative;height:300px;`+page+`"><div style="position:absolute;left:0;bottom:40px">`+item("margin:0 0 30px","ab")+item("margin:0","cd")+`</div></div>` }
+		check("CD42: and a positioned box's on a named page",gapOf(cd42abs("page:x")),gapOf(cd42abs("")))
+		check("CD42: and an inline-block's after a page-name change",gapOf(item("","x")+`<div style="page:x">`+cd42ib+`</div>`),gapOf(item("","x")+`<div style="break-before:page">`+cd42ib+`</div>`))
 		// CD28, CSS 2.1 10.8: an atomic inline lays its contents out in an
 		// inline formatting context of its own, whose root inline box is its
 		// strut, so a form control's value -- a text box that is the
