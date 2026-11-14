@@ -4,6 +4,7 @@
 use crate::nome::adjoin::*;
 use crate::nome::blocklayout::*;
 use crate::nome::dlbuild::*;
+use crate::nome::inlinerect::*;
 use crate::nome::textpass::*;
 
 pub(crate) fn ct_row(mut a: &mut crate::port::Cells, para: i32, bs: i32, be: i32) -> i32 {
@@ -111,7 +112,7 @@ pub(crate) fn ct_record_one(mut tc: &mut crate::port::Cells, mut tdata: &mut cra
     crate::port::cells_set(intr, b * 2, 11);
     crate::port::cells_set(intr, (b * 2) + 1, 22);
     crate::port::cells_set(last_base, b, 33);
-    return tc_record(tc, tdata, tstat, b, 1, bands, ix, rowlist, heights, 2, runs, 3, uni, 1, atomics, 0, links, 0, texts, wrote, lns, intr, last_base);
+    return tc_record(tc, tdata, tstat, b, 1, bands, ix, rowlist, heights, 2, runs, 3, uni, 1, atomics, 0, links, 0, texts, wrote, lns, intr, last_base, &mut crate::port::Cells::new(), 0);
 }
 #[test]
 fn test_the_band_index_groups_each_box_s_rows_in_row_order() {
@@ -190,7 +191,7 @@ fn test_a_replay_moves_every_offset_to_where_its_segment_starts() {
     ct_fill(lns, 8, 0);
     ct_fill(intr, 8, 0);
     ct_fill(lb, 4, -1);
-    crate::port::assert_eq(tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb), 1, "the paragraph's own answer");
+    crate::port::assert_eq(tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, &mut crate::port::Cells::new()), 1, "the paragraph's own answer");
     crate::port::assert_eq(crate::port::cells_at(heights, 5), 100, "its heights, after the five there");
     crate::port::assert_eq(crate::port::cells_at(heights, 6), 200, "both");
     crate::port::assert_eq(crate::port::cells_at(lns, 2), 2, "two lines");
@@ -295,11 +296,11 @@ fn test_compacting_keeps_what_a_replay_writes() {
     ct_fill(lns, 8, 0);
     ct_fill(intr, 8, 0);
     ct_fill(lb, 4, -1);
-    tc_replay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+    tc_replay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb, &mut crate::port::Cells::new());
     crate::port::assert_eq(crate::port::cells_len(runs), 5, "box 2's five run cells");
     crate::port::assert_eq(crate::port::cells_at(heights, 1), 200, "its heights");
     crate::port::assert_eq(crate::port::cells_at(lns, 5), 0, "from where they now start");
-    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, &mut crate::port::Cells::new());
     crate::port::assert_eq(crate::port::cells_len(runs), 3010, "then box 1's, the last record of it");
     crate::port::assert_eq(crate::port::cells_at(runs, 9), 5, "in order");
     crate::port::assert_eq(crate::port::cells_at(texts, 3 * tx_stride()), 5, "its runs start after box 2's");
@@ -332,11 +333,11 @@ fn test_a_replay_relocates_encoded_feature_metadata_with_its_run_segment() {
     ct_fill(lns, 8, 0);
     ct_fill(intr, 8, 0);
     ct_fill(lb, 4, -1);
-    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, &mut crate::port::Cells::new());
     let pointer: i32 = crate::port::cells_at(texts, (3 * tx_stride()) + 10);
     crate::port::assert_eq(pointer, 13, "encoded metadata moves by the same seven cells as its glyphs");
     crate::port::assert_eq(crate::port::cells_at(runs, pointer - 1), 3, "decoding still selects the same source metadata cell");
-    tc_replay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+    tc_replay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb, &mut crate::port::Cells::new());
     crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 10), 0, "the absent pointer stays zero");
 }
 #[test]
@@ -364,9 +365,84 @@ fn test_replay_relocates_ellipsis_records_and_preserves_hidden_atomic_tags() {
     ct_fill(intr, 8, 0);
     ct_fill(lb, 4, -1);
     ct_fill(runs, 10, 0);
-    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, &mut crate::port::Cells::new());
     crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 9), 12, "optional paint record moves by seven");
     crate::port::cells_set(td, tc_at(tc, 1, tc_texts_at()) + 10, -1172003);
-    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, &mut crate::port::Cells::new());
     crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 9), -1172003, "hidden atomic is a tag, never relocated");
+}
+#[test]
+fn test_a_record_keeps_its_inline_rectangles_and_a_replay_writes_them() {
+    // R2: a paragraph's `ir-build` rows ride in its record, copied as
+    // they were (no offset in them), after whatever an earlier paragraph
+    // wrote this pass; a record without them says so.
+    let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let td: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atomics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lns: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wrote: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let again: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    tc_band_index(bands, 4, ix, rl);
+    ct_fill(texts, 4 * tx_stride(), 0);
+    ct_fill(lns, 8, 0);
+    ct_fill(intr, 8, 0);
+    ct_fill(lb, 4, -1);
+    crate::port::cells_push(rects, ir_image_marker());
+    // One row an earlier paragraph wrote, then box 1's two.
+    ct_fill(rects, 7, 9);
+    crate::port::cells_push(rects, 2);
+    crate::port::cells_push(rects, 1);
+    crate::port::cells_push(rects, 0);
+    crate::port::cells_push(rects, 640);
+    crate::port::cells_push(rects, 1280);
+    crate::port::cells_push(rects, 3200);
+    crate::port::cells_push(rects, 900);
+    crate::port::cells_push(rects, 2);
+    crate::port::cells_push(rects, 1);
+    crate::port::cells_push(rects, 1);
+    crate::port::cells_push(rects, 0);
+    crate::port::cells_push(rects, 2180);
+    crate::port::cells_push(rects, 1500);
+    crate::port::cells_push(rects, 900);
+    tc_record(tc, td, ts, 1, 1, bands, ix, rl, heights, 0, runs, 0, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, rects, 8);
+    crate::port::assert_eq(tc_at(tc, 1, tc_rects_len()), 14, "its two rows, not the earlier one");
+    crate::port::assert_eq(tc_at(tc, 1, tc_rects_on()), 1, "made with rectangles");
+    crate::port::cells_push(again, ir_image_marker());
+    ct_fill(again, 7, 5);
+    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, again);
+    crate::port::assert_eq(crate::port::cells_len(again), 22, "the marker, the row there, and its two");
+    while i < 14 {
+        crate::port::assert_eq(crate::port::cells_at(again, 8 + i), crate::port::cells_at(rects, 8 + i), "each cell as it was made");
+        i += 1;
+    }
+    tc_record(tc, td, ts, 2, 1, bands, ix, rl, heights, 0, runs, 0, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, &mut crate::port::Cells::new(), 0);
+    crate::port::assert_eq(tc_at(tc, 2, tc_rects_on()), 0, "a pass with none made this one");
+    crate::port::assert_eq(tc_at(tc, 2, tc_rects_len()), 0, "and it keeps none");
+    ct_fill(runs, 3000, 0);
+    i = 0;
+    while i < 4 {
+        tc_record(tc, td, ts, 3, 1, bands, ix, rl, heights, 0, runs, 0, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, &mut crate::port::Cells::new(), 0);
+        i += 1;
+    }
+    // Box 1 broken again last, so its record moves when compacted.
+    tc_record(tc, td, ts, 1, 1, bands, ix, rl, heights, 0, runs, 3000, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, rects, 8);
+    crate::port::assert_eq(tc_compact(tc, td, ts, 4), 1, "box 3's dead runs are compacted away");
+    crate::port::cells_drop(again, 1);
+    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, again);
+    crate::port::assert_eq(crate::port::cells_len(again), 15, "box 1's rows survive compacting");
+    crate::port::assert_eq(crate::port::cells_at(again, 14), 900, "to the last cell");
+    crate::port::assert_eq(crate::port::cells_at(again, 12), 2180, "where they were");
 }

@@ -2056,7 +2056,7 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     return 1;
 }
 pub fn tc_stride() -> i32 {
-    return 22;
+    return 25;
 }
 pub fn tc_valid() -> i32 {
     return 0;
@@ -2123,6 +2123,15 @@ pub fn tc_last_base() -> i32 {
 }
 pub fn tc_runs_base() -> i32 {
     return 21;
+}
+pub fn tc_rects_at() -> i32 {
+    return 22;
+}
+pub fn tc_rects_len() -> i32 {
+    return 23;
+}
+pub fn tc_rects_on() -> i32 {
+    return 24;
 }
 pub fn tc_stat_live() -> i32 {
     return 0;
@@ -2256,9 +2265,10 @@ pub(crate) fn tc_copy(from: &mut crate::port::Cells, at: i32, end: i32, mut to: 
     }
     return end - at;
 }
-pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, b: i32, got: i32, bands: &mut crate::port::Cells, ix: &mut crate::port::Cells, rowlist: &mut crate::port::Cells, heights: &mut crate::port::Cells, h0: i32, runs: &mut crate::port::Cells, r0: i32, uni: &mut crate::port::Cells, u0: i32, atomics: &mut crate::port::Cells, a0: i32, links: &mut crate::port::Cells, l0: i32, texts: &mut crate::port::Cells, wrote: &mut crate::port::Cells, lns: &mut crate::port::Cells, intr: &mut crate::port::Cells, last_base: &mut crate::port::Cells) -> i32 {
-    // Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0` and
-    // `l0`: its record appended to `tdata` and its row of `tc` set.
+pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, b: i32, got: i32, bands: &mut crate::port::Cells, ix: &mut crate::port::Cells, rowlist: &mut crate::port::Cells, heights: &mut crate::port::Cells, h0: i32, runs: &mut crate::port::Cells, r0: i32, uni: &mut crate::port::Cells, u0: i32, atomics: &mut crate::port::Cells, a0: i32, links: &mut crate::port::Cells, l0: i32, texts: &mut crate::port::Cells, wrote: &mut crate::port::Cells, lns: &mut crate::port::Cells, intr: &mut crate::port::Cells, last_base: &mut crate::port::Cells, rects: &mut crate::port::Cells, x0: i32) -> i32 {
+    // Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0`,
+    // `l0` and `x0`: its record appended to `tdata` and its row of `tc`
+    // set. `rects` keeps rows only when it opens with the marker.
     // Answers the record's size in cells.
     let stride: i32 = tc_stride();
     let w: i32 = rd_bands_stride();
@@ -2274,7 +2284,7 @@ pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::C
     }
     // THE OLD RECORD'S CELLS ARE GARBAGE NOW: `live` loses them.
     if tc_at(tc, b, tc_valid()) == 1 {
-        let osize: i32 = ((tc_at(tc, b, tc_bands_len()) + tc_at(tc, b, tc_heights_len())) + (tc_at(tc, b, tc_runs_len()) + tc_at(tc, b, tc_uni_len()))) + ((tc_at(tc, b, tc_atomics_len()) + tc_at(tc, b, tc_links_len())) + (tc_at(tc, b, tc_texts_count()) * (tx_stride() + 1)));
+        let osize: i32 = ((tc_at(tc, b, tc_bands_len()) + tc_at(tc, b, tc_heights_len())) + (tc_at(tc, b, tc_runs_len()) + tc_at(tc, b, tc_uni_len()))) + (((tc_at(tc, b, tc_atomics_len()) + tc_at(tc, b, tc_links_len())) + tc_at(tc, b, tc_rects_len())) + (tc_at(tc, b, tc_texts_count()) * (tx_stride() + 1)));
         tc_bump(tstat, tc_stat_live(), 0 - osize);
     }
     crate::port::cells_set(tc, (b * stride) + tc_bands_at(), crate::port::cells_len(tdata));
@@ -2304,6 +2314,13 @@ pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::C
         tc_copy(texts, trow, trow + tx_stride(), tdata);
         q += 1;
     }
+    crate::port::cells_set(tc, (b * stride) + tc_rects_at(), crate::port::cells_len(tdata));
+    crate::port::cells_set(tc, (b * stride) + tc_rects_len(), tc_copy(rects, x0, crate::port::cells_len(rects), tdata));
+    if (crate::port::cells_len(rects) > 0) && (crate::port::cells_at(rects, 0) == ir_image_marker()) {
+        crate::port::cells_set(tc, (b * stride) + tc_rects_on(), 1);
+    } else {
+        crate::port::cells_set(tc, (b * stride) + tc_rects_on(), 0);
+    }
     crate::port::cells_set(tc, (b * stride) + tc_lines_count(), lcount);
     if lcount > 0 {
         crate::port::cells_set(tc, (b * stride) + tc_lines_rel(), crate::port::cells_at(lns, lrow + 1) - h0);
@@ -2321,7 +2338,7 @@ pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::C
     tc_bump(tstat, tc_stat_broken(), 1);
     return size;
 }
-pub fn tc_replay(tc: &mut crate::port::Cells, tdata: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, b: i32, mut heights: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells) -> i32 {
+pub fn tc_replay(tc: &mut crate::port::Cells, tdata: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, b: i32, mut heights: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, mut rects: &mut crate::port::Cells) -> i32 {
     // Box `b`'s cached rows written where a pass would write them, every
     // offset moved to where its segment now starts. Answers what the
     // paragraph answered when it was broken.
@@ -2344,6 +2361,8 @@ pub fn tc_replay(tc: &mut crate::port::Cells, tdata: &mut crate::port::Cells, mu
     tc_copy(tdata, uat, uat + tc_at(tc, b, tc_uni_len()), uni);
     tc_copy(tdata, aat, aat + tc_at(tc, b, tc_atomics_len()), atomics);
     tc_copy(tdata, kat, kat + tc_at(tc, b, tc_links_len()), links);
+    let xat: i32 = tc_at(tc, b, tc_rects_at());
+    tc_copy(tdata, xat, xat + tc_at(tc, b, tc_rects_len()), rects);
     while q < tcount {
         let rec: i32 = tat + (q * (tx_stride() + 1));
         let tb: i32 = crate::port::cells_at(tdata, rec);
@@ -2425,6 +2444,11 @@ pub fn tc_compact(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::
                 tc_copy(tdata, from, from + slen, fresh);
                 f += 1;
             }
+            // AND THE INLINE RECTANGLES, kept after the seven.
+            let xfrom: i32 = crate::port::cells_at(tc, row + tc_rects_at());
+            let xlen: i32 = crate::port::cells_at(tc, row + tc_rects_len());
+            crate::port::cells_set(tc, row + tc_rects_at(), crate::port::cells_len(fresh));
+            tc_copy(tdata, xfrom, xfrom + xlen, fresh);
         }
         b += 1;
     }
@@ -2553,9 +2577,10 @@ pub(crate) fn tp_paragraph_kept(boxes: &mut crate::port::Cells, kids: &mut crate
     let u0: i32 = crate::port::cells_len(uni);
     let a0: i32 = crate::port::cells_len(atomics);
     let l0: i32 = crate::port::cells_len(links);
+    let x0: i32 = crate::port::cells_len(rects);
     crate::port::cells_drop(wrote, 0);
     let got: i32 = tp_paragraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1);
-    tc_record(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, last_base);
+    tc_record(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, last_base, rects, x0);
     crate::port::cells_set(tdirty, b, 0);
     tc_taint(up, tdirty, b);
     return got;
@@ -2690,12 +2715,16 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     let image_inline: i32 = ir_image_needed(boxes, nodes, t, rows, lens, model);
     let nnodes: i32 = node_count(nodes);
     let mut keep: i32 = reuse;
+    let mut rmode: i32 = 0;
     let mut measured: i32 = 0;
     let mut has_math: i32 = 0;
     let mut b: i32 = 0;
+    // AN INLINE BOX THAT PAINTS keeps its paragraphs' rectangles in
+    // the cache with their other rows (R2): D1169 broke every paragraph
+    // every pass instead.
     if (image_inline == 1) && (cursor_active == 0) {
-        keep = -1;
         crate::port::cells_push(rects, ir_image_marker());
+        rmode = 1;
     }
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(intr, 0);
@@ -2825,8 +2854,8 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
             } else if pa_context(boxes, kids, facts, b) == 1 {
                 if tc_at(tc, b, tc_valid()) == 1 {
                     if crate::port::cells_at(tdirty, b) == 0 {
-                        if tc_bands_same(tc, tdata, b, bands, bix, blist) == 1 {
-                            measured += tc_replay(tc, tdata, tstat, b, heights, runs, uni, atomics, links, texts, lns, intr, last_base);
+                        if (tc_bands_same(tc, tdata, b, bands, bix, blist) == 1) && (tc_at(tc, b, tc_rects_on()) == rmode) {
+                            measured += tc_replay(tc, tdata, tstat, b, heights, runs, uni, atomics, links, texts, lns, intr, last_base, rects);
                         } else {
                             measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd, wc, consumed, trace, rects);
                         }

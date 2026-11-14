@@ -2107,7 +2107,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 }
 
 func TcStride() int32 {
-	return 22
+	return 25
 }
 
 func TcValid() int32 {
@@ -2196,6 +2196,18 @@ func TcLastBase() int32 {
 
 func TcRunsBase() int32 {
 	return 21
+}
+
+func TcRectsAt() int32 {
+	return 22
+}
+
+func TcRectsLen() int32 {
+	return 23
+}
+
+func TcRectsOn() int32 {
+	return 24
 }
 
 func TcStatLive() int32 {
@@ -2340,9 +2352,10 @@ func tcCopy(from *port.Cells, at int32, end int32, to *port.Cells) int32 {
 	return end - at
 }
 
-func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got int32, bands *port.Cells, ix *port.Cells, rowlist *port.Cells, heights *port.Cells, h0 int32, runs *port.Cells, r0 int32, uni *port.Cells, u0 int32, atomics *port.Cells, a0 int32, links *port.Cells, l0 int32, texts *port.Cells, wrote *port.Cells, lns *port.Cells, intr *port.Cells, lastBase *port.Cells) int32 {
-	// Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0` and
-	// `l0`: its record appended to `tdata` and its row of `tc` set.
+func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got int32, bands *port.Cells, ix *port.Cells, rowlist *port.Cells, heights *port.Cells, h0 int32, runs *port.Cells, r0 int32, uni *port.Cells, u0 int32, atomics *port.Cells, a0 int32, links *port.Cells, l0 int32, texts *port.Cells, wrote *port.Cells, lns *port.Cells, intr *port.Cells, lastBase *port.Cells, rects *port.Cells, x0 int32) int32 {
+	// Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0`,
+	// `l0` and `x0`: its record appended to `tdata` and its row of `tc`
+	// set. `rects` keeps rows only when it opens with the marker.
 	// Answers the record's size in cells.
 	var stride int32 = TcStride()
 	var w int32 = round.RdBandsStride()
@@ -2358,7 +2371,7 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 	}
 	// THE OLD RECORD'S CELLS ARE GARBAGE NOW: `live` loses them.
 	if TcAt(tc, b, TcValid()) == 1 {
-		var osize int32 = ((TcAt(tc, b, TcBandsLen()) + TcAt(tc, b, TcHeightsLen())) + (TcAt(tc, b, TcRunsLen()) + TcAt(tc, b, TcUniLen()))) + ((TcAt(tc, b, TcAtomicsLen()) + TcAt(tc, b, TcLinksLen())) + (TcAt(tc, b, TcTextsCount()) * (dlbuild.TxStride() + 1)))
+		var osize int32 = ((TcAt(tc, b, TcBandsLen()) + TcAt(tc, b, TcHeightsLen())) + (TcAt(tc, b, TcRunsLen()) + TcAt(tc, b, TcUniLen()))) + (((TcAt(tc, b, TcAtomicsLen()) + TcAt(tc, b, TcLinksLen())) + TcAt(tc, b, TcRectsLen())) + (TcAt(tc, b, TcTextsCount()) * (dlbuild.TxStride() + 1)))
 		tcBump(tstat, TcStatLive(), 0-osize)
 	}
 	port.CellsSet(tc, (b*stride)+TcBandsAt(), port.CellsLen(tdata))
@@ -2388,6 +2401,13 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 		tcCopy(texts, trow, trow+dlbuild.TxStride(), tdata)
 		q += 1
 	}
+	port.CellsSet(tc, (b*stride)+TcRectsAt(), port.CellsLen(tdata))
+	port.CellsSet(tc, (b*stride)+TcRectsLen(), tcCopy(rects, x0, port.CellsLen(rects), tdata))
+	if (port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker()) {
+		port.CellsSet(tc, (b*stride)+TcRectsOn(), 1)
+	} else {
+		port.CellsSet(tc, (b*stride)+TcRectsOn(), 0)
+	}
 	port.CellsSet(tc, (b*stride)+TcLinesCount(), lcount)
 	if lcount > 0 {
 		port.CellsSet(tc, (b*stride)+TcLinesRel(), port.CellsAt(lns, lrow+1)-h0)
@@ -2406,7 +2426,7 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 	return size
 }
 
-func TcReplay(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, heights *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, links *port.Cells, texts *port.Cells, lns *port.Cells, intr *port.Cells, lastBase *port.Cells) int32 {
+func TcReplay(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, heights *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, links *port.Cells, texts *port.Cells, lns *port.Cells, intr *port.Cells, lastBase *port.Cells, rects *port.Cells) int32 {
 	// Box `b`'s cached rows written where a pass would write them, every
 	// offset moved to where its segment now starts. Answers what the
 	// paragraph answered when it was broken.
@@ -2429,6 +2449,8 @@ func TcReplay(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, hei
 	tcCopy(tdata, uat, uat+TcAt(tc, b, TcUniLen()), uni)
 	tcCopy(tdata, aat, aat+TcAt(tc, b, TcAtomicsLen()), atomics)
 	tcCopy(tdata, kat, kat+TcAt(tc, b, TcLinksLen()), links)
+	var xat int32 = TcAt(tc, b, TcRectsAt())
+	tcCopy(tdata, xat, xat+TcAt(tc, b, TcRectsLen()), rects)
 	for q < tcount {
 		var rec int32 = tat + (q * (dlbuild.TxStride() + 1))
 		var tb int32 = port.CellsAt(tdata, rec)
@@ -2512,6 +2534,11 @@ func TcCompact(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, n int32) in
 				tcCopy(tdata, from, from+slen, fresh)
 				f += 1
 			}
+			// AND THE INLINE RECTANGLES, kept after the seven.
+			var xfrom int32 = port.CellsAt(tc, row+TcRectsAt())
+			var xlen int32 = port.CellsAt(tc, row+TcRectsLen())
+			port.CellsSet(tc, row+TcRectsAt(), port.CellsLen(fresh))
+			tcCopy(tdata, xfrom, xfrom+xlen, fresh)
 		}
 		b += 1
 	}
@@ -2645,9 +2672,10 @@ func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, att
 	var u0 int32 = port.CellsLen(uni)
 	var a0 int32 = port.CellsLen(atomics)
 	var l0 int32 = port.CellsLen(links)
+	var x0 int32 = port.CellsLen(rects)
 	port.CellsDrop(wrote, 0)
 	var got int32 = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1)
-	TcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase)
+	TcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase, rects, x0)
 	port.CellsSet(tdirty, b, 0)
 	TcTaint(up, tdirty, b)
 	return got
@@ -2787,12 +2815,16 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	var imageInline int32 = inlinerect.IrImageNeeded(boxes, nodes, t, rows, lens, model)
 	var nnodes int32 = dom.NodeCount(nodes)
 	var keep int32 = reuse
+	var rmode int32 = 0
 	var measured int32 = 0
 	var hasMath int32 = 0
 	var b int32 = 0
+	// AN INLINE BOX THAT PAINTS keeps its paragraphs' rectangles in
+	// the cache with their other rows (R2): D1169 broke every paragraph
+	// every pass instead.
 	if (imageInline == 1) && (cursorActive == 0) {
-		keep = -1
 		port.CellsPush(rects, inlinerect.IrImageMarker())
+		rmode = 1
 	}
 	port.CellsDrop(links, 0)
 	port.CellsDrop(intr, 0)
@@ -2922,8 +2954,8 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 			} else if para.PaContext(boxes, kids, facts, b) == 1 {
 				if TcAt(tc, b, TcValid()) == 1 {
 					if port.CellsAt(tdirty, b) == 0 {
-						if TcBandsSame(tc, tdata, b, bands, bix, blist) == 1 {
-							measured += TcReplay(tc, tdata, tstat, b, heights, runs, uni, atomics, links, texts, lns, intr, lastBase)
+						if (TcBandsSame(tc, tdata, b, bands, bix, blist) == 1) && (TcAt(tc, b, TcRectsOn()) == rmode) {
+							measured += TcReplay(tc, tdata, tstat, b, heights, runs, uni, atomics, links, texts, lns, intr, lastBase, rects)
 						} else {
 							measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd, wc, consumed, trace, rects)
 						}

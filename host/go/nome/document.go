@@ -2430,6 +2430,10 @@ type Projection struct {
 	geo       *port.Cells
 	prog      int32
 	medium    Medium
+
+	// The text pass's cache over the whole projection (CP P6c, R2):
+	// paragraphs broken afresh and paragraphs replayed. Diagnostics only.
+	textBroken, textReplayed int32
 }
 
 // pageGeo is one cell of the geometry row a page reads: the first page's, else
@@ -2476,6 +2480,14 @@ func (p *Projection) Rounds() int32 { return p.rounds }
 // loop has an answer too -- the tie-break picks it -- and the difference is that
 // the document is AMBIGUOUS rather than runaway.
 func (p *Projection) Settled() bool { return p.settled }
+
+// TextCache is what the text pass's cache did over the projection: how many
+// paragraphs were broken afresh and how many replayed (CP P6c, D1071). A
+// diagnostic the engine gate holds to an operation count, since no wall-time
+// gate sees a pass that stops replaying (R2, D1285).
+func (p *Projection) TextCache() (broken, replayed int32) {
+	return p.textBroken, p.textReplayed
+}
 
 // DisplayList is one page's backgrounds as `nome.displaylist`'s tape, in paint
 // order, and answers how many commands it wrote.
@@ -2679,6 +2691,9 @@ func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 		pages:     port.CellsAt(info, projloop.PjInfoPages()),
 		rounds:    port.CellsAt(info, projloop.PjInfoRounds()),
 		settled:   port.CellsAt(info, projloop.PjInfoSettled()) == 1,
+
+		textBroken:   port.CellsAt(info, projloop.PjInfoBroken()),
+		textReplayed: port.CellsAt(info, projloop.PjInfoReplayed()),
 	}
 	if emitfile.EfSvgRequest(imgs, d.cssImageTable()) == 1 {
 		p.prepareSVG(e, d, faces, fdesc, fspan)

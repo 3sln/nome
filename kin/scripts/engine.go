@@ -10184,6 +10184,43 @@ func main() {
 			check("and a document with a float settles in at most three rounds",
 				fmt.Sprint(pr.Settled(), pr.Rounds() <= 3), "true true")
 		}
+		// R2 (D1285): A PAINTED INLINE BOX DOES NOT TURN THE REPLAY OFF. Round 0
+		// breaks the six paragraphs against no bands; round 1 breaks again only
+		// the one beside the float and replays the five whose bands did not
+		// move. D1169's `code { background }` made every round break every
+		// paragraph (book/12: 0 replays in 99,358 paragraph passes), which no
+		// wall-time gate saw for three weeks -- so the count is the law.
+		{
+			cache := func(css string) string {
+				cfg := nomeapi.NewConfig()
+				cfg.BaseURL = "https://example.org/t/"
+				cfg.Resolver("https", func(u string) resources.Outcome {
+					return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+				})
+				g := nomeapi.New(cfg)
+				body := fl
+				for i := 0; i < 6; i++ {
+					body += `<p>ab <code>cd</code> ` + long + `</p>`
+				}
+				d := g.Expand(`<html><head><style>` + fontCSS +
+					`body{margin:0;display:contents}p{font:16px A;line-height:20px;width:400px;margin:0}` +
+					css + `</style></head><body>` + body + `</body></html>`)
+				d.Resolve(g)
+				pr := g.Project(d, nomeapi.Medium{
+					Inline: 40800, FirstRoom: 528000, NextRoom: 528000,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+				})
+				broken, replayed := pr.TextCache()
+				return fmt.Sprint("rounds ", pr.Rounds(), " broken ", broken, " replayed ", replayed)
+			}
+			plain := cache(``)
+			check("R2: a float's paragraphs are replayed in the rounds after the first",
+				plain, "rounds 2 broken 7 replayed 5")
+			check("R2: and an inline background does not turn the replay off",
+				cache(`code{background:#eee}`), plain)
+			check("R2: nor an inline border",
+				cache(`code{border:1px solid #000}`), plain)
+		}
 		// AND A DOCUMENT THAT CYCLES IS DRAWN FROM ITS WINNER'S ROUND (D1067).
 		// A paragraph whose float band depends on its own page break: banded
 		// over four lines it takes five and splits 3|2, so the band is clipped

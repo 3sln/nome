@@ -110,7 +110,7 @@ public static class Textcachetest {
         nome.Port.CellsSet(intr, b * 2, 11);
         nome.Port.CellsSet(intr, (b * 2) + 1, 22);
         nome.Port.CellsSet(lastBase, b, 33);
-        return Textpass.TcRecord(tc, tdata, tstat, b, 1, bands, ix, rowlist, heights, 2, runs, 3, uni, 1, atomics, 0, links, 0, texts, wrote, lns, intr, lastBase);
+        return Textpass.TcRecord(tc, tdata, tstat, b, 1, bands, ix, rowlist, heights, 2, runs, 3, uni, 1, atomics, 0, links, 0, texts, wrote, lns, intr, lastBase, nome.Port.NewCells(), 0);
     }
     [Xunit.Fact]
     public static void TestTheBandIndexGroupsEachBoxSRowsInRowOrder() {
@@ -189,7 +189,7 @@ public static class Textcachetest {
         CtFill(lns, 8, 0);
         CtFill(intr, 8, 0);
         CtFill(lb, 4, -1);
-        nome.Port.AssertEq(Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb), 1, "the paragraph's own answer");
+        nome.Port.AssertEq(Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, nome.Port.NewCells()), 1, "the paragraph's own answer");
         nome.Port.AssertEq(nome.Port.CellsAt(heights, 5), 100, "its heights, after the five there");
         nome.Port.AssertEq(nome.Port.CellsAt(heights, 6), 200, "both");
         nome.Port.AssertEq(nome.Port.CellsAt(lns, 2), 2, "two lines");
@@ -294,11 +294,11 @@ public static class Textcachetest {
         CtFill(lns, 8, 0);
         CtFill(intr, 8, 0);
         CtFill(lb, 4, -1);
-        Textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+        Textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb, nome.Port.NewCells());
         nome.Port.AssertEq(nome.Port.CellsLen(runs), 5, "box 2's five run cells");
         nome.Port.AssertEq(nome.Port.CellsAt(heights, 1), 200, "its heights");
         nome.Port.AssertEq(nome.Port.CellsAt(lns, 5), 0, "from where they now start");
-        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, nome.Port.NewCells());
         nome.Port.AssertEq(nome.Port.CellsLen(runs), 3010, "then box 1's, the last record of it");
         nome.Port.AssertEq(nome.Port.CellsAt(runs, 9), 5, "in order");
         nome.Port.AssertEq(nome.Port.CellsAt(texts, 3 * Dlbuild.TxStride()), 5, "its runs start after box 2's");
@@ -331,11 +331,11 @@ public static class Textcachetest {
         CtFill(lns, 8, 0);
         CtFill(intr, 8, 0);
         CtFill(lb, 4, -1);
-        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, nome.Port.NewCells());
         int pointer = nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 10);
         nome.Port.AssertEq(pointer, 13, "encoded metadata moves by the same seven cells as its glyphs");
         nome.Port.AssertEq(nome.Port.CellsAt(runs, pointer - 1), 3, "decoding still selects the same source metadata cell");
-        Textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+        Textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb, nome.Port.NewCells());
         nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 10), 0, "the absent pointer stays zero");
     }
     [Xunit.Fact]
@@ -363,10 +363,85 @@ public static class Textcachetest {
         CtFill(intr, 8, 0);
         CtFill(lb, 4, -1);
         CtFill(runs, 10, 0);
-        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, nome.Port.NewCells());
         nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 9), 12, "optional paint record moves by seven");
         nome.Port.CellsSet(td, Textpass.TcAt(tc, 1, Textpass.TcTextsAt()) + 10, -1172003);
-        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, nome.Port.NewCells());
         nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 9), -1172003, "hidden atomic is a tag, never relocated");
+    }
+    [Xunit.Fact]
+    public static void TestARecordKeepsItsInlineRectanglesAndAReplayWritesThem() {
+        // R2: a paragraph's `ir-build` rows ride in its record, copied as
+        // they were (no offset in them), after whatever an earlier paragraph
+        // wrote this pass; a record without them says so.
+        nome.Port.Cells bands = nome.Port.NewCells();
+        nome.Port.Cells ix = nome.Port.NewCells();
+        nome.Port.Cells rl = nome.Port.NewCells();
+        nome.Port.Cells tc = nome.Port.NewCells();
+        nome.Port.Cells td = nome.Port.NewCells();
+        nome.Port.Cells ts = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.Cells atomics = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells lns = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells lb = nome.Port.NewCells();
+        nome.Port.Cells wrote = nome.Port.NewCells();
+        nome.Port.Cells rects = nome.Port.NewCells();
+        nome.Port.Cells again = nome.Port.NewCells();
+        int i = 0;
+        Textpass.TcBandIndex(bands, 4, ix, rl);
+        CtFill(texts, 4 * Dlbuild.TxStride(), 0);
+        CtFill(lns, 8, 0);
+        CtFill(intr, 8, 0);
+        CtFill(lb, 4, -1);
+        nome.Port.CellsPush(rects, Inlinerect.IrImageMarker());
+        // One row an earlier paragraph wrote, then box 1's two.
+        CtFill(rects, 7, 9);
+        nome.Port.CellsPush(rects, 2);
+        nome.Port.CellsPush(rects, 1);
+        nome.Port.CellsPush(rects, 0);
+        nome.Port.CellsPush(rects, 640);
+        nome.Port.CellsPush(rects, 1280);
+        nome.Port.CellsPush(rects, 3200);
+        nome.Port.CellsPush(rects, 900);
+        nome.Port.CellsPush(rects, 2);
+        nome.Port.CellsPush(rects, 1);
+        nome.Port.CellsPush(rects, 1);
+        nome.Port.CellsPush(rects, 0);
+        nome.Port.CellsPush(rects, 2180);
+        nome.Port.CellsPush(rects, 1500);
+        nome.Port.CellsPush(rects, 900);
+        Textpass.TcRecord(tc, td, ts, 1, 1, bands, ix, rl, heights, 0, runs, 0, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, rects, 8);
+        nome.Port.AssertEq(Textpass.TcAt(tc, 1, Textpass.TcRectsLen()), 14, "its two rows, not the earlier one");
+        nome.Port.AssertEq(Textpass.TcAt(tc, 1, Textpass.TcRectsOn()), 1, "made with rectangles");
+        nome.Port.CellsPush(again, Inlinerect.IrImageMarker());
+        CtFill(again, 7, 5);
+        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, again);
+        nome.Port.AssertEq(nome.Port.CellsLen(again), 22, "the marker, the row there, and its two");
+        while (i < 14) {
+            nome.Port.AssertEq(nome.Port.CellsAt(again, 8 + i), nome.Port.CellsAt(rects, 8 + i), "each cell as it was made");
+            i += 1;
+        }
+        Textpass.TcRecord(tc, td, ts, 2, 1, bands, ix, rl, heights, 0, runs, 0, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, nome.Port.NewCells(), 0);
+        nome.Port.AssertEq(Textpass.TcAt(tc, 2, Textpass.TcRectsOn()), 0, "a pass with none made this one");
+        nome.Port.AssertEq(Textpass.TcAt(tc, 2, Textpass.TcRectsLen()), 0, "and it keeps none");
+        CtFill(runs, 3000, 0);
+        i = 0;
+        while (i < 4) {
+            Textpass.TcRecord(tc, td, ts, 3, 1, bands, ix, rl, heights, 0, runs, 0, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, nome.Port.NewCells(), 0);
+            i += 1;
+        }
+        // Box 1 broken again last, so its record moves when compacted.
+        Textpass.TcRecord(tc, td, ts, 1, 1, bands, ix, rl, heights, 0, runs, 3000, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, rects, 8);
+        nome.Port.AssertEq(Textpass.TcCompact(tc, td, ts, 4), 1, "box 3's dead runs are compacted away");
+        nome.Port.CellsDrop(again, 1);
+        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, again);
+        nome.Port.AssertEq(nome.Port.CellsLen(again), 15, "box 1's rows survive compacting");
+        nome.Port.AssertEq(nome.Port.CellsAt(again, 14), 900, "to the last cell");
+        nome.Port.AssertEq(nome.Port.CellsAt(again, 12), 2180, "where they were");
     }
 }

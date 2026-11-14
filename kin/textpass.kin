@@ -2040,6 +2040,16 @@
 ;; writes (anchors, baselines, an `auto` block size) are left where they are:
 ;; only this paragraph writes them, and the snapshot proves nothing else did.
 ;;
+;; AND ITS INLINE RECTANGLES (R2), when the document paints an inline box's
+;; background, border, shadow, filter or opacity (`ir-image-needed`, D1169):
+;; `ir-build`'s rows, appended to the pass's `rects`. A row is a box, this
+;; paragraph, a line and a place relative to the paragraph's own edges -- no
+;; offset into another arena -- so a replay copies them as they were, in the
+;; walk's order. A record made in a pass with no rectangles is not replayed
+;; into one that wants them, nor the other way (`tc-rects-on`). Before, such a
+;; document broke every paragraph every pass: 0 replays in book/12's 99,358
+;; paragraph passes (D1285).
+;;
 ;; THE CACHE IS FIVE ARENAS THE CALLER KEEPS ACROSS PASSES: `tc`, a row of
 ;; `tc-stride` cells a box; `tdata`, the rows themselves end to end (a
 ;; paragraph broken again appends a new record, and the old one is garbage
@@ -2048,7 +2058,7 @@
 ;; four counters: live data cells, paragraphs broken, paragraphs replayed,
 ;; passes that forgot the cache (a model of another shape).
 
-(defn ^:pub ^I32 tc-stride [] (return 22))
+(defn ^:pub ^I32 tc-stride [] (return 25))
 (defn ^:pub ^I32 tc-valid [] (return 0))
 (defn ^:pub ^I32 tc-result [] (return 1))
 (defn ^:pub ^I32 tc-bands-at [] (return 2))
@@ -2071,6 +2081,9 @@
 (defn ^:pub ^I32 tc-intr-max [] (return 19))
 (defn ^:pub ^I32 tc-last-base [] (return 20))
 (defn ^:pub ^I32 tc-runs-base [] (return 21))
+(defn ^:pub ^I32 tc-rects-at [] (return 22))
+(defn ^:pub ^I32 tc-rects-len [] (return 23))
+(defn ^:pub ^I32 tc-rects-on [] (return 24))
 
 (defn ^:pub ^I32 tc-stat-live [] (return 0))
 (defn ^:pub ^I32 tc-stat-broken [] (return 1))
@@ -2187,9 +2200,11 @@
                             ^Cells heights ^I32 h0 ^Cells runs ^I32 r0
                             ^Cells uni ^I32 u0 ^Cells atomics ^I32 a0
                             ^Cells links ^I32 l0 ^Cells texts ^Cells wrote
-                            ^Cells lns ^Cells intr ^Cells last-base]
-  (comment "Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0` and")
-  (comment "`l0`: its record appended to `tdata` and its row of `tc` set.")
+                            ^Cells lns ^Cells intr ^Cells last-base
+                            ^Cells rects ^I32 x0]
+  (comment "Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0`,")
+  (comment "`l0` and `x0`: its record appended to `tdata` and its row of `tc`")
+  (comment "set. `rects` keeps rows only when it opens with the marker.")
   (comment "Answers the record's size in cells.")
   (let [^I32 stride (tc-stride)
         ^I32 w (rd-bands-stride)
@@ -2208,8 +2223,9 @@
                                 (tc-at tc b (tc-heights-len)))
                              (+ (tc-at tc b (tc-runs-len))
                                 (tc-at tc b (tc-uni-len))))
-                          (+ (+ (tc-at tc b (tc-atomics-len))
-                                (tc-at tc b (tc-links-len)))
+                          (+ (+ (+ (tc-at tc b (tc-atomics-len))
+                                   (tc-at tc b (tc-links-len)))
+                                (tc-at tc b (tc-rects-len)))
                              (* (tc-at tc b (tc-texts-count))
                                 (+ (tx-stride) 1))))]
         (tc-bump tstat (tc-stat-live) (- 0 osize))))
@@ -2243,6 +2259,12 @@
               (cells-push tdata tb)
               (tc-copy texts trow (+ trow (tx-stride)) tdata))
             (set q (+ q 1)))))
+    (cells-set tc (+ (* b stride) (tc-rects-at)) (cells-len tdata))
+    (cells-set tc (+ (* b stride) (tc-rects-len))
+               (tc-copy rects x0 (cells-len rects) tdata))
+    (if (and (> (cells-len rects) 0) (== (cells-at rects 0) (ir-image-marker)))
+      (cells-set tc (+ (* b stride) (tc-rects-on)) 1)
+      (cells-set tc (+ (* b stride) (tc-rects-on)) 0))
     (cells-set tc (+ (* b stride) (tc-lines-count)) lcount)
     (if (> lcount 0)
       (cells-set tc (+ (* b stride) (tc-lines-rel))
@@ -2266,7 +2288,7 @@
                             ^:mut ^Cells uni ^:mut ^Cells atomics
                             ^:mut ^Cells links ^:mut ^Cells texts
                             ^:mut ^Cells lns ^:mut ^Cells intr
-                            ^:mut ^Cells last-base]
+                            ^:mut ^Cells last-base ^:mut ^Cells rects]
   (comment "Box `b`'s cached rows written where a pass would write them, every")
   (comment "offset moved to where its segment now starts. Answers what the")
   (comment "paragraph answered when it was broken.")
@@ -2289,6 +2311,8 @@
     (tc-copy tdata uat (+ uat (tc-at tc b (tc-uni-len))) uni)
     (tc-copy tdata aat (+ aat (tc-at tc b (tc-atomics-len))) atomics)
     (tc-copy tdata kat (+ kat (tc-at tc b (tc-links-len))) links)
+    (let [^I32 xat (tc-at tc b (tc-rects-at))]
+      (tc-copy tdata xat (+ xat (tc-at tc b (tc-rects-len))) rects))
     (while (< q tcount)
       (do (let [^I32 rec (+ tat (* q (+ (tx-stride) 1)))
                 ^I32 tb (cells-at tdata rec)
@@ -2352,7 +2376,12 @@
                         (set slen (* slen (+ (tx-stride) 1))))
                       (cells-set tc (+ row af) (cells-len fresh))
                       (tc-copy tdata from (+ from slen) fresh))
-                    (set f (+ f 1))))))
+                    (set f (+ f 1))))
+              (comment "AND THE INLINE RECTANGLES, kept after the seven.")
+              (let [^I32 xfrom (cells-at tc (+ row (tc-rects-at)))
+                    ^I32 xlen (cells-at tc (+ row (tc-rects-len)))]
+                (cells-set tc (+ row (tc-rects-at)) (cells-len fresh))
+                (tc-copy tdata xfrom (+ xfrom xlen) fresh))))
           (set b (+ b 1))))
     (cells-drop tdata 0)
     (tc-copy fresh 0 (cells-len fresh) tdata)
@@ -2483,7 +2512,8 @@
         ^I32 r0 (cells-len runs)
         ^I32 u0 (cells-len uni)
         ^I32 a0 (cells-len atomics)
-        ^I32 l0 (cells-len links)]
+        ^I32 l0 (cells-len links)
+        ^I32 x0 (cells-len rects)]
     (cells-drop wrote 0)
     (let [^I32 got (tp-paragraph boxes kids nodes attrs text t rows sizes lens
                                  faces ff fnm ftx cover ranges memo facts model
@@ -2492,7 +2522,7 @@
                                  bparents ubidi bface seen owidths wrote b
                                  root pd wc consumed trace rects -1 -1 -1)]
       (tc-record tc tdata tstat b got bands bix blist heights h0 runs r0 uni u0
-                 atomics a0 links l0 texts wrote lns intr last-base)
+                 atomics a0 links l0 texts wrote lns intr last-base rects x0)
       (cells-set tdirty b 0)
       (tc-taint up tdirty b)
       (return got))))
@@ -2629,11 +2659,15 @@
         ^I32 image-inline (ir-image-needed boxes nodes t rows lens model)
         ^I32 nnodes (node-count nodes)
         ^:mut ^I32 keep reuse
+        ^:mut ^I32 rmode 0
         ^:mut ^I32 measured 0
         ^:mut ^I32 has-math 0
         ^:mut ^I32 b 0]
+    (comment "AN INLINE BOX THAT PAINTS keeps its paragraphs' rectangles in")
+    (comment "the cache with their other rows (R2): D1169 broke every paragraph")
+    (comment "every pass instead.")
     (if (and (== image-inline 1) (== cursor-active 0))
-      (do (set keep -1) (cells-push rects (ir-image-marker))))
+      (do (cells-push rects (ir-image-marker)) (set rmode 1)))
     (cells-drop links 0)
     (cells-drop intr 0)
     (while (< b n)
@@ -2752,12 +2786,13 @@
               (if (== (pa-context boxes kids facts b) 1)
                 (if (== (tc-at tc b (tc-valid)) 1)
                   (if (== (cells-at tdirty b) 0)
-                    (if (== (tc-bands-same tc tdata b bands bix blist) 1)
+                    (if (and (== (tc-bands-same tc tdata b bands bix blist) 1)
+                             (== (tc-at tc b (tc-rects-on)) rmode))
                       (set measured
                            (+ measured
                               (tc-replay tc tdata tstat b heights runs uni
                                          atomics links texts lns intr
-                                         last-base)))
+                                         last-base rects)))
                       (set measured
                            (+ measured
                               (tp-paragraph-kept boxes kids nodes attrs text t

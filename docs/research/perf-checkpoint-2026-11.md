@@ -395,7 +395,7 @@ paragraphs.
   and D1195's `bb fonts` proofs carry it. The CRC-once bit is the only host
   logic.
 
-### R2. Replay paragraphs that carry inline rectangles (kin)
+### R2. Replay paragraphs that carry inline rectangles (kin) -- landed, D1286 (§8.1)
 
 - **What.** `tp-text-pass-inc` stops forcing `keep -1` when `ir-image-needed`.
   The text cache (`tc` / `tdata`) keeps each paragraph's inline-rectangle rows
@@ -520,3 +520,31 @@ resolver root is that folder), and `chromebench batches` passes
 `NOME_BENCH_WORKLOADS` through. The bisect builders, stage harnesses and
 scratch experiments were throwaway copies in the session scratchpad, so they
 are described here rather than committed.
+
+## 8. The recovery slices as they land
+
+### 8.1 R2 (D1286): paragraphs with painted inline boxes replay again
+
+The text cache's record gained a segment for the paragraph's `ir-build` rows
+(`tc-rects-at`/`-len`, and `tc-rects-on` so a record made without rectangles
+is never replayed into a pass that wants them). A row holds a box, the
+paragraph, a line and a place relative to the paragraph's own edges, so a
+replay copies it unchanged, in walk order. `keep` is no longer forced to -1.
+
+- **Bytes:** all 1090 inventory inputs, four hosts, equal D1284's hashes.
+- **Guard:** engine rows `R2: ...` pin a float document's text-cache counts
+  (`rounds 2 broken 7 replayed 5`), with and without an inline background or
+  border. At HEAD the decorated variants answered `broken 0 replayed 0`.
+- **CPU** (interleaved, three rounds, load 9-11; min / median CPU-s):
+
+| Workload | Engine | HEAD (D1285) | R2 | × |
+|---|---|---:|---:|---:|
+| book/12 | Go | 3.67 / 3.94 | 1.91 / 2.03 | 1.9 |
+| book/12 | Rust | 2.02 / 2.23 | 1.16 / 1.21 | 1.8 |
+| book/48 | Go | 16.42 / 16.46 | 7.75 / 8.06 | 2.0 |
+| book/48 | Rust | 8.69 / 8.92 | 4.68 / 4.74 | 1.9 |
+| 40 small documents, a process each | Go | 3.44 / 3.73 | 3.45 / 3.87 | ~1 |
+| 40 small documents, a process each | Rust | 2.42 / 2.76 | 2.57 / 2.70 | ~1 |
+
+The scratch estimate in §3.2 (~2.1×) holds with the rectangles kept.
+

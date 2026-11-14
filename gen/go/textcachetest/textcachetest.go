@@ -7,6 +7,7 @@ import (
 	"nome/adjoin"
 	"nome/blocklayout"
 	"nome/dlbuild"
+	"nome/inlinerect"
 	"nome/port"
 	"nome/textpass"
 	"testing"
@@ -120,7 +121,7 @@ func ctRecordOne(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, bands *po
 	port.CellsSet(intr, b*2, 11)
 	port.CellsSet(intr, (b*2)+1, 22)
 	port.CellsSet(lastBase, b, 33)
-	return textpass.TcRecord(tc, tdata, tstat, b, 1, bands, ix, rowlist, heights, 2, runs, 3, uni, 1, atomics, 0, links, 0, texts, wrote, lns, intr, lastBase)
+	return textpass.TcRecord(tc, tdata, tstat, b, 1, bands, ix, rowlist, heights, 2, runs, 3, uni, 1, atomics, 0, links, 0, texts, wrote, lns, intr, lastBase, port.NewCells(), 0)
 }
 
 func TestTheBandIndexGroupsEachBoxSRowsInRowOrder(t *testing.T) {
@@ -199,7 +200,7 @@ func TestAReplayMovesEveryOffsetToWhereItsSegmentStarts(t *testing.T) {
 	ctFill(lns, 8, 0)
 	ctFill(intr, 8, 0)
 	ctFill(lb, 4, -1)
-	port.AssertEq(t, textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb), 1, "the paragraph's own answer")
+	port.AssertEq(t, textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, port.NewCells()), 1, "the paragraph's own answer")
 	port.AssertEq(t, port.CellsAt(heights, 5), 100, "its heights, after the five there")
 	port.AssertEq(t, port.CellsAt(heights, 6), 200, "both")
 	port.AssertEq(t, port.CellsAt(lns, 2), 2, "two lines")
@@ -304,11 +305,11 @@ func TestCompactingKeepsWhatAReplayWrites(t *testing.T) {
 	ctFill(lns, 8, 0)
 	ctFill(intr, 8, 0)
 	ctFill(lb, 4, -1)
-	textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb)
+	textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb, port.NewCells())
 	port.AssertEq(t, port.CellsLen(runs), 5, "box 2's five run cells")
 	port.AssertEq(t, port.CellsAt(heights, 1), 200, "its heights")
 	port.AssertEq(t, port.CellsAt(lns, 5), 0, "from where they now start")
-	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb)
+	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, port.NewCells())
 	port.AssertEq(t, port.CellsLen(runs), 3010, "then box 1's, the last record of it")
 	port.AssertEq(t, port.CellsAt(runs, 9), 5, "in order")
 	port.AssertEq(t, port.CellsAt(texts, 3*dlbuild.TxStride()), 5, "its runs start after box 2's")
@@ -341,11 +342,11 @@ func TestAReplayRelocatesEncodedFeatureMetadataWithItsRunSegment(t *testing.T) {
 	ctFill(lns, 8, 0)
 	ctFill(intr, 8, 0)
 	ctFill(lb, 4, -1)
-	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb)
+	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, port.NewCells())
 	var pointer int32 = port.CellsAt(texts, (3*dlbuild.TxStride())+10)
 	port.AssertEq(t, pointer, 13, "encoded metadata moves by the same seven cells as its glyphs")
 	port.AssertEq(t, port.CellsAt(runs, pointer-1), 3, "decoding still selects the same source metadata cell")
-	textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb)
+	textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb, port.NewCells())
 	port.AssertEq(t, port.CellsAt(texts, (3*dlbuild.TxStride())+10), 0, "the absent pointer stays zero")
 }
 
@@ -373,9 +374,84 @@ func TestReplayRelocatesEllipsisRecordsAndPreservesHiddenAtomicTags(t *testing.T
 	ctFill(intr, 8, 0)
 	ctFill(lb, 4, -1)
 	ctFill(runs, 10, 0)
-	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb)
+	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, port.NewCells())
 	port.AssertEq(t, port.CellsAt(texts, (3*dlbuild.TxStride())+9), 12, "optional paint record moves by seven")
 	port.CellsSet(td, textpass.TcAt(tc, 1, textpass.TcTextsAt())+10, -1172003)
-	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb)
+	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, port.NewCells())
 	port.AssertEq(t, port.CellsAt(texts, (3*dlbuild.TxStride())+9), -1172003, "hidden atomic is a tag, never relocated")
+}
+
+func TestARecordKeepsItsInlineRectanglesAndAReplayWritesThem(t *testing.T) {
+	// R2: a paragraph's `ir-build` rows ride in its record, copied as
+	// they were (no offset in them), after whatever an earlier paragraph
+	// wrote this pass; a record without them says so.
+	var bands *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var rl *port.Cells = port.NewCells()
+	var tc *port.Cells = port.NewCells()
+	var td *port.Cells = port.NewCells()
+	var ts *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var atomics *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var lns *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var lb *port.Cells = port.NewCells()
+	var wrote *port.Cells = port.NewCells()
+	var rects *port.Cells = port.NewCells()
+	var again *port.Cells = port.NewCells()
+	var i int32 = 0
+	textpass.TcBandIndex(bands, 4, ix, rl)
+	ctFill(texts, 4*dlbuild.TxStride(), 0)
+	ctFill(lns, 8, 0)
+	ctFill(intr, 8, 0)
+	ctFill(lb, 4, -1)
+	port.CellsPush(rects, inlinerect.IrImageMarker())
+	// One row an earlier paragraph wrote, then box 1's two.
+	ctFill(rects, 7, 9)
+	port.CellsPush(rects, 2)
+	port.CellsPush(rects, 1)
+	port.CellsPush(rects, 0)
+	port.CellsPush(rects, 640)
+	port.CellsPush(rects, 1280)
+	port.CellsPush(rects, 3200)
+	port.CellsPush(rects, 900)
+	port.CellsPush(rects, 2)
+	port.CellsPush(rects, 1)
+	port.CellsPush(rects, 1)
+	port.CellsPush(rects, 0)
+	port.CellsPush(rects, 2180)
+	port.CellsPush(rects, 1500)
+	port.CellsPush(rects, 900)
+	textpass.TcRecord(tc, td, ts, 1, 1, bands, ix, rl, heights, 0, runs, 0, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, rects, 8)
+	port.AssertEq(t, textpass.TcAt(tc, 1, textpass.TcRectsLen()), 14, "its two rows, not the earlier one")
+	port.AssertEq(t, textpass.TcAt(tc, 1, textpass.TcRectsOn()), 1, "made with rectangles")
+	port.CellsPush(again, inlinerect.IrImageMarker())
+	ctFill(again, 7, 5)
+	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, again)
+	port.AssertEq(t, port.CellsLen(again), 22, "the marker, the row there, and its two")
+	for i < 14 {
+		port.AssertEq(t, port.CellsAt(again, 8+i), port.CellsAt(rects, 8+i), "each cell as it was made")
+		i += 1
+	}
+	textpass.TcRecord(tc, td, ts, 2, 1, bands, ix, rl, heights, 0, runs, 0, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, port.NewCells(), 0)
+	port.AssertEq(t, textpass.TcAt(tc, 2, textpass.TcRectsOn()), 0, "a pass with none made this one")
+	port.AssertEq(t, textpass.TcAt(tc, 2, textpass.TcRectsLen()), 0, "and it keeps none")
+	ctFill(runs, 3000, 0)
+	i = 0
+	for i < 4 {
+		textpass.TcRecord(tc, td, ts, 3, 1, bands, ix, rl, heights, 0, runs, 0, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, port.NewCells(), 0)
+		i += 1
+	}
+	// Box 1 broken again last, so its record moves when compacted.
+	textpass.TcRecord(tc, td, ts, 1, 1, bands, ix, rl, heights, 0, runs, 3000, uni, 0, atomics, 0, links, 0, texts, wrote, lns, intr, lb, rects, 8)
+	port.AssertEq(t, textpass.TcCompact(tc, td, ts, 4), 1, "box 3's dead runs are compacted away")
+	port.CellsDrop(again, 1)
+	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb, again)
+	port.AssertEq(t, port.CellsLen(again), 15, "box 1's rows survive compacting")
+	port.AssertEq(t, port.CellsAt(again, 14), 900, "to the last cell")
+	port.AssertEq(t, port.CellsAt(again, 12), 2180, "where they were")
 }

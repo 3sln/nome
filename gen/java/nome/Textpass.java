@@ -2013,7 +2013,7 @@ public final class Textpass {
         return 1;
     }
     public static int tcStride() {
-        return 22;
+        return 25;
     }
     public static int tcValid() {
         return 0;
@@ -2080,6 +2080,15 @@ public final class Textpass {
     }
     public static int tcRunsBase() {
         return 21;
+    }
+    public static int tcRectsAt() {
+        return 22;
+    }
+    public static int tcRectsLen() {
+        return 23;
+    }
+    public static int tcRectsOn() {
+        return 24;
     }
     public static int tcStatLive() {
         return 0;
@@ -2213,9 +2222,10 @@ public final class Textpass {
         }
         return end - at;
     }
-    public static int tcRecord(nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tstat, int b, int got, nome.Port.Cells bands, nome.Port.Cells ix, nome.Port.Cells rowlist, nome.Port.Cells heights, int h0, nome.Port.Cells runs, int r0, nome.Port.Cells uni, int u0, nome.Port.Cells atomics, int a0, nome.Port.Cells links, int l0, nome.Port.Cells texts, nome.Port.Cells wrote, nome.Port.Cells lns, nome.Port.Cells intr, nome.Port.Cells lastBase) {
-        // Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0` and
-        // `l0`: its record appended to `tdata` and its row of `tc` set.
+    public static int tcRecord(nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tstat, int b, int got, nome.Port.Cells bands, nome.Port.Cells ix, nome.Port.Cells rowlist, nome.Port.Cells heights, int h0, nome.Port.Cells runs, int r0, nome.Port.Cells uni, int u0, nome.Port.Cells atomics, int a0, nome.Port.Cells links, int l0, nome.Port.Cells texts, nome.Port.Cells wrote, nome.Port.Cells lns, nome.Port.Cells intr, nome.Port.Cells lastBase, nome.Port.Cells rects, int x0) {
+        // Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0`,
+        // `l0` and `x0`: its record appended to `tdata` and its row of `tc`
+        // set. `rects` keeps rows only when it opens with the marker.
         // Answers the record's size in cells.
         int stride = tcStride();
         int w = Round.rdBandsStride();
@@ -2231,7 +2241,7 @@ public final class Textpass {
         }
         // THE OLD RECORD'S CELLS ARE GARBAGE NOW: `live` loses them.
         if (tcAt(tc, b, tcValid()) == 1) {
-            int osize = ((tcAt(tc, b, tcBandsLen()) + tcAt(tc, b, tcHeightsLen())) + (tcAt(tc, b, tcRunsLen()) + tcAt(tc, b, tcUniLen()))) + ((tcAt(tc, b, tcAtomicsLen()) + tcAt(tc, b, tcLinksLen())) + (tcAt(tc, b, tcTextsCount()) * (Dlbuild.txStride() + 1)));
+            int osize = ((tcAt(tc, b, tcBandsLen()) + tcAt(tc, b, tcHeightsLen())) + (tcAt(tc, b, tcRunsLen()) + tcAt(tc, b, tcUniLen()))) + (((tcAt(tc, b, tcAtomicsLen()) + tcAt(tc, b, tcLinksLen())) + tcAt(tc, b, tcRectsLen())) + (tcAt(tc, b, tcTextsCount()) * (Dlbuild.txStride() + 1)));
             tcBump(tstat, tcStatLive(), 0 - osize);
         }
         nome.Port.cellsSet(tc, (b * stride) + tcBandsAt(), nome.Port.cellsLen(tdata));
@@ -2261,6 +2271,13 @@ public final class Textpass {
             tcCopy(texts, trow, trow + Dlbuild.txStride(), tdata);
             q += 1;
         }
+        nome.Port.cellsSet(tc, (b * stride) + tcRectsAt(), nome.Port.cellsLen(tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcRectsLen(), tcCopy(rects, x0, nome.Port.cellsLen(rects), tdata));
+        if ((nome.Port.cellsLen(rects) > 0) && (nome.Port.cellsAt(rects, 0) == Inlinerect.irImageMarker())) {
+            nome.Port.cellsSet(tc, (b * stride) + tcRectsOn(), 1);
+        } else {
+            nome.Port.cellsSet(tc, (b * stride) + tcRectsOn(), 0);
+        }
         nome.Port.cellsSet(tc, (b * stride) + tcLinesCount(), lcount);
         if (lcount > 0) {
             nome.Port.cellsSet(tc, (b * stride) + tcLinesRel(), nome.Port.cellsAt(lns, lrow + 1) - h0);
@@ -2278,7 +2295,7 @@ public final class Textpass {
         tcBump(tstat, tcStatBroken(), 1);
         return size;
     }
-    public static int tcReplay(nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tstat, int b, nome.Port.Cells heights, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells links, nome.Port.Cells texts, nome.Port.Cells lns, nome.Port.Cells intr, nome.Port.Cells lastBase) {
+    public static int tcReplay(nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tstat, int b, nome.Port.Cells heights, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells links, nome.Port.Cells texts, nome.Port.Cells lns, nome.Port.Cells intr, nome.Port.Cells lastBase, nome.Port.Cells rects) {
         // Box `b`'s cached rows written where a pass would write them, every
         // offset moved to where its segment now starts. Answers what the
         // paragraph answered when it was broken.
@@ -2301,6 +2318,8 @@ public final class Textpass {
         tcCopy(tdata, uat, uat + tcAt(tc, b, tcUniLen()), uni);
         tcCopy(tdata, aat, aat + tcAt(tc, b, tcAtomicsLen()), atomics);
         tcCopy(tdata, kat, kat + tcAt(tc, b, tcLinksLen()), links);
+        int xat = tcAt(tc, b, tcRectsAt());
+        tcCopy(tdata, xat, xat + tcAt(tc, b, tcRectsLen()), rects);
         while (q < tcount) {
             int rec = tat + (q * (Dlbuild.txStride() + 1));
             int tb = nome.Port.cellsAt(tdata, rec);
@@ -2382,6 +2401,11 @@ public final class Textpass {
                     tcCopy(tdata, from, from + slen, fresh);
                     f += 1;
                 }
+                // AND THE INLINE RECTANGLES, kept after the seven.
+                int xfrom = nome.Port.cellsAt(tc, row + tcRectsAt());
+                int xlen = nome.Port.cellsAt(tc, row + tcRectsLen());
+                nome.Port.cellsSet(tc, row + tcRectsAt(), nome.Port.cellsLen(fresh));
+                tcCopy(tdata, xfrom, xfrom + xlen, fresh);
             }
             b += 1;
         }
@@ -2510,9 +2534,10 @@ public final class Textpass {
         int u0 = nome.Port.cellsLen(uni);
         int a0 = nome.Port.cellsLen(atomics);
         int l0 = nome.Port.cellsLen(links);
+        int x0 = nome.Port.cellsLen(rects);
         nome.Port.cellsDrop(wrote, 0);
         int got = tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1);
-        tcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase);
+        tcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase, rects, x0);
         nome.Port.cellsSet(tdirty, b, 0);
         tcTaint(up, tdirty, b);
         return got;
@@ -2647,12 +2672,16 @@ public final class Textpass {
         int imageInline = Inlinerect.irImageNeeded(boxes, nodes, t, rows, lens, model);
         int nnodes = Dom.nodeCount(nodes);
         int keep = reuse;
+        int rmode = 0;
         int measured = 0;
         int hasMath = 0;
         int b = 0;
+        // AN INLINE BOX THAT PAINTS keeps its paragraphs' rectangles in
+        // the cache with their other rows (R2): D1169 broke every paragraph
+        // every pass instead.
         if ((imageInline == 1) && (cursorActive == 0)) {
-            keep = -1;
             nome.Port.cellsPush(rects, Inlinerect.irImageMarker());
+            rmode = 1;
         }
         nome.Port.cellsDrop(links, 0);
         nome.Port.cellsDrop(intr, 0);
@@ -2782,8 +2811,8 @@ public final class Textpass {
                 } else if (Para.paContext(boxes, kids, facts, b) == 1) {
                     if (tcAt(tc, b, tcValid()) == 1) {
                         if (nome.Port.cellsAt(tdirty, b) == 0) {
-                            if (tcBandsSame(tc, tdata, b, bands, bix, blist) == 1) {
-                                measured += tcReplay(tc, tdata, tstat, b, heights, runs, uni, atomics, links, texts, lns, intr, lastBase);
+                            if ((tcBandsSame(tc, tdata, b, bands, bix, blist) == 1) && (tcAt(tc, b, tcRectsOn()) == rmode)) {
+                                measured += tcReplay(tc, tdata, tstat, b, heights, runs, uni, atomics, links, texts, lns, intr, lastBase, rects);
                             } else {
                                 measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd, wc, consumed, trace, rects);
                             }
