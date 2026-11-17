@@ -44,7 +44,10 @@ tasks = re.findall(r"\n  ([a-z][a-z0-9-]*) +\{:doc", open("bb.edn").read())
 skip = {"gates", "bench", "throwcost", "bench-tasks", "bench-doc", "fuzz-native", "emit", "acceptance", "version", "package", "publish", "release-notes", "release-ops", "release-verify", "release-policy", "ci",
         # Research recorders/proofs require explicit frozen drivers or outputs.
         "fontfeatures-proof", "cssbreak-proof", "overflow-proof", "transforms-proof",
-        "formprint-baseline", "formprint-chrome", "formprint-proof", "imagerender-proof"}
+        "formprint-baseline", "formprint-chrome", "formprint-proof", "imagerender-proof",
+        # D1229's Chrome differential is a REPORT: it drives live Chrome over
+        # the whole realistic corpus and exits 0 whatever it finds (D1291).
+        "chromediff"}
 
 # AND A FEW GATES CANNOT BE RUN WITHOUT AN ARGUMENT, which a sweep has to know
 # because the failure looks exactly like a broken gate: `bb driverdocs` with no
@@ -52,7 +55,15 @@ skip = {"gates", "bench", "throwcost", "bench-tasks", "bench-doc", "fuzz-native"
 # is named here with the arguments to run it under, and `driverdocs` gets BOTH
 # kinds rather than a representative one -- a table that ran half of a gate would
 # be the same fault as a pattern that saw half of `bb.edn`.
-args = {"driverdocs": [["cascade"], ["computed"]], "docs": [["--check"]]}
+#
+# `gen` PRINTS WHAT ONE SOURCE GENERATES and wants that source. It entered the
+# sweep by accident in D1080, when `bb.edn` grew an `:init` block and the task
+# that had opened the map (` {gen`, which the pattern skips) became an indented
+# entry like any other; it then failed every sweep on `(slurp nil)` (D1291).
+# Given `kin/hello.kin` it asks something real: the generator still loads and
+# prints all four targets.
+args = {"driverdocs": [["cascade"], ["computed"]], "docs": [["--check"]],
+        "gen": [["kin/hello.kin"]]}
 
 run = [(t, a) for t in tasks if t not in skip
        for a in args.get(t, [[]])]

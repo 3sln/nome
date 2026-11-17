@@ -36,12 +36,56 @@ HOSTS = "host/go/**/*.go"
 
 DEFN = re.compile(
     r"\(defn\s+\^:pub\s+\^I32\s+([a-z0-9\-?*/+]+)\s*\[(.*?)\]", re.S)
+# EVERY TYPE COUNTS, not only the arena ones: a parameter's index is its place
+# in the whole list, so a `^Bytes` or `^Blobs` the pattern skipped shifted every
+# later parameter one left, and `bb seams` blamed the wrong argument (six false
+# seams, D1291). Only `^Cells` arguments can be fresh arenas, so the others never
+# match a suspect name anyway; they are here to keep the count right.
 PARAM = re.compile(
-    r"(\^:mut\s+)?\^(?:I32|I64|Blob|Cells|Sink)\s+([a-z0-9\-?*]+)")
+    r"(\^:mut\s+)?\^(?:I32|I64|Blobs|Blob|Bytes|Cells|Sink)\s+([a-z0-9\-?*]+)")
 CALL = re.compile(r"\b(\w+)\.([A-Z]\w+)\(")
 FUNC = re.compile(r"^func\s", re.M)
-FRESH = re.compile(r"\b(\w+)\s*:?=\s*port\.NewCells\(\)")
+ASSIGN = re.compile(r"^\s*((?:\w+\s*,\s*)*\w+)\s*:?=\s*(.+)$", re.M)
 WROTE = re.compile(r"port\.Cells(?:Push|Set|Drop)\((\w+)")
+
+
+def split_top(s):
+    """`s` split at its top-level commas."""
+    parts, d, cur = [], 0, ""
+    for ch in s:
+        if ch in "([{":
+            d += 1
+        if ch in ")]}":
+            d -= 1
+        if ch == "," and d == 0:
+            parts.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        parts.append(cur.strip())
+    return parts
+
+
+def fresh_names(body):
+    """Each name assigned `port.NewCells()`, pairing a tuple assignment's
+    names with its values by position: `info, kind := port.NewCells(), x`
+    makes `info` fresh and not `kind` (D1291). A name that is also assigned
+    anything else is not fresh."""
+    out, other = set(), set()
+    for m in ASSIGN.finditer(body):
+        names = [n.strip() for n in m.group(1).split(",")]
+        values = split_top(m.group(2))
+        if len(values) != len(names):
+            other.update(names)
+            continue
+        for n, v in zip(names, values):
+            (out if v == "port.NewCells()" else other).add(n)
+    # A NAME ALSO ASSIGNED SOMETHING ELSE IS A FALLBACK, not an empty arena:
+    # `cpg := d.cw[8]; if cpg == nil { cpg = port.NewCells() }` hands kin the
+    # cascade's page rows whenever there are any. Which branch ran is a
+    # question about data, and this checker reads source.
+    return out - other
 
 
 def kin_params():
@@ -106,9 +150,15 @@ def bodies(src):
 # LAPSES and the seam is reported again. That is the difference between an
 # exemption and a silencing: a list of names would be a second place holding a
 # fact that kin already states, and it would outlive the reason.
+#
+# `textpass/tp-text-pass`'s `bands` is the float bands the last projection round
+# derived; the standalone text pass has had no round, and kin's header says an
+# empty arena is "none" (D1291, found once the parameter count was right).
 EXCUSED = {
     ("computed.kin", "cv-specified", "index"):
         'An empty index arena\n;; means "scan"',
+    ("textpass.kin", "tp-text-pass", "bands"):
+        "`bands` (the float bands the\n;; last round derived, empty for none)",
 }
 
 
@@ -136,7 +186,7 @@ def main():
     for path in files:
         src = open(path).read()
         for base, body in bodies(src):
-            fresh = set(FRESH.findall(body))
+            fresh = fresh_names(body)
             if not fresh:
                 continue
             filled = set(WROTE.findall(body))

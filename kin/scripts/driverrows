@@ -1780,7 +1780,13 @@
                              "-- have" (str/join " " (sort (keys kinds))))
                     (System/exit 2)))))
 
-(when-not (every? true? (mapv run-kind chosen))
+;; A LABELLED TOTAL, so `bb scores` can read the gate: the roadmap's
+;; "`bb driverrows` 26 of 26 identical" (D955) was prose no line of this output
+;; matched, and the score check reported it as no score at all (D1291).
+(let [ok (mapv run-kind chosen)]
   (println)
-  (println "  FAIL a row corpus did not answer as it should")
-  (System/exit 1))
+  (println (format "  driverrows: %d of %d kinds answer as they should, every arm byte-identical"
+                   (count (filter true? ok)) (count ok)))
+  (when-not (every? true? ok)
+    (println "  FAIL a row corpus did not answer as it should")
+    (System/exit 1)))

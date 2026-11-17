@@ -2190,6 +2190,10 @@ print('%d names shared by Go and Rust, %d differences, every one listed;'
 PY
 ); then
   echo "  ok   the embedder APIs agree -- $out"
+  # A LABELLED TOTAL for `bb scores` (D1291): the roadmap's "`bb embedders` 68
+  # of 68" (D1106) is Java's share of Go's names, which the sentence above
+  # says as "Java has N of the N" and no score pattern reads.
+  printf '%s\n' "$out" | sed -n 's/.* Java has \([0-9]*\) of the \([0-9]*\) in Go.*/  embedders: \1 of \2 Go names in Java/p'
 else
   echo "  FAIL the embedder APIs have drifted:"
   printf '%s\n' "$out" | sed 's/^/  /'

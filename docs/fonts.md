@@ -41,9 +41,9 @@ resources. These resources consume byte grants, but no external-fetch grant.
 Length and CRC32 are checked before font admission; corruption refuses with
 `bundled-font-integrity`. The pins gate additionally checks SHA-256. Native
 hosts check each embedded face once per process and share its bytes between
-documents; the bytes are linked into the binary and cannot change (D1286).
+documents; the bytes are linked into the binary and cannot change (D1287).
 
-**Faces on demand (D1286).** The UA sheet declares all fourteen faces, but the
+**Faces on demand (D1287).** The UA sheet declares all fourteen faces, but the
 resolve stage fetches a bundled face only when a used `font-family` list
 reaches its family (a generic, an alias, its own name), plus face nought, which
 is every element's face when nothing it names matches. Every other face keeps
@@ -55,6 +55,14 @@ a document that fetched everything. A document in one family fetches five of
 the fourteen faces; `bb fonts` asserts these counts. Byte grants are charged
 for the faces actually fetched. Inspecting faces (`FaceAt`, `FaceBytes`) and
 writing a bundle fill them first.
+
+Embedder API (D1287, recorded in `api/surface.json` by D1291): every host's
+`Document` gains `PendingFaces()` (Rust `pending_faces()`, Java/C#
+`pendingFaces()`/`PendingFaces()`), the number of faces still declared without
+bytes, for diagnostics and gates. In Rust, `Face.sfnt` is now
+`std::borrow::Cow<'static, [u8]>` rather than `Vec<u8>`, so a bundled face
+borrows the linked-in bytes; read it as a slice (`&face.sfnt[..]`) or call
+`.into_owned()` for a `Vec<u8>`.
 
 `Config.setting("font-sources", "bundled")` explicitly selects the default.
 `bundled+system` tries bundled families before system families;

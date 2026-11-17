@@ -648,3 +648,4 @@ The property table and curated status above govern the rendering claim.
 | `font-controls` | `normal`, `on`, `off`, `auto`, `none`, `common-ligatures`, `no-common-ligatures`, `discretionary-ligatures`, `no-discretionary-ligatures`, `historical-ligatures`, `no-historical-ligatures`, `contextual`, `no-contextual`, `lining-nums`, `oldstyle-nums`, `proportional-nums`, `tabular-nums`, `diagonal-fractions`, `stacked-fractions`, `ordinal`, `slashed-zero`, `small-caps`, `all-small-caps`, `petite-caps`, `all-petite-caps`, `unicase`, `titling-caps`, `sub`, `super`, `jis78`, `jis83`, `jis90`, `jis04`, `simplified`, `traditional`, `full-width`, `proportional-width`, `ruby`, `historical-forms` |
 | `text-overflow` | `clip`, `ellipsis` |
 | `text-justify` | `auto`, `none`, `inter-word`, `inter-character`, `distribute` |
+| `column-span` | `none`, `all` |
