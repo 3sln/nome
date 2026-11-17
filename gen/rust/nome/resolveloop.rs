@@ -4,8 +4,10 @@
 use crate::nome::cascade::*;
 use crate::nome::cascadeloop::*;
 use crate::nome::computed::*;
+use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
+use crate::nome::fontpick::*;
 use crate::nome::gradientcontext::*;
 use crate::nome::imagebudget::*;
 use crate::nome::media::*;
@@ -113,6 +115,9 @@ pub fn rs_link_images() -> i32 {
 pub fn rs_lookup_css() -> i32 {
     return 29;
 }
+pub fn rs_pending_face() -> i32 {
+    return 30;
+}
 pub fn rs_static_mode() -> i32 {
     return 0;
 }
@@ -156,14 +161,77 @@ pub fn rs_face_stride() -> i32 {
 pub fn rs_task_stride() -> i32 {
     return 3;
 }
+pub fn rs_requests() -> i32 {
+    return 13;
+}
 pub fn rs_begin(mut st: &mut crate::port::Cells) -> i32 {
     sk_of(sk_font_sources());
     let mut i: i32 = 0;
-    while i < 11 {
+    while i < rs_requests() {
         crate::port::cells_push(st, 0);
         i += 1;
     }
     return 0;
+}
+pub fn rs_want_all(mut st: &mut crate::port::Cells) -> i32 {
+    // Every bundled face, as D1195 did: a host that cannot fill a face
+    // during layout (wasm's deferred package) asks for all of them.
+    crate::port::cells_set(st, 12, 1);
+    return 0;
+}
+pub fn rs_span(text: &mut Vec<u8>, at: i32, n: i32, mut out: &mut Vec<u8>) -> i32 {
+    crate::port::bytes_drop(out, 0);
+    rp_copy(out, &(text)[..], at, n);
+    return 0;
+}
+pub(crate) fn rs_url_of(rows: &mut crate::port::Cells, text: &mut Vec<u8>, i: i32, stride: i32, mut url: &mut Vec<u8>) -> i32 {
+    let b: i32 = i * stride;
+    rs_span(text, crate::port::cells_at(rows, b + 5), crate::port::cells_at(rows, b + 6), url);
+    return 0;
+}
+pub(crate) fn rs_same(a: &mut Vec<u8>, at: i32, n: i32, b: &[u8]) -> i32 {
+    if n != crate::port::blob_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < n {
+        if ((a)[(at + i) as usize] as i32) != crate::port::blob_u8(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn rs_face_wanted(st: &mut crate::port::Cells, rows: &mut crate::port::Cells, names: &mut Vec<u8>, i: i32) -> i32 {
+    // R1. Whether face row `i` is fetched now: every authored and system
+    // row; and a bundled one when a used family list reaches its family
+    // (`sf-request`'s rows, matched as `fp-pick` matches: the exact name,
+    // the generic, the alias), when it would be face nought (the face
+    // nothing-matched falls back to), or when every face was asked for.
+    if crate::port::cells_at(rows, (i * 9) + 7) < 1 {
+        return 1;
+    }
+    if sk_of(sk_font_sources()) > 0 {
+        return 1;
+    }
+    if crate::port::cells_at(st, 12) == 1 {
+        return 1;
+    }
+    // Face nought is known only once no sheet is still to come: a round
+    // that deferred something (wasm's) decides it in the round after.
+    if (crate::port::cells_at(st, 11) == 0) && (crate::port::cells_at(st, 4) == 0) {
+        return 1;
+    }
+    let family: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let canonical: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rs_span(names, crate::port::cells_at(rows, (i * 9) + 1), crate::port::cells_at(rows, (i * 9) + 2), family);
+    css_tokenize(toks, &(family)[..]);
+    let n: i32 = fp_canon(canonical, &(family)[..], toks, 0, crate::port::cells_len(toks));
+    if n <= 0 {
+        return 1;
+    }
+    return sf_requested_cps(st, rs_requests(), canonical, n);
 }
 pub fn rs_at(st: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_at(st, 1);
@@ -213,29 +281,6 @@ pub(crate) fn rs_defer(mut st: &mut crate::port::Cells, outcome: i32) -> i32 {
         crate::port::cells_set(st, 4, crate::port::cells_at(st, 4) + 1);
     }
     return 0;
-}
-pub fn rs_span(text: &mut Vec<u8>, at: i32, n: i32, mut out: &mut Vec<u8>) -> i32 {
-    crate::port::bytes_drop(out, 0);
-    rp_copy(out, &(text)[..], at, n);
-    return 0;
-}
-pub(crate) fn rs_url_of(rows: &mut crate::port::Cells, text: &mut Vec<u8>, i: i32, stride: i32, mut url: &mut Vec<u8>) -> i32 {
-    let b: i32 = i * stride;
-    rs_span(text, crate::port::cells_at(rows, b + 5), crate::port::cells_at(rows, b + 6), url);
-    return 0;
-}
-pub(crate) fn rs_same(a: &mut Vec<u8>, at: i32, n: i32, b: &[u8]) -> i32 {
-    if n != crate::port::blob_len(b) {
-        return 0;
-    }
-    let mut i: i32 = 0;
-    while i < n {
-        if ((a)[(at + i) as usize] as i32) != crate::port::blob_u8(b, i) {
-            return 0;
-        }
-        i += 1;
-    }
-    return 1;
 }
 pub fn rs_pseudos(mut st: &mut crate::port::Cells, rules: &mut crate::port::Cells, sels: &mut crate::port::Cells) -> i32 {
     let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -439,8 +484,11 @@ pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cel
     let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let code: i32 = rs_code(st);
     let mut p: i32 = 0;
-    if sk_of(sk_font_sources()) > 0 {
+    // R1: the families used, for system faces and for bundled ones.
+    if (sk_of(sk_font_sources()) > 0) || (crate::port::cells_at(st, 12) == 0) {
         let mut font_el: i32 = 0;
+        let last: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let mut seen: i32 = 0;
         while font_el < crate::port::cells_len(els) {
             let element: i32 = crate::port::cells_at(els, font_el);
             let family: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -452,7 +500,13 @@ pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cel
                     su_pseudo_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, element, font_row, 0, family);
                 }
             }
-            sf_request(&(family)[..], 11, st);
+            // An inherited list repeats element after element; ask once.
+            if (seen == 0) || (rs_same(last, 0, (last).len() as i32, &(family)[..]) == 0) {
+                sf_request(&(family)[..], rs_requests(), st);
+                crate::port::bytes_drop(last, 0);
+                rp_copy(last, &(family)[..], 0, (family).len() as i32);
+                seen = 1;
+            }
             font_el += 1;
         }
     }
@@ -624,7 +678,7 @@ pub fn rs_next(mut st: &mut crate::port::Cells, sheets: i32, mut rows: &mut crat
             if i < sheets {
                 return rs_command(st, rs_plan_fonts());
             }
-            sf_plan(st, 11, rows, names);
+            sf_plan(st, rs_requests(), rows, names);
             rs_phase(st, 10);
         }
     }
@@ -632,8 +686,27 @@ pub fn rs_next(mut st: &mut crate::port::Cells, sheets: i32, mut rows: &mut crat
         return rs_command(st, rs_link_images());
     }
     if crate::port::cells_at(st, 0) == 10 {
+        // A round that deferred something (wasm's) runs again and appends
+        // its faces then; a pending one appended now would be appended twice.
+        let mut skipping: i32 = 1;
+        while skipping == 1 {
+            let skip_row: i32 = rs_at(st);
+            if (skip_row < (crate::port::cells_len(rows) / 9)) && (crate::port::cells_at(st, 4) > 0) {
+                if rs_face_wanted(st, rows, names, skip_row) == 0 {
+                    rs_advance(st);
+                } else {
+                    skipping = 0;
+                }
+            } else {
+                skipping = 0;
+            }
+        }
         if rs_at(st) < (crate::port::cells_len(rows) / 9) {
-            rs_url_of(rows, names, rs_at(st), 9, url);
+            let face_row: i32 = rs_at(st);
+            rs_url_of(rows, names, face_row, 9, url);
+            if rs_face_wanted(st, rows, names, face_row) == 0 {
+                return rs_command(st, rs_pending_face());
+            }
             return rs_command(st, rs_lookup_face());
         }
     }
@@ -816,6 +889,10 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
     }
     if cmd == rs_fetch_face() {
         rs_defer(st, result);
+        // R1: a face a later round will append still precedes face nought.
+        if result == 6 {
+            crate::port::cells_set(st, 11, crate::port::cells_at(st, 11) + 1);
+        }
         if result == 0 {
             rs_command(st, rs_decode_face());
         } else {
@@ -829,9 +906,11 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
             rs_advance(st);
         }
     }
-    if cmd == rs_append_face() {
+    if (cmd == rs_append_face()) || (cmd == rs_pending_face()) {
         let group: i32 = crate::port::cells_at(rows, i * 9);
-        if crate::port::cells_at(rows, (i * 9) + 7) <= 0 {
+        // A pending face stands for its rule as a fetched one does.
+        crate::port::cells_set(st, 11, crate::port::cells_at(st, 11) + 1);
+        if (cmd == rs_append_face()) && (crate::port::cells_at(rows, (i * 9) + 7) <= 0) {
             rs_count(st);
         }
         while (rs_at(st) < (crate::port::cells_len(rows) / 9)) && (crate::port::cells_at(rows, rs_at(st) * 9) == group) {

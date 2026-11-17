@@ -437,7 +437,14 @@ public final class Engine {
      * builds its inputs -- the page geometry, the layout facts, the break values,
      * the floats' shapes -- and reads the arenas a `Projection` keeps.
      */
-    public nome.Projection project(nome.Document d, nome.Medium given) { long started=System.nanoTime(); nome.Projection result=projectStage(d,given);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    public nome.Projection project(nome.Document d, nome.Medium given) { long started=System.nanoTime(); nome.Projection result=projectFaces(d,given);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    // R1: a stage that asked for a pending face runs again once filled.
+    private nome.Projection projectFaces(nome.Document d, nome.Medium given) {
+        if (d.pendingFaces()==0) return projectStage(d,given);
+        long before=nome.Port.faceWants(); nome.Projection p=projectStage(d,given);
+        if (nome.Port.faceWants()==before) return p;
+        d.fillFaces(); return projectStage(d,given);
+    }
     private nome.Projection projectStage(nome.Document d, nome.Medium given) {
         nome.Medium m = given;
         d.media(this, m);
@@ -480,7 +487,13 @@ public final class Engine {
      *
      * Kin owns emission (HK.4); this binds pictures and the existing tables.
      */
-    public byte[] emit(nome.Projection p, nome.Document d) { long started=System.nanoTime(); byte[] result=emitStage(p,d);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    public byte[] emit(nome.Projection p, nome.Document d) { long started=System.nanoTime(); byte[] result=emitFaces(p,d);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    private byte[] emitFaces(nome.Projection p, nome.Document d) {
+        if (d.pendingFaces()==0) return emitStage(p,d);
+        long before=nome.Port.faceWants(); byte[] out=emitStage(p,d);
+        if (nome.Port.faceWants()==before) return out;
+        d.fillFaces(); return emitStage(p,d);
+    }
     private byte[] emitStage(nome.Projection p, nome.Document d) {
         nome.Projection.PaintInputs paint = p.paintInputs(this, d);
         nome.Port.Cells keys = nome.Port.newCells(), out = nome.Port.newCells();

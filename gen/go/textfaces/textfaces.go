@@ -190,7 +190,12 @@ func TfFaceSet(faces [][]byte, fdesc []byte, fspan *port.Cells, nodes int32, ff 
 	var f int32 = 0
 	for f < nf {
 		var at int32 = tfMemoUpem(memo) + f
-		port.CellsSet(memo, at, metrics.UnitsPerEm((faces)[f]))
+		// R1: -1 marks a face resolve left pending (no bytes).
+		if port.BlobLen((faces)[f]) == 0 {
+			port.CellsSet(memo, at, -1)
+		} else {
+			port.CellsSet(memo, at, metrics.UnitsPerEm((faces)[f]))
+		}
 		f += 1
 	}
 	fontfeatures.FfFaceFinish(memo, featureRows, featureCount)
@@ -291,6 +296,14 @@ func TfFaceOf(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, fnm
 	if f < 0 {
 		f = 0
 	}
+	// R1: A FACE THE RESOLVE STAGE LEFT PENDING has no bytes, which
+	// `tf-face-set` marks with an em square of -1. The host is told,
+	// fills every pending face and runs the stage again; until then
+	// face nought, which resolve always fetches, keeps the pass sound.
+	if (f < port.CellsAt(memo, 1)) && (TfUpem(memo, f) == -1) {
+		port.FacePending(f)
+		f = 0
+	}
 	if el >= 0 {
 		if el < n {
 			port.CellsSet(memo, slot, f)
@@ -307,6 +320,10 @@ func TfCovers(faces [][]byte, cover *port.Cells, ranges *port.Cells, j int32, cp
 		return 0
 	}
 	if j >= int32(len(faces)) {
+		return 0
+	}
+	if port.BlobLen((faces)[j]) == 0 {
+		port.FacePending(j)
 		return 0
 	}
 	if cmap.GlyphFor((faces)[j], cp) <= 0 {
@@ -375,8 +392,16 @@ func TfFaceDrawing(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte
 	var has *port.Cells = port.NewCells()
 	var nf int32 = int32(len(faces))
 	var j int32 = 0
+	// R1: a pending face is taken to cover what its `unicode-range`
+	// admits. Only a pending ANSWER needs its bytes: every face before
+	// a loaded answer was passed over even so, and passing over fewer
+	// candidates cannot change which one `fm-sift` keeps.
 	for j < nf {
-		port.CellsPush(has, TfCovers(faces, cover, ranges, j, cp))
+		if port.BlobLen((faces)[j]) == 0 {
+			port.CellsPush(has, fontmatch.FmCovers(cover, ranges, j, cp))
+		} else {
+			port.CellsPush(has, TfCovers(faces, cover, ranges, j, cp))
+		}
 		j += 1
 	}
 	var toks *port.Cells = port.NewCells()
@@ -386,6 +411,14 @@ func TfFaceDrawing(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte
 	var held int32 = tfMemoHeld(memo)
 	TfFontTokens(t, rows, el, toks)
 	f = fontpick.FpChooseDrawing(t, toks, ff, fnm, ftx, has, cp, inherited, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	if f >= 0 {
+		if f < nf {
+			if port.BlobLen((faces)[f]) == 0 {
+				port.FacePending(f)
+				f = -1
+			}
+		}
+	}
 	// THREE QUARTERS FULL EMPTIES IT, so a probe always ends.
 	if port.CellsAt(memo, held) >= ((TfHashRows() * 3) / 4) {
 		var c int32 = 0

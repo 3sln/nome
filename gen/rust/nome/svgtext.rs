@@ -381,7 +381,10 @@ pub(crate) fn st_face(faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut cr
     }
     while f < ((faces).len() as i32) {
         let declared: i32 = fm_covers(declarations, ranges, f, cp);
-        if (declared == 1) && (glyph_for((faces)[(f) as usize], cp) != 0) {
+        // R1: a pending face covers what it declares, as `tf-face-drawing` takes it.
+        if crate::port::blob_len((faces)[(f) as usize]) == 0 {
+            crate::port::cells_push(has, declared);
+        } else if (declared == 1) && (glyph_for((faces)[(f) as usize], cp) != 0) {
             crate::port::cells_push(has, 1);
         } else {
             crate::port::cells_push(has, 0);
@@ -389,7 +392,14 @@ pub(crate) fn st_face(faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut cr
         f += 1;
     }
     css_tokenize(toks, &(bytes)[..]);
-    return fp_choose_drawing(&(bytes)[..], toks, ff, fnm, ftx, has, cp, 400000000, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    let got: i32 = fp_choose_drawing(&(bytes)[..], toks, ff, fnm, ftx, has, cp, 400000000, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    if (got >= 0) && (got < ((faces).len() as i32)) {
+        if crate::port::blob_len((faces)[(got) as usize]) == 0 {
+            crate::port::face_pending(got);
+            return -1;
+        }
+    }
+    return got;
 }
 pub fn st_baseline(kind: i32, size: i32, ascent: i32, descent: i32, xheight: i32) -> i32 {
     if kind == 1 {

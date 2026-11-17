@@ -373,7 +373,7 @@ regression: a law that a document needing no bundled face fetches none, and
 a law that a document with an inline background replays its unchanged
 paragraphs.
 
-### R1. Bundled faces on demand, checked once (kin first; thin host)
+### R1. Bundled faces on demand, checked once (kin first; thin host) -- landed, D1287 (§8.2)
 
 - **What.** kin resolve (`resolveloop` / `resolvefont` / `fontpick`) asks for a
   bundled face only when a used `font-family` list reaches it. A fallback
@@ -547,4 +547,51 @@ replay copies it unchanged, in walk order. `keep` is no longer forced to -1.
 | 40 small documents, a process each | Rust | 2.42 / 2.76 | 2.57 / 2.70 | ~1 |
 
 The scratch estimate in §3.2 (~2.1×) holds with the rectangles kept.
+
+### 8.2 R1 (D1287): bundled faces on demand, checked once a process
+
+- **Kin.** The resolve plan records the families every used `font-family` list
+  names (`sf-request`, which system fonts already used, now also in the default
+  `bundled` mode, asked once per distinct list). In the face phase a bundled
+  row is fetched only when `rs-face-wanted` matches it as `fp-pick` would (its
+  exact name, a bare generic, an alias), or when it would be face nought.
+  Every other row becomes `rs-pending-face`: the host appends a face with no
+  bytes, so indices, `/F<n>` names and the fallback order do not move.
+- **Fallback.** `tf-face-of`, `tf-face-drawing`, `st-face` (SVG text) and
+  `ml-font` call a new port, `face-pending`, where their answer would be a
+  pending face. A pending face is taken to cover what its `unicode-range`
+  admits, so a loaded answer is exact (passing over fewer candidates cannot
+  change what `fm-sift` keeps); only a pending answer needs the bytes. The host
+  sees the counter move, fetches every pending face through the same registry
+  and charge, and runs the stage again (project, emit, text pass, unit
+  lengths). Wasm does the same through the SDK: the projection wants the face,
+  the SDK supplies it and projects again.
+- **Host.** Each embedded face is CRC-checked once a process and shared (Go a
+  verified map, Rust a bit per face and borrowed `&'static` bytes through a
+  `Cow` face, Java/C# a verified array); D1195 copied and checked all fourteen
+  for every document (Rust copied each ~5 times).
+- **Bytes:** all 1090 inventory inputs, four hosts, equal D1286's hashes.
+- **Guard (`bb fonts`, operation counts):** a one-family document fetches 5 of
+  14 faces and lays out with 9 pending; a generic and its alias reach one
+  family; an unknown family fetches face nought alone; an uncovered character
+  (🂡) fills the rest; each PDF equals the all-faces one. Mutants (5 RED,
+  `data/d1287/mutations.txt`).
+- **How often layout asks:** 0 of 200 `mixed`, 0 of 100 SVG invoices, 0 of 10
+  reports, 6 of 73 chromediff documents (symbols and arrows).
+- **CPU** (`chromebench batches`, ten interleaved rounds, D1286 frozen vs R1,
+  load 12-35 with the inventory running; median CPU-s, docs/CPU-s × Chrome;
+  `data/d1287/batches.json`):
+
+| Workload | Go D1286 | Go R1 | Rust D1286 | Rust R1 | Chrome |
+|---|---:|---:|---:|---:|---:|
+| mixed (200) | 12.19 s, 1.50× | 5.06 s, 3.62× | 8.65 s, 2.12× | **1.66 s, 11.04×** | 18.33 s |
+| invoices (100) | 6.69 s, 1.35× | 3.20 s, 2.83× | 4.50 s, 2.01× | **1.16 s, 7.81×** | 9.04 s |
+| SVG invoices (100) | 6.80 s, 1.36× | 3.27 s, 2.84× | 4.84 s, 1.91× | **1.25 s, 7.44×** | 9.27 s |
+| report (10) | 2.29 s, 0.57× | 1.96 s, 0.66× | 1.33 s, 0.99× | 0.99 s, 1.31× | 1.31 s |
+| chromediff (73) | 6.48 s, 0.99× | 4.05 s, 1.59× | 4.31 s, 1.49× | 1.88 s, 3.43× | 6.43 s |
+| book/12 | 1.38 s, 0.29× | 1.40 s, 0.29× | 0.80 s, 0.50× | 0.80 s, 0.50× | 0.40 s |
+
+Rust small documents are 5.2× faster (mixed), back to D1189's ~11× Chrome;
+Go gains 2.4×, and Go's remaining gap to Rust is outside the font path. The
+book does not move, as §6 expected.
 

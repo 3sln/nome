@@ -211,6 +211,9 @@ public static class Mathlayout {
             }
         }
         while (f < (faces).Length) {
+            if (nome.Port.BlobLen((faces)[f]) == 0) {
+                nome.Port.FacePending(f);
+            }
             if (Otmath.OmOpen((faces)[f], ctx) == 1) {
                 return f;
             }

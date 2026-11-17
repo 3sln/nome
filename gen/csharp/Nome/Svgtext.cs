@@ -361,7 +361,10 @@ public static class Svgtext {
         }
         while (f < (faces).Length) {
             int declared = Fontmatch.FmCovers(declarations, ranges, f, cp);
-            if ((declared == 1) && (Cmap.GlyphFor((faces)[f], cp) != 0)) {
+            // R1: a pending face covers what it declares, as `tf-face-drawing` takes it.
+            if (nome.Port.BlobLen((faces)[f]) == 0) {
+                nome.Port.CellsPush(has, declared);
+            } else if ((declared == 1) && (Cmap.GlyphFor((faces)[f], cp) != 0)) {
                 nome.Port.CellsPush(has, 1);
             } else {
                 nome.Port.CellsPush(has, 0);
@@ -369,7 +372,14 @@ public static class Svgtext {
             f += 1;
         }
         Csstokens.CssTokenize(toks, nome.Port.BytesBlob(bytes));
-        return Fontpick.FpChooseDrawing(nome.Port.BytesBlob(bytes), toks, ff, fnm, ftx, has, cp, 400000000, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        int got = Fontpick.FpChooseDrawing(nome.Port.BytesBlob(bytes), toks, ff, fnm, ftx, has, cp, 400000000, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        if ((got >= 0) && (got < (faces).Length)) {
+            if (nome.Port.BlobLen((faces)[got]) == 0) {
+                nome.Port.FacePending(got);
+                return -1;
+            }
+        }
+        return got;
     }
     public static int StBaseline(int kind, int size, int ascent, int descent, int xheight) {
         if (kind == 1) {

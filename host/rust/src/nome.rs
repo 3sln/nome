@@ -888,7 +888,7 @@ impl Projection {
         let mut paint=self.paint_inputs(e,d);
         let (pictures,bgbase)=d.emission_pictures(e,&mut self.geo);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
-        let pages=self.pages; let (fdesc,mut fspan)=d.face_table(); let fb:Vec<&[u8]>=d.faces.iter().map(|f|f.sfnt.as_slice()).collect();
+        let pages=self.pages; let (fdesc,mut fspan)=d.face_table(); let fb:Vec<&[u8]>=d.faces.iter().map(|f|&f.sfnt[..]).collect();
         emitfile::ef_svg_project(&mut paint.steps,&mut paint.colours,&mut paint.borders,&mut paint.radii,
             &mut paint.images,&mut paint.lattice,&mut paint.index,&mut self.placed,&mut self.windows,&mut self.frags,
             &mut self.texts,&mut self.runs,self.mode,&mut self.geo,pages,&pb,bgbase,&mut paint.tags,&fb,&fdesc,&mut fspan,&mut self.uni,&mut self.svg);
@@ -1593,6 +1593,15 @@ impl Engine {
     /// Kin emission; bind the requested immutable pictures and the existing tables.
     pub fn emit(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
         let _stage_clock=StageClock::start();
+        // R1: a stage that asked for a pending face runs again once filled.
+        if d.pending_faces()==0 { return self.emit_stage(p, d); }
+        let before=port::face_wants();
+        let out=self.emit_stage(p, d);
+        if port::face_wants()!=before && d.fill_faces() { return self.emit_stage(p, d); }
+        out
+    }
+
+    fn emit_stage(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
         let baseurl=d.base_url();
         let mut paint = p.paint_inputs(self, d);
         let (pictures,bg_base)=d.emission_pictures(self,&mut p.geo);
@@ -1628,6 +1637,15 @@ impl Engine {
     /// reads the arenas a `Projection` keeps. The Go host's comment has the rest.
     pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
         let _stage_clock=StageClock::start();
+        // R1: a stage that asked for a pending face runs again once filled.
+        if d.pending_faces()==0 { return self.project_stage(d, m); }
+        let before=port::face_wants();
+        let p=self.project_stage(d, m);
+        if port::face_wants()!=before && d.fill_faces() { return self.project_stage(d, m); }
+        p
+    }
+
+    fn project_stage(&self, d: &mut Document, m: Medium) -> Projection {
         self.media(d, m);
         // The viewport is the first page's page area (D1225); see the Go host.
         {
@@ -2099,7 +2117,9 @@ fn clone_sheet(s: &Sheet) -> Sheet {
 /// image: stage 2 cannot lay a line out without the font's own tables.
 pub struct Face {
     pub family: String,
-    pub sfnt: Vec<u8>,
+    /// Borrowed for a bundled face (R1, D1286): the embedded bytes, checked
+    /// once a process and shared rather than copied into every document.
+    pub sfnt: std::borrow::Cow<'static, [u8]>,
     /// "sfnt" or "woff" — WHICH CONTAINER it came in, not what it is now.
     /// Empty for bytes that were fetched and are not a font this build
     /// reads.
@@ -2109,9 +2129,24 @@ pub struct Face {
     /// `font-stretch` joined by semicolons -- what `fp-describe` reads to
     /// match an element to this face (D898).
     pub descr: String,
+    /// Where a PENDING face's bytes are (R1, D1286): a bundled face no used
+    /// `font-family` list reached keeps its place with no bytes until layout
+    /// asks for it. See the Go host's `fillFaces`.
+    pub(crate) url: String,
+    pub(crate) pending: bool,
 }
 
 fn at_density(px:i32,den:i32) -> i32 { resolveplan::rp_density(px,den) }
+
+/// `rs-decode-face`'s host half: the program, its container and its em square.
+/// A raw sfnt keeps the bytes it came in, borrowed or owned, without a copy.
+fn decode_face(bytes: std::borrow::Cow<'static, [u8]>) -> (std::borrow::Cow<'static, [u8]>, String, i32) {
+    let mut sfnt = Vec::new(); let mut kind = Vec::new();
+    let result = resolveplan::rp_font(&bytes, &mut sfnt, &mut kind);
+    let program = if result == resolveplan::rp_font_raw() { bytes } else { std::borrow::Cow::Owned(sfnt) };
+    let upem = resolveplan::rp_em(&program, result);
+    (program, String::from_utf8_lossy(&kind).to_string(), upem)
+}
 
 /// HTML's "is this in the space-separated list", ASCII-folded.
 fn has_token(list: &str, want: &str) -> bool {
@@ -2355,6 +2390,7 @@ impl Document {
         let mut svg_sources=port::Cells::new();
         let mut cached=Vec::new(); let mut names=Vec::new(); let mut url=Vec::new();
         let mut raw:Vec<Vec<u8>>=Vec::new(); let mut fetched=Vec::new(); let mut image=0usize;
+        let mut fetched_face:Option<&'static [u8]>=None;
         resolveloop::rs_begin(&mut st); self.deferred=0;
         loop {
             let cmd=resolveloop::rs_next(&mut st,self.sheets.len() as i32,&mut rows,&mut names,&mut pending,&mut url);
@@ -2367,7 +2403,11 @@ impl Document {
                 resolveloop::rs_pseudos(&mut st,&mut sh.rules,&mut sh.sels);
                 resolveloop::rs_sheet_input(&mut st,&mut cache,&mut cached,&base,sh.href.as_bytes(),sh.base.as_bytes(),sh.loaded as i32,sh.scanned as i32,sh.layer,&mut url);
                 continue;
+            } else if cmd==resolveloop::rs_fetch_face() && res.bundled(&u).map(|b| fetched_face=Some(b)).is_some() {
+                // R1: the embedded bytes, checked once a process and shared.
+                result=0; handle=raw.len() as i32; raw.push(Vec::new());
             } else if cmd==resolveloop::rs_fetch_sheet() || cmd==resolveloop::rs_fetch_image() || cmd==resolveloop::rs_fetch_object() || cmd==resolveloop::rs_fetch_face() {
+                fetched_face=None;
                 let outcome=res.get(&u);
                 let (kind,bytes)=match outcome { resources::Outcome::Found(b)=>(0,b),resources::Outcome::Deferred=>(6,Vec::new()),_=>(1,Vec::new()) };
                 fetched=bytes; result=kind; resolveloop::rs_resource_budget(cmd,result,&fetched,&mut self.limit_counters.borrow_mut()); handle=raw.len() as i32; raw.push(fetched.clone());
@@ -2447,12 +2487,15 @@ impl Document {
             } else if cmd==resolveloop::rs_lookup_face() {
                 result=self.face_by_url.get(&u).map(|f|(!f.kind.is_empty()) as i32).unwrap_or(-1);
             } else if cmd==resolveloop::rs_decode_face() {
-                let mut sfnt=Vec::new(); let mut kind=Vec::new(); result=resolveplan::rp_font(&fetched,&mut sfnt,&mut kind);
-                let program=if result==resolveplan::rp_font_raw() { fetched.clone() } else { sfnt }; let upem=resolveplan::rp_em(&program,result);
-                self.face_by_url.insert(u,Face{family:String::new(),descr:String::new(),sfnt:program,kind:String::from_utf8_lossy(&kind).to_string(),units_per_em:upem});
+                let bytes:std::borrow::Cow<'static,[u8]>=match fetched_face { Some(b)=>std::borrow::Cow::Borrowed(b), None=>std::borrow::Cow::Owned(std::mem::take(&mut fetched)) };
+                let (program,kind,upem)=decode_face(bytes); result=if kind.is_empty() {0} else {1};
+                self.face_by_url.insert(u,Face{family:String::new(),descr:String::new(),sfnt:program,kind,units_per_em:upem,url:String::new(),pending:false});
             } else if cmd==resolveloop::rs_append_face() {
                 let b=i as i32*resolveloop::rs_face_stride(); let face=self.face_by_url.get(&u).unwrap();
-                self.faces.push(Face{family:rs_field(&names,&rows,b+1),descr:rs_field(&names,&rows,b+3),sfnt:face.sfnt.clone(),kind:face.kind.clone(),units_per_em:face.units_per_em});
+                self.faces.push(Face{family:rs_field(&names,&rows,b+1),descr:rs_field(&names,&rows,b+3),sfnt:face.sfnt.clone(),kind:face.kind.clone(),units_per_em:face.units_per_em,url:String::new(),pending:false});
+            } else if cmd==resolveloop::rs_pending_face() {
+                let b=i as i32*resolveloop::rs_face_stride();
+                self.faces.push(Face{family:rs_field(&names,&rows,b+1),descr:rs_field(&names,&rows,b+3),sfnt:std::borrow::Cow::Borrowed(&[]),kind:String::new(),units_per_em:0,url:u,pending:true});
             }
             resolveloop::rs_apply(&mut st,&mut rows,&mut names,&mut pending,result,handle); self.deferred=resolveloop::rs_deferred(&mut st);
         }
@@ -2671,8 +2714,42 @@ impl Document {
     /// How many `@font-face` rules the resolve phase filled.
     pub fn face_count(&mut self) -> usize { self.faces.len() }
 
+    /// How many faces resolve left pending (R1, D1286) and nothing has filled.
+    pub fn pending_faces(&self) -> usize { self.faces.iter().filter(|f| f.pending).count() }
+
+    /// Every pending face fetched, in order, through the resolve stage's own
+    /// registry and charge, and unwrapped as `rs-decode-face` does. Indices do
+    /// not move. Unit lengths read faces, so they are measured again.
+    fn fill_faces(&mut self) -> bool {
+        let pending = self.pending_faces();
+        if pending == 0 { return false; }
+        self.ensure_resources();
+        let mut res = self.res.take().unwrap();
+        for f in self.faces.iter_mut() {
+            if !f.pending { continue; }
+            let bytes: std::borrow::Cow<'static, [u8]> = match res.bundled(&f.url) {
+                Some(b) => std::borrow::Cow::Borrowed(b),
+                None => match res.get(&f.url) {
+                    resources::Outcome::Found(b) => std::borrow::Cow::Owned(b),
+                    // Not yet (wasm's deferred package): it stays pending and the
+                    // SDK supplies it before projecting again.
+                    resources::Outcome::Deferred => continue,
+                    _ => { f.pending = false; continue }
+                },
+            };
+            f.pending = false;
+            let (program, kind, upem) = decode_face(bytes);
+            f.sfnt = program; f.kind = kind; f.units_per_em = upem;
+        }
+        self.res_bytes = res.charged(); self.res = Some(res);
+        if port::cells_len(&self.ut_sizes) > 0 { self.ut_sizes = port::Cells::new(); self.ut_lens = port::Cells::new(); }
+        // Whether anything was filled: nothing is, in wasm, until supplied.
+        self.pending_faces() < pending
+    }
+
     /// One of them, in the order the document declared them.
     pub fn face_at(&mut self, i: usize) -> (String, i32, String) {
+        let _ = self.fill_faces();
         match self.faces.get(i) {
             Some(f) => (f.family.clone(), f.units_per_em, f.kind.clone()),
             None => (String::new(), 0, String::new()),
@@ -2681,8 +2758,9 @@ impl Document {
 
     /// The sfnt of the ith face, which is what stage 2 shapes with.
     pub fn face_bytes(&mut self, i: usize) -> Vec<u8> {
+        let _ = self.fill_faces();
         match self.faces.get(i) {
-            Some(f) => f.sfnt.clone(),
+            Some(f) => f.sfnt.to_vec(),
             None => Vec::new(),
         }
     }
@@ -2883,6 +2961,25 @@ impl Document {
     }
 
     pub fn text_pass(&mut self, e: &Engine, facts: &mut port::Cells,
+                     model: &mut port::Cells, lines: &mut port::Cells,
+                     heights: &mut port::Cells, texts: &mut port::Cells,
+                     runs: &mut port::Cells, uni: &mut port::Cells,
+                     atomics: &mut port::Cells, intr: &mut port::Cells,
+                     inline: i32, dir: i32) -> i32 {
+        // R1: a pass that asked for a pending face runs again once filled.
+        // Its outputs are the caller's arenas, so they are emptied first.
+        if self.pending_faces()==0 { return self.text_pass_once(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir); }
+        let before=port::face_wants();
+        let marks=[port::cells_len(facts),port::cells_len(model),port::cells_len(lines),port::cells_len(heights),port::cells_len(texts),port::cells_len(runs),port::cells_len(uni),port::cells_len(atomics),port::cells_len(intr)];
+        let n=self.text_pass_once(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+        if port::face_wants()==before || !self.fill_faces() { return n; }
+        let mut outs=[&mut *facts,&mut *model,&mut *lines,&mut *heights,&mut *texts,&mut *runs,&mut *uni,&mut *atomics,&mut *intr];
+        for k in 0..outs.len() { port::cells_drop(&mut *outs[k],marks[k]); }
+        self.text_pass_once(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn text_pass_once(&mut self, e: &Engine, facts: &mut port::Cells,
                      model: &mut port::Cells, lines: &mut port::Cells,
                      heights: &mut port::Cells, texts: &mut port::Cells,
                      runs: &mut port::Cells, uni: &mut port::Cells,
@@ -3224,8 +3321,17 @@ impl Document {
                             &mut self.ut_text, &mut self.ut_rows,
                             &mut self.ut_seen, byel, share, classes, buckets);
         if unitfaces::uf_stale(&mut self.ut_sizes, &mut self.nodes, &mut self.vp) == 1 {
+            let before = port::face_wants();
+            self.uf_fill();
+            // R1: lengths measured against a pending face are measured again.
+            if port::face_wants() != before && self.fill_faces() { self.uf_fill(); }
+        }
+    }
+
+    fn uf_fill(&mut self) {
+        {
             let (fdesc, mut fspan) = self.face_table();
-            let faces: Vec<&[u8]> = self.faces.iter().map(|f| f.sfnt.as_slice()).collect();
+            let faces: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
             unitfaces::uf_viewport_fill(&faces, &fdesc, &mut fspan, &self.ut_text,
                              &mut self.ut_rows, &mut self.nodes,
                              &mut self.ut_sizes, &mut self.ut_lens,
@@ -3292,6 +3398,8 @@ impl Document {
     /// gate compares the two byte for byte — a different order here would
     /// report a difference that is not one.
     pub fn marshal(&mut self) -> String {
+        // A bundle is self-contained (SPEC 9.1): pending faces travel filled.
+        let _ = self.fill_faces();
         let mut s = String::new();
         // THE ROWS ARE BUILT BEFORE THE HEADER, because the header states how
         // many sections follow and the images are not countable until they
@@ -3328,7 +3436,7 @@ impl Document {
         for i in 0..self.faces.len() {
             let mut head = face_head(&self.faces[i]);
             bundle::bn_section(&mut s, bundle::sc_face(), &mut head);
-            let mut fb = cells_of(&self.faces[i].sfnt);
+            let mut fb = cells_of(&self.faces[i].sfnt[..]);
             bundle::bn_section(&mut s, bundle::sc_font(), &mut fb);
         }
         // THE IMAGES ONCE EACH AND THE PLACES POINTING AT THEM, because SPEC
@@ -3458,9 +3566,11 @@ fn face_from_head(c: &mut port::Cells) -> Option<Face> {
     let mut f = Face {
         family: out[0].clone(),
         kind: out[1].clone(),
-        sfnt: Vec::new(),
+        sfnt: std::borrow::Cow::Owned(Vec::new()),
         units_per_em: port::cells_at(c, at),
         descr: out[0].clone(),
+        url: String::new(),
+        pending: false,
     };
     at += 1;
     if at < port::cells_len(c) {
@@ -3552,7 +3662,7 @@ pub fn unmarshal(text: &str) -> Option<Document> {
         let mut fb = port::Cells::new();
         bundle::bn_load(&mut fb, &mut r#in, bundle::sc_font(), n);
         for i in 0..port::cells_len(&mut fb) {
-            f.sfnt.push(port::cells_at(&mut fb, i) as u8);
+            f.sfnt.to_mut().push(port::cells_at(&mut fb, i) as u8);
         }
         d.faces.push(f);
     }

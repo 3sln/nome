@@ -501,6 +501,9 @@ public final class Document {
             } else if (cmd==nome.Resolveloop.rsAppendFace()) {
                 int b=i*nome.Resolveloop.rsFaceStride(); nome.Face f=new nome.Face(); f.sfnt=face.sfnt; f.kind=face.kind; f.unitsPerEm=face.unitsPerEm;
                 f.family=rsField(names,rows,b+1); f.descr=rsField(names,rows,b+3); faces.add(f);
+            } else if (cmd==nome.Resolveloop.rsPendingFace()) {
+                int b=i*nome.Resolveloop.rsFaceStride(); nome.Face f=new nome.Face();
+                f.family=rsField(names,rows,b+1); f.descr=rsField(names,rows,b+3); f.url=u; f.pending=true; faces.add(f);
             }
             nome.Resolveloop.rsApply(st,rows,names,pending,result,handle); deferredCount=nome.Resolveloop.rsDeferred(st);
         }
@@ -613,6 +616,24 @@ public final class Document {
     }
 
     public int textPass(nome.Engine e, nome.Port.Cells facts,
+            nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
+            nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
+            nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) {
+        // R1: a pass that asked for a pending face runs again once filled;
+        // its outputs are the caller's arenas, so they are emptied first.
+        if (pendingFaces() == 0) return textPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+        long before = nome.Port.faceWants();
+        nome.Port.Cells[] outs = {facts, model, lines, heights, texts, runs, uni, atomics, intr};
+        int[] marks = new int[outs.length];
+        for (int k = 0; k < outs.length; k++) marks[k] = nome.Port.cellsLen(outs[k]);
+        int n = textPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+        if (nome.Port.faceWants() == before) return n;
+        fillFaces();
+        for (int k = 0; k < outs.length; k++) nome.Port.cellsDrop(outs[k], marks[k]);
+        return textPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+    }
+
+    private int textPassOnce(nome.Engine e, nome.Port.Cells facts,
             nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
             nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
             nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) {
@@ -898,6 +919,7 @@ public final class Document {
         if (i < 0 || i >= faces.size()) {
             return new String[] {"", "0", ""};
         }
+        fillFaces();
         nome.Face f = faces.get(i);
         return new String[] {f.family, Integer.toString(f.unitsPerEm), f.kind};
     }
@@ -907,7 +929,38 @@ public final class Document {
         if (i < 0 || i >= faces.size()) {
             return new byte[0];
         }
+        fillFaces();
         return faces.get(i).sfnt;
+    }
+
+    /// How many faces resolve left pending (R1, D1286) and nothing has filled.
+    public int pendingFaces() {
+        int n = 0;
+        for (nome.Face f : faces) if (f.pending) n++;
+        return n;
+    }
+
+    /// Every pending face fetched, in order, through the resolve stage's own
+    /// registry and charge, and unwrapped as `rs-decode-face` does. Indices
+    /// do not move. Unit lengths read faces, so they are measured again.
+    void fillFaces() {
+        if (pendingFaces() == 0) return;
+        nome.Resources res = expandResources();
+        res.chargeFrom(resBytes);
+        try {
+            for (nome.Face f : faces) {
+                if (!f.pending) continue;
+                f.pending = false;
+                nome.Resources.Outcome fetched = res.get(f.url);
+                if (fetched.kind != 0) continue;
+                nome.Port.Bytes sfnt = nome.Port.newBytes(), kind = nome.Port.newBytes();
+                int result = nome.Resolveplan.rpFont(fetched.bytes, sfnt, kind);
+                f.sfnt = result == nome.Resolveplan.rpFontRaw() ? fetched.bytes : nome.Port.bytesBlob(sfnt);
+                f.kind = rsString(kind, 0, nome.Port.bytesLen(kind));
+                f.unitsPerEm = nome.Resolveplan.rpEm(f.sfnt, result);
+            }
+        } finally { resBytes = res.charged(); }
+        nome.Port.cellsDrop(utSizes, 0); nome.Port.cellsDrop(utLens, 0);
     }
 
     // --- THE ELEMENT'S OWN IMAGE (P7.1 slice 3, third half) ----------------
@@ -1636,6 +1689,13 @@ public final class Document {
         if (nome.Unitfaces.ufStale(utSizes, nodes, vp) != 1) {
             return;
         }
+        long before = nome.Port.faceWants();
+        ufFill();
+        // R1: lengths measured against a pending face are measured again.
+        if (nome.Port.faceWants() != before && pendingFaces() > 0) { fillFaces(); ufFill(); }
+    }
+
+    private void ufFill() {
         nome.Port.Cells fspan = nome.Port.newCells();
         byte[] fdesc = faceTable(fspan);
         nome.Unitfaces.ufViewportFill(faceBlobs(), fdesc, fspan, utText, utRows,
@@ -1691,6 +1751,8 @@ public final class Document {
 
     /// The document as SPEC §9.1's bundle.
     public String marshal() {
+        // A bundle is self-contained (SPEC 9.1): pending faces travel filled.
+        fillFaces();
         StringBuilder sb = new StringBuilder();
         // THE ROWS ARE BUILT BEFORE THE HEADER, because the header states how
         // many sections follow and the images are not countable until they have

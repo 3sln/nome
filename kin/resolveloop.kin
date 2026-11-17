@@ -1,7 +1,9 @@
 ;; HK.7. A suspended resolve is data. The host executes one named storage,
 ;; arena-binding or I/O primitive and feeds its result back with rs-apply.
 (ns nome.resolveloop
-  (:require [nome.systemfonts :refer [sf-request sf-plan]]
+  (:require [nome.systemfonts :refer [sf-request sf-plan sf-requested-cps]]
+            [nome.fontpick :refer [fp-canon]]
+            [nome.csstokens :refer [css-tokenize]]
             [nome.props :refer [prop-font-family prop-background-image]]
             [nome.cascadeloop :refer [cw-text-at cw-text-len]]
             [nome.pagenames :refer [pn-span]]
@@ -26,7 +28,9 @@
             [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 
 ;; State: phase, cursor, pending command, loaded, deferred, sheets loaded,
-;; declared-pseudo mask, CSS arena index, old object state, resource result.
+;; declared-pseudo mask, CSS arena index, old object state, resource result,
+;; inline-SVG flag, faces appended, every-bundled-face flag (R1); then the
+;; requested families from `rs-requests` on.
 (defn ^:pub ^I32 rs-done [] (return 0))
 (defn ^:pub ^I32 rs-sheet [] (return 1))
 (defn ^:pub ^I32 rs-fetch-sheet [] (return 2))
@@ -59,6 +63,9 @@
 (defn ^:pub ^I32 rs-link-images [] (return 28))
 ;; Storage identity and density of the CSS slot, after a URL cache hit.
 (defn ^:pub ^I32 rs-lookup-css [] (return 29))
+;; R1: a bundled face no used `font-family` list reaches is appended with no
+;; bytes, holding its index; the host fills it if layout asks for it.
+(defn ^:pub ^I32 rs-pending-face [] (return 30))
 (defn ^:pub ^I32 rs-static-mode [] (return 0))
 (defn ^:pub ^I32 rs-decode-mode [^Cells rows ^I32 i]
   (if (== (cells-at rows (+ (* i 7) 1)) -2) (return 1)) (return 0))
@@ -74,10 +81,44 @@
 (defn ^:pub ^I32 rs-face-stride [] (return 9))
 (defn ^:pub ^I32 rs-task-stride [] (return 3))
 
+(defn ^:pub ^I32 rs-requests [] (return 13))
 (defn ^:pub ^I32 rs-begin [^:mut ^Cells st]
   (sk-of (sk-font-sources))
-  (let [^:mut ^I32 i 0] (while (< i 11) (do (cells-push st 0) (set i (+ i 1)))))
+  (let [^:mut ^I32 i 0] (while (< i (rs-requests)) (do (cells-push st 0) (set i (+ i 1)))))
   (return 0))
+(defn ^:pub ^I32 rs-want-all [^:mut ^Cells st]
+  (comment "Every bundled face, as D1195 did: a host that cannot fill a face")
+  (comment "during layout (wasm's deferred package) asks for all of them.")
+  (cells-set st 12 1) (return 0))
+(defn ^:pub ^I32 rs-span [^Bytes text ^I32 at ^I32 n ^:mut ^Bytes out]
+  (bytes-drop out 0) (rp-copy out (bytes-blob text) at n) (return 0))
+(defn ^I32 rs-url-of [^Cells rows ^Bytes text ^I32 i ^I32 stride ^:mut ^Bytes url]
+  (let [^I32 b (* i stride)]
+    (rs-span text (cells-at rows (+ b 5)) (cells-at rows (+ b 6)) url)) (return 0))
+(defn ^I32 rs-same [^Bytes a ^I32 at ^I32 n ^Blob b]
+  (if (!= n (blob-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (if (!= (bytes-at a (+ at i)) (blob-u8 b i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 rs-face-wanted [^Cells st ^Cells rows ^Bytes names ^I32 i]
+  (comment "R1. Whether face row `i` is fetched now: every authored and system")
+  (comment "row; and a bundled one when a used family list reaches its family")
+  (comment "(`sf-request`'s rows, matched as `fp-pick` matches: the exact name,")
+  (comment "the generic, the alias), when it would be face nought (the face")
+  (comment "nothing-matched falls back to), or when every face was asked for.")
+  (if (< (cells-at rows (+ (* i 9) 7)) 1) (return 1))
+  (if (> (sk-of (sk-font-sources)) 0) (return 1))
+  (if (== (cells-at st 12) 1) (return 1))
+  (comment "Face nought is known only once no sheet is still to come: a round")
+  (comment "that deferred something (wasm's) decides it in the round after.")
+  (if (and (== (cells-at st 11) 0) (== (cells-at st 4) 0)) (return 1))
+  (let [^Bytes family (new-bytes) ^Cells toks (new-cells) ^Cells canonical (new-cells)]
+    (rs-span names (cells-at rows (+ (* i 9) 1)) (cells-at rows (+ (* i 9) 2)) family)
+    (css-tokenize toks (bytes-blob family))
+    (let [^I32 n (fp-canon canonical (bytes-blob family) toks 0 (cells-len toks))]
+      (if (<= n 0) (return 1))
+      (return (sf-requested-cps st (rs-requests) canonical n)))))
 (defn ^:pub ^I32 rs-at [^Cells st] (return (cells-at st 1)))
 (defn ^:pub ^I32 rs-loaded [^Cells st] (return (cells-at st 3)))
 (defn ^:pub ^I32 rs-deferred [^Cells st] (return (cells-at st 4)))
@@ -96,17 +137,6 @@
   (cells-set st 3 (+ (cells-at st 3) 1)) (return 0))
 (defn ^I32 rs-defer [^:mut ^Cells st ^I32 outcome]
   (if (== outcome 6) (cells-set st 4 (+ (cells-at st 4) 1))) (return 0))
-
-(defn ^:pub ^I32 rs-span [^Bytes text ^I32 at ^I32 n ^:mut ^Bytes out]
-  (bytes-drop out 0) (rp-copy out (bytes-blob text) at n) (return 0))
-(defn ^I32 rs-url-of [^Cells rows ^Bytes text ^I32 i ^I32 stride ^:mut ^Bytes url]
-  (let [^I32 b (* i stride)]
-    (rs-span text (cells-at rows (+ b 5)) (cells-at rows (+ b 6)) url)) (return 0))
-(defn ^I32 rs-same [^Bytes a ^I32 at ^I32 n ^Blob b]
-  (if (!= n (blob-len b)) (return 0))
-  (let [^:mut ^I32 i 0]
-    (while (< i n) (do (if (!= (bytes-at a (+ at i)) (blob-u8 b i)) (return 0)) (set i (+ i 1)))))
-  (return 1))
 
 (defn ^:pub ^I32 rs-pseudos [^:mut ^Cells st ^Cells rules ^Cells sels]
   (let [^Cells bounds (new-cells) ^:mut ^I32 r 0]
@@ -216,15 +246,19 @@
 (defn ^:pub ^I32 rs-css-plan [^:mut ^Cells st ^Cells style ^Cells index ^Cells nodes ^Cells els ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells arena ^Blobs bases ^Blob base ^I32 dpr ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells rows ^:mut ^Bytes names ^Cells cpg]
   (cells-drop rows 0) (bytes-drop names 0)
   (let [^Cells urlprops (new-cells) ^Bytes value (new-bytes) ^Cells info (new-cells) ^I32 code (rs-code st) ^:mut ^I32 p 0]
-    (if (> (sk-of (sk-font-sources)) 0)
-      (let [^:mut ^I32 font-el 0]
+    (comment "R1: the families used, for system faces and for bundled ones.")
+    (if (or (> (sk-of (sk-font-sources)) 0) (== (cells-at st 12) 0))
+      (let [^:mut ^I32 font-el 0 ^Bytes last (new-bytes) ^:mut ^I32 seen 0]
         (while (< font-el (cells-len els))
           (let [^I32 element (cells-at els font-el) ^Bytes family (new-bytes)]
             (if (== code 0)
               (su-text style index nodes cnames ctext cdt cdx cdb element (prop-font-family) family)
               (let [^I32 font-row (sv-find arena (new-cells) element (prop-font-family) 0 1)]
                 (if (>= font-row 0) (su-pseudo-text style index nodes cnames ctext cdt cdx cdb arena code element font-row 0 family))))
-            (sf-request (bytes-blob family) 11 st)
+            (comment "An inherited list repeats element after element; ask once.")
+            (if (or (== seen 0) (== (rs-same last 0 (bytes-len last) (bytes-blob family)) 0))
+              (do (sf-request (bytes-blob family) (rs-requests) st)
+                  (bytes-drop last 0) (rp-copy last (bytes-blob family) 0 (bytes-len family)) (set seen 1)))
             (set font-el (+ font-el 1))))))
     (if (== code 0) (su-url-props style cdt cdx cdb urlprops) (su-url-props arena cdt cdx cdb urlprops))
     (while (< p (cells-len urlprops))
@@ -303,13 +337,25 @@
         (do (if (< i n) (do (rs-url-of rows names i 7 url) (return (rs-command st (rs-lookup-object))))) (cells-drop rows 0) (bytes-drop names 0) (rs-phase st 9)))
       (if (== phase 9)
         (do (if (< i sheets) (return (rs-command st (rs-plan-fonts))))
-            (do (sf-plan st 11 rows names) (rs-phase st 10)))))
+            (do (sf-plan st (rs-requests) rows names) (rs-phase st 10)))))
     ;; phase 10 is entered only after the font plan has been bound.
     )
   (if (== (cells-at st 0) 11) (return (rs-command st (rs-link-images))))
   (if (== (cells-at st 0) 10)
+    (do
+      (comment "A round that deferred something (wasm's) runs again and appends")
+      (comment "its faces then; a pending one appended now would be appended twice.")
+      (let [^:mut ^I32 skipping 1]
+        (while (== skipping 1)
+          (let [^I32 skip-row (rs-at st)]
+            (if (and (< skip-row (quot (cells-len rows) 9)) (> (cells-at st 4) 0))
+              (if (== (rs-face-wanted st rows names skip-row) 0) (rs-advance st) (set skipping 0))
+              (set skipping 0)))))
     (if (< (rs-at st) (quot (cells-len rows) 9))
-      (do (rs-url-of rows names (rs-at st) 9 url) (return (rs-command st (rs-lookup-face))))))
+      (let [^I32 face-row (rs-at st)]
+        (rs-url-of rows names face-row 9 url)
+        (if (== (rs-face-wanted st rows names face-row) 0) (return (rs-command st (rs-pending-face))))
+        (return (rs-command st (rs-lookup-face)))))))
   (return 0))
 
 (defn ^:pub ^I32 rs-apply [^:mut ^Cells st ^Cells rows ^Bytes names ^:mut ^Cells pending ^I32 result ^I32 handle]
@@ -377,11 +423,16 @@
       (if (< result 0) (rs-command st (rs-fetch-face))
         (if (== result 0) (rs-advance st) (rs-command st (rs-append-face)))))
     (if (== cmd (rs-fetch-face))
-      (do (rs-defer st result) (if (== result 0) (rs-command st (rs-decode-face)) (rs-advance st))))
+      (do (rs-defer st result)
+          (comment "R1: a face a later round will append still precedes face nought.")
+          (if (== result 6) (cells-set st 11 (+ (cells-at st 11) 1)))
+          (if (== result 0) (rs-command st (rs-decode-face)) (rs-advance st))))
     (if (== cmd (rs-decode-face)) (if (> result 0) (rs-command st (rs-append-face)) (rs-advance st)))
-    (if (== cmd (rs-append-face))
+    (if (or (== cmd (rs-append-face)) (== cmd (rs-pending-face)))
       (let [^I32 group (cells-at rows (* i 9))]
-        (if (<= (cells-at rows (+ (* i 9) 7)) 0) (rs-count st))
+        (comment "A pending face stands for its rule as a fetched one does.")
+        (cells-set st 11 (+ (cells-at st 11) 1))
+        (if (and (== cmd (rs-append-face)) (<= (cells-at rows (+ (* i 9) 7)) 0)) (rs-count st))
         (while (and (< (rs-at st) (quot (cells-len rows) 9)) (== (cells-at rows (* (rs-at st) 9)) group)) (rs-advance st)))))
   (return 0))
 

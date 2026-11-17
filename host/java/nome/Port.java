@@ -405,4 +405,13 @@ public final class Port {
     }
     // @kin:link:form:font-read: {:template "nome.Port.fontRead({0}, {1}, {2})" :arity 3}
     public static int fontRead(byte[] path,int most,Bytes out){try(var f=java.nio.file.Files.newInputStream(java.nio.file.Path.of(new String(path,StandardCharsets.UTF_8)))){byte[] b=f.readNBytes(most+1);if(b.length>most)return 0;for(byte v:b)bytesPush(out,v&255);return 1;}catch(java.io.IOException e){return 0;}}
+
+    // R1 (D1286): A FACE THE RESOLVE STAGE LEFT PENDING was asked for. The Go
+    // half's comment is the argument; process-wide, so another document's
+    // want can only cost a spurious refill, never a missed one.
+    static final java.util.concurrent.atomic.AtomicLong FACE_WANTS = new java.util.concurrent.atomic.AtomicLong();
+    // @kin:link:form:face-pending: {:template "nome.Port.facePending({0})" :arity 1}
+    public static int facePending(int face) { FACE_WANTS.incrementAndGet(); return 0; }
+    /** How many times kin has asked for a pending face so far. */
+    public static long faceWants() { return FACE_WANTS.get(); }
 }

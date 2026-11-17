@@ -173,7 +173,12 @@ pub fn tf_face_set(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells
     let mut f: i32 = 0;
     while f < nf {
         let at: i32 = tf_memo_upem(memo) + f;
-        crate::port::cells_set(memo, at, units_per_em((faces)[(f) as usize]));
+        // R1: -1 marks a face resolve left pending (no bytes).
+        if crate::port::blob_len((faces)[(f) as usize]) == 0 {
+            crate::port::cells_set(memo, at, -1);
+        } else {
+            crate::port::cells_set(memo, at, units_per_em((faces)[(f) as usize]));
+        }
         f += 1;
     }
     ff_face_finish(memo, feature_rows, feature_count);
@@ -271,6 +276,14 @@ pub fn tf_face_of(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::po
     if f < 0 {
         f = 0;
     }
+    // R1: A FACE THE RESOLVE STAGE LEFT PENDING has no bytes, which
+    // `tf-face-set` marks with an em square of -1. The host is told,
+    // fills every pending face and runs the stage again; until then
+    // face nought, which resolve always fetches, keeps the pass sound.
+    if (f < crate::port::cells_at(memo, 1)) && (tf_upem(memo, f) == -1) {
+        crate::port::face_pending(f);
+        f = 0;
+    }
     if el >= 0 {
         if el < n {
             crate::port::cells_set(memo, slot, f);
@@ -286,6 +299,10 @@ pub fn tf_covers(faces: &[&[u8]], cover: &mut crate::port::Cells, ranges: &mut c
         return 0;
     }
     if j >= ((faces).len() as i32) {
+        return 0;
+    }
+    if crate::port::blob_len((faces)[(j) as usize]) == 0 {
+        crate::port::face_pending(j);
         return 0;
     }
     if glyph_for((faces)[(j) as usize], cp) <= 0 {
@@ -351,8 +368,16 @@ pub fn tf_face_drawing(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crat
     let has: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nf: i32 = (faces).len() as i32;
     let mut j: i32 = 0;
+    // R1: a pending face is taken to cover what its `unicode-range`
+    // admits. Only a pending ANSWER needs its bytes: every face before
+    // a loaded answer was passed over even so, and passing over fewer
+    // candidates cannot change which one `fm-sift` keeps.
     while j < nf {
-        crate::port::cells_push(has, tf_covers(faces, cover, ranges, j, cp));
+        if crate::port::blob_len((faces)[(j) as usize]) == 0 {
+            crate::port::cells_push(has, fm_covers(cover, ranges, j, cp));
+        } else {
+            crate::port::cells_push(has, tf_covers(faces, cover, ranges, j, cp));
+        }
         j += 1;
     }
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -362,6 +387,14 @@ pub fn tf_face_drawing(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crat
     let held: i32 = tf_memo_held(memo);
     tf_font_tokens(t, rows, el, toks);
     f = fp_choose_drawing(t, toks, ff, fnm, ftx, has, cp, inherited, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    if f >= 0 {
+        if f < nf {
+            if crate::port::blob_len((faces)[(f) as usize]) == 0 {
+                crate::port::face_pending(f);
+                f = -1;
+            }
+        }
+    }
     // THREE QUARTERS FULL EMPTIES IT, so a probe always ends.
     if crate::port::cells_at(memo, held) >= ((tf_hash_rows() * 3) / 4) {
         let mut c: i32 = 0;

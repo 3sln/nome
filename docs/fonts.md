@@ -39,7 +39,22 @@ author's same-named face. Its `nome-font:` URLs are exact catalogue identities;
 unknown names, query strings and traversal spellings cannot read arbitrary
 resources. These resources consume byte grants, but no external-fetch grant.
 Length and CRC32 are checked before font admission; corruption refuses with
-`bundled-font-integrity`. The pins gate additionally checks SHA-256.
+`bundled-font-integrity`. The pins gate additionally checks SHA-256. Native
+hosts check each embedded face once per process and share its bytes between
+documents; the bytes are linked into the binary and cannot change (D1286).
+
+**Faces on demand (D1286).** The UA sheet declares all fourteen faces, but the
+resolve stage fetches a bundled face only when a used `font-family` list
+reaches its family (a generic, an alias, its own name), plus face nought, which
+is every element's face when nothing it names matches. Every other face keeps
+its place in the face order with no bytes. Layout fills them only when it would
+need one: a character none of the fetched faces covers, or a MATH table the
+element's face lacks. Kin's face selection then reports the want and the host
+fills every pending face and runs the stage again, so the bytes are those of
+a document that fetched everything. A document in one family fetches five of
+the fourteen faces; `bb fonts` asserts these counts. Byte grants are charged
+for the faces actually fetched. Inspecting faces (`FaceAt`, `FaceBytes`) and
+writing a bundle fill them first.
 
 `Config.setting("font-sources", "bundled")` explicitly selects the default.
 `bundled+system` tries bundled families before system families;
@@ -79,10 +94,13 @@ layout is [sdk/fonts](../sdk/fonts), with a lazy module export for font URLs,
 font files, manifest and notices. Node reads package files; browsers fetch the
 exported URLs, with an import map for the package name. The repository layout
 also works directly. Loading the SDK/module alone fetches no fonts. Resolving
-a document requests the UA suite through the existing deferred-resource loop.
-The module caches validated pinned assets after resolving them. Raw synchronous
-wasm rendering can reuse those bytes; a cold raw call refuses with
-`bundled-fonts-require-resolve`. Raw clients can instead expand/resolve/supply
+a document requests the bundled faces its family lists reach through the
+existing deferred-resource loop (D1286); when layout needs another, the
+projection wants it, the SDK supplies it and projects again, so a page in one
+family downloads five of the fourteen files. The module caches validated pinned
+assets after resolving them. Raw synchronous wasm rendering can reuse those
+bytes; a cold raw call, or a raw call needing a face no earlier document
+fetched, refuses with `bundled-fonts-require-resolve`. Raw clients can instead expand/resolve/supply
 and emit, as the asynchronous SDK does. D1197 prepares a publishable manifest
 and local tarball for this package; it has not been published. See the
 [release runbook](releasing.md) for installed consumer checks and dry runs.

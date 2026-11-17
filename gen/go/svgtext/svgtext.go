@@ -398,7 +398,10 @@ func stFace(faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, de
 	}
 	for f < int32(len(faces)) {
 		var declared int32 = fontmatch.FmCovers(declarations, ranges, f, cp)
-		if (declared == 1) && (cmap.GlyphFor((faces)[f], cp) != 0) {
+		// R1: a pending face covers what it declares, as `tf-face-drawing` takes it.
+		if port.BlobLen((faces)[f]) == 0 {
+			port.CellsPush(has, declared)
+		} else if (declared == 1) && (cmap.GlyphFor((faces)[f], cp) != 0) {
 			port.CellsPush(has, 1)
 		} else {
 			port.CellsPush(has, 0)
@@ -406,7 +409,14 @@ func stFace(faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, de
 		f += 1
 	}
 	csstokens.CssTokenize(toks, port.BytesBlob(bytes))
-	return fontpick.FpChooseDrawing(port.BytesBlob(bytes), toks, ff, fnm, ftx, has, cp, 400000000, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	var got int32 = fontpick.FpChooseDrawing(port.BytesBlob(bytes), toks, ff, fnm, ftx, has, cp, 400000000, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	if (got >= 0) && (got < int32(len(faces))) {
+		if port.BlobLen((faces)[got]) == 0 {
+			port.FacePending(got)
+			return -1
+		}
+	}
+	return got
 }
 
 func StBaseline(kind int32, size int32, ascent int32, descent int32, xheight int32) int32 {

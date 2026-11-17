@@ -197,12 +197,7 @@ public sealed class Resources {
         if (scheme == "nome-font") {
             int id=Bundledfonts.BfId(Utf8(url));
             if(id<0)return Outcome.Absent();
-            using var stream=typeof(Resources).Assembly.GetManifestResourceStream("nome.fonts."+url.Substring(10));
-            using var memory=new System.IO.MemoryStream();
-            if(stream!=null)stream.CopyTo(memory);
-            var b=memory.ToArray();
-            if(Bundledfonts.BfCheck(id,b)!=1)throw new System.InvalidOperationException("bundled-font-integrity");
-            var found=Charge(Outcome.Found(b),0);cache[url]=found;return found;
+            var found=Charge(Outcome.Found(BundledFont(id,url.Substring(10))),0);cache[url]=found;return found;
         }
         if (!resolvers.TryGetValue(scheme, out var f)) {
             return new Outcome(NO_RESOLVER, null,
@@ -233,5 +228,23 @@ public sealed class Resources {
     private Outcome DecodeData(string url) {
         var bytes=Port.NewBytes();if(Resolverpolicy.SpData(Utf8(url),bytes)==0)return Outcome.Failed("`"+url+"` is not a readable data: URL");
         return Charge(Outcome.Found(Port.BytesBlob(bytes)),0);
+    }
+
+    // R1 (D1286): EACH EMBEDDED FACE IS CHECKED ONCE A PROCESS AND SHARED. The
+    // Go host's comment is the argument: the bytes are in the assembly and
+    // cannot change, so the first use runs kin's `bf-check` and every later
+    // document reads the same array. A face that fails is never kept.
+    static readonly byte[][] bundled=new byte[64][];
+    static readonly object bundledLock=new object();
+    static byte[] BundledFont(int id,string name) {
+        lock(bundledLock) {
+            if(bundled[id]!=null)return bundled[id];
+            using var stream=typeof(Resources).Assembly.GetManifestResourceStream("nome.fonts."+name);
+            using var memory=new System.IO.MemoryStream();
+            if(stream!=null)stream.CopyTo(memory);
+            var b=memory.ToArray();
+            if(Bundledfonts.BfCheck(id,b)!=1)throw new System.InvalidOperationException("bundled-font-integrity");
+            bundled[id]=b;return b;
+        }
     }
 }

@@ -157,7 +157,12 @@ public static class Textfaces {
         int f = 0;
         while (f < nf) {
             int at = TfMemoUpem(memo) + f;
-            nome.Port.CellsSet(memo, at, Metrics.UnitsPerEm((faces)[f]));
+            // R1: -1 marks a face resolve left pending (no bytes).
+            if (nome.Port.BlobLen((faces)[f]) == 0) {
+                nome.Port.CellsSet(memo, at, -1);
+            } else {
+                nome.Port.CellsSet(memo, at, Metrics.UnitsPerEm((faces)[f]));
+            }
             f += 1;
         }
         Fontfeatures.FfFaceFinish(memo, featureRows, featureCount);
@@ -255,6 +260,14 @@ public static class Textfaces {
         if (f < 0) {
             f = 0;
         }
+        // R1: A FACE THE RESOLVE STAGE LEFT PENDING has no bytes, which
+        // `tf-face-set` marks with an em square of -1. The host is told,
+        // fills every pending face and runs the stage again; until then
+        // face nought, which resolve always fetches, keeps the pass sound.
+        if ((f < nome.Port.CellsAt(memo, 1)) && (TfUpem(memo, f) == -1)) {
+            nome.Port.FacePending(f);
+            f = 0;
+        }
         if (el >= 0) {
             if (el < n) {
                 nome.Port.CellsSet(memo, slot, f);
@@ -270,6 +283,10 @@ public static class Textfaces {
             return 0;
         }
         if (j >= (faces).Length) {
+            return 0;
+        }
+        if (nome.Port.BlobLen((faces)[j]) == 0) {
+            nome.Port.FacePending(j);
             return 0;
         }
         if (Cmap.GlyphFor((faces)[j], cp) <= 0) {
@@ -335,8 +352,16 @@ public static class Textfaces {
         nome.Port.Cells has = nome.Port.NewCells();
         int nf = (faces).Length;
         int j = 0;
+        // R1: a pending face is taken to cover what its `unicode-range`
+        // admits. Only a pending ANSWER needs its bytes: every face before
+        // a loaded answer was passed over even so, and passing over fewer
+        // candidates cannot change which one `fm-sift` keeps.
         while (j < nf) {
-            nome.Port.CellsPush(has, TfCovers(faces, cover, ranges, j, cp));
+            if (nome.Port.BlobLen((faces)[j]) == 0) {
+                nome.Port.CellsPush(has, Fontmatch.FmCovers(cover, ranges, j, cp));
+            } else {
+                nome.Port.CellsPush(has, TfCovers(faces, cover, ranges, j, cp));
+            }
             j += 1;
         }
         nome.Port.Cells toks = nome.Port.NewCells();
@@ -346,6 +371,14 @@ public static class Textfaces {
         int held = TfMemoHeld(memo);
         TfFontTokens(t, rows, el, toks);
         f = Fontpick.FpChooseDrawing(t, toks, ff, fnm, ftx, has, cp, inherited, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        if (f >= 0) {
+            if (f < nf) {
+                if (nome.Port.BlobLen((faces)[f]) == 0) {
+                    nome.Port.FacePending(f);
+                    f = -1;
+                }
+            }
+        }
         // THREE QUARTERS FULL EMPTIES IT, so a probe always ends.
         if (nome.Port.CellsAt(memo, held) >= ((TfHashRows() * 3) / 4)) {
             int c = 0;

@@ -164,9 +164,8 @@ func SfRequest(value []byte, start int32, requests *port.Cells) int32 {
 	return 0
 }
 
-func sfRequested(requests *port.Cells, start int32, family []byte) int32 {
-	var canonical *port.Cells = port.NewCells()
-	var n int32 = SfCanon(family, canonical)
+func SfRequestedCps(requests *port.Cells, start int32, canonical *port.Cells, n int32) int32 {
+	// R1: also the bundled faces' own question, over fp-canon's code points.
 	var at int32 = start
 	var alias int32 = bundledfonts.BfFamily(canonical, 0, n, 2)
 	if alias < 0 {
@@ -190,6 +189,12 @@ func sfRequested(requests *port.Cells, start int32, family []byte) int32 {
 		at += span
 	}
 	return 0
+}
+
+func sfRequested(requests *port.Cells, start int32, family []byte) int32 {
+	var canonical *port.Cells = port.NewCells()
+	var n int32 = SfCanon(family, canonical)
+	return SfRequestedCps(requests, start, canonical, n)
 }
 
 func sfUrl(index *port.Cells, row int32, out *port.Bytes) int32 {

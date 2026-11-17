@@ -2,7 +2,7 @@
 ;; D1097 shaper. Source characters, glyph clusters and text chunks stay distinct.
 (ns nome.svgtext
  (:require [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob bytes-push bytes-len blobs-at blobs-len]]
-           [nome.port :refer [cells-at cells-push cells-len cells-set cells-drop blob-len blob-u8]]
+           [nome.port :refer [cells-at cells-push cells-len cells-set cells-drop blob-len blob-u8 face-pending]]
            [nome.dom :refer [node-at node-count nf-kind nf-ns nf-first nf-next nf-parent nf-start nf-span nk-text nk-element]]
            [nome.svgdata :refer [sd-is sd-blob-is sd-attr sd-white sn-pattern sn-text sn-tspan sn-x sn-y sn-dx sn-dy sn-rotate sn-space sn-preserve sn-default]]
            [nome.svgstyle :refer [ss-stride ss-compute ss-family ss-current ss-resolved-dashes]]
@@ -165,10 +165,15 @@
    (while (< k (cells-len descriptor)) (do (bytes-push bytes (cells-at descriptor k)) (set k (+ k 1))))
    (while (< f (blobs-len faces))
     (do (let [^I32 declared (fm-covers declarations ranges f cp)]
-      (if (and (== declared 1) (!= (glyph-for (blobs-at faces f) cp) 0)) (cells-push has 1) (cells-push has 0))) (set f (+ f 1))))
+      (comment "R1: a pending face covers what it declares, as `tf-face-drawing` takes it.")
+      (if (== (blob-len (blobs-at faces f)) 0) (cells-push has declared)
+       (if (and (== declared 1) (!= (glyph-for (blobs-at faces f) cp) 0)) (cells-push has 1) (cells-push has 0)))) (set f (+ f 1))))
    (css-tokenize toks (bytes-blob bytes))
-   (return (fp-choose-drawing (bytes-blob bytes) toks ff fnm ftx has cp 400000000
-             (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))))
+   (let [^I32 got (fp-choose-drawing (bytes-blob bytes) toks ff fnm ftx has cp 400000000
+             (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))]
+    (if (and (>= got 0) (< got (blobs-len faces)))
+     (if (== (blob-len (blobs-at faces got)) 0) (do (face-pending got) (return -1))))
+    (return got)))))
 (defn ^:pub ^I32 st-baseline [^I32 kind ^I32 size ^I32 ascent ^I32 descent ^I32 xheight]
  (if (== kind 1) (return (vp-div (i64 xheight) (i64 2))))
  (if (or (== kind 2) (== kind 7)) (return (vp-div (i64 (+ ascent descent)) (i64 2))))

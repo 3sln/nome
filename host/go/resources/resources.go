@@ -327,11 +327,7 @@ func (r *Resources) Get(reference string) Outcome {
 		if id < 0 {
 			return Outcome{Kind: Absent}
 		}
-		b, err := bundledBytes.ReadFile("fonts/" + u[10:])
-		if err != nil || bundledfonts.BfCheck(id, b) != 1 {
-			panic("bundled-font-integrity")
-		}
-		out := r.charge(Outcome{Kind: Found, Bytes: b}, 0)
+		out := r.charge(Outcome{Kind: Found, Bytes: bundledFont(id, u[10:])}, 0)
 		r.cache[u] = out
 		return out
 	}
@@ -391,4 +387,27 @@ func (r *Resources) decodeData(u string) Outcome {
 		return Outcome{Kind: Failed, Message: fmt.Sprintf("`%s` is not a readable data: URL", u)}
 	}
 	return r.charge(Outcome{Kind: Found, Bytes: port.BytesBlob(b)}, 0)
+}
+
+// R1 (D1286): EACH EMBEDDED FACE IS CHECKED ONCE A PROCESS AND SHARED. The
+// bytes are linked into the binary and cannot change, so the first use of
+// each face runs kin's length and CRC-32 check (`bf-check`) and every later
+// document reads the same verified slice -- D1195 read a fresh copy and
+// checked all of it for every document. A face that fails is not kept, so
+// every use refuses. Nothing writes to a face's bytes.
+var bundledMu sync.Mutex
+var bundledOK = map[int32][]byte{}
+
+func bundledFont(id int32, name string) []byte {
+	bundledMu.Lock()
+	defer bundledMu.Unlock()
+	if b, ok := bundledOK[id]; ok {
+		return b
+	}
+	b, err := bundledBytes.ReadFile("fonts/" + name)
+	if err != nil || bundledfonts.BfCheck(id, b) != 1 {
+		panic("bundled-font-integrity")
+	}
+	bundledOK[id] = b
+	return b
 }

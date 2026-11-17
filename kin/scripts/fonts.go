@@ -64,10 +64,56 @@ func main() {
 	for _, pair := range [][2]string{{"serif", "Tinos"}, {"sans-serif", "Arimo"}, {"monospace", "Cousine"}, {"system-ui", "Arimo"}, {"ui-monospace", "Cousine"}, {"cursive", "Arimo"}, {"fantasy", "Arimo"}, {"math", "'STIX Two Math'"}, {"Arial", "Arimo"}, {"Helvetica", "Arimo"}, {"Times", "Tinos"}, {"'Times New Roman'", "Tinos"}, {"Courier", "Cousine"}, {"'Courier New'", "Cousine"}} {
 		need(bytes.Equal(render(pair[0]), render(pair[1])), "generic/alias PDF "+pair[0])
 	}
+	// R1 (D1286): A DOCUMENT FETCHES THE BUNDLED FACES ITS FAMILY LISTS REACH,
+	// and a fallback face only for a character the reached faces lack. D1195
+	// fetched and checked all fourteen for every document, and no wall-clock
+	// gate saw it (D1285); these are operation counts, so they do not drift
+	// with load. Face nought is fetched too: it is every element's face when
+	// nothing it names matches.
+	size := func(files ...string) int64 {
+		n := int64(0)
+		for _, f := range files {
+			st, err := os.Stat(root + "/host/go/resources/fonts/" + f)
+			need(err == nil, "font size "+f)
+			n += st.Size()
+		}
+		return n
+	}
+	// And the PDF is the one every face filled before layout makes (`FaceAt`
+	// fills them), which is D1195's document.
+	staged := func(body string) (pending, fetched, after int, charged int64) {
+		source := `<html lang="en"><title>Faces</title>` + body + `</html>`
+		e := nome.New(nome.NewConfig())
+		d := e.Expand(source)
+		d.Resolve(e)
+		pending, fetched = d.PendingFaces(), d.FaceCount()-d.PendingFaces()
+		pdf := e.Emit(e.Project(d, medium), d)
+		after, charged = d.PendingFaces(), d.ResourceBytes()
+		e = nome.New(nome.NewConfig())
+		full := e.Expand(source)
+		full.Resolve(e)
+		full.FaceAt(0)
+		need(full.PendingFaces() == 0 && bytes.Equal(pdf, e.Emit(e.Project(full, medium), full)), "faces on demand change no byte: "+body)
+		return
+	}
+	arimo := size("Arimo-Regular.ttf", "Arimo-Bold.ttf", "Arimo-Italic.ttf", "Arimo-BoldItalic.ttf")
+	tinos0 := size("Tinos-Regular.ttf")
+	pending, fetched, after, charged := staged(`<p style="font-family:sans-serif">One family <b>bold</b> <i>italic</i></p>`)
+	need(fetched == 5 && pending == 9, fmt.Sprintf("one family resolves its four faces and face nought: %d fetched, %d pending", fetched, pending))
+	need(after == 9 && charged == arimo+tinos0, fmt.Sprintf("one family lays out without a fallback face: %d pending, %d bytes", after, charged))
+	pending, fetched, after, charged = staged(`<p style="font-family:monospace">Mono</p><p style="font-family:Courier">Courier</p>`)
+	need(fetched == 5 && after == 9 && charged == size("Cousine-Regular.ttf", "Cousine-Bold.ttf", "Cousine-Italic.ttf", "Cousine-BoldItalic.ttf")+tinos0,
+		fmt.Sprintf("a generic and its alias reach one family: %d fetched, %d pending after, %d bytes", fetched, after, charged))
+	pending, fetched, after, charged = staged(`<p style="font-family:'Nobody Has This'">Unknown family, face nought</p>`)
+	need(fetched == 1 && after == 13 && charged == tinos0, fmt.Sprintf("an unknown family uses face nought alone: %d fetched, %d pending after", fetched, after))
+	pending, _, after, charged = staged(`<p style="font-family:sans-serif">Uncovered: 🂡</p>`)
+	need(pending == 9 && after == 0 && charged > arimo+tinos0+size("NotoSansSymbols2-Regular.ttf"),
+		fmt.Sprintf("an uncovered character fills the pending faces: %d pending before, %d after, %d bytes", pending, after, charged))
     // Empty override isolates system modes from the machine running the gate.
     old,had:=os.LookupEnv("NOME_FONT_PATH");os.Setenv("NOME_FONT_PATH","")
     defer func(){if had{os.Setenv("NOME_FONT_PATH",old)}else{os.Unsetenv("NOME_FONT_PATH")}}()
     for _,mode:=range []string{"bundled+system","system+bundled"}{c:=nome.NewConfig();c.Setting("font-sources",mode);g:=nome.New(c);p:=g.Render("<p>Empty system inventory</p>",medium);need(len(p)>100,"B2 mode accepted: "+mode)}
 
 	fmt.Println("  ok   14 runtime identities, 28 integrity refusals, 1,140 kin metrics, 14 generic/alias PDFs and B2 empty-inventory modes")
+	fmt.Println("  ok   R1 faces on demand: one family fetches 5 of 14 and lays out with 9 pending; an alias reaches its family; an unknown family fetches face nought; an uncovered character fills the rest")
 }

@@ -8,7 +8,7 @@
 ;; The production adapter reports 8 for an admission refusal.
 (ns nome.mathlayout
  (:require [nome.lang :refer [I32 I64 i32 i64 Blob Blobs Bytes Cells new-cells new-bytes blobs-at blobs-len bytes-push bytes-blob]]
-           [nome.port :refer [blob-len blob-u8 blob-i16 cells-at cells-len cells-push cells-set cells-drop]]
+           [nome.port :refer [blob-len blob-u8 blob-i16 cells-at cells-len cells-push cells-set cells-drop face-pending]]
            [nome.dom :refer [node-at nf-kind nf-parent nf-first nf-next nf-prev nf-ns nf-start nf-span nk-element nk-text ns-mathml attr-at af-value af-value-span]]
            [nome.mathdata :refer [md-kind md-math md-attr md-attr-is md-blob-is mn-math mn-mrow mn-mi mn-mn mn-mo mn-mtext mn-mspace mn-display mn-block mn-form mn-prefix mn-infix mn-postfix mn-lspace mn-rspace mn-largeop mn-movablelimits mn-stretchy mn-symmetric mn-true mn-false mn-mathvariant mn-normal mn-italic mn-scriptlevel mn-displaystyle mn-width mn-height mn-depth mn-compact mn-math-auto mn-mfrac mn-msqrt mn-mroot mn-msub mn-msup mn-msubsup mn-munder mn-mover mn-munderover mn-linethickness mn-accent mn-accentunder mn-mstyle mn-mpadded mn-minsize mn-maxsize mn-mtable mn-mtr mn-mtd mn-mmultiscripts mn-mprescripts mn-mphantom mn-merror mn-ms mn-maction mn-semantics mn-annotation mn-annotation-xml mn-voffset mn-columnspan mn-rowspan mn-infinity mn-none]]
            [nome.mathstretch :refer [ms-target ms-shape]]
@@ -102,7 +102,9 @@
   (if (and (>= preferred 0) (< preferred (blobs-len faces)))
    (if (== (om-open (blobs-at faces preferred) ctx) 1) (return preferred)))
   (while (< f (blobs-len faces))
-   (do (if (== (om-open (blobs-at faces f) ctx) 1) (return f)) (set f (+ f 1)))))
+   ;; R1: a pending face might be the MATH face; the host fills it.
+   (do (if (== (blob-len (blobs-at faces f)) 0) (face-pending f))
+       (if (== (om-open (blobs-at faces f) ctx) 1) (return f)) (set f (+ f 1)))))
  (if (and (>= preferred 0) (< preferred (blobs-len faces))) (return preferred)) (return 0))
 ;; Dimensionless constants use 1/10000; the other constants use LU.
 (defn ^:pub ^I32 ml-constant [^Blob b ^Cells ctx ^I32 index ^I32 size]

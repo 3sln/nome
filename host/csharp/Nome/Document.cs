@@ -496,6 +496,9 @@ public sealed class Document {
             } else if (cmd==nome.Resolveloop.RsAppendFace()) {
                 int b=i*nome.Resolveloop.RsFaceStride(); nome.Face f=new nome.Face(); f.Sfnt=face.Sfnt; f.Kind=face.Kind; f.UnitsPerEm=face.UnitsPerEm;
                 f.Family=RsField(names,rows,b+1); f.Descr=RsField(names,rows,b+3); faces.Add(f);
+            } else if (cmd==nome.Resolveloop.RsPendingFace()) {
+                int b=i*nome.Resolveloop.RsFaceStride(); nome.Face f=new nome.Face();
+                f.Family=RsField(names,rows,b+1); f.Descr=RsField(names,rows,b+3); f.Url=u; f.Pending=true; faces.Add(f);
             }
             nome.Resolveloop.RsApply(st,rows,names,pending,result,handle); deferredCount=nome.Resolveloop.RsDeferred(st);
         }
@@ -683,6 +686,24 @@ public sealed class Document {
     }
 
     public int TextPass(nome.Engine e, nome.Port.Cells facts,
+        nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
+        nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
+        nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) {
+        // R1: a pass that asked for a pending face runs again once filled;
+        // its outputs are the caller's arenas, so they are emptied first.
+        if (PendingFaces() == 0) return TextPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+        long before = nome.Port.FaceWants();
+        var outs = new[] { facts, model, lines, heights, texts, runs, uni, atomics, intr };
+        var marks = new int[outs.Length];
+        for (int k = 0; k < outs.Length; k++) marks[k] = nome.Port.CellsLen(outs[k]);
+        int n = TextPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+        if (nome.Port.FaceWants() == before) return n;
+        FillFaces();
+        for (int k = 0; k < outs.Length; k++) nome.Port.CellsDrop(outs[k], marks[k]);
+        return TextPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+    }
+
+    private int TextPassOnce(nome.Engine e, nome.Port.Cells facts,
         nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
         nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
         nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) {
@@ -961,6 +982,7 @@ public sealed class Document {
         if (i < 0 || i >= faces.Count) {
             return new string[] {"", "0", ""};
         }
+        FillFaces();
         nome.Face f = faces[i];
         return new string[] { f.Family, f.UnitsPerEm.ToString(System.Globalization.CultureInfo.InvariantCulture), f.Kind };
     }
@@ -970,7 +992,38 @@ public sealed class Document {
         if (i < 0 || i >= faces.Count) {
             return new byte[0];
         }
+        FillFaces();
         return faces[i].Sfnt;
+    }
+
+    // How many faces resolve left pending (R1, D1286) and nothing has filled.
+    public int PendingFaces() {
+        int n = 0;
+        foreach (var f in faces) if (f.Pending) n++;
+        return n;
+    }
+
+    // Every pending face fetched, in order, through the resolve stage's own
+    // registry and charge, and unwrapped as `rs-decode-face` does. Indices do
+    // not move. Unit lengths read faces, so they are measured again.
+    internal void FillFaces() {
+        if (PendingFaces() == 0) return;
+        nome.Resources res = ExpandResources();
+        res.ChargeFrom(resBytes);
+        try {
+            foreach (var f in faces) {
+                if (!f.Pending) continue;
+                f.Pending = false;
+                var fetched = res.Get(f.Url);
+                if (fetched.Kind != 0) continue;
+                nome.Port.Bytes sfnt = nome.Port.NewBytes(), kind = nome.Port.NewBytes();
+                int result = nome.Resolveplan.RpFont(fetched.Bytes, sfnt, kind);
+                f.Sfnt = result == nome.Resolveplan.RpFontRaw() ? fetched.Bytes : nome.Port.BytesBlob(sfnt);
+                f.Kind = RsString(kind, 0, nome.Port.BytesLen(kind));
+                f.UnitsPerEm = nome.Resolveplan.RpEm(f.Sfnt, result);
+            }
+        } finally { resBytes = res.Charged(); }
+        nome.Port.CellsDrop(utSizes, 0); nome.Port.CellsDrop(utLens, 0);
     }
 
     // The document's own base, which is `<base href>` resolved against the
@@ -1285,6 +1338,13 @@ public sealed class Document {
         if (nome.Unitfaces.UfStale(utSizes, Nodes, vp) != 1) {
             return;
         }
+        long before = nome.Port.FaceWants();
+        UfFill();
+        // R1: lengths measured against a pending face are measured again.
+        if (nome.Port.FaceWants() != before && PendingFaces() > 0) { FillFaces(); UfFill(); }
+    }
+
+    private void UfFill() {
         var ufspan = nome.Port.NewCells();
         byte[] ufdesc = FaceTable(ufspan);
         nome.Unitfaces.UfViewportFill(FaceBlobs(), ufdesc, ufspan, utText, utRows,
@@ -1644,6 +1704,8 @@ public sealed class Document {
 
     // The document as bundle text.
     public string Marshal() {
+        // A bundle is self-contained (SPEC 9.1): pending faces travel filled.
+        FillFaces();
         var sb = new System.Text.StringBuilder();
         // THE ROWS ARE BUILT BEFORE THE HEADER, because the header states how many
         // sections follow and the images are not countable until they have been

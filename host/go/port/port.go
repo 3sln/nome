@@ -560,3 +560,20 @@ func FontRead(path []byte, most int32, out *Bytes) int32 {
 	out.V = append(out.V, b...)
 	return 1
 }
+
+// R1 (D1286): A FACE THE RESOLVE STAGE LEFT PENDING was asked for. Kin's
+// face selection calls this where it would have needed a bundled face that no
+// used `font-family` list reached; the host notices the count moved, fills
+// every pending face and runs the stage again. A process-wide counter, not a
+// per-document one: another document's want can only cost this one a
+// spurious refill, never a missed one.
+var faceWants atomic.Int64
+
+// @kin:link:form:face-pending: {:template "port.FacePending({0})" :import "nome/port" :arity 1}
+func FacePending(face int32) int32 {
+	faceWants.Add(1)
+	return 0
+}
+
+// FaceWants is how many times kin has asked for a pending face so far.
+func FaceWants() int64 { return faceWants.Load() }

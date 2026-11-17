@@ -95,6 +95,9 @@ public static class Resolveloop {
     public static int RsLookupCss() {
         return 29;
     }
+    public static int RsPendingFace() {
+        return 30;
+    }
     public static int RsStaticMode() {
         return 0;
     }
@@ -138,14 +141,77 @@ public static class Resolveloop {
     public static int RsTaskStride() {
         return 3;
     }
+    public static int RsRequests() {
+        return 13;
+    }
     public static int RsBegin(nome.Port.Cells st) {
         Settings.SkOf(Settings.SkFontSources());
         int i = 0;
-        while (i < 11) {
+        while (i < RsRequests()) {
             nome.Port.CellsPush(st, 0);
             i += 1;
         }
         return 0;
+    }
+    public static int RsWantAll(nome.Port.Cells st) {
+        // Every bundled face, as D1195 did: a host that cannot fill a face
+        // during layout (wasm's deferred package) asks for all of them.
+        nome.Port.CellsSet(st, 12, 1);
+        return 0;
+    }
+    public static int RsSpan(nome.Port.Bytes text, int at, int n, nome.Port.Bytes @out) {
+        nome.Port.BytesDrop(@out, 0);
+        Resolveplan.RpCopy(@out, nome.Port.BytesBlob(text), at, n);
+        return 0;
+    }
+    internal static int RsUrlOf(nome.Port.Cells rows, nome.Port.Bytes text, int i, int stride, nome.Port.Bytes url) {
+        int b = i * stride;
+        RsSpan(text, nome.Port.CellsAt(rows, b + 5), nome.Port.CellsAt(rows, b + 6), url);
+        return 0;
+    }
+    internal static int RsSame(nome.Port.Bytes a, int at, int n, byte[] b) {
+        if (n != nome.Port.BlobLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.BytesAt(a, at + i) != nome.Port.BlobU8(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int RsFaceWanted(nome.Port.Cells st, nome.Port.Cells rows, nome.Port.Bytes names, int i) {
+        // R1. Whether face row `i` is fetched now: every authored and system
+        // row; and a bundled one when a used family list reaches its family
+        // (`sf-request`'s rows, matched as `fp-pick` matches: the exact name,
+        // the generic, the alias), when it would be face nought (the face
+        // nothing-matched falls back to), or when every face was asked for.
+        if (nome.Port.CellsAt(rows, (i * 9) + 7) < 1) {
+            return 1;
+        }
+        if (Settings.SkOf(Settings.SkFontSources()) > 0) {
+            return 1;
+        }
+        if (nome.Port.CellsAt(st, 12) == 1) {
+            return 1;
+        }
+        // Face nought is known only once no sheet is still to come: a round
+        // that deferred something (wasm's) decides it in the round after.
+        if ((nome.Port.CellsAt(st, 11) == 0) && (nome.Port.CellsAt(st, 4) == 0)) {
+            return 1;
+        }
+        nome.Port.Bytes family = nome.Port.NewBytes();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells canonical = nome.Port.NewCells();
+        RsSpan(names, nome.Port.CellsAt(rows, (i * 9) + 1), nome.Port.CellsAt(rows, (i * 9) + 2), family);
+        Csstokens.CssTokenize(toks, nome.Port.BytesBlob(family));
+        int n = Fontpick.FpCanon(canonical, nome.Port.BytesBlob(family), toks, 0, nome.Port.CellsLen(toks));
+        if (n <= 0) {
+            return 1;
+        }
+        return Systemfonts.SfRequestedCps(st, RsRequests(), canonical, n);
     }
     public static int RsAt(nome.Port.Cells st) {
         return nome.Port.CellsAt(st, 1);
@@ -195,29 +261,6 @@ public static class Resolveloop {
             nome.Port.CellsSet(st, 4, nome.Port.CellsAt(st, 4) + 1);
         }
         return 0;
-    }
-    public static int RsSpan(nome.Port.Bytes text, int at, int n, nome.Port.Bytes @out) {
-        nome.Port.BytesDrop(@out, 0);
-        Resolveplan.RpCopy(@out, nome.Port.BytesBlob(text), at, n);
-        return 0;
-    }
-    internal static int RsUrlOf(nome.Port.Cells rows, nome.Port.Bytes text, int i, int stride, nome.Port.Bytes url) {
-        int b = i * stride;
-        RsSpan(text, nome.Port.CellsAt(rows, b + 5), nome.Port.CellsAt(rows, b + 6), url);
-        return 0;
-    }
-    internal static int RsSame(nome.Port.Bytes a, int at, int n, byte[] b) {
-        if (n != nome.Port.BlobLen(b)) {
-            return 0;
-        }
-        int i = 0;
-        while (i < n) {
-            if (nome.Port.BytesAt(a, at + i) != nome.Port.BlobU8(b, i)) {
-                return 0;
-            }
-            i += 1;
-        }
-        return 1;
     }
     public static int RsPseudos(nome.Port.Cells st, nome.Port.Cells rules, nome.Port.Cells sels) {
         nome.Port.Cells bounds = nome.Port.NewCells();
@@ -421,8 +464,11 @@ public static class Resolveloop {
         nome.Port.Cells info = nome.Port.NewCells();
         int code = RsCode(st);
         int p = 0;
-        if (Settings.SkOf(Settings.SkFontSources()) > 0) {
+        // R1: the families used, for system faces and for bundled ones.
+        if ((Settings.SkOf(Settings.SkFontSources()) > 0) || (nome.Port.CellsAt(st, 12) == 0)) {
             int fontEl = 0;
+            nome.Port.Bytes last = nome.Port.NewBytes();
+            int seen = 0;
             while (fontEl < nome.Port.CellsLen(els)) {
                 int element = nome.Port.CellsAt(els, fontEl);
                 nome.Port.Bytes family = nome.Port.NewBytes();
@@ -434,7 +480,13 @@ public static class Resolveloop {
                         Substitute.SuPseudoText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, element, fontRow, 0, family);
                     }
                 }
-                Systemfonts.SfRequest(nome.Port.BytesBlob(family), 11, st);
+                // An inherited list repeats element after element; ask once.
+                if ((seen == 0) || (RsSame(last, 0, nome.Port.BytesLen(last), nome.Port.BytesBlob(family)) == 0)) {
+                    Systemfonts.SfRequest(nome.Port.BytesBlob(family), RsRequests(), st);
+                    nome.Port.BytesDrop(last, 0);
+                    Resolveplan.RpCopy(last, nome.Port.BytesBlob(family), 0, nome.Port.BytesLen(family));
+                    seen = 1;
+                }
                 fontEl += 1;
             }
         }
@@ -606,7 +658,7 @@ public static class Resolveloop {
                 if (i < sheets) {
                     return RsCommand(st, RsPlanFonts());
                 }
-                Systemfonts.SfPlan(st, 11, rows, names);
+                Systemfonts.SfPlan(st, RsRequests(), rows, names);
                 RsPhase(st, 10);
             }
         }
@@ -614,8 +666,27 @@ public static class Resolveloop {
             return RsCommand(st, RsLinkImages());
         }
         if (nome.Port.CellsAt(st, 0) == 10) {
+            // A round that deferred something (wasm's) runs again and appends
+            // its faces then; a pending one appended now would be appended twice.
+            int skipping = 1;
+            while (skipping == 1) {
+                int skipRow = RsAt(st);
+                if ((skipRow < (nome.Port.CellsLen(rows) / 9)) && (nome.Port.CellsAt(st, 4) > 0)) {
+                    if (RsFaceWanted(st, rows, names, skipRow) == 0) {
+                        RsAdvance(st);
+                    } else {
+                        skipping = 0;
+                    }
+                } else {
+                    skipping = 0;
+                }
+            }
             if (RsAt(st) < (nome.Port.CellsLen(rows) / 9)) {
-                RsUrlOf(rows, names, RsAt(st), 9, url);
+                int faceRow = RsAt(st);
+                RsUrlOf(rows, names, faceRow, 9, url);
+                if (RsFaceWanted(st, rows, names, faceRow) == 0) {
+                    return RsCommand(st, RsPendingFace());
+                }
                 return RsCommand(st, RsLookupFace());
             }
         }
@@ -798,6 +869,10 @@ public static class Resolveloop {
         }
         if (cmd == RsFetchFace()) {
             RsDefer(st, result);
+            // R1: a face a later round will append still precedes face nought.
+            if (result == 6) {
+                nome.Port.CellsSet(st, 11, nome.Port.CellsAt(st, 11) + 1);
+            }
             if (result == 0) {
                 RsCommand(st, RsDecodeFace());
             } else {
@@ -811,9 +886,11 @@ public static class Resolveloop {
                 RsAdvance(st);
             }
         }
-        if (cmd == RsAppendFace()) {
+        if ((cmd == RsAppendFace()) || (cmd == RsPendingFace())) {
             int group = nome.Port.CellsAt(rows, i * 9);
-            if (nome.Port.CellsAt(rows, (i * 9) + 7) <= 0) {
+            // A pending face stands for its rule as a fetched one does.
+            nome.Port.CellsSet(st, 11, nome.Port.CellsAt(st, 11) + 1);
+            if ((cmd == RsAppendFace()) && (nome.Port.CellsAt(rows, (i * 9) + 7) <= 0)) {
                 RsCount(st);
             }
             while ((RsAt(st) < (nome.Port.CellsLen(rows) / 9)) && (nome.Port.CellsAt(rows, RsAt(st) * 9) == group)) {

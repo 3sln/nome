@@ -211,6 +211,9 @@ public final class Mathlayout {
             }
         }
         while (f < (faces).length) {
+            if (nome.Port.blobLen((faces)[f]) == 0) {
+                nome.Port.facePending(f);
+            }
             if (Otmath.omOpen((faces)[f], ctx) == 1) {
                 return f;
             }

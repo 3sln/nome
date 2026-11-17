@@ -237,11 +237,7 @@ public final class Resources {
         if (scheme.equals("nome-font")) {
             int id=Bundledfonts.bfId(utf8(url));
             if(id<0)return Outcome.absent();
-            try(var stream=Resources.class.getResourceAsStream("/nome/fonts/"+url.substring(10))) {
-                byte[] b=stream==null?new byte[0]:stream.readAllBytes();
-                if(Bundledfonts.bfCheck(id,b)!=1)throw new IllegalStateException("bundled-font-integrity");
-                Outcome out=charge(Outcome.found(b),0);cache.put(url,out);return out;
-            } catch(java.io.IOException e) {throw new IllegalStateException("bundled-font-integrity",e);}
+            Outcome out=charge(Outcome.found(bundledFont(id,url.substring(10))),0);cache.put(url,out);return out;
         }
         Resolver f = resolvers.get(scheme);
         if (f == null) {
@@ -272,5 +268,19 @@ public final class Resources {
     private Outcome decodeData(String url) {
         var bytes=Port.newBytes();if(Resolverpolicy.spData(utf8(url),bytes)==0)return Outcome.failed("`"+url+"` is not a readable data: URL");
         return charge(Outcome.found(Port.bytesBlob(bytes)),0);
+    }
+
+    // R1 (D1286): EACH EMBEDDED FACE IS CHECKED ONCE A PROCESS AND SHARED. The
+    // Go host's comment is the argument: the bytes are in the jar and cannot
+    // change, so the first use runs kin's `bf-check` and every later document
+    // reads the same array. A face that fails is never kept. Nothing writes to it.
+    private static final byte[][] BUNDLED=new byte[64][];
+    static synchronized byte[] bundledFont(int id,String name) {
+        if(BUNDLED[id]!=null)return BUNDLED[id];
+        try(var stream=Resources.class.getResourceAsStream("/nome/fonts/"+name)) {
+            byte[] b=stream==null?new byte[0]:stream.readAllBytes();
+            if(Bundledfonts.bfCheck(id,b)!=1)throw new IllegalStateException("bundled-font-integrity");
+            BUNDLED[id]=b;return b;
+        } catch(java.io.IOException e) {throw new IllegalStateException("bundled-font-integrity",e);}
     }
 }

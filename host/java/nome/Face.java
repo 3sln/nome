@@ -25,4 +25,9 @@ public final class Face {
     /// `font-stretch` joined by semicolons -- what `fp-describe` reads to match
     /// an element to this face (D898).
     public String descr = "";
+    /// Where a PENDING face's bytes are (R1, D1286): a bundled face no used
+    /// `font-family` list reached keeps its place with no bytes until layout
+    /// asks for it. See the Go host's `fillFaces`.
+    String url = "";
+    boolean pending;
 }

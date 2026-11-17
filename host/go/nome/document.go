@@ -1022,6 +1022,12 @@ func (d *Document) resolveStage(e *Engine) int {
 			f.Family = text(port.CellsAt(rows, b+1), port.CellsAt(rows, b+2))
 			f.Descr = text(port.CellsAt(rows, b+3), port.CellsAt(rows, b+4))
 			d.faces = append(d.faces, &f)
+		case resolveloop.RsPendingFace():
+			b := i * resolveloop.RsFaceStride()
+			d.faces = append(d.faces, &Face{
+				Family: text(port.CellsAt(rows, b+1), port.CellsAt(rows, b+2)),
+				Descr:  text(port.CellsAt(rows, b+3), port.CellsAt(rows, b+4)),
+				url:    string(url.V), pending: true})
 		}
 		resolveloop.RsApply(st, rows, names, pending, result, handle)
 		d.deferred = int(resolveloop.RsDeferred(st))
@@ -1176,16 +1182,25 @@ type Face struct {
 	// match an element to this face (D898). Until then every face was
 	// weight 400, upright and normal-width, whatever its rule said.
 	Descr string
+	// url: where a PENDING face's bytes are (R1, D1286). Kin's resolve
+	// fetches a bundled face only when a used `font-family` list reaches it;
+	// any other keeps its place in the order with no bytes, and the host
+	// fills it if layout asks (`fillFaces`).
+	url     string
+	pending bool
 }
 
 // FaceCount is how many `@font-face` rules the resolve phase filled.
 func (d *Document) FaceCount() int { return len(d.faces) }
 
-// FaceAt is one of them, in the order the document declared them.
+// FaceAt is one of them, in the order the document declared them. A face
+// still pending (R1) is filled first: the answer is the face, not whether
+// layout has needed it yet.
 func (d *Document) FaceAt(i int) (family string, upem int32, kind string) {
 	if i < 0 || i >= len(d.faces) {
 		return "", 0, ""
 	}
+	d.fillFaces()
 	f := d.faces[i]
 	return f.Family, f.UnitsPerEm, f.Kind
 }
@@ -1195,7 +1210,69 @@ func (d *Document) FaceBytes(i int) []byte {
 	if i < 0 || i >= len(d.faces) {
 		return nil
 	}
+	d.fillFaces()
 	return d.faces[i].Sfnt
+}
+
+// PendingFaces is how many faces the resolve stage left unfetched because no
+// used `font-family` list reached them (R1, D1286) and nothing has filled yet.
+func (d *Document) PendingFaces() int {
+	n := 0
+	for _, f := range d.faces {
+		if f.pending {
+			n++
+		}
+	}
+	return n
+}
+
+// fillFaces fetches every pending face, in order, through the resolve
+// stage's own registry and charge, and unwraps it as `rs-decode-face` does.
+// Indices do not move: a pending face held its place.
+func (d *Document) fillFaces() {
+	if d.PendingFaces() == 0 {
+		return
+	}
+	res := d.expandResources()
+	res.ChargeFrom(d.resBytes)
+	defer func() { d.resBytes = res.Charged() }()
+	for _, f := range d.faces {
+		if !f.pending {
+			continue
+		}
+		fetched := res.Get(f.url)
+		f.pending = false
+		if fetched.Kind != resources.Found {
+			continue
+		}
+		sfnt, kind := port.NewBytes(), port.NewBytes()
+		result := resolveplan.RpFont(fetched.Bytes, sfnt, kind)
+		program := sfnt.V
+		if result == resolveplan.RpFontRaw() {
+			program = fetched.Bytes
+		}
+		f.Sfnt, f.Kind, f.UnitsPerEm = program, string(kind.V), resolveplan.RpEm(program, result)
+	}
+	// Unit lengths read faces (`uf-viewport-fill`); they are measured again.
+	if d.utSizes != nil {
+		d.utSizes, d.utLens = port.NewCells(), port.NewCells()
+	}
+}
+
+// withFaces runs one face-reading stage. When kin asked for a face resolve
+// left pending (`face-pending`), every pending face is filled and the stage
+// runs again: its first answer was made without that face.
+func (d *Document) withFaces(stage func()) {
+	if d.PendingFaces() == 0 {
+		stage()
+		return
+	}
+	before := port.FaceWants()
+	stage()
+	if port.FaceWants() != before {
+		d.fillFaces()
+		stage()
+	}
 }
 
 // Immutable image task: kin reads the header; the native result owns its fields.
@@ -1581,13 +1658,31 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	if d.autoBlock == nil {
 		d.autoBlock = port.NewCells()
 	}
-	bands := port.NewCells()
-	t, r, sz, l := d.lens()
-	faces, fdesc, fspan := d.faceTable()
-	return textpass.TpTextPass(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r,
-		sz, l, d.wmTable(), d.imageTable(), faces, fdesc, fspan, facts, model,
-		lines, heights, texts, runs, uni, atomics, intr, bands, d.autoBlock,
-		d.linkRows, d.boxRoot, inline, dir, d.cfg.RootFontSize)
+	// R1: a pass that asked for a pending face runs again once filled; its
+	// outputs are the caller's arenas, so they are emptied back first.
+	outs := []*port.Cells{facts, model, lines, heights, texts, runs, uni, atomics, intr}
+	marks := make([]int32, len(outs))
+	for k, c := range outs {
+		marks[k] = port.CellsLen(c)
+	}
+	var got int32
+	first := true
+	d.withFaces(func() {
+		if !first {
+			for k, c := range outs {
+				port.CellsDrop(c, marks[k])
+			}
+		}
+		first = false
+		bands := port.NewCells()
+		t, r, sz, l := d.lens()
+		faces, fdesc, fspan := d.faceTable()
+		got = textpass.TpTextPass(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r,
+			sz, l, d.wmTable(), d.imageTable(), faces, fdesc, fspan, facts, model,
+			lines, heights, texts, runs, uni, atomics, intr, bands, d.autoBlock,
+			d.linkRows, d.boxRoot, inline, dir, d.cfg.RootFontSize)
+	})
+	return got
 }
 
 // imageTable is `nome.paintfill`'s `imgs` arena (SPEC §5.6): each node's
@@ -1835,10 +1930,12 @@ func (d *Document) used() ([]byte, *port.Cells) {
 	substitute.SuFill(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext, d.cdt,
 		d.cw[3], d.cw[4], d.utb, d.utRows, d.utSeen, sy[0], sy[1], sy[2], sy[3])
 	if unitfaces.UfStale(d.utSizes, d.Nodes, d.vp) == 1 {
-		faces, fdesc, fspan := d.faceTable()
-		unitfaces.UfViewportFill(faces, fdesc, fspan, d.utb.V, d.utRows, d.Nodes,
-			d.utSizes, d.utLens, sy[1], d.cfg.RootFontSize, d.cfg.ViewportWidth,
-			d.cfg.ViewportHeight, d.vp)
+		d.withFaces(func() {
+			faces, fdesc, fspan := d.faceTable()
+			unitfaces.UfViewportFill(faces, fdesc, fspan, d.utb.V, d.utRows, d.Nodes,
+				d.utSizes, d.utLens, sy[1], d.cfg.RootFontSize, d.cfg.ViewportWidth,
+				d.cfg.ViewportHeight, d.vp)
+		})
 	}
 	return d.utb.V, d.utRows
 }
@@ -1868,6 +1965,9 @@ func (d *Document) faceTable() ([][]byte, []byte, *port.Cells) {
 // Marshal writes the document as SPEC §9.1's bundle: one self-contained
 // value that four targets can be handed and compared on.
 func (d *Document) Marshal() string {
+	// A BUNDLE IS SELF-CONTAINED (SPEC 9.1), so a face resolve left pending
+	// travels with its bytes like every other (R1).
+	d.fillFaces()
 	var sb strings.Builder
 	// THE ROWS ARE BUILT BEFORE THE HEADER, because the header states how
 	// many sections follow and the images are not countable until they
@@ -2583,7 +2683,8 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	started := time.Now()
-	result := e.emitStage(p, d)
+	var result []byte
+	d.withFaces(func() { result = e.emitStage(p, d) })
 	limits.LkStage(time.Since(started).Nanoseconds())
 	return result
 }
@@ -2634,7 +2735,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	started := time.Now()
-	result := e.projectStage(d, m)
+	var result *Projection
+	d.withFaces(func() { result = e.projectStage(d, m) })
 	limits.LkStage(time.Since(started).Nanoseconds())
 	return result
 }

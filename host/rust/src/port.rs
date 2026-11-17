@@ -683,3 +683,17 @@ pub fn font_read(path:&[u8],most:i32,out:&mut Vec<u8>)->i32 {
   if let Ok(p)=std::str::from_utf8(path){if let Ok(f)=std::fs::File::open(p){let mut b=Vec::new();if f.take(most as u64+1).read_to_end(&mut b).is_ok()&&b.len()<=most as usize {out.extend(b);return 1;}}}0
  }
 }
+
+// R1 (D1286): A FACE THE RESOLVE STAGE LEFT PENDING was asked for. The Go
+// half's comment is the argument: kin's face selection calls this where it
+// would have needed a bundled face no used `font-family` list reached, and the
+// host fills every pending face and runs the stage again when the count moved.
+// Process-wide: another document's want can only cost a spurious refill.
+static FACE_WANTS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+// @kin:link:form:face-pending: {:template "crate::port::face_pending({0})" :arity 1}
+pub fn face_pending(_face: i32) -> i32 {
+    FACE_WANTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    0
+}
+/// How many times kin has asked for a pending face so far.
+pub fn face_wants() -> i64 { FACE_WANTS.load(std::sync::atomic::Ordering::SeqCst) }

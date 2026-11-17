@@ -243,6 +243,9 @@ func MlFont(faces [][]byte, preferred int32) int32 {
 		}
 	}
 	for f < int32(len(faces)) {
+		if port.BlobLen((faces)[f]) == 0 {
+			port.FacePending(f)
+		}
 		if otmath.OmOpen((faces)[f], ctx) == 1 {
 			return f
 		}

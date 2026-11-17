@@ -24,4 +24,9 @@ public sealed class Face {
     // joined by semicolons -- what `fp-describe` reads to match an element to
     // this face (D898).
     public string Descr = "";
+    // Where a PENDING face's bytes are (R1, D1286): a bundled face no used
+    // `font-family` list reached keeps its place with no bytes until layout
+    // asks for it. See the Go host's `fillFaces`.
+    internal string Url = "";
+    internal bool Pending;
 }

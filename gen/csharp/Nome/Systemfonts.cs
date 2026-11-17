@@ -148,9 +148,8 @@ public static class Systemfonts {
         }
         return 0;
     }
-    internal static int SfRequested(nome.Port.Cells requests, int start, byte[] family) {
-        nome.Port.Cells canonical = nome.Port.NewCells();
-        int n = SfCanon(family, canonical);
+    public static int SfRequestedCps(nome.Port.Cells requests, int start, nome.Port.Cells canonical, int n) {
+        // R1: also the bundled faces' own question, over fp-canon's code points.
         int at = start;
         int alias = Bundledfonts.BfFamily(canonical, 0, n, 2);
         if (alias < 0) {
@@ -174,6 +173,11 @@ public static class Systemfonts {
             at += span;
         }
         return 0;
+    }
+    internal static int SfRequested(nome.Port.Cells requests, int start, byte[] family) {
+        nome.Port.Cells canonical = nome.Port.NewCells();
+        int n = SfCanon(family, canonical);
+        return SfRequestedCps(requests, start, canonical, n);
     }
     internal static int SfUrl(nome.Port.Cells index, int row, nome.Port.Bytes @out) {
         Systemfontmeta.SfWord(0, @out);

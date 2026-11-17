@@ -95,6 +95,9 @@ public final class Resolveloop {
     public static int rsLookupCss() {
         return 29;
     }
+    public static int rsPendingFace() {
+        return 30;
+    }
     public static int rsStaticMode() {
         return 0;
     }
@@ -138,14 +141,77 @@ public final class Resolveloop {
     public static int rsTaskStride() {
         return 3;
     }
+    public static int rsRequests() {
+        return 13;
+    }
     public static int rsBegin(nome.Port.Cells st) {
         Settings.skOf(Settings.skFontSources());
         int i = 0;
-        while (i < 11) {
+        while (i < rsRequests()) {
             nome.Port.cellsPush(st, 0);
             i += 1;
         }
         return 0;
+    }
+    public static int rsWantAll(nome.Port.Cells st) {
+        // Every bundled face, as D1195 did: a host that cannot fill a face
+        // during layout (wasm's deferred package) asks for all of them.
+        nome.Port.cellsSet(st, 12, 1);
+        return 0;
+    }
+    public static int rsSpan(nome.Port.Bytes text, int at, int n, nome.Port.Bytes out) {
+        nome.Port.bytesDrop(out, 0);
+        Resolveplan.rpCopy(out, nome.Port.bytesBlob(text), at, n);
+        return 0;
+    }
+    public static int rsUrlOf(nome.Port.Cells rows, nome.Port.Bytes text, int i, int stride, nome.Port.Bytes url) {
+        int b = i * stride;
+        rsSpan(text, nome.Port.cellsAt(rows, b + 5), nome.Port.cellsAt(rows, b + 6), url);
+        return 0;
+    }
+    public static int rsSame(nome.Port.Bytes a, int at, int n, byte[] b) {
+        if (n != nome.Port.blobLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.bytesAt(a, at + i) != nome.Port.blobU8(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int rsFaceWanted(nome.Port.Cells st, nome.Port.Cells rows, nome.Port.Bytes names, int i) {
+        // R1. Whether face row `i` is fetched now: every authored and system
+        // row; and a bundled one when a used family list reaches its family
+        // (`sf-request`'s rows, matched as `fp-pick` matches: the exact name,
+        // the generic, the alias), when it would be face nought (the face
+        // nothing-matched falls back to), or when every face was asked for.
+        if (nome.Port.cellsAt(rows, (i * 9) + 7) < 1) {
+            return 1;
+        }
+        if (Settings.skOf(Settings.skFontSources()) > 0) {
+            return 1;
+        }
+        if (nome.Port.cellsAt(st, 12) == 1) {
+            return 1;
+        }
+        // Face nought is known only once no sheet is still to come: a round
+        // that deferred something (wasm's) decides it in the round after.
+        if ((nome.Port.cellsAt(st, 11) == 0) && (nome.Port.cellsAt(st, 4) == 0)) {
+            return 1;
+        }
+        nome.Port.Bytes family = nome.Port.newBytes();
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells canonical = nome.Port.newCells();
+        rsSpan(names, nome.Port.cellsAt(rows, (i * 9) + 1), nome.Port.cellsAt(rows, (i * 9) + 2), family);
+        Csstokens.cssTokenize(toks, nome.Port.bytesBlob(family));
+        int n = Fontpick.fpCanon(canonical, nome.Port.bytesBlob(family), toks, 0, nome.Port.cellsLen(toks));
+        if (n <= 0) {
+            return 1;
+        }
+        return Systemfonts.sfRequestedCps(st, rsRequests(), canonical, n);
     }
     public static int rsAt(nome.Port.Cells st) {
         return nome.Port.cellsAt(st, 1);
@@ -195,29 +261,6 @@ public final class Resolveloop {
             nome.Port.cellsSet(st, 4, nome.Port.cellsAt(st, 4) + 1);
         }
         return 0;
-    }
-    public static int rsSpan(nome.Port.Bytes text, int at, int n, nome.Port.Bytes out) {
-        nome.Port.bytesDrop(out, 0);
-        Resolveplan.rpCopy(out, nome.Port.bytesBlob(text), at, n);
-        return 0;
-    }
-    public static int rsUrlOf(nome.Port.Cells rows, nome.Port.Bytes text, int i, int stride, nome.Port.Bytes url) {
-        int b = i * stride;
-        rsSpan(text, nome.Port.cellsAt(rows, b + 5), nome.Port.cellsAt(rows, b + 6), url);
-        return 0;
-    }
-    public static int rsSame(nome.Port.Bytes a, int at, int n, byte[] b) {
-        if (n != nome.Port.blobLen(b)) {
-            return 0;
-        }
-        int i = 0;
-        while (i < n) {
-            if (nome.Port.bytesAt(a, at + i) != nome.Port.blobU8(b, i)) {
-                return 0;
-            }
-            i += 1;
-        }
-        return 1;
     }
     public static int rsPseudos(nome.Port.Cells st, nome.Port.Cells rules, nome.Port.Cells sels) {
         nome.Port.Cells bounds = nome.Port.newCells();
@@ -421,8 +464,11 @@ public final class Resolveloop {
         nome.Port.Cells info = nome.Port.newCells();
         int code = rsCode(st);
         int p = 0;
-        if (Settings.skOf(Settings.skFontSources()) > 0) {
+        // R1: the families used, for system faces and for bundled ones.
+        if ((Settings.skOf(Settings.skFontSources()) > 0) || (nome.Port.cellsAt(st, 12) == 0)) {
             int fontEl = 0;
+            nome.Port.Bytes last = nome.Port.newBytes();
+            int seen = 0;
             while (fontEl < nome.Port.cellsLen(els)) {
                 int element = nome.Port.cellsAt(els, fontEl);
                 nome.Port.Bytes family = nome.Port.newBytes();
@@ -434,7 +480,13 @@ public final class Resolveloop {
                         Substitute.suPseudoText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, element, fontRow, 0, family);
                     }
                 }
-                Systemfonts.sfRequest(nome.Port.bytesBlob(family), 11, st);
+                // An inherited list repeats element after element; ask once.
+                if ((seen == 0) || (rsSame(last, 0, nome.Port.bytesLen(last), nome.Port.bytesBlob(family)) == 0)) {
+                    Systemfonts.sfRequest(nome.Port.bytesBlob(family), rsRequests(), st);
+                    nome.Port.bytesDrop(last, 0);
+                    Resolveplan.rpCopy(last, nome.Port.bytesBlob(family), 0, nome.Port.bytesLen(family));
+                    seen = 1;
+                }
                 fontEl += 1;
             }
         }
@@ -606,7 +658,7 @@ public final class Resolveloop {
                 if (i < sheets) {
                     return rsCommand(st, rsPlanFonts());
                 }
-                Systemfonts.sfPlan(st, 11, rows, names);
+                Systemfonts.sfPlan(st, rsRequests(), rows, names);
                 rsPhase(st, 10);
             }
         }
@@ -614,8 +666,27 @@ public final class Resolveloop {
             return rsCommand(st, rsLinkImages());
         }
         if (nome.Port.cellsAt(st, 0) == 10) {
+            // A round that deferred something (wasm's) runs again and appends
+            // its faces then; a pending one appended now would be appended twice.
+            int skipping = 1;
+            while (skipping == 1) {
+                int skipRow = rsAt(st);
+                if ((skipRow < (nome.Port.cellsLen(rows) / 9)) && (nome.Port.cellsAt(st, 4) > 0)) {
+                    if (rsFaceWanted(st, rows, names, skipRow) == 0) {
+                        rsAdvance(st);
+                    } else {
+                        skipping = 0;
+                    }
+                } else {
+                    skipping = 0;
+                }
+            }
             if (rsAt(st) < (nome.Port.cellsLen(rows) / 9)) {
-                rsUrlOf(rows, names, rsAt(st), 9, url);
+                int faceRow = rsAt(st);
+                rsUrlOf(rows, names, faceRow, 9, url);
+                if (rsFaceWanted(st, rows, names, faceRow) == 0) {
+                    return rsCommand(st, rsPendingFace());
+                }
                 return rsCommand(st, rsLookupFace());
             }
         }
@@ -798,6 +869,10 @@ public final class Resolveloop {
         }
         if (cmd == rsFetchFace()) {
             rsDefer(st, result);
+            // R1: a face a later round will append still precedes face nought.
+            if (result == 6) {
+                nome.Port.cellsSet(st, 11, nome.Port.cellsAt(st, 11) + 1);
+            }
             if (result == 0) {
                 rsCommand(st, rsDecodeFace());
             } else {
@@ -811,9 +886,11 @@ public final class Resolveloop {
                 rsAdvance(st);
             }
         }
-        if (cmd == rsAppendFace()) {
+        if ((cmd == rsAppendFace()) || (cmd == rsPendingFace())) {
             int group = nome.Port.cellsAt(rows, i * 9);
-            if (nome.Port.cellsAt(rows, (i * 9) + 7) <= 0) {
+            // A pending face stands for its rule as a fetched one does.
+            nome.Port.cellsSet(st, 11, nome.Port.cellsAt(st, 11) + 1);
+            if ((cmd == rsAppendFace()) && (nome.Port.cellsAt(rows, (i * 9) + 7) <= 0)) {
                 rsCount(st);
             }
             while ((rsAt(st) < (nome.Port.cellsLen(rows) / 9)) && (nome.Port.cellsAt(rows, rsAt(st) * 9) == group)) {

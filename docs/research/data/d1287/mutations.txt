@@ -1,0 +1,5 @@
+RED kin/resolveloop.kin: every bundled face wanted (eager) ['panic: fonts: one family resolves its four faces and face nought: 14 fetched, 0 pending']
+RED kin/resolveloop.kin: face nought not fetched ['panic: fonts: one family resolves its four faces and face nought: 4 fetched, 10 pending']
+RED kin/textfaces.kin: pending fallback answer not reported ['panic: fonts: faces on demand change no byte: <p style="font-family:sans-serif">Uncovered: 🂡</p>']
+RED kin/textfaces.kin: pending face taken as not covering ['panic: fonts: faces on demand change no byte: <p style="font-family:sans-serif">Uncovered: 🂡</p>']
+RED host/go/nome/document.go: stage not run again after the fill ['panic: fonts: faces on demand change no byte: <p style="font-family:sans-serif">Uncovered: 🂡</p>']

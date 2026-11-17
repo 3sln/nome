@@ -954,7 +954,11 @@ pub extern "C" fn nome_project(eng:i32,doc:i32,medium:i32)->i32 {
  ENGINES.with(|es| MEDIA.with(|ms| {
   match (es.borrow().get(eng as usize),ms.borrow().get(medium as usize)) {
    (Some(e),Some(Some(m)))=>with(doc,-1,|d|{
+    // R1: a pending bundled face layout asks for is WANTED by this document,
+    // as in a resolve round; the SDK supplies it and projects again.
+    RESOLVING.with(|c| c.set(doc));
     let projection=e.project(d,*m);
+    RESOLVING.with(|c| c.set(-1));
     PROJECTIONS.with(|ps|{let mut ps=ps.borrow_mut();let value=Some((eng,doc,projection));
      if let Some(i)=ps.iter().position(Option::is_none){ps[i]=value;i as i32}else{ps.push(value);(ps.len()-1) as i32}})
    }),_=>-1,
@@ -966,7 +970,9 @@ pub extern "C" fn nome_emit_projected(eng:i32,doc:i32,projection:i32)->i32 {
  ENGINES.with(|es|PROJECTIONS.with(|ps|{
   match (es.borrow().get(eng as usize),ps.borrow_mut().get_mut(projection as usize)) {
    (Some(e),Some(Some((owner,source,p)))) if *owner==eng && *source==doc =>with(doc,-1,|d|{
-    let bytes=e.emit(p,d);let n=bytes.len() as i32;RESULT.with(|r|*r.borrow_mut()=bytes);n
+    RESOLVING.with(|c| c.set(doc));
+    let bytes=e.emit(p,d);
+    RESOLVING.with(|c| c.set(-1));let n=bytes.len() as i32;RESULT.with(|r|*r.borrow_mut()=bytes);n
    }),_=>-1,
   }
  }))

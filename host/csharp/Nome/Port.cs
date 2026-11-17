@@ -515,4 +515,13 @@ public static class Port {
     }
     // @kin:link:form:font-read: {:template "nome.Port.FontRead({0}, {1}, {2})" :arity 3}
     public static int FontRead(byte[] path,int most,Bytes output){try{using var f=System.IO.File.OpenRead(System.Text.Encoding.UTF8.GetString(path));using var m=new System.IO.MemoryStream();byte[] buffer=new byte[8192];while(m.Length<=most){int n=f.Read(buffer,0,(int)System.Math.Min(buffer.Length,most+1-m.Length));if(n==0)break;m.Write(buffer,0,n);}if(m.Length>most)return 0;foreach(byte b in m.ToArray())BytesPush(output,b);return 1;}catch(System.IO.IOException){return 0;}catch(System.UnauthorizedAccessException){return 0;}}
+
+    // R1 (D1286): A FACE THE RESOLVE STAGE LEFT PENDING was asked for. The Go
+    // half's comment is the argument; process-wide, so another document's
+    // want can only cost a spurious refill, never a missed one.
+    static long faceWants;
+    // @kin:link:form:face-pending: {:template "nome.Port.FacePending({0})" :arity 1}
+    public static int FacePending(int face) { System.Threading.Interlocked.Increment(ref faceWants); return 0; }
+    /// <summary>How many times kin has asked for a pending face so far.</summary>
+    public static long FaceWants() { return System.Threading.Interlocked.Read(ref faceWants); }
 }

@@ -152,9 +152,8 @@ pub fn sf_request(value: &[u8], start: i32, mut requests: &mut crate::port::Cell
     }
     return 0;
 }
-pub(crate) fn sf_requested(requests: &mut crate::port::Cells, start: i32, family: &[u8]) -> i32 {
-    let canonical: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let n: i32 = sf_canon(family, canonical);
+pub fn sf_requested_cps(requests: &mut crate::port::Cells, start: i32, canonical: &mut crate::port::Cells, n: i32) -> i32 {
+    // R1: also the bundled faces' own question, over fp-canon's code points.
     let mut at: i32 = start;
     let mut alias: i32 = bf_family(canonical, 0, n, 2);
     if alias < 0 {
@@ -178,6 +177,11 @@ pub(crate) fn sf_requested(requests: &mut crate::port::Cells, start: i32, family
         at += span;
     }
     return 0;
+}
+pub(crate) fn sf_requested(requests: &mut crate::port::Cells, start: i32, family: &[u8]) -> i32 {
+    let canonical: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = sf_canon(family, canonical);
+    return sf_requested_cps(requests, start, canonical, n);
 }
 pub(crate) fn sf_url(index: &mut crate::port::Cells, row: i32, mut out: &mut Vec<u8>) -> i32 {
     sf_word(0, out);

@@ -770,6 +770,13 @@ both determined. So the resolve phase computes the **closure**: every face any
 character in this document could need, fallback included, resolved up front and
 parked in the resource table.
 
+The closure is computed at the face table's granularity, not the fetch's
+(D1286): every face keeps its place in the table, but a bundled face no used
+`font-family` list reaches is left *pending*, with no bytes. Layout that would
+need one -- a fallback for an uncovered character -- says so; the host fills the
+pending faces and runs the stage again from its start, so no answer ever depends
+on whether a face was fetched early or late, and layout itself never waits.
+
 **A face has two origins, and both are in the closure.**
 
 * **`@font-face src: url(…)` resolves through `Resource`** (§5.3), like every

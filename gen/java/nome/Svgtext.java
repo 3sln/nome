@@ -361,7 +361,10 @@ public final class Svgtext {
         }
         while (f < (faces).length) {
             int declared = Fontmatch.fmCovers(declarations, ranges, f, cp);
-            if ((declared == 1) && (Cmap.glyphFor((faces)[f], cp) != 0)) {
+            // R1: a pending face covers what it declares, as `tf-face-drawing` takes it.
+            if (nome.Port.blobLen((faces)[f]) == 0) {
+                nome.Port.cellsPush(has, declared);
+            } else if ((declared == 1) && (Cmap.glyphFor((faces)[f], cp) != 0)) {
                 nome.Port.cellsPush(has, 1);
             } else {
                 nome.Port.cellsPush(has, 0);
@@ -369,7 +372,14 @@ public final class Svgtext {
             f += 1;
         }
         Csstokens.cssTokenize(toks, nome.Port.bytesBlob(bytes));
-        return Fontpick.fpChooseDrawing(nome.Port.bytesBlob(bytes), toks, ff, fnm, ftx, has, cp, 400000000, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        int got = Fontpick.fpChooseDrawing(nome.Port.bytesBlob(bytes), toks, ff, fnm, ftx, has, cp, 400000000, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        if ((got >= 0) && (got < (faces).length)) {
+            if (nome.Port.blobLen((faces)[got]) == 0) {
+                nome.Port.facePending(got);
+                return -1;
+            }
+        }
+        return got;
     }
     public static int stBaseline(int kind, int size, int ascent, int descent, int xheight) {
         if (kind == 1) {

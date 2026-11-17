@@ -226,6 +226,9 @@ pub fn ml_font(faces: &[&[u8]], preferred: i32) -> i32 {
         }
     }
     while f < ((faces).len() as i32) {
+        if crate::port::blob_len((faces)[(f) as usize]) == 0 {
+            crate::port::face_pending(f);
+        }
         if om_open((faces)[(f) as usize], ctx) == 1 {
             return f;
         }

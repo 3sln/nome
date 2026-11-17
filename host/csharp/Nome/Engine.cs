@@ -574,7 +574,14 @@ public sealed class Engine {
     /// bands, pins and settle check, and every placement after them. This builds
     /// its inputs -- the page geometry, the layout facts, the break values, the
     /// floats' shapes -- and reads the arenas a `Projection` keeps.
-    public nome.Projection Project(nome.Document d, nome.Medium given) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); nome.Projection result=ProjectStage(d,given);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    public nome.Projection Project(nome.Document d, nome.Medium given) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); nome.Projection result=ProjectFaces(d,given);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    // R1: a stage that asked for a pending face runs again once filled.
+    private nome.Projection ProjectFaces(nome.Document d, nome.Medium given) {
+        if (d.PendingFaces()==0) return ProjectStage(d,given);
+        long before=nome.Port.FaceWants(); var p=ProjectStage(d,given);
+        if (nome.Port.FaceWants()==before) return p;
+        d.FillFaces(); return ProjectStage(d,given);
+    }
     private nome.Projection ProjectStage(nome.Document d, nome.Medium given) {
         nome.Medium m = given;
         d.Media(this, m);
@@ -616,7 +623,13 @@ public sealed class Engine {
     /// file.</summary>
     ///
     /// Kin owns emission (HK.4); this binds pictures and the existing tables.
-    public byte[] Emit(nome.Projection p, nome.Document d) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitStage(p,d);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    public byte[] Emit(nome.Projection p, nome.Document d) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitFaces(p,d);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    private byte[] EmitFaces(nome.Projection p, nome.Document d) {
+        if (d.PendingFaces()==0) return EmitStage(p,d);
+        long before=nome.Port.FaceWants(); byte[] output=EmitStage(p,d);
+        if (nome.Port.FaceWants()==before) return output;
+        d.FillFaces(); return EmitStage(p,d);
+    }
     private byte[] EmitStage(nome.Projection p, nome.Document d) {
         nome.Projection.PaintInputs paint = p.PaintInputsOf(this, d);
         nome.Port.Cells keys = nome.Port.NewCells(), output = nome.Port.NewCells();

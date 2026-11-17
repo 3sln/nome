@@ -457,15 +457,24 @@ export class Engine {
                                     medium.nextRoom, medium.mode, medium.dir);
       let projection=-1;
       try {
-        let started=performance.now();
-        projection=this._nome._guardCall(()=>this._x.nome_project(this._id,doc._h,m));
-        if(projection<0)throw new Error("nome: cannot project document");
-        this._checkStage(started);
-        started=performance.now();
-        const n=this._nome._guardCall(()=>this._x.nome_emit_projected(this._id,doc._h,projection));
-        if (n < 0) throw new Error("nome: cannot emit document");
-        this._checkStage(started);
-        return new Uint8Array(this._x.memory.buffer, this._x.nome_result_ptr(), n).slice();
+        // A BUNDLED FACE NO USED FAMILY LIST REACHED is fetched only when layout
+        // asks for it (R1): the module then wants it, this side supplies it as
+        // in a resolve round, and the projection is made again.
+        for (;;) {
+          let started=performance.now();
+          projection=this._nome._guardCall(()=>this._x.nome_project(this._id,doc._h,m));
+          if(projection<0)throw new Error("nome: cannot project document");
+          this._checkStage(started);
+          if (await supplyWanted(this, doc) > 0) {this._x.nome_projection_drop(projection);projection=-1;continue;}
+          started=performance.now();
+          const n=this._nome._guardCall(()=>this._x.nome_emit_projected(this._id,doc._h,projection));
+          if (n < 0) throw new Error("nome: cannot emit document");
+          this._checkStage(started);
+          // Copied before asking what was wanted: that answer reuses the result buffer.
+          const out = new Uint8Array(this._x.memory.buffer, this._x.nome_result_ptr(), n).slice();
+          if (await supplyWanted(this, doc) > 0) {this._x.nome_projection_drop(projection);projection=-1;continue;}
+          return out;
+        }
       } finally {
         if (!this._nome.dead) {this._x.nome_projection_drop(projection);this._x.nome_medium_drop(m);}
       }

@@ -7,8 +7,10 @@ import (
 	"nome/cascade"
 	"nome/cascadeloop"
 	"nome/computed"
+	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/dom"
+	"nome/fontpick"
 	"nome/gradientcontext"
 	"nome/imagebudget"
 	"nome/media"
@@ -148,6 +150,10 @@ func RsLookupCss() int32 {
 	return 29
 }
 
+func RsPendingFace() int32 {
+	return 30
+}
+
 func RsStaticMode() int32 {
 	return 0
 }
@@ -199,14 +205,83 @@ func RsTaskStride() int32 {
 	return 3
 }
 
+func RsRequests() int32 {
+	return 13
+}
+
 func RsBegin(st *port.Cells) int32 {
 	settings.SkOf(settings.SkFontSources())
 	var i int32 = 0
-	for i < 11 {
+	for i < RsRequests() {
 		port.CellsPush(st, 0)
 		i += 1
 	}
 	return 0
+}
+
+func RsWantAll(st *port.Cells) int32 {
+	// Every bundled face, as D1195 did: a host that cannot fill a face
+	// during layout (wasm's deferred package) asks for all of them.
+	port.CellsSet(st, 12, 1)
+	return 0
+}
+
+func RsSpan(text *port.Bytes, at int32, n int32, out *port.Bytes) int32 {
+	port.BytesDrop(out, 0)
+	resolveplan.RpCopy(out, port.BytesBlob(text), at, n)
+	return 0
+}
+
+func rsUrlOf(rows *port.Cells, text *port.Bytes, i int32, stride int32, url *port.Bytes) int32 {
+	var b int32 = i * stride
+	RsSpan(text, port.CellsAt(rows, b+5), port.CellsAt(rows, b+6), url)
+	return 0
+}
+
+func rsSame(a *port.Bytes, at int32, n int32, b []byte) int32 {
+	if n != port.BlobLen(b) {
+		return 0
+	}
+	var i int32 = 0
+	for i < n {
+		if port.BytesAt(a, at+i) != port.BlobU8(b, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func RsFaceWanted(st *port.Cells, rows *port.Cells, names *port.Bytes, i int32) int32 {
+	// R1. Whether face row `i` is fetched now: every authored and system
+	// row; and a bundled one when a used family list reaches its family
+	// (`sf-request`'s rows, matched as `fp-pick` matches: the exact name,
+	// the generic, the alias), when it would be face nought (the face
+	// nothing-matched falls back to), or when every face was asked for.
+	if port.CellsAt(rows, (i*9)+7) < 1 {
+		return 1
+	}
+	if settings.SkOf(settings.SkFontSources()) > 0 {
+		return 1
+	}
+	if port.CellsAt(st, 12) == 1 {
+		return 1
+	}
+	// Face nought is known only once no sheet is still to come: a round
+	// that deferred something (wasm's) decides it in the round after.
+	if (port.CellsAt(st, 11) == 0) && (port.CellsAt(st, 4) == 0) {
+		return 1
+	}
+	var family *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	var canonical *port.Cells = port.NewCells()
+	RsSpan(names, port.CellsAt(rows, (i*9)+1), port.CellsAt(rows, (i*9)+2), family)
+	csstokens.CssTokenize(toks, port.BytesBlob(family))
+	var n int32 = fontpick.FpCanon(canonical, port.BytesBlob(family), toks, 0, port.CellsLen(toks))
+	if n <= 0 {
+		return 1
+	}
+	return systemfonts.SfRequestedCps(st, RsRequests(), canonical, n)
 }
 
 func RsAt(st *port.Cells) int32 {
@@ -266,32 +341,6 @@ func rsDefer(st *port.Cells, outcome int32) int32 {
 		port.CellsSet(st, 4, port.CellsAt(st, 4)+1)
 	}
 	return 0
-}
-
-func RsSpan(text *port.Bytes, at int32, n int32, out *port.Bytes) int32 {
-	port.BytesDrop(out, 0)
-	resolveplan.RpCopy(out, port.BytesBlob(text), at, n)
-	return 0
-}
-
-func rsUrlOf(rows *port.Cells, text *port.Bytes, i int32, stride int32, url *port.Bytes) int32 {
-	var b int32 = i * stride
-	RsSpan(text, port.CellsAt(rows, b+5), port.CellsAt(rows, b+6), url)
-	return 0
-}
-
-func rsSame(a *port.Bytes, at int32, n int32, b []byte) int32 {
-	if n != port.BlobLen(b) {
-		return 0
-	}
-	var i int32 = 0
-	for i < n {
-		if port.BytesAt(a, at+i) != port.BlobU8(b, i) {
-			return 0
-		}
-		i += 1
-	}
-	return 1
 }
 
 func RsPseudos(st *port.Cells, rules *port.Cells, sels *port.Cells) int32 {
@@ -503,8 +552,11 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 	var info *port.Cells = port.NewCells()
 	var code int32 = RsCode(st)
 	var p int32 = 0
-	if settings.SkOf(settings.SkFontSources()) > 0 {
+	// R1: the families used, for system faces and for bundled ones.
+	if (settings.SkOf(settings.SkFontSources()) > 0) || (port.CellsAt(st, 12) == 0) {
 		var fontEl int32 = 0
+		var last *port.Bytes = port.NewBytes()
+		var seen int32 = 0
 		for fontEl < port.CellsLen(els) {
 			var element int32 = port.CellsAt(els, fontEl)
 			var family *port.Bytes = port.NewBytes()
@@ -516,7 +568,13 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 					substitute.SuPseudoText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, element, fontRow, 0, family)
 				}
 			}
-			systemfonts.SfRequest(port.BytesBlob(family), 11, st)
+			// An inherited list repeats element after element; ask once.
+			if (seen == 0) || (rsSame(last, 0, port.BytesLen(last), port.BytesBlob(family)) == 0) {
+				systemfonts.SfRequest(port.BytesBlob(family), RsRequests(), st)
+				port.BytesDrop(last, 0)
+				resolveplan.RpCopy(last, port.BytesBlob(family), 0, port.BytesLen(family))
+				seen = 1
+			}
 			fontEl += 1
 		}
 	}
@@ -691,7 +749,7 @@ func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, p
 			if i < sheets {
 				return rsCommand(st, RsPlanFonts())
 			}
-			systemfonts.SfPlan(st, 11, rows, names)
+			systemfonts.SfPlan(st, RsRequests(), rows, names)
 			rsPhase(st, 10)
 		}
 	}
@@ -699,8 +757,27 @@ func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, p
 		return rsCommand(st, RsLinkImages())
 	}
 	if port.CellsAt(st, 0) == 10 {
+		// A round that deferred something (wasm's) runs again and appends
+		// its faces then; a pending one appended now would be appended twice.
+		var skipping int32 = 1
+		for skipping == 1 {
+			var skipRow int32 = RsAt(st)
+			if (skipRow < (port.CellsLen(rows) / 9)) && (port.CellsAt(st, 4) > 0) {
+				if RsFaceWanted(st, rows, names, skipRow) == 0 {
+					rsAdvance(st)
+				} else {
+					skipping = 0
+				}
+			} else {
+				skipping = 0
+			}
+		}
 		if RsAt(st) < (port.CellsLen(rows) / 9) {
-			rsUrlOf(rows, names, RsAt(st), 9, url)
+			var faceRow int32 = RsAt(st)
+			rsUrlOf(rows, names, faceRow, 9, url)
+			if RsFaceWanted(st, rows, names, faceRow) == 0 {
+				return rsCommand(st, RsPendingFace())
+			}
 			return rsCommand(st, RsLookupFace())
 		}
 	}
@@ -884,6 +961,10 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 	}
 	if cmd == RsFetchFace() {
 		rsDefer(st, result)
+		// R1: a face a later round will append still precedes face nought.
+		if result == 6 {
+			port.CellsSet(st, 11, port.CellsAt(st, 11)+1)
+		}
 		if result == 0 {
 			rsCommand(st, RsDecodeFace())
 		} else {
@@ -897,9 +978,11 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 			rsAdvance(st)
 		}
 	}
-	if cmd == RsAppendFace() {
+	if (cmd == RsAppendFace()) || (cmd == RsPendingFace()) {
 		var group int32 = port.CellsAt(rows, i*9)
-		if port.CellsAt(rows, (i*9)+7) <= 0 {
+		// A pending face stands for its rule as a fetched one does.
+		port.CellsSet(st, 11, port.CellsAt(st, 11)+1)
+		if (cmd == RsAppendFace()) && (port.CellsAt(rows, (i*9)+7) <= 0) {
 			rsCount(st)
 		}
 		for (RsAt(st) < (port.CellsLen(rows) / 9)) && (port.CellsAt(rows, RsAt(st)*9) == group) {

@@ -42,7 +42,7 @@
             [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
                                new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
-                               cells-set]]
+                               cells-set blob-len face-pending]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner]]
             [nome.display :refer [it-table-cell]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
@@ -210,7 +210,10 @@
     (let [^:mut ^I32 f 0]
       (while (< f nf)
         (do (let [^I32 at (+ (tf-memo-upem memo) f)]
-              (cells-set memo at (units-per-em (blobs-at faces f))))
+              (comment "R1: -1 marks a face resolve left pending (no bytes).")
+              (if (== (blob-len (blobs-at faces f)) 0)
+                (cells-set memo at -1)
+                (cells-set memo at (units-per-em (blobs-at faces f)))))
             (set f (+ f 1)))))
     (ff-face-finish memo feature-rows feature-count)
     (return nf)))
@@ -296,6 +299,12 @@
                                   (new-cells) (new-cells) (new-cells)))
       (if (< f 0)
         (set f 0))
+      (comment "R1: A FACE THE RESOLVE STAGE LEFT PENDING has no bytes, which")
+      (comment "`tf-face-set` marks with an em square of -1. The host is told,")
+      (comment "fills every pending face and runs the stage again; until then")
+      (comment "face nought, which resolve always fetches, keeps the pass sound.")
+      (if (and (< f (cells-at memo 1)) (== (tf-upem memo f) -1))
+        (do (face-pending f) (set f 0)))
       (if (>= el 0)
         (if (< el n)
           (cells-set memo slot f)))
@@ -310,6 +319,8 @@
     (return 0))
   (if (>= j (blobs-len faces))
     (return 0))
+  (if (== (blob-len (blobs-at faces j)) 0)
+    (do (face-pending j) (return 0)))
   (if (<= (glyph-for (blobs-at faces j) cp) 0)
     (return 0))
   (return (fm-covers cover ranges j cp)))
@@ -364,8 +375,14 @@
     (let [^Cells has (new-cells)
           ^I32 nf (blobs-len faces)
           ^:mut ^I32 j 0]
+      (comment "R1: a pending face is taken to cover what its `unicode-range`")
+      (comment "admits. Only a pending ANSWER needs its bytes: every face before")
+      (comment "a loaded answer was passed over even so, and passing over fewer")
+      (comment "candidates cannot change which one `fm-sift` keeps.")
       (while (< j nf)
-        (do (cells-push has (tf-covers faces cover ranges j cp))
+        (do (if (== (blob-len (blobs-at faces j)) 0)
+              (cells-push has (fm-covers cover ranges j cp))
+              (cells-push has (tf-covers faces cover ranges j cp)))
             (set j (+ j 1))))
       (let [^Cells toks (new-cells)
             ^I32 up (node-at nodes el (nf-parent))
@@ -377,6 +394,10 @@
                                   (new-cells) (new-cells) (new-cells)
                                   (new-cells) (new-cells) (new-cells)
                                   (new-cells)))
+        (if (>= f 0)
+          (if (< f nf)
+            (if (== (blob-len (blobs-at faces f)) 0)
+              (do (face-pending f) (set f -1)))))
         (comment "THREE QUARTERS FULL EMPTIES IT, so a probe always ends.")
         (if (>= (cells-at memo held) (quot (* (tf-hash-rows) 3) 4))
           (let [^:mut ^I32 c 0]

@@ -216,6 +216,26 @@ pub struct Resources {
     /// How many times a resolver was actually called, which is how the gate
     /// sees the cache working rather than taking its word for it.
     pub calls: i32,
+    /// The bundled faces this registry has charged (R1), a bit each: a face
+    /// is charged once however often it is asked, as the cache does for a URL.
+    bundled_charged: u64,
+}
+
+/// R1 (D1286): EACH EMBEDDED FACE IS CHECKED ONCE A PROCESS AND SHARED. The
+/// bytes are linked into the binary and cannot change, so the first use of a
+/// face runs kin's `bf-check` and every later document borrows the same
+/// verified bytes -- D1195 copied and checked all of them for each document.
+/// A face that fails is never marked, so every use of it refuses.
+#[cfg(not(target_arch="wasm32"))]
+pub fn bundled_font(id: i32) -> &'static [u8] {
+    static OK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let b = bundled_bytes(id);
+    let bit = 1u64 << ((id as u32) & 63);
+    if OK.load(std::sync::atomic::Ordering::Acquire) & bit == 0 {
+        if crate::nome::bundledfonts::bf_check(id, b) != 1 { panic!("bundled-font-integrity"); }
+        OK.fetch_or(bit, std::sync::atomic::Ordering::AcqRel);
+    }
+    b
 }
 
 impl Resources {
@@ -228,6 +248,27 @@ impl Resources {
             cache: HashMap::new(),
             bytes: 0,
             calls: 0,
+            bundled_charged: 0,
+        }
+    }
+
+    /// A `nome-font:` URL's embedded bytes, borrowed and charged as `get`
+    /// charges them (R1); `None` for anything else, and always in wasm, whose
+    /// bundled faces arrive through its resolver.
+    pub fn bundled(&mut self, reference: &str) -> Option<&'static [u8]> {
+        #[cfg(target_arch="wasm32")] { let _ = reference; return None; }
+        #[cfg(not(target_arch="wasm32"))] {
+            let (url, scheme) = self.resolve(reference)?;
+            if scheme != "nome-font" { return None; }
+            let id = crate::nome::bundledfonts::bf_id(url.as_bytes());
+            if id < 0 { return None; }
+            let b = bundled_font(id);
+            let bit = 1u64 << ((id as u32) & 63);
+            if self.bundled_charged & bit == 0 {
+                self.bundled_charged |= bit;
+                self.bytes=crate::nome::resourcepolicy::rr_charge(self.bytes,b.len() as i64,0,0,&mut self.budget.borrow_mut());crate::nome::resourcepolicy::rr_budget(self.bytes);
+            }
+            Some(b)
         }
     }
 
@@ -286,8 +327,7 @@ impl Resources {
         if scheme == "nome-font" {
             let id = crate::nome::bundledfonts::bf_id(url.as_bytes());
             if id < 0 { return Outcome::Absent; }
-            let b = bundled_bytes(id);
-            if crate::nome::bundledfonts::bf_check(id,b) != 1 { panic!("bundled-font-integrity"); }
+            let b = bundled_font(id);
             let out = self.charge(Outcome::Found(b.to_vec()),0);
             self.cache.insert(url,out.clone());
             return out;
