@@ -3,7 +3,7 @@
 (ns nome.inlinerect
   (:require [nome.filtervalue :refer [fv-enabled fv-active]] [nome.shadowvalue :refer [sv-active sv-enabled sv-outline-style]]
             [nome.lang :refer [I32 Blob Cells new-cells]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-append]]
             [nome.usedtext :refer [ut-has-byte ut-box-decoration-break ut-rtl us-box-shadow us-background-image us-background-color us-border-image-source]]
             [nome.usedlen :refer [ul-alpha]]
             [nome.paintfill :refer [pf-colour]]
@@ -23,7 +23,7 @@
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page
                                 rd-fp-inline rd-fp-block rd-fp-frag rd-lw-at rd-lw-from
                                 rd-lw-to rd-lw-shift]]
-            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
+            [kin.lang :refer [defn declarefn return let set while if do quot comment + - * < > <= >= == != and or]]))
 
 (defn ^I32 ir-under [^Cells up ^I32 box ^I32 ancestor]
   (let [^:mut ^I32 b box]
@@ -118,18 +118,29 @@
           (set oi e)))
     (return runs)))
 
-(defn ^:pub ^I32 ir-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells model ^Cells up
+(declarefn ir-box-needed)
+
+(defn ^:pub ^I32 ir-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model ^Cells up
                              ^Cells cps ^Cells owner ^Cells buf ^Cells out
                              ^Cells levels ^Cells metrics ^:mut ^Cells lbs
                              ^Cells bstart ^Cells bavail ^Cells cum
                              ^I32 paragraph ^I32 align ^I32 rtl ^I32 indent
-                             ^I32 x0 ^I32 y0 ^:mut ^Cells rects]
+                             ^I32 x0 ^I32 y0 ^I32 only-painted ^:mut ^Cells rects]
+  (comment "`only-painted` 1 keeps the rows of the boxes `ir-box-needed` says")
+  (comment "paint, and no others: what `ir-image-finish` kept of them, asked")
+  (comment "once when the paragraph is broken rather than for every row every")
+  (comment "pass. The answer reads the box's style and its model row, and a")
+  (comment "change to that row taints the paragraph (`tc-snap-taint`), so a")
+  (comment "replayed record's rows are still the ones it would keep.")
   (let [^:mut ^I32 b 0 ^Cells mapped (new-cells) ^Cells vis (new-cells)
-        ^Cells glevels (new-cells) ^Cells pieces (new-cells)]
+        ^Cells glevels (new-cells) ^Cells pieces (new-cells) ^Cells scratch (new-cells)
+        ^:mut ^I32 shadows 0 ^:mut ^I32 filters 0]
     (let [^Cells candidates (new-cells) ^Cells clo (new-cells) ^Cells chi (new-cells)
           ^:mut ^I32 ci 0 ^I32 nown (cells-len owner)]
       (ir-candidates boxes nodes up owner paragraph candidates clo chi)
       (if (== (cells-len candidates) 0) (return 0))
+      (if (== only-painted 1)
+        (do (set shadows (sv-enabled rows)) (set filters (fv-enabled rows))))
       (let [^I32 nlines (ln-line-count out)
             ^Cells lxs (new-cells) ^Cells stretches (new-cells) ^Cells tops (new-cells)
             ^Cells voff (new-cells) ^Cells vall (new-cells) ^Cells cmin (new-cells) ^Cells cmax (new-cells)
@@ -163,8 +174,10 @@
               (let [^I32 el (bx-at boxes b (bf-el))
                     ^I32 lo (cells-at clo ci) ^I32 hi (cells-at chi ci)]
                 (if (and (>= el 0) (== (bx-at boxes b (bf-outer)) (ot-inline)))
-                  (if (and (== (node-at nodes el (nf-kind)) (nk-element))
-                           (== (pa-atomic-box boxes b) 0))
+                  (if (and (and (== (node-at nodes el (nf-kind)) (nk-element))
+                                (== (pa-atomic-box boxes b) 0))
+                           (or (== only-painted 0)
+                               (== (ir-box-needed boxes nodes t rows lens model b shadows filters scratch) 1)))
                     (let [^:mut ^I32 j lo ^:mut ^I32 ln 0
                           ^I32 asc (pa-metric-at metrics b 0)
                           ^I32 desc (pa-metric-at metrics b 1)
@@ -299,14 +312,9 @@
 (defn ^:pub ^I32 ir-image-finish [^Cells rects ^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model ^:mut ^Cells stats]
   (while (< (cells-len stats) 4) (cells-push stats 0))
   (cells-drop stats 4)
-  (let [^:mut ^I32 at 1 ^Cells scratch (new-cells) ^I32 shadows (sv-enabled rows)
-        ;; ONCE A WALK (D1228): `fv-enabled` scans the property index.
-        ^I32 filters (fv-enabled rows)]
-    (while (< (+ at 6) (cells-len rects))
-      (let [^I32 box (cells-at rects at) ^:mut ^I32 k 0]
-        (if (== (ir-box-needed boxes nodes t rows lens model box shadows filters scratch) 1)
-          (while (< k 7) (do (cells-push stats (cells-at rects (+ at k))) (set k (+ k 1)))))
-        (set at (+ at 7)))))
+  (comment "Every row is one `ir-build` kept (`only-painted`): copied whole.")
+  (let [^I32 whole (* (quot (- (cells-len rects) 1) 7) 7)]
+    (if (> whole 0) (cells-append stats rects 1 whole)))
   (cells-push stats (ir-image-marker)) (return 0))
 
 (defn ^:pub ^I32 ir-style [^Cells boxes ^Blob t ^Cells rows ^:mut ^Cells frags ^I32 from]

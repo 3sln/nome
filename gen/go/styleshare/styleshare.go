@@ -474,23 +474,26 @@ func SyCopy(rows *port.Cells, nodesSy *port.Cells, classes *port.Cells, nodes *p
 	// Push node `el`'s rows, `sy-rep` having answered an earlier node:
 	// that node's start and length for every slot, and as the writer
 	// `el`'s own ancestor at the class's distance.
+	// ONE GROWTH for the node's slots, then each one set: the rows
+	// are read from the same arena, so they cannot be appended.
 	var r int32 = SyRepOf(nodesSy, el)
 	var c int32 = SyClassOf(nodesSy, el)
+	var base int32 = port.CellsLen(rows)
 	var s int32 = 0
+	port.CellsFill(rows, usedtext.UtSlotCount()*3, 0)
 	for s < usedtext.UtSlotCount() {
 		var i int32 = usedtext.UtAt(rows, r, s)
 		var d int32 = SyCls(classes, c, SyCfDist()+s)
+		var o int32 = base + (s * 3)
 		var w int32 = el
 		var k int32 = 0
 		for k < d {
 			w = dom.NodeAt(nodes, w, dom.NfParent())
 			k += 1
 		}
-		var at int32 = port.CellsAt(rows, i)
-		var span int32 = port.CellsAt(rows, i+1)
-		port.CellsPush(rows, at)
-		port.CellsPush(rows, span)
-		port.CellsPush(rows, w)
+		port.CellsSet(rows, o, port.CellsAt(rows, i))
+		port.CellsSet(rows, o+1, port.CellsAt(rows, i+1))
+		port.CellsSet(rows, o+2, w)
 		s += 1
 	}
 	return r
@@ -509,6 +512,14 @@ func SyFill(style *port.Cells, nodes *port.Cells, rows *port.Cells, byel *port.C
 	//
 	// is every host's `used`.
 	SyClassify(style, nodes, rows, byel, nodesSy, classes, buckets)
+	// A FRESH TABLE IS RESERVED WHOLE (R4): a document's rows are
+	// `ut-stride` cells a slot a node, and grown a node at a time they
+	// were copied over and over as they grew (375 MB of Go's book/48).
+	// Filled and dropped again, the arena keeps the room in every host.
+	if port.CellsLen(rows) == 0 {
+		port.CellsFill(rows, dom.NodeCount(nodes)*(usedtext.UtSlotCount()*usedtext.UtStride()), 0)
+		port.CellsDrop(rows, 0)
+	}
 	var n int32 = dom.NodeCount(nodes)
 	var el int32 = port.CellsLen(rows) / (usedtext.UtSlotCount() * usedtext.UtStride())
 	for el < n {

@@ -171,6 +171,16 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 			return 0
 		}
 	}
+	// ONLY AN INLINE-LEVEL BOX IS ON A LINE (R4): a block, a table or
+	// a cell with children and a definite width passed the test below,
+	// and each was laid out again every pass for a row of `lmetrics`
+	// no paragraph reads -- its own paragraph was broken before it
+	// (the walk comes up from the last box), and the arena is the
+	// pass's own. book/48 laid out its 144 tables and 2,160 cells eight
+	// times over.
+	if boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline() {
+		return 0
+	}
 	if round.RdIsInlineBlock(boxes, model, b) != 1 {
 		return 0
 	}
@@ -1475,11 +1485,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 		for li < count {
 			para.PaVisualGlyphs(buf, cps, out, li, levels, glevels, vis)
 			port.CellsPush(vstart, port.CellsLen(visall))
-			var q int32 = 0
-			for q < port.CellsLen(vis) {
-				port.CellsPush(visall, port.CellsAt(vis, q))
-				q += 1
-			}
+			port.CellsAppend(visall, vis, 0, port.CellsLen(vis))
 			li += 1
 		}
 	}
@@ -1578,10 +1584,8 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 						var vto int32 = port.CellsAt(vstart, i+1)
 						var nn int32 = 0
 						port.CellsDrop(vis, 0)
-						var v int32 = vfrom
-						for v < vto {
-							port.CellsPush(vis, port.CellsAt(visall, v))
-							v += 1
+						if vto > vfrom {
+							port.CellsAppend(vis, visall, vfrom, vto-vfrom)
 						}
 						nn = para.PaRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run)
 						if featureMode == 1 {
@@ -1640,11 +1644,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 							}
 						}
 						port.CellsPush(runs, nn)
-						var c int32 = 0
-						for c < port.CellsLen(run) {
-							port.CellsPush(runs, port.CellsAt(run, c))
-							c += 1
-						}
+						port.CellsAppend(runs, run, 0, port.CellsLen(run))
 					}
 					i += 1
 				}
@@ -2034,7 +2034,6 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 }
 
 func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32, wrote *port.Cells, up *port.Cells, traced int32, rects *port.Cells, featureMode int32) int32 {
-	modelV := model.V
 	lnsV := lns.V
 	autoV := auto.V
 	lastBaseV := lastBase.V
@@ -2123,21 +2122,27 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	aspectratio.ArRecordContent(model, b, total)
 	if aspectratio.ArContentMin(model, b) == 1 {
 		if total > blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) {
-			modelV[(b*blocklayout.BmStride())+blocklayout.BmBlockSize()] = total
+			port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total)
 		}
 	}
 	if (blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) == sizing.SzAuto()) || (autoV[b] == 1) {
 		var pending int32 = tpPendingBlockEdges(model, b)
 		autoV[b] = 1
 		blocklayout.BmSetContentBlock(model, b)
-		modelV[(b*blocklayout.BmStride())+blocklayout.BmBlockSize()] = (total + pending)
+		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total+pending)
 	}
 	if (traced > 0) || ((port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker())) {
 		var irx int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 		var iry int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 		var irAlign int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
 		var irRtl int32 = usedtext.UtRtl(t, rows, el)
-		inlinerect.IrBuild(boxes, nodes, t, rows, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, irAlign, irRtl, indent, irx, iry, rects)
+		var irOnly int32 = 1
+		// A TRACE (the cursor) keeps every inline box's rows; a pass
+		// that wants only the painted ones keeps those (R4).
+		if traced > 0 {
+			irOnly = 0
+		}
+		inlinerect.IrBuild(boxes, nodes, t, rows, lens, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, irAlign, irRtl, indent, irx, iry, irOnly, rects)
 	}
 	// WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point
 	// where a glyph and its character are one array read apart.
@@ -2400,12 +2405,11 @@ func TcTaint(up *port.Cells, tdirty *port.Cells, b int32) int32 {
 }
 
 func tcCopy(from *port.Cells, at int32, end int32, to *port.Cells) int32 {
-	fromV := from.V
-	// `from`'s cells at..end pushed onto `to`; answers how many.
-	var i int32 = at
-	for i < end {
-		port.CellsPush(to, fromV[i])
-		i += 1
+	// `from`'s cells at..end pushed onto `to`; answers how many. One
+	// growth (`cells-append`), not a push a cell: the replay, the record
+	// and the snapshot are this copy, every pass.
+	if end > at {
+		port.CellsAppend(to, from, at, end-at)
 	}
 	return end - at
 }
@@ -2413,16 +2417,10 @@ func tcCopy(from *port.Cells, at int32, end int32, to *port.Cells) int32 {
 func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got int32, bands *port.Cells, ix *port.Cells, rowlist *port.Cells, heights *port.Cells, h0 int32, runs *port.Cells, r0 int32, uni *port.Cells, u0 int32, atomics *port.Cells, a0 int32, links *port.Cells, l0 int32, texts *port.Cells, wrote *port.Cells, lns *port.Cells, intr *port.Cells, lastBase *port.Cells, rects *port.Cells, x0 int32) int32 {
 	ixV := ix.V
 	rowlistV := rowlist.V
-	heightsV := heights.V
-	runsV := runs.V
-	uniV := uni.V
-	atomicsV := atomics.V
-	linksV := links.V
 	wroteV := wrote.V
 	lnsV := lns.V
 	intrV := intr.V
 	lastBaseV := lastBase.V
-	rectsV := rects.V
 	// Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0`,
 	// `l0` and `x0`: its record appended to `tdata` and its row of `tc`
 	// set. `rects` keeps rows only when it opens with the marker.
@@ -2452,15 +2450,15 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 	}
 	port.CellsSet(tc, (b*stride)+TcBandsLen(), many*w)
 	port.CellsSet(tc, (b*stride)+TcHeightsAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcHeightsLen(), tcCopy(heights, h0, int32(len(heightsV)), tdata))
+	port.CellsSet(tc, (b*stride)+TcHeightsLen(), tcCopy(heights, h0, port.CellsLen(heights), tdata))
 	port.CellsSet(tc, (b*stride)+TcRunsAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcRunsLen(), tcCopy(runs, r0, int32(len(runsV)), tdata))
+	port.CellsSet(tc, (b*stride)+TcRunsLen(), tcCopy(runs, r0, port.CellsLen(runs), tdata))
 	port.CellsSet(tc, (b*stride)+TcUniAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcUniLen(), tcCopy(uni, u0, int32(len(uniV)), tdata))
+	port.CellsSet(tc, (b*stride)+TcUniLen(), tcCopy(uni, u0, port.CellsLen(uni), tdata))
 	port.CellsSet(tc, (b*stride)+TcAtomicsAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcAtomicsLen(), tcCopy(atomics, a0, int32(len(atomicsV)), tdata))
+	port.CellsSet(tc, (b*stride)+TcAtomicsLen(), tcCopy(atomics, a0, port.CellsLen(atomics), tdata))
 	port.CellsSet(tc, (b*stride)+TcLinksAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcLinksLen(), tcCopy(links, l0, int32(len(linksV)), tdata))
+	port.CellsSet(tc, (b*stride)+TcLinksLen(), tcCopy(links, l0, port.CellsLen(links), tdata))
 	port.CellsSet(tc, (b*stride)+TcTextsAt(), port.CellsLen(tdata))
 	port.CellsSet(tc, (b*stride)+TcTextsCount(), int32(len(wroteV)))
 	var q int32 = 0
@@ -2472,8 +2470,8 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 		q += 1
 	}
 	port.CellsSet(tc, (b*stride)+TcRectsAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcRectsLen(), tcCopy(rects, x0, int32(len(rectsV)), tdata))
-	if (int32(len(rectsV)) > 0) && (rectsV[0] == inlinerect.IrImageMarker()) {
+	port.CellsSet(tc, (b*stride)+TcRectsLen(), tcCopy(rects, x0, port.CellsLen(rects), tdata))
+	if (port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker()) {
 		port.CellsSet(tc, (b*stride)+TcRectsOn(), 1)
 	} else {
 		port.CellsSet(tc, (b*stride)+TcRectsOn(), 0)
@@ -2497,7 +2495,6 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 }
 
 func TcReplay(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, heights *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, links *port.Cells, texts *port.Cells, lns *port.Cells, intr *port.Cells, lastBase *port.Cells, rects *port.Cells) int32 {
-	tdataV := tdata.V
 	textsV := texts.V
 	lnsV := lns.V
 	intrV := intr.V
@@ -2528,11 +2525,11 @@ func TcReplay(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, hei
 	tcCopy(tdata, xat, xat+TcAt(tc, b, TcRectsLen()), rects)
 	for q < tcount {
 		var rec int32 = tat + (q * (dlbuild.TxStride() + 1))
-		var tb int32 = tdataV[rec]
+		var tb int32 = port.CellsAt(tdata, rec)
 		var trow int32 = tb * dlbuild.TxStride()
 		var c int32 = 0
 		for c < dlbuild.TxStride() {
-			var v int32 = tdataV[(rec+1)+c]
+			var v int32 = port.CellsAt(tdata, (rec+1)+c)
 			// WHERE ITS RUNS AND ITS STROKES START, moved.
 			if c == 0 {
 				v += shift
@@ -2660,6 +2657,46 @@ func tcRowsDiffer(a *port.Cells, snap *port.Cells, base int32, from int32, to in
 	return 0
 }
 
+func tcOnlyBlockPending(model *port.Cells, facts *port.Cells, snap *port.Cells, mbase int32, mat int32, fbase int32, fat int32) int32 {
+	modelV := model.V
+	factsV := facts.V
+	snapV := snap.V
+	// 1 when box rows that differ from the snapshot's differ only in
+	// the block-axis `box-sizing: border-box` bit (2) of `bm-border-box`,
+	// which `bm-resolve-blocks` clears between passes. Only the box's
+	// own paragraph reads it (`tp-pending-block-edges`); a paragraph
+	// under it reads its ancestors' inline axis (`bl-content-inline`), so
+	// it is no reason to break every paragraph of a table again (R4).
+	// And only when that bit is what moved: a box whose `auto` cell
+	// moved (the caller's third test) is tainted as before.
+	var i int32 = 0
+	var seen int32 = 0
+	var ms int32 = blocklayout.BmStride()
+	var fs int32 = adjoin.AfStride()
+	for i < fs {
+		if factsV[fat+i] != snapV[fbase+(fat+i)] {
+			return 0
+		}
+		i += 1
+	}
+	i = 0
+	for i < ms {
+		var now int32 = modelV[mat+i]
+		var was int32 = snapV[mbase+(mat+i)]
+		if now != was {
+			if i != blocklayout.BmBorderBox() {
+				return 0
+			}
+			if (now - (now & 2)) != (was - (was & 2)) {
+				return 0
+			}
+			seen = 1
+		}
+		i += 1
+	}
+	return seen
+}
+
 func TcSnapTaint(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells, boxes *port.Cells, kids *port.Cells, up *port.Cells, tdirty *port.Cells) int32 {
 	tsnapV := tsnap.V
 	modelV := model.V
@@ -2722,7 +2759,9 @@ func TcSnapTaint(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *
 		if differ == 1 {
 			changed += 1
 			TcTaint(up, tdirty, x)
-			if port.CellsAt(down, x) == 0 {
+			if (tcOnlyBlockPending(model, facts, tsnap, 3, x*ms, fbase, x*fs) == 1) && ((x >= na) || (tcRowsDiffer(auto, tsnap, abase, x, x+1) == 0)) {
+				port.CellsSet(tdirty, x, 1)
+			} else if port.CellsAt(down, x) == 0 {
 				tcTaintDown(boxes, kids, tdirty, down, x)
 			}
 		}
@@ -2737,17 +2776,14 @@ func TcSnapTaint(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *
 }
 
 func TcSnap(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells) int32 {
-	modelV := model.V
-	factsV := facts.V
-	autoV := auto.V
 	// The model, the facts and `auto` as they are, for the next pass.
 	port.CellsDrop(tsnap, 0)
-	port.CellsPush(tsnap, int32(len(modelV)))
-	port.CellsPush(tsnap, int32(len(factsV)))
-	port.CellsPush(tsnap, int32(len(autoV)))
-	tcCopy(model, 0, int32(len(modelV)), tsnap)
-	tcCopy(facts, 0, int32(len(factsV)), tsnap)
-	tcCopy(auto, 0, int32(len(autoV)), tsnap)
+	port.CellsPush(tsnap, port.CellsLen(model))
+	port.CellsPush(tsnap, port.CellsLen(facts))
+	port.CellsPush(tsnap, port.CellsLen(auto))
+	tcCopy(model, 0, port.CellsLen(model), tsnap)
+	tcCopy(facts, 0, port.CellsLen(facts), tsnap)
+	tcCopy(auto, 0, port.CellsLen(auto), tsnap)
 	return 0
 }
 
@@ -2916,10 +2952,16 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	}
 	port.CellsDrop(links, 0)
 	port.CellsDrop(intr, 0)
+	// EVERY BOX'S ROWS, each arena in one growth but `texts`, whose
+	// row is not one value.
+	port.CellsFill(intr, n*2, 0)
+	port.CellsFill(widths, n, 0)
+	port.CellsFill(lns, n*2, 0)
+	port.CellsFill(lastBase, n, -1)
+	port.CellsFill(bface, n, 0)
+	port.CellsFill(seen, n, -1)
+	port.CellsFill(owidths, n, 0)
 	for b < n {
-		port.CellsPush(intr, 0)
-		port.CellsPush(intr, 0)
-		port.CellsPush(widths, 0)
 		port.CellsPush(texts, -1)
 		port.CellsPush(texts, 0)
 		port.CellsPush(texts, -1)
@@ -2931,12 +2973,6 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 		port.CellsPush(texts, 0)
 		port.CellsPush(texts, 0)
 		port.CellsPush(texts, 0)
-		port.CellsPush(lns, 0)
-		port.CellsPush(lns, 0)
-		port.CellsPush(lastBase, -1)
-		port.CellsPush(bface, 0)
-		port.CellsPush(seen, -1)
-		port.CellsPush(owidths, 0)
 		b += 1
 	}
 	for port.CellsLen(auto) < n {

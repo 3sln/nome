@@ -33,7 +33,7 @@
 (ns nome.usedlen
   (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-set
-                               cells-drop blob-u8]]
+                               cells-drop cells-fill blob-u8]]
             [nome.styleshare :refer [sy-rep-of]]
             [nome.lengthplans :refer [lp-detach lp-attach lp-alias lp-save lp-branch
                                       lp-find lp-is-branch lp-eval lp-dense-size]]
@@ -327,9 +327,12 @@
         ^Cells plan-pool (new-cells) ^Cells plan-keys (new-cells)
         ^:mut ^I32 e first]
     (lp-detach lens plan-pool plan-keys)
-    (while (< e n)
-      (do (cells-push sizes -1)
-          (set e (+ e 1))))
+    (comment "AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every")
+    (comment "node's rows below rather than a copy each time it grows.")
+    (if (== (cells-len lens) 0)
+      (do (cells-fill lens (* n (* (ul-count) (ul-stride))) 0)
+          (cells-drop lens 0)))
+    (cells-fill sizes (- n first) -1)
     (set e first)
     (while (< e n)
       (do (let [^I32 rep (sy-rep-of share e)]
@@ -346,10 +349,13 @@
               (if (< lrep el)
                 (let [^I32 lbase (* (* lrep (ul-count)) (ul-stride))
                       ^I32 lcount (* (ul-count) (ul-stride))
+                      ^I32 ldst (cells-len lens)
                       ^:mut ^I32 q 0]
+                  (comment "ONE GROWTH, then the representative's cells: an")
+                  (comment "arena cannot be appended to itself (Rust lends one).")
+                  (cells-fill lens lcount 0)
                   (while (< q lcount)
-                    (do (let [^I32 lv (cells-at lens (+ lbase q))]
-                          (cells-push lens lv))
+                    (do (cells-set lens (+ ldst q) (cells-at lens (+ lbase q)))
                         (set q (+ q 1))))
                   (lp-alias plan-keys lrep el (ul-count))
                   (set k (ul-count))))

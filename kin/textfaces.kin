@@ -42,7 +42,7 @@
             [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
                                new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
-                               cells-set blob-len face-pending]]
+                               cells-set cells-fill blob-len face-pending]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner]]
             [nome.display :refer [it-table-cell]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
@@ -442,11 +442,7 @@
         ^I32 nf (blobs-len faces)
         ^Cells em (new-cells)
         ^:mut ^I32 b 0]
-    (let [^I32 nn (* (node-count nodes) 7)
-          ^:mut ^I32 q 0]
-      (while (< q nn)
-        (do (cells-push em 0)
-            (set q (+ q 1)))))
+    (cells-fill em (* (node-count nodes) 7) 0)
     (pa-metric-parents boxes kids nodes parents)
     (tf-box-parents boxes kids up)
     (while (< b n)

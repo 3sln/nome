@@ -134,12 +134,21 @@ pub fn ir_candidates(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     }
     return runs;
 }
-pub fn ir_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, model: &mut crate::port::Cells, up: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, metrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, paragraph: i32, align: i32, rtl: i32, indent: i32, x0: i32, y0: i32, mut rects: &mut crate::port::Cells) -> i32 {
+pub fn ir_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, up: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, metrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, paragraph: i32, align: i32, rtl: i32, indent: i32, x0: i32, y0: i32, only_painted: i32, mut rects: &mut crate::port::Cells) -> i32 {
+    // `only-painted` 1 keeps the rows of the boxes `ir-box-needed` says
+    // paint, and no others: what `ir-image-finish` kept of them, asked
+    // once when the paragraph is broken rather than for every row every
+    // pass. The answer reads the box's style and its model row, and a
+    // change to that row taints the paragraph (`tc-snap-taint`), so a
+    // replayed record's rows are still the ones it would keep.
     let mut b: i32 = 0;
     let mapped: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let vis: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let glevels: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pieces: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut shadows: i32 = 0;
+    let mut filters: i32 = 0;
     let candidates: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let clo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let chi: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -148,6 +157,10 @@ pub fn ir_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     ir_candidates(boxes, nodes, up, owner, paragraph, candidates, clo, chi);
     if crate::port::cells_len(candidates) == 0 {
         return 0;
+    }
+    if only_painted == 1 {
+        shadows = sv_enabled(rows);
+        filters = fv_enabled(rows);
     }
     let nlines: i32 = ln_line_count(out);
     let lxs: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -197,7 +210,7 @@ pub fn ir_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         let lo: i32 = crate::port::cells_at(clo, ci);
         let hi: i32 = crate::port::cells_at(chi, ci);
         if (el >= 0) && (bx_at(boxes, b, bf_outer()) == ot_inline()) {
-            if (node_at(nodes, el, nf_kind()) == nk_element()) && (pa_atomic_box(boxes, b) == 0) {
+            if ((node_at(nodes, el, nf_kind()) == nk_element()) && (pa_atomic_box(boxes, b) == 0)) && ((only_painted == 0) || (ir_box_needed(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1)) {
                 let mut j: i32 = lo;
                 let mut ln: i32 = 0;
                 let asc: i32 = pa_metric_at(metrics, b, 0);
@@ -406,20 +419,10 @@ pub fn ir_image_finish(rects: &mut crate::port::Cells, boxes: &mut crate::port::
         crate::port::cells_push(stats, 0);
     }
     crate::port::cells_drop(stats, 4);
-    let mut at: i32 = 1;
-    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let shadows: i32 = sv_enabled(rows);
-    let filters: i32 = fv_enabled(rows);
-    while (at + 6) < crate::port::cells_len(rects) {
-        let r#box: i32 = crate::port::cells_at(rects, at);
-        let mut k: i32 = 0;
-        if ir_box_needed(boxes, nodes, t, rows, lens, model, r#box, shadows, filters, scratch) == 1 {
-            while k < 7 {
-                crate::port::cells_push(stats, crate::port::cells_at(rects, at + k));
-                k += 1;
-            }
-        }
-        at += 7;
+    // Every row is one `ir-build` kept (`only-painted`): copied whole.
+    let whole: i32 = ((crate::port::cells_len(rects) - 1) / 7) * 7;
+    if whole > 0 {
+        crate::port::cells_append(stats, rects, 1, whole);
     }
     crate::port::cells_push(stats, ir_image_marker());
     return 0;

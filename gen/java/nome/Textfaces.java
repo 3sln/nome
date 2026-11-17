@@ -421,12 +421,7 @@ public final class Textfaces {
         int nf = (faces).length;
         nome.Port.Cells em = nome.Port.newCells();
         int b = 0;
-        int nn = Dom.nodeCount(nodes) * 7;
-        int q = 0;
-        while (q < nn) {
-            nome.Port.cellsPush(em, 0);
-            q += 1;
-        }
+        nome.Port.cellsFill(em, Dom.nodeCount(nodes) * 7, 0);
         Para.paMetricParents(boxes, kids, nodes, parents);
         tfBoxParents(boxes, kids, up);
         while (b < n) {

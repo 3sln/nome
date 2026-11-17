@@ -349,10 +349,13 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     let plan_keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut e: i32 = first;
     lp_detach(lens, plan_pool, plan_keys);
-    while e < n {
-        crate::port::cells_push(sizes, -1);
-        e += 1;
+    // AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
+    // node's rows below rather than a copy each time it grows.
+    if crate::port::cells_len(lens) == 0 {
+        crate::port::cells_fill(lens, n * (ul_count() * ul_stride()), 0);
+        crate::port::cells_drop(lens, 0);
     }
+    crate::port::cells_fill(sizes, n - first, -1);
     e = first;
     while e < n {
         let rep: i32 = sy_rep_of(share, e);
@@ -373,10 +376,13 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
         if lrep < el {
             let lbase: i32 = (lrep * ul_count()) * ul_stride();
             let lcount: i32 = ul_count() * ul_stride();
+            let ldst: i32 = crate::port::cells_len(lens);
             let mut q: i32 = 0;
+            // ONE GROWTH, then the representative's cells: an
+            // arena cannot be appended to itself (Rust lends one).
+            crate::port::cells_fill(lens, lcount, 0);
             while q < lcount {
-                let lv: i32 = crate::port::cells_at(lens, lbase + q);
-                crate::port::cells_push(lens, lv);
+                crate::port::cells_set(lens, ldst + q, crate::port::cells_at(lens, lbase + q));
                 q += 1;
             }
             lp_alias(plan_keys, lrep, el, ul_count());

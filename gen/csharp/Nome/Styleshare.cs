@@ -427,23 +427,26 @@ public static class Styleshare {
         // Push node `el`'s rows, `sy-rep` having answered an earlier node:
         // that node's start and length for every slot, and as the writer
         // `el`'s own ancestor at the class's distance.
+        // ONE GROWTH for the node's slots, then each one set: the rows
+        // are read from the same arena, so they cannot be appended.
         int r = SyRepOf(nodesSy, el);
         int c = SyClassOf(nodesSy, el);
+        int @base = nome.Port.CellsLen(rows);
         int s = 0;
+        nome.Port.CellsFill(rows, Usedtext.UtSlotCount() * 3, 0);
         while (s < Usedtext.UtSlotCount()) {
             int i = Usedtext.UtAt(rows, r, s);
             int d = SyCls(classes, c, SyCfDist() + s);
+            int o = @base + (s * 3);
             int w = el;
             int k = 0;
             while (k < d) {
                 w = Dom.NodeAt(nodes, w, Dom.NfParent());
                 k += 1;
             }
-            int at = nome.Port.CellsAt(rows, i);
-            int span = nome.Port.CellsAt(rows, i + 1);
-            nome.Port.CellsPush(rows, at);
-            nome.Port.CellsPush(rows, span);
-            nome.Port.CellsPush(rows, w);
+            nome.Port.CellsSet(rows, o, nome.Port.CellsAt(rows, i));
+            nome.Port.CellsSet(rows, o + 1, nome.Port.CellsAt(rows, i + 1));
+            nome.Port.CellsSet(rows, o + 2, w);
             s += 1;
         }
         return r;
@@ -461,6 +464,14 @@ public static class Styleshare {
         // 
         // is every host's `used`.
         SyClassify(style, nodes, rows, byel, nodesSy, classes, buckets);
+        // A FRESH TABLE IS RESERVED WHOLE (R4): a document's rows are
+        // `ut-stride` cells a slot a node, and grown a node at a time they
+        // were copied over and over as they grew (375 MB of Go's book/48).
+        // Filled and dropped again, the arena keeps the room in every host.
+        if (nome.Port.CellsLen(rows) == 0) {
+            nome.Port.CellsFill(rows, Dom.NodeCount(nodes) * (Usedtext.UtSlotCount() * Usedtext.UtStride()), 0);
+            nome.Port.CellsDrop(rows, 0);
+        }
         int n = Dom.NodeCount(nodes);
         int el = nome.Port.CellsLen(rows) / (Usedtext.UtSlotCount() * Usedtext.UtStride());
         while (el < n) {

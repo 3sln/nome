@@ -437,12 +437,7 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let nf: i32 = (faces).len() as i32;
     let em: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
-    let nn: i32 = node_count(nodes) * 7;
-    let mut q: i32 = 0;
-    while q < nn {
-        crate::port::cells_push(em, 0);
-        q += 1;
-    }
+    crate::port::cells_fill(em, node_count(nodes) * 7, 0);
     pa_metric_parents(boxes, kids, nodes, parents);
     tf_box_parents(boxes, kids, up);
     while b < n {

@@ -421,12 +421,7 @@ public static class Textfaces {
         int nf = (faces).Length;
         nome.Port.Cells em = nome.Port.NewCells();
         int b = 0;
-        int nn = Dom.NodeCount(nodes) * 7;
-        int q = 0;
-        while (q < nn) {
-            nome.Port.CellsPush(em, 0);
-            q += 1;
-        }
+        nome.Port.CellsFill(em, Dom.NodeCount(nodes) * 7, 0);
         Para.PaMetricParents(boxes, kids, nodes, parents);
         TfBoxParents(boxes, kids, up);
         while (b < n) {

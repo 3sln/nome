@@ -161,6 +161,16 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
             return 0;
         }
     }
+    // ONLY AN INLINE-LEVEL BOX IS ON A LINE (R4): a block, a table or
+    // a cell with children and a definite width passed the test below,
+    // and each was laid out again every pass for a row of `lmetrics`
+    // no paragraph reads -- its own paragraph was broken before it
+    // (the walk comes up from the last box), and the arena is the
+    // pass's own. book/48 laid out its 144 tables and 2,160 cells eight
+    // times over.
+    if bx_at(boxes, b, bf_outer()) != ot_inline() {
+        return 0;
+    }
     if rd_is_inline_block(boxes, model, b) != 1 {
         return 0;
     }
@@ -1381,11 +1391,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
         while li < count {
             pa_visual_glyphs(buf, cps, out, li, levels, glevels, vis);
             crate::port::cells_push(vstart, crate::port::cells_len(visall));
-            let mut q: i32 = 0;
-            while q < crate::port::cells_len(vis) {
-                crate::port::cells_push(visall, crate::port::cells_at(vis, q));
-                q += 1;
-            }
+            crate::port::cells_append(visall, vis, 0, crate::port::cells_len(vis));
             li += 1;
         }
     }
@@ -1484,10 +1490,8 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                         let vto: i32 = crate::port::cells_at(vstart, i + 1);
                         let mut nn: i32 = 0;
                         crate::port::cells_drop(vis, 0);
-                        let mut v: i32 = vfrom;
-                        while v < vto {
-                            crate::port::cells_push(vis, crate::port::cells_at(visall, v));
-                            v += 1;
+                        if vto > vfrom {
+                            crate::port::cells_append(vis, visall, vfrom, vto - vfrom);
                         }
                         nn = pa_run_of_v(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run);
                         if feature_mode == 1 {
@@ -1546,11 +1550,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                             }
                         }
                         crate::port::cells_push(runs, nn);
-                        let mut c: i32 = 0;
-                        while c < crate::port::cells_len(run) {
-                            crate::port::cells_push(runs, crate::port::cells_at(run, c));
-                            c += 1;
-                        }
+                        crate::port::cells_append(runs, run, 0, crate::port::cells_len(run));
                     }
                     i += 1;
                 }
@@ -2037,7 +2037,13 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
         let iry: i32 = bm_at(model, b, bm_edges_block_start());
         let ir_align: i32 = ut_line_alignment(t, rows, nodes, el);
         let ir_rtl: i32 = ut_rtl(t, rows, el);
-        ir_build(boxes, nodes, t, rows, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, ir_align, ir_rtl, indent, irx, iry, rects);
+        let mut ir_only: i32 = 1;
+        // A TRACE (the cursor) keeps every inline box's rows; a pass
+        // that wants only the painted ones keeps those (R4).
+        if traced > 0 {
+            ir_only = 0;
+        }
+        ir_build(boxes, nodes, t, rows, lens, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, ir_align, ir_rtl, indent, irx, iry, ir_only, rects);
     }
     // WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point
     // where a glyph and its character are one array read apart.
@@ -2257,11 +2263,11 @@ pub fn tc_taint(up: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells
     return steps;
 }
 pub(crate) fn tc_copy(from: &mut crate::port::Cells, at: i32, end: i32, mut to: &mut crate::port::Cells) -> i32 {
-    // `from`'s cells at..end pushed onto `to`; answers how many.
-    let mut i: i32 = at;
-    while i < end {
-        crate::port::cells_push(to, crate::port::cells_at(from, i));
-        i += 1;
+    // `from`'s cells at..end pushed onto `to`; answers how many. One
+    // growth (`cells-append`), not a push a cell: the replay, the record
+    // and the snapshot are this copy, every pass.
+    if end > at {
+        crate::port::cells_append(to, from, at, end - at);
     }
     return end - at;
 }
@@ -2488,6 +2494,42 @@ pub(crate) fn tc_rows_differ(a: &mut crate::port::Cells, snap: &mut crate::port:
     }
     return 0;
 }
+pub(crate) fn tc_only_block_pending(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, snap: &mut crate::port::Cells, mbase: i32, mat: i32, fbase: i32, fat: i32) -> i32 {
+    // 1 when box rows that differ from the snapshot's differ only in
+    // the block-axis `box-sizing: border-box` bit (2) of `bm-border-box`,
+    // which `bm-resolve-blocks` clears between passes. Only the box's
+    // own paragraph reads it (`tp-pending-block-edges`); a paragraph
+    // under it reads its ancestors' inline axis (`bl-content-inline`), so
+    // it is no reason to break every paragraph of a table again (R4).
+    // And only when that bit is what moved: a box whose `auto` cell
+    // moved (the caller's third test) is tainted as before.
+    let mut i: i32 = 0;
+    let mut seen: i32 = 0;
+    let ms: i32 = bm_stride();
+    let fs: i32 = af_stride();
+    while i < fs {
+        if crate::port::cells_at(facts, fat + i) != crate::port::cells_at(snap, fbase + (fat + i)) {
+            return 0;
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < ms {
+        let now: i32 = crate::port::cells_at(model, mat + i);
+        let was: i32 = crate::port::cells_at(snap, mbase + (mat + i));
+        if now != was {
+            if i != bm_border_box() {
+                return 0;
+            }
+            if (now - (now & 2)) != (was - (was & 2)) {
+                return 0;
+            }
+            seen = 1;
+        }
+        i += 1;
+    }
+    return seen;
+}
 pub fn tc_snap_taint(tsnap: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, auto: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, up: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells) -> i32 {
     // Every box whose model row, facts row or `auto` cell is not the
     // snapshot's is tainted, with every box above it and every box
@@ -2545,7 +2587,9 @@ pub fn tc_snap_taint(tsnap: &mut crate::port::Cells, model: &mut crate::port::Ce
         if differ == 1 {
             changed += 1;
             tc_taint(up, tdirty, x);
-            if crate::port::cells_at(down, x) == 0 {
+            if (tc_only_block_pending(model, facts, tsnap, 3, x * ms, fbase, x * fs) == 1) && ((x >= na) || (tc_rows_differ(auto, tsnap, abase, x, x + 1) == 0)) {
+                crate::port::cells_set(tdirty, x, 1);
+            } else if crate::port::cells_at(down, x) == 0 {
                 tc_taint_down(boxes, kids, tdirty, down, x);
             }
         }
@@ -2728,10 +2772,16 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     }
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(intr, 0);
+    // EVERY BOX'S ROWS, each arena in one growth but `texts`, whose
+    // row is not one value.
+    crate::port::cells_fill(intr, n * 2, 0);
+    crate::port::cells_fill(widths, n, 0);
+    crate::port::cells_fill(lns, n * 2, 0);
+    crate::port::cells_fill(last_base, n, -1);
+    crate::port::cells_fill(bface, n, 0);
+    crate::port::cells_fill(seen, n, -1);
+    crate::port::cells_fill(owidths, n, 0);
     while b < n {
-        crate::port::cells_push(intr, 0);
-        crate::port::cells_push(intr, 0);
-        crate::port::cells_push(widths, 0);
         crate::port::cells_push(texts, -1);
         crate::port::cells_push(texts, 0);
         crate::port::cells_push(texts, -1);
@@ -2743,12 +2793,6 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
         crate::port::cells_push(texts, 0);
         crate::port::cells_push(texts, 0);
         crate::port::cells_push(texts, 0);
-        crate::port::cells_push(lns, 0);
-        crate::port::cells_push(lns, 0);
-        crate::port::cells_push(last_base, -1);
-        crate::port::cells_push(bface, 0);
-        crate::port::cells_push(seen, -1);
-        crate::port::cells_push(owidths, 0);
         b += 1;
     }
     while crate::port::cells_len(auto) < n {

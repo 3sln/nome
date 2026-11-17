@@ -276,6 +276,57 @@ func TestAMovedModelRowTaintsAboveAndBelowNotBeside(t *testing.T) {
 	port.AssertEq(t, textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), -1, "a model of another length is forgotten, not tainted")
 }
 
+func TestAClearedBlockPendingBitTaintsTheBoxAndAboveNotBelow(t *testing.T) {
+	// R4: `bm-resolve-blocks` clears a table's block-axis border-box
+	// bit (2 of `bm-border-box`) between passes. Only that box's own
+	// paragraph reads it, so the boxes under it keep their records;
+	// book/48 broke all 2,160 table cells' paragraphs again for it.
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var up *port.Cells = port.NewCells()
+	var dirty *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var auto *port.Cells = port.NewCells()
+	var snap *port.Cells = port.NewCells()
+	ctTree(boxes, kids, up)
+	ctFill(dirty, 4, 0)
+	ctFill(model, 4*blocklayout.BmStride(), 0)
+	ctFill(facts, 4*adjoin.AfStride(), 0)
+	ctFill(auto, 4, 0)
+	port.CellsSet(model, blocklayout.BmStride()+blocklayout.BmBorderBox(), 3)
+	textpass.TcSnap(snap, model, facts, auto)
+	port.CellsSet(model, blocklayout.BmStride()+blocklayout.BmBorderBox(), 1)
+	port.AssertEq(t, textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "box 1's block bit cleared")
+	port.AssertEq(t, port.CellsAt(dirty, 1), 1, "box 1 itself, whose paragraph reads it")
+	port.AssertEq(t, port.CellsAt(dirty, 0), 1, "the box above it")
+	port.AssertEq(t, port.CellsAt(dirty, 3), 0, "not the box below it")
+	port.AssertEq(t, port.CellsAt(dirty, 2), 0, "nor the box beside it")
+	port.CellsDrop(dirty, 0)
+	ctFill(dirty, 4, 0)
+	port.CellsSet(model, blocklayout.BmStride()+blocklayout.BmBorderBox(), 2)
+	port.AssertEq(t, textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "box 1's inline bit cleared instead")
+	port.AssertEq(t, port.CellsAt(dirty, 3), 1, "the box below reads the inline axis")
+	port.CellsDrop(dirty, 0)
+	ctFill(dirty, 4, 0)
+	port.CellsSet(model, blocklayout.BmStride()+blocklayout.BmBorderBox(), 1)
+	port.CellsSet(model, blocklayout.BmStride()+8, 640)
+	port.AssertEq(t, textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "the bit and the block size moved together")
+	port.AssertEq(t, port.CellsAt(dirty, 3), 1, "a block size is a reason below")
+	port.CellsDrop(dirty, 0)
+	ctFill(dirty, 4, 0)
+	port.CellsSet(model, blocklayout.BmStride()+8, 0)
+	port.CellsSet(auto, 1, 1)
+	port.AssertEq(t, textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "the bit and box 1's `auto` moved together")
+	port.AssertEq(t, port.CellsAt(dirty, 3), 1, "an `auto` cell is a reason below")
+	port.CellsDrop(dirty, 0)
+	ctFill(dirty, 4, 0)
+	port.CellsSet(auto, 1, 0)
+	port.CellsSet(facts, adjoin.AfStride()+1, 1)
+	port.AssertEq(t, textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "the bit and box 1's facts moved together")
+	port.AssertEq(t, port.CellsAt(dirty, 3), 1, "a fact is a reason below")
+}
+
 func TestCompactingKeepsWhatAReplayWrites(t *testing.T) {
 	var bands *port.Cells = port.NewCells()
 	var ix *port.Cells = port.NewCells()

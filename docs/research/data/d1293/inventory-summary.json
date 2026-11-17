@@ -1,0 +1,8 @@
+{
+ "inputs": 1090,
+ "identical": 1090,
+ "changed": [],
+ "host_disagreements": [],
+ "errors": {},
+ "method": "every input of the D1204 listing (2a688e7; 200 small documents, books 3-192, 100 SVG invoices) rendered --stage=render --base=https://example.org/d/: the frozen D1292 (7e3b9d2d) Rust driver against this tree's go/rust/java/csharp drivers"
+}

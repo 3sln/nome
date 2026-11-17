@@ -267,6 +267,57 @@ fn test_a_moved_model_row_taints_above_and_below_not_beside() {
     crate::port::assert_eq(tc_snap_taint(snap, model, facts, auto, boxes, kids, up, dirty), -1, "a model of another length is forgotten, not tainted");
 }
 #[test]
+fn test_a_cleared_block_pending_bit_taints_the_box_and_above_not_below() {
+    // R4: `bm-resolve-blocks` clears a table's block-axis border-box
+    // bit (2 of `bm-border-box`) between passes. Only that box's own
+    // paragraph reads it, so the boxes under it keep their records;
+    // book/48 broke all 2,160 table cells' paragraphs again for it.
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let auto: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let snap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ct_tree(boxes, kids, up);
+    ct_fill(dirty, 4, 0);
+    ct_fill(model, 4 * bm_stride(), 0);
+    ct_fill(facts, 4 * af_stride(), 0);
+    ct_fill(auto, 4, 0);
+    crate::port::cells_set(model, bm_stride() + bm_border_box(), 3);
+    tc_snap(snap, model, facts, auto);
+    crate::port::cells_set(model, bm_stride() + bm_border_box(), 1);
+    crate::port::assert_eq(tc_snap_taint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "box 1's block bit cleared");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 1), 1, "box 1 itself, whose paragraph reads it");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 0), 1, "the box above it");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 3), 0, "not the box below it");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 2), 0, "nor the box beside it");
+    crate::port::cells_drop(dirty, 0);
+    ct_fill(dirty, 4, 0);
+    crate::port::cells_set(model, bm_stride() + bm_border_box(), 2);
+    crate::port::assert_eq(tc_snap_taint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "box 1's inline bit cleared instead");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 3), 1, "the box below reads the inline axis");
+    crate::port::cells_drop(dirty, 0);
+    ct_fill(dirty, 4, 0);
+    crate::port::cells_set(model, bm_stride() + bm_border_box(), 1);
+    crate::port::cells_set(model, bm_stride() + 8, 640);
+    crate::port::assert_eq(tc_snap_taint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "the bit and the block size moved together");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 3), 1, "a block size is a reason below");
+    crate::port::cells_drop(dirty, 0);
+    ct_fill(dirty, 4, 0);
+    crate::port::cells_set(model, bm_stride() + 8, 0);
+    crate::port::cells_set(auto, 1, 1);
+    crate::port::assert_eq(tc_snap_taint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "the bit and box 1's `auto` moved together");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 3), 1, "an `auto` cell is a reason below");
+    crate::port::cells_drop(dirty, 0);
+    ct_fill(dirty, 4, 0);
+    crate::port::cells_set(auto, 1, 0);
+    crate::port::cells_set(facts, af_stride() + 1, 1);
+    crate::port::assert_eq(tc_snap_taint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "the bit and box 1's facts moved together");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 3), 1, "a fact is a reason below");
+}
+#[test]
 fn test_compacting_keeps_what_a_replay_writes() {
     let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();

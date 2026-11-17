@@ -427,23 +427,26 @@ public final class Styleshare {
         // Push node `el`'s rows, `sy-rep` having answered an earlier node:
         // that node's start and length for every slot, and as the writer
         // `el`'s own ancestor at the class's distance.
+        // ONE GROWTH for the node's slots, then each one set: the rows
+        // are read from the same arena, so they cannot be appended.
         int r = syRepOf(nodesSy, el);
         int c = syClassOf(nodesSy, el);
+        int base = nome.Port.cellsLen(rows);
         int s = 0;
+        nome.Port.cellsFill(rows, Usedtext.utSlotCount() * 3, 0);
         while (s < Usedtext.utSlotCount()) {
             int i = Usedtext.utAt(rows, r, s);
             int d = syCls(classes, c, syCfDist() + s);
+            int o = base + (s * 3);
             int w = el;
             int k = 0;
             while (k < d) {
                 w = Dom.nodeAt(nodes, w, Dom.nfParent());
                 k += 1;
             }
-            int at = nome.Port.cellsAt(rows, i);
-            int span = nome.Port.cellsAt(rows, i + 1);
-            nome.Port.cellsPush(rows, at);
-            nome.Port.cellsPush(rows, span);
-            nome.Port.cellsPush(rows, w);
+            nome.Port.cellsSet(rows, o, nome.Port.cellsAt(rows, i));
+            nome.Port.cellsSet(rows, o + 1, nome.Port.cellsAt(rows, i + 1));
+            nome.Port.cellsSet(rows, o + 2, w);
             s += 1;
         }
         return r;
@@ -461,6 +464,14 @@ public final class Styleshare {
         // 
         // is every host's `used`.
         syClassify(style, nodes, rows, byel, nodesSy, classes, buckets);
+        // A FRESH TABLE IS RESERVED WHOLE (R4): a document's rows are
+        // `ut-stride` cells a slot a node, and grown a node at a time they
+        // were copied over and over as they grew (375 MB of Go's book/48).
+        // Filled and dropped again, the arena keeps the room in every host.
+        if (nome.Port.cellsLen(rows) == 0) {
+            nome.Port.cellsFill(rows, Dom.nodeCount(nodes) * (Usedtext.utSlotCount() * Usedtext.utStride()), 0);
+            nome.Port.cellsDrop(rows, 0);
+        }
         int n = Dom.nodeCount(nodes);
         int el = nome.Port.cellsLen(rows) / (Usedtext.utSlotCount() * Usedtext.utStride());
         while (el < n) {

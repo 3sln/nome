@@ -120,12 +120,21 @@ public static class Inlinerect {
         }
         return runs;
     }
-    public static int IrBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells model, nome.Port.Cells up, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells metrics, nome.Port.Cells lbs, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int paragraph, int align, int rtl, int indent, int x0, int y0, nome.Port.Cells rects) {
+    public static int IrBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, nome.Port.Cells up, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells metrics, nome.Port.Cells lbs, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int paragraph, int align, int rtl, int indent, int x0, int y0, int onlyPainted, nome.Port.Cells rects) {
+        // `only-painted` 1 keeps the rows of the boxes `ir-box-needed` says
+        // paint, and no others: what `ir-image-finish` kept of them, asked
+        // once when the paragraph is broken rather than for every row every
+        // pass. The answer reads the box's style and its model row, and a
+        // change to that row taints the paragraph (`tc-snap-taint`), so a
+        // replayed record's rows are still the ones it would keep.
         int b = 0;
         nome.Port.Cells mapped = nome.Port.NewCells();
         nome.Port.Cells vis = nome.Port.NewCells();
         nome.Port.Cells glevels = nome.Port.NewCells();
         nome.Port.Cells pieces = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        int shadows = 0;
+        int filters = 0;
         nome.Port.Cells candidates = nome.Port.NewCells();
         nome.Port.Cells clo = nome.Port.NewCells();
         nome.Port.Cells chi = nome.Port.NewCells();
@@ -134,6 +143,10 @@ public static class Inlinerect {
         IrCandidates(boxes, nodes, up, owner, paragraph, candidates, clo, chi);
         if (nome.Port.CellsLen(candidates) == 0) {
             return 0;
+        }
+        if (onlyPainted == 1) {
+            shadows = Shadowvalue.SvEnabled(rows);
+            filters = Filtervalue.FvEnabled(rows);
         }
         int nlines = Lines.LnLineCount(@out);
         nome.Port.Cells lxs = nome.Port.NewCells();
@@ -183,7 +196,7 @@ public static class Inlinerect {
             int lo = nome.Port.CellsAt(clo, ci);
             int hi = nome.Port.CellsAt(chi, ci);
             if ((el >= 0) && (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline())) {
-                if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Para.PaAtomicBox(boxes, b) == 0)) {
+                if (((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Para.PaAtomicBox(boxes, b) == 0)) && ((onlyPainted == 0) || (IrBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1))) {
                     int j = lo;
                     int ln = 0;
                     int asc = Para.PaMetricAt(metrics, b, 0);
@@ -392,20 +405,10 @@ public static class Inlinerect {
             nome.Port.CellsPush(stats, 0);
         }
         nome.Port.CellsDrop(stats, 4);
-        int at = 1;
-        nome.Port.Cells scratch = nome.Port.NewCells();
-        int shadows = Shadowvalue.SvEnabled(rows);
-        int filters = Filtervalue.FvEnabled(rows);
-        while ((at + 6) < nome.Port.CellsLen(rects)) {
-            int box = nome.Port.CellsAt(rects, at);
-            int k = 0;
-            if (IrBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, filters, scratch) == 1) {
-                while (k < 7) {
-                    nome.Port.CellsPush(stats, nome.Port.CellsAt(rects, at + k));
-                    k += 1;
-                }
-            }
-            at += 7;
+        // Every row is one `ir-build` kept (`only-painted`): copied whole.
+        int whole = ((nome.Port.CellsLen(rects) - 1) / 7) * 7;
+        if (whole > 0) {
+            nome.Port.CellsAppend(stats, rects, 1, whole);
         }
         nome.Port.CellsPush(stats, IrImageMarker());
         return 0;

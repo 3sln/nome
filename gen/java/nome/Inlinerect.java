@@ -120,12 +120,21 @@ public final class Inlinerect {
         }
         return runs;
     }
-    public static int irBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells model, nome.Port.Cells up, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells metrics, nome.Port.Cells lbs, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int paragraph, int align, int rtl, int indent, int x0, int y0, nome.Port.Cells rects) {
+    public static int irBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, nome.Port.Cells up, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells metrics, nome.Port.Cells lbs, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int paragraph, int align, int rtl, int indent, int x0, int y0, int onlyPainted, nome.Port.Cells rects) {
+        // `only-painted` 1 keeps the rows of the boxes `ir-box-needed` says
+        // paint, and no others: what `ir-image-finish` kept of them, asked
+        // once when the paragraph is broken rather than for every row every
+        // pass. The answer reads the box's style and its model row, and a
+        // change to that row taints the paragraph (`tc-snap-taint`), so a
+        // replayed record's rows are still the ones it would keep.
         int b = 0;
         nome.Port.Cells mapped = nome.Port.newCells();
         nome.Port.Cells vis = nome.Port.newCells();
         nome.Port.Cells glevels = nome.Port.newCells();
         nome.Port.Cells pieces = nome.Port.newCells();
+        nome.Port.Cells scratch = nome.Port.newCells();
+        int shadows = 0;
+        int filters = 0;
         nome.Port.Cells candidates = nome.Port.newCells();
         nome.Port.Cells clo = nome.Port.newCells();
         nome.Port.Cells chi = nome.Port.newCells();
@@ -134,6 +143,10 @@ public final class Inlinerect {
         irCandidates(boxes, nodes, up, owner, paragraph, candidates, clo, chi);
         if (nome.Port.cellsLen(candidates) == 0) {
             return 0;
+        }
+        if (onlyPainted == 1) {
+            shadows = Shadowvalue.svEnabled(rows);
+            filters = Filtervalue.fvEnabled(rows);
         }
         int nlines = Lines.lnLineCount(out);
         nome.Port.Cells lxs = nome.Port.newCells();
@@ -183,7 +196,7 @@ public final class Inlinerect {
             int lo = nome.Port.cellsAt(clo, ci);
             int hi = nome.Port.cellsAt(chi, ci);
             if ((el >= 0) && (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline())) {
-                if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Para.paAtomicBox(boxes, b) == 0)) {
+                if (((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Para.paAtomicBox(boxes, b) == 0)) && ((onlyPainted == 0) || (irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1))) {
                     int j = lo;
                     int ln = 0;
                     int asc = Para.paMetricAt(metrics, b, 0);
@@ -392,20 +405,10 @@ public final class Inlinerect {
             nome.Port.cellsPush(stats, 0);
         }
         nome.Port.cellsDrop(stats, 4);
-        int at = 1;
-        nome.Port.Cells scratch = nome.Port.newCells();
-        int shadows = Shadowvalue.svEnabled(rows);
-        int filters = Filtervalue.fvEnabled(rows);
-        while ((at + 6) < nome.Port.cellsLen(rects)) {
-            int box = nome.Port.cellsAt(rects, at);
-            int k = 0;
-            if (irBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, filters, scratch) == 1) {
-                while (k < 7) {
-                    nome.Port.cellsPush(stats, nome.Port.cellsAt(rects, at + k));
-                    k += 1;
-                }
-            }
-            at += 7;
+        // Every row is one `ir-build` kept (`only-painted`): copied whole.
+        int whole = ((nome.Port.cellsLen(rects) - 1) / 7) * 7;
+        if (whole > 0) {
+            nome.Port.cellsAppend(stats, rects, 1, whole);
         }
         nome.Port.cellsPush(stats, irImageMarker());
         return 0;

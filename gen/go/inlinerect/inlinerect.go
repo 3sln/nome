@@ -149,16 +149,25 @@ func IrCandidates(boxes *port.Cells, nodes *port.Cells, up *port.Cells, owner *p
 	return runs
 }
 
-func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, model *port.Cells, up *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, metrics *port.Cells, lbs *port.Cells, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, paragraph int32, align int32, rtl int32, indent int32, x0 int32, y0 int32, rects *port.Cells) int32 {
+func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, up *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, metrics *port.Cells, lbs *port.Cells, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, paragraph int32, align int32, rtl int32, indent int32, x0 int32, y0 int32, onlyPainted int32, rects *port.Cells) int32 {
 	ownerV := owner.V
 	bstartV := bstart.V
 	bavailV := bavail.V
 	cumV := cum.V
+	// `only-painted` 1 keeps the rows of the boxes `ir-box-needed` says
+	// paint, and no others: what `ir-image-finish` kept of them, asked
+	// once when the paragraph is broken rather than for every row every
+	// pass. The answer reads the box's style and its model row, and a
+	// change to that row taints the paragraph (`tc-snap-taint`), so a
+	// replayed record's rows are still the ones it would keep.
 	var b int32 = 0
 	var mapped *port.Cells = port.NewCells()
 	var vis *port.Cells = port.NewCells()
 	var glevels *port.Cells = port.NewCells()
 	var pieces *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var shadows int32 = 0
+	var filters int32 = 0
 	var candidates *port.Cells = port.NewCells()
 	var clo *port.Cells = port.NewCells()
 	var chi *port.Cells = port.NewCells()
@@ -167,6 +176,10 @@ func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, m
 	IrCandidates(boxes, nodes, up, owner, paragraph, candidates, clo, chi)
 	if port.CellsLen(candidates) == 0 {
 		return 0
+	}
+	if onlyPainted == 1 {
+		shadows = shadowvalue.SvEnabled(rows)
+		filters = filtervalue.FvEnabled(rows)
 	}
 	var nlines int32 = lines.LnLineCount(out)
 	var lxs *port.Cells = port.NewCells()
@@ -216,7 +229,7 @@ func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, m
 		var lo int32 = port.CellsAt(clo, ci)
 		var hi int32 = port.CellsAt(chi, ci)
 		if (el >= 0) && (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) {
-			if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (para.PaAtomicBox(boxes, b) == 0) {
+			if ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (para.PaAtomicBox(boxes, b) == 0)) && ((onlyPainted == 0) || (irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1)) {
 				var j int32 = lo
 				var ln int32 = 0
 				var asc int32 = para.PaMetricAt(metrics, b, 0)
@@ -427,25 +440,14 @@ func IrImageMarker() int32 {
 }
 
 func IrImageFinish(rects *port.Cells, boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, stats *port.Cells) int32 {
-	rectsV := rects.V
 	for port.CellsLen(stats) < 4 {
 		port.CellsPush(stats, 0)
 	}
 	port.CellsDrop(stats, 4)
-	var at int32 = 1
-	var scratch *port.Cells = port.NewCells()
-	var shadows int32 = shadowvalue.SvEnabled(rows)
-	var filters int32 = filtervalue.FvEnabled(rows)
-	for (at + 6) < int32(len(rectsV)) {
-		var box int32 = rectsV[at]
-		var k int32 = 0
-		if irBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, filters, scratch) == 1 {
-			for k < 7 {
-				port.CellsPush(stats, rectsV[at+k])
-				k += 1
-			}
-		}
-		at += 7
+	// Every row is one `ir-build` kept (`only-painted`): copied whole.
+	var whole int32 = ((port.CellsLen(rects) - 1) / 7) * 7
+	if whole > 0 {
+		port.CellsAppend(stats, rects, 1, whole)
 	}
 	port.CellsPush(stats, IrImageMarker())
 	return 0

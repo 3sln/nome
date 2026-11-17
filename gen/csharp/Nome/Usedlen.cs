@@ -337,10 +337,13 @@ public static class Usedlen {
         nome.Port.Cells planKeys = nome.Port.NewCells();
         int e = first;
         Lengthplans.LpDetach(lens, planPool, planKeys);
-        while (e < n) {
-            nome.Port.CellsPush(sizes, -1);
-            e += 1;
+        // AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
+        // node's rows below rather than a copy each time it grows.
+        if (nome.Port.CellsLen(lens) == 0) {
+            nome.Port.CellsFill(lens, n * (UlCount() * UlStride()), 0);
+            nome.Port.CellsDrop(lens, 0);
         }
+        nome.Port.CellsFill(sizes, n - first, -1);
         e = first;
         while (e < n) {
             int rep = Styleshare.SyRepOf(share, e);
@@ -361,10 +364,13 @@ public static class Usedlen {
             if (lrep < el) {
                 int lbase = (lrep * UlCount()) * UlStride();
                 int lcount = UlCount() * UlStride();
+                int ldst = nome.Port.CellsLen(lens);
                 int q = 0;
+                // ONE GROWTH, then the representative's cells: an
+                // arena cannot be appended to itself (Rust lends one).
+                nome.Port.CellsFill(lens, lcount, 0);
                 while (q < lcount) {
-                    int lv = nome.Port.CellsAt(lens, lbase + q);
-                    nome.Port.CellsPush(lens, lv);
+                    nome.Port.CellsSet(lens, ldst + q, nome.Port.CellsAt(lens, lbase + q));
                     q += 1;
                 }
                 Lengthplans.LpAlias(planKeys, lrep, el, UlCount());

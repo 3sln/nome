@@ -427,23 +427,26 @@ pub fn sy_copy(mut rows: &mut crate::port::Cells, nodes_sy: &mut crate::port::Ce
     // Push node `el`'s rows, `sy-rep` having answered an earlier node:
     // that node's start and length for every slot, and as the writer
     // `el`'s own ancestor at the class's distance.
+    // ONE GROWTH for the node's slots, then each one set: the rows
+    // are read from the same arena, so they cannot be appended.
     let r: i32 = sy_rep_of(nodes_sy, el);
     let c: i32 = sy_class_of(nodes_sy, el);
+    let base: i32 = crate::port::cells_len(rows);
     let mut s: i32 = 0;
+    crate::port::cells_fill(rows, ut_slot_count() * 3, 0);
     while s < ut_slot_count() {
         let i: i32 = ut_at(rows, r, s);
         let d: i32 = sy_cls(classes, c, sy_cf_dist() + s);
+        let o: i32 = base + (s * 3);
         let mut w: i32 = el;
         let mut k: i32 = 0;
         while k < d {
             w = node_at(nodes, w, nf_parent());
             k += 1;
         }
-        let at: i32 = crate::port::cells_at(rows, i);
-        let span: i32 = crate::port::cells_at(rows, i + 1);
-        crate::port::cells_push(rows, at);
-        crate::port::cells_push(rows, span);
-        crate::port::cells_push(rows, w);
+        crate::port::cells_set(rows, o, crate::port::cells_at(rows, i));
+        crate::port::cells_set(rows, o + 1, crate::port::cells_at(rows, i + 1));
+        crate::port::cells_set(rows, o + 2, w);
         s += 1;
     }
     return r;
@@ -461,6 +464,14 @@ pub fn sy_fill(style: &mut crate::port::Cells, nodes: &mut crate::port::Cells, m
     // 
     // is every host's `used`.
     sy_classify(style, nodes, rows, byel, nodes_sy, classes, buckets);
+    // A FRESH TABLE IS RESERVED WHOLE (R4): a document's rows are
+    // `ut-stride` cells a slot a node, and grown a node at a time they
+    // were copied over and over as they grew (375 MB of Go's book/48).
+    // Filled and dropped again, the arena keeps the room in every host.
+    if crate::port::cells_len(rows) == 0 {
+        crate::port::cells_fill(rows, node_count(nodes) * (ut_slot_count() * ut_stride()), 0);
+        crate::port::cells_drop(rows, 0);
+    }
     let n: i32 = node_count(nodes);
     let mut el: i32 = crate::port::cells_len(rows) / (ut_slot_count() * ut_stride());
     while el < n {

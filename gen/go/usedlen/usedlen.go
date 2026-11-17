@@ -398,10 +398,13 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	var planKeys *port.Cells = port.NewCells()
 	var e int32 = first
 	lengthplans.LpDetach(lens, planPool, planKeys)
-	for e < n {
-		port.CellsPush(sizes, -1)
-		e += 1
+	// AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
+	// node's rows below rather than a copy each time it grows.
+	if port.CellsLen(lens) == 0 {
+		port.CellsFill(lens, n*(UlCount()*UlStride()), 0)
+		port.CellsDrop(lens, 0)
 	}
+	port.CellsFill(sizes, n-first, -1)
 	e = first
 	for e < n {
 		var rep int32 = styleshare.SyRepOf(share, e)
@@ -422,10 +425,13 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 		if lrep < el {
 			var lbase int32 = (lrep * UlCount()) * UlStride()
 			var lcount int32 = UlCount() * UlStride()
+			var ldst int32 = port.CellsLen(lens)
 			var q int32 = 0
+			// ONE GROWTH, then the representative's cells: an
+			// arena cannot be appended to itself (Rust lends one).
+			port.CellsFill(lens, lcount, 0)
 			for q < lcount {
-				var lv int32 = port.CellsAt(lens, lbase+q)
-				port.CellsPush(lens, lv)
+				port.CellsSet(lens, ldst+q, port.CellsAt(lens, lbase+q))
 				q += 1
 			}
 			lengthplans.LpAlias(planKeys, lrep, el, UlCount())

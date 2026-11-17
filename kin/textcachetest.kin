@@ -18,7 +18,7 @@
                                    tc-stat-broken tc-stat-replayed tc-texts-at
                                    tc-rects-on tc-rects-len]]
             [nome.inlinerect :refer [ir-image-marker]]
-            [nome.blocklayout :refer [bm-stride]]
+            [nome.blocklayout :refer [bm-stride bm-border-box]]
             [nome.adjoin :refer [af-stride]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != quot]]))
@@ -252,6 +252,57 @@
     (cells-push model 0)
     (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) -1
                "a model of another length is forgotten, not tainted")))
+
+(deftest test-a-cleared-block-pending-bit-taints-the-box-and-above-not-below
+  (comment "R4: `bm-resolve-blocks` clears a table's block-axis border-box")
+  (comment "bit (2 of `bm-border-box`) between passes. Only that box's own")
+  (comment "paragraph reads it, so the boxes under it keep their records;")
+  (comment "book/48 broke all 2,160 table cells' paragraphs again for it.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells up (new-cells)
+        ^Cells dirty (new-cells) ^Cells model (new-cells)
+        ^Cells facts (new-cells) ^Cells auto (new-cells)
+        ^Cells snap (new-cells)]
+    (ct-tree boxes kids up)
+    (ct-fill dirty 4 0)
+    (ct-fill model (* 4 (bm-stride)) 0)
+    (ct-fill facts (* 4 (af-stride)) 0)
+    (ct-fill auto 4 0)
+    (cells-set model (+ (bm-stride) (bm-border-box)) 3)
+    (tc-snap snap model facts auto)
+    (cells-set model (+ (bm-stride) (bm-border-box)) 1)
+    (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) 1
+               "box 1's block bit cleared")
+    (assert-eq (cells-at dirty 1) 1 "box 1 itself, whose paragraph reads it")
+    (assert-eq (cells-at dirty 0) 1 "the box above it")
+    (assert-eq (cells-at dirty 3) 0 "not the box below it")
+    (assert-eq (cells-at dirty 2) 0 "nor the box beside it")
+    (cells-drop dirty 0)
+    (ct-fill dirty 4 0)
+    (cells-set model (+ (bm-stride) (bm-border-box)) 2)
+    (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) 1
+               "box 1's inline bit cleared instead")
+    (assert-eq (cells-at dirty 3) 1 "the box below reads the inline axis")
+    (cells-drop dirty 0)
+    (ct-fill dirty 4 0)
+    (cells-set model (+ (bm-stride) (bm-border-box)) 1)
+    (cells-set model (+ (bm-stride) 8) 640)
+    (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) 1
+               "the bit and the block size moved together")
+    (assert-eq (cells-at dirty 3) 1 "a block size is a reason below")
+    (cells-drop dirty 0)
+    (ct-fill dirty 4 0)
+    (cells-set model (+ (bm-stride) 8) 0)
+    (cells-set auto 1 1)
+    (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) 1
+               "the bit and box 1's `auto` moved together")
+    (assert-eq (cells-at dirty 3) 1 "an `auto` cell is a reason below")
+    (cells-drop dirty 0)
+    (ct-fill dirty 4 0)
+    (cells-set auto 1 0)
+    (cells-set facts (+ (af-stride) 1) 1)
+    (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) 1
+               "the bit and box 1's facts moved together")
+    (assert-eq (cells-at dirty 3) 1 "a fact is a reason below")))
 
 (deftest test-compacting-keeps-what-a-replay-writes
   (let [^Cells bands (new-cells) ^Cells ix (new-cells) ^Cells rl (new-cells)

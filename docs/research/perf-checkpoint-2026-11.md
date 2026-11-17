@@ -739,3 +739,101 @@ checks are the same as Go's). Java's C2 hoists a field load out of a loop
 whose stores are to `int[]`; C#'s RyuJIT is weaker there, and the same
 `:view` annotation on `host/csharp` plus a C# `defn` binding is a small,
 unmeasured step.
+
+### 8.6 D1170 bisected, book/48 re-profiled, and the text pass's per-pass work (D1293)
+
+**D1170's "+20%" is not there.** Rust stage harnesses built from D1169 and
+D1170's committed `gen/` and hosts, interleaved: book/12 2.148 → 2.217 s
+median (+3%), book/48 8.94 → 9.31 s (+4%); Go book/12 3.97 → 4.18 s (+5%).
+The §3.2 figure came from two-round Go medians under load. A `sample` diff of
+the two builds shows the per-paragraph additions (`cb-chain-needed`'s walk
+up from each inline owner, `cb-optional`, `ln-css-at` in every fitting width,
+`ln-visible-line-end`) each well under 1% of the book. At HEAD, a scratch
+build with all three stubbed out (`cb-chain-needed`/`cb-optional` answer 0,
+`ln-css-at` -1, the book has no white-space or break control) measured
+4.93 s against 4.96 s on book/48, so there is nothing to recover without
+taking out D1170's behaviour.
+
+**book/48, Rust, after R1–R3 + D1289/D1290** (`sample`, 6 runs, 12,800
+samples). Stage split: project 72%, emit 19%, expand 7%, resolve 2%.
+
+| Inclusive | % | | Self (top 15) | % |
+|---|---:|---|---|---:|
+| `pj-run` (rounds) | 58.4 | | `dz-zlib` | 8.5 |
+| `tp-text-pass-inc` (8 passes) | 41.6 | | `tp-text-pass-inc` | 6.5 |
+| `tp-paragraph-kept` / `tp-paragraph` | 23.4 / 22.7 | | `kw-index` | 4.3 |
+| `ep-pages-budget` (emit pages) | 11.1 | | `bl-layout-body` | 3.8 |
+| `bl-layout-body` (block layout) | 11.7 | | `tp-para-runs` | 3.2 |
+| `tp-para-lines` | 9.3 | | `ut-at` | 3.1 |
+| `dz-zlib` (deflate) | 8.3 | | `mm-head-at` | 3.0 |
+| expand (parse + cascade) | 7.0 | | `sv-find` | 2.6 |
+| `lo-layout-facts` | 6.2 | | `sy-fill` | 1.9 |
+| `tp-para-runs` | 5.3 | | `sz-inline` | 1.8 |
+| `cs-shape` | 5.1 | | `rd-place-links` | 1.7 |
+| paint inputs (`ep-tagged-paint-inputs`) | 3.7 | | `tp-paragraph` | 1.6 |
+| `ir-box-needed` | 2.3 | | `cs-shape` | 1.2 |
+| `pd-tagged-ops` (tagged structure) | 1.3 | | `Document::used` | 1.1 |
+| cascade (`cw-sheet`) | 4.6 | | `pj-run` | 1.1 |
+
+Counted with an instrumented copy: **7 rounds and 8 text passes** (the
+first, one from the shrink loop, six from rounds whose bands moved). 11,872
+paragraphs; the first pass breaks them all (0.43–0.97 s of the pass's
+time), and the seven after it replay 78,174 and broke 4,930 again. 4,519
+of those re-breaks were taint, not bands:
+
+- the shrink pass's taint: `bm-resolve-blocks` clears each table's
+  block-axis `box-sizing` pending bit (the UA's `table { box-sizing:
+  border-box }`) between passes, and a changed model row tainted every box
+  under it, so all 2,160 cells' paragraphs broke again, twice. Only the
+  box's own paragraph reads that bit (`tp-pending-block-edges`); a
+  paragraph below reads its ancestors' inline axis;
+- passes 3–8 replay all but 2–303 paragraphs, and their own cost is the
+  per-pass walks: `ir-box-needed` over every rectangle row
+  (`ir-image-finish`), `tp-inline-block-metrics` laying out every table and
+  cell (block-level, so never on a line) once a pass, and the arenas pushed
+  a cell at a time.
+
+Rounds cannot be skipped: rounds 4–7 each re-break 2–88 paragraphs whose
+bands moved (floats against page breaks), and each round's text pass
+is now ~0.02–0.05 s against ~0.1 s of block layout. The round loop's
+block layout (`bl-layout-body` 12%) is the next per-round cost.
+
+**Landed (D1293, kin, byte-identical):**
+
+1. `tc-snap-taint` taints only the box and its ancestors when the only
+   difference in its rows is the block-axis pending bit (`tc-only-block-
+   pending`); any other model, facts or `auto` change taints below as
+   before. Re-breaks 16,802 → 14,642.
+2. `tp-inline-block-metrics` returns at once for a box that is not
+   inline-level (its row was never read).
+3. `ir-build` keeps only the rows of boxes that paint (`ir-box-needed`
+   asked once when a paragraph is broken, `only-painted`); a replay copies
+   them; `ir-image-finish` copies the rows instead of asking per row per
+   pass. A cursor trace still keeps every row.
+4. One growth instead of a push per cell: `tc-copy` (`cells-append`, the
+   record, replay and snapshot), `sy-copy`, `ul-fill`'s `sizes`/`lens`,
+   `tf-line-metrics`' memo, the text pass's per-box rows, `tp-para-runs`'
+   visual-order and run copies; `sy-fill` and `ul-fill` reserve a fresh
+   table whole. Go's book/48 allocation 3.55 → 2.92 GB (GCs 19 → 16), mixed
+   3.02 → 2.82 GB.
+
+CPU (`rebaseline.py`, frozen D1292 vs D1293, five interleaved rounds,
+three for 192; median CPU-s, docs/CPU-s × Chrome 157; `data/d1293/`):
+
+| Workload | Go D1292 | Go D1293 | Rust D1292 | Rust D1293 | Chrome |
+|---|---:|---:|---:|---:|---:|
+| mixed (200) | 4.43 s, 8.27× | 4.54 s, 8.06× | 2.80 s, 13.10× | 2.74 s, 13.35× | 36.62 s |
+| book/12 | 1.85 s, 0.44× | 1.66 s, 0.49× | 1.00 s, 0.81× | 0.94 s, 0.86× | 0.81 s |
+| book/48 | 6.29 s, 0.51× | 5.93 s, 0.54× | 3.66 s, 0.87× | 3.39 s, 0.94× | 3.19 s |
+| book/192 | 42.6 s, 0.32× | 35.7 s, 0.38× | 20.3 s, 0.66× | 14.6 s, 0.92× | 13.47 s |
+
+The stage harness (Rust, six interleaved runs) agrees on book/48: project
+3.13 → 2.86 s median, total 4.67 → 4.53 s. Small documents do not move.
+
+**What is left on a book is flat.** The first text pass (every paragraph
+once: `tp-para-lines` 41% of it, `cs-shape` 22%, `ln-index` 7%) is ~1/3 of
+project; block layout per round ~1/5; deflate 8% and the page loop's
+tagged ops 1–2% are R4's codegen items. Two larger items remain and are
+not small changes: per-word-unit shaping inside `cs-shape` (R3's unfinished
+half, ~5% of the book) and a round that re-lays out only the blocks whose
+bands moved (the 6 later rounds' `bl-layout-body`, ~10%).

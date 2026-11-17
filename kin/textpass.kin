@@ -37,7 +37,7 @@
             [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
                                new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
-                               cells-set blob-u8]]
+                               cells-set cells-append cells-fill blob-u8]]
             [nome.boxtree :refer [bx-marker bx-count bx-at bx-kid bf-el bf-outer
                                   bf-inner bf-count]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nf-prev nf-first nf-start nf-span
@@ -224,6 +224,15 @@
         (cells-set lmetrics (+ zat 1) 0)
         (cells-set lmetrics (+ zat 2) 0)
         (return 0))))
+  (comment "ONLY AN INLINE-LEVEL BOX IS ON A LINE (R4): a block, a table or")
+  (comment "a cell with children and a definite width passed the test below,")
+  (comment "and each was laid out again every pass for a row of `lmetrics`")
+  (comment "no paragraph reads -- its own paragraph was broken before it")
+  (comment "(the walk comes up from the last box), and the arena is the")
+  (comment "pass's own. book/48 laid out its 144 tables and 2,160 cells eight")
+  (comment "times over.")
+  (if (!= (bx-at boxes b (bf-outer)) (ot-inline))
+    (return 0))
   (if (!= (rd-is-inline-block boxes model b) 1)
     (return 0))
   (if (== (pa-float-box facts model b) 1)
@@ -1366,10 +1375,7 @@
       (while (< li count)
         (do (pa-visual-glyphs buf cps out li levels glevels vis)
             (cells-push vstart (cells-len visall))
-            (let [^:mut ^I32 q 0]
-              (while (< q (cells-len vis))
-                (do (cells-push visall (cells-at vis q))
-                    (set q (+ q 1)))))
+            (cells-append visall vis 0 (cells-len vis))
             (set li (+ li 1)))))
     (cells-push vstart (cells-len visall))
     (if (and (== count 1) (== (ut-writing-mode t rows el) (wm-horizontal-tb)))
@@ -1459,10 +1465,7 @@
                                     ^I32 vto (cells-at vstart (+ i 1))
                                     ^:mut ^I32 nn 0]
                                 (cells-drop vis 0)
-                                (let [^:mut ^I32 v vfrom]
-                                  (while (< v vto)
-                                    (do (cells-push vis (cells-at visall v))
-                                        (set v (+ v 1)))))
+                                (if (> vto vfrom) (cells-append vis visall vfrom (- vto vfrom)))
                                 (set nn (pa-run-of-v cps buf out owner tb i lx ly
                                                      stretch vis run))
                                 (if (== feature-mode 1)
@@ -1522,10 +1525,7 @@
                                                     (cells-push metadata (pa-hyphen-source (blobs-at faces pface) hglyph))))
                                               (set nn (+ nn 1)))))))))
                                 (cells-push runs nn)
-                                (let [^:mut ^I32 c 0]
-                                  (while (< c (cells-len run))
-                                    (do (cells-push runs (cells-at run c))
-                                        (set c (+ c 1)))))))
+                                (cells-append runs run 0 (cells-len run))))
                             (set i (+ i 1))))
                       (let [^I32 row (* tb (tx-stride))
                             ^I32 ks (cells-len strokes)]
@@ -1974,9 +1974,13 @@
       (let [^I32 irx (bm-at model b (bm-edges-inline-start))
             ^I32 iry (bm-at model b (bm-edges-block-start))
             ^I32 ir-align (ut-line-alignment t rows nodes el)
-            ^I32 ir-rtl (ut-rtl t rows el)]
-        (ir-build boxes nodes t rows model up cps owner buf out levels lmetrics lbs bstart bavail cum
-                   b ir-align ir-rtl indent irx iry rects)))
+            ^I32 ir-rtl (ut-rtl t rows el)
+            ^:mut ^I32 ir-only 1]
+        (comment "A TRACE (the cursor) keeps every inline box's rows; a pass")
+        (comment "that wants only the painted ones keeps those (R4).")
+        (if (> traced 0) (set ir-only 0))
+        (ir-build boxes nodes t rows lens model up cps owner buf out levels lmetrics lbs bstart bavail cum
+                   b ir-align ir-rtl indent irx iry ir-only rects)))
     (comment "WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point")
     (comment "where a glyph and its character are one array read apart.")
     (pa-unicode-faced cps buf uni)
@@ -2187,12 +2191,11 @@
     (return steps)))
 
 (defn ^I32 tc-copy [^Cells from ^I32 at ^I32 end ^:mut ^Cells to]
-  (comment "`from`'s cells at..end pushed onto `to`; answers how many.")
-  (let [^:mut ^I32 i at]
-    (while (< i end)
-      (do (cells-push to (cells-at from i))
-          (set i (+ i 1))))
-    (return (- end at))))
+  (comment "`from`'s cells at..end pushed onto `to`; answers how many. One")
+  (comment "growth (`cells-append`), not a push a cell: the replay, the record")
+  (comment "and the snapshot are this copy, every pass.")
+  (if (> end at) (cells-append to from at (- end at)))
+  (return (- end at)))
 
 (defn ^:pub ^I32 tc-record [^:mut ^Cells tc ^:mut ^Cells tdata
                             ^:mut ^Cells tstat ^I32 b ^I32 got
@@ -2414,6 +2417,32 @@
           (set i (+ i 1))))
     (return 0)))
 
+(defn ^I32 tc-only-block-pending [^Cells model ^Cells facts ^Cells snap ^I32 mbase
+                                  ^I32 mat ^I32 fbase ^I32 fat]
+  (comment "1 when box rows that differ from the snapshot's differ only in")
+  (comment "the block-axis `box-sizing: border-box` bit (2) of `bm-border-box`,")
+  (comment "which `bm-resolve-blocks` clears between passes. Only the box's")
+  (comment "own paragraph reads it (`tp-pending-block-edges`); a paragraph")
+  (comment "under it reads its ancestors' inline axis (`bl-content-inline`), so")
+  (comment "it is no reason to break every paragraph of a table again (R4).")
+  (comment "And only when that bit is what moved: a box whose `auto` cell")
+  (comment "moved (the caller's third test) is tainted as before.")
+  (let [^:mut ^I32 i 0 ^:mut ^I32 seen 0 ^I32 ms (bm-stride) ^I32 fs (af-stride)]
+    (while (< i fs)
+      (do (if (!= (cells-at facts (+ fat i)) (cells-at snap (+ fbase (+ fat i))))
+            (return 0))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i ms)
+      (let [^I32 now (cells-at model (+ mat i))
+            ^I32 was (cells-at snap (+ mbase (+ mat i)))]
+        (if (!= now was)
+          (do (if (!= i (bm-border-box)) (return 0))
+              (if (!= (- now (bit-and now 2)) (- was (bit-and was 2))) (return 0))
+              (set seen 1)))
+        (set i (+ i 1))))
+    (return seen)))
+
 (defn ^:pub ^I32 tc-snap-taint [^Cells tsnap ^Cells model ^Cells facts
                                 ^Cells auto ^Cells boxes ^Cells kids
                                 ^Cells up ^:mut ^Cells tdirty]
@@ -2464,8 +2493,11 @@
             (if (== differ 1)
               (do (set changed (+ changed 1))
                   (tc-taint up tdirty x)
-                  (if (== (cells-at down x) 0)
-                    (tc-taint-down boxes kids tdirty down x)))))
+                  (if (and (== (tc-only-block-pending model facts tsnap 3 (* x ms) fbase (* x fs)) 1)
+                           (or (>= x na) (== (tc-rows-differ auto tsnap abase x (+ x 1)) 0)))
+                    (cells-set tdirty x 1)
+                    (if (== (cells-at down x) 0)
+                      (tc-taint-down boxes kids tdirty down x))))))
           (set x (+ x 1))))
     (if (> na n)
       (if (== (tc-rows-differ auto tsnap abase n na) 1)
@@ -2670,11 +2702,17 @@
       (do (cells-push rects (ir-image-marker)) (set rmode 1)))
     (cells-drop links 0)
     (cells-drop intr 0)
+    (comment "EVERY BOX'S ROWS, each arena in one growth but `texts`, whose")
+    (comment "row is not one value.")
+    (cells-fill intr (* n 2) 0)
+    (cells-fill widths n 0)
+    (cells-fill lns (* n 2) 0)
+    (cells-fill last-base n -1)
+    (cells-fill bface n 0)
+    (cells-fill seen n -1)
+    (cells-fill owidths n 0)
     (while (< b n)
-      (do (cells-push intr 0)
-          (cells-push intr 0)
-          (cells-push widths 0)
-          (cells-push texts -1)
+      (do (cells-push texts -1)
           (cells-push texts 0)
           (cells-push texts -1)
           (cells-push texts 0)
@@ -2685,12 +2723,6 @@
           (cells-push texts 0)
           (cells-push texts 0)
           (cells-push texts 0)
-          (cells-push lns 0)
-          (cells-push lns 0)
-          (cells-push last-base -1)
-          (cells-push bface 0)
-          (cells-push seen -1)
-          (cells-push owidths 0)
           (set b (+ b 1))))
     (while (< (cells-len auto) n)
       (cells-push auto 0))

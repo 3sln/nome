@@ -471,12 +471,7 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 	var nf int32 = int32(len(faces))
 	var em *port.Cells = port.NewCells()
 	var b int32 = 0
-	var nn int32 = dom.NodeCount(nodes) * 7
-	var q int32 = 0
-	for q < nn {
-		port.CellsPush(em, 0)
-		q += 1
-	}
+	port.CellsFill(em, dom.NodeCount(nodes)*7, 0)
 	para.PaMetricParents(boxes, kids, nodes, parents)
 	TfBoxParents(boxes, kids, up)
 	for b < n {

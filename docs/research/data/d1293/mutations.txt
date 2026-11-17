@@ -1,0 +1,12 @@
+D1293 mutants (kin edited, re-emitted, gate run; source restored and re-emitted after each).
+M6 is equivalent on output: before D1293 `ir-image-finish` dropped the same rows at the end of each pass;
+an unpainted box's rows become strip-only fragments nothing draws (inlinebox, identity and the inventory
+all agree). It is recorded, not counted.
+
+M1 block-pending never seen: RED -- kin/scripts/unit | go rc=1   FAIL go //     --- FAIL: TestAClearedBlockPendingBitTaintsTheBoxAndAboveNotBelow (0.00s) //     FAIL
+M2 auto moved ignored: RED -- kin/scripts/unit | go rc=1   FAIL go //     --- FAIL: TestAClearedBlockPendingBitTaintsTheBoxAndAboveNotBelow (0.00s) //     FAIL
+M3 inline bit treated as block bit: RED -- kin/scripts/unit | go rc=1   FAIL go //     --- FAIL: TestAClearedBlockPendingBitTaintsTheBoxAndAboveNotBelow (0.00s) //     FAIL
+M4 inline-block metrics skipped for inline boxes: RED -- bb | engine rc=1 
+M5 tc-copy drops last cell: RED -- bb | engine rc=1 
+M6 ir-build keeps unpainted boxes: SURVIVED -- bb | inlinebox rc=0 
+M7 sy-copy writer slot lost: RED -- bb | engine rc=1 

@@ -54,7 +54,7 @@
 (ns nome.styleshare
   (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
-                               cells-drop]]
+                               cells-drop cells-fill]]
             [nome.dom :refer [node-at node-count nf-parent nf-kind]]
             [nome.computed :refer [sv-count sv-at vf-el vf-prop vf-rank]]
             [nome.usedtext :refer [ut-slot-count ut-stride ut-at ut-writer]]
@@ -442,22 +442,25 @@
   (comment "Push node `el`'s rows, `sy-rep` having answered an earlier node:")
   (comment "that node's start and length for every slot, and as the writer")
   (comment "`el`'s own ancestor at the class's distance.")
+  (comment "ONE GROWTH for the node's slots, then each one set: the rows")
+  (comment "are read from the same arena, so they cannot be appended.")
   (let [^I32 r (sy-rep-of nodes-sy el)
         ^I32 c (sy-class-of nodes-sy el)
+        ^I32 base (cells-len rows)
         ^:mut ^I32 s 0]
+    (cells-fill rows (* (ut-slot-count) 3) 0)
     (while (< s (ut-slot-count))
       (do (let [^I32 i (ut-at rows r s)
                 ^I32 d (sy-cls classes c (+ (sy-cf-dist) s))
+                ^I32 o (+ base (* s 3))
                 ^:mut ^I32 w el
                 ^:mut ^I32 k 0]
             (while (< k d)
               (do (set w (node-at nodes w (nf-parent)))
                   (set k (+ k 1))))
-            (let [^I32 at (cells-at rows i)
-                  ^I32 span (cells-at rows (+ i 1))]
-              (cells-push rows at)
-              (cells-push rows span)
-              (cells-push rows w)))
+            (cells-set rows o (cells-at rows i))
+            (cells-set rows (+ o 1) (cells-at rows (+ i 1)))
+            (cells-set rows (+ o 2) w))
           (set s (+ s 1))))
     (return r)))
 
@@ -476,6 +479,13 @@
   (comment "")
   (comment "is every host's `used`.")
   (sy-classify style nodes rows byel nodes-sy classes buckets)
+  (comment "A FRESH TABLE IS RESERVED WHOLE (R4): a document's rows are")
+  (comment "`ut-stride` cells a slot a node, and grown a node at a time they")
+  (comment "were copied over and over as they grew (375 MB of Go's book/48).")
+  (comment "Filled and dropped again, the arena keeps the room in every host.")
+  (if (== (cells-len rows) 0)
+    (do (cells-fill rows (* (node-count nodes) (* (ut-slot-count) (ut-stride))) 0)
+        (cells-drop rows 0)))
   (let [^I32 n (node-count nodes)
         ^:mut ^I32 el (quot (cells-len rows) (* (ut-slot-count) (ut-stride)))]
     (while (< el n)

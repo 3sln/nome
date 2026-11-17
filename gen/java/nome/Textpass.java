@@ -118,6 +118,16 @@ public final class Textpass {
                 return 0;
             }
         }
+        // ONLY AN INLINE-LEVEL BOX IS ON A LINE (R4): a block, a table or
+        // a cell with children and a definite width passed the test below,
+        // and each was laid out again every pass for a row of `lmetrics`
+        // no paragraph reads -- its own paragraph was broken before it
+        // (the walk comes up from the last box), and the arena is the
+        // pass's own. book/48 laid out its 144 tables and 2,160 cells eight
+        // times over.
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otInline()) {
+            return 0;
+        }
         if (Round.rdIsInlineBlock(boxes, model, b) != 1) {
             return 0;
         }
@@ -1338,11 +1348,7 @@ public final class Textpass {
             while (li < count) {
                 Para.paVisualGlyphs(buf, cps, out, li, levels, glevels, vis);
                 nome.Port.cellsPush(vstart, nome.Port.cellsLen(visall));
-                int q = 0;
-                while (q < nome.Port.cellsLen(vis)) {
-                    nome.Port.cellsPush(visall, nome.Port.cellsAt(vis, q));
-                    q += 1;
-                }
+                nome.Port.cellsAppend(visall, vis, 0, nome.Port.cellsLen(vis));
                 li += 1;
             }
         }
@@ -1441,10 +1447,8 @@ public final class Textpass {
                             int vto = nome.Port.cellsAt(vstart, i + 1);
                             int nn = 0;
                             nome.Port.cellsDrop(vis, 0);
-                            int v = vfrom;
-                            while (v < vto) {
-                                nome.Port.cellsPush(vis, nome.Port.cellsAt(visall, v));
-                                v += 1;
+                            if (vto > vfrom) {
+                                nome.Port.cellsAppend(vis, visall, vfrom, vto - vfrom);
                             }
                             nn = Para.paRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run);
                             if (featureMode == 1) {
@@ -1503,11 +1507,7 @@ public final class Textpass {
                                 }
                             }
                             nome.Port.cellsPush(runs, nn);
-                            int c = 0;
-                            while (c < nome.Port.cellsLen(run)) {
-                                nome.Port.cellsPush(runs, nome.Port.cellsAt(run, c));
-                                c += 1;
-                            }
+                            nome.Port.cellsAppend(runs, run, 0, nome.Port.cellsLen(run));
                         }
                         i += 1;
                     }
@@ -1994,7 +1994,13 @@ public final class Textpass {
             int iry = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
             int irAlign = Usedtext.utLineAlignment(t, rows, nodes, el);
             int irRtl = Usedtext.utRtl(t, rows, el);
-            Inlinerect.irBuild(boxes, nodes, t, rows, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, irAlign, irRtl, indent, irx, iry, rects);
+            int irOnly = 1;
+            // A TRACE (the cursor) keeps every inline box's rows; a pass
+            // that wants only the painted ones keeps those (R4).
+            if (traced > 0) {
+                irOnly = 0;
+            }
+            Inlinerect.irBuild(boxes, nodes, t, rows, lens, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, irAlign, irRtl, indent, irx, iry, irOnly, rects);
         }
         // WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point
         // where a glyph and its character are one array read apart.
@@ -2214,11 +2220,11 @@ public final class Textpass {
         return steps;
     }
     public static int tcCopy(nome.Port.Cells from, int at, int end, nome.Port.Cells to) {
-        // `from`'s cells at..end pushed onto `to`; answers how many.
-        int i = at;
-        while (i < end) {
-            nome.Port.cellsPush(to, nome.Port.cellsAt(from, i));
-            i += 1;
+        // `from`'s cells at..end pushed onto `to`; answers how many. One
+        // growth (`cells-append`), not a push a cell: the replay, the record
+        // and the snapshot are this copy, every pass.
+        if (end > at) {
+            nome.Port.cellsAppend(to, from, at, end - at);
         }
         return end - at;
     }
@@ -2445,6 +2451,42 @@ public final class Textpass {
         }
         return 0;
     }
+    public static int tcOnlyBlockPending(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells snap, int mbase, int mat, int fbase, int fat) {
+        // 1 when box rows that differ from the snapshot's differ only in
+        // the block-axis `box-sizing: border-box` bit (2) of `bm-border-box`,
+        // which `bm-resolve-blocks` clears between passes. Only the box's
+        // own paragraph reads it (`tp-pending-block-edges`); a paragraph
+        // under it reads its ancestors' inline axis (`bl-content-inline`), so
+        // it is no reason to break every paragraph of a table again (R4).
+        // And only when that bit is what moved: a box whose `auto` cell
+        // moved (the caller's third test) is tainted as before.
+        int i = 0;
+        int seen = 0;
+        int ms = Blocklayout.bmStride();
+        int fs = Adjoin.afStride();
+        while (i < fs) {
+            if (nome.Port.cellsAt(facts, fat + i) != nome.Port.cellsAt(snap, fbase + (fat + i))) {
+                return 0;
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < ms) {
+            int now = nome.Port.cellsAt(model, mat + i);
+            int was = nome.Port.cellsAt(snap, mbase + (mat + i));
+            if (now != was) {
+                if (i != Blocklayout.bmBorderBox()) {
+                    return 0;
+                }
+                if ((now - (now & 2)) != (was - (was & 2))) {
+                    return 0;
+                }
+                seen = 1;
+            }
+            i += 1;
+        }
+        return seen;
+    }
     public static int tcSnapTaint(nome.Port.Cells tsnap, nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells auto, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells up, nome.Port.Cells tdirty) {
         // Every box whose model row, facts row or `auto` cell is not the
         // snapshot's is tainted, with every box above it and every box
@@ -2502,7 +2544,9 @@ public final class Textpass {
             if (differ == 1) {
                 changed += 1;
                 tcTaint(up, tdirty, x);
-                if (nome.Port.cellsAt(down, x) == 0) {
+                if ((tcOnlyBlockPending(model, facts, tsnap, 3, x * ms, fbase, x * fs) == 1) && ((x >= na) || (tcRowsDiffer(auto, tsnap, abase, x, x + 1) == 0))) {
+                    nome.Port.cellsSet(tdirty, x, 1);
+                } else if (nome.Port.cellsAt(down, x) == 0) {
                     tcTaintDown(boxes, kids, tdirty, down, x);
                 }
             }
@@ -2685,10 +2729,16 @@ public final class Textpass {
         }
         nome.Port.cellsDrop(links, 0);
         nome.Port.cellsDrop(intr, 0);
+        // EVERY BOX'S ROWS, each arena in one growth but `texts`, whose
+        // row is not one value.
+        nome.Port.cellsFill(intr, n * 2, 0);
+        nome.Port.cellsFill(widths, n, 0);
+        nome.Port.cellsFill(lns, n * 2, 0);
+        nome.Port.cellsFill(lastBase, n, -1);
+        nome.Port.cellsFill(bface, n, 0);
+        nome.Port.cellsFill(seen, n, -1);
+        nome.Port.cellsFill(owidths, n, 0);
         while (b < n) {
-            nome.Port.cellsPush(intr, 0);
-            nome.Port.cellsPush(intr, 0);
-            nome.Port.cellsPush(widths, 0);
             nome.Port.cellsPush(texts, -1);
             nome.Port.cellsPush(texts, 0);
             nome.Port.cellsPush(texts, -1);
@@ -2700,12 +2750,6 @@ public final class Textpass {
             nome.Port.cellsPush(texts, 0);
             nome.Port.cellsPush(texts, 0);
             nome.Port.cellsPush(texts, 0);
-            nome.Port.cellsPush(lns, 0);
-            nome.Port.cellsPush(lns, 0);
-            nome.Port.cellsPush(lastBase, -1);
-            nome.Port.cellsPush(bface, 0);
-            nome.Port.cellsPush(seen, -1);
-            nome.Port.cellsPush(owidths, 0);
             b += 1;
         }
         while (nome.Port.cellsLen(auto) < n) {

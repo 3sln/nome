@@ -265,6 +265,57 @@ public static class Textcachetest {
         nome.Port.AssertEq(Textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), -1, "a model of another length is forgotten, not tainted");
     }
     [Xunit.Fact]
+    public static void TestAClearedBlockPendingBitTaintsTheBoxAndAboveNotBelow() {
+        // R4: `bm-resolve-blocks` clears a table's block-axis border-box
+        // bit (2 of `bm-border-box`) between passes. Only that box's own
+        // paragraph reads it, so the boxes under it keep their records;
+        // book/48 broke all 2,160 table cells' paragraphs again for it.
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells up = nome.Port.NewCells();
+        nome.Port.Cells dirty = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells auto = nome.Port.NewCells();
+        nome.Port.Cells snap = nome.Port.NewCells();
+        CtTree(boxes, kids, up);
+        CtFill(dirty, 4, 0);
+        CtFill(model, 4 * Blocklayout.BmStride(), 0);
+        CtFill(facts, 4 * Adjoin.AfStride(), 0);
+        CtFill(auto, 4, 0);
+        nome.Port.CellsSet(model, Blocklayout.BmStride() + Blocklayout.BmBorderBox(), 3);
+        Textpass.TcSnap(snap, model, facts, auto);
+        nome.Port.CellsSet(model, Blocklayout.BmStride() + Blocklayout.BmBorderBox(), 1);
+        nome.Port.AssertEq(Textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "box 1's block bit cleared");
+        nome.Port.AssertEq(nome.Port.CellsAt(dirty, 1), 1, "box 1 itself, whose paragraph reads it");
+        nome.Port.AssertEq(nome.Port.CellsAt(dirty, 0), 1, "the box above it");
+        nome.Port.AssertEq(nome.Port.CellsAt(dirty, 3), 0, "not the box below it");
+        nome.Port.AssertEq(nome.Port.CellsAt(dirty, 2), 0, "nor the box beside it");
+        nome.Port.CellsDrop(dirty, 0);
+        CtFill(dirty, 4, 0);
+        nome.Port.CellsSet(model, Blocklayout.BmStride() + Blocklayout.BmBorderBox(), 2);
+        nome.Port.AssertEq(Textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "box 1's inline bit cleared instead");
+        nome.Port.AssertEq(nome.Port.CellsAt(dirty, 3), 1, "the box below reads the inline axis");
+        nome.Port.CellsDrop(dirty, 0);
+        CtFill(dirty, 4, 0);
+        nome.Port.CellsSet(model, Blocklayout.BmStride() + Blocklayout.BmBorderBox(), 1);
+        nome.Port.CellsSet(model, Blocklayout.BmStride() + 8, 640);
+        nome.Port.AssertEq(Textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "the bit and the block size moved together");
+        nome.Port.AssertEq(nome.Port.CellsAt(dirty, 3), 1, "a block size is a reason below");
+        nome.Port.CellsDrop(dirty, 0);
+        CtFill(dirty, 4, 0);
+        nome.Port.CellsSet(model, Blocklayout.BmStride() + 8, 0);
+        nome.Port.CellsSet(auto, 1, 1);
+        nome.Port.AssertEq(Textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "the bit and box 1's `auto` moved together");
+        nome.Port.AssertEq(nome.Port.CellsAt(dirty, 3), 1, "an `auto` cell is a reason below");
+        nome.Port.CellsDrop(dirty, 0);
+        CtFill(dirty, 4, 0);
+        nome.Port.CellsSet(auto, 1, 0);
+        nome.Port.CellsSet(facts, Adjoin.AfStride() + 1, 1);
+        nome.Port.AssertEq(Textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "the bit and box 1's facts moved together");
+        nome.Port.AssertEq(nome.Port.CellsAt(dirty, 3), 1, "a fact is a reason below");
+    }
+    [Xunit.Fact]
     public static void TestCompactingKeepsWhatAReplayWrites() {
         nome.Port.Cells bands = nome.Port.NewCells();
         nome.Port.Cells ix = nome.Port.NewCells();
