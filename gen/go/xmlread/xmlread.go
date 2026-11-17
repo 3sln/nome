@@ -12,10 +12,11 @@ import (
 )
 
 func xrChar(s *port.Cells, at int32) int32 {
-	if (at < 0) || (at >= port.CellsLen(s)) {
+	sV := s.V
+	if (at < 0) || (at >= int32(len(sV))) {
 		return -1
 	}
-	return port.CellsAt(s, at)
+	return sV[at]
 }
 
 func xrValid(cp int32) int32 {
@@ -208,10 +209,11 @@ func xrGap(s *port.Cells, at int32) int32 {
 }
 
 func xrLocal(t *port.Cells, at int32, n int32) int32 {
+	tV := t.V
 	var i int32 = at
 	var colon int32 = -1
 	for i < (at + n) {
-		if port.CellsAt(t, i) == 58 {
+		if tV[i] == 58 {
 			if colon >= 0 {
 				return -1
 			}
@@ -369,13 +371,14 @@ func xrUri(text *port.Cells, at int32, n int32, uris *port.Cells) int32 {
 }
 
 func xrBinding(text *port.Cells, bindings *port.Cells, at int32, n int32) int32 {
+	bindingsV := bindings.V
 	if svgdata.SdIs(text, at, n, svgdata.SnXml()) == 1 {
 		return 5
 	}
-	var i int32 = port.CellsLen(bindings) - 4
+	var i int32 = int32(len(bindingsV)) - 4
 	for i >= 0 {
-		if svgdata.SdEq(text, at, n, port.CellsAt(bindings, i), port.CellsAt(bindings, i+1)) == 1 {
-			return port.CellsAt(bindings, i+2)
+		if svgdata.SdEq(text, at, n, bindingsV[i], bindingsV[i+1]) == 1 {
+			return bindingsV[i+2]
 		}
 		i -= 4
 	}
@@ -386,15 +389,16 @@ func xrBinding(text *port.Cells, bindings *port.Cells, at int32, n int32) int32 
 }
 
 func xrQuotedEnd(s *port.Cells, from int32) int32 {
+	sV := s.V
 	var q int32 = xrChar(s, from)
 	var at int32 = from + 1
 	if (q != 34) && (q != 39) {
 		return -1
 	}
-	for (at < port.CellsLen(s)) && (xrChar(s, at) != q) {
+	for (at < int32(len(sV))) && (xrChar(s, at) != q) {
 		at += 1
 	}
-	if at >= port.CellsLen(s) {
+	if at >= int32(len(sV)) {
 		return -1
 	}
 	return at + 1
@@ -480,6 +484,7 @@ func xrDeclaration(s *port.Cells, from int32, end int32, wide int32) int32 {
 }
 
 func xrDoctype(s *port.Cells, from int32, entities *port.Cells) int32 {
+	sV := s.V
 	var at int32 = xrGap(s, from)
 	if at <= from {
 		return -1
@@ -517,12 +522,12 @@ func xrDoctype(s *port.Cells, from int32, entities *port.Cells) int32 {
 	if xrChar(s, at) == 91 {
 		at = xrGap(s, at+1)
 		for xrChar(s, at) != 93 {
-			if at >= port.CellsLen(s) {
+			if at >= int32(len(sV)) {
 				return -1
 			}
 			if (xrChar(s, at) == 60) && ((xrChar(s, at+1) == 33) && ((xrChar(s, at+2) == 45) && (xrChar(s, at+3) == 45))) {
 				at += 4
-				for (at < port.CellsLen(s)) && ((xrChar(s, at) != 45) || (xrChar(s, at+1) != 45)) {
+				for (at < int32(len(sV))) && ((xrChar(s, at) != 45) || (xrChar(s, at+1) != 45)) {
 					at += 1
 				}
 				if xrChar(s, at+2) != 62 {

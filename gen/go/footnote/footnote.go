@@ -73,11 +73,13 @@ func FnRecordStride() int32 {
 }
 
 func FnRecordCount(records *port.Cells) int32 {
-	return port.CellsLen(records) / FnRecordStride()
+	recordsV := records.V
+	return int32(len(recordsV)) / FnRecordStride()
 }
 
 func FnRecordAt(records *port.Cells, i int32, field int32) int32 {
-	return port.CellsAt(records, (i*FnRecordStride())+field)
+	recordsV := records.V
+	return recordsV[(i*FnRecordStride())+field]
 }
 
 func FnRecord(records *port.Cells, owner int32, anchor int32, body int32, policy int32, display int32) int32 {
@@ -95,9 +97,10 @@ func FnRecord(records *port.Cells, owner int32, anchor int32, body int32, policy
 }
 
 func FnBindLine(records *port.Cells, i int32, paragraph int32, line int32) int32 {
+	recordsV := records.V
 	var at int32 = i * FnRecordStride()
-	port.CellsSet(records, at+7, paragraph)
-	port.CellsSet(records, at+8, line)
+	recordsV[at+7] = paragraph
+	recordsV[at+8] = line
 	return line
 }
 
@@ -157,6 +160,7 @@ func FnFitsArea(rule int32, bodies int32, count int32, limit int32) int32 {
 }
 
 func FnPlace(notes *port.Cells, from int32, want int32, rule int32, limit int32) int32 {
+	notesV := notes.V
 	// How many of the `want` bodies starting at `from` go in the area,
 	// which is as many as the limit allows and the rest deferred --
 	// §2.8's `auto`: `the user agent ... may place the footnote body on
@@ -174,8 +178,8 @@ func FnPlace(notes *port.Cells, from int32, want int32, rule int32, limit int32)
 	var i int32 = 0
 	for i < want {
 		var at int32 = from + i
-		if at < port.CellsLen(notes) {
-			var nextHigh int32 = lu.LuAdd(high, port.CellsAt(notes, at))
+		if at < int32(len(notesV)) {
+			var nextHigh int32 = lu.LuAdd(high, notesV[at])
 			if taken == 0 {
 				high = nextHigh
 				taken = 1
@@ -192,14 +196,15 @@ func FnPlace(notes *port.Cells, from int32, want int32, rule int32, limit int32)
 }
 
 func FnPlacedHeight(notes *port.Cells, from int32, count int32) int32 {
+	notesV := notes.V
 	// The height those bodies add up to, which a caller needs and
 	// cannot get from the count.
 	var high int32 = 0
 	var i int32 = 0
 	for i < count {
 		var at int32 = from + i
-		if at < port.CellsLen(notes) {
-			high = lu.LuAdd(high, port.CellsAt(notes, at))
+		if at < int32(len(notesV)) {
+			high = lu.LuAdd(high, notesV[at])
 		}
 		i += 1
 	}
@@ -207,15 +212,18 @@ func FnPlacedHeight(notes *port.Cells, from int32, count int32) int32 {
 }
 
 func FnUnits(units *port.Cells) int32 {
-	return port.CellsLen(units) / 2
+	unitsV := units.V
+	return int32(len(unitsV)) / 2
 }
 
 func FnUnitHeight(units *port.Cells, i int32) int32 {
-	return port.CellsAt(units, i*2)
+	unitsV := units.V
+	return unitsV[i*2]
 }
 
 func FnUnitCalls(units *port.Cells, i int32) int32 {
-	return port.CellsAt(units, (i*2)+1)
+	unitsV := units.V
+	return unitsV[(i*2)+1]
 }
 
 func FnCallsThrough(units *port.Cells, k int32) int32 {

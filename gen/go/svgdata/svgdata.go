@@ -669,10 +669,11 @@ func SnAuto() int32 {
 }
 
 func SdIs(text *port.Cells, at int32, n int32, word int32) int32 {
-	if (at < 0) || ((n < 0) || (at > port.CellsLen(text))) {
+	textV := text.V
+	if (at < 0) || ((n < 0) || (at > int32(len(textV)))) {
 		return 0
 	}
-	if n > (port.CellsLen(text) - at) {
+	if n > (int32(len(textV)) - at) {
 		return 0
 	}
 	if n != SdRows[(word*2)+1] {
@@ -681,7 +682,7 @@ func SdIs(text *port.Cells, at int32, n int32, word int32) int32 {
 	var start int32 = SdRows[word*2]
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(text, at+i) != SdWords[start+i] {
+		if textV[at+i] != SdWords[start+i] {
 			return 0
 		}
 		i += 1
@@ -711,12 +712,13 @@ func SdBlobIs(b []byte, at int32, n int32, word int32) int32 {
 }
 
 func SdEq(t *port.Cells, a int32, n int32, b int32, m int32) int32 {
+	tV := t.V
 	if n != m {
 		return 0
 	}
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(t, a+i) != port.CellsAt(t, b+i) {
+		if tV[a+i] != tV[b+i] {
 			return 0
 		}
 		i += 1
@@ -752,9 +754,10 @@ func SdUtf8(out *port.Bytes, cp int32) int32 {
 }
 
 func SdText(t *port.Cells, at int32, n int32, out *port.Bytes) int32 {
+	tV := t.V
 	var i int32 = 0
 	for i < n {
-		SdUtf8(out, port.CellsAt(t, at+i))
+		SdUtf8(out, tV[at+i])
 		i += 1
 	}
 	return 0

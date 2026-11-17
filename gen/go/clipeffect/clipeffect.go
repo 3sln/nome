@@ -11,16 +11,18 @@ import (
 )
 
 func HcStart(images *port.Cells) int32 {
-	var n int32 = port.CellsLen(images)
+	imagesV := images.V
+	var n int32 = int32(len(imagesV))
 	if n >= 6 {
-		if (port.CellsAt(images, n-4) == -1181001) && (port.CellsAt(images, n-6) == -1181001) {
-			return port.CellsAt(images, n-5)
+		if (imagesV[n-4] == -1181001) && (imagesV[n-6] == -1181001) {
+			return imagesV[n-5]
 		}
 	}
 	return -1
 }
 
 func HcWrap(images *port.Cells, placed *port.Cells, box int32, p int32, from int32, tape *port.Cells) int32 {
+	imagesV := images.V
 	var start int32 = HcStart(images)
 	if start < 0 {
 		return 0
@@ -32,16 +34,16 @@ func HcWrap(images *port.Cells, placed *port.Cells, box int32, p int32, from int
 	var q int32 = 0
 	var kind int32 = 0
 	var rule int32 = 0
-	for q < port.CellsAt(images, start) {
+	for q < imagesV[start] {
 		if (round.RdFpAt(placed, q, round.RdFpBox()) == box) && (round.RdFpAt(placed, q, round.RdFpPage()) == page) {
-			var at int32 = port.CellsAt(images, start+3+q)
+			var at int32 = imagesV[start+3+q]
 			if at >= 0 {
-				kind = port.CellsAt(images, at)
-				rule = port.CellsAt(images, at+1)
+				kind = imagesV[at]
+				rule = imagesV[at+1]
 				if kind == 1 {
-					imagemeta.ImCopy(images, at+3, port.CellsAt(images, at+2), path)
+					imagemeta.ImCopy(images, at+3, imagesV[at+2], path)
 				} else {
-					imagemeta.ImCopy(images, at+3, port.CellsAt(images, at+2), mask)
+					imagemeta.ImCopy(images, at+3, imagesV[at+2], mask)
 				}
 			}
 		}
@@ -59,8 +61,8 @@ func HcWrap(images *port.Cells, placed *port.Cells, box int32, p int32, from int
 	} else {
 		port.CellsPush(tape, 20)
 		port.CellsPush(tape, 3+port.CellsLen(mask)+port.CellsLen(content))
-		port.CellsPush(tape, port.CellsAt(images, start+1))
-		port.CellsPush(tape, port.CellsAt(images, start+2))
+		port.CellsPush(tape, imagesV[start+1])
+		port.CellsPush(tape, imagesV[start+2])
 		port.CellsPush(tape, port.CellsLen(mask))
 		imagemeta.ImCopy(mask, 0, port.CellsLen(mask), tape)
 		imagemeta.ImCopy(content, 0, port.CellsLen(content), tape)

@@ -34,15 +34,18 @@ func CsAdditive() int32 {
 }
 
 func CsOffset(rows *port.Cells, i int32) int32 {
-	return port.CellsAt(rows, i*3)
+	rowsV := rows.V
+	return rowsV[i*3]
 }
 
 func CsLength(rows *port.Cells, i int32) int32 {
-	return port.CellsAt(rows, (i*3)+1)
+	rowsV := rows.V
+	return rowsV[(i*3)+1]
 }
 
 func CsWeight(rows *port.Cells, i int32) int32 {
-	return port.CellsAt(rows, (i*3)+2)
+	rowsV := rows.V
+	return rowsV[(i*3)+2]
 }
 
 func CsUsesNegative(system int32) int32 {
@@ -85,25 +88,27 @@ func CsDefinedAt(system int32, value int32) int32 {
 }
 
 func csEmit(symbols *port.Cells, rows *port.Cells, i int32, out *port.Cells) int32 {
+	symbolsV := symbols.V
 	// One symbol's code points, appended.
 	var at int32 = CsOffset(rows, i)
 	var n int32 = CsLength(rows, i)
 	var k int32 = 0
 	for k < n {
-		port.CellsPush(out, port.CellsAt(symbols, at+k))
+		port.CellsPush(out, symbolsV[at+k])
 		k += 1
 	}
 	return 0
 }
 
 func csEmitReversed(symbols *port.Cells, rows *port.Cells, stack *port.Cells, out *port.Cells) int32 {
+	stackV := stack.V
 	// The symbols whose indices the scratch arena collected, in the
 	// opposite order -- which is the order they were prepended in.
-	var n int32 = port.CellsLen(stack)
+	var n int32 = int32(len(stackV))
 	var i int32 = n
 	for i > 0 {
 		i -= 1
-		csEmit(symbols, rows, port.CellsAt(stack, i), out)
+		csEmit(symbols, rows, stackV[i], out)
 	}
 	return 0
 }
@@ -283,23 +288,28 @@ func CsInAutoRange(system int32, value int32) int32 {
 }
 
 func CsRangeCount(ranges *port.Cells) int32 {
-	return port.CellsLen(ranges) / 4
+	rangesV := ranges.V
+	return int32(len(rangesV)) / 4
 }
 
 func CsRangeLow(ranges *port.Cells, i int32) int32 {
-	return port.CellsAt(ranges, i*4)
+	rangesV := ranges.V
+	return rangesV[i*4]
 }
 
 func CsRangeLowInfinite(ranges *port.Cells, i int32) int32 {
-	return port.CellsAt(ranges, (i*4)+1)
+	rangesV := ranges.V
+	return rangesV[(i*4)+1]
 }
 
 func CsRangeHigh(ranges *port.Cells, i int32) int32 {
-	return port.CellsAt(ranges, (i*4)+2)
+	rangesV := ranges.V
+	return rangesV[(i*4)+2]
 }
 
 func CsRangeHighInfinite(ranges *port.Cells, i int32) int32 {
-	return port.CellsAt(ranges, (i*4)+3)
+	rangesV := ranges.V
+	return rangesV[(i*4)+3]
 }
 
 func CsRangesValid(ranges *port.Cells) int32 {
@@ -401,15 +411,18 @@ func CsPadCopies(width int32, clusters int32, value int32, usesNegative int32, s
 }
 
 func CsChainCount(styles *port.Cells) int32 {
-	return port.CellsLen(styles) / 2
+	stylesV := styles.V
+	return int32(len(stylesV)) / 2
 }
 
 func CsChainFallback(styles *port.Cells, i int32) int32 {
-	return port.CellsAt(styles, i*2)
+	stylesV := styles.V
+	return stylesV[i*2]
 }
 
 func CsChainCan(styles *port.Cells, i int32) int32 {
-	return port.CellsAt(styles, (i*2)+1)
+	stylesV := styles.V
+	return stylesV[(i*2)+1]
 }
 
 func CsFallbackFor(styles *port.Cells, start int32, seen *port.Cells) int32 {
@@ -487,6 +500,7 @@ func csLower(c int32) int32 {
 }
 
 func CsPredefined(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// Which of §6 and §7.1's forty-nine predefined styles this ARENA
 	// name is, as a row of `nome.csdefs`, or -1.
 	//
@@ -513,7 +527,7 @@ func CsPredefined(text *port.Cells, at int32, span int32) int32 {
 			var k int32 = 0
 			var same int32 = 1
 			for k < span {
-				if csLower(port.CellsAt(text, at+k)) != csdefs.CdNamePoints[(off+k)*1+0] {
+				if csLower(textV[at+k]) != csdefs.CdNamePoints[(off+k)*1+0] {
 					same = 0
 				}
 				k += 1
@@ -555,6 +569,7 @@ func CsReserved(row int32) int32 {
 }
 
 func CsNameNone(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// Is this ARENA name `none`? §3: `<counter-style-name> is a
 	// <custom-ident> THAT IS NOT AN ASCII CASE-INSENSITIVE MATCH FOR
 	// none` -- so it is not a counter style name at all, in an
@@ -564,16 +579,16 @@ func CsNameNone(text *port.Cells, at int32, span int32) int32 {
 	if span != 4 {
 		return 0
 	}
-	if csLower(port.CellsAt(text, at)) != 110 {
+	if csLower(textV[at]) != 110 {
 		return 0
 	}
-	if csLower(port.CellsAt(text, at+1)) != 111 {
+	if csLower(textV[at+1]) != 111 {
 		return 0
 	}
-	if csLower(port.CellsAt(text, at+2)) != 110 {
+	if csLower(textV[at+2]) != 110 {
 		return 0
 	}
-	if csLower(port.CellsAt(text, at+3)) != 101 {
+	if csLower(textV[at+3]) != 101 {
 		return 0
 	}
 	return 1
@@ -591,23 +606,28 @@ func CsExtDecimal() int32 {
 }
 
 func CsExtCount(styles *port.Cells) int32 {
-	return port.CellsLen(styles) / 4
+	stylesV := styles.V
+	return int32(len(stylesV)) / 4
 }
 
 func CsExtOf(styles *port.Cells, i int32) int32 {
-	return port.CellsAt(styles, i*4)
+	stylesV := styles.V
+	return stylesV[i*4]
 }
 
 func CsExtHasSymbols(styles *port.Cells, i int32) int32 {
-	return port.CellsAt(styles, (i*4)+1)
+	stylesV := styles.V
+	return stylesV[(i*4)+1]
 }
 
 func CsExtSpecifies(styles *port.Cells, i int32) int32 {
-	return port.CellsAt(styles, (i*4)+2)
+	stylesV := styles.V
+	return stylesV[(i*4)+2]
 }
 
 func CsExtValue(styles *port.Cells, i int32) int32 {
-	return port.CellsAt(styles, (i*4)+3)
+	stylesV := styles.V
+	return stylesV[(i*4)+3]
 }
 
 func CsExtValid(styles *port.Cells, i int32) int32 {
@@ -1092,6 +1112,7 @@ func csRowInRange(row int32, system int32, value int32) int32 {
 }
 
 func csInsert(out *port.Cells, stack *port.Cells, at int32, symbols *port.Cells, from int32, n int32, copies int32) int32 {
+	symbolsV := symbols.V
 	// `copies` copies of `symbols[from..from+n)` into `out` at `at`,
 	// the tail parked in `stack` meanwhile.
 	port.CellsDrop(stack, 0)
@@ -1106,7 +1127,7 @@ func csInsert(out *port.Cells, stack *port.Cells, at int32, symbols *port.Cells,
 	for c < copies {
 		var j int32 = 0
 		for j < n {
-			port.CellsPush(out, port.CellsAt(symbols, from+j))
+			port.CellsPush(out, symbolsV[from+j])
 			j += 1
 		}
 		c += 1

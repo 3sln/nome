@@ -11,20 +11,22 @@ import (
 )
 
 func HmStart(images *port.Cells) int32 {
-	var end int32 = port.CellsLen(images) - 3
+	imagesV := images.V
+	var end int32 = int32(len(imagesV)) - 3
 	var clip int32 = clipeffect.HcStart(images)
 	if clip >= 0 {
 		end = clip
 	}
 	if end >= 3 {
-		if (port.CellsAt(images, end-3) == -1182003) && (port.CellsAt(images, end-1) == -1182003) {
-			return port.CellsAt(images, end-2)
+		if (imagesV[end-3] == -1182003) && (imagesV[end-1] == -1182003) {
+			return imagesV[end-2]
 		}
 	}
 	return -1
 }
 
 func HmWrap(images *port.Cells, placed *port.Cells, box int32, p int32, from int32, tape *port.Cells) int32 {
+	imagesV := images.V
 	var start int32 = HmStart(images)
 	if start < 0 {
 		return 0
@@ -34,16 +36,16 @@ func HmWrap(images *port.Cells, placed *port.Cells, box int32, p int32, from int
 	var content *port.Cells = port.NewCells()
 	var q int32 = 0
 	var active int32 = 0
-	for q < port.CellsAt(images, start) {
+	for q < imagesV[start] {
 		if (round.RdFpAt(placed, q, round.RdFpBox()) == box) && (round.RdFpAt(placed, q, round.RdFpPage()) == page) {
-			var at int32 = port.CellsAt(images, start+3+q)
+			var at int32 = imagesV[start+3+q]
 			if at >= 0 {
 				if active > 0 {
 					port.CellsPush(mask, 7)
 					port.CellsPush(mask, 1)
 					port.CellsPush(mask, 767)
 				}
-				imagemeta.ImCopy(images, at+1, port.CellsAt(images, at), mask)
+				imagemeta.ImCopy(images, at+1, imagesV[at], mask)
 				if active > 0 {
 					port.CellsPush(mask, 8)
 					port.CellsPush(mask, 0)

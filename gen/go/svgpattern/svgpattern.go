@@ -15,11 +15,12 @@ import (
 )
 
 func PnFit(box *port.Cells, align int32, w int32, h int32, matrix *port.Cells) int32 {
-	if (port.CellsAt(box, 2) <= 0) || (port.CellsAt(box, 3) <= 0) {
+	boxV := box.V
+	if (boxV[2] <= 0) || (boxV[3] <= 0) {
 		return 0
 	}
-	var bw int32 = port.CellsAt(box, 2)
-	var bh int32 = port.CellsAt(box, 3)
+	var bw int32 = boxV[2]
+	var bh int32 = boxV[3]
 	var sx int32 = vectorpath.VpDiv(int64(w)*int64(65536), int64(bw))
 	var sy int32 = vectorpath.VpDiv(int64(h)*int64(65536), int64(bh))
 	var x int32 = 0
@@ -42,8 +43,8 @@ func PnFit(box *port.Cells, align int32, w int32, h int32, matrix *port.Cells) i
 		x = vectorpath.VpDiv(int64(w-vectorpath.VpMul(bw, sx, 65536))*int64((align%16)%3), int64(2))
 		y = vectorpath.VpDiv(int64(h-vectorpath.VpMul(bh, sy, 65536))*int64((align%16)/3), int64(2))
 	}
-	x = vectorpath.VpAdd(x, 0-vectorpath.VpMul(port.CellsAt(box, 0), sx, 65536))
-	y = vectorpath.VpAdd(y, 0-vectorpath.VpMul(port.CellsAt(box, 1), sy, 65536))
+	x = vectorpath.VpAdd(x, 0-vectorpath.VpMul(boxV[0], sx, 65536))
+	y = vectorpath.VpAdd(y, 0-vectorpath.VpMul(boxV[1], sy, 65536))
 	if ((sx == vectorpath.VpError()) || (sy == vectorpath.VpError())) || ((x == vectorpath.VpError()) || (y == vectorpath.VpError())) {
 		return 0
 	}
@@ -52,14 +53,16 @@ func PnFit(box *port.Cells, align int32, w int32, h int32, matrix *port.Cells) i
 }
 
 func PnKey(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, key int32) int32 {
+	stylesV := styles.V
+	valuesV := values.V
 	var at int32 = key - 1
 	var raw *port.Bytes = port.NewBytes()
 	var i int32 = 0
-	if (at < 0) || ((at + 1) >= port.CellsLen(styles)) {
+	if (at < 0) || ((at + 1) >= int32(len(stylesV))) {
 		return -1
 	}
-	for i < port.CellsAt(styles, at+1) {
-		port.BytesPush(raw, port.CellsAt(values, port.CellsAt(styles, at)+i))
+	for i < stylesV[at+1] {
+		port.BytesPush(raw, valuesV[stylesV[at]+i])
 		i += 1
 	}
 	return svggradient.GrFind(nodes, attrs, text, port.BytesBlob(raw))

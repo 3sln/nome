@@ -10,22 +10,24 @@ import (
 )
 
 func nqGap(toks *port.Cells, at int32, end int32) int32 {
+	toksV := toks.V
 	var i int32 = at
-	for (i < end) && ((port.CellsAt(toks, i) == csstokens.CtWhitespace()) || (port.CellsAt(toks, i) == csstokens.CtComment())) {
+	for (i < end) && ((toksV[i] == csstokens.CtWhitespace()) || (toksV[i] == csstokens.CtComment())) {
 		i += 3
 	}
 	return i
 }
 
 func nqTokenStart(b []byte, toks *port.Cells, t int32) int32 {
-	var k int32 = port.CellsAt(toks, t)
-	var at int32 = port.CellsAt(toks, t+1)
+	toksV := toks.V
+	var k int32 = toksV[t]
+	var at int32 = toksV[t+1]
 	if (k == csstokens.CtString()) || (k == csstokens.CtAtKeyword()) {
 		return at + 1
 	}
 	if k == csstokens.CtUrl() {
 		var from int32 = at
-		var end int32 = (at + port.CellsAt(toks, t+2)) - 1
+		var end int32 = (at + toksV[t+2]) - 1
 		for (from < end) && (port.BlobU8(b, from) != 40) {
 			from += 1
 		}
@@ -41,14 +43,15 @@ func nqTokenStart(b []byte, toks *port.Cells, t int32) int32 {
 }
 
 func nqTokenEnd(b []byte, toks *port.Cells, t int32) int32 {
-	var k int32 = port.CellsAt(toks, t)
-	var end int32 = port.CellsAt(toks, t+1) + port.CellsAt(toks, t+2)
+	toksV := toks.V
+	var k int32 = toksV[t]
+	var end int32 = toksV[t+1] + toksV[t+2]
 	if (k == csstokens.CtString()) || (k == csstokens.CtFunction()) {
 		return end - 1
 	}
 	if k == csstokens.CtUrl() {
 		var to int32 = end - 1
-		var from int32 = port.CellsAt(toks, t+1) + 4
+		var from int32 = toksV[t+1] + 4
 		for (to > from) && (csstokens.CsSpace(port.BlobU8(b, to-1)) == 1) {
 			to -= 1
 		}
@@ -110,10 +113,11 @@ func nqWord(b []byte, toks *port.Cells, t int32, start int32, n int32) int32 {
 }
 
 func nqUriToken(b []byte, toks *port.Cells, at int32, end int32) int32 {
+	toksV := toks.V
 	if at >= end {
 		return -1
 	}
-	var kind int32 = port.CellsAt(toks, at)
+	var kind int32 = toksV[at]
 	if (kind == csstokens.CtString()) || (kind == csstokens.CtUrl()) {
 		if nqGap(toks, at+3, end) == end {
 			return at
@@ -124,10 +128,10 @@ func nqUriToken(b []byte, toks *port.Cells, at int32, end int32) int32 {
 		if nqWord(b, toks, at, 27, 3) == 1 {
 			var value int32 = nqGap(toks, at+3, end)
 			if value < end {
-				if port.CellsAt(toks, value) == csstokens.CtString() {
+				if toksV[value] == csstokens.CtString() {
 					var shut int32 = nqGap(toks, value+3, end)
 					if shut < end {
-						if port.CellsAt(toks, shut) == csstokens.CtRparen() {
+						if toksV[shut] == csstokens.CtRparen() {
 							if nqGap(toks, shut+3, end) == end {
 								return value
 							}
@@ -141,13 +145,14 @@ func nqUriToken(b []byte, toks *port.Cells, at int32, end int32) int32 {
 }
 
 func NqResolve(b []byte, toks *port.Cells, before int32, prefix int32) int32 {
+	toksV := toks.V
 	var i int32 = nqGap(toks, 0, before)
 	var answer int32 = -1
 	if prefix >= 0 {
 		answer = -2
 	}
 	for i < before {
-		if port.CellsAt(toks, i) != csstokens.CtAtKeyword() {
+		if toksV[i] != csstokens.CtAtKeyword() {
 			return answer
 		}
 		var ns int32 = nqWord(b, toks, i, 0, 9)
@@ -155,8 +160,8 @@ func NqResolve(b []byte, toks *port.Cells, before int32, prefix int32) int32 {
 		if (ns == 0) && ((nqWord(b, toks, i, 9, 6) == 0) && ((nqWord(b, toks, i, 15, 7) == 0) && (nqWord(b, toks, i, 22, 5) == 0))) {
 			return answer
 		}
-		for (end < before) && (port.CellsAt(toks, end) != csstokens.CtSemicolon()) {
-			if port.BlobU8(b, port.CellsAt(toks, end+1)) == 123 {
+		for (end < before) && (toksV[end] != csstokens.CtSemicolon()) {
+			if port.BlobU8(b, toksV[end+1]) == 123 {
 				return answer
 			}
 			end += 3
@@ -169,7 +174,7 @@ func NqResolve(b []byte, toks *port.Cells, before int32, prefix int32) int32 {
 			var uri int32 = head
 			var matches int32 = 0
 			if head < end {
-				if port.CellsAt(toks, head) == csstokens.CtIdent() {
+				if toksV[head] == csstokens.CtIdent() {
 					if prefix >= 0 {
 						matches = nqEqual(b, toks, prefix, head)
 					}
@@ -242,6 +247,7 @@ func nqUriSize(code int32) int32 {
 }
 
 func NqKnown(text *port.Cells, at int32, n int32) int32 {
+	textV := text.V
 	var code int32 = 1
 	if n == 0 {
 		return 0
@@ -249,7 +255,7 @@ func NqKnown(text *port.Cells, at int32, n int32) int32 {
 	for code <= 6 {
 		if n == nqUriSize(code) {
 			var k int32 = 0
-			for (k < n) && (port.CellsAt(text, at+k) == nqUris[nqUriStart(code)+k]) {
+			for (k < n) && (textV[at+k] == nqUris[nqUriStart(code)+k]) {
 				k += 1
 			}
 			if k == n {
@@ -262,6 +268,8 @@ func NqKnown(text *port.Cells, at int32, n int32) int32 {
 }
 
 func NqMatch(attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, uri int32, code int32, attribute int32) int32 {
+	attrsV := attrs.V
+	textV := text.V
 	var wanted int32 = code
 	if attribute == 0 {
 		if code == 0 {
@@ -321,7 +329,7 @@ func NqMatch(attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, ur
 	var seen *port.Cells = port.NewCells()
 	var a int32 = 0
 	var next int32 = -3
-	for a < (port.CellsLen(attrs) / dom.AttrStride()) {
+	for a < (int32(len(attrsV)) / dom.AttrStride()) {
 		if dom.AttrAt(attrs, a, dom.AfNs()) == 3 {
 			var from int32 = dom.AttrAt(attrs, a, dom.AfValue())
 			var n int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
@@ -331,7 +339,7 @@ func NqMatch(attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, ur
 				for j < port.CellsLen(seen) {
 					if n == port.CellsAt(seen, j+1) {
 						var z int32 = 0
-						for (z < n) && (port.CellsAt(text, from+z) == port.CellsAt(text, port.CellsAt(seen, j)+z)) {
+						for (z < n) && (textV[from+z] == textV[port.CellsAt(seen, j)+z]) {
 							z += 1
 						}
 						if z == n {
@@ -348,7 +356,7 @@ func NqMatch(attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, ur
 							if k >= n {
 								return 0
 							}
-							if csstokens.NameCp(b, at, end) != port.CellsAt(text, from+k) {
+							if csstokens.NameCp(b, at, end) != textV[from+k] {
 								return 0
 							}
 							at = csstokens.NameNext(b, at, end)

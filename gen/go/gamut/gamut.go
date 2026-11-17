@@ -28,9 +28,10 @@ func gmRgb(space int32, c0 int32, c1 int32, c2 int32, out *port.Cells) int32 {
 }
 
 func gmInside(rgb *port.Cells) int32 {
+	rgbV := rgb.V
 	var i int32 = 0
 	for i < 3 {
-		var c int32 = port.CellsAt(rgb, i)
+		var c int32 = rgbV[i]
 		if (c < 0) || (c > convert.CvOne()) {
 			return 0
 		}
@@ -40,19 +41,21 @@ func gmInside(rgb *port.Cells) int32 {
 }
 
 func gmClip(rgb *port.Cells) int32 {
+	rgbV := rgb.V
 	var i int32 = 0
 	for i < 3 {
-		var c int32 = GmBound(port.CellsAt(rgb, i))
-		port.CellsSet(rgb, i, c)
+		var c int32 = GmBound(rgbV[i])
+		rgbV[i] = c
 		i += 1
 	}
 	return 1
 }
 
 func gmError(light int32, a int32, b int32, rgb *port.Cells) int32 {
-	var r int32 = port.CellsAt(rgb, 0)
-	var g int32 = port.CellsAt(rgb, 1)
-	var blue int32 = port.CellsAt(rgb, 2)
+	rgbV := rgb.V
+	var r int32 = rgbV[0]
+	var g int32 = rgbV[1]
+	var blue int32 = rgbV[2]
 	var dl int64 = int64(light) - int64(convert.CvConvert(convert.CvSpSrgb(), convert.CvSpOklab(), 0, r, g, blue))
 	var da int64 = int64(a) - int64(convert.CvConvert(convert.CvSpSrgb(), convert.CvSpOklab(), 1, r, g, blue))
 	var db int64 = int64(b) - int64(convert.CvConvert(convert.CvSpSrgb(), convert.CvSpOklab(), 2, r, g, blue))

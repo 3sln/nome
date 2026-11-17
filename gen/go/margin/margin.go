@@ -51,12 +51,13 @@ import (
 )
 
 func MgHasAny(cpg *port.Cells) int32 {
+	cpgV := cpg.V
 	// Whether any sheet gave any margin box a declaration: a context
 	// cell of four or more (`cw-margin-code`).
-	var n int32 = port.CellsLen(cpg) / 7
+	var n int32 = int32(len(cpgV)) / 7
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(cpg, i*7) >= 4 {
+		if cpgV[i*7] >= 4 {
 			return 1
 		}
 		i += 1
@@ -65,16 +66,17 @@ func MgHasAny(cpg *port.Cells) int32 {
 }
 
 func MgCands(cpg *port.Cells, code int32, cand *port.Cells) int32 {
+	cpgV := cpg.V
 	// Every `cpg` candidate whose context cell is `code`, as a
 	// candidate arena `cc-winner` reads. Answers how many.
 	port.CellsDrop(cand, 0)
-	var n int32 = port.CellsLen(cpg) / 7
+	var n int32 = int32(len(cpgV)) / 7
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(cpg, i*7) == code {
+		if cpgV[i*7] == code {
 			var f int32 = 1
 			for f < 7 {
-				var v int32 = port.CellsAt(cpg, (i*7)+f)
+				var v int32 = cpgV[(i*7)+f]
 				port.CellsPush(cand, v)
 				f += 1
 			}
@@ -629,20 +631,22 @@ func MgContext(page int32, prog int32) int32 {
 }
 
 func mgSkip(toks *port.Cells, j int32, n int32) int32 {
+	toksV := toks.V
 	// The next token at or after `j` that is not white space.
 	var k int32 = j
-	for (k < n) && ((port.CellsAt(toks, k) == csstokens.CtWhitespace()) || (port.CellsAt(toks, k) == csstokens.CtComment())) {
+	for (k < n) && ((toksV[k] == csstokens.CtWhitespace()) || (toksV[k] == csstokens.CtComment())) {
 		k += 3
 	}
 	return k
 }
 
 func mgTokenIs(b []byte, toks *port.Cells, t int32, w int32, trim int32) int32 {
+	toksV := toks.V
 	// Is the token at `t` word `w`, exactly (a counter's name is a
 	// custom-ident and case-sensitive)? `trim` drops a function
 	// token's `(`.
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var j int32 = at
 	var i int32 = 0
 	if trim == 1 {
@@ -662,9 +666,10 @@ func mgTokenIs(b []byte, toks *port.Cells, t int32, w int32, trim int32) int32 {
 }
 
 func mgIntAt(b []byte, toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// An integer token's value; a sign is part of the token.
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var j int32 = at
 	var neg int32 = 0
 	var v int32 = 0
@@ -687,6 +692,7 @@ func mgIntAt(b []byte, toks *port.Cells, t int32) int32 {
 }
 
 func MgPageAmount(b []byte, toks *port.Cells, dflt int32, out *port.Cells) int32 {
+	toksV := toks.V
 	// A `counter-reset` or `counter-increment` value's word about the
 	// `page` counter: `out` gets whether it names `page` and the
 	// integer after it, `dflt` when none follows. The last mention
@@ -694,16 +700,16 @@ func MgPageAmount(b []byte, toks *port.Cells, dflt int32, out *port.Cells) int32
 	port.CellsDrop(out, 0)
 	port.CellsPush(out, 0)
 	port.CellsPush(out, 0)
-	var n int32 = port.CellsLen(toks)
+	var n int32 = int32(len(toksV))
 	var j int32 = mgSkip(toks, 0, n)
 	for j < n {
-		if port.CellsAt(toks, j) == csstokens.CtIdent() {
+		if toksV[j] == csstokens.CtIdent() {
 			if mgTokenIs(b, toks, j, 11, 0) == 1 {
 				var nx int32 = mgSkip(toks, j+3, n)
 				port.CellsSet(out, 0, 1)
 				port.CellsSet(out, 1, dflt)
 				if nx < n {
-					if port.CellsAt(toks, nx) == csstokens.CtNumber() {
+					if toksV[nx] == csstokens.CtNumber() {
 						port.CellsSet(out, 1, mgIntAt(b, toks, nx))
 					}
 				}
@@ -776,10 +782,11 @@ func mgAncestorOf(nodes *port.Cells, a int32, n int32) int32 {
 }
 
 func mgTokenIsCi(b []byte, toks *port.Cells, t int32, w int32, trim int32) int32 {
+	toksV := toks.V
 	// `mg-token-is` ASCII case-insensitively, as a CSS keyword and a
 	// function's name compare.
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var j int32 = at
 	var i int32 = 0
 	if trim == 1 {
@@ -799,17 +806,19 @@ func mgTokenIsCi(b []byte, toks *port.Cells, t int32, w int32, trim int32) int32
 }
 
 func mgNameIs(b []byte, toks *port.Cells, t int32, rnames *port.Cells, at int32, n int32) int32 {
+	toksV := toks.V
+	rnamesV := rnames.V
 	// Whether ident token `t` is the name at `at` in `rnames`, exactly:
 	// a running element's name is a custom-ident.
-	var from int32 = port.CellsAt(toks, t+1)
-	var end int32 = from + port.CellsAt(toks, t+2)
+	var from int32 = toksV[t+1]
+	var end int32 = from + toksV[t+2]
 	var j int32 = from
 	var i int32 = 0
 	for j < end {
 		if i >= n {
 			return 0
 		}
-		if csstokens.NameCp(b, j, end) != port.CellsAt(rnames, at+i) {
+		if csstokens.NameCp(b, j, end) != rnamesV[at+i] {
 			return 0
 		}
 		j = csstokens.NameNext(b, j, end)
@@ -822,6 +831,7 @@ func mgNameIs(b []byte, toks *port.Cells, t int32, rnames *port.Cells, at int32,
 }
 
 func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages int32, el int32, out *port.Cells) int32 {
+	stateV := state.V
 	// Where an assignment element `el` makes stands: `out` gets the page
 	// of the first box, in box order, of a node at or after it in
 	// document order -- the page it is on, or would have been on with no
@@ -837,9 +847,9 @@ func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages i
 	for (b < nb) && (page < 0) {
 		var e int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if e >= el {
-			if b < port.CellsLen(state) {
-				if port.CellsAt(state, b) >= 0 {
-					page = port.CellsAt(state, b)
+			if b < int32(len(stateV)) {
+				if stateV[b] >= 0 {
+					page = stateV[b]
 				}
 			}
 		}
@@ -853,8 +863,8 @@ func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages i
 		var e2 int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if e2 >= 0 {
 			if e2 < el {
-				if b < port.CellsLen(state) {
-					if port.CellsAt(state, b) == page {
+				if b < int32(len(stateV)) {
+					if stateV[b] == page {
 						if mgAncestorOf(nodes, e2, el) == 0 {
 							leads = 0
 						}
@@ -870,6 +880,7 @@ func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages i
 }
 
 func MgRunningTable(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, run *port.Cells, rnames *port.Cells) int32 {
+	rowsV := rows.V
 	// Every running element of the document, as `run` rows (above).
 	// Answers how many.
 	port.CellsDrop(run, 0)
@@ -887,8 +898,8 @@ func MgRunningTable(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.C
 				var page int32 = -1
 				var leads int32 = 1
 				port.BytesDrop(v, 0)
-				var at int32 = port.CellsAt(rows, i)
-				var tl int32 = port.CellsAt(rows, i+1)
+				var at int32 = rowsV[i]
+				var tl int32 = rowsV[i+1]
 				var k int32 = at
 				for k < (at + tl) {
 					port.BytesPush(v, port.BlobU8(t, k))
@@ -926,21 +937,23 @@ func MgRunningTable(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.C
 }
 
 func MgElementOf(b []byte, toks *port.Cells, t int32, page int32, run *port.Cells, rnames *port.Cells) int32 {
+	toksV := toks.V
+	runV := run.V
 	// `element(<name>, <keyword>?)` at function token `t`, for
 	// `page`: the running element's node, or `rn-none`.
-	var n int32 = port.CellsLen(toks)
+	var n int32 = int32(len(toksV))
 	var a int32 = mgSkip(toks, t+3, n)
 	var table *port.Cells = port.NewCells()
 	var which int32 = running.RnDefault()
 	if a >= n {
 		return running.RnNone()
 	}
-	if port.CellsAt(toks, a) != csstokens.CtIdent() {
+	if toksV[a] != csstokens.CtIdent() {
 		return running.RnNone()
 	}
 	var c1 int32 = mgSkip(toks, a+3, n)
 	if c1 < n {
-		if port.CellsAt(toks, c1) == csstokens.CtComma() {
+		if toksV[c1] == csstokens.CtComma() {
 			var kw int32 = mgSkip(toks, c1+3, n)
 			if kw < n {
 				if mgTokenIsCi(b, toks, kw, 16, 0) == 1 {
@@ -955,14 +968,14 @@ func MgElementOf(b []byte, toks *port.Cells, t int32, page int32, run *port.Cell
 			}
 		}
 	}
-	var nr int32 = port.CellsLen(run) / MgRunStride()
+	var nr int32 = int32(len(runV)) / MgRunStride()
 	var r int32 = 0
 	for r < nr {
 		var base int32 = r * MgRunStride()
-		if mgNameIs(b, toks, a, rnames, port.CellsAt(run, base+3), port.CellsAt(run, base+4)) == 1 {
-			port.CellsPush(table, port.CellsAt(run, base+1))
-			port.CellsPush(table, port.CellsAt(run, base+2))
-			port.CellsPush(table, port.CellsAt(run, base))
+		if mgNameIs(b, toks, a, rnames, runV[base+3], runV[base+4]) == 1 {
+			port.CellsPush(table, runV[base+1])
+			port.CellsPush(table, runV[base+2])
+			port.CellsPush(table, runV[base])
 		}
 		r += 1
 	}
@@ -974,6 +987,7 @@ func MgStrStride() int32 {
 }
 
 func MgPseudoBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, el int32, which int32) int32 {
+	textV := text.V
 	// The `::before` (`ss-before`) or `::after` box of `el`'s first
 	// box, or -1.
 	var nb int32 = boxtree.BxCount(boxes)
@@ -1010,8 +1024,8 @@ func MgPseudoBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *p
 			if dom.NodeAt(nodes, kel, dom.NfKind()) == dom.NkElement() {
 				if dom.NodeAt(nodes, kel, dom.NfParent()) == el {
 					var after int32 = dom.NodeAt(nodes, kel, dom.NfStart()) + 4
-					if after < port.CellsLen(text) {
-						if port.CellsAt(text, after) == marker {
+					if after < int32(len(textV)) {
+						if textV[after] == marker {
 							return kid
 						}
 					}
@@ -1048,6 +1062,7 @@ func MgBoxText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *por
 }
 
 func MgStringValue(b []byte, toks *port.Cells, from int32, to int32, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, gcx *port.Cells, el int32, out *port.Cells) int32 {
+	toksV := toks.V
 	// One assignment's content list, tokens `from` to `to`, appended to
 	// `out` as code points. Answers how many it appended. A
 	// `counter()` or `counters()` is the element's (`gcx`, the
@@ -1061,7 +1076,7 @@ func MgStringValue(b []byte, toks *port.Cells, from int32, to int32, boxes *port
 	var depth int32 = 0
 	var j int32 = from
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if depth == 0 {
 			if k == csstokens.CtString() {
 				sheet.RefDecode(b, toks, j, out)
@@ -1124,6 +1139,7 @@ func MgStringValue(b []byte, toks *port.Cells, from int32, to int32, boxes *port
 }
 
 func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, gcx *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, str *port.Cells, snames *port.Cells, svals *port.Cells) int32 {
+	rowsV := rows.V
 	// Every named-string assignment of the document, as `str` rows
 	// (above); a `string-set` of several pairs is several rows. Answers
 	// how many.
@@ -1139,10 +1155,10 @@ func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
 			var i int32 = usedtext.UtAt(rows, el, usedtext.UsStringSet())
 			if i >= 0 {
-				if port.CellsAt(rows, i+1) > 0 {
+				if rowsV[i+1] > 0 {
 					port.BytesDrop(v, 0)
-					var at int32 = port.CellsAt(rows, i)
-					var tl int32 = port.CellsAt(rows, i+1)
+					var at int32 = rowsV[i]
+					var tl int32 = rowsV[i+1]
 					var k int32 = at
 					for k < (at + tl) {
 						port.BytesPush(v, port.BlobU8(t, k))
@@ -1202,23 +1218,26 @@ func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 }
 
 func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, out *port.Cells) int32 {
+	toksV := toks.V
+	strV := str.V
+	svalsV := svals.V
 	// `string(<name>, <keyword>)` at function token `t`, for `page`:
 	// the value `rn-of` picks among that name's assignments appended to
 	// `out` -- nothing for none (1.1.2: `the entry value may be empty`).
 	// Answers how many code points.
-	var n int32 = port.CellsLen(toks)
+	var n int32 = int32(len(toksV))
 	var a int32 = mgSkip(toks, t+3, n)
 	var table *port.Cells = port.NewCells()
 	var which int32 = running.RnDefault()
 	if a >= n {
 		return 0
 	}
-	if port.CellsAt(toks, a) != csstokens.CtIdent() {
+	if toksV[a] != csstokens.CtIdent() {
 		return 0
 	}
 	var c1 int32 = mgSkip(toks, a+3, n)
 	if c1 < n {
-		if port.CellsAt(toks, c1) == csstokens.CtComma() {
+		if toksV[c1] == csstokens.CtComma() {
 			var kw int32 = mgSkip(toks, c1+3, n)
 			if kw < n {
 				if mgTokenIsCi(b, toks, kw, 16, 0) == 1 {
@@ -1233,13 +1252,13 @@ func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells
 			}
 		}
 	}
-	var nr int32 = port.CellsLen(str) / MgStrStride()
+	var nr int32 = int32(len(strV)) / MgStrStride()
 	var r int32 = 0
 	for r < nr {
 		var base int32 = r * MgStrStride()
-		if mgNameIs(b, toks, a, snames, port.CellsAt(str, base+3), port.CellsAt(str, base+4)) == 1 {
-			port.CellsPush(table, port.CellsAt(str, base+1))
-			port.CellsPush(table, port.CellsAt(str, base+2))
+		if mgNameIs(b, toks, a, snames, strV[base+3], strV[base+4]) == 1 {
+			port.CellsPush(table, strV[base+1])
+			port.CellsPush(table, strV[base+2])
 			port.CellsPush(table, r)
 		}
 		r += 1
@@ -1248,22 +1267,23 @@ func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells
 	if pick < 0 {
 		return 0
 	}
-	var at int32 = port.CellsAt(str, (pick*MgStrStride())+5)
-	var cnt int32 = port.CellsAt(str, (pick*MgStrStride())+6)
+	var at int32 = strV[(pick*MgStrStride())+5]
+	var cnt int32 = strV[(pick*MgStrStride())+6]
 	var q int32 = 0
 	for q < cnt {
-		port.CellsPush(out, port.CellsAt(svals, at+q))
+		port.CellsPush(out, svalsV[at+q])
 		q += 1
 	}
 	return cnt
 }
 
 func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32, total int32, pgc *port.Cells, out *port.Cells, gcx *port.Cells) int32 {
+	toksV := toks.V
 	// A `counter()` or `counters()` item's text onto `out`: the page
 	// counter's value or the page total, in the style its last
 	// argument names (`decimal` when none). Any other counter is not
 	// this slice's and writes nothing. Answers how many code points.
-	var n int32 = port.CellsLen(toks)
+	var n int32 = int32(len(toksV))
 	var a int32 = mgSkip(toks, t+3, n)
 	var value int32 = 0
 	var known int32 = 0
@@ -1271,7 +1291,7 @@ func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32
 	if a >= n {
 		return 0
 	}
-	if port.CellsAt(toks, a) != csstokens.CtIdent() {
+	if toksV[a] != csstokens.CtIdent() {
 		return 0
 	}
 	if mgTokenIs(b, toks, a, 11, 0) == 1 {
@@ -1290,17 +1310,17 @@ func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32
 	var j int32 = a + 3
 	var depth int32 = 0
 	for (j < n) && (depth >= 0) {
-		if port.CellsAt(toks, j) == csstokens.CtRparen() {
+		if toksV[j] == csstokens.CtRparen() {
 			depth -= 1
 		}
-		if port.CellsAt(toks, j) == csstokens.CtFunction() {
+		if toksV[j] == csstokens.CtFunction() {
 			depth += 1
 		}
 		if depth == 0 {
-			if port.CellsAt(toks, j) == csstokens.CtIdent() {
+			if toksV[j] == csstokens.CtIdent() {
 				var name *port.Cells = port.NewCells()
-				var at int32 = port.CellsAt(toks, j+1)
-				var end int32 = at + port.CellsAt(toks, j+2)
+				var at int32 = toksV[j+1]
+				var end int32 = at + toksV[j+2]
 				var q int32 = at
 				for q < end {
 					port.CellsPush(name, csstokens.NameCp(b, q, end))
@@ -1491,6 +1511,7 @@ func MgUaValign(box int32) int32 {
 }
 
 func MgRootRows(rows *port.Cells, mt *port.Bytes, icache *port.Cells, t []byte, mrows *port.Cells, rel int32) int32 {
+	mrowsV := mrows.V
 	// Node nought, the ROOT's clone: every inherited slot the main
 	// root's computed text (css-page-3 5.1: the page context inherits
 	// from the root element), every other its initial value and
@@ -1504,8 +1525,8 @@ func MgRootRows(rows *port.Cells, mt *port.Bytes, icache *port.Cells, t []byte, 
 			var i int32 = usedtext.UtAt(mrows, rel, s)
 			var v *port.Bytes = port.NewBytes()
 			if i >= 0 {
-				var at int32 = port.CellsAt(mrows, i)
-				var rlen int32 = port.CellsAt(mrows, i+1)
+				var at int32 = mrowsV[i]
+				var rlen int32 = mrowsV[i+1]
 				var k int32 = at
 				for k < (at + rlen) {
 					port.BytesPush(v, port.BlobU8(t, k))
@@ -1639,12 +1660,13 @@ func mgTextRows(rows *port.Cells, mt *port.Bytes, icache *port.Cells, node int32
 }
 
 func mgPairOf(pairs *port.Cells, orig int32, dflt int32) int32 {
+	pairsV := pairs.V
 	// The clone of `orig`, or `dflt` where it has none.
-	var n int32 = port.CellsLen(pairs) / 2
+	var n int32 = int32(len(pairsV)) / 2
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(pairs, i*2) == orig {
-			return port.CellsAt(pairs, (i*2)+1)
+		if pairsV[i*2] == orig {
+			return pairsV[(i*2)+1]
 		}
 		i += 1
 	}
@@ -1652,6 +1674,7 @@ func mgPairOf(pairs *port.Cells, orig int32, dflt int32) int32 {
 }
 
 func mgCloneRows(t []byte, rows *port.Cells, mrows *port.Cells, mt *port.Bytes, icache *port.Cells, pairs *port.Cells, orig int32, c int32, top int32) int32 {
+	rowsV := rows.V
 	// Node `orig`'s computed texts as clone `c`'s; a writer outside
 	// the subtree is the clone's top, whose lengths the main
 	// document's arenas replace anyway.
@@ -1662,8 +1685,8 @@ func mgCloneRows(t []byte, rows *port.Cells, mrows *port.Cells, mt *port.Bytes, 
 			mgRowInitial(mrows, mt, icache, s, c)
 		} else {
 			var at int32 = port.BytesLen(mt)
-			var from int32 = port.CellsAt(rows, i)
-			var tl int32 = port.CellsAt(rows, i+1)
+			var from int32 = rowsV[i]
+			var tl int32 = rowsV[i+1]
 			var w int32 = usedtext.UtWriter(rows, orig, s)
 			var k int32 = from
 			for k < (from + tl) {
@@ -1726,6 +1749,8 @@ func mgClone(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, 
 }
 
 func mgCloneGenerated(dnodes *port.Cells, t []byte, rows *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, nodes *port.Cells, mrows *port.Cells, mt *port.Bytes, icache *port.Cells, pairs *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells) int32 {
+	dpgenV := dpgen.V
+	dpimgV := dpimg.V
 	// Remap generated slots and image sizes through the clone pairs.
 	var i int32 = 0
 	for i < (port.CellsLen(pairs) / 2) {
@@ -1738,13 +1763,13 @@ func mgCloneGenerated(dnodes *port.Cells, t []byte, rows *port.Cells, dpgen *por
 		for slot < 4 {
 			var src int32 = (orig * boxtree.PgStride()) + (slot * boxtree.PgSize())
 			var dst int32 = (c * boxtree.PgStride()) + (slot * boxtree.PgSize())
-			if (src + 2) < port.CellsLen(dpgen) {
+			if (src + 2) < int32(len(dpgenV)) {
 				var k int32 = 0
-				var old int32 = port.CellsAt(dpgen, src+2) - 1
+				var old int32 = dpgenV[src+2] - 1
 				var first int32 = -1
 				var prev int32 = -1
 				for k < 3 {
-					port.CellsSet(pgen, dst+k, port.CellsAt(dpgen, src+k))
+					port.CellsSet(pgen, dst+k, dpgenV[src+k])
 					k += 1
 				}
 				for old >= 0 {
@@ -1769,8 +1794,8 @@ func mgCloneGenerated(dnodes *port.Cells, t []byte, rows *port.Cells, dpgen *por
 		port.CellsSet(imgs, c*2, paintfill.PfImageWidth(dimgs, orig))
 		port.CellsSet(imgs, (c*2)+1, paintfill.PfImageHeight(dimgs, orig))
 		var j int32 = 0
-		for j < port.CellsLen(dpimg) {
-			if port.CellsAt(dpimg, j) == orig {
+		for j < int32(len(dpimgV)) {
+			if dpimgV[j] == orig {
 				port.CellsPush(pimg, c)
 			}
 			j += 1
@@ -1837,18 +1862,21 @@ func miValign() int32 {
 }
 
 func miAt(inst *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(inst, (i*MgInstStride())+f)
+	instV := inst.V
+	return instV[(i*MgInstStride())+f]
 }
 
 func miSet(inst *port.Cells, i int32, f int32, v int32) int32 {
-	port.CellsSet(inst, (i*MgInstStride())+f, v)
+	instV := inst.V
+	instV[(i*MgInstStride())+f] = v
 	return 0
 }
 
 func mgFind(inst *port.Cells, page int32, which int32) int32 {
+	instV := inst.V
 	// The row of box `which` on `page`, or -1 where it is not
 	// generated. The rows are in page order, sixteen at most a page.
-	var n int32 = port.CellsLen(inst) / MgInstStride()
+	var n int32 = int32(len(instV)) / MgInstStride()
 	var i int32 = 0
 	for i < n {
 		if miAt(inst, i, miPage()) == page {
@@ -1866,7 +1894,8 @@ func mgModel(model *port.Cells, b int32, field int32) int32 {
 }
 
 func mgModelSet(model *port.Cells, b int32, field int32, v int32) int32 {
-	port.CellsSet(model, (b*blocklayout.BmStride())+field, v)
+	modelV := model.V
+	modelV[(b*blocklayout.BmStride())+field] = v
 	return 0
 }
 
@@ -2125,6 +2154,7 @@ func MgPaginationKind(which int32) int32 {
 }
 
 func mgArtifactOwners(boxes *port.Cells, kids *port.Cells, inst *port.Cells, owners *port.Cells) int32 {
+	instV := inst.V
 	var stack *port.Cells = port.NewCells()
 	var i int32 = 0
 	for i < boxtree.BxCount(boxes) {
@@ -2132,7 +2162,7 @@ func mgArtifactOwners(boxes *port.Cells, kids *port.Cells, inst *port.Cells, own
 		i += 1
 	}
 	i = 0
-	for i < (port.CellsLen(inst) / MgInstStride()) {
+	for i < (int32(len(instV)) / MgInstStride()) {
 		var root int32 = miAt(inst, i, miBox())
 		var kind int32 = MgPaginationKind(miAt(inst, i, miWhich()))
 		if root >= 0 {
@@ -2155,6 +2185,11 @@ func mgArtifactOwners(boxes *port.Cells, kids *port.Cells, inst *port.Cells, own
 }
 
 func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
+	instV := inst.V
+	pairsV := pairs.V
+	dsizesV := dsizes.V
+	dlensV := dlens.V
+	picturesV := pictures.V
 	// The synthetic document built, laid out and painted: see
 	// `mg-pass`. Answers how many margin boxes it drew.
 	var tb []byte = port.BytesBlob(mt)
@@ -2185,25 +2220,25 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var out *port.Cells = port.NewCells()
 	var placed *port.Cells = port.NewCells()
 	var fixed *port.Cells = port.NewCells()
-	var n int32 = port.CellsLen(inst) / MgInstStride()
+	var n int32 = int32(len(instV)) / MgInstStride()
 	var mroot int32 = -1
 	var i int32 = 0
 	unitfaces.UfUsedFill(faces, fdesc, fspan, tb, mrows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh)
 	// A CLONE'S FONT SIZE AND LENGTHS ARE THE ONES IT HAD WHERE IT
 	// STOOD, which its own ancestors decided (css-gcpm-3 1.2.1).
-	var np int32 = port.CellsLen(pairs) / 2
+	var np int32 = int32(len(pairsV)) / 2
 	var ls int32 = usedlen.UlCount() * usedlen.UlStride()
 	var pq int32 = 0
 	for pq < np {
-		var o int32 = port.CellsAt(pairs, pq*2)
-		var c int32 = port.CellsAt(pairs, (pq*2)+1)
+		var o int32 = pairsV[pq*2]
+		var c int32 = pairsV[(pq*2)+1]
 		var f int32 = 0
-		if o < port.CellsLen(dsizes) {
-			port.CellsSet(sizes, c, port.CellsAt(dsizes, o))
+		if o < int32(len(dsizesV)) {
+			port.CellsSet(sizes, c, dsizesV[o])
 		}
-		if ((o + 1) * ls) <= port.CellsLen(dlens) {
+		if ((o + 1) * ls) <= int32(len(dlensV)) {
 			for f < ls {
-				port.CellsSet(lens, (c*ls)+f, port.CellsAt(dlens, (o*ls)+f))
+				port.CellsSet(lens, (c*ls)+f, dlensV[(o*ls)+f])
 				f += 1
 			}
 		}
@@ -2364,15 +2399,15 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		var ce int32 = boxtree.BxAt(boxes, ib, boxtree.BfEl())
 		var orig int32 = -1
 		var q int32 = 0
-		for q < (port.CellsLen(pairs) / 2) {
-			if port.CellsAt(pairs, (q*2)+1) == ce {
-				orig = port.CellsAt(pairs, q*2)
+		for q < (int32(len(pairsV)) / 2) {
+			if pairsV[(q*2)+1] == ce {
+				orig = pairsV[q*2]
 			}
 			q += 1
 		}
 		q = 0
-		for q < port.CellsLen(pictures) {
-			if port.CellsAt(pictures, q) == orig {
+		for q < int32(len(picturesV)) {
+			if picturesV[q] == orig {
 				port.CellsSet(images, ib*dlbuild.ImStride(), q)
 			}
 			q += 1
@@ -2422,12 +2457,13 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 }
 
 func mgFrameHasAny(cpg *port.Cells, geo *port.Cells) int32 {
+	cpgV := cpg.V
 	if footpayload.FpdPageName(geo, 0) < 0 {
 		return MgHasAny(cpg)
 	}
 	var at int32 = 0
-	for at < port.CellsLen(cpg) {
-		var raw int32 = port.CellsAt(cpg, at)
+	for at < int32(len(cpgV)) {
+		var raw int32 = cpgV[at]
 		if raw >= 0 {
 			var code int32 = raw % pagenames.PnSpan()
 			if (code >= 4) && (code < 68) {
@@ -2500,6 +2536,8 @@ func MgPageBackgrounds(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *p
 }
 
 func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, t []byte, drows *port.Cells, rel int32, pages int32, mode int32, prog int32, cimg *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+	cimgV := cimg.V
+	sizesV := sizes.V
 	port.CellsDrop(out, 0)
 	if rel < 0 {
 		return 0
@@ -2546,7 +2584,7 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 				var hit int32 = -1
 				for r < paintfill.PfCimgCount(cimg) {
 					var c int32 = r * paintfill.PfCimgStride()
-					if ((port.CellsAt(cimg, c) == rel) && (port.CellsAt(cimg, c+1) == props.PropBackgroundImage())) && ((port.CellsAt(cimg, c+2) == want) && (port.CellsAt(cimg, c+3) == 0)) {
+					if ((cimgV[c] == rel) && (cimgV[c+1] == props.PropBackgroundImage())) && ((cimgV[c+2] == want) && (cimgV[c+3] == 0)) {
 						hit = r
 					}
 					r += 1
@@ -2560,8 +2598,8 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 			}
 			MgRootRows(rows, mt, icache, t, drows, rel)
 			MgBoxRows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16)
-			if rel < port.CellsLen(sizes) {
-				fs = port.CellsAt(sizes, rel)
+			if rel < int32(len(sizesV)) {
+				fs = sizesV[rel]
 			}
 			port.CellsPush(msz, fs)
 			port.CellsPush(msz, fs)
@@ -2570,11 +2608,11 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 				var h2 int32 = port.CellsAt(found, k)
 				if h2 >= 0 {
 					var c2 int32 = h2 * paintfill.PfCimgStride()
-					var nw int32 = lu.LuFromPx(port.CellsAt(cimg, c2+4))
-					var nh int32 = lu.LuFromPx(port.CellsAt(cimg, c2+5))
+					var nw int32 = lu.LuFromPx(cimgV[c2+4])
+					var nh int32 = lu.LuFromPx(cimgV[c2+5])
 					// A raster picture: a vector one (it has `im-css-magic`
 					// intrinsic rows) would need emission's SVG preparation.
-					if ((port.CellsAt(cimg, c2+4) > 0) && (port.CellsAt(cimg, c2+5) > 0)) && (imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), h2) < 0) {
+					if ((cimgV[c2+4] > 0) && (cimgV[c2+5] > 0)) && (imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), h2) < 0) {
 						var kx int32 = usedlen.UlBgSizeHalf(port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout)
 						var vx int32 = port.CellsAt(szout, 0)
 						var ky int32 = usedlen.UlBgSizeHalf(port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout)

@@ -104,6 +104,7 @@ func PfMemoStride() int32 {
 }
 
 func pfColourState(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, out *port.Cells, memo *port.Cells, el int32, slot int32) int32 {
+	rowsV := rows.V
 	// What node `el`'s text for `slot` is as a colour: 0 no row, 1 a
 	// colour (its word `out`'s only cell), 2 nothing to paint, 3
 	// `currentcolor`. `out` is empty for anything but 1.
@@ -112,8 +113,8 @@ func pfColourState(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cell
 	if i < 0 {
 		return 0
 	}
-	var at int32 = port.CellsAt(rows, i)
-	var span int32 = port.CellsAt(rows, i+1)
+	var at int32 = rowsV[i]
+	var span int32 = rowsV[i+1]
 	var key int32 = at * PfMemoStride()
 	var need int32 = (port.BlobLen(t) + 1) * PfMemoStride()
 	for port.CellsLen(memo) < need {
@@ -197,12 +198,13 @@ func pfNoImage(t []byte, rows *port.Cells, el int32) int32 {
 }
 
 func pfClearColour(out *port.Cells, b int32) int32 {
+	outV := out.V
 	// No colour to paint: `bg-none`, or a word whose alpha byte is nought.
 	var at int32 = b * dlbuild.BgStride()
-	if port.CellsAt(out, at) == dlbuild.BgNone() {
+	if outV[at] == dlbuild.BgNone() {
 		return 1
 	}
-	var word int32 = port.CellsAt(out, at+1)
+	var word int32 = outV[at+1]
 	if (word >= 0) && (word < 16777216) {
 		return 1
 	}
@@ -210,6 +212,7 @@ func pfClearColour(out *port.Cells, b int32) int32 {
 }
 
 func PfCanvasPropagate(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, out *port.Cells) int32 {
+	outV := out.V
 	// css-backgrounds-3 2.11.2 (D1210): when the root `html` element's
 	// background is `transparent` with no image, the first `body` child's
 	// background is the canvas's instead and the body's used value is
@@ -264,10 +267,10 @@ func PfCanvasPropagate(boxes *port.Cells, nodes *port.Cells, t []byte, rows *por
 	}
 	var from int32 = body * dlbuild.BgStride()
 	var to int32 = root * dlbuild.BgStride()
-	port.CellsSet(out, to, port.CellsAt(out, from))
-	port.CellsSet(out, to+1, port.CellsAt(out, from+1))
-	port.CellsSet(out, from, dlbuild.BgNone())
-	port.CellsSet(out, from+1, 0)
+	outV[to] = outV[from]
+	outV[to+1] = outV[from+1]
+	outV[from] = dlbuild.BgNone()
+	outV[from+1] = 0
 	return body
 }
 
@@ -332,6 +335,7 @@ func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 }
 
 func PfSetRules(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
+	outV := out.V
 	// A COLUMN SET'S RULE IS ITS CONTAINER'S (D1259): the column sets of
 	// a multicol container with spanners are anonymous blocks, which
 	// `pf-borders` gives no sides, and the rule between their columns is
@@ -353,7 +357,7 @@ func PfSetRules(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
 						if (boxtree.BxAt(boxes, kid, boxtree.BfOuter()) == display.OtBlock()) && (boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItFlow()) {
 							var c int32 = 16
 							for c < 20 {
-								port.CellsSet(out, (kid*20)+c, port.CellsAt(out, (b*20)+c))
+								outV[(kid*20)+c] = outV[(b*20)+c]
 								c += 1
 							}
 							wrote += 1
@@ -471,27 +475,29 @@ func PfRadii(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 }
 
 func PfHasVector(imgs *port.Cells) int32 {
-	var size int32 = port.CellsLen(imgs)
+	imgsV := imgs.V
+	var size int32 = int32(len(imgsV))
 	if size < 2 {
 		return 0
 	}
-	if port.CellsAt(imgs, size-1) == -17654321 {
+	if imgsV[size-1] == -17654321 {
 		return 1
 	}
 	return 0
 }
 
 func PfVector(imgs *port.Cells, el int32) int32 {
-	var size int32 = port.CellsLen(imgs)
+	imgsV := imgs.V
+	var size int32 = int32(len(imgsV))
 	if size < 2 {
 		return 0
 	}
-	if port.CellsAt(imgs, size-1) != -17654321 {
+	if imgsV[size-1] != -17654321 {
 		return 0
 	}
-	var at int32 = port.CellsAt(imgs, size-2)
+	var at int32 = imgsV[size-2]
 	for at < (size - 2) {
-		if port.CellsAt(imgs, at) == el {
+		if imgsV[at] == el {
 			return 1
 		}
 		at += 5
@@ -500,26 +506,27 @@ func PfVector(imgs *port.Cells, el int32) int32 {
 }
 
 func PfNatural(imgs *port.Cells, el int32, field int32) int32 {
+	imgsV := imgs.V
 	if el < 0 {
 		return -1
 	}
-	var size int32 = port.CellsLen(imgs)
+	var size int32 = int32(len(imgsV))
 	if size >= 2 {
-		if port.CellsAt(imgs, size-1) == -17654321 {
-			var at int32 = port.CellsAt(imgs, size-2)
+		if imgsV[size-1] == -17654321 {
+			var at int32 = imgsV[size-2]
 			for at < (size - 2) {
-				if port.CellsAt(imgs, at) == el {
-					return port.CellsAt(imgs, (at+1)+field)
+				if imgsV[at] == el {
+					return imgsV[(at+1)+field]
 				}
 				at += 5
 			}
 		}
 	}
 	var pos int32 = (el * 2) + (field % 2)
-	if pos >= port.CellsLen(imgs) {
+	if pos >= int32(len(imgsV)) {
 		return -1
 	}
-	var v int32 = port.CellsAt(imgs, pos)
+	var v int32 = imgsV[pos]
 	if (field < 2) && (v >= 0) {
 		return lu.LuFromPx(v)
 	}
@@ -527,31 +534,34 @@ func PfNatural(imgs *port.Cells, el int32, field int32) int32 {
 }
 
 func PfImageWidth(imgs *port.Cells, el int32) int32 {
+	imgsV := imgs.V
 	if el < 0 {
 		return -1
 	}
-	if ((el * 2) + 1) >= port.CellsLen(imgs) {
+	if ((el * 2) + 1) >= int32(len(imgsV)) {
 		return -1
 	}
-	return port.CellsAt(imgs, el*2)
+	return imgsV[el*2]
 }
 
 func PfImageHeight(imgs *port.Cells, el int32) int32 {
+	imgsV := imgs.V
 	if PfImageWidth(imgs, el) < 0 {
 		return -1
 	}
-	return port.CellsAt(imgs, (el*2)+1)
+	return imgsV[(el*2)+1]
 }
 
 func PfLayerCount(bgx *port.Cells, el int32) int32 {
+	bgxV := bgx.V
 	// How many `background-image` layers of `el` have a picture.
 	if el < 0 {
 		return 0
 	}
-	if ((el * 2) + 1) >= port.CellsLen(bgx) {
+	if ((el * 2) + 1) >= int32(len(bgxV)) {
 		return 0
 	}
-	return port.CellsAt(bgx, (el*2)+1)
+	return bgxV[(el*2)+1]
 }
 
 func PfCimgStride() int32 {
@@ -563,18 +573,20 @@ func PfCimgCount(cimg *port.Cells) int32 {
 }
 
 func PfCimgVector(cimg *port.Cells) int32 {
-	if imagemeta.ImPrefix(cimg, imagemeta.ImCssMagic()) < port.CellsLen(cimg) {
+	cimgV := cimg.V
+	if imagemeta.ImPrefix(cimg, imagemeta.ImCssMagic()) < int32(len(cimgV)) {
 		return 1
 	}
 	return 0
 }
 
 func pfBgNatural(bgl *port.Cells, row int32, field int32) int32 {
+	bglV := bgl.V
 	var meta int32 = imagemeta.ImFind(bgl, imagemeta.ImBgMagic(), row)
 	if meta >= 0 {
-		return port.CellsAt(bgl, meta+field)
+		return bglV[meta+field]
 	}
-	return lu.LuFromPx(port.CellsAt(bgl, (row*3)+(1+(field%2))))
+	return lu.LuFromPx(bglV[(row*3)+(1+(field%2))])
 }
 
 func pfNamesPicture(t []byte, from int32, to int32) int32 {
@@ -630,20 +642,24 @@ func pfNamesPicture(t []byte, from int32, to int32) int32 {
 }
 
 func pfCimgFind(cimg *port.Cells, head *port.Cells, next *port.Cells, el int32, m int32) int32 {
+	cimgV := cimg.V
+	headV := head.V
+	nextV := next.V
 	// The `cimg` row of `el`'s own `background-image` picture `m`, or
 	// -1: a walk down `el`'s chain of rows.
-	var r int32 = port.CellsAt(head, el)
+	var r int32 = headV[el]
 	for r >= 0 {
 		var at int32 = r * PfCimgStride()
-		if port.CellsAt(cimg, at+2) == m {
+		if cimgV[at+2] == m {
 			return r
 		}
-		r = port.CellsAt(next, r)
+		r = nextV[r]
 	}
 	return -1
 }
 
 func pfLayerItem(t []byte, from int32, to int32, cimg *port.Cells, head *port.Cells, next *port.Cells, el int32, k int32, m int32, bgl *port.Cells, bgn *port.Cells) int32 {
+	cimgV := cimg.V
 	// One item `k` of `el`'s list: -1 when it names no picture, else
 	// it is picture `m` -- pushed as a layer when that picture was
 	// fetched and reads (1), skipped when not (0).
@@ -655,7 +671,7 @@ func pfLayerItem(t []byte, from int32, to int32, cimg *port.Cells, head *port.Ce
 		return 0
 	}
 	var at int32 = r * PfCimgStride()
-	var nw int32 = port.CellsAt(cimg, at+4)
+	var nw int32 = cimgV[at+4]
 	if nw < 0 {
 		return 0
 	}
@@ -664,7 +680,7 @@ func pfLayerItem(t []byte, from int32, to int32, cimg *port.Cells, head *port.Ce
 	var intrinsic int32 = imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), r)
 	port.CellsPush(bgl, k)
 	port.CellsPush(bgl, nw)
-	port.CellsPush(bgl, port.CellsAt(cimg, at+5))
+	port.CellsPush(bgl, cimgV[at+5])
 	if intrinsic >= 0 {
 		port.CellsPush(meta, layer)
 		imagemeta.ImCopy(cimg, intrinsic, 4, meta)
@@ -675,6 +691,8 @@ func pfLayerItem(t []byte, from int32, to int32, cimg *port.Cells, head *port.Ce
 }
 
 func pfLayerTablesBase(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cells, bgx *port.Cells, bgl *port.Cells, bgn *port.Cells) int32 {
+	rowsV := rows.V
+	cimgV := cimg.V
 	// `bgx` and `bgl` (above), and `bgn`: a cell a `bgl` layer, which
 	// of the value's pictures it is, so the host can name its bytes.
 	// A layer is a top-level item of the comma list -- a comma inside
@@ -701,23 +719,23 @@ func pfLayerTablesBase(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port
 	var r int32 = 0
 	for r < nr {
 		var at int32 = r * PfCimgStride()
-		var ce int32 = port.CellsAt(cimg, at)
+		var ce int32 = cimgV[at]
 		port.CellsPush(next, -1)
 		if (ce >= 0) && (ce < n) {
-			if port.CellsAt(cimg, at+1) == row {
-				if port.CellsAt(cimg, at+3) == 0 {
+			if cimgV[at+1] == row {
+				if cimgV[at+3] == 0 {
 					port.CellsSet(next, r, port.CellsAt(head, ce))
 					port.CellsSet(head, ce, r)
 				}
 			}
 		}
 		if (ce >= 0) && (ce < n) {
-			if (port.CellsAt(cimg, at+1) == props.PropBorderImageSource()) && (port.CellsAt(cimg, at+3) == 0) {
-				if port.CellsAt(cimg, at+4) >= 0 {
+			if (cimgV[at+1] == props.PropBorderImageSource()) && (cimgV[at+3] == 0) {
+				if cimgV[at+4] >= 0 {
 					var intrinsic int32 = imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), r)
 					var drawable int32 = 1
 					if intrinsic >= 0 {
-						if (port.CellsAt(cimg, intrinsic) == 0) || (port.CellsAt(cimg, intrinsic+1) == 0) {
+						if (cimgV[intrinsic] == 0) || (cimgV[intrinsic+1] == 0) {
 							drawable = 0
 						}
 					}
@@ -736,8 +754,8 @@ func pfLayerTablesBase(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port
 		var u int32 = usedtext.UtAt(rows, el, usedtext.UsBackgroundImage())
 		if port.CellsAt(head, el) >= 0 {
 			if u >= 0 {
-				var from int32 = port.CellsAt(rows, u)
-				var to int32 = from + port.CellsAt(rows, u+1)
+				var from int32 = rowsV[u]
+				var to int32 = from + rowsV[u+1]
 				var j int32 = from
 				var start int32 = from
 				var depth int32 = 0
@@ -781,8 +799,8 @@ func pfLayerTablesBase(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port
 			var layer int32 = imagemeta.ImOpen(bgl, imagemeta.ImBgMagic(), bm) / 3
 			var intrinsic int32 = imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), br)
 			port.CellsPush(bgl, -1)
-			port.CellsPush(bgl, port.CellsAt(cimg, (br*6)+4))
-			port.CellsPush(bgl, port.CellsAt(cimg, (br*6)+5))
+			port.CellsPush(bgl, cimgV[(br*6)+4])
+			port.CellsPush(bgl, cimgV[(br*6)+5])
 			if intrinsic >= 0 {
 				port.CellsPush(bm, layer)
 				imagemeta.ImCopy(cimg, intrinsic, 4, bm)
@@ -798,6 +816,7 @@ func pfLayerTablesBase(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port
 }
 
 func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cells, bgx *port.Cells, bgl *port.Cells, bgn *port.Cells) int32 {
+	cimgV := cimg.V
 	pfLayerTablesBase(nodes, t, rows, cimg, bgx, bgl, bgn)
 	if usedtext.UtAnyMask(t, rows) == 0 {
 		return port.CellsLen(bgn)
@@ -828,14 +847,14 @@ func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cel
 				if pfNamesPicture(t, port.CellsAt(item, 0), port.CellsAt(item, 1)) == 1 {
 					for r < PfCimgCount(cimg) {
 						var at int32 = r * 6
-						if ((port.CellsAt(cimg, at) == el) && (port.CellsAt(cimg, at+1) == props.PropMaskImage())) && ((port.CellsAt(cimg, at+2) == m) && (port.CellsAt(cimg, at+3) == 0)) {
+						if ((cimgV[at] == el) && (cimgV[at+1] == props.PropMaskImage())) && ((cimgV[at+2] == m) && (cimgV[at+3] == 0)) {
 							found = r
 						}
 						r += 1
 					}
 					if found >= 0 {
-						nw = port.CellsAt(cimg, (found*6)+4)
-						nh = port.CellsAt(cimg, (found*6)+5)
+						nw = cimgV[(found*6)+4]
+						nh = cimgV[(found*6)+5]
 						if nw >= 0 {
 							picture = m
 						}
@@ -866,6 +885,8 @@ func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cel
 }
 
 func PfBgPictures(boxes *port.Cells, bgx *port.Cells, bgn *port.Cells, out *port.Cells) int32 {
+	bgxV := bgx.V
+	bgnV := bgn.V
 	// Which pictures the PDF embeds for the backgrounds, in the order
 	// `pf-lattices` numbers their layers: every box's element's layers,
 	// top first, in box order (D930) -- two cells each, the element
@@ -878,11 +899,11 @@ func PfBgPictures(boxes *port.Cells, bgx *port.Cells, bgn *port.Cells, out *port
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var cnt int32 = PfLayerCount(bgx, el)
 		if cnt > 0 {
-			var start int32 = port.CellsAt(bgx, el*2)
+			var start int32 = bgxV[el*2]
 			var j int32 = 0
 			for j < cnt {
 				port.CellsPush(out, el)
-				port.CellsPush(out, port.CellsAt(bgn, start+j))
+				port.CellsPush(out, bgnV[start+j])
 				j += 1
 			}
 		}
@@ -896,8 +917,8 @@ func PfBgPictures(boxes *port.Cells, bgx *port.Cells, bgn *port.Cells, out *port
 			var at int32 = maskStart + 1 + (el * 2)
 			var j int32 = 0
 			if el >= 0 {
-				for j < port.CellsAt(bgx, at+1) {
-					var picture int32 = port.CellsAt(bgn, port.CellsAt(bgx, at)+j)
+				for j < bgxV[at+1] {
+					var picture int32 = bgnV[bgxV[at]+j]
 					if picture >= 0 {
 						port.CellsPush(out, el)
 						port.CellsPush(out, -2-picture)
@@ -1087,6 +1108,8 @@ func PfImages(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 }
 
 func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, bgx *port.Cells, bgl *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, szout *port.Cells, pos *port.Cells, under *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+	bgxV := bgx.V
+	bglV := bgl.V
 	// `nome.dlbuild`'s background-image arena, `bi-stride` cells a
 	// row: the SPECIFIED values each layer's item says (D925) -- the
 	// natural size, two sizing kinds and values, two repetitions, two
@@ -1108,8 +1131,8 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 		var cnt int32 = PfLayerCount(bgx, el)
 		var borderRow int32 = -1
 		if cnt > 0 {
-			var last int32 = port.CellsAt(bgx, el*2) + (cnt - 1)
-			if port.CellsAt(bgl, last*3) < 0 {
+			var last int32 = bgxV[el*2] + (cnt - 1)
+			if bglV[last*3] < 0 {
 				borderRow = last
 				cnt -= 1
 			}
@@ -1122,11 +1145,11 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 				c += 1
 			}
 		} else {
-			var start int32 = port.CellsAt(bgx, el*2)
+			var start int32 = bgxV[el*2]
 			var j int32 = 0
 			for j < cnt {
 				var at int32 = (start + j) * 3
-				var k int32 = port.CellsAt(bgl, at)
+				var k int32 = bglV[at]
 				var nw int32 = pfBgNatural(bgl, start+j, 0)
 				var nh int32 = pfBgNatural(bgl, start+j, 1)
 				var rw int32 = pfBgNatural(bgl, start+j, 2)
@@ -1146,7 +1169,7 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 						link += 1
 					}
 				}
-				if port.CellsAt(bgl, at+1) < 0 {
+				if bglV[at+1] < 0 {
 					port.CellsPush(under, -1)
 				} else {
 					port.CellsPush(under, next)
@@ -1221,6 +1244,7 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 }
 
 func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, bgx *port.Cells, bgl *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, szout *port.Cells, pos *port.Cells, under *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+	bgxV := bgx.V
 	pfLatticesBase(boxes, t, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, out)
 	var source int32 = maskvalue.MvStart(bgx)
 	if source < 0 {
@@ -1236,9 +1260,9 @@ func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells
 	var b int32 = 0
 	var normal int32 = 0
 	var el int32 = 0
-	for el < port.CellsAt(bgx, source) {
-		port.CellsPush(mx, port.CellsAt(bgx, source+1+(el*2)))
-		port.CellsPush(mx, port.CellsAt(bgx, source+2+(el*2)))
+	for el < bgxV[source] {
+		port.CellsPush(mx, bgxV[source+1+(el*2)])
+		port.CellsPush(mx, bgxV[source+2+(el*2)])
 		el += 1
 	}
 	for b < boxtree.BxCount(boxes) {

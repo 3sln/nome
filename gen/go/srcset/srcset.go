@@ -40,11 +40,13 @@ func SsOne() int32 {
 }
 
 func SsCount(out *port.Cells) int32 {
-	return port.CellsLen(out) / SsStride()
+	outV := out.V
+	return int32(len(outV)) / SsStride()
 }
 
 func SsAt(out *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(out, (i*SsStride())+f)
+	outV := out.V
+	return outV[(i*SsStride())+f]
 }
 
 func white(c int32) int32 {
@@ -288,6 +290,7 @@ func descriptors(work *port.Cells, b []byte, from int32, end int32) int32 {
 }
 
 func oneCandidate(out *port.Cells, work *port.Cells, wfrom int32, wto int32, b []byte, us int32, ue int32) int32 {
+	workV := work.V
 	// HTML's descriptor parser over the pairs the tokenizer left,
 	// and the candidate if they are consistent. Answers 1 if one was
 	// added.
@@ -301,8 +304,8 @@ func oneCandidate(out *port.Cells, work *port.Cells, wfrom int32, wto int32, b [
 	var seenh int32 = 0
 	var i int32 = wfrom
 	for i < wto {
-		var ds int32 = port.CellsAt(work, i)
-		var de int32 = port.CellsAt(work, i+1)
+		var ds int32 = workV[i]
+		var de int32 = workV[i+1]
 		var last int32 = port.BlobU8(b, de-1)
 		if last == 119 {
 			if kind >= 0 {

@@ -219,10 +219,11 @@ func closes(k int32) int32 {
 }
 
 func blockEnd(toks *port.Cells, at int32, n int32) int32 {
+	toksV := toks.V
 	var j int32 = at + 3
 	var depth int32 = 1
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if opens(k) == 1 {
 			depth += 1
 		} else if closes(k) == 1 {
@@ -237,12 +238,13 @@ func blockEnd(toks *port.Cells, at int32, n int32) int32 {
 }
 
 func ValuesOf(vals *port.Cells, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// Every top-level component value of a token range, as pairs.
 	// Answers how many.
 	var j int32 = from
 	var count int32 = 0
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k >= 25 {
 			j += 3
 		} else if k == csstokens.CtWhitespace() {
@@ -266,11 +268,13 @@ func ValuesOf(vals *port.Cells, toks *port.Cells, from int32, to int32) int32 {
 }
 
 func ValueStart(vals *port.Cells, p int32) int32 {
-	return port.CellsAt(vals, p*2)
+	valsV := vals.V
+	return valsV[p*2]
 }
 
 func ValueEnd(vals *port.Cells, p int32) int32 {
-	return port.CellsAt(vals, (p*2)+1)
+	valsV := vals.V
+	return valsV[(p*2)+1]
 }
 
 func addUnique(work *port.Cells, base int32, v int32) int32 {
@@ -322,21 +326,22 @@ func fold(c int32) int32 {
 }
 
 func isDimensionUnit(b []byte, toks *port.Cells, t int32, which int32) int32 {
+	toksV := toks.V
 	// Which family a dimension's unit belongs to. `unit-kind` in the
 	// value layer already knows the length and viewport ones, so this
 	// asks it first and only spells out the families it has no need
 	// for elsewhere.
-	if port.CellsAt(toks, t) != csstokens.CtDimension() {
+	if toksV[t] != csstokens.CtDimension() {
 		return 0
 	}
-	if (t + 3) >= port.CellsLen(toks) {
+	if (t + 3) >= int32(len(toksV)) {
 		return 0
 	}
-	if port.CellsAt(toks, t+3) != csstokens.CtUnit() {
+	if toksV[t+3] != csstokens.CtUnit() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, t+4)
-	var end int32 = at + port.CellsAt(toks, t+5)
+	var at int32 = toksV[t+4]
+	var end int32 = at + toksV[t+5]
 	if which == 0 {
 		if cssvalues.IsLength(cssvalues.UnitKind(b, at, end)) == 1 {
 			return 1
@@ -751,14 +756,15 @@ func spelledIs(b []byte, at int32, end int32, which int32) int32 {
 }
 
 func reservedWord(b []byte, toks *port.Cells, t int32, count int32) int32 {
+	toksV := toks.V
 	// One of the first `count` reserved words. Five of them are the
 	// CSS-wide keywords; the sixth is `default`, which only
 	// `<custom-ident>` excludes.
-	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+	if toksV[t] != csstokens.CtIdent() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var w int32 = 0
 	for w < count {
 		if spelledIs(b, at, end, w) == 1 {
@@ -795,6 +801,7 @@ func WkRevertLayer() int32 {
 }
 
 func WhichWide(b []byte, toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// WHICH CSS-wide keyword the token at `t` is, or -1. `wide-keyword`
 	// answers whether, which is all the validity pass needs; the
 	// cascade needs which, because the five of them do five different
@@ -803,11 +810,11 @@ func WhichWide(b []byte, toks *port.Cells, t int32) int32 {
 	// `default` IS STILL NOT ONE, for the reason `cssw-byte` gives: it
 	// is reserved rather than wide, and a property that refuses it has
 	// to go on refusing it.
-	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+	if toksV[t] != csstokens.CtIdent() {
 		return -1
 	}
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var w int32 = 0
 	for w < 5 {
 		if spelledIs(b, at, end, w) == 1 {
@@ -819,6 +826,7 @@ func WhichWide(b []byte, toks *port.Cells, t int32) int32 {
 }
 
 func WhichWideOn(b []byte, toks *port.Cells, t int32, prop int32) int32 {
+	toksV := toks.V
 	// WHICH CSS-wide keyword the token at `t` is when it is written
 	// on `prop`, or -1. The five are the five wherever they appear;
 	// the sixth word is `currentcolor`, and it counts only on
@@ -850,17 +858,18 @@ func WhichWideOn(b []byte, toks *port.Cells, t int32, prop int32) int32 {
 	if prop != propname.RowColor() {
 		return -1
 	}
-	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+	if toksV[t] != csstokens.CtIdent() {
 		return -1
 	}
-	var at int32 = port.CellsAt(toks, t+1)
-	if spelledIs(b, at, at+port.CellsAt(toks, t+2), 6) == 1 {
+	var at int32 = toksV[t+1]
+	if spelledIs(b, at, at+toksV[t+2], 6) == 1 {
 		return WkInherit()
 	}
 	return -1
 }
 
 func DeclWide(b []byte, toks *port.Cells, from int32, to int32, prop int32) int32 {
+	toksV := toks.V
 	// WHICH CSS-wide keyword one declaration's whole value is, or -1
 	// for an ordinary value. The cascade stores the answer once, when
 	// the row is added, so this is the only place that reads the bytes
@@ -895,7 +904,7 @@ func DeclWide(b []byte, toks *port.Cells, from int32, to int32, prop int32) int3
 	var first int32 = -1
 	var count int32 = 0
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
 				if first < 0 {
@@ -916,6 +925,7 @@ func DeclWide(b []byte, toks *port.Cells, from int32, to int32, prop int32) int3
 }
 
 func nameIs(b []byte, toks *port.Cells, t int32, off int32, size int32) int32 {
+	toksV := toks.V
 	// A token's name against a span of the grammar's name blob,
 	// decoded on the token's side -- a keyword in a stylesheet may be
 	// escaped and the grammar's never is -- and ASCII-folded on BOTH.
@@ -924,8 +934,8 @@ func nameIs(b []byte, toks *port.Cells, t int32, off int32, size int32) int32 {
 	// every keyword in lower case, and it does not: `currentColor`
 	// and `AccentColor` are written as the specs write them, so
 	// `background-color: currentcolor` matched nothing.
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var j int32 = at
 	var k int32 = 0
 	for j < end {
@@ -945,12 +955,13 @@ func nameIs(b []byte, toks *port.Cells, t int32, off int32, size int32) int32 {
 }
 
 func funcNameIs(b []byte, toks *port.Cells, t int32, off int32, size int32) int32 {
+	toksV := toks.V
 	// A function token's name, which is its span less the `(`.
-	if port.CellsAt(toks, t) != csstokens.CtFunction() {
+	if toksV[t] != csstokens.CtFunction() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = (at + port.CellsAt(toks, t+2)) - 1
+	var at int32 = toksV[t+1]
+	var end int32 = (at + toksV[t+2]) - 1
 	var j int32 = at
 	var k int32 = 0
 	for j < end {
@@ -970,11 +981,12 @@ func funcNameIs(b []byte, toks *port.Cells, t int32, off int32, size int32) int3
 }
 
 func termOk(code int32, b []byte, toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// Does the ONE component value starting at token `t` match the
 	// terminal `code`? The variadic terminals -- `<any-value>` and
 	// `<declaration-value>` -- are not decided here; the node that
 	// matches them consumes the rest of the input instead.
-	var k int32 = port.CellsAt(toks, t)
+	var k int32 = toksV[t]
 	if code == tmNumber() {
 		if k == csstokens.CtNumber() {
 			return 1
@@ -991,10 +1003,10 @@ func termOk(code int32, b []byte, toks *port.Cells, t int32) int32 {
 		if k != csstokens.CtNumber() {
 			return 0
 		}
-		if (t + 3) >= port.CellsLen(toks) {
+		if (t + 3) >= int32(len(toksV)) {
 			return 0
 		}
-		if port.CellsAt(toks, t+3) == csstokens.CtInteger() {
+		if toksV[t+3] == csstokens.CtInteger() {
 			return 1
 		}
 		return 0
@@ -1072,10 +1084,10 @@ func termOk(code int32, b []byte, toks *port.Cells, t int32) int32 {
 		if k != csstokens.CtIdent() {
 			return 0
 		}
-		if port.CellsAt(toks, t+2) < 2 {
+		if toksV[t+2] < 2 {
 			return 0
 		}
-		var at int32 = port.CellsAt(toks, t+1)
+		var at int32 = toksV[t+1]
 		if port.BlobU8(b, at) != 45 {
 			return 0
 		}
@@ -1098,7 +1110,7 @@ func termOk(code int32, b []byte, toks *port.Cells, t int32) int32 {
 		if k != csstokens.CtNumber() {
 			return 0
 		}
-		if cssvalues.NumberValue(b, port.CellsAt(toks, t+1), port.CellsAt(toks, t+2)) == 0 {
+		if cssvalues.NumberValue(b, toksV[t+1], toksV[t+2]) == 0 {
 			return 1
 		}
 		return 0
@@ -1108,7 +1120,7 @@ func termOk(code int32, b []byte, toks *port.Cells, t int32) int32 {
 			return 1
 		}
 		if k == csstokens.CtNumber() {
-			if cssvalues.NumberValue(b, port.CellsAt(toks, t+1), port.CellsAt(toks, t+2)) == 0 {
+			if cssvalues.NumberValue(b, toksV[t+1], toksV[t+2]) == 0 {
 				return 1
 			}
 			return 0
@@ -1117,7 +1129,7 @@ func termOk(code int32, b []byte, toks *port.Cells, t int32) int32 {
 	}
 	if code == tmLength() {
 		if k == csstokens.CtNumber() {
-			if cssvalues.NumberValue(b, port.CellsAt(toks, t+1), port.CellsAt(toks, t+2)) == 0 {
+			if cssvalues.NumberValue(b, toksV[t+1], toksV[t+2]) == 0 {
 				return 1
 			}
 			return 0
@@ -1175,12 +1187,13 @@ func urlFunction(b []byte, toks *port.Cells, t int32, e int32) int32 {
 }
 
 func urlBody(toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// Exactly one string token, and otherwise only whitespace, a
 	// comment and the closing `)`.
 	var i int32 = from
 	var got int32 = 0
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k == csstokens.CtString() {
 			got += 1
 		}
@@ -1202,17 +1215,18 @@ func urlBody(toks *port.Cells, from int32, to int32) int32 {
 }
 
 func appendUnique(work *port.Cells, out int32, acc int32, v int32) int32 {
+	workV := work.V
 	// Add `v` to the region `[out, acc)` if it is not there, and
 	// answer the new end. Writes rather than pushes, because the
 	// region being built sits BELOW the scratch the last child used.
 	var i int32 = out
 	for i < acc {
-		if port.CellsAt(work, i) == v {
+		if workV[i] == v {
 			return acc
 		}
 		i += 1
 	}
-	port.CellsSet(work, acc, v)
+	workV[acc] = v
 	return acc + 1
 }
 
@@ -1244,6 +1258,7 @@ func oneStep(work *port.Cells, count int32, vals *port.Cells, n int32, b []byte,
 }
 
 func valueOk(b []byte, toks *port.Cells, vals *port.Cells, p int32, node int32, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, rng int32) int32 {
+	flagsV := flags.V
 	var op int32 = grammar.GramProgram[node]
 	var t int32 = ValueStart(vals, p)
 	var e int32 = ValueEnd(vals, p)
@@ -1261,7 +1276,7 @@ func valueOk(b []byte, toks *port.Cells, vals *port.Cells, p int32, node int32, 
 	}
 	var code int32 = grammar.GramProgram[node+1]
 	if grammar.GramTerms[code*3+2] == 0 {
-		port.CellsSet(flags, 0, 1)
+		flagsV[0] = 1
 		return 0
 	}
 	if port.CellsAt(toks, t) == csstokens.CtFunction() {
@@ -1435,6 +1450,7 @@ func mathType(b []byte, toks *port.Cells, t int32, e int32, mprog *port.Cells, m
 }
 
 func rangeOk(code int32, b []byte, toks *port.Cells, t int32, r int32) int32 {
+	toksV := toks.V
 	// `<length [0,∞]>` and the five other bounds the data uses. The
 	// bound is at the same scale as the number, so nothing has to
 	// agree about units -- every one of them is zero, an infinity, or
@@ -1445,7 +1461,7 @@ func rangeOk(code int32, b []byte, toks *port.Cells, t int32, r int32) int32 {
 	if mathKindOf(code) == 0 {
 		return 1
 	}
-	var v int32 = cssvalues.NumberValue(b, port.CellsAt(toks, t+1), port.CellsAt(toks, t+2))
+	var v int32 = cssvalues.NumberValue(b, toksV[t+1], toksV[t+2])
 	if v < grammar.GramRanges[r*4+2] {
 		return 0
 	}
@@ -1456,6 +1472,7 @@ func rangeOk(code int32, b []byte, toks *port.Cells, t int32, r int32) int32 {
 }
 
 func punctOk(b []byte, toks *port.Cells, t int32, e int32, off int32, size int32) int32 {
+	toksV := toks.V
 	// A literal the grammar spells out: `,` `/` `:` and the rest. A
 	// comma is its own token kind and everything else is a delim, so
 	// the byte is what decides and the kind only has to allow it.
@@ -1466,7 +1483,7 @@ func punctOk(b []byte, toks *port.Cells, t int32, e int32, off int32, size int32
 		return 0
 	}
 	var want int32 = grammar.GramNameBytes[off]
-	var k int32 = port.CellsAt(toks, t)
+	var k int32 = toksV[t]
 	if want == 44 {
 		if k == csstokens.CtComma() {
 			return 1
@@ -1488,10 +1505,10 @@ func punctOk(b []byte, toks *port.Cells, t int32, e int32, off int32, size int32
 	if k != csstokens.CtDelim() {
 		return 0
 	}
-	if port.CellsAt(toks, t+2) != 1 {
+	if toksV[t+2] != 1 {
 		return 0
 	}
-	if port.BlobU8(b, port.CellsAt(toks, t+1)) == want {
+	if port.BlobU8(b, toksV[t+1]) == want {
 		return 1
 	}
 	return 0
@@ -1515,15 +1532,16 @@ func restOf(work *port.Cells, count int32, vals *port.Cells, n int32) int32 {
 }
 
 func emitSet(work *port.Cells, base int32, count int32, accs *port.Cells, ab int32) int32 {
+	accsV := accs.V
 	// Write the accumulated set over the input set and answer its
 	// size.
-	var got int32 = port.CellsLen(accs) - ab
+	var got int32 = int32(len(accsV)) - ab
 	var i int32 = 0
 	for i < got {
 		if i < count {
-			port.CellsSet(work, base+i, port.CellsAt(accs, ab+i))
+			port.CellsSet(work, base+i, accsV[ab+i])
 		} else {
-			port.CellsPush(work, port.CellsAt(accs, ab+i))
+			port.CellsPush(work, accsV[ab+i])
 		}
 		i += 1
 	}
@@ -1532,11 +1550,12 @@ func emitSet(work *port.Cells, base int32, count int32, accs *port.Cells, ab int
 }
 
 func gather(accs *port.Cells, ab int32, work *port.Cells, got int32) int32 {
+	workV := work.V
 	// Every position a child reached, into the accumulated set.
-	var from int32 = port.CellsLen(work) - got
+	var from int32 = int32(len(workV)) - got
 	var i int32 = 0
 	for i < got {
-		addUnique(accs, ab, port.CellsAt(work, from+i))
+		addUnique(accs, ab, workV[from+i])
 		i += 1
 	}
 	return 0
@@ -1703,6 +1722,7 @@ func matchAlt(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells,
 }
 
 func commaStep(work *port.Cells, count int32, vals *port.Cells, n int32, toks *port.Cells) int32 {
+	toksV := toks.V
 	// Past one comma, which is what separates the repetitions of a
 	// `#` multiplier.
 	var base int32 = port.CellsLen(work) - count
@@ -1711,7 +1731,7 @@ func commaStep(work *port.Cells, count int32, vals *port.Cells, n int32, toks *p
 	for i < count {
 		var p int32 = port.CellsAt(work, base+i)
 		if p < n {
-			if port.CellsAt(toks, ValueStart(vals, p)) == csstokens.CtComma() {
+			if toksV[ValueStart(vals, p)] == csstokens.CtComma() {
 				addUnique(work, out, p+1)
 			}
 		}
@@ -1822,6 +1842,7 @@ func matchInner(work *port.Cells, accs *port.Cells, count int32, vals *port.Cell
 }
 
 func headOk(b []byte, toks *port.Cells, t int32, node int32, named int32) int32 {
+	toksV := toks.V
 	// Does the component value open the right kind of block? A
 	// function has to be the named one; a bare `( )` only has to be a
 	// parenthesis.
@@ -1829,13 +1850,13 @@ func headOk(b []byte, toks *port.Cells, t int32, node int32, named int32) int32 
 		return funcNameIs(b, toks, t, grammar.GramProgram[node+1], grammar.GramProgram[node+2])
 	}
 	if named == 2 {
-		if port.CellsAt(toks, t) == csstokens.CtLbracket() {
+		if toksV[t] == csstokens.CtLbracket() {
 			return 1
 		} else {
 			return 0
 		}
 	}
-	if port.CellsAt(toks, t) == csstokens.CtLparen() {
+	if toksV[t] == csstokens.CtLparen() {
 		return 1
 	}
 	return 0
@@ -1987,13 +2008,14 @@ func hasSubst(b []byte, toks *port.Cells, from int32, to int32) int32 {
 }
 
 func isElementFn(b []byte, toks *port.Cells, j int32) int32 {
+	toksV := toks.V
 	// Is the token here the `element(` function? css-gcpm-3 §1.2.2's
 	// value, by name.
-	if port.CellsAt(toks, j) != csstokens.CtFunction() {
+	if toksV[j] != csstokens.CtFunction() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, j+1)
-	var end int32 = (at + port.CellsAt(toks, j+2)) - 1
+	var at int32 = toksV[j+1]
+	var end int32 = (at + toksV[j+2]) - 1
 	if unitLen(b, at, end) != 7 {
 		return 0
 	}
@@ -2468,6 +2490,7 @@ func matchPair(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells
 }
 
 func innerEnd(toks *port.Cells, e int32) int32 {
+	toksV := toks.V
 	// Where a block's contents stop: before its closer, or at the end
 	// of the input when it has none.
 	//
@@ -2478,7 +2501,7 @@ func innerEnd(toks *port.Cells, e int32) int32 {
 	if e < 3 {
 		return e
 	}
-	if closes(port.CellsAt(toks, e-3)) == 1 {
+	if closes(toksV[e-3]) == 1 {
 		return e - 3
 	}
 	return e

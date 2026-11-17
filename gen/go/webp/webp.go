@@ -222,8 +222,9 @@ func WpInfo(src []byte, info *port.Cells) int32 {
 }
 
 func WpUnfilter(w int32, filter int32, alpha *port.Cells) int32 {
+	alphaV := alpha.V
 	var i int32 = 0
-	for i < port.CellsLen(alpha) {
+	for i < int32(len(alphaV)) {
 		var x int32 = i % w
 		var y int32 = i / w
 		var pred int32 = 0

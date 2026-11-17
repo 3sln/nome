@@ -134,9 +134,10 @@ func wlTiles(n int32, bits int32) int32 {
 }
 
 func wlCopy(src *port.Cells, dst *port.Cells) int32 {
+	srcV := src.V
 	webpbits.WbDrop(0, dst)
 	var i int32 = 0
-	for i < port.CellsLen(src) {
+	for i < int32(len(srcV)) {
 		webpbits.WbPush(webpbits.WbAt(i, src), dst)
 		i += 1
 	}

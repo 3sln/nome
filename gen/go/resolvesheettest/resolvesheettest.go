@@ -87,12 +87,14 @@ func rbtSource(kind int32, out *port.Bytes) int32 {
 }
 
 func rbtSame(a *port.Cells, b *port.Cells) int32 {
-	if port.CellsLen(a) != port.CellsLen(b) {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
 		return 0
 	}
 	var i int32 = 0
-	for i < port.CellsLen(a) {
-		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
 			return 0
 		}
 		i += 1

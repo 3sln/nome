@@ -66,11 +66,12 @@ func fuUnits(source *port.Cells, from int32, end int32) int32 {
 }
 
 func fuColor(color int32, colors *port.Cells, state *port.Cells) int32 {
+	stateV := state.V
 	if shadowvalue.SvAlpha(color) == 0 {
 		return 0
 	}
 	if shadowvalue.SvAlpha(color) < 255 {
-		port.CellsSet(state, 0, 1)
+		stateV[0] = 1
 	}
 	if port.CellsLen(colors) > 65536 {
 		return -1
@@ -262,6 +263,7 @@ func fuClamp(value int32) int32 {
 }
 
 func FuRunRaster(source *port.Cells, data *port.Cells, rows *port.Cells, program *port.Cells, bgbase int32) int32 {
+	programV := program.V
 	if filterresource.FiNoop(program) == 1 {
 		return 0
 	}
@@ -292,11 +294,11 @@ func FuRunRaster(source *port.Cells, data *port.Cells, rows *port.Cells, program
 		port.CellsPush(hull, filtermath.FmFraction(filtermath.FmComponent(port.CellsAt(colors, colorAt), 2)))
 		colorAt += 1
 	}
-	for instruction < port.CellsLen(program) {
+	for instruction < int32(len(programV)) {
 		var matrix *port.Cells = port.NewCells()
 		var row int32 = 0
 		var p int32 = 0
-		filtermath.FmMatrix(port.CellsAt(program, instruction), port.CellsAt(program, instruction+1), matrix)
+		filtermath.FmMatrix(programV[instruction], programV[instruction+1], matrix)
 		for row < 3 {
 			var low int32 = 2147483647
 			var high int32 = -2147483647

@@ -51,9 +51,10 @@ func RpCopy(dst *port.Bytes, src []byte, at int32, n int32) int32 {
 }
 
 func rpCps(dst *port.Bytes, src *port.Cells, at int32, n int32) int32 {
+	srcV := src.V
 	var i int32 = 0
 	for i < n {
-		emitfile.EfUtf8(dst, port.CellsAt(src, at+i))
+		emitfile.EfUtf8(dst, srcV[at+i])
 		i += 1
 	}
 	return 0
@@ -68,6 +69,7 @@ func rpWordByte(table int32, word int32, k int32) int32 {
 }
 
 func rpPicture(nodes *port.Cells, text *port.Cells, el int32) int32 {
+	textV := text.V
 	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
 	var n int32 = dom.NodeAt(nodes, el, dom.NfSpan())
 	var i int32 = 0
@@ -75,7 +77,7 @@ func rpPicture(nodes *port.Cells, text *port.Cells, el int32) int32 {
 		return 0
 	}
 	for i < n {
-		if port.CellsAt(text, at+i) != rpWordByte(2, 0, i) {
+		if textV[at+i] != rpWordByte(2, 0, i) {
 			return 0
 		}
 		i += 1
@@ -84,6 +86,7 @@ func rpPicture(nodes *port.Cells, text *port.Cells, el int32) int32 {
 }
 
 func RpAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, name int32, out *port.Bytes) int32 {
+	textV := text.V
 	port.BytesDrop(out, 0)
 	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
 	for a >= 0 {
@@ -93,7 +96,7 @@ func RpAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, na
 			var i int32 = 0
 			var same int32 = 1
 			for i < n {
-				if port.CellsAt(text, at+i) != rpWordByte(0, name, i) {
+				if textV[at+i] != rpWordByte(0, name, i) {
 					same = 0
 				}
 				i += 1
@@ -254,14 +257,15 @@ func RpMedia(b []byte, medium *port.Cells, ctx *port.Cells) int32 {
 }
 
 func rpSizeStart(toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	var i int32 = to - 3
-	for (i >= from) && ((port.CellsAt(toks, i) == csstokens.CtWhitespace()) || (port.CellsAt(toks, i) == csstokens.CtComment()) || (port.CellsAt(toks, i) >= 25)) {
+	for (i >= from) && ((toksV[i] == csstokens.CtWhitespace()) || (toksV[i] == csstokens.CtComment()) || (toksV[i] >= 25)) {
 		i -= 3
 	}
 	if i < from {
 		return -1
 	}
-	var kind int32 = port.CellsAt(toks, i)
+	var kind int32 = toksV[i]
 	if (kind == csstokens.CtDimension()) || (kind == csstokens.CtPercentage()) || (kind == csstokens.CtNumber()) {
 		return i
 	}
@@ -269,7 +273,7 @@ func rpSizeStart(toks *port.Cells, from int32, to int32) int32 {
 		var depth int32 = 0
 		var j int32 = i
 		for j >= from {
-			var k int32 = port.CellsAt(toks, j)
+			var k int32 = toksV[j]
 			if k == csstokens.CtRparen() {
 				depth += 1
 			}
@@ -289,16 +293,17 @@ func rpSizeStart(toks *port.Cells, from int32, to int32) int32 {
 }
 
 func rpCondition(b []byte, toks *port.Cells, from int32, to int32, medium *port.Cells, ctx *port.Cells) int32 {
+	toksV := toks.V
 	var start int32 = -1
 	var end int32 = -1
 	var i int32 = from
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if (k != csstokens.CtWhitespace()) && (k != csstokens.CtComment()) {
 			if start < 0 {
-				start = port.CellsAt(toks, i+1)
+				start = toksV[i+1]
 			}
-			var e int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
+			var e int32 = toksV[i+1] + toksV[i+2]
 			if e > end {
 				end = e
 			}
@@ -650,7 +655,8 @@ func RpImageCached(b []byte, identity []byte, base []byte, mode int32, cache *po
 }
 
 func RpVector(info *port.Cells, out *port.Bytes) int32 {
-	if port.CellsLen(info) >= 12 {
+	infoV := info.V
+	if int32(len(infoV)) >= 12 {
 		svgasset.SaEncode(info, out)
 	}
 	return 0
@@ -666,12 +672,13 @@ func RpNaturalBegin(out *port.Cells, count int32) int32 {
 }
 
 func RpNatural(info *port.Cells, kind []byte, density int32, el int32, out *port.Cells) int32 {
-	if (port.CellsLen(info) < 6) || (port.BlobLen(kind) == 0) {
+	infoV := info.V
+	if (int32(len(infoV)) < 6) || (port.BlobLen(kind) == 0) {
 		return 0
 	}
-	var w int32 = port.CellsAt(info, 0)
-	var h int32 = port.CellsAt(info, 1)
-	if port.CellsLen(info) >= 12 {
+	var w int32 = infoV[0]
+	var h int32 = infoV[1]
+	if int32(len(infoV)) >= 12 {
 		port.CellsSet(out, el*2, 0)
 		port.CellsSet(out, (el*2)+1, 0)
 		var prefix int32 = port.CellsLen(out)
@@ -682,7 +689,7 @@ func RpNatural(info *port.Cells, kind []byte, density int32, el int32, out *port
 		}
 		port.CellsPush(out, el)
 		for i < 6 {
-			var v int32 = port.CellsAt(info, i)
+			var v int32 = infoV[i]
 			if (i < 4) && (v >= 0) {
 				port.CellsPush(out, RpDensity(v, density))
 			} else {
@@ -700,43 +707,45 @@ func RpNatural(info *port.Cells, kind []byte, density int32, el int32, out *port
 }
 
 func RpImageHead(info *port.Cells, kind []byte, out *port.Cells) int32 {
-	port.CellsPush(out, port.CellsAt(info, 0))
-	port.CellsPush(out, port.CellsAt(info, 1))
+	infoV := info.V
+	port.CellsPush(out, infoV[0])
+	port.CellsPush(out, infoV[1])
 	port.CellsPush(out, port.BlobLen(kind))
 	var i int32 = 0
 	for i < port.BlobLen(kind) {
 		port.CellsPush(out, port.BlobU8(kind, i))
 		i += 1
 	}
-	if port.CellsLen(info) >= 12 {
-		svgasset.SaCopy(info, 0, port.CellsLen(info), out)
+	if int32(len(infoV)) >= 12 {
+		svgasset.SaCopy(info, 0, int32(len(infoV)), out)
 	}
 	return 0
 }
 
 func RpImageUnhead(head *port.Cells, info *port.Cells, kind *port.Bytes) int32 {
-	if port.CellsLen(head) < 3 {
+	headV := head.V
+	if int32(len(headV)) < 3 {
 		return 0
 	}
-	var n int32 = port.CellsAt(head, 2)
-	if (n < 0) || (n > (port.CellsLen(head) - 3)) {
+	var n int32 = headV[2]
+	if (n < 0) || (n > (int32(len(headV)) - 3)) {
 		return 0
 	}
 	var start int32 = 3 + n
 	var i int32 = 0
 	for i < n {
-		port.BytesPush(kind, port.CellsAt(head, i+3))
+		port.BytesPush(kind, headV[i+3])
 		i += 1
 	}
-	if start < port.CellsLen(head) {
-		svgasset.SaCopy(head, start, port.CellsLen(head)-start, info)
+	if start < int32(len(headV)) {
+		svgasset.SaCopy(head, start, int32(len(headV))-start, info)
 	} else {
-		port.CellsPush(info, port.CellsAt(head, 0))
-		port.CellsPush(info, port.CellsAt(head, 1))
-		port.CellsPush(info, lu.LuFromPx(port.CellsAt(head, 0)))
-		port.CellsPush(info, lu.LuFromPx(port.CellsAt(head, 1)))
-		port.CellsPush(info, port.CellsAt(head, 0))
-		port.CellsPush(info, port.CellsAt(head, 1))
+		port.CellsPush(info, headV[0])
+		port.CellsPush(info, headV[1])
+		port.CellsPush(info, lu.LuFromPx(headV[0]))
+		port.CellsPush(info, lu.LuFromPx(headV[1]))
+		port.CellsPush(info, headV[0])
+		port.CellsPush(info, headV[1])
 	}
 	if port.CellsLen(info) < 2 {
 		return 0
@@ -836,15 +845,16 @@ func rpEq(a []byte, b []byte) int32 {
 }
 
 func rpTokenText(src []byte, toks *port.Cells, from int32, to int32, out *port.Bytes) int32 {
+	toksV := toks.V
 	if (from < 0) || (to <= from) {
 		return 0
 	}
-	var start int32 = port.CellsAt(toks, from+1)
+	var start int32 = toksV[from+1]
 	var end int32 = start
 	var i int32 = from
 	var raw *port.Bytes = port.NewBytes()
 	for i < to {
-		var e int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
+		var e int32 = toksV[i+1] + toksV[i+2]
 		if e > end {
 			end = e
 		}
@@ -951,6 +961,7 @@ func RpImports(src []byte, toks *port.Cells, rules *port.Cells, sheetbase []byte
 }
 
 func RpCssNatural(info *port.Cells, kind []byte, el int32, prop int32, nth int32, pseudo int32, density int32, out *port.Cells) int32 {
+	infoV := info.V
 	var meta *port.Cells = port.NewCells()
 	var prefix int32 = imagemeta.ImOpen(out, imagemeta.ImCssMagic(), meta)
 	var den int32 = density
@@ -959,10 +970,10 @@ func RpCssNatural(info *port.Cells, kind []byte, el int32, prop int32, nth int32
 	if den <= 0 {
 		den = srcset.SsOne()
 	}
-	if (port.BlobLen(kind) > 0) && (port.CellsLen(info) >= 6) {
-		nw = RpDensity(port.CellsAt(info, 0), den)
-		nh = RpDensity(port.CellsAt(info, 1), den)
-		if port.CellsLen(info) >= 12 {
+	if (port.BlobLen(kind) > 0) && (int32(len(infoV)) >= 6) {
+		nw = RpDensity(infoV[0], den)
+		nh = RpDensity(infoV[1], den)
+		if int32(len(infoV)) >= 12 {
 			if nw < 0 {
 				nw = 0
 			}
@@ -970,10 +981,10 @@ func RpCssNatural(info *port.Cells, kind []byte, el int32, prop int32, nth int32
 				nh = 0
 			}
 			port.CellsPush(meta, prefix/6)
-			port.CellsPush(meta, RpDensity(port.CellsAt(info, 2), den))
-			port.CellsPush(meta, RpDensity(port.CellsAt(info, 3), den))
-			port.CellsPush(meta, port.CellsAt(info, 4))
-			port.CellsPush(meta, port.CellsAt(info, 5))
+			port.CellsPush(meta, RpDensity(infoV[2], den))
+			port.CellsPush(meta, RpDensity(infoV[3], den))
+			port.CellsPush(meta, infoV[4])
+			port.CellsPush(meta, infoV[5])
 		}
 	}
 	port.CellsPush(out, el)

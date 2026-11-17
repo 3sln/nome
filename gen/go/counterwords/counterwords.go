@@ -39,11 +39,12 @@ var ckWords [486]int32 = [486]int32{
 }
 
 func CkMatch(b []byte, toks *port.Cells, token int32, word int32) int32 {
-	if (token < 0) || ((token + 2) >= port.CellsLen(toks)) {
+	toksV := toks.V
+	if (token < 0) || ((token + 2) >= int32(len(toksV))) {
 		return 0
 	}
-	var from int32 = port.CellsAt(toks, token+1)
-	var end int32 = from + port.CellsAt(toks, token+2)
+	var from int32 = toksV[token+1]
+	var end int32 = from + toksV[token+2]
 	var length int32 = ckWords[word*18+0]
 	var k int32 = 0
 	if from < end {
@@ -105,9 +106,10 @@ func CkSystem(b []byte, toks *port.Cells, token int32) int32 {
 }
 
 func CkDecode(b []byte, toks *port.Cells, token int32, out *port.Cells) int32 {
-	var from int32 = port.CellsAt(toks, token+1)
-	var length int32 = port.CellsAt(toks, token+2)
-	if port.CellsAt(toks, token) == csstokens.CtString() {
+	toksV := toks.V
+	var from int32 = toksV[token+1]
+	var length int32 = toksV[token+2]
+	if toksV[token] == csstokens.CtString() {
 		from += 1
 		length -= 2
 	}

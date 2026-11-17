@@ -23,11 +23,13 @@ func RfFace() int32 {
 }
 
 func FrCount(runs *port.Cells) int32 {
-	return port.CellsLen(runs) / FrStride()
+	runsV := runs.V
+	return int32(len(runsV)) / FrStride()
 }
 
 func FrAt(runs *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(runs, (i*FrStride())+f)
+	runsV := runs.V
+	return runsV[(i*FrStride())+f]
 }
 
 func keepsBase(cover *port.Cells, ranges *port.Cells, face int32, cp int32) int32 {
@@ -55,6 +57,7 @@ func keepsBase(cover *port.Cells, ranges *port.Cells, face int32, cp int32) int3
 }
 
 func FrRuns(cps *port.Cells, b []byte, toks *port.Cells, from int32, to int32, names *port.Cells, text *port.Cells, faces *port.Cells, cover *port.Cells, ranges *port.Cells, stretch int32, style int32, angle int32, weight int32, live *port.Cells, rank *port.Cells, scratch *port.Cells, runs *port.Cells) int32 {
+	cpsV := cps.V
 	// Itemize `cps` into runs of one face. Answers how many runs.
 	//
 	// THE FACE IS ASKED FOR PER CHARACTER, which is what CSS Fonts 4
@@ -70,7 +73,7 @@ func FrRuns(cps *port.Cells, b []byte, toks *port.Cells, from int32, to int32, n
 	// reason, that it cannot change an answer and wants a benchmark
 	// before it earns its complexity.
 	port.CellsDrop(runs, 0)
-	var n int32 = port.CellsLen(cps)
+	var n int32 = int32(len(cpsV))
 	if n == 0 {
 		return 0
 	}
@@ -78,7 +81,7 @@ func FrRuns(cps *port.Cells, b []byte, toks *port.Cells, from int32, to int32, n
 	var cur int32 = -2
 	var made int32 = 0
 	for i < n {
-		var cp int32 = port.CellsAt(cps, i)
+		var cp int32 = cpsV[i]
 		var want int32 = keepsBase(cover, ranges, cur, cp)
 		if want == 1 {
 			want = cur

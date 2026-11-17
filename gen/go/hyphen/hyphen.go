@@ -24,6 +24,7 @@ func HyLower(cp int32) int32 {
 }
 
 func HyCompare(word *port.Cells, from int32, span int32, row int32) int32 {
+	wordV := word.V
 	// Is the word's substring less than, equal to or greater than the
 	// pattern in `row`? -1, 0 or 1 -- the ordinary three-way compare a
 	// binary search wants, over code points, with the shorter one
@@ -39,7 +40,7 @@ func HyCompare(word *port.Cells, from int32, span int32, row int32) int32 {
 	// remembers not to ask.
 	var off int32 = hyphtable.HyphRows[row*5+0]
 	var plen int32 = hyphtable.HyphRows[row*5+1]
-	var have int32 = port.CellsLen(word)
+	var have int32 = int32(len(wordV))
 	var i int32 = 0
 	var answer int32 = 2
 	for i < span {
@@ -49,7 +50,7 @@ func HyCompare(word *port.Cells, from int32, span int32, row int32) int32 {
 			} else if i >= plen {
 				answer = 1
 			} else {
-				var a int32 = port.CellsAt(word, from+i)
+				var a int32 = wordV[from+i]
 				var b int32 = hyphtable.HyphChars[off+i]
 				if a < b {
 					answer = -1
@@ -92,6 +93,7 @@ func HyFind(word *port.Cells, from int32, span int32) int32 {
 }
 
 func HyPoints(word *port.Cells, dotted *port.Cells, out *port.Cells) int32 {
+	wordV := word.V
 	// The priority at every position of the word, highest wins.
 	//
 	// `dotted` is the word lower-cased with a dot at each end, because
@@ -103,12 +105,12 @@ func HyPoints(word *port.Cells, dotted *port.Cells, out *port.Cells) int32 {
 	// one, which is one more than the word has letters: position i is
 	// the gap before dotted's character i, so the caller's break after
 	// k letters is out's i = k + 1.
-	var n int32 = port.CellsLen(word)
+	var n int32 = int32(len(wordV))
 	port.CellsDrop(dotted, 0)
 	port.CellsPush(dotted, 46)
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(dotted, HyLower(port.CellsAt(word, i)))
+		port.CellsPush(dotted, HyLower(wordV[i]))
 		i += 1
 	}
 	port.CellsPush(dotted, 46)
@@ -152,6 +154,7 @@ func HyPoints(word *port.Cells, dotted *port.Cells, out *port.Cells) int32 {
 }
 
 func HyBreaks(word *port.Cells, dotted *port.Cells, out *port.Cells, left int32, right int32) int32 {
+	wordV := word.V
 	// Where the word may break: one cell per break, counted in
 	// LETTERS, so 2 means `after two letters`. `out` is reused for the
 	// answer once the priorities have been read out of it.
@@ -160,7 +163,7 @@ func HyBreaks(word *port.Cells, dotted *port.Cells, out *port.Cells, left int32,
 	// which is `hyphenate-limit-chars` and is the caller's: American
 	// English wants two and three, the dictionary says so in a header
 	// this reader ignores, and CSS lets a stylesheet say otherwise.
-	var n int32 = port.CellsLen(word)
+	var n int32 = int32(len(wordV))
 	HyPoints(word, dotted, out)
 	var i int32 = 0
 	var keep int32 = 0

@@ -199,18 +199,20 @@ func wsEmit(out *port.Cells, from *port.Cells, cp int32, at int32) int32 {
 }
 
 func wsLast(out *port.Cells) int32 {
+	outV := out.V
 	// The last character emitted, or -1 for nothing yet -- which is
 	// the `before` a break at the start of the run sees.
-	if port.CellsLen(out) == 0 {
+	if int32(len(outV)) == 0 {
 		return -1
 	}
-	return port.CellsAt(out, port.CellsLen(out)-1)
+	return outV[int32(len(outV))-1]
 }
 
 func wsRunHasBreak(in *port.Cells, from int32, to int32) int32 {
+	inV := in.V
 	var i int32 = from
 	for i < to {
-		if port.CellsAt(in, i) == WsBreak() {
+		if inV[i] == WsBreak() {
 			return 1
 		}
 		i += 1
@@ -219,19 +221,21 @@ func wsRunHasBreak(in *port.Cells, from int32, to int32) int32 {
 }
 
 func wsNextAt(in *port.Cells, to int32) int32 {
+	inV := in.V
 	// The character after the run, or -1 at the end of the text.
-	if to >= port.CellsLen(in) {
+	if to >= int32(len(inV)) {
 		return -1
 	}
-	return port.CellsAt(in, to)
+	return inV[to]
 }
 
 func wsRunEnd(in *port.Cells, from int32) int32 {
+	inV := in.V
 	// One past the run of spaces, tabs and breaks starting at `from`.
-	var n int32 = port.CellsLen(in)
+	var n int32 = int32(len(inV))
 	var i int32 = from
 	for i < n {
-		if WsAny(port.CellsAt(in, i)) == 0 {
+		if WsAny(inV[i]) == 0 {
 			return i
 		}
 		i += 1
@@ -240,15 +244,17 @@ func wsRunEnd(in *port.Cells, from int32) int32 {
 }
 
 func wsRunEndBy(in *port.Cells, modes *port.Cells, from int32) int32 {
+	inV := in.V
+	modesV := modes.V
 	// The same, and also where the mode changes (D868).
-	var n int32 = port.CellsLen(in)
-	var m int32 = port.CellsAt(modes, from)
+	var n int32 = int32(len(inV))
+	var m int32 = modesV[from]
 	var i int32 = from
 	for i < n {
-		if WsAny(port.CellsAt(in, i)) == 0 {
+		if WsAny(inV[i]) == 0 {
 			return i
 		}
-		if port.CellsAt(modes, i) != m {
+		if modesV[i] != m {
 			return i
 		}
 		i += 1
@@ -257,15 +263,18 @@ func wsRunEndBy(in *port.Cells, modes *port.Cells, from int32) int32 {
 }
 
 func wsSpaceBefore(out *port.Cells, from *port.Cells, modes *port.Cells) int32 {
+	fromV := from.V
+	modesV := modes.V
 	// Whether the last character emitted is a COLLAPSIBLE space: a
 	// space, from a character whose mode collapses (D868).
 	if wsLast(out) != WsSpace() {
 		return 0
 	}
-	return WsCollapses(port.CellsAt(modes, port.CellsAt(from, port.CellsLen(from)-1)))
+	return WsCollapses(modesV[fromV[int32(len(fromV))-1]])
 }
 
 func wsAnswerRun(in *port.Cells, i int32, to int32, m int32, spaceBefore int32, out *port.Cells, from *port.Cells) int32 {
+	inV := in.V
 	// The answer for the run of white space `in[i..to)` in mode `m`,
 	// emitted onto `out`. `space-before` is whether the last character
 	// emitted is a COLLAPSIBLE space, which step 4 asks (D868).
@@ -283,7 +292,7 @@ func wsAnswerRun(in *port.Cells, i int32, to int32, m int32, spaceBefore int32, 
 		// the run is text.
 		var k int32 = i
 		for k < to {
-			wsEmit(out, from, wsNormalize(port.CellsAt(in, k)), k)
+			wsEmit(out, from, wsNormalize(inV[k]), k)
 			k += 1
 		}
 	} else {
@@ -300,7 +309,7 @@ func wsAnswerRun(in *port.Cells, i int32, to int32, m int32, spaceBefore int32, 
 			if WsKeepsBreaks(m) == 1 {
 				var k int32 = i
 				for k < to {
-					if port.CellsAt(in, k) == WsBreak() {
+					if inV[k] == WsBreak() {
 						wsEmit(out, from, WsBreak(), k)
 					}
 					k += 1
@@ -332,6 +341,7 @@ func wsAnswerRun(in *port.Cells, i int32, to int32, m int32, spaceBefore int32, 
 }
 
 func WsCollapse(in *port.Cells, ws int32, out *port.Cells, from *port.Cells) int32 {
+	inV := in.V
 	// §4.1.1's Phase I, over one inline's worth of text.
 	//
 	// THE FOUR STEPS ARE ONE WALK, because they are about the same
@@ -355,10 +365,10 @@ func WsCollapse(in *port.Cells, ws int32, out *port.Cells, from *port.Cells) int
 	// spaces` is about wrapping and not about the text.
 	port.CellsDrop(out, 0)
 	port.CellsDrop(from, 0)
-	var n int32 = port.CellsLen(in)
+	var n int32 = int32(len(inV))
 	var i int32 = 0
 	for i < n {
-		var cp int32 = port.CellsAt(in, i)
+		var cp int32 = inV[i]
 		if WsAny(cp) == 0 {
 			wsEmit(out, from, cp, i)
 			i += 1
@@ -376,6 +386,8 @@ func WsCollapse(in *port.Cells, ws int32, out *port.Cells, from *port.Cells) int
 }
 
 func WsCollapseBy(in *port.Cells, modes *port.Cells, out *port.Cells, from *port.Cells) int32 {
+	inV := in.V
+	modesV := modes.V
 	// §4.1.1's Phase I, over a paragraph whose characters each have
 	// their own `white-space`: `modes` holds one mode per character of
 	// `in` -- the mode of the inline it is in (D868). A run of white
@@ -409,16 +421,16 @@ func WsCollapseBy(in *port.Cells, modes *port.Cells, out *port.Cells, from *port
 	// spaces` is about wrapping and not about the text.
 	port.CellsDrop(out, 0)
 	port.CellsDrop(from, 0)
-	var n int32 = port.CellsLen(in)
+	var n int32 = int32(len(inV))
 	var i int32 = 0
 	for i < n {
-		var cp int32 = port.CellsAt(in, i)
+		var cp int32 = inV[i]
 		if WsAny(cp) == 0 {
 			wsEmit(out, from, cp, i)
 			i += 1
 		} else {
 			var to int32 = wsRunEndBy(in, modes, i)
-			wsAnswerRun(in, i, to, port.CellsAt(modes, i), wsSpaceBefore(out, from, modes), out, from)
+			wsAnswerRun(in, i, to, modesV[i], wsSpaceBefore(out, from, modes), out, from)
 			i = to
 		}
 	}

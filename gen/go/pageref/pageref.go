@@ -27,23 +27,26 @@ func XpStride() int32 {
 }
 
 func XpCount(xsave *port.Cells) int32 {
-	if port.CellsLen(xsave) == 0 {
+	xsaveV := xsave.V
+	if int32(len(xsaveV)) == 0 {
 		return 0
 	}
-	return (port.CellsLen(xsave) - 1) / XpStride()
+	return (int32(len(xsaveV)) - 1) / XpStride()
 }
 
 func xpAt(xsave *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(xsave, (1+(i*XpStride()))+f)
+	xsaveV := xsave.V
+	return xsaveV[(1+(i*XpStride()))+f]
 }
 
 func XpBegin(nodes *port.Cells, text *port.Cells, boxes *port.Cells, xsave *port.Cells) int32 {
+	textV := text.V
 	// Every placeholder of the document, found once: a text node whose
 	// first character is the sentinel, with the box it generated.
 	// Answers how many; nought is every document without a `target-*()`
 	// and costs one look at each text node.
 	port.CellsDrop(xsave, 0)
-	port.CellsPush(xsave, port.CellsLen(text))
+	port.CellsPush(xsave, int32(len(textV)))
 	var n int32 = dom.NodeCount(nodes)
 	var i int32 = 0
 	for i < n {
@@ -51,8 +54,8 @@ func XpBegin(nodes *port.Cells, text *port.Cells, boxes *port.Cells, xsave *port
 			var at int32 = dom.NodeAt(nodes, i, dom.NfStart())
 			var span int32 = dom.NodeAt(nodes, i, dom.NfSpan())
 			if span > 1 {
-				if at < port.CellsLen(text) {
-					if port.CellsAt(text, at) == xref.XrSentinel() {
+				if at < int32(len(textV)) {
+					if textV[at] == xref.XrSentinel() {
 						port.CellsPush(xsave, i)
 						port.CellsPush(xsave, at)
 						port.CellsPush(xsave, span)
@@ -87,6 +90,7 @@ func XpBegin(nodes *port.Cells, text *port.Cells, boxes *port.Cells, xsave *port
 }
 
 func XpEnd(nodes *port.Cells, text *port.Cells, xsave *port.Cells) int32 {
+	xsaveV := xsave.V
 	// Every placeholder node pointed back at its placeholder, and the
 	// text arena cut back to where the projection found it.
 	var np int32 = XpCount(xsave)
@@ -96,8 +100,8 @@ func XpEnd(nodes *port.Cells, text *port.Cells, xsave *port.Cells) int32 {
 		dom.NodePut(nodes, xpAt(xsave, i, 0), dom.NfSpan(), xpAt(xsave, i, 2))
 		i += 1
 	}
-	if port.CellsLen(xsave) > 0 {
-		port.CellsDrop(text, port.CellsAt(xsave, 0))
+	if int32(len(xsaveV)) > 0 {
+		port.CellsDrop(text, xsaveV[0])
 	}
 	return np
 }
@@ -112,24 +116,25 @@ func xpFold(c int32) int32 {
 }
 
 func xpAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, b []byte, toks *port.Cells, t int32, out *port.Cells) int32 {
+	toksV := toks.V
 	// `attr(<name> ...)` at function token `t` of element `el`: the
 	// attribute's value, as a run APPENDED TO `text` (where `xr-resolve`
 	// reads a URL), its start in `out` and its length -- or -1. The
 	// name is matched ASCII case-insensitively, as HTML's are.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(toks)
+	var n int32 = int32(len(toksV))
 	var a int32 = t + 3
-	for (a < n) && (port.CellsAt(toks, a) != csstokens.CtIdent()) && (port.CellsAt(toks, a) != csstokens.CtRparen()) {
+	for (a < n) && (toksV[a] != csstokens.CtIdent()) && (toksV[a] != csstokens.CtRparen()) {
 		a += 3
 	}
 	if a >= n {
 		return -1
 	}
-	if port.CellsAt(toks, a) != csstokens.CtIdent() {
+	if toksV[a] != csstokens.CtIdent() {
 		return -1
 	}
-	var from int32 = port.CellsAt(toks, a+1)
-	var end int32 = from + port.CellsAt(toks, a+2)
+	var from int32 = toksV[a+1]
+	var end int32 = from + toksV[a+2]
 	var r int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
 	for r >= 0 {
 		var nat int32 = dom.AttrAt(attrs, r, dom.AfName())
@@ -167,10 +172,11 @@ func xpAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, b 
 }
 
 func xpIdentIs(b []byte, toks *port.Cells, t int32, w int32) int32 {
+	toksV := toks.V
 	// Whether ident token `t` is `page` (w 0) or `pages` (w 1),
 	// exactly: a counter's name is a custom-ident.
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var want int32 = 4 + w
 	var j int32 = at
 	var i int32 = 0

@@ -233,14 +233,15 @@ func bdNextEven(n int32) int32 {
 }
 
 func BdMatchingPdi(types *port.Cells, at int32) int32 {
+	typesV := types.V
 	// BD9: the index of the PDI matching the isolate initiator at
 	// `at`, or the length of the text if there is none.
-	var n int32 = port.CellsLen(types)
+	var n int32 = int32(len(typesV))
 	var depth int32 = 1
 	var i int32 = at + 1
 	var answer int32 = n
 	for i < n {
-		var t int32 = port.CellsAt(types, i)
+		var t int32 = typesV[i]
 		if BcIsolateInitiator(t) == 1 {
 			depth += 1
 		} else if t == BcPdi() {
@@ -264,24 +265,26 @@ func BdMirrored(cp int32, level int32) int32 {
 }
 
 func BdParagraphs(cps *port.Cells, types *port.Cells, out *port.Cells) int32 {
+	cpsV := cps.V
+	typesV := types.V
 	// P1: the paragraphs of a text, as `[start, end)` pairs in `out`.
 	// Answers how many -- and NOUGHT for an empty text, which has no
 	// paragraph rather than one empty one: there is nothing for the other
 	// rules to apply to, and a caller looping over the answer does the
 	// right thing with none.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(types)
+	var n int32 = int32(len(typesV))
 	var start int32 = 0
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(types, i) == BcB() {
+		if typesV[i] == BcB() {
 			var end int32 = i + 1
 			// CR LF: the pair is one separator, so the second
 			// character joins the first paragraph rather than
 			// starting an empty one.
-			if port.CellsAt(cps, i) == 13 {
+			if cpsV[i] == 13 {
 				if end < n {
-					if port.CellsAt(cps, end) == 10 {
+					if cpsV[end] == 10 {
 						end += 1
 					}
 				}
@@ -314,14 +317,17 @@ func BdParagraphs(cps *port.Cells, types *port.Cells, out *port.Cells) int32 {
 }
 
 func BdParaStart(out *port.Cells, k int32) int32 {
-	return port.CellsAt(out, k*2)
+	outV := out.V
+	return outV[k*2]
 }
 
 func BdParaEnd(out *port.Cells, k int32) int32 {
-	return port.CellsAt(out, (k*2)+1)
+	outV := out.V
+	return outV[(k*2)+1]
 }
 
 func BdParagraphLevel(types *port.Cells, from int32, to int32) int32 {
+	typesV := types.V
 	// P2 and P3 over `[from, to)`. Answers 0 or 1.
 	//
 	// AN ISOLATE'S CONTENT IS SKIPPED ENTIRELY, which is P2's own
@@ -335,7 +341,7 @@ func BdParagraphLevel(types *port.Cells, from int32, to int32) int32 {
 		if i >= to {
 			going = 0
 		} else {
-			var t int32 = port.CellsAt(types, i)
+			var t int32 = typesV[i]
 			if BcIsolateInitiator(t) == 1 {
 				i = BdMatchingPdi(types, i) + 1
 			} else if t == BcL() {
@@ -363,15 +369,17 @@ func bdPush(stack *port.Cells, level int32, ovr int32, isolate int32) int32 {
 }
 
 func bdDepth(stack *port.Cells) int32 {
-	return port.CellsLen(stack) / 3
+	stackV := stack.V
+	return int32(len(stackV)) / 3
 }
 
 func bdTop(stack *port.Cells, field int32) int32 {
+	stackV := stack.V
 	var d int32 = bdDepth(stack)
 	if d == 0 {
 		return 0
 	}
-	return port.CellsAt(stack, ((d-1)*3)+field)
+	return stackV[((d-1)*3)+field]
 }
 
 func bdPop(stack *port.Cells) int32 {
@@ -394,11 +402,12 @@ func bdOverrideFor(t int32) int32 {
 }
 
 func bdApplyOverride(types *port.Cells, stack *port.Cells, at int32) int32 {
+	typesV := types.V
 	// The directional override status, applied to one character. -1 is
 	// neutral and changes nothing.
 	var o int32 = bdTop(stack, 1)
 	if o != -1 {
-		port.CellsSet(types, at, o)
+		typesV[at] = o
 	}
 	return 0
 }
@@ -470,6 +479,8 @@ func bdPopToIsolate(stack *port.Cells) int32 {
 }
 
 func BdExplicit(types *port.Cells, levels *port.Cells, stack *port.Cells, para int32) int32 {
+	typesV := types.V
+	levelsV := levels.V
 	// X1 through X8, in place: `levels` gets each character's explicit
 	// embedding level and `types` gets any override applied.
 	//
@@ -487,7 +498,7 @@ func BdExplicit(types *port.Cells, levels *port.Cells, stack *port.Cells, para i
 	// of the R. The levels of removed characters are never reported --
 	// which is exactly why getting them wrong is invisible until it
 	// moves a boundary.
-	var n int32 = port.CellsLen(types)
+	var n int32 = int32(len(typesV))
 	var overflowIsolate int32 = 0
 	var overflowEmbedding int32 = 0
 	var validIsolate int32 = 0
@@ -496,9 +507,9 @@ func BdExplicit(types *port.Cells, levels *port.Cells, stack *port.Cells, para i
 	port.CellsDrop(stack, 0)
 	bdPush(stack, para, -1, 0)
 	for i < n {
-		var t int32 = port.CellsAt(types, i)
+		var t int32 = typesV[i]
 		if BcEmbeddingOrOverride(t) == 1 {
-			port.CellsSet(levels, i, prev)
+			levelsV[i] = prev
 			var want int32 = bdLevelFor(types, stack, i, t)
 			if bdCanPush(stack, want, overflowIsolate, overflowEmbedding) == 1 {
 				bdPush(stack, want, bdOverrideFor(t), 0)
@@ -507,7 +518,7 @@ func BdExplicit(types *port.Cells, levels *port.Cells, stack *port.Cells, para i
 			}
 		} else if BcIsolateInitiator(t) == 1 {
 			var eff int32 = bdIsolateDirection(types, i, t)
-			port.CellsSet(levels, i, bdTop(stack, 0))
+			levelsV[i] = bdTop(stack, 0)
 			prev = bdTop(stack, 0)
 			bdApplyOverride(types, stack, i)
 			var want int32 = bdIsolateLevel(stack, eff)
@@ -526,11 +537,11 @@ func BdExplicit(types *port.Cells, levels *port.Cells, stack *port.Cells, para i
 				bdPop(stack)
 				validIsolate -= 1
 			}
-			port.CellsSet(levels, i, bdTop(stack, 0))
+			levelsV[i] = bdTop(stack, 0)
 			prev = bdTop(stack, 0)
 			bdApplyOverride(types, stack, i)
 		} else if t == BcPdf() {
-			port.CellsSet(levels, i, prev)
+			levelsV[i] = prev
 			if overflowIsolate == 0 {
 				if overflowEmbedding > 0 {
 					overflowEmbedding -= 1
@@ -546,13 +557,13 @@ func BdExplicit(types *port.Cells, levels *port.Cells, stack *port.Cells, para i
 			overflowIsolate = 0
 			overflowEmbedding = 0
 			validIsolate = 0
-			port.CellsSet(levels, i, para)
+			levelsV[i] = para
 			prev = para
 		} else {
 			if t == BcBn() {
-				port.CellsSet(levels, i, prev)
+				levelsV[i] = prev
 			} else {
-				port.CellsSet(levels, i, bdTop(stack, 0))
+				levelsV[i] = bdTop(stack, 0)
 				prev = bdTop(stack, 0)
 				bdApplyOverride(types, stack, i)
 			}
@@ -563,19 +574,22 @@ func BdExplicit(types *port.Cells, levels *port.Cells, stack *port.Cells, para i
 }
 
 func bdLevelOf(levels *port.Cells, i int32) int32 {
-	return port.CellsAt(levels, i)
+	levelsV := levels.V
+	return levelsV[i]
 }
 
 func bdRunEnd(types *port.Cells, levels *port.Cells, from int32) int32 {
+	typesV := types.V
+	levelsV := levels.V
 	// One past the end of the level run starting at `from`.
-	var n int32 = port.CellsLen(types)
-	var lvl int32 = port.CellsAt(levels, from)
+	var n int32 = int32(len(typesV))
+	var lvl int32 = levelsV[from]
 	var i int32 = from + 1
 	var going int32 = 1
 	for going == 1 {
 		if i >= n {
 			going = 0
-		} else if port.CellsAt(levels, i) != lvl {
+		} else if levelsV[i] != lvl {
 			going = 0
 		} else {
 			i += 1
@@ -585,6 +599,7 @@ func bdRunEnd(types *port.Cells, levels *port.Cells, from int32) int32 {
 }
 
 func bdLastReal(types *port.Cells, from int32, stop int32) int32 {
+	typesV := types.V
 	// The last index in `[from, stop)` that X9 did not remove, or the
 	// last index when they all were.
 	var i int32 = stop - 1
@@ -593,7 +608,7 @@ func bdLastReal(types *port.Cells, from int32, stop int32) int32 {
 	for going == 1 {
 		if i < from {
 			going = 0
-		} else if BcRemovedByX9(port.CellsAt(types, i)) == 1 {
+		} else if BcRemovedByX9(typesV[i]) == 1 {
 			i -= 1
 		} else {
 			answer = i
@@ -604,9 +619,10 @@ func bdLastReal(types *port.Cells, from int32, stop int32) int32 {
 }
 
 func BdSequence(seq *port.Cells, types *port.Cells, levels *port.Cells, from int32) int32 {
+	typesV := types.V
 	// Fill `seq` with the indices of the isolating run sequence that
 	// starts at the level run beginning at `from`. Answers how many.
-	var n int32 = port.CellsLen(types)
+	var n int32 = int32(len(typesV))
 	var start int32 = from
 	var count int32 = 0
 	var going int32 = 1
@@ -620,7 +636,7 @@ func BdSequence(seq *port.Cells, types *port.Cells, levels *port.Cells, from int
 			i += 1
 		}
 		var last int32 = bdLastReal(types, start, stop)
-		if BcIsolateInitiator(port.CellsAt(types, last)) == 1 {
+		if BcIsolateInitiator(typesV[last]) == 1 {
 			var pdi int32 = BdMatchingPdi(types, last)
 			if pdi < n {
 				start = pdi
@@ -635,6 +651,8 @@ func BdSequence(seq *port.Cells, types *port.Cells, levels *port.Cells, from int
 }
 
 func bdOutside(types *port.Cells, levels *port.Cells, edge int32, which int32) int32 {
+	typesV := types.V
+	levelsV := levels.V
 	// The level of the character just outside one end of a sequence,
 	// skipping the ones X9 removed -- or -1 when there is none, which
 	// the caller reads as the paragraph level.
@@ -642,7 +660,7 @@ func bdOutside(types *port.Cells, levels *port.Cells, edge int32, which int32) i
 	// `step` IS A NUMBER RATHER THAN A BRANCH because kin's `if` is a
 	// STATEMENT and not an expression -- the first version used one
 	// as a `let` initialiser and emitted Go that did not compile.
-	var n int32 = port.CellsLen(types)
+	var n int32 = int32(len(typesV))
 	var step int32 = 1
 	var i int32 = edge + 1
 	var answer int32 = -1
@@ -656,10 +674,10 @@ func bdOutside(types *port.Cells, levels *port.Cells, edge int32, which int32) i
 			going = 0
 		} else if i >= n {
 			going = 0
-		} else if BcRemovedByX9(port.CellsAt(types, i)) == 1 {
+		} else if BcRemovedByX9(typesV[i]) == 1 {
 			i += step
 		} else {
-			answer = port.CellsAt(levels, i)
+			answer = levelsV[i]
 			going = 0
 		}
 	}
@@ -667,6 +685,8 @@ func bdOutside(types *port.Cells, levels *port.Cells, edge int32, which int32) i
 }
 
 func ifIndex(types *port.Cells, seq *port.Cells, which int32, m int32) int32 {
+	typesV := types.V
+	seqV := seq.V
 	// The first or last character of a sequence, SKIPPING THE ONES X9
 	// REMOVED -- because the retained BNs are not characters of the
 	// sequence as far as UAX #9 is concerned, and X10's rules about
@@ -679,12 +699,12 @@ func ifIndex(types *port.Cells, seq *port.Cells, which int32, m int32) int32 {
 	// level 1 instead of 0.
 	var i int32 = 0
 	var step int32 = 1
-	var answer int32 = port.CellsAt(seq, 0)
+	var answer int32 = seqV[0]
 	var going int32 = 1
 	if which == 1 {
 		i = m - 1
 		step = -1
-		answer = port.CellsAt(seq, m-1)
+		answer = seqV[m-1]
 	}
 	for going == 1 {
 		if i < 0 {
@@ -692,8 +712,8 @@ func ifIndex(types *port.Cells, seq *port.Cells, which int32, m int32) int32 {
 		} else if i >= m {
 			going = 0
 		} else {
-			var idx int32 = port.CellsAt(seq, i)
-			if BcRemovedByX9(port.CellsAt(types, idx)) == 1 {
+			var idx int32 = seqV[i]
+			if BcRemovedByX9(typesV[idx]) == 1 {
 				i += step
 			} else {
 				answer = idx
@@ -719,6 +739,9 @@ func bdDirOf(level int32) int32 {
 }
 
 func BdSos(types *port.Cells, levels *port.Cells, seq *port.Cells, para int32, which int32) int32 {
+	typesV := types.V
+	levelsV := levels.V
+	seqV := seq.V
 	// X10's sos and eos: the direction at each end of a sequence, from
 	// the higher of the sequence's level and the level of the
 	// character beyond that end -- or the paragraph level where there
@@ -727,15 +750,15 @@ func BdSos(types *port.Cells, levels *port.Cells, seq *port.Cells, para int32, w
 	// EOS IS THE PARAGRAPH LEVEL WHEN THE SEQUENCE ENDS ON AN ISOLATE
 	// INITIATOR WITH NO MATCHING PDI, which is X10's own exception and
 	// not a consequence of the general rule.
-	var n int32 = port.CellsLen(types)
-	var m int32 = port.CellsLen(seq)
+	var n int32 = int32(len(typesV))
+	var m int32 = int32(len(seqV))
 	if m == 0 {
 		return para
 	}
 	var edge int32 = ifIndex(types, seq, which, m)
-	var lvl int32 = port.CellsAt(levels, edge)
+	var lvl int32 = levelsV[edge]
 	if which == 1 {
-		if BcIsolateInitiator(port.CellsAt(types, edge)) == 1 {
+		if BcIsolateInitiator(typesV[edge]) == 1 {
 			if BdMatchingPdi(types, edge) >= n {
 				return bdDirOf(bdHigher(lvl, para))
 			}
@@ -749,11 +772,15 @@ func BdSos(types *port.Cells, levels *port.Cells, seq *port.Cells, para int32, w
 }
 
 func bdAt(types *port.Cells, seq *port.Cells, k int32) int32 {
-	return port.CellsAt(types, port.CellsAt(seq, k))
+	typesV := types.V
+	seqV := seq.V
+	return typesV[seqV[k]]
 }
 
 func bdPut(types *port.Cells, seq *port.Cells, k int32, v int32) int32 {
-	port.CellsSet(types, port.CellsAt(seq, k), v)
+	typesV := types.V
+	seqV := seq.V
+	typesV[seqV[k]] = v
 	return 0
 }
 
@@ -1067,30 +1094,33 @@ func BdNeutrals(types *port.Cells, seq *port.Cells, m int32, sos int32, eos int3
 }
 
 func BdImplicit(types *port.Cells, levels *port.Cells, seq *port.Cells, m int32, level int32) int32 {
+	typesV := types.V
+	levelsV := levels.V
+	seqV := seq.V
 	var k int32 = 0
 	for k < m {
-		var idx int32 = port.CellsAt(seq, k)
-		var t int32 = port.CellsAt(types, idx)
+		var idx int32 = seqV[k]
+		var t int32 = typesV[idx]
 		if BcRemovedByX9(t) == 0 {
 			if bdOdd(level) == 0 {
 				if t == BcR() {
-					port.CellsSet(levels, idx, level+1)
+					levelsV[idx] = (level + 1)
 				}
 				if t == BcAn() {
-					port.CellsSet(levels, idx, level+2)
+					levelsV[idx] = (level + 2)
 				}
 				if t == BcEn() {
-					port.CellsSet(levels, idx, level+2)
+					levelsV[idx] = (level + 2)
 				}
 			} else {
 				if t == BcL() {
-					port.CellsSet(levels, idx, level+1)
+					levelsV[idx] = (level + 1)
 				}
 				if t == BcAn() {
-					port.CellsSet(levels, idx, level+1)
+					levelsV[idx] = (level + 1)
 				}
 				if t == BcEn() {
-					port.CellsSet(levels, idx, level+1)
+					levelsV[idx] = (level + 1)
 				}
 			}
 		}
@@ -1116,29 +1146,32 @@ func bdResettable(t int32) int32 {
 }
 
 func bdResetRun(original *port.Cells, levels *port.Cells, from int32, to int32, para int32) int32 {
+	levelsV := levels.V
 	// The run `[from, to)` back to the paragraph level, for L1.
 	var i int32 = from
 	for i < to {
-		port.CellsSet(levels, i, para)
+		levelsV[i] = para
 		i += 1
 	}
 	return 0
 }
 
 func BdL1(original *port.Cells, levels *port.Cells, para int32) int32 {
+	originalV := original.V
+	levelsV := levels.V
 	// L1, over the ORIGINAL types. A separator resets itself and the
 	// run before it; the end of the line resets the run before it.
-	var n int32 = port.CellsLen(original)
+	var n int32 = int32(len(originalV))
 	var i int32 = 0
 	var runStart int32 = 0
 	for i < n {
-		var t int32 = port.CellsAt(original, i)
+		var t int32 = originalV[i]
 		if t == BcB() {
-			port.CellsSet(levels, i, para)
+			levelsV[i] = para
 			bdResetRun(original, levels, runStart, i, para)
 			runStart = i + 1
 		} else if t == BcS() {
-			port.CellsSet(levels, i, para)
+			levelsV[i] = para
 			bdResetRun(original, levels, runStart, i, para)
 			runStart = i + 1
 		} else if bdResettable(t) == 0 {
@@ -1151,11 +1184,12 @@ func BdL1(original *port.Cells, levels *port.Cells, para int32) int32 {
 }
 
 func bdCpAt(cps *port.Cells, i int32) int32 {
+	cpsV := cps.V
 	// A code point, or -1 when the caller supplied none.
-	if i >= port.CellsLen(cps) {
+	if i >= int32(len(cpsV)) {
 		return -1
 	}
-	return port.CellsAt(cps, i)
+	return cpsV[i]
 }
 
 func bpFind(cp int32) int32 {
@@ -1187,13 +1221,15 @@ func bdOpposite(dir int32) int32 {
 }
 
 func bdStrongInside(types *port.Cells, seq *port.Cells, from int32, to int32, want int32) int32 {
+	typesV := types.V
+	seqV := seq.V
 	// Is there a strong type `want` strictly between two positions?
 	// N0 asks this twice, once for each direction, and a number counts
 	// as R -- which is what `bd-as-strong` already says.
 	var i int32 = from + 1
 	var answer int32 = 0
 	for i < to {
-		if bdAsStrong(port.CellsAt(types, port.CellsAt(seq, i))) == want {
+		if bdAsStrong(typesV[seqV[i]]) == want {
 			answer = 1
 		}
 		i += 1
@@ -1202,6 +1238,8 @@ func bdStrongInside(types *port.Cells, seq *port.Cells, from int32, to int32, wa
 }
 
 func bdStrongBefore(types *port.Cells, seq *port.Cells, from int32, sos int32) int32 {
+	typesV := types.V
+	seqV := seq.V
 	// N0 clause c: the first strong type before the opening bracket,
 	// or sos when there is none.
 	var i int32 = from - 1
@@ -1211,7 +1249,7 @@ func bdStrongBefore(types *port.Cells, seq *port.Cells, from int32, sos int32) i
 		if i < 0 {
 			going = 0
 		} else {
-			var s int32 = bdAsStrong(port.CellsAt(types, port.CellsAt(seq, i)))
+			var s int32 = bdAsStrong(typesV[seqV[i]])
 			if s == -1 {
 				i -= 1
 			} else {
@@ -1224,6 +1262,9 @@ func bdStrongBefore(types *port.Cells, seq *port.Cells, from int32, sos int32) i
 }
 
 func bdSetBracket(types *port.Cells, original *port.Cells, seq *port.Cells, k int32, m int32, dir int32) int32 {
+	typesV := types.V
+	originalV := original.V
+	seqV := seq.V
 	// One bracket set to `dir`, and with it any run of characters that
 	// were NSM before W1 ran -- N0's closing note, which needs the
 	// ORIGINAL types because W1 has long since overwritten them.
@@ -1233,18 +1274,18 @@ func bdSetBracket(types *port.Cells, original *port.Cells, seq *port.Cells, k in
 	// bracket and a combining mark does not separate them. The first
 	// version stopped at the ZWJ and left the mark at the wrong level,
 	// which three of the conformance file's lines objected to.
-	port.CellsSet(types, port.CellsAt(seq, k), dir)
+	typesV[seqV[k]] = dir
 	var i int32 = k + 1
 	var going int32 = 1
 	for going == 1 {
 		if i >= m {
 			going = 0
 		} else {
-			var idx int32 = port.CellsAt(seq, i)
-			if BcRemovedByX9(port.CellsAt(original, idx)) == 1 {
+			var idx int32 = seqV[i]
+			if BcRemovedByX9(originalV[idx]) == 1 {
 				i += 1
-			} else if port.CellsAt(original, idx) == BcNsm() {
-				port.CellsSet(types, idx, dir)
+			} else if originalV[idx] == BcNsm() {
+				typesV[idx] = dir
 				i += 1
 			} else {
 				going = 0
@@ -1321,6 +1362,8 @@ func BpRawPair(cp int32) int32 {
 }
 
 func BdMirrorBrackets(cps *port.Cells, levels *port.Cells, from int32, to int32, out *port.Cells) int32 {
+	cpsV := cps.V
+	levelsV := levels.V
 	// `cps[from, to)` onto `out`, each paired bracket at an ODD level
 	// replaced by the bracket it pairs with. `levels` is indexed as
 	// `cps` is. Answers how many were replaced.
@@ -1328,9 +1371,9 @@ func BdMirrorBrackets(cps *port.Cells, levels *port.Cells, from int32, to int32,
 	var i int32 = from
 	var n int32 = 0
 	for i < to {
-		var cp int32 = port.CellsAt(cps, i)
+		var cp int32 = cpsV[i]
 		var put int32 = cp
-		if BdMirrored(cp, port.CellsAt(levels, i)) == 1 {
+		if BdMirrored(cp, levelsV[i]) == 1 {
 			var pair int32 = BpRawPair(cp)
 			if pair >= 0 {
 				put = pair
@@ -1377,29 +1420,30 @@ func bdResolvePair(types *port.Cells, original *port.Cells, seq *port.Cells, ope
 }
 
 func bdSortPairs(pairs *port.Cells) int32 {
+	pairsV := pairs.V
 	// The pairs into the logical order of their opening brackets. A
 	// selection sort, because there are at most 63 of them and a
 	// stable order has to be exactly the spec's.
-	var n int32 = port.CellsLen(pairs) / 2
+	var n int32 = int32(len(pairsV)) / 2
 	var i int32 = 0
 	for i < n {
 		var best int32 = i
 		var j int32 = i + 1
 		for j < n {
-			if port.CellsAt(pairs, j*2) < port.CellsAt(pairs, best*2) {
+			if pairsV[j*2] < pairsV[best*2] {
 				best = j
 			}
 			j += 1
 		}
 		if best != i {
-			var a0 int32 = port.CellsAt(pairs, i*2)
-			var a1 int32 = port.CellsAt(pairs, (i*2)+1)
-			var b0 int32 = port.CellsAt(pairs, best*2)
-			var b1 int32 = port.CellsAt(pairs, (best*2)+1)
-			port.CellsSet(pairs, i*2, b0)
-			port.CellsSet(pairs, (i*2)+1, b1)
-			port.CellsSet(pairs, best*2, a0)
-			port.CellsSet(pairs, (best*2)+1, a1)
+			var a0 int32 = pairsV[i*2]
+			var a1 int32 = pairsV[(i*2)+1]
+			var b0 int32 = pairsV[best*2]
+			var b1 int32 = pairsV[(best*2)+1]
+			pairsV[i*2] = b0
+			pairsV[(i*2)+1] = b1
+			pairsV[best*2] = a0
+			pairsV[(best*2)+1] = a1
 		}
 		i += 1
 	}
@@ -1407,6 +1451,8 @@ func bdSortPairs(pairs *port.Cells) int32 {
 }
 
 func BdBrackets(types *port.Cells, original *port.Cells, cps *port.Cells, seq *port.Cells, bstack *port.Cells, pairs *port.Cells, m int32, sos int32, level int32) int32 {
+	typesV := types.V
+	seqV := seq.V
 	// BD16 and N0 over one isolating run sequence.
 	//
 	// TWO PASSES, and they cannot be one. BD16 finds the pairs with a
@@ -1429,8 +1475,8 @@ func BdBrackets(types *port.Cells, original *port.Cells, cps *port.Cells, seq *p
 		if k >= m {
 			going = 0
 		} else {
-			var idx int32 = port.CellsAt(seq, k)
-			var t int32 = port.CellsAt(types, idx)
+			var idx int32 = seqV[k]
+			var t int32 = typesV[idx]
 			if t == BcOn() {
 				var cp int32 = bdCpAt(cps, idx)
 				var kind int32 = BpKind(cp)
@@ -1459,6 +1505,7 @@ func BdBrackets(types *port.Cells, original *port.Cells, cps *port.Cells, seq *p
 }
 
 func bdUnmatchedPdi(types *port.Cells, at int32) int32 {
+	typesV := types.V
 	// 1 when the PDI at `at` matches no initiator before it. Counted
 	// backwards: an initiator with no PDI yet claims this one.
 	var i int32 = at - 1
@@ -1469,7 +1516,7 @@ func bdUnmatchedPdi(types *port.Cells, at int32) int32 {
 		if i < 0 {
 			going = 0
 		} else {
-			var t int32 = port.CellsAt(types, i)
+			var t int32 = typesV[i]
 			if t == BcPdi() {
 				depth += 1
 				i -= 1
@@ -1490,25 +1537,27 @@ func bdUnmatchedPdi(types *port.Cells, at int32) int32 {
 }
 
 func bdStartsSequence(types *port.Cells, levels *port.Cells, at int32) int32 {
+	typesV := types.V
 	// BD13: a level run starts an isolating run sequence unless its
 	// first character is a PDI that matches an earlier isolate
 	// initiator -- such a run was already swallowed by the sequence
 	// that initiator started.
-	if port.CellsAt(types, at) != BcPdi() {
+	if typesV[at] != BcPdi() {
 		return 1
 	}
 	return bdUnmatchedPdi(types, at)
 }
 
 func bdReverse(order *port.Cells, from int32, to int32) int32 {
+	orderV := order.V
 	// One reversal of `order[from..to]`, inclusive.
 	var a int32 = from
 	var b int32 = to
 	for a < b {
-		var x int32 = port.CellsAt(order, a)
-		var y int32 = port.CellsAt(order, b)
-		port.CellsSet(order, a, y)
-		port.CellsSet(order, b, x)
+		var x int32 = orderV[a]
+		var y int32 = orderV[b]
+		orderV[a] = y
+		orderV[b] = x
 		a += 1
 		b -= 1
 	}
@@ -1516,6 +1565,8 @@ func bdReverse(order *port.Cells, from int32, to int32) int32 {
 }
 
 func BdResolve(types *port.Cells, levels *port.Cells, original *port.Cells, explicit *port.Cells, stack *port.Cells, seq *port.Cells, pairs *port.Cells, cps *port.Cells, para int32) int32 {
+	typesV := types.V
+	levelsV := levels.V
 	// The Unicode Bidirectional Algorithm, P2 through L1, in place.
 	//
 	// `types` arrives holding each character's Bidi_Class and leaves
@@ -1534,18 +1585,18 @@ func BdResolve(types *port.Cells, levels *port.Cells, original *port.Cells, expl
 	// processed a second time, raising it again. `L AN` came out
 	// (0, 4) instead of (0, 2), which is what 62682 of the
 	// conformance file's assertions objected to.
-	var n int32 = port.CellsLen(types)
+	var n int32 = int32(len(typesV))
 	var i int32 = 0
 	port.CellsDrop(original, 0)
 	for i < n {
-		port.CellsPush(original, port.CellsAt(types, i))
+		port.CellsPush(original, typesV[i])
 		i += 1
 	}
 	BdExplicit(types, levels, stack, para)
 	port.CellsDrop(explicit, 0)
 	i = 0
 	for i < n {
-		port.CellsPush(explicit, port.CellsAt(levels, i))
+		port.CellsPush(explicit, levelsV[i])
 		i += 1
 	}
 	i = 0
@@ -1569,6 +1620,7 @@ func BdResolve(types *port.Cells, levels *port.Cells, original *port.Cells, expl
 }
 
 func BdReorder(levels *port.Cells, order *port.Cells, from int32, to int32) int32 {
+	levelsV := levels.V
 	// L2: reverse any contiguous run at each level, from the highest
 	// level down to the lowest odd one. Fills `order` with the
 	// positions of the characters in display order.
@@ -1582,7 +1634,7 @@ func BdReorder(levels *port.Cells, order *port.Cells, from int32, to int32) int3
 	port.CellsDrop(order, 0)
 	for i < to {
 		port.CellsPush(order, i)
-		var l int32 = port.CellsAt(levels, i)
+		var l int32 = levelsV[i]
 		if l > highest {
 			highest = l
 		}
@@ -1598,13 +1650,13 @@ func BdReorder(levels *port.Cells, order *port.Cells, from int32, to int32) int3
 	for level >= lowestOdd {
 		var k int32 = 0
 		for k < m {
-			if port.CellsAt(levels, port.CellsAt(order, k)) >= level {
+			if levelsV[port.CellsAt(order, k)] >= level {
 				var end int32 = k
 				var scanning int32 = 1
 				for scanning == 1 {
 					if (end + 1) >= m {
 						scanning = 0
-					} else if port.CellsAt(levels, port.CellsAt(order, end+1)) >= level {
+					} else if levelsV[port.CellsAt(order, end+1)] >= level {
 						end += 1
 					} else {
 						scanning = 0

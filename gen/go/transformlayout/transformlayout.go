@@ -26,6 +26,8 @@ func tlFilter(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 }
 
 func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, fixed *port.Cells, abs *port.Cells, posn *port.Cells, rel *port.Cells) int32 {
+	posnV := posn.V
+	relV := rel.V
 	if (htmltransform.HtAny(t, rows) == 0) && (filtervalue.FvEnabled(rows) == 0) {
 		return 0
 	}
@@ -36,7 +38,7 @@ func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 	positioned.PoParents(boxes, kids, parents)
 	for b < boxtree.BxCount(boxes) {
 		if (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) || (tlFilter(boxes, nodes, t, rows, b) == 1) {
-			port.CellsSet(posn, b, 1)
+			posnV[b] = 1
 		}
 		b += 1
 	}
@@ -61,8 +63,8 @@ func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 			k += 1
 		}
 		if found >= 0 {
-			port.CellsSet(posn, box, -2-found)
-			port.CellsSet(rel, (box*3)+2, -2-found)
+			posnV[box] = (-2 - found)
+			relV[(box*3)+2] = (-2 - found)
 		} else {
 			kept += round.RdFxStride()
 		}

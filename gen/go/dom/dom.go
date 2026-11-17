@@ -229,21 +229,24 @@ func NsNone() int32 {
 }
 
 func NodeCount(nodes *port.Cells) int32 {
-	return port.CellsLen(nodes) / NodeStride()
+	nodesV := nodes.V
+	return int32(len(nodesV)) / NodeStride()
 }
 
 func NodeAt(nodes *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(nodes, (i*NodeStride())+f)
+	nodesV := nodes.V
+	return nodesV[(i*NodeStride())+f]
 }
 
 func FirstChild(nodes *port.Cells, n int32) int32 {
+	nodesV := nodes.V
 	// The first child -- and -1 for every kind whose fields 4 and 5 are
 	// THE UNION: a doctype's public identifier, a processing
 	// instruction's data. Anything that walks a tree goes through here,
 	// because reading `nf-first` on one of those gets a TEXT OFFSET and
 	// walks off into the arena -- which is the cost of the union and
 	// the reason it is paid in one place.
-	var k int32 = port.CellsAt(nodes, (n*NodeStride())+0)
+	var k int32 = nodesV[(n*NodeStride())+0]
 	if k == NkDoctype() {
 		return -1
 	}
@@ -256,11 +259,12 @@ func FirstChild(nodes *port.Cells, n int32) int32 {
 	if k == NkComment() {
 		return -1
 	}
-	return port.CellsAt(nodes, (n*NodeStride())+4)
+	return nodesV[(n*NodeStride())+4]
 }
 
 func NodePut(nodes *port.Cells, i int32, f int32, v int32) int32 {
-	port.CellsSet(nodes, (i*NodeStride())+f, v)
+	nodesV := nodes.V
+	nodesV[(i*NodeStride())+f] = v
 	return 0
 }
 
@@ -450,11 +454,13 @@ func AddAttr(nodes *port.Cells, attrs *port.Cells, node int32, ns int32, nspan i
 }
 
 func AttrAt(attrs *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(attrs, (i*AttrStride())+f)
+	attrsV := attrs.V
+	return attrsV[(i*AttrStride())+f]
 }
 
 func AttrPut(attrs *port.Cells, i int32, f int32, v int32) int32 {
-	port.CellsSet(attrs, (i*AttrStride())+f, v)
+	attrsV := attrs.V
+	attrsV[(i*AttrStride())+f] = v
 	return v
 }
 
@@ -582,19 +588,21 @@ func TextSpan(text *port.Cells, b []byte, from int32, span int32, lower int32) i
 }
 
 func TextLen(text *port.Cells, at int32) int32 {
+	textV := text.V
 	// From `at` to the end of the arena -- which is the length of the
 	// run just pushed, and only that. Anything older knows its own.
-	return port.CellsLen(text) - at
+	return int32(len(textV)) - at
 }
 
 func TextEq(text *port.Cells, a int32, an int32, c int32, cn int32) int32 {
+	textV := text.V
 	// Are two runs the same text?
 	if an != cn {
 		return 0
 	}
 	var k int32 = 0
 	for k < an {
-		if port.CellsAt(text, a+k) != port.CellsAt(text, c+k) {
+		if textV[a+k] != textV[c+k] {
 			return 0
 		}
 		k += 1

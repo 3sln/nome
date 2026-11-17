@@ -72,27 +72,33 @@ func BcAtCell() int32 {
 }
 
 func BcCount(cells *port.Cells) int32 {
-	return port.CellsLen(cells) / 5
+	cellsV := cells.V
+	return int32(len(cellsV)) / 5
 }
 
 func BcStyle(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, i*5)
+	cellsV := cells.V
+	return cellsV[i*5]
 }
 
 func BcWidth(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, (i*5)+1)
+	cellsV := cells.V
+	return cellsV[(i*5)+1]
 }
 
 func BcOrigin(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, (i*5)+2)
+	cellsV := cells.V
+	return cellsV[(i*5)+2]
 }
 
 func BcRow(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, (i*5)+3)
+	cellsV := cells.V
+	return cellsV[(i*5)+3]
 }
 
 func BcColumn(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, (i*5)+4)
+	cellsV := cells.V
+	return cellsV[(i*5)+4]
 }
 
 func BcBeats(cells *port.Cells, a int32, b int32, ltr int32) int32 {

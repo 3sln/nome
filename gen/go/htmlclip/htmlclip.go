@@ -64,19 +64,21 @@ func HcIs(t []byte, from int32, to int32, word int32) int32 {
 }
 
 func hcPair(vals *port.Cells, at int32, basis int32) int32 {
-	return exclusion.ExRes(port.CellsAt(vals, at), port.CellsAt(vals, at+1)*16, basis)
+	valsV := vals.V
+	return exclusion.ExRes(valsV[at], valsV[at+1]*16, basis)
 }
 
 func HcRound(x int32, y int32, w int32, h int32, radii *port.Cells, path *port.Cells) int32 {
+	radiiV := radii.V
 	if (w <= 0) || (h <= 0) {
 		return 1
 	}
 	var c int32 = 0
-	vectorpath.VpMove(path, x+port.CellsAt(radii, 0), y)
+	vectorpath.VpMove(path, x+radiiV[0], y)
 	for c < 4 {
 		var k int32 = (c + 1) % 4
-		var rx int32 = port.CellsAt(radii, k*2)
-		var ry int32 = port.CellsAt(radii, (k*2)+1)
+		var rx int32 = radiiV[k*2]
+		var ry int32 = radiiV[(k*2)+1]
 		var sx int32 = x + w
 		var sy int32 = y
 		var ex int32 = x + w
@@ -188,6 +190,7 @@ func hcCorners(t []byte, toks *port.Cells, from int32, end int32, w int32, h int
 }
 
 func hcPositionFour(t []byte, from int32, to int32, context *port.Cells, w int32, h int32, out *port.Cells) int32 {
+	contextV := context.V
 	var words *port.Cells = port.NewCells()
 	var group *port.Cells = port.NewCells()
 	var toks *port.Cells = port.NewCells()
@@ -211,7 +214,7 @@ func hcPositionFour(t []byte, from int32, to int32, context *port.Cells, w int32
 		if a == 1 {
 			basis = h
 		}
-		usedlen.UlBgPositionAxis(t, toks, prog, ops, stack, ctx, port.CellsAt(context, cssvalues.CxFontSize()), port.CellsAt(context, cssvalues.CxRootFontSize()), port.CellsAt(context, cssvalues.CxVw()), port.CellsAt(context, cssvalues.CxVh()), port.CellsAt(group, i+1), port.CellsAt(group, i+2), port.CellsAt(group, i+3), port.CellsAt(group, i+4), port.CellsAt(group, i+5), axis)
+		usedlen.UlBgPositionAxis(t, toks, prog, ops, stack, ctx, contextV[cssvalues.CxFontSize()], contextV[cssvalues.CxRootFontSize()], contextV[cssvalues.CxVw()], contextV[cssvalues.CxVh()], port.CellsAt(group, i+1), port.CellsAt(group, i+2), port.CellsAt(group, i+3), port.CellsAt(group, i+4), port.CellsAt(group, i+5), axis)
 		port.CellsPush(out, background.BgOffset(basis, 0, port.CellsAt(axis, 0), port.CellsAt(axis, 1)*16, port.CellsAt(axis, 2)))
 		a += 1
 	}
@@ -219,6 +222,8 @@ func hcPositionFour(t []byte, from int32, to int32, context *port.Cells, w int32
 }
 
 func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32, w int32, h int32, edges *port.Cells, boxRadii *port.Cells, path *port.Cells) int32 {
+	ctx0V := ctx0.V
+	boxRadiiV := boxRadii.V
 	port.CellsDrop(path, 0)
 	var toks *port.Cells = port.NewCells()
 	var fnToks *port.Cells = port.NewCells()
@@ -239,7 +244,7 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 	var seenBox int32 = 0
 	var functionAt int32 = -1
 	var rule int32 = 0
-	svgasset.SaCopy(ctx0, 0, port.CellsLen(ctx0), ctx)
+	svgasset.SaCopy(ctx0, 0, int32(len(ctx0V)), ctx)
 	csstokens.CssTokenizeRange(toks, t, from, to)
 	for p < port.CellsLen(toks) {
 		var kind int32 = port.CellsAt(toks, p)
@@ -291,16 +296,16 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 	var bh int32 = port.CellsAt(box, 3) * 16
 	hcZeroRadii(radii)
 	if functionAt < 0 {
-		if port.CellsLen(boxRadii) >= 8 {
+		if int32(len(boxRadiiV)) >= 8 {
 			var c int32 = 0
 			for c < 4 {
-				var hx int32 = port.CellsAt(boxRadii, c*2) - (bx - (x * 16))
-				var hy int32 = port.CellsAt(boxRadii, (c*2)+1) - (by - (y * 16))
+				var hx int32 = boxRadiiV[c*2] - (bx - (x * 16))
+				var hy int32 = boxRadiiV[(c*2)+1] - (by - (y * 16))
 				if (c == 1) || (c == 2) {
-					hx = port.CellsAt(boxRadii, c*2) - (((x + w) * 16) - (bx + bw))
+					hx = boxRadiiV[c*2] - (((x + w) * 16) - (bx + bw))
 				}
 				if c >= 2 {
-					hy = port.CellsAt(boxRadii, (c*2)+1) - (((y + h) * 16) - (by + bh))
+					hy = boxRadiiV[(c*2)+1] - (((y + h) * 16) - (by + bh))
 				}
 				if hx < 0 {
 					hx = 0
@@ -470,13 +475,14 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 }
 
 func HcMatrix(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, box int32, p int32, total *port.Cells) int32 {
+	imagesV := images.V
 	var chain *port.Cells = port.NewCells()
 	var local *port.Cells = port.NewCells()
 	var product *port.Cells = port.NewCells()
 	var b int32 = box
 	var depth int32 = 0
 	svgparse.SvMatrix(total, 65536, 0, 0, 65536, 0, 0)
-	for (b >= 0) && (depth < port.CellsAt(images, start)) {
+	for (b >= 0) && (depth < imagesV[start]) {
 		port.CellsPush(chain, b)
 		b = overflowpaint.OvCell(images, start, b, 0)
 		depth += 1
@@ -486,12 +492,12 @@ func HcMatrix(images *port.Cells, start int32, placed *port.Cells, frags *port.C
 		var q int32 = overflowpaint.OvPick(images, start, placed, frags, port.CellsAt(chain, c), p)
 		var at int32 = transformpaint.HpAt(images, start, q)
 		if (q >= 0) && (at >= 0) {
-			if port.CellsAt(images, at) == 1 {
+			if imagesV[at] == 1 {
 				var k int32 = 0
 				port.CellsDrop(local, 0)
 				port.CellsDrop(product, 0)
 				for k < 6 {
-					var v int32 = port.CellsAt(images, at+1+k)
+					var v int32 = imagesV[at+1+k]
 					if k >= 4 {
 						v *= 16
 					}
@@ -509,17 +515,18 @@ func HcMatrix(images *port.Cells, start int32, placed *port.Cells, frags *port.C
 }
 
 func hcTransformPath(matrix *port.Cells, path *port.Cells) int32 {
+	pathV := path.V
 	var p int32 = 0
-	for p < port.CellsLen(path) {
-		var n int32 = port.CellsAt(path, p+1)
+	for p < int32(len(pathV)) {
+		var n int32 = pathV[p+1]
 		var k int32 = 0
 		for k < n {
-			var x int32 = port.CellsAt(path, p+2+k)
-			var y int32 = port.CellsAt(path, p+3+k)
+			var x int32 = pathV[p+2+k]
+			var y int32 = pathV[p+3+k]
 			var tx int32 = vectorpath.VpTransform(matrix, 0, x, y, 0)
 			var ty int32 = vectorpath.VpTransform(matrix, 0, x, y, 1)
-			port.CellsSet(path, p+2+k, tx)
-			port.CellsSet(path, p+3+k, ty)
+			pathV[p+2+k] = tx
+			pathV[p+3+k] = ty
 			k += 2
 		}
 		p = p + 2 + n
@@ -528,6 +535,8 @@ func hcTransformPath(matrix *port.Cells, path *port.Cells) int32 {
 }
 
 func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, boxRadii *port.Cells, root int32, vw int32, vh int32, images *port.Cells) int32 {
+	rowsV := rows.V
+	boxRadiiV := boxRadii.V
 	if usedtext.UtAnyClip(t, rows) == 0 {
 		return 0
 	}
@@ -564,7 +573,7 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 			var writer int32 = el
 			var k int32 = 0
 			if writerAt >= 0 {
-				writer = port.CellsAt(rows, writerAt+2)
+				writer = rowsV[writerAt+2]
 			}
 			cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0)
 			for k < 4 {
@@ -583,7 +592,7 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 			}
 			k = 0
 			for k < 16 {
-				port.CellsPush(radiusIn, port.CellsAt(boxRadii, (box*16)+k))
+				port.CellsPush(radiusIn, boxRadiiV[(box*16)+k])
 				k += 1
 			}
 			radius.RdUsed(radii, radiusIn, w, h)

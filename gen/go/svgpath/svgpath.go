@@ -76,6 +76,7 @@ func spArity(u int32) int32 {
 }
 
 func SpNumber(b []byte, cursor *port.Cells, scale int32, comma int32) int32 {
+	cursorV := cursor.V
 	// Retain eighteen decimal fractional places. A half-unit at either
 	// supported binary scale has at most seventeen decimal places, so
 	// discarded later digits cannot change half-away rounding.
@@ -85,7 +86,7 @@ func SpNumber(b []byte, cursor *port.Cells, scale int32, comma int32) int32 {
 	if (scale != 1024) && (scale != 65536) {
 		return vectorpath.VpError()
 	}
-	var at int32 = spGap(b, port.CellsAt(cursor, 0), comma)
+	var at int32 = spGap(b, cursorV[0], comma)
 	var sign int32 = 1
 	var before int32 = 0
 	var count int32 = 0
@@ -193,15 +194,16 @@ func SpNumber(b []byte, cursor *port.Cells, scale int32, comma int32) int32 {
 	if value == vectorpath.VpError() {
 		return value
 	}
-	port.CellsSet(cursor, 0, at)
+	cursorV[0] = at
 	return sign * value
 }
 
 func spFlag(b []byte, cursor *port.Cells, comma int32) int32 {
-	var at int32 = spGap(b, port.CellsAt(cursor, 0), comma)
+	cursorV := cursor.V
+	var at int32 = spGap(b, cursorV[0], comma)
 	var c int32 = spChar(b, at)
 	if (c == 48) || (c == 49) {
-		port.CellsSet(cursor, 0, at+1)
+		cursorV[0] = (at + 1)
 		return c - 48
 	}
 	return vectorpath.VpError()

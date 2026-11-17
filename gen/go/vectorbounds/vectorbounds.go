@@ -28,11 +28,12 @@ func vbDerivative(a int32, b int32, c int32, t int32) int64 {
 }
 
 func vbPoint(out *port.Cells, axis int32, value int32) int32 {
-	if value < port.CellsAt(out, axis) {
-		port.CellsSet(out, axis, value)
+	outV := out.V
+	if value < outV[axis] {
+		outV[axis] = value
 	}
-	if value > port.CellsAt(out, axis+2) {
-		port.CellsSet(out, axis+2, value)
+	if value > outV[axis+2] {
+		outV[axis+2] = value
 	}
 	return 0
 }
@@ -90,8 +91,9 @@ func vbCubic(out *port.Cells, axis int32, a int32, b int32, c int32, d int32) in
 }
 
 func VbBounds(path *port.Cells, out *port.Cells) int32 {
+	pathV := path.V
 	port.CellsDrop(out, 0)
-	var count int32 = port.CellsLen(path)
+	var count int32 = int32(len(pathV))
 	if vectorpath.VpValid(path, 0, count) == 0 {
 		return 0
 	}
@@ -104,11 +106,11 @@ func VbBounds(path *port.Cells, out *port.Cells) int32 {
 	var y int32 = 0
 	var sx int32 = 0
 	var sy int32 = 0
-	for at < port.CellsLen(path) {
-		var op int32 = port.CellsAt(path, at)
+	for at < int32(len(pathV)) {
+		var op int32 = pathV[at]
 		if (op == 1) || (op == 2) {
-			x = port.CellsAt(path, at+2)
-			y = port.CellsAt(path, at+3)
+			x = pathV[at+2]
+			y = pathV[at+3]
 			vbPoint(out, 0, x)
 			vbPoint(out, 1, y)
 			if op == 1 {
@@ -117,18 +119,18 @@ func VbBounds(path *port.Cells, out *port.Cells) int32 {
 			}
 		}
 		if op == 3 {
-			vbCubic(out, 0, x, port.CellsAt(path, at+2), port.CellsAt(path, at+4), port.CellsAt(path, at+6))
-			vbCubic(out, 1, y, port.CellsAt(path, at+3), port.CellsAt(path, at+5), port.CellsAt(path, at+7))
-			x = port.CellsAt(path, at+6)
-			y = port.CellsAt(path, at+7)
+			vbCubic(out, 0, x, pathV[at+2], pathV[at+4], pathV[at+6])
+			vbCubic(out, 1, y, pathV[at+3], pathV[at+5], pathV[at+7])
+			x = pathV[at+6]
+			y = pathV[at+7]
 		}
 		if op == 4 {
 			x = sx
 			y = sy
 		}
-		at = at + 2 + port.CellsAt(path, at+1)
+		at = at + 2 + pathV[at+1]
 	}
-	if port.CellsLen(path) == 0 {
+	if int32(len(pathV)) == 0 {
 		return 0
 	}
 	return 1

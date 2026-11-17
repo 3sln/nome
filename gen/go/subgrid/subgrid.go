@@ -8,27 +8,33 @@ import (
 )
 
 func SgCount(items *port.Cells) int32 {
-	return port.CellsLen(items) / 5
+	itemsV := items.V
+	return int32(len(itemsV)) / 5
 }
 
 func SgTrack(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, i*5)
+	itemsV := items.V
+	return itemsV[i*5]
 }
 
 func SgSpan(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*5)+1)
+	itemsV := items.V
+	return itemsV[(i*5)+1]
 }
 
 func SgLeast(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*5)+2)
+	itemsV := items.V
+	return itemsV[(i*5)+2]
 }
 
 func SgMin(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*5)+3)
+	itemsV := items.V
+	return itemsV[(i*5)+3]
 }
 
 func SgMax(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*5)+4)
+	itemsV := items.V
+	return itemsV[(i*5)+4]
 }
 
 func SgTracksOf(span int32) int32 {

@@ -43,31 +43,38 @@ func PmLimit() int32 {
 }
 
 func PmCount(sels *port.Cells) int32 {
-	return port.CellsLen(sels) / PmRow()
+	selsV := sels.V
+	return int32(len(selsV)) / PmRow()
 }
 
 func PmNameStart(sels *port.Cells, i int32) int32 {
-	return port.CellsAt(sels, i*PmRow())
+	selsV := sels.V
+	return selsV[i*PmRow()]
 }
 
 func PmNameEnd(sels *port.Cells, i int32) int32 {
-	return port.CellsAt(sels, (i*PmRow())+1)
+	selsV := sels.V
+	return selsV[(i*PmRow())+1]
 }
 
 func PmF(sels *port.Cells, i int32) int32 {
-	return port.CellsAt(sels, (i*PmRow())+2)
+	selsV := sels.V
+	return selsV[(i*PmRow())+2]
 }
 
 func PmG(sels *port.Cells, i int32) int32 {
-	return port.CellsAt(sels, (i*PmRow())+3)
+	selsV := sels.V
+	return selsV[(i*PmRow())+3]
 }
 
 func PmH(sels *port.Cells, i int32) int32 {
-	return port.CellsAt(sels, (i*PmRow())+4)
+	selsV := sels.V
+	return selsV[(i*PmRow())+4]
 }
 
 func PmFlags(sels *port.Cells, i int32) int32 {
-	return port.CellsAt(sels, (i*PmRow())+5)
+	selsV := sels.V
+	return selsV[(i*PmRow())+5]
 }
 
 func pmFold(c int32) int32 {
@@ -216,15 +223,18 @@ func PmSameName(b []byte, afrom int32, ato int32, c []byte, cfrom int32, cto int
 }
 
 func pmKind(toks *port.Cells, j int32) int32 {
-	return port.CellsAt(toks, j)
+	toksV := toks.V
+	return toksV[j]
 }
 
 func pmStart(toks *port.Cells, j int32) int32 {
-	return port.CellsAt(toks, j+1)
+	toksV := toks.V
+	return toksV[j+1]
 }
 
 func pmEnd(toks *port.Cells, j int32) int32 {
-	return port.CellsAt(toks, j+1) + port.CellsAt(toks, j+2)
+	toksV := toks.V
+	return toksV[j+1] + toksV[j+2]
 }
 
 func pmSkip(toks *port.Cells, j int32, to int32) int32 {

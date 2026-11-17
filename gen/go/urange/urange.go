@@ -20,11 +20,13 @@ func UfLast() int32 {
 }
 
 func UrCount(out *port.Cells) int32 {
-	return port.CellsLen(out) / UrStride()
+	outV := out.V
+	return int32(len(outV)) / UrStride()
 }
 
 func UrAt(out *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(out, (i*UrStride())+f)
+	outV := out.V
+	return outV[(i*UrStride())+f]
 }
 
 func MaxCode() int32 {

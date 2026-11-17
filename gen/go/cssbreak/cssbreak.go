@@ -41,11 +41,12 @@ func CbChainNeeded(t []byte, rows *port.Cells, nodes *port.Cells, el int32, stop
 }
 
 func CbOptional(rows *port.Cells) int32 {
-	var n int32 = port.CellsLen(rows)
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return 0
 	}
-	if port.CellsAt(rows, n-1) != -1156001 {
+	if rowsV[n-1] != -1156001 {
 		return 0
 	}
 	var c133 int32 = usedtext.UtSparseCount(rows, 133)
@@ -56,11 +57,11 @@ func CbOptional(rows *port.Cells) int32 {
 			return 0
 		}
 	}
-	var at int32 = port.CellsAt(rows, n-3)
-	var count int32 = port.CellsAt(rows, n-2)
+	var at int32 = rowsV[n-3]
+	var count int32 = rowsV[n-2]
 	var i int32 = 0
 	for i < count {
-		var slot int32 = port.CellsAt(rows, at+1)
+		var slot int32 = rowsV[at+1]
 		if (slot >= 133) && (slot <= 135) {
 			return 1
 		}
@@ -87,6 +88,8 @@ func cbDisappearing(cp int32) int32 {
 }
 
 func CbBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, cps *port.Cells, owner *port.Cells, el int32, controls *port.Cells, boundaries *port.Cells) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
 	port.CellsDrop(controls, 0)
 	port.CellsDrop(boundaries, 0)
 	var i int32 = 0
@@ -95,8 +98,8 @@ func CbBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	var tailor int32 = 0
 	var ow int32 = 0
 	var active int32 = 0
-	for i < port.CellsLen(owner) {
-		var box int32 = port.CellsAt(owner, i)
+	for i < int32(len(ownerV)) {
+		var box int32 = ownerV[i]
 		if box != last {
 			var oe int32 = para.PaOwnerEl(boxes, nodes, box)
 			var wb int32 = 0
@@ -135,11 +138,11 @@ func CbBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				}
 			}
 		}
-		if (i + 1) < port.CellsLen(owner) {
-			if port.CellsAt(owner, i) != port.CellsAt(owner, i+1) {
-				if cbDisappearing(port.CellsAt(cps, i)) == 0 {
-					var ae int32 = para.PaOwnerEl(boxes, nodes, port.CellsAt(owner, i))
-					var be int32 = para.PaOwnerEl(boxes, nodes, port.CellsAt(owner, i+1))
+		if (i + 1) < int32(len(ownerV)) {
+			if ownerV[i] != ownerV[i+1] {
+				if cbDisappearing(cpsV[i]) == 0 {
+					var ae int32 = para.PaOwnerEl(boxes, nodes, ownerV[i])
+					var be int32 = para.PaOwnerEl(boxes, nodes, ownerV[i+1])
 					if ae < 0 {
 						ae = el
 					}
@@ -179,10 +182,12 @@ func CbSeparator(cp int32) int32 {
 }
 
 func cbOpportunityM(text *port.Cells, controls *port.Cells, memo *port.Cells, i int32, wrapWs int32) int32 {
+	textV := text.V
+	controlsV := controls.V
 	// `memo` is `lb-prepare`'s table for `text` (D1202): one table serves
 	// every position whatever tailoring its controls name.
-	var ws int32 = port.CellsAt(controls, i*3)
-	var tailor int32 = port.CellsAt(controls, (i*3)+1)
+	var ws int32 = controlsV[i*3]
+	var tailor int32 = controlsV[(i*3)+1]
 	var answer int32 = linebreak.LbBreakAtT(tailor, text, memo, i)
 	if answer == 2 {
 		return answer
@@ -190,8 +195,8 @@ func cbOpportunityM(text *port.Cells, controls *port.Cells, memo *port.Cells, i 
 	if wspace.WsWraps(wrapWs) == 0 {
 		return 0
 	}
-	var cp int32 = port.CellsAt(text, i)
-	var next int32 = port.CellsAt(text, i+1)
+	var cp int32 = textV[i]
+	var next int32 = textV[i+1]
 	if ws == wspace.WsPreWrap() {
 		if wspace.WsSpacing(next) == 1 {
 			return 0
@@ -215,34 +220,38 @@ func CbOpportunityWs(text *port.Cells, controls *port.Cells, i int32, wrapWs int
 }
 
 func CbOpportunity(text *port.Cells, controls *port.Cells, i int32) int32 {
-	return CbOpportunityWs(text, controls, i, port.CellsAt(controls, i*3))
+	controlsV := controls.V
+	return CbOpportunityWs(text, controls, i, controlsV[i*3])
 }
 
 func CbIndexWs(text *port.Cells, controls *port.Cells, boundaries *port.Cells, lx *port.Cells) int32 {
+	textV := text.V
+	controlsV := controls.V
+	boundariesV := boundaries.V
 	// Append optional per-character whitespace/emergency controls after
 	// the ordinary index and inline clone debts. No default-path suffix.
-	if port.CellsLen(controls) == 0 {
+	if int32(len(controlsV)) == 0 {
 		return 0
 	}
 	if port.CellsLen(lx) == 0 {
 		return 0
 	}
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = 0
 	var boundary int32 = 0
 	var memo *port.Cells = port.NewCells()
 	linebreak.LbPrepare(text, memo)
 	for i < n {
-		var wrapWs int32 = port.CellsAt(controls, i*3)
-		var overflow int32 = port.CellsAt(controls, (i*3)+2)
-		if boundary < port.CellsLen(boundaries) {
-			if port.CellsAt(boundaries, boundary) == i {
-				wrapWs = port.CellsAt(boundaries, boundary+1)
+		var wrapWs int32 = controlsV[i*3]
+		var overflow int32 = controlsV[(i*3)+2]
+		if boundary < int32(len(boundariesV)) {
+			if boundariesV[boundary] == i {
+				wrapWs = boundariesV[boundary+1]
 				boundary += 2
 			}
 		}
 		port.CellsSet(lx, (n+3)+i, cbOpportunityM(text, controls, memo, i, wrapWs))
-		port.CellsPush(lx, port.CellsAt(controls, i*3))
+		port.CellsPush(lx, controlsV[i*3])
 		if wspace.WsWraps(wrapWs) == 0 {
 			overflow += lines.LnCssNoWrap()
 		}

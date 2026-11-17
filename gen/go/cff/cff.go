@@ -273,27 +273,33 @@ func CzDictGet(b []byte, from int32, to int32, op int32, op2 int32, which int32)
 }
 
 func CzCharstrings(st *port.Cells) int32 {
-	return port.CellsAt(st, 0)
+	stV := st.V
+	return stV[0]
 }
 
 func CzGsubrs(st *port.Cells) int32 {
-	return port.CellsAt(st, 1)
+	stV := st.V
+	return stV[1]
 }
 
 func CzGlyphs(st *port.Cells) int32 {
-	return port.CellsAt(st, 2)
+	stV := st.V
+	return stV[2]
 }
 
 func CzLsubrs(st *port.Cells) int32 {
-	return port.CellsAt(st, 3)
+	stV := st.V
+	return stV[3]
 }
 
 func CzNominalWidth(st *port.Cells) int32 {
-	return port.CellsAt(st, 4)
+	stV := st.V
+	return stV[4]
 }
 
 func CzDefaultWidth(st *port.Cells) int32 {
-	return port.CellsAt(st, 5)
+	stV := st.V
+	return stV[5]
 }
 
 func CzOpen(b []byte, st *port.Cells) int32 {
@@ -421,52 +427,57 @@ func czEmit(segs *port.Cells, op int32, x1 int32, y1 int32, x2 int32, y2 int32, 
 }
 
 func czMove(segs *port.Cells, cur *port.Cells, dx int32, dy int32) int32 {
-	port.CellsSet(cur, 0, port.CellsAt(cur, 0)+dx)
-	port.CellsSet(cur, 1, port.CellsAt(cur, 1)+dy)
-	czEmit(segs, CzMoveOp(), 0, 0, 0, 0, port.CellsAt(cur, 0), port.CellsAt(cur, 1))
+	curV := cur.V
+	curV[0] = (curV[0] + dx)
+	curV[1] = (curV[1] + dy)
+	czEmit(segs, CzMoveOp(), 0, 0, 0, 0, curV[0], curV[1])
 	return 0
 }
 
 func czLine(segs *port.Cells, cur *port.Cells, dx int32, dy int32) int32 {
-	port.CellsSet(cur, 0, port.CellsAt(cur, 0)+dx)
-	port.CellsSet(cur, 1, port.CellsAt(cur, 1)+dy)
-	czEmit(segs, CzLineOp(), 0, 0, 0, 0, port.CellsAt(cur, 0), port.CellsAt(cur, 1))
+	curV := cur.V
+	curV[0] = (curV[0] + dx)
+	curV[1] = (curV[1] + dy)
+	czEmit(segs, CzLineOp(), 0, 0, 0, 0, curV[0], curV[1])
 	return 0
 }
 
 func czCurve(segs *port.Cells, cur *port.Cells, dxa int32, dya int32, dxb int32, dyb int32, dxc int32, dyc int32) int32 {
+	curV := cur.V
 	// Three deltas, each from the point the last one reached --
 	// which is what makes a charstring unreadable backwards and is
 	// also what makes it small.
-	var x1 int32 = port.CellsAt(cur, 0) + dxa
-	var y1 int32 = port.CellsAt(cur, 1) + dya
+	var x1 int32 = curV[0] + dxa
+	var y1 int32 = curV[1] + dya
 	var x2 int32 = x1 + dxb
 	var y2 int32 = y1 + dyb
 	var x3 int32 = x2 + dxc
 	var y3 int32 = y2 + dyc
-	port.CellsSet(cur, 0, x3)
-	port.CellsSet(cur, 1, y3)
+	curV[0] = x3
+	curV[1] = y3
 	czEmit(segs, CzCurveOp(), x1, y1, x2, y2, x3, y3)
 	return 0
 }
 
 func czArg(stack *port.Cells, i int32) int32 {
+	stackV := stack.V
 	if i < 0 {
 		return 0
 	}
-	if i >= port.CellsLen(stack) {
+	if i >= int32(len(stackV)) {
 		return 0
 	}
-	return port.CellsAt(stack, i)
+	return stackV[i]
 }
 
 func czAltLines(segs *port.Cells, cur *port.Cells, stack *port.Cells, base int32, horiz int32) int32 {
+	stackV := stack.V
 	// §4.2's alternating lines. `hlineto` with one argument is a
 	// horizontal line; with more, the direction alternates, and
 	// `vlineto` is the same list started the other way. Written as
 	// one loop with a flag rather than two loops, because two loops
 	// is two places for the alternation to be wrong.
-	var n int32 = port.CellsLen(stack)
+	var n int32 = int32(len(stackV))
 	var i int32 = base
 	var h int32 = horiz
 	for i < n {
@@ -486,6 +497,7 @@ func czAltLines(segs *port.Cells, cur *port.Cells, stack *port.Cells, base int32
 }
 
 func czAltCurves(segs *port.Cells, cur *port.Cells, stack *port.Cells, base int32, horiz int32) int32 {
+	stackV := stack.V
 	// §4.3's alternating curves -- `hvcurveto` and `vhcurveto`. Each
 	// group is four numbers and the tangents at its ends are
 	// horizontal and vertical in turn; THE LAST GROUP MAY HAVE A
@@ -494,7 +506,7 @@ func czAltCurves(segs *port.Cells, cur *port.Cells, stack *port.Cells, base int3
 	// the last point of the last curve on the wrong axis, which is
 	// a rounding-sized error in most glyphs and a visible one in a
 	// few.
-	var n int32 = port.CellsLen(stack)
+	var n int32 = int32(len(stackV))
 	var i int32 = base
 	var h int32 = horiz
 	for (i + 4) <= n {
@@ -522,10 +534,11 @@ func czAltCurves(segs *port.Cells, cur *port.Cells, stack *port.Cells, base int3
 }
 
 func czHhCurves(segs *port.Cells, cur *port.Cells, stack *port.Cells, base int32) int32 {
+	stackV := stack.V
 	// `dy1? {dxa dxb dyb dxc}+ hhcurveto` -- the leading odd number
 	// belongs to the FIRST curve only, which is the shape the
 	// width rule also has and is the reason both are spelled out.
-	var n int32 = port.CellsLen(stack)
+	var n int32 = int32(len(stackV))
 	var i int32 = base
 	var lead int32 = 0
 	if ((n - base) % 4) == 1 {
@@ -541,8 +554,9 @@ func czHhCurves(segs *port.Cells, cur *port.Cells, stack *port.Cells, base int32
 }
 
 func czVvCurves(segs *port.Cells, cur *port.Cells, stack *port.Cells, base int32) int32 {
+	stackV := stack.V
 	// `dx1? {dya dxb dyb dyc}+ vvcurveto`.
-	var n int32 = port.CellsLen(stack)
+	var n int32 = int32(len(stackV))
 	var i int32 = base
 	var lead int32 = 0
 	if ((n - base) % 4) == 1 {
@@ -565,6 +579,7 @@ func czAbs(v int32) int32 {
 }
 
 func czFlex(segs *port.Cells, cur *port.Cells, stack *port.Cells, which int32) int32 {
+	stackV := stack.V
 	// §4.4's four flex operators, which draw TWO curves that between
 	// them replace a nearly-straight line. They exist so a hinting
 	// engine can flatten a shallow curve at small sizes, and they
@@ -574,7 +589,7 @@ func czFlex(segs *port.Cells, cur *port.Cells, stack *port.Cells, which int32) i
 	// defaults -- they are CONSTRAINTS. The second curve of an
 	// `hflex` ends at the y the first one started from, and that y
 	// is not in the operands anywhere.
-	var n int32 = port.CellsLen(stack)
+	var n int32 = int32(len(stackV))
 	if which == 35 {
 		if n < 13 {
 			return CzBadCharstring()
@@ -970,17 +985,20 @@ func CzGlyph(b []byte, st *port.Cells, g int32, segs *port.Cells, stack *port.Ce
 }
 
 func CzSegments(segs *port.Cells) int32 {
-	return port.CellsLen(segs) / CzSegSize()
+	segsV := segs.V
+	return int32(len(segsV)) / CzSegSize()
 }
 
 func CzSegOp(segs *port.Cells, i int32) int32 {
-	return port.CellsAt(segs, i*CzSegSize())
+	segsV := segs.V
+	return segsV[i*CzSegSize()]
 }
 
 func CzSegNum(segs *port.Cells, i int32, k int32) int32 {
+	segsV := segs.V
 	// Number k of segment i: 0..3 are the two control points and
 	// 4 and 5 are the point the segment ends at.
-	return port.CellsAt(segs, (i*CzSegSize())+(k+1))
+	return segsV[(i*CzSegSize())+(k+1)]
 }
 
 func Probe(b []byte, st *port.Cells, segs *port.Cells, stack *port.Cells, calls *port.Cells, cur *port.Cells) int32 {

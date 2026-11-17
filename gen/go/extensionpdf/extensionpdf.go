@@ -19,9 +19,10 @@ func XpMarker() int32 {
 }
 
 func xpSkip(toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	var i int32 = from
 	for i < to {
-		if (port.CellsAt(toks, i) < 25) && ((port.CellsAt(toks, i) != csstokens.CtWhitespace()) && (port.CellsAt(toks, i) != csstokens.CtComment())) {
+		if (toksV[i] < 25) && ((toksV[i] != csstokens.CtWhitespace()) && (toksV[i] != csstokens.CtComment())) {
 			return i
 		}
 		i += 3
@@ -74,6 +75,7 @@ func xpBoolean(b []byte, from int32, to int32) int32 {
 }
 
 func XpValue(d int32, b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	var t int32 = xpSkip(toks, from, to)
 	if t >= to {
 		return -1
@@ -81,22 +83,22 @@ func XpValue(d int32, b []byte, toks *port.Cells, from int32, to int32) int32 {
 	if xpSkip(toks, t+3, to) < to {
 		return -1
 	}
-	var start int32 = port.CellsAt(toks, t+1)
-	var end int32 = start + port.CellsAt(toks, t+2)
+	var start int32 = toksV[t+1]
+	var end int32 = start + toksV[t+2]
 	var kind int32 = extension.XnDescriptorType(d)
 	if kind == extension.XnTypeName() {
-		if port.CellsAt(toks, t) != csstokens.CtIdent() {
+		if toksV[t] != csstokens.CtIdent() {
 			return -1
 		}
 		return extension.XnValueOf(d, b, start, end)
 	}
 	if kind == extension.XnTypeBoolean() {
-		if port.CellsAt(toks, t) != csstokens.CtIdent() {
+		if toksV[t] != csstokens.CtIdent() {
 			return -1
 		}
 		return xpBoolean(b, start, end)
 	}
-	if port.CellsAt(toks, t) != csstokens.CtNumber() {
+	if toksV[t] != csstokens.CtNumber() {
 		return -1
 	}
 	var i int32 = start
@@ -128,6 +130,7 @@ func XpValue(d int32, b []byte, toks *port.Cells, from int32, to int32) int32 {
 }
 
 func XpSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, scope int32, origin int32) int32 {
+	toksV := toks.V
 	if settings.SkExtensionsOn() == 0 {
 		return 0
 	}
@@ -138,15 +141,15 @@ func XpSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, applies *por
 	for r < sheet.RuleCount(rules) {
 		if (sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkAt()) && (conds.CdApplies(applies, r) == 1) {
 			var name int32 = sheet.RuleAt(rules, r, sheet.RfName())
-			var at int32 = port.CellsAt(toks, name+1) + 1
-			var end int32 = port.CellsAt(toks, name+1) + port.CellsAt(toks, name+2)
+			var at int32 = toksV[name+1] + 1
+			var end int32 = toksV[name+1] + toksV[name+2]
 			if extension.XnNameOf(settings.SkExtensionsOn(), b, at, end) == 0 {
 				if xpSkip(toks, sheet.RuleAt(rules, r, sheet.RfPrelude()), sheet.RuleAt(rules, r, sheet.RfPreludeEnd())) >= sheet.RuleAt(rules, r, sheet.RfPreludeEnd()) {
 					var decl int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
 					for decl >= 0 {
 						var nt int32 = sheet.DeclAt(decls, decl, sheet.DfName())
-						var start int32 = port.CellsAt(toks, nt+1)
-						var desc int32 = extension.XnDescriptorOf(settings.SkExtensionsOn(), b, start, start+port.CellsAt(toks, nt+2))
+						var start int32 = toksV[nt+1]
+						var desc int32 = extension.XnDescriptorOf(settings.SkExtensionsOn(), b, start, start+toksV[nt+2])
 						if (desc >= 0) && (sheet.DeclAt(decls, decl, sheet.DfImportant()) == 0) {
 							var value int32 = XpValue(desc, b, toks, sheet.DeclAt(decls, decl, sheet.DfValue()), sheet.DeclAt(decls, decl, sheet.DfValueEnd()))
 							if value >= 0 {
@@ -170,6 +173,7 @@ func XpSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, applies *por
 }
 
 func XpOf(cpg *port.Cells, desc int32) int32 {
+	cpgV := cpg.V
 	if desc == 5 {
 		var jobDuplex int32 = settings.SkOf(settings.SkDuplex())
 		if jobDuplex > 0 {
@@ -182,11 +186,11 @@ func XpOf(cpg *port.Cells, desc int32) int32 {
 	var i int32 = 0
 	var value int32 = -1
 	var origin int32 = -1
-	for (i + 6) < port.CellsLen(cpg) {
-		if (port.CellsAt(cpg, i) == XpMarker()) && (port.CellsAt(cpg, i+1) == desc) {
-			if port.CellsAt(cpg, i+3) >= origin {
-				value = port.CellsAt(cpg, i+2)
-				origin = port.CellsAt(cpg, i+3)
+	for (i + 6) < int32(len(cpgV)) {
+		if (cpgV[i] == XpMarker()) && (cpgV[i+1] == desc) {
+			if cpgV[i+3] >= origin {
+				value = cpgV[i+2]
+				origin = cpgV[i+3]
 			}
 		}
 		i += 7

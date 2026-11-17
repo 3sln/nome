@@ -37,7 +37,8 @@ func round3(h *port.Cells, a int32, b int32, c int32) int32 {
 }
 
 func at(h *port.Cells, width int32, round int32, i int32) int32 {
-	return port.CellsAt(h, (round*width)+i)
+	hV := h.V
+	return hV[(round*width)+i]
 }
 
 func caseCount() int32 {

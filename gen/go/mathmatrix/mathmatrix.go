@@ -17,7 +17,8 @@ import (
 )
 
 func mxAt(boxes *port.Cells, box int32, field int32) int32 {
-	return port.CellsAt(boxes, (box*16)+field)
+	boxesV := boxes.V
+	return boxesV[(box*16)+field]
 }
 
 func mxMax(a int32, b int32) int32 {
@@ -28,6 +29,7 @@ func mxMax(a int32, b int32) int32 {
 }
 
 func MxSpan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, name int32, fallback int32, limit int32) int32 {
+	textV := text.V
 	var a int32 = mathdata.MdAttr(nodes, attrs, text, el, name)
 	var value int32 = 0
 	var digits int32 = 0
@@ -37,16 +39,16 @@ func MxSpan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, na
 	var start int32 = dom.AttrAt(attrs, a, dom.AfValue())
 	var end int32 = start + dom.AttrAt(attrs, a, dom.AfValueSpan())
 	var at int32 = start
-	for (at < end) && (port.CellsAt(text, at) <= 32) {
+	for (at < end) && (textV[at] <= 32) {
 		at += 1
 	}
 	if at < end {
-		if port.CellsAt(text, at) == 43 {
+		if textV[at] == 43 {
 			at += 1
 		}
 	}
 	for at < end {
-		var cp int32 = port.CellsAt(text, at)
+		var cp int32 = textV[at]
 		if (cp < 48) || (cp > 57) {
 			if digits == 0 {
 				return fallback
@@ -68,20 +70,22 @@ func MxSpan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, na
 }
 
 func MxWriter(rows *port.Cells, el int32, slot int32) int32 {
+	rowsV := rows.V
 	var r int32 = usedtext.UtAt(rows, el, slot)
 	if r < 0 {
 		return -1
 	}
-	return port.CellsAt(rows, r+2)
+	return rowsV[r+2]
 }
 
 func MxLength(t []byte, rows *port.Cells, el int32, slot int32, size int32, ex int32, fallback int32, part int32) int32 {
+	rowsV := rows.V
 	var r int32 = usedtext.UtAt(rows, el, slot)
 	if (r < 0) || (MxWriter(rows, el, slot) < 0) {
 		return fallback
 	}
-	var from int32 = port.CellsAt(rows, r)
-	var end int32 = from + port.CellsAt(rows, r+1)
+	var from int32 = rowsV[r]
+	var end int32 = from + rowsV[r+1]
 	var start int32 = from
 	var stop int32 = from
 	var raw *port.Bytes = port.NewBytes()
@@ -127,14 +131,15 @@ func MxLength(t []byte, rows *port.Cells, el int32, slot int32, size int32, ex i
 }
 
 func MxBorder(t []byte, rows *port.Cells, el int32, side int32, size int32, ex int32) int32 {
+	rowsV := rows.V
 	if usedtext.UtBorderStyle(t, rows, el, usedtext.UsBorderTopStyle()+side) <= 1 {
 		return 0
 	}
 	var r int32 = usedtext.UtAt(rows, el, usedtext.UsBorderTopWidth()+side)
 	var fallback int32 = 192
 	if r >= 0 {
-		var start int32 = port.CellsAt(rows, r)
-		var n int32 = port.CellsAt(rows, r+1)
+		var start int32 = rowsV[r]
+		var n int32 = rowsV[r+1]
 		if (n > 0) && (port.BlobU8(t, start) == 116) {
 			if n == 4 {
 				fallback = 64
@@ -148,23 +153,26 @@ func MxBorder(t []byte, rows *port.Cells, el int32, side int32, size int32, ex i
 }
 
 func mxMove(boxes *port.Cells, box int32, glyphs *port.Cells, x int32, y int32) int32 {
+	glyphsV := glyphs.V
 	var at int32 = mxAt(boxes, box, 10)
 	for at < mxAt(boxes, box, 11) {
-		var gx int32 = x + port.CellsAt(glyphs, at+3)
-		var gy int32 = y + port.CellsAt(glyphs, at+4)
-		port.CellsSet(glyphs, at+3, gx)
-		port.CellsSet(glyphs, at+4, gy)
+		var gx int32 = x + glyphsV[at+3]
+		var gy int32 = y + glyphsV[at+4]
+		glyphsV[at+3] = gx
+		glyphsV[at+4] = gy
 		at += 7
 	}
 	return 0
 }
 
 func mxGrid(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rowBoxes *port.Cells, boxes *port.Cells, grid *port.Cells) int32 {
+	rowBoxesV := rowBoxes.V
+	boxesV := boxes.V
 	var occupied *port.Cells = port.NewCells()
 	var at int32 = 0
 	var nr int32 = 0
 	var columns int32 = 0
-	var total int32 = port.CellsLen(rowBoxes)
+	var total int32 = int32(len(rowBoxesV))
 	if total > 256 {
 		return -1
 	}
@@ -173,13 +181,13 @@ func mxGrid(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rowBoxes *po
 		at += 1
 	}
 	for nr < total {
-		var rb int32 = port.CellsAt(rowBoxes, nr)
+		var rb int32 = rowBoxesV[nr]
 		var node int32 = mxAt(boxes, rb, 0)
 		var cb int32 = rb + 1
-		var end int32 = port.CellsLen(boxes) / 16
+		var end int32 = int32(len(boxesV)) / 16
 		var column int32 = 0
 		if (nr + 1) < total {
-			end = port.CellsAt(rowBoxes, nr+1)
+			end = rowBoxesV[nr+1]
 		}
 		for cb < end {
 			if dom.NodeAt(nodes, mxAt(boxes, cb, 0), dom.NfParent()) == node {
@@ -233,6 +241,8 @@ func mxGrid(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rowBoxes *po
 }
 
 func MxLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, font []byte, size int32, axis int32, table int32, rowBoxes *port.Cells, boxes *port.Cells, glyphs *port.Cells) int32 {
+	rowBoxesV := rowBoxes.V
+	boxesV := boxes.V
 	var grid *port.Cells = port.NewCells()
 	var cols *port.Cells = port.NewCells()
 	var cells *port.Cells = port.NewCells()
@@ -243,7 +253,7 @@ func MxLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, 
 	var descents *port.Cells = port.NewCells()
 	var xs *port.Cells = port.NewCells()
 	var ys *port.Cells = port.NewCells()
-	var count int32 = port.CellsLen(rowBoxes)
+	var count int32 = int32(len(rowBoxesV))
 	var columns int32 = mxGrid(nodes, attrs, text, rowBoxes, boxes, grid)
 	var el int32 = mxAt(boxes, table, 0)
 	var ex int32 = lu.LuScale(metrics.XHeight(font), size*16, metrics.UnitsPerEm(font))
@@ -375,8 +385,8 @@ func MxLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, 
 		mxMove(boxes, cb2, glyphs, dx, dy)
 		i += 5
 	}
-	port.CellsSet(boxes, (table*16)+1, width)
-	port.CellsSet(boxes, (table*16)+2, ascent)
-	port.CellsSet(boxes, (table*16)+3, height-ascent)
+	boxesV[(table*16)+1] = width
+	boxesV[(table*16)+2] = ascent
+	boxesV[(table*16)+3] = (height - ascent)
 	return 0
 }

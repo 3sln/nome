@@ -124,31 +124,38 @@ func PaTextLayer(i int32) int32 {
 }
 
 func PaCount(boxes *port.Cells) int32 {
-	return port.CellsLen(boxes) / 6
+	boxesV := boxes.V
+	return int32(len(boxesV)) / 6
 }
 
 func PaParent(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, i*6)
+	boxesV := boxes.V
+	return boxesV[i*6]
 }
 
 func PaKind(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*6)+1)
+	boxesV := boxes.V
+	return boxesV[(i*6)+1]
 }
 
 func PaPositioned(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*6)+2)
+	boxesV := boxes.V
+	return boxesV[(i*6)+2]
 }
 
 func PaZAuto(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*6)+3)
+	boxesV := boxes.V
+	return boxesV[(i*6)+3]
 }
 
 func PaZ(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*6)+4)
+	boxesV := boxes.V
+	return boxesV[(i*6)+4]
 }
 
 func PaFloating(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*6)+5)
+	boxesV := boxes.V
+	return boxesV[(i*6)+5]
 }
 
 func PaMakesContext(boxes *port.Cells, i int32) int32 {
@@ -514,6 +521,7 @@ func paWithin(boxes *port.Cells, b int32, g int32) int32 {
 }
 
 func PaGroupMarks(boxes *port.Cells, steps *port.Cells, g int32, out *port.Cells) int32 {
+	stepsV := steps.V
 	// `steps` with box `g`'s range bracketed by `pa-group-begin` and
 	// `pa-group-end` (D918), into `out`. Answers 1, or nought where no
 	// step is in `g`'s subtree and `out` is `steps` unchanged.
@@ -526,12 +534,12 @@ func PaGroupMarks(boxes *port.Cells, steps *port.Cells, g int32, out *port.Cells
 	// to the next; nested groups nest because each range is its own
 	// subtree's.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(steps) / 2
+	var n int32 = int32(len(stepsV)) / 2
 	var first int32 = -1
 	var last int32 = -1
 	var i int32 = 0
 	for i < n {
-		if paWithin(boxes, port.CellsAt(steps, i*2), g) == 1 {
+		if paWithin(boxes, stepsV[i*2], g) == 1 {
 			if first < 0 {
 				first = i
 			}
@@ -544,8 +552,8 @@ func PaGroupMarks(boxes *port.Cells, steps *port.Cells, g int32, out *port.Cells
 		if k == first {
 			paEmit(out, g, PaGroupBegin())
 		}
-		port.CellsPush(out, port.CellsAt(steps, k*2))
-		port.CellsPush(out, port.CellsAt(steps, (k*2)+1))
+		port.CellsPush(out, stepsV[k*2])
+		port.CellsPush(out, stepsV[(k*2)+1])
 		if k == last {
 			paEmit(out, g, PaGroupEnd())
 		}
@@ -820,22 +828,26 @@ func PaIndex(boxes *port.Cells, ix *port.Cells) int32 {
 }
 
 func PaIxKey(ix *port.Cells, which int32, i int32) int32 {
-	return port.CellsAt(ix, (4+((which-1)*port.CellsAt(ix, 0)))+i)
+	ixV := ix.V
+	return ixV[(4+((which-1)*ixV[0]))+i]
 }
 
 func PaIxLo(ix *port.Cells, which int32, g int32) int32 {
-	return port.CellsAt(ix, port.CellsAt(ix, which)+g)
+	ixV := ix.V
+	return ixV[ixV[which]+g]
 }
 
 func PaIxHi(ix *port.Cells, which int32, g int32) int32 {
-	return port.CellsAt(ix, (port.CellsAt(ix, which)+g)+1)
+	ixV := ix.V
+	return ixV[(ixV[which]+g)+1]
 }
 
 func PaIxMember(ix *port.Cells, which int32, j int32) int32 {
+	ixV := ix.V
 	// The `j`th member over all owners: the lists sit end to end,
 	// and `pa-ix-lo`/`pa-ix-hi` bound one owner's.
-	var n int32 = port.CellsAt(ix, 0)
-	return port.CellsAt(ix, (port.CellsAt(ix, which)+((n*2)+1))+j)
+	var n int32 = ixV[0]
+	return ixV[(ixV[which]+((n*2)+1))+j]
 }
 
 func paLeastIn(boxes *port.Cells, ix *port.Cells, g int32, sign int32, after int32) int32 {
@@ -1056,15 +1068,18 @@ func PaOrder(boxes *port.Cells, out *port.Cells) int32 {
 }
 
 func PaSteps(out *port.Cells) int32 {
-	return port.CellsLen(out) / 2
+	outV := out.V
+	return int32(len(outV)) / 2
 }
 
 func PaBoxAt(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, i*2)
+	outV := out.V
+	return outV[i*2]
 }
 
 func PaPhaseAt(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, (i*2)+1)
+	outV := out.V
+	return outV[(i*2)+1]
 }
 
 func paPush(boxes *port.Cells, parent int32, kind int32, posed int32, zauto int32, z int32, floats int32) int32 {

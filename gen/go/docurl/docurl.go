@@ -68,22 +68,23 @@ func HrefOf(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) in
 }
 
 func nameIsHref(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// `href`, ASCII-folded -- an attribute name is case insensitive in
 	// HTML, and the parser has already lowercased it, so this is the
 	// belt to that braces.
 	if span != 4 {
 		return 0
 	}
-	if dom.LowerCp(port.CellsAt(text, at)) != 104 {
+	if dom.LowerCp(textV[at]) != 104 {
 		return 0
 	}
-	if dom.LowerCp(port.CellsAt(text, at+1)) != 114 {
+	if dom.LowerCp(textV[at+1]) != 114 {
 		return 0
 	}
-	if dom.LowerCp(port.CellsAt(text, at+2)) != 101 {
+	if dom.LowerCp(textV[at+2]) != 101 {
 		return 0
 	}
-	if dom.LowerCp(port.CellsAt(text, at+3)) != 102 {
+	if dom.LowerCp(textV[at+3]) != 102 {
 		return 0
 	}
 	return 1

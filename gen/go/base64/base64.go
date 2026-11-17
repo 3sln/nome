@@ -55,12 +55,13 @@ func sextet(c int32) int32 {
 }
 
 func liveBefore(in *port.Cells, at int32, end int32, skip int32) int32 {
+	inV := in.V
 	// The INDEX of the live code point `skip` places before the last
 	// one (0 is the last), or -1.
 	var i int32 = end - 1
 	var n int32 = 0
 	for i >= at {
-		if isWs(port.CellsAt(in, i)) == 0 {
+		if isWs(inV[i]) == 0 {
 			if n == skip {
 				return i
 			}
@@ -72,10 +73,11 @@ func liveBefore(in *port.Cells, at int32, end int32, skip int32) int32 {
 }
 
 func LiveCount(in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	var i int32 = at
 	var n int32 = 0
 	for i < end {
-		if isWs(port.CellsAt(in, i)) == 0 {
+		if isWs(inV[i]) == 0 {
 			n += 1
 		}
 		i += 1
@@ -84,6 +86,7 @@ func LiveCount(in *port.Cells, at int32, end int32) int32 {
 }
 
 func Decode(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	// Appends the bytes to `out`; answers 1, or 0 and leaves `out` as
 	// it found it.
 	var mark int32 = port.CellsLen(out)
@@ -92,11 +95,11 @@ func Decode(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
 	if (total % 4) == 0 {
 		if total > 0 {
 			var last int32 = liveBefore(in, at, end, 0)
-			if port.CellsAt(in, last) == 61 {
+			if inV[last] == 61 {
 				keep -= 1
 				if total > 1 {
 					var prev int32 = liveBefore(in, at, end, 1)
-					if port.CellsAt(in, prev) == 61 {
+					if inV[prev] == 61 {
 						keep -= 1
 					}
 				}
@@ -111,7 +114,7 @@ func Decode(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
 	var bits int32 = 0
 	var have int32 = 0
 	for k < keep {
-		var c int32 = port.CellsAt(in, idx)
+		var c int32 = inV[idx]
 		if isWs(c) == 0 {
 			var v int32 = sextet(c)
 			if v < 0 {
@@ -159,6 +162,7 @@ func alphabet(v int32) int32 {
 }
 
 func Encode(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	// The bytes at `at` as base64, appended to `out`. Answers how many
 	// characters it wrote.
 	//
@@ -170,18 +174,18 @@ func Encode(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
 	var mark int32 = port.CellsLen(out)
 	var i int32 = at
 	for i < end {
-		var b0 int32 = port.CellsAt(in, i)
+		var b0 int32 = inV[i]
 		var have int32 = end - i
 		if have >= 3 {
-			var b1 int32 = port.CellsAt(in, i+1)
-			var b2 int32 = port.CellsAt(in, i+2)
+			var b1 int32 = inV[i+1]
+			var b2 int32 = inV[i+2]
 			var bits int32 = (b0 * 65536) + ((b1 * 256) + b2)
 			port.CellsPush(out, alphabet(bits/262144))
 			port.CellsPush(out, alphabet((bits/4096)%64))
 			port.CellsPush(out, alphabet((bits/64)%64))
 			port.CellsPush(out, alphabet(bits%64))
 		} else if have == 2 {
-			var b1 int32 = port.CellsAt(in, i+1)
+			var b1 int32 = inV[i+1]
 			var bits int32 = (b0 * 256) + b1
 			port.CellsPush(out, alphabet(bits/1024))
 			port.CellsPush(out, alphabet((bits/16)%64))

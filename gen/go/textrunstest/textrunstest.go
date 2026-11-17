@@ -35,10 +35,11 @@ func rtGlyph(buf *port.Cells, cluster int32) int32 {
 }
 
 func rtOwns(out *port.Cells, owner *port.Cells, i int32, who int32) int32 {
+	ownerV := owner.V
 	// Box `who` owns a character of line `i`, by brute force.
 	var at int32 = lines.LnLineStart(out, i)
 	for at < lines.LnLineEnd(out, i) {
-		if port.CellsAt(owner, at) == who {
+		if ownerV[at] == who {
 			return 1
 		}
 		at += 1

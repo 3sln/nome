@@ -74,6 +74,7 @@ func piColourSpace(out *port.Cells, icc int32, components int32) int32 {
 }
 
 func PiJpegMode(body *port.Cells, w int32, h int32, components int32, inverted int32, icc int32, sampleMode int32, out *port.Cells, xref *port.Cells) int32 {
+	bodyV := body.V
 	// Table 89's image XObject, and its bytes are the JPEG's.
 	// Answers the object number, or -1 for a picture that has no
 	// colour space.
@@ -137,7 +138,7 @@ func PiJpegMode(body *port.Cells, w int32, h int32, components int32, inverted i
 	pdfwords.FwName(out, pdfwords.FwDctDecode())
 	pdfwrite.PwSpace(out)
 	pdfwords.FwKey(out, pdfwords.FwLength())
-	pdfwrite.PwInt(out, port.CellsLen(body))
+	pdfwrite.PwInt(out, int32(len(bodyV)))
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwLine(out)
@@ -151,6 +152,7 @@ func PiJpeg(body *port.Cells, w int32, h int32, components int32, inverted int32
 }
 
 func PiJpx(body *port.Cells, w int32, h int32, opacity int32, out *port.Cells, xref *port.Cells) int32 {
+	bodyV := body.V
 	// §7.4.9's image XObject, whose dictionary is SHORTER THAN EVERY
 	// OTHER ONE HERE -- and shorter on purpose rather than by
 	// omission.
@@ -206,7 +208,7 @@ func PiJpx(body *port.Cells, w int32, h int32, opacity int32, out *port.Cells, x
 	pdfwords.FwName(out, pdfwords.FwJpxDecode())
 	pdfwrite.PwSpace(out)
 	pdfwords.FwKey(out, pdfwords.FwLength())
-	pdfwrite.PwInt(out, port.CellsLen(body))
+	pdfwrite.PwInt(out, int32(len(bodyV)))
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwLine(out)
@@ -258,6 +260,7 @@ func piParms(out *port.Cells, predictor int32, components int32, depth int32, w 
 }
 
 func piIccStream(profile *port.Cells, components int32, flate int32, out *port.Cells, xref *port.Cells) int32 {
+	profileV := profile.V
 	var n int32 = pdfwrite.PwOpen(out, xref)
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
@@ -270,7 +273,7 @@ func piIccStream(profile *port.Cells, components int32, flate int32, out *port.C
 		pdfwrite.PwSpace(out)
 	}
 	pdfwords.FwKey(out, pdfwords.FwLength())
-	pdfwrite.PwInt(out, port.CellsLen(profile))
+	pdfwrite.PwInt(out, int32(len(profileV)))
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwLine(out)
@@ -310,6 +313,8 @@ func PiIcc(profile *port.Cells, components int32, flate int32, out *port.Cells, 
 }
 
 func PiSamplesMode(body *port.Cells, w int32, h int32, components int32, depth int32, predictor int32, smask int32, icc int32, palette *port.Cells, sampleMode int32, out *port.Cells, xref *port.Cells) int32 {
+	bodyV := body.V
+	paletteV := palette.V
 	// An image whose bytes are samples, compressed. `body` is the
 	// zlib stream -- a PNG's IDAT, or whatever `nome.deflate` made
 	// of a plane -- and `predictor` says which of the two it is.
@@ -323,7 +328,7 @@ func PiSamplesMode(body *port.Cells, w int32, h int32, components int32, depth i
 	// AND `/SMask` IS AN OBJECT AND NOT A FLAG: §11.6.5.3's
 	// `subsidiary image` is a whole XObject of its own, greyscale,
 	// the same size, which the caller has already written.
-	var n int32 = port.CellsLen(palette)
+	var n int32 = int32(len(paletteV))
 	if components <= 0 {
 		return -1
 	}
@@ -389,7 +394,7 @@ func PiSamplesMode(body *port.Cells, w int32, h int32, components int32, depth i
 	pdfwrite.PwSpace(out)
 	piParms(out, predictor, components, depth, w)
 	pdfwords.FwKey(out, pdfwords.FwLength())
-	pdfwrite.PwInt(out, port.CellsLen(body))
+	pdfwrite.PwInt(out, int32(len(bodyV)))
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwLine(out)

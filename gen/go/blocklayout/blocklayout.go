@@ -255,14 +255,16 @@ func BmMcFill() int32 {
 }
 
 func BmCount(model *port.Cells) int32 {
+	modelV := model.V
 	var exact int32 = modelmeta.MmRowCount(model, tabledata.TdSlot())
 	if exact > 0 {
 		return exact
 	}
-	return port.CellsLen(model) / BmStride()
+	return int32(len(modelV)) / BmStride()
 }
 
 func BmAt(model *port.Cells, box int32, field int32) int32 {
+	modelV := model.V
 	// One box-model value. A box past the end reads as zero -- a box
 	// with no margins and no edges -- which is the same honest
 	// default `af-at` gives, and for the same reason. A block size of
@@ -277,10 +279,11 @@ func BmAt(model *port.Cells, box int32, field int32) int32 {
 	if field == tabledata.TdSlot() {
 		return modelmeta.MmBaseAt(model, (box*BmStride())+field)
 	}
-	return port.CellsAt(model, (box*BmStride())+field)
+	return modelV[(box*BmStride())+field]
 }
 
 func BmInlineOf(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	// The computed inline size, or `auto` for a box the arena does not
 	// hold -- which is NOT what `bm-at` answers off its end, and the
 	// difference is the reason this exists. `bm-at`'s zero is the honest
@@ -294,10 +297,11 @@ func BmInlineOf(model *port.Cells, box int32) int32 {
 	if box >= BmCount(model) {
 		return sizing.SzAuto()
 	}
-	return port.CellsAt(model, (box*BmStride())+BmInlineSize())
+	return modelV[(box*BmStride())+BmInlineSize()]
 }
 
 func BmMaxOf(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	// The computed `max-inline-size`, or `sz-no-max` for a box the arena
 	// does not hold -- which is NOT what `bm-at` answers off its end,
 	// and the difference is the reason this exists: a maximum of zero
@@ -314,10 +318,11 @@ func BmMaxOf(model *port.Cells, box int32) int32 {
 	if box >= BmCount(model) {
 		return sizing.SzNoMax()
 	}
-	return port.CellsAt(model, (box*BmStride())+BmMaxInlineSize())
+	return modelV[(box*BmStride())+BmMaxInlineSize()]
 }
 
 func BmClampInline(model *port.Cells, box int32, used int32) int32 {
+	modelV := model.V
 	if box < 0 {
 		return used
 	}
@@ -326,17 +331,17 @@ func BmClampInline(model *port.Cells, box int32, used int32) int32 {
 	}
 	var row int32 = box * BmStride()
 	var got int32 = used
-	if (port.CellsAt(model, row+BmBorderBox()) & 1) == 1 {
+	if (modelV[row+BmBorderBox()] & 1) == 1 {
 		return used
 	}
-	if sizing.SzIsAuto(port.CellsAt(model, row+BmBoundPct())) == 0 {
+	if sizing.SzIsAuto(modelV[row+BmBoundPct()]) == 0 {
 		return used
 	}
-	if sizing.SzIsAuto(port.CellsAt(model, row+(BmBoundPct()+1))) == 0 {
+	if sizing.SzIsAuto(modelV[row+(BmBoundPct()+1)]) == 0 {
 		return used
 	}
-	var hi int32 = port.CellsAt(model, row+BmMaxInlineSize())
-	var lo int32 = port.CellsAt(model, row+BmMinInlineSize())
+	var hi int32 = modelV[row+BmMaxInlineSize()]
+	var lo int32 = modelV[row+BmMinInlineSize()]
 	if hi != sizing.SzNoMax() {
 		if got > hi {
 			got = hi
@@ -349,6 +354,7 @@ func BmClampInline(model *port.Cells, box int32, used int32) int32 {
 }
 
 func BmPctOf(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	// The box's percentage inline size, or `auto` -- off the end of
 	// the arena too, where `bm-at`'s zero would read as `0%`.
 	if box < 0 {
@@ -357,125 +363,138 @@ func BmPctOf(model *port.Cells, box int32) int32 {
 	if box >= BmCount(model) {
 		return sizing.SzAuto()
 	}
-	return port.CellsAt(model, (box*BmStride())+BmInlinePct())
+	return modelV[(box*BmStride())+BmInlinePct()]
 }
 
 func BmSetPct(model *port.Cells, box int32, pct int32) int32 {
+	modelV := model.V
 	// Give a pushed box a percentage inline size, in 64ths of a
 	// percent: `50%` is 3200.
-	port.CellsSet(model, (box*BmStride())+BmInlinePct(), pct)
+	modelV[(box*BmStride())+BmInlinePct()] = pct
 	return 0
 }
 
 func BmSetPctAdd(model *port.Cells, box int32, add int32) int32 {
+	modelV := model.V
 	// And the length a `calc()` adds to it (D906).
-	port.CellsSet(model, (box*BmStride())+BmInlinePctAdd(), add)
+	modelV[(box*BmStride())+BmInlinePctAdd()] = add
 	return 0
 }
 
 func BmSetBlockPctAdd(model *port.Cells, box int32, add int32) int32 {
+	modelV := model.V
 	// What a `calc()` adds to a percentage block size (D908).
-	port.CellsSet(model, (box*BmStride())+BmBlockPctAdd(), add)
+	modelV[(box*BmStride())+BmBlockPctAdd()] = add
 	return 0
 }
 
 func BmPctAddOf(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	if box < 0 {
 		return 0
 	}
 	if box >= BmCount(model) {
 		return 0
 	}
-	return port.CellsAt(model, (box*BmStride())+BmInlinePctAdd())
+	return modelV[(box*BmStride())+BmInlinePctAdd()]
 }
 
 func BmSetEdgePct(model *port.Cells, box int32, k int32, pct int32) int32 {
+	modelV := model.V
 	// Give a pushed box a percentage edge: `k` 0 to 3 are the margins
 	// block-start, block-end, inline-start, inline-end, and 4 to 7 the
 	// paddings in the same order; `pct` in 64ths of a percent.
-	port.CellsSet(model, (box*BmStride())+(BmEdgePct()+k), pct)
+	modelV[(box*BmStride())+(BmEdgePct()+k)] = pct
 	return 0
 }
 
 func BmSetBounds(model *port.Cells, box int32, minsize int32, maxsize int32) int32 {
+	modelV := model.V
 	// Give a pushed box its §10.4 clamps: `min-inline-size` and
 	// `max-inline-size`, the latter `sz-no-max` for `none` (D882). The
 	// cells existed since D755 and no host wrote them.
-	port.CellsSet(model, (box*BmStride())+BmMinInlineSize(), minsize)
-	port.CellsSet(model, (box*BmStride())+BmMaxInlineSize(), maxsize)
+	modelV[(box*BmStride())+BmMinInlineSize()] = minsize
+	modelV[(box*BmStride())+BmMaxInlineSize()] = maxsize
 	return 0
 }
 
 func BmSetBorderBox(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	// Mark a pushed box `box-sizing: border-box`, both axes pending.
-	port.CellsSet(model, (box*BmStride())+BmBorderBox(), 3)
+	modelV[(box*BmStride())+BmBorderBox()] = 3
 	return 0
 }
 
 func BmSetPicture(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	// Mark a pushed box as showing a picture (D1220), bit 4 of the
 	// `box-sizing` cell, which only ever tests bits 1 and 2.
 	var at int32 = (box * BmStride()) + BmBorderBox()
-	var flags int32 = port.CellsAt(model, at)
+	var flags int32 = modelV[at]
 	if (flags & 4) == 0 {
-		port.CellsSet(model, at, flags+4)
+		modelV[at] = (flags + 4)
 	}
 	return 0
 }
 
 func BmSetCompressible(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	// Mark a picture whose `width` or `max-width` is a percentage
 	// (D1234), bit 8 of the `box-sizing` cell: css-sizing-3 5.2.1c
 	// resolves that cyclic percentage against nought for its
 	// min-content contribution, so the contribution is its edges alone.
 	var at int32 = (box * BmStride()) + BmBorderBox()
-	var flags int32 = port.CellsAt(model, at)
+	var flags int32 = modelV[at]
 	if (flags & 8) == 0 {
-		port.CellsSet(model, at, flags+8)
+		modelV[at] = (flags + 8)
 	}
 	return 0
 }
 
 func BmCompressible(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	if box < 0 {
 		return 0
 	}
 	if box >= BmCount(model) {
 		return 0
 	}
-	if (port.CellsAt(model, (box*BmStride())+BmBorderBox()) & 8) == 8 {
+	if (modelV[(box*BmStride())+BmBorderBox()] & 8) == 8 {
 		return 1
 	}
 	return 0
 }
 
 func BmSetExplicitMin(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	// Mark a box whose inline-axis minimum is NOT `auto` (D1234), bit
 	// 16 of the `box-sizing` cell: `min-width: 0` is a minimum of
 	// nought, where `auto` is css-flexbox-1 4.5's automatic one, and
 	// both are a nought in `bm-min-inline-size`.
 	var at int32 = (box * BmStride()) + BmBorderBox()
-	var flags int32 = port.CellsAt(model, at)
+	var flags int32 = modelV[at]
 	if (flags & 16) == 0 {
-		port.CellsSet(model, at, flags+16)
+		modelV[at] = (flags + 16)
 	}
 	return 0
 }
 
 func BmExplicitMin(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	if box < 0 {
 		return 0
 	}
 	if box >= BmCount(model) {
 		return 0
 	}
-	if (port.CellsAt(model, (box*BmStride())+BmBorderBox()) & 16) == 16 {
+	if (modelV[(box*BmStride())+BmBorderBox()] & 16) == 16 {
 		return 1
 	}
 	return 0
 }
 
 func BmSetContentBlock(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	// Mark a box whose `auto` block size the text pass wrote as its
 	// line total (D1240), bit 32 of the `box-sizing` cell: the size
 	// cell then holds a length, and an absolutely positioned box still
@@ -487,21 +506,22 @@ func BmSetContentBlock(model *port.Cells, box int32) int32 {
 		return 0
 	}
 	var at int32 = (box * BmStride()) + BmBorderBox()
-	var flags int32 = port.CellsAt(model, at)
+	var flags int32 = modelV[at]
 	if (flags & 32) == 0 {
-		port.CellsSet(model, at, flags+32)
+		modelV[at] = (flags + 32)
 	}
 	return 0
 }
 
 func BmContentBlock(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	if box < 0 {
 		return 0
 	}
 	if box >= BmCount(model) {
 		return 0
 	}
-	if (port.CellsAt(model, (box*BmStride())+BmBorderBox()) & 32) == 32 {
+	if (modelV[(box*BmStride())+BmBorderBox()] & 32) == 32 {
 		return 1
 	}
 	return 0
@@ -518,38 +538,43 @@ func bmLessEdges(v int32, edges int32) int32 {
 }
 
 func BmSetBlockPct(model *port.Cells, box int32, pct int32) int32 {
+	modelV := model.V
 	// Give a pushed box a percentage block size, in 64ths of a
 	// percent.
-	port.CellsSet(model, (box*BmStride())+BmBlockPct(), pct)
+	modelV[(box*BmStride())+BmBlockPct()] = pct
 	return 0
 }
 
 func BmSetBlockBounds(model *port.Cells, box int32, minsize int32, maxsize int32) int32 {
+	modelV := model.V
 	// Give a pushed box its §10.7 clamps: the minimum and the maximum
 	// block size, the latter `sz-no-max` for `none` (D884).
-	port.CellsSet(model, (box*BmStride())+BmMinBlock(), minsize)
-	port.CellsSet(model, (box*BmStride())+BmMaxBlock(), maxsize)
+	modelV[(box*BmStride())+BmMinBlock()] = minsize
+	modelV[(box*BmStride())+BmMaxBlock()] = maxsize
 	return 0
 }
 
 func BmSetBlockBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
+	modelV := model.V
 	// A percentage block clamp: `which` 0 is the minimum, 1 the
 	// maximum.
-	port.CellsSet(model, (box*BmStride())+(BmBlockBoundPct()+which), pct)
+	modelV[(box*BmStride())+(BmBlockBoundPct()+which)] = pct
 	return 0
 }
 
 func bmBlockMaxOf(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	if box < 0 {
 		return sizing.SzNoMax()
 	}
 	if box >= BmCount(model) {
 		return sizing.SzNoMax()
 	}
-	return port.CellsAt(model, (box*BmStride())+BmMaxBlock())
+	return modelV[(box*BmStride())+BmMaxBlock()]
 }
 
 func BmAtomicPctBlocks(model *port.Cells, boxes *port.Cells) int32 {
+	modelV := model.V
 	// 1 when some atomic inline (an inline-block: outer `inline`,
 	// inner not `flow`) has a percentage `height`, `min-height` or
 	// `max-height`, or `box-sizing: border-box` with its block-axis
@@ -565,16 +590,16 @@ func BmAtomicPctBlocks(model *port.Cells, boxes *port.Cells) int32 {
 			if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow() {
 				if b < BmCount(model) {
 					var row int32 = b * BmStride()
-					if sizing.SzIsAuto(port.CellsAt(model, row+BmBlockPct())) == 0 {
+					if sizing.SzIsAuto(modelV[row+BmBlockPct()]) == 0 {
 						return 1
 					}
-					if sizing.SzIsAuto(port.CellsAt(model, row+BmBlockBoundPct())) == 0 {
+					if sizing.SzIsAuto(modelV[row+BmBlockBoundPct()]) == 0 {
 						return 1
 					}
-					if sizing.SzIsAuto(port.CellsAt(model, row+(BmBlockBoundPct()+1))) == 0 {
+					if sizing.SzIsAuto(modelV[row+(BmBlockBoundPct()+1)]) == 0 {
 						return 1
 					}
-					if (port.CellsAt(model, row+BmBorderBox()) & 2) == 2 {
+					if (modelV[row+BmBorderBox()] & 2) == 2 {
 						return 1
 					}
 				}
@@ -703,13 +728,15 @@ func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 }
 
 func BmSetBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
+	modelV := model.V
 	// A percentage clamp: `which` 0 is the minimum, 1 the maximum;
 	// `pct` in 64ths of a percent.
-	port.CellsSet(model, (box*BmStride())+(BmBoundPct()+which), pct)
+	modelV[(box*BmStride())+(BmBoundPct()+which)] = pct
 	return 0
 }
 
 func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
+	modelV := model.V
 	// Box `box`'s percentage margins and paddings as lengths, against
 	// a containing block `avail` wide, each ADDED to its cell: a margin's
 	// holds what a `calc()` adds to the percentage (D907), nought for a
@@ -727,43 +754,43 @@ func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 	var k int32 = 0
 	for k < 8 {
 		var cell int32 = row + (BmEdgePct() + k)
-		var pct int32 = port.CellsAt(model, cell)
+		var pct int32 = modelV[cell]
 		if sizing.SzIsAuto(pct) == 0 {
 			var v int32 = lu.LuScale(avail, pct, 6400)
 			if k < 4 {
-				port.CellsSet(model, row+k, lu.LuAdd(port.CellsAt(model, row+k), v))
+				modelV[row+k] = lu.LuAdd(modelV[row+k], v)
 			} else {
 				var at int32 = row + (BmEdgesBlockStart() + (k - 4))
-				port.CellsSet(model, at, lu.LuAdd(port.CellsAt(model, at), v))
+				modelV[at] = lu.LuAdd(modelV[at], v)
 			}
-			port.CellsSet(model, cell, sizing.SzAuto())
+			modelV[cell] = sizing.SzAuto()
 		}
 		k += 1
 	}
 	var j int32 = 0
 	for j < 2 {
 		var cell int32 = row + (BmBoundPct() + j)
-		var pct int32 = port.CellsAt(model, cell)
+		var pct int32 = modelV[cell]
 		if sizing.SzIsAuto(pct) == 0 {
 			var at int32 = row + (BmMinInlineSize() + j)
-			var add int32 = port.CellsAt(model, at)
+			var add int32 = modelV[at]
 			// AND WHAT A `calc()` ADDS (D907), which the clamp's
 			// cell holds -- `none`'s marker being nothing added.
 			if add == sizing.SzNoMax() {
 				add = 0
 			}
-			port.CellsSet(model, at, lu.LuAdd(lu.LuScale(avail, pct, 6400), add))
-			port.CellsSet(model, cell, sizing.SzAuto())
+			modelV[at] = lu.LuAdd(lu.LuScale(avail, pct, 6400), add)
+			modelV[cell] = sizing.SzAuto()
 		}
 		j += 1
 	}
-	var flags int32 = port.CellsAt(model, row+BmBorderBox())
+	var flags int32 = modelV[row+BmBorderBox()]
 	if (flags & 1) == 1 {
-		var edges int32 = lu.LuAdd(port.CellsAt(model, row+BmEdgesInlineStart()), port.CellsAt(model, row+BmEdgesInlineEnd()))
-		var pct int32 = port.CellsAt(model, row+BmInlinePct())
-		var isz int32 = port.CellsAt(model, row+BmInlineSize())
-		var lo int32 = port.CellsAt(model, row+BmMinInlineSize())
-		var hi int32 = port.CellsAt(model, row+BmMaxInlineSize())
+		var edges int32 = lu.LuAdd(modelV[row+BmEdgesInlineStart()], modelV[row+BmEdgesInlineEnd()])
+		var pct int32 = modelV[row+BmInlinePct()]
+		var isz int32 = modelV[row+BmInlineSize()]
+		var lo int32 = modelV[row+BmMinInlineSize()]
+		var hi int32 = modelV[row+BmMaxInlineSize()]
 		// A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off
 		// what it adds, as `calc(P% - edges)` would: `avail` is the
 		// containing block as this walk sees it, which a grid area or
@@ -771,20 +798,20 @@ func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 		// item's child at a percentage of the grid container.
 		// `bm-used-inline` resolves it against the real one.
 		if sizing.SzIsAuto(pct) == 0 {
-			port.CellsSet(model, row+BmInlinePctAdd(), lu.LuSub(port.CellsAt(model, row+BmInlinePctAdd()), edges))
+			modelV[row+BmInlinePctAdd()] = lu.LuSub(modelV[row+BmInlinePctAdd()], edges)
 		}
 		if sizing.SzIsAuto(pct) == 1 {
 			if sizing.SzIsAuto(isz) == 0 {
-				port.CellsSet(model, row+BmInlineSize(), bmLessEdges(isz, edges))
+				modelV[row+BmInlineSize()] = bmLessEdges(isz, edges)
 			}
 		}
 		if lo > 0 {
-			port.CellsSet(model, row+BmMinInlineSize(), bmLessEdges(lo, edges))
+			modelV[row+BmMinInlineSize()] = bmLessEdges(lo, edges)
 		}
 		if hi != sizing.SzNoMax() {
-			port.CellsSet(model, row+BmMaxInlineSize(), bmLessEdges(hi, edges))
+			modelV[row+BmMaxInlineSize()] = bmLessEdges(hi, edges)
 		}
-		port.CellsSet(model, row+BmBorderBox(), flags-1)
+		modelV[row+BmBorderBox()] = (flags - 1)
 	}
 	layoutplans.MpInline(model, box, avail)
 	return 0
@@ -885,53 +912,59 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 }
 
 func BmSetGridLines(model *port.Cells, box int32, cs int32, ce int32, rs int32, re int32) int32 {
+	modelV := model.V
 	// An item's four grid lines as `tg-line` reads them (D951).
 	var at int32 = box * BmStride()
-	port.CellsSet(model, at+BmGridX(), cs)
-	port.CellsSet(model, at+BmGridRow(), ce)
-	port.CellsSet(model, at+BmGridRows(), rs)
-	port.CellsSet(model, at+BmGridW(), re)
+	modelV[at+BmGridX()] = cs
+	modelV[at+BmGridRow()] = ce
+	modelV[at+BmGridRows()] = rs
+	modelV[at+BmGridW()] = re
 	return box
 }
 
 func BmSetFlexItem(model *port.Cells, box int32, grow int32, shrink int32, basis int32, align int32) int32 {
+	modelV := model.V
 	// An item's flex cells (D946).
 	var at int32 = box * BmStride()
-	port.CellsSet(model, at+BmFlexGrow(), grow)
-	port.CellsSet(model, at+BmFlexShrink(), shrink)
-	port.CellsSet(model, at+BmFlexBasis(), basis)
-	port.CellsSet(model, at+BmAlignSelf(), align)
+	modelV[at+BmFlexGrow()] = grow
+	modelV[at+BmFlexShrink()] = shrink
+	modelV[at+BmFlexBasis()] = basis
+	modelV[at+BmAlignSelf()] = align
 	return box
 }
 
 func BmSetFlexBox(model *port.Cells, box int32, dir int32, justify int32, gap int32) int32 {
+	modelV := model.V
 	// A container's flex cells (D946).
 	var at int32 = box * BmStride()
-	port.CellsSet(model, at+BmFlexDir(), dir)
-	port.CellsSet(model, at+BmJustify(), justify)
-	port.CellsSet(model, at+BmColGap(), gap)
+	modelV[at+BmFlexDir()] = dir
+	modelV[at+BmJustify()] = justify
+	modelV[at+BmColGap()] = gap
 	return box
 }
 
 func BmSetFlexWrap(model *port.Cells, box int32, wrap int32, crossGap int32) int32 {
+	modelV := model.V
 	// A container's `flex-wrap` and the gap between its lines (D949).
 	var at int32 = box * BmStride()
-	port.CellsSet(model, at+BmFlexWrap(), wrap)
-	port.CellsSet(model, at+BmCrossGap(), crossGap)
+	modelV[at+BmFlexWrap()] = wrap
+	modelV[at+BmCrossGap()] = crossGap
 	return box
 }
 
 func BmSetGridFlow(model *port.Cells, box int32, flow int32) int32 {
+	modelV := model.V
 	// A grid container's `grid-auto-flow` bits (D969).
-	port.CellsSet(model, (box*BmStride())+BmGridFlow(), flow)
+	modelV[(box*BmStride())+BmGridFlow()] = flow
 	return box
 }
 
 func BmSetGridPlaced(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	// Mark a grid container's items placed (D1053): bit 2 of its
 	// `grid-auto-flow` cell, which a fresh fill clears.
 	var at int32 = (box * BmStride()) + BmGridFlow()
-	port.CellsSet(model, at, (port.CellsAt(model, at)&3)+4)
+	modelV[at] = ((modelV[at] & 3) + 4)
 	return box
 }
 
@@ -953,14 +986,16 @@ func BlGridCell(model *port.Cells, grid int32, kid int32, slot int32) int32 {
 }
 
 func BmSetFloat(model *port.Cells, box int32, side int32) int32 {
+	modelV := model.V
 	// Which side a pushed box floats to (D976): 0 `none`, 1 `start`,
 	// 2 `end`. A host skips this for a flex item, a grid item or an
 	// out-of-flow box -- `float` has no effect on any of the three.
-	port.CellsSet(model, (box*BmStride())+BmFloat(), side)
+	modelV[(box*BmStride())+BmFloat()] = side
 	return box
 }
 
 func BmZeroAutoMargins(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	// An atomic inline's `auto` margins as nought (D1253, P8.9 CD17):
 	// CSS 2.1 10.3.2 and 10.3.9 (inline replaced, inline-block) and
 	// 10.6.2/10.6.6 say a used `auto` margin there is 0. Left `auto`,
@@ -968,8 +1003,8 @@ func BmZeroAutoMargins(model *port.Cells, box int32) int32 {
 	// and `margin: 0 auto` drew an inline-block's text off the page.
 	var k int32 = 0
 	for k < 4 {
-		if sizing.SzIsAuto(port.CellsAt(model, (box*BmStride())+k)) == 1 {
-			port.CellsSet(model, (box*BmStride())+k, 0)
+		if sizing.SzIsAuto(modelV[(box*BmStride())+k]) == 1 {
+			modelV[(box*BmStride())+k] = 0
 		}
 		k += 1
 	}
@@ -977,49 +1012,55 @@ func BmZeroAutoMargins(model *port.Cells, box int32) int32 {
 }
 
 func BmSetAnchor(model *port.Cells, box int32, line int32, before int32) int32 {
+	modelV := model.V
 	// Where a float inside inline content is anchored: the paragraph
 	// line its placeholder fell on (-1, none) and the inline advance
 	// before it on that line.
-	port.CellsSet(model, (box*BmStride())+BmAnchorLine(), line)
-	port.CellsSet(model, (box*BmStride())+BmAnchorBefore(), before)
+	modelV[(box*BmStride())+BmAnchorLine()] = line
+	modelV[(box*BmStride())+BmAnchorBefore()] = before
 	return box
 }
 
 func BmSetBaselines(model *port.Cells, box int32, first int32, last int32) int32 {
+	modelV := model.V
 	// A paragraph's two baselines from its content top (D968).
-	port.CellsSet(model, (box*BmStride())+BmBaseFirst(), first)
-	port.CellsSet(model, (box*BmStride())+BmBaseLast(), last)
+	modelV[(box*BmStride())+BmBaseFirst()] = first
+	modelV[(box*BmStride())+BmBaseLast()] = last
 	return box
 }
 
 func BmSetJustifySelf(model *port.Cells, box int32, align int32) int32 {
+	modelV := model.V
 	// A grid item's `justify-self` (D963).
-	port.CellsSet(model, (box*BmStride())+BmJustifySelf(), align)
+	modelV[(box*BmStride())+BmJustifySelf()] = align
 	return box
 }
 
 func BmSetBasisPct(model *port.Cells, box int32, pct int32) int32 {
+	modelV := model.V
 	// An item's percentage `flex-basis` (D962).
-	port.CellsSet(model, (box*BmStride())+BmBasisPct(), pct)
+	modelV[(box*BmStride())+BmBasisPct()] = pct
 	return box
 }
 
 func BmSetAlignContent(model *port.Cells, box int32, align int32) int32 {
+	modelV := model.V
 	// A container's `align-content` (D960).
-	port.CellsSet(model, (box*BmStride())+BmAlignContent(), align)
+	modelV[(box*BmStride())+BmAlignContent()] = align
 	return box
 }
 
 func BmSetMulticol(model *port.Cells, box int32, width int32, count int32, gap int32, fill int32) int32 {
+	modelV := model.V
 	// A multi-column container's four properties (P4.9 S1):
 	// `column-width`, `column-count`, the resolved `column-gap` and
 	// `column-fill`, as `bm-mc-width`/`bm-mc-count`/`bm-mc-gap`/
 	// `bm-mc-fill` read them. Dormant in S1: no host calls this yet.
 	var at int32 = box * BmStride()
-	port.CellsSet(model, at+BmMcWidth(), width)
-	port.CellsSet(model, at+BmMcCount(), count)
-	port.CellsSet(model, at+BmMcGap(), gap)
-	port.CellsSet(model, at+BmMcFill(), fill)
+	modelV[at+BmMcWidth()] = width
+	modelV[at+BmMcCount()] = count
+	modelV[at+BmMcGap()] = gap
+	modelV[at+BmMcFill()] = fill
 	return box
 }
 
@@ -1066,6 +1107,7 @@ func BmPaddingAt(model *port.Cells, box int32, edge int32, border int32) int32 {
 }
 
 func BmFragmentEdges(model *port.Cells, frags *port.Cells, frag int32, box int32, mode int32, dir int32) int32 {
+	fragsV := frags.V
 	// Snapshot resolved edges at layout, before another fragmentainer
 	// can change percentage bases. Paint consumes physical sides.
 	var side int32 = 0
@@ -1074,8 +1116,8 @@ func BmFragmentEdges(model *port.Cells, frags *port.Cells, frag int32, box int32
 		var physical int32 = wm.WmPhysical(wm.LgBlockStart()+side, mode, dir)
 		var border int32 = BmAt(model, box, BmBorderBlockStart()+side)
 		var padding int32 = BmPaddingAt(model, box, BmEdgesBlockStart()+side, BmBorderBlockStart()+side)
-		port.CellsSet(frags, row+fragment.FfPadding()+physical, padding)
-		port.CellsSet(frags, row+fragment.FfBorder()+physical, border)
+		fragsV[row+fragment.FfPadding()+physical] = padding
+		fragsV[row+fragment.FfBorder()+physical] = border
 		side += 1
 	}
 	return frag
@@ -1140,17 +1182,19 @@ func BrReach() int32 {
 }
 
 func BrCount(results *port.Cells) int32 {
-	return port.CellsLen(results) / BrStride()
+	resultsV := results.V
+	return int32(len(resultsV)) / BrStride()
 }
 
 func BrAt(results *port.Cells, row int32, field int32) int32 {
+	resultsV := results.V
 	if row < 0 {
 		return 0
 	}
 	if row >= BrCount(results) {
 		return 0
 	}
-	return port.CellsAt(results, (row*BrStride())+field)
+	return resultsV[(row*BrStride())+field]
 }
 
 func brSet(results *port.Cells, row int32, start int32, end int32, through int32) int32 {
@@ -1198,6 +1242,7 @@ func brReachOf(frags *port.Cells, results *port.Cells, f int32) int32 {
 }
 
 func brReachSet(results *port.Cells, frags *port.Cells, links *port.Cells, boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, box int32, f int32) int32 {
+	resultsV := results.V
 	// Record how far fragment `f`'s content reaches, when past it. A
 	// box with a definite size reaches as far as any in-flow child does;
 	// any other box only as far as a child that itself reaches past its
@@ -1233,7 +1278,7 @@ func brReachSet(results *port.Cells, frags *port.Cells, links *port.Cells, boxes
 	}
 	if reach > fragment.FrAt(frags, f, fragment.FfBlockSize()) {
 		if f < BrCount(results) {
-			port.CellsSet(results, (f*BrStride())+BrReach(), reach)
+			resultsV[(f*BrStride())+BrReach()] = reach
 		}
 	}
 	return 0
@@ -1629,6 +1674,7 @@ func blFlush(links *port.Cells, kidbuf *port.Cells, mark int32, frags *port.Cell
 }
 
 func BlTokenAt(tokens *port.Cells, box int32) int32 {
+	tokensV := tokens.V
 	// A box's cell in the token arena: where it resumes, or
 	// `fr-complete` for a box that is not being resumed at all. An
 	// arena shorter than the box count reads `fr-complete` off the end,
@@ -1638,10 +1684,10 @@ func BlTokenAt(tokens *port.Cells, box int32) int32 {
 	if box < 0 {
 		return fragment.FrComplete()
 	}
-	if box >= port.CellsLen(tokens) {
+	if box >= int32(len(tokensV)) {
 		return fragment.FrComplete()
 	}
-	return port.CellsAt(tokens, box)
+	return tokensV[box]
 }
 
 func BlResume(tokens *port.Cells, box int32) int32 {
@@ -1687,6 +1733,7 @@ func BlDecoration() int32 {
 }
 
 func BlBreakAt(brk *port.Cells, box int32, field int32) int32 {
+	brkV := brk.V
 	// One of a box's six break cells, or the initial value for a box the
 	// cascade said nothing about: `bk-auto` for the three break values,
 	// ONE for `orphans` and `widows`, which is what CSS says their
@@ -1704,10 +1751,10 @@ func BlBreakAt(brk *port.Cells, box int32, field int32) int32 {
 		return missing
 	}
 	var at int32 = (box * BlStride()) + field
-	if at >= port.CellsLen(brk) {
+	if at >= int32(len(brkV)) {
 		return missing
 	}
-	return port.CellsAt(brk, at)
+	return brkV[at]
 }
 
 func BlBetween(brk *port.Cells, box int32, earlier int32, later int32, kind int32, relaxed int32) int32 {
@@ -1908,16 +1955,17 @@ func BlInMax() int32 {
 }
 
 func BlInAt(intr *port.Cells, box int32, field int32) int32 {
+	intrV := intr.V
 	// One box's measured intrinsic inline size, or nought for a box
 	// nothing measured.
 	if box < 0 {
 		return 0
 	}
 	var at int32 = (box * BlInStride()) + field
-	if at >= port.CellsLen(intr) {
+	if at >= int32(len(intrV)) {
 		return 0
 	}
-	return port.CellsAt(intr, at)
+	return intrV[at]
 }
 
 func BlLinesStride() int32 {
@@ -1925,19 +1973,21 @@ func BlLinesStride() int32 {
 }
 
 func BlLineCount(lines *port.Cells, box int32) int32 {
+	linesV := lines.V
 	// How many line boxes this box holds, or nought for a box that is
 	// not a paragraph.
 	if box < 0 {
 		return 0
 	}
 	var at int32 = box * BlLinesStride()
-	if at >= port.CellsLen(lines) {
+	if at >= int32(len(linesV)) {
 		return 0
 	}
-	return port.CellsAt(lines, at)
+	return linesV[at]
 }
 
 func BlLineFirst(lines *port.Cells, box int32) int32 {
+	linesV := lines.V
 	// Where this box's line heights begin in `heights`. Nought for a box
 	// the arena does not hold, which is harmless because its count is
 	// nought too and nothing reads a span of no lines.
@@ -1945,13 +1995,14 @@ func BlLineFirst(lines *port.Cells, box int32) int32 {
 		return 0
 	}
 	var at int32 = (box * BlLinesStride()) + 1
-	if at >= port.CellsLen(lines) {
+	if at >= int32(len(linesV)) {
 		return 0
 	}
-	return port.CellsAt(lines, at)
+	return linesV[at]
 }
 
 func BlLineHeightAt(heights *port.Cells, first int32, line int32) int32 {
+	heightsV := heights.V
 	// One line's height. A line past the end of the arena is NOUGHT,
 	// which is what a caller that did not measure gets and is why a
 	// paragraph with no heights behaves as a paragraph of no height
@@ -1960,10 +2011,10 @@ func BlLineHeightAt(heights *port.Cells, first int32, line int32) int32 {
 	if at < 0 {
 		return 0
 	}
-	if at >= port.CellsLen(heights) {
+	if at >= int32(len(heightsV)) {
 		return 0
 	}
-	return port.CellsAt(heights, at)
+	return heightsV[at]
 }
 
 func BlLinesSpan(heights *port.Cells, first int32, from int32, n int32) int32 {
@@ -2381,13 +2432,14 @@ func blFloatWidth(frags *port.Cells, model *port.Cells, kid int32, f int32) int3
 }
 
 func BlPageRoom(tokens *port.Cells, boxes *port.Cells) int32 {
+	tokensV := tokens.V
 	// The page's own room, which `rd-page-frags` writes one cell past
 	// the token arena's last box. `lu-none` when nothing wrote one --
 	// an unpaginated layout, or a caller that built the arena by hand --
 	// and then no float is ever deferred.
 	var at int32 = boxtree.BxCount(boxes)
-	if at < port.CellsLen(tokens) {
-		return port.CellsAt(tokens, at)
+	if at < int32(len(tokensV)) {
+		return tokensV[at]
 	}
 	return lu.LuNone()
 }
@@ -2503,15 +2555,16 @@ func BlConsumedCell(boxes *port.Cells, box int32) int32 {
 }
 
 func BlConsumedAt(tokens *port.Cells, boxes *port.Cells, box int32) int32 {
+	tokensV := tokens.V
 	// The consumed extent the last stopped fragment of `box` wrote, or
 	// 0 where the arena has no consumed region (an unpaginated layout).
 	if box < 0 {
 		return 0
 	}
-	if port.CellsLen(tokens) < ((boxtree.BxCount(boxes) * 2) + 3) {
+	if int32(len(tokensV)) < ((boxtree.BxCount(boxes) * 2) + 3) {
 		return 0
 	}
-	return port.CellsAt(tokens, BlConsumedCell(boxes, box))
+	return tokensV[BlConsumedCell(boxes, box)]
 }
 
 func BlSizeCarried(tokens *port.Cells, boxes *port.Cells, box int32) int32 {
@@ -3053,6 +3106,7 @@ func blWholePara(parafrom int32, stopped int32) int32 {
 }
 
 func BlBaselines(frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, frag int32, box int32, top int32, whole int32) int32 {
+	fragsV := frags.V
 	// A fragment's first and last baselines (D968), written into it:
 	// a paragraph's from the text pass's cells, `top` below the
 	// fragment's block-start, when the fragment is the WHOLE paragraph;
@@ -3071,8 +3125,8 @@ func BlBaselines(frags *port.Cells, links *port.Cells, model *port.Cells, lines 
 				last = top + BmAt(model, box, BmBaseLast())
 			}
 		}
-		port.CellsSet(frags, at+fragment.FfBaselineFirst(), first)
-		port.CellsSet(frags, at+fragment.FfBaselineLast(), last)
+		fragsV[at+fragment.FfBaselineFirst()] = first
+		fragsV[at+fragment.FfBaselineLast()] = last
 		return fragment.FrHasBaseline(first)
 	}
 	var i int32 = 0
@@ -3095,8 +3149,8 @@ func BlBaselines(frags *port.Cells, links *port.Cells, model *port.Cells, lines 
 		}
 		j -= 1
 	}
-	port.CellsSet(frags, at+fragment.FfBaselineFirst(), first)
-	port.CellsSet(frags, at+fragment.FfBaselineLast(), last)
+	fragsV[at+fragment.FfBaselineFirst()] = first
+	fragsV[at+fragment.FfBaselineLast()] = last
 	return fragment.FrHasBaseline(first)
 }
 
@@ -3140,6 +3194,7 @@ func blFlexCrossAuto(facts *port.Cells, model *port.Cells, kid int32) int32 {
 }
 
 func blFlexCrossCands(cands *port.Cells, frags *port.Cells, kidbuf *port.Cells, kmark int32, count int32, model *port.Cells, ln int32) int32 {
+	kidbufV := kidbuf.V
 	// Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
 	// emptied first: the outer cross size, the resolved `align-self`,
 	// no baseline yet, and whether a cross margin is `auto`. A function
@@ -3148,7 +3203,7 @@ func blFlexCrossCands(cands *port.Cells, frags *port.Cells, kidbuf *port.Cells, 
 	port.CellsDrop(cands, 0)
 	var c int32 = 0
 	for c < count {
-		var fc int32 = port.CellsAt(kidbuf, kmark+(c*3))
+		var fc int32 = kidbufV[kmark+(c*3)]
 		var kc int32 = fragment.FrAt(frags, fc, fragment.FfBox())
 		var cs int32 = BmAt(model, kc, BmMarginBlockStart())
 		var ce int32 = BmAt(model, kc, BmMarginBlockEnd())
@@ -3601,6 +3656,7 @@ func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *p
 }
 
 func blColLineEnd(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, count int32, ls int32, gap int32, wrap int32, definite int32, content int32) int32 {
+	kidbufV := kidbuf.V
 	// Where the line starting at item `ls` ends (D972): every item when
 	// the column does not wrap or has no height to wrap in, and
 	// otherwise the first item whose hypothetical outer height, with
@@ -3608,7 +3664,7 @@ func blColLineEnd(cands *port.Cells, frags *port.Cells, model *port.Cells, facts
 	var at int32 = ls
 	var acc int32 = 0
 	for at < count {
-		var o int32 = blColItem(cands, frags, model, facts, box, port.CellsAt(kidbuf, kmark+(at*3)), 0)
+		var o int32 = blColItem(cands, frags, model, facts, box, kidbufV[kmark+(at*3)], 0)
 		var add int32 = o
 		if at > ls {
 			add = o + gap
@@ -3629,11 +3685,12 @@ func blColLineEnd(cands *port.Cells, frags *port.Cells, model *port.Cells, facts
 }
 
 func blColLineHeight(frags *port.Cells, model *port.Cells, kidbuf *port.Cells, kmark int32, ls int32, le int32, gap int32) int32 {
+	kidbufV := kidbuf.V
 	// A line's outer height after resolution, its gaps included.
 	var sum int32 = 0
 	var at int32 = ls
 	for at < le {
-		var f int32 = port.CellsAt(kidbuf, kmark+(at*3))
+		var f int32 = kidbufV[kmark+(at*3)]
 		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
 		sum += fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
 		if at > ls {
@@ -3645,6 +3702,7 @@ func blColLineHeight(frags *port.Cells, model *port.Cells, kidbuf *port.Cells, k
 }
 
 func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, box int32, kmark int32, ls int32, le int32, gap int32, justify int32, definite int32, content int32, inner int32, eis int32, ebs int32, reverse int32, wrap int32, xoff int32) int32 {
+	fragsV := frags.V
 	// One line of a column, items `ls` to `le`: §9.7 along the block
 	// axis (D961), placed down it by `justify-content`, and across it
 	// at `xoff`. Answers the line's cross size: the content width for
@@ -3672,7 +3730,7 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 	for r < m {
 		var fr int32 = port.CellsAt(kidbuf, kmark+((ls+r)*3))
 		var kr int32 = fragment.FrAt(frags, fr, fragment.FfBox())
-		port.CellsSet(frags, (fr*fragment.FrStride())+fragment.FfBlockSize(), port.CellsAt(kidbuf, wat+r)+(BmAt(model, kr, BmEdgesBlockStart())+BmAt(model, kr, BmEdgesBlockEnd())))
+		fragsV[(fr*fragment.FrStride())+fragment.FfBlockSize()] = (port.CellsAt(kidbuf, wat+r) + (BmAt(model, kr, BmEdgesBlockStart()) + BmAt(model, kr, BmEdgesBlockEnd())))
 		r += 1
 	}
 	port.CellsDrop(kidbuf, wat)
@@ -3755,7 +3813,7 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 			if BmAt(model, kq, BmAlignSelf()) == flexcross.CaStretch() {
 				if sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineStart())) == 0 {
 					if sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineEnd())) == 0 {
-						port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfInlineSize(), lw-(left+right))
+						fragsV[(fq*fragment.FrStride())+fragment.FfInlineSize()] = (lw - (left + right))
 					}
 				}
 			}
@@ -4010,6 +4068,7 @@ func blGridRelay(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 }
 
 func BlGridLineOk(spans *port.Cells, sbase int32, n int32, r int32) int32 {
+	spansV := spans.V
 	// P4.11 S1: whether row line `r` is a legal break -- true when
 	// no item's row span straddles it. An item occupying rows `row`
 	// through `row+rows-1` forbids every line strictly BETWEEN its
@@ -4020,8 +4079,8 @@ func BlGridLineOk(spans *port.Cells, sbase int32, n int32, r int32) int32 {
 	// `sbase` on (S2: `bl-grid` writes them on top of `kidbuf`).
 	var i int32 = 0
 	for i < n {
-		var row int32 = port.CellsAt(spans, sbase+(i*2))
-		var rows int32 = port.CellsAt(spans, sbase+((i*2)+1))
+		var row int32 = spansV[sbase+(i*2)]
+		var rows int32 = spansV[sbase+((i*2)+1)]
 		if row < r {
 			if r < (row + rows) {
 				return 0
@@ -4052,6 +4111,7 @@ func blGridForce(stop int32, first int32, spans *port.Cells, sbase int32, n int3
 }
 
 func BlGridStop(cands *port.Cells, nrows int32, rgap int32, spans *port.Cells, sbase int32, n int32, first int32, room int32, top int32) int32 {
+	candsV := cands.V
 	// P4.11 S1: the last legal row line at or after `first` whose
 	// rows, and the gaps BETWEEN them, fit `room` -- never a gap
 	// after the last row taken. `nrows` is always a legal line
@@ -4068,7 +4128,7 @@ func BlGridStop(cands *port.Cells, nrows int32, rgap int32, spans *port.Cells, s
 		if r > first {
 			gap = rgap
 		}
-		cum = sum + (port.CellsAt(cands, r) + gap)
+		cum = sum + (candsV[r] + gap)
 		if BlGridLineOk(spans, sbase, n, r+1) == 1 {
 			if cum <= room {
 				stop = r + 1
@@ -4085,14 +4145,15 @@ func BlGridStop(cands *port.Cells, nrows int32, rgap int32, spans *port.Cells, s
 }
 
 func BlGridRowBefore(items *port.Cells, sbase int32, n int32, row int32) int32 {
+	itemsV := items.V
 	// An item's `break-before` is propagated to the FIRST row it
 	// occupies -- the line immediately before it -- combined over
 	// every item that starts there, same as `lx-line-before`.
 	var v int32 = breaks.BkAuto()
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(items, sbase+(i*4)) == row {
-			v = breaks.BkCombine(v, port.CellsAt(items, (sbase+(i*4))+2))
+		if itemsV[sbase+(i*4)] == row {
+			v = breaks.BkCombine(v, itemsV[(sbase+(i*4))+2])
 		}
 		i += 1
 	}
@@ -4100,14 +4161,15 @@ func BlGridRowBefore(items *port.Cells, sbase int32, n int32, row int32) int32 {
 }
 
 func BlGridRowAfter(items *port.Cells, sbase int32, n int32, row int32) int32 {
+	itemsV := items.V
 	// And `break-after`, propagated to the LAST row an item occupies
 	// -- `row + rows - 1` -- the same way.
 	var v int32 = breaks.BkAuto()
 	var i int32 = 0
 	for i < n {
-		var last int32 = (port.CellsAt(items, sbase+(i*4)) + port.CellsAt(items, (sbase+(i*4))+1)) - 1
+		var last int32 = (itemsV[sbase+(i*4)] + itemsV[(sbase+(i*4))+1]) - 1
 		if last == row {
-			v = breaks.BkCombine(v, port.CellsAt(items, (sbase+(i*4))+3))
+			v = breaks.BkCombine(v, itemsV[(sbase+(i*4))+3])
 		}
 		i += 1
 	}
@@ -4144,6 +4206,7 @@ func blGridForced(items *port.Cells, sbase int32, n int32, r int32, inside int32
 }
 
 func blGridRowOk(items *port.Cells, sbase int32, n int32, r int32) int32 {
+	itemsV := items.V
 	// `bl-grid-line-ok`'s own check (S1), read off the SAME 4-cell
 	// `items` this module already builds for the break values, rather
 	// than a second scratch block on `kidbuf` beside `spans` -- Rust
@@ -4151,8 +4214,8 @@ func blGridRowOk(items *port.Cells, sbase int32, n int32, r int32) int32 {
 	// arrays both slicing it would be.
 	var i int32 = 0
 	for i < n {
-		var row int32 = port.CellsAt(items, sbase+(i*4))
-		var rows int32 = port.CellsAt(items, (sbase+(i*4))+1)
+		var row int32 = itemsV[sbase+(i*4)]
+		var rows int32 = itemsV[(sbase+(i*4))+1]
 		if row < r {
 			if r < (row + rows) {
 				return 0
@@ -4199,6 +4262,7 @@ func blGridTrackAt(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
 }
 
 func blGridRowAuto(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
+	modelV := model.V
 	// Is row `row` an `auto` track, which is the only kind §12.8
 	// stretches? Every row is, where the grid has no row table.
 	if gtab < 0 {
@@ -4206,13 +4270,14 @@ func blGridRowAuto(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
 	}
 	// BOUND FIRST: Rust refuses `f(model, g(model))`.
 	var at int32 = blGridTrackAt(model, gtab, gexp, row)
-	if port.CellsAt(model, at+2) == gridtrack.GtAuto() {
+	if modelV[at+2] == gridtrack.GtAuto() {
 		return 1
 	}
 	return 0
 }
 
 func blGridRowCollapsed(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
+	modelV := model.V
 	// Is explicit row `row` a collapsed `auto-fit` repeat (D994),
 	// css-grid-2 §7.2.3.2 -- a 0px row no item covers, its gutters
 	// collapsing with it -- read from the flags `rd-grid-row-collapse`
@@ -4225,7 +4290,7 @@ func blGridRowCollapsed(model *port.Cells, gtab int32, gexp int32, row int32) in
 	if row >= gexp {
 		return 0
 	}
-	return port.CellsAt(model, ((gtab+1)+(gexp*4))+(4+row))
+	return modelV[((gtab+1)+(gexp*4))+(4+row)]
 }
 
 func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
@@ -4658,14 +4723,15 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 }
 
 func BlMcWalking(model *port.Cells, tokens *port.Cells, boxes *port.Cells, box int32) int32 {
+	tokensV := tokens.V
 	// Whether `box`'s block walk is one COLUMN of its own multicol
 	// container: the overlay's marker cell, one past the page room,
 	// names it.
 	var at int32 = boxtree.BxCount(boxes) + 1
-	if at >= port.CellsLen(tokens) {
+	if at >= int32(len(tokensV)) {
 		return 0
 	}
-	if port.CellsAt(tokens, at) != box {
+	if tokensV[at] != box {
 		return 0
 	}
 	return multicol.MuIsMulticol(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount()))
@@ -5021,9 +5087,10 @@ func blMcReset(frags *port.Cells, links *port.Cells, results *port.Cells, kidbuf
 }
 
 func blMcStat(kidbuf *port.Cells, field int32) int32 {
+	kidbufV := kidbuf.V
 	// One of `bl-mc-run`'s five answers, still on top of `kidbuf`:
 	// 0 ran out, 1 overflowed, 2 forced, 3 tallest, 4 illegal.
-	return port.CellsAt(kidbuf, (port.CellsLen(kidbuf)-5)+field)
+	return kidbufV[(int32(len(kidbufV))-5)+field]
 }
 
 func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, kind int32) int32 {
@@ -5236,13 +5303,14 @@ func BlUptoCap(upto int32) int32 {
 }
 
 func BlCapOn(tokens *port.Cells, boxes *port.Cells) int32 {
+	tokensV := tokens.V
 	// Whether measures may be capped in this layout: the cell past the
 	// multicol marker, which only `rd-page-frags` sets.
 	var at int32 = boxtree.BxCount(boxes) + 2
-	if at >= port.CellsLen(tokens) {
+	if at >= int32(len(tokensV)) {
 		return 0
 	}
-	return port.CellsAt(tokens, at)
+	return tokensV[at]
 }
 
 func BlOwnCap(model *port.Cells, lines *port.Cells, box int32, upto int32, room int32, walking int32) int32 {
@@ -5360,45 +5428,49 @@ func blCutKeeps(struts *port.Cells, inner int32, brk *port.Cells, kid int32, roo
 }
 
 func blTableSpan(rh *port.Cells, r int32, span int32, sy int32) int32 {
+	rhV := rh.V
 	var q int32 = 0
 	var h int32 = sy * (span - 1)
 	for q < span {
-		h += port.CellsAt(rh, r+q)
+		h += rhV[r+q]
 		q += 1
 	}
 	return h
 }
 
 func blTableShift(frags *port.Cells, links *port.Cells, f int32, delta int32) int32 {
+	fragsV := frags.V
+	linksV := links.V
 	var n int32 = fragment.FrAt(frags, f, fragment.FfCount())
 	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
 	var k int32 = 0
 	for k < n {
 		var at int32 = ((first + k) * fragment.FlStride()) + fragment.FlBlockOffset()
-		var had int32 = port.CellsAt(links, at)
-		port.CellsSet(links, at, had+delta)
+		var had int32 = linksV[at]
+		linksV[at] = (had + delta)
 		k += 1
 	}
 	var firstbase int32 = fragment.FrAt(frags, f, fragment.FfBaselineFirst())
 	var lastbase int32 = fragment.FrAt(frags, f, fragment.FfBaselineLast())
 	if fragment.FrHasBaseline(firstbase) == 1 {
-		port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfBaselineFirst(), firstbase+delta)
+		fragsV[(f*fragment.FrStride())+fragment.FfBaselineFirst()] = (firstbase + delta)
 	}
 	if fragment.FrHasBaseline(lastbase) == 1 {
-		port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfBaselineLast(), lastbase+delta)
+		fragsV[(f*fragment.FrStride())+fragment.FfBaselineLast()] = (lastbase + delta)
 	}
 	return 0
 }
 
 func blTableBandEnd(model *port.Cells, cellboxes *port.Cells, start int32, nr int32) int32 {
+	cellboxesV := cellboxes.V
 	var end int32 = start + 1
 	var changed int32 = 1
 	for changed == 1 {
 		changed = 0
 		var ci int32 = 0
-		var cn int32 = port.CellsLen(cellboxes)
+		var cn int32 = int32(len(cellboxesV))
 		for ci < cn {
-			var cell int32 = port.CellsAt(cellboxes, ci)
+			var cell int32 = cellboxesV[ci]
 			var r int32 = tabledata.TdAt(model, cell, tabledata.TdRow())
 			var re int32 = r + tabledata.TdAt(model, cell, tabledata.TdRs())
 			if (r >= start) && (r < end) {
@@ -5417,6 +5489,7 @@ func blTableBandEnd(model *port.Cells, cellboxes *port.Cells, start int32, nr in
 }
 
 func BlTableWindow(boxes *port.Cells, model *port.Cells, cellboxes *port.Cells, rh *port.Cells, brk *port.Cells, box int32, start int32, nr int32, room int32, nextRoom int32) int32 {
+	modelV := model.V
 	if room == lu.LuNone() {
 		return nr
 	}
@@ -5445,8 +5518,8 @@ func BlTableWindow(boxes *port.Cells, model *port.Cells, cellboxes *port.Cells, 
 		var h int32 = blTableSpan(rh, r, end-r, sy) + sy
 		var forced int32 = 0
 		if r > start {
-			var before int32 = port.CellsAt(model, rp+(r-1))
-			var after int32 = port.CellsAt(model, rp+r)
+			var before int32 = modelV[rp+(r-1)]
+			var after int32 = modelV[rp+r]
 			if BlForced(brk, box, before, after, breaks.BkTypePage()) == 1 {
 				forced = 1
 			}
@@ -5474,6 +5547,7 @@ func blTableVisible(row int32, from int32, stop int32, head int32, bodyEnd int32
 }
 
 func blTableHeight(model *port.Cells, box int32, nr int32, sy int32, rh *port.Cells) int32 {
+	rhV := rh.V
 	// 17.5.3 leaves extra-height distribution unspecified; equal shares
 	// and start-side remainders preserve every row's minimum (D1129).
 	var want int32 = BmAt(model, box, BmBlockSize())
@@ -5490,12 +5564,12 @@ func blTableHeight(model *port.Cells, box int32, nr int32, sy int32, rh *port.Ce
 		var rest int32 = extra - (share * nr)
 		var r int32 = 0
 		for r < nr {
-			var had int32 = port.CellsAt(rh, r)
+			var had int32 = rhV[r]
 			var add int32 = share
 			if r < rest {
 				add += 1
 			}
-			port.CellsSet(rh, r, had+add)
+			rhV[r] = (had + add)
 			r += 1
 		}
 	}

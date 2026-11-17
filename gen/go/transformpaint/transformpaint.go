@@ -18,15 +18,16 @@ import (
 )
 
 func HpAt(images *port.Cells, start int32, q int32) int32 {
+	imagesV := images.V
 	if (start < 0) || (q < 0) {
 		return -1
 	}
-	var base int32 = (start + 2) + ((port.CellsAt(images, start) * 5) + port.CellsAt(images, start+1))
-	var end int32 = port.CellsLen(images) - 3
+	var base int32 = (start + 2) + ((imagesV[start] * 5) + imagesV[start+1])
+	var end int32 = int32(len(imagesV)) - 3
 	if base >= end {
 		return -1
 	}
-	if port.CellsAt(images, base) != -1173001 {
+	if imagesV[base] != -1173001 {
 		return -1
 	}
 	return base + 1 + (q * 7)

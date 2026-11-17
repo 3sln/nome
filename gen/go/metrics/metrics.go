@@ -573,16 +573,17 @@ func FmRead(fm *port.Cells, b []byte, zeroGlyph int32, icGlyph int32) int32 {
 }
 
 func FmAt(fm *port.Cells, f int32) int32 {
+	fmV := fm.V
 	// One metric, or 0 for an arena that was never filled -- which is
 	// what a caller with no font has, and 0 is what every fallback
 	// below keys off.
 	if f < 0 {
 		return 0
 	}
-	if f >= port.CellsLen(fm) {
+	if f >= int32(len(fmV)) {
 		return 0
 	}
-	return port.CellsAt(fm, f)
+	return fmV[f]
 }
 
 func Probe(b []byte) int32 {

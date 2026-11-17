@@ -15,6 +15,7 @@ func GaImageMarker() int32 {
 }
 
 func GaImage(nodes *port.Cells, text *port.Cells, node int32) int32 {
+	textV := text.V
 	if node < 0 {
 		return 0
 	}
@@ -25,25 +26,26 @@ func GaImage(nodes *port.Cells, text *port.Cells, node int32) int32 {
 		return 0
 	}
 	var at int32 = dom.NodeAt(nodes, node, dom.NfStart())
-	if (at + 9) >= port.CellsLen(text) {
+	if (at + 9) >= int32(len(textV)) {
 		return 0
 	}
-	if port.CellsAt(text, at) != 105 {
+	if textV[at] != 105 {
 		return 0
 	}
-	if port.CellsAt(text, at+1) != 109 {
+	if textV[at+1] != 109 {
 		return 0
 	}
-	if port.CellsAt(text, at+2) != 103 {
+	if textV[at+2] != 103 {
 		return 0
 	}
-	if port.CellsAt(text, at+7) == GaImageMarker() {
+	if textV[at+7] == GaImageMarker() {
 		return 1
 	}
 	return 0
 }
 
 func GaAltAt(nodes *port.Cells, text *port.Cells, node int32) int32 {
+	textV := text.V
 	if node < 0 {
 		return -1
 	}
@@ -51,12 +53,13 @@ func GaAltAt(nodes *port.Cells, text *port.Cells, node int32) int32 {
 		return dom.NodeAt(nodes, node, dom.NfTextAltAt())
 	}
 	if GaImage(nodes, text, node) == 1 {
-		return port.CellsAt(text, dom.NodeAt(nodes, node, dom.NfStart())+8)
+		return textV[dom.NodeAt(nodes, node, dom.NfStart())+8]
 	}
 	return -1
 }
 
 func GaAltSpan(nodes *port.Cells, text *port.Cells, node int32) int32 {
+	textV := text.V
 	if node < 0 {
 		return -1
 	}
@@ -64,20 +67,21 @@ func GaAltSpan(nodes *port.Cells, text *port.Cells, node int32) int32 {
 		return dom.NodeAt(nodes, node, dom.NfTextAltSpan())
 	}
 	if GaImage(nodes, text, node) == 1 {
-		return port.CellsAt(text, dom.NodeAt(nodes, node, dom.NfStart())+9)
+		return textV[dom.NodeAt(nodes, node, dom.NfStart())+9]
 	}
 	return -1
 }
 
 func GaSetAlt(nodes *port.Cells, text *port.Cells, node int32, at int32, span int32) int32 {
+	textV := text.V
 	if dom.NodeAt(nodes, node, dom.NfKind()) == dom.NkText() {
 		dom.NodePut(nodes, node, dom.NfTextAltAt(), at)
 		dom.NodePut(nodes, node, dom.NfTextAltSpan(), span)
 	}
 	if GaImage(nodes, text, node) == 1 {
 		var base int32 = dom.NodeAt(nodes, node, dom.NfStart())
-		port.CellsSet(text, base+8, at)
-		port.CellsSet(text, base+9, span)
+		textV[base+8] = at
+		textV[base+9] = span
 	}
 	return span
 }
@@ -115,29 +119,30 @@ func GaSizeSet(nodes *port.Cells, text *port.Cells, node int32, width *port.Byte
 }
 
 func GaSize(nodes *port.Cells, text *port.Cells, node int32, axis int32, font int32, root int32, basis int32) int32 {
+	textV := text.V
 	var base int32 = dom.NodeAt(nodes, node, dom.NfStart())
 	var at int32 = 0
-	if (base + 11) >= port.CellsLen(text) {
+	if (base + 11) >= int32(len(textV)) {
 		return -1
 	}
-	if port.CellsAt(text, base+10) != -1161 {
+	if textV[base+10] != -1161 {
 		return -1
 	}
-	at = port.CellsAt(text, base+11)
+	at = textV[base+11]
 	if at < 0 {
 		return -1
 	}
 	if axis == 1 {
-		at = at + 1 + port.CellsAt(text, at)
+		at = at + 1 + textV[at]
 	}
 	var value *port.Bytes = port.NewBytes()
-	var n int32 = port.CellsAt(text, at)
+	var n int32 = textV[at]
 	var i int32 = 0
 	var toks *port.Cells = port.NewCells()
 	var ctx *port.Cells = port.NewCells()
 	var stack *port.Cells = port.NewCells()
 	for i < n {
-		port.BytesPush(value, port.CellsAt(text, at+1+i))
+		port.BytesPush(value, textV[at+1+i])
 		i += 1
 	}
 	cssvalues.CtxFill(ctx, font, root, 0, 0, 0, 0, 0, 0, 0)

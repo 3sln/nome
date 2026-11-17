@@ -308,6 +308,7 @@ func ogFlags(b []byte, at int32, n int32, flags *port.Cells) int32 {
 }
 
 func ogAxis(b []byte, at int32, flags *port.Cells, n int32, shortBit int32, sameBit int32, outv *port.Cells) int32 {
+	flagsV := flags.V
 	// One axis of deltas, accumulated into absolute coordinates.
 	// The two bits are not a size and a sign:
 	//
@@ -325,7 +326,7 @@ func ogAxis(b []byte, at int32, flags *port.Cells, n int32, shortBit int32, same
 	var v int32 = 0
 	var i int32 = 0
 	for i < n {
-		var f int32 = port.CellsAt(flags, i)
+		var f int32 = flagsV[i]
 		if (f & shortBit) != 0 {
 			if ogFits(b, p, 1) == 0 {
 				return -1
@@ -514,19 +515,23 @@ func OgOutline(b []byte, g int32, pts *port.Cells, ends *port.Cells, flags *port
 }
 
 func OgPointCount(pts *port.Cells) int32 {
-	return port.CellsLen(pts) / 3
+	ptsV := pts.V
+	return int32(len(ptsV)) / 3
 }
 
 func OgX(pts *port.Cells, i int32) int32 {
-	return port.CellsAt(pts, i*3)
+	ptsV := pts.V
+	return ptsV[i*3]
 }
 
 func OgY(pts *port.Cells, i int32) int32 {
-	return port.CellsAt(pts, (i*3)+1)
+	ptsV := pts.V
+	return ptsV[(i*3)+1]
 }
 
 func OgOnCurve(pts *port.Cells, i int32) int32 {
-	return port.CellsAt(pts, (i*3)+2)
+	ptsV := pts.V
+	return ptsV[(i*3)+2]
 }
 
 func Probe(b []byte, pts *port.Cells, ends *port.Cells, flags *port.Cells, xs *port.Cells, ys *port.Cells) int32 {

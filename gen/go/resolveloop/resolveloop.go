@@ -159,7 +159,8 @@ func RsStaticMode() int32 {
 }
 
 func RsDecodeMode(rows *port.Cells, i int32) int32 {
-	if port.CellsAt(rows, (i*7)+1) == -2 {
+	rowsV := rows.V
+	if rowsV[(i*7)+1] == -2 {
 		return 1
 	}
 	return 0
@@ -174,7 +175,8 @@ func RsDiscoverAsset(info *port.Cells, raw []byte, base []byte, rows *port.Cells
 }
 
 func RsInlineAsset(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rows *port.Cells, i int32, base []byte, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, info *port.Cells, kind *port.Bytes) int32 {
-	if svginline.SlStyled(nodes, attrs, text, port.CellsAt(rows, i*7), base, style, index, cnames, ctext, cdt, cdx, cdb, info) == 1 {
+	rowsV := rows.V
+	if svginline.SlStyled(nodes, attrs, text, rowsV[i*7], base, style, index, cnames, ctext, cdt, cdx, cdb, info) == 1 {
 		port.BytesPush(kind, 115)
 		port.BytesPush(kind, 118)
 		port.BytesPush(kind, 103)
@@ -220,9 +222,10 @@ func RsBegin(st *port.Cells) int32 {
 }
 
 func RsWantAll(st *port.Cells) int32 {
+	stV := st.V
 	// Every bundled face, as D1195 did: a host that cannot fill a face
 	// during layout (wasm's deferred package) asks for all of them.
-	port.CellsSet(st, 12, 1)
+	stV[12] = 1
 	return 0
 }
 
@@ -233,8 +236,9 @@ func RsSpan(text *port.Bytes, at int32, n int32, out *port.Bytes) int32 {
 }
 
 func rsUrlOf(rows *port.Cells, text *port.Bytes, i int32, stride int32, url *port.Bytes) int32 {
+	rowsV := rows.V
 	var b int32 = i * stride
-	RsSpan(text, port.CellsAt(rows, b+5), port.CellsAt(rows, b+6), url)
+	RsSpan(text, rowsV[b+5], rowsV[b+6], url)
 	return 0
 }
 
@@ -253,29 +257,31 @@ func rsSame(a *port.Bytes, at int32, n int32, b []byte) int32 {
 }
 
 func RsFaceWanted(st *port.Cells, rows *port.Cells, names *port.Bytes, i int32) int32 {
+	stV := st.V
+	rowsV := rows.V
 	// R1. Whether face row `i` is fetched now: every authored and system
 	// row; and a bundled one when a used family list reaches its family
 	// (`sf-request`'s rows, matched as `fp-pick` matches: the exact name,
 	// the generic, the alias), when it would be face nought (the face
 	// nothing-matched falls back to), or when every face was asked for.
-	if port.CellsAt(rows, (i*9)+7) < 1 {
+	if rowsV[(i*9)+7] < 1 {
 		return 1
 	}
 	if settings.SkOf(settings.SkFontSources()) > 0 {
 		return 1
 	}
-	if port.CellsAt(st, 12) == 1 {
+	if stV[12] == 1 {
 		return 1
 	}
 	// Face nought is known only once no sheet is still to come: a round
 	// that deferred something (wasm's) decides it in the round after.
-	if (port.CellsAt(st, 11) == 0) && (port.CellsAt(st, 4) == 0) {
+	if (stV[11] == 0) && (stV[4] == 0) {
 		return 1
 	}
 	var family *port.Bytes = port.NewBytes()
 	var toks *port.Cells = port.NewCells()
 	var canonical *port.Cells = port.NewCells()
-	RsSpan(names, port.CellsAt(rows, (i*9)+1), port.CellsAt(rows, (i*9)+2), family)
+	RsSpan(names, rowsV[(i*9)+1], rowsV[(i*9)+2], family)
 	csstokens.CssTokenize(toks, port.BytesBlob(family))
 	var n int32 = fontpick.FpCanon(canonical, port.BytesBlob(family), toks, 0, port.CellsLen(toks))
 	if n <= 0 {
@@ -285,65 +291,76 @@ func RsFaceWanted(st *port.Cells, rows *port.Cells, names *port.Bytes, i int32) 
 }
 
 func RsAt(st *port.Cells) int32 {
-	return port.CellsAt(st, 1)
+	stV := st.V
+	return stV[1]
 }
 
 func RsLoaded(st *port.Cells) int32 {
-	return port.CellsAt(st, 3)
+	stV := st.V
+	return stV[3]
 }
 
 func RsDeferred(st *port.Cells) int32 {
-	return port.CellsAt(st, 4)
+	stV := st.V
+	return stV[4]
 }
 
 func RsResult(st *port.Cells) int32 {
-	return port.CellsAt(st, 9)
+	stV := st.V
+	return stV[9]
 }
 
 func RsCode(st *port.Cells) int32 {
-	if port.CellsAt(st, 7) == 1 {
+	stV := st.V
+	if stV[7] == 1 {
 		return selectors.PsBefore()
 	}
-	if port.CellsAt(st, 7) == 2 {
+	if stV[7] == 2 {
 		return selectors.PsAfter()
 	}
-	if port.CellsAt(st, 7) == 3 {
+	if stV[7] == 3 {
 		return selectors.PsMarker()
 	}
 	return 0
 }
 
 func rsCommand(st *port.Cells, cmd int32) int32 {
-	port.CellsSet(st, 2, cmd)
+	stV := st.V
+	stV[2] = cmd
 	return cmd
 }
 
 func rsAdvance(st *port.Cells) int32 {
-	port.CellsSet(st, 1, port.CellsAt(st, 1)+1)
-	port.CellsSet(st, 2, 0)
+	stV := st.V
+	stV[1] = (stV[1] + 1)
+	stV[2] = 0
 	return 0
 }
 
 func rsPhase(st *port.Cells, phase int32) int32 {
-	port.CellsSet(st, 0, phase)
-	port.CellsSet(st, 1, 0)
-	port.CellsSet(st, 2, 0)
+	stV := st.V
+	stV[0] = phase
+	stV[1] = 0
+	stV[2] = 0
 	return 0
 }
 
 func rsCount(st *port.Cells) int32 {
-	port.CellsSet(st, 3, port.CellsAt(st, 3)+1)
+	stV := st.V
+	stV[3] = (stV[3] + 1)
 	return 0
 }
 
 func rsDefer(st *port.Cells, outcome int32) int32 {
+	stV := st.V
 	if outcome == 6 {
-		port.CellsSet(st, 4, port.CellsAt(st, 4)+1)
+		stV[4] = (stV[4] + 1)
 	}
 	return 0
 }
 
 func RsPseudos(st *port.Cells, rules *port.Cells, sels *port.Cells) int32 {
+	stV := st.V
 	var bounds *port.Cells = port.NewCells()
 	var r int32 = 0
 	for r < sheet.RuleCount(rules) {
@@ -366,8 +383,8 @@ func RsPseudos(st *port.Cells, rules *port.Cells, sels *port.Cells) int32 {
 						flag = 4
 					}
 					if flag > 0 {
-						if ((port.CellsAt(st, 6) / flag) % 2) == 0 {
-							port.CellsSet(st, 6, port.CellsAt(st, 6)+flag)
+						if ((stV[6] / flag) % 2) == 0 {
+							stV[6] = (stV[6] + flag)
 						}
 					}
 				}
@@ -380,6 +397,8 @@ func RsPseudos(st *port.Cells, rules *port.Cells, sels *port.Cells) int32 {
 }
 
 func RsSheetInput(st *port.Cells, cache *port.Cells, cached *port.Bytes, docbase []byte, href []byte, base []byte, loaded int32, scanned int32, layer int32, url *port.Bytes) int32 {
+	stV := st.V
+	cacheV := cache.V
 	if (port.BlobLen(href) > 0) && (loaded == 0) {
 		var ok int32 = 0
 		port.BytesDrop(url, 0)
@@ -392,9 +411,9 @@ func RsSheetInput(st *port.Cells, cache *port.Cells, cached *port.Bytes, docbase
 			return rsCommand(st, RsMarkSheet())
 		}
 		var i int32 = 0
-		for i < port.CellsLen(cache) {
-			if rsSame(cached, port.CellsAt(cache, i+1), port.CellsAt(cache, i+2), port.BytesBlob(url)) == 1 {
-				port.CellsSet(st, 9, port.CellsAt(cache, i))
+		for i < int32(len(cacheV)) {
+			if rsSame(cached, cacheV[i+1], cacheV[i+2], port.BytesBlob(url)) == 1 {
+				stV[9] = cacheV[i]
 				return rsCommand(st, RsCloneSheet())
 			}
 			i += 3
@@ -420,15 +439,17 @@ func RsCacheSheet(st *port.Cells, cache *port.Cells, cached *port.Bytes, url []b
 }
 
 func RsImported(st *port.Cells, cache *port.Cells, n int32) int32 {
+	stV := st.V
+	cacheV := cache.V
 	if n > 0 {
 		var i int32 = 0
-		for i < port.CellsLen(cache) {
-			if port.CellsAt(cache, i) >= RsAt(st) {
-				port.CellsSet(cache, i, port.CellsAt(cache, i)+n)
+		for i < int32(len(cacheV)) {
+			if cacheV[i] >= RsAt(st) {
+				cacheV[i] = (cacheV[i] + n)
 			}
 			i += 3
 		}
-		port.CellsSet(st, 2, 0)
+		stV[2] = 0
 	} else {
 		rsAdvance(st)
 	}
@@ -461,6 +482,7 @@ func rsInlineKey(el int32, out *port.Bytes) int32 {
 }
 
 func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *port.Cells, viewport int32, vh int32, dpr int32, root int32, base []byte, rows *port.Cells, names *port.Bytes) int32 {
+	elsV := els.V
 	// Against the config's page (`md-fill`, D1227): the resource stage
 	// runs before any medium is known.
 	port.CellsDrop(rows, 0)
@@ -470,8 +492,8 @@ func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *po
 	var i int32 = 0
 	media.MdFill(medium, viewport, vh, dpr)
 	cssvalues.CtxFill(ctx, root, root, 0, 0, 0, 0, viewport, vh, 0)
-	for i < port.CellsLen(els) {
-		var el int32 = port.CellsAt(els, i)
+	for i < int32(len(elsV)) {
+		var el int32 = elsV[i]
 		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagImg() {
 			var ref *port.Bytes = port.NewBytes()
 			var url *port.Bytes = port.NewBytes()
@@ -493,16 +515,18 @@ func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *po
 }
 
 func rsPagePlan(nodes *port.Cells, els *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, bases [][]byte, base []byte, dpr int32, rows *port.Cells, names *port.Bytes) int32 {
+	elsV := els.V
+	cpgV := cpg.V
 	// CD29, css-page-3 3.1: every page context's `background-image`
 	// declaration's pictures, wanted for the ROOT at `pcx-page-item`
 	// keys (a page box has no element of its own; its parent is the
 	// root, 5.1). Every context's, so every page has its own.
 	var rel int32 = -1
 	var i int32 = 0
-	var n int32 = port.CellsLen(cpg) / 7
-	for (i < port.CellsLen(els)) && (rel < 0) {
-		var e int32 = port.CellsAt(els, i)
-		var up int32 = dom.NodeAt(nodes, port.CellsAt(els, i), dom.NfParent())
+	var n int32 = int32(len(cpgV)) / 7
+	for (i < int32(len(elsV))) && (rel < 0) {
+		var e int32 = elsV[i]
+		var up int32 = dom.NodeAt(nodes, elsV[i], dom.NfParent())
 		if (up < 0) || (dom.NodeAt(nodes, up, dom.NfKind()) != dom.NkElement()) {
 			rel = e
 		}
@@ -513,11 +537,11 @@ func rsPagePlan(nodes *port.Cells, els *port.Cells, cpg *port.Cells, cdt *port.B
 	}
 	i = 0
 	for i < n {
-		var raw int32 = port.CellsAt(cpg, i*7)
+		var raw int32 = cpgV[i*7]
 		if (raw >= 0) && ((raw % pagenames.PnSpan()) < 4) {
-			if port.CellsAt(cpg, (i*7)+1) == props.PropBackgroundImage() {
-				var which int32 = port.CellsAt(cpg, (i*7)+2)
-				var decl int32 = port.CellsAt(cpg, (i*7)+3)
+			if cpgV[(i*7)+1] == props.PropBackgroundImage() {
+				var which int32 = cpgV[(i*7)+2]
+				var decl int32 = cpgV[(i*7)+3]
 				var at int32 = cascadeloop.CwTextAt(cdx, cdb, which, decl)
 				var tlen int32 = cascadeloop.CwTextLen(cdx, cdb, which, decl)
 				var value *port.Bytes = port.NewBytes()
@@ -545,6 +569,7 @@ func rsPagePlan(nodes *port.Cells, els *port.Cells, cpg *port.Cells, cdt *port.B
 }
 
 func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port.Cells, els *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, arena *port.Cells, bases [][]byte, base []byte, dpr int32, root int32, vw int32, vh int32, rows *port.Cells, names *port.Bytes, cpg *port.Cells) int32 {
+	elsV := els.V
 	port.CellsDrop(rows, 0)
 	port.BytesDrop(names, 0)
 	var urlprops *port.Cells = port.NewCells()
@@ -557,8 +582,8 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 		var fontEl int32 = 0
 		var last *port.Bytes = port.NewBytes()
 		var seen int32 = 0
-		for fontEl < port.CellsLen(els) {
-			var element int32 = port.CellsAt(els, fontEl)
+		for fontEl < int32(len(elsV)) {
+			var element int32 = elsV[fontEl]
 			var family *port.Bytes = port.NewBytes()
 			if code == 0 {
 				substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, element, props.PropFontFamily(), family)
@@ -586,8 +611,8 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 	for p < port.CellsLen(urlprops) {
 		var prop int32 = port.CellsAt(urlprops, p)
 		var i int32 = 0
-		for i < port.CellsLen(els) {
-			var el int32 = port.CellsAt(els, i)
+		for i < int32(len(elsV)) {
+			var el int32 = elsV[i]
 			var row int32 = -1
 			var valid int32 = 0
 			port.BytesDrop(value, 0)
@@ -637,13 +662,14 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 }
 
 func RsObjectPlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *port.Cells, base []byte, rows *port.Cells, names *port.Bytes) int32 {
+	elsV := els.V
 	port.CellsDrop(rows, 0)
 	port.BytesDrop(names, 0)
 	var pass int32 = 0
 	for pass < 2 {
 		var i int32 = 0
-		for i < port.CellsLen(els) {
-			var el int32 = port.CellsAt(els, i)
+		for i < int32(len(elsV)) {
+			var el int32 = elsV[i]
 			if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagObject() {
 				var data *port.Bytes = port.NewBytes()
 				var url *port.Bytes = port.NewBytes()
@@ -666,17 +692,19 @@ func RsObjectPlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *p
 }
 
 func rsNextCss(st *port.Cells) int32 {
-	port.CellsSet(st, 7, port.CellsAt(st, 7)+1)
+	stV := st.V
+	stV[7] = (stV[7] + 1)
 	rsPhase(st, 5)
 	return 0
 }
 
 func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, pending *port.Cells, url *port.Bytes) int32 {
-	if port.CellsAt(st, 2) > 0 {
-		return port.CellsAt(st, 2)
+	stV := st.V
+	if stV[2] > 0 {
+		return stV[2]
 	}
-	for port.CellsAt(st, 0) < 10 {
-		var phase int32 = port.CellsAt(st, 0)
+	for stV[0] < 10 {
+		var phase int32 = stV[0]
 		var i int32 = RsAt(st)
 		var n int32 = port.CellsLen(rows) / 7
 		if phase == 0 {
@@ -684,7 +712,7 @@ func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, p
 				return rsCommand(st, RsSheet())
 			}
 			rsPhase(st, 1)
-			if port.CellsAt(st, 5) > 0 {
+			if stV[5] > 0 {
 				return rsCommand(st, RsCascade())
 			}
 		}
@@ -713,7 +741,7 @@ func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, p
 			return rsCommand(st, RsLinkImages())
 		}
 		if phase == 5 {
-			var pseudo int32 = port.CellsAt(st, 7)
+			var pseudo int32 = stV[7]
 			var flag int32 = 1
 			if pseudo == 2 {
 				flag = 2
@@ -722,12 +750,12 @@ func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, p
 				flag = 4
 			}
 			if pseudo >= 4 {
-				if port.CellsAt(st, 10) == 1 {
+				if stV[10] == 1 {
 					rsPhase(st, 11)
 				} else {
 					rsPhase(st, 7)
 				}
-			} else if (pseudo == 0) || (((port.CellsAt(st, 6) / flag) % 2) == 1) {
+			} else if (pseudo == 0) || (((stV[6] / flag) % 2) == 1) {
 				return rsCommand(st, RsPlanCss())
 			} else {
 				rsNextCss(st)
@@ -753,16 +781,16 @@ func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, p
 			rsPhase(st, 10)
 		}
 	}
-	if port.CellsAt(st, 0) == 11 {
+	if stV[0] == 11 {
 		return rsCommand(st, RsLinkImages())
 	}
-	if port.CellsAt(st, 0) == 10 {
+	if stV[0] == 10 {
 		// A round that deferred something (wasm's) runs again and appends
 		// its faces then; a pending one appended now would be appended twice.
 		var skipping int32 = 1
 		for skipping == 1 {
 			var skipRow int32 = RsAt(st)
-			if (skipRow < (port.CellsLen(rows) / 9)) && (port.CellsAt(st, 4) > 0) {
+			if (skipRow < (port.CellsLen(rows) / 9)) && (stV[4] > 0) {
 				if RsFaceWanted(st, rows, names, skipRow) == 0 {
 					rsAdvance(st)
 				} else {
@@ -785,16 +813,18 @@ func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, p
 }
 
 func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.Cells, result int32, handle int32) int32 {
-	var cmd int32 = port.CellsAt(st, 2)
-	var phase int32 = port.CellsAt(st, 0)
+	stV := st.V
+	rowsV := rows.V
+	var cmd int32 = stV[2]
+	var phase int32 = stV[0]
 	var i int32 = RsAt(st)
 	var dependency int32 = 0
-	if ((i * 7) + 1) < port.CellsLen(rows) {
-		if (port.CellsAt(rows, (i*7)+1) == -2) || (port.CellsAt(rows, (i*7)+1) == -4) {
+	if ((i * 7) + 1) < int32(len(rowsV)) {
+		if (rowsV[(i*7)+1] == -2) || (rowsV[(i*7)+1] == -4) {
 			dependency = 1
 		}
 	}
-	port.CellsSet(st, 2, 0)
+	stV[2] = 0
 	if cmd == RsFetchSheet() {
 		rsDefer(st, result)
 		if result == 0 {
@@ -807,7 +837,7 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 	}
 	if (cmd == RsBuildSheet()) || (cmd == RsCloneSheet()) {
 		rsCount(st)
-		port.CellsSet(st, 5, port.CellsAt(st, 5)+1)
+		stV[5] = (stV[5] + 1)
 	}
 	if cmd == RsMarkSheet() {
 		rsAdvance(st)
@@ -857,7 +887,7 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 		}
 	}
 	if cmd == RsLookupCss() {
-		var density int32 = port.CellsAt(rows, (i*7)+4)
+		var density int32 = rowsV[(i*7)+4]
 		// An async retry rediscovers cached gradients; an unchanged slot is not a newly filled position.
 		if (result == 1) && ((density < 0) || (density == handle)) {
 			rsCommand(st, RsDiscoverImage())
@@ -871,8 +901,8 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 		rsDefer(st, result)
 		if result == 0 {
 			if phase == 2 {
-				port.CellsPush(pending, port.CellsAt(rows, (i*7)+5))
-				port.CellsPush(pending, port.CellsAt(rows, (i*7)+6))
+				port.CellsPush(pending, rowsV[(i*7)+5])
+				port.CellsPush(pending, rowsV[(i*7)+6])
 				port.CellsPush(pending, handle)
 				rsAdvance(st)
 			} else {
@@ -893,7 +923,7 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 		if (phase == 3) || (dependency == 1) {
 			rsCount(st)
 			rsCommand(st, RsDiscoverImage())
-		} else if port.CellsAt(rows, (i*7)+4) >= 0 {
+		} else if rowsV[(i*7)+4] >= 0 {
 			rsCommand(st, RsAttachCssDensity())
 		} else {
 			rsCommand(st, RsAttachCss())
@@ -905,7 +935,7 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 	}
 	if cmd == RsDiscoverImage() {
 		if (phase == 6) && (result == 1) {
-			port.CellsSet(st, 10, 1)
+			stV[10] = 1
 		}
 		rsAdvance(st)
 	}
@@ -913,10 +943,10 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 		rsPhase(st, 8)
 	}
 	if cmd == RsLookupObject() {
-		port.CellsSet(st, 8, result)
-		if port.CellsAt(rows, (i*7)+6) == 0 {
+		stV[8] = result
+		if rowsV[(i*7)+6] == 0 {
 			if result < 0 {
-				port.CellsSet(st, 9, 0)
+				stV[9] = 0
 				rsCommand(st, RsStoreObject())
 			} else {
 				rsAdvance(st)
@@ -930,15 +960,15 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 		if result == 6 {
 			rsAdvance(st)
 		} else if result == 0 {
-			if port.CellsAt(st, 8) != 1 {
+			if stV[8] != 1 {
 				rsCount(st)
-				port.CellsSet(st, 9, 1)
+				stV[9] = 1
 				rsCommand(st, RsStoreObject())
 			} else {
 				rsAdvance(st)
 			}
-		} else if port.CellsAt(st, 8) < 0 {
-			port.CellsSet(st, 9, 0)
+		} else if stV[8] < 0 {
+			stV[9] = 0
 			rsCommand(st, RsStoreObject())
 		} else {
 			rsAdvance(st)
@@ -963,7 +993,7 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 		rsDefer(st, result)
 		// R1: a face a later round will append still precedes face nought.
 		if result == 6 {
-			port.CellsSet(st, 11, port.CellsAt(st, 11)+1)
+			stV[11] = (stV[11] + 1)
 		}
 		if result == 0 {
 			rsCommand(st, RsDecodeFace())
@@ -979,13 +1009,13 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 		}
 	}
 	if (cmd == RsAppendFace()) || (cmd == RsPendingFace()) {
-		var group int32 = port.CellsAt(rows, i*9)
+		var group int32 = rowsV[i*9]
 		// A pending face stands for its rule as a fetched one does.
-		port.CellsSet(st, 11, port.CellsAt(st, 11)+1)
-		if (cmd == RsAppendFace()) && (port.CellsAt(rows, (i*9)+7) <= 0) {
+		stV[11] = (stV[11] + 1)
+		if (cmd == RsAppendFace()) && (rowsV[(i*9)+7] <= 0) {
 			rsCount(st)
 		}
-		for (RsAt(st) < (port.CellsLen(rows) / 9)) && (port.CellsAt(rows, RsAt(st)*9) == group) {
+		for (RsAt(st) < (int32(len(rowsV)) / 9)) && (rowsV[RsAt(st)*9] == group) {
 			rsAdvance(st)
 		}
 	}

@@ -28,6 +28,7 @@ func BoCells() int32 {
 }
 
 func BoParentOf(items *port.Cells, i int32) int32 {
+	itemsV := items.V
 	// The nearest earlier bookmark with a lower level, or nothing
 	// if there is none -- which is the whole of the nesting rule.
 	//
@@ -46,17 +47,17 @@ func BoParentOf(items *port.Cells, i int32) int32 {
 	// three. The alternative is to invent an empty item to hang it
 	// on, which would put a bookmark in the file that no element
 	// asked for and that has nowhere to point.
-	var n int32 = port.CellsLen(items) / 2
+	var n int32 = int32(len(itemsV)) / 2
 	if i >= n {
 		return BoNone()
 	}
 	if i < 0 {
 		return BoNone()
 	}
-	var mine int32 = port.CellsAt(items, i*2)
+	var mine int32 = itemsV[i*2]
 	var j int32 = i - 1
 	for j >= 0 {
-		if port.CellsAt(items, j*2) < mine {
+		if itemsV[j*2] < mine {
 			return j
 		}
 		j -= 1
@@ -65,16 +66,17 @@ func BoParentOf(items *port.Cells, i int32) int32 {
 }
 
 func boEndOf(items *port.Cells, i int32) int32 {
+	itemsV := items.V
 	// One past the last item in `i`'s own run -- the first later
 	// item at `i`'s level or above, or the end of the list. A run
 	// is contiguous because the input is in document order, which
 	// is what lets everything here be a forward walk rather than a
 	// recursion.
-	var n int32 = port.CellsLen(items) / 2
-	var mine int32 = port.CellsAt(items, i*2)
+	var n int32 = int32(len(itemsV)) / 2
+	var mine int32 = itemsV[i*2]
 	var j int32 = i + 1
 	for j < n {
-		if port.CellsAt(items, j*2) <= mine {
+		if itemsV[j*2] <= mine {
 			return j
 		}
 		j += 1
@@ -83,6 +85,7 @@ func boEndOf(items *port.Cells, i int32) int32 {
 }
 
 func boVisibleFrom(items *port.Cells, from int32, stop int32) int32 {
+	itemsV := items.V
 	// §12.3.3's recursion, which is NOT a count of descendants:
 	//
 	//   Step 1. Initialize Count to zero.
@@ -104,7 +107,7 @@ func boVisibleFrom(items *port.Cells, from int32, stop int32) int32 {
 	var j int32 = from
 	for j < stop {
 		seen += 1
-		if port.CellsAt(items, (j*2)+1) == BoClosed() {
+		if itemsV[(j*2)+1] == BoClosed() {
 			j = boEndOf(items, j)
 		} else {
 			j += 1
@@ -114,6 +117,7 @@ func boVisibleFrom(items *port.Cells, from int32, stop int32) int32 {
 }
 
 func BoCount(items *port.Cells, i int32) int32 {
+	itemsV := items.V
 	// The `/Count` an item carries, with NOTHING written as zero.
 	//
 	// ZERO IS UNAMBIGUOUS AND THAT IS WHY IT IS THE SENTINEL. Table
@@ -130,7 +134,7 @@ func BoCount(items *port.Cells, i int32) int32 {
 	// value is the number of descendants that would be visible if
 	// the outline item were opened` -- so the arithmetic is done
 	// once and the sign is put on afterwards.
-	var n int32 = port.CellsLen(items) / 2
+	var n int32 = int32(len(itemsV)) / 2
 	if i >= n {
 		return 0
 	}
@@ -151,13 +155,14 @@ func BoCount(items *port.Cells, i int32) int32 {
 	// the same line. A guard here returning zero early was
 	// removed once a mutation showed it could not change an
 	// answer.
-	if port.CellsAt(items, (i*2)+1) == BoClosed() {
+	if itemsV[(i*2)+1] == BoClosed() {
 		return 0 - under
 	}
 	return under
 }
 
 func BoRootCount(items *port.Cells) int32 {
+	itemsV := items.V
 	// The outline dictionary's own `/Count`: `total number of
 	// visible outline items at all levels of the outline`, which
 	// `cannot be negative` and `shall be omitted if there are no
@@ -167,11 +172,12 @@ func BoRootCount(items *port.Cells) int32 {
 	// an unbroken chain of open ancestors -- so this is the same
 	// walk as an item's own count, started before the first item
 	// and with no level to stop at.
-	var n int32 = port.CellsLen(items) / 2
+	var n int32 = int32(len(itemsV)) / 2
 	return boVisibleFrom(items, 0, n)
 }
 
 func boSibling(items *port.Cells, i int32, step int32, n int32) int32 {
+	itemsV := items.V
 	// The nearest item either side of `i` that shares its parent.
 	//
 	// SIBLINGS SHARE A PARENT AND NOT A LEVEL, which is only
@@ -219,7 +225,7 @@ func boSibling(items *port.Cells, i int32, step int32, n int32) int32 {
 			return BoNone()
 		}
 		if parent != BoNone() {
-			if port.CellsAt(items, j*2) <= port.CellsAt(items, parent*2) {
+			if itemsV[j*2] <= itemsV[parent*2] {
 				return BoNone()
 			}
 		}
@@ -233,6 +239,7 @@ func boSibling(items *port.Cells, i int32, step int32, n int32) int32 {
 }
 
 func BoTree(out *port.Cells, items *port.Cells) int32 {
+	itemsV := items.V
 	// Six numbers an item: parent, prev, next, first, last and
 	// count, each an index into the same list or `bo-none`.
 	//
@@ -244,7 +251,7 @@ func BoTree(out *port.Cells, items *port.Cells) int32 {
 	// with no pointers in it, which is what lets the identity gate
 	// hash it.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(items) / 2
+	var n int32 = int32(len(itemsV)) / 2
 	var i int32 = 0
 	for i < n {
 		port.CellsPush(out, BoParentOf(items, i))

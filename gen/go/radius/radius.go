@@ -67,6 +67,7 @@ func rdTighter(la int32, sa int32, lb int32, sb int32) int32 {
 }
 
 func RdUsed(out *port.Cells, in *port.Cells, w int32, h int32) int32 {
+	inV := in.V
 	// The eight used radii, pushed in the order they are given:
 	// top-left across and down, then top-right, bottom-right,
 	// bottom-left -- which is `border-radius`'s own clockwise order
@@ -77,17 +78,17 @@ func RdUsed(out *port.Cells, in *port.Cells, w int32, h int32) int32 {
 	// `rd-length` eight times; a shorthand that gave one value for
 	// several corners has already been expanded by the cascade.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(in) < 16 {
+	if int32(len(inV)) < 16 {
 		return 0
 	}
-	var tlh int32 = RdOne(port.CellsAt(in, 0), port.CellsAt(in, 1), w)
-	var tlv int32 = RdOne(port.CellsAt(in, 2), port.CellsAt(in, 3), h)
-	var trh int32 = RdOne(port.CellsAt(in, 4), port.CellsAt(in, 5), w)
-	var trv int32 = RdOne(port.CellsAt(in, 6), port.CellsAt(in, 7), h)
-	var brh int32 = RdOne(port.CellsAt(in, 8), port.CellsAt(in, 9), w)
-	var brv int32 = RdOne(port.CellsAt(in, 10), port.CellsAt(in, 11), h)
-	var blh int32 = RdOne(port.CellsAt(in, 12), port.CellsAt(in, 13), w)
-	var blv int32 = RdOne(port.CellsAt(in, 14), port.CellsAt(in, 15), h)
+	var tlh int32 = RdOne(inV[0], inV[1], w)
+	var tlv int32 = RdOne(inV[2], inV[3], h)
+	var trh int32 = RdOne(inV[4], inV[5], w)
+	var trv int32 = RdOne(inV[6], inV[7], h)
+	var brh int32 = RdOne(inV[8], inV[9], w)
+	var brv int32 = RdOne(inV[10], inV[11], h)
+	var blh int32 = RdOne(inV[12], inV[13], w)
+	var blv int32 = RdOne(inV[14], inV[15], h)
 	var lim int32 = 0
 	var sum int32 = 0
 	// The tightest of the four sides, and only if it binds:
@@ -221,6 +222,7 @@ func rdPair(out *port.Cells, across int32, down int32, side int32, ends int32) i
 }
 
 func RdStep(out *port.Cells, in *port.Cells, top int32, right int32, bottom int32, left int32) int32 {
+	inV := in.V
 	// Eight radii stepped inwards by one frame of thicknesses --
 	// a border, or a padding. EACH RADIUS LOSES THE THICKNESS OF
 	// ITS OWN SIDE: a top-left horizontal radius runs along the
@@ -229,13 +231,13 @@ func RdStep(out *port.Cells, in *port.Cells, top int32, right int32, bottom int3
 	// on a box whose borders are all the same width, which is most
 	// boxes.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(in) < 8 {
+	if int32(len(inV)) < 8 {
 		return 0
 	}
-	rdPair(out, port.CellsAt(in, 0), port.CellsAt(in, 1), left, top)
-	rdPair(out, port.CellsAt(in, 2), port.CellsAt(in, 3), right, top)
-	rdPair(out, port.CellsAt(in, 4), port.CellsAt(in, 5), right, bottom)
-	rdPair(out, port.CellsAt(in, 6), port.CellsAt(in, 7), left, bottom)
+	rdPair(out, inV[0], inV[1], left, top)
+	rdPair(out, inV[2], inV[3], right, top)
+	rdPair(out, inV[4], inV[5], right, bottom)
+	rdPair(out, inV[6], inV[7], left, bottom)
 	return 0
 }
 

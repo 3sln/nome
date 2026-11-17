@@ -45,10 +45,11 @@ func fzLatinLen() int32 {
 }
 
 func fzFold(h int32, c *port.Cells) int32 {
-	var acc int32 = ((h * 31) + port.CellsLen(c)) % 65521
+	cV := c.V
+	var acc int32 = ((h * 31) + int32(len(cV))) % 65521
 	var i int32 = 0
-	for i < port.CellsLen(c) {
-		acc = ((acc * 31) + (port.CellsAt(c, i) % 65521)) % 65521
+	for i < int32(len(cV)) {
+		acc = ((acc * 31) + (cV[i] % 65521)) % 65521
 		i += 1
 	}
 	return acc

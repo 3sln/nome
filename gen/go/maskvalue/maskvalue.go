@@ -16,20 +16,22 @@ import (
 var mvDefault [10]int32 = [10]int32{98, 111, 114, 100, 101, 114, 45, 98, 111, 120}
 
 func MvStart(data *port.Cells) int32 {
-	var n int32 = port.CellsLen(data)
+	dataV := data.V
+	var n int32 = int32(len(dataV))
 	if n >= 3 {
-		if (port.CellsAt(data, n-1) == -1182001) && (port.CellsAt(data, n-3) == -1182001) {
-			return port.CellsAt(data, n-2)
+		if (dataV[n-1] == -1182001) && (dataV[n-3] == -1182001) {
+			return dataV[n-2]
 		}
 	}
 	return -1
 }
 
 func MvLattice(data *port.Cells) int32 {
+	dataV := data.V
 	var n int32 = borderimage.BePrefix(data)
 	if n >= 3 {
-		if (port.CellsAt(data, n-1) == -1182002) && (port.CellsAt(data, n-3) == -1182002) {
-			return port.CellsAt(data, n-2)
+		if (dataV[n-1] == -1182002) && (dataV[n-3] == -1182002) {
+			return dataV[n-2]
 		}
 	}
 	return -1
@@ -74,7 +76,8 @@ func mvMaskSlot(field int32) int32 {
 }
 
 func MvAlias(t []byte, rows *port.Cells, bytes *port.Bytes, alias *port.Cells) int32 {
-	svgasset.SaCopy(rows, 0, port.CellsLen(rows), alias)
+	rowsV := rows.V
+	svgasset.SaCopy(rows, 0, int32(len(rowsV)), alias)
 	var i int32 = 0
 	var n int32 = usedtext.UtNodeCount(rows)
 	var el int32 = 0
@@ -95,7 +98,7 @@ func MvAlias(t []byte, rows *port.Cells, bytes *port.Bytes, alias *port.Cells) i
 			var k int32 = 0
 			if src >= 0 {
 				for k < 3 {
-					port.CellsSet(alias, dst+k, port.CellsAt(rows, src+k))
+					port.CellsSet(alias, dst+k, rowsV[src+k])
 					k += 1
 				}
 			} else {
@@ -131,13 +134,14 @@ var mvRows [30]int32 = [30]int32{
 }
 
 func MvKey(t []byte, rows *port.Cells, el int32, slot int32, layer int32) int32 {
+	rowsV := rows.V
 	var at int32 = usedtext.UtAt(rows, el, slot)
 	var item *port.Cells = port.NewCells()
 	var word int32 = 0
 	if at < 0 {
 		return -1
 	}
-	valuelist.VlItem(t, port.CellsAt(rows, at), port.CellsAt(rows, at)+port.CellsAt(rows, at+1), layer, item)
+	valuelist.VlItem(t, rowsV[at], rowsV[at]+rowsV[at+1], layer, item)
 	var from int32 = port.CellsAt(item, 0)
 	var n int32 = port.CellsAt(item, 1) - from
 	for word < 15 {

@@ -86,12 +86,13 @@ func pushAssigned(stack *port.Cells, nodes *port.Cells, slotof *port.Cells, slot
 }
 
 func reverseRun(stack *port.Cells, at int32, count int32) int32 {
+	stackV := stack.V
 	var i int32 = 0
 	for i < (count / 2) {
-		var a int32 = port.CellsAt(stack, at+i)
-		var b int32 = port.CellsAt(stack, at+((count-1)-i))
-		port.CellsSet(stack, at+i, b)
-		port.CellsSet(stack, at+((count-1)-i), a)
+		var a int32 = stackV[at+i]
+		var b int32 = stackV[at+((count-1)-i)]
+		stackV[at+i] = b
+		stackV[at+((count-1)-i)] = a
 		i += 1
 	}
 	return count
@@ -126,11 +127,12 @@ func FlatChildren(out *port.Cells, stack *port.Cells, nodes *port.Cells, slotof 
 }
 
 func Probe(out *port.Cells, stack *port.Cells, nodes *port.Cells, slotof *port.Cells, root int32) int32 {
+	nodesV := nodes.V
 	// Through the identity gate: every node's flattened child count
 	// and the nodes themselves, mixed -- so four languages have to
 	// agree about the ORDER a slot's assignments come back in and not
 	// only about how many there are.
-	var n int32 = port.CellsLen(nodes) / 13
+	var n int32 = int32(len(nodesV)) / 13
 	var acc int32 = 0
 	var i int32 = 0
 	for i < n {

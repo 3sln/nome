@@ -13,8 +13,9 @@ func BrLimit() int32 {
 }
 
 func brFail(st *port.Cells, e int32) int32 {
-	if port.CellsAt(st, 2) == 0 {
-		port.CellsSet(st, 2, e)
+	stV := st.V
+	if stV[2] == 0 {
+		stV[2] = e
 	}
 	return 0
 }
@@ -30,25 +31,26 @@ func brPow(n int32) int32 {
 }
 
 func BrBits(src []byte, st *port.Cells, n int32) int32 {
-	if port.CellsAt(st, 2) != 0 {
+	stV := st.V
+	if stV[2] != 0 {
 		return 0
 	}
 	var value int32 = 0
 	var scale int32 = 1
 	var i int32 = 0
 	for i < n {
-		var at int32 = port.CellsAt(st, 0)
-		var bit int32 = port.CellsAt(st, 1)
+		var at int32 = stV[0]
+		var bit int32 = stV[1]
 		if at >= port.BlobLen(src) {
 			brFail(st, 2)
 			return 0
 		}
 		value += scale * ((port.BlobU8(src, at) / brPow(bit)) % 2)
 		if bit == 7 {
-			port.CellsSet(st, 0, at+1)
-			port.CellsSet(st, 1, 0)
+			stV[0] = (at + 1)
+			stV[1] = 0
 		} else {
-			port.CellsSet(st, 1, bit+1)
+			stV[1] = (bit + 1)
 		}
 		scale *= 2
 		i += 1
@@ -57,7 +59,8 @@ func BrBits(src []byte, st *port.Cells, n int32) int32 {
 }
 
 func brAlign(src []byte, st *port.Cells) int32 {
-	var bit int32 = port.CellsAt(st, 1)
+	stV := st.V
+	var bit int32 = stV[1]
 	if bit > 0 {
 		if BrBits(src, st, 8-bit) != 0 {
 			brFail(st, 1)
@@ -88,8 +91,9 @@ func brZero(a *port.Cells, n int32) int32 {
 }
 
 func brBuild(lens *port.Cells, trees *port.Cells, st *port.Cells) int32 {
+	lensV := lens.V
 	var root int32 = port.CellsLen(trees)
-	var n int32 = port.CellsLen(lens)
+	var n int32 = int32(len(lensV))
 	var k int32 = 0
 	var used int32 = 0
 	var only int32 = 0
@@ -101,7 +105,7 @@ func brBuild(lens *port.Cells, trees *port.Cells, st *port.Cells) int32 {
 	port.CellsSet(trees, root, -1)
 	k = 0
 	for k < n {
-		var span int32 = port.CellsAt(lens, k)
+		var span int32 = lensV[k]
 		if (span < 0) || (span > 15) {
 			brFail(st, 1)
 			return root
@@ -129,7 +133,7 @@ func brBuild(lens *port.Cells, trees *port.Cells, st *port.Cells) int32 {
 		port.CellsSet(trees, root+17+k, offset)
 		var j int32 = 0
 		for j < n {
-			if port.CellsAt(lens, j) == k {
+			if lensV[j] == k {
 				port.CellsPush(trees, j)
 			}
 			j += 1
@@ -140,10 +144,12 @@ func brBuild(lens *port.Cells, trees *port.Cells, st *port.Cells) int32 {
 }
 
 func brSymbol(src []byte, st *port.Cells, trees *port.Cells, root int32) int32 {
-	if port.CellsAt(st, 2) != 0 {
+	stV := st.V
+	treesV := trees.V
+	if stV[2] != 0 {
 		return 0
 	}
-	var single int32 = port.CellsAt(trees, root)
+	var single int32 = treesV[root]
 	var code int32 = 0
 	var first int32 = 0
 	var span int32 = 1
@@ -152,9 +158,9 @@ func brSymbol(src []byte, st *port.Cells, trees *port.Cells, root int32) int32 {
 	}
 	for span <= 15 {
 		code = (code * 2) + BrBits(src, st, 1)
-		var count int32 = port.CellsAt(trees, root+1+span)
+		var count int32 = treesV[root+1+span]
 		if (code - first) < count {
-			return port.CellsAt(trees, port.CellsAt(trees, root+17+span)+(code-first))
+			return treesV[treesV[root+17+span]+(code-first)]
 		}
 		first = (first + count) * 2
 		span += 1
@@ -164,6 +170,7 @@ func brSymbol(src []byte, st *port.Cells, trees *port.Cells, root int32) int32 {
 }
 
 func brTree(src []byte, st *port.Cells, trees *port.Cells, alphabet int32) int32 {
+	stV := st.V
 	var lens *port.Cells = port.NewCells()
 	var skip int32 = BrBits(src, st, 2)
 	brZero(lens, alphabet)
@@ -245,7 +252,7 @@ func brTree(src []byte, st *port.Cells, trees *port.Cells, alphabet int32) int32
 		var repeat int32 = 0
 		var repeatlen int32 = 0
 		var left int32 = 32768
-		for (sym < alphabet) && (left > 0) && (port.CellsAt(st, 2) == 0) {
+		for (sym < alphabet) && (left > 0) && (stV[2] == 0) {
 			var span int32 = brSymbol(src, st, ct, root)
 			if span < 16 {
 				repeat = 0
@@ -295,6 +302,7 @@ func brTree(src []byte, st *port.Cells, trees *port.Cells, alphabet int32) int32
 }
 
 func brMap(src []byte, st *port.Cells, cmap *port.Cells, size int32) int32 {
+	stV := st.V
 	var n int32 = 1 + brVar(src, st)
 	var rle int32 = 0
 	var trees *port.Cells = port.NewCells()
@@ -307,7 +315,7 @@ func brMap(src []byte, st *port.Cells, cmap *port.Cells, size int32) int32 {
 	}
 	var root int32 = brTree(src, st, trees, n+rle)
 	var i int32 = 0
-	for (i < size) && (port.CellsAt(st, 2) == 0) {
+	for (i < size) && (stV[2] == 0) {
 		var code int32 = brSymbol(src, st, trees, root)
 		if (code > 0) && (code <= rle) {
 			var run int32 = brPow(code) + BrBits(src, st, code)
@@ -358,17 +366,18 @@ func brBlocklen(src []byte, st *port.Cells, trees *port.Cells, root int32) int32
 }
 
 func brSwitch(src []byte, st *port.Cells, trees *port.Cells, blocks *port.Cells, cat int32) int32 {
+	blocksV := blocks.V
 	var at int32 = cat * 7
-	var remain int32 = port.CellsAt(blocks, at+3)
+	var remain int32 = blocksV[at+3]
 	if remain == 0 {
-		var code int32 = brSymbol(src, st, trees, port.CellsAt(blocks, at+1))
-		var n int32 = port.CellsAt(blocks, at)
+		var code int32 = brSymbol(src, st, trees, blocksV[at+1])
+		var n int32 = blocksV[at]
 		var kind int32 = code - 2
 		if code == 0 {
-			kind = port.CellsAt(blocks, at+5)
+			kind = blocksV[at+5]
 		}
 		if code == 1 {
-			kind = 1 + port.CellsAt(blocks, at+6)
+			kind = 1 + blocksV[at+6]
 		}
 		if kind >= n {
 			kind -= n
@@ -377,37 +386,38 @@ func brSwitch(src []byte, st *port.Cells, trees *port.Cells, blocks *port.Cells,
 			brFail(st, 1)
 			return 0
 		}
-		var last int32 = port.CellsAt(blocks, at+6)
-		var span int32 = brBlocklen(src, st, trees, port.CellsAt(blocks, at+2))
-		port.CellsSet(blocks, at+5, last)
-		port.CellsSet(blocks, at+6, kind)
-		port.CellsSet(blocks, at+4, kind)
-		port.CellsSet(blocks, at+3, span)
+		var last int32 = blocksV[at+6]
+		var span int32 = brBlocklen(src, st, trees, blocksV[at+2])
+		blocksV[at+5] = last
+		blocksV[at+6] = kind
+		blocksV[at+4] = kind
+		blocksV[at+3] = span
 	}
-	var left int32 = port.CellsAt(blocks, at+3)
-	port.CellsSet(blocks, at+3, left-1)
-	return port.CellsAt(blocks, at+4)
+	var left int32 = blocksV[at+3]
+	blocksV[at+3] = (left - 1)
+	return blocksV[at+4]
 }
 
 func brUpper(word *port.Cells, at int32) int32 {
-	var c int32 = port.CellsAt(word, at)
-	var n int32 = port.CellsLen(word)
+	wordV := word.V
+	var c int32 = wordV[at]
+	var n int32 = int32(len(wordV))
 	if c < 192 {
 		if (c >= 97) && (c <= 122) {
-			port.CellsSet(word, at, c^32)
+			wordV[at] = (c ^ 32)
 		}
 		return 1
 	}
 	if c < 224 {
 		if (at + 1) < n {
-			var v int32 = port.CellsAt(word, at+1)
-			port.CellsSet(word, at+1, v^32)
+			var v int32 = wordV[at+1]
+			wordV[at+1] = (v ^ 32)
 		}
 		return 2
 	}
 	if (at + 2) < n {
-		var v int32 = port.CellsAt(word, at+2)
-		port.CellsSet(word, at+2, v^5)
+		var v int32 = wordV[at+2]
+		wordV[at+2] = (v ^ 5)
 	}
 	return 3
 }
@@ -467,6 +477,8 @@ func BrDictionary(span int32, id int32, word *port.Cells) int32 {
 }
 
 func brCompressed(src []byte, st *port.Cells, out *port.Bytes, length int32, window int32, distances *port.Cells) int32 {
+	stV := st.V
+	distancesV := distances.V
 	var trees *port.Cells = port.NewCells()
 	var blocks *port.Cells = port.NewCells()
 	var modes *port.Cells = port.NewCells()
@@ -527,7 +539,7 @@ func brCompressed(src []byte, st *port.Cells, out *port.Bytes, length int32, win
 		port.CellsPush(dr, root)
 		i += 1
 	}
-	for (port.BytesLen(out) < end) && (port.CellsAt(st, 2) == 0) {
+	for (port.BytesLen(out) < end) && (stV[2] == 0) {
 		steps += 1
 		if steps > (length + (port.BlobLen(src) * 8) + 1024) {
 			brFail(st, 1)
@@ -550,7 +562,7 @@ func brCompressed(src []byte, st *port.Cells, out *port.Bytes, length int32, win
 			brFail(st, 1)
 			return 0
 		}
-		for (j < ins) && (port.CellsAt(st, 2) == 0) {
+		for (j < ins) && (stV[2] == 0) {
 			var lb int32 = brSwitch(src, st, trees, blocks, 0)
 			var mode int32 = port.CellsAt(modes, lb)
 			var literalpos int32 = port.BytesLen(out)
@@ -594,7 +606,7 @@ func brCompressed(src []byte, st *port.Cells, out *port.Bytes, length int32, win
 			maxdist = window
 		}
 		if dc < 16 {
-			dist = port.CellsAt(distances, brotlidata.BdShortindexData[dc]) + brotlidata.BdShortdeltaData[dc]
+			dist = distancesV[brotlidata.BdShortindexData[dc]] + brotlidata.BdShortdeltaData[dc]
 		}
 		if dist <= 0 {
 			brFail(st, 1)
@@ -620,13 +632,13 @@ func brCompressed(src []byte, st *port.Cells, out *port.Bytes, length int32, win
 				return 0
 			}
 			if dc > 0 {
-				var a int32 = port.CellsAt(distances, 1)
-				var b int32 = port.CellsAt(distances, 2)
-				var c int32 = port.CellsAt(distances, 3)
-				port.CellsSet(distances, 0, a)
-				port.CellsSet(distances, 1, b)
-				port.CellsSet(distances, 2, c)
-				port.CellsSet(distances, 3, dist)
+				var a int32 = distancesV[1]
+				var b int32 = distancesV[2]
+				var c int32 = distancesV[3]
+				distancesV[0] = a
+				distancesV[1] = b
+				distancesV[2] = c
+				distancesV[3] = dist
 			}
 			j = 0
 			for j < copyspan {

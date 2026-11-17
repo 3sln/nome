@@ -31,22 +31,28 @@ import (
 )
 
 func StFontPack(ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, out *port.Cells) int32 {
+	ffV := ff.V
+	fnmV := fnm.V
+	ftxV := ftx.V
+	coverV := cover.V
+	rangesV := ranges.V
 	port.CellsDrop(out, 0)
-	port.CellsPush(out, port.CellsLen(ff))
-	svgasset.SaCopy(ff, 0, port.CellsLen(ff), out)
-	port.CellsPush(out, port.CellsLen(fnm))
-	svgasset.SaCopy(fnm, 0, port.CellsLen(fnm), out)
-	port.CellsPush(out, port.CellsLen(ftx))
-	svgasset.SaCopy(ftx, 0, port.CellsLen(ftx), out)
-	port.CellsPush(out, port.CellsLen(cover))
-	svgasset.SaCopy(cover, 0, port.CellsLen(cover), out)
-	port.CellsPush(out, port.CellsLen(ranges))
-	svgasset.SaCopy(ranges, 0, port.CellsLen(ranges), out)
+	port.CellsPush(out, int32(len(ffV)))
+	svgasset.SaCopy(ff, 0, int32(len(ffV)), out)
+	port.CellsPush(out, int32(len(fnmV)))
+	svgasset.SaCopy(fnm, 0, int32(len(fnmV)), out)
+	port.CellsPush(out, int32(len(ftxV)))
+	svgasset.SaCopy(ftx, 0, int32(len(ftxV)), out)
+	port.CellsPush(out, int32(len(coverV)))
+	svgasset.SaCopy(cover, 0, int32(len(coverV)), out)
+	port.CellsPush(out, int32(len(rangesV)))
+	svgasset.SaCopy(ranges, 0, int32(len(rangesV)), out)
 	return 0
 }
 
 func stPart(packed *port.Cells, at int32, out *port.Cells) int32 {
-	var n int32 = port.CellsAt(packed, at)
+	packedV := packed.V
+	var n int32 = packedV[at]
 	svgasset.SaCopy(packed, at+1, n, out)
 	return at + 1 + n
 }
@@ -66,10 +72,11 @@ func StAnchorBounds(anchor int32, rtl int32, initial int32, left int32, right in
 }
 
 func StChunk(positions *port.Cells, i int32) int32 {
+	positionsV := positions.V
 	if i == 0 {
 		return 1
 	}
-	if (port.CellsAt(positions, i*5) != vectorpath.VpError()) || (port.CellsAt(positions, (i*5)+1) != vectorpath.VpError()) {
+	if (positionsV[i*5] != vectorpath.VpError()) || (positionsV[(i*5)+1] != vectorpath.VpError()) {
 		return 1
 	}
 	return 0
@@ -169,6 +176,7 @@ func stXmlSpace(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 }
 
 func stGather(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, parent *port.Cells, xmlspace int32, depth int32, raw *port.Cells, owners *port.Cells, offsets *port.Cells, computed *port.Cells, spaces *port.Cells) int32 {
+	parentV := parent.V
 	if depth > 128 {
 		return 0
 	}
@@ -199,7 +207,7 @@ func stGather(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 	var preserve int32 = xmlspace
 	var child int32 = dom.NodeAt(nodes, el, dom.NfFirst())
 	if depth == 0 {
-		svgasset.SaCopy(parent, 0, port.CellsLen(parent), paint)
+		svgasset.SaCopy(parent, 0, int32(len(parentV)), paint)
 	} else {
 		svgstyle.SsCompute(styles, values, el, parent, paint, port.NewCells())
 	}
@@ -220,23 +228,28 @@ func stGather(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 }
 
 func stStyle(offsets *port.Cells, computed *port.Cells, el int32, out *port.Cells) int32 {
+	offsetsV := offsets.V
+	computedV := computed.V
 	port.CellsDrop(out, 0)
-	var at int32 = port.CellsAt(offsets, el)
+	var at int32 = offsetsV[el]
 	if at < 0 {
 		return 0
 	}
-	svgasset.SaCopy(computed, at+1, port.CellsAt(computed, at), out)
+	svgasset.SaCopy(computed, at+1, computedV[at], out)
 	return 1
 }
 
 func StWhitespace(raw *port.Cells, owners *port.Cells, offsets *port.Cells, computed *port.Cells, spaces *port.Cells, cps *port.Cells, who *port.Cells) int32 {
+	rawV := raw.V
+	ownersV := owners.V
+	spacesV := spaces.V
 	var i int32 = 0
 	var pending int32 = -1
 	var last int32 = -1
 	var mode int32 = 0
-	for i < port.CellsLen(raw) {
-		var el int32 = port.CellsAt(owners, i)
-		var cp int32 = port.CellsAt(raw, i)
+	for i < int32(len(rawV)) {
+		var el int32 = ownersV[i]
+		var cp int32 = rawV[i]
 		if el != last {
 			var paint *port.Cells = port.NewCells()
 			stStyle(offsets, computed, el, paint)
@@ -244,12 +257,12 @@ func StWhitespace(raw *port.Cells, owners *port.Cells, offsets *port.Cells, comp
 			last = el
 		}
 		var policy int32 = mode
-		if (policy == 0) && (port.CellsAt(spaces, i) == 1) {
+		if (policy == 0) && (spacesV[i] == 1) {
 			policy = 1
 		}
 		if cp == 13 {
 			cp = 10
-			if ((i + 1) < port.CellsLen(raw)) && (port.CellsAt(raw, i+1) == 10) {
+			if ((i + 1) < int32(len(rawV))) && (rawV[i+1] == 10) {
 				i += 1
 			}
 		}
@@ -288,9 +301,11 @@ func StWhitespace(raw *port.Cells, owners *port.Cells, offsets *port.Cells, comp
 }
 
 func StPositionLists(nodes *port.Cells, attrs *port.Cells, text *port.Cells, who *port.Cells, offsets *port.Cells, computed *port.Cells, vw int32, vh int32, positions *port.Cells) int32 {
+	whoV := who.V
+	offsetsV := offsets.V
 	var i int32 = 0
 	var el int32 = 0
-	for i < port.CellsLen(who) {
+	for i < int32(len(whoV)) {
 		port.CellsPush(positions, vectorpath.VpError())
 		port.CellsPush(positions, vectorpath.VpError())
 		port.CellsPush(positions, 0)
@@ -299,7 +314,7 @@ func StPositionLists(nodes *port.Cells, attrs *port.Cells, text *port.Cells, who
 		i += 1
 	}
 	for el < dom.NodeCount(nodes) {
-		if port.CellsAt(offsets, el) >= 0 {
+		if offsetsV[el] >= 0 {
 			var paint *port.Cells = port.NewCells()
 			var p int32 = 0
 			stStyle(offsets, computed, el, paint)
@@ -328,8 +343,8 @@ func StPositionLists(nodes *port.Cells, attrs *port.Cells, text *port.Cells, who
 				}
 				svgdata.SdAttr(nodes, attrs, text, el, word, 0, raw)
 				StList(port.BytesBlob(raw), basis, port.CellsAt(paint, 33), rotation, list)
-				for c < port.CellsLen(who) {
-					if stDescendant(nodes, port.CellsAt(who, c), el) == 1 {
+				for c < int32(len(whoV)) {
+					if stDescendant(nodes, whoV[c], el) == 1 {
 						if (index < port.CellsLen(list)) || ((p == 4) && (port.CellsLen(list) > 0)) {
 							var li int32 = index
 							if li >= port.CellsLen(list) {
@@ -350,6 +365,7 @@ func StPositionLists(nodes *port.Cells, attrs *port.Cells, text *port.Cells, who
 }
 
 func stFace(faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, declarations *port.Cells, ranges *port.Cells, paint *port.Cells, cp int32) int32 {
+	paintV := paint.V
 	var family *port.Bytes = port.NewBytes()
 	var descriptor *port.Cells = port.NewCells()
 	var toks *port.Cells = port.NewCells()
@@ -361,16 +377,16 @@ func stFace(faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, de
 		i += 1
 	}
 	port.CellsPush(descriptor, 59)
-	pdfwrite.PwInt(descriptor, port.CellsAt(paint, 34)/1000000)
+	pdfwrite.PwInt(descriptor, paintV[34]/1000000)
 	port.CellsPush(descriptor, 59)
-	if port.CellsAt(paint, 35) == 1 {
+	if paintV[35] == 1 {
 		port.CellsPush(descriptor, 105)
 		port.CellsPush(descriptor, 116)
 		port.CellsPush(descriptor, 97)
 		port.CellsPush(descriptor, 108)
 		port.CellsPush(descriptor, 105)
 		port.CellsPush(descriptor, 99)
-	} else if port.CellsAt(paint, 35) == 2 {
+	} else if paintV[35] == 2 {
 		port.CellsPush(descriptor, 111)
 		port.CellsPush(descriptor, 98)
 		port.CellsPush(descriptor, 108)
@@ -387,7 +403,7 @@ func stFace(faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, de
 		port.CellsPush(descriptor, 108)
 	}
 	port.CellsPush(descriptor, 59)
-	pdfwrite.PwInt(descriptor, port.CellsAt(paint, 36)/10000)
+	pdfwrite.PwInt(descriptor, paintV[36]/10000)
 	port.CellsPush(descriptor, 37)
 	var bytes *port.Bytes = port.NewBytes()
 	var k int32 = 0
@@ -439,17 +455,18 @@ func StBaseline(kind int32, size int32, ascent int32, descent int32, xheight int
 }
 
 func stStyleOpen(paint *port.Cells, mode int32, stroke int32, tape *port.Cells) int32 {
+	paintV := paint.V
 	var dash *port.Cells = port.NewCells()
 	svgstyle.SsResolvedDashes(paint, dash)
 	port.CellsPush(tape, 25)
 	port.CellsPush(tape, 8+port.CellsLen(dash))
 	port.CellsPush(tape, mode)
 	port.CellsPush(tape, stroke)
-	port.CellsPush(tape, port.CellsAt(paint, 3))
-	port.CellsPush(tape, port.CellsAt(paint, 5))
-	port.CellsPush(tape, port.CellsAt(paint, 6))
-	port.CellsPush(tape, port.CellsAt(paint, 7))
-	port.CellsPush(tape, port.CellsAt(paint, 9))
+	port.CellsPush(tape, paintV[3])
+	port.CellsPush(tape, paintV[5])
+	port.CellsPush(tape, paintV[6])
+	port.CellsPush(tape, paintV[7])
+	port.CellsPush(tape, paintV[9])
 	port.CellsPush(tape, port.CellsLen(dash))
 	svgasset.SaCopy(dash, 0, port.CellsLen(dash), tape)
 	return 0
@@ -462,11 +479,12 @@ func stStyleClose(tape *port.Cells) int32 {
 }
 
 func stAlpha(paint *port.Cells, slot int32, tape *port.Cells) int32 {
-	var intrinsic int32 = port.CellsAt(paint, slot+5)
+	paintV := paint.V
+	var intrinsic int32 = paintV[slot+5]
 	if intrinsic == svgstyle.SsCurrent() {
-		intrinsic = port.CellsAt(paint, 31)
+		intrinsic = paintV[31]
 	}
-	var alpha int32 = vectorpath.VpDiv(int64(port.CellsAt(paint, slot))*int64(intrinsic), int64(65536))
+	var alpha int32 = vectorpath.VpDiv(int64(paintV[slot])*int64(intrinsic), int64(65536))
 	if alpha < 65536 {
 		port.CellsPush(tape, 18)
 		port.CellsPush(tape, 1)
@@ -526,6 +544,7 @@ func stShow(face int32, size int32, gid int32, x int32, y int32, angle int32, co
 }
 
 func stGlyphBox(font []byte, gid int32, size int32, advance int32, x int32, y int32, angle int32, out *port.Cells) int32 {
+	outV := out.V
 	var box *port.Cells = port.NewCells()
 	var m *port.Cells = port.NewCells()
 	var upem int32 = metrics.UnitsPerEm(font)
@@ -554,17 +573,17 @@ func stGlyphBox(font []byte, gid int32, size int32, advance int32, x int32, y in
 		if (tx == vectorpath.VpError()) || (ty == vectorpath.VpError()) {
 			return 0
 		}
-		if tx < port.CellsAt(out, 0) {
-			port.CellsSet(out, 0, tx)
+		if tx < outV[0] {
+			outV[0] = tx
 		}
-		if ty < port.CellsAt(out, 1) {
-			port.CellsSet(out, 1, ty)
+		if ty < outV[1] {
+			outV[1] = ty
 		}
-		if tx > port.CellsAt(out, 2) {
-			port.CellsSet(out, 2, tx)
+		if tx > outV[2] {
+			outV[2] = tx
 		}
-		if ty > port.CellsAt(out, 3) {
-			port.CellsSet(out, 3, ty)
+		if ty > outV[3] {
+			outV[3] = ty
 		}
 		i += 1
 	}
@@ -572,6 +591,7 @@ func stGlyphBox(font []byte, gid int32, size int32, advance int32, x int32, y in
 }
 
 func stPaintPad(font []byte, size int32, paint *port.Cells) int32 {
+	paintV := paint.V
 	var extents *port.Cells = port.NewCells()
 	var upem int32 = metrics.UnitsPerEm(font)
 	var maximum int32 = 0
@@ -594,8 +614,8 @@ func stPaintPad(font []byte, size int32, paint *port.Cells) int32 {
 		}
 		i += 1
 	}
-	if port.CellsAt(paint, 2) != 0 {
-		stroke = vectorpath.VpStrokePad(port.CellsAt(paint, 3), port.CellsAt(paint, 5), port.CellsAt(paint, 6), port.CellsAt(paint, 7))
+	if paintV[2] != 0 {
+		stroke = vectorpath.VpStrokePad(paintV[3], paintV[5], paintV[6], paintV[7])
 	}
 	if stroke == vectorpath.VpError() {
 		return vectorpath.VpError()
@@ -604,31 +624,33 @@ func stPaintPad(font []byte, size int32, paint *port.Cells) int32 {
 }
 
 func stPaintGlyph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, paint *port.Cells, vw int32, vh int32, bounds *port.Cells, font []byte, face int32, size int32, gid int32, x int32, y int32, angle int32, pad int32, actual *port.Cells, tape *port.Cells) int32 {
+	paintV := paint.V
+	boundsV := bounds.V
 	var box *port.Cells = port.NewCells()
 	var paintBox *port.Cells = port.NewCells()
 	var part int32 = 0
-	vectorpath.VpMove(box, port.CellsAt(bounds, 0), port.CellsAt(bounds, 1))
-	vectorpath.VpLine(box, port.CellsAt(bounds, 2), port.CellsAt(bounds, 1))
-	vectorpath.VpLine(box, port.CellsAt(bounds, 2), port.CellsAt(bounds, 3))
-	vectorpath.VpLine(box, port.CellsAt(bounds, 0), port.CellsAt(bounds, 3))
+	vectorpath.VpMove(box, boundsV[0], boundsV[1])
+	vectorpath.VpLine(box, boundsV[2], boundsV[1])
+	vectorpath.VpLine(box, boundsV[2], boundsV[3])
+	vectorpath.VpLine(box, boundsV[0], boundsV[3])
 	vectorpath.VpClose(box)
-	vectorpath.VpMove(paintBox, port.CellsAt(bounds, 0)-pad, port.CellsAt(bounds, 1)-pad)
-	vectorpath.VpLine(paintBox, port.CellsAt(bounds, 2)+pad, port.CellsAt(bounds, 1)-pad)
-	vectorpath.VpLine(paintBox, port.CellsAt(bounds, 2)+pad, port.CellsAt(bounds, 3)+pad)
-	vectorpath.VpLine(paintBox, port.CellsAt(bounds, 0)-pad, port.CellsAt(bounds, 3)+pad)
+	vectorpath.VpMove(paintBox, boundsV[0]-pad, boundsV[1]-pad)
+	vectorpath.VpLine(paintBox, boundsV[2]+pad, boundsV[1]-pad)
+	vectorpath.VpLine(paintBox, boundsV[2]+pad, boundsV[3]+pad)
+	vectorpath.VpLine(paintBox, boundsV[0]-pad, boundsV[3]+pad)
 	vectorpath.VpClose(paintBox)
 	for part < 2 {
-		var colour int32 = port.CellsAt(paint, part+1)
+		var colour int32 = paintV[part+1]
 		if colour == svgstyle.SsCurrent() {
-			colour = port.CellsAt(paint, 0)
+			colour = paintV[0]
 		}
 		if colour == 2147483645 {
-			colour = port.CellsAt(paint, 48)
+			colour = paintV[48]
 		}
 		if colour == 2147483644 {
-			colour = port.CellsAt(paint, 49)
+			colour = paintV[49]
 		}
-		if (colour != 0) && ((part == 0) || (port.CellsAt(paint, 3) > 0)) {
+		if (colour != 0) && ((part == 0) || (paintV[3] > 0)) {
 			var opened int32 = stAlpha(paint, part+24, tape)
 			if colour > 0 {
 				var gradient *port.Cells = port.NewCells()
@@ -638,7 +660,7 @@ func stPaintGlyph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 				var patternEl int32 = svgpattern.PnKey(nodes, attrs, text, styles, values, colour)
 				if (isGradient == 1) || ((patternEl >= 0) && (svgshape.SgName(nodes, text, patternEl, svgdata.SnPattern()) == 1)) {
 					stStyleOpen(paint, 3, -16777216, tape)
-					if (part == 1) && (port.CellsAt(paint, 1) != 0) {
+					if (part == 1) && (paintV[1] != 0) {
 						stShow(face, size, gid, x, y, angle, -16777216, port.NewCells(), tape)
 					} else {
 						stShow(face, size, gid, x, y, angle, -16777216, actual, tape)
@@ -668,7 +690,7 @@ func stPaintGlyph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 							}
 							var dashes *port.Cells = port.NewCells()
 							svgstyle.SsResolvedDashes(paint, dashes)
-							displaylist.DlPutStroke(mask, 0, -1, port.CellsAt(paint, 3), port.CellsAt(paint, 5), port.CellsAt(paint, 6), port.CellsAt(paint, 7), port.CellsAt(paint, 9), dashes, positionedPath)
+							displaylist.DlPutStroke(mask, 0, -1, paintV[3], paintV[5], paintV[6], paintV[7], paintV[9], dashes, positionedPath)
 							curved = 1
 						}
 					}
@@ -703,7 +725,7 @@ func stPaintGlyph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 				}
 			} else {
 				stStyleOpen(paint, part, colour, tape)
-				if (part == 1) && (port.CellsAt(paint, 1) != 0) {
+				if (part == 1) && (paintV[1] != 0) {
 					stShow(face, size, gid, x, y, angle, colour, port.NewCells(), tape)
 				} else {
 					stShow(face, size, gid, x, y, angle, colour, actual, tape)
@@ -721,6 +743,8 @@ func stPaintGlyph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 }
 
 func stRender(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, offsets *port.Cells, computed *port.Cells, cps *port.Cells, glyphs *port.Cells, faces [][]byte, vw int32, vh int32, tape *port.Cells) int32 {
+	offsetsV := offsets.V
+	glyphsV := glyphs.V
 	var at int32 = 0
 	var lastCharacter int32 = -1
 	var boxes *port.Cells = port.NewCells()
@@ -732,16 +756,16 @@ func stRender(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 		port.CellsPush(boxes, -134217728)
 		el += 1
 	}
-	for at < port.CellsLen(glyphs) {
+	for at < int32(len(glyphsV)) {
 		var box *port.Cells = port.NewCells()
-		var key int32 = port.CellsAt(glyphs, at)
+		var key int32 = glyphsV[at]
 		var face int32 = (key / 65536) - 1
-		var ancestor int32 = port.CellsAt(glyphs, at+5)
+		var ancestor int32 = glyphsV[at+5]
 		port.CellsPush(box, 134217728)
 		port.CellsPush(box, 134217728)
 		port.CellsPush(box, -134217728)
 		port.CellsPush(box, -134217728)
-		if stGlyphBox((faces)[face], key%65536, port.CellsAt(glyphs, at+1), port.CellsAt(glyphs, at+6), port.CellsAt(glyphs, at+2), port.CellsAt(glyphs, at+3), port.CellsAt(glyphs, at+4), box) == 0 {
+		if stGlyphBox((faces)[face], key%65536, glyphsV[at+1], glyphsV[at+6], glyphsV[at+2], glyphsV[at+3], glyphsV[at+4], box) == 0 {
 			return 0
 		}
 		for ancestor >= 0 {
@@ -757,13 +781,13 @@ func stRender(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 		at += 9
 	}
 	at = 0
-	for at < port.CellsLen(glyphs) {
+	for at < int32(len(glyphsV)) {
 		if port.CellsLen(tape) > 1048576 {
 			return 0
 		}
-		var key int32 = port.CellsAt(glyphs, at)
+		var key int32 = glyphsV[at]
 		var face int32 = (key / 65536) - 1
-		var owner int32 = port.CellsAt(glyphs, at+5)
+		var owner int32 = glyphsV[at+5]
 		var paint *port.Cells = port.NewCells()
 		var box *port.Cells = port.NewCells()
 		var actual *port.Cells = port.NewCells()
@@ -771,11 +795,11 @@ func stRender(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 		var pad int32 = 0
 		stStyle(offsets, computed, owner, paint)
 		if port.CellsAt(paint, 11) == 0 {
-			for (paintOwner > 0) && ((port.CellsAt(styles, (((paintOwner*svgstyle.SsStride())+1)*6)+5) == 0) && (port.CellsAt(offsets, dom.NodeAt(nodes, paintOwner, dom.NfParent())) >= 0)) {
+			for (paintOwner > 0) && ((port.CellsAt(styles, (((paintOwner*svgstyle.SsStride())+1)*6)+5) == 0) && (offsetsV[dom.NodeAt(nodes, paintOwner, dom.NfParent())] >= 0)) {
 				paintOwner = dom.NodeAt(nodes, paintOwner, dom.NfParent())
 			}
 			svgasset.SaCopy(boxes, paintOwner*4, 4, box)
-			pad = stPaintPad((faces)[face], port.CellsAt(glyphs, at+1), paint)
+			pad = stPaintPad((faces)[face], glyphsV[at+1], paint)
 			if pad == vectorpath.VpError() {
 				return 0
 			}
@@ -786,13 +810,13 @@ func stRender(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 			port.CellsPush(tape, port.CellsAt(box, 2)-port.CellsAt(box, 0))
 			port.CellsPush(tape, port.CellsAt(box, 3)-port.CellsAt(box, 1))
 			port.CellsPush(tape, pad)
-			var character int32 = port.CellsAt(glyphs, at+7)
-			var limit int32 = port.CellsAt(glyphs, at+8)
+			var character int32 = glyphsV[at+7]
+			var limit int32 = glyphsV[at+8]
 			if character != lastCharacter {
 				svgasset.SaCopy(cps, character, limit-character, actual)
 			}
 			lastCharacter = character
-			stPaintGlyph(nodes, attrs, text, styles, values, paint, vw, vh, box, (faces)[face], face, port.CellsAt(glyphs, at+1), key%65536, port.CellsAt(glyphs, at+2), port.CellsAt(glyphs, at+3), port.CellsAt(glyphs, at+4), pad, actual, tape)
+			stPaintGlyph(nodes, attrs, text, styles, values, paint, vw, vh, box, (faces)[face], face, glyphsV[at+1], key%65536, glyphsV[at+2], glyphsV[at+3], glyphsV[at+4], pad, actual, tape)
 			port.CellsPush(tape, 24)
 			port.CellsPush(tape, 0)
 		}
@@ -802,8 +826,9 @@ func stRender(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 }
 
 func stBidiOpen(paint *port.Cells, vtext *port.Cells) int32 {
-	var kind int32 = port.CellsAt(paint, 42)
-	var rtl int32 = port.CellsAt(paint, 38)
+	paintV := paint.V
+	var kind int32 = paintV[42]
+	var rtl int32 = paintV[38]
 	if (kind == 4) || (kind == 5) {
 		port.CellsPush(vtext, 8294+rtl)
 	}
@@ -817,7 +842,8 @@ func stBidiOpen(paint *port.Cells, vtext *port.Cells) int32 {
 }
 
 func stBidiClose(paint *port.Cells, vtext *port.Cells) int32 {
-	var kind int32 = port.CellsAt(paint, 42)
+	paintV := paint.V
+	var kind int32 = paintV[42]
 	if (kind == 3) || ((kind == 1) || (kind == 5)) {
 		port.CellsPush(vtext, 8236)
 	}
@@ -828,23 +854,27 @@ func stBidiClose(paint *port.Cells, vtext *port.Cells) int32 {
 }
 
 func StBidiLevels(nodes *port.Cells, who *port.Cells, start int32, offsets *port.Cells, computed *port.Cells, chunk *port.Cells, root int32, parent *port.Cells, levels *port.Cells) int32 {
+	whoV := who.V
+	offsetsV := offsets.V
+	chunkV := chunk.V
+	parentV := parent.V
 	var vtext *port.Cells = port.NewCells()
 	var charMap *port.Cells = port.NewCells()
 	var live *port.Cells = port.NewCells()
 	var allLevels *port.Cells = port.NewCells()
 	var i int32 = 0
 	var plaintext int32 = 0
-	if port.CellsAt(parent, 42) == 2 {
+	if parentV[42] == 2 {
 		plaintext = 1
 	}
 	stBidiOpen(parent, vtext)
-	for i < port.CellsLen(chunk) {
+	for i < int32(len(chunkV)) {
 		var reverse *port.Cells = port.NewCells()
 		var chain *port.Cells = port.NewCells()
-		var el int32 = port.CellsAt(who, start+i)
+		var el int32 = whoV[start+i]
 		var common int32 = 0
 		for (el >= 0) && (el != root) {
-			if port.CellsAt(offsets, el) >= 0 {
+			if offsetsV[el] >= 0 {
 				port.CellsPush(reverse, el)
 			}
 			el = dom.NodeAt(nodes, el, dom.NfParent())
@@ -877,7 +907,7 @@ func StBidiLevels(nodes *port.Cells, who *port.Cells, start int32, offsets *port
 			return 0
 		}
 		port.CellsPush(charMap, port.CellsLen(vtext))
-		port.CellsPush(vtext, port.CellsAt(chunk, i))
+		port.CellsPush(vtext, chunkV[i])
 		i += 1
 	}
 	var closingLast int32 = port.CellsLen(live) - 1
@@ -888,7 +918,7 @@ func StBidiLevels(nodes *port.Cells, who *port.Cells, start int32, offsets *port
 		closingLast -= 1
 	}
 	stBidiClose(parent, vtext)
-	para.PaBidiLevels(vtext, port.CellsAt(parent, 38), plaintext, 0, port.NewCells(), allLevels, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	para.PaBidiLevels(vtext, parentV[38], plaintext, 0, port.NewCells(), allLevels, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	i = 0
 	for i < port.CellsLen(charMap) {
 		port.CellsPush(levels, port.CellsAt(allLevels, port.CellsAt(charMap, i)))
@@ -915,7 +945,8 @@ func StContent(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 }
 
 func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, root int32, parent *port.Cells, vw int32, vh int32, faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, silhouette int32, tape *port.Cells) int32 {
-	if (int32(len(faces)) == 0) || (port.CellsLen(fontdata) == 0) {
+	fontdataV := fontdata.V
+	if (int32(len(faces)) == 0) || (int32(len(fontdataV)) == 0) {
 		return 1
 	}
 	var offsets *port.Cells = port.NewCells()

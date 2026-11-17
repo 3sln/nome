@@ -25,11 +25,13 @@ func StStride() int32 {
 }
 
 func StAt(tree *port.Cells, el int32, field int32) int32 {
-	return port.CellsAt(tree, (5+(el*StStride()))+field)
+	treeV := tree.V
+	return treeV[(5+(el*StStride()))+field]
 }
 
 func stSet(tree *port.Cells, el int32, field int32, value int32) int32 {
-	port.CellsSet(tree, (5+(el*StStride()))+field, value)
+	treeV := tree.V
+	treeV[(5+(el*StStride()))+field] = value
 	return value
 }
 
@@ -38,20 +40,22 @@ func StEnabled() int32 {
 }
 
 func StOwner(tree *port.Cells, box int32) int32 {
-	if port.CellsLen(tree) == 0 {
+	treeV := tree.V
+	if int32(len(treeV)) == 0 {
 		return -1
 	}
-	if (box < 0) || (box >= port.CellsAt(tree, 1)) {
+	if (box < 0) || (box >= treeV[1]) {
 		return -1
 	}
-	return port.CellsAt(tree, (5+(port.CellsAt(tree, 0)*StStride()))+box)
+	return treeV[(5+(treeV[0]*StStride()))+box]
 }
 
 func StTableSpan(tree *port.Cells, el int32, rows int32, cols int32, scope int32) int32 {
-	if port.CellsLen(tree) == 0 {
+	treeV := tree.V
+	if int32(len(treeV)) == 0 {
 		return 0
 	}
-	if (el < 0) || (el >= port.CellsAt(tree, 0)) {
+	if (el < 0) || (el >= treeV[0]) {
 		return 0
 	}
 	var role int32 = StAt(tree, el, 1)
@@ -394,12 +398,13 @@ func StEmc(out *port.Cells) int32 {
 }
 
 func StString(out *port.Cells, text *port.Cells, at int32, n int32) int32 {
+	textV := text.V
 	var wide *port.Cells = port.NewCells()
 	var i int32 = 0
 	port.CellsPush(wide, 254)
 	port.CellsPush(wide, 255)
 	for i < n {
-		var cp int32 = port.CellsAt(text, at+i)
+		var cp int32 = textV[at+i]
 		if cp < 65536 {
 			port.CellsPush(wide, cp/256)
 			port.CellsPush(wide, cp%256)
@@ -418,6 +423,7 @@ func StString(out *port.Cells, text *port.Cells, at int32, n int32) int32 {
 }
 
 func StAttribute(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, which int32) int32 {
+	textV := text.V
 	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
 		return -1
 	}
@@ -428,21 +434,21 @@ func StAttribute(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int3
 		var match int32 = 0
 		if which == 0 {
 			if span == 3 {
-				if (port.CellsAt(text, at+0) == 97) && (port.CellsAt(text, at+1) == 108) && (port.CellsAt(text, at+2) == 116) {
+				if (textV[at+0] == 97) && (textV[at+1] == 108) && (textV[at+2] == 116) {
 					match = 1
 				}
 			}
 		}
 		if which == 1 {
 			if span == 10 {
-				if (port.CellsAt(text, at+0) == 97) && (port.CellsAt(text, at+1) == 114) && (port.CellsAt(text, at+2) == 105) && (port.CellsAt(text, at+3) == 97) && (port.CellsAt(text, at+4) == 45) && (port.CellsAt(text, at+5) == 108) && (port.CellsAt(text, at+6) == 97) && (port.CellsAt(text, at+7) == 98) && (port.CellsAt(text, at+8) == 101) && (port.CellsAt(text, at+9) == 108) {
+				if (textV[at+0] == 97) && (textV[at+1] == 114) && (textV[at+2] == 105) && (textV[at+3] == 97) && (textV[at+4] == 45) && (textV[at+5] == 108) && (textV[at+6] == 97) && (textV[at+7] == 98) && (textV[at+8] == 101) && (textV[at+9] == 108) {
 					match = 1
 				}
 			}
 		}
 		if which == 2 {
 			if span == 4 {
-				if (port.CellsAt(text, at+0) == 104) && (port.CellsAt(text, at+1) == 114) && (port.CellsAt(text, at+2) == 101) && (port.CellsAt(text, at+3) == 102) {
+				if (textV[at+0] == 104) && (textV[at+1] == 114) && (textV[at+2] == 101) && (textV[at+3] == 102) {
 					match = 1
 				}
 			}
@@ -479,6 +485,7 @@ func stFormLiteral(out *port.Cells, word int32) int32 {
 }
 
 func stFormAttributes(out *port.Cells, tree *port.Cells, el int32) int32 {
+	treeV := tree.V
 	if StAt(tree, el, 1) != roles.RoForm() {
 		return 0
 	}
@@ -496,7 +503,7 @@ func stFormAttributes(out *port.Cells, tree *port.Cells, el int32) int32 {
 	}
 	stFormLiteral(out, 8)
 	if StAt(tree, el, 9) >= 0 {
-		var at int32 = port.CellsAt(tree, 3) + StAt(tree, el, 8)
+		var at int32 = treeV[3] + StAt(tree, el, 8)
 		var n int32 = StAt(tree, el, 9)
 		StString(out, tree, at, n)
 	} else {
@@ -561,6 +568,7 @@ func stDecorative(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int
 }
 
 func stLanguage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, tree *port.Cells) int32 {
+	textV := text.V
 	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
 		return 0
 	}
@@ -568,7 +576,7 @@ func stLanguage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 	for a >= 0 {
 		var at int32 = dom.AttrAt(attrs, a, dom.AfName())
 		if dom.AttrAt(attrs, a, dom.AfNameSpan()) == 4 {
-			if (port.CellsAt(text, at) == 108) && (port.CellsAt(text, at+1) == 97) && (port.CellsAt(text, at+2) == 110) && (port.CellsAt(text, at+3) == 103) {
+			if (textV[at] == 108) && (textV[at+1] == 97) && (textV[at+2] == 110) && (textV[at+3] == 103) {
 				stSet(tree, el, 6, dom.AttrAt(attrs, a, dom.AfValue()))
 				stSet(tree, el, 7, dom.AttrAt(attrs, a, dom.AfValueSpan()))
 				return 1
@@ -625,6 +633,7 @@ func stDefinitionParent(nodes *port.Cells, el int32, parent int32, tree *port.Ce
 }
 
 func stContainerWhitespace(nodes *port.Cells, text *port.Cells, el int32, role int32) int32 {
+	textV := text.V
 	// Formatting white space between list items or table rows/cells
 	// is not a structural child of those grouping elements.
 	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText() {
@@ -637,7 +646,7 @@ func stContainerWhitespace(nodes *port.Cells, text *port.Cells, el int32, role i
 	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
 	var i int32 = 0
 	for i < span {
-		if kwtable.KwSpace(port.CellsAt(text, at+i)) == 0 {
+		if kwtable.KwSpace(textV[at+i]) == 0 {
 			return 0
 		}
 		i += 1
@@ -740,18 +749,20 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 }
 
 func stSourceRank(ranks *port.Cells, tree *port.Cells, item int32, original int32) int32 {
+	ranksV := ranks.V
 	if item < original {
-		return port.CellsAt(ranks, item)
+		return ranksV[item]
 	}
 	if item < (original * 2) {
 		if StAt(tree, item, 1) == roles.RoLi() {
-			return port.CellsAt(ranks, item-original)
+			return ranksV[item-original]
 		}
 	}
 	return -1
 }
 
 func StLogicalOrder(nodes *port.Cells, tree *port.Cells) int32 {
+	treeV := tree.V
 	// Box repair can move a bottom caption behind its table body.
 	// Sort the original children by DOM preorder, retaining synthetic
 	// and detached generated children in their before/after slots.
@@ -791,7 +802,7 @@ func StLogicalOrder(nodes *port.Cells, tree *port.Cells) int32 {
 		}
 	}
 	i = 0
-	for i < port.CellsAt(tree, 0) {
+	for i < treeV[0] {
 		port.CellsDrop(all, 0)
 		port.CellsDrop(regular, 0)
 		var kid int32 = StAt(tree, i, 2)
@@ -1064,17 +1075,18 @@ func StAnnotation(tree *port.Cells, el int32, page int32, row int32) int32 {
 }
 
 func StAnnotationOwner(tree *port.Cells, row int32) int32 {
-	if port.CellsLen(tree) == 0 {
+	treeV := tree.V
+	if int32(len(treeV)) == 0 {
 		return -1
 	}
-	var at int32 = port.CellsLen(tree) - 5
-	var base int32 = port.CellsAt(tree, 4)
+	var at int32 = int32(len(treeV)) - 5
+	var base int32 = treeV[4]
 	for at >= base {
-		if port.CellsAt(tree, at+2) >= 0 {
+		if treeV[at+2] >= 0 {
 			return -1
 		}
-		if port.CellsAt(tree, at+3) == row {
-			return port.CellsAt(tree, at)
+		if treeV[at+3] == row {
+			return treeV[at]
 		}
 		at -= 5
 	}
@@ -1152,13 +1164,14 @@ func stRef(out *port.Cells, tree *port.Cells, el int32, base int32) int32 {
 }
 
 func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, pagetree int32, ffirst int32, forms int32, afirst int32) int32 {
-	if port.CellsLen(tree) == 0 {
+	treeV := tree.V
+	if int32(len(treeV)) == 0 {
 		return -1
 	}
 	var root int32 = pdfwrite.PwOpen(out, xref)
 	var parents int32 = root + 1
 	var base int32 = root + 2
-	var nn int32 = port.CellsAt(tree, 0)
+	var nn int32 = treeV[0]
 	var doc int32 = nn - 1
 	var el int32 = 0
 	port.CellsPush(out, 60)
@@ -1181,12 +1194,12 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 		pdfwrite.PwInt(out, key)
 		port.CellsPush(out, 32)
 		port.CellsPush(out, 91)
-		var m int32 = port.CellsAt(tree, 4)
+		var m int32 = treeV[4]
 		var prev int32 = -1
-		for m < port.CellsLen(tree) {
-			var pg int32 = port.CellsAt(tree, m+1)
-			var fm int32 = port.CellsAt(tree, m+3)
-			var id int32 = port.CellsAt(tree, m+2)
+		for m < int32(len(treeV)) {
+			var pg int32 = treeV[m+1]
+			var fm int32 = treeV[m+3]
+			var id int32 = treeV[m+2]
 			var scope int32 = pg
 			if fm >= 0 {
 				scope = pages + fm
@@ -1200,7 +1213,7 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 					port.CellsPush(out, 32)
 					prev += 1
 				}
-				var who int32 = port.CellsAt(tree, m)
+				var who int32 = treeV[m]
 				stRef(out, tree, who, base)
 				prev = id
 			}
@@ -1210,11 +1223,11 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 		port.CellsPush(out, 32)
 		key += 1
 	}
-	var ar int32 = port.CellsAt(tree, 4)
-	for ar < port.CellsLen(tree) {
-		if port.CellsAt(tree, ar+2) < 0 {
-			var owner int32 = port.CellsAt(tree, ar)
-			var annotationKey int32 = (pages + forms) + port.CellsAt(tree, ar+3)
+	var ar int32 = treeV[4]
+	for ar < int32(len(treeV)) {
+		if treeV[ar+2] < 0 {
+			var owner int32 = treeV[ar]
+			var annotationKey int32 = (pages + forms) + treeV[ar+3]
 			pdfwrite.PwInt(out, annotationKey)
 			port.CellsPush(out, 32)
 			stRef(out, tree, owner, base)
@@ -1243,20 +1256,20 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 			port.CellsPush(out, 32)
 			if StAt(tree, el, 7) > 0 {
 				StLangKey(out)
-				var lat int32 = port.CellsAt(tree, 3) + StAt(tree, el, 6)
+				var lat int32 = treeV[3] + StAt(tree, el, 6)
 				var ln int32 = StAt(tree, el, 7)
 				StString(out, tree, lat, ln)
 				port.CellsPush(out, 32)
 			}
 			if StAt(tree, el, 9) >= 0 {
-				var aa int32 = port.CellsAt(tree, 3) + StAt(tree, el, 8)
+				var aa int32 = treeV[3] + StAt(tree, el, 8)
 				var an int32 = StAt(tree, el, 9)
 				stAltKey(out)
 				StString(out, tree, aa, an)
 				port.CellsPush(out, 32)
 			}
 			if (StAt(tree, el, 11) > 0) && (StAt(tree, el, 12) >= 0) {
-				var ta int32 = port.CellsAt(tree, 3) + StAt(tree, el, 10)
+				var ta int32 = treeV[3] + StAt(tree, el, 10)
 				var tn int32 = StAt(tree, el, 11)
 				stActualKey(out)
 				StString(out, tree, ta, tn)
@@ -1274,31 +1287,31 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 			for mark >= 0 {
 				port.CellsPush(out, 60)
 				port.CellsPush(out, 60)
-				if port.CellsAt(tree, mark+2) >= 0 {
+				if treeV[mark+2] >= 0 {
 					StMcrDict(out)
-					pdfwrite.PwRef(out, (pagetree+1)+port.CellsAt(tree, mark+1))
+					pdfwrite.PwRef(out, (pagetree+1)+treeV[mark+1])
 					port.CellsPush(out, 32)
 					StMcidKey(out)
-					pdfwrite.PwInt(out, port.CellsAt(tree, mark+2))
-					if port.CellsAt(tree, mark+3) >= 0 {
+					pdfwrite.PwInt(out, treeV[mark+2])
+					if treeV[mark+3] >= 0 {
 						port.CellsPush(out, 32)
 						StStreamKey(out)
-						pdfwrite.PwRef(out, ffirst+port.CellsAt(tree, mark+3))
+						pdfwrite.PwRef(out, ffirst+treeV[mark+3])
 					}
 				} else {
 					stObjrDict(out)
-					pdfwrite.PwRef(out, afirst+port.CellsAt(tree, mark+3))
+					pdfwrite.PwRef(out, afirst+treeV[mark+3])
 					port.CellsPush(out, 32)
 					port.CellsPush(out, 47)
 					port.CellsPush(out, 80)
 					port.CellsPush(out, 103)
 					port.CellsPush(out, 32)
-					pdfwrite.PwRef(out, (pagetree+1)+port.CellsAt(tree, mark+1))
+					pdfwrite.PwRef(out, (pagetree+1)+treeV[mark+1])
 				}
 				port.CellsPush(out, 62)
 				port.CellsPush(out, 62)
 				port.CellsPush(out, 32)
-				mark = port.CellsAt(tree, mark+4)
+				mark = treeV[mark+4]
 			}
 			port.CellsPush(out, 93)
 			port.CellsPush(out, 62)
@@ -1399,6 +1412,7 @@ func StArtifact(out *port.Cells, pagination int32) int32 {
 }
 
 func StSvgAlt(tree *port.Cells, owner int32, label *port.Cells, decorative int32) int32 {
+	labelV := label.V
 	if (owner < 0) || (port.CellsLen(tree) == 0) {
 		return 0
 	}
@@ -1444,15 +1458,15 @@ func StSvgAlt(tree *port.Cells, owner int32, label *port.Cells, decorative int32
 			i += 1
 		}
 		port.CellsSet(tree, 2, count)
-	} else if port.CellsLen(label) > 0 {
+	} else if int32(len(labelV)) > 0 {
 		var start int32 = port.CellsLen(tree) - port.CellsAt(tree, 3)
 		var j int32 = 0
-		for j < port.CellsLen(label) {
-			port.CellsPush(tree, port.CellsAt(label, j))
+		for j < int32(len(labelV)) {
+			port.CellsPush(tree, labelV[j])
 			j += 1
 		}
 		stSet(tree, owner, 8, start)
-		stSet(tree, owner, 9, port.CellsLen(label))
+		stSet(tree, owner, 9, int32(len(labelV)))
 		port.CellsSet(tree, 4, port.CellsLen(tree))
 	}
 	return 1

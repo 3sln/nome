@@ -164,12 +164,13 @@ func typeByte(k int32) int32 {
 }
 
 func IsAt(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// Does the token at `i` begin an `image-set()`?
-	if port.CellsAt(toks, i) != csstokens.CtFunction() {
+	if toksV[i] != csstokens.CtFunction() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, i+1)
-	var end int32 = (at + port.CellsAt(toks, i+2)) - 1
+	var at int32 = toksV[i+1]
+	var end int32 = (at + toksV[i+2]) - 1
 	if nameIs(b, at, end, 0) == 1 {
 		return 1
 	}
@@ -192,11 +193,12 @@ func IsFind(b []byte, toks *port.Cells, from int32, to int32) int32 {
 }
 
 func IsEnd(toks *port.Cells, i int32, to int32) int32 {
+	toksV := toks.V
 	// Just past the `)` that closes the function at `i`, or `to`.
 	var j int32 = i + 3
 	var depth int32 = 1
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k == csstokens.CtRparen() {
 			depth -= 1
 			if depth == 0 {
@@ -215,6 +217,7 @@ func IsEnd(toks *port.Cells, i int32, to int32) int32 {
 }
 
 func resDensity(b []byte, toks *port.Cells, p int32, to int32) int32 {
+	toksV := toks.V
 	// A `<resolution>` as a density at `ss-one`, or -1 for a
 	// dimension that is not one.
 	//
@@ -235,12 +238,12 @@ func resDensity(b []byte, toks *port.Cells, p int32, to int32) int32 {
 	if (p + 3) >= to {
 		return -1
 	}
-	if port.CellsAt(toks, p+3) != csstokens.CtUnit() {
+	if toksV[p+3] != csstokens.CtUnit() {
 		return -1
 	}
-	var at int32 = port.CellsAt(toks, p+1)
-	var uat int32 = port.CellsAt(toks, p+4)
-	var uend int32 = uat + port.CellsAt(toks, p+5)
+	var at int32 = toksV[p+1]
+	var uat int32 = toksV[p+4]
+	var uend int32 = uat + toksV[p+5]
 	var v int32 = cssvalues.NumberValue(b, at, uat-at)
 	var n int32 = uLen(b, uat, uend)
 	var c0 int32 = uCp(b, uat, uend, 0)
@@ -287,10 +290,11 @@ func resDensity(b []byte, toks *port.Cells, p int32, to int32) int32 {
 }
 
 func firstString(toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// The first string token in a range, for `type("…")`.
 	var i int32 = from
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k == csstokens.CtString() {
 			return i
 		}

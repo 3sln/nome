@@ -70,10 +70,11 @@ func srData(url []byte) int32 {
 }
 
 func srDependencies(rows *port.Cells) int32 {
+	rowsV := rows.V
 	var at int32 = 0
 	var n int32 = 0
-	for (at + 6) < port.CellsLen(rows) {
-		if srDependency(port.CellsAt(rows, at+1)) == 1 {
+	for (at + 6) < int32(len(rowsV)) {
+		if srDependency(rowsV[at+1]) == 1 {
 			n += 1
 		}
 		at += 7
@@ -82,12 +83,13 @@ func srDependencies(rows *port.Cells) int32 {
 }
 
 func srWanted(rows *port.Cells, names *port.Bytes, url []byte, prop int32) int32 {
+	rowsV := rows.V
 	var at int32 = 0
-	for (at + 6) < port.CellsLen(rows) {
-		var n int32 = port.CellsAt(rows, at+6)
-		var start int32 = port.CellsAt(rows, at+5)
+	for (at + 6) < int32(len(rowsV)) {
+		var n int32 = rowsV[at+6]
+		var start int32 = rowsV[at+5]
 		var i int32 = 0
-		if (port.CellsAt(rows, at+1) == prop) && (n == port.BlobLen(url)) {
+		if (rowsV[at+1] == prop) && (n == port.BlobLen(url)) {
 			for (i < n) && (port.BytesAt(names, start+i) == port.BlobU8(url, i)) {
 				i += 1
 			}
@@ -101,7 +103,8 @@ func srWanted(rows *port.Cells, names *port.Bytes, url []byte, prop int32) int32
 }
 
 func SrDiscover(asset *port.Cells, mode int32, base []byte, owner int32, rows *port.Cells, names *port.Bytes) int32 {
-	if port.CellsLen(asset) < 12 {
+	assetV := asset.V
+	if int32(len(assetV)) < 12 {
 		return 0
 	}
 	var nodes *port.Cells = port.NewCells()
@@ -161,7 +164,8 @@ func srOrigin(asset *port.Cells, mode int32, base []byte) int32 {
 }
 
 func srCatalogAdd(asset *port.Cells, url []byte, mode int32, catalog *port.Cells) int32 {
-	if port.CellsLen(asset) < 12 {
+	assetV := asset.V
+	if int32(len(assetV)) < 12 {
 		return 0
 	}
 	if svgref.SfCatalogFindMode(catalog, url, mode, port.NewCells()) > 0 {
@@ -210,10 +214,11 @@ func srAncestor(nodes *port.Cells, target int32, el int32) int32 {
 }
 
 func srBindTo(targetAsset *port.Cells, tn *port.Cells, ta *port.Cells, tt *port.Cells, ts *port.Cells, tv *port.Cells, state *port.Cells, fragment []byte, nodes *port.Cells, el int32, source int32, targetSource int32, image int32, variants *port.Cells) int32 {
-	if port.CellsLen(targetAsset) < 12 {
+	targetAssetV := targetAsset.V
+	if int32(len(targetAssetV)) < 12 {
 		return -1
 	}
-	if port.CellsAt(targetAsset, 6) < 0 {
+	if targetAssetV[6] < 0 {
 		if image == 1 {
 			return 0
 		}
@@ -265,6 +270,7 @@ func srBytesSame(a *port.Bytes, b *port.Bytes) int32 {
 }
 
 func srBind(asset *port.Cells, source int32, mode int32, base []byte, catalog *port.Cells, edges *port.Cells, variants *port.Cells) int32 {
+	assetV := asset.V
 	var nodes *port.Cells = port.NewCells()
 	var attrs *port.Cells = port.NewCells()
 	var text *port.Cells = port.NewCells()
@@ -288,7 +294,7 @@ func srBind(asset *port.Cells, source int32, mode int32, base []byte, catalog *p
 	var extProc int32 = -2
 	var extSource int32 = -1
 	var el int32 = 0
-	if port.CellsAt(asset, 6) < 0 {
+	if assetV[6] < 0 {
 		return 1
 	}
 	if svgasset.SaUnpack(asset, nodes, attrs, text, styles, values) < 0 {
@@ -367,6 +373,7 @@ func srBind(asset *port.Cells, source int32, mode int32, base []byte, catalog *p
 }
 
 func SrLink(info *port.Cells, discovered *port.Cells) int32 {
+	discoveredV := discovered.V
 	if port.CellsLen(info) < 12 {
 		return 0
 	}
@@ -380,7 +387,7 @@ func SrLink(info *port.Cells, discovered *port.Cells) int32 {
 	var mode int32 = svgref.SfContext(info, base, prior, oldEdges, oldVariants)
 	var at int32 = 0
 	var source int32 = 1
-	svgasset.SaCopy(discovered, 0, port.CellsLen(discovered), catalog)
+	svgasset.SaCopy(discovered, 0, int32(len(discoveredV)), catalog)
 	if srBind(info, 0, mode, port.BytesBlob(base), catalog, edges, variants) == 0 {
 		return 0
 	}

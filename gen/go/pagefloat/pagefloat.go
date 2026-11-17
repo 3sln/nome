@@ -48,60 +48,72 @@ func PfOverset() int32 {
 }
 
 func PfCount(boxes *port.Cells) int32 {
-	return port.CellsLen(boxes) / 3
+	boxesV := boxes.V
+	return int32(len(boxesV)) / 3
 }
 
 func PfRoom(boxes *port.Cells, i int32) int32 {
+	boxesV := boxes.V
 	// §8.1: `float references can grow up to their max-height and
 	// max-width or their available size, WHICHEVER IS THE LOWEST`.
 	// The caller has taken that minimum already; this is the result.
-	return port.CellsAt(boxes, i*3)
+	return boxesV[i*3]
 }
 
 func PfUsedStart(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*3)+1)
+	boxesV := boxes.V
+	return boxesV[(i*3)+1]
 }
 
 func PfUsedEnd(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*3)+2)
+	boxesV := boxes.V
+	return boxesV[(i*3)+2]
 }
 
 func PfFloats(floats *port.Cells) int32 {
-	return port.CellsLen(floats) / 7
+	floatsV := floats.V
+	return int32(len(floatsV)) / 7
 }
 
 func PfRefKind(floats *port.Cells, i int32) int32 {
-	return port.CellsAt(floats, i*7)
+	floatsV := floats.V
+	return floatsV[i*7]
 }
 
 func PfAnchor(floats *port.Cells, i int32) int32 {
-	return port.CellsAt(floats, (i*7)+1)
+	floatsV := floats.V
+	return floatsV[(i*7)+1]
 }
 
 func PfWay(floats *port.Cells, i int32) int32 {
-	return port.CellsAt(floats, (i*7)+2)
+	floatsV := floats.V
+	return floatsV[(i*7)+2]
 }
 
 func PfDeferKind(floats *port.Cells, i int32) int32 {
-	return port.CellsAt(floats, (i*7)+3)
+	floatsV := floats.V
+	return floatsV[(i*7)+3]
 }
 
 func PfDeferValue(floats *port.Cells, i int32) int32 {
-	return port.CellsAt(floats, (i*7)+4)
+	floatsV := floats.V
+	return floatsV[(i*7)+4]
 }
 
 func PfSize(floats *port.Cells, i int32) int32 {
-	return port.CellsAt(floats, (i*7)+5)
+	floatsV := floats.V
+	return floatsV[(i*7)+5]
 }
 
 func PfOffset(floats *port.Cells, i int32) int32 {
+	floatsV := floats.V
 	// `float-offset` (§7), the distance §8.2 keeps `between the page
 	// float's margin edge and the padding edge of the float
 	// reference AS WELL AS between the page float's margin edge and
 	// the margin edge of the LAST PREVIOUSLY PLACED page float with
 	// the same float reference and the same float value`. Both, so
 	// it is charged once per float and never shared between two.
-	return port.CellsAt(floats, (i*7)+6)
+	return floatsV[(i*7)+6]
 }
 
 func PfInitial(anchor int32, kind int32, value int32, last int32) int32 {
@@ -197,6 +209,7 @@ func PfSearch(boxes *port.Cells, from int32, size int32, offset int32) int32 {
 }
 
 func pfPut(boxes *port.Cells, i int32, way int32, size int32, offset int32) int32 {
+	boxesV := boxes.V
 	// Charge a float against the edge it floats to. Its margin edge
 	// sits `offset` past whatever is already there, and what it
 	// leaves behind is that plus its own size -- so the next float
@@ -204,15 +217,16 @@ func pfPut(boxes *port.Cells, i int32, way int32, size int32, offset int32) int3
 	// §8.2's second distance.
 	if way == PfBlockStart() {
 		var was int32 = PfUsedStart(boxes, i)
-		port.CellsSet(boxes, (i*3)+1, was+(offset+size))
+		boxesV[(i*3)+1] = (was + (offset + size))
 	} else {
 		var was int32 = PfUsedEnd(boxes, i)
-		port.CellsSet(boxes, (i*3)+2, was+(offset+size))
+		boxesV[(i*3)+2] = (was + (offset + size))
 	}
 	return 0
 }
 
 func pfOne(floats *port.Cells, boxes *port.Cells, k int32, out *port.Cells) int32 {
+	outV := out.V
 	// One float, placed entirely -- §8 says the next may not begin
 	// until this has finished.
 	var start int32 = PfInitial(PfAnchor(floats, k), PfDeferKind(floats, k), PfDeferValue(floats, k), PfCount(boxes)-1)
@@ -220,16 +234,16 @@ func pfOne(floats *port.Cells, boxes *port.Cells, k int32, out *port.Cells) int3
 	var offset int32 = PfOffset(floats, k)
 	var at int32 = PfSearch(boxes, start, size, offset)
 	if at == PfOverset() {
-		port.CellsSet(out, k*2, PfOverset())
-		port.CellsSet(out, (k*2)+1, PfOverset())
+		outV[k*2] = PfOverset()
+		outV[(k*2)+1] = PfOverset()
 		return 0
 	}
 	// Where its margin edge lands, measured from the edge it
 	// floats to: past everything already stacked there, plus its
 	// own offset from the last of them.
 	var here int32 = PfTaken(boxes, at, PfWay(floats, k)) + offset
-	port.CellsSet(out, k*2, at)
-	port.CellsSet(out, (k*2)+1, here)
+	outV[k*2] = at
+	outV[(k*2)+1] = here
 	pfPut(boxes, at, PfWay(floats, k), size, offset)
 	return 0
 }
@@ -272,13 +286,15 @@ func PfRun(floats *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
 }
 
 func PfWhere(out *port.Cells, k int32) int32 {
+	outV := out.V
 	// Which container float `k` landed in, or `pf-overset`.
-	return port.CellsAt(out, k*2)
+	return outV[k*2]
 }
 
 func PfAt(out *port.Cells, k int32) int32 {
+	outV := out.V
 	// And how far its margin edge sits from the edge it floated to.
-	return port.CellsAt(out, (k*2)+1)
+	return outV[(k*2)+1]
 }
 
 func pfPushBox(boxes *port.Cells, room int32) int32 {

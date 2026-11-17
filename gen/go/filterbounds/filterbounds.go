@@ -12,9 +12,10 @@ import (
 )
 
 func fbCopy(source *port.Cells, from int32, end int32, out *port.Cells) int32 {
+	sourceV := source.V
 	var p int32 = from
 	for p < end {
-		port.CellsPush(out, port.CellsAt(source, p))
+		port.CellsPush(out, sourceV[p])
 		p += 1
 	}
 	return 0
@@ -32,6 +33,7 @@ func fbCeil(v int32) int32 {
 }
 
 func fbBox(matrix *port.Cells, x int32, y int32, w int32, h int32, bounds *port.Cells) int32 {
+	boundsV := bounds.V
 	var corner int32 = 0
 	for corner < 4 {
 		var cx int32 = x
@@ -50,17 +52,17 @@ func fbBox(matrix *port.Cells, x int32, y int32, w int32, h int32, bounds *port.
 		if (tx == vectorpath.VpError()) || (ty == vectorpath.VpError()) {
 			return -1
 		}
-		if fbFloor(tx) < port.CellsAt(bounds, 0) {
-			port.CellsSet(bounds, 0, fbFloor(tx))
+		if fbFloor(tx) < boundsV[0] {
+			boundsV[0] = fbFloor(tx)
 		}
-		if fbFloor(ty) < port.CellsAt(bounds, 1) {
-			port.CellsSet(bounds, 1, fbFloor(ty))
+		if fbFloor(ty) < boundsV[1] {
+			boundsV[1] = fbFloor(ty)
 		}
-		if fbCeil(tx) > port.CellsAt(bounds, 2) {
-			port.CellsSet(bounds, 2, fbCeil(tx))
+		if fbCeil(tx) > boundsV[2] {
+			boundsV[2] = fbCeil(tx)
 		}
-		if fbCeil(ty) > port.CellsAt(bounds, 3) {
-			port.CellsSet(bounds, 3, fbCeil(ty))
+		if fbCeil(ty) > boundsV[3] {
+			boundsV[3] = fbCeil(ty)
 		}
 		corner += 1
 	}
@@ -68,6 +70,8 @@ func fbBox(matrix *port.Cells, x int32, y int32, w int32, h int32, bounds *port.
 }
 
 func FbPaint(source *port.Cells, w int32, h int32, faces [][]byte, rows *port.Cells, bounds *port.Cells) int32 {
+	sourceV := source.V
+	rowsV := rows.V
 	if svgpaintbounds.SbPaintBounds(source, w, h, bounds) == 0 {
 		return -1
 	}
@@ -79,7 +83,7 @@ func FbPaint(source *port.Cells, w int32, h int32, faces [][]byte, rows *port.Ce
 	port.CellsPush(stack, 65536)
 	port.CellsPush(stack, 0)
 	port.CellsPush(stack, 0)
-	for p < port.CellsLen(source) {
+	for p < int32(len(sourceV)) {
 		var op int32 = displaylist.DlOp(source, p)
 		var next int32 = displaylist.DlNext(source, p)
 		var matrix *port.Cells = port.NewCells()
@@ -112,15 +116,15 @@ func FbPaint(source *port.Cells, w int32, h int32, faces [][]byte, rows *port.Ce
 			}
 			var id int32 = displaylist.DlArg(source, p, 0)
 			var base int32 = id * 13
-			if (id >= 0) && ((base + 12) < port.CellsLen(rows)) {
-				if (port.CellsAt(rows, base+6) == 4) || (port.CellsAt(rows, base+6) == 5) {
-					var rw int32 = port.CellsAt(rows, base+2)
-					var rh int32 = port.CellsAt(rows, base+3)
+			if (id >= 0) && ((base + 12) < int32(len(rowsV))) {
+				if (rowsV[base+6] == 4) || (rowsV[base+6] == 5) {
+					var rw int32 = rowsV[base+2]
+					var rh int32 = rowsV[base+3]
 					if (rw > 0) && (rh > 0) {
-						x += vectorpath.VpDiv(int64(port.CellsAt(rows, base+9))*int64(iw), int64(rw))
-						y += vectorpath.VpDiv(int64(port.CellsAt(rows, base+10))*int64(ih), int64(rh))
-						iw = vectorpath.VpDiv(int64(port.CellsAt(rows, base+11)-port.CellsAt(rows, base+9))*int64(iw), int64(rw))
-						ih = vectorpath.VpDiv(int64(port.CellsAt(rows, base+12)-port.CellsAt(rows, base+10))*int64(ih), int64(rh))
+						x += vectorpath.VpDiv(int64(rowsV[base+9])*int64(iw), int64(rw))
+						y += vectorpath.VpDiv(int64(rowsV[base+10])*int64(ih), int64(rh))
+						iw = vectorpath.VpDiv(int64(rowsV[base+11]-rowsV[base+9])*int64(iw), int64(rw))
+						ih = vectorpath.VpDiv(int64(rowsV[base+12]-rowsV[base+10])*int64(ih), int64(rh))
 					}
 				}
 			}

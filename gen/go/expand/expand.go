@@ -34,13 +34,14 @@ func AttrNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 }
 
 func runEq(text *port.Cells, a int32, alen int32, c int32, clen int32) int32 {
+	textV := text.V
 	// Two runs of the arena, code point by code point.
 	if alen != clen {
 		return 0
 	}
 	var k int32 = 0
 	for k < alen {
-		if port.CellsAt(text, a+k) != port.CellsAt(text, c+k) {
+		if textV[a+k] != textV[c+k] {
 			return 0
 		}
 		k += 1
@@ -426,14 +427,16 @@ func XdInit(state *port.Cells, root int32) int32 {
 }
 
 func XdDepth(state *port.Cells) int32 {
-	return port.CellsLen(state) - XfHeader()
+	stateV := state.V
+	return int32(len(stateV)) - XfHeader()
 }
 
 func XdAt(state *port.Cells, i int32) int32 {
+	stateV := state.V
 	// One element of the path, outermost first. What a cycle error has
 	// to name is every element on it (SPEC 2.0.2), and the host does
 	// the naming because the wording is the host's everywhere else.
-	return port.CellsAt(state, XfHeader()+i)
+	return stateV[XfHeader()+i]
 }
 
 func onPath(state *port.Cells, el int32) int32 {
@@ -573,12 +576,13 @@ func XdApply(state *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 }
 
 func mixRun(out *port.Cells, n int32) int32 {
+	outV := out.V
 	// The list `out` holds, as one integer -- members and order both,
 	// because a count alone would not catch a list built backwards.
 	var acc int32 = n
 	var k int32 = 0
 	for k < n {
-		acc = (acc * 31) + port.CellsAt(out, k)
+		acc = (acc * 31) + outV[k]
 		k += 1
 	}
 	return acc

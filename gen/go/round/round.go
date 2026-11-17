@@ -89,6 +89,7 @@ func rdDescend(frags *port.Cells, links *port.Cells, f int32, page int32, pages 
 }
 
 func RdPages(frags *port.Cells, links *port.Cells, fill *port.Cells, rows *port.Cells, rootfrag int32, pages *port.Cells) int32 {
+	rowsV := rows.V
 	// One cell per fragment, holding the page it landed on, or -1 for
 	// a fragment pagination never reached.
 	//
@@ -110,10 +111,10 @@ func RdPages(frags *port.Cells, links *port.Cells, fill *port.Cells, rows *port.
 	if rootfrag < port.CellsLen(pages) {
 		port.CellsSet(pages, rootfrag, 0)
 	}
-	var blocks int32 = port.CellsLen(rows)
+	var blocks int32 = int32(len(rowsV))
 	var b int32 = 0
 	for b < blocks {
-		rdDescend(frags, links, port.CellsAt(rows, b), fragmentainer.FgPageOf(fill, b), pages)
+		rdDescend(frags, links, rowsV[b], fragmentainer.FgPageOf(fill, b), pages)
 		b += 1
 	}
 	return port.CellsLen(pages)
@@ -152,6 +153,7 @@ func RdDefined(boxes *port.Cells) int32 {
 }
 
 func RdInlineState(boxes *port.Cells, kids *port.Cells, state *port.Cells) int32 {
+	stateV := state.V
 	// Fill in the page of every INLINE box from the box it is in.
 	//
 	// AN INLINE BOX HAS NO FRAGMENT OF ITS OWN in this slice -- a line
@@ -175,10 +177,10 @@ func RdInlineState(boxes *port.Cells, kids *port.Cells, state *port.Cells) int32
 		for k < n {
 			var kid int32 = boxtree.BxKid(boxes, kids, b, k)
 			if kid >= 0 {
-				if kid < port.CellsLen(state) {
-					if port.CellsAt(state, kid) == -1 {
+				if kid < int32(len(stateV)) {
+					if stateV[kid] == -1 {
 						if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) == display.OtInline() {
-							port.CellsSet(state, kid, port.CellsAt(state, b))
+							stateV[kid] = stateV[b]
 							filled += 1
 						}
 					}
@@ -263,15 +265,16 @@ func RdRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *po
 }
 
 func RdPageOf(state *port.Cells, box int32) int32 {
+	stateV := state.V
 	// The page a box's first fragment landed on, or -1. A box past the
 	// end of the state is a box the round did not see.
 	if box < 0 {
 		return -1
 	}
-	if box >= port.CellsLen(state) {
+	if box >= int32(len(stateV)) {
 		return -1
 	}
-	return port.CellsAt(state, box)
+	return stateV[box]
 }
 
 func RdPagesUsed(fill *port.Cells) int32 {
@@ -283,13 +286,14 @@ func RdPagesUsed(fill *port.Cells) int32 {
 }
 
 func RdLastPage(state *port.Cells) int32 {
+	stateV := state.V
 	// The highest page any box reached, or -1 where none did.
-	var total int32 = port.CellsLen(state)
+	var total int32 = int32(len(stateV))
 	var best int32 = -1
 	var i int32 = 0
 	for i < total {
-		if port.CellsAt(state, i) > best {
-			best = port.CellsAt(state, i)
+		if stateV[i] > best {
+			best = stateV[i]
 		}
 		i += 1
 	}
@@ -506,23 +510,26 @@ func RdPrStride() int32 {
 }
 
 func RdPrCount(sizes *port.Cells) int32 {
-	return port.CellsLen(sizes) / RdPrStride()
+	sizesV := sizes.V
+	return int32(len(sizesV)) / RdPrStride()
 }
 
 func RdPageAvail(sizes *port.Cells, p int32, fallback int32) int32 {
+	sizesV := sizes.V
 	// The inline size page `p` lays its content out in, or the
 	// fallback for a page the arena does not describe.
 	if p < 0 {
 		return fallback
 	}
 	var at int32 = p * RdPrStride()
-	if at >= port.CellsLen(sizes) {
+	if at >= int32(len(sizesV)) {
 		return fallback
 	}
-	return port.CellsAt(sizes, at)
+	return sizesV[at]
 }
 
 func RdPageRoom(sizes *port.Cells, p int32, fallback int32) int32 {
+	sizesV := sizes.V
 	// And the block room it has. The two are separate cells because a
 	// page's two axes come from one `size` and are used in different
 	// places: the inline size reaches line breaking and the room reaches
@@ -531,10 +538,10 @@ func RdPageRoom(sizes *port.Cells, p int32, fallback int32) int32 {
 		return fallback
 	}
 	var at int32 = (p * RdPrStride()) + 1
-	if at >= port.CellsLen(sizes) {
+	if at >= int32(len(sizesV)) {
 		return fallback
 	}
-	return port.CellsAt(sizes, at)
+	return sizesV[at]
 }
 
 func RdBreakValue(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens *port.Cells, root int32) int32 {
@@ -601,6 +608,7 @@ func RdBlankBefore(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens 
 }
 
 func RdTableBlankBefore(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens *port.Cells, model *port.Cells, root int32, page int32, progression int32) int32 {
+	modelV := model.V
 	var deep int32 = RdDeepest(boxes, kids, tokens, root)
 	if deep >= 0 {
 		if boxtree.BxAt(boxes, deep, boxtree.BfInner()) == display.ItTable() {
@@ -608,8 +616,8 @@ func RdTableBlankBefore(boxes *port.Cells, kids *port.Cells, brk *port.Cells, to
 				var row int32 = blocklayout.BlTokenAt(tokens, deep)
 				var rp int32 = tabledata.TdAt(model, deep, tabledata.TdRows())
 				if row > 0 {
-					var earlier int32 = port.CellsAt(model, rp+(row-1))
-					var later int32 = port.CellsAt(model, rp+row)
+					var earlier int32 = modelV[rp+(row-1)]
+					var later int32 = modelV[rp+row]
 					var value int32 = breaks.BkCombine(blocklayout.BlBreakAt(brk, earlier, blocklayout.BlAfter()), blocklayout.BlBreakAt(brk, later, blocklayout.BlBefore()))
 					var want int32 = RdWantsSide(value, progression)
 					if want < 0 {
@@ -627,28 +635,30 @@ func RdTableBlankBefore(boxes *port.Cells, kids *port.Cells, brk *port.Cells, to
 }
 
 func RdPageBlank(pagefrags *port.Cells, page int32) int32 {
+	pagefragsV := pagefrags.V
 	// Is this page blank? §4.2.3's own definition -- a page with no
 	// content on it -- read off the page's fragment, which a blank page
 	// does not have.
 	if page < 0 {
 		return 0
 	}
-	if page >= port.CellsLen(pagefrags) {
+	if page >= int32(len(pagefragsV)) {
 		return 0
 	}
-	if port.CellsAt(pagefrags, page) < 0 {
+	if pagefragsV[page] < 0 {
 		return 1
 	}
 	return 0
 }
 
 func RdSuppressed(pagefrags *port.Cells) int32 {
+	pagefragsV := pagefrags.V
 	// How many pages at the start of the document are suppressed: the
 	// LEADING run of pages with no fragment.
-	var n int32 = port.CellsLen(pagefrags)
+	var n int32 = int32(len(pagefragsV))
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(pagefrags, i) >= 0 {
+		if pagefragsV[i] >= 0 {
 			return i
 		}
 		i += 1
@@ -661,11 +671,13 @@ func RdSuppressed(pagefrags *port.Cells) int32 {
 }
 
 func RdPrinted(pagefrags *port.Cells) int32 {
+	pagefragsV := pagefrags.V
 	// How many pages are printed, which is every page but those.
-	return port.CellsLen(pagefrags) - RdSuppressed(pagefrags)
+	return int32(len(pagefragsV)) - RdSuppressed(pagefrags)
 }
 
 func RdPagePrinted(pagefrags *port.Cells, page int32) int32 {
+	pagefragsV := pagefrags.V
 	// Which printed page an absolute page is, counting from nought, or -1
 	// for a page nobody prints. THE `page` COUNTER COUNTS THESE: §6.1
 	// increments it `on every page of the document`, and a page the user
@@ -673,7 +685,7 @@ func RdPagePrinted(pagefrags *port.Cells, page int32) int32 {
 	if page < 0 {
 		return -1
 	}
-	if page >= port.CellsLen(pagefrags) {
+	if page >= int32(len(pagefragsV)) {
 		return -1
 	}
 	var first int32 = RdSuppressed(pagefrags)
@@ -714,39 +726,42 @@ func rdPrTakes(boxes *port.Cells, facts *port.Cells, c int32) int32 {
 }
 
 func rdPrBlank(blank *port.Cells, c int32) int32 {
-	if c < port.CellsLen(blank) {
-		return port.CellsAt(blank, c)
+	blankV := blank.V
+	if c < int32(len(blankV)) {
+		return blankV[c]
 	}
 	return 0
 }
 
 func rdPrMerge(brk *port.Cells, prev int32, c int32) int32 {
+	brkV := brk.V
 	// A forced `break-after` on `prev` moved onto `c`'s `break-before`
 	// (combined, §4.3), when only blank white-space blocks lie between
 	// them: answers 1 when it moved one.
 	var pa int32 = (prev * blocklayout.BlStride()) + blocklayout.BlAfter()
 	var cb int32 = (c * blocklayout.BlStride()) + blocklayout.BlBefore()
-	if pa >= port.CellsLen(brk) {
+	if pa >= int32(len(brkV)) {
 		return 0
 	}
-	if cb >= port.CellsLen(brk) {
+	if cb >= int32(len(brkV)) {
 		return 0
 	}
-	var av int32 = port.CellsAt(brk, pa)
-	var bv int32 = port.CellsAt(brk, cb)
+	var av int32 = brkV[pa]
+	var bv int32 = brkV[cb]
 	if (breaks.BkForces(av, breaks.BkTypePage()) == 0) && (breaks.BkForces(av, breaks.BkTypeColumn()) == 0) {
 		return 0
 	}
 	if (breaks.BkForces(bv, breaks.BkTypePage()) == 1) || (breaks.BkForces(bv, breaks.BkTypeColumn()) == 1) {
-		port.CellsSet(brk, cb, breaks.BkCombine(av, bv))
+		brkV[cb] = breaks.BkCombine(av, bv)
 	} else {
-		port.CellsSet(brk, cb, av)
+		brkV[cb] = av
 	}
-	port.CellsSet(brk, pa, breaks.BkAuto())
+	brkV[pa] = breaks.BkAuto()
 	return 1
 }
 
 func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, root int32, blank *port.Cells, brk *port.Cells) int32 {
+	brkV := brk.V
 	var n int32 = boxtree.BxCount(boxes)
 	var order *port.Cells = port.NewCells()
 	var pos *port.Cells = port.NewCells()
@@ -871,13 +886,13 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 	for i < port.CellsLen(order) {
 		var b int32 = port.CellsAt(order, i)
 		var at int32 = b * blocklayout.BlStride()
-		if (at + 1) < port.CellsLen(brk) {
-			if port.CellsAt(brk, at) != port.CellsAt(before, i) {
-				port.CellsSet(brk, at, port.CellsAt(before, i))
+		if (at + 1) < int32(len(brkV)) {
+			if brkV[at] != port.CellsAt(before, i) {
+				brkV[at] = port.CellsAt(before, i)
 				changed += 1
 			}
-			if port.CellsAt(brk, at+1) != port.CellsAt(after, i) {
-				port.CellsSet(brk, at+1, port.CellsAt(after, i))
+			if brkV[at+1] != port.CellsAt(after, i) {
+				brkV[at+1] = port.CellsAt(after, i)
 				changed += 1
 			}
 		}
@@ -888,10 +903,10 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 		var mb int32 = port.CellsAt(moot, m)
 		var mp int32 = port.CellsAt(parent, mb)
 		var cell int32 = (mb * blocklayout.BlStride()) + port.CellsAt(moot, m+1)
-		if (mp >= 0) && (cell < port.CellsLen(brk)) {
+		if (mp >= 0) && (cell < int32(len(brkV))) {
 			if (boxtree.BxAt(boxes, mp, boxtree.BfInner()) != display.ItFlex()) && (boxtree.BxAt(boxes, mp, boxtree.BfInner()) != display.ItGrid()) {
-				if port.CellsAt(brk, cell) != breaks.BkAuto() {
-					port.CellsSet(brk, cell, breaks.BkAuto())
+				if brkV[cell] != breaks.BkAuto() {
+					brkV[cell] = breaks.BkAuto()
 					changed += 1
 				}
 			}
@@ -1064,6 +1079,7 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 }
 
 func RdMarginsSafeCount(model *port.Cells, n int32) int32 {
+	modelV := model.V
 	// 1 when no box has a negative margin, or a percentage one not yet
 	// resolved, which is when `nome.blocklayout` may cap a measure
 	// (D1064): nothing later in a walk can then move its content up.
@@ -1074,7 +1090,7 @@ func RdMarginsSafeCount(model *port.Cells, n int32) int32 {
 			if blocklayout.BlMargin(blocklayout.BmAt(model, b, e)) < 0 {
 				return 0
 			}
-			if sizing.SzIsAuto(port.CellsAt(model, (b*blocklayout.BmStride())+(blocklayout.BmEdgePct()+e))) == 0 {
+			if sizing.SzIsAuto(modelV[(b*blocklayout.BmStride())+(blocklayout.BmEdgePct()+e)]) == 0 {
 				return 0
 			}
 			e += 1
@@ -1213,6 +1229,7 @@ func RdPrintedFrags(frags *port.Cells, links *port.Cells, results *port.Cells, s
 }
 
 func RdTokenPages(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells) int32 {
+	pagefragsV := pagefrags.V
 	// One cell per fragment holding the page it landed on, read off the
 	// page fragments: everything under page `p`'s fragment is on page
 	// `p`. A box laid out twice has two fragments and `fr-first-of`
@@ -1224,10 +1241,10 @@ func RdTokenPages(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, p
 		port.CellsPush(pages, -1)
 		i += 1
 	}
-	var n int32 = port.CellsLen(pagefrags)
+	var n int32 = int32(len(pagefragsV))
 	var p int32 = 0
 	for p < n {
-		rdDescend(frags, links, port.CellsAt(pagefrags, p), p, pages)
+		rdDescend(frags, links, pagefragsV[p], p, pages)
 		p += 1
 	}
 	return n
@@ -1303,11 +1320,13 @@ func RdFxDir() int32 {
 }
 
 func RdFxCount(fixed *port.Cells) int32 {
-	return port.CellsLen(fixed) / RdFxStride()
+	fixedV := fixed.V
+	return int32(len(fixedV)) / RdFxStride()
 }
 
 func RdFxAt(fixed *port.Cells, i int32, field int32) int32 {
-	return port.CellsAt(fixed, (i*RdFxStride())+field)
+	fixedV := fixed.V
+	return fixedV[(i*RdFxStride())+field]
 }
 
 func rdFxInset(fixed *port.Cells, i int32, field int32, pfield int32, size int32) int32 {
@@ -1347,11 +1366,13 @@ func RdFpBlock() int32 {
 }
 
 func RdFpCount(placed *port.Cells) int32 {
-	return port.CellsLen(placed) / RdFpStride()
+	placedV := placed.V
+	return int32(len(placedV)) / RdFpStride()
 }
 
 func RdFpAt(placed *port.Cells, i int32, field int32) int32 {
-	return port.CellsAt(placed, (i*RdFpStride())+field)
+	placedV := placed.V
+	return placedV[(i*RdFpStride())+field]
 }
 
 func RdLwStride() int32 {
@@ -1399,6 +1420,7 @@ func RdLwRuleH() int32 {
 }
 
 func RdLwAt(windows *port.Cells, p int32, field int32) int32 {
+	windowsV := windows.V
 	// One cell of placement `p`'s window; a row the arena does not
 	// hold is no window, `to` -1 and every other cell nought.
 	var at int32 = (p * RdLwStride()) + field
@@ -1409,10 +1431,10 @@ func RdLwAt(windows *port.Cells, p int32, field int32) int32 {
 	if p < 0 {
 		return absent
 	}
-	if at >= port.CellsLen(windows) {
+	if at >= int32(len(windowsV)) {
 		return absent
 	}
-	return port.CellsAt(windows, at)
+	return windowsV[at]
 }
 
 func RdLwInline(windows *port.Cells, p int32) int32 {
@@ -1452,6 +1474,7 @@ func RdLwHolds(windows *port.Cells, p int32, at int32, size int32) int32 {
 }
 
 func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells) int32 {
+	linesV := lines.V
 	// Every placement's window, in `rd-lw-*`'s first five cells, the
 	// rule cells nought for `rd-column-rules`; `next` is
 	// scratch, the line each paragraph resumes at. Answers how many
@@ -1459,7 +1482,7 @@ func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, hei
 	port.CellsDrop(windows, 0)
 	port.CellsDrop(next, 0)
 	var n int32 = RdFpCount(placed)
-	var nb int32 = port.CellsLen(lines) / blocklayout.BlLinesStride()
+	var nb int32 = int32(len(linesV)) / blocklayout.BlLinesStride()
 	var b int32 = 0
 	var p int32 = 0
 	var got int32 = 0
@@ -1569,6 +1592,7 @@ func rdRepeatGroup(boxes *port.Cells, model *port.Cells, box int32) int32 {
 }
 
 func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells) int32 {
+	windowsV := windows.V
 	var nb int32 = boxtree.BxCount(boxes)
 	var np int32 = RdFpCount(placed)
 	var parent *port.Cells = port.NewCells()
@@ -1618,7 +1642,7 @@ func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells
 			var first int32 = port.CellsAt(firstPage, group)
 			var page int32 = RdFpAt(placed, p, RdFpPage())
 			if tablepage.TpRepeated(page-first) == 1 {
-				if ((p * RdLwStride()) + RdLwRules()) < port.CellsLen(windows) {
+				if ((p * RdLwStride()) + RdLwRules()) < int32(len(windowsV)) {
 					var f int32 = RdFpAt(placed, p, RdFpFrag())
 					var end int32 = fragment.FrAt(frags, f, fragment.FfBreak())
 					var q int32 = 0
@@ -1630,7 +1654,7 @@ func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells
 								var field int32 = 0
 								for field < 5 {
 									var value int32 = RdLwAt(windows, q, field)
-									port.CellsSet(windows, (p*RdLwStride())+field, value)
+									windowsV[(p*RdLwStride())+field] = value
 									field += 1
 								}
 								copied = 1
@@ -1640,7 +1664,7 @@ func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells
 					}
 					var rules int32 = RdLwAt(windows, p, RdLwRules())
 					if rules >= 0 {
-						port.CellsSet(windows, (p*RdLwStride())+RdLwRules(), -1-rules)
+						windowsV[(p*RdLwStride())+RdLwRules()] = (-1 - rules)
 					}
 					count += 1
 				}
@@ -1652,6 +1676,7 @@ func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells
 }
 
 func RdColumnRules(frags *port.Cells, links *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, placed *port.Cells, windows *port.Cells) int32 {
+	windowsV := windows.V
 	// Fill each multicol placement's rule cells in `windows`, which
 	// `rd-line-windows` sized. Answers how many placements have rules.
 	var n int32 = RdFpCount(placed)
@@ -1666,7 +1691,7 @@ func RdColumnRules(frags *port.Cells, links *port.Cells, facts *port.Cells, mode
 		var at int32 = p * RdLwStride()
 		if ncol >= 2 {
 			if fragment.FrAt(frags, f, fragment.FfMode()) == wm.WmHorizontalTb() {
-				if (at + RdLwRuleH()) < port.CellsLen(windows) {
+				if (at + RdLwRuleH()) < int32(len(windowsV)) {
 					var colw int32 = blocklayout.BlMcWidth(model, box, inner)
 					var gap int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmMcGap()))
 					var pitch int32 = colw + gap
@@ -1725,11 +1750,11 @@ func RdColumnRules(frags *port.Cells, links *port.Cells, facts *port.Cells, mode
 						if tall < 0 {
 							tall = 0
 						}
-						port.CellsSet(windows, at+RdLwRules(), last)
-						port.CellsSet(windows, at+RdLwRuleX(), mid)
-						port.CellsSet(windows, at+RdLwRuleStep(), pitch)
-						port.CellsSet(windows, at+RdLwRuleY(), ebs)
-						port.CellsSet(windows, at+RdLwRuleH(), tall)
+						windowsV[at+RdLwRules()] = last
+						windowsV[at+RdLwRuleX()] = mid
+						windowsV[at+RdLwRuleStep()] = pitch
+						windowsV[at+RdLwRuleY()] = ebs
+						windowsV[at+RdLwRuleH()] = tall
 						got += 1
 					}
 				}
@@ -1946,6 +1971,8 @@ func rdFlexKid(boxes *port.Cells, kids *port.Cells, facts *port.Cells, b int32, 
 }
 
 func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, fitems *port.Cells, flines *port.Cells, lineitems *port.Cells, b int32, width int32) int32 {
+	modelV := model.V
+	itemsV := items.V
 	// Container `b`'s items, `nome.flexline`'s seven-cell rows in
 	// `items`, collected into lines and resolved one line at a time
 	// (D949), §9.3 and then §9.7 per line: each item's width and the
@@ -1975,7 +2002,7 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 		for m < take {
 			var c int32 = 0
 			for c < 7 {
-				port.CellsPush(lineitems, port.CellsAt(items, ((start+m)*7)+c))
+				port.CellsPush(lineitems, itemsV[((start+m)*7)+c])
 				c += 1
 			}
 			m += 1
@@ -1985,12 +2012,12 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 		for m < take {
 			var kid int32 = rdFlexKid(boxes, kids, facts, b, start+m)
 			if kid >= 0 {
-				port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlineSize(), port.CellsAt(target, m))
+				modelV[(kid*blocklayout.BmStride())+blocklayout.BmInlineSize()] = port.CellsAt(target, m)
 				layoutplans.MpOwned(model, kid, 0)
 				if modelmeta.MmHeadAt(model, layoutplans.MpAddress(kid)) >= 0 {
-					port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlinePct(), sizing.SzAuto())
+					modelV[(kid*blocklayout.BmStride())+blocklayout.BmInlinePct()] = sizing.SzAuto()
 				}
-				port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmFlexLine(), ln)
+				modelV[(kid*blocklayout.BmStride())+blocklayout.BmFlexLine()] = ln
 			}
 			m += 1
 		}
@@ -2026,6 +2053,8 @@ func rdWraps(model *port.Cells, b int32) int32 {
 }
 
 func rdFlexColumnWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, b int32) int32 {
+	modelV := model.V
+	widthsV := widths.V
 	// A `column` container's items across its one line (D948): their
 	// widths are the CROSS size, so an item with `width: auto` that is
 	// not stretched is §9.4 step 7's `fit-content` -- shrink-to-fit
@@ -2041,14 +2070,14 @@ func rdFlexColumnWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, 
 				if ((1 - rdIsStretch(model, kid)) + rdWraps(model, b)) > 0 {
 					var lo int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
 					var hi int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
-					var used int32 = port.CellsAt(widths, kid)
+					var used int32 = widthsV[kid]
 					if used < lo {
 						used = lo
 					}
 					if used > hi {
 						used = hi
 					}
-					port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
+					modelV[(kid*blocklayout.BmStride())+blocklayout.BmInlineSize()] = used
 					any = 1
 				}
 			}
@@ -2316,6 +2345,7 @@ func rdGridPad(gridcols *port.Cells, key int32, tracks *port.Cells, n int32, tmp
 }
 
 func rdGridCollapse(tracks *port.Cells, gpitems *port.Cells, gpout *port.Cells, got int32, cols int32, from int32, upto int32, flags *port.Cells) int32 {
+	tracksV := tracks.V
 	// `auto-fit` (D993): each repeated column from `from` to `upto`
 	// that no item covers is COLLAPSED -- css-grid-2 §7.2.3.2's `a
 	// fixed track sizing function of 0px, and the gutters on either
@@ -2355,10 +2385,10 @@ func rdGridCollapse(tracks *port.Cells, gpitems *port.Cells, gpout *port.Cells, 
 	c = 0
 	for c < cols {
 		if port.CellsAt(flags, c) == 1 {
-			port.CellsSet(tracks, c*4, gridtrack.GtLength())
-			port.CellsSet(tracks, (c*4)+1, 0)
-			port.CellsSet(tracks, (c*4)+2, gridtrack.GtLength())
-			port.CellsSet(tracks, (c*4)+3, 0)
+			tracksV[c*4] = gridtrack.GtLength()
+			tracksV[(c*4)+1] = 0
+			tracksV[(c*4)+2] = gridtrack.GtLength()
+			tracksV[(c*4)+3] = 0
 			gone += 1
 		}
 		c += 1
@@ -2367,6 +2397,7 @@ func rdGridCollapse(tracks *port.Cells, gpitems *port.Cells, gpout *port.Cells, 
 }
 
 func rdGridRowCollapse(tracks *port.Cells, gpitems *port.Cells, gpout *port.Cells, got int32, rows int32, from int32, upto int32, flags *port.Cells) int32 {
+	tracksV := tracks.V
 	// `auto-fit` (D994): the ROW-axis twin of `rd-grid-collapse` --
 	// each repeated row from `from` to `upto` that no item covers is
 	// collapsed the same way, read by `gp-placed-row`/`gp-row-span`
@@ -2406,10 +2437,10 @@ func rdGridRowCollapse(tracks *port.Cells, gpitems *port.Cells, gpout *port.Cell
 	c = 0
 	for c < rows {
 		if port.CellsAt(flags, c) == 1 {
-			port.CellsSet(tracks, c*4, gridtrack.GtLength())
-			port.CellsSet(tracks, (c*4)+1, 0)
-			port.CellsSet(tracks, (c*4)+2, gridtrack.GtLength())
-			port.CellsSet(tracks, (c*4)+3, 0)
+			tracksV[c*4] = gridtrack.GtLength()
+			tracksV[(c*4)+1] = 0
+			tracksV[(c*4)+2] = gridtrack.GtLength()
+			tracksV[(c*4)+3] = 0
 			gone += 1
 		}
 		c += 1
@@ -2418,20 +2449,22 @@ func rdGridRowCollapse(tracks *port.Cells, gpitems *port.Cells, gpout *port.Cell
 }
 
 func rdGpSwap(items *port.Cells, out *port.Cells) int32 {
+	itemsV := items.V
+	outV := out.V
 	// Every item's row and column swapped, in the placement's input and
 	// its answer (D974): what column flow placed as rows was columns.
-	var n int32 = port.CellsLen(items) / 4
+	var n int32 = int32(len(itemsV)) / 4
 	var i int32 = 0
 	for i < n {
-		var r int32 = port.CellsAt(items, i*4)
-		var rspan int32 = port.CellsAt(items, (i*4)+1)
-		var pr int32 = port.CellsAt(out, i*2)
-		port.CellsSet(items, i*4, port.CellsAt(items, (i*4)+2))
-		port.CellsSet(items, (i*4)+1, port.CellsAt(items, (i*4)+3))
-		port.CellsSet(items, (i*4)+2, r)
-		port.CellsSet(items, (i*4)+3, rspan)
-		port.CellsSet(out, i*2, port.CellsAt(out, (i*2)+1))
-		port.CellsSet(out, (i*2)+1, pr)
+		var r int32 = itemsV[i*4]
+		var rspan int32 = itemsV[(i*4)+1]
+		var pr int32 = outV[i*2]
+		itemsV[i*4] = itemsV[(i*4)+2]
+		itemsV[(i*4)+1] = itemsV[(i*4)+3]
+		itemsV[(i*4)+2] = r
+		itemsV[(i*4)+3] = rspan
+		outV[i*2] = outV[(i*2)+1]
+		outV[(i*2)+1] = pr
 		i += 1
 	}
 	return 0
@@ -2864,6 +2897,7 @@ func RdIbLayout(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 }
 
 func RdLastBaseline(frags *port.Cells, links *port.Cells, model *port.Cells, lastbase *port.Cells, f int32) int32 {
+	lastbaseV := lastbase.V
 	// Where the last line's baseline is below fragment `f`'s border-box
 	// top, or -1 for none (D944): `bl-layout` records no baseline, so it
 	// is found by walking down LAST children to a paragraph, whose last
@@ -2877,8 +2911,8 @@ func RdLastBaseline(frags *port.Cells, links *port.Cells, model *port.Cells, las
 		var count int32 = fragment.FrAt(frags, g, fragment.FfCount())
 		var own int32 = -1
 		if box >= 0 {
-			if box < port.CellsLen(lastbase) {
-				own = port.CellsAt(lastbase, box)
+			if box < int32(len(lastbaseV)) {
+				own = lastbaseV[box]
 			}
 		}
 		if own >= 0 {
@@ -2913,6 +2947,7 @@ func RdItemsOwner(boxes *port.Cells, owner int32) int32 {
 }
 
 func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, mode int32, dir int32, firstOwner int32) int32 {
+	atomicsV := atomics.V
 	// Every inline-block on a line, laid out and placed with everything
 	// inside it (D944): its fragment goes where `pa-place-atomics` put
 	// its border box inside its paragraph, and `rd-place-descend` walks
@@ -2926,23 +2961,23 @@ func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cell
 	// the outer one is placed. So the rows are walked backwards and the
 	// search covers the placements this loop has added, not only the
 	// ones it started with -- which drew the inner one nowhere.
-	var rows int32 = port.CellsLen(atomics) / RdAtomicStride()
+	var rows int32 = int32(len(atomicsV)) / RdAtomicStride()
 	var r int32 = rows - 1
 	var got int32 = 0
 	for r >= 0 {
 		var at int32 = r * RdAtomicStride()
-		var box int32 = port.CellsAt(atomics, at)
-		var owner int32 = port.CellsAt(atomics, at+1)
+		var box int32 = atomicsV[at]
+		var owner int32 = atomicsV[at+1]
 		if (RdIsInlineBlock(boxes, model, box) == 1) && (RdItemsOwner(boxes, owner) == 0) {
 			var f int32 = RdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, mode, dir)
 			var n0 int32 = RdFpCount(placed)
 			var p int32 = firstOwner
 			for p < n0 {
 				if RdFpAt(placed, p, RdFpBox()) == owner {
-					if RdLwHolds(windows, p, port.CellsAt(atomics, at+3), port.CellsAt(atomics, at+5)) == 1 {
+					if RdLwHolds(windows, p, atomicsV[at+3], atomicsV[at+5]) == 1 {
 						var page int32 = RdFpAt(placed, p, RdFpPage())
-						var x int32 = (RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)) + RdLwInline(windows, p)
-						var y int32 = (RdFpAt(placed, p, RdFpBlock()) + port.CellsAt(atomics, at+3)) + RdLwAt(windows, p, RdLwShift())
+						var x int32 = (RdFpAt(placed, p, RdFpInline()) + atomicsV[at+2]) + RdLwInline(windows, p)
+						var y int32 = (RdFpAt(placed, p, RdFpBlock()) + atomicsV[at+3]) + RdLwAt(windows, p, RdLwShift())
 						rdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed)
 						got += 1
 						// ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
@@ -2964,6 +2999,7 @@ func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, s
 }
 
 func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells, windows *port.Cells, firstOwner int32) int32 {
+	atomicsV := atomics.V
 	// An atomic inline's own fragment and placement (D927). Block
 	// layout never sees an inline box -- a paragraph is one fragment and
 	// its lines are the text stage's -- so an `<img>` on a line had no
@@ -2977,13 +3013,13 @@ func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cel
 	// THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so
 	// `gm-width` reads it back as written whatever the document's mode.
 	var n0 int32 = RdFpCount(placed)
-	var rows int32 = port.CellsLen(atomics) / RdAtomicStride()
+	var rows int32 = int32(len(atomicsV)) / RdAtomicStride()
 	var r int32 = 0
 	var got int32 = 0
 	for r < rows {
 		var at int32 = r * RdAtomicStride()
-		var box int32 = port.CellsAt(atomics, at)
-		var owner int32 = port.CellsAt(atomics, at+1)
+		var box int32 = atomicsV[at]
+		var owner int32 = atomicsV[at+1]
 		var p int32 = firstOwner
 		// AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
 		if RdIsInlineBlock(boxes, model, box) == 1 {
@@ -2999,11 +3035,11 @@ func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cel
 		}
 		for p < n0 {
 			if RdFpAt(placed, p, RdFpBox()) == owner {
-				if RdLwHolds(windows, p, port.CellsAt(atomics, at+3), port.CellsAt(atomics, at+5)) == 1 {
-					var f int32 = fragment.FrPush(frags, box, port.CellsAt(atomics, at+4), port.CellsAt(atomics, at+5), wm.WmHorizontalTb(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+				if RdLwHolds(windows, p, atomicsV[at+3], atomicsV[at+5]) == 1 {
+					var f int32 = fragment.FrPush(frags, box, atomicsV[at+4], atomicsV[at+5], wm.WmHorizontalTb(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 					var page int32 = RdFpAt(placed, p, RdFpPage())
-					var x int32 = (RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)) + RdLwInline(windows, p)
-					var y int32 = (RdFpAt(placed, p, RdFpBlock()) + port.CellsAt(atomics, at+3)) + RdLwAt(windows, p, RdLwShift())
+					var x int32 = (RdFpAt(placed, p, RdFpInline()) + atomicsV[at+2]) + RdLwInline(windows, p)
+					var y int32 = (RdFpAt(placed, p, RdFpBlock()) + atomicsV[at+3]) + RdLwAt(windows, p, RdLwShift())
 					port.CellsPush(placed, page)
 					port.CellsPush(placed, box)
 					port.CellsPush(placed, f)
@@ -3126,90 +3162,100 @@ func rdBixFill(ix *port.Cells, n int32, v int32) int32 {
 }
 
 func rdBixBump(ix *port.Cells, at int32) int32 {
-	var was int32 = port.CellsAt(ix, at)
-	port.CellsSet(ix, at, was+1)
+	ixV := ix.V
+	var was int32 = ixV[at]
+	ixV[at] = (was + 1)
 	return 0
 }
 
 func rdBixSum(ix *port.Cells, base int32, n int32) int32 {
+	ixV := ix.V
 	var k int32 = 1
 	for k <= n {
-		var here int32 = port.CellsAt(ix, base+k)
-		var below int32 = port.CellsAt(ix, base+(k-1))
-		port.CellsSet(ix, base+k, here+below)
+		var here int32 = ixV[base+k]
+		var below int32 = ixV[base+(k-1)]
+		ixV[base+k] = (here + below)
 		k += 1
 	}
 	return 0
 }
 
 func RdBixParent(ix *port.Cells, box int32) int32 {
+	ixV := ix.V
 	// The first box listing `box` among its children, or -1.
 	if box < 0 {
 		return -1
 	}
-	if box >= port.CellsAt(ix, 0) {
+	if box >= ixV[0] {
 		return -1
 	}
-	return port.CellsAt(ix, port.CellsAt(ix, 2)+box)
+	return ixV[ixV[2]+box]
 }
 
 func RdBixFirst(ix *port.Cells, box int32) int32 {
+	ixV := ix.V
 	// `rd-first-placement`, read off the index.
 	if box < 0 {
 		return -1
 	}
-	if box >= port.CellsAt(ix, 0) {
+	if box >= ixV[0] {
 		return -1
 	}
-	return port.CellsAt(ix, port.CellsAt(ix, 3)+box)
+	return ixV[ixV[3]+box]
 }
 
 func RdBixPlacedLo(ix *port.Cells, box int32) int32 {
+	ixV := ix.V
 	if box < 0 {
 		return 0
 	}
-	if box >= port.CellsAt(ix, 0) {
+	if box >= ixV[0] {
 		return 0
 	}
-	return port.CellsAt(ix, port.CellsAt(ix, 4)+box)
+	return ixV[ixV[4]+box]
 }
 
 func RdBixPlacedHi(ix *port.Cells, box int32) int32 {
+	ixV := ix.V
 	if box < 0 {
 		return 0
 	}
-	if box >= port.CellsAt(ix, 0) {
+	if box >= ixV[0] {
 		return 0
 	}
-	return port.CellsAt(ix, (port.CellsAt(ix, 4)+box)+1)
+	return ixV[(ixV[4]+box)+1]
 }
 
 func RdBixPlaced(ix *port.Cells, m int32) int32 {
-	return port.CellsAt(ix, port.CellsAt(ix, 5)+m)
+	ixV := ix.V
+	return ixV[ixV[5]+m]
 }
 
 func RdBixFloatsLo(ix *port.Cells, page int32) int32 {
+	ixV := ix.V
 	if page < 0 {
 		return 0
 	}
-	if page >= port.CellsAt(ix, 1) {
+	if page >= ixV[1] {
 		return 0
 	}
-	return port.CellsAt(ix, port.CellsAt(ix, 6)+page)
+	return ixV[ixV[6]+page]
 }
 
 func RdBixFloatsHi(ix *port.Cells, page int32) int32 {
+	ixV := ix.V
 	if page < 0 {
 		return 0
 	}
-	if page >= port.CellsAt(ix, 1) {
+	if page >= ixV[1] {
 		return 0
 	}
-	return port.CellsAt(ix, (port.CellsAt(ix, 6)+page)+1)
+	return ixV[(ixV[6]+page)+1]
 }
 
 func RdBixFloat(ix *port.Cells, m int32) int32 {
-	return port.CellsAt(ix, port.CellsAt(ix, 7)+m)
+	ixV := ix.V
+	return ixV[ixV[7]+m]
 }
 
 func RdBandIndex(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, placed *port.Cells, ix *port.Cells) int32 {
@@ -3417,11 +3463,13 @@ func RdBandsBlockEnd() int32 {
 }
 
 func RdBandsCount(bands *port.Cells) int32 {
-	return port.CellsLen(bands) / RdBandsStride()
+	bandsV := bands.V
+	return int32(len(bandsV)) / RdBandsStride()
 }
 
 func RdBandsAt(bands *port.Cells, i int32, field int32) int32 {
-	return port.CellsAt(bands, (i*RdBandsStride())+field)
+	bandsV := bands.V
+	return bandsV[(i*RdBandsStride())+field]
 }
 
 func rdFloatSide(boxes *port.Cells, ix *port.Cells, facts *port.Cells, model *port.Cells, f int32) int32 {
@@ -3812,15 +3860,17 @@ func RdParaFlts(bands *port.Cells, box int32, rtl int32, avail int32, scratch *p
 }
 
 func RdBandsSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
 	// 1 when two band arenas hold the same rows in the same order --
 	// the test for whether a round's text needs breaking again.
-	var n int32 = port.CellsLen(a)
+	var n int32 = int32(len(aV))
 	var i int32 = 0
-	if n != port.CellsLen(b) {
+	if n != int32(len(bV)) {
 		return 0
 	}
 	for i < n {
-		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+		if aV[i] != bV[i] {
 			return 0
 		}
 		i += 1
@@ -3906,11 +3956,13 @@ func RdPushBandDigests(bands *port.Cells, n int32, state *port.Cells) int32 {
 }
 
 func rdBhRowSame(a *port.Cells, ra int32, b *port.Cells, rb int32) int32 {
+	aV := a.V
+	bV := b.V
 	// Are row `ra` of `a` and row `rb` of `b` the same six cells?
 	var w int32 = RdBandsStride()
 	var c int32 = 0
 	for c < w {
-		if port.CellsAt(a, (ra*w)+c) != port.CellsAt(b, (rb*w)+c) {
+		if aV[(ra*w)+c] != bV[(rb*w)+c] {
 			return 0
 		}
 		c += 1
@@ -3931,10 +3983,11 @@ func rdBhRowIn(a *port.Cells, lo int32, hi int32, b *port.Cells, rb int32) int32
 }
 
 func rdBhPushRow(a *port.Cells, ra int32, out *port.Cells) int32 {
+	aV := a.V
 	var w int32 = RdBandsStride()
 	var c int32 = 0
 	for c < w {
-		port.CellsPush(out, port.CellsAt(a, (ra*w)+c))
+		port.CellsPush(out, aV[(ra*w)+c])
 		c += 1
 	}
 	return 0
@@ -3954,10 +4007,11 @@ func rdBhRunEnd(a *port.Cells, r int32, hi int32) int32 {
 }
 
 func rdBhCopy(from *port.Cells, to *port.Cells) int32 {
+	fromV := from.V
 	port.CellsDrop(to, 0)
 	var i int32 = 0
-	for i < port.CellsLen(from) {
-		port.CellsPush(to, port.CellsAt(from, i))
+	for i < int32(len(fromV)) {
+		port.CellsPush(to, fromV[i])
 		i += 1
 	}
 	return 0
@@ -4032,17 +4086,20 @@ func RdBandsBegin(hist *port.Cells, hix *port.Cells) int32 {
 }
 
 func RdBhRounds(hix *port.Cells) int32 {
+	hixV := hix.V
 	// How many `T`s the history holds.
-	return port.CellsLen(hix) - 1
+	return int32(len(hixV)) - 1
 }
 
 func rdBhLo(hix *port.Cells, r int32) int32 {
-	return port.CellsAt(hix, r)
+	hixV := hix.V
+	return hixV[r]
 }
 
 func rdBhHi(hist *port.Cells, hix *port.Cells, r int32) int32 {
-	if (r + 1) < port.CellsLen(hix) {
-		return port.CellsAt(hix, r+1)
+	hixV := hix.V
+	if (r + 1) < int32(len(hixV)) {
+		return hixV[r+1]
 	}
 	return RdBandsCount(hist)
 }
@@ -4199,6 +4256,7 @@ func RdLinkStride() int32 {
 }
 
 func RdPlaceLinks(placed *port.Cells, windows *port.Cells, links *port.Cells, out *port.Cells) int32 {
+	linksV := links.V
 	// Every link rectangle on its page (D956). `links` is the text
 	// pass's rows -- the `<a>` element, the paragraph whose line it is
 	// on, and the rectangle in that paragraph's border box -- and each
@@ -4208,22 +4266,22 @@ func RdPlaceLinks(placed *port.Cells, windows *port.Cells, links *port.Cells, ou
 	// rectangle on the page area. Answers how many.
 	port.CellsDrop(out, 0)
 	var n0 int32 = RdFpCount(placed)
-	var rows int32 = port.CellsLen(links) / RdLinkStride()
+	var rows int32 = int32(len(linksV)) / RdLinkStride()
 	var r int32 = 0
 	var got int32 = 0
 	for r < rows {
 		var at int32 = r * RdLinkStride()
-		var para int32 = port.CellsAt(links, at+1)
+		var para int32 = linksV[at+1]
 		var p int32 = 0
 		for p < n0 {
 			if RdFpAt(placed, p, RdFpBox()) == para {
-				if (RdLwRepeated(windows, p) == 0) && (RdLwHolds(windows, p, port.CellsAt(links, at+3), port.CellsAt(links, at+5)) == 1) {
+				if (RdLwRepeated(windows, p) == 0) && (RdLwHolds(windows, p, linksV[at+3], linksV[at+5]) == 1) {
 					port.CellsPush(out, RdFpAt(placed, p, RdFpPage()))
-					port.CellsPush(out, port.CellsAt(links, at))
-					port.CellsPush(out, (RdFpAt(placed, p, RdFpInline())+port.CellsAt(links, at+2))+RdLwInline(windows, p))
-					port.CellsPush(out, (RdFpAt(placed, p, RdFpBlock())+port.CellsAt(links, at+3))+RdLwAt(windows, p, RdLwShift()))
-					port.CellsPush(out, port.CellsAt(links, at+4))
-					port.CellsPush(out, port.CellsAt(links, at+5))
+					port.CellsPush(out, linksV[at])
+					port.CellsPush(out, (RdFpAt(placed, p, RdFpInline())+linksV[at+2])+RdLwInline(windows, p))
+					port.CellsPush(out, (RdFpAt(placed, p, RdFpBlock())+linksV[at+3])+RdLwAt(windows, p, RdLwShift()))
+					port.CellsPush(out, linksV[at+4])
+					port.CellsPush(out, linksV[at+5])
 					got += 1
 				}
 			}
@@ -4235,6 +4293,7 @@ func RdPlaceLinks(placed *port.Cells, windows *port.Cells, links *port.Cells, ou
 }
 
 func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, sizes *port.Cells, avail int32, room int32, placed *port.Cells) int32 {
+	pagefragsV := pagefrags.V
 	// Every fragment's placement on its page, in `rd-fp-*`'s five-cell
 	// record. Answers how many.
 	//
@@ -4248,7 +4307,7 @@ func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, s
 	// producer needs the page's own size to convert anything under it
 	// and reading it out of the placement list is one fewer argument.
 	port.CellsDrop(placed, 0)
-	var n int32 = port.CellsLen(pagefrags)
+	var n int32 = int32(len(pagefragsV))
 	var p int32 = 0
 	// EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the
 	// medium's sizes as the fallback, made physical in the page
@@ -4257,7 +4316,7 @@ func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, s
 	// a break that reached the root was never propagated there before
 	// D1068, so no host had read a placement list with one in front.
 	for p < n {
-		var pf int32 = port.CellsAt(pagefrags, p)
+		var pf int32 = pagefragsV[p]
 		if pf >= 0 {
 			var pmode int32 = fragment.FrAt(frags, pf, fragment.FfMode())
 			var ai int32 = RdPageAvail(sizes, p, avail)
@@ -4423,6 +4482,7 @@ func RdStaticIn(frags *port.Cells, links *port.Cells, model *port.Cells, lines *
 }
 
 func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, contained int32) int32 {
+	rowsV := rows.V
 	// Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
 	// `rows`: against the nearest positioned ancestor's padding box when
 	// `contained` (an absolute box's rows), against the root of the
@@ -4488,9 +4548,9 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 					sb -= blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
 				}
 				var at int32 = i * RdFxStride()
-				port.CellsSet(rows, at+RdFxInlineHypo(), si)
-				port.CellsSet(rows, at+RdFxBlockHypo(), sb)
-				port.CellsSet(rows, at+RdFxDir(), adjoin.AfAt(facts, parent, adjoin.AfDir()))
+				rowsV[at+RdFxInlineHypo()] = si
+				rowsV[at+RdFxBlockHypo()] = sb
+				rowsV[at+RdFxDir()] = adjoin.AfAt(facts, parent, adjoin.AfDir())
 				filled += 1
 			}
 		}
@@ -4755,6 +4815,7 @@ func rdAbsTall(frags *port.Cells, model *port.Cells, flow *port.Cells, cb int32,
 }
 
 func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *port.Cells, placed *port.Cells, row int32, cb int32, ob int32, mode int32) int32 {
+	placedV := placed.V
 	// Move placement `row` to the fragment of `cb` its block offset
 	// falls in: the offset from the first fragment's padding top is
 	// walked down the fragments' content extents, in flow order, and
@@ -4789,8 +4850,8 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *po
 				if seen == 0 {
 					return 0
 				}
-				port.CellsSet(placed, (row*RdFpStride())+RdFpPage(), RdFpAt(flow, i, RdFpPage()))
-				port.CellsSet(placed, (row*RdFpStride())+RdFpBlock(), origin+(off-c))
+				placedV[(row*RdFpStride())+RdFpPage()] = RdFpAt(flow, i, RdFpPage())
+				placedV[(row*RdFpStride())+RdFpBlock()] = (origin + (off - c))
 				return 1
 			}
 			lpage = RdFpAt(flow, i, RdFpPage())
@@ -4804,8 +4865,8 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *po
 	if seen < 2 {
 		return 0
 	}
-	port.CellsSet(placed, (row*RdFpStride())+RdFpPage(), lpage)
-	port.CellsSet(placed, (row*RdFpStride())+RdFpBlock(), lorigin+(off-lc))
+	placedV[(row*RdFpStride())+RdFpPage()] = lpage
+	placedV[(row*RdFpStride())+RdFpBlock()] = (lorigin + (off - lc))
 	return 1
 }
 
@@ -4908,16 +4969,18 @@ func RdRelOffset(start int32, end int32, flip int32) int32 {
 }
 
 func rdRelAt(rel *port.Cells, box int32, field int32) int32 {
+	relV := rel.V
 	// A cell of a box's row, nought past the end: an empty arena is a
 	// document where nothing is relatively positioned.
 	var at int32 = (box * RdRelStride()) + field
-	if at >= port.CellsLen(rel) {
+	if at >= int32(len(relV)) {
 		return 0
 	}
-	return port.CellsAt(rel, at)
+	return relV[at]
 }
 
 func RdPlaceShift(boxes *port.Cells, kids *port.Cells, rel *port.Cells, parents *port.Cells, placed *port.Cells) int32 {
+	placedV := placed.V
 	// Every placement moved by its box's shift and every ancestor's, up
 	// to and including a box whose row says stop. Answers how many
 	// placements moved. `parents` is scratch, the D740 index.
@@ -4953,10 +5016,10 @@ func RdPlaceShift(boxes *port.Cells, kids *port.Cells, rel *port.Cells, parents 
 		}
 		if shifted == 1 {
 			var at int32 = i * RdFpStride()
-			var x int32 = port.CellsAt(placed, at+RdFpInline())
-			var y int32 = port.CellsAt(placed, at+RdFpBlock())
-			port.CellsSet(placed, at+RdFpInline(), x+dx)
-			port.CellsSet(placed, at+RdFpBlock(), y+dy)
+			var x int32 = placedV[at+RdFpInline()]
+			var y int32 = placedV[at+RdFpBlock()]
+			placedV[at+RdFpInline()] = (x + dx)
+			placedV[at+RdFpBlock()] = (y + dy)
 			moved += 1
 		}
 		i += 1
@@ -4969,9 +5032,11 @@ func RdRelpctStride() int32 {
 }
 
 func RdRelPercent(rel *port.Cells, relpct *port.Cells, boxes *port.Cells, kids *port.Cells, frags *port.Cells, model *port.Cells, placed *port.Cells, parents *port.Cells) int32 {
+	relV := rel.V
+	relpctV := relpct.V
 	// Resolve each row with a percentage into `rel`. Answers how many.
 	positioned.PoParents(boxes, kids, parents)
-	var n int32 = port.CellsLen(relpct) / RdRelpctStride()
+	var n int32 = int32(len(relpctV)) / RdRelpctStride()
 	var np int32 = port.CellsLen(parents)
 	var done int32 = 0
 	var b int32 = 0
@@ -4980,7 +5045,7 @@ func RdRelPercent(rel *port.Cells, relpct *port.Cells, boxes *port.Cells, kids *
 		var any int32 = 0
 		var k int32 = 5
 		for k < 9 {
-			if sizing.SzIsAuto(port.CellsAt(relpct, at+k)) == 0 {
+			if sizing.SzIsAuto(relpctV[at+k]) == 0 {
 				any = 1
 			}
 			k += 1
@@ -5002,24 +5067,24 @@ func RdRelPercent(rel *port.Cells, relpct *port.Cells, boxes *port.Cells, kids *
 						var cw int32 = fragment.FrAt(frags, f, fragment.FfInlineSize()) - (blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineEnd()))
 						var ch int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) - (blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockEnd()))
 						var hdef int32 = 1 - sizing.SzIsAuto(blocklayout.BmAt(model, parent, blocklayout.BmBlockSize()))
-						var l int32 = port.CellsAt(relpct, at+1)
-						var r int32 = port.CellsAt(relpct, at+2)
-						var t int32 = port.CellsAt(relpct, at+3)
-						var bt int32 = port.CellsAt(relpct, at+4)
-						if sizing.SzIsAuto(port.CellsAt(relpct, at+5)) == 0 {
-							l = lu.LuScale(cw, port.CellsAt(relpct, at+5), 6400)
+						var l int32 = relpctV[at+1]
+						var r int32 = relpctV[at+2]
+						var t int32 = relpctV[at+3]
+						var bt int32 = relpctV[at+4]
+						if sizing.SzIsAuto(relpctV[at+5]) == 0 {
+							l = lu.LuScale(cw, relpctV[at+5], 6400)
 						}
-						if sizing.SzIsAuto(port.CellsAt(relpct, at+6)) == 0 {
-							r = lu.LuScale(cw, port.CellsAt(relpct, at+6), 6400)
+						if sizing.SzIsAuto(relpctV[at+6]) == 0 {
+							r = lu.LuScale(cw, relpctV[at+6], 6400)
 						}
-						if sizing.SzIsAuto(port.CellsAt(relpct, at+7)) == 0 {
+						if sizing.SzIsAuto(relpctV[at+7]) == 0 {
 							if hdef == 1 {
-								t = lu.LuScale(ch, port.CellsAt(relpct, at+7), 6400)
+								t = lu.LuScale(ch, relpctV[at+7], 6400)
 							}
 						}
-						if sizing.SzIsAuto(port.CellsAt(relpct, at+8)) == 0 {
+						if sizing.SzIsAuto(relpctV[at+8]) == 0 {
 							if hdef == 1 {
-								bt = lu.LuScale(ch, port.CellsAt(relpct, at+8), 6400)
+								bt = lu.LuScale(ch, relpctV[at+8], 6400)
 							}
 						}
 						l = layoutplans.MpEval(model, b, 102, cw, l)
@@ -5028,8 +5093,8 @@ func RdRelPercent(rel *port.Cells, relpct *port.Cells, boxes *port.Cells, kids *
 							t = layoutplans.MpEval(model, b, 100, ch, t)
 							bt = layoutplans.MpEval(model, b, 101, ch, bt)
 						}
-						port.CellsSet(rel, (b*RdRelStride())+RdRelX(), RdRelOffset(l, r, port.CellsAt(relpct, at)))
-						port.CellsSet(rel, (b*RdRelStride())+RdRelY(), RdRelOffset(t, bt, 0))
+						relV[(b*RdRelStride())+RdRelX()] = RdRelOffset(l, r, relpctV[at])
+						relV[(b*RdRelStride())+RdRelY()] = RdRelOffset(t, bt, 0)
 						done += 1
 					}
 				}

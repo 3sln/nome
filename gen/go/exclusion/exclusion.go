@@ -227,6 +227,7 @@ func ExRadii() int32 {
 }
 
 func ExRadiusAt(radii *port.Cells, i int32) int32 {
+	radiiV := radii.V
 	// One of the eight, or nothing where the caller gave none -- so an
 	// EMPTY ARENA IS A SQUARE BOX and `ex-round-band` with no radii is
 	// `ex-rect-band`. The eight are `nome.radius`'s own, in its own
@@ -241,10 +242,10 @@ func ExRadiusAt(radii *port.Cells, i int32) int32 {
 	if i < 0 {
 		return 0
 	}
-	if i >= port.CellsLen(radii) {
+	if i >= int32(len(radiiV)) {
 		return 0
 	}
-	return port.CellsAt(radii, i)
+	return radiiV[i]
 }
 
 func exInset(across int32, down int32, into int32) int32 {
@@ -358,16 +359,19 @@ func ExRoundBand(out *port.Cells, radii *port.Cells, from int32, to int32, bstar
 }
 
 func ExPolygonVertices(points *port.Cells) int32 {
+	pointsV := points.V
 	// How many vertices -- two cells each, block first.
-	return port.CellsLen(points) / 2
+	return int32(len(pointsV)) / 2
 }
 
 func ExPolygonBlock(points *port.Cells, i int32) int32 {
-	return port.CellsAt(points, i*2)
+	pointsV := points.V
+	return pointsV[i*2]
 }
 
 func ExPolygonInline(points *port.Cells, i int32) int32 {
-	return port.CellsAt(points, (i*2)+1)
+	pointsV := points.V
+	return pointsV[(i*2)+1]
 }
 
 func exEdgeAt(b0 int32, i0 int32, b1 int32, i1 int32, at int32) int32 {
@@ -454,6 +458,7 @@ func ExPolygonBand(out *port.Cells, points *port.Cells, from int32, to int32) in
 }
 
 func ExClip(out *port.Cells, band *port.Cells, bistart int32, biend int32) int32 {
+	bandV := band.V
 	// §2: `the shape is clipped to the float's margin box. In other
 	// words, a shape can only ever REDUCE a float area, not increase
 	// it.` The section's own example is the proof that this is not
@@ -471,11 +476,11 @@ func ExClip(out *port.Cells, band *port.Cells, bistart int32, biend int32) int32
 	// clamped to its edge, because an empty intersection is an empty
 	// float area and a sliver at the edge is not.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(band) < 2 {
+	if int32(len(bandV)) < 2 {
 		return 0
 	}
-	var s int32 = lu.LuMax(port.CellsAt(band, 0), bistart)
-	var e int32 = lu.LuMin(port.CellsAt(band, 1), biend)
+	var s int32 = lu.LuMax(bandV[0], bistart)
+	var e int32 = lu.LuMin(bandV[1], biend)
 	if s > e {
 		return 0
 	}
@@ -493,6 +498,7 @@ func ExSideEnd() int32 {
 }
 
 func ExTaken(out *port.Cells, band *port.Cells, side int32, bistart int32, biend int32) int32 {
+	bandV := band.V
 	// WHAT A FLOAT ACTUALLY TAKES, which is not the shape's extent:
 	//
 	//   A float area defined by a shape may reduce the normal float
@@ -512,15 +518,15 @@ func ExTaken(out *port.Cells, band *port.Cells, side int32, bistart int32, biend
 	// numbers, one of which is the margin box's own edge, which is
 	// exactly the shape `fl-band-start` and `fl-band-end` read.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(band) < 2 {
+	if int32(len(bandV)) < 2 {
 		return 0
 	}
 	if side == ExSideStart() {
 		port.CellsPush(out, bistart)
-		port.CellsPush(out, port.CellsAt(band, 1))
+		port.CellsPush(out, bandV[1])
 		return 1
 	}
-	port.CellsPush(out, port.CellsAt(band, 0))
+	port.CellsPush(out, bandV[0])
 	port.CellsPush(out, biend)
 	return 1
 }
@@ -725,15 +731,18 @@ func ExRecHead() int32 {
 }
 
 func exTk(toks *port.Cells, i int32) int32 {
-	return port.CellsAt(toks, i*3)
+	toksV := toks.V
+	return toksV[i*3]
 }
 
 func exTat(toks *port.Cells, i int32) int32 {
-	return port.CellsAt(toks, (i*3)+1)
+	toksV := toks.V
+	return toksV[(i*3)+1]
 }
 
 func exTspan(toks *port.Cells, i int32) int32 {
-	return port.CellsAt(toks, (i*3)+2)
+	toksV := toks.V
+	return toksV[(i*3)+2]
 }
 
 func exQuiet(kind int32) int32 {
@@ -932,13 +941,14 @@ func exPosWord(b []byte, toks *port.Cells, i int32, out *port.Cells) int32 {
 }
 
 func exSwapPairs(out *port.Cells, at int32) int32 {
+	outV := out.V
 	// Swap the two pairs at `at` -- an `x y` written `y x`.
-	var a0 int32 = port.CellsAt(out, at)
-	var a1 int32 = port.CellsAt(out, at+1)
-	port.CellsSet(out, at, port.CellsAt(out, at+2))
-	port.CellsSet(out, at+1, port.CellsAt(out, at+3))
-	port.CellsSet(out, at+2, a0)
-	port.CellsSet(out, at+3, a1)
+	var a0 int32 = outV[at]
+	var a1 int32 = outV[at+1]
+	outV[at] = outV[at+2]
+	outV[at+1] = outV[at+3]
+	outV[at+2] = a0
+	outV[at+3] = a1
 	return 0
 }
 
@@ -1293,21 +1303,23 @@ func ExParseOutside(out *port.Cells, prog *port.Cells, ops *port.Cells, stack *p
 }
 
 func ExRecFind(shapes *port.Cells, box int32) int32 {
+	shapesV := shapes.V
 	// Where box `box`'s record begins in `shapes`, or -1 for a box
 	// with none -- every box, for an empty arena.
-	var n int32 = port.CellsLen(shapes)
+	var n int32 = int32(len(shapesV))
 	var at int32 = 0
 	for (at + ExRecHead()) < (n + 1) {
-		if port.CellsAt(shapes, at) == box {
+		if shapesV[at] == box {
 			return at
 		}
-		at += ExRecHead() + port.CellsAt(shapes, at+ExRecCount())
+		at += ExRecHead() + shapesV[at+ExRecCount()]
 	}
 	return -1
 }
 
 func ExRecAt(shapes *port.Cells, at int32, field int32) int32 {
-	return port.CellsAt(shapes, at+field)
+	shapesV := shapes.V
+	return shapesV[at+field]
 }
 
 func ExRes(pct int32, add int32, basis int32) int32 {
@@ -1317,7 +1329,8 @@ func ExRes(pct int32, add int32, basis int32) int32 {
 }
 
 func exVal(shapes *port.Cells, at int32, k int32) int32 {
-	return port.CellsAt(shapes, (at+ExRecHead())+k)
+	shapesV := shapes.V
+	return shapesV[(at+ExRecHead())+k]
 }
 
 func exPick(covers int32, lo int32, hi int32, which int32) int32 {

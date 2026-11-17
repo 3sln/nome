@@ -470,14 +470,15 @@ func PcxBoxes() int32 {
 }
 
 func PcxBox(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// Which page-margin box the at-keyword at token `i` names, from 0
 	// for `@top-left-corner` clockwise to 15 for `@left-top`, or -1 for
 	// an at-rule that is not one of the sixteen.
 	if i < 0 {
 		return -1
 	}
-	var at int32 = port.CellsAt(toks, i+1) + 1
-	var end int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
+	var at int32 = toksV[i+1] + 1
+	var end int32 = toksV[i+1] + toksV[i+2]
 	if at >= end {
 		return -1
 	}
@@ -529,6 +530,7 @@ func pcxAdd(cand *port.Cells, decls *port.Cells, head int32, which int32, origin
 }
 
 func pcxAddBoxes(cand *port.Cells, rules *port.Cells, decls *port.Cells, owner *port.Cells, ord *port.Cells, b []byte, toks *port.Cells, r int32, which int32, origin int32, spec int32, box int32) int32 {
+	ownerV := owner.V
 	// Every declaration of ONE page rule's `box` margin boxes, which is
 	// a plural because a rule may write the same box twice and a
 	// cascade is what settles that.
@@ -544,7 +546,7 @@ func pcxAddBoxes(cand *port.Cells, rules *port.Cells, decls *port.Cells, owner *
 	for k >= 0 {
 		if sheet.RuleAt(rules, k, sheet.RfKind()) == sheet.RkAt() {
 			if PcxBox(b, toks, sheet.RuleAt(rules, k, sheet.RfName())) == box {
-				n += pcxAdd(cand, decls, sheet.RuleAt(rules, k, sheet.RfFirstDecl()), which, origin, spec, layers.LySlot(ord, port.CellsAt(owner, k)))
+				n += pcxAdd(cand, decls, sheet.RuleAt(rules, k, sheet.RfFirstDecl()), which, origin, spec, layers.LySlot(ord, ownerV[k]))
 			}
 		}
 		k = sheet.RuleAt(rules, k, sheet.RfNext())
@@ -553,6 +555,7 @@ func pcxAddBoxes(cand *port.Cells, rules *port.Cells, decls *port.Cells, owner *
 }
 
 func PcxCollectIn(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32, which int32, origin int32, box int32) int32 {
+	ownerV := owner.V
 	// Every declaration of this sheet that applies to one PAGE in one
 	// context, appended to the candidate arena: the PAGE BOX's own when
 	// `box` is negative, and one of the sixteen margin boxes otherwise.
@@ -586,7 +589,7 @@ func PcxCollectIn(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *
 					var spec int32 = PcxRuleSpec(sels, b, toks, rules, r, pb, pfrom, pto, first, blank, left, right)
 					if spec >= 0 {
 						if box < 0 {
-							added += pcxAdd(cand, decls, sheet.RuleAt(rules, r, sheet.RfFirstDecl()), which, origin, spec, layers.LySlot(ord, port.CellsAt(owner, r)))
+							added += pcxAdd(cand, decls, sheet.RuleAt(rules, r, sheet.RfFirstDecl()), which, origin, spec, layers.LySlot(ord, ownerV[r]))
 						} else {
 							added += pcxAddBoxes(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, box)
 						}
@@ -606,6 +609,7 @@ func PcxCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *po
 }
 
 func PcxIsAuto(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// Is this value the single keyword `auto`?
 	//
 	// THE NAME IS DECODED, because `\61 uto` is `auto`: the same
@@ -618,7 +622,7 @@ func PcxIsAuto(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	var i int32 = from
 	var found int32 = -1
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k == csstokens.CtIdent() {
 			if found >= 0 {
 				return 0
@@ -634,7 +638,7 @@ func PcxIsAuto(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	if found < 0 {
 		return 0
 	}
-	return pcxWordIs(b, port.CellsAt(toks, found+1), port.CellsAt(toks, found+1)+port.CellsAt(toks, found+2), 9)
+	return pcxWordIs(b, toksV[found+1], toksV[found+1]+toksV[found+2], 9)
 }
 
 func PcxUsed(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32, fallback int32) int32 {
@@ -669,23 +673,27 @@ func PcxSizeDefinite() int32 {
 }
 
 func PcxSizeWidth(out *port.Cells) int32 {
-	return port.CellsAt(out, 0)
+	outV := out.V
+	return outV[0]
 }
 
 func PcxSizeHeight(out *port.Cells) int32 {
-	return port.CellsAt(out, 1)
+	outV := out.V
+	return outV[1]
 }
 
 func PcxSizeLandscape(out *port.Cells) int32 {
-	return port.CellsAt(out, 2)
+	outV := out.V
+	return outV[2]
 }
 
 func pcxSkip(toks *port.Cells, j int32, to int32) int32 {
+	toksV := toks.V
 	// Past whitespace and comments, which are between components and
 	// never part of one.
 	var i int32 = j
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
 				return i
@@ -697,6 +705,7 @@ func pcxSkip(toks *port.Cells, j int32, to int32) int32 {
 }
 
 func pcxPartEnd(toks *port.Cells, j int32, to int32) int32 {
+	toksV := toks.V
 	// Where the component starting at `j` ends: the next whitespace at
 	// DEPTH NOUGHT, or the end of the value.
 	//
@@ -707,7 +716,7 @@ func pcxPartEnd(toks *port.Cells, j int32, to int32) int32 {
 	var i int32 = j
 	var depth int32 = 0
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k == csstokens.CtFunction() {
 			depth += 1
 		} else if k == csstokens.CtLparen() {
@@ -876,6 +885,8 @@ func PcxSize(out *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cel
 }
 
 func PcxOnlySize(cand *port.Cells, decls *port.Cells, b []byte, toks *port.Cells, from int32) int32 {
+	candV := cand.V
+	toksV := toks.V
 	// Every candidate from `from` on that is in the descriptor bucket
 	// and is NOT `size`, moved to -2 -- a property row nothing asks
 	// for. `from` is where this sheet's candidates began, because the
@@ -886,10 +897,10 @@ func PcxOnlySize(cand *port.Cells, decls *port.Cells, b []byte, toks *port.Cells
 	for i < n {
 		if cascade.CandAt(cand, i, cascade.CfProp()) == -1 {
 			var t int32 = sheet.DeclAt(decls, cascade.CandAt(cand, i, cascade.CfDecl()), sheet.DfName())
-			var at int32 = port.CellsAt(toks, t+1)
-			var end int32 = port.CellsAt(toks, t+1) + port.CellsAt(toks, t+2)
+			var at int32 = toksV[t+1]
+			var end int32 = toksV[t+1] + toksV[t+2]
 			if pcxWordIs(b, at, end, 10) == 0 {
-				port.CellsSet(cand, (i*cascade.CandStride())+cascade.CfProp(), -2)
+				candV[(i*cascade.CandStride())+cascade.CfProp()] = -2
 				moved += 1
 			}
 		}
@@ -923,57 +934,60 @@ func PcxPageBgiStride() int32 {
 }
 
 func PcxPageBgiStart(geo *port.Cells) int32 {
+	geoV := geo.V
 	// Where the image section's marker is, or -1 when it has none.
 	var base int32 = 3 * PcxGeoStride()
-	if (base + 1) >= port.CellsLen(geo) {
+	if (base + 1) >= int32(len(geoV)) {
 		return -1
 	}
-	if port.CellsAt(geo, base) == PcxPageBgMarker() {
-		base = (base + 2) + (port.CellsAt(geo, base+1) * PcxPageBgStride())
+	if geoV[base] == PcxPageBgMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageBgStride())
 	}
-	if (base + 1) >= port.CellsLen(geo) {
+	if (base + 1) >= int32(len(geoV)) {
 		return -1
 	}
-	if port.CellsAt(geo, base) != PcxPageBgiMarker() {
+	if geoV[base] != PcxPageBgiMarker() {
 		return -1
 	}
 	return base
 }
 
 func PcxGeoBase(geo *port.Cells) int32 {
+	geoV := geo.V
 	var base int32 = 3 * PcxGeoStride()
-	if (base + 1) >= port.CellsLen(geo) {
+	if (base + 1) >= int32(len(geoV)) {
 		return base
 	}
-	if port.CellsAt(geo, base) == PcxPageBgMarker() {
-		base = (base + 2) + (port.CellsAt(geo, base+1) * PcxPageBgStride())
+	if geoV[base] == PcxPageBgMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageBgStride())
 	}
-	if (base + 1) >= port.CellsLen(geo) {
+	if (base + 1) >= int32(len(geoV)) {
 		return base
 	}
-	if port.CellsAt(geo, base) == PcxPageBgiMarker() {
-		base = (base + 2) + (port.CellsAt(geo, base+1) * PcxPageBgiStride())
+	if geoV[base] == PcxPageBgiMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageBgiStride())
 	}
 	return base
 }
 
 func PcxPageBg(geo *port.Cells, page int32, field int32) int32 {
+	geoV := geo.V
 	// A page's background cell `field` (0 space .. 5 height), or -1
 	// when the geometry has no section or no row for `page`.
 	var base int32 = 3 * PcxGeoStride()
-	if (base + 1) >= port.CellsLen(geo) {
+	if (base + 1) >= int32(len(geoV)) {
 		return -1
 	}
-	if port.CellsAt(geo, base) != PcxPageBgMarker() {
+	if geoV[base] != PcxPageBgMarker() {
 		return -1
 	}
 	if page < 0 {
 		return -1
 	}
-	if page >= port.CellsAt(geo, base+1) {
+	if page >= geoV[base+1] {
 		return -1
 	}
-	return port.CellsAt(geo, ((base+2)+(page*PcxPageBgStride()))+field)
+	return geoV[((base+2)+(page*PcxPageBgStride()))+field]
 }
 
 func PcxGeoBoxWidth() int32 {

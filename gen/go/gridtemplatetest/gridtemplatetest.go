@@ -22,7 +22,8 @@ func readTracks(b []byte, tracks *port.Cells) int32 {
 }
 
 func track(tracks *port.Cells, i int32, field int32) int32 {
-	return port.CellsAt(tracks, (i*4)+field)
+	tracksV := tracks.V
+	return tracksV[(i*4)+field]
 }
 
 func TestASingleBreadthIsBothHalves(t *testing.T) {

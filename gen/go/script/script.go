@@ -219,13 +219,14 @@ func ScWide(cp int32) int32 {
 }
 
 func scFind(ss *port.Cells, from int32, want int32) int32 {
+	ssV := ss.V
 	// The index of `want` at or after `from`, or -1.
-	var n int32 = port.CellsLen(ss)
+	var n int32 = int32(len(ssV))
 	var i int32 = from
 	var at int32 = -1
 	for i < n {
 		if at == -1 {
-			if port.CellsAt(ss, i) == want {
+			if ssV[i] == want {
 				at = i
 			}
 		}
@@ -235,19 +236,21 @@ func scFind(ss *port.Cells, from int32, want int32) int32 {
 }
 
 func scSwap(ss *port.Cells, i int32, j int32) int32 {
-	var a int32 = port.CellsAt(ss, i)
-	var b int32 = port.CellsAt(ss, j)
-	port.CellsSet(ss, i, b)
-	port.CellsSet(ss, j, a)
+	ssV := ss.V
+	var a int32 = ssV[i]
+	var b int32 = ssV[j]
+	ssV[i] = b
+	ssV[j] = a
 	return 0
 }
 
 func scCopy(dst *port.Cells, src *port.Cells) int32 {
-	var n int32 = port.CellsLen(src)
+	srcV := src.V
+	var n int32 = int32(len(srcV))
 	var i int32 = 0
 	port.CellsDrop(dst, 0)
 	for i < n {
-		var v int32 = port.CellsAt(src, i)
+		var v int32 = srcV[i]
 		port.CellsPush(dst, v)
 		i += 1
 	}
@@ -368,12 +371,13 @@ func scIsHan(s int32) int32 {
 }
 
 func scFirstHan(ss *port.Cells) int32 {
-	var n int32 = port.CellsLen(ss)
+	ssV := ss.V
+	var n int32 = int32(len(ssV))
 	var i int32 = 0
 	var at int32 = -1
 	for i < n {
 		if at == -1 {
-			var s int32 = port.CellsAt(ss, i)
+			var s int32 = ssV[i]
 			if scIsHan(s) == 1 {
 				at = s
 			}
@@ -384,6 +388,8 @@ func scFirstHan(ss *port.Cells) int32 {
 }
 
 func scMerge(cur *port.Cells, nxt *port.Cells, st *port.Cells) int32 {
+	nxtV := nxt.V
+	stV := st.V
 	// Keep the members of `cur` that are in `nxt`. 0 when the two are
 	// disjoint -- which is where a run ends -- and then `cur` is left
 	// alone, because the caller still needs it to name the run that just
@@ -392,7 +398,7 @@ func scMerge(cur *port.Cells, nxt *port.Cells, st *port.Cells) int32 {
 	// THE FIRST MEMBER IS THE PRIORITY and the intersection keeps it in
 	// front if it survives; otherwise the priority of `nxt` moves in.
 	var cn int32 = port.CellsLen(cur)
-	var nn int32 = port.CellsLen(nxt)
+	var nn int32 = int32(len(nxtV))
 	if cn == 0 {
 		return 0
 	}
@@ -401,13 +407,13 @@ func scMerge(cur *port.Cells, nxt *port.Cells, st *port.Cells) int32 {
 	}
 	var ci int32 = 1
 	var priority int32 = port.CellsAt(cur, 0)
-	var nhead int32 = port.CellsAt(nxt, 0)
+	var nhead int32 = nxtV[0]
 	if nhead <= ScInherited() {
 		if nn == 2 {
 			if priority <= ScInherited() {
-				if port.CellsAt(st, 0) == ScCommon() {
-					var want int32 = port.CellsAt(nxt, 1)
-					port.CellsSet(st, 0, want)
+				if stV[0] == ScCommon() {
+					var want int32 = nxtV[1]
+					stV[0] = want
 				}
 			}
 		}
@@ -427,7 +433,7 @@ func scMerge(cur *port.Cells, nxt *port.Cells, st *port.Cells) int32 {
 		return have
 	}
 	if have == 0 {
-		priority = port.CellsAt(nxt, 0)
+		priority = nxtV[0]
 		ni = 1
 		if scFind(cur, ci, priority) >= 0 {
 			have = 1
@@ -455,17 +461,20 @@ func scMerge(cur *port.Cells, nxt *port.Cells, st *port.Cells) int32 {
 }
 
 func scResolve(cur *port.Cells, st *port.Cells) int32 {
+	curV := cur.V
+	stV := st.V
 	// What the run that just ended is. A run still holding Common
 	// resolves to whatever a Common character earlier in the text said
 	// it preferred, which may be Common itself.
-	var head int32 = port.CellsAt(cur, 0)
+	var head int32 = curV[0]
 	if head == ScCommon() {
-		return port.CellsAt(st, 0)
+		return stV[0]
 	}
 	return head
 }
 
 func scOpenBracket(cp int32, wide int32, nxt *port.Cells, hanset *port.Cells, brackets *port.Cells, st *port.Cells) int32 {
+	stV := st.V
 	// AN EAST ASIAN BRACKET IS GIVEN THE HAN SCRIPTS. Most CJK
 	// punctuation carries them in its Script_Extensions already, but the
 	// halfwidth and fullwidth forms must match their canonical
@@ -482,9 +491,9 @@ func scOpenBracket(cp int32, wide int32, nxt *port.Cells, hanset *port.Cells, br
 			i += 1
 		}
 		port.CellsDrop(brackets, n-2)
-		if port.CellsAt(st, 1) == ScMaxBrackets() {
-			var depth int32 = port.CellsAt(st, 1)
-			port.CellsSet(st, 1, depth-1)
+		if stV[1] == ScMaxBrackets() {
+			var depth int32 = stV[1]
+			stV[1] = (depth - 1)
 		}
 	}
 	if port.CellsLen(nxt) == 1 {
@@ -496,12 +505,13 @@ func scOpenBracket(cp int32, wide int32, nxt *port.Cells, hanset *port.Cells, br
 	}
 	port.CellsPush(brackets, cp)
 	port.CellsPush(brackets, ScCommon())
-	var b int32 = port.CellsAt(st, 1)
-	port.CellsSet(st, 1, b+1)
+	var b int32 = stV[1]
+	stV[1] = (b + 1)
 	return 0
 }
 
 func scCloseBracket(target int32, cur *port.Cells, nxt *port.Cells, brackets *port.Cells, st *port.Cells) int32 {
+	stV := st.V
 	// The matching opener's script becomes the next character's whole
 	// set, so the closer joins the run its opener did. Everything above
 	// the match is popped; THE MATCH ITSELF STAYS, which is Blink's
@@ -538,22 +548,24 @@ func scCloseBracket(target int32, cur *port.Cells, nxt *port.Cells, brackets *po
 		port.CellsPush(nxt, s)
 	}
 	var popped int32 = (d - 1) - hit
-	var b int32 = port.CellsAt(st, 1)
+	var b int32 = stV[1]
 	port.CellsDrop(brackets, (hit+1)*2)
 	if (b - popped) < 0 {
-		port.CellsSet(st, 1, 0)
+		stV[1] = 0
 	} else {
-		port.CellsSet(st, 1, b-popped)
+		stV[1] = (b - popped)
 	}
 	return 0
 }
 
 func scFixup(brackets *port.Cells, st *port.Cells, script int32, exclude int32) int32 {
+	bracketsV := brackets.V
+	stV := st.V
 	// The run has resolved, so every opening bracket pushed since it
 	// started now knows what it is. `exclude` holds back the last one:
 	// an opening bracket that ENDED the run belongs to the next one.
-	var size int32 = port.CellsLen(brackets) / 2
-	var count int32 = port.CellsAt(st, 1)
+	var size int32 = int32(len(bracketsV)) / 2
+	var count int32 = stV[1]
 	var idx int32 = 0
 	if count <= 0 {
 		return 0
@@ -565,12 +577,12 @@ func scFixup(brackets *port.Cells, st *port.Cells, script int32, exclude int32) 
 	if exclude == 1 {
 		idx -= 1
 		count -= 1
-		port.CellsSet(st, 1, 1)
+		stV[1] = 1
 	} else {
-		port.CellsSet(st, 1, 0)
+		stV[1] = 0
 	}
 	for count > 0 {
-		port.CellsSet(brackets, (idx*2)+1, script)
+		bracketsV[(idx*2)+1] = script
 		idx -= 1
 		count -= 1
 	}
@@ -578,13 +590,15 @@ func scFixup(brackets *port.Cells, st *port.Cells, script int32, exclude int32) 
 }
 
 func scLoad(out *port.Cells, setoff *port.Cells, setpool *port.Cells, i int32) int32 {
+	setoffV := setoff.V
+	setpoolV := setpool.V
 	// Character `i`'s script set, out of the pool the caller filled.
 	port.CellsDrop(out, 0)
-	var off int32 = port.CellsAt(setoff, i)
-	var n int32 = port.CellsAt(setpool, off)
+	var off int32 = setoffV[i]
+	var n int32 = setpoolV[off]
 	var k int32 = 0
 	for k < n {
-		var v int32 = port.CellsAt(setpool, (off+1)+k)
+		var v int32 = setpoolV[(off+1)+k]
 		port.CellsPush(out, v)
 		k += 1
 	}
@@ -592,12 +606,13 @@ func scLoad(out *port.Cells, setoff *port.Cells, setpool *port.Cells, i int32) i
 }
 
 func scDropHead(dst *port.Cells, src *port.Cells) int32 {
+	srcV := src.V
 	// `src` without its first member.
-	var n int32 = port.CellsLen(src)
+	var n int32 = int32(len(srcV))
 	var i int32 = 1
 	port.CellsDrop(dst, 0)
 	for i < n {
-		var v int32 = port.CellsAt(src, i)
+		var v int32 = srcV[i]
 		port.CellsPush(dst, v)
 		i += 1
 	}
@@ -605,6 +620,8 @@ func scDropHead(dst *port.Cells, src *port.Cells) int32 {
 }
 
 func ScItemize(cps *port.Cells, meta *port.Cells, setoff *port.Cells, setpool *port.Cells, hanset *port.Cells, cur *port.Cells, nxt *port.Cells, ahd *port.Cells, brackets *port.Cells, st *port.Cells, runs *port.Cells) int32 {
+	cpsV := cps.V
+	metaV := meta.V
 	// The text into script runs. `runs` comes back holding pairs -- the
 	// index one past the last character of the run, and the script.
 	//
@@ -622,7 +639,7 @@ func ScItemize(cps *port.Cells, meta *port.Cells, setoff *port.Cells, setpool *p
 	// the run -- a Latin run, then a digit, then a mark that is only
 	// Indic, and the digit belongs with the mark. So the lookahead
 	// pushes an Inherited character's scripts back onto a Common one.
-	var n int32 = port.CellsLen(cps)
+	var n int32 = int32(len(cpsV))
 	port.CellsDrop(runs, 0)
 	port.CellsDrop(brackets, 0)
 	port.CellsDrop(cur, 0)
@@ -637,7 +654,7 @@ func ScItemize(cps *port.Cells, meta *port.Cells, setoff *port.Cells, setpool *p
 	port.CellsPush(cur, ScCommon())
 	scLoad(ahd, setoff, setpool, 0)
 	var apos int32 = 1
-	var ach int32 = port.CellsAt(cps, 0)
+	var ach int32 = cpsV[0]
 	var going int32 = 1
 	for going == 1 {
 		if apos > n {
@@ -649,7 +666,7 @@ func ScItemize(cps *port.Cells, meta *port.Cells, setoff *port.Cells, setpool *p
 			if apos == n {
 				apos += 1
 			} else {
-				var c int32 = port.CellsAt(cps, apos)
+				var c int32 = cpsV[apos]
 				ach = c
 				scLoad(ahd, setoff, setpool, apos)
 				apos += 1
@@ -662,9 +679,9 @@ func ScItemize(cps *port.Cells, meta *port.Cells, setoff *port.Cells, setpool *p
 					}
 				}
 			}
-			var kind int32 = port.CellsAt(meta, pos*3)
-			var target int32 = port.CellsAt(meta, (pos*3)+1)
-			var wide int32 = port.CellsAt(meta, (pos*3)+2)
+			var kind int32 = metaV[pos*3]
+			var target int32 = metaV[(pos*3)+1]
+			var wide int32 = metaV[(pos*3)+2]
 			if kind == 1 {
 				scOpenBracket(ch, wide, nxt, hanset, brackets, st)
 			}
@@ -691,16 +708,17 @@ func ScItemize(cps *port.Cells, meta *port.Cells, setoff *port.Cells, setpool *p
 }
 
 func ScRuns(cps *port.Cells, meta *port.Cells, setoff *port.Cells, setpool *port.Cells, hanset *port.Cells, cur *port.Cells, nxt *port.Cells, ahd *port.Cells, brackets *port.Cells, st *port.Cells, runs *port.Cells) int32 {
+	cpsV := cps.V
 	// Itemization from the tables: the script data for each code point,
 	// then the algorithm.
-	var n int32 = port.CellsLen(cps)
+	var n int32 = int32(len(cpsV))
 	var i int32 = 0
 	port.CellsDrop(meta, 0)
 	port.CellsDrop(setoff, 0)
 	port.CellsDrop(setpool, 0)
 	ScFillScx(ScCornerBracket(), hanset)
 	for i < n {
-		var cp int32 = port.CellsAt(cps, i)
+		var cp int32 = cpsV[i]
 		var kind int32 = bidi.BpKind(cp)
 		var target int32 = bidi.BpRawPair(cp)
 		var wide int32 = ScWide(cp)

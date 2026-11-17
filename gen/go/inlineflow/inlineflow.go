@@ -15,16 +15,19 @@ import (
 )
 
 func ibClone(boxes *port.Cells, t []byte, rows *port.Cells, owner *port.Cells, at int32) int32 {
-	return usedtext.UtBoxDecorationBreak(t, rows, boxtree.BxAt(boxes, port.CellsAt(owner, at), boxtree.BfEl()))
+	ownerV := owner.V
+	return usedtext.UtBoxDecorationBreak(t, rows, boxtree.BxAt(boxes, ownerV[at], boxtree.BfEl()))
 }
 
 func IbIndex(boxes *port.Cells, t []byte, rows *port.Cells, model *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, lx *port.Cells) int32 {
-	var n int32 = port.CellsLen(cps)
+	cpsV := cps.V
+	ownerV := owner.V
+	var n int32 = int32(len(cpsV))
 	var i int32 = 0
 	var found int32 = 0
 	var lbmemo *port.Cells = port.NewCells()
 	for i < n {
-		if port.CellsAt(cps, i) == 8288 {
+		if cpsV[i] == 8288 {
 			if ibClone(boxes, t, rows, owner, i) == 1 {
 				found = 1
 			}
@@ -68,10 +71,10 @@ func IbIndex(boxes *port.Cells, t []byte, rows *port.Cells, model *port.Cells, c
 		for x <= n {
 			port.CellsPush(lx, active)
 			if x < n {
-				var cp int32 = port.CellsAt(cps, x)
+				var cp int32 = cpsV[x]
 				if (cp == 8288) || (cp == 65279) {
 					if ibClone(boxes, t, rows, owner, x) == 1 {
-						var width int32 = para.PaInlineEdge(model, port.CellsAt(owner, x), side)
+						var width int32 = para.PaInlineEdge(model, ownerV[x], side)
 						if cp == 8288 {
 							active += width
 						} else {
@@ -88,32 +91,38 @@ func IbIndex(boxes *port.Cells, t []byte, rows *port.Cells, model *port.Cells, c
 }
 
 func ibCopyAll(source *port.Cells, dest *port.Cells) int32 {
+	sourceV := source.V
 	port.CellsDrop(dest, 0)
 	var i int32 = 0
-	for i < port.CellsLen(source) {
-		port.CellsPush(dest, port.CellsAt(source, i))
+	for i < int32(len(sourceV)) {
+		port.CellsPush(dest, sourceV[i])
 		i += 1
 	}
 	return 0
 }
 
 func ibPiece(cps *port.Cells, own *port.Cells, lev *port.Cells, letters *port.Cells, buf *port.Cells, from int32, to int32, nc *port.Cells, no *port.Cells, nl *port.Cells, ns *port.Cells, nb *port.Cells, barriers *port.Cells) int32 {
+	cpsV := cps.V
+	ownV := own.V
+	levV := lev.V
+	lettersV := letters.V
+	bufV := buf.V
 	var at int32 = port.CellsLen(nc)
 	var c int32 = from
 	var g int32 = 0
 	var shift int32 = 0
 	var first int32 = 1
 	for c < to {
-		port.CellsPush(nc, port.CellsAt(cps, c))
-		port.CellsPush(no, port.CellsAt(own, c))
-		if port.CellsLen(lev) == 0 {
+		port.CellsPush(nc, cpsV[c])
+		port.CellsPush(no, ownV[c])
+		if int32(len(levV)) == 0 {
 			port.CellsPush(nl, 0)
 		} else {
-			port.CellsPush(nl, port.CellsAt(lev, c))
+			port.CellsPush(nl, levV[c])
 		}
-		port.CellsPush(ns, port.CellsAt(letters, c))
-		if port.CellsLen(lev) >= (2 * port.CellsLen(cps)) {
-			port.CellsPush(barriers, port.CellsAt(lev, port.CellsLen(cps)+c))
+		port.CellsPush(ns, lettersV[c])
+		if int32(len(levV)) >= (2 * int32(len(cpsV))) {
+			port.CellsPush(barriers, levV[int32(len(cpsV))+c])
 		} else {
 			port.CellsPush(barriers, -1)
 		}
@@ -128,7 +137,7 @@ func ibPiece(cps *port.Cells, own *port.Cells, lev *port.Cells, letters *port.Ce
 				first = 0
 			}
 			for f < 12 {
-				var v int32 = port.CellsAt(buf, (g*12)+f)
+				var v int32 = bufV[(g*12)+f]
 				if f == 1 {
 					v = at + (v - from)
 				}

@@ -1,0 +1,15 @@
+D1290 mutants, run against ~/Projects/@3sln/kin test/goviews.clj (src/kin/lang.cljc
+copied aside, each mutant written in, `bb test/goviews.clj`, original restored in
+`finally` and compared with cmp; then `bb test` whole and green).
+
+M1 an occurrence that is not a view's subject counts as kept      RED (6 checks)
+   `(symbol? x) (when (cands x) (use! x ::other))` -> `(symbol? x) nil`
+M2 every argument of every call is kept                           RED (6 checks)
+   `keeps-of` answers `(constantly true)`
+M3 a parameter under two binds is viewed under one                RED (2 checks)
+   `(= 1 (count binds))` -> `(seq binds)`
+M4 the view's name ignores names the function already spells      RED (2 checks)
+   `(remove taken ...)` -> `(remove #{} ...)`
+M5 the call ignores the bind its subject was viewed under         SURVIVED
+   unreachable: go-views binds a parameter only under exactly one bind, so the
+   check could never fail. Removed from `call` rather than kept untested.

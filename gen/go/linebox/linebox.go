@@ -104,38 +104,46 @@ func LbStride() int32 {
 }
 
 func LbCount(boxes *port.Cells) int32 {
-	return port.CellsLen(boxes) / LbStride()
+	boxesV := boxes.V
+	return int32(len(boxesV)) / LbStride()
 }
 
 func LbAscentAt(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, i*LbStride())
+	boxesV := boxes.V
+	return boxesV[i*LbStride()]
 }
 
 func LbDescentAt(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*LbStride())+1)
+	boxesV := boxes.V
+	return boxesV[(i*LbStride())+1]
 }
 
 func LbLineHeightAt(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*LbStride())+2)
+	boxesV := boxes.V
+	return boxesV[(i*LbStride())+2]
 }
 
 func LbAlignAt(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*LbStride())+3)
+	boxesV := boxes.V
+	return boxesV[(i*LbStride())+3]
 }
 
 func LbShiftAt(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*LbStride())+4)
+	boxesV := boxes.V
+	return boxesV[(i*LbStride())+4]
 }
 
 func LbParentAt(boxes *port.Cells, i int32) int32 {
+	boxesV := boxes.V
 	// Which row a box hangs from: ROW 0, the strut, for a box directly
 	// inside the block container, and the containing inline box's row
 	// for a nested one.
-	return port.CellsAt(boxes, (i*LbStride())+5)
+	return boxesV[(i*LbStride())+5]
 }
 
 func LbXHeightAt(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*LbStride())+6)
+	boxesV := boxes.V
+	return boxesV[(i*LbStride())+6]
 }
 
 func LbOffsetAt(boxes *port.Cells, i int32) int32 {

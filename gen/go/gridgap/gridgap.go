@@ -15,7 +15,8 @@ func GuLength() int32 {
 }
 
 func GuCount(tracks *port.Cells) int32 {
-	return port.CellsLen(tracks) / 4
+	tracksV := tracks.V
+	return int32(len(tracksV)) / 4
 }
 
 func GuTracks(n int32) int32 {
@@ -59,6 +60,7 @@ func GuGaps(n int32, gap int32) int32 {
 }
 
 func GuExpand(tracks *port.Cells, gap int32, out *port.Cells) int32 {
+	tracksV := tracks.V
 	// The track list with its gutters in it: `AN EXTRA, EMPTY,
 	// FIXED-SIZE TRACK OF THE SPECIFIED SIZE` between each pair,
 	// with `their min and max sizing functions BOTH set to the
@@ -76,42 +78,45 @@ func GuExpand(tracks *port.Cells, gap int32, out *port.Cells) int32 {
 			port.CellsPush(out, GuLength())
 			port.CellsPush(out, gap)
 		}
-		port.CellsPush(out, port.CellsAt(tracks, i*4))
-		port.CellsPush(out, port.CellsAt(tracks, (i*4)+1))
-		port.CellsPush(out, port.CellsAt(tracks, (i*4)+2))
-		port.CellsPush(out, port.CellsAt(tracks, (i*4)+3))
+		port.CellsPush(out, tracksV[i*4])
+		port.CellsPush(out, tracksV[(i*4)+1])
+		port.CellsPush(out, tracksV[(i*4)+2])
+		port.CellsPush(out, tracksV[(i*4)+3])
 		i += 1
 	}
 	return 0
 }
 
 func GuItems(items *port.Cells, out *port.Cells) int32 {
+	itemsV := items.V
 	// The same items, in the expanded numbering: each one starts two
 	// positions along for every real track before it and reaches
 	// across the gutters inside it. The contributions are untouched,
 	// a gutter being something the item spans rather than something
 	// that changes its size.
-	var n int32 = port.CellsLen(items) / 5
+	var n int32 = int32(len(itemsV)) / 5
 	var i int32 = 0
 	port.CellsDrop(out, 0)
 	for i < n {
-		port.CellsPush(out, GuAt(port.CellsAt(items, i*5)))
-		port.CellsPush(out, GuSpan(port.CellsAt(items, (i*5)+1)))
-		port.CellsPush(out, port.CellsAt(items, (i*5)+2))
-		port.CellsPush(out, port.CellsAt(items, (i*5)+3))
-		port.CellsPush(out, port.CellsAt(items, (i*5)+4))
+		port.CellsPush(out, GuAt(itemsV[i*5]))
+		port.CellsPush(out, GuSpan(itemsV[(i*5)+1]))
+		port.CellsPush(out, itemsV[(i*5)+2])
+		port.CellsPush(out, itemsV[(i*5)+3])
+		port.CellsPush(out, itemsV[(i*5)+4])
 		i += 1
 	}
 	return 0
 }
 
 func GuBase(sizes *port.Cells, i int32) int32 {
+	sizesV := sizes.V
 	// Real track `i`'s base size, read back off the expanded answer.
-	return port.CellsAt(sizes, GuAt(i)*2)
+	return sizesV[GuAt(i)*2]
 }
 
 func GuLimit(sizes *port.Cells, i int32) int32 {
-	return port.CellsAt(sizes, (GuAt(i)*2)+1)
+	sizesV := sizes.V
+	return sizesV[(GuAt(i)*2)+1]
 }
 
 func GuGutterAt(i int32) int32 {
@@ -124,10 +129,11 @@ func GuGutterAt(i int32) int32 {
 }
 
 func GuGutter(sizes *port.Cells, i int32) int32 {
+	sizesV := sizes.V
 	// And the gutter after real track `i`, which a caller laying
 	// boxes out needs and which is the gap unless something has
 	// gone wrong -- the gate checks that it is.
-	return port.CellsAt(sizes, GuGutterAt(i)*2)
+	return sizesV[GuGutterAt(i)*2]
 }
 
 func Probe(tracks *port.Cells, items *port.Cells, out *port.Cells, rows *port.Cells) int32 {

@@ -24,12 +24,14 @@ func CsSize(size int32, code int32) int32 {
 }
 
 func csSame(a *port.Cells, b *port.Cells) int32 {
-	if port.CellsLen(a) != port.CellsLen(b) {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
 		return 0
 	}
 	var i int32 = 0
-	for i < port.CellsLen(a) {
-		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
 			return 0
 		}
 		i += 1
@@ -107,6 +109,7 @@ func csCaps(font []byte, script int32, caps int32, want *port.Cells) int32 {
 }
 
 func csPosCovered(font []byte, face int32, cps *port.Cells, script int32, rtl int32, want *port.Cells, tag int32, pd *port.Cells) int32 {
+	cpsV := cps.V
 	var base *port.Cells = port.NewCells()
 	var variants *port.Cells = port.NewCells()
 	var featureProbe *port.Cells = port.NewCells()
@@ -125,7 +128,7 @@ func csPosCovered(font []byte, face int32, cps *port.Cells, script int32, rtl in
 	for i < nv {
 		var cl int32 = shape.ShClusterAt(variants, i)
 		var finish int32 = i + 1
-		var end int32 = port.CellsLen(cps)
+		var end int32 = int32(len(cpsV))
 		var same int32 = 1
 		for (finish < nv) && (shape.ShClusterAt(variants, finish) == cl) {
 			finish += 1
@@ -165,10 +168,11 @@ func csPosCovered(font []byte, face int32, cps *port.Cells, script int32, rtl in
 }
 
 func csScriptAt(scripts *port.Cells, start int32) int32 {
+	scriptsV := scripts.V
 	var k int32 = 0
-	for (k + 1) < port.CellsLen(scripts) {
-		if port.CellsAt(scripts, k) > start {
-			return script.ScOtTag(port.CellsAt(scripts, k+1))
+	for (k + 1) < int32(len(scriptsV)) {
+		if scriptsV[k] > start {
+			return script.ScOtTag(scriptsV[k+1])
 		}
 		k += 2
 	}
@@ -176,6 +180,10 @@ func csScriptAt(scripts *port.Cells, start int32) int32 {
 }
 
 func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, memo *port.Cells, owner *port.Cells, el int32, chface *port.Cells, sizes *port.Cells, letters *port.Cells, scripts *port.Cells, ids *port.Cells, configs *port.Cells) int32 {
+	ownerV := owner.V
+	chfaceV := chface.V
+	sizesV := sizes.V
+	lettersV := letters.V
 	var want *port.Cells = port.NewCells()
 	var previous *port.Cells = port.NewCells()
 	var low *port.Cells = port.NewCells()
@@ -187,11 +195,11 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 	var lastSize int32 = -1
 	var lastSpace int32 = 0
 	var lastScript int32 = -1
-	for i < port.CellsLen(owner) {
-		var box int32 = port.CellsAt(owner, i)
-		var face int32 = port.CellsAt(chface, i)
-		var size int32 = port.CellsAt(sizes, i)
-		var spacing int32 = port.CellsAt(letters, i)
+	for i < int32(len(ownerV)) {
+		var box int32 = ownerV[i]
+		var face int32 = chfaceV[i]
+		var size int32 = sizesV[i]
+		var spacing int32 = lettersV[i]
 		var script int32 = csScriptAt(scripts, i)
 		if (box != lastOwner) || ((face != lastFace) || ((size != lastSize) || ((spacing != lastSpace) || (script != lastScript)))) {
 			var oe int32 = para.PaOwnerEl(boxes, nodes, box)
@@ -269,24 +277,28 @@ func csSegmentWant(want *port.Cells, capmode int32, flags int32, t []byte, rows 
 }
 
 func csPiece(source *port.Cells, flags *port.Cells, start int32, end int32, out *port.Cells) int32 {
+	sourceV := source.V
 	port.CellsDrop(out, 0)
 	var i int32 = start
 	for i < end {
-		port.CellsPush(out, port.CellsAt(source, i))
+		port.CellsPush(out, sourceV[i])
 		i += 1
 	}
 	return 0
 }
 
 func csEnd(flags *port.Cells, start int32) int32 {
+	flagsV := flags.V
 	var end int32 = start + 1
-	for (end < port.CellsLen(flags)) && (port.CellsAt(flags, end) == port.CellsAt(flags, start)) {
+	for (end < int32(len(flagsV))) && (flagsV[end] == flagsV[start]) {
 		end += 1
 	}
 	return end
 }
 
 func csEmit(font []byte, face int32, sub *port.Cells, sourceIndex *port.Cells, first int32, end int32, script int32, rtl int32, want *port.Cells, size int32, den int32, code int32, position int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+	subV := sub.V
+	sourceIndexV := sourceIndex.V
 	var part *port.Cells = port.NewCells()
 	var norm *port.Cells = port.NewCells()
 	var work *port.Cells = port.NewCells()
@@ -300,7 +312,7 @@ func csEmit(font []byte, face int32, sub *port.Cells, sourceIndex *port.Cells, f
 	var scaled int32 = CsSize(size, code)
 	var offset int32 = 0
 	for i < end {
-		port.CellsPush(text, port.CellsAt(sub, i))
+		port.CellsPush(text, subV[i])
 		port.CellsPush(sizes, scaled)
 		i += 1
 	}
@@ -318,7 +330,7 @@ func csEmit(font []byte, face int32, sub *port.Cells, sourceIndex *port.Cells, f
 		var cluster int32 = first + shape.ShClusterAt(buf, i)
 		var previousY int32 = port.CellsAt(buf, row+5)
 		var previousMask int32 = shape.ShMaskAt(buf, i)
-		port.CellsSet(buf, row+1, port.CellsAt(sourceIndex, cluster))
+		port.CellsSet(buf, row+1, sourceIndexV[cluster])
 		port.CellsSet(buf, row+5, previousY+offset)
 		port.CellsSet(buf, row+10, (previousMask%256)+(code*256))
 		i += 1
@@ -327,6 +339,7 @@ func csEmit(font []byte, face int32, sub *port.Cells, sourceIndex *port.Cells, f
 }
 
 func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int32, t []byte, rows *port.Cells, el int32, caps int32, position int32, lang int32, cps *port.Cells, levels *port.Cells, start int32, end int32, wanted *port.Cells, characterJustify int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+	cpsV := cps.V
 	var want *port.Cells = port.NewCells()
 	var segmentWant *port.Cells = port.NewCells()
 	var raw *port.Cells = port.NewCells()
@@ -352,7 +365,7 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 		bidi.BdMirrorBrackets(cps, levels, start, end, raw)
 	} else {
 		for i < end {
-			port.CellsPush(raw, port.CellsAt(cps, i))
+			port.CellsPush(raw, cpsV[i])
 			i += 1
 		}
 	}
@@ -451,29 +464,33 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 }
 
 func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, sizes *port.Cells, letters *port.Cells, el int32, characterJustify int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+	cpsV := cps.V
+	levelsV := levels.V
+	chfaceV := chface.V
+	sizesV := sizes.V
 	var ids *port.Cells = port.NewCells()
 	var configs *port.Cells = port.NewCells()
 	var want *port.Cells = port.NewCells()
-	var n int32 = port.CellsLen(cps)
+	var n int32 = int32(len(cpsV))
 	var start int32 = 0
 	csConfigs(boxes, nodes, attrs, text, t, rows, memo, owner, el, chface, sizes, letters, scripts, ids, configs)
 	port.CellsDrop(buf, 0)
 	port.CellsDrop(precision, 0)
 	for start < n {
-		var face int32 = port.CellsAt(chface, start)
+		var face int32 = chfaceV[start]
 		var id int32 = port.CellsAt(ids, start)
 		var script int32 = csScriptAt(scripts, start)
 		var end int32 = start + 1
 		var rtl int32 = 0
 		var q int32 = id + 6
 		var localCharacter int32 = 0
-		for (end < n) && ((port.CellsAt(chface, end) == face) && (port.CellsAt(ids, end) == id)) {
+		for (end < n) && ((chfaceV[end] == face) && (port.CellsAt(ids, end) == id)) {
 			end += 1
 		}
 		end = para.PaLevelRunEnd(levels, start, end)
 		end = para.PaScriptRunEnd(scripts, start, end)
-		if port.CellsLen(levels) > 0 {
-			rtl = port.CellsAt(levels, start) % 2
+		if int32(len(levelsV)) > 0 {
+			rtl = levelsV[start] % 2
 		}
 		port.CellsDrop(want, 0)
 		for q < ((id + 2) + port.CellsAt(configs, id)) {
@@ -485,7 +502,7 @@ func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				localCharacter = 1
 			}
 		}
-		csRun((faces)[face], face, script, rtl, port.CellsAt(sizes, start), textfaces.TfUpem(memo, face), t, rows, port.CellsAt(configs, id+1), port.CellsAt(configs, id+2), port.CellsAt(configs, id+3), port.CellsAt(configs, id+4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc)
+		csRun((faces)[face], face, script, rtl, sizesV[start], textfaces.TfUpem(memo, face), t, rows, port.CellsAt(configs, id+1), port.CellsAt(configs, id+2), port.CellsAt(configs, id+3), port.CellsAt(configs, id+4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc)
 		start = end
 	}
 	return 0

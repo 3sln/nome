@@ -79,15 +79,16 @@ func PfTagLength() int32 {
 }
 
 func pfTagHash(sub *port.Cells) int32 {
+	subV := sub.V
 	// The subset's bytes folded to one number, which the six letters
 	// are digits of (`pf-tag-letter`). Its own function so a caller
 	// wanting all six folds the subset ONCE: `pf-base-name` folded it
 	// six times, a whole embedded program each (D1289).
-	var n int32 = port.CellsLen(sub)
+	var n int32 = int32(len(subV))
 	var acc int32 = 5381
 	var k int32 = 0
 	for k < n {
-		acc = ((acc * 33) + port.CellsAt(sub, k)) % 1000003
+		acc = ((acc * 33) + subV[k]) % 1000003
 		k += 1
 	}
 	return acc
@@ -120,6 +121,7 @@ func PfTagOf(sub *port.Cells, i int32) int32 {
 }
 
 func PfBaseName(sub *port.Cells, name *port.Cells, tmp *port.Cells) int32 {
+	nameV := name.V
 	// `ABCDEF+Helvetica`, which is what both `BaseFont` and the
 	// descriptor's `FontName` say. THE SAME BYTES IN BOTH: a reader
 	// merging two documents tells one subset from another by this
@@ -132,10 +134,10 @@ func PfBaseName(sub *port.Cells, name *port.Cells, tmp *port.Cells) int32 {
 		i += 1
 	}
 	port.CellsPush(tmp, 43)
-	var n int32 = port.CellsLen(name)
+	var n int32 = int32(len(nameV))
 	var k int32 = 0
 	for k < n {
-		port.CellsPush(tmp, port.CellsAt(name, k))
+		port.CellsPush(tmp, nameV[k])
 		k += 1
 	}
 	return 0
@@ -146,19 +148,21 @@ func PfWidth(b []byte, g int32) int32 {
 }
 
 func pfKept(keep *port.Cells, g int32) int32 {
+	keepV := keep.V
 	if g < 0 {
 		return 0
 	}
-	if g >= port.CellsLen(keep) {
+	if g >= int32(len(keepV)) {
 		return 0
 	}
-	if port.CellsAt(keep, g) == 0 {
+	if keepV[g] == 0 {
 		return 0
 	}
 	return 1
 }
 
 func PfWidths(b []byte, keep *port.Cells, out *port.Cells) int32 {
+	keepV := keep.V
 	// §9.7.4.3's `W` array, in the first of its two forms: `c [ w1
 	// w2 ... wn ]`, a starting CID and the widths of the CIDs that
 	// follow it. The second form gives one width to a whole range
@@ -172,7 +176,7 @@ func PfWidths(b []byte, keep *port.Cells, out *port.Cells) int32 {
 	// the groups are the runs, and a subset of scattered glyphs
 	// gets a group each.
 	pdfwrite.PwArrayOpen(out)
-	var n int32 = port.CellsLen(keep)
+	var n int32 = int32(len(keepV))
 	var g int32 = 0
 	for g < n {
 		if pfKept(keep, g) == 1 {
@@ -242,6 +246,7 @@ func PfDw2(b []byte, out *port.Cells) int32 {
 }
 
 func PfHeights(b []byte, keep *port.Cells, out *port.Cells) int32 {
+	keepV := keep.V
 	// §9.7.4.3's `W2` in its first form, `c [ w11y v1x v1y w12y v2x
 	// v2y ... ]` -- a starting CID and then THREES. The same run
 	// grouping `pf-widths` uses, for the same reason: a dropped
@@ -254,7 +259,7 @@ func PfHeights(b []byte, keep *port.Cells, out *port.Cells) int32 {
 	// depends on the glyph's own bounding box -- so the array that
 	// left out the agreeing ones would be shorter and no clearer.
 	pdfwrite.PwArrayOpen(out)
-	var n int32 = port.CellsLen(keep)
+	var n int32 = int32(len(keepV))
 	var g int32 = 0
 	for g < n {
 		if pfKept(keep, g) == 1 {
@@ -323,16 +328,17 @@ func PfUtf16(out *port.Cells, cp int32) int32 {
 }
 
 func pfBfstring(out *port.Cells, uni *port.Cells, from int32, to int32) int32 {
+	uniV := uni.V
 	// One `bfchar` entry for the run of pairs `from` to `to`: the
 	// glyph once, and its string as every code point of the run.
 	port.CellsPush(out, 60)
-	pfHex16(out, port.CellsAt(uni, from*2))
+	pfHex16(out, uniV[from*2])
 	port.CellsPush(out, 62)
 	pdfwrite.PwSpace(out)
 	port.CellsPush(out, 60)
 	var k int32 = from
 	for k < to {
-		PfUtf16(out, port.CellsAt(uni, (k*2)+1))
+		PfUtf16(out, uniV[(k*2)+1])
 		k += 1
 	}
 	port.CellsPush(out, 62)
@@ -341,14 +347,15 @@ func pfBfstring(out *port.Cells, uni *port.Cells, from int32, to int32) int32 {
 }
 
 func PfRunEnd(uni *port.Cells, at int32) int32 {
+	uniV := uni.V
 	// The pair after the run of pairs that starts at `at` and names the
 	// same glyph -- one CMap entry, whose string is the run's code
 	// points in order. A glyph named once is a run of one.
-	var n int32 = port.CellsLen(uni) / 2
-	var g int32 = port.CellsAt(uni, at*2)
+	var n int32 = int32(len(uniV)) / 2
+	var g int32 = uniV[at*2]
 	var j int32 = at + 1
 	for j < n {
-		if port.CellsAt(uni, j*2) != g {
+		if uniV[j*2] != g {
 			return j
 		}
 		j += 1
@@ -357,6 +364,7 @@ func PfRunEnd(uni *port.Cells, at int32) int32 {
 }
 
 func PfCmap(uni *port.Cells, body *port.Cells) int32 {
+	uniV := uni.V
 	// The ToUnicode CMap, from 9.10.3's EXAMPLE 2: the boilerplate,
 	// a two-byte codespace, and one `bfchar` per glyph the document
 	// used. `uni` is pairs -- a glyph id and a code point -- in the
@@ -370,7 +378,7 @@ func PfCmap(uni *port.Cells, body *port.Cells) int32 {
 	// A ligature is one entry: `<0039> <00660069>`.
 	port.CellsDrop(body, 0)
 	pdfwords.FwWrite(body, pdfwords.FwCmapHead())
-	var n int32 = port.CellsLen(uni) / 2
+	var n int32 = int32(len(uniV)) / 2
 	var at int32 = 0
 	for at < n {
 		// `run` and not `this`, which is Java's own word.
@@ -411,6 +419,7 @@ func PfCompact(b []byte) int32 {
 }
 
 func pfStreamObject(out *port.Cells, xref *port.Cells, body *port.Cells, len1 int32, flate int32) int32 {
+	bodyV := body.V
 	// A stream with a length, optionally a filter, and optionally
 	// the `Length1` a font program needs: Table 126 says
 	// `Length1 ... shall be the length in bytes of the clear-text
@@ -420,7 +429,7 @@ func pfStreamObject(out *port.Cells, xref *port.Cells, body *port.Cells, len1 in
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
 	pdfwords.FwKey(out, pdfwords.FwLength())
-	pdfwrite.PwInt(out, port.CellsLen(body))
+	pdfwrite.PwInt(out, int32(len(bodyV)))
 	pdfwrite.PwSpace(out)
 	if len1 > 0 {
 		pdfwords.FwKey(out, pdfwords.FwLength1())
@@ -440,6 +449,7 @@ func pfStreamObject(out *port.Cells, xref *port.Cells, body *port.Cells, len1 in
 }
 
 func pfCffStream(out *port.Cells, xref *port.Cells, body *port.Cells, flate int32) int32 {
+	bodyV := body.V
 	// Table 126's `FontFile3`, which is the same stream with a
 	// `Subtype` and WITHOUT a `Length1`: §9.9 gives the subtype as
 	// `CIDFontType0C for Type 0 compact CIDFonts`, and the
@@ -452,7 +462,7 @@ func pfCffStream(out *port.Cells, xref *port.Cells, body *port.Cells, flate int3
 	pdfwords.FwName(out, pdfwords.FwCidFontType0c())
 	pdfwrite.PwSpace(out)
 	pdfwords.FwKey(out, pdfwords.FwLength())
-	pdfwrite.PwInt(out, port.CellsLen(body))
+	pdfwrite.PwInt(out, int32(len(bodyV)))
 	pdfwrite.PwSpace(out)
 	if flate == 1 {
 		pdfwords.FwKey(out, pdfwords.FwFilter())
@@ -657,9 +667,10 @@ func pfProgram(b []byte, out *port.Cells, xref *port.Cells, sub *port.Cells, len
 }
 
 func pfCmapObject(out *port.Cells, xref *port.Cells, body *port.Cells, unz *port.Cells) int32 {
+	unzV := unz.V
 	// The ToUnicode stream: `unz` under `/FlateDecode` when there is
 	// one, and the CMap as written otherwise.
-	if port.CellsLen(unz) > 0 {
+	if int32(len(unzV)) > 0 {
 		return pfStreamObject(out, xref, unz, 0, 1)
 	}
 	return pfStreamObject(out, xref, body, 0, 0)

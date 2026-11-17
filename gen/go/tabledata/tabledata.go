@@ -117,38 +117,41 @@ func TdEdgeStride() int32 {
 }
 
 func TdBase(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	if box < 0 {
 		return -1
 	}
 	var slot int32 = (box * TdModelStride()) + TdSlot()
-	if slot >= port.CellsLen(model) {
+	if slot >= int32(len(modelV)) {
 		return -1
 	}
 	var p int32 = modelmeta.MmBaseAt(model, slot)
 	if p < 0 {
 		return -1
 	}
-	if (p + TdStride()) >= port.CellsLen(model) {
+	if (p + TdStride()) >= int32(len(modelV)) {
 		return -1
 	}
-	if port.CellsAt(model, p) == -17021 {
+	if modelV[p] == -17021 {
 		return p + 1
 	}
 	return -1
 }
 
 func TdAt(model *port.Cells, box int32, f int32) int32 {
+	modelV := model.V
 	var p int32 = TdBase(model, box)
 	if p < 0 {
 		return 0
 	}
-	return port.CellsAt(model, p+f)
+	return modelV[p+f]
 }
 
 func TdSet(model *port.Cells, box int32, f int32, v int32) int32 {
+	modelV := model.V
 	var p int32 = TdBase(model, box)
 	if p >= 0 {
-		port.CellsSet(model, p+f, v)
+		modelV[p+f] = v
 	}
 	return v
 }

@@ -188,6 +188,7 @@ func flClamp(v int32) int32 {
 }
 
 func FlApply(out *port.Cells, m *port.Cells, r int32, g int32, b int32, a int32) int32 {
+	mV := m.V
 	// One filter applied to one colour, the four channels as
 	// fractions at `fl-one`. Four numbers out.
 	//
@@ -200,12 +201,12 @@ func FlApply(out *port.Cells, m *port.Cells, r int32, g int32, b int32, a int32)
 	// them without the clamp between, which is a different answer
 	// and a tempting one.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(m) < 20 {
+	if int32(len(mV)) < 20 {
 		return 0
 	}
 	var row int32 = 0
 	for row < 4 {
-		var v int64 = (((int64(port.CellsAt(m, row*5)) * int64(r)) + (int64(port.CellsAt(m, (row*5)+1)) * int64(g))) + ((int64(port.CellsAt(m, (row*5)+2)) * int64(b)) + (int64(port.CellsAt(m, (row*5)+3)) * int64(a)))) + (int64(port.CellsAt(m, (row*5)+4)) * int64(65536))
+		var v int64 = (((int64(mV[row*5]) * int64(r)) + (int64(mV[(row*5)+1]) * int64(g))) + ((int64(mV[(row*5)+2]) * int64(b)) + (int64(mV[(row*5)+3]) * int64(a)))) + (int64(mV[(row*5)+4]) * int64(65536))
 		port.CellsPush(out, flClamp(flRound(v)))
 		row += 1
 	}

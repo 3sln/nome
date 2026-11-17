@@ -26,7 +26,8 @@ func peFloorLu(q int32) int32 {
 }
 
 func PePageBounds(matrix *port.Cells, w int32, h int32, out *port.Cells) int32 {
-	if port.CellsLen(matrix) != 6 {
+	matrixV := matrix.V
+	if int32(len(matrixV)) != 6 {
 		return -1
 	}
 	if ((w < 0) || (h < 0)) || ((w > 8388608) || (h > 8388608)) {
@@ -34,15 +35,15 @@ func PePageBounds(matrix *port.Cells, w int32, h int32, out *port.Cells) int32 {
 	}
 	var check int32 = 0
 	for check < 4 {
-		if (port.CellsAt(matrix, check) < -134217728) || (port.CellsAt(matrix, check) > 134217728) {
+		if (matrixV[check] < -134217728) || (matrixV[check] > 134217728) {
 			return -1
 		}
 		check += 1
 	}
-	var a int64 = int64(port.CellsAt(matrix, 0))
-	var b int64 = int64(port.CellsAt(matrix, 1))
-	var c int64 = int64(port.CellsAt(matrix, 2))
-	var d int64 = int64(port.CellsAt(matrix, 3))
+	var a int64 = int64(matrixV[0])
+	var b int64 = int64(matrixV[1])
+	var c int64 = int64(matrixV[2])
+	var d int64 = int64(matrixV[3])
 	var det int64 = (a * d) - (b * c)
 	var sign int64 = int64(1)
 	var inverse *port.Cells = port.NewCells()
@@ -82,8 +83,8 @@ func PePageBounds(matrix *port.Cells, w int32, h int32, out *port.Cells) int32 {
 		if k >= 2 {
 			py = h * 16
 		}
-		var x int32 = vectorpath.VpNarrow(int64(px) - int64(port.CellsAt(matrix, 4)))
-		var y int32 = vectorpath.VpNarrow(int64(py) - int64(port.CellsAt(matrix, 5)))
+		var x int32 = vectorpath.VpNarrow(int64(px) - int64(matrixV[4]))
+		var y int32 = vectorpath.VpNarrow(int64(py) - int64(matrixV[5]))
 		var rx int32 = x
 		var ry int32 = y
 		if (x == vectorpath.VpError()) || (y == vectorpath.VpError()) {
@@ -137,11 +138,12 @@ func PePageBounds(matrix *port.Cells, w int32, h int32, out *port.Cells) int32 {
 }
 
 func peRectangle(box *port.Cells, color int32, out *port.Cells) int32 {
+	boxV := box.V
 	var path *port.Cells = port.NewCells()
-	var x int32 = port.CellsAt(box, 0) * 16
-	var y int32 = port.CellsAt(box, 1) * 16
-	var right int32 = (port.CellsAt(box, 0) + port.CellsAt(box, 2)) * 16
-	var bottom int32 = (port.CellsAt(box, 1) + port.CellsAt(box, 3)) * 16
+	var x int32 = boxV[0] * 16
+	var y int32 = boxV[1] * 16
+	var right int32 = (boxV[0] + boxV[2]) * 16
+	var bottom int32 = (boxV[1] + boxV[3]) * 16
 	vectorpath.VpMove(path, x, y)
 	vectorpath.VpLine(path, right, y)
 	vectorpath.VpLine(path, right, bottom)
@@ -152,17 +154,18 @@ func peRectangle(box *port.Cells, color int32, out *port.Cells) int32 {
 }
 
 func PeResolve(source *port.Cells, w int32, h int32, parent *port.Cells, depth int32, out *port.Cells) int32 {
+	sourceV := source.V
 	if depth > 64 {
 		return 0
 	}
 	var stack *port.Cells = port.NewCells()
 	var at int32 = 0
 	imagemeta.ImCopy(parent, 0, 6, stack)
-	for at < port.CellsLen(source) {
+	for at < int32(len(sourceV)) {
 		var op int32 = displaylist.DlOp(source, at)
 		var next int32 = displaylist.DlNext(source, at)
 		var matrix *port.Cells = port.NewCells()
-		if (next <= at) || (next > port.CellsLen(source)) {
+		if (next <= at) || (next > int32(len(sourceV))) {
 			return 0
 		}
 		imagemeta.ImCopy(stack, port.CellsLen(stack)-6, 6, matrix)

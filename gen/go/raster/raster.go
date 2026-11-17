@@ -38,23 +38,28 @@ func RaSampleY(py int32, k int32) int32 {
 }
 
 func RaEdges(edges *port.Cells) int32 {
-	return port.CellsLen(edges) / 4
+	edgesV := edges.V
+	return int32(len(edgesV)) / 4
 }
 
 func RaX0(edges *port.Cells, i int32) int32 {
-	return port.CellsAt(edges, i*4)
+	edgesV := edges.V
+	return edgesV[i*4]
 }
 
 func RaY0(edges *port.Cells, i int32) int32 {
-	return port.CellsAt(edges, (i*4)+1)
+	edgesV := edges.V
+	return edgesV[(i*4)+1]
 }
 
 func RaX1(edges *port.Cells, i int32) int32 {
-	return port.CellsAt(edges, (i*4)+2)
+	edgesV := edges.V
+	return edgesV[(i*4)+2]
 }
 
 func RaY1(edges *port.Cells, i int32) int32 {
-	return port.CellsAt(edges, (i*4)+3)
+	edgesV := edges.V
+	return edgesV[(i*4)+3]
 }
 
 func RaCrosses(edges *port.Cells, i int32, sy int32) int32 {
@@ -197,6 +202,7 @@ func raInside(rule int32, wind int32, crossed int32) int32 {
 }
 
 func raSpan(acc *port.Cells, left int32, width int32, xa int32, xb int32) int32 {
+	accV := acc.V
 	// Add a covered span, in subpixel units, to the accumulator --
 	// the whole of a pixel it covers wholly and the overlap of one
 	// it covers partly.
@@ -243,7 +249,7 @@ func raSpan(acc *port.Cells, left int32, width int32, xa int32, xb int32) int32 
 			b = edgeHi
 		}
 		if b > a {
-			port.CellsSet(acc, p, port.CellsAt(acc, p)+(b-a))
+			accV[p] = (accV[p] + (b - a))
 		}
 		p += 1
 	}

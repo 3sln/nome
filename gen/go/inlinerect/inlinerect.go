@@ -25,24 +25,27 @@ import (
 )
 
 func irUnder(up *port.Cells, box int32, ancestor int32) int32 {
+	upV := up.V
 	var b int32 = box
 	for b >= 0 {
 		if b == ancestor {
 			return 1
 		}
-		b = port.CellsAt(up, b)
+		b = upV[b]
 	}
 	return 0
 }
 
 func IrBaseline(boxes *port.Cells, nodes *port.Cells, up *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, paragraph int32, line int32, box int32, lbs *port.Cells) int32 {
+	upV := up.V
+	ownerV := owner.V
 	para.PaLineBoxes(out, owner, metrics, paragraph, line, lbs)
 	var at int32 = lines.LnLineStart(out, line)
 	var end int32 = lines.LnLineEnd(out, line)
 	var previous int32 = -1
 	var row int32 = 0
 	for at < end {
-		var who int32 = port.CellsAt(owner, at)
+		var who int32 = ownerV[at]
 		if who != previous {
 			var count int32 = para.PaChainLen(metrics, who, 0)
 			var current int32 = who
@@ -55,7 +58,7 @@ func IrBaseline(boxes *port.Cells, nodes *port.Cells, up *port.Cells, out *port.
 					return linebox.LbRowBaselineFromTop(lbs, row-depth)
 				}
 				if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText()) {
-					if port.CellsAt(up, current) == box {
+					if upV[current] == box {
 						return linebox.LbRowBaselineFromTop(lbs, row-depth)
 					}
 				}
@@ -69,9 +72,10 @@ func IrBaseline(boxes *port.Cells, nodes *port.Cells, up *port.Cells, out *port.
 }
 
 func irChainHas(chain *port.Cells, box int32) int32 {
+	chainV := chain.V
 	var i int32 = 0
-	for i < port.CellsLen(chain) {
-		if port.CellsAt(chain, i) == box {
+	for i < int32(len(chainV)) {
+		if chainV[i] == box {
 			return i
 		}
 		i += 1
@@ -80,6 +84,8 @@ func irChainHas(chain *port.Cells, box int32) int32 {
 }
 
 func IrCandidates(boxes *port.Cells, nodes *port.Cells, up *port.Cells, owner *port.Cells, paragraph int32, candidates *port.Cells, clo *port.Cells, chi *port.Cells) int32 {
+	upV := up.V
+	ownerV := owner.V
 	port.CellsDrop(candidates, 0)
 	port.CellsDrop(clo, 0)
 	port.CellsDrop(chi, 0)
@@ -89,11 +95,11 @@ func IrCandidates(boxes *port.Cells, nodes *port.Cells, up *port.Cells, owner *p
 	var pidx *port.Cells = port.NewCells()
 	var oi int32 = 0
 	var runs int32 = 0
-	var nown int32 = port.CellsLen(owner)
+	var nown int32 = int32(len(ownerV))
 	for oi < nown {
-		var who int32 = port.CellsAt(owner, oi)
+		var who int32 = ownerV[oi]
 		var e int32 = oi + 1
-		for (e < nown) && (port.CellsAt(owner, e) == who) {
+		for (e < nown) && (ownerV[e] == who) {
 			e += 1
 		}
 		port.CellsDrop(chain, 0)
@@ -127,7 +133,7 @@ func IrCandidates(boxes *port.Cells, nodes *port.Cells, up *port.Cells, owner *p
 					port.CellsPush(cidx, idx)
 				}
 			}
-			ancestor = port.CellsAt(up, ancestor)
+			ancestor = upV[ancestor]
 		}
 		port.CellsDrop(pchain, 0)
 		port.CellsDrop(pidx, 0)
@@ -144,6 +150,10 @@ func IrCandidates(boxes *port.Cells, nodes *port.Cells, up *port.Cells, owner *p
 }
 
 func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, model *port.Cells, up *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, metrics *port.Cells, lbs *port.Cells, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, paragraph int32, align int32, rtl int32, indent int32, x0 int32, y0 int32, rects *port.Cells) int32 {
+	ownerV := owner.V
+	bstartV := bstart.V
+	bavailV := bavail.V
+	cumV := cum.V
 	var b int32 = 0
 	var mapped *port.Cells = port.NewCells()
 	var vis *port.Cells = port.NewCells()
@@ -153,7 +163,7 @@ func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, m
 	var clo *port.Cells = port.NewCells()
 	var chi *port.Cells = port.NewCells()
 	var ci int32 = 0
-	var nown int32 = port.CellsLen(owner)
+	var nown int32 = int32(len(ownerV))
 	IrCandidates(boxes, nodes, up, owner, paragraph, candidates, clo, chi)
 	if port.CellsLen(candidates) == 0 {
 		return 0
@@ -169,11 +179,11 @@ func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, m
 	var line int32 = 0
 	var top int32 = 0
 	for line < nlines {
-		var avail int32 = port.CellsAt(bavail, line)
+		var avail int32 = bavailV[line]
 		var lmin int32 = -1
 		var lmax int32 = -1
 		var v int32 = 0
-		port.CellsPush(lxs, (x0+port.CellsAt(bstart, line))+para.PaLineOffset(cps, buf, out, line, align, rtl, avail, indent))
+		port.CellsPush(lxs, (x0+bstartV[line])+para.PaLineOffset(cps, buf, out, line, align, rtl, avail, indent))
 		port.CellsPush(stretches, para.PaLineStretch(cps, buf, out, line, align, avail, indent))
 		port.CellsPush(tops, top)
 		top = lu.LuAdd(top, para.PaLineBoxHeight(out, owner, metrics, paragraph, line, lbs))
@@ -214,7 +224,7 @@ func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, m
 				var before int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 				var after int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd())
 				for j <= hi {
-					var ob int32 = port.CellsAt(owner, j)
+					var ob int32 = ownerV[j]
 					var cp int32 = port.CellsAt(cps, j)
 					if (ob == b) && ((cp == 8291) || (cp == 8292)) {
 						port.CellsSet(mapped, j, -1)
@@ -238,7 +248,7 @@ func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, m
 						var count int32 = para.PaInlinePiecesV(cps, buf, out, mapped, b, ln, lx, stretch, vis, pieces)
 						if count > 0 {
 							var base int32 = IrBaseline(boxes, nodes, up, out, owner, metrics, paragraph, ln, b, lbs)
-							var y int32 = ((((y0 + port.CellsAt(tops, ln)) + base) + port.CellsAt(cum, ln)) - asc) - before
+							var y int32 = ((((y0 + port.CellsAt(tops, ln)) + base) + cumV[ln]) - asc) - before
 							var h int32 = ((asc + desc) + before) + after
 							var p int32 = 0
 							for p < count {
@@ -276,6 +286,7 @@ func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, m
 }
 
 func IrPlace(rects *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, mode int32) int32 {
+	rectsV := rects.V
 	var n int32 = round.RdFpCount(placed)
 	var at int32 = 0
 	var limit int32 = 0
@@ -283,12 +294,12 @@ func IrPlace(rects *port.Cells, frags *port.Cells, placed *port.Cells, windows *
 	var next *port.Cells = port.NewCells()
 	var totals *port.Cells = port.NewCells()
 	var offsets *port.Cells = port.NewCells()
-	for at < port.CellsLen(rects) {
-		if port.CellsAt(rects, at) >= limit {
-			limit = port.CellsAt(rects, at) + 1
+	for at < int32(len(rectsV)) {
+		if rectsV[at] >= limit {
+			limit = rectsV[at] + 1
 		}
-		if port.CellsAt(rects, at+1) >= limit {
-			limit = port.CellsAt(rects, at+1) + 1
+		if rectsV[at+1] >= limit {
+			limit = rectsV[at+1] + 1
 		}
 		at += 7
 	}
@@ -311,29 +322,29 @@ func IrPlace(rects *port.Cells, frags *port.Cells, placed *port.Cells, windows *
 		at += 1
 	}
 	at = 0
-	for at < port.CellsLen(rects) {
-		var box int32 = port.CellsAt(rects, at)
-		port.CellsSet(totals, box, port.CellsAt(totals, box)+port.CellsAt(rects, at+5))
+	for at < int32(len(rectsV)) {
+		var box int32 = rectsV[at]
+		port.CellsSet(totals, box, port.CellsAt(totals, box)+rectsV[at+5])
 		at += 7
 	}
 	at = 0
-	for at < port.CellsLen(rects) {
-		var box int32 = port.CellsAt(rects, at)
-		var paragraph int32 = port.CellsAt(rects, at+1)
-		var line int32 = port.CellsAt(rects, at+2)
+	for at < int32(len(rectsV)) {
+		var box int32 = rectsV[at]
+		var paragraph int32 = rectsV[at+1]
+		var line int32 = rectsV[at+2]
 		var p int32 = port.CellsAt(heads, paragraph)
 		for p >= 0 {
 			if (line >= round.RdLwAt(windows, p, round.RdLwFrom())) && ((round.RdLwAt(windows, p, round.RdLwTo()) < 0) || (line < round.RdLwAt(windows, p, round.RdLwTo()))) {
-				var f int32 = fragment.FrPush(frags, box, port.CellsAt(rects, at+5), port.CellsAt(rects, at+6), mode, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+				var f int32 = fragment.FrPush(frags, box, rectsV[at+5], rectsV[at+6], mode, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 				var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
 				var parent int32 = round.RdFpAt(placed, p, round.RdFpFrag())
 				var pmode int32 = fragment.FrAt(frags, parent, fragment.FfMode())
 				var pw int32 = geom.GmWidth(fragment.FrAt(frags, parent, fragment.FfInlineSize()), fragment.FrAt(frags, parent, fragment.FfBlockSize()), pmode)
 				var ph int32 = geom.GmHeight(fragment.FrAt(frags, parent, fragment.FfInlineSize()), fragment.FrAt(frags, parent, fragment.FfBlockSize()), pmode)
-				var cw int32 = geom.GmWidth(port.CellsAt(rects, at+5), port.CellsAt(rects, at+6), pmode)
-				var ch int32 = geom.GmHeight(port.CellsAt(rects, at+5), port.CellsAt(rects, at+6), pmode)
-				var ri int32 = port.CellsAt(rects, at+3)
-				var rb int32 = port.CellsAt(rects, at+4) + round.RdLwAt(windows, p, round.RdLwShift())
+				var cw int32 = geom.GmWidth(rectsV[at+5], rectsV[at+6], pmode)
+				var ch int32 = geom.GmHeight(rectsV[at+5], rectsV[at+6], pmode)
+				var ri int32 = rectsV[at+3]
+				var rb int32 = rectsV[at+4] + round.RdLwAt(windows, p, round.RdLwShift())
 				var x int32 = round.RdFpAt(placed, p, round.RdFpInline()) + geom.GmX(ri, rb, pmode, 0, pw, ph, cw, ch)
 				var y int32 = round.RdFpAt(placed, p, round.RdFpBlock()) + geom.GmY(ri, rb, pmode, 0, pw, ph, cw, ch)
 				fragment.FrStrip(frags, f, port.CellsAt(offsets, box), port.CellsAt(totals, box))
@@ -345,7 +356,7 @@ func IrPlace(rects *port.Cells, frags *port.Cells, placed *port.Cells, windows *
 			}
 			p = port.CellsAt(next, p)
 		}
-		port.CellsSet(offsets, box, port.CellsAt(offsets, box)+port.CellsAt(rects, at+5))
+		port.CellsSet(offsets, box, port.CellsAt(offsets, box)+rectsV[at+5])
 		at += 7
 	}
 	return round.RdFpCount(placed)
@@ -416,6 +427,7 @@ func IrImageMarker() int32 {
 }
 
 func IrImageFinish(rects *port.Cells, boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, stats *port.Cells) int32 {
+	rectsV := rects.V
 	for port.CellsLen(stats) < 4 {
 		port.CellsPush(stats, 0)
 	}
@@ -424,12 +436,12 @@ func IrImageFinish(rects *port.Cells, boxes *port.Cells, nodes *port.Cells, t []
 	var scratch *port.Cells = port.NewCells()
 	var shadows int32 = shadowvalue.SvEnabled(rows)
 	var filters int32 = filtervalue.FvEnabled(rows)
-	for (at + 6) < port.CellsLen(rects) {
-		var box int32 = port.CellsAt(rects, at)
+	for (at + 6) < int32(len(rectsV)) {
+		var box int32 = rectsV[at]
 		var k int32 = 0
 		if irBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, filters, scratch) == 1 {
 			for k < 7 {
-				port.CellsPush(stats, port.CellsAt(rects, at+k))
+				port.CellsPush(stats, rectsV[at+k])
 				k += 1
 			}
 		}
@@ -463,14 +475,15 @@ func IrStyle(boxes *port.Cells, t []byte, rows *port.Cells, frags *port.Cells, f
 }
 
 func IrImagePlace(stats *port.Cells, boxes *port.Cells, t []byte, rows *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, mode int32) int32 {
-	var n int32 = port.CellsLen(stats)
+	statsV := stats.V
+	var n int32 = int32(len(statsV))
 	var from int32 = fragment.FrCount(frags)
 	if n > 4 {
-		if port.CellsAt(stats, n-1) == IrImageMarker() {
+		if statsV[n-1] == IrImageMarker() {
 			var rects *port.Cells = port.NewCells()
 			var at int32 = 4
 			for at < (n - 1) {
-				port.CellsPush(rects, port.CellsAt(stats, at))
+				port.CellsPush(rects, statsV[at])
 				at += 1
 			}
 			IrPlace(rects, frags, placed, windows, mode)

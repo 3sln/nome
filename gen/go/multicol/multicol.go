@@ -182,6 +182,7 @@ func MuFillAuto(blocks *port.Cells, height int32, out *port.Cells) int32 {
 }
 
 func Probe(blocks *port.Cells, out *port.Cells) int32 {
+	blocksV := blocks.V
 	// Through the identity gate: §3.4's three branches over every
 	// container width, and the balancer over every column count from
 	// one to six on a flow with a forced break in it -- so the
@@ -222,6 +223,6 @@ func Probe(blocks *port.Cells, out *port.Cells) int32 {
 		acc = (acc * 31) + (MuFillAuto(blocks, given, out) + 1)
 		given += 29
 	}
-	acc = (acc * 31) + (port.CellsLen(blocks) + 1)
+	acc = (acc * 31) + (int32(len(blocksV)) + 1)
 	return acc
 }

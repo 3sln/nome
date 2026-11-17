@@ -22,20 +22,22 @@ func SpPut(s *port.Cells, slot int32, b []byte) int32 {
 }
 
 func SpText(s *port.Cells, slot int32, out *port.Bytes) int32 {
-	var at int32 = port.CellsAt(s, slot)
-	var n int32 = port.CellsAt(s, slot+1)
+	sV := s.V
+	var at int32 = sV[slot]
+	var n int32 = sV[slot+1]
 	var i int32 = 0
 	for i < n {
-		port.BytesPush(out, port.CellsAt(s, at+i))
+		port.BytesPush(out, sV[at+i])
 		i += 1
 	}
 	return 0
 }
 
 func spEnd(s *port.Cells, outcome int32, reason int32) int32 {
-	port.CellsSet(s, 0, 0)
-	port.CellsSet(s, 1, outcome)
-	port.CellsSet(s, 2, reason)
+	sV := s.V
+	sV[0] = 0
+	sV[1] = outcome
+	sV[2] = reason
 	return 0
 }
 
@@ -170,12 +172,13 @@ func SpPublicIp(b []byte, at int32) int32 {
 }
 
 func spField(s *port.Cells, slot int32, out *port.Cells, recs *port.Cells, r int32, at int32, span int32) int32 {
+	outV := out.V
 	var b *port.Bytes = port.NewBytes()
 	var i int32 = 0
 	var a int32 = url.Field(recs, r, at)
 	var n int32 = url.Field(recs, r, span)
 	for i < n {
-		port.BytesPush(b, port.CellsAt(out, a+i))
+		port.BytesPush(b, outV[a+i])
 		i += 1
 	}
 	SpPut(s, slot, port.BytesBlob(b))

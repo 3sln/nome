@@ -23,9 +23,10 @@ import (
 )
 
 func fcCopy(source *port.Cells, from int32, end int32, out *port.Cells) int32 {
+	sourceV := source.V
 	var p int32 = from
 	for p < end {
-		port.CellsPush(out, port.CellsAt(source, p))
+		port.CellsPush(out, sourceV[p])
 		p += 1
 	}
 	return 0
@@ -50,12 +51,14 @@ func fcMatch(source *port.Cells, from int32, end int32) int32 {
 }
 
 func fcSame(a *port.Cells, b *port.Cells) int32 {
-	if port.CellsLen(a) != port.CellsLen(b) {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
 		return 0
 	}
 	var p int32 = 0
-	for p < port.CellsLen(a) {
-		if port.CellsAt(a, p) != port.CellsAt(b, p) {
+	for p < int32(len(aV)) {
+		if aV[p] != bV[p] {
 			return 0
 		}
 		p += 1
@@ -121,11 +124,12 @@ func fcPicture(id int32, program *port.Cells, depth int32, bgbase int32, faces [
 }
 
 func fcMapBudget(source *port.Cells, program *port.Cells, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+	sourceV := source.V
 	if depth > 64 {
 		return -1
 	}
 	var p int32 = 0
-	for p < port.CellsLen(source) {
+	for p < int32(len(sourceV)) {
 		var op int32 = displaylist.DlOp(source, p)
 		var next int32 = displaylist.DlNext(source, p)
 		var at int32 = port.CellsLen(out)
@@ -165,7 +169,7 @@ func fcMapBudget(source *port.Cells, program *port.Cells, depth int32, bgbase in
 			}
 			if op == 31 {
 				var field int32 = 2 + 12 + displaylist.DlArg(source, p, 1)
-				var variant int32 = fcPictureBudget(port.CellsAt(source, p+field), program, depth+1, bgbase, faces, data, rows, limitBudget)
+				var variant int32 = fcPictureBudget(sourceV[p+field], program, depth+1, bgbase, faces, data, rows, limitBudget)
 				if variant < 0 {
 					return -1
 				}
@@ -182,6 +186,8 @@ func fcMap(source *port.Cells, program *port.Cells, depth int32, bgbase int32, f
 }
 
 func fcReferencesBudget(source *port.Cells, p int32, at int32, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+	sourceV := source.V
+	outV := out.V
 	var op int32 = displaylist.DlOp(source, p)
 	if (op == 3) || ((op == 6) || ((op == 21) || (op == 32))) {
 		var id int32 = displaylist.DlArg(source, p, 0)
@@ -197,7 +203,7 @@ func fcReferencesBudget(source *port.Cells, p int32, at int32, depth int32, bgba
 		if (local == 1) && (variant >= 0) {
 			variant -= bgbase
 		}
-		port.CellsSet(out, at+2, variant)
+		outV[at+2] = variant
 	}
 	if (op == 21) || (op == 41) {
 		var field int32 = 0
@@ -218,15 +224,15 @@ func fcReferencesBudget(source *port.Cells, p int32, at int32, depth int32, bgba
 		if (mode == 0) && (variant != id) {
 			return -1
 		}
-		port.CellsSet(out, at+2+field, variant)
+		outV[at+2+field] = variant
 	}
 	if op == 31 {
 		var field int32 = 2 + 12 + displaylist.DlArg(source, p, 1)
-		var variant int32 = fcPictureBudget(port.CellsAt(source, p+field), port.NewCells(), depth+1, bgbase, faces, data, rows, limitBudget)
+		var variant int32 = fcPictureBudget(sourceV[p+field], port.NewCells(), depth+1, bgbase, faces, data, rows, limitBudget)
 		if variant < 0 {
 			return -1
 		}
-		port.CellsSet(out, at+field, variant)
+		outV[at+field] = variant
 	}
 	return 0
 }
@@ -306,12 +312,13 @@ func fcTextImage(id int32, x int32, y int32, w int32, h int32, depth int32, owne
 }
 
 func fcText(source *port.Cells, depth int32, owner int32, inherited int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	sourceV := source.V
 	if depth > 64 {
 		return -1
 	}
 	var p int32 = 0
 	var current int32 = owner
-	for p < port.CellsLen(source) {
+	for p < int32(len(sourceV)) {
 		var op int32 = displaylist.DlOp(source, p)
 		var next int32 = displaylist.DlNext(source, p)
 		if (op == 9) && (inherited == 0) {
@@ -340,9 +347,10 @@ func fcText(source *port.Cells, depth int32, owner int32, inherited int32, data 
 }
 
 func fcOwner(source *port.Cells, fallback int32) int32 {
+	sourceV := source.V
 	var p int32 = 0
 	var owner int32 = fallback
-	for p < port.CellsLen(source) {
+	for p < int32(len(sourceV)) {
 		if displaylist.DlOp(source, p) == 9 {
 			owner = displaylist.DlArg(source, p, 0)
 		}
@@ -543,15 +551,16 @@ func fcFind(source *port.Cells, from int32, end int32, begin int32, finish int32
 }
 
 func fcNativeGroups(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	sourceV := source.V
 	if depth > 64 {
 		return -1
 	}
 	var p int32 = 0
-	for p < port.CellsLen(source) {
+	for p < int32(len(sourceV)) {
 		var op int32 = displaylist.DlOp(source, p)
 		var next int32 = displaylist.DlNext(source, p)
 		if op == 7 {
-			var stop int32 = fcFind(source, next, port.CellsLen(source), 7, 8)
+			var stop int32 = fcFind(source, next, int32(len(sourceV)), 7, 8)
 			var child *port.Cells = port.NewCells()
 			var resolved *port.Cells = port.NewCells()
 			var bounds *port.Cells = port.NewCells()
@@ -613,8 +622,9 @@ func fcRgbStep(source *port.Cells, program *port.Cells, faces [][]byte, w int32,
 }
 
 func fcStepBudget(source *port.Cells, program *port.Cells, at int32, faces [][]byte, w int32, h int32, depth int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
-	var kind int32 = port.CellsAt(program, at)
-	var amount int32 = port.CellsAt(program, at+1)
+	programV := program.V
+	var kind int32 = programV[at]
+	var amount int32 = programV[at+1]
 	if kind == 7 {
 		displaylist.DlPutGroup(out, filtermath.FmByte(amount))
 		fcCopy(source, 0, port.CellsLen(source), out)
@@ -622,7 +632,7 @@ func fcStepBudget(source *port.Cells, program *port.Cells, at int32, faces [][]b
 		return 1
 	}
 	if kind == 8 {
-		return fcShadowBudget(source, amount, port.CellsAt(program, at+2), port.CellsAt(program, at+3), port.CellsAt(program, at+4), faces, w, h, bgbase, owner, data, rows, out, limitBudget)
+		return fcShadowBudget(source, amount, programV[at+2], programV[at+3], programV[at+4], faces, w, h, bgbase, owner, data, rows, out, limitBudget)
 	}
 	if (kind < 0) || (kind > 6) {
 		return -1
@@ -637,12 +647,13 @@ func fcStep(source *port.Cells, program *port.Cells, at int32, faces [][]byte, w
 }
 
 func fcTapeBudget(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+	sourceV := source.V
 	if depth > 64 {
 		return -1
 	}
 	var p int32 = 0
 	var owner int32 = -1
-	for p < port.CellsLen(source) {
+	for p < int32(len(sourceV)) {
 		var op int32 = displaylist.DlOp(source, p)
 		var next int32 = displaylist.DlNext(source, p)
 		if op == 9 {
@@ -650,7 +661,7 @@ func fcTapeBudget(source *port.Cells, faces [][]byte, w int32, h int32, depth in
 		}
 		if op == 47 {
 			var count int32 = displaylist.DlArg(source, p, 0)
-			var stop int32 = fcMatch(source, next, port.CellsLen(source))
+			var stop int32 = fcMatch(source, next, int32(len(sourceV)))
 			var child *port.Cells = port.NewCells()
 			var current *port.Cells = port.NewCells()
 			var program *port.Cells = port.NewCells()

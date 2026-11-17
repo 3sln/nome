@@ -15,9 +15,10 @@ import (
 )
 
 func ufUnitText(t []byte, rows *port.Cells, i int32) int32 {
+	rowsV := rows.V
 	// Whether the answer at row `i` spells `ch` or `ex`, any case.
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = from + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = from + rowsV[i+1]
 	var j int32 = from
 	for (j + 1) < to {
 		var a int32 = port.BlobU8(t, j)
@@ -144,19 +145,21 @@ func UfUsedFill(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows 
 }
 
 func UfStale(sizes *port.Cells, nodes *port.Cells, vp *port.Cells) int32 {
+	sizesV := sizes.V
+	vpV := vp.V
 	// Whether a document's used lengths want `uf-viewport-fill`: a node
 	// made since they were filled, or a viewport other than the one they
 	// were filled against (D1226, `nome.cssvalues`' `vp-set`).
-	if port.CellsLen(sizes) < dom.NodeCount(nodes) {
+	if int32(len(sizesV)) < dom.NodeCount(nodes) {
 		return 1
 	}
-	if port.CellsLen(vp) < 4 {
+	if int32(len(vpV)) < 4 {
 		return 0
 	}
-	if port.CellsAt(vp, 0) < 0 {
+	if vpV[0] < 0 {
 		return 0
 	}
-	if (port.CellsAt(vp, 0) != port.CellsAt(vp, 2)) || (port.CellsAt(vp, 1) != port.CellsAt(vp, 3)) {
+	if (vpV[0] != vpV[2]) || (vpV[1] != vpV[3]) {
 		return 1
 	}
 	return 0

@@ -69,12 +69,14 @@ func tpJustifyAncestor(nodes *port.Cells, left int32, right int32) int32 {
 }
 
 func tpJustifyBoundaries(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, cps *port.Cells, owner *port.Cells, el int32, buf *port.Cells) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
 	var base int32 = usedtext.UtTextJustify(t, rows, el)
 	var active int32 = 0
 	var c int32 = 0
 	var lastBox int32 = -1
-	for c < port.CellsLen(owner) {
-		var box int32 = port.CellsAt(owner, c)
+	for c < int32(len(ownerV)) {
+		var box int32 = ownerV[c]
 		if box != lastBox {
 			lastBox = box
 			var e int32 = para.PaOwnerEl(boxes, nodes, box)
@@ -95,13 +97,13 @@ func tpJustifyBoundaries(boxes *port.Cells, nodes *port.Cells, t []byte, rows *p
 		var cluster int32 = shape.ShClusterAt(buf, i)
 		var flags int32 = 32
 		var j int32 = i + 1
-		if (cluster >= 0) && (cluster < port.CellsLen(owner)) {
-			var e int32 = para.PaOwnerEl(boxes, nodes, port.CellsAt(owner, cluster))
+		if (cluster >= 0) && (cluster < int32(len(ownerV))) {
+			var e int32 = para.PaOwnerEl(boxes, nodes, ownerV[cluster])
 			var ownMethod int32 = base
 			if e >= 0 {
 				ownMethod = usedtext.UtTextJustify(t, rows, e)
 			}
-			if lines.LnWordSeparator(port.CellsAt(cps, cluster)) == 1 {
+			if lines.LnWordSeparator(cpsV[cluster]) == 1 {
 				if ownMethod == 2 {
 					flags += 4
 				}
@@ -118,9 +120,9 @@ func tpJustifyBoundaries(boxes *port.Cells, nodes *port.Cells, t []byte, rows *p
 					if cluster > edge {
 						edge = cluster
 					}
-					if (edge > 0) && (edge < port.CellsLen(owner)) {
-						var a int32 = para.PaOwnerEl(boxes, nodes, port.CellsAt(owner, edge-1))
-						var b int32 = para.PaOwnerEl(boxes, nodes, port.CellsAt(owner, edge))
+					if (edge > 0) && (edge < int32(len(ownerV))) {
+						var a int32 = para.PaOwnerEl(boxes, nodes, ownerV[edge-1])
+						var b int32 = para.PaOwnerEl(boxes, nodes, ownerV[edge])
 						var common int32 = tpJustifyAncestor(nodes, a, b)
 						var mode int32 = base
 						if common >= 0 {
@@ -144,6 +146,7 @@ func tpJustifyBoundaries(boxes *port.Cells, nodes *port.Cells, t []byte, rows *p
 }
 
 func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, lmetrics *port.Cells, lastBase *port.Cells, b int32) int32 {
+	lmetricsV := lmetrics.V
 	// An inline-block, laid out once everything inside it has its
 	// lines (D944): its margin box is its line height, and its ascent
 	// and descent are about its own last line's baseline -- or its
@@ -162,9 +165,9 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 	if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
 		if (para.PaFloatBox(facts, model, b) == 1) || (para.PaAbsBox(facts, model, b) == 1) {
 			var zat int32 = b * linebox.LbStride()
-			port.CellsSet(lmetrics, zat, 0)
-			port.CellsSet(lmetrics, zat+1, 0)
-			port.CellsSet(lmetrics, zat+2, 0)
+			lmetricsV[zat] = 0
+			lmetricsV[zat+1] = 0
+			lmetricsV[zat+2] = 0
 			return 0
 		}
 	}
@@ -218,9 +221,9 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 		}
 	}
 	var at int32 = b * linebox.LbStride()
-	port.CellsSet(lmetrics, at, linebox.LbAtomicAscent(hgt, base, has, visible))
-	port.CellsSet(lmetrics, at+1, linebox.LbAtomicDescent(hgt, base, has, visible))
-	port.CellsSet(lmetrics, at+2, hgt)
+	lmetricsV[at] = linebox.LbAtomicAscent(hgt, base, has, visible)
+	lmetricsV[at+1] = linebox.LbAtomicDescent(hgt, base, has, visible)
+	lmetricsV[at+2] = hgt
 	return 1
 }
 
@@ -241,6 +244,7 @@ func TpDecoThrough() int32 {
 }
 
 func TpDecorationLines(t []byte, rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
 	// `text-decoration-line` as bits -- under 1, over 2, through 4 --
 	// a word at a time over the computed text: every host split the
 	// value on white space and compared each word EXACTLY, so
@@ -250,8 +254,8 @@ func TpDecorationLines(t []byte, rows *port.Cells, el int32) int32 {
 	if i < 0 {
 		return 0
 	}
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = from + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = from + rowsV[i+1]
 	var at int32 = from
 	var bits int32 = 0
 	for at < to {
@@ -350,6 +354,7 @@ func tpStroke(strokes *port.Cells, kind int32, lo int32, top int32, w int32, th 
 }
 
 func TpPushStrokes(strokes *port.Cells, decs *port.Cells, d int32, face []byte, upem int32, size int32, lo int32, hi int32, y int32) int32 {
+	decsV := decs.V
 	// Decorator `d`'s strokes on one line, from x `lo` to `hi` about
 	// the baseline `y` (D904, D917, D933). THE FONT PLACES THEM:
 	// `post`'s underline position is the TOP of the underline and its
@@ -365,11 +370,11 @@ func TpPushStrokes(strokes *port.Cells, decs *port.Cells, d int32, face []byte, 
 		return 0
 	}
 	var at int32 = d * TpDecoStride()
-	var bits int32 = port.CellsAt(decs, at)
-	var colour int32 = port.CellsAt(decs, at+1)
-	var thick int32 = port.CellsAt(decs, at+2)
-	var style int32 = port.CellsAt(decs, at+3)
-	var dbl int32 = port.CellsAt(decs, at+4)
+	var bits int32 = decsV[at]
+	var colour int32 = decsV[at+1]
+	var thick int32 = decsV[at+2]
+	var style int32 = decsV[at+3]
+	var dbl int32 = decsV[at+4]
 	var th int32 = thick
 	var xh int32 = size / 2
 	var x int32 = metrics.XHeight(face)
@@ -425,6 +430,7 @@ func TpPushStrokes(strokes *port.Cells, decs *port.Cells, d int32, face []byte, 
 }
 
 func TpLinkOf(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tel int32, stop int32) int32 {
+	textV := text.V
 	// The `<a href>` a text node is inside (D956), up to and
 	// including its paragraph's element `stop`, or -1. The tag and
 	// the attribute name are compared EXACTLY over the document's text,
@@ -449,7 +455,7 @@ func TpLinkOf(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tel int32,
 					var vn int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
 					var k int32 = 0
 					for k < vn {
-						if kwtable.KwSpace(port.CellsAt(text, vs+k)) == 0 {
+						if kwtable.KwSpace(textV[vs+k]) == 0 {
 							return el
 						}
 						k += 1
@@ -550,6 +556,7 @@ func tpFlnMarker() int32 {
 }
 
 func tpFlnTwinOf(boxes *port.Cells, nodes *port.Cells, text *port.Cells, box int32) int32 {
+	textV := text.V
 	// The twin's text box for text box `box`, or -1 if it has none.
 	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
 	if el < 0 {
@@ -566,10 +573,10 @@ func tpFlnTwinOf(boxes *port.Cells, nodes *port.Cells, text *port.Cells, box int
 		return -1
 	}
 	var at int32 = dom.NodeAt(nodes, ps, dom.NfStart()) + 4
-	if at >= port.CellsLen(text) {
+	if at >= int32(len(textV)) {
 		return -1
 	}
-	if port.CellsAt(text, at) != tpFlnMarker() {
+	if textV[at] != tpFlnMarker() {
 		return -1
 	}
 	var a int32 = dom.NodeAt(nodes, ps, dom.NfFirst())
@@ -657,6 +664,8 @@ func TpBelowRtl() int32 {
 }
 
 func tpAllLeft(boxes *port.Cells, nodes *port.Cells, bparents *port.Cells, ubidi *port.Cells, cps *port.Cells, owner *port.Cells, b int32) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
 	// 1 when UAX #9 can only answer level nought for every character
 	// of a paragraph at level nought with no override (D1098): no
 	// character is R, AL, AN or an explicit embedding, override or
@@ -670,8 +679,8 @@ func tpAllLeft(boxes *port.Cells, nodes *port.Cells, bparents *port.Cells, ubidi
 	var chain *port.Cells = port.NewCells()
 	var i int32 = 0
 	var last int32 = -1
-	for i < port.CellsLen(cps) {
-		var cp int32 = port.CellsAt(cps, i)
+	for i < int32(len(cpsV)) {
+		var cp int32 = cpsV[i]
 		// BELOW HEBREW (U+0590) NO CHARACTER IS ANY OF THEM
 		// (D1104, a law in `textfasttest.kin`), so the class is
 		// not looked up there.
@@ -692,8 +701,8 @@ func tpAllLeft(boxes *port.Cells, nodes *port.Cells, bparents *port.Cells, ubidi
 				}
 			}
 		}
-		if i < port.CellsLen(owner) {
-			var box int32 = port.CellsAt(owner, i)
+		if i < int32(len(ownerV)) {
+			var box int32 = ownerV[i]
 			if box != last {
 				last = box
 				if para.PaBidiChain(boxes, nodes, bparents, ubidi, b, box, chain) > 0 {
@@ -707,6 +716,7 @@ func tpAllLeft(boxes *port.Cells, nodes *port.Cells, bparents *port.Cells, ubidi
 }
 
 func TpScriptRuns(cps *port.Cells, scripts *port.Cells) int32 {
+	cpsV := cps.V
 	// `pa-script-runs`, and for a paragraph all of whose characters
 	// are ASCII its answer without the itemizer (D1098). There every
 	// letter's scripts are {Latin} and every other character's
@@ -715,11 +725,11 @@ func TpScriptRuns(cps *port.Cells, scripts *port.Cells) int32 {
 	// sets, a closing bracket's opener is still Common, and the one run
 	// resolves to Latin if a letter came, else to Common (`st`'s
 	// nought, which only a two-script Common character changes).
-	var n int32 = port.CellsLen(cps)
+	var n int32 = int32(len(cpsV))
 	var i int32 = 0
 	var letter int32 = 0
 	for i < n {
-		var cp int32 = port.CellsAt(cps, i)
+		var cp int32 = cpsV[i]
 		if cp < 0 {
 			i = n + 1
 		} else if cp >= 128 {
@@ -801,6 +811,9 @@ func TpParaLevels(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cel
 }
 
 func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, cps *port.Cells, owner *port.Cells, el int32, pface int32, root int32, bface *port.Cells, chface *port.Cells, csizes *port.Cells) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
+	bfaceV := bface.V
 	// Each character's face and size. ITS OWN INLINE'S FACE (D898),
 	// an anonymous box's characters taking the paragraph's, `bface`
 	// the same answer by box; a character its face cannot draw FALLS
@@ -815,8 +828,8 @@ func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 	var f int32 = pface
 	var fel int32 = el
 	var sz int32 = psize
-	for i < port.CellsLen(owner) {
-		var box int32 = port.CellsAt(owner, i)
+	for i < int32(len(ownerV)) {
+		var box int32 = ownerV[i]
 		if box != last {
 			var oe int32 = para.PaOwnerEl(boxes, nodes, box)
 			last = box
@@ -831,9 +844,9 @@ func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 					sz = v
 				}
 			}
-			port.CellsSet(bface, box, f)
+			bfaceV[box] = f
 		}
-		var cp int32 = port.CellsAt(cps, i)
+		var cp int32 = cpsV[i]
 		var cf int32 = f
 		if cp > 32 {
 			if textfaces.TfCoversMemo(faces, cover, ranges, memo, f, cp) == 0 {
@@ -851,6 +864,10 @@ func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 }
 
 func TpParaShapeConfig(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells, precision *port.Cells, suppressLigatures int32) int32 {
+	cpsV := cps.V
+	levelsV := levels.V
+	scriptsV := scripts.V
+	chfaceV := chface.V
 	// THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
 	// S3: an odd level shaped right to left in logical order, its
 	// paired brackets mirrored first) AND ONE SCRIPT (script S2, with
@@ -869,7 +886,7 @@ func TpParaShapeConfig(faces [][]byte, memo *port.Cells, cps *port.Cells, levels
 	var want *port.Cells = port.NewCells()
 	var part *port.Cells = port.NewCells()
 	var sub *port.Cells = port.NewCells()
-	var n int32 = port.CellsLen(cps)
+	var n int32 = int32(len(cpsV))
 	var start int32 = 0
 	shape.ShDefaultFeatures(want)
 	if suppressLigatures == 1 {
@@ -886,28 +903,28 @@ func TpParaShapeConfig(faces [][]byte, memo *port.Cells, cps *port.Cells, levels
 		port.CellsDrop(want, kept)
 	}
 	for start < n {
-		var f int32 = port.CellsAt(chface, start)
+		var f int32 = chfaceV[start]
 		var end int32 = start
 		var tag int32 = script.ScTagDflt()
 		var rtlRun int32 = 0
 		var den int32 = 0
 		port.CellsDrop(sub, 0)
-		for (end < n) && (port.CellsAt(chface, end) == f) {
+		for (end < n) && (chfaceV[end] == f) {
 			end += 1
 		}
 		end = para.PaLevelRunEnd(levels, start, end)
 		end = para.PaScriptRunEnd(scripts, start, end)
 		var k int32 = 0
 		var seeking int32 = 1
-		for (seeking == 1) && ((k + 1) < port.CellsLen(scripts)) {
-			if port.CellsAt(scripts, k) > start {
-				tag = script.ScOtTag(port.CellsAt(scripts, k+1))
+		for (seeking == 1) && ((k + 1) < int32(len(scriptsV))) {
+			if scriptsV[k] > start {
+				tag = script.ScOtTag(scriptsV[k+1])
 				seeking = 0
 			}
 			k += 2
 		}
-		if port.CellsLen(levels) > 0 {
-			if (port.CellsAt(levels, start) % 2) == 1 {
+		if int32(len(levelsV)) > 0 {
+			if (levelsV[start] % 2) == 1 {
 				rtlRun = 1
 			}
 		}
@@ -916,7 +933,7 @@ func TpParaShapeConfig(faces [][]byte, memo *port.Cells, cps *port.Cells, levels
 		} else {
 			var c int32 = start
 			for c < end {
-				port.CellsPush(sub, port.CellsAt(cps, c))
+				port.CellsPush(sub, cpsV[c])
 				c += 1
 			}
 		}
@@ -986,15 +1003,16 @@ func tpShrinks(boxes *port.Cells, facts *port.Cells, model *port.Cells, box int3
 }
 
 func tpShiftGlyph(buf *port.Cells, lx *port.Cells, n int32, j int32, c int32, delta int32) int32 {
+	lxV := lx.V
 	// Glyph `j` (of character `c`) `delta` wider, and every running width
 	// past it in an index of these `n` characters.
 	var was int32 = shape.ShAdvanceAt(buf, j)
 	shape.ShSetAdvance(buf, j, was+delta)
-	if port.CellsLen(lx) > (n + 2) {
-		if port.CellsAt(lx, 0) == n {
+	if int32(len(lxV)) > (n + 2) {
+		if lxV[0] == n {
 			var x int32 = c + 1
 			for x <= n {
-				port.CellsSet(lx, 2+x, port.CellsAt(lx, 2+x)+delta)
+				lxV[2+x] = (lxV[2+x] + delta)
 				x += 1
 			}
 		}
@@ -1003,11 +1021,13 @@ func tpShiftGlyph(buf *port.Cells, lx *port.Cells, n int32, j int32, c int32, de
 }
 
 func tpAtomicsTo(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, lx *port.Cells, owner *port.Cells, field int32, saved *port.Cells) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
 	// Every shrinking atomic's glyph as wide as its `field` contribution;
 	// what moved goes on `saved` as (glyph, character, delta).
 	port.CellsDrop(saved, 0)
 	var g int32 = shape.ShBufferLen(buf)
-	var n int32 = port.CellsLen(cps)
+	var n int32 = int32(len(cpsV))
 	var seen int32 = -1
 	var j int32 = 0
 	for j < g {
@@ -1015,8 +1035,8 @@ func tpAtomicsTo(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 		if c != seen {
 			if c >= 0 {
 				if c < n {
-					if port.CellsAt(cps, c) == para.PaObject() {
-						var box int32 = port.CellsAt(owner, c)
+					if cpsV[c] == para.PaObject() {
+						var box int32 = ownerV[c]
 						// A PICTURE WITH A PERCENTAGE WIDTH CONTRIBUTES ITS
 						// EDGES ALONE to a min-content size (D1234,
 						// css-sizing-3 5.2.1c), the line's as well as a box's.
@@ -1052,10 +1072,11 @@ func tpAtomicsTo(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 }
 
 func tpAtomicsBack(buf *port.Cells, lx *port.Cells, n int32, saved *port.Cells) int32 {
+	savedV := saved.V
 	// And `tp-atomics-to` undone, exactly.
 	var k int32 = 0
-	for k < port.CellsLen(saved) {
-		tpShiftGlyph(buf, lx, n, port.CellsAt(saved, k), port.CellsAt(saved, k+1), 0-port.CellsAt(saved, k+2))
+	for k < int32(len(savedV)) {
+		tpShiftGlyph(buf, lx, n, savedV[k], savedV[k+1], 0-savedV[k+2])
 		k += 3
 	}
 	return 0
@@ -1069,6 +1090,7 @@ func tpPendingBlockEdges(model *port.Cells, b int32) int32 {
 }
 
 func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, lx *port.Cells, owner *port.Cells, b int32, minlines *port.Cells, maxlines *port.Cells) int32 {
+	ownerV := owner.V
 	// THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
 	// with no room and with no limit -- and its INLINE FLOATS (P3.13),
 	// whose placeholders measured nothing: the paragraph is at least
@@ -1095,7 +1117,7 @@ func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mod
 	port.CellsSet(intr, at+intrinsic.InMin(), lo)
 	port.CellsSet(intr, at+intrinsic.InMax(), hi)
 	for i < port.CellsLen(cps) {
-		var fb int32 = port.CellsAt(owner, i)
+		var fb int32 = ownerV[i]
 		if port.CellsAt(cps, i) == para.PaObject() {
 			if para.PaFloatBox(facts, model, fb) == 1 {
 				var fmin int32 = intrinsic.InInner(boxes, kids, facts, model, intr, fb, intrinsic.InMin())
@@ -1115,17 +1137,19 @@ func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mod
 }
 
 func tpSelectIntrinsic(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, owner *port.Cells, el int32, pface int32, root int32, bface *port.Cells, intr *port.Cells, b int32) int32 {
+	ownerV := owner.V
+	intrV := intr.V
 	if el < 0 {
 		return 0
 	}
-	if port.CellsLen(owner) == 0 {
+	if int32(len(ownerV)) == 0 {
 		return 0
 	}
 	var labels *port.Cells = port.NewCells()
 	var starts *port.Cells = port.NewCells()
 	var count int32 = formvalue.FcOptionLabels(nodes, attrs, text, el, labels, starts)
 	var at int32 = b * intrinsic.InStride()
-	var widest int32 = port.CellsAt(intr, at+intrinsic.InMax())
+	var widest int32 = intrV[at+intrinsic.InMax()]
 	var k int32 = 0
 	if count == 0 {
 		return 0
@@ -1147,7 +1171,7 @@ func tpSelectIntrinsic(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, 
 		i = from
 		for i < to {
 			port.CellsPush(lcps, port.CellsAt(labels, i))
-			port.CellsPush(lowner, port.CellsAt(owner, 0))
+			port.CellsPush(lowner, ownerV[0])
 			i += 1
 		}
 		if port.CellsLen(lcps) > 0 {
@@ -1166,13 +1190,16 @@ func tpSelectIntrinsic(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, 
 		k += 1
 	}
 	var used int32 = widest + formlayout.FlTextInset(boxes, nodes, attrs, text, t, rows, b)
-	port.CellsSet(intr, at+intrinsic.InMin(), used)
-	port.CellsSet(intr, at+intrinsic.InMax(), used)
+	intrV[at+intrinsic.InMin()] = used
+	intrV[at+intrinsic.InMax()] = used
 	return used
 }
 
 func tpRefinedWidest(cps *port.Cells, lx *port.Cells, painted *port.Cells, measured *port.Cells, mode int32) int32 {
-	if port.CellsLen(painted) < (port.CellsLen(cps) + 3) {
+	cpsV := cps.V
+	lxV := lx.V
+	paintedV := painted.V
+	if int32(len(paintedV)) < (int32(len(cpsV)) + 3) {
 		return 0
 	}
 	lines.LnCssMode(lx, mode)
@@ -1182,7 +1209,7 @@ func tpRefinedWidest(cps *port.Cells, lx *port.Cells, painted *port.Cells, measu
 	for i < n {
 		var from int32 = lines.LnLineStart(measured, i)
 		var to int32 = lines.LnVisibleEndX(cps, lx, from, lines.LnLineEnd(measured, i))
-		var refined int32 = lines.LnLineWidth(measured, i) + ((port.CellsAt(lx, 2+to) - port.CellsAt(painted, 2+to)) - (port.CellsAt(lx, 2+from) - port.CellsAt(painted, 2+from)))
+		var refined int32 = lines.LnLineWidth(measured, i) + ((lxV[2+to] - paintedV[2+to]) - (lxV[2+from] - paintedV[2+from]))
 		if to > from {
 			if refined > wide {
 				wide = refined
@@ -1195,32 +1222,35 @@ func tpRefinedWidest(cps *port.Cells, lx *port.Cells, painted *port.Cells, measu
 }
 
 func TpIntrinsicRefined(intr *port.Cells, cps *port.Cells, lx *port.Cells, painted *port.Cells, minlines *port.Cells, maxlines *port.Cells, b int32) int32 {
+	intrV := intr.V
 	var at int32 = b * intrinsic.InStride()
 	var lo int32 = intrinsic.InWidest(minlines)
 	var hi int32 = intrinsic.InWidest(maxlines)
 	var rlo int32 = tpRefinedWidest(cps, lx, painted, minlines, 1)
 	var rhi int32 = tpRefinedWidest(cps, lx, painted, maxlines, 2)
 	if rlo > lo {
-		if rlo > port.CellsAt(intr, at+intrinsic.InMin()) {
-			port.CellsSet(intr, at+intrinsic.InMin(), rlo)
+		if rlo > intrV[at+intrinsic.InMin()] {
+			intrV[at+intrinsic.InMin()] = rlo
 		}
 	}
 	if rhi > hi {
-		port.CellsSet(intr, at+intrinsic.InMax(), port.CellsAt(intr, at+intrinsic.InMax())+(rhi-hi))
+		intrV[at+intrinsic.InMax()] = (intrV[at+intrinsic.InMax()] + (rhi - hi))
 	}
 	return 0
 }
 
 func TpParaAnchors(facts *port.Cells, model *port.Cells, cps *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, indent int32) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
 	// WHERE EACH INLINE FLOAT AND EACH ABSPOS BOX IS ANCHORED (P3.13,
 	// P3.16): the line its placeholder fell on, paragraph-wide, and the
 	// advance before it there -- the first line's `text-indent`
 	// included. REWRITTEN EVERY PASS: a banded pass moves the
 	// placeholder, and the box follows it next round.
 	var i int32 = 0
-	for i < port.CellsLen(cps) {
-		var fb int32 = port.CellsAt(owner, i)
-		if port.CellsAt(cps, i) == para.PaObject() {
+	for i < int32(len(cpsV)) {
+		var fb int32 = ownerV[i]
+		if cpsV[i] == para.PaObject() {
 			if (para.PaFloatBox(facts, model, fb) == 1) || (para.PaAbsBox(facts, model, fb) == 1) {
 				var aline int32 = para.PaAnchorLine(out, i)
 				var before int32 = para.PaAnchorBefore(buf, out, i)
@@ -1236,6 +1266,7 @@ func TpParaAnchors(facts *port.Cells, model *port.Cells, cps *port.Cells, buf *p
 }
 
 func TpLineOwners(out *port.Cells, owner *port.Cells, count int32, lown *port.Cells, lownat *port.Cells) int32 {
+	ownerV := owner.V
 	// Each line's owners (D1103): the boxes that own a character of
 	// line `i`'s `ln-line-start` .. `ln-line-end`, a box again each
 	// time the owner changes, from `lownat`'s cell `i` up to cell
@@ -1245,7 +1276,7 @@ func TpLineOwners(out *port.Cells, owner *port.Cells, count int32, lown *port.Ce
 	port.CellsDrop(lown, 0)
 	port.CellsDrop(lownat, 0)
 	var i int32 = 0
-	var n int32 = port.CellsLen(owner)
+	var n int32 = int32(len(ownerV))
 	for i < count {
 		port.CellsPush(lownat, port.CellsLen(lown))
 		var at int32 = lines.LnLineStart(out, i)
@@ -1255,7 +1286,7 @@ func TpLineOwners(out *port.Cells, owner *port.Cells, count int32, lown *port.Ce
 		for at < end {
 			if at >= 0 {
 				if at < n {
-					var who int32 = port.CellsAt(owner, at)
+					var who int32 = ownerV[at]
 					if (any == 0) || (who != was) {
 						port.CellsPush(lown, who)
 						was = who
@@ -1272,11 +1303,13 @@ func TpLineOwners(out *port.Cells, owner *port.Cells, count int32, lown *port.Ce
 }
 
 func TpOnLine(lown *port.Cells, lownat *port.Cells, i int32, who int32) int32 {
+	lownV := lown.V
+	lownatV := lownat.V
 	// 1 when box `who` owns a character of line `i`: `tp-line-owners`.
-	var k int32 = port.CellsAt(lownat, i)
-	var end int32 = port.CellsAt(lownat, i+1)
+	var k int32 = lownatV[i]
+	var end int32 = lownatV[i+1]
 	for k < end {
-		if port.CellsAt(lown, k) == who {
+		if lownV[k] == who {
 			return 1
 		}
 		k += 1
@@ -1333,20 +1366,33 @@ func TpLineTable(out *port.Cells, owner *port.Cells, lmetrics *port.Cells, b int
 }
 
 func TpLineBaseline(lbase *port.Cells, lbat *port.Cells, lbw *port.Cells, lbv *port.Cells, i int32, who int32) int32 {
+	lbaseV := lbase.V
+	lbatV := lbat.V
+	lbwV := lbw.V
+	lbvV := lbv.V
 	// `pa-box-baseline-of` for box `who` on line `i`, from
 	// `tp-line-table`.
-	var k int32 = port.CellsAt(lbat, i)
-	var end int32 = port.CellsAt(lbat, i+1)
+	var k int32 = lbatV[i]
+	var end int32 = lbatV[i+1]
 	for k < end {
-		if port.CellsAt(lbw, k) == who {
-			return port.CellsAt(lbv, k)
+		if lbwV[k] == who {
+			return lbvV[k]
 		}
 		k += 1
 	}
-	return port.CellsAt(lbase, i)
+	return lbaseV[i]
 }
 
 func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32) int32 {
+	ownerV := owner.V
+	levelsV := levels.V
+	bstartV := bstart.V
+	bavailV := bavail.V
+	cumV := cum.V
+	hflagsV := hflags.V
+	bfaceV := bface.V
+	seenV := seen.V
+	textsV := texts.V
 	// THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
 	// line, only the glyphs whose characters that box owns, in VISUAL
 	// order (bidi S3), positioned in the paragraph's border box from
@@ -1412,7 +1458,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	// is the slice's own, and every line's slice is found in one walk
 	// of the buffer (D1103).
 	TpLineOwners(out, owner, count, lown, lownat)
-	if (port.CellsLen(levels) == 0) && (TpLineSlices(buf, cps, out, count, cline, sfirst, slast) == 1) {
+	if (int32(len(levelsV)) == 0) && (TpLineSlices(buf, cps, out, count, cline, sfirst, slast) == 1) {
 		for li < count {
 			port.CellsPush(vstart, port.CellsLen(visall))
 			var q int32 = port.CellsAt(sfirst, li)
@@ -1457,8 +1503,8 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 			if usedtext.UtWord(t, rows, el, usedtext.UsTextOverflow(), kwtable.KwtTextOverflow()) == 1 {
 				var font int32 = cmap.GlyphFor((faces)[pface], 8230)
 				var markWidth int32 = lu.LuScale(metrics.Advance((faces)[pface], font), size, metrics.UnitsPerEm((faces)[pface]))
-				var lineOrigin int32 = x0 + para.PaLineOffset(cps, buf, out, 0, align, rtl, port.CellsAt(bavail, 0), indent)
-				if ellipsis.ElPlan(cps, buf, visall, lineOrigin, x0, x0+port.CellsAt(bavail, 0), rtl, markWidth, ellipsisPlan) == 1 {
+				var lineOrigin int32 = x0 + para.PaLineOffset(cps, buf, out, 0, align, rtl, bavailV[0], indent)
+				if ellipsis.ElPlan(cps, buf, visall, lineOrigin, x0, x0+bavailV[0], rtl, markWidth, ellipsisPlan) == 1 {
 					ellipsisGlyph = font
 					ellipsisX = port.CellsAt(ellipsisPlan, port.CellsLen(ellipsisPlan)-1)
 				}
@@ -1471,19 +1517,19 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 		var hg int32 = port.CellsAt(ellipsisPlan, hidden)
 		var cluster int32 = shape.ShClusterAt(buf, hg)
 		if port.CellsAt(cps, cluster) == para.PaObject() {
-			var atomic int32 = port.CellsAt(owner, cluster)
-			port.CellsSet(texts, (atomic*dlbuild.TxStride())+9, ellipsis.ElHidden())
+			var atomic int32 = ownerV[cluster]
+			textsV[(atomic*dlbuild.TxStride())+9] = ellipsis.ElHidden()
 			port.CellsPush(wrote, atomic)
 		}
 		hidden += 2
 	}
 	var k int32 = 0
-	for k < port.CellsLen(owner) {
-		var tb int32 = port.CellsAt(owner, k)
-		if port.CellsAt(seen, tb) != b {
+	for k < int32(len(ownerV)) {
+		var tb int32 = ownerV[k]
+		if seenV[tb] != b {
 			var tel int32 = boxtree.BxAt(boxes, tb, boxtree.BfEl())
 			var shown int32 = 1
-			port.CellsSet(seen, tb, b)
+			seenV[tb] = b
 			if tel < 0 {
 				shown = 0
 			} else if dom.NodeAt(nodes, tel, dom.NfKind()) != dom.NkText() {
@@ -1497,7 +1543,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				var tspace int32 = displaylist.DlSrgb()
 				var tsize int32 = size
 				var nd int32 = TpDecorations(t, rows, nodes, lens, tel, decs)
-				var tface int32 = port.CellsAt(bface, tb)
+				var tface int32 = bfaceV[tb]
 				var dupem int32 = textfaces.TfUpem(memo, tface)
 				var at int32 = port.CellsLen(runs)
 				var link int32 = TpLinkOf(nodes, attrs, text, tel, el)
@@ -1521,12 +1567,12 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					if TpOnLine(lown, lownat, i, tb) == 0 {
 						port.CellsPush(runs, 0)
 					} else {
-						var bandS int32 = port.CellsAt(bstart, i)
-						var bandA int32 = port.CellsAt(bavail, i)
+						var bandS int32 = bstartV[i]
+						var bandA int32 = bavailV[i]
 						var lx int32 = (x0 + bandS) + para.PaLineOffset(cps, buf, out, i, align, rtl, bandA, indent)
 						var top int32 = port.CellsAt(ltop, i)
 						var bl int32 = TpLineBaseline(lbase, lbat, lbw, lbv, i, tb)
-						var ly int32 = ((y0 + top) + bl) + port.CellsAt(cum, i)
+						var ly int32 = ((y0 + top) + bl) + cumV[i]
 						var stretch int32 = para.PaLineStretch(cps, buf, out, i, align, bandA, indent)
 						var vfrom int32 = port.CellsAt(vstart, i)
 						var vto int32 = port.CellsAt(vstart, i+1)
@@ -1572,12 +1618,12 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 								di += 1
 							}
 						}
-						if i < port.CellsLen(hflags) {
-							if port.CellsAt(hflags, i) == 1 {
+						if i < int32(len(hflagsV)) {
+							if hflagsV[i] == 1 {
 								if hglyph >= 0 {
 									var lend int32 = lines.LnLineEnd(out, i)
 									if lend > 0 {
-										if port.CellsAt(owner, lend-1) == tb {
+										if ownerV[lend-1] == tb {
 											var lw int32 = lines.LnLineWidth(out, i)
 											port.CellsPush(run, hglyph+((pface+1)*shape.ShFaceUnit()))
 											port.CellsPush(run, (lx+lw)-hyw)
@@ -1606,19 +1652,19 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				var ks int32 = port.CellsLen(strokes)
 				// AND WHICH ROWS (CP P6c): the cache keeps them.
 				port.CellsPush(wrote, tb)
-				port.CellsSet(texts, row, at)
-				port.CellsSet(texts, row+1, count)
-				port.CellsSet(texts, row+2, tface)
-				port.CellsSet(texts, row+3, tsize)
-				port.CellsSet(texts, row+4, tspace)
-				port.CellsSet(texts, row+5, tcolour)
-				port.CellsSet(texts, row+6, b)
-				port.CellsSet(texts, row+7, -1)
-				port.CellsSet(texts, row+8, 0)
+				textsV[row] = at
+				textsV[row+1] = count
+				textsV[row+2] = tface
+				textsV[row+3] = tsize
+				textsV[row+4] = tspace
+				textsV[row+5] = tcolour
+				textsV[row+6] = b
+				textsV[row+7] = -1
+				textsV[row+8] = 0
 				if clipText == 1 {
 					var eat int32 = port.CellsLen(runs)
 					var markerY int32 = y0 + TpLineBaseline(lbase, lbat, lbw, lbv, 0, b)
-					port.CellsSet(texts, row+9, eat+1)
+					textsV[row+9] = (eat + 1)
 					port.CellsPush(runs, ellipsis.ElMagic())
 					port.CellsPush(runs, ellipsisGlyph)
 					port.CellsPush(runs, pface)
@@ -1627,15 +1673,15 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					port.CellsPush(runs, ellipsisX)
 					port.CellsPush(runs, markerY)
 					port.CellsPush(runs, x0)
-					port.CellsPush(runs, x0+port.CellsAt(bavail, 0))
+					port.CellsPush(runs, x0+bavailV[0])
 					port.CellsPush(runs, ellipsisOnce)
 					ellipsisOnce = 1
 				}
 				if ks > 0 {
 					var sat int32 = port.CellsLen(runs)
 					var c2 int32 = 0
-					port.CellsSet(texts, row+7, sat)
-					port.CellsSet(texts, row+8, ks/dlbuild.DkStride())
+					textsV[row+7] = sat
+					textsV[row+8] = (ks / dlbuild.DkStride())
 					for c2 < ks {
 						port.CellsPush(runs, port.CellsAt(strokes, c2))
 						c2 += 1
@@ -1643,7 +1689,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				} else if port.CellsLen(metadata) > 0 {
 					var mat int32 = port.CellsLen(runs)
 					var mc int32 = 0
-					port.CellsSet(texts, row+10, mat+1)
+					textsV[row+10] = (mat + 1)
 					for mc < port.CellsLen(metadata) {
 						port.CellsPush(runs, port.CellsAt(metadata, mc))
 						mc += 1
@@ -1988,6 +2034,10 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 }
 
 func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32, wrote *port.Cells, up *port.Cells, traced int32, rects *port.Cells, featureMode int32) int32 {
+	modelV := model.V
+	lnsV := lns.V
+	autoV := auto.V
+	lastBaseV := lastBase.V
 	// What a broken paragraph's lines move. EACH BANDED LINE'S DROP
 	// past a float, added to its height and every baseline after it,
 	// and its own room and start; no letter spacing at a line's end
@@ -2054,8 +2104,8 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var hat int32 = port.CellsLen(heights)
 	var total int32 = 0
 	var j int32 = 0
-	port.CellsSet(lns, lrow, count)
-	port.CellsSet(lns, lrow+1, hat)
+	lnsV[lrow] = count
+	lnsV[lrow+1] = hat
 	for j < count {
 		var hi int32 = para.PaCountedHeight(out, owner, lmetrics, b, j, lbs, facts) + port.CellsAt(drops, j)
 		port.CellsPush(heights, hi)
@@ -2068,19 +2118,19 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var ft int32 = para.PaLineTopOf(out, owner, lmetrics, b, lbs, 0)
 	var fbl int32 = para.PaBoxBaselineOf(out, owner, lmetrics, b, 0, b, lbs)
 	var firstb int32 = (ft + fbl) + port.CellsAt(cum, 0)
-	port.CellsSet(lastBase, b, lastb)
+	lastBaseV[b] = lastb
 	blocklayout.BmSetBaselines(model, b, firstb, lastb)
 	aspectratio.ArRecordContent(model, b, total)
 	if aspectratio.ArContentMin(model, b) == 1 {
 		if total > blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) {
-			port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total)
+			modelV[(b*blocklayout.BmStride())+blocklayout.BmBlockSize()] = total
 		}
 	}
-	if (blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) == sizing.SzAuto()) || (port.CellsAt(auto, b) == 1) {
+	if (blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) == sizing.SzAuto()) || (autoV[b] == 1) {
 		var pending int32 = tpPendingBlockEdges(model, b)
-		port.CellsSet(auto, b, 1)
+		autoV[b] = 1
 		blocklayout.BmSetContentBlock(model, b)
-		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total+pending)
+		modelV[(b*blocklayout.BmStride())+blocklayout.BmBlockSize()] = (total + pending)
 	}
 	if (traced > 0) || ((port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker())) {
 		var irx int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
@@ -2227,12 +2277,13 @@ func TcStatForgot() int32 {
 }
 
 func TcAt(tc *port.Cells, b int32, field int32) int32 {
+	tcV := tc.V
 	// One cell of box `b`'s cache row; nought past the end.
 	var at int32 = (b * TcStride()) + field
-	if at >= port.CellsLen(tc) {
+	if at >= int32(len(tcV)) {
 		return 0
 	}
-	return port.CellsAt(tc, at)
+	return tcV[at]
 }
 
 func tcBump(tstat *port.Cells, field int32, by int32) int32 {
@@ -2298,22 +2349,26 @@ func TcBandIndex(bands *port.Cells, n int32, ix *port.Cells, rowlist *port.Cells
 }
 
 func TcBandsSame(tc *port.Cells, tdata *port.Cells, b int32, bands *port.Cells, ix *port.Cells, rowlist *port.Cells) int32 {
+	tdataV := tdata.V
+	bandsV := bands.V
+	ixV := ix.V
+	rowlistV := rowlist.V
 	// 1 when box `b`'s rows of `bands` are, row for row and cell for
 	// cell, the rows its cache was made against -- the key.
 	var w int32 = round.RdBandsStride()
 	var at int32 = TcAt(tc, b, TcBandsAt())
 	var blen int32 = TcAt(tc, b, TcBandsLen())
-	var first int32 = port.CellsAt(ix, b*2)
-	var many int32 = port.CellsAt(ix, (b*2)+1)
+	var first int32 = ixV[b*2]
+	var many int32 = ixV[(b*2)+1]
 	var k int32 = 0
 	if (many * w) != blen {
 		return 0
 	}
 	for k < many {
-		var r int32 = port.CellsAt(rowlist, first+k)
+		var r int32 = rowlistV[first+k]
 		var c int32 = 0
 		for c < w {
-			if port.CellsAt(bands, (r*w)+c) != port.CellsAt(tdata, at+((k*w)+c)) {
+			if bandsV[(r*w)+c] != tdataV[at+((k*w)+c)] {
 				return 0
 			}
 			c += 1
@@ -2324,35 +2379,50 @@ func TcBandsSame(tc *port.Cells, tdata *port.Cells, b int32, bands *port.Cells, 
 }
 
 func TcTaint(up *port.Cells, tdirty *port.Cells, b int32) int32 {
+	upV := up.V
+	tdirtyV := tdirty.V
 	// Every box above `b` is tainted -- not `b` itself. Bounded by
 	// the box count, so a parent array with a loop in it ends.
-	var n int32 = port.CellsLen(up)
+	var n int32 = int32(len(upV))
 	var p int32 = -1
 	var steps int32 = 0
 	if b >= 0 {
 		if b < n {
-			p = port.CellsAt(up, b)
+			p = upV[b]
 		}
 	}
 	for (p >= 0) && (steps < n) {
-		port.CellsSet(tdirty, p, 1)
-		p = port.CellsAt(up, p)
+		tdirtyV[p] = 1
+		p = upV[p]
 		steps += 1
 	}
 	return steps
 }
 
 func tcCopy(from *port.Cells, at int32, end int32, to *port.Cells) int32 {
+	fromV := from.V
 	// `from`'s cells at..end pushed onto `to`; answers how many.
 	var i int32 = at
 	for i < end {
-		port.CellsPush(to, port.CellsAt(from, i))
+		port.CellsPush(to, fromV[i])
 		i += 1
 	}
 	return end - at
 }
 
 func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got int32, bands *port.Cells, ix *port.Cells, rowlist *port.Cells, heights *port.Cells, h0 int32, runs *port.Cells, r0 int32, uni *port.Cells, u0 int32, atomics *port.Cells, a0 int32, links *port.Cells, l0 int32, texts *port.Cells, wrote *port.Cells, lns *port.Cells, intr *port.Cells, lastBase *port.Cells, rects *port.Cells, x0 int32) int32 {
+	ixV := ix.V
+	rowlistV := rowlist.V
+	heightsV := heights.V
+	runsV := runs.V
+	uniV := uni.V
+	atomicsV := atomics.V
+	linksV := links.V
+	wroteV := wrote.V
+	lnsV := lns.V
+	intrV := intr.V
+	lastBaseV := lastBase.V
+	rectsV := rects.V
 	// Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0`,
 	// `l0` and `x0`: its record appended to `tdata` and its row of `tc`
 	// set. `rects` keeps rows only when it opens with the marker.
@@ -2360,10 +2430,10 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 	var stride int32 = TcStride()
 	var w int32 = round.RdBandsStride()
 	var start int32 = port.CellsLen(tdata)
-	var first int32 = port.CellsAt(ix, b*2)
-	var many int32 = port.CellsAt(ix, (b*2)+1)
+	var first int32 = ixV[b*2]
+	var many int32 = ixV[(b*2)+1]
 	var lrow int32 = b * blocklayout.BlLinesStride()
-	var lcount int32 = port.CellsAt(lns, lrow)
+	var lcount int32 = lnsV[lrow]
 	var irow int32 = b * intrinsic.InStride()
 	var k int32 = 0
 	for port.CellsLen(tc) < ((b + 1) * stride) {
@@ -2376,47 +2446,47 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 	}
 	port.CellsSet(tc, (b*stride)+TcBandsAt(), port.CellsLen(tdata))
 	for k < many {
-		var r int32 = port.CellsAt(rowlist, first+k)
+		var r int32 = rowlistV[first+k]
 		tcCopy(bands, r*w, (r+1)*w, tdata)
 		k += 1
 	}
 	port.CellsSet(tc, (b*stride)+TcBandsLen(), many*w)
 	port.CellsSet(tc, (b*stride)+TcHeightsAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcHeightsLen(), tcCopy(heights, h0, port.CellsLen(heights), tdata))
+	port.CellsSet(tc, (b*stride)+TcHeightsLen(), tcCopy(heights, h0, int32(len(heightsV)), tdata))
 	port.CellsSet(tc, (b*stride)+TcRunsAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcRunsLen(), tcCopy(runs, r0, port.CellsLen(runs), tdata))
+	port.CellsSet(tc, (b*stride)+TcRunsLen(), tcCopy(runs, r0, int32(len(runsV)), tdata))
 	port.CellsSet(tc, (b*stride)+TcUniAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcUniLen(), tcCopy(uni, u0, port.CellsLen(uni), tdata))
+	port.CellsSet(tc, (b*stride)+TcUniLen(), tcCopy(uni, u0, int32(len(uniV)), tdata))
 	port.CellsSet(tc, (b*stride)+TcAtomicsAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcAtomicsLen(), tcCopy(atomics, a0, port.CellsLen(atomics), tdata))
+	port.CellsSet(tc, (b*stride)+TcAtomicsLen(), tcCopy(atomics, a0, int32(len(atomicsV)), tdata))
 	port.CellsSet(tc, (b*stride)+TcLinksAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcLinksLen(), tcCopy(links, l0, port.CellsLen(links), tdata))
+	port.CellsSet(tc, (b*stride)+TcLinksLen(), tcCopy(links, l0, int32(len(linksV)), tdata))
 	port.CellsSet(tc, (b*stride)+TcTextsAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcTextsCount(), port.CellsLen(wrote))
+	port.CellsSet(tc, (b*stride)+TcTextsCount(), int32(len(wroteV)))
 	var q int32 = 0
-	for q < port.CellsLen(wrote) {
-		var tb int32 = port.CellsAt(wrote, q)
+	for q < int32(len(wroteV)) {
+		var tb int32 = wroteV[q]
 		var trow int32 = tb * dlbuild.TxStride()
 		port.CellsPush(tdata, tb)
 		tcCopy(texts, trow, trow+dlbuild.TxStride(), tdata)
 		q += 1
 	}
 	port.CellsSet(tc, (b*stride)+TcRectsAt(), port.CellsLen(tdata))
-	port.CellsSet(tc, (b*stride)+TcRectsLen(), tcCopy(rects, x0, port.CellsLen(rects), tdata))
-	if (port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker()) {
+	port.CellsSet(tc, (b*stride)+TcRectsLen(), tcCopy(rects, x0, int32(len(rectsV)), tdata))
+	if (int32(len(rectsV)) > 0) && (rectsV[0] == inlinerect.IrImageMarker()) {
 		port.CellsSet(tc, (b*stride)+TcRectsOn(), 1)
 	} else {
 		port.CellsSet(tc, (b*stride)+TcRectsOn(), 0)
 	}
 	port.CellsSet(tc, (b*stride)+TcLinesCount(), lcount)
 	if lcount > 0 {
-		port.CellsSet(tc, (b*stride)+TcLinesRel(), port.CellsAt(lns, lrow+1)-h0)
+		port.CellsSet(tc, (b*stride)+TcLinesRel(), lnsV[lrow+1]-h0)
 	} else {
 		port.CellsSet(tc, (b*stride)+TcLinesRel(), 0)
 	}
-	port.CellsSet(tc, (b*stride)+TcIntrMin(), port.CellsAt(intr, irow+intrinsic.InMin()))
-	port.CellsSet(tc, (b*stride)+TcIntrMax(), port.CellsAt(intr, irow+intrinsic.InMax()))
-	port.CellsSet(tc, (b*stride)+TcLastBase(), port.CellsAt(lastBase, b))
+	port.CellsSet(tc, (b*stride)+TcIntrMin(), intrV[irow+intrinsic.InMin()])
+	port.CellsSet(tc, (b*stride)+TcIntrMax(), intrV[irow+intrinsic.InMax()])
+	port.CellsSet(tc, (b*stride)+TcLastBase(), lastBaseV[b])
 	port.CellsSet(tc, (b*stride)+TcRunsBase(), r0)
 	port.CellsSet(tc, (b*stride)+TcResult(), got)
 	port.CellsSet(tc, (b*stride)+TcValid(), 1)
@@ -2427,6 +2497,11 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 }
 
 func TcReplay(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, heights *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, links *port.Cells, texts *port.Cells, lns *port.Cells, intr *port.Cells, lastBase *port.Cells, rects *port.Cells) int32 {
+	tdataV := tdata.V
+	textsV := texts.V
+	lnsV := lns.V
+	intrV := intr.V
+	lastBaseV := lastBase.V
 	// Box `b`'s cached rows written where a pass would write them, every
 	// offset moved to where its segment now starts. Answers what the
 	// paragraph answered when it was broken.
@@ -2453,11 +2528,11 @@ func TcReplay(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, hei
 	tcCopy(tdata, xat, xat+TcAt(tc, b, TcRectsLen()), rects)
 	for q < tcount {
 		var rec int32 = tat + (q * (dlbuild.TxStride() + 1))
-		var tb int32 = port.CellsAt(tdata, rec)
+		var tb int32 = tdataV[rec]
 		var trow int32 = tb * dlbuild.TxStride()
 		var c int32 = 0
 		for c < dlbuild.TxStride() {
-			var v int32 = port.CellsAt(tdata, (rec+1)+c)
+			var v int32 = tdataV[(rec+1)+c]
 			// WHERE ITS RUNS AND ITS STROKES START, moved.
 			if c == 0 {
 				v += shift
@@ -2477,18 +2552,18 @@ func TcReplay(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, hei
 					v += shift
 				}
 			}
-			port.CellsSet(texts, trow+c, v)
+			textsV[trow+c] = v
 			c += 1
 		}
 		q += 1
 	}
 	if lcount > 0 {
-		port.CellsSet(lns, lrow, lcount)
-		port.CellsSet(lns, lrow+1, h0+TcAt(tc, b, TcLinesRel()))
+		lnsV[lrow] = lcount
+		lnsV[lrow+1] = (h0 + TcAt(tc, b, TcLinesRel()))
 	}
-	port.CellsSet(intr, irow+intrinsic.InMin(), TcAt(tc, b, TcIntrMin()))
-	port.CellsSet(intr, irow+intrinsic.InMax(), TcAt(tc, b, TcIntrMax()))
-	port.CellsSet(lastBase, b, TcAt(tc, b, TcLastBase()))
+	intrV[irow+intrinsic.InMin()] = TcAt(tc, b, TcIntrMin())
+	intrV[irow+intrinsic.InMax()] = TcAt(tc, b, TcIntrMax())
+	lastBaseV[b] = TcAt(tc, b, TcLastBase())
 	tcBump(tstat, TcStatReplayed(), 1)
 	return TcAt(tc, b, TcResult())
 }
@@ -2506,13 +2581,15 @@ func TcForget(tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port
 }
 
 func TcCompact(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, n int32) int32 {
+	tcV := tc.V
+	tstatV := tstat.V
 	// Every live record copied out to the front, in box order, once
 	// the garbage is more than the records -- so `tdata` stays within
 	// twice what the paragraphs hold. Answers 1 when it compacted.
-	if port.CellsLen(tstat) < 4 {
+	if int32(len(tstatV)) < 4 {
 		return 0
 	}
-	if port.CellsLen(tdata) <= ((2 * port.CellsAt(tstat, TcStatLive())) + 4096) {
+	if port.CellsLen(tdata) <= ((2 * tstatV[TcStatLive()]) + 4096) {
 		return 0
 	}
 	var fresh *port.Cells = port.NewCells()
@@ -2525,26 +2602,26 @@ func TcCompact(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, n int32) in
 			// THE SEVEN SEGMENTS, each `at` moved to `fresh`.
 			for f < 7 {
 				var af int32 = TcBandsAt() + (f * 2)
-				var from int32 = port.CellsAt(tc, row+af)
-				var slen int32 = port.CellsAt(tc, (row+af)+1)
+				var from int32 = tcV[row+af]
+				var slen int32 = tcV[(row+af)+1]
 				if f == 6 {
 					slen *= dlbuild.TxStride() + 1
 				}
-				port.CellsSet(tc, row+af, port.CellsLen(fresh))
+				tcV[row+af] = port.CellsLen(fresh)
 				tcCopy(tdata, from, from+slen, fresh)
 				f += 1
 			}
 			// AND THE INLINE RECTANGLES, kept after the seven.
-			var xfrom int32 = port.CellsAt(tc, row+TcRectsAt())
-			var xlen int32 = port.CellsAt(tc, row+TcRectsLen())
-			port.CellsSet(tc, row+TcRectsAt(), port.CellsLen(fresh))
+			var xfrom int32 = tcV[row+TcRectsAt()]
+			var xlen int32 = tcV[row+TcRectsLen()]
+			tcV[row+TcRectsAt()] = port.CellsLen(fresh)
 			tcCopy(tdata, xfrom, xfrom+xlen, fresh)
 		}
 		b += 1
 	}
 	port.CellsDrop(tdata, 0)
 	tcCopy(fresh, 0, port.CellsLen(fresh), tdata)
-	port.CellsSet(tstat, TcStatLive(), port.CellsLen(tdata))
+	tstatV[TcStatLive()] = port.CellsLen(tdata)
 	return 1
 }
 
@@ -2570,10 +2647,12 @@ func tcTaintDown(boxes *port.Cells, kids *port.Cells, tdirty *port.Cells, down *
 }
 
 func tcRowsDiffer(a *port.Cells, snap *port.Cells, base int32, from int32, to int32) int32 {
+	aV := a.V
+	snapV := snap.V
 	// 1 when `a`'s cells from..to differ from `snap`'s at `base` on.
 	var i int32 = from
 	for i < to {
-		if port.CellsAt(a, i) != port.CellsAt(snap, base+i) {
+		if aV[i] != snapV[base+i] {
 			return 1
 		}
 		i += 1
@@ -2582,6 +2661,11 @@ func tcRowsDiffer(a *port.Cells, snap *port.Cells, base int32, from int32, to in
 }
 
 func TcSnapTaint(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells, boxes *port.Cells, kids *port.Cells, up *port.Cells, tdirty *port.Cells) int32 {
+	tsnapV := tsnap.V
+	modelV := model.V
+	factsV := facts.V
+	autoV := auto.V
+	upV := up.V
 	// Every box whose model row, facts row or `auto` cell is not the
 	// snapshot's is tainted, with every box above it and every box
 	// under it: a paragraph reads its own rows, its ancestors' (its
@@ -2589,10 +2673,10 @@ func TcSnapTaint(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *
 	// floats and inline-blocks, the chain of inlines to its text) and no
 	// others. Answers how many boxes differed, or -1 when the arenas
 	// are not the snapshot's shape, which only forgetting answers.
-	var nm int32 = port.CellsLen(model)
-	var nf int32 = port.CellsLen(facts)
-	var na int32 = port.CellsLen(auto)
-	var n int32 = port.CellsLen(up)
+	var nm int32 = int32(len(modelV))
+	var nf int32 = int32(len(factsV))
+	var na int32 = int32(len(autoV))
+	var n int32 = int32(len(upV))
 	var ms int32 = blocklayout.BmStride()
 	var fs int32 = adjoin.AfStride()
 	var fbase int32 = nm + 3
@@ -2600,13 +2684,13 @@ func TcSnapTaint(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *
 	var down *port.Cells = port.NewCells()
 	var changed int32 = 0
 	var x int32 = 0
-	if port.CellsLen(tsnap) != ((nm + nf) + (na + 3)) {
+	if int32(len(tsnapV)) != ((nm + nf) + (na + 3)) {
 		return -1
 	}
-	if port.CellsAt(tsnap, 0) != nm {
+	if tsnapV[0] != nm {
 		return -1
 	}
-	if port.CellsAt(tsnap, 1) != nf {
+	if tsnapV[1] != nf {
 		return -1
 	}
 	// CELLS PAST THE LAST BOX'S ROW are nobody's: any change forgets.
@@ -2653,18 +2737,22 @@ func TcSnapTaint(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *
 }
 
 func TcSnap(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells) int32 {
+	modelV := model.V
+	factsV := facts.V
+	autoV := auto.V
 	// The model, the facts and `auto` as they are, for the next pass.
 	port.CellsDrop(tsnap, 0)
-	port.CellsPush(tsnap, port.CellsLen(model))
-	port.CellsPush(tsnap, port.CellsLen(facts))
-	port.CellsPush(tsnap, port.CellsLen(auto))
-	tcCopy(model, 0, port.CellsLen(model), tsnap)
-	tcCopy(facts, 0, port.CellsLen(facts), tsnap)
-	tcCopy(auto, 0, port.CellsLen(auto), tsnap)
+	port.CellsPush(tsnap, int32(len(modelV)))
+	port.CellsPush(tsnap, int32(len(factsV)))
+	port.CellsPush(tsnap, int32(len(autoV)))
+	tcCopy(model, 0, int32(len(modelV)), tsnap)
+	tcCopy(facts, 0, int32(len(factsV)), tsnap)
+	tcCopy(auto, 0, int32(len(autoV)), tsnap)
 	return 0
 }
 
 func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, bix *port.Cells, blist *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells) int32 {
+	tdirtyV := tdirty.V
 	// Paragraph `b` broken afresh, its record kept, and every box
 	// above it tainted: what it wrote may be what one of them reads.
 	var h0 int32 = port.CellsLen(heights)
@@ -2676,7 +2764,7 @@ func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, att
 	port.CellsDrop(wrote, 0)
 	var got int32 = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1)
 	TcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase, rects, x0)
-	port.CellsSet(tdirty, b, 0)
+	tdirtyV[b] = 0
 	TcTaint(up, tdirty, b)
 	return got
 }
@@ -3002,16 +3090,17 @@ func tpUniKey(key int32) int32 {
 }
 
 func tpUniSlot(keys *port.Cells, key int32) int32 {
+	keysV := keys.V
 	// Where `key` is in the open-addressed table, or the empty slot
 	// where it would go. The table is a power of two, never full.
-	var size int32 = port.CellsLen(keys)
+	var size int32 = int32(len(keysV))
 	var at int32 = key % size
 	var steps int32 = 0
 	for steps < size {
-		if port.CellsAt(keys, at) == -1 {
+		if keysV[at] == -1 {
 			return at
 		}
-		if port.CellsAt(keys, at) == key {
+		if keysV[at] == key {
 			return at
 		}
 		at = (at + 1) % size
@@ -3021,10 +3110,13 @@ func tpUniSlot(keys *port.Cells, key int32) int32 {
 }
 
 func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int32) int32 {
+	textsV := texts.V
+	runsV := runs.V
+	uniV := uni.V
 	// Marks every plain cluster of boxes 0..n-1's feature runs (above);
 	// answers how many. A glyph named twice, or as several characters,
 	// or by two different characters, is no glyph's to mark.
-	var pairs int32 = port.CellsLen(uni) / 2
+	var pairs int32 = int32(len(uniV)) / 2
 	var keys *port.Cells = port.NewCells()
 	var vals *port.Cells = port.NewCells()
 	var size int32 = 16
@@ -3046,14 +3138,14 @@ func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int
 	// -2 for several; a second entry for the glyph that disagrees -2.
 	i = 0
 	for i < pairs {
-		var raw int32 = port.CellsAt(uni, i*2)
+		var raw int32 = uniV[i*2]
 		var e int32 = i + 1
 		var v int32 = -2
-		for (e < pairs) && (port.CellsAt(uni, e*2) == raw) {
+		for (e < pairs) && (uniV[e*2] == raw) {
 			e += 1
 		}
 		if (e - i) == 1 {
-			v = port.CellsAt(uni, (i*2)+1)
+			v = uniV[(i*2)+1]
 		}
 		var key int32 = tpUniKey(raw)
 		var slot int32 = tpUniSlot(keys, key)
@@ -3070,32 +3162,32 @@ func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int
 	for b < n {
 		var row int32 = b * dlbuild.TxStride()
 		var mptr int32 = 0
-		if (row + 10) < port.CellsLen(texts) {
-			mptr = port.CellsAt(texts, row+10)
+		if (row + 10) < int32(len(textsV)) {
+			mptr = textsV[row+10]
 		}
 		if mptr > 0 {
-			var lines int32 = port.CellsAt(texts, row+1)
-			var font int32 = port.CellsAt(texts, row+2)
-			var at int32 = port.CellsAt(texts, row)
+			var lines int32 = textsV[row+1]
+			var font int32 = textsV[row+2]
+			var at int32 = textsV[row]
 			var meta int32 = mptr - 1
 			var line int32 = 0
 			for line < lines {
-				var count int32 = port.CellsAt(runs, at)
+				var count int32 = runsV[at]
 				var g int32 = 0
 				for g < count {
-					var code int32 = port.CellsAt(runs, meta)
-					var chars int32 = port.CellsAt(runs, meta+1)
+					var code int32 = runsV[meta]
+					var chars int32 = runsV[meta+1]
 					var next int32 = (meta + 2) + chars
 					var alone int32 = 1
 					// A CLUSTER OF SEVERAL GLYPHS: those after its first say
 					// no character (`pa-run-source-v`).
 					if (g + 1) < count {
-						if port.CellsAt(runs, next+1) == 0 {
+						if runsV[next+1] == 0 {
 							alone = 0
 						}
 					}
 					if (code == 0) && ((chars == 1) && (alone == 1)) {
-						var raw int32 = port.CellsAt(runs, (at+1)+(g*3))
+						var raw int32 = runsV[(at+1)+(g*3)]
 						var key int32 = raw
 						if raw < para.PaFaceKey() {
 							key = raw + ((font + 1) * para.PaFaceKey())
@@ -3103,8 +3195,8 @@ func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int
 						var slot int32 = tpUniSlot(keys, key)
 						if slot >= 0 {
 							if port.CellsAt(keys, slot) == key {
-								if port.CellsAt(vals, slot) == port.CellsAt(runs, meta+2) {
-									port.CellsSet(runs, meta, -1)
+								if port.CellsAt(vals, slot) == runsV[meta+2] {
+									runsV[meta] = -1
 									marked += 1
 								}
 							}

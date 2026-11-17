@@ -21,12 +21,14 @@ func vtAbs(x int32) int32 {
 }
 
 func vtSame(a *port.Cells, b *port.Cells) int32 {
-	if port.CellsLen(a) != port.CellsLen(b) {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
 		return 0
 	}
 	var i int32 = 0
-	for i < port.CellsLen(a) {
-		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
 			return 0
 		}
 		i += 1
@@ -306,14 +308,15 @@ func TestVectorDisplayContractIsLengthPrefixedAndScoped(t *testing.T) {
 }
 
 func vtFind(out *port.Cells, want []byte) int32 {
-	var n int32 = port.CellsLen(out)
+	outV := out.V
+	var n int32 = int32(len(outV))
 	var m int32 = port.BlobLen(want)
 	var at int32 = 0
 	for (at + m) <= n {
 		var i int32 = 0
 		var same int32 = 1
 		for i < m {
-			if port.CellsAt(out, at+i) != port.BlobU8(want, i) {
+			if outV[at+i] != port.BlobU8(want, i) {
 				same = 0
 			}
 			i += 1

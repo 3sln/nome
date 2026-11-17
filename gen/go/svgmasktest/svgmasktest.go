@@ -46,8 +46,9 @@ func TestMaskModeOverridesType(t *testing.T) {
 }
 
 func mtFind(tape *port.Cells, op int32) int32 {
+	tapeV := tape.V
 	var at int32 = 0
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		if displaylist.DlOp(tape, at) == op {
 			return at
 		}

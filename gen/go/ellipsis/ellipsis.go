@@ -18,8 +18,9 @@ func ElMagic() int32 {
 }
 
 func ElGroup(text *port.Cells, cluster int32) int32 {
+	textV := text.V
 	var at int32 = 0
-	for at < port.CellsLen(text) {
+	for at < int32(len(textV)) {
 		var end int32 = graphemes.GrNext(text, at)
 		if cluster < end {
 			return at
@@ -30,12 +31,13 @@ func ElGroup(text *port.Cells, cluster int32) int32 {
 }
 
 func ElPlan(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int32, left int32, right int32, rtl int32, marker int32, plan *port.Cells) int32 {
+	visualV := visual.V
 	port.CellsDrop(plan, 0)
-	var n int32 = port.CellsLen(visual)
+	var n int32 = int32(len(visualV))
 	var width int32 = 0
 	var k int32 = 0
 	for k < n {
-		width += shape.ShAdvanceAt(buf, port.CellsAt(visual, k))
+		width += shape.ShAdvanceAt(buf, visualV[k])
 		k += 1
 	}
 	if rtl == 0 {
@@ -54,15 +56,15 @@ func ElPlan(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int32,
 	k = 0
 	for k < n {
 		var first int32 = k
-		var anchor int32 = ElGroup(text, shape.ShClusterAt(buf, port.CellsAt(visual, k)))
+		var anchor int32 = ElGroup(text, shape.ShClusterAt(buf, visualV[k]))
 		var lo int32 = pen
 		var end int32 = k + 1
 		var hide int32 = 0
-		for (end < n) && (ElGroup(text, shape.ShClusterAt(buf, port.CellsAt(visual, end))) == anchor) {
+		for (end < n) && (ElGroup(text, shape.ShClusterAt(buf, visualV[end])) == anchor) {
 			end += 1
 		}
 		for k < end {
-			pen += shape.ShAdvanceAt(buf, port.CellsAt(visual, k))
+			pen += shape.ShAdvanceAt(buf, visualV[k])
 			k += 1
 		}
 		if rtl == 0 {
@@ -79,7 +81,7 @@ func ElPlan(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int32,
 		if hide == 1 {
 			var j int32 = first
 			for j < end {
-				var glyph int32 = port.CellsAt(visual, j)
+				var glyph int32 = visualV[j]
 				port.CellsPush(plan, glyph)
 				port.CellsPush(plan, shape.ShHiddenAt(buf, glyph))
 				shape.ShSetHidden(buf, glyph, 1)
@@ -92,10 +94,11 @@ func ElPlan(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int32,
 }
 
 func ElRestore(plan *port.Cells, buf *port.Cells) int32 {
+	planV := plan.V
 	var at int32 = 1
-	var end int32 = port.CellsLen(plan) - 1
+	var end int32 = int32(len(planV)) - 1
 	for at < end {
-		shape.ShSetHidden(buf, port.CellsAt(plan, at), port.CellsAt(plan, at+1))
+		shape.ShSetHidden(buf, planV[at], planV[at+1])
 		at += 2
 	}
 	return 0

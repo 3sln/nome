@@ -104,13 +104,14 @@ func PyAdapt(delta int32, numpoints int32, firsttime int32) int32 {
 }
 
 func pyNextAbove(in *port.Cells, from int32, to int32, n int32) int32 {
+	inV := in.V
 	// The smallest code point at or above `n`, or 1114112 when there
 	// is none -- which is one past the last code point there is, so a
 	// caller comparing against it needs no second flag.
 	var best int32 = 1114112
 	var j int32 = from
 	for j < to {
-		var c int32 = port.CellsAt(in, j)
+		var c int32 = inV[j]
 		if c >= n {
 			if c < best {
 				best = c
@@ -122,6 +123,7 @@ func pyNextAbove(in *port.Cells, from int32, to int32, n int32) int32 {
 }
 
 func PyEncode(in *port.Cells, from int32, to int32, out *port.Cells) int32 {
+	inV := in.V
 	// §6.3. Answers 1, or 0 when the delta overflows -- which RFC
 	// 3492 §6.4 requires be detected and which SPEC §7.1 calls a bug
 	// rather than a wrap.
@@ -133,7 +135,7 @@ func PyEncode(in *port.Cells, from int32, to int32, out *port.Cells) int32 {
 	var i int32 = from
 	var b int32 = 0
 	for i < to {
-		var c int32 = port.CellsAt(in, i)
+		var c int32 = inV[i]
 		if c < 128 {
 			port.CellsPush(out, c)
 			b += 1
@@ -158,7 +160,7 @@ func PyEncode(in *port.Cells, from int32, to int32, out *port.Cells) int32 {
 		n = m
 		var j int32 = from
 		for j < to {
-			var c int32 = port.CellsAt(in, j)
+			var c int32 = inV[j]
 			if c < n {
 				delta += 1
 				if delta < 0 {
@@ -197,12 +199,13 @@ func PyEncode(in *port.Cells, from int32, to int32, out *port.Cells) int32 {
 }
 
 func pyLastDelim(in *port.Cells, from int32, to int32) int32 {
+	inV := in.V
 	// Where the basic run ends: the LAST hyphen, or -1 when there is
 	// none and the whole input is deltas.
 	var at int32 = -1
 	var j int32 = from
 	for j < to {
-		if port.CellsAt(in, j) == PyDelim() {
+		if inV[j] == PyDelim() {
 			at = j
 		}
 		j += 1
@@ -211,6 +214,7 @@ func pyLastDelim(in *port.Cells, from int32, to int32) int32 {
 }
 
 func PyDecode(in *port.Cells, from int32, to int32, out *port.Cells) int32 {
+	inV := in.V
 	// §6.2. Answers 1, or 0 for input that is not punycode: a digit
 	// that is not one, a delta that overflows, or an insertion point
 	// past the end of what has been decoded so far.
@@ -227,7 +231,7 @@ func PyDecode(in *port.Cells, from int32, to int32, out *port.Cells) int32 {
 	var j int32 = from
 	if delim >= 0 {
 		for j < delim {
-			var c int32 = port.CellsAt(in, j)
+			var c int32 = inV[j]
 			if c >= 128 {
 				return 0
 			}
@@ -245,7 +249,7 @@ func PyDecode(in *port.Cells, from int32, to int32, out *port.Cells) int32 {
 			if j >= to {
 				return 0
 			}
-			var d int32 = pyValue(port.CellsAt(in, j))
+			var d int32 = pyValue(inV[j])
 			if d < 0 {
 				return 0
 			}

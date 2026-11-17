@@ -80,6 +80,7 @@ func FgDeclared(style *port.Cells) int32 {
 }
 
 func FgInit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, blank *port.Cells, names *port.Bytes, pages *port.Cells, used *port.Cells) int32 {
+	blankV := blank.V
 	port.CellsDrop(pages, 0)
 	port.BytesDrop(names, 0)
 	var up *port.Cells = port.NewCells()
@@ -97,8 +98,8 @@ func FgInit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.
 				applies = 1
 			}
 		}
-		if b < port.CellsLen(blank) {
-			if port.CellsAt(blank, b) == 1 {
+		if b < int32(len(blankV)) {
+			if blankV[b] == 1 {
 				applies = 0
 			}
 		}
@@ -115,6 +116,7 @@ func FgInit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.
 }
 
 func FgBreaks(boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, used *port.Cells, brk *port.Cells) int32 {
+	brkV := brk.V
 	var b int32 = 0
 	var count int32 = 0
 	for b < boxtree.BxCount(boxes) {
@@ -127,7 +129,7 @@ func FgBreaks(boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cel
 					if prev >= 0 {
 						if namedpage.NpForced(names, boxes, kids, pages, used, prev, child) == 1 {
 							if breaks.BkForces(blocklayout.BlBreakAt(brk, child, blocklayout.BlBefore()), breaks.BkTypePage()) == 0 {
-								port.CellsSet(brk, (child*blocklayout.BlStride())+blocklayout.BlBefore(), breaks.BkPage())
+								brkV[(child*blocklayout.BlStride())+blocklayout.BlBefore()] = breaks.BkPage()
 								count += 1
 							}
 						}
@@ -159,6 +161,7 @@ func FgFirst(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte,
 }
 
 func FgPending(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, used *port.Cells, lines *port.Cells, tokens *port.Cells, root int32) int32 {
+	tokensV := tokens.V
 	var at int32 = root
 	for at >= 0 {
 		if blocklayout.BlLineCount(lines, at) > 0 {
@@ -169,8 +172,8 @@ func FgPending(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byt
 		}
 		var k int32 = 0
 		var child int32 = -1
-		if at < port.CellsLen(tokens) {
-			k = port.CellsAt(tokens, at)
+		if at < int32(len(tokensV)) {
+			k = tokensV[at]
 		}
 		if k < 0 {
 			k = 0
@@ -211,6 +214,7 @@ func FgCache(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells,
 }
 
 func FgCell(cache *port.Cells, id int32, page int32, prog int32, field int32) int32 {
+	cacheV := cache.V
 	var row int32 = 0
 	if page > 0 {
 		row = 2
@@ -218,15 +222,16 @@ func FgCell(cache *port.Cells, id int32, page int32, prog int32, field int32) in
 			row = 1
 		}
 	}
-	return port.CellsAt(cache, (((id*3)+row)*pagectx.PcxGeoStride())+field)
+	return cacheV[(((id*3)+row)*pagectx.PcxGeoStride())+field]
 }
 
 func FgRootGeo(cache *port.Cells, id int32, geo *port.Cells) int32 {
+	cacheV := cache.V
 	port.CellsDrop(geo, 0)
 	var i int32 = 0
 	var base int32 = (id * 3) * pagectx.PcxGeoStride()
 	for i < (3 * pagectx.PcxGeoStride()) {
-		port.CellsPush(geo, port.CellsAt(cache, base+i))
+		port.CellsPush(geo, cacheV[base+i])
 		i += 1
 	}
 	return 0
@@ -298,10 +303,11 @@ func FgFrame(cache *port.Cells, id int32, page int32, prog int32, frames *port.C
 }
 
 func fgCopy(source *port.Cells, out *port.Cells) int32 {
+	sourceV := source.V
 	port.CellsDrop(out, 0)
 	var i int32 = 0
-	for i < port.CellsLen(source) {
-		port.CellsPush(out, port.CellsAt(source, i))
+	for i < int32(len(sourceV)) {
+		port.CellsPush(out, sourceV[i])
 		i += 1
 	}
 	return 0
@@ -323,23 +329,26 @@ func FgRaw(source *port.Cells, out *port.Cells) int32 {
 }
 
 func fgStyleCell(raw *port.Cells, b int32, field int32, out *port.Cells) int32 {
+	outV := out.V
 	var v int32 = blocklayout.BmAt(raw, b, field)
-	port.CellsSet(out, (b*blocklayout.BmStride())+field, v)
+	outV[(b*blocklayout.BmStride())+field] = v
 	return 0
 }
 
 func fgStyleSize(raw *port.Cells, source *port.Cells, b int32, field int32, pct int32, before int32, after int32, out *port.Cells) int32 {
+	outV := out.V
 	var v int32 = blocklayout.BmAt(raw, b, field)
 	if (v == sizing.SzAuto()) && (blocklayout.BmAt(raw, b, pct) == sizing.SzAuto()) {
 		if blocklayout.BmAt(source, b, field) != sizing.SzAuto() {
 			v = (blocklayout.BmAt(source, b, field) + blocklayout.BmAt(source, b, before)) + blocklayout.BmAt(source, b, after)
 		}
 	}
-	port.CellsSet(out, (b*blocklayout.BmStride())+field, v)
+	outV[(b*blocklayout.BmStride())+field] = v
 	return 0
 }
 
 func FgRewidth(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
+	rawV := raw.V
 	fgCopy(source, out)
 	var b int32 = 0
 	var widths *port.Cells = port.NewCells()
@@ -350,8 +359,8 @@ func FgRewidth(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *por
 		var row int32 = b * blocklayout.BmStride()
 		var flags int32 = blocklayout.BmAt(raw, b, blocklayout.BmBorderBox())
 		for k < 8 {
-			port.CellsSet(out, row+k, port.CellsAt(raw, row+k))
-			port.CellsSet(out, (row+blocklayout.BmEdgePct())+k, port.CellsAt(raw, (row+blocklayout.BmEdgePct())+k))
+			port.CellsSet(out, row+k, rawV[row+k])
+			port.CellsSet(out, (row+blocklayout.BmEdgePct())+k, rawV[(row+blocklayout.BmEdgePct())+k])
 			k += 1
 		}
 		if (flags & 1) == 1 {
@@ -387,14 +396,16 @@ func FgRewidth(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *por
 }
 
 func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, root int32, dir int32, windows *port.Cells) int32 {
+	framesV := frames.V
+	windowsV := windows.V
 	var actual *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
 	var page int32 = 0
 	var p int32 = 0
-	var pages int32 = port.CellsLen(frames) / footpayload.FpdFrameStride()
+	var pages int32 = int32(len(framesV)) / footpayload.FpdFrameStride()
 	for page < pages {
-		var width int32 = port.CellsAt(frames, ((page*footpayload.FpdFrameStride())+1)+pagectx.PcxGeoAreaWidth())
-		var height int32 = port.CellsAt(frames, ((page*footpayload.FpdFrameStride())+1)+pagectx.PcxGeoAreaHeight())
+		var width int32 = framesV[((page*footpayload.FpdFrameStride())+1)+pagectx.PcxGeoAreaWidth()]
+		var height int32 = framesV[((page*footpayload.FpdFrameStride())+1)+pagectx.PcxGeoAreaHeight()]
 		FgRewidth(raw, base, boxes, kids, facts, root, width, height, dir, actual)
 		fgContent(actual, boxes, kids, root, width, dir, widths)
 		p = 0
@@ -409,10 +420,10 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 					if (round.RdLwAt(windows, p, round.RdLwFrom()) == 0) || (blocklayout.BlBreakAt(brk, b, blocklayout.BlDecoration()) == breaks.BkClone()) {
 						dy = blocklayout.BmAt(actual, b, blocklayout.BmEdgesBlockStart()) - blocklayout.BmAt(base, b, blocklayout.BmEdgesBlockStart())
 					}
-					port.CellsSet(windows, row+round.RdLwRuleX(), dx)
-					port.CellsSet(windows, row+round.RdLwRuleStep(), port.CellsAt(widths, b)+1)
+					windowsV[row+round.RdLwRuleX()] = dx
+					windowsV[row+round.RdLwRuleStep()] = (port.CellsAt(widths, b) + 1)
 					var shift int32 = round.RdLwAt(windows, p, round.RdLwShift()) + dy
-					port.CellsSet(windows, row+round.RdLwShift(), shift)
+					windowsV[row+round.RdLwShift()] = shift
 				}
 			}
 			p += 1
@@ -433,6 +444,7 @@ func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port
 }
 
 func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, root int32, width int32, dir int32, windows *port.Cells, bands *port.Cells) int32 {
+	budgetV := budget.V
 	var base *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
 	var p int32 = 0
@@ -456,7 +468,7 @@ func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.C
 			var bs int32 = blocklayout.BlLinesSpan(heights, first, 0, from)
 			var page int32 = round.RdFpAt(placed, p, round.RdFpPage())
 			var py int32 = (round.RdFpAt(placed, p, round.RdFpBlock()) + blocklayout.BmAt(base, b, blocklayout.BmEdgesBlockStart())) + round.RdLwAt(windows, p, round.RdLwShift())
-			var be int32 = port.CellsAt(budget, page) - py
+			var be int32 = budgetV[page] - py
 			if be > bs {
 				port.CellsPush(bands, b)
 				port.CellsPush(bands, floats.FlSideFrameEnd())

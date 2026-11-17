@@ -103,24 +103,26 @@ func fillCase(c *port.Cells, which int32) int32 {
 }
 
 func fillMoved(c *port.Cells, src *port.Cells, n int32, mul int32, add int32) int32 {
+	srcV := src.V
 	// The same case with every level put through `v*mul + add`, which
 	// is what `levels are RANKS` means.
 	var i int32 = 0
 	port.CellsDrop(c, 0)
 	for i < n {
-		port.CellsPush(c, (port.CellsAt(src, i*2)*mul)+add)
-		port.CellsPush(c, port.CellsAt(src, (i*2)+1))
+		port.CellsPush(c, (srcV[i*2]*mul)+add)
+		port.CellsPush(c, srcV[(i*2)+1])
 		i += 1
 	}
 	return n
 }
 
 func fillWithState(c *port.Cells, src *port.Cells, n int32, which int32, shut int32) int32 {
+	srcV := src.V
 	// The same case with item `which` forced open or closed.
 	var i int32 = 0
 	port.CellsDrop(c, 0)
 	for i < n {
-		port.CellsPush(c, port.CellsAt(src, i*2))
+		port.CellsPush(c, srcV[i*2])
 		if i == which {
 			if shut == 1 {
 				port.CellsPush(c, bookmark.BoClosed())
@@ -128,7 +130,7 @@ func fillWithState(c *port.Cells, src *port.Cells, n int32, which int32, shut in
 				port.CellsPush(c, bookmark.BoOpen())
 			}
 		} else {
-			port.CellsPush(c, port.CellsAt(src, (i*2)+1))
+			port.CellsPush(c, srcV[(i*2)+1])
 		}
 		i += 1
 	}
@@ -136,11 +138,13 @@ func fillWithState(c *port.Cells, src *port.Cells, n int32, which int32, shut in
 }
 
 func lvl(c *port.Cells, i int32) int32 {
-	return port.CellsAt(c, i*2)
+	cV := c.V
+	return cV[i*2]
 }
 
 func isShut(c *port.Cells, i int32) int32 {
-	if port.CellsAt(c, (i*2)+1) == bookmark.BoClosed() {
+	cV := c.V
+	if cV[(i*2)+1] == bookmark.BoClosed() {
 		return 1
 	}
 	return 0
@@ -205,7 +209,8 @@ func nthKid(c *port.Cells, n int32, of int32, which int32) int32 {
 }
 
 func field(out *port.Cells, i int32, k int32) int32 {
-	return port.CellsAt(out, (i*bookmark.BoCells())+k)
+	outV := out.V
+	return outV[(i*bookmark.BoCells())+k]
 }
 
 func runEnd(c *port.Cells, n int32, i int32) int32 {
@@ -401,13 +406,15 @@ func TestClosingHidesExactlyItsOwnDescendants(t *testing.T) {
 }
 
 func sameTree(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
 	var i int32 = 0
 	var same int32 = 1
-	if port.CellsLen(a) != port.CellsLen(b) {
+	if int32(len(aV)) != int32(len(bV)) {
 		return 0
 	}
-	for i < port.CellsLen(a) {
-		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
 			same = 0
 		}
 		i += 1
@@ -479,26 +486,27 @@ func pushText(c *port.Cells) int32 {
 }
 
 func isCollapsed(out *port.Cells, from int32) int32 {
+	outV := out.V
 	// `1.<NBSP>A b` at `from`: seven bytes.
-	if port.CellsAt(out, from) != 49 {
+	if outV[from] != 49 {
 		return 0
 	}
-	if port.CellsAt(out, from+1) != 46 {
+	if outV[from+1] != 46 {
 		return 0
 	}
-	if port.CellsAt(out, from+2) != 194 {
+	if outV[from+2] != 194 {
 		return 0
 	}
-	if port.CellsAt(out, from+3) != 160 {
+	if outV[from+3] != 160 {
 		return 0
 	}
-	if port.CellsAt(out, from+4) != 65 {
+	if outV[from+4] != 65 {
 		return 0
 	}
-	if port.CellsAt(out, from+5) != 32 {
+	if outV[from+5] != 32 {
 		return 0
 	}
-	if port.CellsAt(out, from+6) != 98 {
+	if outV[from+6] != 98 {
 		return 0
 	}
 	return 1

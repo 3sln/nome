@@ -106,32 +106,36 @@ func FaStyle(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells,
 }
 
 func FaOverhead(info *port.Cells) int32 {
-	return port.CellsAt(info, 2) + port.CellsAt(info, 3)
+	infoV := info.V
+	return infoV[2] + infoV[3]
 }
 
 func FaLimit(info *port.Cells, height int32, body int32) int32 {
+	infoV := info.V
 	if body == 0 {
 		return height
 	}
-	if port.CellsAt(info, 8) == 0 {
+	if infoV[8] == 0 {
 		return footnote.FnDefaultMaxHeight(height)
 	}
-	if port.CellsAt(info, 7) == sizing.SzNoMax() {
+	if infoV[7] == sizing.SzNoMax() {
 		return height
 	}
-	return lu.LuMax(0, port.CellsAt(info, 7)+FaOverhead(info))
+	return lu.LuMax(0, infoV[7]+FaOverhead(info))
 }
 
 func faPageBox(cpg *port.Cells, frames *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, drows *port.Cells, rel int32, page int32, prog int32, width int32, height int32, root int32, vw int32, vh int32, nodes *port.Cells, mt *port.Bytes, rows *port.Cells, sizes *port.Cells, lens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells) int32 {
+	framesV := frames.V
 	var normalized *port.Cells = port.NewCells()
-	var name int32 = port.CellsAt(frames, page*footpayload.FpdFrameStride())
+	var name int32 = framesV[page*footpayload.FpdFrameStride()]
 	pagenames.PnContext(cpg, name, normalized)
 	return faBox(normalized, cdt, cdx, cdb, t, drows, rel, page, prog, width, height, root, vw, vh, nodes, mt, rows, sizes, lens, boxes, kids, facts, model)
 }
 
 func FaTape(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, rel int32, rects *port.Cells, frames *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, tape *port.Cells) int32 {
+	rectsV := rects.V
 	port.CellsDrop(tape, 0)
-	if port.CellsLen(rects) == 0 {
+	if int32(len(rectsV)) == 0 {
 		return 0
 	}
 	var pg int32 = 0
@@ -144,11 +148,11 @@ func FaTape(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	}
 	for pg < pages {
 		port.CellsSet(tape, pg+1, port.CellsLen(tape))
-		if r < port.CellsLen(rects) {
-			if port.CellsAt(rects, r) == pg {
-				var pw int32 = port.CellsAt(rects, r+1)
-				var ph int32 = port.CellsAt(rects, r+2)
-				var ch int32 = port.CellsAt(rects, r+3)
+		if r < int32(len(rectsV)) {
+			if rectsV[r] == pg {
+				var pw int32 = rectsV[r+1]
+				var ph int32 = rectsV[r+2]
+				var ch int32 = rectsV[r+3]
 				var ns *port.Cells = port.NewCells()
 				var mt *port.Bytes = port.NewBytes()
 				var ar *port.Cells = port.NewCells()

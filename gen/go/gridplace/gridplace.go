@@ -12,31 +12,38 @@ func GpAuto() int32 {
 }
 
 func GpCount(items *port.Cells) int32 {
-	return port.CellsLen(items) / 4
+	itemsV := items.V
+	return int32(len(itemsV)) / 4
 }
 
 func GpRow(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, i*4)
+	itemsV := items.V
+	return itemsV[i*4]
 }
 
 func GpRowSpan(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*4)+1)
+	itemsV := items.V
+	return itemsV[(i*4)+1]
 }
 
 func GpCol(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*4)+2)
+	itemsV := items.V
+	return itemsV[(i*4)+2]
 }
 
 func GpColSpan(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*4)+3)
+	itemsV := items.V
+	return itemsV[(i*4)+3]
 }
 
 func GpPlacedRow(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, i*2)
+	outV := out.V
+	return outV[i*2]
 }
 
 func GpPlacedCol(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, (i*2)+1)
+	outV := out.V
+	return outV[(i*2)+1]
 }
 
 func gpGrow(grid *port.Cells, cols int32, rows int32) int32 {
@@ -52,6 +59,7 @@ func gpGrow(grid *port.Cells, cols int32, rows int32) int32 {
 }
 
 func gpOccupied(grid *port.Cells, stride int32, row int32, col int32) int32 {
+	gridV := grid.V
 	// Is this cell taken? A cell past the end of the grid is not --
 	// the grid grows into it rather than refusing it.
 	//
@@ -64,10 +72,10 @@ func gpOccupied(grid *port.Cells, stride int32, row int32, col int32) int32 {
 	if at < 0 {
 		return 0
 	}
-	if at >= port.CellsLen(grid) {
+	if at >= int32(len(gridV)) {
 		return 0
 	}
-	return port.CellsAt(grid, at)
+	return gridV[at]
 }
 
 func gpFits(grid *port.Cells, stride int32, edge int32, row int32, rspan int32, col int32, cspan int32) int32 {

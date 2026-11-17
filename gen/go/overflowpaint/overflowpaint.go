@@ -56,27 +56,30 @@ func OvFlags(x int32, y int32) int32 {
 }
 
 func OvStart(images *port.Cells) int32 {
-	var n int32 = port.CellsLen(images)
+	imagesV := images.V
+	var n int32 = int32(len(imagesV))
 	if n >= 3 {
-		if (port.CellsAt(images, n-1) == OvMagic()) && (port.CellsAt(images, n-3) == OvMagic()) {
-			return port.CellsAt(images, n-2)
+		if (imagesV[n-1] == OvMagic()) && (imagesV[n-3] == OvMagic()) {
+			return imagesV[n-2]
 		}
 	}
 	return -1
 }
 
 func OvCell(images *port.Cells, start int32, box int32, field int32) int32 {
+	imagesV := images.V
 	if start < 0 {
 		return -1
 	}
-	if (box < 0) || (box >= port.CellsAt(images, start)) {
+	if (box < 0) || (box >= imagesV[start]) {
 		return -1
 	}
-	return port.CellsAt(images, (start+2)+((box*5)+field))
+	return imagesV[(start+2)+((box*5)+field)]
 }
 
 func OvNext(images *port.Cells, start int32, p int32) int32 {
-	return port.CellsAt(images, ((start+2)+(port.CellsAt(images, start)*5))+p)
+	imagesV := images.V
+	return imagesV[((start+2)+(imagesV[start]*5))+p]
 }
 
 func OvPick(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, box int32, p int32) int32 {

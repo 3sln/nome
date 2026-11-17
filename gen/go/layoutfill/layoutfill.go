@@ -374,25 +374,27 @@ func LoGridColumns(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Ce
 }
 
 func LoMode(wmd *port.Cells, el int32) int32 {
+	wmdV := wmd.V
 	// The writing mode the cascade gave node `el`.
 	if el < 0 {
 		return 0
 	}
-	if ((el * 2) + 1) >= port.CellsLen(wmd) {
+	if ((el * 2) + 1) >= int32(len(wmdV)) {
 		return 0
 	}
-	return port.CellsAt(wmd, el*2)
+	return wmdV[el*2]
 }
 
 func LoDir(wmd *port.Cells, el int32) int32 {
+	wmdV := wmd.V
 	// The direction the cascade gave node `el`.
 	if el < 0 {
 		return 0
 	}
-	if ((el * 2) + 1) >= port.CellsLen(wmd) {
+	if ((el * 2) + 1) >= int32(len(wmdV)) {
 		return 0
 	}
-	return port.CellsAt(wmd, (el*2)+1)
+	return wmdV[(el*2)+1]
 }
 
 func loInset(t []byte, rows *port.Cells, lens *port.Cells, el int32, px int32) int32 {
@@ -583,12 +585,13 @@ func loSide(w int32, used int32) int32 {
 }
 
 func loItemParent(nodes *port.Cells, present *port.Cells, el int32) int32 {
+	presentV := present.V
 	// Nearest ancestor with a generated box; display:contents must not
 	// hide an item's flex/grid container. The public host API is unchanged.
 	var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
 	for p >= 0 {
 		if dom.NodeAt(nodes, p, dom.NfKind()) == dom.NkElement() {
-			if port.CellsAt(present, p) == 1 {
+			if presentV[p] == 1 {
 				return p
 			}
 		}
@@ -598,6 +601,7 @@ func loItemParent(nodes *port.Cells, present *port.Cells, el int32) int32 {
 }
 
 func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, present *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, b int32, el int32, isroot int32, root int32, facts *port.Cells, model *port.Cells) int32 {
+	sourceV := source.V
 	// One element's (or text node's) facts and model row; see
 	// `lo-layout-facts`.
 	var mode int32 = LoMode(wmd, el)
@@ -659,11 +663,11 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 				}
 				if (rw == -1160) && (genalt.GaImage(nodes, source, el) == 1) {
 					var key int32 = dom.NodeAt(nodes, el, dom.NfStart())
-					var owner int32 = port.CellsAt(source, key+3)
-					if port.CellsAt(source, key+4) == props.PropListStyleImage() {
+					var owner int32 = sourceV[key+3]
+					if sourceV[key+4] == props.PropListStyleImage() {
 						nw = usedlen.UlFontSize(sizes, owner, root)
 						nh = nw
-					} else if (port.CellsAt(source, key+4) == props.PropContent()) && (port.CellsAt(source, key+6) == 0) {
+					} else if (sourceV[key+4] == props.PropContent()) && (sourceV[key+6] == 0) {
 						if sizing.SzIsAuto(wv) == 1 {
 							wv = usedlen.UlSize(t, rows, lens, owner, usedlen.UlWidth())
 						}
@@ -671,7 +675,7 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 							hv = usedlen.UlSize(t, rows, lens, owner, usedlen.UlHeight())
 						}
 					}
-					if port.CellsAt(source, key+6) != 0 {
+					if sourceV[key+6] != 0 {
 						var font int32 = usedlen.UlFontSize(sizes, owner, root)
 						var pw int32 = usedlen.UlSize(t, rows, lens, owner, usedlen.UlWidth())
 						var ph int32 = usedlen.UlSize(t, rows, lens, owner, usedlen.UlHeight())
@@ -1028,6 +1032,7 @@ func loAnonItem(t []byte, rows *port.Cells, pel int32, row int32, model *port.Ce
 }
 
 func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
+	kidsV := kids.V
 	// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
 	// row each a box -- every host's `LayoutFacts`. An anonymous box is
 	// an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -1067,7 +1072,7 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 		var kk int32 = 0
 		if kf >= 0 {
 			for kk < kc {
-				var kid int32 = port.CellsAt(kids, kf+kk)
+				var kid int32 = kidsV[kf+kk]
 				if (kid >= 0) && (kid < n) {
 					port.CellsSet(parents, kid, d)
 				}
@@ -1202,6 +1207,7 @@ func loAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, w 
 }
 
 func LoRepresents(nodes *port.Cells, attrs *port.Cells, text *port.Cells, res *port.Cells, resolved int32, el int32, cn int32) int32 {
+	resV := res.V
 	// What an element whose replacing CONDITION is `cn` represents
 	// (HTML §15.4) -- every host's `represents`. An INTERFACE element
 	// (§15.4.1) represents its resource when it has a `controls`
@@ -1214,8 +1220,8 @@ func LoRepresents(nodes *port.Cells, attrs *port.Cells, text *port.Cells, res *p
 	// no answer yet. Anything else says nothing.
 	var r int32 = 0
 	if el >= 0 {
-		if el < port.CellsLen(res) {
-			r = port.CellsAt(res, el)
+		if el < int32(len(resV)) {
+			r = resV[el]
 		}
 	}
 	if cn == tags.CnInterface() {
@@ -1266,6 +1272,7 @@ func loLower(c int32) int32 {
 }
 
 func LoRunning(t []byte, rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
 	// Whether node `el`'s `position` is `running(<name>)` (css-gcpm-3
 	// 1.2.1, D1111): the computed text starts with the function's name,
 	// ASCII case-insensitively. Such an element `is removed from the
@@ -1275,8 +1282,8 @@ func LoRunning(t []byte, rows *port.Cells, el int32) int32 {
 	if i < 0 {
 		return 0
 	}
-	var at int32 = port.CellsAt(rows, i)
-	var n int32 = port.CellsAt(rows, i+1)
+	var at int32 = rowsV[i]
+	var n int32 = rowsV[i+1]
 	if n < 9 {
 		return 0
 	}
@@ -1308,16 +1315,18 @@ func LoRunning(t []byte, rows *port.Cells, el int32) int32 {
 }
 
 func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, res *port.Cells, resolved int32, el int32, toks *port.Cells, out *port.Cells, disp *port.Cells) int32 {
+	rowsV := rows.V
+	dispV := disp.V
 	// One element's display row; see `lo-display`.
 	var i int32 = usedtext.UtAt(rows, el, usedtext.UsDisplay())
 	if i < 0 {
 		return 0
 	}
-	if port.CellsAt(rows, i+1) == 0 {
+	if rowsV[i+1] == 0 {
 		return 0
 	}
 	port.CellsDrop(toks, 0)
-	csstokens.CssTokenizeRange(toks, t, port.CellsAt(rows, i), port.CellsAt(rows, i)+port.CellsAt(rows, i+1))
+	csstokens.CssTokenizeRange(toks, t, rowsV[i], rowsV[i]+rowsV[i+1])
 	port.CellsDrop(out, 0)
 	var ntc int32 = port.CellsLen(toks)
 	if display.DpParse(out, t, toks, 0, ntc) != 1 {
@@ -1331,61 +1340,61 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	var rep int32 = LoRepresents(nodes, attrs, text, res, resolved, el, cn)
 	var f int32 = 0
 	for f < display.DpSize() {
-		port.CellsSet(disp, base+f, port.CellsAt(out, f))
+		dispV[base+f] = port.CellsAt(out, f)
 		f += 1
 	}
 	// WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what
 	// makes it one (D745); 15.4.1's one prose override, `display`
 	// computing to `none` irrespective of CSS rules, written after
 	// the cascade's answer because overriding it is the point.
-	port.CellsSet(disp, base+display.DpReplaced(), tags.UnEffective(un, cn, rep))
+	dispV[base+display.DpReplaced()] = tags.UnEffective(un, cn, rep)
 	var controlType int32 = formvalue.FcType(nodes, attrs, text, el)
 	if (controlType > 0) && (controlType != 25) {
-		port.CellsSet(disp, base+display.DpReplaced(), 1)
-		port.CellsSet(disp, base+display.DpInner(), display.ItFlowRoot())
+		dispV[base+display.DpReplaced()] = 1
+		dispV[base+display.DpInner()] = display.ItFlowRoot()
 	}
 	if svginline.SlRoot(nodes, el) == 1 {
-		port.CellsSet(disp, base+display.DpReplaced(), tags.UnReplaced())
+		dispV[base+display.DpReplaced()] = tags.UnReplaced()
 	}
 	if mathdata.MdMath(nodes, el) == 1 {
-		if (port.CellsAt(disp, base) != display.OtNone()) && (port.CellsAt(disp, base) != display.OtContents()) {
-			port.CellsSet(disp, base+1, display.ItFlowRoot())
+		if (dispV[base] != display.OtNone()) && (dispV[base] != display.OtContents()) {
+			dispV[base+1] = display.ItFlowRoot()
 		}
 	}
 	if tags.UnForcesNone(cn, rep) == 1 {
-		port.CellsSet(disp, base+display.DpOuter(), display.OtNone())
+		dispV[base+display.DpOuter()] = display.OtNone()
 	}
 	// A RUNNING ELEMENT GENERATES NO BOX WHERE IT IS (D1111).
 	if LoRunning(t, rows, el) == 1 {
-		port.CellsSet(disp, base+display.DpOuter(), display.OtNone())
+		dispV[base+display.DpOuter()] = display.OtNone()
 	}
 	if usedtext.UtWord(t, rows, el, usedtext.UsListStylePosition(), kwtable.KwtDisplayWord()) == 0 {
-		port.CellsSet(disp, base+display.DpPosition(), display.LpInside())
+		dispV[base+display.DpPosition()] = display.LpInside()
 	} else {
-		port.CellsSet(disp, base+display.DpPosition(), display.LpOutside())
+		dispV[base+display.DpPosition()] = display.LpOutside()
 	}
 	if usedtext.UtWord(t, rows, el, usedtext.UsContentVisibility(), kwtable.KwtDisplayWord()) == 1 {
-		port.CellsSet(disp, base+display.DpSkips(), 1)
+		dispV[base+display.DpSkips()] = 1
 	}
 	if usedtext.UtWord(t, rows, el, usedtext.UsCaptionSide(), kwtable.KwtDisplayWord()) == 2 {
-		port.CellsSet(disp, base+display.DpCaptionSide(), display.CpBottom())
+		dispV[base+display.DpCaptionSide()] = display.CpBottom()
 	}
 	if usedtext.UtFootnote(t, rows, el) == 1 {
-		if port.CellsAt(disp, base) != display.OtNone() {
-			port.CellsSet(disp, base, display.OtInline())
-			port.CellsSet(disp, base+1, display.ItFlowRoot())
+		if dispV[base] != display.OtNone() {
+			dispV[base] = display.OtInline()
+			dispV[base+1] = display.ItFlowRoot()
 		}
 	}
 	// A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
 	// (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
 	// tree keeps them OUTER-INLINE where they are -- the placeholder
 	// is the anchor -- so only the inner half goes `flow-root`.
-	if port.CellsAt(disp, base) == display.OtInline() {
-		if port.CellsAt(disp, base+1) == display.ItFlow() {
+	if dispV[base] == display.OtInline() {
+		if dispV[base+1] == display.ItFlow() {
 			if (usedtext.UtFloats(t, rows, nodes, el) + usedtext.UtOutOfFlow(t, rows, nodes, el)) == 0 {
 				return 0
 			} else {
-				port.CellsSet(disp, base+1, display.ItFlowRoot())
+				dispV[base+1] = display.ItFlowRoot()
 			}
 		}
 	}
@@ -1416,6 +1425,7 @@ func loDisplayWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []b
 }
 
 func LoDisplay(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, res *port.Cells, resolved int32, root int32, pimgs *port.Cells, toks *port.Cells, out *port.Cells, disp *port.Cells) int32 {
+	pimgsV := pimgs.V
 	// `nome.display`'s arena, `dp-size` cells a node -- every host's
 	// `Display`. Each node starts `block flow`, not replaced, its
 	// marker outside, skipping nothing, its caption on top (the
@@ -1440,8 +1450,8 @@ func LoDisplay(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte,
 	}
 	loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp)
 	var k int32 = 0
-	for k < port.CellsLen(pimgs) {
-		var base int32 = port.CellsAt(pimgs, k) * display.DpSize()
+	for k < int32(len(pimgsV)) {
+		var base int32 = pimgsV[k] * display.DpSize()
 		port.CellsSet(disp, base, display.OtInline())
 		port.CellsSet(disp, base+1, display.ItFlowRoot())
 		port.CellsSet(disp, base+display.DpReplaced(), tags.UnEffective(tags.UnReplaced(), tags.CnResource(), tags.RpResource()))

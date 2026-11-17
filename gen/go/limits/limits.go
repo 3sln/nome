@@ -173,10 +173,11 @@ func LkBudgetInit(budget *port.Cells) int32 {
 }
 
 func LkBudgetValue(budget *port.Cells, slot int32) int64 {
-	if slot >= port.CellsLen(budget) {
+	budgetV := budget.V
+	if slot >= int32(len(budgetV)) {
 		return int64(0)
 	}
-	return int64(port.CellsAt(budget, slot))
+	return int64(budgetV[slot])
 }
 
 func LkBudgetSet(budget *port.Cells, slot int32, value int64) int32 {

@@ -491,16 +491,18 @@ func lbMemoStride() int32 {
 }
 
 func lbMemo(memo *port.Cells, i int32, k int32) int32 {
-	return port.CellsAt(memo, (i*lbMemoStride())+k)
+	memoV := memo.V
+	return memoV[(i*lbMemoStride())+k]
 }
 
 func LbPrepare(text *port.Cells, memo *port.Cells) int32 {
+	textV := text.V
 	// The table every reader below takes, for `text` under any tailoring.
 	port.CellsDrop(memo, 0)
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = 0
 	for i < n {
-		var raw int32 = LbClass(port.CellsAt(text, i))
+		var raw int32 = LbClass(textV[i])
 		var base int32 = -1
 		var at int32 = raw
 		var back int32 = -1
@@ -577,17 +579,19 @@ func LbPrepare(text *port.Cells, memo *port.Cells) int32 {
 }
 
 func lbAtRawM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
+	textV := text.V
 	// The resolved class at an index, or XX outside the text.
 	if i < 0 {
 		return LbXx()
 	}
-	if i >= port.CellsLen(text) {
+	if i >= int32(len(textV)) {
 		return LbXx()
 	}
-	return LbClassT(port.CellsAt(text, i), tailor)
+	return LbClassT(textV[i], tailor)
 }
 
 func lbBaseIndexM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
+	textV := text.V
 	// The index of the character index `i` attaches to under LB9, or -1
 	// when it attaches to nothing -- because it is not a mark, because
 	// it starts the text, or because what precedes it is in LB9's
@@ -595,7 +599,7 @@ func lbBaseIndexM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int
 	if i < 0 {
 		return -1
 	}
-	if i >= port.CellsLen(text) {
+	if i >= int32(len(textV)) {
 		return -1
 	}
 	return lbMemo(memo, i, 1)
@@ -655,19 +659,20 @@ func LbBaseIndex(text *port.Cells, i int32) int32 {
 }
 
 func lbCpAtM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
+	textV := text.V
 	// The code point a position presents, following LB9 to the base --
 	// LB28a's `[◌]` is a code point rather than a class.
 	if i < 0 {
 		return -1
 	}
-	if i >= port.CellsLen(text) {
+	if i >= int32(len(textV)) {
 		return -1
 	}
 	var b int32 = lbBaseIndexM(tailor, text, memo, i)
 	if b < 0 {
-		return port.CellsAt(text, i)
+		return textV[i]
 	}
-	return port.CellsAt(text, b)
+	return textV[b]
 }
 
 func lbUnitM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
@@ -698,9 +703,10 @@ func lbBackM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 }
 
 func lbFwdM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
+	textV := text.V
 	// The next index the later rules can see: a run of attached marks
 	// is attached as a whole, so it is skipped to where it ends.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var j int32 = i + 1
 	if j >= n {
 		return -1
@@ -719,30 +725,33 @@ func lbFwdM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
 }
 
 func lbSkipSpM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
+	textV := text.V
 	if i < 0 {
 		return i
 	}
-	if i >= port.CellsLen(text) {
+	if i >= int32(len(textV)) {
 		return i
 	}
 	return lbMemo(memo, i, 2)
 }
 
 func lbSkipSyisM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
+	textV := text.V
 	if i < 0 {
 		return i
 	}
-	if i >= port.CellsLen(text) {
+	if i >= int32(len(textV)) {
 		return i
 	}
 	return lbMemo(memo, i, 3)
 }
 
 func lbRiRunM(tailor int32, text *port.Cells, memo *port.Cells, at int32) int32 {
+	textV := text.V
 	if at < 0 {
 		return 0
 	}
-	if at >= port.CellsLen(text) {
+	if at >= int32(len(textV)) {
 		return 0
 	}
 	return lbMemo(memo, at, 4)
@@ -837,12 +846,13 @@ func lbPrpo(c int32) int32 {
 }
 
 func lbEastAsianM(tailor int32, text *port.Cells, memo *port.Cells, i int32) int32 {
+	textV := text.V
 	// LB19a and LB30's `$EastAsian`: East_Asian_Width W, F or H. An
 	// index outside the text is not East Asian.
 	if i < 0 {
 		return 0
 	}
-	if i >= port.CellsLen(text) {
+	if i >= int32(len(textV)) {
 		return 0
 	}
 	return lbHasFlag(LbFlags(lbCpAtM(tailor, text, memo, i)), 16)
@@ -1011,13 +1021,14 @@ func lb20aLeader(c int32) int32 {
 }
 
 func lbRulesM(tailor int32, text *port.Cells, memo *port.Cells, at int32) int32 {
+	textV := text.V
 	// Is there a break opportunity between `at` and `at + 1`, and is it
 	// mandatory? UAX #14's rules IN ORDER, first match winning --
 	// 0 for no break, 1 for an opportunity, 2 for a hard break.
 	//
 	// `at` of -1 is the position before the first character, which is
 	// the `sot` the rules name, and `at` of n-1 is `eot`.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	if at < 0 {
 		return LbNoBreak()
 	}

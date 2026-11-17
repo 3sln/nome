@@ -12,21 +12,25 @@ import (
 )
 
 func mlOwner(boxes *port.Cells, parents *port.Cells, owner *port.Cells, buf *port.Cells, glyph int32, paragraph int32) int32 {
+	parentsV := parents.V
+	ownerV := owner.V
 	var c int32 = shape.ShClusterAt(buf, glyph)
 	var n int32 = boxtree.BxCount(boxes)
-	if (c >= 0) && (c < port.CellsLen(owner)) {
-		var b int32 = port.CellsAt(owner, c)
+	if (c >= 0) && (c < int32(len(ownerV))) {
+		var b int32 = ownerV[c]
 		for (b >= 0) && ((b < n) && (b != paragraph)) {
 			if (boxtree.BxAt(boxes, b, boxtree.BfEl()) == boxtree.BxMarker()) && (boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) {
 				return b
 			}
-			b = port.CellsAt(parents, b) - 1
+			b = parentsV[b] - 1
 		}
 	}
 	return -1
 }
 
 func MlPosition(boxes *port.Cells, parents *port.Cells, owner *port.Cells, paragraph int32, rtl int32, cps *port.Cells, levels *port.Cells, buf *port.Cells, precision *port.Cells) int32 {
+	cpsV := cps.V
+	precisionV := precision.V
 	if boxtree.BxAt(boxes, paragraph, boxtree.BfMarker()) == 0 {
 		return 0
 	}
@@ -37,7 +41,7 @@ func MlPosition(boxes *port.Cells, parents *port.Cells, owner *port.Cells, parag
 	var vis *port.Cells = port.NewCells()
 	var glevels *port.Cells = port.NewCells()
 	port.CellsPush(line, 0)
-	port.CellsPush(line, port.CellsLen(cps))
+	port.CellsPush(line, int32(len(cpsV)))
 	port.CellsPush(line, 0)
 	para.PaVisualGlyphs(buf, cps, line, 0, levels, glevels, vis)
 	for i < n {
@@ -62,8 +66,8 @@ func MlPosition(boxes *port.Cells, parents *port.Cells, owner *port.Cells, parag
 					var x int32 = shape.ShXOffsetAt(buf, k)
 					shape.ShSetAdvance(buf, k, 0)
 					shape.ShSetXOffset(buf, k, x+(pen+shift))
-					if port.CellsLen(precision) == n {
-						port.CellsSet(precision, k, 0)
+					if int32(len(precisionV)) == n {
+						precisionV[k] = 0
 					}
 					pen += adv
 				}

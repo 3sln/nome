@@ -59,32 +59,37 @@ func SyClassStride() int32 {
 }
 
 func SyClasses(classes *port.Cells) int32 {
+	classesV := classes.V
 	// How many classes there are.
-	return port.CellsLen(classes) / SyClassStride()
+	return int32(len(classesV)) / SyClassStride()
 }
 
 func SyCls(classes *port.Cells, c int32, f int32) int32 {
-	return port.CellsAt(classes, (c*SyClassStride())+f)
+	classesV := classes.V
+	return classesV[(c*SyClassStride())+f]
 }
 
 func syClsSet(classes *port.Cells, c int32, f int32, v int32) int32 {
-	port.CellsSet(classes, (c*SyClassStride())+f, v)
+	classesV := classes.V
+	classesV[(c*SyClassStride())+f] = v
 	return v
 }
 
 func SyClassOf(nodesSy *port.Cells, n int32) int32 {
+	nodesSyV := nodesSy.V
 	// Node `n`'s class, or -1 for a node not classified.
 	if n < 0 {
 		return -1
 	}
 	var i int32 = (n * SyNodeStride()) + SyNfClass()
-	if i >= port.CellsLen(nodesSy) {
+	if i >= int32(len(nodesSyV)) {
 		return -1
 	}
-	return port.CellsAt(nodesSy, i)
+	return nodesSyV[i]
 }
 
 func SyRepOf(nodesSy *port.Cells, n int32) int32 {
+	nodesSyV := nodesSy.V
 	// The node whose answers node `n` shares, as `sy-rep` decided: an
 	// EARLIER node, or `n` itself -- which is also the answer for a node
 	// not yet decided, past the arena, or with an empty arena, so a
@@ -93,10 +98,10 @@ func SyRepOf(nodesSy *port.Cells, n int32) int32 {
 		return n
 	}
 	var i int32 = (n * SyNodeStride()) + SyNfRep()
-	if i >= port.CellsLen(nodesSy) {
+	if i >= int32(len(nodesSyV)) {
 		return n
 	}
-	var r int32 = port.CellsAt(nodesSy, i)
+	var r int32 = nodesSyV[i]
 	if r < 0 {
 		return n
 	}
@@ -170,21 +175,23 @@ func SyIndex(style *port.Cells, nodes *port.Cells, byel *port.Cells) int32 {
 }
 
 func syRowsFrom(byel *port.Cells, el int32) int32 {
+	byelV := byel.V
 	// Where element `el`'s rows start in `byel`; an element past the
 	// index has none, so its range is empty.
-	var n int32 = port.CellsAt(byel, 0)
+	var n int32 = byelV[0]
 	if el >= n {
 		return 0
 	}
-	return (n + 2) + port.CellsAt(byel, el+1)
+	return (n + 2) + byelV[el+1]
 }
 
 func syRowsTo(byel *port.Cells, el int32) int32 {
-	var n int32 = port.CellsAt(byel, 0)
+	byelV := byel.V
+	var n int32 = byelV[0]
 	if el >= n {
 		return 0
 	}
-	return (n + 2) + port.CellsAt(byel, el+2)
+	return (n + 2) + byelV[el+2]
 }
 
 func syFold(h int32, v int32) int32 {
@@ -195,13 +202,14 @@ func syFold(h int32, v int32) int32 {
 }
 
 func syHash(style *port.Cells, byel *port.Cells, pc int32, kind int32, from int32, to int32) int32 {
+	byelV := byel.V
 	// The hash of a key: the parent class, the kind, and every field
 	// of every row in [from, to) of `byel` but the element's.
 	var h int32 = syFold(syFold(17, pc+2), kind)
 	var i int32 = from
 	h = syFold(h, to-from)
 	for i < to {
-		var r int32 = port.CellsAt(byel, i)
+		var r int32 = byelV[i]
 		var f int32 = computed.VfProp()
 		for f <= computed.VfRank() {
 			h = syFold(h, computed.SvAt(style, r, f))
@@ -213,6 +221,7 @@ func syHash(style *port.Cells, byel *port.Cells, pc int32, kind int32, from int3
 }
 
 func SyRowsSame(style *port.Cells, byel *port.Cells, a int32, b int32) int32 {
+	byelV := byel.V
 	// Do elements `a` and `b` have the same rows, field for field but
 	// the element, in the same order? 1 for yes.
 	var af int32 = syRowsFrom(byel, a)
@@ -224,8 +233,8 @@ func SyRowsSame(style *port.Cells, byel *port.Cells, a int32, b int32) int32 {
 	}
 	var i int32 = 0
 	for i < (at - af) {
-		var ra int32 = port.CellsAt(byel, af+i)
-		var rb int32 = port.CellsAt(byel, bf+i)
+		var ra int32 = byelV[af+i]
+		var rb int32 = byelV[bf+i]
 		var f int32 = computed.VfProp()
 		for f <= computed.VfRank() {
 			if computed.SvAt(style, ra, f) != computed.SvAt(style, rb, f) {
@@ -239,10 +248,11 @@ func SyRowsSame(style *port.Cells, byel *port.Cells, a int32, b int32) int32 {
 }
 
 func syLink(buckets *port.Cells, classes *port.Cells, c int32) int32 {
+	bucketsV := buckets.V
 	// Class `c` at the head of its bucket's chain.
-	var b int32 = (SyCls(classes, c, SyCfHash()) & (port.CellsAt(buckets, 0) - 1)) + 1
-	syClsSet(classes, c, SyCfNext(), port.CellsAt(buckets, b))
-	port.CellsSet(buckets, b, c)
+	var b int32 = (SyCls(classes, c, SyCfHash()) & (bucketsV[0] - 1)) + 1
+	syClsSet(classes, c, SyCfNext(), bucketsV[b])
+	bucketsV[b] = c
 	return c
 }
 
@@ -267,6 +277,7 @@ func syRehash(buckets *port.Cells, classes *port.Cells, nb int32) int32 {
 }
 
 func syClassifyOne(style *port.Cells, nodes *port.Cells, byel *port.Cells, nodesSy *port.Cells, classes *port.Cells, buckets *port.Cells, e int32) int32 {
+	nodesSyV := nodesSy.V
 	// Node `e`'s class, its parent already classified (or a root):
 	// found, or made.
 	var p int32 = dom.NodeAt(nodes, e, dom.NfParent())
@@ -281,7 +292,7 @@ func syClassifyOne(style *port.Cells, nodes *port.Cells, byel *port.Cells, nodes
 			if SyCls(classes, c, SyCfParent()) == pc {
 				if SyCls(classes, c, SyCfKind()) == kind {
 					if SyRowsSame(style, byel, SyCls(classes, c, SyCfMaker()), e) == 1 {
-						port.CellsSet(nodesSy, (e*SyNodeStride())+SyNfClass(), c)
+						nodesSyV[(e*SyNodeStride())+SyNfClass()] = c
 						return c
 					}
 				}
@@ -303,7 +314,7 @@ func syClassifyOne(style *port.Cells, nodes *port.Cells, byel *port.Cells, nodes
 		k += 1
 	}
 	syLink(buckets, classes, nc)
-	port.CellsSet(nodesSy, (e*SyNodeStride())+SyNfClass(), nc)
+	nodesSyV[(e*SyNodeStride())+SyNfClass()] = nc
 	// GROW at two classes a bucket, so a chain stays short.
 	if (nc + 1) > (2 * port.CellsAt(buckets, 0)) {
 		syRehash(buckets, classes, 2*port.CellsAt(buckets, 0))
@@ -312,6 +323,7 @@ func syClassifyOne(style *port.Cells, nodes *port.Cells, byel *port.Cells, nodes
 }
 
 func SyClassify(style *port.Cells, nodes *port.Cells, rows *port.Cells, byel *port.Cells, nodesSy *port.Cells, classes *port.Cells, buckets *port.Cells) int32 {
+	rowsV := rows.V
 	// Give every node not yet classified its class. Answers the first
 	// node it classified, which is the first the table has no row for
 	// when the host keeps the two in step.
@@ -319,7 +331,7 @@ func SyClassify(style *port.Cells, nodes *port.Cells, rows *port.Cells, byel *po
 	// AN EMPTY TABLE IS A NEW CASCADE, so an empty `rows` empties all
 	// four arenas first: a class names style rows the old cascade
 	// made, and the host drops the table, not these.
-	if port.CellsLen(rows) == 0 {
+	if int32(len(rowsV)) == 0 {
 		port.CellsDrop(byel, 0)
 		port.CellsDrop(nodesSy, 0)
 		port.CellsDrop(classes, 0)
@@ -426,6 +438,7 @@ func syDists(classes *port.Cells, rows *port.Cells, nodes *port.Cells, c int32) 
 }
 
 func SyRep(nodesSy *port.Cells, classes *port.Cells, rows *port.Cells, nodes *port.Cells, el int32) int32 {
+	nodesSyV := nodesSy.V
 	// Whose answers node `el` takes: `el` itself -- the host resolves
 	// it, as it resolved every node before -- when it is the first node
 	// of its class to be filled, or its class shares nothing; else that
@@ -439,21 +452,21 @@ func SyRep(nodesSy *port.Cells, classes *port.Cells, rows *port.Cells, nodes *po
 	var r int32 = SyCls(classes, c, SyCfRep())
 	if r < 0 {
 		syClsSet(classes, c, SyCfRep(), el)
-		port.CellsSet(nodesSy, at, el)
+		nodesSyV[at] = el
 		return el
 	}
 	if r >= el {
-		port.CellsSet(nodesSy, at, el)
+		nodesSyV[at] = el
 		return el
 	}
 	if SyCls(classes, c, SyCfShared()) == 0 {
 		syDists(classes, rows, nodes, c)
 	}
 	if SyCls(classes, c, SyCfShared()) != 1 {
-		port.CellsSet(nodesSy, at, el)
+		nodesSyV[at] = el
 		return el
 	}
-	port.CellsSet(nodesSy, at, r)
+	nodesSyV[at] = r
 	return r
 }
 

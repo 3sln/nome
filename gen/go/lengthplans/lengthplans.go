@@ -14,17 +14,18 @@ func lpMagic() int32 {
 }
 
 func LpFooter(data *port.Cells) int32 {
-	var n int32 = port.CellsLen(data)
+	dataV := data.V
+	var n int32 = int32(len(dataV))
 	if n < 4 {
 		return -1
 	}
-	if port.CellsAt(data, n-1) != lpMagic() {
+	if dataV[n-1] != lpMagic() {
 		return -1
 	}
 	var f int32 = n - 4
-	var dense int32 = port.CellsAt(data, n-4)
-	var pool int32 = port.CellsAt(data, n-3)
-	var count int32 = port.CellsAt(data, n-2)
+	var dense int32 = dataV[n-4]
+	var pool int32 = dataV[n-3]
+	var count int32 = dataV[n-2]
 	if (dense < 0) || ((pool <= 0) || (count <= 0)) {
 		return -1
 	}
@@ -35,27 +36,30 @@ func LpFooter(data *port.Cells) int32 {
 }
 
 func LpDenseSize(data *port.Cells) int32 {
+	dataV := data.V
 	var f int32 = LpFooter(data)
 	if f < 0 {
-		return port.CellsLen(data)
+		return int32(len(dataV))
 	}
-	return port.CellsAt(data, f)
+	return dataV[f]
 }
 
 func LpCount(data *port.Cells) int32 {
+	dataV := data.V
 	var f int32 = LpFooter(data)
 	if f < 0 {
 		return 0
 	}
-	return port.CellsAt(data, f+2)
+	return dataV[f+2]
 }
 
 func lpLower(keys *port.Cells, base int32, count int32, key int32) int32 {
+	keysV := keys.V
 	var lo int32 = 0
 	var hi int32 = count
 	for lo < hi {
 		var mid int32 = lo + ((hi - lo) / 2)
-		if port.CellsAt(keys, base+(mid*2)) < key {
+		if keysV[base+(mid*2)] < key {
 			lo = mid + 1
 		} else {
 			hi = mid
@@ -65,12 +69,13 @@ func lpLower(keys *port.Cells, base int32, count int32, key int32) int32 {
 }
 
 func LpPayloadSize(data *port.Cells, payload int32) int32 {
+	dataV := data.V
 	var header int32 = 2 + cssvalues.CtxSize()
-	var n int32 = port.CellsLen(data)
+	var n int32 = int32(len(dataV))
 	if (payload < 0) || (payload > (n - header)) {
 		return 0
 	}
-	var count int32 = port.CellsAt(data, payload)
+	var count int32 = dataV[payload]
 	if (count <= 0) || (count > ((n - payload) - header)) {
 		return 0
 	}
@@ -78,23 +83,24 @@ func LpPayloadSize(data *port.Cells, payload int32) int32 {
 }
 
 func LpFind(data *port.Cells, key int32) int32 {
+	dataV := data.V
 	var f int32 = LpFooter(data)
 	if f < 0 {
 		return -1
 	}
-	var dense int32 = port.CellsAt(data, f)
-	var pool int32 = port.CellsAt(data, f+1)
-	var count int32 = port.CellsAt(data, f+2)
+	var dense int32 = dataV[f]
+	var pool int32 = dataV[f+1]
+	var count int32 = dataV[f+2]
 	var base int32 = dense + pool
 	var pick int32 = lpLower(data, base, count, key)
 	if pick >= count {
 		return -1
 	}
 	var at int32 = base + (pick * 2)
-	if port.CellsAt(data, at) != key {
+	if dataV[at] != key {
 		return -1
 	}
-	var rel int32 = port.CellsAt(data, at+1)
+	var rel int32 = dataV[at+1]
 	var payload int32 = dense + (rel - 1)
 	var size int32 = LpPayloadSize(data, payload)
 	if (rel <= 0) || ((size == 0) || ((payload + size) > base)) {
@@ -104,28 +110,30 @@ func LpFind(data *port.Cells, key int32) int32 {
 }
 
 func LpHasNode(data *port.Cells, node int32, slots int32) int32 {
+	dataV := data.V
 	var f int32 = LpFooter(data)
 	if f < 0 {
 		return 0
 	}
-	var base int32 = port.CellsAt(data, f) + port.CellsAt(data, f+1)
-	var count int32 = port.CellsAt(data, f+2)
+	var base int32 = dataV[f] + dataV[f+1]
+	var count int32 = dataV[f+2]
 	var first int32 = node * slots
 	var pick int32 = lpLower(data, base, count, first)
 	if pick >= count {
 		return 0
 	}
-	if port.CellsAt(data, base+(pick*2)) < (first + slots) {
+	if dataV[base+(pick*2)] < (first + slots) {
 		return 1
 	}
 	return 0
 }
 
 func LpBranch(prog *port.Cells) int32 {
+	progV := prog.V
 	var p int32 = 0
-	var n int32 = port.CellsLen(prog)
+	var n int32 = int32(len(progV))
 	for p < n {
-		var op int32 = port.CellsAt(prog, p)
+		var op int32 = progV[p]
 		if (op == cssvalues.PgMin()) || ((op == cssvalues.PgMax()) || (op == cssvalues.PgClamp())) {
 			return 1
 		}
@@ -141,23 +149,25 @@ func LpBranch(prog *port.Cells) int32 {
 }
 
 func LpClose(ctx *port.Cells, prog *port.Cells, pool *port.Cells) int32 {
-	var count int32 = port.CellsLen(prog)
+	ctxV := ctx.V
+	progV := prog.V
+	var count int32 = int32(len(progV))
 	var nctx int32 = cssvalues.CtxSize()
 	var branch int32 = LpBranch(prog)
 	var at int32 = port.CellsLen(pool)
 	var q int32 = 0
-	if (count <= 0) || (port.CellsLen(ctx) < nctx) {
+	if (count <= 0) || (int32(len(ctxV)) < nctx) {
 		return -1
 	}
 	port.CellsPush(pool, count)
 	port.CellsPush(pool, branch)
 	for q < nctx {
-		port.CellsPush(pool, port.CellsAt(ctx, q))
+		port.CellsPush(pool, ctxV[q])
 		q += 1
 	}
 	q = 0
 	for q < count {
-		port.CellsPush(pool, port.CellsAt(prog, q))
+		port.CellsPush(pool, progV[q])
 		q += 1
 	}
 	return at
@@ -222,20 +232,22 @@ func LpDetach(data *port.Cells, pool *port.Cells, keys *port.Cells) int32 {
 }
 
 func LpAttach(data *port.Cells, pool *port.Cells, keys *port.Cells) int32 {
+	poolV := pool.V
+	keysV := keys.V
 	var dense int32 = port.CellsLen(data)
-	var np int32 = port.CellsLen(pool)
-	var nk int32 = port.CellsLen(keys)
+	var np int32 = int32(len(poolV))
+	var nk int32 = int32(len(keysV))
 	var q int32 = 0
 	if nk == 0 {
 		return 0
 	}
 	for q < np {
-		port.CellsPush(data, port.CellsAt(pool, q))
+		port.CellsPush(data, poolV[q])
 		q += 1
 	}
 	q = 0
 	for q < nk {
-		port.CellsPush(data, port.CellsAt(keys, q))
+		port.CellsPush(data, keysV[q])
 		q += 1
 	}
 	port.CellsPush(data, dense)
@@ -246,6 +258,7 @@ func LpAttach(data *port.Cells, pool *port.Cells, keys *port.Cells) int32 {
 }
 
 func LpCopy(source *port.Cells, payload int32, dest *port.Cells) int32 {
+	sourceV := source.V
 	var size int32 = LpPayloadSize(source, payload)
 	var at int32 = port.CellsLen(dest)
 	var q int32 = 0
@@ -253,21 +266,23 @@ func LpCopy(source *port.Cells, payload int32, dest *port.Cells) int32 {
 		return -1
 	}
 	for q < size {
-		port.CellsPush(dest, port.CellsAt(source, payload+q))
+		port.CellsPush(dest, sourceV[payload+q])
 		q += 1
 	}
 	return at
 }
 
 func LpIsBranch(source *port.Cells, payload int32) int32 {
+	sourceV := source.V
 	var size int32 = LpPayloadSize(source, payload)
 	if size == 0 {
 		return 0
 	}
-	return port.CellsAt(source, payload+1)
+	return sourceV[payload+1]
 }
 
 func LpEval(source *port.Cells, payload int32, basis int32) int32 {
+	sourceV := source.V
 	var size int32 = LpPayloadSize(source, payload)
 	if size == 0 {
 		return sizing.SzAuto()
@@ -279,7 +294,7 @@ func LpEval(source *port.Cells, payload int32, basis int32) int32 {
 	var first int32 = payload + (nc + 2)
 	var end int32 = payload + size
 	for q < nc {
-		port.CellsPush(ctx, port.CellsAt(source, payload+(2+q)))
+		port.CellsPush(ctx, sourceV[payload+(2+q)])
 		q += 1
 	}
 	port.CellsSet(ctx, cssvalues.CxBasis(), basis)

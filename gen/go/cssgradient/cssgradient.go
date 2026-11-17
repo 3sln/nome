@@ -26,9 +26,10 @@ func cgScale(value int32, numerator int32, denominator int32) int32 {
 }
 
 func cgSkip(toks *port.Cells, at int32, end int32) int32 {
+	toksV := toks.V
 	var i int32 = at
 	for i < end {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if (k != csstokens.CtWhitespace()) && (k != csstokens.CtComment()) && (k < 25) {
 			return i
 		}
@@ -38,21 +39,23 @@ func cgSkip(toks *port.Cells, at int32, end int32) int32 {
 }
 
 func cgEnd(toks *port.Cells, at int32, end int32) int32 {
-	if (port.CellsAt(toks, at) == csstokens.CtFunction()) || (port.CellsAt(toks, at) == csstokens.CtLparen()) {
+	toksV := toks.V
+	if (toksV[at] == csstokens.CtFunction()) || (toksV[at] == csstokens.CtLparen()) {
 		return gradientname.CgNext(toks, at, end)
 	}
 	var i int32 = at + 3
-	for (i < end) && (port.CellsAt(toks, i) >= 25) {
+	for (i < end) && (toksV[i] >= 25) {
 		i += 3
 	}
 	return i
 }
 
 func CgAsset(asset *port.Cells) int32 {
-	if port.CellsLen(asset) < 12 {
+	assetV := asset.V
+	if int32(len(assetV)) < 12 {
 		return 0
 	}
-	if port.CellsAt(asset, 6) == -1160 {
+	if assetV[6] == -1160 {
 		return 1
 	}
 	return 0
@@ -93,17 +96,19 @@ func CgRead(b []byte, info *port.Cells) int32 {
 }
 
 func cgFinish(toks *port.Cells, from int32, end int32) int32 {
+	toksV := toks.V
 	var at int32 = from
 	var finish int32 = 0
 	for at < end {
-		finish = lu.LuMax(finish, port.CellsAt(toks, at+1)+port.CellsAt(toks, at+2))
+		finish = lu.LuMax(finish, toksV[at+1]+toksV[at+2])
 		at += 3
 	}
 	return finish
 }
 
 func CgUrl(b []byte, toks *port.Cells, at int32, end int32, out *port.Bytes) int32 {
-	var start int32 = port.CellsAt(toks, at+1)
+	toksV := toks.V
+	var start int32 = toksV[at+1]
 	var finish int32 = cgFinish(toks, at, end)
 	port.BytesPush(out, 100)
 	port.BytesPush(out, 97)
@@ -202,9 +207,10 @@ func cgValue(b []byte, toks *port.Cells, at int32, end int32, basis int32, conic
 }
 
 func cgColor(b []byte, toks *port.Cells, from int32, to int32, out *port.Cells) int32 {
+	toksV := toks.V
 	var raw *port.Bytes = port.NewBytes()
 	var tt *port.Cells = port.NewCells()
-	var i int32 = port.CellsAt(toks, from+1)
+	var i int32 = toksV[from+1]
 	var end int32 = cgFinish(toks, from, to)
 	for i < end {
 		port.BytesPush(raw, port.BlobU8(b, i))
@@ -216,15 +222,16 @@ func cgColor(b []byte, toks *port.Cells, from int32, to int32, out *port.Cells) 
 }
 
 func CgStops(b []byte, toks *port.Cells, parts *port.Cells, first int32, span int32, conic int32, ctx *port.Cells, out *port.Cells) int32 {
+	partsV := parts.V
 	var raw *port.Cells = port.NewCells()
 	var given *port.Cells = port.NewCells()
 	var fixed *port.Cells = port.NewCells()
 	var i int32 = first
 	var colors int32 = 0
 	var previousHint int32 = 1
-	for i < (port.CellsLen(parts) / 2) {
-		var from int32 = cgSkip(toks, port.CellsAt(parts, i*2), port.CellsAt(parts, (i*2)+1))
-		var end int32 = port.CellsAt(parts, (i*2)+1)
+	for i < (int32(len(partsV)) / 2) {
+		var from int32 = cgSkip(toks, partsV[i*2], partsV[(i*2)+1])
+		var end int32 = partsV[(i*2)+1]
 		var rgba *port.Cells = port.NewCells()
 		if from >= end {
 			return 0
@@ -260,7 +267,7 @@ func CgStops(b []byte, toks *port.Cells, parts *port.Cells, first int32, span in
 				pos = cgSkip(toks, next, end)
 			}
 		} else {
-			if (previousHint == 1) || (i == ((port.CellsLen(parts) / 2) - 1)) {
+			if (previousHint == 1) || (i == ((int32(len(partsV)) / 2) - 1)) {
 				return 0
 			}
 			var v int32 = cgValue(b, toks, from, end, span, conic, ctx)
@@ -303,6 +310,7 @@ func cgPositionValue(b []byte, from int32, to int32, basis int32) int32 {
 }
 
 func cgPosition(b []byte, toks *port.Cells, from int32, end int32, w int32, h int32, out *port.Cells) int32 {
+	toksV := toks.V
 	var words *port.Cells = port.NewCells()
 	var group *port.Cells = port.NewCells()
 	var n int32 = 0
@@ -310,7 +318,7 @@ func cgPosition(b []byte, toks *port.Cells, from int32, end int32, w int32, h in
 	var wi int32 = from
 	for wi < end {
 		var we int32 = cgEnd(toks, wi, end)
-		port.CellsPush(words, port.CellsAt(toks, wi+1))
+		port.CellsPush(words, toksV[wi+1])
 		port.CellsPush(words, cgFinish(toks, wi, we))
 		n += 1
 		wi = cgSkip(toks, we, end)
@@ -402,8 +410,9 @@ func CgCorner(w int32, h int32, x int32, y int32) int32 {
 }
 
 func cgGeometry(b []byte, toks *port.Cells, parts *port.Cells, kind int32, w int32, h int32, ctx *port.Cells, geo *port.Cells) int32 {
-	var from int32 = cgSkip(toks, port.CellsAt(parts, 0), port.CellsAt(parts, 1))
-	var end int32 = port.CellsAt(parts, 1)
+	partsV := parts.V
+	var from int32 = cgSkip(toks, partsV[0], partsV[1])
+	var end int32 = partsV[1]
 	var form int32 = kind % 3
 	var head int32 = 0
 	var angle int32 = 11520
@@ -567,20 +576,21 @@ func cgGeometry(b []byte, toks *port.Cells, parts *port.Cells, kind int32, w int
 }
 
 func CgBlend(stops *port.Cells, left int32, right int32, weight int32, out *port.Cells) int32 {
-	var a0 int32 = port.CellsAt(stops, left+4)
-	var a1 int32 = port.CellsAt(stops, right+4)
+	stopsV := stops.V
+	var a0 int32 = stopsV[left+4]
+	var a1 int32 = stopsV[right+4]
 	var alpha int32 = a0 + cgScale(a1-a0, weight, 65536)
 	var ch int32 = 0
 	for ch < 3 {
 		var value int32 = 0
 		if alpha > 0 {
-			value = vectorpath.VpDiv(((int64(port.CellsAt(stops, left+1+ch))*int64(a0))*int64(65536-weight))+((int64(port.CellsAt(stops, right+1+ch))*int64(a1))*int64(weight)), int64(alpha)*int64(65536))
+			value = vectorpath.VpDiv(((int64(stopsV[left+1+ch])*int64(a0))*int64(65536-weight))+((int64(stopsV[right+1+ch])*int64(a1))*int64(weight)), int64(alpha)*int64(65536))
 		}
 		if alpha == 0 {
 			if a0 > 0 {
-				value = port.CellsAt(stops, left+1+ch)
+				value = stopsV[left+1+ch]
 			} else {
-				value = port.CellsAt(stops, right+1+ch)
+				value = stopsV[right+1+ch]
 			}
 		}
 		port.CellsPush(out, value)
@@ -602,43 +612,45 @@ func cgWeight(at int32, start int32, end int32, hint int32) int32 {
 }
 
 func cgSampleRow(out *port.Cells, at int32, rgba *port.Cells) int32 {
+	rgbaV := rgba.V
 	port.CellsPush(out, at)
-	port.CellsPush(out, -16777216+(port.CellsAt(rgba, 0)*65536)+(port.CellsAt(rgba, 1)*256)+port.CellsAt(rgba, 2))
-	port.CellsPush(out, port.CellsAt(rgba, 3))
+	port.CellsPush(out, -16777216+(rgbaV[0]*65536)+(rgbaV[1]*256)+rgbaV[2])
+	port.CellsPush(out, rgbaV[3])
 	return 0
 }
 
 func cgSample(stops *port.Cells, out *port.Cells) int32 {
+	stopsV := stops.V
 	var left int32 = 0
 	var previous int32 = -1
-	var n int32 = port.CellsLen(stops)
+	var n int32 = int32(len(stopsV))
 	for left < n {
 		var color *port.Cells = port.NewCells()
 		var right int32 = left + 6
 		var hint int32 = -1
 		if right < n {
-			if port.CellsAt(stops, right+5) == 1 {
-				hint = port.CellsAt(stops, right)
+			if stopsV[right+5] == 1 {
+				hint = stopsV[right]
 				right += 6
 			}
 		}
-		if (right < n) && (port.CellsAt(stops, left+4) == 0) {
+		if (right < n) && (stopsV[left+4] == 0) {
 			CgBlend(stops, left, right, 0, color)
-		} else if (previous >= 0) && (port.CellsAt(stops, left+4) == 0) {
+		} else if (previous >= 0) && (stopsV[left+4] == 0) {
 			CgBlend(stops, previous, left, 65536, color)
 		} else {
 			CgBlend(stops, left, left, 0, color)
 		}
-		cgSampleRow(out, port.CellsAt(stops, left), color)
+		cgSampleRow(out, stopsV[left], color)
 		if right < n {
 			if right >= n {
 				return 0
 			}
-			var start int32 = port.CellsAt(stops, left)
-			var end int32 = port.CellsAt(stops, right)
+			var start int32 = stopsV[left]
+			var end int32 = stopsV[right]
 			var steps int32 = 1
 			var step int32 = 1
-			if (hint >= 0) || (port.CellsAt(stops, left+4) != port.CellsAt(stops, right+4)) {
+			if (hint >= 0) || (stopsV[left+4] != stopsV[right+4]) {
 				steps = 256
 			}
 			for step < steps {
@@ -679,26 +691,28 @@ func cgChannel(color int32, ch int32) int32 {
 }
 
 func cgRowColor(rows *port.Cells, left int32, right int32, t int32, rgba *port.Cells) int32 {
+	rowsV := rows.V
 	var ch int32 = 0
 	for ch < 3 {
-		var start int32 = cgChannel(port.CellsAt(rows, left+1), ch)
-		var end int32 = cgChannel(port.CellsAt(rows, right+1), ch)
+		var start int32 = cgChannel(rowsV[left+1], ch)
+		var end int32 = cgChannel(rowsV[right+1], ch)
 		port.CellsPush(rgba, start+cgScale(end-start, t, 65536))
 		ch += 1
 	}
-	var alpha int32 = port.CellsAt(rows, left+2)
-	port.CellsPush(rgba, alpha+cgScale(port.CellsAt(rows, right+2)-alpha, t, 65536))
+	var alpha int32 = rowsV[left+2]
+	port.CellsPush(rgba, alpha+cgScale(rowsV[right+2]-alpha, t, 65536))
 	return 0
 }
 
 func cgAtColor(rows *port.Cells, at int32, side int32, rgba *port.Cells) int32 {
+	rowsV := rows.V
 	var left int32 = 0
-	var last int32 = port.CellsLen(rows) - 3
+	var last int32 = int32(len(rowsV)) - 3
 	for left < last {
 		var next int32 = left + 3
-		var pos int32 = port.CellsAt(rows, next)
+		var pos int32 = rowsV[next]
 		if (pos > at) || ((pos == at) && (side == 0)) {
-			var start int32 = port.CellsAt(rows, left)
+			var start int32 = rowsV[left]
 			var t int32 = 0
 			if (at > start) && (pos > start) {
 				t = cgScale(at-start, 65536, pos-start)
@@ -713,13 +727,14 @@ func cgAtColor(rows *port.Cells, at int32, side int32, rgba *port.Cells) int32 {
 }
 
 func cgWindow(rows *port.Cells, shift int32, low int32, high int32, out *port.Cells) int32 {
+	rowsV := rows.V
 	var at int32 = 0
-	for at < port.CellsLen(rows) {
-		var pos int32 = shift + port.CellsAt(rows, at)
+	for at < int32(len(rowsV)) {
+		var pos int32 = shift + rowsV[at]
 		if (pos >= low) && (pos <= high) {
 			port.CellsPush(out, pos)
-			port.CellsPush(out, port.CellsAt(rows, at+1))
-			port.CellsPush(out, port.CellsAt(rows, at+2))
+			port.CellsPush(out, rowsV[at+1])
+			port.CellsPush(out, rowsV[at+2])
 		}
 		at += 3
 	}
@@ -727,8 +742,9 @@ func cgWindow(rows *port.Cells, shift int32, low int32, high int32, out *port.Ce
 }
 
 func cgTable(rows *port.Cells, repeating int32, low int32, high int32, out *port.Cells) int32 {
-	var first int32 = port.CellsAt(rows, 0)
-	var last int32 = port.CellsAt(rows, port.CellsLen(rows)-3)
+	rowsV := rows.V
+	var first int32 = rowsV[0]
+	var last int32 = rowsV[int32(len(rowsV))-3]
 	var period int32 = last - first
 	var begin *port.Cells = port.NewCells()
 	var finish *port.Cells = port.NewCells()
@@ -750,7 +766,7 @@ func cgTable(rows *port.Cells, repeating int32, low int32, high int32, out *port
 		var shift int32 = low - start
 		var count int32 = 2 + ((high - low) / period)
 		var i int32 = 0
-		if (int64(count) * int64(port.CellsLen(rows)/3)) > int64(32768) {
+		if (int64(count) * int64(int32(len(rowsV))/3)) > int64(32768) {
 			return 0
 		}
 		for i < count {
@@ -773,29 +789,31 @@ func cgRect(path *port.Cells, w int32, h int32) int32 {
 }
 
 func cgCone(rows *port.Cells, geo *port.Cells, w int32, h int32, tape *port.Cells) int32 {
-	var cx int32 = port.CellsAt(geo, 2) * 16
-	var cy int32 = port.CellsAt(geo, 3) * 16
-	var from int32 = port.CellsAt(geo, 1)
-	var radius int32 = vectorpath.VpDiv(int64(32)*(int64(w)+int64(h)+int64(lu.LuAbs(port.CellsAt(geo, 2)))+int64(lu.LuAbs(port.CellsAt(geo, 3)))), int64(1))
+	rowsV := rows.V
+	geoV := geo.V
+	var cx int32 = geoV[2] * 16
+	var cy int32 = geoV[3] * 16
+	var from int32 = geoV[1]
+	var radius int32 = vectorpath.VpDiv(int64(32)*(int64(w)+int64(h)+int64(lu.LuAbs(geoV[2]))+int64(lu.LuAbs(geoV[3]))), int64(1))
 	var at int32 = 0
 	var minimum int32 = 65536
 	var mesh *port.Cells = port.NewCells()
 	if (radius <= 0) || (radius > 536870911) {
 		return 0
 	}
-	for (at + 3) < port.CellsLen(rows) {
+	for (at + 3) < int32(len(rowsV)) {
 		var next int32 = at + 3
-		var start int32 = port.CellsAt(rows, at)
-		var end int32 = port.CellsAt(rows, next)
+		var start int32 = rowsV[at]
+		var end int32 = rowsV[next]
 		var steps int32 = 1 + ((end - start) / 64)
 		var ch int32 = 0
 		var i int32 = 0
 		for ch < 4 {
 			var difference int32 = 0
 			if ch < 3 {
-				difference = lu.LuAbs(cgChannel(port.CellsAt(rows, next+1), ch) - cgChannel(port.CellsAt(rows, at+1), ch))
+				difference = lu.LuAbs(cgChannel(rowsV[next+1], ch) - cgChannel(rowsV[at+1], ch))
 			} else {
-				difference = (lu.LuAbs(port.CellsAt(rows, next+2)-port.CellsAt(rows, at+2)) + 256) / 257
+				difference = (lu.LuAbs(rowsV[next+2]-rowsV[at+2]) + 256) / 257
 			}
 			steps = lu.LuMax(steps, difference)
 			ch += 1
@@ -874,9 +892,12 @@ func cgCone(rows *port.Cells, geo *port.Cells, w int32, h int32, tape *port.Cell
 }
 
 func cgShading(rows *port.Cells, geo *port.Cells, form int32, low int32, high int32, path *port.Cells, tape *port.Cells) int32 {
+	rowsV := rows.V
+	geoV := geo.V
+	pathV := path.V
 	var record *port.Cells = port.NewCells()
 	var i int32 = 0
-	var span int32 = port.CellsAt(geo, 0)
+	var span int32 = geoV[0]
 	if form == 0 {
 		port.CellsPush(record, 2)
 	} else {
@@ -886,8 +907,8 @@ func cgShading(rows *port.Cells, geo *port.Cells, form int32, low int32, high in
 	if form == 0 {
 		for i < 4 {
 			var axis int32 = i % 2
-			var start int32 = port.CellsAt(geo, 6+axis)
-			var end int32 = port.CellsAt(geo, 8+axis)
+			var start int32 = geoV[6+axis]
+			var end int32 = geoV[8+axis]
 			var t int32 = low
 			if i >= 2 {
 				t = high
@@ -911,42 +932,43 @@ func cgShading(rows *port.Cells, geo *port.Cells, form int32, low int32, high in
 	if form == 0 {
 		port.CellsPush(record, 65536)
 	} else {
-		port.CellsPush(record, cgScale(port.CellsAt(geo, 5), 65536, span))
+		port.CellsPush(record, cgScale(geoV[5], 65536, span))
 	}
 	if form == 0 {
 		port.CellsPush(record, 0)
 		port.CellsPush(record, 0)
 	} else {
-		port.CellsPush(record, port.CellsAt(geo, 2)*16)
-		port.CellsPush(record, port.CellsAt(geo, 3)*16)
+		port.CellsPush(record, geoV[2]*16)
+		port.CellsPush(record, geoV[3]*16)
 	}
-	port.CellsPush(record, port.CellsLen(rows)/3)
+	port.CellsPush(record, int32(len(rowsV))/3)
 	i = 0
-	for i < port.CellsLen(rows) {
-		port.CellsPush(record, cgScale(port.CellsAt(rows, i)-low, 65536, high-low))
-		port.CellsPush(record, port.CellsAt(rows, i+1))
-		port.CellsPush(record, port.CellsAt(rows, i+2))
+	for i < int32(len(rowsV)) {
+		port.CellsPush(record, cgScale(rowsV[i]-low, 65536, high-low))
+		port.CellsPush(record, rowsV[i+1])
+		port.CellsPush(record, rowsV[i+2])
 		i += 3
 	}
 	port.CellsPush(record, 0)
 	port.CellsPush(record, 1)
 	port.CellsPush(tape, 17)
-	port.CellsPush(tape, 2+port.CellsLen(path)+port.CellsLen(record))
+	port.CellsPush(tape, 2+int32(len(pathV))+port.CellsLen(record))
 	port.CellsPush(tape, 0)
-	port.CellsPush(tape, port.CellsLen(path))
-	svgasset.SaCopy(path, 0, port.CellsLen(path), tape)
+	port.CellsPush(tape, int32(len(pathV)))
+	svgasset.SaCopy(path, 0, int32(len(pathV)), tape)
 	svgasset.SaCopy(record, 0, port.CellsLen(record), tape)
 	return 1
 }
 
 func cgAveragePaint(stops *port.Cells, path *port.Cells, tape *port.Cells) int32 {
+	stopsV := stops.V
 	var average *port.Cells = port.NewCells()
 	var avg *port.Cells = port.NewCells()
 	var at int32 = 0
-	for at < port.CellsLen(stops) {
-		if port.CellsAt(stops, at+5) == 0 {
+	for at < int32(len(stopsV)) {
+		if stopsV[at+5] == 0 {
 			svgasset.SaCopy(stops, at, 4, avg)
-			port.CellsPush(avg, cgScale(port.CellsAt(stops, at+4), 255, 65536))
+			port.CellsPush(avg, cgScale(stopsV[at+4], 255, 65536))
 		}
 		at += 6
 	}
@@ -1013,6 +1035,7 @@ func cgMirrored(stops *port.Cells, cx int32, w int32, h int32, repeating int32, 
 }
 
 func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
+	assetV := asset.V
 	if (CgAsset(asset) == 0) || ((w <= 0) || (h <= 0)) {
 		return 0
 	}
@@ -1028,8 +1051,8 @@ func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
 	var i int32 = 12
 	var start int32 = 3
 	var depth int32 = 0
-	for i < port.CellsLen(asset) {
-		port.BytesPush(source, port.CellsAt(asset, i))
+	for i < int32(len(assetV)) {
+		port.BytesPush(source, assetV[i])
 		i += 1
 	}
 	var b []byte = port.BytesBlob(source)

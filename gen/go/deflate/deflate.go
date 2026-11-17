@@ -107,15 +107,16 @@ func DzStart(st *port.Cells) int32 {
 }
 
 func dzBit(out *port.Cells, st *port.Cells, b int32) int32 {
-	var acc int32 = port.CellsAt(st, 0)
-	var n int32 = port.CellsAt(st, 1)
-	port.CellsSet(st, 0, acc+(b*DzPow2(n)))
+	stV := st.V
+	var acc int32 = stV[0]
+	var n int32 = stV[1]
+	stV[0] = (acc + (b * DzPow2(n)))
 	if (n + 1) >= 8 {
-		port.CellsPush(out, port.CellsAt(st, 0))
-		port.CellsSet(st, 0, 0)
-		port.CellsSet(st, 1, 0)
+		port.CellsPush(out, stV[0])
+		stV[0] = 0
+		stV[1] = 0
 	} else {
-		port.CellsSet(st, 1, n+1)
+		stV[1] = (n + 1)
 	}
 	return 0
 }
@@ -142,22 +143,23 @@ func DzCodeWalk(out *port.Cells, st *port.Cells, code int32, n int32) int32 {
 }
 
 func DzBits(out *port.Cells, st *port.Cells, v int32, n int32) int32 {
+	stV := st.V
 	// A value, least-significant bit first -- headers, extra bits,
 	// and the stored block's lengths. ITS `n` LOW BITS IN ONE ADD
 	// (D1081): they land above the `k` already waiting, and every
 	// whole byte goes out, lowest first -- the bytes the bit-at-a-time
 	// walk wrote. `v` is never negative and `n` at most sixteen, so
 	// the sum stays below two to the twenty-three.
-	var k int32 = port.CellsAt(st, 1)
-	var a int32 = port.CellsAt(st, 0) + ((v & (DzPow2(n) - 1)) * DzPow2(k))
+	var k int32 = stV[1]
+	var a int32 = stV[0] + ((v & (DzPow2(n) - 1)) * DzPow2(k))
 	var c int32 = k + n
 	for c >= 8 {
 		port.CellsPush(out, a&255)
 		a = a / 256
 		c -= 8
 	}
-	port.CellsSet(st, 0, a)
-	port.CellsSet(st, 1, c)
+	stV[0] = a
+	stV[1] = c
 	return 0
 }
 
@@ -179,14 +181,15 @@ func DzCode(out *port.Cells, st *port.Cells, code int32, n int32) int32 {
 }
 
 func DzFlush(out *port.Cells, st *port.Cells) int32 {
+	stV := st.V
 	// Pad to a byte boundary with zeros. A deflate stream ends on a
 	// byte and the bits after the last block are `skipped`, so what
 	// they are does not matter -- but they have to be SOMETHING, and
 	// zero is the answer that makes one input give one output.
-	if port.CellsAt(st, 1) > 0 {
-		port.CellsPush(out, port.CellsAt(st, 0))
-		port.CellsSet(st, 0, 0)
-		port.CellsSet(st, 1, 0)
+	if stV[1] > 0 {
+		port.CellsPush(out, stV[0])
+		stV[0] = 0
+		stV[1] = 0
 	}
 	return 0
 }
@@ -428,6 +431,7 @@ func DzCodesCheck() int32 {
 }
 
 func dzSame(src *port.Cells, a int32, b int32, stop int32) int32 {
+	srcV := src.V
 	// How far two positions agree, up to the longest match the
 	// format can express.
 	var n int32 = 0
@@ -435,7 +439,7 @@ func dzSame(src *port.Cells, a int32, b int32, stop int32) int32 {
 		if (b + n) >= stop {
 			return n
 		}
-		if port.CellsAt(src, a+n) != port.CellsAt(src, b+n) {
+		if srcV[a+n] != srcV[b+n] {
 			return n
 		}
 		n += 1
@@ -444,6 +448,10 @@ func dzSame(src *port.Cells, a int32, b int32, stop int32) int32 {
 }
 
 func dzFind(src *port.Cells, head *port.Cells, prev *port.Cells, at int32, stop int32, h int32, best *port.Cells) int32 {
+	srcV := src.V
+	headV := head.V
+	prevV := prev.V
+	bestV := best.V
 	// The longest match for the bytes at `at`, or none. §4: `the
 	// compressor compares all strings on the XYZ hash chain with the
 	// actual input data sequence starting at the current point, and
@@ -454,15 +462,15 @@ func dzFind(src *port.Cells, head *port.Cells, prev *port.Cells, at int32, stop 
 	// MOST RECENT FIRST MATTERS EVEN WHEN THE LENGTHS TIE, which is
 	// why the comparison below is strictly greater: an equal match
 	// further back costs more extra bits for the same run.
-	port.CellsSet(best, 0, 0)
-	port.CellsSet(best, 1, 0)
+	bestV[0] = 0
+	bestV[1] = 0
 	if (at + 2) > (stop - 1) {
 		return 0
 	}
 	// `h` IS THE HASH OF THE THREE BYTES AT `at`, which the caller keeps
 	// rolling (D1100) rather than this computing it again.
 	var tries int32 = 0
-	var cand int32 = port.CellsAt(head, h)
+	var cand int32 = headV[h]
 	for tries < DzDepth() {
 		if cand < 0 {
 			return 0
@@ -478,12 +486,12 @@ func dzFind(src *port.Cells, head *port.Cells, prev *port.Cells, at int32, stop 
 		// a match longer than `bl` agrees at offset `bl` -- so one byte
 		// that differs there, or no byte there before `stop`, settles
 		// it, and the best is the one the full comparison finds.
-		var bl int32 = port.CellsAt(best, 0)
+		var bl int32 = bestV[0]
 		var ask int32 = 1
 		if bl > 0 {
 			if (at + bl) >= stop {
 				ask = 0
-			} else if port.CellsAt(src, cand+bl) != port.CellsAt(src, at+bl) {
+			} else if srcV[cand+bl] != srcV[at+bl] {
 				ask = 0
 			}
 		}
@@ -491,8 +499,8 @@ func dzFind(src *port.Cells, head *port.Cells, prev *port.Cells, at int32, stop 
 			var n int32 = dzSame(src, cand, at, stop)
 			if n >= DzMinMatch() {
 				if n > bl {
-					port.CellsSet(best, 0, n)
-					port.CellsSet(best, 1, at-cand)
+					bestV[0] = n
+					bestV[1] = (at - cand)
 				}
 			}
 			// NOTHING FURTHER DOWN THE CHAIN CAN BEAT A MATCH AS
@@ -509,20 +517,23 @@ func dzFind(src *port.Cells, head *port.Cells, prev *port.Cells, at int32, stop 
 				return 0
 			}
 		}
-		cand = port.CellsAt(prev, cand%DzWindow())
+		cand = prevV[cand%DzWindow()]
 		tries += 1
 	}
 	return 0
 }
 
 func dzInsert(head *port.Cells, prev *port.Cells, at int32, h int32) int32 {
+	headV := head.V
+	prevV := prev.V
 	// Position `at`, whose three bytes hash to `h`, onto its chain.
-	port.CellsSet(prev, at%DzWindow(), port.CellsAt(head, h))
-	port.CellsSet(head, h, at)
+	prevV[at%DzWindow()] = headV[h]
+	headV[h] = at
 	return 0
 }
 
 func dzRoll(src *port.Cells, h int32, at int32, stop int32) int32 {
+	srcV := src.V
 	// The hash of the three bytes at `at + 1`, from `h`, the hash of
 	// those at `at` (D1100): `dz-hash` is ((a x 32 + b) x 32 + c) mod
 	// 2^15, so a x 32^3 is a multiple of 2^15 and drops out of h x 32,
@@ -532,22 +543,23 @@ func dzRoll(src *port.Cells, h int32, at int32, stop int32) int32 {
 	if (at + 3) >= stop {
 		return 0
 	}
-	return ((h * 32) + port.CellsAt(src, at+3)) & 32767
+	return ((h * 32) + srcV[at+3]) & 32767
 }
 
 func DzRollCheck(src *port.Cells) int32 {
+	srcV := src.V
 	// How many positions of `src` `dz-roll` hashes differently from
 	// `dz-hash` of their three bytes -- nought (D1100).
-	var n int32 = port.CellsLen(src)
+	var n int32 = int32(len(srcV))
 	var bad int32 = 0
 	var h int32 = 0
 	var at int32 = 0
 	if n < 3 {
 		return 0
 	}
-	h = DzHash(port.CellsAt(src, 0), port.CellsAt(src, 1), port.CellsAt(src, 2))
+	h = DzHash(srcV[0], srcV[1], srcV[2])
 	for (at + 2) < n {
-		if h != DzHash(port.CellsAt(src, at), port.CellsAt(src, at+1), port.CellsAt(src, at+2)) {
+		if h != DzHash(srcV[at], srcV[at+1], srcV[at+2]) {
 			bad += 1
 		}
 		h = dzRoll(src, h, at, n)
@@ -557,6 +569,8 @@ func DzRollCheck(src *port.Cells) int32 {
 }
 
 func dzTokens(src *port.Cells, from int32, stop int32, head *port.Cells, prev *port.Cells, best *port.Cells, toks *port.Cells) int32 {
+	srcV := src.V
+	bestV := best.V
 	// The block's tokens, and ANSWERS WHAT A FIXED BLOCK OF THEM COSTS
 	// in bits -- `dz-cost`'s sum, kept as the tokens are found (D1100)
 	// rather than by a second walk over them.
@@ -571,12 +585,12 @@ func dzTokens(src *port.Cells, from int32, stop int32, head *port.Cells, prev *p
 	var h int32 = 0
 	var bits int32 = 3 + DzLitLen(256)
 	if (at + 2) < stop {
-		h = DzHash(port.CellsAt(src, at), port.CellsAt(src, at+1), port.CellsAt(src, at+2))
+		h = DzHash(srcV[at], srcV[at+1], srcV[at+2])
 	}
 	for at < stop {
 		dzFind(src, head, prev, at, stop, h, best)
-		var run int32 = port.CellsAt(best, 0)
-		var back int32 = port.CellsAt(best, 1)
+		var run int32 = bestV[0]
+		var back int32 = bestV[1]
 		if run >= DzMinMatch() {
 			port.CellsPush(toks, 1)
 			port.CellsPush(toks, run)
@@ -595,9 +609,9 @@ func dzTokens(src *port.Cells, from int32, stop int32, head *port.Cells, prev *p
 			}
 		} else {
 			port.CellsPush(toks, 0)
-			port.CellsPush(toks, port.CellsAt(src, at))
+			port.CellsPush(toks, srcV[at])
 			port.CellsPush(toks, 0)
-			bits += DzLitLen(port.CellsAt(src, at))
+			bits += DzLitLen(srcV[at])
 			if (at + 2) < stop {
 				dzInsert(head, prev, at, h)
 			}
@@ -609,19 +623,20 @@ func dzTokens(src *port.Cells, from int32, stop int32, head *port.Cells, prev *p
 }
 
 func dzCost(toks *port.Cells) int32 {
+	toksV := toks.V
 	// What a fixed-Huffman block would cost, in bits, including the
 	// three header bits and the end-of-block code. Counted before
 	// anything is written, because the alternative -- writing it and
 	// measuring -- would have to be undone.
-	var n int32 = port.CellsLen(toks) / 3
+	var n int32 = int32(len(toksV)) / 3
 	var bits int32 = 3
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(toks, i*3) == 0 {
-			bits += DzLitLen(port.CellsAt(toks, (i*3)+1))
+		if toksV[i*3] == 0 {
+			bits += DzLitLen(toksV[(i*3)+1])
 		} else {
-			var run int32 = port.CellsAt(toks, (i*3)+1)
-			var back int32 = port.CellsAt(toks, (i*3)+2)
+			var run int32 = toksV[(i*3)+1]
+			var back int32 = toksV[(i*3)+2]
 			var lc int32 = DzLengthCode(run)
 			var dc int32 = DzDistCode(back)
 			bits += DzLitLen(lc)
@@ -643,6 +658,7 @@ func dzLast(stop int32, n int32) int32 {
 }
 
 func dzStored(out *port.Cells, st *port.Cells, src *port.Cells, from int32, stop int32, last int32) int32 {
+	srcV := src.V
 	// §3.2.4. `Any bits of input up to the next byte boundary are
 	// ignored`, then LEN and NLEN as sixteen-bit values, then the
 	// bytes themselves.
@@ -656,7 +672,7 @@ func dzStored(out *port.Cells, st *port.Cells, src *port.Cells, from int32, stop
 	DzBits(out, st, 255-(n/256), 8)
 	var i int32 = from
 	for i < stop {
-		port.CellsPush(out, port.CellsAt(src, i))
+		port.CellsPush(out, srcV[i])
 		i += 1
 	}
 	return 0
@@ -677,6 +693,8 @@ func dzPut(out *port.Cells, acc int32, k int32, v int32, n int32) int32 {
 }
 
 func dzFixed(out *port.Cells, st *port.Cells, toks *port.Cells, last int32) int32 {
+	stV := st.V
+	toksV := toks.V
 	// §3.2.6: BTYPE 01, and then the tokens, and then the
 	// end-of-block code 256 -- without which a decoder reads on into
 	// whatever follows.
@@ -687,19 +705,19 @@ func dzFixed(out *port.Cells, st *port.Cells, toks *port.Cells, last int32) int3
 	// reversal a code -- the same bytes `dz-code` and `dz-bits` wrote.
 	DzBits(out, st, last, 1)
 	DzBits(out, st, 1, 2)
-	var n int32 = port.CellsLen(toks) / 3
-	var acc int32 = port.CellsAt(st, 0)
-	var k int32 = port.CellsAt(st, 1)
+	var n int32 = int32(len(toksV)) / 3
+	var acc int32 = stV[0]
+	var k int32 = stV[1]
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(toks, i*3) == 0 {
-			var b int32 = port.CellsAt(toks, (i*3)+1)
+		if toksV[i*3] == 0 {
+			var b int32 = toksV[(i*3)+1]
 			var bl int32 = DzLitLen(b)
 			acc = dzPut(out, acc, k, dzRlit[b], bl)
 			k = (k + bl) % 8
 		} else {
-			var run int32 = port.CellsAt(toks, (i*3)+1)
-			var back int32 = port.CellsAt(toks, (i*3)+2)
+			var run int32 = toksV[(i*3)+1]
+			var back int32 = toksV[(i*3)+2]
 			var lc int32 = DzLengthCode(run)
 			var dc int32 = DzDistCode(back)
 			var ll int32 = DzLitLen(lc)
@@ -722,8 +740,8 @@ func dzFixed(out *port.Cells, st *port.Cells, toks *port.Cells, last int32) int3
 	}
 	acc = dzPut(out, acc, k, dzRlit[256], DzLitLen(256))
 	k = (k + DzLitLen(256)) % 8
-	port.CellsSet(st, 0, acc)
-	port.CellsSet(st, 1, k)
+	stV[0] = acc
+	stV[1] = k
 	return 0
 }
 
@@ -743,6 +761,7 @@ func dzReset(head *port.Cells, prev *port.Cells, best *port.Cells) int32 {
 }
 
 func DzDeflate(src *port.Cells, out *port.Cells, st *port.Cells, head *port.Cells, prev *port.Cells, best *port.Cells, toks *port.Cells) int32 {
+	srcV := src.V
 	// The whole stream. Blocks of at most 65,535 bytes, each priced
 	// and then written the cheaper way.
 	//
@@ -753,7 +772,7 @@ func DzDeflate(src *port.Cells, out *port.Cells, st *port.Cells, head *port.Cell
 	port.CellsDrop(out, 0)
 	DzStart(st)
 	dzReset(head, prev, best)
-	var n int32 = port.CellsLen(src)
+	var n int32 = int32(len(srcV))
 	var from int32 = 0
 	if n == 0 {
 		DzBits(out, st, 1, 1)
@@ -785,21 +804,23 @@ func DzDeflate(src *port.Cells, out *port.Cells, st *port.Cells, head *port.Cell
 }
 
 func DzAdlerS1(src *port.Cells) int32 {
+	srcV := src.V
 	// RFC 1950 §2.2: `s1 is the sum of all bytes ... modulo 65521`,
 	// initialized to 1. 65521 is `the largest prime smaller than
 	// 65536`; §9 says that its being prime is `important to avoid a
 	// possible large class of two-byte errors`.
-	var n int32 = port.CellsLen(src)
+	var n int32 = int32(len(srcV))
 	var s1 int32 = 1
 	var i int32 = 0
 	for i < n {
-		s1 = (s1 + port.CellsAt(src, i)) % 65521
+		s1 = (s1 + srcV[i]) % 65521
 		i += 1
 	}
 	return s1
 }
 
 func DzAdlerS2(src *port.Cells) int32 {
+	srcV := src.V
 	// `s2 is the sum of all s1 values`, also modulo 65521, starting
 	// at zero -- so it cannot be had without walking s1 alongside.
 	//
@@ -808,12 +829,12 @@ func DzAdlerS2(src *port.Cells) int32 {
 	// 4,294,508,544 and an i32 stops at 2,147,483,647. The stream
 	// wants four bytes, not one number, and four bytes is what the
 	// two halves give.
-	var n int32 = port.CellsLen(src)
+	var n int32 = int32(len(srcV))
 	var s1 int32 = 1
 	var s2 int32 = 0
 	var i int32 = 0
 	for i < n {
-		s1 = (s1 + port.CellsAt(src, i)) % 65521
+		s1 = (s1 + srcV[i]) % 65521
 		s2 = (s2 + s1) % 65521
 		i += 1
 	}
@@ -821,6 +842,7 @@ func DzAdlerS2(src *port.Cells) int32 {
 }
 
 func DzAdlerPush(src *port.Cells, out *port.Cells) int32 {
+	srcV := src.V
 	// Both sums in ONE walk, and the remainder taken once every 3800
 	// bytes rather than every byte (D1081; zlib's NMAX): a sum taken
 	// modulo 65521 later is the same sum. From s1 < 65521 and s2 <
@@ -828,7 +850,7 @@ func DzAdlerPush(src *port.Cells, out *port.Cells) int32 {
 	// under an i32's 2,147,483,647. Pushes s2 then s1, two bytes
 	// each, most significant first -- what `dz-zlib` wrote from
 	// `dz-adler-s1` and `dz-adler-s2`.
-	var n int32 = port.CellsLen(src)
+	var n int32 = int32(len(srcV))
 	var s1 int32 = 1
 	var s2 int32 = 0
 	var i int32 = 0
@@ -838,7 +860,7 @@ func DzAdlerPush(src *port.Cells, out *port.Cells) int32 {
 			stop = n
 		}
 		for i < stop {
-			s1 += port.CellsAt(src, i)
+			s1 += srcV[i]
 			s2 += s1
 			i += 1
 		}
@@ -984,11 +1006,12 @@ func DzZlib(src *port.Cells, out *port.Cells, tmp *port.Cells, st *port.Cells, h
 }
 
 func DzPrice(src *port.Cells, head *port.Cells, prev *port.Cells, best *port.Cells, toks *port.Cells) int32 {
+	srcV := src.V
 	// The price `dz-tokens` keeps (D1100) -- what `dz-deflate` decides
 	// on, and what the gate holds against the block `dz-force-fixed`
 	// writes.
 	dzReset(head, prev, best)
-	return dzTokens(src, 0, port.CellsLen(src), head, prev, best, toks)
+	return dzTokens(src, 0, int32(len(srcV)), head, prev, best, toks)
 }
 
 func DzPriceCheck(src *port.Cells, head *port.Cells, prev *port.Cells, best *port.Cells, toks *port.Cells) int32 {
@@ -999,13 +1022,14 @@ func DzPriceCheck(src *port.Cells, head *port.Cells, prev *port.Cells, best *por
 }
 
 func DzForceFixed(src *port.Cells, out *port.Cells, st *port.Cells, head *port.Cells, prev *port.Cells, best *port.Cells, toks *port.Cells) int32 {
+	srcV := src.V
 	// One fixed-Huffman block over the whole input, whatever it
 	// costs -- not what `dz-deflate` would choose, and not meant to
 	// be: it is the thing the price is a prediction OF.
 	port.CellsDrop(out, 0)
 	DzStart(st)
 	dzReset(head, prev, best)
-	dzTokens(src, 0, port.CellsLen(src), head, prev, best, toks)
+	dzTokens(src, 0, int32(len(srcV)), head, prev, best, toks)
 	dzFixed(out, st, toks, 1)
 	DzFlush(out, st)
 	return 0

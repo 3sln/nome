@@ -180,11 +180,12 @@ func EfUtf8(out *port.Bytes, cp int32) int32 {
 }
 
 func efIdAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	textV := text.V
 	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
 	for a >= 0 {
 		var p int32 = dom.AttrAt(attrs, a, dom.AfName())
 		if dom.AttrAt(attrs, a, dom.AfNameSpan()) == 2 {
-			if (port.CellsAt(text, p) == 105) && (port.CellsAt(text, p+1) == 100) {
+			if (textV[p] == 105) && (textV[p+1] == 100) {
 				return a
 			}
 		}
@@ -194,10 +195,11 @@ func efIdAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) 
 }
 
 func efTextHash(text *port.Cells, at int32, n int32) int32 {
+	textV := text.V
 	var h int32 = 1
 	var i int32 = 0
 	for i < n {
-		h = ((h * 31) + port.CellsAt(text, at+i)) % 16777213
+		h = ((h * 31) + textV[at+i]) % 16777213
 		i += 1
 	}
 	return h
@@ -248,13 +250,14 @@ func EfAnchorIndex(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text
 }
 
 func EfAnchor(ids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, at int32, n int32) int32 {
+	idsV := ids.V
 	if n <= 0 {
 		return -1
 	}
-	var slots int32 = port.CellsLen(ids)
+	var slots int32 = int32(len(idsV))
 	var slot int32 = efTextHash(text, at, n) % slots
-	for port.CellsAt(ids, slot) >= 0 {
-		var el int32 = port.CellsAt(ids, slot)
+	for idsV[slot] >= 0 {
+		var el int32 = idsV[slot]
 		var a int32 = efIdAttr(nodes, attrs, text, el)
 		var p int32 = dom.AttrAt(attrs, a, dom.AfValue())
 		var span int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
@@ -367,6 +370,7 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 }
 
 func EfBookmarks(boxes *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, geo *port.Cells, prog int32, marks *port.Cells, data *port.Cells) int32 {
+	rowsV := rows.V
 	var seen *port.Cells = port.NewCells()
 	var raw *port.Cells = port.NewCells()
 	var b int32 = 0
@@ -391,9 +395,9 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, text *port.Cells, t []byt
 						var label *port.Bytes = port.NewBytes()
 						var title *port.Bytes = port.NewBytes()
 						var li int32 = usedtext.UtAt(rows, el, usedtext.UsBookmarkLabel())
-						var j int32 = port.CellsAt(rows, li)
-						var end int32 = j + port.CellsAt(rows, li+1)
-						if kwtable.KwIndex(t, port.CellsAt(rows, si), port.CellsAt(rows, si)+port.CellsAt(rows, si+1), kwtable.KwtBookmarkState()) == 0 {
+						var j int32 = rowsV[li]
+						var end int32 = j + rowsV[li+1]
+						if kwtable.KwIndex(t, rowsV[si], rowsV[si]+rowsV[si+1], kwtable.KwtBookmarkState()) == 0 {
 							state = bookmark.BoClosed()
 						}
 						for j < end {
@@ -477,6 +481,7 @@ func EfFile(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cell
 }
 
 func EfSvgRequest(imgs *port.Cells, cimg *port.Cells) int32 {
+	cimgV := cimg.V
 	if paintfill.PfHasVector(imgs) == 1 {
 		return 1
 	}
@@ -484,8 +489,8 @@ func EfSvgRequest(imgs *port.Cells, cimg *port.Cells) int32 {
 		return 1
 	}
 	var i int32 = 0
-	for (i + 5) < port.CellsLen(cimg) {
-		if port.CellsAt(cimg, i+1) == props.PropMaskImage() {
+	for (i + 5) < int32(len(cimgV)) {
+		if cimgV[i+1] == props.PropMaskImage() {
 			return 1
 		}
 		i += 6
@@ -542,8 +547,9 @@ func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *
 }
 
 func EfBgBase(keys *port.Cells) int32 {
+	keysV := keys.V
 	var n int32 = 0
-	for ((n * 3) < port.CellsLen(keys)) && (port.CellsAt(keys, (n*3)+1) < 0) {
+	for ((n * 3) < int32(len(keysV))) && (keysV[(n*3)+1] < 0) {
 		n += 1
 	}
 	return n

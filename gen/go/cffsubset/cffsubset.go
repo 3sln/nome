@@ -235,16 +235,17 @@ func cfTopKept(b []byte, from int32, to int32, out *port.Cells) int32 {
 }
 
 func CfKept(keep *port.Cells, g int32) int32 {
+	keepV := keep.V
 	// Whether glyph g is in the subset. Past the end of the set is
 	// OUT, so a shorter `keep` than the font has glyphs is a subset
 	// and not an error -- the same reading `nome.fontsubset` gives.
 	if g < 0 {
 		return 0
 	}
-	if g >= port.CellsLen(keep) {
+	if g >= int32(len(keepV)) {
 		return 0
 	}
-	if port.CellsAt(keep, g) == 0 {
+	if keepV[g] == 0 {
 		return 0
 	}
 	return 1

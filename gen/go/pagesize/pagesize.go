@@ -403,19 +403,23 @@ func PzNameIndex(b []byte, from int32, to int32) int32 {
 }
 
 func PzMarginStart(out *port.Cells) int32 {
-	return port.CellsAt(out, 0)
+	outV := out.V
+	return outV[0]
 }
 
 func PzUsedSize(out *port.Cells) int32 {
-	return port.CellsAt(out, 1)
+	outV := out.V
+	return outV[1]
 }
 
 func PzMarginEnd(out *port.Cells) int32 {
-	return port.CellsAt(out, 2)
+	outV := out.V
+	return outV[2]
 }
 
 func PzBlock(out *port.Cells) int32 {
-	return port.CellsAt(out, 3)
+	outV := out.V
+	return outV[3]
 }
 
 func PzResolve(avail int32, bstart int32, pstart int32, pend int32, bend int32, size int32, mstart int32, mend int32, out *port.Cells) int32 {

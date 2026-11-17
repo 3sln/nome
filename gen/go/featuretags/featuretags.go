@@ -11,9 +11,10 @@ import (
 )
 
 func FtSig(toks *port.Cells, at int32, end int32) int32 {
+	toksV := toks.V
 	var i int32 = at
 	for i < end {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if (k < 25) && ((k != csstokens.CtWhitespace()) && (k != csstokens.CtComment())) {
 			return i
 		}
@@ -23,11 +24,12 @@ func FtSig(toks *port.Cells, at int32, end int32) int32 {
 }
 
 func FtKeyword(b []byte, toks *port.Cells, tok int32) int32 {
-	if port.CellsAt(toks, tok) != csstokens.CtIdent() {
+	toksV := toks.V
+	if toksV[tok] != csstokens.CtIdent() {
 		return -1
 	}
-	var end int32 = port.CellsAt(toks, tok+1) + port.CellsAt(toks, tok+2)
-	var i int32 = port.CellsAt(toks, tok+1)
+	var end int32 = toksV[tok+1] + toksV[tok+2]
+	var i int32 = toksV[tok+1]
 	var word *port.Cells = port.NewCells()
 	for i < end {
 		port.CellsPush(word, csstokens.NameCp(b, i, end))
@@ -38,11 +40,12 @@ func FtKeyword(b []byte, toks *port.Cells, tok int32) int32 {
 }
 
 func FtTag(b []byte, toks *port.Cells, tok int32) int32 {
-	if port.CellsAt(toks, tok) != csstokens.CtString() {
+	toksV := toks.V
+	if toksV[tok] != csstokens.CtString() {
 		return -1
 	}
-	var start int32 = port.CellsAt(toks, tok+1)
-	var end int32 = start + port.CellsAt(toks, tok+2)
+	var start int32 = toksV[tok+1]
+	var end int32 = start + toksV[tok+2]
 	var quote int32 = port.BlobU8(b, start)
 	var i int32 = start + 1
 	var n int32 = 0
@@ -88,13 +91,14 @@ func FtTag(b []byte, toks *port.Cells, tok int32) int32 {
 }
 
 func ftValueEnd(toks *port.Cells, tok int32, end int32) int32 {
-	if port.CellsAt(toks, tok) != csstokens.CtFunction() {
+	toksV := toks.V
+	if toksV[tok] != csstokens.CtFunction() {
 		return tok + 3
 	}
 	var at int32 = tok + 3
 	var depth int32 = 1
 	for at < end {
-		var kind int32 = port.CellsAt(toks, at)
+		var kind int32 = toksV[at]
 		if (kind == csstokens.CtFunction()) || (kind == csstokens.CtLparen()) {
 			depth += 1
 		}

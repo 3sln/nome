@@ -42,6 +42,7 @@ func FlLegend(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port
 }
 
 func FlResolve(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, intr *port.Cells, model *port.Cells, root int32, inline int32, dir int32) int32 {
+	intrV := intr.V
 	var scan int32 = 0
 	var found int32 = 0
 	for scan < boxtree.BxCount(boxes) {
@@ -78,8 +79,8 @@ func FlResolve(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *p
 			port.CellsSet(model, address+blocklayout.BmMarginBlockStart(), ms-top)
 			port.CellsSet(model, address+blocklayout.BmMarginBlockEnd(), me+(top-border))
 			if sizing.SzIsAuto(usedlen.UlSize(t, rows, lens, el, usedlen.UlWidth())) == 1 {
-				var low int32 = port.CellsAt(intr, (legend*intrinsic.InStride())+intrinsic.InMin())
-				var high int32 = port.CellsAt(intr, (legend*intrinsic.InStride())+intrinsic.InMax())
+				var low int32 = intrV[(legend*intrinsic.InStride())+intrinsic.InMin()]
+				var high int32 = intrV[(legend*intrinsic.InStride())+intrinsic.InMax()]
 				var used int32 = port.CellsAt(widths, legend)
 				if used < low {
 					used = low
@@ -147,20 +148,21 @@ func FlTextInset(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 }
 
 func FlDateSpacing(nodes *port.Cells, attrs *port.Cells, source *port.Cells, el int32, cps *port.Cells, buf *port.Cells) int32 {
+	cpsV := cps.V
 	if formvalue.FcType(nodes, attrs, source, el) != 18 {
 		return 0
 	}
-	if port.CellsLen(cps) < 10 {
+	if int32(len(cpsV)) < 10 {
 		return 0
 	}
-	if (port.CellsAt(cps, 2) != 47) || (port.CellsAt(cps, 5) != 47) {
+	if (cpsV[2] != 47) || (cpsV[5] != 47) {
 		return 0
 	}
 	var i int32 = 0
 	var n int32 = shape.ShBufferLen(buf)
 	for i < n {
 		var cluster int32 = shape.ShClusterAt(buf, i)
-		var next int32 = port.CellsLen(cps)
+		var next int32 = int32(len(cpsV))
 		var extra int32 = 0
 		var boundary int32 = 2
 		if (i + 1) < n {

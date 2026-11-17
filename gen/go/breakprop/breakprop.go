@@ -65,35 +65,43 @@ func PrStops(value int32, context int32) int32 {
 }
 
 func PrCount(boxes *port.Cells) int32 {
-	return port.CellsLen(boxes) / 7
+	boxesV := boxes.V
+	return int32(len(boxesV)) / 7
 }
 
 func PrParent(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, i*7)
+	boxesV := boxes.V
+	return boxesV[i*7]
 }
 
 func PrOwnBefore(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+1)
+	boxesV := boxes.V
+	return boxesV[(i*7)+1]
 }
 
 func PrOwnAfter(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+2)
+	boxesV := boxes.V
+	return boxesV[(i*7)+2]
 }
 
 func PrFirst(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+3)
+	boxesV := boxes.V
+	return boxesV[(i*7)+3]
 }
 
 func PrLast(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+4)
+	boxesV := boxes.V
+	return boxesV[(i*7)+4]
 }
 
 func PrContext(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+5)
+	boxesV := boxes.V
+	return boxesV[(i*7)+5]
 }
 
 func PrReorders(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+6)
+	boxesV := boxes.V
+	return boxesV[(i*7)+6]
 }
 
 func PrPropagate(boxes *port.Cells, before *port.Cells, after *port.Cells) int32 {

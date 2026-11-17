@@ -50,11 +50,12 @@ func pushBoxFacts(facts *port.Cells, model *port.Cells, height int32, root int32
 }
 
 func shapeEvenly(buf *port.Cells, run *port.Cells, advance int32) int32 {
+	runV := run.V
 	port.CellsDrop(buf, 0)
-	var n int32 = port.CellsLen(run)
+	var n int32 = int32(len(runV))
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(buf, port.CellsAt(run, i))
+		port.CellsPush(buf, runV[i])
 		port.CellsPush(buf, i)
 		port.CellsPush(buf, 0)
 		port.CellsPush(buf, advance)
@@ -328,6 +329,7 @@ func TestAParagraphBreaksIntoLinesAndHasAHeight(t *testing.T) {
 }
 
 func paShared(out *port.Cells, owner *port.Cells) int32 {
+	ownerV := owner.V
 	var n int32 = lines.LnLineCount(out)
 	var both int32 = 0
 	var i int32 = 0
@@ -336,10 +338,10 @@ func paShared(out *port.Cells, owner *port.Cells) int32 {
 		var nine int32 = 0
 		var at int32 = lines.LnLineStart(out, i)
 		for at < lines.LnLineEnd(out, i) {
-			if port.CellsAt(owner, at) == 7 {
+			if ownerV[at] == 7 {
 				seven = 1
 			}
-			if port.CellsAt(owner, at) == 9 {
+			if ownerV[at] == 9 {
 				nine = 1
 			}
 			at += 1
@@ -560,7 +562,8 @@ func TestAnUnmeasuredBoxContributesNothing(t *testing.T) {
 }
 
 func widen(buf *port.Cells, glyph int32, advance int32) int32 {
-	port.CellsSet(buf, (glyph*12)+3, advance)
+	bufV := buf.V
+	bufV[(glyph*12)+3] = advance
 	return 0
 }
 

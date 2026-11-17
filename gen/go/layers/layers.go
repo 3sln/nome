@@ -26,15 +26,18 @@ func YfParent() int32 {
 }
 
 func LyCount(ly *port.Cells) int32 {
-	return port.CellsLen(ly) / LyStride()
+	lyV := ly.V
+	return int32(len(lyV)) / LyStride()
 }
 
 func LyAt(ly *port.Cells, y int32, f int32) int32 {
-	return port.CellsAt(ly, (y*LyStride())+f)
+	lyV := ly.V
+	return lyV[(y*LyStride())+f]
 }
 
 func lySet(ly *port.Cells, y int32, f int32, v int32) int32 {
-	port.CellsSet(ly, (y*LyStride())+f, v)
+	lyV := ly.V
+	lyV[(y*LyStride())+f] = v
 	return 0
 }
 
@@ -43,6 +46,7 @@ func LyUnlayered() int32 {
 }
 
 func nameEq(text *port.Cells, at int32, span int32, b []byte, from int32, to int32) int32 {
+	textV := text.V
 	// Does the stored run equal the ident in `b`? CODE POINT BY CODE
 	// POINT AND CASE SENSITIVELY, because a layer name is a
 	// <custom-ident> and `@layer A` is not `@layer a` -- unlike an
@@ -56,7 +60,7 @@ func nameEq(text *port.Cells, at int32, span int32, b []byte, from int32, to int
 		if k >= span {
 			return 0
 		}
-		if port.CellsAt(text, at+k) != csstokens.NameCp(b, j, to) {
+		if textV[at+k] != csstokens.NameCp(b, j, to) {
 			return 0
 		}
 		j = csstokens.NameNext(b, j, to)
@@ -210,6 +214,7 @@ func LyOrder(ly *port.Cells, ord *port.Cells) int32 {
 }
 
 func LySlot(ord *port.Cells, y int32) int32 {
+	ordV := ord.V
 	// The cascade's slot for a layer, or the unlayered slot for -1.
 	//
 	// CLAMPED AT THE CEILING RATHER THAN WRAPPED. A document with more
@@ -220,10 +225,10 @@ func LySlot(ord *port.Cells, y int32) int32 {
 	if y < 0 {
 		return LyUnlayered()
 	}
-	if y >= port.CellsLen(ord) {
+	if y >= int32(len(ordV)) {
 		return LyUnlayered()
 	}
-	var slot int32 = port.CellsAt(ord, y)
+	var slot int32 = ordV[y]
 	if slot < 0 {
 		return LyUnlayered()
 	}
@@ -242,6 +247,7 @@ func LyAnon(ly *port.Cells, text *port.Cells, b []byte, parent int32) int32 {
 }
 
 func LyPath(ly *port.Cells, text *port.Cells, b []byte, toks *port.Cells, from int32, to int32, parent int32) int32 {
+	toksV := toks.V
 	// One dotted layer name -- `a.b.c` -- interned under `parent`,
 	// answering the DEEPEST layer. Stops at a comma or the end.
 	//
@@ -253,13 +259,13 @@ func LyPath(ly *port.Cells, text *port.Cells, b []byte, toks *port.Cells, from i
 	var at int32 = parent
 	var any int32 = 0
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k == csstokens.CtComma() {
 			i = to
 		} else {
 			if k == csstokens.CtIdent() {
-				var s int32 = port.CellsAt(toks, i+1)
-				at = LyIntern(ly, text, b, s, s+port.CellsAt(toks, i+2), at)
+				var s int32 = toksV[i+1]
+				at = LyIntern(ly, text, b, s, s+toksV[i+2], at)
 				any = 1
 			}
 			i += 3
@@ -272,6 +278,7 @@ func LyPath(ly *port.Cells, text *port.Cells, b []byte, toks *port.Cells, from i
 }
 
 func LyStatement(ly *port.Cells, text *port.Cells, b []byte, toks *port.Cells, from int32, to int32, parent int32) int32 {
+	toksV := toks.V
 	// `@layer a, b.c;` -- every name in the list, declared in order.
 	// Answers how many were named.
 	//
@@ -286,7 +293,7 @@ func LyStatement(ly *port.Cells, text *port.Cells, b []byte, toks *port.Cells, f
 		var cut int32 = 0
 		if i >= to {
 			cut = 1
-		} else if port.CellsAt(toks, i) == csstokens.CtComma() {
+		} else if toksV[i] == csstokens.CtComma() {
 			cut = 1
 		}
 		if cut == 1 {
@@ -362,6 +369,7 @@ func LyScan(ly *port.Cells, text *port.Cells, owner *port.Cells, rules *port.Cel
 }
 
 func hasBlock(toks *port.Cells, end int32) int32 {
+	toksV := toks.V
 	// Did this at-rule have a `{`? `read-at-rule` sets
 	// `rf-prelude-end` to the BRACE for a block and to the SEMICOLON
 	// for a statement, so the token there is the whole answer.
@@ -370,10 +378,10 @@ func hasBlock(toks *port.Cells, end int32) int32 {
 	// { }` is a block and has no children -- and an empty layer block
 	// still declares the layer, which is the difference between
 	// `@layer a { }` and nothing at all.
-	if end >= port.CellsLen(toks) {
+	if end >= int32(len(toksV)) {
 		return 0
 	}
-	if port.CellsAt(toks, end) == csstokens.CtLbrace() {
+	if toksV[end] == csstokens.CtLbrace() {
 		return 1
 	}
 	return 0

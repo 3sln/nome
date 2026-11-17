@@ -13,27 +13,33 @@ func TaAuto() int32 {
 }
 
 func TaCellCount(cells *port.Cells) int32 {
-	return port.CellsLen(cells) / 5
+	cellsV := cells.V
+	return int32(len(cellsV)) / 5
 }
 
 func TaCellColumn(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, i*5)
+	cellsV := cells.V
+	return cellsV[i*5]
 }
 
 func TaCellSpan(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, (i*5)+1)
+	cellsV := cells.V
+	return cellsV[(i*5)+1]
 }
 
 func TaCellMcw(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, (i*5)+2)
+	cellsV := cells.V
+	return cellsV[(i*5)+2]
 }
 
 func TaCellMaxw(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, (i*5)+3)
+	cellsV := cells.V
+	return cellsV[(i*5)+3]
 }
 
 func TaCellWidth(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, (i*5)+4)
+	cellsV := cells.V
+	return cellsV[(i*5)+4]
 }
 
 func TaCellMin(mcw int32, w int32) int32 {
@@ -71,16 +77,18 @@ func TaCellMax(mcw int32, maxw int32, w int32) int32 {
 }
 
 func taSum(c *port.Cells, n int32) int32 {
+	cV := c.V
 	var total int32 = 0
 	var i int32 = 0
 	for i < n {
-		total += port.CellsAt(c, i)
+		total += cV[i]
 		i += 1
 	}
 	return total
 }
 
 func taSpread(c *port.Cells, from int32, span int32, n int32, amount int32) int32 {
+	cV := c.V
 	// Widen the columns `from` to `from + span` by `amount` between
 	// them.
 	//
@@ -107,11 +115,11 @@ func taSpread(c *port.Cells, from int32, span int32, n int32, amount int32) int3
 	var j int32 = 0
 	for j < span {
 		if (from + j) < n {
-			var had int32 = port.CellsAt(c, from+j)
+			var had int32 = cV[from+j]
 			if done == 0 {
-				port.CellsSet(c, from+j, had+(each+rest))
+				cV[from+j] = (had + (each + rest))
 			} else {
-				port.CellsSet(c, from+j, had+each)
+				cV[from+j] = (had + each)
 			}
 			done += 1
 		}
@@ -121,6 +129,7 @@ func taSpread(c *port.Cells, from int32, span int32, n int32, amount int32) int3
 }
 
 func taReach(c *port.Cells, from int32, span int32, n int32) int32 {
+	cV := c.V
 	// What the columns `from` to `from + span` already hold between
 	// them, and how many of them there are -- packed as the total,
 	// since the count is `ta-spread`'s business.
@@ -128,7 +137,7 @@ func taReach(c *port.Cells, from int32, span int32, n int32) int32 {
 	var k int32 = 0
 	for k < span {
 		if (from + k) < n {
-			total += port.CellsAt(c, from+k)
+			total += cV[from+k]
 		}
 		k += 1
 	}
@@ -148,6 +157,7 @@ func taCovered(from int32, span int32, n int32) int32 {
 }
 
 func TaColumns(cols *port.Cells, cells *port.Cells, mins *port.Cells, maxs *port.Cells) int32 {
+	colsV := cols.V
 	// A minimum and a maximum for every column, from the cells that
 	// span only that column.
 	//
@@ -157,12 +167,12 @@ func TaColumns(cols *port.Cells, cells *port.Cells, mins *port.Cells, maxs *port
 	// maximum cell width (or the column width, whichever is larger).`
 	// -- so a column element's width is a FLOOR on both and not a
 	// setting, which is the other difference from fixed layout.
-	var n int32 = port.CellsLen(cols)
+	var n int32 = int32(len(colsV))
 	port.CellsDrop(mins, 0)
 	port.CellsDrop(maxs, 0)
 	var i int32 = 0
 	for i < n {
-		var w int32 = port.CellsAt(cols, i)
+		var w int32 = colsV[i]
 		var floor int32 = 0
 		if w != TaAuto() {
 			floor = w
@@ -207,6 +217,8 @@ func TaColumns(cols *port.Cells, cells *port.Cells, mins *port.Cells, maxs *port
 }
 
 func TaSpan(cells *port.Cells, spacing int32, n int32, mins *port.Cells, maxs *port.Cells) int32 {
+	minsV := mins.V
+	maxsV := maxs.V
 	// `For each cell that spans more than one column, increase the
 	// minimum widths of the columns it spans so that together, they
 	// are at least as wide as the cell. Do the same for the maximum
@@ -243,10 +255,10 @@ func TaSpan(cells *port.Cells, spacing int32, n int32, mins *port.Cells, maxs *p
 	}
 	var p int32 = 0
 	for p < n {
-		var slo int32 = port.CellsAt(mins, p)
-		var shi int32 = port.CellsAt(maxs, p)
+		var slo int32 = minsV[p]
+		var shi int32 = maxsV[p]
 		if shi < slo {
-			port.CellsSet(maxs, p, slo)
+			maxsV[p] = slo
 		}
 		p += 1
 	}
@@ -299,6 +311,8 @@ func TaUsed(minimum int32, maximum int32, want int32, capmin int32, cb int32) in
 }
 
 func TaGive(mins *port.Cells, maxs *port.Cells, n int32, room int32, out *port.Cells) int32 {
+	minsV := mins.V
+	maxsV := maxs.V
 	// The used width, given back to the columns.
 	//
 	// THE SPECIFICATION SAYS `the extra width should be distributed
@@ -322,7 +336,7 @@ func TaGive(mins *port.Cells, maxs *port.Cells, n int32, room int32, out *port.C
 	port.CellsDrop(out, 0)
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(out, port.CellsAt(mins, i))
+		port.CellsPush(out, minsV[i])
 		i += 1
 	}
 	var floorsum int32 = taSum(mins, n)
@@ -335,7 +349,7 @@ func TaGive(mins *port.Cells, maxs *port.Cells, n int32, room int32, out *port.C
 	if extra >= want {
 		var p int32 = 0
 		for p < n {
-			port.CellsSet(out, p, port.CellsAt(maxs, p))
+			port.CellsSet(out, p, maxsV[p])
 			p += 1
 		}
 		var over int32 = extra - want
@@ -357,10 +371,10 @@ func TaGive(mins *port.Cells, maxs *port.Cells, n int32, room int32, out *port.C
 		var given int32 = 0
 		var z int32 = 0
 		for z < n {
-			var gap int32 = port.CellsAt(maxs, z) - port.CellsAt(mins, z)
+			var gap int32 = maxsV[z] - minsV[z]
 			if gap > 0 {
 				var share int32 = (extra * gap) / want
-				port.CellsSet(out, z, port.CellsAt(mins, z)+share)
+				port.CellsSet(out, z, minsV[z]+share)
 				given += share
 			}
 			z += 1
@@ -369,7 +383,7 @@ func TaGive(mins *port.Cells, maxs *port.Cells, n int32, room int32, out *port.C
 		var y int32 = 0
 		for y < n {
 			if left > 0 {
-				var roomLeft int32 = port.CellsAt(maxs, y) - port.CellsAt(mins, y)
+				var roomLeft int32 = maxsV[y] - minsV[y]
 				if roomLeft > 0 {
 					port.CellsSet(out, y, port.CellsAt(out, y)+1)
 					left -= 1
@@ -382,13 +396,14 @@ func TaGive(mins *port.Cells, maxs *port.Cells, n int32, room int32, out *port.C
 }
 
 func TaLayout(cols *port.Cells, cells *port.Cells, spacing int32, want int32, capmin int32, cb int32, mins *port.Cells, maxs *port.Cells, out *port.Cells) int32 {
+	colsV := cols.V
 	// The whole of §17.5.2.2: the width of every column, into `out`,
 	// and the table's used width returned. `mins` and `maxs` are
 	// scratch the caller owns -- SPEC §5 leaves allocation to the
 	// host -- and hold the two column widths afterwards, which is
 	// what a second pass over the same table would start from.
 	var n int32 = TaColumns(cols, cells, mins, maxs)
-	var gaps int32 = spacing * (port.CellsLen(cols) + 1)
+	var gaps int32 = spacing * (int32(len(colsV)) + 1)
 	TaSpan(cells, spacing, n, mins, maxs)
 	var minimum int32 = taSum(mins, n) + gaps
 	var maximum int32 = taSum(maxs, n) + gaps
@@ -398,11 +413,13 @@ func TaLayout(cols *port.Cells, cells *port.Cells, spacing int32, want int32, ca
 }
 
 func taBrowserShare(weights *port.Cells, from int32, span int32, amount int32, out *port.Cells) int32 {
+	weightsV := weights.V
+	outV := out.V
 	var end int32 = from + span
 	var total int32 = 0
 	var i int32 = from
 	for i < end {
-		total += port.CellsAt(weights, i)
+		total += weightsV[i]
 		i += 1
 	}
 	var cumulative int32 = 0
@@ -410,7 +427,7 @@ func taBrowserShare(weights *port.Cells, from int32, span int32, amount int32, o
 	var j int32 = from
 	for j < end {
 		if total > 0 {
-			cumulative += port.CellsAt(weights, j)
+			cumulative += weightsV[j]
 		} else {
 			cumulative += 1
 		}
@@ -419,8 +436,8 @@ func taBrowserShare(weights *port.Cells, from int32, span int32, amount int32, o
 			denominator = span
 		}
 		var target int32 = lu.LuScale(amount, cumulative, denominator)
-		var had int32 = port.CellsAt(out, j)
-		port.CellsSet(out, j, had+(target-given))
+		var had int32 = outV[j]
+		outV[j] = (had + (target - given))
 		given = target
 		j += 1
 	}
@@ -428,6 +445,8 @@ func taBrowserShare(weights *port.Cells, from int32, span int32, amount int32, o
 }
 
 func taBrowserSpans(cells *port.Cells, spacing int32, n int32, mins *port.Cells, maxs *port.Cells) int32 {
+	minsV := mins.V
+	maxsV := maxs.V
 	var span int32 = 2
 	var count int32 = TaCellCount(cells)
 	for span <= n {
@@ -448,17 +467,17 @@ func taBrowserSpans(cells *port.Cells, spacing int32, n int32, mins *port.Cells,
 						var weights *port.Cells = port.NewCells()
 						var w int32 = 0
 						for w < n {
-							port.CellsPush(weights, port.CellsAt(maxs, w))
+							port.CellsPush(weights, maxsV[w])
 							w += 1
 						}
 						taBrowserShare(weights, from, span, hi-high, maxs)
 					}
 					var k int32 = from
 					for k < (from + span) {
-						var a int32 = port.CellsAt(mins, k)
-						var b int32 = port.CellsAt(maxs, k)
+						var a int32 = minsV[k]
+						var b int32 = maxsV[k]
 						if a > b {
-							port.CellsSet(maxs, k, a)
+							maxsV[k] = a
 						}
 						k += 1
 					}
@@ -472,6 +491,8 @@ func taBrowserSpans(cells *port.Cells, spacing int32, n int32, mins *port.Cells,
 }
 
 func TaBrowser(cols *port.Cells, cells *port.Cells, pcts *port.Cells, kinds *port.Cells, spacing int32, want int32, capmin int32, cb int32, out *port.Cells) int32 {
+	pctsV := pcts.V
+	kindsV := kinds.V
 	var mins *port.Cells = port.NewCells()
 	var maxs *port.Cells = port.NewCells()
 	var n int32 = TaColumns(cols, cells, mins, maxs)
@@ -493,11 +514,11 @@ func TaBrowser(cols *port.Cells, cells *port.Cells, pcts *port.Cells, kinds *por
 		port.CellsDrop(high, 0)
 		i = 0
 		for i < n {
-			var pct int32 = port.CellsAt(pcts, i)
+			var pct int32 = pctsV[i]
 			var v int32 = port.CellsAt(mins, i)
 			if pct > 0 {
 				v = lu.LuMax(v, lu.LuScale(room, pct, 6400))
-			} else if (stage == 3) || ((stage == 2) && (port.CellsAt(kinds, i) == 1)) {
+			} else if (stage == 3) || ((stage == 2) && (kindsV[i] == 1)) {
 				v = port.CellsAt(maxs, i)
 			}
 			port.CellsPush(high, v)
@@ -532,8 +553,8 @@ func TaBrowser(cols *port.Cells, cells *port.Cells, pcts *port.Cells, kinds *por
 		port.CellsDrop(weights, 0)
 		i = 0
 		for i < n {
-			var pct int32 = port.CellsAt(pcts, i)
-			var kind int32 = port.CellsAt(kinds, i)
+			var pct int32 = pctsV[i]
+			var kind int32 = kindsV[i]
 			var maxc int32 = port.CellsAt(maxs, i)
 			var weight int32 = 0
 			if (pct == 0) && (kind == 0) {

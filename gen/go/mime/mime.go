@@ -36,7 +36,8 @@ func MfParamsN() int32 {
 }
 
 func Field(mt *port.Cells, r int32, f int32) int32 {
-	return port.CellsAt(mt, r+f)
+	mtV := mt.V
+	return mtV[r+f]
 }
 
 func lower(c int32) int32 {
@@ -155,12 +156,13 @@ func isHttpWs(c int32) int32 {
 }
 
 func allToken(out *port.Cells, at int32, span int32) int32 {
+	outV := out.V
 	if span <= 0 {
 		return 0
 	}
 	var i int32 = 0
 	for i < span {
-		if IsToken(port.CellsAt(out, at+i)) == 0 {
+		if IsToken(outV[at+i]) == 0 {
 			return 0
 		}
 		i += 1
@@ -169,9 +171,10 @@ func allToken(out *port.Cells, at int32, span int32) int32 {
 }
 
 func allQstring(out *port.Cells, at int32, span int32) int32 {
+	outV := out.V
 	var i int32 = 0
 	for i < span {
-		if isQstringToken(port.CellsAt(out, at+i)) == 0 {
+		if isQstringToken(outV[at+i]) == 0 {
 			return 0
 		}
 		i += 1
@@ -180,12 +183,13 @@ func allQstring(out *port.Cells, at int32, span int32) int32 {
 }
 
 func runEqual(out *port.Cells, a int32, an int32, c int32, cn int32) int32 {
+	outV := out.V
 	if an != cn {
 		return 0
 	}
 	var k int32 = 0
 	for k < an {
-		if port.CellsAt(out, a+k) != port.CellsAt(out, c+k) {
+		if outV[a+k] != outV[c+k] {
 			return 0
 		}
 		k += 1
@@ -194,9 +198,10 @@ func runEqual(out *port.Cells, a int32, an int32, c int32, cn int32) int32 {
 }
 
 func hasParam(out *port.Cells, ps *port.Cells, from int32, n int32, at int32, span int32) int32 {
+	psV := ps.V
 	var k int32 = 0
 	for k < n {
-		if runEqual(out, port.CellsAt(ps, from+(k*4)), port.CellsAt(ps, from+((k*4)+1)), at, span) == 1 {
+		if runEqual(out, psV[from+(k*4)], psV[from+((k*4)+1)], at, span) == 1 {
 			return 1
 		}
 		k += 1
@@ -205,9 +210,10 @@ func hasParam(out *port.Cells, ps *port.Cells, from int32, n int32, at int32, sp
 }
 
 func trimStart(in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	var i int32 = at
 	for i < end {
-		if isHttpWs(port.CellsAt(in, i)) == 0 {
+		if isHttpWs(inV[i]) == 0 {
 			return i
 		}
 		i += 1
@@ -216,9 +222,10 @@ func trimStart(in *port.Cells, at int32, end int32) int32 {
 }
 
 func trimEnd(in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	var e int32 = end
 	for e > at {
-		if isHttpWs(port.CellsAt(in, e-1)) == 0 {
+		if isHttpWs(inV[e-1]) == 0 {
 			return e
 		}
 		e -= 1
@@ -227,11 +234,12 @@ func trimEnd(in *port.Cells, at int32, end int32) int32 {
 }
 
 func upto(in *port.Cells, at int32, end int32, a int32, c int32) int32 {
+	inV := in.V
 	// To the first of two code points, or to the end. `c` of -1 asks
 	// about one.
 	var i int32 = at
 	for i < end {
-		var x int32 = port.CellsAt(in, i)
+		var x int32 = inV[i]
 		if x == a {
 			return i
 		}
@@ -246,24 +254,27 @@ func upto(in *port.Cells, at int32, end int32, a int32, c int32) int32 {
 }
 
 func pushLower(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	var i int32 = at
 	for i < end {
-		port.CellsPush(out, lower(port.CellsAt(in, i)))
+		port.CellsPush(out, lower(inV[i]))
 		i += 1
 	}
 	return 0
 }
 
 func pushAsIs(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	var i int32 = at
 	for i < end {
-		port.CellsPush(out, port.CellsAt(in, i))
+		port.CellsPush(out, inV[i])
 		i += 1
 	}
 	return 0
 }
 
 func quotedString(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	// Collect an HTTP quoted string with the EXTRACT-VALUE flag: the
 	// quotes go and `\x` becomes `x`. Answers where it stopped, and the
 	// value is whatever was appended to `out`.
@@ -273,7 +284,7 @@ func quotedString(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
 		if i >= end {
 			more = 0
 		} else {
-			var c int32 = port.CellsAt(in, i)
+			var c int32 = inV[i]
 			if c == 34 {
 				i += 1
 				more = 0
@@ -283,7 +294,7 @@ func quotedString(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
 					port.CellsPush(out, 92)
 					more = 0
 				} else {
-					port.CellsPush(out, port.CellsAt(in, i))
+					port.CellsPush(out, inV[i])
 					i += 1
 				}
 			} else {
@@ -296,6 +307,7 @@ func quotedString(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
 }
 
 func ParseType(out *port.Cells, mt *port.Cells, ps *port.Cells, in *port.Cells, at0 int32, end0 int32) int32 {
+	inV := in.V
 	// Answers the record's offset in `mt`, or -1.
 	var end int32 = trimEnd(in, at0, end0)
 	var at int32 = trimStart(in, at0, end)
@@ -337,7 +349,7 @@ func ParseType(out *port.Cells, mt *port.Cells, ps *port.Cells, in *port.Cells, 
 		var nspan int32 = port.CellsLen(out) - nat
 		var skip int32 = 0
 		if i < end {
-			if port.CellsAt(in, i) == 59 {
+			if inV[i] == 59 {
 				skip = 1
 			} else {
 				i += 1
@@ -349,7 +361,7 @@ func ParseType(out *port.Cells, mt *port.Cells, ps *port.Cells, in *port.Cells, 
 		if skip == 0 {
 			var vat int32 = port.CellsLen(out)
 			var quoted int32 = 0
-			if port.CellsAt(in, i) == 34 {
+			if inV[i] == 34 {
 				quoted = 1
 				i = quotedString(out, in, i, end)
 				i = upto(in, i, end, 59, -1)
@@ -388,20 +400,23 @@ func ParseType(out *port.Cells, mt *port.Cells, ps *port.Cells, in *port.Cells, 
 }
 
 func SerializeType(sink *port.Cells, out *port.Cells, mt *port.Cells, ps *port.Cells, r int32) int32 {
+	outV := out.V
+	mtV := mt.V
+	psV := ps.V
 	// `type/subtype;name=value`, with a value QUOTED when it is empty
 	// or holds anything that is not a token code point -- which is why
 	// `;charset= x` comes back as `charset=" x"` and not as itself.
-	var from int32 = port.CellsAt(mt, r+MfParamsAt())
-	var n int32 = port.CellsAt(mt, r+MfParamsN())
-	pushAsIs(sink, out, port.CellsAt(mt, r+MfTypeAt()), port.CellsAt(mt, r+MfTypeAt())+port.CellsAt(mt, r+MfTypeSpan()))
+	var from int32 = mtV[r+MfParamsAt()]
+	var n int32 = mtV[r+MfParamsN()]
+	pushAsIs(sink, out, mtV[r+MfTypeAt()], mtV[r+MfTypeAt()]+mtV[r+MfTypeSpan()])
 	port.CellsPush(sink, 47)
-	pushAsIs(sink, out, port.CellsAt(mt, r+MfSubAt()), port.CellsAt(mt, r+MfSubAt())+port.CellsAt(mt, r+MfSubSpan()))
+	pushAsIs(sink, out, mtV[r+MfSubAt()], mtV[r+MfSubAt()]+mtV[r+MfSubSpan()])
 	var k int32 = 0
 	for k < n {
-		var nat int32 = port.CellsAt(ps, from+(k*4))
-		var nspan int32 = port.CellsAt(ps, from+((k*4)+1))
-		var vat int32 = port.CellsAt(ps, from+((k*4)+2))
-		var vspan int32 = port.CellsAt(ps, from+((k*4)+3))
+		var nat int32 = psV[from+(k*4)]
+		var nspan int32 = psV[from+((k*4)+1)]
+		var vat int32 = psV[from+((k*4)+2)]
+		var vspan int32 = psV[from+((k*4)+3)]
 		port.CellsPush(sink, 59)
 		pushAsIs(sink, out, nat, nat+nspan)
 		port.CellsPush(sink, 61)
@@ -411,7 +426,7 @@ func SerializeType(sink *port.Cells, out *port.Cells, mt *port.Cells, ps *port.C
 			port.CellsPush(sink, 34)
 			var j int32 = 0
 			for j < vspan {
-				var c int32 = port.CellsAt(out, vat+j)
+				var c int32 = outV[vat+j]
 				if c == 34 {
 					port.CellsPush(sink, 92)
 				}

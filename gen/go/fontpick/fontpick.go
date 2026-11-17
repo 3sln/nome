@@ -26,11 +26,13 @@ func NfN() int32 {
 }
 
 func FnCount(names *port.Cells) int32 {
-	return port.CellsLen(names) / FnStride()
+	namesV := names.V
+	return int32(len(namesV)) / FnStride()
 }
 
 func FnAt(names *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(names, (i*FnStride())+f)
+	namesV := names.V
+	return namesV[(i*FnStride())+f]
 }
 
 func FnAdd(names *port.Cells, at int32, n int32) int32 {
@@ -68,6 +70,7 @@ func sig(k int32) int32 {
 }
 
 func pushText(out *port.Cells, b []byte, toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// The folded code points of one token's text, a string's quotes
 	// stripped. Returns how many went in.
 	//
@@ -75,9 +78,9 @@ func pushText(out *port.Cells, b []byte, toks *port.Cells, t int32) int32 {
 	// the end of the input -- so the end is clamped rather than
 	// assumed, which is the difference between a short name and a
 	// span that runs backwards.
-	var k int32 = port.CellsAt(toks, t)
-	var at int32 = port.CellsAt(toks, t+1)
-	var span int32 = port.CellsAt(toks, t+2)
+	var k int32 = toksV[t]
+	var at int32 = toksV[t+1]
+	var span int32 = toksV[t+2]
 	var p int32 = at
 	var e int32 = at + span
 	var cnt int32 = 0
@@ -97,6 +100,7 @@ func pushText(out *port.Cells, b []byte, toks *port.Cells, t int32) int32 {
 }
 
 func FpCanon(out *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// One family name as folded code points, APPENDED to `out`, and
 	// how many went in -- or -1 if the range is not a family name.
 	//
@@ -113,7 +117,7 @@ func FpCanon(out *port.Cells, b []byte, toks *port.Cells, from int32, to int32) 
 	var cnt int32 = 0
 	var seen int32 = 0
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if sig(k) == 1 {
 			if k != csstokens.CtString() {
 				if k != csstokens.CtIdent() {
@@ -235,6 +239,7 @@ func genericIs(b []byte, at int32, e int32) int32 {
 }
 
 func onlyIdent(toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// The one significant token here if it is an identifier and the
 	// only one, or -1. A generic is a bare keyword: `sans-serif x` is
 	// a two-word family name and not a generic with a word after it.
@@ -251,11 +256,11 @@ func onlyIdent(toks *port.Cells, from int32, to int32) int32 {
 	var j int32 = from
 	var found int32 = -1
 	for j < to {
-		if sig(port.CellsAt(toks, j)) == 1 {
+		if sig(toksV[j]) == 1 {
 			if found >= 0 {
 				return -1
 			}
-			if port.CellsAt(toks, j) != csstokens.CtIdent() {
+			if toksV[j] != csstokens.CtIdent() {
 				return -1
 			}
 			found = j
@@ -266,21 +271,23 @@ func onlyIdent(toks *port.Cells, from int32, to int32) int32 {
 }
 
 func FpGeneric(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// Is this entry a bare generic family rather than a quoted family name?
 	var t int32 = onlyIdent(toks, from, to)
 	if t < 0 {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, t+1)
-	return genericIs(b, at, at+port.CellsAt(toks, t+2))
+	var at int32 = toksV[t+1]
+	return genericIs(b, at, at+toksV[t+2])
 }
 
 func FpEntryEnd(toks *port.Cells, i int32, to int32) int32 {
+	toksV := toks.V
 	// Where the entry starting at token `i` ends: the next comma, or
 	// the end of the value.
 	var j int32 = i
 	for j < to {
-		if port.CellsAt(toks, j) == csstokens.CtComma() {
+		if toksV[j] == csstokens.CtComma() {
 			return j
 		}
 		j += 3
@@ -289,13 +296,15 @@ func FpEntryEnd(toks *port.Cells, i int32, to int32) int32 {
 }
 
 func same(text *port.Cells, tat int32, tn int32, work *port.Cells, wat int32, wn int32) int32 {
+	textV := text.V
+	workV := work.V
 	// Two canonical names, code point for code point.
 	if tn != wn {
 		return 0
 	}
 	var i int32 = 0
 	for i < tn {
-		if port.CellsAt(text, tat+i) != port.CellsAt(work, wat+i) {
+		if textV[tat+i] != workV[wat+i] {
 			return 0
 		}
 		i += 1
@@ -304,6 +313,7 @@ func same(text *port.Cells, tat int32, tn int32, work *port.Cells, wat int32, wn
 }
 
 func FpPick(b []byte, toks *port.Cells, from int32, to int32, names *port.Cells, text *port.Cells, faces *port.Cells, cover *port.Cells, ranges *port.Cells, cp int32, stretch int32, style int32, angle int32, weight int32, live *port.Cells, rank *port.Cells, scratch *port.Cells) int32 {
+	textV := text.V
 	// Which face this element gets, or -1 if no family it named has
 	// one that can draw the character.
 	//
@@ -359,7 +369,7 @@ func FpPick(b []byte, toks *port.Cells, from int32, to int32, names *port.Cells,
 						var prefix int32 = 0
 						if nameN >= 12 {
 							for prefix < 12 {
-								if port.CellsAt(text, at+prefix) != systemfontdata.SfWords[systemfontdata.SfSpans[2]+prefix] {
+								if textV[at+prefix] != systemfontdata.SfWords[systemfontdata.SfSpans[2]+prefix] {
 									prefix = 13
 								} else {
 									prefix += 1
@@ -454,10 +464,11 @@ func FpPick(b []byte, toks *port.Cells, from int32, to int32, names *port.Cells,
 }
 
 func partEnd(toks *port.Cells, i int32, to int32) int32 {
+	toksV := toks.V
 	// Where the part starting at token `i` ends: the next semicolon.
 	var j int32 = i
 	for j < to {
-		if port.CellsAt(toks, j) == csstokens.CtSemicolon() {
+		if toksV[j] == csstokens.CtSemicolon() {
 			return j
 		}
 		j += 3
@@ -502,14 +513,15 @@ func FpLighter(w int32) int32 {
 }
 
 func FpComputedWeight(b []byte, toks *port.Cells, from int32, to int32, inherited int32, work *port.Cells, got *port.Cells) int32 {
+	toksV := toks.V
 	// An element's `font-weight` as a number at `fm-one`: `bolder` and
 	// `lighter` relative to `inherited`, anything `fm-weight` reads as
 	// itself, and anything else -- nothing written -- the inherited
 	// weight, because `font-weight` inherits.
 	var i int32 = onlyIdent(toks, from, to)
 	if i >= 0 {
-		var at int32 = port.CellsAt(toks, i+1)
-		var end int32 = at + port.CellsAt(toks, i+2)
+		var at int32 = toksV[i+1]
+		var end int32 = at + toksV[i+2]
 		if spelled(b, at, end, 6, 98, 111, 108, 100) == 1 {
 			return FpBolder(inherited)
 		}
@@ -525,13 +537,14 @@ func FpComputedWeight(b []byte, toks *port.Cells, from int32, to int32, inherite
 }
 
 func FpDescribe(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, work *port.Cells, got *port.Cells) int32 {
+	toksV := toks.V
 	// One `@font-face` rule as a row of `faces` and a row of `names`.
 	// Answers the face's index, which is its place in both.
 	//
 	// A FACE WITH NO NAME, or a name that is not one, gets an EMPTY
 	// name, which no family an element writes can equal -- the rule
 	// still has a row, so the indices stay the document's order.
-	var to int32 = port.CellsLen(toks)
+	var to int32 = int32(len(toksV))
 	var e1 int32 = partEnd(toks, 0, to)
 	var s2 int32 = partAfter(e1, to)
 	var e2 int32 = partEnd(toks, s2, to)
@@ -574,6 +587,7 @@ func FpDescribe(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells
 }
 
 func fpSelected(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, cover *port.Cells, ranges *port.Cells, cp int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells) int32 {
+	toksV := toks.V
 	// The face an element's text is drawn in: `fp-pick` over its
 	// family list at its weight, style and stretch. `inherited` is
 	// its parent's computed weight, which `bolder` and `lighter` are
@@ -587,7 +601,7 @@ func fpSelected(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells
 	if fontmatch.FcCount(faces) == 0 {
 		return -1
 	}
-	var to int32 = port.CellsLen(toks)
+	var to int32 = int32(len(toksV))
 	var e1 int32 = partEnd(toks, 0, to)
 	var s2 int32 = partAfter(e1, to)
 	var e2 int32 = partEnd(toks, s2, to)
@@ -624,6 +638,7 @@ func FpChoose(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, 
 }
 
 func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, has *port.Cells, cp int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells, cover *port.Cells, ranges *port.Cells) int32 {
+	hasV := has.V
 	// The face that DRAWS `cp` for an element (D915): `fp-choose` with
 	// each face covering `cp` exactly where its character map has it --
 	// `has`, one cell a face, which the host reads from each `cmap`. So
@@ -642,7 +657,7 @@ func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.
 	var j int32 = 0
 	for j < n {
 		// One range a face: the character itself, or nothing.
-		if (j < port.CellsLen(has)) && (port.CellsAt(has, j) == 1) {
+		if (j < int32(len(hasV))) && (hasV[j] == 1) {
 			port.CellsPush(ranges, cp)
 			port.CellsPush(ranges, cp)
 		} else {
@@ -654,8 +669,8 @@ func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.
 	}
 	var f int32 = fpSelected(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch)
 	if f >= 0 {
-		if f < port.CellsLen(has) {
-			if port.CellsAt(has, f) == 1 {
+		if f < int32(len(hasV)) {
+			if hasV[f] == 1 {
 				return f
 			}
 		}
@@ -663,7 +678,7 @@ func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.
 	var k int32 = 0
 	var symbols int32 = -1
 	for k < n {
-		if (k < port.CellsLen(has)) && (port.CellsAt(has, k) == 1) {
+		if (k < int32(len(hasV))) && (hasV[k] == 1) {
 			if bundledfonts.BfFamily(text, FnAt(names, k, NfAt()), FnAt(names, k, NfN()), 3) == 4 {
 				symbols = k
 			} else {
@@ -679,6 +694,7 @@ func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.
 }
 
 func FpRangeOf(b []byte, toks *port.Cells, out *port.Cells) int32 {
+	toksV := toks.V
 	// A face's `unicode-range` (D916), the FIFTH part of the string
 	// `fp-describe` reads -- `family;weight;style;stretch;range` -- as
 	// `nome.urange`'s rows in `out`. Answers how many, and NOUGHT for
@@ -692,7 +708,7 @@ func FpRangeOf(b []byte, toks *port.Cells, out *port.Cells) int32 {
 	// token to its last are `ur-parse`'s, which reads a range from the
 	// bytes because the tokenizer cuts `U+0-7F` the wrong way.
 	port.CellsDrop(out, 0)
-	var to int32 = port.CellsLen(toks)
+	var to int32 = int32(len(toksV))
 	var e1 int32 = partEnd(toks, 0, to)
 	var s2 int32 = partAfter(e1, to)
 	var e2 int32 = partEnd(toks, s2, to)
@@ -709,12 +725,12 @@ func FpRangeOf(b []byte, toks *port.Cells, out *port.Cells) int32 {
 	// row's: kind 25 and up is a NOTE about the token before it (D499's
 	// trap), and the last row is one -- whose span stopped short and cut
 	// `U+400-4FF` to an invalid `U+400-4` until the law caught it.
-	var from int32 = port.CellsAt(toks, s5+1)
+	var from int32 = toksV[s5+1]
 	var end int32 = from
 	var k int32 = s5
 	for k < e5 {
-		if port.CellsAt(toks, k) < 25 {
-			var reach int32 = port.CellsAt(toks, k+1) + port.CellsAt(toks, k+2)
+		if toksV[k] < 25 {
+			var reach int32 = toksV[k+1] + toksV[k+2]
 			if reach > end {
 				end = reach
 			}

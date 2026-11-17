@@ -278,6 +278,7 @@ func WmOrientOf(text *port.Cells, at int32, span int32) int32 {
 }
 
 func wordIs(text *port.Cells, at int32, span int32, n int32, a int32, b int32, c int32, d int32, e int32, f int32, g int32, h int32, i int32, j int32, k int32, l int32, m int32) int32 {
+	textV := text.V
 	// Is the run at `at` this literal, thirteen bytes at most? The
 	// longest keyword here is `horizontal-tb`, which is exactly
 	// thirteen -- so the widest comparison this file needs is the one
@@ -290,79 +291,79 @@ func wordIs(text *port.Cells, at int32, span int32, n int32, a int32, b int32, c
 	if span != n {
 		return 0
 	}
-	if port.CellsAt(text, at) != a {
+	if textV[at] != a {
 		return 0
 	}
 	if n < 2 {
 		return 1
 	}
-	if port.CellsAt(text, at+1) != b {
+	if textV[at+1] != b {
 		return 0
 	}
 	if n < 3 {
 		return 1
 	}
-	if port.CellsAt(text, at+2) != c {
+	if textV[at+2] != c {
 		return 0
 	}
 	if n < 4 {
 		return 1
 	}
-	if port.CellsAt(text, at+3) != d {
+	if textV[at+3] != d {
 		return 0
 	}
 	if n < 5 {
 		return 1
 	}
-	if port.CellsAt(text, at+4) != e {
+	if textV[at+4] != e {
 		return 0
 	}
 	if n < 6 {
 		return 1
 	}
-	if port.CellsAt(text, at+5) != f {
+	if textV[at+5] != f {
 		return 0
 	}
 	if n < 7 {
 		return 1
 	}
-	if port.CellsAt(text, at+6) != g {
+	if textV[at+6] != g {
 		return 0
 	}
 	if n < 8 {
 		return 1
 	}
-	if port.CellsAt(text, at+7) != h {
+	if textV[at+7] != h {
 		return 0
 	}
 	if n < 9 {
 		return 1
 	}
-	if port.CellsAt(text, at+8) != i {
+	if textV[at+8] != i {
 		return 0
 	}
 	if n < 10 {
 		return 1
 	}
-	if port.CellsAt(text, at+9) != j {
+	if textV[at+9] != j {
 		return 0
 	}
 	if n < 11 {
 		return 1
 	}
-	if port.CellsAt(text, at+10) != k {
+	if textV[at+10] != k {
 		return 0
 	}
 	if n < 12 {
 		return 1
 	}
-	if port.CellsAt(text, at+11) != l {
+	if textV[at+11] != l {
 		return 0
 	}
 	if n < 13 {
 		return 1
 	}
-	if port.CellsAt(text, at+12) != m {
+	if textV[at+12] != m {
 		return 0
 	}
 	return 1

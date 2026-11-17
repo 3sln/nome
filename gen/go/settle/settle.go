@@ -21,10 +21,12 @@ func SeCycling() int32 {
 }
 
 func SeRounds(history *port.Cells, width int32) int32 {
-	return port.CellsLen(history) / width
+	historyV := history.V
+	return int32(len(historyV)) / width
 }
 
 func SeSame(history *port.Cells, width int32, a int32, b int32) int32 {
+	historyV := history.V
 	// Are two rounds' states the same? The whole state, cell by cell:
 	// a fixpoint is a fixpoint of everything the next round reads, and
 	// comparing a summary of it is how a loop settles on an answer
@@ -32,7 +34,7 @@ func SeSame(history *port.Cells, width int32, a int32, b int32) int32 {
 	var i int32 = 0
 	var same int32 = 1
 	for i < width {
-		if port.CellsAt(history, (a*width)+i) != port.CellsAt(history, (b*width)+i) {
+		if historyV[(a*width)+i] != historyV[(b*width)+i] {
 			same = 0
 		}
 		i += 1
@@ -41,6 +43,7 @@ func SeSame(history *port.Cells, width int32, a int32, b int32) int32 {
 }
 
 func SeLess(history *port.Cells, width int32, a int32, b int32) int32 {
+	historyV := history.V
 	// Is round `a`'s state smaller than round `b`'s? Lexicographic
 	// over the cells, which is an ordering and not a judgement -- the
 	// point is that it is TOTAL and depends only on the states, so two
@@ -53,8 +56,8 @@ func SeLess(history *port.Cells, width int32, a int32, b int32) int32 {
 		if i >= width {
 			going = 0
 		} else {
-			var x int32 = port.CellsAt(history, (a*width)+i)
-			var y int32 = port.CellsAt(history, (b*width)+i)
+			var x int32 = historyV[(a*width)+i]
+			var y int32 = historyV[(b*width)+i]
 			if x < y {
 				answer = 1
 				going = 0
@@ -146,6 +149,8 @@ func SeWinner(history *port.Cells, width int32) int32 {
 }
 
 func SeHolds(history *port.Cells, width int32, r int32, state *port.Cells) int32 {
+	historyV := history.V
+	stateV := state.V
 	// Does `state` hold round `r`'s state? Its first `width` cells,
 	// cell by cell -- the whole state, as `se-same` compares it.
 	var i int32 = 0
@@ -155,11 +160,11 @@ func SeHolds(history *port.Cells, width int32, r int32, state *port.Cells) int32
 	if r >= SeRounds(history, width) {
 		return 0
 	}
-	if port.CellsLen(state) < width {
+	if int32(len(stateV)) < width {
 		return 0
 	}
 	for i < width {
-		if port.CellsAt(state, i) != port.CellsAt(history, (r*width)+i) {
+		if stateV[i] != historyV[(r*width)+i] {
 			return 0
 		}
 		i += 1
@@ -199,11 +204,12 @@ func SeCheckCap(history *port.Cells, width int32) int32 {
 }
 
 func SePush(history *port.Cells, state *port.Cells, width int32) int32 {
+	stateV := state.V
 	// One round's state, appended. The caller owns the state arena;
 	// this copies out of it, because the next round will write over it.
 	var i int32 = 0
 	for i < width {
-		port.CellsPush(history, port.CellsAt(state, i))
+		port.CellsPush(history, stateV[i])
 		i += 1
 	}
 	return 0

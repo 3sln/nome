@@ -30,7 +30,8 @@ func wtPushRow(rows *port.Cells, glyph int32, cluster int32, attached int32, uns
 }
 
 func cellsSetRow(rows *port.Cells, row int32, cell int32, v int32) int32 {
-	port.CellsSet(rows, (row*12)+cell, v)
+	rowsV := rows.V
+	rowsV[(row*12)+cell] = v
 	return v
 }
 

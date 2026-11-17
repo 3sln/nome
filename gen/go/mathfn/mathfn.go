@@ -292,6 +292,7 @@ func MtHypotRoot(acc int64) int32 {
 }
 
 func MtHypot(vs *port.Cells) int32 {
+	vsV := vs.V
 	// §10.5's `hypot()` for as many arguments as it is given: `the
 	// square root of the sum of the squares of its arguments`.
 	//
@@ -313,11 +314,11 @@ func MtHypot(vs *port.Cells) int32 {
 	// root of an empty sum. CSS's grammar needs one argument, so a
 	// caller that reaches here with none has already refused the
 	// declaration.
-	var n int32 = port.CellsLen(vs)
+	var n int32 = int32(len(vsV))
 	var sum int64 = int64(0)
 	var i int32 = 0
 	for i < n {
-		sum = MtHypotAdd(sum, port.CellsAt(vs, i))
+		sum = MtHypotAdd(sum, vsV[i])
 		i += 1
 	}
 	return MtHypotRoot(sum)

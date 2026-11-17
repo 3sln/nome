@@ -15,23 +15,25 @@ import (
 )
 
 func SaCopy(src *port.Cells, at int32, n int32, out *port.Cells) int32 {
+	srcV := src.V
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(out, port.CellsAt(src, at+i))
+		port.CellsPush(out, srcV[at+i])
 		i += 1
 	}
 	return 0
 }
 
 func SaBodySize(asset *port.Cells) int32 {
-	if port.CellsLen(asset) < 12 {
+	assetV := asset.V
+	if int32(len(assetV)) < 12 {
 		return -1
 	}
 	var at int32 = 12
 	var i int32 = 7
 	for i < 12 {
-		var n int32 = port.CellsAt(asset, i)
-		if (n < 0) || (n > (port.CellsLen(asset) - at)) {
+		var n int32 = assetV[i]
+		if (n < 0) || (n > (int32(len(assetV)) - at)) {
 			return -1
 		}
 		at += n
@@ -41,64 +43,69 @@ func SaBodySize(asset *port.Cells) int32 {
 }
 
 func SaSourceSize(asset *port.Cells) int32 {
+	assetV := asset.V
 	var at int32 = SaBodySize(asset)
 	if at < 0 {
 		return -1
 	}
-	if at == port.CellsLen(asset) {
+	if at == int32(len(assetV)) {
 		return at
 	}
-	if port.CellsAt(asset, at) == -92831 {
+	if assetV[at] == -92831 {
 		return at
 	}
-	if ((at + 1) >= port.CellsLen(asset)) || (port.CellsAt(asset, at) != svgindex.SxMagic()) {
+	if ((at + 1) >= int32(len(assetV))) || (assetV[at] != svgindex.SxMagic()) {
 		return -1
 	}
-	var n int32 = port.CellsAt(asset, at+1)
-	if (n < 0) || (n > (((port.CellsLen(asset) - at) - 2) / 2)) {
+	var n int32 = assetV[at+1]
+	if (n < 0) || (n > (((int32(len(assetV)) - at) - 2) / 2)) {
 		return -1
 	}
 	return at + 2 + (n * 2)
 }
 
 func SaContextAt(asset *port.Cells) int32 {
+	assetV := asset.V
 	var at int32 = SaSourceSize(asset)
-	if (at < 0) || ((at + 3) >= port.CellsLen(asset)) {
+	if (at < 0) || ((at + 3) >= int32(len(assetV))) {
 		return -1
 	}
-	if port.CellsAt(asset, at) != -92831 {
+	if assetV[at] != -92831 {
 		return -1
 	}
-	if (port.CellsAt(asset, at+1) < 0) || (port.CellsAt(asset, at+1) > 1) {
+	if (assetV[at+1] < 0) || (assetV[at+1] > 1) {
 		return -1
 	}
-	var n int32 = port.CellsAt(asset, at+2)
+	var n int32 = assetV[at+2]
 	var count int32 = 0
 	var pos int32 = 0
-	if (n < 0) || (n > ((port.CellsLen(asset) - at) - 4)) {
+	if (n < 0) || (n > ((int32(len(assetV)) - at) - 4)) {
 		return -1
 	}
 	pos = at + 3 + n
 	for count < 3 {
-		if pos >= port.CellsLen(asset) {
+		if pos >= int32(len(assetV)) {
 			return -1
 		}
-		var size int32 = port.CellsAt(asset, pos)
-		if (size < 0) || (size > ((port.CellsLen(asset) - pos) - 1)) {
+		var size int32 = assetV[pos]
+		if (size < 0) || (size > ((int32(len(assetV)) - pos) - 1)) {
 			return -1
 		}
 		pos = pos + 1 + size
 		count += 1
 	}
-	if pos != port.CellsLen(asset) {
+	if pos != int32(len(assetV)) {
 		return -1
 	}
 	return at
 }
 
 func SaContextSet(asset *port.Cells, mode int32, base []byte, catalog *port.Cells, edges *port.Cells, variants *port.Cells) int32 {
+	catalogV := catalog.V
+	edgesV := edges.V
+	variantsV := variants.V
 	var at int32 = SaSourceSize(asset)
-	if (at < 0) || ((port.BlobLen(base) > 4096) || ((at + 6 + port.BlobLen(base) + port.CellsLen(catalog) + port.CellsLen(edges) + port.CellsLen(variants)) > 16777216)) {
+	if (at < 0) || ((port.BlobLen(base) > 4096) || ((at + 6 + port.BlobLen(base) + int32(len(catalogV)) + int32(len(edgesV)) + int32(len(variantsV))) > 16777216)) {
 		return 0
 	}
 	port.CellsDrop(asset, at)
@@ -110,12 +117,12 @@ func SaContextSet(asset *port.Cells, mode int32, base []byte, catalog *port.Cell
 		port.CellsPush(asset, port.BlobU8(base, i))
 		i += 1
 	}
-	port.CellsPush(asset, port.CellsLen(catalog))
-	SaCopy(catalog, 0, port.CellsLen(catalog), asset)
-	port.CellsPush(asset, port.CellsLen(edges))
-	SaCopy(edges, 0, port.CellsLen(edges), asset)
-	port.CellsPush(asset, port.CellsLen(variants))
-	SaCopy(variants, 0, port.CellsLen(variants), asset)
+	port.CellsPush(asset, int32(len(catalogV)))
+	SaCopy(catalog, 0, int32(len(catalogV)), asset)
+	port.CellsPush(asset, int32(len(edgesV)))
+	SaCopy(edges, 0, int32(len(edgesV)), asset)
+	port.CellsPush(asset, int32(len(variantsV)))
+	SaCopy(variants, 0, int32(len(variantsV)), asset)
 	return 1
 }
 
@@ -201,14 +208,15 @@ func SaRead(b []byte, out *port.Cells) int32 {
 }
 
 func SaUnpack(asset *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells) int32 {
-	if port.CellsLen(asset) < 12 {
+	assetV := asset.V
+	if int32(len(assetV)) < 12 {
 		return -1
 	}
 	var end int32 = SaSourceSize(asset)
 	if end < 0 {
 		return -1
 	}
-	if (end != port.CellsLen(asset)) && (SaContextAt(asset) < 0) {
+	if (end != int32(len(assetV))) && (SaContextAt(asset) < 0) {
 		return -1
 	}
 	port.CellsDrop(nodes, 0)
@@ -216,11 +224,11 @@ func SaUnpack(asset *port.Cells, nodes *port.Cells, attrs *port.Cells, text *por
 	port.CellsDrop(text, 0)
 	port.CellsDrop(styles, 0)
 	port.CellsDrop(values, 0)
-	var n int32 = port.CellsAt(asset, 7)
-	var a int32 = port.CellsAt(asset, 8)
-	var t int32 = port.CellsAt(asset, 9)
-	var s int32 = port.CellsAt(asset, 10)
-	var v int32 = port.CellsAt(asset, 11)
+	var n int32 = assetV[7]
+	var a int32 = assetV[8]
+	var t int32 = assetV[9]
+	var s int32 = assetV[10]
+	var v int32 = assetV[11]
 	SaCopy(asset, 12, n, nodes)
 	SaCopy(asset, 12+n, a, attrs)
 	SaCopy(asset, (12+n)+a, t, text)
@@ -229,13 +237,14 @@ func SaUnpack(asset *port.Cells, nodes *port.Cells, attrs *port.Cells, text *por
 	if port.CellsLen(styles) != ((dom.NodeCount(nodes) * svgstyle.SsStride()) * 6) {
 		return -1
 	}
-	return port.CellsAt(asset, 6)
+	return assetV[6]
 }
 
 func SaEncode(asset *port.Cells, out *port.Bytes) int32 {
+	assetV := asset.V
 	var i int32 = 0
-	for i < port.CellsLen(asset) {
-		var v int64 = int64(port.CellsAt(asset, i))
+	for i < int32(len(assetV)) {
+		var v int64 = int64(assetV[i])
 		var k int32 = 0
 		if v < int64(0) {
 			v += int64(4294967296)
@@ -269,18 +278,23 @@ func SaDecode(b []byte, out *port.Cells) int32 {
 }
 
 func SaRestyle(asset *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells) int32 {
+	nodesV := nodes.V
+	attrsV := attrs.V
+	textV := text.V
+	stylesV := styles.V
+	valuesV := values.V
 	var rebuilt *port.Cells = port.NewCells()
 	SaCopy(asset, 0, 7, rebuilt)
-	port.CellsPush(rebuilt, port.CellsLen(nodes))
-	port.CellsPush(rebuilt, port.CellsLen(attrs))
-	port.CellsPush(rebuilt, port.CellsLen(text))
-	port.CellsPush(rebuilt, port.CellsLen(styles))
-	port.CellsPush(rebuilt, port.CellsLen(values))
-	SaCopy(nodes, 0, port.CellsLen(nodes), rebuilt)
-	SaCopy(attrs, 0, port.CellsLen(attrs), rebuilt)
-	SaCopy(text, 0, port.CellsLen(text), rebuilt)
-	SaCopy(styles, 0, port.CellsLen(styles), rebuilt)
-	SaCopy(values, 0, port.CellsLen(values), rebuilt)
+	port.CellsPush(rebuilt, int32(len(nodesV)))
+	port.CellsPush(rebuilt, int32(len(attrsV)))
+	port.CellsPush(rebuilt, int32(len(textV)))
+	port.CellsPush(rebuilt, int32(len(stylesV)))
+	port.CellsPush(rebuilt, int32(len(valuesV)))
+	SaCopy(nodes, 0, int32(len(nodesV)), rebuilt)
+	SaCopy(attrs, 0, int32(len(attrsV)), rebuilt)
+	SaCopy(text, 0, int32(len(textV)), rebuilt)
+	SaCopy(styles, 0, int32(len(stylesV)), rebuilt)
+	SaCopy(values, 0, int32(len(valuesV)), rebuilt)
 	svgindex.SxBuild(nodes, attrs, text, rebuilt)
 	port.CellsDrop(asset, 0)
 	SaCopy(rebuilt, 0, port.CellsLen(rebuilt), asset)

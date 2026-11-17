@@ -24,16 +24,18 @@ func FlSideFrameEnd() int32 {
 }
 
 func FlN(floats *port.Cells) int32 {
+	floatsV := floats.V
 	// How many floats. NOT `fl-count`, which `nome.fragment` already
 	// uses for how many LINKS -- two honest `fl-` prefixes, one for
 	// floats and one for fragment links, that collide the moment a
 	// module needs both. `nome.blocklayout` is that module, and Rust
 	// is what says so: two glob imports and the name is ambiguous.
-	return port.CellsLen(floats) / 5
+	return int32(len(floatsV)) / 5
 }
 
 func FlSide(floats *port.Cells, i int32) int32 {
-	return port.CellsAt(floats, i*5)
+	floatsV := floats.V
+	return floatsV[i*5]
 }
 
 func flBandSide(floats *port.Cells, i int32) int32 {
@@ -45,19 +47,23 @@ func flBandSide(floats *port.Cells, i int32) int32 {
 }
 
 func FlInlineStart(floats *port.Cells, i int32) int32 {
-	return port.CellsAt(floats, (i*5)+1)
+	floatsV := floats.V
+	return floatsV[(i*5)+1]
 }
 
 func FlInlineEnd(floats *port.Cells, i int32) int32 {
-	return port.CellsAt(floats, (i*5)+2)
+	floatsV := floats.V
+	return floatsV[(i*5)+2]
 }
 
 func FlBlockStart(floats *port.Cells, i int32) int32 {
-	return port.CellsAt(floats, (i*5)+3)
+	floatsV := floats.V
+	return floatsV[(i*5)+3]
 }
 
 func FlBlockEnd(floats *port.Cells, i int32) int32 {
-	return port.CellsAt(floats, (i*5)+4)
+	floatsV := floats.V
+	return floatsV[(i*5)+4]
 }
 
 func FlOverlaps(floats *port.Cells, i int32, from int32, to int32) int32 {
@@ -314,6 +320,7 @@ func FlClear(floats *port.Cells, which int32, top int32) int32 {
 }
 
 func FlShift(floats *port.Cells, from int32, dinline int32, dblock int32) int32 {
+	floatsV := floats.V
 	// Move every float from row `from` on into another box's frame:
 	// `dinline` off both inline edges and `dblock` off both block
 	// edges (D978, P3.13 S2). The frame `nome.blocklayout` keeps the
@@ -331,14 +338,14 @@ func FlShift(floats *port.Cells, from int32, dinline int32, dblock int32) int32 
 	var i int32 = from
 	for i < n {
 		var base int32 = i * 5
-		var is int32 = port.CellsAt(floats, base+1)
-		var ie int32 = port.CellsAt(floats, base+2)
-		var bs int32 = port.CellsAt(floats, base+3)
-		var be int32 = port.CellsAt(floats, base+4)
-		port.CellsSet(floats, base+1, is-dinline)
-		port.CellsSet(floats, base+2, ie-dinline)
-		port.CellsSet(floats, base+3, bs-dblock)
-		port.CellsSet(floats, base+4, be-dblock)
+		var is int32 = floatsV[base+1]
+		var ie int32 = floatsV[base+2]
+		var bs int32 = floatsV[base+3]
+		var be int32 = floatsV[base+4]
+		floatsV[base+1] = (is - dinline)
+		floatsV[base+2] = (ie - dinline)
+		floatsV[base+3] = (bs - dblock)
+		floatsV[base+4] = (be - dblock)
 		i += 1
 	}
 	return 0

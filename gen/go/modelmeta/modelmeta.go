@@ -13,19 +13,20 @@ func mmTag() int32 {
 }
 
 func MmHeadAt(model *port.Cells, address int32) int32 {
-	var n int32 = port.CellsLen(model)
+	modelV := model.V
+	var n int32 = int32(len(modelV))
 	if (address < 0) || (address >= n) {
 		return -1
 	}
-	var p int32 = port.CellsAt(model, address)
+	var p int32 = modelV[address]
 	if (p < 0) || (p > (n - 6)) {
 		return -1
 	}
-	if port.CellsAt(model, p) != mmTag() {
+	if modelV[p] != mmTag() {
 		return -1
 	}
-	var ns int32 = port.CellsAt(model, p+4)
-	var np int32 = port.CellsAt(model, p+5)
+	var ns int32 = modelV[p+4]
+	var np int32 = modelV[p+5]
 	if (ns < 0) || (np < 0) {
 		return -1
 	}
@@ -36,81 +37,88 @@ func MmHeadAt(model *port.Cells, address int32) int32 {
 }
 
 func MmBaseAt(model *port.Cells, address int32) int32 {
-	if (address < 0) || (address >= port.CellsLen(model)) {
+	modelV := model.V
+	if (address < 0) || (address >= int32(len(modelV))) {
 		return -1
 	}
 	var p int32 = MmHeadAt(model, address)
 	if p < 0 {
-		return port.CellsAt(model, address)
+		return modelV[address]
 	}
-	return port.CellsAt(model, p+1)
+	return modelV[p+1]
 }
 
 func MmSetBaseAt(model *port.Cells, address int32, value int32) int32 {
+	modelV := model.V
 	var p int32 = MmHeadAt(model, address)
 	if p < 0 {
-		port.CellsSet(model, address, value)
+		modelV[address] = value
 	} else {
-		port.CellsSet(model, p+1, value)
+		modelV[p+1] = value
 	}
 	return value
 }
 
 func MmRowCount(model *port.Cells, address int32) int32 {
+	modelV := model.V
 	var p int32 = MmHeadAt(model, address)
 	if p < 0 {
 		return 0
 	}
-	return port.CellsAt(model, p+2)
+	return modelV[p+2]
 }
 
 func MmHasPlans(model *port.Cells, address int32) int32 {
+	modelV := model.V
 	var p int32 = MmHeadAt(model, address)
 	if p < 0 {
 		return 0
 	}
-	if port.CellsAt(model, p+5) > 0 {
+	if modelV[p+5] > 0 {
 		return 1
 	}
 	return 0
 }
 
 func MmFlagsAt(model *port.Cells, address int32) int32 {
+	modelV := model.V
 	var p int32 = MmHeadAt(model, address)
 	if p < 0 {
 		return 0
 	}
-	return port.CellsAt(model, p+3)
+	return modelV[p+3]
 }
 
 func MmSetFlagAt(model *port.Cells, address int32, flag int32, enabled int32) int32 {
+	modelV := model.V
 	var p int32 = MmHeadAt(model, address)
 	if p < 0 {
 		return 0
 	}
-	var old int32 = port.CellsAt(model, p+3)
+	var old int32 = modelV[p+3]
 	var value int32 = old
 	if enabled == 1 {
 		value = old | flag
 	} else if (old & flag) != 0 {
 		value = old - flag
 	}
-	port.CellsSet(model, p+3, value)
+	modelV[p+3] = value
 	return 0
 }
 
 func MmStyleAt(model *port.Cells, address int32, key int32, fallback int32) int32 {
+	modelV := model.V
 	var p int32 = MmHeadAt(model, address)
 	if p < 0 {
 		return fallback
 	}
-	var count int32 = port.CellsAt(model, p+4)
+	var count int32 = modelV[p+4]
 	var first int32 = p + 6
 	var i int32 = 0
 	for i < count {
 		var at int32 = first + (i * 2)
-		if port.CellsAt(model, at) == key {
-			return port.CellsAt(model, at+1)
+		if modelV[at] == key {
+			return modelV[at+1]
 		}
 		i += 1
 	}
@@ -118,16 +126,17 @@ func MmStyleAt(model *port.Cells, address int32, key int32, fallback int32) int3
 }
 
 func mmPlanEntry(model *port.Cells, address int32, key int32) int32 {
+	modelV := model.V
 	var p int32 = MmHeadAt(model, address)
 	if p < 0 {
 		return -1
 	}
-	var first int32 = p + (6 + (port.CellsAt(model, p+4) * 2))
-	var count int32 = port.CellsAt(model, p+5)
+	var first int32 = p + (6 + (modelV[p+4] * 2))
+	var count int32 = modelV[p+5]
 	var i int32 = 0
 	for i < count {
 		var at int32 = first + (i * 3)
-		if port.CellsAt(model, at) == key {
+		if modelV[at] == key {
 			return at
 		}
 		i += 1
@@ -136,19 +145,21 @@ func mmPlanEntry(model *port.Cells, address int32, key int32) int32 {
 }
 
 func MmPlanAt(model *port.Cells, address int32, key int32) int32 {
+	modelV := model.V
 	var p int32 = mmPlanEntry(model, address, key)
 	if p < 0 {
 		return -1
 	}
-	return port.CellsAt(model, p+1)
+	return modelV[p+1]
 }
 
 func MmKindAt(model *port.Cells, address int32, key int32) int32 {
+	modelV := model.V
 	var p int32 = mmPlanEntry(model, address, key)
 	if p < 0 {
 		return -1
 	}
-	return port.CellsAt(model, p+2)
+	return modelV[p+2]
 }
 
 func MmEvalAt(model *port.Cells, address int32, key int32, basis int32, fallback int32) int32 {
@@ -160,10 +171,12 @@ func MmEvalAt(model *port.Cells, address int32, key int32, basis int32, fallback
 }
 
 func MmCreateAt(model *port.Cells, address int32, rows int32, flags int32, styles *port.Cells, plans *port.Cells) int32 {
+	stylesV := styles.V
+	plansV := plans.V
 	var old int32 = MmBaseAt(model, address)
 	var at int32 = port.CellsLen(model)
-	var ns int32 = port.CellsLen(styles)
-	var np int32 = port.CellsLen(plans)
+	var ns int32 = int32(len(stylesV))
+	var np int32 = int32(len(plansV))
 	var q int32 = 0
 	port.CellsPush(model, mmTag())
 	port.CellsPush(model, old)
@@ -172,12 +185,12 @@ func MmCreateAt(model *port.Cells, address int32, rows int32, flags int32, style
 	port.CellsPush(model, ns/2)
 	port.CellsPush(model, np/3)
 	for q < ns {
-		port.CellsPush(model, port.CellsAt(styles, q))
+		port.CellsPush(model, stylesV[q])
 		q += 1
 	}
 	q = 0
 	for q < np {
-		port.CellsPush(model, port.CellsAt(plans, q))
+		port.CellsPush(model, plansV[q])
 		q += 1
 	}
 	port.CellsSet(model, address, at)

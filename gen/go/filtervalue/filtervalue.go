@@ -30,9 +30,10 @@ var fvNamesIndex [20]int32 = [20]int32{
 }
 
 func fvCopy(source *port.Cells, from int32, end int32, out *port.Cells) int32 {
+	sourceV := source.V
 	var p int32 = from
 	for p < end {
-		port.CellsPush(out, port.CellsAt(source, p))
+		port.CellsPush(out, sourceV[p])
 		p += 1
 	}
 	return 0
@@ -71,7 +72,8 @@ func FvActive(t []byte, rows *port.Cells, el int32) int32 {
 }
 
 func FvEnabled(rows *port.Cells) int32 {
-	var n int32 = port.CellsLen(rows)
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
 	var known int32 = usedtext.UtSparseCount(rows, usedtext.UsFilter())
 	if known >= 0 {
 		if known > 0 {
@@ -81,10 +83,10 @@ func FvEnabled(rows *port.Cells) int32 {
 		}
 	}
 	if n >= 3 {
-		if port.CellsAt(rows, n-1) == -1156001 {
-			var p int32 = port.CellsAt(rows, n-3)
+		if rowsV[n-1] == -1156001 {
+			var p int32 = rowsV[n-3]
 			for p < usedtext.UtSparseEnd(rows) {
-				if port.CellsAt(rows, p+1) == usedtext.UsFilter() {
+				if rowsV[p+1] == usedtext.UsFilter() {
 					return 1
 				}
 				p += 5
@@ -270,10 +272,11 @@ func FvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 }
 
 func FvPush(program *port.Cells, tape *port.Cells) int32 {
+	programV := program.V
 	port.CellsPush(tape, 47)
-	port.CellsPush(tape, 1+port.CellsLen(program))
-	port.CellsPush(tape, port.CellsLen(program)/5)
-	fvCopy(program, 0, port.CellsLen(program), tape)
+	port.CellsPush(tape, 1+int32(len(programV)))
+	port.CellsPush(tape, int32(len(programV))/5)
+	fvCopy(program, 0, int32(len(programV)), tape)
 	return 0
 }
 
@@ -284,6 +287,7 @@ func FvPop(tape *port.Cells) int32 {
 }
 
 func FvPushBox(radii *port.Cells, box int32, tape *port.Cells) int32 {
+	radiiV := radii.V
 	if shadowvalue.SvHas(radii, box, 4) == 0 {
 		return 0
 	}
@@ -291,12 +295,12 @@ func FvPushBox(radii *port.Cells, box int32, tape *port.Cells) int32 {
 	var last int32 = shadowvalue.SvLast(radii, box)
 	var first int32 = last
 	var program *port.Cells = port.NewCells()
-	for (first >= start) && (port.CellsAt(radii, first) == box) {
+	for (first >= start) && (radiiV[first] == box) {
 		first -= 7
 	}
 	first += 7
 	for first <= last {
-		if port.CellsAt(radii, first+1) == 4 {
+		if radiiV[first+1] == 4 {
 			fvCopy(radii, first+2, first+7, program)
 		}
 		first += 7
@@ -306,10 +310,11 @@ func FvPushBox(radii *port.Cells, box int32, tape *port.Cells) int32 {
 }
 
 func FvPrograms(radii *port.Cells) int32 {
+	radiiV := radii.V
 	var start int32 = shadowvalue.SvStart(radii)
 	var p int32 = start
-	for (p + 6) < (port.CellsLen(radii) - 2) {
-		if port.CellsAt(radii, p+1) == 4 {
+	for (p + 6) < (int32(len(radiiV)) - 2) {
+		if radiiV[p+1] == 4 {
 			return 1
 		}
 		p += 7

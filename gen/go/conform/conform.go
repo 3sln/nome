@@ -431,14 +431,15 @@ func CnCombine(one int32, two int32) int32 {
 }
 
 func CnFirstViolation(claim int32, features *port.Cells) int32 {
+	featuresV := features.V
 	// The first feature in this document that the claim forbids, or -1
 	// where none does. AN INDEX AND NOT A COUNT, because the error
 	// SPEC §5.5's discipline wants has to name the thing: `PDF/A-1
 	// forbids transparency` is actionable and `3 violations` is not.
-	var total int32 = port.CellsLen(features)
+	var total int32 = int32(len(featuresV))
 	var i int32 = 0
 	for i < total {
-		var f int32 = port.CellsAt(features, i)
+		var f int32 = featuresV[i]
 		if CnAllows(claim, f) == 0 {
 			return f
 		}
@@ -448,6 +449,7 @@ func CnFirstViolation(claim int32, features *port.Cells) int32 {
 }
 
 func CnFirstMissing(claim int32, met *port.Cells) int32 {
+	metV := met.V
 	// The first obligation the claim imposes that the document does
 	// not meet, or -1 where all are met. `met` is one cell per
 	// requirement, in the requirement's own order, 1 where the
@@ -462,8 +464,8 @@ func CnFirstMissing(claim int32, met *port.Cells) int32 {
 	for i < total {
 		if CnRequires(claim, i) == 1 {
 			var has int32 = 0
-			if i < port.CellsLen(met) {
-				has = port.CellsAt(met, i)
+			if i < int32(len(metV)) {
+				has = metV[i]
 			}
 			if has != 1 {
 				return i

@@ -18,9 +18,10 @@ import (
 )
 
 func MpHasMath(texts *port.Cells) int32 {
-	var n int32 = port.CellsLen(texts)
+	textsV := texts.V
+	var n int32 = int32(len(textsV))
 	if n > 0 {
-		if port.CellsAt(texts, n-1) == -1156010 {
+		if textsV[n-1] == -1156010 {
 			return 1
 		}
 	}
@@ -28,11 +29,12 @@ func MpHasMath(texts *port.Cells) int32 {
 }
 
 func MpMode(texts *port.Cells, box int32) int32 {
+	textsV := texts.V
 	var at int32 = (box * dlbuild.TxStride()) + 9
-	if at >= port.CellsLen(texts) {
+	if at >= int32(len(textsV)) {
 		return -1
 	}
-	var value int32 = port.CellsAt(texts, at)
+	var value int32 = textsV[at]
 	if value <= -1156000 {
 		return -1156000 - value
 	}
@@ -40,6 +42,12 @@ func MpMode(texts *port.Cells, box int32) int32 {
 }
 
 func MpParagraph(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, intr *port.Cells, auto *port.Cells, lastBase *port.Cells, wrote *port.Cells, box int32, root int32, available int32) int32 {
+	modelV := model.V
+	linesV := lines.V
+	textsV := texts.V
+	intrV := intr.V
+	autoV := auto.V
+	lastBaseV := lastBase.V
 	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
 	if mathdata.MdMath(nodes, el) == 0 {
 		return 0
@@ -49,12 +57,12 @@ func MpParagraph(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var size int32 = usedlen.UlFontSize(sizes, el, root)
 	var result int32 = mathlayout.MlLayout(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, math, glyphs, uni)
 	if result < 0 {
-		port.CellsSet(texts, (box*dlbuild.TxStride())+9, -1156008)
+		textsV[(box*dlbuild.TxStride())+9] = -1156008
 		port.CellsPush(wrote, box)
 		if boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtInline() {
-			port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlineSize(), 0)
+			modelV[(box*blocklayout.BmStride())+blocklayout.BmInlineSize()] = 0
 		}
-		port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmBlockSize(), 0)
+		modelV[(box*blocklayout.BmStride())+blocklayout.BmBlockSize()] = 0
 		return 1
 	}
 	var width int32 = mathlayout.MlAt(math, 0, 1) + mathlayout.MlAt(math, 0, 5)
@@ -64,21 +72,21 @@ func MpParagraph(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var dx int32 = blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())
 	var dy int32 = blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()) + ascent
 	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtInline() {
-		port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlineSize(), width)
+		modelV[(box*blocklayout.BmStride())+blocklayout.BmInlineSize()] = width
 	} else if available > width {
 		dx += (available - width) / 2
 	}
-	port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmBlockSize(), ascent+descent)
-	port.CellsSet(auto, box, 1)
-	port.CellsSet(intr, box*2, width)
-	port.CellsSet(intr, (box*2)+1, width)
-	port.CellsSet(lastBase, box, ascent)
+	modelV[(box*blocklayout.BmStride())+blocklayout.BmBlockSize()] = (ascent + descent)
+	autoV[box] = 1
+	intrV[box*2] = width
+	intrV[(box*2)+1] = width
+	lastBaseV[box] = ascent
 	blocklayout.BmSetBaselines(model, box, ascent, ascent)
-	port.CellsSet(lines, box*2, 1)
-	port.CellsSet(lines, (box*2)+1, port.CellsLen(heights))
+	linesV[box*2] = 1
+	linesV[(box*2)+1] = port.CellsLen(heights)
 	port.CellsPush(heights, ascent+descent)
 	port.CellsPush(wrote, box)
-	port.CellsSet(texts, (box*dlbuild.TxStride())+9, -1156000-mode)
+	textsV[(box*dlbuild.TxStride())+9] = (-1156000 - mode)
 	var at int32 = port.CellsLen(runs)
 	var g int32 = 0
 	var count int32 = 0
@@ -105,9 +113,9 @@ func MpParagraph(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		g += 7
 	}
 	port.CellsSet(runs, at, count)
-	port.CellsSet(texts, box*dlbuild.TxStride(), at)
-	port.CellsSet(texts, (box*dlbuild.TxStride())+1, 1)
-	port.CellsSet(texts, (box*dlbuild.TxStride())+2, -1157)
-	port.CellsSet(texts, (box*dlbuild.TxStride())+4, displaylist.DlSrgb())
+	textsV[box*dlbuild.TxStride()] = at
+	textsV[(box*dlbuild.TxStride())+1] = 1
+	textsV[(box*dlbuild.TxStride())+2] = -1157
+	textsV[(box*dlbuild.TxStride())+4] = displaylist.DlSrgb()
 	return 1
 }

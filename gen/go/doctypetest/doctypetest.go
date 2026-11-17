@@ -169,6 +169,7 @@ func TestTheComparisonIsCaseInsensitive(t *testing.T) {
 }
 
 func nests(buf *port.Cells, n int32) int32 {
+	bufV := buf.V
 	// Is the shortened identifier itself a prefix of some row?
 	var r int32 = 0
 	var hit int32 = 0
@@ -178,7 +179,7 @@ func nests(buf *port.Cells, n int32) int32 {
 			var k int32 = 0
 			var same int32 = 1
 			for k < rowLen(r) {
-				if port.CellsAt(buf, k) != tags.DtIdBytes[at+k] {
+				if bufV[k] != tags.DtIdBytes[at+k] {
 					same = 0
 				}
 				k += 1

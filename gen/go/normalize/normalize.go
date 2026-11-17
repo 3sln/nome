@@ -192,11 +192,12 @@ func NzDecomposeOne(cp int32, out *port.Cells) int32 {
 }
 
 func nzCopy(dst *port.Cells, src *port.Cells) int32 {
-	var n int32 = port.CellsLen(src)
+	srcV := src.V
+	var n int32 = int32(len(srcV))
 	var i int32 = 0
 	port.CellsDrop(dst, 0)
 	for i < n {
-		var v int32 = port.CellsAt(src, i)
+		var v int32 = srcV[i]
 		port.CellsPush(dst, v)
 		i += 1
 	}
@@ -204,24 +205,25 @@ func nzCopy(dst *port.Cells, src *port.Cells) int32 {
 }
 
 func NzOrder(buf *port.Cells) int32 {
+	bufV := buf.V
 	// The canonical ordering algorithm: while any pair of adjacent
 	// characters is out of order by combining class, swap it. Only
 	// characters with a NON-ZERO class move, and a starter never does,
 	// which is what keeps the sort stable without saying so.
-	var n int32 = port.CellsLen(buf)
+	var n int32 = int32(len(bufV))
 	var going int32 = 1
 	for going == 1 {
 		going = 0
 		var i int32 = 1
 		for i < n {
-			var a int32 = port.CellsAt(buf, i-1)
-			var b int32 = port.CellsAt(buf, i)
+			var a int32 = bufV[i-1]
+			var b int32 = bufV[i]
 			var ca int32 = NzCccOf(a)
 			var cb int32 = NzCccOf(b)
 			if cb > 0 {
 				if ca > cb {
-					port.CellsSet(buf, i-1, b)
-					port.CellsSet(buf, i, a)
+					bufV[i-1] = b
+					bufV[i] = a
 					going = 1
 				}
 			}

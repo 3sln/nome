@@ -12,31 +12,38 @@ func PbAuto() int32 {
 }
 
 func PbGenerated(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, i*7)
+	boxesV := boxes.V
+	return boxesV[i*7]
 }
 
 func PbWidth(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+1)
+	boxesV := boxes.V
+	return boxesV[(i*7)+1]
 }
 
 func PbMinContent(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+2)
+	boxesV := boxes.V
+	return boxesV[(i*7)+2]
 }
 
 func PbMaxContent(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+3)
+	boxesV := boxes.V
+	return boxesV[(i*7)+3]
 }
 
 func PbMinWidth(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+4)
+	boxesV := boxes.V
+	return boxesV[(i*7)+4]
 }
 
 func PbMaxWidth(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+5)
+	boxesV := boxes.V
+	return boxesV[(i*7)+5]
 }
 
 func PbExtra(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*7)+6)
+	boxesV := boxes.V
+	return boxesV[(i*7)+6]
 }
 
 func PbOuter(boxes *port.Cells, i int32, inner int32) int32 {
@@ -68,6 +75,7 @@ func PbShare(space int32, factor int32, total int32) int32 {
 }
 
 func pbTwo(boxes *port.Cells, first int32, second int32, avail int32, out *port.Cells) int32 {
+	outV := out.V
 	// Two boxes sharing a width, which is §5.3.2.2's whole ladder: if
 	// only one is `auto` it takes what is left; if both are, the space
 	// goes in proportion to the max-content widths when they fit, to
@@ -90,46 +98,47 @@ func pbTwo(boxes *port.Cells, first int32, second int32, avail int32, out *port.
 	var bx int32 = PbOuter(boxes, second, bmax)
 	if af != PbAuto() {
 		if bf != PbAuto() {
-			port.CellsSet(out, first, af)
-			port.CellsSet(out, second, bf)
+			outV[first] = af
+			outV[second] = bf
 			return 0
 		}
 	}
 	if af != PbAuto() {
-		port.CellsSet(out, first, af)
-		port.CellsSet(out, second, (avail-PbOuter(boxes, first, af))-PbExtra(boxes, second))
+		outV[first] = af
+		outV[second] = ((avail - PbOuter(boxes, first, af)) - PbExtra(boxes, second))
 		return 0
 	}
 	if bf != PbAuto() {
-		port.CellsSet(out, second, bf)
-		port.CellsSet(out, first, (avail-PbOuter(boxes, second, bf))-PbExtra(boxes, first))
+		outV[second] = bf
+		outV[first] = ((avail - PbOuter(boxes, second, bf)) - PbExtra(boxes, first))
 		return 0
 	}
 	if (ax + bx) < avail {
 		var xspace int32 = avail - (ax + bx)
 		var xtotal int32 = ax + bx
 		var xshare int32 = PbShare(xspace, ax, xtotal)
-		port.CellsSet(out, first, (ax+xshare)-PbExtra(boxes, first))
-		port.CellsSet(out, second, (bx+(xspace-xshare))-PbExtra(boxes, second))
+		outV[first] = ((ax + xshare) - PbExtra(boxes, first))
+		outV[second] = ((bx + (xspace - xshare)) - PbExtra(boxes, second))
 		return 0
 	}
 	if (ao + bo) < avail {
 		var mspace int32 = avail - (ao + bo)
 		var mtotal int32 = (ax - ao) + (bx - bo)
 		var mshare int32 = PbShare(mspace, ax-ao, mtotal)
-		port.CellsSet(out, first, (ao+mshare)-PbExtra(boxes, first))
-		port.CellsSet(out, second, (bo+(mspace-mshare))-PbExtra(boxes, second))
+		outV[first] = ((ao + mshare) - PbExtra(boxes, first))
+		outV[second] = ((bo + (mspace - mshare)) - PbExtra(boxes, second))
 		return 0
 	}
 	var ospace int32 = avail - (ao + bo)
 	var ototal int32 = ao + bo
 	var oshare int32 = PbShare(ospace, ao, ototal)
-	port.CellsSet(out, first, (ao+oshare)-PbExtra(boxes, first))
-	port.CellsSet(out, second, (bo+(ospace-oshare))-PbExtra(boxes, second))
+	outV[first] = ((ao + oshare) - PbExtra(boxes, first))
+	outV[second] = ((bo + (ospace - oshare)) - PbExtra(boxes, second))
 	return 0
 }
 
 func pbResolveOnce(boxes *port.Cells, avail int32, out *port.Cells, scratch *port.Cells) int32 {
+	boxesV := boxes.V
 	// The used inner widths of A, B and C, written into `out`.
 	//
 	// WHEN THE MIDDLE BOX IS GENERATED IT IS RESOLVED FIRST, against
@@ -168,7 +177,7 @@ func pbResolveOnce(boxes *port.Cells, avail int32, out *port.Cells, scratch *por
 	port.CellsDrop(scratch, 0)
 	var f int32 = 0
 	for f < 7 {
-		port.CellsPush(scratch, port.CellsAt(boxes, 7+f))
+		port.CellsPush(scratch, boxesV[7+f])
 		f += 1
 	}
 	port.CellsPush(scratch, 1)
@@ -202,6 +211,7 @@ func pbResolveOnce(boxes *port.Cells, avail int32, out *port.Cells, scratch *por
 }
 
 func pbViolates(boxes *port.Cells, used *port.Cells, i int32, upper int32) int32 {
+	usedV := used.V
 	// Whether box i breaks the bound named by `upper` -- 1 for
 	// `max-width`, 0 for `min-width`. A box that is not generated
 	// has no width to bound.
@@ -213,7 +223,7 @@ func pbViolates(boxes *port.Cells, used *port.Cells, i int32, upper int32) int32
 		if mx == PbAuto() {
 			return 0
 		}
-		if port.CellsAt(used, i) > mx {
+		if usedV[i] > mx {
 			return 1
 		}
 		return 0
@@ -222,13 +232,14 @@ func pbViolates(boxes *port.Cells, used *port.Cells, i int32, upper int32) int32
 	if mn == PbAuto() {
 		return 0
 	}
-	if port.CellsAt(used, i) < mn {
+	if usedV[i] < mn {
 		return 1
 	}
 	return 0
 }
 
 func pbPin(boxes *port.Cells, used *port.Cells, work *port.Cells, upper int32) int32 {
+	boxesV := boxes.V
 	// A copy of the three rows with every violating box's `width`
 	// replaced by the bound it broke, and 1 if any was. The copy is
 	// made rather than the original edited because `boxes` is the
@@ -242,7 +253,7 @@ func pbPin(boxes *port.Cells, used *port.Cells, work *port.Cells, upper int32) i
 		var bad int32 = pbViolates(boxes, used, i, upper)
 		var f int32 = 0
 		for f < 7 {
-			port.CellsPush(work, port.CellsAt(boxes, base+f))
+			port.CellsPush(work, boxesV[base+f])
 			f += 1
 		}
 		if bad == 1 {
@@ -277,6 +288,7 @@ func PbResolve(boxes *port.Cells, avail int32, out *port.Cells, scratch *port.Ce
 }
 
 func PbPosition(boxes *port.Cells, used *port.Cells, avail int32, i int32) int32 {
+	usedV := used.V
 	// Where the box's OUTER edge starts, §5.3.2.4: A is flush with the
 	// start edge, C with the end edge, and B is centred -- centred in
 	// the CONTAINING BLOCK rather than in what is left between A and
@@ -289,21 +301,24 @@ func PbPosition(boxes *port.Cells, used *port.Cells, avail int32, i int32) int32
 		return 0
 	}
 	if i == 2 {
-		return avail - PbOuter(boxes, 2, port.CellsAt(used, 2))
+		return avail - PbOuter(boxes, 2, usedV[2])
 	}
-	return (avail - PbOuter(boxes, 1, port.CellsAt(used, 1))) / 2
+	return (avail - PbOuter(boxes, 1, usedV[1])) / 2
 }
 
 func PbStartMargin(out *port.Cells) int32 {
-	return port.CellsAt(out, 0)
+	outV := out.V
+	return outV[0]
 }
 
 func PbSize(out *port.Cells) int32 {
-	return port.CellsAt(out, 1)
+	outV := out.V
+	return outV[1]
 }
 
 func PbEndMargin(out *port.Cells) int32 {
-	return port.CellsAt(out, 2)
+	outV := out.V
+	return outV[2]
 }
 
 func PbFixed(avail int32, bstart int32, pstart int32, pend int32, bend int32, size int32, mstart int32, mend int32, endgives int32, out *port.Cells) int32 {

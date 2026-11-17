@@ -46,23 +46,28 @@ func CaNone() int32 {
 }
 
 func CaCount(items *port.Cells) int32 {
-	return port.CellsLen(items) / 4
+	itemsV := items.V
+	return int32(len(itemsV)) / 4
 }
 
 func CaOuter(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, i*4)
+	itemsV := items.V
+	return itemsV[i*4]
 }
 
 func CaAlign(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*4)+1)
+	itemsV := items.V
+	return itemsV[(i*4)+1]
 }
 
 func CaAscent(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*4)+2)
+	itemsV := items.V
+	return itemsV[(i*4)+2]
 }
 
 func CaAutoMargin(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*4)+3)
+	itemsV := items.V
+	return itemsV[(i*4)+3]
 }
 
 func CaBaselined(items *port.Cells, i int32) int32 {

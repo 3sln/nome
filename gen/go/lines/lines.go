@@ -39,6 +39,7 @@ func LnUnmeasured(cp int32) int32 {
 }
 
 func LnVisibleEnd(text *port.Cells, start int32, end int32) int32 {
+	textV := text.V
 	// Where the measured part of a line ends: `end`, less whatever the
 	// line does not measure. Never before `start` -- a line of nothing
 	// but spaces measures zero and is still a line.
@@ -47,7 +48,7 @@ func LnVisibleEnd(text *port.Cells, start int32, end int32) int32 {
 	for going == 1 {
 		if e <= start {
 			going = 0
-		} else if LnUnmeasured(port.CellsAt(text, e-1)) == 1 {
+		} else if LnUnmeasured(textV[e-1]) == 1 {
 			e -= 1
 		} else {
 			going = 0
@@ -77,6 +78,7 @@ func lnAsciiLetter(cp int32) int32 {
 }
 
 func lnLetterPair(tailor int32, text *port.Cells, at int32) int32 {
+	textV := text.V
 	// 1 when UAX #14 can only answer NO BREAK between `at` and `at + 1`
 	// (D1098): two ASCII letters, both AL (LB1), untailored (`tailor`
 	// nought: no break-all class rewrite, no §5.2 addition, which needs
@@ -87,21 +89,22 @@ func lnLetterPair(tailor int32, text *port.Cells, at int32) int32 {
 	if tailor != 0 {
 		return 0
 	}
-	if (at + 1) >= port.CellsLen(text) {
+	if (at + 1) >= int32(len(textV)) {
 		return 0
 	}
-	if lnAsciiLetter(port.CellsAt(text, at)) == 0 {
+	if lnAsciiLetter(textV[at]) == 0 {
 		return 0
 	}
-	return lnAsciiLetter(port.CellsAt(text, at+1))
+	return lnAsciiLetter(textV[at+1])
 }
 
 func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) int32 {
+	textV := text.V
 	// Builds `lx` for `text` shaped into `buf` under `tailor`; answers
 	// 1, or 0 with `lx` empty when the buffer's clusters decrease or
 	// leave the text.
 	port.CellsDrop(lx, 0)
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var g int32 = shape.ShBufferLen(buf)
 	var prev int32 = 0
 	var i int32 = 0
@@ -144,20 +147,23 @@ func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) in
 }
 
 func lnIndexed(text *port.Cells, lx *port.Cells) int32 {
+	textV := text.V
+	lxV := lx.V
 	// 1 when `lx` is an index of a text this long.
-	if port.CellsLen(lx) == 0 {
+	if int32(len(lxV)) == 0 {
 		return 0
 	}
-	if port.CellsAt(lx, 0) != port.CellsLen(text) {
+	if lxV[0] != int32(len(textV)) {
 		return 0
 	}
 	return 1
 }
 
 func lnPaintIndexLength(lx *port.Cells, n int32) int32 {
-	if port.CellsLen(lx) > 1 {
-		if port.CellsAt(lx, port.CellsLen(lx)-1) == -1170001 {
-			var total int32 = port.CellsLen(lx)
+	lxV := lx.V
+	if int32(len(lxV)) > 1 {
+		if lxV[int32(len(lxV))-1] == -1170001 {
+			var total int32 = int32(len(lxV))
 			if (total == ((n * 4) + 5)) || (total == ((n * 6) + 8)) {
 				return total
 			}
@@ -167,37 +173,40 @@ func lnPaintIndexLength(lx *port.Cells, n int32) int32 {
 }
 
 func LnRefine(text *port.Cells, buf *port.Cells, precision *port.Cells, lx *port.Cells, painted *port.Cells) int32 {
+	textV := text.V
+	precisionV := precision.V
+	lxV := lx.V
 	port.CellsDrop(painted, 0)
 	if lnIndexed(text, lx) == 0 {
 		return 0
 	}
 	var copyAt int32 = 0
-	for copyAt < lnPaintIndexLength(lx, port.CellsLen(text)) {
-		port.CellsPush(painted, port.CellsAt(lx, copyAt))
+	for copyAt < lnPaintIndexLength(lx, int32(len(textV))) {
+		port.CellsPush(painted, lxV[copyAt])
 		copyAt += 1
 	}
-	if port.CellsLen(precision) != shape.ShBufferLen(buf) {
+	if int32(len(precisionV)) != shape.ShBufferLen(buf) {
 		return 0
 	}
 	var x int32 = 0
 	var j int32 = 0
 	var sum int32 = 0
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var g int32 = shape.ShBufferLen(buf)
 	for x <= n {
 		for (j < g) && (shape.ShClusterAt(buf, j) < x) {
-			var cp int32 = port.CellsAt(text, shape.ShClusterAt(buf, j))
+			var cp int32 = textV[shape.ShClusterAt(buf, j)]
 			if (cp != 9) && ((cp != 10) && ((cp != 13) && (cp != 65532))) {
-				sum += port.CellsAt(precision, j)
+				sum += precisionV[j]
 			}
 			j += 1
 		}
 		var correction int32 = sum / 64
-		var had int32 = port.CellsAt(lx, 2+x)
+		var had int32 = lxV[2+x]
 		if sum < 0 {
 			correction = 0 - (((0 - sum) + 63) / 64)
 		}
-		port.CellsSet(lx, 2+x, had+correction)
+		lxV[2+x] = (had + correction)
 		x += 1
 	}
 	return 1
@@ -212,19 +221,20 @@ func LnCssMarker() int32 {
 }
 
 func LnCssAt(lx *port.Cells, at int32, field int32) int32 {
-	var total int32 = port.CellsLen(lx)
+	lxV := lx.V
+	var total int32 = int32(len(lxV))
 	if total < 2 {
 		return -1
 	}
-	if port.CellsAt(lx, total-1) != LnCssMarker() {
+	if lxV[total-1] != LnCssMarker() {
 		return -1
 	}
-	var n int32 = port.CellsAt(lx, 0)
+	var n int32 = lxV[0]
 	if (total != ((n * 4) + 5)) && (total != ((n * 6) + 8)) {
 		return -1
 	}
 	if (at >= 0) && (at < n) {
-		return port.CellsAt(lx, (total-((n*2)+2))+((at*2)+field))
+		return lxV[(total-((n*2)+2))+((at*2)+field)]
 	}
 	return -1
 }
@@ -237,12 +247,13 @@ func LnCssWraps(lx *port.Cells, at int32) int32 {
 }
 
 func LnCssMode(lx *port.Cells, mode int32) int32 {
-	var total int32 = port.CellsLen(lx)
+	lxV := lx.V
+	var total int32 = int32(len(lxV))
 	if total > 1 {
-		if port.CellsAt(lx, total-1) == LnCssMarker() {
-			var n int32 = port.CellsAt(lx, 0)
+		if lxV[total-1] == LnCssMarker() {
+			var n int32 = lxV[0]
 			if (total == ((n * 4) + 5)) || (total == ((n * 6) + 8)) {
-				port.CellsSet(lx, total-2, mode)
+				lxV[total-2] = mode
 			}
 		}
 	}
@@ -250,10 +261,11 @@ func LnCssMode(lx *port.Cells, mode int32) int32 {
 }
 
 func lnNormalVisibleEnd(text *port.Cells, start int32, end int32) int32 {
+	textV := text.V
 	var e int32 = end
 	var going int32 = 1
 	for (e > start) && (going == 1) {
-		var cp int32 = port.CellsAt(text, e-1)
+		var cp int32 = textV[e-1]
 		if LnUnmeasured(cp) == 1 {
 			e -= 1
 		} else if cp < 5760 {
@@ -268,18 +280,20 @@ func lnNormalVisibleEnd(text *port.Cells, start int32, end int32) int32 {
 }
 
 func LnVisibleEndX(text *port.Cells, lx *port.Cells, start int32, end int32) int32 {
+	textV := text.V
+	lxV := lx.V
 	if LnCssAt(lx, start, 0) < 0 {
 		return lnNormalVisibleEnd(text, start, end)
 	}
 	var e int32 = end
 	var going int32 = 1
 	for (e > start) && (going == 1) {
-		var cp int32 = port.CellsAt(text, e-1)
+		var cp int32 = textV[e-1]
 		var ws int32 = LnCssAt(lx, e-1, 0)
 		if (cp == 10) || (cp == 13) {
 			e -= 1
 		} else if ((LnUnmeasured(cp) == 1) || (wspace.WsOtherSeparator(cp) == 1)) && ((ws != wspace.WsPre()) && (ws != wspace.WsBreakSpaces())) {
-			if (ws == wspace.WsPreWrap()) && (port.CellsAt(lx, port.CellsLen(lx)-2) == 2) {
+			if (ws == wspace.WsPreWrap()) && (lxV[int32(len(lxV))-2] == 2) {
 				going = 0
 			} else {
 				e -= 1
@@ -296,20 +310,22 @@ func LnInlineMarker() int32 {
 }
 
 func lnInlineExtra(lx *port.Cells, n int32, from int32, to int32) int32 {
-	if port.CellsLen(lx) >= ((n * 4) + 6) {
-		if port.CellsAt(lx, (n*2)+3) == LnInlineMarker() {
-			return port.CellsAt(lx, ((n*2)+4)+from)
+	lxV := lx.V
+	if int32(len(lxV)) >= ((n * 4) + 6) {
+		if lxV[(n*2)+3] == LnInlineMarker() {
+			return lxV[((n*2)+4)+from]
 		}
 	}
 	return 0
 }
 
 func LnWidthX(text *port.Cells, buf *port.Cells, lx *port.Cells, start int32, end int32) int32 {
+	lxV := lx.V
 	// `ln-width`, read from the index when there is one.
 	if lnIndexed(text, lx) == 0 {
 		return LnWidth(text, buf, start, end)
 	}
-	var n int32 = port.CellsAt(lx, 0)
+	var n int32 = lxV[0]
 	var from int32 = start
 	var to int32 = LnVisibleEndX(text, lx, start, end)
 	if from < 0 {
@@ -321,7 +337,7 @@ func LnWidthX(text *port.Cells, buf *port.Cells, lx *port.Cells, start int32, en
 	if to <= from {
 		return 0
 	}
-	return (port.CellsAt(lx, 2+to) - port.CellsAt(lx, 2+from)) + lnInlineExtra(lx, n, from, to)
+	return (lxV[2+to] - lxV[2+from]) + lnInlineExtra(lx, n, from, to)
 }
 
 func LnPaintWidthX(text *port.Cells, buf *port.Cells, lx *port.Cells, start int32, end int32, room int32) int32 {
@@ -344,13 +360,14 @@ func LnPaintWidthX(text *port.Cells, buf *port.Cells, lx *port.Cells, start int3
 }
 
 func LnBreakX(text *port.Cells, lx *port.Cells, tailor int32, at int32) int32 {
+	lxV := lx.V
 	// `lb-break-between-t`, read from the index when it was built
 	// under this tailoring.
 	if lnIndexed(text, lx) == 1 {
-		if port.CellsAt(lx, 1) == tailor {
+		if lxV[1] == tailor {
 			if at >= 0 {
-				if at < port.CellsAt(lx, 0) {
-					return port.CellsAt(lx, (3+port.CellsAt(lx, 0))+at)
+				if at < lxV[0] {
+					return lxV[(3+lxV[0])+at]
 				}
 			}
 		}
@@ -413,6 +430,7 @@ func lnScanLine(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, 
 }
 
 func lnClusterFit(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, start int32, limit int32) int32 {
+	lxV := lx.V
 	// The last cluster boundary at or before `limit` that fits the
 	// available width -- and the FIRST one when even that does not,
 	// because a line has to advance and one cluster is the smallest
@@ -432,7 +450,7 @@ func lnClusterFit(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32
 		if i >= limit {
 			going = 0
 		} else if graphemes.GrBreakFrom(text, start, i) == 1 {
-			if (LnCssAt(lx, i, 0) < 0) || ((LnCssAt(lx, i, 1) < LnCssNoWrap()) && ((LnCssAt(lx, i, 1) > 0) && ((port.CellsAt(lx, port.CellsLen(lx)-2) != 1) || (LnCssAt(lx, i, 1) == LnOwAnywhere())))) {
+			if (LnCssAt(lx, i, 0) < 0) || ((LnCssAt(lx, i, 1) < LnCssNoWrap()) && ((LnCssAt(lx, i, 1) > 0) && ((lxV[int32(len(lxV))-2] != 1) || (LnCssAt(lx, i, 1) == LnOwAnywhere())))) {
 				var end int32 = i + 1
 				if LnWidthX(text, buf, lx, start, end) <= avail {
 					best = end
@@ -567,16 +585,18 @@ func LnSpotStride() int32 {
 }
 
 func LnSpotInline(spots *port.Cells, i int32) int32 {
+	spotsV := spots.V
 	// Where a line begins across the container: past any float on the
 	// start side, which is not nought as soon as one is beside it.
-	return port.CellsAt(spots, i*LnSpotStride())
+	return spotsV[i*LnSpotStride()]
 }
 
 func LnSpotTop(spots *port.Cells, i int32) int32 {
+	spotsV := spots.V
 	// And where it sits down the container, which a caller cannot get
 	// by multiplying: a line shifted past a float takes every line
 	// under it down as well.
-	return port.CellsAt(spots, (i*LnSpotStride())+1)
+	return spotsV[(i*LnSpotStride())+1]
 }
 
 func LnBandTo(top int32, height int32) int32 {
@@ -595,10 +615,11 @@ func LnBandTo(top int32, height int32) int32 {
 }
 
 func lnUnitEnd(text *port.Cells, start int32) int32 {
+	textV := text.V
 	// The end of the first typographic character unit at `start`: UAX
 	// #29's first grapheme cluster boundary after it, or the end of the
 	// text, which GB2 makes a boundary anyway.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = start
 	for i < n {
 		if graphemes.GrBreakFrom(text, start, i) == 1 {
@@ -698,6 +719,7 @@ func lnLetter(cp int32) int32 {
 }
 
 func LnHyphens(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, left int32, right int32, mode int32) int32 {
+	textV := text.V
 	// Every hyphenation point in the text, as an index into it --
 	// ascending, and each one a position a line may END at.
 	//
@@ -712,17 +734,17 @@ func LnHyphens(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port
 	if mode != LnHyAuto() {
 		return 0
 	}
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = 0
 	for i < n {
-		if lnLetter(port.CellsAt(text, i)) == 0 {
+		if lnLetter(textV[i]) == 0 {
 			i += 1
 		} else {
 			port.CellsDrop(word, 0)
 			var j int32 = i
 			for j < n {
-				if lnLetter(port.CellsAt(text, j)) == 1 {
-					port.CellsPush(word, port.CellsAt(text, j))
+				if lnLetter(textV[j]) == 1 {
+					port.CellsPush(word, textV[j])
 					j += 1
 				} else {
 					j = n
@@ -742,12 +764,13 @@ func LnHyphens(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port
 }
 
 func lnHasPoint(hyps *port.Cells, at int32) int32 {
+	hypsV := hyps.V
 	// Is `at` one of the hyphenation points? A SCAN, because a
 	// paragraph has few of them and the fit loop asks in order.
-	var n int32 = port.CellsLen(hyps)
+	var n int32 = int32(len(hypsV))
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(hyps, i) == at {
+		if hypsV[i] == at {
 			return 1
 		}
 		i += 1
@@ -901,43 +924,50 @@ func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cel
 }
 
 func LnLineCount(out *port.Cells) int32 {
-	var total int32 = port.CellsLen(out)
+	outV := out.V
+	var total int32 = int32(len(outV))
 	if total > 1 {
-		if port.CellsAt(out, total-2) == -1170002 {
-			return port.CellsAt(out, total-1)
+		if outV[total-2] == -1170002 {
+			return outV[total-1]
 		}
 	}
-	return port.CellsLen(out) / 3
+	return int32(len(outV)) / 3
 }
 
 func LnLineStart(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, i*3)
+	outV := out.V
+	return outV[i*3]
 }
 
 func LnLineEnd(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, (i*3)+1)
+	outV := out.V
+	return outV[(i*3)+1]
 }
 
 func LnLineWidth(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, (i*3)+2)
+	outV := out.V
+	return outV[(i*3)+2]
 }
 
 func LnVisibleLineEnd(text *port.Cells, out *port.Cells, line int32) int32 {
-	var total int32 = port.CellsLen(out)
+	outV := out.V
+	var total int32 = int32(len(outV))
 	if total > 1 {
-		if port.CellsAt(out, total-2) == -1170002 {
+		if outV[total-2] == -1170002 {
 			var count int32 = LnLineCount(out)
-			return port.CellsAt(out, (count*3)+line)
+			return outV[(count*3)+line]
 		}
 	}
 	return LnVisibleEnd(text, LnLineStart(out, line), LnLineEnd(out, line))
 }
 
 func LnRenderLines(text *port.Cells, controls *port.Cells, out *port.Cells) int32 {
+	textV := text.V
+	controlsV := controls.V
 	// Fitting width and visible source end are separate: hanging spaces
 	// are preserved text. Optional ends follow unchanged triples, with
 	// a count/marker footer. Default paragraphs retain their old arena.
-	if port.CellsLen(controls) == 0 {
+	if int32(len(controlsV)) == 0 {
 		var total int32 = port.CellsLen(out)
 		if total > 1 {
 			if port.CellsAt(out, total-2) == -1170002 {
@@ -958,10 +988,10 @@ func LnRenderLines(text *port.Cells, controls *port.Cells, out *port.Cells) int3
 		var to int32 = end
 		var going int32 = 1
 		for (to > from) && (going == 1) {
-			var cp int32 = port.CellsAt(text, to-1)
+			var cp int32 = textV[to-1]
 			var ws int32 = 0
-			if port.CellsLen(controls) > 0 {
-				ws = port.CellsAt(controls, (to-1)*3)
+			if int32(len(controlsV)) > 0 {
+				ws = controlsV[(to-1)*3]
 			}
 			if (cp == 10) || (cp == 13) {
 				to -= 1
@@ -1074,6 +1104,7 @@ func LnWordSeparator(cp int32) int32 {
 }
 
 func LnOpportunities(text *port.Cells, start int32, end int32) int32 {
+	textV := text.V
 	// How many places a justified line can be stretched at: the word
 	// separators INSIDE it, which is not the ones in it -- the space
 	// that hangs off the end is not between anything and cannot be
@@ -1092,7 +1123,7 @@ func LnOpportunities(text *port.Cells, start int32, end int32) int32 {
 	var i int32 = start
 	var n int32 = 0
 	for i < e {
-		if LnWordSeparator(port.CellsAt(text, i)) == 1 {
+		if LnWordSeparator(textV[i]) == 1 {
 			n += 1
 		}
 		i += 1

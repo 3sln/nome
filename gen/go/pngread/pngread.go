@@ -600,16 +600,17 @@ func PrPassRowbytes(img []byte, pass int32) int32 {
 }
 
 func prAt(raw *port.Cells, i int32) int32 {
+	rawV := raw.V
 	// §9.2: `the bytes to the left of the first pixel in a
 	// scanline shall be treated as being zero`, and so shall the
 	// whole of a prior scanline that does not exist.
 	if i < 0 {
 		return 0
 	}
-	if i >= port.CellsLen(raw) {
+	if i >= int32(len(rawV)) {
 		return 0
 	}
-	return port.CellsAt(raw, i)
+	return rawV[i]
 }
 
 func PrMax(depth int32) int32 {
@@ -640,6 +641,7 @@ func PrScale(v int32, depth int32) int32 {
 }
 
 func PrSampleAt(raw *port.Cells, from int32, stride int32, depth int32, chans int32, x int32, y int32, ch int32) int32 {
+	rawV := raw.V
 	// One sample out of a buffer of scanlines, given the shape of
 	// the buffer rather than the shape of the file -- which is the
 	// same question asked of the image and of each of an interlaced
@@ -658,7 +660,7 @@ func PrSampleAt(raw *port.Cells, from int32, stride int32, depth int32, chans in
 	if cursor < int64(0) {
 		return 0
 	}
-	if cursor >= int64(port.CellsLen(raw)) {
+	if cursor >= int64(int32(len(rawV))) {
 		return 0
 	}
 	var spot int32 = int32(cursor)
@@ -671,21 +673,21 @@ func PrSampleAt(raw *port.Cells, from int32, stride int32, depth int32, chans in
 	if ch >= chans {
 		return 0
 	}
-	if spot >= port.CellsLen(raw) {
+	if spot >= int32(len(rawV)) {
 		return 0
 	}
 	if depth == 16 {
-		if (spot + 1) >= port.CellsLen(raw) {
+		if (spot + 1) >= int32(len(rawV)) {
 			return 0
 		}
-		return (port.CellsAt(raw, spot) * 256) + port.CellsAt(raw, spot+1)
+		return (rawV[spot] * 256) + rawV[spot+1]
 	}
 	if depth == 8 {
-		return port.CellsAt(raw, spot)
+		return rawV[spot]
 	}
 	var within int32 = int32(bit % int64(8))
 	var shift int32 = (8 - depth) - within
-	var v int32 = port.CellsAt(raw, spot)
+	var v int32 = rawV[spot]
 	var i int32 = 0
 	for i < shift {
 		v = v / 2
@@ -695,6 +697,7 @@ func PrSampleAt(raw *port.Cells, from int32, stride int32, depth int32, chans in
 }
 
 func PrPutSample(raw *port.Cells, from int32, stride int32, depth int32, chans int32, x int32, y int32, ch int32, v int32) int32 {
+	rawV := raw.V
 	// The same sample, written. THE OTHER BITS OF THE BYTE BELONG
 	// TO OTHER PIXELS: at a depth below eight this reads what is
 	// there, clears the field and puts the value in it, because a
@@ -705,7 +708,7 @@ func PrPutSample(raw *port.Cells, from int32, stride int32, depth int32, chans i
 	if cursor < int64(0) {
 		return 0
 	}
-	if cursor >= int64(port.CellsLen(raw)) {
+	if cursor >= int64(int32(len(rawV))) {
 		return 0
 	}
 	var spot int32 = int32(cursor)
@@ -718,19 +721,19 @@ func PrPutSample(raw *port.Cells, from int32, stride int32, depth int32, chans i
 	if ch >= chans {
 		return 0
 	}
-	if spot >= port.CellsLen(raw) {
+	if spot >= int32(len(rawV)) {
 		return 0
 	}
 	if depth == 16 {
-		if (spot + 1) >= port.CellsLen(raw) {
+		if (spot + 1) >= int32(len(rawV)) {
 			return 0
 		}
-		port.CellsSet(raw, spot, v/256)
-		port.CellsSet(raw, spot+1, v%256)
+		rawV[spot] = (v / 256)
+		rawV[spot+1] = (v % 256)
 		return 0
 	}
 	if depth == 8 {
-		port.CellsSet(raw, spot, v)
+		rawV[spot] = v
 		return 0
 	}
 	var within int32 = int32(bit % int64(8))
@@ -742,13 +745,14 @@ func PrPutSample(raw *port.Cells, from int32, stride int32, depth int32, chans i
 		step *= 2
 		i += 1
 	}
-	var was int32 = port.CellsAt(raw, spot)
+	var was int32 = rawV[spot]
 	var kept int32 = was - (((was / step) & top) * step)
-	port.CellsSet(raw, spot, kept+((v&top)*step))
+	rawV[spot] = (kept + ((v & top) * step))
 	return 0
 }
 
 func PrUnfilter(raw *port.Cells, from int32, w int32, h int32, bpp int32) int32 {
+	rawV := raw.V
 	// Undo the filtering of `h` rows of `w` bytes each, starting at
 	// `from`, where every row is a filter byte and then its bytes.
 	//
@@ -764,7 +768,7 @@ func PrUnfilter(raw *port.Cells, from int32, w int32, h int32, bpp int32) int32 
 	var y int32 = 0
 	for y < h {
 		var row int32 = from + (y * stride)
-		var t int32 = port.CellsAt(raw, row)
+		var t int32 = rawV[row]
 		var i int32 = 0
 		for i < w {
 			var at int32 = (row + 1) + i
@@ -773,14 +777,14 @@ func PrUnfilter(raw *port.Cells, from int32, w int32, h int32, bpp int32) int32 
 			var upleft int32 = prAt(raw, (at-stride)-bpp)
 			if y == 0 {
 				if i < bpp {
-					port.CellsSet(raw, at, (port.CellsAt(raw, at)+png.PnPred(t, 0, 0, 0))%256)
+					rawV[at] = ((rawV[at] + png.PnPred(t, 0, 0, 0)) % 256)
 				} else {
-					port.CellsSet(raw, at, (port.CellsAt(raw, at)+png.PnPred(t, left, 0, 0))%256)
+					rawV[at] = ((rawV[at] + png.PnPred(t, left, 0, 0)) % 256)
 				}
 			} else if i < bpp {
-				port.CellsSet(raw, at, (port.CellsAt(raw, at)+png.PnPred(t, 0, up, 0))%256)
+				rawV[at] = ((rawV[at] + png.PnPred(t, 0, up, 0)) % 256)
 			} else {
-				port.CellsSet(raw, at, (port.CellsAt(raw, at)+png.PnPred(t, left, up, upleft))%256)
+				rawV[at] = ((rawV[at] + png.PnPred(t, left, up, upleft)) % 256)
 			}
 			i += 1
 		}
@@ -1299,6 +1303,7 @@ func PrAlphaPlane(img []byte, raw *port.Cells, alpha *port.Cells) int32 {
 }
 
 func PrColourPlane(img []byte, raw *port.Cells, out *port.Cells) int32 {
+	rawV := raw.V
 	// The colour samples with the alpha taken out, packed the way
 	// the file packs them -- which for colour types 4 and 6 is
 	// every sample but the last of each pixel, and for the others
@@ -1314,10 +1319,10 @@ func PrColourPlane(img []byte, raw *port.Cells, out *port.Cells) int32 {
 	var w int32 = PrWidth(img)
 	var h int32 = PrHeight(img)
 	if PrOpaqueType(img) == 1 {
-		var n int32 = port.CellsLen(raw)
+		var n int32 = int32(len(rawV))
 		var i int32 = 0
 		for i < n {
-			port.CellsPush(out, port.CellsAt(raw, i))
+			port.CellsPush(out, rawV[i])
 			i += 1
 		}
 		return PrOk()

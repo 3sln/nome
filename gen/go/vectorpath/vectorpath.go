@@ -99,10 +99,11 @@ func VpClose(p *port.Cells) int32 {
 }
 
 func VpValid(p *port.Cells, from int32, count int32) int32 {
-	if (from < 0) || (from > port.CellsLen(p)) {
+	pV := p.V
+	if (from < 0) || (from > int32(len(pV))) {
 		return 0
 	}
-	if (count < 0) || (count > (port.CellsLen(p) - from)) {
+	if (count < 0) || (count > (int32(len(pV)) - from)) {
 		return 0
 	}
 	var end int32 = from + count
@@ -112,8 +113,8 @@ func VpValid(p *port.Cells, from int32, count int32) int32 {
 		if (at + 2) > end {
 			return 0
 		}
-		var op int32 = port.CellsAt(p, at)
-		var n int32 = port.CellsAt(p, at+1)
+		var op int32 = pV[at]
+		var n int32 = pV[at+1]
 		if op == 1 {
 			have = 1
 		}
@@ -131,7 +132,7 @@ func VpValid(p *port.Cells, from int32, count int32) int32 {
 		}
 		var i int32 = 0
 		for i < n {
-			var v int32 = port.CellsAt(p, (at+2)+i)
+			var v int32 = pV[(at+2)+i]
 			if (v > VpLimit()) || (v < (0 - VpLimit())) {
 				return 0
 			}
@@ -154,14 +155,15 @@ func VpQuadratic(p *port.Cells, x int32, y int32, qx int32, qy int32, ex int32, 
 }
 
 func VpTransform(m *port.Cells, offset int32, x int32, y int32, axis int32) int32 {
+	mV := m.V
 	// Q16 matrix, translations at path precision. Input/product guards
 	// make both multiply-adds <2^56, before any I64 operation.
 	if (VpAbs(x) > VpLimit()) || (VpAbs(y) > VpLimit()) {
 		return VpError()
 	}
-	var a int32 = port.CellsAt(m, offset+axis)
-	var c int32 = port.CellsAt(m, (offset+axis)+2)
-	var e int32 = port.CellsAt(m, (offset+axis)+4)
+	var a int32 = mV[offset+axis]
+	var c int32 = mV[(offset+axis)+2]
+	var e int32 = mV[(offset+axis)+4]
 	if (VpAbs(a) > VpLimit()) || ((VpAbs(c) > VpLimit()) || (VpAbs(e) > VpLimit())) {
 		return VpError()
 	}
@@ -191,11 +193,12 @@ func VpStrokePad(width int32, linecap int32, join int32, miter int32) int32 {
 }
 
 func VpDashPeriod(dash *port.Cells) int32 {
+	dashV := dash.V
 	var sum int64 = int64(0)
 	var i int32 = 0
-	var n int32 = port.CellsLen(dash)
+	var n int32 = int32(len(dashV))
 	for i < n {
-		var v int32 = port.CellsAt(dash, i)
+		var v int32 = dashV[i]
 		if (v < 0) || (v > VpLimit()) {
 			return VpError()
 		}
@@ -223,14 +226,16 @@ func VpDashPhase(offset int32, period int32) int32 {
 }
 
 func VpCompose(left *port.Cells, right *port.Cells, out *port.Cells) int32 {
+	leftV := left.V
+	rightV := right.V
 	// Composition left(right(p)), retaining the CTM for native strokes.
 	port.CellsDrop(out, 0)
-	if (port.CellsLen(left) != 6) || (port.CellsLen(right) != 6) {
+	if (int32(len(leftV)) != 6) || (int32(len(rightV)) != 6) {
 		return 0
 	}
 	var i int32 = 0
 	for i < 6 {
-		if (VpAbs(port.CellsAt(left, i)) > VpLimit()) || (VpAbs(port.CellsAt(right, i)) > VpLimit()) {
+		if (VpAbs(leftV[i]) > VpLimit()) || (VpAbs(rightV[i]) > VpLimit()) {
 			return 0
 		}
 		i += 1
@@ -239,10 +244,10 @@ func VpCompose(left *port.Cells, right *port.Cells, out *port.Cells) int32 {
 	for col < 2 {
 		var row int32 = 0
 		for row < 2 {
-			var a int32 = port.CellsAt(left, row)
-			var c int32 = port.CellsAt(left, row+2)
-			var b int32 = port.CellsAt(right, col*2)
-			var d int32 = port.CellsAt(right, (col*2)+1)
+			var a int32 = leftV[row]
+			var c int32 = leftV[row+2]
+			var b int32 = rightV[col*2]
+			var d int32 = rightV[(col*2)+1]
 			var value int32 = VpDiv((int64(a)*int64(b))+(int64(c)*int64(d)), int64(65536))
 			if value == VpError() {
 				port.CellsDrop(out, 0)
@@ -253,8 +258,8 @@ func VpCompose(left *port.Cells, right *port.Cells, out *port.Cells) int32 {
 		}
 		col += 1
 	}
-	var x int32 = port.CellsAt(right, 4)
-	var y int32 = port.CellsAt(right, 5)
+	var x int32 = rightV[4]
+	var y int32 = rightV[5]
 	var ex int32 = VpTransform(left, 0, x, y, 0)
 	var ey int32 = VpTransform(left, 0, x, y, 1)
 	if (ex == VpError()) || (ey == VpError()) {
@@ -267,8 +272,9 @@ func VpCompose(left *port.Cells, right *port.Cells, out *port.Cells) int32 {
 }
 
 func VpBounds(p *port.Cells, pad int32, out *port.Cells) int32 {
+	pV := p.V
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(p)
+	var n int32 = int32(len(pV))
 	if (n == 0) || ((pad < 0) || (VpValid(p, 0, n) == 0)) {
 		return 0
 	}
@@ -278,11 +284,11 @@ func VpBounds(p *port.Cells, pad int32, out *port.Cells) int32 {
 	var maxy int32 = 0 - VpLimit()
 	var at int32 = 0
 	for at < n {
-		var commandcells int32 = port.CellsAt(p, at+1)
+		var commandcells int32 = pV[at+1]
 		var i int32 = 0
 		for i < commandcells {
-			var x int32 = port.CellsAt(p, at+2+i)
-			var y int32 = port.CellsAt(p, at+3+i)
+			var x int32 = pV[at+2+i]
+			var y int32 = pV[at+3+i]
 			if x < minx {
 				minx = x
 			}
@@ -314,15 +320,16 @@ func VpBounds(p *port.Cells, pad int32, out *port.Cells) int32 {
 }
 
 func VpLocalTolerance(m *port.Cells, wanted int32) int32 {
+	mV := m.V
 	// An output L-infinity error budget, pulled through the CTM's
 	// maximum absolute row sum. Floor rather than round a budget up.
-	if (port.CellsLen(m) != 6) || ((wanted < 1) || (wanted > VpLimit())) {
+	if (int32(len(mV)) != 6) || ((wanted < 1) || (wanted > VpLimit())) {
 		return 0
 	}
-	var a int32 = VpAbs(port.CellsAt(m, 0))
-	var b int32 = VpAbs(port.CellsAt(m, 1))
-	var c int32 = VpAbs(port.CellsAt(m, 2))
-	var d int32 = VpAbs(port.CellsAt(m, 3))
+	var a int32 = VpAbs(mV[0])
+	var b int32 = VpAbs(mV[1])
+	var c int32 = VpAbs(mV[2])
+	var d int32 = VpAbs(mV[3])
 	if ((a > VpLimit()) || (b > VpLimit())) || ((c > VpLimit()) || (d > VpLimit())) {
 		return 0
 	}

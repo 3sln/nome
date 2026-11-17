@@ -122,15 +122,18 @@ func StCopy(struts *port.Cells, row int32) int32 {
 }
 
 func StCount(struts *port.Cells) int32 {
-	return port.CellsLen(struts) / StStride()
+	strutsV := struts.V
+	return int32(len(strutsV)) / StStride()
 }
 
 func StAt(struts *port.Cells, row int32, field int32) int32 {
-	return port.CellsAt(struts, (row*StStride())+field)
+	strutsV := struts.V
+	return strutsV[(row*StStride())+field]
 }
 
 func stSet(struts *port.Cells, row int32, field int32, v int32) int32 {
-	port.CellsSet(struts, (row*StStride())+field, v)
+	strutsV := struts.V
+	strutsV[(row*StStride())+field] = v
 	return 0
 }
 

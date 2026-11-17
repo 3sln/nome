@@ -16,8 +16,9 @@ import (
 )
 
 func ctFind(tape *port.Cells, op int32) int32 {
+	tapeV := tape.V
 	var at int32 = 0
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		if displaylist.DlOp(tape, at) == op {
 			return at
 		}
@@ -27,9 +28,10 @@ func ctFind(tape *port.Cells, op int32) int32 {
 }
 
 func ctCount(tape *port.Cells, op int32) int32 {
+	tapeV := tape.V
 	var at int32 = 0
 	var n int32 = 0
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		if displaylist.DlOp(tape, at) == op {
 			n += 1
 		}
@@ -39,11 +41,12 @@ func ctCount(tape *port.Cells, op int32) int32 {
 }
 
 func ctFindBytes(data *port.Cells, word []byte, start int32) int32 {
+	dataV := data.V
 	var i int32 = start
 	var n int32 = port.BlobLen(word)
-	for (i + n) <= port.CellsLen(data) {
+	for (i + n) <= int32(len(dataV)) {
 		var j int32 = 0
-		for (j < n) && (port.CellsAt(data, i+j) == port.BlobU8(word, j)) {
+		for (j < n) && (dataV[i+j] == port.BlobU8(word, j)) {
 			j += 1
 		}
 		if j == n {

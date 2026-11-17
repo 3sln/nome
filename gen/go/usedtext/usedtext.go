@@ -1388,14 +1388,15 @@ func UtSparseWidth() int32 {
 }
 
 func UtSparseEnd(rows *port.Cells) int32 {
-	var n int32 = port.CellsLen(rows)
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return -1
 	}
-	if port.CellsAt(rows, n-1) != -1156001 {
+	if rowsV[n-1] != -1156001 {
 		return -1
 	}
-	return port.CellsAt(rows, n-3) + (port.CellsAt(rows, n-2) * 5)
+	return rowsV[n-3] + (rowsV[n-2] * 5)
 }
 
 func UtSparsePushPresence(rows *port.Cells, start int32, count int32) int32 {
@@ -1417,25 +1418,27 @@ func UtSparsePushPresence(rows *port.Cells, start int32, count int32) int32 {
 }
 
 func UtSparseCount(rows *port.Cells, slot int32) int32 {
+	rowsV := rows.V
 	var end int32 = UtSparseEnd(rows)
 	var k int32 = slot - UtSparseBase()
 	if end < 0 {
 		return 0
 	}
-	if ((port.CellsLen(rows) - 3) - end) != UtSparseWidth() {
+	if ((int32(len(rowsV)) - 3) - end) != UtSparseWidth() {
 		return -1
 	}
 	if (k < 0) || (k >= UtSparseWidth()) {
 		return -1
 	}
-	return port.CellsAt(rows, end+k)
+	return rowsV[end+k]
 }
 
 func UtDenseLen(rows *port.Cells) int32 {
-	var n int32 = port.CellsLen(rows)
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
 	if n >= 3 {
-		if port.CellsAt(rows, n-1) == -1156001 {
-			return port.CellsAt(rows, n-3)
+		if rowsV[n-1] == -1156001 {
+			return rowsV[n-3]
 		}
 	}
 	return n
@@ -1446,27 +1449,28 @@ func UtNodeCount(rows *port.Cells) int32 {
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {
+	rowsV := rows.V
 	// Where node `el`'s answer for `slot` starts in the rows, or -1
 	// for a node the host filled no row for.
 	if el < 0 {
 		return -1
 	}
 	if slot >= 125 {
-		var sparseLength int32 = port.CellsLen(rows)
+		var sparseLength int32 = int32(len(rowsV))
 		if sparseLength < 3 {
 			return -1
 		}
-		if port.CellsAt(rows, sparseLength-1) != -1156001 {
+		if rowsV[sparseLength-1] != -1156001 {
 			return -1
 		}
-		var start int32 = port.CellsAt(rows, sparseLength-3)
+		var start int32 = rowsV[sparseLength-3]
 		var lo int32 = 0
-		var hi int32 = port.CellsAt(rows, sparseLength-2) - 1
+		var hi int32 = rowsV[sparseLength-2] - 1
 		for lo <= hi {
 			var mid int32 = (lo + hi) / 2
 			var rec int32 = start + (mid * 5)
-			var node int32 = port.CellsAt(rows, rec)
-			var field int32 = port.CellsAt(rows, rec+1)
+			var node int32 = rowsV[rec]
+			var field int32 = rowsV[rec+1]
 			if (node == el) && (field == slot) {
 				return rec + 2
 			}
@@ -1489,6 +1493,7 @@ func UtAt(rows *port.Cells, el int32, slot int32) int32 {
 }
 
 func UtWriter(rows *port.Cells, el int32, slot int32) int32 {
+	rowsV := rows.V
 	// The element node `el`'s answer for `slot` was written on: the
 	// row's third cell, or `el` itself where that is -1 or the host
 	// filled no row (D1038).
@@ -1496,7 +1501,7 @@ func UtWriter(rows *port.Cells, el int32, slot int32) int32 {
 	if i < 0 {
 		return el
 	}
-	var w int32 = port.CellsAt(rows, i+2)
+	var w int32 = rowsV[i+2]
 	if w < 0 {
 		return el
 	}
@@ -1504,13 +1509,14 @@ func UtWriter(rows *port.Cells, el int32, slot int32) int32 {
 }
 
 func UtWord(t []byte, rows *port.Cells, el int32, slot int32, table int32) int32 {
+	rowsV := rows.V
 	// Which word of `table` node `el`'s answer for `slot` is, or -1.
 	var i int32 = UtAt(rows, el, slot)
 	if i < 0 {
 		return -1
 	}
-	var at int32 = port.CellsAt(rows, i)
-	var span int32 = port.CellsAt(rows, i+1)
+	var at int32 = rowsV[i]
+	var span int32 = rowsV[i+1]
 	return kwtable.KwIndex(t, at, at+span, table)
 }
 
@@ -1571,6 +1577,7 @@ func UtTextAlign(t []byte, rows *port.Cells, el int32) int32 {
 }
 
 func utAlignWord(t []byte, rows *port.Cells, nodes *port.Cells, el int32, slot int32) int32 {
+	rowsV := rows.V
 	var at int32 = el
 	var word int32 = UtWord(t, rows, el, slot, kwtable.KwtTextAlign())
 	var physical int32 = 0
@@ -1590,7 +1597,7 @@ func utAlignWord(t []byte, rows *port.Cells, nodes *port.Cells, el int32, slot i
 		word = UtWord(t, rows, at, slot, kwtable.KwtTextAlign())
 		physical = 1
 		steps += 1
-		if steps > port.CellsLen(rows) {
+		if steps > int32(len(rowsV)) {
 			return 0
 		}
 	}
@@ -1685,6 +1692,7 @@ func UtLangAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 }
 
 func UtPrimaryLang(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, table int32) int32 {
+	textV := text.V
 	// Which word of `table` the PRIMARY SUBTAG of the nearest `lang`
 	// is -- trimmed, ASCII case-folded, up to the first `-` -- or -1,
 	// including where no ancestor says (D894, D911).
@@ -1694,14 +1702,14 @@ func UtPrimaryLang(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el in
 	}
 	var from int32 = dom.AttrAt(attrs, a, dom.AfValue())
 	var to int32 = from + dom.AttrAt(attrs, a, dom.AfValueSpan())
-	for (from < to) && (kwtable.KwSpace(port.CellsAt(text, from)) == 1) {
+	for (from < to) && (kwtable.KwSpace(textV[from]) == 1) {
 		from += 1
 	}
-	for (from < to) && (kwtable.KwSpace(port.CellsAt(text, to-1)) == 1) {
+	for (from < to) && (kwtable.KwSpace(textV[to-1]) == 1) {
 		to -= 1
 	}
 	var cut int32 = from
-	for (cut < to) && (port.CellsAt(text, cut) != 45) {
+	for (cut < to) && (textV[cut] != 45) {
 		cut += 1
 	}
 	return kwtable.KwIndexCells(text, from, cut, table, 1)
@@ -1717,14 +1725,15 @@ func UtEnglish(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32)
 }
 
 func UtTextTransform(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	rowsV := rows.V
 	// `text-transform` as `nome.casemap`'s mode: a case, plus
 	// `full-width` and `full-size-kana` as bits above it (D910), plus
 	// the language's SpecialCasing rules where a case changes (D911).
 	var i int32 = UtAt(rows, el, UsTextTransform())
 	var mode int32 = casemap.TtNone()
 	if i >= 0 {
-		var end int32 = port.CellsAt(rows, i) + port.CellsAt(rows, i+1)
-		var j int32 = port.CellsAt(rows, i)
+		var end int32 = rowsV[i] + rowsV[i+1]
+		var j int32 = rowsV[i]
 		for j < end {
 			for (j < end) && (kwtable.KwSpace(port.BlobU8(t, j)) == 1) {
 				j += 1
@@ -1894,6 +1903,7 @@ func UtFlexAlignWord(w int32) int32 {
 }
 
 func utEndsInBaseline(t []byte, rows *port.Cells, el int32, slot int32) int32 {
+	rowsV := rows.V
 	// 1 when the slot's trimmed answer is `first baseline` or `last
 	// baseline`. `nome.lang/keywords` refuses a table word with a
 	// space in it, so the phrase is not a `kwt-flex-align` entry --
@@ -1906,8 +1916,8 @@ func utEndsInBaseline(t []byte, rows *port.Cells, el int32, slot int32) int32 {
 	if i < 0 {
 		return 0
 	}
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = port.CellsAt(rows, i) + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = rowsV[i] + rowsV[i+1]
 	for (from < to) && (kwtable.KwSpace(port.BlobU8(t, from)) == 1) {
 		from += 1
 	}
@@ -1976,12 +1986,13 @@ func UtWritingModeOf(b []byte, at int32, end int32) int32 {
 }
 
 func UtWritingMode(t []byte, rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
 	// An element's computed `writing-mode`, from the table.
 	var i int32 = UtAt(rows, el, UsWritingMode())
 	if i < 0 {
 		return wm.WmHorizontalTb()
 	}
-	return UtWritingModeOf(t, port.CellsAt(rows, i), port.CellsAt(rows, i)+port.CellsAt(rows, i+1))
+	return UtWritingModeOf(t, rowsV[i], rowsV[i]+rowsV[i+1])
 }
 
 func UtDirectionOf(b []byte, at int32, end int32) int32 {
@@ -2006,6 +2017,7 @@ func UtBoxDecorationBreak(t []byte, rows *port.Cells, el int32) int32 {
 }
 
 func UtColourWord(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, out *port.Cells, el int32, slot int32) int32 {
+	rowsV := rows.V
 	// One colour slot's kind (`ck-none`/`ck-rgba`/`ck-current`) and,
 	// for `ck-rgba`, the `r g b a` it pushes to `out` -- every host's
 	// `colourWord`/`colourKind` in one call, over the shared table's
@@ -2016,8 +2028,8 @@ func UtColourWord(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells
 	if i < 0 {
 		return cssvalues.CkNone()
 	}
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = from + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = from + rowsV[i+1]
 	port.CellsDrop(toks, 0)
 	csstokens.CssTokenizeRange(toks, t, from, to)
 	port.CellsDrop(out, 0)
@@ -2058,6 +2070,7 @@ func utBgRepeatWord(w int32, axis int32) int32 {
 }
 
 func UtBgRepeatHalf(t []byte, rows *port.Cells, item *port.Cells, el int32, layer int32, axis int32) int32 {
+	rowsV := rows.V
 	// One axis of `background-repeat`'s `layer`-th entry (D1042,
 	// css-backgrounds-3 S3.8), `layer` reduced modulo the list's own
 	// length by `vl-item` -- the layer-list read over the table's
@@ -2068,8 +2081,8 @@ func UtBgRepeatHalf(t []byte, rows *port.Cells, item *port.Cells, el int32, laye
 	if i < 0 {
 		return background.BgRepeat()
 	}
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = from + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = from + rowsV[i+1]
 	valuelist.VlItem(t, from, to, layer, item)
 	var ifrom int32 = port.CellsAt(item, 0)
 	var ito int32 = port.CellsAt(item, 1)
@@ -2109,6 +2122,7 @@ func UtBgRepeatHalf(t []byte, rows *port.Cells, item *port.Cells, el int32, laye
 }
 
 func UtBoxCode(t []byte, rows *port.Cells, item *port.Cells, el int32, slot int32, layer int32, absent int32) int32 {
+	rowsV := rows.V
 	// One `<visual-box>` keyword of `background-origin`'s or
 	// `background-clip`'s `layer`-th entry (css-backgrounds-3 S3.1,
 	// S3.3), `layer` reduced modulo the list's own length by
@@ -2119,8 +2133,8 @@ func UtBoxCode(t []byte, rows *port.Cells, item *port.Cells, el int32, slot int3
 	if i < 0 {
 		return absent
 	}
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = from + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = from + rowsV[i+1]
 	valuelist.VlItem(t, from, to, layer, item)
 	var ifrom int32 = port.CellsAt(item, 0)
 	var ito int32 = port.CellsAt(item, 1)
@@ -2138,6 +2152,7 @@ func UtBoxCode(t []byte, rows *port.Cells, item *port.Cells, el int32, slot int3
 }
 
 func UtBoxCodeLast(t []byte, rows *port.Cells, item *port.Cells, el int32, slot int32, absent int32) int32 {
+	rowsV := rows.V
 	// `ut-box-code` over the LAST item of the whole comma list -- the
 	// bottom layer's box, which is the one a box's own
 	// `background-color` (if any) is painted and clipped by
@@ -2147,12 +2162,13 @@ func UtBoxCodeLast(t []byte, rows *port.Cells, item *port.Cells, el int32, slot 
 	if i < 0 {
 		return absent
 	}
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = from + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = from + rowsV[i+1]
 	return UtBoxCode(t, rows, item, el, slot, valuelist.VlCount(t, from, to)-1, absent)
 }
 
 func UtFrom(t []byte, rows *port.Cells, el int32, slot int32) int32 {
+	rowsV := rows.V
 	// Where a slot's answer starts once ASCII white space is trimmed,
 	// or -1 for no row. With `ut-to`, the span a builder hands to a
 	// tokenizer or a number reader.
@@ -2160,20 +2176,21 @@ func UtFrom(t []byte, rows *port.Cells, el int32, slot int32) int32 {
 	if i < 0 {
 		return -1
 	}
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = from + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = from + rowsV[i+1]
 	return kwtable.KwTrimLeft(t, from, to)
 }
 
 func UtTo(t []byte, rows *port.Cells, el int32, slot int32) int32 {
+	rowsV := rows.V
 	// Where a slot's answer ends once ASCII white space is trimmed,
 	// or -1 for no row.
 	var i int32 = UtAt(rows, el, slot)
 	if i < 0 {
 		return -1
 	}
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = from + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = from + rowsV[i+1]
 	return kwtable.KwTrimRight(t, from, to)
 }
 
@@ -2267,20 +2284,21 @@ func UtClipActive(t []byte, rows *port.Cells, el int32) int32 {
 }
 
 func UtAnyClip(t []byte, rows *port.Cells) int32 {
-	var n int32 = port.CellsLen(rows)
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return 0
 	}
-	if port.CellsAt(rows, n-1) != -1156001 {
+	if rowsV[n-1] != -1156001 {
 		return 0
 	}
 	if UtSparseCount(rows, UsClipPath()) == 0 {
 		return 0
 	}
-	var at int32 = port.CellsAt(rows, n-3)
+	var at int32 = rowsV[n-3]
 	for at < UtSparseEnd(rows) {
-		if port.CellsAt(rows, at+1) == UsClipPath() {
-			if UtClipActive(t, rows, port.CellsAt(rows, at)) == 1 {
+		if rowsV[at+1] == UsClipPath() {
+			if UtClipActive(t, rows, rowsV[at]) == 1 {
 				return 1
 			}
 		}
@@ -2314,20 +2332,21 @@ func UtMaskActive(t []byte, rows *port.Cells, el int32) int32 {
 }
 
 func UtAnyMask(t []byte, rows *port.Cells) int32 {
-	var n int32 = port.CellsLen(rows)
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return 0
 	}
-	if port.CellsAt(rows, n-1) != -1156001 {
+	if rowsV[n-1] != -1156001 {
 		return 0
 	}
 	if UtSparseCount(rows, UsMaskImage()) == 0 {
 		return 0
 	}
-	var at int32 = port.CellsAt(rows, n-3)
+	var at int32 = rowsV[n-3]
 	for at < UtSparseEnd(rows) {
-		if port.CellsAt(rows, at+1) == UsMaskImage() {
-			if UtMaskActive(t, rows, port.CellsAt(rows, at)) == 1 {
+		if rowsV[at+1] == UsMaskImage() {
+			if UtMaskActive(t, rows, rowsV[at]) == 1 {
 				return 1
 			}
 		}
@@ -2337,10 +2356,11 @@ func UtAnyMask(t []byte, rows *port.Cells) int32 {
 }
 
 func UtBlendMode(t []byte, rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
 	var at int32 = UtAt(rows, el, UsMixBlendMode())
 	if at >= 0 {
-		var from int32 = port.CellsAt(rows, at)
-		var mode int32 = blendvalue.BvMode(t, from, from+port.CellsAt(rows, at+1))
+		var from int32 = rowsV[at]
+		var mode int32 = blendvalue.BvMode(t, from, from+rowsV[at+1])
 		if mode >= 0 {
 			return mode
 		}
@@ -2349,10 +2369,11 @@ func UtBlendMode(t []byte, rows *port.Cells, el int32) int32 {
 }
 
 func UtIsolation(t []byte, rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
 	var at int32 = UtAt(rows, el, UsIsolation())
 	if at >= 0 {
-		var from int32 = port.CellsAt(rows, at)
-		if blendvalue.BvIsolation(t, from, from+port.CellsAt(rows, at+1)) == 1 {
+		var from int32 = rowsV[at]
+		if blendvalue.BvIsolation(t, from, from+rowsV[at+1]) == 1 {
 			return 1
 		}
 	}
@@ -2360,21 +2381,22 @@ func UtIsolation(t []byte, rows *port.Cells, el int32) int32 {
 }
 
 func UtAnyBlend(t []byte, rows *port.Cells) int32 {
-	var n int32 = port.CellsLen(rows)
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return 0
 	}
-	if port.CellsAt(rows, n-1) != -1156001 {
+	if rowsV[n-1] != -1156001 {
 		return 0
 	}
 	if (UtSparseCount(rows, UsMixBlendMode()) == 0) && (UtSparseCount(rows, UsIsolation()) == 0) {
 		return 0
 	}
-	var at int32 = port.CellsAt(rows, n-3)
+	var at int32 = rowsV[n-3]
 	var end int32 = UtSparseEnd(rows)
 	for at < end {
-		var slot int32 = port.CellsAt(rows, at+1)
-		var el int32 = port.CellsAt(rows, at)
+		var slot int32 = rowsV[at+1]
+		var el int32 = rowsV[at]
 		if slot == UsMixBlendMode() {
 			if UtBlendMode(t, rows, el) > 0 {
 				return 1

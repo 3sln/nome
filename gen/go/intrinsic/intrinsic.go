@@ -30,7 +30,8 @@ func InMax() int32 {
 }
 
 func InCount(intr *port.Cells) int32 {
-	return port.CellsLen(intr) / InStride()
+	intrV := intr.V
+	return int32(len(intrV)) / InStride()
 }
 
 func InAt(intr *port.Cells, box int32, field int32) int32 {

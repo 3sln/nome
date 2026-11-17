@@ -107,9 +107,10 @@ func PjMediumBox(inline int32, firstRoom int32, mode int32, out *port.Cells) int
 }
 
 func PjFirstArea(geo *port.Cells, mode int32, out *port.Cells) int32 {
+	geoV := geo.V
 	// The first page's page area, physical width then height, from
 	// the geometry rows (whose extents are logical). Answers 2.
-	return PjMediumBox(port.CellsAt(geo, pagectx.PcxGeoAreaWidth()), port.CellsAt(geo, pagectx.PcxGeoAreaHeight()), mode, out)
+	return PjMediumBox(geoV[pagectx.PcxGeoAreaWidth()], geoV[pagectx.PcxGeoAreaHeight()], mode, out)
 }
 
 func PjUseViewport(vp *port.Cells, geo *port.Cells, mode int32) int32 {
@@ -189,6 +190,7 @@ func PjViewportGuess(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *por
 }
 
 func PjViewport(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, vp *port.Cells) int32 {
+	factsV := facts.V
 	// The projection's viewport, the first page's area as
 	// `pj-project` will lay it out, into `vp` (D1226). Answers 1 when
 	// it differs from the viewport `vp` held -- the guess the used
@@ -206,8 +208,8 @@ func PjViewport(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *po
 	var vpcache *port.Cells = port.NewCells()
 	var c int32 = 0
 	var changed int32 = 0
-	for c < port.CellsLen(facts) {
-		port.CellsPush(vfacts, port.CellsAt(facts, c))
+	for c < int32(len(factsV)) {
+		port.CellsPush(vfacts, factsV[c])
 		c += 1
 	}
 	PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root)

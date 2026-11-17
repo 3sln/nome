@@ -42,11 +42,12 @@ func closes(k int32) int32 {
 }
 
 func blockEnd(toks *port.Cells, at int32, n int32) int32 {
+	toksV := toks.V
 	// The closer that matches the opener at `at`, or `n`.
 	var j int32 = at + 3
 	var depth int32 = 1
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if opens(k) == 1 {
 			depth += 1
 		} else if closes(k) == 1 {
@@ -61,9 +62,10 @@ func blockEnd(toks *port.Cells, at int32, n int32) int32 {
 }
 
 func usableAt(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	var j int32 = i
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k != csstokens.CtComment() {
 			if k < 25 {
 				return j
@@ -75,9 +77,10 @@ func usableAt(toks *port.Cells, i int32, n int32) int32 {
 }
 
 func noSpace(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	var j int32 = usableAt(toks, i, n)
 	for j < n {
-		if port.CellsAt(toks, j) != csstokens.CtWhitespace() {
+		if toksV[j] != csstokens.CtWhitespace() {
 			return j
 		}
 		j = usableAt(toks, j+3, n)
@@ -193,13 +196,14 @@ func spanIs(b []byte, at int32, end int32, which int32) int32 {
 }
 
 func isWord(b []byte, toks *port.Cells, i int32, which int32) int32 {
+	toksV := toks.V
 	// An ident token against one of the reserved words, decoded and
 	// ASCII-folded.
-	if port.CellsAt(toks, i) != csstokens.CtIdent() {
+	if toksV[i] != csstokens.CtIdent() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, i+1)
-	return spanIs(b, at, at+port.CellsAt(toks, i+2), which)
+	var at int32 = toksV[i+1]
+	return spanIs(b, at, at+toksV[i+2], which)
 }
 
 func DeclValue(ev *port.Cells, pstack *port.Cells, work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
@@ -303,11 +307,13 @@ func levelPush(levels *port.Cells) int32 {
 }
 
 func levelGet(levels *port.Cells, field int32) int32 {
-	return port.CellsAt(levels, (port.CellsLen(levels)-4)+field)
+	levelsV := levels.V
+	return levelsV[(int32(len(levelsV))-4)+field]
 }
 
 func levelSet(levels *port.Cells, field int32, v int32) int32 {
-	port.CellsSet(levels, (port.CellsLen(levels)-4)+field, v)
+	levelsV := levels.V
+	levelsV[(int32(len(levelsV))-4)+field] = v
 	return 0
 }
 
@@ -344,16 +350,17 @@ func levelClose(levels *port.Cells) int32 {
 }
 
 func innerIsCondition(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// Is a parenthesised thing a nested CONDITION or a feature? A
 	// condition begins with a parenthesis, a function, or `not`.
 	var i int32 = noSpace(toks, from, to)
 	if i >= to {
 		return 0
 	}
-	if port.CellsAt(toks, i) == csstokens.CtLparen() {
+	if toksV[i] == csstokens.CtLparen() {
 		return 1
 	}
-	if port.CellsAt(toks, i) == csstokens.CtFunction() {
+	if toksV[i] == csstokens.CtFunction() {
 		return 1
 	}
 	if isWord(b, toks, i, 0) == 1 {

@@ -67,11 +67,13 @@ func FmItalicLike() int32 {
 }
 
 func FcCount(faces *port.Cells) int32 {
-	return port.CellsLen(faces) / FcStride()
+	facesV := faces.V
+	return int32(len(facesV)) / FcStride()
 }
 
 func fcAt(faces *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(faces, (i*FcStride())+f)
+	facesV := faces.V
+	return facesV[(i*FcStride())+f]
 }
 
 func FcAdd(faces *port.Cells, slo int32, shi int32, style int32, alo int32, ahi int32, wlo int32, whi int32) int32 {
@@ -362,6 +364,7 @@ func FmPick(faces *port.Cells, stretch int32, style int32, angle int32, weight i
 }
 
 func FmSift(faces *port.Cells, stretch int32, style int32, angle int32, weight int32, work *port.Cells, rank *port.Cells) int32 {
+	workV := work.V
 	// The three passes over a `work` that is ALREADY SEEDED, which
 	// is what lets coverage be the initial condition of the sort
 	// rather than a fourth pass in front of it.
@@ -372,7 +375,7 @@ func FmSift(faces *port.Cells, stretch int32, style int32, angle int32, weight i
 		var bdist int32 = 0
 		var j int32 = 0
 		for j < n {
-			if port.CellsAt(work, j) == 1 {
+			if workV[j] == 1 {
 				rankFor(faces, j, pass, stretch, style, angle, weight, rank)
 				var t int32 = port.CellsAt(rank, 0)
 				var d int32 = port.CellsAt(rank, 1)
@@ -391,16 +394,16 @@ func FmSift(faces *port.Cells, stretch int32, style int32, angle int32, weight i
 		}
 		j = 0
 		for j < n {
-			if port.CellsAt(work, j) == 1 {
+			if workV[j] == 1 {
 				rankFor(faces, j, pass, stretch, style, angle, weight, rank)
 				var t int32 = port.CellsAt(rank, 0)
 				var d int32 = port.CellsAt(rank, 1)
 				if t != btier {
-					port.CellsSet(work, j, 0)
+					workV[j] = 0
 				}
 				if t == btier {
 					if d != bdist {
-						port.CellsSet(work, j, 0)
+						workV[j] = 0
 					}
 				}
 			}
@@ -415,7 +418,7 @@ func FmSift(faces *port.Cells, stretch int32, style int32, angle int32, weight i
 	// lifted this one to the function's own scope.
 	var w int32 = 0
 	for w < n {
-		if port.CellsAt(work, w) == 1 {
+		if workV[w] == 1 {
 			return w
 		}
 		w += 1
@@ -436,11 +439,13 @@ func CvN() int32 {
 }
 
 func CvCount(cover *port.Cells) int32 {
-	return port.CellsLen(cover) / CvStride()
+	coverV := cover.V
+	return int32(len(coverV)) / CvStride()
 }
 
 func CvAt(cover *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(cover, (i*CvStride())+f)
+	coverV := cover.V
+	return coverV[(i*CvStride())+f]
 }
 
 func CvAdd(cover *port.Cells, first int32, n int32) int32 {
@@ -546,6 +551,7 @@ func spelled(b []byte, at int32, end int32, size int32, a int32, c int32, d int3
 }
 
 func nextValue(toks *port.Cells, i int32, to int32) int32 {
+	toksV := toks.V
 	// The next token that is a component value, or -1.
 	//
 	// KIND 25 AND UP IS SKIPPED HERE TOO, which is what makes the
@@ -555,7 +561,7 @@ func nextValue(toks *port.Cells, i int32, to int32) int32 {
 	// as the range's end.
 	var j int32 = i
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k < 25 {
 			if k != csstokens.CtWhitespace() {
 				if k != csstokens.CtComment() {
@@ -585,13 +591,14 @@ func oneNumber(work *port.Cells, b []byte, toks *port.Cells, i int32, want int32
 }
 
 func weightValue(work *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// `normal`, `bold` or a number. NOT `bolder` or `lighter`:
 	// those are relative to an inherited value and a FACE has no
 	// parent to be relative to, which is why Fonts 4 leaves them out
 	// of the descriptor.
-	if port.CellsAt(toks, i) == csstokens.CtIdent() {
-		var at int32 = port.CellsAt(toks, i+1)
-		var end int32 = at + port.CellsAt(toks, i+2)
+	if toksV[i] == csstokens.CtIdent() {
+		var at int32 = toksV[i+1]
+		var end int32 = at + toksV[i+2]
 		if spelled(b, at, end, 6, 110, 111, 114, 109) == 1 {
 			return 400 * FmOne()
 		}
@@ -604,14 +611,15 @@ func weightValue(work *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
 }
 
 func stretchValue(work *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// A percentage or one of the nine keywords, which are a PREFIX
 	// and a STEM and are read as such: `condensed` and `expanded`
 	// with nothing, `semi-`, `extra-` or `ultra-` in front, plus
 	// `normal` for the middle. Writing nine independent words would
 	// hide that they are two scales walking outward from 100%.
-	if port.CellsAt(toks, i) == csstokens.CtIdent() {
-		var at int32 = port.CellsAt(toks, i+1)
-		var end int32 = at + port.CellsAt(toks, i+2)
+	if toksV[i] == csstokens.CtIdent() {
+		var at int32 = toksV[i+1]
+		var end int32 = at + toksV[i+2]
 		if spelled(b, at, end, 6, 110, 111, 114, 109) == 1 {
 			return FmOne()
 		}
@@ -645,20 +653,21 @@ func stretchValue(work *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
 }
 
 func angleValue(work *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// An `<angle>` in degrees at `one`. A ZERO WITH NO UNIT IS NOT
 	// ONE, which is `dimension-kind`'s rule and the right one here:
 	// `oblique 0` is not a valid descriptor and `oblique 0deg` is.
-	if port.CellsAt(toks, i) != csstokens.CtDimension() {
+	if toksV[i] != csstokens.CtDimension() {
 		return -2147483648
 	}
-	if (i + 3) >= port.CellsLen(toks) {
+	if (i + 3) >= int32(len(toksV)) {
 		return -2147483648
 	}
-	if port.CellsAt(toks, i+3) != csstokens.CtUnit() {
+	if toksV[i+3] != csstokens.CtUnit() {
 		return -2147483648
 	}
-	var uat int32 = port.CellsAt(toks, i+4)
-	var uend int32 = uat + port.CellsAt(toks, i+5)
+	var uat int32 = toksV[i+4]
+	var uend int32 = uat + toksV[i+5]
 	var kind int32 = cssvalues.UnitKind(b, uat, uend)
 	if cssvalues.IsAngle(kind) != 1 {
 		return -2147483648
@@ -742,6 +751,7 @@ func FmStretch(out *port.Cells, work *port.Cells, b []byte, toks *port.Cells, fr
 }
 
 func FmStyle(out *port.Cells, work *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// `font-style: oblique 20deg 60deg` as a kind and an angle range
 	// onto `out`. 1 on success.
 	//
@@ -752,11 +762,11 @@ func FmStyle(out *port.Cells, work *port.Cells, b []byte, toks *port.Cells, from
 	if i < 0 {
 		return 0
 	}
-	if port.CellsAt(toks, i) != csstokens.CtIdent() {
+	if toksV[i] != csstokens.CtIdent() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, i+1)
-	var end int32 = at + port.CellsAt(toks, i+2)
+	var at int32 = toksV[i+1]
+	var end int32 = at + toksV[i+2]
 	if spelled(b, at, end, 6, 110, 111, 114, 109) == 1 {
 		if nextValue(toks, i+3, to) >= 0 {
 			return 0

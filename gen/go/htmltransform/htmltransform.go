@@ -59,22 +59,23 @@ func HtIs(b []byte, from int32, to int32, word int32) int32 {
 }
 
 func HtAny(t []byte, rows *port.Cells) int32 {
-	var n int32 = port.CellsLen(rows)
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return 0
 	}
-	if port.CellsAt(rows, n-1) != -1156001 {
+	if rowsV[n-1] != -1156001 {
 		return 0
 	}
 	if usedtext.UtSparseCount(rows, usedtext.UsTransform()) == 0 {
 		return 0
 	}
-	var p int32 = port.CellsAt(rows, n-3)
+	var p int32 = rowsV[n-3]
 	var end int32 = usedtext.UtSparseEnd(rows)
 	for p < end {
-		if port.CellsAt(rows, p+1) == usedtext.UsTransform() {
-			var from int32 = port.CellsAt(rows, p+2)
-			var to int32 = from + port.CellsAt(rows, p+3)
+		if rowsV[p+1] == usedtext.UsTransform() {
+			var from int32 = rowsV[p+2]
+			var to int32 = from + rowsV[p+3]
 			if (from < to) && (HtIs(t, from, to, 0) == 0) {
 				return 1
 			}
@@ -240,6 +241,7 @@ func htEval(t []byte, toks *port.Cells, from int32, to int32, kind int32, basis 
 }
 
 func HtList(t []byte, from int32, to int32, w int32, h int32, context *port.Cells, out *port.Cells) int32 {
+	contextV := context.V
 	var toks *port.Cells = port.NewCells()
 	var ctx *port.Cells = port.NewCells()
 	var prog *port.Cells = port.NewCells()
@@ -252,8 +254,8 @@ func HtList(t []byte, from int32, to int32, w int32, h int32, context *port.Cell
 	var skew *port.Cells = port.NewCells()
 	var p int32 = 0
 	var ci int32 = 0
-	for ci < port.CellsLen(context) {
-		port.CellsPush(ctx, port.CellsAt(context, ci))
+	for ci < int32(len(contextV)) {
+		port.CellsPush(ctx, contextV[ci])
 		ci += 1
 	}
 	transform.TfIdentity3(m)
@@ -477,6 +479,7 @@ func htOriginKey(t []byte, from int32, to int32) int32 {
 }
 
 func HtOrigin(t []byte, from int32, to int32, w int32, h int32, context *port.Cells, out *port.Cells) int32 {
+	contextV := context.V
 	port.CellsDrop(out, 0)
 	port.CellsPush(out, w/2)
 	port.CellsPush(out, h/2)
@@ -491,8 +494,8 @@ func HtOrigin(t []byte, from int32, to int32, w int32, h int32, context *port.Ce
 	var start int32 = -1
 	var depth int32 = 0
 	var ci int32 = 0
-	for ci < port.CellsLen(context) {
-		port.CellsPush(ctx, port.CellsAt(context, ci))
+	for ci < int32(len(contextV)) {
+		port.CellsPush(ctx, contextV[ci])
 		ci += 1
 	}
 	csstokens.CssTokenizeRange(toks, t, from, to)

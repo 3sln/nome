@@ -25,19 +25,23 @@ func LxAcrossItems() int32 {
 }
 
 func LxCount(items *port.Cells) int32 {
-	return port.CellsLen(items) / 3
+	itemsV := items.V
+	return int32(len(itemsV)) / 3
 }
 
 func LxLine(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, i*3)
+	itemsV := items.V
+	return itemsV[i*3]
 }
 
 func LxBefore(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*3)+1)
+	itemsV := items.V
+	return itemsV[(i*3)+1]
 }
 
 func LxAfter(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*3)+2)
+	itemsV := items.V
+	return itemsV[(i*3)+2]
 }
 
 func LxLines(items *port.Cells) int32 {

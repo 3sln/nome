@@ -129,17 +129,18 @@ func pgComponents(out *port.Cells, color int32, alpha int32, gray int32) int32 {
 }
 
 func pgFunction(tape *port.Cells, record int32, gray int32, out *port.Cells) int32 {
-	var count int32 = port.CellsAt(tape, record+14)
+	tapeV := tape.V
+	var count int32 = tapeV[record+14]
 	var base int32 = record + 15
 	var i int32 = 0
 	var pieces int32 = 0
 	pgWord(out, 2)
 	for (i + 1) < count {
-		if port.CellsAt(tape, base+(i*3)) < port.CellsAt(tape, base+((i+1)*3)) {
+		if tapeV[base+(i*3)] < tapeV[base+((i+1)*3)] {
 			pgWord(out, 3)
-			pgComponents(out, port.CellsAt(tape, base+(i*3)+1), port.CellsAt(tape, base+(i*3)+2), gray)
+			pgComponents(out, tapeV[base+(i*3)+1], tapeV[base+(i*3)+2], gray)
 			pgWord(out, 4)
-			pgComponents(out, port.CellsAt(tape, base+((i+1)*3)+1), port.CellsAt(tape, base+((i+1)*3)+2), gray)
+			pgComponents(out, tapeV[base+((i+1)*3)+1], tapeV[base+((i+1)*3)+2], gray)
 			pgWord(out, 5)
 			pieces += 1
 		}
@@ -149,9 +150,9 @@ func pgFunction(tape *port.Cells, record int32, gray int32, out *port.Cells) int
 	i = 0
 	var seen int32 = 0
 	for (i + 1) < count {
-		if port.CellsAt(tape, base+(i*3)) < port.CellsAt(tape, base+((i+1)*3)) {
+		if tapeV[base+(i*3)] < tapeV[base+((i+1)*3)] {
 			if seen > 0 {
-				pdfwrite.PwReal(out, port.CellsAt(tape, base+(i*3)), 16)
+				pdfwrite.PwReal(out, tapeV[base+(i*3)], 16)
 				pgWord(out, 1)
 			}
 			seen += 1
@@ -169,10 +170,11 @@ func pgFunction(tape *port.Cells, record int32, gray int32, out *port.Cells) int
 }
 
 func PgAlpha(tape *port.Cells, record int32) int32 {
-	var count int32 = port.CellsAt(tape, record+14)
+	tapeV := tape.V
+	var count int32 = tapeV[record+14]
 	var i int32 = 0
 	for i < count {
-		if port.CellsAt(tape, record+17+(i*3)) < 65536 {
+		if tapeV[record+17+(i*3)] < 65536 {
 			return 1
 		}
 		i += 1
@@ -181,10 +183,12 @@ func PgAlpha(tape *port.Cells, record int32) int32 {
 }
 
 func pgDomain(tape *port.Cells, record int32, which int32) int32 {
-	return port.CellsAt(tape, record+15+(port.CellsAt(tape, record+14)*3)+which)
+	tapeV := tape.V
+	return tapeV[record+15+(tapeV[record+14]*3)+which]
 }
 
 func pgRepeat(tape *port.Cells, record int32, gray int32, low int32, high int32, out *port.Cells) int32 {
+	tapeV := tape.V
 	pgWord(out, 36)
 	pdfwrite.PwInt(out, low)
 	pgWord(out, 37)
@@ -206,7 +210,7 @@ func pgRepeat(tape *port.Cells, record int32, gray int32, low int32, high int32,
 	pgWord(out, 42)
 	var k int32 = low
 	for k < high {
-		if (port.CellsAt(tape, record+1) == 2) && ((k % 2) != 0) {
+		if (tapeV[record+1] == 2) && ((k % 2) != 0) {
 			pgWord(out, 43)
 		} else {
 			pgWord(out, 44)
@@ -218,9 +222,10 @@ func pgRepeat(tape *port.Cells, record int32, gray int32, low int32, high int32,
 }
 
 func pgShading(tape *port.Cells, record int32, gray int32, out *port.Cells) int32 {
+	tapeV := tape.V
 	var low int32 = pgDomain(tape, record, 0)
 	var high int32 = pgDomain(tape, record, 1)
-	var kind int32 = port.CellsAt(tape, record)
+	var kind int32 = tapeV[record]
 	pgWord(out, 46)
 	pdfwrite.PwInt(out, kind)
 	if gray == 1 {
@@ -246,7 +251,7 @@ func pgShading(tape *port.Cells, record int32, gray int32, out *port.Cells) int3
 			first = i - (count / 2)
 			next = i
 		}
-		var value int32 = port.CellsAt(tape, record+2+first) + (t * (port.CellsAt(tape, record+2+next) - port.CellsAt(tape, record+2+first)))
+		var value int32 = tapeV[record+2+first] + (t * (tapeV[record+2+next] - tapeV[record+2+first]))
 		PgNumber(out, value)
 		pgWord(out, 50)
 		i += 1
@@ -256,7 +261,7 @@ func pgShading(tape *port.Cells, record int32, gray int32, out *port.Cells) int3
 	pgWord(out, 52)
 	pdfwrite.PwInt(out, high)
 	pgWord(out, 53)
-	if port.CellsAt(tape, record+1) == 0 {
+	if tapeV[record+1] == 0 {
 		pgFunction(tape, record, gray, out)
 	} else {
 		pgRepeat(tape, record, gray, low, high, out)
@@ -266,16 +271,18 @@ func pgShading(tape *port.Cells, record int32, gray int32, out *port.Cells) int3
 }
 
 func PgRecord(tape *port.Cells, at int32) int32 {
-	return at + 4 + port.CellsAt(tape, at+3)
+	tapeV := tape.V
+	return at + 4 + tapeV[at+3]
 }
 
 func pgMatrix(tape *port.Cells, record int32, out *port.Cells) int32 {
+	tapeV := tape.V
 	var i int32 = 0
 	for i < 6 {
 		if i < 4 {
-			pdfwrite.PwReal(out, port.CellsAt(tape, record+8+i), 16)
+			pdfwrite.PwReal(out, tapeV[record+8+i], 16)
 		} else {
-			PgNumber(out, port.CellsAt(tape, record+8+i))
+			PgNumber(out, tapeV[record+8+i])
 		}
 		pgWord(out, 1)
 		i += 1
@@ -285,14 +292,15 @@ func pgMatrix(tape *port.Cells, record int32, out *port.Cells) int32 {
 }
 
 func PgPath(tape *port.Cells, from int32, count int32, out *port.Cells) int32 {
+	tapeV := tape.V
 	var at int32 = from
 	var end int32 = from + count
 	for at < end {
-		var op int32 = port.CellsAt(tape, at)
-		var n int32 = port.CellsAt(tape, at+1)
+		var op int32 = tapeV[at]
+		var n int32 = tapeV[at+1]
 		var i int32 = 0
 		for i < n {
-			PgNumber(out, port.CellsAt(tape, at+2+i))
+			PgNumber(out, tapeV[at+2+i])
 			pgWord(out, 1)
 			i += 1
 		}
@@ -314,19 +322,20 @@ func PgPath(tape *port.Cells, from int32, count int32, out *port.Cells) int32 {
 }
 
 func PgPaint(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
+	tapeV := tape.V
 	var record int32 = PgRecord(tape, at)
 	pgWord(out, 21)
 	pdfwrite.PwReal(out, height*3, 8)
 	pgWord(out, 22)
-	if port.CellsAt(tape, at+2) != 2 {
-		PgPath(tape, at+4, port.CellsAt(tape, at+3), out)
-		if port.CellsAt(tape, at+2) == 1 {
+	if tapeV[at+2] != 2 {
+		PgPath(tape, at+4, tapeV[at+3], out)
+		if tapeV[at+2] == 1 {
 			pgWord(out, 23)
 		} else {
 			pgWord(out, 24)
 		}
 	}
-	if (PgAlpha(tape, record) == 1) || (port.CellsAt(tape, at+2) == 2) {
+	if (PgAlpha(tape, record) == 1) || (tapeV[at+2] == 2) {
 		pgWord(out, 25)
 		pdfwrite.PwInt(out, at)
 		pgWord(out, 26)
@@ -338,27 +347,28 @@ func PgPaint(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 }
 
 func pgStroke(tape *port.Cells, at int32, record int32, out *port.Cells) int32 {
-	var style int32 = record + 17 + (port.CellsAt(tape, record+14) * 3)
+	tapeV := tape.V
+	var style int32 = record + 17 + (tapeV[record+14] * 3)
 	var i int32 = 0
-	var count int32 = port.CellsAt(tape, style+5)
+	var count int32 = tapeV[style+5]
 	pgWord(out, 55)
-	PgNumber(out, port.CellsAt(tape, style))
+	PgNumber(out, tapeV[style])
 	pgWord(out, 56)
-	pdfwrite.PwInt(out, port.CellsAt(tape, style+1))
+	pdfwrite.PwInt(out, tapeV[style+1])
 	pgWord(out, 57)
-	pdfwrite.PwInt(out, port.CellsAt(tape, style+2))
+	pdfwrite.PwInt(out, tapeV[style+2])
 	pgWord(out, 58)
-	pdfwrite.PwReal(out, port.CellsAt(tape, style+3), 16)
+	pdfwrite.PwReal(out, tapeV[style+3], 16)
 	pgWord(out, 59)
 	for i < count {
-		PgNumber(out, port.CellsAt(tape, style+6+i))
+		PgNumber(out, tapeV[style+6+i])
 		pgWord(out, 60)
 		i += 1
 	}
 	pgWord(out, 61)
-	PgNumber(out, port.CellsAt(tape, style+4))
+	PgNumber(out, tapeV[style+4])
 	pgWord(out, 62)
-	PgPath(tape, at+4, port.CellsAt(tape, at+3), out)
+	PgPath(tape, at+4, tapeV[at+3], out)
 	pgWord(out, 63)
 	return 0
 }
@@ -409,22 +419,23 @@ func pgMeshCoordinate(out *port.Cells, value int32, low int32, high int32) int32
 }
 
 func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, xref *port.Cells) int32 {
-	var meta int32 = record + 17 + (port.CellsAt(tape, record+14) * 3)
+	tapeV := tape.V
+	var meta int32 = record + 17 + (tapeV[record+14] * 3)
 	var body *port.Cells = port.NewCells()
 	var i int32 = 0
-	var count int32 = port.CellsAt(tape, meta+4)
+	var count int32 = tapeV[meta+4]
 	for i < count {
 		var at int32 = meta + 5 + (i * 4)
 		var ch int32 = 0
 		var divisor int32 = 65536
 		port.CellsPush(body, 0)
-		pgMeshCoordinate(body, port.CellsAt(tape, at), port.CellsAt(tape, meta), port.CellsAt(tape, meta+2))
-		pgMeshCoordinate(body, port.CellsAt(tape, at+1), port.CellsAt(tape, meta+1), port.CellsAt(tape, meta+3))
+		pgMeshCoordinate(body, tapeV[at], tapeV[meta], tapeV[meta+2])
+		pgMeshCoordinate(body, tapeV[at+1], tapeV[meta+1], tapeV[meta+3])
 		if gray == 1 {
-			port.CellsPush(body, vectorpath.VpDiv(int64(port.CellsAt(tape, at+3))*int64(255), int64(65536)))
+			port.CellsPush(body, vectorpath.VpDiv(int64(tapeV[at+3])*int64(255), int64(65536)))
 		} else {
 			for ch < 3 {
-				port.CellsPush(body, ((port.CellsAt(tape, at+2)+16777216)/divisor)%256)
+				port.CellsPush(body, ((tapeV[at+2]+16777216)/divisor)%256)
 				divisor = divisor / 256
 				ch += 1
 			}
@@ -436,7 +447,7 @@ func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, x
 	i = 0
 	for i < 4 {
 		var index int32 = meta + (i / 2) + ((i % 2) * 2)
-		PgNumber(out, port.CellsAt(tape, index))
+		PgNumber(out, tapeV[index])
 		port.CellsPush(out, 32)
 		i += 1
 	}
@@ -495,13 +506,14 @@ func pgMaskObject(tape *port.Cells, at int32, stroke int32, inner int32, mesh in
 }
 
 func PgMasks(tape *port.Cells, out *port.Cells, xref *port.Cells, masks *port.Cells) int32 {
+	tapeV := tape.V
 	var at int32 = 0
-	for at < port.CellsLen(tape) {
-		if port.CellsAt(tape, at) == 17 {
+	for at < int32(len(tapeV)) {
+		if tapeV[at] == 17 {
 			var record int32 = PgRecord(tape, at)
 			var obj int32 = -1
 			var grayMesh int32 = -1
-			if port.CellsAt(tape, record) == 4 {
+			if tapeV[record] == 4 {
 				var colorMesh int32 = pgMeshObject(tape, record, 0, out, xref)
 				port.CellsPush(masks, -1-at)
 				port.CellsPush(masks, colorMesh)
@@ -512,7 +524,7 @@ func PgMasks(tape *port.Cells, out *port.Cells, xref *port.Cells, masks *port.Ce
 			if PgAlpha(tape, record) == 1 {
 				obj = pgMaskObject(tape, at, 0, -1, grayMesh, out, xref)
 			}
-			if port.CellsAt(tape, at+2) == 2 {
+			if tapeV[at+2] == 2 {
 				obj = pgMaskObject(tape, at, 1, obj, -1, out, xref)
 			}
 			if obj >= 0 {
@@ -520,16 +532,19 @@ func PgMasks(tape *port.Cells, out *port.Cells, xref *port.Cells, masks *port.Ce
 				port.CellsPush(masks, obj)
 			}
 		}
-		at = at + 2 + port.CellsAt(tape, at+1)
+		at = at + 2 + tapeV[at+1]
 	}
 	return 0
 }
 
 func PgResources(tape *port.Cells, masks *port.Cells, extra *port.Cells, out *port.Cells) int32 {
+	tapeV := tape.V
+	masksV := masks.V
+	extraV := extra.V
 	var at int32 = 0
 	var found int32 = 0
-	for at < port.CellsLen(tape) {
-		if port.CellsAt(tape, at) == 17 {
+	for at < int32(len(tapeV)) {
+		if tapeV[at] == 17 {
 			if found == 0 {
 				pgWord(out, 31)
 			}
@@ -537,11 +552,11 @@ func PgResources(tape *port.Cells, masks *port.Cells, extra *port.Cells, out *po
 			PgName(out, at)
 			pgWord(out, 1)
 			var record int32 = PgRecord(tape, at)
-			if port.CellsAt(tape, record) == 4 {
+			if tapeV[record] == 4 {
 				var mi int32 = 0
-				for mi < port.CellsLen(masks) {
-					if port.CellsAt(masks, mi) == (-1 - at) {
-						pdfwrite.PwRef(out, port.CellsAt(masks, mi+1))
+				for mi < int32(len(masksV)) {
+					if masksV[mi] == (-1 - at) {
+						pdfwrite.PwRef(out, masksV[mi+1])
 					}
 					mi += 2
 				}
@@ -549,27 +564,27 @@ func PgResources(tape *port.Cells, masks *port.Cells, extra *port.Cells, out *po
 				pgShading(tape, record, 0, out)
 			}
 		}
-		at = at + 2 + port.CellsAt(tape, at+1)
+		at = at + 2 + tapeV[at+1]
 	}
 	if found == 1 {
 		pgWord(out, 32)
 	}
-	if (port.CellsLen(masks) > 0) || (port.CellsLen(extra) > 0) {
+	if (int32(len(masksV)) > 0) || (int32(len(extraV)) > 0) {
 		pgWord(out, 33)
 		at = 0
-		for at < port.CellsLen(masks) {
-			if port.CellsAt(masks, at) >= 0 {
+		for at < int32(len(masksV)) {
+			if masksV[at] >= 0 {
 				pgWord(out, 25)
-				pdfwrite.PwInt(out, port.CellsAt(masks, at))
+				pdfwrite.PwInt(out, masksV[at])
 				pgWord(out, 34)
-				pdfwrite.PwRef(out, port.CellsAt(masks, at+1))
+				pdfwrite.PwRef(out, masksV[at+1])
 				pgWord(out, 35)
 			}
 			at += 2
 		}
 		var ei int32 = 0
-		for ei < port.CellsLen(extra) {
-			port.CellsPush(out, port.CellsAt(extra, ei))
+		for ei < int32(len(extraV)) {
+			port.CellsPush(out, extraV[ei])
 			ei += 1
 		}
 		pgWord(out, 32)
@@ -578,17 +593,18 @@ func PgResources(tape *port.Cells, masks *port.Cells, extra *port.Cells, out *po
 }
 
 func PgTransparent(tape *port.Cells) int32 {
+	tapeV := tape.V
 	var at int32 = 0
-	for at < port.CellsLen(tape) {
-		var op int32 = port.CellsAt(tape, at)
+	for at < int32(len(tapeV)) {
+		var op int32 = tapeV[at]
 		if op == 17 {
 			var record int32 = PgRecord(tape, at)
-			if (PgAlpha(tape, record) == 1) || (port.CellsAt(tape, at+2) == 2) {
+			if (PgAlpha(tape, record) == 1) || (tapeV[at+2] == 2) {
 				return 1
 			}
 		}
 		if (op == 7) || (op == 18) {
-			if port.CellsAt(tape, at+2) < 255 {
+			if tapeV[at+2] < 255 {
 				return 1
 			}
 		}
@@ -596,11 +612,11 @@ func PgTransparent(tape *port.Cells) int32 {
 			return 1
 		}
 		if op == 10 {
-			if (port.CellsAt(tape, at+4) < -16777216) || (port.CellsAt(tape, at+4) >= 0) {
+			if (tapeV[at+4] < -16777216) || (tapeV[at+4] >= 0) {
 				return 1
 			}
 		}
-		at = at + 2 + port.CellsAt(tape, at+1)
+		at = at + 2 + tapeV[at+1]
 	}
 	return 0
 }

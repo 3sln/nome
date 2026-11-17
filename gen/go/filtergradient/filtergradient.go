@@ -10,9 +10,10 @@ import (
 )
 
 func fgCopy(source *port.Cells, from int32, end int32, out *port.Cells) int32 {
+	sourceV := source.V
 	var p int32 = from
 	for p < end {
-		port.CellsPush(out, port.CellsAt(source, p))
+		port.CellsPush(out, sourceV[p])
 		p += 1
 	}
 	return 0
@@ -64,8 +65,9 @@ func fgCut(cuts *port.Cells, value int32) int32 {
 }
 
 func fgStep(source *port.Cells, matrix *port.Cells, out *port.Cells) int32 {
+	sourceV := source.V
 	var pair int32 = 0
-	for (pair + 5) < port.CellsLen(source) {
+	for (pair + 5) < int32(len(sourceV)) {
 		var right int32 = pair + 5
 		var cuts *port.Cells = port.NewCells()
 		var row int32 = 0
@@ -73,8 +75,8 @@ func fgStep(source *port.Cells, matrix *port.Cells, out *port.Cells) int32 {
 		port.CellsPush(cuts, 0)
 		port.CellsPush(cuts, 65536)
 		for row < 3 {
-			var lo int32 = filtermath.FmChannel(matrix, row, port.CellsAt(source, pair+1), port.CellsAt(source, pair+2), port.CellsAt(source, pair+3))
-			var hi int32 = filtermath.FmChannel(matrix, row, port.CellsAt(source, right+1), port.CellsAt(source, right+2), port.CellsAt(source, right+3))
+			var lo int32 = filtermath.FmChannel(matrix, row, sourceV[pair+1], sourceV[pair+2], sourceV[pair+3])
+			var hi int32 = filtermath.FmChannel(matrix, row, sourceV[right+1], sourceV[right+2], sourceV[right+3])
 			if lo != hi {
 				fgCut(cuts, fgRatio(0, lo, hi))
 				fgCut(cuts, fgRatio(65536, lo, hi))
@@ -86,17 +88,17 @@ func fgStep(source *port.Cells, matrix *port.Cells, out *port.Cells) int32 {
 		}
 		for cut < port.CellsLen(cuts) {
 			var t int32 = port.CellsAt(cuts, cut)
-			var r int32 = fgMix(port.CellsAt(source, pair+1), port.CellsAt(source, right+1), t)
-			var g int32 = fgMix(port.CellsAt(source, pair+2), port.CellsAt(source, right+2), t)
-			var b int32 = fgMix(port.CellsAt(source, pair+3), port.CellsAt(source, right+3), t)
+			var r int32 = fgMix(sourceV[pair+1], sourceV[right+1], t)
+			var g int32 = fgMix(sourceV[pair+2], sourceV[right+2], t)
+			var b int32 = fgMix(sourceV[pair+3], sourceV[right+3], t)
 			if port.CellsLen(out) > 5115 {
 				return -1
 			}
-			port.CellsPush(out, fgMix(port.CellsAt(source, pair), port.CellsAt(source, right), t))
+			port.CellsPush(out, fgMix(sourceV[pair], sourceV[right], t))
 			port.CellsPush(out, fgClamp(filtermath.FmChannel(matrix, 0, r, g, b)))
 			port.CellsPush(out, fgClamp(filtermath.FmChannel(matrix, 1, r, g, b)))
 			port.CellsPush(out, fgClamp(filtermath.FmChannel(matrix, 2, r, g, b)))
-			port.CellsPush(out, fgMix(port.CellsAt(source, pair+4), port.CellsAt(source, right+4), t))
+			port.CellsPush(out, fgMix(sourceV[pair+4], sourceV[right+4], t))
 			cut += 1
 		}
 		pair = right
@@ -105,20 +107,22 @@ func fgStep(source *port.Cells, matrix *port.Cells, out *port.Cells) int32 {
 }
 
 func FgRun(source *port.Cells, at int32, program *port.Cells, out *port.Cells) int32 {
-	var record int32 = at + 4 + port.CellsAt(source, at+3)
-	var n int32 = port.CellsAt(source, record+14)
+	sourceV := source.V
+	programV := program.V
+	var record int32 = at + 4 + sourceV[at+3]
+	var n int32 = sourceV[record+14]
 	var first int32 = record + 15
 	var tail int32 = first + (n * 3)
-	var end int32 = at + 2 + port.CellsAt(source, at+1)
+	var end int32 = at + 2 + sourceV[at+1]
 	var stops *port.Cells = port.NewCells()
 	var stop int32 = 0
 	var instruction int32 = 0
 	if (n < 2) || ((n > 1024) || (tail > end)) {
 		return -1
 	}
-	if port.CellsAt(source, record) == 4 {
+	if sourceV[record] == 4 {
 		var meta int32 = tail + 2
-		var vertices int32 = port.CellsAt(source, tail+6)
+		var vertices int32 = sourceV[tail+6]
 		var meshBegin int32 = port.CellsLen(out)
 		var vertex int32 = 0
 		if (vertices < 0) || ((vertices > 65536) || ((meta + 5 + (vertices * 4)) > end)) {
@@ -127,25 +131,25 @@ func FgRun(source *port.Cells, at int32, program *port.Cells, out *port.Cells) i
 		fgCopy(source, at, end, out)
 		for vertex < vertices {
 			var color int32 = meta + 7 + (vertex * 4)
-			port.CellsSet(out, meshBegin+(color-at), filtermath.FmRun(program, port.CellsAt(source, color)))
+			port.CellsSet(out, meshBegin+(color-at), filtermath.FmRun(program, sourceV[color]))
 			vertex += 1
 		}
 		return 1
 	}
 	for stop < n {
 		var item int32 = first + (stop * 3)
-		var color int32 = port.CellsAt(source, item+1)
-		port.CellsPush(stops, port.CellsAt(source, item))
+		var color int32 = sourceV[item+1]
+		port.CellsPush(stops, sourceV[item])
 		port.CellsPush(stops, filtermath.FmFraction(filtermath.FmComponent(color, 0)))
 		port.CellsPush(stops, filtermath.FmFraction(filtermath.FmComponent(color, 1)))
 		port.CellsPush(stops, filtermath.FmFraction(filtermath.FmComponent(color, 2)))
-		port.CellsPush(stops, port.CellsAt(source, item+2))
+		port.CellsPush(stops, sourceV[item+2])
 		stop += 1
 	}
-	for instruction < port.CellsLen(program) {
+	for instruction < int32(len(programV)) {
 		var matrix *port.Cells = port.NewCells()
 		var next *port.Cells = port.NewCells()
-		filtermath.FmMatrix(port.CellsAt(program, instruction), port.CellsAt(program, instruction+1), matrix)
+		filtermath.FmMatrix(programV[instruction], programV[instruction+1], matrix)
 		if fgStep(stops, matrix, next) < 0 {
 			return -1
 		}
@@ -157,7 +161,7 @@ func FgRun(source *port.Cells, at int32, program *port.Cells, out *port.Cells) i
 	var count int32 = port.CellsLen(stops) / 5
 	var itemAt int32 = 0
 	fgCopy(source, at, first, out)
-	port.CellsSet(out, begin+1, (port.CellsAt(source, at+1)-(n*3))+(count*3))
+	port.CellsSet(out, begin+1, (sourceV[at+1]-(n*3))+(count*3))
 	port.CellsSet(out, begin+(record-at)+14, count)
 	for itemAt < port.CellsLen(stops) {
 		port.CellsPush(out, port.CellsAt(stops, itemAt))

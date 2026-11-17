@@ -31,25 +31,27 @@ func imFooter(magic int32) int32 {
 }
 
 func ImCopy(src *port.Cells, at int32, n int32, dst *port.Cells) int32 {
+	srcV := src.V
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(dst, port.CellsAt(src, at+i))
+		port.CellsPush(dst, srcV[at+i])
 		i += 1
 	}
 	return 0
 }
 
 func ImPrefix(data *port.Cells, magic int32) int32 {
-	var n int32 = port.CellsLen(data)
+	dataV := data.V
+	var n int32 = int32(len(dataV))
 	var footer int32 = imFooter(magic)
 	if n >= footer {
-		if port.CellsAt(data, n-1) == magic {
+		if dataV[n-1] == magic {
 			if footer == 3 {
-				if port.CellsAt(data, n-3) != magic {
+				if dataV[n-3] != magic {
 					return n
 				}
 			}
-			var prefix int32 = port.CellsAt(data, n-2)
+			var prefix int32 = dataV[n-2]
 			if (prefix >= 0) && (prefix <= (n - footer)) {
 				return prefix
 			}
@@ -68,9 +70,10 @@ func ImOpen(data *port.Cells, magic int32, meta *port.Cells) int32 {
 }
 
 func ImClose(data *port.Cells, magic int32, meta *port.Cells) int32 {
-	if port.CellsLen(meta) > 0 {
+	metaV := meta.V
+	if int32(len(metaV)) > 0 {
 		var end int32 = port.CellsLen(data)
-		ImCopy(meta, 0, port.CellsLen(meta), data)
+		ImCopy(meta, 0, int32(len(metaV)), data)
 		if imFooter(magic) == 3 {
 			port.CellsPush(data, magic)
 		}
@@ -81,10 +84,11 @@ func ImClose(data *port.Cells, magic int32, meta *port.Cells) int32 {
 }
 
 func ImFind(data *port.Cells, magic int32, key int32) int32 {
+	dataV := data.V
 	var at int32 = ImPrefix(data, magic)
-	var end int32 = port.CellsLen(data) - imFooter(magic)
+	var end int32 = int32(len(dataV)) - imFooter(magic)
 	for (at + 4) < end {
-		if port.CellsAt(data, at) == key {
+		if dataV[at] == key {
 			return at + 1
 		}
 		at += 5

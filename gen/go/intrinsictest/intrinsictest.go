@@ -39,11 +39,12 @@ func letters(text *port.Cells, n int32) int32 {
 }
 
 func shapeEvenly(buf *port.Cells, run *port.Cells, advance int32) int32 {
+	runV := run.V
 	port.CellsDrop(buf, 0)
-	var n int32 = port.CellsLen(run)
+	var n int32 = int32(len(runV))
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(buf, port.CellsAt(run, i))
+		port.CellsPush(buf, runV[i])
 		port.CellsPush(buf, i)
 		port.CellsPush(buf, 0)
 		port.CellsPush(buf, advance)

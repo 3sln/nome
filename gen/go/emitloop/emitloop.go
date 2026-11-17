@@ -43,6 +43,7 @@ import (
 )
 
 func EpPageGeo(geo *port.Cells, prog int32, page int32, field int32) int32 {
+	geoV := geo.V
 	// One cell of the geometry row a page reads: the first page's, else
 	// a left or a right page's by css-page-3 3.3's parity (D959).
 	var row int32 = 0
@@ -52,7 +53,7 @@ func EpPageGeo(geo *port.Cells, prog int32, page int32, field int32) int32 {
 			row = 1
 		}
 	}
-	var fallback int32 = port.CellsAt(geo, (row*pagectx.PcxGeoStride())+field)
+	var fallback int32 = geoV[(row*pagectx.PcxGeoStride())+field]
 	return footpayload.FpdPageGeo(geo, page, field, fallback)
 }
 
@@ -264,16 +265,17 @@ func EpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []b
 }
 
 func EpStructureOwners(tags *port.Cells, tape *port.Cells) int32 {
+	tapeV := tape.V
 	// Resolve producer box owners, including counted mask content, to
 	// structure ids before the backend. Resource mask owners stay local.
 	var at int32 = 0
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		var op int32 = displaylist.DlOp(tape, at)
 		var next int32 = displaylist.DlNext(tape, at)
 		if op == displaylist.DlOwner() {
 			var box int32 = displaylist.DlArg(tape, at, 0)
 			if box >= 0 {
-				port.CellsSet(tape, at+2, tagged.StOwner(tags, box))
+				tapeV[at+2] = tagged.StOwner(tags, box)
 			}
 		}
 		if (op == 20) || (op == 33) {
@@ -291,9 +293,10 @@ func EpStructureOwners(tags *port.Cells, tape *port.Cells) int32 {
 }
 
 func EpCommandCount(tape *port.Cells, from int32) int32 {
+	tapeV := tape.V
 	var at int32 = from
 	var count int32 = 0
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		count += 1
 		at = displaylist.DlNext(tape, at)
 	}
@@ -301,14 +304,15 @@ func EpCommandCount(tape *port.Cells, from int32) int32 {
 }
 
 func epAppendPageTape(geo *port.Cells, base int32, page int32, tape *port.Cells) int32 {
+	geoV := geo.V
 	var wrote int32 = 0
-	if port.CellsLen(geo) > base {
-		if page < port.CellsAt(geo, base) {
-			var at int32 = base + port.CellsAt(geo, (base+page)+1)
-			var end int32 = base + port.CellsAt(geo, (base+page)+2)
+	if int32(len(geoV)) > base {
+		if page < geoV[base] {
+			var at int32 = base + geoV[(base+page)+1]
+			var end int32 = base + geoV[(base+page)+2]
 			var from int32 = port.CellsLen(tape)
 			for at < end {
-				port.CellsPush(tape, port.CellsAt(geo, at))
+				port.CellsPush(tape, geoV[at])
 				at += 1
 			}
 			var c int32 = from
@@ -322,11 +326,12 @@ func epAppendPageTape(geo *port.Cells, base int32, page int32, tape *port.Cells)
 }
 
 func epBodyArea(main *port.Cells, geo *port.Cells, before int32, page int32, tape *port.Cells) int32 {
+	mainV := main.V
 	var at int32 = 0
 	var inserted int32 = 0
 	var wrote int32 = 0
 	var tagged int32 = tagged.StEnabled()
-	for at < port.CellsLen(main) {
+	for at < int32(len(mainV)) {
 		var op int32 = displaylist.DlOp(main, at)
 		var end int32 = displaylist.DlNext(main, at)
 		if (inserted == 0) && (op == displaylist.DlOwner()) {
@@ -338,7 +343,7 @@ func epBodyArea(main *port.Cells, geo *port.Cells, before int32, page int32, tap
 		if (op != displaylist.DlOwner()) || (tagged == 1) {
 			var i int32 = at
 			for i < end {
-				port.CellsPush(tape, port.CellsAt(main, i))
+				port.CellsPush(tape, mainV[i])
 				i += 1
 			}
 		}
@@ -351,16 +356,18 @@ func epBodyArea(main *port.Cells, geo *port.Cells, before int32, page int32, tap
 }
 
 func epCanvasGeo(geo *port.Cells, page int32, field int32) int32 {
+	geoV := geo.V
 	var row int32 = 0
 	if page > 0 {
 		row = 1
 	}
-	return footpayload.FpdPageGeo(geo, page, field, port.CellsAt(geo, (row*pagectx.PcxGeoStride())+field))
+	return footpayload.FpdPageGeo(geo, page, field, geoV[(row*pagectx.PcxGeoStride())+field])
 }
 
 func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int32, tape *port.Cells) int32 {
+	geoV := geo.V
 	// Prepends the page's canvas fill to `tape`; answers 1 if it did.
-	if port.CellsLen(geo) < (2 * pagectx.PcxGeoStride()) {
+	if int32(len(geoV)) < (2 * pagectx.PcxGeoStride()) {
 		return 0
 	}
 	var i int32 = 0
@@ -432,6 +439,7 @@ func epPageBgPainted(geo *port.Cells, page int32) int32 {
 }
 
 func EpPageBgKeys(geo *port.Cells, out *port.Cells) int32 {
+	geoV := geo.V
 	// CD29: the page background images' pictures, each once, in the
 	// order their layers first come in the geometry's image section:
 	// two cells each, the root and the key item (`pcx-page-item`).
@@ -442,12 +450,12 @@ func EpPageBgKeys(geo *port.Cells, out *port.Cells) int32 {
 	if start < 0 {
 		return 0
 	}
-	var n int32 = port.CellsAt(geo, start+1)
+	var n int32 = geoV[start+1]
 	var i int32 = 0
 	for i < n {
 		var at int32 = (start + 2) + (i * pagectx.PcxPageBgiStride())
-		var el int32 = port.CellsAt(geo, at+1)
-		var item int32 = port.CellsAt(geo, at+2)
+		var el int32 = geoV[at+1]
+		var item int32 = geoV[at+2]
 		var seen int32 = 0
 		var j int32 = 0
 		for j < port.CellsLen(out) {
@@ -466,6 +474,7 @@ func EpPageBgKeys(geo *port.Cells, out *port.Cells) int32 {
 }
 
 func EpPageBgImages(geo *port.Cells, page int32, tape *port.Cells, idbase int32) int32 {
+	geoV := geo.V
 	// CD29, css-page-3 3.1: `page`'s background image layers, one tile
 	// command each over the whole page box, put between the page
 	// background colour (the bottom) and everything above it, the
@@ -477,33 +486,33 @@ func EpPageBgImages(geo *port.Cells, page int32, tape *port.Cells, idbase int32)
 	}
 	var keys *port.Cells = port.NewCells()
 	var cmds *port.Cells = port.NewCells()
-	var n int32 = port.CellsAt(geo, start+1)
+	var n int32 = geoV[start+1]
 	var i int32 = 0
 	var drew int32 = 0
 	EpPageBgKeys(geo, keys)
 	for i < n {
 		var at int32 = (start + 2) + (i * pagectx.PcxPageBgiStride())
-		if port.CellsAt(geo, at) == page {
+		if geoV[at] == page {
 			var j int32 = 0
 			var k int32 = -1
 			for j < port.CellsLen(keys) {
-				if (port.CellsAt(keys, j) == port.CellsAt(geo, at+1)) && (port.CellsAt(keys, j+1) == port.CellsAt(geo, at+2)) {
+				if (port.CellsAt(keys, j) == geoV[at+1]) && (port.CellsAt(keys, j+1) == geoV[at+2]) {
 					if k < 0 {
 						k = j / 2
 					}
 				}
 				j += 2
 			}
-			var tx int32 = port.CellsAt(geo, at+3)
-			var ty int32 = port.CellsAt(geo, at+4)
-			var tw int32 = port.CellsAt(geo, at+5)
-			var th int32 = port.CellsAt(geo, at+6)
-			var lw int32 = port.CellsAt(geo, at+7)
-			var lh int32 = port.CellsAt(geo, at+8)
-			var sx int32 = port.CellsAt(geo, at+9)
-			var sy int32 = port.CellsAt(geo, at+10)
-			var ox int32 = port.CellsAt(geo, at+11)
-			var oy int32 = port.CellsAt(geo, at+12)
+			var tx int32 = geoV[at+3]
+			var ty int32 = geoV[at+4]
+			var tw int32 = geoV[at+5]
+			var th int32 = geoV[at+6]
+			var lw int32 = geoV[at+7]
+			var lh int32 = geoV[at+8]
+			var sx int32 = geoV[at+9]
+			var sy int32 = geoV[at+10]
+			var ox int32 = geoV[at+11]
+			var oy int32 = geoV[at+12]
 			displaylist.DlPutTile(cmds, idbase+k, tx, ty, tw, th, lw, lh, sx, sy, ox, oy)
 			drew += 1
 		}
@@ -587,13 +596,15 @@ func EpPageBackground(geo *port.Cells, page int32, tape *port.Cells) int32 {
 }
 
 func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, index *port.Cells, geo *port.Cells, tags *port.Cells) int32 {
+	geoV := geo.V
+	tagsV := tags.V
 	var base int32 = pagectx.PcxGeoBase(geo)
 	var wrote int32 = 0
-	if (port.CellsLen(geo) > base) && (port.CellsAt(geo, base) == pagectx.PcxFootnoteTapeMarker()) {
+	if (int32(len(geoV)) > base) && (geoV[base] == pagectx.PcxFootnoteTapeMarker()) {
 		var main *port.Cells = port.NewCells()
 		var ownedIndex *port.Cells = port.NewCells()
 		var before int32 = base + 2
-		var after int32 = before + port.CellsAt(geo, base+1)
+		var after int32 = before + geoV[base+1]
 		var shared int32 = footpayload.FpdAfter(geo)
 		if shared == 0 {
 			EpCopy(index, ownedIndex)
@@ -620,7 +631,7 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 	}
 	EpCanvas(steps, colours, geo, page, tape)
 	EpPageBackground(geo, page, tape)
-	if port.CellsLen(tags) > 0 {
+	if int32(len(tagsV)) > 0 {
 		EpStructureOwners(tags, tape)
 	}
 	return EpCommandCount(tape, 0)
@@ -631,12 +642,13 @@ func EpPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frag
 }
 
 func EpNoteAlpha(alphas *port.Cells, aseen *port.Cells, a int32) int32 {
+	aseenV := aseen.V
 	// An alpha below 255 the page states must declare, once each, in
 	// the order the pages first used it.
 	if a < 255 {
 		if a >= 0 {
-			if port.CellsAt(aseen, a) == 0 {
-				port.CellsSet(aseen, a, 1)
+			if aseenV[a] == 0 {
+				aseenV[a] = 1
 				port.CellsPush(alphas, a)
 			}
 		}
@@ -645,23 +657,26 @@ func EpNoteAlpha(alphas *port.Cells, aseen *port.Cells, a int32) int32 {
 }
 
 func EpKeepFace(kspan *port.Cells, face int32) int32 {
+	kspanV := kspan.V
 	// Where face `face`'s glyphs start in `keeps`.
-	return port.CellsAt(kspan, face*2)
+	return kspanV[face*2]
 }
 
 func EpKeepCount(kspan *port.Cells, face int32) int32 {
+	kspanV := kspan.V
 	// And how many there are -- nought for a face no page drew.
-	return port.CellsAt(kspan, (face*2)+1)
+	return kspanV[(face*2)+1]
 }
 
 func EpGroupKeeps(pairs *port.Cells, nfaces int32, keeps *port.Cells, kspan *port.Cells) int32 {
+	pairsV := pairs.V
 	// `pairs` -- a face and a glyph id each, in the order first drawn --
 	// grouped by face into `keeps`, each face's ids in their order, and
 	// `kspan` a start and a count a face. A counting sort. Answers how
 	// many ids it placed.
 	port.CellsDrop(keeps, 0)
 	port.CellsDrop(kspan, 0)
-	var np int32 = port.CellsLen(pairs) / 2
+	var np int32 = int32(len(pairsV)) / 2
 	var f int32 = 0
 	var i int32 = 0
 	var acc int32 = 0
@@ -672,7 +687,7 @@ func EpGroupKeeps(pairs *port.Cells, nfaces int32, keeps *port.Cells, kspan *por
 	}
 	i = 0
 	for i < np {
-		var pf int32 = port.CellsAt(pairs, i*2)
+		var pf int32 = pairsV[i*2]
 		var had int32 = port.CellsAt(kspan, (pf*2)+1)
 		port.CellsSet(kspan, (pf*2)+1, had+1)
 		i += 1
@@ -697,9 +712,9 @@ func EpGroupKeeps(pairs *port.Cells, nfaces int32, keeps *port.Cells, kspan *por
 	}
 	i = 0
 	for i < np {
-		var qf int32 = port.CellsAt(pairs, i*2)
+		var qf int32 = pairsV[i*2]
 		var slot int32 = port.CellsAt(cur, qf)
-		port.CellsSet(keeps, slot, port.CellsAt(pairs, (i*2)+1))
+		port.CellsSet(keeps, slot, pairsV[(i*2)+1])
 		port.CellsSet(cur, qf, slot+1)
 		i += 1
 	}
@@ -903,11 +918,12 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 }
 
 func EpFontInputs(face []byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, f int32, keep *port.Cells, sub *port.Cells, name *port.Cells, funi *port.Cells) int32 {
+	keepsV := keeps.V
 	var n int32 = EpKeepCount(kspan, f)
 	var at int32 = EpKeepFace(kspan, f)
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(keep, port.CellsAt(keeps, at+i))
+		port.CellsPush(keep, keepsV[at+i])
 		i += 1
 	}
 	// `sub` is left EMPTY: `pd-font` copies the whole program into it
@@ -924,12 +940,13 @@ func EpFontInputs(face []byte, keeps *port.Cells, kspan *port.Cells, uni *port.C
 }
 
 func EpLinkRow(page int32, kind int32, rect *port.Cells, at int32, span int32, owner int32, annots *port.Cells, tags *port.Cells) int32 {
+	rectV := rect.V
 	var row int32 = port.CellsLen(annots) / pdfdl.PdAnnotStride()
 	var i int32 = 0
 	port.CellsPush(annots, page)
 	port.CellsPush(annots, kind)
 	for i < 4 {
-		port.CellsPush(annots, port.CellsAt(rect, i))
+		port.CellsPush(annots, rectV[i])
 		i += 1
 	}
 	port.CellsPush(annots, at)

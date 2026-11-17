@@ -342,6 +342,7 @@ func mxSplit(total int64, num int64, den int64) int32 {
 }
 
 func MxNormalise(items *port.Cells, base int32, count int32) int32 {
+	itemsV := items.V
 	// The percentages, normalised in place. Answers the ALPHA
 	// MULTIPLIER, which is `min(total, one)`.
 	//
@@ -354,7 +355,7 @@ func MxNormalise(items *port.Cells, base int32, count int32) int32 {
 	var spec int64 = int64(0)
 	var blank int32 = 0
 	for i < (base + count) {
-		var p int32 = port.CellsAt(items, (i*MxStride())+MfPct())
+		var p int32 = itemsV[(i*MxStride())+MfPct()]
 		if p < 0 {
 			blank += 1
 		} else {
@@ -373,10 +374,10 @@ func MxNormalise(items *port.Cells, base int32, count int32) int32 {
 		var prev int64 = int64(0)
 		i = base
 		for i < (base + count) {
-			if port.CellsAt(items, (i*MxStride())+MfPct()) < 0 {
+			if itemsV[(i*MxStride())+MfPct()] < 0 {
 				seen += 1
 				var upto int64 = int64(mxSplit(rest, int64(seen), int64(blank)))
-				port.CellsSet(items, (i*MxStride())+MfPct(), int32(upto-prev))
+				itemsV[(i*MxStride())+MfPct()] = int32(upto - prev)
 				prev = upto
 			}
 			i += 1
@@ -385,7 +386,7 @@ func MxNormalise(items *port.Cells, base int32, count int32) int32 {
 	var total int64 = int64(0)
 	i = base
 	for i < (base + count) {
-		total += int64(port.CellsAt(items, (i*MxStride())+MfPct()))
+		total += int64(itemsV[(i*MxStride())+MfPct()])
 		i += 1
 	}
 	// The forced flag means every total above nothing is scaled,
@@ -396,9 +397,9 @@ func MxNormalise(items *port.Cells, base int32, count int32) int32 {
 		var prior int64 = int64(0)
 		i = base
 		for i < (base + count) {
-			run += int64(port.CellsAt(items, (i*MxStride())+MfPct()))
+			run += int64(itemsV[(i*MxStride())+MfPct()])
 			var upto int64 = int64(mxSplit(int64(16777216), run, total))
-			port.CellsSet(items, (i*MxStride())+MfPct(), int32(upto-prior))
+			itemsV[(i*MxStride())+MfPct()] = int32(upto - prior)
 			prior = upto
 			i += 1
 		}
@@ -410,22 +411,23 @@ func MxNormalise(items *port.Cells, base int32, count int32) int32 {
 }
 
 func MxInto(items *port.Cells, row int32, to int32) int32 {
+	itemsV := items.V
 	// One colour, converted into the interpolation space, with its
 	// mask brought with it. A colour ALREADY in that space is left
 	// alone -- css-color-4 says a conversion is what makes a
 	// powerless component missing, so a colour that is not converted
 	// keeps a hue it wrote itself.
 	var base int32 = row * MxStride()
-	var from int32 = port.CellsAt(items, (row*MxStride())+MfSpace())
+	var from int32 = itemsV[(row*MxStride())+MfSpace()]
 	if from == to {
 		return 0
 	}
-	var mask int32 = port.CellsAt(items, base+MfMask())
+	var mask int32 = itemsV[base+MfMask()]
 	// A missing component converts as NOTHING, which is what
 	// lets the rest of the colour be converted at all.
-	var z0 int32 = port.CellsAt(items, base+MfC0())
-	var z1 int32 = port.CellsAt(items, base+MfC1())
-	var z2 int32 = port.CellsAt(items, base+MfC2())
+	var z0 int32 = itemsV[base+MfC0()]
+	var z1 int32 = itemsV[base+MfC1()]
+	var z2 int32 = itemsV[base+MfC2()]
 	if MxGone(mask, MxFirst()) == 1 {
 		z0 = 0
 	}
@@ -514,11 +516,11 @@ func MxInto(items *port.Cells, row int32, to int32) int32 {
 			}
 		}
 	}
-	port.CellsSet(items, base+MfSpace(), to)
-	port.CellsSet(items, base+MfC0(), d0)
-	port.CellsSet(items, base+MfC1(), d1)
-	port.CellsSet(items, base+MfC2(), d2)
-	port.CellsSet(items, base+MfMask(), out)
+	itemsV[base+MfSpace()] = to
+	itemsV[base+MfC0()] = d0
+	itemsV[base+MfC1()] = d1
+	itemsV[base+MfC2()] = d2
+	itemsV[base+MfMask()] = out
 	return 1
 }
 
@@ -582,7 +584,8 @@ func mxFix(method int32, h1 int32, h2 int32, which int32) int32 {
 }
 
 func mxOneOf(items *port.Cells, row int32, field int32) int32 {
-	return port.CellsAt(items, (row*MxStride())+field)
+	itemsV := items.V
+	return itemsV[(row*MxStride())+field]
 }
 
 func mxComp(items *port.Cells, row int32, which int32) int32 {
@@ -627,6 +630,7 @@ func mxHue(va int32, vb int32, t int32, method int32) int32 {
 }
 
 func MxStep(items *port.Cells, a int32, b int32, t int32, method int32) int32 {
+	itemsV := items.V
 	// Interpolate row `b` into row `a` at progress `t`, both already
 	// in the same space. The answer is written over row `a`.
 	var space int32 = mxOneOf(items, a, MfSpace())
@@ -679,16 +683,17 @@ func MxStep(items *port.Cells, a int32, b int32, t int32, method int32) int32 {
 				v = mxBlend(va, vb, aa, ab, t, plain, alpha)
 			}
 		}
-		port.CellsSet(items, (a*MxStride())+(1+j), v)
+		itemsV[(a*MxStride())+(1+j)] = v
 		j += 1
 	}
-	port.CellsSet(items, (a*MxStride())+MfAlpha(), alpha)
-	port.CellsSet(items, (a*MxStride())+MfMask(), mask)
-	port.CellsSet(items, (a*MxStride())+MfSpace(), space)
+	itemsV[(a*MxStride())+MfAlpha()] = alpha
+	itemsV[(a*MxStride())+MfMask()] = mask
+	itemsV[(a*MxStride())+MfSpace()] = space
 	return 1
 }
 
 func MxMix(items *port.Cells, base int32, count int32, to int32, method int32) int32 {
+	itemsV := items.V
 	// The answer is written over row `base`: three components, an
 	// alpha and a mask, in space `to`.
 	if count < 1 {
@@ -719,7 +724,7 @@ func MxMix(items *port.Cells, base int32, count int32, to int32, method int32) i
 	// And the leftover, which is the one thing in this file that
 	// touches the alpha after the fold.
 	var a0 int32 = mxOneOf(items, base, MfAlpha())
-	port.CellsSet(items, (base*MxStride())+MfAlpha(), mxDiv(int64(a0)*int64(mult), int64(16777216)))
+	itemsV[(base*MxStride())+MfAlpha()] = mxDiv(int64(a0)*int64(mult), int64(16777216))
 	return 1
 }
 

@@ -28,12 +28,13 @@ func pnMarker() int32 {
 }
 
 func PnCount(cpg *port.Cells) int32 {
+	cpgV := cpg.V
 	var at int32 = 0
 	var n int32 = 0
-	for at < port.CellsLen(cpg) {
-		if port.CellsAt(cpg, at) == pnMarker() {
-			if port.CellsAt(cpg, at+1) > n {
-				n = port.CellsAt(cpg, at+1)
+	for at < int32(len(cpgV)) {
+		if cpgV[at] == pnMarker() {
+			if cpgV[at+1] > n {
+				n = cpgV[at+1]
 			}
 		}
 		at += PnRow()
@@ -42,11 +43,12 @@ func PnCount(cpg *port.Cells) int32 {
 }
 
 func PnName(cpg *port.Cells, id int32, name *port.Bytes) int32 {
+	cpgV := cpg.V
 	port.BytesDrop(name, 0)
 	var at int32 = 0
-	for at < port.CellsLen(cpg) {
-		if (port.CellsAt(cpg, at) == pnMarker()) && (port.CellsAt(cpg, at+1) == id) {
-			port.BytesPush(name, port.CellsAt(cpg, at+4))
+	for at < int32(len(cpgV)) {
+		if (cpgV[at] == pnMarker()) && (cpgV[at+1] == id) {
+			port.BytesPush(name, cpgV[at+4])
 		}
 		at += PnRow()
 	}
@@ -116,11 +118,12 @@ func PnSheet(cpg *port.Cells, rules *port.Cells, applies *port.Cells, b []byte, 
 }
 
 func PnContext(cpg *port.Cells, id int32, out *port.Cells) int32 {
+	cpgV := cpg.V
 	port.CellsDrop(out, 0)
 	var offset int32 = id * PnSpan()
 	var at int32 = 0
-	for at < port.CellsLen(cpg) {
-		var code int32 = port.CellsAt(cpg, at)
+	for at < int32(len(cpgV)) {
+		var code int32 = cpgV[at]
 		var normalized int32 = -1
 		if (code >= 0) && (code < PnSpan()) {
 			normalized = code
@@ -132,7 +135,7 @@ func PnContext(cpg *port.Cells, id int32, out *port.Cells) int32 {
 			var f int32 = 1
 			port.CellsPush(out, normalized)
 			for f < PnRow() {
-				port.CellsPush(out, port.CellsAt(cpg, at+f))
+				port.CellsPush(out, cpgV[at+f])
 				f += 1
 			}
 		}

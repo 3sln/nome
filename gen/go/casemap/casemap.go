@@ -396,19 +396,20 @@ func cmIgnorable(cp int32) int32 {
 }
 
 func cmFinalSigma(para *port.Cells, i int32) int32 {
+	paraV := para.V
 	// SpecialCasing's Final_Sigma at character `i`: a cased letter
 	// before it and none after it, each looked for past any
 	// case-ignorables -- which is what makes the last `Σ` of `ΟΔΟΣ` a
 	// `ς` and the one in `ΣΑ` a `σ`.
-	var n int32 = port.CellsLen(para)
+	var n int32 = int32(len(paraV))
 	var j int32 = i - 1
 	var before int32 = 0
 	var after int32 = 0
 	for j >= 0 {
-		if cmIgnorable(port.CellsAt(para, j)) == 1 {
+		if cmIgnorable(paraV[j]) == 1 {
 			j -= 1
 		} else {
-			before = cmCased(port.CellsAt(para, j))
+			before = cmCased(paraV[j])
 			j = -1
 		}
 	}
@@ -417,10 +418,10 @@ func cmFinalSigma(para *port.Cells, i int32) int32 {
 	}
 	var k int32 = i + 1
 	for k < n {
-		if cmIgnorable(port.CellsAt(para, k)) == 1 {
+		if cmIgnorable(paraV[k]) == 1 {
 			k += 1
 		} else {
-			after = cmCased(port.CellsAt(para, k))
+			after = cmCased(paraV[k])
 			k = n
 		}
 	}
@@ -439,23 +440,25 @@ func cmSoftDotted(cp int32) int32 {
 }
 
 func cmMoreAbove(para *port.Cells, i int32) int32 {
+	paraV := para.V
 	// SpecialCasing's More_Above: the next character is a mark of
 	// combining class 230, an accent drawn above.
-	if (i + 1) >= port.CellsLen(para) {
+	if (i + 1) >= int32(len(paraV)) {
 		return 0
 	}
-	if normalize.NzCccOf(port.CellsAt(para, i+1)) == 230 {
+	if normalize.NzCccOf(paraV[i+1]) == 230 {
 		return 1
 	}
 	return 0
 }
 
 func cmLang(lang int32, kind int32, para *port.Cells, i int32, out *port.Cells) int32 {
+	paraV := para.V
 	// SpecialCasing's LANGUAGE-CONDITIONAL rules for character `i`
 	// (D911). Answers how many FURTHER source characters it consumed --
 	// nought, or one where a following U+0307 folds into the mapping --
 	// or -1 where no rule applies and the plain mapping does.
-	var cp int32 = port.CellsAt(para, i)
+	var cp int32 = paraV[i]
 	if lang == 1 {
 		// TURKISH AND AZERI: the dotted and dotless i are two
 		// letters, so `i` uppercases to `İ` and `I` lowercases to
@@ -470,8 +473,8 @@ func cmLang(lang int32, kind int32, para *port.Cells, i int32, out *port.Cells) 
 			return 0
 		}
 		if (cp == 73) && (kind == CmLower()) {
-			if (i + 1) < port.CellsLen(para) {
-				if port.CellsAt(para, i+1) == 775 {
+			if (i + 1) < int32(len(paraV)) {
+				if paraV[i+1] == 775 {
 					port.CellsPush(out, 105)
 					return 1
 				}
@@ -524,7 +527,7 @@ func cmLang(lang int32, kind int32, para *port.Cells, i int32, out *port.Cells) 
 		}
 		if kind != CmLower() {
 			if (cp == 775) && (i > 0) {
-				if cmSoftDotted(port.CellsAt(para, i-1)) == 1 {
+				if cmSoftDotted(paraV[i-1]) == 1 {
 					return 0
 				}
 			}
@@ -534,17 +537,20 @@ func cmLang(lang int32, kind int32, para *port.Cells, i int32, out *port.Cells) 
 }
 
 func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *port.Cells, owned *port.Cells) int32 {
+	modesV := modes.V
+	paraV := para.V
+	ownerV := owner.V
 	// `para` transformed character by character by `modes` -- one
 	// `tt-*` per character, each its own inline's -- into `out`, with
 	// each output character's owner in `owned`. Answers the length.
 	port.CellsDrop(out, 0)
 	port.CellsDrop(owned, 0)
-	var n int32 = port.CellsLen(para)
+	var n int32 = int32(len(paraV))
 	var i int32 = 0
 	for i < n {
-		var cp int32 = port.CellsAt(para, i)
+		var cp int32 = paraV[i]
 		var extra int32 = 0
-		var whole int32 = port.CellsAt(modes, i)
+		var whole int32 = modesV[i]
 		var m int32 = whole % 4
 		var start int32 = port.CellsLen(out)
 		var kind int32 = -1
@@ -558,7 +564,7 @@ func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *po
 			if cmLetter(cp) == 1 {
 				if i == 0 {
 					kind = CmTitle()
-				} else if cmWordPart(port.CellsAt(para, i-1)) == 0 {
+				} else if cmWordPart(paraV[i-1]) == 0 {
 					kind = CmTitle()
 				}
 			}
@@ -604,7 +610,7 @@ func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *po
 		var added int32 = port.CellsLen(out) - start
 		var k int32 = 0
 		for k < added {
-			port.CellsPush(owned, port.CellsAt(owner, i))
+			port.CellsPush(owned, ownerV[i])
 			k += 1
 		}
 		// AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.

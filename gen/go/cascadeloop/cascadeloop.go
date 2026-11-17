@@ -34,38 +34,44 @@ func cwHead() int32 {
 }
 
 func CwElCount(cel *port.Cells) int32 {
-	return port.CellsAt(cel, 0)
+	celV := cel.V
+	return celV[0]
 }
 
 func CwDocEl(cel *port.Cells) int32 {
-	return port.CellsAt(cel, 1)
+	celV := cel.V
+	return celV[1]
 }
 
 func CwElAt(cel *port.Cells, p int32) int32 {
+	celV := cel.V
 	// The element at position `p` of the document-order list.
-	return port.CellsAt(cel, cwHead()+p)
+	return celV[cwHead()+p]
 }
 
 func CwPosOf(cel *port.Cells, node int32) int32 {
+	celV := cel.V
 	// Where `node` is in the list, or -1: not an element, or a node
 	// made after the cascade began.
 	if node < 0 {
 		return -1
 	}
-	if node >= port.CellsAt(cel, 2) {
+	if node >= celV[2] {
 		return -1
 	}
-	return port.CellsAt(cel, (cwHead()+port.CellsAt(cel, 0))+node)
+	return celV[(cwHead()+celV[0])+node]
 }
 
 func CwElKey(cel *port.Cells, p int32, f int32) int32 {
+	celV := cel.V
 	// Position `p`'s keys: `f` 0 its name's, 1 its `id`'s, 2 where its
 	// class keys start (in `cw-class-key`'s numbering), 3 how many.
-	return port.CellsAt(cel, port.CellsAt(cel, 3)+((p*4)+f))
+	return celV[celV[3]+((p*4)+f)]
 }
 
 func CwClassKey(cel *port.Cells, k int32) int32 {
-	return port.CellsAt(cel, port.CellsAt(cel, 4)+k)
+	celV := cel.V
+	return celV[celV[4]+k]
 }
 
 func cwWalk(cel *port.Cells, nodes *port.Cells, root int32) int32 {
@@ -205,15 +211,16 @@ func cwPropSlot(key int32) int32 {
 }
 
 func CwPropPos(cpp *port.Cells, key int32) int32 {
+	cppV := cpp.V
 	// Where `key` first appears in the sheets' declarations, or -1.
 	if key == -1 {
 		return -1
 	}
 	var at int32 = 1 + cwPropSlot(key)
-	if at >= port.CellsLen(cpp) {
+	if at >= int32(len(cppV)) {
 		return -1
 	}
-	return port.CellsAt(cpp, at)
+	return cppV[at]
 }
 
 func CwPropAdd(cpp *port.Cells, key int32) int32 {
@@ -282,6 +289,7 @@ func CwPropsFinal(cpp *port.Cells) int32 {
 }
 
 func CwKeywordToken(toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// The one token a value is, or -1 when it is none or more than one.
 	//
 	// THE HOSTS' `declText` JOINED every token of the value (a space
@@ -295,7 +303,7 @@ func CwKeywordToken(toks *port.Cells, from int32, to int32) int32 {
 	var found int32 = -1
 	var count int32 = 0
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k < 25 {
 			if k != 12 {
 				found = i
@@ -311,6 +319,7 @@ func CwKeywordToken(toks *port.Cells, from int32, to int32) int32 {
 }
 
 func CwAux(prop int32, b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// What the logical fold reads off a declaration of `writing-mode`
 	// or `direction` (D561): its keyword's code, `ut-writing-mode-of`'s
 	// and `ut-direction-of`'s, a miss reading as an empty span does.
@@ -319,8 +328,8 @@ func CwAux(prop int32, b []byte, toks *port.Cells, from int32, to int32) int32 {
 	var at int32 = 0
 	var end int32 = 0
 	if t >= 0 {
-		at = port.CellsAt(toks, t+1)
-		end = at + port.CellsAt(toks, t+2)
+		at = toksV[t+1]
+		end = at + toksV[t+2]
 	}
 	if prop == props.PropWritingMode() {
 		return usedtext.UtWritingModeOf(b, at, end)
@@ -344,6 +353,7 @@ func CwCssSpace(c int32) int32 {
 }
 
 func CwTextOf(cdt *port.Bytes, toks *port.Cells, b []byte, from int32, to int32) int32 {
+	toksV := toks.V
 	// A declaration's TEXT appended to `cdt`, as every host's
 	// `declText` made it: each token's own bytes, a space between two
 	// that are not adjacent in the source (a shorthand's copied
@@ -357,9 +367,9 @@ func CwTextOf(cdt *port.Bytes, toks *port.Cells, b []byte, from int32, to int32)
 	var prev int32 = -1
 	var i int32 = from
 	for i < to {
-		if (port.CellsAt(toks, i) < 25) && (port.CellsAt(toks, i) != csstokens.CtComment()) {
-			var st int32 = port.CellsAt(toks, i+1)
-			var en int32 = st + port.CellsAt(toks, i+2)
+		if (toksV[i] < 25) && (toksV[i] != csstokens.CtComment()) {
+			var st int32 = toksV[i+1]
+			var en int32 = st + toksV[i+2]
 			var k int32 = st
 			if (prev >= 0) && (st != prev) {
 				port.BytesPush(cdt, 32)
@@ -500,31 +510,43 @@ func cwDeclFacts(cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cpp *port.Ce
 }
 
 func CwWideOf(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
-	return port.CellsAt(cdx, (port.CellsAt(cdb, which)+decl)*CwFactStride())
+	cdxV := cdx.V
+	cdbV := cdb.V
+	return cdxV[(cdbV[which]+decl)*CwFactStride()]
 }
 
 func CwAuxOf(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
-	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*CwFactStride())+1)
+	cdxV := cdx.V
+	cdbV := cdb.V
+	return cdxV[((cdbV[which]+decl)*CwFactStride())+1]
 }
 
 func CwTextAt(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
+	cdxV := cdx.V
+	cdbV := cdb.V
 	// Where declaration `decl` of sheet `which`'s text is in `cdt`.
-	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*CwFactStride())+2)
+	return cdxV[((cdbV[which]+decl)*CwFactStride())+2]
 }
 
 func CwTextLen(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
-	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*CwFactStride())+3)
+	cdxV := cdx.V
+	cdbV := cdb.V
+	return cdxV[((cdbV[which]+decl)*CwFactStride())+3]
 }
 
 func CwTextVar(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
+	cdxV := cdx.V
+	cdbV := cdb.V
 	// 0 absent, 1 ordinary var text, or 2 + original shorthand row
 	// for a pending-substitution longhand (Variables 1 3.2, D1167).
-	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*CwFactStride())+4)
+	return cdxV[((cdbV[which]+decl)*CwFactStride())+4]
 }
 
 func CwTextUrl(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
+	cdxV := cdx.V
+	cdbV := cdb.V
 	// 1 when the declaration's text holds a `url()` or an `image-set()`.
-	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*CwFactStride())+5)
+	return cdxV[((cdbV[which]+decl)*CwFactStride())+5]
 }
 
 func CwMatchStride() int32 {
@@ -573,13 +595,14 @@ func cwPageChildMask(rules *port.Cells, b []byte, toks *port.Cells) int32 {
 }
 
 func cwPagePush(cpg *port.Cells, cand *port.Cells, code int32) int32 {
+	candV := cand.V
 	// A candidate arena's rows onto `cpg`, each led by `code`.
 	var i int32 = 0
 	for i < cascade.CandCount(cand) {
 		var f int32 = 0
 		port.CellsPush(cpg, code)
 		for f < cascade.CandStride() {
-			var v int32 = port.CellsAt(cand, (i*cascade.CandStride())+f)
+			var v int32 = candV[(i*cascade.CandStride())+f]
 			port.CellsPush(cpg, v)
 			f += 1
 		}
@@ -694,6 +717,7 @@ func cwPageMargin(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.
 }
 
 func CwPageGeometryProgression(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, font int32, vw int32, vh int32, mode int32, dir int32, inline int32, firstRoom int32, nextRoom int32, prog int32, geo *port.Cells) int32 {
+	cpgV := cpg.V
 	// The page geometry rows the projection takes (`pcx-geo-stride`
 	// cells each): the first page, a left page, a right page -- each
 	// the medium's box unless `@page`'s `size` won, inset by the
@@ -731,11 +755,11 @@ func CwPageGeometryProgression(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells
 			var kind int32 = pagectx.PcxSizeInvalid()
 			var i int32 = 0
 			port.CellsDrop(cand, 0)
-			for (i * 7) < port.CellsLen(cpg) {
-				if port.CellsAt(cpg, i*7) == c {
+			for (i * 7) < int32(len(cpgV)) {
+				if cpgV[i*7] == c {
 					var f int32 = 1
 					for f < 7 {
-						var cv int32 = port.CellsAt(cpg, (i*7)+f)
+						var cv int32 = cpgV[(i*7)+f]
 						port.CellsPush(cand, cv)
 						f += 1
 					}
@@ -772,63 +796,68 @@ func CwPageGeometry(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 }
 
 func cwBucketSlot(bt *port.Cells, size int32, kind int32, key int32) int32 {
+	btV := bt.V
 	// Where (kind, key)'s slot is in the table, or the empty slot it
 	// would take. Four cells a slot: kind (-2 empty), key, head, tail.
 	var i int32 = (((key + 1) * 4) + (kind + 1)) % size
-	for (port.CellsAt(bt, i*4) != -2) && ((port.CellsAt(bt, i*4) != kind) || (port.CellsAt(bt, (i*4)+1) != key)) {
+	for (btV[i*4] != -2) && ((btV[i*4] != kind) || (btV[(i*4)+1] != key)) {
 		i = (i + 1) % size
 	}
 	return i
 }
 
 func CwBucketAdd(bt *port.Cells, bl *port.Cells, size int32, kind int32, key int32, ord int32) int32 {
+	btV := bt.V
 	// Ordinal `ord` onto (kind, key)'s bucket, after every ordinal
 	// already there -- which are smaller, so the bucket stays in tree
 	// order. The same ordinal twice in a row (two alternatives of one
 	// name) is kept once. Answers the slot.
 	var i int32 = cwBucketSlot(bt, size, kind, key)
-	var tail int32 = port.CellsAt(bt, (i*4)+3)
+	var tail int32 = btV[(i*4)+3]
 	var node int32 = port.CellsLen(bl) / 2
 	if tail >= 0 {
 		if port.CellsAt(bl, tail*2) == ord {
 			return i
 		}
 	}
-	port.CellsSet(bt, i*4, kind)
-	port.CellsSet(bt, (i*4)+1, key)
+	btV[i*4] = kind
+	btV[(i*4)+1] = key
 	port.CellsPush(bl, ord)
 	port.CellsPush(bl, -1)
 	if tail >= 0 {
 		port.CellsSet(bl, (tail*2)+1, node)
 	} else {
-		port.CellsSet(bt, (i*4)+2, node)
+		btV[(i*4)+2] = node
 	}
-	port.CellsSet(bt, (i*4)+3, node)
+	btV[(i*4)+3] = node
 	return i
 }
 
 func CwBucketHead(bt *port.Cells, size int32, kind int32, key int32) int32 {
+	btV := bt.V
 	// The first node of (kind, key)'s bucket, or -1.
 	var i int32 = cwBucketSlot(bt, size, kind, key)
-	if port.CellsAt(bt, i*4) == -2 {
+	if btV[i*4] == -2 {
 		return -1
 	}
-	return port.CellsAt(bt, (i*4)+2)
+	return btV[(i*4)+2]
 }
 
 func CwMerge(bl *port.Cells, cur *port.Cells, hits *port.Cells) int32 {
+	blV := bl.V
+	curV := cur.V
 	// The buckets whose first nodes are in `cur`, merged into `hits` in
 	// ascending ordinal order, each ordinal once. Answers how many.
 	port.CellsDrop(hits, 0)
-	var nc int32 = port.CellsLen(cur)
+	var nc int32 = int32(len(curV))
 	var more int32 = 1
 	for more == 1 {
 		var least int32 = -1
 		var c int32 = 0
 		for c < nc {
-			var node int32 = port.CellsAt(cur, c)
+			var node int32 = curV[c]
 			if node >= 0 {
-				var o int32 = port.CellsAt(bl, node*2)
+				var o int32 = blV[node*2]
 				if (least < 0) || (o < least) {
 					least = o
 				}
@@ -841,11 +870,11 @@ func CwMerge(bl *port.Cells, cur *port.Cells, hits *port.Cells) int32 {
 			port.CellsPush(hits, least)
 			var c2 int32 = 0
 			for c2 < nc {
-				var node2 int32 = port.CellsAt(cur, c2)
-				for (node2 >= 0) && (port.CellsAt(bl, node2*2) == least) {
-					node2 = port.CellsAt(bl, (node2*2)+1)
+				var node2 int32 = curV[c2]
+				for (node2 >= 0) && (blV[node2*2] == least) {
+					node2 = blV[(node2*2)+1]
 				}
-				port.CellsSet(cur, c2, node2)
+				curV[c2] = node2
 				c2 += 1
 			}
 		}
@@ -854,6 +883,8 @@ func CwMerge(bl *port.Cells, cur *port.Cells, hits *port.Cells) int32 {
 }
 
 func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, ix *port.Cells, rd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, root int32, reach int32, lo int32, hi int32) int32 {
+	ixV := ix.V
+	rdV := rd.V
 	// Positions `lo` to `hi` matched against one sheet through its
 	// buckets: every rule that can contribute (`rd`) whose members an
 	// element's keys reach, in tree order, one match row a
@@ -861,7 +892,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 	// Answers how many rows.
 	var nr int32 = sheet.RuleCount(rules)
 	var rows0 int32 = cascade.CcIxHead() + (nr * 2)
-	var abase int32 = port.CellsAt(ix, 1)
+	var abase int32 = ixV[1]
 	var osel *port.Cells = port.NewCells()
 	var orule *port.Cells = port.NewCells()
 	var skey *port.Cells = port.NewCells()
@@ -877,9 +908,9 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 	// The ordinals: every member of every rule that can contribute,
 	// rules in tree order, members in list order.
 	for q >= 0 {
-		if port.CellsAt(rd, q*2) >= 0 {
-			var first int32 = port.CellsAt(ix, cascade.CcIxHead()+(q*2))
-			var many int32 = port.CellsAt(ix, (cascade.CcIxHead()+(q*2))+1)
+		if rdV[q*2] >= 0 {
+			var first int32 = ixV[cascade.CcIxHead()+(q*2)]
+			var many int32 = ixV[(cascade.CcIxHead()+(q*2))+1]
 			var k int32 = 0
 			for k < many {
 				port.CellsPush(osel, first+k)
@@ -889,7 +920,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 		}
 		q = sheet.NextInTree(rules, q)
 	}
-	for size < ((2 * (port.CellsLen(osel) + (port.CellsAt(ix, 2) - abase))) + 16) {
+	for size < ((2 * (port.CellsLen(osel) + (ixV[2] - abase))) + 16) {
 		size *= 2
 	}
 	var z int32 = 0
@@ -905,14 +936,14 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 		var row int32 = rows0 + (port.CellsAt(osel, o) * cascade.CcIxStride())
 		var r int32 = port.CellsAt(orule, o)
 		var stop int32 = sheet.RuleAt(rules, r, sheet.RfSel()) + sheet.RuleAt(rules, r, sheet.RfSelLen())
-		var acount int32 = port.CellsAt(ix, row+5)
+		var acount int32 = ixV[row+5]
 		port.CellsDrop(skey, 0)
-		selectors.SelSubjectKey(sels, b, toks, port.CellsAt(ix, row+2), stop, skey)
+		selectors.SelSubjectKey(sels, b, toks, ixV[row+2], stop, skey)
 		if (port.CellsAt(skey, 0) == selectors.SelKeyAny()) && (acount > 0) {
-			var astart int32 = abase + port.CellsAt(ix, row+4)
+			var astart int32 = abase + ixV[row+4]
 			var j int32 = 0
 			for j < acount {
-				var t int32 = port.CellsAt(ix, astart+j)
+				var t int32 = ixV[astart+j]
 				CwBucketAdd(bt, bl, size, selectors.SelKeyType(), selectors.SelTokenKey(b, toks, port.CellsAt(sels, t+1), 1), o)
 				if port.CellsAt(sels, t+2) != 100 {
 					CwBucketAdd(bt, bl, size, 3, selectors.SelTokenKey(b, toks, port.CellsAt(sels, t+1), 0), o)
@@ -922,7 +953,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 		} else {
 			CwBucketAdd(bt, bl, size, port.CellsAt(skey, 0), port.CellsAt(skey, 1), o)
 			if port.CellsAt(skey, 0) == selectors.SelKeyType() {
-				var typed int32 = port.CellsAt(ix, row+3)
+				var typed int32 = ixV[row+3]
 				if port.CellsAt(sels, typed+2) != 100 {
 					CwBucketAdd(bt, bl, size, 3, selectors.SelTokenKey(b, toks, port.CellsAt(sels, typed+1), 0), o)
 				}
@@ -967,7 +998,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 				var sel int32 = port.CellsAt(osel, port.CellsAt(hits, j2))
 				var sp int32 = cascade.CcSelSpec(rules, sels, ix, nodes, attrs, text, b, toks, bounds, rule, sel, el, root, slotof, reg, reach, verdicts)
 				if sp >= 0 {
-					var slot int32 = cascade.CcWantSlot(port.CellsAt(ix, (rows0+(sel*cascade.CcIxStride()))+1))
+					var slot int32 = cascade.CcWantSlot(ixV[(rows0+(sel*cascade.CcIxStride()))+1])
 					if sp > port.CellsAt(best, slot) {
 						port.CellsSet(best, slot, sp)
 					}
@@ -980,8 +1011,8 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 				if bsp >= 0 {
 					port.CellsPush(cmt, p)
 					port.CellsPush(cmt, cascade.CcSlotWant(ws))
-					port.CellsPush(cmt, port.CellsAt(rd, rule*2))
-					port.CellsPush(cmt, port.CellsAt(rd, (rule*2)+1))
+					port.CellsPush(cmt, rdV[rule*2])
+					port.CellsPush(cmt, rdV[(rule*2)+1])
 					port.CellsPush(cmt, bsp)
 					port.CellsPush(kept, p)
 					port.CellsPush(kept, cascade.CcSlotWant(ws))
@@ -1020,17 +1051,20 @@ func cwHashBlob(b []byte) int32 {
 }
 
 func cwHashCells(c *port.Cells) int32 {
+	cV := c.V
 	// An arena's cells as one number, the same way.
 	var h int64 = int64(1469598103)
 	var j int32 = 0
-	for j < port.CellsLen(c) {
-		h = (h * int64(16777619)) + int64(port.CellsAt(c, j))
+	for j < int32(len(cV)) {
+		h = (h * int64(16777619)) + int64(cV[j])
 		j += 1
 	}
 	return cwFold(h)
 }
 
 func CwKeptStamp(stamp *port.Cells, cel *port.Cells, rules *port.Cells, reg *port.Cells, b []byte, applies *port.Cells, origin int32, ctx int32, scope int32, lo int32, hi int32) int32 {
+	celV := cel.V
+	regV := reg.V
 	// What a sheet's matches are a function of, `cw-kept-head` cells:
 	// the range, the element and node counts, the registry (length and
 	// hash), the sheet's rule count, its bytes (length and hash), its
@@ -1039,8 +1073,8 @@ func CwKeptStamp(stamp *port.Cells, cel *port.Cells, rules *port.Cells, reg *por
 	port.CellsPush(stamp, lo)
 	port.CellsPush(stamp, hi)
 	port.CellsPush(stamp, CwElCount(cel))
-	port.CellsPush(stamp, port.CellsAt(cel, 2))
-	port.CellsPush(stamp, port.CellsLen(reg))
+	port.CellsPush(stamp, celV[2])
+	port.CellsPush(stamp, int32(len(regV)))
 	port.CellsPush(stamp, cwHashCells(reg))
 	port.CellsPush(stamp, sheet.RuleCount(rules))
 	port.CellsPush(stamp, port.BlobLen(b))
@@ -1053,14 +1087,16 @@ func CwKeptStamp(stamp *port.Cells, cel *port.Cells, rules *port.Cells, reg *por
 }
 
 func CwKeptFind(kp *port.Cells, stamp *port.Cells) int32 {
+	kpV := kp.V
+	stampV := stamp.V
 	// Where the last cascade's entry with this stamp is in `kp`, or -1.
 	var at int32 = 0
-	for at < port.CellsLen(kp) {
-		var n int32 = port.CellsAt(kp, at)
+	for at < int32(len(kpV)) {
+		var n int32 = kpV[at]
 		var same int32 = 1
 		var i int32 = 0
 		for (i < CwKeptHead()) && (same == 1) {
-			if port.CellsAt(kp, (at+1)+i) != port.CellsAt(stamp, i) {
+			if kpV[(at+1)+i] != stampV[i] {
 				same = 0
 			}
 			i += 1
@@ -1074,26 +1110,28 @@ func CwKeptFind(kp *port.Cells, stamp *port.Cells) int32 {
 }
 
 func CwKeptReplay(kp *port.Cells, at int32, kn *port.Cells, cmt *port.Cells, rd *port.Cells) int32 {
+	kpV := kp.V
+	rdV := rd.V
 	// The entry at `at` as this cascade's rows -- position,
 	// pseudo-element and specificity as matched, each rule's
 	// declaration rows as this hand-in made them -- and kept again in
 	// `kn`. Answers how many.
-	var n int32 = port.CellsAt(kp, at)
+	var n int32 = kpV[at]
 	var i int32 = (at + 1) + CwKeptHead()
 	var c int32 = at
 	var rows int32 = 0
 	for c < (at + n) {
-		var v int32 = port.CellsAt(kp, c)
+		var v int32 = kpV[c]
 		port.CellsPush(kn, v)
 		c += 1
 	}
 	for i < (at + n) {
-		var rule int32 = port.CellsAt(kp, i+2)
-		port.CellsPush(cmt, port.CellsAt(kp, i))
-		port.CellsPush(cmt, port.CellsAt(kp, i+1))
-		port.CellsPush(cmt, port.CellsAt(rd, rule*2))
-		port.CellsPush(cmt, port.CellsAt(rd, (rule*2)+1))
-		port.CellsPush(cmt, port.CellsAt(kp, i+3))
+		var rule int32 = kpV[i+2]
+		port.CellsPush(cmt, kpV[i])
+		port.CellsPush(cmt, kpV[i+1])
+		port.CellsPush(cmt, rdV[rule*2])
+		port.CellsPush(cmt, rdV[(rule*2)+1])
+		port.CellsPush(cmt, kpV[i+3])
 		rows += 1
 		i += 4
 	}
@@ -1210,6 +1248,7 @@ func CwInline(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells
 }
 
 func CwOrder(cmt *port.Cells, cor *port.Cells, lo int32, hi int32) int32 {
+	cmtV := cmt.V
 	// The matches of positions `lo` to `hi`, grouped by position and
 	// in the order they were added within each -- a counting sort,
 	// stable, so an element's matches are sheet by sheet and in each
@@ -1217,7 +1256,7 @@ func CwOrder(cmt *port.Cells, cor *port.Cells, lo int32, hi int32) int32 {
 	// where each position's matches start (and, last, how many), then
 	// the match indices. Answers how many.
 	var span int32 = hi - lo
-	var nm int32 = port.CellsLen(cmt) / CwMatchStride()
+	var nm int32 = int32(len(cmtV)) / CwMatchStride()
 	var cur *port.Cells = port.NewCells()
 	var i int32 = 0
 	port.CellsDrop(cor, 0)
@@ -1229,7 +1268,7 @@ func CwOrder(cmt *port.Cells, cor *port.Cells, lo int32, hi int32) int32 {
 	}
 	i = 0
 	for i < nm {
-		var p int32 = port.CellsAt(cmt, i*CwMatchStride())
+		var p int32 = cmtV[i*CwMatchStride()]
 		if (p >= lo) && (p < hi) {
 			var c int32 = port.CellsAt(cor, 3+(p-lo))
 			port.CellsSet(cor, 3+(p-lo), c+1)
@@ -1257,7 +1296,7 @@ func CwOrder(cmt *port.Cells, cor *port.Cells, lo int32, hi int32) int32 {
 	}
 	i = 0
 	for i < nm {
-		var p2 int32 = port.CellsAt(cmt, i*CwMatchStride())
+		var p2 int32 = cmtV[i*CwMatchStride()]
 		if (p2 >= lo) && (p2 < hi) {
 			var at int32 = port.CellsAt(cur, p2-lo)
 			port.CellsSet(cor, base+at, i)
@@ -1269,31 +1308,34 @@ func CwOrder(cmt *port.Cells, cor *port.Cells, lo int32, hi int32) int32 {
 }
 
 func CwGather(cmt *port.Cells, cdr *port.Cells, cor *port.Cells, cand *port.Cells, p int32, want int32, only int32) int32 {
+	cmtV := cmt.V
+	cdrV := cdr.V
+	corV := cor.V
 	// Position `p`'s candidates about `want`, in order: every row of
 	// each match, with the match's specificity -- `cc-collect-ix`'s
 	// rows for that element and pass. `only` -1 takes every property,
 	// else only that one (the fold's own two questions). Answers how
 	// many.
 	port.CellsDrop(cand, 0)
-	var lo int32 = port.CellsAt(cor, 0)
-	var span int32 = port.CellsAt(cor, 1) - lo
+	var lo int32 = corV[0]
+	var span int32 = corV[1] - lo
 	var at int32 = p - lo
 	var base int32 = 3 + span
-	var from int32 = port.CellsAt(cor, 2+at)
-	var to int32 = port.CellsAt(cor, 3+at)
+	var from int32 = corV[2+at]
+	var to int32 = corV[3+at]
 	var k int32 = from
 	for k < to {
-		var m int32 = port.CellsAt(cor, base+k) * CwMatchStride()
-		if port.CellsAt(cmt, m+1) == want {
-			var start int32 = port.CellsAt(cmt, m+2)
-			var many int32 = port.CellsAt(cmt, m+3)
-			var spec int32 = port.CellsAt(cmt, m+4)
+		var m int32 = corV[base+k] * CwMatchStride()
+		if cmtV[m+1] == want {
+			var start int32 = cmtV[m+2]
+			var many int32 = cmtV[m+3]
+			var spec int32 = cmtV[m+4]
 			var d int32 = 0
 			for d < many {
 				var row int32 = (start + d) * CwDeclStride()
-				var prop int32 = port.CellsAt(cdr, row)
+				var prop int32 = cdrV[row]
 				if (only < 0) || (prop == only) {
-					cascade.CcAdd(cand, prop, port.CellsAt(cdr, row+1), port.CellsAt(cdr, row+2), port.CellsAt(cdr, row+3), spec, port.CellsAt(cdr, row+4))
+					cascade.CcAdd(cand, prop, cdrV[row+1], cdrV[row+2], cdrV[row+3], spec, cdrV[row+4])
 				}
 				d += 1
 			}
@@ -1304,6 +1346,7 @@ func CwGather(cmt *port.Cells, cdr *port.Cells, cor *port.Cells, cand *port.Cell
 }
 
 func CwModes(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cor *port.Cells, cwm *port.Cells, nodes *port.Cells, lo int32, hi int32) int32 {
+	cwmV := cwm.V
 	// Each element's writing mode and direction, positions `lo` to
 	// `hi` IN ORDER: its own winning declaration's keyword, else its
 	// parent's (both inherit; a parent that is not an element, or a
@@ -1320,8 +1363,8 @@ func CwModes(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		var mode int32 = 0
 		var dir int32 = 0
 		if parent >= 0 {
-			mode = port.CellsAt(cwm, parent*2)
-			dir = port.CellsAt(cwm, (parent*2)+1)
+			mode = cwmV[parent*2]
+			dir = cwmV[(parent*2)+1]
 		}
 		CwGather(cmt, cdr, cor, cand, p, -1, props.PropWritingMode())
 		var w int32 = cascade.CcWinner(cand, props.PropWritingMode())
@@ -1333,8 +1376,8 @@ func CwModes(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		if w2 >= 0 {
 			dir = CwAuxOf(cdx, cdb, cascade.CandAt(cand, w2, cascade.CfSheet()), cascade.CandAt(cand, w2, cascade.CfDecl()))
 		}
-		port.CellsSet(cwm, el*2, mode)
-		port.CellsSet(cwm, (el*2)+1, dir)
+		cwmV[el*2] = mode
+		cwmV[(el*2)+1] = dir
 		p += 1
 	}
 	return 0
@@ -1351,6 +1394,8 @@ func CwWmGrow(cwm *port.Cells, nodes *port.Cells) int32 {
 }
 
 func CwSort(keys *port.Cells, idx *port.Cells, tk *port.Cells, ti *port.Cells, n int32) int32 {
+	keysV := keys.V
+	idxV := idx.V
 	// `idx` sorted by `keys`, ascending and STABLE (equal keys keep
 	// their order): a bottom-up merge, through `tk`/`ti`.
 	var width int32 = 1
@@ -1370,13 +1415,13 @@ func CwSort(keys *port.Cells, idx *port.Cells, tk *port.Cells, ti *port.Cells, n
 			var a int32 = lo
 			var c int32 = mid
 			for (a < mid) || (c < hi) {
-				if (a < mid) && ((c >= hi) || (port.CellsAt(keys, a) <= port.CellsAt(keys, c))) {
-					port.CellsPush(tk, port.CellsAt(keys, a))
-					port.CellsPush(ti, port.CellsAt(idx, a))
+				if (a < mid) && ((c >= hi) || (keysV[a] <= keysV[c])) {
+					port.CellsPush(tk, keysV[a])
+					port.CellsPush(ti, idxV[a])
 					a += 1
 				} else {
-					port.CellsPush(tk, port.CellsAt(keys, c))
-					port.CellsPush(ti, port.CellsAt(idx, c))
+					port.CellsPush(tk, keysV[c])
+					port.CellsPush(ti, idxV[c])
 					c += 1
 				}
 			}
@@ -1386,8 +1431,8 @@ func CwSort(keys *port.Cells, idx *port.Cells, tk *port.Cells, ti *port.Cells, n
 		for i < n {
 			var kv int32 = port.CellsAt(tk, i)
 			var iv int32 = port.CellsAt(ti, i)
-			port.CellsSet(keys, i, kv)
-			port.CellsSet(idx, i, iv)
+			keysV[i] = kv
+			idxV[i] = iv
 			i += 1
 		}
 		width *= 2
@@ -1495,6 +1540,7 @@ func CwWinners(style *port.Cells, cand *port.Cells, cdx *port.Cells, cdb *port.C
 }
 
 func CwStyles(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cor *port.Cells, cwm *port.Cells, style *port.Cells, lo int32, hi int32, want int32) int32 {
+	cwmV := cwm.V
 	// The style rows of positions `lo` to `hi`, appended to `style` in
 	// element order: for the element (`want` -1) every row a host's
 	// element pass added, for a pseudo-element the overall winners its
@@ -1514,7 +1560,7 @@ func CwStyles(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells
 	for p < hi {
 		var el int32 = CwElAt(cel, p)
 		if CwGather(cmt, cdr, cor, cand, p, want, -1) > 0 {
-			cascade.CcFoldLogical(cand, port.CellsAt(cwm, el*2), port.CellsAt(cwm, (el*2)+1))
+			cascade.CcFoldLogical(cand, cwmV[el*2], cwmV[(el*2)+1])
 			rows += CwWinners(style, cand, cdx, cdb, cpp, keys, idx, tk, ti, el, full)
 		}
 		p += 1

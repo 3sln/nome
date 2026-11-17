@@ -20,7 +20,8 @@ import (
 )
 
 func tlSet(model *port.Cells, b int32, f int32, v int32) int32 {
-	port.CellsSet(model, (b*blocklayout.BmStride())+f, v)
+	modelV := model.V
+	modelV[(b*blocklayout.BmStride())+f] = v
 	return v
 }
 
@@ -46,6 +47,7 @@ func tlBorder(model *port.Cells, b int32, side int32, w int32) int32 {
 }
 
 func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
+	modelV := model.V
 	var start int32 = tabledata.TdAt(model, grid, tabledata.TdEdges())
 	var end int32 = start + tabledata.TdAt(model, grid, tabledata.TdNedges())
 	var r int32 = tabledata.TdAt(model, b, tabledata.TdRow())
@@ -55,9 +57,9 @@ func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
 	var at int32 = start
 	var w int32 = 0
 	for at < end {
-		var axis int32 = port.CellsAt(model, at)
-		var er int32 = port.CellsAt(model, at+1)
-		var ec int32 = port.CellsAt(model, at+2)
+		var axis int32 = modelV[at]
+		var er int32 = modelV[at+1]
+		var ec int32 = modelV[at+2]
 		var take int32 = 0
 		if (axis == 0) && ((ec >= c) && (ec < ce)) {
 			if ((side == 0) && (er == r)) || ((side == 2) && (er == re)) {
@@ -75,7 +77,7 @@ func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
 			}
 		}
 		if take == 1 {
-			var ew int32 = port.CellsAt(model, at+3)
+			var ew int32 = modelV[at+3]
 			if ew > w {
 				w = ew
 			}
@@ -160,7 +162,8 @@ func tlPartWs(source *port.Cells, boxes *port.Cells, b int32, ws *port.Cells) in
 }
 
 func tlPartFrom(target *port.Cells, b int32, ws *port.Cells) int32 {
-	return tlPart(target, b, port.CellsAt(ws, 0), port.CellsAt(ws, 1), port.CellsAt(ws, 2), port.CellsAt(ws, 3), port.CellsAt(ws, 4), port.CellsAt(ws, 5), port.CellsAt(ws, 6))
+	wsV := ws.V
+	return tlPart(target, b, wsV[0], wsV[1], wsV[2], wsV[3], wsV[4], wsV[5], wsV[6])
 }
 
 func TlRawParts(model *port.Cells, boxes *port.Cells, raw *port.Cells) int32 {
@@ -227,11 +230,12 @@ func tlWant(model *port.Cells, b int32, basis int32, edges int32) int32 {
 }
 
 func tlColumns(model *port.Cells, grid int32, basis int32, out *port.Cells) int32 {
+	modelV := model.V
 	var n int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var base int32 = tabledata.TdAt(model, grid, tabledata.TdCols())
 	var i int32 = 0
 	for i < n {
-		var col int32 = port.CellsAt(model, base+i)
+		var col int32 = modelV[base+i]
 		var w int32 = -1
 		if col >= 0 {
 			w = tlWant(model, col, basis, 0)
@@ -249,11 +253,12 @@ func tlColumns(model *port.Cells, grid int32, basis int32, out *port.Cells) int3
 }
 
 func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells, grid int32, basis int32, fixed int32, out *port.Cells, first *port.Cells) int32 {
+	modelV := model.V
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var rp int32 = tabledata.TdAt(model, grid, tabledata.TdRows())
 	var r int32 = 0
 	for r < nr {
-		var rb int32 = port.CellsAt(model, rp+r)
+		var rb int32 = modelV[rp+r]
 		var q int32 = 0
 		var nn int32 = boxtree.BxAt(boxes, rb, boxtree.BfCount())
 		for q < nn {
@@ -285,6 +290,7 @@ func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr 
 }
 
 func tlPlaceCell(result *port.Cells, cell int32, sx int32, model *port.Cells) int32 {
+	resultV := result.V
 	var col int32 = tabledata.TdAt(model, cell, tabledata.TdCol())
 	var span int32 = tabledata.TdAt(model, cell, tabledata.TdCs())
 	var j int32 = 0
@@ -292,9 +298,9 @@ func tlPlaceCell(result *port.Cells, cell int32, sx int32, model *port.Cells) in
 	var w int32 = sx * (span - 1)
 	for j < (col + span) {
 		if j < col {
-			x += port.CellsAt(result, j) + sx
+			x += resultV[j] + sx
 		} else {
-			w += port.CellsAt(result, j)
+			w += resultV[j]
 		}
 		j += 1
 	}
@@ -310,12 +316,13 @@ func tlPlaceCell(result *port.Cells, cell int32, sx int32, model *port.Cells) in
 }
 
 func tlPlaceWidths(boxes *port.Cells, kids *port.Cells, result *port.Cells, grid int32, used int32, model *port.Cells) int32 {
+	modelV := model.V
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var rp int32 = tabledata.TdAt(model, grid, tabledata.TdRows())
 	var sx int32 = tabledata.TdAt(model, grid, tabledata.TdSx())
 	var r int32 = 0
 	for r < nr {
-		var rb int32 = port.CellsAt(model, rp+r)
+		var rb int32 = modelV[rp+r]
 		var q int32 = 0
 		var nn int32 = boxtree.BxAt(boxes, rb, boxtree.BfCount())
 		tlSet(model, rb, blocklayout.BmInlineSize(), used)
@@ -330,6 +337,9 @@ func tlPlaceWidths(boxes *port.Cells, kids *port.Cells, result *port.Cells, grid
 }
 
 func tlAutoHints(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid int32, cols *port.Cells, pcts *port.Cells, kinds *port.Cells) int32 {
+	objectsV := objects.V
+	modelV := model.V
+	colsV := cols.V
 	var n int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var i int32 = 0
 	for i < n {
@@ -339,9 +349,9 @@ func tlAutoHints(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid
 	}
 	var b int32 = 0
 	var object int32 = 0
-	var count int32 = port.CellsLen(objects)
+	var count int32 = int32(len(objectsV))
 	for object < count {
-		b = port.CellsAt(objects, object)
+		b = objectsV[object]
 		if tabledata.TdBase(model, b) >= 0 {
 			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
 				if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableCell()) && (tabledata.TdAt(model, b, tabledata.TdCs()) == 1) {
@@ -367,7 +377,7 @@ func tlAutoHints(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid
 	var left int32 = 6400
 	for c < n {
 		var base int32 = tabledata.TdAt(model, grid, tabledata.TdCols())
-		var col int32 = port.CellsAt(model, base+c)
+		var col int32 = modelV[base+c]
 		var pct int32 = port.CellsAt(pcts, c)
 		if col >= 0 {
 			var group int32 = tabledata.TdAt(model, col, tabledata.TdGroup())
@@ -381,7 +391,7 @@ func tlAutoHints(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid
 				if pc > pct {
 					pct = pc
 				}
-				port.CellsSet(cols, c, tableauto.TaAuto())
+				colsV[c] = tableauto.TaAuto()
 			} else if sizing.SzIsAuto(wc) == 0 {
 				port.CellsSet(kinds, c, 1)
 			}
@@ -397,6 +407,7 @@ func tlAutoHints(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid
 }
 
 func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *port.Cells, grid int32, cb int32, model *port.Cells) int32 {
+	objectsV := objects.V
 	var want int32 = tlWant(model, grid, cb, 0)
 	var outerEdges int32 = blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineEnd())
 	var innerRoom int32 = cb - outerEdges
@@ -455,9 +466,9 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	tlPlaceWidths(boxes, kids, result, grid, used, model)
 	var b int32 = 0
 	var object int32 = 0
-	var n int32 = port.CellsLen(objects)
+	var n int32 = int32(len(objectsV))
 	for object < n {
-		b = port.CellsAt(objects, object)
+		b = objectsV[object]
 		if tabledata.TdBase(model, b) >= 0 {
 			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
 				if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableColumn()) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableColumnGroup()) {

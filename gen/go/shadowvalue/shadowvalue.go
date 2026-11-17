@@ -74,17 +74,19 @@ func SvMagic() int32 {
 }
 
 func SvStart(data *port.Cells) int32 {
-	var n int32 = port.CellsLen(data)
+	dataV := data.V
+	var n int32 = int32(len(dataV))
 	if n >= 2 {
-		if port.CellsAt(data, n-1) == SvMagic() {
-			return port.CellsAt(data, n-2)
+		if dataV[n-1] == SvMagic() {
+			return dataV[n-2]
 		}
 	}
-	return port.CellsLen(data)
+	return int32(len(dataV))
 }
 
 func SvPack(rgba *port.Cells) int32 {
-	var a int32 = (port.CellsAt(rgba, 3) * 255) / cssvalues.AlphaOne()
+	rgbaV := rgba.V
+	var a int32 = (rgbaV[3] * 255) / cssvalues.AlphaOne()
 	if a < 0 {
 		a = 0
 	}
@@ -94,7 +96,7 @@ func SvPack(rgba *port.Cells) int32 {
 	if a >= 128 {
 		a -= 256
 	}
-	return ((a * 16777216) + (port.CellsAt(rgba, 0) * 65536)) + ((port.CellsAt(rgba, 1) * 256) + port.CellsAt(rgba, 2))
+	return ((a * 16777216) + (rgbaV[0] * 65536)) + ((rgbaV[1] * 256) + rgbaV[2])
 }
 
 func SvAlpha(color int32) int32 {
@@ -109,6 +111,7 @@ func SvAlpha(color int32) int32 {
 }
 
 func svItem(t []byte, toks *port.Cells, from int32, to int32, box int32, current int32, context *port.Cells, mode int32, out *port.Cells) int32 {
+	contextV := context.V
 	var lengths *port.Cells = port.NewCells()
 	var col *port.Cells = port.NewCells()
 	var prog *port.Cells = port.NewCells()
@@ -119,8 +122,8 @@ func svItem(t []byte, toks *port.Cells, from int32, to int32, box int32, current
 	var kind int32 = mode
 	var color int32 = current
 	var ci int32 = 0
-	for ci < port.CellsLen(context) {
-		port.CellsPush(ctx, port.CellsAt(context, ci))
+	for ci < int32(len(contextV)) {
+		port.CellsPush(ctx, contextV[ci])
 		ci += 1
 	}
 	for p < to {
@@ -239,15 +242,16 @@ func SvTextRead(t []byte, from int32, to int32, box int32, current int32, ctx *p
 }
 
 func SvLast(data *port.Cells, box int32) int32 {
+	dataV := data.V
 	var start int32 = SvStart(data)
 	var lo int32 = 0
 	var hi int32 = 0
-	if start < port.CellsLen(data) {
-		hi = ((port.CellsLen(data) - start) - 2) / 7
+	if start < int32(len(dataV)) {
+		hi = ((int32(len(dataV)) - start) - 2) / 7
 	}
 	for lo < hi {
 		var mid int32 = lo + ((hi - lo) / 2)
-		if port.CellsAt(data, start+(mid*7)) <= box {
+		if dataV[start+(mid*7)] <= box {
 			lo = mid + 1
 		} else {
 			hi = mid
@@ -257,13 +261,14 @@ func SvLast(data *port.Cells, box int32) int32 {
 }
 
 func SvHas(data *port.Cells, box int32, kind int32) int32 {
+	dataV := data.V
 	var start int32 = SvStart(data)
 	var at int32 = SvLast(data, box)
 	for at >= start {
-		if port.CellsAt(data, at) != box {
+		if dataV[at] != box {
 			return 0
 		}
-		if port.CellsAt(data, at+1) == kind {
+		if dataV[at+1] == kind {
 			return 1
 		}
 		at -= 7
@@ -272,7 +277,8 @@ func SvHas(data *port.Cells, box int32, kind int32) int32 {
 }
 
 func SvTextEnabled(rows *port.Cells) int32 {
-	var n int32 = port.CellsLen(rows)
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
 	var known int32 = usedtext.UtSparseCount(rows, usedtext.UsTextShadow())
 	if known >= 0 {
 		if known > 0 {
@@ -282,10 +288,10 @@ func SvTextEnabled(rows *port.Cells) int32 {
 		}
 	}
 	if n >= 3 {
-		if port.CellsAt(rows, n-1) == -1156001 {
-			var at int32 = port.CellsAt(rows, n-3)
+		if rowsV[n-1] == -1156001 {
+			var at int32 = rowsV[n-3]
 			for at < usedtext.UtSparseEnd(rows) {
-				if port.CellsAt(rows, at+1) == usedtext.UsTextShadow() {
+				if rowsV[at+1] == usedtext.UsTextShadow() {
 					return 1
 				}
 				at += 5
@@ -317,6 +323,7 @@ func SvOutlineStyle(t []byte, rows *port.Cells, el int32) int32 {
 }
 
 func SvOutlineLength(t []byte, from int32, to int32, context *port.Cells, fallback int32) int32 {
+	contextV := context.V
 	if from >= to {
 		return fallback
 	}
@@ -324,8 +331,8 @@ func SvOutlineLength(t []byte, from int32, to int32, context *port.Cells, fallba
 	var stack *port.Cells = port.NewCells()
 	var ctx *port.Cells = port.NewCells()
 	var i int32 = 0
-	for i < port.CellsLen(context) {
-		port.CellsPush(ctx, port.CellsAt(context, i))
+	for i < int32(len(contextV)) {
+		port.CellsPush(ctx, contextV[i])
 		i += 1
 	}
 	csstokens.CssTokenizeRange(toks, t, from, to)
@@ -378,7 +385,8 @@ func svOutlineRecord(t []byte, rows *port.Cells, sizes *port.Cells, root int32, 
 }
 
 func SvEnabled(rows *port.Cells) int32 {
-	var n int32 = port.CellsLen(rows)
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
 	var known int32 = usedtext.UtSparseCount(rows, usedtext.UsBoxShadow())
 	if known >= 0 {
 		if (known + (usedtext.UtSparseCount(rows, usedtext.UsTextShadow()) + usedtext.UtSparseCount(rows, usedtext.UsOutlineStyle()))) > 0 {
@@ -388,10 +396,10 @@ func SvEnabled(rows *port.Cells) int32 {
 		}
 	}
 	if n >= 3 {
-		if port.CellsAt(rows, n-1) == -1156001 {
-			var at int32 = port.CellsAt(rows, n-3)
+		if rowsV[n-1] == -1156001 {
+			var at int32 = rowsV[n-3]
 			for at < usedtext.UtSparseEnd(rows) {
-				if (port.CellsAt(rows, at+1) == usedtext.UsOutlineStyle()) || ((port.CellsAt(rows, at+1) == usedtext.UsBoxShadow()) || (port.CellsAt(rows, at+1) == usedtext.UsTextShadow())) {
+				if (rowsV[at+1] == usedtext.UsOutlineStyle()) || ((rowsV[at+1] == usedtext.UsBoxShadow()) || (rowsV[at+1] == usedtext.UsTextShadow())) {
 					return 1
 				}
 				at += 5
@@ -402,6 +410,7 @@ func SvEnabled(rows *port.Cells) int32 {
 }
 
 func SvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, hidden *port.Cells, out *port.Cells) int32 {
+	hiddenV := hidden.V
 	var start int32 = port.CellsLen(out)
 	var b int32 = 0
 	var ctx *port.Cells = port.NewCells()
@@ -410,7 +419,7 @@ func SvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var slot int32 = usedtext.UsBoxShadow()
 		var kind int32 = 0
-		if (el >= 0) && (port.CellsAt(hidden, b) == 0) {
+		if (el >= 0) && (hiddenV[b] == 0) {
 			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
 				el = dom.NodeAt(nodes, el, dom.NfParent())
 				slot = usedtext.UsTextShadow()

@@ -12,15 +12,18 @@ import (
 )
 
 func tgKind(toks *port.Cells, i int32) int32 {
-	return port.CellsAt(toks, i*3)
+	toksV := toks.V
+	return toksV[i*3]
 }
 
 func tgAt(toks *port.Cells, i int32) int32 {
-	return port.CellsAt(toks, (i*3)+1)
+	toksV := toks.V
+	return toksV[(i*3)+1]
 }
 
 func tgSpan(toks *port.Cells, i int32) int32 {
-	return port.CellsAt(toks, (i*3)+2)
+	toksV := toks.V
+	return toksV[(i*3)+2]
 }
 
 func tgSide(kind int32) int32 {
@@ -146,22 +149,24 @@ func tgSuffixByte(suffix int32, k int32) int32 {
 }
 
 func tgNameIs(names *port.Cells, text *port.Cells, row int32, b []byte, from int32, to int32, suffix int32) int32 {
-	var at int32 = port.CellsAt(names, row*2)
+	namesV := names.V
+	textV := text.V
+	var at int32 = namesV[row*2]
 	var own int32 = to - from
 	var slen int32 = tgSuffixLen(suffix)
 	var k int32 = 0
-	if port.CellsAt(names, (row*2)+1) != (own + slen) {
+	if namesV[(row*2)+1] != (own + slen) {
 		return 0
 	}
 	for k < own {
-		if port.CellsAt(text, at+k) != port.BlobU8(b, from+k) {
+		if textV[at+k] != port.BlobU8(b, from+k) {
 			return 0
 		}
 		k += 1
 	}
 	k = 0
 	for k < slen {
-		if port.CellsAt(text, (at+own)+k) != tgSuffixByte(suffix, k) {
+		if textV[(at+own)+k] != tgSuffixByte(suffix, k) {
 			return 0
 		}
 		k += 1
@@ -348,11 +353,12 @@ func tgBreadth(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells, 
 }
 
 func tgPushTrack(tracks *port.Cells, pair *port.Cells, lo int32, hi int32) int32 {
+	pairV := pair.V
 	// One track from breadths `lo` and `hi` of `pair`.
-	port.CellsPush(tracks, port.CellsAt(pair, lo*2))
-	port.CellsPush(tracks, port.CellsAt(pair, (lo*2)+1))
-	port.CellsPush(tracks, port.CellsAt(pair, hi*2))
-	port.CellsPush(tracks, port.CellsAt(pair, (hi*2)+1))
+	port.CellsPush(tracks, pairV[lo*2])
+	port.CellsPush(tracks, pairV[(lo*2)+1])
+	port.CellsPush(tracks, pairV[hi*2])
+	port.CellsPush(tracks, pairV[(hi*2)+1])
 	return 1
 }
 
@@ -377,6 +383,7 @@ func tgClose(toks *port.Cells, i int32, end int32) int32 {
 }
 
 func tgNames(b []byte, toks *port.Cells, i int32, end int32, names *port.Cells, text *port.Cells, tracks *port.Cells, lines *port.Cells) int32 {
+	tracksV := tracks.V
 	// Past a bracketed list of line names, or `i` when there is none.
 	// D991: each name is interned and goes into `lines` as four cells
 	// -- its id, its line, then two noughts -- the line counted from
@@ -389,7 +396,7 @@ func tgNames(b []byte, toks *port.Cells, i int32, end int32, names *port.Cells, 
 		return i
 	}
 	var k int32 = i
-	var line int32 = (port.CellsLen(tracks) / 4) + 1
+	var line int32 = (int32(len(tracksV)) / 4) + 1
 	for k < end {
 		if tgKind(toks, k) == csstokens.CtRbracket() {
 			return k + 1
@@ -830,18 +837,19 @@ func TgPlace(rawstart int32, rawend int32, tracks int32, lines *port.Cells, vals
 }
 
 func TgRecord(arena *port.Cells, key int32, out *port.Cells) int32 {
+	arenaV := arena.V
 	// The record under `key` copied into `out`; answers its count, or
 	// nought where there is none.
 	port.CellsDrop(out, 0)
-	var total int32 = port.CellsLen(arena)
+	var total int32 = int32(len(arenaV))
 	var at int32 = 0
 	for at < total {
-		var who int32 = port.CellsAt(arena, at)
-		var count int32 = port.CellsAt(arena, at+1)
+		var who int32 = arenaV[at]
+		var count int32 = arenaV[at+1]
 		if who == key {
 			var c int32 = 0
 			for c < (count * 4) {
-				port.CellsPush(out, port.CellsAt(arena, (at+2)+c))
+				port.CellsPush(out, arenaV[(at+2)+c])
 				c += 1
 			}
 			return count
@@ -998,15 +1006,16 @@ func tgAreaRow(b []byte, from int32, to int32, names *port.Cells, text *port.Cel
 }
 
 func tgAreaBox(grid *port.Cells, cols int32, id int32, what int32) int32 {
+	gridV := grid.V
 	// Area `id`'s first row (`what` 0), last row (1), first column (2),
 	// last column (3), or how many cells it has (4).
-	var n int32 = port.CellsLen(grid)
+	var n int32 = int32(len(gridV))
 	var lo int32 = 2147483647
 	var hi int32 = -1
 	var seen int32 = 0
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(grid, i) == id {
+		if gridV[i] == id {
 			var r int32 = i / cols
 			var c int32 = i - (r * cols)
 			var v int32 = r
@@ -1036,11 +1045,12 @@ func tgAreaBox(grid *port.Cells, cols int32, id int32, what int32) int32 {
 }
 
 func tgFirstSpot(spots *port.Cells, s int32) int32 {
+	spotsV := spots.V
 	// Is spot `s` the first written for its name?
-	var id int32 = port.CellsAt(spots, s*3)
+	var id int32 = spotsV[s*3]
 	var e int32 = 0
 	for e < s {
-		if port.CellsAt(spots, e*3) == id {
+		if spotsV[e*3] == id {
 			return 0
 		}
 		e += 1
@@ -1144,22 +1154,23 @@ func TgAreaSpan(arena *port.Cells, box int32, axis int32, tmp *port.Cells) int32
 }
 
 func tgSortLines(lines *port.Cells) int32 {
+	linesV := lines.V
 	// `nome.gridline`'s table in ascending line order, stably: the
 	// areas' lines come after the track list's and fall between them.
-	var n int32 = port.CellsLen(lines) / 2
+	var n int32 = int32(len(linesV)) / 2
 	var i int32 = 1
 	for i < n {
 		var j int32 = i
 		for j > 0 {
-			var here int32 = port.CellsAt(lines, (j*2)+1)
-			var before int32 = port.CellsAt(lines, (j*2)-1)
+			var here int32 = linesV[(j*2)+1]
+			var before int32 = linesV[(j*2)-1]
 			if here < before {
-				var hid int32 = port.CellsAt(lines, j*2)
-				var bid int32 = port.CellsAt(lines, (j*2)-2)
-				port.CellsSet(lines, j*2, bid)
-				port.CellsSet(lines, (j*2)+1, before)
-				port.CellsSet(lines, (j*2)-2, hid)
-				port.CellsSet(lines, (j*2)-1, here)
+				var hid int32 = linesV[j*2]
+				var bid int32 = linesV[(j*2)-2]
+				linesV[j*2] = bid
+				linesV[(j*2)+1] = before
+				linesV[(j*2)-2] = hid
+				linesV[(j*2)-1] = here
 				j -= 1
 			} else {
 				j = 0
@@ -1185,12 +1196,13 @@ func TgAutoRepeat(arena *port.Cells, box int32, axis int32, tmp *port.Cells, fie
 }
 
 func tgFixed(tracks *port.Cells, i int32, avail int32) int32 {
+	tracksV := tracks.V
 	// A track as §7.2.3.2 measures it for counting: its maximum
 	// sizing function where that is definite, else its minimum.
-	var maxk int32 = port.CellsAt(tracks, (i*4)+2)
-	var maxv int32 = port.CellsAt(tracks, (i*4)+3)
-	var mink int32 = port.CellsAt(tracks, i*4)
-	var minv int32 = port.CellsAt(tracks, (i*4)+1)
+	var maxk int32 = tracksV[(i*4)+2]
+	var maxv int32 = tracksV[(i*4)+3]
+	var mink int32 = tracksV[i*4]
+	var minv int32 = tracksV[(i*4)+1]
 	if maxk == gridtrack.GtLength() {
 		return maxv
 	}

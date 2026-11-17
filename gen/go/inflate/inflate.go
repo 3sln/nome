@@ -81,39 +81,44 @@ func IzNew(st *port.Cells) int32 {
 }
 
 func IzError(st *port.Cells) int32 {
-	return port.CellsAt(st, 2)
+	stV := st.V
+	return stV[2]
 }
 
 func IzFinal(st *port.Cells) int32 {
-	return port.CellsAt(st, 3)
+	stV := st.V
+	return stV[3]
 }
 
 func izFail(st *port.Cells, code int32) int32 {
+	stV := st.V
 	// The FIRST error is the one reported: a decoder that overwrote
 	// its error with the next one would name the consequence rather
 	// than the cause, and after a bad code every further read is a
 	// consequence.
-	if port.CellsAt(st, 2) == IzOk() {
-		port.CellsSet(st, 2, code)
+	if stV[2] == IzOk() {
+		stV[2] = code
 	}
 	return 0
 }
 
 func izBit(st *port.Cells, src *port.Cells) int32 {
+	stV := st.V
+	srcV := src.V
 	// One bit, `starting with the LEAST-SIGNIFICANT BIT of the byte`.
-	var at int32 = port.CellsAt(st, 0)
-	if at >= port.CellsLen(src) {
+	var at int32 = stV[0]
+	if at >= int32(len(srcV)) {
 		izFail(st, IzTruncated())
 		return 0
 	}
-	var b int32 = port.CellsAt(st, 1)
-	var octet int32 = port.CellsAt(src, at)
+	var b int32 = stV[1]
+	var octet int32 = srcV[at]
 	var shifted int32 = octet / izPow2(b)
 	if b >= 7 {
-		port.CellsSet(st, 0, at+1)
-		port.CellsSet(st, 1, 0)
+		stV[0] = (at + 1)
+		stV[1] = 0
 	} else {
-		port.CellsSet(st, 1, b+1)
+		stV[1] = (b + 1)
 	}
 	return shifted & 1
 }
@@ -133,6 +138,7 @@ func IzBits(st *port.Cells, src *port.Cells, n int32) int32 {
 }
 
 func IzBuild(lengths *port.Cells, n int32, table *port.Cells) int32 {
+	lengthsV := lengths.V
 	// §3.2.2 step 1: `count the number of codes for each code
 	// length`. Steps 2 and 3 assign the numeric codes, and this
 	// does not need to: the decoder derives them from the counts as
@@ -151,7 +157,7 @@ func IzBuild(lengths *port.Cells, n int32, table *port.Cells) int32 {
 	}
 	var s int32 = 0
 	for s < n {
-		var bits int32 = port.CellsAt(lengths, s)
+		var bits int32 = lengthsV[s]
 		if bits > 0 {
 			port.CellsSet(table, bits, port.CellsAt(table, bits)+1)
 		}
@@ -164,7 +170,7 @@ func IzBuild(lengths *port.Cells, n int32, table *port.Cells) int32 {
 	for want < 16 {
 		var k int32 = 0
 		for k < n {
-			if port.CellsAt(lengths, k) == want {
+			if lengthsV[k] == want {
 				port.CellsPush(table, k)
 			}
 			k += 1
@@ -175,6 +181,7 @@ func IzBuild(lengths *port.Cells, n int32, table *port.Cells) int32 {
 }
 
 func IzDecode(st *port.Cells, src *port.Cells, table *port.Cells) int32 {
+	tableV := table.V
 	// One symbol. `HUFFMAN CODES ARE PACKED STARTING WITH THE
 	// MOST-SIGNIFICANT BIT of the code`, so each bit read is the
 	// next one DOWN and the code grows by doubling.
@@ -196,7 +203,7 @@ func IzDecode(st *port.Cells, src *port.Cells, table *port.Cells) int32 {
 		if IzError(st) != IzOk() {
 			return 0
 		}
-		var count int32 = port.CellsAt(table, wide)
+		var count int32 = tableV[wide]
 		if (code - first) < count {
 			// A CORRUPT STREAM CAN NAME A SYMBOL THAT IS NOT
 			// THERE, in either direction. An over-subscribed
@@ -217,11 +224,11 @@ func IzDecode(st *port.Cells, src *port.Cells, table *port.Cells) int32 {
 				izFail(st, IzBadCode())
 				return 0
 			}
-			if at >= port.CellsLen(table) {
+			if at >= int32(len(tableV)) {
 				izFail(st, IzBadCode())
 				return 0
 			}
-			return port.CellsAt(table, at)
+			return tableV[at]
 		}
 		index += count
 		first = (first + count) * 2
@@ -399,16 +406,20 @@ func IzClenOrder(i int32) int32 {
 }
 
 func izRoom(st *port.Cells, out *port.Cells, count int32) int32 {
-	if port.CellsLen(st) < 5 {
+	stV := st.V
+	outV := out.V
+	if int32(len(stV)) < 5 {
 		return 1
 	}
-	if count > (port.CellsAt(st, 4) - port.CellsLen(out)) {
+	if count > (stV[4] - int32(len(outV))) {
 		return 0
 	}
 	return 1
 }
 
 func izStored(st *port.Cells, src *port.Cells, out *port.Cells) int32 {
+	stV := st.V
+	srcV := src.V
 	// §3.2.4: `skip any remaining bits in current partially
 	// processed byte`, then LEN and NLEN as sixteen-bit values, then
 	// the bytes themselves.
@@ -417,9 +428,9 @@ func izStored(st *port.Cells, src *port.Cells, out *port.Cells) int32 {
 	// of LEN` -- and it is worth making, because a stored block is
 	// the one place a corrupt stream can ask for an unbounded copy
 	// without any Huffman code having to decode.
-	if port.CellsAt(st, 1) > 0 {
-		port.CellsSet(st, 0, port.CellsAt(st, 0)+1)
-		port.CellsSet(st, 1, 0)
+	if stV[1] > 0 {
+		stV[0] = (stV[0] + 1)
+		stV[1] = 0
 	}
 	var lo int32 = IzBits(st, src, 8)
 	var hi int32 = IzBits(st, src, 8)
@@ -437,13 +448,13 @@ func izStored(st *port.Cells, src *port.Cells, out *port.Cells) int32 {
 	}
 	var i int32 = 0
 	for i < want {
-		var at int32 = port.CellsAt(st, 0)
-		if at >= port.CellsLen(src) {
+		var at int32 = stV[0]
+		if at >= int32(len(srcV)) {
 			izFail(st, IzTruncated())
 			return 0
 		}
-		port.CellsPush(out, port.CellsAt(src, at))
-		port.CellsSet(st, 0, at+1)
+		port.CellsPush(out, srcV[at])
+		stV[0] = (at + 1)
 		i += 1
 	}
 	return 0
@@ -621,16 +632,18 @@ func izLengths(st *port.Cells, src *port.Cells, clen *port.Cells, want int32, le
 }
 
 func izSlice(all *port.Cells, from int32, to int32, part *port.Cells) int32 {
+	allV := all.V
 	port.CellsDrop(part, 0)
 	var i int32 = from
 	for i < to {
-		port.CellsPush(part, port.CellsAt(all, i))
+		port.CellsPush(part, allV[i])
 		i += 1
 	}
 	return 0
 }
 
 func IzBlock(st *port.Cells, src *port.Cells, out *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells) int32 {
+	stV := st.V
 	// One block. `Each block of compressed data begins with 3
 	// header bits containing the following data: first bit BFINAL,
 	// next 2 bits BTYPE.`
@@ -649,7 +662,7 @@ func IzBlock(st *port.Cells, src *port.Cells, out *port.Cells, a *port.Cells, b 
 	// block needs the last block’s tables.
 	var last int32 = IzBits(st, src, 1)
 	var kind int32 = IzBits(st, src, 2)
-	port.CellsSet(st, 3, last)
+	stV[3] = last
 	if IzError(st) != IzOk() {
 		return 0
 	}
@@ -736,6 +749,7 @@ func IzInflate(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, 
 }
 
 func IzZlibLimit(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, limit int32) int32 {
+	srcV := src.V
 	// RFC 1950. Two header bytes, the deflate stream, and an
 	// Adler-32 of the OUTPUT -- and §2.3 says all three are checked:
 	// `a compliant decompressor must check CMF, FLG, and ADLER32`.
@@ -749,12 +763,12 @@ func IzZlibLimit(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells
 		port.CellsPush(st, limit)
 	}
 	port.CellsDrop(out, 0)
-	if port.CellsLen(src) < 6 {
+	if int32(len(srcV)) < 6 {
 		izFail(st, IzTruncated())
 		return IzError(st)
 	}
-	var cmf int32 = port.CellsAt(src, 0)
-	var flg int32 = port.CellsAt(src, 1)
+	var cmf int32 = srcV[0]
+	var flg int32 = srcV[1]
 	// §2.2: `CM = 8 denotes the deflate compression method ... CM
 	// = 15 is reserved`, and `CINFO above 7 are not allowed in
 	// this version of the specification`.
@@ -789,7 +803,7 @@ func IzZlibLimit(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells
 	if port.CellsAt(st, 1) > 0 {
 		at += 1
 	}
-	if (at + 4) > port.CellsLen(src) {
+	if (at + 4) > int32(len(srcV)) {
 		izFail(st, IzTruncated())
 		return IzError(st)
 	}
@@ -807,8 +821,8 @@ func IzZlibLimit(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells
 		s2 = (s2 + s1) % 65521
 		i += 1
 	}
-	var want2 int32 = (port.CellsAt(src, at) * 256) + port.CellsAt(src, at+1)
-	var want1 int32 = (port.CellsAt(src, at+2) * 256) + port.CellsAt(src, at+3)
+	var want2 int32 = (srcV[at] * 256) + srcV[at+1]
+	var want1 int32 = (srcV[at+2] * 256) + srcV[at+3]
 	if s1 != want1 {
 		izFail(st, IzBadChecksum())
 	}

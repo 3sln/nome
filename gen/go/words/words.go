@@ -179,6 +179,7 @@ func WcNewlineLike(c int32) int32 {
 }
 
 func WbBefore(text *port.Cells, at int32) int32 {
+	textV := text.V
 	// The index of the last NON-IGNORABLE code point at or before
 	// `at`, or -1. WB4 does not look through a Newline, CR or LF --
 	// its `X` excludes them -- so the walk stops at one of those and
@@ -188,7 +189,7 @@ func WbBefore(text *port.Cells, at int32) int32 {
 	// non-ignorable at or before index n" is a question with an
 	// obvious answer and a caller walking a boundary at the end of
 	// the text asks it. The first version read straight off the end.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = at
 	var answer int32 = -1
 	var going int32 = 1
@@ -199,7 +200,7 @@ func WbBefore(text *port.Cells, at int32) int32 {
 		if i < 0 {
 			going = 0
 		} else {
-			var c int32 = WcClass(port.CellsAt(text, i))
+			var c int32 = WcClass(textV[i])
 			if WcIgnorable(c) == 1 {
 				i -= 1
 			} else {
@@ -212,11 +213,12 @@ func WbBefore(text *port.Cells, at int32) int32 {
 }
 
 func WbAfter(text *port.Cells, at int32) int32 {
+	textV := text.V
 	// And the first non-ignorable at or after `at`, or -1. The
 	// lookahead half, which WB6, WB7b and WB12 need.
 	//
 	// AND A NEGATIVE INDEX STARTS AT ZERO, for the mirror reason.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = at
 	var answer int32 = -1
 	var going int32 = 1
@@ -227,7 +229,7 @@ func WbAfter(text *port.Cells, at int32) int32 {
 		if i >= n {
 			going = 0
 		} else {
-			var c int32 = WcClass(port.CellsAt(text, i))
+			var c int32 = WcClass(textV[i])
 			if WcIgnorable(c) == 1 {
 				i += 1
 			} else {
@@ -240,19 +242,21 @@ func WbAfter(text *port.Cells, at int32) int32 {
 }
 
 func wbClassAt(text *port.Cells, i int32) int32 {
+	textV := text.V
 	// The class at an index, or Other when the index is outside the
 	// text -- which is what makes a rule that looks two away safe at
 	// the edges without every rule testing for it.
 	if i < 0 {
 		return WcOther()
 	}
-	if i >= port.CellsLen(text) {
+	if i >= int32(len(textV)) {
 		return WcOther()
 	}
-	return WcClass(port.CellsAt(text, i))
+	return WcClass(textV[i])
 }
 
 func wbRiRun(text *port.Cells, at int32) int32 {
+	textV := text.V
 	// How many Regional_Indicators run backwards from `at` over the
 	// non-ignorable stream. WB15 and WB16 pair them, so an odd run
 	// joins and an even one breaks -- the same counting `nome.
@@ -264,7 +268,7 @@ func wbRiRun(text *port.Cells, at int32) int32 {
 		if i < 0 {
 			going = 0
 		} else {
-			var c int32 = WcClass(port.CellsAt(text, i))
+			var c int32 = WcClass(textV[i])
 			if WcIgnorable(c) == 1 {
 				i -= 1
 			} else if c == WcRi() {
@@ -305,17 +309,18 @@ func wcMidNumIsh(c int32) int32 {
 }
 
 func WbBreakBetween(text *port.Cells, at int32) int32 {
+	textV := text.V
 	// Is there a word boundary between code point `at` and `at + 1`?
 	// UAX #29's rules IN ORDER, first match winning.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	if at < 0 {
 		return 1
 	}
 	if (at + 1) >= n {
 		return 1
 	}
-	var rawA int32 = WcClass(port.CellsAt(text, at))
-	var rawB int32 = WcClass(port.CellsAt(text, at+1))
+	var rawA int32 = WcClass(textV[at])
+	var rawB int32 = WcClass(textV[at+1])
 	if rawA == WcCr() {
 		if rawB == WcLf() {
 			return 0
@@ -459,9 +464,10 @@ func WbBreakBetween(text *port.Cells, at int32) int32 {
 }
 
 func WbNext(text *port.Cells, from int32) int32 {
+	textV := text.V
 	// The index one past the word starting at `from`. The same shape
 	// `gr-next` has, over a different rule set.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = from
 	var going int32 = 1
 	if from >= n {
@@ -482,10 +488,11 @@ func WbNext(text *port.Cells, from int32) int32 {
 }
 
 func WbCount(text *port.Cells) int32 {
+	textV := text.V
 	// How many words the text has. `word` here is UAX #29's segment
 	// and not a dictionary word -- a space is one, a comma between
 	// two digits is part of one, and an emoji is one.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var at int32 = 0
 	var k int32 = 0
 	for at < n {

@@ -25,8 +25,9 @@ func gcCopy(b []byte, from int32, to int32, out *port.Bytes) int32 {
 }
 
 func gcCurrent(b []byte, toks *port.Cells, at int32) int32 {
-	var start int32 = port.CellsAt(toks, at+1)
-	var n int32 = port.CellsAt(toks, at+2)
+	toksV := toks.V
+	var start int32 = toksV[at+1]
+	var n int32 = toksV[at+2]
 	var i int32 = start
 	var index int32 = 0
 	var name *port.Cells = port.NewCells()

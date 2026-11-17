@@ -41,7 +41,8 @@ func MlGlyphStride() int32 {
 }
 
 func MlAt(boxes *port.Cells, row int32, field int32) int32 {
-	return port.CellsAt(boxes, (row*16)+field)
+	boxesV := boxes.V
+	return boxesV[(row*16)+field]
 }
 
 func MlRootOf(nodes *port.Cells, el int32) int32 {
@@ -59,6 +60,7 @@ func MlRootOf(nodes *port.Cells, el int32) int32 {
 }
 
 func MlAttrText(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, name int32, out *port.Bytes) int32 {
+	textV := text.V
 	var a int32 = mathdata.MdAttr(nodes, attrs, text, el, name)
 	if a < 0 {
 		return 0
@@ -67,7 +69,7 @@ func MlAttrText(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 	var n int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
 	var i int32 = 0
 	for i < n {
-		var cp int32 = port.CellsAt(text, at+i)
+		var cp int32 = textV[at+i]
 		if cp > 127 {
 			return 0
 		}
@@ -340,6 +342,7 @@ func mlRatio(value int32, numerator int32, denominator int32) int32 {
 }
 
 func MlScaleDepth(size int32, from int32, to int32, font []byte, ctx *port.Cells) int32 {
+	ctxV := ctx.V
 	if from == to {
 		return size
 	}
@@ -354,7 +357,7 @@ func MlScaleDepth(size int32, from int32, to int32, font []byte, ctx *port.Cells
 		a = to
 		b = from
 	}
-	if port.CellsLen(ctx) == 2 {
+	if int32(len(ctxV)) == 2 {
 		first = otmath.OmConstant(font, ctx, 0)
 		second = otmath.OmConstant(font, ctx, 1) * 100
 		if (first <= 0) || (first > 100) {
@@ -385,15 +388,16 @@ func MlScaleDepth(size int32, from int32, to int32, font []byte, ctx *port.Cells
 }
 
 func mlLocalCss(t []byte, rows *port.Cells, el int32, slot int32, out *port.Bytes) int32 {
+	rowsV := rows.V
 	var r int32 = usedtext.UtAt(rows, el, slot)
 	if r < 0 {
 		return 0
 	}
-	if port.CellsAt(rows, r+2) != el {
+	if rowsV[r+2] != el {
 		return 0
 	}
-	var at int32 = port.CellsAt(rows, r)
-	var n int32 = port.CellsAt(rows, r+1)
+	var at int32 = rowsV[r]
+	var n int32 = rowsV[r+1]
 	var i int32 = 0
 	for i < n {
 		port.BytesPush(out, port.BlobU8(t, at+i))
@@ -577,12 +581,13 @@ func MlMin(a int32, b int32) int32 {
 }
 
 func mlMove(glyphs *port.Cells, start int32, end int32, x int32, y int32) int32 {
+	glyphsV := glyphs.V
 	var i int32 = start
 	for i < end {
-		var gx int32 = lu.LuAdd(port.CellsAt(glyphs, i+3), x)
-		var gy int32 = lu.LuAdd(port.CellsAt(glyphs, i+4), y)
-		port.CellsSet(glyphs, i+3, gx)
-		port.CellsSet(glyphs, i+4, gy)
+		var gx int32 = lu.LuAdd(glyphsV[i+3], x)
+		var gy int32 = lu.LuAdd(glyphsV[i+4], y)
+		glyphsV[i+3] = gx
+		glyphsV[i+4] = gy
 		i += 7
 	}
 	return 0
@@ -639,15 +644,16 @@ func mlAccent(font []byte, ctx *port.Cells, glyph int32, size int32) int32 {
 }
 
 func mlStripSpace(boxes *port.Cells, row int32, glyphs *port.Cells) int32 {
+	boxesV := boxes.V
 	var l int32 = MlAt(boxes, row, 7)
 	var r int32 = MlAt(boxes, row, 8)
 	var w int32 = (MlAt(boxes, row, 1) - l) - r
 	var anchor int32 = MlAt(boxes, row, 12) - l
 	mlMoveBox(boxes, row, glyphs, 0-l, 0)
-	port.CellsSet(boxes, (row*16)+1, w)
-	port.CellsSet(boxes, (row*16)+12, anchor)
-	port.CellsSet(boxes, (row*16)+7, 0)
-	port.CellsSet(boxes, (row*16)+8, 0)
+	boxesV[(row*16)+1] = w
+	boxesV[(row*16)+12] = anchor
+	boxesV[(row*16)+7] = 0
+	boxesV[(row*16)+8] = 0
 	return 0
 }
 
@@ -760,18 +766,19 @@ func MlLimitShift(font []byte, ctx *port.Cells, size int32, flags int32, over in
 }
 
 func mlGlyphKern(faces [][]byte, glyphs *port.Cells, g int32, corner int32, height int32) int32 {
+	glyphsV := glyphs.V
 	if g < 0 {
 		return 0
 	}
-	var font []byte = (faces)[port.CellsAt(glyphs, g+6)]
+	var font []byte = (faces)[glyphsV[g+6]]
 	var ctx *port.Cells = port.NewCells()
-	var size int32 = port.CellsAt(glyphs, g+2)
+	var size int32 = glyphsV[g+2]
 	var em int32 = mlEm(font)
 	if size <= 0 {
 		return 0
 	}
 	otmath.OmOpen(font, ctx)
-	return lu.LuScale(otmath.OmKern(font, ctx, port.CellsAt(glyphs, g+1)%65536, corner, lu.LuScale(height, em, size)), size, em)
+	return lu.LuScale(otmath.OmKern(font, ctx, glyphsV[g+1]%65536, corner, lu.LuScale(height, em, size)), size, em)
 }
 
 func MlScriptKern(faces [][]byte, boxes *port.Cells, glyphs *port.Cells, base int32, script int32, shift int32, superscript int32) int32 {
@@ -837,18 +844,21 @@ func mlCore(nodes *port.Cells, text *port.Cells, el int32, depth int32) int32 {
 }
 
 func mlPutBox(boxes *port.Cells, row int32, w int32, a int32, d int32, ic int32, flags int32, l int32, r int32, mode int32) int32 {
-	port.CellsSet(boxes, (row*16)+1, w)
-	port.CellsSet(boxes, (row*16)+2, a)
-	port.CellsSet(boxes, (row*16)+3, d)
-	port.CellsSet(boxes, (row*16)+5, ic)
-	port.CellsSet(boxes, (row*16)+6, flags)
-	port.CellsSet(boxes, (row*16)+7, l)
-	port.CellsSet(boxes, (row*16)+8, r)
-	port.CellsSet(boxes, (row*16)+9, mode)
+	boxesV := boxes.V
+	boxesV[(row*16)+1] = w
+	boxesV[(row*16)+2] = a
+	boxesV[(row*16)+3] = d
+	boxesV[(row*16)+5] = ic
+	boxesV[(row*16)+6] = flags
+	boxesV[(row*16)+7] = l
+	boxesV[(row*16)+8] = r
+	boxesV[(row*16)+9] = mode
 	return 0
 }
 
 func mlRow(nodes *port.Cells, text *port.Cells, el int32, row int32, children *port.Cells, boxes *port.Cells, glyphs *port.Cells, initialMode int32) int32 {
+	childrenV := children.V
+	boxesV := boxes.V
 	var w int32 = 0
 	var a int32 = 0
 	var d int32 = 0
@@ -859,8 +869,8 @@ func mlRow(nodes *port.Cells, text *port.Cells, el int32, row int32, children *p
 	var mode int32 = initialMode
 	var i int32 = 0
 	var core int32 = mlCore(nodes, text, el, 0)
-	for i < port.CellsLen(children) {
-		var cb int32 = port.CellsAt(children, i)
+	for i < int32(len(childrenV)) {
+		var cb int32 = childrenV[i]
 		var cf int32 = MlAt(boxes, cb, 6)
 		var slanted int32 = 0
 		if (MlAt(boxes, cb, 5) != 0) && ((cf & 64) == 0) {
@@ -875,7 +885,7 @@ func mlRow(nodes *port.Cells, text *port.Cells, el int32, row int32, children *p
 			l = MlAt(boxes, cb, 7)
 			r = MlAt(boxes, cb, 8)
 			var anchor int32 = w + MlAt(boxes, cb, 12)
-			port.CellsSet(boxes, (row*16)+12, anchor)
+			boxesV[(row*16)+12] = anchor
 		}
 		fl |= cf & 128
 		w = lu.LuAdd(w, MlAt(boxes, cb, 1))
@@ -920,25 +930,26 @@ func mlStretchBound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el i
 }
 
 func mlShapeAppend(shape *port.Cells, el int32, face int32, size int32, cp int32, x int32, y int32, glyphs *port.Cells, unicode *port.Cells) int32 {
+	shapeV := shape.V
 	var at int32 = 4
 	var semantic int32 = cp
-	if port.CellsLen(shape) > 7 {
+	if int32(len(shapeV)) > 7 {
 		semantic = -2 - cp
 	}
-	for at < port.CellsLen(shape) {
-		var key int32 = port.CellsAt(shape, at) + ((face + 1) * 65536)
+	for at < int32(len(shapeV)) {
+		var key int32 = shapeV[at] + ((face + 1) * 65536)
 		if port.CellsLen(glyphs) >= 114688 {
 			return -1
 		}
 		port.CellsPush(glyphs, el)
 		port.CellsPush(glyphs, key)
 		port.CellsPush(glyphs, size)
-		port.CellsPush(glyphs, x+port.CellsAt(shape, at+1))
-		port.CellsPush(glyphs, y+port.CellsAt(shape, at+2))
+		port.CellsPush(glyphs, x+shapeV[at+1])
+		port.CellsPush(glyphs, y+shapeV[at+2])
 		port.CellsPush(glyphs, semantic)
 		port.CellsPush(glyphs, face)
 		mlUnicode(unicode, key, cp)
-		if port.CellsLen(shape) > 7 {
+		if int32(len(shapeV)) > 7 {
 			semantic = -1
 		}
 		at += 3
@@ -947,6 +958,7 @@ func mlShapeAppend(shape *port.Cells, el int32, face int32, size int32, cp int32
 }
 
 func mlStretchOperator(nodes *port.Cells, attrs *port.Cells, text *port.Cells, faces [][]byte, el int32, row int32, boxes *port.Cells, glyphs *port.Cells, unicode *port.Cells, ua int32, ud int32, inlineTarget int32) int32 {
+	boxesV := boxes.V
 	var start int32 = MlAt(boxes, row, 10)
 	var fl int32 = MlAt(boxes, row, 6)
 	var horizontal int32 = fl & 256
@@ -1006,22 +1018,23 @@ func mlStretchOperator(nodes *port.Cells, attrs *port.Cells, text *port.Cells, f
 	if port.CellsLen(shape) == 7 {
 		anchor = left + mlAccent(font, ctx, port.CellsAt(shape, 4), size)
 	}
-	port.CellsSet(boxes, (row*16)+12, anchor)
+	boxesV[(row*16)+12] = anchor
 	return 1
 }
 
 func mlCoreItalic(faces [][]byte, nodes *port.Cells, text *port.Cells, boxes *port.Cells, glyphs *port.Cells, base int32) int32 {
+	glyphsV := glyphs.V
 	var core int32 = mlCore(nodes, text, MlAt(boxes, base, 0), 0)
 	var at int32 = MlAt(boxes, base, 10)
 	if core < 0 {
 		return MlAt(boxes, base, 5)
 	}
 	for at < MlAt(boxes, base, 11) {
-		if (port.CellsAt(glyphs, at) == core) && (port.CellsAt(glyphs, at+1) >= 0) {
-			var f []byte = (faces)[port.CellsAt(glyphs, at+6)]
+		if (glyphsV[at] == core) && (glyphsV[at+1] >= 0) {
+			var f []byte = (faces)[glyphsV[at+6]]
 			var context *port.Cells = port.NewCells()
 			otmath.OmOpen(f, context)
-			return lu.LuScale(otmath.OmItalic(f, context, port.CellsAt(glyphs, at+1)%65536), port.CellsAt(glyphs, at+2), mlEm(f))
+			return lu.LuScale(otmath.OmItalic(f, context, glyphsV[at+1]%65536), glyphsV[at+2], mlEm(f))
 		}
 		at += 7
 	}
@@ -1029,14 +1042,15 @@ func mlCoreItalic(faces [][]byte, nodes *port.Cells, text *port.Cells, boxes *po
 }
 
 func mlMultiscripts(nodes *port.Cells, text *port.Cells, el int32, row int32, children *port.Cells, font []byte, ctx *port.Cells, size int32, cramped int32, faces [][]byte, boxes *port.Cells, glyphs *port.Cells, initialMode int32) int32 {
-	var n int32 = port.CellsLen(children)
+	childrenV := children.V
+	var n int32 = int32(len(childrenV))
 	var marker int32 = n
 	var i int32 = 0
 	if n == 0 {
 		return 1
 	}
 	for i < n {
-		if mathdata.MdKind(nodes, text, MlAt(boxes, port.CellsAt(children, i), 0), mathdata.MnMprescripts()) == 1 {
+		if mathdata.MdKind(nodes, text, MlAt(boxes, childrenV[i], 0), mathdata.MnMprescripts()) == 1 {
 			if (i == 0) || (marker < n) {
 				return 1
 			}
@@ -1047,7 +1061,7 @@ func mlMultiscripts(nodes *port.Cells, text *port.Cells, el int32, row int32, ch
 	if (((marker - 1) % 2) != 0) || ((marker < n) && ((((n - marker) - 1) % 2) != 0)) {
 		return 1
 	}
-	var base int32 = port.CellsAt(children, 0)
+	var base int32 = childrenV[0]
 	var space int32 = MlConstant(font, ctx, 17, size)
 	var ba int32 = MlAt(boxes, base, 2)
 	var bd int32 = MlAt(boxes, base, 3)
@@ -1079,8 +1093,8 @@ func mlMultiscripts(nodes *port.Cells, text *port.Cells, el int32, row int32, ch
 		if i == marker {
 			i += 1
 		} else {
-			var sub int32 = port.CellsAt(children, i)
-			var sup int32 = port.CellsAt(children, i+1)
+			var sub int32 = childrenV[i]
+			var sup int32 = childrenV[i+1]
 			var shifts *port.Cells = port.NewCells()
 			mlStripSpace(boxes, sub, glyphs)
 			mlStripSpace(boxes, sup, glyphs)
@@ -1098,8 +1112,8 @@ func mlMultiscripts(nodes *port.Cells, text *port.Cells, el int32, row int32, ch
 	var x int32 = 0
 	var pair int32 = marker + 1
 	for pair < n {
-		var preSub int32 = port.CellsAt(children, pair)
-		var preSup int32 = port.CellsAt(children, pair+1)
+		var preSub int32 = childrenV[pair]
+		var preSup int32 = childrenV[pair+1]
 		var pairWidth int32 = MlMax(MlAt(boxes, preSub, 1), MlAt(boxes, preSup, 1))
 		x += space
 		var preSubX int32 = x + (pairWidth - MlAt(boxes, preSub, 1))
@@ -1112,8 +1126,8 @@ func mlMultiscripts(nodes *port.Cells, text *port.Cells, el int32, row int32, ch
 	x = width
 	pair = 1
 	for pair < marker {
-		var postSub int32 = port.CellsAt(children, pair)
-		var postSup int32 = port.CellsAt(children, pair+1)
+		var postSub int32 = childrenV[pair]
+		var postSup int32 = childrenV[pair+1]
 		var subX int32 = x - subIc
 		var supX int32 = x + supIc
 		mlMoveBox(boxes, postSub, glyphs, subX, drop)
@@ -1124,7 +1138,7 @@ func mlMultiscripts(nodes *port.Cells, text *port.Cells, el int32, row int32, ch
 	}
 	i = 0
 	for i < n {
-		var cb int32 = port.CellsAt(children, i)
+		var cb int32 = childrenV[i]
 		mode |= MlAt(boxes, cb, 9)
 		if i > 0 {
 			if i != marker {
@@ -1140,7 +1154,7 @@ func mlMultiscripts(nodes *port.Cells, text *port.Cells, el int32, row int32, ch
 		i += 1
 	}
 	if marker < n {
-		mlMoveBox(boxes, port.CellsAt(children, marker), glyphs, bx, 0)
+		mlMoveBox(boxes, childrenV[marker], glyphs, bx, 0)
 	}
 	mlMove(glyphs, MlAt(boxes, row, 10), MlAt(boxes, row, 11), l, 0)
 	mlPutBox(boxes, row, (width+l)+r, a, d, 0, fl, l, r, mode)
@@ -1148,13 +1162,15 @@ func mlMultiscripts(nodes *port.Cells, text *port.Cells, el int32, row int32, ch
 }
 
 func mlCompose(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, row int32, schema int32, children *port.Cells, font []byte, ctx *port.Cells, size int32, compact int32, cramped int32, face int32, faces [][]byte, boxes *port.Cells, glyphs *port.Cells, unicode *port.Cells, initialMode int32) int32 {
+	childrenV := children.V
+	boxesV := boxes.V
 	if schema == 10 {
 		if mlMultiscripts(nodes, text, el, row, children, font, ctx, size, cramped, faces, boxes, glyphs, initialMode) == 1 {
 			return mlRow(nodes, text, el, row, children, boxes, glyphs, initialMode)
 		}
 		return 0
 	}
-	var n int32 = port.CellsLen(children)
+	var n int32 = int32(len(childrenV))
 	var expected int32 = 2
 	if (schema == 6) || (schema == 9) {
 		expected = 3
@@ -1180,23 +1196,23 @@ func mlCompose(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 	var ty int32 = 0
 	var i int32 = 0
 	for i < n {
-		mode |= MlAt(boxes, port.CellsAt(children, i), 9)
+		mode |= MlAt(boxes, childrenV[i], 9)
 		i += 1
 	}
 	if schema == 2 {
 		mlRow(nodes, text, el, row, children, boxes, glyphs, mode)
 		mode = MlAt(boxes, row, 9)
 	} else {
-		base = port.CellsAt(children, 0)
+		base = childrenV[0]
 	}
 	if (schema == 4) || ((schema == 6) || ((schema == 7) || (schema == 9))) {
-		sub = port.CellsAt(children, 1)
+		sub = childrenV[1]
 	}
 	if (schema == 5) || (schema == 8) {
-		sup = port.CellsAt(children, 1)
+		sup = childrenV[1]
 	}
 	if (schema == 6) || (schema == 9) {
-		sup = port.CellsAt(children, 2)
+		sup = childrenV[2]
 	}
 	if mlCore(nodes, text, el, 0) >= 0 {
 		fl |= MlAt(boxes, base, 6)
@@ -1208,7 +1224,7 @@ func mlCompose(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 	a = MlAt(boxes, base, 2)
 	d = MlAt(boxes, base, 3)
 	if schema == 1 {
-		var den int32 = port.CellsAt(children, 1)
+		var den int32 = childrenV[1]
 		var shifts *port.Cells = port.NewCells()
 		var defaultRule int32 = MlConstant(font, ctx, 38, size)
 		var rule int32 = 0
@@ -1275,7 +1291,7 @@ func mlCompose(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 			mode |= 4
 		}
 		if schema == 3 {
-			var degree int32 = port.CellsAt(children, 1)
+			var degree int32 = childrenV[1]
 			var before int32 = MlMax(0, MlConstant(font, ctx, 53, size))
 			var after int32 = MlMax(0-MlAt(boxes, degree, 1), MlConstant(font, ctx, 54, size))
 			var raise int32 = lu.LuScale(a+d, MlConstant(font, ctx, 55, size), 10000)
@@ -1409,17 +1425,18 @@ func mlCompose(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 	var end int32 = port.CellsLen(glyphs)
 	mlMove(glyphs, MlAt(boxes, row, 10), end, l, 0)
 	mlPutBox(boxes, row, (w+l)+r, a, d, ic, fl, l, r, mode)
-	port.CellsSet(boxes, (row*16)+12, ((w+l)+r)/2)
+	boxesV[(row*16)+12] = (((w + l) + r) / 2)
 	return 0
 }
 
 func mlInFlow(t []byte, rows *port.Cells, nodes *port.Cells, text *port.Cells, parent int32, child int32) int32 {
+	rowsV := rows.V
 	if dom.NodeAt(nodes, child, dom.NfKind()) != dom.NkElement() {
 		return 0
 	}
 	var r int32 = usedtext.UtAt(rows, child, usedtext.UsDisplay())
 	if r >= 0 {
-		if mathdata.MdBlobIs(t, port.CellsAt(rows, r), port.CellsAt(rows, r+1), mathdata.MnNone()) == 1 {
+		if mathdata.MdBlobIs(t, rowsV[r], rowsV[r+1], mathdata.MnNone()) == 1 {
 			return 0
 		}
 	}
@@ -1438,10 +1455,11 @@ func mlErrorPlaceholder(glyphs *port.Cells, el int32, colour int32) int32 {
 }
 
 func mlErrorRect(glyphs *port.Cells, at int32, x int32, y int32, w int32, h int32) int32 {
-	port.CellsSet(glyphs, at+2, h)
-	port.CellsSet(glyphs, at+3, x)
-	port.CellsSet(glyphs, at+4, y)
-	port.CellsSet(glyphs, at+5, w)
+	glyphsV := glyphs.V
+	glyphsV[at+2] = h
+	glyphsV[at+3] = x
+	glyphsV[at+4] = y
+	glyphsV[at+5] = w
 	return 0
 }
 

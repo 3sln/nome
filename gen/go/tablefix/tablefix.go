@@ -12,27 +12,32 @@ func TfAuto() int32 {
 }
 
 func TfCellCount(cells *port.Cells) int32 {
-	return port.CellsLen(cells) / 3
+	cellsV := cells.V
+	return int32(len(cellsV)) / 3
 }
 
 func TfCellColumn(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, i*3)
+	cellsV := cells.V
+	return cellsV[i*3]
 }
 
 func TfCellSpan(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, (i*3)+1)
+	cellsV := cells.V
+	return cellsV[(i*3)+1]
 }
 
 func TfCellWidth(cells *port.Cells, i int32) int32 {
-	return port.CellsAt(cells, (i*3)+2)
+	cellsV := cells.V
+	return cellsV[(i*3)+2]
 }
 
 func tfAssigned(out *port.Cells, n int32) int32 {
+	outV := out.V
 	var sum int32 = 0
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(out, i) != TfAuto() {
-			sum += port.CellsAt(out, i)
+		if outV[i] != TfAuto() {
+			sum += outV[i]
 		}
 		i += 1
 	}
@@ -40,10 +45,11 @@ func tfAssigned(out *port.Cells, n int32) int32 {
 }
 
 func tfStillAuto(out *port.Cells, n int32) int32 {
+	outV := out.V
 	var count int32 = 0
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(out, i) == TfAuto() {
+		if outV[i] == TfAuto() {
 			count += 1
 		}
 		i += 1
@@ -52,6 +58,7 @@ func tfStillAuto(out *port.Cells, n int32) int32 {
 }
 
 func TfLayout(cols *port.Cells, cells *port.Cells, avail int32, spacing int32, out *port.Cells) int32 {
+	colsV := cols.V
 	// The width of every column, written into `out`.
 	//
 	// `cols` is one cell a column -- the column element's width, or
@@ -59,13 +66,13 @@ func TfLayout(cols *port.Cells, cells *port.Cells, avail int32, spacing int32, o
 	// columns, counted once per gap and once at each end, which is
 	// what `minus borders or cell spacing` means for a table in the
 	// separated border model.
-	var n int32 = port.CellsLen(cols)
+	var n int32 = int32(len(colsV))
 	var gaps int32 = spacing * (n + 1)
 	var room int32 = avail - gaps
 	port.CellsDrop(out, 0)
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(out, port.CellsAt(cols, i))
+		port.CellsPush(out, colsV[i])
 		i += 1
 	}
 	var m int32 = TfCellCount(cells)

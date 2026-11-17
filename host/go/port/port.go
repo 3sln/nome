@@ -59,17 +59,17 @@ func NewCells() *Cells {
 	return &Cells{}
 }
 
-// @kin:link:form:cells-len: {:template "port.CellsLen({0})" :import "nome/port" :arity 1}
+// @kin:link:form:cells-len: {:template "port.CellsLen({0})" :import "nome/port" :arity 1 :view {:bind "{0}.V" :template "int32(len({0}))"}}
 func CellsLen(c *Cells) int32 {
 	return int32(len(c.V))
 }
 
-// @kin:link:form:cells-at: {:template "port.CellsAt({0}, {1})" :import "nome/port" :arity 2}
+// @kin:link:form:cells-at: {:template "port.CellsAt({0}, {1})" :import "nome/port" :arity 2 :view {:bind "{0}.V" :template "{0}[{1}]"}}
 func CellsAt(c *Cells, i int32) int32 {
 	return c.V[i]
 }
 
-// @kin:link:form:cells-set: {:template "port.CellsSet({0}, {1}, {2})" :import "nome/port" :arity 3}
+// @kin:link:form:cells-set: {:template "port.CellsSet({0}, {1}, {2})" :import "nome/port" :arity 3 :view {:bind "{0}.V" :template "{0}[{1}] = {2}"}}
 func CellsSet(c *Cells, i int32, v int32) {
 	c.V[i] = v
 }

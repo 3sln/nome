@@ -34,10 +34,11 @@ func SlRoot(nodes *port.Cells, el int32) int32 {
 }
 
 func slText(src *port.Cells, at int32, n int32, out *port.Cells) int32 {
+	srcV := src.V
 	var start int32 = port.CellsLen(out)
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(out, port.CellsAt(src, at+i))
+		port.CellsPush(out, srcV[at+i])
 		i += 1
 	}
 	return start

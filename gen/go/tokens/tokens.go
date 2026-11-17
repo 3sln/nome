@@ -1632,14 +1632,15 @@ func DataStep(s *port.Cells, b []byte, i int32, n int32) int32 {
 }
 
 func LastStartTag(s *port.Cells, mark int32) int32 {
+	sV := s.V
 	// If the tokens emitted since `mark` end with a start tag and
 	// nothing but its attributes, where its NAME begins -- and -1
 	// otherwise. How a caller asks what the step just opened without
 	// re-reading the input.
-	var n int32 = port.CellsLen(s)
+	var n int32 = int32(len(sV))
 	var i int32 = mark
 	for i < n {
-		if port.CellsAt(s, i) == tkStartTag() {
+		if sV[i] == tkStartTag() {
 			return i + 1
 		}
 		i += 3

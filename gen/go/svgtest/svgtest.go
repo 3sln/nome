@@ -193,8 +193,9 @@ func TestSvgImageDiscoveryObservesSecureStaticMode(t *testing.T) {
 }
 
 func stFirstFill(tape *port.Cells) int32 {
+	tapeV := tape.V
 	var at int32 = 0
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		if displaylist.DlOp(tape, at) == displaylist.DlCurve() {
 			return displaylist.DlArg(tape, at, 2)
 		}

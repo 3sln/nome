@@ -22,15 +22,17 @@ func sbCeil(v int32) int32 {
 }
 
 func sbUnion(matrix *port.Cells, bounds *port.Cells, out *port.Cells) int32 {
+	boundsV := bounds.V
+	outV := out.V
 	var corner int32 = 0
 	for corner < 4 {
-		var x int32 = port.CellsAt(bounds, 0)
-		var y int32 = port.CellsAt(bounds, 1)
+		var x int32 = boundsV[0]
+		var y int32 = boundsV[1]
 		if corner >= 2 {
-			x = port.CellsAt(bounds, 2)
+			x = boundsV[2]
 		}
 		if (corner % 2) == 1 {
-			y = port.CellsAt(bounds, 3)
+			y = boundsV[3]
 		}
 		var tx int32 = vectorpath.VpTransform(matrix, 0, x, y, 0)
 		var ty int32 = vectorpath.VpTransform(matrix, 0, x, y, 1)
@@ -41,17 +43,17 @@ func sbUnion(matrix *port.Cells, bounds *port.Cells, out *port.Cells) int32 {
 		var top int32 = sbFloor(ty - 1)
 		var right int32 = sbCeil(tx + 1)
 		var bottom int32 = sbCeil(ty + 1)
-		if left < port.CellsAt(out, 0) {
-			port.CellsSet(out, 0, left)
+		if left < outV[0] {
+			outV[0] = left
 		}
-		if top < port.CellsAt(out, 1) {
-			port.CellsSet(out, 1, top)
+		if top < outV[1] {
+			outV[1] = top
 		}
-		if right > port.CellsAt(out, 2) {
-			port.CellsSet(out, 2, right)
+		if right > outV[2] {
+			outV[2] = right
 		}
-		if bottom > port.CellsAt(out, 3) {
-			port.CellsSet(out, 3, bottom)
+		if bottom > outV[3] {
+			outV[3] = bottom
 		}
 		corner += 1
 	}
@@ -59,6 +61,7 @@ func sbUnion(matrix *port.Cells, bounds *port.Cells, out *port.Cells) int32 {
 }
 
 func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
+	tapeV := tape.V
 	port.CellsDrop(out, 0)
 	port.CellsPush(out, 0)
 	port.CellsPush(out, 0)
@@ -72,7 +75,7 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 	port.CellsPush(stack, 65536)
 	port.CellsPush(stack, 0)
 	port.CellsPush(stack, 0)
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		var op int32 = displaylist.DlOp(tape, at)
 		var matrix *port.Cells = port.NewCells()
 		svgasset.SaCopy(stack, port.CellsLen(stack)-6, 6, matrix)
@@ -106,11 +109,11 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 					var record int32 = from + displaylist.DlArg(tape, at, 1)
 					var style int32 = 0
 					if op == 17 {
-						style = record + 17 + (port.CellsAt(tape, record+14) * 3)
+						style = record + 17 + (tapeV[record+14] * 3)
 					} else {
-						style = record + 11 + port.CellsAt(tape, record+10)
+						style = record + 11 + tapeV[record+10]
 					}
-					pad = vectorpath.VpStrokePad(port.CellsAt(tape, style), port.CellsAt(tape, style+1), port.CellsAt(tape, style+2), port.CellsAt(tape, style+3))
+					pad = vectorpath.VpStrokePad(tapeV[style], tapeV[style+1], tapeV[style+2], tapeV[style+3])
 				}
 			}
 			if pad == vectorpath.VpError() {

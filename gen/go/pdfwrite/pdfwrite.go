@@ -224,6 +224,7 @@ func pwOctal(out *port.Cells, b int32) int32 {
 }
 
 func PwString(out *port.Cells, bytes *port.Cells) int32 {
+	bytesV := bytes.V
 	// §7.3.4.2: a literal string, `an arbitrary number of characters
 	// enclosed in parentheses`, with the three that cannot appear
 	// raw escaped -- `unbalanced parentheses ... and the backslash`.
@@ -239,10 +240,10 @@ func PwString(out *port.Cells, bytes *port.Cells) int32 {
 	// document is -- which is what keeps a string from ending a line
 	// or a file transfer from mangling one.
 	pwPut(out, 40)
-	var n int32 = port.CellsLen(bytes)
+	var n int32 = int32(len(bytesV))
 	var i int32 = 0
 	for i < n {
-		var b int32 = port.CellsAt(bytes, i)
+		var b int32 = bytesV[i]
 		if b == 40 {
 			pwPut(out, 92)
 			pwPut(out, 40)
@@ -286,6 +287,7 @@ func pwHexDigit(v int32) int32 {
 }
 
 func PwHexString(out *port.Cells, bytes *port.Cells) int32 {
+	bytesV := bytes.V
 	// §7.3.4.3: `strings may also be written in hexadecimal form ...
 	// enclosed within angle brackets`. Two digits a byte, so no
 	// odd-digit case arises -- the specification's rule that `if the
@@ -293,10 +295,10 @@ func PwHexString(out *port.Cells, bytes *port.Cells) int32 {
 	// READER'S rule, and a writer that needed it would be writing
 	// half a byte.
 	pwPut(out, 60)
-	var n int32 = port.CellsLen(bytes)
+	var n int32 = int32(len(bytesV))
 	var i int32 = 0
 	for i < n {
-		var b int32 = port.CellsAt(bytes, i)
+		var b int32 = bytesV[i]
 		pwPut(out, pwHexDigit(b/16))
 		pwPut(out, pwHexDigit(b%16))
 		i += 1
@@ -349,6 +351,7 @@ func pwRegular(b int32) int32 {
 }
 
 func PwName(out *port.Cells, bytes *port.Cells) int32 {
+	bytesV := bytes.V
 	// §7.3.5: `a SOLIDUS (2Fh) (/) shall be used to introduce a
 	// name`, and then three rules:
 	//
@@ -369,10 +372,10 @@ func PwName(out *port.Cells, bytes *port.Cells) int32 {
 	// taken here, because SPEC §7 wants one spelling and the
 	// shortest is the one a reader recognises.
 	pwPut(out, 47)
-	var n int32 = port.CellsLen(bytes)
+	var n int32 = int32(len(bytesV))
 	var i int32 = 0
 	for i < n {
-		var b int32 = port.CellsAt(bytes, i)
+		var b int32 = bytesV[i]
 		if b == 35 {
 			pwPut(out, 35)
 			pwPut(out, 50)
@@ -394,15 +397,18 @@ func PwName(out *port.Cells, bytes *port.Cells) int32 {
 }
 
 func PwObjects(xref *port.Cells) int32 {
-	return port.CellsLen(xref) / 2
+	xrefV := xref.V
+	return int32(len(xrefV)) / 2
 }
 
 func PwInUse(xref *port.Cells, n int32) int32 {
-	return port.CellsAt(xref, n*2)
+	xrefV := xref.V
+	return xrefV[n*2]
 }
 
 func PwOffset(xref *port.Cells, n int32) int32 {
-	return port.CellsAt(xref, (n*2)+1)
+	xrefV := xref.V
+	return xrefV[(n*2)+1]
 }
 
 func PwBegin(out *port.Cells, xref *port.Cells) int32 {
@@ -545,6 +551,7 @@ func PwLine(out *port.Cells) int32 {
 }
 
 func PwStream(out *port.Cells, bytes *port.Cells) int32 {
+	bytesV := bytes.V
 	// §7.3.8: `a stream shall consist of a dictionary followed by
 	// zero or more bytes bracketed between the keywords stream
 	// (followed by newline) and endstream`. The caller writes the
@@ -574,10 +581,10 @@ func PwStream(out *port.Cells, bytes *port.Cells) int32 {
 	pwPut(out, 97)
 	pwPut(out, 109)
 	pwPut(out, 10)
-	var n int32 = port.CellsLen(bytes)
+	var n int32 = int32(len(bytesV))
 	var i int32 = 0
 	for i < n {
-		pwPut(out, port.CellsAt(bytes, i))
+		pwPut(out, bytesV[i])
 		i += 1
 	}
 	pwPut(out, 10)

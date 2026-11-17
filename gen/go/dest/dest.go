@@ -172,6 +172,7 @@ func DsName(out *port.Cells, kind int32) int32 {
 }
 
 func DsArray(out *port.Cells, page int32, kind int32, params *port.Cells) int32 {
+	paramsV := params.V
 	// One explicit destination. `page` is the page object's NUMBER and
 	// the reference is written here; `params` holds as many numbers as
 	// `ds-params` says, in LAYOUT UNITS, with `ds-kept` for a null.
@@ -193,7 +194,7 @@ func DsArray(out *port.Cells, page int32, kind int32, params *port.Cells) int32 
 	var i int32 = 0
 	for i < n {
 		pdfwrite.PwSpace(out)
-		var v int32 = port.CellsAt(params, i)
+		var v int32 = paramsV[i]
 		if DsIsKept(v) == 1 {
 			DsNull(out)
 		} else if DsIsZoom(kind, i) == 1 {

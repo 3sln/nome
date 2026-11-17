@@ -44,35 +44,38 @@ func BgNone() int32 {
 }
 
 func BgSpace(colours *port.Cells, box int32) int32 {
+	coloursV := colours.V
 	// The colour space of a box's background, or `bg-none`.
 	if box < 0 {
 		return BgNone()
 	}
 	var at int32 = box * BgStride()
-	if (at + 1) >= port.CellsLen(colours) {
+	if (at + 1) >= int32(len(coloursV)) {
 		return BgNone()
 	}
-	return port.CellsAt(colours, at)
+	return coloursV[at]
 }
 
 func BgGroupParam(colours *port.Cells, box int32) int32 {
+	coloursV := colours.V
 	// A box's `opacity` as an alpha, 255 where the arena says none.
 	if box < 0 {
 		return 255
 	}
 	var at int32 = (box * BgStride()) + 2
-	if at >= port.CellsLen(colours) {
+	if at >= int32(len(coloursV)) {
 		return 255
 	}
-	return port.CellsAt(colours, at) % 8192
+	return coloursV[at] % 8192
 }
 
 func bgSampling(colours *port.Cells, box int32) int32 {
+	coloursV := colours.V
 	var at int32 = (box * 8) + 2
-	if at >= port.CellsLen(colours) {
+	if at >= int32(len(coloursV)) {
 		return 0
 	}
-	return port.CellsAt(colours, at) / 8192
+	return coloursV[at] / 8192
 }
 
 func BgOpacity(colours *port.Cells, box int32) int32 {
@@ -80,14 +83,15 @@ func BgOpacity(colours *port.Cells, box int32) int32 {
 }
 
 func bgCell(colours *port.Cells, box int32, field int32, absent int32) int32 {
+	coloursV := colours.V
 	if box < 0 {
 		return absent
 	}
 	var at int32 = (box * BgStride()) + field
-	if at >= port.CellsLen(colours) {
+	if at >= int32(len(coloursV)) {
 		return absent
 	}
-	return port.CellsAt(colours, at)
+	return coloursV[at]
 }
 
 func BgClipOf(colours *port.Cells, box int32) int32 {
@@ -101,6 +105,7 @@ func BgPad(colours *port.Cells, box int32, side int32) int32 {
 }
 
 func BgColour(colours *port.Cells, box int32) int32 {
+	coloursV := colours.V
 	// And the colour word. A box past the end of the arena has no
 	// background, which is what a host that filled nothing gets -- the
 	// same rule `bl-break-at` and `marker-of` follow.
@@ -108,10 +113,10 @@ func BgColour(colours *port.Cells, box int32) int32 {
 		return 0
 	}
 	var at int32 = (box * BgStride()) + 1
-	if at >= port.CellsLen(colours) {
+	if at >= int32(len(coloursV)) {
 		return 0
 	}
-	return port.CellsAt(colours, at)
+	return coloursV[at]
 }
 
 func BsStride() int32 {
@@ -127,6 +132,7 @@ func BsRule() int32 {
 }
 
 func bsCell(borders *port.Cells, box int32, side int32, field int32, absent int32) int32 {
+	bordersV := borders.V
 	// One cell of one side, or `absent` for a box or a side the arena
 	// does not describe -- the rule every box-indexed arena in this
 	// engine follows: past the end reads as `nobody said`.
@@ -140,10 +146,10 @@ func bsCell(borders *port.Cells, box int32, side int32, field int32, absent int3
 		return absent
 	}
 	var at int32 = ((box * BsStride()) + (side * BsSideStride())) + field
-	if at >= port.CellsLen(borders) {
+	if at >= int32(len(bordersV)) {
 		return absent
 	}
-	return port.CellsAt(borders, at)
+	return bordersV[at]
 }
 
 func BsWidth(borders *port.Cells, box int32, side int32) int32 {
@@ -215,14 +221,15 @@ func TxStride() int32 {
 }
 
 func txCell(texts *port.Cells, box int32, field int32, absent int32) int32 {
+	textsV := texts.V
 	if box < 0 {
 		return absent
 	}
 	var at int32 = (box * TxStride()) + field
-	if at >= port.CellsLen(texts) {
+	if at >= int32(len(textsV)) {
 		return absent
 	}
-	return port.CellsAt(texts, at)
+	return textsV[at]
 }
 
 func TxRunsAt(texts *port.Cells, box int32) int32 {
@@ -319,14 +326,15 @@ func ImStride() int32 {
 }
 
 func imCell(images *port.Cells, box int32, field int32, absent int32) int32 {
+	imagesV := images.V
 	if box < 0 {
 		return absent
 	}
 	var at int32 = (box * ImStride()) + field
-	if at >= port.CellsLen(images) {
+	if at >= int32(len(imagesV)) {
 		return absent
 	}
-	return port.CellsAt(images, at)
+	return imagesV[at]
 }
 
 func ImId(images *port.Cells, box int32) int32 {
@@ -349,14 +357,15 @@ func BiStride() int32 {
 }
 
 func biCell(lattice *port.Cells, box int32, field int32, absent int32) int32 {
+	latticeV := lattice.V
 	if box < 0 {
 		return absent
 	}
 	var at int32 = (box * BiStride()) + field
-	if at >= port.CellsLen(lattice) {
+	if at >= int32(len(latticeV)) {
 		return absent
 	}
-	return port.CellsAt(lattice, at)
+	return latticeV[at]
 }
 
 func BiId(lattice *port.Cells, box int32) int32 {
@@ -390,6 +399,7 @@ func dbRect(path *port.Cells, x int32, y int32, w int32, h int32) int32 {
 }
 
 func dbRing(path *port.Cells, quad *port.Cells) int32 {
+	quadV := quad.V
 	// One ring of four points, from `bd-side`'s eight numbers.
 	//
 	// A SECOND ARENA AND NOT `bd-side` WRITING THE PATH ITSELF, because
@@ -400,10 +410,10 @@ func dbRing(path *port.Cells, quad *port.Cells) int32 {
 	port.CellsDrop(path, 0)
 	port.CellsPush(path, 1)
 	port.CellsPush(path, 4)
-	var n int32 = port.CellsLen(quad)
+	var n int32 = int32(len(quadV))
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(path, port.CellsAt(quad, i))
+		port.CellsPush(path, quadV[i])
 		i += 1
 	}
 	return 0
@@ -471,6 +481,7 @@ func DbTarget(texts *port.Cells, box int32, phase int32) int32 {
 }
 
 func dbShift(runs *port.Cells, from int32, count int32, dx int32, dy int32, out *port.Cells) int32 {
+	runsV := runs.V
 	// One run moved onto the page: `count` glyphs of three cells, each
 	// displaced by the fragment's own origin.
 	//
@@ -483,9 +494,9 @@ func dbShift(runs *port.Cells, from int32, count int32, dx int32, dy int32, out 
 	port.CellsDrop(out, 0)
 	var i int32 = 0
 	for i < count {
-		port.CellsPush(out, port.CellsAt(runs, from+(i*3))%65536)
-		port.CellsPush(out, lu.LuAdd(port.CellsAt(runs, (from+(i*3))+1), dx))
-		port.CellsPush(out, lu.LuAdd(port.CellsAt(runs, (from+(i*3))+2), dy))
+		port.CellsPush(out, runsV[from+(i*3)]%65536)
+		port.CellsPush(out, lu.LuAdd(runsV[(from+(i*3))+1], dx))
+		port.CellsPush(out, lu.LuAdd(runsV[(from+(i*3))+2], dy))
 		i += 1
 	}
 	return count
@@ -569,6 +580,7 @@ func dbWave(path *port.Cells, x int32, y int32, w int32, h int32) int32 {
 }
 
 func dbStrokes(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, kind int32, quad *port.Cells, tape *port.Cells) int32 {
+	runsV := runs.V
 	// One box's decoration strokes of one KIND, each moved onto the
 	// page and drawn in its STYLE (D933): `solid` a filled rectangle,
 	// `dotted` and `dashed` the runs of marks a border side is (`bd-run`
@@ -585,14 +597,14 @@ func dbStrokes(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32
 	for k < n {
 		var r int32 = at + (k * DkStride())
 		// ONLY THE STROKES ON THIS FRAGMENT'S LINES (D987).
-		if port.CellsAt(runs, r) == kind {
-			if round.RdLwHolds(windows, p, port.CellsAt(runs, r+2), port.CellsAt(runs, r+4)) == 1 {
-				var sx int32 = lu.LuAdd(port.CellsAt(runs, r+1), x)
-				var sy int32 = lu.LuAdd(port.CellsAt(runs, r+2), y)
-				var sw int32 = port.CellsAt(runs, r+3)
-				var sh int32 = port.CellsAt(runs, r+4)
-				var colour int32 = port.CellsAt(runs, r+5)
-				var style int32 = port.CellsAt(runs, r+6)
+		if runsV[r] == kind {
+			if round.RdLwHolds(windows, p, runsV[r+2], runsV[r+4]) == 1 {
+				var sx int32 = lu.LuAdd(runsV[r+1], x)
+				var sy int32 = lu.LuAdd(runsV[r+2], y)
+				var sw int32 = runsV[r+3]
+				var sh int32 = runsV[r+4]
+				var colour int32 = runsV[r+5]
+				var style int32 = runsV[r+6]
 				if style == DkWavy() {
 					dbWave(quad, sx, sy, sw, sh)
 					displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
@@ -632,30 +644,31 @@ func dbStrokes(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32
 }
 
 func dbMath(runs *port.Cells, start int32, x int32, y int32, space int32, quad *port.Cells, tape *port.Cells) int32 {
-	var count int32 = port.CellsAt(runs, start)
+	runsV := runs.V
+	var count int32 = runsV[start]
 	var i int32 = 0
 	var wrote int32 = 0
 	for i < count {
 		var r int32 = (start + 1) + (i * 8)
-		var key int32 = port.CellsAt(runs, r+1)
-		var size int32 = port.CellsAt(runs, r+2)
-		var colour int32 = port.CellsAt(runs, r+7)
+		var key int32 = runsV[r+1]
+		var size int32 = runsV[r+2]
+		var colour int32 = runsV[r+7]
 		var end int32 = i + 1
 		if key < 0 {
-			dbRect(quad, x+port.CellsAt(runs, r+3), y+port.CellsAt(runs, r+4), port.CellsAt(runs, r+5), size)
+			dbRect(quad, x+runsV[r+3], y+runsV[r+4], runsV[r+5], size)
 			displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
-		} else if port.CellsAt(runs, r+5) < 0 {
+		} else if runsV[r+5] < 0 {
 			var actual *port.Cells = port.NewCells()
-			var semantic int32 = port.CellsAt(runs, r+5)
+			var semantic int32 = runsV[r+5]
 			if semantic < -1 {
 				port.CellsPush(actual, -2-semantic)
 			}
-			displaylist.DlPutTextGlyph(tape, port.CellsAt(runs, r+6), size, colour, key%65536, x+port.CellsAt(runs, r+3), y+port.CellsAt(runs, r+4), actual)
+			displaylist.DlPutTextGlyph(tape, runsV[r+6], size, colour, key%65536, x+runsV[r+3], y+runsV[r+4], actual)
 		} else {
 			var gathering int32 = 1
 			for (end < count) && (gathering == 1) {
 				var e int32 = (start + 1) + (end * 8)
-				if ((port.CellsAt(runs, e+1) >= 0) && (port.CellsAt(runs, e+5) >= 0)) && ((port.CellsAt(runs, e) == port.CellsAt(runs, r)) && ((port.CellsAt(runs, e+2) == size) && ((port.CellsAt(runs, e+6) == port.CellsAt(runs, r+6)) && (port.CellsAt(runs, e+7) == colour)))) {
+				if ((runsV[e+1] >= 0) && (runsV[e+5] >= 0)) && ((runsV[e] == runsV[r]) && ((runsV[e+2] == size) && ((runsV[e+6] == runsV[r+6]) && (runsV[e+7] == colour)))) {
 					end += 1
 				} else {
 					gathering = 0
@@ -665,12 +678,12 @@ func dbMath(runs *port.Cells, start int32, x int32, y int32, space int32, quad *
 			var g int32 = i
 			for g < end {
 				var at int32 = (start + 1) + (g * 8)
-				port.CellsPush(quad, port.CellsAt(runs, at+1)%65536)
-				port.CellsPush(quad, x+port.CellsAt(runs, at+3))
-				port.CellsPush(quad, y+port.CellsAt(runs, at+4))
+				port.CellsPush(quad, runsV[at+1]%65536)
+				port.CellsPush(quad, x+runsV[at+3])
+				port.CellsPush(quad, y+runsV[at+4])
 				g += 1
 			}
-			displaylist.DlPutGlyphs(tape, port.CellsAt(runs, r+6), size, space, colour, quad)
+			displaylist.DlPutGlyphs(tape, runsV[r+6], size, space, colour, quad)
 		}
 		wrote += 1
 		i = end
@@ -679,10 +692,11 @@ func dbMath(runs *port.Cells, start int32, x int32, y int32, space int32, quad *
 }
 
 func dbSpacingCluster(runs *port.Cells, meta int32) int32 {
-	var chars int32 = port.CellsAt(runs, meta+1)
+	runsV := runs.V
+	var chars int32 = runsV[meta+1]
 	var c int32 = 0
 	for c < chars {
-		var cp int32 = port.CellsAt(runs, (meta+2)+c)
+		var cp int32 = runsV[(meta+2)+c]
 		if ((cp == 32) || (cp == 160)) || ((cp == 9) || (cp == 12288)) {
 			return 1
 		}
@@ -695,13 +709,14 @@ func dbSpacingCluster(runs *port.Cells, meta int32) int32 {
 }
 
 func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, font int32, size int32, space int32, colour int32, x int32, y int32, from int32, to int32, actual *port.Cells, tape *port.Cells) int32 {
+	runsV := runs.V
 	var glyphs *port.Cells = port.NewCells()
 	var at int32 = start
 	var meta int32 = metaStart
 	var line int32 = 0
 	var wrote int32 = 0
 	for line < lines {
-		var count int32 = port.CellsAt(runs, at)
+		var count int32 = runsV[at]
 		var g int32 = 0
 		var shown int32 = 1
 		if to >= 0 {
@@ -710,8 +725,8 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 			}
 		}
 		for g < count {
-			var code int32 = port.CellsAt(runs, meta)
-			var key int32 = port.CellsAt(runs, (at+1)+(g*3))
+			var code int32 = runsV[meta]
+			var key int32 = runsV[(at+1)+(g*3)]
 			var packedFace int32 = key / 65536
 			var face int32 = font
 			var collecting int32 = 1
@@ -723,20 +738,20 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 			port.CellsDrop(glyphs, 0)
 			for collecting == 1 {
 				var glyphCell int32 = (at + 1) + (g * 3)
-				var glyphKey int32 = port.CellsAt(runs, glyphCell)
-				var chars int32 = port.CellsAt(runs, meta+1)
+				var glyphKey int32 = runsV[glyphCell]
+				var chars int32 = runsV[meta+1]
 				var c int32 = 0
 				for c < chars {
-					port.CellsPush(actual, port.CellsAt(runs, (meta+2)+c))
+					port.CellsPush(actual, runsV[(meta+2)+c])
 					c += 1
 				}
 				port.CellsPush(glyphs, glyphKey%65536)
 				if code == -1 {
-					port.CellsPush(glyphs, lu.LuAdd(port.CellsAt(runs, glyphCell+1), x))
-					port.CellsPush(glyphs, lu.LuAdd(port.CellsAt(runs, glyphCell+2), y))
+					port.CellsPush(glyphs, lu.LuAdd(runsV[glyphCell+1], x))
+					port.CellsPush(glyphs, lu.LuAdd(runsV[glyphCell+2], y))
 				} else {
-					port.CellsPush(glyphs, x+port.CellsAt(runs, glyphCell+1))
-					port.CellsPush(glyphs, y+port.CellsAt(runs, glyphCell+2))
+					port.CellsPush(glyphs, x+runsV[glyphCell+1])
+					port.CellsPush(glyphs, y+runsV[glyphCell+2])
 				}
 				meta = (meta + 2) + chars
 				g += 1
@@ -744,9 +759,9 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 				// THE NEXT GLYPH JOINS: one of this cluster's, or the
 				// next cluster's when it is of this kind, code and face.
 				if g < count {
-					var nextCode int32 = port.CellsAt(runs, meta)
-					var nextChars int32 = port.CellsAt(runs, meta+1)
-					var nextKey int32 = port.CellsAt(runs, (at+1)+(g*3))
+					var nextCode int32 = runsV[meta]
+					var nextChars int32 = runsV[meta+1]
+					var nextKey int32 = runsV[(at+1)+(g*3)]
 					if (nextKey / 65536) == packedFace {
 						if code == -1 {
 							if (nextCode == -1) && (nextChars > 0) {
@@ -778,6 +793,7 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 }
 
 func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y0 int32, quad *port.Cells, tape *port.Cells) int32 {
+	runsV := runs.V
 	x += round.RdLwInline(windows, p)
 	// One box's text, as one glyph run per line. Answers how many
 	// commands it wrote.
@@ -816,9 +832,9 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	var wrote int32 = 0
 	var paintRecord int32 = txCell(texts, box, 9, 0) - 1
 	var textClip int32 = 0
-	if (paintRecord >= 0) && ((paintRecord + 9) < port.CellsLen(runs)) {
-		if port.CellsAt(runs, paintRecord) == ellipsis.ElMagic() {
-			dbRect(quad, x+port.CellsAt(runs, paintRecord+7), -134217728, port.CellsAt(runs, paintRecord+8)-port.CellsAt(runs, paintRecord+7), 268435455)
+	if (paintRecord >= 0) && ((paintRecord + 9) < int32(len(runsV))) {
+		if runsV[paintRecord] == ellipsis.ElMagic() {
+			dbRect(quad, x+runsV[paintRecord+7], -134217728, runsV[paintRecord+8]-runsV[paintRecord+7], 268435455)
 			displaylist.DlPutClip(tape, raster.RaNonzero(), quad)
 			textClip = 1
 		}
@@ -838,7 +854,7 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 		wrote += dbFeatureText(runs, lines, at, metadataAt-1, font, size, space, colour, x, y, from, to, quad, tape)
 	} else {
 		for li < lines {
-			var count int32 = port.CellsAt(runs, at)
+			var count int32 = runsV[at]
 			var g int32 = 0
 			if to >= 0 {
 				if li < from {
@@ -851,10 +867,10 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 				}
 			}
 			for g < count {
-				var code int32 = port.CellsAt(runs, (at+1)+(g*3)) / 65536
+				var code int32 = runsV[(at+1)+(g*3)] / 65536
 				var e int32 = g + 1
 				var gfont int32 = font
-				for (e < count) && ((port.CellsAt(runs, (at+1)+(e*3)) / 65536) == code) {
+				for (e < count) && ((runsV[(at+1)+(e*3)] / 65536) == code) {
 					e += 1
 				}
 				if code > 0 {
@@ -871,10 +887,10 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	}
 	wrote += dbStrokes(texts, runs, windows, p, box, x, y, DkThrough(), quad, tape)
 	if textClip == 1 {
-		if (port.CellsAt(runs, paintRecord+1) >= 0) && (port.CellsAt(runs, paintRecord+9) == 0) {
+		if (runsV[paintRecord+1] >= 0) && (runsV[paintRecord+9] == 0) {
 			var markerText *port.Cells = port.NewCells()
 			port.CellsPush(markerText, 8230)
-			displaylist.DlPutTextGlyph(tape, port.CellsAt(runs, paintRecord+2), port.CellsAt(runs, paintRecord+3), port.CellsAt(runs, paintRecord+4), port.CellsAt(runs, paintRecord+1), x+port.CellsAt(runs, paintRecord+5), y+port.CellsAt(runs, paintRecord+6), markerText)
+			displaylist.DlPutTextGlyph(tape, runsV[paintRecord+2], runsV[paintRecord+3], runsV[paintRecord+4], runsV[paintRecord+1], x+runsV[paintRecord+5], y+runsV[paintRecord+6], markerText)
 			wrote += 1
 		}
 		displaylist.DlPutUnclip(tape)
@@ -883,12 +899,13 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 }
 
 func DbTextCopies(src *port.Cells, dx int32, dy int32, color int32, out *port.Cells) int32 {
+	srcV := src.V
 	var at int32 = 0
 	var wrote int32 = 0
 	var glyphs *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var actual *port.Cells = port.NewCells()
-	for at < port.CellsLen(src) {
+	for at < int32(len(srcV)) {
 		var op int32 = displaylist.DlOp(src, at)
 		if (op == displaylist.DlGlyphs()) || (op == 29) {
 			port.CellsDrop(glyphs, 0)
@@ -907,7 +924,7 @@ func DbTextCopies(src *port.Cells, dx int32, dy int32, color int32, out *port.Ce
 				var acount int32 = displaylist.DlActualCount(src, at)
 				var ai int32 = 0
 				for ai < acount {
-					port.CellsPush(actual, port.CellsAt(src, afrom+ai))
+					port.CellsPush(actual, srcV[afrom+ai])
 					ai += 1
 				}
 				displaylist.DlPutTextRun(out, displaylist.DlGlyphFont(src, at), displaylist.DlGlyphSize(src, at), color, glyphs, actual)
@@ -922,16 +939,16 @@ func DbTextCopies(src *port.Cells, dx int32, dy int32, color int32, out *port.Ce
 			port.CellsDrop(path, 0)
 			var i int32 = first + 1
 			var ring int32 = 0
-			var rings int32 = port.CellsAt(src, first)
+			var rings int32 = srcV[first]
 			port.CellsPush(path, rings)
 			for ring < rings {
-				var points int32 = port.CellsAt(src, i)
+				var points int32 = srcV[i]
 				var j int32 = 0
 				port.CellsPush(path, points)
 				i += 1
 				for j < points {
-					port.CellsPush(path, lu.LuAdd(port.CellsAt(src, i), dx))
-					port.CellsPush(path, lu.LuAdd(port.CellsAt(src, i+1), dy))
+					port.CellsPush(path, lu.LuAdd(srcV[i], dx))
+					port.CellsPush(path, lu.LuAdd(srcV[i+1], dy))
 					i += 2
 					j += 1
 				}
@@ -954,6 +971,7 @@ func DbTextCopies(src *port.Cells, dx int32, dy int32, color int32, out *port.Ce
 }
 
 func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, quad *port.Cells, tape *port.Cells) int32 {
+	radiiV := radii.V
 	var start int32 = shadowvalue.SvStart(radii)
 	var at int32 = shadowvalue.SvLast(radii, box)
 	var local *port.Cells = port.NewCells()
@@ -971,14 +989,14 @@ func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windo
 		return 0
 	}
 	for at >= start {
-		if port.CellsAt(radii, at) != box {
+		if radiiV[at] != box {
 			return wrote
 		}
-		if port.CellsAt(radii, at+1) == 2 {
-			var dx int32 = port.CellsAt(radii, at+2)
-			var dy int32 = port.CellsAt(radii, at+3)
-			var blur int32 = port.CellsAt(radii, at+4)
-			var color int32 = port.CellsAt(radii, at+6)
+		if radiiV[at+1] == 2 {
+			var dx int32 = radiiV[at+2]
+			var dy int32 = radiiV[at+3]
+			var blur int32 = radiiV[at+4]
+			var color int32 = radiiV[at+6]
 			var ink int32 = color
 			if blur > 0 {
 				ink = -1
@@ -1144,6 +1162,7 @@ func RrStride() int32 {
 }
 
 func dbUsedRadii(radii *port.Cells, box int32, w int32, h int32, scratch *port.Cells, out *port.Cells) int32 {
+	radiiV := radii.V
 	// The eight USED radii of `box` at `w` by `h` into `out` --
 	// §4.5's reduction applied by `rd-used`. Answers 1 when any of them
 	// is more than nought, so a square box keeps the square walk.
@@ -1153,12 +1172,12 @@ func dbUsedRadii(radii *port.Cells, box int32, w int32, h int32, scratch *port.C
 	if box < 0 {
 		return 0
 	}
-	if (at + RrStride()) > port.CellsLen(radii) {
+	if (at + RrStride()) > int32(len(radiiV)) {
 		return 0
 	}
 	var k int32 = 0
 	for k < RrStride() {
-		port.CellsPush(scratch, port.CellsAt(radii, at+k))
+		port.CellsPush(scratch, radiiV[at+k])
 		k += 1
 	}
 	radius.RdUsed(out, scratch, w, h)
@@ -1364,11 +1383,12 @@ func dbOutline(radii *port.Cells, colours *port.Cells, borders *port.Cells, box 
 }
 
 func dbHole(path *port.Cells, hole *port.Cells) int32 {
-	var rings int32 = port.CellsAt(path, 0) + port.CellsAt(hole, 0)
+	holeV := hole.V
+	var rings int32 = port.CellsAt(path, 0) + holeV[0]
 	var i int32 = 1
 	port.CellsSet(path, 0, rings)
-	for i < port.CellsLen(hole) {
-		port.CellsPush(path, port.CellsAt(hole, i))
+	for i < int32(len(holeV)) {
+		port.CellsPush(path, holeV[i])
 		i += 1
 	}
 	return 0
@@ -1396,27 +1416,29 @@ func DbShadowWindow(path *port.Cells, mode int32, offset int32, span int32, stri
 }
 
 func dbShadowPath(shape *port.Cells, path *port.Cells) int32 {
-	dbRoundRect(path, port.CellsAt(shape, 0), port.CellsAt(shape, 1), port.CellsAt(shape, 2), port.CellsAt(shape, 3), port.CellsAt(shape, 4), port.CellsAt(shape, 5), port.CellsAt(shape, 6), port.CellsAt(shape, 7), port.CellsAt(shape, 8), port.CellsAt(shape, 9), port.CellsAt(shape, 10), port.CellsAt(shape, 11))
+	shapeV := shape.V
+	dbRoundRect(path, shapeV[0], shapeV[1], shapeV[2], shapeV[3], shapeV[4], shapeV[5], shapeV[6], shapeV[7], shapeV[8], shapeV[9], shapeV[10], shapeV[11])
 	return 0
 }
 
 func dbShadows(radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, inset int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	radiiV := radii.V
 	var start int32 = shadowvalue.SvStart(radii)
 	var at int32 = shadowvalue.SvLast(radii, box)
 	var wrote int32 = 0
-	if start >= port.CellsLen(radii) {
+	if start >= int32(len(radiiV)) {
 		return 0
 	}
 	for at >= start {
-		if port.CellsAt(radii, at) != box {
+		if radiiV[at] != box {
 			return wrote
 		}
-		if (port.CellsAt(radii, at) == box) && (port.CellsAt(radii, at+1) == inset) {
-			var dx int32 = port.CellsAt(radii, at+2)
-			var dy int32 = port.CellsAt(radii, at+3)
-			var blur int32 = port.CellsAt(radii, at+4)
-			var spread int32 = port.CellsAt(radii, at+5)
-			var color int32 = port.CellsAt(radii, at+6)
+		if (radiiV[at] == box) && (radiiV[at+1] == inset) {
+			var dx int32 = radiiV[at+2]
+			var dy int32 = radiiV[at+3]
+			var blur int32 = radiiV[at+4]
+			var spread int32 = radiiV[at+5]
+			var color int32 = radiiV[at+6]
 			var corners *port.Cells = port.NewCells()
 			var shape *port.Cells = port.NewCells()
 			var edgeclip *port.Cells = port.NewCells()
@@ -1851,18 +1873,19 @@ func DbOutlineGeometry(x int32, y int32, w int32, h int32, width int32, offset i
 }
 
 func DbOutlineJoin(parts *port.Cells, color int32, tape *port.Cells) int32 {
+	partsV := parts.V
 	var joined *port.Cells = port.NewCells()
 	var at int32 = 0
 	var rings int32 = 0
 	port.CellsPush(joined, 0)
-	for at < port.CellsLen(parts) {
+	for at < int32(len(partsV)) {
 		if displaylist.DlOp(parts, at) == displaylist.DlFill() {
 			var first int32 = displaylist.DlFillPathAt(parts, at)
 			var count int32 = displaylist.DlFillPathLen(parts, at)
 			var i int32 = 1
-			rings += port.CellsAt(parts, first)
+			rings += partsV[first]
 			for i < count {
-				port.CellsPush(joined, port.CellsAt(parts, first+i))
+				port.CellsPush(joined, partsV[first+i])
 				i += 1
 			}
 		}
@@ -1877,17 +1900,18 @@ func DbOutlineJoin(parts *port.Cells, color int32, tape *port.Cells) int32 {
 }
 
 func dbCssOutline(radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	radiiV := radii.V
 	var start int32 = shadowvalue.SvStart(radii)
 	var at int32 = shadowvalue.SvLast(radii, box)
 	for at >= start {
-		if port.CellsAt(radii, at) != box {
+		if radiiV[at] != box {
 			return 0
 		}
-		if port.CellsAt(radii, at+1) == 3 {
-			var width int32 = port.CellsAt(radii, at+2)
-			var offset int32 = port.CellsAt(radii, at+3)
-			var style int32 = port.CellsAt(radii, at+4)
-			var color int32 = port.CellsAt(radii, at+6)
+		if radiiV[at+1] == 3 {
+			var width int32 = radiiV[at+2]
+			var offset int32 = radiiV[at+3]
+			var style int32 = radiiV[at+4]
+			var color int32 = radiiV[at+6]
 			var geo *port.Cells = port.NewCells()
 			var edge *port.Cells = port.NewCells()
 			var corners *port.Cells = port.NewCells()
@@ -1993,6 +2017,7 @@ func dbTableBackground(colours *port.Cells, borders *port.Cells, radii *port.Cel
 }
 
 func dbTableBorders(borders *port.Cells, box int32, page int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	bordersV := borders.V
 	var ref int32 = BsWidth(borders, box, BsRule())
 	var wrote int32 = 0
 	if ref >= 0 {
@@ -2001,17 +2026,17 @@ func dbTableBorders(borders *port.Cells, box int32, page int32, path *port.Cells
 	var start int32 = (0 - ref) - 1
 	var i int32 = 0
 	var edge *port.Cells = port.NewCells()
-	for i < port.CellsAt(borders, start) {
+	for i < bordersV[start] {
 		var at int32 = (start + 1) + (i * 9)
-		if port.CellsAt(borders, at) == page {
-			var x int32 = port.CellsAt(borders, at+1)
-			var y int32 = port.CellsAt(borders, at+2)
-			var w int32 = port.CellsAt(borders, at+3)
-			var h int32 = port.CellsAt(borders, at+4)
-			var side int32 = port.CellsAt(borders, at+5)
-			var style int32 = port.CellsAt(borders, at+6)
-			var space int32 = port.CellsAt(borders, at+7)
-			var colour int32 = port.CellsAt(borders, at+8)
+		if bordersV[at] == page {
+			var x int32 = bordersV[at+1]
+			var y int32 = bordersV[at+2]
+			var w int32 = bordersV[at+3]
+			var h int32 = bordersV[at+4]
+			var side int32 = bordersV[at+5]
+			var style int32 = bordersV[at+6]
+			var space int32 = bordersV[at+7]
+			var colour int32 = bordersV[at+8]
 			var q int32 = 0
 			var width int32 = h
 			if side == 3 {
@@ -2081,33 +2106,37 @@ func dbIxPushZeros(ix *port.Cells, n int32) int32 {
 }
 
 func dbIxBump(ix *port.Cells, at int32) int32 {
-	port.CellsSet(ix, at, port.CellsAt(ix, at)+1)
+	ixV := ix.V
+	ixV[at] = (ixV[at] + 1)
 	return 0
 }
 
 func dbIxSum(ix *port.Cells, base int32, n int32) int32 {
+	ixV := ix.V
 	// Counts in cells base+1..base+n become offsets: cell k is how
 	// many members have a key below k.
 	var k int32 = 1
 	for k <= n {
-		port.CellsSet(ix, base+k, port.CellsAt(ix, base+k)+port.CellsAt(ix, base+(k-1)))
+		ixV[base+k] = (ixV[base+k] + ixV[base+(k-1)])
 		k += 1
 	}
 	return 0
 }
 
 func DbIxPlacements(ix *port.Cells, box int32) int32 {
+	ixV := ix.V
 	// Where `box`'s placement list starts, or -1 for a box outside.
 	if box < 0 {
 		return -1
 	}
-	if box >= port.CellsAt(ix, 0) {
+	if box >= ixV[0] {
 		return -1
 	}
-	return port.CellsAt(ix, 2) + box
+	return ixV[2] + box
 }
 
 func DbIxNext(ix *port.Cells, placed *port.Cells, page int32, box int32, after int32) int32 {
+	ixV := ix.V
 	// The first placement of `box` on `page` past `after`, or -1.
 	//
 	// A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
@@ -2119,12 +2148,12 @@ func DbIxNext(ix *port.Cells, placed *port.Cells, page int32, box int32, after i
 	if at < 0 {
 		return -1
 	}
-	var nb int32 = port.CellsAt(ix, 0)
-	var mem int32 = (port.CellsAt(ix, 2) + nb) + 1
-	var hi int32 = port.CellsAt(ix, at+1)
-	var m int32 = port.CellsAt(ix, at)
+	var nb int32 = ixV[0]
+	var mem int32 = (ixV[2] + nb) + 1
+	var hi int32 = ixV[at+1]
+	var m int32 = ixV[at]
 	for m < hi {
-		var p int32 = port.CellsAt(ix, mem+m)
+		var p int32 = ixV[mem+m]
 		if p > after {
 			if round.RdFpAt(placed, p, round.RdFpPage()) == page {
 				return p
@@ -2136,60 +2165,65 @@ func DbIxNext(ix *port.Cells, placed *port.Cells, page int32, box int32, after i
 }
 
 func DbIxPages(ix *port.Cells) int32 {
-	return port.CellsAt(ix, 1)
+	ixV := ix.V
+	return ixV[1]
 }
 
 func DbIxLo(ix *port.Cells, page int32) int32 {
+	ixV := ix.V
 	// The page's steps are members lo..hi of the step list.
 	if page < 0 {
 		return 0
 	}
-	if page >= port.CellsAt(ix, 1) {
+	if page >= ixV[1] {
 		return 0
 	}
-	return port.CellsAt(ix, port.CellsAt(ix, 3)+page)
+	return ixV[ixV[3]+page]
 }
 
 func DbIxHi(ix *port.Cells, page int32) int32 {
+	ixV := ix.V
 	if page < 0 {
 		return 0
 	}
-	if page >= port.CellsAt(ix, 1) {
+	if page >= ixV[1] {
 		return 0
 	}
-	return port.CellsAt(ix, (port.CellsAt(ix, 3)+page)+1)
+	return ixV[(ixV[3]+page)+1]
 }
 
 func DbIxStep(ix *port.Cells, j int32) int32 {
-	return port.CellsAt(ix, port.CellsAt(ix, 4)+j)
+	ixV := ix.V
+	return ixV[ixV[4]+j]
 }
 
 func dbIxPairs(ix *port.Cells, order *port.Cells, placed *port.Cells, texts *port.Cells, marks int32, fill int32, cursors int32, out int32) int32 {
+	ixV := ix.V
 	// Every (page, step) pair once: count them per page when `fill`
 	// is 0, write them at the page's cursor when it is 1. `marks` holds,
 	// per page, one past the last step counted there.
 	var steps int32 = paint.PaSteps(order)
-	var nb int32 = port.CellsAt(ix, 0)
-	var mem int32 = (port.CellsAt(ix, 2) + nb) + 1
-	var pbase int32 = port.CellsAt(ix, 3)
+	var nb int32 = ixV[0]
+	var mem int32 = (ixV[2] + nb) + 1
+	var pbase int32 = ixV[3]
 	var i int32 = 0
 	for i < steps {
 		var phase int32 = paint.PaPhaseAt(order, i)
 		if DbAnswers(phase) == 1 {
 			var at int32 = DbIxPlacements(ix, DbTarget(texts, paint.PaBoxAt(order, i), phase))
 			if at >= 0 {
-				var hi int32 = port.CellsAt(ix, at+1)
-				var m int32 = port.CellsAt(ix, at)
+				var hi int32 = ixV[at+1]
+				var m int32 = ixV[at]
 				for m < hi {
-					var pg int32 = round.RdFpAt(placed, port.CellsAt(ix, mem+m), round.RdFpPage())
+					var pg int32 = round.RdFpAt(placed, ixV[mem+m], round.RdFpPage())
 					if pg >= 0 {
-						if port.CellsAt(ix, marks+pg) != (i + 1) {
-							port.CellsSet(ix, marks+pg, i+1)
+						if ixV[marks+pg] != (i + 1) {
+							ixV[marks+pg] = (i + 1)
 							if fill == 0 {
 								dbIxBump(ix, (pbase+pg)+1)
 							}
 							if fill == 1 {
-								port.CellsSet(ix, out+port.CellsAt(ix, cursors+pg), i)
+								ixV[out+ixV[cursors+pg]] = i
 								dbIxBump(ix, cursors+pg)
 							}
 						}
@@ -2281,10 +2315,11 @@ func DbOwnedMarker() int32 {
 }
 
 func dbImageBorder(lattice *port.Cells, record int32, placed *port.Cells, frags *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, path *port.Cells, tape *port.Cells) int32 {
-	if port.CellsAt(lattice, record+1) < 0 {
+	latticeV := lattice.V
+	if latticeV[record+1] < 0 {
 		return 0
 	}
-	var flags int32 = port.CellsAt(lattice, record+6)
+	var flags int32 = latticeV[record+6]
 	if (flags % 2) == 1 {
 		return borderimage.BePaint(lattice, record, x, y, w, h, tape)
 	}
@@ -2361,10 +2396,10 @@ func dbImageBorder(lattice *port.Cells, record int32, placed *port.Cells, frags 
 	if reverse == 1 {
 		offset = lu.LuSub(lu.LuSub(total, offset), own)
 	}
-	var top int32 = borderimage.BeUsed(lattice, record+34, 0, port.CellsAt(lattice, record+46), 0)
-	var right int32 = borderimage.BeUsed(lattice, record+37, 0, port.CellsAt(lattice, record+47), 0)
-	var bottom int32 = borderimage.BeUsed(lattice, record+40, 0, port.CellsAt(lattice, record+48), 0)
-	var left int32 = borderimage.BeUsed(lattice, record+43, 0, port.CellsAt(lattice, record+49), 0)
+	var top int32 = borderimage.BeUsed(lattice, record+34, 0, latticeV[record+46], 0)
+	var right int32 = borderimage.BeUsed(lattice, record+37, 0, latticeV[record+47], 0)
+	var bottom int32 = borderimage.BeUsed(lattice, record+40, 0, latticeV[record+48], 0)
+	var left int32 = borderimage.BeUsed(lattice, record+43, 0, latticeV[record+49], 0)
 	var vx int32 = x
 	var vy int32 = lu.LuSub(y, offset)
 	var vw int32 = cross
@@ -2426,10 +2461,11 @@ func DbResolvedEdges(frags *port.Cells, colours *port.Cells) int32 {
 }
 
 func dbFragmentPadding(frags *port.Cells, f int32, box int32, colours *port.Cells) int32 {
+	coloursV := colours.V
 	var side int32 = 0
 	if fragment.FrAt(frags, f, fragment.FfPadding()) >= 0 {
 		for side < 4 {
-			port.CellsSet(colours, (box*BgStride())+4+side, fragment.FrAt(frags, f, fragment.FfPadding()+side))
+			coloursV[(box*BgStride())+4+side] = fragment.FrAt(frags, f, fragment.FfPadding()+side)
 			side += 1
 		}
 	}
@@ -2544,6 +2580,7 @@ func dbOverflowShape(images *port.Cells, start int32, placed *port.Cells, frags 
 }
 
 func dbOverflowOld(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, phase int32, p int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	imagesV := images.V
 	if start < 0 {
 		return 0
 	}
@@ -2556,7 +2593,7 @@ func dbOverflowOld(images *port.Cells, start int32, placed *port.Cells, frags *p
 	if phase != paint.PaContent() {
 		ancestor = overflowpaint.OvCell(images, start, box, 4)
 	}
-	for (ancestor >= 0) && (depth < port.CellsAt(images, start)) {
+	for (ancestor >= 0) && (depth < imagesV[start]) {
 		var flags int32 = overflowpaint.OvCell(images, start, ancestor, 1)
 		if flags > 0 {
 			var q int32 = overflowpaint.OvPick(images, start, placed, frags, ancestor, p)
@@ -2576,6 +2613,7 @@ func dbOverflowOld(images *port.Cells, start int32, placed *port.Cells, frags *p
 }
 
 func dbOverflow(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, phase int32, p int32, path *port.Cells, quad *port.Cells, tape *port.Cells, scopes *port.Cells) int32 {
+	imagesV := images.V
 	port.CellsDrop(scopes, 0)
 	if transformpaint.HpAt(images, start, p) < 0 {
 		return dbOverflowOld(images, start, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape)
@@ -2588,7 +2626,7 @@ func dbOverflow(images *port.Cells, start int32, placed *port.Cells, frags *port
 	var ancestor int32 = box
 	var count int32 = 0
 	var depth int32 = 0
-	for (ancestor >= 0) && (depth < port.CellsAt(images, start)) {
+	for (ancestor >= 0) && (depth < imagesV[start]) {
 		port.CellsPush(chain, ancestor)
 		ancestor = overflowpaint.OvCell(images, start, ancestor, 4)
 		depth += 1
@@ -2600,17 +2638,17 @@ func dbOverflow(images *port.Cells, start int32, placed *port.Cells, frags *port
 		var flags int32 = overflowpaint.OvCell(images, start, owner, 1)
 		if q >= 0 {
 			var at int32 = transformpaint.HpAt(images, start, q)
-			if port.CellsAt(images, at) == 2 {
+			if imagesV[at] == 2 {
 				dbRect(path, 0, 0, 0, 0)
 				displaylist.DlPutClip(tape, raster.RaNonzero(), path)
 				port.CellsPush(scopes, 0)
 				count += 1
 			}
-			if port.CellsAt(images, at) == 1 {
+			if imagesV[at] == 1 {
 				var k int32 = 0
 				port.CellsDrop(matrix, 0)
 				for k < 6 {
-					var v int32 = port.CellsAt(images, at+1+k)
+					var v int32 = imagesV[at+1+k]
 					if k >= 4 {
 						v *= 16
 					}
@@ -2644,9 +2682,10 @@ func dbOverflow(images *port.Cells, start int32, placed *port.Cells, frags *port
 }
 
 func DbRestoreEffects(scopes *port.Cells, count int32, tape *port.Cells) int32 {
+	scopesV := scopes.V
 	var popped int32 = 0
 	for popped < count {
-		if (popped < port.CellsLen(scopes)) && (port.CellsAt(scopes, (port.CellsLen(scopes)-1)-popped) == 1) {
+		if (popped < int32(len(scopesV))) && (scopesV[(int32(len(scopesV))-1)-popped] == 1) {
 			displaylist.DlPutUntransform(tape)
 		} else {
 			displaylist.DlPutUnclip(tape)
@@ -2657,6 +2696,8 @@ func DbRestoreEffects(scopes *port.Cells, count int32, tape *port.Cells) int32 {
 }
 
 func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, resolved int32) int32 {
+	imagesV := images.V
+	ixV := ix.V
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
 	//
@@ -2692,8 +2733,8 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 	var filterPrograms int32 = filtervalue.FvPrograms(radii)
 	var wrote int32 = 0
 	var clipStart int32 = imagemeta.ImPrefix(images, imagemeta.ImClipMagic())
-	if port.CellsLen(ix) > 0 {
-		if port.CellsAt(ix, port.CellsLen(ix)-1) == DbOwnedMarker() {
+	if int32(len(ixV)) > 0 {
+		if ixV[int32(len(ixV))-1] == DbOwnedMarker() {
 			tagged = 1
 		}
 	}
@@ -2868,11 +2909,11 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					// walks the line boxes. A box with an image
 					// has no text of its own.
 					var clip int32 = -1
-					if clipStart < port.CellsLen(images) {
+					if clipStart < int32(len(imagesV)) {
 						clip = imagemeta.ImFind(images, imagemeta.ImClipMagic(), p)
 					}
 					if clip >= 0 {
-						dbRect(path, port.CellsAt(images, clip), port.CellsAt(images, clip+1), port.CellsAt(images, clip+2), port.CellsAt(images, clip+3))
+						dbRect(path, imagesV[clip], imagesV[clip+1], imagesV[clip+2], imagesV[clip+3])
 						displaylist.DlPutClip(tape, raster.RaNonzero(), path)
 					}
 					var pic int32 = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape)

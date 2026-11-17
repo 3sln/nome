@@ -110,7 +110,8 @@ func DfProp() int32 {
 }
 
 func RuleAt(rules *port.Cells, r int32, field int32) int32 {
-	return port.CellsAt(rules, (r*RuleStride())+field)
+	rulesV := rules.V
+	return rulesV[(r*RuleStride())+field]
 }
 
 func NextInTree(rules *port.Cells, r int32) int32 {
@@ -143,20 +144,24 @@ func NextInTree(rules *port.Cells, r int32) int32 {
 }
 
 func ruleSet(rules *port.Cells, r int32, field int32, v int32) int32 {
-	port.CellsSet(rules, (r*RuleStride())+field, v)
+	rulesV := rules.V
+	rulesV[(r*RuleStride())+field] = v
 	return 0
 }
 
 func DeclAt(decls *port.Cells, d int32, field int32) int32 {
-	return port.CellsAt(decls, (d*DeclStride())+field)
+	declsV := decls.V
+	return declsV[(d*DeclStride())+field]
 }
 
 func declSet(decls *port.Cells, d int32, field int32, v int32) int32 {
-	port.CellsSet(decls, (d*DeclStride())+field, v)
+	declsV := decls.V
+	declsV[(d*DeclStride())+field] = v
 	return 0
 }
 
 func Prune(rules *port.Cells, decls *port.Cells, keep *port.Cells) int32 {
+	keepV := keep.V
 	// Drop the declarations `keep` answers 0 for, by RELINKING the
 	// lists that hold them -- the record stays in the arena and stops
 	// being reachable, which is what "dropped" means here: nothing
@@ -175,7 +180,7 @@ func Prune(rules *port.Cells, decls *port.Cells, keep *port.Cells) int32 {
 		var tail int32 = -1
 		for d >= 0 {
 			var nx int32 = DeclAt(decls, d, DfNext())
-			if port.CellsAt(keep, d) == 1 {
+			if keepV[d] == 1 {
 				declSet(decls, d, DfNext(), -1)
 				if head < 0 {
 					head = d
@@ -194,11 +199,13 @@ func Prune(rules *port.Cells, decls *port.Cells, keep *port.Cells) int32 {
 }
 
 func RuleCount(rules *port.Cells) int32 {
-	return port.CellsLen(rules) / RuleStride()
+	rulesV := rules.V
+	return int32(len(rulesV)) / RuleStride()
 }
 
 func DeclCount(decls *port.Cells) int32 {
-	return port.CellsLen(decls) / DeclStride()
+	declsV := decls.V
+	return int32(len(declsV)) / DeclStride()
 }
 
 func opens(k int32) int32 {
@@ -231,6 +238,7 @@ func closes(k int32) int32 {
 }
 
 func BlockEnd(toks *port.Cells, at int32, n int32) int32 {
+	toksV := toks.V
 	// The closer that matches the opener at `at`, or `n`.
 	//
 	// END OF INPUT CLOSES EVERYTHING, which is CSS Syntax's rule and
@@ -238,7 +246,7 @@ func BlockEnd(toks *port.Cells, at int32, n int32) int32 {
 	var j int32 = at + 3
 	var depth int32 = 1
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if opens(k) == 1 {
 			depth += 1
 		} else if closes(k) == 1 {
@@ -253,12 +261,13 @@ func BlockEnd(toks *port.Cells, at int32, n int32) int32 {
 }
 
 func StopAt(toks *port.Cells, from int32, to int32, want int32) int32 {
+	toksV := toks.V
 	// The first `want` token at the OUTERMOST level of a range, or
 	// `to`. A `;` inside `f(a;b)` ends nothing.
 	var j int32 = from
 	var depth int32 = 0
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if depth == 0 {
 			if k == want {
 				return j
@@ -731,10 +740,11 @@ func fold(c int32) int32 {
 }
 
 func atNameIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int32 {
+	toksV := toks.V
 	// An at-keyword's name -- its span less the `@` -- against one of
 	// the spelled-out words, decoded, because `@\6D edia` is `@media`.
-	var at int32 = port.CellsAt(toks, i+1) + 1
-	var end int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
+	var at int32 = toksV[i+1] + 1
+	var end int32 = toksV[i+1] + toksV[i+2]
 	var j int32 = at
 	var k int32 = 0
 	for j < end {
@@ -862,10 +872,11 @@ func ImportRef(b []byte, toks *port.Cells, rules *port.Cells, r int32) int32 {
 }
 
 func stringAfter(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// The first string token in a range, for the `url("…")` form.
 	var i int32 = from
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k == csstokens.CtString() {
 			return i
 		}
@@ -1060,10 +1071,11 @@ func afterRef(b []byte, toks *port.Cells, rules *port.Cells, r int32) int32 {
 }
 
 func skipSpace(toks *port.Cells, i int32, to int32) int32 {
+	toksV := toks.V
 	// Past whitespace and comments.
 	var j int32 = i
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
 				return j
@@ -1075,11 +1087,12 @@ func skipSpace(toks *port.Cells, i int32, to int32) int32 {
 }
 
 func groupEnd(toks *port.Cells, i int32, to int32) int32 {
+	toksV := toks.V
 	// One past the `)` that closes the group opened before `i`.
 	var j int32 = i
 	var depth int32 = 1
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k == csstokens.CtRparen() {
 			depth -= 1
 			if depth == 0 {
@@ -1098,15 +1111,17 @@ func groupEnd(toks *port.Cells, i int32, to int32) int32 {
 }
 
 func wordIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int32 {
+	toksV := toks.V
 	// An IDENT token against one of the spelled-out words.
-	var at int32 = port.CellsAt(toks, i+1)
-	return SpanWord(b, at, at+port.CellsAt(toks, i+2), size, which)
+	var at int32 = toksV[i+1]
+	return SpanWord(b, at, at+toksV[i+2], size, which)
 }
 
 func fnIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int32 {
+	toksV := toks.V
 	// A FUNCTION token's name -- its span less the `(`.
-	var at int32 = port.CellsAt(toks, i+1)
-	return SpanWord(b, at, (at+port.CellsAt(toks, i+2))-1, size, which)
+	var at int32 = toksV[i+1]
+	return SpanWord(b, at, (at+toksV[i+2])-1, size, which)
 }
 
 func SpanWord(b []byte, at int32, end int32, size int32, which int32) int32 {
@@ -1130,6 +1145,7 @@ func SpanWord(b []byte, at int32, end int32, size int32, which int32) int32 {
 }
 
 func RefAt(b []byte, toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// The first byte of what a reference token REFERS TO -- inside
 	// the quotes of a string, or past the `url(` of a url token.
 	//
@@ -1137,18 +1153,19 @@ func RefAt(b []byte, toks *port.Cells, t int32) int32 {
 	// ESCAPE -- `ref-decode` is the one that does, and a caller
 	// wanting the TEXT of a reference should ask it rather than
 	// slice the bytes here. See D556.
-	var at int32 = port.CellsAt(toks, t+1)
-	if port.CellsAt(toks, t) == csstokens.CtString() {
+	var at int32 = toksV[t+1]
+	if toksV[t] == csstokens.CtString() {
 		return at + 1
 	}
-	return spaceFrom(b, at+4, at+(port.CellsAt(toks, t+2)-1))
+	return spaceFrom(b, at+4, at+(toksV[t+2]-1))
 }
 
 func RefSpan(b []byte, toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// And how many bytes it is.
-	var at int32 = port.CellsAt(toks, t+1)
-	var span int32 = port.CellsAt(toks, t+2)
-	if port.CellsAt(toks, t) == csstokens.CtString() {
+	var at int32 = toksV[t+1]
+	var span int32 = toksV[t+2]
+	if toksV[t] == csstokens.CtString() {
 		if span < 2 {
 			return 0
 		}
@@ -1385,11 +1402,12 @@ func importantAt(ev *port.Cells, i int32, end int32) int32 {
 }
 
 func skipGroup(ev *port.Cells, i int32, end int32) int32 {
+	evV := ev.V
 	// Past the `pe-close` that ends the group opened before `i`.
 	var j int32 = i
 	var depth int32 = 1
 	for j < end {
-		var k int32 = port.CellsAt(ev, j)
+		var k int32 = evV[j]
 		if k == cssparse.PeClose() {
 			depth -= 1
 			if depth == 0 {
@@ -1416,24 +1434,25 @@ func skipGroup(ev *port.Cells, i int32, end int32) int32 {
 }
 
 func readAtRule(rules *port.Cells, jobs *port.Cells, ev *port.Cells, toks *port.Cells, j int32, to int32, parent int32, b []byte, n int32) int32 {
+	evV := ev.V
 	// `@media (x) { … }` or `@import url(x);`. The at-keyword's name
 	// decides whether the body holds rules or declarations, which CSS
 	// Syntax deliberately does not know.
-	var name int32 = port.CellsAt(ev, j+1)
+	var name int32 = evV[j+1]
 	var r int32 = newRule(rules, RkAt(), parent)
 	ruleSet(rules, r, RfName(), name)
-	var pre int32 = port.CellsAt(ev, j+3)
+	var pre int32 = evV[j+3]
 	var after int32 = skipGroup(ev, j+4, to)
 	ruleSet(rules, r, RfPrelude(), pre)
 	if after >= to {
 		ruleSet(rules, r, RfPreludeEnd(), n)
 		return to
 	}
-	if port.CellsAt(ev, after) != cssparse.PeBody() {
+	if evV[after] != cssparse.PeBody() {
 		ruleSet(rules, r, RfPreludeEnd(), StopAt(toks, pre, n, csstokens.CtSemicolon()))
 		return after + 4
 	}
-	var open int32 = port.CellsAt(ev, after+1)
+	var open int32 = evV[after+1]
 	var shut int32 = BlockEnd(toks, open, n)
 	ruleSet(rules, r, RfPreludeEnd(), open)
 	pushJob(jobs, open+3, shut, r, bodyMode(b, toks, name))
@@ -1441,20 +1460,21 @@ func readAtRule(rules *port.Cells, jobs *port.Cells, ev *port.Cells, toks *port.
 }
 
 func readQualified(rules *port.Cells, sels *port.Cells, jobs *port.Cells, ev *port.Cells, toks *port.Cells, j int32, to int32, parent int32, b []byte, n int32) int32 {
+	evV := ev.V
 	// A style rule. Its prelude is compiled as a selector HERE rather
 	// than when the cascade first wants it, because the cascade wants
 	// it once per element and the compile is once per rule.
 	var r int32 = newRule(rules, RkStyle(), parent)
-	var pre int32 = port.CellsAt(ev, j+3)
+	var pre int32 = evV[j+3]
 	var after int32 = skipGroup(ev, j+4, to)
 	ruleSet(rules, r, RfPrelude(), pre)
 	if after >= to {
 		return to
 	}
-	if port.CellsAt(ev, after) != cssparse.PeBody() {
+	if evV[after] != cssparse.PeBody() {
 		return after + 2
 	}
-	var open int32 = port.CellsAt(ev, after+1)
+	var open int32 = evV[after+1]
 	var shut int32 = BlockEnd(toks, open, n)
 	ruleSet(rules, r, RfPreludeEnd(), open)
 	var mark int32 = port.CellsLen(sels)
@@ -1587,6 +1607,8 @@ func BuildStyle(rules *port.Cells, decls *port.Cells, sels *port.Cells, jobs *po
 }
 
 func Dump(s *strings.Builder, rules *port.Cells, decls *port.Cells, sels *port.Cells) {
+	rulesV := rules.V
+	declsV := decls.V
 	// Every rule, then every declaration, then the specificity of
 	// every selector in every style rule -- which is the one thing the
 	// arena holds that is computed rather than recorded, so it is the
@@ -1594,14 +1616,14 @@ func Dump(s *strings.Builder, rules *port.Cells, decls *port.Cells, sels *port.C
 	var rn int32 = RuleCount(rules)
 	var i int32 = 0
 	port.SinkI32(s, rn)
-	for i < port.CellsLen(rules) {
-		port.SinkI32(s, port.CellsAt(rules, i))
+	for i < int32(len(rulesV)) {
+		port.SinkI32(s, rulesV[i])
 		i += 1
 	}
 	port.SinkI32(s, DeclCount(decls))
 	i = 0
-	for i < port.CellsLen(decls) {
-		port.SinkI32(s, port.CellsAt(decls, i))
+	for i < int32(len(declsV)) {
+		port.SinkI32(s, declsV[i])
 		i += 1
 	}
 	i = 0

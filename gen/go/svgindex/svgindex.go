@@ -61,21 +61,22 @@ func SxBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 }
 
 func SxFind(asset *port.Cells, at int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, id []byte) int32 {
-	if ((at < 0) || ((at + 1) >= port.CellsLen(asset))) || (port.BlobLen(id) == 0) {
+	assetV := asset.V
+	if ((at < 0) || ((at + 1) >= int32(len(assetV)))) || (port.BlobLen(id) == 0) {
 		return -1
 	}
-	if port.CellsAt(asset, at) != SxMagic() {
+	if assetV[at] != SxMagic() {
 		return -1
 	}
-	var count int32 = port.CellsAt(asset, at+1)
+	var count int32 = assetV[at+1]
 	var hash int32 = SxHash(id)
 	var i int32 = 0
-	if (count < 0) || (count > (((port.CellsLen(asset) - at) - 2) / 2)) {
+	if (count < 0) || (count > (((int32(len(assetV)) - at) - 2) / 2)) {
 		return -1
 	}
 	for i < count {
-		if port.CellsAt(asset, at+2+(i*2)) == hash {
-			var el int32 = port.CellsAt(asset, at+3+(i*2))
+		if assetV[at+2+(i*2)] == hash {
+			var el int32 = assetV[at+3+(i*2)]
 			var name *port.Bytes = port.NewBytes()
 			if (el >= 0) && (el < dom.NodeCount(nodes)) {
 				svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnId(), 0, name)

@@ -127,11 +127,12 @@ func kwCp(which int32, k int32) int32 {
 }
 
 func kwIs(b []byte, toks *port.Cells, t int32, which int32) int32 {
+	toksV := toks.V
 	// Is the ident at `t` this keyword? DECODED on the token's side,
 	// because a stylesheet may write the d as a hex escape and mean
 	// `dotted` by it.
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var j int32 = at
 	var k int32 = 0
 	for j < end {
@@ -148,12 +149,13 @@ func kwIs(b []byte, toks *port.Cells, t int32, which int32) int32 {
 }
 
 func LdArgAt(toks *port.Cells, t int32, n int32) int32 {
+	toksV := toks.V
 	// The argument of a `leader(` function token: the first token
 	// inside it that is neither white space nor a comment. -1 when the
 	// function is empty, which `leader()` is and the grammar refuses.
 	var j int32 = t + 3
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
 				return j
@@ -165,13 +167,14 @@ func LdArgAt(toks *port.Cells, t int32, n int32) int32 {
 }
 
 func LdKindAt(b []byte, toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// Which of §2.5.1's four a `<leader-type>` token is, or -1 for a
 	// token that is none of them -- `leader(1px)`, which the grammar
 	// refuses and this does not have to.
 	if t < 0 {
 		return -1
 	}
-	var k int32 = port.CellsAt(toks, t)
+	var k int32 = toksV[t]
 	if k == csstokens.CtString() {
 		return LdString()
 	}
@@ -191,6 +194,7 @@ func LdKindAt(b []byte, toks *port.Cells, t int32) int32 {
 }
 
 func LdTextAt(toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// Where a `<string>` leader's TEXT starts, which is one past the
 	// quote: a `ct-string`'s span carries both of them, and a caller
 	// that read the span raw would take the quote for a leader
@@ -198,21 +202,22 @@ func LdTextAt(toks *port.Cells, t int32) int32 {
 	if t < 0 {
 		return -1
 	}
-	if port.CellsAt(toks, t) != csstokens.CtString() {
+	if toksV[t] != csstokens.CtString() {
 		return -1
 	}
-	return port.CellsAt(toks, t+1) + 1
+	return toksV[t+1] + 1
 }
 
 func LdTextEnd(toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// And where it ends, which is one before the closing quote.
 	if t < 0 {
 		return -1
 	}
-	if port.CellsAt(toks, t) != csstokens.CtString() {
+	if toksV[t] != csstokens.CtString() {
 		return -1
 	}
-	return (port.CellsAt(toks, t+1) + port.CellsAt(toks, t+2)) - 1
+	return (toksV[t+1] + toksV[t+2]) - 1
 }
 
 func LdChars(b []byte, toks *port.Cells, t int32, out *port.Cells) int32 {
@@ -250,6 +255,7 @@ func LdReturn() int32 {
 }
 
 func LdClean(in *port.Cells, out *port.Cells) int32 {
+	inV := in.V
 	// §2.5.2's fourth rule: `line break characters in the leader
 	// string must be ignored`. Removed and not turned into spaces --
 	// `ignored` is the word, and a space would take width.
@@ -259,10 +265,10 @@ func LdClean(in *port.Cells, out *port.Cells) int32 {
 	// normalisation: `content: leader("\D")` is a carriage return
 	// that reached here as one.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(in)
+	var n int32 = int32(len(inV))
 	var i int32 = 0
 	for i < n {
-		var cp int32 = port.CellsAt(in, i)
+		var cp int32 = inV[i]
 		if cp != LdBreak() {
 			if cp != LdReturn() {
 				port.CellsPush(out, cp)
@@ -351,11 +357,12 @@ func LdBreaks(line int32, before int32, after int32, width int32) int32 {
 }
 
 func LdShares(widths *port.Cells, gap int32, out *port.Cells) int32 {
+	widthsV := widths.V
 	// Share the available leader space equally, respecting one whole
 	// pattern per leader. Freeze oversized minima, then share the rest.
 	// Start-side leaders receive any indivisible LayoutUnit remainder.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(widths)
+	var n int32 = int32(len(widthsV))
 	var i int32 = 0
 	var budget int32 = gap
 	var live int32 = 0
@@ -366,7 +373,7 @@ func LdShares(widths *port.Cells, gap int32, out *port.Cells) int32 {
 		fits = 0
 	}
 	for i < n {
-		var minimum int32 = port.CellsAt(widths, i)
+		var minimum int32 = widthsV[i]
 		port.CellsPush(out, 0)
 		if minimum > 0 {
 			live += 1
@@ -383,7 +390,7 @@ func LdShares(widths *port.Cells, gap int32, out *port.Cells) int32 {
 	}
 	i = 0
 	for i < n {
-		if port.CellsAt(widths, i) > 0 {
+		if widthsV[i] > 0 {
 			port.CellsSet(out, i, -1)
 		}
 		i += 1
@@ -394,7 +401,7 @@ func LdShares(widths *port.Cells, gap int32, out *port.Cells) int32 {
 		for i < n {
 			if (live > 0) && (port.CellsAt(out, i) < 0) {
 				var floorShare int32 = room / live
-				var minimum int32 = port.CellsAt(widths, i)
+				var minimum int32 = widthsV[i]
 				if minimum > floorShare {
 					port.CellsSet(out, i, minimum)
 					room -= minimum

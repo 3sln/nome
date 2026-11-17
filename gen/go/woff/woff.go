@@ -95,13 +95,14 @@ func WoTooLarge() int32 {
 }
 
 func woU8(src *port.Cells, at int32) int32 {
+	srcV := src.V
 	if at < 0 {
 		return 0
 	}
-	if at >= port.CellsLen(src) {
+	if at >= int32(len(srcV)) {
 		return 0
 	}
-	return port.CellsAt(src, at)
+	return srcV[at]
 }
 
 func woU16(src *port.Cells, at int32) int32 {
@@ -204,17 +205,19 @@ func woSpan(spans *port.Cells, from int32, span int32) int32 {
 }
 
 func woLeast(spans *port.Cells, used *port.Cells, n int32) int32 {
+	spansV := spans.V
+	usedV := used.V
 	// The unused span with the smallest start, or -1. A selection
 	// sort without the swap: twenty tables and two blocks make four
 	// hundred comparisons, which is less work than an index array.
 	var best int32 = -1
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(used, i) == 0 {
-			var here int32 = port.CellsAt(spans, i*2)
+		if usedV[i] == 0 {
+			var here int32 = spansV[i*2]
 			if best == -1 {
 				best = i
-			} else if here < port.CellsAt(spans, best*2) {
+			} else if here < spansV[best*2] {
 				best = i
 			}
 		}
@@ -224,13 +227,14 @@ func woLeast(spans *port.Cells, used *port.Cells, n int32) int32 {
 }
 
 func woAccount(spans *port.Cells, used *port.Cells, start int32, total int32) int32 {
+	spansV := spans.V
 	// Walk the spans in order of their starts. Each must begin
 	// exactly where the previous one ended, allowing for the padding
 	// that takes it to a 4-byte boundary -- which is both the
 	// overlap rule and the no-extraneous-data rule, since a gap and
 	// an overlap are the two ways a byte can fail to belong to
 	// exactly one span.
-	var n int32 = port.CellsLen(spans) / 2
+	var n int32 = int32(len(spansV)) / 2
 	var at int32 = start
 	var seen int32 = 0
 	port.CellsDrop(used, 0)
@@ -245,8 +249,8 @@ func woAccount(spans *port.Cells, used *port.Cells, start int32, total int32) in
 			return WoOverlap()
 		}
 		port.CellsSet(used, pick, 1)
-		var from int32 = port.CellsAt(spans, pick*2)
-		var span int32 = port.CellsAt(spans, (pick*2)+1)
+		var from int32 = spansV[pick*2]
+		var span int32 = spansV[(pick*2)+1]
 		if from != at {
 			return WoOverlap()
 		}
@@ -273,8 +277,9 @@ func woAccount(spans *port.Cells, used *port.Cells, start int32, total int32) in
 }
 
 func woRanges(src *port.Cells, spans *port.Cells, used *port.Cells) int32 {
+	srcV := src.V
 	var n int32 = WoTables(src)
-	var total int32 = port.CellsLen(src)
+	var total int32 = int32(len(srcV))
 	var start int32 = WoHeaderSize() + (n * WoEntrySize())
 	port.CellsDrop(spans, 0)
 	var i int32 = 0
@@ -406,7 +411,8 @@ func WoSfntSize(src *port.Cells) int32 {
 }
 
 func woCheck(src *port.Cells, spans *port.Cells, used *port.Cells) int32 {
-	var total int32 = port.CellsLen(src)
+	srcV := src.V
+	var total int32 = int32(len(srcV))
 	if total < WoHeaderSize() {
 		return WoTruncated()
 	}
@@ -482,9 +488,10 @@ func woPut32(out *port.Cells, v int32) int32 {
 }
 
 func woCopy(src *port.Cells, from int32, span int32, out *port.Cells) int32 {
+	srcV := src.V
 	var i int32 = 0
 	for i < span {
-		port.CellsPush(out, port.CellsAt(src, from+i))
+		port.CellsPush(out, srcV[from+i])
 		i += 1
 	}
 	return 0

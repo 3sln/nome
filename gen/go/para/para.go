@@ -101,14 +101,16 @@ func paInlineMarked(boxes *port.Cells, nodes *port.Cells, model *port.Cells, box
 }
 
 func PaEdgeWidths(text *port.Cells, boxes *port.Cells, nodes *port.Cells, model *port.Cells, owner *port.Cells, buf *port.Cells) int32 {
+	textV := text.V
+	ownerV := owner.V
 	var i int32 = 0
 	var previous int32 = -1
 	for i < shape.ShBufferLen(buf) {
 		var c int32 = shape.ShClusterAt(buf, i)
-		var cp int32 = port.CellsAt(text, c)
+		var cp int32 = textV[c]
 		var w int32 = 0
 		if (cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292))) {
-			var box int32 = port.CellsAt(owner, c)
+			var box int32 = ownerV[c]
 			var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
 			if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) {
 				if cp == 8288 {
@@ -136,6 +138,9 @@ func PaEdgeWidths(text *port.Cells, boxes *port.Cells, nodes *port.Cells, model 
 }
 
 func PaObjectWidths(text *port.Cells, buf *port.Cells, owner *port.Cells, widths *port.Cells) int32 {
+	textV := text.V
+	ownerV := owner.V
+	widthsV := widths.V
 	// Each atomic inline's U+FFFC as wide as its box (D927): `widths`
 	// is every box's MARGIN-BOX inline size, by box, and the object's
 	// first glyph takes its owner's; any further glyph of the same
@@ -152,15 +157,15 @@ func PaObjectWidths(text *port.Cells, buf *port.Cells, owner *port.Cells, widths
 		var c int32 = shape.ShClusterAt(buf, i)
 		// AND THE EDGE CHARACTER NONE (D1019): it stands for an
 		// empty inline's line and not for any width of its own.
-		if port.CellsAt(text, c) == PaEdgeChar() {
+		if textV[c] == PaEdgeChar() {
 			shape.ShSetAdvance(buf, i, 0)
 		}
-		if port.CellsAt(text, c) == PaObject() {
-			var box int32 = port.CellsAt(owner, c)
+		if textV[c] == PaObject() {
+			var box int32 = ownerV[c]
 			var w int32 = 0
 			if box >= 0 {
-				if box < port.CellsLen(widths) {
-					w = port.CellsAt(widths, box)
+				if box < int32(len(widthsV)) {
+					w = widthsV[box]
 				}
 			}
 			if w > 0 {
@@ -195,6 +200,8 @@ func PaFloatBox(facts *port.Cells, model *port.Cells, box int32) int32 {
 }
 
 func PaFloatObjects(text *port.Cells, buf *port.Cells, owner *port.Cells, facts *port.Cells, model *port.Cells) int32 {
+	textV := text.V
+	ownerV := owner.V
 	// Every inline float's placeholder given NO advance (P3.13 inline
 	// floats S3), after `pa-object-widths` -- which would give a float
 	// with a width its margin box, and one without the font's own
@@ -205,8 +212,8 @@ func PaFloatObjects(text *port.Cells, buf *port.Cells, owner *port.Cells, facts 
 	var got int32 = 0
 	for i < n {
 		var c int32 = shape.ShClusterAt(buf, i)
-		if port.CellsAt(text, c) == PaObject() {
-			if PaFloatBox(facts, model, port.CellsAt(owner, c)) == 1 {
+		if textV[c] == PaObject() {
+			if PaFloatBox(facts, model, ownerV[c]) == 1 {
 				shape.ShSetAdvance(buf, i, 0)
 				got += 1
 			}
@@ -234,6 +241,8 @@ func PaAbsBox(facts *port.Cells, model *port.Cells, box int32) int32 {
 }
 
 func PaAbsObjects(text *port.Cells, buf *port.Cells, owner *port.Cells, facts *port.Cells, model *port.Cells) int32 {
+	textV := text.V
+	ownerV := owner.V
 	// Every abspos placeholder given NO advance (P3.16 inline static
 	// position), for the same reason a float's gets none (`pa-float-
 	// objects`): its position in the text is its ANCHOR and not a
@@ -245,8 +254,8 @@ func PaAbsObjects(text *port.Cells, buf *port.Cells, owner *port.Cells, facts *p
 	var got int32 = 0
 	for i < n {
 		var c int32 = shape.ShClusterAt(buf, i)
-		if port.CellsAt(text, c) == PaObject() {
-			if PaAbsBox(facts, model, port.CellsAt(owner, c)) == 1 {
+		if textV[c] == PaObject() {
+			if PaAbsBox(facts, model, ownerV[c]) == 1 {
 				shape.ShSetAdvance(buf, i, 0)
 				got += 1
 			}
@@ -308,6 +317,7 @@ func PaContext(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32
 }
 
 func paCopy(nodes *port.Cells, text *port.Cells, node int32, box int32, para *port.Cells, owner *port.Cells) int32 {
+	textV := text.V
 	// One text node's characters, and who they belong to. `owner` is
 	// one cell per code point holding the BOX -- not the node -- because
 	// every question asked of the answer afterwards is asked about a
@@ -317,8 +327,8 @@ func paCopy(nodes *port.Cells, text *port.Cells, node int32, box int32, para *po
 	var i int32 = 0
 	for i < span {
 		var at int32 = from + i
-		if at < port.CellsLen(text) {
-			port.CellsPush(para, port.CellsAt(text, at))
+		if at < int32(len(textV)) {
+			port.CellsPush(para, textV[at])
 			port.CellsPush(owner, box)
 		}
 		i += 1
@@ -524,25 +534,28 @@ func PaOwnerEl(boxes *port.Cells, nodes *port.Cells, box int32) int32 {
 }
 
 func PaBrSpace(out *port.Cells, modes *port.Cells, from *port.Cells, k int32) int32 {
+	outV := out.V
+	modesV := modes.V
+	fromV := from.V
 	// Whether collapsed character `k` is a collapsible space beside a
 	// `<br>` (D1208). A forced break ends one line and starts the next,
 	// so css-text-3 4.1.2's trimming applies there as at the paragraph's
 	// ends: `a sequence of collapsible spaces at the beginning of a line
 	// (ignoring any intervening inline box boundaries) is removed`, and
 	// likewise at its end. `a<br>NEWLINE b` drew a space before the `b`.
-	if port.CellsAt(out, k) != 32 {
+	if outV[k] != 32 {
 		return 0
 	}
-	if wspace.WsCollapses(port.CellsAt(modes, port.CellsAt(from, k))) == 0 {
+	if wspace.WsCollapses(modesV[fromV[k]]) == 0 {
 		return 0
 	}
 	if k > 0 {
-		if port.CellsAt(out, k-1) == PaBr() {
+		if outV[k-1] == PaBr() {
 			return 1
 		}
 	}
-	if (k + 1) < port.CellsLen(out) {
-		if port.CellsAt(out, k+1) == PaBr() {
+	if (k + 1) < int32(len(outV)) {
+		if outV[k+1] == PaBr() {
 			return 1
 		}
 	}
@@ -550,6 +563,7 @@ func PaBrSpace(out *port.Cells, modes *port.Cells, from *port.Cells, k int32) in
 }
 
 func PaWhiteSpace(modes *port.Cells, para *port.Cells, owner *port.Cells, out *port.Cells, from *port.Cells, owned *port.Cells) int32 {
+	modesV := modes.V
 	// `modes` holds one `white-space` mode per character of `para`:
 	// each character's own inline's, which is what makes a
 	// `<span style=white-space:pre>` keep its spaces in a normal
@@ -582,14 +596,14 @@ func PaWhiteSpace(modes *port.Cells, para *port.Cells, owner *port.Cells, out *p
 	var hi int32 = port.CellsLen(out)
 	if hi > 0 {
 		if port.CellsAt(out, 0) == 32 {
-			if wspace.WsCollapses(port.CellsAt(modes, port.CellsAt(from, 0))) == 1 {
+			if wspace.WsCollapses(modesV[port.CellsAt(from, 0)]) == 1 {
 				lo = 1
 			}
 		}
 	}
 	if hi > lo {
 		if port.CellsAt(out, hi-1) == 32 {
-			if wspace.WsCollapses(port.CellsAt(modes, port.CellsAt(from, hi-1))) == 1 {
+			if wspace.WsCollapses(modesV[port.CellsAt(from, hi-1)]) == 1 {
 				hi -= 1
 			}
 		}
@@ -625,6 +639,7 @@ func PaPrivateEdge(boxes *port.Cells, nodes *port.Cells, box int32, cp int32) in
 }
 
 func PaWhiteSpaceInline(boxes *port.Cells, nodes *port.Cells, modes *port.Cells, para *port.Cells, owner *port.Cells) int32 {
+	modesV := modes.V
 	var plain *port.Cells = port.NewCells()
 	var pmodes *port.Cells = port.NewCells()
 	var original *port.Cells = port.NewCells()
@@ -636,7 +651,7 @@ func PaWhiteSpaceInline(boxes *port.Cells, nodes *port.Cells, modes *port.Cells,
 	for i < port.CellsLen(para) {
 		if PaPrivateEdge(boxes, nodes, port.CellsAt(owner, i), port.CellsAt(para, i)) == 0 {
 			port.CellsPush(plain, port.CellsAt(para, i))
-			port.CellsPush(pmodes, port.CellsAt(modes, i))
+			port.CellsPush(pmodes, modesV[i])
 			port.CellsPush(original, i)
 		}
 		i += 1
@@ -706,6 +721,7 @@ func PaAlignJustify(plan int32) int32 {
 }
 
 func PaLineAlign(text *port.Cells, out *port.Cells, i int32, plan int32) int32 {
+	textV := text.V
 	var main int32 = PaAlignMain(plan)
 	var lastCode int32 = (plan / 4) % 8
 	if (lastCode == 0) && (main != lines.LnJustify()) {
@@ -722,7 +738,7 @@ func PaLineAlign(text *port.Cells, out *port.Cells, i int32, plan int32) int32 {
 		terminal = 1
 	}
 	if end > 0 {
-		if port.CellsAt(text, end-1) == 10 {
+		if textV[end-1] == 10 {
 			terminal = 1
 		}
 	}
@@ -881,6 +897,10 @@ func PaFirstText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, box int
 }
 
 func PaSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, words *port.Cells) int32 {
+	textV := text.V
+	bufV := buf.V
+	lettersV := letters.V
+	wordsV := words.V
 	// css-text-3 §9's `letter-spacing` and `word-spacing`, into the
 	// shaped buffer's ADVANCES (D891) -- so every width measured from
 	// them afterwards, the line breaker's first of all, includes them.
@@ -895,27 +915,27 @@ func PaSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, words *po
 	// have; `pa-trim-spacing` takes the letter spacing back off each
 	// line's last unit once they are (D909).
 	var n int32 = shape.ShBufferLen(buf)
-	var chars int32 = port.CellsLen(text)
+	var chars int32 = int32(len(textV))
 	var i int32 = 0
 	for i < n {
 		var c int32 = shape.ShClusterAt(buf, i)
 		var add int32 = 0
 		if (c >= 0) && (c < chars) {
 			if i == (n - 1) {
-				add = port.CellsAt(letters, c)
+				add = lettersV[c]
 			} else if shape.ShClusterAt(buf, i+1) != c {
-				add = port.CellsAt(letters, c)
+				add = lettersV[c]
 			}
-			if lines.LnWordSeparator(port.CellsAt(text, c)) == 1 {
+			if lines.LnWordSeparator(textV[c]) == 1 {
 				if (i == (n - 1)) || (shape.ShClusterAt(buf, i+1) != c) {
-					add += port.CellsAt(words, c)
+					add += wordsV[c]
 				}
 			}
 		}
 		// Bound first: Rust refuses `buf` borrowed twice in one call.
 		if add != 0 {
 			var was int32 = shape.ShAdvanceAt(buf, i)
-			port.CellsSet(buf, (i*12)+3, was+add)
+			bufV[(i*12)+3] = (was + add)
 		}
 		i += 1
 	}
@@ -923,6 +943,7 @@ func PaSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, words *po
 }
 
 func PaLineSlices(buf *port.Cells, text *port.Cells, out *port.Cells, count int32, cline *port.Cells, sfirst *port.Cells, slast *port.Cells) int32 {
+	textV := text.V
 	// EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF
 	// THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:
 	// `ln-line-start` up to `ln-visible-end`. Each of those scanned the
@@ -932,7 +953,7 @@ func PaLineSlices(buf *port.Cells, text *port.Cells, out *port.Cells, count int3
 	// answers, since a cluster is in at most one slice. Lines whose
 	// slices overlap (none a breaker writes) answer 0 and are left to
 	// the scans; 1 otherwise, with -1 for an empty slice.
-	var nt int32 = port.CellsLen(text)
+	var nt int32 = int32(len(textV))
 	var ng int32 = shape.ShBufferLen(buf)
 	var c int32 = 0
 	var i int32 = 0
@@ -984,6 +1005,10 @@ func PaLineSlices(buf *port.Cells, text *port.Cells, out *port.Cells, count int3
 }
 
 func PaTrimSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, out *port.Cells) int32 {
+	textV := text.V
+	bufV := buf.V
+	lettersV := letters.V
+	outV := out.V
 	// Each line's TRAILING letter spacing taken back off, from its last
 	// visible glyph's advance and from the line's width (D909). Answers
 	// how many lines it changed.
@@ -998,7 +1023,7 @@ func PaTrimSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, out *
 	// the last of its cluster, which is where `pa-spacing` put it.
 	// `nlines` AND NOT `lines`, which Go would read as the package.
 	var nlines int32 = lines.LnLineCount(out)
-	var chars int32 = port.CellsLen(text)
+	var chars int32 = int32(len(textV))
 	var changed int32 = 0
 	var li int32 = 0
 	var cline *port.Cells = port.NewCells()
@@ -1018,12 +1043,12 @@ func PaTrimSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, out *
 			var g int32 = last - 1
 			var c int32 = shape.ShClusterAt(buf, g)
 			if (c >= 0) && (c < chars) {
-				var ls int32 = port.CellsAt(letters, c)
+				var ls int32 = lettersV[c]
 				if ls != 0 {
 					var adv int32 = shape.ShAdvanceAt(buf, g)
 					var w int32 = lines.LnLineWidth(out, li)
-					port.CellsSet(buf, (g*12)+3, adv-ls)
-					port.CellsSet(out, (li*3)+2, w-ls)
+					bufV[(g*12)+3] = (adv - ls)
+					outV[(li*3)+2] = (w - ls)
 					changed += 1
 				}
 			}
@@ -1077,6 +1102,8 @@ func PaSpaceAdvance(face []byte, size int32, upem int32) int32 {
 }
 
 func PaTabs(text *port.Cells, buf *port.Cells, tabw int32, half int32, indent int32) int32 {
+	textV := text.V
+	bufV := buf.V
 	// Every PRESERVED TAB's advance set to reach the next tab stop, and
 	// the tab hidden: css-text-3 §4.2, `tab-size`. Answers how many.
 	//
@@ -1096,7 +1123,7 @@ func PaTabs(text *port.Cells, buf *port.Cells, tabw int32, half int32, indent in
 	// THE TAB IS HIDDEN, because a font's glyph for U+0009 is its
 	// `.notdef` or nothing, and a tab is space, not ink.
 	var n int32 = shape.ShBufferLen(buf)
-	var chars int32 = port.CellsLen(text)
+	var chars int32 = int32(len(textV))
 	var pen int32 = indent
 	var tabs int32 = 0
 	var i int32 = 0
@@ -1105,7 +1132,7 @@ func PaTabs(text *port.Cells, buf *port.Cells, tabw int32, half int32, indent in
 		var ch int32 = 0
 		if c >= 0 {
 			if c < chars {
-				ch = port.CellsAt(text, c)
+				ch = textV[c]
 			}
 		}
 		if ch == 9 {
@@ -1118,8 +1145,8 @@ func PaTabs(text *port.Cells, buf *port.Cells, tabw int32, half int32, indent in
 				if adv < half {
 					adv += tabw
 				}
-				port.CellsSet(buf, (i*12)+3, adv)
-				port.CellsSet(buf, (i*12)+2, 1)
+				bufV[(i*12)+3] = adv
+				bufV[(i*12)+2] = 1
 				tabs += 1
 			}
 		}
@@ -1133,6 +1160,8 @@ func PaTabs(text *port.Cells, buf *port.Cells, tabw int32, half int32, indent in
 }
 
 func PaRetab(text *port.Cells, buf *port.Cells, out *port.Cells, tabw int32, half int32, indent int32) int32 {
+	textV := text.V
+	bufV := buf.V
 	// Every tab's advance measured again from the start of the line it
 	// LANDED on (D936): `pa-tabs` measured from where a line would
 	// start if only newlines ended them, and a wrapped line starts
@@ -1141,7 +1170,7 @@ func PaRetab(text *port.Cells, buf *port.Cells, out *port.Cells, tabw int32, hal
 	// paragraph whose lines all end at newlines -- so a caller knows
 	// whether to break again.
 	var n int32 = shape.ShBufferLen(buf)
-	var chars int32 = port.CellsLen(text)
+	var chars int32 = int32(len(textV))
 	var nlines int32 = lines.LnLineCount(out)
 	var changed int32 = 0
 	var line int32 = 0
@@ -1189,7 +1218,7 @@ func PaRetab(text *port.Cells, buf *port.Cells, out *port.Cells, tabw int32, hal
 				var li int32 = port.CellsAt(cline, c)
 				if li >= 0 {
 					var pen int32 = port.CellsAt(pens, li)
-					if port.CellsAt(text, c) == 9 {
+					if textV[c] == 9 {
 						var m int32 = pen % tabw
 						if m < 0 {
 							m += tabw
@@ -1199,7 +1228,7 @@ func PaRetab(text *port.Cells, buf *port.Cells, out *port.Cells, tabw int32, hal
 							adv += tabw
 						}
 						if adv != shape.ShAdvanceAt(buf, i) {
-							port.CellsSet(buf, (i*12)+3, adv)
+							bufV[(i*12)+3] = adv
 							changed += 1
 						}
 					}
@@ -1225,7 +1254,7 @@ func PaRetab(text *port.Cells, buf *port.Cells, out *port.Cells, tabw int32, hal
 				if c < to {
 					var ch int32 = 0
 					if c < chars {
-						ch = port.CellsAt(text, c)
+						ch = textV[c]
 					}
 					if ch == 9 {
 						var m int32 = pen % tabw
@@ -1237,7 +1266,7 @@ func PaRetab(text *port.Cells, buf *port.Cells, out *port.Cells, tabw int32, hal
 							adv += tabw
 						}
 						if adv != shape.ShAdvanceAt(buf, i) {
-							port.CellsSet(buf, (i*12)+3, adv)
+							bufV[(i*12)+3] = adv
 							changed += 1
 						}
 					}
@@ -1409,31 +1438,34 @@ func PaLineTop(out *port.Cells, lineHeight int32, line int32) int32 {
 }
 
 func paForces(forced int32, free *port.Cells, i int32) int32 {
+	freeV := free.V
 	// Whether the paragraph's override reaches character `i`: `free`
 	// empty is every character.
 	if forced == 0 {
 		return 0
 	}
-	if port.CellsLen(free) == 0 {
+	if int32(len(freeV)) == 0 {
 		return 1
 	}
-	if port.CellsAt(free, i) == 0 {
+	if freeV[i] == 0 {
 		return 0
 	}
 	return 1
 }
 
 func paFillRemoved(levels *port.Cells, text *port.Cells, from int32, to int32) int32 {
+	levelsV := levels.V
+	textV := text.V
 	var prev int32 = -1
 	var first int32 = -1
 	var j int32 = from
 	for j < to {
-		if bidi.BcRemovedByX9(bidi.BcClass(port.CellsAt(text, j))) == 1 {
+		if bidi.BcRemovedByX9(bidi.BcClass(textV[j])) == 1 {
 			if prev >= 0 {
-				port.CellsSet(levels, j, prev)
+				levelsV[j] = prev
 			}
 		} else {
-			prev = port.CellsAt(levels, j)
+			prev = levelsV[j]
 			if first < 0 {
 				first = j
 			}
@@ -1441,10 +1473,10 @@ func paFillRemoved(levels *port.Cells, text *port.Cells, from int32, to int32) i
 		j += 1
 	}
 	if first > from {
-		var lead int32 = port.CellsAt(levels, first)
+		var lead int32 = levelsV[first]
 		var m int32 = from
 		for m < first {
-			port.CellsSet(levels, m, lead)
+			levelsV[m] = lead
 			m += 1
 		}
 	}
@@ -1452,6 +1484,7 @@ func paFillRemoved(levels *port.Cells, text *port.Cells, from int32, to int32) i
 }
 
 func PaBidiLevels(text *port.Cells, paraLevel int32, plaintext int32, forced int32, free *port.Cells, levels *port.Cells, types *port.Cells, ranges *port.Cells, sub *port.Cells, cps *port.Cells, original *port.Cells, explicit *port.Cells, stack *port.Cells, seq *port.Cells, pairs *port.Cells) int32 {
+	textV := text.V
 	// Each character's resolved embedding level onto `levels`, one cell
 	// a character of `text`. `para-level` is 0 or 1; `plaintext` and
 	// `forced` (bidi-override) are 0 or 1. `free` says which
@@ -1462,10 +1495,10 @@ func PaBidiLevels(text *port.Cells, paraLevel int32, plaintext int32, forced int
 	// Answers how many UAX #9 paragraphs the text held.
 	port.CellsDrop(levels, 0)
 	port.CellsDrop(types, 0)
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(types, bidi.BcClass(port.CellsAt(text, i)))
+		port.CellsPush(types, bidi.BcClass(textV[i]))
 		port.CellsPush(levels, paraLevel)
 		i += 1
 	}
@@ -1482,7 +1515,7 @@ func PaBidiLevels(text *port.Cells, paraLevel int32, plaintext int32, forced int
 		port.CellsDrop(types, 0)
 		port.CellsDrop(cps, 0)
 		for j < to {
-			var cp int32 = port.CellsAt(text, j)
+			var cp int32 = textV[j]
 			var t int32 = bidi.BcClass(cp)
 			if paForces(forced, free, j) == 1 {
 				if t != bidi.BcB() {
@@ -1521,21 +1554,22 @@ func PaBidiLevels(text *port.Cells, paraLevel int32, plaintext int32, forced int
 }
 
 func PaLevelRunEnd(levels *port.Cells, from int32, to int32) int32 {
+	levelsV := levels.V
 	// Where the run of one DIRECTION starting at `from` ends, before
 	// `to`: the first character whose level's parity differs (bidi S2).
 	// The host shapes a paragraph in pieces of one face AND one
 	// direction, an odd piece right to left with `sh-shape-logical`;
 	// empty `levels` is one left-to-right piece.
-	if port.CellsLen(levels) == 0 {
+	if int32(len(levelsV)) == 0 {
 		return to
 	}
 	if from >= to {
 		return to
 	}
-	var odd int32 = port.CellsAt(levels, from) % 2
+	var odd int32 = levelsV[from] % 2
 	var i int32 = from + 1
 	for i < to {
-		if (port.CellsAt(levels, i) % 2) != odd {
+		if (levelsV[i] % 2) != odd {
 			return i
 		}
 		i += 1
@@ -1557,6 +1591,7 @@ func PaScriptRuns(cps *port.Cells, meta *port.Cells, setoff *port.Cells, setpool
 }
 
 func PaScriptRunEnd(runs *port.Cells, from int32, to int32) int32 {
+	runsV := runs.V
 	// Where the run of one SCRIPT containing `from` ends, before `to`:
 	// the first of `pa-script-runs`' pairs whose end is past `from`,
 	// clipped to `to` (bidi S2's `pa-level-run-end` is the same
@@ -1565,14 +1600,14 @@ func PaScriptRunEnd(runs *port.Cells, from int32, to int32) int32 {
 	// the right one and nothing later can improve on it -- `found`
 	// stops moving once it has left `to`. Empty `runs` is one piece
 	// the whole way, as empty `levels` is for `pa-level-run-end`.
-	var n int32 = port.CellsLen(runs) / 2
+	var n int32 = int32(len(runsV)) / 2
 	if n == 0 {
 		return to
 	}
 	var i int32 = 0
 	var found int32 = to
 	for i < n {
-		var e int32 = port.CellsAt(runs, i*2)
+		var e int32 = runsV[i*2]
 		if e > from {
 			if found == to {
 				if e < to {
@@ -1610,6 +1645,7 @@ func PaUbPlaintext() int32 {
 }
 
 func paBidiKind(boxes *port.Cells, nodes *port.Cells, ubidi *port.Cells, box int32) int32 {
+	ubidiV := ubidi.V
 	// Box `box`'s `unicode-bidi` from `ubidi`, which holds two cells a
 	// box -- the kind (`pa-ub-`) and 1 for `direction: rtl` -- or
 	// normal where it is not an inline's own: a block's is the
@@ -1621,7 +1657,7 @@ func paBidiKind(boxes *port.Cells, nodes *port.Cells, ubidi *port.Cells, box int
 	if box >= boxtree.BxCount(boxes) {
 		return 0
 	}
-	if ((box * 2) + 1) >= port.CellsLen(ubidi) {
+	if ((box * 2) + 1) >= int32(len(ubidiV)) {
 		return 0
 	}
 	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline() {
@@ -1637,10 +1673,11 @@ func paBidiKind(boxes *port.Cells, nodes *port.Cells, ubidi *port.Cells, box int
 	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
 		return 0
 	}
-	return port.CellsAt(ubidi, box*2)
+	return ubidiV[box*2]
 }
 
 func PaBidiChain(boxes *port.Cells, nodes *port.Cells, parents *port.Cells, ubidi *port.Cells, paraBox int32, box int32, chain *port.Cells) int32 {
+	parentsV := parents.V
 	// The inlines from box `box` up to the paragraph's box `para-box`
 	// whose `unicode-bidi` is not normal, OUTERMOST FIRST, onto
 	// `chain`. `parents` is `pa-metric-parents`' answer, whose first
@@ -1657,8 +1694,8 @@ func PaBidiChain(boxes *port.Cells, nodes *port.Cells, parents *port.Cells, ubid
 			if paBidiKind(boxes, nodes, ubidi, b) != 0 {
 				port.CellsPush(chain, b)
 			}
-			if b < port.CellsLen(parents) {
-				b = port.CellsAt(parents, b) - 1
+			if b < int32(len(parentsV)) {
+				b = parentsV[b] - 1
 			} else {
 				b = -1
 			}
@@ -1686,10 +1723,11 @@ func paBidiPush(vtext *port.Cells, free *port.Cells, cp int32, iso int32) int32 
 }
 
 func paBidiOpen(ubidi *port.Cells, kind int32, box int32, vtext *port.Cells, free *port.Cells) int32 {
+	ubidiV := ubidi.V
 	// Box `box`'s opening controls onto the virtual text, each
 	// outside the paragraph's override. Answers 1 when one of them is
 	// an isolate initiator.
-	var rtl int32 = port.CellsAt(ubidi, (box*2)+1)
+	var rtl int32 = ubidiV[(box*2)+1]
 	if kind == PaUbPlaintext() {
 		return paBidiPush(vtext, free, 8296, 1)
 	}
@@ -1747,6 +1785,8 @@ func paBidiCloseTo(boxes *port.Cells, nodes *port.Cells, ubidi *port.Cells, keep
 }
 
 func PaBidiLevelsInline(text *port.Cells, owner *port.Cells, boxes *port.Cells, nodes *port.Cells, parents *port.Cells, ubidi *port.Cells, paraBox int32, paraLevel int32, plaintext int32, forced int32, levels *port.Cells, vtext *port.Cells, vmap *port.Cells, free *port.Cells, open *port.Cells, chain *port.Cells, vlevels *port.Cells, types *port.Cells, ranges *port.Cells, sub *port.Cells, cps *port.Cells, original *port.Cells, explicit *port.Cells, stack *port.Cells, seq *port.Cells, pairs *port.Cells) int32 {
+	textV := text.V
+	ownerV := owner.V
 	// `pa-bidi-levels` with each character's inlines (bidi S4):
 	// `owner` is each character's box, `ubidi` two cells a box (the
 	// `pa-ub-` kind of its `unicode-bidi` and 1 for rtl), `parents`
@@ -1760,16 +1800,16 @@ func PaBidiLevelsInline(text *port.Cells, owner *port.Cells, boxes *port.Cells, 
 	port.CellsDrop(vmap, 0)
 	port.CellsDrop(free, 0)
 	port.CellsDrop(open, 0)
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = 0
 	var iso int32 = 0
 	for i < n {
-		var cp int32 = port.CellsAt(text, i)
+		var cp int32 = textV[i]
 		var p int32 = 0
 		if bidi.BcClass(cp) == bidi.BcB() {
 			port.CellsDrop(chain, 0)
-		} else if i < port.CellsLen(owner) {
-			PaBidiChain(boxes, nodes, parents, ubidi, paraBox, port.CellsAt(owner, i), chain)
+		} else if i < int32(len(ownerV)) {
+			PaBidiChain(boxes, nodes, parents, ubidi, paraBox, ownerV[i], chain)
 		} else {
 			port.CellsDrop(chain, 0)
 		}
@@ -1859,13 +1899,15 @@ func PaBidiLevelsInline(text *port.Cells, owner *port.Cells, boxes *port.Cells, 
 }
 
 func paGapBefore(buf *port.Cells, text *port.Cells, levels *port.Cells, first int32, g int32) int32 {
+	textV := text.V
+	levelsV := levels.V
 	// The barrier before glyph `g` of a line starting at glyph
 	// `first`: the lowest isolate-control level `pa-bidi-levels-inline`
 	// recorded over the characters since the glyph before, or -1 --
 	// and -1 when `levels` carries no barriers, or at the line's first
 	// glyph, where a barrier separates nothing.
-	var n int32 = port.CellsLen(text)
-	if port.CellsLen(levels) < (2 * n) {
+	var n int32 = int32(len(textV))
+	if int32(len(levelsV)) < (2 * n) {
 		return -1
 	}
 	if g <= first {
@@ -1875,7 +1917,7 @@ func paGapBefore(buf *port.Cells, text *port.Cells, levels *port.Cells, first in
 	var to int32 = shape.ShClusterAt(buf, g)
 	var low int32 = -1
 	for c <= to {
-		var v int32 = port.CellsAt(levels, n+c)
+		var v int32 = levelsV[n+c]
 		if v >= 0 {
 			if low < 0 {
 				low = v
@@ -1889,6 +1931,7 @@ func paGapBefore(buf *port.Cells, text *port.Cells, levels *port.Cells, first in
 }
 
 func PaVisualGlyphs(buf *port.Cells, text *port.Cells, out *port.Cells, line int32, levels *port.Cells, glevels *port.Cells, vis *port.Cells) int32 {
+	levelsV := levels.V
 	// Line `line`'s drawn glyphs in VISUAL order, as glyph indices onto
 	// `vis` -- UAX #9's L2 over the glyphs. Answers how many.
 	//
@@ -1914,7 +1957,7 @@ func PaVisualGlyphs(buf *port.Cells, text *port.Cells, out *port.Cells, line int
 	if first < 0 {
 		return 0
 	}
-	if port.CellsLen(levels) == 0 {
+	if int32(len(levelsV)) == 0 {
 		g = first
 		for g < last {
 			port.CellsPush(vis, g)
@@ -1943,7 +1986,7 @@ func PaVisualGlyphs(buf *port.Cells, text *port.Cells, out *port.Cells, line int
 		if gap >= 0 {
 			port.CellsPush(glevels, gap)
 		}
-		port.CellsPush(glevels, port.CellsAt(levels, shape.ShClusterAt(buf, g)))
+		port.CellsPush(glevels, levelsV[shape.ShClusterAt(buf, g)])
 		g += 1
 	}
 	g = first
@@ -1970,22 +2013,24 @@ func PaVisualGlyphs(buf *port.Cells, text *port.Cells, out *port.Cells, line int
 }
 
 func paStep(vis *port.Cells, ordered int32, first int32, k int32) int32 {
+	visV := vis.V
 	// The `k`th glyph a walk visits: `vis`'s, or the next in the
 	// buffer when the walk is in logical order and `vis` is not read.
 	if ordered == 1 {
-		return port.CellsAt(vis, k)
+		return visV[k]
 	}
 	return first + k
 }
 
 func paWalkFirst(buf *port.Cells, from int32, to int32, vis *port.Cells, ordered int32) int32 {
+	visV := vis.V
 	// Where a walk over the slice `from`..`to` starts. A VISUAL walk
 	// reads only `vis` -- `pa-visual-glyphs`' answer for the same line,
 	// one glyph a cell of the slice -- so its count is `vis`'s and the
 	// slice need not be found again (D1098): every glyph of the
 	// paragraph's buffer was scanned once a line AND BOX for it.
 	if ordered == 1 {
-		if port.CellsLen(vis) > 0 {
+		if int32(len(visV)) > 0 {
 			return 0
 		} else {
 			return -1
@@ -1995,9 +2040,10 @@ func paWalkFirst(buf *port.Cells, from int32, to int32, vis *port.Cells, ordered
 }
 
 func paWalkLast(buf *port.Cells, from int32, to int32, vis *port.Cells, ordered int32) int32 {
+	visV := vis.V
 	// Where it ends, one past: `pa-walk-first`'s other half.
 	if ordered == 1 {
-		return port.CellsLen(vis)
+		return int32(len(visV))
 	}
 	return shape.ShSliceLast(buf, from, to)
 }
@@ -2039,6 +2085,7 @@ func PaCursiveScript(tag int32) int32 {
 }
 
 func paCharacterPoint(text *port.Cells, buf *port.Cells, vis *port.Cells, ordered int32, first int32, k int32, last int32, words int32) int32 {
+	textV := text.V
 	if (k + 1) >= (last - first) {
 		return 0
 	}
@@ -2077,7 +2124,7 @@ func paCharacterPoint(text *port.Cells, buf *port.Cells, vis *port.Cells, ordere
 			if n > edge {
 				edge = n
 			}
-			if (edge <= 0) || (edge >= port.CellsLen(text)) {
+			if (edge <= 0) || (edge >= int32(len(textV))) {
 				return 0
 			}
 			if graphemes.GrBreakBetween(text, edge-1) == 0 {
@@ -2085,8 +2132,8 @@ func paCharacterPoint(text *port.Cells, buf *port.Cells, vis *port.Cells, ordere
 			}
 			var cb int32 = paGraphemeBase(text, c)
 			var nb int32 = paGraphemeBase(text, n)
-			var ccp int32 = port.CellsAt(text, cb)
-			var ncp int32 = port.CellsAt(text, nb)
+			var ccp int32 = textV[cb]
+			var ncp int32 = textV[nb]
 			if (ccp < 1536) && (ncp < 1536) {
 				return 1
 			}
@@ -2142,16 +2189,18 @@ func paLayoutPoints(text *port.Cells, buf *port.Cells, out *port.Cells, line int
 }
 
 func paStretchPoint(text *port.Cells, buf *port.Cells, vis *port.Cells, ordered int32, first int32, k int32, last int32, stretch int32, c int32, seen int32, words int32) int32 {
+	textV := text.V
 	if stretch < -1 {
 		return paCharacterPoint(text, buf, vis, ordered, first, k, last, words)
 	}
 	if c == seen {
 		return 0
 	}
-	return lines.LnWordSeparator(port.CellsAt(text, c))
+	return lines.LnWordSeparator(textV[c])
 }
 
 func paRunWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, lfrom int32, lto int32, lwidth int32, x0 int32, y0 int32, stretch int32, vis *port.Cells, ordered int32, run *port.Cells) int32 {
+	ownerV := owner.V
 	// AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
 	// (D893): each character's box is `owner`'s cell, so a paragraph's
 	// line can be written once per TEXT BOX -- each drawn in its own
@@ -2206,7 +2255,7 @@ func paRunWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, 
 	for k < (last - first) {
 		i = paStep(vis, ordered, first, k)
 		if shape.ShHiddenAt(buf, i) == 0 {
-			if (who < 0) || (port.CellsAt(owner, shape.ShClusterAt(buf, i)) == who) {
+			if (who < 0) || (ownerV[shape.ShClusterAt(buf, i)] == who) {
 				port.CellsPush(run, shape.ShGlyphAt(buf, i))
 				port.CellsPush(run, lu.LuAdd(pen, shape.ShXOffsetAt(buf, i)))
 				// AND THE Y OFFSET IS SUBTRACTED, because a font
@@ -2259,6 +2308,8 @@ func PaRunOfV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Ce
 }
 
 func paExtentWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, lfrom int32, lto int32, lwidth int32, x0 int32, stretch int32, vis *port.Cells, ordered int32, ext *port.Cells) int32 {
+	textV := text.V
+	ownerV := owner.V
 	// Where box `who`'s glyphs on one line BEGIN AND END, as two cells
 	// onto `ext` -- the pen before its first glyph and after its last --
 	// in the same coordinates `pa-run-of` draws them in. Answers 1, or
@@ -2294,14 +2345,14 @@ func paExtentWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int3
 		i = paStep(vis, ordered, first, k)
 		var mine int32 = 0
 		if shape.ShHiddenAt(buf, i) == 0 {
-			if (who < 0) || (port.CellsAt(owner, shape.ShClusterAt(buf, i)) == who) {
+			if (who < 0) || (ownerV[shape.ShClusterAt(buf, i)] == who) {
 				mine = 1
 			}
 		}
 		if mine == 1 {
 			if got == 0 {
 				lo = pen
-				if port.CellsAt(text, shape.ShClusterAt(buf, i)) == PaObject() {
+				if textV[shape.ShClusterAt(buf, i)] == PaObject() {
 					lo = lu.LuAdd(lo, shape.ShXOffsetAt(buf, i))
 				}
 				got = 1
@@ -2351,6 +2402,7 @@ func PaRunExtentV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *por
 }
 
 func paPiecesWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, lfrom int32, lto int32, lwidth int32, x0 int32, stretch int32, vis *port.Cells, ordered int32, hidden int32, pieces *port.Cells) int32 {
+	ownerV := owner.V
 	// Bidi S5: where box `who`'s glyphs on one line begin and end, as
 	// pairs of cells onto `pieces` -- one PER VISUALLY CONTIGUOUS RUN
 	// rather than one across the whole box. A reorder (bidi S1/S4) can
@@ -2389,7 +2441,7 @@ func paPiecesWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int3
 		i = paStep(vis, ordered, first, k)
 		var mine int32 = 0
 		if (hidden == 1) || (shape.ShHiddenAt(buf, i) == 0) {
-			if (who < 0) || (port.CellsAt(owner, shape.ShClusterAt(buf, i)) == who) {
+			if (who < 0) || (ownerV[shape.ShClusterAt(buf, i)] == who) {
 				mine = 1
 			}
 		}
@@ -2458,10 +2510,11 @@ func PaInlinePiecesV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *
 }
 
 func paHasGlyph(uni *port.Cells, g int32) int32 {
-	var n int32 = port.CellsLen(uni) / 2
+	uniV := uni.V
+	var n int32 = int32(len(uniV)) / 2
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(uni, i*2) == g {
+		if uniV[i*2] == g {
 			return 1
 		}
 		i += 1
@@ -2515,6 +2568,7 @@ func PaSpan(buf *port.Cells, i int32, chars int32) int32 {
 }
 
 func PaUnicode(text *port.Cells, buf *port.Cells, uni *port.Cells) int32 {
+	textV := text.V
 	// Append a glyph-and-character pair for every glyph in a shaped
 	// paragraph that `uni` does not already name. Answers how many it
 	// added.
@@ -2536,7 +2590,7 @@ func PaUnicode(text *port.Cells, buf *port.Cells, uni *port.Cells) int32 {
 	// Default_Ignorable character the shaper kept for its cluster has no
 	// place on the page a reader could select.
 	var n int32 = shape.ShBufferLen(buf)
-	var chars int32 = port.CellsLen(text)
+	var chars int32 = int32(len(textV))
 	var i int32 = 0
 	var added int32 = 0
 	for i < n {
@@ -2550,7 +2604,7 @@ func PaUnicode(text *port.Cells, buf *port.Cells, uni *port.Cells) int32 {
 						var k int32 = c
 						for k < e {
 							port.CellsPush(uni, g)
-							port.CellsPush(uni, port.CellsAt(text, k))
+							port.CellsPush(uni, textV[k])
 							k += 1
 						}
 						added += 1
@@ -2568,6 +2622,7 @@ func PaFaceKey() int32 {
 }
 
 func PaUnicodeFaced(text *port.Cells, buf *port.Cells, uni *port.Cells) int32 {
+	textV := text.V
 	// `pa-unicode` for a paragraph in more than one face (D898): a
 	// glyph is named by FACE AND ID, because a glyph id means nothing
 	// outside its own font -- glyph 40 in the regular and glyph 40 in
@@ -2577,7 +2632,7 @@ func PaUnicodeFaced(text *port.Cells, buf *port.Cells, uni *port.Cells) int32 {
 	// a document in one face builds the table `pa-unicode` always built.
 	// `pa-uni-face` takes one face's pairs back out for `pd-font`.
 	var n int32 = shape.ShBufferLen(buf)
-	var chars int32 = port.CellsLen(text)
+	var chars int32 = int32(len(textV))
 	var i int32 = 0
 	var added int32 = 0
 	for i < n {
@@ -2591,7 +2646,7 @@ func PaUnicodeFaced(text *port.Cells, buf *port.Cells, uni *port.Cells) int32 {
 						var k int32 = c
 						for k < e {
 							port.CellsPush(uni, key)
-							port.CellsPush(uni, port.CellsAt(text, k))
+							port.CellsPush(uni, textV[k])
 							k += 1
 						}
 						added += 1
@@ -2605,23 +2660,24 @@ func PaUnicodeFaced(text *port.Cells, buf *port.Cells, uni *port.Cells) int32 {
 }
 
 func PaUniFace(uni *port.Cells, face int32, out *port.Cells) int32 {
+	uniV := uni.V
 	// One face's pairs from a `pa-unicode-faced` table, its ids bare
 	// again -- the table `pf-cmap` reads for that face's font. Answers
 	// how many pairs. A key carries `face + 1` above its id (D914), and
 	// one with nothing above it is face nought's.
 	port.CellsDrop(out, 0)
-	var pairs int32 = port.CellsLen(uni) / 2
+	var pairs int32 = int32(len(uniV)) / 2
 	var i int32 = 0
 	var got int32 = 0
 	for i < pairs {
-		var key int32 = port.CellsAt(uni, i*2)
+		var key int32 = uniV[i*2]
 		var f int32 = (key / PaFaceKey()) - 1
 		if f < 0 {
 			f = 0
 		}
 		if f == face {
 			port.CellsPush(out, key%PaFaceKey())
-			port.CellsPush(out, port.CellsAt(uni, (i*2)+1))
+			port.CellsPush(out, uniV[(i*2)+1])
 			got += 1
 		}
 		i += 1
@@ -2630,6 +2686,7 @@ func PaUniFace(uni *port.Cells, face int32, out *port.Cells) int32 {
 }
 
 func PaFirstLine(out *port.Cells, owner *port.Cells, box int32) int32 {
+	ownerV := owner.V
 	// The first line any of this box's text appears on, or -1 for a box
 	// that contributed no characters -- an empty `<span>`, or a box
 	// outside this paragraph altogether.
@@ -2646,8 +2703,8 @@ func PaFirstLine(out *port.Cells, owner *port.Cells, box int32) int32 {
 		var to int32 = lines.LnLineEnd(out, i)
 		var at int32 = from
 		for at < to {
-			if at < port.CellsLen(owner) {
-				if port.CellsAt(owner, at) == box {
+			if at < int32(len(ownerV)) {
+				if ownerV[at] == box {
 					return i
 				}
 			}
@@ -2659,6 +2716,7 @@ func PaFirstLine(out *port.Cells, owner *port.Cells, box int32) int32 {
 }
 
 func PaLinesOf(out *port.Cells, owner *port.Cells, box int32) int32 {
+	ownerV := owner.V
 	// How many lines this box's text is spread over. Zero for a box
 	// that contributed nothing.
 	var n int32 = lines.LnLineCount(out)
@@ -2670,8 +2728,8 @@ func PaLinesOf(out *port.Cells, owner *port.Cells, box int32) int32 {
 		var at int32 = from
 		var here int32 = 0
 		for at < to {
-			if at < port.CellsLen(owner) {
-				if port.CellsAt(owner, at) == box {
+			if at < int32(len(ownerV)) {
+				if ownerV[at] == box {
 					here = 1
 				}
 			}
@@ -2684,18 +2742,20 @@ func PaLinesOf(out *port.Cells, owner *port.Cells, box int32) int32 {
 }
 
 func PaOwnerOf(owner *port.Cells, at int32) int32 {
+	ownerV := owner.V
 	// Which box a code point of the paragraph came from, or -1 past the
 	// end.
 	if at < 0 {
 		return -1
 	}
-	if at >= port.CellsLen(owner) {
+	if at >= int32(len(ownerV)) {
 		return -1
 	}
-	return port.CellsAt(owner, at)
+	return ownerV[at]
 }
 
 func PaMetricAt(metrics *port.Cells, box int32, field int32) int32 {
+	metricsV := metrics.V
 	// One box's line-box metric, or NOUGHT for a box nobody measured --
 	// which is an ascent, a descent and a line height of nothing and a
 	// `vertical-align` of `baseline`, so an unmeasured box contributes
@@ -2704,10 +2764,10 @@ func PaMetricAt(metrics *port.Cells, box int32, field int32) int32 {
 		return 0
 	}
 	var at int32 = (box * linebox.LbStride()) + field
-	if at >= port.CellsLen(metrics) {
+	if at >= int32(len(metricsV)) {
 		return 0
 	}
-	return port.CellsAt(metrics, at)
+	return metricsV[at]
 }
 
 func paCopyMetrics(metrics *port.Cells, box int32, parent int32, lbs *port.Cells) int32 {
@@ -2790,15 +2850,16 @@ func PaMetricParents(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, out
 }
 
 func PaMetricParent(parents *port.Cells, box int32) int32 {
+	parentsV := parents.V
 	// One box's chain parent from `pa-metric-parents`, plus one.
-	var n int32 = port.CellsLen(parents) / 2
+	var n int32 = int32(len(parentsV)) / 2
 	if box < 0 {
 		return 0
 	}
 	if box >= n {
 		return 0
 	}
-	return port.CellsAt(parents, n+box)
+	return parentsV[n+box]
 }
 
 func PaChainLen(metrics *port.Cells, box int32, depth int32) int32 {
@@ -2962,16 +3023,17 @@ func PaTextWrap() int32 {
 }
 
 func PaTextAt(props *port.Cells, box int32, field int32) int32 {
+	propsV := props.V
 	// One of a box's four text properties, or nought for a box the
 	// cascade said nothing about.
 	if box < 0 {
 		return 0
 	}
 	var at int32 = (box * PaTextStride()) + field
-	if at >= port.CellsLen(props) {
+	if at >= int32(len(propsV)) {
 		return 0
 	}
-	return port.CellsAt(props, at)
+	return propsV[at]
 }
 
 func PaTextTailor(props *port.Cells, box int32) int32 {
@@ -3095,6 +3157,9 @@ func PaOuterInline(model *port.Cells, box int32) int32 {
 }
 
 func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, y0 int32, i int32, lx int32, stretch int32, cum *port.Cells, vis *port.Cells, ordered int32, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
+	textV := text.V
+	ownerV := owner.V
+	cumV := cum.V
 	// Line `i`'s atomic inlines onto `atomics`, the line starting at
 	// `lx`; `pa-place-atomics`' rows, walked as `pa-step` says.
 	var end int32 = lines.LnLineEnd(out, i)
@@ -3104,8 +3169,8 @@ func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 	var lwidth int32 = lines.LnLineWidth(out, i)
 	var got int32 = 0
 	for c < end {
-		if port.CellsAt(text, c) == PaObject() {
-			var ab int32 = port.CellsAt(owner, c)
+		if textV[c] == PaObject() {
+			var ab int32 = ownerV[c]
 			// NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S
 			// (P3.13 inline floats S3, P3.16): each is placed
 			// by someone else -- `bl-inline-floats` for a
@@ -3122,7 +3187,7 @@ func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 							var w int32 = blocklayout.BmAt(model, ab, blocklayout.BmInlineSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineEnd()))
 							var mt int32 = blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockStart())
 							var h int32 = PaMetricAt(metrics, ab, 2) - (mt + blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockEnd()))
-							var base int32 = ((y0 + PaLineTopOf(out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)) + port.CellsAt(cum, i)
+							var base int32 = ((y0 + PaLineTopOf(out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)) + cumV[i]
 							// THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
 							// (D944): its margin box is the row's line
 							// height and its baseline sits the row's ascent
@@ -3150,6 +3215,8 @@ func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 }
 
 func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, x0 int32, y0 int32, align int32, rtl int32, avail int32, indent int32, bandStart *port.Cells, bandAvail *port.Cells, cum *port.Cells, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
+	bandStartV := bandStart.V
+	bandAvailV := bandAvail.V
 	// Where each atomic inline on paragraph `box`'s lines is, as
 	// `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
 	// and its BORDER box's offset and size inside the paragraph's border
@@ -3172,8 +3239,8 @@ func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *p
 	var i int32 = 0
 	var got int32 = 0
 	for i < count {
-		var lavail int32 = port.CellsAt(bandAvail, i)
-		var lx int32 = (x0 + port.CellsAt(bandStart, i)) + PaLineOffset(text, buf, out, i, align, rtl, lavail, indent)
+		var lavail int32 = bandAvailV[i]
+		var lx int32 = (x0 + bandStartV[i]) + PaLineOffset(text, buf, out, i, align, rtl, lavail, indent)
 		var stretch int32 = PaLineStretch(text, buf, out, i, align, lavail, indent)
 		// `band-start` STANDS IN FOR THE VISUAL ORDER, which a
 		// logical walk never reads -- see `pa-run-of`.
@@ -3184,6 +3251,9 @@ func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *p
 }
 
 func PaPlaceAtomicsV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, x0 int32, y0 int32, align int32, rtl int32, avail int32, indent int32, bandStart *port.Cells, bandAvail *port.Cells, cum *port.Cells, levels *port.Cells, glevels *port.Cells, vis *port.Cells, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
+	bandStartV := bandStart.V
+	bandAvailV := bandAvail.V
+	levelsV := levels.V
 	// `pa-place-atomics` with each line walked in VISUAL order: `levels`
 	// is `pa-bidi-levels`' answer, and `glevels` and `vis` are scratch
 	// for `pa-visual-glyphs`, once a line -- so an atomic inline in
@@ -3195,14 +3265,14 @@ func PaPlaceAtomicsV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *
 	var cline *port.Cells = port.NewCells()
 	var sfirst *port.Cells = port.NewCells()
 	var slast *port.Cells = port.NewCells()
-	if port.CellsLen(levels) == 0 {
+	if int32(len(levelsV)) == 0 {
 		if PaLineSlices(buf, text, out, count, cline, sfirst, slast) == 1 {
 			sliced = 1
 		}
 	}
 	for i < count {
-		var lavail int32 = port.CellsAt(bandAvail, i)
-		var lx int32 = (x0 + port.CellsAt(bandStart, i)) + PaLineOffset(text, buf, out, i, align, rtl, lavail, indent)
+		var lavail int32 = bandAvailV[i]
+		var lx int32 = (x0 + bandStartV[i]) + PaLineOffset(text, buf, out, i, align, rtl, lavail, indent)
 		var stretch int32 = PaLineStretch(text, buf, out, i, align, lavail, indent)
 		if sliced == 1 {
 			var q int32 = port.CellsAt(sfirst, i)
@@ -3275,6 +3345,8 @@ func paTextOwned(boxes *port.Cells, nodes *port.Cells, box int32) int32 {
 }
 
 func PaHolds(boxes *port.Cells, nodes *port.Cells, facts *port.Cells, text *port.Cells, owner *port.Cells) int32 {
+	textV := text.V
+	ownerV := owner.V
 	// `zl-ignored`'s bitset for a gathered, collapsed paragraph.
 	//
 	// AN OBJECT is other in-flow content when its owner is in flow --
@@ -3288,12 +3360,12 @@ func PaHolds(boxes *port.Cells, nodes *port.Cells, facts *port.Cells, text *port
 	// so a collapsible one left is between two things that already set
 	// a bit -- except between two out-of-flow placeholders, a line that
 	// had a height before this and keeps it.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = 0
 	var holds int32 = 0
 	for i < n {
-		var cp int32 = port.CellsAt(text, i)
-		var o int32 = port.CellsAt(owner, i)
+		var cp int32 = textV[i]
+		var o int32 = ownerV[i]
 		if cp == PaObject() {
 			if adjoin.AfAt(facts, o, adjoin.AfFlow()) == 1 {
 				holds |= linebox.ZlInFlow()
@@ -3462,25 +3534,28 @@ func PaClusterSourceEnd(buf *port.Cells, glyph int32, chars int32) int32 {
 }
 
 func PaRunSourceV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, vis *port.Cells, metadata *port.Cells) int32 {
+	textV := text.V
+	ownerV := owner.V
+	visV := vis.V
 	var from int32 = lines.LnLineStart(out, line)
 	var to int32 = lines.LnVisibleLineEnd(text, out, line)
 	var k int32 = 0
 	var previous int32 = -1
 	var count int32 = 0
-	for k < port.CellsLen(vis) {
-		var glyph int32 = port.CellsAt(vis, k)
+	for k < int32(len(visV)) {
+		var glyph int32 = visV[k]
 		var cl int32 = shape.ShClusterAt(buf, glyph)
 		if (cl >= from) && (cl < to) {
-			if (shape.ShHiddenAt(buf, glyph) == 0) && (port.CellsAt(owner, cl) == who) {
+			if (shape.ShHiddenAt(buf, glyph) == 0) && (ownerV[cl] == who) {
 				port.CellsPush(metadata, shape.ShMaskAt(buf, glyph)/256)
 				if cl == previous {
 					port.CellsPush(metadata, 0)
 				} else {
-					var end int32 = PaClusterSourceEnd(buf, glyph, port.CellsLen(text))
+					var end int32 = PaClusterSourceEnd(buf, glyph, int32(len(textV)))
 					var cp int32 = cl
 					port.CellsPush(metadata, end-cl)
 					for cp < end {
-						port.CellsPush(metadata, port.CellsAt(text, cp))
+						port.CellsPush(metadata, textV[cp])
 						cp += 1
 					}
 				}

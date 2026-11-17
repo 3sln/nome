@@ -415,13 +415,14 @@ func mdFold(cp int32) int32 {
 }
 
 func mdFoldIs(text *port.Cells, at int32, n int32, word int32) int32 {
+	textV := text.V
 	if n != MathNames[word*2+1] {
 		return 0
 	}
 	var start int32 = MathNames[word*2+0]
 	var i int32 = 0
 	for i < n {
-		if mdFold(port.CellsAt(text, at+i)) != MathWords[start+i] {
+		if mdFold(textV[at+i]) != MathWords[start+i] {
 			return 0
 		}
 		i += 1
@@ -430,13 +431,14 @@ func mdFoldIs(text *port.Cells, at int32, n int32, word int32) int32 {
 }
 
 func MdIs(text *port.Cells, at int32, n int32, word int32) int32 {
+	textV := text.V
 	if n != MathNames[word*2+1] {
 		return 0
 	}
 	var start int32 = MathNames[word*2+0]
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(text, at+i) != MathWords[start+i] {
+		if textV[at+i] != MathWords[start+i] {
 			return 0
 		}
 		i += 1

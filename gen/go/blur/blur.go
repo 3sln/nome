@@ -76,6 +76,7 @@ func BuTaps(out *port.Cells, sigma int32) int32 {
 }
 
 func buAt(src *port.Cells, w int32, h int32, line int32, step int32, down int32, c int32) int32 {
+	srcV := src.V
 	// One channel of the pixel at `step` along `line`, whichever
 	// way the pass is going. Off the end is nothing, which is
 	// `su-get`'s own answer and the reason a shadow fades at its
@@ -103,7 +104,7 @@ func buAt(src *port.Cells, w int32, h int32, line int32, step int32, down int32,
 	if y >= h {
 		return 0
 	}
-	return port.CellsAt(src, surface.SuHead()+((((y*w)+x)*surface.SuChannels())+c))
+	return srcV[surface.SuHead()+((((y*w)+x)*surface.SuChannels())+c)]
 }
 
 func buMean(sum int32, near int32, far int32, fraction int32, span int32) int32 {

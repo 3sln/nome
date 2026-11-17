@@ -467,6 +467,7 @@ func RoOf(tag int32) int32 {
 }
 
 func roNameIs(text *port.Cells, at int32, span int32, a int32, b int32, c int32, d int32, want int32) int32 {
+	textV := text.V
 	// Whether the run at `at` is the `want` code points a, b, c, d --
 	// four because the longest name asked about here is `cite`, and
 	// a name longer than that is not one of them.
@@ -478,28 +479,28 @@ func roNameIs(text *port.Cells, at int32, span int32, a int32, b int32, c int32,
 	// the wrong thing would have this reading somebody else's
 	// cells -- which is a question about memory rather than about
 	// names, and is answered here rather than trusted.
-	if (at + want) > port.CellsLen(text) {
+	if (at + want) > int32(len(textV)) {
 		return 0
 	}
-	if port.CellsAt(text, at) != a {
+	if textV[at] != a {
 		return 0
 	}
 	if want == 1 {
 		return 1
 	}
-	if port.CellsAt(text, at+1) != b {
+	if textV[at+1] != b {
 		return 0
 	}
 	if want == 2 {
 		return 1
 	}
-	if port.CellsAt(text, at+2) != c {
+	if textV[at+2] != c {
 		return 0
 	}
 	if want == 3 {
 		return 1
 	}
-	if port.CellsAt(text, at+3) != d {
+	if textV[at+3] != d {
 		return 0
 	}
 	return 1

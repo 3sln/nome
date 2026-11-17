@@ -200,6 +200,7 @@ func FlSpace(cp int32) int32 {
 }
 
 func flAt(text *port.Cells, at int32, to int32) int32 {
+	textV := text.V
 	// The code point at `at`, or -1 past the end -- which every test
 	// below treats as neither a letter nor punctuation, so a run that
 	// ends stops the walk rather than continuing it.
@@ -209,10 +210,10 @@ func flAt(text *port.Cells, at int32, to int32) int32 {
 	if at >= to {
 		return -1
 	}
-	if at >= port.CellsLen(text) {
+	if at >= int32(len(textV)) {
 		return -1
 	}
-	return port.CellsAt(text, at)
+	return textV[at]
 }
 
 func FlPrefix(text *port.Cells, from int32, to int32) int32 {

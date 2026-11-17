@@ -49,15 +49,18 @@ func BxMarker() int32 {
 }
 
 func BxCount(boxes *port.Cells) int32 {
-	return port.CellsLen(boxes) / BoxStride()
+	boxesV := boxes.V
+	return int32(len(boxesV)) / BoxStride()
 }
 
 func BxAt(boxes *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(boxes, (i*BoxStride())+f)
+	boxesV := boxes.V
+	return boxesV[(i*BoxStride())+f]
 }
 
 func bxSet(boxes *port.Cells, i int32, f int32, v int32) int32 {
-	port.CellsSet(boxes, (i*BoxStride())+f, v)
+	boxesV := boxes.V
+	boxesV[(i*BoxStride())+f] = v
 	return 0
 }
 
@@ -74,6 +77,7 @@ func bxAdd(boxes *port.Cells, el int32, outer int32, inner int32, marker int32) 
 }
 
 func BxKid(boxes *port.Cells, kids *port.Cells, i int32, k int32) int32 {
+	kidsV := kids.V
 	// The `k`th child of a box, or -1.
 	var n int32 = BxAt(boxes, i, BfCount())
 	if k < 0 {
@@ -82,7 +86,7 @@ func BxKid(boxes *port.Cells, kids *port.Cells, i int32, k int32) int32 {
 	if k >= n {
 		return -1
 	}
-	return port.CellsAt(kids, BxAt(boxes, i, BfFirst())+k)
+	return kidsV[BxAt(boxes, i, BfFirst())+k]
 }
 
 func BtBuild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, root int32) int32 {
@@ -162,14 +166,15 @@ func independent(inner int32) int32 {
 }
 
 func rawOuter(disp *port.Cells, n int32) int32 {
+	dispV := disp.V
 	var at int32 = n * display.DpSize()
 	if n < 0 {
 		return display.OtBlock()
 	}
-	if (at + display.DpSize()) >= (port.CellsLen(disp) + 1) {
+	if (at + display.DpSize()) >= (int32(len(dispV)) + 1) {
 		return display.OtBlock()
 	}
-	return port.CellsAt(disp, at+display.DpOuter())
+	return dispV[at+display.DpOuter()]
 }
 
 func outerOf(disp *port.Cells, n int32) int32 {
@@ -204,40 +209,43 @@ func outerOf(disp *port.Cells, n int32) int32 {
 }
 
 func rawInner(disp *port.Cells, n int32) int32 {
+	dispV := disp.V
 	var at int32 = n * display.DpSize()
 	if n < 0 {
 		return display.ItFlow()
 	}
-	if (at + display.DpSize()) >= (port.CellsLen(disp) + 1) {
+	if (at + display.DpSize()) >= (int32(len(dispV)) + 1) {
 		return display.ItFlow()
 	}
-	return port.CellsAt(disp, at+display.DpInner())
+	return dispV[at+display.DpInner()]
 }
 
 func skipsOf(disp *port.Cells, n int32) int32 {
+	dispV := disp.V
 	// Whether the element skips its contents (`dp-skips`). Out of range
 	// is no, for `outer-of`'s reason.
 	var at int32 = n * display.DpSize()
 	if n < 0 {
 		return 0
 	}
-	if (at + display.DpSize()) >= (port.CellsLen(disp) + 1) {
+	if (at + display.DpSize()) >= (int32(len(dispV)) + 1) {
 		return 0
 	}
-	return port.CellsAt(disp, at+display.DpSkips())
+	return dispV[at+display.DpSkips()]
 }
 
 func captionSideOf(disp *port.Cells, n int32) int32 {
+	dispV := disp.V
 	// The node's `caption-side` (`dp-caption-side`). Out of range is
 	// `top`, for `outer-of`'s reason.
 	var at int32 = n * display.DpSize()
 	if n < 0 {
 		return 0
 	}
-	if (at + display.DpSize()) >= (port.CellsLen(disp) + 1) {
+	if (at + display.DpSize()) >= (int32(len(dispV)) + 1) {
 		return 0
 	}
-	return port.CellsAt(disp, at+display.DpCaptionSide())
+	return dispV[at+display.DpCaptionSide()]
 }
 
 func childless(disp *port.Cells, n int32) int32 {
@@ -275,6 +283,7 @@ func innerOf(disp *port.Cells, n int32) int32 {
 }
 
 func unusualOfNode(disp *port.Cells, n int32) int32 {
+	dispV := disp.V
 	// Which kind of unusual element this node is, as the host wrote it
 	// beside the display triple. Out of range is `un-none`, for the
 	// reason `outer-of` answers `block`: a caller may pass an empty
@@ -283,24 +292,26 @@ func unusualOfNode(disp *port.Cells, n int32) int32 {
 	if n < 0 {
 		return tags.UnNone()
 	}
-	if (at + display.DpSize()) >= (port.CellsLen(disp) + 1) {
+	if (at + display.DpSize()) >= (int32(len(dispV)) + 1) {
 		return tags.UnNone()
 	}
-	return port.CellsAt(disp, at+display.DpReplaced())
+	return dispV[at+display.DpReplaced()]
 }
 
 func markerOf(disp *port.Cells, n int32) int32 {
+	dispV := disp.V
 	var at int32 = n * display.DpSize()
 	if n < 0 {
 		return 0
 	}
-	if (at + display.DpSize()) >= (port.CellsLen(disp) + 1) {
+	if (at + display.DpSize()) >= (int32(len(dispV)) + 1) {
 		return 0
 	}
-	return port.CellsAt(disp, at+display.DpMarker())
+	return dispV[at+display.DpMarker()]
 }
 
 func positionOf(disp *port.Cells, n int32) int32 {
+	dispV := disp.V
 	// WHERE THIS NODE'S MARKER SITS -- `list-style-position`, 3.5.
 	//
 	// OUT OF RANGE IS `lp-outside`, which is the initial value, so a
@@ -312,10 +323,10 @@ func positionOf(disp *port.Cells, n int32) int32 {
 	if n < 0 {
 		return display.LpOutside()
 	}
-	if (at + display.DpSize()) >= (port.CellsLen(disp) + 1) {
+	if (at + display.DpSize()) >= (int32(len(dispV)) + 1) {
 		return display.LpOutside()
 	}
-	return port.CellsAt(disp, at+display.DpPosition())
+	return dispV[at+display.DpPosition()]
 }
 
 func markerFirst(scratch *port.Cells, mark int32, n int32, mb int32) int32 {
@@ -466,6 +477,7 @@ func innerBox(boxes *port.Cells, b int32) int32 {
 }
 
 func onlySpace(boxes *port.Cells, text *port.Cells, nodes *port.Cells, b int32) int32 {
+	textV := text.V
 	// Is this box an anonymous inline containing only white space?
 	//
 	// IN THIS ENGINE A TEXT BOX *IS* THE ANONYMOUS INLINE. CSS 2.2
@@ -485,7 +497,7 @@ func onlySpace(boxes *port.Cells, text *port.Cells, nodes *port.Cells, b int32) 
 	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
 	var i int32 = 0
 	for i < span {
-		var c int32 = port.CellsAt(text, at+i)
+		var c int32 = textV[at+i]
 		if c != 32 {
 			if c != 9 {
 				if c != 10 {
@@ -503,12 +515,13 @@ func onlySpace(boxes *port.Cells, text *port.Cells, nodes *port.Cells, b int32) 
 }
 
 func prevNonspace(boxes *port.Cells, text *port.Cells, nodes *port.Cells, scratch *port.Cells, mark int32, i int32) int32 {
+	scratchV := scratch.V
 	// The nearest earlier sibling that is not a whitespace-only text
 	// box, or -1. Tables 3 2.1 defines `consecutive` to look through
 	// those, so every neighbour question here does.
 	var j int32 = i - 1
 	for j >= 0 {
-		var b int32 = port.CellsAt(scratch, mark+j)
+		var b int32 = scratchV[mark+j]
 		if onlySpace(boxes, text, nodes, b) == 0 {
 			return b
 		}
@@ -518,9 +531,10 @@ func prevNonspace(boxes *port.Cells, text *port.Cells, nodes *port.Cells, scratc
 }
 
 func nextNonspace(boxes *port.Cells, text *port.Cells, nodes *port.Cells, scratch *port.Cells, mark int32, n int32, i int32) int32 {
+	scratchV := scratch.V
 	var j int32 = i + 1
 	for j < n {
-		var b int32 = port.CellsAt(scratch, mark+j)
+		var b int32 = scratchV[mark+j]
 		if onlySpace(boxes, text, nodes, b) == 0 {
 			return b
 		}
@@ -530,6 +544,7 @@ func nextNonspace(boxes *port.Cells, text *port.Cells, nodes *port.Cells, scratc
 }
 
 func keeps(boxes *port.Cells, scratch *port.Cells, text *port.Cells, nodes *port.Cells, mark int32, n int32, i int32, inner int32) int32 {
+	scratchV := scratch.V
 	// Does child `i` survive stage one? Tables 3 2.2.1 discards four
 	// kinds of box AS IF THEY WERE `display: none`.
 	//
@@ -541,12 +556,12 @@ func keeps(boxes *port.Cells, scratch *port.Cells, text *port.Cells, nodes *port
 		return 0
 	}
 	if tbColumnGroup(inner) == 1 {
-		if tbColumn(innerBox(boxes, port.CellsAt(scratch, mark+i))) == 1 {
+		if tbColumn(innerBox(boxes, scratchV[mark+i])) == 1 {
 			return 1
 		}
 		return 0
 	}
-	if onlySpace(boxes, text, nodes, port.CellsAt(scratch, mark+i)) == 0 {
+	if onlySpace(boxes, text, nodes, scratchV[mark+i]) == 0 {
 		return 1
 	}
 	var before int32 = prevNonspace(boxes, text, nodes, scratch, mark, i)
@@ -759,10 +774,11 @@ func tableFix(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, text *po
 }
 
 func anyBlock(boxes *port.Cells, scratch *port.Cells, from int32, n int32) int32 {
+	scratchV := scratch.V
 	// Is any of those `n` boxes block-level?
 	var i int32 = 0
 	for i < n {
-		if BxAt(boxes, port.CellsAt(scratch, from+i), BfOuter()) == display.OtBlock() {
+		if BxAt(boxes, scratchV[from+i], BfOuter()) == display.OtBlock() {
 			return 1
 		}
 		i += 1
@@ -771,6 +787,7 @@ func anyBlock(boxes *port.Cells, scratch *port.Cells, from int32, n int32) int32
 }
 
 func attachRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, from int32, n int32, box int32, markBox int32) int32 {
+	scratchV := scratch.V
 	// Those `n` boxes become `box`'s children, as one contiguous run,
 	// with `mark-box` before them when there is one -- the MARKER BOX,
 	// already built and holding its own contents (D749), because a
@@ -793,7 +810,7 @@ func attachRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, from in
 		own = 1
 	}
 	for i < n {
-		port.CellsPush(kids, port.CellsAt(scratch, from+i))
+		port.CellsPush(kids, scratchV[from+i])
 		i += 1
 	}
 	bxSet(boxes, box, BfFirst(), first)
@@ -839,6 +856,7 @@ func BtWrapInline(boxes *port.Cells, kids *port.Cells, b int32) int32 {
 }
 
 func BtColumnSets(boxes *port.Cells, kids *port.Cells, b int32, spans *port.Cells) int32 {
+	spansV := spans.V
 	// A MULTICOL CONTAINER WITH SPANNERS IS COLUMN SETS AND SPANNERS
 	// (D1259, css-multicol-1 6.1): `column-span: all` splits the
 	// container's content into column sets above and below each spanner,
@@ -857,7 +875,7 @@ func BtColumnSets(boxes *port.Cells, kids *port.Cells, b int32, spans *port.Cell
 	var run int32 = -1
 	var k int32 = 0
 	for k < n {
-		if port.CellsAt(spans, k) == 1 {
+		if spansV[k] == 1 {
 			any = 1
 		}
 		k += 1
@@ -867,7 +885,7 @@ func BtColumnSets(boxes *port.Cells, kids *port.Cells, b int32, spans *port.Cell
 	}
 	k = 0
 	for k <= n {
-		if (k == n) || (port.CellsAt(spans, k) == 1) {
+		if (k == n) || (spansV[k] == 1) {
 			if run >= 0 {
 				var a int32 = bxAdd(boxes, -1, display.OtBlock(), display.ItFlow(), 0)
 				bxSet(boxes, a, BfFirst(), first+run)
@@ -970,17 +988,19 @@ func PgFootnoteMarker() int32 {
 }
 
 func PgFootnoteNode(pgen *port.Cells, el int32, slot int32) int32 {
+	pgenV := pgen.V
 	var at int32 = (el * PgStride()) + (slot * PgSize())
 	if el < 0 {
 		return -1
 	}
-	if (at + 2) >= port.CellsLen(pgen) {
+	if (at + 2) >= int32(len(pgenV)) {
 		return -1
 	}
-	return port.CellsAt(pgen, at+2) - 1
+	return pgenV[at+2] - 1
 }
 
 func pgCell(pgen *port.Cells, node int32, which int32, f int32) int32 {
+	pgenV := pgen.V
 	// One cell of one pseudo-element's row, or 0 past the end -- and 0
 	// is `ot-none`, which is why an empty arena is a document with no
 	// generated content rather than a document that breaks.
@@ -988,10 +1008,10 @@ func pgCell(pgen *port.Cells, node int32, which int32, f int32) int32 {
 	if at < 0 {
 		return 0
 	}
-	if at >= port.CellsLen(pgen) {
+	if at >= int32(len(pgenV)) {
 		return 0
 	}
-	return port.CellsAt(pgen, at)
+	return pgenV[at]
 }
 
 func pgKeepsHere(pgen *port.Cells, node int32, which int32) int32 {
@@ -1005,6 +1025,7 @@ func pgKeepsHere(pgen *port.Cells, node int32, which int32) int32 {
 }
 
 func BxGeneratedEl(nodes *port.Cells, text *port.Cells, el int32) int32 {
+	textV := text.V
 	// A box element as the anonymous box tree read it (D1235): a
 	// pseudo-element's own node -- `gn-wrap`'s detached `span`, its name
 	// followed by -1171001 for ::before or -1171002 for ::after -- is
@@ -1023,13 +1044,13 @@ func BxGeneratedEl(nodes *port.Cells, text *port.Cells, el int32) int32 {
 		return el
 	}
 	var after int32 = dom.NodeAt(nodes, el, dom.NfStart()) + 4
-	if after >= port.CellsLen(text) {
+	if after >= int32(len(textV)) {
 		return el
 	}
-	if port.CellsAt(text, after) == -1171001 {
+	if textV[after] == -1171001 {
 		return BxBefore()
 	}
-	if port.CellsAt(text, after) == -1171002 {
+	if textV[after] == -1171002 {
 		return BxAfter()
 	}
 	return el

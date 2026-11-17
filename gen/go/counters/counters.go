@@ -16,49 +16,60 @@ func CtStride() int32 {
 }
 
 func CtCount(tree *port.Cells) int32 {
-	return port.CellsLen(tree) / 10
+	treeV := tree.V
+	return int32(len(treeV)) / 10
 }
 
 func CtParent(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, e*10)
+	treeV := tree.V
+	return treeV[e*10]
 }
 
 func CtPrevSibling(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*10)+1)
+	treeV := tree.V
+	return treeV[(e*10)+1]
 }
 
 func CtBoxed(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*10)+2)
+	treeV := tree.V
+	return treeV[(e*10)+2]
 }
 
 func CtHasReset(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*10)+3)
+	treeV := tree.V
+	return treeV[(e*10)+3]
 }
 
 func CtReset(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*10)+4)
+	treeV := tree.V
+	return treeV[(e*10)+4]
 }
 
 func CtHasIncrement(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*10)+5)
+	treeV := tree.V
+	return treeV[(e*10)+5]
 }
 
 func CtIncrement(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*10)+6)
+	treeV := tree.V
+	return treeV[(e*10)+6]
 }
 
 func CtHasSet(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*10)+7)
+	treeV := tree.V
+	return treeV[(e*10)+7]
 }
 
 func CtSetTo(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*10)+8)
+	treeV := tree.V
+	return treeV[(e*10)+8]
 }
 
 func CtListItem(tree *port.Cells, e int32) int32 {
+	treeV := tree.V
 	// Is this element a list item -- `display: list-item`? §4.6's
 	// implicit counter is the only thing that asks.
-	return port.CellsAt(tree, (e*10)+9)
+	return treeV[(e*10)+9]
 }
 
 func CtImplicit() int32 {
@@ -121,18 +132,23 @@ func CtStep(tree *port.Cells, e int32, implicit int32, creator int32) int32 {
 }
 
 func CtDepth(index *port.Cells, e int32) int32 {
+	indexV := index.V
 	// How many counters of the name are in scope at this element --
 	// the length of what `counters()` would join.
-	return port.CellsAt(index, (e*2)+1)
+	return indexV[(e*2)+1]
 }
 
 func CtNthCreator(index *port.Cells, sets *port.Cells, e int32, k int32) int32 {
-	return port.CellsAt(sets, (port.CellsAt(index, e*2)+k)*2)
+	indexV := index.V
+	setsV := sets.V
+	return setsV[(indexV[e*2]+k)*2]
 }
 
 func CtNth(index *port.Cells, sets *port.Cells, e int32, k int32) int32 {
+	indexV := index.V
+	setsV := sets.V
 	// The `k`th counter's value, outermost first.
-	return port.CellsAt(sets, ((port.CellsAt(index, e*2)+k)*2)+1)
+	return setsV[((indexV[e*2]+k)*2)+1]
 }
 
 func CtValue(index *port.Cells, sets *port.Cells, e int32) int32 {
@@ -297,6 +313,7 @@ func ctReversedStart(tree *port.Cells, implicit int32, sets *port.Cells, index *
 }
 
 func CtResolve(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells) int32 {
+	treeV := tree.V
 	// Every element's counter set, css-lists-3 §4.4. A reversed
 	// counter instantiated WITHOUT a starting value (has-reset 3) has
 	// it computed at layout time from the elements that count it --
@@ -311,8 +328,8 @@ func CtResolve(tree *port.Cells, implicit int32, sets *port.Cells, index *port.C
 	for c < n {
 		if CtHasReset(tree, c) == 3 {
 			var v int32 = ctReversedStart(tree, implicit, sets, index, c)
-			port.CellsSet(tree, (c*CtStride())+4, v)
-			port.CellsSet(tree, (c*CtStride())+3, 2)
+			treeV[(c*CtStride())+4] = v
+			treeV[(c*CtStride())+3] = 2
 			fixed = 1
 		}
 		c += 1
@@ -328,10 +345,12 @@ func CtPgStride() int32 {
 }
 
 func CtPgCount(pages *port.Cells) int32 {
-	return port.CellsLen(pages) / CtPgStride()
+	pagesV := pages.V
+	return int32(len(pagesV)) / CtPgStride()
 }
 
 func ctPgAt(pages *port.Cells, p int32, field int32) int32 {
+	pagesV := pages.V
 	// One page's cell, or NOUGHT for a page the arena does not hold --
 	// which is a page context that said nothing, and is why a document
 	// with no `@page` rule at all can be an empty arena.
@@ -339,10 +358,10 @@ func ctPgAt(pages *port.Cells, p int32, field int32) int32 {
 		return 0
 	}
 	var at int32 = (p * CtPgStride()) + field
-	if at >= port.CellsLen(pages) {
+	if at >= int32(len(pagesV)) {
 		return 0
 	}
-	return port.CellsAt(pages, at)
+	return pagesV[at]
 }
 
 func CtPgHasReset(pages *port.Cells, p int32) int32 {
@@ -527,10 +546,11 @@ func Probe(tree *port.Cells, sets *port.Cells, index *port.Cells) int32 {
 }
 
 func ctIsListItem(b []byte, toks *port.Cells, i int32) int32 {
-	if port.CellsAt(toks, i+2) != 9 {
+	toksV := toks.V
+	if toksV[i+2] != 9 {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, i+1)
+	var at int32 = toksV[i+1]
 	if port.BlobU8(b, at) != 108 {
 		return 0
 	}
@@ -562,11 +582,12 @@ func ctIsListItem(b []byte, toks *port.Cells, i int32) int32 {
 }
 
 func ctListItemAt(b []byte, toks *port.Cells) int32 {
+	toksV := toks.V
 	// The token index of the `list-item` name, or -1.
-	var n int32 = port.CellsLen(toks)
+	var n int32 = int32(len(toksV))
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(toks, i) == csstokens.CtIdent() {
+		if toksV[i] == csstokens.CtIdent() {
 			if ctIsListItem(b, toks, i) == 1 {
 				return i
 			}
@@ -611,6 +632,7 @@ func CtNamesListItem(b []byte, toks *port.Cells) int32 {
 }
 
 func CtListItemAmount(b []byte, toks *port.Cells, dflt int32) int32 {
+	toksV := toks.V
 	// The integer after `list-item`, or `dflt` -- 0 for `counter-reset`
 	// and `counter-set`, 1 for `counter-increment`, which is what each
 	// property says a bare name means.
@@ -619,11 +641,11 @@ func CtListItemAmount(b []byte, toks *port.Cells, dflt int32) int32 {
 		return dflt
 	}
 	var i int32 = at + 3
-	var n int32 = port.CellsLen(toks)
+	var n int32 = int32(len(toksV))
 	for i < n {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k == csstokens.CtNumber() {
-			return ctIntAt(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2))
+			return ctIntAt(b, toksV[i+1], toksV[i+2])
 		}
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
@@ -638,6 +660,7 @@ func CtListItemAmount(b []byte, toks *port.Cells, dflt int32) int32 {
 }
 
 func CtResetKind(b []byte, toks *port.Cells) int32 {
+	toksV := toks.V
 	// What a `counter-reset` value does to `list-item`, as
 	// `ct-resolve`'s has-reset cell: 0 nothing, 1 a counter, 2 a
 	// REVERSED counter with a starting value, 3 a reversed counter
@@ -649,9 +672,9 @@ func CtResetKind(b []byte, toks *port.Cells) int32 {
 	}
 	var rev int32 = 0
 	if at >= 3 {
-		if port.CellsAt(toks, at-3) == csstokens.CtFunction() {
-			var f int32 = port.CellsAt(toks, at-2)
-			if port.CellsAt(toks, at-1) == 9 {
+		if toksV[at-3] == csstokens.CtFunction() {
+			var f int32 = toksV[at-2]
+			if toksV[at-1] == 9 {
 				if (port.BlobU8(b, f) | 32) == 114 {
 					if (port.BlobU8(b, f+2) | 32) == 118 {
 						rev = 1
@@ -793,12 +816,13 @@ func lhPushUtf8(out *port.Cells, cp int32) int32 {
 }
 
 func lhPushString(out *port.Cells, text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// The attribute's text inside a CSS string's quotes: a quote, a
 	// backslash and a control character escaped as hex and a space,
 	// which css-syntax-3 §4.3.7 reads back as the code point.
 	var i int32 = 0
 	for i < span {
-		var cp int32 = port.CellsAt(text, at+i)
+		var cp int32 = textV[at+i]
 		var esc int32 = 0
 		if cp == 34 {
 			esc = 1
@@ -857,6 +881,7 @@ func lhSpace(cp int32) int32 {
 }
 
 func lhDigitsAt(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// Where HTML's rules for parsing integers find the first digit,
 	// past leading whitespace and one sign, or -1 when there is none.
 	var i int32 = 0
@@ -864,23 +889,23 @@ func lhDigitsAt(text *port.Cells, at int32, span int32) int32 {
 	for more == 1 {
 		if i >= span {
 			more = 0
-		} else if lhSpace(port.CellsAt(text, at+i)) == 1 {
+		} else if lhSpace(textV[at+i]) == 1 {
 			i += 1
 		} else {
 			more = 0
 		}
 	}
 	if i < span {
-		if port.CellsAt(text, at+i) == 45 {
+		if textV[at+i] == 45 {
 			i += 1
-		} else if port.CellsAt(text, at+i) == 43 {
+		} else if textV[at+i] == 43 {
 			i += 1
 		}
 	}
 	if i >= span {
 		return -1
 	}
-	var c int32 = port.CellsAt(text, at+i)
+	var c int32 = textV[at+i]
 	if c < 48 {
 		return -1
 	}
@@ -891,13 +916,14 @@ func lhDigitsAt(text *port.Cells, at int32, span int32) int32 {
 }
 
 func lhInt(text *port.Cells, at int32, span int32, d int32) int32 {
+	textV := text.V
 	// The integer from digit `d` on, negative when the character
 	// before it is `-`. SATURATED at a billion, which no list reaches
 	// and which keeps `start` less one inside an I32.
 	var v int32 = 0
 	var i int32 = d
 	for i < span {
-		var c int32 = port.CellsAt(text, at+i)
+		var c int32 = textV[at+i]
 		if c < 48 {
 			i = span
 		} else if c > 57 {
@@ -912,7 +938,7 @@ func lhInt(text *port.Cells, at int32, span int32, d int32) int32 {
 		}
 	}
 	if d > 0 {
-		if port.CellsAt(text, at+(d-1)) == 45 {
+		if textV[at+(d-1)] == 45 {
 			return 0 - v
 		}
 	}
@@ -920,6 +946,7 @@ func lhInt(text *port.Cells, at int32, span int32, d int32) int32 {
 }
 
 func lhAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, k int32) int32 {
+	textV := text.V
 	// The attribute of `el` named by fragment `k`, or -1. HTML's
 	// parser has lower-cased every name already.
 	var at int32 = lhFragSlots[k*2+0]
@@ -930,7 +957,7 @@ func lhAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, k 
 			var n int32 = dom.AttrAt(attrs, a, dom.AfName())
 			var i int32 = 0
 			for i < size {
-				if port.CellsAt(text, n+i) == lhFragBytes[at+i] {
+				if textV[n+i] == lhFragBytes[at+i] {
 					i += 1
 				} else {
 					i = size + 1
@@ -974,28 +1001,29 @@ func ihDigit(cp int32) int32 {
 }
 
 func ihDimension(text *port.Cells, at int32, span int32, out *port.Cells) int32 {
+	textV := text.V
 	port.CellsDrop(out, 0)
 	var i int32 = 0
-	for (i < span) && (lhSpace(port.CellsAt(text, at+i)) == 1) {
+	for (i < span) && (lhSpace(textV[at+i]) == 1) {
 		i += 1
 	}
 	if i >= span {
 		return 0
 	}
-	if ihDigit(port.CellsAt(text, at+i)) == 0 {
+	if ihDigit(textV[at+i]) == 0 {
 		return 0
 	}
 	var start int32 = i
-	for (i < span) && (ihDigit(port.CellsAt(text, at+i)) == 1) {
+	for (i < span) && (ihDigit(textV[at+i]) == 1) {
 		i += 1
 	}
 	var end int32 = i
 	var pct int32 = 0
 	if i < span {
-		if port.CellsAt(text, at+i) == 46 {
+		if textV[at+i] == 46 {
 			i += 1
 			var fraction int32 = i
-			for (i < span) && (ihDigit(port.CellsAt(text, at+i)) == 1) {
+			for (i < span) && (ihDigit(textV[at+i]) == 1) {
 				i += 1
 			}
 			if i > fraction {
@@ -1004,7 +1032,7 @@ func ihDimension(text *port.Cells, at int32, span int32, out *port.Cells) int32 
 		}
 	}
 	if i < span {
-		if port.CellsAt(text, at+i) == 37 {
+		if textV[at+i] == 37 {
 			pct = 1
 		}
 	}
@@ -1023,12 +1051,13 @@ func ihSelector(attrs *port.Cells, text *port.Cells, a int32, name int32, out *p
 }
 
 func ihRule(attrs *port.Cells, text *port.Cells, a int32, name int32, dim *port.Cells, out *port.Cells) int32 {
+	dimV := dim.V
 	ihSelector(attrs, text, a, name, out)
 	lhPushFrag(out, 15)
 	lhPushFrag(out, name)
 	lhPushFrag(out, 16)
-	lhPushString(out, text, port.CellsAt(dim, 0), port.CellsAt(dim, 1))
-	if port.CellsAt(dim, 2) == 1 {
+	lhPushString(out, text, dimV[0], dimV[1])
+	if dimV[2] == 1 {
 		lhPushFrag(out, 18)
 	} else {
 		lhPushFrag(out, 17)

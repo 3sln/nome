@@ -25,39 +25,48 @@ func EbLastResort() int32 {
 }
 
 func EbCount(cands *port.Cells) int32 {
-	return port.CellsLen(cands) / 9
+	candsV := cands.V
+	return int32(len(candsV)) / 9
 }
 
 func EbOffset(cands *port.Cells, i int32) int32 {
-	return port.CellsAt(cands, i*9)
+	candsV := cands.V
+	return candsV[i*9]
 }
 
 func EbClass(cands *port.Cells, i int32) int32 {
-	return port.CellsAt(cands, (i*9)+1)
+	candsV := cands.V
+	return candsV[(i*9)+1]
 }
 
 func EbBefore(cands *port.Cells, i int32) int32 {
-	return port.CellsAt(cands, (i*9)+2)
+	candsV := cands.V
+	return candsV[(i*9)+2]
 }
 
 func EbAfter(cands *port.Cells, i int32) int32 {
-	return port.CellsAt(cands, (i*9)+3)
+	candsV := cands.V
+	return candsV[(i*9)+3]
 }
 
 func EbOrphans(cands *port.Cells, i int32) int32 {
-	return port.CellsAt(cands, (i*9)+4)
+	candsV := cands.V
+	return candsV[(i*9)+4]
 }
 
 func EbWidows(cands *port.Cells, i int32) int32 {
-	return port.CellsAt(cands, (i*9)+5)
+	candsV := cands.V
+	return candsV[(i*9)+5]
 }
 
 func EbInside(cands *port.Cells, i int32) int32 {
-	return port.CellsAt(cands, (i*9)+6)
+	candsV := cands.V
+	return candsV[(i*9)+6]
 }
 
 func EbMonolithic(cands *port.Cells, i int32) int32 {
-	return port.CellsAt(cands, (i*9)+7)
+	candsV := cands.V
+	return candsV[(i*9)+7]
 }
 
 func EbAllowed(cands *port.Cells, i int32, kind int32, relaxed int32) int32 {
@@ -167,11 +176,13 @@ func EbRetreat(cands *port.Cells, limit int32, kind int32, out *port.Cells) int3
 }
 
 func EbChosen(out *port.Cells) int32 {
-	return port.CellsAt(out, 0)
+	outV := out.V
+	return outV[0]
 }
 
 func EbLevel(out *port.Cells) int32 {
-	return port.CellsAt(out, 1)
+	outV := out.V
+	return outV[1]
 }
 
 func Probe(cands *port.Cells, out *port.Cells) int32 {

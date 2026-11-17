@@ -165,6 +165,7 @@ func GdRadial(out *port.Cells, w int32, h int32, cx int32, cy int32, shape int32
 }
 
 func gdGiven(in *port.Cells, i int32, n int32) int32 {
+	inV := in.V
 	// Whether the stop at `i` has a position -- counting the two
 	// ends, which step one has already answered for.
 	if i == 0 {
@@ -173,7 +174,7 @@ func gdGiven(in *port.Cells, i int32, n int32) int32 {
 	if i == (n - 1) {
 		return 1
 	}
-	return port.CellsAt(in, i*2)
+	return inV[i*2]
 }
 
 func gdNext(in *port.Cells, n int32, from int32) int32 {
@@ -190,6 +191,7 @@ func gdNext(in *port.Cells, n int32, from int32) int32 {
 }
 
 func GdStops(out *port.Cells, in *port.Cells, span int32) int32 {
+	inV := in.V
 	// §3.4.3's fixup. `in` holds a pair a stop -- whether it was
 	// given a position, and the position, already resolved into
 	// layout units ALONG THE LINE by the caller, since a length and
@@ -205,22 +207,22 @@ func GdStops(out *port.Cells, in *port.Cells, span int32) int32 {
 	// wrong gaps -- the backwards stop moves, and the run beside it
 	// lands somewhere else.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(in) / 2
+	var n int32 = int32(len(inV)) / 2
 	if n < 1 {
 		return 0
 	}
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(out, port.CellsAt(in, (i*2)+1))
+		port.CellsPush(out, inV[(i*2)+1])
 		i += 1
 	}
 	// One: `if the FIRST color stop does not have a position, set
 	// its position to 0%. If the LAST color stop does not have a
 	// position, set its position to 100%.`
-	if port.CellsAt(in, 0) == 0 {
+	if inV[0] == 0 {
 		port.CellsSet(out, 0, 0)
 	}
-	if port.CellsAt(in, (n*2)-2) == 0 {
+	if inV[(n*2)-2] == 0 {
 		port.CellsSet(out, n-1, span)
 	}
 	// Two: `if a color stop ... has a position that is LESS THAN
@@ -298,6 +300,7 @@ func GdWrap(at int32, first int32, period int32) int32 {
 }
 
 func GdAverage(out *port.Cells, in *port.Cells) int32 {
+	inV := in.V
 	// §3.3's average colour, which a repeating gradient becomes
 	// when its period is nothing:
 	//
@@ -327,19 +330,19 @@ func GdAverage(out *port.Cells, in *port.Cells) int32 {
 	// blue and alpha, the colour NOT premultiplied. `out` gets
 	// four, premultiplied, which is what a surface holds.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(in) / 5
+	var n int32 = int32(len(inV)) / 5
 	if n < 1 {
 		return 0
 	}
 	if n == 1 {
-		var a int32 = port.CellsAt(in, 4)
-		port.CellsPush(out, lu.LuScale(port.CellsAt(in, 1), a, 255))
-		port.CellsPush(out, lu.LuScale(port.CellsAt(in, 2), a, 255))
-		port.CellsPush(out, lu.LuScale(port.CellsAt(in, 3), a, 255))
+		var a int32 = inV[4]
+		port.CellsPush(out, lu.LuScale(inV[1], a, 255))
+		port.CellsPush(out, lu.LuScale(inV[2], a, 255))
+		port.CellsPush(out, lu.LuScale(inV[3], a, 255))
 		port.CellsPush(out, a)
 		return 0
 	}
-	var span int32 = lu.LuSub(port.CellsAt(in, (n*5)-5), port.CellsAt(in, 0))
+	var span int32 = lu.LuSub(inV[(n*5)-5], inV[0])
 	var r int64 = int64(0)
 	var g int64 = int64(0)
 	var b int64 = int64(0)
@@ -349,17 +352,17 @@ func GdAverage(out *port.Cells, in *port.Cells) int32 {
 	for i < (n - 1) {
 		var gap int32 = 1
 		if span > 0 {
-			gap = lu.LuSub(port.CellsAt(in, (i*5)+5), port.CellsAt(in, i*5))
+			gap = lu.LuSub(inV[(i*5)+5], inV[i*5])
 		}
 		var w int64 = int64(gap)
 		total += w * int64(2)
 		var k int32 = 0
 		for k < 2 {
 			var at int32 = (i + k) * 5
-			var a int32 = port.CellsAt(in, at+4)
-			r += w * int64(lu.LuScale(port.CellsAt(in, at+1), a, 255))
-			g += w * int64(lu.LuScale(port.CellsAt(in, at+2), a, 255))
-			b += w * int64(lu.LuScale(port.CellsAt(in, at+3), a, 255))
+			var a int32 = inV[at+4]
+			r += w * int64(lu.LuScale(inV[at+1], a, 255))
+			g += w * int64(lu.LuScale(inV[at+2], a, 255))
+			b += w * int64(lu.LuScale(inV[at+3], a, 255))
 			al += w * int64(a)
 			k += 1
 		}

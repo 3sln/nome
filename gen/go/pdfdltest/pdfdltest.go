@@ -32,11 +32,13 @@ func pushAscii(want *port.Cells, c int32) int32 {
 }
 
 func sameBytes(got *port.Cells, want *port.Cells) int32 {
+	gotV := got.V
+	wantV := want.V
 	// Are the two arenas the same run of bytes? Answers the index of the
 	// first difference, or -1 when they agree -- which makes a failure
 	// name a POSITION and not just `no`.
-	var n int32 = port.CellsLen(got)
-	var m int32 = port.CellsLen(want)
+	var n int32 = int32(len(gotV))
+	var m int32 = int32(len(wantV))
 	if n != m {
 		if n < m {
 			return n
@@ -45,7 +47,7 @@ func sameBytes(got *port.Cells, want *port.Cells) int32 {
 	}
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(got, i) != port.CellsAt(want, i) {
+		if gotV[i] != wantV[i] {
 			return i
 		}
 		i += 1
@@ -78,11 +80,13 @@ func widthsOf(w *port.Cells, g1 int32, w1 int32, g2 int32, w2 int32) int32 {
 }
 
 func findBytes(hay *port.Cells, needle *port.Cells, from int32) int32 {
+	hayV := hay.V
+	needleV := needle.V
 	// Where `needle` next occurs in `hay`, or -1. A law over a FILE has
 	// to look for a dictionary key somewhere in it, and the position is
 	// what says `before` and `after`.
-	var n int32 = port.CellsLen(hay)
-	var m int32 = port.CellsLen(needle)
+	var n int32 = int32(len(hayV))
+	var m int32 = int32(len(needleV))
 	if m == 0 {
 		return -1
 	}
@@ -91,7 +95,7 @@ func findBytes(hay *port.Cells, needle *port.Cells, from int32) int32 {
 		var k int32 = 0
 		var same int32 = 1
 		for k < m {
-			if port.CellsAt(hay, i+k) != port.CellsAt(needle, k) {
+			if hayV[i+k] != needleV[k] {
 				same = 0
 			}
 			k += 1

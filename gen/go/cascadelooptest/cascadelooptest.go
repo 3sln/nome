@@ -161,13 +161,14 @@ func TestTheSortIsStable(t *testing.T) {
 }
 
 func ltOldRows(style *port.Cells, cand *port.Cells, props *port.Cells, el int32) int32 {
+	propsV := props.V
 	// Every host's winner loop before HK.6: for each property in
 	// order, the overall winner, each origin's, each rank's. The
 	// row's wide cell is the declaration (a stand-in the new path
 	// must copy too), its sheet 0.
 	var q int32 = 0
-	for q < port.CellsLen(props) {
-		var row int32 = port.CellsAt(props, q)
+	for q < int32(len(propsV)) {
+		var row int32 = propsV[q]
 		var w int32 = cascade.CcWinner(cand, row)
 		if w >= 0 {
 			computed.SvAdd(style, el, row, cascade.CandAt(cand, w, cascade.CfOrigin()), 1, 0, cascade.CandAt(cand, w, 2), cascade.CandAt(cand, w, 2), cascade.CandAt(cand, w, cascade.CfRank()))
@@ -571,13 +572,14 @@ func TestThePageGeometryReadsTheKeptTexts(t *testing.T) {
 }
 
 func ltEntry(kp *port.Cells, stamp *port.Cells) int32 {
+	stampV := stamp.V
 	// An entry: its length, the stamp, one match (2, ::before, rule 1,
 	// specificity 7).
 	var at int32 = port.CellsLen(kp)
 	var i int32 = 0
 	port.CellsPush(kp, 0)
-	for i < port.CellsLen(stamp) {
-		var v int32 = port.CellsAt(stamp, i)
+	for i < int32(len(stampV)) {
+		var v int32 = stampV[i]
 		port.CellsPush(kp, v)
 		i += 1
 	}

@@ -20,12 +20,13 @@ import (
 )
 
 func rpDescriptor(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells, rule int32, which int32) int32 {
+	toksV := toks.V
 	var d int32 = sheet.RuleAt(rules, rule, sheet.RfFirstDecl())
 	for d >= 0 {
 		var t int32 = sheet.DeclAt(decls, d, sheet.DfName())
 		if t >= 0 {
-			var at int32 = port.CellsAt(toks, t+1)
-			var end int32 = at + port.CellsAt(toks, t+2)
+			var at int32 = toksV[t+1]
+			var end int32 = at + toksV[t+2]
 			if sheet.SpanWord(src, at, end, sheet.DsSize(which), which) == 1 {
 				return d
 			}

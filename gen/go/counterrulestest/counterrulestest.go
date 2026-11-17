@@ -41,13 +41,14 @@ func ctSingle(rule []byte, data *port.Cells) int32 {
 }
 
 func ctSame(text *port.Cells, expected []byte) int32 {
+	textV := text.V
 	var n int32 = port.BlobLen(expected)
 	var k int32 = 0
-	if port.CellsLen(text) != n {
+	if int32(len(textV)) != n {
 		return 0
 	}
 	for k < n {
-		if port.CellsAt(text, k) != port.BlobU8(expected, k) {
+		if textV[k] != port.BlobU8(expected, k) {
 			return 0
 		}
 		k += 1

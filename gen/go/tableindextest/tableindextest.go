@@ -18,14 +18,15 @@ import (
 )
 
 func tiLaw(keys *port.Cells, n int32, ix *port.Cells) int32 {
+	keysV := keys.V
 	tableindex.TiIndex(keys, n, ix)
 	var key int32 = -1
 	for key <= n {
 		var cursor int32 = tableindex.TiLo(ix, key)
 		var end int32 = tableindex.TiHi(ix, key)
 		var i int32 = 0
-		for i < port.CellsLen(keys) {
-			if ((key >= 0) && (key < n)) && (port.CellsAt(keys, i) == key) {
+		for i < int32(len(keysV)) {
+			if ((key >= 0) && (key < n)) && (keysV[i] == key) {
 				if cursor >= end {
 					return 0
 				}

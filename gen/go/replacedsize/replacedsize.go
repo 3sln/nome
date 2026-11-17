@@ -13,15 +13,16 @@ import (
 )
 
 func NrBase(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	var at int32 = (box * tabledata.TdModelStride()) + tabledata.TdSlot()
-	if (at < 0) || (at >= port.CellsLen(model)) {
+	if (at < 0) || (at >= int32(len(modelV))) {
 		return -1
 	}
 	var p int32 = modelmeta.MmBaseAt(model, at)
-	if (p < 0) || (p > (port.CellsLen(model) - 9)) {
+	if (p < 0) || (p > (int32(len(modelV)) - 9)) {
 		return -1
 	}
-	if port.CellsAt(model, p) == -17654 {
+	if modelV[p] == -17654 {
 		return p
 	}
 	return -1
@@ -43,17 +44,18 @@ func NrPut(model *port.Cells, box int32, rw int32, rh int32, nw int32, nh int32,
 }
 
 func NrInline(model *port.Cells, box int32, content int32, blockField int32) int32 {
+	modelV := model.V
 	var p int32 = NrBase(model, box)
 	if p < 0 {
 		return 0
 	}
-	if port.CellsAt(model, p+6) != 1 {
+	if modelV[p+6] != 1 {
 		return 0
 	}
-	var rw int32 = port.CellsAt(model, p+1)
-	var rh int32 = port.CellsAt(model, p+2)
-	var nh int32 = port.CellsAt(model, p+4)
-	var wa int32 = port.CellsAt(model, p+5)
+	var rw int32 = modelV[p+1]
+	var rh int32 = modelV[p+2]
+	var nh int32 = modelV[p+4]
+	var wa int32 = modelV[p+5]
 	var h int32 = 0
 	if (wa == 1) && (nh >= 0) {
 		h = nh
@@ -62,49 +64,50 @@ func NrInline(model *port.Cells, box int32, content int32, blockField int32) int
 	} else if nh >= 0 {
 		h = nh
 	} else {
-		h = port.CellsAt(model, p+8)
+		h = modelV[p+8]
 	}
 	if h != vectorpath.VpError() {
-		port.CellsSet(model, (box*tabledata.TdModelStride())+blockField, h)
+		modelV[(box*tabledata.TdModelStride())+blockField] = h
 	}
 	return 0
 }
 
 func NrBlock(model *port.Cells, box int32, blockField int32, inlineField int32) int32 {
+	modelV := model.V
 	var p int32 = NrBase(model, box)
 	if p < 0 {
 		return 0
 	}
 	var bw int32 = (box * tabledata.TdModelStride()) + inlineField
 	var bh int32 = (box * tabledata.TdModelStride()) + blockField
-	var rw int32 = port.CellsAt(model, p+1)
-	var rh int32 = port.CellsAt(model, p+2)
-	var nw int32 = port.CellsAt(model, p+3)
-	var nh int32 = port.CellsAt(model, p+4)
-	var wa int32 = port.CellsAt(model, p+5)
-	var ha int32 = port.CellsAt(model, p+6)
-	var h int32 = port.CellsAt(model, bh)
+	var rw int32 = modelV[p+1]
+	var rh int32 = modelV[p+2]
+	var nw int32 = modelV[p+3]
+	var nh int32 = modelV[p+4]
+	var wa int32 = modelV[p+5]
+	var ha int32 = modelV[p+6]
+	var h int32 = modelV[bh]
 	if (ha == 0) && (sizing.SzIsAuto(h) == 1) {
-		port.CellsSet(model, p+6, 1)
+		modelV[p+6] = 1
 		if wa == 1 {
 			var w int32 = sizing.SzReplaced(sizing.SzAuto(), sizing.SzAuto(), nw, nh, rw, rh, 0)
 			if ((nw < 0) && (nh < 0)) && ((rw > 0) && (rh > 0)) {
-				w = background.BgFit(rw, rh, port.CellsAt(model, p+7), port.CellsAt(model, p+8), 0, 0)
+				w = background.BgFit(rw, rh, modelV[p+7], modelV[p+8], 0, 0)
 			}
 			h = sizing.SzReplacedHeight(sizing.SzAuto(), sizing.SzAuto(), w, nh, rw, rh)
-			port.CellsSet(model, bw, w)
-			port.CellsSet(model, bh, h)
+			modelV[bw] = w
+			modelV[bh] = h
 		}
 	}
 	if (wa == 1) && ((ha == 0) && (sizing.SzIsAuto(h) == 0)) {
-		var w int32 = port.CellsAt(model, p+7)
+		var w int32 = modelV[p+7]
 		if (rw > 0) && (rh > 0) {
 			w = vectorpath.VpDiv(int64(h)*int64(rw), int64(rh))
 		} else if nw >= 0 {
 			w = nw
 		}
 		if w != vectorpath.VpError() {
-			port.CellsSet(model, bw, w)
+			modelV[bw] = w
 		}
 	}
 	return 0
@@ -200,6 +203,7 @@ func NrTable(w int32, h int32, minW int32, maxW int32, minH int32, maxH int32, o
 }
 
 func NrFit(model *port.Cells, box int32, content int32, minW int32, maxW int32, minH int32, maxH int32, blockField int32, inlineField int32) int32 {
+	modelV := model.V
 	// A picture with both sizes `auto` and a natural width and height, sized by `nr-table`
 	// against its resolved inline and block clamps: both cells written and the record marked
 	// fitted (2), which `nr-inline` and `nr-block` leave alone. Answers its content inline size,
@@ -208,10 +212,10 @@ func NrFit(model *port.Cells, box int32, content int32, minW int32, maxW int32, 
 	if p < 0 {
 		return content
 	}
-	var nw int32 = port.CellsAt(model, p+3)
-	var nh int32 = port.CellsAt(model, p+4)
-	var wa int32 = port.CellsAt(model, p+5)
-	var ha int32 = port.CellsAt(model, p+6)
+	var nw int32 = modelV[p+3]
+	var nh int32 = modelV[p+4]
+	var wa int32 = modelV[p+5]
+	var ha int32 = modelV[p+6]
 	var fit *port.Cells = port.NewCells()
 	var row int32 = box * tabledata.TdModelStride()
 	if (wa != 1) || (ha == 0) {
@@ -224,8 +228,8 @@ func NrFit(model *port.Cells, box int32, content int32, minW int32, maxW int32, 
 		port.CellsPush(fit, nw)
 		port.CellsPush(fit, nh)
 	}
-	port.CellsSet(model, row+inlineField, port.CellsAt(fit, 0))
-	port.CellsSet(model, row+blockField, port.CellsAt(fit, 1))
-	port.CellsSet(model, p+6, 2)
+	modelV[row+inlineField] = port.CellsAt(fit, 0)
+	modelV[row+blockField] = port.CellsAt(fit, 1)
+	modelV[p+6] = 2
 	return port.CellsAt(fit, 0)
 }

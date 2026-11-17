@@ -24,16 +24,17 @@ func sfCopy(out *port.Bytes, b []byte, at int32, n int32) int32 {
 }
 
 func SfPart(index *port.Cells, row int32, part int32, out *port.Bytes) int32 {
+	indexV := index.V
 	var at int32 = row + 9
 	var k int32 = 0
 	for k < part {
-		at += port.CellsAt(index, row+(5+k))
+		at += indexV[row+(5+k)]
 		k += 1
 	}
-	var n int32 = port.CellsAt(index, row+(5+part))
+	var n int32 = indexV[row+(5+part)]
 	var i int32 = 0
 	for i < n {
-		port.BytesPush(out, port.CellsAt(index, at+i))
+		port.BytesPush(out, indexV[at+i])
 		i += 1
 	}
 	return 0
@@ -114,12 +115,14 @@ func SfCanon(b []byte, out *port.Cells) int32 {
 }
 
 func sfEqual(a *port.Cells, at int32, n int32, b *port.Cells, bt int32, bn int32) int32 {
+	aV := a.V
+	bV := b.V
 	if n != bn {
 		return 0
 	}
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(a, at+i) != port.CellsAt(b, bt+i) {
+		if aV[at+i] != bV[bt+i] {
 			return 0
 		}
 		i += 1
@@ -165,15 +168,16 @@ func SfRequest(value []byte, start int32, requests *port.Cells) int32 {
 }
 
 func SfRequestedCps(requests *port.Cells, start int32, canonical *port.Cells, n int32) int32 {
+	requestsV := requests.V
 	// R1: also the bundled faces' own question, over fp-canon's code points.
 	var at int32 = start
 	var alias int32 = bundledfonts.BfFamily(canonical, 0, n, 2)
 	if alias < 0 {
 		alias = bundledfonts.BfFamily(canonical, 0, n, 3)
 	}
-	for at < port.CellsLen(requests) {
-		var span int32 = port.CellsAt(requests, at)
-		var generic int32 = port.CellsAt(requests, at+1)
+	for at < int32(len(requestsV)) {
+		var span int32 = requestsV[at]
+		var generic int32 = requestsV[at+1]
 		if sfEqual(requests, at+2, span-2, canonical, 0, n) == 1 {
 			return 1
 		}
@@ -198,8 +202,9 @@ func sfRequested(requests *port.Cells, start int32, family []byte) int32 {
 }
 
 func sfUrl(index *port.Cells, row int32, out *port.Bytes) int32 {
+	indexV := index.V
 	systemfontmeta.SfWord(0, out)
-	systemfontmeta.SfNumber(out, port.CellsAt(index, row+1))
+	systemfontmeta.SfNumber(out, indexV[row+1])
 	port.BytesPush(out, 58)
 	var path *port.Bytes = port.NewBytes()
 	var i int32 = 0

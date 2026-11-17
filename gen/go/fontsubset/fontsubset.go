@@ -230,19 +230,21 @@ func SbKeepNone(b []byte, keep *port.Cells) int32 {
 }
 
 func SbKept(keep *port.Cells, g int32) int32 {
+	keepV := keep.V
 	if g < 0 {
 		return 0
 	}
-	if g >= port.CellsLen(keep) {
+	if g >= int32(len(keepV)) {
 		return 0
 	}
-	if port.CellsAt(keep, g) == 0 {
+	if keepV[g] == 0 {
 		return 0
 	}
 	return 1
 }
 
 func SbAsk(keep *port.Cells, g int32) int32 {
+	keepV := keep.V
 	// Keep this glyph. Out of range is IGNORED rather than refused:
 	// a caller asking for a glyph the font does not have is a
 	// caller whose font changed, and there is nothing to embed for
@@ -250,21 +252,22 @@ func SbAsk(keep *port.Cells, g int32) int32 {
 	if g < 0 {
 		return 0
 	}
-	if g >= port.CellsLen(keep) {
+	if g >= int32(len(keepV)) {
 		return 0
 	}
-	port.CellsSet(keep, g, 1)
+	keepV[g] = 1
 	return 0
 }
 
 func SbCount(keep *port.Cells) int32 {
+	keepV := keep.V
 	// How many glyphs the set holds, which is what a fixpoint
 	// compares from one pass to the next.
-	var n int32 = port.CellsLen(keep)
+	var n int32 = int32(len(keepV))
 	var c int32 = 0
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(keep, i) != 0 {
+		if keepV[i] != 0 {
 			c += 1
 		}
 		i += 1
@@ -346,6 +349,7 @@ func sbComponents(b []byte, g int32, keep *port.Cells) int32 {
 }
 
 func SbClose(keep *port.Cells, b []byte) int32 {
+	keepV := keep.V
 	// Every component of every kept composite, and every component
 	// of those, until a pass adds nothing. A pass can only ever ADD,
 	// and there are as many glyphs as there are, so the number of
@@ -358,7 +362,7 @@ func SbClose(keep *port.Cells, b []byte) int32 {
 	// font has one; a subset without it is a font whose missing
 	// character has gone missing.
 	SbAsk(keep, 0)
-	var n int32 = port.CellsLen(keep)
+	var n int32 = int32(len(keepV))
 	var pass int32 = 0
 	var going int32 = 1
 	for (going == 1) && (pass <= n) {
@@ -410,14 +414,15 @@ func sbPut32(out *port.Cells, v int64) int32 {
 }
 
 func sbSet32(out *port.Cells, at int32, v int64) int32 {
+	outV := out.V
 	// The same four bytes, written where they already are: a
 	// directory entry is filled in after the table it describes has
 	// been written, because its offset is not known before.
 	var w int64 = sbMod32(v)
-	port.CellsSet(out, at, int32((w/int64(16777216))%int64(256)))
-	port.CellsSet(out, at+1, int32((w/int64(65536))%int64(256)))
-	port.CellsSet(out, at+2, int32((w/int64(256))%int64(256)))
-	port.CellsSet(out, at+3, int32(w%int64(256)))
+	outV[at] = int32((w / int64(16777216)) % int64(256))
+	outV[at+1] = int32((w / int64(65536)) % int64(256))
+	outV[at+2] = int32((w / int64(256)) % int64(256))
+	outV[at+3] = int32(w % int64(256))
 	return 0
 }
 
@@ -446,6 +451,7 @@ func sbPlace(i int32) int32 {
 }
 
 func SbSum(c *port.Cells, at int32, n int32) int64 {
+	cV := c.V
 	// A table checksum: `the checksum is the unsigned sum of the
 	// longs in a table`, over the table padded to a four-byte
 	// boundary with zeros.
@@ -460,8 +466,8 @@ func SbSum(c *port.Cells, at int32, n int32) int64 {
 	var acc int64 = int64(0)
 	var i int32 = 0
 	for i < n {
-		if (at + i) < port.CellsLen(c) {
-			acc += int64(port.CellsAt(c, at+i)) * int64(sbPlace(i%4))
+		if (at + i) < int32(len(cV)) {
+			acc += int64(cV[at+i]) * int64(sbPlace(i%4))
 		}
 		i += 1
 	}
@@ -479,6 +485,7 @@ func sbCopy(b []byte, at int32, n int32, out *port.Cells) int32 {
 }
 
 func sbWriteGlyf(b []byte, keep *port.Cells, out *port.Cells) int32 {
+	keepV := keep.V
 	// The kept glyphs' descriptions, in glyph order and end to end.
 	// A dropped glyph contributes NOTHING -- not a zero, not a
 	// placeholder -- and what says it is missing is `loca`.
@@ -494,7 +501,7 @@ func sbWriteGlyf(b []byte, keep *port.Cells, out *port.Cells) int32 {
 	// glyph -- which is the same thing hb-subset writes.
 	var glyf int32 = cmap.TableOffset(b, SbTagGlyf())
 	var was int32 = port.CellsLen(out)
-	var n int32 = port.CellsLen(keep)
+	var n int32 = int32(len(keepV))
 	var g int32 = 0
 	for g < n {
 		if SbKept(keep, g) == 1 {
@@ -509,6 +516,7 @@ func sbWriteGlyf(b []byte, keep *port.Cells, out *port.Cells) int32 {
 }
 
 func sbWriteLoca(lo *port.Cells, out *port.Cells) int32 {
+	loV := lo.V
 	// `loca` in the LONG form always, which is a written decision
 	// (SPEC §13.3). The short form stores an offset divided by two
 	// and so cannot reach past 128K of outlines, which means a
@@ -516,10 +524,10 @@ func sbWriteLoca(lo *port.Cells, out *port.Cells) int32 {
 	// what it is about to write fits -- and would write a different
 	// `head` for a document that grew. One form, always, costs two
 	// bytes a glyph and removes a case.
-	var n int32 = port.CellsLen(lo)
+	var n int32 = int32(len(loV))
 	var i int32 = 0
 	for i < n {
-		var v int32 = port.CellsAt(lo, i)
+		var v int32 = loV[i]
 		sbPut32(out, int64(v))
 		i += 1
 	}

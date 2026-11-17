@@ -82,14 +82,17 @@ func FmtSvg() int32 {
 }
 
 func SrcCount(src *port.Cells) int32 {
-	return port.CellsLen(src) / SrcStride()
+	srcV := src.V
+	return int32(len(srcV)) / SrcStride()
 }
 
 func SrcAt(src *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(src, (i*SrcStride())+f)
+	srcV := src.V
+	return srcV[(i*SrcStride())+f]
 }
 
 func TextAt(toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// Where the TEXT of a source's name or url starts, stripped of
 	// whatever wraps it.
 	//
@@ -102,8 +105,8 @@ func TextAt(toks *port.Cells, t int32) int32 {
 	if t < 0 {
 		return -1
 	}
-	var k int32 = port.CellsAt(toks, t)
-	var at int32 = port.CellsAt(toks, t+1)
+	var k int32 = toksV[t]
+	var at int32 = toksV[t+1]
 	if k == csstokens.CtUrl() {
 		return at + 4
 	}
@@ -114,12 +117,13 @@ func TextAt(toks *port.Cells, t int32) int32 {
 }
 
 func TextSpan(toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// And how long it is. See `text-at`.
 	if t < 0 {
 		return 0
 	}
-	var k int32 = port.CellsAt(toks, t)
-	var span int32 = port.CellsAt(toks, t+2)
+	var k int32 = toksV[t]
+	var span int32 = toksV[t+2]
 	if k == csstokens.CtUrl() {
 		return span - 5
 	}
@@ -196,14 +200,15 @@ func wordByte(which int32, k int32) int32 {
 }
 
 func fnIs(b []byte, toks *port.Cells, j int32, which int32, size int32) int32 {
+	toksV := toks.V
 	// Is the function token at `j` this word? ASCII-FOLDED, because a
 	// function name is case insensitive -- `LOCAL("x")` is a local
 	// source -- and decoded, because `\6C ocal(` is the same name.
 	//
 	// The span of a function token INCLUDES its `(`, which is why the
 	// end is one short.
-	var at int32 = port.CellsAt(toks, j+1)
-	var end int32 = (at + port.CellsAt(toks, j+2)) - 1
+	var at int32 = toksV[j+1]
+	var end int32 = (at + toksV[j+2]) - 1
 	var p int32 = at
 	var k int32 = 0
 	for p < end {
@@ -223,20 +228,21 @@ func fnIs(b []byte, toks *port.Cells, j int32, which int32, size int32) int32 {
 }
 
 func FormatCode(b []byte, toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// Which format a `format()`'s argument names, or `fmt-unknown`.
 	//
 	// BOTH SPELLINGS ARE TAKEN. CSS Fonts 4 allows a bare keyword --
 	// `format(woff2)` -- beside the string CSS Fonts 3 required, and a
 	// stylesheet in the wild has either. The token kind is the only
 	// difference and neither is more correct.
-	var k int32 = port.CellsAt(toks, t)
+	var k int32 = toksV[t]
 	if k != csstokens.CtIdent() {
 		if k != csstokens.CtString() {
 			return FmtUnknown()
 		}
 	}
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	if k == csstokens.CtString() {
 		at += 1
 		end -= 1
@@ -308,10 +314,11 @@ func spelled(b []byte, at int32, end int32, size int32, a int32, c int32, d int3
 }
 
 func nextReal(toks *port.Cells, j int32, to int32) int32 {
+	toksV := toks.V
 	// The next token that is not whitespace or a comment.
 	var p int32 = j
 	for p < to {
-		var k int32 = port.CellsAt(toks, p)
+		var k int32 = toksV[p]
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
 				return p
@@ -333,6 +340,7 @@ func firstArg(toks *port.Cells, j int32, to int32) int32 {
 }
 
 func FfSrc(src *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// A `src` descriptor's value, as one row per source. Answers how
 	// many were found.
 	//
@@ -351,7 +359,7 @@ func FfSrc(src *port.Cells, b []byte, toks *port.Cells, from int32, to int32) in
 		var cut int32 = 0
 		if j >= to {
 			cut = 1
-		} else if port.CellsAt(toks, j) == csstokens.CtComma() {
+		} else if toksV[j] == csstokens.CtComma() {
 			cut = 1
 		}
 		if cut == 1 {
@@ -375,7 +383,7 @@ func FfSrc(src *port.Cells, b []byte, toks *port.Cells, from int32, to int32) in
 			}
 		} else {
 			started = 1
-			var k int32 = port.CellsAt(toks, j)
+			var k int32 = toksV[j]
 			if k == csstokens.CtUrl() {
 				if kind != SkNone() {
 					ok = 0
@@ -432,9 +440,10 @@ func FfSrc(src *port.Cells, b []byte, toks *port.Cells, from int32, to int32) in
 }
 
 func Probe(src *port.Cells, b []byte, toks *port.Cells) int32 {
+	toksV := toks.V
 	// Through the identity gate: one `src` list taken apart, every
 	// cell of every row.
-	var n int32 = FfSrc(src, b, toks, 0, port.CellsLen(toks))
+	var n int32 = FfSrc(src, b, toks, 0, int32(len(toksV)))
 	var cells int32 = port.CellsLen(src)
 	var acc int32 = 41
 	var i int32 = 0

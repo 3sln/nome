@@ -77,8 +77,9 @@ func FmColor(kind int32, amount int32, color int32) int32 {
 }
 
 func FmChannel(matrix *port.Cells, row int32, r int32, g int32, b int32) int32 {
+	matrixV := matrix.V
 	var at int32 = row * 5
-	var value int64 = (int64(port.CellsAt(matrix, at)) * int64(r)) + (int64(port.CellsAt(matrix, at+1)) * int64(g)) + (int64(port.CellsAt(matrix, at+2)) * int64(b)) + (int64(port.CellsAt(matrix, at+4)) * int64(65536))
+	var value int64 = (int64(matrixV[at]) * int64(r)) + (int64(matrixV[at+1]) * int64(g)) + (int64(matrixV[at+2]) * int64(b)) + (int64(matrixV[at+4]) * int64(65536))
 	if value < int64(0) {
 		return int32(int64(0) - (((int64(0) - value) + int64(32768)) / int64(65536)))
 	}
@@ -86,6 +87,7 @@ func FmChannel(matrix *port.Cells, row int32, r int32, g int32, b int32) int32 {
 }
 
 func fmRunAt(program *port.Cells, start int32, count int32, stride int32, color int32) int32 {
+	programV := program.V
 	var r int32 = FmFraction(FmComponent(color, 0))
 	var g int32 = FmFraction(FmComponent(color, 1))
 	var b int32 = FmFraction(FmComponent(color, 2))
@@ -95,7 +97,7 @@ func fmRunAt(program *port.Cells, start int32, count int32, stride int32, color 
 	for p < count {
 		var at int32 = start + (p * stride)
 		var matrix *port.Cells = port.NewCells()
-		FmMatrix(port.CellsAt(program, at), port.CellsAt(program, at+1), matrix)
+		FmMatrix(programV[at], programV[at+1], matrix)
 		filter.FlApply(answer, matrix, r, g, b, a)
 		r = port.CellsAt(answer, 0)
 		g = port.CellsAt(answer, 1)
@@ -107,9 +109,11 @@ func fmRunAt(program *port.Cells, start int32, count int32, stride int32, color 
 }
 
 func FmRun(program *port.Cells, color int32) int32 {
-	return fmRunAt(program, 0, port.CellsLen(program)/5, 5, color)
+	programV := program.V
+	return fmRunAt(program, 0, int32(len(programV))/5, 5, color)
 }
 
 func FmTint(data *port.Cells, at int32, color int32) int32 {
-	return fmRunAt(data, at+2, port.CellsAt(data, at+1), 2, color)
+	dataV := data.V
+	return fmRunAt(data, at+2, dataV[at+1], 2, color)
 }

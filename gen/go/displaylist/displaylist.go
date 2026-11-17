@@ -84,15 +84,18 @@ func DlSrgb() int32 {
 }
 
 func DlOp(tape *port.Cells, at int32) int32 {
-	return port.CellsAt(tape, at)
+	tapeV := tape.V
+	return tapeV[at]
 }
 
 func DlLen(tape *port.Cells, at int32) int32 {
-	return port.CellsAt(tape, at+1)
+	tapeV := tape.V
+	return tapeV[at+1]
 }
 
 func DlArg(tape *port.Cells, at int32, i int32) int32 {
-	return port.CellsAt(tape, (at+2)+i)
+	tapeV := tape.V
+	return tapeV[(at+2)+i]
 }
 
 func DlNext(tape *port.Cells, at int32) int32 {
@@ -103,6 +106,7 @@ func DlNext(tape *port.Cells, at int32) int32 {
 }
 
 func DlWalkable(tape *port.Cells) int32 {
+	tapeV := tape.V
 	// Does the tape walk exactly to its end? A command whose length
 	// runs past the end, or one that leaves a tail too short to hold
 	// another header, is a malformed tape -- and a reader that
@@ -111,7 +115,7 @@ func DlWalkable(tape *port.Cells) int32 {
 	// This is the one structural fact everything else assumes, so it
 	// is a question the tape can be ASKED rather than an assumption
 	// every reader makes separately.
-	var n int32 = port.CellsLen(tape)
+	var n int32 = int32(len(tapeV))
 	var at int32 = 0
 	for at < n {
 		if (at + 2) > n {
@@ -151,10 +155,11 @@ func DlWalkable(tape *port.Cells) int32 {
 }
 
 func DlCount(tape *port.Cells) int32 {
+	tapeV := tape.V
 	// How many commands the tape holds, by walking it. Meaningless
 	// unless `dl-walkable` says so, which is why that is a question
 	// and not a comment.
-	var n int32 = port.CellsLen(tape)
+	var n int32 = int32(len(tapeV))
 	var at int32 = 0
 	var seen int32 = 0
 	for at < n {
@@ -172,11 +177,12 @@ func DlCount(tape *port.Cells) int32 {
 }
 
 func DlClips(tape *port.Cells) int32 {
+	tapeV := tape.V
 	// The clip depth at the end of the tape, or -1 if it ever went
 	// negative. A BALANCED TAPE ENDS AT ZERO: a writer streams the
 	// commands in order and has nowhere to put an unclosed clip, and
 	// a pop with no push asks it to restore a state nobody saved.
-	var n int32 = port.CellsLen(tape)
+	var n int32 = int32(len(tapeV))
 	var at int32 = 0
 	var depth int32 = 0
 	for at < n {
@@ -195,18 +201,20 @@ func DlClips(tape *port.Cells) int32 {
 }
 
 func dlPathCells(path *port.Cells) int32 {
+	pathV := path.V
 	// How many cells a path occupies, given its ring layout. The
 	// path arrives as a ready-made run of cells -- rings and points
 	// -- because a builder that took a ring at a time would need a
 	// command it could come back to.
-	return port.CellsLen(path)
+	return int32(len(pathV))
 }
 
 func dlCopy(from *port.Cells, tape *port.Cells) int32 {
-	var n int32 = port.CellsLen(from)
+	fromV := from.V
+	var n int32 = int32(len(fromV))
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(tape, port.CellsAt(from, i))
+		port.CellsPush(tape, fromV[i])
 		i += 1
 	}
 	return 0
@@ -312,13 +320,14 @@ func DlPutUnclip(tape *port.Cells) int32 {
 }
 
 func DlPutGlyphs(tape *port.Cells, font int32, size int32, space int32, colour int32, run *port.Cells) int32 {
+	runV := run.V
 	// `font, size, colour space, colour, then three cells a glyph`:
 	// the glyph id and where its origin goes. Three and not two
 	// because a glyph is placed in both axes -- a run is not a line,
 	// and a writer that assumed a shared baseline could not carry
 	// the results of vertical writing or of baseline shift.
 	port.CellsPush(tape, DlGlyphs())
-	port.CellsPush(tape, 4+port.CellsLen(run))
+	port.CellsPush(tape, 4+int32(len(runV)))
 	port.CellsPush(tape, font)
 	port.CellsPush(tape, size)
 	port.CellsPush(tape, space)
@@ -490,6 +499,7 @@ func DlImageH(tape *port.Cells, at int32) int32 {
 }
 
 func DlEdges(tape *port.Cells, first int32, count int32, edges *port.Cells) int32 {
+	tapeV := tape.V
 	// A path's rings, as the edges `nome.raster` takes -- each ring
 	// closed by joining its last point to its first.
 	//
@@ -503,22 +513,22 @@ func DlEdges(tape *port.Cells, first int32, count int32, edges *port.Cells) int3
 	if at >= stop {
 		return 0
 	}
-	var rings int32 = port.CellsAt(tape, at)
+	var rings int32 = tapeV[at]
 	var r int32 = 0
 	at += 1
 	for r < rings {
 		if at >= stop {
 			return 0
 		}
-		var points int32 = port.CellsAt(tape, at)
+		var points int32 = tapeV[at]
 		var p int32 = 0
 		at += 1
 		for p < points {
 			var nxt int32 = (p + 1) - (((p + 1) / points) * points)
-			port.CellsPush(edges, port.CellsAt(tape, at+(p*2)))
-			port.CellsPush(edges, port.CellsAt(tape, (at+(p*2))+1))
-			port.CellsPush(edges, port.CellsAt(tape, at+(nxt*2)))
-			port.CellsPush(edges, port.CellsAt(tape, (at+(nxt*2))+1))
+			port.CellsPush(edges, tapeV[at+(p*2)])
+			port.CellsPush(edges, tapeV[(at+(p*2))+1])
+			port.CellsPush(edges, tapeV[at+(nxt*2)])
+			port.CellsPush(edges, tapeV[(at+(nxt*2))+1])
 			p += 1
 		}
 		at += points * 2
@@ -649,6 +659,7 @@ func Probe(tape *port.Cells, path *port.Cells, edges *port.Cells) int32 {
 }
 
 func DlPruneEmptyClips(tape *port.Cells, out *port.Cells) int32 {
+	tapeV := tape.V
 	// Copies `tape` to `out` with every empty clip scope removed.
 	// Answers how many scopes it dropped.
 	//
@@ -667,10 +678,10 @@ func DlPruneEmptyClips(tape *port.Cells, out *port.Cells) int32 {
 	var dropped int32 = 0
 	var again int32 = 1
 	port.CellsDrop(out, 0)
-	var n0 int32 = port.CellsLen(tape)
+	var n0 int32 = int32(len(tapeV))
 	var i int32 = 0
 	for i < n0 {
-		port.CellsPush(out, port.CellsAt(tape, i))
+		port.CellsPush(out, tapeV[i])
 		i += 1
 	}
 	for again == 1 {
@@ -743,6 +754,7 @@ func dlLastCell(area int32, extent int32, origin int32, step int32) int32 {
 }
 
 func DlFlattenTiles(tape *port.Cells, base int32, ceiling int32, path *port.Cells, out *port.Cells) int32 {
+	tapeV := tape.V
 	// Copies `tape` to `out` with every tile flattened into a clip and
 	// its cells. Answers how many image commands it wrote.
 	//
@@ -755,7 +767,7 @@ func DlFlattenTiles(tape *port.Cells, base int32, ceiling int32, path *port.Cell
 	// AND EVERY OTHER COMMAND IS COPIED BY ITS LENGTH, which is the claim
 	// `dl-prune-empty-clips` proved and this relies on.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(tape)
+	var n int32 = int32(len(tapeV))
 	var at int32 = 0
 	var wrote int32 = 0
 	for at < n {
@@ -813,7 +825,7 @@ func DlFlattenTiles(tape *port.Cells, base int32, ceiling int32, path *port.Cell
 			var nx int32 = DlNext(tape, at)
 			var k int32 = at
 			for k < nx {
-				port.CellsPush(out, port.CellsAt(tape, k))
+				port.CellsPush(out, tapeV[k])
 				k += 1
 			}
 		}
@@ -854,8 +866,9 @@ func DlUntransform() int32 {
 }
 
 func DlPutCurve(tape *port.Cells, rule int32, space int32, colour int32, path *port.Cells) int32 {
+	pathV := path.V
 	port.CellsPush(tape, DlCurve())
-	port.CellsPush(tape, 3+port.CellsLen(path))
+	port.CellsPush(tape, 3+int32(len(pathV)))
 	port.CellsPush(tape, rule)
 	port.CellsPush(tape, space)
 	port.CellsPush(tape, colour)
@@ -864,10 +877,12 @@ func DlPutCurve(tape *port.Cells, rule int32, space int32, colour int32, path *p
 }
 
 func DlPutStroke(tape *port.Cells, space int32, colour int32, width int32, linecap int32, join int32, miter int32, offset int32, dash *port.Cells, path *port.Cells) int32 {
+	dashV := dash.V
+	pathV := path.V
 	// space, colour, width, linecap, join, Q16 miter, offset, dash count,
 	// dash lengths, path. All distances use vectorpath's 1/1024 px.
 	port.CellsPush(tape, DlStroke())
-	port.CellsPush(tape, (8+port.CellsLen(dash))+port.CellsLen(path))
+	port.CellsPush(tape, (8+int32(len(dashV)))+int32(len(pathV)))
 	port.CellsPush(tape, space)
 	port.CellsPush(tape, colour)
 	port.CellsPush(tape, width)
@@ -875,22 +890,24 @@ func DlPutStroke(tape *port.Cells, space int32, colour int32, width int32, linec
 	port.CellsPush(tape, join)
 	port.CellsPush(tape, miter)
 	port.CellsPush(tape, offset)
-	port.CellsPush(tape, port.CellsLen(dash))
+	port.CellsPush(tape, int32(len(dashV)))
 	dlCopy(dash, tape)
 	dlCopy(path, tape)
 	return 1
 }
 
 func DlPutCurveClip(tape *port.Cells, rule int32, path *port.Cells) int32 {
+	pathV := path.V
 	port.CellsPush(tape, DlCurveClip())
-	port.CellsPush(tape, 1+port.CellsLen(path))
+	port.CellsPush(tape, 1+int32(len(pathV)))
 	port.CellsPush(tape, rule)
 	dlCopy(path, tape)
 	return 1
 }
 
 func DlPutTransform(tape *port.Cells, matrix *port.Cells) int32 {
-	if port.CellsLen(matrix) != 6 {
+	matrixV := matrix.V
+	if int32(len(matrixV)) != 6 {
 		return 0
 	}
 	// a,b,c,d are Q16; e,f are vectorpath distances. Scoped q/Q.
@@ -911,8 +928,9 @@ func DlInstance() int32 {
 }
 
 func DlPutInstance(tape *port.Cells, w int32, h int32, bounds *port.Cells, commands *port.Cells) int32 {
+	commandsV := commands.V
 	port.CellsPush(tape, DlInstance())
-	port.CellsPush(tape, 6+port.CellsLen(commands))
+	port.CellsPush(tape, 6+int32(len(commandsV)))
 	port.CellsPush(tape, w)
 	port.CellsPush(tape, h)
 	dlCopy(bounds, tape)
@@ -945,15 +963,16 @@ func DlEmbeddedImage() int32 {
 }
 
 func DlPutEmbeddedImage(tape *port.Cells, w int32, h int32, source *port.Cells) int32 {
-	var n int32 = port.CellsAt(source, 7)
+	sourceV := source.V
+	var n int32 = sourceV[7]
 	var i int32 = 0
 	port.CellsPush(tape, DlEmbeddedImage())
 	port.CellsPush(tape, n+3)
 	port.CellsPush(tape, w)
 	port.CellsPush(tape, h)
-	port.CellsPush(tape, port.CellsAt(source, 6))
+	port.CellsPush(tape, sourceV[6])
 	for i < n {
-		port.CellsPush(tape, port.CellsAt(source, 12+i))
+		port.CellsPush(tape, sourceV[12+i])
 		i += 1
 	}
 	return 0
@@ -992,8 +1011,9 @@ func DlImageGeometryEnd() int32 {
 }
 
 func DlPutTextGlyph(tape *port.Cells, font int32, size int32, colour int32, gid int32, x int32, y int32, actual *port.Cells) int32 {
+	actualV := actual.V
 	port.CellsPush(tape, 29)
-	port.CellsPush(tape, 8+port.CellsLen(actual))
+	port.CellsPush(tape, 8+int32(len(actualV)))
 	port.CellsPush(tape, font)
 	port.CellsPush(tape, size)
 	port.CellsPush(tape, 0)
@@ -1001,27 +1021,29 @@ func DlPutTextGlyph(tape *port.Cells, font int32, size int32, colour int32, gid 
 	port.CellsPush(tape, gid)
 	port.CellsPush(tape, x)
 	port.CellsPush(tape, y)
-	port.CellsPush(tape, port.CellsLen(actual))
+	port.CellsPush(tape, int32(len(actualV)))
 	dlCopy(actual, tape)
 	return 0
 }
 
 func DlPutTextRun(tape *port.Cells, font int32, size int32, colour int32, glyphs *port.Cells, actual *port.Cells) int32 {
-	var count int32 = port.CellsLen(glyphs) / 3
+	glyphsV := glyphs.V
+	actualV := actual.V
+	var count int32 = int32(len(glyphsV)) / 3
 	if count <= 0 {
 		return 0
 	}
 	if count == 1 {
-		return DlPutTextGlyph(tape, font, size, colour, port.CellsAt(glyphs, 0), port.CellsAt(glyphs, 1), port.CellsAt(glyphs, 2), actual)
+		return DlPutTextGlyph(tape, font, size, colour, glyphsV[0], glyphsV[1], glyphsV[2], actual)
 	}
 	port.CellsPush(tape, 29)
-	port.CellsPush(tape, (5+(count*3))+port.CellsLen(actual))
+	port.CellsPush(tape, (5+(count*3))+int32(len(actualV)))
 	port.CellsPush(tape, font)
 	port.CellsPush(tape, size)
 	port.CellsPush(tape, 0-count)
 	port.CellsPush(tape, colour)
 	dlCopy(glyphs, tape)
-	port.CellsPush(tape, port.CellsLen(actual))
+	port.CellsPush(tape, int32(len(actualV)))
 	dlCopy(actual, tape)
 	return 0
 }

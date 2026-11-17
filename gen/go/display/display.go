@@ -663,15 +663,16 @@ func fold(c int32) int32 {
 }
 
 func wordIs(b []byte, toks *port.Cells, t int32, w int32) int32 {
+	toksV := toks.V
 	// Is the ident token at `t` this keyword? ASCII-folded, because a
 	// CSS keyword is case insensitive, and decoded, because
 	// `\62 lock` is `block`.
-	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+	if toksV[t] != csstokens.CtIdent() {
 		return 0
 	}
 	var size int32 = kwLen(w)
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var p int32 = at
 	var k int32 = 0
 	for p < end {
@@ -843,13 +844,14 @@ func innerWord(b []byte, toks *port.Cells, j int32, ok int32) int32 {
 }
 
 func DpAt(out *port.Cells, f int32) int32 {
+	outV := out.V
 	if f < 0 {
 		return 0
 	}
-	if f >= port.CellsLen(out) {
+	if f >= int32(len(outV)) {
 		return 0
 	}
-	return port.CellsAt(out, f)
+	return outV[f]
 }
 
 func Probe(out *port.Cells, b []byte, toks *port.Cells, to int32) int32 {

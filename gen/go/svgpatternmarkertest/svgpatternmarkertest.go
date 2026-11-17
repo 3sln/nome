@@ -263,22 +263,23 @@ func pmBernstein(start int32, c1 int32, c2 int32, end int32, t int32) int32 {
 }
 
 func pmSamples(p *port.Cells, xscale int32, radius int32, error int32) int32 {
+	pV := p.V
 	var at int32 = 4
-	var x int32 = port.CellsAt(p, 2)
-	var y int32 = port.CellsAt(p, 3)
-	for (at + 7) < port.CellsLen(p) {
+	var x int32 = pV[2]
+	var y int32 = pV[3]
+	for (at + 7) < int32(len(pV)) {
 		var t int32 = 0
 		for t <= 32 {
-			var px int32 = pmBernstein(x, port.CellsAt(p, at+2), port.CellsAt(p, at+4), port.CellsAt(p, at+6), t)
-			var py int32 = pmBernstein(y, port.CellsAt(p, at+3), port.CellsAt(p, at+5), port.CellsAt(p, at+7), t)
+			var px int32 = pmBernstein(x, pV[at+2], pV[at+4], pV[at+6], t)
+			var py int32 = pmBernstein(y, pV[at+3], pV[at+5], pV[at+7], t)
 			var distance int32 = lu.LuHypot(px*xscale, py)
 			if (distance < (radius - error)) || (distance > (radius + error)) {
 				return 0
 			}
 			t += 1
 		}
-		x = port.CellsAt(p, at+6)
-		y = port.CellsAt(p, at+7)
+		x = pV[at+6]
+		y = pV[at+7]
 		at += 8
 	}
 	return 1

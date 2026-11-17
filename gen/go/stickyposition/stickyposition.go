@@ -75,20 +75,22 @@ func SpAxis(pos int32, size int32, cb0 int32, cb1 int32, margin0 int32, margin1 
 }
 
 func spOffset(rel *port.Cells, parents *port.Cells, box int32, axis int32) int32 {
+	relV := rel.V
+	parentsV := parents.V
 	var b int32 = box
 	var value int32 = 0
 	var depth int32 = 0
-	var n int32 = port.CellsLen(parents)
+	var n int32 = int32(len(parentsV))
 	for (b >= 0) && (depth < n) {
 		var at int32 = b * round.RdRelStride()
-		var stop int32 = port.CellsAt(rel, at+round.RdRelStops())
-		value = lu.LuAdd(value, port.CellsAt(rel, at+axis))
+		var stop int32 = relV[at+round.RdRelStops()]
+		value = lu.LuAdd(value, relV[at+axis])
 		if stop == 1 {
 			b = -1
 		} else if stop < -1 {
 			b = -2 - stop
 		} else {
-			b = port.CellsAt(parents, b)
+			b = parentsV[b]
 		}
 		depth += 1
 	}
@@ -142,7 +144,8 @@ func spScroll(boxes *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
 }
 
 func spBound(rects *port.Cells, box int32, axis int32, end int32) int32 {
-	return port.CellsAt(rects, (box*5)+axis+(end*2))
+	rectsV := rects.V
+	return rectsV[(box*5)+axis+(end*2)]
 }
 
 func spBox(boxes *port.Cells, parents *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, model *port.Cells, rects *port.Cells, b int32, width int32, height int32, depth int32, rel *port.Cells, done *port.Cells) int32 {

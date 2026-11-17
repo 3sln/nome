@@ -18,15 +18,16 @@ func SfHref(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, ou
 }
 
 func SfEqual(data *port.Cells, at int32, n int32, b []byte) int32 {
+	dataV := data.V
 	if n != port.BlobLen(b) {
 		return 0
 	}
-	if (at < 0) || (n > (port.CellsLen(data) - at)) {
+	if (at < 0) || (n > (int32(len(dataV)) - at)) {
 		return 0
 	}
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(data, at+i) != port.BlobU8(b, i) {
+		if dataV[at+i] != port.BlobU8(b, i) {
 			return 0
 		}
 		i += 1
@@ -35,9 +36,10 @@ func SfEqual(data *port.Cells, at int32, n int32, b []byte) int32 {
 }
 
 func SfCopyBytes(data *port.Cells, at int32, n int32, out *port.Bytes) int32 {
+	dataV := data.V
 	var i int32 = 0
 	for i < n {
-		port.BytesPush(out, port.CellsAt(data, at+i))
+		port.BytesPush(out, dataV[at+i])
 		i += 1
 	}
 	return 0
@@ -83,12 +85,13 @@ func SfFragment(href []byte, out *port.Bytes) int32 {
 }
 
 func SfCatalogFindMode(catalog *port.Cells, url []byte, mode int32, asset *port.Cells) int32 {
+	catalogV := catalog.V
 	var at int32 = 0
 	var source int32 = 1
-	for (at + 1) < port.CellsLen(catalog) {
-		var u int32 = port.CellsAt(catalog, at)
-		var n int32 = port.CellsAt(catalog, at+1)
-		if ((u < 0) || (n < 12)) || ((u + n) > ((port.CellsLen(catalog) - at) - 2)) {
+	for (at + 1) < int32(len(catalogV)) {
+		var u int32 = catalogV[at]
+		var n int32 = catalogV[at+1]
+		if ((u < 0) || (n < 12)) || ((u + n) > ((int32(len(catalogV)) - at) - 2)) {
 			return -1
 		}
 		if SfEqual(catalog, at+2, u, url) == 1 {
@@ -115,28 +118,30 @@ func SfCatalogFind(catalog *port.Cells, url []byte, asset *port.Cells) int32 {
 }
 
 func SfContext(asset *port.Cells, base *port.Bytes, catalog *port.Cells, edges *port.Cells, variants *port.Cells) int32 {
+	assetV := asset.V
 	var at int32 = svgasset.SaContextAt(asset)
 	if at < 0 {
 		return 0
 	}
-	var n int32 = port.CellsAt(asset, at+2)
+	var n int32 = assetV[at+2]
 	var c int32 = at + 3 + n
-	var e int32 = c + 1 + port.CellsAt(asset, c)
-	var v int32 = e + 1 + port.CellsAt(asset, e)
+	var e int32 = c + 1 + assetV[c]
+	var v int32 = e + 1 + assetV[e]
 	SfCopyBytes(asset, at+3, n, base)
-	svgasset.SaCopy(asset, c+1, port.CellsAt(asset, c), catalog)
-	svgasset.SaCopy(asset, e+1, port.CellsAt(asset, e), edges)
-	svgasset.SaCopy(asset, v+1, port.CellsAt(asset, v), variants)
-	return port.CellsAt(asset, at+1)
+	svgasset.SaCopy(asset, c+1, assetV[c], catalog)
+	svgasset.SaCopy(asset, e+1, assetV[e], edges)
+	svgasset.SaCopy(asset, v+1, assetV[v], variants)
+	return assetV[at+1]
 }
 
 func SfSource(catalog *port.Cells, source int32, asset *port.Cells) int32 {
+	catalogV := catalog.V
 	var at int32 = 0
 	var id int32 = 1
-	for (at + 1) < port.CellsLen(catalog) {
-		var u int32 = port.CellsAt(catalog, at)
-		var n int32 = port.CellsAt(catalog, at+1)
-		if ((u < 0) || (n < 12)) || ((u + n) > ((port.CellsLen(catalog) - at) - 2)) {
+	for (at + 1) < int32(len(catalogV)) {
+		var u int32 = catalogV[at]
+		var n int32 = catalogV[at+1]
+		if ((u < 0) || (n < 12)) || ((u + n) > ((int32(len(catalogV)) - at) - 2)) {
 			return 0
 		}
 		if id == source {
@@ -150,9 +155,10 @@ func SfSource(catalog *port.Cells, source int32, asset *port.Cells) int32 {
 }
 
 func SfEdge(edges *port.Cells, source int32, el int32) int32 {
+	edgesV := edges.V
 	var at int32 = 0
-	for (at + 3) < port.CellsLen(edges) {
-		if (port.CellsAt(edges, at) == source) && (port.CellsAt(edges, at+1) == el) {
+	for (at + 3) < int32(len(edgesV)) {
+		if (edgesV[at] == source) && (edgesV[at+1] == el) {
 			return at
 		}
 		at += 4
@@ -161,14 +167,15 @@ func SfEdge(edges *port.Cells, source int32, el int32) int32 {
 }
 
 func SfVariant(variants *port.Cells, source int32, el int32, styles *port.Cells, values *port.Cells) int32 {
+	variantsV := variants.V
 	var at int32 = 0
-	for (at + 3) < port.CellsLen(variants) {
-		var s int32 = port.CellsAt(variants, at+2)
-		var v int32 = port.CellsAt(variants, at+3)
-		if ((s < 0) || (v < 0)) || ((s + v) > ((port.CellsLen(variants) - at) - 4)) {
+	for (at + 3) < int32(len(variantsV)) {
+		var s int32 = variantsV[at+2]
+		var v int32 = variantsV[at+3]
+		if ((s < 0) || (v < 0)) || ((s + v) > ((int32(len(variantsV)) - at) - 4)) {
 			return 0
 		}
-		if (port.CellsAt(variants, at) == source) && (port.CellsAt(variants, at+1) == el) {
+		if (variantsV[at] == source) && (variantsV[at+1] == el) {
 			svgasset.SaCopy(variants, at+4, s, styles)
 			svgasset.SaCopy(variants, at+4+s, v, values)
 			return 1
@@ -179,8 +186,9 @@ func SfVariant(variants *port.Cells, source int32, el int32, styles *port.Cells,
 }
 
 func SfTarget(asset *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, fragment []byte) int32 {
+	assetV := asset.V
 	if port.BlobLen(fragment) == 0 {
-		return port.CellsAt(asset, 6)
+		return assetV[6]
 	}
 	var at int32 = svgasset.SaBodySize(asset)
 	return svgindex.SxFind(asset, at, nodes, attrs, text, fragment)

@@ -49,13 +49,14 @@ func hexVal(c int32) int32 {
 }
 
 func percentDecode(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	var i int32 = at
 	for i < end {
-		var c int32 = port.CellsAt(in, i)
+		var c int32 = inV[i]
 		if c == 37 {
 			if (i + 2) < end {
-				var h1 int32 = port.CellsAt(in, i+1)
-				var h2 int32 = port.CellsAt(in, i+2)
+				var h1 int32 = inV[i+1]
+				var h2 int32 = inV[i+2]
 				if isHex(h1) == 1 {
 					if isHex(h2) == 1 {
 						port.CellsPush(out, (hexVal(h1)*16)+hexVal(h2))
@@ -81,6 +82,7 @@ func percentDecode(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
 }
 
 func endsBase64(in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	// Does the MIME text end with `;`, spaces, `base64`? Answers where
 	// the `;` is, or -1.
 	//
@@ -91,28 +93,28 @@ func endsBase64(in *port.Cells, at int32, end int32) int32 {
 		return -1
 	}
 	var b int32 = end - 6
-	if lower(port.CellsAt(in, b)) != 98 {
+	if lower(inV[b]) != 98 {
 		return -1
 	}
-	if lower(port.CellsAt(in, b+1)) != 97 {
+	if lower(inV[b+1]) != 97 {
 		return -1
 	}
-	if lower(port.CellsAt(in, b+2)) != 115 {
+	if lower(inV[b+2]) != 115 {
 		return -1
 	}
-	if lower(port.CellsAt(in, b+3)) != 101 {
+	if lower(inV[b+3]) != 101 {
 		return -1
 	}
-	if port.CellsAt(in, b+4) != 54 {
+	if inV[b+4] != 54 {
 		return -1
 	}
-	if port.CellsAt(in, b+5) != 52 {
+	if inV[b+5] != 52 {
 		return -1
 	}
 	var i int32 = b
 	for i > at {
-		if port.CellsAt(in, i-1) != 32 {
-			if port.CellsAt(in, i-1) == 59 {
+		if inV[i-1] != 32 {
+			if inV[i-1] == 59 {
 				return i - 1
 			}
 			return -1
@@ -123,6 +125,7 @@ func endsBase64(in *port.Cells, at int32, end int32) int32 {
 }
 
 func Process(out *port.Cells, mt *port.Cells, ps *port.Cells, body *port.Cells, text *port.Cells, recs *port.Cells, r int32) int32 {
+	recsV := recs.V
 	// Answers the MIME record's offset, or -1. The bytes land in
 	// `body`; `text` is scratch for the serialized URL.
 	//
@@ -130,22 +133,22 @@ func Process(out *port.Cells, mt *port.Cells, ps *port.Cells, body *port.Cells, 
 	// type that will not parse is NOT one: the standard falls back to
 	// `text/plain;charset=US-ASCII`, which is why `data:X,X` carries a
 	// byte rather than nothing.
-	if port.CellsAt(recs, r+url.UfValid()) == 0 {
+	if recsV[r+url.UfValid()] == 0 {
 		return -1
 	}
 	var tat int32 = port.CellsLen(text)
 	var k int32 = 0
-	var pat int32 = port.CellsAt(recs, r+url.UfPathAt())
-	var pn int32 = port.CellsAt(recs, r+url.UfPathSpan())
+	var pat int32 = recsV[r+url.UfPathAt()]
+	var pn int32 = recsV[r+url.UfPathSpan()]
 	for k < pn {
 		port.CellsPush(text, port.CellsAt(out, pat+k))
 		k += 1
 	}
-	var qn int32 = port.CellsAt(recs, r+url.UfQuerySpan())
+	var qn int32 = recsV[r+url.UfQuerySpan()]
 	if qn >= 0 {
 		port.CellsPush(text, 63)
 		var j int32 = 0
-		var qat int32 = port.CellsAt(recs, r+url.UfQueryAt())
+		var qat int32 = recsV[r+url.UfQueryAt()]
 		for j < qn {
 			port.CellsPush(text, port.CellsAt(out, qat+j))
 			j += 1
@@ -259,9 +262,10 @@ func fallback(out *port.Cells, mt *port.Cells, ps *port.Cells) int32 {
 }
 
 func findComma(text *port.Cells, at int32, end int32) int32 {
+	textV := text.V
 	var i int32 = at
 	for i < end {
-		if port.CellsAt(text, i) == 44 {
+		if textV[i] == 44 {
 			return i
 		}
 		i += 1
@@ -270,12 +274,13 @@ func findComma(text *port.Cells, at int32, end int32) int32 {
 }
 
 func trimWs(text *port.Cells, at int32, end int32, leading int32) int32 {
+	textV := text.V
 	// ASCII whitespace off one end. `leading` of 1 answers the new
 	// start and 0 the new end.
 	if leading == 1 {
 		var i int32 = at
 		for i < end {
-			if isWs(port.CellsAt(text, i)) == 0 {
+			if isWs(textV[i]) == 0 {
 				return i
 			}
 			i += 1
@@ -284,7 +289,7 @@ func trimWs(text *port.Cells, at int32, end int32, leading int32) int32 {
 	}
 	var e int32 = end
 	for e > at {
-		if isWs(port.CellsAt(text, e-1)) == 0 {
+		if isWs(textV[e-1]) == 0 {
 			return e
 		}
 		e -= 1

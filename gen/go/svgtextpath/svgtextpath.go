@@ -28,11 +28,12 @@ func sxpMid(a int32, b int32) int32 {
 }
 
 func SxpTruetype(pts *port.Cells, ends *port.Cells, size int32, upem int32, path *port.Cells) int32 {
+	endsV := ends.V
 	port.CellsDrop(path, 0)
 	var contour int32 = 0
 	var from int32 = 0
-	for contour < port.CellsLen(ends) {
-		var last int32 = port.CellsAt(ends, contour)
+	for contour < int32(len(endsV)) {
+		var last int32 = endsV[contour]
 		var n int32 = 1 + (last - from)
 		var first int32 = -1
 		var j int32 = 0

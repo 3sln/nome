@@ -13,11 +13,12 @@ import (
 )
 
 func ccShut(toks *port.Cells, open int32) int32 {
-	var n int32 = port.CellsLen(toks)
+	toksV := toks.V
+	var n int32 = int32(len(toksV))
 	var at int32 = open + 3
 	var depth int32 = 1
 	for at < n {
-		var kind int32 = port.CellsAt(toks, at)
+		var kind int32 = toksV[at]
 		if kind == csstokens.CtLbrace() {
 			depth += 1
 		}
@@ -33,27 +34,29 @@ func ccShut(toks *port.Cells, open int32) int32 {
 }
 
 func CcCounterSheet(cdt *port.Bytes, cdx *port.Cells, rules *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, source []byte, toks *port.Cells, scope int32, origin int32, context int32, which int32) int32 {
+	rulesV := rules.V
+	toksV := toks.V
 	port.CellsPush(cdx, -1181)
 	port.CellsPush(cdx, which)
 	port.CellsPush(cdx, scope)
 	port.CellsPush(cdx, 0)
 	port.CellsPush(cdx, 0)
 	port.CellsPush(cdx, 0)
-	if port.CellsLen(rules) == 0 {
+	if int32(len(rulesV)) == 0 {
 		return 0
 	}
 	var rule int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
-	var n int32 = port.CellsLen(toks)
+	var n int32 = int32(len(toksV))
 	var added int32 = 0
 	for rule >= 0 {
 		if (sheet.RuleAt(rules, rule, sheet.RfKind()) == sheet.RkAt()) && (conds.CdApplies(applies, rule) == 1) {
 			var name int32 = sheet.RuleAt(rules, rule, sheet.RfName())
 			var open int32 = sheet.RuleAt(rules, rule, sheet.RfPreludeEnd())
 			if ((name >= 0) && (name < n)) && ((open >= 0) && (open < n)) {
-				if (port.CellsAt(toks, name) == csstokens.CtAtKeyword()) && (counterwords.CkMatch(source, toks, name, 0) == 1) {
-					if port.CellsAt(toks, open) == csstokens.CtLbrace() {
+				if (toksV[name] == csstokens.CtAtKeyword()) && (counterwords.CkMatch(source, toks, name, 0) == 1) {
+					if toksV[open] == csstokens.CtLbrace() {
 						var shut int32 = ccShut(toks, open)
-						var from int32 = port.CellsAt(toks, name+1)
+						var from int32 = toksV[name+1]
 						var to int32 = port.BlobLen(source)
 						var textAt int32 = port.BytesLen(cdt)
 						var slot int32 = cascade.CcRuleSlot(ord, owner, rule)
@@ -61,7 +64,7 @@ func CcCounterSheet(cdt *port.Bytes, cdx *port.Cells, rules *port.Cells, owner *
 						var order int32 = port.CellsLen(cdx) / 6
 						var at int32 = from
 						if shut < n {
-							to = port.CellsAt(toks, shut+1) + port.CellsAt(toks, shut+2)
+							to = toksV[shut+1] + toksV[shut+2]
 						}
 						for at < to {
 							port.BytesPush(cdt, port.BlobU8(source, at))

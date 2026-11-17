@@ -133,15 +133,16 @@ func gyMid(a int32, b int32) int32 {
 }
 
 func GyTruetype(pts *port.Cells, ends *port.Cells, size int32, upem int32, ox int32, oy int32, edges *port.Cells) int32 {
+	endsV := ends.V
 	// Every contour of a TrueType glyph, as edges. `pts` and `ends`
 	// are `nome.outline`'s two arenas unchanged.
 	port.CellsDrop(edges, 0)
-	var contours int32 = port.CellsLen(ends)
+	var contours int32 = int32(len(endsV))
 	var c int32 = 0
 	var from int32 = 0
 	for c < contours {
-		var last int32 = port.CellsAt(ends, c)
-		var n int32 = (port.CellsAt(ends, c) - from) + 1
+		var last int32 = endsV[c]
+		var n int32 = (endsV[c] - from) + 1
 		if n > 0 {
 			// Where the contour starts. The first on-curve
 			// point if it has one; otherwise the midpoint of
@@ -207,7 +208,7 @@ func GyTruetype(pts *port.Cells, ends *port.Cells, size int32, upem int32, ox in
 			// closed here rather than left open.
 			gyEdge(edges, cx, cy, sx, sy)
 		}
-		from = port.CellsAt(ends, c) + 1
+		from = endsV[c] + 1
 		c += 1
 	}
 	return 0

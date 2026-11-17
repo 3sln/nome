@@ -52,39 +52,42 @@ func FfDefaultScript(want *port.Cells, script int32) int32 {
 }
 
 func FfCopy(source *port.Cells, out *port.Cells) int32 {
+	sourceV := source.V
 	port.CellsDrop(out, 0)
 	var i int32 = 0
-	for i < port.CellsLen(source) {
-		port.CellsPush(out, port.CellsAt(source, i))
+	for i < int32(len(sourceV)) {
+		port.CellsPush(out, sourceV[i])
 		i += 1
 	}
 	return 0
 }
 
 func FfCanonical(want *port.Cells) int32 {
+	wantV := want.V
 	var i int32 = 3
-	for i < port.CellsLen(want) {
-		var tag int32 = port.CellsAt(want, i)
-		var value int32 = port.CellsAt(want, i+1)
+	for i < int32(len(wantV)) {
+		var tag int32 = wantV[i]
+		var value int32 = wantV[i+1]
 		var at int32 = i
-		for (at > 1) && (port.CellsAt(want, at-2) > tag) {
-			var priorTag int32 = port.CellsAt(want, at-2)
-			var priorValue int32 = port.CellsAt(want, at-1)
-			port.CellsSet(want, at, priorTag)
-			port.CellsSet(want, at+1, priorValue)
+		for (at > 1) && (wantV[at-2] > tag) {
+			var priorTag int32 = wantV[at-2]
+			var priorValue int32 = wantV[at-1]
+			wantV[at] = priorTag
+			wantV[at+1] = priorValue
 			at -= 2
 		}
-		port.CellsSet(want, at, tag)
-		port.CellsSet(want, at+1, value)
+		wantV[at] = tag
+		wantV[at+1] = value
 		i += 2
 	}
 	return 0
 }
 
 func FfApply(settings *port.Cells, want *port.Cells) int32 {
+	settingsV := settings.V
 	var i int32 = 0
-	for (i + 1) < port.CellsLen(settings) {
-		FfSet(want, port.CellsAt(settings, i), port.CellsAt(settings, i+1))
+	for (i + 1) < int32(len(settingsV)) {
+		FfSet(want, settingsV[i], settingsV[i+1])
 		i += 2
 	}
 	return 0
@@ -309,9 +312,10 @@ func FfFaceMarker() int32 {
 }
 
 func FfFaceActive(memo *port.Cells) int32 {
-	var n int32 = port.CellsLen(memo)
+	memoV := memo.V
+	var n int32 = int32(len(memoV))
 	if n > 2 {
-		if port.CellsAt(memo, n-1) == FfFaceMarker() {
+		if memoV[n-1] == FfFaceMarker() {
 			return 1
 		}
 	}
@@ -319,19 +323,21 @@ func FfFaceActive(memo *port.Cells) int32 {
 }
 
 func FfFaceUsed(memo *port.Cells, used *port.Cells) int32 {
+	memoV := memo.V
+	usedV := used.V
 	if FfFaceActive(memo) == 0 {
 		return 0
 	}
-	var n int32 = port.CellsLen(memo)
-	var at int32 = port.CellsAt(memo, n-3)
-	var count int32 = port.CellsAt(memo, n-2)
+	var n int32 = int32(len(memoV))
+	var at int32 = memoV[n-3]
+	var count int32 = memoV[n-2]
 	var i int32 = 0
 	for i < count {
-		var id int32 = port.CellsAt(memo, at)
-		var length int32 = port.CellsAt(memo, at+1)
+		var id int32 = memoV[at]
+		var length int32 = memoV[at+1]
 		var j int32 = 0
-		for j < port.CellsLen(used) {
-			if port.CellsAt(used, j) == id {
+		for j < int32(len(usedV)) {
+			if usedV[j] == id {
 				return 1
 			}
 			j += 1
@@ -343,20 +349,21 @@ func FfFaceUsed(memo *port.Cells, used *port.Cells) int32 {
 }
 
 func FfFaceApply(memo *port.Cells, face int32, want *port.Cells) int32 {
+	memoV := memo.V
 	if FfFaceActive(memo) == 0 {
 		return 0
 	}
-	var n int32 = port.CellsLen(memo)
-	var at int32 = port.CellsAt(memo, n-3)
-	var count int32 = port.CellsAt(memo, n-2)
+	var n int32 = int32(len(memoV))
+	var at int32 = memoV[n-3]
+	var count int32 = memoV[n-2]
 	var i int32 = 0
 	for i < count {
-		var id int32 = port.CellsAt(memo, at)
-		var length int32 = port.CellsAt(memo, at+1)
+		var id int32 = memoV[at]
+		var length int32 = memoV[at+1]
 		if id == face {
 			var k int32 = 0
 			for k < length {
-				FfSet(want, port.CellsAt(memo, (at+2)+k), port.CellsAt(memo, (at+3)+k))
+				FfSet(want, memoV[(at+2)+k], memoV[(at+3)+k])
 				k += 2
 			}
 			return 1
@@ -404,11 +411,12 @@ func FfFaceLegacy(font []byte, face int32, features *port.Cells) int32 {
 }
 
 func FfFaceFinish(memo *port.Cells, features *port.Cells, count int32) int32 {
+	featuresV := features.V
 	if count > 0 {
 		var start int32 = port.CellsLen(memo)
 		var i int32 = 0
-		for i < port.CellsLen(features) {
-			port.CellsPush(memo, port.CellsAt(features, i))
+		for i < int32(len(featuresV)) {
+			port.CellsPush(memo, featuresV[i])
 			i += 1
 		}
 		port.CellsPush(memo, start)
@@ -419,14 +427,15 @@ func FfFaceFinish(memo *port.Cells, features *port.Cells, count int32) int32 {
 }
 
 func FfFaceIndex(fdesc []byte, fspan *port.Cells, memo *port.Cells) int32 {
-	var nf int32 = port.CellsLen(fspan) / 2
+	fspanV := fspan.V
+	var nf int32 = int32(len(fspanV)) / 2
 	var features *port.Cells = port.NewCells()
 	var f int32 = 0
 	var count int32 = 0
 	for f < nf {
 		var toks *port.Cells = port.NewCells()
-		var at int32 = port.CellsAt(fspan, f*2)
-		var size int32 = port.CellsAt(fspan, (f*2)+1)
+		var at int32 = fspanV[f*2]
+		var size int32 = fspanV[(f*2)+1]
 		csstokens.CssTokenizeRange(toks, fdesc, at, at+size)
 		count += FfFaceCollect(fdesc, toks, f, features)
 		f += 1
@@ -436,11 +445,12 @@ func FfFaceIndex(fdesc []byte, fspan *port.Cells, memo *port.Cells) int32 {
 }
 
 func FfStyleActive(rows *port.Cells) int32 {
-	var n int32 = port.CellsLen(rows)
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return 0
 	}
-	if port.CellsAt(rows, n-1) != -1156001 {
+	if rowsV[n-1] != -1156001 {
 		return 0
 	}
 	if usedtext.UtSparseCount(rows, 136) >= 0 {
@@ -453,11 +463,11 @@ func FfStyleActive(rows *port.Cells) int32 {
 		}
 		return 0
 	}
-	var at int32 = port.CellsAt(rows, n-3)
-	var count int32 = port.CellsAt(rows, n-2)
+	var at int32 = rowsV[n-3]
+	var count int32 = rowsV[n-2]
 	var i int32 = 0
 	for i < count {
-		if (port.CellsAt(rows, at+1) >= 136) && (port.CellsAt(rows, at+1) < usedtext.UsTransform()) {
+		if (rowsV[at+1] >= 136) && (rowsV[at+1] < usedtext.UsTransform()) {
 			return 1
 		}
 		at += 5

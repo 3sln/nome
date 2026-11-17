@@ -179,15 +179,16 @@ func ShFeatureMarker() int32 {
 }
 
 func ShFeatureValue(want *port.Cells, tag int32) int32 {
-	var n int32 = port.CellsLen(want)
+	wantV := want.V
+	var n int32 = int32(len(wantV))
 	var i int32 = 0
 	var value int32 = 0
 	if n > 0 {
-		if port.CellsAt(want, 0) == ShFeatureMarker() {
+		if wantV[0] == ShFeatureMarker() {
 			i = 1
 			for (i + 1) < n {
-				if port.CellsAt(want, i) == tag {
-					value = port.CellsAt(want, i+1)
+				if wantV[i] == tag {
+					value = wantV[i+1]
 				}
 				i += 2
 			}
@@ -195,7 +196,7 @@ func ShFeatureValue(want *port.Cells, tag int32) int32 {
 		}
 	}
 	for i < n {
-		if port.CellsAt(want, i) == tag {
+		if wantV[i] == tag {
 			value = 1
 		}
 		i += 1
@@ -246,10 +247,11 @@ func shWhereRow(where *port.Cells, lk int32) int32 {
 }
 
 func shWhereSpend(where *port.Cells) int32 {
-	if port.CellsAt(where, 0) <= 0 {
+	whereV := where.V
+	if whereV[0] <= 0 {
 		return 0
 	}
-	port.CellsSet(where, 0, port.CellsAt(where, 0)-1)
+	whereV[0] = (whereV[0] - 1)
 	return 1
 }
 
@@ -309,28 +311,30 @@ func shImin(a int32, b int32) int32 {
 }
 
 func shRowBefore(rows *port.Cells, a int32, b int32) int32 {
+	rowsV := rows.V
 	// 1 when row `a` sorts before row `b`: stage, then lookup index.
-	var sa int32 = port.CellsAt(rows, a*3)
-	var sb int32 = port.CellsAt(rows, b*3)
+	var sa int32 = rowsV[a*3]
+	var sb int32 = rowsV[b*3]
 	if sa < sb {
 		return 1
 	}
 	if sa > sb {
 		return 0
 	}
-	if port.CellsAt(rows, (a*3)+1) < port.CellsAt(rows, (b*3)+1) {
+	if rowsV[(a*3)+1] < rowsV[(b*3)+1] {
 		return 1
 	}
 	return 0
 }
 
 func shSortPlan(out *port.Cells) int32 {
+	outV := out.V
 	// By stage, then by lookup index -- an insertion sort over triples.
 	//
 	// A MERGE, NOT AN INSERTION (D1202): a font names up to 65535
 	// lookups and the insertion sort was quadratic in them. Rows are
 	// unique by (stage, lookup), so any correct sort leaves one order.
-	var n int32 = port.CellsLen(out) / 3
+	var n int32 = int32(len(outV)) / 3
 	var tmp *port.Cells = port.NewCells()
 	var width int32 = 1
 	for width < n {
@@ -343,14 +347,14 @@ func shSortPlan(out *port.Cells) int32 {
 			var c int32 = mid
 			for (a < mid) || (c < hi) {
 				if (a < mid) && ((c >= hi) || (shRowBefore(out, c, a) == 0)) {
-					port.CellsPush(tmp, port.CellsAt(out, a*3))
-					port.CellsPush(tmp, port.CellsAt(out, (a*3)+1))
-					port.CellsPush(tmp, port.CellsAt(out, (a*3)+2))
+					port.CellsPush(tmp, outV[a*3])
+					port.CellsPush(tmp, outV[(a*3)+1])
+					port.CellsPush(tmp, outV[(a*3)+2])
 					a += 1
 				} else {
-					port.CellsPush(tmp, port.CellsAt(out, c*3))
-					port.CellsPush(tmp, port.CellsAt(out, (c*3)+1))
-					port.CellsPush(tmp, port.CellsAt(out, (c*3)+2))
+					port.CellsPush(tmp, outV[c*3])
+					port.CellsPush(tmp, outV[(c*3)+1])
+					port.CellsPush(tmp, outV[(c*3)+2])
 					c += 1
 				}
 			}
@@ -358,7 +362,7 @@ func shSortPlan(out *port.Cells) int32 {
 		}
 		var k int32 = 0
 		for k < port.CellsLen(tmp) {
-			port.CellsSet(out, k, port.CellsAt(tmp, k))
+			outV[k] = port.CellsAt(tmp, k)
 			k += 1
 		}
 		width *= 2
@@ -811,6 +815,7 @@ func shJoinEntry(state int32, col int32, field int32) int32 {
 }
 
 func ShArabicJoining(cps *port.Cells, actions *port.Cells) int32 {
+	cpsV := cps.V
 	// One joining action per character: which of the seven forms it
 	// takes, or 7 for none. A transparent character -- a mark -- takes
 	// none and does not advance the machine, which is what lets a
@@ -823,7 +828,7 @@ func ShArabicJoining(cps *port.Cells, actions *port.Cells) int32 {
 	// isolated letters. It rides in the same cell because the action is
 	// the reason for it: 0 to 7 is the form, 8 to 15 is the form and a
 	// boundary that cannot be cut.
-	var n int32 = port.CellsLen(cps)
+	var n int32 = int32(len(cpsV))
 	var i int32 = 0
 	port.CellsDrop(actions, 0)
 	for i < n {
@@ -834,7 +839,7 @@ func ShArabicJoining(cps *port.Cells, actions *port.Cells) int32 {
 	var prev int32 = -1
 	var k int32 = 0
 	for k < n {
-		var jt int32 = ShJoining(port.CellsAt(cps, k))
+		var jt int32 = ShJoining(cpsV[k])
 		if jt != 5 {
 			var col int32 = shJoinColumn(jt)
 			var pa int32 = shJoinEntry(state, col, 0)
@@ -1000,15 +1005,18 @@ func shAddFeature(b []byte, tbl int32, index int32, want *port.Cells, out *port.
 }
 
 func shPlanLen(plan *port.Cells) int32 {
-	return port.CellsLen(plan) / 3
+	planV := plan.V
+	return int32(len(planV)) / 3
 }
 
 func shPlanLookup(plan *port.Cells, i int32) int32 {
-	return port.CellsAt(plan, (i*3)+1)
+	planV := plan.V
+	return planV[(i*3)+1]
 }
 
 func shPlanMask(plan *port.Cells, i int32) int32 {
-	return port.CellsAt(plan, (i*3)+2)
+	planV := plan.V
+	return planV[(i*3)+2]
 }
 
 func shPlanW(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
@@ -1068,14 +1076,15 @@ func shAddCommon(b []byte, tbl int32, ls int32, tag int32, stage int32, want *po
 }
 
 func shAddForced(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
+	wantV := want.V
 	var value int32 = 1
-	var n int32 = port.CellsLen(want)
+	var n int32 = int32(len(wantV))
 	if n > 0 {
-		if port.CellsAt(want, 0) == ShFeatureMarker() {
+		if wantV[0] == ShFeatureMarker() {
 			var i int32 = 1
 			for (i + 1) < n {
-				if port.CellsAt(want, i) == tag {
-					value = port.CellsAt(want, i+1)
+				if wantV[i] == tag {
+					value = wantV[i+1]
 				}
 				i += 2
 			}
@@ -1088,6 +1097,7 @@ func shAddForced(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int
 }
 
 func shPlanArabicW(b []byte, tbl int32, lang int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
+	wantV := want.V
 	// The GSUB plan for a joining script, which is not the default
 	// shaper's plan with extra features in it -- it is the same
 	// features in a different SHAPE.
@@ -1146,12 +1156,12 @@ func shPlanArabicW(b []byte, tbl int32, lang int32, want *port.Cells, out *port.
 	shAddCommon(b, tbl, ls, 1801810542, 12, want, out, where)
 	shAddCommon(b, tbl, ls, 1818847073, 12, want, out, where)
 	shAddCommon(b, tbl, ls, 1684826471, 12, want, out, where)
-	var n int32 = port.CellsLen(want)
+	var n int32 = int32(len(wantV))
 	if n > 0 {
-		if port.CellsAt(want, 0) == ShFeatureMarker() {
+		if wantV[0] == ShFeatureMarker() {
 			var i int32 = 1
 			for (i + 1) < n {
-				var tag int32 = port.CellsAt(want, i)
+				var tag int32 = wantV[i]
 				if (tag != 1684826471) && ((tag != 1818847073) && ((tag != 1801810542) && ((tag != 1684632436) && ((tag != 1668641395) && ((tag != 1668049255) && ((tag != 1835756907) && ((tag != 1835102827) && ((tag != 1651275629) && ((tag != 1633842797) && ((tag != 1836279156) && ((tag != 1667329140) && ((tag != 1919118452) && ((tag != 1919707495) && ((tag != 1768843636) && ((tag != 1835361330) && ((tag != 1835361385) && ((tag != 1718185523) && ((tag != 1718185522) && ((tag != 1718185569) && ((tag != 1769172844) && ((tag != 1819239276) && ((tag != 1667460464) && ((tag != 1937007464) && ((tag != 1920232557) && ((tag != 1920232545) && (tag != 1920365166)))))))))))))))))))))))))) {
 					shAddCommon(b, tbl, ls, tag, 12, want, out, where)
 				}
@@ -1170,99 +1180,117 @@ func ShPlanArabic(b []byte, tbl int32, lang int32, want *port.Cells, out *port.C
 }
 
 func ShBufferLen(buf *port.Cells) int32 {
-	return port.CellsLen(buf) / 12
+	bufV := buf.V
+	return int32(len(bufV)) / 12
 }
 
 func ShGlyphAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, i*12)
+	bufV := buf.V
+	return bufV[i*12]
 }
 
 func ShClusterAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*12)+1)
+	bufV := buf.V
+	return bufV[(i*12)+1]
 }
 
 func ShHiddenAt(buf *port.Cells, i int32) int32 {
+	bufV := buf.V
 	// 1 when the character this glyph came from was
 	// Default_Ignorable_Code_Point and the shaper must not draw it.
-	return port.CellsAt(buf, (i*12)+2) % 2
+	return bufV[(i*12)+2] % 2
 }
 
 func ShSetHidden(buf *port.Cells, i int32, hidden int32) int32 {
-	var extra int32 = (port.CellsAt(buf, (i*12)+2) / 2) * 2
-	port.CellsSet(buf, (i*12)+2, extra+hidden)
+	bufV := buf.V
+	var extra int32 = (bufV[(i*12)+2] / 2) * 2
+	bufV[(i*12)+2] = (extra + hidden)
 	return 0
 }
 
 func ShLayoutFlags(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*12)+2) / 2
+	bufV := buf.V
+	return bufV[(i*12)+2] / 2
 }
 
 func ShSetLayoutFlags(buf *port.Cells, i int32, flags int32) int32 {
+	bufV := buf.V
 	var hidden int32 = ShHiddenAt(buf, i)
-	port.CellsSet(buf, (i*12)+2, hidden+(flags*2))
+	bufV[(i*12)+2] = (hidden + (flags * 2))
 	return 0
 }
 
 func ShAdvanceAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*12)+3)
+	bufV := buf.V
+	return bufV[(i*12)+3]
 }
 
 func ShSetAdvance(buf *port.Cells, i int32, advance int32) int32 {
+	bufV := buf.V
 	// Set glyph `i`'s advance -- which is how an atomic inline's U+FFFC
 	// is given its box's width (D927): the line breaker and every pen
 	// then measure the box exactly as they measure a glyph.
-	port.CellsSet(buf, (i*12)+3, advance)
+	bufV[(i*12)+3] = advance
 	return 0
 }
 
 func ShXOffsetAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*12)+4)
+	bufV := buf.V
+	return bufV[(i*12)+4]
 }
 
 func ShSetXOffset(buf *port.Cells, i int32, offset int32) int32 {
-	port.CellsSet(buf, (i*12)+4, offset)
+	bufV := buf.V
+	bufV[(i*12)+4] = offset
 	return 0
 }
 
 func ShYOffsetAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*12)+5)
+	bufV := buf.V
+	return bufV[(i*12)+5]
 }
 
 func ShAttachType(buf *port.Cells, i int32) int32 {
+	bufV := buf.V
 	// 0 nothing, 1 a mark on what it hangs from, 2 a cursive join.
-	return port.CellsAt(buf, (i*12)+7)
+	return bufV[(i*12)+7]
 }
 
 func ShLigId(buf *port.Cells, i int32) int32 {
+	bufV := buf.V
 	// Which ligature this glyph belongs to, or 0. A mark that was
 	// SWALLOWED by a ligature keeps the id and the component number of
 	// the place it was, which is the only way a later lookup can know
 	// which half of an `fi` an accent belongs over.
-	return port.CellsAt(buf, (i*12)+8)
+	return bufV[(i*12)+8]
 }
 
 func ShLigComp(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*12)+9)
+	bufV := buf.V
+	return bufV[(i*12)+9]
 }
 
 func ShMaskAt(buf *port.Cells, i int32) int32 {
+	bufV := buf.V
 	// WHICH FEATURES APPLY TO THIS GLYPH. For most text the answer is
 	// `all of them` and the mask is 1. A joining script is the reason
 	// the field exists: `init` must apply to the first letter of a word
 	// and `fina` to the last, and a lookup cannot be told that by a
 	// plan that runs every lookup over every glyph.
-	return port.CellsAt(buf, (i*12)+10)
+	return bufV[(i*12)+10]
 }
 
 func ShAttachedTo(buf *port.Cells, i int32) int32 {
+	bufV := buf.V
 	// The glyph this one is attached to, or -1. A mark lookup records
 	// it and the ANCHOR DIFFERENCE, and the offsets are added up at the
 	// end -- because a mark on a mark on a base has to inherit both,
 	// and the pen has moved in between.
-	return port.CellsAt(buf, (i*12)+6)
+	return bufV[(i*12)+6]
 }
 
 func ShRescale(buf *port.Cells, num int32, den int32) int32 {
+	bufV := buf.V
 	// The buffer's positions from FONT UNITS into the caller's unit:
 	// every advance and every offset times `num` over `den`, which for
 	// a text pass is the used `font-size` over the em square.
@@ -1292,15 +1320,17 @@ func ShRescale(buf *port.Cells, num int32, den int32) int32 {
 	var n int32 = ShBufferLen(buf)
 	var i int32 = 0
 	for i < n {
-		port.CellsSet(buf, (i*12)+3, lu.LuScale(port.CellsAt(buf, (i*12)+3), num, den))
-		port.CellsSet(buf, (i*12)+4, lu.LuScale(port.CellsAt(buf, (i*12)+4), num, den))
-		port.CellsSet(buf, (i*12)+5, lu.LuScale(port.CellsAt(buf, (i*12)+5), num, den))
+		bufV[(i*12)+3] = lu.LuScale(bufV[(i*12)+3], num, den)
+		bufV[(i*12)+4] = lu.LuScale(bufV[(i*12)+4], num, den)
+		bufV[(i*12)+5] = lu.LuScale(bufV[(i*12)+5], num, den)
 		i += 1
 	}
 	return n
 }
 
 func ShRescaleEach(buf *port.Cells, sizes *port.Cells, den int32) int32 {
+	bufV := buf.V
+	sizesV := sizes.V
 	// `sh-rescale` with each glyph's own SIZE (D895): `sizes` holds one
 	// per character of the shaped text, read through the glyph's
 	// cluster, so a `<span>` with its own `font-size` is scaled apart
@@ -1310,21 +1340,21 @@ func ShRescaleEach(buf *port.Cells, sizes *port.Cells, den int32) int32 {
 		return 0
 	}
 	var n int32 = ShBufferLen(buf)
-	var chars int32 = port.CellsLen(sizes)
+	var chars int32 = int32(len(sizesV))
 	var i int32 = 0
 	for i < n {
 		var c int32 = ShClusterAt(buf, i)
 		var num int32 = 0
 		if (c >= 0) && (c < chars) {
-			num = port.CellsAt(sizes, c)
+			num = sizesV[c]
 		}
 		if num > 0 {
-			var adv int32 = port.CellsAt(buf, (i*12)+3)
-			var dx int32 = port.CellsAt(buf, (i*12)+4)
-			var dy int32 = port.CellsAt(buf, (i*12)+5)
-			port.CellsSet(buf, (i*12)+3, lu.LuScale(adv, num, den))
-			port.CellsSet(buf, (i*12)+4, lu.LuScale(dx, num, den))
-			port.CellsSet(buf, (i*12)+5, lu.LuScale(dy, num, den))
+			var adv int32 = bufV[(i*12)+3]
+			var dx int32 = bufV[(i*12)+4]
+			var dy int32 = bufV[(i*12)+5]
+			bufV[(i*12)+3] = lu.LuScale(adv, num, den)
+			bufV[(i*12)+4] = lu.LuScale(dx, num, den)
+			bufV[(i*12)+5] = lu.LuScale(dy, num, den)
 		}
 		i += 1
 	}
@@ -1336,6 +1366,8 @@ func ShFaceUnit() int32 {
 }
 
 func ShAppend(buf *port.Cells, part *port.Cells, base int32, sizes *port.Cells, den int32, face int32) int32 {
+	partV := part.V
+	sizesV := sizes.V
 	// One RUN's shaped buffer appended to a paragraph's (D898), which
 	// is how a paragraph in two faces is shaped: each run by its own
 	// face, from nought, and joined after. Answers how many glyphs.
@@ -1362,12 +1394,12 @@ func ShAppend(buf *port.Cells, part *port.Cells, base int32, sizes *port.Cells, 
 	// of nought or less is a face with no em square and is not scaled.
 	var n int32 = ShBufferLen(part)
 	var before int32 = ShBufferLen(buf)
-	var chars int32 = port.CellsLen(sizes)
+	var chars int32 = int32(len(sizesV))
 	var i int32 = 0
 	for i < n {
 		var k int32 = 0
 		for k < 12 {
-			port.CellsPush(buf, port.CellsAt(part, (i*12)+k))
+			port.CellsPush(buf, partV[(i*12)+k])
 			k += 1
 		}
 		var row int32 = (before + i) * 12
@@ -1382,7 +1414,7 @@ func ShAppend(buf *port.Cells, part *port.Cells, base int32, sizes *port.Cells, 
 		}
 		if den > 0 {
 			if (c >= 0) && (c < chars) {
-				var num int32 = port.CellsAt(sizes, c)
+				var num int32 = sizesV[c]
 				if num > 0 {
 					port.CellsSet(buf, row+3, lu.LuScale(port.CellsAt(buf, row+3), num, den))
 					port.CellsSet(buf, row+4, lu.LuScale(port.CellsAt(buf, row+4), num, den))
@@ -1396,34 +1428,39 @@ func ShAppend(buf *port.Cells, part *port.Cells, base int32, sizes *port.Cells, 
 }
 
 func shSetRow(buf *port.Cells, i int32, g int32, cl int32, h int32, adv int32, xo int32, yo int32) int32 {
+	bufV := buf.V
 	// Everything but the attachment, which only a mark lookup writes.
-	port.CellsSet(buf, i*12, g)
-	port.CellsSet(buf, (i*12)+1, cl)
-	port.CellsSet(buf, (i*12)+2, h)
-	port.CellsSet(buf, (i*12)+3, adv)
-	port.CellsSet(buf, (i*12)+4, xo)
-	port.CellsSet(buf, (i*12)+5, yo)
+	bufV[i*12] = g
+	bufV[(i*12)+1] = cl
+	bufV[(i*12)+2] = h
+	bufV[(i*12)+3] = adv
+	bufV[(i*12)+4] = xo
+	bufV[(i*12)+5] = yo
 	return 0
 }
 
 func shSetAttach(buf *port.Cells, i int32, parent int32, kind int32) int32 {
-	port.CellsSet(buf, (i*12)+6, parent)
-	port.CellsSet(buf, (i*12)+7, kind)
+	bufV := buf.V
+	bufV[(i*12)+6] = parent
+	bufV[(i*12)+7] = kind
 	return 0
 }
 
 func shSetLig(buf *port.Cells, i int32, id int32, comp int32) int32 {
-	port.CellsSet(buf, (i*12)+8, id)
-	port.CellsSet(buf, (i*12)+9, comp)
+	bufV := buf.V
+	bufV[(i*12)+8] = id
+	bufV[(i*12)+9] = comp
 	return 0
 }
 
 func shSetMask(buf *port.Cells, i int32, mask int32) int32 {
-	port.CellsSet(buf, (i*12)+10, mask)
+	bufV := buf.V
+	bufV[(i*12)+10] = mask
 	return 0
 }
 
 func ShUnsafeAt(buf *port.Cells, i int32) int32 {
+	bufV := buf.V
 	// 1 when SPLITTING THE TEXT IN FRONT OF THIS GLYPH and shaping the
 	// two halves would not give what shaping the whole gives -- because
 	// a kern, a ligature or a joining form spans the boundary.
@@ -1436,11 +1473,12 @@ func ShUnsafeAt(buf *port.Cells, i int32) int32 {
 	//
 	// NEVER THE FIRST GLYPH: the break in front of everything is the
 	// start of the text, and no lookup spans that.
-	return port.CellsAt(buf, (i*12)+11)
+	return bufV[(i*12)+11]
 }
 
 func shSetUnsafe(buf *port.Cells, i int32, v int32) int32 {
-	port.CellsSet(buf, (i*12)+11, v)
+	bufV := buf.V
+	bufV[(i*12)+11] = v
 	return 0
 }
 
@@ -1755,26 +1793,27 @@ func ShCcc(cp int32) int32 {
 }
 
 func shOrder(buf *port.Cells) int32 {
+	bufV := buf.V
 	// Canonical ordering over (code point, cluster) pairs -- the same
 	// rule as `nz-order`, over a wider row.
-	var n int32 = port.CellsLen(buf) / 2
+	var n int32 = int32(len(bufV)) / 2
 	var going int32 = 1
 	for going == 1 {
 		going = 0
 		var i int32 = 1
 		for i < n {
-			var a int32 = port.CellsAt(buf, (i-1)*2)
-			var b int32 = port.CellsAt(buf, i*2)
+			var a int32 = bufV[(i-1)*2]
+			var b int32 = bufV[i*2]
 			var ca int32 = ShCcc(a)
 			var cb int32 = ShCcc(b)
 			if cb > 0 {
 				if ca > cb {
-					var ac int32 = port.CellsAt(buf, ((i-1)*2)+1)
-					var bc int32 = port.CellsAt(buf, (i*2)+1)
-					port.CellsSet(buf, (i-1)*2, b)
-					port.CellsSet(buf, ((i-1)*2)+1, bc)
-					port.CellsSet(buf, i*2, a)
-					port.CellsSet(buf, (i*2)+1, ac)
+					var ac int32 = bufV[((i-1)*2)+1]
+					var bc int32 = bufV[(i*2)+1]
+					bufV[(i-1)*2] = b
+					bufV[((i-1)*2)+1] = bc
+					bufV[i*2] = a
+					bufV[(i*2)+1] = ac
 					going = 1
 				}
 			}
@@ -1841,6 +1880,7 @@ func shRecompose(b []byte, buf *port.Cells) int32 {
 }
 
 func shFormClusters(buf *port.Cells) int32 {
+	bufV := buf.V
 	// HarfBuzz's default cluster level puts a mark in the cluster of
 	// the character before it, so a letter and its accent report ONE
 	// position in the text whether or not they compose -- which is what
@@ -1851,17 +1891,17 @@ func shFormClusters(buf *port.Cells) int32 {
 	// marks may have been reordered by combining class before this
 	// runs, so the base is not necessarily the one with the lowest
 	// number.
-	var n int32 = port.CellsLen(buf) / 2
+	var n int32 = int32(len(bufV)) / 2
 	var i int32 = 0
 	for i < n {
 		var end int32 = i + 1
 		var going int32 = 1
-		var low int32 = port.CellsAt(buf, (i*2)+1)
+		var low int32 = bufV[(i*2)+1]
 		for going == 1 {
 			if end >= n {
 				going = 0
-			} else if ShContinues(port.CellsAt(buf, end*2)) == 1 {
-				var c int32 = port.CellsAt(buf, (end*2)+1)
+			} else if ShContinues(bufV[end*2]) == 1 {
+				var c int32 = bufV[(end*2)+1]
 				if c < low {
 					low = c
 				}
@@ -1872,7 +1912,7 @@ func shFormClusters(buf *port.Cells) int32 {
 		}
 		var k int32 = i
 		for k < end {
-			port.CellsSet(buf, (k*2)+1, low)
+			bufV[(k*2)+1] = low
 			k += 1
 		}
 		i = end
@@ -1881,12 +1921,13 @@ func shFormClusters(buf *port.Cells) int32 {
 }
 
 func ShNormalize(b []byte, cps *port.Cells, out *port.Cells, work *port.Cells) int32 {
+	cpsV := cps.V
 	// The text, font-aware normalized, as (code point, cluster) pairs.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(cps)
+	var n int32 = int32(len(cpsV))
 	var i int32 = 0
 	for i < n {
-		var cp int32 = port.CellsAt(cps, i)
+		var cp int32 = cpsV[i]
 		shDecomposeInto(b, cp, i, out, work)
 		i += 1
 	}
@@ -2073,14 +2114,15 @@ func ShVisitsStart(ops *port.Cells, glyphs int32) int32 {
 }
 
 func ShVisit(ops *port.Cells) int32 {
+	opsV := ops.V
 	// 1, and one subtable visit spent, while the pass may try another.
-	if port.CellsLen(ops) < 5 {
+	if int32(len(opsV)) < 5 {
 		return 1
 	}
-	if port.CellsAt(ops, 4) <= 0 {
+	if opsV[4] <= 0 {
 		return 0
 	}
-	port.CellsSet(ops, 4, port.CellsAt(ops, 4)-1)
+	opsV[4] = (opsV[4] - 1)
 	return 1
 }
 
@@ -2092,20 +2134,22 @@ func ShNestStart(ops *port.Cells) int32 {
 }
 
 func ShNestEnter(ops *port.Cells) int32 {
+	opsV := ops.V
 	// 1, and one nested application spent, when another may run.
-	if port.CellsAt(ops, 0) <= 0 {
+	if opsV[0] <= 0 {
 		return 0
 	}
-	if port.CellsAt(ops, 1) >= ShMaxNesting() {
+	if opsV[1] >= ShMaxNesting() {
 		return 0
 	}
-	port.CellsSet(ops, 0, port.CellsAt(ops, 0)-1)
-	port.CellsSet(ops, 1, port.CellsAt(ops, 1)+1)
+	opsV[0] = (opsV[0] - 1)
+	opsV[1] = (opsV[1] + 1)
 	return 1
 }
 
 func ShNestLeave(ops *port.Cells) int32 {
-	port.CellsSet(ops, 1, port.CellsAt(ops, 1)-1)
+	opsV := ops.V
+	opsV[1] = (opsV[1] - 1)
 	return 0
 }
 
@@ -2117,26 +2161,27 @@ func shBaseCacheReset(ops *port.Cells) int32 {
 }
 
 func shPrevBase(b []byte, buf *port.Cells, at int32, ops *port.Cells) int32 {
+	opsV := ops.V
 	// `sh-prev-unskipped` with flags 8 (marks skipped), cached in `ops`.
-	if port.CellsLen(ops) < 4 {
+	if int32(len(opsV)) < 4 {
 		return shPrevUnskipped(b, buf, 8, at)
 	}
-	if port.CellsAt(ops, 3) > at {
-		port.CellsSet(ops, 2, -1)
-		port.CellsSet(ops, 3, 0)
+	if opsV[3] > at {
+		opsV[2] = -1
+		opsV[3] = 0
 	}
 	var j int32 = at - 1
-	var until int32 = port.CellsAt(ops, 3)
+	var until int32 = opsV[3]
 	for j >= until {
 		if ShSkipped(b, 8, ShGlyphAt(buf, j)) == 0 {
-			port.CellsSet(ops, 2, j)
+			opsV[2] = j
 			j = -1
 		} else {
 			j -= 1
 		}
 	}
-	port.CellsSet(ops, 3, at)
-	return port.CellsAt(ops, 2)
+	opsV[3] = at
+	return opsV[2]
 }
 
 func shCoverage(b []byte, cov int32, g int32) int32 {
@@ -2199,16 +2244,18 @@ func shLookupAt(b []byte, tbl int32, idx int32) int32 {
 }
 
 func shCopyRow(buf *port.Cells, to int32, from int32) int32 {
+	bufV := buf.V
 	var f int32 = 0
 	for f < 12 {
-		var v int32 = port.CellsAt(buf, (from*12)+f)
-		port.CellsSet(buf, (to*12)+f, v)
+		var v int32 = bufV[(from*12)+f]
+		bufV[(to*12)+f] = v
 		f += 1
 	}
 	return 0
 }
 
 func shMergeClusters(buf *port.Cells, from int32, to int32) int32 {
+	bufV := buf.V
 	// Everything between `from` and `to` reports the same position in
 	// the text -- the smallest of the ones it had.
 	//
@@ -2250,7 +2297,7 @@ func shMergeClusters(buf *port.Cells, from int32, to int32) int32 {
 	}
 	i = start
 	for i < end {
-		port.CellsSet(buf, (i*12)+1, low)
+		bufV[(i*12)+1] = low
 		i += 1
 	}
 	return 0
@@ -2338,6 +2385,7 @@ func shLigature(b []byte, flags int32, st int32, buf *port.Cells, at int32) int3
 }
 
 func shSingleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
+	bufV := buf.V
 	// One glyph for another. Format 1 adds a number to the glyph id,
 	// which is how a font says `the small capitals are two hundred and
 	// six glyphs along`; format 2 lists them.
@@ -2359,11 +2407,12 @@ func shSingleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	if made < 0 {
 		return 0
 	}
-	port.CellsSet(buf, at*12, made)
+	bufV[at*12] = made
 	return 1
 }
 
 func shAlternateSubst(b []byte, st int32, buf *port.Cells, at int32, selection int32) int32 {
+	bufV := buf.V
 	// One glyph for one of SEVERAL, and the shaper picks the first.
 	// Which one it should pick is the feature's business -- HarfBuzz
 	// takes the feature's VALUE as a one-based index -- and a feature
@@ -2380,7 +2429,7 @@ func shAlternateSubst(b []byte, st int32, buf *port.Cells, at int32, selection i
 	if selection > fontbytes.FbU16(b, setOff) {
 		return 0
 	}
-	port.CellsSet(buf, at*12, fontbytes.FbU16(b, setOff+(selection*2)))
+	bufV[at*12] = fontbytes.FbU16(b, setOff+(selection*2))
 	return 1
 }
 
@@ -3409,6 +3458,7 @@ func shCovMax(b []byte, cov int32) int32 {
 }
 
 func shCovMark(b []byte, cov int32, pd *port.Cells, at int32) int32 {
+	pdV := pd.V
 	// Every glyph the coverage table names, marked 1 in the digest
 	// whose glyph cells start at `at`.
 	var fmt int32 = fontbytes.FbU16(b, cov)
@@ -3416,7 +3466,7 @@ func shCovMark(b []byte, cov int32, pd *port.Cells, at int32) int32 {
 	var k int32 = 0
 	if fmt == 1 {
 		for k < n {
-			port.CellsSet(pd, at+fontbytes.FbU16(b, (cov+4)+(k*2)), 1)
+			pdV[at+fontbytes.FbU16(b, (cov+4)+(k*2))] = 1
 			k += 1
 		}
 	}
@@ -3426,7 +3476,7 @@ func shCovMark(b []byte, cov int32, pd *port.Cells, at int32) int32 {
 			var last int32 = fontbytes.FbU16(b, rec+2)
 			var g int32 = fontbytes.FbU16(b, rec)
 			for g <= last {
-				port.CellsSet(pd, at+g, 1)
+				pdV[at+g] = 1
 				g += 1
 			}
 			k += 1
@@ -3511,6 +3561,7 @@ func ShPosDigest(b []byte, tbl int32, idx int32, pd *port.Cells, f int32) int32 
 }
 
 func ShPosMay(pd *port.Cells, d int32, g int32) int32 {
+	pdV := pd.V
 	// 1 when the lookup whose digest is `d` may apply at glyph `g`.
 	if d < 0 {
 		return 1
@@ -3518,10 +3569,10 @@ func ShPosMay(pd *port.Cells, d int32, g int32) int32 {
 	if g < 0 {
 		return 0
 	}
-	if g >= port.CellsAt(pd, d) {
+	if g >= pdV[d] {
 		return 0
 	}
-	return port.CellsAt(pd, (d+1)+g)
+	return pdV[(d+1)+g]
 }
 
 func ShPositionX(b []byte, plan *port.Cells, buf *port.Cells, rtl int32, pd *port.Cells, f int32) int32 {
@@ -3731,6 +3782,7 @@ func ShPropagate(buf *port.Cells, rtl int32) int32 {
 }
 
 func ShReverseSubst(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int32 {
+	bufV := buf.V
 	// Reverse chaining single substitution, GSUB type 8, which is the
 	// one lookup that runs BACKWARDS over the buffer -- and the reason
 	// it exists: a rule whose context is what FOLLOWS can only be
@@ -3787,7 +3839,7 @@ func ShReverseSubst(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int3
 							if ok == 1 {
 								var made int32 = fontbytes.FbU16(b, (substOff+2)+(ci*2))
 								shMarkUnsafe(buf, at-back, (at+1)+ahead)
-								port.CellsSet(buf, at*12, made)
+								bufV[at*12] = made
 							}
 						}
 						at -= 1
@@ -4023,6 +4075,7 @@ func ShFlips(script int32, rtl int32) int32 {
 }
 
 func shNativeIndex(norm *port.Cells, n int32, i int32, flip int32) int32 {
+	normV := norm.V
 	// The `i`th of `n` normalized (code point, cluster) pairs in the
 	// order the shaper takes them: as they are, or with `flip` the
 	// graphemes reversed and each kept in its own order. A grapheme is
@@ -4036,13 +4089,13 @@ func shNativeIndex(norm *port.Cells, n int32, i int32, flip int32) int32 {
 	var seen int32 = 0
 	var found int32 = -1
 	for found < 0 {
-		var cl int32 = port.CellsAt(norm, ((hi-1)*2)+1)
+		var cl int32 = normV[((hi-1)*2)+1]
 		var lo int32 = hi - 1
 		var going int32 = 1
 		for going == 1 {
 			if lo == 0 {
 				going = 0
-			} else if port.CellsAt(norm, ((lo-1)*2)+1) == cl {
+			} else if normV[((lo-1)*2)+1] == cl {
 				lo -= 1
 			} else {
 				going = 0
@@ -4190,10 +4243,12 @@ func ShLegacyValue(b []byte, kern int32, left int32, right int32) int32 {
 }
 
 func shApplyLegacy(b []byte, script int32, lang int32, want *port.Cells, buf *port.Cells, rtl int32) int32 {
-	if port.CellsLen(want) == 0 {
+	wantV := want.V
+	bufV := buf.V
+	if int32(len(wantV)) == 0 {
 		return 0
 	}
-	if port.CellsAt(want, 0) != ShFeatureMarker() {
+	if wantV[0] != ShFeatureMarker() {
 		return 0
 	}
 	if ShFeatureValue(want, 1801810542) <= 0 {
@@ -4234,12 +4289,12 @@ func shApplyLegacy(b []byte, script int32, lang int32, want *port.Cells, buf *po
 					var dx int32 = ShXOffsetAt(buf, next)
 					ShSetAdvance(buf, i, ai+first)
 					ShSetAdvance(buf, next, aj+second)
-					port.CellsSet(buf, (next*12)+4, dx+second)
+					bufV[(next*12)+4] = (dx + second)
 				} else {
 					var dx int32 = ShXOffsetAt(buf, i)
 					ShSetAdvance(buf, i, ai+second)
 					ShSetAdvance(buf, next, aj+first)
-					port.CellsSet(buf, (i*12)+4, dx+second)
+					bufV[(i*12)+4] = (dx + second)
 				}
 				shMarkUnsafe(buf, i, next+1)
 			}
@@ -4868,13 +4923,14 @@ func shCutTable(b []byte, tbl int32, script int32, lang int32, want *port.Cells,
 }
 
 func ShCutFree(b []byte, script int32, lang int32, want *port.Cells, g int32) int32 {
+	wantV := want.V
 	// 1 when text shaped with this script, language and feature list
 	// may be cut in front of glyph `g` and the pieces shaped apart --
 	// the section's rules -- else 0. A joining script's plan and masks
 	// are another shaper (`sh-plan-arabic`), and a glyph the font does
 	// not have is no cut at all: 0 for both.
-	if port.CellsLen(want) > 0 {
-		if port.CellsAt(want, 0) == ShFeatureMarker() {
+	if int32(len(wantV)) > 0 {
+		if wantV[0] == ShFeatureMarker() {
 			if ShTable(b, 1801810542) >= 0 {
 				return 0
 			}

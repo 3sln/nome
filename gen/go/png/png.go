@@ -55,12 +55,13 @@ func PnCrcByte(crc int64, b int32) int64 {
 }
 
 func PnCrc(buf *port.Cells, from int32, to int32) int64 {
+	bufV := buf.V
 	// §5.5: a CRC-32 `initialized to all 1's` whose `transmitted
 	// value is the 1's complement of the final running CRC`.
 	var c int64 = PnCrcMask()
 	var i int32 = from
 	for i < to {
-		c = PnCrcByte(c, port.CellsAt(buf, i))
+		c = PnCrcByte(c, bufV[i])
 		i += 1
 	}
 	return c ^ PnCrcMask()
@@ -77,6 +78,7 @@ func pnBe32(out *port.Cells, v int64) int32 {
 }
 
 func pnChunk(out *port.Cells, t0 int32, t1 int32, t2 int32, t3 int32, body *port.Cells) int32 {
+	bodyV := body.V
 	// §5.3: a length that `counts only the data field, not itself,
 	// the chunk type, or the CRC`; four type bytes; the data; and a
 	// CRC `calculated on the preceding bytes in the chunk, including
@@ -86,7 +88,7 @@ func pnChunk(out *port.Cells, t0 int32, t1 int32, t2 int32, t3 int32, body *port
 	// THE TYPE ARRIVES AS FOUR NUMBERS, not as text: §5.3 says
 	// `encoders and decoders shall treat the chunk types as fixed
 	// binary values, not character strings`.
-	var n int32 = port.CellsLen(body)
+	var n int32 = int32(len(bodyV))
 	pnBe32(out, int64(n))
 	var at int32 = port.CellsLen(out)
 	port.CellsPush(out, t0)
@@ -95,7 +97,7 @@ func pnChunk(out *port.Cells, t0 int32, t1 int32, t2 int32, t3 int32, body *port
 	port.CellsPush(out, t3)
 	var i int32 = 0
 	for i < n {
-		var v int32 = port.CellsAt(body, i)
+		var v int32 = bodyV[i]
 		port.CellsPush(out, v)
 		i += 1
 	}
@@ -172,6 +174,7 @@ func PnSigned(v int32) int32 {
 }
 
 func pnAt(row *port.Cells, i int32) int32 {
+	rowV := row.V
 	// §9.2: `the bytes to the left of the first pixel in a scanline
 	// shall be treated as being zero`, and so shall `the entire prior
 	// scanline` for the first row -- which is why an empty arena
@@ -179,16 +182,17 @@ func pnAt(row *port.Cells, i int32) int32 {
 	if i < 0 {
 		return 0
 	}
-	if i >= port.CellsLen(row) {
+	if i >= int32(len(rowV)) {
 		return 0
 	}
-	return port.CellsAt(row, i)
+	return rowV[i]
 }
 
 func PnCost(cur *port.Cells, prev *port.Cells, t int32) int32 {
+	curV := cur.V
 	// What §12.7 compares: `the sum of absolute values of outputs`
 	// for one filter type over one scanline.
-	var n int32 = port.CellsLen(cur)
+	var n int32 = int32(len(curV))
 	var sum int32 = 0
 	var i int32 = 0
 	for i < n {
@@ -241,10 +245,11 @@ func PnScanline(buf *port.Cells, y int32, cur *port.Cells) int32 {
 }
 
 func PnRow(cur *port.Cells, prev *port.Cells, raw *port.Cells) int32 {
+	curV := cur.V
 	// §7.3: the scanline `transformed into an equal length sequence
 	// of bytes preceded by a filter type byte`.
 	var t int32 = PnChoose(cur, prev)
-	var n int32 = port.CellsLen(cur)
+	var n int32 = int32(len(curV))
 	var i int32 = 0
 	port.CellsPush(raw, t)
 	for i < n {
@@ -256,11 +261,12 @@ func PnRow(cur *port.Cells, prev *port.Cells, raw *port.Cells) int32 {
 }
 
 func pnCopy(src *port.Cells, dst *port.Cells) int32 {
+	srcV := src.V
 	port.CellsDrop(dst, 0)
-	var n int32 = port.CellsLen(src)
+	var n int32 = int32(len(srcV))
 	var i int32 = 0
 	for i < n {
-		var v int32 = port.CellsAt(src, i)
+		var v int32 = srcV[i]
 		port.CellsPush(dst, v)
 		i += 1
 	}

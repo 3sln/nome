@@ -45,6 +45,7 @@ func tpLayer(kind int32) int32 {
 }
 
 func tpOrder(boxes *port.Cells, model *port.Cells, members *port.Cells, steps *port.Cells) int32 {
+	membersV := members.V
 	var out *port.Cells = port.NewCells()
 	var n int32 = paint.PaSteps(steps)
 	var i int32 = 0
@@ -62,7 +63,7 @@ func tpOrder(boxes *port.Cells, model *port.Cells, members *port.Cells, steps *p
 						var member int32 = tableindex.TiLo(members, b)
 						var end int32 = tableindex.TiHi(members, b)
 						for member < end {
-							var q int32 = port.CellsAt(members, member)
+							var q int32 = membersV[member]
 							if tabledata.TdBase(model, q) >= 0 {
 								if tabledata.TdAt(model, q, tabledata.TdGrid()) == b {
 									if layer == 6 {
@@ -176,6 +177,8 @@ func TpPlacementIndex(model *port.Cells, placed *port.Cells, n int32, byBox *por
 }
 
 func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, imgs *port.Cells, placed *port.Cells, frags *port.Cells, model *port.Cells, byBox *port.Cells, byGrid *port.Cells, donor int32, colours *port.Cells) int32 {
+	byBoxV := byBox.V
+	byGridV := byGrid.V
 	var ref int32 = port.CellsLen(colours)
 	var end int32 = tableindex.TiHi(byBox, donor)
 	var member int32 = tableindex.TiLo(byBox, donor)
@@ -184,14 +187,14 @@ func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 	var grid int32 = tabledata.TdAt(model, donor, tabledata.TdGrid())
 	port.CellsPush(colours, 0)
 	for member < end {
-		p = port.CellsAt(byBox, member)
+		p = byBoxV[member]
 		if round.RdFpAt(placed, p, round.RdFpBox()) == donor {
 			var page int32 = round.RdFpAt(placed, p, round.RdFpPage())
 			var q int32 = 0
 			var inner int32 = tableindex.TiLo(byGrid, grid)
 			var innerEnd int32 = tableindex.TiHi(byGrid, grid)
 			for inner < innerEnd {
-				q = port.CellsAt(byGrid, inner)
+				q = byGridV[inner]
 				var cell int32 = round.RdFpAt(placed, q, round.RdFpBox())
 				var take int32 = 0
 				if (tabledata.TdBase(model, cell) >= 0) && (round.RdFpAt(placed, q, round.RdFpPage()) == page) {
@@ -229,13 +232,15 @@ func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 }
 
 func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *port.Cells, byGrid *port.Cells, grid int32, page int32, ltr int32, xs *port.Cells) int32 {
+	byGridV := byGrid.V
+	xsV := xs.V
 	var np int32 = tableindex.TiHi(byGrid, grid)
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var origins *port.Cells = port.NewCells()
 	var p int32 = 0
 	var member int32 = tableindex.TiLo(byGrid, grid)
 	for member < np {
-		p = port.CellsAt(byGrid, member)
+		p = byGridV[member]
 		if round.RdFpAt(placed, p, round.RdFpBox()) == grid {
 			var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
 			for port.CellsLen(origins) <= pg {
@@ -251,7 +256,7 @@ func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *p
 	var origin int32 = port.CellsAt(origins, page)
 	member = tableindex.TiLo(byGrid, grid)
 	for member < np {
-		p = port.CellsAt(byGrid, member)
+		p = byGridV[member]
 		var b int32 = round.RdFpAt(placed, p, round.RdFpBox())
 		var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
 		if tabledata.TdBase(model, b) >= 0 {
@@ -264,11 +269,11 @@ func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *p
 					var x int32 = (round.RdFpAt(placed, p, round.RdFpInline()) - oldOrigin) + origin
 					var w int32 = tpSize(placed, frags, p, fragment.FfInlineSize())
 					if ltr == 1 {
-						port.CellsSet(xs, c, x)
-						port.CellsSet(xs, c+cs, x+w)
+						xsV[c] = x
+						xsV[c+cs] = (x + w)
 					} else {
-						port.CellsSet(xs, c, x+w)
-						port.CellsSet(xs, c+cs, x)
+						xsV[c] = (x + w)
+						xsV[c+cs] = x
 					}
 				}
 			}
@@ -279,14 +284,14 @@ func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *p
 	// their equal distribution and start-side remainders are the solver's.
 	var i int32 = 0
 	for i < nc {
-		if port.CellsAt(xs, i) > -2147483647 {
+		if xsV[i] > -2147483647 {
 			var j int32 = i + 1
-			for (j <= nc) && (port.CellsAt(xs, j) == -2147483647) {
+			for (j <= nc) && (xsV[j] == -2147483647) {
 				j += 1
 			}
 			if j <= nc {
-				var left int32 = port.CellsAt(xs, i)
-				var right int32 = port.CellsAt(xs, j)
+				var left int32 = xsV[i]
+				var right int32 = xsV[j]
 				var span int32 = j - i
 				var distance int32 = right - left
 				var sign int32 = 1
@@ -302,7 +307,7 @@ func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *p
 					if odd > rest {
 						odd = rest
 					}
-					port.CellsSet(xs, i+k, left+(sign*((k*share)+odd)))
+					xsV[i+k] = (left + (sign * ((k * share) + odd)))
 					k += 1
 				}
 				i = j - 1
@@ -314,6 +319,7 @@ func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *p
 }
 
 func tpLines(boxes *port.Cells, model *port.Cells, sourceModel *port.Cells, placed *port.Cells, frags *port.Cells, byGrid *port.Cells, grid int32, page int32, ltr int32, xs *port.Cells, ys *port.Cells) int32 {
+	byGridV := byGrid.V
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var n int32 = tableindex.TiHi(byGrid, grid)
@@ -330,7 +336,7 @@ func tpLines(boxes *port.Cells, model *port.Cells, sourceModel *port.Cells, plac
 		i += 1
 	}
 	for member < n {
-		p = port.CellsAt(byGrid, member)
+		p = byGridV[member]
 		var b int32 = round.RdFpAt(placed, p, round.RdFpBox())
 		if (round.RdFpAt(placed, p, round.RdFpPage()) == page) && (tabledata.TdBase(model, b) >= 0) {
 			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
@@ -363,8 +369,10 @@ func tpLines(boxes *port.Cells, model *port.Cells, sourceModel *port.Cells, plac
 }
 
 func TpPageModel(boxes *port.Cells, model *port.Cells, objects *port.Cells, placed *port.Cells, byGrid *port.Cells, grid int32, page int32, out *port.Cells) int32 {
+	objectsV := objects.V
+	byGridV := byGrid.V
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
-	var nb int32 = port.CellsLen(objects)
+	var nb int32 = int32(len(objectsV))
 	var np int32 = tableindex.TiHi(byGrid, grid)
 	var member int32 = tableindex.TiLo(byGrid, grid)
 	var rowMap *port.Cells = port.NewCells()
@@ -380,7 +388,7 @@ func TpPageModel(boxes *port.Cells, model *port.Cells, objects *port.Cells, plac
 	port.CellsDrop(out, port.CellsLen(model))
 	var object int32 = 0
 	for object < nb {
-		var base int32 = tabledata.TdBase(model, port.CellsAt(objects, object))
+		var base int32 = tabledata.TdBase(model, objectsV[object])
 		var field int32 = 0
 		for field < tabledata.TdStride() {
 			port.CellsSet(out, base+field, port.CellsAt(model, base+field))
@@ -394,7 +402,7 @@ func TpPageModel(boxes *port.Cells, model *port.Cells, objects *port.Cells, plac
 		i += 1
 	}
 	for member < np {
-		p = port.CellsAt(byGrid, member)
+		p = byGridV[member]
 		var rb int32 = round.RdFpAt(placed, p, round.RdFpBox())
 		if round.RdFpAt(placed, p, round.RdFpPage()) == page {
 			if tabledata.TdBase(model, rb) >= 0 {
@@ -410,7 +418,7 @@ func TpPageModel(boxes *port.Cells, model *port.Cells, objects *port.Cells, plac
 	}
 	var objectAt int32 = 0
 	for objectAt < nb {
-		b = port.CellsAt(objects, objectAt)
+		b = objectsV[objectAt]
 		if tabledata.TdBase(model, b) >= 0 {
 			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
 				var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
@@ -462,27 +470,30 @@ func TpPageModel(boxes *port.Cells, model *port.Cells, objects *port.Cells, plac
 }
 
 func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, page int32, original *port.Cells, out *port.Cells) int32 {
+	modelV := model.V
+	xsV := xs.V
+	ysV := ys.V
 	var start int32 = tabledata.TdAt(model, grid, tabledata.TdEdges())
 	var end int32 = start + tabledata.TdAt(model, grid, tabledata.TdNedges())
 	var at int32 = start
 	var count int32 = 0
 	for at < end {
-		var axis int32 = port.CellsAt(model, at)
-		var r int32 = port.CellsAt(model, at+1)
-		var c int32 = port.CellsAt(model, at+2)
-		var width int32 = port.CellsAt(model, at+3)
-		var style int32 = port.CellsAt(model, at+4)
-		var winner int32 = port.CellsAt(model, at+5)
-		var side int32 = port.CellsAt(model, at+6)
-		var x int32 = port.CellsAt(xs, c)
-		var y int32 = port.CellsAt(ys, r)
+		var axis int32 = modelV[at]
+		var r int32 = modelV[at+1]
+		var c int32 = modelV[at+2]
+		var width int32 = modelV[at+3]
+		var style int32 = modelV[at+4]
+		var winner int32 = modelV[at+5]
+		var side int32 = modelV[at+6]
+		var x int32 = xsV[c]
+		var y int32 = ysV[r]
 		var xend int32 = x
 		var yend int32 = y
 		var paintside int32 = 0
 		if axis == 0 {
-			xend = port.CellsAt(xs, c+1)
+			xend = xsV[c+1]
 		} else {
-			yend = port.CellsAt(ys, r+1)
+			yend = ysV[r+1]
 			paintside = 3
 		}
 		if (width > 0) && ((x > -2147483647) && ((xend > -2147483647) && ((y > -2147483647) && (yend > -2147483647)))) {
@@ -515,6 +526,7 @@ func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, 
 }
 
 func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, imgs *port.Cells, root int32, vw int32, vh int32, steps *port.Cells, colours *port.Cells, borders *port.Cells, tags *port.Cells, lattice *port.Cells) int32 {
+	latticeV := lattice.V
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	var has int32 = 0
@@ -556,7 +568,7 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 			var image int32 = borderimage.BeFind(lattice, b)
 			if image >= 0 {
 				if (collapse == 1) || ((kind == display.ItTableCell()) && ((tabledata.TdAt(model, b, tabledata.TdHide()) == 1) && (tpEmpty(boxes, kids, nodes, text, imgs, b) == 1))) {
-					port.CellsSet(lattice, image+1, -1)
+					latticeV[image+1] = -1
 				}
 			}
 			if kind == display.ItTableCell() {

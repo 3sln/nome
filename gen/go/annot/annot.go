@@ -31,6 +31,7 @@ func wsCp(c int32) int32 {
 }
 
 func MustEncode(text *port.Cells, at int32, span int32, noSpace int32) int32 {
+	textV := text.V
 	// Does this payload have to be encoded? `no-space` for a payload
 	// that sits in a SPACE-SEPARATED LIST -- a version token -- which
 	// is a fact about the container and not a second rule about
@@ -39,32 +40,32 @@ func MustEncode(text *port.Cells, at int32, span int32, noSpace int32) int32 {
 		return 0
 	}
 	if span >= 4 {
-		if port.CellsAt(text, at) == 98 {
-			if port.CellsAt(text, at+1) == 54 {
-				if port.CellsAt(text, at+2) == 52 {
-					if port.CellsAt(text, at+3) == 58 {
+		if textV[at] == 98 {
+			if textV[at+1] == 54 {
+				if textV[at+2] == 52 {
+					if textV[at+3] == 58 {
 						return 1
 					}
 				}
 			}
 		}
 	}
-	if port.CellsAt(text, at) == 62 {
+	if textV[at] == 62 {
 		return 1
 	}
 	if span >= 2 {
-		if port.CellsAt(text, at) == 45 {
-			if port.CellsAt(text, at+1) == 62 {
+		if textV[at] == 45 {
+			if textV[at+1] == 62 {
 				return 1
 			}
 		}
 	}
-	if port.CellsAt(text, at+(span-1)) == 45 {
+	if textV[at+(span-1)] == 45 {
 		return 1
 	}
 	var k int32 = 0
 	for k < span {
-		var c int32 = port.CellsAt(text, at+k)
+		var c int32 = textV[at+k]
 		if noSpace == 1 {
 			if wsCp(c) == 1 {
 				return 1
@@ -72,7 +73,7 @@ func MustEncode(text *port.Cells, at int32, span int32, noSpace int32) int32 {
 		}
 		if c == 45 {
 			if (k + 1) < span {
-				if port.CellsAt(text, at+(k+1)) == 45 {
+				if textV[at+(k+1)] == 45 {
 					return 1
 				}
 			}
@@ -83,6 +84,7 @@ func MustEncode(text *port.Cells, at int32, span int32, noSpace int32) int32 {
 }
 
 func WritePayload(out *port.Cells, text *port.Cells, at int32, span int32, noSpace int32) int32 {
+	textV := text.V
 	// A payload into `out`, verbatim or encoded. Answers 1 if it
 	// encoded.
 	//
@@ -95,7 +97,7 @@ func WritePayload(out *port.Cells, text *port.Cells, at int32, span int32, noSpa
 	if MustEncode(text, at, span, noSpace) == 0 {
 		var k int32 = 0
 		for k < span {
-			port.CellsPush(out, port.CellsAt(text, at+k))
+			port.CellsPush(out, textV[at+k])
 			k += 1
 		}
 		return 0
@@ -121,9 +123,10 @@ func ReadPayload(out *port.Cells, text *port.Cells, at int32, span int32) int32 
 }
 
 func runAt(out *port.Cells, text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	var k int32 = 0
 	for k < span {
-		port.CellsPush(out, port.CellsAt(text, at+k))
+		port.CellsPush(out, textV[at+k])
 		k += 1
 	}
 	return span
@@ -230,6 +233,7 @@ func CommentLen(nodes *port.Cells, n int32) int32 {
 }
 
 func Marked(text *port.Cells, at int32, span int32, which int32) int32 {
+	textV := text.V
 	// Does this comment's data begin with the marker, and end or
 	// continue with a space? `nome:registryx` is not a registry
 	// comment, and a prefix test alone would say it was.
@@ -238,7 +242,7 @@ func Marked(text *port.Cells, at int32, span int32, which int32) int32 {
 	}
 	var k int32 = 0
 	for k < markerLen() {
-		if port.CellsAt(text, at+k) != markerCp(which, k) {
+		if textV[at+k] != markerCp(which, k) {
 			return 0
 		}
 		k += 1
@@ -246,7 +250,7 @@ func Marked(text *port.Cells, at int32, span int32, which int32) int32 {
 	if span == markerLen() {
 		return 1
 	}
-	if wsCp(port.CellsAt(text, at+markerLen())) == 1 {
+	if wsCp(textV[at+markerLen()]) == 1 {
 		return 1
 	}
 	return 0
@@ -448,30 +452,32 @@ func ReadRegistry(reg *port.Cells, tmp *port.Cells, text *port.Cells, at int32, 
 }
 
 func EncodedPayload(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// Does this payload carry the `b64:` marker?
 	if span < 4 {
 		return 0
 	}
-	if port.CellsAt(text, at) != 98 {
+	if textV[at] != 98 {
 		return 0
 	}
-	if port.CellsAt(text, at+1) != 54 {
+	if textV[at+1] != 54 {
 		return 0
 	}
-	if port.CellsAt(text, at+2) != 52 {
+	if textV[at+2] != 52 {
 		return 0
 	}
-	if port.CellsAt(text, at+3) != 58 {
+	if textV[at+3] != 58 {
 		return 0
 	}
 	return 1
 }
 
 func entryEnd(text *port.Cells, at int32, end int32) int32 {
+	textV := text.V
 	// Where one entry of the space-separated list stops.
 	var i int32 = at
 	for i < end {
-		if wsCp(port.CellsAt(text, i)) == 1 {
+		if wsCp(textV[i]) == 1 {
 			return i
 		}
 		i += 1
@@ -480,12 +486,13 @@ func entryEnd(text *port.Cells, at int32, end int32) int32 {
 }
 
 func atSign(text *port.Cells, at int32, end int32) int32 {
+	textV := text.V
 	// The FIRST `@` in an entry, or -1. The first, because a token is
 	// opaque and may hold one -- what it may not hold is whitespace,
 	// which is what `write-payload` is told when it writes one.
 	var i int32 = at
 	for i < end {
-		if port.CellsAt(text, i) == 64 {
+		if textV[i] == 64 {
 			return i
 		}
 		i += 1

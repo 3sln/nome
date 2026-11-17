@@ -99,11 +99,12 @@ func SlPrepare(pictures [][]byte, prepared *port.Cells) int32 {
 }
 
 func SlApply(prepared *port.Cells, images *port.Cells, tags *port.Cells) int32 {
+	preparedV := prepared.V
 	if port.CellsLen(tags) == 0 {
 		return 0
 	}
 	var prefix int32 = imagemeta.ImPrefix(prepared, imagemeta.ImSvgAltMagic())
-	var end int32 = port.CellsLen(prepared) - 2
+	var end int32 = int32(len(preparedV)) - 2
 	var box int32 = 0
 	if prefix >= end {
 		return 0
@@ -113,14 +114,14 @@ func SlApply(prepared *port.Cells, images *port.Cells, tags *port.Cells) int32 {
 		var owner int32 = tagged.StOwner(tags, box)
 		var at int32 = prefix
 		for (at + 2) < end {
-			var count int32 = port.CellsAt(prepared, at+2)
+			var count int32 = preparedV[at+2]
 			var label *port.Cells = port.NewCells()
 			if (count < 0) || (count > (end - at - 3)) {
 				return 0
 			}
-			if (owner >= 0) && (port.CellsAt(prepared, at) == id) {
+			if (owner >= 0) && (preparedV[at] == id) {
 				svgasset.SaCopy(prepared, at+3, count, label)
-				if port.CellsAt(prepared, at+1) < 0 {
+				if preparedV[at+1] < 0 {
 					tagged.StSvgAlt(tags, owner, label, 1)
 				} else {
 					tagged.StSvgAlt(tags, owner, label, 0)

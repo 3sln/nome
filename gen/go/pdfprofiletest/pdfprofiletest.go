@@ -34,13 +34,14 @@ func field(meta *port.Cells, key int32, value []byte) int32 {
 }
 
 func includes(hay *port.Cells, needle []byte) int32 {
+	hayV := hay.V
 	var i int32 = 0
-	for i < port.CellsLen(hay) {
+	for i < int32(len(hayV)) {
 		var j int32 = 0
 		var good int32 = 1
 		for j < port.BlobLen(needle) {
-			if (i + j) < port.CellsLen(hay) {
-				if port.CellsAt(hay, i+j) != port.BlobU8(needle, j) {
+			if (i + j) < int32(len(hayV)) {
+				if hayV[i+j] != port.BlobU8(needle, j) {
 					good = 0
 				}
 			} else {

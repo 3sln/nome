@@ -20,10 +20,11 @@ import (
 )
 
 func mcNext(rng *port.Cells) int32 {
-	var s int32 = port.CellsAt(rng, 0)
+	rngV := rng.V
+	var s int32 = rngV[0]
 	var m int32 = (s * 75) + 74
 	var v int32 = m - ((m / 65537) * 65537)
-	port.CellsSet(rng, 0, v)
+	rngV[0] = v
 	return v
 }
 
@@ -151,12 +152,14 @@ func mcDoc(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model *port.C
 }
 
 func mcSame(a *port.Cells, b *port.Cells) int32 {
-	if port.CellsLen(a) != port.CellsLen(b) {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
 		return 0
 	}
 	var i int32 = 0
-	for i < port.CellsLen(a) {
-		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
 			return 0
 		}
 		i += 1
@@ -165,10 +168,11 @@ func mcSame(a *port.Cells, b *port.Cells) int32 {
 }
 
 func mcCopy(from *port.Cells, to *port.Cells) int32 {
+	fromV := from.V
 	port.CellsDrop(to, 0)
 	var i int32 = 0
-	for i < port.CellsLen(from) {
-		port.CellsPush(to, port.CellsAt(from, i))
+	for i < int32(len(fromV)) {
+		port.CellsPush(to, fromV[i])
 		i += 1
 	}
 	return 0

@@ -15,6 +15,7 @@ import (
 )
 
 func scope(body *port.Cells, out *port.Cells) int32 {
+	bodyV := body.V
 	var path *port.Cells = port.NewCells()
 	var mask *port.Cells = port.NewCells()
 	vectorpath.VpMove(path, 0, 0)
@@ -24,12 +25,12 @@ func scope(body *port.Cells, out *port.Cells) int32 {
 	vectorpath.VpClose(path)
 	displaylist.DlPutCurve(mask, 0, 0, -1, path)
 	port.CellsPush(out, 20)
-	port.CellsPush(out, 3+port.CellsLen(mask)+port.CellsLen(body))
+	port.CellsPush(out, 3+port.CellsLen(mask)+int32(len(bodyV)))
 	port.CellsPush(out, 6400)
 	port.CellsPush(out, 6400)
 	port.CellsPush(out, port.CellsLen(mask))
 	imagemeta.ImCopy(mask, 0, port.CellsLen(mask), out)
-	imagemeta.ImCopy(body, 0, port.CellsLen(body), out)
+	imagemeta.ImCopy(body, 0, int32(len(bodyV)), out)
 	return 0
 }
 

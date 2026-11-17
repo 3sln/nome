@@ -8,28 +8,31 @@ import (
 )
 
 func TiLo(ix *port.Cells, key int32) int32 {
+	ixV := ix.V
 	if key < 0 {
 		return 0
 	}
-	if key >= port.CellsAt(ix, 0) {
+	if key >= ixV[0] {
 		return 0
 	}
-	return port.CellsAt(ix, key+1)
+	return ixV[key+1]
 }
 
 func TiHi(ix *port.Cells, key int32) int32 {
+	ixV := ix.V
 	if key < 0 {
 		return 0
 	}
-	if key >= port.CellsAt(ix, 0) {
+	if key >= ixV[0] {
 		return 0
 	}
-	return port.CellsAt(ix, key+2)
+	return ixV[key+2]
 }
 
 func TiIndex(keys *port.Cells, count int32, out *port.Cells) int32 {
+	keysV := keys.V
 	var next *port.Cells = port.NewCells()
-	var n int32 = port.CellsLen(keys)
+	var n int32 = int32(len(keysV))
 	var i int32 = 0
 	var sum int32 = count + 2
 	port.CellsDrop(out, 0)
@@ -39,7 +42,7 @@ func TiIndex(keys *port.Cells, count int32, out *port.Cells) int32 {
 	}
 	i = 0
 	for i < n {
-		var key int32 = port.CellsAt(keys, i)
+		var key int32 = keysV[i]
 		if (key >= 0) && (key < count) {
 			port.CellsSet(next, key, port.CellsAt(next, key)+1)
 		}
@@ -60,7 +63,7 @@ func TiIndex(keys *port.Cells, count int32, out *port.Cells) int32 {
 	}
 	i = 0
 	for i < n {
-		var key int32 = port.CellsAt(keys, i)
+		var key int32 = keysV[i]
 		if (key >= 0) && (key < count) {
 			var at int32 = port.CellsAt(next, key)
 			port.CellsSet(out, at, i)

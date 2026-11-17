@@ -92,11 +92,13 @@ func clampSize(v int32) int32 {
 }
 
 func CsCount(spaces *port.Cells) int32 {
-	return port.CellsLen(spaces) / CsStride()
+	spacesV := spaces.V
+	return int32(len(spacesV)) / CsStride()
 }
 
 func CsAt(spaces *port.Cells, row int32, field int32) int32 {
-	return port.CellsAt(spaces, (row*CsStride())+field)
+	spacesV := spaces.V
+	return spacesV[(row*CsStride())+field]
 }
 
 func CsUsedDir(spaces *port.Cells, row int32) int32 {

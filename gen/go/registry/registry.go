@@ -30,15 +30,18 @@ func GfTokenLen() int32 {
 }
 
 func RegCount(reg *port.Cells) int32 {
-	return port.CellsLen(reg) / RegStride()
+	regV := reg.V
+	return int32(len(regV)) / RegStride()
 }
 
 func RegAt(reg *port.Cells, r int32, f int32) int32 {
-	return port.CellsAt(reg, (r*RegStride())+f)
+	regV := reg.V
+	return regV[(r*RegStride())+f]
 }
 
 func regSet(reg *port.Cells, r int32, f int32, v int32) int32 {
-	port.CellsSet(reg, (r*RegStride())+f, v)
+	regV := reg.V
+	regV[(r*RegStride())+f] = v
 	return 0
 }
 
@@ -284,6 +287,7 @@ func pcenChar(c int32) int32 {
 }
 
 func CustomName(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// Is this a VALID CUSTOM ELEMENT NAME? Begins with an ASCII
 	// lowercase letter, holds at least one `-`, is made only of
 	// `PCENChar`, and is none of the eight names the spec reserves.
@@ -295,7 +299,7 @@ func CustomName(text *port.Cells, at int32, span int32) int32 {
 	if span <= 0 {
 		return 0
 	}
-	var first int32 = port.CellsAt(text, at)
+	var first int32 = textV[at]
 	if first < 97 {
 		return 0
 	}
@@ -305,7 +309,7 @@ func CustomName(text *port.Cells, at int32, span int32) int32 {
 	var k int32 = 0
 	var dash int32 = 0
 	for k < span {
-		var c int32 = port.CellsAt(text, at+k)
+		var c int32 = textV[at+k]
 		if pcenChar(c) == 0 {
 			return 0
 		}

@@ -26,11 +26,12 @@ func lbCount(t []byte, rows *port.Cells, el int32, slot int32) int32 {
 }
 
 func lbValue(t []byte, rows *port.Cells, el int32, slot int32) int32 {
+	rowsV := rows.V
 	var row int32 = usedtext.UtAt(rows, el, slot)
 	if row < 0 {
 		return breaks.BkAuto()
 	}
-	return breaks.BkValueSpan(t, port.CellsAt(rows, row), port.CellsAt(rows, row)+port.CellsAt(rows, row+1))
+	return breaks.BkValueSpan(t, rowsV[row], rowsV[row]+rowsV[row+1])
 }
 
 func lbMonolith(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
@@ -121,6 +122,7 @@ func LbFill(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, ro
 }
 
 func lbBlankText(boxes *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
+	textV := text.V
 	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 	if el < 0 {
 		return 0
@@ -136,7 +138,7 @@ func lbBlankText(boxes *port.Cells, nodes *port.Cells, text *port.Cells, t []byt
 		return 0
 	}
 	for i < span {
-		var c int32 = port.CellsAt(text, at+i)
+		var c int32 = textV[at+i]
 		if (c != 32) && (c != 9) {
 			if (c != 10) && ((c != 13) && (c != 12)) {
 				return 0

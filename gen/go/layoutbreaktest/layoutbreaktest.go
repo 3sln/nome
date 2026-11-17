@@ -24,10 +24,11 @@ func zeros(out *port.Cells, count int32) int32 {
 }
 
 func value(rows *port.Cells, el int32, slot int32, from int32, span int32) int32 {
+	rowsV := rows.V
 	var at int32 = usedtext.UtAt(rows, el, slot)
-	port.CellsSet(rows, at, from)
-	port.CellsSet(rows, at+1, span)
-	port.CellsSet(rows, at+2, el)
+	rowsV[at] = from
+	rowsV[at+1] = span
+	rowsV[at+2] = el
 	return 0
 }
 

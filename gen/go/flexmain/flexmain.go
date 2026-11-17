@@ -36,19 +36,23 @@ func MnJustifyNormal() int32 {
 }
 
 func MnCount(items *port.Cells) int32 {
-	return port.CellsLen(items) / 3
+	itemsV := items.V
+	return int32(len(itemsV)) / 3
 }
 
 func MnSize(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, i*3)
+	itemsV := items.V
+	return itemsV[i*3]
 }
 
 func MnAutoStart(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*3)+1)
+	itemsV := items.V
+	return itemsV[(i*3)+1]
 }
 
 func MnAutoEnd(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*3)+2)
+	itemsV := items.V
+	return itemsV[(i*3)+2]
 }
 
 func MnTotal(items *port.Cells) int32 {

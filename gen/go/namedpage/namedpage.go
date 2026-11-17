@@ -19,6 +19,7 @@ func NpAuto() int32 {
 }
 
 func NpApplies(pages *port.Cells, box int32) int32 {
+	pagesV := pages.V
 	// Does `page` apply to this box? A box past the end of the arena
 	// reads NOUGHT, so a caller that filled nothing gets a document
 	// where the property applies nowhere -- which is a document of one
@@ -27,33 +28,35 @@ func NpApplies(pages *port.Cells, box int32) int32 {
 		return 0
 	}
 	var at int32 = box * NpStride()
-	if at >= port.CellsLen(pages) {
+	if at >= int32(len(pagesV)) {
 		return 0
 	}
-	return port.CellsAt(pages, at)
+	return pagesV[at]
 }
 
 func NpFrom(pages *port.Cells, box int32) int32 {
+	pagesV := pages.V
 	// Where this box's specified name begins, or -1 for `auto`.
 	if box < 0 {
 		return NpAuto()
 	}
 	var at int32 = (box * NpStride()) + 1
-	if at >= port.CellsLen(pages) {
+	if at >= int32(len(pagesV)) {
 		return NpAuto()
 	}
-	return port.CellsAt(pages, at)
+	return pagesV[at]
 }
 
 func NpTo(pages *port.Cells, box int32) int32 {
+	pagesV := pages.V
 	if box < 0 {
 		return NpAuto()
 	}
 	var at int32 = (box * NpStride()) + 2
-	if at >= port.CellsLen(pages) {
+	if at >= int32(len(pagesV)) {
 		return NpAuto()
 	}
-	return port.CellsAt(pages, at)
+	return pagesV[at]
 }
 
 func NpResolve(boxes *port.Cells, kids *port.Cells, pages *port.Cells, out *port.Cells) int32 {
@@ -106,15 +109,16 @@ func NpResolve(boxes *port.Cells, kids *port.Cells, pages *port.Cells, out *port
 }
 
 func NpUsed(out *port.Cells, box int32) int32 {
+	outV := out.V
 	// The box whose name is this box's used value, read back out of
 	// `np-resolve`'s answer. -1 is the empty string.
 	if box < 0 {
 		return -1
 	}
-	if box >= port.CellsLen(out) {
+	if box >= int32(len(outV)) {
 		return -1
 	}
-	return port.CellsAt(out, box)
+	return outV[box]
 }
 
 func NpStart(boxes *port.Cells, kids *port.Cells, pages *port.Cells, out *port.Cells, box int32) int32 {

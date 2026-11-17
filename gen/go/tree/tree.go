@@ -133,11 +133,13 @@ func StateSize() int32 {
 }
 
 func Stg(st *port.Cells, f int32) int32 {
-	return port.CellsAt(st, f)
+	stV := st.V
+	return stV[f]
 }
 
 func TmsCount(st *port.Cells) int32 {
-	return port.CellsLen(st) - StateSize()
+	stV := st.V
+	return int32(len(stV)) - StateSize()
 }
 
 func TmsPush(st *port.Cells, mode int32) int32 {
@@ -155,15 +157,17 @@ func TmsPop(st *port.Cells) int32 {
 }
 
 func TmsTop(st *port.Cells) int32 {
-	var n int32 = port.CellsLen(st)
+	stV := st.V
+	var n int32 = int32(len(stV))
 	if n <= StateSize() {
 		return -1
 	}
-	return port.CellsAt(st, n-1)
+	return stV[n-1]
 }
 
 func Sts(st *port.Cells, f int32, v int32) int32 {
-	port.CellsSet(st, f, v)
+	stV := st.V
+	stV[f] = v
 	return 0
 }
 
@@ -372,13 +376,14 @@ func SynthName(text *port.Cells, tag int32) int32 {
 }
 
 func Current(stack *port.Cells) int32 {
+	stackV := stack.V
 	// The current node. -1 where the stack is empty, which happens only
 	// before the `html` element exists.
-	var n int32 = port.CellsLen(stack)
+	var n int32 = int32(len(stackV))
 	if n <= 0 {
 		return -1
 	}
-	return port.CellsAt(stack, n-1)
+	return stackV[n-1]
 }
 
 func CurrentTag(nodes *port.Cells, stack *port.Cells) int32 {
@@ -522,6 +527,7 @@ func scopeStops(t int32, space int32, kind int32) int32 {
 }
 
 func InScope(nodes *port.Cells, stack *port.Cells, tag int32, kind int32) int32 {
+	stackV := stack.V
 	// "Has an element in scope". Walks down from the current node and
 	// stops at the first SCOPING element -- which is why the walk is
 	// not simply a search: `<table><p>` does not put the `p` in the
@@ -531,9 +537,9 @@ func InScope(nodes *port.Cells, stack *port.Cells, tag int32, kind int32) int32 
 	// builder asks of scope is about one. An `<svg td>` is not a `td`,
 	// which is what keeps `<svg><tr><td><title><tr>` from closing a
 	// cell that was never open.
-	var i int32 = port.CellsLen(stack) - 1
+	var i int32 = int32(len(stackV)) - 1
 	for i >= 0 {
-		var el int32 = port.CellsAt(stack, i)
+		var el int32 = stackV[i]
 		var t int32 = dom.NodeAt(nodes, el, dom.NfTag())
 		var space int32 = dom.NodeAt(nodes, el, dom.NfNs())
 		if space == dom.NsHtml() {
@@ -597,6 +603,7 @@ func PopThrough(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 }
 
 func valueRun(b []byte, text *port.Cells, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// The value fragments starting at `from`, pushed into the arena.
 	// Answers where they stop. A value is a RUN of tokens because a
 	// decoded `&amp;` has no bytes in the input to point at.
@@ -606,12 +613,12 @@ func valueRun(b []byte, text *port.Cells, toks *port.Cells, from int32, to int32
 		if j >= to {
 			more = 0
 		} else {
-			var k int32 = port.CellsAt(toks, j)
+			var k int32 = toksV[j]
 			if k == tValue() {
-				dom.TextSpan(text, b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+2), 0)
+				dom.TextSpan(text, b, toksV[j+1], toksV[j+2], 0)
 				j += 3
 			} else if k == tCharref() {
-				dom.TextPush(text, port.CellsAt(toks, j+1))
+				dom.TextPush(text, toksV[j+1])
 				j += 3
 			} else {
 				more = 0
@@ -633,12 +640,13 @@ func hasAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, a
 }
 
 func AddAttrs(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, toks *port.Cells, el int32, from int32, to int32) int32 {
+	toksV := toks.V
 	var i int32 = from
 	for i < to {
-		if port.CellsAt(toks, i) != tAttr() {
+		if toksV[i] != tAttr() {
 			i += 3
 		} else {
-			var ns int32 = dom.TextSpan(text, b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2), 1)
+			var ns int32 = dom.TextSpan(text, b, toksV[i+1], toksV[i+2], 1)
 			var nl int32 = dom.TextLen(text, ns)
 			var vs int32 = port.CellsLen(text)
 			var e int32 = valueRun(b, text, toks, i+3, to)
@@ -757,19 +765,21 @@ func ifLast(i int32) int32 {
 }
 
 func stackOrContext(nodes *port.Cells, stack *port.Cells, st *port.Cells, i int32) int32 {
+	stackV := stack.V
 	// The node at `i`, or -- at the bottom of a fragment's stack -- the
 	// context element standing in for it.
 	if i > 0 {
-		return port.CellsAt(stack, i)
+		return stackV[i]
 	}
 	var ctx int32 = Stg(st, StContext())
 	if ctx >= 0 {
 		return ctx
 	}
-	return port.CellsAt(stack, i)
+	return stackV[i]
 }
 
 func ResetMode(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	stackV := stack.V
 	// "Reset the insertion mode appropriately": read the mode back OFF
 	// the stack. Every path out of a table ends here, because where a
 	// `</table>` leaves the parser depends entirely on what it was
@@ -780,7 +790,7 @@ func ResetMode(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 	// cell's, and it is also why a fragment never reaches the `html`
 	// case below: the spec replaces the node AND sets `last`, so the
 	// walk ends at "in body" instead of at "before head".
-	var i int32 = port.CellsLen(stack) - 1
+	var i int32 = int32(len(stackV)) - 1
 	for i >= 0 {
 		var last int32 = ifLast(i)
 		var node int32 = stackOrContext(nodes, stack, st, i)
@@ -849,10 +859,11 @@ func ResetMode(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 }
 
 func lastTable(nodes *port.Cells, stack *port.Cells) int32 {
+	stackV := stack.V
 	// The stack position of the innermost `table`, or -1.
-	var i int32 = port.CellsLen(stack) - 1
+	var i int32 = int32(len(stackV)) - 1
 	for i >= 0 {
-		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tags.TagTable() {
+		if dom.NodeAt(nodes, stackV[i], dom.NfTag()) == tags.TagTable() {
 			return i
 		}
 		i -= 1
@@ -861,11 +872,12 @@ func lastTable(nodes *port.Cells, stack *port.Cells) int32 {
 }
 
 func lastTemplate(nodes *port.Cells, stack *port.Cells) int32 {
+	stackV := stack.V
 	// The stack position of the innermost HTML `template`, or -1. See
 	// `has-template` for why the namespace is asked.
-	var i int32 = port.CellsLen(stack) - 1
+	var i int32 = int32(len(stackV)) - 1
 	for i >= 0 {
-		var el int32 = port.CellsAt(stack, i)
+		var el int32 = stackV[i]
 		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagTemplate() {
 			if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
 				return i
@@ -917,6 +929,7 @@ func templateContents(nodes *port.Cells, stack *port.Cells, st *port.Cells) int3
 }
 
 func FosterInto(nodes *port.Cells, stack *port.Cells) int32 {
+	stackV := stack.V
 	// FOSTER PARENTING: where a node goes when it would otherwise land
 	// inside a table but is not allowed to.
 	//
@@ -936,23 +949,24 @@ func FosterInto(nodes *port.Cells, stack *port.Cells) int32 {
 	var ti int32 = lastTable(nodes, stack)
 	var tp int32 = lastTemplate(nodes, stack)
 	if tp > ti {
-		return port.CellsAt(stack, tp)
+		return stackV[tp]
 	}
 	if ti < 0 {
-		return port.CellsAt(stack, 0)
+		return stackV[0]
 	}
-	var t int32 = port.CellsAt(stack, ti)
+	var t int32 = stackV[ti]
 	var p int32 = dom.NodeAt(nodes, t, dom.NfParent())
 	if p >= 0 {
 		return p
 	}
 	if ti > 0 {
-		return port.CellsAt(stack, ti-1)
+		return stackV[ti-1]
 	}
-	return port.CellsAt(stack, 0)
+	return stackV[0]
 }
 
 func FosterMark(nodes *port.Cells, stack *port.Cells) int32 {
+	stackV := stack.V
 	// The table to insert in front of, or -1 to append.
 	var ti int32 = lastTable(nodes, stack)
 	if ti < 0 {
@@ -961,7 +975,7 @@ func FosterMark(nodes *port.Cells, stack *port.Cells) int32 {
 	if lastTemplate(nodes, stack) > ti {
 		return -1
 	}
-	var t int32 = port.CellsAt(stack, ti)
+	var t int32 = stackV[ti]
 	if dom.NodeAt(nodes, t, dom.NfParent()) >= 0 {
 		return t
 	}
@@ -1379,6 +1393,7 @@ func popThroughHeading(nodes *port.Cells, stack *port.Cells) int32 {
 }
 
 func namedHere(nodes *port.Cells, text *port.Cells, node int32, tag int32, want int32, wl int32) int32 {
+	textV := text.V
 	// Is this stack node the element the end tag names?
 	//
 	// BY ID WHEN THERE IS ONE AND BY TEXT WHEN THERE IS NOT. Every name
@@ -1407,7 +1422,7 @@ func namedHere(nodes *port.Cells, text *port.Cells, node int32, tag int32, want 
 	var at int32 = dom.NodeAt(nodes, node, dom.NfStart())
 	var k int32 = 0
 	for k < wl {
-		if port.CellsAt(text, at+k) != port.CellsAt(text, want+k) {
+		if textV[at+k] != textV[want+k] {
 			return 0
 		}
 		k += 1
@@ -1451,10 +1466,11 @@ func onStack(stack *port.Cells, el int32) int32 {
 }
 
 func afeLastMarker(afe *port.Cells) int32 {
+	afeV := afe.V
 	// Where the list is fenced, or -1 for not at all.
-	var i int32 = port.CellsLen(afe) - 1
+	var i int32 = int32(len(afeV)) - 1
 	for i >= 0 {
-		if port.CellsAt(afe, i) == afeMarker() {
+		if afeV[i] == afeMarker() {
 			return i
 		}
 		i -= 1
@@ -1463,11 +1479,12 @@ func afeLastMarker(afe *port.Cells) int32 {
 }
 
 func AfeFind(nodes *port.Cells, afe *port.Cells, tag int32) int32 {
+	afeV := afe.V
 	// The last entry with this name AFTER the last marker, or -1.
 	var stop int32 = afeLastMarker(afe)
-	var i int32 = port.CellsLen(afe) - 1
+	var i int32 = int32(len(afeV)) - 1
 	for i > stop {
-		if dom.NodeAt(nodes, port.CellsAt(afe, i), dom.NfTag()) == tag {
+		if dom.NodeAt(nodes, afeV[i], dom.NfTag()) == tag {
 			return i
 		}
 		i -= 1
@@ -1575,15 +1592,16 @@ func cloneElement(nodes *port.Cells, attrs *port.Cells, el int32) int32 {
 }
 
 func ReconstructAfe(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, afe *port.Cells, st *port.Cells) int32 {
+	afeV := afe.V
 	// "Reconstruct the active formatting elements": put back, in the
 	// current place, every formatting element that is still in effect
 	// but no longer open. This is what makes `<b>a<p>b` put a fresh
 	// `<b>` inside the `<p>`.
-	var n int32 = port.CellsLen(afe)
+	var n int32 = int32(len(afeV))
 	if n <= 0 {
 		return 0
 	}
-	var top int32 = port.CellsAt(afe, n-1)
+	var top int32 = afeV[n-1]
 	if top == afeMarker() {
 		return 0
 	}
@@ -1596,7 +1614,7 @@ func ReconstructAfe(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stac
 		if j <= 0 {
 			more = 0
 		} else {
-			var below int32 = port.CellsAt(afe, j-1)
+			var below int32 = afeV[j-1]
 			if below == afeMarker() {
 				more = 0
 			} else if onStack(stack, below) >= 0 {
@@ -1607,7 +1625,7 @@ func ReconstructAfe(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stac
 		}
 	}
 	for j < n {
-		var el int32 = port.CellsAt(afe, j)
+		var el int32 = afeV[j]
 		var made int32 = cloneElement(nodes, attrs, el)
 		var parent int32 = InsertParent(nodes, stack, st)
 		var mark int32 = InsertMark(nodes, stack, st)
@@ -1616,18 +1634,19 @@ func ReconstructAfe(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stac
 		}
 		port.CellsPush(stack, made)
 		limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
-		port.CellsSet(afe, j, made)
+		afeV[j] = made
 		j += 1
 	}
 	return 0
 }
 
 func furthestBlock(nodes *port.Cells, stack *port.Cells, from int32) int32 {
+	stackV := stack.V
 	// The lowest SPECIAL element above `from` on the stack, or -1.
-	var n int32 = port.CellsLen(stack)
+	var n int32 = int32(len(stackV))
 	var i int32 = from + 1
 	for i < n {
-		if specialEl(nodes, port.CellsAt(stack, i)) == 1 {
+		if specialEl(nodes, stackV[i]) == 1 {
 			return i
 		}
 		i += 1
@@ -1816,14 +1835,15 @@ func openFormatting(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 }
 
 func HasTemplate(nodes *port.Cells, stack *port.Cells) int32 {
+	stackV := stack.V
 	// AN HTML `template`, and `<svg><template>` is not one. Every rule
 	// that asks about templates -- where a fostered node goes, whether
 	// `<body>` merges its attributes, what an EOF pops -- means the
 	// HTML element, and an SVG element of the same name answered yes to
 	// all of them.
-	var i int32 = port.CellsLen(stack) - 1
+	var i int32 = int32(len(stackV)) - 1
 	for i >= 0 {
-		var el int32 = port.CellsAt(stack, i)
+		var el int32 = stackV[i]
 		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagTemplate() {
 			if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
 				return 1
@@ -1869,11 +1889,12 @@ func spanIs(b []byte, at int32, span int32, want int32, a int32, c int32, d int3
 }
 
 func AdjustedCurrent(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	stackV := stack.V
 	// "The adjusted current node": the CONTEXT element when a fragment
 	// parse has nothing but its root on the stack, and the current node
 	// otherwise. The whole of what makes `innerHTML` on an SVG element
 	// parse its content as SVG.
-	if port.CellsLen(stack) == 1 {
+	if int32(len(stackV)) == 1 {
 		var ctx int32 = Stg(st, StContext())
 		if ctx >= 0 {
 			return ctx
@@ -1883,12 +1904,13 @@ func AdjustedCurrent(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32
 }
 
 func hyphenated(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// Does this name have a hyphen in it? That is what makes a CUSTOM
 	// ELEMENT name, and custom elements may host a shadow root -- so
 	// the host check cannot be a closed list alone.
 	var k int32 = 0
 	for k < span {
-		if port.CellsAt(text, at+k) == 45 {
+		if textV[at+k] == 45 {
 			return 1
 		}
 		k += 1
@@ -1917,6 +1939,7 @@ func canHostShadow(nodes *port.Cells, text *port.Cells, el int32) int32 {
 }
 
 func allowsShadow(nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	stackV := stack.V
 	// Three refusals, all the spec's. The parser has to ALLOW them at
 	// all -- a document parse does and `innerHTML` does not, which is
 	// WPT's "Non-fragment parsing needs no opt-in" and the tests beside
@@ -1928,7 +1951,7 @@ func allowsShadow(nodes *port.Cells, text *port.Cells, stack *port.Cells, st *po
 	if Stg(st, StAllowShadow()) == 0 {
 		return 0
 	}
-	if port.CellsLen(stack) <= 1 {
+	if int32(len(stackV)) <= 1 {
 		return 0
 	}
 	var host int32 = AdjustedCurrent(nodes, stack, st)
@@ -1942,6 +1965,7 @@ func allowsShadow(nodes *port.Cells, text *port.Cells, stack *port.Cells, st *po
 }
 
 func shadowFlags(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// The five attributes beyond the mode, as one bitset.
 	//
 	// FOUR ARE BOOLEAN AND THE FIFTH IS NOT.
@@ -1953,8 +1977,8 @@ func shadowFlags(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	var f int32 = 0
 	var i int32 = from
 	for i < to {
-		if port.CellsAt(toks, i) == tAttr() {
-			var id int32 = tags.ShadowAttrId(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2))
+		if toksV[i] == tAttr() {
+			var id int32 = tags.ShadowAttrId(b, toksV[i+1], toksV[i+2])
 			if id == tags.SaDelegatesFocus() {
 				f |= dom.SrDelegatesFocus()
 			}
@@ -1969,8 +1993,8 @@ func shadowFlags(b []byte, toks *port.Cells, from int32, to int32) int32 {
 			}
 			if id == tags.SaSlotAssignment() {
 				if (i + 5) < to {
-					if port.CellsAt(toks, i+3) == tValue() {
-						if spanIs(b, port.CellsAt(toks, i+4), port.CellsAt(toks, i+5), 6, 109, 97, 110, 117, 97, 108) == 1 {
+					if toksV[i+3] == tValue() {
+						if spanIs(b, toksV[i+4], toksV[i+5], 6, 109, 97, 110, 117, 97, 108) == 1 {
 							f |= dom.SrManualSlots()
 						}
 					}
@@ -1983,20 +2007,21 @@ func shadowFlags(b []byte, toks *port.Cells, from int32, to int32) int32 {
 }
 
 func shadowModeOf(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// The `shadowrootmode` attribute's value: open, closed, or 0 for
 	// absent or anything else. Anything else is absent -- the attribute
 	// is an enumerated one whose invalid value default is None, so a
 	// typo makes an ordinary template rather than a shadow root.
 	var i int32 = from
 	for i < to {
-		if port.CellsAt(toks, i) == tAttr() {
-			if tags.ShadowAttrId(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2)) == tags.SaMode() {
+		if toksV[i] == tAttr() {
+			if tags.ShadowAttrId(b, toksV[i+1], toksV[i+2]) == tags.SaMode() {
 				if (i + 5) < to {
-					if port.CellsAt(toks, i+3) == tValue() {
-						if spanIs(b, port.CellsAt(toks, i+4), port.CellsAt(toks, i+5), 4, 111, 112, 101, 110, -1, -1) == 1 {
+					if toksV[i+3] == tValue() {
+						if spanIs(b, toksV[i+4], toksV[i+5], 4, 111, 112, 101, 110, -1, -1) == 1 {
 							return dom.SrOpen()
 						}
-						if spanIs(b, port.CellsAt(toks, i+4), port.CellsAt(toks, i+5), 6, 99, 108, 111, 115, 101, 100) == 1 {
+						if spanIs(b, toksV[i+4], toksV[i+5], 6, 99, 108, 111, 115, 101, 100) == 1 {
 							return dom.SrClosed()
 						}
 						return 0
@@ -2141,19 +2166,20 @@ func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 }
 
 func isHtmlName(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	if span != 4 {
 		return 0
 	}
-	if port.CellsAt(text, at) != 104 {
+	if textV[at] != 104 {
 		return 0
 	}
-	if port.CellsAt(text, at+1) != 116 {
+	if textV[at+1] != 116 {
 		return 0
 	}
-	if port.CellsAt(text, at+2) != 109 {
+	if textV[at+2] != 109 {
 		return 0
 	}
-	if port.CellsAt(text, at+3) != 108 {
+	if textV[at+3] != 108 {
 		return 0
 	}
 	return 1
@@ -2491,8 +2517,9 @@ func closePIfOpen(nodes *port.Cells, stack *port.Cells) int32 {
 }
 
 func lowAt(text *port.Cells, at int32, k int32) int32 {
+	textV := text.V
 	// One code point of an arena run, ASCII-lowercased.
-	var c int32 = port.CellsAt(text, at+k)
+	var c int32 = textV[at+k]
 	if c >= 65 {
 		if c <= 90 {
 			return c + 32
@@ -2778,6 +2805,7 @@ func foreignNameSpan(tag int32, space int32, fallback int32) int32 {
 }
 
 func nameIs8(text *port.Cells, at int32, span int32, a int32, c int32, d int32, e int32, f int32, g int32, h int32, j int32) int32 {
+	textV := text.V
 	// Is the arena run this literal name? Up to EIGHT bytes, padded
 	// with -1, and the padding is checked as "past the end" rather
 	// than ignored -- the trap the selector table fell into once.
@@ -2819,7 +2847,7 @@ func nameIs8(text *port.Cells, at int32, span int32, a int32, c int32, d int32, 
 			if k >= span {
 				return 0
 			}
-			if port.CellsAt(text, at+k) != want {
+			if textV[at+k] != want {
 				return 0
 			}
 		}
@@ -2829,9 +2857,10 @@ func nameIs8(text *port.Cells, at int32, span int32, a int32, c int32, d int32, 
 }
 
 func colonAt(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	var k int32 = 0
 	for k < span {
-		if port.CellsAt(text, at+k) == 58 {
+		if textV[at+k] == 58 {
 			return k
 		}
 		k += 1
@@ -2909,6 +2938,7 @@ func foreignAttrNs(text *port.Cells, at int32, span int32) int32 {
 }
 
 func adjustAttrs(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, space int32) int32 {
+	textV := text.V
 	// Put the case back on a foreign element's attributes: `viewbox` on
 	// the wire is `viewBox` in the tree, `definitionurl` is
 	// `definitionURL`.
@@ -2936,7 +2966,7 @@ func adjustAttrs(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int3
 			var row int32 = tags.AttrCaseFind(text, at, span)
 			var k int32 = 0
 			for k < span {
-				port.CellsSet(text, at+k, tags.AttrCaseByte(row, k))
+				textV[at+k] = tags.AttrCaseByte(row, k)
 				k += 1
 			}
 		}
@@ -2974,12 +3004,13 @@ func insertForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 }
 
 func presentational(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// Does this token carry `color`, `face` or `size`?
 	var i int32 = from
 	for i < to {
-		if port.CellsAt(toks, i) == tAttr() {
-			var at int32 = port.CellsAt(toks, i+1)
-			var span int32 = port.CellsAt(toks, i+2)
+		if toksV[i] == tAttr() {
+			var at int32 = toksV[i+1]
+			var span int32 = toksV[i+2]
 			if spanIs(b, at, span, 5, 99, 111, 108, 111, 114, -1) == 1 {
 				return 1
 			}
@@ -3151,14 +3182,15 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 }
 
 func lastOf(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
+	stackV := stack.V
 	// The innermost HTML element of this name on the stack, or -1.
 	// Unlike `in-scope` it does NOT see a fragment's context element,
 	// which is the point: it answers what is really open.
-	var i int32 = port.CellsLen(stack) - 1
+	var i int32 = int32(len(stackV)) - 1
 	for i >= 0 {
-		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tag {
-			if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfNs()) == dom.NsHtml() {
-				return port.CellsAt(stack, i)
+		if dom.NodeAt(nodes, stackV[i], dom.NfTag()) == tag {
+			if dom.NodeAt(nodes, stackV[i], dom.NfNs()) == dom.NsHtml() {
+				return stackV[i]
 			}
 		}
 		i -= 1
@@ -3323,12 +3355,13 @@ func mergeAttrs(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 }
 
 func openBody(nodes *port.Cells, stack *port.Cells) int32 {
+	stackV := stack.V
 	// The `body` element, if one is open. Position 1 by construction --
 	// the root is 0 -- but checked, because a fragment has neither.
-	if port.CellsLen(stack) <= 1 {
+	if int32(len(stackV)) <= 1 {
 		return -1
 	}
-	var el int32 = port.CellsAt(stack, 1)
+	var el int32 = stackV[1]
 	if dom.NodeAt(nodes, el, dom.NfTag()) != tags.TagBody() {
 		return -1
 	}
@@ -3989,6 +4022,7 @@ func closeTablePart(nodes *port.Cells, stack *port.Cells, st *port.Cells, tag in
 }
 
 func hiddenInput(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// Does this `<input>` carry `type=hidden`?
 	//
 	// IT IS THE ONE INPUT A TABLE KEEPS. Every other one is fostered
@@ -3996,11 +4030,11 @@ func hiddenInput(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	// `<table>` and its first row would render where nobody put it.
 	var i int32 = from
 	for i < to {
-		if port.CellsAt(toks, i) == tAttr() {
-			if spanIs(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2), 4, 116, 121, 112, 101, -1, -1) == 1 {
+		if toksV[i] == tAttr() {
+			if spanIs(b, toksV[i+1], toksV[i+2], 4, 116, 121, 112, 101, -1, -1) == 1 {
 				if (i + 5) < to {
-					if port.CellsAt(toks, i+3) == tValue() {
-						return spanIs(b, port.CellsAt(toks, i+4), port.CellsAt(toks, i+5), 6, 104, 105, 100, 100, 101, 110)
+					if toksV[i+3] == tValue() {
+						return spanIs(b, toksV[i+4], toksV[i+5], 6, 104, 105, 100, 100, 101, 110)
 					}
 				}
 			}
@@ -4674,6 +4708,7 @@ func modeInHeadNoscript(b []byte, nodes *port.Cells, attrs *port.Cells, text *po
 }
 
 func tagEnd(toks *port.Cells, from int32, n int32) int32 {
+	toksV := toks.V
 	// Where a tag's attribute tokens stop. A start tag is one token
 	// followed by a RUN of them -- names, value fragments, references,
 	// and the self-closing flag -- and the first token that is none of
@@ -4690,7 +4725,7 @@ func tagEnd(toks *port.Cells, from int32, n int32) int32 {
 		if j >= n {
 			more = 0
 		} else {
-			var k int32 = port.CellsAt(toks, j)
+			var k int32 = toksV[j]
 			if k == tAttr() {
 				inval = 1
 				j += 3
@@ -4715,9 +4750,10 @@ func tagEnd(toks *port.Cells, from int32, n int32) int32 {
 }
 
 func selfClosed(toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	var j int32 = from
 	for j < to {
-		if port.CellsAt(toks, j) == tSelf() {
+		if toksV[j] == tSelf() {
 			return 1
 		}
 		j += 3
@@ -4838,6 +4874,7 @@ func FragmentRoot(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cel
 }
 
 func doctypeExtras(toks *port.Cells, st *port.Cells, from int32, n int32) int32 {
+	toksV := toks.V
 	// The public identifier, system identifier and force-quirks flag
 	// that follow a doctype token. Answers where they stop.
 	var j int32 = from
@@ -4846,14 +4883,14 @@ func doctypeExtras(toks *port.Cells, st *port.Cells, from int32, n int32) int32 
 		if (j + 2) >= n {
 			more = 0
 		} else {
-			var k int32 = port.CellsAt(toks, j)
+			var k int32 = toksV[j]
 			if k == tDoctypePublic() {
-				Sts(st, StPublic(), port.CellsAt(toks, j+1))
-				Sts(st, StPublicSpan(), port.CellsAt(toks, j+2))
+				Sts(st, StPublic(), toksV[j+1])
+				Sts(st, StPublicSpan(), toksV[j+2])
 				j += 3
 			} else if k == tDoctypeSystem() {
-				Sts(st, StSystem(), port.CellsAt(toks, j+1))
-				Sts(st, StSystemSpan(), port.CellsAt(toks, j+2))
+				Sts(st, StSystem(), toksV[j+1])
+				Sts(st, StSystemSpan(), toksV[j+2])
 				j += 3
 			} else if k == tQuirks() {
 				Sts(st, StQuirks(), 1)
@@ -5040,6 +5077,7 @@ func Feed(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stac
 }
 
 func attrEight(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, c0 int32, c1 int32, c2 int32, c3 int32, c4 int32, c5 int32, c6 int32, c7 int32) int32 {
+	textV := text.V
 	// Does `el` carry an attribute with this EIGHT-character name?
 	// The three the select needs -- `multiple`, `selected` and
 	// `disabled` -- are all eight long, so the comparison is written
@@ -5049,14 +5087,14 @@ func attrEight(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 	for a >= 0 {
 		if dom.AttrAt(attrs, a, dom.AfNameSpan()) == 8 {
 			var at int32 = dom.AttrAt(attrs, a, dom.AfName())
-			if port.CellsAt(text, at) == c0 {
-				if port.CellsAt(text, at+1) == c1 {
-					if port.CellsAt(text, at+2) == c2 {
-						if port.CellsAt(text, at+3) == c3 {
-							if port.CellsAt(text, at+4) == c4 {
-								if port.CellsAt(text, at+5) == c5 {
-									if port.CellsAt(text, at+6) == c6 {
-										if port.CellsAt(text, at+7) == c7 {
+			if textV[at] == c0 {
+				if textV[at+1] == c1 {
+					if textV[at+2] == c2 {
+						if textV[at+3] == c3 {
+							if textV[at+4] == c4 {
+								if textV[at+5] == c5 {
+									if textV[at+6] == c6 {
+										if textV[at+7] == c7 {
 											return 1
 										}
 									}

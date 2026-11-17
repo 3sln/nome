@@ -8,11 +8,13 @@ import (
 )
 
 func WbAt(index int32, arena *port.Cells) int32 {
-	return port.CellsAt(arena, index)
+	arenaV := arena.V
+	return arenaV[index]
 }
 
 func WbSet(index int32, value int32, arena *port.Cells) int32 {
-	port.CellsSet(arena, index, value)
+	arenaV := arena.V
+	arenaV[index] = value
 	return 0
 }
 
@@ -81,8 +83,9 @@ func WbZero(n int32, a *port.Cells) int32 {
 }
 
 func WbBuild(lens *port.Cells, trees *port.Cells, st *port.Cells) int32 {
+	lensV := lens.V
 	var root int32 = port.CellsLen(trees)
-	var n int32 = port.CellsLen(lens)
+	var n int32 = int32(len(lensV))
 	var k int32 = 0
 	var used int32 = 0
 	var only int32 = 0

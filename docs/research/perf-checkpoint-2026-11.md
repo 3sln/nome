@@ -682,3 +682,60 @@ Chrome; `data/d1289/batches.json`):
 Go's gap to Rust: mixed 2.8× → 1.6×, chromediff 2.1× → 1.7×, book/48 1.8×
 (unchanged: its remaining Go cost is the text pass, R3's, and the arena
 access above).
+
+### 8.5 Go's arena reads, hoisted (D1290)
+
+§8.4 left Go's arena access: `port.CellsAt(c, i)` inlines to `c.V[i]`, and
+Go reloads `c.V`'s header for every read because it does no loop-invariant
+motion through a pointer. kin 312beab adds a **view** to `call`: a form
+that reads or writes through its subject without moving it says how to
+spell itself through a local (`cells-at` → `cV[i]`, `cells-len` →
+`int32(len(cV))`, `cells-set` → `cV[i] = v`), and Go's `defn` binds
+`cV := c.V` once for a parameter whose every occurrence is such a subject,
+or an argument a generated callee keeps. A push, a `set` of the name, a
+host form or a call that may grow it leaves the parameter as it was. It is
+sound because kin's Rust passes every arena as `&mut`, so no other
+parameter is the same arena, and a write through a view lands in the same
+backing array. 2,823 views across 306 Go files; output bytes are unchanged
+for all 1090 inventory inputs on four hosts.
+
+| Go, interleaved | Before (95684ff3) | D1290 |
+|---|---:|---:|
+| instructions, book/48 | 45.96 G | 45.13 G (-1.8%) |
+| instructions, mixed 200 | 24.09 G | 23.69 G (-1.7%) |
+| instructions, chromediff 73 | 24.73 G | 23.33 G (-5.7%) |
+| bounds checks in the build | 21,887 | 21,832 |
+| CPU, docs/CPU-s × Chrome: mixed | 7.06× | 7.19× |
+| chromediff | 3.10× | 3.08× |
+| book/48 | 0.40× | 0.40× |
+
+Rust in the same batches: mixed 11.81 → 11.83×, chromediff 5.11 → 4.92×,
+book/48 0.74 → 0.74× (unchanged code; noise). Load 15-23; `chromebench
+batches`, ten rounds; `data/d1290/batches.json`. Instructions are macOS
+`/usr/bin/time -l` counts over three interleaved rounds of the
+`smalldocsgo` harness; they move less with load than CPU-seconds do, which
+on this machine vary 2× between rounds (P- or E-core).
+
+**The reads were not the gap.** The header now sits in registers
+(`dzSame`'s loop is two loads, two compares and the sign extensions), but
+the CPU is the same within noise. What Go spends that Rust does not:
+
+- **Allocation.** Go's book/48 allocates 2.9 GB, 98% of it in `CellsPush`;
+  `growslice`, `memclrNoHeapPointers` and `mallocgc` are ~1/3 of its
+  samples. 0.83 GB is three cell-by-cell copies, `sy-copy` (styleshare),
+  `tc-copy` and `ul-fill`, each growing its destination by `append`'s
+  1.25× steps; `cells-append`/`cells-fill` (D1289) make each one growth.
+  Those are R4's files, so this is recorded rather than done here.
+- **int32 indices.** Every `cV[i]` widens `i` (`MOVW`, `SBFIZ`) and the
+  int32 bound against an int length defeats Go's prove pass, so the checks
+  stay (21,832). Kin indices are I32 on purpose (four hosts); a BCE hint
+  (`_ = s[n-1]`) needs a range kin does not know.
+- **Not adopted:** a `CellsPush` that doubles and stays inlinable (cost 35
+  with an `append` of zeros, 67 with an inlined grow, against 14): 86-175
+  fewer functions inlined, cycles 0-3% lower within noise, RSS +2.5%.
+
+The other targets: Rust needs nothing (LLVM hoists through `&mut`; its
+checks are the same as Go's). Java's C2 hoists a field load out of a loop
+whose stores are to `int[]`; C#'s RyuJIT is weaker there, and the same
+`:view` annotation on `host/csharp` plus a C# `defn` binding is a small,
+unmeasured step.

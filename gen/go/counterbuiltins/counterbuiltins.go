@@ -39,12 +39,14 @@ func cbOwner(row int32, field int32) int32 {
 }
 
 func cbPut(rows *port.Cells, row int32, field int32, value int32) int32 {
-	port.CellsSet(rows, (row*counterdata.CrStride())+field, value)
+	rowsV := rows.V
+	rowsV[(row*counterdata.CrStride())+field] = value
 	return 0
 }
 
 func cbGet(rows *port.Cells, row int32, field int32) int32 {
-	return port.CellsAt(rows, (row*counterdata.CrStride())+field)
+	rowsV := rows.V
+	return rowsV[(row*counterdata.CrStride())+field]
 }
 
 func cbLinks(rows *port.Cells) int32 {

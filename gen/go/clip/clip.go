@@ -26,6 +26,7 @@ func CpMargin() int32 {
 }
 
 func CpBox(out *port.Cells, x int32, y int32, w int32, h int32, edges *port.Cells, which int32) int32 {
+	edgesV := edges.V
 	// The reference box: the rectangle a shape's lengths and
 	// percentages are measured against. `x`, `y`, `w` and `h` are
 	// the BORDER box, and `edges` is twelve numbers -- margin,
@@ -41,7 +42,7 @@ func CpBox(out *port.Cells, x int32, y int32, w int32, h int32, edges *port.Cell
 	// a padding box inside a border thicker than the box is empty,
 	// and an empty rectangle is still somewhere.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(edges) < 12 {
+	if int32(len(edgesV)) < 12 {
 		return 0
 	}
 	var top int32 = 0
@@ -49,22 +50,22 @@ func CpBox(out *port.Cells, x int32, y int32, w int32, h int32, edges *port.Cell
 	var bottom int32 = 0
 	var left int32 = 0
 	if which == CpMargin() {
-		top = 0 - port.CellsAt(edges, 0)
-		right = 0 - port.CellsAt(edges, 1)
-		bottom = 0 - port.CellsAt(edges, 2)
-		left = 0 - port.CellsAt(edges, 3)
+		top = 0 - edgesV[0]
+		right = 0 - edgesV[1]
+		bottom = 0 - edgesV[2]
+		left = 0 - edgesV[3]
 	}
 	if which == CpPadding() {
-		top = port.CellsAt(edges, 4)
-		right = port.CellsAt(edges, 5)
-		bottom = port.CellsAt(edges, 6)
-		left = port.CellsAt(edges, 7)
+		top = edgesV[4]
+		right = edgesV[5]
+		bottom = edgesV[6]
+		left = edgesV[7]
 	}
 	if which == CpContent() {
-		top = lu.LuAdd(port.CellsAt(edges, 4), port.CellsAt(edges, 8))
-		right = lu.LuAdd(port.CellsAt(edges, 5), port.CellsAt(edges, 9))
-		bottom = lu.LuAdd(port.CellsAt(edges, 6), port.CellsAt(edges, 10))
-		left = lu.LuAdd(port.CellsAt(edges, 7), port.CellsAt(edges, 11))
+		top = lu.LuAdd(edgesV[4], edgesV[8])
+		right = lu.LuAdd(edgesV[5], edgesV[9])
+		bottom = lu.LuAdd(edgesV[6], edgesV[10])
+		left = lu.LuAdd(edgesV[7], edgesV[11])
 	}
 	port.CellsPush(out, lu.LuAdd(x, left))
 	port.CellsPush(out, lu.LuAdd(y, top))
@@ -310,6 +311,7 @@ func CpFillRule(fn int32, said int32, svg int32, property int32) int32 {
 }
 
 func CpPolygon(out *port.Cells, pairs *port.Cells, x int32, y int32) int32 {
+	pairsV := pairs.V
 	// §3.1's `polygon()`: the vertices, offset into the page.
 	// Percentages are resolved by the caller against the reference
 	// box's own width and height -- `50%` of the width for an x
@@ -326,11 +328,11 @@ func CpPolygon(out *port.Cells, pairs *port.Cells, x int32, y int32) int32 {
 	// a module that answered geometry would be answering two
 	// questions with one array.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(pairs)
+	var n int32 = int32(len(pairsV))
 	var i int32 = 0
 	for (i + 1) < n {
-		port.CellsPush(out, lu.LuAdd(x, port.CellsAt(pairs, i)))
-		port.CellsPush(out, lu.LuAdd(y, port.CellsAt(pairs, i+1)))
+		port.CellsPush(out, lu.LuAdd(x, pairsV[i]))
+		port.CellsPush(out, lu.LuAdd(y, pairsV[i+1]))
 		i += 2
 	}
 	return 0

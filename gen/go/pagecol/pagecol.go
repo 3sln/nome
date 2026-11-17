@@ -325,23 +325,28 @@ func PcNested(blocks *port.Cells, columns int32, fill int32, firstRoom int32, ne
 }
 
 func PcCount(out *port.Cells) int32 {
-	return port.CellsLen(out) / 4
+	outV := out.V
+	return int32(len(outV)) / 4
 }
 
 func PcStart(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, i*4)
+	outV := out.V
+	return outV[i*4]
 }
 
 func PcBlocks(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, (i*4)+1)
+	outV := out.V
+	return outV[(i*4)+1]
 }
 
 func PcHeight(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, (i*4)+2)
+	outV := out.V
+	return outV[(i*4)+2]
 }
 
 func PcColumns(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, (i*4)+3)
+	outV := out.V
+	return outV[(i*4)+3]
 }
 
 func Probe(blocks *port.Cells, scratch *port.Cells, flags *port.Cells, out *port.Cells) int32 {

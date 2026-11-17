@@ -35,13 +35,14 @@ var fcSpans [66]int32 = [66]int32{
 }
 
 func FcWord(text *port.Cells, at int32, n int32, word int32) int32 {
+	textV := text.V
 	if n != fcSpans[(word*2)+1] {
 		return 0
 	}
 	var i int32 = 0
 	var start int32 = fcSpans[word*2]
 	for i < n {
-		if kwtable.KwFold(port.CellsAt(text, at+i)) != fcWords[start+i] {
+		if kwtable.KwFold(textV[at+i]) != fcWords[start+i] {
 			return 0
 		}
 		i += 1
@@ -84,23 +85,24 @@ func FcType(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) in
 }
 
 func FcNumber(text *port.Cells, at int32, n int32) int32 {
+	textV := text.V
 	// HTML valid floating-point number: optional minus, decimal, exponent.
 	var i int32 = 0
 	var digits int32 = 0
 	if n <= 0 {
 		return 0
 	}
-	if port.CellsAt(text, at) == 45 {
+	if textV[at] == 45 {
 		i = 1
 	}
-	for (i < n) && ((port.CellsAt(text, at+i) >= 48) && (port.CellsAt(text, at+i) <= 57)) {
+	for (i < n) && ((textV[at+i] >= 48) && (textV[at+i] <= 57)) {
 		digits += 1
 		i += 1
 	}
-	if (i < n) && (port.CellsAt(text, at+i) == 46) {
+	if (i < n) && (textV[at+i] == 46) {
 		i += 1
 		var before int32 = i
-		for (i < n) && ((port.CellsAt(text, at+i) >= 48) && (port.CellsAt(text, at+i) <= 57)) {
+		for (i < n) && ((textV[at+i] >= 48) && (textV[at+i] <= 57)) {
 			digits += 1
 			i += 1
 		}
@@ -111,13 +113,13 @@ func FcNumber(text *port.Cells, at int32, n int32) int32 {
 	if digits == 0 {
 		return 0
 	}
-	if (i < n) && ((port.CellsAt(text, at+i) == 69) || (port.CellsAt(text, at+i) == 101)) {
+	if (i < n) && ((textV[at+i] == 69) || (textV[at+i] == 101)) {
 		i += 1
-		if (i < n) && ((port.CellsAt(text, at+i) == 45) || (port.CellsAt(text, at+i) == 43)) {
+		if (i < n) && ((textV[at+i] == 45) || (textV[at+i] == 43)) {
 			i += 1
 		}
 		var begin int32 = i
-		for (i < n) && ((port.CellsAt(text, at+i) >= 48) && (port.CellsAt(text, at+i) <= 57)) {
+		for (i < n) && ((textV[at+i] >= 48) && (textV[at+i] <= 57)) {
 			i += 1
 		}
 		if begin == i {
@@ -131,10 +133,11 @@ func FcNumber(text *port.Cells, at int32, n int32) int32 {
 }
 
 func fcInt(text *port.Cells, at int32, n int32) int32 {
+	textV := text.V
 	var i int32 = 0
 	var v int32 = 0
 	for i < n {
-		var c int32 = port.CellsAt(text, at+i)
+		var c int32 = textV[at+i]
 		if (c < 48) || (c > 57) {
 			return -1
 		}
@@ -148,15 +151,16 @@ func fcInt(text *port.Cells, at int32, n int32) int32 {
 }
 
 func FcDate(text *port.Cells, at int32, n int32) int32 {
+	textV := text.V
 	// Valid date string; display order is the fixed en-US print locale.
 	var ylen int32 = n - 6
 	if ylen < 4 {
 		return 0
 	}
-	if port.CellsAt(text, at+ylen) != 45 {
+	if textV[at+ylen] != 45 {
 		return 0
 	}
-	if port.CellsAt(text, at+(ylen+3)) != 45 {
+	if textV[at+(ylen+3)] != 45 {
 		return 0
 	}
 	var year int32 = fcInt(text, at, ylen)
@@ -182,11 +186,12 @@ func FcDate(text *port.Cells, at int32, n int32) int32 {
 }
 
 func fcCopy(text *port.Cells, at int32, n int32, out *port.Cells, mode int32) int32 {
+	textV := text.V
 	var i int32 = 0
 	var pending int32 = 0
 	var begin int32 = port.CellsLen(out)
 	for i < n {
-		var c int32 = port.CellsAt(text, at+i)
+		var c int32 = textV[at+i]
 		if (c != 10) && (c != 13) {
 			if (mode == 1) && (kwtable.KwSpace(c) == 1) {
 				pending = 1
@@ -244,6 +249,7 @@ func FcOption(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) 
 }
 
 func fcOptionText(nodes *port.Cells, attrs *port.Cells, text *port.Cells, option int32, out *port.Cells) int32 {
+	textV := text.V
 	if option < 0 {
 		return 0
 	}
@@ -259,7 +265,7 @@ func fcOptionText(nodes *port.Cells, attrs *port.Cells, text *port.Cells, option
 			var at int32 = dom.NodeAt(nodes, kid, dom.NfStart())
 			var span int32 = dom.NodeAt(nodes, kid, dom.NfSpan())
 			for i < span {
-				port.CellsPush(raw, port.CellsAt(text, at+i))
+				port.CellsPush(raw, textV[at+i])
 				i += 1
 			}
 		}
@@ -454,6 +460,7 @@ func FcDisabled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 }
 
 func fcSame(attrs *port.Cells, text *port.Cells, a int32, b int32) int32 {
+	textV := text.V
 	if (a < 0) || (b < 0) {
 		return 0
 	}
@@ -465,7 +472,7 @@ func fcSame(attrs *port.Cells, text *port.Cells, a int32, b int32) int32 {
 		return 0
 	}
 	for i < n {
-		if port.CellsAt(text, aa+i) != port.CellsAt(text, ba+i) {
+		if textV[aa+i] != textV[ba+i] {
 			return 0
 		}
 		i += 1
@@ -563,6 +570,7 @@ func FcChecked(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32)
 }
 
 func FcLabel(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
+	textV := text.V
 	port.CellsDrop(out, 0)
 	var label int32 = -1
 	var parent int32 = dom.NodeAt(nodes, el, dom.NfParent())
@@ -598,7 +606,7 @@ func FcLabel(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, o
 			var span int32 = dom.NodeAt(nodes, node, dom.NfSpan())
 			var c int32 = 0
 			for c < span {
-				port.CellsPush(raw, port.CellsAt(text, at+c))
+				port.CellsPush(raw, textV[at+c])
 				c += 1
 			}
 		} else if node != el {
@@ -614,6 +622,7 @@ func FcLabel(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, o
 }
 
 func FcGenerate(nodes *port.Cells, attrs *port.Cells, text *port.Cells, pgen *port.Cells, el int32) int32 {
+	pgenV := pgen.V
 	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
 	if (tag != tags.TagInput()) && (tag != tags.TagSelect()) {
 		if (FcTag(nodes, text, el, 28) == 0) && (FcTag(nodes, text, el, 29) == 0) {
@@ -631,8 +640,8 @@ func FcGenerate(nodes *port.Cells, attrs *port.Cells, text *port.Cells, pgen *po
 		return 0
 	}
 	if n == 0 {
-		port.CellsSet(pgen, base, boxtree.PgEmpty())
-		port.CellsSet(pgen, base+2, 0)
+		pgenV[base] = boxtree.PgEmpty()
+		pgenV[base+2] = 0
 		return 1
 	}
 	var start int32 = port.CellsLen(text)
@@ -643,7 +652,7 @@ func FcGenerate(nodes *port.Cells, attrs *port.Cells, text *port.Cells, pgen *po
 	}
 	var node int32 = dom.NewNode(nodes, dom.NkText(), start, n)
 	dom.NodePut(nodes, node, dom.NfParent(), el)
-	port.CellsSet(pgen, base, boxtree.PgText())
-	port.CellsSet(pgen, base+2, node+1)
+	pgenV[base] = boxtree.PgText()
+	pgenV[base+2] = (node + 1)
 	return 1
 }

@@ -13,21 +13,22 @@ func CrStride() int32 {
 }
 
 func crShape(data *port.Cells, base int32, length int32) int32 {
-	if (base < 0) || ((length < 7) || (length > port.CellsLen(data))) {
+	dataV := data.V
+	if (base < 0) || ((length < 7) || (length > int32(len(dataV)))) {
 		return 0
 	}
-	if base > (port.CellsLen(data) - length) {
+	if base > (int32(len(dataV)) - length) {
 		return 0
 	}
-	if port.CellsAt(data, base) != -1180002 {
+	if dataV[base] != -1180002 {
 		return 0
 	}
-	var count int32 = port.CellsAt(data, base+1)
-	var nodes int32 = port.CellsAt(data, base+2)
-	var rows int32 = port.CellsAt(data, base+3)
-	var pool int32 = port.CellsAt(data, base+4)
-	var sheets int32 = port.CellsAt(data, base+5)
-	var sheetAt int32 = port.CellsAt(data, base+6)
+	var count int32 = dataV[base+1]
+	var nodes int32 = dataV[base+2]
+	var rows int32 = dataV[base+3]
+	var pool int32 = dataV[base+4]
+	var sheets int32 = dataV[base+5]
+	var sheetAt int32 = dataV[base+6]
 	if (count < 1) || (count > ((length - 7) / CrStride())) {
 		return 0
 	}
@@ -48,20 +49,21 @@ func crShape(data *port.Cells, base int32, length int32) int32 {
 }
 
 func CrBase(data *port.Cells) int32 {
-	var n int32 = port.CellsLen(data)
+	dataV := data.V
+	var n int32 = int32(len(dataV))
 	if n < 7 {
 		return -1
 	}
-	if port.CellsAt(data, 0) == -1180002 {
+	if dataV[0] == -1180002 {
 		if crShape(data, 0, n) == 1 {
 			return 0
 		}
 	}
-	if port.CellsAt(data, n-1) != -1180003 {
+	if dataV[n-1] != -1180003 {
 		return -1
 	}
-	var base int32 = port.CellsAt(data, n-3)
-	var length int32 = port.CellsAt(data, n-2)
+	var base int32 = dataV[n-3]
+	var length int32 = dataV[n-2]
 	if (base + (length + 3)) != n {
 		return -1
 	}
@@ -72,89 +74,98 @@ func CrBase(data *port.Cells) int32 {
 }
 
 func CrCount(data *port.Cells) int32 {
+	dataV := data.V
 	var base int32 = CrBase(data)
 	if base < 0 {
 		return 0
 	}
-	return port.CellsAt(data, base+1)
+	return dataV[base+1]
 }
 
 func CrRow(data *port.Cells, style int32) int32 {
+	dataV := data.V
 	var base int32 = CrBase(data)
 	if base < 0 {
 		return -1
 	}
-	if (style < 0) || (style >= port.CellsAt(data, base+1)) {
+	if (style < 0) || (style >= dataV[base+1]) {
 		return -1
 	}
 	return base + (7 + (style * CrStride()))
 }
 
 func CrField(data *port.Cells, style int32, field int32) int32 {
+	dataV := data.V
 	var row int32 = CrRow(data, style)
 	if row < 0 {
 		return 0
 	}
-	return port.CellsAt(data, row+field)
+	return dataV[row+field]
 }
 
 func CrSet(data *port.Cells, style int32, field int32, value int32) int32 {
+	dataV := data.V
 	var row int32 = CrRow(data, style)
 	if row >= 0 {
-		port.CellsSet(data, row+field, value)
+		dataV[row+field] = value
 	}
 	return value
 }
 
 func CrPoint(data *port.Cells, relative int32) int32 {
+	dataV := data.V
 	var base int32 = CrBase(data)
 	if base < 0 {
 		return 0
 	}
-	return port.CellsAt(data, base+(port.CellsAt(data, base+4)+relative))
+	return dataV[base+(dataV[base+4]+relative)]
 }
 
 func CrPoolAddress(data *port.Cells, relative int32) int32 {
+	dataV := data.V
 	var base int32 = CrBase(data)
 	if base < 0 {
 		return -1
 	}
-	return base + (port.CellsAt(data, base+4) + relative)
+	return base + (dataV[base+4] + relative)
 }
 
 func CrScope(data *port.Cells, element int32) int32 {
+	dataV := data.V
 	var base int32 = CrBase(data)
 	if base < 0 {
 		return -1
 	}
-	if (element < 0) || (element >= port.CellsAt(data, base+2)) {
+	if (element < 0) || (element >= dataV[base+2]) {
 		return -1
 	}
-	var context int32 = base + (7 + (port.CellsAt(data, base+1) * CrStride()))
-	return port.CellsAt(data, context+element)
+	var context int32 = base + (7 + (dataV[base+1] * CrStride()))
+	return dataV[context+element]
 }
 
 func CrParentScope(data *port.Cells, scope int32) int32 {
+	dataV := data.V
 	var base int32 = CrBase(data)
 	if base < 0 {
 		return -1
 	}
-	var nodes int32 = port.CellsAt(data, base+2)
+	var nodes int32 = dataV[base+2]
 	if (scope < 0) || (scope >= nodes) {
 		return -1
 	}
-	var context int32 = base + (7 + (port.CellsAt(data, base+1) * CrStride()))
-	return port.CellsAt(data, context+(nodes+scope))
+	var context int32 = base + (7 + (dataV[base+1] * CrStride()))
+	return dataV[context+(nodes+scope)]
 }
 
 func CrSheetScope(data *port.Cells, sheet int32, writer int32) int32 {
+	dataV := data.V
 	var base int32 = CrBase(data)
 	if base < 0 {
 		return -1
 	}
-	if (sheet >= 0) && (sheet < port.CellsAt(data, base+5)) {
-		var at int32 = base + port.CellsAt(data, base+6)
-		var scope int32 = port.CellsAt(data, at+sheet)
+	if (sheet >= 0) && (sheet < dataV[base+5]) {
+		var at int32 = base + dataV[base+6]
+		var scope int32 = dataV[at+sheet]
 		if scope != -2 {
 			return scope
 		}
@@ -170,6 +181,8 @@ func crLower(cp int32) int32 {
 }
 
 func CrLookup(data *port.Cells, name *port.Cells, from int32, length int32, scope int32) int32 {
+	dataV := data.V
+	nameV := name.V
 	var stock int32 = counterstyle.CsPredefined(name, from, length)
 	var count int32 = CrCount(data)
 	var registryBase int32 = CrBase(data)
@@ -177,7 +190,7 @@ func CrLookup(data *port.Cells, name *port.Cells, from int32, length int32, scop
 	var context int32 = scope
 	var steps int32 = 0
 	if registryBase >= 0 {
-		contexts = port.CellsAt(data, registryBase+2)
+		contexts = dataV[registryBase+2]
 	}
 	for steps <= contexts {
 		var row int32 = 49
@@ -190,7 +203,7 @@ func CrLookup(data *port.Cells, name *port.Cells, from int32, length int32, scop
 				var k int32 = 0
 				var same int32 = 1
 				for k < length {
-					var cp int32 = port.CellsAt(name, from+k)
+					var cp int32 = nameV[from+k]
 					if stock >= 0 {
 						cp = crLower(cp)
 					}
@@ -277,7 +290,8 @@ func CrAlgorithm(data *port.Cells, style int32) int32 {
 }
 
 func CrAttach(data *port.Cells, registry *port.Cells) int32 {
-	var n int32 = port.CellsLen(registry)
+	registryV := registry.V
+	var n int32 = int32(len(registryV))
 	var k int32 = 0
 	if CrBase(registry) != 0 {
 		return 0
@@ -287,7 +301,7 @@ func CrAttach(data *port.Cells, registry *port.Cells) int32 {
 	}
 	var base int32 = port.CellsLen(data)
 	for k < n {
-		port.CellsPush(data, port.CellsAt(registry, k))
+		port.CellsPush(data, registryV[k])
 		k += 1
 	}
 	port.CellsPush(data, base)

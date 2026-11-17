@@ -107,29 +107,30 @@ func MsTarget(axis int32, ascent int32, descent int32, symmetric int32, minimum 
 }
 
 func MsAssemble(parts *port.Cells, minimum int32, target int32, out *port.Cells) int32 {
+	partsV := parts.V
 	port.CellsDrop(out, 0)
-	if port.CellsLen(parts) < 3 {
+	if int32(len(partsV)) < 3 {
 		return 0
 	}
 	if ((minimum < 0) || (minimum > 65535)) || ((target < 0) || (target > 16000000)) {
 		return -1
 	}
-	var count int32 = port.CellsAt(parts, 2)
+	var count int32 = partsV[2]
 	var ext int32 = 0
 	var fixed int32 = 0
 	var extSum int32 = 0
 	var fixedSum int32 = 0
 	var i int32 = 0
 	var connectors int32 = 65535
-	if (count <= 0) || ((count > 1024) || (port.CellsLen(parts) != (3 + (count * 5)))) {
+	if (count <= 0) || ((count > 1024) || (int32(len(partsV)) != (3 + (count * 5)))) {
 		return 0
 	}
 	for i < count {
 		var p int32 = 3 + (i * 5)
-		var start int32 = port.CellsAt(parts, p+1)
-		var end int32 = port.CellsAt(parts, p+2)
-		var full int32 = port.CellsAt(parts, p+3)
-		var extender int32 = port.CellsAt(parts, p+4) & 1
+		var start int32 = partsV[p+1]
+		var end int32 = partsV[p+2]
+		var full int32 = partsV[p+3]
+		var extender int32 = partsV[p+4] & 1
 		if (i > 0) || (extender == 1) {
 			connectors = msMin(connectors, start)
 		}
@@ -178,13 +179,13 @@ func MsAssemble(parts *port.Cells, minimum int32, target int32, out *port.Cells)
 	for part < count {
 		var record int32 = 3 + (part * 5)
 		var n int32 = 1
-		if (port.CellsAt(parts, record+4) & 1) == 1 {
+		if (partsV[record+4] & 1) == 1 {
 			n = repeat
 		}
 		for n > 0 {
-			port.CellsPush(out, port.CellsAt(parts, record))
+			port.CellsPush(out, partsV[record])
 			port.CellsPush(out, cursor)
-			cursor += (port.CellsAt(parts, record+3) * 64) - overlap
+			cursor += (partsV[record+3] * 64) - overlap
 			n -= 1
 		}
 		part += 1

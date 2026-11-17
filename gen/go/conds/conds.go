@@ -80,6 +80,7 @@ func conditionHolds(rules *port.Cells, b []byte, toks *port.Cells, prog *port.Ce
 }
 
 func CdApplies(applies *port.Cells, r int32) int32 {
+	appliesV := applies.V
 	// Does this rule apply? A rule past the end of the mark applies,
 	// which is what a caller that did no marking at all gets -- so
 	// passing an empty arena means `everything applies` rather than
@@ -88,8 +89,8 @@ func CdApplies(applies *port.Cells, r int32) int32 {
 	if r < 0 {
 		return 1
 	}
-	if r >= port.CellsLen(applies) {
+	if r >= int32(len(appliesV)) {
 		return 1
 	}
-	return port.CellsAt(applies, r)
+	return appliesV[r]
 }

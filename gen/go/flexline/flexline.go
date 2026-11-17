@@ -9,35 +9,43 @@ import (
 )
 
 func FxCount(items *port.Cells) int32 {
-	return port.CellsLen(items) / 7
+	itemsV := items.V
+	return int32(len(itemsV)) / 7
 }
 
 func FxBase(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, i*7)
+	itemsV := items.V
+	return itemsV[i*7]
 }
 
 func FxHypothetical(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*7)+1)
+	itemsV := items.V
+	return itemsV[(i*7)+1]
 }
 
 func FxGrow(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*7)+2)
+	itemsV := items.V
+	return itemsV[(i*7)+2]
 }
 
 func FxShrink(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*7)+3)
+	itemsV := items.V
+	return itemsV[(i*7)+3]
 }
 
 func FxMin(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*7)+4)
+	itemsV := items.V
+	return itemsV[(i*7)+4]
 }
 
 func FxMax(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*7)+5)
+	itemsV := items.V
+	return itemsV[(i*7)+5]
 }
 
 func FxExtra(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*7)+6)
+	itemsV := items.V
+	return itemsV[(i*7)+6]
 }
 
 func FxGrowing(items *port.Cells, inner int32) int32 {
@@ -59,6 +67,7 @@ func FxGrowing(items *port.Cells, inner int32) int32 {
 }
 
 func fxFreeSpace(items *port.Cells, w *port.Cells, at int32, inner int32) int32 {
+	wV := w.V
 	// §9.7 steps 3 and 4's shared sum: the container less the outer
 	// size of every item, TARGET for the frozen ones and BASE for the
 	// rest. The two steps are one function because they are one
@@ -68,8 +77,8 @@ func fxFreeSpace(items *port.Cells, w *port.Cells, at int32, inner int32) int32 
 	var sum int32 = 0
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(w, (at+n)+i) == 1 {
-			sum += port.CellsAt(w, at+i) + FxExtra(items, i)
+		if wV[(at+n)+i] == 1 {
+			sum += wV[at+i] + FxExtra(items, i)
 		} else {
 			sum += FxBase(items, i) + FxExtra(items, i)
 		}
@@ -93,6 +102,7 @@ func fxFactor(items *port.Cells, i int32, growing int32) int32 {
 }
 
 func fxDistribute(items *port.Cells, w *port.Cells, at int32, growing int32, remaining int32, factors int32) int32 {
+	wV := w.V
 	// §9.7 step 4c: the free space, shared among the unfrozen items.
 	//
 	// GROWING SHARES BY THE FACTOR AND SHRINKING BY THE FACTOR TIMES
@@ -111,9 +121,9 @@ func fxDistribute(items *port.Cells, w *port.Cells, at int32, growing int32, rem
 	var k int32 = 0
 	if growing == 1 {
 		for k < n {
-			if port.CellsAt(w, (at+n)+k) == 0 {
+			if wV[(at+n)+k] == 0 {
 				if factors > 0 {
-					port.CellsSet(w, at+k, FxBase(items, k)+int32((int64(remaining)*int64(FxGrow(items, k)))/int64(factors)))
+					wV[at+k] = (FxBase(items, k) + int32((int64(remaining)*int64(FxGrow(items, k)))/int64(factors)))
 				}
 			}
 			k += 1
@@ -125,16 +135,16 @@ func fxDistribute(items *port.Cells, w *port.Cells, at int32, growing int32, rem
 		// units is already past i32 for one 300px item, and the share
 		// multiplies that by the space again.
 		for k < n {
-			if port.CellsAt(w, (at+n)+k) == 0 {
+			if wV[(at+n)+k] == 0 {
 				scaledTotal += int64(FxShrink(items, k)) * int64(FxBase(items, k))
 			}
 			k += 1
 		}
 		k = 0
 		for k < n {
-			if port.CellsAt(w, (at+n)+k) == 0 {
+			if wV[(at+n)+k] == 0 {
 				if scaledTotal > int64(0) {
-					port.CellsSet(w, at+k, FxBase(items, k)-int32((int64(fxAbs(remaining))*(int64(FxShrink(items, k))*int64(FxBase(items, k))))/scaledTotal))
+					wV[at+k] = (FxBase(items, k) - int32((int64(fxAbs(remaining))*(int64(FxShrink(items, k))*int64(FxBase(items, k))))/scaledTotal))
 				}
 			}
 			k += 1
@@ -144,6 +154,7 @@ func fxDistribute(items *port.Cells, w *port.Cells, at int32, growing int32, rem
 }
 
 func fxClamp(items *port.Cells, w *port.Cells, at int32) int32 {
+	wV := w.V
 	// §9.7 step 4d: clamp every unfrozen target by its used min and
 	// max and floor it at zero, remembering by HOW MUCH -- a positive
 	// adjustment is a min violation and a negative one a max
@@ -153,14 +164,14 @@ func fxClamp(items *port.Cells, w *port.Cells, at int32) int32 {
 	var total int32 = 0
 	var k int32 = 0
 	for k < n {
-		port.CellsSet(w, (at+(2*n))+k, 0)
+		wV[(at+(2*n))+k] = 0
 		k += 1
 	}
 	k = 0
 	for k < n {
-		if port.CellsAt(w, (at+n)+k) == 0 {
-			var was int32 = port.CellsAt(w, at+k)
-			var now int32 = port.CellsAt(w, at+k)
+		if wV[(at+n)+k] == 0 {
+			var was int32 = wV[at+k]
+			var now int32 = wV[at+k]
 			if now < 0 {
 				now = 0
 			}
@@ -174,8 +185,8 @@ func fxClamp(items *port.Cells, w *port.Cells, at int32) int32 {
 					now = FxMax(items, k)
 				}
 			}
-			port.CellsSet(w, at+k, now)
-			port.CellsSet(w, (at+(2*n))+k, now-was)
+			wV[at+k] = now
+			wV[(at+(2*n))+k] = (now - was)
 			total += now - was
 		}
 		k += 1

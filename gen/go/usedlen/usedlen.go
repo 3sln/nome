@@ -195,9 +195,10 @@ func UlSlot(k int32) int32 {
 }
 
 func ulFrom(t []byte, rows *port.Cells, i int32) int32 {
+	rowsV := rows.V
 	// Where the answer at row `i` starts, ASCII white space skipped.
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = port.CellsAt(rows, i) + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = rowsV[i] + rowsV[i+1]
 	for (from < to) && (kwtable.KwSpace(port.BlobU8(t, from)) == 1) {
 		from += 1
 	}
@@ -205,9 +206,10 @@ func ulFrom(t []byte, rows *port.Cells, i int32) int32 {
 }
 
 func ulTo(t []byte, rows *port.Cells, i int32) int32 {
+	rowsV := rows.V
 	// Where the answer at row `i` ends, ASCII white space dropped.
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = port.CellsAt(rows, i) + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = rowsV[i] + rowsV[i+1]
 	for (from < to) && (kwtable.KwSpace(port.BlobU8(t, to-1)) == 1) {
 		to -= 1
 	}
@@ -215,15 +217,16 @@ func ulTo(t []byte, rows *port.Cells, i int32) int32 {
 }
 
 func UlFontSize(sizes *port.Cells, el int32, root int32) int32 {
+	sizesV := sizes.V
 	// Node `el`'s computed `font-size`, or the root's -- the initial
 	// `medium` -- for -1 and for a node past what `ul-fill` filled.
 	if el < 0 {
 		return root
 	}
-	if el >= port.CellsLen(sizes) {
+	if el >= int32(len(sizesV)) {
 		return root
 	}
-	return port.CellsAt(sizes, el)
+	return sizesV[el]
 }
 
 func UlUmStride() int32 {
@@ -231,17 +234,18 @@ func UlUmStride() int32 {
 }
 
 func ulUmScaled(um *port.Cells, el int32, field int32, size int32) int32 {
+	umV := um.V
 	// Metric `field` of node `el`'s primary font at `size`, in
 	// LayoutUnits; 0 when there is none to scale.
 	if el < 0 {
 		return 0
 	}
 	var at int32 = el * UlUmStride()
-	if (at + 2) >= port.CellsLen(um) {
+	if (at + 2) >= int32(len(umV)) {
 		return 0
 	}
-	var upem int32 = port.CellsAt(um, at)
-	var v int32 = port.CellsAt(um, at+field)
+	var upem int32 = umV[at]
+	var v int32 = umV[at+field]
 	if upem <= 0 {
 		return 0
 	}
@@ -252,15 +256,16 @@ func ulUmScaled(um *port.Cells, el int32, field int32, size int32) int32 {
 }
 
 func UlUnitCtx(ctx *port.Cells, um *port.Cells, el int32, size int32) int32 {
+	ctxV := ctx.V
 	// Overwrite a filled context's `ex` and `ch` with node `el`'s font
 	// at `size`, keeping `ctx-fill`'s half an em where it has neither.
 	var ex int32 = ulUmScaled(um, el, 1, size)
 	var ch int32 = ulUmScaled(um, el, 2, size)
 	if ex > 0 {
-		port.CellsSet(ctx, cssvalues.CxEx(), ex)
+		ctxV[cssvalues.CxEx()] = ex
 	}
 	if ch > 0 {
-		port.CellsSet(ctx, cssvalues.CxCh(), ch)
+		ctxV[cssvalues.CxCh()] = ch
 	}
 	return 0
 }
@@ -481,6 +486,7 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 }
 
 func UlSort(lens *port.Cells, el int32, k int32) int32 {
+	lensV := lens.V
 	// The sort length slot `k` of node `el` evaluated to;
 	// `ev-invalid` for a node past the fill.
 	if el < 0 {
@@ -490,18 +496,20 @@ func UlSort(lens *port.Cells, el int32, k int32) int32 {
 	if (i + 1) >= lengthplans.LpDenseSize(lens) {
 		return cssvalues.EvInvalid()
 	}
-	return port.CellsAt(lens, i)
+	return lensV[i]
 }
 
 func UlValue(lens *port.Cells, el int32, k int32) int32 {
+	lensV := lens.V
 	// Its value, at the sort's own scale; 0 where it has none.
 	if UlSort(lens, el, k) == cssvalues.EvInvalid() {
 		return 0
 	}
-	return port.CellsAt(lens, (((el*UlCount())+k)*UlStride())+1)
+	return lensV[(((el*UlCount())+k)*UlStride())+1]
 }
 
 func ulCell(lens *port.Cells, el int32, k int32, c int32) int32 {
+	lensV := lens.V
 	// Cell `c` of node `el`'s record for slot `k`, or nought.
 	if el < 0 {
 		return 0
@@ -510,7 +518,7 @@ func ulCell(lens *port.Cells, el int32, k int32, c int32) int32 {
 	if i >= lengthplans.LpDenseSize(lens) {
 		return 0
 	}
-	return port.CellsAt(lens, i)
+	return lensV[i]
 }
 
 func UlLength(lens *port.Cells, el int32, k int32) int32 {
@@ -893,6 +901,7 @@ func ulBgSizeWord(t []byte, toks *port.Cells, prog *port.Cells, ops *port.Cells,
 }
 
 func UlBgSizeHalf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, layer int32, axis int32, out *port.Cells) int32 {
+	rowsV := rows.V
 	// One axis of `background-size`'s `layer`-th entry
 	// (css-backgrounds-3 S3.8, S3.9), `layer` reduced modulo the
 	// list's own length by `vl-item` -- the layer-list read, in
@@ -910,8 +919,8 @@ func UlBgSizeHalf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Cell
 		port.CellsPush(out, 0)
 		return background.BgAuto()
 	}
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = from + port.CellsAt(rows, i+1)
+	var from int32 = rowsV[i]
+	var to int32 = from + rowsV[i+1]
 	valuelist.VlItem(t, from, to, layer, item)
 	var ifrom int32 = port.CellsAt(item, 0)
 	var ito int32 = port.CellsAt(item, 1)
@@ -943,11 +952,13 @@ func UlBgSizeHalf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Cell
 }
 
 func pwFrom(w *port.Cells, k int32) int32 {
-	return port.CellsAt(w, k*2)
+	wV := w.V
+	return wV[k*2]
 }
 
 func pwTo(w *port.Cells, k int32) int32 {
-	return port.CellsAt(w, (k*2)+1)
+	wV := w.V
+	return wV[(k*2)+1]
 }
 
 func UlBgPositionWords(bt []byte, bfrom int32, bto int32, bwords *port.Cells) int32 {
@@ -1155,6 +1166,7 @@ func UlBgPositionGroup(pt []byte, pwords *port.Cells, pn int32, pg *port.Cells) 
 }
 
 func UlBgPositionOf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, slot int32, layer int32, out *port.Cells) int32 {
+	rowsV := rows.V
 	// Both axes of a `<position>`'s `layer`-th entry (css-backgrounds-3
 	// S2.6, S2.1), `layer` reduced modulo the list's own length by
 	// `vl-item` -- every host's `positionAxesOf` over `listItems`/
@@ -1174,8 +1186,8 @@ func UlBgPositionOf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Ce
 	var ypct int32 = 0
 	var i int32 = usedtext.UtAt(rows, el, slot)
 	if i >= 0 {
-		var from int32 = port.CellsAt(rows, i)
-		var to int32 = from + port.CellsAt(rows, i+1)
+		var from int32 = rowsV[i]
+		var to int32 = from + rowsV[i+1]
 		valuelist.VlItem(t, from, to, layer, item)
 		var ifrom int32 = port.CellsAt(item, 0)
 		var ito int32 = port.CellsAt(item, 1)

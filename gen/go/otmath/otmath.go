@@ -44,13 +44,14 @@ func OmOpen(b []byte, ctx *port.Cells) int32 {
 }
 
 func OmRange(ctx *port.Cells, at int32, n int32) int32 {
-	if port.CellsLen(ctx) != 2 {
+	ctxV := ctx.V
+	if int32(len(ctxV)) != 2 {
 		return 0
 	}
-	if (at < port.CellsAt(ctx, 0)) || (n < 0) {
+	if (at < ctxV[0]) || (n < 0) {
 		return 0
 	}
-	if at > (port.CellsAt(ctx, 1) - n) {
+	if at > (ctxV[1] - n) {
 		return 0
 	}
 	return 1
@@ -85,10 +86,11 @@ func omOff(b []byte, ctx *port.Cells, base int32, field int32, size int32) int32
 }
 
 func omRoot(b []byte, ctx *port.Cells, field int32, size int32) int32 {
-	if port.CellsLen(ctx) != 2 {
+	ctxV := ctx.V
+	if int32(len(ctxV)) != 2 {
 		return -1
 	}
-	var base int32 = port.CellsAt(ctx, 0)
+	var base int32 = ctxV[0]
 	return omOff(b, ctx, base, field, size)
 }
 

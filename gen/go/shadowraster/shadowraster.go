@@ -32,9 +32,10 @@ func SrPitch(w int32, h int32) int32 {
 }
 
 func srCopy(src *port.Cells, start int32, end int32, dst *port.Cells) int32 {
+	srcV := src.V
 	var i int32 = start
 	for i < end {
-		port.CellsPush(dst, port.CellsAt(src, i))
+		port.CellsPush(dst, srcV[i])
 		i += 1
 	}
 	return 0

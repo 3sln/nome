@@ -136,6 +136,8 @@ func TfSkew(out *port.Cells, ax int32, ay int32) int32 {
 }
 
 func TfThen(out *port.Cells, m *port.Cells, n *port.Cells) int32 {
+	mV := m.V
+	nV := n.V
 	// The matrix that does `m` and then `n` -- which is §3's
 	// `multiply by each of the transform functions in transform
 	// property from left to right`, applied one pair at a time.
@@ -152,28 +154,29 @@ func TfThen(out *port.Cells, m *port.Cells, n *port.Cells) int32 {
 	// does not. That asymmetry is the whole of what it costs to
 	// hold both scales in one tape.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(m) < 6 {
+	if int32(len(mV)) < 6 {
 		return 0
 	}
-	if port.CellsLen(n) < 6 {
+	if int32(len(nV)) < 6 {
 		return 0
 	}
-	var a1 int64 = int64(port.CellsAt(m, 0))
-	var b1 int64 = int64(port.CellsAt(m, 1))
-	var c1 int64 = int64(port.CellsAt(m, 2))
-	var d1 int64 = int64(port.CellsAt(m, 3))
-	var e1 int64 = int64(port.CellsAt(m, 4))
-	var f1 int64 = int64(port.CellsAt(m, 5))
-	var a2 int64 = int64(port.CellsAt(n, 0))
-	var b2 int64 = int64(port.CellsAt(n, 1))
-	var c2 int64 = int64(port.CellsAt(n, 2))
-	var d2 int64 = int64(port.CellsAt(n, 3))
-	var e2 int64 = int64(port.CellsAt(n, 4))
-	var f2 int64 = int64(port.CellsAt(n, 5))
+	var a1 int64 = int64(mV[0])
+	var b1 int64 = int64(mV[1])
+	var c1 int64 = int64(mV[2])
+	var d1 int64 = int64(mV[3])
+	var e1 int64 = int64(mV[4])
+	var f1 int64 = int64(mV[5])
+	var a2 int64 = int64(nV[0])
+	var b2 int64 = int64(nV[1])
+	var c2 int64 = int64(nV[2])
+	var d2 int64 = int64(nV[3])
+	var e2 int64 = int64(nV[4])
+	var f2 int64 = int64(nV[5])
 	return tfSix(out, tfRound((a1*a2)+(b1*c2)), tfRound((a1*b2)+(b1*d2)), tfRound((c1*a2)+(d1*c2)), tfRound((c1*b2)+(d1*d2)), lu.LuAdd(tfRound((e1*a2)+(f1*c2)), int32(e2)), lu.LuAdd(tfRound((e1*b2)+(f1*d2)), int32(f2)))
 }
 
 func TfPoint(out *port.Cells, m *port.Cells, x int32, y int32) int32 {
+	mV := m.V
 	// Where a point goes: §3's `to map a point p local ... into
 	// the parent's coordinate system, post-multiply the
 	// transformation matrix TM of the element by p local`.
@@ -183,17 +186,18 @@ func TfPoint(out *port.Cells, m *port.Cells, x int32, y int32) int32 {
 	// truncation leans the SAME way every time and a rotated box
 	// would shrink by a unit a corner.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(m) < 6 {
+	if int32(len(mV)) < 6 {
 		return 0
 	}
-	var px int64 = (int64(port.CellsAt(m, 0)) * int64(x)) + (int64(port.CellsAt(m, 2)) * int64(y))
-	var py int64 = (int64(port.CellsAt(m, 1)) * int64(x)) + (int64(port.CellsAt(m, 3)) * int64(y))
-	port.CellsPush(out, lu.LuAdd(tfRound(px), port.CellsAt(m, 4)))
-	port.CellsPush(out, lu.LuAdd(tfRound(py), port.CellsAt(m, 5)))
+	var px int64 = (int64(mV[0]) * int64(x)) + (int64(mV[2]) * int64(y))
+	var py int64 = (int64(mV[1]) * int64(x)) + (int64(mV[3]) * int64(y))
+	port.CellsPush(out, lu.LuAdd(tfRound(px), mV[4]))
+	port.CellsPush(out, lu.LuAdd(tfRound(py), mV[5]))
 	return 0
 }
 
 func TfAround(out *port.Cells, m *port.Cells, ox int32, oy int32) int32 {
+	mV := m.V
 	// §3's four steps, which are three matrices:
 	//
 	//   Start with the identity matrix.
@@ -216,17 +220,17 @@ func TfAround(out *port.Cells, m *port.Cells, ox int32, oy int32) int32 {
 	// matrices would give the same six numbers, through twelve
 	// multiplications that are known in advance to cancel, and
 	// would need two scratch tapes to hold the halves.
-	if port.CellsLen(m) < 6 {
+	if int32(len(mV)) < 6 {
 		port.CellsDrop(out, 0)
 		return 0
 	}
-	var a int32 = port.CellsAt(m, 0)
-	var b int32 = port.CellsAt(m, 1)
-	var c int32 = port.CellsAt(m, 2)
-	var d int32 = port.CellsAt(m, 3)
+	var a int32 = mV[0]
+	var b int32 = mV[1]
+	var c int32 = mV[2]
+	var d int32 = mV[3]
 	var dx int64 = (int64(0-ox) * int64(a)) + (int64(0-oy) * int64(c))
 	var dy int64 = (int64(0-ox) * int64(b)) + (int64(0-oy) * int64(d))
-	return tfSix(out, a, b, c, d, lu.LuAdd(lu.LuAdd(tfRound(dx), port.CellsAt(m, 4)), ox), lu.LuAdd(lu.LuAdd(tfRound(dy), port.CellsAt(m, 5)), oy))
+	return tfSix(out, a, b, c, d, lu.LuAdd(lu.LuAdd(tfRound(dx), mV[4]), ox), lu.LuAdd(lu.LuAdd(tfRound(dy), mV[5]), oy))
 }
 
 func TfCells3() int32 {
@@ -354,6 +358,8 @@ func TfRotate3(out *port.Cells, ax int32, ay int32, az int32, angle int32) int32
 }
 
 func TfThen3(out *port.Cells, m *port.Cells, n *port.Cells) int32 {
+	mV := m.V
+	nV := n.V
 	// The 4x4 that does `m` and then `n`, sixteen dot products of
 	// four terms each.
 	//
@@ -378,10 +384,10 @@ func TfThen3(out *port.Cells, m *port.Cells, n *port.Cells) int32 {
 	// signature says three tapes and `tf-around3` keeps them
 	// apart.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(m) < 16 {
+	if int32(len(mV)) < 16 {
 		return 0
 	}
-	if port.CellsLen(n) < 16 {
+	if int32(len(nV)) < 16 {
 		return 0
 	}
 	var i int32 = 0
@@ -391,7 +397,7 @@ func TfThen3(out *port.Cells, m *port.Cells, n *port.Cells) int32 {
 			var sum int64 = int64(0)
 			var k int32 = 0
 			for k < 4 {
-				sum += int64(port.CellsAt(m, (i*4)+k)) * int64(port.CellsAt(n, (k*4)+j))
+				sum += int64(mV[(i*4)+k]) * int64(nV[(k*4)+j])
 				k += 1
 			}
 			port.CellsPush(out, tfRound(sum))
@@ -403,6 +409,7 @@ func TfThen3(out *port.Cells, m *port.Cells, n *port.Cells) int32 {
 }
 
 func TfAffine(m *port.Cells) int32 {
+	mV := m.V
 	// Whether a 4x4 maps the z=0 plane by an AFFINE map, which is
 	// the only kind six numbers can hold and the only kind a PDF
 	// `cm` can carry.
@@ -419,22 +426,23 @@ func TfAffine(m *port.Cells) int32 {
 	// AND A 3D TRANSFORM WITHOUT PERSPECTIVE IS ALWAYS AFFINE --
 	// the z column never feeds w -- which is why `rotateY(50deg)`
 	// prints as an ordinary `cm` whose x scale is the cosine.
-	if port.CellsLen(m) < 16 {
+	if int32(len(mV)) < 16 {
 		return 0
 	}
-	if port.CellsAt(m, 3) != 0 {
+	if mV[3] != 0 {
 		return 0
 	}
-	if port.CellsAt(m, 7) != 0 {
+	if mV[7] != 0 {
 		return 0
 	}
-	if port.CellsAt(m, 15) == 0 {
+	if mV[15] == 0 {
 		return 0
 	}
 	return 1
 }
 
 func TfFlatten(out *port.Cells, m *port.Cells) int32 {
+	mV := m.V
 	// The six numbers a 4x4 comes down to, when it comes down at
 	// all -- §4.1's `flattened representation`, for a backend whose
 	// page has two dimensions.
@@ -454,17 +462,18 @@ func TfFlatten(out *port.Cells, m *port.Cells) int32 {
 	if TfAffine(m) == 0 {
 		return 0
 	}
-	var w int32 = port.CellsAt(m, 15)
-	port.CellsPush(out, int32((int64(port.CellsAt(m, 0))*int64(65536))/int64(w)))
-	port.CellsPush(out, int32((int64(port.CellsAt(m, 1))*int64(65536))/int64(w)))
-	port.CellsPush(out, int32((int64(port.CellsAt(m, 4))*int64(65536))/int64(w)))
-	port.CellsPush(out, int32((int64(port.CellsAt(m, 5))*int64(65536))/int64(w)))
-	port.CellsPush(out, int32((int64(port.CellsAt(m, 12))*int64(65536))/int64(w)))
-	port.CellsPush(out, int32((int64(port.CellsAt(m, 13))*int64(65536))/int64(w)))
+	var w int32 = mV[15]
+	port.CellsPush(out, int32((int64(mV[0])*int64(65536))/int64(w)))
+	port.CellsPush(out, int32((int64(mV[1])*int64(65536))/int64(w)))
+	port.CellsPush(out, int32((int64(mV[4])*int64(65536))/int64(w)))
+	port.CellsPush(out, int32((int64(mV[5])*int64(65536))/int64(w)))
+	port.CellsPush(out, int32((int64(mV[12])*int64(65536))/int64(w)))
+	port.CellsPush(out, int32((int64(mV[13])*int64(65536))/int64(w)))
 	return 0
 }
 
 func TfProject(out *port.Cells, m *port.Cells, x int32, y int32) int32 {
+	mV := m.V
 	// Where a point of the content plane lands on the page,
 	// through the whole 4x4 INCLUDING the division by w -- which
 	// is the only thing that can be done when the map is not
@@ -482,12 +491,12 @@ func TfProject(out *port.Cells, m *port.Cells, x int32, y int32) int32 {
 	// the page to name; the answer is empty rather than a
 	// division.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(m) < 16 {
+	if int32(len(mV)) < 16 {
 		return 0
 	}
-	var px int64 = ((int64(port.CellsAt(m, 0)) * int64(x)) + (int64(port.CellsAt(m, 4)) * int64(y))) + (int64(port.CellsAt(m, 12)) * int64(65536))
-	var py int64 = ((int64(port.CellsAt(m, 1)) * int64(x)) + (int64(port.CellsAt(m, 5)) * int64(y))) + (int64(port.CellsAt(m, 13)) * int64(65536))
-	var pw int64 = ((int64(port.CellsAt(m, 3)) * int64(x)) + (int64(port.CellsAt(m, 7)) * int64(y))) + (int64(port.CellsAt(m, 15)) * int64(65536))
+	var px int64 = ((int64(mV[0]) * int64(x)) + (int64(mV[4]) * int64(y))) + (int64(mV[12]) * int64(65536))
+	var py int64 = ((int64(mV[1]) * int64(x)) + (int64(mV[5]) * int64(y))) + (int64(mV[13]) * int64(65536))
+	var pw int64 = ((int64(mV[3]) * int64(x)) + (int64(mV[7]) * int64(y))) + (int64(mV[15]) * int64(65536))
 	// `px` is 65536 times a distance and `pw` is 65536 squared
 	// times a pure number, so the quotient is short of a
 	// distance by 65536 -- which goes back on the numerator
@@ -502,6 +511,7 @@ func TfProject(out *port.Cells, m *port.Cells, x int32, y int32) int32 {
 }
 
 func TfLift(out *port.Cells, m *port.Cells) int32 {
+	mV := m.V
 	// A 2D matrix as a 4x4. §14 says every 2D function IS a 3D
 	// one -- `a 2D translation with the parameters tx and ty is
 	// equivalent to a 3D translation where tz has zero as a
@@ -511,13 +521,14 @@ func TfLift(out *port.Cells, m *port.Cells) int32 {
 	// `bb transform` requires the two to agree rather than
 	// assuming it.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(m) < 6 {
+	if int32(len(mV)) < 6 {
 		return 0
 	}
-	return tfPush16(out, port.CellsAt(m, 0), port.CellsAt(m, 1), 0, 0, port.CellsAt(m, 2), port.CellsAt(m, 3), 0, 0, 0, 0, 65536, 0, port.CellsAt(m, 4), port.CellsAt(m, 5), 0, 65536)
+	return tfPush16(out, mV[0], mV[1], 0, 0, mV[2], mV[3], 0, 0, 0, 0, 65536, 0, mV[4], mV[5], 0, 65536)
 }
 
 func TfAround3(out *port.Cells, work *port.Cells, spare *port.Cells, m *port.Cells, ox int32, oy int32) int32 {
+	mV := m.V
 	// §3's origin sandwich for a 4x4. UNLIKE THE 2D ONE THIS
 	// CANNOT BE SHORTENED: with a perspective in the matrix the
 	// two translations reach the fourth column as well, so where
@@ -533,7 +544,7 @@ func TfAround3(out *port.Cells, work *port.Cells, spare *port.Cells, m *port.Cel
 	// the one tape the next step is free to overwrite. A module
 	// with no allocator names the space it needs.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(m) < 16 {
+	if int32(len(mV)) < 16 {
 		return 0
 	}
 	TfTranslate3(work, 0-ox, 0-oy, 0)

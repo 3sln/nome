@@ -9,9 +9,10 @@ import (
 )
 
 func fiCopy(source *port.Cells, from int32, end int32, out *port.Cells) int32 {
+	sourceV := source.V
 	var p int32 = from
 	for p < end {
-		port.CellsPush(out, port.CellsAt(source, p))
+		port.CellsPush(out, sourceV[p])
 		p += 1
 	}
 	return 0
@@ -37,12 +38,14 @@ func FiIdentity(kind int32, amount int32) int32 {
 }
 
 func fiEqual(left *port.Cells, from int32, right *port.Cells, at int32, count int32) int32 {
-	if (from < 0) || ((at < 0) || (((from + count) > port.CellsLen(left)) || ((at + count) > port.CellsLen(right)))) {
+	leftV := left.V
+	rightV := right.V
+	if (from < 0) || ((at < 0) || (((from + count) > int32(len(leftV))) || ((at + count) > int32(len(rightV))))) {
 		return 0
 	}
 	var p int32 = 0
 	for p < count {
-		if port.CellsAt(left, from+p) != port.CellsAt(right, at+p) {
+		if leftV[from+p] != rightV[at+p] {
 			return 0
 		}
 		p += 1
@@ -51,9 +54,10 @@ func fiEqual(left *port.Cells, from int32, right *port.Cells, at int32, count in
 }
 
 func FiNoop(program *port.Cells) int32 {
+	programV := program.V
 	var p int32 = 0
-	for p < port.CellsLen(program) {
-		if FiIdentity(port.CellsAt(program, p), port.CellsAt(program, p+1)) == 0 {
+	for p < int32(len(programV)) {
+		if FiIdentity(programV[p], programV[p+1]) == 0 {
 			return 0
 		}
 		p += 5
@@ -62,13 +66,14 @@ func FiNoop(program *port.Cells) int32 {
 }
 
 func FiRun(id int32, run *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+	runV := run.V
 	if (id < 0) || (((id * 13) + 12) >= port.CellsLen(rows)) {
 		return id
 	}
 	if FiNoop(run) == 1 {
 		return id
 	}
-	if ((port.CellsLen(run) % 5) != 0) || (port.CellsLen(run) > 320) {
+	if ((int32(len(runV)) % 5) != 0) || (int32(len(runV)) > 320) {
 		return -1
 	}
 	var base int32 = id * 13
@@ -112,18 +117,18 @@ func FiRun(id int32, run *port.Cells, data *port.Cells, rows *port.Cells) int32 
 				return -1
 			}
 			count = port.CellsAt(data, old+1)
-			if (count < 1) || (((count + (port.CellsLen(run) / 5)) > 64) || ((old + 2 + (count * 2)) > port.CellsLen(data))) {
+			if (count < 1) || (((count + (int32(len(runV)) / 5)) > 64) || ((old + 2 + (count * 2)) > port.CellsLen(data))) {
 				return -1
 			}
-			port.CellsPush(program, count+(port.CellsLen(run)/5))
+			port.CellsPush(program, count+(int32(len(runV))/5))
 			fiCopy(data, old+2, old+2+(count*2), program)
 		} else {
-			port.CellsPush(program, port.CellsLen(run)/5)
+			port.CellsPush(program, int32(len(runV))/5)
 		}
 		var instruction int32 = 0
-		for instruction < port.CellsLen(run) {
-			port.CellsPush(program, port.CellsAt(run, instruction))
-			port.CellsPush(program, port.CellsAt(run, instruction+1))
+		for instruction < int32(len(runV)) {
+			port.CellsPush(program, runV[instruction])
+			port.CellsPush(program, runV[instruction+1])
 			instruction += 5
 		}
 	}
@@ -198,14 +203,16 @@ func FiRgb(id int32, kind int32, amount int32, data *port.Cells, rows *port.Cell
 }
 
 func FiVector(id int32, commands *port.Cells, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+	commandsV := commands.V
+	boundsV := bounds.V
 	var base int32 = id * 13
 	var row *port.Cells = port.NewCells()
 	var other int32 = 0
 	fiCopy(rows, base, base+13, row)
-	port.CellsSet(row, 1, port.CellsLen(commands))
+	port.CellsSet(row, 1, int32(len(commandsV)))
 	var edge int32 = 0
 	for edge < 4 {
-		port.CellsSet(row, 9+edge, port.CellsAt(bounds, edge))
+		port.CellsSet(row, 9+edge, boundsV[edge])
 		edge += 1
 	}
 	if port.CellsAt(row, 7) >= 0 {
@@ -221,14 +228,14 @@ func FiVector(id int32, commands *port.Cells, bounds *port.Cells, data *port.Cel
 			}
 			field += 1
 		}
-		if (same == 1) && (fiEqual(commands, 0, data, port.CellsAt(rows, candidate), port.CellsLen(commands)) == 1) {
+		if (same == 1) && (fiEqual(commands, 0, data, port.CellsAt(rows, candidate), int32(len(commandsV))) == 1) {
 			return other
 		}
 		other += 1
 	}
 	var result int32 = port.CellsLen(rows) / 13
 	port.CellsSet(row, 0, port.CellsLen(data))
-	fiCopy(commands, 0, port.CellsLen(commands), data)
+	fiCopy(commands, 0, int32(len(commandsV)), data)
 	fiCopy(row, 0, 13, rows)
 	return result
 }

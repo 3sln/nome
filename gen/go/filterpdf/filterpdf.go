@@ -43,20 +43,21 @@ func fpWord(out *port.Cells, word int32) int32 {
 }
 
 func FpSpace(data *port.Cells, program int32, components int32, out *port.Cells, xref *port.Cells) int32 {
-	if (program < 0) || ((program + 2) >= port.CellsLen(data)) {
+	dataV := data.V
+	if (program < 0) || ((program + 2) >= int32(len(dataV))) {
 		return -1
 	}
-	if port.CellsAt(data, program) != -1186001 {
+	if dataV[program] != -1186001 {
 		return -1
 	}
 	if (components != 1) && (components != 3) {
 		return -1
 	}
-	var count int32 = port.CellsAt(data, program+1)
+	var count int32 = dataV[program+1]
 	var code *port.Cells = port.NewCells()
 	var matrix *port.Cells = port.NewCells()
 	var p int32 = 0
-	if (count < 1) || ((count > 64) || ((program + 2 + (count * 2)) > port.CellsLen(data))) {
+	if (count < 1) || ((count > 64) || ((program + 2 + (count * 2)) > int32(len(dataV)))) {
 		return -1
 	}
 	fpWord(code, 5)
@@ -65,8 +66,8 @@ func FpSpace(data *port.Cells, program int32, components int32, out *port.Cells,
 	}
 	for p < count {
 		var at int32 = program + 2 + (p * 2)
-		var kind int32 = port.CellsAt(data, at)
-		var amount int32 = port.CellsAt(data, at+1)
+		var kind int32 = dataV[at]
+		var amount int32 = dataV[at+1]
 		var row int32 = 0
 		if (kind < 0) || (kind > 6) {
 			return -1

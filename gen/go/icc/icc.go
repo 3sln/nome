@@ -59,16 +59,17 @@ func IcXyz() int32 {
 }
 
 func IcU32(p *port.Cells, at int32) int32 {
+	pV := p.V
 	// §7.1: `all numeric values are big-endian`. A signature is four
 	// bytes read the same way, which is why `RGB ` and 1380401696
 	// are the same thing said twice.
 	if at < 0 {
 		return 0
 	}
-	if (at + 4) > port.CellsLen(p) {
+	if (at + 4) > int32(len(pV)) {
 		return 0
 	}
-	return (port.CellsAt(p, at) * 16777216) + ((port.CellsAt(p, at+1) * 65536) + ((port.CellsAt(p, at+2) * 256) + port.CellsAt(p, at+3)))
+	return (pV[at] * 16777216) + ((pV[at+1] * 65536) + ((pV[at+2] * 256) + pV[at+3]))
 }
 
 func IcSize(p *port.Cells) int32 {
@@ -98,12 +99,13 @@ func IcPcs(p *port.Cells) int32 {
 }
 
 func IcVersion(p *port.Cells) int32 {
+	pV := p.V
 	// §7.2.4, as the two bytes that matter: major times 256 plus
 	// minor, so version 4.3 is 1027 and sorts after 2.4.
-	if port.CellsLen(p) < IcHeader() {
+	if int32(len(pV)) < IcHeader() {
 		return 0
 	}
-	return (port.CellsAt(p, 8) * 256) + port.CellsAt(p, 9)
+	return (pV[8] * 256) + pV[9]
 }
 
 func IcComponents(p *port.Cells) int32 {
@@ -130,8 +132,9 @@ func IcComponents(p *port.Cells) int32 {
 }
 
 func IcStatus(p *port.Cells) int32 {
+	pV := p.V
 	// Whether these bytes can be embedded as an `/ICCBased` stream.
-	if port.CellsLen(p) < IcHeader() {
+	if int32(len(pV)) < IcHeader() {
 		return IcNotIcc()
 	}
 	if IcU32(p, 36) != IcAcsp() {
@@ -144,7 +147,7 @@ func IcStatus(p *port.Cells) int32 {
 	if IcSize(p) < IcHeader() {
 		return IcTruncated()
 	}
-	if IcSize(p) > port.CellsLen(p) {
+	if IcSize(p) > int32(len(pV)) {
 		return IcTruncated()
 	}
 	if IcComponents(p) == 0 {
@@ -154,6 +157,7 @@ func IcStatus(p *port.Cells) int32 {
 }
 
 func Probe(p *port.Cells) int32 {
+	pV := p.V
 	// Through the identity gate: every field this file answers,
 	// over whatever profile the gate was handed. The numbers are
 	// big-endian and a language that read them the other way would
@@ -166,6 +170,6 @@ func Probe(p *port.Cells) int32 {
 	acc = (acc * 31) + IcPcs(p)
 	acc = (acc * 31) + IcVersion(p)
 	acc = (acc * 31) + IcComponents(p)
-	acc = (acc * 31) + port.CellsLen(p)
+	acc = (acc * 31) + int32(len(pV))
 	return acc
 }

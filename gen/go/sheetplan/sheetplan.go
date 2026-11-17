@@ -24,18 +24,19 @@ func IpPageAt(mode int32, up int32, n int32, side int32, slot int32, flip int32)
 }
 
 func IpPlan(sizes *port.Cells, mode int32, up int32, flip int32, mapping *port.Cells, sheets *port.Cells) int32 {
+	sizesV := sizes.V
 	IpCheck(mode, up, 0)
 	port.CellsDrop(mapping, 0)
 	port.CellsDrop(sheets, 0)
-	var n int32 = port.CellsLen(sizes) / 2
+	var n int32 = int32(len(sizesV)) / 2
 	var pw int32 = 0
 	var ph int32 = 0
 	var p int32 = 0
 	var sides int32 = impose.ImSides(mode)
-	var count int32 = impose.ImSheets(mode, up, port.CellsLen(sizes)/2) * impose.ImSides(mode)
+	var count int32 = impose.ImSheets(mode, up, int32(len(sizesV))/2) * impose.ImSides(mode)
 	for p < n {
-		pw = lu.LuMax(pw, port.CellsAt(sizes, p*2))
-		ph = lu.LuMax(ph, port.CellsAt(sizes, (p*2)+1))
+		pw = lu.LuMax(pw, sizesV[p*2])
+		ph = lu.LuMax(ph, sizesV[(p*2)+1])
 		port.CellsPush(mapping, -1)
 		port.CellsPush(mapping, 1)
 		port.CellsPush(mapping, 0)
@@ -53,7 +54,7 @@ func IpPlan(sizes *port.Cells, mode int32, up int32, flip int32, mapping *port.C
 		for slot < impose.ImSlots(up) {
 			var logical int32 = IpPageAt(mode, up, n, side, slot, flip)
 			if logical >= 0 {
-				var h int32 = port.CellsAt(sizes, (logical*2)+1)
+				var h int32 = sizesV[(logical*2)+1]
 				var x int32 = impose.ImPageX(mode, up, slot, pw, 0, 0)
 				var y int32 = lu.LuAdd(impose.ImPageY(mode, up, slot, ph, 0, 0), lu.LuSub(ph, h))
 				var sign int32 = 1
@@ -75,40 +76,45 @@ func IpPlan(sizes *port.Cells, mode int32, up int32, flip int32, mapping *port.C
 }
 
 func IpPage(mapping *port.Cells, page int32) int32 {
-	if port.CellsLen(mapping) == 0 {
+	mappingV := mapping.V
+	if int32(len(mappingV)) == 0 {
 		return page
 	}
-	return port.CellsAt(mapping, page*4)
+	return mappingV[page*4]
 }
 
 func IpX(mapping *port.Cells, page int32, x int32) int32 {
-	if port.CellsLen(mapping) == 0 {
+	mappingV := mapping.V
+	if int32(len(mappingV)) == 0 {
 		return x
 	}
-	return lu.LuAdd(lu.LuMul(x, port.CellsAt(mapping, (page*4)+1)), port.CellsAt(mapping, (page*4)+2))
+	return lu.LuAdd(lu.LuMul(x, mappingV[(page*4)+1]), mappingV[(page*4)+2])
 }
 
 func IpY(mapping *port.Cells, page int32, y int32) int32 {
-	if port.CellsLen(mapping) == 0 {
+	mappingV := mapping.V
+	if int32(len(mappingV)) == 0 {
 		return y
 	}
-	return lu.LuAdd(lu.LuMul(y, port.CellsAt(mapping, (page*4)+1)), port.CellsAt(mapping, (page*4)+3))
+	return lu.LuAdd(lu.LuMul(y, mappingV[(page*4)+1]), mappingV[(page*4)+3])
 }
 
 func IpRect(mapping *port.Cells, page int32, rect *port.Cells, out *port.Cells) int32 {
+	mappingV := mapping.V
+	rectV := rect.V
 	port.CellsDrop(out, 0)
-	if port.CellsLen(mapping) == 0 {
+	if int32(len(mappingV)) == 0 {
 		var field int32 = 0
 		for field < 4 {
-			port.CellsPush(out, port.CellsAt(rect, field))
+			port.CellsPush(out, rectV[field])
 			field += 1
 		}
 		return 0
 	}
-	var ax int32 = IpX(mapping, page, port.CellsAt(rect, 0))
-	var ay int32 = IpY(mapping, page, port.CellsAt(rect, 1))
-	var bx int32 = IpX(mapping, page, port.CellsAt(rect, 2))
-	var by int32 = IpY(mapping, page, port.CellsAt(rect, 3))
+	var ax int32 = IpX(mapping, page, rectV[0])
+	var ay int32 = IpY(mapping, page, rectV[1])
+	var bx int32 = IpX(mapping, page, rectV[2])
+	var by int32 = IpY(mapping, page, rectV[3])
 	port.CellsPush(out, lu.LuMin(ax, bx))
 	port.CellsPush(out, lu.LuMin(ay, by))
 	port.CellsPush(out, lu.LuMax(ax, bx))

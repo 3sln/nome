@@ -36,12 +36,13 @@ func idnaU8Len(b int32) int32 {
 }
 
 func idnaU8Cp(in *port.Cells, at int32, to int32, span int32) int32 {
+	inV := in.V
 	// The code point at `at`, or -1 for a sequence that is not
 	// well-formed -- a short tail, a byte that is not a
 	// continuation, an overlong encoding, a surrogate, or a value
 	// past U+10FFFF.
 	if span == 1 {
-		return port.CellsAt(in, at)
+		return inV[at]
 	}
 	if (at + span) > to {
 		return -1
@@ -49,16 +50,16 @@ func idnaU8Cp(in *port.Cells, at int32, to int32, span int32) int32 {
 	var v int32 = 0
 	var k int32 = 1
 	if span == 2 {
-		v = port.CellsAt(in, at) - 192
+		v = inV[at] - 192
 	}
 	if span == 3 {
-		v = port.CellsAt(in, at) - 224
+		v = inV[at] - 224
 	}
 	if span == 4 {
-		v = port.CellsAt(in, at) - 240
+		v = inV[at] - 240
 	}
 	for k < span {
-		var c int32 = port.CellsAt(in, at+k)
+		var c int32 = inV[at+k]
 		if c < 128 {
 			return -1
 		}
@@ -95,6 +96,7 @@ func idnaU8Cp(in *port.Cells, at int32, to int32, span int32) int32 {
 }
 
 func idnaMap(in *port.Cells, from int32, to int32, out *port.Cells, utf8 int32) int32 {
+	inV := in.V
 	// Step 1. Answers 0 when a DISALLOWED code point was seen, and
 	// maps the rest of the string anyway -- the caller refuses, and
 	// an early return would make the answer depend on where in the
@@ -108,7 +110,7 @@ func idnaMap(in *port.Cells, from int32, to int32, out *port.Cells, utf8 int32) 
 	var ok int32 = 1
 	for i < to {
 		var step int32 = 1
-		var cp int32 = port.CellsAt(in, i)
+		var cp int32 = inV[i]
 		if utf8 == 1 {
 			step = idnaU8Len(cp)
 			if step == 0 {
@@ -152,6 +154,7 @@ func idnaMap(in *port.Cells, from int32, to int32, out *port.Cells, utf8 int32) 
 }
 
 func idnaIsAce(s *port.Cells, from int32, to int32) int32 {
+	sV := s.V
 	// Does this label begin `xn--`? The comparison is exact because
 	// the mapping has already lowercased every ASCII capital -- an
 	// `XN--` that reached here would be a bug in step 1, not a case
@@ -159,25 +162,26 @@ func idnaIsAce(s *port.Cells, from int32, to int32) int32 {
 	if (to - from) < 4 {
 		return 0
 	}
-	if port.CellsAt(s, from) != 120 {
+	if sV[from] != 120 {
 		return 0
 	}
-	if port.CellsAt(s, from+1) != 110 {
+	if sV[from+1] != 110 {
 		return 0
 	}
-	if port.CellsAt(s, from+2) != 45 {
+	if sV[from+2] != 45 {
 		return 0
 	}
-	if port.CellsAt(s, from+3) != 45 {
+	if sV[from+3] != 45 {
 		return 0
 	}
 	return 1
 }
 
 func idnaAllAscii(s *port.Cells, from int32, to int32) int32 {
+	sV := s.V
 	var i int32 = from
 	for i < to {
-		if port.CellsAt(s, i) > 127 {
+		if sV[i] > 127 {
 			return 0
 		}
 		i += 1
@@ -186,6 +190,7 @@ func idnaAllAscii(s *port.Cells, from int32, to int32) int32 {
 }
 
 func idnaViramaBefore(s *port.Cells, from int32, at int32) int32 {
+	sV := s.V
 	// RFC 5892 A.1 and A.2 both begin the same way: the character
 	// BEFORE the joiner has Canonical_Combining_Class 9, which is
 	// VIRAMA. An Indic script writes a conjunct by putting a virama
@@ -195,13 +200,14 @@ func idnaViramaBefore(s *port.Cells, from int32, at int32) int32 {
 	if at <= from {
 		return 0
 	}
-	if normalize.NzCccOf(port.CellsAt(s, at-1)) == 9 {
+	if normalize.NzCccOf(sV[at-1]) == 9 {
 		return 1
 	}
 	return 0
 }
 
 func idnaJtOk(s *port.Cells, from int32, at int32) int32 {
+	sV := s.V
 	// A.1's second clause, as a walk rather than a regular
 	// expression: skipping TRANSPARENT characters backwards from the
 	// joiner must reach one that joins to its LEFT or BOTH, and
@@ -215,7 +221,7 @@ func idnaJtOk(s *port.Cells, from int32, at int32) int32 {
 	var i int32 = at - 1
 	var before int32 = -1
 	for i >= from {
-		var jt int32 = jntable.JnClassOf(port.CellsAt(s, i))
+		var jt int32 = jntable.JnClassOf(sV[i])
 		if jt != 5 {
 			before = jt
 			i = from
@@ -229,9 +235,9 @@ func idnaJtOk(s *port.Cells, from int32, at int32) int32 {
 	}
 	var j int32 = at + 1
 	var after int32 = -1
-	var n int32 = port.CellsLen(s)
+	var n int32 = int32(len(sV))
 	for j < n {
-		var jt int32 = jntable.JnClassOf(port.CellsAt(s, j))
+		var jt int32 = jntable.JnClassOf(sV[j])
 		if jt != 5 {
 			after = jt
 			j = n
@@ -248,6 +254,7 @@ func idnaJtOk(s *port.Cells, from int32, at int32) int32 {
 }
 
 func idnaContextj(s *port.Cells, from int32, to int32) int32 {
+	sV := s.V
 	// RFC 5892's ContextJ, which UTS #46 asks for when CheckJoiners
 	// is true -- and the URL Standard asks for it true.
 	//
@@ -259,7 +266,7 @@ func idnaContextj(s *port.Cells, from int32, to int32) int32 {
 	// non-joiner also between two letters that would otherwise join.
 	var i int32 = from
 	for i < to {
-		var cp int32 = port.CellsAt(s, i)
+		var cp int32 = sV[i]
 		if cp == 8205 {
 			if idnaViramaBefore(s, from, i) == 0 {
 				return 0
@@ -293,6 +300,7 @@ func idnaRtlClass(t int32) int32 {
 }
 
 func IdnaIsBidi(s *port.Cells, from int32, to int32) int32 {
+	sV := s.V
 	// Is this a BIDI DOMAIN NAME -- does any character anywhere in
 	// it have Bidi_Class R, AL or AN? RFC 5893 §2 applies to every
 	// label of such a name and to no label of any other, so this is
@@ -300,7 +308,7 @@ func IdnaIsBidi(s *port.Cells, from int32, to int32) int32 {
 	// looks past the label it is checking.
 	var i int32 = from
 	for i < to {
-		if idnaRtlClass(bidi.BcClass(port.CellsAt(s, i))) == 1 {
+		if idnaRtlClass(bidi.BcClass(sV[i])) == 1 {
 			return 1
 		}
 		i += 1
@@ -309,12 +317,13 @@ func IdnaIsBidi(s *port.Cells, from int32, to int32) int32 {
 }
 
 func idnaBidiTail(s *port.Cells, from int32, to int32) int32 {
+	sV := s.V
 	// Where a label ends once trailing NSM are ignored, which rules
 	// 3 and 6 both ask for: a non-spacing mark at the end says
 	// nothing about the direction of what it is attached to.
 	var e int32 = to
 	for e > from {
-		if bidi.BcClass(port.CellsAt(s, e-1)) != bidi.BcNsm() {
+		if bidi.BcClass(sV[e-1]) != bidi.BcNsm() {
 			return e
 		}
 		e -= 1
@@ -323,12 +332,13 @@ func idnaBidiTail(s *port.Cells, from int32, to int32) int32 {
 }
 
 func idnaBidiRtl(s *port.Cells, from int32, to int32) int32 {
+	sV := s.V
 	// RFC 5893 §2 rules 2, 3 and 4, for a right-to-left label.
 	var i int32 = from
 	var seenEn int32 = 0
 	var seenAn int32 = 0
 	for i < to {
-		var t int32 = bidi.BcClass(port.CellsAt(s, i))
+		var t int32 = bidi.BcClass(sV[i])
 		if t == bidi.BcEn() {
 			seenEn = 1
 		}
@@ -367,7 +377,7 @@ func idnaBidiRtl(s *port.Cells, from int32, to int32) int32 {
 	if e <= from {
 		return 0
 	}
-	var endt int32 = bidi.BcClass(port.CellsAt(s, e-1))
+	var endt int32 = bidi.BcClass(sV[e-1])
 	if endt == bidi.BcR() {
 		return 1
 	}
@@ -384,11 +394,12 @@ func idnaBidiRtl(s *port.Cells, from int32, to int32) int32 {
 }
 
 func idnaBidiLtr(s *port.Cells, from int32, to int32) int32 {
+	sV := s.V
 	// And rules 5 and 6, for a left-to-right label in a name that
 	// has at least one right-to-left one.
 	var i int32 = from
 	for i < to {
-		var t int32 = bidi.BcClass(port.CellsAt(s, i))
+		var t int32 = bidi.BcClass(sV[i])
 		if t != bidi.BcL() {
 			if t != bidi.BcEn() {
 				if t != bidi.BcEs() {
@@ -412,7 +423,7 @@ func idnaBidiLtr(s *port.Cells, from int32, to int32) int32 {
 	if e <= from {
 		return 0
 	}
-	var endt int32 = bidi.BcClass(port.CellsAt(s, e-1))
+	var endt int32 = bidi.BcClass(sV[e-1])
 	if endt == bidi.BcL() {
 		return 1
 	}
@@ -423,6 +434,7 @@ func idnaBidiLtr(s *port.Cells, from int32, to int32) int32 {
 }
 
 func idnaBidiLabel(s *port.Cells, from int32, to int32) int32 {
+	sV := s.V
 	// RFC 5893 §2 rule 1 decides which of the two sets of rules a
 	// label is judged by, and it looks at the FIRST character only:
 	// R or AL makes it right-to-left, L makes it left-to-right, and
@@ -430,7 +442,7 @@ func idnaBidiLabel(s *port.Cells, from int32, to int32) int32 {
 	if from >= to {
 		return 1
 	}
-	var t int32 = bidi.BcClass(port.CellsAt(s, from))
+	var t int32 = bidi.BcClass(sV[from])
 	if t == bidi.BcR() {
 		return idnaBidiRtl(s, from, to)
 	}
@@ -444,6 +456,7 @@ func idnaBidiLabel(s *port.Cells, from int32, to int32) int32 {
 }
 
 func idnaLabelValid(s *port.Cells, from int32, to int32, bidi int32) int32 {
+	sV := s.V
 	// §4.1's validity criteria, less the three named in
 	// `idna-needs-context`. Every code point must be valid or a
 	// deviation -- a MAPPED code point reaching here means the label
@@ -451,13 +464,13 @@ func idnaLabelValid(s *port.Cells, from int32, to int32, bidi int32) int32 {
 	// changed, which §4.1 makes an error rather than a second
 	// mapping pass.
 	if from < to {
-		if idnatable.IdnaIsMark(port.CellsAt(s, from)) == 1 {
+		if idnatable.IdnaIsMark(sV[from]) == 1 {
 			return 0
 		}
 	}
 	var i int32 = from
 	for i < to {
-		var cp int32 = port.CellsAt(s, i)
+		var cp int32 = sV[i]
 		var row int32 = idnatable.IdnaRowOf(cp)
 		if row >= 0 {
 			var st int32 = idnatable.IdnaRanges[row*6+2]
@@ -485,6 +498,7 @@ func idnaLabelValid(s *port.Cells, from int32, to int32, bidi int32) int32 {
 }
 
 func idnaAnyRtl(s *port.Cells, from int32, to int32, lab *port.Cells) int32 {
+	sV := s.V
 	// Is this NAME a bidi domain name? The question has to be asked
 	// of the DECODED labels and not of what is written, which is the
 	// thing an `xn--` label hides: `xn--4db` is all ASCII and is a
@@ -503,7 +517,7 @@ func idnaAnyRtl(s *port.Cells, from int32, to int32, lab *port.Cells) int32 {
 		var cut int32 = 0
 		if i == to {
 			cut = 1
-		} else if port.CellsAt(s, i) == IdnaDot() {
+		} else if sV[i] == IdnaDot() {
 			cut = 1
 		}
 		if cut == 1 {
@@ -527,6 +541,7 @@ func idnaAnyRtl(s *port.Cells, from int32, to int32, lab *port.Cells) int32 {
 }
 
 func IdnaNeedsContext(s *port.Cells, from int32, to int32) int32 {
+	sV := s.V
 	// Would this label's verdict depend on one of the three checks
 	// nome does not make? Answers 1 when it might, so a gate can
 	// COUNT the gap rather than estimate it.
@@ -551,7 +566,7 @@ func IdnaNeedsContext(s *port.Cells, from int32, to int32) int32 {
 	// is an upper bound on what is missing rather than a guess.
 	var i int32 = from
 	for i < to {
-		var cp int32 = port.CellsAt(s, i)
+		var cp int32 = sV[i]
 		if cp == 8204 {
 			return 1
 		}
@@ -584,15 +599,17 @@ func IdnaNeedsContext(s *port.Cells, from int32, to int32) int32 {
 }
 
 func idnaSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
 	// Two runs, compared whole. Used for one question only: is a
 	// decoded label already NFC?
-	var n int32 = port.CellsLen(a)
-	if n != port.CellsLen(b) {
+	var n int32 = int32(len(aV))
+	if n != int32(len(bV)) {
 		return 0
 	}
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+		if aV[i] != bV[i] {
 			return 0
 		}
 		i += 1
@@ -601,6 +618,7 @@ func idnaSame(a *port.Cells, b *port.Cells) int32 {
 }
 
 func idnaLabel(s *port.Cells, from int32, to int32, out *port.Cells, lab *port.Cells, chk *port.Cells, tmp *port.Cells, bidi int32) int32 {
+	sV := s.V
 	// Step 4 for one label: convert, validate, and encode.
 	//
 	// AN `xn--` LABEL IS DECODED AND THEN RE-ENCODED, which is how a
@@ -650,7 +668,7 @@ func idnaLabel(s *port.Cells, from int32, to int32, out *port.Cells, lab *port.C
 	if idnaAllAscii(s, lo, hi) == 1 {
 		var i int32 = lo
 		for i < hi {
-			port.CellsPush(out, port.CellsAt(s, i))
+			port.CellsPush(out, sV[i])
 			i += 1
 		}
 		return 1

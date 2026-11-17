@@ -99,23 +99,25 @@ func BnBegin(s *strings.Builder, sections int32) int32 {
 }
 
 func BnSection(s *strings.Builder, kind int32, c *port.Cells) int32 {
+	cV := c.V
 	// One section: its kind, how many cells, and the cells.
 	//
 	// THE LENGTH COMES BEFORE THE CELLS so that a reader that does not
 	// know the kind can step over it without understanding it. That is
 	// the whole of forward compatibility here and it costs one integer.
-	var n int32 = port.CellsLen(c)
+	var n int32 = int32(len(cV))
 	var i int32 = 0
 	port.SinkI32(s, kind)
 	port.SinkI32(s, n)
 	for i < n {
-		port.SinkI32(s, port.CellsAt(c, i))
+		port.SinkI32(s, cV[i])
 		i += 1
 	}
 	return n
 }
 
 func BnOk(in *port.Cells) int32 {
+	inV := in.V
 	// Is this a bundle this build can read? The magic AND the version,
 	// because a future version may reuse a kind and a reader that
 	// skipped unknown kinds would then read a known one wrongly --
@@ -141,23 +143,23 @@ func BnOk(in *port.Cells) int32 {
 	// walks below are safe for everything this admits, and the one
 	// guard they keep is the two-cell header, because `section-at` is
 	// reachable without passing here.
-	if port.CellsLen(in) < 3 {
+	if int32(len(inV)) < 3 {
 		return 0
 	}
-	if port.CellsAt(in, 0) != BnMagic() {
+	if inV[0] != BnMagic() {
 		return 0
 	}
-	if port.CellsAt(in, 1) != BnVersion() {
+	if inV[1] != BnVersion() {
 		return 0
 	}
-	var n int32 = port.CellsLen(in)
+	var n int32 = int32(len(inV))
 	var i int32 = 3
 	var seen int32 = 0
 	for i < n {
 		if (i + 2) > n {
 			return 0
 		}
-		var span int32 = port.CellsAt(in, i+1)
+		var span int32 = inV[i+1]
 		// `span > n - (i + 2)` AND NOT `i + 2 + span > n`,
 		// because a span near the limit overflows an i32 on the
 		// way to the comparison and comes back negative -- which
@@ -171,20 +173,22 @@ func BnOk(in *port.Cells) int32 {
 		i = (i + 2) + span
 		seen += 1
 	}
-	if seen != port.CellsAt(in, 2) {
+	if seen != inV[2] {
 		return 0
 	}
 	return 1
 }
 
 func BnSections(in *port.Cells) int32 {
+	inV := in.V
 	if BnOk(in) == 0 {
 		return -1
 	}
-	return port.CellsAt(in, 2)
+	return inV[2]
 }
 
 func sectionAt(in *port.Cells, want int32, nth int32) int32 {
+	inV := in.V
 	// Where the `nth` section of this kind starts -- at its KIND cell,
 	// so the length is one past and the payload two. -1 for one that
 	// is not there.
@@ -193,7 +197,7 @@ func sectionAt(in *port.Cells, want int32, nth int32) int32 {
 	// three stylesheets has three of every sheet section, and they are
 	// told apart by ORDER and nothing else -- so a writer must emit
 	// each sheet's sections together and in the same order every time.
-	var n int32 = port.CellsLen(in)
+	var n int32 = int32(len(inV))
 	var i int32 = 3
 	var seen int32 = 0
 	for i < n {
@@ -204,8 +208,8 @@ func sectionAt(in *port.Cells, want int32, nth int32) int32 {
 		if (i + 2) > n {
 			return -1
 		}
-		var kind int32 = port.CellsAt(in, i)
-		var span int32 = port.CellsAt(in, i+1)
+		var kind int32 = inV[i]
+		var span int32 = inV[i+1]
 		if ((i + 2) + span) < 0 {
 			return -1
 		}
@@ -221,15 +225,17 @@ func sectionAt(in *port.Cells, want int32, nth int32) int32 {
 }
 
 func BnSpan(in *port.Cells, kind int32, nth int32) int32 {
+	inV := in.V
 	// How many cells that section holds, or -1.
 	var at int32 = sectionAt(in, kind, nth)
 	if at < 0 {
 		return -1
 	}
-	return port.CellsAt(in, at+1)
+	return inV[at+1]
 }
 
 func BnCount(in *port.Cells, kind int32) int32 {
+	inV := in.V
 	// How many sections of one kind. Zero is a real answer -- a
 	// document with no stylesheets has no sheet sections.
 	//
@@ -238,7 +244,7 @@ func BnCount(in *port.Cells, kind int32) int32 {
 	// wrong twice over: it is quadratic, and it TERMINATES ONLY IF
 	// `section-at` honours `nth` -- so a bug there became an infinite
 	// loop here rather than a wrong count, which a gate cannot report.
-	var n int32 = port.CellsLen(in)
+	var n int32 = int32(len(inV))
 	var i int32 = 3
 	var seen int32 = 0
 	if BnOk(in) == 0 {
@@ -253,8 +259,8 @@ func BnCount(in *port.Cells, kind int32) int32 {
 		if (i + 2) > n {
 			i = n
 		} else {
-			var k int32 = port.CellsAt(in, i)
-			var span int32 = port.CellsAt(in, i+1)
+			var k int32 = inV[i]
+			var span int32 = inV[i+1]
 			if span < 0 {
 				i = n
 			} else {
@@ -269,6 +275,7 @@ func BnCount(in *port.Cells, kind int32) int32 {
 }
 
 func BnLoad(out *port.Cells, in *port.Cells, kind int32, nth int32) int32 {
+	inV := in.V
 	// One section into an arena, which is EMPTIED first. Answers how
 	// many cells, or -1 for a section that is not there -- which is
 	// different from one that is there and empty, and a caller that
@@ -279,16 +286,17 @@ func BnLoad(out *port.Cells, in *port.Cells, kind int32, nth int32) int32 {
 		return -1
 	}
 	port.CellsDrop(out, 0)
-	var span int32 = port.CellsAt(in, at+1)
+	var span int32 = inV[at+1]
 	var i int32 = 0
 	for i < span {
-		port.CellsPush(out, port.CellsAt(in, (at+2)+i))
+		port.CellsPush(out, inV[(at+2)+i])
 		i += 1
 	}
 	return span
 }
 
 func BnCursor(in *port.Cells) int32 {
+	inV := in.V
 	// Where the first section's KIND cell is, or -1 for a stream this
 	// build cannot read. A bundle with no sections answers 3 and the
 	// first `bn-step` from it answers -1, which is the same shape as
@@ -296,27 +304,29 @@ func BnCursor(in *port.Cells) int32 {
 	if BnOk(in) == 0 {
 		return -1
 	}
-	if port.CellsLen(in) < 3 {
+	if int32(len(inV)) < 3 {
 		return -1
 	}
-	if 3 >= port.CellsLen(in) {
+	if 3 >= int32(len(inV)) {
 		return -1
 	}
 	return 3
 }
 
 func BnKindAt(in *port.Cells, at int32) int32 {
+	inV := in.V
 	// The kind of the section a cursor is on, or -1.
 	if at < 0 {
 		return -1
 	}
-	if (at + 1) >= port.CellsLen(in) {
+	if (at + 1) >= int32(len(inV)) {
 		return -1
 	}
-	return port.CellsAt(in, at)
+	return inV[at]
 }
 
 func BnStep(in *port.Cells, at int32) int32 {
+	inV := in.V
 	// The next section's cursor, or -1 at the end. A span that runs
 	// past the end ends the walk rather than reading rubbish: a
 	// truncated stream is one this build cannot read, and answering
@@ -324,24 +334,25 @@ func BnStep(in *port.Cells, at int32) int32 {
 	if at < 0 {
 		return -1
 	}
-	if (at + 1) >= port.CellsLen(in) {
+	if (at + 1) >= int32(len(inV)) {
 		return -1
 	}
-	var span int32 = port.CellsAt(in, at+1)
+	var span int32 = inV[at+1]
 	if span < 0 {
 		return -1
 	}
 	var next int32 = (at + 2) + span
-	if next > port.CellsLen(in) {
+	if next > int32(len(inV)) {
 		return -1
 	}
-	if (next + 1) >= port.CellsLen(in) {
+	if (next + 1) >= int32(len(inV)) {
 		return -1
 	}
 	return next
 }
 
 func BnLoadAt(out *port.Cells, in *port.Cells, at int32) int32 {
+	inV := in.V
 	// The section a cursor is on, into an arena which is EMPTIED
 	// first. Answers how many cells, or -1 for a cursor that is not
 	// on one -- the same distinction `bn-load` makes between a
@@ -349,20 +360,20 @@ func BnLoadAt(out *port.Cells, in *port.Cells, at int32) int32 {
 	if at < 0 {
 		return -1
 	}
-	if (at + 1) >= port.CellsLen(in) {
+	if (at + 1) >= int32(len(inV)) {
 		return -1
 	}
-	var span int32 = port.CellsAt(in, at+1)
+	var span int32 = inV[at+1]
 	var i int32 = 0
 	if span < 0 {
 		return -1
 	}
-	if ((at + 2) + span) > port.CellsLen(in) {
+	if ((at + 2) + span) > int32(len(inV)) {
 		return -1
 	}
 	port.CellsDrop(out, 0)
 	for i < span {
-		port.CellsPush(out, port.CellsAt(in, (at+2)+i))
+		port.CellsPush(out, inV[(at+2)+i])
 		i += 1
 	}
 	return span

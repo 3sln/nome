@@ -53,11 +53,13 @@ func VfRank() int32 {
 }
 
 func SvCount(style *port.Cells) int32 {
-	return port.CellsLen(style) / SvStride()
+	styleV := style.V
+	return int32(len(styleV)) / SvStride()
 }
 
 func SvAt(style *port.Cells, r int32, f int32) int32 {
-	return port.CellsAt(style, (r*SvStride())+f)
+	styleV := style.V
+	return styleV[(r*SvStride())+f]
 }
 
 func SvAdd(style *port.Cells, el int32, prop int32, origin int32, overall int32, which int32, decl int32, wide int32, rank int32) int32 {
@@ -134,26 +136,28 @@ func SvIndex(style *port.Cells, index *port.Cells) int32 {
 }
 
 func svFirst(style *port.Cells, index *port.Cells, el int32, prop int32) int32 {
+	indexV := index.V
 	// The first candidate row for this key, or -1. With no index that
 	// is row nought and every row is a candidate.
-	if port.CellsLen(index) == 0 {
+	if int32(len(indexV)) == 0 {
 		if SvCount(style) == 0 {
 			return -1
 		}
 		return 0
 	}
-	return port.CellsAt(index, svBucket(el, prop, port.CellsAt(index, 0))+1)
+	return indexV[svBucket(el, prop, indexV[0])+1]
 }
 
 func svStep(style *port.Cells, index *port.Cells, r int32) int32 {
+	indexV := index.V
 	// And the next one.
-	if port.CellsLen(index) == 0 {
+	if int32(len(indexV)) == 0 {
 		if (r + 1) >= SvCount(style) {
 			return -1
 		}
 		return r + 1
 	}
-	return port.CellsAt(index, (port.CellsAt(index, 0)+1)+r)
+	return indexV[(indexV[0]+1)+r]
 }
 
 func SvFind(style *port.Cells, index *port.Cells, el int32, prop int32, origin int32, overall int32) int32 {

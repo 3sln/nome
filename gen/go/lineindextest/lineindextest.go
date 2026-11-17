@@ -70,11 +70,12 @@ func liGlyph(buf *port.Cells, cluster int32, advance int32) int32 {
 }
 
 func liShape(buf *port.Cells, text *port.Cells, kind int32) int32 {
+	textV := text.V
 	// kind 0: a glyph a character; 1: every fifth character joins the
 	// one before (a ligature); 2: every seventh character gets a second
 	// glyph (a mark); 3: as 0 with two clusters swapped (backwards).
 	port.CellsDrop(buf, 0)
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = 0
 	for i < n {
 		var adv int32 = 7 + ((i * 13) % 11)
@@ -141,7 +142,8 @@ func liWidthsDiffer(text *port.Cells, buf *port.Cells, lx *port.Cells) int32 {
 }
 
 func liBreaksDiffer(text *port.Cells, lx *port.Cells, tailor int32) int32 {
-	var n int32 = port.CellsLen(text)
+	textV := text.V
+	var n int32 = int32(len(textV))
 	var bad int32 = 0
 	var i int32 = -1
 	for i <= n {

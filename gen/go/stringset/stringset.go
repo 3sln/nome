@@ -156,19 +156,20 @@ func ssWordIs(b []byte, from int32, to int32, which int32) int32 {
 }
 
 func SsWhich(b []byte, toks *port.Cells, t int32, end int32) int32 {
+	toksV := toks.V
 	// Which content a `content(...)` function token at `t` asks for:
 	// `ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, the default
 	// when the parentheses are empty, or -1 for an argument it does not
 	// name. The first identifier before the closing parenthesis decides.
 	var i int32 = t + 3
 	for i < end {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k == csstokens.CtRparen() {
 			return SsDefault()
 		}
 		if k == csstokens.CtIdent() {
-			var from int32 = port.CellsAt(toks, i+1)
-			var to int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
+			var from int32 = toksV[i+1]
+			var to int32 = toksV[i+1] + toksV[i+2]
 			var w int32 = 0
 			for w < 4 {
 				if ssWordIs(b, from, to, w) == 1 {
@@ -203,6 +204,7 @@ func ssAfterSubtree(nodes *port.Cells, node int32, root int32) int32 {
 }
 
 func SsGather(nodes *port.Cells, text *port.Cells, el int32, raw *port.Cells) int32 {
+	textV := text.V
 	// Every code point of every text node in the element's subtree, in
 	// document order and unchanged. The collapsing is a second step
 	// because it is a second specification: this is `the string value
@@ -231,7 +233,7 @@ func SsGather(nodes *port.Cells, text *port.Cells, el int32, raw *port.Cells) in
 			var span int32 = dom.NodeAt(nodes, at, dom.NfSpan())
 			var k int32 = 0
 			for k < span {
-				port.CellsPush(raw, port.CellsAt(text, from+k))
+				port.CellsPush(raw, textV[from+k])
 				k += 1
 			}
 		}

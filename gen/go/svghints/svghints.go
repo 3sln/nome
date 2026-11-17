@@ -72,16 +72,17 @@ func shKeyHash(word int32, value []byte) int32 {
 }
 
 func shSame(pool *port.Cells, at int32, word int32, value []byte) int32 {
+	poolV := pool.V
 	// Does the entry stored at `at` (word, length, bytes) equal this pair?
-	if port.CellsAt(pool, at) != word {
+	if poolV[at] != word {
 		return 0
 	}
-	if port.CellsAt(pool, at+1) != port.BlobLen(value) {
+	if poolV[at+1] != port.BlobLen(value) {
 		return 0
 	}
 	var i int32 = 0
 	for i < port.BlobLen(value) {
-		if port.CellsAt(pool, (at+3)+i) != port.BlobU8(value, i) {
+		if poolV[(at+3)+i] != port.BlobU8(value, i) {
 			return 0
 		}
 		i += 1
@@ -90,11 +91,12 @@ func shSame(pool *port.Cells, at int32, word int32, value []byte) int32 {
 }
 
 func shSlot(table *port.Cells, pool *port.Cells, word int32, value []byte) int32 {
+	tableV := table.V
 	// The table slot holding this pair, or the empty one it would take.
-	var size int32 = port.CellsLen(table)
+	var size int32 = int32(len(tableV))
 	var at int32 = shKeyHash(word, value) % size
-	for port.CellsAt(table, at) >= 0 {
-		if shSame(pool, port.CellsAt(table, at), word, value) == 1 {
+	for tableV[at] >= 0 {
+		if shSame(pool, tableV[at], word, value) == 1 {
 			return at
 		}
 		at = (at + 1) % size
@@ -103,13 +105,14 @@ func shSlot(table *port.Cells, pool *port.Cells, word int32, value []byte) int32
 }
 
 func shNote(table *port.Cells, pool *port.Cells, word int32, value []byte, n int32) int32 {
+	tableV := table.V
 	// Record that occurrence `n` is the latest of this pair.
 	var slot int32 = shSlot(table, pool, word, value)
-	if port.CellsAt(table, slot) >= 0 {
-		port.CellsSet(pool, port.CellsAt(table, slot)+2, n)
+	if tableV[slot] >= 0 {
+		port.CellsSet(pool, tableV[slot]+2, n)
 		return 0
 	}
-	port.CellsSet(table, slot, port.CellsLen(pool))
+	tableV[slot] = port.CellsLen(pool)
 	port.CellsPush(pool, word)
 	port.CellsPush(pool, port.BlobLen(value))
 	port.CellsPush(pool, n)
@@ -122,11 +125,13 @@ func shNote(table *port.Cells, pool *port.Cells, word int32, value []byte, n int
 }
 
 func shWant(table *port.Cells, pool *port.Cells, word int32, value []byte, n int32) int32 {
+	tableV := table.V
+	poolV := pool.V
 	var slot int32 = shSlot(table, pool, word, value)
-	if port.CellsAt(table, slot) < 0 {
+	if tableV[slot] < 0 {
 		return 0
 	}
-	if port.CellsAt(pool, port.CellsAt(table, slot)+2) == n {
+	if poolV[tableV[slot]+2] == n {
 		return 1
 	}
 	return 0

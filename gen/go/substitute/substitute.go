@@ -89,6 +89,7 @@ func SuInitialText(row int32, out *port.Bytes) int32 {
 }
 
 func SuRegisteredInitial(cnames *port.Cells, ctext *port.Cells, row int32, out *port.Bytes) int32 {
+	ctextV := ctext.V
 	// A registered custom property's `initial-value` into `out`: 1, or
 	// 0 when nothing registered one -- the guaranteed-invalid value,
 	// which a `var()` reading it falls back from (`registeredInitial`).
@@ -110,7 +111,7 @@ func SuRegisteredInitial(cnames *port.Cells, ctext *port.Cells, row int32, out *
 	}
 	port.BytesDrop(out, 0)
 	for k < span {
-		port.BytesPush(out, port.CellsAt(ctext, at+k))
+		port.BytesPush(out, ctextV[at+k])
 		k += 1
 	}
 	return 1
@@ -159,10 +160,11 @@ func suAnswer(info *port.Cells, at int32, row int32) int32 {
 }
 
 func suKinds(toks *port.Cells, kinds *port.Cells) int32 {
+	toksV := toks.V
 	var t int32 = 0
-	for t < port.CellsLen(toks) {
-		if port.CellsAt(toks, t) != csstokens.CtWhitespace() {
-			port.CellsPush(kinds, port.CellsAt(toks, t))
+	for t < int32(len(toksV)) {
+		if toksV[t] != csstokens.CtWhitespace() {
+			port.CellsPush(kinds, toksV[t])
 		}
 		t += 3
 	}

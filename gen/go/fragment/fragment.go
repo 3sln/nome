@@ -73,13 +73,15 @@ func FfConsumed() int32 {
 }
 
 func FrConsumedSet(frags *port.Cells, frag int32, v int32) int32 {
-	port.CellsSet(frags, (frag*FrStride())+FfConsumed(), v)
+	fragsV := frags.V
+	fragsV[(frag*FrStride())+FfConsumed()] = v
 	return 0
 }
 
 func FrStrip(frags *port.Cells, frag int32, offset int32, size int32) int32 {
-	port.CellsSet(frags, (frag*FrStride())+FfStripOffset(), offset)
-	port.CellsSet(frags, (frag*FrStride())+FfStripSize(), size)
+	fragsV := frags.V
+	fragsV[(frag*FrStride())+FfStripOffset()] = offset
+	fragsV[(frag*FrStride())+FfStripSize()] = size
 	return 0
 }
 
@@ -208,6 +210,7 @@ func FrFirstOf(frags *port.Cells, box int32) int32 {
 }
 
 func FrBoxState(frags *port.Cells, pages *port.Cells, boxes int32, state *port.Cells) int32 {
+	pagesV := pages.V
 	// SPEC §2.2.1's state. `pages` is one cell per FRAGMENT holding
 	// the page it landed on, which pagination answers; `boxes` is the
 	// box count, which is fixed across rounds and is what makes the
@@ -238,8 +241,8 @@ func FrBoxState(frags *port.Cells, pages *port.Cells, boxes int32, state *port.C
 			if rb < boxes {
 				if port.CellsAt(state, rb) == -2 {
 					if FrAt(frags, r, FfBreak()) != FrDeferred() {
-						if r < port.CellsLen(pages) {
-							port.CellsSet(state, rb, port.CellsAt(pages, r))
+						if r < int32(len(pagesV)) {
+							port.CellsSet(state, rb, pagesV[r])
 						} else {
 							port.CellsSet(state, rb, -1)
 						}
@@ -260,19 +263,23 @@ func FrBoxState(frags *port.Cells, pages *port.Cells, boxes int32, state *port.C
 }
 
 func FrCount(frags *port.Cells) int32 {
-	return port.CellsLen(frags) / FrStride()
+	fragsV := frags.V
+	return int32(len(fragsV)) / FrStride()
 }
 
 func FlCount(links *port.Cells) int32 {
-	return port.CellsLen(links) / FlStride()
+	linksV := links.V
+	return int32(len(linksV)) / FlStride()
 }
 
 func FrAt(frags *port.Cells, row int32, field int32) int32 {
-	return port.CellsAt(frags, (row*FrStride())+field)
+	fragsV := frags.V
+	return fragsV[(row*FrStride())+field]
 }
 
 func FlAt(links *port.Cells, row int32, field int32) int32 {
-	return port.CellsAt(links, (row*FlStride())+field)
+	linksV := links.V
+	return linksV[(row*FlStride())+field]
 }
 
 func FrChild(frags *port.Cells, links *port.Cells, row int32, k int32) int32 {

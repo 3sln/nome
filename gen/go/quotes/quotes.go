@@ -50,14 +50,16 @@ func QtSilent(which int32) int32 {
 }
 
 func QtPairs(pairs *port.Cells) int32 {
+	pairsV := pairs.V
 	// How many pairs the system has: two cells per pair, an offset and a
 	// length for each of the two strings would be four -- so this counts
 	// in fours and a caller with no `quotes` at all passes an empty
 	// arena, which is `none`.
-	return port.CellsLen(pairs) / 4
+	return int32(len(pairsV)) / 4
 }
 
 func QtPairAt(pairs *port.Cells, i int32, f int32) int32 {
+	pairsV := pairs.V
 	// One cell of one pair: 0 and 1 are the opening string's offset and
 	// length, 2 and 3 the closing string's.
 	if i < 0 {
@@ -66,7 +68,7 @@ func QtPairAt(pairs *port.Cells, i int32, f int32) int32 {
 	if i >= QtPairs(pairs) {
 		return -1
 	}
-	return port.CellsAt(pairs, (i*4)+f)
+	return pairsV[(i*4)+f]
 }
 
 func QtStep(depth int32, which int32) int32 {

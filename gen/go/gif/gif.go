@@ -418,6 +418,7 @@ func GfBit(k int32) int32 {
 }
 
 func gfCode(raw *port.Cells, bit int32, width int32) int32 {
+	rawV := raw.V
 	// The `width` bits at `bit`, LEAST SIGNIFICANT FIRST within a
 	// byte and across bytes -- §22's codes `are packed starting with
 	// the least significant bit`. Past the end reads zeroes, which
@@ -427,8 +428,8 @@ func gfCode(raw *port.Cells, bit int32, width int32) int32 {
 	for k < width {
 		var p int32 = (bit + k) / 8
 		var q int32 = (bit + k) % 8
-		if p < port.CellsLen(raw) {
-			if (port.CellsAt(raw, p) & GfBit(q)) == 0 {
+		if p < int32(len(rawV)) {
+			if (rawV[p] & GfBit(q)) == 0 {
 				v = v
 			} else {
 				v |= GfBit(k)
@@ -440,19 +441,21 @@ func gfCode(raw *port.Cells, bit int32, width int32) int32 {
 }
 
 func gfFirstByte(dict *port.Cells, code int32, clear int32) int32 {
+	dictV := dict.V
 	// The first byte of a code's string, which is the one thing the
 	// KwKwK case needs before the entry it is defining exists.
 	var c int32 = code
 	for c >= clear {
-		if (c * 2) >= port.CellsLen(dict) {
+		if (c * 2) >= int32(len(dictV)) {
 			return 0
 		}
-		c = port.CellsAt(dict, c*2)
+		c = dictV[c*2]
 	}
 	return c
 }
 
 func gfEmit(dict *port.Cells, code int32, clear int32, stack *port.Cells, out *port.Cells) int32 {
+	dictV := dict.V
 	// One code's string, pushed onto `out`. Read backwards through
 	// the prefixes onto a stack and then poured off it, because an
 	// entry knows what comes BEFORE it and not what comes after.
@@ -460,11 +463,11 @@ func gfEmit(dict *port.Cells, code int32, clear int32, stack *port.Cells, out *p
 	var c int32 = code
 	var guard int32 = 0
 	for c >= clear {
-		if (c * 2) >= port.CellsLen(dict) {
+		if (c * 2) >= int32(len(dictV)) {
 			return GfBadData()
 		}
-		port.CellsPush(stack, port.CellsAt(dict, (c*2)+1))
-		c = port.CellsAt(dict, c*2)
+		port.CellsPush(stack, dictV[(c*2)+1])
+		c = dictV[c*2]
 		guard += 1
 		if guard > GfMaxCodes() {
 			return GfBadData()
@@ -480,6 +483,7 @@ func gfEmit(dict *port.Cells, code int32, clear int32, stack *port.Cells, out *p
 }
 
 func GfLzw(raw *port.Cells, least int32, want int32, out *port.Cells, dict *port.Cells, stack *port.Cells) int32 {
+	rawV := raw.V
 	// §22's decompression, into `want` bytes of indices.
 	//
 	// THE WIDTH GROWS WHEN THE NEXT FREE CODE WOULD NOT FIT, and
@@ -504,7 +508,7 @@ func GfLzw(raw *port.Cells, least int32, want int32, out *port.Cells, dict *port
 	var width int32 = least + 1
 	var bit int32 = 0
 	var prev int32 = -1
-	var bits int32 = port.CellsLen(raw) * 8
+	var bits int32 = int32(len(rawV)) * 8
 	port.CellsDrop(dict, 0)
 	var k int32 = 0
 	for k < (GfMaxCodes() * 2) {
@@ -601,6 +605,7 @@ func gfPassStep(pass int32) int32 {
 }
 
 func GfDeinterlace(w int32, h int32, out *port.Cells, scratch *port.Cells) int32 {
+	outV := out.V
 	// The four passes scattered back into rows. THE ROWS ARRIVE IN
 	// PASS ORDER AND NOTHING IN THE STREAM SAYS SO -- the flag in
 	// the descriptor is the only thing that does, and the number of
@@ -609,7 +614,7 @@ func GfDeinterlace(w int32, h int32, out *port.Cells, scratch *port.Cells) int32
 	port.CellsDrop(scratch, 0)
 	var i int32 = 0
 	for i < (w * h) {
-		port.CellsPush(scratch, port.CellsAt(out, i))
+		port.CellsPush(scratch, outV[i])
 		i += 1
 	}
 	var src int32 = 0
@@ -619,7 +624,7 @@ func GfDeinterlace(w int32, h int32, out *port.Cells, scratch *port.Cells) int32
 		for y < h {
 			var x int32 = 0
 			for x < w {
-				port.CellsSet(out, (y*w)+x, port.CellsAt(scratch, (src*w)+x))
+				outV[(y*w)+x] = port.CellsAt(scratch, (src*w)+x)
 				x += 1
 			}
 			src += 1

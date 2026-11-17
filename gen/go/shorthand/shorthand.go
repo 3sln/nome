@@ -354,20 +354,21 @@ func runFits(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []
 }
 
 func recordRun(got *port.Cells, k int32, at int32, end int32, s0 int32, s1 int32) int32 {
+	gotV := got.V
 	// The head's run and each tail's, written into `got`.
-	port.CellsSet(got, k*2, at)
-	port.CellsSet(got, (k*2)+1, s0)
+	gotV[k*2] = at
+	gotV[(k*2)+1] = s0
 	if s1 < 0 {
-		port.CellsSet(got, (k+1)*2, s0+1)
-		port.CellsSet(got, ((k+1)*2)+1, end)
+		gotV[(k+1)*2] = (s0 + 1)
+		gotV[((k+1)*2)+1] = end
 		return 0
 	}
 	if (s0 + 1) < s1 {
-		port.CellsSet(got, (k+1)*2, s0+1)
-		port.CellsSet(got, ((k+1)*2)+1, s1)
+		gotV[(k+1)*2] = (s0 + 1)
+		gotV[((k+1)*2)+1] = s1
 	}
-	port.CellsSet(got, (k+2)*2, s1+1)
-	port.CellsSet(got, ((k+2)*2)+1, end)
+	gotV[(k+2)*2] = (s1 + 1)
+	gotV[((k+2)*2)+1] = end
 	return 0
 }
 
@@ -650,6 +651,7 @@ func bothOf(prop int32) int32 {
 }
 
 func bothFill(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, got *port.Cells) int32 {
+	gotV := got.V
 	// THE SENTENCE A SPEC HAS THAT THE GRAMMAR DOES NOT: a value that
 	// could have gone to either of two longhands goes to BOTH.
 	// css-lists says a `none` in a `list-style` sets the type AND the
@@ -676,19 +678,19 @@ func bothFill(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b [
 	if img < 0 {
 		return 0
 	}
-	if port.CellsAt(got, img*2) >= 0 {
+	if gotV[img*2] >= 0 {
 		return 0
 	}
 	var lh int32 = propname.LonghandAt(prop, img)
 	var j int32 = 0
 	for j < nk {
 		if j != img {
-			var p int32 = port.CellsAt(got, j*2)
-			var q int32 = port.CellsAt(got, (j*2)+1)
+			var p int32 = gotV[j*2]
+			var q int32 = gotV[(j*2)+1]
 			if p >= 0 {
 				if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) == 1 {
-					port.CellsSet(got, img*2, p)
-					port.CellsSet(got, (img*2)+1, q)
+					gotV[img*2] = p
+					gotV[(img*2)+1] = q
 					return 1
 				}
 			}
@@ -875,6 +877,7 @@ func synPush(toks *port.Cells, base int32, k int32) int32 {
 }
 
 func isSlash(vals *port.Cells, toks *port.Cells, b []byte, p int32) int32 {
+	toksV := toks.V
 	// Is this component value a `/`? A solidus is a delim token of
 	// one byte, and `values-of` already answered it as a component
 	// of its own -- so this is a look and not a second parse.
@@ -882,13 +885,13 @@ func isSlash(vals *port.Cells, toks *port.Cells, b []byte, p int32) int32 {
 	if (values.ValueEnd(vals, p) - j) != 3 {
 		return 0
 	}
-	if port.CellsAt(toks, j) != csstokens.CtDelim() {
+	if toksV[j] != csstokens.CtDelim() {
 		return 0
 	}
-	if port.CellsAt(toks, j+2) != 1 {
+	if toksV[j+2] != 1 {
 		return 0
 	}
-	if port.BlobU8(b, port.CellsAt(toks, j+1)) != 47 {
+	if port.BlobU8(b, toksV[j+1]) != 47 {
 		return 0
 	}
 	return 1
@@ -976,9 +979,10 @@ func expandSlash(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *p
 }
 
 func isComma(vals *port.Cells, toks *port.Cells, p int32) int32 {
+	toksV := toks.V
 	// Is component `p` the list separator? A comma has a kind of its
 	// own, so unlike `is-slash` there is no character to read.
-	if port.CellsAt(toks, values.ValueStart(vals, p)) == csstokens.CtComma() {
+	if toksV[values.ValueStart(vals, p)] == csstokens.CtComma() {
 		return 1
 	}
 	return 0
@@ -1254,6 +1258,7 @@ func expandClany(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *p
 }
 
 func bareIdent(vals *port.Cells, toks *port.Cells, b []byte, p int32, q int32) int32 {
+	toksV := toks.V
 	// Is this run of components a bare `<custom-ident>` -- one ident
 	// token that is not `auto`?
 	//
@@ -1269,11 +1274,11 @@ func bareIdent(vals *port.Cells, toks *port.Cells, b []byte, p int32, q int32) i
 	if (values.ValueEnd(vals, p) - t) != 3 {
 		return 0
 	}
-	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+	if toksV[t] != csstokens.CtIdent() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var j int32 = at
 	var k int32 = 0
 	for j < end {
@@ -1420,6 +1425,7 @@ func bitsOutside(lo int32, hi int32, nk int32) int32 {
 }
 
 func allMust(got *port.Cells, must int32, nk int32) int32 {
+	gotV := got.V
 	// Did every longhand the grammar requires get a value?
 	//
 	// THIS IS THE ONE CHECK A SOLVER CANNOT MAKE FOR ITSELF. An
@@ -1432,7 +1438,7 @@ func allMust(got *port.Cells, must int32, nk int32) int32 {
 	var k int32 = 0
 	for k < nk {
 		if (must & bitOf(k)) != 0 {
-			if port.CellsAt(got, k*2) < 0 {
+			if gotV[k*2] < 0 {
 				return 0
 			}
 		}
@@ -1768,21 +1774,23 @@ func expandFlex(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *po
 }
 
 func wsByte(b []byte, toks *port.Cells, at int32, i int32) int32 {
+	toksV := toks.V
 	// Byte `i` of the ident at token `at`, ASCII-lowercased.
-	return port.BlobU8(b, port.CellsAt(toks, at+1)+i) | 32
+	return port.BlobU8(b, toksV[at+1]+i) | 32
 }
 
 func wsKeyword(vals *port.Cells, toks *port.Cells, b []byte) int32 {
+	toksV := toks.V
 	// Which of `normal pre pre-wrap pre-line` component 0 is, 0 to
 	// 3, or -1.
 	var at int32 = values.ValueStart(vals, 0)
 	if values.ValueEnd(vals, 0) != (at + 3) {
 		return -1
 	}
-	if port.CellsAt(toks, at) != csstokens.CtIdent() {
+	if toksV[at] != csstokens.CtIdent() {
 		return -1
 	}
-	var size int32 = port.CellsAt(toks, at+2)
+	var size int32 = toksV[at+2]
 	if size == 6 {
 		if wsByte(b, toks, at, 0) == 110 {
 			return 0
@@ -1965,9 +1973,10 @@ func expandLegacyBreak(rules *port.Cells, decls *port.Cells, vals *port.Cells, t
 }
 
 func compKind(vals *port.Cells, toks *port.Cells, p int32) int32 {
+	toksV := toks.V
 	// The token kind that OPENS component `p`, which is all the
 	// drawing's walk needs to tell its three elements apart.
-	return port.CellsAt(toks, values.ValueStart(vals, p))
+	return toksV[values.ValueStart(vals, p)]
 }
 
 func expandGridTemplate(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
@@ -2115,6 +2124,7 @@ func expandGridTemplate(rules *port.Cells, decls *port.Cells, vals *port.Cells, 
 }
 
 func isWord(vals *port.Cells, toks *port.Cells, b []byte, p int32, c0 int32, n int32) int32 {
+	toksV := toks.V
 	// Is component `p` a single IDENT whose text is `n` bytes long
 	// and starts with byte `c0`? That is enough to tell `auto-flow`
 	// from `dense` from a track size, and it is enough BECAUSE the
@@ -2124,13 +2134,13 @@ func isWord(vals *port.Cells, toks *port.Cells, b []byte, p int32, c0 int32, n i
 	if values.ValueEnd(vals, p) != (at + 3) {
 		return 0
 	}
-	if port.CellsAt(toks, at) != csstokens.CtIdent() {
+	if toksV[at] != csstokens.CtIdent() {
 		return 0
 	}
-	if port.CellsAt(toks, at+2) != n {
+	if toksV[at+2] != n {
 		return 0
 	}
-	if port.BlobU8(b, port.CellsAt(toks, at+1)) != c0 {
+	if port.BlobU8(b, toksV[at+1]) != c0 {
 		return 0
 	}
 	return 1

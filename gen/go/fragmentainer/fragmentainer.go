@@ -8,15 +8,18 @@ import (
 )
 
 func FgBlockCount(blocks *port.Cells) int32 {
-	return port.CellsLen(blocks) / 2
+	blocksV := blocks.V
+	return int32(len(blocksV)) / 2
 }
 
 func FgBlockHeight(blocks *port.Cells, i int32) int32 {
-	return port.CellsAt(blocks, i*2)
+	blocksV := blocks.V
+	return blocksV[i*2]
 }
 
 func FgBlockBreak(blocks *port.Cells, i int32) int32 {
-	return port.CellsAt(blocks, (i*2)+1)
+	blocksV := blocks.V
+	return blocksV[(i*2)+1]
 }
 
 func FgFitTo(blocks *port.Cells, from int32, upto int32, room int32) int32 {
@@ -178,19 +181,23 @@ func FgFill(blocks *port.Cells, firstRoom int32, nextRoom int32, out *port.Cells
 }
 
 func FgCount(out *port.Cells) int32 {
-	return port.CellsLen(out) / 3
+	outV := out.V
+	return int32(len(outV)) / 3
 }
 
 func FgStart(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, i*3)
+	outV := out.V
+	return outV[i*3]
 }
 
 func FgBlocks(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, (i*3)+1)
+	outV := out.V
+	return outV[(i*3)+1]
 }
 
 func FgHeight(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, (i*3)+2)
+	outV := out.V
+	return outV[(i*3)+2]
 }
 
 func FgPageOf(out *port.Cells, block int32) int32 {

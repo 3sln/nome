@@ -28,6 +28,7 @@ import (
 )
 
 func FlInit(boxes *port.Cells, nodes *port.Cells, text *port.Cells, pgen *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, records *port.Cells) int32 {
+	textV := text.V
 	port.CellsDrop(records, 0)
 	var b int32 = 0
 	for b < boxtree.BxCount(boxes) {
@@ -39,9 +40,9 @@ func FlInit(boxes *port.Cells, nodes *port.Cells, text *port.Cells, pgen *port.C
 					anchor = boxtree.PgFootnoteNode(pgen, el, boxtree.PgFootnoteMarker())
 				}
 				var at int32 = dom.NodeAt(nodes, anchor, dom.NfStart()) + 4
-				var number int32 = port.CellsAt(text, at)
-				var policy int32 = port.CellsAt(text, at+1)
-				var display int32 = port.CellsAt(text, at+2)
+				var number int32 = textV[at]
+				var policy int32 = textV[at+1]
+				var display int32 = textV[at+2]
 				var rec int32 = footnote.FnRecord(records, el, anchor, b, policy, display)
 				port.CellsSet(records, (rec*footnote.FnRecordStride())+6, number)
 				adjoin.AfSet(facts, b, adjoin.AfFlow(), 2)
@@ -78,14 +79,15 @@ func FlBodyMask(boxes *port.Cells, kids *port.Cells, records *port.Cells, out *p
 }
 
 func FlWidths(records *port.Cells, width int32, model *port.Cells) int32 {
+	modelV := model.V
 	var i int32 = 0
 	for i < footnote.FnRecordCount(records) {
 		var b int32 = footnote.FnRecordAt(records, i, 3)
 		blocklayout.BmResolveEdges(model, b, width)
 		var edges int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd())
 		var border int32 = blocklayout.BlInlineSize(model, b, width, 0)
-		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), lu.LuMax(0, border-edges))
-		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlinePct(), sizing.SzAuto())
+		modelV[(b*blocklayout.BmStride())+blocklayout.BmInlineSize()] = lu.LuMax(0, border-edges)
+		modelV[(b*blocklayout.BmStride())+blocklayout.BmInlinePct()] = sizing.SzAuto()
 		i += 1
 	}
 	return 0
@@ -103,6 +105,7 @@ func flUnder(nodes *port.Cells, node int32, root int32) int32 {
 }
 
 func FlBind(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, texts *port.Cells, runs *port.Cells, lines *port.Cells, records *port.Cells) int32 {
+	runsV := runs.V
 	var i int32 = 0
 	var up *port.Cells = port.NewCells()
 	textfaces.TfBoxParents(boxes, kids, up)
@@ -117,7 +120,7 @@ func FlBind(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, texts *port.
 			if (el >= 0) && (at >= 0) {
 				if flUnder(nodes, el, call) == 1 {
 					for (line < dlbuild.TxLines(texts, b)) && (bound == 0) {
-						var count int32 = port.CellsAt(runs, at)
+						var count int32 = runsV[at]
 						if count > 0 {
 							footnote.FnBindLine(records, i, dlbuild.TxOwner(texts, b), line)
 							bound = 1
@@ -154,10 +157,11 @@ func FlBind(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, texts *port.
 }
 
 func flCopy(src *port.Cells, dst *port.Cells) int32 {
+	srcV := src.V
 	port.CellsDrop(dst, 0)
 	var i int32 = 0
-	for i < port.CellsLen(src) {
-		port.CellsPush(dst, port.CellsAt(src, i))
+	for i < int32(len(srcV)) {
+		port.CellsPush(dst, srcV[i])
 		i += 1
 	}
 	return 0
@@ -188,10 +192,11 @@ func flLayout(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *por
 }
 
 func FlPolicyRoom(records *port.Cells, called *port.Cells, from int32, count int32, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, page int32, room int32) int32 {
+	calledV := called.V
 	var i int32 = from + count
 	var roomLimit int32 = room
 	for i < footnote.FnRecordCount(records) {
-		if (port.CellsAt(called, i) < 0) && (footnote.FnRecordAt(records, i, 4) > 0) {
+		if (calledV[i] < 0) && (footnote.FnRecordAt(records, i, 4) > 0) {
 			var para int32 = footnote.FnRecordAt(records, i, 7)
 			var line int32 = footnote.FnRecordAt(records, i, 8)
 			var p int32 = 0
@@ -205,7 +210,7 @@ func FlPolicyRoom(records *port.Cells, called *port.Cells, from int32, count int
 						if at > 0 {
 							cut = ((cut + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())) + round.RdLwAt(windows, p, round.RdLwShift())) + blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, para), 0, start+at)
 						}
-						if (cut > 0) || ((count > 0) && (port.CellsAt(called, from) >= 0)) {
+						if (cut > 0) || ((count > 0) && (calledV[from] >= 0)) {
 							roomLimit = lu.LuMin(roomLimit, cut)
 						}
 					}
@@ -270,6 +275,7 @@ func FlCallEnd(records *port.Cells, i int32, placed *port.Cells, windows *port.C
 }
 
 func flUnits(frags *port.Cells, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, records *port.Cells, called *port.Cells, from int32, page int32, units *port.Cells) int32 {
+	calledV := called.V
 	var ends *port.Cells = port.NewCells()
 	var p int32 = 0
 	var i int32 = from
@@ -296,7 +302,7 @@ func flUnits(frags *port.Cells, placed *port.Cells, windows *port.Cells, lines *
 		p += 1
 	}
 	for i < footnote.FnRecordCount(records) {
-		if port.CellsAt(called, i) >= 0 {
+		if calledV[i] >= 0 {
 			flUnit(ends, 0, 1)
 		} else {
 			var end int32 = FlCallEnd(records, i, placed, windows, lines, heights, model, page)
@@ -336,9 +342,10 @@ func flCosts(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 }
 
 func FlCalledPrefix(called *port.Cells, from int32) int32 {
+	calledV := called.V
 	var i int32 = from
-	for i < port.CellsLen(called) {
-		if port.CellsAt(called, i) < 0 {
+	for i < int32(len(calledV)) {
+		if calledV[i] < 0 {
 			return i - from
 		}
 		i += 1
@@ -347,9 +354,10 @@ func FlCalledPrefix(called *port.Cells, from int32) int32 {
 }
 
 func FlThroughPartial(complete *port.Cells, from int32, count int32) int32 {
+	completeV := complete.V
 	var i int32 = 0
 	for i < count {
-		if port.CellsAt(complete, from+i) == 0 {
+		if completeV[from+i] == 0 {
 			return i + 1
 		}
 		i += 1

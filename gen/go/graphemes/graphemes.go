@@ -183,6 +183,7 @@ func GcClass(cp int32) int32 {
 }
 
 func grRiRunFrom(text *port.Cells, from int32, at int32) int32 {
+	textV := text.V
 	// How many Regional_Indicators run backwards from `at`, which is
 	// the last index before the boundary. GB12/GB13 join only when
 	// that count is ODD: a flag is two RIs, so the boundary after an
@@ -197,7 +198,7 @@ func grRiRunFrom(text *port.Cells, from int32, at int32) int32 {
 	var i int32 = at
 	var n int32 = 0
 	for i >= from {
-		if GcClass(port.CellsAt(text, i)) == GcRi() {
+		if GcClass(textV[i]) == GcRi() {
 			n += 1
 			i -= 1
 		} else {
@@ -208,6 +209,7 @@ func grRiRunFrom(text *port.Cells, from int32, at int32) int32 {
 }
 
 func grIncbBefore(text *port.Cells, at int32) int32 {
+	textV := text.V
 	// GB9c's left half, ending at `at`:
 	//
 	//   InCB=Linker InCB=Extend* x InCB=Consonant
@@ -230,7 +232,7 @@ func grIncbBefore(text *port.Cells, at int32) int32 {
 		if i < 0 {
 			going = 0
 		} else {
-			var c int32 = GcClass(port.CellsAt(text, i))
+			var c int32 = GcClass(textV[i])
 			if GcIncbExtend(c) == 1 {
 				i -= 1
 			} else {
@@ -269,6 +271,7 @@ func gcLvtOrT(c int32) int32 {
 }
 
 func grPictBefore(text *port.Cells, at int32) int32 {
+	textV := text.V
 	// GB11's left half: an Extended_Pictographic followed by any
 	// number of Extends, ending at `at`. Walked backwards from just
 	// before the ZWJ.
@@ -279,7 +282,7 @@ func grPictBefore(text *port.Cells, at int32) int32 {
 		if i < 0 {
 			going = 0
 		} else {
-			var c int32 = GcClass(port.CellsAt(text, i))
+			var c int32 = GcClass(textV[i])
 			if GcIsExtend(c) == 1 {
 				i -= 1
 			} else {
@@ -294,6 +297,7 @@ func grPictBefore(text *port.Cells, at int32) int32 {
 }
 
 func GrBreakFrom(text *port.Cells, from int32, at int32) int32 {
+	textV := text.V
 	// `gr-break-between` for a caller that knows `from` is a cluster
 	// boundary at or before `at` (0 is always one) -- D1202.
 	// Is there a cluster boundary between code point `at` and code
@@ -301,15 +305,15 @@ func GrBreakFrom(text *port.Cells, from int32, at int32) int32 {
 	// winning -- each `if` below is one rule and the comment names it.
 	//
 	// Reordering them is not a refactor, it is a different algorithm.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	if at < 0 {
 		return 1
 	}
 	if (at + 1) >= n {
 		return 1
 	}
-	var a int32 = GcClass(port.CellsAt(text, at))
-	var b int32 = GcClass(port.CellsAt(text, at+1))
+	var a int32 = GcClass(textV[at])
+	var b int32 = GcClass(textV[at+1])
 	if a == GcCr() {
 		if b == GcLf() {
 			return 0
@@ -387,10 +391,11 @@ func GrBreakBetween(text *port.Cells, at int32) int32 {
 }
 
 func GrNext(text *port.Cells, from int32) int32 {
+	textV := text.V
 	// The index one past the cluster starting at `from`, which is
 	// what a walk wants: start at 0 and keep asking until the answer
 	// is the length.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var i int32 = from
 	var going int32 = 1
 	if from >= n {
@@ -411,8 +416,9 @@ func GrNext(text *port.Cells, from int32) int32 {
 }
 
 func GrCount(text *port.Cells) int32 {
+	textV := text.V
 	// How many clusters the text has. Empty text has none.
-	var n int32 = port.CellsLen(text)
+	var n int32 = int32(len(textV))
 	var at int32 = 0
 	var k int32 = 0
 	for at < n {

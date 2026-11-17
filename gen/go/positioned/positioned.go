@@ -18,23 +18,28 @@ func PoAuto() int32 {
 }
 
 func PoStart(out *port.Cells) int32 {
-	return port.CellsAt(out, 0)
+	outV := out.V
+	return outV[0]
 }
 
 func PoSize(out *port.Cells) int32 {
-	return port.CellsAt(out, 1)
+	outV := out.V
+	return outV[1]
 }
 
 func PoEnd(out *port.Cells) int32 {
-	return port.CellsAt(out, 2)
+	outV := out.V
+	return outV[2]
 }
 
 func PoMarginStart(out *port.Cells) int32 {
-	return port.CellsAt(out, 3)
+	outV := out.V
+	return outV[3]
 }
 
 func PoMarginEnd(out *port.Cells) int32 {
-	return port.CellsAt(out, 4)
+	outV := out.V
+	return outV[4]
 }
 
 func poEmit(out *port.Cells, s int32, w int32, e int32, ms int32, me int32) int32 {
@@ -340,6 +345,7 @@ func PoParents(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
 }
 
 func poIsPositioned(posn *port.Cells, box int32) int32 {
+	posnV := posn.V
 	// Is this box positioned? A box past the end of the arena is
 	// STATIC, which makes an empty arena a document where nothing is --
 	// and `static` is the initial value of `position`, so the honest
@@ -347,16 +353,18 @@ func poIsPositioned(posn *port.Cells, box int32) int32 {
 	if box < 0 {
 		return 0
 	}
-	if box >= port.CellsLen(posn) {
+	if box >= int32(len(posnV)) {
 		return 0
 	}
-	if port.CellsAt(posn, box) == 0 {
+	if posnV[box] == 0 {
 		return 0
 	}
 	return 1
 }
 
 func PoContainer(parents *port.Cells, posn *port.Cells, box int32) int32 {
+	parentsV := parents.V
+	posnV := posn.V
 	// The nearest POSITIONED ANCESTOR of this box, or -1 for none --
 	// which is §10.1's initial containing block and is the page area in
 	// paged media, a fact this module does not hold (D716 does).
@@ -368,20 +376,20 @@ func PoContainer(parents *port.Cells, posn *port.Cells, box int32) int32 {
 	if box < 0 {
 		return -1
 	}
-	if box >= port.CellsLen(parents) {
+	if box >= int32(len(parentsV)) {
 		return -1
 	}
-	if box < port.CellsLen(posn) {
-		if port.CellsAt(posn, box) < -1 {
-			return -2 - port.CellsAt(posn, box)
+	if box < int32(len(posnV)) {
+		if posnV[box] < -1 {
+			return -2 - posnV[box]
 		}
 	}
-	var at int32 = port.CellsAt(parents, box)
+	var at int32 = parentsV[box]
 	for at >= 0 {
 		if poIsPositioned(posn, at) == 1 {
 			return at
 		}
-		at = port.CellsAt(parents, at)
+		at = parentsV[at]
 	}
 	return -1
 }

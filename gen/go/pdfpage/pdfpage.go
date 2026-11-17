@@ -124,10 +124,12 @@ func PpStride() int32 {
 }
 
 func PpCount(tree *port.Cells) int32 {
-	return port.CellsLen(tree) / PpStride()
+	treeV := tree.V
+	return int32(len(treeV)) / PpStride()
 }
 
 func PpParent(tree *port.Cells, node int32) int32 {
+	treeV := tree.V
 	// The node's parent, or -1 for the root and for a node the arena
 	// does not hold. A walk that ran off the end would loop.
 	if node < 0 {
@@ -136,10 +138,11 @@ func PpParent(tree *port.Cells, node int32) int32 {
 	if node >= PpCount(tree) {
 		return -1
 	}
-	return port.CellsAt(tree, node*PpStride())
+	return treeV[node*PpStride()]
 }
 
 func PpHas(tree *port.Cells, node int32, key int32) int32 {
+	treeV := tree.V
 	// Does this node carry an entry for this key?
 	if node < 0 {
 		return 0
@@ -147,7 +150,7 @@ func PpHas(tree *port.Cells, node int32, key int32) int32 {
 	if node >= PpCount(tree) {
 		return 0
 	}
-	var bits int32 = port.CellsAt(tree, (node*PpStride())+1)
+	var bits int32 = treeV[(node*PpStride())+1]
 	if (bits & PpBit(key)) == PpBit(key) {
 		return 1
 	}

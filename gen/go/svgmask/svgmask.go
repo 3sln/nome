@@ -19,15 +19,17 @@ import (
 )
 
 func SmKey(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, key int32) int32 {
+	stylesV := styles.V
+	valuesV := values.V
 	var at int32 = key - 1
 	var raw *port.Bytes = port.NewBytes()
 	var i int32 = 0
 	var start int32 = 4
-	if (at < 0) || ((at + 1) >= port.CellsLen(styles)) {
+	if (at < 0) || ((at + 1) >= int32(len(stylesV))) {
 		return -1
 	}
-	for i < port.CellsAt(styles, at+1) {
-		port.BytesPush(raw, port.CellsAt(values, port.CellsAt(styles, at)+i))
+	for i < stylesV[at+1] {
+		port.BytesPush(raw, valuesV[stylesV[at]+i])
 		i += 1
 	}
 	if port.BytesLen(raw) < 5 {
@@ -50,6 +52,7 @@ func SmKey(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.
 }
 
 func SmRegion(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, box *port.Cells, region *port.Cells, matrix *port.Cells) int32 {
+	boxV := box.V
 	var units *port.Bytes = port.NewBytes()
 	var contentUnits *port.Bytes = port.NewBytes()
 	var bx int32 = 1024
@@ -57,9 +60,9 @@ func SmRegion(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 	var user int32 = 0
 	var bw int32 = 0
 	var bh int32 = 0
-	if port.CellsLen(box) == 4 {
-		bw = port.CellsAt(box, 2) - port.CellsAt(box, 0)
-		bh = port.CellsAt(box, 3) - port.CellsAt(box, 1)
+	if int32(len(boxV)) == 4 {
+		bw = boxV[2] - boxV[0]
+		bh = boxV[3] - boxV[1]
 	}
 	svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnMaskUnits(), 0, units)
 	if svgdata.SdKeyword(port.BytesBlob(units), svgdata.SnUserSpaceOnUse()) == 1 {
@@ -75,8 +78,8 @@ func SmRegion(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 		if (bw <= 0) || (bh <= 0) {
 			return 2
 		}
-		x = vectorpath.VpAdd(port.CellsAt(box, 0), vectorpath.VpMul(x, bw, 1024))
-		y = vectorpath.VpAdd(port.CellsAt(box, 1), vectorpath.VpMul(y, bh, 1024))
+		x = vectorpath.VpAdd(boxV[0], vectorpath.VpMul(x, bw, 1024))
+		y = vectorpath.VpAdd(boxV[1], vectorpath.VpMul(y, bh, 1024))
 		w = vectorpath.VpMul(w, bw, 1024)
 		h = vectorpath.VpMul(h, bh, 1024)
 	}
@@ -98,7 +101,7 @@ func SmRegion(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 		if (sx == vectorpath.VpError()) || (sy == vectorpath.VpError()) {
 			return 0
 		}
-		svgparse.SvMatrix(matrix, sx, 0, 0, sy, port.CellsAt(box, 0), port.CellsAt(box, 1))
+		svgparse.SvMatrix(matrix, sx, 0, 0, sy, boxV[0], boxV[1])
 	}
 	return 1
 }

@@ -94,11 +94,12 @@ func TeGridIndex(boxes *port.Cells, model *port.Cells, out *port.Cells) int32 {
 }
 
 func TeObjectList(ix *port.Cells, grid int32, out *port.Cells) int32 {
+	ixV := ix.V
 	port.CellsDrop(out, 0)
 	var at int32 = tableindex.TiLo(ix, grid)
 	var end int32 = tableindex.TiHi(ix, grid)
 	for at < end {
-		port.CellsPush(out, port.CellsAt(ix, at))
+		port.CellsPush(out, ixV[at])
 		at += 1
 	}
 	return port.CellsLen(out)
@@ -119,6 +120,7 @@ func TeObjects(boxes *port.Cells, model *port.Cells, grid int32, out *port.Cells
 }
 
 func TeEdgeRange(boxes *port.Cells, objects *port.Cells, from int32, to int32, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, out *port.Cells) int32 {
+	objectsV := objects.V
 	var candidates *port.Cells = port.NewCells()
 	var sources *port.Cells = port.NewCells()
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
@@ -129,7 +131,7 @@ func TeEdgeRange(boxes *port.Cells, objects *port.Cells, from int32, to int32, t
 	var covered int32 = 0
 	port.CellsDrop(out, 0)
 	for objectIndex < n {
-		b = port.CellsAt(objects, objectIndex)
+		b = objectsV[objectIndex]
 		if tabledata.TdBase(model, b) >= 0 {
 			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
 				var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
@@ -241,7 +243,8 @@ func TeEdgeRange(boxes *port.Cells, objects *port.Cells, from int32, to int32, t
 }
 
 func TeEdge(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, out *port.Cells) int32 {
-	var n int32 = port.CellsLen(objects)
+	objectsV := objects.V
+	var n int32 = int32(len(objectsV))
 	return TeEdgeRange(boxes, objects, 0, n, t, rows, lens, model, grid, axis, r, c, ltr, out)
 }
 
@@ -269,13 +272,14 @@ func teIncidence(nr int32, nc int32, axis int32, r int32, c int32, box int32, ke
 }
 
 func TeIndex(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid int32, out *port.Cells) int32 {
+	objectsV := objects.V
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var keys *port.Cells = port.NewCells()
 	var values *port.Cells = port.NewCells()
 	var i int32 = 0
-	for i < port.CellsLen(objects) {
-		var b int32 = port.CellsAt(objects, i)
+	for i < int32(len(objectsV)) {
+		var b int32 = objectsV[i]
 		if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
 			var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
 			var rr int32 = tabledata.TdAt(model, b, tabledata.TdRow())

@@ -55,6 +55,7 @@ func TfBoxParents(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
 }
 
 func TfAncestorEl(boxes *port.Cells, parents *port.Cells, box int32) int32 {
+	parentsV := parents.V
 	// The element of the nearest box at or above `box` that has one
 	// (CSS 2.1 §9.2.1.1: an anonymous box inherits from the enclosing
 	// element), or -1. Every host's `ancestorEl`.
@@ -64,7 +65,7 @@ func TfAncestorEl(boxes *port.Cells, parents *port.Cells, box int32) int32 {
 		if el >= 0 {
 			return el
 		}
-		b = port.CellsAt(parents, b)
+		b = parentsV[b]
 	}
 	return -1
 }
@@ -78,15 +79,18 @@ func tfMemoFace(memo *port.Cells) int32 {
 }
 
 func tfMemoWeight(memo *port.Cells) int32 {
-	return 2 + port.CellsAt(memo, 0)
+	memoV := memo.V
+	return 2 + memoV[0]
 }
 
 func tfMemoUpem(memo *port.Cells) int32 {
-	return 2 + (2 * port.CellsAt(memo, 0))
+	memoV := memo.V
+	return 2 + (2 * memoV[0])
 }
 
 func tfMemoHeld(memo *port.Cells) int32 {
-	return tfMemoUpem(memo) + port.CellsAt(memo, 1)
+	memoV := memo.V
+	return tfMemoUpem(memo) + memoV[1]
 }
 
 func tfMemoHash(memo *port.Cells) int32 {
@@ -98,20 +102,22 @@ func tfMemoAscii(memo *port.Cells) int32 {
 }
 
 func TfFaceCount(memo *port.Cells) int32 {
+	memoV := memo.V
 	// How many faces the set was built over.
-	return port.CellsAt(memo, 1)
+	return memoV[1]
 }
 
 func TfUpem(memo *port.Cells, f int32) int32 {
+	memoV := memo.V
 	// Face `f`'s em square, from its own `head`; nought for no face.
 	if f < 0 {
 		return 0
 	}
-	if f >= port.CellsAt(memo, 1) {
+	if f >= memoV[1] {
 		return 0
 	}
 	var at int32 = tfMemoUpem(memo) + f
-	return port.CellsAt(memo, at)
+	return memoV[at]
 }
 
 func TfMemoInit(memo *port.Cells, nodes int32, nf int32) int32 {
@@ -147,6 +153,7 @@ func TfMemoInit(memo *port.Cells, nodes int32, nf int32) int32 {
 }
 
 func TfFaceSet(faces [][]byte, fdesc []byte, fspan *port.Cells, nodes int32, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells) int32 {
+	fspanV := fspan.V
 	// The face set over the face table, for `nodes` nodes: each
 	// face's descriptors through `fp-describe` and its `unicode-range`
 	// through `fp-range-of` (D898, D916), each tokenized IN PLACE over
@@ -166,8 +173,8 @@ func TfFaceSet(faces [][]byte, fdesc []byte, fspan *port.Cells, nodes int32, ff 
 	var featureCount int32 = 0
 	var j int32 = 0
 	for j < nf {
-		var at int32 = port.CellsAt(fspan, j*2)
-		var span int32 = port.CellsAt(fspan, (j*2)+1)
+		var at int32 = fspanV[j*2]
+		var span int32 = fspanV[(j*2)+1]
 		port.CellsDrop(toks, 0)
 		csstokens.CssTokenizeRange(toks, fdesc, at, at+span)
 		var added int32 = fontfeatures.FfFaceCollect(fdesc, toks, j, featureRows)
@@ -203,6 +210,7 @@ func TfFaceSet(faces [][]byte, fdesc []byte, fspan *port.Cells, nodes int32, ff 
 }
 
 func TfFontTokens(t []byte, rows *port.Cells, el int32, toks *port.Cells) int32 {
+	rowsV := rows.V
 	// An element's `font-family`, `font-weight`, `font-style` and
 	// `font-stretch` as ONE token list, a semicolon between each --
 	// the `family;weight;style;stretch` string `fp-choose` reads,
@@ -230,8 +238,8 @@ func TfFontTokens(t []byte, rows *port.Cells, el int32, toks *port.Cells) int32 
 		}
 		var i int32 = usedtext.UtAt(rows, el, slot)
 		if i >= 0 {
-			var at int32 = port.CellsAt(rows, i)
-			var span int32 = port.CellsAt(rows, i+1)
+			var at int32 = rowsV[i]
+			var span int32 = rowsV[i+1]
 			csstokens.CssTokenizeRange(toks, t, at, at+span)
 		}
 		k += 1
@@ -333,6 +341,7 @@ func TfCovers(faces [][]byte, cover *port.Cells, ranges *port.Cells, j int32, cp
 }
 
 func TfCoversMemo(faces [][]byte, cover *port.Cells, ranges *port.Cells, memo *port.Cells, j int32, cp int32) int32 {
+	memoV := memo.V
 	// `tf-covers`, an ASCII character's answer kept in the memo once
 	// asked (D1104): it is a function of the face's bytes and its
 	// `unicode-range`, which are the face set's, built with the memo.
@@ -340,14 +349,14 @@ func TfCoversMemo(faces [][]byte, cover *port.Cells, ranges *port.Cells, memo *p
 	if cp >= 0 {
 		if cp < 128 {
 			if j >= 0 {
-				if j < port.CellsAt(memo, 1) {
+				if j < memoV[1] {
 					var at int32 = tfMemoAscii(memo) + ((j * 128) + cp)
-					var was int32 = port.CellsAt(memo, at)
+					var was int32 = memoV[at]
 					if was >= 0 {
 						return was
 					}
 					var got int32 = TfCovers(faces, cover, ranges, j, cp)
-					port.CellsSet(memo, at, got)
+					memoV[at] = got
 					return got
 				}
 			}

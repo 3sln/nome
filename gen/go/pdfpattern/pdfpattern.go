@@ -39,9 +39,10 @@ var ppRows [56]int32 = [56]int32{
 }
 
 func ppCopy(from *port.Cells, at int32, count int32, out *port.Cells) int32 {
+	fromV := from.V
 	var i int32 = 0
 	for i < count {
-		port.CellsPush(out, port.CellsAt(from, at+i))
+		port.CellsPush(out, fromV[at+i])
 		i += 1
 	}
 	return 0
@@ -65,8 +66,9 @@ func ppName(out *port.Cells, at int32) int32 {
 }
 
 func PpPaint(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
-	var rule int32 = port.CellsAt(tape, at+2)
-	var n int32 = port.CellsAt(tape, at+3)
+	tapeV := tape.V
+	var rule int32 = tapeV[at+2]
+	var n int32 = tapeV[at+3]
 	var record int32 = at + 4 + n
 	ppWord(out, 2)
 	pdfwrite.PwReal(out, height*3, 8)
@@ -78,22 +80,22 @@ func PpPaint(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 	if rule == 2 {
 		var style int32 = record + 11
 		var i int32 = 0
-		var dashes int32 = port.CellsAt(tape, style+5)
-		pdfgradient.PgNumber(out, port.CellsAt(tape, style))
+		var dashes int32 = tapeV[style+5]
+		pdfgradient.PgNumber(out, tapeV[style])
 		ppWord(out, 9)
-		pdfwrite.PwInt(out, port.CellsAt(tape, style+1))
+		pdfwrite.PwInt(out, tapeV[style+1])
 		ppWord(out, 10)
-		pdfwrite.PwInt(out, port.CellsAt(tape, style+2))
+		pdfwrite.PwInt(out, tapeV[style+2])
 		ppWord(out, 11)
-		pdfwrite.PwReal(out, port.CellsAt(tape, style+3), 16)
+		pdfwrite.PwReal(out, tapeV[style+3], 16)
 		ppWord(out, 12)
 		for i < dashes {
-			pdfgradient.PgNumber(out, port.CellsAt(tape, style+6+i))
+			pdfgradient.PgNumber(out, tapeV[style+6+i])
 			ppWord(out, 1)
 			i += 1
 		}
 		ppWord(out, 13)
-		pdfgradient.PgNumber(out, port.CellsAt(tape, style+4))
+		pdfgradient.PgNumber(out, tapeV[style+4])
 		ppWord(out, 14)
 	}
 	pdfgradient.PgPath(tape, at+4, n, out)
@@ -108,13 +110,15 @@ func PpPaint(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 }
 
 func ppObject(record *port.Cells, objects *port.Cells, height int32, out *port.Cells, xref *port.Cells) int32 {
+	recordV := record.V
+	objectsV := objects.V
 	var body *port.Cells = port.NewCells()
 	var i int32 = 0
 	var object int32 = -1
-	var id int32 = port.CellsAt(record, 10)
-	for (i + 1) < port.CellsLen(objects) {
-		if port.CellsAt(objects, i) == id {
-			object = port.CellsAt(objects, i+1)
+	var id int32 = recordV[10]
+	for (i + 1) < int32(len(objectsV)) {
+		if objectsV[i] == id {
+			object = objectsV[i+1]
 		}
 		i += 2
 	}
@@ -122,25 +126,25 @@ func ppObject(record *port.Cells, objects *port.Cells, height int32, out *port.C
 		return -1
 	}
 	ppWord(body, 22)
-	pdfwrite.PwReal(body, port.CellsAt(record, 8)*3, 8)
+	pdfwrite.PwReal(body, recordV[8]*3, 8)
 	ppWord(body, 23)
-	pdfwrite.PwReal(body, 0-(port.CellsAt(record, 9)*3), 8)
+	pdfwrite.PwReal(body, 0-(recordV[9]*3), 8)
 	ppWord(body, 24)
-	pdfwrite.PwReal(body, port.CellsAt(record, 9)*3, 8)
+	pdfwrite.PwReal(body, recordV[9]*3, 8)
 	ppWord(body, 25)
 	var obj int32 = pdfwrite.PwOpen(out, xref)
 	ppWord(out, 15)
-	pdfgradient.PgNumber(out, port.CellsAt(record, 0))
+	pdfgradient.PgNumber(out, recordV[0])
 	ppWord(out, 1)
-	pdfgradient.PgNumber(out, port.CellsAt(record, 1))
+	pdfgradient.PgNumber(out, recordV[1])
 	ppWord(out, 16)
-	pdfgradient.PgNumber(out, port.CellsAt(record, 0))
+	pdfgradient.PgNumber(out, recordV[0])
 	ppWord(out, 17)
-	pdfgradient.PgNumber(out, port.CellsAt(record, 1))
+	pdfgradient.PgNumber(out, recordV[1])
 	ppWord(out, 18)
 	i = 0
 	for i < 4 {
-		var v int32 = port.CellsAt(record, i+2)
+		var v int32 = recordV[i+2]
 		if (i == 1) || (i == 3) {
 			v = 0 - v
 		}
@@ -148,9 +152,9 @@ func ppObject(record *port.Cells, objects *port.Cells, height int32, out *port.C
 		ppWord(out, 1)
 		i += 1
 	}
-	pdfgradient.PgNumber(out, port.CellsAt(record, 6))
+	pdfgradient.PgNumber(out, recordV[6])
 	ppWord(out, 1)
-	pdfgradient.PgNumber(out, (height*16)-port.CellsAt(record, 7))
+	pdfgradient.PgNumber(out, (height*16)-recordV[7])
 	ppWord(out, 19)
 	pdfwrite.PwRef(out, object)
 	ppWord(out, 20)
@@ -162,6 +166,7 @@ func ppObject(record *port.Cells, objects *port.Cells, height int32, out *port.C
 }
 
 func PpObjects(tape *port.Cells, objects *port.Cells, height int32, out *port.Cells, xref *port.Cells, refs *port.Cells) int32 {
+	tapeV := tape.V
 	var stack *port.Cells = port.NewCells()
 	var seen *port.Cells = port.NewCells()
 	var at int32 = 0
@@ -171,8 +176,8 @@ func PpObjects(tape *port.Cells, objects *port.Cells, height int32, out *port.Ce
 	port.CellsPush(stack, 65536)
 	port.CellsPush(stack, 0)
 	port.CellsPush(stack, 0)
-	for at < port.CellsLen(tape) {
-		var op int32 = port.CellsAt(tape, at)
+	for at < int32(len(tapeV)) {
+		var op int32 = tapeV[at]
 		var matrix *port.Cells = port.NewCells()
 		ppCopy(stack, port.CellsLen(stack)-6, 6, matrix)
 		if op == 13 {
@@ -191,7 +196,7 @@ func PpObjects(tape *port.Cells, objects *port.Cells, height int32, out *port.Ce
 			port.CellsDrop(stack, port.CellsLen(stack)-6)
 		}
 		if op == 31 {
-			var start int32 = at + 4 + port.CellsAt(tape, at+3)
+			var start int32 = at + 4 + tapeV[at+3]
 			var record *port.Cells = port.NewCells()
 			var localPattern *port.Cells = port.NewCells()
 			var totalPattern *port.Cells = port.NewCells()
@@ -225,19 +230,20 @@ func PpObjects(tape *port.Cells, objects *port.Cells, height int32, out *port.Ce
 			port.CellsPush(refs, at)
 			port.CellsPush(refs, obj)
 		}
-		at = at + 2 + port.CellsAt(tape, at+1)
+		at = at + 2 + tapeV[at+1]
 	}
 	return 1
 }
 
 func PpResources(refs *port.Cells, out *port.Cells) int32 {
-	if port.CellsLen(refs) > 0 {
+	refsV := refs.V
+	if int32(len(refsV)) > 0 {
 		var at int32 = 0
 		ppWord(out, 26)
-		for at < port.CellsLen(refs) {
-			ppName(out, port.CellsAt(refs, at))
+		for at < int32(len(refsV)) {
+			ppName(out, refsV[at])
 			ppWord(out, 1)
-			pdfwrite.PwRef(out, port.CellsAt(refs, at+1))
+			pdfwrite.PwRef(out, refsV[at+1])
 			ppWord(out, 1)
 			at += 2
 		}

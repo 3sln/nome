@@ -28,6 +28,7 @@ func TgGroup(kind int32) int32 {
 }
 
 func TgAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, word int32, fallback int32, ceiling int32) int32 {
+	textV := text.V
 	if el < 0 {
 		return fallback
 	}
@@ -41,7 +42,7 @@ func TgAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, wo
 			var v int32 = 0
 			var seen int32 = 0
 			for i < end {
-				var c int32 = port.CellsAt(text, i)
+				var c int32 = textV[i]
 				if (seen == 0) && ((c == 32) || (c == 9)) {
 					i += 1
 				} else if (c >= 48) && (c <= 57) {

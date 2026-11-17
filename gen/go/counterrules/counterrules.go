@@ -16,9 +16,10 @@ import (
 )
 
 func cpSpace(toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	var t int32 = from
 	for t < to {
-		var kind int32 = port.CellsAt(toks, t)
+		var kind int32 = toksV[t]
 		if (kind != csstokens.CtInteger()) && ((kind != csstokens.CtWhitespace()) && (kind != csstokens.CtComment())) {
 			return t
 		}
@@ -28,12 +29,14 @@ func cpSpace(toks *port.Cells, from int32, to int32) int32 {
 }
 
 func cpPut(rows *port.Cells, row int32, field int32, value int32) int32 {
-	port.CellsSet(rows, (row*counterdata.CrStride())+field, value)
+	rowsV := rows.V
+	rowsV[(row*counterdata.CrStride())+field] = value
 	return 0
 }
 
 func cpGet(rows *port.Cells, row int32, field int32) int32 {
-	return port.CellsAt(rows, (row*counterdata.CrStride())+field)
+	rowsV := rows.V
+	return rowsV[(row*counterdata.CrStride())+field]
 }
 
 func cpPair(values *port.Cells, field int32, value int32) int32 {
@@ -165,11 +168,12 @@ func cpNumber(b []byte, toks *port.Cells, token int32, to int32, out *port.Cells
 }
 
 func cpSymbol(b []byte, toks *port.Cells, token int32, to int32, pool *port.Cells, out *port.Cells) int32 {
+	toksV := toks.V
 	port.CellsDrop(out, 0)
 	if token >= to {
 		return -1
 	}
-	var kind int32 = port.CellsAt(toks, token)
+	var kind int32 = toksV[token]
 	var at int32 = port.CellsLen(pool)
 	if (kind != csstokens.CtString()) && (kind != csstokens.CtIdent()) {
 		return -1
@@ -186,11 +190,12 @@ func cpSymbol(b []byte, toks *port.Cells, token int32, to int32, pool *port.Cell
 }
 
 func cpName(b []byte, toks *port.Cells, token int32, to int32, pool *port.Cells, out *port.Cells) int32 {
+	toksV := toks.V
 	port.CellsDrop(out, 0)
 	if token >= to {
 		return -1
 	}
-	if port.CellsAt(toks, token) != csstokens.CtIdent() {
+	if toksV[token] != csstokens.CtIdent() {
 		return -1
 	}
 	if (counterwords.CkWide(b, toks, token) == 1) || (counterwords.CkMatch(b, toks, token, 20) == 1) {
@@ -484,13 +489,14 @@ func cpDescriptor(b []byte, toks *port.Cells, from int32, to int32, descriptor i
 }
 
 func cpClose(toks *port.Cells, open int32, to int32) int32 {
+	toksV := toks.V
 	var depth int32 = 1
 	var at int32 = open + 3
 	for at < to {
-		if port.CellsAt(toks, at) == csstokens.CtLbrace() {
+		if toksV[at] == csstokens.CtLbrace() {
 			depth += 1
 		}
-		if port.CellsAt(toks, at) == csstokens.CtRbrace() {
+		if toksV[at] == csstokens.CtRbrace() {
 			depth -= 1
 		}
 		if depth == 0 {
@@ -502,10 +508,11 @@ func cpClose(toks *port.Cells, open int32, to int32) int32 {
 }
 
 func cpDeclEnd(toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	var depth int32 = 0
 	var at int32 = from
 	for at < to {
-		var kind int32 = port.CellsAt(toks, at)
+		var kind int32 = toksV[at]
 		if (depth == 0) && (kind == csstokens.CtSemicolon()) {
 			return at
 		}
@@ -687,17 +694,18 @@ func cpResolve(registry *port.Cells) int32 {
 }
 
 func CpBuild(cdt *port.Bytes, cdx *port.Cells, nodes *port.Cells, out *port.Cells) int32 {
+	cdxV := cdx.V
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(cdx)
+	var n int32 = int32(len(cdxV))
 	var at int32 = 0
 	var found int32 = 0
 	var sheets int32 = 0
 	for (at + 5) < n {
-		if port.CellsAt(cdx, at) == -1180 {
+		if cdxV[at] == -1180 {
 			found = 1
 		}
-		if port.CellsAt(cdx, at) == -1181 {
-			var which int32 = port.CellsAt(cdx, at+1) + 1
+		if cdxV[at] == -1181 {
+			var which int32 = cdxV[at+1] + 1
 			if which > sheets {
 				sheets = which
 			}
@@ -715,12 +723,12 @@ func CpBuild(cdt *port.Bytes, cdx *port.Cells, nodes *port.Cells, out *port.Cell
 	counterbuiltins.CbRows(rows, pool)
 	at = 0
 	for (at + 5) < n {
-		if port.CellsAt(cdx, at) == -1180 {
-			var scope int32 = port.CellsAt(cdx, at+1)
-			var rank int32 = port.CellsAt(cdx, at+2)
-			var from int32 = port.CellsAt(cdx, at+3)
-			var length int32 = port.CellsAt(cdx, at+4)
-			var order int32 = port.CellsAt(cdx, at+5)
+		if cdxV[at] == -1180 {
+			var scope int32 = cdxV[at+1]
+			var rank int32 = cdxV[at+2]
+			var from int32 = cdxV[at+3]
+			var length int32 = cdxV[at+4]
+			var order int32 = cdxV[at+5]
 			var oldRows int32 = port.CellsLen(rows)
 			var oldPool int32 = port.CellsLen(pool)
 			port.CellsDrop(toks, 0)
@@ -771,9 +779,9 @@ func CpBuild(cdt *port.Bytes, cdx *port.Cells, nodes *port.Cells, out *port.Cell
 		k += 1
 	}
 	for (scan + 5) < n {
-		if port.CellsAt(cdx, scan) == -1181 {
-			var sheet int32 = port.CellsAt(cdx, scan+1)
-			var scope int32 = port.CellsAt(cdx, scan+2)
+		if cdxV[scan] == -1181 {
+			var sheet int32 = cdxV[scan+1]
+			var scope int32 = cdxV[scan+2]
 			if (sheet >= 0) && (sheet < sheets) {
 				port.CellsSet(out, sheetStart+sheet, scope)
 			}

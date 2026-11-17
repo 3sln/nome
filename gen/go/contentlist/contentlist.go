@@ -856,6 +856,7 @@ func fold(c int32) int32 {
 }
 
 func wordIs(b []byte, toks *port.Cells, t int32, w int32, fnkind int32) int32 {
+	toksV := toks.V
 	// Is the token at `t` this keyword? DECODED and ASCII-folded, which
 	// is what every other keyword reader in this project does and for the
 	// same two reasons: a stylesheet may escape any character of an
@@ -866,8 +867,8 @@ func wordIs(b []byte, toks *port.Cells, t int32, w int32, fnkind int32) int32 {
 	// one character and by nothing else -- which is why one table holds
 	// the idents and the function names together.
 	var size int32 = kwLen(w)
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var j int32 = at
 	var k int32 = 0
 	if fnkind == 1 {
@@ -922,25 +923,29 @@ func ClStride() int32 {
 }
 
 func ClCount(items *port.Cells) int32 {
-	return port.CellsLen(items) / ClStride()
+	itemsV := items.V
+	return int32(len(itemsV)) / ClStride()
 }
 
 func ClKind(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, i*ClStride())
+	itemsV := items.V
+	return itemsV[i*ClStride()]
 }
 
 func ClToken(items *port.Cells, i int32) int32 {
+	itemsV := items.V
 	// The token the item starts at, which is what its OWNER is handed:
 	// `nome.leader` wants the function token, `nome.xref` wants it, and a
 	// string wants its quotes taken off.
-	return port.CellsAt(items, (i*ClStride())+1)
+	return itemsV[(i*ClStride())+1]
 }
 
 func ClDetail(items *port.Cells, i int32) int32 {
+	itemsV := items.V
 	// Which spelling, for the four kinds that have several: a quote, a
 	// target function, a counter function or a symbol. -1 for the rest,
 	// which is not the same as 0 and is why this is not a flag.
-	return port.CellsAt(items, (i*ClStride())+2)
+	return itemsV[(i*ClStride())+2]
 }
 
 func pushItem(items *port.Cells, kind int32, t int32, detail int32) int32 {
@@ -951,18 +956,20 @@ func pushItem(items *port.Cells, kind int32, t int32, detail int32) int32 {
 }
 
 func isSolidus(b []byte, toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// The `/` that divides the content from its alt text. A DELIM and
 	// not a token of its own, so the character has to be looked at.
-	if port.CellsAt(toks, t) != csstokens.CtDelim() {
+	if toksV[t] != csstokens.CtDelim() {
 		return 0
 	}
-	if port.BlobU8(b, port.CellsAt(toks, t+1)) != 47 {
+	if port.BlobU8(b, toksV[t+1]) != 47 {
 		return 0
 	}
 	return 1
 }
 
 func ClAltAt(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// Where the alt text begins -- the token after the solidus -- or -1
 	// for a value that has none. Nesting is not a question here: the
 	// solidus is at the top level of the value and a function's
@@ -972,7 +979,7 @@ func ClAltAt(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	var j int32 = from
 	var depth int32 = 0
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k == csstokens.CtFunction() {
 			depth += 1
 		} else if k == csstokens.CtRparen() {
@@ -990,6 +997,7 @@ func ClAltAt(b []byte, toks *port.Cells, from int32, to int32) int32 {
 }
 
 func ClValue(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// What the whole value is: `normal`, `none`, or a list. THE TWO
 	// KEYWORDS STAND ALONE -- `normal none` is not a value and neither is
 	// `normal "x"` -- so a list is what is left once the value is more
@@ -998,7 +1006,7 @@ func ClValue(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	var seen int32 = 0
 	var word int32 = -1
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
 				seen += 1
@@ -1024,6 +1032,7 @@ func ClValue(b []byte, toks *port.Cells, from int32, to int32) int32 {
 }
 
 func ClRead(b []byte, toks *port.Cells, from int32, to int32, items *port.Cells) int32 {
+	toksV := toks.V
 	// Every item of one list, in order, three cells each. The range is
 	// the caller's: the content half of a declaration ends at the
 	// solidus `cl-alt-at` found, and the alt half runs to the end.
@@ -1040,7 +1049,7 @@ func ClRead(b []byte, toks *port.Cells, from int32, to int32, items *port.Cells)
 	var j int32 = from
 	var depth int32 = 0
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k == csstokens.CtFunction() {
 			if depth == 0 {
 				var w int32 = fnWord(b, toks, j)

@@ -526,6 +526,7 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 }
 
 func SsCandidate(styles *port.Cells, values *port.Cells, el int32, p int32, b []byte, rank int32, spec int32, order int32) int32 {
+	stylesV := styles.V
 	if (port.BlobLen(b) > 4096) || ((port.CellsLen(values) + port.BlobLen(b)) > 1048576) {
 		return 0
 	}
@@ -533,25 +534,25 @@ func SsCandidate(styles *port.Cells, values *port.Cells, el int32, p int32, b []
 		return 0
 	}
 	var at int32 = ((el * SsStride()) + p) * 6
-	if port.CellsAt(styles, at+5) == 1 {
-		if rank < port.CellsAt(styles, at+2) {
+	if stylesV[at+5] == 1 {
+		if rank < stylesV[at+2] {
 			return 0
 		}
-		if rank == port.CellsAt(styles, at+2) {
-			if spec < port.CellsAt(styles, at+3) {
+		if rank == stylesV[at+2] {
+			if spec < stylesV[at+3] {
 				return 0
 			}
-			if (spec == port.CellsAt(styles, at+3)) && (order < port.CellsAt(styles, at+4)) {
+			if (spec == stylesV[at+3]) && (order < stylesV[at+4]) {
 				return 0
 			}
 		}
 	}
-	port.CellsSet(styles, at, port.CellsLen(values))
-	port.CellsSet(styles, at+1, port.BlobLen(b))
-	port.CellsSet(styles, at+2, rank)
-	port.CellsSet(styles, at+3, spec)
-	port.CellsSet(styles, at+4, order)
-	port.CellsSet(styles, at+5, 1)
+	stylesV[at] = port.CellsLen(values)
+	stylesV[at+1] = port.BlobLen(b)
+	stylesV[at+2] = rank
+	stylesV[at+3] = spec
+	stylesV[at+4] = order
+	stylesV[at+5] = 1
 	var i int32 = 0
 	for i < port.BlobLen(b) {
 		port.CellsPush(values, port.BlobU8(b, i))
@@ -561,13 +562,14 @@ func SsCandidate(styles *port.Cells, values *port.Cells, el int32, p int32, b []
 }
 
 func ssDeclaration(decls *port.Cells, toks *port.Cells, source []byte, d int32, el int32, p int32, rank int32, spec int32, order int32, styles *port.Cells, values *port.Cells) int32 {
+	toksV := toks.V
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
 	var declared int32 = sheet.DeclAt(decls, d, sheet.DfProp())
 	if declared < 0 {
 		if name < 0 {
 			return 0
 		}
-		if svgdata.SdFoldIs(source, port.CellsAt(toks, name+1), port.CellsAt(toks, name+2), SsProp(p)) == 0 {
+		if svgdata.SdFoldIs(source, toksV[name+1], toksV[name+2], SsProp(p)) == 0 {
 			return 0
 		}
 	} else {
@@ -587,10 +589,10 @@ func ssDeclaration(decls *port.Cells, toks *port.Cells, source []byte, d int32, 
 	var from int32 = sheet.DeclAt(decls, d, sheet.DfValue())
 	var to int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
 	var value *port.Bytes = port.NewBytes()
-	for (from < to) && ((port.CellsAt(toks, from) == csstokens.CtWhitespace()) || (port.CellsAt(toks, from) == csstokens.CtComment())) {
+	for (from < to) && ((toksV[from] == csstokens.CtWhitespace()) || (toksV[from] == csstokens.CtComment())) {
 		from += 3
 	}
-	for (to > from) && ((port.CellsAt(toks, to-3) == csstokens.CtWhitespace()) || (port.CellsAt(toks, to-3) == csstokens.CtComment())) {
+	for (to > from) && ((toksV[to-3] == csstokens.CtWhitespace()) || (toksV[to-3] == csstokens.CtComment())) {
 		to -= 3
 	}
 	if to <= from {
@@ -603,8 +605,8 @@ func ssDeclaration(decls *port.Cells, toks *port.Cells, source []byte, d int32, 
 		port.BytesPush(value, 108)
 		return SsCandidate(styles, values, el, p, port.BytesBlob(value), rank+(sheet.DeclAt(decls, d, sheet.DfImportant())*4), spec, order)
 	}
-	var start int32 = port.CellsAt(toks, from+1)
-	var end int32 = port.CellsAt(toks, to-2) + port.CellsAt(toks, to-1)
+	var start int32 = toksV[from+1]
+	var end int32 = toksV[to-2] + toksV[to-1]
 	var k int32 = start
 	for k < end {
 		port.BytesPush(value, port.BlobU8(source, k))
@@ -732,30 +734,32 @@ func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32,
 }
 
 func SsFamily(computed *port.Cells, out *port.Bytes) int32 {
-	if port.CellsLen(computed) <= SsStride() {
+	computedV := computed.V
+	if int32(len(computedV)) <= SsStride() {
 		return 0
 	}
-	var at int32 = SsStride() + 1 + port.CellsAt(computed, SsStride())
-	if at >= port.CellsLen(computed) {
+	var at int32 = SsStride() + 1 + computedV[SsStride()]
+	if at >= int32(len(computedV)) {
 		return 0
 	}
 	var i int32 = 0
-	var n int32 = port.CellsAt(computed, at)
+	var n int32 = computedV[at]
 	for i < n {
-		port.BytesPush(out, port.CellsAt(computed, at+1+i))
+		port.BytesPush(out, computedV[at+1+i])
 		i += 1
 	}
 	return 0
 }
 
 func SsShadow(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, styles *port.Cells, values *port.Cells) int32 {
+	nodesV := nodes.V
 	// A selector topology view keeps source IDs and immutable attributes.
 	// Only the instance boundary changes: ancestors and siblings outside
 	// the referenced subtree cannot match. No use-instance DOM is cloned.
 	var view *port.Cells = port.NewCells()
 	var i int32 = 0
-	for i < port.CellsLen(nodes) {
-		port.CellsPush(view, port.CellsAt(nodes, i))
+	for i < int32(len(nodesV)) {
+		port.CellsPush(view, nodesV[i])
 		i += 1
 	}
 	dom.NodePut(view, root, dom.NfParent(), 0)
@@ -767,6 +771,7 @@ func SsShadow(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 }
 
 func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Cells, out *port.Cells, dash *port.Cells) int32 {
+	parentV := parent.V
 	port.CellsDrop(out, 0)
 	var p int32 = 0
 	var inheritDash int32 = 1
@@ -775,8 +780,8 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 	for p < SsStride() {
 		var at int32 = ((el * SsStride()) + p) * 6
 		var v int32 = SsDefault(p)
-		if (ssInherited(p) == 1) && (port.CellsLen(parent) >= SsStride()) {
-			v = port.CellsAt(parent, p)
+		if (ssInherited(p) == 1) && (int32(len(parentV)) >= SsStride()) {
+			v = parentV[p]
 		}
 		if port.CellsAt(styles, at+5) == 1 {
 			var raw *port.Bytes = port.NewBytes()
@@ -824,10 +829,10 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 		p += 1
 	}
 	// Carry resolved dash numbers across source-asset boundaries.
-	if (inheritDash == 1) && (port.CellsLen(parent) > SsStride()) {
+	if (inheritDash == 1) && (int32(len(parentV)) > SsStride()) {
 		var j int32 = SsStride()
-		for j < (SsStride() + 1 + port.CellsAt(parent, SsStride())) {
-			port.CellsPush(out, port.CellsAt(parent, j))
+		for j < (SsStride() + 1 + parentV[SsStride()]) {
+			port.CellsPush(out, parentV[j])
 			j += 1
 		}
 	} else {
@@ -849,26 +854,29 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 }
 
 func SsResolvedDashes(computed *port.Cells, dash *port.Cells) int32 {
+	computedV := computed.V
 	port.CellsDrop(dash, 0)
 	var i int32 = SsStride() + 1
-	for i < (SsStride() + 1 + port.CellsAt(computed, SsStride())) {
-		port.CellsPush(dash, port.CellsAt(computed, i))
+	for i < (SsStride() + 1 + computedV[SsStride()]) {
+		port.CellsPush(dash, computedV[i])
 		i += 1
 	}
 	return 0
 }
 
 func SsDashes(styles *port.Cells, values *port.Cells, key int32, dash *port.Cells) int32 {
+	stylesV := styles.V
+	valuesV := values.V
 	port.CellsDrop(dash, 0)
 	if key < 0 {
 		return 0
 	}
 	var raw *port.Bytes = port.NewBytes()
-	var start int32 = port.CellsAt(styles, key)
-	var n int32 = port.CellsAt(styles, key+1)
+	var start int32 = stylesV[key]
+	var n int32 = stylesV[key+1]
 	var i int32 = 0
 	for i < n {
-		port.BytesPush(raw, port.CellsAt(values, start+i))
+		port.BytesPush(raw, valuesV[start+i])
 		i += 1
 	}
 	SsDecode(port.BytesBlob(raw), 8, -1, dash)
@@ -876,17 +884,19 @@ func SsDashes(styles *port.Cells, values *port.Cells, key int32, dash *port.Cell
 }
 
 func SsLength(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, word int32, basis int32, fallback int32) int32 {
+	stylesV := styles.V
+	valuesV := values.V
 	var p int32 = 13
 	var raw *port.Bytes = port.NewBytes()
 	for p < SsStride() {
 		if SsProp(p) == word {
 			var at int32 = ((el * SsStride()) + p) * 6
-			if port.CellsAt(styles, at+5) == 1 {
+			if stylesV[at+5] == 1 {
 				var j int32 = 0
-				var n int32 = port.CellsAt(styles, at+1)
-				var from int32 = port.CellsAt(styles, at)
+				var n int32 = stylesV[at+1]
+				var from int32 = stylesV[at]
 				for j < n {
-					port.BytesPush(raw, port.CellsAt(values, from+j))
+					port.BytesPush(raw, valuesV[from+j])
 					j += 1
 				}
 				return svgparse.SvLength(port.BytesBlob(raw), basis, fallback)

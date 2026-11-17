@@ -66,10 +66,12 @@ func AfDir() int32 {
 }
 
 func AfCount(facts *port.Cells) int32 {
-	return port.CellsLen(facts) / AfStride()
+	factsV := facts.V
+	return int32(len(factsV)) / AfStride()
 }
 
 func AfSet(facts *port.Cells, box int32, field int32, v int32) int32 {
+	factsV := facts.V
 	// Correct one fact after it was pushed -- which layout needs when
 	// a fact depends on a value resolved later than the push: a
 	// percentage height is definite only once `bm-resolve-blocks` has
@@ -81,11 +83,12 @@ func AfSet(facts *port.Cells, box int32, field int32, v int32) int32 {
 	if box >= AfCount(facts) {
 		return 0
 	}
-	port.CellsSet(facts, (box*AfStride())+field, v)
+	factsV[(box*AfStride())+field] = v
 	return 0
 }
 
 func AfAt(facts *port.Cells, box int32, field int32) int32 {
+	factsV := facts.V
 	// One fact about one box. A box past the end of the arena reads
 	// as ZERO in every field, which is the honest default: not in
 	// flow, not block-level, no edges, no clearance -- a box nothing
@@ -96,7 +99,7 @@ func AfAt(facts *port.Cells, box int32, field int32) int32 {
 	if box >= AfCount(facts) {
 		return 0
 	}
-	return port.CellsAt(facts, (box*AfStride())+field)
+	return factsV[(box*AfStride())+field]
 }
 
 func AfPush(facts *port.Cells, flow int32, block int32, bfc int32, topEdge int32, bottomEdge int32, heightAuto int32, heightZero int32, minHeightZero int32, clearance int32, lineBox int32, root int32, clear int32) int32 {

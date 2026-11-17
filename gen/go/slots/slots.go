@@ -25,6 +25,7 @@ func slottable(nodes *port.Cells, n int32) int32 {
 }
 
 func namedAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, a int32, c int32, d int32, e int32) int32 {
+	textV := text.V
 	// The attribute record whose name is the four given characters,
 	// or -1. Four is enough for `slot` and for `name`, which are the
 	// only two this file asks for.
@@ -32,10 +33,10 @@ func namedAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 	for at >= 0 {
 		if dom.AttrAt(attrs, at, dom.AfNameSpan()) == 4 {
 			var s int32 = dom.AttrAt(attrs, at, dom.AfName())
-			if port.CellsAt(text, s) == a {
-				if port.CellsAt(text, s+1) == c {
-					if port.CellsAt(text, s+2) == d {
-						if port.CellsAt(text, s+3) == e {
+			if textV[s] == a {
+				if textV[s+1] == c {
+					if textV[s+2] == d {
+						if textV[s+3] == e {
 							return at
 						}
 					}
@@ -48,6 +49,7 @@ func namedAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 }
 
 func sameRun(text *port.Cells, a int32, alen int32, c int32, clen int32) int32 {
+	textV := text.V
 	// Two runs of the text arena, compared EXACTLY. A slot name is
 	// case-sensitive: `<slot name=A>` and `slot="a"` are two
 	// different names, which is not how anything else in HTML
@@ -57,7 +59,7 @@ func sameRun(text *port.Cells, a int32, alen int32, c int32, clen int32) int32 {
 	}
 	var i int32 = 0
 	for i < alen {
-		if port.CellsAt(text, a+i) != port.CellsAt(text, c+i) {
+		if textV[a+i] != textV[c+i] {
 			return 0
 		}
 		i += 1
@@ -117,6 +119,7 @@ func findSlot(nodes *port.Cells, attrs *port.Cells, text *port.Cells, shadow int
 }
 
 func assignHost(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, host int32, shadow int32) int32 {
+	slotofV := slotof.V
 	// Every slottable child of the host, to the slot that takes it.
 	var c int32 = dom.FirstChild(nodes, host)
 	var count int32 = 0
@@ -133,7 +136,7 @@ func assignHost(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 			}
 			var s int32 = findSlot(nodes, attrs, text, shadow, at, span)
 			if s >= 0 {
-				port.CellsSet(slotof, c, s)
+				slotofV[c] = s
 				count += 1
 			}
 		}
@@ -290,6 +293,7 @@ func UaShadows(nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
 }
 
 func assignDetails(slotof *port.Cells, nodes *port.Cells, host int32, shadow int32) int32 {
+	slotofV := slotof.V
 	// §15.5.5's assignment: the host's FIRST `summary` element child
 	// to the first slot, and every other slottable child to the
 	// second -- by position and tag, not by any `slot` attribute.
@@ -308,10 +312,10 @@ func assignDetails(slotof *port.Cells, nodes *port.Cells, host int32, shadow int
 				}
 			}
 			if taken == 1 {
-				port.CellsSet(slotof, c, first)
+				slotofV[c] = first
 				taken = 2
 			} else {
-				port.CellsSet(slotof, c, rest)
+				slotofV[c] = rest
 			}
 			count += 1
 		}
@@ -354,11 +358,12 @@ func Assign(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 }
 
 func SlotOf(slotof *port.Cells, n int32) int32 {
+	slotofV := slotof.V
 	// The slot `n` was assigned to, or -1.
-	if n >= port.CellsLen(slotof) {
+	if n >= int32(len(slotofV)) {
 		return -1
 	}
-	return port.CellsAt(slotof, n)
+	return slotofV[n]
 }
 
 func AssignedCount(slotof *port.Cells, nodes *port.Cells, slot int32) int32 {

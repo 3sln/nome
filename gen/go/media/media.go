@@ -164,7 +164,8 @@ func MediaSize() int32 {
 }
 
 func MediaAt(mctx *port.Cells, code int32, slot int32) int32 {
-	return port.CellsAt(mctx, (code*McStride())+slot)
+	mctxV := mctx.V
+	return mctxV[(code*McStride())+slot]
 }
 
 func MediaTypeAt() int32 {
@@ -181,9 +182,10 @@ func fold(c int32) int32 {
 }
 
 func usableAt(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	var j int32 = i
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k != csstokens.CtComment() {
 			if k < 25 {
 				return j
@@ -195,9 +197,10 @@ func usableAt(toks *port.Cells, i int32, n int32) int32 {
 }
 
 func noSpace(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	var j int32 = usableAt(toks, i, n)
 	for j < n {
-		if port.CellsAt(toks, j) != csstokens.CtWhitespace() {
+		if toksV[j] != csstokens.CtWhitespace() {
 			return j
 		}
 		j = usableAt(toks, j+3, n)
@@ -235,10 +238,11 @@ func closes(k int32) int32 {
 }
 
 func blockEnd(toks *port.Cells, at int32, n int32) int32 {
+	toksV := toks.V
 	var j int32 = at + 3
 	var depth int32 = 1
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if opens(k) == 1 {
 			depth += 1
 		} else if closes(k) == 1 {
@@ -371,14 +375,15 @@ func wordLen(which int32) int32 {
 }
 
 func isWord(b []byte, toks *port.Cells, i int32, which int32) int32 {
+	toksV := toks.V
 	// An ident token against one of the reserved words, decoded and
 	// ASCII-folded. CSS keywords are case-insensitive and nothing
 	// wider: `NOT` is the operator and a dotted capital I is not an i.
-	if port.CellsAt(toks, i) != csstokens.CtIdent() {
+	if toksV[i] != csstokens.CtIdent() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, i+1)
-	var end int32 = at + port.CellsAt(toks, i+2)
+	var at int32 = toksV[i+1]
+	var end int32 = at + toksV[i+2]
 	var size int32 = wordLen(which)
 	var j int32 = at
 	var k int32 = 0
@@ -464,15 +469,16 @@ func startsWith(b []byte, at int32, end int32, which int32) int32 {
 }
 
 func unitIs(b []byte, toks *port.Cells, j int32, size int32, a int32, c int32, d int32, e int32) int32 {
+	toksV := toks.V
 	// A dimension's unit token against up to four code points.
-	if (j + 3) >= port.CellsLen(toks) {
+	if (j + 3) >= int32(len(toksV)) {
 		return 0
 	}
-	if port.CellsAt(toks, j+3) != csstokens.CtUnit() {
+	if toksV[j+3] != csstokens.CtUnit() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, j+4)
-	var end int32 = at + port.CellsAt(toks, j+5)
+	var at int32 = toksV[j+4]
+	var end int32 = at + toksV[j+5]
 	var p int32 = at
 	var k int32 = 0
 	for p < end {
@@ -510,17 +516,18 @@ func unitIs(b []byte, toks *port.Cells, j int32, size int32, a int32, c int32, d
 }
 
 func resDppx(b []byte, toks *port.Cells, j int32) int32 {
+	toksV := toks.V
 	// A resolution in 1024ths of a dot per pixel, or -1.
 	//
 	// `dpi` AND `dpcm` ARE EXACT RATIOS of `dppx`: a CSS pixel is a
 	// 96th of an inch by definition, so 96dpi is 1dppx and 1dpcm is
 	// 2.54/96 of one. Integer arithmetic throughout, the same as every
 	// other unit in this engine.
-	if port.CellsAt(toks, j) != csstokens.CtDimension() {
+	if toksV[j] != csstokens.CtDimension() {
 		return -1
 	}
-	var at int32 = port.CellsAt(toks, j+1)
-	var nspan int32 = port.CellsAt(toks, j+4) - at
+	var at int32 = toksV[j+1]
+	var nspan int32 = toksV[j+4] - at
 	var v int32 = cssvalues.NumberValue(b, at, nspan)
 	if unitIs(b, toks, j, 4, 100, 112, 112, 120) == 1 {
 		return lu.RoundDiv((v/1000)*1024, 1000)
@@ -538,6 +545,7 @@ func resDppx(b []byte, toks *port.Cells, j int32) int32 {
 }
 
 func ratioAt(out *port.Cells, b []byte, toks *port.Cells, i int32, to int32) int32 {
+	toksV := toks.V
 	// `<number> [ / <number> ]?` -- a ratio, whose denominator defaults
 	// to one. Pushes the QUOTIENT and a zero, and answers where it
 	// ended, or -1.
@@ -547,22 +555,22 @@ func ratioAt(out *port.Cells, b []byte, toks *port.Cells, i int32, to int32) int
 	// times `8000` at a millionth each is fourteen digits. The
 	// quotient is exact to a millionth, which tells `5900/8000` from
 	// `5901/8000` with four decimal places to spare.
-	if port.CellsAt(toks, i) != csstokens.CtNumber() {
+	if toksV[i] != csstokens.CtNumber() {
 		return -1
 	}
-	var num int32 = cssvalues.MilliValue(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2))
+	var num int32 = cssvalues.MilliValue(b, toksV[i+1], toksV[i+2])
 	var j int32 = noSpace(toks, i+3, to)
 	if j >= to {
 		port.CellsPush(out, cssvalues.DivOne(num, 1000))
 		port.CellsPush(out, 0)
 		return to
 	}
-	if port.CellsAt(toks, j) != csstokens.CtDelim() {
+	if toksV[j] != csstokens.CtDelim() {
 		port.CellsPush(out, cssvalues.DivOne(num, 1000))
 		port.CellsPush(out, 0)
 		return j
 	}
-	if port.BlobU8(b, port.CellsAt(toks, j+1)) != 47 {
+	if port.BlobU8(b, toksV[j+1]) != 47 {
 		port.CellsPush(out, cssvalues.DivOne(num, 1000))
 		port.CellsPush(out, 0)
 		return j
@@ -571,10 +579,10 @@ func ratioAt(out *port.Cells, b []byte, toks *port.Cells, i int32, to int32) int
 	if d >= to {
 		return -1
 	}
-	if port.CellsAt(toks, d) != csstokens.CtNumber() {
+	if toksV[d] != csstokens.CtNumber() {
 		return -1
 	}
-	var den int32 = cssvalues.MilliValue(b, port.CellsAt(toks, d+1), port.CellsAt(toks, d+2))
+	var den int32 = cssvalues.MilliValue(b, toksV[d+1], toksV[d+2])
 	if den == 0 {
 		return -1
 	}
@@ -605,16 +613,17 @@ func kwCmp(b []byte, at int32, end int32, row int32) int32 {
 }
 
 func keywordIndex(b []byte, toks *port.Cells, i int32, row int32) int32 {
+	toksV := toks.V
 	// Which of a feature's keywords an ident is, or -1. The index is
 	// into the SPEC'S OWN LIST, so a medium names a value by position
 	// and neither side spells a keyword.
-	if port.CellsAt(toks, i) != csstokens.CtIdent() {
+	if toksV[i] != csstokens.CtIdent() {
 		return -1
 	}
 	var from int32 = mediafeatures.FeatureRows[row*7+ffWords()]
 	var count int32 = mediafeatures.FeatureRows[row*7+ffWordCount()]
-	var at int32 = port.CellsAt(toks, i+1)
-	var end int32 = at + port.CellsAt(toks, i+2)
+	var at int32 = toksV[i+1]
+	var end int32 = at + toksV[i+2]
 	var k int32 = 0
 	for k < count {
 		if kwCmp(b, at, end, from+k) == 1 {
@@ -733,9 +742,10 @@ func readValue(out *port.Cells, b []byte, toks *port.Cells, i int32, to int32, r
 }
 
 func valueEnd(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	var j int32 = i + 3
 	for j < n {
-		if port.CellsAt(toks, j) < 25 {
+		if toksV[j] < 25 {
 			return j
 		}
 		j += 3
@@ -744,16 +754,17 @@ func valueEnd(toks *port.Cells, i int32, n int32) int32 {
 }
 
 func cmpAt(b []byte, toks *port.Cells, i int32, to int32) int32 {
+	toksV := toks.V
 	// A comparison operator at `i`, or -1. `<=` is two delim tokens
 	// and is only a `<=` if they are ADJACENT: `a < = b` is not one,
 	// and the spans are the only thing that says so.
-	if port.CellsAt(toks, i) != csstokens.CtDelim() {
+	if toksV[i] != csstokens.CtDelim() {
 		return -1
 	}
-	if port.CellsAt(toks, i+2) != 1 {
+	if toksV[i+2] != 1 {
 		return -1
 	}
-	var c int32 = port.BlobU8(b, port.CellsAt(toks, i+1))
+	var c int32 = port.BlobU8(b, toksV[i+1])
 	if c == 61 {
 		return OpEq()
 	}
@@ -764,10 +775,10 @@ func cmpAt(b []byte, toks *port.Cells, i int32, to int32) int32 {
 	}
 	var j int32 = i + 3
 	if j < to {
-		if port.CellsAt(toks, j) == csstokens.CtDelim() {
-			if port.CellsAt(toks, j+2) == 1 {
-				if port.BlobU8(b, port.CellsAt(toks, j+1)) == 61 {
-					if port.CellsAt(toks, j+1) == (port.CellsAt(toks, i+1) + 1) {
+		if toksV[j] == csstokens.CtDelim() {
+			if toksV[j+2] == 1 {
+				if port.BlobU8(b, toksV[j+1]) == 61 {
+					if toksV[j+1] == (toksV[i+1] + 1) {
 						if c == 60 {
 							return OpLe()
 						}
@@ -904,14 +915,15 @@ func parseFeature(prog *port.Cells, tmp *port.Cells, b []byte, toks *port.Cells,
 }
 
 func featNameAt(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// The feature named at `i`, as `row * 4 + prefix` where the prefix
 	// is 0 for none, 1 for `min-` and 2 for `max-`. -1 for an ident
 	// that names no feature.
-	if port.CellsAt(toks, i) != csstokens.CtIdent() {
+	if toksV[i] != csstokens.CtIdent() {
 		return -1
 	}
-	var at int32 = port.CellsAt(toks, i+1)
-	var end int32 = at + port.CellsAt(toks, i+2)
+	var at int32 = toksV[i+1]
+	var end int32 = at + toksV[i+2]
 	var plain int32 = FeatureRow(b, at, end)
 	if plain >= 0 {
 		return plain * 4
@@ -1032,10 +1044,11 @@ func sameSide(a int32, c int32) int32 {
 }
 
 func cmpPos(b []byte, toks *port.Cells, i int32, to int32) int32 {
+	toksV := toks.V
 	// Where the comparison after a leading value begins.
 	var j int32 = noSpace(toks, i, to)
 	for j < to {
-		if port.CellsAt(toks, j) == csstokens.CtDelim() {
+		if toksV[j] == csstokens.CtDelim() {
 			return j
 		}
 		j = noSpace(toks, j+3, to)
@@ -1072,11 +1085,13 @@ func levelPush(levels *port.Cells, allowOr int32) int32 {
 }
 
 func levelGet(levels *port.Cells, field int32) int32 {
-	return port.CellsAt(levels, (port.CellsLen(levels)-4)+field)
+	levelsV := levels.V
+	return levelsV[(int32(len(levelsV))-4)+field]
 }
 
 func levelSet(levels *port.Cells, field int32, v int32) int32 {
-	port.CellsSet(levels, (port.CellsLen(levels)-4)+field, v)
+	levelsV := levels.V
+	levelsV[(int32(len(levelsV))-4)+field] = v
 	return 0
 }
 
@@ -1103,6 +1118,7 @@ func levelClose(prog *port.Cells, levels *port.Cells) int32 {
 }
 
 func innerIsCondition(toks *port.Cells, from int32, to int32, b []byte) int32 {
+	toksV := toks.V
 	// Is a parenthesised thing a nested CONDITION or a feature? It is
 	// a condition when it starts with something that can begin a
 	// `<media-in-parens>` -- another parenthesis, a function, or the
@@ -1115,10 +1131,10 @@ func innerIsCondition(toks *port.Cells, from int32, to int32, b []byte) int32 {
 	if i >= to {
 		return 0
 	}
-	if port.CellsAt(toks, i) == csstokens.CtLparen() {
+	if toksV[i] == csstokens.CtLparen() {
 		return 1
 	}
-	if port.CellsAt(toks, i) == csstokens.CtFunction() {
+	if toksV[i] == csstokens.CtFunction() {
 		return 1
 	}
 	if isWord(b, toks, i, 0) == 1 {
@@ -1286,8 +1302,9 @@ func screenByte(k int32) int32 {
 }
 
 func spelled(b []byte, toks *port.Cells, i int32, size int32, which int32) int32 {
-	var at int32 = port.CellsAt(toks, i+1)
-	var end int32 = at + port.CellsAt(toks, i+2)
+	toksV := toks.V
+	var at int32 = toksV[i+1]
+	var end int32 = at + toksV[i+2]
 	var j int32 = at
 	var k int32 = 0
 	for j < end {
@@ -1424,12 +1441,13 @@ func ParseMedia(prog *port.Cells, levels *port.Cells, tmp *port.Cells, b []byte,
 }
 
 func commaAt(toks *port.Cells, i int32, to int32) int32 {
+	toksV := toks.V
 	// The comma that ends this query, or `to`. At the outermost level
 	// only: a comma inside `(...)` belongs to whatever is in there.
 	var j int32 = i
 	var depth int32 = 0
 	for j < to {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if depth == 0 {
 			if k == csstokens.CtComma() {
 				return j
@@ -1588,14 +1606,16 @@ func featureTruth(mctx *port.Cells, vctx *port.Cells, row int32, op int32, vk in
 }
 
 func EvalMedia(stack *port.Cells, prog *port.Cells, mctx *port.Cells, vctx *port.Cells) int32 {
+	progV := prog.V
+	mctxV := mctx.V
 	// Run a media program. Answers a THREE-VALUED result; a caller
 	// that wants a yes or no treats unknown as no, which is what
 	// `matches` does.
-	var n int32 = port.CellsLen(prog)
+	var n int32 = int32(len(progV))
 	var j int32 = 0
 	port.CellsDrop(stack, 0)
 	for j < n {
-		var op int32 = port.CellsAt(prog, j)
+		var op int32 = progV[j]
 		if op == MoTrue() {
 			port.CellsPush(stack, TvTrue())
 			j += 1
@@ -1606,8 +1626,8 @@ func EvalMedia(stack *port.Cells, prog *port.Cells, mctx *port.Cells, vctx *port
 			port.CellsPush(stack, TvUnknown())
 			j += 1
 		} else if op == MoType() {
-			var code int32 = port.CellsAt(prog, j+1)
-			var want int32 = port.CellsAt(mctx, MediaTypeSlot())
+			var code int32 = progV[j+1]
+			var want int32 = mctxV[MediaTypeSlot()]
 			if code == 0 {
 				port.CellsPush(stack, TvTrue())
 			} else if code == want {
@@ -1641,7 +1661,7 @@ func EvalMedia(stack *port.Cells, prog *port.Cells, mctx *port.Cells, vctx *port
 			port.CellsPush(stack, v)
 			j += 1
 		} else {
-			port.CellsPush(stack, featureTruth(mctx, vctx, port.CellsAt(prog, j+1), port.CellsAt(prog, j+2), port.CellsAt(prog, j+3), port.CellsAt(prog, j+4), port.CellsAt(prog, j+5)))
+			port.CellsPush(stack, featureTruth(mctx, vctx, progV[j+1], progV[j+2], progV[j+3], progV[j+4], progV[j+5]))
 			j += 6
 		}
 	}
@@ -1769,16 +1789,18 @@ func mdEnd(b []byte, at int32) int32 {
 }
 
 func mdSet(out *port.Cells, b []byte, k int32, v int32) int32 {
+	outV := out.V
 	// Size word `k`'s feature, valued `v`.
 	var at int32 = mdWord(b, k)
 	var r int32 = FeatureRow(b, at, mdEnd(b, at))
 	if r >= 0 {
-		port.CellsSet(out, r*McStride(), v)
+		outV[r*McStride()] = v
 	}
 	return r
 }
 
 func mdKey(out *port.Cells, b []byte, at int32, end int32, kat int32, kend int32) int32 {
+	outV := out.V
 	// Feature `b[at..end]`, valued keyword `b[kat..kend]`.
 	var r int32 = FeatureRow(b, at, end)
 	if r < 0 {
@@ -1786,7 +1808,7 @@ func mdKey(out *port.Cells, b []byte, at int32, end int32, kat int32, kend int32
 	}
 	var k int32 = KeywordCode(b, kat, kend, r)
 	if k >= 0 {
-		port.CellsSet(out, r*McStride(), k)
+		outV[r*McStride()] = k
 	}
 	return k
 }

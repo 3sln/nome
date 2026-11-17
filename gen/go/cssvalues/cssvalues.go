@@ -240,9 +240,10 @@ func fold(c int32) int32 {
 }
 
 func usableAt(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	var j int32 = i
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k != csstokens.CtComment() {
 			if k < 25 {
 				return j
@@ -254,9 +255,10 @@ func usableAt(toks *port.Cells, i int32, n int32) int32 {
 }
 
 func noSpace(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	var j int32 = usableAt(toks, i, n)
 	for j < n {
-		if port.CellsAt(toks, j) != csstokens.CtWhitespace() {
+		if toksV[j] != csstokens.CtWhitespace() {
 			return j
 		}
 		j = usableAt(toks, j+3, n)
@@ -265,16 +267,18 @@ func noSpace(toks *port.Cells, i int32, n int32) int32 {
 }
 
 func fnNameIs(b []byte, toks *port.Cells, i int32, want int32, a int32, c int32, d int32, e int32) int32 {
+	toksV := toks.V
 	// A function token's NAME, which is its span less the trailing
 	// `(`.
-	var at int32 = port.CellsAt(toks, i+1)
-	return nameEq4(b, at, (at+port.CellsAt(toks, i+2))-1, want, a, c, d, e)
+	var at int32 = toksV[i+1]
+	return nameEq4(b, at, (at+toksV[i+2])-1, want, a, c, d, e)
 }
 
 func fnNameIs5(b []byte, toks *port.Cells, i int32, a int32, c int32, d int32, e int32, f int32) int32 {
+	toksV := toks.V
 	// `fn-name-is` for a five-code-point name.
-	var at int32 = port.CellsAt(toks, i+1)
-	return nameEq5(b, at, (at+port.CellsAt(toks, i+2))-1, a, c, d, e, f)
+	var at int32 = toksV[i+1]
+	return nameEq5(b, at, (at+toksV[i+2])-1, a, c, d, e, f)
 }
 
 func mulOne(a int32, b int32) int32 {
@@ -1232,21 +1236,23 @@ func lengthPx64(b []byte, at int32, span int32, rnum int32, rden int32) int64 {
 }
 
 func dimUnitAt(toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// Where the unit of the dimension at `i` is, or -1.
-	if (i + 3) >= port.CellsLen(toks) {
+	if (i + 3) >= int32(len(toksV)) {
 		return -1
 	}
-	if port.CellsAt(toks, i+3) != csstokens.CtUnit() {
+	if toksV[i+3] != csstokens.CtUnit() {
 		return -1
 	}
 	return i + 3
 }
 
 func DimKindOf(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// What `dimension-kind` decides, without the push -- the half the
 	// math program wants on its own, because it pushes the value in a
 	// different width.
-	var k int32 = port.CellsAt(toks, i)
+	var k int32 = toksV[i]
 	if k == csstokens.CtNumber() {
 		return LkNumber()
 	}
@@ -1260,20 +1266,21 @@ func DimKindOf(b []byte, toks *port.Cells, i int32) int32 {
 	if u < 0 {
 		return LkNone()
 	}
-	var uat int32 = port.CellsAt(toks, u+1)
-	return UnitKind(b, uat, uat+port.CellsAt(toks, u+2))
+	var uat int32 = toksV[u+1]
+	return UnitKind(b, uat, uat+toksV[u+2])
 }
 
 func DimValue64(b []byte, toks *port.Cells, i int32) int64 {
+	toksV := toks.V
 	// And the other half: the value, in the evaluator's width.
 	//
 	// THE NUMBER'S SPAN STOPS WHERE THE UNIT STARTS, which the token
 	// after the dimension already says. Reading the dimension's own
 	// span would hand `10em` to a number reader that looks for an
 	// exponent and finds the `e`.
-	var k int32 = port.CellsAt(toks, i)
-	var at int32 = port.CellsAt(toks, i+1)
-	var span int32 = port.CellsAt(toks, i+2)
+	var k int32 = toksV[i]
+	var at int32 = toksV[i+1]
+	var span int32 = toksV[i+2]
 	if k == csstokens.CtNumber() {
 		return numberValue64(b, at, span)
 	}
@@ -1284,8 +1291,8 @@ func DimValue64(b []byte, toks *port.Cells, i int32) int64 {
 	if u < 0 {
 		return int64(0)
 	}
-	var uat int32 = port.CellsAt(toks, u+1)
-	var uend int32 = uat + port.CellsAt(toks, u+2)
+	var uat int32 = toksV[u+1]
+	var uend int32 = uat + toksV[u+2]
 	var nspan int32 = uat - at
 	if UnitKind(b, uat, uend) == LkPx() {
 		return lengthPx64(b, at, nspan, unitNum(b, uat, uend), unitDen(b, uat, uend))
@@ -1323,17 +1330,18 @@ func DimensionKind(out *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
 }
 
 func ParseLength(out *port.Cells, b []byte, toks *port.Cells) int32 {
+	toksV := toks.V
 	// A whole value as one dimension. Answers `lk-none` for anything
 	// that is not exactly one -- `10px 20px` is two.
-	var n int32 = port.CellsLen(toks)
+	var n int32 = int32(len(toksV))
 	var i int32 = noSpace(toks, 0, n)
 	if i >= n {
 		return LkNone()
 	}
 	var after int32 = i + 3
-	if port.CellsAt(toks, i) == csstokens.CtDimension() {
+	if toksV[i] == csstokens.CtDimension() {
 		if after < n {
-			if port.CellsAt(toks, after) == csstokens.CtUnit() {
+			if toksV[after] == csstokens.CtUnit() {
 				after += 3
 			}
 		}
@@ -1733,17 +1741,19 @@ func CtxFill(ctx *port.Cells, font int32, root int32, capx int32, rcapx int32, l
 }
 
 func VpWidth(vp *port.Cells, vw int32) int32 {
+	vpV := vp.V
 	// The viewport's width: a projection's, else the config's `vw`.
-	if (port.CellsLen(vp) >= 2) && (port.CellsAt(vp, 0) >= 0) {
-		return port.CellsAt(vp, 0)
+	if (int32(len(vpV)) >= 2) && (vpV[0] >= 0) {
+		return vpV[0]
 	}
 	return vw
 }
 
 func VpHeight(vp *port.Cells, vh int32) int32 {
+	vpV := vp.V
 	// The viewport's height: a projection's, else the config's `vh`.
-	if (port.CellsLen(vp) >= 2) && (port.CellsAt(vp, 1) >= 0) {
-		return port.CellsAt(vp, 1)
+	if (int32(len(vpV)) >= 2) && (vpV[1] >= 0) {
+		return vpV[1]
 	}
 	return vh
 }
@@ -1782,41 +1792,42 @@ func mulOneSigned(a int32, b int32) int32 {
 }
 
 func unitMetric(ctx *port.Cells, kind int32) int32 {
+	ctxV := ctx.V
 	// What one of a font-relative unit is worth, in 1/64 of a pixel.
 	if kind == LkEm() {
-		return port.CellsAt(ctx, CxFontSize())
+		return ctxV[CxFontSize()]
 	}
 	if kind == LkRem() {
-		return port.CellsAt(ctx, CxRootFontSize())
+		return ctxV[CxRootFontSize()]
 	}
 	if kind == LkEx() {
-		return port.CellsAt(ctx, CxEx())
+		return ctxV[CxEx()]
 	}
 	if kind == LkRex() {
-		return port.CellsAt(ctx, CxRex())
+		return ctxV[CxRex()]
 	}
 	if kind == LkCh() {
-		return port.CellsAt(ctx, CxCh())
+		return ctxV[CxCh()]
 	}
 	if kind == LkRch() {
-		return port.CellsAt(ctx, CxRch())
+		return ctxV[CxRch()]
 	}
 	if kind == LkCap() {
-		return port.CellsAt(ctx, CxCap())
+		return ctxV[CxCap()]
 	}
 	if kind == LkRcap() {
-		return port.CellsAt(ctx, CxRcap())
+		return ctxV[CxRcap()]
 	}
 	if kind == LkIc() {
-		return port.CellsAt(ctx, CxIc())
+		return ctxV[CxIc()]
 	}
 	if kind == LkRic() {
-		return port.CellsAt(ctx, CxRic())
+		return ctxV[CxRic()]
 	}
 	if kind == LkLh() {
-		return port.CellsAt(ctx, CxLh())
+		return ctxV[CxLh()]
 	}
-	return port.CellsAt(ctx, CxRlh())
+	return ctxV[CxRlh()]
 }
 
 func IsLength(kind int32) int32 {
@@ -1880,16 +1891,17 @@ func DimResolvable(ctx *port.Cells, kind int32) int32 {
 }
 
 func ResolveDim(ctx *port.Cells, kind int32, v int32) int32 {
+	ctxV := ctx.V
 	// One literal in 1/64 of a pixel. Only called where
 	// `dim-resolvable` says it can be.
 	if kind == LkPx() {
 		return v
 	}
 	if kind == LkPercent() {
-		return lu.LuClamp(mulOneSigned(v, port.CellsAt(ctx, CxBasis())))
+		return lu.LuClamp(mulOneSigned(v, ctxV[CxBasis()]))
 	}
 	if isViewport(kind) == 1 {
-		return ResolveViewport(kind, v, port.CellsAt(ctx, CxVw()), port.CellsAt(ctx, CxVh()), port.CellsAt(ctx, CxVertical()))
+		return ResolveViewport(kind, v, ctxV[CxVw()], ctxV[CxVh()], ctxV[CxVertical()])
 	}
 	return lu.LuClamp(mulOneSigned(v, unitMetric(ctx, kind)))
 }
@@ -2277,13 +2289,14 @@ func spanIsWord(b []byte, at int32, end int32, size int32, which int32) int32 {
 }
 
 func constKind(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// Which of CSS Values 4's math constants an ident is, or 0.
 	//
 	// `-infinity` IS ONE IDENT and not a negated one: the tokenizer
 	// takes `-` followed by a name-start character as the beginning of
 	// a name, so there is no minus for the shunting yard to see.
-	var at int32 = port.CellsAt(toks, i+1)
-	var end int32 = at + port.CellsAt(toks, i+2)
+	var at int32 = toksV[i+1]
+	var end int32 = at + toksV[i+2]
 	if spanIsWord(b, at, end, 1, 6) == 1 {
 		return 1
 	}
@@ -2327,15 +2340,17 @@ func constValue(kind int32) int32 {
 }
 
 func wordIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int32 {
+	toksV := toks.V
 	// A FUNCTION token's name -- its span less the `(`.
-	var at int32 = port.CellsAt(toks, i+1)
-	return spanIsWord(b, at, (at+port.CellsAt(toks, i+2))-1, size, which)
+	var at int32 = toksV[i+1]
+	return spanIsWord(b, at, (at+toksV[i+2])-1, size, which)
 }
 
 func strategyOf(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// `round`'s optional first argument, as the opcode it selects.
-	var at int32 = port.CellsAt(toks, i+1)
-	var end int32 = at + port.CellsAt(toks, i+2)
+	var at int32 = toksV[i+1]
+	var end int32 = at + toksV[i+2]
 	if spanIsWord(b, at, end, 7, 2) == 1 {
 		return PgRoundNearest()
 	}
@@ -2368,11 +2383,12 @@ func precedence(op int32) int32 {
 }
 
 func delimOp(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// A one-byte delimiter as an operator, or -1.
-	if port.CellsAt(toks, i+2) != 1 {
+	if toksV[i+2] != 1 {
 		return -1
 	}
-	var c int32 = port.BlobU8(b, port.CellsAt(toks, i+1))
+	var c int32 = port.BlobU8(b, toksV[i+1])
 	if c == 43 {
 		return PgAdd()
 	}
@@ -2460,12 +2476,13 @@ func closeGroup(prog *port.Cells, ops *port.Cells) int32 {
 }
 
 func valueEnd(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// Past a literal: a dimension carries its unit in a token of its
 	// own and a number may carry an integer flag, both of which are
 	// part of the same value.
 	var j int32 = i + 3
 	for j < n {
-		if port.CellsAt(toks, j) < 25 {
+		if toksV[j] < 25 {
 			return j
 		}
 		j += 3
@@ -2474,13 +2491,14 @@ func valueEnd(toks *port.Cells, i int32, n int32) int32 {
 }
 
 func bumpArgc(ops *port.Cells) int32 {
+	opsV := ops.V
 	// A comma belongs to the nearest function mark. Answers 0 if the
 	// nearest mark is a plain parenthesis, where a comma is nothing.
-	if port.CellsLen(ops) < 2 {
+	if int32(len(opsV)) < 2 {
 		return 0
 	}
-	var at int32 = port.CellsLen(ops) - 1
-	var mark int32 = port.CellsAt(ops, at-1)
+	var at int32 = int32(len(opsV)) - 1
+	var mark int32 = opsV[at-1]
 	if precedence(mark) != 0 {
 		return 0
 	}
@@ -2490,7 +2508,7 @@ func bumpArgc(ops *port.Cells) int32 {
 	if mark == moCalc() {
 		return 0
 	}
-	port.CellsSet(ops, at, port.CellsAt(ops, at)+1)
+	opsV[at] = (opsV[at] + 1)
 	return 1
 }
 
@@ -2709,13 +2727,15 @@ func i64I32(v int64) int32 {
 }
 
 func stSort(stack *port.Cells, depth int32) int32 {
+	stackV := stack.V
 	// The sort of the entry `depth` from the top, counting from one.
-	return port.CellsAt(stack, port.CellsLen(stack)-(depth*entCells()))
+	return stackV[int32(len(stackV))-(depth*entCells())]
 }
 
 func stV64(stack *port.Cells, depth int32) int64 {
-	var base int32 = port.CellsLen(stack) - (depth * entCells())
-	return (int64(port.CellsAt(stack, base+1)) * v64Split()) + int64(port.CellsAt(stack, base+2))
+	stackV := stack.V
+	var base int32 = int32(len(stackV)) - (depth * entCells())
+	return (int64(stackV[base+1]) * v64Split()) + int64(stackV[base+2])
 }
 
 func stValue(stack *port.Cells, depth int32) int32 {
@@ -2999,22 +3019,23 @@ func evalClamp(stack *port.Cells) int32 {
 }
 
 func EvalMathRange(stack *port.Cells, prog *port.Cells, ctx *port.Cells, from int32, to int32) int32 {
+	progV := prog.V
 	// Run a program. Answers the sort; on success the one remaining
 	// entry is the answer, which `math-value` reads off.
-	if (from < 0) || ((to < from) || (to > port.CellsLen(prog))) {
+	if (from < 0) || ((to < from) || (to > int32(len(progV)))) {
 		return EvInvalid()
 	}
 	var n int32 = to
 	var j int32 = from
 	for j < n {
-		var op int32 = port.CellsAt(prog, j)
+		var op int32 = progV[j]
 		if op == PgDim() {
 			if (j + 4) > n {
 				return EvInvalid()
 			}
-			var wide int64 = (int64(port.CellsAt(prog, j+1)) * v64Split()) + int64(port.CellsAt(prog, j+2))
+			var wide int64 = (int64(progV[j+1]) * v64Split()) + int64(progV[j+2])
 			var v int32 = i64I32(wide)
-			var kind int32 = port.CellsAt(prog, j+3)
+			var kind int32 = progV[j+3]
 			// A RELATIVE COLOUR'S KEYWORD IS A NUMBER AND IS
 			// RESOLVED HERE, because here is where the context
 			// is. `v` holds the LETTER; which component it
@@ -3127,13 +3148,13 @@ func EvalMathRange(stack *port.Cells, prog *port.Cells, ctx *port.Cells, from in
 				}
 			}
 			if op == PgMin() {
-				if evalPick(stack, port.CellsAt(prog, j+1), 0) == 0 {
+				if evalPick(stack, progV[j+1], 0) == 0 {
 					return EvInvalid()
 				}
 				j += 1
 			}
 			if op == PgMax() {
-				if evalPick(stack, port.CellsAt(prog, j+1), 1) == 0 {
+				if evalPick(stack, progV[j+1], 1) == 0 {
 					return EvInvalid()
 				}
 				j += 1
@@ -3190,13 +3211,13 @@ func EvalMathRange(stack *port.Cells, prog *port.Cells, ctx *port.Cells, from in
 				}
 			}
 			if op == PgHypot() {
-				if evalHypot(stack, port.CellsAt(prog, j+1)) == 0 {
+				if evalHypot(stack, progV[j+1]) == 0 {
 					return EvInvalid()
 				}
 				j += 1
 			}
 			if op == PgLog() {
-				if evalLog(stack, port.CellsAt(prog, j+1)) == 0 {
+				if evalLog(stack, progV[j+1]) == 0 {
 					return EvInvalid()
 				}
 				j += 1
@@ -3211,12 +3232,14 @@ func EvalMathRange(stack *port.Cells, prog *port.Cells, ctx *port.Cells, from in
 }
 
 func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
-	var n int32 = port.CellsLen(prog)
+	progV := prog.V
+	var n int32 = int32(len(progV))
 	return EvalMathRange(stack, prog, ctx, 0, n)
 }
 
 func MathAngle64(stack *port.Cells, wrap int32) int32 {
-	var wide int64 = (int64(port.CellsAt(stack, 1)) * v64Split()) + int64(port.CellsAt(stack, 2))
+	stackV := stack.V
+	var wide int64 = (int64(stackV[1]) * v64Split()) + int64(stackV[2])
 	if wrap == 1 {
 		wide = wide % int64(360000000)
 	}
@@ -3224,16 +3247,17 @@ func MathAngle64(stack *port.Cells, wrap int32) int32 {
 }
 
 func AnglePercentProgram(prog *port.Cells) int32 {
+	progV := prog.V
 	var at int32 = 0
-	for at < port.CellsLen(prog) {
-		var op int32 = port.CellsAt(prog, at)
+	for at < int32(len(progV)) {
+		var op int32 = progV[at]
 		if op == PgDim() {
-			if port.CellsAt(prog, at+3) == LkPercent() {
-				var wide int64 = (int64(port.CellsAt(prog, at+1)) * v64Split()) + int64(port.CellsAt(prog, at+2))
+			if progV[at+3] == LkPercent() {
+				var wide int64 = (int64(progV[at+1]) * v64Split()) + int64(progV[at+2])
 				var degrees int64 = v64Clamp(wide * int64(360))
-				port.CellsSet(prog, at+1, int32(degrees/v64Split()))
-				port.CellsSet(prog, at+2, int32(degrees%v64Split()))
-				port.CellsSet(prog, at+3, LkDeg())
+				progV[at+1] = int32(degrees / v64Split())
+				progV[at+2] = int32(degrees % v64Split())
+				progV[at+3] = LkDeg()
 			}
 			at += 4
 		} else {
@@ -3333,13 +3357,14 @@ func AbsLengthSplit(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *p
 }
 
 func fsLoneIdent(toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// The one IDENT token in `from`..`to`, or -1 when the range holds
 	// anything else. Whitespace and comments do not count, so
 	// ` medium ` is the keyword and `medium medium` is not.
 	var i int32 = from
 	var found int32 = -1
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k == csstokens.CtIdent() {
 			if found >= 0 {
 				return -1
@@ -3449,6 +3474,7 @@ func fsMul(v int32, num int32, den int32) int32 {
 }
 
 func AbsFontSize(b []byte, toks *port.Cells, from int32, to int32, parent int32, medium int32) int32 {
+	toksV := toks.V
 	// A `font-size` declaration that is a KEYWORD, as a length in
 	// 1/64 of a pixel -- or -1 when the value is not one of them, so
 	// the caller falls through to `abs-length` with a value that may
@@ -3478,8 +3504,8 @@ func AbsFontSize(b []byte, toks *port.Cells, from int32, to int32, parent int32,
 	if t < 0 {
 		return -1
 	}
-	var at int32 = port.CellsAt(toks, t+1)
-	var id int32 = fsKeywordId(b, at, at+port.CellsAt(toks, t+2))
+	var at int32 = toksV[t+1]
+	var id int32 = fsKeywordId(b, at, at+toksV[t+2])
 	if id < 0 {
 		return -1
 	}
@@ -3519,11 +3545,12 @@ func MathWideValue(stack *port.Cells) int64 {
 }
 
 func MathValue(stack *port.Cells) int32 {
+	stackV := stack.V
 	// The answer a successful `eval-math` left behind, NARROWED AND
 	// CLAMPED TO ITS SORT -- which is the one place a calculation's
 	// result becomes a value, and therefore the one place §10.11's
 	// range check belongs.
-	return clampSort(port.CellsAt(stack, 0), i64I32((int64(port.CellsAt(stack, 1))*v64Split())+int64(port.CellsAt(stack, 2))))
+	return clampSort(stackV[0], i64I32((int64(stackV[1])*v64Split())+int64(stackV[2])))
 }
 
 func CtxProbe(ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, b []byte, toks *port.Cells) int32 {
@@ -3582,6 +3609,8 @@ func MathProbe(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.C
 }
 
 func takeStrategy(b []byte, toks *port.Cells, ops *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
+	opsV := ops.V
 	// `round(up, 101, 10)`: the strategy replaces the mark's opcode
 	// and takes its comma with it, so the argument count keeps
 	// counting arguments. Answers where to carry on, or -1.
@@ -3590,26 +3619,26 @@ func takeStrategy(b []byte, toks *port.Cells, ops *port.Cells, i int32, n int32)
 	// place the grammar puts an ident: `round(1, up)` is not a
 	// rounding strategy, it is a mistake, and the argument count is
 	// what tells them apart.
-	if port.CellsLen(ops) < 2 {
+	if int32(len(opsV)) < 2 {
 		return -1
 	}
-	var top int32 = port.CellsLen(ops) - 2
-	if isRound(port.CellsAt(ops, top)) == 0 {
+	var top int32 = int32(len(opsV)) - 2
+	if isRound(opsV[top]) == 0 {
 		return -1
 	}
-	if port.CellsAt(ops, top+1) != 1 {
+	if opsV[top+1] != 1 {
 		return -1
 	}
 	var op int32 = strategyOf(b, toks, i)
 	if op < 0 {
 		return -1
 	}
-	port.CellsSet(ops, top, op)
+	opsV[top] = op
 	var past int32 = noSpace(toks, i+3, n)
 	if past >= n {
 		return -1
 	}
-	if port.CellsAt(toks, past) != csstokens.CtComma() {
+	if toksV[past] != csstokens.CtComma() {
 		return -1
 	}
 	return past + 3
@@ -4377,6 +4406,7 @@ func pushSpace(out *port.Cells, a int32, mask int32, space int32, c0 int32, c1 i
 }
 
 func commaAt(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// Past a comma, or -1. The LEGACY syntax uses them and the modern
 	// one uses spaces; `rgb(1 2 3)` and `rgb(1, 2, 3)` are both valid
 	// and `rgb(1, 2 3)` is not -- so which one it is has to be decided
@@ -4385,7 +4415,7 @@ func commaAt(toks *port.Cells, i int32, n int32) int32 {
 	if j >= n {
 		return -1
 	}
-	if port.CellsAt(toks, j) != csstokens.CtComma() {
+	if toksV[j] != csstokens.CtComma() {
 		return -1
 	}
 	return j + 3
@@ -4878,6 +4908,7 @@ func nameEq5(b []byte, at int32, end int32, a int32, c int32, d int32, e int32, 
 }
 
 func matchingParen(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// The `)` that closes the function token at `i`, or -1.
 	//
 	// A FUNCTION TOKEN IS AN OPENING PAREN in the tokenizer's output --
@@ -4887,7 +4918,7 @@ func matchingParen(toks *port.Cells, i int32, n int32) int32 {
 	var j int32 = i + 3
 	var depth int32 = 1
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k == csstokens.CtFunction() {
 			depth += 1
 		}
@@ -5061,10 +5092,11 @@ func ParseColorRange(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstac
 }
 
 func fnNameIsIdent(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// `currentcolor`, which is twelve code points and so is spelled
 	// out rather than compared through the four-byte helper.
-	var at int32 = port.CellsAt(toks, i+1)
-	var end int32 = at + port.CellsAt(toks, i+2)
+	var at int32 = toksV[i+1]
+	var end int32 = at + toksV[i+2]
 	var j int32 = at
 	var k int32 = 0
 	for j < end {
@@ -5257,12 +5289,13 @@ func RelLetter(sp int32, code int32) int32 {
 }
 
 func RelCodeSlot(ctx *port.Cells, code int32) int32 {
+	ctxV := ctx.V
 	// Which component a code names in the space the CONTEXT holds,
 	// or -1 when there is no origin colour bound.
-	if port.CellsAt(ctx, CxRelOk()) == 0 {
+	if ctxV[CxRelOk()] == 0 {
 		return -1
 	}
-	return RelLetter(port.CellsAt(ctx, CxRelSpace()), code)
+	return RelLetter(ctxV[CxRelSpace()], code)
 }
 
 func RelSlot(ctx *port.Cells, b []byte, at int32, end int32) int32 {
@@ -5273,15 +5306,17 @@ func RelSlot(ctx *port.Cells, b []byte, at int32, end int32) int32 {
 }
 
 func RelAt(ctx *port.Cells, b []byte, toks *port.Cells, j int32) int32 {
+	toksV := toks.V
 	// Which component the token at `j` names, or -1. Only an IDENT
 	// can be one, which is what keeps a number or a function out.
-	if port.CellsAt(toks, j) != csstokens.CtIdent() {
+	if toksV[j] != csstokens.CtIdent() {
 		return -1
 	}
-	return RelSlot(ctx, b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2))
+	return RelSlot(ctx, b, toksV[j+1], toksV[j+1]+toksV[j+2])
 }
 
 func RelGone(ctx *port.Cells, slot int32) int32 {
+	ctxV := ctx.V
 	// Whether that component of the origin colour is missing.
 	if slot < 0 {
 		return 0
@@ -5296,27 +5331,29 @@ func RelGone(ctx *port.Cells, slot int32) int32 {
 	if slot == 2 {
 		bit = 4
 	}
-	if (port.CellsAt(ctx, CxRelMask()) & bit) == 0 {
+	if (ctxV[CxRelMask()] & bit) == 0 {
 		return 0
 	}
 	return 1
 }
 
 func RelBound(ctx *port.Cells, slot int32) int32 {
+	ctxV := ctx.V
 	// And its value, in the function's own CSS units at a million.
 	if slot == 0 {
-		return port.CellsAt(ctx, CxRel0())
+		return ctxV[CxRel0()]
 	}
 	if slot == 1 {
-		return port.CellsAt(ctx, CxRel1())
+		return ctxV[CxRel1()]
 	}
 	if slot == 2 {
-		return port.CellsAt(ctx, CxRel2())
+		return ctxV[CxRel2()]
 	}
-	return port.CellsAt(ctx, CxRelAlpha())
+	return ctxV[CxRelAlpha()]
 }
 
 func chanIsNone(ctx *port.Cells, b []byte, toks *port.Cells, j int32) int32 {
+	toksV := toks.V
 	// Whether the component at `j` is the keyword `none`, which
 	// Color 4 uses for `this channel was not given`.
 	//
@@ -5326,7 +5363,7 @@ func chanIsNone(ctx *port.Cells, b []byte, toks *port.Cells, j int32) int32 {
 	// spells the same keyword, and a byte comparison would miss
 	// it. Four code points rather than twelve, and the
 	// same shape so that a reader who has read one has read both.
-	if port.CellsAt(toks, j) != csstokens.CtIdent() {
+	if toksV[j] != csstokens.CtIdent() {
 		return 0
 	}
 	// AND A RELATIVE COLOUR'S KEYWORD IS `none` WHEN THE ORIGIN'S
@@ -5343,8 +5380,8 @@ func chanIsNone(ctx *port.Cells, b []byte, toks *port.Cells, j int32) int32 {
 	if RelGone(ctx, slot) == 1 {
 		return 1
 	}
-	var at int32 = port.CellsAt(toks, j+1)
-	var end int32 = at + port.CellsAt(toks, j+2)
+	var at int32 = toksV[j+1]
+	var end int32 = at + toksV[j+2]
 	var p int32 = at
 	var k int32 = 0
 	for p < end {
@@ -5421,18 +5458,20 @@ func wrapTo(v int32, period int32) int32 {
 }
 
 func unitIs(b []byte, toks *port.Cells, j int32, size int32, a int32, c int32, d int32, e int32) int32 {
+	toksV := toks.V
 	// A dimension's unit token, which follows the dimension.
-	if (j + 3) >= port.CellsLen(toks) {
+	if (j + 3) >= int32(len(toksV)) {
 		return 0
 	}
-	if port.CellsAt(toks, j+3) != csstokens.CtUnit() {
+	if toksV[j+3] != csstokens.CtUnit() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, j+4)
-	return nameEq4(b, at, at+port.CellsAt(toks, j+5), size, a, c, d, e)
+	var at int32 = toksV[j+4]
+	return nameEq4(b, at, at+toksV[j+5], size, a, c, d, e)
 }
 
 func AngleDegrees(b []byte, toks *port.Cells, j int32) int32 {
+	toksV := toks.V
 	// A HUE LITERAL in degrees at `one`, wrapped into a full turn, or
 	// the sentinel -1 -- which a wrapped angle can never be, since it
 	// is in `[0, 360)`. `hue-degrees` is the door that also takes a
@@ -5446,14 +5485,14 @@ func AngleDegrees(b []byte, toks *port.Cells, j int32) int32 {
 	// function still takes no arenas: it reads ONE TOKEN. What handles
 	// one is `hue-degrees`, which evaluates it and wraps the answer,
 	// and which is what every caller now goes through.
-	var k int32 = port.CellsAt(toks, j)
+	var k int32 = toksV[j]
 	if k == csstokens.CtNumber() {
-		return wrapTo(NumberValue(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+2)), 360000000)
+		return wrapTo(NumberValue(b, toksV[j+1], toksV[j+2]), 360000000)
 	}
 	if k != csstokens.CtDimension() {
 		return -1
 	}
-	var v int32 = NumberValue(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+2))
+	var v int32 = NumberValue(b, toksV[j+1], toksV[j+2])
 	if unitIs(b, toks, j, 3, 100, 101, 103, -1) == 1 {
 		return wrapTo(v, 360000000)
 	}
@@ -6973,13 +7012,14 @@ func mixMethodKw(b []byte, at int32, end int32) int32 {
 }
 
 func mixPieceEnd(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// Past one WHITESPACE-SEPARATED piece at the top level. A
 	// function and everything inside it is one piece, which is what
 	// makes `calc(50% + 10%)` a percentage and not three.
 	var j int32 = i
 	var depth int32 = 0
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k == csstokens.CtWhitespace() {
 			if depth == 0 {
 				return j
@@ -7005,12 +7045,13 @@ func mixPieceEnd(toks *port.Cells, i int32, n int32) int32 {
 }
 
 func mixItemEnd(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// Where one item of the list ends: at a TOP-LEVEL comma, or at
 	// the end. A comma inside `rgb(1, 2, 3)` is not one.
 	var j int32 = i
 	var depth int32 = 0
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k == csstokens.CtComma() {
 			if depth == 0 {
 				return j
@@ -7031,14 +7072,15 @@ func mixItemEnd(toks *port.Cells, i int32, n int32) int32 {
 }
 
 func MixSrcSpace(out *port.Cells, sub int32) int32 {
+	outV := out.V
 	// The space a parsed colour is carried in, as a converter tag.
 	// A LEGACY COLOUR IS sRGB and is carried as three bytes, which
 	// is what `cm-rgb` means here: the components beside it are
 	// nothing and the bytes are the colour.
-	if (port.CellsLen(out) - sub) != CmCells() {
+	if (int32(len(outV)) - sub) != CmCells() {
 		return convert.CvSpSrgb()
 	}
-	var sp int32 = port.CellsAt(out, sub+5)
+	var sp int32 = outV[sub+5]
 	if sp == CmRgb() {
 		return convert.CvSpSrgb()
 	}
@@ -7046,23 +7088,25 @@ func MixSrcSpace(out *port.Cells, sub int32) int32 {
 }
 
 func MixSrcComp(out *port.Cells, sub int32, which int32) int32 {
+	outV := out.V
 	// One component of a parsed colour, at 2^24 in units of white.
-	if (port.CellsLen(out) - sub) != CmCells() {
-		return MixByteDown(port.CellsAt(out, sub+which))
+	if (int32(len(outV)) - sub) != CmCells() {
+		return MixByteDown(outV[sub+which])
 	}
-	var sp int32 = port.CellsAt(out, sub+5)
+	var sp int32 = outV[sub+5]
 	if sp == CmRgb() {
-		return MixByteDown(port.CellsAt(out, sub+which))
+		return MixByteDown(outV[sub+which])
 	}
-	return MixDown(sp, which, port.CellsAt(out, sub+(6+which)))
+	return MixDown(sp, which, outV[sub+(6+which)])
 }
 
 func mixSrcMask(out *port.Cells, sub int32) int32 {
+	outV := out.V
 	// And which of its components were written `none`.
-	if (port.CellsLen(out) - sub) != CmCells() {
+	if (int32(len(outV)) - sub) != CmCells() {
 		return 0
 	}
-	return port.CellsAt(out, sub+4)
+	return outV[sub+4]
 }
 
 func mixOneItem(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, e int32) int32 {
@@ -7434,6 +7478,7 @@ func relChannels(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 }
 
 func relHere(b []byte, toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// Whether a colour function's first argument is `from`, which
 	// is the whole of how a relative colour is told from an
 	// ordinary one.
@@ -7441,10 +7486,10 @@ func relHere(b []byte, toks *port.Cells, i int32, n int32) int32 {
 	if j >= n {
 		return 0
 	}
-	if port.CellsAt(toks, j) != csstokens.CtIdent() {
+	if toksV[j] != csstokens.CtIdent() {
 		return 0
 	}
-	return relFromIs(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2))
+	return relFromIs(b, toksV[j+1], toksV[j+1]+toksV[j+2])
 }
 
 func relOrigin(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, o0 int32, o1 int32, space int32) int32 {

@@ -42,22 +42,26 @@ func RnStride() int32 {
 }
 
 func RnCount(table *port.Cells) int32 {
-	return port.CellsLen(table) / RnStride()
+	tableV := table.V
+	return int32(len(tableV)) / RnStride()
 }
 
 func RnPage(table *port.Cells, i int32) int32 {
-	return port.CellsAt(table, i*RnStride())
+	tableV := table.V
+	return tableV[i*RnStride()]
 }
 
 func RnLeads(table *port.Cells, i int32) int32 {
+	tableV := table.V
 	// Whether the element making assignment i is the first element on
 	// its page, which is the one thing `start` asks and nothing else
 	// does.
-	return port.CellsAt(table, (i*RnStride())+1)
+	return tableV[(i*RnStride())+1]
 }
 
 func RnValue(table *port.Cells, i int32) int32 {
-	return port.CellsAt(table, (i*RnStride())+2)
+	tableV := table.V
+	return tableV[(i*RnStride())+2]
 }
 
 func RnExit(table *port.Cells, page int32) int32 {

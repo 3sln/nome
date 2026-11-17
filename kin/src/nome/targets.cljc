@@ -69,7 +69,12 @@
   [target]
   (fn [data _vfs _path]
     (let [call (lang/call {target (:template data)}
-                          {:throws (:throws data)})]
+                          {:throws (:throws data)
+                           ;; A READ OR WRITE THROUGH A HOISTABLE VIEW (kin's
+                           ;; `call` `:view`): Go's `cells-at`, `cells-len` and
+                           ;; `cells-set` say how to spell themselves through a
+                           ;; parameter's `.V` bound once (D1290).
+                           :view (when-let [v (:view data)] {target v})})]
       {:arity (:arity data)
        ;; ANSWERED ONLY WHEN THE ANNOTATION SAYS SO. `nil` is kin's "not
        ;; stated", so a port that says nothing about failure does not
@@ -77,7 +82,8 @@
        ;; what a port nobody has thought about yet is doing.
        :throws (:throws data)
        :link-fn (if-let [imp (:import data)]
-                  (fn [ctx form] (lang/need! ctx imp) (call ctx form))
+                  (with-meta (fn [ctx form] (lang/need! ctx imp) (call ctx form))
+                    (meta call))
                   call)})))
 
 (def targets

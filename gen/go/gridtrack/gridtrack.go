@@ -45,58 +45,71 @@ func GtUnderMax() int32 {
 }
 
 func GtCount(tracks *port.Cells) int32 {
-	return port.CellsLen(tracks) / 4
+	tracksV := tracks.V
+	return int32(len(tracksV)) / 4
 }
 
 func GtMinKind(tracks *port.Cells, i int32) int32 {
-	return port.CellsAt(tracks, i*4)
+	tracksV := tracks.V
+	return tracksV[i*4]
 }
 
 func GtMinArg(tracks *port.Cells, i int32) int32 {
-	return port.CellsAt(tracks, (i*4)+1)
+	tracksV := tracks.V
+	return tracksV[(i*4)+1]
 }
 
 func GtMaxKind(tracks *port.Cells, i int32) int32 {
-	return port.CellsAt(tracks, (i*4)+2)
+	tracksV := tracks.V
+	return tracksV[(i*4)+2]
 }
 
 func GtMaxArg(tracks *port.Cells, i int32) int32 {
-	return port.CellsAt(tracks, (i*4)+3)
+	tracksV := tracks.V
+	return tracksV[(i*4)+3]
 }
 
 func GtItemCount(items *port.Cells) int32 {
-	return port.CellsLen(items) / 5
+	itemsV := items.V
+	return int32(len(itemsV)) / 5
 }
 
 func GtItemTrack(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, i*5)
+	itemsV := items.V
+	return itemsV[i*5]
 }
 
 func GtItemSpan(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*5)+1)
+	itemsV := items.V
+	return itemsV[(i*5)+1]
 }
 
 func GtItemMinimum(items *port.Cells, i int32) int32 {
+	itemsV := items.V
 	// `The smallest outer size it can have.`
-	return port.CellsAt(items, (i*5)+2)
+	return itemsV[(i*5)+2]
 }
 
 func GtItemMin(items *port.Cells, i int32) int32 {
+	itemsV := items.V
 	// The min-content contribution.
-	return port.CellsAt(items, (i*5)+3)
+	return itemsV[(i*5)+3]
 }
 
 func GtItemMax(items *port.Cells, i int32) int32 {
+	itemsV := items.V
 	// And the max-content contribution.
-	return port.CellsAt(items, (i*5)+4)
+	return itemsV[(i*5)+4]
 }
 
 func GtBase(sizes *port.Cells, i int32) int32 {
-	return port.CellsAt(sizes, i*2)
+	sizesV := sizes.V
+	return sizesV[i*2]
 }
 
 func GtLimit(sizes *port.Cells, i int32) int32 {
-	return port.CellsAt(sizes, (i*2)+1)
+	sizesV := sizes.V
+	return sizesV[(i*2)+1]
 }
 
 func gtIntrinsic(kind int32) int32 {
@@ -240,6 +253,7 @@ func GtInit(tracks *port.Cells, sizes *port.Cells) int32 {
 }
 
 func GtIntrinsicSizes(tracks *port.Cells, items *port.Cells, sizes *port.Cells) int32 {
+	sizesV := sizes.V
 	// §12.5's first half: `SIZE TRACKS TO FIT NON-SPANNING ITEMS.`
 	// For each track with an intrinsic sizing function, the items in
 	// it WITH A SPAN OF ONE -- the spanning ones come after, in
@@ -329,7 +343,7 @@ func GtIntrinsicSizes(tracks *port.Cells, items *port.Cells, sizes *port.Cells) 
 					floor = hi
 				}
 				if floor > GtBase(sizes, t) {
-					port.CellsSet(sizes, t*2, floor)
+					sizesV[t*2] = floor
 				}
 			}
 			if gtIntrinsic(maxk) == 1 {
@@ -348,14 +362,14 @@ func GtIntrinsicSizes(tracks *port.Cells, items *port.Cells, sizes *port.Cells) 
 						ceiling = GtMaxArg(tracks, t)
 					}
 				}
-				port.CellsSet(sizes, (t*2)+1, ceiling)
+				sizesV[(t*2)+1] = ceiling
 			}
 		}
 		var base int32 = GtBase(sizes, t)
 		var limit int32 = GtLimit(sizes, t)
 		if limit != GtInfinite() {
 			if limit < base {
-				port.CellsSet(sizes, (t*2)+1, base)
+				sizesV[(t*2)+1] = base
 			}
 		}
 		t += 1
@@ -364,6 +378,7 @@ func GtIntrinsicSizes(tracks *port.Cells, items *port.Cells, sizes *port.Cells) 
 }
 
 func GtSettleLimits(tracks *port.Cells, sizes *port.Cells) int32 {
+	sizesV := sizes.V
 	// THE LAST SENTENCE OF §12.5, WHICH IS EASY TO MISS AND CHANGES
 	// EVERYTHING: `if any track still has an infinite growth limit
 	// (because, for example, it had no items placed in it or it is a
@@ -385,7 +400,7 @@ func GtSettleLimits(tracks *port.Cells, sizes *port.Cells) int32 {
 	for i < n {
 		var settled int32 = GtBase(sizes, i)
 		if GtLimit(sizes, i) == GtInfinite() {
-			port.CellsSet(sizes, (i*2)+1, settled)
+			sizesV[(i*2)+1] = settled
 		}
 		i += 1
 	}
@@ -603,10 +618,11 @@ func gtSizeNow(sizes *port.Cells, i int32, phase int32) int32 {
 }
 
 func gtBit(grow *port.Cells, i int32) int32 {
-	if i >= port.CellsLen(grow) {
+	growV := grow.V
+	if i >= int32(len(growV)) {
 		return 0
 	}
-	return port.CellsAt(grow, i)
+	return growV[i]
 }
 
 func gtGrowClear(grow *port.Cells, n int32) int32 {
@@ -744,32 +760,37 @@ func gtWanted(tracks *port.Cells, sizes *port.Cells, i int32, phase int32, want 
 }
 
 func gtPlanned(scratch *port.Cells, i int32) int32 {
-	return port.CellsAt(scratch, i*4)
+	scratchV := scratch.V
+	return scratchV[i*4]
 }
 
 func gtIncr(scratch *port.Cells, i int32) int32 {
-	return port.CellsAt(scratch, (i*4)+1)
+	scratchV := scratch.V
+	return scratchV[(i*4)+1]
 }
 
 func gtStuck(scratch *port.Cells, i int32) int32 {
-	return port.CellsAt(scratch, (i*4)+2)
+	scratchV := scratch.V
+	return scratchV[(i*4)+2]
 }
 
 func gtSeen(scratch *port.Cells, i int32) int32 {
-	return port.CellsAt(scratch, (i*4)+3)
+	scratchV := scratch.V
+	return scratchV[(i*4)+3]
 }
 
 func gtScratchClear(scratch *port.Cells, n int32, all int32) int32 {
+	scratchV := scratch.V
 	// `all` clears the planned increases too, which happens once a
 	// phase; between items only the per-item columns are reset.
 	var i int32 = 0
 	for i < n {
 		if all == 1 {
-			port.CellsSet(scratch, i*4, 0)
-			port.CellsSet(scratch, (i*4)+3, 0)
+			scratchV[i*4] = 0
+			scratchV[(i*4)+3] = 0
 		}
-		port.CellsSet(scratch, (i*4)+1, 0)
-		port.CellsSet(scratch, (i*4)+2, 0)
+		scratchV[(i*4)+1] = 0
+		scratchV[(i*4)+2] = 0
 		i += 1
 	}
 	return 0
@@ -789,6 +810,7 @@ func gtScratchRoom(scratch *port.Cells, n int32) int32 {
 }
 
 func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first int32, span int32, phase int32, growable *port.Cells, want int32, fallback int32, space int32, capped int32, flexy int32) int32 {
+	scratchV := scratch.V
 	// `DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A
 	// TRACK'S ITEM-INCURRED INCREASE AS ITS AFFECTED SIZE +
 	// ITEM-INCURRED INCREASE REACHES ITS LIMIT (AND CONTINUING TO
@@ -844,13 +866,13 @@ func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first
 								}
 							}
 							if room > 0 {
-								port.CellsSet(scratch, (t*4)+1, had+room)
+								scratchV[(t*4)+1] = (had + room)
 								left -= room
 								moved += room
 							}
 							if top != GtInfinite() {
 								if (at + (had + room)) >= top {
-									port.CellsSet(scratch, (t*4)+2, 1)
+									scratchV[(t*4)+2] = 1
 								}
 							}
 						}
@@ -890,6 +912,7 @@ func gtFlexTotal(tracks *port.Cells, first int32, span int32) int32 {
 }
 
 func gtHandFlex(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first int32, span int32, phase int32, growable *port.Cells, want int32, fallback int32, space int32, capped int32, whole int32) int32 {
+	scratchV := scratch.V
 	// §12.5.1's distribution with the flexible step's share rule in
 	// place of `equally`:
 	//
@@ -978,14 +1001,14 @@ func gtHandFlex(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, firs
 								}
 							}
 							if share > 0 {
-								port.CellsSet(scratch, (t*4)+1, had+share)
+								scratchV[(t*4)+1] = (had + share)
 								left -= share
 								moved += share
 							}
 							if capped == 1 {
 								if top != GtInfinite() {
 									if (at + (had + share)) >= top {
-										port.CellsSet(scratch, (t*4)+2, 1)
+										scratchV[(t*4)+2] = 1
 									}
 								}
 							}
@@ -1003,11 +1026,12 @@ func gtHandFlex(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, firs
 }
 
 func gtThaw(scratch *port.Cells, first int32, span int32) int32 {
+	scratchV := scratch.V
 	// `UNFREEZE and continue to distribute space`, which the
 	// beyond-limits round opens with.
 	var i int32 = 0
 	for i < span {
-		port.CellsSet(scratch, ((first+i)*4)+2, 0)
+		scratchV[((first+i)*4)+2] = 0
 		i += 1
 	}
 	return 0
@@ -1053,6 +1077,7 @@ func gtCrossesFlex(tracks *port.Cells, first int32, span int32) int32 {
 }
 
 func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells, k int32, phase int32, growable *port.Cells, n int32, flexy int32) int32 {
+	scratchV := scratch.V
 	// §12.5.1 for one item: find the space, distribute it up to the
 	// limits of the affected tracks, then into the non-affected
 	// tracks the item also spans, then beyond limits -- and fold the
@@ -1112,9 +1137,9 @@ func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch
 		var got int32 = gtIncr(scratch, first+i)
 		var was int32 = gtPlanned(scratch, first+i)
 		if gtWanted(tracks, sizes, t, phase, 0, 0, flexy) == 1 {
-			port.CellsSet(scratch, (t*4)+3, 1)
+			scratchV[(t*4)+3] = 1
 			if got > was {
-				port.CellsSet(scratch, t*4, got)
+				scratchV[t*4] = got
 			}
 		}
 		i += 1
@@ -1123,6 +1148,7 @@ func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch
 }
 
 func gtApply(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, n int32, phase int32, flexy int32, born *port.Cells) int32 {
+	sizesV := sizes.V
 	// `UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED
 	// INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH
 	// LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED
@@ -1145,16 +1171,16 @@ func gtApply(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, n int32
 			if gtPhaseBase(phase) == 1 {
 				if add > 0 {
 					var was int32 = GtBase(sizes, i)
-					port.CellsSet(sizes, i*2, was+add)
+					sizesV[i*2] = (was + add)
 				}
 			} else {
 				var top int32 = GtLimit(sizes, i)
 				if top == GtInfinite() {
 					var floor int32 = GtBase(sizes, i)
-					port.CellsSet(sizes, (i*2)+1, floor+add)
+					sizesV[(i*2)+1] = (floor + add)
 					port.CellsSet(born, i, 1)
 				} else {
-					port.CellsSet(sizes, (i*2)+1, top+add)
+					sizesV[(i*2)+1] = (top + add)
 				}
 			}
 		}
@@ -1164,6 +1190,7 @@ func gtApply(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, n int32
 }
 
 func gtRaiseLimits(tracks *port.Cells, sizes *port.Cells, n int32) int32 {
+	sizesV := sizes.V
 	// `IF AT THIS POINT ANY TRACK'S GROWTH LIMIT IS NOW LESS THAN
 	// ITS BASE SIZE, INCREASE ITS GROWTH LIMIT TO MATCH ITS BASE
 	// SIZE.` Between the base-size phases and the growth-limit ones,
@@ -1174,7 +1201,7 @@ func gtRaiseLimits(tracks *port.Cells, sizes *port.Cells, n int32) int32 {
 		var floor int32 = GtBase(sizes, i)
 		if top != GtInfinite() {
 			if top < floor {
-				port.CellsSet(sizes, (i*2)+1, floor)
+				sizesV[(i*2)+1] = floor
 			}
 		}
 		i += 1
@@ -1288,6 +1315,7 @@ func GtSpanningFlex(tracks *port.Cells, items *port.Cells, sizes *port.Cells, sc
 }
 
 func GtMaximise(tracks *port.Cells, sizes *port.Cells, avail int32, constraint int32) int32 {
+	sizesV := sizes.V
 	// §12.6: the free space, distributed EQUALLY to the base sizes --
 	// not in proportion to anything -- and a track freezes when it
 	// reaches its growth limit while the others carry on.
@@ -1315,7 +1343,7 @@ func GtMaximise(tracks *port.Cells, sizes *port.Cells, avail int32, constraint i
 		for t < m {
 			var limit int32 = GtLimit(sizes, t)
 			if limit > GtBase(sizes, t) {
-				port.CellsSet(sizes, t*2, limit)
+				sizesV[t*2] = limit
 			}
 			t += 1
 		}
@@ -1362,7 +1390,7 @@ func GtMaximise(tracks *port.Cells, sizes *port.Cells, avail int32, constraint i
 						}
 					}
 					if room > 0 {
-						port.CellsSet(sizes, k*2, base+room)
+						sizesV[k*2] = (base + room)
 						moved += room
 					}
 					k += 1
@@ -1532,6 +1560,7 @@ func gtIndefiniteFr(tracks *port.Cells, items *port.Cells, sizes *port.Cells) in
 }
 
 func gtApplyFr(tracks *port.Cells, sizes *port.Cells, fr int32) int32 {
+	sizesV := sizes.V
 	// `For each flexible track, if the product of the used flex
 	// fraction and the track's flex factor is greater than the
 	// track's base size, set its base size to that product.`
@@ -1541,7 +1570,7 @@ func gtApplyFr(tracks *port.Cells, sizes *port.Cells, fr int32) int32 {
 		if GtMaxKind(tracks, i) == GtFlex() {
 			var want int32 = (fr * GtMaxArg(tracks, i)) / 1000
 			if want > GtBase(sizes, i) {
-				port.CellsSet(sizes, i*2, want)
+				sizesV[i*2] = want
 			}
 		}
 		i += 1
@@ -1576,6 +1605,7 @@ func GtExpand(tracks *port.Cells, items *port.Cells, sizes *port.Cells, avail in
 }
 
 func GtStretch(tracks *port.Cells, sizes *port.Cells, avail int32) int32 {
+	sizesV := sizes.V
 	// §12.8: `when the content-distribution property of the grid
 	// container is normal or stretch in this axis, this step expands
 	// tracks that have an auto MAX track sizing function by dividing
@@ -1613,7 +1643,7 @@ func GtStretch(tracks *port.Cells, sizes *port.Cells, avail int32) int32 {
 	for k < n {
 		var had int32 = GtBase(sizes, k)
 		if GtMaxKind(tracks, k) == GtAuto() {
-			port.CellsSet(sizes, k*2, had+share)
+			sizesV[k*2] = (had + share)
 		}
 		k += 1
 	}

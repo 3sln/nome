@@ -24,17 +24,19 @@ func SuOpaque() int32 {
 }
 
 func SuWidth(buf *port.Cells) int32 {
-	if port.CellsLen(buf) < SuHead() {
+	bufV := buf.V
+	if int32(len(bufV)) < SuHead() {
 		return 0
 	}
-	return port.CellsAt(buf, 0)
+	return bufV[0]
 }
 
 func SuHeight(buf *port.Cells) int32 {
-	if port.CellsLen(buf) < SuHead() {
+	bufV := buf.V
+	if int32(len(bufV)) < SuHead() {
 		return 0
 	}
-	return port.CellsAt(buf, 1)
+	return bufV[1]
 }
 
 func SuMul(a int32, b int32) int32 {
@@ -92,6 +94,7 @@ func suIndex(buf *port.Cells, x int32, y int32) int32 {
 }
 
 func SuGet(buf *port.Cells, x int32, y int32, c int32) int32 {
+	bufV := buf.V
 	// One channel of one pixel, PREMULTIPLIED. Outside the buffer
 	// is transparent black rather than an error, because a glyph
 	// that falls off the edge of a page is an ordinary thing and a
@@ -106,7 +109,7 @@ func SuGet(buf *port.Cells, x int32, y int32, c int32) int32 {
 		return 0
 	}
 	var at int32 = suIndex(buf, x, y)
-	return port.CellsAt(buf, at+c)
+	return bufV[at+c]
 }
 
 func suClamp(v int32, hi int32) int32 {
@@ -120,6 +123,7 @@ func suClamp(v int32, hi int32) int32 {
 }
 
 func SuSet(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a int32) int32 {
+	bufV := buf.V
 	// A pixel written outright, PREMULTIPLIED and clamped -- each
 	// channel to 0..255 and then to the alpha, because a channel
 	// above its own alpha is not a colour this representation has.
@@ -128,10 +132,10 @@ func SuSet(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a int32
 	}
 	var at int32 = suIndex(buf, x, y)
 	var al int32 = suClamp(a, SuOpaque())
-	port.CellsSet(buf, at, suClamp(suClamp(r, SuOpaque()), al))
-	port.CellsSet(buf, at+1, suClamp(suClamp(g, SuOpaque()), al))
-	port.CellsSet(buf, at+2, suClamp(suClamp(b, SuOpaque()), al))
-	port.CellsSet(buf, at+3, al)
+	bufV[at] = suClamp(suClamp(r, SuOpaque()), al)
+	bufV[at+1] = suClamp(suClamp(g, SuOpaque()), al)
+	bufV[at+2] = suClamp(suClamp(b, SuOpaque()), al)
+	bufV[at+3] = al
 	return 0
 }
 
@@ -151,6 +155,7 @@ func SuUnpremul(c int32, a int32) int32 {
 }
 
 func SuOver(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a int32) int32 {
+	bufV := buf.V
 	// §5.1's `co = cs + cb x (1 - as)`, with the source given
 	// NON-premultiplied -- because that is how a colour arrives from
 	// the value layer, where it is three channels and an alpha.
@@ -165,18 +170,19 @@ func SuOver(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a int3
 	// which is also the honest order: the four channels compose
 	// against ONE backdrop pixel and not against each other.
 	var inv int32 = SuOpaque() - as
-	var br int32 = port.CellsAt(buf, at)
-	var bg int32 = port.CellsAt(buf, at+1)
-	var bb int32 = port.CellsAt(buf, at+2)
-	var ba int32 = port.CellsAt(buf, at+3)
-	port.CellsSet(buf, at, SuMul(suClamp(r, SuOpaque()), as)+SuMul(br, inv))
-	port.CellsSet(buf, at+1, SuMul(suClamp(g, SuOpaque()), as)+SuMul(bg, inv))
-	port.CellsSet(buf, at+2, SuMul(suClamp(b, SuOpaque()), as)+SuMul(bb, inv))
-	port.CellsSet(buf, at+3, as+SuMul(ba, inv))
+	var br int32 = bufV[at]
+	var bg int32 = bufV[at+1]
+	var bb int32 = bufV[at+2]
+	var ba int32 = bufV[at+3]
+	bufV[at] = (SuMul(suClamp(r, SuOpaque()), as) + SuMul(br, inv))
+	bufV[at+1] = (SuMul(suClamp(g, SuOpaque()), as) + SuMul(bg, inv))
+	bufV[at+2] = (SuMul(suClamp(b, SuOpaque()), as) + SuMul(bb, inv))
+	bufV[at+3] = (as + SuMul(ba, inv))
 	return 0
 }
 
 func SuBlend(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a int32, mode int32) int32 {
+	bufV := buf.V
 	// §6's general formula, which is `su-over` with one step in
 	// front of it:
 	//
@@ -198,10 +204,10 @@ func SuBlend(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a int
 		return 0
 	}
 	var at int32 = suIndex(buf, x, y)
-	var br int32 = port.CellsAt(buf, at)
-	var bg int32 = port.CellsAt(buf, at+1)
-	var bb int32 = port.CellsAt(buf, at+2)
-	var ba int32 = port.CellsAt(buf, at+3)
+	var br int32 = bufV[at]
+	var bg int32 = bufV[at+1]
+	var bb int32 = bufV[at+2]
+	var ba int32 = bufV[at+3]
 	// THE SOURCE IS CLAMPED BEFORE IT IS BLENDED, and that is
 	// this file's job rather than `nome.blend`'s: every mixing
 	// function in §10 is written for colours between zero and
@@ -351,6 +357,7 @@ func SuFb(op int32, as int32, ab int32) int32 {
 }
 
 func SuComposite(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a int32, mode int32, op int32) int32 {
+	bufV := buf.V
 	// §6's general formula in full: a blend and then an operator.
 	// `su-over` is this with source-over and normal, and stays a
 	// function of its own because it is the one every page uses and
@@ -366,10 +373,10 @@ func SuComposite(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a
 		return 0
 	}
 	var at int32 = suIndex(buf, x, y)
-	var br int32 = port.CellsAt(buf, at)
-	var bg int32 = port.CellsAt(buf, at+1)
-	var bb int32 = port.CellsAt(buf, at+2)
-	var ba int32 = port.CellsAt(buf, at+3)
+	var br int32 = bufV[at]
+	var bg int32 = bufV[at+1]
+	var bb int32 = bufV[at+2]
+	var ba int32 = bufV[at+3]
 	var cr int32 = SuUnpremul(br, ba)
 	var cg int32 = SuUnpremul(bg, ba)
 	var cb int32 = SuUnpremul(bb, ba)
@@ -384,10 +391,10 @@ func SuComposite(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a
 	var mr int32 = SuMul(sr, inv) + SuMul(blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 0), ba)
 	var mg int32 = SuMul(sg, inv) + SuMul(blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 1), ba)
 	var mb int32 = SuMul(sb, inv) + SuMul(blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 2), ba)
-	port.CellsSet(buf, at, suClamp(SuMul(fa, mr)+SuMul(fb, br), SuOpaque()))
-	port.CellsSet(buf, at+1, suClamp(SuMul(fa, mg)+SuMul(fb, bg), SuOpaque()))
-	port.CellsSet(buf, at+2, suClamp(SuMul(fa, mb)+SuMul(fb, bb), SuOpaque()))
-	port.CellsSet(buf, at+3, suClamp(fa+SuMul(fb, ba), SuOpaque()))
+	bufV[at] = suClamp(SuMul(fa, mr)+SuMul(fb, br), SuOpaque())
+	bufV[at+1] = suClamp(SuMul(fa, mg)+SuMul(fb, bg), SuOpaque())
+	bufV[at+2] = suClamp(SuMul(fa, mb)+SuMul(fb, bb), SuOpaque())
+	bufV[at+3] = suClamp(fa+SuMul(fb, ba), SuOpaque())
 	return 0
 }
 
@@ -530,6 +537,7 @@ func SuThrough(dst *port.Cells, src *port.Cells, mask *port.Cells, dx int32, dy 
 }
 
 func SuRow(buf *port.Cells, py int32, left int32, cov *port.Cells, r int32, g int32, b int32, a int32) int32 {
+	covV := cov.V
 	// A solid colour through one row of `nome.raster`'s coverage.
 	// That coverage is already 0..255, so it multiplies the source
 	// alpha and nothing else -- a partly covered pixel is a partly
@@ -539,10 +547,10 @@ func SuRow(buf *port.Cells, py int32, left int32, cov *port.Cells, r int32, g in
 	// `su-mul x 255` is `x` exactly, so compositing a source of no
 	// alpha leaves the backdrop where it was. A test for it would be
 	// a branch no input could distinguish.
-	var n int32 = port.CellsLen(cov)
+	var n int32 = int32(len(covV))
 	var i int32 = 0
 	for i < n {
-		SuOver(buf, left+i, py, r, g, b, SuMul(suClamp(a, SuOpaque()), port.CellsAt(cov, i)))
+		SuOver(buf, left+i, py, r, g, b, SuMul(suClamp(a, SuOpaque()), covV[i]))
 		i += 1
 	}
 	return 0

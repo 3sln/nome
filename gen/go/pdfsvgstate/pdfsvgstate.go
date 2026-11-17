@@ -62,10 +62,11 @@ func PsGroup(out *port.Cells) int32 {
 }
 
 func psObject(objects *port.Cells, id int32) int32 {
+	objectsV := objects.V
 	var at int32 = 0
-	for (at + 1) < port.CellsLen(objects) {
-		if port.CellsAt(objects, at) == id {
-			return port.CellsAt(objects, at+1)
+	for (at + 1) < int32(len(objectsV)) {
+		if objectsV[at] == id {
+			return objectsV[at+1]
 		}
 		at += 2
 	}
@@ -73,12 +74,13 @@ func psObject(objects *port.Cells, id int32) int32 {
 }
 
 func PsResources(tape *port.Cells, objects *port.Cells, out *port.Cells) int32 {
+	tapeV := tape.V
 	var blends *port.Cells = port.NewCells()
 	var alphas *port.Cells = port.NewCells()
 	var at int32 = 0
-	for at < port.CellsLen(tape) {
-		if port.CellsAt(tape, at) == 18 {
-			var a int32 = port.CellsAt(tape, at+2)
+	for at < int32(len(tapeV)) {
+		if tapeV[at] == 18 {
+			var a int32 = tapeV[at+2]
 			var i int32 = 0
 			var seen int32 = 0
 			for i < port.CellsLen(alphas) {
@@ -106,8 +108,8 @@ func PsResources(tape *port.Cells, objects *port.Cells, out *port.Cells) int32 {
 				port.CellsPush(alphas, a)
 			}
 		}
-		if port.CellsAt(tape, at) == 43 {
-			var mode int32 = port.CellsAt(tape, at+2)
+		if tapeV[at] == 43 {
+			var mode int32 = tapeV[at+2]
 			var k int32 = 0
 			var known int32 = 0
 			for k < port.CellsLen(blends) {
@@ -121,9 +123,9 @@ func PsResources(tape *port.Cells, objects *port.Cells, out *port.Cells) int32 {
 				port.CellsPush(blends, mode)
 			}
 		}
-		if port.CellsAt(tape, at) == 21 {
-			var mask int32 = psObject(objects, port.CellsAt(tape, at+3))
-			if (port.CellsAt(tape, at+1) == 5) && (port.CellsAt(tape, at+6) == 0) {
+		if tapeV[at] == 21 {
+			var mask int32 = psObject(objects, tapeV[at+3])
+			if (tapeV[at+1] == 5) && (tapeV[at+6] == 0) {
 				psWord(out, 13)
 				pdfwrite.PwInt(out, at)
 				psWord(out, 14)
@@ -135,7 +137,7 @@ func PsResources(tape *port.Cells, objects *port.Cells, out *port.Cells) int32 {
 			pdfwrite.PwRef(out, mask)
 			psWord(out, 12)
 		}
-		at = at + 2 + port.CellsAt(tape, at+1)
+		at = at + 2 + tapeV[at+1]
 	}
 	return 0
 }

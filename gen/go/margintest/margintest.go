@@ -27,12 +27,13 @@ func mtBytes(b []byte, out *port.Bytes) int32 {
 }
 
 func mtCode(cps *port.Cells) int32 {
+	cpsV := cps.V
 	// A short run of code points as one number, base 128, so a law
 	// compares a whole string at once.
 	var acc int32 = 0
 	var i int32 = 0
-	for i < port.CellsLen(cps) {
-		acc = (acc * 128) + port.CellsAt(cps, i)
+	for i < int32(len(cpsV)) {
+		acc = (acc * 128) + cpsV[i]
 		i += 1
 	}
 	return acc

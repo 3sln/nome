@@ -36,12 +36,13 @@ func SgShape(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *p
 }
 
 func SgGroupParam(computed *port.Cells) int32 {
-	var alpha int32 = sgAlpha8(port.CellsAt(computed, 26))
+	computedV := computed.V
+	var alpha int32 = sgAlpha8(computedV[26])
 	var mode int32 = 0
 	var isolated int32 = 0
-	if port.CellsLen(computed) > 55 {
-		mode = port.CellsAt(computed, 54)
-		isolated = port.CellsAt(computed, 55)
+	if int32(len(computedV)) > 55 {
+		mode = computedV[54]
+		isolated = computedV[55]
 	}
 	if mode > 0 {
 		isolated = 1
@@ -50,7 +51,8 @@ func SgGroupParam(computed *port.Cells) int32 {
 }
 
 func sgGroupNeeded(computed *port.Cells) int32 {
-	if port.CellsAt(computed, 26) < 65536 {
+	computedV := computed.V
+	if computedV[26] < 65536 {
 		return 1
 	}
 	if SgGroupParam(computed) > 255 {
@@ -121,29 +123,31 @@ func SgInstanceOverhead() int32 {
 }
 
 func sgChainCells(active *port.Cells) int32 {
-	if port.CellsLen(active) >= 2 {
-		if port.CellsAt(active, 0) == -3 {
-			return port.CellsLen(active) - 2
+	activeV := active.V
+	if int32(len(activeV)) >= 2 {
+		if activeV[0] == -3 {
+			return int32(len(activeV)) - 2
 		}
 	}
-	return port.CellsLen(active)
+	return int32(len(activeV))
 }
 
 func SgCharge(active *port.Cells, cost int32) int32 {
+	activeV := active.V
 	// 1 when an instance copying `cost` cells fits the walk's budget
 	// (charged, with the overhead), 0 when it does not; a walk without
 	// the sentinel is not charged.
-	if port.CellsLen(active) < 2 {
+	if int32(len(activeV)) < 2 {
 		return 1
 	}
-	if port.CellsAt(active, 0) != -3 {
+	if activeV[0] != -3 {
 		return 1
 	}
-	var left int32 = SgInstancingBudget() - port.CellsAt(active, 1)
+	var left int32 = SgInstancingBudget() - activeV[1]
 	if cost > (left - SgInstanceOverhead()) {
 		return 0
 	}
-	port.CellsSet(active, 1, port.CellsAt(active, 1)+(cost+SgInstanceOverhead()))
+	activeV[1] = (activeV[1] + (cost + SgInstanceOverhead()))
 	return 1
 }
 
@@ -444,11 +448,12 @@ func sgImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cel
 }
 
 func sgPaintAlpha(computed *port.Cells, slot int32) int32 {
-	var intrinsic int32 = port.CellsAt(computed, slot+5)
+	computedV := computed.V
+	var intrinsic int32 = computedV[slot+5]
 	if intrinsic == svgstyle.SsCurrent() {
-		intrinsic = port.CellsAt(computed, 31)
+		intrinsic = computedV[31]
 	}
-	return vectorpath.VpDiv(int64(port.CellsAt(computed, slot))*int64(intrinsic), int64(65536))
+	return vectorpath.VpDiv(int64(computedV[slot])*int64(intrinsic), int64(65536))
 }
 
 func sgAlpha8(value int32) int32 {
@@ -477,9 +482,10 @@ func sgAlphaClose(tape *port.Cells, alpha int32) int32 {
 }
 
 func sgReference(active *port.Cells, source int32, el int32) int32 {
+	activeV := active.V
 	var i int32 = 0
-	for (i + 1) < port.CellsLen(active) {
-		if (port.CellsAt(active, i) == source) && (port.CellsAt(active, i+1) == el) {
+	for (i + 1) < int32(len(activeV)) {
+		if (activeV[i] == source) && (activeV[i+1] == el) {
 			return 0
 		}
 		i += 2
@@ -491,9 +497,10 @@ func sgReference(active *port.Cells, source int32, el int32) int32 {
 }
 
 func sgResourceContext(active *port.Cells) int32 {
+	activeV := active.V
 	var i int32 = 0
-	for (i + 1) < port.CellsLen(active) {
-		if (port.CellsAt(active, i) == -1) && (port.CellsAt(active, i+1) == -1) {
+	for (i + 1) < int32(len(activeV)) {
+		if (activeV[i] == -1) && (activeV[i+1] == -1) {
 			return 1
 		}
 		i += 2
@@ -502,9 +509,10 @@ func sgResourceContext(active *port.Cells) int32 {
 }
 
 func sgMaskContext(active *port.Cells) int32 {
+	activeV := active.V
 	var i int32 = 0
-	for (i + 1) < port.CellsLen(active) {
-		if (port.CellsAt(active, i) == -2) && (port.CellsAt(active, i+1) == -2) {
+	for (i + 1) < int32(len(activeV)) {
+		if (activeV[i] == -2) && (activeV[i+1] == -2) {
 			return 1
 		}
 		i += 2
@@ -523,8 +531,12 @@ func sgResourceGeometry(active *port.Cells, styles *port.Cells, values *port.Cel
 }
 
 func sgPattern(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, key int32, vw int32, vh int32, referencePath *port.Cells, path *port.Cells, computed *port.Cells, dash *port.Cells, total *port.Cells, rule int32, depth int32, tape *port.Cells) int32 {
+	referencePathV := referencePath.V
+	pathV := path.V
+	computedV := computed.V
+	dashV := dash.V
 	var record *port.Cells = port.NewCells()
-	if port.CellsLen(referencePath) == 0 {
+	if int32(len(referencePathV)) == 0 {
 		if svgpattern.PnResolve(nodes, attrs, text, styles, values, key, vw, vh, path, record) == 0 {
 			return 0
 		}
@@ -580,21 +592,21 @@ func sgPattern(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 	port.CellsDrop(active, mark)
 	var payload *port.Cells = port.NewCells()
 	port.CellsPush(payload, rule)
-	port.CellsPush(payload, port.CellsLen(path))
-	svgasset.SaCopy(path, 0, port.CellsLen(path), payload)
+	port.CellsPush(payload, int32(len(pathV)))
+	svgasset.SaCopy(path, 0, int32(len(pathV)), payload)
 	svgasset.SaCopy(record, 0, 8, payload)
 	port.CellsPush(payload, (w+15)/16)
 	port.CellsPush(payload, (h+15)/16)
 	port.CellsPush(payload, port.CellsLen(child))
 	svgasset.SaCopy(child, 0, port.CellsLen(child), payload)
 	if rule == 2 {
-		port.CellsPush(payload, port.CellsAt(computed, 3))
-		port.CellsPush(payload, port.CellsAt(computed, 5))
-		port.CellsPush(payload, port.CellsAt(computed, 6))
-		port.CellsPush(payload, port.CellsAt(computed, 7))
-		port.CellsPush(payload, vectorpath.VpDashPhase(port.CellsAt(computed, 9), vectorpath.VpDashPeriod(dash)))
-		port.CellsPush(payload, port.CellsLen(dash))
-		svgasset.SaCopy(dash, 0, port.CellsLen(dash), payload)
+		port.CellsPush(payload, computedV[3])
+		port.CellsPush(payload, computedV[5])
+		port.CellsPush(payload, computedV[6])
+		port.CellsPush(payload, computedV[7])
+		port.CellsPush(payload, vectorpath.VpDashPhase(computedV[9], vectorpath.VpDashPeriod(dash)))
+		port.CellsPush(payload, int32(len(dashV)))
+		svgasset.SaCopy(dash, 0, int32(len(dashV)), payload)
 	}
 	port.CellsPush(tape, 30)
 	port.CellsPush(tape, port.CellsLen(payload))
@@ -603,7 +615,9 @@ func sgPattern(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 }
 
 func sgMarkers(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, shape int32, vw int32, vh int32, path *port.Cells, computed *port.Cells, total *port.Cells, depth int32, tape *port.Cells) int32 {
-	if (port.CellsAt(computed, 45) == 0) && ((port.CellsAt(computed, 46) == 0) && (port.CellsAt(computed, 47) == 0)) {
+	pathV := path.V
+	computedV := computed.V
+	if (computedV[45] == 0) && ((computedV[46] == 0) && (computedV[47] == 0)) {
 		return 1
 	}
 	if (svgshape.SgName(nodes, text, shape, svgdata.SnPath()) == 0) && ((svgshape.SgName(nodes, text, shape, svgdata.SnLine()) == 0) && ((svgshape.SgName(nodes, text, shape, svgdata.SnPolyline()) == 0) && (svgshape.SgName(nodes, text, shape, svgdata.SnPolygon()) == 0))) {
@@ -619,7 +633,7 @@ func sgMarkers(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 		svgpath.SpMarkerPath(port.BytesBlob(raw), markerPath, vectorpath.VpLocalTolerance(total, 16), ends)
 	}
 	if port.CellsLen(ends) == 0 {
-		svgasset.SaCopy(path, 0, port.CellsLen(path), markerPath)
+		svgasset.SaCopy(path, 0, int32(len(pathV)), markerPath)
 	}
 	if svgmarker.MkVertices(markerPath, ends, vertices) == 0 {
 		return 0
@@ -639,7 +653,7 @@ func sgMarkers(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 			return 0
 		}
 		var kind int32 = port.CellsAt(vertices, i+2)
-		var key int32 = port.CellsAt(computed, 45+kind)
+		var key int32 = computedV[45+kind]
 		var el int32 = svgpattern.PnKey(nodes, attrs, text, styles, values, key)
 		if (el >= 0) && (svgshape.SgName(nodes, text, el, svgdata.SnMarker()) == 1) {
 			if sgReference(active, source, el) == 1 {
@@ -660,7 +674,7 @@ func sgMarkers(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 				var units *port.Bytes = port.NewBytes()
 				var orient *port.Bytes = port.NewBytes()
 				var direction *port.Cells = port.NewCells()
-				var scale int32 = port.CellsAt(computed, 3)
+				var scale int32 = computedV[3]
 				var w int32 = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnMarkerWidth(), vw, 3072)
 				var h int32 = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnMarkerHeight(), vh, 3072)
 				svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnMarkerUnits(), 0, units)
@@ -672,13 +686,13 @@ func sgMarkers(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 						return 0
 					}
 					svgstyle.SsSourceCompute(nodes, styles, values, el, parent)
-					var fill int32 = port.CellsAt(computed, 1)
-					var stroke int32 = port.CellsAt(computed, 2)
+					var fill int32 = computedV[1]
+					var stroke int32 = computedV[2]
 					if fill == svgstyle.SsCurrent() {
-						fill = port.CellsAt(computed, 0)
+						fill = computedV[0]
 					}
 					if stroke == svgstyle.SsCurrent() {
-						stroke = port.CellsAt(computed, 0)
+						stroke = computedV[0]
 					}
 					if fill > 0 {
 						fill = 0
@@ -758,27 +772,28 @@ func sgMarkers(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 }
 
 func sgTextPatterns(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, vw int32, vh int32, computed *port.Cells, total *port.Cells, depth int32, input *port.Cells, out *port.Cells) int32 {
+	inputV := input.V
 	limits.LkCheck(limits.LkTreeDepth(), int64(depth))
 	var at int32 = 0
-	for at < port.CellsLen(input) {
-		var op int32 = port.CellsAt(input, at)
-		var end int32 = at + 2 + port.CellsAt(input, at+1)
+	for at < int32(len(inputV)) {
+		var op int32 = inputV[at]
+		var end int32 = at + 2 + inputV[at+1]
 		if op == 32 {
 			var box *port.Cells = port.NewCells()
 			var paintBox *port.Cells = port.NewCells()
-			var count int32 = port.CellsAt(input, at+3)
+			var count int32 = inputV[at+3]
 			var paintAt int32 = at + 4 + count
 			if (count < 0) || (paintAt >= end) {
 				return 0
 			}
 			svgasset.SaCopy(input, at+4, count, box)
-			if (paintAt + 1 + port.CellsAt(input, paintAt)) != end {
+			if (paintAt + 1 + inputV[paintAt]) != end {
 				return 0
 			}
-			svgasset.SaCopy(input, paintAt+1, port.CellsAt(input, paintAt), paintBox)
-			sgPattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, port.CellsAt(input, at+2), vw, vh, box, paintBox, computed, port.NewCells(), total, 0, depth+1, out)
+			svgasset.SaCopy(input, paintAt+1, inputV[paintAt], paintBox)
+			sgPattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, inputV[at+2], vw, vh, box, paintBox, computed, port.NewCells(), total, 0, depth+1, out)
 		} else if op == 20 {
-			var count int32 = port.CellsAt(input, at+4)
+			var count int32 = inputV[at+4]
 			var mask *port.Cells = port.NewCells()
 			var child *port.Cells = port.NewCells()
 			var resolved *port.Cells = port.NewCells()
@@ -792,8 +807,8 @@ func sgTextPatterns(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 			}
 			port.CellsPush(out, 20)
 			port.CellsPush(out, 3+count+port.CellsLen(resolved))
-			port.CellsPush(out, port.CellsAt(input, at+2))
-			port.CellsPush(out, port.CellsAt(input, at+3))
+			port.CellsPush(out, inputV[at+2])
+			port.CellsPush(out, inputV[at+3])
 			port.CellsPush(out, count)
 			svgasset.SaCopy(mask, 0, count, out)
 			svgasset.SaCopy(resolved, 0, port.CellsLen(resolved), out)
@@ -948,24 +963,27 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 }
 
 func sgFilter(styles *port.Cells, values *port.Cells, computed *port.Cells, vw int32, vh int32, content *port.Cells) int32 {
-	if (port.CellsLen(computed) <= 57) || (port.CellsAt(computed, 57) <= 0) {
+	stylesV := styles.V
+	valuesV := values.V
+	computedV := computed.V
+	if (int32(len(computedV)) <= 57) || (computedV[57] <= 0) {
 		return 0
 	}
-	var at int32 = port.CellsAt(computed, 57) - 1
+	var at int32 = computedV[57] - 1
 	var raw *port.Bytes = port.NewBytes()
 	var program *port.Cells = port.NewCells()
 	var ctx *port.Cells = port.NewCells()
 	var filtered *port.Cells = port.NewCells()
 	var i int32 = 0
-	if (at < 0) || ((at + 1) >= port.CellsLen(styles)) {
+	if (at < 0) || ((at + 1) >= int32(len(stylesV))) {
 		return 0
 	}
-	for i < port.CellsAt(styles, at+1) {
-		port.BytesPush(raw, port.CellsAt(values, port.CellsAt(styles, at)+i))
+	for i < stylesV[at+1] {
+		port.BytesPush(raw, valuesV[stylesV[at]+i])
 		i += 1
 	}
-	cssvalues.CtxFill(ctx, port.CellsAt(computed, 33)/16, 1024, 0, 0, 0, 0, vw/16, vh/16, 0)
-	if filtervalue.FvRead(port.BytesBlob(raw), 0, port.BytesLen(raw), port.CellsAt(computed, 0), ctx, program) == 0 {
+	cssvalues.CtxFill(ctx, computedV[33]/16, 1024, 0, 0, 0, 0, vw/16, vh/16, 0)
+	if filtervalue.FvRead(port.BytesBlob(raw), 0, port.BytesLen(raw), computedV[0], ctx, program) == 0 {
 		return 0
 	}
 	if port.CellsLen(program) == 0 {
@@ -982,10 +1000,12 @@ func sgFilter(styles *port.Cells, values *port.Cells, computed *port.Cells, vw i
 }
 
 func sgEffects(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, out *port.Cells) int32 {
-	if port.CellsAt(computed, 50) <= 0 {
+	computedV := computed.V
+	contentV := content.V
+	if computedV[50] <= 0 {
 		return svgclip.ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, out)
 	}
-	if (depth > 64) || (port.CellsLen(content) > 1048576) {
+	if (depth > 64) || (int32(len(contentV)) > 1048576) {
 		return 0
 	}
 	var clipped *port.Cells = port.NewCells()
@@ -998,7 +1018,7 @@ func sgEffects(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 	var body *port.Cells = port.NewCells()
 	var effect *port.Cells = port.NewCells()
 	var rectangle *port.Cells = port.NewCells()
-	var target int32 = svgmask.SmKey(nodes, attrs, text, styles, values, port.CellsAt(computed, 50))
+	var target int32 = svgmask.SmKey(nodes, attrs, text, styles, values, computedV[50])
 	var mark int32 = port.CellsLen(active)
 	var mode int32 = 1
 	var regionStatus int32 = 0
@@ -1015,8 +1035,8 @@ func sgEffects(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 		if (svgshape.SgName(nodes, text, target, svgdata.SnMask()) == 1) && (sgReference(active, source, target) == 1) {
 			svgstyle.SsSourceCompute(nodes, styles, values, target, parent)
 			mode = port.CellsAt(parent, 51)
-			if port.CellsAt(computed, 52) != 2 {
-				mode = port.CellsAt(computed, 52)
+			if computedV[52] != 2 {
+				mode = computedV[52]
 			}
 			regionStatus = svgmask.SmRegion(nodes, attrs, text, target, vw, vh, box, region, matrix)
 			if regionStatus == 2 {

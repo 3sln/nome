@@ -24,9 +24,10 @@ import (
 )
 
 func fpCopy(source *port.Cells, from int32, to int32, out *port.Cells) int32 {
+	sourceV := source.V
 	var p int32 = from
 	for p < to {
-		port.CellsPush(out, port.CellsAt(source, p))
+		port.CellsPush(out, sourceV[p])
 		p += 1
 	}
 	return 0
@@ -46,6 +47,7 @@ func FpFraction(value int32, low int32, high int32) int32 {
 }
 
 func FpNumber(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, word int32, fallback int32) int32 {
+	textV := text.V
 	var a int32 = formvalue.FcAttr(nodes, attrs, text, el, word)
 	if a < 0 {
 		return fallback
@@ -59,7 +61,7 @@ func FpNumber(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 		return fallback
 	}
 	for i < n {
-		port.BytesPush(b, port.CellsAt(text, at+i))
+		port.BytesPush(b, textV[at+i])
 		i += 1
 	}
 	if svgparse.SvNumbers(port.BytesBlob(b), 1024, 1, numbers) == 1 {
@@ -215,17 +217,20 @@ func FpBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 }
 
 func FpShells(radii *port.Cells, colours *port.Cells, borders *port.Cells, bgStride int32, borderStride int32, sideStride int32) int32 {
+	radiiV := radii.V
+	coloursV := colours.V
+	bordersV := borders.V
 	var at int32 = shadowvalue.SvStart(radii)
-	var end int32 = port.CellsLen(radii) - 2
+	var end int32 = int32(len(radiiV)) - 2
 	for (at + 6) < end {
-		if port.CellsAt(radii, at+1) == 5 {
-			var kind int32 = port.CellsAt(radii, at+2)
-			var box int32 = port.CellsAt(radii, at)
+		if radiiV[at+1] == 5 {
+			var kind int32 = radiiV[at+2]
+			var box int32 = radiiV[at]
 			var side int32 = 0
 			if ((kind == 1) || (kind == 2)) || ((kind == 4) || (kind == 5)) {
-				port.CellsSet(colours, box*bgStride, -1)
+				coloursV[box*bgStride] = -1
 				for side < 4 {
-					port.CellsSet(borders, ((box*borderStride)+(side*sideStride))+1, 0)
+					bordersV[((box*borderStride)+(side*sideStride))+1] = 0
 					side += 1
 				}
 			}
@@ -319,18 +324,19 @@ func fpEdgeColor(color int32) int32 {
 }
 
 func FpPaint(radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, tape *port.Cells) int32 {
+	radiiV := radii.V
 	var start int32 = shadowvalue.SvStart(radii)
 	var at int32 = shadowvalue.SvLast(radii, box)
 	for at >= start {
-		if port.CellsAt(radii, at) != box {
+		if radiiV[at] != box {
 			return 0
 		}
-		if port.CellsAt(radii, at+1) == 5 {
-			var kind int32 = port.CellsAt(radii, at+2)
-			var checked int32 = port.CellsAt(radii, at+3)
-			var fraction int32 = port.CellsAt(radii, at+4)
-			var edge int32 = port.CellsAt(radii, at+5)
-			var color int32 = port.CellsAt(radii, at+6)
+		if radiiV[at+1] == 5 {
+			var kind int32 = radiiV[at+2]
+			var checked int32 = radiiV[at+3]
+			var fraction int32 = radiiV[at+4]
+			var edge int32 = radiiV[at+5]
+			var color int32 = radiiV[at+6]
 			var cx int32 = x + (w / 2)
 			var cy int32 = y + (h / 2)
 			var side int32 = w
@@ -476,15 +482,16 @@ func FpPaint(radii *port.Cells, box int32, x int32, y int32, w int32, h int32, p
 }
 
 func FpFieldset(radii *port.Cells, box int32, page int32, placed *port.Cells, frags *port.Cells, x int32, y int32, w int32, h int32, border int32, geometry *port.Cells, path *port.Cells, tape *port.Cells) int32 {
+	radiiV := radii.V
 	var start int32 = shadowvalue.SvStart(radii)
 	var record int32 = shadowvalue.SvLast(radii, box)
 	var legend int32 = -1
 	for record >= start {
-		if port.CellsAt(radii, record) != box {
+		if radiiV[record] != box {
 			return 0
 		}
-		if (port.CellsAt(radii, record+1) == 5) && (port.CellsAt(radii, record+2) == 6) {
-			legend = port.CellsAt(radii, record+3)
+		if (radiiV[record+1] == 5) && (radiiV[record+2] == 6) {
+			legend = radiiV[record+3]
 			record = start
 		}
 		record -= 7

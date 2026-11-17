@@ -40,6 +40,7 @@ func ShRadius(corner int32, delta int32) int32 {
 }
 
 func ShShape(out *port.Cells, in *port.Cells, x int32, y int32, w int32, h int32, dx int32, dy int32, spread int32, kind int32) int32 {
+	inV := in.V
 	// A shadow's rectangle and its eight radii: x, y, width,
 	// height, then the corners in `border-radius`'s clockwise
 	// order. `in` is the eight radii of the box the shadow is cast
@@ -55,7 +56,7 @@ func ShShape(out *port.Cells, in *port.Cells, x int32, y int32, w int32, h int32
 	// insetting put it, because a caller that clips against this
 	// needs to know where the empty rectangle IS.
 	port.CellsDrop(out, 0)
-	if port.CellsLen(in) < 8 {
+	if int32(len(inV)) < 8 {
 		return 0
 	}
 	var delta int32 = spread
@@ -78,7 +79,7 @@ func ShShape(out *port.Cells, in *port.Cells, x int32, y int32, w int32, h int32
 	port.CellsPush(out, nh)
 	var i int32 = 0
 	for i < 8 {
-		port.CellsPush(out, ShRadius(port.CellsAt(in, i), delta))
+		port.CellsPush(out, ShRadius(inV[i], delta))
 		i += 1
 	}
 	return 0

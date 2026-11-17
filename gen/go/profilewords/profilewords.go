@@ -552,13 +552,14 @@ func PxWrite(out *port.Cells, word int32) int32 {
 }
 
 func PxMatch(text *port.Cells, at int32, n int32, word int32) int32 {
+	textV := text.V
 	if n != PxSize(word) {
 		return 0
 	}
 	var start int32 = PxStart(word)
 	var i int32 = 0
 	for i < n {
-		var c int32 = port.CellsAt(text, at+i)
+		var c int32 = textV[at+i]
 		if (c >= 65) && (c <= 90) {
 			c += 32
 		}

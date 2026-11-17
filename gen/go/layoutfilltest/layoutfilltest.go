@@ -35,9 +35,10 @@ func blank(rows *port.Cells, n int32) int32 {
 }
 
 func put(rows *port.Cells, el int32, slot int32, at int32, n int32) int32 {
+	rowsV := rows.V
 	var i int32 = ((el * usedtext.UtSlotCount()) + slot) * usedtext.UtStride()
-	port.CellsSet(rows, i, at)
-	port.CellsSet(rows, i+1, n)
+	rowsV[i] = at
+	rowsV[i+1] = n
 	return 0
 }
 

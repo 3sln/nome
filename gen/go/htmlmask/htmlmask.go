@@ -28,20 +28,23 @@ import (
 )
 
 func hmPacket(mode int32, mask *port.Cells, content *port.Cells, out *port.Cells) int32 {
+	maskV := mask.V
+	contentV := content.V
 	port.CellsPush(out, 33)
-	port.CellsPush(out, 4+port.CellsLen(mask)+port.CellsLen(content))
+	port.CellsPush(out, 4+int32(len(maskV))+int32(len(contentV)))
 	port.CellsPush(out, 0)
 	port.CellsPush(out, 0)
 	port.CellsPush(out, mode)
-	port.CellsPush(out, port.CellsLen(mask))
-	svgasset.SaCopy(mask, 0, port.CellsLen(mask), out)
-	svgasset.SaCopy(content, 0, port.CellsLen(content), out)
+	port.CellsPush(out, int32(len(maskV)))
+	svgasset.SaCopy(mask, 0, int32(len(maskV)), out)
+	svgasset.SaCopy(content, 0, int32(len(contentV)), out)
 	return 0
 }
 
 func hmGroup(blend int32, source *port.Cells, out *port.Cells) int32 {
+	sourceV := source.V
 	displaylist.DlPutGroup(out, 255+(blend*256))
-	svgasset.SaCopy(source, 0, port.CellsLen(source), out)
+	svgasset.SaCopy(source, 0, int32(len(sourceV)), out)
 	displaylist.DlPutUngroup(out)
 	return 0
 }
@@ -67,6 +70,7 @@ func hmLocal(t []byte, from int32, to int32) int32 {
 }
 
 func hmLayer(t []byte, rows *port.Cells, el int32, lattice *port.Cells, row int32, layer int32, x int32, y int32, w int32, h int32, edges *port.Cells, radii *port.Cells, vw int32, vh int32, tape *port.Cells) int32 {
+	radiiV := radii.V
 	var id int32 = dlbuild.BiId(lattice, row)
 	var origin *port.Cells = port.NewCells()
 	var area *port.Cells = port.NewCells()
@@ -107,7 +111,7 @@ func hmLayer(t []byte, rows *port.Cells, el int32, lattice *port.Cells, row int3
 		if (k == 5) || (k == 7) {
 			inset = (y + h) - (port.CellsAt(area, 1) + port.CellsAt(area, 3))
 		}
-		var radius int32 = port.CellsAt(radii, k) - (inset * 16)
+		var radius int32 = radiiV[k] - (inset * 16)
 		if (radius < 0) || (clipKind == 7) {
 			radius = 0
 		}
@@ -132,6 +136,8 @@ func hmLayer(t []byte, rows *port.Cells, el int32, lattice *port.Cells, row int3
 }
 
 func HmBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, boxRadii *port.Cells, lattice *port.Cells, vw int32, vh int32, images *port.Cells) int32 {
+	boxRadiiV := boxRadii.V
+	latticeV := lattice.V
 	var ls int32 = maskvalue.MvLattice(lattice)
 	if ls < 0 {
 		return 0
@@ -145,7 +151,7 @@ func HmBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	if os < 0 {
 		return 0
 	}
-	svgasset.SaCopy(lattice, ls+1, port.CellsAt(lattice, ls), ml)
+	svgasset.SaCopy(lattice, ls+1, latticeV[ls], ml)
 	for p < np {
 		var box int32 = round.RdFpAt(placed, p, round.RdFpBox())
 		var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
@@ -181,7 +187,7 @@ func HmBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 			}
 			k = 0
 			for k < 16 {
-				port.CellsPush(radiusIn, port.CellsAt(boxRadii, (box*16)+k))
+				port.CellsPush(radiusIn, boxRadiiV[(box*16)+k])
 				k += 1
 			}
 			radius.RdUsed(radii, radiusIn, w, h)

@@ -68,6 +68,8 @@ func MkBisect(ax int32, ay int32, bx int32, by int32, out *port.Cells) int32 {
 }
 
 func MkSegments(path *port.Cells, ends *port.Cells, segments *port.Cells) int32 {
+	pathV := path.V
+	endsV := ends.V
 	port.CellsDrop(segments, 0)
 	var at int32 = 0
 	var boundary int32 = 0
@@ -75,65 +77,65 @@ func MkSegments(path *port.Cells, ends *port.Cells, segments *port.Cells) int32 
 	var y int32 = 0
 	var mx int32 = 0
 	var my int32 = 0
-	for at < port.CellsLen(path) {
+	for at < int32(len(pathV)) {
 		var from int32 = at
 		var x0 int32 = x
 		var y0 int32 = y
-		var limit int32 = at + 2 + port.CellsAt(path, at+1)
+		var limit int32 = at + 2 + pathV[at+1]
 		var sx int32 = 0
 		var sy int32 = 0
 		var ex int32 = 0
 		var ey int32 = 0
 		var kind int32 = 1
-		if port.CellsLen(ends) > 0 {
-			for (boundary < port.CellsLen(ends)) && (port.CellsAt(ends, boundary) <= at) {
+		if int32(len(endsV)) > 0 {
+			for (boundary < int32(len(endsV))) && (endsV[boundary] <= at) {
 				boundary += 1
 			}
-			if boundary < port.CellsLen(ends) {
-				limit = port.CellsAt(ends, boundary)
+			if boundary < int32(len(endsV)) {
+				limit = endsV[boundary]
 			}
 		}
 		for at < limit {
-			var op int32 = port.CellsAt(path, at)
-			var n int32 = port.CellsAt(path, at+1)
+			var op int32 = pathV[at]
+			var n int32 = pathV[at+1]
 			var k int32 = 0
 			if op == 1 {
 				kind = 0
-				x = port.CellsAt(path, at+2)
-				y = port.CellsAt(path, at+3)
+				x = pathV[at+2]
+				y = pathV[at+3]
 				mx = x
 				my = y
 			}
 			if op == 2 {
-				ex = port.CellsAt(path, at+2) - x
-				ey = port.CellsAt(path, at+3) - y
+				ex = pathV[at+2] - x
+				ey = pathV[at+3] - y
 				if (sx == 0) && (sy == 0) {
 					sx = ex
 					sy = ey
 				}
-				x = port.CellsAt(path, at+2)
-				y = port.CellsAt(path, at+3)
+				x = pathV[at+2]
+				y = pathV[at+3]
 			}
 			if op == 3 {
 				for (k < 6) && ((sx == 0) && (sy == 0)) {
-					sx = port.CellsAt(path, at+2+k) - x
-					sy = port.CellsAt(path, at+3+k) - y
+					sx = pathV[at+2+k] - x
+					sy = pathV[at+3+k] - y
 					k += 2
 				}
 				ex = 0
 				ey = 0
 				k = 2
 				for (k >= 0) && ((ex == 0) && (ey == 0)) {
-					ex = port.CellsAt(path, at+6) - port.CellsAt(path, at+2+k)
-					ey = port.CellsAt(path, at+7) - port.CellsAt(path, at+3+k)
+					ex = pathV[at+6] - pathV[at+2+k]
+					ey = pathV[at+7] - pathV[at+3+k]
 					k -= 2
 				}
 				if (ex == 0) && (ey == 0) {
-					ex = port.CellsAt(path, at+6) - x
-					ey = port.CellsAt(path, at+7) - y
+					ex = pathV[at+6] - x
+					ey = pathV[at+7] - y
 				}
-				x = port.CellsAt(path, at+6)
-				y = port.CellsAt(path, at+7)
+				x = pathV[at+6]
+				y = pathV[at+7]
 			}
 			if op == 4 {
 				kind = 2
@@ -163,6 +165,7 @@ func MkSegments(path *port.Cells, ends *port.Cells, segments *port.Cells) int32 
 }
 
 func mkDirection(segments *port.Cells, from int32, first int32, end int32, incoming int32, out *port.Cells) int32 {
+	segmentsV := segments.V
 	var row int32 = from
 	var x int32 = 0
 	var y int32 = 0
@@ -171,8 +174,8 @@ func mkDirection(segments *port.Cells, from int32, first int32, end int32, incom
 		slot = 6
 	}
 	for ((row >= first) && (row < end)) && ((x == 0) && (y == 0)) {
-		x = port.CellsAt(segments, row+slot)
-		y = port.CellsAt(segments, row+slot+1)
+		x = segmentsV[row+slot]
+		y = segmentsV[row+slot+1]
 		if incoming == 1 {
 			row -= 9
 		} else {

@@ -72,15 +72,17 @@ func shapeAt(p *port.Cells, i int32) int32 {
 }
 
 func sameRun(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
 	// Two arenas, compared as sequences. A length difference is a
 	// difference: a prefix is not an answer.
 	var i int32 = 0
 	var same int32 = 1
-	if port.CellsLen(a) != port.CellsLen(b) {
+	if int32(len(aV)) != int32(len(bV)) {
 		return 0
 	}
-	for i < port.CellsLen(a) {
-		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
 			same = 0
 		}
 		i += 1
@@ -89,33 +91,35 @@ func sameRun(a *port.Cells, b *port.Cells) int32 {
 }
 
 func tapeRun(tape *port.Cells, at int32, n int32, out *port.Cells) int32 {
+	tapeV := tape.V
 	// A span of the tape copied out, so a path can be compared with
 	// the one that was put on.
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(out, port.CellsAt(tape, at+i))
+		port.CellsPush(out, tapeV[at+i])
 		i += 1
 	}
 	return n
 }
 
 func directEdges(p *port.Cells, out *port.Cells) int32 {
+	pV := p.V
 	// The edges a path makes, built HERE rather than by the module --
 	// which is the whole point of the law that uses it. Each ring is
 	// closed by joining its last point to its first.
-	var rings int32 = port.CellsAt(p, 0)
+	var rings int32 = pV[0]
 	var at int32 = 1
 	var r int32 = 0
 	for r < rings {
-		var n int32 = port.CellsAt(p, at)
+		var n int32 = pV[at]
 		var i int32 = 0
 		at += 1
 		for i < n {
 			var k int32 = (i + 1) - (n * ((i + 1) / n))
-			port.CellsPush(out, port.CellsAt(p, at+(i*2)))
-			port.CellsPush(out, port.CellsAt(p, at+((i*2)+1)))
-			port.CellsPush(out, port.CellsAt(p, at+(k*2)))
-			port.CellsPush(out, port.CellsAt(p, at+((k*2)+1)))
+			port.CellsPush(out, pV[at+(i*2)])
+			port.CellsPush(out, pV[at+((i*2)+1)])
+			port.CellsPush(out, pV[at+(k*2)])
+			port.CellsPush(out, pV[at+((k*2)+1)])
 			i += 1
 		}
 		at += n * 2

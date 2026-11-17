@@ -20,33 +20,35 @@ func PushRun(c *port.Cells, n int32) int32 {
 }
 
 func Sum(c *port.Cells) int32 {
+	cV := c.V
 	// Every cell added up -- which is what says the writes landed where
 	// the reads look.
-	var n int32 = port.CellsLen(c)
+	var n int32 = int32(len(cV))
 	var i int32 = 0
 	var total int32 = 0
 	for i < n {
-		total += port.CellsAt(c, i)
+		total += cV[i]
 		i += 1
 	}
 	return total
 }
 
 func ReverseInPlace(c *port.Cells) int32 {
+	cV := c.V
 	// Reverse the run, and answer its length.
 	//
 	// THE READS ARE BOUND FIRST, and they have to be: `(cells-set c i
 	// (cells-at c j))` is a borrow error in Rust, which is the one
 	// target that says so and therefore the one that keeps the other
 	// three honest.
-	var n int32 = port.CellsLen(c)
+	var n int32 = int32(len(cV))
 	var i int32 = 0
 	for i < (n - (i + 1)) {
 		var j int32 = (n - i) - 1
-		var a int32 = port.CellsAt(c, i)
-		var b int32 = port.CellsAt(c, j)
-		port.CellsSet(c, i, b)
-		port.CellsSet(c, j, a)
+		var a int32 = cV[i]
+		var b int32 = cV[j]
+		cV[i] = b
+		cV[j] = a
 		i += 1
 	}
 	return n
@@ -102,14 +104,15 @@ func RemoveAt(c *port.Cells, at int32) int32 {
 }
 
 func IndexOf(c *port.Cells, v int32) int32 {
+	cV := c.V
 	// Where `v` sits, or -1. A linear scan, and it stays one: both
 	// lists this serves are a handful of entries deep in any document
 	// that is not pathological, and the pathological ones are bounded
 	// by the adoption agency's own eight-round limit.
-	var n int32 = port.CellsLen(c)
+	var n int32 = int32(len(cV))
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(c, i) == v {
+		if cV[i] == v {
 			return i
 		}
 		i += 1
@@ -131,13 +134,14 @@ func Probe(c *port.Cells) int32 {
 }
 
 func Dump(s *strings.Builder, c *port.Cells) {
+	cV := c.V
 	// Every cell, into a sink. The door between the two -- a `Cells` is
 	// where a stream LIVES and a `Sink` is where it is SERIALIZED, and
 	// SPEC 9 compares the serialization.
-	var n int32 = port.CellsLen(c)
+	var n int32 = int32(len(cV))
 	var i int32 = 0
 	for i < n {
-		port.SinkI32(s, port.CellsAt(c, i))
+		port.SinkI32(s, cV[i])
 		i += 1
 	}
 }

@@ -32,15 +32,16 @@ var cgRows [42]int32 = [42]int32{
 }
 
 func CgIs(b []byte, toks *port.Cells, at int32, word int32) int32 {
-	if (at < 0) || (at >= port.CellsLen(toks)) {
+	toksV := toks.V
+	if (at < 0) || (at >= int32(len(toksV))) {
 		return 0
 	}
-	var start int32 = port.CellsAt(toks, at+1)
-	var end int32 = start + port.CellsAt(toks, at+2)
+	var start int32 = toksV[at+1]
+	var end int32 = start + toksV[at+2]
 	var n int32 = cgRows[(word*2)+1]
 	var i int32 = start
 	var k int32 = 0
-	if port.CellsAt(toks, at) == csstokens.CtFunction() {
+	if toksV[at] == csstokens.CtFunction() {
 		end -= 1
 	}
 	for i < end {
@@ -64,10 +65,11 @@ func CgIs(b []byte, toks *port.Cells, at int32, word int32) int32 {
 }
 
 func CgKind(b []byte, toks *port.Cells, at int32) int32 {
-	if (at < 0) || (at >= port.CellsLen(toks)) {
+	toksV := toks.V
+	if (at < 0) || (at >= int32(len(toksV))) {
 		return -1
 	}
-	if port.CellsAt(toks, at) != csstokens.CtFunction() {
+	if toksV[at] != csstokens.CtFunction() {
 		return -1
 	}
 	var i int32 = 0
@@ -92,13 +94,14 @@ func CgFind(b []byte, toks *port.Cells, end int32) int32 {
 }
 
 func CgNext(toks *port.Cells, at int32, end int32) int32 {
+	toksV := toks.V
 	var i int32 = at + 3
 	var depth int32 = 1
 	for i < end {
-		if (port.CellsAt(toks, i) == csstokens.CtFunction()) || (port.CellsAt(toks, i) == csstokens.CtLparen()) {
+		if (toksV[i] == csstokens.CtFunction()) || (toksV[i] == csstokens.CtLparen()) {
 			depth += 1
 		}
-		if port.CellsAt(toks, i) == csstokens.CtRparen() {
+		if toksV[i] == csstokens.CtRparen() {
 			depth -= 1
 		}
 		if depth == 0 {

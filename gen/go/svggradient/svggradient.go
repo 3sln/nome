@@ -68,9 +68,10 @@ func GrChain(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, o
 }
 
 func GrAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, chain *port.Cells, word int32, out *port.Bytes) int32 {
+	chainV := chain.V
 	var i int32 = 0
-	for i < port.CellsLen(chain) {
-		if svgdata.SdAttr(nodes, attrs, text, port.CellsAt(chain, i), word, 0, out) == 1 {
+	for i < int32(len(chainV)) {
+		if svgdata.SdAttr(nodes, attrs, text, chainV[i], word, 0, out) == 1 {
 			return 1
 		}
 		i += 1
@@ -134,10 +135,12 @@ func GrSpread(t int32, method int32) int32 {
 }
 
 func grDomain(record *port.Cells, bounds *port.Cells, domain *port.Cells) int32 {
-	var a int32 = port.CellsAt(record, 8)
-	var b int32 = port.CellsAt(record, 9)
-	var c int32 = port.CellsAt(record, 10)
-	var d int32 = port.CellsAt(record, 11)
+	recordV := record.V
+	boundsV := bounds.V
+	var a int32 = recordV[8]
+	var b int32 = recordV[9]
+	var c int32 = recordV[10]
+	var d int32 = recordV[11]
 	var det int64 = (int64(a) * int64(d)) - (int64(b) * int64(c))
 	var inv *port.Cells = port.NewCells()
 	var sign int32 = 1
@@ -157,27 +160,27 @@ func grDomain(record *port.Cells, bounds *port.Cells, domain *port.Cells) int32 
 	port.CellsPush(inv, 0)
 	port.CellsPush(inv, 0)
 	for corner < 4 {
-		var x int32 = port.CellsAt(bounds, 0)
-		var y int32 = port.CellsAt(bounds, 1)
+		var x int32 = boundsV[0]
+		var y int32 = boundsV[1]
 		if corner >= 2 {
-			x = port.CellsAt(bounds, 2)
+			x = boundsV[2]
 		}
 		if (corner % 2) == 1 {
-			y = port.CellsAt(bounds, 3)
+			y = boundsV[3]
 		}
-		x -= port.CellsAt(record, 12)
-		y -= port.CellsAt(record, 13)
+		x -= recordV[12]
+		y -= recordV[13]
 		var gx int32 = vectorpath.VpTransform(inv, 0, x, y, 0)
 		var gy int32 = vectorpath.VpTransform(inv, 0, x, y, 1)
 		var t int32 = 0
 		if (gx == vectorpath.VpError()) || (gy == vectorpath.VpError()) {
 			return 0
 		}
-		if port.CellsAt(record, 0) == 2 {
-			var dx int32 = port.CellsAt(record, 4) - port.CellsAt(record, 2)
-			var dy int32 = port.CellsAt(record, 5) - port.CellsAt(record, 3)
+		if recordV[0] == 2 {
+			var dx int32 = recordV[4] - recordV[2]
+			var dy int32 = recordV[5] - recordV[3]
 			var den int64 = (int64(dx) * int64(dx)) + (int64(dy) * int64(dy))
-			var dot int64 = (int64(gx-port.CellsAt(record, 2)) * int64(dx)) + (int64(gy-port.CellsAt(record, 3)) * int64(dy))
+			var dot int64 = (int64(gx-recordV[2]) * int64(dx)) + (int64(gy-recordV[3]) * int64(dy))
 			if den == int64(0) {
 				return 0
 			}
@@ -186,9 +189,9 @@ func grDomain(record *port.Cells, bounds *port.Cells, domain *port.Cells) int32 
 			}
 			t = vectorpath.VpDiv(dot*int64(1024), den)
 		} else {
-			var delta int32 = lu.LuHypot(port.CellsAt(record, 5)-port.CellsAt(record, 2), port.CellsAt(record, 6)-port.CellsAt(record, 3))
-			var step int32 = port.CellsAt(record, 7) - (delta + port.CellsAt(record, 4))
-			var distance int32 = lu.LuHypot(gx-port.CellsAt(record, 2), gy-port.CellsAt(record, 3))
+			var delta int32 = lu.LuHypot(recordV[5]-recordV[2], recordV[6]-recordV[3])
+			var step int32 = recordV[7] - (delta + recordV[4])
+			var distance int32 = lu.LuHypot(gx-recordV[2], gy-recordV[3])
 			if step <= 0 {
 				return 0
 			}
@@ -205,7 +208,7 @@ func grDomain(record *port.Cells, bounds *port.Cells, domain *port.Cells) int32 
 	if n > 128 {
 		return 0
 	}
-	if port.CellsAt(record, 0) == 2 {
+	if recordV[0] == 2 {
 		port.CellsPush(domain, 0-n)
 	} else {
 		port.CellsPush(domain, 0)
@@ -213,12 +216,12 @@ func grDomain(record *port.Cells, bounds *port.Cells, domain *port.Cells) int32 
 	port.CellsPush(domain, n)
 	var field int32 = 0
 	var half int32 = 2
-	if port.CellsAt(record, 0) == 3 {
+	if recordV[0] == 3 {
 		half = 3
 	}
 	for field < half {
-		var low int64 = int64(port.CellsAt(record, 2+field)) + (int64(port.CellsAt(domain, 0)) * (int64(port.CellsAt(record, 2+half+field)) - int64(port.CellsAt(record, 2+field))))
-		var high int64 = int64(port.CellsAt(record, 2+field)) + (int64(n) * (int64(port.CellsAt(record, 2+half+field)) - int64(port.CellsAt(record, 2+field))))
+		var low int64 = int64(recordV[2+field]) + (int64(port.CellsAt(domain, 0)) * (int64(recordV[2+half+field]) - int64(recordV[2+field])))
+		var high int64 = int64(recordV[2+field]) + (int64(n) * (int64(recordV[2+half+field]) - int64(recordV[2+field])))
 		if ((low < int64(-134217728)) || (low > int64(134217728))) || ((high < int64(-134217728)) || (high > int64(134217728))) {
 			return 0
 		}

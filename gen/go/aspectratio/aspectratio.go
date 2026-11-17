@@ -23,10 +23,11 @@ func ArThrough(value int32, numerator int32, denominator int32) int32 {
 }
 
 func ArSet(model *port.Cells, box int32, rw int32, rh int32, flags int32) int32 {
+	modelV := model.V
 	var row int32 = box * tabledata.TdModelStride()
-	port.CellsSet(model, row+64, rw)
-	port.CellsSet(model, row+65, rh)
-	port.CellsSet(model, row+66, flags)
+	modelV[row+64] = rw
+	modelV[row+65] = rh
+	modelV[row+66] = flags
 	return 0
 }
 
@@ -42,11 +43,12 @@ func ArClamp(v int32, lo int32, hi int32) int32 {
 }
 
 func ArFlags(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	var at int32 = (box * tabledata.TdModelStride()) + 66
-	if (box < 0) || (at >= port.CellsLen(model)) {
+	if (box < 0) || (at >= int32(len(modelV))) {
 		return 0
 	}
-	return port.CellsAt(model, at)
+	return modelV[at]
 }
 
 func ArContentMin(model *port.Cells, box int32) int32 {
@@ -71,20 +73,22 @@ func arMinField(block int32) int32 {
 }
 
 func arEdges(model *port.Cells, box int32, block int32) int32 {
+	modelV := model.V
 	var row int32 = box * tabledata.TdModelStride()
 	var first int32 = 6
 	if block == 1 {
 		first = 4
 	}
-	return lu.LuAdd(port.CellsAt(model, row+first), port.CellsAt(model, row+(first+1)))
+	return lu.LuAdd(modelV[row+first], modelV[row+(first+1)])
 }
 
 func arPending(model *port.Cells, box int32, block int32) int32 {
+	modelV := model.V
 	var mask int32 = 1
 	if block == 1 {
 		mask = 2
 	}
-	if (port.CellsAt(model, (box*tabledata.TdModelStride())+32) & mask) == mask {
+	if (modelV[(box*tabledata.TdModelStride())+32] & mask) == mask {
 		return 1
 	}
 	return 0
@@ -112,27 +116,29 @@ func arStyleValue(model *port.Cells, box int32, block int32, content int32) int3
 }
 
 func ArClampContent(model *port.Cells, box int32, block int32, content int32) int32 {
+	modelV := model.V
 	var row int32 = box * tabledata.TdModelStride()
 	var field int32 = arMinField(block)
-	var rawLo int32 = port.CellsAt(model, row+field)
-	var rawHi int32 = port.CellsAt(model, row+(field+1))
+	var rawLo int32 = modelV[row+field]
+	var rawHi int32 = modelV[row+(field+1)]
 	var lo int32 = ArContentValue(model, box, block, rawLo)
 	var hi int32 = ArContentValue(model, box, block, rawHi)
 	return ArClamp(content, lo, hi)
 }
 
 func arConvert(model *port.Cells, box int32, value int32, toBlock int32, contentInput int32) int32 {
+	modelV := model.V
 	var row int32 = box * tabledata.TdModelStride()
 	var flags int32 = ArFlags(model, box)
 	var origin int32 = 1 - toBlock
 	var oe int32 = arEdges(model, box, origin)
 	var de int32 = arEdges(model, box, toBlock)
-	var numerator int32 = port.CellsAt(model, row+64)
-	var denominator int32 = port.CellsAt(model, row+65)
+	var numerator int32 = modelV[row+64]
+	var denominator int32 = modelV[row+65]
 	var input int32 = value
 	if toBlock == 1 {
-		numerator = port.CellsAt(model, row+65)
-		denominator = port.CellsAt(model, row+64)
+		numerator = modelV[row+65]
+		denominator = modelV[row+64]
 	}
 	if contentInput == 0 {
 		input = ArContentValue(model, box, origin, input)
@@ -151,6 +157,7 @@ func arConvert(model *port.Cells, box int32, value int32, toBlock int32, content
 }
 
 func ArSetNatural(model *port.Cells, box int32, ni int32, nb int32) int32 {
+	modelV := model.V
 	var row int32 = box * tabledata.TdModelStride()
 	var naturalI int32 = ni
 	var naturalB int32 = nb
@@ -160,41 +167,44 @@ func ArSetNatural(model *port.Cells, box int32, ni int32, nb int32) int32 {
 		naturalI = arConvert(model, box, naturalB, 0, 1)
 	}
 	if naturalI >= 0 {
-		port.CellsSet(model, row+67, naturalI+1)
+		modelV[row+67] = (naturalI + 1)
 	}
 	if naturalB >= 0 {
-		port.CellsSet(model, row+68, naturalB+1)
+		modelV[row+68] = (naturalB + 1)
 	}
 	return 0
 }
 
 func ArNaturalBox(model *port.Cells, box int32) int32 {
+	modelV := model.V
 	var row int32 = box * tabledata.TdModelStride()
 	var flags int32 = ArFlags(model, box)
-	var wi int32 = port.CellsAt(model, row+9)
-	var hb int32 = port.CellsAt(model, row+8)
+	var wi int32 = modelV[row+9]
+	var hb int32 = modelV[row+8]
 	if (flags & 8) == 0 {
 		return 0
 	}
 	if ((flags & 16) == 16) && (wi >= 0) {
 		var storedI int32 = arStyleValue(model, box, 0, wi)
-		port.CellsSet(model, row+9, storedI)
+		modelV[row+9] = storedI
 	}
 	if ((flags & 1) == 1) && (hb >= 0) {
 		var storedB int32 = arStyleValue(model, box, 1, hb)
-		port.CellsSet(model, row+8, storedB)
+		modelV[row+8] = storedB
 	}
 	return 0
 }
 
 func ArRecordContent(model *port.Cells, box int32, height int32) int32 {
+	modelV := model.V
 	if ArContentMin(model, box) == 1 {
-		port.CellsSet(model, (box*tabledata.TdModelStride())+68, height+1)
+		modelV[(box*tabledata.TdModelStride())+68] = (height + 1)
 	}
 	return 0
 }
 
 func ArWidth(model *port.Cells, box int32, specified int32) int32 {
+	modelV := model.V
 	if sizing.SzIsAuto(specified) == 0 {
 		return specified
 	}
@@ -203,9 +213,9 @@ func ArWidth(model *port.Cells, box int32, specified int32) int32 {
 	if (flags == 0) || ((flags & 1) == 1) {
 		return specified
 	}
-	var h int32 = port.CellsAt(model, row+8)
-	var lo int32 = port.CellsAt(model, row+28)
-	var hi int32 = port.CellsAt(model, row+29)
+	var h int32 = modelV[row+8]
+	var lo int32 = modelV[row+28]
+	var hi int32 = modelV[row+29]
 	if sizing.SzIsAuto(h) == 1 {
 		return specified
 	}
@@ -214,22 +224,24 @@ func ArWidth(model *port.Cells, box int32, specified int32) int32 {
 }
 
 func ArHeight(model *port.Cells, box int32, content int32) int32 {
+	modelV := model.V
 	if (ArFlags(model, box) & 1) == 0 {
 		return 0
 	}
 	var h int32 = arConvert(model, box, content, 1, 1)
 	if ArContentMin(model, box) == 1 {
-		var measured int32 = port.CellsAt(model, (box*tabledata.TdModelStride())+68) - 1
+		var measured int32 = modelV[(box*tabledata.TdModelStride())+68] - 1
 		if measured > h {
 			h = measured
 		}
 	}
 	var stored int32 = arStyleValue(model, box, 1, h)
-	port.CellsSet(model, (box*tabledata.TdModelStride())+8, stored)
+	modelV[(box*tabledata.TdModelStride())+8] = stored
 	return 0
 }
 
 func arFlexAxisMinimum(model *port.Cells, box int32, block int32, measured int32, preferred int32, transferred int32) int32 {
+	modelV := model.V
 	var row int32 = box * tabledata.TdModelStride()
 	var flags int32 = ArFlags(model, box)
 	var mask int32 = 32
@@ -253,7 +265,7 @@ func arFlexAxisMinimum(model *port.Cells, box int32, block int32, measured int32
 	}
 	if (flags & 8) == 8 {
 		replaced = 1
-		var natural int32 = port.CellsAt(model, row+(67+block))
+		var natural int32 = modelV[row+(67+block)]
 		if natural > 0 {
 			content = natural - 1
 		}
@@ -261,9 +273,9 @@ func arFlexAxisMinimum(model *port.Cells, box int32, block int32, measured int32
 			content = transfer
 		}
 	}
-	var crossLo int32 = port.CellsAt(model, row+crossMin)
-	var crossHi int32 = port.CellsAt(model, row+(crossMin+1))
-	var ownMax int32 = port.CellsAt(model, row+(mainMin+1))
+	var crossLo int32 = modelV[row+crossMin]
+	var crossHi int32 = modelV[row+(crossMin+1)]
+	var ownMax int32 = modelV[row+(mainMin+1)]
 	if crossLo > 0 {
 		low = arConvert(model, box, crossLo, block, 0)
 	}
@@ -271,7 +283,7 @@ func arFlexAxisMinimum(model *port.Cells, box int32, block int32, measured int32
 		high = arConvert(model, box, crossHi, block, 0)
 	}
 	content = ArClamp(content, low, high)
-	if ((flags & mainAuto) == 0) || ((block == 0) && (sizing.SzIsAuto(port.CellsAt(model, row+16)) == 0)) {
+	if ((flags & mainAuto) == 0) || ((block == 0) && (sizing.SzIsAuto(modelV[row+16]) == 0)) {
 		specified = preferred
 	}
 	if sizing.SzIsAuto(transfer) == 1 {
@@ -306,8 +318,9 @@ func ArBlockBase(model *port.Cells, box int32, cross int32, definite int32) int3
 }
 
 func ArFlexBlockMinimum(model *port.Cells, box int32, content int32, cross int32, definite int32) int32 {
+	modelV := model.V
 	var transfer int32 = ArBlockTransfer(model, box, cross, definite)
-	var raw int32 = port.CellsAt(model, (box*tabledata.TdModelStride())+8)
+	var raw int32 = modelV[(box*tabledata.TdModelStride())+8]
 	var preferred int32 = ArContentValue(model, box, 1, raw)
 	return arFlexAxisMinimum(model, box, 1, content, preferred, transfer)
 }
@@ -327,20 +340,22 @@ func ArIntrinsic(model *port.Cells, box int32, content int32) int32 {
 }
 
 func ArInlineMinimum(model *port.Cells, box int32, content int32) int32 {
+	modelV := model.V
 	var flags int32 = ArFlags(model, box)
 	var row int32 = box * tabledata.TdModelStride()
-	if ((flags & 57) == 48) && (sizing.SzIsAuto(port.CellsAt(model, row+16)) == 1) {
-		var minimum int32 = ArClamp(content, 0, port.CellsAt(model, row+15))
-		port.CellsSet(model, row+14, minimum)
+	if ((flags & 57) == 48) && (sizing.SzIsAuto(modelV[row+16]) == 1) {
+		var minimum int32 = ArClamp(content, 0, modelV[row+15])
+		modelV[row+14] = minimum
 	}
 	return 0
 }
 
 func ArRowHeight(model *port.Cells, box int32, parent int32) int32 {
+	modelV := model.V
 	var row int32 = box * tabledata.TdModelStride()
 	var flags int32 = ArFlags(model, box)
-	var start int32 = port.CellsAt(model, row)
-	var end int32 = port.CellsAt(model, row+1)
+	var start int32 = modelV[row]
+	var end int32 = modelV[row+1]
 	if (flags & 1) == 0 {
 		return 0
 	}
@@ -351,7 +366,7 @@ func ArRowHeight(model *port.Cells, box int32, parent int32) int32 {
 	var room int32 = ArClamp(((parent-start)-end)-edge, 0, -1)
 	var content int32 = ArClampContent(model, box, 1, room)
 	var stored int32 = arStyleValue(model, box, 1, content)
-	port.CellsSet(model, row+8, stored)
-	port.CellsSet(model, row+66, flags-1)
+	modelV[row+8] = stored
+	modelV[row+66] = (flags - 1)
 	return 1
 }

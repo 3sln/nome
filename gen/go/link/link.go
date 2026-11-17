@@ -54,6 +54,7 @@ func LkFlip(out *port.Cells, x int32, y int32, w int32, h int32, page int32) int
 }
 
 func LkRects(out *port.Cells, frags *port.Cells, page int32) int32 {
+	fragsV := frags.V
 	// Every fragment's rectangle, four numbers each, in the order
 	// the fragments came -- which is paint order, which is the
 	// order a reader will tab through them.
@@ -68,13 +69,13 @@ func LkRects(out *port.Cells, frags *port.Cells, page int32) int32 {
 	// PAST ITS END: the last partial four are dropped rather than
 	// completed with whatever follows.
 	port.CellsDrop(out, 0)
-	var n int32 = port.CellsLen(frags)
+	var n int32 = int32(len(fragsV))
 	var i int32 = 0
 	for (i + 4) <= n {
-		var x0 int32 = port.CellsAt(frags, i)
-		var y0 int32 = port.CellsAt(frags, i+1)
-		var fw int32 = port.CellsAt(frags, i+2)
-		var fh int32 = port.CellsAt(frags, i+3)
+		var x0 int32 = fragsV[i]
+		var y0 int32 = fragsV[i+1]
+		var fw int32 = fragsV[i+2]
+		var fh int32 = fragsV[i+3]
 		var lo int32 = lu.LuMin(x0, lu.LuAdd(x0, fw))
 		var hi int32 = lu.LuMax(x0, lu.LuAdd(x0, fw))
 		var top int32 = lu.LuMin(y0, lu.LuAdd(y0, fh))
@@ -121,6 +122,7 @@ func LkNumber(out *port.Cells, v int32) int32 {
 }
 
 func LkRect(out *port.Cells, rect *port.Cells) int32 {
+	rectV := rect.V
 	// `Rect ... (Required) The annotation rectangle, defining the
 	// location of the annotation on the page in default user space
 	// units.` Four numbers from `lk-flip`, which has already put y up
@@ -131,7 +133,7 @@ func LkRect(out *port.Cells, rect *port.Cells) int32 {
 		if i > 0 {
 			pdfwrite.PwSpace(out)
 		}
-		LkNumber(out, port.CellsAt(rect, i))
+		LkNumber(out, rectV[i])
 		i += 1
 	}
 	pdfwrite.PwArrayClose(out)

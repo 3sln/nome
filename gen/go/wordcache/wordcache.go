@@ -49,35 +49,38 @@ func WcInit(wc *port.Cells) int32 {
 }
 
 func WcUnits(wc *port.Cells) int32 {
+	wcV := wc.V
 	// How many units the arena keeps.
-	if port.CellsLen(wc) == 0 {
+	if int32(len(wcV)) == 0 {
 		return 0
 	}
-	return port.CellsAt(wc, 4)
+	return wcV[4]
 }
 
 func wcCtxSame(wc *port.Cells, c int32, f int32, script int32, lang int32, rtl int32, cut int32, want *port.Cells) int32 {
-	if port.CellsAt(wc, c+2) != f {
+	wcV := wc.V
+	wantV := want.V
+	if wcV[c+2] != f {
 		return 0
 	}
-	if port.CellsAt(wc, c+3) != script {
+	if wcV[c+3] != script {
 		return 0
 	}
-	if port.CellsAt(wc, c+4) != lang {
+	if wcV[c+4] != lang {
 		return 0
 	}
-	if port.CellsAt(wc, c+5) != rtl {
+	if wcV[c+5] != rtl {
 		return 0
 	}
-	if port.CellsAt(wc, c+6) != cut {
+	if wcV[c+6] != cut {
 		return 0
 	}
-	if port.CellsAt(wc, c+8) != port.CellsLen(want) {
+	if wcV[c+8] != int32(len(wantV)) {
 		return 0
 	}
 	var i int32 = 0
-	for i < port.CellsLen(want) {
-		if port.CellsAt(wc, (c+9)+i) != port.CellsAt(want, i) {
+	for i < int32(len(wantV)) {
+		if wcV[(c+9)+i] != wantV[i] {
 			return 0
 		}
 		i += 1
@@ -86,29 +89,32 @@ func wcCtxSame(wc *port.Cells, c int32, f int32, script int32, lang int32, rtl i
 }
 
 func wcCtxFind(wc *port.Cells, f int32, script int32, lang int32, rtl int32, cut int32, want *port.Cells) int32 {
+	wcV := wc.V
 	// The record of a context, or -1.
-	if port.CellsLen(wc) == 0 {
+	if int32(len(wcV)) == 0 {
 		return -1
 	}
-	var c int32 = port.CellsAt(wc, 2)
+	var c int32 = wcV[2]
 	for c >= 0 {
 		if wcCtxSame(wc, c, f, script, lang, rtl, cut, want) == 1 {
 			return c
 		}
-		c = port.CellsAt(wc, c)
+		c = wcV[c]
 	}
 	return -1
 }
 
 func wcCtxId(wc *port.Cells, c int32) int32 {
+	wcV := wc.V
 	// A context record's id, or -1 for one that is not free.
-	if port.CellsAt(wc, c+7) == 1 {
-		return port.CellsAt(wc, c+1)
+	if wcV[c+7] == 1 {
+		return wcV[c+1]
 	}
 	return -1
 }
 
 func WcContextOf(wc *port.Cells, f int32, script int32, lang int32, rtl int32, cut int32, want *port.Cells, free int32) int32 {
+	wantV := want.V
 	// The id of the context (face, script, language, direction, cut,
 	// features), made with `free` the first time it is asked for.
 	// Answers -1 for one that is not free: nothing in it is cut.
@@ -128,9 +134,9 @@ func WcContextOf(wc *port.Cells, f int32, script int32, lang int32, rtl int32, c
 	port.CellsPush(wc, rtl)
 	port.CellsPush(wc, cut)
 	port.CellsPush(wc, free)
-	port.CellsPush(wc, port.CellsLen(want))
-	for i < port.CellsLen(want) {
-		port.CellsPush(wc, port.CellsAt(want, i))
+	port.CellsPush(wc, int32(len(wantV)))
+	for i < int32(len(wantV)) {
+		port.CellsPush(wc, wantV[i])
 		i += 1
 	}
 	port.CellsSet(wc, 2, at)
@@ -156,41 +162,45 @@ func WcContext(wc *port.Cells, b []byte, f int32, script int32, lang int32, rtl 
 }
 
 func WcHash(ctx int32, followed int32, cps *port.Cells, from int32, to int32) int32 {
+	cpsV := cps.V
 	// A unit's hash, BOUNDED so no target overflows: the context, the
 	// follower, the length and every code point.
 	var h int32 = (((ctx % 1000003) * 2) + followed) % 1000003
 	var i int32 = from
 	h = ((h * 31) + (to - from)) % 1000003
 	for i < to {
-		h = ((h * 31) + (port.CellsAt(cps, i) % 1000003)) % 1000003
+		h = ((h * 31) + (cpsV[i] % 1000003)) % 1000003
 		i += 1
 	}
 	return h
 }
 
 func wcBucket(wc *port.Cells, h int32) int32 {
-	return wcHead() + (h & (port.CellsAt(wc, 1) - 1))
+	wcV := wc.V
+	return wcHead() + (h & (wcV[1] - 1))
 }
 
 func WcFind(wc *port.Cells, h int32, ctx int32, followed int32, cps *port.Cells, from int32, to int32) int32 {
+	wcV := wc.V
+	cpsV := cps.V
 	// The unit record keyed (context, follower, code points `from`..
 	// `to`) -- its offset -- or -1. The hash finds candidates; the key
 	// is compared cell for cell.
-	if port.CellsLen(wc) == 0 {
+	if int32(len(wcV)) == 0 {
 		return -1
 	}
 	var n int32 = to - from
 	var bk int32 = wcBucket(wc, h)
-	var e int32 = port.CellsAt(wc, bk)
+	var e int32 = wcV[bk]
 	for e >= 0 {
-		if port.CellsAt(wc, e+1) == h {
-			if port.CellsAt(wc, e+2) == ctx {
-				if port.CellsAt(wc, e+3) == followed {
-					if port.CellsAt(wc, e+4) == n {
+		if wcV[e+1] == h {
+			if wcV[e+2] == ctx {
+				if wcV[e+3] == followed {
+					if wcV[e+4] == n {
 						var i int32 = 0
 						var same int32 = 1
 						for (same == 1) && (i < n) {
-							if port.CellsAt(wc, (e+7)+i) != port.CellsAt(cps, from+i) {
+							if wcV[(e+7)+i] != cpsV[from+i] {
 								same = 0
 							}
 							i += 1
@@ -202,12 +212,14 @@ func WcFind(wc *port.Cells, h int32, ctx int32, followed int32, cps *port.Cells,
 				}
 			}
 		}
-		e = port.CellsAt(wc, e)
+		e = wcV[e]
 	}
 	return -1
 }
 
 func WcPut(wc *port.Cells, h int32, ctx int32, followed int32, cps *port.Cells, from int32, to int32, rows *port.Cells, nrows int32, trail int32) int32 {
+	cpsV := cps.V
+	rowsV := rows.V
 	// Keep a unit: its key and its first `nrows` rows of `rows`, and
 	// the flag its dropped space carried. Answers the record, or -1
 	// past the bounds (`wc-max-unit`, `wc-max-cells`).
@@ -233,11 +245,11 @@ func WcPut(wc *port.Cells, h int32, ctx int32, followed int32, cps *port.Cells, 
 	port.CellsPush(wc, nrows)
 	port.CellsPush(wc, trail)
 	for i < to {
-		port.CellsPush(wc, port.CellsAt(cps, i))
+		port.CellsPush(wc, cpsV[i])
 		i += 1
 	}
 	for k < (nrows * 12) {
-		port.CellsPush(wc, port.CellsAt(rows, k))
+		port.CellsPush(wc, rowsV[k])
 		k += 1
 	}
 	port.CellsSet(wc, bk, at)
@@ -246,19 +258,23 @@ func WcPut(wc *port.Cells, h int32, ctx int32, followed int32, cps *port.Cells, 
 }
 
 func WcRowsAt(wc *port.Cells, e int32) int32 {
+	wcV := wc.V
 	// Where record `e`'s rows start.
-	return (e + 7) + port.CellsAt(wc, e+4)
+	return (e + 7) + wcV[e+4]
 }
 
 func WcNrows(wc *port.Cells, e int32) int32 {
-	return port.CellsAt(wc, e+5)
+	wcV := wc.V
+	return wcV[e+5]
 }
 
 func WcTrail(wc *port.Cells, e int32) int32 {
-	return port.CellsAt(wc, e+6)
+	wcV := wc.V
+	return wcV[e+6]
 }
 
 func WcEmit(src *port.Cells, at int32, nrows int32, buf *port.Cells, base int32, carry int32) int32 {
+	srcV := src.V
 	// `nrows` rows of `src` from cell `at` onto `buf`, as the whole
 	// run's: each cluster moved by `base` (the unit's first character
 	// in the run), each attachment by the glyphs already there -- and,
@@ -269,12 +285,12 @@ func WcEmit(src *port.Cells, at int32, nrows int32, buf *port.Cells, base int32,
 		var row int32 = at + (i * 12)
 		var k int32 = 0
 		for k < 12 {
-			port.CellsPush(buf, port.CellsAt(src, row+k))
+			port.CellsPush(buf, srcV[row+k])
 			k += 1
 		}
 		var out int32 = (before + i) * 12
-		var to int32 = port.CellsAt(src, row+6)
-		port.CellsSet(buf, out+1, port.CellsAt(src, row+1)+base)
+		var to int32 = srcV[row+6]
+		port.CellsSet(buf, out+1, srcV[row+1]+base)
 		if to >= 0 {
 			port.CellsSet(buf, out+6, to+before)
 		}
@@ -294,11 +310,12 @@ func WcEmit(src *port.Cells, at int32, nrows int32, buf *port.Cells, base int32,
 }
 
 func WcShapeRun(b []byte, f int32, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, cut int32, unit *port.Cells, ubuf *port.Cells) int32 {
+	cpsV := cps.V
 	// `sh-shape-logical-x` of the run `cps` into `buf`, a unit at a
 	// time through the cache where the context is free -- the same
 	// rows but for ligature ids. `unit` and `ubuf` are scratch.
 	var ctx int32 = WcContext(wc, b, f, script, lang, rtl, cut, want)
-	var n int32 = port.CellsLen(cps)
+	var n int32 = int32(len(cpsV))
 	var u0 int32 = 0
 	var carry int32 = 0
 	if ctx < 0 {
@@ -309,10 +326,10 @@ func WcShapeRun(b []byte, f int32, cps *port.Cells, script int32, lang int32, wa
 	for u0 < n {
 		var u1 int32 = u0
 		var followed int32 = 0
-		for (u1 < n) && (port.CellsAt(cps, u1) == cut) {
+		for (u1 < n) && (cpsV[u1] == cut) {
 			u1 += 1
 		}
-		for (u1 < n) && (port.CellsAt(cps, u1) != cut) {
+		for (u1 < n) && (cpsV[u1] != cut) {
 			u1 += 1
 		}
 		if u1 < n {
@@ -331,7 +348,7 @@ func WcShapeRun(b []byte, f int32, cps *port.Cells, script int32, lang int32, wa
 			var trail int32 = 0
 			port.CellsDrop(unit, 0)
 			for c < u1 {
-				port.CellsPush(unit, port.CellsAt(cps, c))
+				port.CellsPush(unit, cpsV[c])
 				c += 1
 			}
 			if followed == 1 {
@@ -370,31 +387,33 @@ func WcShapeRun(b []byte, f int32, cps *port.Cells, script int32, lang int32, wa
 }
 
 func WcEmitInto(src *port.Cells, at int32, nrows int32, buf *port.Cells, base int32, carry int32, sizes *port.Cells, den int32, face int32) int32 {
+	srcV := src.V
+	sizesV := sizes.V
 	// `wc-emit` and then `sh-append` of what it wrote, in one copy:
 	// `base` is the unit's first character in the paragraph.
 	var before int32 = shape.ShBufferLen(buf)
-	var chars int32 = port.CellsLen(sizes)
+	var chars int32 = int32(len(sizesV))
 	var i int32 = 0
 	for i < nrows {
 		var row int32 = at + (i * 12)
 		var k int32 = 0
 		for k < 12 {
-			port.CellsPush(buf, port.CellsAt(src, row+k))
+			port.CellsPush(buf, srcV[row+k])
 			k += 1
 		}
 		var out int32 = (before + i) * 12
-		var to int32 = port.CellsAt(src, row+6)
-		var c int32 = port.CellsAt(src, row+1) + base
+		var to int32 = srcV[row+6]
+		var c int32 = srcV[row+1] + base
 		port.CellsSet(buf, out+1, c)
 		if face >= 0 {
-			port.CellsSet(buf, out, port.CellsAt(src, row)+((face+1)*shape.ShFaceUnit()))
+			port.CellsSet(buf, out, srcV[row]+((face+1)*shape.ShFaceUnit()))
 		}
 		if to >= 0 {
 			port.CellsSet(buf, out+6, to+before)
 		}
 		if den > 0 {
 			if (c >= 0) && (c < chars) {
-				var num int32 = port.CellsAt(sizes, c)
+				var num int32 = sizesV[c]
 				// NOUGHT SCALES TO NOUGHT, so an offset of
 				// nought -- most glyphs' -- is left as copied.
 				if num > 0 {
@@ -425,15 +444,17 @@ func WcEmitInto(src *port.Cells, at int32, nrows int32, buf *port.Cells, base in
 }
 
 func wcPrecision(src *port.Cells, at int32, count int32, base int32, sizes *port.Cells, den int32, precision *port.Cells) int32 {
+	srcV := src.V
+	sizesV := sizes.V
 	var i int32 = 0
 	for i < count {
 		var row int32 = at + (i * 12)
-		var cluster int32 = port.CellsAt(src, row+1) + base
+		var cluster int32 = srcV[row+1] + base
 		var fraction int32 = 0
 		if den > 0 {
-			if (cluster >= 0) && (cluster < port.CellsLen(sizes)) {
-				var size int32 = port.CellsAt(sizes, cluster)
-				var adv int32 = port.CellsAt(src, row+3)
+			if (cluster >= 0) && (cluster < int32(len(sizesV))) {
+				var size int32 = sizesV[cluster]
+				var adv int32 = srcV[row+3]
 				var rounded int32 = lu.LuScale(adv, size, den)
 				var residual int64 = (int64(adv) * int64(size)) - (int64(rounded) * int64(den))
 				if (size > 0) && ((residual >= (0 - int64(den))) && (residual <= int64(den))) {
@@ -448,13 +469,14 @@ func wcPrecision(src *port.Cells, at int32, count int32, base int32, sizes *port
 }
 
 func WcShapeAppendX(b []byte, f int32, cps *port.Cells, script int32, lang int32, want *port.Cells, part *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, cut int32, unit *port.Cells, ubuf *port.Cells, buf *port.Cells, start int32, sizes *port.Cells, den int32, face int32, precision *port.Cells) int32 {
+	cpsV := cps.V
 	// `wc-shape-run` into `part` and then `sh-append` of `part` onto
 	// `buf` at character `start` -- the same rows, each copied once
 	// where the cache answers. Where `wc-shape-run` shapes the run
 	// whole, so does this, and appends it as before: the units already
 	// copied are taken back first. Answers 1 where the cache was used.
 	var ctx int32 = WcContext(wc, b, f, script, lang, rtl, cut, want)
-	var n int32 = port.CellsLen(cps)
+	var n int32 = int32(len(cpsV))
 	var back int32 = port.CellsLen(buf)
 	var pback int32 = port.CellsLen(precision)
 	var u0 int32 = 0
@@ -469,10 +491,10 @@ func WcShapeAppendX(b []byte, f int32, cps *port.Cells, script int32, lang int32
 	for u0 < n {
 		var u1 int32 = u0
 		var followed int32 = 0
-		for (u1 < n) && (port.CellsAt(cps, u1) == cut) {
+		for (u1 < n) && (cpsV[u1] == cut) {
 			u1 += 1
 		}
-		for (u1 < n) && (port.CellsAt(cps, u1) != cut) {
+		for (u1 < n) && (cpsV[u1] != cut) {
 			u1 += 1
 		}
 		if u1 < n {
@@ -493,7 +515,7 @@ func WcShapeAppendX(b []byte, f int32, cps *port.Cells, script int32, lang int32
 			var whole int32 = 0
 			port.CellsDrop(unit, 0)
 			for c < u1 {
-				port.CellsPush(unit, port.CellsAt(cps, c))
+				port.CellsPush(unit, cpsV[c])
 				c += 1
 			}
 			if followed == 1 {

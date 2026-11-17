@@ -13,68 +13,71 @@ func FpdMarker() int32 {
 }
 
 func FpdMeta(geo *port.Cells) int32 {
+	geoV := geo.V
 	var base int32 = pagectx.PcxGeoBase(geo)
-	if port.CellsLen(geo) <= (base + 1) {
+	if int32(len(geoV)) <= (base + 1) {
 		return -1
 	}
-	if port.CellsAt(geo, base) != pagectx.PcxFootnoteTapeMarker() {
+	if geoV[base] != pagectx.PcxFootnoteTapeMarker() {
 		return -1
 	}
-	var at int32 = (base + 2) + port.CellsAt(geo, base+1)
-	if at >= port.CellsLen(geo) {
+	var at int32 = (base + 2) + geoV[base+1]
+	if at >= int32(len(geoV)) {
 		return -1
 	}
-	if port.CellsAt(geo, at) == FpdMarker() {
+	if geoV[at] == FpdMarker() {
 		return at
 	}
-	var pages int32 = port.CellsAt(geo, at)
+	var pages int32 = geoV[at]
 	if pages < 0 {
 		return -1
 	}
-	if ((at + pages) + 1) >= port.CellsLen(geo) {
+	if ((at + pages) + 1) >= int32(len(geoV)) {
 		return -1
 	}
-	at += port.CellsAt(geo, (at+pages)+1)
-	if at >= port.CellsLen(geo) {
+	at += geoV[(at+pages)+1]
+	if at >= int32(len(geoV)) {
 		return -1
 	}
-	if port.CellsAt(geo, at) == FpdMarker() {
+	if geoV[at] == FpdMarker() {
 		return at
 	}
 	return -1
 }
 
 func FpdLinks(geo *port.Cells, links *port.Cells) int32 {
+	geoV := geo.V
 	var meta int32 = FpdMeta(geo)
 	if meta < 0 {
 		return 0
 	}
 	var i int32 = meta + 2
-	var n int32 = port.CellsAt(geo, meta+1)
-	var end int32 = (meta + 2) + port.CellsAt(geo, meta+1)
+	var n int32 = geoV[meta+1]
+	var end int32 = (meta + 2) + geoV[meta+1]
 	for i < end {
-		port.CellsPush(links, port.CellsAt(geo, i))
+		port.CellsPush(links, geoV[i])
 		i += 1
 	}
 	return n
 }
 
 func FpdAnchor(geo *port.Cells, node int32, out *port.Cells) int32 {
+	geoV := geo.V
 	port.CellsDrop(out, 0)
 	var meta int32 = FpdMeta(geo)
 	if meta < 0 {
 		return 0
 	}
-	var head int32 = (meta + 2) + port.CellsAt(geo, meta+1)
+	var head int32 = (meta + 2) + geoV[meta+1]
 	var at int32 = 0
 	var end int32 = 0
 	at = head + 1
-	end = at + port.CellsAt(geo, head)
+	end = at + geoV[head]
 	for at < end {
-		if port.CellsAt(geo, at) == node {
-			port.CellsPush(out, port.CellsAt(geo, at+1))
-			port.CellsPush(out, port.CellsAt(geo, at+2))
-			port.CellsPush(out, port.CellsAt(geo, at+3))
+		if geoV[at] == node {
+			port.CellsPush(out, geoV[at+1])
+			port.CellsPush(out, geoV[at+2])
+			port.CellsPush(out, geoV[at+3])
 			return 1
 		}
 		at += 4
@@ -83,10 +86,11 @@ func FpdAnchor(geo *port.Cells, node int32, out *port.Cells) int32 {
 }
 
 func FpdSourcePage(anchors *port.Cells, node int32) int32 {
+	anchorsV := anchors.V
 	var at int32 = 0
-	for at < port.CellsLen(anchors) {
-		if port.CellsAt(anchors, at) == node {
-			return port.CellsAt(anchors, at+1)
+	for at < int32(len(anchorsV)) {
+		if anchorsV[at] == node {
+			return anchorsV[at+1]
 		}
 		at += 4
 	}
@@ -94,15 +98,16 @@ func FpdSourcePage(anchors *port.Cells, node int32) int32 {
 }
 
 func FpdAfter(geo *port.Cells) int32 {
+	geoV := geo.V
 	var meta int32 = FpdMeta(geo)
 	if meta < 0 {
 		return 0
 	}
-	var head int32 = (meta + 2) + port.CellsAt(geo, meta+1)
+	var head int32 = (meta + 2) + geoV[meta+1]
 	var tail int32 = 0
-	tail = (head + 1) + port.CellsAt(geo, head)
-	if tail < port.CellsLen(geo) {
-		return port.CellsAt(geo, tail)
+	tail = (head + 1) + geoV[head]
+	if tail < int32(len(geoV)) {
+		return geoV[tail]
 	}
 	return 0
 }
@@ -116,23 +121,25 @@ func fpdFrameMarker() int32 {
 }
 
 func fpdFrameHead(geo *port.Cells) int32 {
+	geoV := geo.V
 	var meta int32 = FpdMeta(geo)
 	if meta < 0 {
 		return -1
 	}
-	var anchors int32 = (meta + 2) + port.CellsAt(geo, meta+1)
+	var anchors int32 = (meta + 2) + geoV[meta+1]
 	var head int32 = 0
-	head = (anchors + 2) + port.CellsAt(geo, anchors)
-	if (head + 1) >= port.CellsLen(geo) {
+	head = (anchors + 2) + geoV[anchors]
+	if (head + 1) >= int32(len(geoV)) {
 		return -1
 	}
-	if port.CellsAt(geo, head) != fpdFrameMarker() {
+	if geoV[head] != fpdFrameMarker() {
 		return -1
 	}
 	return head
 }
 
 func FpdPageName(geo *port.Cells, page int32) int32 {
+	geoV := geo.V
 	if page < 0 {
 		return -1
 	}
@@ -140,13 +147,14 @@ func FpdPageName(geo *port.Cells, page int32) int32 {
 	if head < 0 {
 		return -1
 	}
-	if (page * FpdFrameStride()) >= port.CellsAt(geo, head+1) {
+	if (page * FpdFrameStride()) >= geoV[head+1] {
 		return -1
 	}
-	return port.CellsAt(geo, (head+2)+(page*FpdFrameStride()))
+	return geoV[(head+2)+(page*FpdFrameStride())]
 }
 
 func FpdPageGeo(geo *port.Cells, page int32, field int32, fallback int32) int32 {
+	geoV := geo.V
 	if page < 0 {
 		return fallback
 	}
@@ -154,13 +162,14 @@ func FpdPageGeo(geo *port.Cells, page int32, field int32, fallback int32) int32 
 	if head < 0 {
 		return fallback
 	}
-	if (page * FpdFrameStride()) >= port.CellsAt(geo, head+1) {
+	if (page * FpdFrameStride()) >= geoV[head+1] {
 		return fallback
 	}
-	return port.CellsAt(geo, ((head+3)+(page*FpdFrameStride()))+field)
+	return geoV[((head+3)+(page*FpdFrameStride()))+field]
 }
 
 func FpdBody(geo *port.Cells, box int32) int32 {
+	geoV := geo.V
 	if box < 0 {
 		return 0
 	}
@@ -168,41 +177,45 @@ func FpdBody(geo *port.Cells, box int32) int32 {
 	if head < 0 {
 		return 0
 	}
-	var mask int32 = (head + 2) + port.CellsAt(geo, head+1)
-	if mask >= port.CellsLen(geo) {
+	var mask int32 = (head + 2) + geoV[head+1]
+	if mask >= int32(len(geoV)) {
 		return 0
 	}
-	if box >= port.CellsAt(geo, mask) {
+	if box >= geoV[mask] {
 		return 0
 	}
-	return port.CellsAt(geo, (mask+1)+box)
+	return geoV[(mask+1)+box]
 }
 
 func FpdFrames(geo *port.Cells, frames *port.Cells, mask *port.Cells) int32 {
+	framesV := frames.V
+	maskV := mask.V
 	port.CellsPush(geo, fpdFrameMarker())
-	port.CellsPush(geo, port.CellsLen(frames))
+	port.CellsPush(geo, int32(len(framesV)))
 	var i int32 = 0
-	for i < port.CellsLen(frames) {
-		port.CellsPush(geo, port.CellsAt(frames, i))
+	for i < int32(len(framesV)) {
+		port.CellsPush(geo, framesV[i])
 		i += 1
 	}
-	port.CellsPush(geo, port.CellsLen(mask))
+	port.CellsPush(geo, int32(len(maskV)))
 	i = 0
-	for i < port.CellsLen(mask) {
-		port.CellsPush(geo, port.CellsAt(mask, i))
+	for i < int32(len(maskV)) {
+		port.CellsPush(geo, maskV[i])
 		i += 1
 	}
 	return 0
 }
 
 func FpdFrameView(geo *port.Cells, frames *port.Cells, out *port.Cells) int32 {
+	geoV := geo.V
+	framesV := frames.V
 	port.CellsDrop(out, 0)
 	var i int32 = 0
 	for i < (3 * pagectx.PcxGeoStride()) {
-		port.CellsPush(out, port.CellsAt(geo, i))
+		port.CellsPush(out, geoV[i])
 		i += 1
 	}
-	if port.CellsLen(frames) == 0 {
+	if int32(len(framesV)) == 0 {
 		return 0
 	}
 	port.CellsPush(out, pagectx.PcxFootnoteTapeMarker())

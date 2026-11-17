@@ -16,12 +16,14 @@ import (
 )
 
 func stSame(a *port.Cells, b *port.Cells) int32 {
-	if port.CellsLen(a) != port.CellsLen(b) {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
 		return 0
 	}
 	var i int32 = 0
-	for i < port.CellsLen(a) {
-		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
 			return 0
 		}
 		i += 1
@@ -46,8 +48,9 @@ func stDraw(xml []byte, w int32, h int32, tape *port.Cells) int32 {
 }
 
 func stColours(tape *port.Cells, out *port.Cells) int32 {
+	tapeV := tape.V
 	var at int32 = 0
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		if displaylist.DlOp(tape, at) == displaylist.DlCurve() {
 			port.CellsPush(out, displaylist.DlArg(tape, at, 2))
 		}
@@ -64,8 +67,9 @@ func stColours(tape *port.Cells, out *port.Cells) int32 {
 }
 
 func stFirstInstance(tape *port.Cells) int32 {
+	tapeV := tape.V
 	var at int32 = 0
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		if displaylist.DlOp(tape, at) == displaylist.DlInstance() {
 			return at
 		}
@@ -75,8 +79,9 @@ func stFirstInstance(tape *port.Cells) int32 {
 }
 
 func stNextInstance(tape *port.Cells, first int32) int32 {
+	tapeV := tape.V
 	var at int32 = displaylist.DlNext(tape, first)
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		if displaylist.DlOp(tape, at) == displaylist.DlInstance() {
 			return at
 		}
@@ -286,8 +291,9 @@ func TestSvgSymbolBoundsIncludeOverflowAndNativeStroke(t *testing.T) {
 }
 
 func stDashes(tape *port.Cells, out *port.Cells) int32 {
+	tapeV := tape.V
 	var at int32 = 0
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		if displaylist.DlOp(tape, at) == displaylist.DlStroke() {
 			var n int32 = displaylist.DlArg(tape, at, 7)
 			var i int32 = 0

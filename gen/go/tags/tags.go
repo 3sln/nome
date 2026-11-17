@@ -605,6 +605,7 @@ func TagIdBlob(b []byte, at int32, span int32) int32 {
 }
 
 func tagCmp(text *port.Cells, at int32, span int32, row int32) int32 {
+	textV := text.V
 	// The run at `at` against row `row`: -1, 0 or 1. The run is
 	// codepoints and the row is ASCII bytes, which compare directly --
 	// every name here is ASCII, and one that was not could not be an
@@ -616,7 +617,7 @@ func tagCmp(text *port.Cells, at int32, span int32, row int32) int32 {
 		if k >= want {
 			return 1
 		}
-		var a int32 = port.CellsAt(text, at+k)
+		var a int32 = textV[at+k]
 		var c int32 = TagNameBytes[off+k]
 		if a < c {
 			return -1
@@ -826,6 +827,7 @@ func AttrCaseByte(row int32, k int32) int32 {
 }
 
 func attrCaseCmp(text *port.Cells, at int32, span int32, row int32) int32 {
+	textV := text.V
 	// The lowercased run at `at` against row `row`, lowercased too.
 	var want int32 = AttrCaseRows[row*2+1]
 	var k int32 = 0
@@ -833,7 +835,7 @@ func attrCaseCmp(text *port.Cells, at int32, span int32, row int32) int32 {
 		if k >= want {
 			return 1
 		}
-		var a int32 = port.CellsAt(text, at+k)
+		var a int32 = textV[at+k]
 		var c int32 = asciiLower(AttrCaseByte(row, k))
 		if a < c {
 			return -1
@@ -950,6 +952,7 @@ func RpNothing() int32 {
 }
 
 func UnusualRow(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// The row this ARENA name is, or -1.
 	//
 	// BY NAME AND NOT BY TAG ID, because two of the names -- `meter`
@@ -965,7 +968,7 @@ func UnusualRow(text *port.Cells, at int32, span int32) int32 {
 			var k int32 = 0
 			var same int32 = 1
 			for k < span {
-				if asciiLower(port.CellsAt(text, at+k)) != UnusualBytes[off+k] {
+				if asciiLower(textV[at+k]) != UnusualBytes[off+k] {
 					same = 0
 				}
 				k += 1
@@ -1058,6 +1061,7 @@ func HaReset() int32 {
 }
 
 func HeadingAttrId(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// Which of HTML's two heading-level attributes this ARENA name is,
 	// or -1. A linear scan over two rows, like `shadow-attr-id` over
 	// six -- but over a `Cells` rather than a `Blob`, because a
@@ -1074,7 +1078,7 @@ func HeadingAttrId(text *port.Cells, at int32, span int32) int32 {
 			var k int32 = 0
 			var same int32 = 1
 			for k < span {
-				if asciiLower(port.CellsAt(text, at+k)) != HeadingAttrBytes[off+k] {
+				if asciiLower(textV[at+k]) != HeadingAttrBytes[off+k] {
 					same = 0
 				}
 				k += 1
@@ -2118,6 +2122,7 @@ var ReservedNameRows [16]int32 = [16]int32{
 }
 
 func reservedCmp(text *port.Cells, at int32, span int32, row int32) int32 {
+	textV := text.V
 	// The run at `at` against row `row`: -1, 0 or 1, the same shape
 	// `tag-cmp` answers and for the same reason -- these are sorted so
 	// the lookup is a binary search.
@@ -2128,7 +2133,7 @@ func reservedCmp(text *port.Cells, at int32, span int32, row int32) int32 {
 		if k >= want {
 			return 1
 		}
-		var a int32 = port.CellsAt(text, at+k)
+		var a int32 = textV[at+k]
 		var c int32 = ReservedNameBytes[off+k]
 		if a < c {
 			return -1

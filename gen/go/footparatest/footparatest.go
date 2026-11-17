@@ -23,11 +23,12 @@ func zeros(out *port.Cells, n int32) int32 {
 }
 
 func putBox(b *port.Cells, box int32, el int32, outer int32, first int32, count int32) int32 {
-	port.CellsSet(b, (box*boxtree.BoxStride())+boxtree.BfEl(), el)
-	port.CellsSet(b, (box*boxtree.BoxStride())+boxtree.BfOuter(), outer)
-	port.CellsSet(b, (box*boxtree.BoxStride())+boxtree.BfInner(), display.ItFlow())
-	port.CellsSet(b, (box*boxtree.BoxStride())+boxtree.BfFirst(), first)
-	port.CellsSet(b, (box*boxtree.BoxStride())+boxtree.BfCount(), count)
+	bV := b.V
+	bV[(box*boxtree.BoxStride())+boxtree.BfEl()] = el
+	bV[(box*boxtree.BoxStride())+boxtree.BfOuter()] = outer
+	bV[(box*boxtree.BoxStride())+boxtree.BfInner()] = display.ItFlow()
+	bV[(box*boxtree.BoxStride())+boxtree.BfFirst()] = first
+	bV[(box*boxtree.BoxStride())+boxtree.BfCount()] = count
 	return 0
 }
 

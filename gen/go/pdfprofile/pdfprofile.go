@@ -18,11 +18,13 @@ import (
 )
 
 func PmAt(meta *port.Cells, field int32) int32 {
-	return port.CellsAt(meta, field*2)
+	metaV := meta.V
+	return metaV[field*2]
 }
 
 func PmLen(meta *port.Cells, field int32) int32 {
-	return port.CellsAt(meta, (field*2)+1)
+	metaV := meta.V
+	return metaV[(field*2)+1]
 }
 
 func pmAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, key int32) int32 {
@@ -37,6 +39,7 @@ func pmAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, ke
 }
 
 func pmValue(attrs *port.Cells, text *port.Cells, a int32, meta *port.Cells) int32 {
+	textV := text.V
 	if a < 0 {
 		return 0
 	}
@@ -44,13 +47,14 @@ func pmValue(attrs *port.Cells, text *port.Cells, a int32, meta *port.Cells) int
 	var n int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(meta, port.CellsAt(text, at+i))
+		port.CellsPush(meta, textV[at+i])
 		i += 1
 	}
 	return 0
 }
 
 func PmCollect(nodes *port.Cells, attrs *port.Cells, text *port.Cells, meta *port.Cells) int32 {
+	textV := text.V
 	port.CellsDrop(meta, 0)
 	var init int32 = 0
 	var field int32 = 0
@@ -79,7 +83,7 @@ func PmCollect(nodes *port.Cells, attrs *port.Cells, text *port.Cells, meta *por
 								var n int32 = dom.NodeAt(nodes, child, dom.NfSpan())
 								var i int32 = 0
 								for i < n {
-									port.CellsPush(meta, port.CellsAt(text, at+i))
+									port.CellsPush(meta, textV[at+i])
 									i += 1
 								}
 							}
@@ -121,10 +125,11 @@ func PmCollect(nodes *port.Cells, attrs *port.Cells, text *port.Cells, meta *por
 }
 
 func pmDecimal(meta *port.Cells, at int32, n int32) int32 {
+	metaV := meta.V
 	var i int32 = 0
 	var v int32 = 0
 	for i < n {
-		var c int32 = port.CellsAt(meta, at+i)
+		var c int32 = metaV[at+i]
 		if (c < 48) || (c > 57) {
 			return -1
 		}
@@ -135,6 +140,7 @@ func pmDecimal(meta *port.Cells, at int32, n int32) int32 {
 }
 
 func PmDate(meta *port.Cells, field int32) int32 {
+	metaV := meta.V
 	var n int32 = PmLen(meta, field)
 	var at int32 = PmAt(meta, field)
 	if n == 0 {
@@ -143,13 +149,13 @@ func PmDate(meta *port.Cells, field int32) int32 {
 	if n != 20 {
 		return 0
 	}
-	if (port.CellsAt(meta, at+4) != 45) || (port.CellsAt(meta, at+7) != 45) {
+	if (metaV[at+4] != 45) || (metaV[at+7] != 45) {
 		return 0
 	}
-	if (port.CellsAt(meta, at+10) != 84) || (port.CellsAt(meta, at+13) != 58) {
+	if (metaV[at+10] != 84) || (metaV[at+13] != 58) {
 		return 0
 	}
-	if (port.CellsAt(meta, at+16) != 58) || (port.CellsAt(meta, at+19) != 90) {
+	if (metaV[at+16] != 58) || (metaV[at+19] != 90) {
 		return 0
 	}
 	var year int32 = pmDecimal(meta, at, 4)
@@ -187,6 +193,8 @@ func PmDate(meta *port.Cells, field int32) int32 {
 }
 
 func PmIssue(claim int32, meta *port.Cells, tags *port.Cells, transparency int32, cmyk int32) int32 {
+	metaV := meta.V
+	tagsV := tags.V
 	if claim == 0 {
 		return 0
 	}
@@ -215,13 +223,13 @@ func PmIssue(claim int32, meta *port.Cells, tags *port.Cells, transparency int32
 		}
 	}
 	if conform.CnRequires(claim, conform.CnReqStructure()) == 1 {
-		if port.CellsLen(tags) == 0 {
+		if int32(len(tagsV)) == 0 {
 			return 9
 		}
 	}
 	if conform.CnRequires(claim, conform.CnReqAltText()) == 1 {
 		var el int32 = 0
-		for el < port.CellsAt(tags, 0) {
+		for el < tagsV[0] {
 			if tagged.StAt(tags, el, 1) == roles.RoFigure() {
 				if (tagged.StAt(tags, el, 9) <= 0) && (tagged.StAt(tags, el, 11) <= 0) {
 					return 6
@@ -234,8 +242,8 @@ func PmIssue(claim int32, meta *port.Cells, tags *port.Cells, transparency int32
 		return 7
 	}
 	var i int32 = 10
-	for i < port.CellsLen(meta) {
-		var c int32 = port.CellsAt(meta, i)
+	for i < int32(len(metaV)) {
+		var c int32 = metaV[i]
 		if ((c < 32) && ((c != 9) && ((c != 10) && (c != 13)))) || (((c >= 55296) && (c <= 57343)) || ((c == 65534) || ((c == 65535) || (c > 1114111)))) {
 			return 8
 		}
@@ -285,11 +293,12 @@ func PmRefuse(issue int32) int32 {
 }
 
 func pmXml(out *port.Cells, meta *port.Cells, field int32) int32 {
+	metaV := meta.V
 	var at int32 = PmAt(meta, field)
 	var n int32 = PmLen(meta, field)
 	var i int32 = 0
 	for i < n {
-		var c int32 = port.CellsAt(meta, at+i)
+		var c int32 = metaV[at+i]
 		if (c >= 32) && ((c < 127) && ((c != 38) && ((c != 60) && ((c != 62) && (c != 34))))) {
 			port.CellsPush(out, c)
 		} else {
@@ -357,12 +366,13 @@ func pmInfoString(out *port.Cells, meta *port.Cells, field int32) int32 {
 }
 
 func pmPdfDate(out *port.Cells, meta *port.Cells, field int32) int32 {
+	metaV := meta.V
 	var date *port.Cells = port.NewCells()
 	var at int32 = PmAt(meta, field)
 	var i int32 = 0
 	profilewords.PxWrite(date, profilewords.PxPdfDateStart())
 	for i < 20 {
-		var c int32 = port.CellsAt(meta, at+i)
+		var c int32 = metaV[at+i]
 		if ((c >= 48) && (c <= 57)) || (c == 90) {
 			port.CellsPush(date, c)
 		}
@@ -447,6 +457,7 @@ func PmCatalog(out *port.Cells, metadata int32, meta *port.Cells, preferences *p
 }
 
 func PmId(source *port.Cells, id *port.Cells) int32 {
+	sourceV := source.V
 	port.CellsDrop(id, 0)
 	var round int32 = 0
 	for round < 4 {
@@ -462,8 +473,8 @@ func PmId(source *port.Cells, id *port.Cells) int32 {
 		if round == 3 {
 			base = int64(131071)
 		}
-		for i < port.CellsLen(source) {
-			hash = ((hash * base) + int64(port.CellsAt(source, i))) % int64(2147483647)
+		for i < int32(len(sourceV)) {
+			hash = ((hash * base) + int64(sourceV[i])) % int64(2147483647)
 			i += 1
 		}
 		port.CellsPush(id, int32(hash/int64(16777216)))
@@ -490,12 +501,14 @@ func PmTrailerKeys(out *port.Cells, metadata int32, id *port.Cells) int32 {
 }
 
 func PmUnicode(keep *port.Cells, uni *port.Cells) int32 {
+	keepV := keep.V
+	uniV := uni.V
 	var mapped *port.Cells = port.NewCells()
 	var maxGlyph int32 = 0
 	var i int32 = 0
-	for i < port.CellsLen(keep) {
-		if port.CellsAt(keep, i) > maxGlyph {
-			maxGlyph = port.CellsAt(keep, i)
+	for i < int32(len(keepV)) {
+		if keepV[i] > maxGlyph {
+			maxGlyph = keepV[i]
 		}
 		i += 1
 	}
@@ -505,9 +518,9 @@ func PmUnicode(keep *port.Cells, uni *port.Cells) int32 {
 		i += 1
 	}
 	i = 0
-	for (i + 1) < port.CellsLen(uni) {
-		var glyph int32 = port.CellsAt(uni, i)
-		var cp int32 = port.CellsAt(uni, i+1)
+	for (i + 1) < int32(len(uniV)) {
+		var glyph int32 = uniV[i]
+		var cp int32 = uniV[i+1]
 		if (glyph >= 0) && (glyph <= maxGlyph) {
 			if (cp > 0) && ((cp <= 1114111) && ((cp < 55296) || (cp > 57343))) {
 				port.CellsSet(mapped, glyph, 1)
@@ -516,8 +529,8 @@ func PmUnicode(keep *port.Cells, uni *port.Cells) int32 {
 		i += 2
 	}
 	i = 0
-	for i < port.CellsLen(keep) {
-		if port.CellsAt(mapped, port.CellsAt(keep, i)) == 0 {
+	for i < int32(len(keepV)) {
+		if port.CellsAt(mapped, keepV[i]) == 0 {
 			return 0
 		}
 		i += 1

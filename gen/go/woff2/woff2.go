@@ -25,14 +25,16 @@ func w2Cursor(st *port.Cells, at int32, end int32) int32 {
 }
 
 func w2Fault(st *port.Cells, slot int32) int32 {
-	port.CellsSet(st, (slot*3)+2, 1)
+	stV := st.V
+	stV[(slot*3)+2] = 1
 	return 0
 }
 
 func w2Error(st *port.Cells) int32 {
+	stV := st.V
 	var i int32 = 2
-	for i < port.CellsLen(st) {
-		if port.CellsAt(st, i) != 0 {
+	for i < int32(len(stV)) {
+		if stV[i] != 0 {
 			return 1
 		}
 		i += 3
@@ -41,9 +43,10 @@ func w2Error(st *port.Cells) int32 {
 }
 
 func w2Read(src []byte, st *port.Cells, slot int32, width int32) int32 {
+	stV := st.V
 	var at int32 = slot * 3
-	var pos int32 = port.CellsAt(st, at)
-	var end int32 = port.CellsAt(st, at+1)
+	var pos int32 = stV[at]
+	var end int32 = stV[at+1]
 	var result int32 = 0
 	var i int32 = 0
 	if (width > (end - pos)) || (pos < 0) {
@@ -59,7 +62,7 @@ func w2Read(src []byte, st *port.Cells, slot int32, width int32) int32 {
 		result = (result * 256) + v
 		i += 1
 	}
-	port.CellsSet(st, at, pos+width)
+	stV[at] = (pos + width)
 	return result
 }
 
@@ -129,11 +132,12 @@ func w2Put32(out *port.Cells, value int64) int32 {
 }
 
 func w2Set32(out *port.Cells, at int32, value int64) int32 {
+	outV := out.V
 	var v int64 = (value + fontsubset.SbWrap()) % fontsubset.SbWrap()
-	port.CellsSet(out, at, int32(v/int64(16777216)))
-	port.CellsSet(out, at+1, int32((v/int64(65536))%int64(256)))
-	port.CellsSet(out, at+2, int32((v/int64(256))%int64(256)))
-	port.CellsSet(out, at+3, int32(v%int64(256)))
+	outV[at] = int32(v / int64(16777216))
+	outV[at+1] = int32((v / int64(65536)) % int64(256))
+	outV[at+2] = int32((v / int64(256)) % int64(256))
+	outV[at+3] = int32(v % int64(256))
 	return 0
 }
 
@@ -153,8 +157,9 @@ func w2Copy(src []byte, at int32, span int32, out *port.Cells) int32 {
 }
 
 func w2Streamcopy(src []byte, st *port.Cells, slot int32, span int32, out *port.Cells) int32 {
-	var pos int32 = port.CellsAt(st, slot*3)
-	var end int32 = port.CellsAt(st, (slot*3)+1)
+	stV := st.V
+	var pos int32 = stV[slot*3]
+	var end int32 = stV[(slot*3)+1]
 	if span > (end - pos) {
 		w2Fault(st, slot)
 		return 1
@@ -163,7 +168,7 @@ func w2Streamcopy(src []byte, st *port.Cells, slot int32, span int32, out *port.
 		w2Fault(st, slot)
 		return 1
 	}
-	port.CellsSet(st, slot*3, pos+span)
+	stV[slot*3] = (pos + span)
 	return 0
 }
 
@@ -231,9 +236,10 @@ func w2Abs(v int32) int32 {
 }
 
 func w2Pointflag(points *port.Cells, i int32, overlap int32) int32 {
-	var dx int32 = port.CellsAt(points, i*3)
-	var dy int32 = port.CellsAt(points, (i*3)+1)
-	var flag int32 = port.CellsAt(points, (i*3)+2)
+	pointsV := points.V
+	var dx int32 = pointsV[i*3]
+	var dy int32 = pointsV[(i*3)+1]
+	var flag int32 = pointsV[(i*3)+2]
 	if (i == 0) && (overlap == 1) {
 		flag += 64
 	}
@@ -257,7 +263,8 @@ func w2Pointflag(points *port.Cells, i int32, overlap int32) int32 {
 }
 
 func w2Points(points *port.Cells, out *port.Cells, overlap int32) int32 {
-	var n int32 = port.CellsLen(points) / 3
+	pointsV := points.V
+	var n int32 = int32(len(pointsV)) / 3
 	var i int32 = 0
 	for i < n {
 		var flag int32 = w2Pointflag(points, i, overlap)
@@ -277,7 +284,7 @@ func w2Points(points *port.Cells, out *port.Cells, overlap int32) int32 {
 	for axis < 2 {
 		i = 0
 		for i < n {
-			var v int32 = port.CellsAt(points, (i*3)+axis)
+			var v int32 = pointsV[(i*3)+axis]
 			var magnitude int32 = w2Abs(v)
 			if magnitude > 0 {
 				if magnitude < 256 {
@@ -514,10 +521,12 @@ func w2Glyf(src []byte, from int32, span int32, locasize int32, glyf *port.Cells
 }
 
 func w2Find(tables *port.Cells, refs *port.Cells, tag int32) int32 {
+	tablesV := tables.V
+	refsV := refs.V
 	var i int32 = 0
-	for i < port.CellsLen(refs) {
-		var idx int32 = port.CellsAt(refs, i)
-		if port.CellsAt(tables, idx*5) == tag {
+	for i < int32(len(refsV)) {
+		var idx int32 = refsV[i]
+		if tablesV[idx*5] == tag {
 			return idx
 		}
 		i += 1
@@ -526,21 +535,25 @@ func w2Find(tables *port.Cells, refs *port.Cells, tag int32) int32 {
 }
 
 func w2C16(src *port.Cells, at int32) int32 {
-	return (port.CellsAt(src, at) * 256) + port.CellsAt(src, at+1)
+	srcV := src.V
+	return (srcV[at] * 256) + srcV[at+1]
 }
 
 func w2Loca(src *port.Cells, at int32, format int32) int32 {
+	srcV := src.V
 	if format == 0 {
 		return 2 * w2C16(src, at)
 	}
-	if port.CellsAt(src, at) >= 128 {
+	if srcV[at] >= 128 {
 		return -1
 	}
 	return (w2C16(src, at) * 65536) + w2C16(src, at+2)
 }
 
 func w2Hmtx(src []byte, from int32, span int32, n int32, metrics int32, glyf *port.Cells, loca *port.Cells, format int32, out *port.Cells) int32 {
-	if (span < 1) || (metrics < 1) || (metrics > n) || (port.CellsLen(loca) != ((n + 1) * ((format + 1) * 2))) {
+	glyfV := glyf.V
+	locaV := loca.V
+	if (span < 1) || (metrics < 1) || (metrics > n) || (int32(len(locaV)) != ((n + 1) * ((format + 1) * 2))) {
 		return 1
 	}
 	var st *port.Cells = port.NewCells()
@@ -562,7 +575,7 @@ func w2Hmtx(src []byte, from int32, span int32, n int32, metrics int32, glyf *po
 		var next int32 = w2Loca(loca, (i+1)*((format+1)*2), format)
 		var lsb int32 = 0
 		var omitted int32 = flags & 2
-		if (offset < 0) || (next < offset) || (next > port.CellsLen(glyf)) {
+		if (offset < 0) || (next < offset) || (next > int32(len(glyfV))) {
 			return 1
 		}
 		if i < metrics {
@@ -587,18 +600,21 @@ func w2Hmtx(src []byte, from int32, span int32, n int32, metrics int32, glyf *po
 }
 
 func w2Append(src *port.Cells, out *port.Cells) int32 {
-	if port.CellsLen(src) > (brotli.BrLimit() - port.CellsLen(out)) {
+	srcV := src.V
+	if int32(len(srcV)) > (brotli.BrLimit() - port.CellsLen(out)) {
 		return 1
 	}
 	var i int32 = 0
-	for i < port.CellsLen(src) {
-		port.CellsPush(out, port.CellsAt(src, i))
+	for i < int32(len(srcV)) {
+		port.CellsPush(out, srcV[i])
 		i += 1
 	}
 	return 0
 }
 
 func w2Font(plain []byte, tables *port.Cells, refs *port.Cells, flavor int32, collection int32, out *port.Cells) int32 {
+	tablesV := tables.V
+	refsV := refs.V
 	var pool *port.Cells = port.NewCells()
 	var place *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
@@ -606,8 +622,8 @@ func w2Font(plain []byte, tables *port.Cells, refs *port.Cells, flavor int32, co
 	var glyf *port.Cells = port.NewCells()
 	var loca *port.Cells = port.NewCells()
 	var hmtx *port.Cells = port.NewCells()
-	var count int32 = port.CellsLen(refs)
-	var nt int32 = port.CellsLen(tables) / 5
+	var count int32 = int32(len(refsV))
+	var nt int32 = int32(len(tablesV)) / 5
 	var gi int32 = w2Find(tables, refs, 1735162214)
 	var li int32 = w2Find(tables, refs, 1819239265)
 	var hi int32 = w2Find(tables, refs, 1751474532)
@@ -620,9 +636,9 @@ func w2Font(plain []byte, tables *port.Cells, refs *port.Cells, flavor int32, co
 	if (hi < 0) || (mi < 0) {
 		return 1
 	}
-	var hoff int32 = port.CellsAt(tables, (hi*5)+3)
-	var moff int32 = port.CellsAt(tables, (mi*5)+3)
-	if (port.CellsAt(tables, (hi*5)+1) < 54) || (port.CellsAt(tables, (mi*5)+1) < 6) {
+	var hoff int32 = tablesV[(hi*5)+3]
+	var moff int32 = tablesV[(mi*5)+3]
+	if (tablesV[(hi*5)+1] < 54) || (tablesV[(mi*5)+1] < 6) {
 		return 1
 	}
 	format = w2Get16(plain, hoff+50)
@@ -637,15 +653,15 @@ func w2Font(plain []byte, tables *port.Cells, refs *port.Cells, flavor int32, co
 		if li <= gi {
 			return 1
 		}
-		if port.CellsAt(tables, (gi*5)+2) != port.CellsAt(tables, (li*5)+2) {
+		if tablesV[(gi*5)+2] != tablesV[(li*5)+2] {
 			return 1
 		}
-		var goff int32 = port.CellsAt(tables, (gi*5)+3)
-		var gspan int32 = port.CellsAt(tables, (gi*5)+4)
-		var loff int32 = port.CellsAt(tables, (li*5)+3)
-		var lspan int32 = port.CellsAt(tables, (li*5)+4)
-		if port.CellsAt(tables, (gi*5)+2) == 0 {
-			if w2Glyf(plain, goff, gspan, port.CellsAt(tables, (li*5)+1), glyf, loca) != 0 {
+		var goff int32 = tablesV[(gi*5)+3]
+		var gspan int32 = tablesV[(gi*5)+4]
+		var loff int32 = tablesV[(li*5)+3]
+		var lspan int32 = tablesV[(li*5)+4]
+		if tablesV[(gi*5)+2] == 0 {
+			if w2Glyf(plain, goff, gspan, tablesV[(li*5)+1], glyf, loca) != 0 {
 				return 1
 			}
 			if (w2Get16(plain, goff+4) != glyphs) || (w2Get16(plain, goff+6) != format) {
@@ -661,16 +677,16 @@ func w2Font(plain []byte, tables *port.Cells, refs *port.Cells, flavor int32, co
 		}
 	}
 	if hm >= 0 {
-		if port.CellsAt(tables, (hm*5)+2) == 1 {
-			if (gi < 0) || (hh < 0) || (port.CellsAt(tables, (hh*5)+1) < 36) {
+		if tablesV[(hm*5)+2] == 1 {
+			if (gi < 0) || (hh < 0) || (tablesV[(hh*5)+1] < 36) {
 				return 1
 			}
-			var hhoff int32 = port.CellsAt(tables, (hh*5)+3)
+			var hhoff int32 = tablesV[(hh*5)+3]
 			var metrics int32 = w2Get16(plain, hhoff+34)
-			if w2Hmtx(plain, port.CellsAt(tables, (hm*5)+3), port.CellsAt(tables, (hm*5)+4), glyphs, metrics, glyf, loca, format, hmtx) != 0 {
+			if w2Hmtx(plain, tablesV[(hm*5)+3], tablesV[(hm*5)+4], glyphs, metrics, glyf, loca, format, hmtx) != 0 {
 				return 1
 			}
-			if port.CellsLen(hmtx) != port.CellsAt(tables, (hm*5)+1) {
+			if port.CellsLen(hmtx) != tablesV[(hm*5)+1] {
 				return 1
 			}
 		}
@@ -682,9 +698,9 @@ func w2Font(plain []byte, tables *port.Cells, refs *port.Cells, flavor int32, co
 	}
 	i = 0
 	for i < count {
-		var idx int32 = port.CellsAt(refs, i)
+		var idx int32 = refsV[i]
 		var rec int32 = idx * 5
-		var tag int32 = port.CellsAt(tables, rec)
+		var tag int32 = tablesV[rec]
 		var tablestart int32 = port.CellsLen(pool)
 		if port.CellsAt(place, idx) != -1 {
 			return 1
@@ -698,11 +714,11 @@ func w2Font(plain []byte, tables *port.Cells, refs *port.Cells, flavor int32, co
 			if w2Append(loca, pool) != 0 {
 				return 1
 			}
-		} else if (idx == hm) && (port.CellsAt(tables, rec+2) == 1) {
+		} else if (idx == hm) && (tablesV[rec+2] == 1) {
 			if w2Append(hmtx, pool) != 0 {
 				return 1
 			}
-		} else if w2Copy(plain, port.CellsAt(tables, rec+3), port.CellsAt(tables, rec+4), pool) != 0 {
+		} else if w2Copy(plain, tablesV[rec+3], tablesV[rec+4], pool) != 0 {
 			return 1
 		}
 		var size int32 = port.CellsLen(pool) - tablestart
@@ -719,15 +735,15 @@ func w2Font(plain []byte, tables *port.Cells, refs *port.Cells, flavor int32, co
 		var j int32 = 0
 		var lasttag int32 = -1
 		if i > 0 {
-			lasttag = port.CellsAt(tables, port.CellsAt(order, i-1)*5)
+			lasttag = tablesV[port.CellsAt(order, i-1)*5]
 		}
 		for j < count {
-			var idx int32 = port.CellsAt(refs, j)
-			var tag int32 = port.CellsAt(tables, idx*5)
+			var idx int32 = refsV[j]
+			var tag int32 = tablesV[idx*5]
 			if tag > lasttag {
 				if pick < 0 {
 					pick = idx
-				} else if tag < port.CellsAt(tables, pick*5) {
+				} else if tag < tablesV[pick*5] {
 					pick = idx
 				}
 			}
@@ -755,7 +771,7 @@ func w2Font(plain []byte, tables *port.Cells, refs *port.Cells, flavor int32, co
 		var offset int32 = port.CellsAt(place, idx)
 		var size int32 = port.CellsAt(sizes, idx)
 		var sum int64 = fontsubset.SbSum(pool, offset, size)
-		w2Put32(out, int64(port.CellsAt(tables, idx*5)))
+		w2Put32(out, int64(tablesV[idx*5]))
 		w2Put32(out, sum)
 		w2Put32(out, int64(data+offset))
 		w2Put32(out, int64(size))

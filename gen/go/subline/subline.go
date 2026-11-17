@@ -8,35 +8,43 @@ import (
 )
 
 func SlNames(names *port.Cells) int32 {
-	return port.CellsLen(names) / 2
+	namesV := names.V
+	return int32(len(namesV)) / 2
 }
 
 func SlNameOf(names *port.Cells, i int32) int32 {
-	return port.CellsAt(names, i*2)
+	namesV := names.V
+	return namesV[i*2]
 }
 
 func SlLineOf(names *port.Cells, i int32) int32 {
-	return port.CellsAt(names, (i*2)+1)
+	namesV := names.V
+	return namesV[(i*2)+1]
 }
 
 func SlAreas(areas *port.Cells) int32 {
-	return port.CellsLen(areas) / 4
+	areasV := areas.V
+	return int32(len(areasV)) / 4
 }
 
 func SlAreaStartName(areas *port.Cells, i int32) int32 {
-	return port.CellsAt(areas, i*4)
+	areasV := areas.V
+	return areasV[i*4]
 }
 
 func SlAreaEndName(areas *port.Cells, i int32) int32 {
-	return port.CellsAt(areas, (i*4)+1)
+	areasV := areas.V
+	return areasV[(i*4)+1]
 }
 
 func SlAreaStart(areas *port.Cells, i int32) int32 {
-	return port.CellsAt(areas, (i*4)+2)
+	areasV := areas.V
+	return areasV[(i*4)+2]
 }
 
 func SlAreaEnd(areas *port.Cells, i int32) int32 {
-	return port.CellsAt(areas, (i*4)+3)
+	areasV := areas.V
+	return areasV[(i*4)+3]
 }
 
 func SlLast(start int32, tracks int32) int32 {

@@ -15,7 +15,8 @@ import (
 )
 
 func lyLeader(boxes *port.Cells, nodes *port.Cells, owner *port.Cells, i int32) int32 {
-	var b int32 = port.CellsAt(owner, i)
+	ownerV := owner.V
+	var b int32 = ownerV[i]
 	if b < 0 {
 		return 0
 	}
@@ -30,16 +31,22 @@ func lyLeader(boxes *port.Cells, nodes *port.Cells, owner *port.Cells, i int32) 
 }
 
 func lyCopy(src *port.Cells, dst *port.Cells) int32 {
+	srcV := src.V
 	port.CellsDrop(dst, 0)
 	var i int32 = 0
-	for i < port.CellsLen(src) {
-		port.CellsPush(dst, port.CellsAt(src, i))
+	for i < int32(len(srcV)) {
+		port.CellsPush(dst, srcV[i])
 		i += 1
 	}
 	return 0
 }
 
 func lyPiece(cps *port.Cells, own *port.Cells, lev *port.Cells, letters *port.Cells, buf *port.Cells, from int32, to int32, pad int32, nc *port.Cells, no *port.Cells, nl *port.Cells, ns *port.Cells, nb *port.Cells) int32 {
+	cpsV := cps.V
+	ownV := own.V
+	levV := lev.V
+	lettersV := letters.V
+	bufV := buf.V
 	// Copy a character slice and its shaped glyphs; offset clusters and
 	// attachments. Only the first glyph takes the end-anchoring slack.
 	var at int32 = port.CellsLen(nc)
@@ -48,14 +55,14 @@ func lyPiece(cps *port.Cells, own *port.Cells, lev *port.Cells, letters *port.Ce
 	var first int32 = -1
 	var pending int32 = pad
 	for i < to {
-		port.CellsPush(nc, port.CellsAt(cps, i))
-		port.CellsPush(no, port.CellsAt(own, i))
-		if port.CellsLen(lev) == 0 {
+		port.CellsPush(nc, cpsV[i])
+		port.CellsPush(no, ownV[i])
+		if int32(len(levV)) == 0 {
 			port.CellsPush(nl, 0)
 		} else {
-			port.CellsPush(nl, port.CellsAt(lev, i))
+			port.CellsPush(nl, levV[i])
 		}
-		port.CellsPush(ns, port.CellsAt(letters, i))
+		port.CellsPush(ns, lettersV[i])
 		i += 1
 	}
 	for g < shape.ShBufferLen(buf) {
@@ -67,7 +74,7 @@ func lyPiece(cps *port.Cells, own *port.Cells, lev *port.Cells, letters *port.Ce
 				first = (dst / 12) - g
 			}
 			for f < 12 {
-				var v int32 = port.CellsAt(buf, (g*12)+f)
+				var v int32 = bufV[(g*12)+f]
 				if f == 1 {
 					v = at + (v - from)
 				}
@@ -90,8 +97,9 @@ func lyPiece(cps *port.Cells, own *port.Cells, lev *port.Cells, letters *port.Ce
 }
 
 func lyEnd(owner *port.Cells, from int32, n int32) int32 {
+	ownerV := owner.V
 	var end int32 = from + 1
-	for (end < n) && (port.CellsAt(owner, end) == port.CellsAt(owner, from)) {
+	for (end < n) && (ownerV[end] == ownerV[from]) {
 		end += 1
 	}
 	return end

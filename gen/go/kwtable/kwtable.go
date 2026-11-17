@@ -470,6 +470,7 @@ func KwIndex(b []byte, at int32, end int32, table int32) int32 {
 }
 
 func KwIndexCells(c *port.Cells, at int32, end int32, table int32, fold int32) int32 {
+	cV := c.V
 	// `kw-index` over code points in an arena -- the document's text,
 	// where an attribute's name and value are -- folding ASCII case
 	// only when `fold` is 1. NOTHING IS TRIMMED: a caller that wants
@@ -481,7 +482,7 @@ func KwIndexCells(c *port.Cells, at int32, end int32, table int32, fold int32) i
 			var k int32 = 0
 			var same int32 = 1
 			for (same == 1) && (k < (end - at)) {
-				var raw int32 = port.CellsAt(c, at+k)
+				var raw int32 = cV[at+k]
 				var ch int32 = raw
 				if fold == 1 {
 					ch = KwFold(raw)

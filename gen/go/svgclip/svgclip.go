@@ -19,45 +19,49 @@ import (
 )
 
 func scCopyRaw(styles *port.Cells, values *port.Cells, key int32, raw *port.Bytes) int32 {
+	stylesV := styles.V
+	valuesV := values.V
 	var at int32 = key - 1
 	var i int32 = 0
-	if (at < 0) || ((at + 1) >= port.CellsLen(styles)) {
+	if (at < 0) || ((at + 1) >= int32(len(stylesV))) {
 		return 0
 	}
-	for i < port.CellsAt(styles, at+1) {
-		port.BytesPush(raw, port.CellsAt(values, port.CellsAt(styles, at)+i))
+	for i < stylesV[at+1] {
+		port.BytesPush(raw, valuesV[stylesV[at]+i])
 		i += 1
 	}
 	return 1
 }
 
 func scUnion(matrix *port.Cells, box *port.Cells, bounds *port.Cells) int32 {
+	boxV := box.V
+	boundsV := bounds.V
 	var i int32 = 0
 	for i < 4 {
-		var x int32 = port.CellsAt(box, 0)
-		var y int32 = port.CellsAt(box, 1)
+		var x int32 = boxV[0]
+		var y int32 = boxV[1]
 		if i >= 2 {
-			x = port.CellsAt(box, 2)
+			x = boxV[2]
 		}
 		if (i % 2) == 1 {
-			y = port.CellsAt(box, 3)
+			y = boxV[3]
 		}
 		var tx int32 = vectorpath.VpTransform(matrix, 0, x, y, 0)
 		var ty int32 = vectorpath.VpTransform(matrix, 0, x, y, 1)
 		if (tx == vectorpath.VpError()) || (ty == vectorpath.VpError()) {
 			return 0
 		}
-		if tx < port.CellsAt(bounds, 0) {
-			port.CellsSet(bounds, 0, tx)
+		if tx < boundsV[0] {
+			boundsV[0] = tx
 		}
-		if ty < port.CellsAt(bounds, 1) {
-			port.CellsSet(bounds, 1, ty)
+		if ty < boundsV[1] {
+			boundsV[1] = ty
 		}
-		if tx > port.CellsAt(bounds, 2) {
-			port.CellsSet(bounds, 2, tx)
+		if tx > boundsV[2] {
+			boundsV[2] = tx
 		}
-		if ty > port.CellsAt(bounds, 3) {
-			port.CellsSet(bounds, 3, ty)
+		if ty > boundsV[3] {
+			boundsV[3] = ty
 		}
 		i += 1
 	}
@@ -65,13 +69,15 @@ func scUnion(matrix *port.Cells, box *port.Cells, bounds *port.Cells) int32 {
 }
 
 func scMerge(box *port.Cells, out *port.Cells) int32 {
+	boxV := box.V
+	outV := out.V
 	var axis int32 = 0
 	for axis < 2 {
-		if port.CellsAt(box, axis) < port.CellsAt(out, axis) {
-			port.CellsSet(out, axis, port.CellsAt(box, axis))
+		if boxV[axis] < outV[axis] {
+			outV[axis] = boxV[axis]
 		}
-		if port.CellsAt(box, axis+2) > port.CellsAt(out, axis+2) {
-			port.CellsSet(out, axis+2, port.CellsAt(box, axis+2))
+		if boxV[axis+2] > outV[axis+2] {
+			outV[axis+2] = boxV[axis+2]
 		}
 		axis += 1
 	}
@@ -79,6 +85,7 @@ func scMerge(box *port.Cells, out *port.Cells) int32 {
 }
 
 func scTapeBounds(tape *port.Cells, upstream *port.Cells, depth int32, bounds *port.Cells) int32 {
+	tapeV := tape.V
 	if depth > 64 {
 		return 0
 	}
@@ -87,7 +94,7 @@ func scTapeBounds(tape *port.Cells, upstream *port.Cells, depth int32, bounds *p
 	var found int32 = 0
 	var skip int32 = 0
 	svgasset.SaCopy(upstream, 0, 6, stack)
-	for at < port.CellsLen(tape) {
+	for at < int32(len(tapeV)) {
 		var op int32 = displaylist.DlOp(tape, at)
 		var m *port.Cells = port.NewCells()
 		svgasset.SaCopy(stack, port.CellsLen(stack)-6, 6, m)
@@ -141,13 +148,13 @@ func scTapeBounds(tape *port.Cells, upstream *port.Cells, depth int32, bounds *p
 					n = displaylist.DlArg(tape, at, 1)
 				}
 				for p < n {
-					var pn int32 = port.CellsAt(tape, start+p+1)
+					var pn int32 = tapeV[start+p+1]
 					var point int32 = 0
-					port.CellsPush(path, port.CellsAt(tape, start+p))
+					port.CellsPush(path, tapeV[start+p])
 					port.CellsPush(path, pn)
 					for point < pn {
-						var tx int32 = vectorpath.VpTransform(m, 0, port.CellsAt(tape, start+p+2+point), port.CellsAt(tape, start+p+3+point), 0)
-						var ty int32 = vectorpath.VpTransform(m, 0, port.CellsAt(tape, start+p+2+point), port.CellsAt(tape, start+p+3+point), 1)
+						var tx int32 = vectorpath.VpTransform(m, 0, tapeV[start+p+2+point], tapeV[start+p+3+point], 0)
+						var ty int32 = vectorpath.VpTransform(m, 0, tapeV[start+p+2+point], tapeV[start+p+3+point], 1)
 						if (tx == vectorpath.VpError()) || (ty == vectorpath.VpError()) {
 							return 0
 						}
@@ -301,11 +308,13 @@ func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 }
 
 func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, referenceBox *port.Cells, out *port.Cells) int32 {
-	if (depth > 64) || (port.CellsLen(content) > 1048576) {
+	computedV := computed.V
+	contentV := content.V
+	if (depth > 64) || (int32(len(contentV)) > 1048576) {
 		return 0
 	}
-	if port.CellsAt(computed, 27) <= 0 {
-		svgasset.SaCopy(content, 0, port.CellsLen(content), out)
+	if computedV[27] <= 0 {
+		svgasset.SaCopy(content, 0, int32(len(contentV)), out)
 		return 1
 	}
 	var reference *port.Bytes = port.NewBytes()
@@ -323,28 +332,28 @@ func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	var cw int32 = vw
 	var ch int32 = vh
 	var clipTolerance int32 = tolerance
-	scCopyRaw(styles, values, port.CellsAt(computed, 27), reference)
+	scCopyRaw(styles, values, computedV[27], reference)
 	var clip int32 = svggradient.GrFind(nodes, attrs, text, port.BytesBlob(reference))
 	if clip < 0 {
-		svgasset.SaCopy(content, 0, port.CellsLen(content), out)
+		svgasset.SaCopy(content, 0, int32(len(contentV)), out)
 		return 1
 	}
 	if svgdata.SdIs(text, dom.NodeAt(nodes, clip, dom.NfStart()), dom.NodeAt(nodes, clip, dom.NfSpan()), svgdata.SnClipPath()) == 0 {
-		svgasset.SaCopy(content, 0, port.CellsLen(content), out)
+		svgasset.SaCopy(content, 0, int32(len(contentV)), out)
 		return 1
 	}
 	svgparse.SvMatrix(matrix, 65536, 0, 0, 65536, 0, 0)
 	svgdata.SdAttr(nodes, attrs, text, clip, svgdata.SnClipPathUnits(), 0, units)
 	if svgdata.SdBlobIs(port.BytesBlob(units), 0, port.BytesLen(units), svgdata.SnObjectBoundingBox()) == 1 {
 		if port.CellsLen(referenceBox) != 4 {
-			svgasset.SaCopy(content, 0, port.CellsLen(content), out)
+			svgasset.SaCopy(content, 0, int32(len(contentV)), out)
 			return 1
 		}
 		svgasset.SaCopy(referenceBox, 0, 4, bounds)
 		var w int32 = port.CellsAt(bounds, 2) - port.CellsAt(bounds, 0)
 		var h int32 = port.CellsAt(bounds, 3) - port.CellsAt(bounds, 1)
 		if (w <= 0) || (h <= 0) {
-			svgasset.SaCopy(content, 0, port.CellsLen(content), out)
+			svgasset.SaCopy(content, 0, int32(len(contentV)), out)
 			return 1
 		}
 		if (w > 2097152) || (h > 2097152) {
@@ -379,22 +388,24 @@ func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	if scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, clip, paint, cw, ch, tolerance, depth+1, mask, referenceBox, clipEffects) == 0 {
 		return 0
 	}
-	if (port.CellsLen(out) + port.CellsLen(clipEffects) + port.CellsLen(content)) > 1048576 {
+	if (port.CellsLen(out) + port.CellsLen(clipEffects) + int32(len(contentV))) > 1048576 {
 		return 0
 	}
 	port.CellsPush(out, 20)
-	port.CellsPush(out, 3+port.CellsLen(clipEffects)+port.CellsLen(content))
+	port.CellsPush(out, 3+port.CellsLen(clipEffects)+int32(len(contentV)))
 	port.CellsPush(out, vectorpath.VpDiv(int64(vw), int64(16)))
 	port.CellsPush(out, vectorpath.VpDiv(int64(vh), int64(16)))
 	port.CellsPush(out, port.CellsLen(clipEffects))
 	svgasset.SaCopy(clipEffects, 0, port.CellsLen(clipEffects), out)
-	svgasset.SaCopy(content, 0, port.CellsLen(content), out)
+	svgasset.SaCopy(content, 0, int32(len(contentV)), out)
 	return 1
 }
 
 func ScWrapText(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, out *port.Cells) int32 {
-	if port.CellsAt(computed, 27) <= 0 {
-		svgasset.SaCopy(content, 0, port.CellsLen(content), out)
+	computedV := computed.V
+	contentV := content.V
+	if computedV[27] <= 0 {
+		svgasset.SaCopy(content, 0, int32(len(contentV)), out)
 		return 1
 	}
 	var geometry *port.Cells = port.NewCells()

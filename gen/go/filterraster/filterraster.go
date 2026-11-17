@@ -18,16 +18,18 @@ import (
 )
 
 func frCopy(source *port.Cells, from int32, end int32, out *port.Cells) int32 {
+	sourceV := source.V
 	var p int32 = from
 	for p < end {
-		port.CellsPush(out, port.CellsAt(source, p))
+		port.CellsPush(out, sourceV[p])
 		p += 1
 	}
 	return 0
 }
 
 func frPoint(matrix *port.Cells, x int32, y int32, origin int32, pitch int32, axis int32) int32 {
-	var value int64 = (((int64(port.CellsAt(matrix, axis)) * int64(x)) + (int64(port.CellsAt(matrix, axis+2)) * int64(y))) / int64(65536)) + int64(port.CellsAt(matrix, axis+4))
+	matrixV := matrix.V
+	var value int64 = (((int64(matrixV[axis]) * int64(x)) + (int64(matrixV[axis+2]) * int64(y))) / int64(65536)) + int64(matrixV[axis+4])
 	return shadowraster.SrClipPoint(((value - (int64(origin) * int64(16))) * int64(16)) / int64(pitch))
 }
 
@@ -40,6 +42,7 @@ func frEdge(edges *port.Cells, x0 int32, y0 int32, x1 int32, y1 int32) int32 {
 }
 
 func frPath(source *port.Cells, from int32, end int32, matrix *port.Cells, x int32, y int32, pitch int32, edges *port.Cells) int32 {
+	sourceV := source.V
 	port.CellsDrop(edges, 0)
 	var p int32 = from
 	var px int32 = 0
@@ -48,14 +51,14 @@ func frPath(source *port.Cells, from int32, end int32, matrix *port.Cells, x int
 	var sy int32 = 0
 	var open int32 = 0
 	for p < end {
-		var op int32 = port.CellsAt(source, p)
-		var count int32 = port.CellsAt(source, p+1)
+		var op int32 = sourceV[p]
+		var count int32 = sourceV[p+1]
 		if (count < 0) || ((p + 2 + count) > end) {
 			return -1
 		}
 		if (op == 1) || (op == 2) {
-			var qx int32 = frPoint(matrix, port.CellsAt(source, p+2), port.CellsAt(source, p+3), x, pitch, 0)
-			var qy int32 = frPoint(matrix, port.CellsAt(source, p+2), port.CellsAt(source, p+3), y, pitch, 1)
+			var qx int32 = frPoint(matrix, sourceV[p+2], sourceV[p+3], x, pitch, 0)
+			var qy int32 = frPoint(matrix, sourceV[p+2], sourceV[p+3], y, pitch, 1)
 			if op == 1 {
 				if open == 1 {
 					frEdge(edges, px, py, sx, sy)
@@ -70,12 +73,12 @@ func frPath(source *port.Cells, from int32, end int32, matrix *port.Cells, x int
 			py = qy
 		}
 		if op == 3 {
-			var ax int32 = frPoint(matrix, port.CellsAt(source, p+2), port.CellsAt(source, p+3), x, pitch, 0)
-			var ay int32 = frPoint(matrix, port.CellsAt(source, p+2), port.CellsAt(source, p+3), y, pitch, 1)
-			var bx int32 = frPoint(matrix, port.CellsAt(source, p+4), port.CellsAt(source, p+5), x, pitch, 0)
-			var by int32 = frPoint(matrix, port.CellsAt(source, p+4), port.CellsAt(source, p+5), y, pitch, 1)
-			var qx int32 = frPoint(matrix, port.CellsAt(source, p+6), port.CellsAt(source, p+7), x, pitch, 0)
-			var qy int32 = frPoint(matrix, port.CellsAt(source, p+6), port.CellsAt(source, p+7), y, pitch, 1)
+			var ax int32 = frPoint(matrix, sourceV[p+2], sourceV[p+3], x, pitch, 0)
+			var ay int32 = frPoint(matrix, sourceV[p+2], sourceV[p+3], y, pitch, 1)
+			var bx int32 = frPoint(matrix, sourceV[p+4], sourceV[p+5], x, pitch, 0)
+			var by int32 = frPoint(matrix, sourceV[p+4], sourceV[p+5], y, pitch, 1)
+			var qx int32 = frPoint(matrix, sourceV[p+6], sourceV[p+7], x, pitch, 0)
+			var qy int32 = frPoint(matrix, sourceV[p+6], sourceV[p+7], y, pitch, 1)
 			glyphpath.GyCubic(edges, px, py, ax, ay, bx, by, qx, qy)
 			px = qx
 			py = qy
@@ -138,6 +141,7 @@ func frMatch(source *port.Cells, start int32, end int32, begin int32, finish int
 }
 
 func FrRenderBudget(source *port.Cells, from int32, end int32, faces [][]byte, data *port.Cells, rows *port.Cells, parent *port.Cells, clip *port.Cells, bgbase int32, x int32, y int32, pitch int32, w int32, h int32, depth int32, alphaOnly int32, pixels *port.Cells, limitBudget *port.Cells) int32 {
+	clipV := clip.V
 	if (depth > 16) || ((w <= 0) || ((h <= 0) || ((w * h) > 262144))) {
 		return -1
 	}
@@ -151,7 +155,7 @@ func FrRenderBudget(source *port.Cells, from int32, end int32, faces [][]byte, d
 	var blend int32 = 0
 	var textMode int32 = 0
 	frCopy(parent, 0, 6, matrices)
-	if port.CellsLen(clip) == area {
+	if int32(len(clipV)) == area {
 		frCopy(clip, 0, area, masks)
 	} else {
 		var fill int32 = 0
@@ -309,7 +313,8 @@ func FrRender(source *port.Cells, from int32, end int32, faces [][]byte, data *p
 }
 
 func frInflate(data *port.Cells, from int32, count int32, expected int32, raw *port.Cells) int32 {
-	if (from < 0) || ((count < 0) || ((from + count) > port.CellsLen(data))) {
+	dataV := data.V
+	if (from < 0) || ((count < 0) || ((from + count) > int32(len(dataV)))) {
 		return -1
 	}
 	if (expected < 0) || (expected > 33554432) {
@@ -327,8 +332,9 @@ func frInflate(data *port.Cells, from int32, count int32, expected int32, raw *p
 }
 
 func frInverse(matrix *port.Cells, inverse *port.Cells) int32 {
+	matrixV := matrix.V
 	port.CellsDrop(inverse, 0)
-	var det int64 = (int64(port.CellsAt(matrix, 0)) * int64(port.CellsAt(matrix, 3))) - (int64(port.CellsAt(matrix, 1)) * int64(port.CellsAt(matrix, 2)))
+	var det int64 = (int64(matrixV[0]) * int64(matrixV[3])) - (int64(matrixV[1]) * int64(matrixV[2]))
 	var i int32 = 0
 	if det == int64(0) {
 		return -1
@@ -345,7 +351,7 @@ func frInverse(matrix *port.Cells, inverse *port.Cells) int32 {
 		if (i == 1) || (i == 2) {
 			sign = int64(-1)
 		}
-		var value int64 = ((int64(port.CellsAt(matrix, at)) * sign) * int64(4294967296)) / det
+		var value int64 = ((int64(matrixV[at]) * sign) * int64(4294967296)) / det
 		if (value > int64(134217728)) || (value < int64(-134217728)) {
 			return -1
 		}
@@ -356,12 +362,13 @@ func frInverse(matrix *port.Cells, inverse *port.Cells) int32 {
 }
 
 func frDecode(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells, alpha *port.Cells, info *port.Cells) int32 {
+	rowsV := rows.V
 	var base int32 = id * 13
-	var w int32 = port.CellsAt(rows, base+2)
-	var h int32 = port.CellsAt(rows, base+3)
-	var c int32 = port.CellsAt(rows, base+4)
-	var depth int32 = port.CellsAt(rows, base+7)
-	var kind int32 = port.CellsAt(rows, base+6)
+	var w int32 = rowsV[base+2]
+	var h int32 = rowsV[base+3]
+	var c int32 = rowsV[base+4]
+	var depth int32 = rowsV[base+7]
+	var kind int32 = rowsV[base+6]
 	var stride int32 = (((w * c) * depth) + 7) / 8
 	var from int32 = 0
 	if (w <= 0) || ((h <= 0) || ((int64(w) * int64(h)) > int64(4194304))) {
@@ -374,16 +381,16 @@ func frDecode(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells, alp
 		stride += 1
 		from = 1
 	}
-	if frInflate(data, port.CellsAt(rows, base), port.CellsAt(rows, base+1), stride*h, raw) < 0 {
+	if frInflate(data, rowsV[base], rowsV[base+1], stride*h, raw) < 0 {
 		return -1
 	}
 	if kind == 1 {
 		pngread.PrUnfilter(raw, 0, stride-1, h, ((c*depth)+7)/8)
 	}
-	var aDepth int32 = port.CellsAt(rows, base+12)
+	var aDepth int32 = rowsV[base+12]
 	var aStride int32 = ((w * aDepth) + 7) / 8
-	if port.CellsAt(rows, base+11) > 0 {
-		if frInflate(data, port.CellsAt(rows, base+10), port.CellsAt(rows, base+11), aStride*h, alpha) < 0 {
+	if rowsV[base+11] > 0 {
+		if frInflate(data, rowsV[base+10], rowsV[base+11], aStride*h, alpha) < 0 {
 			return -1
 		}
 	}
@@ -394,41 +401,45 @@ func frDecode(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells, alp
 }
 
 func frPixel(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells, alpha *port.Cells, info *port.Cells, x int32, y int32, alphaOnly int32) int32 {
+	dataV := data.V
+	rowsV := rows.V
+	alphaV := alpha.V
+	infoV := info.V
 	var base int32 = id * 13
-	var c int32 = port.CellsAt(rows, base+4)
-	var depth int32 = port.CellsAt(rows, base+7)
+	var c int32 = rowsV[base+4]
+	var depth int32 = rowsV[base+7]
 	var r int32 = 255
 	var g int32 = 255
 	var b int32 = 255
 	var a int32 = 255
-	if port.CellsLen(alpha) > 0 {
-		a = pngread.PrScale(pngread.PrSampleAt(alpha, 0, port.CellsAt(info, 2), port.CellsAt(rows, base+12), 1, x, y, 0), port.CellsAt(rows, base+12))
+	if int32(len(alphaV)) > 0 {
+		a = pngread.PrScale(pngread.PrSampleAt(alpha, 0, infoV[2], rowsV[base+12], 1, x, y, 0), rowsV[base+12])
 	}
 	if alphaOnly == 0 {
-		var v int32 = pngread.PrSampleAt(raw, port.CellsAt(info, 1), port.CellsAt(info, 0), depth, c, x, y, 0)
-		if port.CellsAt(rows, base+9) > 0 {
-			var palette int32 = port.CellsAt(rows, base+8) + (v * 3)
-			if (palette + 2) >= port.CellsLen(data) {
+		var v int32 = pngread.PrSampleAt(raw, infoV[1], infoV[0], depth, c, x, y, 0)
+		if rowsV[base+9] > 0 {
+			var palette int32 = rowsV[base+8] + (v * 3)
+			if (palette + 2) >= int32(len(dataV)) {
 				return 0
 			}
-			r = port.CellsAt(data, palette)
-			g = port.CellsAt(data, palette+1)
-			b = port.CellsAt(data, palette+2)
+			r = dataV[palette]
+			g = dataV[palette+1]
+			b = dataV[palette+2]
 		} else {
 			r = pngread.PrScale(v, depth)
 			g = r
 			b = r
 			if c == 3 {
-				g = pngread.PrScale(pngread.PrSampleAt(raw, port.CellsAt(info, 1), port.CellsAt(info, 0), depth, c, x, y, 1), depth)
-				b = pngread.PrScale(pngread.PrSampleAt(raw, port.CellsAt(info, 1), port.CellsAt(info, 0), depth, c, x, y, 2), depth)
+				g = pngread.PrScale(pngread.PrSampleAt(raw, infoV[1], infoV[0], depth, c, x, y, 1), depth)
+				b = pngread.PrScale(pngread.PrSampleAt(raw, infoV[1], infoV[0], depth, c, x, y, 2), depth)
 			}
 		}
 	}
 	var color int32 = filtermath.FmPack(r, g, b, a)
-	var flags int32 = port.CellsAt(rows, base+5)
+	var flags int32 = rowsV[base+5]
 	if (alphaOnly == 0) && (flags >= 8) {
 		var program int32 = (flags / 8) - 1
-		if (program < 0) || ((program + 1) >= port.CellsLen(data)) {
+		if (program < 0) || ((program + 1) >= int32(len(dataV))) {
 			return 0
 		}
 		color = filtermath.FmTint(data, program, color)
@@ -437,6 +448,7 @@ func frPixel(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells, alph
 }
 
 func frPictureBudget(id int32, dx int32, dy int32, width int32, height int32, faces [][]byte, data *port.Cells, rows *port.Cells, parent *port.Cells, clip *port.Cells, bgbase int32, x int32, y int32, pitch int32, w int32, h int32, depth int32, alphaOnly int32, pixels *port.Cells, limitBudget *port.Cells) int32 {
+	clipV := clip.V
 	surface.SuNewBudget(pixels, w, h, limitBudget)
 	if (id < 0) || (((id * 13) + 12) >= port.CellsLen(rows)) {
 		return 0
@@ -503,8 +515,8 @@ func frPictureBudget(id int32, dx int32, dy int32, width int32, height int32, fa
 					color = frPixel(id, data, rows, raw, alpha, info, int32(lx/int64(1024)), int32(ly/int64(1024)), alphaOnly)
 				}
 				a = shadowvalue.SvAlpha(color)
-				if port.CellsLen(clip) == (w * h) {
-					a = surface.SuMul(a, port.CellsAt(clip, (py*w)+px))
+				if int32(len(clipV)) == (w * h) {
+					a = surface.SuMul(a, clipV[(py*w)+px])
 				}
 				surface.SuOver(pixels, px, py, filtermath.FmComponent(color, 0), filtermath.FmComponent(color, 1), filtermath.FmComponent(color, 2), a)
 			}

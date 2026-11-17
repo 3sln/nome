@@ -36,31 +36,38 @@ func GlUnnamed() int32 {
 }
 
 func GlLines(lines *port.Cells) int32 {
-	return port.CellsLen(lines) / 2
+	linesV := lines.V
+	return int32(len(linesV)) / 2
 }
 
 func GlNameOf(lines *port.Cells, i int32) int32 {
-	return port.CellsAt(lines, i*2)
+	linesV := lines.V
+	return linesV[i*2]
 }
 
 func GlLineOf(lines *port.Cells, i int32) int32 {
-	return port.CellsAt(lines, (i*2)+1)
+	linesV := lines.V
+	return linesV[(i*2)+1]
 }
 
 func GlKind(vals *port.Cells, side int32) int32 {
-	return port.CellsAt(vals, side*4)
+	valsV := vals.V
+	return valsV[side*4]
 }
 
 func GlInt(vals *port.Cells, side int32) int32 {
-	return port.CellsAt(vals, (side*4)+1)
+	valsV := vals.V
+	return valsV[(side*4)+1]
 }
 
 func GlName(vals *port.Cells, side int32) int32 {
-	return port.CellsAt(vals, (side*4)+2)
+	valsV := vals.V
+	return valsV[(side*4)+2]
 }
 
 func GlArea(vals *port.Cells, side int32) int32 {
-	return port.CellsAt(vals, (side*4)+3)
+	valsV := vals.V
+	return valsV[(side*4)+3]
 }
 
 func GlExplicitEnd(tracks int32) int32 {

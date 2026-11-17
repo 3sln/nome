@@ -263,8 +263,9 @@ func PsFootnoteMarker() int32 {
 }
 
 func opWidth(prog *port.Cells, at int32) int32 {
+	progV := prog.V
 	// How many cells the instruction at `at` occupies.
-	var op int32 = port.CellsAt(prog, at)
+	var op int32 = progV[at]
 	if (op == OpUniversal()) || (op == opImplicit()) {
 		return 2
 	}
@@ -296,13 +297,13 @@ func opWidth(prog *port.Cells, at int32) int32 {
 		return 4
 	}
 	if op == OpSub() {
-		return 3 + port.CellsAt(prog, at+2)
+		return 3 + progV[at+2]
 	}
 	if op == OpPart() {
-		return 2 + port.CellsAt(prog, at+1)
+		return 2 + progV[at+1]
 	}
 	if op == OpLevels() {
-		return 2 + port.CellsAt(prog, at+1)
+		return 2 + progV[at+1]
 	}
 	return 2
 }
@@ -369,22 +370,26 @@ func lower(c int32) int32 {
 }
 
 func tk(toks *port.Cells, i int32) int32 {
-	return port.CellsAt(toks, i)
+	toksV := toks.V
+	return toksV[i]
 }
 
 func tstart(toks *port.Cells, i int32) int32 {
-	return port.CellsAt(toks, i+1)
+	toksV := toks.V
+	return toksV[i+1]
 }
 
 func tspan(toks *port.Cells, i int32) int32 {
-	return port.CellsAt(toks, i+2)
+	toksV := toks.V
+	return toksV[i+2]
 }
 
 func usable(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// Past comments and the tokenizer's flag tokens.
 	var j int32 = i
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k != csstokens.CtComment() {
 			if k < 25 {
 				return j
@@ -396,9 +401,10 @@ func usable(toks *port.Cells, i int32, n int32) int32 {
 }
 
 func nospace(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	var j int32 = usable(toks, i, n)
 	for j < n {
-		if port.CellsAt(toks, j) != csstokens.CtWhitespace() {
+		if toksV[j] != csstokens.CtWhitespace() {
 			return j
 		}
 		j = usable(toks, j+3, n)
@@ -407,16 +413,17 @@ func nospace(toks *port.Cells, i int32, n int32) int32 {
 }
 
 func delimIs(b []byte, toks *port.Cells, i int32, c int32) int32 {
+	toksV := toks.V
 	// Is the token at `i` the delim `c`? Delims are one character, so
 	// a single byte settles it -- except for a multi-byte one, which
 	// cannot equal an ASCII operator anyway.
-	if port.CellsAt(toks, i) != csstokens.CtDelim() {
+	if toksV[i] != csstokens.CtDelim() {
 		return 0
 	}
-	if port.CellsAt(toks, i+2) != 1 {
+	if toksV[i+2] != 1 {
 		return 0
 	}
-	if port.BlobU8(b, port.CellsAt(toks, i+1)) != c {
+	if port.BlobU8(b, toksV[i+1]) != c {
 		return 0
 	}
 	return 1
@@ -467,18 +474,19 @@ func attrOpTokens(op int32) int32 {
 }
 
 func attrFlag(b []byte, toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// An `i` or `s` flag after an attribute value. 1 for insensitive,
 	// 2 for sensitive, 0 for neither.
 	if i >= n {
 		return 0
 	}
-	if port.CellsAt(toks, i) != csstokens.CtIdent() {
+	if toksV[i] != csstokens.CtIdent() {
 		return 0
 	}
-	if port.CellsAt(toks, i+2) != 1 {
+	if toksV[i+2] != 1 {
 		return 0
 	}
-	var c int32 = port.BlobU8(b, port.CellsAt(toks, i+1))
+	var c int32 = port.BlobU8(b, toksV[i+1])
 	if c == 105 {
 		return 1
 	}
@@ -515,6 +523,7 @@ func ifFlag(flagged int32, flag int32) int32 {
 }
 
 func closeAt(toks *port.Cells, flagged int32, flag int32, n int32) int32 {
+	toksV := toks.V
 	// The `]`, or where it would have been. AN UNCLOSED `[` IS VALID:
 	// CSS Syntax closes an open block at end of input, so
 	// `[align="center"` is a complete attribute selector and the
@@ -524,13 +533,14 @@ func closeAt(toks *port.Cells, flagged int32, flag int32, n int32) int32 {
 	if k >= n {
 		return n - 3
 	}
-	if port.CellsAt(toks, k) != csstokens.CtRbracket() {
+	if toksV[k] != csstokens.CtRbracket() {
 		return -1
 	}
 	return k
 }
 
 func attrNameAt(b []byte, toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// Past an attribute's namespace prefix, if it has one.
 	//
 	// `[*|title]` is any namespace and `[|title]` is none; both are
@@ -553,7 +563,7 @@ func attrNameAt(b []byte, toks *port.Cells, i int32, n int32) int32 {
 		}
 		return nospace(toks, bar+3, n)
 	}
-	if port.CellsAt(toks, i) == csstokens.CtIdent() {
+	if toksV[i] == csstokens.CtIdent() {
 		var bar int32 = nospace(toks, i+3, n)
 		if (bar + 3) < n {
 			if (delimIs(b, toks, bar, 124) == 1) && (delimIs(b, toks, bar+3, 61) == 0) {
@@ -565,7 +575,8 @@ func attrNameAt(b []byte, toks *port.Cells, i int32, n int32) int32 {
 }
 
 func attrNamespace(b []byte, toks *port.Cells, from int32, name int32) int32 {
-	if (name < 0) || (from >= port.CellsLen(toks)) {
+	toksV := toks.V
+	if (name < 0) || (from >= int32(len(toksV))) {
 		return -1
 	}
 	if from == name {
@@ -585,6 +596,7 @@ func attrNamespace(b []byte, toks *port.Cells, from int32, name int32) int32 {
 }
 
 func Attribute(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// `[name]`, `[name op value]`, with an optional `i`/`s` flag.
 	// Answers where it ends, or -1 for a selector to throw away.
 	var from int32 = nospace(toks, i, n)
@@ -599,14 +611,14 @@ func Attribute(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) in
 	if nameAt >= n {
 		return -1
 	}
-	if port.CellsAt(toks, nameAt) != csstokens.CtIdent() {
+	if toksV[nameAt] != csstokens.CtIdent() {
 		return -1
 	}
 	var after int32 = nospace(toks, nameAt+3, n)
 	if after >= n {
 		return -1
 	}
-	if port.CellsAt(toks, after) == csstokens.CtRbracket() {
+	if toksV[after] == csstokens.CtRbracket() {
 		port.CellsPush(out, OpAttr())
 		port.CellsPush(out, nameAt)
 		port.CellsPush(out, AtExists())
@@ -622,7 +634,7 @@ func Attribute(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) in
 	if val >= n {
 		return -1
 	}
-	if valueOk(port.CellsAt(toks, val)) == 0 {
+	if valueOk(toksV[val]) == 0 {
 		return -1
 	}
 	var flagged int32 = nospace(toks, val+3, n)
@@ -660,16 +672,18 @@ func digitsValue(b []byte, at int32, span int32) int32 {
 }
 
 func nameSpan(toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// A pseudo's NAME length. A function token spans its `(` as well --
 	// every CSS token spans its source -- so `nth-child(` is ten
 	// characters and the name is nine.
-	if port.CellsAt(toks, i) == csstokens.CtFunction() {
-		return port.CellsAt(toks, i+2) - 1
+	if toksV[i] == csstokens.CtFunction() {
+		return toksV[i+2] - 1
 	}
-	return port.CellsAt(toks, i+2)
+	return toksV[i+2]
 }
 
 func nameIs(b []byte, toks *port.Cells, i int32, span int32, a int32, c int32, d int32, e int32, f int32, g int32, h int32, j int32) int32 {
+	toksV := toks.V
 	// Is the name at `i` these bytes, lowercased? Up to eight, padded
 	// with -1. Selector keywords are short and there are forty of
 	// them; a table would be a table of forty two-byte rows, and this
@@ -677,7 +691,7 @@ func nameIs(b []byte, toks *port.Cells, i int32, span int32, a int32, c int32, d
 	if nameSpan(toks, i) != span {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, i+1)
+	var at int32 = toksV[i+1]
 	if lower(port.BlobU8(b, at)) != a {
 		return 0
 	}
@@ -835,8 +849,9 @@ func PseudoCode(b []byte, toks *port.Cells, i int32) int32 {
 }
 
 func footnoteElementCode(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	if nameIs(b, toks, i, 13, 102, 111, 111, 116, 110, 111, 116, 101) == 1 {
-		var at int32 = port.CellsAt(toks, i+1)
+		var at int32 = toksV[i+1]
 		if lower(port.BlobU8(b, at+8)) != 45 {
 			return 0
 		}
@@ -855,7 +870,7 @@ func footnoteElementCode(b []byte, toks *port.Cells, i int32) int32 {
 		return PsFootnoteCall()
 	}
 	if nameIs(b, toks, i, 15, 102, 111, 111, 116, 110, 111, 116, 101) == 1 {
-		var at2 int32 = port.CellsAt(toks, i+1)
+		var at2 int32 = toksV[i+1]
 		if lower(port.BlobU8(b, at2+8)) != 45 {
 			return 0
 		}
@@ -977,13 +992,14 @@ func takesNth(code int32) int32 {
 }
 
 func balancedEnd(toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// Past the `)` that closes the function opened just before `i`,
 	// counting nested parens. Used to find a functional pseudo's
 	// argument range without parsing it twice.
 	var j int32 = i
 	var depth int32 = 1
 	for j < n {
-		var k int32 = port.CellsAt(toks, j)
+		var k int32 = toksV[j]
 		if k == csstokens.CtFunction() {
 			depth += 1
 		}
@@ -1015,6 +1031,7 @@ func NsqNamed() int32 {
 }
 
 func prefixKind(b []byte, toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
 	// Which namespace prefix, if any, stands at `i`. A prefix is
 	// whatever is followed by a `|` that is not a `|=`, so this looks
 	// one token past before deciding.
@@ -1034,7 +1051,7 @@ func prefixKind(b []byte, toks *port.Cells, i int32, n int32) int32 {
 	if delimIs(b, toks, i, 42) == 1 {
 		return NsqAny()
 	}
-	if port.CellsAt(toks, i) == csstokens.CtIdent() {
+	if toksV[i] == csstokens.CtIdent() {
 		return NsqNamed()
 	}
 	return NsqDefault()
@@ -1053,17 +1070,18 @@ func pastPrefix(b []byte, toks *port.Cells, i int32, n int32, kind int32) int32 
 }
 
 func outPseudoCode(out *port.Cells, mark int32) int32 {
+	outV := out.V
 	// Which pseudo the instruction written at `mark` is, or 0 for one
 	// that is not a pseudo at all.
-	var op int32 = port.CellsAt(out, mark)
+	var op int32 = outV[mark]
 	if op == OpPart() {
 		return PsPart()
 	}
 	if op == OpPseudo() {
-		return port.CellsAt(out, mark+1)
+		return outV[mark+1]
 	}
 	if op == OpSub() {
-		return port.CellsAt(out, mark+1)
+		return outV[mark+1]
 	}
 	return 0
 }
@@ -1341,6 +1359,7 @@ func levelsArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32)
 }
 
 func partArg(out *port.Cells, toks *port.Cells, i int32, shut int32) int32 {
+	toksV := toks.V
 	// `::part(a b)` -- one or more identifiers, and NOT a selector.
 	// `<ident>+`, so `::part()` is a refusal and `::part(.a)` is too.
 	//
@@ -1353,7 +1372,7 @@ func partArg(out *port.Cells, toks *port.Cells, i int32, shut int32) int32 {
 	var at int32 = nospace(toks, i, shut)
 	port.CellsPush(out, 0)
 	for at < shut {
-		if port.CellsAt(toks, at) != csstokens.CtIdent() {
+		if toksV[at] != csstokens.CtIdent() {
 			return -1
 		}
 		port.CellsPush(out, at)
@@ -1364,7 +1383,7 @@ func partArg(out *port.Cells, toks *port.Cells, i int32, shut int32) int32 {
 		return -1
 	}
 	port.CellsSet(out, slot, count)
-	if shut >= port.CellsLen(toks) {
+	if shut >= int32(len(toksV)) {
 		return shut
 	}
 	return shut + 3
@@ -1392,6 +1411,7 @@ func slottedArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32
 }
 
 func langArg(out *port.Cells, toks *port.Cells, i int32, shut int32) int32 {
+	toksV := toks.V
 	// `:lang(en)`. One identifier, and the match is a prefix test on the
 	// element's language -- which is why the token is kept rather than
 	// a code: there is no closed set of language tags.
@@ -1399,7 +1419,7 @@ func langArg(out *port.Cells, toks *port.Cells, i int32, shut int32) int32 {
 	if at >= shut {
 		return -1
 	}
-	if port.CellsAt(toks, at) != csstokens.CtIdent() {
+	if toksV[at] != csstokens.CtIdent() {
 		return -1
 	}
 	if nospace(toks, at+3, shut) != shut {
@@ -1476,10 +1496,11 @@ func identStep(b []byte, toks *port.Cells, i int32) int32 {
 }
 
 func dashedNdash(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// `-n-1` -- a leading `-`, then `n-` and digits. One identifier,
 	// because a name may hold both. Answers the digits, or 0.
-	var span int32 = port.CellsAt(toks, i+2)
-	var at int32 = port.CellsAt(toks, i+1)
+	var span int32 = toksV[i+2]
+	var at int32 = toksV[i+1]
 	if span < 4 {
 		return 0
 	}
@@ -1509,24 +1530,26 @@ func dashedNdash(b []byte, toks *port.Cells, i int32) int32 {
 }
 
 func dimNumberSpan(toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// A dimension's NUMERIC part, which is the token's span less its
 	// unit's. `4n-1` spans four characters and its number is one --
 	// reading the whole span for digits gives 41, because `digits-value`
 	// skips the letters and keeps accumulating.
 	var u int32 = i + 3
-	if port.CellsAt(toks, u) != 27 {
-		return port.CellsAt(toks, i+2)
+	if toksV[u] != 27 {
+		return toksV[i+2]
 	}
-	return port.CellsAt(toks, i+2) - port.CellsAt(toks, u+2)
+	return toksV[i+2] - toksV[u+2]
 }
 
 func nameNdash(b []byte, toks *port.Cells, u int32) int32 {
+	toksV := toks.V
 	// If the name at `u` is `n-` and then digits, those digits; zero
 	// otherwise. Shared by a dimension's unit (`4n-1`) and a bare
 	// identifier (`-n-1`), which the tokenizer spells differently and
 	// the grammar treats the same.
-	var span int32 = port.CellsAt(toks, u+2)
-	var at int32 = port.CellsAt(toks, u+1)
+	var span int32 = toksV[u+2]
+	var at int32 = toksV[u+1]
 	if span < 3 {
 		return 0
 	}
@@ -1553,25 +1576,27 @@ func nameNdash(b []byte, toks *port.Cells, u int32) int32 {
 }
 
 func unitNdash(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// The same, for a dimension's unit token.
 	var u int32 = i + 3
-	if port.CellsAt(toks, u) != 27 {
+	if toksV[u] != 27 {
 		return 0
 	}
 	return nameNdash(b, toks, u)
 }
 
 func unitIsN(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// Is a dimension's unit exactly `n`? The unit token follows the
 	// dimension, which is how the tokenizer carries it.
 	var u int32 = i + 3
-	if port.CellsAt(toks, u) != 27 {
+	if toksV[u] != 27 {
 		return 0
 	}
-	if port.CellsAt(toks, u+2) != 1 {
+	if toksV[u+2] != 1 {
 		return 0
 	}
-	var c int32 = port.BlobU8(b, port.CellsAt(toks, u+1))
+	var c int32 = port.BlobU8(b, toksV[u+1])
 	if c == 110 {
 		return 1
 	}
@@ -1582,12 +1607,13 @@ func unitIsN(b []byte, toks *port.Cells, i int32) int32 {
 }
 
 func nameIsNdash(b []byte, toks *port.Cells, u int32, lead int32) int32 {
+	toksV := toks.V
 	// Is the name at `u` exactly `n-`, or `-n-` when `lead`? That is
 	// the spec's ndash-dimension, and `3n- 1` is how it is written --
 	// the tokenizer folds the hyphen into the unit, so the B that
 	// follows is SIGNLESS and negative.
-	var span int32 = port.CellsAt(toks, u+2)
-	var at int32 = port.CellsAt(toks, u+1)
+	var span int32 = toksV[u+2]
+	var at int32 = toksV[u+1]
 	if lead == 0 {
 		if span != 2 {
 			return 0
@@ -1637,10 +1663,11 @@ func finishNegated(out *port.Cells, b []byte, toks *port.Cells, i int32, shut in
 }
 
 func signedNumber(b []byte, toks *port.Cells, j int32) int32 {
+	toksV := toks.V
 	// Does this number token carry its own sign? `+1` does and `1` does
 	// not, and the An+B grammar cares: after an `n` the B must be
 	// SIGNED if it is one token and UNSIGNED if the sign is its own.
-	var c int32 = port.BlobU8(b, port.CellsAt(toks, j+1))
+	var c int32 = port.BlobU8(b, toksV[j+1])
 	if c == 43 {
 		return 1
 	}
@@ -1695,6 +1722,7 @@ func finishAnb(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32,
 }
 
 func isIntegerTok(toks *port.Cells, i int32, shut int32) int32 {
+	toksV := toks.V
 	// AN+B TAKES INTEGERS ONLY: `3.1` is not a valid An+B and neither
 	// is `3.1n`. The tokenizer already knows -- it emits an integer
 	// flag token beside a number whose type is integer -- so this asks
@@ -1705,7 +1733,7 @@ func isIntegerTok(toks *port.Cells, i int32, shut int32) int32 {
 	// fixed offset.
 	var f int32 = i + 3
 	for f < shut {
-		var k int32 = port.CellsAt(toks, f)
+		var k int32 = toksV[f]
 		if k == 26 {
 			return 1
 		}
@@ -1849,22 +1877,24 @@ func combinator(b []byte, toks *port.Cells, i int32) int32 {
 }
 
 func hadSpace(toks *port.Cells, spaced int32, after int32) int32 {
+	toksV := toks.V
 	// Was there whitespace between the last compound and this one?
 	if spaced >= after {
 		return 0
 	}
-	if port.CellsAt(toks, spaced) == csstokens.CtWhitespace() {
+	if toksV[spaced] == csstokens.CtWhitespace() {
 		return 1
 	}
 	return 0
 }
 
 func hadElement(out *port.Cells, mark int32) int32 {
+	outV := out.V
 	// Did the compound written from `mark` carry a pseudo-element? One
 	// ENDS a complex selector: `a::before b` names nothing, because
 	// `::before` is not an element to descend from.
 	var i int32 = mark
-	var n int32 = port.CellsLen(out)
+	var n int32 = int32(len(outV))
 	var got int32 = 0
 	for i < n {
 		if IsElementPseudo(outPseudoCode(out, i)) == 1 {
@@ -2046,6 +2076,7 @@ func isCombinator(op int32) int32 {
 }
 
 func ScanCompounds(bounds *port.Cells, prog *port.Cells, at int32, stop int32) int32 {
+	progV := prog.V
 	// The compound boundaries of the complex selector starting at `at`,
 	// as pairs: the combinator that precedes each compound, and where
 	// the compound's instructions begin. Answers how many there are.
@@ -2064,7 +2095,7 @@ func ScanCompounds(bounds *port.Cells, prog *port.Cells, at int32, stop int32) i
 		if i >= stop {
 			more = 0
 		} else {
-			var op int32 = port.CellsAt(prog, i)
+			var op int32 = progV[i]
 			if op == OpEnd() {
 				more = 0
 			} else if op == OpOr() {
@@ -2083,10 +2114,11 @@ func ScanCompounds(bounds *port.Cells, prog *port.Cells, at int32, stop int32) i
 }
 
 func tokTextAt(toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// Where a token's TEXT starts, which is not where the token does:
 	// a hash spans its `#` and a string spans its quotes.
-	var k int32 = port.CellsAt(toks, t)
-	var at int32 = port.CellsAt(toks, t+1)
+	var k int32 = toksV[t]
+	var at int32 = toksV[t+1]
 	if k == csstokens.CtHash() {
 		return at + 1
 	}
@@ -2097,9 +2129,10 @@ func tokTextAt(toks *port.Cells, t int32) int32 {
 }
 
 func tokTextEnd(toks *port.Cells, t int32) int32 {
-	var k int32 = port.CellsAt(toks, t)
-	var at int32 = port.CellsAt(toks, t+1)
-	var span int32 = port.CellsAt(toks, t+2)
+	toksV := toks.V
+	var k int32 = toksV[t]
+	var at int32 = toksV[t+1]
+	var span int32 = toksV[t+2]
 	if k == csstokens.CtString() {
 		return (at + span) - 1
 	}
@@ -2107,6 +2140,7 @@ func tokTextEnd(toks *port.Cells, t int32) int32 {
 }
 
 func TextMatches(text *port.Cells, at int32, span int32, b []byte, toks *port.Cells, t int32, fold int32) int32 {
+	textV := text.V
 	// Does the arena run at `at` equal the token's text? `fold` folds
 	// ASCII case, which is what an HTML type selector and an `i` flag
 	// both want.
@@ -2118,7 +2152,7 @@ func TextMatches(text *port.Cells, at int32, span int32, b []byte, toks *port.Ce
 		if k >= span {
 			return 0
 		}
-		var a int32 = foldIf(port.CellsAt(text, at+k), fold)
+		var a int32 = foldIf(textV[at+k], fold)
 		var c int32 = foldIf(csstokens.NameCp(b, j, to), fold)
 		if a != c {
 			return 0
@@ -2157,10 +2191,11 @@ func FindAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, 
 }
 
 func wordAt(text *port.Cells, at int32, span int32, from int32) int32 {
+	textV := text.V
 	// Past a whitespace-separated word starting at `from`.
 	var j int32 = from
 	for j < span {
-		var c int32 = port.CellsAt(text, at+j)
+		var c int32 = textV[at+j]
 		if c == 32 {
 			return j
 		}
@@ -2182,9 +2217,10 @@ func wordAt(text *port.Cells, at int32, span int32, from int32) int32 {
 }
 
 func wordStart(text *port.Cells, at int32, span int32, from int32) int32 {
+	textV := text.V
 	var j int32 = from
 	for j < span {
-		var c int32 = port.CellsAt(text, at+j)
+		var c int32 = textV[at+j]
 		if c != 32 {
 			if c != 9 {
 				if c != 10 {
@@ -2283,6 +2319,7 @@ func runAt(text *port.Cells, at int32, span int32, b []byte, toks *port.Cells, t
 }
 
 func dashPrefix(text *port.Cells, at int32, span int32, b []byte, toks *port.Cells, t int32, fold int32) int32 {
+	textV := text.V
 	// `[lang|=\
 	// en
 	// \
@@ -2292,7 +2329,7 @@ func dashPrefix(text *port.Cells, at int32, span int32, b []byte, toks *port.Cel
 	if (tlen + 1) >= (span + 1) {
 		return 0
 	}
-	if port.CellsAt(text, at+tlen) != 45 {
+	if textV[at+tlen] != 45 {
 		return 0
 	}
 	return runAt(text, at, span, b, toks, t, 0, tlen, fold)
@@ -2652,6 +2689,7 @@ func headingAttrValue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el
 }
 
 func nonNegativeInteger(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// HTML's rules for parsing non-negative integers, as much of them
 	// as an attribute in this arena can need: leading ASCII
 	// whitespace, then one or more digits. No digits is an error, and
@@ -2675,7 +2713,7 @@ func nonNegativeInteger(text *port.Cells, at int32, span int32) int32 {
 	for more == 1 {
 		if i >= end {
 			more = 0
-		} else if csstokens.CsSpace(port.CellsAt(text, i)) == 1 {
+		} else if csstokens.CsSpace(textV[i]) == 1 {
 			i += 1
 		} else {
 			more = 0
@@ -2686,7 +2724,7 @@ func nonNegativeInteger(text *port.Cells, at int32, span int32) int32 {
 		if i >= end {
 			more = 0
 		} else {
-			var c int32 = port.CellsAt(text, i)
+			var c int32 = textV[i]
 			if csstokens.CsDigit(c) == 1 {
 				v = (v * 10) + (c - 48)
 				if v > 1000000 {
@@ -2719,6 +2757,7 @@ func hasPlainAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int
 }
 
 func arenaByteEq(text *port.Cells, at int32, span int32, k int32, want int32) int32 {
+	textV := text.V
 	// Byte `k` of the run, against `want`. Out of range is a mismatch,
 	// and `want` of -1 is a padding slot that must be past the end.
 	if want < 0 {
@@ -2730,7 +2769,7 @@ func arenaByteEq(text *port.Cells, at int32, span int32, k int32, want int32) in
 	if k >= span {
 		return 0
 	}
-	if port.CellsAt(text, at+k) != want {
+	if textV[at+k] != want {
 		return 0
 	}
 	return 1
@@ -2834,6 +2873,7 @@ func enabledIsh(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 }
 
 func SlottedAt(prog *port.Cells, at int32, stop int32) int32 {
+	progV := prog.V
 	// Where a compound's `::slotted()` instruction is, or -1.
 	var i int32 = at
 	var more int32 = 1
@@ -2841,7 +2881,7 @@ func SlottedAt(prog *port.Cells, at int32, stop int32) int32 {
 		if i >= stop {
 			more = 0
 		} else {
-			var op int32 = port.CellsAt(prog, i)
+			var op int32 = progV[i]
 			if op == OpEnd() {
 				more = 0
 			} else if op == OpOr() {
@@ -2850,7 +2890,7 @@ func SlottedAt(prog *port.Cells, at int32, stop int32) int32 {
 				more = 0
 			} else {
 				if op == OpSub() {
-					if port.CellsAt(prog, i+1) == PsSlotted() {
+					if progV[i+1] == PsSlotted() {
 						return i
 					}
 				}
@@ -2862,6 +2902,7 @@ func SlottedAt(prog *port.Cells, at int32, stop int32) int32 {
 }
 
 func CompoundPseudo(prog *port.Cells, at int32, stop int32) int32 {
+	progV := prog.V
 	// Which pseudo-ELEMENT one compound ends with, or -1 -- the code and
 	// not the instruction, because a caller that has it wants to know
 	// WHAT it is and `slotted-at` and `part-at` above answer WHERE for
@@ -2879,7 +2920,7 @@ func CompoundPseudo(prog *port.Cells, at int32, stop int32) int32 {
 		if i >= stop {
 			more = 0
 		} else {
-			var op int32 = port.CellsAt(prog, i)
+			var op int32 = progV[i]
 			if op == OpEnd() {
 				more = 0
 			} else if op == OpOr() {
@@ -2888,13 +2929,13 @@ func CompoundPseudo(prog *port.Cells, at int32, stop int32) int32 {
 				more = 0
 			} else {
 				if op == OpPseudo() {
-					if IsElementPseudo(port.CellsAt(prog, i+1)) == 1 {
-						got = port.CellsAt(prog, i+1)
+					if IsElementPseudo(progV[i+1]) == 1 {
+						got = progV[i+1]
 					}
 				}
 				if op == OpSub() {
-					if IsElementPseudo(port.CellsAt(prog, i+1)) == 1 {
-						got = port.CellsAt(prog, i+1)
+					if IsElementPseudo(progV[i+1]) == 1 {
+						got = progV[i+1]
 					}
 				}
 				if op == OpPart() {
@@ -2946,6 +2987,7 @@ func findAttrNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el in
 }
 
 func PartAt(prog *port.Cells, at int32, stop int32) int32 {
+	progV := prog.V
 	// Where a compound's `::part()` instruction is, or -1.
 	var i int32 = at
 	var more int32 = 1
@@ -2953,7 +2995,7 @@ func PartAt(prog *port.Cells, at int32, stop int32) int32 {
 		if i >= stop {
 			more = 0
 		} else {
-			var op int32 = port.CellsAt(prog, i)
+			var op int32 = progV[i]
 			if op == OpEnd() {
 				more = 0
 			} else if op == OpOr() {
@@ -3030,9 +3072,10 @@ func isSpace(c int32) int32 {
 }
 
 func trimFrom(text *port.Cells, at int32, from int32, to int32) int32 {
+	textV := text.V
 	var j int32 = from
 	for j < to {
-		if isSpace(port.CellsAt(text, at+j)) == 0 {
+		if isSpace(textV[at+j]) == 0 {
 			return j
 		}
 		j += 1
@@ -3041,9 +3084,10 @@ func trimFrom(text *port.Cells, at int32, from int32, to int32) int32 {
 }
 
 func trimTo(text *port.Cells, at int32, from int32, to int32) int32 {
+	textV := text.V
 	var j int32 = to
 	for j > from {
-		if isSpace(port.CellsAt(text, at+(j-1))) == 0 {
+		if isSpace(textV[at+(j-1)]) == 0 {
 			return j
 		}
 		j -= 1
@@ -3052,10 +3096,11 @@ func trimTo(text *port.Cells, at int32, from int32, to int32) int32 {
 }
 
 func commaEnd(text *port.Cells, at int32, span int32, from int32) int32 {
+	textV := text.V
 	// To the next comma, or the end of the run.
 	var j int32 = from
 	for j < span {
-		if port.CellsAt(text, at+j) == 44 {
+		if textV[at+j] == 44 {
 			return j
 		}
 		j += 1
@@ -3064,9 +3109,10 @@ func commaEnd(text *port.Cells, at int32, span int32, from int32) int32 {
 }
 
 func colonIn(text *port.Cells, at int32, from int32, to int32) int32 {
+	textV := text.V
 	var j int32 = from
 	for j < to {
-		if port.CellsAt(text, at+j) == 58 {
+		if textV[at+j] == 58 {
 			return j
 		}
 		j += 1
@@ -3075,6 +3121,7 @@ func colonIn(text *port.Cells, at int32, from int32, to int32) int32 {
 }
 
 func arenaEqual(text *port.Cells, a int32, an int32, c int32, cn int32) int32 {
+	textV := text.V
 	// Two runs of the arena, byte for byte. Part names are CASE-
 	// SENSITIVE -- an author names them, and HTML folds neither an
 	// attribute's value nor a selector's identifier.
@@ -3083,7 +3130,7 @@ func arenaEqual(text *port.Cells, a int32, an int32, c int32, cn int32) int32 {
 	}
 	var k int32 = 0
 	for k < an {
-		if port.CellsAt(text, a+k) != port.CellsAt(text, c+k) {
+		if textV[a+k] != textV[c+k] {
 			return 0
 		}
 		k += 1
@@ -3092,42 +3139,43 @@ func arenaEqual(text *port.Cells, a int32, an int32, c int32, cn int32) int32 {
 }
 
 func attrIsExportparts(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// `exportparts` is eleven bytes, which does not fit the eight-byte
 	// literal comparison the other attribute names are written with.
 	if span != 11 {
 		return 0
 	}
-	if port.CellsAt(text, at+0) != 101 {
+	if textV[at+0] != 101 {
 		return 0
 	}
-	if port.CellsAt(text, at+1) != 120 {
+	if textV[at+1] != 120 {
 		return 0
 	}
-	if port.CellsAt(text, at+2) != 112 {
+	if textV[at+2] != 112 {
 		return 0
 	}
-	if port.CellsAt(text, at+3) != 111 {
+	if textV[at+3] != 111 {
 		return 0
 	}
-	if port.CellsAt(text, at+4) != 114 {
+	if textV[at+4] != 114 {
 		return 0
 	}
-	if port.CellsAt(text, at+5) != 116 {
+	if textV[at+5] != 116 {
 		return 0
 	}
-	if port.CellsAt(text, at+6) != 112 {
+	if textV[at+6] != 112 {
 		return 0
 	}
-	if port.CellsAt(text, at+7) != 97 {
+	if textV[at+7] != 97 {
 		return 0
 	}
-	if port.CellsAt(text, at+8) != 114 {
+	if textV[at+8] != 114 {
 		return 0
 	}
-	if port.CellsAt(text, at+9) != 116 {
+	if textV[at+9] != 116 {
 		return 0
 	}
-	if port.CellsAt(text, at+10) != 115 {
+	if textV[at+10] != 115 {
 		return 0
 	}
 	return 1
@@ -3197,9 +3245,10 @@ func forwardLevel(nodes *port.Cells, attrs *port.Cells, text *port.Cells, h int3
 }
 
 func anyNameIs(text *port.Cells, names *port.Cells, lo int32, hi int32, b []byte, toks *port.Cells, t int32) int32 {
+	namesV := names.V
 	var k int32 = lo
 	for k < hi {
-		if TextMatches(text, port.CellsAt(names, k), port.CellsAt(names, k+1), b, toks, t, 0) == 1 {
+		if TextMatches(text, namesV[k], namesV[k+1], b, toks, t, 0) == 1 {
 			return 1
 		}
 		k += 2
@@ -3263,12 +3312,13 @@ func exposesPart(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byt
 }
 
 func PartNamesMatch(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, names *port.Cells, at int32, el int32, scope int32) int32 {
+	progV := prog.V
 	// `::part(a b)` names SEVERAL parts, and the element must carry
 	// every one of them.
-	var count int32 = port.CellsAt(prog, at+1)
+	var count int32 = progV[at+1]
 	var k int32 = 0
 	for k < count {
-		if exposesPart(nodes, attrs, text, b, toks, el, scope, port.CellsAt(prog, (at+2)+k), names) == 0 {
+		if exposesPart(nodes, attrs, text, b, toks, el, scope, progV[(at+2)+k], names) == 0 {
 			return 0
 		}
 		k += 1
@@ -3485,15 +3535,16 @@ func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 }
 
 func levelsOp(nodes *port.Cells, attrs *port.Cells, text *port.Cells, prog *port.Cells, i int32, el int32) int32 {
+	progV := prog.V
 	// `:heading(1, 2, 3)`: the element's heading level among the
 	// listed integers. An element with NO level matches none of them,
 	// which falls out of the comparison -- `heading-level` answers 0
 	// and a level is never 0 -- rather than needing a case.
 	var want int32 = HeadingLevel(nodes, attrs, text, el)
-	var count int32 = port.CellsAt(prog, i+1)
+	var count int32 = progV[i+1]
 	var k int32 = 0
 	for k < count {
-		if port.CellsAt(prog, (i+2)+k) == want {
+		if progV[(i+2)+k] == want {
 			return 1
 		}
 		k += 1
@@ -3512,9 +3563,10 @@ func flagFold(flag int32) int32 {
 }
 
 func nthOp(nodes *port.Cells, text *port.Cells, prog *port.Cells, i int32, el int32) int32 {
-	var code int32 = port.CellsAt(prog, i+1)
-	var a int32 = port.CellsAt(prog, i+2)
-	var bb int32 = port.CellsAt(prog, i+3)
+	progV := prog.V
+	var code int32 = progV[i+1]
+	var a int32 = progV[i+2]
+	var bb int32 = progV[i+3]
 	if code == PsNthChild() {
 		return nthMatches(a, bb, siblingIndex(nodes, text, el, 0, 0))
 	}
@@ -3618,6 +3670,7 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 }
 
 func hasHost(prog *port.Cells, at int32, stop int32) int32 {
+	progV := prog.V
 	// Whether a compound carries `:host` or `:host(…)`.
 	var i int32 = at
 	var more int32 = 1
@@ -3625,7 +3678,7 @@ func hasHost(prog *port.Cells, at int32, stop int32) int32 {
 		if i >= stop {
 			more = 0
 		} else {
-			var op int32 = port.CellsAt(prog, i)
+			var op int32 = progV[i]
 			if op == OpEnd() {
 				more = 0
 			} else if op == OpOr() {
@@ -3634,12 +3687,12 @@ func hasHost(prog *port.Cells, at int32, stop int32) int32 {
 				more = 0
 			} else {
 				if op == OpPseudo() {
-					if port.CellsAt(prog, i+1) == PsHost() {
+					if progV[i+1] == PsHost() {
 						return 1
 					}
 				}
 				if op == OpSub() {
-					if port.CellsAt(prog, i+1) == PsHost() {
+					if progV[i+1] == PsHost() {
 						return 1
 					}
 				}
@@ -3752,6 +3805,7 @@ func SelMemberSpec(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 }
 
 func SelSubjectInfo(prog *port.Cells, bounds *port.Cells, at int32, stop int32, out *port.Cells) int32 {
+	progV := prog.V
 	// What the cascade can know of ONE complex selector before it meets
 	// an element (D1078), pushed onto `out` as three cells: the generated
 	// pseudo-element it is about (-1 an element, as `sel-member-spec`
@@ -3781,7 +3835,7 @@ func SelSubjectInfo(prog *port.Cells, bounds *port.Cells, at int32, stop int32, 
 					if i >= stop {
 						more = 0
 					} else {
-						var op int32 = port.CellsAt(prog, i)
+						var op int32 = progV[i]
 						if op == OpEnd() {
 							more = 0
 						} else if op == OpOr() {
@@ -3817,6 +3871,7 @@ func SelTypeAllows(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 }
 
 func SelCompoundType(prog *port.Cells, at int32, stop int32) int32 {
+	progV := prog.V
 	// Where the compound at `at`'s first type selector is, or -1: none,
 	// or a `::slotted()`/`::part()` compound, which is about another
 	// element. `match-compound`'s own walk of the compound.
@@ -3828,7 +3883,7 @@ func SelCompoundType(prog *port.Cells, at int32, stop int32) int32 {
 	}
 	var i int32 = at
 	for i < stop {
-		var op int32 = port.CellsAt(prog, i)
+		var op int32 = progV[i]
 		if op == OpEnd() {
 			return -1
 		}
@@ -3907,6 +3962,7 @@ func SelSubjectAlts(prog *port.Cells, bounds *port.Cells, last int32, stop int32
 }
 
 func SelNameHash(nodes *port.Cells, text *port.Cells, el int32) int32 {
+	textV := text.V
 	// A hash of the element's name as `text-matches` folds it.
 	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
 	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
@@ -3917,7 +3973,7 @@ func SelNameHash(nodes *port.Cells, text *port.Cells, el int32) int32 {
 		fold = 1
 	}
 	for k < span {
-		h = ((h * 31) + foldIf(port.CellsAt(text, at+k), fold)) % 1000003
+		h = ((h * 31) + foldIf(textV[at+k], fold)) % 1000003
 		k += 1
 	}
 	if h < 0 {
@@ -3944,11 +4000,12 @@ func SelTokenKey(b []byte, toks *port.Cells, t int32, fold int32) int32 {
 }
 
 func SelRunKey(text *port.Cells, at int32, span int32, fold int32) int32 {
+	textV := text.V
 	// The key of a run of the text arena -- the element's side.
 	var h int32 = 17
 	var k int32 = 0
 	for k < span {
-		h = SelKeyStep(h, foldIf(port.CellsAt(text, at+k), fold))
+		h = SelKeyStep(h, foldIf(textV[at+k], fold))
 		k += 1
 	}
 	return h
@@ -4004,6 +4061,7 @@ func SelKeyClass() int32 {
 }
 
 func SelSubjectKey(prog *port.Cells, b []byte, toks *port.Cells, last int32, stop int32, out *port.Cells) int32 {
+	progV := prog.V
 	// The subject compound at `last`'s bucket: pushes a kind and a key
 	// -- its first `#id`, else its first `.class`, else its type, else
 	// `sel-key-any` and -1. A compound carrying `::slotted()` or
@@ -4021,7 +4079,7 @@ func SelSubjectKey(prog *port.Cells, b []byte, toks *port.Cells, last int32, sto
 		if i >= stop {
 			more = 0
 		} else {
-			var op int32 = port.CellsAt(prog, i)
+			var op int32 = progV[i]
 			if (op == OpEnd()) || ((op == OpOr()) || (isCombinator(op) == 1)) {
 				more = 0
 			} else {
@@ -4040,17 +4098,17 @@ func SelSubjectKey(prog *port.Cells, b []byte, toks *port.Cells, last int32, sto
 	}
 	if id >= 0 {
 		port.CellsPush(out, SelKeyId())
-		port.CellsPush(out, SelTokenKey(b, toks, port.CellsAt(prog, id+1), 0))
+		port.CellsPush(out, SelTokenKey(b, toks, progV[id+1], 0))
 		return SelKeyId()
 	}
 	if cls >= 0 {
 		port.CellsPush(out, SelKeyClass())
-		port.CellsPush(out, SelTokenKey(b, toks, port.CellsAt(prog, cls+1), 0))
+		port.CellsPush(out, SelTokenKey(b, toks, progV[cls+1], 0))
 		return SelKeyClass()
 	}
 	if ty >= 0 {
 		port.CellsPush(out, SelKeyType())
-		port.CellsPush(out, SelTokenKey(b, toks, port.CellsAt(prog, ty+1), 1))
+		port.CellsPush(out, SelTokenKey(b, toks, progV[ty+1], 1))
 		return SelKeyType()
 	}
 	port.CellsPush(out, SelKeyAny())
@@ -4059,6 +4117,7 @@ func SelSubjectKey(prog *port.Cells, b []byte, toks *port.Cells, last int32, sto
 }
 
 func SelSameName(nodes *port.Cells, text *port.Cells, a int32, b int32) int32 {
+	textV := text.V
 	// 1 when two elements' names are the same as `text-matches` folds
 	// them -- so every type selector answers both alike.
 	var aa int32 = dom.NodeAt(nodes, a, dom.NfStart())
@@ -4076,7 +4135,7 @@ func SelSameName(nodes *port.Cells, text *port.Cells, a int32, b int32) int32 {
 		return 0
 	}
 	for k < span {
-		if foldIf(port.CellsAt(text, aa+k), fold) != foldIf(port.CellsAt(text, ba+k), fold) {
+		if foldIf(textV[aa+k], fold) != foldIf(textV[ba+k], fold) {
 			return 0
 		}
 		k += 1
@@ -4085,14 +4144,15 @@ func SelSameName(nodes *port.Cells, text *port.Cells, a int32, b int32) int32 {
 }
 
 func SelectorNext(prog *port.Cells, at int32) int32 {
+	progV := prog.V
 	// Where the complex selector after the one at `at` begins, or -1
 	// at the end of the list -- `selector-at`'s walk taken one step at a
 	// time, so a rule's members are visited in one pass and not
 	// re-walked from the start for each (D1073).
 	var i int32 = at
-	var n int32 = port.CellsLen(prog)
+	var n int32 = int32(len(progV))
 	for i < n {
-		var op int32 = port.CellsAt(prog, i)
+		var op int32 = progV[i]
 		if op == OpEnd() {
 			return -1
 		}
@@ -4139,9 +4199,10 @@ func MatchList(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 }
 
 func nextAlternative(prog *port.Cells, at int32, stop int32) int32 {
+	progV := prog.V
 	var i int32 = at
 	for i < stop {
-		var op int32 = port.CellsAt(prog, i)
+		var op int32 = progV[i]
 		if op == OpEnd() {
 			return -1
 		}
@@ -4271,18 +4332,19 @@ func specCap(v int32) int32 {
 }
 
 func SelectorAt(prog *port.Cells, base int32, k int32) int32 {
+	progV := prog.V
 	// Where the `k`th complex selector of the list at `base` begins,
 	// or -1. `base` is where that list starts in the arena, which is
 	// zero for a selector compiled on its own and a rule's offset for
 	// one compiled into a stylesheet.
 	var i int32 = base
 	var seen int32 = 0
-	var n int32 = port.CellsLen(prog)
+	var n int32 = int32(len(progV))
 	if k == 0 {
 		return base
 	}
 	for i < n {
-		var op int32 = port.CellsAt(prog, i)
+		var op int32 = progV[i]
 		if op == OpEnd() {
 			return -1
 		}
@@ -4298,11 +4360,12 @@ func SelectorAt(prog *port.Cells, base int32, k int32) int32 {
 }
 
 func SelectorCount(prog *port.Cells, base int32) int32 {
+	progV := prog.V
 	var i int32 = base
 	var count int32 = 1
-	var n int32 = port.CellsLen(prog)
+	var n int32 = int32(len(progV))
 	for i < n {
-		var op int32 = port.CellsAt(prog, i)
+		var op int32 = progV[i]
 		if op == OpEnd() {
 			return count
 		}
@@ -4417,11 +4480,12 @@ func subBest(prog *port.Cells, i int32) int32 {
 }
 
 func pastOne(prog *port.Cells, at int32, stop int32) int32 {
+	progV := prog.V
 	// Past one complex selector of a sub-list, to the next member or
 	// to the end.
 	var i int32 = at
 	for i < stop {
-		var op int32 = port.CellsAt(prog, i)
+		var op int32 = progV[i]
 		if op == OpEnd() {
 			return stop
 		}

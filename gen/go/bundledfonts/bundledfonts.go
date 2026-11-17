@@ -62,13 +62,14 @@ func BfCheck(id int32, bytes []byte) int32 {
 }
 
 func BfFamily(text *port.Cells, at int32, n int32, kind int32) int32 {
+	textV := text.V
 	var row int32 = 0
 	for row < 136 {
 		if (fontdata.BfIndex[row+1] == n) && (fontdata.BfIndex[row+3] == kind) {
 			var start int32 = fontdata.BfIndex[row]
 			var j int32 = 0
 			for j < n {
-				if port.CellsAt(text, at+j) != fontdata.BfNames[start+j] {
+				if textV[at+j] != fontdata.BfNames[start+j] {
 					j = n + 1
 				} else {
 					j += 1

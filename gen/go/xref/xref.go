@@ -36,6 +36,7 @@ func XrHash() int32 {
 }
 
 func XrStatus(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// Whether this URL is one §2.6 accepts, without looking for the
 	// element: `xr-ok`, `xr-no-fragment` or `xr-outside`.
 	//
@@ -47,7 +48,7 @@ func XrStatus(text *port.Cells, at int32, span int32) int32 {
 	if span <= 0 {
 		return XrNoFragment()
 	}
-	if port.CellsAt(text, at) != XrHash() {
+	if textV[at] != XrHash() {
 		return XrOutside()
 	}
 	if span == 1 {
@@ -164,15 +165,16 @@ func xrFnCp(which int32, k int32) int32 {
 }
 
 func xrFnIs(b []byte, toks *port.Cells, t int32, which int32) int32 {
+	toksV := toks.V
 	// Is the function token at `t` this one? Its span carries the
 	// opening parenthesis, so the name is one shorter than the token --
 	// and the name is DECODED and folded, a function name being ASCII
 	// case-insensitive like every other CSS keyword.
-	if port.CellsAt(toks, t) != csstokens.CtFunction() {
+	if toksV[t] != csstokens.CtFunction() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = (at + port.CellsAt(toks, t+2)) - 1
+	var at int32 = toksV[t+1]
+	var end int32 = (at + toksV[t+2]) - 1
 	var j int32 = at
 	var k int32 = 0
 	for j < end {
@@ -206,6 +208,7 @@ func XrFnAt(b []byte, toks *port.Cells, t int32) int32 {
 }
 
 func XrArgAt(toks *port.Cells, t int32, n int32, want int32) int32 {
+	toksV := toks.V
 	// The first token of the `want`th argument of the function at `t`,
 	// or -1 when the call has no such argument.
 	//
@@ -224,7 +227,7 @@ func XrArgAt(toks *port.Cells, t int32, n int32, want int32) int32 {
 	var depth int32 = 0
 	var k int32 = 0
 	for j < n {
-		var kind int32 = port.CellsAt(toks, j)
+		var kind int32 = toksV[j]
 		if kind == csstokens.CtRparen() {
 			if depth == 0 {
 				return -1
@@ -249,14 +252,15 @@ func XrArgAt(toks *port.Cells, t int32, n int32, want int32) int32 {
 }
 
 func XrTextAt(toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// Where a token's TEXT begins: past the quote of a `ct-string` and
 	// past the `url(` of a `ct-url`, which is `nome.fontface`'s own
 	// reading of the same three shapes.
 	if t < 0 {
 		return -1
 	}
-	var k int32 = port.CellsAt(toks, t)
-	var at int32 = port.CellsAt(toks, t+1)
+	var k int32 = toksV[t]
+	var at int32 = toksV[t+1]
 	if k == csstokens.CtUrl() {
 		return at + 4
 	}
@@ -267,13 +271,14 @@ func XrTextAt(toks *port.Cells, t int32) int32 {
 }
 
 func XrTextEnd(toks *port.Cells, t int32) int32 {
+	toksV := toks.V
 	// And where it ends: before the closing quote or parenthesis.
 	if t < 0 {
 		return -1
 	}
-	var k int32 = port.CellsAt(toks, t)
-	var at int32 = port.CellsAt(toks, t+1)
-	var span int32 = port.CellsAt(toks, t+2)
+	var k int32 = toksV[t]
+	var at int32 = toksV[t+1]
+	var span int32 = toksV[t+2]
 	if k == csstokens.CtUrl() {
 		return (at + span) - 1
 	}
@@ -438,11 +443,12 @@ func XrWhichCp(which int32, k int32) int32 {
 }
 
 func xrWhichIs(b []byte, toks *port.Cells, t int32, which int32) int32 {
-	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+	toksV := toks.V
+	if toksV[t] != csstokens.CtIdent() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, t+1)
-	var end int32 = at + port.CellsAt(toks, t+2)
+	var at int32 = toksV[t+1]
+	var end int32 = at + toksV[t+2]
 	var j int32 = at
 	var k int32 = 0
 	for j < end {
@@ -493,22 +499,24 @@ func xrLower(cp int32) int32 {
 }
 
 func xrNameIsId(text *port.Cells, at int32, span int32) int32 {
+	textV := text.V
 	// `id`, ASCII-folded -- the parser has already lowercased it, and
 	// this is the belt to that braces, as `nome.docurl` does for
 	// `href`.
 	if span != 2 {
 		return 0
 	}
-	if xrLower(port.CellsAt(text, at)) != 105 {
+	if xrLower(textV[at]) != 105 {
 		return 0
 	}
-	if xrLower(port.CellsAt(text, at+1)) != 100 {
+	if xrLower(textV[at+1]) != 100 {
 		return 0
 	}
 	return 1
 }
 
 func xrSame(text *port.Cells, a int32, an int32, c int32, cn int32) int32 {
+	textV := text.V
 	// Two runs of the text arena, compared exactly. An id is compared
 	// CASE-SENSITIVELY, which is why this is not `nome.dom`'s folded
 	// comparison.
@@ -517,7 +525,7 @@ func xrSame(text *port.Cells, a int32, an int32, c int32, cn int32) int32 {
 	}
 	var k int32 = 0
 	for k < an {
-		if port.CellsAt(text, a+k) != port.CellsAt(text, c+k) {
+		if textV[a+k] != textV[c+k] {
 			return 0
 		}
 		k += 1

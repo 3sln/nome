@@ -43,19 +43,21 @@ func BeMagic() int32 {
 }
 
 func BePrefix(data *port.Cells) int32 {
-	var n int32 = port.CellsLen(data)
+	dataV := data.V
+	var n int32 = int32(len(dataV))
 	if n >= 3 {
-		if port.CellsAt(data, n-1) == BeMagic() {
-			return port.CellsAt(data, n-3)
+		if dataV[n-1] == BeMagic() {
+			return dataV[n-3]
 		}
 	}
-	return port.CellsLen(data)
+	return int32(len(dataV))
 }
 
 func BeFind(data *port.Cells, box int32) int32 {
+	dataV := data.V
 	var at int32 = BePrefix(data)
-	for (at + BeStride()) < port.CellsLen(data) {
-		if port.CellsAt(data, at) == box {
+	for (at + BeStride()) < int32(len(dataV)) {
+		if dataV[at] == box {
 			return at
 		}
 		at += BeStride()
@@ -64,8 +66,9 @@ func BeFind(data *port.Cells, box int32) int32 {
 }
 
 func BeUsed(data *port.Cells, at int32, basis int32, border int32, automatic int32) int32 {
-	var kind int32 = port.CellsAt(data, at)
-	var v int32 = port.CellsAt(data, at+1)
+	dataV := data.V
+	var kind int32 = dataV[at]
+	var v int32 = dataV[at+1]
 	var result int32 = 0
 	if kind == 0 {
 		result = BeScale(border, v, 1000000)
@@ -74,10 +77,10 @@ func BeUsed(data *port.Cells, at int32, basis int32, border int32, automatic int
 		result = v
 	}
 	if kind == 2 {
-		result = lu.LuAdd(BeScale(basis, v, 6400), port.CellsAt(data, at+2))
+		result = lu.LuAdd(BeScale(basis, v, 6400), dataV[at+2])
 	}
 	if kind == 4 {
-		var number int64 = (int64(v) * int64(1000000000)) + int64(port.CellsAt(data, at+2))
+		var number int64 = (int64(v) * int64(1000000000)) + int64(dataV[at+2])
 		if border > 0 {
 			if number > ((int64(lu.LuLimit()) * int64(1000000)) / int64(border)) {
 				result = lu.LuLimit()
@@ -96,9 +99,10 @@ func BeUsed(data *port.Cells, at int32, basis int32, border int32, automatic int
 }
 
 func BeSlice(data *port.Cells, at int32, basis int32) int32 {
-	var v int32 = port.CellsAt(data, at+1)
+	dataV := data.V
+	var v int32 = dataV[at+1]
 	var result int32 = v
-	if port.CellsAt(data, at) == 2 {
+	if dataV[at] == 2 {
 		result = BeScale(basis, v, 6400)
 	}
 	if result > basis {
@@ -175,13 +179,14 @@ func bePiece(id int32, iw int32, ih int32, cx int32, cy int32, cw int32, ch int3
 }
 
 func BePaintSized(data *port.Cells, at int32, bx int32, by int32, bw int32, bh int32, sourceWidth int32, sourceHeight int32, tape *port.Cells) int32 {
+	dataV := data.V
 	var natural *port.Cells = port.NewCells()
 	var slice *port.Cells = port.NewCells()
 	var used *port.Cells = port.NewCells()
 	var outset *port.Cells = port.NewCells()
 	var i int32 = 0
 	for i < 4 {
-		var border int32 = port.CellsAt(data, at+46+i)
+		var border int32 = dataV[at+46+i]
 		var o int32 = BeUsed(data, at+34+(i*3), 0, border, 0)
 		port.CellsPush(outset, o)
 		i += 1
@@ -198,8 +203,8 @@ func BePaintSized(data *port.Cells, at int32, bx int32, by int32, bw int32, bh i
 	if sourceHeight > 0 {
 		defaultHeight = lu.LuAdd(sourceHeight, lu.LuAdd(port.CellsAt(outset, 0), port.CellsAt(outset, 2)))
 	}
-	port.CellsPush(natural, background.BgSize(port.CellsAt(data, at+2), port.CellsAt(data, at+3), port.CellsAt(data, at+4), port.CellsAt(data, at+5), defaultWidth, defaultHeight, background.BgAuto(), 0, background.BgAuto(), 0, 0))
-	port.CellsPush(natural, background.BgSize(port.CellsAt(data, at+2), port.CellsAt(data, at+3), port.CellsAt(data, at+4), port.CellsAt(data, at+5), defaultWidth, defaultHeight, background.BgAuto(), 0, background.BgAuto(), 0, 1))
+	port.CellsPush(natural, background.BgSize(dataV[at+2], dataV[at+3], dataV[at+4], dataV[at+5], defaultWidth, defaultHeight, background.BgAuto(), 0, background.BgAuto(), 0, 0))
+	port.CellsPush(natural, background.BgSize(dataV[at+2], dataV[at+3], dataV[at+4], dataV[at+5], defaultWidth, defaultHeight, background.BgAuto(), 0, background.BgAuto(), 0, 1))
 	var iw int32 = port.CellsAt(natural, 0)
 	var ih int32 = port.CellsAt(natural, 1)
 	var side int32 = 0
@@ -209,12 +214,12 @@ func BePaintSized(data *port.Cells, at int32, bx int32, by int32, bw int32, bh i
 	for side < 4 {
 		var source int32 = ih
 		var basis int32 = h
-		var intrinsic int32 = port.CellsAt(data, at+3)
-		var border int32 = port.CellsAt(data, at+46+side)
+		var intrinsic int32 = dataV[at+3]
+		var border int32 = dataV[at+46+side]
 		if (side % 2) == 1 {
 			source = iw
 			basis = w
-			intrinsic = port.CellsAt(data, at+2)
+			intrinsic = dataV[at+2]
 		}
 		var cut int32 = BeSlice(data, at+10+(side*3), source)
 		var automatic int32 = border
@@ -257,7 +262,7 @@ func BePaintSized(data *port.Cells, at int32, bx int32, by int32, bw int32, bh i
 	var sy int32 = 1
 	var row int32 = 0
 	var count int32 = 0
-	var id int32 = port.CellsAt(data, at+1)
+	var id int32 = dataV[at+1]
 	if scw < 0 {
 		scw = 0
 	}
@@ -281,7 +286,7 @@ func BePaintSized(data *port.Cells, at int32, bx int32, by int32, bw int32, bh i
 	for row < 3 {
 		var col int32 = 0
 		for col < 3 {
-			if (row != 1) || ((col != 1) || (port.CellsAt(data, at+7) == 1)) {
+			if (row != 1) || ((col != 1) || (dataV[at+7] == 1)) {
 				var cx int32 = 0
 				var cy int32 = 0
 				var cw int32 = sl
@@ -299,7 +304,7 @@ func BePaintSized(data *port.Cells, at int32, bx int32, by int32, bw int32, bh i
 					cw = scw
 					dx = lu.LuAdd(x, left)
 					pw = dw
-					rx = port.CellsAt(data, at+8)
+					rx = dataV[at+8]
 				}
 				if col == 2 {
 					cx = iw - sr
@@ -312,7 +317,7 @@ func BePaintSized(data *port.Cells, at int32, bx int32, by int32, bw int32, bh i
 					ch = sch
 					dy = lu.LuAdd(y, top)
 					ph = dh
-					ry = port.CellsAt(data, at+9)
+					ry = dataV[at+9]
 				}
 				if row == 2 {
 					cy = ih - sb

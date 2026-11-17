@@ -65,14 +65,17 @@ func NfSyntaxSpan() int32 {
 }
 
 func CnCount(names *port.Cells) int32 {
-	return port.CellsLen(names) / CnStride()
+	namesV := names.V
+	return int32(len(namesV)) / CnStride()
 }
 
 func CnAt(names *port.Cells, i int32, f int32) int32 {
-	return port.CellsAt(names, (i*CnStride())+f)
+	namesV := names.V
+	return namesV[(i*CnStride())+f]
 }
 
 func nameEq(text *port.Cells, at int32, span int32, b []byte, from int32, to int32) int32 {
+	textV := text.V
 	// A stored name against one in a blob, CODE POINT BY CODE POINT AND
 	// CASE SENSITIVELY. A custom property name is case sensitive --
 	// `--A` and `--a` are two properties -- unlike every other property
@@ -84,7 +87,7 @@ func nameEq(text *port.Cells, at int32, span int32, b []byte, from int32, to int
 		if k >= span {
 			return 0
 		}
-		if port.CellsAt(text, at+k) != csstokens.NameCp(b, j, to) {
+		if textV[at+k] != csstokens.NameCp(b, j, to) {
 			return 0
 		}
 		j = csstokens.NameNext(b, j, to)
@@ -135,6 +138,8 @@ func CnIntern(names *port.Cells, text *port.Cells, b []byte, from int32, to int3
 }
 
 func CpScan(names *port.Cells, text *port.Cells, decls *port.Cells, rules *port.Cells, b []byte, toks *port.Cells) int32 {
+	declsV := decls.V
+	toksV := toks.V
 	// Every custom property declaration of one sheet given its key.
 	// Answers how many were keyed.
 	//
@@ -154,10 +159,10 @@ func CpScan(names *port.Cells, text *port.Cells, decls *port.Cells, rules *port.
 		for d >= 0 {
 			var nm int32 = sheet.DeclAt(decls, d, sheet.DfName())
 			if propname.Dashed(b, toks, nm) == 1 {
-				var at int32 = port.CellsAt(toks, nm+1)
-				var end int32 = at + port.CellsAt(toks, nm+2)
+				var at int32 = toksV[nm+1]
+				var end int32 = at + toksV[nm+2]
 				var i int32 = CnIntern(names, text, b, at, end)
-				port.CellsSet(decls, (d*sheet.DeclStride())+sheet.DfProp(), CpKey(i))
+				declsV[(d*sheet.DeclStride())+sheet.DfProp()] = CpKey(i)
 				keyed += 1
 			}
 			d = sheet.DeclAt(decls, d, sheet.DfNext())
@@ -368,15 +373,17 @@ func spanIs(b []byte, at int32, end int32, which int32) int32 {
 }
 
 func tokIs(b []byte, toks *port.Cells, t int32, which int32) int32 {
+	toksV := toks.V
 	// Is the IDENT token at `t` that word?
-	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+	if toksV[t] != csstokens.CtIdent() {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, t+1)
-	return spanIs(b, at, at+port.CellsAt(toks, t+2), which)
+	var at int32 = toksV[t+1]
+	return spanIs(b, at, at+toksV[t+2], which)
 }
 
 func atIsProperty(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
 	// Is the at-keyword at token `i` `@property`?
 	//
 	// AN AT-KEYWORD'S NAME IS ITS SPAN LESS THE `@`, which is the one
@@ -384,19 +391,20 @@ func atIsProperty(b []byte, toks *port.Cells, i int32) int32 {
 	// at-rule's name token is not an IDENT and its first code point is
 	// the `@`. Decoded from the second, because `@\70 roperty` is
 	// `@property`.
-	var at int32 = port.CellsAt(toks, i+1) + 1
-	var end int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
+	var at int32 = toksV[i+1] + 1
+	var end int32 = toksV[i+1] + toksV[i+2]
 	return spanIs(b, at, end, 0)
 }
 
 func onlyIdent(toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
 	// The one non-whitespace token in a range, or -1 when there is
 	// more than one or none.
 	var i int32 = from
 	var first int32 = -1
 	var count int32 = 0
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
 				if first < 0 {
@@ -559,6 +567,7 @@ func inheritsOf(b []byte, toks *port.Cells, decls *port.Cells, d int32) int32 {
 }
 
 func universal(b []byte, toks *port.Cells, st int32) int32 {
+	toksV := toks.V
 	// Is this string `*`? The universal syntax is the one case
 	// `initial-value` may be left out, because every value matches it
 	// and there is nothing to be initial FOR.
@@ -566,16 +575,17 @@ func universal(b []byte, toks *port.Cells, st int32) int32 {
 	// THE QUOTES ARE PART OF THE TOKEN, so the content is the span
 	// less two -- and a string of exactly one asterisk is three bytes
 	// long.
-	if port.CellsAt(toks, st+2) != 3 {
+	if toksV[st+2] != 3 {
 		return 0
 	}
-	if port.BlobU8(b, port.CellsAt(toks, st+1)+1) != 42 {
+	if port.BlobU8(b, toksV[st+1]+1) != 42 {
 		return 0
 	}
 	return 1
 }
 
 func valueAt(toks *port.Cells, decls *port.Cells, d int32) int32 {
+	toksV := toks.V
 	// The first byte of a declaration's value, LEADING WHITESPACE
 	// SKIPPED -- the range starts at the token after the colon, which
 	// is the space.
@@ -583,18 +593,19 @@ func valueAt(toks *port.Cells, decls *port.Cells, d int32) int32 {
 	var to int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
 	var i int32 = from
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
-				return port.CellsAt(toks, i+1)
+				return toksV[i+1]
 			}
 		}
 		i += 3
 	}
-	return port.CellsAt(toks, from+1)
+	return toksV[from+1]
 }
 
 func valueEndAt(toks *port.Cells, decls *port.Cells, d int32) int32 {
+	toksV := toks.V
 	// And one past its last byte -- the FURTHEST end any of its tokens
 	// reaches.
 	//
@@ -610,12 +621,12 @@ func valueEndAt(toks *port.Cells, decls *port.Cells, d int32) int32 {
 	var from int32 = sheet.DeclAt(decls, d, sheet.DfValue())
 	var to int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
 	var i int32 = from
-	var end int32 = port.CellsAt(toks, from+1)
+	var end int32 = toksV[from+1]
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
+		var k int32 = toksV[i]
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
-				var e int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
+				var e int32 = toksV[i+1] + toksV[i+2]
 				if e > end {
 					end = e
 				}
@@ -627,6 +638,7 @@ func valueEndAt(toks *port.Cells, decls *port.Cells, d int32) int32 {
 }
 
 func typeNameIs(text *port.Cells, at int32, span int32, e int32) int32 {
+	textV := text.V
 	// `@property` type `e`'s name against a run of the registry's
 	// text, byte for byte. Both are ASCII -- a data type's name is a
 	// CSS identifier out of a generated table -- so there is nothing
@@ -637,7 +649,7 @@ func typeNameIs(text *port.Cells, at int32, span int32, e int32) int32 {
 	var off int32 = grammar.ApiTypes[e*3+0]
 	var k int32 = 0
 	for k < span {
-		if port.CellsAt(text, at+k) != grammar.GramNameBytes[off+k] {
+		if textV[at+k] != grammar.GramNameBytes[off+k] {
 			return 0
 		}
 		k += 1
@@ -664,6 +676,7 @@ func CnSyntaxNode(names *port.Cells, text *port.Cells, key int32) int32 {
 }
 
 func CnSyntaxType(names *port.Cells, text *port.Cells, key int32) int32 {
+	textV := text.V
 	// WHICH of `@property`'s fifteen types a registered custom
 	// property's `syntax` names, as an index into `grammar/api-types`
 	// -- or `cn-universal` for `*`, which everything matches, and
@@ -700,17 +713,17 @@ func CnSyntaxType(names *port.Cells, text *port.Cells, key int32) int32 {
 		return CnUndecidable()
 	}
 	if span == 1 {
-		if port.CellsAt(text, at) == 42 {
+		if textV[at] == 42 {
 			return CnUniversal()
 		}
 	}
 	if span < 3 {
 		return CnUndecidable()
 	}
-	if port.CellsAt(text, at) != 60 {
+	if textV[at] != 60 {
 		return CnUndecidable()
 	}
-	if port.CellsAt(text, (at+span)-1) != 62 {
+	if textV[(at+span)-1] != 62 {
 		return CnUndecidable()
 	}
 	// AND IT IS `@property`'S OWN TYPE LIST rather than every
@@ -764,10 +777,11 @@ func VarAt(b []byte, toks *port.Cells, from int32, to int32) int32 {
 }
 
 func varNameAt(b []byte, toks *port.Cells, j int32) int32 {
+	toksV := toks.V
 	// Is the function token at `j` spelled `var`? ASCII-folded, because
 	// a function name is, unlike the custom property name inside it.
-	var at int32 = port.CellsAt(toks, j+1)
-	var end int32 = (at + port.CellsAt(toks, j+2)) - 1
+	var at int32 = toksV[j+1]
+	var end int32 = (at + toksV[j+2]) - 1
 	var p int32 = at
 	var k int32 = 0
 	for p < end {
@@ -811,6 +825,7 @@ func VarEnd(toks *port.Cells, j int32, to int32) int32 {
 }
 
 func VarArg(toks *port.Cells, j int32, to int32) int32 {
+	toksV := toks.V
 	// The token index of the NAME inside a `var(`, or -1 when there is
 	// nothing there. `var()` with no argument is invalid, and CSS says
 	// invalid at computed-value time rather than dropped -- which is
@@ -818,7 +833,7 @@ func VarArg(toks *port.Cells, j int32, to int32) int32 {
 	var shut int32 = sheet.BlockEnd(toks, j, to)
 	var p int32 = j + 3
 	for p < shut {
-		var k int32 = port.CellsAt(toks, p)
+		var k int32 = toksV[p]
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
 				if k != csstokens.CtIdent() {
@@ -833,6 +848,7 @@ func VarArg(toks *port.Cells, j int32, to int32) int32 {
 }
 
 func VarFallback(toks *port.Cells, j int32, to int32) int32 {
+	toksV := toks.V
 	// The token index where a `var(`'s FALLBACK begins, or -1 when it
 	// has none.
 	//
@@ -843,7 +859,7 @@ func VarFallback(toks *port.Cells, j int32, to int32) int32 {
 	var shut int32 = sheet.BlockEnd(toks, j, to)
 	var p int32 = j + 3
 	for p < shut {
-		if port.CellsAt(toks, p) == csstokens.CtComma() {
+		if toksV[p] == csstokens.CtComma() {
 			return p + 3
 		}
 		p += 3

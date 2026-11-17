@@ -97,11 +97,13 @@ func RsIdna() int32 {
 }
 
 func Field(recs *port.Cells, r int32, f int32) int32 {
-	return port.CellsAt(recs, r+f)
+	recsV := recs.V
+	return recsV[r+f]
 }
 
 func setField(recs *port.Cells, r int32, f int32, v int32) int32 {
-	port.CellsSet(recs, r+f, v)
+	recsV := recs.V
+	recsV[r+f] = v
 	return 0
 }
 
@@ -365,10 +367,11 @@ func pushEncoded(out *port.Cells, set int32, c int32) int32 {
 }
 
 func pushRun(out *port.Cells, src *port.Cells, at int32, span int32) int32 {
+	srcV := src.V
 	// Copy a run of one arena onto the end of another.
 	var i int32 = 0
 	for i < span {
-		port.CellsPush(out, port.CellsAt(src, at+i))
+		port.CellsPush(out, srcV[at+i])
 		i += 1
 	}
 	return span
@@ -421,6 +424,7 @@ func ScWss() int32 {
 }
 
 func runIs(out *port.Cells, at int32, span int32, a int32, c int32, d int32, e int32, f int32) int32 {
+	outV := out.V
 	// Is the arena run this literal, up to five bytes? -1 pads.
 	if span > 5 {
 		return 0
@@ -451,7 +455,7 @@ func runIs(out *port.Cells, at int32, span int32, a int32, c int32, d int32, e i
 			if k >= span {
 				return 0
 			}
-			if port.CellsAt(out, at+k) != want {
+			if outV[at+k] != want {
 				return 0
 			}
 		}
@@ -579,14 +583,15 @@ func forbiddenDomain(c int32) int32 {
 }
 
 func decodeInto(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	// Percent-DECODE a run of the input onto the end of the arena.
 	var i int32 = at
 	for i < end {
-		var c int32 = port.CellsAt(in, i)
+		var c int32 = inV[i]
 		if c == 37 {
 			if (i + 2) < end {
-				var h1 int32 = port.CellsAt(in, i+1)
-				var h2 int32 = port.CellsAt(in, i+2)
+				var h1 int32 = inV[i+1]
+				var h2 int32 = inV[i+2]
 				if isHex(h1) == 1 {
 					if isHex(h2) == 1 {
 						port.CellsPush(out, (hexVal(h1)*16)+hexVal(h2))
@@ -612,9 +617,10 @@ func decodeInto(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
 }
 
 func partEnd(out *port.Cells, at int32, end int32) int32 {
+	outV := out.V
 	var i int32 = at
 	for i < end {
-		if port.CellsAt(out, i) == 46 {
+		if outV[i] == 46 {
 			return i
 		}
 		i += 1
@@ -623,6 +629,7 @@ func partEnd(out *port.Cells, at int32, end int32) int32 {
 }
 
 func ipv4Number(tmp *port.Cells, out *port.Cells, at int32, end int32) int32 {
+	outV := out.V
 	// One part, with its own radix. Pushes hi and lo; answers 1 or 0.
 	if at == end {
 		return 0
@@ -630,8 +637,8 @@ func ipv4Number(tmp *port.Cells, out *port.Cells, at int32, end int32) int32 {
 	var i int32 = at
 	var radix int32 = 10
 	if (end - i) >= 2 {
-		if port.CellsAt(out, i) == 48 {
-			var c2 int32 = lower(port.CellsAt(out, i+1))
+		if outV[i] == 48 {
+			var c2 int32 = lower(outV[i+1])
 			if c2 == 120 {
 				radix = 16
 				i += 2
@@ -649,7 +656,7 @@ func ipv4Number(tmp *port.Cells, out *port.Cells, at int32, end int32) int32 {
 	var hi int32 = 0
 	var lo int32 = 0
 	for i < end {
-		var c int32 = port.CellsAt(out, i)
+		var c int32 = outV[i]
 		var d int32 = -1
 		if isHex(c) == 1 {
 			d = hexVal(c)
@@ -675,18 +682,19 @@ func ipv4Number(tmp *port.Cells, out *port.Cells, at int32, end int32) int32 {
 }
 
 func ipv4Parts(out *port.Cells, at int32, end int32) int32 {
+	outV := out.V
 	// How many `.`-separated parts, with a single trailing empty one
 	// dropped -- `1.2.3.4.` is four parts and not five.
 	var i int32 = at
 	var n int32 = 1
 	for i < end {
-		if port.CellsAt(out, i) == 46 {
+		if outV[i] == 46 {
 			n += 1
 		}
 		i += 1
 	}
 	if n > 1 {
-		if port.CellsAt(out, end-1) == 46 {
+		if outV[end-1] == 46 {
 			n -= 1
 		}
 	}
@@ -803,6 +811,7 @@ func ParseIpv4(tmp *port.Cells, out *port.Cells, at int32, end int32) int32 {
 }
 
 func endsInNumber(out *port.Cells, at int32, end int32, tmp *port.Cells) int32 {
+	outV := out.V
 	// Does the host END IN A NUMBER, which is what makes it an IPv4
 	// address rather than a domain? `a.1` does and `a.b` does not, and
 	// the difference decides whether `0x7f.1` is a host or a failure.
@@ -810,7 +819,7 @@ func endsInNumber(out *port.Cells, at int32, end int32, tmp *port.Cells) int32 {
 		return 0
 	}
 	var stop int32 = end
-	if port.CellsAt(out, end-1) == 46 {
+	if outV[end-1] == 46 {
 		if ipv4Parts(out, at, end) > 0 {
 			stop = end - 1
 		}
@@ -821,7 +830,7 @@ func endsInNumber(out *port.Cells, at int32, end int32, tmp *port.Cells) int32 {
 	var i int32 = at
 	var last int32 = at
 	for i < stop {
-		if port.CellsAt(out, i) == 46 {
+		if outV[i] == 46 {
 			last = i + 1
 		}
 		i += 1
@@ -832,7 +841,7 @@ func endsInNumber(out *port.Cells, at int32, end int32, tmp *port.Cells) int32 {
 	var j int32 = last
 	var all int32 = 1
 	for j < stop {
-		if isDigit(port.CellsAt(out, j)) == 0 {
+		if isDigit(outV[j]) == 0 {
 			all = 0
 		}
 		j += 1
@@ -977,6 +986,8 @@ func parseIpv6(tmp *port.Cells, in *port.Cells, at int32, end int32) int32 {
 }
 
 func ipv4InIpv6(tmp *port.Cells, mark int32, in *port.Cells, at int32, end int32, piece0 int32) int32 {
+	tmpV := tmp.V
+	inV := in.V
 	// The dotted tail of `::ffff:1.2.3.4`, starting where its first
 	// digit does. Answers the piece index it left off at PLUS ONE, so
 	// zero can mean failure.
@@ -992,7 +1003,7 @@ func ipv4InIpv6(tmp *port.Cells, mark int32, in *port.Cells, at int32, end int32
 			more = 0
 		} else {
 			if seen > 0 {
-				if port.CellsAt(in, i) != 46 {
+				if inV[i] != 46 {
 					return 0
 				}
 				if seen >= 4 {
@@ -1003,7 +1014,7 @@ func ipv4InIpv6(tmp *port.Cells, mark int32, in *port.Cells, at int32, end int32
 			if i >= end {
 				return 0
 			}
-			if isDigit(port.CellsAt(in, i)) == 0 {
+			if isDigit(inV[i]) == 0 {
 				return 0
 			}
 			var v int32 = -1
@@ -1011,10 +1022,10 @@ func ipv4InIpv6(tmp *port.Cells, mark int32, in *port.Cells, at int32, end int32
 			for reading == 1 {
 				if i >= end {
 					reading = 0
-				} else if isDigit(port.CellsAt(in, i)) == 0 {
+				} else if isDigit(inV[i]) == 0 {
 					reading = 0
 				} else {
-					var d int32 = port.CellsAt(in, i) - 48
+					var d int32 = inV[i] - 48
 					if v < 0 {
 						v = d
 					} else if v == 0 {
@@ -1028,7 +1039,7 @@ func ipv4InIpv6(tmp *port.Cells, mark int32, in *port.Cells, at int32, end int32
 					i += 1
 				}
 			}
-			port.CellsSet(tmp, mark+piece, (port.CellsAt(tmp, mark+piece)*256)+v)
+			tmpV[mark+piece] = ((tmpV[mark+piece] * 256) + v)
 			seen += 1
 			if seen == 2 {
 				piece += 1
@@ -1045,13 +1056,14 @@ func ipv4InIpv6(tmp *port.Cells, mark int32, in *port.Cells, at int32, end int32
 }
 
 func pushIpv6(out *port.Cells, tmp *port.Cells, mark int32) int32 {
+	tmpV := tmp.V
 	// The standard's IPv6 serializer: lower-case hex, no leading zeros,
 	// and the LONGEST run of two or more zero pieces written `::`.
 	var best int32 = -1
 	var bestN int32 = 0
 	var i int32 = 0
 	for i < 8 {
-		if port.CellsAt(tmp, mark+i) != 0 {
+		if tmpV[mark+i] != 0 {
 			i += 1
 		} else {
 			var j int32 = i
@@ -1059,7 +1071,7 @@ func pushIpv6(out *port.Cells, tmp *port.Cells, mark int32) int32 {
 			for scanning == 1 {
 				if j >= 8 {
 					scanning = 0
-				} else if port.CellsAt(tmp, mark+j) == 0 {
+				} else if tmpV[mark+j] == 0 {
 					j += 1
 				} else {
 					scanning = 0
@@ -1080,7 +1092,7 @@ func pushIpv6(out *port.Cells, tmp *port.Cells, mark int32) int32 {
 	var k int32 = 0
 	var ignore int32 = 0
 	for k < 8 {
-		var v int32 = port.CellsAt(tmp, mark+k)
+		var v int32 = tmpV[mark+k]
 		if ignore == 1 {
 			if v == 0 {
 				k += 1
@@ -1371,18 +1383,19 @@ func slashLike(c int32, special int32) int32 {
 }
 
 func scanScheme(in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	// The `:` that ends a scheme, or -1. A scheme is an ASCII letter
 	// and then letters, digits, `+`, `-` and `.` -- so `1a:` has none
 	// and neither does `a b:`.
 	if at >= end {
 		return -1
 	}
-	if isAlpha(port.CellsAt(in, at)) == 0 {
+	if isAlpha(inV[at]) == 0 {
 		return -1
 	}
 	var i int32 = at + 1
 	for i < end {
-		var c int32 = port.CellsAt(in, i)
+		var c int32 = inV[i]
 		if c == 58 {
 			return i
 		}
@@ -1403,11 +1416,12 @@ func scanScheme(in *port.Cells, at int32, end int32) int32 {
 }
 
 func scanAuthority(in *port.Cells, at int32, end int32, special int32) int32 {
+	inV := in.V
 	// Where the authority stops: the first `/`, `?` or `#` -- and `\`
 	// too when the scheme is special.
 	var i int32 = at
 	for i < end {
-		var c int32 = port.CellsAt(in, i)
+		var c int32 = inV[i]
 		if slashLike(c, special) == 1 {
 			return i
 		}
@@ -1423,6 +1437,7 @@ func scanAuthority(in *port.Cells, at int32, end int32, special int32) int32 {
 }
 
 func authoritySplit(in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	// The LAST `@` in the authority, or -1.
 	//
 	// The standard reaches the same place by processing each `@` as it
@@ -1435,7 +1450,7 @@ func authoritySplit(in *port.Cells, at int32, end int32) int32 {
 	var i int32 = at
 	var found int32 = -1
 	for i < end {
-		if port.CellsAt(in, i) == 64 {
+		if inV[i] == 64 {
 			found = i
 		}
 		i += 1
@@ -1444,12 +1459,13 @@ func authoritySplit(in *port.Cells, at int32, end int32) int32 {
 }
 
 func scanHostEnd(in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	// Where a host stops inside an authority: the first `:` that is not
 	// inside brackets. The brackets matter -- `[::1]:80` has four.
 	var i int32 = at
 	var depth int32 = 0
 	for i < end {
-		var c int32 = port.CellsAt(in, i)
+		var c int32 = inV[i]
 		if c == 91 {
 			depth += 1
 		}
@@ -1467,13 +1483,14 @@ func scanHostEnd(in *port.Cells, at int32, end int32) int32 {
 }
 
 func segStartOf(out *port.Cells, pathAt int32, to int32) int32 {
+	outV := out.V
 	// Where the LAST segment's text begins -- just past the `/` that
 	// introduces it. The path is stored as the standard serializes it,
 	// `/` then segment, `/` then segment, so a segment boundary is a
 	// slash and nothing has to remember where they were.
 	var i int32 = to
 	for i > pathAt {
-		if port.CellsAt(out, i-1) == 47 {
+		if outV[i-1] == 47 {
 			return i
 		}
 		i -= 1
@@ -1531,30 +1548,32 @@ func dotKind(out *port.Cells, at int32, to int32) int32 {
 }
 
 func isPctDot(out *port.Cells, at int32) int32 {
+	outV := out.V
 	// `%2e`, either case. Two cells, because the `%` and the two hex
 	// digits are three -- the caller passes the `%`.
-	if port.CellsAt(out, at) != 37 {
+	if outV[at] != 37 {
 		return 0
 	}
-	if port.CellsAt(out, at+1) != 50 {
+	if outV[at+1] != 50 {
 		return 0
 	}
-	if lower(port.CellsAt(out, at+2)) != 101 {
+	if lower(outV[at+2]) != 101 {
 		return 0
 	}
 	return 1
 }
 
 func driveLetter(out *port.Cells, at int32, to int32, normal int32) int32 {
+	outV := out.V
 	// A Windows drive letter: a letter and then `:` -- or `|`, unless
 	// `normal` asks for the normalized form, which is `:` alone.
 	if (to - at) != 2 {
 		return 0
 	}
-	if isAlpha(port.CellsAt(out, at)) == 0 {
+	if isAlpha(outV[at]) == 0 {
 		return 0
 	}
-	var c int32 = port.CellsAt(out, at+1)
+	var c int32 = outV[at+1]
 	if c == 58 {
 		return 1
 	}
@@ -1568,16 +1587,17 @@ func driveLetter(out *port.Cells, at int32, to int32, normal int32) int32 {
 }
 
 func startsDrive(in *port.Cells, at int32, end int32) int32 {
+	inV := in.V
 	// Does the input from here START with a Windows drive letter? The
 	// third code point has to end it, which is what tells `C:/x` from
 	// `C:x` -- only the first is a drive.
 	if (end - at) < 2 {
 		return 0
 	}
-	if isAlpha(port.CellsAt(in, at)) == 0 {
+	if isAlpha(inV[at]) == 0 {
 		return 0
 	}
-	var c int32 = port.CellsAt(in, at+1)
+	var c int32 = inV[at+1]
 	if c != 58 {
 		if c != 124 {
 			return 0
@@ -1586,7 +1606,7 @@ func startsDrive(in *port.Cells, at int32, end int32) int32 {
 	if (end - at) == 2 {
 		return 1
 	}
-	var d int32 = port.CellsAt(in, at+2)
+	var d int32 = inV[at+2]
 	if d == 47 {
 		return 1
 	}
@@ -1666,15 +1686,16 @@ func newRecord(recs *port.Cells) int32 {
 }
 
 func copyField(out *port.Cells, recs *port.Cells, r int32, base int32, fat int32, fspan int32) int32 {
+	recsV := recs.V
 	// One component of the base, copied onto the arena's end so the new
 	// record never points into the old one's text.
-	var span int32 = port.CellsAt(recs, base+fspan)
+	var span int32 = recsV[base+fspan]
 	if span < 0 {
 		setField(recs, r, fspan, -1)
 		return 0
 	} else {
 		var at int32 = port.CellsLen(out)
-		pushSelf(out, port.CellsAt(recs, base+fat), span)
+		pushSelf(out, recsV[base+fat], span)
 		setField(recs, r, fat, at)
 		setField(recs, r, fspan, span)
 		return span
@@ -1838,16 +1859,18 @@ func Parse(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, i
 }
 
 func sameScheme(out *port.Cells, recs *port.Cells, r int32, base int32) int32 {
-	var a int32 = port.CellsAt(recs, r+UfSchemeAt())
-	var an int32 = port.CellsAt(recs, r+UfSchemeSpan())
-	var c int32 = port.CellsAt(recs, base+UfSchemeAt())
-	var cn int32 = port.CellsAt(recs, base+UfSchemeSpan())
+	outV := out.V
+	recsV := recs.V
+	var a int32 = recsV[r+UfSchemeAt()]
+	var an int32 = recsV[r+UfSchemeSpan()]
+	var c int32 = recsV[base+UfSchemeAt()]
+	var cn int32 = recsV[base+UfSchemeSpan()]
 	if an != cn {
 		return 0
 	}
 	var k int32 = 0
 	for k < an {
-		if port.CellsAt(out, a+k) != port.CellsAt(out, c+k) {
+		if outV[a+k] != outV[c+k] {
 			return 0
 		}
 		k += 1
@@ -1880,13 +1903,14 @@ func shortenPath(out *port.Cells, recs *port.Cells, r int32, pathMark int32, cod
 }
 
 func firstSegEnd(out *port.Cells, pathAt int32, pathSpan int32) int32 {
+	outV := out.V
 	// Where the path's FIRST segment ends -- `/C:` answers past the
 	// colon. Used only to ask whether a base `file:` path begins with a
 	// drive letter, which decides whether a relative one inherits it.
 	var e int32 = pathAt + pathSpan
 	var i int32 = pathAt + 1
 	for i < e {
-		if port.CellsAt(out, i) == 47 {
+		if outV[i] == 47 {
 			return i
 		}
 		i += 1
@@ -1895,17 +1919,19 @@ func firstSegEnd(out *port.Cells, pathAt int32, pathSpan int32) int32 {
 }
 
 func closeSpan(recs *port.Cells, out *port.Cells, r int32, cur int32) int32 {
+	recsV := recs.V
+	outV := out.V
 	// The component being written ends here. Components are written in
 	// order and never interleave, so `now minus where it started` is
 	// the whole of it.
 	if cur == 1 {
-		setField(recs, r, UfPathSpan(), port.CellsLen(out)-port.CellsAt(recs, r+UfPathAt()))
+		setField(recs, r, UfPathSpan(), int32(len(outV))-recsV[r+UfPathAt()])
 	}
 	if cur == 2 {
-		setField(recs, r, UfQuerySpan(), port.CellsLen(out)-port.CellsAt(recs, r+UfQueryAt()))
+		setField(recs, r, UfQuerySpan(), int32(len(outV))-recsV[r+UfQueryAt()])
 	}
 	if cur == 3 {
-		setField(recs, r, UfFragSpan(), port.CellsLen(out)-port.CellsAt(recs, r+UfFragAt()))
+		setField(recs, r, UfFragSpan(), int32(len(outV))-recsV[r+UfFragAt()])
 	}
 	return 0
 }
@@ -2420,40 +2446,42 @@ func pathSegment(out *port.Cells, recs *port.Cells, r int32, pathMark int32, cod
 }
 
 func Serialize(sink *port.Cells, out *port.Cells, recs *port.Cells, r int32) int32 {
+	outV := out.V
+	recsV := recs.V
 	// The standard's URL serializer, onto the end of `sink`.
 	//
 	// THE `/.` IS NOT A TYPO. A URL with no host whose path begins with
 	// two slashes would re-parse as having one -- `non-spec:/.//p` and
 	// `non-spec://p` are different URLs and the first has to survive a
 	// round trip, so the serializer writes a `/.` that the parser eats.
-	pushRun(sink, out, port.CellsAt(recs, r+UfSchemeAt()), port.CellsAt(recs, r+UfSchemeSpan()))
+	pushRun(sink, out, recsV[r+UfSchemeAt()], recsV[r+UfSchemeSpan()])
 	port.CellsPush(sink, 58)
-	var hspan int32 = port.CellsAt(recs, r+UfHostSpan())
-	var uspan int32 = port.CellsAt(recs, r+UfUserSpan())
-	var pspan int32 = port.CellsAt(recs, r+UfPassSpan())
-	var pnum int32 = port.CellsAt(recs, r+UfPort())
-	var pathAt int32 = port.CellsAt(recs, r+UfPathAt())
-	var pathSpan int32 = port.CellsAt(recs, r+UfPathSpan())
+	var hspan int32 = recsV[r+UfHostSpan()]
+	var uspan int32 = recsV[r+UfUserSpan()]
+	var pspan int32 = recsV[r+UfPassSpan()]
+	var pnum int32 = recsV[r+UfPort()]
+	var pathAt int32 = recsV[r+UfPathAt()]
+	var pathSpan int32 = recsV[r+UfPathSpan()]
 	if hspan >= 0 {
 		port.CellsPush(sink, 47)
 		port.CellsPush(sink, 47)
 		if (uspan + pspan) > 0 {
-			pushRun(sink, out, port.CellsAt(recs, r+UfUserAt()), uspan)
+			pushRun(sink, out, recsV[r+UfUserAt()], uspan)
 			if pspan > 0 {
 				port.CellsPush(sink, 58)
-				pushRun(sink, out, port.CellsAt(recs, r+UfPassAt()), pspan)
+				pushRun(sink, out, recsV[r+UfPassAt()], pspan)
 			}
 			port.CellsPush(sink, 64)
 		}
-		pushRun(sink, out, port.CellsAt(recs, r+UfHostAt()), hspan)
+		pushRun(sink, out, recsV[r+UfHostAt()], hspan)
 		if pnum >= 0 {
 			port.CellsPush(sink, 58)
 			pushDecimal(sink, pnum)
 		}
-	} else if port.CellsAt(recs, r+UfOpaque()) == 0 {
+	} else if recsV[r+UfOpaque()] == 0 {
 		if pathSpan > 1 {
-			if port.CellsAt(out, pathAt) == 47 {
-				if port.CellsAt(out, pathAt+1) == 47 {
+			if outV[pathAt] == 47 {
+				if outV[pathAt+1] == 47 {
 					port.CellsPush(sink, 47)
 					port.CellsPush(sink, 46)
 				}
@@ -2461,48 +2489,49 @@ func Serialize(sink *port.Cells, out *port.Cells, recs *port.Cells, r int32) int
 		}
 	}
 	pushRun(sink, out, pathAt, pathSpan)
-	var qspan int32 = port.CellsAt(recs, r+UfQuerySpan())
+	var qspan int32 = recsV[r+UfQuerySpan()]
 	if qspan >= 0 {
 		port.CellsPush(sink, 63)
-		pushRun(sink, out, port.CellsAt(recs, r+UfQueryAt()), qspan)
+		pushRun(sink, out, recsV[r+UfQueryAt()], qspan)
 	}
-	var fspan int32 = port.CellsAt(recs, r+UfFragSpan())
+	var fspan int32 = recsV[r+UfFragSpan()]
 	if fspan >= 0 {
 		port.CellsPush(sink, 35)
-		pushRun(sink, out, port.CellsAt(recs, r+UfFragAt()), fspan)
+		pushRun(sink, out, recsV[r+UfFragAt()], fspan)
 	}
 	return 0
 }
 
 func isLocalhost(out *port.Cells, at int32, span int32) int32 {
+	outV := out.V
 	if span != 9 {
 		return 0
 	}
-	if port.CellsAt(out, at) != 108 {
+	if outV[at] != 108 {
 		return 0
 	}
-	if port.CellsAt(out, at+1) != 111 {
+	if outV[at+1] != 111 {
 		return 0
 	}
-	if port.CellsAt(out, at+2) != 99 {
+	if outV[at+2] != 99 {
 		return 0
 	}
-	if port.CellsAt(out, at+3) != 97 {
+	if outV[at+3] != 97 {
 		return 0
 	}
-	if port.CellsAt(out, at+4) != 108 {
+	if outV[at+4] != 108 {
 		return 0
 	}
-	if port.CellsAt(out, at+5) != 104 {
+	if outV[at+5] != 104 {
 		return 0
 	}
-	if port.CellsAt(out, at+6) != 111 {
+	if outV[at+6] != 111 {
 		return 0
 	}
-	if port.CellsAt(out, at+7) != 115 {
+	if outV[at+7] != 115 {
 		return 0
 	}
-	if port.CellsAt(out, at+8) != 116 {
+	if outV[at+8] != 116 {
 		return 0
 	}
 	return 1

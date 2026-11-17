@@ -17,9 +17,10 @@ func ScCapacity() int32 {
 }
 
 func scEqual(cache *port.Cells, at int32, b []byte) int32 {
+	cacheV := cache.V
 	var i int32 = 0
 	for i < port.BlobLen(b) {
-		if port.CellsAt(cache, at+i) != port.BlobU8(b, i) {
+		if cacheV[at+i] != port.BlobU8(b, i) {
 			return 0
 		}
 		i += 1

@@ -1,0 +1,8 @@
+{
+ "d1290": {
+  "method": "kin/scripts/overflow-inventory --before (frozen 95684ff3 build) --after (this tree) --listing 2a688e7 --expect-after-identical, cohorts 0-3, four hosts each arm",
+  "inputs": 1090,
+  "identical": 1090,
+  "all_four_agree": true
+ }
+}
