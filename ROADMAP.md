@@ -39,6 +39,47 @@ are historical checkpoints; they no longer describe the frontier.
 
 ---
 
+## Next feature batches
+
+Feature work resumed after D1293; performance has its own planned revisit (track
+CP), release publication waits on the user (PR.F) and AcroForms is in progress.
+`docs/research/feature-backlog.md` ranks the remaining feature and correctness
+work by real-document impact into batches one implementer session can land,
+with each item's spec section, evidence, size and dependencies (D1295). In order:
+
+- [ ] **B1 — Content crossing a page is never lost (rows).** A content-conservation
+  assertion (P8.1), last-resort slicing of monolithic overflow (css-break-3 4.4),
+  table rows, grid rows and `nowrap` flex rows fragmenting in parallel. Probes
+  lose about 75% of the words of a tall cell, grid item or flex item today.
+- [ ] **B2 — Content crossing a page is never lost (flows).** Column flex
+  fragmentation (the `min-height:100vh` wrapper), floats split across pages,
+  `wrap-reverse`, the inline-footnote page-limit breach, form controls in atomic items.
+- [ ] **B3 — Fonts modern templates load.** Variable font instancing (Google Fonts'
+  variable faces print every weight at the default instance), a missing-glyph
+  diagnostic, `font-synthesis`.
+- [ ] **B4 — E-invoicing and PDF output.** PDF/A-3 associated files (Factur-X/ZUGFeRD),
+  attachments, encryption, untagged object streams, PDF/A-1 CIDSet.
+- [ ] **B5 — Small cascade/paint fixes.** `list-style: inside`, `::marker` colour,
+  parent clearance, non-solid `column-rule`, shadow-sheet scoping, `revert` on pseudos.
+- [ ] **B6 — Images and watermarks.** GIF/JP2 production callers, EXIF orientation,
+  page-anchored `background-attachment: fixed`, the CD29 leftovers.
+- [ ] **B7 — Framework CSS.** `@container`, `line-clamp`, subgrid on the page,
+  implicit tracks before line 1.
+- [ ] **B8 — Multicol leftovers.** `break-*: avoid`, overflow columns, CD48,
+  nested/float fixtures, column footnotes.
+- [ ] **B9 — International text.** Font packs, Indic/USE shapers, vertical glyphs,
+  `writing-mode` on cells, licensed hyphenation dictionaries.
+- [ ] **B10 — Pages of different widths.** CD47, table/multicol tracks per frame,
+  css-break-3 5.1 progress, oscillation audit.
+- [ ] **B11 — A kin raster backend.** Display-list walker, hermetic reftests, `blur()`,
+  `backdrop-filter`, PNG output.
+- [ ] **B12 — Print typography extras.** `initial-letter`, page floats (P4.10),
+  hyphenation properties, bookmark label content.
+- [ ] **B13 — Output formats, colour, imposition.** SVG output (P5.15), CMYK/PDF/X,
+  P6.6 leftovers, P5.7 leaves.
+
+---
+
 ## The ordering principle
 
 **Every target exists from day one; every *host layer* does not.**
@@ -4727,13 +4768,14 @@ live with it.
       that read the span raw would fetch `url(a.ttf)` as a relative URL,
       which is a real path and would not obviously be wrong.
     - [x] Errors per source, not per descriptor, which CSS Fonts 4 asks for.
-  - [~] **`local()` to a `FontSource` and `url()` to a `Resource`**, which is
+  - [x] **`local()` to a `FontSource` and `url()` to a `Resource`**, which is
     the fetch — P2.20's registry and P2.23's host layer.
     - [x] **`url()` to a `Resource`**, which the resolve phase does: any
       registered scheme, the sheet's own base (D495), and rule 7 by
       resolved URL. See D501.
-    - [!] **`local()` to a `FontSource`**, which needs one — P2.23. It is
-      SKIPPED rather than guessed at, and a gate row says so.
+    - [x] **`local()` to a `FontSource`**, which needs one — P2.23. It is
+      SKIPPED rather than guessed at, and a gate row says so. DONE by D1196:
+      `local()` resolves full/PostScript names when system sources are on.
   - [x] **The pruning itself**, which needed a caller that knows what it can
     decode. `format-code` answers a code and the resolve phase's `decodes`
     is what matches it — truetype, opentype, woff, woff2 and an absent
@@ -11167,7 +11209,7 @@ is worth looking at.
       three used-value mappings — `fill-box` is the content box for
       `mask-clip` and the border box for `mask-origin`, on one element in one
       declaration. See D765.
-    - [ ] **`mask-repeat`, `mask-position` and `mask-size`**, which are
+    - [x] **`mask-repeat`, `mask-position` and `mask-size`** (D1182), which are
       `nome.background`'s arithmetic under other names — §4's terminology
       table says so outright, mapping `mask-size` to `background-size` and
       `mask positioning area` to `background positioning area`. They are not
@@ -11175,7 +11217,7 @@ is worth looking at.
       values to the same functions.
     - [ ] **The mask border** (§8), which is `border-image`'s nine pieces and
       waits on that.
-    - [ ] **The masking itself**, which is the display list's and the
+    - [x] **The masking itself** (D1182), which is the display list's and the
       writer's: a mask value per pixel over an element's own surface, emitted
       as an `/SMask` because D397's note says it cannot be a
       `/S /Luminosity` group.
@@ -11689,7 +11731,7 @@ is worth looking at.
   `/MediaBox [0 0 960 540]` pages -- which needed P3.15b first, because the
   claim was false until then.
 
-- [ ] **P5.17 — SVG input + MathML (D1145).** Production vector input and
+- [x] **P5.17 — SVG input + MathML (D1145).** Production vector input and
   mathematical layout in kin; separate from P5.15 SVG output. See
   [research/design](docs/research/svg-mathml.md) for dependencies, risks,
   bounds and licence requirements. Estimates are engineer-weeks.
@@ -13173,7 +13215,7 @@ have it.
 
 ## Phase 8 — Conformance, performance, parallelism
 
-- [ ] **P8.1 — The acceptance harness.** See `TESTING.md`.
+- [~] **P8.1 — The acceptance harness.** See `TESTING.md`.
   - [x] **Real document workload (D1131).** `test/acceptance/` has 24 invoices,
     receipts, quotes, letters, reports, labels, certificates, statements, a resume
     and a packing list; bundled fonts, PNG/JPEG assets and no network.
@@ -13609,7 +13651,7 @@ have it.
 
 ---
 
-- [ ] **P8.9 — Chrome differential findings (D1229).** `bb chromediff` renders
+- [~] **P8.9 — Chrome differential findings (D1229).** `bb chromediff` renders
   73 realistic documents (`test/chromediff/`: invoices, letters, resumes,
   reports, labels, forms, framework CSS, `@page`) in nome and pinned headless
   Chrome and ranks page-count, word-geometry and pixel differences. It is a
@@ -13718,7 +13760,7 @@ have it.
     margin-box positioning (nome has no `background-attachment` property at
     all, so a value is dropped), vector page images, gradient layers, margin
     boxes' background images, vertical writing modes.
-  - [ ] **D1266 decomposition.** `bb chromediff --normalize` neutralises the
+  - [x] **D1266 decomposition.** `bb chromediff --normalize` neutralises the
     keep-nome factors in both renders (line-height, small-caps,
     letter-spacing, controls, hairlines, hyphens, extraction noise): corpus
     geometry 48 -> 31, page count 1, pixels 24 -> 41. `line-height: normal`
@@ -15950,7 +15992,7 @@ issues if nome ever needs them.
   appearance regeneration and keyboard/accessibility behavior need a separate
   four-host design. They are outside the static invoice/form print slice.
 
-- **`column-span: all`.** Multicol-on-the-page's S1-S5 plan (D1003) pours
+- ~~**`column-span: all`.**~~ **DONE (D1259).** Multicol-on-the-page's S1-S5 plan (D1003) pours
   every in-flow child into the columns; a spanning child breaks that
   arrangement in two (the content above it and below it each get their own
   row of columns) and needs its own placement rule, css-multicol-1 §2.2.
@@ -15999,7 +16041,7 @@ issues if nome ever needs them.
   page, which covers the common case; a float taller than a page still
   overflows it whole.
 
-- **Resolved percentage padding reaches background areas (D1164).** Layout
+- ~~**Resolved percentage padding reaches background areas (D1164).**~~ **DONE (D1164; box shadows D1174).** Layout
   snapshots physical padding/border edges on each block/flex/grid/table
   fragment and completes atomic inline snapshots before paint. Paint uses the placed fragment's padding for background origin,
   clip and replaced-content insets. Percentage radii already use the painted
@@ -16024,7 +16066,7 @@ issues if nome ever needs them.
   so a reader copies it twice. 9.10.3 has no empty destination string, so the
   second glyph needs another route -- ActualText (§14.9.4) around the cluster,
   which is P5.13's marked content. D854.
-- **The cascade rejects §6.3's deprecated system colours.** `color: ThreeDShadow`
+- ~~**The cascade rejects §6.3's deprecated system colours.**~~ **DONE (D1239).** `color: ThreeDShadow`
   computes to `canvastext`, because the value grammar is webref's and webref's
   `<color>` is `<color-base> | currentColor | <system-color>` -- `<deprecated-color>`
   is a separate production nothing references. css-color-4 §6.3 says UAs MUST
@@ -16865,3 +16907,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1291 | SIX SWEEP GATES HAD DRIFTED RED, AND THE CHEAP ONES NOW RUN WITH EVERY COMMIT | Found by a full `bb gates` sweep on bc21c392; none is in a per-change set, so nothing reached them. (1) `bb api-diff`: `api/surface.json` dated from D1200; D1225/D1226 (Go/Rust `Document`/`Projection` private fields, the viewport arena), D1286 (Go `Projection.TextCache`, an engine-gate diagnostic), D1287 (`PendingFaces` in four hosts, `Face` url/pending, Rust `Face.sfnt` `Vec<u8>` -> `Cow<'static, [u8]>`, Rust `Resources::bundled`/`bundled_font`, port `face-pending`/`face-wants`) and D1289 (port `cells-fill`/`cells-append`) were all intended, so the snapshot is rewritten and the user-visible two are described in docs/fonts.md. (2) `bb release-check`: its snapshot law failed for the same reason, and `bb ci coverage` since D1229 because `chromediff` (a live-Chrome report that exits 0 on any diff) was a bb task neither in `ci/gate-map.edn` nor excluded; it is now excluded in tools/ci.clj and from `bb gates`. (3) `bb seams` (red since D776, its six current FAILs since at least D1190): the parameter pattern knew I32/I64/Blob/Cells/Sink and skipped `^Bytes`/`^Blobs`, so every later argument was blamed at the wrong index; it also read `info, kind := port.NewCells(), x` as `kind` fresh, and called a nil fallback (`cpg := d.cw[8]; if nil { = NewCells }`) empty. Fixed all three in kin/scripts/seams.py; the one real empty arena left, the standalone text pass's `bands`, is excused by kin's own sentence ("empty for none"), so no host code moved and no seam crept in under D1287/D1289. Mutants: an unfilled arena handed to `RsLinkAsset`, a tuple-assigned fresh arena, and the lapsed `bands` sentence each turn it red. (4) `bb gen` is a utility wanting a source; it entered the sweep in D1080 when `:init` made it an indented bb.edn entry, and failed on `(slurp nil)`; the sweep now runs it on kin/hello.kin. (5) `bb docs --check`: docs/css-support.md lacked D1259's `column-span` keywords, and the invoice/report example PDFs predate D1288's run emission (word boxes within 0.01 pt, 96 dpi rasters identical, four hosts agree); both regenerated. (6) `bb scores`: `fonts` read D1287's prose "5 of 14" as a score (reworded), and `embedders` (D1106 "68 of 68") and `driverrows` (D955 "26 of 26") never printed a labelled total; both now do (`embedders: 70 of 70 Go names in Java`, `driverrows: 26 of 26 kinds`). docs/agent-brief.md lists the ~20 s always-cheap set (api-diff, seams, release-check, docs --lint, gen) every commit runs. Gates: api-diff, seams, gen, release-check, docs --check green; scores fonts/embedders/driverrows green |
 | [x] | D1292 | THE FULL SWEEP IS GREEN, AND ITS PER-GATE CEILING IS 1800 S | `bb gates` on f3b45271 (D1291): 182 tasks ran, 181 exit 0 (scores 518 s, fuzz-replay 472 s, fuzz 317 s, docs --check 267 s, package-check 259 s); the one failure was `bb repeat` hitting the sweep's hard-coded 600 s `subprocess` timeout. Rerun alone under `cap 1800` it is green in 1516 s (183 cases, four hosts, three runs and a second process, dump 1829975511). The ceiling in kin/scripts/gates is now 1800 s, the brief's timeout-rerun cap, so the sweep does not fail on load alone |
 | [x] | D1293 | D1170 COST A BOOK A FEW PERCENT, NOT A FIFTH; THE TEXT PASS STOPS REDOING WHAT A PASS ALREADY HAS | Track CP (D1285 note §8.6). BISECTED: Rust stage harnesses from D1169/D1170's committed gen/hosts, interleaved, book/12 2.148 -> 2.217 s (+3%), book/48 8.94 -> 9.31 s (+4%), Go book/12 3.97 -> 4.18 s; §3.2's +20% was two-round Go medians under load. At HEAD a scratch build with `cb-chain-needed`/`cb-optional`/`ln-css-at` stubbed measured book/48 4.93 vs 4.96 s: nothing to recover without dropping D1170's behaviour. RE-PROFILED book/48 Rust (`sample`): project 72% (text pass 42%, block layout 12%), emit 19% (deflate 8%, tagged ops 1-2%), expand 7%, resolve 2%; top 15 self and the stage split in the note. Instrumented copy: 7 rounds, 8 text passes, 11,872 paragraphs, 78,174 replays, 4,930 later re-breaks of which 4,519 were taint: the shrink pass's `bm-resolve-blocks` clears each table's block-axis border-box pending bit and `tc-snap-taint` tainted every box under it (all 2,160 cells, twice). KIN, byte-identical: (1) `tc-only-block-pending` -- when a box's rows differ only in that bit (2 of `bm-border-box`), and its `auto` cell did not move, the box and its ancestors are tainted, not its descendants (only its own paragraph reads the bit, `tp-pending-block-edges`); re-breaks 16,802 -> 14,642. (2) `tp-inline-block-metrics` returns for a box that is not inline-level: every table and cell was laid out once a pass for an `lmetrics` row nothing reads. (3) `ir-build` takes `lens` and `only-painted` and keeps only rows whose box `ir-box-needed` paints, asked when the paragraph is broken; `ir-image-finish` copies the rows instead of asking per row per pass; a cursor trace keeps every row. (4) One growth instead of a push a cell (D1290's left): `tc-copy` (`cells-append`), `sy-copy`, `ul-fill`'s sizes and lens, `tf-line-metrics`' memo, the text pass's per-box rows, `tp-para-runs`' copies, and a fresh `sy-fill`/`ul-fill` table reserved whole; Go book/48 allocation 3.55 -> 2.92 GB, mixed 3.02 -> 2.82 GB. No host change. NEW LAW `test-a-cleared-block-pending-bit-taints-the-box-and-above-not-below` (kin/textcachetest.kin: the inline bit, a block size, `auto` and a fact still taint below). Bytes: all 1090 inventory inputs, four hosts, identical to a frozen D1292 build (data/d1293/inventory-summary.json). MUTANTS 6 RED (unit: the bit never seen, `auto` ignored, the inline bit taken for the block bit; engine: inline boxes skipping metrics, `tc-copy` short a cell, `sy-copy`'s writer); 1 equivalent recorded (`ir-build` keeping unpainted rows: what `ir-image-finish` dropped before, strip-only fragments nothing draws) -- data/d1293/mutations.txt. CPU (`rebaseline.py`, frozen D1292 vs this, 5 interleaved rounds, 3 for 192, load ~15-25; median CPU-s, docs/CPU-s x Chrome 157): Rust book/12 1.00 -> 0.94 s (0.81 -> 0.86x), book/48 3.66 -> 3.39 s (0.87 -> 0.94x), book/192 20.3 -> 14.6 s (0.66 -> 0.92x); Go 1.85 -> 1.66 (0.44 -> 0.49x), 6.29 -> 5.93 (0.51 -> 0.54x), 42.6 -> 35.7 (0.32 -> 0.38x); mixed-200 Rust 2.80 -> 2.74 s (13.1 -> 13.4x), Go 4.43 -> 4.54 s (8.3 -> 8.1x, noise); data/d1293/batches.json, book192.json. Left, flat: the first pass (every paragraph once), per-round block layout, per-word shaping in `cs-shape`, R4's deflate/codegen. Gates (local, one at a time): engine, unit, limits, identity, driver, check, harnesses, inlinebox, shadow, filter, drift, api-diff, seams, release-check, docs --lint, gen kin/hello.kin, fonts, acceptance-check, fuzz-replay, wpt, reftest, acceptance --verify, computed, cascade green. docs/research/perf-checkpoint-2026-11.md §8.6. |
+| [x] | D1295 | THE FEATURE ROADMAP RESUMES AS THIRTEEN RANKED BATCHES, AND FIVE KINDS OF BOX TALLER THAN A PAGE LOSE THEIR CONTENT | Documentation only (D1294 is reserved for the concurrent AcroForms work). New `docs/research/feature-backlog.md` and ROADMAP's "Next feature batches": the remaining feature and correctness work, deduplicated from the [~] phase leaves, the parking lot and the chromediff/WPT/acceptance residues, ranked by real-document impact for SPEC 1.3's workload into batches B1-B13 of 3-6 items (scope, spec section, evidence, S/M/L, deps); perf (CP), publication (PR.F) and AcroForms excluded. NEW EVIDENCE from probes with a near-HEAD Go driver (2026-11-17): a `nowrap` flex row, a column flex `min-height:100vh` wrapper, a grid row, a table row and a float, each taller than an A5 page, print one page and drop the rest (325 of 1,440 words; a plain block prints all five pages) -- css-break-3 4.4 lets a UA slice monolithic content rather than lose it, and no gate asserts that source text reaches the PDF, hence B1/B2 first. Also measured: a variable face prints weights 200/900 and `font-variation-settings` at identical advances (B3); CJK/Arabic/Devanagari draw nothing with no diagnostic; GIF and JP2 `<img>` emit no image although docs/css-support.md claims them; dashed `column-rule`, `list-style: inside`, `::marker` colour, `line-clamp`, `initial-letter`, `blur()` and `writing-mode` on a cell are not applied; `@container` rules always apply; parent clearance counts the container's own float (parking lot, reproduced). Stale checkboxes ticked: P5.17 [x] (D1146-D1158, D1166), P8.9's D1266 decomposition [x] (D1267-D1277), P8.9 and P8.1 [~], P2.21a `local()` [x] (D1196), P5.10 mask sizing/positioning and masking itself [x] (D1182); parking lot `column-span: all` (D1259), deprecated system colours (D1239) and resolved percentage padding (D1164/D1174) struck. Flagged, not ticked: P5.3 object streams (tagged-only, D1121), P3.18 per-page named geometry (D1144/D1244, rest is CD47), implicit flex blockification and nested/float multicol (probes look right; need fixtures), `<select>`'s `appearance` blocker, P8.2's 9/24 prose. No code, gen or expectation changed. |
