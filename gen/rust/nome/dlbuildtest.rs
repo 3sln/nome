@@ -562,6 +562,72 @@ fn test_a_line_becomes_a_glyph_run() {
     crate::port::assert_eq(dl_glyph_id(tape, 0, 0), 40, "the first is the first");
     crate::port::assert_eq(dl_glyph_id(tape, 0, 1), 41, "and the second the second");
 }
+pub(crate) fn push_meta(mut runs: &mut crate::port::Cells, code: i32, cp: i32) -> i32 {
+    // One glyph's feature metadata: its code and its one character.
+    crate::port::cells_push(runs, code);
+    crate::port::cells_push(runs, 1);
+    crate::port::cells_push(runs, cp);
+    return 0;
+}
+#[test]
+fn test_feature_clusters_are_drawn_as_runs() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_step(order, 0, pa_content());
+    push_place(placed, 0, 0, 0, 128, 256);
+    push_text(texts, 0, 1, 3, 1024, 1, 99, 0);
+    crate::port::cells_push(runs, 5);
+    push_run(runs, 40, 0, 800);
+    push_run(runs, 41, 512, 800);
+    push_run(runs, 42, 1024, 800);
+    push_run(runs, 43, 1536, 800);
+    push_run(runs, 44, 2048, 800);
+    crate::port::cells_set(texts, 10, crate::port::cells_len(runs) + 1);
+    push_meta(runs, -1, 97);
+    push_meta(runs, -1, 98);
+    push_meta(runs, 1, 99);
+    push_meta(runs, 1, 100);
+    push_meta(runs, -1, 101);
+    crate::port::assert_eq(db_page(order, placed, &mut crate::port::Cells::new(), frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 3, "five clusters are three commands");
+    crate::port::assert_eq(dl_op(tape, 0), dl_glyphs(), "the plain two an ordinary run");
+    crate::port::assert_eq(dl_glyph_count(tape, 0), 2, "of both");
+    crate::port::assert_eq(dl_glyph_id(tape, 0, 1), 41, "in order");
+    crate::port::assert_eq(dl_glyph_x(tape, 0, 1), 640, "where their line is placed");
+    crate::port::assert_eq(dl_glyph_size(tape, 0), 1024, "at the text's size");
+    let at: i32 = dl_next(tape, 0);
+    let aat: i32 = dl_actual_at(tape, at);
+    let after: i32 = dl_next(tape, at);
+    crate::port::assert_eq(dl_op(tape, at), 29, "the small capitals one text run");
+    crate::port::assert_eq(dl_glyph_count(tape, at), 2, "of both");
+    crate::port::assert_eq(dl_glyph_id(tape, at, 1), 43, "in order");
+    crate::port::assert_eq(dl_actual_count(tape, at), 2, "under one ActualText of both characters");
+    crate::port::assert_eq(crate::port::cells_at(tape, aat + 1), 100, "the second after the first");
+    crate::port::assert_that(dl_glyph_size(tape, at) < 1024, "at the synthesized size");
+    crate::port::assert_eq(dl_op(tape, after), dl_glyphs(), "and the plain one after them its own run");
+    // A SPACE ENDS A SPAN: an extractor reads one ActualText as one word.
+    crate::port::cells_drop(runs, 0);
+    crate::port::cells_drop(tape, 0);
+    crate::port::cells_push(runs, 3);
+    push_run(runs, 40, 0, 800);
+    push_run(runs, 41, 512, 800);
+    push_run(runs, 42, 1024, 800);
+    crate::port::cells_set(texts, 10, crate::port::cells_len(runs) + 1);
+    push_meta(runs, 1, 99);
+    push_meta(runs, 1, 32);
+    push_meta(runs, 1, 100);
+    crate::port::assert_eq(db_page(order, placed, &mut crate::port::Cells::new(), frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 3, "two small capitals and the space between them are three runs");
+}
 pub(crate) fn push_pbox(mut boxes: &mut crate::port::Cells, parent: i32) -> i32 {
     // One in-flow block in `nome.paint`'s six cells, under `parent`.
     crate::port::cells_push(boxes, parent);

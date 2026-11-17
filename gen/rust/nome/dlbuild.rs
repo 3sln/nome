@@ -617,7 +617,22 @@ pub(crate) fn db_math(runs: &mut crate::port::Cells, start: i32, x: i32, y: i32,
     }
     return wrote;
 }
-pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: i32, meta_start: i32, font: i32, size: i32, colour: i32, x: i32, y: i32, from: i32, to: i32, mut actual: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_spacing_cluster(runs: &mut crate::port::Cells, meta: i32) -> i32 {
+    let chars: i32 = crate::port::cells_at(runs, meta + 1);
+    let mut c: i32 = 0;
+    while c < chars {
+        let cp: i32 = crate::port::cells_at(runs, (meta + 2) + c);
+        if ((cp == 32) || (cp == 160)) || ((cp == 9) || (cp == 12288)) {
+            return 1;
+        }
+        if (cp >= 8192) && (cp <= 8202) {
+            return 1;
+        }
+        c += 1;
+    }
+    return 0;
+}
+pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: i32, meta_start: i32, font: i32, size: i32, space: i32, colour: i32, x: i32, y: i32, from: i32, to: i32, mut actual: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let glyphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut at: i32 = start;
     let mut meta: i32 = meta_start;
@@ -634,43 +649,63 @@ pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: 
         }
         while g < count {
             let code: i32 = crate::port::cells_at(runs, meta);
-            let chars: i32 = crate::port::cells_at(runs, meta + 1);
-            let cell: i32 = (at + 1) + (g * 3);
-            let key: i32 = crate::port::cells_at(runs, cell);
+            let key: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3));
             let packed_face: i32 = key / 65536;
             let mut face: i32 = font;
-            let mut c: i32 = 0;
             let mut collecting: i32 = 1;
+            let spacing: i32 = db_spacing_cluster(runs, meta);
             if packed_face > 0 {
                 face = packed_face - 1;
             }
             crate::port::cells_drop(actual, 0);
             crate::port::cells_drop(glyphs, 0);
-            while c < chars {
-                crate::port::cells_push(actual, crate::port::cells_at(runs, (meta + 2) + c));
-                c += 1;
-            }
             while collecting == 1 {
                 let glyph_cell: i32 = (at + 1) + (g * 3);
                 let glyph_key: i32 = crate::port::cells_at(runs, glyph_cell);
+                let chars: i32 = crate::port::cells_at(runs, meta + 1);
+                let mut c: i32 = 0;
+                while c < chars {
+                    crate::port::cells_push(actual, crate::port::cells_at(runs, (meta + 2) + c));
+                    c += 1;
+                }
                 crate::port::cells_push(glyphs, glyph_key % 65536);
-                crate::port::cells_push(glyphs, x + crate::port::cells_at(runs, glyph_cell + 1));
-                crate::port::cells_push(glyphs, y + crate::port::cells_at(runs, glyph_cell + 2));
-                meta = (meta + 2) + crate::port::cells_at(runs, meta + 1);
+                if code == -1 {
+                    crate::port::cells_push(glyphs, lu_add(crate::port::cells_at(runs, glyph_cell + 1), x));
+                    crate::port::cells_push(glyphs, lu_add(crate::port::cells_at(runs, glyph_cell + 2), y));
+                } else {
+                    crate::port::cells_push(glyphs, x + crate::port::cells_at(runs, glyph_cell + 1));
+                    crate::port::cells_push(glyphs, y + crate::port::cells_at(runs, glyph_cell + 2));
+                }
+                meta = (meta + 2) + chars;
                 g += 1;
                 collecting = 0;
+                // THE NEXT GLYPH JOINS: one of this cluster's, or the
+                // next cluster's when it is of this kind, code and face.
                 if g < count {
-                    if (crate::port::cells_at(runs, meta + 1) == 0) && (crate::port::cells_at(runs, meta) == code) {
-                        let next_key: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3));
-                        if (next_key / 65536) == packed_face {
+                    let next_code: i32 = crate::port::cells_at(runs, meta);
+                    let next_chars: i32 = crate::port::cells_at(runs, meta + 1);
+                    let next_key: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3));
+                    if (next_key / 65536) == packed_face {
+                        if code == -1 {
+                            if (next_code == -1) && (next_chars > 0) {
+                                collecting = 1;
+                            }
+                        } else if (next_code == code) && (next_chars == 0) {
                             collecting = 1;
+                        } else if (next_code == code) && (next_chars > 0) {
+                            if (spacing == 0) && (db_spacing_cluster(runs, meta) == 0) {
+                                collecting = 1;
+                            }
                         }
                     }
                 }
             }
             if shown == 1 {
-                let glyph_size: i32 = sh_synthesis_size(size, code);
-                dl_put_text_run(tape, face, glyph_size, colour, glyphs, actual);
+                if code == -1 {
+                    dl_put_glyphs(tape, face, size, space, colour, glyphs);
+                } else {
+                    dl_put_text_run(tape, face, sh_synthesis_size(size, code), colour, glyphs, actual);
+                }
                 wrote += 1;
             }
         }
@@ -737,7 +772,7 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     // fell back to a second face is two runs in two fonts, and a
     // line in one face is the one run it always was.
     if metadata_at > 0 {
-        wrote += db_feature_text(runs, lines, at, metadata_at - 1, font, size, colour, x, y, from, to, quad, tape);
+        wrote += db_feature_text(runs, lines, at, metadata_at - 1, font, size, space, colour, x, y, from, to, quad, tape);
     } else {
         while li < lines {
             let count: i32 = crate::port::cells_at(runs, at);

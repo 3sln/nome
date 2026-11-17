@@ -2847,4 +2847,131 @@ public final class Textpass {
         Textcursor.tcxStateRead(tstat, trace, rects);
         return measured;
     }
+    public static int tpUniKey(int key) {
+        // A pair's or a run's glyph key with its face always above the id:
+        // a bare id is face nought's.
+        if (key < Para.paFaceKey()) {
+            return key + Para.paFaceKey();
+        }
+        return key;
+    }
+    public static int tpUniSlot(nome.Port.Cells keys, int key) {
+        // Where `key` is in the open-addressed table, or the empty slot
+        // where it would go. The table is a power of two, never full.
+        int size = nome.Port.cellsLen(keys);
+        int at = key % size;
+        int steps = 0;
+        while (steps < size) {
+            if (nome.Port.cellsAt(keys, at) == -1) {
+                return at;
+            }
+            if (nome.Port.cellsAt(keys, at) == key) {
+                return at;
+            }
+            at = (at + 1) % size;
+            steps += 1;
+        }
+        return -1;
+    }
+    public static int tpPlainClusters(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, int n) {
+        // Marks every plain cluster of boxes 0..n-1's feature runs (above);
+        // answers how many. A glyph named twice, or as several characters,
+        // or by two different characters, is no glyph's to mark.
+        int pairs = nome.Port.cellsLen(uni) / 2;
+        nome.Port.Cells keys = nome.Port.newCells();
+        nome.Port.Cells vals = nome.Port.newCells();
+        int size = 16;
+        int i = 0;
+        int marked = 0;
+        int b = 0;
+        if (pairs == 0) {
+            return 0;
+        }
+        while (size < (pairs * 4)) {
+            size *= 2;
+        }
+        while (i < size) {
+            nome.Port.cellsPush(keys, -1);
+            nome.Port.cellsPush(vals, -2);
+            i += 1;
+        }
+        // EACH RUN OF PAIRS IS ONE ENTRY (`pf-run-end`): one character, or
+        // -2 for several; a second entry for the glyph that disagrees -2.
+        i = 0;
+        while (i < pairs) {
+            int raw = nome.Port.cellsAt(uni, i * 2);
+            int e = i + 1;
+            int v = -2;
+            while ((e < pairs) && (nome.Port.cellsAt(uni, e * 2) == raw)) {
+                e += 1;
+            }
+            if ((e - i) == 1) {
+                v = nome.Port.cellsAt(uni, (i * 2) + 1);
+            }
+            int key = tpUniKey(raw);
+            int slot = tpUniSlot(keys, key);
+            if (slot >= 0) {
+                if (nome.Port.cellsAt(keys, slot) == -1) {
+                    nome.Port.cellsSet(keys, slot, key);
+                    nome.Port.cellsSet(vals, slot, v);
+                } else if (nome.Port.cellsAt(vals, slot) != v) {
+                    nome.Port.cellsSet(vals, slot, -2);
+                }
+            }
+            i = e;
+        }
+        while (b < n) {
+            int row = b * Dlbuild.txStride();
+            int mptr = 0;
+            if ((row + 10) < nome.Port.cellsLen(texts)) {
+                mptr = nome.Port.cellsAt(texts, row + 10);
+            }
+            if (mptr > 0) {
+                int lines = nome.Port.cellsAt(texts, row + 1);
+                int font = nome.Port.cellsAt(texts, row + 2);
+                int at = nome.Port.cellsAt(texts, row);
+                int meta = mptr - 1;
+                int line = 0;
+                while (line < lines) {
+                    int count = nome.Port.cellsAt(runs, at);
+                    int g = 0;
+                    while (g < count) {
+                        int code = nome.Port.cellsAt(runs, meta);
+                        int chars = nome.Port.cellsAt(runs, meta + 1);
+                        int next = (meta + 2) + chars;
+                        int alone = 1;
+                        // A CLUSTER OF SEVERAL GLYPHS: those after its first say
+                        // no character (`pa-run-source-v`).
+                        if ((g + 1) < count) {
+                            if (nome.Port.cellsAt(runs, next + 1) == 0) {
+                                alone = 0;
+                            }
+                        }
+                        if ((code == 0) && ((chars == 1) && (alone == 1))) {
+                            int raw = nome.Port.cellsAt(runs, (at + 1) + (g * 3));
+                            int key = raw;
+                            if (raw < Para.paFaceKey()) {
+                                key = raw + ((font + 1) * Para.paFaceKey());
+                            }
+                            int slot = tpUniSlot(keys, key);
+                            if (slot >= 0) {
+                                if (nome.Port.cellsAt(keys, slot) == key) {
+                                    if (nome.Port.cellsAt(vals, slot) == nome.Port.cellsAt(runs, meta + 2)) {
+                                        nome.Port.cellsSet(runs, meta, -1);
+                                        marked += 1;
+                                    }
+                                }
+                            }
+                        }
+                        meta = next;
+                        g += 1;
+                    }
+                    at = (at + 1) + (count * 3);
+                    line += 1;
+                }
+            }
+            b += 1;
+        }
+        return marked;
+    }
 }

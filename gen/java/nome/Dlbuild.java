@@ -592,7 +592,22 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbFeatureText(nome.Port.Cells runs, int lines, int start, int metaStart, int font, int size, int colour, int x, int y, int from, int to, nome.Port.Cells actual, nome.Port.Cells tape) {
+    public static int dbSpacingCluster(nome.Port.Cells runs, int meta) {
+        int chars = nome.Port.cellsAt(runs, meta + 1);
+        int c = 0;
+        while (c < chars) {
+            int cp = nome.Port.cellsAt(runs, (meta + 2) + c);
+            if (((cp == 32) || (cp == 160)) || ((cp == 9) || (cp == 12288))) {
+                return 1;
+            }
+            if ((cp >= 8192) && (cp <= 8202)) {
+                return 1;
+            }
+            c += 1;
+        }
+        return 0;
+    }
+    public static int dbFeatureText(nome.Port.Cells runs, int lines, int start, int metaStart, int font, int size, int space, int colour, int x, int y, int from, int to, nome.Port.Cells actual, nome.Port.Cells tape) {
         nome.Port.Cells glyphs = nome.Port.newCells();
         int at = start;
         int meta = metaStart;
@@ -609,43 +624,63 @@ public final class Dlbuild {
             }
             while (g < count) {
                 int code = nome.Port.cellsAt(runs, meta);
-                int chars = nome.Port.cellsAt(runs, meta + 1);
-                int cell = (at + 1) + (g * 3);
-                int key = nome.Port.cellsAt(runs, cell);
+                int key = nome.Port.cellsAt(runs, (at + 1) + (g * 3));
                 int packedFace = key / 65536;
                 int face = font;
-                int c = 0;
                 int collecting = 1;
+                int spacing = dbSpacingCluster(runs, meta);
                 if (packedFace > 0) {
                     face = packedFace - 1;
                 }
                 nome.Port.cellsDrop(actual, 0);
                 nome.Port.cellsDrop(glyphs, 0);
-                while (c < chars) {
-                    nome.Port.cellsPush(actual, nome.Port.cellsAt(runs, (meta + 2) + c));
-                    c += 1;
-                }
                 while (collecting == 1) {
                     int glyphCell = (at + 1) + (g * 3);
                     int glyphKey = nome.Port.cellsAt(runs, glyphCell);
+                    int chars = nome.Port.cellsAt(runs, meta + 1);
+                    int c = 0;
+                    while (c < chars) {
+                        nome.Port.cellsPush(actual, nome.Port.cellsAt(runs, (meta + 2) + c));
+                        c += 1;
+                    }
                     nome.Port.cellsPush(glyphs, glyphKey % 65536);
-                    nome.Port.cellsPush(glyphs, x + nome.Port.cellsAt(runs, glyphCell + 1));
-                    nome.Port.cellsPush(glyphs, y + nome.Port.cellsAt(runs, glyphCell + 2));
-                    meta = (meta + 2) + nome.Port.cellsAt(runs, meta + 1);
+                    if (code == -1) {
+                        nome.Port.cellsPush(glyphs, Lu.luAdd(nome.Port.cellsAt(runs, glyphCell + 1), x));
+                        nome.Port.cellsPush(glyphs, Lu.luAdd(nome.Port.cellsAt(runs, glyphCell + 2), y));
+                    } else {
+                        nome.Port.cellsPush(glyphs, x + nome.Port.cellsAt(runs, glyphCell + 1));
+                        nome.Port.cellsPush(glyphs, y + nome.Port.cellsAt(runs, glyphCell + 2));
+                    }
+                    meta = (meta + 2) + chars;
                     g += 1;
                     collecting = 0;
+                    // THE NEXT GLYPH JOINS: one of this cluster's, or the
+                    // next cluster's when it is of this kind, code and face.
                     if (g < count) {
-                        if ((nome.Port.cellsAt(runs, meta + 1) == 0) && (nome.Port.cellsAt(runs, meta) == code)) {
-                            int nextKey = nome.Port.cellsAt(runs, (at + 1) + (g * 3));
-                            if ((nextKey / 65536) == packedFace) {
+                        int nextCode = nome.Port.cellsAt(runs, meta);
+                        int nextChars = nome.Port.cellsAt(runs, meta + 1);
+                        int nextKey = nome.Port.cellsAt(runs, (at + 1) + (g * 3));
+                        if ((nextKey / 65536) == packedFace) {
+                            if (code == -1) {
+                                if ((nextCode == -1) && (nextChars > 0)) {
+                                    collecting = 1;
+                                }
+                            } else if ((nextCode == code) && (nextChars == 0)) {
                                 collecting = 1;
+                            } else if ((nextCode == code) && (nextChars > 0)) {
+                                if ((spacing == 0) && (dbSpacingCluster(runs, meta) == 0)) {
+                                    collecting = 1;
+                                }
                             }
                         }
                     }
                 }
                 if (shown == 1) {
-                    int glyphSize = Shape.shSynthesisSize(size, code);
-                    Displaylist.dlPutTextRun(tape, face, glyphSize, colour, glyphs, actual);
+                    if (code == -1) {
+                        Displaylist.dlPutGlyphs(tape, face, size, space, colour, glyphs);
+                    } else {
+                        Displaylist.dlPutTextRun(tape, face, Shape.shSynthesisSize(size, code), colour, glyphs, actual);
+                    }
                     wrote += 1;
                 }
             }
@@ -712,7 +747,7 @@ public final class Dlbuild {
         // fell back to a second face is two runs in two fonts, and a
         // line in one face is the one run it always was.
         if (metadataAt > 0) {
-            wrote += dbFeatureText(runs, lines, at, metadataAt - 1, font, size, colour, x, y, from, to, quad, tape);
+            wrote += dbFeatureText(runs, lines, at, metadataAt - 1, font, size, space, colour, x, y, from, to, quad, tape);
         } else {
             while (li < lines) {
                 int count = nome.Port.cellsAt(runs, at);

@@ -357,6 +357,21 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 		}
 	}
 	i = 0
+	// NO CAPS, NO MAPPING (R3): every character's mode and code is
+	// nought, so the case questions, the grapheme walk and the
+	// transform -- two `cm-map`s a character, every paragraph of a
+	// document that uses a feature anywhere, every pass -- answer
+	// nothing the copy below does not.
+	if capmode == 0 {
+		for i < port.CellsLen(raw) {
+			port.CellsPush(modes, 0)
+			port.CellsPush(sourceflags, 0)
+			port.CellsPush(rawmap, start+i)
+			port.CellsPush(sub, port.CellsAt(raw, i))
+			port.CellsPush(sourceIndex, start+i)
+			i += 1
+		}
+	}
 	for i < port.CellsLen(raw) {
 		var cp int32 = port.CellsAt(raw, i)
 		var mode int32 = 0
@@ -393,7 +408,9 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 		port.CellsPush(rawmap, start+i)
 		i += 1
 	}
-	casemap.CmTransform(modes, raw, rawmap, sub, sourceIndex)
+	if capmode != 0 {
+		casemap.CmTransform(modes, raw, rawmap, sub, sourceIndex)
+	}
 	i = 0
 	for i < port.CellsLen(sourceIndex) {
 		port.CellsPush(flags, port.CellsAt(sourceflags, port.CellsAt(sourceIndex, i)-start))

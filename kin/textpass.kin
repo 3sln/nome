@@ -68,7 +68,7 @@
                                     tf-face-of tf-covers tf-covers-memo
                                     tf-face-drawing
                                     tf-upem tf-line-metrics]]
-            [nome.para :refer [pa-run-source-v pa-hyphen-source pa-context pa-gather-inline pa-edge-widths pa-private-edge pa-white-space-inline pa-owner-el
+            [nome.para :refer [pa-face-key pa-run-source-v pa-hyphen-source pa-context pa-gather-inline pa-edge-widths pa-private-edge pa-white-space-inline pa-owner-el
                                pa-white-space pa-settle pa-bidi-levels-inline
                                pa-bidi-chain
                                pa-metric-parents pa-script-runs
@@ -2864,3 +2864,94 @@
                                         broot inline dir root -1)]
     (tcx-state-read tstat trace rects)
     (return measured)))
+
+;; ------------------------------------------ clusters the ToUnicode map names (R3)
+;;
+;; A DOCUMENT THAT USES A FONT FEATURE (D1171) CARRIES EACH GLYPH'S LOGICAL TEXT
+;; in its runs, and emission gave every cluster a text object and a `/Span
+;; /ActualText` of its own -- every glyph of the book, not only its small caps:
+;; book/12's PDF went from 0.71 to 2.73 MB. Most of those spans say what the
+;; font's ToUnicode map already says. Once the projection's pairs are all made,
+;; a cluster of one character and one glyph, not synthesized, whose glyph every
+;; pair in the document names as that character alone, is marked PLAIN (its
+;; code -1) and drawn as a document without features draws it; every other
+;; cluster keeps its span.
+
+(defn ^I32 tp-uni-key [^I32 key]
+  (comment "A pair's or a run's glyph key with its face always above the id:")
+  (comment "a bare id is face nought's.")
+  (if (< key (pa-face-key)) (return (+ key (pa-face-key))))
+  (return key))
+
+(defn ^I32 tp-uni-slot [^Cells keys ^I32 key]
+  (comment "Where `key` is in the open-addressed table, or the empty slot")
+  (comment "where it would go. The table is a power of two, never full.")
+  (let [^I32 size (cells-len keys)
+        ^:mut ^I32 at (rem key size)
+        ^:mut ^I32 steps 0]
+    (while (< steps size)
+      (do (if (== (cells-at keys at) -1) (return at))
+          (if (== (cells-at keys at) key) (return at))
+          (set at (rem (+ at 1) size))
+          (set steps (+ steps 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 tp-plain-clusters [^Cells texts ^:mut ^Cells runs ^Cells uni ^I32 n]
+  (comment "Marks every plain cluster of boxes 0..n-1's feature runs (above);")
+  (comment "answers how many. A glyph named twice, or as several characters,")
+  (comment "or by two different characters, is no glyph's to mark.")
+  (let [^I32 pairs (quot (cells-len uni) 2)
+        ^Cells keys (new-cells) ^Cells vals (new-cells)
+        ^:mut ^I32 size 16 ^:mut ^I32 i 0 ^:mut ^I32 marked 0 ^:mut ^I32 b 0]
+    (if (== pairs 0) (return 0))
+    (while (< size (* pairs 4)) (set size (* size 2)))
+    (while (< i size) (do (cells-push keys -1) (cells-push vals -2) (set i (+ i 1))))
+    (comment "EACH RUN OF PAIRS IS ONE ENTRY (`pf-run-end`): one character, or")
+    (comment "-2 for several; a second entry for the glyph that disagrees -2.")
+    (set i 0)
+    (while (< i pairs)
+      (let [^I32 raw (cells-at uni (* i 2)) ^:mut ^I32 e (+ i 1) ^:mut ^I32 v -2]
+        (while (and (< e pairs) (== (cells-at uni (* e 2)) raw)) (set e (+ e 1)))
+        (if (== (- e i) 1) (set v (cells-at uni (+ (* i 2) 1))))
+        (let [^I32 key (tp-uni-key raw) ^I32 slot (tp-uni-slot keys key)]
+          (if (>= slot 0)
+            (if (== (cells-at keys slot) -1)
+              (do (cells-set keys slot key) (cells-set vals slot v))
+              (if (!= (cells-at vals slot) v) (cells-set vals slot -2)))))
+        (set i e)))
+    (while (< b n)
+      (let [^I32 row (* b (tx-stride))
+            ^:mut ^I32 mptr 0]
+        (if (< (+ row 10) (cells-len texts)) (set mptr (cells-at texts (+ row 10))))
+        (if (> mptr 0)
+          (let [^I32 lines (cells-at texts (+ row 1))
+                ^I32 font (cells-at texts (+ row 2))
+                ^:mut ^I32 at (cells-at texts row)
+                ^:mut ^I32 meta (- mptr 1)
+                ^:mut ^I32 line 0]
+            (while (< line lines)
+              (let [^I32 count (cells-at runs at) ^:mut ^I32 g 0]
+                (while (< g count)
+                  (let [^I32 code (cells-at runs meta) ^I32 chars (cells-at runs (+ meta 1))
+                        ^I32 next (+ (+ meta 2) chars) ^:mut ^I32 alone 1]
+                    (comment "A CLUSTER OF SEVERAL GLYPHS: those after its first say")
+                    (comment "no character (`pa-run-source-v`).")
+                    (if (< (+ g 1) count)
+                      (if (== (cells-at runs (+ next 1)) 0) (set alone 0)))
+                    (if (and (== code 0) (and (== chars 1) (== alone 1)))
+                      (let [^I32 raw (cells-at runs (+ (+ at 1) (* g 3)))
+                            ^:mut ^I32 key raw]
+                        (if (< raw (pa-face-key))
+                          (set key (+ raw (* (+ font 1) (pa-face-key)))))
+                        (let [^I32 slot (tp-uni-slot keys key)]
+                          (if (>= slot 0)
+                            (if (== (cells-at keys slot) key)
+                              (if (== (cells-at vals slot) (cells-at runs (+ meta 2)))
+                                (do (cells-set runs meta -1)
+                                    (set marked (+ marked 1)))))))))
+                    (set meta next)
+                    (set g (+ g 1))))
+                (set at (+ (+ at 1) (* count 3)))
+                (set line (+ line 1)))))))
+      (set b (+ b 1)))
+    (return marked)))

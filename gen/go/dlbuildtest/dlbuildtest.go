@@ -577,6 +577,73 @@ func TestALineBecomesAGlyphRun(t *testing.T) {
 	port.AssertEq(t, displaylist.DlGlyphId(tape, 0, 1), 41, "and the second the second")
 }
 
+func pushMeta(runs *port.Cells, code int32, cp int32) int32 {
+	// One glyph's feature metadata: its code and its one character.
+	port.CellsPush(runs, code)
+	port.CellsPush(runs, 1)
+	port.CellsPush(runs, cp)
+	return 0
+}
+
+func TestFeatureClustersAreDrawnAsRuns(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaContent())
+	pushPlace(placed, 0, 0, 0, 128, 256)
+	pushText(texts, 0, 1, 3, 1024, 1, 99, 0)
+	port.CellsPush(runs, 5)
+	pushRun(runs, 40, 0, 800)
+	pushRun(runs, 41, 512, 800)
+	pushRun(runs, 42, 1024, 800)
+	pushRun(runs, 43, 1536, 800)
+	pushRun(runs, 44, 2048, 800)
+	port.CellsSet(texts, 10, port.CellsLen(runs)+1)
+	pushMeta(runs, -1, 97)
+	pushMeta(runs, -1, 98)
+	pushMeta(runs, 1, 99)
+	pushMeta(runs, 1, 100)
+	pushMeta(runs, -1, 101)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, port.NewCells(), frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 3, "five clusters are three commands")
+	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlGlyphs(), "the plain two an ordinary run")
+	port.AssertEq(t, displaylist.DlGlyphCount(tape, 0), 2, "of both")
+	port.AssertEq(t, displaylist.DlGlyphId(tape, 0, 1), 41, "in order")
+	port.AssertEq(t, displaylist.DlGlyphX(tape, 0, 1), 640, "where their line is placed")
+	port.AssertEq(t, displaylist.DlGlyphSize(tape, 0), 1024, "at the text's size")
+	var at int32 = displaylist.DlNext(tape, 0)
+	var aat int32 = displaylist.DlActualAt(tape, at)
+	var after int32 = displaylist.DlNext(tape, at)
+	port.AssertEq(t, displaylist.DlOp(tape, at), 29, "the small capitals one text run")
+	port.AssertEq(t, displaylist.DlGlyphCount(tape, at), 2, "of both")
+	port.AssertEq(t, displaylist.DlGlyphId(tape, at, 1), 43, "in order")
+	port.AssertEq(t, displaylist.DlActualCount(tape, at), 2, "under one ActualText of both characters")
+	port.AssertEq(t, port.CellsAt(tape, aat+1), 100, "the second after the first")
+	port.AssertThat(t, displaylist.DlGlyphSize(tape, at) < 1024, "at the synthesized size")
+	port.AssertEq(t, displaylist.DlOp(tape, after), displaylist.DlGlyphs(), "and the plain one after them its own run")
+	// A SPACE ENDS A SPAN: an extractor reads one ActualText as one word.
+	port.CellsDrop(runs, 0)
+	port.CellsDrop(tape, 0)
+	port.CellsPush(runs, 3)
+	pushRun(runs, 40, 0, 800)
+	pushRun(runs, 41, 512, 800)
+	pushRun(runs, 42, 1024, 800)
+	port.CellsSet(texts, 10, port.CellsLen(runs)+1)
+	pushMeta(runs, 1, 99)
+	pushMeta(runs, 1, 32)
+	pushMeta(runs, 1, 100)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, port.NewCells(), frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 3, "two small capitals and the space between them are three runs")
+}
+
 func pushPbox(boxes *port.Cells, parent int32) int32 {
 	// One in-flow block in `nome.paint`'s six cells, under `parent`.
 	port.CellsPush(boxes, parent)

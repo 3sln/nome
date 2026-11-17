@@ -454,7 +454,9 @@ func main() {
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 switch displaylist.DlOp(t,a) {
                 case displaylist.DlFill(): fills++
-                case displaylist.DlGlyphs(), 29: glyphs++ // 29: `dl-put-text-run`'s
+                // GLYPHS, not commands (R3): a feature document's run of
+                // plain glyphs is one command since D1288, one a glyph before.
+                case displaylist.DlGlyphs(), 29: glyphs+=int(displaylist.DlGlyphCount(t,a)) // 29: `dl-put-text-run`'s
                 case displaylist.DlImage(): out=append(out,fmt.Sprint(displaylist.DlImageX(t,a),",",displaylist.DlImageY(t,a),",",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a)))
                 }
             };return fills,glyphs,strings.Join(out," ")
@@ -1032,7 +1034,8 @@ func main() {
                     t:=port.NewCells();pr.DisplayList(g,d,pg,t);out=append(out,fmt.Sprint("p",pg,":"))
                     for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                         switch displaylist.DlOp(t,a) {
-                        case displaylist.DlGlyphs(), 29: out=append(out,fmt.Sprint(displaylist.DlGlyphId(t,a,0),"@",displaylist.DlGlyphX(t,a,0),",",displaylist.DlGlyphY(t,a,0)))
+                        // EVERY GLYPH of a command (R3: a run is one command).
+                        case displaylist.DlGlyphs(), 29: for gi:=int32(0);gi<displaylist.DlGlyphCount(t,a);gi++ {out=append(out,fmt.Sprint(displaylist.DlGlyphId(t,a,gi),"@",displaylist.DlGlyphX(t,a,gi),",",displaylist.DlGlyphY(t,a,gi)))}
                         case displaylist.DlImage(): out=append(out,fmt.Sprint("I",displaylist.DlImageX(t,a),",",displaylist.DlImageY(t,a),",",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a)))
                         }
                     }
@@ -13447,8 +13450,29 @@ func main() {
         clusterDoc:=eng.Expand(`<html lang=en><style>@font-face{font-family:F;src:url(FeatureControls.ttf)}body{margin:0;font:16px/32px F}p{margin:0;font-variant-caps:small-caps}</style><p>straße</p>`);clusterDoc.Resolve(eng)
         clusterProjection:=eng.Project(clusterDoc,nomeapi.Medium{Inline:600*64,FirstRoom:200*64,NextRoom:200*64});clusterTape:=port.NewCells();clusterProjection.DisplayList(eng,clusterDoc,0,clusterTape)
         clusterGroups:=[]int32{}
-        for clusterAt:=int32(0);clusterAt<port.CellsLen(clusterTape);clusterAt=displaylist.DlNext(clusterTape,clusterAt){if displaylist.DlOp(clusterTape,clusterAt)==29 && displaylist.DlArg(clusterTape,clusterAt,4+3*displaylist.DlGlyphCount(clusterTape,clusterAt))==1 && port.CellsAt(clusterTape,clusterAt+7+3*displaylist.DlGlyphCount(clusterTape,clusterAt))==223{clusterGroups=append(clusterGroups,displaylist.DlGlyphCount(clusterTape,clusterAt))}}
-        check("CSS font features: expanded character has one shared logical span",fmt.Sprint(clusterGroups),"[2]")
+        for clusterAt:=int32(0);clusterAt<port.CellsLen(clusterTape);clusterAt=displaylist.DlNext(clusterTape,clusterAt){if displaylist.DlOp(clusterTape,clusterAt)==29{actual:=[]rune{};for ci:=int32(0);ci<displaylist.DlActualCount(clusterTape,clusterAt);ci++{actual=append(actual,rune(port.CellsAt(clusterTape,displaylist.DlActualAt(clusterTape,clusterAt)+ci)))};if strings.ContainsRune(string(actual),223){clusterGroups=append(clusterGroups,displaylist.DlGlyphCount(clusterTape,clusterAt),int32(len(actual)))}}}
+        // R3: the word is one span now; its six characters cover seven glyphs,
+        // the sharp s expanded to two that share the one span.
+        check("CSS font features: expanded character has one shared logical span",fmt.Sprint(clusterGroups),"[7 6]")
+		// R3: A FEATURE DOCUMENT'S TEXT IS RUNS. The plain words' glyphs are
+		// named by the ToUnicode map and need no span; the synthesized small
+		// capitals of "term" (LiberationSansBold has no smcp) are one text
+		// run under one ActualText. D1171 wrote ten spans, one a cluster.
+		{
+			synthPDF := inflated(eng.Render(`<html lang=en><style>@font-face{font-family:F;src:url(LiberationSansBold.ttf)}body{margin:0;font:16px/32px F}p{margin:0}</style><p>Ab <span style="font-variant:small-caps">term</span> cd</p>`, nomeapi.Medium{Inline: 600 * 64, FirstRoom: 200 * 64, NextRoom: 200 * 64}))
+			spans := []string{}
+			for _, m := range regexp.MustCompile(`/ActualText <([0-9A-Fa-f]*)>`).FindAllSubmatch(synthPDF, -1) {
+				wide, _ := hex.DecodeString(string(m[1]))
+				var units []uint16
+				for i := 2; i+1 < len(wide); i += 2 {
+					units = append(units, uint16(wide[i])<<8|uint16(wide[i+1]))
+				}
+				spans = append(spans, string(utf16.Decode(units)))
+			}
+			check("R3: synthesized small capitals are one run under one span", fmt.Sprint(spans), "[term]")
+			check("R3: and the plain words are text objects of their own, not spans",
+				fmt.Sprint(bytes.Count(synthPDF, []byte(" BT")) + bytes.Count(synthPDF, []byte("\nBT"))), "3")
+		}
 
 		// Repeated identical source words in one paragraph must retain the
 		// VALUE in their cache key, and identical styles across boxes join.

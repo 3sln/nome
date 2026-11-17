@@ -13,12 +13,12 @@
             [nome.dom :refer [nk-element nk-text]]
             [nome.dlbuild :refer [dk-beneath dk-through dk-wavy]]
             [nome.textpass :refer [tp-decoration-lines tp-decorations
-                                   tp-push-strokes tp-link-of tp-text-pass
+                                   tp-push-strokes tp-link-of tp-text-pass tp-plain-clusters
                                    tp-lang-dflt]]
             [nome.boxtree :refer [box-stride]]
             [nome.dlbuild :refer [tx-stride bg-none]]
             [kin.lang :refer [defn return let set while if do comment + - *
-                              < ==]]))
+                              < > ==]]))
 
 (defn ^I32 blank [^:mut ^Cells rows ^I32 n]
   (let [^:mut ^I32 i 0]
@@ -189,3 +189,54 @@
     (assert-eq (cells-len auto) 2 "an auto cell a box")
     (assert-eq (cells-len links) 0 "and the links emptied")
     (assert-eq (tp-lang-dflt) 1684434036 "dflt is d f l t")))
+
+(defn ^I32 tpc-meta [^:mut ^Cells runs ^I32 code ^I32 chars ^I32 cp]
+  (cells-push runs code) (cells-push runs chars)
+  (if (> chars 0) (cells-push runs cp))
+  (return 0))
+
+;; R3: A CLUSTER IS PLAIN when the document's ToUnicode pairs already say what
+;; its span would: one character, one glyph, no synthesis, and every pair for
+;; its glyph that character alone. Box 1's text is in face 2; its runs' bare
+;; ids are that face, the pairs' bare ids face nought (`pa-uni-face`).
+(deftest test-a-cluster-the-tounicode-map-names-is-plain
+  (let [^Cells texts (new-cells) ^Cells runs (new-cells) ^Cells uni (new-cells)
+        ^I32 f2 (* 3 65536) ^:mut ^I32 i 0]
+    (while (< i (* 2 (tx-stride))) (do (cells-push texts 0) (set i (+ i 1))))
+    (cells-set texts (tx-stride) 0)
+    (cells-set texts (+ (tx-stride) 1) 1)
+    (cells-set texts (+ (tx-stride) 2) 2)
+    (cells-push runs 7)
+    (comment "a, b, a drawn as a synthesized small capital, fi, a two-glyph e,")
+    (comment "and x in face 0.")
+    (cells-push runs 10) (cells-push runs 0) (cells-push runs 0)
+    (cells-push runs 11) (cells-push runs 0) (cells-push runs 0)
+    (cells-push runs 12) (cells-push runs 0) (cells-push runs 0)
+    (cells-push runs 13) (cells-push runs 0) (cells-push runs 0)
+    (cells-push runs 14) (cells-push runs 0) (cells-push runs 0)
+    (cells-push runs 15) (cells-push runs 0) (cells-push runs 0)
+    (cells-push runs (+ 65536 10)) (cells-push runs 0) (cells-push runs 0)
+    (cells-set texts (+ (tx-stride) 10) (+ (cells-len runs) 1))
+    (tpc-meta runs 0 1 97) (tpc-meta runs 0 1 98) (tpc-meta runs 1 1 97)
+    (cells-push runs 0) (cells-push runs 2) (cells-push runs 102) (cells-push runs 105)
+    (tpc-meta runs 0 1 101) (tpc-meta runs 0 0 0)
+    (tpc-meta runs 0 1 120)
+    (comment "The pairs: a; b, named twice, once as c; A; fi; e; and face 0's")
+    (comment "glyph 10 -- x's -- as z.")
+    (cells-push uni (+ f2 10)) (cells-push uni 97)
+    (cells-push uni (+ f2 11)) (cells-push uni 98)
+    (cells-push uni (+ f2 12)) (cells-push uni 65)
+    (cells-push uni (+ f2 13)) (cells-push uni 102)
+    (cells-push uni (+ f2 13)) (cells-push uni 105)
+    (cells-push uni (+ f2 14)) (cells-push uni 101)
+    (cells-push uni 10) (cells-push uni 122)
+    (cells-push uni (+ f2 11)) (cells-push uni 99)
+    (assert-eq (tp-plain-clusters texts runs uni 2) 1 "one cluster is plain")
+    (let [^I32 m (- (cells-at texts (+ (tx-stride) 10)) 1)]
+      (assert-eq (cells-at runs m) -1 "a: its pair says a")
+      (assert-eq (cells-at runs (+ m 3)) 0 "not b: another pair says c")
+      (assert-eq (cells-at runs (+ m 6)) 1 "not a small capital")
+      (assert-eq (cells-at runs (+ m 9)) 0 "not a ligature")
+      (assert-eq (cells-at runs (+ m 13)) 0 "not a cluster of two glyphs")
+      (assert-eq (cells-at runs (+ m 18)) 0 "not x: its face's pair says z"))
+    (assert-eq (tp-plain-clusters texts runs (new-cells) 2) 0 "and with no pairs, none")))

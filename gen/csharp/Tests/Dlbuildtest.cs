@@ -554,6 +554,72 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Displaylist.DlGlyphId(tape, 0, 0), 40, "the first is the first");
         nome.Port.AssertEq(Displaylist.DlGlyphId(tape, 0, 1), 41, "and the second the second");
     }
+    internal static int PushMeta(nome.Port.Cells runs, int code, int cp) {
+        // One glyph's feature metadata: its code and its one character.
+        nome.Port.CellsPush(runs, code);
+        nome.Port.CellsPush(runs, 1);
+        nome.Port.CellsPush(runs, cp);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestFeatureClustersAreDrawnAsRuns() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaContent());
+        PushPlace(placed, 0, 0, 0, 128, 256);
+        PushText(texts, 0, 1, 3, 1024, 1, 99, 0);
+        nome.Port.CellsPush(runs, 5);
+        PushRun(runs, 40, 0, 800);
+        PushRun(runs, 41, 512, 800);
+        PushRun(runs, 42, 1024, 800);
+        PushRun(runs, 43, 1536, 800);
+        PushRun(runs, 44, 2048, 800);
+        nome.Port.CellsSet(texts, 10, nome.Port.CellsLen(runs) + 1);
+        PushMeta(runs, -1, 97);
+        PushMeta(runs, -1, 98);
+        PushMeta(runs, 1, 99);
+        PushMeta(runs, 1, 100);
+        PushMeta(runs, -1, 101);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, nome.Port.NewCells(), frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 3, "five clusters are three commands");
+        nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlGlyphs(), "the plain two an ordinary run");
+        nome.Port.AssertEq(Displaylist.DlGlyphCount(tape, 0), 2, "of both");
+        nome.Port.AssertEq(Displaylist.DlGlyphId(tape, 0, 1), 41, "in order");
+        nome.Port.AssertEq(Displaylist.DlGlyphX(tape, 0, 1), 640, "where their line is placed");
+        nome.Port.AssertEq(Displaylist.DlGlyphSize(tape, 0), 1024, "at the text's size");
+        int at = Displaylist.DlNext(tape, 0);
+        int aat = Displaylist.DlActualAt(tape, at);
+        int after = Displaylist.DlNext(tape, at);
+        nome.Port.AssertEq(Displaylist.DlOp(tape, at), 29, "the small capitals one text run");
+        nome.Port.AssertEq(Displaylist.DlGlyphCount(tape, at), 2, "of both");
+        nome.Port.AssertEq(Displaylist.DlGlyphId(tape, at, 1), 43, "in order");
+        nome.Port.AssertEq(Displaylist.DlActualCount(tape, at), 2, "under one ActualText of both characters");
+        nome.Port.AssertEq(nome.Port.CellsAt(tape, aat + 1), 100, "the second after the first");
+        nome.Port.AssertThat(Displaylist.DlGlyphSize(tape, at) < 1024, "at the synthesized size");
+        nome.Port.AssertEq(Displaylist.DlOp(tape, after), Displaylist.DlGlyphs(), "and the plain one after them its own run");
+        // A SPACE ENDS A SPAN: an extractor reads one ActualText as one word.
+        nome.Port.CellsDrop(runs, 0);
+        nome.Port.CellsDrop(tape, 0);
+        nome.Port.CellsPush(runs, 3);
+        PushRun(runs, 40, 0, 800);
+        PushRun(runs, 41, 512, 800);
+        PushRun(runs, 42, 1024, 800);
+        nome.Port.CellsSet(texts, 10, nome.Port.CellsLen(runs) + 1);
+        PushMeta(runs, 1, 99);
+        PushMeta(runs, 1, 32);
+        PushMeta(runs, 1, 100);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, nome.Port.NewCells(), frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 3, "two small capitals and the space between them are three runs");
+    }
     internal static int PushPbox(nome.Port.Cells boxes, int parent) {
         // One in-flow block in `nome.paint`'s six cells, under `parent`.
         nome.Port.CellsPush(boxes, parent);

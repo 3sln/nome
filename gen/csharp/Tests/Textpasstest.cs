@@ -186,4 +186,89 @@ public static class Textpasstest {
         nome.Port.AssertEq(nome.Port.CellsLen(links), 0, "and the links emptied");
         nome.Port.AssertEq(Textpass.TpLangDflt(), 1684434036, "dflt is d f l t");
     }
+    internal static int TpcMeta(nome.Port.Cells runs, int code, int chars, int cp) {
+        nome.Port.CellsPush(runs, code);
+        nome.Port.CellsPush(runs, chars);
+        if (chars > 0) {
+            nome.Port.CellsPush(runs, cp);
+        }
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestAClusterTheTounicodeMapNamesIsPlain() {
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        int f2 = 3 * 65536;
+        int i = 0;
+        while (i < (2 * Dlbuild.TxStride())) {
+            nome.Port.CellsPush(texts, 0);
+            i += 1;
+        }
+        nome.Port.CellsSet(texts, Dlbuild.TxStride(), 0);
+        nome.Port.CellsSet(texts, Dlbuild.TxStride() + 1, 1);
+        nome.Port.CellsSet(texts, Dlbuild.TxStride() + 2, 2);
+        nome.Port.CellsPush(runs, 7);
+        // a, b, a drawn as a synthesized small capital, fi, a two-glyph e,
+        // and x in face 0.
+        nome.Port.CellsPush(runs, 10);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 11);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 12);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 13);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 14);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 15);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 65536 + 10);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsSet(texts, Dlbuild.TxStride() + 10, nome.Port.CellsLen(runs) + 1);
+        TpcMeta(runs, 0, 1, 97);
+        TpcMeta(runs, 0, 1, 98);
+        TpcMeta(runs, 1, 1, 97);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 2);
+        nome.Port.CellsPush(runs, 102);
+        nome.Port.CellsPush(runs, 105);
+        TpcMeta(runs, 0, 1, 101);
+        TpcMeta(runs, 0, 0, 0);
+        TpcMeta(runs, 0, 1, 120);
+        // The pairs: a; b, named twice, once as c; A; fi; e; and face 0's
+        // glyph 10 -- x's -- as z.
+        nome.Port.CellsPush(uni, f2 + 10);
+        nome.Port.CellsPush(uni, 97);
+        nome.Port.CellsPush(uni, f2 + 11);
+        nome.Port.CellsPush(uni, 98);
+        nome.Port.CellsPush(uni, f2 + 12);
+        nome.Port.CellsPush(uni, 65);
+        nome.Port.CellsPush(uni, f2 + 13);
+        nome.Port.CellsPush(uni, 102);
+        nome.Port.CellsPush(uni, f2 + 13);
+        nome.Port.CellsPush(uni, 105);
+        nome.Port.CellsPush(uni, f2 + 14);
+        nome.Port.CellsPush(uni, 101);
+        nome.Port.CellsPush(uni, 10);
+        nome.Port.CellsPush(uni, 122);
+        nome.Port.CellsPush(uni, f2 + 11);
+        nome.Port.CellsPush(uni, 99);
+        nome.Port.AssertEq(Textpass.TpPlainClusters(texts, runs, uni, 2), 1, "one cluster is plain");
+        int m = nome.Port.CellsAt(texts, Dlbuild.TxStride() + 10) - 1;
+        nome.Port.AssertEq(nome.Port.CellsAt(runs, m), -1, "a: its pair says a");
+        nome.Port.AssertEq(nome.Port.CellsAt(runs, m + 3), 0, "not b: another pair says c");
+        nome.Port.AssertEq(nome.Port.CellsAt(runs, m + 6), 1, "not a small capital");
+        nome.Port.AssertEq(nome.Port.CellsAt(runs, m + 9), 0, "not a ligature");
+        nome.Port.AssertEq(nome.Port.CellsAt(runs, m + 13), 0, "not a cluster of two glyphs");
+        nome.Port.AssertEq(nome.Port.CellsAt(runs, m + 18), 0, "not x: its face's pair says z");
+        nome.Port.AssertEq(Textpass.TpPlainClusters(texts, runs, nome.Port.NewCells(), 2), 0, "and with no pairs, none");
+    }
 }

@@ -412,7 +412,7 @@ paragraphs.
   plus the inventory's byte compare are the guard. A cycling document must
   still render the winning round.
 
-### R3. Synthesized and feature-shaped text at word cost (kin)
+### R3. Synthesized and feature-shaped text at word cost (kin) -- landed in part, D1288 (§8.3)
 
 - **What.**
   - `cs-shape` exits after one read when a paragraph has no `text-transform`,
@@ -594,4 +594,36 @@ The scratch estimate in §3.2 (~2.1×) holds with the rectangles kept.
 Rust small documents are 5.2× faster (mixed), back to D1189's ~11× Chrome;
 Go gains 2.4×, and Go's remaining gap to Rust is outside the font path. The
 book does not move, as §6 expected.
+
+### 8.3 R3 (D1288): feature text in runs, and no case mapping without caps
+
+- `cs-run` skips the per-character case questions, the grapheme walk and the
+  transform when the run has no caps mapping. Not done: per-word-unit
+  mapping; the feature shaping pass itself still runs per paragraph a pass.
+- A cluster whose glyph the ToUnicode map already names as its one character
+  (`tp-plain-clusters`) is drawn as plain glyphs. Every other run of one
+  code and face, broken at spaces, is one text run under one ActualText.
+  Feature mode covered more than small caps: once a face reports features,
+  every cluster of the document had a span of its own.
+- **Bytes change once:** 386 of 1090 inventory inputs (four hosts agree), 704
+  identical. For the 385 changed inputs other than book/192: same pages, same
+  `pdftotext` words, word boxes within 1.2e-5 pt, identical 96 dpi rasters.
+  Their PDFs total 106.2 MB before and 53.6 MB after (book/12 2.77 -> 0.79 MB).
+
+CPU, interleaved, load 14-22, median CPU-s (D1285 HEAD -> R2 -> R3):
+
+| Book | Go | Rust |
+|---|---:|---:|
+| 12 ch | 3.10 -> 1.69 -> 1.01 | 1.63 -> 0.97 -> 0.56 |
+| 48 ch | 12.82 -> 5.99 -> 3.90 | 6.92 -> 3.82 -> 2.21 |
+| 192 ch | 52.78 -> 26.53 -> 19.39 | 26.77 -> 15.16 -> 9.19 |
+
+Forty small documents, one process each: unchanged (Go 3.03 -> 3.05, Rust
+1.96 -> 1.88).
+
+Against Chrome 157 (`chromebench batches`, three rounds, docs per CPU-second,
+D1285 HEAD -> R2+R3, both without R1, which moves books ~5%): Rust 0.31 / 0.21 / 0.25× -> **0.82 / 0.63 / 0.72×** at 12 / 48
+/ 192 chapters; Go 0.16 / 0.11 / 0.11× -> 0.44 / 0.36 / 0.37×. That is short
+of D1159's ~1.0×. The rest is R4's per-page emit cost (deflate, tagged
+content) and the shaping pass's per-paragraph cost.
 

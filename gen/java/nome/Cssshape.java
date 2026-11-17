@@ -332,6 +332,21 @@ public final class Cssshape {
             }
         }
         i = 0;
+        // NO CAPS, NO MAPPING (R3): every character's mode and code is
+        // nought, so the case questions, the grapheme walk and the
+        // transform -- two `cm-map`s a character, every paragraph of a
+        // document that uses a feature anywhere, every pass -- answer
+        // nothing the copy below does not.
+        if (capmode == 0) {
+            while (i < nome.Port.cellsLen(raw)) {
+                nome.Port.cellsPush(modes, 0);
+                nome.Port.cellsPush(sourceflags, 0);
+                nome.Port.cellsPush(rawmap, start + i);
+                nome.Port.cellsPush(sub, nome.Port.cellsAt(raw, i));
+                nome.Port.cellsPush(sourceIndex, start + i);
+                i += 1;
+            }
+        }
         while (i < nome.Port.cellsLen(raw)) {
             int cp = nome.Port.cellsAt(raw, i);
             int mode = 0;
@@ -368,7 +383,9 @@ public final class Cssshape {
             nome.Port.cellsPush(rawmap, start + i);
             i += 1;
         }
-        Casemap.cmTransform(modes, raw, rawmap, sub, sourceIndex);
+        if (capmode != 0) {
+            Casemap.cmTransform(modes, raw, rawmap, sub, sourceIndex);
+        }
         i = 0;
         while (i < nome.Port.cellsLen(sourceIndex)) {
             nome.Port.cellsPush(flags, nome.Port.cellsAt(sourceflags, nome.Port.cellsAt(sourceIndex, i) - start));

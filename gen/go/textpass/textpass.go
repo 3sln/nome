@@ -2991,3 +2991,133 @@ func TpTextPassCursor(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, at
 	textcursor.TcxStateRead(tstat, trace, rects)
 	return measured
 }
+
+func tpUniKey(key int32) int32 {
+	// A pair's or a run's glyph key with its face always above the id:
+	// a bare id is face nought's.
+	if key < para.PaFaceKey() {
+		return key + para.PaFaceKey()
+	}
+	return key
+}
+
+func tpUniSlot(keys *port.Cells, key int32) int32 {
+	// Where `key` is in the open-addressed table, or the empty slot
+	// where it would go. The table is a power of two, never full.
+	var size int32 = port.CellsLen(keys)
+	var at int32 = key % size
+	var steps int32 = 0
+	for steps < size {
+		if port.CellsAt(keys, at) == -1 {
+			return at
+		}
+		if port.CellsAt(keys, at) == key {
+			return at
+		}
+		at = (at + 1) % size
+		steps += 1
+	}
+	return -1
+}
+
+func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int32) int32 {
+	// Marks every plain cluster of boxes 0..n-1's feature runs (above);
+	// answers how many. A glyph named twice, or as several characters,
+	// or by two different characters, is no glyph's to mark.
+	var pairs int32 = port.CellsLen(uni) / 2
+	var keys *port.Cells = port.NewCells()
+	var vals *port.Cells = port.NewCells()
+	var size int32 = 16
+	var i int32 = 0
+	var marked int32 = 0
+	var b int32 = 0
+	if pairs == 0 {
+		return 0
+	}
+	for size < (pairs * 4) {
+		size *= 2
+	}
+	for i < size {
+		port.CellsPush(keys, -1)
+		port.CellsPush(vals, -2)
+		i += 1
+	}
+	// EACH RUN OF PAIRS IS ONE ENTRY (`pf-run-end`): one character, or
+	// -2 for several; a second entry for the glyph that disagrees -2.
+	i = 0
+	for i < pairs {
+		var raw int32 = port.CellsAt(uni, i*2)
+		var e int32 = i + 1
+		var v int32 = -2
+		for (e < pairs) && (port.CellsAt(uni, e*2) == raw) {
+			e += 1
+		}
+		if (e - i) == 1 {
+			v = port.CellsAt(uni, (i*2)+1)
+		}
+		var key int32 = tpUniKey(raw)
+		var slot int32 = tpUniSlot(keys, key)
+		if slot >= 0 {
+			if port.CellsAt(keys, slot) == -1 {
+				port.CellsSet(keys, slot, key)
+				port.CellsSet(vals, slot, v)
+			} else if port.CellsAt(vals, slot) != v {
+				port.CellsSet(vals, slot, -2)
+			}
+		}
+		i = e
+	}
+	for b < n {
+		var row int32 = b * dlbuild.TxStride()
+		var mptr int32 = 0
+		if (row + 10) < port.CellsLen(texts) {
+			mptr = port.CellsAt(texts, row+10)
+		}
+		if mptr > 0 {
+			var lines int32 = port.CellsAt(texts, row+1)
+			var font int32 = port.CellsAt(texts, row+2)
+			var at int32 = port.CellsAt(texts, row)
+			var meta int32 = mptr - 1
+			var line int32 = 0
+			for line < lines {
+				var count int32 = port.CellsAt(runs, at)
+				var g int32 = 0
+				for g < count {
+					var code int32 = port.CellsAt(runs, meta)
+					var chars int32 = port.CellsAt(runs, meta+1)
+					var next int32 = (meta + 2) + chars
+					var alone int32 = 1
+					// A CLUSTER OF SEVERAL GLYPHS: those after its first say
+					// no character (`pa-run-source-v`).
+					if (g + 1) < count {
+						if port.CellsAt(runs, next+1) == 0 {
+							alone = 0
+						}
+					}
+					if (code == 0) && ((chars == 1) && (alone == 1)) {
+						var raw int32 = port.CellsAt(runs, (at+1)+(g*3))
+						var key int32 = raw
+						if raw < para.PaFaceKey() {
+							key = raw + ((font + 1) * para.PaFaceKey())
+						}
+						var slot int32 = tpUniSlot(keys, key)
+						if slot >= 0 {
+							if port.CellsAt(keys, slot) == key {
+								if port.CellsAt(vals, slot) == port.CellsAt(runs, meta+2) {
+									port.CellsSet(runs, meta, -1)
+									marked += 1
+								}
+							}
+						}
+					}
+					meta = next
+					g += 1
+				}
+				at = (at + 1) + (count * 3)
+				line += 1
+			}
+		}
+		b += 1
+	}
+	return marked
+}

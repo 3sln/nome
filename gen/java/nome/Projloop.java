@@ -676,6 +676,9 @@ public final class Projloop {
             Footflow.flBodyMask(boxes, kids, notes, pmask);
             Footpayload.fpdFrames(geo, pframes, pmask);
         }
+        // AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
+        // once every pair the projection makes is made.
+        Textpass.tpPlainClusters(texts, runs, uni, Boxtree.bxCount(boxes));
         // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
         Pageref.xpEnd(nodes, text, xsave);
         nome.Port.cellsDrop(info, 0);

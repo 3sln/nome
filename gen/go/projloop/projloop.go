@@ -731,6 +731,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		footflow.FlBodyMask(boxes, kids, notes, pmask)
 		footpayload.FpdFrames(geo, pframes, pmask)
 	}
+	// AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
+	// once every pair the projection makes is made.
+	textpass.TpPlainClusters(texts, runs, uni, boxtree.BxCount(boxes))
 	// AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
 	pageref.XpEnd(nodes, text, xsave)
 	port.CellsDrop(info, 0)

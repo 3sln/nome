@@ -188,3 +188,88 @@ fn test_the_pass_with_no_font_widens_every_row() {
     crate::port::assert_eq(crate::port::cells_len(links), 0, "and the links emptied");
     crate::port::assert_eq(tp_lang_dflt(), 1684434036, "dflt is d f l t");
 }
+pub(crate) fn tpc_meta(mut runs: &mut crate::port::Cells, code: i32, chars: i32, cp: i32) -> i32 {
+    crate::port::cells_push(runs, code);
+    crate::port::cells_push(runs, chars);
+    if chars > 0 {
+        crate::port::cells_push(runs, cp);
+    }
+    return 0;
+}
+#[test]
+fn test_a_cluster_the_tounicode_map_names_is_plain() {
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let f2: i32 = 3 * 65536;
+    let mut i: i32 = 0;
+    while i < (2 * tx_stride()) {
+        crate::port::cells_push(texts, 0);
+        i += 1;
+    }
+    crate::port::cells_set(texts, tx_stride(), 0);
+    crate::port::cells_set(texts, tx_stride() + 1, 1);
+    crate::port::cells_set(texts, tx_stride() + 2, 2);
+    crate::port::cells_push(runs, 7);
+    // a, b, a drawn as a synthesized small capital, fi, a two-glyph e,
+    // and x in face 0.
+    crate::port::cells_push(runs, 10);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 11);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 12);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 13);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 14);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 15);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 65536 + 10);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_set(texts, tx_stride() + 10, crate::port::cells_len(runs) + 1);
+    tpc_meta(runs, 0, 1, 97);
+    tpc_meta(runs, 0, 1, 98);
+    tpc_meta(runs, 1, 1, 97);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 2);
+    crate::port::cells_push(runs, 102);
+    crate::port::cells_push(runs, 105);
+    tpc_meta(runs, 0, 1, 101);
+    tpc_meta(runs, 0, 0, 0);
+    tpc_meta(runs, 0, 1, 120);
+    // The pairs: a; b, named twice, once as c; A; fi; e; and face 0's
+    // glyph 10 -- x's -- as z.
+    crate::port::cells_push(uni, f2 + 10);
+    crate::port::cells_push(uni, 97);
+    crate::port::cells_push(uni, f2 + 11);
+    crate::port::cells_push(uni, 98);
+    crate::port::cells_push(uni, f2 + 12);
+    crate::port::cells_push(uni, 65);
+    crate::port::cells_push(uni, f2 + 13);
+    crate::port::cells_push(uni, 102);
+    crate::port::cells_push(uni, f2 + 13);
+    crate::port::cells_push(uni, 105);
+    crate::port::cells_push(uni, f2 + 14);
+    crate::port::cells_push(uni, 101);
+    crate::port::cells_push(uni, 10);
+    crate::port::cells_push(uni, 122);
+    crate::port::cells_push(uni, f2 + 11);
+    crate::port::cells_push(uni, 99);
+    crate::port::assert_eq(tp_plain_clusters(texts, runs, uni, 2), 1, "one cluster is plain");
+    let m: i32 = crate::port::cells_at(texts, tx_stride() + 10) - 1;
+    crate::port::assert_eq(crate::port::cells_at(runs, m), -1, "a: its pair says a");
+    crate::port::assert_eq(crate::port::cells_at(runs, m + 3), 0, "not b: another pair says c");
+    crate::port::assert_eq(crate::port::cells_at(runs, m + 6), 1, "not a small capital");
+    crate::port::assert_eq(crate::port::cells_at(runs, m + 9), 0, "not a ligature");
+    crate::port::assert_eq(crate::port::cells_at(runs, m + 13), 0, "not a cluster of two glyphs");
+    crate::port::assert_eq(crate::port::cells_at(runs, m + 18), 0, "not x: its face's pair says z");
+    crate::port::assert_eq(tp_plain_clusters(texts, runs, &mut crate::port::Cells::new(), 2), 0, "and with no pairs, none");
+}

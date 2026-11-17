@@ -25,7 +25,7 @@
                                       dl-clip-path-at
                                       dl-fill-colour dl-fill-space
                                       dl-fill-path-at dl-fill-path-len
-                                      dl-arg dl-next dl-glyphs
+                                      dl-arg dl-next dl-glyphs dl-actual-count dl-actual-at
                                       dl-glyph-font dl-glyph-size
                                       dl-glyph-space dl-glyph-colour
                                       dl-glyph-count dl-glyph-id dl-glyph-x
@@ -601,6 +601,60 @@
     (assert-eq (dl-glyph-count tape 0) 2 "with two glyphs on it")
     (assert-eq (dl-glyph-id tape 0 0) 40 "the first is the first")
     (assert-eq (dl-glyph-id tape 0 1) 41 "and the second the second")))
+
+(defn ^I32 push-meta [^:mut ^Cells runs ^I32 code ^I32 cp]
+  (comment "One glyph's feature metadata: its code and its one character.")
+  (cells-push runs code) (cells-push runs 1) (cells-push runs cp)
+  (return 0))
+
+;; R3: A FEATURE DOCUMENT'S TEXT IS RUNS, NOT GLYPHS. Two plain clusters (code
+;; -1: the ToUnicode map names them) are one ordinary glyph run, as a document
+;; without features draws them, and two synthesized small capitals (code 1)
+;; one text run under one ActualText -- where D1171 wrote four text objects
+;; and four spans.
+(deftest test-feature-clusters-are-drawn-as-runs
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-content))
+    (push-place placed 0 0 0 128 256)
+    (push-text texts 0 1 3 1024 1 99 0)
+    (cells-push runs 5)
+    (push-run runs 40 0 800) (push-run runs 41 512 800)
+    (push-run runs 42 1024 800) (push-run runs 43 1536 800)
+    (push-run runs 44 2048 800)
+    (cells-set texts 10 (+ (cells-len runs) 1))
+    (push-meta runs -1 97) (push-meta runs -1 98)
+    (push-meta runs 1 99) (push-meta runs 1 100) (push-meta runs -1 101)
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
+                        (wm-horizontal-tb) path quad tape) 3
+               "five clusters are three commands")
+    (assert-eq (dl-op tape 0) (dl-glyphs) "the plain two an ordinary run")
+    (assert-eq (dl-glyph-count tape 0) 2 "of both")
+    (assert-eq (dl-glyph-id tape 0 1) 41 "in order")
+    (assert-eq (dl-glyph-x tape 0 1) 640 "where their line is placed")
+    (assert-eq (dl-glyph-size tape 0) 1024 "at the text's size")
+    (let [^I32 at (dl-next tape 0) ^I32 aat (dl-actual-at tape at) ^I32 after (dl-next tape at)]
+      (assert-eq (dl-op tape at) 29 "the small capitals one text run")
+      (assert-eq (dl-glyph-count tape at) 2 "of both")
+      (assert-eq (dl-glyph-id tape at 1) 43 "in order")
+      (assert-eq (dl-actual-count tape at) 2 "under one ActualText of both characters")
+      (assert-eq (cells-at tape (+ aat 1)) 100 "the second after the first")
+      (assert-that (< (dl-glyph-size tape at) 1024) "at the synthesized size")
+      (assert-eq (dl-op tape after) (dl-glyphs) "and the plain one after them its own run"))
+    (comment "A SPACE ENDS A SPAN: an extractor reads one ActualText as one word.")
+    (cells-drop runs 0) (cells-drop tape 0)
+    (cells-push runs 3)
+    (push-run runs 40 0 800) (push-run runs 41 512 800) (push-run runs 42 1024 800)
+    (cells-set texts 10 (+ (cells-len runs) 1))
+    (push-meta runs 1 99) (push-meta runs 1 32) (push-meta runs 1 100)
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
+                        (wm-horizontal-tb) path quad tape) 3
+               "two small capitals and the space between them are three runs")))
 
 (defn ^I32 push-pbox [^:mut ^Cells boxes ^I32 parent]
   (comment "One in-flow block in `nome.paint`'s six cells, under `parent`.")

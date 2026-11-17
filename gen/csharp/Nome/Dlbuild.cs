@@ -592,7 +592,22 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    internal static int DbFeatureText(nome.Port.Cells runs, int lines, int start, int metaStart, int font, int size, int colour, int x, int y, int from, int to, nome.Port.Cells actual, nome.Port.Cells tape) {
+    internal static int DbSpacingCluster(nome.Port.Cells runs, int meta) {
+        int chars = nome.Port.CellsAt(runs, meta + 1);
+        int c = 0;
+        while (c < chars) {
+            int cp = nome.Port.CellsAt(runs, (meta + 2) + c);
+            if (((cp == 32) || (cp == 160)) || ((cp == 9) || (cp == 12288))) {
+                return 1;
+            }
+            if ((cp >= 8192) && (cp <= 8202)) {
+                return 1;
+            }
+            c += 1;
+        }
+        return 0;
+    }
+    internal static int DbFeatureText(nome.Port.Cells runs, int lines, int start, int metaStart, int font, int size, int space, int colour, int x, int y, int from, int to, nome.Port.Cells actual, nome.Port.Cells tape) {
         nome.Port.Cells glyphs = nome.Port.NewCells();
         int at = start;
         int meta = metaStart;
@@ -609,43 +624,63 @@ public static class Dlbuild {
             }
             while (g < count) {
                 int code = nome.Port.CellsAt(runs, meta);
-                int chars = nome.Port.CellsAt(runs, meta + 1);
-                int cell = (at + 1) + (g * 3);
-                int key = nome.Port.CellsAt(runs, cell);
+                int key = nome.Port.CellsAt(runs, (at + 1) + (g * 3));
                 int packedFace = key / 65536;
                 int face = font;
-                int c = 0;
                 int collecting = 1;
+                int spacing = DbSpacingCluster(runs, meta);
                 if (packedFace > 0) {
                     face = packedFace - 1;
                 }
                 nome.Port.CellsDrop(actual, 0);
                 nome.Port.CellsDrop(glyphs, 0);
-                while (c < chars) {
-                    nome.Port.CellsPush(actual, nome.Port.CellsAt(runs, (meta + 2) + c));
-                    c += 1;
-                }
                 while (collecting == 1) {
                     int glyphCell = (at + 1) + (g * 3);
                     int glyphKey = nome.Port.CellsAt(runs, glyphCell);
+                    int chars = nome.Port.CellsAt(runs, meta + 1);
+                    int c = 0;
+                    while (c < chars) {
+                        nome.Port.CellsPush(actual, nome.Port.CellsAt(runs, (meta + 2) + c));
+                        c += 1;
+                    }
                     nome.Port.CellsPush(glyphs, glyphKey % 65536);
-                    nome.Port.CellsPush(glyphs, x + nome.Port.CellsAt(runs, glyphCell + 1));
-                    nome.Port.CellsPush(glyphs, y + nome.Port.CellsAt(runs, glyphCell + 2));
-                    meta = (meta + 2) + nome.Port.CellsAt(runs, meta + 1);
+                    if (code == -1) {
+                        nome.Port.CellsPush(glyphs, Lu.LuAdd(nome.Port.CellsAt(runs, glyphCell + 1), x));
+                        nome.Port.CellsPush(glyphs, Lu.LuAdd(nome.Port.CellsAt(runs, glyphCell + 2), y));
+                    } else {
+                        nome.Port.CellsPush(glyphs, x + nome.Port.CellsAt(runs, glyphCell + 1));
+                        nome.Port.CellsPush(glyphs, y + nome.Port.CellsAt(runs, glyphCell + 2));
+                    }
+                    meta = (meta + 2) + chars;
                     g += 1;
                     collecting = 0;
+                    // THE NEXT GLYPH JOINS: one of this cluster's, or the
+                    // next cluster's when it is of this kind, code and face.
                     if (g < count) {
-                        if ((nome.Port.CellsAt(runs, meta + 1) == 0) && (nome.Port.CellsAt(runs, meta) == code)) {
-                            int nextKey = nome.Port.CellsAt(runs, (at + 1) + (g * 3));
-                            if ((nextKey / 65536) == packedFace) {
+                        int nextCode = nome.Port.CellsAt(runs, meta);
+                        int nextChars = nome.Port.CellsAt(runs, meta + 1);
+                        int nextKey = nome.Port.CellsAt(runs, (at + 1) + (g * 3));
+                        if ((nextKey / 65536) == packedFace) {
+                            if (code == -1) {
+                                if ((nextCode == -1) && (nextChars > 0)) {
+                                    collecting = 1;
+                                }
+                            } else if ((nextCode == code) && (nextChars == 0)) {
                                 collecting = 1;
+                            } else if ((nextCode == code) && (nextChars > 0)) {
+                                if ((spacing == 0) && (DbSpacingCluster(runs, meta) == 0)) {
+                                    collecting = 1;
+                                }
                             }
                         }
                     }
                 }
                 if (shown == 1) {
-                    int glyphSize = Shape.ShSynthesisSize(size, code);
-                    Displaylist.DlPutTextRun(tape, face, glyphSize, colour, glyphs, actual);
+                    if (code == -1) {
+                        Displaylist.DlPutGlyphs(tape, face, size, space, colour, glyphs);
+                    } else {
+                        Displaylist.DlPutTextRun(tape, face, Shape.ShSynthesisSize(size, code), colour, glyphs, actual);
+                    }
                     wrote += 1;
                 }
             }
@@ -712,7 +747,7 @@ public static class Dlbuild {
         // fell back to a second face is two runs in two fonts, and a
         // line in one face is the one run it always was.
         if (metadataAt > 0) {
-            wrote += DbFeatureText(runs, lines, at, metadataAt - 1, font, size, colour, x, y, from, to, quad, tape);
+            wrote += DbFeatureText(runs, lines, at, metadataAt - 1, font, size, space, colour, x, y, from, to, quad, tape);
         } else {
             while (li < lines) {
                 int count = nome.Port.CellsAt(runs, at);

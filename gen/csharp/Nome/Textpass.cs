@@ -2847,4 +2847,131 @@ public static class Textpass {
         Textcursor.TcxStateRead(tstat, trace, rects);
         return measured;
     }
+    internal static int TpUniKey(int key) {
+        // A pair's or a run's glyph key with its face always above the id:
+        // a bare id is face nought's.
+        if (key < Para.PaFaceKey()) {
+            return key + Para.PaFaceKey();
+        }
+        return key;
+    }
+    internal static int TpUniSlot(nome.Port.Cells keys, int key) {
+        // Where `key` is in the open-addressed table, or the empty slot
+        // where it would go. The table is a power of two, never full.
+        int size = nome.Port.CellsLen(keys);
+        int at = key % size;
+        int steps = 0;
+        while (steps < size) {
+            if (nome.Port.CellsAt(keys, at) == -1) {
+                return at;
+            }
+            if (nome.Port.CellsAt(keys, at) == key) {
+                return at;
+            }
+            at = (at + 1) % size;
+            steps += 1;
+        }
+        return -1;
+    }
+    public static int TpPlainClusters(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, int n) {
+        // Marks every plain cluster of boxes 0..n-1's feature runs (above);
+        // answers how many. A glyph named twice, or as several characters,
+        // or by two different characters, is no glyph's to mark.
+        int pairs = nome.Port.CellsLen(uni) / 2;
+        nome.Port.Cells keys = nome.Port.NewCells();
+        nome.Port.Cells vals = nome.Port.NewCells();
+        int size = 16;
+        int i = 0;
+        int marked = 0;
+        int b = 0;
+        if (pairs == 0) {
+            return 0;
+        }
+        while (size < (pairs * 4)) {
+            size *= 2;
+        }
+        while (i < size) {
+            nome.Port.CellsPush(keys, -1);
+            nome.Port.CellsPush(vals, -2);
+            i += 1;
+        }
+        // EACH RUN OF PAIRS IS ONE ENTRY (`pf-run-end`): one character, or
+        // -2 for several; a second entry for the glyph that disagrees -2.
+        i = 0;
+        while (i < pairs) {
+            int raw = nome.Port.CellsAt(uni, i * 2);
+            int e = i + 1;
+            int v = -2;
+            while ((e < pairs) && (nome.Port.CellsAt(uni, e * 2) == raw)) {
+                e += 1;
+            }
+            if ((e - i) == 1) {
+                v = nome.Port.CellsAt(uni, (i * 2) + 1);
+            }
+            int key = TpUniKey(raw);
+            int slot = TpUniSlot(keys, key);
+            if (slot >= 0) {
+                if (nome.Port.CellsAt(keys, slot) == -1) {
+                    nome.Port.CellsSet(keys, slot, key);
+                    nome.Port.CellsSet(vals, slot, v);
+                } else if (nome.Port.CellsAt(vals, slot) != v) {
+                    nome.Port.CellsSet(vals, slot, -2);
+                }
+            }
+            i = e;
+        }
+        while (b < n) {
+            int row = b * Dlbuild.TxStride();
+            int mptr = 0;
+            if ((row + 10) < nome.Port.CellsLen(texts)) {
+                mptr = nome.Port.CellsAt(texts, row + 10);
+            }
+            if (mptr > 0) {
+                int lines = nome.Port.CellsAt(texts, row + 1);
+                int font = nome.Port.CellsAt(texts, row + 2);
+                int at = nome.Port.CellsAt(texts, row);
+                int meta = mptr - 1;
+                int line = 0;
+                while (line < lines) {
+                    int count = nome.Port.CellsAt(runs, at);
+                    int g = 0;
+                    while (g < count) {
+                        int code = nome.Port.CellsAt(runs, meta);
+                        int chars = nome.Port.CellsAt(runs, meta + 1);
+                        int next = (meta + 2) + chars;
+                        int alone = 1;
+                        // A CLUSTER OF SEVERAL GLYPHS: those after its first say
+                        // no character (`pa-run-source-v`).
+                        if ((g + 1) < count) {
+                            if (nome.Port.CellsAt(runs, next + 1) == 0) {
+                                alone = 0;
+                            }
+                        }
+                        if ((code == 0) && ((chars == 1) && (alone == 1))) {
+                            int raw = nome.Port.CellsAt(runs, (at + 1) + (g * 3));
+                            int key = raw;
+                            if (raw < Para.PaFaceKey()) {
+                                key = raw + ((font + 1) * Para.PaFaceKey());
+                            }
+                            int slot = TpUniSlot(keys, key);
+                            if (slot >= 0) {
+                                if (nome.Port.CellsAt(keys, slot) == key) {
+                                    if (nome.Port.CellsAt(vals, slot) == nome.Port.CellsAt(runs, meta + 2)) {
+                                        nome.Port.CellsSet(runs, meta, -1);
+                                        marked += 1;
+                                    }
+                                }
+                            }
+                        }
+                        meta = next;
+                        g += 1;
+                    }
+                    at = (at + 1) + (count * 3);
+                    line += 1;
+                }
+            }
+            b += 1;
+        }
+        return marked;
+    }
 }

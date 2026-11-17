@@ -71,7 +71,7 @@
                                   pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
             [nome.wm :refer [wm-vertical]]
-            [nome.textpass :refer [tp-text-pass-inc tc-stat-broken
+            [nome.textpass :refer [tp-text-pass-inc tp-plain-clusters tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [defn return let set while if do comment quot
                               + - * < > >= == != and or]]))
@@ -763,6 +763,9 @@
         (if (> (cells-len footer) 0) (cells-push geo 1) (cells-push geo 0))
         (fl-body-mask boxes kids notes pmask)
         (fpd-frames geo pframes pmask)))
+    (comment "AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),")
+    (comment "once every pair the projection makes is made.")
+    (tp-plain-clusters texts runs uni (bx-count boxes))
     (comment "AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).")
     (xp-end nodes text xsave)
     (cells-drop info 0)

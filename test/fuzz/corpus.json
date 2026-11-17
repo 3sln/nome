@@ -168,7 +168,7 @@
       "file": "seeds/FontRender/empty.bin",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "origin": "seed",
-      "answer_sha256": "3462d454c0f610f512ec9c41607e0bea3419b264138fca18edea903a40fe8243"
+      "answer_sha256": "aab8acadd1d65ea312041bcb3c87c9c51c61ad651df6da7043ced45ee231f74e"
     },
     {
       "kind": 0,
@@ -360,7 +360,7 @@
       "file": "seeds/FontRender/lookups.bin",
       "sha256": "168c7b9b89d2a34f22166d91331c83e175b98e2cd8fbfdaa70b8c1740b473838",
       "origin": "seed",
-      "answer_sha256": "472c9c83362b47b0ee058a37191cfa419e0752cd97bc4061126a639f71cd941c"
+      "answer_sha256": "b00faebd2ab6eee24927c3130569cab6e9c5733ffd59dba4b786406100eae903"
     },
     {
       "kind": 20,
@@ -416,7 +416,7 @@
       "file": "seeds/Render/render.bin",
       "sha256": "b32f9abe89aa2397392a304d74704a745284138f85183c0b00d8e0bd15dbe83f",
       "origin": "seed",
-      "answer_sha256": "6cacf55bd5a9ce294ee8a78c410fc848929c1769f18cfe9aece1cf5ef9487a90"
+      "answer_sha256": "a1c7ea612690bc9f8de0e1d5c760168971db2d650eb0c5f8eabd1dc0192f66dd"
     },
     {
       "kind": 19,
@@ -531,7 +531,7 @@
       "sha256": "47f872cfe17fb4ca6847835a19f82875c117761bf2b8abcb7f9760d1c7530327",
       "origin": "native-fuzz-crasher",
       "note": "the same four bytes as an @font-face data URL end the whole render with an index panic before fa-admit",
-      "answer_sha256": "a33026d353d2a137493412aed184b11eab8cbf3df698179638f07c9a48d36928"
+      "answer_sha256": "972b97c06dbbb66a2c8d1804637ea4442a96b59091b09bec5afb59eecaca4ac5"
     },
     {
       "kind": 6,
@@ -585,7 +585,7 @@
       "sha256": "4192d044f7248d93df8ce3605eba337cfc4400cf932aa1cfb5420351f2e99730",
       "origin": "review-crasher",
       "note": "the self-nesting GSUB face rendered: production reaches the overflow",
-      "answer_sha256": "8358042fe899d187cf75bb5af94d46d35a9f24cc26f2be147d0d10329a0c1999"
+      "answer_sha256": "66fcf03f03646763b597e9c3c1bdb51d35184b2b4f04d8a80ec8e43af8234145"
     },
     {
       "kind": 18,
@@ -603,7 +603,7 @@
       "sha256": "2a4c78985ad3c1334f2736ba357e5832ed93126b3c6fb090b3fcebcb5fff2b87",
       "origin": "review-crasher",
       "note": "span 50 overflowed the I32 growable-track bitmask: integer divide by zero",
-      "answer_sha256": "7a2e70443cea107520b7b02bc7fc479d18d4fa8543a2d4938cbebb396ee25253"
+      "answer_sha256": "aaf877001fadbf039c6e7fe8dad13846f07849bc9fe5d7dd1a57c4db19d5f6e5"
     },
     {
       "kind": 19,
@@ -621,7 +621,7 @@
       "sha256": "81bd1d0d52f31b74b824b44bca6ae3a790862f7eb10cda618cb6e7235b2555fb",
       "origin": "review-crasher",
       "note": "twenty thousand CM-class controls: line breaking re-walked the mark run per position (cubic)",
-      "answer_sha256": "bfc27013cd9b791e0eb121918fcd3a8a7fe3414dc2196b2b74c720a954aa2edc"
+      "answer_sha256": "199485ba379fb54eeccb8f38d75f8889fc86afb2ba555fd0c1c9fc681efac846"
     },
     {
       "kind": 19,
@@ -720,7 +720,7 @@
       "sha256": "6934a04fff28fb42011fde33c19214548f008af9797d5d1e0d52e185eabafd80",
       "origin": "chromediff-crasher",
       "note": "P8.9 CD30: a universal ::first-letter beside text-overflow cells: the first letter's span had no used-value row and its dense index fell in the sparse tail (index out of range in UtWord)",
-      "answer_sha256": "5825a4c64020d80566419d491771a110aaca8a43989130ed597f590d7c6699d4"
+      "answer_sha256": "117ab758cb6e732532ea58a66f10e53dc40a600a32c72bc54893d2daf071fa77"
     }
   ]
 }

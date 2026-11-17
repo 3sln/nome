@@ -2890,3 +2890,130 @@ pub fn tp_text_pass_cursor(boxes: &mut crate::port::Cells, kids: &mut crate::por
     tcx_state_read(tstat, trace, rects);
     return measured;
 }
+pub(crate) fn tp_uni_key(key: i32) -> i32 {
+    // A pair's or a run's glyph key with its face always above the id:
+    // a bare id is face nought's.
+    if key < pa_face_key() {
+        return key + pa_face_key();
+    }
+    return key;
+}
+pub(crate) fn tp_uni_slot(keys: &mut crate::port::Cells, key: i32) -> i32 {
+    // Where `key` is in the open-addressed table, or the empty slot
+    // where it would go. The table is a power of two, never full.
+    let size: i32 = crate::port::cells_len(keys);
+    let mut at: i32 = key % size;
+    let mut steps: i32 = 0;
+    while steps < size {
+        if crate::port::cells_at(keys, at) == -1 {
+            return at;
+        }
+        if crate::port::cells_at(keys, at) == key {
+            return at;
+        }
+        at = (at + 1) % size;
+        steps += 1;
+    }
+    return -1;
+}
+pub fn tp_plain_clusters(texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, uni: &mut crate::port::Cells, n: i32) -> i32 {
+    // Marks every plain cluster of boxes 0..n-1's feature runs (above);
+    // answers how many. A glyph named twice, or as several characters,
+    // or by two different characters, is no glyph's to mark.
+    let pairs: i32 = crate::port::cells_len(uni) / 2;
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut size: i32 = 16;
+    let mut i: i32 = 0;
+    let mut marked: i32 = 0;
+    let mut b: i32 = 0;
+    if pairs == 0 {
+        return 0;
+    }
+    while size < (pairs * 4) {
+        size *= 2;
+    }
+    while i < size {
+        crate::port::cells_push(keys, -1);
+        crate::port::cells_push(vals, -2);
+        i += 1;
+    }
+    // EACH RUN OF PAIRS IS ONE ENTRY (`pf-run-end`): one character, or
+    // -2 for several; a second entry for the glyph that disagrees -2.
+    i = 0;
+    while i < pairs {
+        let raw: i32 = crate::port::cells_at(uni, i * 2);
+        let mut e: i32 = i + 1;
+        let mut v: i32 = -2;
+        while (e < pairs) && (crate::port::cells_at(uni, e * 2) == raw) {
+            e += 1;
+        }
+        if (e - i) == 1 {
+            v = crate::port::cells_at(uni, (i * 2) + 1);
+        }
+        let key: i32 = tp_uni_key(raw);
+        let slot: i32 = tp_uni_slot(keys, key);
+        if slot >= 0 {
+            if crate::port::cells_at(keys, slot) == -1 {
+                crate::port::cells_set(keys, slot, key);
+                crate::port::cells_set(vals, slot, v);
+            } else if crate::port::cells_at(vals, slot) != v {
+                crate::port::cells_set(vals, slot, -2);
+            }
+        }
+        i = e;
+    }
+    while b < n {
+        let row: i32 = b * tx_stride();
+        let mut mptr: i32 = 0;
+        if (row + 10) < crate::port::cells_len(texts) {
+            mptr = crate::port::cells_at(texts, row + 10);
+        }
+        if mptr > 0 {
+            let lines: i32 = crate::port::cells_at(texts, row + 1);
+            let font: i32 = crate::port::cells_at(texts, row + 2);
+            let mut at: i32 = crate::port::cells_at(texts, row);
+            let mut meta: i32 = mptr - 1;
+            let mut line: i32 = 0;
+            while line < lines {
+                let count: i32 = crate::port::cells_at(runs, at);
+                let mut g: i32 = 0;
+                while g < count {
+                    let code: i32 = crate::port::cells_at(runs, meta);
+                    let chars: i32 = crate::port::cells_at(runs, meta + 1);
+                    let next: i32 = (meta + 2) + chars;
+                    let mut alone: i32 = 1;
+                    // A CLUSTER OF SEVERAL GLYPHS: those after its first say
+                    // no character (`pa-run-source-v`).
+                    if (g + 1) < count {
+                        if crate::port::cells_at(runs, next + 1) == 0 {
+                            alone = 0;
+                        }
+                    }
+                    if (code == 0) && ((chars == 1) && (alone == 1)) {
+                        let raw: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3));
+                        let mut key: i32 = raw;
+                        if raw < pa_face_key() {
+                            key = raw + ((font + 1) * pa_face_key());
+                        }
+                        let slot: i32 = tp_uni_slot(keys, key);
+                        if slot >= 0 {
+                            if crate::port::cells_at(keys, slot) == key {
+                                if crate::port::cells_at(vals, slot) == crate::port::cells_at(runs, meta + 2) {
+                                    crate::port::cells_set(runs, meta, -1);
+                                    marked += 1;
+                                }
+                            }
+                        }
+                    }
+                    meta = next;
+                    g += 1;
+                }
+                at = (at + 1) + (count * 3);
+                line += 1;
+            }
+        }
+        b += 1;
+    }
+    return marked;
+}

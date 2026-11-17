@@ -706,6 +706,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         fl_body_mask(boxes, kids, notes, pmask);
         fpd_frames(geo, pframes, pmask);
     }
+    // AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
+    // once every pair the projection makes is made.
+    tp_plain_clusters(texts, runs, uni, bx_count(boxes));
     // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
     xp_end(nodes, text, xsave);
     crate::port::cells_drop(info, 0);

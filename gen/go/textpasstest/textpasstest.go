@@ -196,3 +196,89 @@ func TestThePassWithNoFontWidensEveryRow(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(links), 0, "and the links emptied")
 	port.AssertEq(t, textpass.TpLangDflt(), 1684434036, "dflt is d f l t")
 }
+
+func tpcMeta(runs *port.Cells, code int32, chars int32, cp int32) int32 {
+	port.CellsPush(runs, code)
+	port.CellsPush(runs, chars)
+	if chars > 0 {
+		port.CellsPush(runs, cp)
+	}
+	return 0
+}
+
+func TestAClusterTheTounicodeMapNamesIsPlain(t *testing.T) {
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var f2 int32 = 3 * 65536
+	var i int32 = 0
+	for i < (2 * dlbuild.TxStride()) {
+		port.CellsPush(texts, 0)
+		i += 1
+	}
+	port.CellsSet(texts, dlbuild.TxStride(), 0)
+	port.CellsSet(texts, dlbuild.TxStride()+1, 1)
+	port.CellsSet(texts, dlbuild.TxStride()+2, 2)
+	port.CellsPush(runs, 7)
+	// a, b, a drawn as a synthesized small capital, fi, a two-glyph e,
+	// and x in face 0.
+	port.CellsPush(runs, 10)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 11)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 12)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 13)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 14)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 15)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 65536+10)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 0)
+	port.CellsSet(texts, dlbuild.TxStride()+10, port.CellsLen(runs)+1)
+	tpcMeta(runs, 0, 1, 97)
+	tpcMeta(runs, 0, 1, 98)
+	tpcMeta(runs, 1, 1, 97)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 2)
+	port.CellsPush(runs, 102)
+	port.CellsPush(runs, 105)
+	tpcMeta(runs, 0, 1, 101)
+	tpcMeta(runs, 0, 0, 0)
+	tpcMeta(runs, 0, 1, 120)
+	// The pairs: a; b, named twice, once as c; A; fi; e; and face 0's
+	// glyph 10 -- x's -- as z.
+	port.CellsPush(uni, f2+10)
+	port.CellsPush(uni, 97)
+	port.CellsPush(uni, f2+11)
+	port.CellsPush(uni, 98)
+	port.CellsPush(uni, f2+12)
+	port.CellsPush(uni, 65)
+	port.CellsPush(uni, f2+13)
+	port.CellsPush(uni, 102)
+	port.CellsPush(uni, f2+13)
+	port.CellsPush(uni, 105)
+	port.CellsPush(uni, f2+14)
+	port.CellsPush(uni, 101)
+	port.CellsPush(uni, 10)
+	port.CellsPush(uni, 122)
+	port.CellsPush(uni, f2+11)
+	port.CellsPush(uni, 99)
+	port.AssertEq(t, textpass.TpPlainClusters(texts, runs, uni, 2), 1, "one cluster is plain")
+	var m int32 = port.CellsAt(texts, dlbuild.TxStride()+10) - 1
+	port.AssertEq(t, port.CellsAt(runs, m), -1, "a: its pair says a")
+	port.AssertEq(t, port.CellsAt(runs, m+3), 0, "not b: another pair says c")
+	port.AssertEq(t, port.CellsAt(runs, m+6), 1, "not a small capital")
+	port.AssertEq(t, port.CellsAt(runs, m+9), 0, "not a ligature")
+	port.AssertEq(t, port.CellsAt(runs, m+13), 0, "not a cluster of two glyphs")
+	port.AssertEq(t, port.CellsAt(runs, m+18), 0, "not x: its face's pair says z")
+	port.AssertEq(t, textpass.TpPlainClusters(texts, runs, port.NewCells(), 2), 0, "and with no pairs, none")
+}

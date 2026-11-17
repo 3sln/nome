@@ -678,7 +678,23 @@ func dbMath(runs *port.Cells, start int32, x int32, y int32, space int32, quad *
 	return wrote
 }
 
-func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, font int32, size int32, colour int32, x int32, y int32, from int32, to int32, actual *port.Cells, tape *port.Cells) int32 {
+func dbSpacingCluster(runs *port.Cells, meta int32) int32 {
+	var chars int32 = port.CellsAt(runs, meta+1)
+	var c int32 = 0
+	for c < chars {
+		var cp int32 = port.CellsAt(runs, (meta+2)+c)
+		if ((cp == 32) || (cp == 160)) || ((cp == 9) || (cp == 12288)) {
+			return 1
+		}
+		if (cp >= 8192) && (cp <= 8202) {
+			return 1
+		}
+		c += 1
+	}
+	return 0
+}
+
+func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, font int32, size int32, space int32, colour int32, x int32, y int32, from int32, to int32, actual *port.Cells, tape *port.Cells) int32 {
 	var glyphs *port.Cells = port.NewCells()
 	var at int32 = start
 	var meta int32 = metaStart
@@ -695,43 +711,63 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 		}
 		for g < count {
 			var code int32 = port.CellsAt(runs, meta)
-			var chars int32 = port.CellsAt(runs, meta+1)
-			var cell int32 = (at + 1) + (g * 3)
-			var key int32 = port.CellsAt(runs, cell)
+			var key int32 = port.CellsAt(runs, (at+1)+(g*3))
 			var packedFace int32 = key / 65536
 			var face int32 = font
-			var c int32 = 0
 			var collecting int32 = 1
+			var spacing int32 = dbSpacingCluster(runs, meta)
 			if packedFace > 0 {
 				face = packedFace - 1
 			}
 			port.CellsDrop(actual, 0)
 			port.CellsDrop(glyphs, 0)
-			for c < chars {
-				port.CellsPush(actual, port.CellsAt(runs, (meta+2)+c))
-				c += 1
-			}
 			for collecting == 1 {
 				var glyphCell int32 = (at + 1) + (g * 3)
 				var glyphKey int32 = port.CellsAt(runs, glyphCell)
+				var chars int32 = port.CellsAt(runs, meta+1)
+				var c int32 = 0
+				for c < chars {
+					port.CellsPush(actual, port.CellsAt(runs, (meta+2)+c))
+					c += 1
+				}
 				port.CellsPush(glyphs, glyphKey%65536)
-				port.CellsPush(glyphs, x+port.CellsAt(runs, glyphCell+1))
-				port.CellsPush(glyphs, y+port.CellsAt(runs, glyphCell+2))
-				meta = (meta + 2) + port.CellsAt(runs, meta+1)
+				if code == -1 {
+					port.CellsPush(glyphs, lu.LuAdd(port.CellsAt(runs, glyphCell+1), x))
+					port.CellsPush(glyphs, lu.LuAdd(port.CellsAt(runs, glyphCell+2), y))
+				} else {
+					port.CellsPush(glyphs, x+port.CellsAt(runs, glyphCell+1))
+					port.CellsPush(glyphs, y+port.CellsAt(runs, glyphCell+2))
+				}
+				meta = (meta + 2) + chars
 				g += 1
 				collecting = 0
+				// THE NEXT GLYPH JOINS: one of this cluster's, or the
+				// next cluster's when it is of this kind, code and face.
 				if g < count {
-					if (port.CellsAt(runs, meta+1) == 0) && (port.CellsAt(runs, meta) == code) {
-						var nextKey int32 = port.CellsAt(runs, (at+1)+(g*3))
-						if (nextKey / 65536) == packedFace {
+					var nextCode int32 = port.CellsAt(runs, meta)
+					var nextChars int32 = port.CellsAt(runs, meta+1)
+					var nextKey int32 = port.CellsAt(runs, (at+1)+(g*3))
+					if (nextKey / 65536) == packedFace {
+						if code == -1 {
+							if (nextCode == -1) && (nextChars > 0) {
+								collecting = 1
+							}
+						} else if (nextCode == code) && (nextChars == 0) {
 							collecting = 1
+						} else if (nextCode == code) && (nextChars > 0) {
+							if (spacing == 0) && (dbSpacingCluster(runs, meta) == 0) {
+								collecting = 1
+							}
 						}
 					}
 				}
 			}
 			if shown == 1 {
-				var glyphSize int32 = shape.ShSynthesisSize(size, code)
-				displaylist.DlPutTextRun(tape, face, glyphSize, colour, glyphs, actual)
+				if code == -1 {
+					displaylist.DlPutGlyphs(tape, face, size, space, colour, glyphs)
+				} else {
+					displaylist.DlPutTextRun(tape, face, shape.ShSynthesisSize(size, code), colour, glyphs, actual)
+				}
 				wrote += 1
 			}
 		}
@@ -799,7 +835,7 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	// fell back to a second face is two runs in two fonts, and a
 	// line in one face is the one run it always was.
 	if metadataAt > 0 {
-		wrote += dbFeatureText(runs, lines, at, metadataAt-1, font, size, colour, x, y, from, to, quad, tape)
+		wrote += dbFeatureText(runs, lines, at, metadataAt-1, font, size, space, colour, x, y, from, to, quad, tape)
 	} else {
 		for li < lines {
 			var count int32 = port.CellsAt(runs, at)

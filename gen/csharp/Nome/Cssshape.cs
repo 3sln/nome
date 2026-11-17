@@ -332,6 +332,21 @@ public static class Cssshape {
             }
         }
         i = 0;
+        // NO CAPS, NO MAPPING (R3): every character's mode and code is
+        // nought, so the case questions, the grapheme walk and the
+        // transform -- two `cm-map`s a character, every paragraph of a
+        // document that uses a feature anywhere, every pass -- answer
+        // nothing the copy below does not.
+        if (capmode == 0) {
+            while (i < nome.Port.CellsLen(raw)) {
+                nome.Port.CellsPush(modes, 0);
+                nome.Port.CellsPush(sourceflags, 0);
+                nome.Port.CellsPush(rawmap, start + i);
+                nome.Port.CellsPush(sub, nome.Port.CellsAt(raw, i));
+                nome.Port.CellsPush(sourceIndex, start + i);
+                i += 1;
+            }
+        }
         while (i < nome.Port.CellsLen(raw)) {
             int cp = nome.Port.CellsAt(raw, i);
             int mode = 0;
@@ -368,7 +383,9 @@ public static class Cssshape {
             nome.Port.CellsPush(rawmap, start + i);
             i += 1;
         }
-        Casemap.CmTransform(modes, raw, rawmap, sub, sourceIndex);
+        if (capmode != 0) {
+            Casemap.CmTransform(modes, raw, rawmap, sub, sourceIndex);
+        }
         i = 0;
         while (i < nome.Port.CellsLen(sourceIndex)) {
             nome.Port.CellsPush(flags, nome.Port.CellsAt(sourceflags, nome.Port.CellsAt(sourceIndex, i) - start));

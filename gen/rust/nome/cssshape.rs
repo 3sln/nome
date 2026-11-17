@@ -341,6 +341,21 @@ pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, d
         }
     }
     i = 0;
+    // NO CAPS, NO MAPPING (R3): every character's mode and code is
+    // nought, so the case questions, the grapheme walk and the
+    // transform -- two `cm-map`s a character, every paragraph of a
+    // document that uses a feature anywhere, every pass -- answer
+    // nothing the copy below does not.
+    if capmode == 0 {
+        while i < crate::port::cells_len(raw) {
+            crate::port::cells_push(modes, 0);
+            crate::port::cells_push(sourceflags, 0);
+            crate::port::cells_push(rawmap, start + i);
+            crate::port::cells_push(sub, crate::port::cells_at(raw, i));
+            crate::port::cells_push(source_index, start + i);
+            i += 1;
+        }
+    }
     while i < crate::port::cells_len(raw) {
         let cp: i32 = crate::port::cells_at(raw, i);
         let mut mode: i32 = 0;
@@ -377,7 +392,9 @@ pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, d
         crate::port::cells_push(rawmap, start + i);
         i += 1;
     }
-    cm_transform(modes, raw, rawmap, sub, source_index);
+    if capmode != 0 {
+        cm_transform(modes, raw, rawmap, sub, source_index);
+    }
     i = 0;
     while i < crate::port::cells_len(source_index) {
         crate::port::cells_push(flags, crate::port::cells_at(sourceflags, crate::port::cells_at(source_index, i) - start));

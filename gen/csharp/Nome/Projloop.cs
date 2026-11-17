@@ -676,6 +676,9 @@ public static class Projloop {
             Footflow.FlBodyMask(boxes, kids, notes, pmask);
             Footpayload.FpdFrames(geo, pframes, pmask);
         }
+        // AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
+        // once every pair the projection makes is made.
+        Textpass.TpPlainClusters(texts, runs, uni, Boxtree.BxCount(boxes));
         // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
         Pageref.XpEnd(nodes, text, xsave);
         nome.Port.CellsDrop(info, 0);
