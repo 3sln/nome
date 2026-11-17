@@ -75,8 +75,11 @@ for i, (t, extra) in enumerate(run):
     name = " ".join([t] + extra)
     at = time.time()
     try:
+        # 1800 S, NOT 600 (D1292): `bb repeat` renders its corpus three times
+        # in four hosts and takes ~1500 s on this always-loaded machine, so a
+        # 600 s ceiling failed the sweep on a timeout alone, every time.
         r = subprocess.run(["bb", t] + extra, capture_output=True, text=True,
-                           timeout=600)
+                           timeout=1800)
         code = r.returncode
         tail = (r.stdout + r.stderr).strip().split("\n")[-4:]
     except subprocess.TimeoutExpired:
