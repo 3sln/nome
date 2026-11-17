@@ -14299,8 +14299,22 @@ and adds an operation-count guard.
      growth. Byte-identical; Rust book 12/48/192 0.81/0.87/0.66x ->
      0.86/0.94/0.92x Chrome, Go 0.44/0.51/0.32x -> 0.49/0.54/0.38x. Left,
      flat: the first pass, per-round block layout, per-word shaping.
-   - [ ] **Checkpoint**: small documents >=10x Chrome, books ~0.8-1.0x (Rust),
-     D1159's level; the staged plan resumes from there.
+   - [x] **Checkpoint** (D1293, 2026-11-18): small documents Rust ~13x / Go ~8x
+     Chrome (above target); books Rust ~0.86-0.94x / Go ~0.4-0.54x, D1159's
+     level, with a flat profile. User decision: resume the feature roadmap now
+     and revisit performance on the plan below.
+   - [ ] **PERF REVISIT -- planned, not dropped.** Triggers: (a) a perf
+     checkpoint (D1285's method: small docs + books + chromediff vs Chrome,
+     Rust and Go, against the last checkpoint's frozen build) after every ~15
+     feature commits or any change to resolve/text pass/shaping/layout
+     rounds/emit, and before 0.1.0; any >10% loss is fixed before more
+     features. (b) After the current feature batch, the book-architecture
+     track: an Opus spike, then slices, toward ~2-4x Chrome on books --
+     fewer projection rounds (a book takes 7 rounds and 8 text passes;
+     incremental re-layout of only what a round dirtied), a per-word
+     shaping cache across rounds, the first text pass's cost, then R4 and
+     R5 below. Keep Go within ~1.5x of Rust (D1289/D1290: Go's remaining gap
+     is allocation and int32 bounds checks).
    - [ ] **R4 -- emit's per-page cost**: deflate (14-18% of a book) and tagged
      marked content (5-7%), then S-E's K1/K3 codegen for the arena accessors
      and deflate's loop (in ~/Projects/@3sln/kin). 1.1-1.25x on books.
