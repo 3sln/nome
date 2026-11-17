@@ -361,10 +361,7 @@ pub fn tp_page_model(boxes: &mut crate::port::Cells, model: &mut crate::port::Ce
     // One reusable full model per emission; each fragment restores only
     // this grid's records. Drop the previous fragment's appended rows/edges.
     if crate::port::cells_len(out) == 0 {
-        while i < crate::port::cells_len(model) {
-            crate::port::cells_push(out, crate::port::cells_at(model, i));
-            i += 1;
-        }
+        crate::port::cells_append(out, model, 0, crate::port::cells_len(model));
     }
     crate::port::cells_drop(out, crate::port::cells_len(model));
     let mut object: i32 = 0;

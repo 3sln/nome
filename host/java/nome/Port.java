@@ -80,6 +80,43 @@ public final class Port {
         return c.n++;
     }
 
+    // @kin:link:form:cells-fill: {:template "nome.Port.cellsFill({0}, {1}, {2})" :arity 3}
+    // `n` copies of `v` at once, answering the new length (see port.go).
+    public static int cellsFill(Cells c, int n, int v) {
+        if (n > 0) {
+            cellsReserve(c, n);
+            java.util.Arrays.fill(c.v, c.n, c.n + n, v);
+            c.n += n;
+        }
+        return c.n;
+    }
+
+    // @kin:link:form:cells-append: {:template "nome.Port.cellsAppend({0}, {1}, {2}, {3})" :arity 4}
+    // `from`'s cells at..at+n pushed at once, answering the new length.
+    public static int cellsAppend(Cells c, Cells from, int at, int n) {
+        if (n > 0) {
+            if (at < 0 || at + n > from.n) {
+                throw new IndexOutOfBoundsException(at + n);
+            }
+            cellsReserve(c, n);
+            System.arraycopy(from.v, at, c.v, c.n, n);
+            c.n += n;
+        }
+        return c.n;
+    }
+
+    private static void cellsReserve(Cells c, int n) {
+        if (c.n + n > c.v.length) {
+            int cap = Math.max(c.v.length, 16);
+            while (cap < c.n + n) {
+                cap *= 2;
+            }
+            int[] w = new int[cap];
+            System.arraycopy(c.v, 0, w, 0, c.n);
+            c.v = w;
+        }
+    }
+
     // @kin:link:form:cells-drop: {:template "nome.Port.cellsDrop({0}, {1})" :arity 2}
     public static void cellsDrop(Cells c, int n) {
         if (n < 0 || n > c.n) {

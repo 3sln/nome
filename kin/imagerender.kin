@@ -3,7 +3,7 @@
 ;; Transient 45/46 scopes disappear before PDF/font resource scanning.
 (ns nome.imagerender
  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
-           [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop]]
+           [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop cells-append]]
            [nome.csstokens :refer [name-cp name-next]]
            [nome.kwtable :refer [kw-fold kw-trim-left kw-trim-right]]
            [kin.lang :refer [defn defdata declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
@@ -27,7 +27,7 @@
 (defn ^:pub ^I32 ir-pop [^:mut ^Cells tape]
  (cells-push tape 46) (cells-push tape 0) (return 0))
 (defn ^I32 ir-copy [^Cells src ^I32 at ^I32 n ^:mut ^Cells dst]
- (let [^:mut ^I32 k 0] (while (< k n) (do (cells-push dst (cells-at src (+ at k))) (set k (+ k 1))))) (return 0))
+ (cells-append dst src at n) (return 0))
 ;; Write the dictionary entry without depending on the PDF backend vocabulary.
 (defdata ir-key-bytes :emitter kin.lang/flat-array :data [47 73 110 116 101 114 112 111 108 97 116 101 32 102 97 108 115 101 32 116 114 117 101 32] :accessors {^I32 ir-key-byte [^I32 unused ^I32 at]})
 (defn ^:pub ^I32 ir-key [^:mut ^Cells out ^I32 mode]

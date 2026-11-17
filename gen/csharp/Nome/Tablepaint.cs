@@ -346,10 +346,7 @@ public static class Tablepaint {
         // One reusable full model per emission; each fragment restores only
         // this grid's records. Drop the previous fragment's appended rows/edges.
         if (nome.Port.CellsLen(@out) == 0) {
-            while (i < nome.Port.CellsLen(model)) {
-                nome.Port.CellsPush(@out, nome.Port.CellsAt(model, i));
-                i += 1;
-            }
+            nome.Port.CellsAppend(@out, model, 0, nome.Port.CellsLen(model));
         }
         nome.Port.CellsDrop(@out, nome.Port.CellsLen(model));
         int @object = 0;

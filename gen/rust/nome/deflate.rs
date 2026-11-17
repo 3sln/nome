@@ -454,6 +454,19 @@ pub(crate) fn dz_find(src: &mut crate::port::Cells, head: &mut crate::port::Cell
                     crate::port::cells_set(best, 1, at - cand);
                 }
             }
+            // NOTHING FURTHER DOWN THE CHAIN CAN BEAT A MATCH AS
+            // LONG AS ONE CAN BE (D1289): `dz-same` stops at
+            // `dz-max-match` and at `stop`, and only a strictly
+            // longer match replaces the best, so the walk ends
+            // with the same answer. A run of one byte -- a
+            // transparent raster -- made every position compare
+            // all 32 candidates in full, 258 cells each.
+            if n >= dz_max_match() {
+                return 0;
+            }
+            if (at + n) >= stop {
+                return 0;
+            }
         }
         cand = crate::port::cells_at(prev, cand % dz_window());
         tries += 1;
@@ -669,17 +682,9 @@ pub(crate) fn dz_reset(mut head: &mut crate::port::Cells, mut prev: &mut crate::
     // window because a position further back than the window is one
     // the search rejects anyway.
     crate::port::cells_drop(head, 0);
-    let mut h: i32 = 0;
-    while h < 32768 {
-        crate::port::cells_push(head, -1);
-        h += 1;
-    }
+    crate::port::cells_fill(head, 32768, -1);
     crate::port::cells_drop(prev, 0);
-    let mut p: i32 = 0;
-    while p < dz_window() {
-        crate::port::cells_push(prev, -1);
-        p += 1;
-    }
+    crate::port::cells_fill(prev, dz_window(), -1);
     crate::port::cells_drop(best, 0);
     crate::port::cells_push(best, 0);
     crate::port::cells_push(best, 0);

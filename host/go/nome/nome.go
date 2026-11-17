@@ -840,6 +840,7 @@ func (c *Config) Limit(name string, value int32) *Config {
 // New freezes configured inputs in an immutable execution context. Native
 // thread scopes bind that context at every SDK entry and restore it on exit.
 func New(cfg *Config) *Engine {
+	installHeapFloor()
 	// Default the config before installing its settings.
 	if cfg == nil {
 		cfg = NewConfig()

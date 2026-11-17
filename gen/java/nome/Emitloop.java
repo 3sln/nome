@@ -45,11 +45,7 @@ public final class Emitloop {
         return epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxHeight()) - epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaTop());
     }
     public static int epCopy(nome.Port.Cells from, nome.Port.Cells to) {
-        int i = 0;
-        while (i < nome.Port.cellsLen(from)) {
-            nome.Port.cellsPush(to, nome.Port.cellsAt(from, i));
-            i += 1;
-        }
+        nome.Port.cellsAppend(to, from, 0, nome.Port.cellsLen(from));
         return nome.Port.cellsLen(from);
     }
     public static int epEllipsisSteps(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells texts, nome.Port.Cells steps) {
@@ -703,16 +699,11 @@ public final class Emitloop {
         nome.Port.Cells pairs = nome.Port.newCells();
         int gspan = Pdfdl.pdWidthSpan();
         int pg = 0;
-        int i = 0;
-        while (i < 256) {
-            nome.Port.cellsPush(aseen, 0);
-            i += 1;
-        }
-        i = 0;
-        while (i < (nfaces * gspan)) {
-            nome.Port.cellsPush(kseen, 0);
-            i += 1;
-        }
+        // Both tables cleared in one growth each (`cells-fill`): `kseen` is
+        // a face's whole glyph span, ~1M cells for fourteen faces, and a
+        // push a cell was the largest allocation a small document made.
+        nome.Port.cellsFill(aseen, 256, 0);
+        nome.Port.cellsFill(kseen, nfaces * gspan, 0);
         while (pg < pages) {
             nome.Port.Cells tape = nome.Port.newCells();
             nome.Port.Cells shift = nome.Port.newCells();
@@ -853,11 +844,8 @@ public final class Emitloop {
             nome.Port.cellsPush(keep, nome.Port.cellsAt(keeps, at + i));
             i += 1;
         }
-        i = 0;
-        while (i < nome.Port.blobLen(face)) {
-            nome.Port.cellsPush(sub, nome.Port.blobU8(face, i));
-            i += 1;
-        }
+        // `sub` is left EMPTY: `pd-font` copies the whole program into it
+        // only when no subsetter cuts the face (`pd-whole`).
         nome.Port.cellsPush(name, 78);
         nome.Port.cellsPush(name, 111);
         nome.Port.cellsPush(name, 109);

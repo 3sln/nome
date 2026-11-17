@@ -41,6 +41,16 @@ Author `@page` rules can replace that geometry.
 
 Engine failures panic with named diagnostics. Engines snapshot configuration and support overlapping renders; each mutable Document needs exclusive access during stages and lazy queries. See [Go execution contexts](../settings.md#concurrent-go-execution).
 
+The first `nome.New` installs a 32 MiB **Go heap floor**: a never-written,
+pointer-free allocation the collector counts as live, so a process rendering
+many small documents collects about seven times less often (D1289). The floor
+itself is never written, so it is address space, not resident pages; the
+working heap may grow toward it (~70 MB RSS on a run of small documents
+against ~40 MB without). `NOME_GO_HEAP_FLOOR_MB=N` changes it
+(`0` turns it off); a process that sets `GOGC` or `GOMEMLIMIT` itself gets no
+floor unless it also sets `NOME_GO_HEAP_FLOOR_MB`. Output bytes never depend
+on it.
+
 Use this binding’s Config setting/limit methods before constructing the engine.
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource

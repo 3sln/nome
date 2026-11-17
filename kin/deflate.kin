@@ -35,7 +35,7 @@
 (ns nome.deflate
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set]]
+                               cells-set cells-fill]]
             [kin.lang :refer [defn defdata return let set while if comment and
                               do + - * < > <= >= == != quot rem bit-and]]))
 
@@ -468,7 +468,18 @@
                 (if (>= n (dz-min-match))
                   (if (> n bl)
                     (do (cells-set best 0 n)
-                        (cells-set best 1 (- at cand))))))))
+                        (cells-set best 1 (- at cand)))))
+                (comment "NOTHING FURTHER DOWN THE CHAIN CAN BEAT A MATCH AS")
+                (comment "LONG AS ONE CAN BE (D1289): `dz-same` stops at")
+                (comment "`dz-max-match` and at `stop`, and only a strictly")
+                (comment "longer match replaces the best, so the walk ends")
+                (comment "with the same answer. A run of one byte -- a")
+                (comment "transparent raster -- made every position compare")
+                (comment "all 32 candidates in full, 258 cells each.")
+                (if (>= n (dz-max-match))
+                  (return 0))
+                (if (>= (+ at n) stop)
+                  (return 0)))))
           (set cand (cells-at prev (rem cand (dz-window))))
           (set tries (+ tries 1)))))
   (return 0))
@@ -679,15 +690,9 @@
   (comment "window because a position further back than the window is one")
   (comment "the search rejects anyway.")
   (cells-drop head 0)
-  (let [^:mut ^I32 h 0]
-    (while (< h 32768)
-      (do (cells-push head -1)
-          (set h (+ h 1)))))
+  (cells-fill head 32768 -1)
   (cells-drop prev 0)
-  (let [^:mut ^I32 p 0]
-    (while (< p (dz-window))
-      (do (cells-push prev -1)
-          (set p (+ p 1)))))
+  (cells-fill prev (dz-window) -1)
   (cells-drop best 0)
   (cells-push best 0)
   (cells-push best 0)

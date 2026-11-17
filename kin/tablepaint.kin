@@ -3,7 +3,7 @@
 (ns nome.tablepaint
  (:require [nome.borderimage :refer [be-find]]
            [nome.lang :refer [I32 Blob Cells new-cells]]
-           [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-append]]
            [nome.boxtree :refer [bx-at bx-kid bx-count bf-inner bf-count bf-el]]
            [nome.dom :refer [node-at nf-kind nf-start nf-span nk-text]]
            [nome.display :refer [it-table it-table-cell it-table-row it-table-column
@@ -237,8 +237,7 @@
     (comment "One reusable full model per emission; each fragment restores only")
     (comment "this grid's records. Drop the previous fragment's appended rows/edges.")
     (if (== (cells-len out) 0)
-      (while (< i (cells-len model))
-        (do (cells-push out (cells-at model i)) (set i (+ i 1)))))
+      (cells-append out model 0 (cells-len model)))
     (cells-drop out (cells-len model))
     (let [^:mut ^I32 object 0]
       (while (< object nb)

@@ -68,15 +68,35 @@ public final class Blur {
         nome.Port.cellsPush(out, 0);
         return 0;
     }
-    public static int buAt(nome.Port.Cells src, int line, int step, int down, int c) {
+    public static int buAt(nome.Port.Cells src, int w, int h, int line, int step, int down, int c) {
         // One channel of the pixel at `step` along `line`, whichever
         // way the pass is going. Off the end is nothing, which is
         // `su-get`'s own answer and the reason a shadow fades at its
         // edge instead of repeating.
+        // 
+        // `su-get`'s arithmetic with the pass's own `w` and `h`: `src` is
+        // not written during a pass, so its header cannot change, and
+        // `c` is a channel the pass names. Reading the header again for
+        // every tap was most of a Go shadow's cost (D1289).
+        int x = step;
+        int y = line;
         if (down == 1) {
-            return Surface.suGet(src, line, step, c);
+            x = line;
+            y = step;
         }
-        return Surface.suGet(src, step, line, c);
+        if (x < 0) {
+            return 0;
+        }
+        if (y < 0) {
+            return 0;
+        }
+        if (x >= w) {
+            return 0;
+        }
+        if (y >= h) {
+            return 0;
+        }
+        return nome.Port.cellsAt(src, Surface.suHead() + ((((y * w) + x) * Surface.suChannels()) + c));
     }
     public static int buMean(int sum, int near, int far, int fraction, int span) {
         // The window's mean: the whole pixels at full weight and the
@@ -120,24 +140,24 @@ public final class Blur {
             // window's edge would be.
             int k = 0;
             while (k <= reach) {
-                sr += buAt(src, a, k, down, 0);
-                sg += buAt(src, a, k, down, 1);
-                sb += buAt(src, a, k, down, 2);
-                sa += buAt(src, a, k, down, 3);
+                sr += buAt(src, w, h, a, k, down, 0);
+                sg += buAt(src, w, h, a, k, down, 1);
+                sb += buAt(src, w, h, a, k, down, 2);
+                sa += buAt(src, w, h, a, k, down, 3);
                 k += 1;
             }
             while (b < steps) {
                 int lo = b - (reach + 1);
                 int hi = b + (reach + 1);
                 if (down == 1) {
-                    Surface.suSet(dst, a, b, buMean(sr, buAt(src, a, lo, down, 0), buAt(src, a, hi, down, 0), fraction, span), buMean(sg, buAt(src, a, lo, down, 1), buAt(src, a, hi, down, 1), fraction, span), buMean(sb, buAt(src, a, lo, down, 2), buAt(src, a, hi, down, 2), fraction, span), buMean(sa, buAt(src, a, lo, down, 3), buAt(src, a, hi, down, 3), fraction, span));
+                    Surface.suSet(dst, a, b, buMean(sr, buAt(src, w, h, a, lo, down, 0), buAt(src, w, h, a, hi, down, 0), fraction, span), buMean(sg, buAt(src, w, h, a, lo, down, 1), buAt(src, w, h, a, hi, down, 1), fraction, span), buMean(sb, buAt(src, w, h, a, lo, down, 2), buAt(src, w, h, a, hi, down, 2), fraction, span), buMean(sa, buAt(src, w, h, a, lo, down, 3), buAt(src, w, h, a, hi, down, 3), fraction, span));
                 } else {
-                    Surface.suSet(dst, b, a, buMean(sr, buAt(src, a, lo, down, 0), buAt(src, a, hi, down, 0), fraction, span), buMean(sg, buAt(src, a, lo, down, 1), buAt(src, a, hi, down, 1), fraction, span), buMean(sb, buAt(src, a, lo, down, 2), buAt(src, a, hi, down, 2), fraction, span), buMean(sa, buAt(src, a, lo, down, 3), buAt(src, a, hi, down, 3), fraction, span));
+                    Surface.suSet(dst, b, a, buMean(sr, buAt(src, w, h, a, lo, down, 0), buAt(src, w, h, a, hi, down, 0), fraction, span), buMean(sg, buAt(src, w, h, a, lo, down, 1), buAt(src, w, h, a, hi, down, 1), fraction, span), buMean(sb, buAt(src, w, h, a, lo, down, 2), buAt(src, w, h, a, hi, down, 2), fraction, span), buMean(sa, buAt(src, w, h, a, lo, down, 3), buAt(src, w, h, a, hi, down, 3), fraction, span));
                 }
-                sr = (sr - buAt(src, a, b - reach, down, 0)) + buAt(src, a, b + reach + 1, down, 0);
-                sg = (sg - buAt(src, a, b - reach, down, 1)) + buAt(src, a, b + reach + 1, down, 1);
-                sb = (sb - buAt(src, a, b - reach, down, 2)) + buAt(src, a, b + reach + 1, down, 2);
-                sa = (sa - buAt(src, a, b - reach, down, 3)) + buAt(src, a, b + reach + 1, down, 3);
+                sr = (sr - buAt(src, w, h, a, b - reach, down, 0)) + buAt(src, w, h, a, b + reach + 1, down, 0);
+                sg = (sg - buAt(src, w, h, a, b - reach, down, 1)) + buAt(src, w, h, a, b + reach + 1, down, 1);
+                sb = (sb - buAt(src, w, h, a, b - reach, down, 2)) + buAt(src, w, h, a, b + reach + 1, down, 2);
+                sa = (sa - buAt(src, w, h, a, b - reach, down, 3)) + buAt(src, w, h, a, b + reach + 1, down, 3);
                 b += 1;
             }
             a += 1;

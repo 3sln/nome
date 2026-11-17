@@ -86,11 +86,7 @@ func EpFlip(geo *port.Cells, prog int32, page int32) int32 {
 }
 
 func EpCopy(from *port.Cells, to *port.Cells) int32 {
-	var i int32 = 0
-	for i < port.CellsLen(from) {
-		port.CellsPush(to, port.CellsAt(from, i))
-		i += 1
-	}
+	port.CellsAppend(to, from, 0, port.CellsLen(from))
 	return port.CellsLen(from)
 }
 
@@ -767,16 +763,11 @@ func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	var pairs *port.Cells = port.NewCells()
 	var gspan int32 = pdfdl.PdWidthSpan()
 	var pg int32 = 0
-	var i int32 = 0
-	for i < 256 {
-		port.CellsPush(aseen, 0)
-		i += 1
-	}
-	i = 0
-	for i < (nfaces * gspan) {
-		port.CellsPush(kseen, 0)
-		i += 1
-	}
+	// Both tables cleared in one growth each (`cells-fill`): `kseen` is
+	// a face's whole glyph span, ~1M cells for fourteen faces, and a
+	// push a cell was the largest allocation a small document made.
+	port.CellsFill(aseen, 256, 0)
+	port.CellsFill(kseen, nfaces*gspan, 0)
 	for pg < pages {
 		var tape *port.Cells = port.NewCells()
 		var shift *port.Cells = port.NewCells()
@@ -919,11 +910,8 @@ func EpFontInputs(face []byte, keeps *port.Cells, kspan *port.Cells, uni *port.C
 		port.CellsPush(keep, port.CellsAt(keeps, at+i))
 		i += 1
 	}
-	i = 0
-	for i < port.BlobLen(face) {
-		port.CellsPush(sub, port.BlobU8(face, i))
-		i += 1
-	}
+	// `sub` is left EMPTY: `pd-font` copies the whole program into it
+	// only when no subsetter cuts the face (`pd-whole`).
 	port.CellsPush(name, 78)
 	port.CellsPush(name, 111)
 	port.CellsPush(name, 109)

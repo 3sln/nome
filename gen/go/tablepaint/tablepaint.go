@@ -375,10 +375,7 @@ func TpPageModel(boxes *port.Cells, model *port.Cells, objects *port.Cells, plac
 	// One reusable full model per emission; each fragment restores only
 	// this grid's records. Drop the previous fragment's appended rows/edges.
 	if port.CellsLen(out) == 0 {
-		for i < port.CellsLen(model) {
-			port.CellsPush(out, port.CellsAt(model, i))
-			i += 1
-		}
+		port.CellsAppend(out, model, 0, port.CellsLen(model))
 	}
 	port.CellsDrop(out, port.CellsLen(model))
 	var object int32 = 0

@@ -43,3 +43,25 @@ fn test_a_fresh_arena_after_a_large_one() {
     crate::port::cells_drop(a, 0);
     crate::port::assert_eq(crate::port::cells_len(a), 0, "dropped to nought it is empty again");
 }
+#[test]
+fn test_a_fill_and_an_append_are_their_push_loops() {
+    // D1289: `cells-fill` and `cells-append` are one growth for a loop
+    // of `cells-push`, and must answer exactly what the loop did.
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let d: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(c, 7);
+    crate::port::assert_eq(crate::port::cells_fill(c, 3, -1), 4, "the new length");
+    crate::port::assert_eq(crate::port::cells_at(c, 0), 7, "what was there stays");
+    crate::port::assert_eq(crate::port::cells_at(c, 3), -1, "the fill value, not a zero");
+    crate::port::assert_eq(crate::port::cells_fill(c, 0, 9), 4, "no n, no change");
+    crate::port::assert_eq(crate::port::cells_fill(c, -2, 9), 4, "nor a negative one");
+    crate::port::cells_push(d, 5);
+    crate::port::assert_eq(crate::port::cells_append(d, c, 1, 2), 3, "a range pushed");
+    crate::port::assert_eq(crate::port::cells_at(d, 0), 5, "behind what was there");
+    crate::port::assert_eq(crate::port::cells_at(d, 1), -1, "from `at`");
+    crate::port::assert_eq(crate::port::cells_at(d, 2), -1, "for `n`");
+    crate::port::cells_set(c, 3, 42);
+    crate::port::assert_eq(crate::port::cells_append(d, c, 3, 1), 4, "the range's last cell");
+    crate::port::assert_eq(crate::port::cells_at(d, 3), 42, "is the source's, in order");
+    crate::port::assert_eq(crate::port::cells_append(d, c, 0, 0), 4, "an empty range reads nothing");
+}

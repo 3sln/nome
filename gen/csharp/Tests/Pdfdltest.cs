@@ -1994,4 +1994,41 @@ public static class Pdfdltest {
         nome.Port.AssertThat(BodyOf(zs, zi, zz, 0, plain) > 0, "and when the writer would not deflate");
         nome.Port.AssertEq(SameBytes(plain, want), -1, "a deflated page is still written as one");
     }
+    [Xunit.Fact]
+    public static void TestTheWholeProgramIsCopiedOnlyWhereItIsWanted() {
+        // D1289: `pd-font` falls back to the whole face through `pd-whole`,
+        // which copies the face into an empty `sub` and keeps a full one.
+        nome.Port.Cells sub = nome.Port.NewCells();
+        nome.Port.Cells kept = nome.Port.NewCells();
+        nome.Port.AssertEq(Pdfdl.PdWhole(nome.Port.TextBlob("sfnt"), sub), 4, "the face's bytes");
+        nome.Port.AssertEq(nome.Port.CellsAt(sub, 0), 115, "s, first");
+        nome.Port.AssertEq(nome.Port.CellsAt(sub, 3), 116, "t, last");
+        nome.Port.AssertEq(Pdfdl.PdWhole(nome.Port.TextBlob("sfnt"), sub), 4, "not copied twice");
+        nome.Port.CellsPush(kept, 1);
+        nome.Port.CellsPush(kept, 2);
+        nome.Port.AssertEq(Pdfdl.PdWhole(nome.Port.TextBlob("sfnt"), kept), 2, "a program already there is the program");
+        nome.Port.AssertEq(nome.Port.CellsAt(kept, 0), 1, "and is not overwritten");
+    }
+    [Xunit.Fact]
+    public static void TestTheSubsetNameIsTheTagOfItsBytes() {
+        // D1289: `pf-base-name` folds the subset once and spells the six
+        // letters from it; they must be `pf-tag-of`'s, letter for letter.
+        nome.Port.Cells sub = nome.Port.NewCells();
+        nome.Port.Cells name = nome.Port.NewCells();
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        int i = 0;
+        while (i < 40) {
+            nome.Port.CellsPush(sub, i * 7);
+            i += 1;
+        }
+        nome.Port.CellsPush(name, 70);
+        Pdffont.PfBaseName(sub, name, tmp);
+        nome.Port.AssertEq(nome.Port.CellsLen(tmp), 8, "six letters, a plus, the name");
+        nome.Port.AssertEq(nome.Port.CellsAt(tmp, 0), Pdffont.PfTagOf(sub, 0), "letter 0");
+        nome.Port.AssertEq(nome.Port.CellsAt(tmp, 1), Pdffont.PfTagOf(sub, 1), "letter 1");
+        nome.Port.AssertEq(nome.Port.CellsAt(tmp, 2), Pdffont.PfTagOf(sub, 2), "letter 2");
+        nome.Port.AssertEq(nome.Port.CellsAt(tmp, 5), Pdffont.PfTagOf(sub, 5), "letter 5");
+        nome.Port.AssertEq(nome.Port.CellsAt(tmp, 6), 43, "the plus");
+        nome.Port.AssertEq(nome.Port.CellsAt(tmp, 7), 70, "the name");
+    }
 }

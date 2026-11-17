@@ -11,7 +11,8 @@
 (ns nome.celltest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set cells-fill
+                               cells-append]]
             [kin.lang :refer [defn return let set while do comment + * <]]))
 
 (defn ^I32 ct-fill [^I32 n ^I32 seed]
@@ -52,3 +53,23 @@
     (cells-push a 7)
     (cells-drop a 0)
     (assert-eq (cells-len a) 0 "dropped to nought it is empty again")))
+
+(deftest test-a-fill-and-an-append-are-their-push-loops
+  (comment "D1289: `cells-fill` and `cells-append` are one growth for a loop")
+  (comment "of `cells-push`, and must answer exactly what the loop did.")
+  (let [^Cells c (new-cells) ^Cells d (new-cells)]
+    (cells-push c 7)
+    (assert-eq (cells-fill c 3 -1) 4 "the new length")
+    (assert-eq (cells-at c 0) 7 "what was there stays")
+    (assert-eq (cells-at c 3) -1 "the fill value, not a zero")
+    (assert-eq (cells-fill c 0 9) 4 "no n, no change")
+    (assert-eq (cells-fill c -2 9) 4 "nor a negative one")
+    (cells-push d 5)
+    (assert-eq (cells-append d c 1 2) 3 "a range pushed")
+    (assert-eq (cells-at d 0) 5 "behind what was there")
+    (assert-eq (cells-at d 1) -1 "from `at`")
+    (assert-eq (cells-at d 2) -1 "for `n`")
+    (cells-set c 3 42)
+    (assert-eq (cells-append d c 3 1) 4 "the range's last cell")
+    (assert-eq (cells-at d 3) 42 "is the source's, in order")
+    (assert-eq (cells-append d c 0 0) 4 "an empty range reads nothing")))

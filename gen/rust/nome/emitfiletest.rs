@@ -52,7 +52,7 @@ fn test_face_inputs_preserve_name_number_and_unicode_owner() {
     }
     ep_font_inputs(&crate::port::text_blob("sfnt")[..], keeps, spans, uni, 1, keep, sub, name, funi);
     crate::port::assert_eq(crate::port::cells_at(keep, 0), 22, "this face's glyphs");
-    crate::port::assert_eq(crate::port::cells_len(sub), 4, "whole program at hand-in");
+    crate::port::assert_eq(crate::port::cells_len(sub), 0, "whole program only where pd-font falls back to it");
     crate::port::assert_eq(crate::port::cells_len(name), 5, "Nome1");
     crate::port::assert_eq(crate::port::cells_at(name, 4), 49, "face id, not ordinal among used faces");
 }

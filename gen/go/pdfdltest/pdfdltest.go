@@ -7,6 +7,7 @@ import (
 	"nome/deflate"
 	"nome/displaylist"
 	"nome/pdfdl"
+	"nome/pdffont"
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/raster"
@@ -2012,4 +2013,41 @@ func TestAPageDeflatedAsMadeIsTheSameFile(t *testing.T) {
 	port.AssertEq(t, sameBytes(got, want), -1, "the same file")
 	port.AssertThat(t, bodyOf(zs, zi, zz, 0, plain) > 0, "and when the writer would not deflate")
 	port.AssertEq(t, sameBytes(plain, want), -1, "a deflated page is still written as one")
+}
+
+func TestTheWholeProgramIsCopiedOnlyWhereItIsWanted(t *testing.T) {
+	// D1289: `pd-font` falls back to the whole face through `pd-whole`,
+	// which copies the face into an empty `sub` and keeps a full one.
+	var sub *port.Cells = port.NewCells()
+	var kept *port.Cells = port.NewCells()
+	port.AssertEq(t, pdfdl.PdWhole(port.TextBlob("sfnt"), sub), 4, "the face's bytes")
+	port.AssertEq(t, port.CellsAt(sub, 0), 115, "s, first")
+	port.AssertEq(t, port.CellsAt(sub, 3), 116, "t, last")
+	port.AssertEq(t, pdfdl.PdWhole(port.TextBlob("sfnt"), sub), 4, "not copied twice")
+	port.CellsPush(kept, 1)
+	port.CellsPush(kept, 2)
+	port.AssertEq(t, pdfdl.PdWhole(port.TextBlob("sfnt"), kept), 2, "a program already there is the program")
+	port.AssertEq(t, port.CellsAt(kept, 0), 1, "and is not overwritten")
+}
+
+func TestTheSubsetNameIsTheTagOfItsBytes(t *testing.T) {
+	// D1289: `pf-base-name` folds the subset once and spells the six
+	// letters from it; they must be `pf-tag-of`'s, letter for letter.
+	var sub *port.Cells = port.NewCells()
+	var name *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < 40 {
+		port.CellsPush(sub, i*7)
+		i += 1
+	}
+	port.CellsPush(name, 70)
+	pdffont.PfBaseName(sub, name, tmp)
+	port.AssertEq(t, port.CellsLen(tmp), 8, "six letters, a plus, the name")
+	port.AssertEq(t, port.CellsAt(tmp, 0), pdffont.PfTagOf(sub, 0), "letter 0")
+	port.AssertEq(t, port.CellsAt(tmp, 1), pdffont.PfTagOf(sub, 1), "letter 1")
+	port.AssertEq(t, port.CellsAt(tmp, 2), pdffont.PfTagOf(sub, 2), "letter 2")
+	port.AssertEq(t, port.CellsAt(tmp, 5), pdffont.PfTagOf(sub, 5), "letter 5")
+	port.AssertEq(t, port.CellsAt(tmp, 6), 43, "the plus")
+	port.AssertEq(t, port.CellsAt(tmp, 7), 70, "the name")
 }

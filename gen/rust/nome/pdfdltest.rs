@@ -4,6 +4,7 @@
 use crate::nome::deflate::*;
 use crate::nome::displaylist::*;
 use crate::nome::pdfdl::*;
+use crate::nome::pdffont::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::raster::*;
 
@@ -1995,4 +1996,41 @@ fn test_a_page_deflated_as_made_is_the_same_file() {
     crate::port::assert_eq(same_bytes(got, want), -1, "the same file");
     crate::port::assert_that(body_of(zs, zi, zz, 0, plain) > 0, "and when the writer would not deflate");
     crate::port::assert_eq(same_bytes(plain, want), -1, "a deflated page is still written as one");
+}
+#[test]
+fn test_the_whole_program_is_copied_only_where_it_is_wanted() {
+    // D1289: `pd-font` falls back to the whole face through `pd-whole`,
+    // which copies the face into an empty `sub` and keeps a full one.
+    let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(pd_whole(&crate::port::text_blob("sfnt")[..], sub), 4, "the face's bytes");
+    crate::port::assert_eq(crate::port::cells_at(sub, 0), 115, "s, first");
+    crate::port::assert_eq(crate::port::cells_at(sub, 3), 116, "t, last");
+    crate::port::assert_eq(pd_whole(&crate::port::text_blob("sfnt")[..], sub), 4, "not copied twice");
+    crate::port::cells_push(kept, 1);
+    crate::port::cells_push(kept, 2);
+    crate::port::assert_eq(pd_whole(&crate::port::text_blob("sfnt")[..], kept), 2, "a program already there is the program");
+    crate::port::assert_eq(crate::port::cells_at(kept, 0), 1, "and is not overwritten");
+}
+#[test]
+fn test_the_subset_name_is_the_tag_of_its_bytes() {
+    // D1289: `pf-base-name` folds the subset once and spells the six
+    // letters from it; they must be `pf-tag-of`'s, letter for letter.
+    let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let name: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < 40 {
+        crate::port::cells_push(sub, i * 7);
+        i += 1;
+    }
+    crate::port::cells_push(name, 70);
+    pf_base_name(sub, name, tmp);
+    crate::port::assert_eq(crate::port::cells_len(tmp), 8, "six letters, a plus, the name");
+    crate::port::assert_eq(crate::port::cells_at(tmp, 0), pf_tag_of(sub, 0), "letter 0");
+    crate::port::assert_eq(crate::port::cells_at(tmp, 1), pf_tag_of(sub, 1), "letter 1");
+    crate::port::assert_eq(crate::port::cells_at(tmp, 2), pf_tag_of(sub, 2), "letter 2");
+    crate::port::assert_eq(crate::port::cells_at(tmp, 5), pf_tag_of(sub, 5), "letter 5");
+    crate::port::assert_eq(crate::port::cells_at(tmp, 6), 43, "the plus");
+    crate::port::assert_eq(crate::port::cells_at(tmp, 7), 70, "the name");
 }

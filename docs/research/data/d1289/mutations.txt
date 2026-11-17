@@ -1,0 +1,10 @@
+RED deflate: the chain walk stops at the first match (bb deflate, exit 1)
+RED deflate: the stop exit one cell early (bb deflate, exit 1)
+RED pdfwrite: a trailing zero kept (bb pdfwrite, exit 1)
+RED pdfdl: the whole program never copied (bb unit go, exit 1)
+RED blur: a tap one past the row read (bb blur, exit 1)
+SURVIVED Go port: cells-fill fills zero (bb deflate, exit 0) -- deflate's fixtures do not see head=0; law added in celltest, rerun below
+SURVIVED pdffont: the tag letter from an unfolded hash (bb unit go, exit 0) -- no law read the subset name; law added in pdfdltest, rerun below
+RED Go port: cells-fill fills zero (bb unit go, exit 1)
+RED pdffont: the tag letter from an unfolded hash (bb unit go, exit 1)
+RED Go port: cells-append from the start (bb unit go, exit 1)

@@ -627,3 +627,58 @@ D1285 HEAD -> R2+R3, both without R1, which moves books ~5%): Rust 0.31 / 0.21 /
 of D1159's ~1.0×. The rest is R4's per-page emit cost (deflate, tagged
 content) and the shaping pass's per-paragraph cost.
 
+
+### 8.4 The Go host's gap to Rust (D1289)
+
+After R1, Go did 3.6× Chrome per CPU-second on `mixed` against Rust's 11.0×,
+and 1.6× against 3.4× on chromediff. Go is the reference host, so the gap was
+profiled by cause, on the same harness (`smalldocsgo.go` / `smalldocs.rs`)
+over `mixed`, chromediff and book/48: `runtime/pprof` CPU and allocation
+profiles, and macOS `sample` at 1 ms on the Go process. `sample` matters here,
+because §1's caveat is larger than it looked: pprof put **18-35%** of `mixed`
+in `syscall.RawSyscall` (`executionThreadID`). A copy with a constant thread
+id ran in the same CPU (3.27/3.17/3.45 s against 3.22/4.32/3.97 s,
+interleaved), so those samples are an artifact and every pprof share below is
+of the rest.
+
+**By cause, Go `mixed` 200 at D1287** (8.08 GB allocated, 1,430 GCs, 5.4-7.4
+CPU-s against Rust's 1.6-1.8 s):
+
+| Cause | Finding | Fix |
+|---|---|---|
+| Allocation volume | **40 MB of arenas a document.** 50% was emit's glyph-width table `kseen` (14 faces × 65,536 cells), filled by a `cells-push` a cell; 20% was `ep-font-inputs` copying every embedded face into cells (~0.5 MB of cells a face) for a fallback `pd-font` takes only when no subsetter cuts the face; 5% deflate's chain tables, refilled by push per stream. Go grows a slice ×1.25 past 256 elements and zeroes the tail; the runtime then scavenged the freed spans and faulted them in again: `madvise` 30% of samples, `growslice`/`memclr`/`memmove` most of the rest. Rust pays far less for the same pushes (realloc in place, its K4 pool). | kin: `cells-fill`/`cells-append` port forms (one growth, `memmove`/`memset`; four hosts, `celltest` law) for `kseen`, deflate's tables, `ep-copy`, `pd-copy`, `ir-copy`, the table-paint model; `pd-whole` copies a face only on the fallback. **8.08 → 2.85 GB.** |
+| GC | With the allocation fixed, still ~560 collections for 200 documents: the live heap is ~3 MB, so Go's 4 MB minimum goal collects every few MB. `GOGC=400` gave small documents ~20% and a book nothing but RSS (0.6 → 1.1 GB). | Go SDK: a 32 MiB heap floor (a never-written, pointer-free allocation the collector counts), installed by the first `New`; `NOME_GO_HEAP_FLOOR_MB`, off when the process sets `GOGC`/`GOMEMLIMIT` itself (docs/guide/go.md). 566 → 78 collections. |
+| Bounds checks, `[]int32` access | `CellsAt`/`CellsPush` inline (cost 5 and 14). Go has no loop-invariant motion, so each access reloads the arena header and checks bounds: the residual 1.5-1.8× on code that is the same in both. A doubling `CellsPush` that allocated 28% less was **12% slower** on book/48: any branch with a call puts it over the inliner's budget of 80. PGO (`-pgo` from these profiles): no change. | Not changed; see below. |
+| Interface / indirect calls, maps | None in the hot paths: no `mapaccess`, `assertE2I` or `convT` in the top 400 of either profile. | — |
+| Repeated work Go makes visible | `pw-real` wrote each fraction digit by a fresh long division from the top, twice per number (`pw-frac-keep`, then the digits): 13% of Go's book/48 samples. `pf-base-name` folded the whole subset six times for its six tag letters. A box-shadow's blur read the surface header twice for each of 16 taps a pixel through `su-get`, which Go does not inline: `su-get`/`su-inside`/`bu-at` were 18% of chromediff. | kin, byte-identical: one pass of digits, trimmed after; one fold; `bu-at` takes the pass's `w`/`h`. |
+| Deflate | kin's own deflate, so that four hosts write the same bytes; `compress/flate` (or klauspost/compress) writes other bytes and cannot be used. Go's chromediff was dominated by shadow rasters: runs of one byte, where every position compared all 32 chain candidates in full (258 cells each). | kin: the chain walk stops once a match is as long as one can be (`dz-max-match`, or `stop`) — nothing further can be strictly longer, so the bytes are the same. |
+| Host I/O, process start | `read`/`open` ~1% of samples; process start 0.00-0.01 CPU-s. | — |
+
+**Codegen (K1/K3) was not changed.** What is left between the hosts is the Go
+compiler on identical straight-line arena code (no LICM, bounds checks on
+every `c.V[i]`, an inlining budget the accessors sit just under). A kin
+emitter that hoisted a read-only arena's slice into a local for a function's
+body would address it: kin knows which parameters are not `^:mut`, and
+Rust's borrow rules already forbid two parameters naming one arena. That is a
+kin-repository change with its own tests, and is recorded for R4.
+
+Bytes: all 1090 inventory inputs, four hosts, unchanged (against D1284's
+recorded hashes on the D1287 base, and against a frozen D1288 build after
+rebasing on R3). Mutants: 8 RED (`data/d1289/mutations.txt`; two survivors
+of the first run got laws: a fill that is a push loop, the subset name being
+its tag).
+
+CPU against Chrome 157, `chromebench batches`, ten interleaved rounds, D1287
+frozen vs this change on D1287 (load 10-28; median CPU-s, docs/CPU-s ×
+Chrome; `data/d1289/batches.json`):
+
+| Workload | Go D1287 | **Go D1289** | Rust D1287 | Rust D1289 | Chrome |
+|---|---:|---:|---:|---:|---:|
+| mixed (200) | 5.08 s, 3.21× | **2.31 s, 7.07×** | 1.79 s, 9.09× | 1.43 s, 11.41× | 16.31 s |
+| invoices (100) | 4.36 s, 3.94× | **3.31 s, 5.19×** | 1.83 s, 9.38× | 1.90 s, 9.02× | 17.18 s |
+| chromediff (73) | 9.93 s, 1.48× | **5.67 s, 2.59×** | 4.66 s, 3.16× | 3.39 s, 4.34× | 14.72 s |
+| book/48 | 15.59 s, 0.24× | **14.21 s, 0.26×** | 8.73 s, 0.43× | 7.95 s, 0.47× | 3.75 s |
+
+Go's gap to Rust: mixed 2.8× → 1.6×, chromediff 2.1× → 1.7×, book/48 1.8×
+(unchanged: its remaining Go cost is the text pass, R3's, and the arena
+access above).

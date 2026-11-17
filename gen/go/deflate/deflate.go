@@ -495,6 +495,19 @@ func dzFind(src *port.Cells, head *port.Cells, prev *port.Cells, at int32, stop 
 					port.CellsSet(best, 1, at-cand)
 				}
 			}
+			// NOTHING FURTHER DOWN THE CHAIN CAN BEAT A MATCH AS
+			// LONG AS ONE CAN BE (D1289): `dz-same` stops at
+			// `dz-max-match` and at `stop`, and only a strictly
+			// longer match replaces the best, so the walk ends
+			// with the same answer. A run of one byte -- a
+			// transparent raster -- made every position compare
+			// all 32 candidates in full, 258 cells each.
+			if n >= DzMaxMatch() {
+				return 0
+			}
+			if (at + n) >= stop {
+				return 0
+			}
 		}
 		cand = port.CellsAt(prev, cand%DzWindow())
 		tries += 1
@@ -720,17 +733,9 @@ func dzReset(head *port.Cells, prev *port.Cells, best *port.Cells) int32 {
 	// window because a position further back than the window is one
 	// the search rejects anyway.
 	port.CellsDrop(head, 0)
-	var h int32 = 0
-	for h < 32768 {
-		port.CellsPush(head, -1)
-		h += 1
-	}
+	port.CellsFill(head, 32768, -1)
 	port.CellsDrop(prev, 0)
-	var p int32 = 0
-	for p < DzWindow() {
-		port.CellsPush(prev, -1)
-		p += 1
-	}
+	port.CellsFill(prev, DzWindow(), -1)
 	port.CellsDrop(best, 0)
 	port.CellsPush(best, 0)
 	port.CellsPush(best, 0)

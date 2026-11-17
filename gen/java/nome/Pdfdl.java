@@ -1870,11 +1870,7 @@ public final class Pdfdl {
         // `pw-stream` takes an arena and this one holds every page -- a slice
         // type would be the alternative and this language has none.
         nome.Port.cellsDrop(buf, 0);
-        int i = 0;
-        while (i < many) {
-            nome.Port.cellsPush(buf, nome.Port.cellsAt(streams, at + i));
-            i += 1;
-        }
+        nome.Port.cellsAppend(buf, streams, at, many);
         return many;
     }
     public static int pdPagePatterns(nome.Port.Cells patterns, int page) {
@@ -2666,6 +2662,21 @@ public final class Pdfdl {
         }
         return 0;
     }
+    public static int pdWhole(byte[] face, nome.Port.Cells sub) {
+        // The whole program, for a face no subsetter cuts: `face`'s bytes
+        // copied into an EMPTY `sub` here, where they are needed, and not by
+        // every caller up front (`ep-font-inputs` copied every embedded face,
+        // ~0.5 MB of cells a face, to use it only on this fallback). A `sub`
+        // that already holds a program is that program and is kept.
+        if (nome.Port.cellsLen(sub) == 0) {
+            int i = 0;
+            while (i < nome.Port.blobLen(face)) {
+                nome.Port.cellsPush(sub, nome.Port.blobU8(face, i));
+                i += 1;
+            }
+        }
+        return nome.Port.cellsLen(sub);
+    }
     public static int pdFont(byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, int flate, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
         // ONE FACE embedded, after `pw-begin` and before `pd-body`.
         // Answers the Type 0 font's object number, which is what a page's
@@ -2716,9 +2727,11 @@ public final class Pdfdl {
             if (Fontsubset.sbSubset(face, flags, fbytes, lo, dir) == Fontsubset.sbOk()) {
                 font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
             } else {
+                pdWhole(face, sub);
                 font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
             }
         } else {
+            pdWhole(face, sub);
             font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
         }
         return font;

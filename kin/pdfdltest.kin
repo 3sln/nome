@@ -20,8 +20,9 @@
                                 pd-keep-flags pd-pattern-stride
                                 pd-body pd-form-stride pd-form-page
                                 pd-form-alpha pd-form-at pd-form-len
-                                pd-index-zlib pd-index-zlib-len]]
+                                pd-index-zlib pd-index-zlib-len pd-whole]]
             [nome.deflate :refer [dz-zlib]]
+            [nome.pdffont :refer [pf-tag-of pf-base-name]]
             [nome.pdfwrite :refer [pw-objects pw-begin pw-open pw-close pw-offset]]
             [nome.displaylist :refer [dl-fill dl-glyphs dl-image dl-tile
                                       dl-put-fill dl-put-glyphs dl-put-image
@@ -1610,3 +1611,31 @@
     (assert-eq (same-bytes got want) -1 "the same file")
     (assert-that (> (body-of zs zi zz 0 plain) 0) "and when the writer would not deflate")
     (assert-eq (same-bytes plain want) -1 "a deflated page is still written as one")))
+
+(deftest test-the-whole-program-is-copied-only-where-it-is-wanted
+  (comment "D1289: `pd-font` falls back to the whole face through `pd-whole`,")
+  (comment "which copies the face into an empty `sub` and keeps a full one.")
+  (let [^Cells sub (new-cells) ^Cells kept (new-cells)]
+    (assert-eq (pd-whole (text-blob "sfnt") sub) 4 "the face's bytes")
+    (assert-eq (cells-at sub 0) 115 "s, first")
+    (assert-eq (cells-at sub 3) 116 "t, last")
+    (assert-eq (pd-whole (text-blob "sfnt") sub) 4 "not copied twice")
+    (cells-push kept 1) (cells-push kept 2)
+    (assert-eq (pd-whole (text-blob "sfnt") kept) 2 "a program already there is the program")
+    (assert-eq (cells-at kept 0) 1 "and is not overwritten")))
+
+(deftest test-the-subset-name-is-the-tag-of-its-bytes
+  (comment "D1289: `pf-base-name` folds the subset once and spells the six")
+  (comment "letters from it; they must be `pf-tag-of`'s, letter for letter.")
+  (let [^Cells sub (new-cells) ^Cells name (new-cells) ^Cells tmp (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i 40) (do (cells-push sub (* i 7)) (set i (+ i 1))))
+    (cells-push name 70)
+    (pf-base-name sub name tmp)
+    (assert-eq (cells-len tmp) 8 "six letters, a plus, the name")
+    (assert-eq (cells-at tmp 0) (pf-tag-of sub 0) "letter 0")
+    (assert-eq (cells-at tmp 1) (pf-tag-of sub 1) "letter 1")
+    (assert-eq (cells-at tmp 2) (pf-tag-of sub 2) "letter 2")
+    (assert-eq (cells-at tmp 5) (pf-tag-of sub 5) "letter 5")
+    (assert-eq (cells-at tmp 6) 43 "the plus")
+    (assert-eq (cells-at tmp 7) 70 "the name")))

@@ -82,11 +82,7 @@ func IrPop(tape *port.Cells) int32 {
 }
 
 func irCopy(src *port.Cells, at int32, n int32, dst *port.Cells) int32 {
-	var k int32 = 0
-	for k < n {
-		port.CellsPush(dst, port.CellsAt(src, at+k))
-		k += 1
-	}
+	port.CellsAppend(dst, src, at, n)
 	return 0
 }
 

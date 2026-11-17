@@ -77,11 +77,7 @@ pub fn ep_flip(geo: &mut crate::port::Cells, prog: i32, page: i32) -> i32 {
     return ep_page_geo(geo, prog, page, pcx_geo_box_height()) - ep_page_geo(geo, prog, page, pcx_geo_area_top());
 }
 pub fn ep_copy(from: &mut crate::port::Cells, mut to: &mut crate::port::Cells) -> i32 {
-    let mut i: i32 = 0;
-    while i < crate::port::cells_len(from) {
-        crate::port::cells_push(to, crate::port::cells_at(from, i));
-        i += 1;
-    }
+    crate::port::cells_append(to, from, 0, crate::port::cells_len(from));
     return crate::port::cells_len(from);
 }
 pub(crate) fn ep_ellipsis_steps(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut steps: &mut crate::port::Cells) -> i32 {
@@ -735,16 +731,11 @@ pub fn ep_pages_budget(steps: &mut crate::port::Cells, colours: &mut crate::port
     let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let gspan: i32 = pd_width_span();
     let mut pg: i32 = 0;
-    let mut i: i32 = 0;
-    while i < 256 {
-        crate::port::cells_push(aseen, 0);
-        i += 1;
-    }
-    i = 0;
-    while i < (nfaces * gspan) {
-        crate::port::cells_push(kseen, 0);
-        i += 1;
-    }
+    // Both tables cleared in one growth each (`cells-fill`): `kseen` is
+    // a face's whole glyph span, ~1M cells for fourteen faces, and a
+    // push a cell was the largest allocation a small document made.
+    crate::port::cells_fill(aseen, 256, 0);
+    crate::port::cells_fill(kseen, nfaces * gspan, 0);
     while pg < pages {
         let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let shift: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -885,11 +876,8 @@ pub fn ep_font_inputs(face: &[u8], keeps: &mut crate::port::Cells, kspan: &mut c
         crate::port::cells_push(keep, crate::port::cells_at(keeps, at + i));
         i += 1;
     }
-    i = 0;
-    while i < crate::port::blob_len(face) {
-        crate::port::cells_push(sub, crate::port::blob_u8(face, i));
-        i += 1;
-    }
+    // `sub` is left EMPTY: `pd-font` copies the whole program into it
+    // only when no subsetter cuts the face (`pd-whole`).
     crate::port::cells_push(name, 78);
     crate::port::cells_push(name, 111);
     crate::port::cells_push(name, 109);

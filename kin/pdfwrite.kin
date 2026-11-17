@@ -110,57 +110,44 @@
           (set k (+ k 1))))
     (return n)))
 
-(defn ^I32 pw-frac-at [^I32 frac ^I32 shift ^I32 k]
-  (comment "The `k`th decimal digit of `frac / 2^shift`, counting from the")
-  (comment "point. Long division, one digit at a time -- multiply the")
-  (comment "remainder by ten and take what carries past the denominator.")
+(defn ^I32 pw-real-abs [^:mut ^Cells out ^I32 v ^I32 shift]
+  (comment "The magnitude, integer part then fraction.")
   (comment "")
+  (comment "THE FRACTION BY LONG DIVISION, one digit a turn: multiply the")
+  (comment "remainder by ten and take what carries past the denominator.")
   (comment "NO OVERFLOW AND NO ROUNDING: the remainder stays below the")
   (comment "denominator, so the product stays below ten times it, and a")
   (comment "denominator that is a power of two divides a power of ten")
-  (comment "exactly -- which is why the digits END rather than repeat.")
-  (let [^I32 unit (pw-two-to shift)
-        ^:mut ^I32 rest frac
-        ^:mut ^I32 digit 0
-        ^:mut ^I32 i 0]
-    (while (<= i k)
-      (do (set rest (* rest 10))
-          (set digit (quot rest unit))
-          (set rest (- rest (* digit unit)))
-          (set i (+ i 1))))
-    (return digit)))
-
-(defn ^I32 pw-frac-keep [^I32 frac ^I32 shift]
-  (comment "How many fractional digits to write: through the last non-zero")
-  (comment "one, and NONE when the fraction is nothing.")
+  (comment "exactly -- which is why the digits END rather than repeat, within")
+  (comment "`shift` of them.")
   (comment "")
   (comment "TRAILING ZEROES ARE TRIMMED, which §7.3.3 permits either way --")
   (comment "`0.0` is one of its own examples -- and shorter is chosen")
-  (comment "because a transform matrix is six of these per box.")
-  (let [^:mut ^I32 keep 0
-        ^:mut ^I32 k 0]
-    (while (< k shift)
-      (do (if (!= (pw-frac-at frac shift k) 0)
-            (set keep (+ k 1)))
-          (set k (+ k 1))))
-    (return keep)))
-
-(defn ^I32 pw-real-abs [^:mut ^Cells out ^I32 v ^I32 shift]
-  (comment "The magnitude, integer part then fraction.")
+  (comment "because a transform matrix is six of these per box. All `shift`")
+  (comment "digits are written in one pass and the zeroes dropped after it;")
+  (comment "until D1289 each digit was a fresh division from the top, twice")
+  (comment "(quadratic in `shift`, 5% of a Go book). No digit left, no PERIOD.")
   (let [^I32 unit (pw-two-to shift)
         ^I32 whole (quot v unit)
-        ^I32 frac (- v (* whole unit))
-        ^I32 keep (pw-frac-keep frac shift)]
+        ^I32 frac (- v (* whole unit))]
     (pw-number out whole 0)
-    (if (== keep 0)
-      (return 0))
     (comment "PERIOD (2Eh), which the specification names by code point")
     (comment "because a decimal comma is what half the world writes.")
     (pw-put out 46)
-    (let [^:mut ^I32 k 0]
-      (while (< k keep)
-        (do (pw-put out (+ 48 (pw-frac-at frac shift k)))
-            (set k (+ k 1))))))
+    (let [^I32 mark (cells-len out)
+          ^:mut ^I32 rest frac
+          ^:mut ^I32 keep 0
+          ^:mut ^I32 k 0]
+      (while (< k shift)
+        (let [^I32 digit (quot (* rest 10) unit)]
+          (set rest (- (* rest 10) (* digit unit)))
+          (pw-put out (+ 48 digit))
+          (if (!= digit 0)
+            (set keep (+ k 1)))
+          (set k (+ k 1))))
+      (if (== keep 0)
+        (cells-drop out (- mark 1))
+        (cells-drop out (+ mark keep)))))
   (return 0))
 
 (defn ^:pub ^I32 pw-real [^:mut ^Cells out ^I32 v ^I32 shift]

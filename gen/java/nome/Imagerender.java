@@ -74,11 +74,7 @@ public final class Imagerender {
         return 0;
     }
     public static int irCopy(nome.Port.Cells src, int at, int n, nome.Port.Cells dst) {
-        int k = 0;
-        while (k < n) {
-            nome.Port.cellsPush(dst, nome.Port.cellsAt(src, at + k));
-            k += 1;
-        }
+        nome.Port.cellsAppend(dst, src, at, n);
         return 0;
     }
     public static final int[] IR_KEY_BYTES = {

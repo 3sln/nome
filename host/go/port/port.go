@@ -85,6 +85,39 @@ func CellsDrop(c *Cells, n int32) {
 	c.V = c.V[:n]
 }
 
+// @kin:link:form:cells-fill: {:template "port.CellsFill({0}, {1}, {2})" :import "nome/port" :arity 3}
+//
+// `n` copies of `v` pushed at once, answering the new length: what a `while`
+// of `cells-push` does, in one growth instead of a doubling per power of two.
+// A table cleared to -1 or 0 before use (deflate's chains, emit's glyph
+// widths) is the user. No `n` above zero, no change.
+func CellsFill(c *Cells, n int32, v int32) int32 {
+	if n > 0 {
+		at := len(c.V)
+		c.V = append(c.V, make([]int32, n)...)
+		if v != 0 {
+			w := c.V[at:]
+			for i := range w {
+				w[i] = v
+			}
+		}
+	}
+	return int32(len(c.V))
+}
+
+// @kin:link:form:cells-append: {:template "port.CellsAppend({0}, {1}, {2}, {3})" :import "nome/port" :arity 4}
+//
+// `from`'s cells `at`..`at+n` pushed onto `c` at once, answering the new
+// length: the copy loop every arena-to-arena move was, as one `memmove`. Out
+// of range is the same panic the loop's `cells-at` was; no `n` above zero
+// reads nothing. `c` and `from` are two arenas (Rust would refuse one twice).
+func CellsAppend(c *Cells, from *Cells, at int32, n int32) int32 {
+	if n > 0 {
+		c.V = append(c.V, from.V[at:at+n]...)
+	}
+	return int32(len(c.V))
+}
+
 // ------------------------------------------------------------- the Bytes
 //
 // HK.0's `Bytes` (`nome.lang`): an owned, growable byte run kin writes and

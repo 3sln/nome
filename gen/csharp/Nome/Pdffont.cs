@@ -62,6 +62,30 @@ public static class Pdffont {
         // letters` followed by a plus sign.
         return 6;
     }
+    internal static int PfTagHash(nome.Port.Cells sub) {
+        // The subset's bytes folded to one number, which the six letters
+        // are digits of (`pf-tag-letter`). Its own function so a caller
+        // wanting all six folds the subset ONCE: `pf-base-name` folded it
+        // six times, a whole embedded program each (D1289).
+        int n = nome.Port.CellsLen(sub);
+        int acc = 5381;
+        int k = 0;
+        while (k < n) {
+            acc = ((acc * 33) + nome.Port.CellsAt(sub, k)) % 1000003;
+            k += 1;
+        }
+        return acc;
+    }
+    internal static int PfTagLetter(int acc, int i) {
+        // Letter `i` of the tag `pf-tag-hash` answered `acc` for.
+        int v = acc;
+        int j = 0;
+        while (j < i) {
+            v = v / 26;
+            j += 1;
+        }
+        return 65 + (v % 26);
+    }
     public static int PfTagOf(nome.Port.Cells sub, int i) {
         // The i-th letter of the subset tag, derived from the subset's
         // own bytes.
@@ -74,30 +98,18 @@ public static class Pdffont {
         // FUNCTION OF THE SUBSET: two different glyph sets differ
         // somewhere in the bytes, and the same one gives the same six
         // letters on every target, every run.
-        int n = nome.Port.CellsLen(sub);
-        int acc = 5381;
-        int k = 0;
-        while (k < n) {
-            acc = ((acc * 33) + nome.Port.CellsAt(sub, k)) % 1000003;
-            k += 1;
-        }
-        int v = acc;
-        int j = 0;
-        while (j < i) {
-            v = v / 26;
-            j += 1;
-        }
-        return 65 + (v % 26);
+        return PfTagLetter(PfTagHash(sub), i);
     }
-    internal static int PfBaseName(nome.Port.Cells sub, nome.Port.Cells name, nome.Port.Cells tmp) {
+    public static int PfBaseName(nome.Port.Cells sub, nome.Port.Cells name, nome.Port.Cells tmp) {
         // `ABCDEF+Helvetica`, which is what both `BaseFont` and the
         // descriptor's `FontName` say. THE SAME BYTES IN BOTH: a reader
         // merging two documents tells one subset from another by this
         // name, and two spellings of it would be two fonts.
         nome.Port.CellsDrop(tmp, 0);
+        int acc = PfTagHash(sub);
         int i = 0;
         while (i < PfTagLength()) {
-            nome.Port.CellsPush(tmp, PfTagOf(sub, i));
+            nome.Port.CellsPush(tmp, PfTagLetter(acc, i));
             i += 1;
         }
         nome.Port.CellsPush(tmp, 43);

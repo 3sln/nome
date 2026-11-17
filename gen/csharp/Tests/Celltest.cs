@@ -46,4 +46,26 @@ public static class Celltest {
         nome.Port.CellsDrop(a, 0);
         nome.Port.AssertEq(nome.Port.CellsLen(a), 0, "dropped to nought it is empty again");
     }
+    [Xunit.Fact]
+    public static void TestAFillAndAnAppendAreTheirPushLoops() {
+        // D1289: `cells-fill` and `cells-append` are one growth for a loop
+        // of `cells-push`, and must answer exactly what the loop did.
+        nome.Port.Cells c = nome.Port.NewCells();
+        nome.Port.Cells d = nome.Port.NewCells();
+        nome.Port.CellsPush(c, 7);
+        nome.Port.AssertEq(nome.Port.CellsFill(c, 3, -1), 4, "the new length");
+        nome.Port.AssertEq(nome.Port.CellsAt(c, 0), 7, "what was there stays");
+        nome.Port.AssertEq(nome.Port.CellsAt(c, 3), -1, "the fill value, not a zero");
+        nome.Port.AssertEq(nome.Port.CellsFill(c, 0, 9), 4, "no n, no change");
+        nome.Port.AssertEq(nome.Port.CellsFill(c, -2, 9), 4, "nor a negative one");
+        nome.Port.CellsPush(d, 5);
+        nome.Port.AssertEq(nome.Port.CellsAppend(d, c, 1, 2), 3, "a range pushed");
+        nome.Port.AssertEq(nome.Port.CellsAt(d, 0), 5, "behind what was there");
+        nome.Port.AssertEq(nome.Port.CellsAt(d, 1), -1, "from `at`");
+        nome.Port.AssertEq(nome.Port.CellsAt(d, 2), -1, "for `n`");
+        nome.Port.CellsSet(c, 3, 42);
+        nome.Port.AssertEq(nome.Port.CellsAppend(d, c, 3, 1), 4, "the range's last cell");
+        nome.Port.AssertEq(nome.Port.CellsAt(d, 3), 42, "is the source's, in order");
+        nome.Port.AssertEq(nome.Port.CellsAppend(d, c, 0, 0), 4, "an empty range reads nothing");
+    }
 }

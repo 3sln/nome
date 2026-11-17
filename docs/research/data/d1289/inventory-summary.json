@@ -1,0 +1,13 @@
+{
+ "d1287_base": {
+  "method": "every input of the D1204 listing (2a688e7) rendered by go/rust/java/csharp drivers built from the D1288 tree (--stage=render --base=https://example.org/d/), compared with D1284 recorded after-hashes (data/d1278-d1284; D1285-D1287 byte-identical to them)",
+  "inputs": 1090,
+  "identical": 1090,
+  "all_four_agree": true
+ },
+ "rebased_on_d1288": {
+  "method": "kin/scripts/overflow-inventory --before (frozen a713a1d0 build) --after (this tree) --listing 2a688e7 --expect-after-identical, cohorts 0-3, four hosts each arm",
+  "inputs": 1090,
+  "identical": 1090
+ }
+}

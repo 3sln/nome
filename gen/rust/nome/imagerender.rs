@@ -73,11 +73,7 @@ pub fn ir_pop(mut tape: &mut crate::port::Cells) -> i32 {
     return 0;
 }
 pub(crate) fn ir_copy(src: &mut crate::port::Cells, at: i32, n: i32, mut dst: &mut crate::port::Cells) -> i32 {
-    let mut k: i32 = 0;
-    while k < n {
-        crate::port::cells_push(dst, crate::port::cells_at(src, at + k));
-        k += 1;
-    }
+    crate::port::cells_append(dst, src, at, n);
     return 0;
 }
 pub(crate) static IR_KEY_BYTES: [i32; 24] = [

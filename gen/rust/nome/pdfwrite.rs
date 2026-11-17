@@ -76,61 +76,47 @@ pub(crate) fn pw_two_to(shift: i32) -> i32 {
     }
     return n;
 }
-pub(crate) fn pw_frac_at(frac: i32, shift: i32, k: i32) -> i32 {
-    // The `k`th decimal digit of `frac / 2^shift`, counting from the
-    // point. Long division, one digit at a time -- multiply the
-    // remainder by ten and take what carries past the denominator.
+pub(crate) fn pw_real_abs(mut out: &mut crate::port::Cells, v: i32, shift: i32) -> i32 {
+    // The magnitude, integer part then fraction.
     // 
+    // THE FRACTION BY LONG DIVISION, one digit a turn: multiply the
+    // remainder by ten and take what carries past the denominator.
     // NO OVERFLOW AND NO ROUNDING: the remainder stays below the
     // denominator, so the product stays below ten times it, and a
     // denominator that is a power of two divides a power of ten
-    // exactly -- which is why the digits END rather than repeat.
-    let unit: i32 = pw_two_to(shift);
-    let mut rest: i32 = frac;
-    let mut digit: i32 = 0;
-    let mut i: i32 = 0;
-    while i <= k {
-        rest *= 10;
-        digit = rest / unit;
-        rest -= digit * unit;
-        i += 1;
-    }
-    return digit;
-}
-pub(crate) fn pw_frac_keep(frac: i32, shift: i32) -> i32 {
-    // How many fractional digits to write: through the last non-zero
-    // one, and NONE when the fraction is nothing.
+    // exactly -- which is why the digits END rather than repeat, within
+    // `shift` of them.
     // 
     // TRAILING ZEROES ARE TRIMMED, which §7.3.3 permits either way --
     // `0.0` is one of its own examples -- and shorter is chosen
-    // because a transform matrix is six of these per box.
+    // because a transform matrix is six of these per box. All `shift`
+    // digits are written in one pass and the zeroes dropped after it;
+    // until D1289 each digit was a fresh division from the top, twice
+    // (quadratic in `shift`, 5% of a Go book). No digit left, no PERIOD.
+    let unit: i32 = pw_two_to(shift);
+    let whole: i32 = v / unit;
+    let frac: i32 = v - (whole * unit);
+    pw_number(out, whole, 0);
+    // PERIOD (2Eh), which the specification names by code point
+    // because a decimal comma is what half the world writes.
+    pw_put(out, 46);
+    let mark: i32 = crate::port::cells_len(out);
+    let mut rest: i32 = frac;
     let mut keep: i32 = 0;
     let mut k: i32 = 0;
     while k < shift {
-        if pw_frac_at(frac, shift, k) != 0 {
+        let digit: i32 = (rest * 10) / unit;
+        rest = (rest * 10) - (digit * unit);
+        pw_put(out, 48 + digit);
+        if digit != 0 {
             keep = k + 1;
         }
         k += 1;
     }
-    return keep;
-}
-pub(crate) fn pw_real_abs(mut out: &mut crate::port::Cells, v: i32, shift: i32) -> i32 {
-    // The magnitude, integer part then fraction.
-    let unit: i32 = pw_two_to(shift);
-    let whole: i32 = v / unit;
-    let frac: i32 = v - (whole * unit);
-    let keep: i32 = pw_frac_keep(frac, shift);
-    pw_number(out, whole, 0);
     if keep == 0 {
-        return 0;
-    }
-    // PERIOD (2Eh), which the specification names by code point
-    // because a decimal comma is what half the world writes.
-    pw_put(out, 46);
-    let mut k: i32 = 0;
-    while k < keep {
-        pw_put(out, 48 + pw_frac_at(frac, shift, k));
-        k += 1;
+        crate::port::cells_drop(out, mark - 1);
+    } else {
+        crate::port::cells_drop(out, mark + keep);
     }
     return 0;
 }

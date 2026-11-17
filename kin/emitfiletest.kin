@@ -40,7 +40,7 @@
       (do (cells-push spans i) (cells-push spans 1) (set i (+ i 1))))
     (ep-font-inputs (text-blob "sfnt") keeps spans uni 1 keep sub name funi)
     (assert-eq (cells-at keep 0) 22 "this face's glyphs")
-    (assert-eq (cells-len sub) 4 "whole program at hand-in")
+    (assert-eq (cells-len sub) 0 "whole program only where pd-font falls back to it")
     (assert-eq (cells-len name) 5 "Nome1")
     (assert-eq (cells-at name 4) 49 "face id, not ordinal among used faces")))
 

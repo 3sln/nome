@@ -57,7 +57,7 @@ func TestFaceInputsPreserveNameNumberAndUnicodeOwner(t *testing.T) {
 	}
 	emitloop.EpFontInputs(port.TextBlob("sfnt"), keeps, spans, uni, 1, keep, sub, name, funi)
 	port.AssertEq(t, port.CellsAt(keep, 0), 22, "this face's glyphs")
-	port.AssertEq(t, port.CellsLen(sub), 4, "whole program at hand-in")
+	port.AssertEq(t, port.CellsLen(sub), 0, "whole program only where pd-font falls back to it")
 	port.AssertEq(t, port.CellsLen(name), 5, "Nome1")
 	port.AssertEq(t, port.CellsAt(name, 4), 49, "face id, not ordinal among used faces")
 }

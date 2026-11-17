@@ -74,6 +74,43 @@ public static class Port {
         return c.N++;
     }
 
+    // @kin:link:form:cells-fill: {:template "nome.Port.CellsFill({0}, {1}, {2})" :arity 3}
+    // `n` copies of `v` at once, answering the new length (see port.go).
+    public static int CellsFill(Cells c, int n, int v) {
+        if (n > 0) {
+            CellsReserve(c, n);
+            System.Array.Fill(c.V, v, c.N, n);
+            c.N += n;
+        }
+        return c.N;
+    }
+
+    // @kin:link:form:cells-append: {:template "nome.Port.CellsAppend({0}, {1}, {2}, {3})" :arity 4}
+    // `from`'s cells at..at+n pushed at once, answering the new length.
+    public static int CellsAppend(Cells c, Cells from, int at, int n) {
+        if (n > 0) {
+            if (at < 0 || at + n > from.N) {
+                throw new System.IndexOutOfRangeException();
+            }
+            CellsReserve(c, n);
+            System.Array.Copy(from.V, at, c.V, c.N, n);
+            c.N += n;
+        }
+        return c.N;
+    }
+
+    static void CellsReserve(Cells c, int n) {
+        if (c.N + n > c.V.Length) {
+            int cap = System.Math.Max(c.V.Length, 16);
+            while (cap < c.N + n) {
+                cap *= 2;
+            }
+            var w = new int[cap];
+            System.Array.Copy(c.V, w, c.N);
+            c.V = w;
+        }
+    }
+
     // @kin:link:form:cells-drop: {:template "nome.Port.CellsDrop({0}, {1})" :arity 2}
     public static void CellsDrop(Cells c, int n) {
         if (n < 0 || n > c.N) {

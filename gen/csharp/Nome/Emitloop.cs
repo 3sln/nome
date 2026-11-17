@@ -45,11 +45,7 @@ public static class Emitloop {
         return EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxHeight()) - EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaTop());
     }
     public static int EpCopy(nome.Port.Cells from, nome.Port.Cells to) {
-        int i = 0;
-        while (i < nome.Port.CellsLen(from)) {
-            nome.Port.CellsPush(to, nome.Port.CellsAt(from, i));
-            i += 1;
-        }
+        nome.Port.CellsAppend(to, from, 0, nome.Port.CellsLen(from));
         return nome.Port.CellsLen(from);
     }
     internal static int EpEllipsisSteps(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells texts, nome.Port.Cells steps) {
@@ -703,16 +699,11 @@ public static class Emitloop {
         nome.Port.Cells pairs = nome.Port.NewCells();
         int gspan = Pdfdl.PdWidthSpan();
         int pg = 0;
-        int i = 0;
-        while (i < 256) {
-            nome.Port.CellsPush(aseen, 0);
-            i += 1;
-        }
-        i = 0;
-        while (i < (nfaces * gspan)) {
-            nome.Port.CellsPush(kseen, 0);
-            i += 1;
-        }
+        // Both tables cleared in one growth each (`cells-fill`): `kseen` is
+        // a face's whole glyph span, ~1M cells for fourteen faces, and a
+        // push a cell was the largest allocation a small document made.
+        nome.Port.CellsFill(aseen, 256, 0);
+        nome.Port.CellsFill(kseen, nfaces * gspan, 0);
         while (pg < pages) {
             nome.Port.Cells tape = nome.Port.NewCells();
             nome.Port.Cells shift = nome.Port.NewCells();
@@ -853,11 +844,8 @@ public static class Emitloop {
             nome.Port.CellsPush(keep, nome.Port.CellsAt(keeps, at + i));
             i += 1;
         }
-        i = 0;
-        while (i < nome.Port.BlobLen(face)) {
-            nome.Port.CellsPush(sub, nome.Port.BlobU8(face, i));
-            i += 1;
-        }
+        // `sub` is left EMPTY: `pd-font` copies the whole program into it
+        // only when no subsetter cuts the face (`pd-whole`).
         nome.Port.CellsPush(name, 78);
         nome.Port.CellsPush(name, 111);
         nome.Port.CellsPush(name, 109);

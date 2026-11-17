@@ -48,7 +48,7 @@ public static class Emitfiletest {
         }
         Emitloop.EpFontInputs(nome.Port.TextBlob("sfnt"), keeps, spans, uni, 1, keep, sub, name, funi);
         nome.Port.AssertEq(nome.Port.CellsAt(keep, 0), 22, "this face's glyphs");
-        nome.Port.AssertEq(nome.Port.CellsLen(sub), 4, "whole program at hand-in");
+        nome.Port.AssertEq(nome.Port.CellsLen(sub), 0, "whole program only where pd-font falls back to it");
         nome.Port.AssertEq(nome.Port.CellsLen(name), 5, "Nome1");
         nome.Port.AssertEq(nome.Port.CellsAt(name, 4), 49, "face id, not ordinal among used faces");
     }

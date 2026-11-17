@@ -50,3 +50,25 @@ func TestAFreshArenaAfterALargeOne(t *testing.T) {
 	port.CellsDrop(a, 0)
 	port.AssertEq(t, port.CellsLen(a), 0, "dropped to nought it is empty again")
 }
+
+func TestAFillAndAnAppendAreTheirPushLoops(t *testing.T) {
+	// D1289: `cells-fill` and `cells-append` are one growth for a loop
+	// of `cells-push`, and must answer exactly what the loop did.
+	var c *port.Cells = port.NewCells()
+	var d *port.Cells = port.NewCells()
+	port.CellsPush(c, 7)
+	port.AssertEq(t, port.CellsFill(c, 3, -1), 4, "the new length")
+	port.AssertEq(t, port.CellsAt(c, 0), 7, "what was there stays")
+	port.AssertEq(t, port.CellsAt(c, 3), -1, "the fill value, not a zero")
+	port.AssertEq(t, port.CellsFill(c, 0, 9), 4, "no n, no change")
+	port.AssertEq(t, port.CellsFill(c, -2, 9), 4, "nor a negative one")
+	port.CellsPush(d, 5)
+	port.AssertEq(t, port.CellsAppend(d, c, 1, 2), 3, "a range pushed")
+	port.AssertEq(t, port.CellsAt(d, 0), 5, "behind what was there")
+	port.AssertEq(t, port.CellsAt(d, 1), -1, "from `at`")
+	port.AssertEq(t, port.CellsAt(d, 2), -1, "for `n`")
+	port.CellsSet(c, 3, 42)
+	port.AssertEq(t, port.CellsAppend(d, c, 3, 1), 4, "the range's last cell")
+	port.AssertEq(t, port.CellsAt(d, 3), 42, "is the source's, in order")
+	port.AssertEq(t, port.CellsAppend(d, c, 0, 0), 4, "an empty range reads nothing")
+}

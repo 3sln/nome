@@ -74,11 +74,7 @@ public static class Imagerender {
         return 0;
     }
     internal static int IrCopy(nome.Port.Cells src, int at, int n, nome.Port.Cells dst) {
-        int k = 0;
-        while (k < n) {
-            nome.Port.CellsPush(dst, nome.Port.CellsAt(src, at + k));
-            k += 1;
-        }
+        nome.Port.CellsAppend(dst, src, at, n);
         return 0;
     }
     internal static readonly int[] IrKeyBytes = new int[] {

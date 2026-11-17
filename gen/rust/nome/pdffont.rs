@@ -66,6 +66,30 @@ pub fn pf_tag_length() -> i32 {
     // letters` followed by a plus sign.
     return 6;
 }
+pub(crate) fn pf_tag_hash(sub: &mut crate::port::Cells) -> i32 {
+    // The subset's bytes folded to one number, which the six letters
+    // are digits of (`pf-tag-letter`). Its own function so a caller
+    // wanting all six folds the subset ONCE: `pf-base-name` folded it
+    // six times, a whole embedded program each (D1289).
+    let n: i32 = crate::port::cells_len(sub);
+    let mut acc: i32 = 5381;
+    let mut k: i32 = 0;
+    while k < n {
+        acc = ((acc * 33) + crate::port::cells_at(sub, k)) % 1000003;
+        k += 1;
+    }
+    return acc;
+}
+pub(crate) fn pf_tag_letter(acc: i32, i: i32) -> i32 {
+    // Letter `i` of the tag `pf-tag-hash` answered `acc` for.
+    let mut v: i32 = acc;
+    let mut j: i32 = 0;
+    while j < i {
+        v = v / 26;
+        j += 1;
+    }
+    return 65 + (v % 26);
+}
 pub fn pf_tag_of(sub: &mut crate::port::Cells, i: i32) -> i32 {
     // The i-th letter of the subset tag, derived from the subset's
     // own bytes.
@@ -78,30 +102,18 @@ pub fn pf_tag_of(sub: &mut crate::port::Cells, i: i32) -> i32 {
     // FUNCTION OF THE SUBSET: two different glyph sets differ
     // somewhere in the bytes, and the same one gives the same six
     // letters on every target, every run.
-    let n: i32 = crate::port::cells_len(sub);
-    let mut acc: i32 = 5381;
-    let mut k: i32 = 0;
-    while k < n {
-        acc = ((acc * 33) + crate::port::cells_at(sub, k)) % 1000003;
-        k += 1;
-    }
-    let mut v: i32 = acc;
-    let mut j: i32 = 0;
-    while j < i {
-        v = v / 26;
-        j += 1;
-    }
-    return 65 + (v % 26);
+    return pf_tag_letter(pf_tag_hash(sub), i);
 }
-pub(crate) fn pf_base_name(sub: &mut crate::port::Cells, name: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
+pub fn pf_base_name(sub: &mut crate::port::Cells, name: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
     // `ABCDEF+Helvetica`, which is what both `BaseFont` and the
     // descriptor's `FontName` say. THE SAME BYTES IN BOTH: a reader
     // merging two documents tells one subset from another by this
     // name, and two spellings of it would be two fonts.
     crate::port::cells_drop(tmp, 0);
+    let acc: i32 = pf_tag_hash(sub);
     let mut i: i32 = 0;
     while i < pf_tag_length() {
-        crate::port::cells_push(tmp, pf_tag_of(sub, i));
+        crate::port::cells_push(tmp, pf_tag_letter(acc, i));
         i += 1;
     }
     crate::port::cells_push(tmp, 43);

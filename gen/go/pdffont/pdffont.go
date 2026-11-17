@@ -78,6 +78,32 @@ func PfTagLength() int32 {
 	return 6
 }
 
+func pfTagHash(sub *port.Cells) int32 {
+	// The subset's bytes folded to one number, which the six letters
+	// are digits of (`pf-tag-letter`). Its own function so a caller
+	// wanting all six folds the subset ONCE: `pf-base-name` folded it
+	// six times, a whole embedded program each (D1289).
+	var n int32 = port.CellsLen(sub)
+	var acc int32 = 5381
+	var k int32 = 0
+	for k < n {
+		acc = ((acc * 33) + port.CellsAt(sub, k)) % 1000003
+		k += 1
+	}
+	return acc
+}
+
+func pfTagLetter(acc int32, i int32) int32 {
+	// Letter `i` of the tag `pf-tag-hash` answered `acc` for.
+	var v int32 = acc
+	var j int32 = 0
+	for j < i {
+		v = v / 26
+		j += 1
+	}
+	return 65 + (v % 26)
+}
+
 func PfTagOf(sub *port.Cells, i int32) int32 {
 	// The i-th letter of the subset tag, derived from the subset's
 	// own bytes.
@@ -90,31 +116,19 @@ func PfTagOf(sub *port.Cells, i int32) int32 {
 	// FUNCTION OF THE SUBSET: two different glyph sets differ
 	// somewhere in the bytes, and the same one gives the same six
 	// letters on every target, every run.
-	var n int32 = port.CellsLen(sub)
-	var acc int32 = 5381
-	var k int32 = 0
-	for k < n {
-		acc = ((acc * 33) + port.CellsAt(sub, k)) % 1000003
-		k += 1
-	}
-	var v int32 = acc
-	var j int32 = 0
-	for j < i {
-		v = v / 26
-		j += 1
-	}
-	return 65 + (v % 26)
+	return pfTagLetter(pfTagHash(sub), i)
 }
 
-func pfBaseName(sub *port.Cells, name *port.Cells, tmp *port.Cells) int32 {
+func PfBaseName(sub *port.Cells, name *port.Cells, tmp *port.Cells) int32 {
 	// `ABCDEF+Helvetica`, which is what both `BaseFont` and the
 	// descriptor's `FontName` say. THE SAME BYTES IN BOTH: a reader
 	// merging two documents tells one subset from another by this
 	// name, and two spellings of it would be two fonts.
 	port.CellsDrop(tmp, 0)
+	var acc int32 = pfTagHash(sub)
 	var i int32 = 0
 	for i < PfTagLength() {
-		port.CellsPush(tmp, PfTagOf(sub, i))
+		port.CellsPush(tmp, pfTagLetter(acc, i))
 		i += 1
 	}
 	port.CellsPush(tmp, 43)
@@ -673,7 +687,7 @@ func PfEmbed(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cell
 			return -1
 		}
 	}
-	pfBaseName(sub, name, base)
+	PfBaseName(sub, name, base)
 	var file int32 = pfProgram(b, out, xref, sub, len1, flate)
 	var desc int32 = pfDescriptor(b, out, xref, base, file)
 	// THE CMap COMPRESSED WHEN THE CALLER HAS COMPRESSED IT: `unz`

@@ -162,6 +162,29 @@ pub fn cells_drop(c: &mut Cells, n: i32) {
     c.v.truncate(n as usize);
 }
 
+// @kin:link:form:cells-fill: {:template "crate::port::cells_fill({0}, {1}, {2})" :arity 3}
+//
+// `n` copies of `v` pushed at once, answering the new length (see the Go
+// half). No `n` above zero, no change.
+pub fn cells_fill(c: &mut Cells, n: i32, v: i32) -> i32 {
+    if n > 0 {
+        let len = c.v.len() + n as usize;
+        c.v.resize(len, v);
+    }
+    c.v.len() as i32
+}
+
+// @kin:link:form:cells-append: {:template "crate::port::cells_append({0}, {1}, {2}, {3})" :arity 4}
+//
+// `from`'s cells `at`..`at+n` pushed onto `c` at once, answering the new
+// length; out of range panics as the loop's `cells_at` did.
+pub fn cells_append(c: &mut Cells, from: &Cells, at: i32, n: i32) -> i32 {
+    if n > 0 {
+        c.v.extend_from_slice(&from.v[at as usize..(at + n) as usize]);
+    }
+    c.v.len() as i32
+}
+
 // ---------------------------------------------------------------- the Bytes
 //
 // HK.0's `Bytes` (`nome.lang`): an owned, growable byte run kin writes and

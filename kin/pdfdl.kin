@@ -36,7 +36,7 @@
             [nome.pdfgradient :refer [pg-paint pg-masks pg-resources pg-transparent]]
             [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set blob-u8]]
+                               cells-set cells-append blob-u8 blob-len]]
             [nome.displaylist :refer [dl-mask-push dl-mask-pop dl-op dl-len dl-next dl-fill dl-glyphs
                                       dl-image dl-tile dl-crop-tile dl-clip-push
                                       dl-clip-pop dl-fill-rule dl-fill-colour
@@ -1667,10 +1667,7 @@
   (comment "`pw-stream` takes an arena and this one holds every page -- a slice")
   (comment "type would be the alternative and this language has none.")
   (cells-drop buf 0)
-  (let [^:mut ^I32 i 0]
-    (while (< i many)
-      (do (cells-push buf (cells-at streams (+ at i)))
-          (set i (+ i 1)))))
+  (cells-append buf streams at many)
   (return many))
 
 ;; ---------------------------------------------------------------- the file
@@ -2247,6 +2244,18 @@
     (sb-close flags face))
   (return 0))
 
+(defn ^:pub ^I32 pd-whole [^Blob face ^:mut ^Cells sub]
+  (comment "The whole program, for a face no subsetter cuts: `face`'s bytes")
+  (comment "copied into an EMPTY `sub` here, where they are needed, and not by")
+  (comment "every caller up front (`ep-font-inputs` copied every embedded face,")
+  (comment "~0.5 MB of cells a face, to use it only on this fallback). A `sub`")
+  (comment "that already holds a program is that program and is kept.")
+  (if (== (cells-len sub) 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i (blob-len face))
+        (do (cells-push sub (blob-u8 face i)) (set i (+ i 1))))))
+  (return (cells-len sub)))
+
 (defn ^:pub ^I32 pd-font [^Blob face ^Cells sub ^Cells keep ^Cells fname
                           ^Cells uni ^I32 flate ^:mut ^Cells out
                           ^:mut ^Cells xref ^:mut ^Cells base
@@ -2303,12 +2312,14 @@
           (set font (pd-embed face fbytes flate flags fname uni out
                               xref base tmp zout ztmp zst zhead zprev
                               zbest ztoks lo dir))
-          (set font (pd-embed face sub flate flags fname uni out xref
-                              base tmp zout ztmp zst zhead zprev zbest
-                              ztoks lo dir)))
-        (set font (pd-embed face sub flate flags fname uni out xref
-                            base tmp zout ztmp zst zhead zprev zbest
-                            ztoks lo dir))))
+          (do (pd-whole face sub)
+              (set font (pd-embed face sub flate flags fname uni out xref
+                                  base tmp zout ztmp zst zhead zprev zbest
+                                  ztoks lo dir))))
+        (do (pd-whole face sub)
+            (set font (pd-embed face sub flate flags fname uni out xref
+                                base tmp zout ztmp zst zhead zprev zbest
+                                ztoks lo dir)))))
     (return font)))
 
 (defn ^:pub ^I32 pd-file [^Cells streams ^Cells index ^Cells sizes

@@ -457,6 +457,19 @@ public static class Deflate {
                         nome.Port.CellsSet(best, 1, at - cand);
                     }
                 }
+                // NOTHING FURTHER DOWN THE CHAIN CAN BEAT A MATCH AS
+                // LONG AS ONE CAN BE (D1289): `dz-same` stops at
+                // `dz-max-match` and at `stop`, and only a strictly
+                // longer match replaces the best, so the walk ends
+                // with the same answer. A run of one byte -- a
+                // transparent raster -- made every position compare
+                // all 32 candidates in full, 258 cells each.
+                if (n >= DzMaxMatch()) {
+                    return 0;
+                }
+                if ((at + n) >= stop) {
+                    return 0;
+                }
             }
             cand = nome.Port.CellsAt(prev, cand % DzWindow());
             tries += 1;
@@ -672,17 +685,9 @@ public static class Deflate {
         // window because a position further back than the window is one
         // the search rejects anyway.
         nome.Port.CellsDrop(head, 0);
-        int h = 0;
-        while (h < 32768) {
-            nome.Port.CellsPush(head, -1);
-            h += 1;
-        }
+        nome.Port.CellsFill(head, 32768, -1);
         nome.Port.CellsDrop(prev, 0);
-        int p = 0;
-        while (p < DzWindow()) {
-            nome.Port.CellsPush(prev, -1);
-            p += 1;
-        }
+        nome.Port.CellsFill(prev, DzWindow(), -1);
         nome.Port.CellsDrop(best, 0);
         nome.Port.CellsPush(best, 0);
         nome.Port.CellsPush(best, 0);

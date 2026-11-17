@@ -67,15 +67,35 @@ pub fn bu_taps(mut out: &mut crate::port::Cells, sigma: i32) -> i32 {
     crate::port::cells_push(out, 0);
     return 0;
 }
-pub(crate) fn bu_at(src: &mut crate::port::Cells, line: i32, step: i32, down: i32, c: i32) -> i32 {
+pub(crate) fn bu_at(src: &mut crate::port::Cells, w: i32, h: i32, line: i32, step: i32, down: i32, c: i32) -> i32 {
     // One channel of the pixel at `step` along `line`, whichever
     // way the pass is going. Off the end is nothing, which is
     // `su-get`'s own answer and the reason a shadow fades at its
     // edge instead of repeating.
+    // 
+    // `su-get`'s arithmetic with the pass's own `w` and `h`: `src` is
+    // not written during a pass, so its header cannot change, and
+    // `c` is a channel the pass names. Reading the header again for
+    // every tap was most of a Go shadow's cost (D1289).
+    let mut x: i32 = step;
+    let mut y: i32 = line;
     if down == 1 {
-        return su_get(src, line, step, c);
+        x = line;
+        y = step;
     }
-    return su_get(src, step, line, c);
+    if x < 0 {
+        return 0;
+    }
+    if y < 0 {
+        return 0;
+    }
+    if x >= w {
+        return 0;
+    }
+    if y >= h {
+        return 0;
+    }
+    return crate::port::cells_at(src, su_head() + ((((y * w) + x) * su_channels()) + c));
 }
 pub(crate) fn bu_mean(sum: i32, near: i32, far: i32, fraction: i32, span: i32) -> i32 {
     // The window's mean: the whole pixels at full weight and the
@@ -119,24 +139,24 @@ pub(crate) fn bu_pass(mut dst: &mut crate::port::Cells, src: &mut crate::port::C
         // window's edge would be.
         let mut k: i32 = 0;
         while k <= reach {
-            sr += bu_at(src, a, k, down, 0);
-            sg += bu_at(src, a, k, down, 1);
-            sb += bu_at(src, a, k, down, 2);
-            sa += bu_at(src, a, k, down, 3);
+            sr += bu_at(src, w, h, a, k, down, 0);
+            sg += bu_at(src, w, h, a, k, down, 1);
+            sb += bu_at(src, w, h, a, k, down, 2);
+            sa += bu_at(src, w, h, a, k, down, 3);
             k += 1;
         }
         while b < steps {
             let lo: i32 = b - (reach + 1);
             let hi: i32 = b + (reach + 1);
             if down == 1 {
-                su_set(dst, a, b, bu_mean(sr, bu_at(src, a, lo, down, 0), bu_at(src, a, hi, down, 0), fraction, span), bu_mean(sg, bu_at(src, a, lo, down, 1), bu_at(src, a, hi, down, 1), fraction, span), bu_mean(sb, bu_at(src, a, lo, down, 2), bu_at(src, a, hi, down, 2), fraction, span), bu_mean(sa, bu_at(src, a, lo, down, 3), bu_at(src, a, hi, down, 3), fraction, span));
+                su_set(dst, a, b, bu_mean(sr, bu_at(src, w, h, a, lo, down, 0), bu_at(src, w, h, a, hi, down, 0), fraction, span), bu_mean(sg, bu_at(src, w, h, a, lo, down, 1), bu_at(src, w, h, a, hi, down, 1), fraction, span), bu_mean(sb, bu_at(src, w, h, a, lo, down, 2), bu_at(src, w, h, a, hi, down, 2), fraction, span), bu_mean(sa, bu_at(src, w, h, a, lo, down, 3), bu_at(src, w, h, a, hi, down, 3), fraction, span));
             } else {
-                su_set(dst, b, a, bu_mean(sr, bu_at(src, a, lo, down, 0), bu_at(src, a, hi, down, 0), fraction, span), bu_mean(sg, bu_at(src, a, lo, down, 1), bu_at(src, a, hi, down, 1), fraction, span), bu_mean(sb, bu_at(src, a, lo, down, 2), bu_at(src, a, hi, down, 2), fraction, span), bu_mean(sa, bu_at(src, a, lo, down, 3), bu_at(src, a, hi, down, 3), fraction, span));
+                su_set(dst, b, a, bu_mean(sr, bu_at(src, w, h, a, lo, down, 0), bu_at(src, w, h, a, hi, down, 0), fraction, span), bu_mean(sg, bu_at(src, w, h, a, lo, down, 1), bu_at(src, w, h, a, hi, down, 1), fraction, span), bu_mean(sb, bu_at(src, w, h, a, lo, down, 2), bu_at(src, w, h, a, hi, down, 2), fraction, span), bu_mean(sa, bu_at(src, w, h, a, lo, down, 3), bu_at(src, w, h, a, hi, down, 3), fraction, span));
             }
-            sr = (sr - bu_at(src, a, b - reach, down, 0)) + bu_at(src, a, b + reach + 1, down, 0);
-            sg = (sg - bu_at(src, a, b - reach, down, 1)) + bu_at(src, a, b + reach + 1, down, 1);
-            sb = (sb - bu_at(src, a, b - reach, down, 2)) + bu_at(src, a, b + reach + 1, down, 2);
-            sa = (sa - bu_at(src, a, b - reach, down, 3)) + bu_at(src, a, b + reach + 1, down, 3);
+            sr = (sr - bu_at(src, w, h, a, b - reach, down, 0)) + bu_at(src, w, h, a, b + reach + 1, down, 0);
+            sg = (sg - bu_at(src, w, h, a, b - reach, down, 1)) + bu_at(src, w, h, a, b + reach + 1, down, 1);
+            sb = (sb - bu_at(src, w, h, a, b - reach, down, 2)) + bu_at(src, w, h, a, b + reach + 1, down, 2);
+            sa = (sa - bu_at(src, w, h, a, b - reach, down, 3)) + bu_at(src, w, h, a, b + reach + 1, down, 3);
             b += 1;
         }
         a += 1;

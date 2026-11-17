@@ -42,8 +42,8 @@
             [nome.svgimage :refer [si-page-effects si-page-effects-budget si-variants si-variants-budget si-needed]]
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
                               blobs-at]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop
-                               cells-set blob-len blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
+                               cells-set]]
             [nome.tablepaint :refer [tp-paint-inputs]]
             [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders pf-set-rules
@@ -99,10 +99,7 @@
              (ep-page-geo geo prog page (pcx-geo-area-top)))))
 
 (defn ^:pub ^I32 ep-copy [^Cells from ^:mut ^Cells to]
-  (let [^:mut ^I32 i 0]
-    (while (< i (cells-len from))
-      (do (cells-push to (cells-at from i))
-          (set i (+ i 1)))))
+  (cells-append to from 0 (cells-len from))
   (return (cells-len from)))
 
 (defn ^I32 ep-ellipsis-steps [^Cells boxes ^Cells kids ^Cells texts ^:mut ^Cells steps]
@@ -625,15 +622,12 @@
         ^Cells kseen (new-cells)
         ^Cells pairs (new-cells)
         ^I32 gspan (pd-width-span)
-        ^:mut ^I32 pg 0
-        ^:mut ^I32 i 0]
-    (while (< i 256)
-      (do (cells-push aseen 0)
-          (set i (+ i 1))))
-    (set i 0)
-    (while (< i (* nfaces gspan))
-      (do (cells-push kseen 0)
-          (set i (+ i 1))))
+        ^:mut ^I32 pg 0]
+    (comment "Both tables cleared in one growth each (`cells-fill`): `kseen` is")
+    (comment "a face's whole glyph span, ~1M cells for fourteen faces, and a")
+    (comment "push a cell was the largest allocation a small document made.")
+    (cells-fill aseen 256 0)
+    (cells-fill kseen (* nfaces gspan) 0)
     (while (< pg pages)
       (let [^Cells tape (new-cells)
             ^Cells shift (new-cells)
@@ -745,9 +739,8 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (cells-push keep (cells-at keeps (+ at i))) (set i (+ i 1))))
-    (set i 0)
-    (while (< i (blob-len face))
-      (do (cells-push sub (blob-u8 face i)) (set i (+ i 1))))
+    (comment "`sub` is left EMPTY: `pd-font` copies the whole program into it")
+    (comment "only when no subsetter cuts the face (`pd-whole`).")
     (cells-push name 78) (cells-push name 111) (cells-push name 109)
     (cells-push name 101)
     (if (> f 0) (pw-int name f))

@@ -1896,11 +1896,7 @@ pub(crate) fn pd_copy(mut buf: &mut crate::port::Cells, streams: &mut crate::por
     // `pw-stream` takes an arena and this one holds every page -- a slice
     // type would be the alternative and this language has none.
     crate::port::cells_drop(buf, 0);
-    let mut i: i32 = 0;
-    while i < many {
-        crate::port::cells_push(buf, crate::port::cells_at(streams, at + i));
-        i += 1;
-    }
+    crate::port::cells_append(buf, streams, at, many);
     return many;
 }
 pub(crate) fn pd_page_patterns(patterns: &mut crate::port::Cells, page: i32) -> i32 {
@@ -2692,6 +2688,21 @@ pub fn pd_keep_flags(face: &[u8], keep: &mut crate::port::Cells, mut flags: &mut
     }
     return 0;
 }
+pub fn pd_whole(face: &[u8], mut sub: &mut crate::port::Cells) -> i32 {
+    // The whole program, for a face no subsetter cuts: `face`'s bytes
+    // copied into an EMPTY `sub` here, where they are needed, and not by
+    // every caller up front (`ep-font-inputs` copied every embedded face,
+    // ~0.5 MB of cells a face, to use it only on this fallback). A `sub`
+    // that already holds a program is that program and is kept.
+    if crate::port::cells_len(sub) == 0 {
+        let mut i: i32 = 0;
+        while i < crate::port::blob_len(face) {
+            crate::port::cells_push(sub, crate::port::blob_u8(face, i));
+            i += 1;
+        }
+    }
+    return crate::port::cells_len(sub);
+}
 pub fn pd_font(face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, flate: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut fbytes: &mut crate::port::Cells, mut lo: &mut crate::port::Cells, mut dir: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
     // ONE FACE embedded, after `pw-begin` and before `pd-body`.
     // Answers the Type 0 font's object number, which is what a page's
@@ -2742,9 +2753,11 @@ pub fn pd_font(face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port
         if sb_subset(face, flags, fbytes, lo, dir) == sb_ok() {
             font = pd_embed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
         } else {
+            pd_whole(face, sub);
             font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
         }
     } else {
+        pd_whole(face, sub);
         font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
     }
     return font;
