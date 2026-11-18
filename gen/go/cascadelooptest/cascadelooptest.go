@@ -392,7 +392,7 @@ func TestAPseudoPassReadsItsOwnMatches(t *testing.T) {
 	ltMatch(cmt, 2, 27, 2, 1, 1)
 	cascadeloop.CwOrder(cmt, cor, 0, 6)
 	port.AssertEq(t, cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, 6, -1), 3, "the element: overall, the UA's own, the layer's")
-	port.AssertEq(t, cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 26), 1, "::before: its overall winner alone")
+	port.AssertEq(t, cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 26), 3, "::before: overall, the author's own, the layer's (B5: revert)")
 	port.AssertEq(t, port.CellsAt(ps, 5), 1, "declaration 1, ::before's, not the element's")
 	port.CellsDrop(ps, 0)
 	port.AssertEq(t, cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 28), 0, "::first-line matched nothing")

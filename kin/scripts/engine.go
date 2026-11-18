@@ -4905,6 +4905,25 @@ func main() {
 		check("column-rule: ridge is light then dark", fmt.Sprint(strings.Index(ridge, green) < strings.Index(ridge, dark), strings.Count(ridge, dark)), "true 1")
 		check("column-rule: inset draws as ridge and outset as groove", fmt.Sprint(rule("inset") == ridge, rule("outset") == groove), "true true")
 	}
+	// D1307 (B5): `revert` on a pseudo-element.
+	{
+		// css-cascade-4 7.3: `revert` on a pseudo-element rolls back in its own cascade.
+		rv := func(user, author string) string {
+			cfg := nomeapi.NewConfig()
+			if user != "" {
+				cfg.Sheet(user, 1)
+			}
+			g := nomeapi.New(cfg)
+			dd := g.Expand(`<style>` + author + `</style><p id=p>x</p>`)
+			return dd.PseudoValue(g, byID(dd, "p"), "before", "color")
+		}
+		check("revert on a pseudo-element: rolls back to the user origin",
+			rv(`p::before { color: green }`, `p::before { color: revert }`), "green")
+		check("revert on a pseudo-element: with nothing below, the element's value",
+			rv("", `p { color: red } p::before { color: revert }`), "red")
+		check("revert-layer on a pseudo-element: rolls back to the layer below",
+			rv("", `@layer a, b; @layer a { p::before { color: blue } } @layer b { p::before { color: revert-layer } }`), "blue")
+	}
 	// D1117: the public profile setting requests a structure tree. HEAD's
 	// invoice with PROFILE_UA=1 had no StructTreeRoot (26,155 bytes).
 	{

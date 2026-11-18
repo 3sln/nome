@@ -1542,21 +1542,24 @@ func CwWinners(style *port.Cells, cand *port.Cells, cdx *port.Cells, cdb *port.C
 func CwStyles(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cor *port.Cells, cwm *port.Cells, style *port.Cells, lo int32, hi int32, want int32) int32 {
 	cwmV := cwm.V
 	// The style rows of positions `lo` to `hi`, appended to `style` in
-	// element order: for the element (`want` -1) every row a host's
-	// element pass added, for a pseudo-element the overall winners its
-	// pass added -- each folded through the ELEMENT's writing mode,
-	// which a pseudo-element inherits (D773). Answers how many rows.
+	// element order: for the element (`want` -1) or a pseudo-element,
+	// the overall winner and each origin's and rank's -- each folded
+	// through the ELEMENT's writing mode, which a pseudo-element
+	// inherits (D773). Answers how many rows.
+	//
+	// A PSEUDO-ELEMENT GETS THE ORIGIN AND RANK ROWS TOO, because
+	// `revert` and `revert-layer` on it roll back within its own
+	// cascade (css-cascade-4 7.3) and those rows are what
+	// `cv-specified` walks: with only the overall winner a `revert`
+	// found nothing and fell to the hand-over.
 	var cand *port.Cells = port.NewCells()
 	var keys *port.Cells = port.NewCells()
 	var idx *port.Cells = port.NewCells()
 	var tk *port.Cells = port.NewCells()
 	var ti *port.Cells = port.NewCells()
-	var full int32 = 0
+	var full int32 = 1
 	var rows int32 = 0
 	var p int32 = lo
-	if want < 0 {
-		full = 1
-	}
 	for p < hi {
 		var el int32 = CwElAt(cel, p)
 		if CwGather(cmt, cdr, cor, cand, p, want, -1) > 0 {

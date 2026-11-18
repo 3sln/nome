@@ -1429,21 +1429,24 @@ pub fn cw_winners(mut style: &mut crate::port::Cells, cand: &mut crate::port::Ce
 }
 pub fn cw_styles(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cpp: &mut crate::port::Cells, cor: &mut crate::port::Cells, cwm: &mut crate::port::Cells, mut style: &mut crate::port::Cells, lo: i32, hi: i32, want: i32) -> i32 {
     // The style rows of positions `lo` to `hi`, appended to `style` in
-    // element order: for the element (`want` -1) every row a host's
-    // element pass added, for a pseudo-element the overall winners its
-    // pass added -- each folded through the ELEMENT's writing mode,
-    // which a pseudo-element inherits (D773). Answers how many rows.
+    // element order: for the element (`want` -1) or a pseudo-element,
+    // the overall winner and each origin's and rank's -- each folded
+    // through the ELEMENT's writing mode, which a pseudo-element
+    // inherits (D773). Answers how many rows.
+    // 
+    // A PSEUDO-ELEMENT GETS THE ORIGIN AND RANK ROWS TOO, because
+    // `revert` and `revert-layer` on it roll back within its own
+    // cascade (css-cascade-4 7.3) and those rows are what
+    // `cv-specified` walks: with only the overall winner a `revert`
+    // found nothing and fell to the hand-over.
     let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let idx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tk: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ti: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut full: i32 = 0;
+    let full: i32 = 1;
     let mut rows: i32 = 0;
     let mut p: i32 = lo;
-    if want < 0 {
-        full = 1;
-    }
     while p < hi {
         let el: i32 = cw_el_at(cel, p);
         if cw_gather(cmt, cdr, cor, cand, p, want, -1) > 0 {

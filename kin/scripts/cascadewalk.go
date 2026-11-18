@@ -12,7 +12,7 @@ package main
 // parent's (read off the winning declaration's TEXT, as `declText` joined it),
 // then every declared property in the order the sheets declare it, with its
 // overall, per-origin and per-layer winners -- and each pseudo-element its own
-// walk with the element's mode and only its overall winners. Nothing in it
+// walk with the element's mode and the same three kinds of winner. Nothing in it
 // is shared with `nome.cascadeloop` but the kin it calls, which is the point.
 
 import (
@@ -219,10 +219,28 @@ func cwFullWalk(sheets, inline []cwSheet, inlineEl []int32,
 		for _, el := range els {
 			cand := collect(el, code)
 			cascade.CcFoldLogical(cand, wmOf[el], dirOf[el])
+			// AND ITS PER-ORIGIN AND PER-LAYER WINNERS (B5), which a
+			// `revert` on the pseudo-element rolls back through.
 			for _, row := range props {
 				if w := cascade.CcWinner(cand, row); w >= 0 {
 					add(ps, el, row, cascade.CandAt(cand, w, cascade.CfOrigin()),
 						1, w, cand)
+				}
+				for o := int32(0); o <= cascade.OrAuthor(); o++ {
+					if w := cascade.CcWinnerIn(cand, row, o); w >= 0 {
+						add(ps, el, row, o, 0, w, cand)
+					}
+				}
+				for i := int32(0); i < cascade.CandCount(cand); i++ {
+					if cascade.CandAt(cand, i, cascade.CfProp()) != row {
+						continue
+					}
+					k := cascade.CandAt(cand, i, cascade.CfRank())
+					if cascade.CcWinnerAt(cand, row, k) != i {
+						continue
+					}
+					add(ps, el, row, cascade.CandAt(cand, i, cascade.CfOrigin()),
+						2, i, cand)
 				}
 			}
 		}

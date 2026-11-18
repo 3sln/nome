@@ -1410,21 +1410,24 @@ public static class Cascadeloop {
     }
     public static int CwStyles(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cor, nome.Port.Cells cwm, nome.Port.Cells style, int lo, int hi, int want) {
         // The style rows of positions `lo` to `hi`, appended to `style` in
-        // element order: for the element (`want` -1) every row a host's
-        // element pass added, for a pseudo-element the overall winners its
-        // pass added -- each folded through the ELEMENT's writing mode,
-        // which a pseudo-element inherits (D773). Answers how many rows.
+        // element order: for the element (`want` -1) or a pseudo-element,
+        // the overall winner and each origin's and rank's -- each folded
+        // through the ELEMENT's writing mode, which a pseudo-element
+        // inherits (D773). Answers how many rows.
+        // 
+        // A PSEUDO-ELEMENT GETS THE ORIGIN AND RANK ROWS TOO, because
+        // `revert` and `revert-layer` on it roll back within its own
+        // cascade (css-cascade-4 7.3) and those rows are what
+        // `cv-specified` walks: with only the overall winner a `revert`
+        // found nothing and fell to the hand-over.
         nome.Port.Cells cand = nome.Port.NewCells();
         nome.Port.Cells keys = nome.Port.NewCells();
         nome.Port.Cells idx = nome.Port.NewCells();
         nome.Port.Cells tk = nome.Port.NewCells();
         nome.Port.Cells ti = nome.Port.NewCells();
-        int full = 0;
+        int full = 1;
         int rows = 0;
         int p = lo;
-        if (want < 0) {
-            full = 1;
-        }
         while (p < hi) {
             int el = CwElAt(cel, p);
             if (CwGather(cmt, cdr, cor, cand, p, want, -1) > 0) {

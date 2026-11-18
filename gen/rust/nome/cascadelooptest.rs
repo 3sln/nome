@@ -381,7 +381,7 @@ fn test_a_pseudo_pass_reads_its_own_matches() {
     lt_match(cmt, 2, 27, 2, 1, 1);
     cw_order(cmt, cor, 0, 6);
     crate::port::assert_eq(cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, 6, -1), 3, "the element: overall, the UA's own, the layer's");
-    crate::port::assert_eq(cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 26), 1, "::before: its overall winner alone");
+    crate::port::assert_eq(cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 26), 3, "::before: overall, the author's own, the layer's (B5: revert)");
     crate::port::assert_eq(crate::port::cells_at(ps, 5), 1, "declaration 1, ::before's, not the element's");
     crate::port::cells_drop(ps, 0);
     crate::port::assert_eq(cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 28), 0, "::first-line matched nothing");
