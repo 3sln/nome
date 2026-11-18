@@ -1,0 +1,53 @@
+B5 local gate runs (cap 1800 each, one at a time). b5g1/b5g2 stopped at the unit/cascade failures fixed before b5g3-b5g5.
+== b5g1
+engine exit=0 FAIL=0 secs=298
+unit exit=1 FAIL=8 secs=326
+api-diff exit=0 FAIL=0 secs=1
+seams exit=0 FAIL=0 secs=1
+release-check exit=0 FAIL=0 secs=6
+docs:--lint exit=0 FAIL=0 secs=19
+gen:kin/hello.kin exit=0 FAIL=0 secs=3
+== b5g2
+unit exit=0 FAIL=0 secs=805
+limits exit=0 FAIL=0 secs=412
+identity exit=0 FAIL=0 secs=446
+driver exit=0 FAIL=0 secs=987
+check exit=0 FAIL=0 secs=204
+harnesses exit=0 FAIL=0 secs=337
+cascade exit=1 FAIL=12 secs=13
+== b5g3
+cascade exit=1 FAIL=0 secs=19
+computed exit=0 FAIL=0 secs=19
+DONE
+== b5g4
+cascade exit=0 FAIL=0 secs=28
+values exit=0 FAIL=0 secs=6
+ua exit=0 FAIL=0 secs=15
+boxtree exit=0 FAIL=0 secs=16
+multicol exit=0 FAIL=0 secs=2
+floats exit=0 FAIL=0 secs=3
+paint exit=0 FAIL=0 secs=2
+border exit=0 FAIL=0 secs=3
+marker exit=0 FAIL=0 secs=2
+counters exit=0 FAIL=0 secs=3
+selectors exit=0 FAIL=0 secs=4
+embedders exit=0 FAIL=0 secs=461
+repeat exit=124 FAIL=1 secs=1846
+driverdocs exit=2 FAIL=1 secs=1
+driverua exit=0 FAIL=0 secs=14
+driverboxtree exit=0 FAIL=0 secs=527
+driverrows exit=0 FAIL=0 secs=532
+textcomplete exit=0 FAIL=0 secs=397
+fonts exit=0 FAIL=0 secs=1116
+fuzz-replay exit=0 FAIL=0 secs=1037
+wpt exit=0 FAIL=0 secs=122
+reftest exit=0 FAIL=0 secs=92
+acceptance-check exit=0 FAIL=0 secs=286
+acceptance:--verify exit=0 FAIL=0 secs=139
+chromediff exit=0 FAIL=0 secs=140
+DONE
+== b5g5
+driverdocs:cascade exit=0 FAIL=0 secs=18
+driverdocs:computed exit=0 FAIL=0 secs=12
+repeat exit=124 FAIL=1 secs=1850
+DONE

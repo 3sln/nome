@@ -1,0 +1,25 @@
+B5 CPU, interleaved, 5 rounds, user+sys of one driver process per document; before = cbd50c5c build, after = the batch. small60 = bench/path10x/smalldoc.py 0..59, bookN = kin/scripts/benchbook.py N.
+== run 1
+round 0 (17.2802734375, 20.6552734375, 24.421875)
+round 1 (15.8388671875, 19.41552734375, 23.64892578125)
+round 2 (19.802734375, 19.45458984375, 23.25830078125)
+round 3 (17.7548828125, 18.99072265625, 22.78564453125)
+round 4 (20.19140625, 19.51171875, 22.56201171875)
+go small60: before min 3.82 med 4.00  after min 3.59 med 3.90  ratio(med) 0.976
+go book12: before min 2.06 med 2.19  after min 2.10 med 2.18  ratio(med) 0.997
+go book48: before min 8.46 med 8.89  after min 8.95 med 9.34  ratio(med) 1.052
+rust small60: before min 2.47 med 2.50  after min 2.56 med 2.62  ratio(med) 1.045
+rust book12: before min 1.18 med 1.23  after min 1.18 med 1.23  ratio(med) 1.004
+rust book48: before min 4.95 med 5.10  after min 5.09 med 5.19  ratio(med) 1.018
+== run 2
+round 0 (25.0078125, 23.83251953125, 22.65380859375)
+round 1 (26.873046875, 26.99169921875, 24.353515625)
+round 2 (32.5771484375, 28.7470703125, 25.4013671875)
+round 3 (28.10400390625, 29.20849609375, 26.0380859375)
+round 4 (25.32861328125, 28.19091796875, 25.904296875)
+go small60: before min 3.28 med 3.73  after min 3.22 med 3.79  ratio(med) 1.018
+go book12: before min 1.64 med 2.21  after min 1.67 med 2.26  ratio(med) 1.023
+go book48: before min 7.02 med 8.78  after min 7.86 med 8.35  ratio(med) 0.951
+rust small60: before min 2.08 med 2.30  after min 2.11 med 2.28  ratio(med) 0.994
+rust book12: before min 0.99 med 1.03  after min 1.00 med 1.09  ratio(med) 1.056
+rust book48: before min 3.93 med 4.66  after min 4.30 med 4.90  ratio(med) 1.052

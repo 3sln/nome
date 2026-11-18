@@ -257,6 +257,8 @@ Coordinate catalogue and writer changes with the concurrent AcroForms work.
 
 ### B5 — Small cascade and paint correctness
 
+Done (D1303-D1308; see ROADMAP's decisions log). Item 23 had already landed in D860.
+
 These are six independent S items. Each is a "missing style" users notice.
 
 19. **`list-style: inside` is dropped**: `<custom-ident>` must exclude the

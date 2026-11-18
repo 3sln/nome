@@ -1,0 +1,67 @@
+{
+ "base": "cbd50c5c",
+ "inputs": 1070,
+ "byte_identical": 1051,
+ "changed": 19,
+ "host_disagreements": [],
+ "attribution": {
+  "book/12": [
+   "D1303 ::marker"
+  ],
+  "book/3": [
+   "D1303 ::marker"
+  ],
+  "book/48": [
+   "D1303 ::marker"
+  ],
+  "test/bookmark/css-content-3.html": [
+   "D1303 ::marker"
+  ],
+  "test/boxtree/css-display-3.html": [
+   "D1303 ::marker"
+  ],
+  "test/chromediff/letter-memo.html": [
+   "D1303 ::marker"
+  ],
+  "test/clip/css-shapes-1.html": [
+   "D1303 ::marker"
+  ],
+  "test/counters/css-lists-3-ed.html": [
+   "D1303 ::marker"
+  ],
+  "test/driver/render/doc.html": [
+   "D1305 column-rule style"
+  ],
+  "test/firstletter/css-pseudo-4.html": [
+   "D1303 ::marker"
+  ],
+  "test/flex/css-flexbox-1.html": [
+   "D1303 ::marker"
+  ],
+  "test/gradient/css-images-4.html": [
+   "D1303 ::marker"
+  ],
+  "test/logical/css-logical-1.html": [
+   "D1303 ::marker"
+  ],
+  "test/multicol/css-multicol-1.html": [
+   "D1303 ::marker"
+  ],
+  "test/pagefloats/css-page-floats-3.html": [
+   "D1303 ::marker"
+  ],
+  "test/selectors/selectors-4.html": [
+   "D1303 ::marker"
+  ],
+  "test/surface/compositing-1.html": [
+   "D1303 ::marker"
+  ],
+  "test/wm/css-writing-modes-4.html": [
+   "D1303 ::marker"
+  ],
+  "test/xref/css-content-3.html": [
+   "D1303 ::marker"
+  ]
+ },
+ "method": "Go driver before/after over every tracked test/ HTML, small docs 0-59 and books 3/12/48; each changed input rendered by the Rust, Java and C# after-drivers; attribution = before == after once one feature is ablated from the source"
+}

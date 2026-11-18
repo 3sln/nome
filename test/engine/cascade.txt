@@ -144,9 +144,10 @@ case shadow-sheet
 <div><template shadowrootmode=open><style>span { color: red }</style><slot></slot></template><span>x</span></div>
 
 # AND IT DOES NOT REACH OUTSIDE ITS TREE, which is what the depth is FOR and the
-# case above cannot say: the `<span>` in the div is SLOTTED into the shadow tree,
-# so a shadow sheet reaches it either way -- the one outside is the element that
-# says whether the sheet is encapsulated at all. Red inside, canvastext outside.
+# case above cannot say. css-scoping-1 3: a shadow tree's rules match only in
+# that tree, crossing by `:host`, `::slotted()` and `::part()` -- so the slotted
+# `<span>`, a light-tree element, is not reached by `span` either, and BOTH spans
+# answer canvastext (D860; this comment said `red inside` until D1308).
 case a-shadow-sheet-does-not-reach-outside-its-tree
 <div><template shadowrootmode=open><style>span { color: red }</style><slot></slot></template><span>x</span></div><span>y</span>
 

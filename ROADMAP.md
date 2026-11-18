@@ -83,8 +83,14 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   SASLprep of passwords, PDF/UA `/Contents` on link annotations (veraPDF
   7.18.1/7.18.5, pre-existing), `<a rel=attachment>`, attachments from the resolver, encryption in
   the wasm binding (no random source).
-- [ ] **B5 — Small cascade/paint fixes.** `list-style: inside`, `::marker` colour,
-  parent clearance, non-solid `column-rule`, shadow-sheet scoping, `revert` on pseudos.
+- [x] **B5 — Small cascade/paint fixes** (D1303-D1308). `list-style: inside` is the
+  position (css-values-4 4.2's claim rule); a `::marker`'s colour, font properties,
+  `white-space`, `direction` and `unicode-bidi` style its text; `clear` ignores the
+  element's own descendant floats (CSS 2.1 9.5.2); every `column-rule-style` is drawn
+  (dashed, dotted, double, groove/ridge, inset/outset as ridge/groove); `revert` and
+  `revert-layer` roll back within a pseudo-element's cascade. Shadow-sheet scoping
+  had landed in D860; only a stale corpus comment remained. Left: `::marker`
+  animation/transition properties and `text-combine-upright`.
 - [ ] **B6 — Images and watermarks.** GIF/JP2 production callers, EXIF orientation,
   page-anchored `background-attachment: fixed`, the CD29 leftovers.
 - [ ] **B7 — Framework CSS.** `@container`, `line-clamp`, subgrid on the page,
@@ -16063,7 +16069,7 @@ issues if nome ever needs them.
   `or-used-inline`'s two facts (does the content line-wrap, does it
   fragment) are a layout's own, and multicol-on-the-page is where they
   would come from once it runs.
-- **`column-rule`'s non-solid styles.** S5 (D1012) paints a solid fill per
+- ~~**`column-rule`'s non-solid styles.**~~ **DONE (D1306).** S5 (D1012) paints a solid fill per
   rule and draws NOTHING for any other style (pinned by a `double` row);
   `dashed`/`dotted`/`double`/etc. are the same vocabulary `nome.border`
   already has for an element's own border (`db-run`, `bd-thirds`,
@@ -16091,7 +16097,7 @@ issues if nome ever needs them.
   fragment and completes atomic inline snapshots before paint. Paint uses the placed fragment's padding for background origin,
   clip and replaced-content insets. Percentage radii already use the painted
   border-box dimensions. Box-shadow production painting remains a separate leaf.
-- **Parent clearance must exclude its own descendant floats.** The D1165
+- ~~**Parent clearance must exclude its own descendant floats.**~~ **DONE (D1305).** The D1165
   dispatch fixture reproduced `clear:both` on an otherwise separated container
   shifting it by its own 48px/24px float height. Omitting the redundant clear
   leaves Chrome pixels identical; the production fix remains separate.
@@ -16313,7 +16319,7 @@ issues if nome ever needs them.
   the same property are being described by two different levels, and a
   future disagreement need not be as harmless. D553.
 
-- **`<custom-ident>` does not exclude the keywords valid beside it**, and
+- ~~**`<custom-ident>` does not exclude the keywords valid beside it**~~ **DONE (D1303): css-values-4 4.2's claim rule in `solve`.** And
   `list-style: inside` is the case. CSS Values says a keyword that is
   valid at a position is excluded from a `<custom-ident>` there; nome
   does not apply that, so `inside` reads as a `list-style-position` AND
@@ -16490,7 +16496,7 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
     them is a CRAFTED bundle: take a valid one and change one cell. Doing that
     identically in four arms is the work, and it is what the leaf is for.
 
-* **A SHADOW SHEET'S RULES ARE NOT SCOPED TO ITS TREE**, found by P7.2 slice 2's
+* ~~**A SHADOW SHEET'S RULES ARE NOT SCOPED TO ITS TREE**~~ **DONE (D860; the stale corpus comment corrected in D1308)**, found by P7.2 slice 2's
   mutations and present in every arm, so it is a defect and not a port's mistake.
   `test/engine/cascade.txt`'s `a-shadow-sheet-does-not-reach-outside-its-tree`
   puts a `<style>span { color: red }</style>` inside a declarative shadow root and
@@ -16516,7 +16522,7 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
     fixtures already hold the machinery that knows a scoping root, and the corpus
     pins the current answer in all three arms so the fix will show as a change.
 
-* **`revert` ON A PSEUDO-ELEMENT NEVER ROLLS BACK**, found by P7.1 slice 6a's
+* ~~**`revert` ON A PSEUDO-ELEMENT NEVER ROLLS BACK**~~ **DONE (D1307)**, found by P7.1 slice 6a's
   corpus and present in ALL THREE HOSTS, so it is a defect and not a port's
   mistake. A pseudo pass adds only the OVERALL winner to its arena
   (`addTo(style, el, row, origin, 1, w, cand)`), where the element pass also adds
@@ -16966,3 +16972,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1305 | `clear` DOES NOT CONSIDER THE ELEMENT'S OWN FLOATS | B5 item 21 (parking lot, D1165). CSS 2.1 9.5.2: `the 'clear' property does not consider floats inside the element itself`. The block walk measures a child before deciding its clearance, and the measuring pass had already pushed the child's descendants' floats into the shared arena, so a clearfix-era `clear: both` container moved down by its own float's height (48px in the D1165 fixture). Kin only: `fl-clear-upto` in `nome.floats` reads only the floats before a row; `nome.blocklayout` passes the rows that were there before the child was measured (`qmark`). 3 `bb engine` rows (own float, nested float, and a preceding 30px float still clearing it = 22.5pt), all 3 RED at HEAD (582.75pt). All three mutants RED. Inventory: no input changed. |
 | [x] | D1306 | EVERY `column-rule-style` IS DRAWN | B5 item 22. css-multicol-1 4.4: `<line-style>` values are interpreted as in the collapsing border model. D1012 drew `solid` only and nothing for any other style. Kin only: `db-rules` in `nome.dlbuild` draws a non-solid rule as the LEFT side of a box the rule's width wide and the column's height through `db-bands`, so `double` is two thirds, `groove`/`ridge` two shaded halves and `dotted`/`dashed` `db-run`'s marks in the rule's clip; CSS 2.1 17.6.2's collapsing model draws `inset` as `ridge` and `outset` as `groove`. `solid` keeps its single fill (byte-identical). The D1012 row `and a double column rule is not drawn yet` pinned the parked answer and now wants two 2px lines at 6208 and 6464 LU (derived in the row). 7 new `bb engine` rows, 5 RED at HEAD. SPEC §5's column-rule sentence updated. All three mutants RED. INVENTORY: 1 changed input, test/driver/render/doc.html's `column-rule-style: dashed`, byte-identical before/after with the style ablated to solid; four hosts agree. |
 | [x] | D1307 | `revert` ON A PSEUDO-ELEMENT ROLLS BACK IN ITS OWN CASCADE | B5 item 24 (parking lot, P7.1 slice 6a). css-cascade-4 7.3. A pseudo-element's arena held only each property's overall winner, so `cv-specified` had no lower origin or layer to roll back to and `p::before { color: revert }` with a user `p::before { color: green }` answered `canvastext`. Kin only: `cw-styles` in `nome.cascadeloop` writes the per-origin and per-layer rows for a pseudo-element too, as for an element. Every host calls it, so all four move together. `kin/scripts/cascadewalk.go`, `bb cascade`'s and `bb computed`'s independent full walk, does the same; `cascadelooptest`'s pseudo law now counts 3 rows. 3 `bb engine` rows (user origin, the element's value with nothing below, `revert-layer`), 2 RED at HEAD. All three mutants RED. Inventory: no input changed. |
+| [x] | D1308 | B5 CLOSES: SHADOW-SHEET SCOPING HAD LANDED IN D860, AND THE BATCH'S EVIDENCE | B5 item 23 needed no code: D860 scoped a shadow tree's rules to its tree (css-scoping-1 3), and the parking-lot entry and `test/engine/cascade.txt`'s comment ("red inside") were stale -- the slotted span is a light-tree element, so both spans answer canvastext in four hosts; the comment is corrected and the entry struck. ROADMAP's B5 ticked, the backlog and parking lot updated. EVIDENCE for D1303-D1307 (data/d1303-d1308): MUTANTS 15 of 15 RED, three engine runs of one mutant per item each, kin restored byte-for-byte after each. INVENTORY, base cbd50c5c vs the batch: 1,070 inputs (every test/ HTML, small docs 0-59, books 3/12/48), 1,051 byte-identical, 19 changed, all attributed by ablating one feature from the source (18 `::marker`, 1 dashed `column-rule`), every changed PDF identical in Go, Rust, Java and C#. PERF (interleaved CPU, user+sys of one driver process per document, 5 rounds, two runs): median ratios after/before, run 1 / run 2: Go small60 0.98/1.02, book12 1.00/1.02, book48 1.05/0.95; Rust small60 1.05/0.99, book12 1.00/1.06, book48 1.02/1.05 (load 17-40) -- signs flip between runs, so noise; small docs are byte-identical, and the books now style their `::marker` (D1304), which is new work they ask for. GATES (local, final tree before rebase): engine (+21 rows), unit, limits, identity, driver, check, harnesses, cascade, computed, values, ua, boxtree, multicol, floats, paint, border, marker, counters, selectors, embedders, driverua, driverboxtree, driverrows, driverdocs cascade/computed, textcomplete, fonts, fuzz-replay, wpt, reftest, acceptance-check, acceptance --verify and chromediff green; api-diff, seams, release-check, docs --lint, gen kin/hello.kin green. `repeat` hit its 1800s cap twice with its Go arm passing (the Rust arm under load 30-60), not counted. Unit and engine re-run on the rebased tree. |

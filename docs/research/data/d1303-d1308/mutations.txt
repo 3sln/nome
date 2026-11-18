@@ -1,0 +1,139 @@
+B5 mutants (D1303-D1307): three `bb engine -v` runs, one mutant per item each, kin restored byte-for-byte after each run (cmp against the saved tree).
+
+== the mutants (file, original, mutant)
+SETS = {
+ 'A': [
+  ('shorthand', '''  (if (== (fits-keyword work accs vals n b toks flags mprog mops mstack mctx
+                        (longhand-at prop k) at)
+          1)
+    (return 0))''', '''  (if (>= 0 0)
+    (return 0))'''),
+  ('generated', '''                              (node-put nodes c (nf-parent) w))''', '''                              (node-put nodes c (nf-parent) -1))'''),
+  ('blocklayout', '''(fl-clear-upto flts (- cw 1) hyp
+                                                          (quot qmark 5))''', '''(fl-clear-upto flts (- cw 1) hyp
+                                                          (fl-n flts))'''),
+  ('dlbuild', '''    (if (== style (bd-inset)) (set style (bd-ridge)))''', '''    (if (== style (bd-inset)) (set style (bd-groove)))'''),
+  ('cascadeloop', '''        ^I32 full 1
+        ^:mut ^I32 rows 0''', '''        ^:mut ^I32 full 0
+        ^:mut ^I32 rows 0'''),
+ ],
+ 'B': [
+  ('values', '''          (if (== (cells-at flags 1) 1)
+            (return 0))))''', '''          (if (== (cells-at flags 1) 7)
+            (return 0))))'''),
+  ('generated', '''  (if (== (gn-name-starts prop 5 99 111 108 111 114 0 1) 1) (return 1))
+  (if (== (gn-name-starts prop 6 119 104 105 116 101 45 0) 1) (return 1))''', '''  (if (== (gn-name-starts prop 6 119 104 105 116 101 45 0) 1) (return 1))'''),
+  ('floats', '''    (if (< upto n) (set n upto))''', '''    (if (< upto 0) (set n upto))'''),
+  ('dlbuild', '''             (and (== (bs-runs borders box (bs-rule)) 0)''', '''             (and (>= 0 0)'''),
+  ('cascadeloop', '''                    (while (<= o (or-author))''', '''                    (while (< o 0)'''),
+ ],
+ 'C': [
+  ('shorthand', '''    (cells-push flags 0)
+    (cells-push flags 1)
+    (cells-push work at)''', '''    (cells-push flags 0)
+    (cells-push flags 0)
+    (cells-push work at)'''),
+  ('generated', '''  (if (== (gn-name-starts prop 4 102 111 110 116 0 0 0) 1) (return 1))
+  (if (== (gn-name-starts prop 5 99 111 108 111 114 0 1) 1) (return 1))
+  (if (== (gn-name-starts prop 6 119 104''', '''  (if (== (gn-name-starts prop 5 99 111 108 111 114 0 1) 1) (return 1))
+  (if (== (gn-name-starts prop 6 119 104'''),
+  ('blocklayout', '''(fl-clear-upto flts (- cw 1) hyp
+                                                          (quot qmark 5))''', '''(fl-clear-upto flts (- cw 1) hyp
+                                                          qmark)'''),
+  ('dlbuild', '''          (do (if (== q (bd-left))''', '''          (do (if (== q (bd-right))'''),
+  ('cascadeloop', '''                        (if (== lb c3)''', '''                        (if (== lb -5)'''),
+ ],
+}
+
+== set A: failing rows
+    list-style: a lone `inside` is the position, not a counter style
+      want "inside disc"
+      got  "outside disc"
+    ::marker: its colour paints the marker
+      want "1 1"
+      got  "0 2"
+    ::marker: and its font-size sizes it
+      want "true true"
+      got  "false true"
+    parent clearance: a container's own float does not push it down
+      want "0 618.75"
+      got  "0 582.75"
+    parent clearance: nor a float deeper inside it
+      want "0 618.75"
+      got  "0 582.75"
+    parent clearance: a float before it still clears it (30px = 22.5pt)
+      want "0 596.25"
+      got  "0 582.75"
+    column-rule: inset draws as ridge and outset as groove
+      want "true true"
+      got  "false true"
+    revert on a pseudo-element: rolls back to the user origin
+      want "green"
+      got  "canvastext"
+    revert-layer on a pseudo-element: rolls back to the layer below
+      want "blue"
+      got  "canvastext"
+  engine: 3856 of 3865 (99.8%)
+exit status 1
+Error while executing task: engine
+
+== set B: failing rows
+    list-style: a lone `inside` is the position, not a counter style
+      want "inside disc"
+      got  "outside disc"
+    ::marker: its colour paints the marker
+      want "1 1"
+      got  "0 2"
+    parent clearance: a container's own float does not push it down
+      want "0 618.75"
+      got  "0 582.75"
+    parent clearance: nor a float deeper inside it
+      want "0 618.75"
+      got  "0 582.75"
+    parent clearance: a float before it still clears it (30px = 22.5pt)
+      want "0 596.25"
+      got  "0 582.75"
+    column-rule: dashed is marks of twice the width in the rule's clip
+      want "3 true true"
+      got  "0 false false"
+    column-rule: dotted is more marks than dashed
+      want "true true"
+      got  "false false"
+    revert on a pseudo-element: rolls back to the user origin
+      want "green"
+      got  "canvastext"
+  engine: 3857 of 3865 (99.8%)
+exit status 1
+Error while executing task: engine
+
+== set C: failing rows
+    list-style: a lone `inside` is the position, not a counter style
+      want "inside disc"
+      got  "outside disc"
+    ::marker: and its font-size sizes it
+      want "true true"
+      got  "false true"
+    parent clearance: a float before it still clears it (30px = 22.5pt)
+      want "0 596.25"
+      got  "0 582.75"
+    column-rule: dashed is marks of twice the width in the rule's clip
+      want "3 true true"
+      got  "3 false true"
+    column-rule: double is two lines of a third
+      want "2 true true"
+      got  "2 false false"
+    column-rule: groove is dark then light
+      want "true 1"
+      got  "false 1"
+    column-rule: ridge is light then dark
+      want "true 1"
+      got  "false 1"
+    revert-layer on a pseudo-element: rolls back to the layer below
+      want "blue"
+      got  "canvastext"
+    and a double column rule is two lines of a third
+      want "F6208,2560 F6464,2560 F0,0 F7040,0"
+      got  "F6592,0 F6336,0 F0,0 F7040,0"
+  engine: 3856 of 3865 (99.8%)
+exit status 1
+Error while executing task: engine
