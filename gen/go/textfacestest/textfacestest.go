@@ -165,10 +165,10 @@ func TestTheCoverageRowsArePastTheRestOfTheMemo(t *testing.T) {
 	var bad int32 = 0
 	var i int32 = 0
 	var cut int32 = textfaces.TfMemoInit(memo, 4, 2)
-	port.AssertEq(t, cut, ((3+(2*4))+2)+((3*1024)+(2*128)), "nodes, weights, em squares, the count, the hash rows, then 128 a face")
+	port.AssertEq(t, cut, (((3+(2*4))+2)+((3*1024)+(2*128)))+(((2*2)+4)+(2+(2*256))), "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node and the missing-glyph list (D1299)")
 	port.CellsSet(memo, 10, 1000)
 	port.CellsSet(memo, 11, 2048)
-	for i < (port.CellsLen(memo) - 256) {
+	for i < (port.CellsLen(memo) - (256 + (8 + 514))) {
 		port.CellsPush(before, port.CellsAt(memo, i))
 		i += 1
 	}
@@ -197,5 +197,148 @@ func TestTheCoverageRowsArePastTheRestOfTheMemo(t *testing.T) {
 	}
 	port.AssertEq(t, bad, 0, "and nothing before the coverage rows moved")
 	port.AssertEq(t, textfaces.TfUpem(memo, 1), 2048, "face 1's em square is still its own")
-	port.AssertEq(t, port.CellsAt(memo, port.CellsLen(memo)-128), 0, "face 1's NUL is held, an answer of nought")
+	port.AssertEq(t, port.CellsAt(memo, port.CellsLen(memo)-(128+(8+514))), 0, "face 1's NUL is held, an answer of nought")
+}
+
+var vkFont [144]int32 = [144]int32{
+	0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, 102, 118, 97, 114,
+	0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 116, 0, 1, 0, 0,
+	0, 16, 0, 2, 0, 5, 0, 20, 0, 0, 0, 0, 119, 103, 104, 116,
+	0, 100, 0, 0, 1, 144, 0, 0, 3, 132, 0, 0, 0, 0, 1, 0,
+	119, 100, 116, 104, 0, 50, 0, 0, 0, 100, 0, 0, 0, 150, 0, 0,
+	0, 0, 1, 0, 115, 108, 110, 116, 255, 244, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 1, 0, 111, 112, 115, 122, 0, 8, 0, 0,
+	0, 14, 0, 0, 0, 72, 0, 0, 0, 0, 1, 0, 105, 116, 97, 108,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0,
+}
+
+func vkKey(out *port.Cells, k int32) int32 {
+	outV := out.V
+	if k >= int32(len(outV)) {
+		return -999
+	}
+	return outV[k]
+}
+
+func vkSparse(rows *port.Cells, el int32, slot int32, at int32, n int32) int32 {
+	port.CellsPush(rows, el)
+	port.CellsPush(rows, slot)
+	port.CellsPush(rows, at)
+	port.CellsPush(rows, n)
+	port.CellsPush(rows, -1)
+	return 0
+}
+
+func TestAVariableFaceIsKeyedByTheElementStyle(t *testing.T) {
+	var txt []byte = port.TextBlob("V700italicoblique 5deg75%'wght' 250, 'ZZZZ' 3noneoblique 30degSbold")
+	var desc []byte = port.TextBlob("V;;;")
+	var toks *port.Cells = port.NewCells()
+	var ff *port.Cells = port.NewCells()
+	var fnm *port.Cells = port.NewCells()
+	var ftx *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var fb *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	for i < 144 {
+		port.BytesPush(fb, vkFont[i])
+		i += 1
+	}
+	csstokens.CssTokenize(toks, desc)
+	fontpick.FpDescribe(desc, toks, ff, fnm, ftx, port.NewCells(), port.NewCells())
+	i = 0
+	for i < 8 {
+		node(nodes, dom.NkElement(), -1)
+		port.CellsPush(sizes, 1024)
+		i += 1
+	}
+	port.CellsSet(sizes, 6, 896)
+	blank(rows, 8)
+	put(rows, 0, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 1, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 2, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 3, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 4, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 5, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 6, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 7, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 0, usedtext.UsFontWeight(), 1, 3)
+	put(rows, 1, usedtext.UsFontStyle(), 4, 6)
+	put(rows, 2, usedtext.UsFontStyle(), 10, 12)
+	put(rows, 3, usedtext.UsFontStretch(), 22, 3)
+	put(rows, 5, usedtext.UsFontWeight(), 1, 3)
+	put(rows, 7, usedtext.UsFontStyle(), 49, 13)
+	var start int32 = port.CellsLen(rows)
+	vkSparse(rows, 4, usedtext.UsFontVariationSettings(), 25, 20)
+	vkSparse(rows, 5, usedtext.UsFontOpticalSizing(), 45, 4)
+	port.CellsPush(rows, start)
+	port.CellsPush(rows, 2)
+	port.CellsPush(rows, -1156001)
+	textfaces.TfMemoInit(memo, 8, 1)
+	port.AssertEq(t, textfaces.TfVfFace(port.BytesBlob(fb), 0, 0, ff, fnm, memo), 1, "a variable face")
+	port.AssertEq(t, textfaces.TfFaceKind(memo, 0), 1, "kept as one")
+	textfaces.TfFaceSizes(memo, sizes, 1024)
+	port.AssertEq(t, textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 0, 0, out), 1, "weight 700 is an instance")
+	port.AssertEq(t, vkKey(out, 0), 0, "no synthesis: the face reaches 900")
+	port.AssertEq(t, vkKey(out, 1), 5, "five axes")
+	port.AssertEq(t, vkKey(out, 2), 700*65536, "wght is the weight")
+	port.AssertEq(t, vkKey(out, 3), 100*65536, "wdth the default")
+	port.AssertEq(t, vkKey(out, 5), 16*65536, "opsz the used size, 16px")
+	textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 1, 0, out)
+	port.AssertEq(t, vkKey(out, 6), 65536, "italic is ital 1")
+	port.AssertEq(t, vkKey(out, 4), 0, "and leaves slnt where ital answers")
+	textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 2, 0, out)
+	port.AssertEq(t, vkKey(out, 4), -5*65536, "oblique 5deg is slnt -5")
+	port.AssertEq(t, vkKey(out, 6), 0, "and not ital")
+	port.AssertEq(t, vkKey(out, 0), 0, "nor a synthetic oblique")
+	textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 3, 0, out)
+	port.AssertEq(t, vkKey(out, 3), 75*65536, "font-stretch 75% is wdth 75")
+	textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 4, 0, out)
+	port.AssertEq(t, vkKey(out, 2), 250*65536, "font-variation-settings sets wght; an axis the font lacks is no axis")
+	textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 5, 0, out)
+	port.AssertEq(t, vkKey(out, 5), 14*65536, "font-optical-sizing: none leaves opsz at its default")
+	port.AssertEq(t, textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 6, 0, out), 0, "14px and nothing else asked is the face as it is")
+	textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 7, 0, out)
+	port.AssertEq(t, vkKey(out, 4), -12*65536, "an angle past the face's range is clamped to it")
+}
+
+func TestAStaticFaceIsSynthesizedWhereItLacksTheStyle(t *testing.T) {
+	var txt []byte = port.TextBlob("V700italicoblique 5deg75%'wght' 250, 'ZZZZ' 3noneoblique 30degSbold")
+	var desc []byte = port.TextBlob("S;400;normal;normal")
+	var toks *port.Cells = port.NewCells()
+	var ff *port.Cells = port.NewCells()
+	var fnm *port.Cells = port.NewCells()
+	var ftx *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var i int32 = 0
+	csstokens.CssTokenize(toks, desc)
+	fontpick.FpDescribe(desc, toks, ff, fnm, ftx, port.NewCells(), port.NewCells())
+	for i < 4 {
+		node(nodes, dom.NkElement(), -1)
+		i += 1
+	}
+	blank(rows, 4)
+	put(rows, 0, usedtext.UsFontWeight(), 63, 4)
+	put(rows, 1, usedtext.UsFontStyle(), 4, 6)
+	put(rows, 2, usedtext.UsFontWeight(), 63, 4)
+	put(rows, 3, usedtext.UsFontWeight(), 1, 3)
+	var start int32 = port.CellsLen(rows)
+	vkSparse(rows, 2, usedtext.UsFontSynthesisWeight(), 45, 4)
+	vkSparse(rows, 3, usedtext.UsFontSynthesis(), 4, 0)
+	port.CellsPush(rows, start)
+	port.CellsPush(rows, 2)
+	port.CellsPush(rows, -1156001)
+	textfaces.TfMemoInit(memo, 4, 1)
+	port.AssertEq(t, textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 0, 0, out), 1, "bold in a face that stops at 400")
+	port.AssertEq(t, (vkKey(out, 0)*10)+vkKey(out, 1), 10, "is a synthetic bold, no axes")
+	textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 1, 0, out)
+	port.AssertEq(t, vkKey(out, 0), 2, "italic in an upright face is a synthetic oblique")
+	port.AssertEq(t, textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 2, 0, out), 0, "font-synthesis-weight: none")
+	port.AssertEq(t, textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 3, 0, out), 1, "an empty font-synthesis names nothing to forbid")
 }

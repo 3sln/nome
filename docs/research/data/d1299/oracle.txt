@@ -1,0 +1,20 @@
+D1299 instancer vs HarfBuzz 14.3.1 hb-subset --instance (glyf points/bounds, hmtx advances+lsb via nome's subset of the derived face; hhea/OS-2/post metrics from the derived face), tolerance 1 font unit
+InterVariable opsz=14 wght=100: glyphs 180 points 3173 maxdiff 0 bad 0 hmtx bad 0
+InterVariable opsz=14 wght=400: glyphs 180 points 3173 maxdiff 0 bad 0 hmtx bad 0
+InterVariable opsz=14 wght=700: glyphs 180 points 3173 maxdiff 1 bad 0 hmtx bad 0
+InterVariable opsz=14 wght=900: glyphs 180 points 3173 maxdiff 0 bad 0 hmtx bad 0
+InterVariable opsz=16 wght=300: glyphs 180 points 3173 maxdiff 1 bad 0 hmtx bad 0
+InterVariable opsz=20.5 wght=333: glyphs 180 points 3173 maxdiff 1 bad 0 hmtx bad 0
+InterVariable opsz=28 wght=550: glyphs 180 points 3173 maxdiff 0 bad 0 hmtx bad 0
+InterVariable opsz=32 wght=900: glyphs 180 points 3173 maxdiff 0 bad 0 hmtx bad 0
+RobotoFlexVariable wght=100 wdth=25 slnt=-10: glyphs 22 points 401 maxdiff 0 bad 0 hmtx bad 0
+RobotoFlexVariable wght=1000 wdth=151 slnt=0: glyphs 22 points 401 maxdiff 0 bad 0 hmtx bad 0
+RobotoFlexVariable wght=400 wdth=75 slnt=-5: glyphs 22 points 401 maxdiff 0 bad 0 hmtx bad 0
+RobotoFlexVariable wght=700 wdth=100 slnt=0: glyphs 22 points 401 maxdiff 1 bad 0 hmtx bad 0
+RobotoFlexVariable wght=250 wdth=125 slnt=-10: glyphs 22 points 401 maxdiff 1 bad 0 hmtx bad 0
+RobotoFlex (13 axes, ASCII) 14,700,0,100,0,96,79,468,712,514,750,-203,738: glyphs 110 points 2140 maxdiff 1 bad 0 hmtx bad 0
+RobotoFlex (13 axes, ASCII) 8,1000,-200,25,-10,175,135,603,760,570,854,-98,788: glyphs 110 points 2140 maxdiff 0 bad 0 hmtx bad 0
+RobotoFlex (13 axes, ASCII) 72,250,75,151,-5,50,40,400,600,450,700,-250,600: glyphs 110 points 2140 maxdiff 1 bad 0 hmtx bad 0
+hb-shape of the derived program == hb-shape --variations=opsz=14,wght=900 (Inter ASCII, kerning with GPOS devices): identical
+hb-shape of the derived program == hb-shape --variations=opsz=32,wght=100 (Inter ASCII, kerning with GPOS devices): identical
+hb-shape of the derived program == hb-shape --variations=opsz=20,wght=650 (Inter ASCII, kerning with GPOS devices): identical

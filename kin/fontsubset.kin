@@ -42,11 +42,12 @@
 ;; which is not laziness: a table this does not understand is a table it
 ;; cannot damage.
 (ns nome.fontsubset
-  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [blob-len cells-len cells-at cells-push cells-drop cells-set]]
             [nome.fontbytes :refer [fb-u8 fb-u16]]
             [nome.cmap :refer [table-offset]]
-            [nome.metrics :refer [glyph-count]]
+            [nome.metrics :refer [glyph-count advance]]
+            [nome.faceinstance :refer [vi-state vi-glyph-encode]]
             [nome.outline :refer [og-glyph-start og-glyph-end og-empty
                                   og-contour-count]]
             [kin.lang :refer [defn return let set while if comment do and
@@ -454,6 +455,33 @@
   (sb-copy b (table-offset b tag) (sb-table-len b tag) out)
   (return 0))
 
+(defn ^I32 sb-write-derived [^Blob b ^Cells keep ^Cells lo ^I32 tag ^Cells dg ^Cells lsbs
+                             ^:mut ^Cells out]
+  (comment "A derived face's table: its encoded glyphs, a full `hmtx` of its")
+  (comment "advances and the kept glyphs' new bearings, an `hhea` that says")
+  (comment "so; the rest as any face's.")
+  (if (== tag (sb-tag-glyf))
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len dg)) (do (cells-push out (cells-at dg i)) (set i (+ i 1))))
+      (if (== (cells-len dg) 0) (cells-push out 0))
+      (return 0)))
+  (if (== tag (sb-tag-hmtx))
+    (let [^I32 ng (glyph-count b) ^:mut ^I32 g 0]
+      (while (< g ng)
+        (do (sb-put16 out (advance b g))
+            (sb-put16 out (cells-at lsbs g))
+            (set g (+ g 1))))
+      (return 0)))
+  (if (== tag (sb-tag-hhea))
+    (let [^I32 at (cells-len out)]
+      (sb-copy b (table-offset b tag) (sb-table-len b tag) out)
+      (if (>= (sb-table-len b tag) 36)
+        (let [^I32 ng (glyph-count b)]
+          (cells-set out (+ at 34) (quot (bit-and ng 65535) 256))
+          (cells-set out (+ at 35) (bit-and ng 255))))
+      (return 0)))
+  (return (sb-write-table b keep lo tag out)))
+
 (defn ^I32 sb-present [^Blob b]
   (let [^:mut ^I32 c 0
         ^:mut ^I32 i 0]
@@ -502,6 +530,11 @@
   (cells-drop dir 0)
   (if (== (sb-ready b) 0)
     (return (sb-not-truetype)))
+  (comment "B3 (D1299): A DERIVED FACE'S KEPT GLYPHS ARE WRITTEN HERE, moved")
+  (comment "to its instance and synthesized (`vi-glyph-encode`), with the")
+  (comment "left bearings its `hmtx` then carries; every other face's are")
+  (comment "copied.")
+  (let [^Cells st (new-cells) ^I32 derived (vi-state b st) ^Cells dg (new-cells) ^Cells lsbs (new-cells)]
   (comment "1. Where each kept glyph lands, which is `loca` outright.")
   (let [^I32 ng (glyph-count b)
         ^:mut ^I32 at 0
@@ -509,7 +542,10 @@
     (cells-push lo 0)
     (while (< g ng)
       (do (if (== (sb-kept keep g) 1)
-            (set at (+ at (sb-glyph-len b g))))
+            (if (== derived 1)
+              (do (cells-push lsbs (vi-glyph-encode b g st dg)) (set at (cells-len dg)))
+              (set at (+ at (sb-glyph-len b g))))
+            (cells-push lsbs 0))
           (cells-push lo at)
           (set g (+ g 1)))))
   (comment "2. The header, and a directory of zeros to come back to.")
@@ -531,7 +567,9 @@
       (do (let [^I32 tag (sb-tag-at i)]
             (if (== (sb-has b tag) 1)
               (do (let [^I32 off (cells-len out)]
-                    (sb-write-table b keep lo tag out)
+                    (if (== derived 1)
+                      (sb-write-derived b keep lo tag dg lsbs out)
+                      (sb-write-table b keep lo tag out))
                     (if (== tag (sb-tag-head))
                       (do (comment "`checkSumAdjustment` is zero while the")
                           (comment "file is being summed -- the")
@@ -569,7 +607,7 @@
     (comment "itself set to zero.")
     (if (>= headat 0)
       (do (let [^I64 total (sb-sum out 0 (cells-len out))]
-            (sb-set32 out (+ headat 8) (- (sb-magic) total))))))
+            (sb-set32 out (+ headat 8) (- (sb-magic) total)))))))
   (return (sb-ok)))
 
 ;; ------------------------------------------------------------- the probe

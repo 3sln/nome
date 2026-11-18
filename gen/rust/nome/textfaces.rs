@@ -5,14 +5,18 @@ use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::cmap::*;
 use crate::nome::csstokens::*;
+use crate::nome::cssvalues::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::faceinstance::*;
+use crate::nome::featuretags::*;
 use crate::nome::fontfeatures::*;
 use crate::nome::fontmatch::*;
 use crate::nome::fontpick::*;
 use crate::nome::linebox::*;
 use crate::nome::lu::*;
 use crate::nome::metrics::*;
+use crate::nome::outline::*;
 use crate::nome::paintfill::*;
 use crate::nome::para::*;
 use crate::nome::sizing::*;
@@ -20,6 +24,7 @@ use crate::nome::tags::*;
 use crate::nome::urange::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
+use crate::nome::varmath::*;
 
 pub fn tf_box_parents(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Every box's parent, -1 for the root: a box's children are a
@@ -83,6 +88,18 @@ pub(crate) fn tf_memo_hash(memo: &mut crate::port::Cells) -> i32 {
 pub(crate) fn tf_memo_ascii(memo: &mut crate::port::Cells) -> i32 {
     return tf_memo_hash(memo) + (3 * tf_hash_rows());
 }
+pub(crate) fn tf_memo_vf(memo: &mut crate::port::Cells) -> i32 {
+    return tf_memo_ascii(memo) + (crate::port::cells_at(memo, 1) * 128);
+}
+pub(crate) fn tf_memo_sizes(memo: &mut crate::port::Cells) -> i32 {
+    return tf_memo_vf(memo) + (crate::port::cells_at(memo, 1) * 2);
+}
+pub(crate) fn tf_memo_missing(memo: &mut crate::port::Cells) -> i32 {
+    return tf_memo_sizes(memo) + crate::port::cells_at(memo, 0);
+}
+pub fn tf_missing_cap() -> i32 {
+    return 256;
+}
 pub fn tf_face_count(memo: &mut crate::port::Cells) -> i32 {
     // How many faces the set was built over.
     return crate::port::cells_at(memo, 1);
@@ -127,7 +144,147 @@ pub fn tf_memo_init(mut memo: &mut crate::port::Cells, nodes: i32, nf: i32) -> i
         crate::port::cells_push(memo, -1);
         a += 1;
     }
+    let mut v: i32 = 0;
+    while v < nf {
+        crate::port::cells_push(memo, 0);
+        crate::port::cells_push(memo, -1);
+        v += 1;
+    }
+    crate::port::cells_fill(memo, nodes, -1);
+    crate::port::cells_fill(memo, 2 + (2 * tf_missing_cap()), 0);
     return crate::port::cells_len(memo);
+}
+pub(crate) fn tf_user_at(v: i32, scale: i32) -> i32 {
+    // A 16.16 user-space value at `scale` units a unit, rounded.
+    let n: i64 = (v as i64) * (scale as i64);
+    if n < (0 as i64) {
+        return 0 - (((((0 as i64) - n) + (32768 as i64)) / (65536 as i64)) as i32);
+    }
+    return ((n + (32768 as i64)) / (65536 as i64)) as i32;
+}
+pub(crate) fn tf_part_said(toks: &mut crate::port::Cells, k: i32) -> i32 {
+    // 1 when part `k` of a `family;weight;style;stretch` descriptor
+    // holds a value, 0 when the rule left that descriptor out.
+    let mut i: i32 = 0;
+    let mut part: i32 = 0;
+    while i < crate::port::cells_len(toks) {
+        let kind: i32 = crate::port::cells_at(toks, i);
+        if kind == ct_semicolon() {
+            part += 1;
+        } else if (part == k) && (kind < 25) {
+            if (kind != ct_whitespace()) && (kind != ct_comment()) {
+                return 1;
+            }
+        }
+        i += 3;
+    }
+    return 0;
+}
+pub(crate) fn tf_program_style(fb: &[u8]) -> i32 {
+    // What a font program says of itself, as Skia reads a typeface:
+    // 4 when bold (OS/2 usWeightClass 600 or more, or head's macStyle
+    // bold bit), plus 8 when italic (OS/2 fsSelection's or macStyle's
+    // italic bit). Chrome synthesizes neither over a program that is
+    // already so (`FontCustomPlatformData`: `bold && !isBold()`), so a
+    // bold font declared at the initial weight is not made bolder.
+    let os2: i32 = va_table(fb, 1330851634);
+    let head: i32 = va_table(fb, 1751474532);
+    let mut bold: i32 = 0;
+    let mut italic: i32 = 0;
+    if head >= 0 {
+        let mac: i32 = (crate::port::blob_u8(fb, head + 44) * 256) + crate::port::blob_u8(fb, head + 45);
+        if (mac % 2) == 1 {
+            bold = 4;
+        }
+        if ((mac / 2) % 2) == 1 {
+            italic = 8;
+        }
+    }
+    if os2 >= 0 {
+        let w: i32 = (crate::port::blob_u8(fb, os2 + 4) * 256) + crate::port::blob_u8(fb, os2 + 5);
+        let sel: i32 = crate::port::blob_u8(fb, os2 + 63);
+        if w >= 600 {
+            bold = 4;
+        }
+        if (sel % 2) == 1 {
+            italic = 8;
+        }
+    }
+    return bold + italic;
+}
+pub fn tf_vf_face(fb: &[u8], f: i32, bits: i32, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut memo: &mut crate::port::Cells) -> i32 {
+    // D1299: face `f`'s kind in the memo. A DERIVED face is matched
+    // by no name -- it is reached only through its base -- and its key
+    // is kept. A VARIABLE face keeps its axes, and a range its rule
+    // left out (`bits`: 2 weight, 4 style, 8 stretch said) is the
+    // font's own (css-fonts-4 `auto`): `wght` its weights, `wdth` its
+    // widths, a `slnt` that leans right an oblique range.
+    if crate::port::blob_len(fb) == 0 {
+        return 0;
+    }
+    let vf: i32 = tf_memo_vf(memo);
+    let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let base: i32 = vi_key_of(fb, key);
+    if base >= 0 {
+        let mut k: i32 = 0;
+        crate::port::cells_set(memo, vf + (f * 2), 2);
+        crate::port::cells_set(memo, vf + ((f * 2) + 1), crate::port::cells_len(memo));
+        crate::port::cells_push(memo, base);
+        crate::port::cells_push(memo, crate::port::cells_len(key));
+        while k < crate::port::cells_len(key) {
+            crate::port::cells_push(memo, crate::port::cells_at(key, k));
+            k += 1;
+        }
+        crate::port::cells_set(fnm, (f * 2) + 1, 0);
+        return 2;
+    }
+    let axes: i32 = va_axis_count(fb);
+    let row: i32 = f * fc_stride();
+    let mut a: i32 = 0;
+    let style: i32 = tf_program_style(fb);
+    crate::port::cells_set(memo, vf + (f * 2), style);
+    if axes == 0 {
+        return 0;
+    }
+    crate::port::cells_set(memo, vf + (f * 2), 1 + style);
+    crate::port::cells_set(memo, vf + ((f * 2) + 1), crate::port::cells_len(memo));
+    crate::port::cells_push(memo, axes);
+    while a < axes {
+        let tag: i32 = va_axis(fb, a, 0);
+        let lo: i32 = va_axis(fb, a, 1);
+        let hi: i32 = va_axis(fb, a, 3);
+        crate::port::cells_push(memo, tag);
+        crate::port::cells_push(memo, lo);
+        crate::port::cells_push(memo, va_axis(fb, a, 2));
+        crate::port::cells_push(memo, hi);
+        if (tag == va_tag_wght()) && (((bits / 2) % 2) == 0) {
+            crate::port::cells_set(ff, row + fc_weight_lo(), tf_user_at(lo, fm_one()));
+            crate::port::cells_set(ff, row + fc_weight_hi(), tf_user_at(hi, fm_one()));
+        }
+        if (tag == va_tag_wdth()) && (((bits / 8) % 2) == 0) {
+            crate::port::cells_set(ff, row + fc_stretch_lo(), tf_user_at(lo, 10000));
+            crate::port::cells_set(ff, row + fc_stretch_hi(), tf_user_at(hi, 10000));
+        }
+        if (tag == va_tag_slnt()) && (((bits / 4) % 2) == 0) {
+            if lo < 0 {
+                crate::port::cells_set(ff, row + fc_style(), fs_oblique());
+                crate::port::cells_set(ff, row + fc_angle_lo(), 0 - tf_user_at(hi, fm_one()));
+                crate::port::cells_set(ff, row + fc_angle_hi(), 0 - tf_user_at(lo, fm_one()));
+            }
+        }
+        a += 1;
+    }
+    return 1;
+}
+pub(crate) fn tf_vf_set(faces: &[&[u8]], said: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut memo: &mut crate::port::Cells) -> i32 {
+    // Every face's kind, axes or key (`tf-vf-face`).
+    let nf: i32 = (faces).len() as i32;
+    let mut f: i32 = 0;
+    while f < nf {
+        tf_vf_face((faces)[(f) as usize], f, crate::port::cells_at(said, f), ff, fnm, memo);
+        f += 1;
+    }
+    return 0;
 }
 pub fn tf_face_set(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, nodes: i32, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells) -> i32 {
     // The face set over the face table, for `nodes` nodes: each
@@ -146,6 +303,7 @@ pub fn tf_face_set(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells
     let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let feature_rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let said: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut feature_count: i32 = 0;
     let mut j: i32 = 0;
     while j < nf {
@@ -159,6 +317,7 @@ pub fn tf_face_set(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells
         }
         feature_count += added;
         fp_describe(fdesc, toks, ff, fnm, ftx, work, got);
+        crate::port::cells_push(said, (2 * tf_part_said(toks, 1)) + ((4 * tf_part_said(toks, 2)) + (8 * tf_part_said(toks, 3))));
         let nr: i32 = fp_range_of(fdesc, toks, r);
         let first: i32 = ur_count(ranges);
         let mut k: i32 = 0;
@@ -181,6 +340,7 @@ pub fn tf_face_set(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells
         }
         f += 1;
     }
+    tf_vf_set(faces, said, ff, fnm, memo);
     ff_face_finish(memo, feature_rows, feature_count);
     return nf;
 }
@@ -254,19 +414,9 @@ pub fn tf_weight_of(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::
     }
     return w;
 }
-pub fn tf_face_of(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32) -> i32 {
-    // The face an element's text is drawn in (D898): its family,
-    // weight, style and stretch through `fp-choose`, face nought when
-    // nothing matches. Every host's `faceOf`.
-    let n: i32 = crate::port::cells_at(memo, 0);
-    let slot: i32 = tf_memo_face(memo) + el;
-    if el >= 0 {
-        if el < n {
-            if crate::port::cells_at(memo, slot) >= 0 {
-                return crate::port::cells_at(memo, slot);
-            }
-        }
-    }
+pub(crate) fn tf_face_base(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32) -> i32 {
+    // The face an element's family, weight, style and stretch
+    // match (D898) -- before any derived face stands in for it.
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let up: i32 = node_at(nodes, el, nf_parent());
     let inherited: i32 = tf_weight_of(t, rows, nodes, memo, up);
@@ -276,6 +426,392 @@ pub fn tf_face_of(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::po
     if f < 0 {
         f = 0;
     }
+    return f;
+}
+pub fn tf_face_kind(memo: &mut crate::port::Cells, f: i32) -> i32 {
+    // 0 a static face, 1 a variable one, 2 a derived one.
+    if (f < 0) || (f >= crate::port::cells_at(memo, 1)) {
+        return 0;
+    }
+    let at: i32 = tf_memo_vf(memo) + (f * 2);
+    return crate::port::cells_at(memo, at) % 4;
+}
+pub fn tf_face_program(memo: &mut crate::port::Cells, f: i32, bit: i32) -> i32 {
+    // 1 when face `f`'s program itself says it is bold (`bit` 4) or
+    // italic (8), whatever its rule declared.
+    if (f < 0) || (f >= crate::port::cells_at(memo, 1)) {
+        return 0;
+    }
+    let at: i32 = tf_memo_vf(memo) + (f * 2);
+    return (crate::port::cells_at(memo, at) / bit) % 2;
+}
+pub fn tf_face_sizes(mut memo: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32) -> i32 {
+    // Every element's used `font-size` into the memo, for
+    // `font-optical-sizing`: the text pass's sizes arena, the root's
+    // past its end.
+    let at: i32 = tf_memo_sizes(memo);
+    let n: i32 = crate::port::cells_at(memo, 0);
+    let mut el: i32 = 0;
+    while el < n {
+        crate::port::cells_set(memo, at + el, ul_font_size(sizes, el, root));
+        el += 1;
+    }
+    return n;
+}
+pub(crate) fn tf_said_none(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // 1 when the element's computed keyword at `slot` is `none`.
+    let from: i32 = ut_from(t, rows, el, slot);
+    let to: i32 = ut_to(t, rows, el, slot);
+    if from < 0 {
+        return 0;
+    }
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize_range(toks, t, from, to);
+    let first: i32 = ft_sig(toks, 0, crate::port::cells_len(toks));
+    if first >= crate::port::cells_len(toks) {
+        return 0;
+    }
+    if ft_keyword(t, toks, first) == 4 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn tf_lower(c: i32) -> i32 {
+    if (c >= 65) && (c <= 90) {
+        return c + 32;
+    }
+    return c;
+}
+pub(crate) fn tf_ident_is(t: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, c0: i32, c1: i32, c2: i32) -> i32 {
+    // 1 when token `i` is an identifier of `n` ASCII letters whose
+    // first three are c0 c1 c2, compared without case: `none`,
+    // `weight` and `style` differ in their first three.
+    if crate::port::cells_at(toks, i) != ct_ident() {
+        return 0;
+    }
+    if crate::port::cells_at(toks, i + 2) != n {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    if (tf_lower(crate::port::blob_u8(t, at)) == c0) && ((tf_lower(crate::port::blob_u8(t, at + 1)) == c1) && (tf_lower(crate::port::blob_u8(t, at + 2)) == c2)) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn tf_synthesis_allows(t: &[u8], rows: &mut crate::port::Cells, el: i32, style: i32) -> i32 {
+    // Whether `font-synthesis` lets the element's text be given a
+    // synthetic bold (`style` 0) or oblique (1): the longhand not
+    // `none`, and the `font-synthesis` value, when one is set, naming
+    // it (css-fonts-4 `font-synthesis`, whose `none` names nothing).
+    let mut slot: i32 = us_font_synthesis_weight();
+    if style == 1 {
+        slot = us_font_synthesis_style();
+    }
+    if tf_said_none(t, rows, el, slot) == 1 {
+        return 0;
+    }
+    let from: i32 = ut_from(t, rows, el, us_font_synthesis());
+    let to: i32 = ut_to(t, rows, el, us_font_synthesis());
+    if from < 0 {
+        return 1;
+    }
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut seen: i32 = 0;
+    css_tokenize_range(toks, t, from, to);
+    while i < crate::port::cells_len(toks) {
+        if crate::port::cells_at(toks, i) == ct_ident() {
+            seen = 1;
+            if (style == 0) && (tf_ident_is(t, toks, i, 6, 119, 101, 105) == 1) {
+                return 1;
+            }
+            if (style == 1) && (tf_ident_is(t, toks, i, 5, 115, 116, 121) == 1) {
+                return 1;
+            }
+        }
+        i += 3;
+    }
+    if seen == 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn tf_settings(t: &[u8], rows: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The element's `font-variation-settings` as (tag, value at
+    // `fm-one`) pairs onto `out`; `normal` and a list that does not
+    // parse are none. Answers how many pairs.
+    crate::port::cells_drop(out, 0);
+    let from: i32 = ut_from(t, rows, el, us_font_variation_settings());
+    let to: i32 = ut_to(t, rows, el, us_font_variation_settings());
+    if from < 0 {
+        return 0;
+    }
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut want: i32 = 0;
+    let mut tag: i32 = 0;
+    css_tokenize_range(toks, t, from, to);
+    i = ft_sig(toks, 0, crate::port::cells_len(toks));
+    while i < crate::port::cells_len(toks) {
+        let kind: i32 = crate::port::cells_at(toks, i);
+        if want == 0 {
+            tag = ft_tag(t, toks, i);
+            if tag < 0 {
+                crate::port::cells_drop(out, 0);
+                return 0;
+            }
+            want = 1;
+        } else if want == 1 {
+            crate::port::cells_drop(work, 0);
+            if dimension_kind(work, t, toks, i) != lk_number() {
+                crate::port::cells_drop(out, 0);
+                return 0;
+            }
+            crate::port::cells_push(out, tag);
+            crate::port::cells_push(out, crate::port::cells_at(work, 0));
+            want = 2;
+        } else {
+            if kind != ct_comma() {
+                crate::port::cells_drop(out, 0);
+                return 0;
+            }
+            want = 0;
+        }
+        i = ft_sig(toks, i + 3, crate::port::cells_len(toks));
+    }
+    if want == 0 {
+        if crate::port::cells_len(out) > 0 {
+            crate::port::cells_drop(out, 0);
+            return 0;
+        }
+    }
+    return crate::port::cells_len(out) / 2;
+}
+pub(crate) fn tf_fixed(v: i32, scale: i32) -> i32 {
+    // A value at `scale` units a unit as 16.16, rounded.
+    let n: i64 = (v as i64) * (65536 as i64);
+    if n < (0 as i64) {
+        return 0 - (((((0 as i64) - n) + ((scale / 2) as i64)) / (scale as i64)) as i32);
+    }
+    return ((n + ((scale / 2) as i64)) / (scale as i64)) as i32;
+}
+pub(crate) fn tf_clamp(v: i32, lo: i32, hi: i32) -> i32 {
+    if v < lo {
+        return lo;
+    }
+    if v > hi {
+        return hi;
+    }
+    return v;
+}
+pub fn tf_derive_key(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, ff: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, f: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The key element `el` derives face `f` at onto `out` --
+    // [flags axes v*] as `nome.faceinstance` takes it -- and 1; or 0
+    // when the face as it is is what the element asks for.
+    crate::port::cells_drop(out, 0);
+    let kind: i32 = tf_face_kind(memo, f);
+    if (kind == 2) || (el < 0) {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) == nk_element() {
+        let weight: i32 = tf_weight_of(t, rows, nodes, memo, el);
+        let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut style: i32 = fs_normal();
+        let mut angle: i32 = 0;
+        let mut stretch: i32 = fm_one();
+        let row: i32 = f * fc_stride();
+        let mut flags: i32 = 0;
+        let si: i32 = ut_at(rows, el, us_font_style());
+        if si >= 0 {
+            css_tokenize_range(toks, t, crate::port::cells_at(rows, si), crate::port::cells_at(rows, si) + crate::port::cells_at(rows, si + 1));
+            if fm_style(got, work, t, toks, 0, crate::port::cells_len(toks)) == 1 {
+                style = crate::port::cells_at(got, 0);
+                angle = crate::port::cells_at(got, 1);
+            }
+        }
+        if (kind == 0) && ((weight < (600 * fm_one())) && (style == fs_normal())) {
+            return 0;
+        }
+        let ti: i32 = ut_at(rows, el, us_font_stretch());
+        crate::port::cells_drop(toks, 0);
+        crate::port::cells_drop(got, 0);
+        if ti >= 0 {
+            css_tokenize_range(toks, t, crate::port::cells_at(rows, ti), crate::port::cells_at(rows, ti) + crate::port::cells_at(rows, ti + 1));
+            if fm_stretch(got, work, t, toks, 0, crate::port::cells_len(toks)) == 1 {
+                stretch = crate::port::cells_at(got, 0);
+            }
+        }
+        let vat: i32 = (tf_memo_vf(memo) + (f * 2)) + 1;
+        let at: i32 = crate::port::cells_at(memo, vat);
+        let mut axes: i32 = 0;
+        let mut slanted: i32 = 0;
+        let mut changed: i32 = 0;
+        let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut has_ital: i32 = 0;
+        if kind == 1 {
+            axes = crate::port::cells_at(memo, at);
+        }
+        // css-fonts-4 5.? and 4.?: bold is synthesized when the
+        // element asks for 600 or more and the face reaches no
+        // further than 500; an oblique when it asks for a slope
+        // and the face, upright, has no axis to lean on.
+        if (weight >= (600 * fm_one())) && (crate::port::cells_at(ff, row + fc_weight_hi()) < (600 * fm_one())) {
+            if (tf_synthesis_allows(t, rows, el, 0) == 1) && (tf_face_program(memo, f, 4) == 0) {
+                flags += vi_bold();
+            }
+        }
+        if axes > 0 {
+            tf_settings(t, rows, el, pairs);
+        }
+        let mut b: i32 = 0;
+        while b < axes {
+            if crate::port::cells_at(memo, (at + 1) + (b * 4)) == va_tag_ital() {
+                has_ital = 1;
+            }
+            b += 1;
+        }
+        let mut a: i32 = 0;
+        while a < axes {
+            let tag: i32 = crate::port::cells_at(memo, (at + 1) + (a * 4));
+            let lo: i32 = crate::port::cells_at(memo, (at + 2) + (a * 4));
+            let def: i32 = crate::port::cells_at(memo, (at + 3) + (a * 4));
+            let hi: i32 = crate::port::cells_at(memo, (at + 4) + (a * 4));
+            let mut v: i32 = def;
+            let mut p: i32 = 0;
+            if tag == va_tag_wght() {
+                v = tf_fixed(tf_clamp(weight, crate::port::cells_at(ff, row + fc_weight_lo()), crate::port::cells_at(ff, row + fc_weight_hi())), fm_one());
+            }
+            if tag == va_tag_wdth() {
+                v = tf_fixed(tf_clamp(stretch, crate::port::cells_at(ff, row + fc_stretch_lo()), crate::port::cells_at(ff, row + fc_stretch_hi())), 10000);
+            }
+            // `italic` is `ital` 1; with no `ital` axis it leans on
+            // `slnt` at 14 degrees, as `oblique` does at its angle,
+            // within the face's oblique range.
+            if (tag == va_tag_ital()) && (style == fs_italic()) {
+                v = 65536;
+                slanted = 1;
+            }
+            if (tag == va_tag_slnt()) && (style != fs_normal()) {
+                if crate::port::cells_at(ff, row + fc_style()) == fs_oblique() {
+                    if (style == fs_oblique()) || (has_ital == 0) {
+                        let mut want: i32 = angle;
+                        if style == fs_italic() {
+                            want = fm_default_oblique();
+                        }
+                        v = 0 - tf_fixed(tf_clamp(want, crate::port::cells_at(ff, row + fc_angle_lo()), crate::port::cells_at(ff, row + fc_angle_hi())), fm_one());
+                        slanted = 1;
+                    }
+                }
+            }
+            if tag == va_tag_opsz() {
+                if tf_said_none(t, rows, el, us_font_optical_sizing()) == 0 {
+                    let sat: i32 = tf_memo_sizes(memo) + el;
+                    let size: i32 = crate::port::cells_at(memo, sat);
+                    if size > 0 {
+                        v = size * 1024;
+                    }
+                }
+            }
+            while p < crate::port::cells_len(pairs) {
+                if crate::port::cells_at(pairs, p) == tag {
+                    v = tf_fixed(crate::port::cells_at(pairs, p + 1), fm_one());
+                }
+                p += 2;
+            }
+            v = tf_clamp(v, lo, hi);
+            if v != def {
+                changed = 1;
+            }
+            crate::port::cells_push(out, v);
+            a += 1;
+        }
+        if (style != fs_normal()) && (slanted == 0) {
+            if crate::port::cells_at(ff, row + fc_style()) == fs_normal() {
+                if (tf_synthesis_allows(t, rows, el, 1) == 1) && (tf_face_program(memo, f, 8) == 0) {
+                    flags += vi_oblique();
+                }
+            }
+        }
+        if (flags == 0) && (changed == 0) {
+            crate::port::cells_drop(out, 0);
+            return 0;
+        }
+        // The flags and the axis count go in front.
+        let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut k: i32 = 0;
+        while k < crate::port::cells_len(out) {
+            crate::port::cells_push(vals, crate::port::cells_at(out, k));
+            k += 1;
+        }
+        crate::port::cells_drop(out, 0);
+        crate::port::cells_push(out, flags);
+        crate::port::cells_push(out, axes);
+        k = 0;
+        while k < crate::port::cells_len(vals) {
+            crate::port::cells_push(out, crate::port::cells_at(vals, k));
+            k += 1;
+        }
+        return 1;
+    }
+    return 0;
+}
+pub fn tf_derived_find(memo: &mut crate::port::Cells, base: i32, key: &mut crate::port::Cells) -> i32 {
+    // The derived face of `base` at `key`, or -1 while there is none.
+    let nf: i32 = crate::port::cells_at(memo, 1);
+    let vf: i32 = tf_memo_vf(memo);
+    let mut d: i32 = 0;
+    while d < nf {
+        if crate::port::cells_at(memo, vf + (d * 2)) == 2 {
+            let at: i32 = crate::port::cells_at(memo, (vf + (d * 2)) + 1);
+            if (crate::port::cells_at(memo, at) == base) && (crate::port::cells_at(memo, at + 1) == crate::port::cells_len(key)) {
+                let mut k: i32 = 0;
+                let mut same: i32 = 1;
+                while k < crate::port::cells_len(key) {
+                    if crate::port::cells_at(memo, (at + 2) + k) != crate::port::cells_at(key, k) {
+                        same = 0;
+                    }
+                    k += 1;
+                }
+                if same == 1 {
+                    return d;
+                }
+            }
+        }
+        d += 1;
+    }
+    return -1;
+}
+pub(crate) fn tf_redirect(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, ff: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, f: i32) -> i32 {
+    // Face `f` for element `el`, or the derived face that stands in
+    // for it there; `f` itself while the host has not made that one.
+    let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if tf_derive_key(t, rows, nodes, ff, memo, el, f, key) == 0 {
+        return f;
+    }
+    let d: i32 = tf_derived_find(memo, f, key);
+    if d >= 0 {
+        return d;
+    }
+    return f;
+}
+pub fn tf_face_of(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32) -> i32 {
+    // The face an element's text is drawn in (D898): its family,
+    // weight, style and stretch through `fp-choose`, face nought when
+    // nothing matches -- then the derived face that instance or
+    // synthesis asks for in its place (D1299). Every host's `faceOf`.
+    let n: i32 = crate::port::cells_at(memo, 0);
+    let slot: i32 = tf_memo_face(memo) + el;
+    if el >= 0 {
+        if el < n {
+            if crate::port::cells_at(memo, slot) >= 0 {
+                return crate::port::cells_at(memo, slot);
+            }
+        }
+    }
+    let mut f: i32 = tf_face_base(t, rows, nodes, ff, fnm, ftx, memo, el);
     // R1: A FACE THE RESOLVE STAGE LEFT PENDING has no bytes, which
     // `tf-face-set` marks with an em square of -1. The host is told,
     // fills every pending face and runs the stage again; until then
@@ -284,6 +820,7 @@ pub fn tf_face_of(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::po
         crate::port::face_pending(f);
         f = 0;
     }
+    f = tf_redirect(t, rows, nodes, ff, memo, el, f);
     if el >= 0 {
         if el < n {
             crate::port::cells_set(memo, slot, f);
@@ -341,6 +878,43 @@ pub(crate) fn tf_hash_at(memo: &mut crate::port::Cells, el: i32, cp: i32) -> i32
     }
     return h;
 }
+pub(crate) fn tf_drawing_base(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, cp: i32) -> i32 {
+    // The face that draws `cp` for `el` before any derived face
+    // stands in for it: `fp-choose-drawing` over which faces cover it,
+    // a derived face never one of them (it is its base's to offer).
+    let has: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nf: i32 = (faces).len() as i32;
+    let mut j: i32 = 0;
+    // R1: a pending face is taken to cover what its `unicode-range`
+    // admits. Only a pending ANSWER needs its bytes: every face before
+    // a loaded answer was passed over even so, and passing over fewer
+    // candidates cannot change which one `fm-sift` keeps.
+    while j < nf {
+        if tf_face_kind(memo, j) == 2 {
+            crate::port::cells_push(has, 0);
+        } else if crate::port::blob_len((faces)[(j) as usize]) == 0 {
+            crate::port::cells_push(has, fm_covers(cover, ranges, j, cp));
+        } else {
+            crate::port::cells_push(has, tf_covers(faces, cover, ranges, j, cp));
+        }
+        j += 1;
+    }
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let up: i32 = node_at(nodes, el, nf_parent());
+    let inherited: i32 = tf_weight_of(t, rows, nodes, memo, up);
+    let mut f: i32 = -1;
+    tf_font_tokens(t, rows, el, toks);
+    f = fp_choose_drawing(t, toks, ff, fnm, ftx, has, cp, inherited, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    if f >= 0 {
+        if f < nf {
+            if crate::port::blob_len((faces)[(f) as usize]) == 0 {
+                crate::port::face_pending(f);
+                f = -1;
+            }
+        }
+    }
+    return f;
+}
 pub fn tf_face_drawing(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, cp: i32) -> i32 {
     // The face that draws `cp` for `el` when its own face cannot
     // (D915): `fp-choose-drawing` over which faces cover it. -1 when
@@ -365,35 +939,10 @@ pub fn tf_face_drawing(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crat
             }
         }
     }
-    let has: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let nf: i32 = (faces).len() as i32;
-    let mut j: i32 = 0;
-    // R1: a pending face is taken to cover what its `unicode-range`
-    // admits. Only a pending ANSWER needs its bytes: every face before
-    // a loaded answer was passed over even so, and passing over fewer
-    // candidates cannot change which one `fm-sift` keeps.
-    while j < nf {
-        if crate::port::blob_len((faces)[(j) as usize]) == 0 {
-            crate::port::cells_push(has, fm_covers(cover, ranges, j, cp));
-        } else {
-            crate::port::cells_push(has, tf_covers(faces, cover, ranges, j, cp));
-        }
-        j += 1;
-    }
-    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let up: i32 = node_at(nodes, el, nf_parent());
-    let inherited: i32 = tf_weight_of(t, rows, nodes, memo, up);
-    let mut f: i32 = -1;
+    let mut f: i32 = tf_drawing_base(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
     let held: i32 = tf_memo_held(memo);
-    tf_font_tokens(t, rows, el, toks);
-    f = fp_choose_drawing(t, toks, ff, fnm, ftx, has, cp, inherited, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     if f >= 0 {
-        if f < nf {
-            if crate::port::blob_len((faces)[(f) as usize]) == 0 {
-                crate::port::face_pending(f);
-                f = -1;
-            }
-        }
+        f = tf_redirect(t, rows, nodes, ff, memo, el, f);
     }
     // THREE QUARTERS FULL EMPTIES IT, so a probe always ends.
     if crate::port::cells_at(memo, held) >= ((tf_hash_rows() * 3) / 4) {
@@ -420,6 +969,285 @@ pub fn tf_face_drawing(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crat
     let heldn: i32 = crate::port::cells_at(memo, held);
     crate::port::cells_set(memo, held, heldn + 1);
     return f;
+}
+pub fn tf_ignorable(cp: i32) -> i32 {
+    // 1 for a Default_Ignorable_Code_Point (Unicode DerivedCoreProperties):
+    // a soft hyphen, a joiner, a direction mark, a variation selector, a
+    // byte-order mark. Nothing draws one, so no face lacking it is
+    // missing anything.
+    if (cp == 173) || ((cp == 847) || (cp == 1564)) {
+        return 1;
+    }
+    if (cp == 4447) || ((cp == 4448) || ((cp == 6068) || (cp == 6069))) {
+        return 1;
+    }
+    if (cp >= 6155) && (cp <= 6159) {
+        return 1;
+    }
+    if (cp >= 8203) && (cp <= 8207) {
+        return 1;
+    }
+    if (cp >= 8234) && (cp <= 8238) {
+        return 1;
+    }
+    if (cp >= 8288) && (cp <= 8303) {
+        return 1;
+    }
+    if (cp == 12644) || ((cp == 65279) || (cp == 65440)) {
+        return 1;
+    }
+    if (cp >= 65024) && (cp <= 65039) {
+        return 1;
+    }
+    if (cp >= 65520) && (cp <= 65528) {
+        return 1;
+    }
+    if (cp >= 113824) && (cp <= 113827) {
+        return 1;
+    }
+    if (cp >= 119155) && (cp <= 119162) {
+        return 1;
+    }
+    if (cp >= 917504) && (cp <= 921599) {
+        return 1;
+    }
+    return 0;
+}
+pub fn tf_note_missing(mut memo: &mut crate::port::Cells, el: i32, cp: i32) -> i32 {
+    // Character `cp` of element `el` has no face: listed once, while
+    // the list has room. DISTINCT characters and not occurrences,
+    // because a projection may lay a paragraph out more than once.
+    if crate::port::cells_len(memo) < 2 {
+        return 0;
+    }
+    let at: i32 = tf_memo_missing(memo);
+    let n: i32 = crate::port::cells_at(memo, at);
+    let mut i: i32 = 0;
+    while i < n {
+        if crate::port::cells_at(memo, (at + 2) + (i * 2)) == cp {
+            return 0;
+        }
+        i += 1;
+    }
+    if n < tf_missing_cap() {
+        crate::port::cells_set(memo, (at + 2) + (n * 2), cp);
+        crate::port::cells_set(memo, (at + 3) + (n * 2), el);
+        crate::port::cells_set(memo, at, n + 1);
+    } else {
+        crate::port::cells_set(memo, at + 1, 1);
+    }
+    return 1;
+}
+pub fn tf_missing_listed(memo: &mut crate::port::Cells) -> i32 {
+    // How many distinct characters no face had, up to the cap.
+    if crate::port::cells_len(memo) < 2 {
+        return 0;
+    }
+    let at: i32 = tf_memo_missing(memo);
+    return crate::port::cells_at(memo, at);
+}
+pub fn tf_missing_more(memo: &mut crate::port::Cells) -> i32 {
+    // 1 when more distinct characters were missing than are listed.
+    if crate::port::cells_len(memo) < 2 {
+        return 0;
+    }
+    let at: i32 = tf_memo_missing(memo) + 1;
+    return crate::port::cells_at(memo, at);
+}
+pub fn tf_missing_at(memo: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
+    // Listed missing character `i`: field 0 the character, 1 its element.
+    let at: i32 = ((tf_memo_missing(memo) + 2) + (i * 2)) + field;
+    return crate::port::cells_at(memo, at);
+}
+pub fn tf_last_resort(faces: &[&[u8]], fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, memo: &mut crate::port::Cells, f: i32) -> i32 {
+    // The face a character no face has is drawn in: the element's
+    // own, whose `.notdef` it is -- unless that glyph has no outline,
+    // and then the bundled sans (Arimo), whose `.notdef` is a box.
+    if (f < 0) || (f >= ((faces).len() as i32)) {
+        return f;
+    }
+    let b: &[u8] = (faces)[(f) as usize];
+    if crate::port::blob_len(b) == 0 {
+        return f;
+    }
+    if va_table(b, 1735162214) < 0 {
+        return f;
+    }
+    if og_empty(b, 0) == 0 {
+        return f;
+    }
+    let mut k: i32 = 0;
+    while k < ((faces).len() as i32) {
+        if tf_face_kind(memo, k) != 2 {
+            if fp_bundled_family(ftx, crate::port::cells_at(fnm, k * 2), crate::port::cells_at(fnm, (k * 2) + 1)) == 1 {
+                // R1: a pending last resort is filled, and the
+                // stage runs again; until then the element's own.
+                if crate::port::blob_len((faces)[(k) as usize]) == 0 {
+                    crate::port::face_pending(k);
+                    return f;
+                }
+                return k;
+            }
+        }
+        k += 1;
+    }
+    return f;
+}
+pub(crate) fn tf_sloped(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 when the element's computed `font-style` is not `normal`.
+    let si: i32 = ut_at(rows, el, us_font_style());
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if si < 0 {
+        return 0;
+    }
+    css_tokenize_range(toks, t, crate::port::cells_at(rows, si), crate::port::cells_at(rows, si) + crate::port::cells_at(rows, si + 1));
+    if fm_style(got, &mut crate::port::Cells::new(), t, toks, 0, crate::port::cells_len(toks)) == 1 {
+        if crate::port::cells_at(got, 0) != fs_normal() {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn tf_want(mut wants: &mut crate::port::Cells, memo: &mut crate::port::Cells, base: i32, key: &mut crate::port::Cells) -> i32 {
+    // `base` at `key` onto `wants` ([base length key*] rows) unless
+    // the face table or an earlier row already has it.
+    if tf_derived_find(memo, base, key) >= 0 {
+        return 0;
+    }
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(wants) {
+        let n: i32 = crate::port::cells_at(wants, at + 1);
+        if (crate::port::cells_at(wants, at) == base) && (n == crate::port::cells_len(key)) {
+            let mut kw: i32 = 0;
+            let mut same: i32 = 1;
+            while kw < n {
+                if crate::port::cells_at(wants, (at + 2) + kw) != crate::port::cells_at(key, kw) {
+                    same = 0;
+                }
+                kw += 1;
+            }
+            if same == 1 {
+                return 0;
+            }
+        }
+        at = (at + 2) + n;
+    }
+    crate::port::cells_push(wants, base);
+    crate::port::cells_push(wants, crate::port::cells_len(key));
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(key) {
+        crate::port::cells_push(wants, crate::port::cells_at(key, k));
+        k += 1;
+    }
+    return 1;
+}
+pub fn tf_derive_plan(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut wants: &mut crate::port::Cells) -> i32 {
+    // D1299: the derived faces the document's text needs and the face
+    // table does not have yet, as rows of [base length key*] for the
+    // host to make with `vi-derive` and append. The same choices the
+    // text pass makes, asked of every text node's element and of each
+    // character its face cannot draw. Answers how many rows, or -1
+    // when one is of a face resolve left pending -- the host fills
+    // those and asks again. Generated content is not walked: its
+    // text keeps its base face unless an element's own text asked.
+    crate::port::cells_drop(wants, 0);
+    let n: i32 = node_count(nodes);
+    let nf: i32 = (faces).len() as i32;
+    let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ftx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cover: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ranges: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut variable: i32 = 0;
+    let mut pending: i32 = 0;
+    let mut node: i32 = 0;
+    let bases: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let walks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if nf == 0 {
+        return 0;
+    }
+    crate::port::cells_fill(bases, n, -2);
+    crate::port::cells_fill(walks, n, 0);
+    tf_face_set(faces, fdesc, fspan, n, ff, fnm, ftx, cover, ranges, memo);
+    tf_face_sizes(memo, sizes, root);
+    let mut fv: i32 = 0;
+    while fv < nf {
+        if tf_face_kind(memo, fv) == 1 {
+            variable = 1;
+        }
+        fv += 1;
+    }
+    while node < n {
+        if node_at(nodes, node, nf_kind()) == nk_text() {
+            let el: i32 = node_at(nodes, node, nf_parent());
+            if el >= 0 {
+                if node_at(nodes, el, nf_kind()) == nk_element() {
+                    let mut f: i32 = crate::port::cells_at(bases, el);
+                    let start: i32 = node_at(nodes, node, nf_start());
+                    let span: i32 = node_at(nodes, node, nf_span());
+                    // An element's own face and key once, however many
+                    // text children it has; -2 not yet asked, and the
+                    // fallback walk's verdict beside it.
+                    // Nothing to derive for an upright, regular element
+                    // while no face is variable: not even its face.
+                    if (f == -2) && ((variable == 0) && ((tf_weight_of(t, rows, nodes, memo, el) < (600 * fm_one())) && (tf_sloped(t, rows, el) == 0))) {
+                        f = -3;
+                        crate::port::cells_set(bases, el, -3);
+                    }
+                    if f == -2 {
+                        f = tf_face_base(t, rows, nodes, ff, fnm, ftx, memo, el);
+                        crate::port::cells_set(bases, el, f);
+                        if tf_derive_key(t, rows, nodes, ff, memo, el, f, key) == 1 {
+                            if tf_upem(memo, f) == -1 {
+                                pending = 1;
+                            }
+                            tf_want(wants, memo, f, key);
+                        }
+                        // A fallback face matters only where it could
+                        // be derived: a variable face, or a bold or
+                        // sloped element's text.
+                        if (variable == 1) || ((tf_weight_of(t, rows, nodes, memo, el) >= (600 * fm_one())) || (tf_sloped(t, rows, el) == 1)) {
+                            crate::port::cells_set(walks, el, 1);
+                        }
+                    }
+                    if crate::port::cells_at(walks, el) == 1 {
+                        let mut i: i32 = 0;
+                        while i < span {
+                            let cp: i32 = crate::port::cells_at(text, start + i);
+                            if cp > 32 {
+                                if tf_covers_memo(faces, cover, ranges, memo, f, cp) == 0 {
+                                    let g: i32 = tf_drawing_base(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+                                    if g >= 0 {
+                                        if tf_derive_key(t, rows, nodes, ff, memo, el, g, key) == 1 {
+                                            if tf_upem(memo, g) == -1 {
+                                                pending = 1;
+                                            }
+                                            tf_want(wants, memo, g, key);
+                                        }
+                                    }
+                                }
+                            }
+                            i += 1;
+                        }
+                    }
+                }
+            }
+        }
+        node += 1;
+    }
+    if pending == 1 {
+        return -1;
+    }
+    let mut rowsn: i32 = 0;
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(wants) {
+        rowsn += 1;
+        at = (at + 2) + crate::port::cells_at(wants, at + 1);
+    }
+    return rowsn;
 }
 pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `nome.linebox`'s arena, seven cells a box (D896): the ascent,

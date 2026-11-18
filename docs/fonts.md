@@ -33,6 +33,74 @@ last per-character fallback after the document and the other bundled faces;
 unsupported characters still use the selected face's missing-glyph behavior.
 This suite does not promise CJK, Arabic, Indic or colour emoji coverage.
 
+## Variable fonts and synthetic styles (D1299)
+
+A **variable font** (OpenType 1.9 `fvar`/`gvar` with TrueType outlines, as
+Google Fonts serves Inter, Roboto Flex, Open Sans and Montserrat) is printed
+at the instance each element asks for, following css-fonts-4 7.2:
+`font-weight` sets `wght` (clamped to the `@font-face` `font-weight` range;
+a rule with no range takes the font's own), `font-stretch` sets `wdth`,
+`font-style: oblique <angle>` sets `slnt` and `italic` sets `ital` (or
+leans on `slnt` at 14 degrees), `font-optical-sizing: auto` sets `opsz` to the
+used size in CSS pixels, and `font-variation-settings` comes last. `avar`,
+`HVAR` and `MVAR` are applied, as are `GPOS` values and anchors with
+variation devices (kerning).
+
+Kin makes each instance a **derived face**: a static TrueType program
+written from the variable one (every glyph's points moved by `gvar` with
+inferred deltas, advances from `HVAR`, metrics from `MVAR`, the variation
+tables dropped), which the host appends to the face table after the
+document's own faces. Shaping, line metrics, the subsetter and the PDF see an
+ordinary font, so a PDF reader needs no variation support. The instancer
+agrees with `hb-subset --instance` to within one font unit (every point,
+advance and metric of the test fonts) and with `hb-shape --variations`
+exactly on advances. `CFF2` (variable CFF outlines) is not instanced: such a
+face prints at its default instance.
+
+A family with no bold or no italic face gets a **synthetic** one
+(css-fonts-4 `font-synthesis`): bold for `font-weight` 600 or more when the
+face reaches no further than 599, an oblique for `italic`/`oblique` when the
+face is upright and has no `ital` or `slnt` axis -- and, as Chrome, never over
+a program that is itself bold (OS/2 weight 600 or more, or the bold style bit)
+or italic, however its `@font-face` rule describes it. Synthetic bold widens every
+contour by an em/48 each side (FreeType's emboldening, as Chrome's fake bold
+looks) and keeps the advances; synthetic oblique shears by a quarter (about
+14 degrees, Chrome's skew). `font-synthesis: none`, `font-synthesis-weight:
+none` and `font-synthesis-style: none` turn them off. Both are derived faces
+as above and need TrueType outlines; a CFF face keeps its regular style.
+
+`Document.FaceCount`/`FaceAt` count only the document's faces; derived faces
+are not bundled, and a bundle's reader derives them again.
+
+## Characters no font has (D1299)
+
+A character none of the faces can draw -- CJK, Arabic or Devanagari with the
+default bundled fonts, which cover none of them -- used to print blank with no
+diagnostic. It is now drawn as a visible `.notdef` box (css-fonts-4's last
+resort: the element face's `.notdef`, or the bundled sans's where that glyph
+has no outline, as in many subset web fonts), keeps its text for copy and
+search (`ActualText`), and is reported: every binding's projection answers
+`MissingGlyphs()` (Rust `missing_glyphs()`, Java `missingGlyphs()`, C#
+`MissingGlyphs()`), the number of distinct characters affected (at most 256
+are counted), and `MissingGlyphText()` in words, e.g.
+`U+4E2D U+6587 (font-family: Inter, sans-serif)`. The CLI prints it to stderr
+as `nome: warning: missing-glyphs: ...`.
+
+To print those scripts, give the document a font that has them:
+
+- **`@font-face`** with a font for the script (for example Noto Sans SC, Noto
+  Naskh Arabic, Noto Sans Devanagari, all OFL), named in the element's
+  `font-family` list or anywhere in the document's faces -- a character no
+  family in the list has falls back to any declared face that has it;
+- **system fonts**: `Config.setting("font-sources", "bundled+system")` (or
+  `system+bundled`) lets installed fonts answer, at the cost of
+  machine-dependent output ([determinism](determinism.md)); or
+- an **add-on font pack** of pinned script fonts, planned as backlog item
+  B9 (`docs/research/feature-backlog.md`); until then, `@font-face`.
+
+Complex scripts need shaping beyond the font: Arabic joining is supported;
+Indic and USE reordering are B9 as well.
+
 The UA-origin font sheet is generated into kin from the catalogue. Its internal
 `nome-bundled …` family names prevent alias substitution from overriding an
 author's same-named face. Its `nome-font:` URLs are exact catalogue identities;

@@ -863,6 +863,12 @@ func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 				var g int32 = textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp)
 				if g >= 0 {
 					cf = g
+				} else if textfaces.TfIgnorable(cp) == 0 {
+					// D1299: no face has it -- counted, and drawn
+					// where its `.notdef` shows; a default-ignorable
+					// character is neither.
+					textfaces.TfNoteMissing(memo, fel, cp)
+					cf = textfaces.TfLastResort(faces, fnm, ftx, memo, f)
 				}
 			}
 		}
@@ -3008,6 +3014,7 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	// lookups' digests (D1086), kept as long.
 	if port.CellsLen(memo) == 0 {
 		textfaces.TfFaceSet(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo)
+		textfaces.TfFaceSizes(memo, sizes, root)
 	}
 	shape.ShPosDigestStart(pd, int32(len(faces)))
 	textfaces.TfLineMetrics(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics)

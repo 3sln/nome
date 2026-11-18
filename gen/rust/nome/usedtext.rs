@@ -514,8 +514,23 @@ pub fn us_accent_color() -> i32 {
 pub fn us_column_span() -> i32 {
     return 172;
 }
+pub fn us_font_variation_settings() -> i32 {
+    return 173;
+}
+pub fn us_font_optical_sizing() -> i32 {
+    return 174;
+}
+pub fn us_font_synthesis_weight() -> i32 {
+    return 175;
+}
+pub fn us_font_synthesis_style() -> i32 {
+    return 176;
+}
+pub fn us_font_synthesis() -> i32 {
+    return 177;
+}
 pub fn ut_extra_count() -> i32 {
-    return 40;
+    return 45;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -635,6 +650,21 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 38 {
         return prop_accent_color();
     }
+    if field == 40 {
+        return prop_font_variation_settings();
+    }
+    if field == 41 {
+        return prop_font_optical_sizing();
+    }
+    if field == 42 {
+        return prop_font_synthesis_weight();
+    }
+    if field == 43 {
+        return prop_font_synthesis_style();
+    }
+    if field == 44 {
+        return prop_font_synthesis();
+    }
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
@@ -646,6 +676,21 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_column_span() {
         return 39;
+    }
+    if prop == prop_font_variation_settings() {
+        return 40;
+    }
+    if prop == prop_font_optical_sizing() {
+        return 41;
+    }
+    if prop == prop_font_synthesis_weight() {
+        return 42;
+    }
+    if prop == prop_font_synthesis_style() {
+        return 43;
+    }
+    if prop == prop_font_synthesis() {
+        return 44;
     }
     if prop == prop_filter() {
         return 36;

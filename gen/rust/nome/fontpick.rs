@@ -647,6 +647,12 @@ pub fn fp_choose_drawing(b: &[u8], toks: &mut crate::port::Cells, faces: &mut cr
     }
     return -1;
 }
+pub fn fp_bundled_family(text: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
+    // Which bundled family a face's canonical name is (`bf-family`'s
+    // ids: 0 Tinos, 1 Arimo, 2 Cousine, 3 STIX Two Math, 4 Noto Sans
+    // Symbols 2), -1 for a face that is not one. D1299's last resort.
+    return bf_family(text, at, n, 3);
+}
 pub fn fp_range_of(b: &[u8], toks: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // A face's `unicode-range` (D916), the FIFTH part of the string
     // `fp-describe` reads -- `family;weight;style;stretch;range` -- as

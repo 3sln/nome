@@ -64,7 +64,8 @@
                                   kwt-link-attr]]
             [nome.paintfill :refer [pf-colour pf-hidden pf-has-vector]]
             [nome.layoutfill :refer [lo-mode lo-dir]]
-            [nome.textfaces :refer [tf-box-parents tf-ancestor-el tf-face-set
+            [nome.textfaces :refer [tf-box-parents tf-ancestor-el tf-face-set tf-face-sizes
+                                    tf-note-missing tf-last-resort tf-ignorable
                                     tf-face-of tf-covers tf-covers-memo
                                     tf-face-drawing
                                     tf-upem tf-line-metrics]]
@@ -800,7 +801,13 @@
                 (let [^I32 g (tf-face-drawing t rows nodes faces ff fnm ftx
                                               cover ranges memo fel cp)]
                   (if (>= g 0)
-                    (set cf g)))))
+                    (set cf g)
+                    (if (== (tf-ignorable cp) 0)
+                      (do (comment "D1299: no face has it -- counted, and drawn")
+                          (comment "where its `.notdef` shows; a default-ignorable")
+                          (comment "character is neither.")
+                          (tf-note-missing memo fel cp)
+                          (set cf (tf-last-resort faces fnm ftx memo f))))))))
             (cells-push chface cf))
           (cells-push csizes sz)
           (set i (+ i 1))))
@@ -2751,7 +2758,8 @@
     (comment "pass after the first finds them built. And a slot a face for its")
     (comment "lookups' digests (D1086), kept as long.")
     (if (== (cells-len memo) 0)
-      (tf-face-set faces fdesc fspan nnodes ff fnm ftx cover ranges memo))
+      (do (tf-face-set faces fdesc fspan nnodes ff fnm ftx cover ranges memo)
+          (tf-face-sizes memo sizes root)))
     (sh-pos-digest-start pd (blobs-len faces))
     (tf-line-metrics boxes kids nodes text t rows sizes lens imgs faces ff fnm ftx
                      memo model root lmetrics)

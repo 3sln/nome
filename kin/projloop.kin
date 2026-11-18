@@ -32,13 +32,14 @@
             [nome.inlinerect :refer [ir-image-place]]
             [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
                                bytes-len bytes-at bytes-push]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8]]
             [nome.cssvalues :refer [ctx-fill vp-width vp-height vp-set]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.substitute :refer [su-text]]
             [nome.props :refer [prop-shape-outside prop-shape-margin]]
             [nome.usedlen :refer [ul-font-size ul-pct-add ul-length ul-shape-margin]]
-            [nome.usedtext :refer [ut-writer us-shape-outside]]
+            [nome.usedtext :refer [ut-writer us-shape-outside ut-from ut-to us-font-family]]
+            [nome.textfaces :refer [tf-missing-listed tf-missing-more tf-missing-at]]
             [nome.exclusion :refer [ex-parse-outside]]
             [nome.unitfaces :refer [uf-viewport-fill]]
             [nome.blocklayout :refer [bm-at bm-float]]
@@ -75,7 +76,7 @@
             [nome.textpass :refer [tp-text-pass-inc tp-plain-clusters tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [defn return let set while if do comment quot
-                              + - * < > >= == != and or]]))
+                              + - * < > <= >= == != and or]]))
 
 ;; ------------------------------------------------------------- the answer
 
@@ -90,6 +91,93 @@
 ;; B1 (D1296): how many fragments a page shows only a slice of -- monolithic
 ;; content too tall for its page, cut rather than broken (css-break-3 4.4).
 (defn ^:pub ^I32 pj-info-sliced [] (return 8))
+;; B3 (D1299): how many distinct characters no face could draw -- the
+;; missing-glyph warning -- then 1 when more were missing than are listed,
+;; then each listed one as (character, element). `pj-missing-text` words it.
+(defn ^:pub ^I32 pj-info-missing [] (return 9))
+(defn ^:pub ^I32 pj-info-missing-more [] (return 10))
+(defn ^:pub ^I32 pj-info-missing-list [] (return 11))
+
+(defn ^I32 pj-label [^I32 k]
+  (comment "`font-family: `, a byte at a time.")
+  (if (== k 0) (return 102)) (if (== k 1) (return 111)) (if (== k 2) (return 110))
+  (if (== k 3) (return 116)) (if (== k 4) (return 45)) (if (== k 5) (return 102))
+  (if (== k 6) (return 97)) (if (== k 7) (return 109)) (if (== k 8) (return 105))
+  (if (== k 9) (return 108)) (if (== k 10) (return 121)) (if (== k 11) (return 58))
+  (return 32))
+
+(defn ^I32 pj-hex [^:mut ^Bytes out ^I32 cp]
+  (comment "`U+` and the character in upper-case hex, four digits at least.")
+  (bytes-push out 85) (bytes-push out 43)
+  (let [^:mut ^I32 digits 4 ^:mut ^I32 v 65535]
+    (while (and (> cp v) (< digits 6)) (do (set digits (+ digits 1)) (set v (+ (* v 16) 15))))
+    (let [^:mut ^I32 k (- digits 1)]
+      (while (>= k 0)
+        (let [^:mut ^I32 d cp ^:mut ^I32 j 0]
+          (while (< j k) (do (set d (quot d 16)) (set j (+ j 1))))
+          (set d (- d (* (quot d 16) 16)))
+          (if (< d 10) (bytes-push out (+ 48 d)) (bytes-push out (+ 55 d)))
+          (set k (- k 1))))))
+  (return 0))
+
+(defn ^I32 pj-same-family [^Blob t ^Cells rows ^I32 a ^I32 b]
+  (comment "1 when elements `a` and `b` compute the same `font-family` text.")
+  (let [^I32 af (ut-from t rows a (us-font-family)) ^I32 at (ut-to t rows a (us-font-family))
+        ^I32 bf (ut-from t rows b (us-font-family)) ^I32 bt (ut-to t rows b (us-font-family))]
+    (if (or (< af 0) (< bf 0)) (if (and (< af 0) (< bf 0)) (return 1) (return 0)))
+    (if (!= (- at af) (- bt bf)) (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i (- at af))
+        (do (if (!= (blob-u8 t (+ af i)) (blob-u8 t (+ bf i))) (return 0))
+            (set i (+ i 1)))))
+    (return 1)))
+
+(defn ^:pub ^I32 pj-missing-text [^Cells info ^Blob t ^Cells rows ^:mut ^Bytes out]
+  (comment "D1299: the missing-glyph warning in words, for a host to log:")
+  (comment "`U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)` -- the")
+  (comment "characters no face had in order, a run of consecutive ones as a")
+  (comment "range, each group followed by the family list its elements tried,")
+  (comment "then `and more` when the list was full. Empty when none.")
+  (if (<= (cells-len info) (pj-info-missing-list)) (return 0))
+  (let [^I32 n (cells-at info (pj-info-missing)) ^Cells cps (new-cells) ^Cells els (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 cp (cells-at info (+ (pj-info-missing-list) (* i 2)))
+            ^I32 el0 (cells-at info (+ (+ (pj-info-missing-list) (* i 2)) 1))
+            ^:mut ^I32 j (cells-len cps)]
+        (cells-push cps cp) (cells-push els el0)
+        (while (and (> j 0) (> (cells-at cps (- j 1)) cp))
+          (do (cells-set cps j (cells-at cps (- j 1))) (cells-set els j (cells-at els (- j 1)))
+              (cells-set cps (- j 1) cp) (cells-set els (- j 1) el0)
+              (set j (- j 1))))
+        (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (let [^I32 first (cells-at cps i) ^:mut ^I32 last i]
+        (while (and (< (+ last 1) n)
+                    (and (== (cells-at cps (+ last 1)) (+ (cells-at cps last) 1))
+                         (== (pj-same-family t rows (cells-at els i) (cells-at els (+ last 1))) 1)))
+          (set last (+ last 1)))
+        (pj-hex out first)
+        (if (> last i) (do (bytes-push out 45) (pj-hex out (cells-at cps last))))
+        (if (or (== (+ last 1) n) (== (pj-same-family t rows (cells-at els i) (cells-at els (+ last 1))) 0))
+          (let [^I32 el (cells-at els i) ^I32 from (ut-from t rows el (us-font-family))
+                ^I32 to (ut-to t rows el (us-font-family)) ^:mut ^I32 k 0]
+            (comment " (font-family: ")
+            (bytes-push out 32) (bytes-push out 40)
+            (while (< k 13) (do (bytes-push out (pj-label k)) (set k (+ k 1))))
+            (if (>= from 0)
+              (let [^:mut ^I32 b from]
+                (while (< b to) (do (bytes-push out (blob-u8 t b)) (set b (+ b 1))))))
+            (bytes-push out 41)
+            (if (< (+ last 1) n) (do (bytes-push out 59) (bytes-push out 32))))
+          (bytes-push out 32))
+        (set i (+ last 1))))
+    (if (== (cells-at info (pj-info-missing-more)) 1)
+      (do (bytes-push out 59) (bytes-push out 32)
+          (bytes-push out 97) (bytes-push out 110) (bytes-push out 100) (bytes-push out 32)
+          (bytes-push out 109) (bytes-push out 111) (bytes-push out 114) (bytes-push out 101)))
+    (return n)))
 
 (defn ^I32 pj-abs-widths [^:mut ^Cells model ^Cells boxes ^Cells kids ^Cells intr
                          ^Cells pfixed ^Cells pabs ^Cells pposn ^I32 broot
@@ -806,6 +894,13 @@
     (cells-push info (cells-at tstat (tc-stat-forgot)))
     (cells-push info (rd-projection-progression brk broot mode dir))
     (cells-push info (fr-sliced-count frags))
+    (let [^I32 nm (tf-missing-listed tmemo) ^:mut ^I32 mi 0]
+      (cells-push info nm)
+      (cells-push info (tf-missing-more tmemo))
+      (while (< mi nm)
+        (do (cells-push info (tf-missing-at tmemo mi 0))
+            (cells-push info (tf-missing-at tmemo mi 1))
+            (set mi (+ mi 1)))))
     (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes

@@ -32,6 +32,17 @@
 ;;     then H rows of three: element (-1 empty), character, face
 ;;     then F rows of 128: whether each face covers each ASCII character,
 ;;          -1 not yet asked (D1104)
+;;     then F rows of two: each face's kind -- 0 static, 1 variable, 2 a
+;;          derived face (`nome.faceinstance`) -- and where its axes or its
+;;          key are held, -1 for none (D1299)
+;;     then N cells: each element's used font size, -1 not known, which
+;;          `font-optical-sizing` reads (`tf-face-sizes`)
+;;     then the MISSING GLYPHS (D1299): how many distinct characters no
+;;          face could draw are listed, 1 when more were seen than the list
+;;          holds, and up to 256 of them as (character, element) --
+;;          `tf-note-missing`
+;;     then the axes ([count, (tag min default max)*]) and keys ([base,
+;;          length, key*]) those rows point at
 ;;
 ;; THE LAST IS A CACHE AND NOT A TABLE: every host kept `faceDrawing`'s
 ;; answer per (element, character) in a map, and an open-addressed run of
@@ -39,23 +50,36 @@
 ;; question at the same price without kin allocating as it goes.
 (ns nome.textfaces
   (:require [nome.fontfeatures :refer [ff-face-collect ff-face-finish ff-face-legacy]]
-            [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
-                               new-cells]]
+            [nome.lang :refer [I32 I64 Blob Blobs Cells blobs-len blobs-at
+                               new-cells i64 i32]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
-                               cells-set cells-fill blob-len face-pending]]
+                               cells-set cells-fill blob-len blob-u8 face-pending]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner]]
             [nome.display :refer [it-table-cell]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
                               nk-element nf-start nf-span nf-tag]]
             [nome.tags :refer [unusual-of un-none tag-button]]
-            [nome.usedtext :refer [ut-at us-font-family us-font-weight
-                                   us-font-style us-font-stretch]]
+            [nome.usedtext :refer [ut-at ut-from ut-to us-font-family us-font-weight
+                                   us-font-style us-font-stretch
+                                   us-font-variation-settings us-font-optical-sizing
+                                   us-font-synthesis-weight us-font-synthesis-style
+                                   us-font-synthesis]]
             [nome.usedlen :refer [ul-font-size ul-used-line-height ul-align
                                   ul-align-shift]]
-            [nome.csstokens :refer [css-tokenize-range ct-semicolon]]
-            [nome.fontpick :refer [fp-describe fp-range-of fp-choose
+            [nome.csstokens :refer [css-tokenize-range ct-semicolon ct-comma ct-whitespace ct-comment ct-ident]]
+            [nome.fontpick :refer [fp-describe fp-range-of fp-choose fp-bundled-family
                                    fp-choose-drawing fp-computed-weight]]
-            [nome.fontmatch :refer [fm-one fm-covers cv-add]]
+            [nome.fontmatch :refer [fm-one fm-covers cv-add fm-style fm-stretch fc-stride
+                                    fc-stretch-lo fc-stretch-hi fc-style fc-angle-lo
+                                    fc-angle-hi fc-weight-lo fc-weight-hi fs-normal
+                                    fs-italic fs-oblique fm-default-oblique]]
+            [nome.varmath :refer [va-axis-count va-axis va-tag-wght va-tag-wdth
+                                  va-tag-slnt va-tag-ital va-tag-opsz va-table]]
+            [nome.faceinstance :refer [vi-key-of vi-bold vi-oblique]]
+            [nome.outline :refer [og-empty]]
+            [nome.featuretags :refer [ft-tag ft-sig ft-keyword]]
+            [nome.cssvalues :refer [dimension-kind lk-number]]
+
             [nome.urange :refer [ur-count]]
             [nome.cmap :refer [glyph-for]]
             [nome.metrics :refer [units-per-em hhea-ascender hhea-descender
@@ -129,6 +153,14 @@
 (defn ^I32 tf-memo-ascii [^Cells memo]
   (return (+ (tf-memo-hash memo) (* 3 (tf-hash-rows)))))
 
+(defn ^I32 tf-memo-vf [^Cells memo]
+  (return (+ (tf-memo-ascii memo) (* (cells-at memo 1) 128))))
+(defn ^I32 tf-memo-sizes [^Cells memo]
+  (return (+ (tf-memo-vf memo) (* (cells-at memo 1) 2))))
+(defn ^I32 tf-memo-missing [^Cells memo]
+  (return (+ (tf-memo-sizes memo) (cells-at memo 0))))
+(defn ^:pub ^I32 tf-missing-cap [] (return 256))
+
 (defn ^:pub ^I32 tf-face-count [^Cells memo]
   (comment "How many faces the set was built over.")
   (return (cells-at memo 1)))
@@ -167,7 +199,102 @@
     (while (< a (* nf 128))
       (do (cells-push memo -1)
           (set a (+ a 1)))))
+  (let [^:mut ^I32 v 0]
+    (while (< v nf)
+      (do (cells-push memo 0) (cells-push memo -1)
+          (set v (+ v 1)))))
+  (cells-fill memo nodes -1)
+  (cells-fill memo (+ 2 (* 2 (tf-missing-cap))) 0)
   (return (cells-len memo)))
+
+(defn ^I32 tf-user-at [^I32 v ^I32 scale]
+  (comment "A 16.16 user-space value at `scale` units a unit, rounded.")
+  (let [^I64 n (* (i64 v) (i64 scale))]
+    (if (< n (i64 0)) (return (- 0 (i32 (quot (+ (- (i64 0) n) (i64 32768)) (i64 65536))))))
+    (return (i32 (quot (+ n (i64 32768)) (i64 65536))))))
+
+(defn ^I32 tf-part-said [^Cells toks ^I32 k]
+  (comment "1 when part `k` of a `family;weight;style;stretch` descriptor")
+  (comment "holds a value, 0 when the rule left that descriptor out.")
+  (let [^:mut ^I32 i 0 ^:mut ^I32 part 0]
+    (while (< i (cells-len toks))
+      (let [^I32 kind (cells-at toks i)]
+        (if (== kind (ct-semicolon)) (set part (+ part 1))
+          (if (and (== part k) (< kind 25))
+            (if (and (!= kind (ct-whitespace)) (!= kind (ct-comment))) (return 1))))
+        (set i (+ i 3)))))
+  (return 0))
+
+(defn ^I32 tf-program-style [^Blob fb]
+  (comment "What a font program says of itself, as Skia reads a typeface:")
+  (comment "4 when bold (OS/2 usWeightClass 600 or more, or head's macStyle")
+  (comment "bold bit), plus 8 when italic (OS/2 fsSelection's or macStyle's")
+  (comment "italic bit). Chrome synthesizes neither over a program that is")
+  (comment "already so (`FontCustomPlatformData`: `bold && !isBold()`), so a")
+  (comment "bold font declared at the initial weight is not made bolder.")
+  (let [^I32 os2 (va-table fb 1330851634) ^I32 head (va-table fb 1751474532)
+        ^:mut ^I32 bold 0 ^:mut ^I32 italic 0]
+    (if (>= head 0)
+      (let [^I32 mac (+ (* (blob-u8 fb (+ head 44)) 256) (blob-u8 fb (+ head 45)))]
+        (if (== (rem mac 2) 1) (set bold 4))
+        (if (== (rem (quot mac 2) 2) 1) (set italic 8))))
+    (if (>= os2 0)
+      (let [^I32 w (+ (* (blob-u8 fb (+ os2 4)) 256) (blob-u8 fb (+ os2 5)))
+            ^I32 sel (blob-u8 fb (+ os2 63))]
+        (if (>= w 600) (set bold 4))
+        (if (== (rem sel 2) 1) (set italic 8))))
+    (return (+ bold italic))))
+
+(defn ^:pub ^I32 tf-vf-face [^Blob fb ^I32 f ^I32 bits ^:mut ^Cells ff ^:mut ^Cells fnm
+                              ^:mut ^Cells memo]
+  (comment "D1299: face `f`'s kind in the memo. A DERIVED face is matched")
+  (comment "by no name -- it is reached only through its base -- and its key")
+  (comment "is kept. A VARIABLE face keeps its axes, and a range its rule")
+  (comment "left out (`bits`: 2 weight, 4 style, 8 stretch said) is the")
+  (comment "font's own (css-fonts-4 `auto`): `wght` its weights, `wdth` its")
+  (comment "widths, a `slnt` that leans right an oblique range.")
+  (if (== (blob-len fb) 0) (return 0))
+  (let [^I32 vf (tf-memo-vf memo) ^Cells key (new-cells) ^I32 base (vi-key-of fb key)]
+    (if (>= base 0)
+      (let [^:mut ^I32 k 0]
+        (cells-set memo (+ vf (* f 2)) 2)
+        (cells-set memo (+ vf (+ (* f 2) 1)) (cells-len memo))
+        (cells-push memo base) (cells-push memo (cells-len key))
+        (while (< k (cells-len key)) (do (cells-push memo (cells-at key k)) (set k (+ k 1))))
+        (cells-set fnm (+ (* f 2) 1) 0)
+        (return 2)))
+    (let [^I32 axes (va-axis-count fb) ^I32 row (* f (fc-stride)) ^:mut ^I32 a 0
+          ^I32 style (tf-program-style fb)]
+      (cells-set memo (+ vf (* f 2)) style)
+      (if (== axes 0) (return 0))
+      (cells-set memo (+ vf (* f 2)) (+ 1 style))
+      (cells-set memo (+ vf (+ (* f 2) 1)) (cells-len memo))
+      (cells-push memo axes)
+      (while (< a axes)
+        (let [^I32 tag (va-axis fb a 0) ^I32 lo (va-axis fb a 1) ^I32 hi (va-axis fb a 3)]
+          (cells-push memo tag) (cells-push memo lo)
+          (cells-push memo (va-axis fb a 2)) (cells-push memo hi)
+          (if (and (== tag (va-tag-wght)) (== (rem (quot bits 2) 2) 0))
+            (do (cells-set ff (+ row (fc-weight-lo)) (tf-user-at lo (fm-one)))
+                (cells-set ff (+ row (fc-weight-hi)) (tf-user-at hi (fm-one)))))
+          (if (and (== tag (va-tag-wdth)) (== (rem (quot bits 8) 2) 0))
+            (do (cells-set ff (+ row (fc-stretch-lo)) (tf-user-at lo 10000))
+                (cells-set ff (+ row (fc-stretch-hi)) (tf-user-at hi 10000))))
+          (if (and (== tag (va-tag-slnt)) (== (rem (quot bits 4) 2) 0))
+            (if (< lo 0)
+              (do (cells-set ff (+ row (fc-style)) (fs-oblique))
+                  (cells-set ff (+ row (fc-angle-lo)) (- 0 (tf-user-at hi (fm-one))))
+                  (cells-set ff (+ row (fc-angle-hi)) (- 0 (tf-user-at lo (fm-one)))))))
+          (set a (+ a 1))))
+      (return 1))))
+
+(defn ^I32 tf-vf-set [^Blobs faces ^Cells said ^:mut ^Cells ff ^:mut ^Cells fnm ^:mut ^Cells memo]
+  (comment "Every face's kind, axes or key (`tf-vf-face`).")
+  (let [^I32 nf (blobs-len faces) ^:mut ^I32 f 0]
+    (while (< f nf)
+      (do (tf-vf-face (blobs-at faces f) f (cells-at said f) ff fnm memo)
+          (set f (+ f 1))))
+    (return 0)))
 
 (defn ^:pub ^I32 tf-face-set [^Blobs faces ^Blob fdesc ^Cells fspan
                               ^I32 nodes ^:mut ^Cells ff ^:mut ^Cells fnm
@@ -187,7 +314,7 @@
         ^Cells toks (new-cells)
         ^Cells work (new-cells)
         ^Cells got (new-cells)
-        ^Cells r (new-cells) ^Cells feature-rows (new-cells)
+        ^Cells r (new-cells) ^Cells feature-rows (new-cells) ^Cells said (new-cells)
         ^:mut ^I32 feature-count 0 ^:mut ^I32 j 0]
     (while (< j nf)
       (do (let [^I32 at (cells-at fspan (* j 2))
@@ -198,6 +325,8 @@
               (if (== added 0) (set added (ff-face-legacy (blobs-at faces j) j feature-rows)))
               (set feature-count (+ feature-count added)))
             (fp-describe fdesc toks ff fnm ftx work got)
+            (cells-push said (+ (* 2 (tf-part-said toks 1))
+                                (+ (* 4 (tf-part-said toks 2)) (* 8 (tf-part-said toks 3)))))
             (let [^I32 nr (fp-range-of fdesc toks r)
                   ^I32 first (ur-count ranges)
                   ^:mut ^I32 k 0]
@@ -215,6 +344,7 @@
                 (cells-set memo at -1)
                 (cells-set memo at (units-per-em (blobs-at faces f)))))
             (set f (+ f 1)))))
+    (tf-vf-set faces said ff fnm memo)
     (ff-face-finish memo feature-rows feature-count)
     (return nf)))
 
@@ -278,33 +408,270 @@
           (cells-set memo slot w))
         (return w)))))
 
+(defn ^I32 tf-face-base [^Blob t ^Cells rows ^Cells nodes ^Cells ff
+                         ^Cells fnm ^Cells ftx ^:mut ^Cells memo ^I32 el]
+  (comment "The face an element's family, weight, style and stretch")
+  (comment "match (D898) -- before any derived face stands in for it.")
+  (let [^Cells toks (new-cells)
+        ^I32 up (node-at nodes el (nf-parent))
+        ^I32 inherited (tf-weight-of t rows nodes memo up)
+        ^:mut ^I32 f -1]
+    (tf-font-tokens t rows el toks)
+    (set f (fp-choose t toks ff fnm ftx (new-cells) (new-cells) 0
+                                inherited (new-cells) (new-cells)
+                                (new-cells) (new-cells) (new-cells)))
+    (if (< f 0)
+      (set f 0))
+    (return f)))
+
+;; -------------------------------------------------------- derived faces
+;;
+;; D1299, css-fonts-4 7.2 ("font feature and variation resolution") and 5.?
+;; (`font-synthesis`). An element's text in a VARIABLE face is drawn at the
+;; instance its style asks for, and in a face with no bold or no italic at a
+;; synthetic one. Either is a derived face (`nome.faceinstance`), which the
+;; host made from the plan below and appended to the face table; text
+;; reaches it through its base, by its key.
+
+(defn ^:pub ^I32 tf-face-kind [^Cells memo ^I32 f]
+  (comment "0 a static face, 1 a variable one, 2 a derived one.")
+  (if (or (< f 0) (>= f (cells-at memo 1))) (return 0))
+  (let [^I32 at (+ (tf-memo-vf memo) (* f 2))]
+    (return (rem (cells-at memo at) 4))))
+
+(defn ^:pub ^I32 tf-face-program [^Cells memo ^I32 f ^I32 bit]
+  (comment "1 when face `f`'s program itself says it is bold (`bit` 4) or")
+  (comment "italic (8), whatever its rule declared.")
+  (if (or (< f 0) (>= f (cells-at memo 1))) (return 0))
+  (let [^I32 at (+ (tf-memo-vf memo) (* f 2))]
+    (return (rem (quot (cells-at memo at) bit) 2))))
+
+(defn ^:pub ^I32 tf-face-sizes [^:mut ^Cells memo ^Cells sizes ^I32 root]
+  (comment "Every element's used `font-size` into the memo, for")
+  (comment "`font-optical-sizing`: the text pass's sizes arena, the root's")
+  (comment "past its end.")
+  (let [^I32 at (tf-memo-sizes memo) ^I32 n (cells-at memo 0) ^:mut ^I32 el 0]
+    (while (< el n)
+      (do (cells-set memo (+ at el) (ul-font-size sizes el root))
+          (set el (+ el 1))))
+    (return n)))
+
+(defn ^I32 tf-said-none [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (comment "1 when the element's computed keyword at `slot` is `none`.")
+  (let [^I32 from (ut-from t rows el slot) ^I32 to (ut-to t rows el slot)]
+    (if (< from 0) (return 0))
+    (let [^Cells toks (new-cells)]
+      (css-tokenize-range toks t from to)
+      (let [^I32 first (ft-sig toks 0 (cells-len toks))]
+        (if (>= first (cells-len toks)) (return 0))
+        (if (== (ft-keyword t toks first) 4) (return 1))
+        (return 0)))))
+
+(defn ^I32 tf-lower [^I32 c]
+  (if (and (>= c 65) (<= c 90)) (return (+ c 32)))
+  (return c))
+
+(defn ^I32 tf-ident-is [^Blob t ^Cells toks ^I32 i ^I32 n ^I32 c0 ^I32 c1 ^I32 c2]
+  (comment "1 when token `i` is an identifier of `n` ASCII letters whose")
+  (comment "first three are c0 c1 c2, compared without case: `none`,")
+  (comment "`weight` and `style` differ in their first three.")
+  (if (!= (cells-at toks i) (ct-ident)) (return 0))
+  (if (!= (cells-at toks (+ i 2)) n) (return 0))
+  (let [^I32 at (cells-at toks (+ i 1))]
+    (if (and (== (tf-lower (blob-u8 t at)) c0)
+             (and (== (tf-lower (blob-u8 t (+ at 1))) c1) (== (tf-lower (blob-u8 t (+ at 2))) c2)))
+      (return 1)))
+  (return 0))
+
+(defn ^I32 tf-synthesis-allows [^Blob t ^Cells rows ^I32 el ^I32 style]
+  (comment "Whether `font-synthesis` lets the element's text be given a")
+  (comment "synthetic bold (`style` 0) or oblique (1): the longhand not")
+  (comment "`none`, and the `font-synthesis` value, when one is set, naming")
+  (comment "it (css-fonts-4 `font-synthesis`, whose `none` names nothing).")
+  (let [^:mut ^I32 slot (us-font-synthesis-weight)]
+    (if (== style 1) (set slot (us-font-synthesis-style)))
+    (if (== (tf-said-none t rows el slot) 1) (return 0)))
+  (let [^I32 from (ut-from t rows el (us-font-synthesis)) ^I32 to (ut-to t rows el (us-font-synthesis))]
+    (if (< from 0) (return 1))
+    (let [^Cells toks (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 seen 0]
+      (css-tokenize-range toks t from to)
+      (while (< i (cells-len toks))
+        (do (if (== (cells-at toks i) (ct-ident))
+              (do (set seen 1)
+                  (if (and (== style 0) (== (tf-ident-is t toks i 6 119 101 105) 1)) (return 1))
+                  (if (and (== style 1) (== (tf-ident-is t toks i 5 115 116 121) 1)) (return 1))))
+            (set i (+ i 3))))
+      (if (== seen 0) (return 1))
+      (return 0))))
+
+(defn ^I32 tf-settings [^Blob t ^Cells rows ^I32 el ^:mut ^Cells out]
+  (comment "The element's `font-variation-settings` as (tag, value at")
+  (comment "`fm-one`) pairs onto `out`; `normal` and a list that does not")
+  (comment "parse are none. Answers how many pairs.")
+  (cells-drop out 0)
+  (let [^I32 from (ut-from t rows el (us-font-variation-settings))
+        ^I32 to (ut-to t rows el (us-font-variation-settings))]
+    (if (< from 0) (return 0))
+    (let [^Cells toks (new-cells) ^Cells work (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 want 0
+          ^:mut ^I32 tag 0]
+      (css-tokenize-range toks t from to)
+      (set i (ft-sig toks 0 (cells-len toks)))
+      (while (< i (cells-len toks))
+        (let [^I32 kind (cells-at toks i)]
+          (if (== want 0)
+            (do (set tag (ft-tag t toks i))
+                (if (< tag 0) (do (cells-drop out 0) (return 0)))
+                (set want 1))
+            (if (== want 1)
+              (do (cells-drop work 0)
+                  (if (!= (dimension-kind work t toks i) (lk-number)) (do (cells-drop out 0) (return 0)))
+                  (cells-push out tag) (cells-push out (cells-at work 0))
+                  (set want 2))
+              (do (if (!= kind (ct-comma)) (do (cells-drop out 0) (return 0)))
+                  (set want 0))))
+          (set i (ft-sig toks (+ i 3) (cells-len toks)))))
+      (if (== want 0) (if (> (cells-len out) 0) (do (cells-drop out 0) (return 0))))
+      (return (quot (cells-len out) 2)))))
+
+(defn ^I32 tf-fixed [^I32 v ^I32 scale]
+  (comment "A value at `scale` units a unit as 16.16, rounded.")
+  (let [^I64 n (* (i64 v) (i64 65536))]
+    (if (< n (i64 0)) (return (- 0 (i32 (quot (+ (- (i64 0) n) (i64 (quot scale 2))) (i64 scale))))))
+    (return (i32 (quot (+ n (i64 (quot scale 2))) (i64 scale))))))
+
+(defn ^I32 tf-clamp [^I32 v ^I32 lo ^I32 hi]
+  (if (< v lo) (return lo))
+  (if (> v hi) (return hi))
+  (return v))
+
+(defn ^:pub ^I32 tf-derive-key [^Blob t ^Cells rows ^Cells nodes ^Cells ff
+                                ^:mut ^Cells memo ^I32 el ^I32 f ^:mut ^Cells out]
+  (comment "The key element `el` derives face `f` at onto `out` --")
+  (comment "[flags axes v*] as `nome.faceinstance` takes it -- and 1; or 0")
+  (comment "when the face as it is is what the element asks for.")
+  (cells-drop out 0)
+  (let [^I32 kind (tf-face-kind memo f)]
+    (if (or (== kind 2) (< el 0)) (return 0))
+    (if (== (node-at nodes el (nf-kind)) (nk-element))
+      (let [^I32 weight (tf-weight-of t rows nodes memo el) ^Cells toks (new-cells)
+            ^Cells got (new-cells) ^Cells work (new-cells)
+            ^:mut ^I32 style (fs-normal) ^:mut ^I32 angle 0 ^:mut ^I32 stretch (fm-one)
+            ^I32 row (* f (fc-stride)) ^:mut ^I32 flags 0]
+        (let [^I32 si (ut-at rows el (us-font-style))]
+          (if (>= si 0)
+            (do (css-tokenize-range toks t (cells-at rows si) (+ (cells-at rows si) (cells-at rows (+ si 1))))
+                (if (== (fm-style got work t toks 0 (cells-len toks)) 1)
+                  (do (set style (cells-at got 0)) (set angle (cells-at got 1)))))))
+        (if (and (== kind 0) (and (< weight (* 600 (fm-one))) (== style (fs-normal)))) (return 0))
+        (let [^I32 ti (ut-at rows el (us-font-stretch))]
+          (cells-drop toks 0) (cells-drop got 0)
+          (if (>= ti 0)
+            (do (css-tokenize-range toks t (cells-at rows ti) (+ (cells-at rows ti) (cells-at rows (+ ti 1))))
+                (if (== (fm-stretch got work t toks 0 (cells-len toks)) 1) (set stretch (cells-at got 0))))))
+        (let [^I32 vat (+ (+ (tf-memo-vf memo) (* f 2)) 1) ^I32 at (cells-at memo vat) ^:mut ^I32 axes 0
+              ^:mut ^I32 slanted 0 ^:mut ^I32 changed 0 ^Cells pairs (new-cells) ^:mut ^I32 has-ital 0]
+          (if (== kind 1) (set axes (cells-at memo at)))
+          (comment "css-fonts-4 5.? and 4.?: bold is synthesized when the")
+          (comment "element asks for 600 or more and the face reaches no")
+          (comment "further than 500; an oblique when it asks for a slope")
+          (comment "and the face, upright, has no axis to lean on.")
+          (if (and (>= weight (* 600 (fm-one))) (< (cells-at ff (+ row (fc-weight-hi))) (* 600 (fm-one))))
+            (if (and (== (tf-synthesis-allows t rows el 0) 1) (== (tf-face-program memo f 4) 0))
+              (set flags (+ flags (vi-bold)))))
+          (if (> axes 0) (tf-settings t rows el pairs))
+          (let [^:mut ^I32 b 0]
+            (while (< b axes)
+              (do (if (== (cells-at memo (+ (+ at 1) (* b 4))) (va-tag-ital)) (set has-ital 1))
+                  (set b (+ b 1)))))
+          (let [^:mut ^I32 a 0]
+            (while (< a axes)
+              (let [^I32 tag (cells-at memo (+ (+ at 1) (* a 4)))
+                    ^I32 lo (cells-at memo (+ (+ at 2) (* a 4))) ^I32 def (cells-at memo (+ (+ at 3) (* a 4)))
+                    ^I32 hi (cells-at memo (+ (+ at 4) (* a 4))) ^:mut ^I32 v def ^:mut ^I32 p 0]
+                (if (== tag (va-tag-wght))
+                  (set v (tf-fixed (tf-clamp weight (cells-at ff (+ row (fc-weight-lo))) (cells-at ff (+ row (fc-weight-hi)))) (fm-one))))
+                (if (== tag (va-tag-wdth))
+                  (set v (tf-fixed (tf-clamp stretch (cells-at ff (+ row (fc-stretch-lo))) (cells-at ff (+ row (fc-stretch-hi)))) 10000)))
+                (comment "`italic` is `ital` 1; with no `ital` axis it leans on")
+                (comment "`slnt` at 14 degrees, as `oblique` does at its angle,")
+                (comment "within the face's oblique range.")
+                (if (and (== tag (va-tag-ital)) (== style (fs-italic))) (do (set v 65536) (set slanted 1)))
+                (if (and (== tag (va-tag-slnt)) (!= style (fs-normal)))
+                  (if (== (cells-at ff (+ row (fc-style))) (fs-oblique))
+                    (if (or (== style (fs-oblique)) (== has-ital 0))
+                      (let [^:mut ^I32 want angle]
+                        (if (== style (fs-italic)) (set want (fm-default-oblique)))
+                        (set v (- 0 (tf-fixed (tf-clamp want (cells-at ff (+ row (fc-angle-lo))) (cells-at ff (+ row (fc-angle-hi)))) (fm-one))))
+                        (set slanted 1)))))
+                (if (== tag (va-tag-opsz))
+                  (if (== (tf-said-none t rows el (us-font-optical-sizing)) 0)
+                    (let [^I32 sat (+ (tf-memo-sizes memo) el) ^I32 size (cells-at memo sat)]
+                      (if (> size 0) (set v (* size 1024))))))
+                (while (< p (cells-len pairs))
+                  (do (if (== (cells-at pairs p) tag) (set v (tf-fixed (cells-at pairs (+ p 1)) (fm-one))))
+                      (set p (+ p 2))))
+                (set v (tf-clamp v lo hi))
+                (if (!= v def) (set changed 1))
+                (cells-push out v)
+                (set a (+ a 1)))))
+          (if (and (!= style (fs-normal)) (== slanted 0))
+            (if (== (cells-at ff (+ row (fc-style))) (fs-normal))
+              (if (and (== (tf-synthesis-allows t rows el 1) 1) (== (tf-face-program memo f 8) 0))
+                (set flags (+ flags (vi-oblique))))))
+          (if (and (== flags 0) (== changed 0)) (do (cells-drop out 0) (return 0)))
+          (comment "The flags and the axis count go in front.")
+          (let [^Cells vals (new-cells) ^:mut ^I32 k 0]
+            (while (< k (cells-len out)) (do (cells-push vals (cells-at out k)) (set k (+ k 1))))
+            (cells-drop out 0) (cells-push out flags) (cells-push out axes)
+            (set k 0)
+            (while (< k (cells-len vals)) (do (cells-push out (cells-at vals k)) (set k (+ k 1)))))
+          (return 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 tf-derived-find [^Cells memo ^I32 base ^Cells key]
+  (comment "The derived face of `base` at `key`, or -1 while there is none.")
+  (let [^I32 nf (cells-at memo 1) ^I32 vf (tf-memo-vf memo) ^:mut ^I32 d 0]
+    (while (< d nf)
+      (do (if (== (cells-at memo (+ vf (* d 2))) 2)
+            (let [^I32 at (cells-at memo (+ (+ vf (* d 2)) 1))]
+              (if (and (== (cells-at memo at) base) (== (cells-at memo (+ at 1)) (cells-len key)))
+                (let [^:mut ^I32 k 0 ^:mut ^I32 same 1]
+                  (while (< k (cells-len key))
+                    (do (if (!= (cells-at memo (+ (+ at 2) k)) (cells-at key k)) (set same 0))
+                        (set k (+ k 1))))
+                  (if (== same 1) (return d))))))
+          (set d (+ d 1)))))
+  (return -1))
+
+(defn ^I32 tf-redirect [^Blob t ^Cells rows ^Cells nodes ^Cells ff ^:mut ^Cells memo ^I32 el ^I32 f]
+  (comment "Face `f` for element `el`, or the derived face that stands in")
+  (comment "for it there; `f` itself while the host has not made that one.")
+  (let [^Cells key (new-cells)]
+    (if (== (tf-derive-key t rows nodes ff memo el f key) 0) (return f))
+    (let [^I32 d (tf-derived-find memo f key)]
+      (if (>= d 0) (return d))
+      (return f))))
+
 (defn ^:pub ^I32 tf-face-of [^Blob t ^Cells rows ^Cells nodes ^Cells ff
                              ^Cells fnm ^Cells ftx ^:mut ^Cells memo ^I32 el]
   (comment "The face an element's text is drawn in (D898): its family,")
   (comment "weight, style and stretch through `fp-choose`, face nought when")
-  (comment "nothing matches. Every host's `faceOf`.")
+  (comment "nothing matches -- then the derived face that instance or")
+  (comment "synthesis asks for in its place (D1299). Every host's `faceOf`.")
   (let [^I32 n (cells-at memo 0)
         ^I32 slot (+ (tf-memo-face memo) el)]
     (if (>= el 0)
       (if (< el n)
         (if (>= (cells-at memo slot) 0)
           (return (cells-at memo slot)))))
-    (let [^Cells toks (new-cells)
-          ^I32 up (node-at nodes el (nf-parent))
-          ^I32 inherited (tf-weight-of t rows nodes memo up)
-          ^:mut ^I32 f -1]
-      (tf-font-tokens t rows el toks)
-      (set f (fp-choose t toks ff fnm ftx (new-cells) (new-cells) 0
-                                  inherited (new-cells) (new-cells)
-                                  (new-cells) (new-cells) (new-cells)))
-      (if (< f 0)
-        (set f 0))
+    (let [^:mut ^I32 f (tf-face-base t rows nodes ff fnm ftx memo el)]
       (comment "R1: A FACE THE RESOLVE STAGE LEFT PENDING has no bytes, which")
       (comment "`tf-face-set` marks with an em square of -1. The host is told,")
       (comment "fills every pending face and runs the stage again; until then")
       (comment "face nought, which resolve always fetches, keeps the pass sound.")
       (if (and (< f (cells-at memo 1)) (== (tf-upem memo f) -1))
         (do (face-pending f) (set f 0)))
+      (set f (tf-redirect t rows nodes ff memo el f))
       (if (>= el 0)
         (if (< el n)
           (cells-set memo slot f)))
@@ -351,6 +718,42 @@
       (return (+ h (tf-hash-rows))))
     (return h)))
 
+(defn ^I32 tf-drawing-base [^Blob t ^Cells rows ^Cells nodes
+                            ^Blobs faces ^Cells ff ^Cells fnm
+                            ^Cells ftx ^Cells cover ^Cells ranges
+                            ^:mut ^Cells memo ^I32 el ^I32 cp]
+  (comment "The face that draws `cp` for `el` before any derived face")
+  (comment "stands in for it: `fp-choose-drawing` over which faces cover it,")
+  (comment "a derived face never one of them (it is its base's to offer).")
+  (let [^Cells has (new-cells)
+        ^I32 nf (blobs-len faces)
+        ^:mut ^I32 j 0]
+    (comment "R1: a pending face is taken to cover what its `unicode-range`")
+    (comment "admits. Only a pending ANSWER needs its bytes: every face before")
+    (comment "a loaded answer was passed over even so, and passing over fewer")
+    (comment "candidates cannot change which one `fm-sift` keeps.")
+    (while (< j nf)
+      (do (if (== (tf-face-kind memo j) 2)
+            (cells-push has 0)
+            (if (== (blob-len (blobs-at faces j)) 0)
+              (cells-push has (fm-covers cover ranges j cp))
+              (cells-push has (tf-covers faces cover ranges j cp))))
+          (set j (+ j 1))))
+    (let [^Cells toks (new-cells)
+          ^I32 up (node-at nodes el (nf-parent))
+          ^I32 inherited (tf-weight-of t rows nodes memo up)
+          ^:mut ^I32 f -1]
+      (tf-font-tokens t rows el toks)
+      (set f (fp-choose-drawing t toks ff fnm ftx has cp inherited
+                                (new-cells) (new-cells) (new-cells)
+                                (new-cells) (new-cells) (new-cells)
+                                (new-cells)))
+      (if (>= f 0)
+        (if (< f nf)
+          (if (== (blob-len (blobs-at faces f)) 0)
+            (do (face-pending f) (set f -1)))))
+      (return f))))
+
 (defn ^:pub ^I32 tf-face-drawing [^Blob t ^Cells rows ^Cells nodes
                                   ^Blobs faces ^Cells ff ^Cells fnm
                                   ^Cells ftx ^Cells cover ^Cells ranges
@@ -372,32 +775,9 @@
                   (set h (rem (+ h 1) (tf-hash-rows)))
                   (if (== h start)
                     (set probing 0)))))))
-    (let [^Cells has (new-cells)
-          ^I32 nf (blobs-len faces)
-          ^:mut ^I32 j 0]
-      (comment "R1: a pending face is taken to cover what its `unicode-range`")
-      (comment "admits. Only a pending ANSWER needs its bytes: every face before")
-      (comment "a loaded answer was passed over even so, and passing over fewer")
-      (comment "candidates cannot change which one `fm-sift` keeps.")
-      (while (< j nf)
-        (do (if (== (blob-len (blobs-at faces j)) 0)
-              (cells-push has (fm-covers cover ranges j cp))
-              (cells-push has (tf-covers faces cover ranges j cp)))
-            (set j (+ j 1))))
-      (let [^Cells toks (new-cells)
-            ^I32 up (node-at nodes el (nf-parent))
-            ^I32 inherited (tf-weight-of t rows nodes memo up)
-            ^:mut ^I32 f -1
-            ^I32 held (tf-memo-held memo)]
-        (tf-font-tokens t rows el toks)
-        (set f (fp-choose-drawing t toks ff fnm ftx has cp inherited
-                                  (new-cells) (new-cells) (new-cells)
-                                  (new-cells) (new-cells) (new-cells)
-                                  (new-cells)))
-        (if (>= f 0)
-          (if (< f nf)
-            (if (== (blob-len (blobs-at faces f)) 0)
-              (do (face-pending f) (set f -1)))))
+    (let [^:mut ^I32 f (tf-drawing-base t rows nodes faces ff fnm ftx cover ranges memo el cp)
+          ^I32 held (tf-memo-held memo)]
+        (if (>= f 0) (set f (tf-redirect t rows nodes ff memo el f)))
         (comment "THREE QUARTERS FULL EMPTIES IT, so a probe always ends.")
         (if (>= (cells-at memo held) (quot (* (tf-hash-rows) 3) 4))
           (let [^:mut ^I32 c 0]
@@ -417,7 +797,189 @@
           (cells-set memo (+ base (+ (* g 3) 2)) f)
           (let [^I32 heldn (cells-at memo held)]
             (cells-set memo held (+ heldn 1))))
-        (return f)))))
+        (return f))))
+
+;; ------------------------------------------------------- missing glyphs
+;;
+;; D1299, css-fonts-4 5.? (the last-resort font): a character NO face can
+;; draw used to print as its element face's `.notdef` -- blank, when that
+;; face's `.notdef` has no outline, as many web font subsets' do -- and
+;; nothing said so. Each one is counted and listed (the projection reports
+;; them, `pj-info-missing`), and drawn in a face whose `.notdef` shows.
+
+(defn ^:pub ^I32 tf-ignorable [^I32 cp]
+  (comment "1 for a Default_Ignorable_Code_Point (Unicode DerivedCoreProperties):")
+  (comment "a soft hyphen, a joiner, a direction mark, a variation selector, a")
+  (comment "byte-order mark. Nothing draws one, so no face lacking it is")
+  (comment "missing anything.")
+  (if (or (== cp 173) (or (== cp 847) (== cp 1564))) (return 1))
+  (if (or (== cp 4447) (or (== cp 4448) (or (== cp 6068) (== cp 6069)))) (return 1))
+  (if (and (>= cp 6155) (<= cp 6159)) (return 1))
+  (if (and (>= cp 8203) (<= cp 8207)) (return 1))
+  (if (and (>= cp 8234) (<= cp 8238)) (return 1))
+  (if (and (>= cp 8288) (<= cp 8303)) (return 1))
+  (if (or (== cp 12644) (or (== cp 65279) (== cp 65440))) (return 1))
+  (if (and (>= cp 65024) (<= cp 65039)) (return 1))
+  (if (and (>= cp 65520) (<= cp 65528)) (return 1))
+  (if (and (>= cp 113824) (<= cp 113827)) (return 1))
+  (if (and (>= cp 119155) (<= cp 119162)) (return 1))
+  (if (and (>= cp 917504) (<= cp 921599)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 tf-note-missing [^:mut ^Cells memo ^I32 el ^I32 cp]
+  (comment "Character `cp` of element `el` has no face: listed once, while")
+  (comment "the list has room. DISTINCT characters and not occurrences,")
+  (comment "because a projection may lay a paragraph out more than once.")
+  (if (< (cells-len memo) 2) (return 0))
+  (let [^I32 at (tf-memo-missing memo) ^I32 n (cells-at memo at) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at memo (+ (+ at 2) (* i 2))) cp) (return 0))
+          (set i (+ i 1))))
+    (if (< n (tf-missing-cap))
+      (do (cells-set memo (+ (+ at 2) (* n 2)) cp)
+          (cells-set memo (+ (+ at 3) (* n 2)) el)
+          (cells-set memo at (+ n 1)))
+      (cells-set memo (+ at 1) 1))
+    (return 1)))
+
+(defn ^:pub ^I32 tf-missing-listed [^Cells memo]
+  (comment "How many distinct characters no face had, up to the cap.")
+  (if (< (cells-len memo) 2) (return 0))
+  (let [^I32 at (tf-memo-missing memo)]
+    (return (cells-at memo at))))
+
+(defn ^:pub ^I32 tf-missing-more [^Cells memo]
+  (comment "1 when more distinct characters were missing than are listed.")
+  (if (< (cells-len memo) 2) (return 0))
+  (let [^I32 at (+ (tf-memo-missing memo) 1)]
+    (return (cells-at memo at))))
+
+(defn ^:pub ^I32 tf-missing-at [^Cells memo ^I32 i ^I32 field]
+  (comment "Listed missing character `i`: field 0 the character, 1 its element.")
+  (let [^I32 at (+ (+ (+ (tf-memo-missing memo) 2) (* i 2)) field)]
+    (return (cells-at memo at))))
+
+(defn ^:pub ^I32 tf-last-resort [^Blobs faces ^Cells fnm ^Cells ftx ^Cells memo ^I32 f]
+  (comment "The face a character no face has is drawn in: the element's")
+  (comment "own, whose `.notdef` it is -- unless that glyph has no outline,")
+  (comment "and then the bundled sans (Arimo), whose `.notdef` is a box.")
+  (if (or (< f 0) (>= f (blobs-len faces))) (return f))
+  (let [^Blob b (blobs-at faces f)]
+    (if (== (blob-len b) 0) (return f))
+    (if (< (va-table b 1735162214) 0) (return f))
+    (if (== (og-empty b 0) 0) (return f)))
+  (let [^:mut ^I32 k 0]
+    (while (< k (blobs-len faces))
+      (do (if (!= (tf-face-kind memo k) 2)
+            (if (== (fp-bundled-family ftx (cells-at fnm (* k 2)) (cells-at fnm (+ (* k 2) 1))) 1)
+              (do (comment "R1: a pending last resort is filled, and the")
+                  (comment "stage runs again; until then the element's own.")
+                  (if (== (blob-len (blobs-at faces k)) 0) (do (face-pending k) (return f)))
+                  (return k))))
+          (set k (+ k 1)))))
+  (return f))
+
+;; ------------------------------------------------------- the derive plan
+
+(defn ^I32 tf-sloped [^Blob t ^Cells rows ^I32 el]
+  (comment "1 when the element's computed `font-style` is not `normal`.")
+  (let [^I32 si (ut-at rows el (us-font-style)) ^Cells toks (new-cells) ^Cells got (new-cells)]
+    (if (< si 0) (return 0))
+    (css-tokenize-range toks t (cells-at rows si) (+ (cells-at rows si) (cells-at rows (+ si 1))))
+    (if (== (fm-style got (new-cells) t toks 0 (cells-len toks)) 1)
+      (if (!= (cells-at got 0) (fs-normal)) (return 1)))
+    (return 0)))
+
+(defn ^I32 tf-want [^:mut ^Cells wants ^Cells memo ^I32 base ^Cells key]
+  (comment "`base` at `key` onto `wants` ([base length key*] rows) unless")
+  (comment "the face table or an earlier row already has it.")
+  (if (>= (tf-derived-find memo base key) 0) (return 0))
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len wants))
+      (let [^I32 n (cells-at wants (+ at 1))]
+        (if (and (== (cells-at wants at) base) (== n (cells-len key)))
+          (let [^:mut ^I32 kw 0 ^:mut ^I32 same 1]
+            (while (< kw n)
+              (do (if (!= (cells-at wants (+ (+ at 2) kw)) (cells-at key kw)) (set same 0))
+                  (set kw (+ kw 1))))
+            (if (== same 1) (return 0))))
+        (set at (+ (+ at 2) n)))))
+  (cells-push wants base) (cells-push wants (cells-len key))
+  (let [^:mut ^I32 k 0]
+    (while (< k (cells-len key)) (do (cells-push wants (cells-at key k)) (set k (+ k 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 tf-derive-plan [^Cells nodes ^Cells text ^Blob t ^Cells rows
+                                 ^Cells sizes ^I32 root ^Blobs faces ^Blob fdesc
+                                 ^Cells fspan ^:mut ^Cells wants]
+  (comment "D1299: the derived faces the document's text needs and the face")
+  (comment "table does not have yet, as rows of [base length key*] for the")
+  (comment "host to make with `vi-derive` and append. The same choices the")
+  (comment "text pass makes, asked of every text node's element and of each")
+  (comment "character its face cannot draw. Answers how many rows, or -1")
+  (comment "when one is of a face resolve left pending -- the host fills")
+  (comment "those and asks again. Generated content is not walked: its")
+  (comment "text keeps its base face unless an element's own text asked.")
+  (cells-drop wants 0)
+  (let [^I32 n (node-count nodes) ^I32 nf (blobs-len faces)
+        ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells)
+        ^Cells cover (new-cells) ^Cells ranges (new-cells) ^Cells memo (new-cells)
+        ^Cells key (new-cells) ^:mut ^I32 variable 0 ^:mut ^I32 pending 0 ^:mut ^I32 node 0
+        ^Cells bases (new-cells) ^Cells walks (new-cells)]
+    (if (== nf 0) (return 0))
+    (cells-fill bases n -2)
+    (cells-fill walks n 0)
+    (tf-face-set faces fdesc fspan n ff fnm ftx cover ranges memo)
+    (tf-face-sizes memo sizes root)
+    (let [^:mut ^I32 fv 0]
+      (while (< fv nf) (do (if (== (tf-face-kind memo fv) 1) (set variable 1)) (set fv (+ fv 1)))))
+    (while (< node n)
+      (do (if (== (node-at nodes node (nf-kind)) (nk-text))
+            (let [^I32 el (node-at nodes node (nf-parent))]
+              (if (>= el 0)
+                (if (== (node-at nodes el (nf-kind)) (nk-element))
+                  (let [^:mut ^I32 f (cells-at bases el)
+                        ^I32 start (node-at nodes node (nf-start)) ^I32 span (node-at nodes node (nf-span))]
+                    (comment "An element's own face and key once, however many")
+                    (comment "text children it has; -2 not yet asked, and the")
+                    (comment "fallback walk's verdict beside it.")
+                    (comment "Nothing to derive for an upright, regular element")
+                    (comment "while no face is variable: not even its face.")
+                    (if (and (== f -2) (and (== variable 0)
+                                            (and (< (tf-weight-of t rows nodes memo el) (* 600 (fm-one)))
+                                                 (== (tf-sloped t rows el) 0))))
+                      (do (set f -3) (cells-set bases el -3)))
+                    (if (== f -2)
+                      (do (set f (tf-face-base t rows nodes ff fnm ftx memo el))
+                          (cells-set bases el f)
+                          (if (== (tf-derive-key t rows nodes ff memo el f key) 1)
+                            (do (if (== (tf-upem memo f) -1) (set pending 1))
+                                (tf-want wants memo f key)))
+                          (comment "A fallback face matters only where it could")
+                          (comment "be derived: a variable face, or a bold or")
+                          (comment "sloped element's text.")
+                          (if (or (== variable 1) (or (>= (tf-weight-of t rows nodes memo el) (* 600 (fm-one)))
+                                                     (== (tf-sloped t rows el) 1)))
+                            (cells-set walks el 1))))
+                    (if (== (cells-at walks el) 1)
+                      (let [^:mut ^I32 i 0]
+                        (while (< i span)
+                          (let [^I32 cp (cells-at text (+ start i))]
+                            (if (> cp 32)
+                              (if (== (tf-covers-memo faces cover ranges memo f cp) 0)
+                                (let [^I32 g (tf-drawing-base t rows nodes faces ff fnm ftx cover ranges memo el cp)]
+                                  (if (>= g 0)
+                                    (if (== (tf-derive-key t rows nodes ff memo el g key) 1)
+                                      (do (if (== (tf-upem memo g) -1) (set pending 1))
+                                          (tf-want wants memo g key)))))))
+                            (set i (+ i 1)))))))))))
+          (set node (+ node 1))))
+    (if (== pending 1) (return -1))
+    (let [^:mut ^I32 rowsn 0 ^:mut ^I32 at 0]
+      (while (< at (cells-len wants))
+        (do (set rowsn (+ rowsn 1))
+            (set at (+ (+ at 2) (cells-at wants (+ at 1))))))
+      (return rowsn))))
 
 ;; ----------------------------------------------------------- line metrics
 

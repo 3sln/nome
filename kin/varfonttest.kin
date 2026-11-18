@@ -1,0 +1,286 @@
+;; B3 (D1299) laws for variable fonts, over a 1,640-byte subset of Inter 4.001
+;; (OFL-1.1, test/fonts/InterVariable-OFL.txt): `hb-subset --text=Hi
+;; --no-hinting --drop-tables+=GSUB,GPOS,GDEF,STAT,name,post,gasp` of
+;; Inter[opsz,wght].ttf -- five glyphs (.notdef, H, i as a composite of
+;; dotless i and the dot, and those two), axes opsz 14..32 and wght 100..900,
+;; `avar`, `gvar`, `HVAR`, `MVAR`. EVERY EXPECTED NUMBER IS HARFBUZZ'S
+;; (14.3.1): `hb-shape --variations=wght=900 --show-extents` answers H
+;; 1536 <96,1490,1344,-1490> and i 606 <102,1600,402,-1600>; at wght 200,
+;; 1510 and 460; at wght 900 and opsz 32, 1488 and 572. The `avar` map is
+;; read off the table: wght's 0.6 (9830) maps to 8847.
+;;
+;; A SECOND SUBSET, 1,876 bytes, keeps GPOS and GDEF: `hb-subset --text=AV
+;; --no-hinting --drop-tables+=GSUB,STAT,name,post,gasp,MVAR`. Its one kern
+;; lookup is an extension to a class PairPos whose A-V value (-140 at the
+;; default) has a variation device: `hb-shape --variations=wght=900` kerns A
+;; to 1448 from 1628 unkerned, so -180 there.
+(ns nome.varfonttest
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i32 i64 new-bytes new-cells bytes-push bytes-blob bytes-len]]
+            [nome.test :refer [deftest assert-eq]]
+            [nome.port :refer [cells-push cells-at cells-len blob-len blob-u8]]
+            [nome.varmath :refer [va-table va-axis-count va-axis va-normalize va-coords va-advance-delta
+                                  va-units va-tag-wght va-tag-opsz va-div-round va-tuple-axis
+                                  va-region-axis va-axis-index]]
+            [nome.gvar :refer [gv-iup-one]]
+            [nome.faceinstance :refer [vi-derive vi-key-of vi-same-key vi-loca]]
+            [nome.fontsubset :refer [sb-keep-none sb-ask sb-subset sb-ok]]
+            [nome.metrics :refer [advance]]
+            [nome.cmap :refer [glyph-for]]
+            [nome.fontbytes :refer [fb-u16 fb-i16]]
+            [kin.lang :refer [defn defdata return let set while if do comment quot + - * < >= == !=]]))
+
+(defdata vft-bytes :emitter kin.lang/flat-array
+  :data [
+ 0 1 0 0 0 13 0 128 0 3 0 80 72 86 65 82 36 107 222 84 0 0 2 208 0 0 0 141 77 86 65 82
+ 219 97 26 226 0 0 4 4 0 0 0 168 79 83 47 50 114 186 115 240 0 0 1 232 0 0 0 96 97 118 97 114
+ 128 6 117 203 0 0 1 64 0 0 0 52 99 109 97 112 0 156 0 132 0 0 1 172 0 0 0 60 102 118 97 114
+ 9 132 222 17 0 0 3 96 0 0 0 164 103 108 121 102 90 120 197 123 0 0 2 72 0 0 0 136 103 118 97 114
+ 137 238 127 8 0 0 4 172 0 0 1 186 104 101 97 100 50 200 90 176 0 0 1 116 0 0 0 54 104 104 101 97
+ 22 132 18 243 0 0 1 28 0 0 0 36 104 109 116 120 15 18 3 144 0 0 0 232 0 0 0 20 108 111 99 97
+ 0 69 0 102 0 0 0 220 0 0 0 12 109 97 120 112 0 32 0 246 0 0 0 252 0 0 0 32 0 0 0 0
+ 0 23 0 34 0 46 0 68 5 64 1 72 5 242 0 180 1 240 0 124 1 240 0 158 0 0 0 122 0 1 0 0
+ 0 5 0 132 0 12 0 112 0 7 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 7 0 1 0 1 0 0
+ 7 192 254 18 0 0 21 116 250 23 247 104 20 170 8 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5
+ 0 1 0 0 0 0 0 2 0 3 192 0 192 0 0 0 0 0 64 0 64 0 0 7 192 0 192 0 0 0 0 0
+ 12 205 11 133 25 154 23 10 38 102 34 143 51 51 48 164 64 0 64 0 0 1 0 0 0 4 0 66 75 163 212 217
+ 95 15 60 245 0 3 8 0 0 0 0 0 226 118 135 144 0 0 0 0 226 118 135 157 250 23 253 108 20 170 8 221
+ 0 0 0 3 0 2 0 0 0 0 0 0 0 0 0 2 0 0 0 3 0 0 0 20 0 3 0 1 0 0 0 20
+ 0 4 0 40 0 0 0 6 0 4 0 1 0 2 0 72 0 105 255 255 0 0 0 72 0 105 255 255 255 185 255 153
+ 0 1 0 0 0 0 0 0 0 4 5 31 1 144 0 5 0 0 5 51 4 205 0 0 0 154 5 51 4 205 0 0
+ 2 205 0 140 2 159 0 0 2 0 5 3 0 0 0 2 0 4 0 0 0 1 0 0 0 0 0 0 0 0 0 0
+ 0 0 82 83 77 83 0 192 0 72 0 105 7 192 254 18 0 0 8 221 2 148 0 0 1 159 0 0 0 0 4 94
+ 5 210 0 0 0 32 0 12 0 1 0 180 0 0 5 62 5 210 0 11 0 0 51 17 51 17 33 17 51 17 35 17
+ 33 17 180 190 3 14 190 190 252 242 5 210 253 124 2 132 250 46 2 166 253 90 255 255 0 124 0 0 1 119 6 3
+ 2 38 0 3 0 0 0 6 0 4 2 0 0 1 0 158 0 0 1 82 4 94 0 3 0 0 51 17 51 17 158 180
+ 4 94 251 162 0 1 0 122 5 21 1 117 6 3 0 11 0 0 19 34 38 53 52 54 51 50 22 21 20 6 247 51
+ 74 74 51 52 74 74 5 21 70 49 50 69 69 50 49 70 0 1 0 0 0 0 0 29 0 0 0 20 0 0 0 0
+ 0 0 0 0 0 0 0 5 0 3 2 2 0 0 1 0 0 0 48 0 2 0 0 0 42 0 0 0 16 0 2 0
+ 0 0 5 0 0 0 1 0 2 0 3 0 4 182 202 110 202 40 184 238 14 200 24 0 1 0 0 0 0 0 2 0
+ 5 0 0 64 0 64 0 0 0 0 0 0 0 0 0 0 0 0 0 192 0 192 0 0 0 0 0 0 0 0 0 0
+ 0 64 0 64 0 0 0 64 0 64 0 192 0 192 0 0 0 0 0 64 0 64 0 0 0 64 0 64 0 0 0 0
+ 0 1 0 0 0 16 0 2 0 2 0 20 0 9 0 12 111 112 115 122 0 14 0 0 0 14 0 0 0 32 0 0
+ 0 0 1 0 119 103 104 116 0 100 0 0 1 144 0 0 3 132 0 0 0 0 1 1 1 47 0 0 0 14 0 0
+ 0 100 0 0 1 48 0 0 0 14 0 0 0 200 0 0 1 49 0 0 0 14 0 0 1 44 0 0 1 50 0 0
+ 0 14 0 0 1 144 0 0 1 51 0 0 0 14 0 0 1 244 0 0 1 52 0 0 0 14 0 0 2 88 0 0
+ 1 53 0 0 0 14 0 0 2 188 0 0 1 54 0 0 0 14 0 0 3 32 0 0 1 55 0 0 0 14 0 0
+ 3 132 0 0 0 1 0 0 0 0 0 8 0 5 0 52 115 116 114 111 0 0 0 1 115 116 114 115 0 0 0 2
+ 117 110 100 111 0 0 0 3 117 110 100 115 0 0 0 2 120 104 103 116 0 0 0 0 0 1 0 0 0 12 0 1
+ 0 0 0 76 0 2 0 5 0 0 64 0 64 0 0 0 0 0 0 0 0 0 0 0 0 0 192 0 192 0 0 0
+ 0 0 0 0 0 0 0 0 64 0 64 0 0 0 64 0 64 0 192 0 192 0 0 0 0 0 64 0 64 0 0 0
+ 64 0 64 0 0 4 0 1 0 5 0 0 0 1 0 2 0 3 0 4 255 194 0 0 0 0 255 219 0 0 0 0
+ 0 0 162 92 0 28 0 140 209 46 162 74 0 1 0 0 0 2 0 5 0 0 0 32 0 5 0 0 0 0 0 52
+ 0 0 0 0 0 57 0 87 0 124 0 195 64 0 0 0 64 0 64 0 64 0 192 0 0 0 64 0 0 0 192 0
+ 128 5 0 24 0 15 0 0 0 15 0 4 0 21 0 3 0 15 0 2 0 15 0 1 7 6 1 2 2 2 2 2
+ 2 6 224 214 226 216 226 214 184 128 0 253 129 0 5 129 6 52 164 74 186 74 164 238 128 0 194 129 0 60 129 0
+ 172 64 0 130 2 140 98 140 65 0 130 0 14 128 0 78 129 0 176 129 6 224 234 222 232 222 234 200 128 0 3 129
+ 0 251 129 6 16 38 242 8 242 38 24 128 0 12 129 0 234 129 128 5 0 24 0 7 0 0 0 7 0 4 0 7
+ 0 3 0 7 0 2 0 7 0 1 0 128 2 253 0 182 129 133 128 2 32 0 202 129 133 128 2 222 0 110 129 133
+ 128 2 4 0 202 129 133 128 2 1 0 40 129 133 128 5 0 24 0 7 0 0 0 10 32 4 0 8 0 3 0 10
+ 32 2 0 10 32 1 3 2 1 2 2 2 224 214 182 0 194 129 0 5 40 40 162 162 0 202 129 135 0 200 65 0
+ 166 0 110 130 0 5 224 224 234 234 0 202 129 135 0 5 16 16 24 24 0 40 129 135 128 5 0 24 0 18 0 0
+ 0 19 32 4 0 24 32 3 0 18 0 2 0 29 32 1 8 7 0 1 2 1 1 2 1 2 7 221 224 230 230 224
+ 217 211 211 7 217 217 214 212 211 211 212 215 4 3 4 3 3 1 1 17 163 65 255 116 255 163 3 226 184 30 72 6
+ 5 0 1 3 1 1 4 4 87 56 14 56 87 64 0 159 5 187 187 23 61 61 225 7 227 224 218 218 224 231 237 237
+ 7 253 253 0 2 3 3 2 255 0 11 20 5 252 252 252 5 20 36 45 45 45 36 131 11 189 189 191 201 210 211 211
+ 211 210 201 191 189 131 0 0]
+  :accessors {^I32 vft-byte [^I32 ignored ^I32 at]})
+
+(defdata vfk-bytes :emitter kin.lang/flat-array
+  :data [
+ 0 1 0 0 0 14 0 128 0 3 0 96 71 68 69 70 207 15 38 25 0 0 3 100 0 0 0 145 71 80 79 83
+ 112 243 225 102 0 0 4 156 0 0 0 192 72 86 65 82 166 105 202 150 0 0 2 212 0 0 0 141 79 83 47 50
+ 114 179 115 221 0 0 1 236 0 0 0 96 97 118 97 114 128 6 117 203 0 0 1 68 0 0 0 52 99 109 97 112
+ 0 125 0 137 0 0 1 176 0 0 0 60 102 118 97 114 9 132 222 17 0 0 3 248 0 0 0 164 103 108 121 102
+ 87 49 172 249 0 0 2 76 0 0 0 136 103 118 97 114 186 82 203 182 0 0 5 92 0 0 1 248 104 101 97 100
+ 50 200 90 176 0 0 1 120 0 0 0 54 104 104 101 97 22 132 18 240 0 0 1 32 0 0 0 36 104 109 116 120
+ 10 249 1 124 0 0 0 244 0 0 0 10 108 111 99 97 0 37 0 68 0 0 0 236 0 0 0 8 109 97 120 112
+ 0 30 0 246 0 0 1 0 0 0 0 32 0 0 0 0 0 37 0 68 5 64 1 72 5 133 0 52 0 52 0 0
+ 0 1 0 0 0 3 0 132 0 12 0 112 0 7 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 7 0 1
+ 0 1 0 0 7 192 254 18 0 0 21 116 250 23 247 104 20 170 8 0 0 0 0 0 0 0 0 0 0 0 0 0
+ 0 0 0 2 0 1 0 0 0 0 0 2 0 3 192 0 192 0 0 0 0 0 64 0 64 0 0 7 192 0 192 0
+ 0 0 0 0 12 205 11 133 25 154 23 10 38 102 34 143 51 51 48 164 64 0 64 0 0 1 0 0 0 4 0 66
+ 235 172 101 161 95 15 60 245 0 3 8 0 0 0 0 0 226 118 135 144 0 0 0 0 226 118 135 157 250 23 253 108
+ 20 170 8 221 0 0 0 3 0 2 0 0 0 0 0 0 0 0 0 2 0 0 0 3 0 0 0 20 0 3 0 1
+ 0 0 0 20 0 4 0 40 0 0 0 6 0 4 0 1 0 2 0 65 0 86 255 255 0 0 0 65 0 86 255 255
+ 255 192 255 172 0 1 0 0 0 0 0 0 0 4 5 31 1 144 0 5 0 0 5 51 4 205 0 0 0 154 5 51
+ 4 205 0 0 2 205 0 140 2 159 0 0 2 0 5 3 0 0 0 2 0 4 0 0 0 1 0 0 0 0 0 0
+ 0 0 0 0 0 0 82 83 77 83 0 192 0 65 0 86 7 192 254 18 0 0 8 221 2 148 0 0 1 159 0 0
+ 0 0 4 94 5 210 0 0 0 32 0 12 0 2 0 52 0 0 5 81 5 210 0 13 0 17 0 0 51 1 51 1
+ 35 1 38 38 39 51 6 6 7 1 19 53 33 21 52 2 29 220 2 36 200 254 196 29 77 55 36 54 79 26 254 205
+ 70 2 253 5 210 250 46 3 116 82 245 190 192 249 76 252 140 1 160 166 166 0 0 1 0 52 0 0 5 81 5 210
+ 0 13 0 0 33 1 51 1 22 22 23 35 54 54 55 1 51 1 2 88 253 220 200 1 59 27 81 54 37 54 80 26
+ 1 51 202 253 226 5 210 252 140 76 254 186 191 249 76 3 116 250 46 0 0 1 0 0 0 0 0 27 0 0 0 20
+ 0 0 0 0 0 0 0 0 0 0 0 3 0 3 2 0 1 0 0 0 50 0 2 0 0 0 44 0 0 0 16 0
+ 2 0 1 0 5 0 2 0 0 0 1 0 3 0 4 0 215 181 153 239 239 0 215 181 153 239 12 0 1 0 0 0
+ 0 0 2 0 5 0 0 64 0 64 0 0 0 0 0 0 0 0 0 0 0 0 0 192 0 192 0 0 0 0 0 0
+ 0 0 0 0 0 64 0 64 0 0 0 64 0 64 0 192 0 192 0 0 0 0 0 64 0 64 0 0 0 64 0 64
+ 0 0 0 0 0 1 0 3 0 18 0 0 0 0 0 0 0 0 0 0 0 28 0 1 0 1 0 2 0 1 0 1
+ 0 1 0 0 0 53 0 2 0 0 0 31 0 0 0 16 0 1 0 0 0 3 0 0 0 2 0 3 196 216 10 0
+ 2 0 0 0 4 0 0 0 1 0 3 0 4 246 10 30 10 20 10 0 236 0 2 0 5 0 0 64 0 64 0 0
+ 0 0 0 0 0 0 0 0 0 0 0 192 0 192 0 0 0 0 0 0 0 0 0 0 0 64 0 64 0 0 0 64
+ 0 64 0 192 0 192 0 0 0 0 0 64 0 64 0 0 0 64 0 64 0 0 0 0 0 1 0 0 0 16 0 2
+ 0 2 0 20 0 9 0 12 111 112 115 122 0 14 0 0 0 14 0 0 0 32 0 0 0 0 1 0 119 103 104 116
+ 0 100 0 0 1 144 0 0 3 132 0 0 0 0 1 1 1 47 0 0 0 14 0 0 0 100 0 0 1 48 0 0
+ 0 14 0 0 0 200 0 0 1 49 0 0 0 14 0 0 1 44 0 0 1 50 0 0 0 14 0 0 1 144 0 0
+ 1 51 0 0 0 14 0 0 1 244 0 0 1 52 0 0 0 14 0 0 2 88 0 0 1 53 0 0 0 14 0 0
+ 2 188 0 0 1 54 0 0 0 14 0 0 3 32 0 0 1 55 0 0 0 14 0 0 3 132 0 0 0 1 0 0
+ 0 10 0 60 0 88 0 4 68 70 76 84 0 38 99 121 114 108 0 26 103 114 101 107 0 26 108 97 116 110 0 26
+ 0 4 0 0 0 0 255 255 0 1 0 0 0 4 0 0 0 0 255 255 0 1 0 1 0 2 107 101 114 110 0 22
+ 107 101 114 110 0 14 0 0 0 2 0 0 0 0 0 0 0 1 0 0 0 1 0 4 0 9 0 8 0 1 0 8
+ 0 1 0 2 0 0 0 8 0 2 0 40 0 68 0 0 0 76 0 66 0 2 0 3 0 0 0 0 0 30 0 60
+ 255 116 0 54 0 0 0 0 255 116 0 54 0 30 0 48 0 1 0 2 0 1 0 2 0 0 0 1 128 0 0 1
+ 0 0 128 0 0 0 0 0 128 0 0 1 0 1 0 2 0 1 0 2 0 1 0 2 0 1 0 1 0 1 0 0
+ 0 2 0 5 0 0 0 28 0 3 0 0 0 0 0 48 0 0 0 0 0 127 0 228 64 0 0 0 64 0 64 0
+ 64 0 192 0 0 0 64 0 0 0 192 0 128 5 0 24 0 38 0 0 0 50 0 4 0 64 0 3 0 38 0 2
+ 0 38 0 1 0 19 224 233 217 213 221 224 222 222 218 234 229 231 225 210 236 236 201 201 0 181 129 132 12 14 21 5
+ 1 1 7 27 14 0 2 252 252 2 131 12 14 30 129 139 34 174 173 191 217 199 224 244 240 64 255 117 5 217 217 192
+ 192 0 153 129 132 66 1 14 1 12 0 183 1 73 73 66 0 185 1 18 1 14 128 3 80 216 216 80 131 1 250 192
+ 65 1 12 0 221 5 219 106 79 58 69 125 67 0 137 0 130 0 102 0 244 1 80 80 65 0 135 0 135 128 64 0
+ 215 129 132 65 254 206 255 56 3 216 226 226 218 65 255 62 254 206 128 64 255 126 1 6 6 64 255 126 131 19 242 233
+ 249 253 245 242 244 244 248 232 237 235 241 0 232 232 7 7 0 239 129 132 12 242 235 251 255 255 249 229 242 0 249 255
+ 255 249 131 19 242 250 18 26 8 11 15 11 11 15 12 248 252 3 245 245 24 24 0 12 129 132 12 242 235 213 215 215
+ 211 229 242 0 213 237 237 213 131 0 128 5 0 24 0 29 0 0 0 43 0 4 0 47 0 3 0 29 0 2 0 29
+ 0 1 0 15 226 224 214 221 220 220 227 214 219 221 220 227 213 211 0 181 129 130 7 242 245 254 254 254 249 245 242 134
+ 1 24 14 64 255 119 9 236 239 217 192 211 186 165 169 36 139 64 255 124 128 0 153 129 130 66 254 242 254 238 255 76
+ 1 182 182 66 255 71 254 238 254 242 134 1 202 250 68 0 252 0 110 0 139 0 152 0 142 4 89 77 85 113 227 65
+ 0 221 1 23 128 64 0 215 129 130 65 1 50 0 194 3 59 45 45 54 65 0 194 1 50 134 15 240 242 252 245 246
+ 246 239 252 247 245 246 239 253 255 0 239 129 130 7 14 11 2 2 2 7 11 14 134 15 240 242 252 245 246 0 255 236
+ 237 245 246 239 253 255 0 239 129 130 7 14 11 14 26 26 19 11 14 134
+]
+  :accessors {^I32 vfk-byte [^I32 ignored ^I32 at]})
+
+(defn ^I32 vft-fill [^:mut ^Bytes out]
+  (let [^:mut ^I32 i 0]
+    (while (< i 1640) (do (bytes-push out (vft-byte 0 i)) (set i (+ i 1))))
+    (return i)))
+
+(defn ^I32 vft-user [^I32 opsz ^I32 wght ^:mut ^Cells out]
+  (cells-push out (* opsz 65536)) (cells-push out (* wght 65536))
+  (return 0))
+
+(defn ^I32 vft-advance [^Blob b ^I32 g ^I32 opsz ^I32 wght]
+  (let [^Cells user (new-cells) ^Cells coords (new-cells)]
+    (vft-user opsz wght user)
+    (va-coords b user coords)
+    (return (+ (advance b g) (va-units (va-advance-delta b g coords))))))
+
+(defn ^I32 vft-derive [^Blob b ^I32 flags ^I32 opsz ^I32 wght ^:mut ^Bytes out]
+  (comment "The derived program as a host makes it: the prefix, then `b`.")
+  (let [^Cells key (new-cells) ^:mut ^I32 i 0]
+    (cells-push key flags) (cells-push key 2)
+    (vft-user opsz wght key)
+    (if (== (vi-derive b 3 key out) 0) (return 0))
+    (while (< i (blob-len b)) (do (bytes-push out (blob-u8 b i)) (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 vft-subset [^Blob d ^:mut ^Bytes out]
+  (comment "Every glyph of `d` through the subsetter, as a PDF embeds it.")
+  (let [^Cells keep (new-cells) ^Cells sub (new-cells) ^Cells lo (new-cells) ^Cells dir (new-cells)
+        ^:mut ^I32 g 0]
+    (sb-keep-none d keep)
+    (while (< g (cells-len keep)) (do (sb-ask keep g) (set g (+ g 1))))
+    (if (!= (sb-subset d keep sub lo dir) (sb-ok)) (return 0))
+    (set g 0)
+    (while (< g (cells-len sub)) (do (bytes-push out (cells-at sub g)) (set g (+ g 1))))
+    (return 1)))
+
+(defn ^I32 vft-glyf-at [^Blob d ^I32 g ^I32 field]
+  (comment "Field `field` (2 xMin .. 8 yMax) of glyph `g`'s header.")
+  (let [^I32 glyf (+ (fb-u16 d 4) 0) ^:mut ^I32 i 0 ^:mut ^I32 at -1]
+    (while (< i (fb-u16 d 4))
+      (do (if (== (+ (* (fb-u16 d (+ 12 (* i 16))) 65536) (fb-u16 d (+ 14 (* i 16)))) 1735162214)
+            (set at (+ (* (fb-u16 d (+ 20 (* i 16))) 65536) (fb-u16 d (+ 22 (* i 16))))))
+          (set i (+ i 1))))
+    (if (== glyf -1) (return 0))
+    (return (fb-i16 d (+ (+ at (vi-loca d g)) field)))))
+
+(deftest test-varfont-axes-and-normalization
+  (let [^Bytes fb (new-bytes) ^I32 filled (vft-fill fb) ^Blob b (bytes-blob fb)]
+    (assert-eq filled 1640 "the fixture")
+    (assert-eq (va-axis-count b) 2 "opsz and wght")
+    (assert-eq (va-axis b 1 0) (va-tag-wght) "wght second")
+    (assert-eq (va-axis-index b (va-tag-opsz)) 0 "opsz first")
+    (assert-eq (va-axis b 1 1) (* 100 65536) "wght min")
+    (assert-eq (va-axis b 1 3) (* 900 65536) "wght max")
+    (assert-eq (va-normalize b 1 (* 900 65536)) 16384 "the max is one")
+    (assert-eq (va-normalize b 1 (* 400 65536)) 0 "the default is nought")
+    (assert-eq (va-normalize b 1 (* 700 65536)) 8847 "0.6 is 9830, which avar maps to 8847")
+    (assert-eq (va-normalize b 1 (* 200 65536)) -10923 "-2/3 rounds away from nought; avar is linear below")
+    (assert-eq (va-normalize b 1 (* 1000 65536)) 16384 "past the max clamps")
+    (assert-eq (va-normalize b 0 (* 23 65536)) 8192 "opsz 23 is halfway")))
+
+(deftest test-varfont-scalars
+  (assert-eq (i32 (quot (va-tuple-axis 0 16384 0 8192 0) (i64 1024))) 524288 "halfway to the peak")
+  (assert-eq (i32 (va-tuple-axis 0 16384 0 -8192 0)) -1 "the wrong side of nought is no tuple")
+  (assert-eq (i32 (quot (va-tuple-axis 0 8192 16384 12288 1) (i64 1024))) 524288 "an intermediate region falls off past its peak")
+  (assert-eq (i32 (va-tuple-axis 0 8192 16384 16384 1)) 0 "and is nought at its end")
+  (assert-eq (i32 (va-region-axis 0 16384 16384 0)) 0 "an IVS region at nought is nought")
+  (assert-eq (i32 (gv-iup-one 50 0 100 10 20)) (* 15 65536) "IUP interpolates between references")
+  (assert-eq (i32 (gv-iup-one 150 0 100 10 20)) (* 20 65536) "and takes the nearer reference's delta outside them")
+  (assert-eq (i32 (gv-iup-one 50 100 100 10 20)) 0 "coincident references that disagree give nought"))
+
+(deftest test-varfont-hvar-advances
+  (let [^Bytes fb (new-bytes) ^I32 filled (vft-fill fb) ^Blob b (bytes-blob fb)
+        ^I32 h (glyph-for b 72) ^I32 i (glyph-for b 105)]
+    (assert-eq filled 1640 "the fixture")
+    (assert-eq (vft-advance b h 14 400) 1522 "the default instance")
+    (assert-eq (vft-advance b h 14 900) 1536 "H at wght 900")
+    (assert-eq (vft-advance b i 14 900) 606 "i at wght 900")
+    (assert-eq (vft-advance b h 14 200) 1510 "H at wght 200")
+    (assert-eq (vft-advance b i 14 200) 460 "i at wght 200")
+    (assert-eq (vft-advance b h 32 900) 1488 "two axes at once")
+    (assert-eq (vft-advance b i 32 900) 572 "i at opsz 32 and wght 900")))
+
+(deftest test-varfont-derived-instance
+  (let [^Bytes fb (new-bytes) ^I32 filled (vft-fill fb) ^Blob b (bytes-blob fb)
+        ^Bytes db (new-bytes) ^I32 dok (vft-derive b 0 14 900 db) ^Blob d (bytes-blob db)
+        ^Bytes eb (new-bytes) ^I32 eok (vft-derive b 0 32 900 eb) ^Blob e (bytes-blob eb)
+        ^Bytes dsb (new-bytes) ^I32 dsok (vft-subset d dsb) ^Blob ds (bytes-blob dsb)
+        ^I32 h (glyph-for b 72) ^I32 i (glyph-for b 105) ^Cells key (new-cells) ^Cells want (new-cells)]
+    (assert-eq (+ filled (+ dok (+ eok dsok))) 1643 "both derive, and the subset cuts")
+    (assert-eq (glyph-for d 72) h "the character map is the base's")
+    (assert-eq (advance d h) 1536 "the instance's own hmtx")
+    (assert-eq (advance d i) 606 "a composite's advance")
+    (assert-eq (advance e i) 572 "and at two axes")
+    (assert-eq (vft-glyf-at ds h 2) 96 "H's xMin, gvar applied")
+    (assert-eq (vft-glyf-at ds h 6) 1440 "H's xMax")
+    (assert-eq (vft-glyf-at ds h 8) 1490 "H's yMax")
+    (assert-eq (vft-glyf-at ds i 2) 102 "a composite's bounds from its moved components")
+    (assert-eq (vft-glyf-at ds i 6) 504 "i's xMax")
+    (assert-eq (vft-glyf-at ds i 8) 1600 "i's yMax, the dot moved up")
+    (assert-eq (va-axis-count ds) 0 "no fvar in what a PDF embeds")
+    (assert-eq (advance ds h) 1536 "and its hmtx the instance's")
+    (assert-eq (vi-key-of d key) 3 "the base's index travels in the key")
+    (cells-push want 0) (cells-push want 2) (vft-user 14 900 want)
+    (assert-eq (vi-same-key key want) 1 "and the key")
+    (assert-eq (vi-key-of b key) -1 "a face that is not derived has none")))
+
+(deftest test-varfont-gpos-deltas
+  (let [^Bytes out (new-bytes) ^:mut ^I32 i 0]
+    (while (< i 1876) (do (bytes-push out (vfk-byte 0 i)) (set i (+ i 1))))
+    (let [^Blob b (bytes-blob out)
+          ^Bytes db (new-bytes) ^I32 dok (vft-derive b 0 14 900 db) ^Blob d (bytes-blob db)
+          ^Bytes eb (new-bytes) ^I32 eok (vft-derive b 0 14 400 eb) ^Blob e (bytes-blob eb)
+          ^I32 gb (va-table b 1196445523) ^I32 gd (va-table d 1196445523) ^I32 ge (va-table e 1196445523)]
+      (assert-eq (+ dok eok) 2 "both derive")
+      (assert-eq (fb-i16 b (+ gb 132)) -140 "A-V's kern at the default, as written")
+      (assert-eq (fb-i16 d (+ gd 132)) -180 "its variation device applied at wght 900")
+      (assert-eq (fb-i16 d (+ gd 140)) -180 "a second record sharing the device moves once, not twice")
+      (assert-eq (fb-i16 e (+ ge 132)) -140 "the default instance writes it unchanged"))))
+
+(deftest test-varfont-synthesis
+  (let [^Bytes fb (new-bytes) ^I32 filled (vft-fill fb) ^Blob b (bytes-blob fb)
+        ^Bytes pd (new-bytes) ^I32 pok (vft-derive b 0 14 400 pd) ^Bytes pb (new-bytes)
+        ^I32 pso (vft-subset (bytes-blob pd) pb) ^Blob plain (bytes-blob pb)
+        ^Bytes bd (new-bytes) ^I32 bok (vft-derive b 1 14 400 bd) ^Bytes bb (new-bytes)
+        ^I32 bso (vft-subset (bytes-blob bd) bb) ^Blob bold (bytes-blob bb)
+        ^Bytes sd (new-bytes) ^I32 sok (vft-derive b 2 14 400 sd) ^Bytes sb (new-bytes)
+        ^I32 sso (vft-subset (bytes-blob sd) sb) ^Blob slant (bytes-blob sb)
+        ^I32 h (glyph-for b 72)]
+    (assert-eq (+ filled (+ (+ pok (+ bok sok)) (+ pso (+ bso sso)))) 1646 "every derive and subset")
+    (assert-eq (vft-glyf-at plain h 2) 180 "H's default xMin, hb-shape's 180")
+    (assert-eq (advance bold h) 1522 "synthetic bold keeps the advance")
+    (assert-eq (vft-glyf-at bold h 2) (- 180 42) "and widens by an em/48 each side")
+    (assert-eq (vft-glyf-at bold h 6) (+ (vft-glyf-at plain h 6) 42) "on both sides")
+    (assert-eq (vft-glyf-at slant h 6) (+ (vft-glyf-at plain h 6) 373) "oblique shears by a quarter of the height, 372.5 rounded")
+    (assert-eq (vft-glyf-at slant h 2) 180 "and leaves the baseline where it was")))

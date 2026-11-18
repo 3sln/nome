@@ -500,8 +500,23 @@ public final class Usedtext {
     public static int usColumnSpan() {
         return 172;
     }
+    public static int usFontVariationSettings() {
+        return 173;
+    }
+    public static int usFontOpticalSizing() {
+        return 174;
+    }
+    public static int usFontSynthesisWeight() {
+        return 175;
+    }
+    public static int usFontSynthesisStyle() {
+        return 176;
+    }
+    public static int usFontSynthesis() {
+        return 177;
+    }
     public static int utExtraCount() {
-        return 40;
+        return 45;
     }
     public static int utExtraProp(int field) {
         if (field == 0) {
@@ -621,6 +636,21 @@ public final class Usedtext {
         if (field == 38) {
             return Props.propAccentColor();
         }
+        if (field == 40) {
+            return Props.propFontVariationSettings();
+        }
+        if (field == 41) {
+            return Props.propFontOpticalSizing();
+        }
+        if (field == 42) {
+            return Props.propFontSynthesisWeight();
+        }
+        if (field == 43) {
+            return Props.propFontSynthesisStyle();
+        }
+        if (field == 44) {
+            return Props.propFontSynthesis();
+        }
         return Props.propColumnSpan();
     }
     public static int utExtraField(int prop) {
@@ -632,6 +662,21 @@ public final class Usedtext {
         }
         if (prop == Props.propColumnSpan()) {
             return 39;
+        }
+        if (prop == Props.propFontVariationSettings()) {
+            return 40;
+        }
+        if (prop == Props.propFontOpticalSizing()) {
+            return 41;
+        }
+        if (prop == Props.propFontSynthesisWeight()) {
+            return 42;
+        }
+        if (prop == Props.propFontSynthesisStyle()) {
+            return 43;
+        }
+        if (prop == Props.propFontSynthesis()) {
+            return 44;
         }
         if (prop == Props.propFilter()) {
             return 36;

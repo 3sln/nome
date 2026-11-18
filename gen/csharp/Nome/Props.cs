@@ -1740,6 +1740,21 @@ public static class Props {
     public static int PropColumnSpan() {
         return 128;
     }
+    public static int PropFontVariationSettings() {
+        return 213;
+    }
+    public static int PropFontOpticalSizing() {
+        return 195;
+    }
+    public static int PropFontSynthesisWeight() {
+        return 204;
+    }
+    public static int PropFontSynthesisStyle() {
+        return 203;
+    }
+    public static int PropFontSynthesis() {
+        return 201;
+    }
     public static int PropExtensionStart() {
         return 508;
     }

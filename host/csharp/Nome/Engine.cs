@@ -627,6 +627,8 @@ public sealed class Engine {
             nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoStride() + nome.Pagectx.PcxGeoAreaHeight()), geo,
             nome.Port.CellsAt(info, nome.Projloop.PjInfoProgression()));
         p.Medium = m;
+        p.Missing = nome.Port.CellsAt(info, nome.Projloop.PjInfoMissing());
+        if (p.Missing > 0) p.MissingText = d.MissingText(info);
         if (svgRequest==1) p.PrepareSVG(this,d);
         return p;
     }

@@ -490,6 +490,8 @@ public final class Engine {
             nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoStride() + nome.Pagectx.pcxGeoAreaHeight()), geo,
             nome.Port.cellsAt(info, nome.Projloop.pjInfoProgression()));
         p.medium = m;
+        p.missing = nome.Port.cellsAt(info, nome.Projloop.pjInfoMissing());
+        if (p.missing > 0) p.missingText = d.missingText(info);
         if (svgRequest==1) p.prepareSVG(this,d);
         return p;
     }

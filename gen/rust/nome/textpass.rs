@@ -824,6 +824,12 @@ pub fn tp_para_faces(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
                 let g: i32 = tf_face_drawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp);
                 if g >= 0 {
                     cf = g;
+                } else if tf_ignorable(cp) == 0 {
+                    // D1299: no face has it -- counted, and drawn
+                    // where its `.notdef` shows; a default-ignorable
+                    // character is neither.
+                    tf_note_missing(memo, fel, cp);
+                    cf = tf_last_resort(faces, fnm, ftx, memo, f);
                 }
             }
         }
@@ -2828,6 +2834,7 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     // lookups' digests (D1086), kept as long.
     if crate::port::cells_len(memo) == 0 {
         tf_face_set(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
+        tf_face_sizes(memo, sizes, root);
     }
     sh_pos_digest_start(pd, (faces).len() as i32);
     tf_line_metrics(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);

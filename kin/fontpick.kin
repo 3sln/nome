@@ -575,6 +575,12 @@
         (if (>= symbols 0) (return symbols)))
       (return -1))))
 
+(defn ^:pub ^I32 fp-bundled-family [^Cells text ^I32 at ^I32 n]
+  (comment "Which bundled family a face's canonical name is (`bf-family`'s")
+  (comment "ids: 0 Tinos, 1 Arimo, 2 Cousine, 3 STIX Two Math, 4 Noto Sans")
+  (comment "Symbols 2), -1 for a face that is not one. D1299's last resort.")
+  (return (bf-family text at n 3)))
+
 (defn ^:pub ^I32 fp-range-of [^Blob b ^Cells toks ^:mut ^Cells out]
   (comment "A face's `unicode-range` (D916), the FIFTH part of the string")
   (comment "`fp-describe` reads -- `family;weight;style;stretch;range` -- as")

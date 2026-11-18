@@ -644,6 +644,12 @@ public static class Fontpick {
         }
         return -1;
     }
+    public static int FpBundledFamily(nome.Port.Cells text, int at, int n) {
+        // Which bundled family a face's canonical name is (`bf-family`'s
+        // ids: 0 Tinos, 1 Arimo, 2 Cousine, 3 STIX Two Math, 4 Noto Sans
+        // Symbols 2), -1 for a face that is not one. D1299's last resort.
+        return Bundledfonts.BfFamily(text, at, n, 3);
+    }
     public static int FpRangeOf(byte[] b, nome.Port.Cells toks, nome.Port.Cells @out) {
         // A face's `unicode-range` (D916), the FIFTH part of the string
         // `fp-describe` reads -- `family;weight;style;stretch;range` -- as

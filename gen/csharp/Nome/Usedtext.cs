@@ -500,8 +500,23 @@ public static class Usedtext {
     public static int UsColumnSpan() {
         return 172;
     }
+    public static int UsFontVariationSettings() {
+        return 173;
+    }
+    public static int UsFontOpticalSizing() {
+        return 174;
+    }
+    public static int UsFontSynthesisWeight() {
+        return 175;
+    }
+    public static int UsFontSynthesisStyle() {
+        return 176;
+    }
+    public static int UsFontSynthesis() {
+        return 177;
+    }
     public static int UtExtraCount() {
-        return 40;
+        return 45;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -621,6 +636,21 @@ public static class Usedtext {
         if (field == 38) {
             return Props.PropAccentColor();
         }
+        if (field == 40) {
+            return Props.PropFontVariationSettings();
+        }
+        if (field == 41) {
+            return Props.PropFontOpticalSizing();
+        }
+        if (field == 42) {
+            return Props.PropFontSynthesisWeight();
+        }
+        if (field == 43) {
+            return Props.PropFontSynthesisStyle();
+        }
+        if (field == 44) {
+            return Props.PropFontSynthesis();
+        }
         return Props.PropColumnSpan();
     }
     public static int UtExtraField(int prop) {
@@ -632,6 +662,21 @@ public static class Usedtext {
         }
         if (prop == Props.PropColumnSpan()) {
             return 39;
+        }
+        if (prop == Props.PropFontVariationSettings()) {
+            return 40;
+        }
+        if (prop == Props.PropFontOpticalSizing()) {
+            return 41;
+        }
+        if (prop == Props.PropFontSynthesisWeight()) {
+            return 42;
+        }
+        if (prop == Props.PropFontSynthesisStyle()) {
+            return 43;
+        }
+        if (prop == Props.PropFontSynthesis()) {
+            return 44;
         }
         if (prop == Props.PropFilter()) {
             return 36;

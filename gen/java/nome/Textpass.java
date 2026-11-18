@@ -781,6 +781,12 @@ public final class Textpass {
                     int g = Textfaces.tfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp);
                     if (g >= 0) {
                         cf = g;
+                    } else if (Textfaces.tfIgnorable(cp) == 0) {
+                        // D1299: no face has it -- counted, and drawn
+                        // where its `.notdef` shows; a default-ignorable
+                        // character is neither.
+                        Textfaces.tfNoteMissing(memo, fel, cp);
+                        cf = Textfaces.tfLastResort(faces, fnm, ftx, memo, f);
                     }
                 }
             }
@@ -2785,6 +2791,7 @@ public final class Textpass {
         // lookups' digests (D1086), kept as long.
         if (nome.Port.cellsLen(memo) == 0) {
             Textfaces.tfFaceSet(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
+            Textfaces.tfFaceSizes(memo, sizes, root);
         }
         Shape.shPosDigestStart(pd, (faces).length);
         Textfaces.tfLineMetrics(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);

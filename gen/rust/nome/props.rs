@@ -1737,6 +1737,21 @@ pub fn prop_accent_color() -> i32 {
 pub fn prop_column_span() -> i32 {
     return 128;
 }
+pub fn prop_font_variation_settings() -> i32 {
+    return 213;
+}
+pub fn prop_font_optical_sizing() -> i32 {
+    return 195;
+}
+pub fn prop_font_synthesis_weight() -> i32 {
+    return 204;
+}
+pub fn prop_font_synthesis_style() -> i32 {
+    return 203;
+}
+pub fn prop_font_synthesis() -> i32 {
+    return 201;
+}
 pub fn prop_extension_start() -> i32 {
     return 508;
 }

@@ -3,11 +3,13 @@
 ;; over a hand-built node arena, computed-text table and face rows, since a
 ;; law has no sfnt to hand the face table (the render corpus has those).
 (ns nome.textfacestest
-  (:require [nome.lang :refer [I32 Cells Blob]]
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-bytes bytes-push bytes-blob]]
             [nome.test :refer [deftest assert-eq new-cells text-blob no-blobs]]
             [nome.port :refer [cells-at cells-push cells-set cells-len]]
             [nome.usedtext :refer [ut-slot-count ut-stride us-font-family
-                                   us-font-weight us-font-style]]
+                                   us-font-weight us-font-style us-font-stretch
+                                   us-font-variation-settings us-font-optical-sizing
+                                   us-font-synthesis-weight us-font-synthesis]]
             [nome.dom :refer [node-stride nk-element nk-text]]
             [nome.boxtree :refer [box-stride]]
             [nome.csstokens :refer [css-tokenize ct-semicolon ct-ident]]
@@ -16,9 +18,10 @@
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el
                                     tf-font-tokens tf-weight-of tf-face-of
                                     tf-memo-init tf-covers tf-covers-memo
-                                    tf-upem]]
-            [kin.lang :refer [defn return let set while if do comment + - *
-                              < == !=]]))
+                                    tf-upem tf-vf-face tf-face-kind tf-face-sizes
+                                    tf-derive-key]]
+            [kin.lang :refer [defn defdata return let set while if do comment + - *
+                              < >= == !=]]))
 
 (defn ^I32 node [^:mut ^Cells nodes ^I32 kind ^I32 parent]
   (let [^:mut ^I32 f 0]
@@ -176,11 +179,11 @@
         ^:mut ^I32 bad 0
         ^:mut ^I32 i 0
         ^I32 cut (tf-memo-init memo 4 2)]
-    (assert-eq cut (+ (+ (+ 3 (* 2 4)) 2) (+ (* 3 1024) (* 2 128)))
-               "nodes, weights, em squares, the count, the hash rows, then 128 a face")
+    (assert-eq cut (+ (+ (+ (+ 3 (* 2 4)) 2) (+ (* 3 1024) (* 2 128))) (+ (+ (* 2 2) 4) (+ 2 (* 2 256))))
+               "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node and the missing-glyph list (D1299)")
     (cells-set memo 10 1000)
     (cells-set memo 11 2048)
-    (while (< i (- (cells-len memo) 256))
+    (while (< i (- (cells-len memo) (+ 256 (+ 8 514))))
       (do (cells-push before (cells-at memo i))
           (set i (+ i 1))))
     (let [^:mut ^I32 round 0]
@@ -204,5 +207,109 @@
           (set i (+ i 1))))
     (assert-eq bad 0 "and nothing before the coverage rows moved")
     (assert-eq (tf-upem memo 1) 2048 "face 1's em square is still its own")
-    (assert-eq (cells-at memo (- (cells-len memo) 128)) 0
+    (assert-eq (cells-at memo (- (cells-len memo) (+ 128 (+ 8 514)))) 0
                "face 1's NUL is held, an answer of nought")))
+
+;; D1299: what a VARIABLE face is derived at, css-fonts-4 7.2, over a
+;; 144-byte font that is nothing but an `fvar` -- wght 100..400..900, wdth
+;; 50..100..150, slnt -12..0..0, opsz 8..14..72, ital 0..0..1 -- whose rule
+;; ("V;;;") gives no ranges, so it matches with the font's own. Eight
+;; elements of family V at 16px but the sixth: the key is [flags axes
+;; wght wdth slnt opsz ital], each value user-space 16.16.
+(defdata vk-font :emitter kin.lang/flat-array :data [0 1 0 0 0 1 0 16 0 0 0 0 102 118 97 114 0 0 0 0 0 0 0 28 0 0 0 116 0 1 0 0 0 16 0 2 0 5 0 20 0 0 0 0 119 103 104 116 0 100 0 0 1 144 0 0 3 132 0 0 0 0 1 0 119 100 116 104 0 50 0 0 0 100 0 0 0 150 0 0 0 0 1 0 115 108 110 116 255 244 0 0 0 0 0 0 0 0 0 0 0 0 1 0 111 112 115 122 0 8 0 0 0 14 0 0 0 72 0 0 0 0 1 0 105 116 97 108 0 0 0 0 0 0 0 0 0 1 0 0 0 0 1 0]
+  :accessors {^I32 vk-byte [^I32 ignored ^I32 at]})
+
+(defn ^I32 vk-key [^Cells out ^I32 k]
+  (if (>= k (cells-len out)) (return -999))
+  (return (cells-at out k)))
+
+(defn ^I32 vk-sparse [^:mut ^Cells rows ^I32 el ^I32 slot ^I32 at ^I32 n]
+  (cells-push rows el) (cells-push rows slot) (cells-push rows at) (cells-push rows n) (cells-push rows -1)
+  (return 0))
+
+(deftest test-a-variable-face-is-keyed-by-the-element-style
+  (let [^Blob txt (text-blob "V700italicoblique 5deg75%'wght' 250, 'ZZZZ' 3noneoblique 30degSbold")
+        ^Blob desc (text-blob "V;;;")
+        ^Cells toks (new-cells) ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells)
+        ^Cells nodes (new-cells) ^Cells rows (new-cells) ^Cells memo (new-cells)
+        ^Cells sizes (new-cells) ^Cells out (new-cells) ^Bytes fb (new-bytes) ^:mut ^I32 i 0]
+    (while (< i 144) (do (bytes-push fb (vk-byte 0 i)) (set i (+ i 1))))
+    (css-tokenize toks desc)
+    (fp-describe desc toks ff fnm ftx (new-cells) (new-cells))
+    (set i 0)
+    (while (< i 8) (do (node nodes (nk-element) -1) (cells-push sizes 1024) (set i (+ i 1))))
+    (cells-set sizes 6 896)
+    (blank rows 8)
+    (put rows 0 (us-font-family) 0 1)
+    (put rows 1 (us-font-family) 0 1)
+    (put rows 2 (us-font-family) 0 1)
+    (put rows 3 (us-font-family) 0 1)
+    (put rows 4 (us-font-family) 0 1)
+    (put rows 5 (us-font-family) 0 1)
+    (put rows 6 (us-font-family) 0 1)
+    (put rows 7 (us-font-family) 0 1)
+    (put rows 0 (us-font-weight) 1 3)
+    (put rows 1 (us-font-style) 4 6)
+    (put rows 2 (us-font-style) 10 12)
+    (put rows 3 (us-font-stretch) 22 3)
+    (put rows 5 (us-font-weight) 1 3)
+    (put rows 7 (us-font-style) 49 13)
+    (let [^I32 start (cells-len rows)]
+      (vk-sparse rows 4 (us-font-variation-settings) 25 20)
+      (vk-sparse rows 5 (us-font-optical-sizing) 45 4)
+      (cells-push rows start) (cells-push rows 2) (cells-push rows -1156001))
+    (tf-memo-init memo 8 1)
+    (assert-eq (tf-vf-face (bytes-blob fb) 0 0 ff fnm memo) 1 "a variable face")
+    (assert-eq (tf-face-kind memo 0) 1 "kept as one")
+    (tf-face-sizes memo sizes 1024)
+    (assert-eq (tf-derive-key txt rows nodes ff memo 0 0 out) 1 "weight 700 is an instance")
+    (assert-eq (vk-key out 0) 0 "no synthesis: the face reaches 900")
+    (assert-eq (vk-key out 1) 5 "five axes")
+    (assert-eq (vk-key out 2) (* 700 65536) "wght is the weight")
+    (assert-eq (vk-key out 3) (* 100 65536) "wdth the default")
+    (assert-eq (vk-key out 5) (* 16 65536) "opsz the used size, 16px")
+    (tf-derive-key txt rows nodes ff memo 1 0 out)
+    (assert-eq (vk-key out 6) 65536 "italic is ital 1")
+    (assert-eq (vk-key out 4) 0 "and leaves slnt where ital answers")
+    (tf-derive-key txt rows nodes ff memo 2 0 out)
+    (assert-eq (vk-key out 4) (* -5 65536) "oblique 5deg is slnt -5")
+    (assert-eq (vk-key out 6) 0 "and not ital")
+    (assert-eq (vk-key out 0) 0 "nor a synthetic oblique")
+    (tf-derive-key txt rows nodes ff memo 3 0 out)
+    (assert-eq (vk-key out 3) (* 75 65536) "font-stretch 75% is wdth 75")
+    (tf-derive-key txt rows nodes ff memo 4 0 out)
+    (assert-eq (vk-key out 2) (* 250 65536) "font-variation-settings sets wght; an axis the font lacks is no axis")
+    (tf-derive-key txt rows nodes ff memo 5 0 out)
+    (assert-eq (vk-key out 5) (* 14 65536) "font-optical-sizing: none leaves opsz at its default")
+    (assert-eq (tf-derive-key txt rows nodes ff memo 6 0 out) 0 "14px and nothing else asked is the face as it is")
+    (tf-derive-key txt rows nodes ff memo 7 0 out)
+    (assert-eq (vk-key out 4) (* -12 65536) "an angle past the face's range is clamped to it")))
+
+;; And a STATIC face of family S at 400, upright: a bold or sloped element is
+;; given a synthetic one (flags 1 and 2, no axes) unless `font-synthesis`
+;; says not to.
+(deftest test-a-static-face-is-synthesized-where-it-lacks-the-style
+  (let [^Blob txt (text-blob "V700italicoblique 5deg75%'wght' 250, 'ZZZZ' 3noneoblique 30degSbold")
+        ^Blob desc (text-blob "S;400;normal;normal")
+        ^Cells toks (new-cells) ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells)
+        ^Cells nodes (new-cells) ^Cells rows (new-cells) ^Cells memo (new-cells)
+        ^Cells out (new-cells) ^:mut ^I32 i 0]
+    (css-tokenize toks desc)
+    (fp-describe desc toks ff fnm ftx (new-cells) (new-cells))
+    (while (< i 4) (do (node nodes (nk-element) -1) (set i (+ i 1))))
+    (blank rows 4)
+    (put rows 0 (us-font-weight) 63 4)
+    (put rows 1 (us-font-style) 4 6)
+    (put rows 2 (us-font-weight) 63 4)
+    (put rows 3 (us-font-weight) 1 3)
+    (let [^I32 start (cells-len rows)]
+      (vk-sparse rows 2 (us-font-synthesis-weight) 45 4)
+      (vk-sparse rows 3 (us-font-synthesis) 4 0)
+      (cells-push rows start) (cells-push rows 2) (cells-push rows -1156001))
+    (tf-memo-init memo 4 1)
+    (assert-eq (tf-derive-key txt rows nodes ff memo 0 0 out) 1 "bold in a face that stops at 400")
+    (assert-eq (+ (* (vk-key out 0) 10) (vk-key out 1)) 10 "is a synthetic bold, no axes")
+    (tf-derive-key txt rows nodes ff memo 1 0 out)
+    (assert-eq (vk-key out 0) 2 "italic in an upright face is a synthetic oblique")
+    (assert-eq (tf-derive-key txt rows nodes ff memo 2 0 out) 0 "font-synthesis-weight: none")
+    (assert-eq (tf-derive-key txt rows nodes ff memo 3 0 out) 1 "an empty font-synthesis names nothing to forbid")))

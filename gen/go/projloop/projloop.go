@@ -33,6 +33,7 @@ import (
 	"nome/stickyposition"
 	"nome/substitute"
 	"nome/tablelayout"
+	"nome/textfaces"
 	"nome/textpass"
 	"nome/transformlayout"
 	"nome/unitfaces"
@@ -75,6 +76,199 @@ func PjInfoProgression() int32 {
 
 func PjInfoSliced() int32 {
 	return 8
+}
+
+func PjInfoMissing() int32 {
+	return 9
+}
+
+func PjInfoMissingMore() int32 {
+	return 10
+}
+
+func PjInfoMissingList() int32 {
+	return 11
+}
+
+func pjLabel(k int32) int32 {
+	// `font-family: `, a byte at a time.
+	if k == 0 {
+		return 102
+	}
+	if k == 1 {
+		return 111
+	}
+	if k == 2 {
+		return 110
+	}
+	if k == 3 {
+		return 116
+	}
+	if k == 4 {
+		return 45
+	}
+	if k == 5 {
+		return 102
+	}
+	if k == 6 {
+		return 97
+	}
+	if k == 7 {
+		return 109
+	}
+	if k == 8 {
+		return 105
+	}
+	if k == 9 {
+		return 108
+	}
+	if k == 10 {
+		return 121
+	}
+	if k == 11 {
+		return 58
+	}
+	return 32
+}
+
+func pjHex(out *port.Bytes, cp int32) int32 {
+	// `U+` and the character in upper-case hex, four digits at least.
+	port.BytesPush(out, 85)
+	port.BytesPush(out, 43)
+	var digits int32 = 4
+	var v int32 = 65535
+	for (cp > v) && (digits < 6) {
+		digits += 1
+		v = (v * 16) + 15
+	}
+	var k int32 = digits - 1
+	for k >= 0 {
+		var d int32 = cp
+		var j int32 = 0
+		for j < k {
+			d = d / 16
+			j += 1
+		}
+		d -= (d / 16) * 16
+		if d < 10 {
+			port.BytesPush(out, 48+d)
+		} else {
+			port.BytesPush(out, 55+d)
+		}
+		k -= 1
+	}
+	return 0
+}
+
+func pjSameFamily(t []byte, rows *port.Cells, a int32, b int32) int32 {
+	// 1 when elements `a` and `b` compute the same `font-family` text.
+	var af int32 = usedtext.UtFrom(t, rows, a, usedtext.UsFontFamily())
+	var at int32 = usedtext.UtTo(t, rows, a, usedtext.UsFontFamily())
+	var bf int32 = usedtext.UtFrom(t, rows, b, usedtext.UsFontFamily())
+	var bt int32 = usedtext.UtTo(t, rows, b, usedtext.UsFontFamily())
+	if (af < 0) || (bf < 0) {
+		if (af < 0) && (bf < 0) {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	if (at - af) != (bt - bf) {
+		return 0
+	}
+	var i int32 = 0
+	for i < (at - af) {
+		if port.BlobU8(t, af+i) != port.BlobU8(t, bf+i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func PjMissingText(info *port.Cells, t []byte, rows *port.Cells, out *port.Bytes) int32 {
+	infoV := info.V
+	// D1299: the missing-glyph warning in words, for a host to log:
+	// `U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)` -- the
+	// characters no face had in order, a run of consecutive ones as a
+	// range, each group followed by the family list its elements tried,
+	// then `and more` when the list was full. Empty when none.
+	if int32(len(infoV)) <= PjInfoMissingList() {
+		return 0
+	}
+	var n int32 = infoV[PjInfoMissing()]
+	var cps *port.Cells = port.NewCells()
+	var els *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < n {
+		var cp int32 = infoV[PjInfoMissingList()+(i*2)]
+		var el0 int32 = infoV[(PjInfoMissingList()+(i*2))+1]
+		var j int32 = port.CellsLen(cps)
+		port.CellsPush(cps, cp)
+		port.CellsPush(els, el0)
+		for (j > 0) && (port.CellsAt(cps, j-1) > cp) {
+			port.CellsSet(cps, j, port.CellsAt(cps, j-1))
+			port.CellsSet(els, j, port.CellsAt(els, j-1))
+			port.CellsSet(cps, j-1, cp)
+			port.CellsSet(els, j-1, el0)
+			j -= 1
+		}
+		i += 1
+	}
+	i = 0
+	for i < n {
+		var first int32 = port.CellsAt(cps, i)
+		var last int32 = i
+		for ((last + 1) < n) && ((port.CellsAt(cps, last+1) == (port.CellsAt(cps, last) + 1)) && (pjSameFamily(t, rows, port.CellsAt(els, i), port.CellsAt(els, last+1)) == 1)) {
+			last += 1
+		}
+		pjHex(out, first)
+		if last > i {
+			port.BytesPush(out, 45)
+			pjHex(out, port.CellsAt(cps, last))
+		}
+		if ((last + 1) == n) || (pjSameFamily(t, rows, port.CellsAt(els, i), port.CellsAt(els, last+1)) == 0) {
+			var el int32 = port.CellsAt(els, i)
+			var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsFontFamily())
+			var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsFontFamily())
+			var k int32 = 0
+			//  (font-family:
+			port.BytesPush(out, 32)
+			port.BytesPush(out, 40)
+			for k < 13 {
+				port.BytesPush(out, pjLabel(k))
+				k += 1
+			}
+			if from >= 0 {
+				var b int32 = from
+				for b < to {
+					port.BytesPush(out, port.BlobU8(t, b))
+					b += 1
+				}
+			}
+			port.BytesPush(out, 41)
+			if (last + 1) < n {
+				port.BytesPush(out, 59)
+				port.BytesPush(out, 32)
+			}
+		} else {
+			port.BytesPush(out, 32)
+		}
+		i = last + 1
+	}
+	if infoV[PjInfoMissingMore()] == 1 {
+		port.BytesPush(out, 59)
+		port.BytesPush(out, 32)
+		port.BytesPush(out, 97)
+		port.BytesPush(out, 110)
+		port.BytesPush(out, 100)
+		port.BytesPush(out, 32)
+		port.BytesPush(out, 109)
+		port.BytesPush(out, 111)
+		port.BytesPush(out, 114)
+		port.BytesPush(out, 101)
+	}
+	return n
 }
 
 func pjAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, pfixed *port.Cells, pabs *port.Cells, pposn *port.Cells, broot int32, inline int32, dir int32) int32 {
@@ -777,6 +971,15 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatForgot()))
 	port.CellsPush(info, round.RdProjectionProgression(brk, broot, mode, dir))
 	port.CellsPush(info, fragment.FrSlicedCount(frags))
+	var nm int32 = textfaces.TfMissingListed(tmemo)
+	var mi int32 = 0
+	port.CellsPush(info, nm)
+	port.CellsPush(info, textfaces.TfMissingMore(tmemo))
+	for mi < nm {
+		port.CellsPush(info, textfaces.TfMissingAt(tmemo, mi, 0))
+		port.CellsPush(info, textfaces.TfMissingAt(tmemo, mi, 1))
+		mi += 1
+	}
 	return port.CellsLen(pagefrags)
 }
 

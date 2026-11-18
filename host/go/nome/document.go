@@ -22,6 +22,7 @@ import (
 	"nome/emitfile"
 	"nome/emitloop"
 	"nome/expand"
+	"nome/faceinstance"
 	"nome/generated"
 	"nome/layers"
 	"nome/resolveloop"
@@ -43,6 +44,7 @@ import (
 	"nome/shorthand"
 	"nome/slots"
 	"nome/srcset"
+	"nome/textfaces"
 	"nome/textpass"
 	"nome/tree"
 	"nome/url"
@@ -189,6 +191,12 @@ type Document struct {
 	// URL unwrap it once.
 	faces     []*Face
 	faceByURL map[string]*Face
+	// derived is every DERIVED face (D1299) -- a variable face's instance, or
+	// a synthetic bold or oblique -- that kin's `tf-derive-plan` asked for
+	// and `vi-derive` made. They follow `faces` in the face table, are not
+	// `@font-face` rules (FaceCount does not count them) and are not
+	// bundled: a bundle's reader derives them again.
+	derived []*Face
 	// acquired is everything an expander took from the provider during
 	// this run, in the order it was taken -- SPEC §2.0.2's lifecycle. It
 	// is swept in reverse when the run ends.
@@ -1676,6 +1684,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		first = false
 		bands := port.NewCells()
 		t, r, sz, l := d.lens()
+		d.deriveFaces(t, r, sz)
 		faces, fdesc, fspan := d.faceTable()
 		got = textpass.TpTextPass(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r,
 			sz, l, d.wmTable(), d.imageTable(), faces, fdesc, fspan, facts, model,
@@ -1950,16 +1959,52 @@ func (d *Document) lens() ([]byte, *port.Cells, *port.Cells, *port.Cells) {
 // order the document declared them, every face's descriptor text
 // concatenated, and a start and a length a face into it.
 func (d *Document) faceTable() ([][]byte, []byte, *port.Cells) {
-	faces := make([][]byte, len(d.faces))
+	all := append(append([]*Face{}, d.faces...), d.derived...)
+	faces := make([][]byte, len(all))
 	var fdesc []byte
 	fspan := port.NewCells()
-	for i, f := range d.faces {
+	for i, f := range all {
 		faces[i] = f.Sfnt
 		port.CellsPush(fspan, int32(len(fdesc)))
 		port.CellsPush(fspan, int32(len(f.Descr)))
 		fdesc = append(fdesc, f.Descr...)
 	}
 	return faces, fdesc, fspan
+}
+
+// deriveFaces makes the derived faces (D1299) the document's text asks for
+// and the face table lacks: kin plans them (`tf-derive-plan`) from the same
+// choices the text pass makes and writes each one (`vi-derive`); the host
+// only appends. A plan that needs a face resolve left pending fills those
+// first and plans again.
+func (d *Document) deriveFaces(t []byte, rows, sizes *port.Cells) {
+	for round := 0; round < 2; round++ {
+		faces, fdesc, fspan := d.faceTable()
+		wants := port.NewCells()
+		n := textfaces.TfDerivePlan(d.Nodes, d.Text, t, rows, sizes, d.cfg.RootFontSize,
+			faces, fdesc, fspan, wants)
+		if n < 0 {
+			d.fillFaces()
+			continue
+		}
+		for at := int32(0); at < port.CellsLen(wants); {
+			base, k := port.CellsAt(wants, at), port.CellsAt(wants, at+1)
+			key := port.NewCells()
+			for i := int32(0); i < k; i++ {
+				port.CellsPush(key, port.CellsAt(wants, at+2+i))
+			}
+			at += 2 + k
+			b := d.faces[base]
+			out := port.NewBytes()
+			if faceinstance.ViDerive(b.Sfnt, base, key, out) == 1 {
+				// kin wrote the derived program's prefix; its tables past
+				// the prefix are the base's own bytes, appended here.
+				d.derived = append(d.derived, &Face{Family: b.Family, Descr: b.Descr,
+					Kind: b.Kind, UnitsPerEm: b.UnitsPerEm, Sfnt: append(out.V, b.Sfnt...)})
+			}
+		}
+		return
+	}
 }
 
 // Marshal writes the document as SPEC §9.1's bundle: one self-contained
@@ -2535,6 +2580,9 @@ type Projection struct {
 	// paragraphs broken afresh and paragraphs replayed. Diagnostics only.
 	textBroken, textReplayed int32
 	sliced                   int32
+	// missing and missingText are the missing-glyph warning (D1299).
+	missing     int32
+	missingText string
 }
 
 // pageGeo is one cell of the geometry row a page reads: the first page's, else
@@ -2597,6 +2645,23 @@ func (p *Projection) TextCache() (broken, replayed int32) {
 // a document that slices is printing content in pieces a reader may not expect.
 func (p *Projection) Sliced() int32 {
 	return p.sliced
+}
+
+// MissingGlyphs is how many distinct characters no face could draw (D1299),
+// the missing-glyph warning: each was drawn as a visible `.notdef`
+// (css-fonts-4's last resort) and lost from the reading, so a document in a
+// script the configured fonts lack (CJK, Arabic, Devanagari) says so instead
+// of printing blank. Nought when every character had a face. At most 256 are
+// counted; MissingGlyphText says when there were more.
+func (p *Projection) MissingGlyphs() int32 {
+	return p.missing
+}
+
+// MissingGlyphText is the same warning in words, for a log: each character
+// or run of them and the `font-family` list its elements tried, e.g.
+// `U+4E2D U+6587 (font-family: Inter, sans-serif)`. "" when none.
+func (p *Projection) MissingGlyphText() string {
+	return p.missingText
 }
 
 // DisplayList is one page's backgrounds as `nome.displaylist`'s tape, in paint
@@ -2771,6 +2836,7 @@ func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 		d.autoBlock = port.NewCells()
 	}
 	t, r, sz, l := d.lens()
+	d.deriveFaces(t, r, sz)
 	faces, fdesc, fspan := d.faceTable()
 	names, gtext := d.gridIdents()
 	frags, placed, windows := port.NewCells(), port.NewCells(), port.NewCells()
@@ -2807,6 +2873,12 @@ func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 		textBroken:   port.CellsAt(info, projloop.PjInfoBroken()),
 		textReplayed: port.CellsAt(info, projloop.PjInfoReplayed()),
 		sliced:       port.CellsAt(info, projloop.PjInfoSliced()),
+		missing:      port.CellsAt(info, projloop.PjInfoMissing()),
+	}
+	if p.missing > 0 {
+		msg := port.NewBytes()
+		projloop.PjMissingText(info, t, r, msg)
+		p.missingText = string(msg.V)
 	}
 	if emitfile.EfSvgRequest(imgs, d.cssImageTable()) == 1 {
 		p.prepareSVG(e, d, faces, fdesc, fspan)

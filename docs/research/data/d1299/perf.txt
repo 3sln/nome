@@ -1,0 +1,26 @@
+D1299 CPU, interleaved, 5 rounds, user+sys of one driver process per document: base = origin/main 4be9a792 (D1298) build, after = this change. small60 = bench/path10x/smalldoc.py 0..59, bookN = kin/scripts/benchbook.py N. Two runs, load 6-11; the sign flips between runs, so noise. Small docs and books 12/48 render byte-identical PDFs before and after with font-synthesis off; small docs byte-identical as they are.
+== run 1
+round 0 (6.669921875, 8.73486328125, 10.7314453125)
+round 1 (7.44287109375, 8.7392578125, 10.66357421875)
+round 2 (7.01220703125, 8.52099609375, 10.52783203125)
+round 3 (7.09765625, 8.42822265625, 10.43603515625)
+round 4 (7.544921875, 8.4287109375, 10.36669921875)
+go small60: before min 2.03 med 2.29  after min 2.19 med 2.46  ratio(med) 1.075
+go book12: before min 1.04 med 1.21  after min 1.02 med 1.23  ratio(med) 1.018
+go book48: before min 4.13 med 5.11  after min 4.32 med 4.86  ratio(med) 0.952
+rust small60: before min 1.30 med 1.36  after min 1.37 med 1.46  ratio(med) 1.075
+rust book12: before min 0.56 med 0.67  after min 0.58 med 0.66  ratio(med) 0.989
+rust book48: before min 2.62 med 2.72  after min 2.68 med 2.78  ratio(med) 1.021
+== run 2
+round 0 (9.23046875, 8.43505859375, 9.92333984375)
+round 1 (10.908203125, 8.84130859375, 10.01318359375)
+round 2 (11.06591796875, 9.14111328125, 10.0673828125)
+round 3 (15.7412109375, 10.53515625, 10.5234375)
+round 4 (13.435546875, 10.5537109375, 10.52734375)
+go small60: before min 1.78 med 2.78  after min 1.97 med 2.68  ratio(med) 0.962
+go book12: before min 0.86 med 1.26  after min 0.91 med 1.39  ratio(med) 1.101
+go book48: before min 5.00 med 6.12  after min 4.52 med 5.57  ratio(med) 0.911
+rust small60: before min 1.37 med 2.21  after min 1.37 med 2.00  ratio(med) 0.906
+rust book12: before min 0.62 med 0.92  after min 0.60 med 0.84  ratio(med) 0.913
+rust book48: before min 2.40 med 3.82  after min 2.68 med 3.77  ratio(med) 0.987
+== in-process (Go, 40 small docs x5, pprof): deriveFaces + tf-derive-plan 0.75% of CPU; pprof -diff_base against the base build shows no new frame above sampling noise; user CPU over 8 alternating runs min 2.33 s both, median 2.72 -> 2.82 s

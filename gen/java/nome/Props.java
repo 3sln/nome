@@ -2514,6 +2514,21 @@ public final class Props {
     public static int propColumnSpan() {
         return 128;
     }
+    public static int propFontVariationSettings() {
+        return 213;
+    }
+    public static int propFontOpticalSizing() {
+        return 195;
+    }
+    public static int propFontSynthesisWeight() {
+        return 204;
+    }
+    public static int propFontSynthesisStyle() {
+        return 203;
+    }
+    public static int propFontSynthesis() {
+        return 201;
+    }
     public static int propExtensionStart() {
         return 508;
     }

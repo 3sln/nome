@@ -100,6 +100,10 @@ public final class Document {
     /// Every `@font-face` the resolve phase filled, in the order the document
     /// declared them.
     final java.util.List<nome.Face> faces = new java.util.ArrayList<>();
+    /** D1299: the DERIVED faces kin's {@code tfDerivePlan} asked for and
+     * {@code viDerive} made, after {@code faces} in the face table; not
+     * bundled. See the Go host's {@code deriveFaces}. */
+    final java.util.List<nome.Face> derived = new java.util.ArrayList<>();
     /// The computed-text table `nome.usedtext` reads (D1034): interned texts,
     /// a start, a length and a writer per (node, slot), and the intern map;
     /// and `nome.usedlen`'s font sizes and lengths over it (D1038). Dropped
@@ -641,9 +645,10 @@ public final class Document {
         if (autoBlock == null) {
             autoBlock = nome.Port.newCells();
         }
+        used();
+        deriveFaces();
         nome.Port.Cells fspan = nome.Port.newCells();
         byte[] fdesc = faceTable(fspan);
-        used();
         return nome.Textpass.tpTextPass(boxes, boxKids, nodes, attrs, text, utText, utRows,
             utSizes, utLens, wmTable(), imageTable(), faceBlobs(), fdesc, fspan,
             facts, model, lines, heights, texts, runs, uni, atomics, intr,
@@ -655,7 +660,9 @@ public final class Document {
      * concatenated, with a start and a length a face into it. */
     byte[] faceTable(nome.Port.Cells fspan) {
         java.io.ByteArrayOutputStream fdesc = new java.io.ByteArrayOutputStream();
-        for (nome.Face f : faces) {
+        java.util.List<nome.Face> all = new java.util.ArrayList<>(faces);
+        all.addAll(derived);
+        for (nome.Face f : all) {
             byte[] d = f.descr.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             nome.Port.cellsPush(fspan, fdesc.size());
             nome.Port.cellsPush(fspan, d.length);
@@ -664,13 +671,56 @@ public final class Document {
         return fdesc.toByteArray();
     }
 
+    /** The missing-glyph warning in words (D1299, {@code pj-missing-text}). */
+    String missingText(nome.Port.Cells info) {
+        nome.Port.Bytes msg = nome.Port.newBytes();
+        nome.Projloop.pjMissingText(info, utText, utRows, msg);
+        return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     /** And every face's sfnt, in the order they were declared. */
     byte[][] faceBlobs() {
-        byte[][] fb = new byte[faces.size()][];
-        for (int i = 0; i < fb.length; i++) {
+        byte[][] fb = new byte[faces.size() + derived.size()][];
+        for (int i = 0; i < faces.size(); i++) {
             fb[i] = faces.get(i).sfnt;
         }
+        for (int i = 0; i < derived.size(); i++) {
+            fb[faces.size() + i] = derived.get(i).sfnt;
+        }
         return fb;
+    }
+
+    /** D1299: the derived faces the text asks for and the face table lacks,
+     * planned and made by kin; the host appends. A plan that needs a pending
+     * face fills them first. See the Go host's {@code deriveFaces}. */
+    void deriveFaces() {
+        for (int round = 0; round < 2; round++) {
+            nome.Port.Cells fspan = nome.Port.newCells();
+            byte[] fdesc = faceTable(fspan);
+            nome.Port.Cells wants = nome.Port.newCells();
+            int n = nome.Textfaces.tfDerivePlan(nodes, text, utText, utRows, utSizes,
+                cfg.rootFontSize, faceBlobs(), fdesc, fspan, wants);
+            if (n < 0) { fillFaces(); continue; }
+            for (int at = 0; at < nome.Port.cellsLen(wants); ) {
+                int base = nome.Port.cellsAt(wants, at), k = nome.Port.cellsAt(wants, at + 1);
+                nome.Port.Cells key = nome.Port.newCells();
+                for (int i = 0; i < k; i++) nome.Port.cellsPush(key, nome.Port.cellsAt(wants, at + 2 + i));
+                at += 2 + k;
+                nome.Face b = faces.get(base);
+                nome.Port.Bytes out = nome.Port.newBytes();
+                if (nome.Faceinstance.viDerive(b.sfnt, base, key, out) == 1) {
+                    nome.Face f = new nome.Face();
+                    f.family = b.family; f.descr = b.descr; f.kind = b.kind;
+                    byte[] prefix = nome.Port.bytesBlob(out);
+                    // The prefix kin wrote, then the base's own bytes.
+                    f.sfnt = java.util.Arrays.copyOf(prefix, prefix.length + b.sfnt.length);
+                    System.arraycopy(b.sfnt, 0, f.sfnt, prefix.length, b.sfnt.length);
+                    f.unitsPerEm = b.unitsPerEm;
+                    derived.add(f);
+                }
+            }
+            return;
+        }
     }
 
     /** SPEC 2.2's loop, {@code pjProject} (HK.4), over this document's tables:
@@ -684,9 +734,10 @@ public final class Document {
         if (autoBlock == null) {
             autoBlock = nome.Port.newCells();
         }
+        used();
+        deriveFaces();
         nome.Port.Cells fspan = nome.Port.newCells();
         byte[] fdesc = faceTable(fspan);
-        used();
         nome.Port.Cells imgs=imageTable();
         nome.Projloop.pjProject(boxes, boxKids, nodes, attrs, text, utText, utRows,
             utSizes, utLens, wmTable(), imgs, faceBlobs(), fdesc, fspan, facts,

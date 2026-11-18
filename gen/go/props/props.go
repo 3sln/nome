@@ -1940,6 +1940,26 @@ func PropColumnSpan() int32 {
 	return 128
 }
 
+func PropFontVariationSettings() int32 {
+	return 213
+}
+
+func PropFontOpticalSizing() int32 {
+	return 195
+}
+
+func PropFontSynthesisWeight() int32 {
+	return 204
+}
+
+func PropFontSynthesisStyle() int32 {
+	return 203
+}
+
+func PropFontSynthesis() int32 {
+	return 201
+}
+
 func PropExtensionStart() int32 {
 	return 508
 }

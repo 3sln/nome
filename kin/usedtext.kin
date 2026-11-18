@@ -31,7 +31,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
-            [nome.props :refer [prop-column-span prop-appearance prop-accent-color prop-filter prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -353,7 +353,15 @@
 (defn ^:pub ^I32 us-accent-color [] (return 171))
 ;; `column-span` (D1259): which children of a multicol container span it.
 (defn ^:pub ^I32 us-column-span [] (return 172))
-(defn ^:pub ^I32 ut-extra-count [] (return 40))
+;; B3 (D1299): what a derived face is derived at (`nome.textfaces`).
+(defn ^:pub ^I32 us-font-variation-settings [] (return 173))
+(defn ^:pub ^I32 us-font-optical-sizing [] (return 174))
+(defn ^:pub ^I32 us-font-synthesis-weight [] (return 175))
+(defn ^:pub ^I32 us-font-synthesis-style [] (return 176))
+;; `font-synthesis` itself: the property table (mdn/data) does not expand it
+;; into the two above, so it is read beside them.
+(defn ^:pub ^I32 us-font-synthesis [] (return 177))
+(defn ^:pub ^I32 ut-extra-count [] (return 45))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -394,6 +402,11 @@
   (if (== field 36) (return (prop-filter)))
   (if (== field 37) (return (prop-appearance)))
   (if (== field 38) (return (prop-accent-color)))
+  (if (== field 40) (return (prop-font-variation-settings)))
+  (if (== field 41) (return (prop-font-optical-sizing)))
+  (if (== field 42) (return (prop-font-synthesis-weight)))
+  (if (== field 43) (return (prop-font-synthesis-style)))
+  (if (== field 44) (return (prop-font-synthesis)))
   (return (prop-column-span)))
 
 ;; Sparse admission examines every style row. A balanced dispatch keeps
@@ -402,6 +415,11 @@
   (if (== prop (prop-appearance)) (return 37))
   (if (== prop (prop-accent-color)) (return 38))
   (if (== prop (prop-column-span)) (return 39))
+  (if (== prop (prop-font-variation-settings)) (return 40))
+  (if (== prop (prop-font-optical-sizing)) (return 41))
+  (if (== prop (prop-font-synthesis-weight)) (return 42))
+  (if (== prop (prop-font-synthesis-style)) (return 43))
+  (if (== prop (prop-font-synthesis)) (return 44))
   (if (== prop (prop-filter)) (return 36))
   (if (== prop (prop-image-rendering)) (return 35))
   (if (== prop (prop-mix-blend-mode)) (return 33))

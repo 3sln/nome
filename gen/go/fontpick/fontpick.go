@@ -693,6 +693,13 @@ func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.
 	return -1
 }
 
+func FpBundledFamily(text *port.Cells, at int32, n int32) int32 {
+	// Which bundled family a face's canonical name is (`bf-family`'s
+	// ids: 0 Tinos, 1 Arimo, 2 Cousine, 3 STIX Two Math, 4 Noto Sans
+	// Symbols 2), -1 for a face that is not one. D1299's last resort.
+	return bundledfonts.BfFamily(text, at, n, 3)
+}
+
 func FpRangeOf(b []byte, toks *port.Cells, out *port.Cells) int32 {
 	toksV := toks.V
 	// A face's `unicode-range` (D916), the FIFTH part of the string

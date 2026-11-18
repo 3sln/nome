@@ -84,6 +84,16 @@ public sealed class Projection {
 
     public int Boxes() { return boxes; }
     public int Pages() { return pages; }
+    // The missing-glyph warning (D1299): how many distinct characters no
+    // face could draw, each drawn as a visible `.notdef` (css-fonts-4's last
+    // resort). Nought when every character had a face; at most 256 are
+    // counted. The Go host's `MissingGlyphs` has the rest.
+    internal int Missing;
+    internal string MissingText = "";
+    public int MissingGlyphs() { return Missing; }
+    // The same warning in words: each character or run and the
+    // `font-family` list its elements tried. "" when none.
+    public string MissingGlyphText() { return MissingText; }
     /// TWO IS THE FLOOR: settling is a cycle of length one.
     public int Rounds() { return rounds; }
     /// Whether it settled rather than cycled -- ambiguous, not runaway.

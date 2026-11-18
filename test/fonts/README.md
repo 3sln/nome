@@ -183,3 +183,24 @@ class table (left A row offset 30, right V column 2, value -128).
 Manifest SHA256 pins all four derived outputs. The independent
 `kin/scripts/fontfeature-cases.py` records HB14.3.1 glyphs and LayoutUnit
 arithmetic in `test/fontfeatures/cases.json`.
+
+## InterVariable.ttf and RobotoFlexVariable.ttf
+
+The variable-font corpus (D1299), SIL Open Font License 1.1
+(`InterVariable-OFL.txt`, `RobotoFlexVariable-OFL.txt`), both subset with
+HarfBuzz's `hb-subset` (14.3.1) from google/fonts' `ofl/` files -- no
+fontTools here, and HarfBuzz's subsetter keeps the variation tables:
+
+* `InterVariable.ttf`: `Inter[opsz,wght].ttf` (Inter 4.001, SHA-256
+  29160a80…9031), `hb-subset --unicodes=20-7E`. Axes opsz 14..32 and wght
+  100..900 with `avar`, `gvar`, `HVAR`, `MVAR`, and `GPOS` kerning with
+  variation devices in `GDEF`. Its `.notdef` has no outline (the subsetter
+  drops it), which is what the missing-glyph rows need.
+* `RobotoFlexVariable.ttf`: `RobotoFlex[GRAD,XOPQ,…,wdth,wght].ttf` (SHA-256
+  9b523f7d…8281), `hb-subset --text=" AHIOVWaeilnostvwx"
+  --instance=XOPQ=drop,YOPQ=drop,XTRA=drop,YTUC=drop,YTLC=drop,YTAS=drop,YTDE=drop,YTFI=drop,GRAD=drop,opsz=drop`:
+  wght 100..1000, wdth 25..151, slnt -10..0.
+
+The oracle is HarfBuzz, run: `hb-shape --variations=…` for advances and
+kerning, `hb-subset --instance=…` for every instanced outline and metric
+(nome's instance agrees to within one font unit).

@@ -2,6 +2,7 @@
 // source: nome.fontsubset
 
 use crate::nome::cmap::*;
+use crate::nome::faceinstance::*;
 use crate::nome::fontbytes::*;
 use crate::nome::metrics::*;
 use crate::nome::outline::*;
@@ -490,6 +491,43 @@ pub(crate) fn sb_write_table(b: &[u8], keep: &mut crate::port::Cells, lo: &mut c
     sb_copy(b, table_offset(b, tag), sb_table_len(b, tag), out);
     return 0;
 }
+pub(crate) fn sb_write_derived(b: &[u8], keep: &mut crate::port::Cells, lo: &mut crate::port::Cells, tag: i32, dg: &mut crate::port::Cells, lsbs: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // A derived face's table: its encoded glyphs, a full `hmtx` of its
+    // advances and the kept glyphs' new bearings, an `hhea` that says
+    // so; the rest as any face's.
+    if tag == sb_tag_glyf() {
+        let mut i: i32 = 0;
+        while i < crate::port::cells_len(dg) {
+            crate::port::cells_push(out, crate::port::cells_at(dg, i));
+            i += 1;
+        }
+        if crate::port::cells_len(dg) == 0 {
+            crate::port::cells_push(out, 0);
+        }
+        return 0;
+    }
+    if tag == sb_tag_hmtx() {
+        let ng: i32 = glyph_count(b);
+        let mut g: i32 = 0;
+        while g < ng {
+            sb_put16(out, advance(b, g));
+            sb_put16(out, crate::port::cells_at(lsbs, g));
+            g += 1;
+        }
+        return 0;
+    }
+    if tag == sb_tag_hhea() {
+        let at: i32 = crate::port::cells_len(out);
+        sb_copy(b, table_offset(b, tag), sb_table_len(b, tag), out);
+        if sb_table_len(b, tag) >= 36 {
+            let ng: i32 = glyph_count(b);
+            crate::port::cells_set(out, at + 34, (ng & 65535) / 256);
+            crate::port::cells_set(out, at + 35, ng & 255);
+        }
+        return 0;
+    }
+    return sb_write_table(b, keep, lo, tag, out);
+}
 pub(crate) fn sb_present(b: &[u8]) -> i32 {
     let mut c: i32 = 0;
     let mut i: i32 = 0;
@@ -540,6 +578,14 @@ pub fn sb_subset(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::p
     if sb_ready(b) == 0 {
         return sb_not_truetype();
     }
+    // B3 (D1299): A DERIVED FACE'S KEPT GLYPHS ARE WRITTEN HERE, moved
+    // to its instance and synthesized (`vi-glyph-encode`), with the
+    // left bearings its `hmtx` then carries; every other face's are
+    // copied.
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let derived: i32 = vi_state(b, st);
+    let dg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lsbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     // 1. Where each kept glyph lands, which is `loca` outright.
     let ng: i32 = glyph_count(b);
     let mut at: i32 = 0;
@@ -547,7 +593,14 @@ pub fn sb_subset(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::p
     crate::port::cells_push(lo, 0);
     while g < ng {
         if sb_kept(keep, g) == 1 {
-            at += sb_glyph_len(b, g);
+            if derived == 1 {
+                crate::port::cells_push(lsbs, vi_glyph_encode(b, g, st, dg));
+                at = crate::port::cells_len(dg);
+            } else {
+                at += sb_glyph_len(b, g);
+            }
+        } else {
+            crate::port::cells_push(lsbs, 0);
         }
         crate::port::cells_push(lo, at);
         g += 1;
@@ -572,7 +625,11 @@ pub fn sb_subset(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::p
         let tag: i32 = sb_tag_at(i);
         if sb_has(b, tag) == 1 {
             let off: i32 = crate::port::cells_len(out);
-            sb_write_table(b, keep, lo, tag, out);
+            if derived == 1 {
+                sb_write_derived(b, keep, lo, tag, dg, lsbs, out);
+            } else {
+                sb_write_table(b, keep, lo, tag, out);
+            }
             if tag == sb_tag_head() {
                 // `checkSumAdjustment` is zero while the
                 // file is being summed -- the

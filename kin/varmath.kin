@@ -1,0 +1,367 @@
+;; B3 (D1299): a VARIABLE font's numbers at one instance -- OpenType 1.9's
+;; `fvar`, `avar`, the item variation store, `HVAR` and `MVAR`.
+;;
+;;     @font-face { font-family: Inter; src: url(Inter.ttf); font-weight: 100 900 }
+;;     h1 { font-family: Inter; font-weight: 800 }
+;;
+;; A variable font is ONE set of outlines and metrics, its default instance,
+;; plus the deltas that move them toward the ends of each axis. Until this
+;; module nome read only the default: every weight of Inter printed at 400.
+;;
+;; THREE COORDINATE SPACES, kept apart by their units:
+;;
+;;   user        the axis's own scale (`wght` 100..900), a 16.16 `Fixed`
+;;               exactly as `fvar` stores it
+;;   normalized  -1..0..1 around the default, as an F2Dot14 (16384 = 1),
+;;               after `avar` has bent it
+;;   scalar      how much of one region's deltas apply, at 2^30 = 1
+;;
+;; THE ROUNDING IS HARFBUZZ'S, which is the oracle the gate runs (`hb-shape
+;; --variations`, `hb-subset --instance`): a user value normalizes to F2Dot14
+;; rounding half away from zero, `avar` interpolates rounding the same way,
+;; and a sum of scaled deltas rounds once, at the end. HarfBuzz carries the
+;; scalars as `float`; the 2^30 here is finer than a float's 24 bits, so the
+;; two agree except where a sum lands within a float's error of one half.
+(ns nome.varmath
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+            [nome.port :refer [blob-len cells-at cells-len cells-push cells-drop]]
+            [nome.fontbytes :refer [fb-u8 fb-u16 fb-i16]]
+            [kin.lang :refer [defn return let set while if do comment quot rem
+                              + - * < > <= >= == != and or]]))
+
+;; ---------------------------------------------------------------- tags
+
+(defn ^:pub ^I32 va-tag-fvar [] (return 1719034226))
+(defn ^:pub ^I32 va-tag-avar [] (return 1635148146))
+(defn ^:pub ^I32 va-tag-gvar [] (return 1735811442))
+(defn ^:pub ^I32 va-tag-hvar [] (return 1213612370))
+(defn ^:pub ^I32 va-tag-mvar [] (return 1297498450))
+(defn ^:pub ^I32 va-tag-gdef [] (return 1195656518))
+(defn ^:pub ^I32 va-tag-wght [] (return 2003265652))
+(defn ^:pub ^I32 va-tag-wdth [] (return 2003072104))
+(defn ^:pub ^I32 va-tag-slnt [] (return 1936486004))
+(defn ^:pub ^I32 va-tag-ital [] (return 1769234796))
+(defn ^:pub ^I32 va-tag-opsz [] (return 1869640570))
+
+;; The scalar's one, and a rounding of a quotient half away from zero -- the
+;; `roundf` of every HarfBuzz step this module mirrors.
+(defn ^:pub ^I64 va-one [] (return (* (i64 1073741824) (i64 1))))
+
+(defn ^:pub ^I64 va-div-round [^I64 num ^I64 den]
+  (comment "num / den rounded half away from zero; den > 0.")
+  (if (< num (i64 0))
+    (return (- (i64 0) (quot (+ (* (- (i64 0) num) (i64 2)) den) (* den (i64 2))))))
+  (return (quot (+ (* num (i64 2)) den) (* den (i64 2)))))
+
+(defn ^:pub ^I32 va-round16 [^I64 v]
+  (comment "A 16.16 value rounded to an integer, half away from zero.")
+  (return (i32 (va-div-round v (i64 65536)))))
+
+;; -------------------------------------------------------------- tables
+
+(defn ^:pub ^I32 va-u32 [^Blob b ^I32 at]
+  (comment "An unsigned 32-bit field as an I32; offsets and lengths past")
+  (comment "2^31 do not occur in a font this engine admits.")
+  (return (+ (* (fb-u16 b at) 65536) (fb-u16 b (+ at 2)))))
+
+(defn ^:pub ^I32 va-fixed [^Blob b ^I32 at]
+  (comment "A signed 16.16 `Fixed`.")
+  (return (+ (* (fb-i16 b at) 65536) (fb-u16 b (+ at 2)))))
+
+(defn ^:pub ^I32 va-dir [^Blob b ^I32 tag]
+  (comment "The directory record of `tag`: its byte offset in `b`, or -1.")
+  (if (< (blob-len b) 12) (return -1))
+  (let [^I32 n (fb-u16 b 4) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 rec (+ 12 (* i 16))]
+        (if (== (va-u32 b rec) tag) (return rec))
+        (set i (+ i 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 va-table [^Blob b ^I32 tag]
+  (comment "Where table `tag` starts, or -1 when it is absent or does not")
+  (comment "fit inside the file.")
+  (let [^I32 rec (va-dir b tag)]
+    (if (< rec 0) (return -1))
+    (let [^I32 off (va-u32 b (+ rec 8)) ^I32 size-of (va-u32 b (+ rec 12))]
+      (if (< off 0) (return -1))
+      (if (< size-of 0) (return -1))
+      (if (> (+ off size-of) (blob-len b)) (return -1))
+      (return off))))
+
+(defn ^:pub ^I32 va-table-len [^Blob b ^I32 tag]
+  (let [^I32 rec (va-dir b tag)]
+    (if (< rec 0) (return 0))
+    (if (< (va-table b tag) 0) (return 0))
+    (return (va-u32 b (+ rec 12)))))
+
+;; ---------------------------------------------------------------- fvar
+;;
+;; header: version(4) axesArrayOffset(2) reserved(2) axisCount(2)
+;; axisSize(2) instanceCount(2) instanceSize(2); an axis record is
+;; tag(4) min(Fixed) default(Fixed) max(Fixed) flags(2) nameID(2).
+
+(defn ^:pub ^I32 va-axis-count [^Blob b]
+  (comment "How many axes the font varies along: nought for a static font,")
+  (comment "and for an `fvar` whose records would not fit.")
+  (let [^I32 fv (va-table b (va-tag-fvar))]
+    (if (< fv 0) (return 0))
+    (let [^I32 n (fb-u16 b (+ fv 8)) ^I32 size (fb-u16 b (+ fv 10))
+          ^I32 at (fb-u16 b (+ fv 4))]
+      (if (< size 20) (return 0))
+      (if (> (+ (+ fv at) (* n size)) (+ fv (va-table-len b (va-tag-fvar)))) (return 0))
+      (if (> n 64) (return 0))
+      (return n))))
+
+(defn ^:pub ^I32 va-axis [^Blob b ^I32 i ^I32 field]
+  (comment "Field `field` of axis `i`: 0 its tag, 1 min, 2 default, 3 max --")
+  (comment "the three values user-space 16.16. A min above the default or a")
+  (comment "max below it reads as the default, as OpenType 1.9 says to.")
+  (let [^I32 fv (va-table b (va-tag-fvar))
+        ^I32 rec (+ (+ fv (fb-u16 b (+ fv 4))) (* i (fb-u16 b (+ fv 10))))
+        ^I32 def (va-fixed b (+ rec 8))]
+    (if (== field 0) (return (va-u32 b rec)))
+    (if (== field 2) (return def))
+    (if (== field 1)
+      (let [^I32 lo (va-fixed b (+ rec 4))]
+        (if (> lo def) (return def))
+        (return lo)))
+    (let [^I32 hi (va-fixed b (+ rec 12))]
+      (if (< hi def) (return def))
+      (return hi))))
+
+(defn ^:pub ^I32 va-axis-index [^Blob b ^I32 tag]
+  (comment "Which axis has tag `tag`, or -1.")
+  (let [^I32 n (va-axis-count b) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (va-axis b i 0) tag) (return i))
+          (set i (+ i 1)))))
+  (return -1))
+
+;; ----------------------------------------------------------- normalize
+
+(defn ^:pub ^I32 va-clamp-user [^Blob b ^I32 i ^I32 v]
+  (comment "A user value held inside axis `i`'s range.")
+  (let [^I32 lo (va-axis b i 1) ^I32 hi (va-axis b i 3)]
+    (if (< v lo) (return lo))
+    (if (> v hi) (return hi))
+    (return v)))
+
+(defn ^:pub ^I32 va-avar-map [^Blob b ^I32 axis ^I32 v]
+  (comment "`avar`'s segment map for `axis` applied to the F2Dot14 `v`,")
+  (comment "HarfBuzz's `SegmentMaps::map` step for step, its recovery for")
+  (comment "a short map included. No `avar`, or a version-2 table's own")
+  (comment "extra mapping, leaves the first-version maps as they are.")
+  (let [^I32 av (va-table b (va-tag-avar))]
+    (if (< av 0) (return v))
+    (let [^I32 end (+ av (va-table-len b (va-tag-avar)))
+          ^I32 count (fb-u16 b (+ av 6))
+          ^:mut ^I32 at (+ av 8) ^:mut ^I32 k 0]
+      (if (>= axis count) (return v))
+      (while (< k axis)
+        (do (set at (+ (+ at 2) (* 4 (fb-u16 b at))))
+            (set k (+ k 1))))
+      (let [^I32 size-of (fb-u16 b at) ^I32 pairs (+ at 2)]
+        (if (> (+ pairs (* 4 size-of)) end) (return v))
+        (if (== size-of 0) (return v))
+        (let [^I32 from0 (fb-i16 b pairs) ^I32 to0 (fb-i16 b (+ pairs 2))]
+          (if (== size-of 1) (return (+ (- v from0) to0)))
+          (if (<= v from0) (return (+ (- v from0) to0)))
+          (let [^:mut ^I32 i 1 ^I32 last (- size-of 1)]
+            (while (and (< i last) (> v (fb-i16 b (+ pairs (* 4 i)))))
+              (set i (+ i 1)))
+            (let [^I32 fi (fb-i16 b (+ pairs (* 4 i))) ^I32 ti (fb-i16 b (+ (+ pairs (* 4 i)) 2))
+                  ^I32 fp (fb-i16 b (+ pairs (* 4 (- i 1)))) ^I32 tp (fb-i16 b (+ (+ pairs (* 4 (- i 1))) 2))]
+              (if (>= v fi) (return (+ (- v fi) ti)))
+              (if (== fp fi) (return tp))
+              (let [^I64 denom (i64 (- fi fp))
+                    ^I64 num (+ (* (i64 tp) denom) (* (i64 (- ti tp)) (i64 (- v fp))))]
+                (return (i32 (va-div-round num denom)))))))))))
+
+(defn ^:pub ^I32 va-normalize [^Blob b ^I32 i ^I32 user]
+  (comment "Axis `i`'s user value as the F2Dot14 the variation tables are")
+  (comment "keyed by: clamped to the axis, scaled to -1..1 about the default")
+  (comment "and rounded, then bent by `avar`.")
+  (let [^I32 v (va-clamp-user b i user) ^I32 lo (va-axis b i 1)
+        ^I32 def (va-axis b i 2) ^I32 hi (va-axis b i 3) ^:mut ^I32 n 0]
+    (if (< v def)
+      (set n (i32 (va-div-round (* (i64 (- v def)) (i64 16384)) (i64 (- def lo))))))
+    (if (> v def)
+      (set n (i32 (va-div-round (* (i64 (- v def)) (i64 16384)) (i64 (- hi def))))))
+    (return (va-avar-map b i n))))
+
+(defn ^:pub ^I32 va-coords [^Blob b ^Cells user ^:mut ^Cells out]
+  (comment "Every axis's normalized coordinate from `user`'s values, one a")
+  (comment "axis in `fvar` order. Answers how many axes.")
+  (cells-drop out 0)
+  (let [^I32 n (va-axis-count b) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (< i (cells-len user))
+            (cells-push out (va-normalize b i (cells-at user i)))
+            (cells-push out 0))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 va-is-default [^Cells coords]
+  (comment "1 when every normalized coordinate is nought: the default")
+  (comment "instance, which is the font as it is.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len coords))
+      (do (if (!= (cells-at coords i) 0) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+;; -------------------------------------------------------------- scalars
+
+(defn ^:pub ^I64 va-ratio [^I32 num ^I32 den]
+  (return (quot (* (i64 num) (va-one)) (i64 den))))
+
+(defn ^:pub ^I64 va-scale [^I64 s ^I64 f]
+  (comment "Two scalars multiplied.")
+  (return (quot (* s f) (va-one))))
+
+(defn ^:pub ^I64 va-region-axis [^I32 start ^I32 peak ^I32 end ^I32 v]
+  (comment "One axis's factor of an ITEM VARIATION STORE region at `v`,")
+  (comment "HarfBuzz's `VarRegionAxis::evaluate`: a malformed region is no")
+  (comment "constraint, and the region's own edges already contribute nought.")
+  (if (or (== peak 0) (== v peak)) (return (va-one)))
+  (if (== v 0) (return (i64 0)))
+  (if (or (> start peak) (> peak end)) (return (va-one)))
+  (if (and (< start 0) (and (> end 0) (!= peak 0))) (return (va-one)))
+  (if (or (<= v start) (<= end v)) (return (i64 0)))
+  (if (< v peak) (return (va-ratio (- v start) (- peak start))))
+  (return (va-ratio (- end v) (- end peak))))
+
+(defn ^:pub ^I64 va-tuple-axis [^I32 start ^I32 peak ^I32 end ^I32 v ^I32 inter]
+  (comment "One axis's factor of a `gvar` TUPLE at `v`, HarfBuzz's")
+  (comment "`calculate_scalar`: with no intermediate region the tuple's")
+  (comment "region runs from nought to its peak. -1 means the whole tuple")
+  (comment "is nought.")
+  (if (or (== peak 0) (== v peak)) (return (va-one)))
+  (if (== inter 1)
+    (do (if (or (> start peak) (> peak end)) (return (va-one)))
+        (if (and (< start 0) (and (> end 0) (!= peak 0))) (return (va-one)))
+        (if (or (< v start) (> v end)) (return (i64 -1)))
+        (if (< v peak)
+          (do (if (== peak start) (return (va-one)))
+              (return (va-ratio (- v start) (- peak start)))))
+        (if (== peak end) (return (va-one)))
+        (return (va-ratio (- end v) (- end peak)))))
+  (if (== v 0) (return (i64 -1)))
+  (if (> peak 0)
+    (if (or (< v 0) (> v peak)) (return (i64 -1)))
+    (if (or (> v 0) (< v peak)) (return (i64 -1))))
+  (return (va-ratio v peak)))
+
+;; ------------------------------------------------ item variation store
+;;
+;; format(2) regionListOffset(4) dataCount(2) dataOffsets(4)*; a region
+;; list is axisCount(2) regionCount(2) then axisCount (start, peak, end)
+;; F2Dot14 triples a region. An item variation data is itemCount(2)
+;; wordDeltaCount(2) regionIndexCount(2) regionIndexes(2)* then one row a
+;; item: `wordDeltaCount & 0x7FFF` wide deltas, then narrow ones -- 16 and
+;; 8 bits, or 32 and 16 with the 0x8000 LONG_WORDS bit.
+
+(defn ^:pub ^I64 va-region-scalar [^Blob b ^I32 list ^I32 region ^Cells coords]
+  (let [^I32 axes (fb-u16 b list) ^I32 regions (fb-u16 b (+ list 2))]
+    (if (>= region regions) (return (i64 0)))
+    (let [^I32 rec (+ (+ list 4) (* region (* axes 6)))
+          ^:mut ^I64 s (va-one) ^:mut ^I32 a 0]
+      (while (< a axes)
+        (let [^I32 at (+ rec (* a 6)) ^:mut ^I32 v 0]
+          (if (< a (cells-len coords)) (set v (cells-at coords a)))
+          (let [^I64 f (va-region-axis (fb-i16 b at) (fb-i16 b (+ at 2)) (fb-i16 b (+ at 4)) v)]
+            (if (== f (i64 0)) (return (i64 0)))
+            (set s (va-scale s f)))
+          (set a (+ a 1))))
+      (return s))))
+
+(defn ^:pub ^I64 va-ivs-delta [^Blob b ^I32 store ^I32 outer ^I32 inner ^Cells coords]
+  (comment "Item (`outer`, `inner`)'s delta at `coords`, at 2^30 = 1 unit.")
+  (comment "Nought for an index the store does not hold, or no store.")
+  (if (< store 0) (return (i64 0)))
+  (if (== (va-is-default coords) 1) (return (i64 0)))
+  (let [^I32 list (+ store (va-u32 b (+ store 2))) ^I32 count (fb-u16 b (+ store 6))]
+    (if (>= outer count) (return (i64 0)))
+    (let [^I32 data (+ store (va-u32 b (+ (+ store 8) (* outer 4))))
+          ^I32 items (fb-u16 b data) ^I32 wdc (fb-u16 b (+ data 2))
+          ^I32 rcount (fb-u16 b (+ data 4))
+          ^:mut ^I32 words wdc ^:mut ^I32 wide32 0]
+      (if (>= inner items) (return (i64 0)))
+      (if (>= wdc 32768) (do (set wide32 1) (set words (- wdc 32768))))
+      (if (> words rcount) (set words rcount))
+      (let [^:mut ^I32 wide 2 ^:mut ^I32 narrow 1]
+        (if (== wide32 1) (do (set wide 4) (set narrow 2)))
+        (let [^I32 row (+ (+ (+ data 6) (* rcount 2))
+                          (* inner (+ (* words wide) (* (- rcount words) narrow))))
+              ^:mut ^I64 acc (i64 0) ^:mut ^I32 r 0 ^:mut ^I32 at row]
+          (while (< r rcount)
+            (let [^:mut ^I32 d 0]
+              (if (< r words)
+                (do (if (== wide32 1) (set d (va-fixed b at)) (set d (fb-i16 b at)))
+                    (set at (+ at wide)))
+                (do (if (== wide32 1) (set d (fb-i16 b at))
+                      (let [^I32 u (fb-u8 b at)]
+                        (if (>= u 128) (set d (- u 256)) (set d u))))
+                    (set at (+ at narrow))))
+              (if (!= d 0)
+                (let [^I64 s (va-region-scalar b list (fb-u16 b (+ (+ data 6) (* r 2))) coords)]
+                  (if (!= s (i64 0)) (set acc (+ acc (* (i64 d) s))))))
+              (set r (+ r 1))))
+          (return acc))))))
+
+(defn ^:pub ^I32 va-map-entry [^Blob b ^I32 dmap ^I32 i]
+  (comment "A DeltaSetIndexMap's entry for item `i` as outer * 65536 +")
+  (comment "inner; an item past the end takes the last entry, and no map is")
+  (comment "the identity, outer nought.")
+  (if (< dmap 0) (return i))
+  (let [^I32 fmt (fb-u8 b dmap) ^I32 ef (fb-u8 b (+ dmap 1))
+        ^:mut ^I32 count 0 ^:mut ^I32 at 0]
+    (if (== fmt 0) (do (set count (fb-u16 b (+ dmap 2))) (set at (+ dmap 4)))
+      (do (set count (va-u32 b (+ dmap 2))) (set at (+ dmap 6))))
+    (if (== count 0) (return i))
+    (let [^I32 size (+ (quot (rem ef 64) 16) 1) ^I32 bits (+ (rem ef 16) 1)
+          ^:mut ^I32 k i ^:mut ^I32 v 0 ^:mut ^I32 j 0 ^:mut ^I32 inner-mod 1]
+      (if (>= k count) (set k (- count 1)))
+      (while (< j size)
+        (do (set v (+ (* v 256) (fb-u8 b (+ (+ at (* k size)) j))))
+            (set j (+ j 1))))
+      (set j 0)
+      (while (< j bits) (do (set inner-mod (* inner-mod 2)) (set j (+ j 1))))
+      (return (+ (* (quot v inner-mod) 65536) (rem v inner-mod))))))
+
+;; ------------------------------------------------------------- HVAR, MVAR
+
+(defn ^:pub ^I32 va-has-hvar [^Blob b]
+  (if (< (va-table b (va-tag-hvar)) 0) (return 0))
+  (return 1))
+
+(defn ^:pub ^I64 va-advance-delta [^Blob b ^I32 g ^Cells coords]
+  (comment "`HVAR`'s advance delta for glyph `g`, 2^30 = one unit.")
+  (let [^I32 hv (va-table b (va-tag-hvar))]
+    (if (< hv 0) (return (i64 0)))
+    (let [^I32 store (+ hv (va-u32 b (+ hv 4))) ^I32 mo (va-u32 b (+ hv 8))
+          ^:mut ^I32 dmap -1]
+      (if (> mo 0) (set dmap (+ hv mo)))
+      (let [^I32 e (va-map-entry b dmap g)]
+        (return (va-ivs-delta b store (quot e 65536) (rem e 65536) coords))))))
+
+(defn ^:pub ^I64 va-metric-delta [^Blob b ^I32 tag ^Cells coords]
+  (comment "`MVAR`'s delta for metric `tag` (`hasc`, `xhgt`, `undo` ...),")
+  (comment "2^30 = one unit; nought when the font varies no such metric.")
+  (let [^I32 mv (va-table b (va-tag-mvar))]
+    (if (< mv 0) (return (i64 0)))
+    (let [^I32 size (fb-u16 b (+ mv 6)) ^I32 count (fb-u16 b (+ mv 8))
+          ^I32 so (fb-u16 b (+ mv 10)) ^:mut ^I32 i 0]
+      (if (< size 8) (return (i64 0)))
+      (if (== so 0) (return (i64 0)))
+      (while (< i count)
+        (let [^I32 rec (+ (+ mv 12) (* i size))]
+          (if (== (va-u32 b rec) tag)
+            (return (va-ivs-delta b (+ mv so) (fb-u16 b (+ rec 4)) (fb-u16 b (+ rec 6)) coords)))
+          (set i (+ i 1))))
+      (return (i64 0)))))
+
+(defn ^:pub ^I32 va-units [^I64 delta]
+  (comment "A delta at 2^30 = one unit, rounded to whole font units.")
+  (return (i32 (va-div-round delta (va-one)))))

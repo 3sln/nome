@@ -1,0 +1,271 @@
+;; B3 (D1299): `gvar`, the deltas that move a TrueType glyph's points to an
+;; instance of a variable font.
+;;
+;; A glyph's variation data is a list of TUPLES. Each names a region of the
+;; design space (a peak, and with an intermediate region a start and an
+;; end, per axis) and carries an x and a y delta for some of the glyph's
+;; points. At an instance every tuple contributes its deltas times its
+;; scalar (`nome.varmath`), and the points move by the sum.
+;;
+;; THE POINTS ARE THE OUTLINE'S AND FOUR MORE. After the last real point
+;; come the PHANTOM points -- the left and right side bearing points and
+;; the top and bottom ones -- whose deltas are how a glyph's advance varies
+;; when there is no `HVAR`. A composite glyph's "points" are its components'
+;; offsets, one a component, then the same four phantoms.
+;;
+;; A TUPLE MAY NAME ONLY SOME POINTS. The rest of a simple glyph's points
+;; are then INFERRED (IUP, "interpolate untouched points"): per contour and
+;; per coordinate, a point between two touched ones takes their deltas
+;; interpolated by where it lies between them, or the nearer one's when it
+;; lies outside both. Phantom points and components are never inferred.
+;;
+;; Deltas accumulate at 16.16 (`dx`, `dy`): an inferred delta is fractional,
+;; and HarfBuzz rounds a point once, after every tuple.
+(ns nome.gvar
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.fontbytes :refer [fb-u8 fb-u16 fb-i16]]
+            [nome.varmath :refer [va-table va-table-len va-tag-gvar va-u32 va-one
+                                  va-tuple-axis va-scale va-is-default va-fixed]]
+            [kin.lang :refer [defn return let set while if do comment quot rem
+                              + - * < > <= >= == != and or bit-and]]))
+
+;; --------------------------------------------------------------- header
+
+(defn ^:pub ^I32 gv-data [^Blob b ^I32 g]
+  (comment "Where glyph `g`'s GlyphVariationData starts, or -1 when the")
+  (comment "font has no `gvar` or the glyph has none.")
+  (let [^I32 gv (va-table b (va-tag-gvar))]
+    (if (< gv 0) (return -1))
+    (let [^I32 count (fb-u16 b (+ gv 12)) ^I32 flags (fb-u16 b (+ gv 14))
+          ^I32 array (+ gv (va-u32 b (+ gv 16))) ^I32 end (+ gv (va-table-len b (va-tag-gvar)))
+          ^:mut ^I32 lo 0 ^:mut ^I32 hi 0]
+      (if (>= g count) (return -1))
+      (if (== (bit-and flags 1) 1)
+        (do (set lo (va-u32 b (+ (+ gv 20) (* g 4))))
+            (set hi (va-u32 b (+ (+ gv 20) (* (+ g 1) 4)))))
+        (do (set lo (* 2 (fb-u16 b (+ (+ gv 20) (* g 2)))))
+            (set hi (* 2 (fb-u16 b (+ (+ gv 20) (* (+ g 1) 2)))))))
+      (if (<= hi lo) (return -1))
+      (if (> (+ array hi) end) (return -1))
+      (return (+ array lo)))))
+
+;; ---------------------------------------------------------- packed data
+
+(defn ^I32 gv-clamp [^I32 v]
+  (comment "A thirty-two-bit delta held to sixteen bits: no glyph moves a")
+  (comment "point by more than an em of sixteen thousand units, and the")
+  (comment "16.16 sums below must stay inside an I32.")
+  (if (> v 16384) (return 16384))
+  (if (< v -16384) (return -16384))
+  (return v))
+
+(defn ^:pub ^I32 gv-points [^Blob b ^I32 at ^:mut ^Cells out]
+  (comment "Packed point numbers at `at` onto `out`. Answers where the")
+  (comment "data after them starts; `out` empty with a first byte of nought")
+  (comment "means EVERY point, which the caller tells by `gv-all`.")
+  (cells-drop out 0)
+  (let [^I32 first (fb-u8 b at) ^:mut ^I32 count first ^:mut ^I32 p (+ at 1)]
+    (if (== first 0) (return p))
+    (if (>= first 128)
+      (do (set count (+ (* (- first 128) 256) (fb-u8 b p))) (set p (+ p 1))))
+    (let [^:mut ^I32 last 0]
+      (while (< (cells-len out) count)
+        (let [^I32 control (fb-u8 b p) ^:mut ^I32 run (+ (rem control 128) 1)
+              ^:mut ^I32 words 0]
+          (set p (+ p 1))
+          (if (>= control 128) (set words 1))
+          (while (and (> run 0) (< (cells-len out) count))
+            (do (if (== words 1)
+                  (do (set last (+ last (fb-u16 b p))) (set p (+ p 2)))
+                  (do (set last (+ last (fb-u8 b p))) (set p (+ p 1))))
+                (cells-push out last)
+                (set run (- run 1)))))))
+    (return p)))
+
+(defn ^:pub ^I32 gv-deltas [^Blob b ^I32 at ^I32 count ^:mut ^Cells out]
+  (comment "`count` packed deltas at `at` onto `out`; answers where they")
+  (comment "end. A run is nought (0x80), sixteen-bit (0x40), thirty-two-bit")
+  (comment "(both) or eight-bit, `(control & 0x3F) + 1` wide32.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 p at]
+    (while (< (cells-len out) count)
+      (let [^I32 control (fb-u8 b p) ^:mut ^I32 run (+ (rem control 64) 1)
+            ^I32 kind (quot control 64)]
+        (set p (+ p 1))
+        (while (and (> run 0) (< (cells-len out) count))
+          (do (if (== kind 2) (cells-push out 0))
+              (if (== kind 1) (do (cells-push out (gv-clamp (fb-i16 b p))) (set p (+ p 2))))
+              (if (== kind 3) (do (cells-push out (gv-clamp (va-fixed b p))) (set p (+ p 4))))
+              (if (== kind 0)
+                (let [^I32 u (fb-u8 b p)]
+                  (if (>= u 128) (cells-push out (- u 256)) (cells-push out u))
+                  (set p (+ p 1))))
+              (set run (- run 1))))))
+    (return p)))
+
+;; ------------------------------------------------------------------ IUP
+
+(defn ^:pub ^I64 gv-iup-one [^I32 p ^I32 c1 ^I32 c2 ^I32 d1 ^I32 d2]
+  (comment "An untouched coordinate `p` between references at `c1` and `c2`")
+  (comment "with deltas `d1` and `d2`, at 16.16: the nearer reference's")
+  (comment "delta outside them, interpolated inside, and when the two")
+  (comment "references coincide their shared delta or nought.")
+  (let [^:mut ^I32 lo c1 ^:mut ^I32 hi c2 ^:mut ^I32 dl d1 ^:mut ^I32 dh d2]
+    (if (> c1 c2) (do (set lo c2) (set hi c1) (set dl d2) (set dh d1)))
+    (if (== lo hi)
+      (do (if (== dl dh) (return (* (i64 dl) (i64 65536))))
+          (return (i64 0))))
+    (if (<= p lo) (return (* (i64 dl) (i64 65536))))
+    (if (>= p hi) (return (* (i64 dh) (i64 65536))))
+    (return (+ (* (i64 dl) (i64 65536))
+               (quot (* (* (i64 (- p lo)) (i64 (- dh dl))) (i64 65536)) (i64 (- hi lo)))))))
+
+(defn ^I32 gv-iup [^Cells xs ^Cells ys ^Cells ends ^Cells touched ^Cells tx ^Cells ty
+                   ^:mut ^Cells ox ^:mut ^Cells oy]
+  (comment "This tuple's deltas for every outline point at 16.16 into")
+  (comment "`ox`/`oy`: a touched point's own, an untouched one's inferred")
+  (comment "between the touched neighbours on its contour.")
+  (let [^:mut ^I32 c 0 ^:mut ^I32 start 0]
+    (while (< c (cells-len ends))
+      (let [^I32 end (cells-at ends c) ^:mut ^I32 n 0 ^:mut ^I32 i start ^:mut ^I32 first -1]
+        (while (<= i end)
+          (do (if (== (cells-at touched i) 1)
+                (do (set n (+ n 1)) (if (< first 0) (set first i))))
+              (set i (+ i 1))))
+        (if (> n 0)
+          (let [^:mut ^I32 k start]
+            (while (<= k end)
+              (do (if (== (cells-at touched k) 1)
+                    (do (cells-set ox k (* (cells-at tx k) 65536))
+                        (cells-set oy k (* (cells-at ty k) 65536))))
+                  (set k (+ k 1))))
+            (comment "Each touched point and the next touched one after it,")
+            (comment "round the contour, bound the untouched run between.")
+            (let [^:mut ^I32 a first ^:mut ^I32 walking 1]
+              (while (== walking 1)
+                (let [^:mut ^I32 nb a ^:mut ^I32 seeking 1]
+                  (while (== seeking 1)
+                    (do (if (== nb end) (set nb start) (set nb (+ nb 1)))
+                        (if (== (cells-at touched nb) 1) (set seeking 0))))
+                  (let [^:mut ^I32 q a]
+                    (if (== q end) (set q start) (set q (+ q 1)))
+                    (while (!= q nb)
+                      (do (cells-set ox q (i32 (gv-iup-one (cells-at xs q) (cells-at xs a) (cells-at xs nb)
+                                                             (cells-at tx a) (cells-at tx nb))))
+                          (cells-set oy q (i32 (gv-iup-one (cells-at ys q) (cells-at ys a) (cells-at ys nb)
+                                                             (cells-at ty a) (cells-at ty nb))))
+                          (if (== q end) (set q start) (set q (+ q 1))))))
+                  (if (<= nb a) (set walking 0))
+                  (if (== nb first) (set walking 0))
+                  (set a nb))))))
+        (set start (+ end 1))
+        (set c (+ c 1)))))
+  (return 0))
+
+;; ------------------------------------------------------------- applying
+
+(defn ^I32 gv-acc [^I32 a ^I64 v]
+  (comment "A 16.16 sum that saturates at 2^30 units either way rather than")
+  (comment "wrapping, whatever a hostile font's tuples add up to.")
+  (let [^I64 s (+ (i64 a) v) ^I64 limit (* (i64 16384) (i64 65536))]
+    (if (> s limit) (return (i32 limit)))
+    (if (< s (- (i64 0) limit)) (return (i32 (- (i64 0) limit))))
+    (return (i32 s))))
+
+(defn ^:pub ^I32 gv-apply [^Blob b ^I32 g ^Cells coords ^I32 npts ^Cells xs ^Cells ys
+                           ^Cells ends ^I32 simple ^:mut ^Cells dx ^:mut ^Cells dy]
+  (comment "Glyph `g`'s deltas at `coords` added into `dx`/`dy` (16.16, one")
+  (comment "cell a point, `npts` of them including the four phantoms, which")
+  (comment "the caller has sized). `xs`/`ys`/`ends` are the outline's own")
+  (comment "points and contour ends, which IUP reads when `simple` is 1.")
+  (comment "Answers how many tuples applied.")
+  (let [^I32 gv (va-table b (va-tag-gvar)) ^I32 data (gv-data b g)]
+    (if (< data 0) (return 0))
+    (if (== (va-is-default coords) 1) (return 0))
+    (let [^I32 axes (fb-u16 b (+ gv 4)) ^I32 shared (+ gv (va-u32 b (+ gv 8)))
+          ^I32 nshared (fb-u16 b (+ gv 6))
+          ^I32 head (fb-u16 b data) ^I32 tuples (bit-and head 4095)
+          ^:mut ^I32 serial (+ data (fb-u16 b (+ data 2)))
+          ^Cells sharedpts (new-cells) ^Cells points (new-cells)
+          ^Cells xd (new-cells) ^Cells yd (new-cells)
+          ^Cells touched (new-cells) ^Cells tx (new-cells) ^Cells ty (new-cells)
+          ^Cells ox (new-cells) ^Cells oy (new-cells)
+          ^:mut ^I32 shared-all 0 ^:mut ^I32 hdr (+ data 4) ^:mut ^I32 t 0 ^:mut ^I32 applied 0]
+      (if (!= axes (cells-len coords)) (return 0))
+      (if (>= head 32768)
+        (do (if (== (fb-u8 b serial) 0) (set shared-all 1))
+            (set serial (gv-points b serial sharedpts))))
+      (while (< t tuples)
+        (let [^I32 size (fb-u16 b hdr) ^I32 index (fb-u16 b (+ hdr 2))
+              ^:mut ^I32 peak (+ hdr 4) ^:mut ^I32 after (+ hdr 4)
+              ^I32 inter (quot (rem index 32768) 16384) ^I32 own-points (quot (rem index 16384) 8192)
+              ^:mut ^I64 scalar (va-one)]
+          (if (>= index 32768)
+            (set after (+ after (* axes 2)))
+            (set peak (+ shared (* (* (rem index 4096) axes) 2))))
+          (if (and (< index 32768) (>= (rem index 4096) nshared)) (set scalar (i64 0)))
+          (let [^I32 istart after ^I32 iend (+ after (* axes 2)) ^:mut ^I32 a 0]
+            (if (== inter 1) (set after (+ after (* axes 4))))
+            (while (and (< a axes) (> scalar (i64 0)))
+              (let [^I64 f (va-tuple-axis (fb-i16 b (+ istart (* a 2))) (fb-i16 b (+ peak (* a 2)))
+                                          (fb-i16 b (+ iend (* a 2))) (cells-at coords a) inter)]
+                (if (< f (i64 0)) (set scalar (i64 0)) (set scalar (va-scale scalar f)))
+                (set a (+ a 1)))))
+          (if (!= scalar (i64 0))
+            (let [^:mut ^I32 p serial ^:mut ^I32 all shared-all ^:mut ^I32 n 0]
+              (if (== own-points 1)
+                (do (set all 0)
+                    (if (== (fb-u8 b p) 0) (set all 1))
+                    (set p (gv-points b p points)))
+                (do (cells-drop points 0)
+                    (let [^:mut ^I32 ks 0]
+                      (while (< ks (cells-len sharedpts))
+                        (do (cells-push points (cells-at sharedpts ks)) (set ks (+ ks 1)))))))
+              (if (== all 1) (set n npts) (set n (cells-len points)))
+              (set p (gv-deltas b p n xd))
+              (gv-deltas b p n yd)
+              (set applied (+ applied 1))
+              (if (== all 1)
+                (let [^:mut ^I32 ka 0]
+                  (while (< ka npts)
+                    (do (cells-set dx ka (gv-acc (cells-at dx ka) (quot (* (* (i64 (cells-at xd ka)) (i64 65536)) scalar) (va-one))))
+                        (cells-set dy ka (gv-acc (cells-at dy ka) (quot (* (* (i64 (cells-at yd ka)) (i64 65536)) scalar) (va-one))))
+                        (set ka (+ ka 1)))))
+                (let [^I32 outline (- npts 4) ^:mut ^I32 k 0 ^:mut ^I32 any-outline 0]
+                  (cells-drop touched 0) (cells-drop tx 0) (cells-drop ty 0)
+                  (cells-drop ox 0) (cells-drop oy 0)
+                  (while (< k npts)
+                    (do (cells-push touched 0) (cells-push tx 0) (cells-push ty 0)
+                        (cells-push ox 0) (cells-push oy 0)
+                        (set k (+ k 1))))
+                  (set k 0)
+                  (while (< k n)
+                    (let [^I32 pt (cells-at points k)]
+                      (if (< pt npts)
+                        (do (cells-set touched pt 1)
+                            (cells-set tx pt (cells-at xd k))
+                            (cells-set ty pt (cells-at yd k))
+                            (if (< pt outline) (set any-outline 1))))
+                      (set k (+ k 1))))
+                  (if (and (== simple 1) (== any-outline 1))
+                    (gv-iup xs ys ends touched tx ty ox oy))
+                  (set k 0)
+                  (while (< k npts)
+                    (do (let [^:mut ^I64 vx (i64 0) ^:mut ^I64 vy (i64 0)]
+                          (if (< k outline)
+                            (do (if (and (== simple 1) (== any-outline 1))
+                                  (do (set vx (i64 (cells-at ox k))) (set vy (i64 (cells-at oy k))))
+                                  (if (== (cells-at touched k) 1)
+                                    (do (set vx (* (i64 (cells-at tx k)) (i64 65536)))
+                                        (set vy (* (i64 (cells-at ty k)) (i64 65536)))))))
+                            (if (== (cells-at touched k) 1)
+                              (do (set vx (* (i64 (cells-at tx k)) (i64 65536)))
+                                  (set vy (* (i64 (cells-at ty k)) (i64 65536))))))
+                          (cells-set dx k (gv-acc (cells-at dx k) (quot (* vx scalar) (va-one))))
+                          (cells-set dy k (gv-acc (cells-at dy k) (quot (* vy scalar) (va-one)))))
+                        (set k (+ k 1))))))))
+          (set serial (+ serial size))
+          (set hdr after)
+          (set t (+ t 1))))
+      (return applied))))

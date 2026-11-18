@@ -151,10 +151,10 @@ public static class Textfacestest {
         int bad = 0;
         int i = 0;
         int cut = Textfaces.TfMemoInit(memo, 4, 2);
-        nome.Port.AssertEq(cut, ((3 + (2 * 4)) + 2) + ((3 * 1024) + (2 * 128)), "nodes, weights, em squares, the count, the hash rows, then 128 a face");
+        nome.Port.AssertEq(cut, (((3 + (2 * 4)) + 2) + ((3 * 1024) + (2 * 128))) + (((2 * 2) + 4) + (2 + (2 * 256))), "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node and the missing-glyph list (D1299)");
         nome.Port.CellsSet(memo, 10, 1000);
         nome.Port.CellsSet(memo, 11, 2048);
-        while (i < (nome.Port.CellsLen(memo) - 256)) {
+        while (i < (nome.Port.CellsLen(memo) - (256 + (8 + 514)))) {
             nome.Port.CellsPush(before, nome.Port.CellsAt(memo, i));
             i += 1;
         }
@@ -183,6 +183,145 @@ public static class Textfacestest {
         }
         nome.Port.AssertEq(bad, 0, "and nothing before the coverage rows moved");
         nome.Port.AssertEq(Textfaces.TfUpem(memo, 1), 2048, "face 1's em square is still its own");
-        nome.Port.AssertEq(nome.Port.CellsAt(memo, nome.Port.CellsLen(memo) - 128), 0, "face 1's NUL is held, an answer of nought");
+        nome.Port.AssertEq(nome.Port.CellsAt(memo, nome.Port.CellsLen(memo) - (128 + (8 + 514))), 0, "face 1's NUL is held, an answer of nought");
+    }
+    internal static readonly int[] VkFont = new int[] {
+        0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, 102, 118, 97, 114,
+        0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 116, 0, 1, 0, 0,
+        0, 16, 0, 2, 0, 5, 0, 20, 0, 0, 0, 0, 119, 103, 104, 116,
+        0, 100, 0, 0, 1, 144, 0, 0, 3, 132, 0, 0, 0, 0, 1, 0,
+        119, 100, 116, 104, 0, 50, 0, 0, 0, 100, 0, 0, 0, 150, 0, 0,
+        0, 0, 1, 0, 115, 108, 110, 116, 255, 244, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 1, 0, 111, 112, 115, 122, 0, 8, 0, 0,
+        0, 14, 0, 0, 0, 72, 0, 0, 0, 0, 1, 0, 105, 116, 97, 108,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0
+    };
+    internal static int VkKey(nome.Port.Cells @out, int k) {
+        if (k >= nome.Port.CellsLen(@out)) {
+            return -999;
+        }
+        return nome.Port.CellsAt(@out, k);
+    }
+    internal static int VkSparse(nome.Port.Cells rows, int el, int slot, int at, int n) {
+        nome.Port.CellsPush(rows, el);
+        nome.Port.CellsPush(rows, slot);
+        nome.Port.CellsPush(rows, at);
+        nome.Port.CellsPush(rows, n);
+        nome.Port.CellsPush(rows, -1);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestAVariableFaceIsKeyedByTheElementStyle() {
+        byte[] txt = nome.Port.TextBlob("V700italicoblique 5deg75%'wght' 250, 'ZZZZ' 3noneoblique 30degSbold");
+        byte[] desc = nome.Port.TextBlob("V;;;");
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells ff = nome.Port.NewCells();
+        nome.Port.Cells fnm = nome.Port.NewCells();
+        nome.Port.Cells ftx = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells memo = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Bytes fb = nome.Port.NewBytes();
+        int i = 0;
+        while (i < 144) {
+            nome.Port.BytesPush(fb, VkFont[i]);
+            i += 1;
+        }
+        Csstokens.CssTokenize(toks, desc);
+        Fontpick.FpDescribe(desc, toks, ff, fnm, ftx, nome.Port.NewCells(), nome.Port.NewCells());
+        i = 0;
+        while (i < 8) {
+            Node(nodes, Dom.NkElement(), -1);
+            nome.Port.CellsPush(sizes, 1024);
+            i += 1;
+        }
+        nome.Port.CellsSet(sizes, 6, 896);
+        Blank(rows, 8);
+        Put(rows, 0, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 1, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 2, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 3, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 4, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 5, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 6, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 7, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 0, Usedtext.UsFontWeight(), 1, 3);
+        Put(rows, 1, Usedtext.UsFontStyle(), 4, 6);
+        Put(rows, 2, Usedtext.UsFontStyle(), 10, 12);
+        Put(rows, 3, Usedtext.UsFontStretch(), 22, 3);
+        Put(rows, 5, Usedtext.UsFontWeight(), 1, 3);
+        Put(rows, 7, Usedtext.UsFontStyle(), 49, 13);
+        int start = nome.Port.CellsLen(rows);
+        VkSparse(rows, 4, Usedtext.UsFontVariationSettings(), 25, 20);
+        VkSparse(rows, 5, Usedtext.UsFontOpticalSizing(), 45, 4);
+        nome.Port.CellsPush(rows, start);
+        nome.Port.CellsPush(rows, 2);
+        nome.Port.CellsPush(rows, -1156001);
+        Textfaces.TfMemoInit(memo, 8, 1);
+        nome.Port.AssertEq(Textfaces.TfVfFace(nome.Port.BytesBlob(fb), 0, 0, ff, fnm, memo), 1, "a variable face");
+        nome.Port.AssertEq(Textfaces.TfFaceKind(memo, 0), 1, "kept as one");
+        Textfaces.TfFaceSizes(memo, sizes, 1024);
+        nome.Port.AssertEq(Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 0, 0, @out), 1, "weight 700 is an instance");
+        nome.Port.AssertEq(VkKey(@out, 0), 0, "no synthesis: the face reaches 900");
+        nome.Port.AssertEq(VkKey(@out, 1), 5, "five axes");
+        nome.Port.AssertEq(VkKey(@out, 2), 700 * 65536, "wght is the weight");
+        nome.Port.AssertEq(VkKey(@out, 3), 100 * 65536, "wdth the default");
+        nome.Port.AssertEq(VkKey(@out, 5), 16 * 65536, "opsz the used size, 16px");
+        Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 1, 0, @out);
+        nome.Port.AssertEq(VkKey(@out, 6), 65536, "italic is ital 1");
+        nome.Port.AssertEq(VkKey(@out, 4), 0, "and leaves slnt where ital answers");
+        Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 2, 0, @out);
+        nome.Port.AssertEq(VkKey(@out, 4), -5 * 65536, "oblique 5deg is slnt -5");
+        nome.Port.AssertEq(VkKey(@out, 6), 0, "and not ital");
+        nome.Port.AssertEq(VkKey(@out, 0), 0, "nor a synthetic oblique");
+        Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 3, 0, @out);
+        nome.Port.AssertEq(VkKey(@out, 3), 75 * 65536, "font-stretch 75% is wdth 75");
+        Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 4, 0, @out);
+        nome.Port.AssertEq(VkKey(@out, 2), 250 * 65536, "font-variation-settings sets wght; an axis the font lacks is no axis");
+        Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 5, 0, @out);
+        nome.Port.AssertEq(VkKey(@out, 5), 14 * 65536, "font-optical-sizing: none leaves opsz at its default");
+        nome.Port.AssertEq(Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 6, 0, @out), 0, "14px and nothing else asked is the face as it is");
+        Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 7, 0, @out);
+        nome.Port.AssertEq(VkKey(@out, 4), -12 * 65536, "an angle past the face's range is clamped to it");
+    }
+    [Xunit.Fact]
+    public static void TestAStaticFaceIsSynthesizedWhereItLacksTheStyle() {
+        byte[] txt = nome.Port.TextBlob("V700italicoblique 5deg75%'wght' 250, 'ZZZZ' 3noneoblique 30degSbold");
+        byte[] desc = nome.Port.TextBlob("S;400;normal;normal");
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells ff = nome.Port.NewCells();
+        nome.Port.Cells fnm = nome.Port.NewCells();
+        nome.Port.Cells ftx = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells memo = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        int i = 0;
+        Csstokens.CssTokenize(toks, desc);
+        Fontpick.FpDescribe(desc, toks, ff, fnm, ftx, nome.Port.NewCells(), nome.Port.NewCells());
+        while (i < 4) {
+            Node(nodes, Dom.NkElement(), -1);
+            i += 1;
+        }
+        Blank(rows, 4);
+        Put(rows, 0, Usedtext.UsFontWeight(), 63, 4);
+        Put(rows, 1, Usedtext.UsFontStyle(), 4, 6);
+        Put(rows, 2, Usedtext.UsFontWeight(), 63, 4);
+        Put(rows, 3, Usedtext.UsFontWeight(), 1, 3);
+        int start = nome.Port.CellsLen(rows);
+        VkSparse(rows, 2, Usedtext.UsFontSynthesisWeight(), 45, 4);
+        VkSparse(rows, 3, Usedtext.UsFontSynthesis(), 4, 0);
+        nome.Port.CellsPush(rows, start);
+        nome.Port.CellsPush(rows, 2);
+        nome.Port.CellsPush(rows, -1156001);
+        Textfaces.TfMemoInit(memo, 4, 1);
+        nome.Port.AssertEq(Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 0, 0, @out), 1, "bold in a face that stops at 400");
+        nome.Port.AssertEq((VkKey(@out, 0) * 10) + VkKey(@out, 1), 10, "is a synthetic bold, no axes");
+        Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 1, 0, @out);
+        nome.Port.AssertEq(VkKey(@out, 0), 2, "italic in an upright face is a synthetic oblique");
+        nome.Port.AssertEq(Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 2, 0, @out), 0, "font-synthesis-weight: none");
+        nome.Port.AssertEq(Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 3, 0, @out), 1, "an empty font-synthesis names nothing to forbid");
     }
 }

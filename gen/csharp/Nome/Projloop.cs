@@ -32,6 +32,191 @@ public static class Projloop {
     public static int PjInfoSliced() {
         return 8;
     }
+    public static int PjInfoMissing() {
+        return 9;
+    }
+    public static int PjInfoMissingMore() {
+        return 10;
+    }
+    public static int PjInfoMissingList() {
+        return 11;
+    }
+    internal static int PjLabel(int k) {
+        // `font-family: `, a byte at a time.
+        if (k == 0) {
+            return 102;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 110;
+        }
+        if (k == 3) {
+            return 116;
+        }
+        if (k == 4) {
+            return 45;
+        }
+        if (k == 5) {
+            return 102;
+        }
+        if (k == 6) {
+            return 97;
+        }
+        if (k == 7) {
+            return 109;
+        }
+        if (k == 8) {
+            return 105;
+        }
+        if (k == 9) {
+            return 108;
+        }
+        if (k == 10) {
+            return 121;
+        }
+        if (k == 11) {
+            return 58;
+        }
+        return 32;
+    }
+    internal static int PjHex(nome.Port.Bytes @out, int cp) {
+        // `U+` and the character in upper-case hex, four digits at least.
+        nome.Port.BytesPush(@out, 85);
+        nome.Port.BytesPush(@out, 43);
+        int digits = 4;
+        int v = 65535;
+        while ((cp > v) && (digits < 6)) {
+            digits += 1;
+            v = (v * 16) + 15;
+        }
+        int k = digits - 1;
+        while (k >= 0) {
+            int d = cp;
+            int j = 0;
+            while (j < k) {
+                d = d / 16;
+                j += 1;
+            }
+            d -= (d / 16) * 16;
+            if (d < 10) {
+                nome.Port.BytesPush(@out, 48 + d);
+            } else {
+                nome.Port.BytesPush(@out, 55 + d);
+            }
+            k -= 1;
+        }
+        return 0;
+    }
+    internal static int PjSameFamily(byte[] t, nome.Port.Cells rows, int a, int b) {
+        // 1 when elements `a` and `b` compute the same `font-family` text.
+        int af = Usedtext.UtFrom(t, rows, a, Usedtext.UsFontFamily());
+        int at = Usedtext.UtTo(t, rows, a, Usedtext.UsFontFamily());
+        int bf = Usedtext.UtFrom(t, rows, b, Usedtext.UsFontFamily());
+        int bt = Usedtext.UtTo(t, rows, b, Usedtext.UsFontFamily());
+        if ((af < 0) || (bf < 0)) {
+            if ((af < 0) && (bf < 0)) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if ((at - af) != (bt - bf)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < (at - af)) {
+            if (nome.Port.BlobU8(t, af + i) != nome.Port.BlobU8(t, bf + i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int PjMissingText(nome.Port.Cells info, byte[] t, nome.Port.Cells rows, nome.Port.Bytes @out) {
+        // D1299: the missing-glyph warning in words, for a host to log:
+        // `U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)` -- the
+        // characters no face had in order, a run of consecutive ones as a
+        // range, each group followed by the family list its elements tried,
+        // then `and more` when the list was full. Empty when none.
+        if (nome.Port.CellsLen(info) <= PjInfoMissingList()) {
+            return 0;
+        }
+        int n = nome.Port.CellsAt(info, PjInfoMissing());
+        nome.Port.Cells cps = nome.Port.NewCells();
+        nome.Port.Cells els = nome.Port.NewCells();
+        int i = 0;
+        while (i < n) {
+            int cp = nome.Port.CellsAt(info, PjInfoMissingList() + (i * 2));
+            int el0 = nome.Port.CellsAt(info, (PjInfoMissingList() + (i * 2)) + 1);
+            int j = nome.Port.CellsLen(cps);
+            nome.Port.CellsPush(cps, cp);
+            nome.Port.CellsPush(els, el0);
+            while ((j > 0) && (nome.Port.CellsAt(cps, j - 1) > cp)) {
+                nome.Port.CellsSet(cps, j, nome.Port.CellsAt(cps, j - 1));
+                nome.Port.CellsSet(els, j, nome.Port.CellsAt(els, j - 1));
+                nome.Port.CellsSet(cps, j - 1, cp);
+                nome.Port.CellsSet(els, j - 1, el0);
+                j -= 1;
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int first = nome.Port.CellsAt(cps, i);
+            int last = i;
+            while (((last + 1) < n) && ((nome.Port.CellsAt(cps, last + 1) == (nome.Port.CellsAt(cps, last) + 1)) && (PjSameFamily(t, rows, nome.Port.CellsAt(els, i), nome.Port.CellsAt(els, last + 1)) == 1))) {
+                last += 1;
+            }
+            PjHex(@out, first);
+            if (last > i) {
+                nome.Port.BytesPush(@out, 45);
+                PjHex(@out, nome.Port.CellsAt(cps, last));
+            }
+            if (((last + 1) == n) || (PjSameFamily(t, rows, nome.Port.CellsAt(els, i), nome.Port.CellsAt(els, last + 1)) == 0)) {
+                int el = nome.Port.CellsAt(els, i);
+                int from = Usedtext.UtFrom(t, rows, el, Usedtext.UsFontFamily());
+                int to = Usedtext.UtTo(t, rows, el, Usedtext.UsFontFamily());
+                int k = 0;
+                //  (font-family: 
+                nome.Port.BytesPush(@out, 32);
+                nome.Port.BytesPush(@out, 40);
+                while (k < 13) {
+                    nome.Port.BytesPush(@out, PjLabel(k));
+                    k += 1;
+                }
+                if (from >= 0) {
+                    int b = from;
+                    while (b < to) {
+                        nome.Port.BytesPush(@out, nome.Port.BlobU8(t, b));
+                        b += 1;
+                    }
+                }
+                nome.Port.BytesPush(@out, 41);
+                if ((last + 1) < n) {
+                    nome.Port.BytesPush(@out, 59);
+                    nome.Port.BytesPush(@out, 32);
+                }
+            } else {
+                nome.Port.BytesPush(@out, 32);
+            }
+            i = last + 1;
+        }
+        if (nome.Port.CellsAt(info, PjInfoMissingMore()) == 1) {
+            nome.Port.BytesPush(@out, 59);
+            nome.Port.BytesPush(@out, 32);
+            nome.Port.BytesPush(@out, 97);
+            nome.Port.BytesPush(@out, 110);
+            nome.Port.BytesPush(@out, 100);
+            nome.Port.BytesPush(@out, 32);
+            nome.Port.BytesPush(@out, 109);
+            nome.Port.BytesPush(@out, 111);
+            nome.Port.BytesPush(@out, 114);
+            nome.Port.BytesPush(@out, 101);
+        }
+        return n;
+    }
     internal static int PjAbsWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells pfixed, nome.Port.Cells pabs, nome.Port.Cells pposn, int broot, int inline, int dir) {
         // Every absolutely positioned and fixed box's width before its
         // lines are broken (D1240, `rd-abs-widths`); how many moved.
@@ -718,6 +903,15 @@ public static class Projloop {
         nome.Port.CellsPush(info, nome.Port.CellsAt(tstat, Textpass.TcStatForgot()));
         nome.Port.CellsPush(info, Round.RdProjectionProgression(brk, broot, mode, dir));
         nome.Port.CellsPush(info, Fragment.FrSlicedCount(frags));
+        int nm = Textfaces.TfMissingListed(tmemo);
+        int mi = 0;
+        nome.Port.CellsPush(info, nm);
+        nome.Port.CellsPush(info, Textfaces.TfMissingMore(tmemo));
+        while (mi < nm) {
+            nome.Port.CellsPush(info, Textfaces.TfMissingAt(tmemo, mi, 0));
+            nome.Port.CellsPush(info, Textfaces.TfMissingAt(tmemo, mi, 1));
+            mi += 1;
+        }
         return nome.Port.CellsLen(pagefrags);
     }
     public static int PjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells share, int vw, int vh, nome.Port.Cells vp, nome.Port.Cells cimg) {

@@ -489,6 +489,43 @@ public static class Fontsubset {
         SbCopy(b, Cmap.TableOffset(b, tag), SbTableLen(b, tag), @out);
         return 0;
     }
+    internal static int SbWriteDerived(byte[] b, nome.Port.Cells keep, nome.Port.Cells lo, int tag, nome.Port.Cells dg, nome.Port.Cells lsbs, nome.Port.Cells @out) {
+        // A derived face's table: its encoded glyphs, a full `hmtx` of its
+        // advances and the kept glyphs' new bearings, an `hhea` that says
+        // so; the rest as any face's.
+        if (tag == SbTagGlyf()) {
+            int i = 0;
+            while (i < nome.Port.CellsLen(dg)) {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(dg, i));
+                i += 1;
+            }
+            if (nome.Port.CellsLen(dg) == 0) {
+                nome.Port.CellsPush(@out, 0);
+            }
+            return 0;
+        }
+        if (tag == SbTagHmtx()) {
+            int ng = Metrics.GlyphCount(b);
+            int g = 0;
+            while (g < ng) {
+                SbPut16(@out, Metrics.Advance(b, g));
+                SbPut16(@out, nome.Port.CellsAt(lsbs, g));
+                g += 1;
+            }
+            return 0;
+        }
+        if (tag == SbTagHhea()) {
+            int at = nome.Port.CellsLen(@out);
+            SbCopy(b, Cmap.TableOffset(b, tag), SbTableLen(b, tag), @out);
+            if (SbTableLen(b, tag) >= 36) {
+                int ng = Metrics.GlyphCount(b);
+                nome.Port.CellsSet(@out, at + 34, (ng & 65535) / 256);
+                nome.Port.CellsSet(@out, at + 35, ng & 255);
+            }
+            return 0;
+        }
+        return SbWriteTable(b, keep, lo, tag, @out);
+    }
     internal static int SbPresent(byte[] b) {
         int c = 0;
         int i = 0;
@@ -539,6 +576,14 @@ public static class Fontsubset {
         if (SbReady(b) == 0) {
             return SbNotTruetype();
         }
+        // B3 (D1299): A DERIVED FACE'S KEPT GLYPHS ARE WRITTEN HERE, moved
+        // to its instance and synthesized (`vi-glyph-encode`), with the
+        // left bearings its `hmtx` then carries; every other face's are
+        // copied.
+        nome.Port.Cells st = nome.Port.NewCells();
+        int derived = Faceinstance.ViState(b, st);
+        nome.Port.Cells dg = nome.Port.NewCells();
+        nome.Port.Cells lsbs = nome.Port.NewCells();
         // 1. Where each kept glyph lands, which is `loca` outright.
         int ng = Metrics.GlyphCount(b);
         int at = 0;
@@ -546,7 +591,14 @@ public static class Fontsubset {
         nome.Port.CellsPush(lo, 0);
         while (g < ng) {
             if (SbKept(keep, g) == 1) {
-                at += SbGlyphLen(b, g);
+                if (derived == 1) {
+                    nome.Port.CellsPush(lsbs, Faceinstance.ViGlyphEncode(b, g, st, dg));
+                    at = nome.Port.CellsLen(dg);
+                } else {
+                    at += SbGlyphLen(b, g);
+                }
+            } else {
+                nome.Port.CellsPush(lsbs, 0);
             }
             nome.Port.CellsPush(lo, at);
             g += 1;
@@ -571,7 +623,11 @@ public static class Fontsubset {
             int tag = SbTagAt(i);
             if (SbHas(b, tag) == 1) {
                 int off = nome.Port.CellsLen(@out);
-                SbWriteTable(b, keep, lo, tag, @out);
+                if (derived == 1) {
+                    SbWriteDerived(b, keep, lo, tag, dg, lsbs, @out);
+                } else {
+                    SbWriteTable(b, keep, lo, tag, @out);
+                }
                 if (tag == SbTagHead()) {
                     // `checkSumAdjustment` is zero while the
                     // file is being summed -- the

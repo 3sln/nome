@@ -67,6 +67,18 @@ public final class Textfaces {
     public static int tfMemoAscii(nome.Port.Cells memo) {
         return tfMemoHash(memo) + (3 * tfHashRows());
     }
+    public static int tfMemoVf(nome.Port.Cells memo) {
+        return tfMemoAscii(memo) + (nome.Port.cellsAt(memo, 1) * 128);
+    }
+    public static int tfMemoSizes(nome.Port.Cells memo) {
+        return tfMemoVf(memo) + (nome.Port.cellsAt(memo, 1) * 2);
+    }
+    public static int tfMemoMissing(nome.Port.Cells memo) {
+        return tfMemoSizes(memo) + nome.Port.cellsAt(memo, 0);
+    }
+    public static int tfMissingCap() {
+        return 256;
+    }
     public static int tfFaceCount(nome.Port.Cells memo) {
         // How many faces the set was built over.
         return nome.Port.cellsAt(memo, 1);
@@ -111,7 +123,147 @@ public final class Textfaces {
             nome.Port.cellsPush(memo, -1);
             a += 1;
         }
+        int v = 0;
+        while (v < nf) {
+            nome.Port.cellsPush(memo, 0);
+            nome.Port.cellsPush(memo, -1);
+            v += 1;
+        }
+        nome.Port.cellsFill(memo, nodes, -1);
+        nome.Port.cellsFill(memo, 2 + (2 * tfMissingCap()), 0);
         return nome.Port.cellsLen(memo);
+    }
+    public static int tfUserAt(int v, int scale) {
+        // A 16.16 user-space value at `scale` units a unit, rounded.
+        long n = ((long) v) * ((long) scale);
+        if (n < ((long) 0)) {
+            return 0 - ((int) (((((long) 0) - n) + ((long) 32768)) / ((long) 65536)));
+        }
+        return (int) ((n + ((long) 32768)) / ((long) 65536));
+    }
+    public static int tfPartSaid(nome.Port.Cells toks, int k) {
+        // 1 when part `k` of a `family;weight;style;stretch` descriptor
+        // holds a value, 0 when the rule left that descriptor out.
+        int i = 0;
+        int part = 0;
+        while (i < nome.Port.cellsLen(toks)) {
+            int kind = nome.Port.cellsAt(toks, i);
+            if (kind == Csstokens.ctSemicolon()) {
+                part += 1;
+            } else if ((part == k) && (kind < 25)) {
+                if ((kind != Csstokens.ctWhitespace()) && (kind != Csstokens.ctComment())) {
+                    return 1;
+                }
+            }
+            i += 3;
+        }
+        return 0;
+    }
+    public static int tfProgramStyle(byte[] fb) {
+        // What a font program says of itself, as Skia reads a typeface:
+        // 4 when bold (OS/2 usWeightClass 600 or more, or head's macStyle
+        // bold bit), plus 8 when italic (OS/2 fsSelection's or macStyle's
+        // italic bit). Chrome synthesizes neither over a program that is
+        // already so (`FontCustomPlatformData`: `bold && !isBold()`), so a
+        // bold font declared at the initial weight is not made bolder.
+        int os2 = Varmath.vaTable(fb, 1330851634);
+        int head = Varmath.vaTable(fb, 1751474532);
+        int bold = 0;
+        int italic = 0;
+        if (head >= 0) {
+            int mac = (nome.Port.blobU8(fb, head + 44) * 256) + nome.Port.blobU8(fb, head + 45);
+            if ((mac % 2) == 1) {
+                bold = 4;
+            }
+            if (((mac / 2) % 2) == 1) {
+                italic = 8;
+            }
+        }
+        if (os2 >= 0) {
+            int w = (nome.Port.blobU8(fb, os2 + 4) * 256) + nome.Port.blobU8(fb, os2 + 5);
+            int sel = nome.Port.blobU8(fb, os2 + 63);
+            if (w >= 600) {
+                bold = 4;
+            }
+            if ((sel % 2) == 1) {
+                italic = 8;
+            }
+        }
+        return bold + italic;
+    }
+    public static int tfVfFace(byte[] fb, int f, int bits, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells memo) {
+        // D1299: face `f`'s kind in the memo. A DERIVED face is matched
+        // by no name -- it is reached only through its base -- and its key
+        // is kept. A VARIABLE face keeps its axes, and a range its rule
+        // left out (`bits`: 2 weight, 4 style, 8 stretch said) is the
+        // font's own (css-fonts-4 `auto`): `wght` its weights, `wdth` its
+        // widths, a `slnt` that leans right an oblique range.
+        if (nome.Port.blobLen(fb) == 0) {
+            return 0;
+        }
+        int vf = tfMemoVf(memo);
+        nome.Port.Cells key = nome.Port.newCells();
+        int base = Faceinstance.viKeyOf(fb, key);
+        if (base >= 0) {
+            int k = 0;
+            nome.Port.cellsSet(memo, vf + (f * 2), 2);
+            nome.Port.cellsSet(memo, vf + ((f * 2) + 1), nome.Port.cellsLen(memo));
+            nome.Port.cellsPush(memo, base);
+            nome.Port.cellsPush(memo, nome.Port.cellsLen(key));
+            while (k < nome.Port.cellsLen(key)) {
+                nome.Port.cellsPush(memo, nome.Port.cellsAt(key, k));
+                k += 1;
+            }
+            nome.Port.cellsSet(fnm, (f * 2) + 1, 0);
+            return 2;
+        }
+        int axes = Varmath.vaAxisCount(fb);
+        int row = f * Fontmatch.fcStride();
+        int a = 0;
+        int style = tfProgramStyle(fb);
+        nome.Port.cellsSet(memo, vf + (f * 2), style);
+        if (axes == 0) {
+            return 0;
+        }
+        nome.Port.cellsSet(memo, vf + (f * 2), 1 + style);
+        nome.Port.cellsSet(memo, vf + ((f * 2) + 1), nome.Port.cellsLen(memo));
+        nome.Port.cellsPush(memo, axes);
+        while (a < axes) {
+            int tag = Varmath.vaAxis(fb, a, 0);
+            int lo = Varmath.vaAxis(fb, a, 1);
+            int hi = Varmath.vaAxis(fb, a, 3);
+            nome.Port.cellsPush(memo, tag);
+            nome.Port.cellsPush(memo, lo);
+            nome.Port.cellsPush(memo, Varmath.vaAxis(fb, a, 2));
+            nome.Port.cellsPush(memo, hi);
+            if ((tag == Varmath.vaTagWght()) && (((bits / 2) % 2) == 0)) {
+                nome.Port.cellsSet(ff, row + Fontmatch.fcWeightLo(), tfUserAt(lo, Fontmatch.fmOne()));
+                nome.Port.cellsSet(ff, row + Fontmatch.fcWeightHi(), tfUserAt(hi, Fontmatch.fmOne()));
+            }
+            if ((tag == Varmath.vaTagWdth()) && (((bits / 8) % 2) == 0)) {
+                nome.Port.cellsSet(ff, row + Fontmatch.fcStretchLo(), tfUserAt(lo, 10000));
+                nome.Port.cellsSet(ff, row + Fontmatch.fcStretchHi(), tfUserAt(hi, 10000));
+            }
+            if ((tag == Varmath.vaTagSlnt()) && (((bits / 4) % 2) == 0)) {
+                if (lo < 0) {
+                    nome.Port.cellsSet(ff, row + Fontmatch.fcStyle(), Fontmatch.fsOblique());
+                    nome.Port.cellsSet(ff, row + Fontmatch.fcAngleLo(), 0 - tfUserAt(hi, Fontmatch.fmOne()));
+                    nome.Port.cellsSet(ff, row + Fontmatch.fcAngleHi(), 0 - tfUserAt(lo, Fontmatch.fmOne()));
+                }
+            }
+            a += 1;
+        }
+        return 1;
+    }
+    public static int tfVfSet(byte[][] faces, nome.Port.Cells said, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells memo) {
+        // Every face's kind, axes or key (`tf-vf-face`).
+        int nf = (faces).length;
+        int f = 0;
+        while (f < nf) {
+            tfVfFace((faces)[f], f, nome.Port.cellsAt(said, f), ff, fnm, memo);
+            f += 1;
+        }
+        return 0;
     }
     public static int tfFaceSet(byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, int nodes, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo) {
         // The face set over the face table, for `nodes` nodes: each
@@ -130,6 +282,7 @@ public final class Textfaces {
         nome.Port.Cells got = nome.Port.newCells();
         nome.Port.Cells r = nome.Port.newCells();
         nome.Port.Cells featureRows = nome.Port.newCells();
+        nome.Port.Cells said = nome.Port.newCells();
         int featureCount = 0;
         int j = 0;
         while (j < nf) {
@@ -143,6 +296,7 @@ public final class Textfaces {
             }
             featureCount += added;
             Fontpick.fpDescribe(fdesc, toks, ff, fnm, ftx, work, got);
+            nome.Port.cellsPush(said, (2 * tfPartSaid(toks, 1)) + ((4 * tfPartSaid(toks, 2)) + (8 * tfPartSaid(toks, 3))));
             int nr = Fontpick.fpRangeOf(fdesc, toks, r);
             int first = Urange.urCount(ranges);
             int k = 0;
@@ -165,6 +319,7 @@ public final class Textfaces {
             }
             f += 1;
         }
+        tfVfSet(faces, said, ff, fnm, memo);
         Fontfeatures.ffFaceFinish(memo, featureRows, featureCount);
         return nf;
     }
@@ -238,19 +393,9 @@ public final class Textfaces {
         }
         return w;
     }
-    public static int tfFaceOf(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, int el) {
-        // The face an element's text is drawn in (D898): its family,
-        // weight, style and stretch through `fp-choose`, face nought when
-        // nothing matches. Every host's `faceOf`.
-        int n = nome.Port.cellsAt(memo, 0);
-        int slot = tfMemoFace(memo) + el;
-        if (el >= 0) {
-            if (el < n) {
-                if (nome.Port.cellsAt(memo, slot) >= 0) {
-                    return nome.Port.cellsAt(memo, slot);
-                }
-            }
-        }
+    public static int tfFaceBase(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, int el) {
+        // The face an element's family, weight, style and stretch
+        // match (D898) -- before any derived face stands in for it.
         nome.Port.Cells toks = nome.Port.newCells();
         int up = Dom.nodeAt(nodes, el, Dom.nfParent());
         int inherited = tfWeightOf(t, rows, nodes, memo, up);
@@ -260,6 +405,392 @@ public final class Textfaces {
         if (f < 0) {
             f = 0;
         }
+        return f;
+    }
+    public static int tfFaceKind(nome.Port.Cells memo, int f) {
+        // 0 a static face, 1 a variable one, 2 a derived one.
+        if ((f < 0) || (f >= nome.Port.cellsAt(memo, 1))) {
+            return 0;
+        }
+        int at = tfMemoVf(memo) + (f * 2);
+        return nome.Port.cellsAt(memo, at) % 4;
+    }
+    public static int tfFaceProgram(nome.Port.Cells memo, int f, int bit) {
+        // 1 when face `f`'s program itself says it is bold (`bit` 4) or
+        // italic (8), whatever its rule declared.
+        if ((f < 0) || (f >= nome.Port.cellsAt(memo, 1))) {
+            return 0;
+        }
+        int at = tfMemoVf(memo) + (f * 2);
+        return (nome.Port.cellsAt(memo, at) / bit) % 2;
+    }
+    public static int tfFaceSizes(nome.Port.Cells memo, nome.Port.Cells sizes, int root) {
+        // Every element's used `font-size` into the memo, for
+        // `font-optical-sizing`: the text pass's sizes arena, the root's
+        // past its end.
+        int at = tfMemoSizes(memo);
+        int n = nome.Port.cellsAt(memo, 0);
+        int el = 0;
+        while (el < n) {
+            nome.Port.cellsSet(memo, at + el, Usedlen.ulFontSize(sizes, el, root));
+            el += 1;
+        }
+        return n;
+    }
+    public static int tfSaidNone(byte[] t, nome.Port.Cells rows, int el, int slot) {
+        // 1 when the element's computed keyword at `slot` is `none`.
+        int from = Usedtext.utFrom(t, rows, el, slot);
+        int to = Usedtext.utTo(t, rows, el, slot);
+        if (from < 0) {
+            return 0;
+        }
+        nome.Port.Cells toks = nome.Port.newCells();
+        Csstokens.cssTokenizeRange(toks, t, from, to);
+        int first = Featuretags.ftSig(toks, 0, nome.Port.cellsLen(toks));
+        if (first >= nome.Port.cellsLen(toks)) {
+            return 0;
+        }
+        if (Featuretags.ftKeyword(t, toks, first) == 4) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tfLower(int c) {
+        if ((c >= 65) && (c <= 90)) {
+            return c + 32;
+        }
+        return c;
+    }
+    public static int tfIdentIs(byte[] t, nome.Port.Cells toks, int i, int n, int c0, int c1, int c2) {
+        // 1 when token `i` is an identifier of `n` ASCII letters whose
+        // first three are c0 c1 c2, compared without case: `none`,
+        // `weight` and `style` differ in their first three.
+        if (nome.Port.cellsAt(toks, i) != Csstokens.ctIdent()) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(toks, i + 2) != n) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(toks, i + 1);
+        if ((tfLower(nome.Port.blobU8(t, at)) == c0) && ((tfLower(nome.Port.blobU8(t, at + 1)) == c1) && (tfLower(nome.Port.blobU8(t, at + 2)) == c2))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tfSynthesisAllows(byte[] t, nome.Port.Cells rows, int el, int style) {
+        // Whether `font-synthesis` lets the element's text be given a
+        // synthetic bold (`style` 0) or oblique (1): the longhand not
+        // `none`, and the `font-synthesis` value, when one is set, naming
+        // it (css-fonts-4 `font-synthesis`, whose `none` names nothing).
+        int slot = Usedtext.usFontSynthesisWeight();
+        if (style == 1) {
+            slot = Usedtext.usFontSynthesisStyle();
+        }
+        if (tfSaidNone(t, rows, el, slot) == 1) {
+            return 0;
+        }
+        int from = Usedtext.utFrom(t, rows, el, Usedtext.usFontSynthesis());
+        int to = Usedtext.utTo(t, rows, el, Usedtext.usFontSynthesis());
+        if (from < 0) {
+            return 1;
+        }
+        nome.Port.Cells toks = nome.Port.newCells();
+        int i = 0;
+        int seen = 0;
+        Csstokens.cssTokenizeRange(toks, t, from, to);
+        while (i < nome.Port.cellsLen(toks)) {
+            if (nome.Port.cellsAt(toks, i) == Csstokens.ctIdent()) {
+                seen = 1;
+                if ((style == 0) && (tfIdentIs(t, toks, i, 6, 119, 101, 105) == 1)) {
+                    return 1;
+                }
+                if ((style == 1) && (tfIdentIs(t, toks, i, 5, 115, 116, 121) == 1)) {
+                    return 1;
+                }
+            }
+            i += 3;
+        }
+        if (seen == 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tfSettings(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells out) {
+        // The element's `font-variation-settings` as (tag, value at
+        // `fm-one`) pairs onto `out`; `normal` and a list that does not
+        // parse are none. Answers how many pairs.
+        nome.Port.cellsDrop(out, 0);
+        int from = Usedtext.utFrom(t, rows, el, Usedtext.usFontVariationSettings());
+        int to = Usedtext.utTo(t, rows, el, Usedtext.usFontVariationSettings());
+        if (from < 0) {
+            return 0;
+        }
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells work = nome.Port.newCells();
+        int i = 0;
+        int want = 0;
+        int tag = 0;
+        Csstokens.cssTokenizeRange(toks, t, from, to);
+        i = Featuretags.ftSig(toks, 0, nome.Port.cellsLen(toks));
+        while (i < nome.Port.cellsLen(toks)) {
+            int kind = nome.Port.cellsAt(toks, i);
+            if (want == 0) {
+                tag = Featuretags.ftTag(t, toks, i);
+                if (tag < 0) {
+                    nome.Port.cellsDrop(out, 0);
+                    return 0;
+                }
+                want = 1;
+            } else if (want == 1) {
+                nome.Port.cellsDrop(work, 0);
+                if (Cssvalues.dimensionKind(work, t, toks, i) != Cssvalues.lkNumber()) {
+                    nome.Port.cellsDrop(out, 0);
+                    return 0;
+                }
+                nome.Port.cellsPush(out, tag);
+                nome.Port.cellsPush(out, nome.Port.cellsAt(work, 0));
+                want = 2;
+            } else {
+                if (kind != Csstokens.ctComma()) {
+                    nome.Port.cellsDrop(out, 0);
+                    return 0;
+                }
+                want = 0;
+            }
+            i = Featuretags.ftSig(toks, i + 3, nome.Port.cellsLen(toks));
+        }
+        if (want == 0) {
+            if (nome.Port.cellsLen(out) > 0) {
+                nome.Port.cellsDrop(out, 0);
+                return 0;
+            }
+        }
+        return nome.Port.cellsLen(out) / 2;
+    }
+    public static int tfFixed(int v, int scale) {
+        // A value at `scale` units a unit as 16.16, rounded.
+        long n = ((long) v) * ((long) 65536);
+        if (n < ((long) 0)) {
+            return 0 - ((int) (((((long) 0) - n) + ((long) (scale / 2))) / ((long) scale)));
+        }
+        return (int) ((n + ((long) (scale / 2))) / ((long) scale));
+    }
+    public static int tfClamp(int v, int lo, int hi) {
+        if (v < lo) {
+            return lo;
+        }
+        if (v > hi) {
+            return hi;
+        }
+        return v;
+    }
+    public static int tfDeriveKey(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells ff, nome.Port.Cells memo, int el, int f, nome.Port.Cells out) {
+        // The key element `el` derives face `f` at onto `out` --
+        // [flags axes v*] as `nome.faceinstance` takes it -- and 1; or 0
+        // when the face as it is is what the element asks for.
+        nome.Port.cellsDrop(out, 0);
+        int kind = tfFaceKind(memo, f);
+        if ((kind == 2) || (el < 0)) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+            int weight = tfWeightOf(t, rows, nodes, memo, el);
+            nome.Port.Cells toks = nome.Port.newCells();
+            nome.Port.Cells got = nome.Port.newCells();
+            nome.Port.Cells work = nome.Port.newCells();
+            int style = Fontmatch.fsNormal();
+            int angle = 0;
+            int stretch = Fontmatch.fmOne();
+            int row = f * Fontmatch.fcStride();
+            int flags = 0;
+            int si = Usedtext.utAt(rows, el, Usedtext.usFontStyle());
+            if (si >= 0) {
+                Csstokens.cssTokenizeRange(toks, t, nome.Port.cellsAt(rows, si), nome.Port.cellsAt(rows, si) + nome.Port.cellsAt(rows, si + 1));
+                if (Fontmatch.fmStyle(got, work, t, toks, 0, nome.Port.cellsLen(toks)) == 1) {
+                    style = nome.Port.cellsAt(got, 0);
+                    angle = nome.Port.cellsAt(got, 1);
+                }
+            }
+            if ((kind == 0) && ((weight < (600 * Fontmatch.fmOne())) && (style == Fontmatch.fsNormal()))) {
+                return 0;
+            }
+            int ti = Usedtext.utAt(rows, el, Usedtext.usFontStretch());
+            nome.Port.cellsDrop(toks, 0);
+            nome.Port.cellsDrop(got, 0);
+            if (ti >= 0) {
+                Csstokens.cssTokenizeRange(toks, t, nome.Port.cellsAt(rows, ti), nome.Port.cellsAt(rows, ti) + nome.Port.cellsAt(rows, ti + 1));
+                if (Fontmatch.fmStretch(got, work, t, toks, 0, nome.Port.cellsLen(toks)) == 1) {
+                    stretch = nome.Port.cellsAt(got, 0);
+                }
+            }
+            int vat = (tfMemoVf(memo) + (f * 2)) + 1;
+            int at = nome.Port.cellsAt(memo, vat);
+            int axes = 0;
+            int slanted = 0;
+            int changed = 0;
+            nome.Port.Cells pairs = nome.Port.newCells();
+            int hasItal = 0;
+            if (kind == 1) {
+                axes = nome.Port.cellsAt(memo, at);
+            }
+            // css-fonts-4 5.? and 4.?: bold is synthesized when the
+            // element asks for 600 or more and the face reaches no
+            // further than 500; an oblique when it asks for a slope
+            // and the face, upright, has no axis to lean on.
+            if ((weight >= (600 * Fontmatch.fmOne())) && (nome.Port.cellsAt(ff, row + Fontmatch.fcWeightHi()) < (600 * Fontmatch.fmOne()))) {
+                if ((tfSynthesisAllows(t, rows, el, 0) == 1) && (tfFaceProgram(memo, f, 4) == 0)) {
+                    flags += Faceinstance.viBold();
+                }
+            }
+            if (axes > 0) {
+                tfSettings(t, rows, el, pairs);
+            }
+            int b = 0;
+            while (b < axes) {
+                if (nome.Port.cellsAt(memo, (at + 1) + (b * 4)) == Varmath.vaTagItal()) {
+                    hasItal = 1;
+                }
+                b += 1;
+            }
+            int a = 0;
+            while (a < axes) {
+                int tag = nome.Port.cellsAt(memo, (at + 1) + (a * 4));
+                int lo = nome.Port.cellsAt(memo, (at + 2) + (a * 4));
+                int def = nome.Port.cellsAt(memo, (at + 3) + (a * 4));
+                int hi = nome.Port.cellsAt(memo, (at + 4) + (a * 4));
+                int v = def;
+                int p = 0;
+                if (tag == Varmath.vaTagWght()) {
+                    v = tfFixed(tfClamp(weight, nome.Port.cellsAt(ff, row + Fontmatch.fcWeightLo()), nome.Port.cellsAt(ff, row + Fontmatch.fcWeightHi())), Fontmatch.fmOne());
+                }
+                if (tag == Varmath.vaTagWdth()) {
+                    v = tfFixed(tfClamp(stretch, nome.Port.cellsAt(ff, row + Fontmatch.fcStretchLo()), nome.Port.cellsAt(ff, row + Fontmatch.fcStretchHi())), 10000);
+                }
+                // `italic` is `ital` 1; with no `ital` axis it leans on
+                // `slnt` at 14 degrees, as `oblique` does at its angle,
+                // within the face's oblique range.
+                if ((tag == Varmath.vaTagItal()) && (style == Fontmatch.fsItalic())) {
+                    v = 65536;
+                    slanted = 1;
+                }
+                if ((tag == Varmath.vaTagSlnt()) && (style != Fontmatch.fsNormal())) {
+                    if (nome.Port.cellsAt(ff, row + Fontmatch.fcStyle()) == Fontmatch.fsOblique()) {
+                        if ((style == Fontmatch.fsOblique()) || (hasItal == 0)) {
+                            int want = angle;
+                            if (style == Fontmatch.fsItalic()) {
+                                want = Fontmatch.fmDefaultOblique();
+                            }
+                            v = 0 - tfFixed(tfClamp(want, nome.Port.cellsAt(ff, row + Fontmatch.fcAngleLo()), nome.Port.cellsAt(ff, row + Fontmatch.fcAngleHi())), Fontmatch.fmOne());
+                            slanted = 1;
+                        }
+                    }
+                }
+                if (tag == Varmath.vaTagOpsz()) {
+                    if (tfSaidNone(t, rows, el, Usedtext.usFontOpticalSizing()) == 0) {
+                        int sat = tfMemoSizes(memo) + el;
+                        int size = nome.Port.cellsAt(memo, sat);
+                        if (size > 0) {
+                            v = size * 1024;
+                        }
+                    }
+                }
+                while (p < nome.Port.cellsLen(pairs)) {
+                    if (nome.Port.cellsAt(pairs, p) == tag) {
+                        v = tfFixed(nome.Port.cellsAt(pairs, p + 1), Fontmatch.fmOne());
+                    }
+                    p += 2;
+                }
+                v = tfClamp(v, lo, hi);
+                if (v != def) {
+                    changed = 1;
+                }
+                nome.Port.cellsPush(out, v);
+                a += 1;
+            }
+            if ((style != Fontmatch.fsNormal()) && (slanted == 0)) {
+                if (nome.Port.cellsAt(ff, row + Fontmatch.fcStyle()) == Fontmatch.fsNormal()) {
+                    if ((tfSynthesisAllows(t, rows, el, 1) == 1) && (tfFaceProgram(memo, f, 8) == 0)) {
+                        flags += Faceinstance.viOblique();
+                    }
+                }
+            }
+            if ((flags == 0) && (changed == 0)) {
+                nome.Port.cellsDrop(out, 0);
+                return 0;
+            }
+            // The flags and the axis count go in front.
+            nome.Port.Cells vals = nome.Port.newCells();
+            int k = 0;
+            while (k < nome.Port.cellsLen(out)) {
+                nome.Port.cellsPush(vals, nome.Port.cellsAt(out, k));
+                k += 1;
+            }
+            nome.Port.cellsDrop(out, 0);
+            nome.Port.cellsPush(out, flags);
+            nome.Port.cellsPush(out, axes);
+            k = 0;
+            while (k < nome.Port.cellsLen(vals)) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(vals, k));
+                k += 1;
+            }
+            return 1;
+        }
+        return 0;
+    }
+    public static int tfDerivedFind(nome.Port.Cells memo, int base, nome.Port.Cells key) {
+        // The derived face of `base` at `key`, or -1 while there is none.
+        int nf = nome.Port.cellsAt(memo, 1);
+        int vf = tfMemoVf(memo);
+        int d = 0;
+        while (d < nf) {
+            if (nome.Port.cellsAt(memo, vf + (d * 2)) == 2) {
+                int at = nome.Port.cellsAt(memo, (vf + (d * 2)) + 1);
+                if ((nome.Port.cellsAt(memo, at) == base) && (nome.Port.cellsAt(memo, at + 1) == nome.Port.cellsLen(key))) {
+                    int k = 0;
+                    int same = 1;
+                    while (k < nome.Port.cellsLen(key)) {
+                        if (nome.Port.cellsAt(memo, (at + 2) + k) != nome.Port.cellsAt(key, k)) {
+                            same = 0;
+                        }
+                        k += 1;
+                    }
+                    if (same == 1) {
+                        return d;
+                    }
+                }
+            }
+            d += 1;
+        }
+        return -1;
+    }
+    public static int tfRedirect(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells ff, nome.Port.Cells memo, int el, int f) {
+        // Face `f` for element `el`, or the derived face that stands in
+        // for it there; `f` itself while the host has not made that one.
+        nome.Port.Cells key = nome.Port.newCells();
+        if (tfDeriveKey(t, rows, nodes, ff, memo, el, f, key) == 0) {
+            return f;
+        }
+        int d = tfDerivedFind(memo, f, key);
+        if (d >= 0) {
+            return d;
+        }
+        return f;
+    }
+    public static int tfFaceOf(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, int el) {
+        // The face an element's text is drawn in (D898): its family,
+        // weight, style and stretch through `fp-choose`, face nought when
+        // nothing matches -- then the derived face that instance or
+        // synthesis asks for in its place (D1299). Every host's `faceOf`.
+        int n = nome.Port.cellsAt(memo, 0);
+        int slot = tfMemoFace(memo) + el;
+        if (el >= 0) {
+            if (el < n) {
+                if (nome.Port.cellsAt(memo, slot) >= 0) {
+                    return nome.Port.cellsAt(memo, slot);
+                }
+            }
+        }
+        int f = tfFaceBase(t, rows, nodes, ff, fnm, ftx, memo, el);
         // R1: A FACE THE RESOLVE STAGE LEFT PENDING has no bytes, which
         // `tf-face-set` marks with an em square of -1. The host is told,
         // fills every pending face and runs the stage again; until then
@@ -268,6 +799,7 @@ public final class Textfaces {
             nome.Port.facePending(f);
             f = 0;
         }
+        f = tfRedirect(t, rows, nodes, ff, memo, el, f);
         if (el >= 0) {
             if (el < n) {
                 nome.Port.cellsSet(memo, slot, f);
@@ -325,6 +857,43 @@ public final class Textfaces {
         }
         return h;
     }
+    public static int tfDrawingBase(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int cp) {
+        // The face that draws `cp` for `el` before any derived face
+        // stands in for it: `fp-choose-drawing` over which faces cover it,
+        // a derived face never one of them (it is its base's to offer).
+        nome.Port.Cells has = nome.Port.newCells();
+        int nf = (faces).length;
+        int j = 0;
+        // R1: a pending face is taken to cover what its `unicode-range`
+        // admits. Only a pending ANSWER needs its bytes: every face before
+        // a loaded answer was passed over even so, and passing over fewer
+        // candidates cannot change which one `fm-sift` keeps.
+        while (j < nf) {
+            if (tfFaceKind(memo, j) == 2) {
+                nome.Port.cellsPush(has, 0);
+            } else if (nome.Port.blobLen((faces)[j]) == 0) {
+                nome.Port.cellsPush(has, Fontmatch.fmCovers(cover, ranges, j, cp));
+            } else {
+                nome.Port.cellsPush(has, tfCovers(faces, cover, ranges, j, cp));
+            }
+            j += 1;
+        }
+        nome.Port.Cells toks = nome.Port.newCells();
+        int up = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int inherited = tfWeightOf(t, rows, nodes, memo, up);
+        int f = -1;
+        tfFontTokens(t, rows, el, toks);
+        f = Fontpick.fpChooseDrawing(t, toks, ff, fnm, ftx, has, cp, inherited, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        if (f >= 0) {
+            if (f < nf) {
+                if (nome.Port.blobLen((faces)[f]) == 0) {
+                    nome.Port.facePending(f);
+                    f = -1;
+                }
+            }
+        }
+        return f;
+    }
     public static int tfFaceDrawing(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int cp) {
         // The face that draws `cp` for `el` when its own face cannot
         // (D915): `fp-choose-drawing` over which faces cover it. -1 when
@@ -349,35 +918,10 @@ public final class Textfaces {
                 }
             }
         }
-        nome.Port.Cells has = nome.Port.newCells();
-        int nf = (faces).length;
-        int j = 0;
-        // R1: a pending face is taken to cover what its `unicode-range`
-        // admits. Only a pending ANSWER needs its bytes: every face before
-        // a loaded answer was passed over even so, and passing over fewer
-        // candidates cannot change which one `fm-sift` keeps.
-        while (j < nf) {
-            if (nome.Port.blobLen((faces)[j]) == 0) {
-                nome.Port.cellsPush(has, Fontmatch.fmCovers(cover, ranges, j, cp));
-            } else {
-                nome.Port.cellsPush(has, tfCovers(faces, cover, ranges, j, cp));
-            }
-            j += 1;
-        }
-        nome.Port.Cells toks = nome.Port.newCells();
-        int up = Dom.nodeAt(nodes, el, Dom.nfParent());
-        int inherited = tfWeightOf(t, rows, nodes, memo, up);
-        int f = -1;
+        int f = tfDrawingBase(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
         int held = tfMemoHeld(memo);
-        tfFontTokens(t, rows, el, toks);
-        f = Fontpick.fpChooseDrawing(t, toks, ff, fnm, ftx, has, cp, inherited, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
         if (f >= 0) {
-            if (f < nf) {
-                if (nome.Port.blobLen((faces)[f]) == 0) {
-                    nome.Port.facePending(f);
-                    f = -1;
-                }
-            }
+            f = tfRedirect(t, rows, nodes, ff, memo, el, f);
         }
         // THREE QUARTERS FULL EMPTIES IT, so a probe always ends.
         if (nome.Port.cellsAt(memo, held) >= ((tfHashRows() * 3) / 4)) {
@@ -404,6 +948,285 @@ public final class Textfaces {
         int heldn = nome.Port.cellsAt(memo, held);
         nome.Port.cellsSet(memo, held, heldn + 1);
         return f;
+    }
+    public static int tfIgnorable(int cp) {
+        // 1 for a Default_Ignorable_Code_Point (Unicode DerivedCoreProperties):
+        // a soft hyphen, a joiner, a direction mark, a variation selector, a
+        // byte-order mark. Nothing draws one, so no face lacking it is
+        // missing anything.
+        if ((cp == 173) || ((cp == 847) || (cp == 1564))) {
+            return 1;
+        }
+        if ((cp == 4447) || ((cp == 4448) || ((cp == 6068) || (cp == 6069)))) {
+            return 1;
+        }
+        if ((cp >= 6155) && (cp <= 6159)) {
+            return 1;
+        }
+        if ((cp >= 8203) && (cp <= 8207)) {
+            return 1;
+        }
+        if ((cp >= 8234) && (cp <= 8238)) {
+            return 1;
+        }
+        if ((cp >= 8288) && (cp <= 8303)) {
+            return 1;
+        }
+        if ((cp == 12644) || ((cp == 65279) || (cp == 65440))) {
+            return 1;
+        }
+        if ((cp >= 65024) && (cp <= 65039)) {
+            return 1;
+        }
+        if ((cp >= 65520) && (cp <= 65528)) {
+            return 1;
+        }
+        if ((cp >= 113824) && (cp <= 113827)) {
+            return 1;
+        }
+        if ((cp >= 119155) && (cp <= 119162)) {
+            return 1;
+        }
+        if ((cp >= 917504) && (cp <= 921599)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tfNoteMissing(nome.Port.Cells memo, int el, int cp) {
+        // Character `cp` of element `el` has no face: listed once, while
+        // the list has room. DISTINCT characters and not occurrences,
+        // because a projection may lay a paragraph out more than once.
+        if (nome.Port.cellsLen(memo) < 2) {
+            return 0;
+        }
+        int at = tfMemoMissing(memo);
+        int n = nome.Port.cellsAt(memo, at);
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.cellsAt(memo, (at + 2) + (i * 2)) == cp) {
+                return 0;
+            }
+            i += 1;
+        }
+        if (n < tfMissingCap()) {
+            nome.Port.cellsSet(memo, (at + 2) + (n * 2), cp);
+            nome.Port.cellsSet(memo, (at + 3) + (n * 2), el);
+            nome.Port.cellsSet(memo, at, n + 1);
+        } else {
+            nome.Port.cellsSet(memo, at + 1, 1);
+        }
+        return 1;
+    }
+    public static int tfMissingListed(nome.Port.Cells memo) {
+        // How many distinct characters no face had, up to the cap.
+        if (nome.Port.cellsLen(memo) < 2) {
+            return 0;
+        }
+        int at = tfMemoMissing(memo);
+        return nome.Port.cellsAt(memo, at);
+    }
+    public static int tfMissingMore(nome.Port.Cells memo) {
+        // 1 when more distinct characters were missing than are listed.
+        if (nome.Port.cellsLen(memo) < 2) {
+            return 0;
+        }
+        int at = tfMemoMissing(memo) + 1;
+        return nome.Port.cellsAt(memo, at);
+    }
+    public static int tfMissingAt(nome.Port.Cells memo, int i, int field) {
+        // Listed missing character `i`: field 0 the character, 1 its element.
+        int at = ((tfMemoMissing(memo) + 2) + (i * 2)) + field;
+        return nome.Port.cellsAt(memo, at);
+    }
+    public static int tfLastResort(byte[][] faces, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, int f) {
+        // The face a character no face has is drawn in: the element's
+        // own, whose `.notdef` it is -- unless that glyph has no outline,
+        // and then the bundled sans (Arimo), whose `.notdef` is a box.
+        if ((f < 0) || (f >= (faces).length)) {
+            return f;
+        }
+        byte[] b = (faces)[f];
+        if (nome.Port.blobLen(b) == 0) {
+            return f;
+        }
+        if (Varmath.vaTable(b, 1735162214) < 0) {
+            return f;
+        }
+        if (Outline.ogEmpty(b, 0) == 0) {
+            return f;
+        }
+        int k = 0;
+        while (k < (faces).length) {
+            if (tfFaceKind(memo, k) != 2) {
+                if (Fontpick.fpBundledFamily(ftx, nome.Port.cellsAt(fnm, k * 2), nome.Port.cellsAt(fnm, (k * 2) + 1)) == 1) {
+                    // R1: a pending last resort is filled, and the
+                    // stage runs again; until then the element's own.
+                    if (nome.Port.blobLen((faces)[k]) == 0) {
+                        nome.Port.facePending(k);
+                        return f;
+                    }
+                    return k;
+                }
+            }
+            k += 1;
+        }
+        return f;
+    }
+    public static int tfSloped(byte[] t, nome.Port.Cells rows, int el) {
+        // 1 when the element's computed `font-style` is not `normal`.
+        int si = Usedtext.utAt(rows, el, Usedtext.usFontStyle());
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells got = nome.Port.newCells();
+        if (si < 0) {
+            return 0;
+        }
+        Csstokens.cssTokenizeRange(toks, t, nome.Port.cellsAt(rows, si), nome.Port.cellsAt(rows, si) + nome.Port.cellsAt(rows, si + 1));
+        if (Fontmatch.fmStyle(got, nome.Port.newCells(), t, toks, 0, nome.Port.cellsLen(toks)) == 1) {
+            if (nome.Port.cellsAt(got, 0) != Fontmatch.fsNormal()) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int tfWant(nome.Port.Cells wants, nome.Port.Cells memo, int base, nome.Port.Cells key) {
+        // `base` at `key` onto `wants` ([base length key*] rows) unless
+        // the face table or an earlier row already has it.
+        if (tfDerivedFind(memo, base, key) >= 0) {
+            return 0;
+        }
+        int at = 0;
+        while (at < nome.Port.cellsLen(wants)) {
+            int n = nome.Port.cellsAt(wants, at + 1);
+            if ((nome.Port.cellsAt(wants, at) == base) && (n == nome.Port.cellsLen(key))) {
+                int kw = 0;
+                int same = 1;
+                while (kw < n) {
+                    if (nome.Port.cellsAt(wants, (at + 2) + kw) != nome.Port.cellsAt(key, kw)) {
+                        same = 0;
+                    }
+                    kw += 1;
+                }
+                if (same == 1) {
+                    return 0;
+                }
+            }
+            at = (at + 2) + n;
+        }
+        nome.Port.cellsPush(wants, base);
+        nome.Port.cellsPush(wants, nome.Port.cellsLen(key));
+        int k = 0;
+        while (k < nome.Port.cellsLen(key)) {
+            nome.Port.cellsPush(wants, nome.Port.cellsAt(key, k));
+            k += 1;
+        }
+        return 1;
+    }
+    public static int tfDerivePlan(nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells wants) {
+        // D1299: the derived faces the document's text needs and the face
+        // table does not have yet, as rows of [base length key*] for the
+        // host to make with `vi-derive` and append. The same choices the
+        // text pass makes, asked of every text node's element and of each
+        // character its face cannot draw. Answers how many rows, or -1
+        // when one is of a face resolve left pending -- the host fills
+        // those and asks again. Generated content is not walked: its
+        // text keeps its base face unless an element's own text asked.
+        nome.Port.cellsDrop(wants, 0);
+        int n = Dom.nodeCount(nodes);
+        int nf = (faces).length;
+        nome.Port.Cells ff = nome.Port.newCells();
+        nome.Port.Cells fnm = nome.Port.newCells();
+        nome.Port.Cells ftx = nome.Port.newCells();
+        nome.Port.Cells cover = nome.Port.newCells();
+        nome.Port.Cells ranges = nome.Port.newCells();
+        nome.Port.Cells memo = nome.Port.newCells();
+        nome.Port.Cells key = nome.Port.newCells();
+        int variable = 0;
+        int pending = 0;
+        int node = 0;
+        nome.Port.Cells bases = nome.Port.newCells();
+        nome.Port.Cells walks = nome.Port.newCells();
+        if (nf == 0) {
+            return 0;
+        }
+        nome.Port.cellsFill(bases, n, -2);
+        nome.Port.cellsFill(walks, n, 0);
+        tfFaceSet(faces, fdesc, fspan, n, ff, fnm, ftx, cover, ranges, memo);
+        tfFaceSizes(memo, sizes, root);
+        int fv = 0;
+        while (fv < nf) {
+            if (tfFaceKind(memo, fv) == 1) {
+                variable = 1;
+            }
+            fv += 1;
+        }
+        while (node < n) {
+            if (Dom.nodeAt(nodes, node, Dom.nfKind()) == Dom.nkText()) {
+                int el = Dom.nodeAt(nodes, node, Dom.nfParent());
+                if (el >= 0) {
+                    if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                        int f = nome.Port.cellsAt(bases, el);
+                        int start = Dom.nodeAt(nodes, node, Dom.nfStart());
+                        int span = Dom.nodeAt(nodes, node, Dom.nfSpan());
+                        // An element's own face and key once, however many
+                        // text children it has; -2 not yet asked, and the
+                        // fallback walk's verdict beside it.
+                        // Nothing to derive for an upright, regular element
+                        // while no face is variable: not even its face.
+                        if ((f == -2) && ((variable == 0) && ((tfWeightOf(t, rows, nodes, memo, el) < (600 * Fontmatch.fmOne())) && (tfSloped(t, rows, el) == 0)))) {
+                            f = -3;
+                            nome.Port.cellsSet(bases, el, -3);
+                        }
+                        if (f == -2) {
+                            f = tfFaceBase(t, rows, nodes, ff, fnm, ftx, memo, el);
+                            nome.Port.cellsSet(bases, el, f);
+                            if (tfDeriveKey(t, rows, nodes, ff, memo, el, f, key) == 1) {
+                                if (tfUpem(memo, f) == -1) {
+                                    pending = 1;
+                                }
+                                tfWant(wants, memo, f, key);
+                            }
+                            // A fallback face matters only where it could
+                            // be derived: a variable face, or a bold or
+                            // sloped element's text.
+                            if ((variable == 1) || ((tfWeightOf(t, rows, nodes, memo, el) >= (600 * Fontmatch.fmOne())) || (tfSloped(t, rows, el) == 1))) {
+                                nome.Port.cellsSet(walks, el, 1);
+                            }
+                        }
+                        if (nome.Port.cellsAt(walks, el) == 1) {
+                            int i = 0;
+                            while (i < span) {
+                                int cp = nome.Port.cellsAt(text, start + i);
+                                if (cp > 32) {
+                                    if (tfCoversMemo(faces, cover, ranges, memo, f, cp) == 0) {
+                                        int g = tfDrawingBase(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+                                        if (g >= 0) {
+                                            if (tfDeriveKey(t, rows, nodes, ff, memo, el, g, key) == 1) {
+                                                if (tfUpem(memo, g) == -1) {
+                                                    pending = 1;
+                                                }
+                                                tfWant(wants, memo, g, key);
+                                            }
+                                        }
+                                    }
+                                }
+                                i += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            node += 1;
+        }
+        if (pending == 1) {
+            return -1;
+        }
+        int rowsn = 0;
+        int at = 0;
+        while (at < nome.Port.cellsLen(wants)) {
+            rowsn += 1;
+            at = (at + 2) + nome.Port.cellsAt(wants, at + 1);
+        }
+        return rowsn;
     }
     public static int tfLineMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, nome.Port.Cells model, int root, nome.Port.Cells out) {
         // `nome.linebox`'s arena, seven cells a box (D896): the ascent,

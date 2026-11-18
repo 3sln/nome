@@ -489,6 +489,43 @@ public final class Fontsubset {
         sbCopy(b, Cmap.tableOffset(b, tag), sbTableLen(b, tag), out);
         return 0;
     }
+    public static int sbWriteDerived(byte[] b, nome.Port.Cells keep, nome.Port.Cells lo, int tag, nome.Port.Cells dg, nome.Port.Cells lsbs, nome.Port.Cells out) {
+        // A derived face's table: its encoded glyphs, a full `hmtx` of its
+        // advances and the kept glyphs' new bearings, an `hhea` that says
+        // so; the rest as any face's.
+        if (tag == sbTagGlyf()) {
+            int i = 0;
+            while (i < nome.Port.cellsLen(dg)) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(dg, i));
+                i += 1;
+            }
+            if (nome.Port.cellsLen(dg) == 0) {
+                nome.Port.cellsPush(out, 0);
+            }
+            return 0;
+        }
+        if (tag == sbTagHmtx()) {
+            int ng = Metrics.glyphCount(b);
+            int g = 0;
+            while (g < ng) {
+                sbPut16(out, Metrics.advance(b, g));
+                sbPut16(out, nome.Port.cellsAt(lsbs, g));
+                g += 1;
+            }
+            return 0;
+        }
+        if (tag == sbTagHhea()) {
+            int at = nome.Port.cellsLen(out);
+            sbCopy(b, Cmap.tableOffset(b, tag), sbTableLen(b, tag), out);
+            if (sbTableLen(b, tag) >= 36) {
+                int ng = Metrics.glyphCount(b);
+                nome.Port.cellsSet(out, at + 34, (ng & 65535) / 256);
+                nome.Port.cellsSet(out, at + 35, ng & 255);
+            }
+            return 0;
+        }
+        return sbWriteTable(b, keep, lo, tag, out);
+    }
     public static int sbPresent(byte[] b) {
         int c = 0;
         int i = 0;
@@ -539,6 +576,14 @@ public final class Fontsubset {
         if (sbReady(b) == 0) {
             return sbNotTruetype();
         }
+        // B3 (D1299): A DERIVED FACE'S KEPT GLYPHS ARE WRITTEN HERE, moved
+        // to its instance and synthesized (`vi-glyph-encode`), with the
+        // left bearings its `hmtx` then carries; every other face's are
+        // copied.
+        nome.Port.Cells st = nome.Port.newCells();
+        int derived = Faceinstance.viState(b, st);
+        nome.Port.Cells dg = nome.Port.newCells();
+        nome.Port.Cells lsbs = nome.Port.newCells();
         // 1. Where each kept glyph lands, which is `loca` outright.
         int ng = Metrics.glyphCount(b);
         int at = 0;
@@ -546,7 +591,14 @@ public final class Fontsubset {
         nome.Port.cellsPush(lo, 0);
         while (g < ng) {
             if (sbKept(keep, g) == 1) {
-                at += sbGlyphLen(b, g);
+                if (derived == 1) {
+                    nome.Port.cellsPush(lsbs, Faceinstance.viGlyphEncode(b, g, st, dg));
+                    at = nome.Port.cellsLen(dg);
+                } else {
+                    at += sbGlyphLen(b, g);
+                }
+            } else {
+                nome.Port.cellsPush(lsbs, 0);
             }
             nome.Port.cellsPush(lo, at);
             g += 1;
@@ -571,7 +623,11 @@ public final class Fontsubset {
             int tag = sbTagAt(i);
             if (sbHas(b, tag) == 1) {
                 int off = nome.Port.cellsLen(out);
-                sbWriteTable(b, keep, lo, tag, out);
+                if (derived == 1) {
+                    sbWriteDerived(b, keep, lo, tag, dg, lsbs, out);
+                } else {
+                    sbWriteTable(b, keep, lo, tag, out);
+                }
                 if (tag == sbTagHead()) {
                     // `checkSumAdjustment` is zero while the
                     // file is being summed -- the

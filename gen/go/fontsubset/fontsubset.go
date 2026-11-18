@@ -5,6 +5,7 @@ package fontsubset
 
 import (
 	"nome/cmap"
+	"nome/faceinstance"
 	"nome/fontbytes"
 	"nome/metrics"
 	"nome/outline"
@@ -545,6 +546,46 @@ func sbWriteTable(b []byte, keep *port.Cells, lo *port.Cells, tag int32, out *po
 	return 0
 }
 
+func sbWriteDerived(b []byte, keep *port.Cells, lo *port.Cells, tag int32, dg *port.Cells, lsbs *port.Cells, out *port.Cells) int32 {
+	dgV := dg.V
+	lsbsV := lsbs.V
+	// A derived face's table: its encoded glyphs, a full `hmtx` of its
+	// advances and the kept glyphs' new bearings, an `hhea` that says
+	// so; the rest as any face's.
+	if tag == SbTagGlyf() {
+		var i int32 = 0
+		for i < int32(len(dgV)) {
+			port.CellsPush(out, dgV[i])
+			i += 1
+		}
+		if int32(len(dgV)) == 0 {
+			port.CellsPush(out, 0)
+		}
+		return 0
+	}
+	if tag == SbTagHmtx() {
+		var ng int32 = metrics.GlyphCount(b)
+		var g int32 = 0
+		for g < ng {
+			sbPut16(out, metrics.Advance(b, g))
+			sbPut16(out, lsbsV[g])
+			g += 1
+		}
+		return 0
+	}
+	if tag == SbTagHhea() {
+		var at int32 = port.CellsLen(out)
+		sbCopy(b, cmap.TableOffset(b, tag), SbTableLen(b, tag), out)
+		if SbTableLen(b, tag) >= 36 {
+			var ng int32 = metrics.GlyphCount(b)
+			port.CellsSet(out, at+34, (ng&65535)/256)
+			port.CellsSet(out, at+35, ng&255)
+		}
+		return 0
+	}
+	return sbWriteTable(b, keep, lo, tag, out)
+}
+
 func sbPresent(b []byte) int32 {
 	var c int32 = 0
 	var i int32 = 0
@@ -599,6 +640,14 @@ func SbSubset(b []byte, keep *port.Cells, out *port.Cells, lo *port.Cells, dir *
 	if SbReady(b) == 0 {
 		return SbNotTruetype()
 	}
+	// B3 (D1299): A DERIVED FACE'S KEPT GLYPHS ARE WRITTEN HERE, moved
+	// to its instance and synthesized (`vi-glyph-encode`), with the
+	// left bearings its `hmtx` then carries; every other face's are
+	// copied.
+	var st *port.Cells = port.NewCells()
+	var derived int32 = faceinstance.ViState(b, st)
+	var dg *port.Cells = port.NewCells()
+	var lsbs *port.Cells = port.NewCells()
 	// 1. Where each kept glyph lands, which is `loca` outright.
 	var ng int32 = metrics.GlyphCount(b)
 	var at int32 = 0
@@ -606,7 +655,14 @@ func SbSubset(b []byte, keep *port.Cells, out *port.Cells, lo *port.Cells, dir *
 	port.CellsPush(lo, 0)
 	for g < ng {
 		if SbKept(keep, g) == 1 {
-			at += SbGlyphLen(b, g)
+			if derived == 1 {
+				port.CellsPush(lsbs, faceinstance.ViGlyphEncode(b, g, st, dg))
+				at = port.CellsLen(dg)
+			} else {
+				at += SbGlyphLen(b, g)
+			}
+		} else {
+			port.CellsPush(lsbs, 0)
 		}
 		port.CellsPush(lo, at)
 		g += 1
@@ -631,7 +687,11 @@ func SbSubset(b []byte, keep *port.Cells, out *port.Cells, lo *port.Cells, dir *
 		var tag int32 = SbTagAt(i)
 		if SbHas(b, tag) == 1 {
 			var off int32 = port.CellsLen(out)
-			sbWriteTable(b, keep, lo, tag, out)
+			if derived == 1 {
+				sbWriteDerived(b, keep, lo, tag, dg, lsbs, out)
+			} else {
+				sbWriteTable(b, keep, lo, tag, out)
+			}
 			if tag == SbTagHead() {
 				// `checkSumAdjustment` is zero while the
 				// file is being summed -- the

@@ -8,14 +8,18 @@ import (
 	"nome/boxtree"
 	"nome/cmap"
 	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/display"
 	"nome/dom"
+	"nome/faceinstance"
+	"nome/featuretags"
 	"nome/fontfeatures"
 	"nome/fontmatch"
 	"nome/fontpick"
 	"nome/linebox"
 	"nome/lu"
 	"nome/metrics"
+	"nome/outline"
 	"nome/paintfill"
 	"nome/para"
 	"nome/port"
@@ -24,6 +28,7 @@ import (
 	"nome/urange"
 	"nome/usedlen"
 	"nome/usedtext"
+	"nome/varmath"
 )
 
 func TfBoxParents(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
@@ -101,6 +106,25 @@ func tfMemoAscii(memo *port.Cells) int32 {
 	return tfMemoHash(memo) + (3 * TfHashRows())
 }
 
+func tfMemoVf(memo *port.Cells) int32 {
+	memoV := memo.V
+	return tfMemoAscii(memo) + (memoV[1] * 128)
+}
+
+func tfMemoSizes(memo *port.Cells) int32 {
+	memoV := memo.V
+	return tfMemoVf(memo) + (memoV[1] * 2)
+}
+
+func tfMemoMissing(memo *port.Cells) int32 {
+	memoV := memo.V
+	return tfMemoSizes(memo) + memoV[0]
+}
+
+func TfMissingCap() int32 {
+	return 256
+}
+
 func TfFaceCount(memo *port.Cells) int32 {
 	memoV := memo.V
 	// How many faces the set was built over.
@@ -149,7 +173,156 @@ func TfMemoInit(memo *port.Cells, nodes int32, nf int32) int32 {
 		port.CellsPush(memo, -1)
 		a += 1
 	}
+	var v int32 = 0
+	for v < nf {
+		port.CellsPush(memo, 0)
+		port.CellsPush(memo, -1)
+		v += 1
+	}
+	port.CellsFill(memo, nodes, -1)
+	port.CellsFill(memo, 2+(2*TfMissingCap()), 0)
 	return port.CellsLen(memo)
+}
+
+func tfUserAt(v int32, scale int32) int32 {
+	// A 16.16 user-space value at `scale` units a unit, rounded.
+	var n int64 = int64(v) * int64(scale)
+	if n < int64(0) {
+		return 0 - int32(((int64(0)-n)+int64(32768))/int64(65536))
+	}
+	return int32((n + int64(32768)) / int64(65536))
+}
+
+func tfPartSaid(toks *port.Cells, k int32) int32 {
+	toksV := toks.V
+	// 1 when part `k` of a `family;weight;style;stretch` descriptor
+	// holds a value, 0 when the rule left that descriptor out.
+	var i int32 = 0
+	var part int32 = 0
+	for i < int32(len(toksV)) {
+		var kind int32 = toksV[i]
+		if kind == csstokens.CtSemicolon() {
+			part += 1
+		} else if (part == k) && (kind < 25) {
+			if (kind != csstokens.CtWhitespace()) && (kind != csstokens.CtComment()) {
+				return 1
+			}
+		}
+		i += 3
+	}
+	return 0
+}
+
+func tfProgramStyle(fb []byte) int32 {
+	// What a font program says of itself, as Skia reads a typeface:
+	// 4 when bold (OS/2 usWeightClass 600 or more, or head's macStyle
+	// bold bit), plus 8 when italic (OS/2 fsSelection's or macStyle's
+	// italic bit). Chrome synthesizes neither over a program that is
+	// already so (`FontCustomPlatformData`: `bold && !isBold()`), so a
+	// bold font declared at the initial weight is not made bolder.
+	var os2 int32 = varmath.VaTable(fb, 1330851634)
+	var head int32 = varmath.VaTable(fb, 1751474532)
+	var bold int32 = 0
+	var italic int32 = 0
+	if head >= 0 {
+		var mac int32 = (port.BlobU8(fb, head+44) * 256) + port.BlobU8(fb, head+45)
+		if (mac % 2) == 1 {
+			bold = 4
+		}
+		if ((mac / 2) % 2) == 1 {
+			italic = 8
+		}
+	}
+	if os2 >= 0 {
+		var w int32 = (port.BlobU8(fb, os2+4) * 256) + port.BlobU8(fb, os2+5)
+		var sel int32 = port.BlobU8(fb, os2+63)
+		if w >= 600 {
+			bold = 4
+		}
+		if (sel % 2) == 1 {
+			italic = 8
+		}
+	}
+	return bold + italic
+}
+
+func TfVfFace(fb []byte, f int32, bits int32, ff *port.Cells, fnm *port.Cells, memo *port.Cells) int32 {
+	ffV := ff.V
+	fnmV := fnm.V
+	// D1299: face `f`'s kind in the memo. A DERIVED face is matched
+	// by no name -- it is reached only through its base -- and its key
+	// is kept. A VARIABLE face keeps its axes, and a range its rule
+	// left out (`bits`: 2 weight, 4 style, 8 stretch said) is the
+	// font's own (css-fonts-4 `auto`): `wght` its weights, `wdth` its
+	// widths, a `slnt` that leans right an oblique range.
+	if port.BlobLen(fb) == 0 {
+		return 0
+	}
+	var vf int32 = tfMemoVf(memo)
+	var key *port.Cells = port.NewCells()
+	var base int32 = faceinstance.ViKeyOf(fb, key)
+	if base >= 0 {
+		var k int32 = 0
+		port.CellsSet(memo, vf+(f*2), 2)
+		port.CellsSet(memo, vf+((f*2)+1), port.CellsLen(memo))
+		port.CellsPush(memo, base)
+		port.CellsPush(memo, port.CellsLen(key))
+		for k < port.CellsLen(key) {
+			port.CellsPush(memo, port.CellsAt(key, k))
+			k += 1
+		}
+		fnmV[(f*2)+1] = 0
+		return 2
+	}
+	var axes int32 = varmath.VaAxisCount(fb)
+	var row int32 = f * fontmatch.FcStride()
+	var a int32 = 0
+	var style int32 = tfProgramStyle(fb)
+	port.CellsSet(memo, vf+(f*2), style)
+	if axes == 0 {
+		return 0
+	}
+	port.CellsSet(memo, vf+(f*2), 1+style)
+	port.CellsSet(memo, vf+((f*2)+1), port.CellsLen(memo))
+	port.CellsPush(memo, axes)
+	for a < axes {
+		var tag int32 = varmath.VaAxis(fb, a, 0)
+		var lo int32 = varmath.VaAxis(fb, a, 1)
+		var hi int32 = varmath.VaAxis(fb, a, 3)
+		port.CellsPush(memo, tag)
+		port.CellsPush(memo, lo)
+		port.CellsPush(memo, varmath.VaAxis(fb, a, 2))
+		port.CellsPush(memo, hi)
+		if (tag == varmath.VaTagWght()) && (((bits / 2) % 2) == 0) {
+			ffV[row+fontmatch.FcWeightLo()] = tfUserAt(lo, fontmatch.FmOne())
+			ffV[row+fontmatch.FcWeightHi()] = tfUserAt(hi, fontmatch.FmOne())
+		}
+		if (tag == varmath.VaTagWdth()) && (((bits / 8) % 2) == 0) {
+			ffV[row+fontmatch.FcStretchLo()] = tfUserAt(lo, 10000)
+			ffV[row+fontmatch.FcStretchHi()] = tfUserAt(hi, 10000)
+		}
+		if (tag == varmath.VaTagSlnt()) && (((bits / 4) % 2) == 0) {
+			if lo < 0 {
+				ffV[row+fontmatch.FcStyle()] = fontmatch.FsOblique()
+				ffV[row+fontmatch.FcAngleLo()] = (0 - tfUserAt(hi, fontmatch.FmOne()))
+				ffV[row+fontmatch.FcAngleHi()] = (0 - tfUserAt(lo, fontmatch.FmOne()))
+			}
+		}
+		a += 1
+	}
+	return 1
+}
+
+func tfVfSet(faces [][]byte, said *port.Cells, ff *port.Cells, fnm *port.Cells, memo *port.Cells) int32 {
+	saidV := said.V
+	// Every face's kind, axes or key (`tf-vf-face`).
+	var nf int32 = int32(len(faces))
+	var f int32 = 0
+	for f < nf {
+		TfVfFace((faces)[f], f, saidV[f], ff, fnm, memo)
+		f += 1
+	}
+	return 0
 }
 
 func TfFaceSet(faces [][]byte, fdesc []byte, fspan *port.Cells, nodes int32, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells) int32 {
@@ -170,6 +343,7 @@ func TfFaceSet(faces [][]byte, fdesc []byte, fspan *port.Cells, nodes int32, ff 
 	var got *port.Cells = port.NewCells()
 	var r *port.Cells = port.NewCells()
 	var featureRows *port.Cells = port.NewCells()
+	var said *port.Cells = port.NewCells()
 	var featureCount int32 = 0
 	var j int32 = 0
 	for j < nf {
@@ -183,6 +357,7 @@ func TfFaceSet(faces [][]byte, fdesc []byte, fspan *port.Cells, nodes int32, ff 
 		}
 		featureCount += added
 		fontpick.FpDescribe(fdesc, toks, ff, fnm, ftx, work, got)
+		port.CellsPush(said, (2*tfPartSaid(toks, 1))+((4*tfPartSaid(toks, 2))+(8*tfPartSaid(toks, 3))))
 		var nr int32 = fontpick.FpRangeOf(fdesc, toks, r)
 		var first int32 = urange.UrCount(ranges)
 		var k int32 = 0
@@ -205,6 +380,7 @@ func TfFaceSet(faces [][]byte, fdesc []byte, fspan *port.Cells, nodes int32, ff 
 		}
 		f += 1
 	}
+	tfVfSet(faces, said, ff, fnm, memo)
 	fontfeatures.FfFaceFinish(memo, featureRows, featureCount)
 	return nf
 }
@@ -282,19 +458,9 @@ func TfWeightOf(t []byte, rows *port.Cells, nodes *port.Cells, memo *port.Cells,
 	return w
 }
 
-func TfFaceOf(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, el int32) int32 {
-	// The face an element's text is drawn in (D898): its family,
-	// weight, style and stretch through `fp-choose`, face nought when
-	// nothing matches. Every host's `faceOf`.
-	var n int32 = port.CellsAt(memo, 0)
-	var slot int32 = tfMemoFace(memo) + el
-	if el >= 0 {
-		if el < n {
-			if port.CellsAt(memo, slot) >= 0 {
-				return port.CellsAt(memo, slot)
-			}
-		}
-	}
+func tfFaceBase(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, el int32) int32 {
+	// The face an element's family, weight, style and stretch
+	// match (D898) -- before any derived face stands in for it.
 	var toks *port.Cells = port.NewCells()
 	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
 	var inherited int32 = TfWeightOf(t, rows, nodes, memo, up)
@@ -304,6 +470,413 @@ func TfFaceOf(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, fnm
 	if f < 0 {
 		f = 0
 	}
+	return f
+}
+
+func TfFaceKind(memo *port.Cells, f int32) int32 {
+	memoV := memo.V
+	// 0 a static face, 1 a variable one, 2 a derived one.
+	if (f < 0) || (f >= memoV[1]) {
+		return 0
+	}
+	var at int32 = tfMemoVf(memo) + (f * 2)
+	return memoV[at] % 4
+}
+
+func TfFaceProgram(memo *port.Cells, f int32, bit int32) int32 {
+	memoV := memo.V
+	// 1 when face `f`'s program itself says it is bold (`bit` 4) or
+	// italic (8), whatever its rule declared.
+	if (f < 0) || (f >= memoV[1]) {
+		return 0
+	}
+	var at int32 = tfMemoVf(memo) + (f * 2)
+	return (memoV[at] / bit) % 2
+}
+
+func TfFaceSizes(memo *port.Cells, sizes *port.Cells, root int32) int32 {
+	memoV := memo.V
+	// Every element's used `font-size` into the memo, for
+	// `font-optical-sizing`: the text pass's sizes arena, the root's
+	// past its end.
+	var at int32 = tfMemoSizes(memo)
+	var n int32 = memoV[0]
+	var el int32 = 0
+	for el < n {
+		memoV[at+el] = usedlen.UlFontSize(sizes, el, root)
+		el += 1
+	}
+	return n
+}
+
+func tfSaidNone(t []byte, rows *port.Cells, el int32, slot int32) int32 {
+	// 1 when the element's computed keyword at `slot` is `none`.
+	var from int32 = usedtext.UtFrom(t, rows, el, slot)
+	var to int32 = usedtext.UtTo(t, rows, el, slot)
+	if from < 0 {
+		return 0
+	}
+	var toks *port.Cells = port.NewCells()
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	var first int32 = featuretags.FtSig(toks, 0, port.CellsLen(toks))
+	if first >= port.CellsLen(toks) {
+		return 0
+	}
+	if featuretags.FtKeyword(t, toks, first) == 4 {
+		return 1
+	}
+	return 0
+}
+
+func tfLower(c int32) int32 {
+	if (c >= 65) && (c <= 90) {
+		return c + 32
+	}
+	return c
+}
+
+func tfIdentIs(t []byte, toks *port.Cells, i int32, n int32, c0 int32, c1 int32, c2 int32) int32 {
+	toksV := toks.V
+	// 1 when token `i` is an identifier of `n` ASCII letters whose
+	// first three are c0 c1 c2, compared without case: `none`,
+	// `weight` and `style` differ in their first three.
+	if toksV[i] != csstokens.CtIdent() {
+		return 0
+	}
+	if toksV[i+2] != n {
+		return 0
+	}
+	var at int32 = toksV[i+1]
+	if (tfLower(port.BlobU8(t, at)) == c0) && ((tfLower(port.BlobU8(t, at+1)) == c1) && (tfLower(port.BlobU8(t, at+2)) == c2)) {
+		return 1
+	}
+	return 0
+}
+
+func tfSynthesisAllows(t []byte, rows *port.Cells, el int32, style int32) int32 {
+	// Whether `font-synthesis` lets the element's text be given a
+	// synthetic bold (`style` 0) or oblique (1): the longhand not
+	// `none`, and the `font-synthesis` value, when one is set, naming
+	// it (css-fonts-4 `font-synthesis`, whose `none` names nothing).
+	var slot int32 = usedtext.UsFontSynthesisWeight()
+	if style == 1 {
+		slot = usedtext.UsFontSynthesisStyle()
+	}
+	if tfSaidNone(t, rows, el, slot) == 1 {
+		return 0
+	}
+	var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsFontSynthesis())
+	var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsFontSynthesis())
+	if from < 0 {
+		return 1
+	}
+	var toks *port.Cells = port.NewCells()
+	var i int32 = 0
+	var seen int32 = 0
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	for i < port.CellsLen(toks) {
+		if port.CellsAt(toks, i) == csstokens.CtIdent() {
+			seen = 1
+			if (style == 0) && (tfIdentIs(t, toks, i, 6, 119, 101, 105) == 1) {
+				return 1
+			}
+			if (style == 1) && (tfIdentIs(t, toks, i, 5, 115, 116, 121) == 1) {
+				return 1
+			}
+		}
+		i += 3
+	}
+	if seen == 0 {
+		return 1
+	}
+	return 0
+}
+
+func tfSettings(t []byte, rows *port.Cells, el int32, out *port.Cells) int32 {
+	// The element's `font-variation-settings` as (tag, value at
+	// `fm-one`) pairs onto `out`; `normal` and a list that does not
+	// parse are none. Answers how many pairs.
+	port.CellsDrop(out, 0)
+	var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsFontVariationSettings())
+	var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsFontVariationSettings())
+	if from < 0 {
+		return 0
+	}
+	var toks *port.Cells = port.NewCells()
+	var work *port.Cells = port.NewCells()
+	var i int32 = 0
+	var want int32 = 0
+	var tag int32 = 0
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	i = featuretags.FtSig(toks, 0, port.CellsLen(toks))
+	for i < port.CellsLen(toks) {
+		var kind int32 = port.CellsAt(toks, i)
+		if want == 0 {
+			tag = featuretags.FtTag(t, toks, i)
+			if tag < 0 {
+				port.CellsDrop(out, 0)
+				return 0
+			}
+			want = 1
+		} else if want == 1 {
+			port.CellsDrop(work, 0)
+			if cssvalues.DimensionKind(work, t, toks, i) != cssvalues.LkNumber() {
+				port.CellsDrop(out, 0)
+				return 0
+			}
+			port.CellsPush(out, tag)
+			port.CellsPush(out, port.CellsAt(work, 0))
+			want = 2
+		} else {
+			if kind != csstokens.CtComma() {
+				port.CellsDrop(out, 0)
+				return 0
+			}
+			want = 0
+		}
+		i = featuretags.FtSig(toks, i+3, port.CellsLen(toks))
+	}
+	if want == 0 {
+		if port.CellsLen(out) > 0 {
+			port.CellsDrop(out, 0)
+			return 0
+		}
+	}
+	return port.CellsLen(out) / 2
+}
+
+func tfFixed(v int32, scale int32) int32 {
+	// A value at `scale` units a unit as 16.16, rounded.
+	var n int64 = int64(v) * int64(65536)
+	if n < int64(0) {
+		return 0 - int32(((int64(0)-n)+int64(scale/2))/int64(scale))
+	}
+	return int32((n + int64(scale/2)) / int64(scale))
+}
+
+func tfClamp(v int32, lo int32, hi int32) int32 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func TfDeriveKey(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, memo *port.Cells, el int32, f int32, out *port.Cells) int32 {
+	ffV := ff.V
+	// The key element `el` derives face `f` at onto `out` --
+	// [flags axes v*] as `nome.faceinstance` takes it -- and 1; or 0
+	// when the face as it is is what the element asks for.
+	port.CellsDrop(out, 0)
+	var kind int32 = TfFaceKind(memo, f)
+	if (kind == 2) || (el < 0) {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+		var weight int32 = TfWeightOf(t, rows, nodes, memo, el)
+		var toks *port.Cells = port.NewCells()
+		var got *port.Cells = port.NewCells()
+		var work *port.Cells = port.NewCells()
+		var style int32 = fontmatch.FsNormal()
+		var angle int32 = 0
+		var stretch int32 = fontmatch.FmOne()
+		var row int32 = f * fontmatch.FcStride()
+		var flags int32 = 0
+		var si int32 = usedtext.UtAt(rows, el, usedtext.UsFontStyle())
+		if si >= 0 {
+			csstokens.CssTokenizeRange(toks, t, port.CellsAt(rows, si), port.CellsAt(rows, si)+port.CellsAt(rows, si+1))
+			if fontmatch.FmStyle(got, work, t, toks, 0, port.CellsLen(toks)) == 1 {
+				style = port.CellsAt(got, 0)
+				angle = port.CellsAt(got, 1)
+			}
+		}
+		if (kind == 0) && ((weight < (600 * fontmatch.FmOne())) && (style == fontmatch.FsNormal())) {
+			return 0
+		}
+		var ti int32 = usedtext.UtAt(rows, el, usedtext.UsFontStretch())
+		port.CellsDrop(toks, 0)
+		port.CellsDrop(got, 0)
+		if ti >= 0 {
+			csstokens.CssTokenizeRange(toks, t, port.CellsAt(rows, ti), port.CellsAt(rows, ti)+port.CellsAt(rows, ti+1))
+			if fontmatch.FmStretch(got, work, t, toks, 0, port.CellsLen(toks)) == 1 {
+				stretch = port.CellsAt(got, 0)
+			}
+		}
+		var vat int32 = (tfMemoVf(memo) + (f * 2)) + 1
+		var at int32 = port.CellsAt(memo, vat)
+		var axes int32 = 0
+		var slanted int32 = 0
+		var changed int32 = 0
+		var pairs *port.Cells = port.NewCells()
+		var hasItal int32 = 0
+		if kind == 1 {
+			axes = port.CellsAt(memo, at)
+		}
+		// css-fonts-4 5.? and 4.?: bold is synthesized when the
+		// element asks for 600 or more and the face reaches no
+		// further than 500; an oblique when it asks for a slope
+		// and the face, upright, has no axis to lean on.
+		if (weight >= (600 * fontmatch.FmOne())) && (ffV[row+fontmatch.FcWeightHi()] < (600 * fontmatch.FmOne())) {
+			if (tfSynthesisAllows(t, rows, el, 0) == 1) && (TfFaceProgram(memo, f, 4) == 0) {
+				flags += faceinstance.ViBold()
+			}
+		}
+		if axes > 0 {
+			tfSettings(t, rows, el, pairs)
+		}
+		var b int32 = 0
+		for b < axes {
+			if port.CellsAt(memo, (at+1)+(b*4)) == varmath.VaTagItal() {
+				hasItal = 1
+			}
+			b += 1
+		}
+		var a int32 = 0
+		for a < axes {
+			var tag int32 = port.CellsAt(memo, (at+1)+(a*4))
+			var lo int32 = port.CellsAt(memo, (at+2)+(a*4))
+			var def int32 = port.CellsAt(memo, (at+3)+(a*4))
+			var hi int32 = port.CellsAt(memo, (at+4)+(a*4))
+			var v int32 = def
+			var p int32 = 0
+			if tag == varmath.VaTagWght() {
+				v = tfFixed(tfClamp(weight, ffV[row+fontmatch.FcWeightLo()], ffV[row+fontmatch.FcWeightHi()]), fontmatch.FmOne())
+			}
+			if tag == varmath.VaTagWdth() {
+				v = tfFixed(tfClamp(stretch, ffV[row+fontmatch.FcStretchLo()], ffV[row+fontmatch.FcStretchHi()]), 10000)
+			}
+			// `italic` is `ital` 1; with no `ital` axis it leans on
+			// `slnt` at 14 degrees, as `oblique` does at its angle,
+			// within the face's oblique range.
+			if (tag == varmath.VaTagItal()) && (style == fontmatch.FsItalic()) {
+				v = 65536
+				slanted = 1
+			}
+			if (tag == varmath.VaTagSlnt()) && (style != fontmatch.FsNormal()) {
+				if ffV[row+fontmatch.FcStyle()] == fontmatch.FsOblique() {
+					if (style == fontmatch.FsOblique()) || (hasItal == 0) {
+						var want int32 = angle
+						if style == fontmatch.FsItalic() {
+							want = fontmatch.FmDefaultOblique()
+						}
+						v = 0 - tfFixed(tfClamp(want, ffV[row+fontmatch.FcAngleLo()], ffV[row+fontmatch.FcAngleHi()]), fontmatch.FmOne())
+						slanted = 1
+					}
+				}
+			}
+			if tag == varmath.VaTagOpsz() {
+				if tfSaidNone(t, rows, el, usedtext.UsFontOpticalSizing()) == 0 {
+					var sat int32 = tfMemoSizes(memo) + el
+					var size int32 = port.CellsAt(memo, sat)
+					if size > 0 {
+						v = size * 1024
+					}
+				}
+			}
+			for p < port.CellsLen(pairs) {
+				if port.CellsAt(pairs, p) == tag {
+					v = tfFixed(port.CellsAt(pairs, p+1), fontmatch.FmOne())
+				}
+				p += 2
+			}
+			v = tfClamp(v, lo, hi)
+			if v != def {
+				changed = 1
+			}
+			port.CellsPush(out, v)
+			a += 1
+		}
+		if (style != fontmatch.FsNormal()) && (slanted == 0) {
+			if ffV[row+fontmatch.FcStyle()] == fontmatch.FsNormal() {
+				if (tfSynthesisAllows(t, rows, el, 1) == 1) && (TfFaceProgram(memo, f, 8) == 0) {
+					flags += faceinstance.ViOblique()
+				}
+			}
+		}
+		if (flags == 0) && (changed == 0) {
+			port.CellsDrop(out, 0)
+			return 0
+		}
+		// The flags and the axis count go in front.
+		var vals *port.Cells = port.NewCells()
+		var k int32 = 0
+		for k < port.CellsLen(out) {
+			port.CellsPush(vals, port.CellsAt(out, k))
+			k += 1
+		}
+		port.CellsDrop(out, 0)
+		port.CellsPush(out, flags)
+		port.CellsPush(out, axes)
+		k = 0
+		for k < port.CellsLen(vals) {
+			port.CellsPush(out, port.CellsAt(vals, k))
+			k += 1
+		}
+		return 1
+	}
+	return 0
+}
+
+func TfDerivedFind(memo *port.Cells, base int32, key *port.Cells) int32 {
+	memoV := memo.V
+	keyV := key.V
+	// The derived face of `base` at `key`, or -1 while there is none.
+	var nf int32 = memoV[1]
+	var vf int32 = tfMemoVf(memo)
+	var d int32 = 0
+	for d < nf {
+		if memoV[vf+(d*2)] == 2 {
+			var at int32 = memoV[(vf+(d*2))+1]
+			if (memoV[at] == base) && (memoV[at+1] == int32(len(keyV))) {
+				var k int32 = 0
+				var same int32 = 1
+				for k < int32(len(keyV)) {
+					if memoV[(at+2)+k] != keyV[k] {
+						same = 0
+					}
+					k += 1
+				}
+				if same == 1 {
+					return d
+				}
+			}
+		}
+		d += 1
+	}
+	return -1
+}
+
+func tfRedirect(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, memo *port.Cells, el int32, f int32) int32 {
+	// Face `f` for element `el`, or the derived face that stands in
+	// for it there; `f` itself while the host has not made that one.
+	var key *port.Cells = port.NewCells()
+	if TfDeriveKey(t, rows, nodes, ff, memo, el, f, key) == 0 {
+		return f
+	}
+	var d int32 = TfDerivedFind(memo, f, key)
+	if d >= 0 {
+		return d
+	}
+	return f
+}
+
+func TfFaceOf(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, el int32) int32 {
+	// The face an element's text is drawn in (D898): its family,
+	// weight, style and stretch through `fp-choose`, face nought when
+	// nothing matches -- then the derived face that instance or
+	// synthesis asks for in its place (D1299). Every host's `faceOf`.
+	var n int32 = port.CellsAt(memo, 0)
+	var slot int32 = tfMemoFace(memo) + el
+	if el >= 0 {
+		if el < n {
+			if port.CellsAt(memo, slot) >= 0 {
+				return port.CellsAt(memo, slot)
+			}
+		}
+	}
+	var f int32 = tfFaceBase(t, rows, nodes, ff, fnm, ftx, memo, el)
 	// R1: A FACE THE RESOLVE STAGE LEFT PENDING has no bytes, which
 	// `tf-face-set` marks with an em square of -1. The host is told,
 	// fills every pending face and runs the stage again; until then
@@ -312,6 +885,7 @@ func TfFaceOf(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, fnm
 		port.FacePending(f)
 		f = 0
 	}
+	f = tfRedirect(t, rows, nodes, ff, memo, el, f)
 	if el >= 0 {
 		if el < n {
 			port.CellsSet(memo, slot, f)
@@ -374,6 +948,44 @@ func tfHashAt(memo *port.Cells, el int32, cp int32) int32 {
 	return h
 }
 
+func tfDrawingBase(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, cp int32) int32 {
+	// The face that draws `cp` for `el` before any derived face
+	// stands in for it: `fp-choose-drawing` over which faces cover it,
+	// a derived face never one of them (it is its base's to offer).
+	var has *port.Cells = port.NewCells()
+	var nf int32 = int32(len(faces))
+	var j int32 = 0
+	// R1: a pending face is taken to cover what its `unicode-range`
+	// admits. Only a pending ANSWER needs its bytes: every face before
+	// a loaded answer was passed over even so, and passing over fewer
+	// candidates cannot change which one `fm-sift` keeps.
+	for j < nf {
+		if TfFaceKind(memo, j) == 2 {
+			port.CellsPush(has, 0)
+		} else if port.BlobLen((faces)[j]) == 0 {
+			port.CellsPush(has, fontmatch.FmCovers(cover, ranges, j, cp))
+		} else {
+			port.CellsPush(has, TfCovers(faces, cover, ranges, j, cp))
+		}
+		j += 1
+	}
+	var toks *port.Cells = port.NewCells()
+	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var inherited int32 = TfWeightOf(t, rows, nodes, memo, up)
+	var f int32 = -1
+	TfFontTokens(t, rows, el, toks)
+	f = fontpick.FpChooseDrawing(t, toks, ff, fnm, ftx, has, cp, inherited, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	if f >= 0 {
+		if f < nf {
+			if port.BlobLen((faces)[f]) == 0 {
+				port.FacePending(f)
+				f = -1
+			}
+		}
+	}
+	return f
+}
+
 func TfFaceDrawing(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, cp int32) int32 {
 	// The face that draws `cp` for `el` when its own face cannot
 	// (D915): `fp-choose-drawing` over which faces cover it. -1 when
@@ -398,35 +1010,10 @@ func TfFaceDrawing(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte
 			}
 		}
 	}
-	var has *port.Cells = port.NewCells()
-	var nf int32 = int32(len(faces))
-	var j int32 = 0
-	// R1: a pending face is taken to cover what its `unicode-range`
-	// admits. Only a pending ANSWER needs its bytes: every face before
-	// a loaded answer was passed over even so, and passing over fewer
-	// candidates cannot change which one `fm-sift` keeps.
-	for j < nf {
-		if port.BlobLen((faces)[j]) == 0 {
-			port.CellsPush(has, fontmatch.FmCovers(cover, ranges, j, cp))
-		} else {
-			port.CellsPush(has, TfCovers(faces, cover, ranges, j, cp))
-		}
-		j += 1
-	}
-	var toks *port.Cells = port.NewCells()
-	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
-	var inherited int32 = TfWeightOf(t, rows, nodes, memo, up)
-	var f int32 = -1
+	var f int32 = tfDrawingBase(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
 	var held int32 = tfMemoHeld(memo)
-	TfFontTokens(t, rows, el, toks)
-	f = fontpick.FpChooseDrawing(t, toks, ff, fnm, ftx, has, cp, inherited, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	if f >= 0 {
-		if f < nf {
-			if port.BlobLen((faces)[f]) == 0 {
-				port.FacePending(f)
-				f = -1
-			}
-		}
+		f = tfRedirect(t, rows, nodes, ff, memo, el, f)
 	}
 	// THREE QUARTERS FULL EMPTIES IT, so a probe always ends.
 	if port.CellsAt(memo, held) >= ((TfHashRows() * 3) / 4) {
@@ -453,6 +1040,302 @@ func TfFaceDrawing(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte
 	var heldn int32 = port.CellsAt(memo, held)
 	port.CellsSet(memo, held, heldn+1)
 	return f
+}
+
+func TfIgnorable(cp int32) int32 {
+	// 1 for a Default_Ignorable_Code_Point (Unicode DerivedCoreProperties):
+	// a soft hyphen, a joiner, a direction mark, a variation selector, a
+	// byte-order mark. Nothing draws one, so no face lacking it is
+	// missing anything.
+	if (cp == 173) || ((cp == 847) || (cp == 1564)) {
+		return 1
+	}
+	if (cp == 4447) || ((cp == 4448) || ((cp == 6068) || (cp == 6069))) {
+		return 1
+	}
+	if (cp >= 6155) && (cp <= 6159) {
+		return 1
+	}
+	if (cp >= 8203) && (cp <= 8207) {
+		return 1
+	}
+	if (cp >= 8234) && (cp <= 8238) {
+		return 1
+	}
+	if (cp >= 8288) && (cp <= 8303) {
+		return 1
+	}
+	if (cp == 12644) || ((cp == 65279) || (cp == 65440)) {
+		return 1
+	}
+	if (cp >= 65024) && (cp <= 65039) {
+		return 1
+	}
+	if (cp >= 65520) && (cp <= 65528) {
+		return 1
+	}
+	if (cp >= 113824) && (cp <= 113827) {
+		return 1
+	}
+	if (cp >= 119155) && (cp <= 119162) {
+		return 1
+	}
+	if (cp >= 917504) && (cp <= 921599) {
+		return 1
+	}
+	return 0
+}
+
+func TfNoteMissing(memo *port.Cells, el int32, cp int32) int32 {
+	memoV := memo.V
+	// Character `cp` of element `el` has no face: listed once, while
+	// the list has room. DISTINCT characters and not occurrences,
+	// because a projection may lay a paragraph out more than once.
+	if int32(len(memoV)) < 2 {
+		return 0
+	}
+	var at int32 = tfMemoMissing(memo)
+	var n int32 = memoV[at]
+	var i int32 = 0
+	for i < n {
+		if memoV[(at+2)+(i*2)] == cp {
+			return 0
+		}
+		i += 1
+	}
+	if n < TfMissingCap() {
+		memoV[(at+2)+(n*2)] = cp
+		memoV[(at+3)+(n*2)] = el
+		memoV[at] = (n + 1)
+	} else {
+		memoV[at+1] = 1
+	}
+	return 1
+}
+
+func TfMissingListed(memo *port.Cells) int32 {
+	memoV := memo.V
+	// How many distinct characters no face had, up to the cap.
+	if int32(len(memoV)) < 2 {
+		return 0
+	}
+	var at int32 = tfMemoMissing(memo)
+	return memoV[at]
+}
+
+func TfMissingMore(memo *port.Cells) int32 {
+	memoV := memo.V
+	// 1 when more distinct characters were missing than are listed.
+	if int32(len(memoV)) < 2 {
+		return 0
+	}
+	var at int32 = tfMemoMissing(memo) + 1
+	return memoV[at]
+}
+
+func TfMissingAt(memo *port.Cells, i int32, field int32) int32 {
+	memoV := memo.V
+	// Listed missing character `i`: field 0 the character, 1 its element.
+	var at int32 = ((tfMemoMissing(memo) + 2) + (i * 2)) + field
+	return memoV[at]
+}
+
+func TfLastResort(faces [][]byte, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, f int32) int32 {
+	fnmV := fnm.V
+	// The face a character no face has is drawn in: the element's
+	// own, whose `.notdef` it is -- unless that glyph has no outline,
+	// and then the bundled sans (Arimo), whose `.notdef` is a box.
+	if (f < 0) || (f >= int32(len(faces))) {
+		return f
+	}
+	var b []byte = (faces)[f]
+	if port.BlobLen(b) == 0 {
+		return f
+	}
+	if varmath.VaTable(b, 1735162214) < 0 {
+		return f
+	}
+	if outline.OgEmpty(b, 0) == 0 {
+		return f
+	}
+	var k int32 = 0
+	for k < int32(len(faces)) {
+		if TfFaceKind(memo, k) != 2 {
+			if fontpick.FpBundledFamily(ftx, fnmV[k*2], fnmV[(k*2)+1]) == 1 {
+				// R1: a pending last resort is filled, and the
+				// stage runs again; until then the element's own.
+				if port.BlobLen((faces)[k]) == 0 {
+					port.FacePending(k)
+					return f
+				}
+				return k
+			}
+		}
+		k += 1
+	}
+	return f
+}
+
+func tfSloped(t []byte, rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
+	// 1 when the element's computed `font-style` is not `normal`.
+	var si int32 = usedtext.UtAt(rows, el, usedtext.UsFontStyle())
+	var toks *port.Cells = port.NewCells()
+	var got *port.Cells = port.NewCells()
+	if si < 0 {
+		return 0
+	}
+	csstokens.CssTokenizeRange(toks, t, rowsV[si], rowsV[si]+rowsV[si+1])
+	if fontmatch.FmStyle(got, port.NewCells(), t, toks, 0, port.CellsLen(toks)) == 1 {
+		if port.CellsAt(got, 0) != fontmatch.FsNormal() {
+			return 1
+		}
+	}
+	return 0
+}
+
+func tfWant(wants *port.Cells, memo *port.Cells, base int32, key *port.Cells) int32 {
+	keyV := key.V
+	// `base` at `key` onto `wants` ([base length key*] rows) unless
+	// the face table or an earlier row already has it.
+	if TfDerivedFind(memo, base, key) >= 0 {
+		return 0
+	}
+	var at int32 = 0
+	for at < port.CellsLen(wants) {
+		var n int32 = port.CellsAt(wants, at+1)
+		if (port.CellsAt(wants, at) == base) && (n == int32(len(keyV))) {
+			var kw int32 = 0
+			var same int32 = 1
+			for kw < n {
+				if port.CellsAt(wants, (at+2)+kw) != keyV[kw] {
+					same = 0
+				}
+				kw += 1
+			}
+			if same == 1 {
+				return 0
+			}
+		}
+		at = (at + 2) + n
+	}
+	port.CellsPush(wants, base)
+	port.CellsPush(wants, int32(len(keyV)))
+	var k int32 = 0
+	for k < int32(len(keyV)) {
+		port.CellsPush(wants, keyV[k])
+		k += 1
+	}
+	return 1
+}
+
+func TfDerivePlan(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, root int32, faces [][]byte, fdesc []byte, fspan *port.Cells, wants *port.Cells) int32 {
+	textV := text.V
+	// D1299: the derived faces the document's text needs and the face
+	// table does not have yet, as rows of [base length key*] for the
+	// host to make with `vi-derive` and append. The same choices the
+	// text pass makes, asked of every text node's element and of each
+	// character its face cannot draw. Answers how many rows, or -1
+	// when one is of a face resolve left pending -- the host fills
+	// those and asks again. Generated content is not walked: its
+	// text keeps its base face unless an element's own text asked.
+	port.CellsDrop(wants, 0)
+	var n int32 = dom.NodeCount(nodes)
+	var nf int32 = int32(len(faces))
+	var ff *port.Cells = port.NewCells()
+	var fnm *port.Cells = port.NewCells()
+	var ftx *port.Cells = port.NewCells()
+	var cover *port.Cells = port.NewCells()
+	var ranges *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var key *port.Cells = port.NewCells()
+	var variable int32 = 0
+	var pending int32 = 0
+	var node int32 = 0
+	var bases *port.Cells = port.NewCells()
+	var walks *port.Cells = port.NewCells()
+	if nf == 0 {
+		return 0
+	}
+	port.CellsFill(bases, n, -2)
+	port.CellsFill(walks, n, 0)
+	TfFaceSet(faces, fdesc, fspan, n, ff, fnm, ftx, cover, ranges, memo)
+	TfFaceSizes(memo, sizes, root)
+	var fv int32 = 0
+	for fv < nf {
+		if TfFaceKind(memo, fv) == 1 {
+			variable = 1
+		}
+		fv += 1
+	}
+	for node < n {
+		if dom.NodeAt(nodes, node, dom.NfKind()) == dom.NkText() {
+			var el int32 = dom.NodeAt(nodes, node, dom.NfParent())
+			if el >= 0 {
+				if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+					var f int32 = port.CellsAt(bases, el)
+					var start int32 = dom.NodeAt(nodes, node, dom.NfStart())
+					var span int32 = dom.NodeAt(nodes, node, dom.NfSpan())
+					// An element's own face and key once, however many
+					// text children it has; -2 not yet asked, and the
+					// fallback walk's verdict beside it.
+					// Nothing to derive for an upright, regular element
+					// while no face is variable: not even its face.
+					if (f == -2) && ((variable == 0) && ((TfWeightOf(t, rows, nodes, memo, el) < (600 * fontmatch.FmOne())) && (tfSloped(t, rows, el) == 0))) {
+						f = -3
+						port.CellsSet(bases, el, -3)
+					}
+					if f == -2 {
+						f = tfFaceBase(t, rows, nodes, ff, fnm, ftx, memo, el)
+						port.CellsSet(bases, el, f)
+						if TfDeriveKey(t, rows, nodes, ff, memo, el, f, key) == 1 {
+							if TfUpem(memo, f) == -1 {
+								pending = 1
+							}
+							tfWant(wants, memo, f, key)
+						}
+						// A fallback face matters only where it could
+						// be derived: a variable face, or a bold or
+						// sloped element's text.
+						if (variable == 1) || ((TfWeightOf(t, rows, nodes, memo, el) >= (600 * fontmatch.FmOne())) || (tfSloped(t, rows, el) == 1)) {
+							port.CellsSet(walks, el, 1)
+						}
+					}
+					if port.CellsAt(walks, el) == 1 {
+						var i int32 = 0
+						for i < span {
+							var cp int32 = textV[start+i]
+							if cp > 32 {
+								if TfCoversMemo(faces, cover, ranges, memo, f, cp) == 0 {
+									var g int32 = tfDrawingBase(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
+									if g >= 0 {
+										if TfDeriveKey(t, rows, nodes, ff, memo, el, g, key) == 1 {
+											if TfUpem(memo, g) == -1 {
+												pending = 1
+											}
+											tfWant(wants, memo, g, key)
+										}
+									}
+								}
+							}
+							i += 1
+						}
+					}
+				}
+			}
+		}
+		node += 1
+	}
+	if pending == 1 {
+		return -1
+	}
+	var rowsn int32 = 0
+	var at int32 = 0
+	for at < port.CellsLen(wants) {
+		rowsn += 1
+		at = (at + 2) + port.CellsAt(wants, at+1)
+	}
+	return rowsn
 }
 
 func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, model *port.Cells, root int32, out *port.Cells) int32 {

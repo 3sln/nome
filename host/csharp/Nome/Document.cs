@@ -621,6 +621,11 @@ public sealed class Document {
     // declared them.
     private readonly System.Collections.Generic.List<nome.Face> faces =
         new System.Collections.Generic.List<nome.Face>();
+    // D1299: the DERIVED faces kin's `TfDerivePlan` asked for and `ViDerive`
+    // made, after `faces` in the face table; not bundled. See the Go host's
+    // `deriveFaces`.
+    private readonly System.Collections.Generic.List<nome.Face> derived =
+        new System.Collections.Generic.List<nome.Face>();
     // The computed-text table `nome.usedtext` reads (D1034): interned texts, a
     // start, a length and a writer per (node, slot), and the intern map; and
     // `nome.usedlen`'s font sizes and lengths over it (D1038). Dropped when the
@@ -708,9 +713,10 @@ public sealed class Document {
         nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
         nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) {
         BoxTree(e);
+        Used();
+        DeriveFaces();
         var fspan = nome.Port.NewCells();
         byte[] fdesc = FaceTable(fspan);
-        Used();
         return nome.Textpass.TpTextPass(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
             utSizes, utLens, WmTable(), ImageTable(), FaceBlobs(), fdesc, fspan, facts,
             model, lines, heights, texts, runs, uni, atomics, intr, nome.Port.NewCells(),
@@ -721,7 +727,9 @@ public sealed class Document {
     /// concatenated, with a start and a length a face into it.</summary>
     internal byte[] FaceTable(nome.Port.Cells fspan) {
         var fdesc = new System.Collections.Generic.List<byte>();
-        foreach (var f in faces) {
+        var all = new System.Collections.Generic.List<nome.Face>(faces);
+        all.AddRange(derived);
+        foreach (var f in all) {
             byte[] d = System.Text.Encoding.UTF8.GetBytes(f.Descr);
             nome.Port.CellsPush(fspan, fdesc.Count);
             nome.Port.CellsPush(fspan, d.Length);
@@ -730,13 +738,57 @@ public sealed class Document {
         return fdesc.ToArray();
     }
 
+    /// <summary>The missing-glyph warning in words (D1299, `pj-missing-text`).</summary>
+    internal string MissingText(nome.Port.Cells info) {
+        var msg = nome.Port.NewBytes();
+        nome.Projloop.PjMissingText(info, utText, utRows, msg);
+        return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg));
+    }
+
     /// <summary>And every face's sfnt, in the order they were declared.</summary>
     internal byte[][] FaceBlobs() {
-        var fb = new byte[faces.Count][];
-        for (int i = 0; i < fb.Length; i++) {
+        var fb = new byte[faces.Count + derived.Count][];
+        for (int i = 0; i < faces.Count; i++) {
             fb[i] = faces[i].Sfnt;
         }
+        for (int i = 0; i < derived.Count; i++) {
+            fb[faces.Count + i] = derived[i].Sfnt;
+        }
         return fb;
+    }
+
+    /// <summary>D1299: the derived faces the text asks for and the face table
+    /// lacks, planned and made by kin; the host appends. A plan that needs a
+    /// pending face fills them first. See the Go host's `deriveFaces`.</summary>
+    internal void DeriveFaces() {
+        for (int round = 0; round < 2; round++) {
+            var fspan = nome.Port.NewCells();
+            byte[] fdesc = FaceTable(fspan);
+            var wants = nome.Port.NewCells();
+            int n = nome.Textfaces.TfDerivePlan(Nodes, Text, utText, utRows, utSizes,
+                Cfg.RootFontSize, FaceBlobs(), fdesc, fspan, wants);
+            if (n < 0) { FillFaces(); continue; }
+            for (int at = 0; at < nome.Port.CellsLen(wants); ) {
+                int b = nome.Port.CellsAt(wants, at), k = nome.Port.CellsAt(wants, at + 1);
+                var key = nome.Port.NewCells();
+                for (int i = 0; i < k; i++) nome.Port.CellsPush(key, nome.Port.CellsAt(wants, at + 2 + i));
+                at += 2 + k;
+                nome.Face basef = faces[b];
+                var outp = nome.Port.NewBytes();
+                if (nome.Faceinstance.ViDerive(basef.Sfnt, b, key, outp) == 1) {
+                    var f = new nome.Face();
+                    f.Family = basef.Family; f.Descr = basef.Descr; f.Kind = basef.Kind;
+                    byte[] prefix = nome.Port.BytesBlob(outp);
+                    // The prefix kin wrote, then the base's own bytes.
+                    f.Sfnt = new byte[prefix.Length + basef.Sfnt.Length];
+                    System.Array.Copy(prefix, f.Sfnt, prefix.Length);
+                    System.Array.Copy(basef.Sfnt, 0, f.Sfnt, prefix.Length, basef.Sfnt.Length);
+                    f.UnitsPerEm = basef.UnitsPerEm;
+                    derived.Add(f);
+                }
+            }
+            return;
+        }
     }
 
     /// <summary>SPEC 2.2's loop, `PjProject` (HK.4), over this document's
@@ -747,9 +799,10 @@ public sealed class Document {
         nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts,
         nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells outp,
         nome.Port.Cells info, nome.Port.Cells geo, nome.Medium m) {
+        Used();
+        DeriveFaces();
         var fspan = nome.Port.NewCells();
         byte[] fdesc = FaceTable(fspan);
-        Used();
         var imgs=ImageTable();
         nome.Projloop.PjProject(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
             utSizes, utLens, WmTable(), imgs, FaceBlobs(), fdesc, fspan, facts,

@@ -52,9 +52,18 @@ fn run() -> Result<(), String> {
         cfg.resolver("https", move |u| resolver(u));
     }
     let source = fs::read_to_string(input).map_err(|e| e.to_string())?;
-    let pdf = Engine::new(&cfg).render(&source, Medium {
+    // Engine::render's three stages, so the projection's warnings can be read.
+    let engine = Engine::new(&cfg);
+    let mut doc = engine.expand(&source);
+    doc.resolve(&engine);
+    let mut projection = engine.project(&mut doc, Medium {
         inline: 794*64, first_room: 1123*64, next_room: 1123*64, mode: 0, dir: 0,
     });
+    if projection.missing_glyphs() > 0 {
+        eprintln!("nome: warning: missing-glyphs: {} character(s) no font has: {}",
+            projection.missing_glyphs(), projection.missing_glyph_text());
+    }
+    let pdf = engine.emit(&mut projection, &mut doc);
     fs::write(output, pdf).map_err(|e| e.to_string())
 }
 fn main() {

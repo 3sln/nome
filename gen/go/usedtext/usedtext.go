@@ -684,8 +684,28 @@ func UsColumnSpan() int32 {
 	return 172
 }
 
+func UsFontVariationSettings() int32 {
+	return 173
+}
+
+func UsFontOpticalSizing() int32 {
+	return 174
+}
+
+func UsFontSynthesisWeight() int32 {
+	return 175
+}
+
+func UsFontSynthesisStyle() int32 {
+	return 176
+}
+
+func UsFontSynthesis() int32 {
+	return 177
+}
+
 func UtExtraCount() int32 {
-	return 40
+	return 45
 }
 
 func UtExtraProp(field int32) int32 {
@@ -806,6 +826,21 @@ func UtExtraProp(field int32) int32 {
 	if field == 38 {
 		return props.PropAccentColor()
 	}
+	if field == 40 {
+		return props.PropFontVariationSettings()
+	}
+	if field == 41 {
+		return props.PropFontOpticalSizing()
+	}
+	if field == 42 {
+		return props.PropFontSynthesisWeight()
+	}
+	if field == 43 {
+		return props.PropFontSynthesisStyle()
+	}
+	if field == 44 {
+		return props.PropFontSynthesis()
+	}
 	return props.PropColumnSpan()
 }
 
@@ -818,6 +853,21 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropColumnSpan() {
 		return 39
+	}
+	if prop == props.PropFontVariationSettings() {
+		return 40
+	}
+	if prop == props.PropFontOpticalSizing() {
+		return 41
+	}
+	if prop == props.PropFontSynthesisWeight() {
+		return 42
+	}
+	if prop == props.PropFontSynthesisStyle() {
+		return 43
+	}
+	if prop == props.PropFontSynthesis() {
+		return 44
 	}
 	if prop == props.PropFilter() {
 		return 36

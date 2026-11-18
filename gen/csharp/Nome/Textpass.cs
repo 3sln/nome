@@ -781,6 +781,12 @@ public static class Textpass {
                     int g = Textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp);
                     if (g >= 0) {
                         cf = g;
+                    } else if (Textfaces.TfIgnorable(cp) == 0) {
+                        // D1299: no face has it -- counted, and drawn
+                        // where its `.notdef` shows; a default-ignorable
+                        // character is neither.
+                        Textfaces.TfNoteMissing(memo, fel, cp);
+                        cf = Textfaces.TfLastResort(faces, fnm, ftx, memo, f);
                     }
                 }
             }
@@ -2785,6 +2791,7 @@ public static class Textpass {
         // lookups' digests (D1086), kept as long.
         if (nome.Port.CellsLen(memo) == 0) {
             Textfaces.TfFaceSet(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
+            Textfaces.TfFaceSizes(memo, sizes, root);
         }
         Shape.ShPosDigestStart(pd, (faces).Length);
         Textfaces.TfLineMetrics(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);

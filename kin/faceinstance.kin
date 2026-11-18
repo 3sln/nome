@@ -1,0 +1,985 @@
+;; B3 (D1299): a DERIVED face -- one instance of a variable TrueType font,
+;; and the synthetic bold and oblique css-fonts-4 allows when a family has
+;; no such face -- as a font program of its own.
+;;
+;; WHY A FONT AND NOT A FLAG ON THE TEXT. Everything downstream of face
+;; selection reads a face's bytes: the shaper its `hmtx`, `GSUB` and `GPOS`,
+;; line metrics its `hhea` and `OS/2`, and the PDF embeds a subset. A derived
+;; face that IS a font needs none of them to learn what an instance is, and
+;; the PDF needs no variation support from its reader. The face table carries
+;; it after the document's own faces (`nome.textfaces`), and text selects it
+;; in its base's place.
+;;
+;; BUT ONLY THE METRICS ARE WRITTEN UP FRONT (`vi-derive`): the derived
+;; program is a short PREFIX -- a table directory and the tables an instance
+;; changes -- followed by the base's own bytes, which the host appends, so a
+;; face is derived in a few hundred bytes plus what `HVAR`/`MVAR`/`GPOS`
+;; change. Outlines are moved only for the glyphs a PDF subset keeps
+;; (`vi-glyph-encode`, called by `nome.fontsubset`): a page uses a hundred
+;; of a font's thousands, and instancing all of them made a one-page
+;; document twice as slow.
+;;
+;; THE KEY says which derived face this is and travels inside it, in a
+;; private `nmDV` table (`vi-tag-key`) no reader but `nome.textfaces` asks
+;; for and the subsetter never copies:
+;;
+;;     [flags axes v0 .. v(axes-1)]
+;;
+;; flags 1 synthetic bold, 2 synthetic oblique; one user-space 16.16 value
+;; an `fvar` axis, in `fvar` order. A static font's key has no axes.
+;;
+;; WHAT IS INSTANCED: every glyph's points by `gvar` (`nome.gvar`), its
+;; advance by `HVAR` (or its phantom points without one), the font's
+;; metrics by `MVAR`, and `GPOS` values whose devices are variation indices.
+;; `cvt`/`cvar` hinting is left at the default: a PDF embeds no hinter.
+;;
+;; WHAT IS SYNTHESIZED: bold widens every contour by an em/48 each side
+;; (FreeType's `FT_Outline_EmboldenXY` without its translation -- an
+;; em/24 total, as FreeType's and Skia's fake bold); oblique shears by a
+;; quarter (Skia's `-1/4` skew, about 14 degrees, which Chrome draws).
+;; Neither changes an advance.
+;;
+;; A FONT THIS CANNOT DERIVE (no `glyf`: CFF and CFF2 outlines) answers 0
+;; and its text keeps the base face.
+(ns nome.faceinstance
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-cells bytes-push bytes-drop]]
+            [nome.port :refer [blob-len cells-at cells-len cells-push cells-drop cells-set cells-fill]]
+            [nome.fontbytes :refer [fb-u8 fb-u16 fb-i16]]
+            [nome.varmath :refer [va-table va-table-len va-u32 va-axis-count va-coords va-is-default
+                                  va-advance-delta va-has-hvar va-metric-delta va-units va-round16
+                                  va-div-round va-tag-fvar va-tag-avar va-tag-gvar va-tag-hvar
+                                  va-tag-mvar va-tag-gdef va-ivs-delta va-axis-index va-tag-wght
+                                  va-tag-wdth va-dir]]
+            [nome.gvar :refer [gv-apply]]
+            [kin.lang :refer [defn return let set while if do comment quot rem
+                              + - * < > <= >= == != and or bit-and bit-or]]))
+
+;; ----------------------------------------------------------------- tags
+
+(defn ^:pub ^I32 vi-tag-key [] (return 1852654678))
+(defn ^I32 vi-tag-glyf [] (return 1735162214))
+(defn ^I32 vi-tag-loca [] (return 1819239265))
+(defn ^I32 vi-tag-head [] (return 1751474532))
+(defn ^I32 vi-tag-hhea [] (return 1751672161))
+(defn ^I32 vi-tag-hmtx [] (return 1752003704))
+(defn ^I32 vi-tag-maxp [] (return 1835104368))
+(defn ^I32 vi-tag-os2 [] (return 1330851634))
+(defn ^I32 vi-tag-post [] (return 1886352244))
+(defn ^I32 vi-tag-gpos [] (return 1196445523))
+(defn ^I32 vi-tag-stat [] (return 1398030676))
+(defn ^I32 vi-tag-cvar [] (return 1668702578))
+(defn ^I32 vi-tag-vvar [] (return 1448493394))
+
+(defn ^:pub ^I32 vi-bold [] (return 1))
+(defn ^:pub ^I32 vi-oblique [] (return 2))
+
+(defn ^I32 vi-dropped [^I32 tag]
+  (comment "The variation tables an instance no longer has, and `STAT`,")
+  (comment "which describes a design space the instance is one point of.")
+  (if (or (== tag (va-tag-fvar)) (or (== tag (va-tag-gvar)) (== tag (va-tag-avar)))) (return 1))
+  (if (or (== tag (va-tag-hvar)) (or (== tag (va-tag-mvar)) (== tag (vi-tag-stat)))) (return 1))
+  (if (or (== tag (vi-tag-cvar)) (or (== tag (vi-tag-vvar)) (== tag (vi-tag-key)))) (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------- the key
+
+(defn ^:pub ^I32 vi-key-of [^Blob b ^:mut ^Cells key]
+  (comment "A derived face's key from its `nmDV` table into `key`; answers")
+  (comment "the base face's index, or -1 for a face that is not derived.")
+  (cells-drop key 0)
+  (let [^I32 t (va-table b (vi-tag-key))]
+    (if (< t 0) (return -1))
+    (let [^I32 n (fb-u16 b (+ t 4)) ^:mut ^I32 i 0]
+      (if (> (+ (+ t 6) (* n 4)) (+ t (va-table-len b (vi-tag-key)))) (return -1))
+      (while (< i n)
+        (do (cells-push key (va-u32 b (+ (+ t 6) (* i 4))))
+            (set i (+ i 1))))
+      (return (fb-u16 b (+ t 2))))))
+
+(defn ^:pub ^I32 vi-same-key [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+;; ------------------------------------------------------------ the writer
+
+(defn ^I32 vi-put8 [^:mut ^Cells out ^I32 v] (cells-push out (bit-and v 255)) (return 0))
+(defn ^I32 vi-put16 [^:mut ^Cells out ^I32 v]
+  (vi-put8 out (quot (bit-and v 65535) 256)) (vi-put8 out v) (return 0))
+(defn ^I32 vi-put32 [^:mut ^Cells out ^I32 v]
+  (let [^I64 w (rem (+ (rem (i64 v) (* (i64 65536) (i64 65536))) (* (i64 65536) (i64 65536))) (* (i64 65536) (i64 65536)))]
+    (vi-put8 out (i32 (quot w (i64 16777216))))
+    (vi-put8 out (i32 (rem (quot w (i64 65536)) (i64 256))))
+    (vi-put8 out (i32 (rem (quot w (i64 256)) (i64 256))))
+    (vi-put8 out (i32 (rem w (i64 256)))))
+  (return 0))
+(defn ^I32 vi-put32w [^:mut ^Cells out ^I64 v]
+  (comment "An unsigned 32-bit value carried in 64 bits, as four bytes.")
+  (let [^I64 wrap (* (i64 65536) (i64 65536)) ^I64 w (rem (+ (rem v wrap) wrap) wrap)]
+    (vi-put8 out (i32 (quot w (i64 16777216))))
+    (vi-put8 out (i32 (rem (quot w (i64 65536)) (i64 256))))
+    (vi-put8 out (i32 (rem (quot w (i64 256)) (i64 256))))
+    (vi-put8 out (i32 (rem w (i64 256)))))
+  (return 0))
+
+(defn ^I32 vi-set16 [^:mut ^Cells out ^I32 at ^I32 v]
+  (cells-set out at (quot (bit-and v 65535) 256))
+  (cells-set out (+ at 1) (bit-and v 255))
+  (return 0))
+(defn ^I32 vi-set32 [^:mut ^Cells out ^I32 at ^I64 v]
+  (let [^I64 wrap (* (i64 65536) (i64 65536)) ^I64 w (rem (+ (rem v wrap) wrap) wrap)]
+    (cells-set out at (i32 (quot w (i64 16777216))))
+    (cells-set out (+ at 1) (i32 (rem (quot w (i64 65536)) (i64 256))))
+    (cells-set out (+ at 2) (i32 (rem (quot w (i64 256)) (i64 256))))
+    (cells-set out (+ at 3) (i32 (rem w (i64 256)))))
+  (return 0))
+(defn ^I32 vi-copy [^Blob b ^I32 at ^I32 n ^:mut ^Cells out]
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push out (fb-u8 b (+ at i))) (set i (+ i 1)))))
+  (return 0))
+(defn ^I32 vi-get16 [^Cells c ^I32 at]
+  (let [^I32 v (+ (* (cells-at c at) 256) (cells-at c (+ at 1)))]
+    (if (>= v 32768) (return (- v 65536)))
+    (return v)))
+(defn ^I32 vi-clamp16 [^I32 v]
+  (if (> v 32767) (return 32767))
+  (if (< v -32768) (return -32768))
+  (return v))
+
+;; ------------------------------------------------------------- outlines
+;;
+;; One glyph's points, decoded: `pts` holds x, y, on-curve per point and
+;; `ends` each contour's last point. A composite's `pts` are its components'
+;; offsets (x, y, and 1 when they ARE offsets rather than point numbers).
+
+(defn ^:pub ^I32 vi-loca [^Blob b ^I32 g]
+  (comment "Glyph `g`'s offset inside `glyf` (loca entry g).")
+  (let [^I32 head (va-table b (vi-tag-head)) ^I32 loca (va-table b (vi-tag-loca))]
+    (if (== (fb-i16 b (+ head 50)) 0) (return (* 2 (fb-u16 b (+ loca (* g 2))))))
+    (return (va-u32 b (+ loca (* g 4))))))
+
+(defn ^I32 vi-simple [^Blob b ^I32 at ^I32 nc ^:mut ^Cells pts ^:mut ^Cells ends]
+  (comment "A simple glyph's contours at `at` (its header's end) decoded.")
+  (comment "Answers where its instructions start.")
+  (cells-drop pts 0) (cells-drop ends 0)
+  (let [^:mut ^I32 i 0 ^:mut ^I32 n 0]
+    (while (< i nc)
+      (do (cells-push ends (fb-u16 b (+ at (* i 2))))
+          (set i (+ i 1))))
+    (if (> nc 0) (set n (+ (cells-at ends (- nc 1)) 1)))
+    (let [^I32 ilen (fb-u16 b (+ at (* nc 2))) ^I32 instr (+ (+ at (* nc 2)) 2)
+          ^Cells flags (new-cells) ^:mut ^I32 p (+ instr ilen)]
+      (while (< (cells-len flags) n)
+        (let [^I32 f (fb-u8 b p)]
+          (set p (+ p 1))
+          (cells-push flags f)
+          (if (== (bit-and f 8) 8)
+            (let [^:mut ^I32 r (fb-u8 b p)]
+              (set p (+ p 1))
+              (while (and (> r 0) (< (cells-len flags) n))
+                (do (cells-push flags f) (set r (- r 1))))))))
+      (let [^:mut ^I32 x 0 ^:mut ^I32 k 0]
+        (while (< k n)
+          (let [^I32 fx (cells-at flags k)]
+            (if (== (bit-and fx 2) 2)
+              (do (if (== (bit-and fx 16) 16) (set x (+ x (fb-u8 b p))) (set x (- x (fb-u8 b p))))
+                  (set p (+ p 1)))
+              (if (== (bit-and fx 16) 0)
+                (do (set x (+ x (fb-i16 b p))) (set p (+ p 2)))))
+            (cells-push pts x) (cells-push pts 0) (cells-push pts (bit-and fx 1))
+            (set k (+ k 1)))))
+      (let [^:mut ^I32 y 0 ^:mut ^I32 j 0]
+        (while (< j n)
+          (let [^I32 fy (cells-at flags j)]
+            (if (== (bit-and fy 4) 4)
+              (do (if (== (bit-and fy 32) 32) (set y (+ y (fb-u8 b p))) (set y (- y (fb-u8 b p))))
+                  (set p (+ p 1)))
+              (if (== (bit-and fy 32) 0)
+                (do (set y (+ y (fb-i16 b p))) (set p (+ p 2)))))
+            (cells-set pts (+ (* j 3) 1) y)
+            (set j (+ j 1)))))
+      (if (> n 0)
+        (if (== (bit-and (cells-at flags 0) 64) 64)
+          (cells-set pts 2 (+ (cells-at pts 2) 64))))
+      (return instr))))
+
+(defn ^I32 vi-components [^Blob b ^I32 at ^I32 end ^:mut ^Cells comps]
+  (comment "A composite's components from `at`: eight cells each -- flags,")
+  (comment "glyph, the two arguments, then the transform at F2Dot14 (16384")
+  (comment "for none) as xx yx xy yy: x' = xx.x + xy.y, y' = yx.x + yy.y, so")
+  (comment "the file's xscale, scale01, scale10, yscale. Answers where its")
+  (comment "instructions start.")
+  (cells-drop comps 0)
+  (let [^:mut ^I32 p at ^:mut ^I32 more 1]
+    (while (and (== more 1) (< p end))
+      (let [^I32 f (fb-u16 b p) ^I32 gi (fb-u16 b (+ p 2)) ^:mut ^I32 a1 0 ^:mut ^I32 a2 0
+            ^:mut ^I32 xx 16384 ^:mut ^I32 yx 0 ^:mut ^I32 xy 0 ^:mut ^I32 yy 16384]
+        (set p (+ p 4))
+        (if (== (bit-and f 1) 1)
+          (do (if (== (bit-and f 2) 2)
+                (do (set a1 (fb-i16 b p)) (set a2 (fb-i16 b (+ p 2))))
+                (do (set a1 (fb-u16 b p)) (set a2 (fb-u16 b (+ p 2)))))
+              (set p (+ p 4)))
+          (do (if (== (bit-and f 2) 2)
+                (let [^I32 u1 (fb-u8 b p) ^I32 u2 (fb-u8 b (+ p 1))]
+                  (if (>= u1 128) (set a1 (- u1 256)) (set a1 u1))
+                  (if (>= u2 128) (set a2 (- u2 256)) (set a2 u2)))
+                (do (set a1 (fb-u8 b p)) (set a2 (fb-u8 b (+ p 1)))))
+              (set p (+ p 2))))
+        (if (== (bit-and f 8) 8)
+          (do (set xx (fb-i16 b p)) (set yy xx) (set p (+ p 2)))
+          (if (== (bit-and f 64) 64)
+            (do (set xx (fb-i16 b p)) (set yy (fb-i16 b (+ p 2))) (set p (+ p 4)))
+            (if (== (bit-and f 128) 128)
+              (do (set xx (fb-i16 b p)) (set yx (fb-i16 b (+ p 2)))
+                  (set xy (fb-i16 b (+ p 4))) (set yy (fb-i16 b (+ p 6))) (set p (+ p 8))))))
+        (cells-push comps f) (cells-push comps gi) (cells-push comps a1) (cells-push comps a2)
+        (cells-push comps xx) (cells-push comps yx) (cells-push comps xy) (cells-push comps yy)
+        (if (== (bit-and f 32) 0) (set more 0))))
+    (return p)))
+
+(defn ^I32 vi-comp-stride [] (return 8))
+
+;; ------------------------------------------------------------ synthesis
+
+(defn ^I64 vi-isqrt [^I64 v]
+  (comment "floor(sqrt(v)) for v >= 0, by Newton's method from above.")
+  (if (<= v (i64 0)) (return (i64 0)))
+  (let [^:mut ^I64 x v ^:mut ^I64 y (quot (+ v (i64 1)) (i64 2))]
+    (while (< y x)
+      (do (set x y)
+          (set y (quot (+ x (quot v x)) (i64 2)))))
+    (return x)))
+
+(defn ^I64 vi-mulfix [^I64 a ^I64 b]
+  (comment "FreeType's FT_MulFix: a x b / 65536, rounded half away from zero.")
+  (return (va-div-round (* a b) (i64 65536))))
+
+(defn ^I64 vi-muldiv [^I64 a ^I64 b ^I64 c]
+  (if (== c (i64 0)) (return (i64 0)))
+  (if (< c (i64 0)) (return (va-div-round (- (i64 0) (* a b)) (- (i64 0) c))))
+  (return (va-div-round (* a b) c)))
+
+(defn ^I32 vi-orientation [^Cells pts ^Cells ends]
+  (comment "1 when the outline's outer contours run counter-clockwise")
+  (comment "(PostScript's way), 0 for clockwise (TrueType's), -1 when the")
+  (comment "signed area is nought. FreeType's FT_Outline_Get_Orientation.")
+  (let [^:mut ^I64 area (i64 0) ^:mut ^I32 c 0 ^:mut ^I32 first 0]
+    (while (< c (cells-len ends))
+      (let [^I32 last (cells-at ends c) ^:mut ^I32 prev last ^:mut ^I32 i first]
+        (while (<= i last)
+          (do (set area (+ area (* (i64 (- (cells-at pts (+ (* i 3) 1)) (cells-at pts (+ (* prev 3) 1))))
+                                   (i64 (+ (cells-at pts (* i 3)) (cells-at pts (* prev 3)))))))
+              (set prev i) (set i (+ i 1))))
+        (set first (+ last 1)) (set c (+ c 1))))
+    (if (> area (i64 0)) (return 1))
+    (if (< area (i64 0)) (return 0))
+    (return -1)))
+
+(defn ^I32 vi-embolden [^:mut ^Cells pts ^Cells ends ^I32 strength]
+  (comment "Every contour moved out by `strength` units each side along")
+  (comment "the bisector of its neighbouring edges, FreeType's")
+  (comment "FT_Outline_EmboldenXY with both strengths equal and without the")
+  (comment "+strength translation, so the glyph grows about its own outline.")
+  (let [^I32 orient (vi-orientation pts ends)
+        ^I64 str (i64 strength)
+        ^:mut ^I32 c 0 ^:mut ^I32 first 0]
+    (if (< orient 0) (return 0))
+    (while (< c (cells-len ends))
+      (let [^I32 last (cells-at ends c)
+            ^:mut ^I64 inx (i64 0) ^:mut ^I64 iny (i64 0) ^:mut ^I64 lin (i64 0)
+            ^:mut ^I64 anx (i64 0) ^:mut ^I64 any (i64 0) ^:mut ^I64 lan (i64 0)
+            ^:mut ^I32 i last ^:mut ^I32 j first ^:mut ^I32 k -1 ^:mut ^I32 going 1]
+        (if (< last first) (set going 0))
+        (while (and (== going 1) (and (!= j i) (!= i k)))
+          (let [^:mut ^I64 outx (i64 0) ^:mut ^I64 outy (i64 0) ^:mut ^I64 lout (i64 0)
+                ^:mut ^I32 skip 0]
+            (if (!= j k)
+              (let [^I64 ox (i64 (- (cells-at pts (* j 3)) (cells-at pts (* i 3))))
+                    ^I64 oy (i64 (- (cells-at pts (+ (* j 3) 1)) (cells-at pts (+ (* i 3) 1))))
+                    ^I64 size-of (vi-isqrt (+ (* ox ox) (* oy oy)))]
+                (set lout size-of)
+                (if (== size-of (i64 0)) (set skip 1)
+                  (do (set outx (quot (* ox (i64 65536)) size-of))
+                      (set outy (quot (* oy (i64 65536)) size-of)))))
+              (do (set outx anx) (set outy any) (set lout lan)))
+            (if (== skip 0)
+              (do (if (!= lin (i64 0))
+                    (do (if (< k 0) (do (set k i) (set anx inx) (set any iny) (set lan lin)))
+                        (let [^I64 d0 (+ (vi-mulfix inx outx) (vi-mulfix iny outy))
+                              ^:mut ^I64 sx (i64 0) ^:mut ^I64 sy (i64 0)]
+                          (if (> d0 (i64 -61440))
+                            (let [^I64 d (+ d0 (i64 65536))
+                                  ^:mut ^I64 q (- (vi-mulfix outx iny) (vi-mulfix outy inx))
+                                  ^:mut ^I64 l lout]
+                              (set sx (+ iny outy))
+                              (set sy (+ inx outx))
+                              (if (== orient 0) (set sx (- (i64 0) sx)) (set sy (- (i64 0) sy)))
+                              (if (== orient 0) (set q (- (i64 0) q)))
+                              (if (< lin l) (set l lin))
+                              (if (<= (vi-mulfix str q) (vi-mulfix l d))
+                                (set sx (vi-muldiv sx str d))
+                                (set sx (vi-muldiv sx l q)))
+                              (if (<= (vi-mulfix str q) (vi-mulfix l d))
+                                (set sy (vi-muldiv sy str d))
+                                (set sy (vi-muldiv sy l q)))))
+                          (while (!= i j)
+                            (do (cells-set pts (* i 3) (+ (cells-at pts (* i 3)) (i32 sx)))
+                                (cells-set pts (+ (* i 3) 1) (+ (cells-at pts (+ (* i 3) 1)) (i32 sy)))
+                                (if (< i last) (set i (+ i 1)) (set i first))))))
+                    (set i j))
+                  (set inx outx) (set iny outy) (set lin lout)))
+            (if (< j last) (set j (+ j 1)) (set j first))))
+        (set first (+ last 1)) (set c (+ c 1)))))
+  (return 1))
+
+(defn ^I32 vi-shear [^:mut ^Cells pts ^I32 stride]
+  (comment "Every point's x moved by a quarter of its y, rounded: the")
+  (comment "synthetic oblique.")
+  (let [^:mut ^I32 i 0]
+    (while (< (* (+ i 1) stride) (+ (cells-len pts) 1))
+      (do (cells-set pts (* i stride)
+                     (+ (cells-at pts (* i stride)) (i32 (va-div-round (i64 (cells-at pts (+ (* i stride) 1))) (i64 4)))))
+          (set i (+ i 1)))))
+  (return 0))
+
+;; -------------------------------------------------------------- encoding
+
+(defn ^I32 vi-bounds [^Cells pts ^:mut ^Cells box]
+  (comment "xMin yMin xMax yMax of `pts` (x, y, flag triples) into `box`.")
+  (cells-drop box 0)
+  (let [^I32 n (quot (cells-len pts) 3) ^:mut ^I32 i 0]
+    (if (== n 0)
+      (do (cells-push box 0) (cells-push box 0) (cells-push box 0) (cells-push box 0) (return 0)))
+    (cells-push box (cells-at pts 0)) (cells-push box (cells-at pts 1))
+    (cells-push box (cells-at pts 0)) (cells-push box (cells-at pts 1))
+    (while (< i n)
+      (let [^I32 x (cells-at pts (* i 3)) ^I32 y (cells-at pts (+ (* i 3) 1))]
+        (if (< x (cells-at box 0)) (cells-set box 0 x))
+        (if (< y (cells-at box 1)) (cells-set box 1 y))
+        (if (> x (cells-at box 2)) (cells-set box 2 x))
+        (if (> y (cells-at box 3)) (cells-set box 3 y))
+        (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 vi-encode-simple [^Blob b ^I32 instr ^Cells pts ^Cells ends ^Cells box ^:mut ^Cells out]
+  (comment "A simple glyph written from `pts`: its header with `box`, the")
+  (comment "contour ends, the original instructions, then flags and both")
+  (comment "coordinate arrays, each delta at its shortest form.")
+  (let [^I32 nc (cells-len ends) ^I32 n (quot (cells-len pts) 3) ^I32 ilen (fb-u16 b (+ instr -2))
+        ^Cells xs (new-cells) ^Cells ys (new-cells)
+        ^:mut ^I32 px 0 ^:mut ^I32 py 0 ^:mut ^I32 i 0]
+    (vi-put16 out nc)
+    (vi-put16 out (cells-at box 0)) (vi-put16 out (cells-at box 1))
+    (vi-put16 out (cells-at box 2)) (vi-put16 out (cells-at box 3))
+    (while (< i nc) (do (vi-put16 out (cells-at ends i)) (set i (+ i 1))))
+    (vi-put16 out ilen)
+    (vi-copy b instr ilen out)
+    (set i 0)
+    (while (< i n)
+      (let [^I32 dx (- (cells-at pts (* i 3)) px) ^I32 dy (- (cells-at pts (+ (* i 3) 1)) py)
+            ^:mut ^I32 f (bit-and (cells-at pts (+ (* i 3) 2)) 65)]
+        (if (== dx 0) (set f (bit-or f 16))
+          (if (and (> dx -256) (< dx 256))
+            (do (set f (bit-or f 2))
+                (if (> dx 0) (do (set f (bit-or f 16)) (vi-put8 xs dx)) (vi-put8 xs (- 0 dx))))
+            (vi-put16 xs dx)))
+        (if (== dy 0) (set f (bit-or f 32))
+          (if (and (> dy -256) (< dy 256))
+            (do (set f (bit-or f 4))
+                (if (> dy 0) (do (set f (bit-or f 32)) (vi-put8 ys dy)) (vi-put8 ys (- 0 dy))))
+            (vi-put16 ys dy)))
+        (vi-put8 out f)
+        (set px (cells-at pts (* i 3))) (set py (cells-at pts (+ (* i 3) 1)))
+        (set i (+ i 1))))
+    (let [^:mut ^I32 k 0]
+      (while (< k (cells-len xs)) (do (cells-push out (cells-at xs k)) (set k (+ k 1))))
+      (set k 0)
+      (while (< k (cells-len ys)) (do (cells-push out (cells-at ys k)) (set k (+ k 1)))))
+    (return 0)))
+
+(defn ^I32 vi-encode-composite [^Blob b ^Cells comps ^I32 rest ^I32 end ^Cells box ^:mut ^Cells out]
+  (comment "A composite written from `comps`, every offset argument as two")
+  (comment "words now, the rest of each record as it was, then the")
+  (comment "instructions that followed the last component.")
+  (let [^I32 n (quot (cells-len comps) (vi-comp-stride)) ^:mut ^I32 i 0]
+    (vi-put16 out -1)
+    (vi-put16 out (cells-at box 0)) (vi-put16 out (cells-at box 1))
+    (vi-put16 out (cells-at box 2)) (vi-put16 out (cells-at box 3))
+    (while (< i n)
+      (let [^I32 c (* i (vi-comp-stride)) ^I32 f (cells-at comps c)]
+        (vi-put16 out (bit-or f 1))
+        (vi-put16 out (cells-at comps (+ c 1)))
+        (vi-put16 out (cells-at comps (+ c 2))) (vi-put16 out (cells-at comps (+ c 3)))
+        (if (== (bit-and f 8) 8) (vi-put16 out (cells-at comps (+ c 4)))
+          (if (== (bit-and f 64) 64)
+            (do (vi-put16 out (cells-at comps (+ c 4))) (vi-put16 out (cells-at comps (+ c 7))))
+            (if (== (bit-and f 128) 128)
+              (do (vi-put16 out (cells-at comps (+ c 4))) (vi-put16 out (cells-at comps (+ c 5)))
+                  (vi-put16 out (cells-at comps (+ c 6))) (vi-put16 out (cells-at comps (+ c 7)))))))
+        (set i (+ i 1))))
+    (if (> end rest) (vi-copy b rest (- end rest) out))
+    (return 0)))
+
+;; ------------------------------------------------------------ instancing
+
+(defn ^I32 vi-glyph-points [^Blob b ^I32 g ^Cells coords ^I32 adv ^I32 lsb
+                            ^:mut ^Cells pts ^:mut ^Cells ends ^:mut ^Cells comps
+                            ^:mut ^Cells phantom]
+  (comment "Glyph `g` at `coords`: a simple glyph's points into `pts`/`ends`")
+  (comment "or a composite's moved offsets into `comps`, and the two")
+  (comment "horizontal phantom points into `phantom` -- each its x and its")
+  (comment "16.16 delta. Answers the contour count (-1 composite, 0 empty)")
+  (comment "and leaves where the instructions start in `phantom`'s fifth cell.")
+  (cells-drop pts 0) (cells-drop ends 0) (cells-drop comps 0) (cells-drop phantom 0)
+  (let [^I32 glyf (va-table b (vi-tag-glyf)) ^I32 lo (vi-loca b g) ^I32 hi (vi-loca b (+ g 1))
+        ^I32 at (+ glyf lo) ^:mut ^I32 nc 0 ^:mut ^I32 npts 4 ^:mut ^I32 xmin 0 ^:mut ^I32 instr 0
+        ^Cells xs (new-cells) ^Cells ys (new-cells) ^Cells dx (new-cells) ^Cells dy (new-cells)]
+    (if (> hi lo)
+      (do (set nc (fb-i16 b at)) (set xmin (fb-i16 b (+ at 2)))))
+    (if (> nc 0)
+      (do (set instr (vi-simple b (+ at 10) nc pts ends))
+          (set npts (+ (quot (cells-len pts) 3) 4))))
+    (if (< nc 0)
+      (do (set instr (vi-components b (+ at 10) (+ glyf hi) comps))
+          (set npts (+ (quot (cells-len comps) (vi-comp-stride)) 4))))
+    (let [^I32 outline (- npts 4) ^:mut ^I32 i 0 ^I32 p0 (- xmin lsb)]
+      (while (< i outline)
+        (do (if (> nc 0)
+              (do (cells-push xs (cells-at pts (* i 3))) (cells-push ys (cells-at pts (+ (* i 3) 1))))
+              (do (cells-push xs (cells-at comps (+ (* i (vi-comp-stride)) 2)))
+                  (cells-push ys (cells-at comps (+ (* i (vi-comp-stride)) 3)))))
+            (set i (+ i 1))))
+      (cells-push xs p0) (cells-push ys 0)
+      (cells-push xs (+ p0 adv)) (cells-push ys 0)
+      (cells-push xs 0) (cells-push ys 0) (cells-push xs 0) (cells-push ys 0)
+      (set i 0)
+      (while (< i npts) (do (cells-push dx 0) (cells-push dy 0) (set i (+ i 1))))
+      (let [^:mut ^I32 simple-flag 0]
+        (if (> nc 0) (set simple-flag 1))
+        (gv-apply b g coords npts xs ys ends simple-flag dx dy))
+      (set i 0)
+      (while (< i outline)
+        (do (if (> nc 0)
+              (do (cells-set pts (* i 3) (va-round16 (+ (* (i64 (cells-at xs i)) (i64 65536)) (i64 (cells-at dx i)))))
+                  (cells-set pts (+ (* i 3) 1) (va-round16 (+ (* (i64 (cells-at ys i)) (i64 65536)) (i64 (cells-at dy i))))))
+              (let [^I32 c (* i (vi-comp-stride))]
+                (if (== (bit-and (cells-at comps c) 2) 2)
+                  (do (cells-set comps (+ c 2) (va-round16 (+ (* (i64 (cells-at xs i)) (i64 65536)) (i64 (cells-at dx i)))))
+                      (cells-set comps (+ c 3) (va-round16 (+ (* (i64 (cells-at ys i)) (i64 65536)) (i64 (cells-at dy i)))))))))
+            (set i (+ i 1))))
+      (cells-push phantom p0) (cells-push phantom (cells-at dx outline))
+      (cells-push phantom (+ p0 adv)) (cells-push phantom (cells-at dx (+ outline 1)))
+      (cells-push phantom instr)
+      (return nc))))
+
+(defn ^:pub ^I32 vi-tag-hmtx0 [] (return 1852654664))
+
+(defn ^:pub ^I32 vi-state [^Blob b ^:mut ^Cells st]
+  (comment "What a subsetter needs to write a derived face's glyphs, read")
+  (comment "once: [flags upem hmtx0 nhm0 axes coord*] -- the synthesis, the")
+  (comment "em, where the BASE's own `hmtx` is (`nmDH`) and its")
+  (comment "numberOfHMetrics, then the normalized coordinates. Answers 1 for")
+  (comment "a derived face, 0 (and `st` empty) for any other.")
+  (cells-drop st 0)
+  (let [^Cells key (new-cells) ^I32 base (vi-key-of b key) ^I32 t (va-table b (vi-tag-key))]
+    (if (< base 0) (return 0))
+    (if (< (cells-len key) 2) (return 0))
+    (let [^I32 axes (cells-at key 1) ^Cells user (new-cells) ^Cells coords (new-cells)
+          ^I32 head (va-table b (vi-tag-head)) ^:mut ^I32 a 0]
+      (cells-push st (cells-at key 0))
+      (cells-push st (fb-u16 b (+ head 18)))
+      (cells-push st (va-table b (vi-tag-hmtx0)))
+      (cells-push st (fb-u16 b (+ (+ t 6) (* (cells-len key) 4))))
+      (while (< a axes) (do (cells-push user (cells-at key (+ a 2))) (set a (+ a 1))))
+      (va-coords b user coords)
+      (cells-push st (cells-len coords))
+      (set a 0)
+      (while (< a (cells-len coords)) (do (cells-push st (cells-at coords a)) (set a (+ a 1))))
+      (return 1))))
+
+(defn ^I32 vi-base-metric [^Blob b ^Cells st ^I32 g ^I32 which]
+  (comment "Glyph `g`'s DEFAULT advance (0) or left bearing (1), from the")
+  (comment "base's own `hmtx`, which the phantom points are relative to.")
+  (let [^I32 hm (cells-at st 2) ^I32 nhm (cells-at st 3)]
+    (if (or (< hm 0) (<= nhm 0)) (return 0))
+    (if (< g nhm)
+      (do (if (== which 0) (return (fb-u16 b (+ hm (* g 4)))))
+          (return (fb-i16 b (+ (+ hm (* g 4)) 2)))))
+    (if (== which 0) (return (fb-u16 b (+ hm (* (- nhm 1) 4)))))
+    (return (fb-i16 b (+ (+ hm (* nhm 4)) (* (- g nhm) 2))))))
+;; ------------------------------------------------------------ GPOS deltas
+
+(defn ^I32 vi-patch-device [^Blob b ^I32 base ^I32 off ^Cells coords ^I32 store ^I32 field-at
+                            ^:mut ^Cells out ^I32 tstart]
+  (comment "A value's device at `base` + `off`, when it is a variation")
+  (comment "index (format 0x8000), adds its delta to the 16-bit field the")
+  (comment "output holds at `field-at`.")
+  (if (== off 0) (return 0))
+  (let [^I32 dev (+ base off)]
+    (if (!= (fb-u16 b (+ dev 4)) 32768) (return 0))
+    (let [^I32 d (va-units (va-ivs-delta b store (fb-u16 b dev) (fb-u16 b (+ dev 2)) coords))]
+      (if (!= d 0)
+        (let [^I32 was (vi-get16 out (+ tstart field-at))]
+          (vi-set16 out (+ tstart field-at) (vi-clamp16 (+ was d)))))
+      (return 1))))
+
+(defn ^I32 vi-patch-value [^Blob b ^I32 vr ^I32 vf ^I32 base ^I32 gpos ^Cells coords ^I32 store
+                           ^:mut ^Cells out ^I32 tstart]
+  (comment "One ValueRecord at `vr` (format `vf`, device offsets from")
+  (comment "`base`): each of XPlacement, YPlacement, XAdvance and YAdvance")
+  (comment "that has a variation device gets its delta.")
+  (let [^:mut ^I32 field 0 ^:mut ^I32 at vr ^Cells places (new-cells) ^:mut ^I32 bit 1]
+    (while (< field 4)
+      (do (if (== (bit-and vf bit) bit) (do (cells-push places (- at gpos)) (set at (+ at 2)))
+            (cells-push places -1))
+          (set bit (* bit 2)) (set field (+ field 1))))
+    (set field 0)
+    (while (< field 4)
+      (do (if (== (bit-and vf bit) bit)
+            (do (if (>= (cells-at places field) 0)
+                  (vi-patch-device b base (fb-u16 b at) coords store (cells-at places field) out tstart))
+                (set at (+ at 2))))
+          (set bit (* bit 2)) (set field (+ field 1))))
+    (return 0)))
+
+(defn ^I32 vi-value-size [^I32 vf]
+  (let [^:mut ^I32 v vf ^:mut ^I32 n 0]
+    (while (> v 0) (do (set n (+ n (bit-and v 1))) (set v (quot v 2))))
+    (return (* n 2))))
+
+(defn ^I32 vi-first-visit [^:mut ^Cells seen ^I32 at ^I32 gpos]
+  (comment "1 the first time `at` is asked about, 0 after: anchors, pair")
+  (comment "sets and whole subtables are SHARED by offset, and a delta added")
+  (comment "twice is a value moved twice. One cell a byte of `GPOS`.")
+  (let [^I32 i (- at gpos)]
+    (if (or (< i 0) (>= i (cells-len seen))) (return 0))
+    (if (== (cells-at seen i) 1) (return 0))
+    (cells-set seen i 1)
+    (return 1)))
+
+(defn ^I32 vi-patch-anchor [^Blob b ^I32 anchor ^I32 gpos ^Cells coords ^I32 store
+                            ^:mut ^Cells seen ^:mut ^Cells out ^I32 tstart]
+  (comment "An Anchor of format 3: its x and y devices, once per table.")
+  (if (== (fb-u16 b anchor) 3)
+    (if (== (vi-first-visit seen anchor gpos) 1)
+     (do
+      (vi-patch-device b anchor (fb-u16 b (+ anchor 6)) coords store (- (+ anchor 2) gpos) out tstart)
+      (vi-patch-device b anchor (fb-u16 b (+ anchor 8)) coords store (- (+ anchor 4) gpos) out tstart))))
+  (return 0))
+
+(defn ^I32 vi-patch-marks [^Blob b ^I32 marks ^I32 gpos ^Cells coords ^I32 store
+                           ^:mut ^Cells seen ^:mut ^Cells out ^I32 tstart]
+  (let [^I32 n (fb-u16 b marks) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (vi-patch-anchor b (+ marks (fb-u16 b (+ (+ marks 4) (* i 4)))) gpos coords store seen out tstart)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 vi-patch-anchors [^Blob b ^I32 arr ^I32 rows ^I32 cols ^I32 gpos ^Cells coords ^I32 store
+                             ^:mut ^Cells seen ^:mut ^Cells out ^I32 tstart]
+  (comment "An anchor matrix of `rows` x `cols` offsets after a count at `arr`.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (* rows cols))
+      (let [^I32 o (fb-u16 b (+ (+ arr 2) (* i 2)))]
+        (if (> o 0) (vi-patch-anchor b (+ arr o) gpos coords store seen out tstart))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 vi-patch-subtable [^Blob b ^I32 ltype ^I32 st ^I32 gpos ^Cells coords ^I32 store
+                              ^:mut ^Cells seen ^:mut ^Cells out ^I32 tstart]
+  (comment "One lookup subtable's values and anchors (types 1 to 6; an")
+  (comment "extension, 9, is followed to its subtable).")
+  (if (== ltype 9)
+    (return (vi-patch-subtable b (fb-u16 b (+ st 2)) (+ st (va-u32 b (+ st 4))) gpos coords store seen out tstart)))
+  (if (== (vi-first-visit seen st gpos) 0) (return 0))
+  (let [^I32 fmt (fb-u16 b st)]
+    (if (== ltype 1)
+      (let [^I32 vf (fb-u16 b (+ st 4))]
+        (if (== fmt 1) (vi-patch-value b (+ st 6) vf st gpos coords store out tstart))
+        (if (== fmt 2)
+          (let [^I32 n1 (fb-u16 b (+ st 6)) ^I32 size (vi-value-size vf) ^:mut ^I32 i1 0]
+            (while (< i1 n1)
+              (do (vi-patch-value b (+ (+ st 8) (* i1 size)) vf st gpos coords store out tstart)
+                  (set i1 (+ i1 1))))))))
+    (if (== ltype 2)
+      (let [^I32 vf1 (fb-u16 b (+ st 4)) ^I32 vf2 (fb-u16 b (+ st 6))
+            ^I32 s1 (vi-value-size vf1) ^I32 s2 (vi-value-size vf2)]
+        (if (== fmt 1)
+          (let [^I32 sets (fb-u16 b (+ st 8)) ^:mut ^I32 i2 0]
+            (while (< i2 sets)
+              (let [^I32 ps (+ st (fb-u16 b (+ (+ st 10) (* i2 2)))) ^:mut ^I32 n2 (fb-u16 b ps) ^:mut ^I32 j 0]
+                (if (== (vi-first-visit seen ps gpos) 0) (set n2 0))
+                (while (< j n2)
+                  (let [^I32 rec2 (+ (+ ps 2) (* j (+ 2 (+ s1 s2))))]
+                    (vi-patch-value b (+ rec2 2) vf1 ps gpos coords store out tstart)
+                    (vi-patch-value b (+ (+ rec2 2) s1) vf2 ps gpos coords store out tstart)
+                    (set j (+ j 1))))
+                (set i2 (+ i2 1))))))
+        (if (== fmt 2)
+          (let [^I32 c1 (fb-u16 b (+ st 12)) ^I32 c2 (fb-u16 b (+ st 14)) ^:mut ^I32 i3 0]
+            (while (< i3 (* c1 c2))
+              (let [^I32 rec3 (+ (+ st 16) (* i3 (+ s1 s2)))]
+                (vi-patch-value b rec3 vf1 st gpos coords store out tstart)
+                (vi-patch-value b (+ rec3 s1) vf2 st gpos coords store out tstart)
+                (set i3 (+ i3 1))))))))
+    (if (and (== ltype 3) (== fmt 1))
+      (let [^I32 n4 (fb-u16 b (+ st 4)) ^:mut ^I32 i4 0]
+        (while (< i4 n4)
+          (let [^I32 e (fb-u16 b (+ (+ st 6) (* i4 4))) ^I32 x (fb-u16 b (+ (+ st 8) (* i4 4)))]
+            (if (> e 0) (vi-patch-anchor b (+ st e) gpos coords store seen out tstart))
+            (if (> x 0) (vi-patch-anchor b (+ st x) gpos coords store seen out tstart))
+            (set i4 (+ i4 1))))))
+    (if (and (or (== ltype 4) (== ltype 6)) (== fmt 1))
+      (let [^I32 classes5 (fb-u16 b (+ st 6)) ^I32 marks5 (+ st (fb-u16 b (+ st 8)))
+            ^I32 bases (+ st (fb-u16 b (+ st 10)))]
+        (vi-patch-marks b marks5 gpos coords store seen out tstart)
+        (vi-patch-anchors b bases (fb-u16 b bases) classes5 gpos coords store seen out tstart)))
+    (if (and (== ltype 5) (== fmt 1))
+      (let [^I32 classes6 (fb-u16 b (+ st 6)) ^I32 marks6 (+ st (fb-u16 b (+ st 8)))
+            ^I32 ligs (+ st (fb-u16 b (+ st 10))) ^I32 nl (fb-u16 b ligs) ^:mut ^I32 i6 0]
+        (vi-patch-marks b marks6 gpos coords store seen out tstart)
+        (while (< i6 nl)
+          (let [^I32 la (+ ligs (fb-u16 b (+ (+ ligs 2) (* i6 2))))]
+            (vi-patch-anchors b la (fb-u16 b la) classes6 gpos coords store seen out tstart)
+            (set i6 (+ i6 1))))))
+    (return 0)))
+
+(defn ^I32 vi-patch-gpos [^Blob b ^Cells coords ^:mut ^Cells out ^I32 tstart]
+  (comment "`GPOS`, already copied to `out` at `tstart`, with every value and")
+  (comment "anchor that has a variation device moved to the instance. The")
+  (comment "deltas live in `GDEF`'s item variation store (version 1.3).")
+  (let [^I32 gpos (va-table b (vi-tag-gpos)) ^I32 gdef (va-table b (va-tag-gdef))]
+    (if (or (< gpos 0) (< gdef 0)) (return 0))
+    (if (< (fb-u16 b (+ gdef 2)) 3) (return 0))
+    (let [^I32 so (va-u32 b (+ gdef 14))]
+      (if (== so 0) (return 0))
+      (let [^I32 store (+ gdef so) ^I32 ll (+ gpos (fb-u16 b (+ gpos 8)))
+            ^I32 n (fb-u16 b ll) ^Cells seen (new-cells) ^:mut ^I32 i 0]
+        (cells-fill seen (va-table-len b (vi-tag-gpos)) 0)
+        (while (< i n)
+          (let [^I32 lk (+ ll (fb-u16 b (+ (+ ll 2) (* i 2)))) ^I32 ltype (fb-u16 b lk)
+                ^I32 sc (fb-u16 b (+ lk 4)) ^:mut ^I32 s 0]
+            (while (< s sc)
+              (do (vi-patch-subtable b ltype (+ lk (fb-u16 b (+ (+ lk 6) (* s 2)))) gpos coords store seen out tstart)
+                  (set s (+ s 1))))
+            (set i (+ i 1))))
+        (return 1)))))
+
+;; --------------------------------------------------------------- metrics
+
+(defn ^I32 vi-mvar [^Blob b ^I32 tag ^Cells coords ^:mut ^Cells out ^I32 at]
+  (comment "The 16-bit field at `at` of the output moved by `MVAR`'s `tag`.")
+  (let [^I32 d (va-units (va-metric-delta b tag coords))]
+    (if (!= d 0)
+      (let [^I32 was (vi-get16 out at)]
+        (vi-set16 out at (vi-clamp16 (+ was d)))))
+    (return d)))
+
+(defn ^I32 vi-tag [^I32 a ^I32 b2 ^I32 c ^I32 d]
+  (return (+ (* a 16777216) (+ (* b2 65536) (+ (* c 256) d)))))
+
+;; ------------------------------------------------------------ the glyphs
+;;
+;; A DERIVED FACE'S OUTLINES ARE MADE WHERE THEY ARE EMBEDDED. Shaping and
+;; layout read only its metrics; the PDF embeds a subset; so the subsetter
+;; (`nome.fontsubset`) asks for each glyph it keeps here -- a hundred, not
+;; the font's thousands -- and every other reader of `glyf` sees the base's.
+
+(defn ^I32 vi-synth [^:mut ^Cells pts ^Cells ends ^:mut ^Cells comps ^I32 nc ^I32 flags ^I32 upem]
+  (comment "The synthesis `flags` ask for, applied to a glyph's points or,")
+  (comment "for a composite, its components' offsets.")
+  (if (> nc 0)
+    (do (if (== (bit-and flags (vi-bold)) (vi-bold)) (vi-embolden pts ends (quot upem 48)))
+        (if (== (bit-and flags (vi-oblique)) (vi-oblique)) (vi-shear pts 3))))
+  (if (< nc 0)
+    (if (== (bit-and flags (vi-oblique)) (vi-oblique))
+      (let [^:mut ^I32 c 0]
+        (while (< c (quot (cells-len comps) (vi-comp-stride)))
+          (let [^I32 cat (* c (vi-comp-stride))]
+            (if (== (bit-and (cells-at comps cat) 2) 2)
+              (let [^I32 lean (i32 (va-div-round (i64 (cells-at comps (+ cat 3))) (i64 4)))]
+                (cells-set comps (+ cat 2) (+ (cells-at comps (+ cat 2)) lean))))
+            (set c (+ c 1)))))))
+  (return 0))
+
+(defn ^I32 vi-box-add [^:mut ^Cells box ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  (comment "Fold a rectangle into `box` (xMin yMin xMax yMax seen).")
+  (if (== (cells-at box 4) 0)
+    (do (cells-set box 0 x0) (cells-set box 1 y0) (cells-set box 2 x1) (cells-set box 3 y1)
+        (cells-set box 4 1) (return 0)))
+  (if (< x0 (cells-at box 0)) (cells-set box 0 x0))
+  (if (< y0 (cells-at box 1)) (cells-set box 1 y0))
+  (if (> x1 (cells-at box 2)) (cells-set box 2 x1))
+  (if (> y1 (cells-at box 3)) (cells-set box 3 y1))
+  (return 0))
+
+(defn ^I32 vi-coords-of [^Cells st ^:mut ^Cells coords]
+  (cells-drop coords 0)
+  (let [^I32 n (cells-at st 4) ^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push coords (cells-at st (+ 5 i))) (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 vi-glyph-box [^Blob b ^I32 g ^Cells st ^I32 depth ^:mut ^Cells box]
+  (comment "Glyph `g` as the derived face draws it, its bounds folded into")
+  (comment "`box` (xMin yMin xMax yMax, then 1 once anything is in it). A")
+  (comment "composite's are its components' at their moved offsets, a")
+  (comment "scaled one's corners carried through its matrix.")
+  (if (> depth 8) (return 0))
+  (let [^Cells coords (new-cells) ^Cells pts (new-cells) ^Cells ends (new-cells)
+        ^Cells comps (new-cells) ^Cells phantom (new-cells)]
+    (vi-coords-of st coords)
+    (let [^I32 nc (vi-glyph-points b g coords (vi-base-metric b st g 0) (vi-base-metric b st g 1)
+                                   pts ends comps phantom)]
+      (vi-synth pts ends comps nc (cells-at st 0) (cells-at st 1))
+      (if (> nc 0)
+        (let [^Cells own (new-cells) ^I32 npts (vi-bounds pts own)]
+          (if (> npts 0) (vi-box-add box (cells-at own 0) (cells-at own 1) (cells-at own 2) (cells-at own 3)))))
+      (if (< nc 0)
+        (let [^:mut ^I32 c 0]
+          (while (< c (quot (cells-len comps) (vi-comp-stride)))
+            (let [^I32 cat (* c (vi-comp-stride)) ^Cells kid (new-cells) ^:mut ^I32 dx 0 ^:mut ^I32 dy 0]
+              (cells-push kid 0) (cells-push kid 0) (cells-push kid 0) (cells-push kid 0) (cells-push kid 0)
+              (vi-glyph-box b (cells-at comps (+ cat 1)) st (+ depth 1) kid)
+              (if (== (bit-and (cells-at comps cat) 2) 2)
+                (do (set dx (cells-at comps (+ cat 2))) (set dy (cells-at comps (+ cat 3)))))
+              (if (== (cells-at kid 4) 1)
+                (let [^:mut ^I32 corner 0]
+                  (while (< corner 4)
+                    (let [^:mut ^I32 x (cells-at kid 0) ^:mut ^I32 y (cells-at kid 1)]
+                      (if (>= corner 2) (set x (cells-at kid 2)))
+                      (if (== (rem corner 2) 1) (set y (cells-at kid 3)))
+                      (let [^I32 tx (+ (i32 (va-div-round (+ (* (i64 (cells-at comps (+ cat 4))) (i64 x))
+                                                              (* (i64 (cells-at comps (+ cat 6))) (i64 y))) (i64 16384))) dx)
+                            ^I32 ty (+ (i32 (va-div-round (+ (* (i64 (cells-at comps (+ cat 5))) (i64 x))
+                                                              (* (i64 (cells-at comps (+ cat 7))) (i64 y))) (i64 16384))) dy)]
+                        (vi-box-add box tx ty tx ty))
+                      (set corner (+ corner 1))))))
+              (set c (+ c 1))))))
+      (return nc))))
+
+(defn ^:pub ^I32 vi-glyph-encode [^Blob b ^I32 g ^Cells st ^:mut ^Cells out]
+  (comment "Derived glyph `g` -- moved to the instance, synthesized -- as")
+  (comment "`glyf` bytes onto `out`, padded to four. Answers its left side")
+  (comment "bearing for the subset's `hmtx`: its new xMin less its moved")
+  (comment "left phantom point. An empty glyph writes nothing.")
+  (let [^Cells coords (new-cells) ^Cells pts (new-cells) ^Cells ends (new-cells)
+        ^Cells comps (new-cells) ^Cells phantom (new-cells) ^Cells box (new-cells)]
+    (vi-coords-of st coords)
+    (let [^I32 nc (vi-glyph-points b g coords (vi-base-metric b st g 0) (vi-base-metric b st g 1)
+                                   pts ends comps phantom)
+          ^I32 p0 (va-round16 (+ (* (i64 (cells-at phantom 0)) (i64 65536)) (i64 (cells-at phantom 1))))]
+      (if (== nc 0) (return 0))
+      (vi-synth pts ends comps nc (cells-at st 0) (cells-at st 1))
+      (if (> nc 0)
+        (do (vi-bounds pts box)
+            (vi-encode-simple b (cells-at phantom 4) pts ends box out)))
+      (if (< nc 0)
+        (let [^I32 glyf (va-table b (vi-tag-glyf))]
+          (cells-push box 0) (cells-push box 0) (cells-push box 0) (cells-push box 0) (cells-push box 0)
+          (vi-glyph-box b g st 0 box)
+          (vi-encode-composite b comps (cells-at phantom 4) (+ glyf (vi-loca b (+ g 1))) box out)))
+      (while (!= (rem (cells-len out) 4) 0) (cells-push out 0))
+      (return (- (cells-at box 0) p0)))))
+
+;; --------------------------------------------------------------- derive
+
+(defn ^I64 vi-sum [^Cells c ^I32 at ^I32 n]
+  (comment "A table checksum over `n` cells of bytes at `at`.")
+  (let [^:mut ^I64 acc (i64 0) ^:mut ^I32 i 0 ^I64 wrap (* (i64 65536) (i64 65536))]
+    (while (< i n)
+      (let [^I32 r (rem i 4) ^:mut ^I64 place (i64 1)]
+        (if (== r 0) (set place (i64 16777216)))
+        (if (== r 1) (set place (i64 65536)))
+        (if (== r 2) (set place (i64 256)))
+        (set acc (rem (+ acc (* (i64 (cells-at c (+ at i))) place)) wrap))
+        (set i (+ i 1))))
+    (return acc)))
+
+(defn ^I32 vi-copy-table [^Blob b ^I32 tag ^:mut ^Cells out]
+  (let [^I32 at (va-table b tag)]
+    (if (< at 0) (return 0))
+    (vi-copy b at (va-table-len b tag) out)
+    (return 1)))
+
+(defn ^:pub ^I32 vi-derive [^Blob b ^I32 base ^Cells key ^:mut ^Bytes out]
+  (comment "Face `base` (whose program is `b`) derived at `key`: the")
+  (comment "PREFIX of the derived program into `out`, which the host")
+  (comment "completes by appending `b` itself. The prefix is a table")
+  (comment "directory over both -- the base's own tables, unchanged, at")
+  (comment "their offsets past the prefix -- and the tables an instance")
+  (comment "changes: `hmtx` (`HVAR`, or the phantom points), `hhea`, `OS/2`")
+  (comment "and `post` (`MVAR`), `GPOS` (variation devices), with the key")
+  (comment "(`nmDV`) and a pointer to the base's own `hmtx` (`nmDH`). So a")
+  (comment "face is derived in a few hundred bytes and no outline is")
+  (comment "touched until a subset asks (`vi-glyph-encode`). Answers 1, or")
+  (comment "0 -- `out` empty -- for a program without `glyf` or a key that")
+  (comment "is not this font's.")
+  (bytes-drop out 0)
+  (let [^I32 glyf (va-table b (vi-tag-glyf)) ^I32 head (va-table b (vi-tag-head))
+        ^I32 hhea (va-table b (vi-tag-hhea)) ^I32 hmtx (va-table b (vi-tag-hmtx))
+        ^I32 maxp (va-table b (vi-tag-maxp)) ^I32 loca (va-table b (vi-tag-loca))
+        ^I32 axes (va-axis-count b)]
+    (if (or (< glyf 0) (or (< head 0) (or (< hhea 0) (or (< hmtx 0) (or (< maxp 0) (< loca 0)))))) (return 0))
+    (if (< (cells-len key) 2) (return 0))
+    (if (!= (cells-at key 1) axes) (return 0))
+    (if (!= (cells-len key) (+ 2 axes)) (return 0))
+    (if (>= (vi-key-of b (new-cells)) 0) (return 0))
+    (let [^Cells user (new-cells) ^Cells coords (new-cells) ^Cells st (new-cells)
+          ^I32 ng (fb-u16 b (+ maxp 4)) ^I32 nhm (fb-u16 b (+ hhea 34))
+          ^Cells body (new-cells) ^Cells news (new-cells) ^:mut ^I32 variable 0]
+      (if (or (== nhm 0) (> (+ (* 4 nhm) (* 2 (- ng nhm))) (va-table-len b (vi-tag-hmtx)))) (return 0))
+      (let [^:mut ^I32 a 0]
+        (while (< a axes) (do (cells-push user (cells-at key (+ a 2))) (set a (+ a 1)))))
+      (va-coords b user coords)
+      (if (and (> axes 0) (== (va-is-default coords) 0)) (set variable 1))
+      (comment "The state `vi-glyph-encode` reads, for the phantom points.")
+      (cells-push st (cells-at key 0)) (cells-push st (fb-u16 b (+ head 18)))
+      (cells-push st hmtx) (cells-push st nhm) (cells-push st (cells-len coords))
+      (let [^:mut ^I32 c 0]
+        (while (< c (cells-len coords)) (do (cells-push st (cells-at coords c)) (set c (+ c 1)))))
+      (comment "1. The new tables, end to end in `body`: [tag start length] in `news`.")
+      (let [^I32 kat (cells-len body) ^:mut ^I32 k 0]
+        (vi-put16 body 1) (vi-put16 body base) (vi-put16 body (cells-len key))
+        (while (< k (cells-len key)) (do (vi-put32 body (cells-at key k)) (set k (+ k 1))))
+        (vi-put16 body nhm)
+        (cells-push news (vi-tag-key)) (cells-push news kat) (cells-push news (- (cells-len body) kat))
+        (while (!= (rem (cells-len body) 4) 0) (cells-push body 0)))
+      (if (== variable 1)
+        (let [^I32 mat (cells-len body) ^:mut ^I32 g 0 ^:mut ^I32 advmax 0]
+          (while (< g ng)
+            (let [^I32 a0 (vi-base-metric b st g 0) ^I32 l0 (vi-base-metric b st g 1) ^:mut ^I32 adv a0]
+              (if (== (va-has-hvar b) 1)
+                (set adv (+ a0 (va-units (va-advance-delta b g coords))))
+                (let [^Cells pts (new-cells) ^Cells ends (new-cells) ^Cells comps (new-cells) ^Cells ph (new-cells)]
+                  (vi-glyph-points b g coords a0 l0 pts ends comps ph)
+                  (set adv (va-round16 (- (+ (* (i64 (cells-at ph 2)) (i64 65536)) (i64 (cells-at ph 3)))
+                                          (+ (* (i64 (cells-at ph 0)) (i64 65536)) (i64 (cells-at ph 1))))))))
+              (if (< adv 0) (set adv 0))
+              (if (> adv advmax) (set advmax adv))
+              (vi-put16 body adv) (vi-put16 body l0)
+              (set g (+ g 1))))
+          (cells-push news (vi-tag-hmtx)) (cells-push news mat) (cells-push news (- (cells-len body) mat))
+          (while (!= (rem (cells-len body) 4) 0) (cells-push body 0))
+          (let [^I32 hat (cells-len body)]
+            (vi-copy-table b (vi-tag-hhea) body)
+            (vi-set16 body (+ hat 10) advmax)
+            (vi-set16 body (+ hat 34) ng)
+            (vi-mvar b (vi-tag 104 97 115 99) coords body (+ hat 4))
+            (vi-mvar b (vi-tag 104 100 115 99) coords body (+ hat 6))
+            (vi-mvar b (vi-tag 104 108 103 112) coords body (+ hat 8))
+            (vi-mvar b (vi-tag 104 99 114 115) coords body (+ hat 18))
+            (vi-mvar b (vi-tag 104 99 114 110) coords body (+ hat 20))
+            (vi-mvar b (vi-tag 104 99 111 102) coords body (+ hat 22))
+            (cells-push news (vi-tag-hhea)) (cells-push news hat) (cells-push news (- (cells-len body) hat))
+            (while (!= (rem (cells-len body) 4) 0) (cells-push body 0)))
+          (if (>= (va-table b (vi-tag-os2)) 0)
+            (let [^I32 oat (cells-len body) ^I32 olen (va-table-len b (vi-tag-os2))
+                  ^I32 wi (va-axis-index b (va-tag-wght)) ^I32 di (va-axis-index b (va-tag-wdth))]
+              (vi-copy-table b (vi-tag-os2) body)
+              (if (and (>= wi 0) (>= olen 8))
+                (let [^I32 w (va-round16 (i64 (cells-at key (+ wi 2))))]
+                  (if (and (>= w 1) (<= w 1000)) (vi-set16 body (+ oat 4) w))))
+              (if (and (>= di 0) (>= olen 8))
+                (let [^I32 wd (va-round16 (* (i64 (cells-at key (+ di 2))) (i64 10)))
+                      ^:mut ^I32 cls 9]
+                  (comment "The nearest of OS/2's nine width classes (50%, 62.5%,")
+                  (comment "75%, 87.5%, 100%, 112.5%, 125%, 150%, 200%), at tenths.")
+                  (if (< wd 1750) (set cls 8)) (if (< wd 1375) (set cls 7))
+                  (if (< wd 1188) (set cls 6)) (if (< wd 1063) (set cls 5))
+                  (if (< wd 938) (set cls 4)) (if (< wd 813) (set cls 3))
+                  (if (< wd 688) (set cls 2)) (if (< wd 563) (set cls 1))
+                  (vi-set16 body (+ oat 6) cls)))
+              (if (>= olen 30)
+                (do (vi-mvar b (vi-tag 115 98 120 115) coords body (+ oat 10))
+                    (vi-mvar b (vi-tag 115 98 121 115) coords body (+ oat 12))
+                    (vi-mvar b (vi-tag 115 98 120 111) coords body (+ oat 14))
+                    (vi-mvar b (vi-tag 115 98 121 111) coords body (+ oat 16))
+                    (vi-mvar b (vi-tag 115 112 120 115) coords body (+ oat 18))
+                    (vi-mvar b (vi-tag 115 112 121 115) coords body (+ oat 20))
+                    (vi-mvar b (vi-tag 115 112 120 111) coords body (+ oat 22))
+                    (vi-mvar b (vi-tag 115 112 121 111) coords body (+ oat 24))
+                    (vi-mvar b (vi-tag 115 116 114 115) coords body (+ oat 26))
+                    (vi-mvar b (vi-tag 115 116 114 111) coords body (+ oat 28))))
+              (if (>= olen 78)
+                (do (vi-mvar b (vi-tag 104 97 115 99) coords body (+ oat 68))
+                    (vi-mvar b (vi-tag 104 100 115 99) coords body (+ oat 70))
+                    (vi-mvar b (vi-tag 104 108 103 112) coords body (+ oat 72))
+                    (vi-mvar b (vi-tag 104 99 108 97) coords body (+ oat 74))
+                    (vi-mvar b (vi-tag 104 99 108 100) coords body (+ oat 76))))
+              (if (>= olen 90)
+                (do (vi-mvar b (vi-tag 120 104 103 116) coords body (+ oat 86))
+                    (vi-mvar b (vi-tag 99 112 104 116) coords body (+ oat 88))))
+              (cells-push news (vi-tag-os2)) (cells-push news oat) (cells-push news olen)
+              (while (!= (rem (cells-len body) 4) 0) (cells-push body 0))))
+          (if (>= (va-table-len b (vi-tag-post)) 12)
+            (let [^I32 pat (cells-len body)]
+              (vi-copy-table b (vi-tag-post) body)
+              (vi-mvar b (vi-tag 117 110 100 111) coords body (+ pat 8))
+              (vi-mvar b (vi-tag 117 110 100 115) coords body (+ pat 10))
+              (cells-push news (vi-tag-post)) (cells-push news pat) (cells-push news (- (cells-len body) pat))
+              (while (!= (rem (cells-len body) 4) 0) (cells-push body 0))))
+          (if (>= (va-table b (vi-tag-gpos)) 0)
+            (let [^I32 gat (cells-len body)]
+              (vi-copy-table b (vi-tag-gpos) body)
+              (vi-patch-gpos b coords body gat)
+              (cells-push news (vi-tag-gpos)) (cells-push news gat) (cells-push news (- (cells-len body) gat))
+              (while (!= (rem (cells-len body) 4) 0) (cells-push body 0))))))
+      (comment "2. The directory: every base table no new one replaces, the")
+      (comment "new ones, and `nmDH` at the base's `hmtx`; in tag order.")
+      (let [^Cells dir (new-cells) ^I32 nt (fb-u16 b 4) ^:mut ^I32 t 0]
+        (while (< t nt)
+          (let [^I32 rec (+ 12 (* t 16)) ^I32 tag (va-u32 b rec) ^:mut ^I32 replaced 0 ^:mut ^I32 j 0]
+            (while (< j (cells-len news))
+              (do (if (== (cells-at news j) tag) (set replaced 1)) (set j (+ j 3))))
+            (if (or (== tag (vi-tag-key)) (== tag (vi-tag-hmtx0))) (set replaced 1))
+            (if (and (== replaced 0) (>= (va-table b tag) 0))
+              (do (cells-push dir tag) (cells-push dir -1) (cells-push dir rec)))
+            (set t (+ t 1))))
+        (cells-push dir (vi-tag-hmtx0)) (cells-push dir -1) (cells-push dir (va-dir b (vi-tag-hmtx)))
+        (let [^:mut ^I32 jn 0]
+          (while (< jn (cells-len news))
+            (do (cells-push dir (cells-at news jn)) (cells-push dir jn) (cells-push dir 0))
+            (set jn (+ jn 3))))
+        (comment "Insertion sort by tag: a font has some twenty tables.")
+        (let [^I32 rows (quot (cells-len dir) 3) ^:mut ^I32 s 1]
+          (while (< s rows)
+            (let [^I32 tg (cells-at dir (* s 3)) ^I32 src (cells-at dir (+ (* s 3) 1)) ^I32 rr (cells-at dir (+ (* s 3) 2))
+                  ^:mut ^I32 q (- s 1)]
+              (while (and (>= q 0) (> (cells-at dir (* q 3)) tg))
+                (do (cells-set dir (* (+ q 1) 3) (cells-at dir (* q 3)))
+                    (cells-set dir (+ (* (+ q 1) 3) 1) (cells-at dir (+ (* q 3) 1)))
+                    (cells-set dir (+ (* (+ q 1) 3) 2) (cells-at dir (+ (* q 3) 2)))
+                    (set q (- q 1))))
+              (cells-set dir (* (+ q 1) 3) tg) (cells-set dir (+ (* (+ q 1) 3) 1) src)
+              (cells-set dir (+ (* (+ q 1) 3) 2) rr)
+              (set s (+ s 1))))
+          (comment "3. The prefix: header, directory, the new tables. Its")
+          (comment "length is what every base table's offset moves by.")
+          (let [^Cells file (new-cells) ^I32 prefix (+ (+ 12 (* rows 16)) (cells-len body))
+                ^:mut ^I32 pw 1 ^:mut ^I32 e 0 ^:mut ^I32 r 0]
+            (while (<= (* pw 2) rows) (do (set pw (* pw 2)) (set e (+ e 1))))
+            (vi-put32 file 65536) (vi-put16 file rows) (vi-put16 file (* pw 16)) (vi-put16 file e)
+            (vi-put16 file (- (* rows 16) (* pw 16)))
+            (while (< r rows)
+              (let [^I32 tg (cells-at dir (* r 3)) ^I32 ni (cells-at dir (+ (* r 3) 1))]
+                (vi-put32 file tg)
+                (if (>= ni 0)
+                  (let [^I32 bat (cells-at news (+ ni 1)) ^I32 blen (cells-at news (+ ni 2))
+                        ^I64 sum (vi-sum body bat blen)]
+                    (vi-put32w file sum)
+                    (vi-put32 file (+ (+ 12 (* rows 16)) bat))
+                    (vi-put32 file blen))
+                  (let [^I32 brec (cells-at dir (+ (* r 3) 2))]
+                    (vi-copy b (+ brec 4) 4 file)
+                    (vi-put32 file (+ prefix (va-u32 b (+ brec 8))))
+                    (vi-copy b (+ brec 12) 4 file)))
+                (set r (+ r 1))))
+            (let [^:mut ^I32 m 0]
+              (while (< m (cells-len body)) (do (cells-push file (cells-at body m)) (set m (+ m 1)))))
+            (let [^:mut ^I32 m2 0]
+              (while (< m2 (cells-len file)) (do (bytes-push out (cells-at file m2)) (set m2 (+ m2 1)))))
+            (return 1)))))))

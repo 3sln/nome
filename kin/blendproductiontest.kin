@@ -47,7 +47,7 @@
  (let [^Blob mode (text-blob "multiply") ^Blob automatic (text-blob "auto") ^Cells a (new-cells) ^Cells b (new-cells)]
   (blend-sparse mode (us-mix-blend-mode) a) (blend-sparse automatic (us-isolation) b)
   (assert-eq (ut-slot-count) 125 "host dense table stays fixed")
-  (assert-eq (ut-extra-count) 40 "static controls add appearance and accent fields; column-span one more")
+  (assert-eq (ut-extra-count) 45 "static controls add appearance and accent fields; column-span one more; five font variation and synthesis fields (D1299)")
   (assert-eq (ut-extra-field (prop-mix-blend-mode)) 33 "mode routes independently")
   (assert-eq (ut-extra-field (prop-isolation)) 34 "isolation routes independently")
   (assert-eq (ut-blend-mode mode a 0) 1 "production used value")

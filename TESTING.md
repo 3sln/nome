@@ -239,7 +239,8 @@ Designed in SPEC §9 and §10; noted here so the harness covers them in one plac
   may miss words are listed with a reason in `test/textcomplete/known.json`
   (clipped on purpose, past the right edge, the reader's limits) and may not
   miss more. At runtime, `Projection.Sliced` (Go) counts the fragments a page
-  shows only a slice of.
+  shows only a slice of, and `MissingGlyphs` (every binding, D1299) the
+  characters no face could draw, which print as a visible `.notdef`.
 * **The cost of going through kin** (`bb bench`, SPEC §10). One representative
   function per BET is written by hand in Rust and kept as a comparator, and the
   two are measured against each other as a library. The corpus discipline

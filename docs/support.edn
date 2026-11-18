@@ -23,6 +23,9 @@
   {:name "Font features" :properties "font|font-family|font-size|font-style|font-weight|font-stretch|font-kerning|font-feature-settings|font-variant(-(alternates|caps|east-asian|ligatures|numeric|position))?"
    :status "partial" :note "Production OpenType features, WOFF/WOFF2 and pinned fallback; coverage depends on font programs and script."
    :refs ["D1161" "D1171" "D1195" "D1196" "D1202" "docs/fonts.md"]}
+  {:name "Variable fonts and synthesis" :properties "font-variation-settings|font-optical-sizing|font-synthesis(-(weight|style))?"
+   :status "partial" :note "TrueType variable fonts (fvar/avar/gvar/HVAR/MVAR, GPOS variation devices) are instanced per element from font-weight, font-stretch, font-style, font-optical-sizing and font-variation-settings; synthetic bold and oblique where a family lacks the face. CFF2 outlines print at the default instance; synthesis needs glyf outlines; font-synthesis-small-caps and -position are not applied."
+   :refs ["D1299" "docs/fonts.md"]}
   {:name "Overflow and ellipsis" :properties "overflow|overflow-x|overflow-y|text-overflow"
    :status "partial" :note "Print clipping and single-line ellipsis; no interactive scrolling."
    :refs ["D1172" "docs/research/css-overflow.md"]}

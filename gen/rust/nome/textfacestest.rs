@@ -155,10 +155,10 @@ fn test_the_coverage_rows_are_past_the_rest_of_the_memo() {
     let mut bad: i32 = 0;
     let mut i: i32 = 0;
     let cut: i32 = tf_memo_init(memo, 4, 2);
-    crate::port::assert_eq(cut, ((3 + (2 * 4)) + 2) + ((3 * 1024) + (2 * 128)), "nodes, weights, em squares, the count, the hash rows, then 128 a face");
+    crate::port::assert_eq(cut, (((3 + (2 * 4)) + 2) + ((3 * 1024) + (2 * 128))) + (((2 * 2) + 4) + (2 + (2 * 256))), "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node and the missing-glyph list (D1299)");
     crate::port::cells_set(memo, 10, 1000);
     crate::port::cells_set(memo, 11, 2048);
-    while i < (crate::port::cells_len(memo) - 256) {
+    while i < (crate::port::cells_len(memo) - (256 + (8 + 514))) {
         crate::port::cells_push(before, crate::port::cells_at(memo, i));
         i += 1;
     }
@@ -187,5 +187,144 @@ fn test_the_coverage_rows_are_past_the_rest_of_the_memo() {
     }
     crate::port::assert_eq(bad, 0, "and nothing before the coverage rows moved");
     crate::port::assert_eq(tf_upem(memo, 1), 2048, "face 1's em square is still its own");
-    crate::port::assert_eq(crate::port::cells_at(memo, crate::port::cells_len(memo) - 128), 0, "face 1's NUL is held, an answer of nought");
+    crate::port::assert_eq(crate::port::cells_at(memo, crate::port::cells_len(memo) - (128 + (8 + 514))), 0, "face 1's NUL is held, an answer of nought");
+}
+pub(crate) static VK_FONT: [i32; 144] = [
+    0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, 102, 118, 97, 114,
+    0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 116, 0, 1, 0, 0,
+    0, 16, 0, 2, 0, 5, 0, 20, 0, 0, 0, 0, 119, 103, 104, 116,
+    0, 100, 0, 0, 1, 144, 0, 0, 3, 132, 0, 0, 0, 0, 1, 0,
+    119, 100, 116, 104, 0, 50, 0, 0, 0, 100, 0, 0, 0, 150, 0, 0,
+    0, 0, 1, 0, 115, 108, 110, 116, 255, 244, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 1, 0, 111, 112, 115, 122, 0, 8, 0, 0,
+    0, 14, 0, 0, 0, 72, 0, 0, 0, 0, 1, 0, 105, 116, 97, 108,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0
+];
+pub(crate) fn vk_key(out: &mut crate::port::Cells, k: i32) -> i32 {
+    if k >= crate::port::cells_len(out) {
+        return -999;
+    }
+    return crate::port::cells_at(out, k);
+}
+pub(crate) fn vk_sparse(mut rows: &mut crate::port::Cells, el: i32, slot: i32, at: i32, n: i32) -> i32 {
+    crate::port::cells_push(rows, el);
+    crate::port::cells_push(rows, slot);
+    crate::port::cells_push(rows, at);
+    crate::port::cells_push(rows, n);
+    crate::port::cells_push(rows, -1);
+    return 0;
+}
+#[test]
+fn test_a_variable_face_is_keyed_by_the_element_style() {
+    let txt: &[u8] = &crate::port::text_blob("V700italicoblique 5deg75%'wght' 250, 'ZZZZ' 3noneoblique 30degSbold")[..];
+    let desc: &[u8] = &crate::port::text_blob("V;;;")[..];
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ftx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fb: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    while i < 144 {
+        crate::port::bytes_push(fb, VK_FONT[(i) as usize]);
+        i += 1;
+    }
+    css_tokenize(toks, desc);
+    fp_describe(desc, toks, ff, fnm, ftx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    i = 0;
+    while i < 8 {
+        node(nodes, nk_element(), -1);
+        crate::port::cells_push(sizes, 1024);
+        i += 1;
+    }
+    crate::port::cells_set(sizes, 6, 896);
+    blank(rows, 8);
+    put(rows, 0, us_font_family(), 0, 1);
+    put(rows, 1, us_font_family(), 0, 1);
+    put(rows, 2, us_font_family(), 0, 1);
+    put(rows, 3, us_font_family(), 0, 1);
+    put(rows, 4, us_font_family(), 0, 1);
+    put(rows, 5, us_font_family(), 0, 1);
+    put(rows, 6, us_font_family(), 0, 1);
+    put(rows, 7, us_font_family(), 0, 1);
+    put(rows, 0, us_font_weight(), 1, 3);
+    put(rows, 1, us_font_style(), 4, 6);
+    put(rows, 2, us_font_style(), 10, 12);
+    put(rows, 3, us_font_stretch(), 22, 3);
+    put(rows, 5, us_font_weight(), 1, 3);
+    put(rows, 7, us_font_style(), 49, 13);
+    let start: i32 = crate::port::cells_len(rows);
+    vk_sparse(rows, 4, us_font_variation_settings(), 25, 20);
+    vk_sparse(rows, 5, us_font_optical_sizing(), 45, 4);
+    crate::port::cells_push(rows, start);
+    crate::port::cells_push(rows, 2);
+    crate::port::cells_push(rows, -1156001);
+    tf_memo_init(memo, 8, 1);
+    crate::port::assert_eq(tf_vf_face(&(fb)[..], 0, 0, ff, fnm, memo), 1, "a variable face");
+    crate::port::assert_eq(tf_face_kind(memo, 0), 1, "kept as one");
+    tf_face_sizes(memo, sizes, 1024);
+    crate::port::assert_eq(tf_derive_key(txt, rows, nodes, ff, memo, 0, 0, out), 1, "weight 700 is an instance");
+    crate::port::assert_eq(vk_key(out, 0), 0, "no synthesis: the face reaches 900");
+    crate::port::assert_eq(vk_key(out, 1), 5, "five axes");
+    crate::port::assert_eq(vk_key(out, 2), 700 * 65536, "wght is the weight");
+    crate::port::assert_eq(vk_key(out, 3), 100 * 65536, "wdth the default");
+    crate::port::assert_eq(vk_key(out, 5), 16 * 65536, "opsz the used size, 16px");
+    tf_derive_key(txt, rows, nodes, ff, memo, 1, 0, out);
+    crate::port::assert_eq(vk_key(out, 6), 65536, "italic is ital 1");
+    crate::port::assert_eq(vk_key(out, 4), 0, "and leaves slnt where ital answers");
+    tf_derive_key(txt, rows, nodes, ff, memo, 2, 0, out);
+    crate::port::assert_eq(vk_key(out, 4), -5 * 65536, "oblique 5deg is slnt -5");
+    crate::port::assert_eq(vk_key(out, 6), 0, "and not ital");
+    crate::port::assert_eq(vk_key(out, 0), 0, "nor a synthetic oblique");
+    tf_derive_key(txt, rows, nodes, ff, memo, 3, 0, out);
+    crate::port::assert_eq(vk_key(out, 3), 75 * 65536, "font-stretch 75% is wdth 75");
+    tf_derive_key(txt, rows, nodes, ff, memo, 4, 0, out);
+    crate::port::assert_eq(vk_key(out, 2), 250 * 65536, "font-variation-settings sets wght; an axis the font lacks is no axis");
+    tf_derive_key(txt, rows, nodes, ff, memo, 5, 0, out);
+    crate::port::assert_eq(vk_key(out, 5), 14 * 65536, "font-optical-sizing: none leaves opsz at its default");
+    crate::port::assert_eq(tf_derive_key(txt, rows, nodes, ff, memo, 6, 0, out), 0, "14px and nothing else asked is the face as it is");
+    tf_derive_key(txt, rows, nodes, ff, memo, 7, 0, out);
+    crate::port::assert_eq(vk_key(out, 4), -12 * 65536, "an angle past the face's range is clamped to it");
+}
+#[test]
+fn test_a_static_face_is_synthesized_where_it_lacks_the_style() {
+    let txt: &[u8] = &crate::port::text_blob("V700italicoblique 5deg75%'wght' 250, 'ZZZZ' 3noneoblique 30degSbold")[..];
+    let desc: &[u8] = &crate::port::text_blob("S;400;normal;normal")[..];
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ftx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    css_tokenize(toks, desc);
+    fp_describe(desc, toks, ff, fnm, ftx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    while i < 4 {
+        node(nodes, nk_element(), -1);
+        i += 1;
+    }
+    blank(rows, 4);
+    put(rows, 0, us_font_weight(), 63, 4);
+    put(rows, 1, us_font_style(), 4, 6);
+    put(rows, 2, us_font_weight(), 63, 4);
+    put(rows, 3, us_font_weight(), 1, 3);
+    let start: i32 = crate::port::cells_len(rows);
+    vk_sparse(rows, 2, us_font_synthesis_weight(), 45, 4);
+    vk_sparse(rows, 3, us_font_synthesis(), 4, 0);
+    crate::port::cells_push(rows, start);
+    crate::port::cells_push(rows, 2);
+    crate::port::cells_push(rows, -1156001);
+    tf_memo_init(memo, 4, 1);
+    crate::port::assert_eq(tf_derive_key(txt, rows, nodes, ff, memo, 0, 0, out), 1, "bold in a face that stops at 400");
+    crate::port::assert_eq((vk_key(out, 0) * 10) + vk_key(out, 1), 10, "is a synthetic bold, no axes");
+    tf_derive_key(txt, rows, nodes, ff, memo, 1, 0, out);
+    crate::port::assert_eq(vk_key(out, 0), 2, "italic in an upright face is a synthetic oblique");
+    crate::port::assert_eq(tf_derive_key(txt, rows, nodes, ff, memo, 2, 0, out), 0, "font-synthesis-weight: none");
+    crate::port::assert_eq(tf_derive_key(txt, rows, nodes, ff, memo, 3, 0, out), 1, "an empty font-synthesis names nothing to forbid");
 }

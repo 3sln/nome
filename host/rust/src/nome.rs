@@ -26,6 +26,8 @@ use crate::nome::blocklayout;
 use crate::nome::paintfill;
 use crate::nome::layoutfill;
 use crate::nome::textpass;
+use crate::nome::textfaces;
+use crate::nome::faceinstance;
 use crate::nome::projloop;
 use crate::nome::emitloop;
 use crate::nome::emitfile;
@@ -888,6 +890,10 @@ pub struct Projection {
     geo: port::Cells,
     prog: i32,
     medium: Medium,
+    /// The missing-glyph warning (D1299): distinct characters no face had,
+    /// and the same in words. See `missing_glyphs`.
+    missing: i32,
+    missing_text: String,
 }
 
 impl Projection {
@@ -895,7 +901,7 @@ impl Projection {
         let mut paint=self.paint_inputs(e,d);
         let (pictures,bgbase)=d.emission_pictures(e,&mut self.geo);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
-        let pages=self.pages; let (fdesc,mut fspan)=d.face_table(); let fb:Vec<&[u8]>=d.faces.iter().map(|f|&f.sfnt[..]).collect();
+        let pages=self.pages; let (fdesc,mut fspan)=d.face_table(); let fb:Vec<&[u8]>=d.faces.iter().chain(d.derived.iter()).map(|f|&f.sfnt[..]).collect();
         emitfile::ef_svg_project(&mut paint.steps,&mut paint.colours,&mut paint.borders,&mut paint.radii,
             &mut paint.images,&mut paint.lattice,&mut paint.index,&mut self.placed,&mut self.windows,&mut self.frags,
             &mut self.texts,&mut self.runs,self.mode,&mut self.geo,pages,&pb,bgbase,&mut paint.tags,&fb,&fdesc,&mut fspan,&mut self.uni,&mut self.svg);
@@ -921,6 +927,14 @@ impl Projection {
     }
     pub fn boxes(&self) -> i32 { self.boxes }
     pub fn pages(&self) -> i32 { self.pages }
+    /// How many distinct characters no face could draw (D1299): the
+    /// missing-glyph warning. Each was drawn as a visible `.notdef`
+    /// (css-fonts-4's last resort). Nought when every character had a face;
+    /// at most 256 are counted. The Go host's `MissingGlyphs` has the rest.
+    pub fn missing_glyphs(&self) -> i32 { self.missing }
+    /// The same warning in words: each character or run and the
+    /// `font-family` list its elements tried. Empty when none.
+    pub fn missing_glyph_text(&self) -> String { self.missing_text.clone() }
     /// How many rounds the loop ran. TWO IS THE FLOOR: settling is a cycle of
     /// length one, so it takes two states to see it.
     pub fn rounds(&self) -> i32 { self.rounds }
@@ -1240,6 +1254,10 @@ pub struct Document {
     /// document declared them, and the same answers by RESOLVED URL — SPEC
     /// §5.3 rule 7 for a parsed font.
     faces: Vec<Face>,
+    /// D1299: the DERIVED faces kin's `tf_derive_plan` asked for and
+    /// `vi_derive` made, after `faces` in the face table; not bundled. See
+    /// the Go host's `deriveFaces`.
+    derived: Vec<Face>,
     face_by_url: HashMap<String, Face>,
     ords: Vec<(i32, port::Cells)>,
     cfg: Config,
@@ -1304,6 +1322,7 @@ impl Document {
             css_images: HashMap::new(),
             css_density: HashMap::new(),
             faces: Vec::new(),
+            derived: Vec::new(),
             face_by_url: HashMap::new(),
             ords: Vec::new(),
             cfg,
@@ -1614,7 +1633,7 @@ impl Engine {
         let (pictures,bg_base)=d.emission_pictures(self,&mut p.geo);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
         let (mut boxes,kids,root)=d.boxes.take().unwrap();
-        let fb: Vec<&[u8]> = d.faces.iter().map(|f| &f.sfnt[..]).collect();
+        let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let mut out = port::Cells::new();
         let pages = p.pages();
         let mut raster_budget=port::Cells::new();crate::nome::limits::lk_budget_copy(&mut d.limit_counters.borrow_mut(),&mut raster_budget);
@@ -1669,8 +1688,9 @@ impl Engine {
         let root_box = d.box_tree(self);
         let mut wmd = d.wm_table();
         let mut imgs = d.image_table();
-        let (fdesc, mut fspan) = d.face_table();
         d.used();
+        d.derive_faces();
+        let (fdesc, mut fspan) = d.face_table();
         let (mut boxes, mut kids, _) = d.boxes.take().unwrap();
         let mut brk = port::Cells::new();
         let mut frags = port::Cells::new();
@@ -1681,7 +1701,7 @@ impl Engine {
         let mut uni = port::Cells::new();
         let mut out = port::Cells::new();
         let mut info = port::Cells::new();
-        let fb: Vec<&[u8]> = d.faces.iter().map(|f| &f.sfnt[..]).collect();
+        let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let mut cimg = d.css_image_table();
         let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
         projloop::pj_project(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
@@ -1716,7 +1736,14 @@ impl Engine {
             geo,
             prog: port::cells_at(&info, projloop::pj_info_progression()),
             medium: m,
+            missing: port::cells_at(&info, projloop::pj_info_missing()),
+            missing_text: String::new(),
         };
+        if projection.missing > 0 {
+            let mut msg = Vec::new();
+            projloop::pj_missing_text(&mut info, &d.ut_text, &mut d.ut_rows, &mut msg);
+            projection.missing_text = String::from_utf8_lossy(&msg).to_string();
+        }
         let mut cimg=d.css_image_table(); if emitfile::ef_svg_request(&mut imgs,&mut cimg)==1 { projection.prepare_svg(self,d); }
         projection
     }
@@ -2996,10 +3023,11 @@ impl Document {
         let mut bands = port::Cells::new();
         let mut wmd = self.wm_table();
         let mut imgs = self.image_table();
-        let (fdesc, mut fspan) = self.face_table();
         self.used();
+        self.derive_faces();
+        let (fdesc, mut fspan) = self.face_table();
         let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-        let fb: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
+        let fb: Vec<&[u8]> = self.faces.iter().chain(self.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let measured = textpass::tp_text_pass(&mut boxes, &mut kids, &mut self.nodes,
             &mut self.attrs, &mut self.text, &self.ut_text, &mut self.ut_rows,
             &mut self.ut_sizes, &mut self.ut_lens, &mut wmd, &mut imgs, &fb, &fdesc,
@@ -3237,13 +3265,50 @@ impl Document {
         pgen
     }
 
+    /// D1299: the derived faces the text asks for and the face table lacks,
+    /// planned by kin (`tf_derive_plan`) and made by kin (`vi_derive`); the
+    /// host appends. A plan that needs a pending face fills them first.
+    fn derive_faces(&mut self) {
+        for _round in 0..2 {
+            let (fdesc, mut fspan) = self.face_table();
+            let mut wants = port::Cells::new();
+            let n = {
+                let fb: Vec<&[u8]> = self.faces.iter().chain(self.derived.iter()).map(|f| &f.sfnt[..]).collect();
+                textfaces::tf_derive_plan(&mut self.nodes, &mut self.text, &self.ut_text,
+                    &mut self.ut_rows, &mut self.ut_sizes, self.cfg.root_font_size, &fb, &fdesc,
+                    &mut fspan, &mut wants)
+            };
+            if n < 0 { self.fill_faces(); continue; }
+            let mut at = 0;
+            let mut made = Vec::new();
+            while at < port::cells_len(&wants) {
+                let base = port::cells_at(&wants, at);
+                let k = port::cells_at(&wants, at + 1);
+                let mut key = port::Cells::new();
+                for i in 0..k { port::cells_push(&mut key, port::cells_at(&wants, at + 2 + i)); }
+                at += 2 + k;
+                let b = &self.faces[base as usize];
+                let mut out: Vec<u8> = Vec::new();
+                if faceinstance::vi_derive(&b.sfnt[..], base, &mut key, &mut out) == 1 {
+                    // The prefix kin wrote, then the base's own bytes.
+                    out.extend_from_slice(&b.sfnt[..]);
+                    made.push(Face{family: b.family.clone(), descr: b.descr.clone(),
+                        sfnt: std::borrow::Cow::Owned(out), kind: b.kind.clone(),
+                        units_per_em: b.units_per_em, url: String::new(), pending: false});
+                }
+            }
+            self.derived.extend(made);
+            return;
+        }
+    }
+
     /// SPEC §5.6's face table (D1054): every face's descriptor text
     /// concatenated, and a start and a length a face into it; the sfnts
     /// are `self.faces`' own, borrowed where a call wants them.
     fn face_table(&mut self) -> (Vec<u8>, port::Cells) {
         let mut fdesc = Vec::new();
         let mut fspan = port::Cells::new();
-        for f in &self.faces {
+        for f in self.faces.iter().chain(self.derived.iter()) {
             port::cells_push(&mut fspan, fdesc.len() as i32);
             port::cells_push(&mut fspan, f.descr.len() as i32);
             fdesc.extend_from_slice(f.descr.as_bytes());
@@ -3338,7 +3403,7 @@ impl Document {
     fn uf_fill(&mut self) {
         {
             let (fdesc, mut fspan) = self.face_table();
-            let faces: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
+            let faces: Vec<&[u8]> = self.faces.iter().chain(self.derived.iter()).map(|f| &f.sfnt[..]).collect();
             unitfaces::uf_viewport_fill(&faces, &fdesc, &mut fspan, &self.ut_text,
                              &mut self.ut_rows, &mut self.nodes,
                              &mut self.ut_sizes, &mut self.ut_lens,

@@ -18,7 +18,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-fontsubset.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in fontsubset outline cff metrics cmap fontbytes lu cells limits; do
+for m in fontsubset faceinstance gvar varmath outline cff metrics cmap fontbytes lu cells limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

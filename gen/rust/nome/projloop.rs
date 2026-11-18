@@ -29,6 +29,7 @@ use crate::nome::settle::*;
 use crate::nome::stickyposition::*;
 use crate::nome::substitute::*;
 use crate::nome::tablelayout::*;
+use crate::nome::textfaces::*;
 use crate::nome::textpass::*;
 use crate::nome::transformlayout::*;
 use crate::nome::unitfaces::*;
@@ -62,6 +63,191 @@ pub fn pj_info_progression() -> i32 {
 }
 pub fn pj_info_sliced() -> i32 {
     return 8;
+}
+pub fn pj_info_missing() -> i32 {
+    return 9;
+}
+pub fn pj_info_missing_more() -> i32 {
+    return 10;
+}
+pub fn pj_info_missing_list() -> i32 {
+    return 11;
+}
+pub(crate) fn pj_label(k: i32) -> i32 {
+    // `font-family: `, a byte at a time.
+    if k == 0 {
+        return 102;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 110;
+    }
+    if k == 3 {
+        return 116;
+    }
+    if k == 4 {
+        return 45;
+    }
+    if k == 5 {
+        return 102;
+    }
+    if k == 6 {
+        return 97;
+    }
+    if k == 7 {
+        return 109;
+    }
+    if k == 8 {
+        return 105;
+    }
+    if k == 9 {
+        return 108;
+    }
+    if k == 10 {
+        return 121;
+    }
+    if k == 11 {
+        return 58;
+    }
+    return 32;
+}
+pub(crate) fn pj_hex(mut out: &mut Vec<u8>, cp: i32) -> i32 {
+    // `U+` and the character in upper-case hex, four digits at least.
+    crate::port::bytes_push(out, 85);
+    crate::port::bytes_push(out, 43);
+    let mut digits: i32 = 4;
+    let mut v: i32 = 65535;
+    while (cp > v) && (digits < 6) {
+        digits += 1;
+        v = (v * 16) + 15;
+    }
+    let mut k: i32 = digits - 1;
+    while k >= 0 {
+        let mut d: i32 = cp;
+        let mut j: i32 = 0;
+        while j < k {
+            d = d / 16;
+            j += 1;
+        }
+        d -= (d / 16) * 16;
+        if d < 10 {
+            crate::port::bytes_push(out, 48 + d);
+        } else {
+            crate::port::bytes_push(out, 55 + d);
+        }
+        k -= 1;
+    }
+    return 0;
+}
+pub(crate) fn pj_same_family(t: &[u8], rows: &mut crate::port::Cells, a: i32, b: i32) -> i32 {
+    // 1 when elements `a` and `b` compute the same `font-family` text.
+    let af: i32 = ut_from(t, rows, a, us_font_family());
+    let at: i32 = ut_to(t, rows, a, us_font_family());
+    let bf: i32 = ut_from(t, rows, b, us_font_family());
+    let bt: i32 = ut_to(t, rows, b, us_font_family());
+    if (af < 0) || (bf < 0) {
+        if (af < 0) && (bf < 0) {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    if (at - af) != (bt - bf) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < (at - af) {
+        if crate::port::blob_u8(t, af + i) != crate::port::blob_u8(t, bf + i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn pj_missing_text(info: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
+    // D1299: the missing-glyph warning in words, for a host to log:
+    // `U+4E2D-U+4E2E U+6587 (font-family: Inter, sans-serif)` -- the
+    // characters no face had in order, a run of consecutive ones as a
+    // range, each group followed by the family list its elements tried,
+    // then `and more` when the list was full. Empty when none.
+    if crate::port::cells_len(info) <= pj_info_missing_list() {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_at(info, pj_info_missing());
+    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let els: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < n {
+        let cp: i32 = crate::port::cells_at(info, pj_info_missing_list() + (i * 2));
+        let el0: i32 = crate::port::cells_at(info, (pj_info_missing_list() + (i * 2)) + 1);
+        let mut j: i32 = crate::port::cells_len(cps);
+        crate::port::cells_push(cps, cp);
+        crate::port::cells_push(els, el0);
+        while (j > 0) && (crate::port::cells_at(cps, j - 1) > cp) {
+            crate::port::cells_set(cps, j, crate::port::cells_at(cps, j - 1));
+            crate::port::cells_set(els, j, crate::port::cells_at(els, j - 1));
+            crate::port::cells_set(cps, j - 1, cp);
+            crate::port::cells_set(els, j - 1, el0);
+            j -= 1;
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < n {
+        let first: i32 = crate::port::cells_at(cps, i);
+        let mut last: i32 = i;
+        while ((last + 1) < n) && ((crate::port::cells_at(cps, last + 1) == (crate::port::cells_at(cps, last) + 1)) && (pj_same_family(t, rows, crate::port::cells_at(els, i), crate::port::cells_at(els, last + 1)) == 1)) {
+            last += 1;
+        }
+        pj_hex(out, first);
+        if last > i {
+            crate::port::bytes_push(out, 45);
+            pj_hex(out, crate::port::cells_at(cps, last));
+        }
+        if ((last + 1) == n) || (pj_same_family(t, rows, crate::port::cells_at(els, i), crate::port::cells_at(els, last + 1)) == 0) {
+            let el: i32 = crate::port::cells_at(els, i);
+            let from: i32 = ut_from(t, rows, el, us_font_family());
+            let to: i32 = ut_to(t, rows, el, us_font_family());
+            let mut k: i32 = 0;
+            //  (font-family: 
+            crate::port::bytes_push(out, 32);
+            crate::port::bytes_push(out, 40);
+            while k < 13 {
+                crate::port::bytes_push(out, pj_label(k));
+                k += 1;
+            }
+            if from >= 0 {
+                let mut b: i32 = from;
+                while b < to {
+                    crate::port::bytes_push(out, crate::port::blob_u8(t, b));
+                    b += 1;
+                }
+            }
+            crate::port::bytes_push(out, 41);
+            if (last + 1) < n {
+                crate::port::bytes_push(out, 59);
+                crate::port::bytes_push(out, 32);
+            }
+        } else {
+            crate::port::bytes_push(out, 32);
+        }
+        i = last + 1;
+    }
+    if crate::port::cells_at(info, pj_info_missing_more()) == 1 {
+        crate::port::bytes_push(out, 59);
+        crate::port::bytes_push(out, 32);
+        crate::port::bytes_push(out, 97);
+        crate::port::bytes_push(out, 110);
+        crate::port::bytes_push(out, 100);
+        crate::port::bytes_push(out, 32);
+        crate::port::bytes_push(out, 109);
+        crate::port::bytes_push(out, 111);
+        crate::port::bytes_push(out, 114);
+        crate::port::bytes_push(out, 101);
+    }
+    return n;
 }
 pub(crate) fn pj_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, pfixed: &mut crate::port::Cells, pabs: &mut crate::port::Cells, pposn: &mut crate::port::Cells, broot: i32, inline: i32, dir: i32) -> i32 {
     // Every absolutely positioned and fixed box's width before its
@@ -749,6 +935,15 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     crate::port::cells_push(info, crate::port::cells_at(tstat, tc_stat_forgot()));
     crate::port::cells_push(info, rd_projection_progression(brk, broot, mode, dir));
     crate::port::cells_push(info, fr_sliced_count(frags));
+    let nm: i32 = tf_missing_listed(tmemo);
+    let mut mi: i32 = 0;
+    crate::port::cells_push(info, nm);
+    crate::port::cells_push(info, tf_missing_more(tmemo));
+    while mi < nm {
+        crate::port::cells_push(info, tf_missing_at(tmemo, mi, 0));
+        crate::port::cells_push(info, tf_missing_at(tmemo, mi, 1));
+        mi += 1;
+    }
     return crate::port::cells_len(pagefrags);
 }
 pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, cimg: &mut crate::port::Cells) -> i32 {

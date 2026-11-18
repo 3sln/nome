@@ -5763,6 +5763,148 @@ func main() {
 		`<p>ab <span style="font-family:Nobody, B">cd</span></p>`)
 	check("and a family list falls through to a family the document declared",
 		fmt.Sprint(inFace(fallback, "F1")), "true")
+	// AND A VARIABLE FACE IS DRAWN AT THE INSTANCE ITS STYLE ASKS FOR (D1299),
+	// css-fonts-4 7.2: `font-weight` applied to `wght` within the face's
+	// descriptor range (the font's own range when the rule gives none),
+	// `font-stretch` to `wdth`, `font-optical-sizing: auto` setting `opsz` to
+	// the used size in px, and `font-variation-settings` last. Until D1299
+	// every weight printed at the default instance. Each width is HarfBuzz's
+	// (14.3.1, `hb-shape --variations=...`) for H in test/fonts/InterVariable.ttf
+	// (2048 units an em) as the /W entry it makes, round(advance x 1000 / 2048):
+	// opsz 16 at wght 200, 400, 600 and 900 is 1498, 1514, 1520 and 1531
+	// (731, 739, 742, 748); opsz 32 at 400 is 1450 (708); the default
+	// instance (opsz 14, wght 400) is 1522 (743). Roboto Flex's H at wdth 75
+	// is 1406 (687), at 100 1458 (712).
+	interVar, ivErr := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "InterVariable.ttf"))
+	flexVar, fvErr := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "RobotoFlexVariable.ttf"))
+	serifFont, sfErr := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "InvoiceSerif.ttf"))
+	if sfErr != nil || ivErr != nil || fvErr != nil || len(interVar) == 0 || len(flexVar) == 0 {
+		fmt.Printf("  FAIL the variable test fonts are unreadable: %v %v\n", ivErr, fvErr)
+		fail++
+	}
+	varRender := func(faces, body string) (*nomeapi.Projection, []byte) {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/v/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			if strings.HasSuffix(u, "/inter.ttf") {
+				return resources.Outcome{Kind: resources.Found, Bytes: interVar}
+			}
+			if strings.HasSuffix(u, "/flex.ttf") {
+				return resources.Outcome{Kind: resources.Found, Bytes: flexVar}
+			}
+			if strings.HasSuffix(u, "/serif.ttf") {
+				return resources.Outcome{Kind: resources.Found, Bytes: serifFont}
+			}
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		g := nomeapi.New(cfg)
+		d := g.Expand(`<html><head><style>` + faces +
+			`body{margin:0;display:contents}p{font-size:16px;line-height:20px;margin:0}` +
+			`</style></head><body>` + body + `</body></html>`)
+		d.Resolve(g)
+		pr := g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+		return pr, readable(g.Emit(pr, d))
+	}
+	// widthsOf is every font's /W entry for glyph `g`, ascending, joined.
+	widthsOf := func(pdf []byte, g int32) string {
+		var got []int
+		for _, w := range regexp.MustCompile(`/W \[([0-9 \[\]]*?)\] \]`).FindAllSubmatch(pdf, -1) {
+			f := strings.Fields(strings.NewReplacer("[", " [ ", "]", " ] ").Replace(string(w[1]) + " ]"))
+			for i := 0; i < len(f); {
+				start, _ := strconv.Atoi(f[i])
+				if i+1 >= len(f) || f[i+1] != "[" {
+					break
+				}
+				j := i + 2
+				for ; j < len(f) && f[j] != "]"; j++ {
+					if int32(start+j-i-2) == g {
+						v, _ := strconv.Atoi(f[j])
+						got = append(got, v)
+					}
+				}
+				i = j + 1
+			}
+		}
+		sort.Ints(got)
+		var out []string
+		for _, v := range got {
+			out = append(out, fmt.Sprint(v))
+		}
+		return strings.Join(out, " ")
+	}
+	interH := cmap.GlyphFor(interVar, 'H')
+	const interFace = `@font-face{font-family:V;src:url(inter.ttf);font-weight:100 900}p{font-family:V}`
+	vfWidths := func(faces, body string) string {
+		_, pdf := varRender(faces, body)
+		return widthsOf(pdf, interH)
+	}
+	check("a variable face prints each weight at its own instance",
+		vfWidths(interFace, `<p style="font-weight:200">H</p><p style="font-weight:900">H</p>`), "731 748")
+	check("font-variation-settings moves an axis after font-weight",
+		vfWidths(interFace, `<p style="font-weight:200;font-variation-settings:'wght' 900">H</p>`), "748")
+	check("a weight past the face's descriptor range is clamped to it",
+		vfWidths(`@font-face{font-family:V;src:url(inter.ttf);font-weight:100 600}p{font-family:V}`,
+			`<p style="font-weight:900">H</p>`), "742")
+	check("a face whose rule gives no weight range takes the font's own",
+		vfWidths(`@font-face{font-family:V;src:url(inter.ttf)}p{font-family:V}`,
+			`<p style="font-weight:900">H</p>`), "748")
+	check("font-optical-sizing: auto sets opsz to the used size",
+		vfWidths(interFace, `<p style="font-size:32px">H</p>`), "708")
+	check("and none leaves the font's default",
+		vfWidths(interFace, `<p style="font-size:32px;font-optical-sizing:none">H</p>`), "743")
+	_, flexPDF := varRender(`@font-face{font-family:F;src:url(flex.ttf)}p{font-family:F}`,
+		`<p style="font-stretch:75%">H</p><p>H</p>`)
+	check("font-stretch is applied to wdth",
+		widthsOf(flexPDF, cmap.GlyphFor(flexVar, 'H')), "687 712")
+	// AND A FAMILY WITH NO BOLD OR NO ITALIC FACE IS GIVEN A SYNTHETIC ONE
+	// (D1299), css-fonts-4 `font-synthesis`: a derived face whose outlines are
+	// widened (bold) or sheared (oblique), so a second font. `none` keeps the
+	// one face, as the property's own value and as the longhands.
+	types := func(pdf []byte) int { return bytes.Count(pdf, []byte("/Subtype /Type0")) }
+	// test/fonts/InvoiceSerif.ttf is a regular, upright program (OS/2 weight
+	// 400, no italic bit): the face a synthetic style is made from.
+	const serifFace = `@font-face{font-family:S;src:url(serif.ttf)}p{font-family:S}`
+	serifTypes := func(body string) int { _, pdf := varRender(serifFace, body); return types(pdf) }
+	check("a bold span in a family with no bold face is a synthetic bold",
+		fmt.Sprint(serifTypes(`<p>ab <b>cd</b></p>`)), "2")
+	check("and font-synthesis: none keeps the one face",
+		fmt.Sprint(serifTypes(`<p>ab <b style="font-synthesis:none">cd</b></p>`),
+			serifTypes(`<p>ab <b style="font-synthesis-weight:none">cd</b></p>`),
+			serifTypes(`<p>ab <b style="font-synthesis:style">cd</b></p>`)), "1 1 1")
+	check("an italic span in a family with no italic face is a synthetic oblique",
+		fmt.Sprint(serifTypes(`<p>ab <i>cd</i></p>`),
+			serifTypes(`<p>ab <i style="font-synthesis-style:none">cd</i></p>`),
+			serifTypes(`<p>ab <i style="font-synthesis:weight">cd</i></p>`)), "2 1 1")
+	check("and a family that has the bold face synthesizes nothing",
+		fmt.Sprint(types(faceDoc(boldFace, `<p>ab <b>cd</b></p>`))), "2")
+	// AS CHROME DOES (FontCustomPlatformData: `bold && !typeface->isBold()`), a
+	// program that is itself bold -- Liberation Sans Bold, OS/2 weight 700,
+	// declared at the initial weight -- is not made bolder, nor an italic one
+	// sloped again.
+	check("and a bold program declared at the initial weight is not made bolder",
+		fmt.Sprint(types(dtDoc(`<p>ab <b>cd</b></p>`))), "1")
+	// AND A CHARACTER NO FACE HAS IS REPORTED AND DRAWN (D1299), css-fonts-4
+	// 5.? (the last-resort font): CJK, Arabic and Devanagari in a document
+	// whose fonts lack them printed blank and nothing said so. The projection
+	// counts each distinct one, words them with the family list tried, and
+	// draws a face's `.notdef` that shows -- the element's own, or the
+	// bundled sans's box where the element face's `.notdef` has no outline
+	// (InterVariable's subset has none; Liberation's has one).
+	missPr, missPDF := varRender(interFace, "<p>H \u6f22\u5b57 \u0645 H</p>")
+	check("a character no face has is counted",
+		fmt.Sprint(missPr.MissingGlyphs()), "3")
+	check("and worded with the families its element tried",
+		missPr.MissingGlyphText(), "U+0645 U+5B57 U+6F22 (font-family: V)")
+	check("and drawn in the bundled sans where its own face's notdef is blank",
+		fmt.Sprint(types(missPDF)), "2")
+	livePr, livePDF := varRender(`@font-face{font-family:V;src:url(a.ttf)}p{font-family:V}`,
+		"<p>H \u6f22\u6f23\u6f24 H</p>")
+	check("a run of consecutive characters is one range; a visible notdef stays in its face",
+		fmt.Sprint(livePr.MissingGlyphText(), " ", types(livePDF)), "U+6F22-U+6F24 (font-family: V) 1")
+	okPr, _ := varRender(interFace, "<p>H\u2060H\ufeff H\u00ad</p>")
+	check("and a document every character of which has a face, or is default-ignorable, reports none",
+		fmt.Sprint(okPr.MissingGlyphs(), "[", okPr.MissingGlyphText(), "]"), "0[]")
 	lastX := func(body string) float64 {
 		m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindAllSubmatch(dtDoc(body), -1)
 		if len(m) == 0 {

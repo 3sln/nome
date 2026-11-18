@@ -1,0 +1,9 @@
+D1299 mutants (kin/scripts style: each applied alone, emitted, gate run, restored; .mutation-lock held). All RED.
+RED | avar ignored | kin/varmath.kin | unit:varfonttest | want 8847 / --- FAIL: TestVarfontAxesAndNormalization (0.00s) / FAIL
+RED | IUP off: untouched points keep no delta | kin/gvar.kin | unit:varfonttest | want 96 / want 1440 / want 102
+RED | GPOS devices not applied | kin/faceinstance.kin | unit:varfonttest | want -180 / want -180 / --- FAIL: TestVarfontGposDeltas (0.00s)
+RED | subset copies the base outlines of a derived face | kin/fontsubset.kin | unit:varfonttest | want 96 / want 1440 / want 102
+RED | wght not clamped to the descriptor range | kin/textfaces.kin | engine:clamped | a weight past the face's descriptor range is clamped to it / want "742" / got  "748"
+RED | no last resort: missing glyphs stay in a blank notdef | kin/textpass.kin | engine:bundled sans | and drawn in the bundled sans where its own face's notdef is blank / want "2" / got  "1"
+RED | synthetic oblique never applied | kin/textfaces.kin | engine:synthetic oblique | an italic span in a family with no italic face is a synthetic oblique / want "2 1 1" / got  "1 1 1"
+RED | missing glyphs not listed | kin/textpass.kin | engine:no face has | a character no face has is counted / want "3" / got  "1"
