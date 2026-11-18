@@ -9397,6 +9397,15 @@ func main() {
 		fmt.Sprint(nomeapi.New(nomeapi.NewConfig()).Expand(qks).Quirks(),
 			nomeapi.New(nomeapi.NewConfig()).Expand(std).Quirks()),
 		"true false")
+	// A LEADING BYTE ORDER MARK IS THE ENCODING'S, NOT THE DOCUMENT'S
+	// (Encoding "decode", HTML 13.2.3.2): it is not text before the
+	// doctype, so the document is not in quirks mode. C#'s File.ReadAllText
+	// stripped it and the other three hosts parsed it as content, which put
+	// wpt css-lists counter-001/002 in quirks mode in three hosts only.
+	check("a leading byte order mark is not content: a doctype after it is no-quirks",
+		fmt.Sprint(nomeapi.New(nomeapi.NewConfig()).Expand("\ufeff"+std).Quirks(),
+			nomeapi.New(nomeapi.NewConfig()).Expand("x"+std).Quirks()),
+		"false true")
 	// --- CSS Logical: the ENGINE resolves a logical name to a physical one
 	//
 	// `bb absolute` runs its own cascade, so it proves the fold and not the

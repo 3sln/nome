@@ -1,0 +1,9 @@
+round 0 (11.0029296875, 14.2470703125, 23.38671875)
+round 1 (10.17822265625, 13.57373046875, 22.66650390625)
+round 2 (9.79541015625, 13.07275390625, 22.1162109375)
+go small60: before min 3.05 med 3.16  after min 2.93 med 2.97  ratio(med) 0.941
+go book12: before min 1.50 med 1.63  after min 1.50 med 1.59  ratio(med) 0.974
+go book48: before min 6.11 med 6.25  after min 5.30 med 6.59  ratio(med) 1.055
+rust small60: before min 1.82 med 1.93  after min 1.66 med 1.91  ratio(med) 0.991
+rust book12: before min 0.77 med 0.93  after min 0.81 med 0.91  ratio(med) 0.969
+rust book48: before min 3.50 med 3.67  after min 3.67 med 3.69  ratio(med) 1.004

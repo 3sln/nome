@@ -40,7 +40,12 @@ its JPEG `jg-icc` crasher.
 nodes 4096, bytes 8 MiB, pages 16, resource 2 MiB, expansions 64,
 pixels 1 Mpx, pixels-total 4 Mpx, fetches 8, tree-depth 32, import-depth 4.
 `stage-ms` keeps its default so that a replayed answer never depends on how
-fast the machine is; the per-process cap catches hangs. Codex's original
+fast the machine is; the per-process cap catches hangs. In `bb fuzz-replay`
+that cap is CPU time, not wall time (D1297): `RLIMIT_CPU` kills a case at 15 s
+of CPU (all threads, JIT and GC included; the slowest case uses 7.1 s) and the
+measured user+sys is asserted under it, so a loaded machine cannot fail a case
+that does no more work, while a spinning hang or a superlinear blowup still
+does. A 300 s wall backstop catches a hang that blocks without spinning. Codex's original
 values (resource 65 536, bytes 131 072) refused even the bundled fonts, so the
 render targets never rendered anything. Inputs are at most 64 KiB.
 

@@ -162,14 +162,20 @@ def main():
             if name in cache:return cache[name]
             assert shutil.disk_usage(REPO).free>=10*1024**3,'STOP disk floor'
             h=hashlib.sha256(name.encode()).hexdigest()[:16];source=w/(h+'.html')
-            text=(root/name).read_text(encoding='utf-8-sig')
+            # The file's own bytes, a leading byte order mark included (D1297):
+            # decoding with utf-8-sig dropped it here, so the four hosts were never
+            # asked about the bytes the inventory renders, and C#'s BOM-stripping
+            # file reader differed from the other three on counter-001/002 unseen.
+            text=(root/name).read_text(encoding='utf-8')
+            bom='\ufeff' if text.startswith('\ufeff') else ''
+            text=text[len(bom):]
             # Only transport changes: base preserves the upstream directory and Ahem
             # is supplied as WPT's installed test font. Test/ref CSS is untouched.
             head='<base href="https://reftest.invalid/'+str(Path(name).parent).rstrip('.')+'/">'
             if a.wpt:head+='<link rel="stylesheet" href="/fonts/ahem.css">'
             text=re.sub(r'(?i)(<head[^>]*>)',lambda m:m[0]+head,text,count=1) if re.search(r'<head(?:\s|>)',text,re.I) else re.sub(r'(?i)(<!doctype[^>]*>)',lambda m:m[0]+head,text,count=1)
             if head not in text: text=head+text
-            source.write_text(text);hashes={};pdf=w/(h+'.pdf')
+            source.write_text(bom+text,encoding='utf-8');hashes={};pdf=w/(h+'.pdf')
             for host in HOSTS:
                 binary=drivers/('render-java' if host=='java' else 'driver-'+host)
                 stream=run([binary,'--stage=render','--base=https://reftest.invalid/','--root='+str(root),source])

@@ -5063,6 +5063,22 @@ pub(crate) fn clear_scratch(mut stack: &mut crate::port::Cells, mut afe: &mut cr
     crate::port::cells_drop(toks, 0);
     return 0;
 }
+pub fn bom_skip(b: &[u8]) -> i32 {
+    // 3 when `b` starts with the UTF-8 byte order mark EF BB BF, else 0.
+    if crate::port::blob_len(b) < 3 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, 0) != 239 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, 1) != 187 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, 2) != 191 {
+        return 0;
+    }
+    return 3;
+}
 pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
     // A document. `toks` is filled as parsing goes -- the two are one
     // pass now, not two.
@@ -5079,7 +5095,7 @@ pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
     let doc: i32 = new_node(nodes, nk_document(), 0, 0);
     sts(st, st_doc(), doc);
     sts(st, st_allow_shadow(), 1);
-    feed(b, nodes, attrs, text, stack, st, afe, toks, 0);
+    feed(b, nodes, attrs, text, stack, st, afe, toks, bom_skip(b));
     fill_selects(nodes, attrs, text, doc);
     return doc;
 }

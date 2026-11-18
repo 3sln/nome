@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse,subprocess,hashlib,json,tempfile,shutil
 repo=Path(__file__).resolve().parents[2]
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--before',type=Path,required=True);p.add_argument('--after',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--baseline',default='HEAD');p.add_argument('--cohort',type=int,choices=range(4));p.add_argument('--reuse-from',type=Path);p.add_argument('--reuse-arm',choices=['before','after'],default='after');p.add_argument('--expect-after-identical',action='store_true');p.add_argument('--render-timeout',type=int,default=180,help='seconds per render; D1214 raised it for the 1536-page book under load');p.add_argument('--listing',help='commit whose test/ tree lists the inputs (default: --baseline); D1214 keeps the 1090-input D1204 listing while the baseline runtime moves');a=p.parse_args()
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--before',type=Path,required=True);p.add_argument('--after',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--baseline',default='HEAD');p.add_argument('--cohort',type=int,choices=range(4));p.add_argument('--reuse-from',type=Path);p.add_argument('--reuse-arm',choices=['before','after'],default='after');p.add_argument('--expect-after-identical',action='store_true');p.add_argument('--render-timeout',type=int,default=180,help='seconds per render; D1214 raised it for the 1536-page book under load');p.add_argument('--listing',help='commit whose test/ tree lists the inputs (default: --baseline); it must list every baseline input (D1297), so it can only add inputs the baseline removed');a=p.parse_args()
 def run(args):return subprocess.run([str(x) for x in args],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=a.render_timeout).stdout
 def disk():assert shutil.disk_usage(repo).free>=10*1024**3,'STOP disk floor'
 baseline=run(['git','rev-parse',a.baseline]).decode().strip()
@@ -28,6 +28,11 @@ if a.output.exists():
 with tempfile.TemporaryDirectory(prefix='nome-overflow-inventory-') as tmp:
  w=Path(tmp);cases=[]
  paths=run(['git','ls-tree','-r','--name-only',a.listing or a.baseline,'test']).decode().splitlines()
+ # D1297: A PINNED LISTING MAY NOT LEAVE INPUTS OUT. D1212-D1295 passed D1204's
+ # listing, which predates the WPT files, so the four-host check never saw
+ # counter-001/002 disagree in C#. An older listing can only add inputs.
+ omitted=sorted(set(x for x in run(['git','ls-tree','-r','--name-only',a.baseline,'test']).decode().splitlines() if x.endswith('.html'))-set(paths))
+ assert not omitted,('--listing omits baseline inputs',len(omitted),omitted[:5])
  for name in paths:
   if not name.endswith('.html'):continue
   path=repo/name

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Replay every parser/codec/render seed and native crasher in all four hosts."""
 from pathlib import Path
-import argparse,gzip,hashlib,json,os,platform,re,subprocess,tempfile
+import argparse,gzip,hashlib,json,os,platform,re,resource,subprocess,tempfile
 from fuzz_support import REPO,TARGETS,build_replay,run,disk,source_hash
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--record',action='store_true');p.add_argument('--output',type=Path)
 a=p.parse_args();os.chdir(REPO);disk();run(['kin/scripts/emit'],stdout=subprocess.DEVNULL)
@@ -16,6 +16,16 @@ for x in cases:
  if x['kind']==19:b.decode('utf-8')
  if not a.record:assert re.fullmatch('[0-9a-f]{64}',x.get('answer_sha256','')),'missing fixed-case oracle'
 records=[];timings=[]
+# D1297: THE PER-CASE BOUND IS CPU TIME, NOT WALL TIME. A 10 s wall cap failed
+# Render-marks.bin in Java/C# on a loaded machine at 5.2 s of CPU: load
+# stretches wall time, never the work. A hang that spins and a superlinear
+# blowup both burn CPU, so RLIMIT_CPU kills a case at CPU_LIMIT seconds (all
+# threads, JIT and GC included; the slowest case took 7.1 s, Java
+# svg-use-big) and the measured user+sys is asserted under it too. A hang that
+# blocks without spinning burns nothing, so a wall backstop stays, far above
+# anything load causes.
+CPU_LIMIT=15;WALL_BACKSTOP=300
+def cpu_limit():resource.setrlimit(resource.RLIMIT_CPU,(CPU_LIMIT,CPU_LIMIT+1))
 with tempfile.TemporaryDirectory(prefix='nome-fuzz-replay-') as tmp:
  w=Path(tmp)
  with (w/'build.txt').open('w') as f:binaries=build_replay(w,f)
@@ -23,9 +33,13 @@ with tempfile.TemporaryDirectory(prefix='nome-fuzz-replay-') as tmp:
   answers=[]
   for host,cmd in binaries.items():
    disk();opts=['-l'] if platform.system()=='Darwin' else ['-v']
-   r=subprocess.run([REPO/'kin/scripts/cap','10','/usr/bin/time',*opts,*cmd,str(case['kind']),REPO/'test/fuzz'/case['file']],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-   assert r.returncode==0,(case['file'],host,'crash/hang',r.returncode,r.stderr[-4000:])
+   r=subprocess.run([REPO/'kin/scripts/cap',str(WALL_BACKSTOP),'/usr/bin/time',*opts,*cmd,str(case['kind']),REPO/'test/fuzz'/case['file']],stdout=subprocess.PIPE,stderr=subprocess.PIPE,preexec_fn=cpu_limit)
+   assert r.returncode==0,(case['file'],host,'crash/hang (CPU limit %d s, wall backstop %d s)'%(CPU_LIMIT,WALL_BACKSTOP),r.returncode,r.stderr[-4000:])
    stderr=r.stderr.decode(errors='replace');timings.append(case['file']+' '+host+'\n'+stderr)
+   cpu=re.search(r'([\d.]+) real\s+([\d.]+) user\s+([\d.]+) sys',stderr) if opts==['-l'] else re.search(r'User time \(seconds\): ([\d.]+)\s+System time \(seconds\): ([\d.]+)',stderr)
+   assert cpu,'missing CPU time'
+   seconds=float(cpu[2])+float(cpu[3]) if opts==['-l'] else float(cpu[1])+float(cpu[2])
+   assert seconds<=CPU_LIMIT,(case['file'],host,'CPU bound',seconds,CPU_LIMIT)
    rss=re.search(r'(\d+)\s+maximum resident set size',stderr) if opts==['-l'] else re.search(r'Maximum resident set size \(kbytes\): (\d+)',stderr)
    assert rss,'missing peak RSS'
    peak=int(rss[1])*(1 if opts==['-l'] else 1024)
@@ -33,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix='nome-fuzz-replay-') as tmp:
    answers.append(r.stdout)
    digest=hashlib.sha256(r.stdout).hexdigest()
    if not a.record:assert digest==case['answer_sha256'],(case['file'],host,'fixed-case oracle',digest,case['answer_sha256'])
-   records.append(dict(file=case['file'],kind=case['kind'],host=host,answer_sha256=digest,peak_rss_bytes=peak,exit=r.returncode))
+   records.append(dict(file=case['file'],kind=case['kind'],host=host,answer_sha256=digest,peak_rss_bytes=peak,cpu_seconds=seconds,exit=r.returncode))
   assert len(set(answers))==1,(case['file'],'host disagreement')
   if a.record:case['answer_sha256']=hashlib.sha256(answers[0]).hexdigest()
   print('  ok  ',case['target'],case['file'],flush=True)
@@ -45,4 +59,4 @@ with tempfile.TemporaryDirectory(prefix='nome-fuzz-replay-') as tmp:
   (a.output/'build.txt.gz').write_bytes(gzip.compress((w/'build.txt').read_bytes(),mtime=0))
   (a.output/'timings.txt.gz').write_bytes(gzip.compress('\n'.join(timings).encode(),mtime=0))
   (a.output/'results.json').write_text(json.dumps(dict(source_sha256=source_hash(),corpus_sha256=hashlib.sha256(manifest_path.read_bytes()).hexdigest(),rss_limit_bytes=manifest['rss_limit_bytes'],cases=len(cases),comparisons=len(records),records=records),indent=2)+'\n')
-print('  ok   fuzz-replay',len(cases),'fixtures;',len(records),'host runs; peak RSS',max(x['peak_rss_bytes'] for x in records),'<=',manifest['rss_limit_bytes'])
+print('  ok   fuzz-replay',len(cases),'fixtures;',len(records),'host runs; peak RSS',max(x['peak_rss_bytes'] for x in records),'<=',manifest['rss_limit_bytes'],'; peak CPU %.2f s <= %d s'%(max(x['cpu_seconds'] for x in records),CPU_LIMIT))

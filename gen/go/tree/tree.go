@@ -5369,6 +5369,23 @@ func clearScratch(stack *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	return 0
 }
 
+func BomSkip(b []byte) int32 {
+	// 3 when `b` starts with the UTF-8 byte order mark EF BB BF, else 0.
+	if port.BlobLen(b) < 3 {
+		return 0
+	}
+	if port.BlobU8(b, 0) != 239 {
+		return 0
+	}
+	if port.BlobU8(b, 1) != 187 {
+		return 0
+	}
+	if port.BlobU8(b, 2) != 191 {
+		return 0
+	}
+	return 3
+}
+
 func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// A document. `toks` is filled as parsing goes -- the two are one
 	// pass now, not two.
@@ -5385,7 +5402,7 @@ func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sta
 	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
 	Sts(st, StDoc(), doc)
 	Sts(st, StAllowShadow(), 1)
-	Feed(b, nodes, attrs, text, stack, st, afe, toks, 0)
+	Feed(b, nodes, attrs, text, stack, st, afe, toks, BomSkip(b))
 	FillSelects(nodes, attrs, text, doc)
 	return doc
 }

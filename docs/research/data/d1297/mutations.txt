@@ -1,0 +1,8 @@
+D1297 mutants. Each turned its gate RED; the tree was restored after each and checked with git diff.
+1. kin/tree.kin `build` feeds the tokenizer from 0, not (bom-skip b): bb engine "byte order" RED (got "true true").
+2. bom-skip answers 2, leaving the mark's last byte as text: bb engine RED.
+3. bom-skip compares the third byte against 190, not 191: bb engine RED.
+4. kin/scripts/fuzz-replay CPU_LIMIT=2, so the bound bites: bb fuzz-replay RED.
+Gap check: HEAD's four-host drivers with the BOM-preserving transport fail
+kin/scripts/reftest --wpt --suite css-lists with "Host PDF disagreement
+css/css-lists/counter-001.html" (go/rust/java 8407cd68..., csharp c0240caa...).

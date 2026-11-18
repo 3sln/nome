@@ -4419,6 +4419,18 @@
   (cells-drop toks 0)
   (return 0))
 
+(defn ^:pub ^I32 bom-skip [^Blob b]
+  (comment "3 when `b` starts with the UTF-8 byte order mark EF BB BF, else 0.")
+  (if (< (blob-len b) 3)
+    (return 0))
+  (if (!= (blob-u8 b 0) 239)
+    (return 0))
+  (if (!= (blob-u8 b 1) 187)
+    (return 0))
+  (if (!= (blob-u8 b 2) 191)
+    (return 0))
+  (return 3))
+
 (defn ^:pub ^I32 build [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
                         ^:mut ^Cells afe ^:mut ^Cells toks]
@@ -4439,7 +4451,14 @@
     ;; A DOCUMENT PARSE ALLOWS DECLARATIVE SHADOW ROOTS. No opt-in: the
     ;; markup is the opt-in.
     (sts st (st-allow-shadow) 1)
-    (feed b nodes attrs text stack st afe toks 0)
+    ;; A LEADING UTF-8 BYTE ORDER MARK IS THE ENCODING'S, NOT THE
+    ;; DOCUMENT'S: the Encoding standard's "decode" (HTML 13.2.3.2's BOM
+    ;; sniff) consumes it before the tokenizer sees a character. Read as
+    ;; text it is content before the doctype, and the initial insertion
+    ;; mode puts the document in quirks mode. A host that decoded the file
+    ;; itself (C#'s File.ReadAllText) had already dropped it, so the hosts
+    ;; disagreed on wpt css-lists counter-001/002 until this did it for all.
+    (feed b nodes attrs text stack st afe toks (bom-skip b))
     (fill-selects nodes attrs text doc)
     (return doc)))
 

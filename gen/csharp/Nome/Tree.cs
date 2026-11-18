@@ -5061,6 +5061,22 @@ public static class Tree {
         nome.Port.CellsDrop(toks, 0);
         return 0;
     }
+    public static int BomSkip(byte[] b) {
+        // 3 when `b` starts with the UTF-8 byte order mark EF BB BF, else 0.
+        if (nome.Port.BlobLen(b) < 3) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, 0) != 239) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, 1) != 187) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, 2) != 191) {
+            return 0;
+        }
+        return 3;
+    }
     public static int Build(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         // A document. `toks` is filled as parsing goes -- the two are one
         // pass now, not two.
@@ -5077,7 +5093,7 @@ public static class Tree {
         int doc = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
         Sts(st, StDoc(), doc);
         Sts(st, StAllowShadow(), 1);
-        Feed(b, nodes, attrs, text, stack, st, afe, toks, 0);
+        Feed(b, nodes, attrs, text, stack, st, afe, toks, BomSkip(b));
         FillSelects(nodes, attrs, text, doc);
         return doc;
     }
