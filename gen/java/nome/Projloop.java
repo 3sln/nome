@@ -578,7 +578,22 @@ public final class Projloop {
             Round.rdPlaceOut(frags, links, oof, placed);
             Round.rdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.newCells(), abs, 1);
             Round.rdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, inline, firstRoom, mode, dir);
+            // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
+            // CONTAINING BLOCK REACHES, made blank after the flow's, with the
+            // fixed boxes on them. One flow only: the named-page and footnote
+            // flow builds its frames per in-flow page.
+            int reach = 0;
+            if (flow == 0) {
+                reach = Round.rdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, psizes, inline, firstRoom, nextRoom, mode, dir);
+            }
             Round.rdPlaceOut(frags, links, oof, placed);
+            if (reach > used) {
+                while (nome.Port.cellsLen(pagefrags) < reach) {
+                    nome.Port.cellsPush(pagefrags, -1);
+                }
+                Round.rdFixedFrom(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, reach, inline, nextRoom, mode, dir);
+                Round.rdPlaceOut(frags, links, oof, placed);
+            }
             // Atomic inlines owned by positioned paragraphs acquire their
             // placements only after those paragraphs. Earlier owners are
             // excluded, so normal-flow image commands remain byte-identical.

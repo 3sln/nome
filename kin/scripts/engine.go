@@ -386,6 +386,65 @@ func main() {
         check("table split: a row a fresh page holds still moves whole (D1128)",blue(short,1),"0,0,25600,6400")
     }
 
+    // D1298 (B2): content crossing a page is never lost, the flows. Same
+    // pages (200px = 12800 LU, 400px wide) and fills x,y,w,h as D1296's.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body) }
+        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
+        sliced:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Sliced()) }
+        fills:=func(body string, page int32, colour int32) string {
+            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(body string, page int32) string { return fills(body,page,-16776961) }
+        red:=func(body string, page int32) string { return fills(body,page,-65536) }
+        // css-flexbox-1 9.7: `flex:1 0 0%` from a 0 base, two items share
+        // the 200px line, 100px (6400) each; `width:100%` is not taken of
+        // the container again (chromediff invoice-bootstrap's columns).
+        pct:=`<div style="width:200px"><div style="display:flex;flex-wrap:wrap"><div class=b style="flex:1 0 0%;width:100%;height:10px"></div><div class=r style="flex:1 0 0%;width:100%;height:10px"></div></div></div>`
+        check("flex: a flexed item's percentage width is its flexed width (D1298)",blue(pct,0)+" | "+red(pct,0),"0,0,6400,640 | 6400,0,6400,640")
+        // css-break-3 4.4: the section's only break inside is after its
+        // 40px flex row, which ends 20px past the room; the break before the
+        // section avoids that overflow (png-3's headings below the page).
+        hw:=`<div style="height:180px"></div><section><div style="display:flex"><div class=b style="height:40px;width:10px"></div></div><p class=r style="height:10px"></p></section>`
+        check("break: a child whose first box overflows the room moves whole, not below the page (D1298)",blue(hw,0)+" | "+blue(hw,1)+" | "+red(hw,1)," | 0,0,640,2560 | 0,2560,25600,640")
+        // CSS 2.1 9.5, css-break-3 4.4: a 320px float on 200px pages; 200px
+        // on page one, the rest (120px) and the red tail (at 100px) on two.
+        fl:=`<div class=b style="float:left;width:50px"><div style="height:300px"></div><div class=r style="height:20px"></div></div>`
+        check("float split: a float taller than the page continues on the next (D1298)",pages(fl)+" | "+blue(fl,0)+" | "+blue(fl,1)+" | "+red(fl,1),"2 | 0,0,3200,12800 | 0,0,3200,7680 | 0,6400,3200,1280")
+        // css-flexbox-1 10: the min-height:100vh column breaks inside its
+        // first item: its 100px red paragraph takes the 40px left (a box with
+        // a height breaks, D1214) and its 60px rest opens page two, followed
+        // by the second item; lines are not cut and nothing is sliced.
+        col:=`<div style="display:flex;flex-direction:column;min-height:100vh"><div><div style="height:150px"></div><p class=b style="height:10px"></p><p class=r style="height:100px"></p></div><div class=b style="height:30px"></div></div>`
+        check("column flex split: breaks inside an item and between items, not sliced (D1298)",pages(col)+" | "+blue(col,0)+" | "+red(col,0)+" | "+red(col,1)+" | "+blue(col,1)+" | "+sliced(col),"2 | 0,9600,25600,640 | 0,10240,25600,2560 | 0,0,25600,3840 | 0,3840,25600,1920 | 0")
+        // css-position-3 / css-break-3: an absolute box of the initial
+        // containing block below page one is on the page it reaches (wpt
+        // css-page fixedpos-001); one taller than a page continues.
+        ab:=`<p style="height:10px"></p><div class=b style="position:absolute;top:250px;height:20px;width:10px"></div>`
+        check("abspos pages: a box below page one goes on the page it reaches (D1298)",pages(ab)+" | "+blue(ab,0)+" | "+blue(ab,1),"2 |  | 0,3200,640,1280")
+        tall:=`<p style="height:10px"></p><div class=b style="position:absolute;top:0;height:300px;width:10px"></div>`
+        check("abspos pages: one taller than a page is drawn again a page up on the next (D1298)",pages(tall)+" | "+blue(tall,1),"2 | 0,-12800,640,19200")
+        // css-gcpm-3 2: an inline-block in an inline footnote shrinks to
+        // fit and the note completes; it was never complete, and the flow
+        // re-placed it on every page up to the page limit.
+        fe:=nomeapi.New(nomeapi.NewConfig().Limit("pages",40))
+        fd:=fe.Expand(`<style>body{margin:0}.n{float:footnote;footnote-display:inline}</style><p>Body<span class=n>Note <span style="display:inline-block">IB</span> end</span> more.</p>`)
+        fd.Resolve(fe)
+        notePages:=func() (got string) {
+            defer func(){ if r:=recover(); r!=nil { got="page limit breached" } }()
+            return fmt.Sprint(fe.Project(fd,med).Pages())
+        }
+        check("inline footnote: an inline-block in an inline note completes on one page (D1298)",notePages(),"1")
+    }
+
     // D1220: inline-block sizing. CSS 2.1 10.6.6 / 10.8.1 -- an empty
     // inline-block takes its own height (within min/max-height, box-sizing
     // honoured) and, having no line boxes, sits on its bottom margin edge;

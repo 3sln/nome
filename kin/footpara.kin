@@ -35,7 +35,9 @@
             [nome.textcursor :refer [tcx-advance]]
             [nome.para :refer [pa-atomic-box]]
             [nome.fragment :refer [fr-count fr-at ff-block-size fr-is-complete fr-complete]]
+            [nome.intrinsic :refer [in-fill]]
             [nome.round :refer [rd-place-out rd-line-windows rd-place-atomics rd-inline-blocks
+                                rd-shrink-inline-blocks rd-place-atomics-from
                                 rd-fp-count rd-fp-at rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-lw-at rd-lw-to rd-place-links]]
             [nome.emitloop :refer [ep-paint-inputs]]
@@ -352,6 +354,32 @@
                                (new-cells) (new-cells) (new-cells) (new-cells)
                                (new-cells) (new-cells) (new-cells) (new-cells)
                                (new-cells) broot avail dir root -1 cursor trace rects)
+          ;; B2 (D1298): AN INLINE-BLOCK IN A NOTE SHRINKS TO FIT, as the
+          ;; main projection's does (D944, D967). Left `width: auto` it had no
+          ;; inline size, `pa-place-line` placed no atomic for it, its text
+          ;; never advanced, and an inline or compact note holding one was
+          ;; never complete -- the flow re-placed it on every page until the
+          ;; 100,000-page limit. The same capped loop: fill, shrink, and the
+          ;; text pass again while a width moves.
+          (in-fill boxes kids facts model intr broot)
+          (let [^:mut ^I32 fmoved (rd-shrink-inline-blocks model boxes kids intr (new-cells)
+                                                           broot avail dir)
+                ^:mut ^I32 fpass 0]
+            (while (and (> fmoved 0) (< fpass 4))
+              (do (cells-drop lines 0) (cells-drop heights 0) (cells-drop texts 0)
+                  (cells-drop runs 0) (cells-drop unicode 0) (cells-drop atomics 0)
+                  (cells-drop plinks 0) (cells-drop rects 0)
+                  (tp-text-pass-cursor boxes kids ns attrs txt lt localrows sizes lens wmd
+                                       imgs faces fdesc fspan facts model lines heights texts runs
+                                       unicode atomics intr (new-cells) (new-cells) plinks
+                                       (new-cells) (new-cells) (new-cells) (new-cells)
+                                       (new-cells) (new-cells) (new-cells) (new-cells)
+                                       (new-cells) (new-cells) (new-cells) (new-cells)
+                                       (new-cells) broot avail dir root -1 cursor trace rects)
+                  (in-fill boxes kids facts model intr broot)
+                  (set fmoved (rd-shrink-inline-blocks model boxes kids intr (new-cells)
+                                                       broot avail dir))
+                  (set fpass (+ fpass 1)))))
           (set i 0)
           (while (< i (bx-count boxes))
             (do (let [^I32 el (bx-at boxes i (bf-el)) ^:mut ^I32 token (fr-complete)]
@@ -371,9 +399,12 @@
             (rd-place-out frags links out placed)
             (rd-line-windows frags placed lines heights model brk (new-cells) windows)
             (rd-place-atomics frags placed atomics boxes model windows)
-            (rd-inline-blocks frags links (new-cells) (new-cells) (new-cells)
-                              (new-cells) (new-cells) boxes kids facts model
-                              (new-cells) brk lines intr heights placed atomics windows mode dir)
+            (let [^I32 ib-start (rd-fp-count placed)]
+              (rd-inline-blocks frags links (new-cells) (new-cells) (new-cells)
+                                (new-cells) (new-cells) boxes kids facts model
+                                (new-cells) brk lines intr heights placed atomics windows mode dir)
+              ;; AND THE ATOMICS INSIDE THEM, D1223's order.
+              (rd-place-atomics-from frags placed atomics boxes model windows ib-start))
             (set i 0)
             (while (< i (rd-fp-count placed))
               (do (let [^I32 b (rd-fp-at placed i (rd-fp-box))

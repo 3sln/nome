@@ -2043,9 +2043,14 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 			if kid >= 0 {
 				modelV[(kid*blocklayout.BmStride())+blocklayout.BmInlineSize()] = port.CellsAt(target, m)
 				layoutplans.MpOwned(model, kid, 0)
-				if modelmeta.MmHeadAt(model, layoutplans.MpAddress(kid)) >= 0 {
-					modelV[(kid*blocklayout.BmStride())+blocklayout.BmInlinePct()] = sizing.SzAuto()
-				}
+				// THE FLEXED WIDTH IS THE USED ONE, a percentage
+				// `width` too (D1298; css-flexbox-1 9.7): left a
+				// percentage, layout took it of the container again,
+				// so `.row>*{width:100%}` with `.col{flex:1 0 0%}`
+				// laid each column out the row's whole width
+				// (chromediff invoice-bootstrap). As the grid and
+				// positioned paths do (D1234, D1236).
+				modelV[(kid*blocklayout.BmStride())+blocklayout.BmInlinePct()] = sizing.SzAuto()
 				modelV[(kid*blocklayout.BmStride())+blocklayout.BmFlexLine()] = ln
 			}
 			m += 1
@@ -4710,6 +4715,25 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	return frag
 }
 
+func RdFixedFrom(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, sizes *port.Cells, first int32, pages int32, avail int32, room int32, mode int32, dir int32) int32 {
+	// `rd-fixed` from page `first` on: the pages an absolutely
+	// positioned box added after the flow's had none yet (D1298).
+	port.CellsDrop(placed, 0)
+	var n int32 = RdFxCount(fixed)
+	var p int32 = first
+	for p < pages {
+		var i int32 = 0
+		var pavail int32 = RdPageAvail(sizes, p, avail)
+		var proom int32 = RdPageRoom(sizes, p, room)
+		for i < n {
+			rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir, 0, 0)
+			i += 1
+		}
+		p += 1
+	}
+	return RdFpCount(placed)
+}
+
 func RdFixed(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, sizes *port.Cells, pages int32, avail int32, room int32, mode int32, dir int32) int32 {
 	// Every fixed box on every page: `pages` placements per box, in page
 	// order. Answers how many there are, which is the product -- and
@@ -4727,20 +4751,7 @@ func RdFixed(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// with `avail` and `room` as the fallback -- the arena `rd-placements`
 	// reads, so a first page of another size measures `bottom: 0` from
 	// its own foot. One `room` for every page put it on the others'.
-	port.CellsDrop(placed, 0)
-	var n int32 = RdFxCount(fixed)
-	var p int32 = 0
-	for p < pages {
-		var i int32 = 0
-		var pavail int32 = RdPageAvail(sizes, p, avail)
-		var proom int32 = RdPageRoom(sizes, p, room)
-		for i < n {
-			rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir, 0, 0)
-			i += 1
-		}
-		p += 1
-	}
-	return RdFpCount(placed)
+	return RdFixedFrom(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, sizes, 0, pages, avail, room, mode, dir)
 }
 
 func rdAbsPage(placed *port.Cells, state *port.Cells, cb int32) int32 {
@@ -4943,6 +4954,85 @@ func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		i += 1
 	}
 	return RdFpCount(placed)
+}
+
+func rdAbsCap() int32 {
+	return 4096
+}
+
+func rdAbsRoom(sizes *port.Cells, p int32, next int32) int32 {
+	// Page `p`'s block room: its own row in `sizes`, else `next`.
+	return RdPageRoom(sizes, p, next)
+}
+
+func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, sizes *port.Cells, avail int32, room int32, next int32, mode int32, dir int32) int32 {
+	// B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW
+	// THE FIRST PAGE IS ON THE PAGE IT REACHES, and one taller than its
+	// page continues on the next. css-position-3, absolute positioning
+	// in a fragmented flow, with css-break-3 2: the box is positioned as
+	// if the pages were one continuous flow, then fragmented;
+	// `rd-absolute` put every one on page 0, so
+	// `bottom: -100vh` drew below the page and a `300vh` box was cut at
+	// it (wpt css-page fixedpos-001). `placed` is `rd-absolute`'s rows:
+	// each such box's row moves down a page while it starts past the
+	// page's room, and while it ends past it the box is laid out again
+	// for the next page, moved up by the rooms before it, each copy
+	// showing its page's band (D1296's `bl-band`, which paint clips).
+	// Answers how many pages the boxes reach (nought for none), which
+	// the caller makes. Horizontal writing only, as `rd-abs-move`.
+	if wm.WmVertical(mode) != 0 {
+		return 0
+	}
+	positioned.PoParents(boxes, kids, parents)
+	var n int32 = RdFxCount(abs)
+	var rows int32 = RdFpCount(placed)
+	var need int32 = 0
+	var i int32 = 0
+	for i < n {
+		var box int32 = RdFxAt(abs, i, RdFxBox())
+		var cb int32 = positioned.PoContainer(parents, posn, box)
+		var row int32 = RdFirstPlacement(placed, box)
+		if cb < 0 {
+			if (row >= 0) && (row < rows) {
+				var f int32 = RdFpAt(placed, row, RdFpFrag())
+				var y int32 = RdFpAt(placed, row, RdFpBlock())
+				var h int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+				var p int32 = 0
+				var top int32 = 0
+				for (y >= (top + rdAbsRoom(sizes, p, next))) && ((rdAbsRoom(sizes, p, next) > 0) && (p < rdAbsCap())) {
+					top += rdAbsRoom(sizes, p, next)
+					p += 1
+				}
+				if p > 0 {
+					port.CellsSet(placed, (row*RdFpStride())+RdFpPage(), p)
+					port.CellsSet(placed, (row*RdFpStride())+RdFpBlock(), y-top)
+				}
+				if (p + 1) > need {
+					need = p + 1
+				}
+				var proom int32 = rdAbsRoom(sizes, p, next)
+				var q int32 = p + 1
+				var qtop int32 = top + proom
+				if ((y + h) > qtop) && (proom > 0) {
+					blocklayout.BlBand(frags, links, f, 0, qtop-y)
+					for ((y + h) > qtop) && ((rdAbsRoom(sizes, q, next) > 0) && (q < rdAbsCap())) {
+						var qroom int32 = rdAbsRoom(sizes, q, next)
+						var g int32 = rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, q, i, avail, room, mode, dir, 0, 0)
+						var last int32 = RdFpCount(placed) - 1
+						port.CellsSet(placed, (last*RdFpStride())+RdFpBlock(), y-qtop)
+						blocklayout.BlBand(frags, links, g, qtop-y, (qtop-y)+qroom)
+						if (q + 1) > need {
+							need = q + 1
+						}
+						qtop += qroom
+						q += 1
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return need
 }
 
 func RdPlaceOut(frags *port.Cells, links *port.Cells, out *port.Cells, placed *port.Cells) int32 {

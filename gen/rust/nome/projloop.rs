@@ -609,7 +609,22 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         rd_place_out(frags, links, oof, placed);
         rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, 1);
         rd_absolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, inline, first_room, mode, dir);
+        // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
+        // CONTAINING BLOCK REACHES, made blank after the flow's, with the
+        // fixed boxes on them. One flow only: the named-page and footnote
+        // flow builds its frames per in-flow page.
+        let mut reach: i32 = 0;
+        if flow == 0 {
+            reach = rd_abs_pages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, psizes, inline, first_room, next_room, mode, dir);
+        }
         rd_place_out(frags, links, oof, placed);
+        if reach > used {
+            while crate::port::cells_len(pagefrags) < reach {
+                crate::port::cells_push(pagefrags, -1);
+            }
+            rd_fixed_from(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, reach, inline, next_room, mode, dir);
+            rd_place_out(frags, links, oof, placed);
+        }
         // Atomic inlines owned by positioned paragraphs acquire their
         // placements only after those paragraphs. Earlier owners are
         // excluded, so normal-flow image commands remain byte-identical.

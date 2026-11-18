@@ -430,6 +430,23 @@ public static class Footpara {
         Adjoin.AfSet(facts, broot, Adjoin.AfBfc(), 1);
         FpBreaks(boxes, kids, ns, lt, localrows, brk);
         Textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, nome.Port.NewCells(), nome.Port.NewCells(), plinks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects);
+        Intrinsic.InFill(boxes, kids, facts, model, intr, broot);
+        int fmoved = Round.RdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.NewCells(), broot, avail, dir);
+        int fpass = 0;
+        while ((fmoved > 0) && (fpass < 4)) {
+            nome.Port.CellsDrop(lines, 0);
+            nome.Port.CellsDrop(heights, 0);
+            nome.Port.CellsDrop(texts, 0);
+            nome.Port.CellsDrop(runs, 0);
+            nome.Port.CellsDrop(unicode, 0);
+            nome.Port.CellsDrop(atomics, 0);
+            nome.Port.CellsDrop(plinks, 0);
+            nome.Port.CellsDrop(rects, 0);
+            Textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, nome.Port.NewCells(), nome.Port.NewCells(), plinks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects);
+            Intrinsic.InFill(boxes, kids, facts, model, intr, broot);
+            fmoved = Round.RdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.NewCells(), broot, avail, dir);
+            fpass += 1;
+        }
         i = 0;
         while (i < Boxtree.BxCount(boxes)) {
             int el = Boxtree.BxAt(boxes, i, Boxtree.BfEl());
@@ -454,7 +471,9 @@ public static class Footpara {
         Round.RdPlaceOut(frags, links, @out, placed);
         Round.RdLineWindows(frags, placed, lines, heights, model, brk, nome.Port.NewCells(), windows);
         Round.RdPlaceAtomics(frags, placed, atomics, boxes, model, windows);
+        int ibStart = Round.RdFpCount(placed);
         Round.RdInlineBlocks(frags, links, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, facts, model, nome.Port.NewCells(), brk, lines, intr, heights, placed, atomics, windows, mode, dir);
+        Round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, ibStart);
         i = 0;
         while (i < Round.RdFpCount(placed)) {
             int b = Round.RdFpAt(placed, i, Round.RdFpBox());

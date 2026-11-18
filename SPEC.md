@@ -1455,6 +1455,32 @@ band, so it ends. The projection reports how many fragments show a slice
 (`pj-info-sliced`, Go `Projection.Sliced`). `bb textcomplete` asserts that
 every source word reaches the PDF over the inventory.
 
+**And the flows fragment rather than overflow** (D1298, css-break-3 §4.4,
+CSS 2.1 §9.5, css-flexbox-1 §10). A child that broke but whose fragment still
+ends past the room -- a first box taller than the room taken whole one level
+down -- is deferred whole when something precedes it, as an unbroken child
+is: the break before it avoids the overflow its own break could not. A float
+taller than a page, or the rest of one an earlier page broke, is laid out
+again against the room where its margin box would pass it; one that breaks is
+placed and pending, and the next page places its continuation at the top
+before the walk resumes (a float a fresh page holds still moves whole). A
+single-line, unreversed column flex container laid out whole and passing the
+room stops at the first item that crosses it -- broken inside against the
+room left, or the break taken before it -- with its fragment filling the room
+and its token that item's child index; the continuation lays out the items
+from there, content-sized (its `height` and `min-height` were the first
+fragment's to consume); a wrapping or reversed column, or one whose first
+item cannot break, is sliced. An absolutely positioned box of the initial
+containing block is positioned as if the pages were one flow
+(css-position-3): one below page one moves to the page it reaches, one
+passing its page's end is laid out again for each page it reaches, moved up
+by the rooms before it and shown through that page's band, and the pages it
+reaches are made, blank, after the flow's, with the fixed boxes on them (one
+flow only; horizontal writing only). Content wider than the page area is
+clipped by the page (CSS 2.1 §13.2.3, "content outside the page box"): a
+`white-space: pre` line or a `nowrap` table wider than the page is laid out
+as Chrome lays it out, and its excess is not printed.
+
 **And the page assignments are what a PAGE REFERENCE reads** (D1113). A
 `target-counter(url, page)` -- a table of contents' page number -- is written
 by round *n*'s TEXT stage from round *n−1*'s page assignments: the generated

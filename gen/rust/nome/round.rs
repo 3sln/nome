@@ -1910,9 +1910,14 @@ pub(crate) fn rd_flex_lines(mut model: &mut crate::port::Cells, boxes: &mut crat
             if kid >= 0 {
                 crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_size(), crate::port::cells_at(target, m));
                 mp_owned(model, kid, 0);
-                if mm_head_at(model, mp_address(kid)) >= 0 {
-                    crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_pct(), sz_auto());
-                }
+                // THE FLEXED WIDTH IS THE USED ONE, a percentage
+                // `width` too (D1298; css-flexbox-1 9.7): left a
+                // percentage, layout took it of the container again,
+                // so `.row>*{width:100%}` with `.col{flex:1 0 0%}`
+                // laid each column out the row's whole width
+                // (chromediff invoice-bootstrap). As the grid and
+                // positioned paths do (D1234, D1236).
+                crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_pct(), sz_auto());
                 crate::port::cells_set(model, (kid * bm_stride()) + bm_flex_line(), ln);
             }
             m += 1;
@@ -4461,6 +4466,24 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     crate::port::cells_push(placed, gm_y(li, lb, mode, wm_ltr(), pw, ph, cw, ch));
     return frag;
 }
+pub fn rd_fixed_from(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, sizes: &mut crate::port::Cells, first: i32, pages: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    // `rd-fixed` from page `first` on: the pages an absolutely
+    // positioned box added after the flow's had none yet (D1298).
+    crate::port::cells_drop(placed, 0);
+    let n: i32 = rd_fx_count(fixed);
+    let mut p: i32 = first;
+    while p < pages {
+        let mut i: i32 = 0;
+        let pavail: i32 = rd_page_avail(sizes, p, avail);
+        let proom: i32 = rd_page_room(sizes, p, room);
+        while i < n {
+            rd_fx_one(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir, 0, 0);
+            i += 1;
+        }
+        p += 1;
+    }
+    return rd_fp_count(placed);
+}
 pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, sizes: &mut crate::port::Cells, pages: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // Every fixed box on every page: `pages` placements per box, in page
     // order. Answers how many there are, which is the product -- and
@@ -4478,20 +4501,7 @@ pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port:
     // with `avail` and `room` as the fallback -- the arena `rd-placements`
     // reads, so a first page of another size measures `bottom: 0` from
     // its own foot. One `room` for every page put it on the others'.
-    crate::port::cells_drop(placed, 0);
-    let n: i32 = rd_fx_count(fixed);
-    let mut p: i32 = 0;
-    while p < pages {
-        let mut i: i32 = 0;
-        let pavail: i32 = rd_page_avail(sizes, p, avail);
-        let proom: i32 = rd_page_room(sizes, p, room);
-        while i < n {
-            rd_fx_one(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir, 0, 0);
-            i += 1;
-        }
-        p += 1;
-    }
-    return rd_fp_count(placed);
+    return rd_fixed_from(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, sizes, 0, pages, avail, room, mode, dir);
 }
 pub(crate) fn rd_abs_page(placed: &mut crate::port::Cells, state: &mut crate::port::Cells, cb: i32) -> i32 {
     // Which page a containing block is on: its in-flow page when it has
@@ -4688,6 +4698,82 @@ pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
         i += 1;
     }
     return rd_fp_count(placed);
+}
+pub(crate) fn rd_abs_cap() -> i32 {
+    return 4096;
+}
+pub(crate) fn rd_abs_room(sizes: &mut crate::port::Cells, p: i32, next: i32) -> i32 {
+    // Page `p`'s block room: its own row in `sizes`, else `next`.
+    return rd_page_room(sizes, p, next);
+}
+pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, sizes: &mut crate::port::Cells, avail: i32, room: i32, next: i32, mode: i32, dir: i32) -> i32 {
+    // B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW
+    // THE FIRST PAGE IS ON THE PAGE IT REACHES, and one taller than its
+    // page continues on the next. css-position-3, absolute positioning
+    // in a fragmented flow, with css-break-3 2: the box is positioned as
+    // if the pages were one continuous flow, then fragmented;
+    // `rd-absolute` put every one on page 0, so
+    // `bottom: -100vh` drew below the page and a `300vh` box was cut at
+    // it (wpt css-page fixedpos-001). `placed` is `rd-absolute`'s rows:
+    // each such box's row moves down a page while it starts past the
+    // page's room, and while it ends past it the box is laid out again
+    // for the next page, moved up by the rooms before it, each copy
+    // showing its page's band (D1296's `bl-band`, which paint clips).
+    // Answers how many pages the boxes reach (nought for none), which
+    // the caller makes. Horizontal writing only, as `rd-abs-move`.
+    if wm_vertical(mode) != 0 {
+        return 0;
+    }
+    po_parents(boxes, kids, parents);
+    let n: i32 = rd_fx_count(abs);
+    let rows: i32 = rd_fp_count(placed);
+    let mut need: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        let r#box: i32 = rd_fx_at(abs, i, rd_fx_box());
+        let cb: i32 = po_container(parents, posn, r#box);
+        let row: i32 = rd_first_placement(placed, r#box);
+        if cb < 0 {
+            if (row >= 0) && (row < rows) {
+                let f: i32 = rd_fp_at(placed, row, rd_fp_frag());
+                let y: i32 = rd_fp_at(placed, row, rd_fp_block());
+                let h: i32 = fr_at(frags, f, ff_block_size());
+                let mut p: i32 = 0;
+                let mut top: i32 = 0;
+                while (y >= (top + rd_abs_room(sizes, p, next))) && ((rd_abs_room(sizes, p, next) > 0) && (p < rd_abs_cap())) {
+                    top += rd_abs_room(sizes, p, next);
+                    p += 1;
+                }
+                if p > 0 {
+                    crate::port::cells_set(placed, (row * rd_fp_stride()) + rd_fp_page(), p);
+                    crate::port::cells_set(placed, (row * rd_fp_stride()) + rd_fp_block(), y - top);
+                }
+                if (p + 1) > need {
+                    need = p + 1;
+                }
+                let proom: i32 = rd_abs_room(sizes, p, next);
+                let mut q: i32 = p + 1;
+                let mut qtop: i32 = top + proom;
+                if ((y + h) > qtop) && (proom > 0) {
+                    bl_band(frags, links, f, 0, qtop - y);
+                    while ((y + h) > qtop) && ((rd_abs_room(sizes, q, next) > 0) && (q < rd_abs_cap())) {
+                        let qroom: i32 = rd_abs_room(sizes, q, next);
+                        let g: i32 = rd_fx_one(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, q, i, avail, room, mode, dir, 0, 0);
+                        let last: i32 = rd_fp_count(placed) - 1;
+                        crate::port::cells_set(placed, (last * rd_fp_stride()) + rd_fp_block(), y - qtop);
+                        bl_band(frags, links, g, qtop - y, (qtop - y) + qroom);
+                        if (q + 1) > need {
+                            need = q + 1;
+                        }
+                        qtop += qroom;
+                        q += 1;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return need;
 }
 pub fn rd_place_out(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, out: &mut crate::port::Cells, mut placed: &mut crate::port::Cells) -> i32 {
     // Every fragment under every placement in `out`, appended to

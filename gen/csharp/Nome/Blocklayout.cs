@@ -2107,14 +2107,21 @@ public static class Blocklayout {
         }
         return 1;
     }
-    internal static int BlDefer(nome.Port.Cells struts, int inner, int room, int content, int escaping, int cleared, int kstart, int ksize, int attached, int broke) {
+    internal static int BlDefer(nome.Port.Cells struts, int inner, int room, int content, int escaping, int cleared, int kstart, int ksize, int attached) {
         // Whether this child goes to the next fragment WHOLE: `bl-over`'s
         // question, asked only of a child that did not break inside. One
         // that did is partly placed already, and deferring it would throw
         // away the part that fits and lose the progress with it.
-        if (broke == 1) {
-            return 0;
-        }
+        // 
+        // UNLESS THE PART IT PLACED DOES NOT FIT EITHER (D1298): a child
+        // whose first box is monolithic and taller than the room is taken
+        // whole one level down -- a first child always is -- and broke only
+        // after it, so its fragment ends past the room. That break avoids
+        // no overflow; the one before the child does, and css-break-3 4.4
+        // takes it. A respec `<section>` whose flex `.header-wrapper` met
+        // the page's foot drew its heading below the page (png-3, 38 words).
+        // The same test as a child that did not break, so one whose
+        // fragment fits stays.
         return BlOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached);
     }
     internal static int BlIsolated(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int kid, int avail, int room, int upto, int kind, int mode, int dir) {
@@ -2589,7 +2596,7 @@ public static class Blocklayout {
         }
         return 0;
     }
-    internal static int BlBand(nome.Port.Cells frags, nome.Port.Cells links, int f, int lo, int hi) {
+    public static int BlBand(nome.Port.Cells frags, nome.Port.Cells links, int f, int lo, int hi) {
         // Give fragment `f` and its subtree the visible band [lo, hi) of
         // `f`'s block axis, intersected with any band one already has (a
         // slice inside a slice), each child's in its own axis.
@@ -2621,9 +2628,9 @@ public static class Blocklayout {
         return 0;
     }
     internal static int BlFloatsOver(nome.Port.Cells flts, int from, int room, int pageroom) {
-        // Whether a float from row `from` on ends past `room` and is not
-        // taller than a page -- a child measured with no room placed one a
-        // room would have deferred, so it is laid out again with one.
+        // Whether a float from row `from` on ends past `room` -- a child
+        // measured with no room placed one a room would have deferred, or
+        // would have broken, so it is laid out again with one.
         if (room == Lu.LuNone()) {
             return 0;
         }
@@ -2632,11 +2639,11 @@ public static class Blocklayout {
         }
         int n = Floats.FlN(flts);
         int i = from;
+        // A float TALLER than a page asks too (D1298): with the room it
+        // fragments (`bl-float-splits`) where it used to overflow.
         while (i < n) {
             if (Floats.FlBlockEnd(flts, i) > room) {
-                if ((Floats.FlBlockEnd(flts, i) - Floats.FlBlockStart(flts, i)) <= pageroom) {
-                    return 1;
-                }
+                return 1;
             }
             i += 1;
         }
@@ -2696,16 +2703,66 @@ public static class Blocklayout {
         BlBuffer(kidbuf, f, Lu.LuAdd(Lu.LuAdd(Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())), fi), mis), Lu.LuAdd(fb, mbs));
         return f;
     }
-    internal static int BlFloatKid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int kid, int avail, int top, int room, int pageroom, int kind, int mode, int dir) {
+    internal static int BlFloatSplits(nome.Port.Cells flts, nome.Port.Cells tokens, int kid, int side, int w, int h, int at, int avail, int split, int pageroom) {
+        // B2 (D1298): whether a float FRAGMENTS here (CSS 2.1 9.5,
+        // css-break-3 4.4) -- laid out again against `split`, the room a
+        // break inside it may use. One taller than a whole page (which
+        // deferring cannot help) or the rest of one an earlier page broke,
+        // and only where its margin box would pass that room; a float a
+        // fresh page holds still moves whole (`bl-float-defers`).
+        if (split == Lu.LuNone()) {
+            return 0;
+        }
+        if (pageroom == Lu.LuNone()) {
+            return 0;
+        }
+        if ((h <= pageroom) && (BlTokenAt(tokens, kid) < 0)) {
+            return 0;
+        }
+        if (Lu.LuAdd(Floats.FlPlaceBlock(flts, side, w, h, at, avail), h) > split) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int BlFloatKid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int kid, int avail, int top, int room, int pageroom, int split, int kind, int mode, int dir) {
         // A FLOAT, laid out on its own and kept in the arena (CSS 2.1
         // §9.5) by `bl-float-at`. It takes no room in the flow: `content`
         // and the struts are the caller's and this touches neither.
-        // Answers -1 for one deferred to the next page, its marker pushed.
+        // Answers -1 for one deferred to the next page, its marker pushed,
+        // and -2 for one placed that BROKE (D1298, `bl-float-splits`): its
+        // fragment ends at `split` and its rest is pending, placed at the
+        // next page's top as a deferred one is (`bl-pending`'s loop).
         int fm = nome.Port.CellsLen(frags);
         int lm = nome.Port.CellsLen(links);
         int rm = nome.Port.CellsLen(results);
         int bm = nome.Port.CellsLen(kidbuf);
         int f = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.LuNone(), -1, kind, mode, dir);
+        int fmbs = BlMargin(BmAt(model, kid, BmMarginBlockStart()));
+        int fh = Lu.LuAdd(Lu.LuAdd(fmbs, Fragment.FrAt(frags, f, Fragment.FfBlockSize())), BlMargin(BmAt(model, kid, BmMarginBlockEnd())));
+        int fw = BlFloatWidth(frags, model, kid, f);
+        int fside = BmAt(model, kid, BmFloat()) - 1;
+        int fcw = Adjoin.AfAt(facts, kid, Adjoin.AfClear());
+        int fat = top;
+        if (fcw > 0) {
+            fat = Floats.FlClear(flts, fcw - 1, top);
+        }
+        if (BlFloatSplits(flts, tokens, kid, fside, fw, fh, fat, avail, split, pageroom) == 1) {
+            int sat = Floats.FlPlaceBlock(flts, fside, fw, fh, fat, avail);
+            int left = split - Lu.LuAdd(sat, fmbs);
+            if (left > 0) {
+                nome.Port.CellsDrop(frags, fm);
+                nome.Port.CellsDrop(links, lm);
+                nome.Port.CellsDrop(results, rm);
+                nome.Port.CellsDrop(kidbuf, bm);
+                int g = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, left, -1, kind, mode, dir);
+                // Placed with no room, so never deferred: it fits.
+                BlFloatAt(frags, kidbuf, facts, model, flts, box, kid, g, avail, top, Lu.LuNone(), pageroom);
+                if (Fragment.FrAt(frags, g, Fragment.FfBreak()) != Fragment.FrComplete()) {
+                    return -2;
+                }
+                return g;
+            }
+        }
         int got = BlFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, top, room, pageroom);
         if (got < 0) {
             BlFloatMarker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode);
@@ -3663,7 +3720,75 @@ public static class Blocklayout {
         }
         return lw;
     }
-    internal static int BlFlexCol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir, int reverse, int forced) {
+    internal static int BlColSplits(nome.Port.Cells model, nome.Port.Cells tokens, nome.Port.Cells boxes, int box, int room, int kind, int reverse) {
+        // Whether this column may fragment here at all.
+        if (reverse != 0) {
+            return 0;
+        }
+        if (BmAt(model, box, BmFlexWrap()) != 0) {
+            return 0;
+        }
+        return BlSliceOn(tokens, boxes, room, kind, 0);
+    }
+    internal static int BlColResume(nome.Port.Cells tokens, nome.Port.Cells boxes, int box) {
+        // The child a continuation starts at: its token. Only a column
+        // `bl-col-split` broke has one; every other answers 0.
+        int k = BlResume(tokens, box);
+        if (k >= Boxtree.BxAt(boxes, box, Boxtree.BfCount())) {
+            return 0;
+        }
+        return k;
+    }
+    internal static int BlColChild(nome.Port.Cells boxes, nome.Port.Cells kids, int box, int kid) {
+        // Which child of `box` `kid` is.
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int k = 0;
+        while (k < n) {
+            if (Boxtree.BxKid(boxes, kids, box, k) == kid) {
+                return k;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int BlColSplit(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int inner, int kmark, int count, int room, int mode, int dir) {
+        // The items' rows (frag, inline, block offset from the border box)
+        // on `kidbuf` from `kmark`, cut at the room: answers the child index
+        // the container breaks at, the rows after it dropped, or
+        // `fr-complete` where it does not split.
+        int i = 0;
+        while (i < count) {
+            int at = kmark + (i * 3);
+            int f = nome.Port.CellsAt(kidbuf, at);
+            int y = nome.Port.CellsAt(kidbuf, at + 2);
+            int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
+            int sz = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+            int me = BlMargin(BmAt(model, kb, BmMarginBlockEnd()));
+            if (((y + sz) + me) > room) {
+                // One starting at or past the room goes whole.
+                if ((i > 0) && (y >= room)) {
+                    nome.Port.CellsDrop(kidbuf, at);
+                    return BlColChild(boxes, kids, box, kb);
+                }
+                int g = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, Breaks.BkTypePage(), mode, dir);
+                if (Fragment.FrAt(frags, g, Fragment.FfBreak()) != Fragment.FrComplete()) {
+                    nome.Port.CellsSet(kidbuf, at, g);
+                    nome.Port.CellsDrop(kidbuf, at + 3);
+                    return BlColChild(boxes, kids, box, kb);
+                }
+                // It cannot break: the break goes before it, or,
+                // for the first, the whole column is sliced.
+                if (i > 0) {
+                    nome.Port.CellsDrop(kidbuf, at);
+                    return BlColChild(boxes, kids, box, kb);
+                }
+                return Fragment.FrComplete();
+            }
+            i += 1;
+        }
+        return Fragment.FrComplete();
+    }
+    internal static int BlFlexCol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int kind, int mode, int dir, int reverse, int forced) {
         int isize = BlInlineSize(model, box, avail, dir);
         int inner = BlContentAvail(model, box, isize);
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
@@ -3675,8 +3800,10 @@ public static class Blocklayout {
         int eis = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()));
         int ebs = Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()));
         int ebe = Lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()));
+        int splits = BlColSplits(model, tokens, boxes, box, room, kind, reverse);
+        int k0 = BlColResume(tokens, boxes, box);
         int count = 0;
-        int k = 0;
+        int k = k0;
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
             if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
@@ -3720,8 +3847,10 @@ public static class Blocklayout {
         int cpass = 0;
         if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
             if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
-                definite = 1;
-                content = BmAt(model, box, BmBlockSize());
+                if (k0 == 0) {
+                    definite = 1;
+                    content = BmAt(model, box, BmBlockSize());
+                }
             }
         }
         // CD11, 9.8: a column laid out again as a flexed or stretched
@@ -3751,7 +3880,7 @@ public static class Blocklayout {
                 ls = le;
             }
             cpass = 2;
-            if ((definite == 0) && (wrap == 0)) {
+            if (((definite == 0) && (wrap == 0)) && (k0 == 0)) {
                 int cmain = BlFlexAutoMain(model, box, tallest);
                 if (cmain != tallest) {
                     definite = 1;
@@ -3765,8 +3894,20 @@ public static class Blocklayout {
         }
         BlFlexRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, emarkF, emarkL, emarkR, inner, mode, dir);
         nome.Port.CellsDrop(kidbuf, kmark + (count * 3));
+        int stop = Fragment.FrComplete();
+        int total = ebs + (content + ebe);
+        int placed = count;
+        if (splits == 1) {
+            if (total > room) {
+                stop = BlColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, count, room, mode, dir);
+                if (stop != Fragment.FrComplete()) {
+                    total = room;
+                    placed = (nome.Port.CellsLen(kidbuf) - kmark) / 3;
+                }
+            }
+        }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
-        int frag = BlFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        int frag = BlFragment(model, facts, frags, box, isize, total, mode, span, placed, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), stop);
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
     }
@@ -3802,7 +3943,7 @@ public static class Blocklayout {
         if (fdir < 2) {
             f = BlFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.LuNone(), mode, dir, fdir, forced);
         } else {
-            f = BlFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, mode, dir, fdir - 2, forced);
+            f = BlFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.LuNone(), Breaks.BkTypePage(), mode, dir, fdir - 2, forced);
         }
         nome.Port.CellsDrop(flts, 0);
         i = 0;
@@ -5924,7 +6065,7 @@ public static class Blocklayout {
             if (fdir < 2) {
                 return BlFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir, Lu.LuNone());
             } else {
-                return BlFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir - 2, Lu.LuNone());
+                return BlFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, kind, mode, dir, fdir - 2, Lu.LuNone());
             }
         }
         // AND A MULTICOL CONTAINER (P4.9 S2), a block container whose
@@ -6008,8 +6149,10 @@ public static class Blocklayout {
                         if (Boxtree.BxAt(boxes, pkid, Boxtree.BfOuter()) != Display.OtInline()) {
                             if (Adjoin.AfAt(facts, pkid, Adjoin.AfFlow()) == 0) {
                                 if (BmAt(model, pkid, BmFloat()) != 0) {
-                                    if (BlTokenAt(tokens, pkid) == Fragment.FrDeferred()) {
-                                        BlFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, pkid, pavail, content, Lu.LuNone(), pageroom, kind, mode, dir);
+                                    if ((BlTokenAt(tokens, pkid) == Fragment.FrDeferred()) || (BlTokenAt(tokens, pkid) >= 0)) {
+                                        if (BlFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, pkid, pavail, content, Lu.LuNone(), pageroom, BlPendRoom(kidroom, content), kind, mode, dir) == -2) {
+                                            pending = 1;
+                                        }
                                         floated += 1;
                                     }
                                 }
@@ -6243,7 +6386,7 @@ public static class Blocklayout {
                     } else if (kthrough == 0) {
                         clrheld = 0;
                     }
-                    if ((illegal + BlDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke)) >= 1) {
+                    if ((illegal + BlDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached)) >= 1) {
                         nome.Port.CellsDrop(frags, fmark);
                         nome.Port.CellsDrop(results, rmark);
                         nome.Port.CellsDrop(links, lmark);
@@ -6365,9 +6508,11 @@ public static class Blocklayout {
                     if (escaping == 0) {
                         ftop = Lu.LuAdd(content, Strut.StValue(struts, inner));
                     }
-                    if (BlFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, favail, ftop, kidroom, pageroom, kind, mode, dir) < 0) {
+                    int fgot = BlFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, favail, ftop, kidroom, pageroom, kidroom, kind, mode, dir);
+                    if (fgot < 0) {
                         pending = 1;
-                    } else {
+                    }
+                    if (fgot != -1) {
                         floated += 1;
                     }
                 }

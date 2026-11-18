@@ -52,7 +52,7 @@
  },
  "test/adjoin/css2-box.html": {
   "missing": 7,
-  "reason": "reader: hyphen re-joins; <pre> examples past the right edge (horizontal overflow, B2)",
+  "reason": "reader: hyphen re-joins; <pre> examples wider than the page area, clipped by the page (CSS 2.1 13.2.3)",
   "sample": [
    "thick",
    "2em",
@@ -106,17 +106,6 @@
    "emea"
   ]
  },
- "test/chromediff/invoice-bootstrap.html": {
-  "missing": 6,
-  "reason": "REAL (B2): nested flex `.col{flex:1 0 0%}` row laid out too wide; totals drawn past the page edge",
-  "sample": [
-   "50",
-   "050",
-   "13",
-   "696",
-   "746"
-  ]
- },
  "test/chromediff/label-shipping.html": {
   "missing": 5,
   "reason": "reader: letter-spaced tracking number",
@@ -138,7 +127,7 @@
  },
  "test/chromediff/report-cover-page.html": {
   "missing": 5,
-  "reason": "REAL (B2): third column of a repeat(3,1fr) grid cut at the right edge; and a hyphen re-join",
+  "reason": "REAL (B10): the repeat(3,1fr) grid is sized once against the widest named page (the margin-0 cover) and kept on the narrower body pages, so its third column passes the right edge; and a hyphen re-join",
   "sample": [
    "by",
    "emissions",
@@ -196,7 +185,7 @@
  },
  "test/chromediff/table-wide.html": {
   "missing": 15,
-  "reason": "horizontal overflow (B2): content wider than the page area is drawn past its right edge, where pdftotext discards it (a table wider than the page, on purpose)",
+  "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): a nowrap table wider than the page, on purpose; the fixture says the excess is clipped",
   "sample": [
    "12",
    "71",
@@ -244,7 +233,7 @@
  },
  "test/floats/css2-visuren.html": {
   "missing": 10,
-  "reason": "reader: hyphenated compounds re-joined by pdftotext; a few <pre> words past the right edge (horizontal overflow, B2)",
+  "reason": "reader: hyphenated compounds re-joined by pdftotext; a few <pre> words wider than the page area, clipped by the page (CSS 2.1 13.2.3)",
   "sample": [
    "floating",
    "footer",
@@ -265,8 +254,8 @@
   ]
  },
  "test/png/png-3.html": {
-  "missing": 59,
-  "reason": "horizontal overflow (B2): content wider than the page area is drawn past its right edge, where pdftotext discards it (headings at left:-.5em; wide <pre>), and superscript joins",
+  "missing": 48,
+  "reason": "reader: superscripts and inline code joined to words (`sample<sup>decoding_exponent</sup>`) and section numbers hung left of the page edge; the headings drawn below the page are gone (D1298)",
   "sample": [
    "x",
    "introduction",
@@ -310,7 +299,7 @@
  },
  "test/tables/css2-tables.html": {
   "missing": 7,
-  "reason": "reader: hyphen re-joins; a few words past the right edge (horizontal overflow, B2)",
+  "reason": "reader: hyphen re-joins; a few <pre> words wider than the page area, clipped by the page (CSS 2.1 13.2.3)",
   "sample": [
    "right",
    "inheritable",
@@ -319,27 +308,9 @@
    "spanning"
   ]
  },
- "test/textcomplete/tall-float.html": {
-  "missing": 1260,
-  "reason": "REAL (B2 item 7): a float taller than the page is not yet fragmented or sliced; its content past the page is lost",
-  "sample": [
-   "alpha1014",
-   "alpha1040",
-   "alpha1066",
-   "alpha1092",
-   "alpha1118",
-   "alpha1144",
-   "alpha1170",
-   "alpha1196",
-   "alpha1222",
-   "alpha1248",
-   "alpha1274",
-   "alpha1300"
-  ]
- },
  "test/ua/rendering.html": {
   "missing": 93,
-  "reason": "horizontal overflow (B2): content wider than the page area is drawn past its right edge, where pdftotext discards it (wide <pre> style sheets)",
+  "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): the style sheets in <pre> are wider than the page area, laid out as Chrome lays them out",
   "sample": [
    "em",
    "px",
@@ -357,7 +328,7 @@
  },
  "test/woff/woff1.html": {
   "missing": 47,
-  "reason": "horizontal overflow (B2): content wider than the page area is drawn past its right edge, where pdftotext discards it (XML metadata and struct <pre>)",
+  "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): XML metadata and struct <pre> wider than the page area, laid out as Chrome lays them out",
   "sample": [
    "based",
    "de",
@@ -374,19 +345,11 @@
   ]
  },
  "test/woff2/woff2.html": {
-  "missing": 6,
-  "reason": "horizontal overflow (B2): content wider than the page area is drawn past its right edge, where pdftotext discards it (struct <pre>)",
+  "missing": 3,
+  "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): a struct <pre> wider than the page area, laid out as Chrome lays it out",
   "sample": [
    "false",
    "overflow"
-  ]
- },
- "test/wpt/css/css-page/fixedpos-001-print-ref.html": {
-  "missing": 2,
-  "reason": "REAL (B2): absolutely positioned boxes at bottom:-100vh/-200vh should make pages 2 and 3; one page prints",
-  "sample": [
-   "page",
-   "this"
   ]
  }
 }

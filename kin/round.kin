@@ -56,7 +56,7 @@
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
             [nome.tablepage :refer [tp-repeated]]
-            [nome.blocklayout :refer [bm-content-block bm-clamp-inline bm-base-first bl-layout bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
+            [nome.blocklayout :refer [bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
                                       bl-token-at bl-split-base
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -2181,8 +2181,14 @@
                         (do (cells-set model (+ (* kid (bm-stride)) (bm-inline-size))
                                        (cells-at target m))
                             (mp-owned model kid 0)
-                            (if (>= (mm-head-at model (mp-address kid)) 0)
-                              (cells-set model (+ (* kid (bm-stride)) (bm-inline-pct)) (sz-auto)))
+                            (comment "THE FLEXED WIDTH IS THE USED ONE, a percentage")
+                            (comment "`width` too (D1298; css-flexbox-1 9.7): left a")
+                            (comment "percentage, layout took it of the container again,")
+                            (comment "so `.row>*{width:100%}` with `.col{flex:1 0 0%}`")
+                            (comment "laid each column out the row's whole width")
+                            (comment "(chromediff invoice-bootstrap). As the grid and")
+                            (comment "positioned paths do (D1234, D1236).")
+                            (cells-set model (+ (* kid (bm-stride)) (bm-inline-pct)) (sz-auto))
                             (cells-set model (+ (* kid (bm-stride)) (bm-flex-line))
                                        ln))))
                     (set m (+ m 1)))))
@@ -4625,6 +4631,34 @@
         (cells-push placed (gm-y li lb mode (wm-ltr) pw ph cw ch)))
       (return frag))))
 
+(defn ^:pub ^I32 rd-fixed-from [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf ^:mut ^Cells placed
+                                ^:mut ^Cells fxtokens ^:mut ^Cells cands
+                                ^:mut ^Cells poi ^:mut ^Cells pob
+                                ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                ^:mut ^Cells flts ^Cells brk ^Cells lines ^Cells intr
+                                ^Cells heights ^Cells fixed ^Cells sizes
+                                ^I32 first ^I32 pages ^I32 avail ^I32 room ^I32 mode
+                                ^I32 dir]
+  (comment "`rd-fixed` from page `first` on: the pages an absolutely")
+  (comment "positioned box added after the flow's had none yet (D1298).")
+  (cells-drop placed 0)
+  (let [^I32 n (rd-fx-count fixed)
+        ^:mut ^I32 p first]
+    (while (< p pages)
+      (do (let [^:mut ^I32 i 0
+                ^I32 pavail (rd-page-avail sizes p avail)
+                ^I32 proom (rd-page-room sizes p room)]
+            (while (< i n)
+              (do (rd-fx-one frags links results struts kidbuf placed fxtokens
+                             cands poi pob boxes kids facts model flts brk
+                             lines intr heights fixed p i pavail proom mode dir
+                             0 0)
+                  (set i (+ i 1)))))
+          (set p (+ p 1))))
+    (return (rd-fp-count placed))))
+
 (defn ^:pub ^I32 rd-fixed [^:mut ^Cells frags ^:mut ^Cells links
                            ^:mut ^Cells results ^:mut ^Cells struts
                            ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -4651,21 +4685,9 @@
   (comment "with `avail` and `room` as the fallback -- the arena `rd-placements`")
   (comment "reads, so a first page of another size measures `bottom: 0` from")
   (comment "its own foot. One `room` for every page put it on the others'.")
-  (cells-drop placed 0)
-  (let [^I32 n (rd-fx-count fixed)
-        ^:mut ^I32 p 0]
-    (while (< p pages)
-      (do (let [^:mut ^I32 i 0
-                ^I32 pavail (rd-page-avail sizes p avail)
-                ^I32 proom (rd-page-room sizes p room)]
-            (while (< i n)
-              (do (rd-fx-one frags links results struts kidbuf placed fxtokens
-                             cands poi pob boxes kids facts model flts brk
-                             lines intr heights fixed p i pavail proom mode dir
-                             0 0)
-                  (set i (+ i 1)))))
-          (set p (+ p 1))))
-    (return (rd-fp-count placed))))
+  (return (rd-fixed-from frags links results struts kidbuf placed fxtokens
+                        cands poi pob boxes kids facts model flts brk lines
+                        intr heights fixed sizes 0 pages avail room mode dir)))
 
 ;; ------------------------------------------- `position: absolute` (D741)
 ;;
@@ -4904,6 +4926,94 @@
                 (rd-abs-move frags links model flow placed last cb ob mode))))
           (set i (+ i 1))))
     (return (rd-fp-count placed))))
+
+(defn ^I32 rd-abs-cap [] (return 4096))
+
+(defn ^I32 rd-abs-room [^Cells sizes ^I32 p ^I32 next]
+  (comment "Page `p`'s block room: its own row in `sizes`, else `next`.")
+  (return (rd-page-room sizes p next)))
+
+(defn ^:pub ^I32 rd-abs-pages [^:mut ^Cells frags ^:mut ^Cells links
+                               ^:mut ^Cells results ^:mut ^Cells struts
+                               ^:mut ^Cells kidbuf ^:mut ^Cells placed
+                               ^:mut ^Cells abstokens ^:mut ^Cells cands
+                               ^:mut ^Cells poi ^:mut ^Cells pob
+                               ^:mut ^Cells parents
+                               ^Cells boxes ^Cells kids ^Cells facts
+                               ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                               ^Cells intr ^Cells heights ^Cells abs
+                               ^Cells posn ^Cells sizes
+                               ^I32 avail ^I32 room ^I32 next ^I32 mode ^I32 dir]
+  (comment "B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW")
+  (comment "THE FIRST PAGE IS ON THE PAGE IT REACHES, and one taller than its")
+  (comment "page continues on the next. css-position-3, absolute positioning")
+  (comment "in a fragmented flow, with css-break-3 2: the box is positioned as")
+  (comment "if the pages were one continuous flow, then fragmented;")
+  (comment "`rd-absolute` put every one on page 0, so")
+  (comment "`bottom: -100vh` drew below the page and a `300vh` box was cut at")
+  (comment "it (wpt css-page fixedpos-001). `placed` is `rd-absolute`'s rows:")
+  (comment "each such box's row moves down a page while it starts past the")
+  (comment "page's room, and while it ends past it the box is laid out again")
+  (comment "for the next page, moved up by the rooms before it, each copy")
+  (comment "showing its page's band (D1296's `bl-band`, which paint clips).")
+  (comment "Answers how many pages the boxes reach (nought for none), which")
+  (comment "the caller makes. Horizontal writing only, as `rd-abs-move`.")
+  (if (!= (wm-vertical mode) 0)
+    (return 0))
+  (po-parents boxes kids parents)
+  (let [^I32 n (rd-fx-count abs)
+        ^I32 rows (rd-fp-count placed)
+        ^:mut ^I32 need 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 box (rd-fx-at abs i (rd-fx-box))
+                ^I32 cb (po-container parents posn box)
+                ^I32 row (rd-first-placement placed box)]
+            (if (< cb 0)
+              (if (and (>= row 0) (< row rows))
+                (let [^I32 f (rd-fp-at placed row (rd-fp-frag))
+                      ^I32 y (rd-fp-at placed row (rd-fp-block))
+                      ^I32 h (fr-at frags f (ff-block-size))
+                      ^:mut ^I32 p 0
+                      ^:mut ^I32 top 0]
+                  ;; DOWN to the page it starts on (bounded: a page's room is
+                  ;; positive, and `rd-abs-cap` pages at most).
+                  (while (and (>= y (+ top (rd-abs-room sizes p next)))
+                              (and (> (rd-abs-room sizes p next) 0)
+                                   (< p (rd-abs-cap))))
+                    (do (set top (+ top (rd-abs-room sizes p next)))
+                        (set p (+ p 1))))
+                  (if (> p 0)
+                    (do (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-page)) p)
+                        (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-block))
+                                   (- y top))))
+                  (if (> (+ p 1) need)
+                    (set need (+ p 1)))
+                  ;; AND ON while it ends past the page.
+                  (let [^I32 proom (rd-abs-room sizes p next)
+                        ^:mut ^I32 q (+ p 1)
+                        ^:mut ^I32 qtop (+ top proom)]
+                    (if (and (> (+ y h) qtop) (> proom 0))
+                      (do (bl-band frags links f 0 (- qtop y))
+                          (while (and (> (+ y h) qtop)
+                                      (and (> (rd-abs-room sizes q next) 0)
+                                           (< q (rd-abs-cap))))
+                            (let [^I32 qroom (rd-abs-room sizes q next)
+                                  ^I32 g (rd-fx-one frags links results struts kidbuf
+                                                    placed abstokens cands poi pob
+                                                    boxes kids facts model flts brk
+                                                    lines intr heights abs q i avail
+                                                    room mode dir 0 0)
+                                  ^I32 last (- (rd-fp-count placed) 1)]
+                              (cells-set placed (+ (* last (rd-fp-stride)) (rd-fp-block))
+                                         (- y qtop))
+                              (bl-band frags links g (- qtop y) (+ (- qtop y) qroom))
+                              (if (> (+ q 1) need)
+                                (set need (+ q 1)))
+                              (set qtop (+ qtop qroom))
+                              (set q (+ q 1)))))))))))
+          (set i (+ i 1))))
+    (return need)))
 
 ;; ------------------------------------- an out-of-flow box's contents (P3.16)
 ;;

@@ -17,6 +17,7 @@ import (
 	"nome/footnote"
 	"nome/fragment"
 	"nome/inlinerect"
+	"nome/intrinsic"
 	"nome/layoutfill"
 	"nome/margin"
 	"nome/pagectx"
@@ -481,6 +482,23 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	adjoin.AfSet(facts, broot, adjoin.AfBfc(), 1)
 	fpBreaks(boxes, kids, ns, lt, localrows, brk)
 	textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, port.NewCells(), port.NewCells(), plinks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects)
+	intrinsic.InFill(boxes, kids, facts, model, intr, broot)
+	var fmoved int32 = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, avail, dir)
+	var fpass int32 = 0
+	for (fmoved > 0) && (fpass < 4) {
+		port.CellsDrop(lines, 0)
+		port.CellsDrop(heights, 0)
+		port.CellsDrop(texts, 0)
+		port.CellsDrop(runs, 0)
+		port.CellsDrop(unicode, 0)
+		port.CellsDrop(atomics, 0)
+		port.CellsDrop(plinks, 0)
+		port.CellsDrop(rects, 0)
+		textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, port.NewCells(), port.NewCells(), plinks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects)
+		intrinsic.InFill(boxes, kids, facts, model, intr, broot)
+		fmoved = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, avail, dir)
+		fpass += 1
+	}
 	i = 0
 	for i < boxtree.BxCount(boxes) {
 		var el int32 = boxtree.BxAt(boxes, i, boxtree.BfEl())
@@ -505,7 +523,9 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	round.RdPlaceOut(frags, links, out, placed)
 	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
 	round.RdPlaceAtomics(frags, placed, atomics, boxes, model, windows)
+	var ibStart int32 = round.RdFpCount(placed)
 	round.RdInlineBlocks(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, model, port.NewCells(), brk, lines, intr, heights, placed, atomics, windows, mode, dir)
+	round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, ibStart)
 	i = 0
 	for i < round.RdFpCount(placed) {
 		var b int32 = round.RdFpAt(placed, i, round.RdFpBox())

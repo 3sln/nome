@@ -1884,9 +1884,14 @@ public static class Round {
                 if (kid >= 0) {
                     nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), nome.Port.CellsAt(target, m));
                     Layoutplans.MpOwned(model, kid, 0);
-                    if (Modelmeta.MmHeadAt(model, Layoutplans.MpAddress(kid)) >= 0) {
-                        nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlinePct(), Sizing.SzAuto());
-                    }
+                    // THE FLEXED WIDTH IS THE USED ONE, a percentage
+                    // `width` too (D1298; css-flexbox-1 9.7): left a
+                    // percentage, layout took it of the container again,
+                    // so `.row>*{width:100%}` with `.col{flex:1 0 0%}`
+                    // laid each column out the row's whole width
+                    // (chromediff invoice-bootstrap). As the grid and
+                    // positioned paths do (D1234, D1236).
+                    nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlinePct(), Sizing.SzAuto());
                     nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmFlexLine(), ln);
                 }
                 m += 1;
@@ -4435,6 +4440,24 @@ public static class Round {
         nome.Port.CellsPush(placed, Geom.GmY(li, lb, mode, Wm.WmLtr(), pw, ph, cw, ch));
         return frag;
     }
+    public static int RdFixedFrom(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells @fixed, nome.Port.Cells sizes, int first, int pages, int avail, int room, int mode, int dir) {
+        // `rd-fixed` from page `first` on: the pages an absolutely
+        // positioned box added after the flow's had none yet (D1298).
+        nome.Port.CellsDrop(placed, 0);
+        int n = RdFxCount(@fixed);
+        int p = first;
+        while (p < pages) {
+            int i = 0;
+            int pavail = RdPageAvail(sizes, p, avail);
+            int proom = RdPageRoom(sizes, p, room);
+            while (i < n) {
+                RdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, p, i, pavail, proom, mode, dir, 0, 0);
+                i += 1;
+            }
+            p += 1;
+        }
+        return RdFpCount(placed);
+    }
     public static int RdFixed(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells @fixed, nome.Port.Cells sizes, int pages, int avail, int room, int mode, int dir) {
         // Every fixed box on every page: `pages` placements per box, in page
         // order. Answers how many there are, which is the product -- and
@@ -4452,20 +4475,7 @@ public static class Round {
         // with `avail` and `room` as the fallback -- the arena `rd-placements`
         // reads, so a first page of another size measures `bottom: 0` from
         // its own foot. One `room` for every page put it on the others'.
-        nome.Port.CellsDrop(placed, 0);
-        int n = RdFxCount(@fixed);
-        int p = 0;
-        while (p < pages) {
-            int i = 0;
-            int pavail = RdPageAvail(sizes, p, avail);
-            int proom = RdPageRoom(sizes, p, room);
-            while (i < n) {
-                RdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, p, i, pavail, proom, mode, dir, 0, 0);
-                i += 1;
-            }
-            p += 1;
-        }
-        return RdFpCount(placed);
+        return RdFixedFrom(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, sizes, 0, pages, avail, room, mode, dir);
     }
     internal static int RdAbsPage(nome.Port.Cells placed, nome.Port.Cells state, int cb) {
         // Which page a containing block is on: its in-flow page when it has
@@ -4662,6 +4672,82 @@ public static class Round {
             i += 1;
         }
         return RdFpCount(placed);
+    }
+    internal static int RdAbsCap() {
+        return 4096;
+    }
+    internal static int RdAbsRoom(nome.Port.Cells sizes, int p, int next) {
+        // Page `p`'s block room: its own row in `sizes`, else `next`.
+        return RdPageRoom(sizes, p, next);
+    }
+    public static int RdAbsPages(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells abstokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells parents, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells sizes, int avail, int room, int next, int mode, int dir) {
+        // B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW
+        // THE FIRST PAGE IS ON THE PAGE IT REACHES, and one taller than its
+        // page continues on the next. css-position-3, absolute positioning
+        // in a fragmented flow, with css-break-3 2: the box is positioned as
+        // if the pages were one continuous flow, then fragmented;
+        // `rd-absolute` put every one on page 0, so
+        // `bottom: -100vh` drew below the page and a `300vh` box was cut at
+        // it (wpt css-page fixedpos-001). `placed` is `rd-absolute`'s rows:
+        // each such box's row moves down a page while it starts past the
+        // page's room, and while it ends past it the box is laid out again
+        // for the next page, moved up by the rooms before it, each copy
+        // showing its page's band (D1296's `bl-band`, which paint clips).
+        // Answers how many pages the boxes reach (nought for none), which
+        // the caller makes. Horizontal writing only, as `rd-abs-move`.
+        if (Wm.WmVertical(mode) != 0) {
+            return 0;
+        }
+        Positioned.PoParents(boxes, kids, parents);
+        int n = RdFxCount(abs);
+        int rows = RdFpCount(placed);
+        int need = 0;
+        int i = 0;
+        while (i < n) {
+            int box = RdFxAt(abs, i, RdFxBox());
+            int cb = Positioned.PoContainer(parents, posn, box);
+            int row = RdFirstPlacement(placed, box);
+            if (cb < 0) {
+                if ((row >= 0) && (row < rows)) {
+                    int f = RdFpAt(placed, row, RdFpFrag());
+                    int y = RdFpAt(placed, row, RdFpBlock());
+                    int h = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+                    int p = 0;
+                    int top = 0;
+                    while ((y >= (top + RdAbsRoom(sizes, p, next))) && ((RdAbsRoom(sizes, p, next) > 0) && (p < RdAbsCap()))) {
+                        top += RdAbsRoom(sizes, p, next);
+                        p += 1;
+                    }
+                    if (p > 0) {
+                        nome.Port.CellsSet(placed, (row * RdFpStride()) + RdFpPage(), p);
+                        nome.Port.CellsSet(placed, (row * RdFpStride()) + RdFpBlock(), y - top);
+                    }
+                    if ((p + 1) > need) {
+                        need = p + 1;
+                    }
+                    int proom = RdAbsRoom(sizes, p, next);
+                    int q = p + 1;
+                    int qtop = top + proom;
+                    if (((y + h) > qtop) && (proom > 0)) {
+                        Blocklayout.BlBand(frags, links, f, 0, qtop - y);
+                        while (((y + h) > qtop) && ((RdAbsRoom(sizes, q, next) > 0) && (q < RdAbsCap()))) {
+                            int qroom = RdAbsRoom(sizes, q, next);
+                            int g = RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, q, i, avail, room, mode, dir, 0, 0);
+                            int last = RdFpCount(placed) - 1;
+                            nome.Port.CellsSet(placed, (last * RdFpStride()) + RdFpBlock(), y - qtop);
+                            Blocklayout.BlBand(frags, links, g, qtop - y, (qtop - y) + qroom);
+                            if ((q + 1) > need) {
+                                need = q + 1;
+                            }
+                            qtop += qroom;
+                            q += 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return need;
     }
     public static int RdPlaceOut(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells @out, nome.Port.Cells placed) {
         // Every fragment under every placement in `out`, appended to

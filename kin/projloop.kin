@@ -62,7 +62,7 @@
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks rd-settle-shrunk
-                                rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-fp-count
+                                rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-fp-count rd-abs-pages rd-fixed-from
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
@@ -689,7 +689,25 @@
           (rd-absolute frags links results struts kidbuf oof oftok cands poi
                        pob (new-cells) boxes kids facts model flts brk lines
                        intr heights abs posn out placed inline first-room mode dir)
-          (rd-place-out frags links oof placed)
+          (comment "B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL")
+          (comment "CONTAINING BLOCK REACHES, made blank after the flow's, with the")
+          (comment "fixed boxes on them. One flow only: the named-page and footnote")
+          (comment "flow builds its frames per in-flow page.")
+          (let [^:mut ^I32 reach 0]
+            (if (== flow 0)
+              (set reach (rd-abs-pages frags links results struts kidbuf oof oftok
+                                       cands poi pob (new-cells) boxes kids facts
+                                       model flts brk lines intr heights abs posn
+                                       psizes inline first-room next-room mode dir)))
+            (rd-place-out frags links oof placed)
+            (if (> reach used)
+              (do (while (< (cells-len pagefrags) reach)
+                    (cells-push pagefrags -1))
+                  (rd-fixed-from frags links results struts kidbuf oof oftok cands
+                                 poi pob boxes kids facts model flts brk lines intr
+                                 heights fixed psizes used reach inline next-room
+                                 mode dir)
+                  (rd-place-out frags links oof placed))))
           (comment "Atomic inlines owned by positioned paragraphs acquire their")
           (comment "placements only after those paragraphs. Earlier owners are")
           (comment "excluded, so normal-flow image commands remain byte-identical.")

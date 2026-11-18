@@ -1,0 +1,7 @@
+D1298 mutants, each run against `bb engine D1298` (7 rows) in a scratch copy of the tree and restored after (all 7 rows green before and after the run):
+1. kin/round.kin rd-flex-lines clears a flexed item's percentage only when it has a length plan (the old rule): RED, 6 of 7 (flex percentage row).
+2. kin/blocklayout.kin: a child that broke is never deferred, `(* (bl-defer ...) (- 1 broke))` at the call (the old rule): RED, 6 of 7 (break row).
+3. bl-float-splits never answers 1: RED, 6 of 7 (float split row).
+4. bl-col-split never takes an item's break (`ff-break == -7`): RED, 6 of 7 (column flex row).
+5. rd-abs-pages returns at once in horizontal writing: RED, 5 of 7 (both abspos rows).
+6. kin/footpara.kin fp-layout's shrink loop starts with nothing moved: RED, 6 of 7 (inline footnote row; the page limit is breached).

@@ -14,6 +14,7 @@ use crate::nome::emitloop::*;
 use crate::nome::footnote::*;
 use crate::nome::fragment::*;
 use crate::nome::inlinerect::*;
+use crate::nome::intrinsic::*;
 use crate::nome::layoutfill::*;
 use crate::nome::margin::*;
 use crate::nome::pagectx::*;
@@ -453,6 +454,23 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     af_set(facts, broot, af_bfc(), 1);
     fp_breaks(boxes, kids, ns, lt, localrows, brk);
     tp_text_pass_cursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), plinks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, avail, dir, root, -1, cursor, trace, rects);
+    in_fill(boxes, kids, facts, model, intr, broot);
+    let mut fmoved: i32 = rd_shrink_inline_blocks(model, boxes, kids, intr, &mut crate::port::Cells::new(), broot, avail, dir);
+    let mut fpass: i32 = 0;
+    while (fmoved > 0) && (fpass < 4) {
+        crate::port::cells_drop(lines, 0);
+        crate::port::cells_drop(heights, 0);
+        crate::port::cells_drop(texts, 0);
+        crate::port::cells_drop(runs, 0);
+        crate::port::cells_drop(unicode, 0);
+        crate::port::cells_drop(atomics, 0);
+        crate::port::cells_drop(plinks, 0);
+        crate::port::cells_drop(rects, 0);
+        tp_text_pass_cursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), plinks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, avail, dir, root, -1, cursor, trace, rects);
+        in_fill(boxes, kids, facts, model, intr, broot);
+        fmoved = rd_shrink_inline_blocks(model, boxes, kids, intr, &mut crate::port::Cells::new(), broot, avail, dir);
+        fpass += 1;
+    }
     i = 0;
     while i < bx_count(boxes) {
         let el: i32 = bx_at(boxes, i, bf_el());
@@ -477,7 +495,9 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     rd_place_out(frags, links, out, placed);
     rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
     rd_place_atomics(frags, placed, atomics, boxes, model, windows);
+    let ib_start: i32 = rd_fp_count(placed);
     rd_inline_blocks(frags, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, model, &mut crate::port::Cells::new(), brk, lines, intr, heights, placed, atomics, windows, mode, dir);
+    rd_place_atomics_from(frags, placed, atomics, boxes, model, windows, ib_start);
     i = 0;
     while i < rd_fp_count(placed) {
         let b: i32 = rd_fp_at(placed, i, rd_fp_box());

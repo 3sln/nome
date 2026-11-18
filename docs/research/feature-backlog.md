@@ -128,6 +128,21 @@ it.
 
 ### B2 — Content that crosses a page is never lost (flows)
 
+**Mostly done in D1298.** Items 6 (single-line, unreversed columns), 7 and 9,
+and from D1296's guard: invoice-bootstrap (a flexed item's percentage `width`
+was taken of the container again), fixedpos-001 (absolute boxes of the initial
+containing block now make their pages), and a cause the guard had filed as
+"past the right edge": a child that broke but whose fragment still overflowed
+the page (a respec `<section>` whose flex `.header-wrapper` met the page's
+foot) drew its heading below the page in png-3 and a dozen spec documents; it
+now moves whole. Content wider than the page area is the page's clip (CSS 2.1
+13.2.3), not a layout error: the wide `<pre>` lines and `nowrap` tables are laid
+out as Chrome lays them out. Left: report-cover-page (flex and grid widths are
+resolved once against the widest named page's area, `projloop`'s `pwidth`, and
+`fg-rewidth` keeps them on narrower pages; per-page widths belong with B10),
+item 8, wrapping or reversed columns and a column whose first item cannot break
+(still sliced), item 10, and spanned bands (sliced).
+
 Added by D1296's guard (`test/textcomplete/known.json` names each input):
 content drawn past the page's right edge is lost (wide `<pre>` in the WPT/spec
 inputs, chromediff `table-wide`); chromediff `invoice-bootstrap` lays a nested
