@@ -265,8 +265,20 @@ pub fn fl_clear(floats: &mut crate::port::Cells, which: i32, top: i32) -> i32 {
     // side or sides it names. `which` is 0 for the start side, 1 for
     // the end side and 2 for both.
     let n: i32 = fl_n(floats);
+    return fl_clear_upto(floats, which, top, n);
+}
+pub fn fl_clear_upto(floats: &mut crate::port::Cells, which: i32, top: i32, upto: i32) -> i32 {
+    // `fl-clear` over the first `upto` floats only. CSS 2.1 9.5.2: `the
+    // 'clear' property does not consider floats inside the element
+    // itself` -- a box measured before its clearance is decided has
+    // already pushed its own descendants' floats, and those rows come
+    // after `upto`.
+    let mut n: i32 = fl_n(floats);
     let mut answer: i32 = top;
     let mut i: i32 = 0;
+    if upto < n {
+        n = upto;
+    }
     while i < n {
         let side: i32 = fl_side(floats, i);
         let bottom: i32 = fl_block_end(floats, i);

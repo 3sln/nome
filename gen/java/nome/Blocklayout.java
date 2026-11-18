@@ -6227,7 +6227,7 @@ public final class Blocklayout {
                         if (escaping == 0) {
                             hyp = Lu.luAdd(content, Strut.stCollapse(Strut.stValue(struts, inner), kstart));
                         }
-                        int low = Floats.flClear(flts, cw - 1, hyp);
+                        int low = Floats.flClearUpto(flts, cw - 1, hyp, qmark / 5);
                         if (low > hyp) {
                             content = low;
                             escaping = 0;

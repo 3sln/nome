@@ -298,8 +298,21 @@ func FlClear(floats *port.Cells, which int32, top int32) int32 {
 	// side or sides it names. `which` is 0 for the start side, 1 for
 	// the end side and 2 for both.
 	var n int32 = FlN(floats)
+	return FlClearUpto(floats, which, top, n)
+}
+
+func FlClearUpto(floats *port.Cells, which int32, top int32, upto int32) int32 {
+	// `fl-clear` over the first `upto` floats only. CSS 2.1 9.5.2: `the
+	// 'clear' property does not consider floats inside the element
+	// itself` -- a box measured before its clearance is decided has
+	// already pushed its own descendants' floats, and those rows come
+	// after `upto`.
+	var n int32 = FlN(floats)
 	var answer int32 = top
 	var i int32 = 0
+	if upto < n {
+		n = upto
+	}
 	for i < n {
 		var side int32 = FlSide(floats, i)
 		var bottom int32 = FlBlockEnd(floats, i)

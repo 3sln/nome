@@ -22,7 +22,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [kin.lang :refer [defn return let set while if comment do
+            [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot and]]))
 
 (defn ^:pub ^I32 fl-side-start [] (return 0))
@@ -258,13 +258,24 @@
       )
     (return at)))
 
+(declarefn fl-clear-upto)
 (defn ^:pub ^I32 fl-clear [^Cells floats ^I32 which ^I32 top]
   (comment "Where a box with `clear` may begin: below every float on the")
   (comment "side or sides it names. `which` is 0 for the start side, 1 for")
   (comment "the end side and 2 for both.")
-  (let [^I32 n (fl-n floats)
+  (let [^I32 n (fl-n floats)]
+    (return (fl-clear-upto floats which top n))))
+
+(defn ^:pub ^I32 fl-clear-upto [^Cells floats ^I32 which ^I32 top ^I32 upto]
+  (comment "`fl-clear` over the first `upto` floats only. CSS 2.1 9.5.2: `the")
+  (comment "'clear' property does not consider floats inside the element")
+  (comment "itself` -- a box measured before its clearance is decided has")
+  (comment "already pushed its own descendants' floats, and those rows come")
+  (comment "after `upto`.")
+  (let [^:mut ^I32 n (fl-n floats)
         ^:mut ^I32 answer top
         ^:mut ^I32 i 0]
+    (if (< upto n) (set n upto))
     (while (< i n)
       (do (let [^I32 side (fl-side floats i)
                 ^I32 bottom (fl-block-end floats i)]

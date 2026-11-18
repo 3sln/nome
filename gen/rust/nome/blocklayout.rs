@@ -6247,7 +6247,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     if escaping == 0 {
                         hyp = lu_add(content, st_collapse(st_value(struts, inner), kstart));
                     }
-                    let low: i32 = fl_clear(flts, cw - 1, hyp);
+                    let low: i32 = fl_clear_upto(flts, cw - 1, hyp, qmark / 5);
                     if low > hyp {
                         content = low;
                         escaping = 0;

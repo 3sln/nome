@@ -268,8 +268,20 @@ public static class Floats {
         // side or sides it names. `which` is 0 for the start side, 1 for
         // the end side and 2 for both.
         int n = FlN(floats);
+        return FlClearUpto(floats, which, top, n);
+    }
+    public static int FlClearUpto(nome.Port.Cells floats, int which, int top, int upto) {
+        // `fl-clear` over the first `upto` floats only. CSS 2.1 9.5.2: `the
+        // 'clear' property does not consider floats inside the element
+        // itself` -- a box measured before its clearance is decided has
+        // already pushed its own descendants' floats, and those rows come
+        // after `upto`.
+        int n = FlN(floats);
         int answer = top;
         int i = 0;
+        if (upto < n) {
+            n = upto;
+        }
         while (i < n) {
             int side = FlSide(floats, i);
             int bottom = FlBlockEnd(floats, i);

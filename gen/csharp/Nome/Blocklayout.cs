@@ -6227,7 +6227,7 @@ public static class Blocklayout {
                         if (escaping == 0) {
                             hyp = Lu.LuAdd(content, Strut.StCollapse(Strut.StValue(struts, inner), kstart));
                         }
-                        int low = Floats.FlClear(flts, cw - 1, hyp);
+                        int low = Floats.FlClearUpto(flts, cw - 1, hyp, qmark / 5);
                         if (low > hyp) {
                             content = low;
                             escaping = 0;

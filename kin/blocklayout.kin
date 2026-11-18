@@ -57,7 +57,7 @@
                                     ca-line-ascent
                                     ca-center
                                     ca-stretch-lines ca-content-offset ca-auto-offset]]
-            [nome.floats :refer [fl-clear fl-fit fl-band-width fl-hold fl-held
+            [nome.floats :refer [fl-clear fl-clear-upto fl-fit fl-band-width fl-hold fl-held
                                  fl-band-start fl-shift fl-add fl-n
                                  fl-inline-start fl-block-start
                                  fl-block-end fl-place-block
@@ -6792,7 +6792,12 @@
                                            (st-collapse
                                              (st-value struts inner)
                                              kstart))))
-                            (let [^I32 low (fl-clear flts (- cw 1) hyp)]
+                            ;; AND ONLY THE FLOATS BEFORE IT (CSS 2.1
+                            ;; 9.5.2): the measuring pass above pushed the
+                            ;; child's own descendants' floats from `qmark`
+                            ;; on, and `clear` does not consider those.
+                            (let [^I32 low (fl-clear-upto flts (- cw 1) hyp
+                                                          (quot qmark 5))]
                               (if (> low hyp)
                                 (do (set content low)
                                     (set escaping 0)

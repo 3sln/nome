@@ -6633,7 +6633,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					if escaping == 0 {
 						hyp = lu.LuAdd(content, strut.StCollapse(strut.StValue(struts, inner), kstart))
 					}
-					var low int32 = floats.FlClear(flts, cw-1, hyp)
+					var low int32 = floats.FlClearUpto(flts, cw-1, hyp, qmark/5)
 					if low > hyp {
 						content = low
 						escaping = 0

@@ -4856,6 +4856,29 @@ func main() {
 		plain := raw(`<style>` + fontCSS + `body{margin:0}li{color:#ff0000}li::marker{content:"* "}</style><ol><li>a</li></ol>`)
 		check("::marker: without one it keeps the item's colour", fmt.Sprint(strings.Count(plain, "0.99609375 0 0 rg")), "2")
 	}
+	// D1305 (B5): parent clearance.
+	// Medium 40800 x 52800 LU is 637.5 x 825px, so a page top is y = 618.75pt.
+	{
+		raw := func(html string) string { return string(inflated(renderRaw(html))) }
+		green := "0 0.99609375 0 rg"
+		// CSS 2.1 9.5.2: `clear` does not consider floats inside the element.
+		fl := func(html string) string {
+			out := raw(`<style>` + fontCSS + `body{margin:0}</style>` + html)
+			at := strings.Index(out, green+"\n")
+			if at < 0 {
+				return "none"
+			}
+			rest := out[at+len(green)+1:]
+			return rest[:strings.Index(rest, " m")]
+		}
+		inner := `<div style="float:left;width:40px;height:48px;background:#00ff00"></div>x</div>`
+		check("parent clearance: a container's own float does not push it down",
+			fl(`<div style="clear:both">`+inner), "0 618.75")
+		check("parent clearance: nor a float deeper inside it",
+			fl(`<div style="clear:left"><div>`+inner+`</div>`), "0 618.75")
+		check("parent clearance: a float before it still clears it (30px = 22.5pt)",
+			fl(`<div style="float:left;width:40px;height:30px"></div><div style="clear:both">`+inner), "0 596.25")
+	}
 	// D1117: the public profile setting requests a structure tree. HEAD's
 	// invoice with PROFILE_UA=1 had no StructTreeRoot (26,155 bytes).
 	{
