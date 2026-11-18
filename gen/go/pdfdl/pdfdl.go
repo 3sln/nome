@@ -3685,10 +3685,12 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		var tlen int32 = annotsV[at+7]
 		var owner int32 = tagged.StAnnotationOwner(tags, r)
 		var mappedRect *port.Cells = port.NewCells()
+		var contents *port.Cells = port.NewCells()
 		var structureParent int32 = -1
 		var c int32 = 0
 		if owner >= 0 {
 			structureParent = (n + (int32(len(formsV)) / PdFormStride())) + r
+			tagged.StContents(contents, tags, owner)
 		}
 		port.CellsDrop(buf, 0)
 		for c < 4 {
@@ -3715,12 +3717,12 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 			var targetPage int32 = ((firstStream + n) + an) + (1 + sheetplan.IpPage(mapping, tstart))
 			var targetTop int32 = sheetplan.IpY(mapping, tstart, tlen)
 			if int32(len(mappingV)) == 0 {
-				link.LkTaggedAnnotGoto(out, mappedRect, targetPage, targetTop, structureParent)
+				link.LkTaggedAnnotGoto(out, mappedRect, targetPage, targetTop, structureParent, contents)
 			} else {
-				link.LkTaggedAnnotGotoAt(out, mappedRect, targetPage, targetTop, structureParent, sheetplan.IpX(mapping, tstart, 0), 1)
+				link.LkTaggedAnnotGotoAt(out, mappedRect, targetPage, targetTop, structureParent, sheetplan.IpX(mapping, tstart, 0), 1, contents)
 			}
 		} else {
-			link.LkTaggedAnnot(out, mappedRect, annotsV[at+1], ztmp, structureParent)
+			link.LkTaggedAnnot(out, mappedRect, annotsV[at+1], ztmp, structureParent, contents)
 		}
 		pdfwrite.PwClose(out)
 		r += 1

@@ -410,6 +410,13 @@ public final class Tagged {
                     }
                 }
             }
+            if (which == 3) {
+                if (span == 5) {
+                    if ((nome.Port.cellsAt(text, at + 0) == 116) && (nome.Port.cellsAt(text, at + 1) == 105) && (nome.Port.cellsAt(text, at + 2) == 116) && (nome.Port.cellsAt(text, at + 3) == 108) && (nome.Port.cellsAt(text, at + 4) == 101)) {
+                        match = 1;
+                    }
+                }
+            }
             if (match == 1) {
                 return a;
             }
@@ -785,6 +792,107 @@ public final class Tagged {
         }
         return rank;
     }
+    public static int stNameCopy(nome.Port.Cells text, int at, int n, nome.Port.Cells out) {
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(text, at + i));
+            i += 1;
+        }
+        return n;
+    }
+    public static int stNameCollapse(nome.Port.Cells raw, nome.Port.Cells out) {
+        int i = 0;
+        int pending = 0;
+        while (i < nome.Port.cellsLen(raw)) {
+            int c = nome.Port.cellsAt(raw, i);
+            if ((Kwtable.kwSpace(c) == 1) || (c == 160)) {
+                pending = 1;
+            } else {
+                if ((pending == 1) && (nome.Port.cellsLen(out) > 0)) {
+                    nome.Port.cellsPush(out, 32);
+                }
+                pending = 0;
+                nome.Port.cellsPush(out, c);
+            }
+            i += 1;
+        }
+        return nome.Port.cellsLen(out);
+    }
+    public static int stNameAttribute(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int which, nome.Port.Cells out) {
+        int a = stAttribute(nodes, attrs, text, el, which);
+        nome.Port.Cells raw = nome.Port.newCells();
+        if (a < 0) {
+            return 0;
+        }
+        stNameCopy(text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()), raw);
+        return stNameCollapse(raw, out);
+    }
+    public static int stLinkName(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        if (stNameAttribute(nodes, attrs, text, el, 1, out) > 0) {
+            return nome.Port.cellsLen(out);
+        }
+        nome.Port.Cells raw = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.cellsPush(stack, el);
+        while (nome.Port.cellsLen(stack) > 0) {
+            int top = nome.Port.cellsLen(stack) - 1;
+            int node = nome.Port.cellsAt(stack, top);
+            nome.Port.cellsDrop(stack, top);
+            if (Dom.nodeAt(nodes, node, Dom.nfKind()) == Dom.nkText()) {
+                stNameCopy(text, Dom.nodeAt(nodes, node, Dom.nfStart()), Dom.nodeAt(nodes, node, Dom.nfSpan()), raw);
+            } else if ((node != el) && (Dom.nodeAt(nodes, node, Dom.nfTag()) == Tags.tagImg())) {
+                int alt = stAltAttribute(nodes, attrs, text, node);
+                if (alt >= 0) {
+                    nome.Port.cellsPush(raw, 32);
+                    stNameCopy(text, Dom.attrAt(attrs, alt, Dom.afValue()), Dom.attrAt(attrs, alt, Dom.afValueSpan()), raw);
+                    nome.Port.cellsPush(raw, 32);
+                }
+            } else {
+                int child = Dom.nodeAt(nodes, node, Dom.nfLast());
+                while (child >= 0) {
+                    nome.Port.cellsPush(stack, child);
+                    child = Dom.nodeAt(nodes, child, Dom.nfPrev());
+                }
+            }
+        }
+        if (stNameCollapse(raw, out) > 0) {
+            return nome.Port.cellsLen(out);
+        }
+        if (stNameAttribute(nodes, attrs, text, el, 3, out) > 0) {
+            return nome.Port.cellsLen(out);
+        }
+        return stNameAttribute(nodes, attrs, text, el, 2, out);
+    }
+    public static int stContents(nome.Port.Cells out, nome.Port.Cells tree, int el) {
+        if ((el < 0) || (nome.Port.cellsLen(tree) == 0)) {
+            return 0;
+        }
+        if (el >= nome.Port.cellsAt(tree, 0)) {
+            return 0;
+        }
+        if (stAt(tree, el, 1) != Roles.roLink()) {
+            return 0;
+        }
+        if (stAt(tree, el, 16) < 1) {
+            return 0;
+        }
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 67);
+        nome.Port.cellsPush(out, 111);
+        nome.Port.cellsPush(out, 110);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 110);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 115);
+        nome.Port.cellsPush(out, 32);
+        int nameAt = nome.Port.cellsAt(tree, 3) + stAt(tree, el, 15);
+        int nameN = stAt(tree, el, 16);
+        stString(out, tree, nameAt, nameN);
+        return 1;
+    }
     public static int stBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tree) {
         nome.Port.cellsDrop(tree, 0);
         if (stEnabled() == 0) {
@@ -954,6 +1062,19 @@ public final class Tagged {
                         stSet(tree, i, 8, start);
                         stSet(tree, i, 9, nome.Port.cellsLen(label));
                     }
+                }
+            }
+            if (stAt(tree, i, 1) == Roles.roLink()) {
+                nome.Port.Cells name = nome.Port.newCells();
+                if (stLinkName(nodes, attrs, text, i, name) > 0) {
+                    int nameAt = nome.Port.cellsLen(tree) - nome.Port.cellsAt(tree, 3);
+                    int nc = 0;
+                    while (nc < nome.Port.cellsLen(name)) {
+                        nome.Port.cellsPush(tree, nome.Port.cellsAt(name, nc));
+                        nc += 1;
+                    }
+                    stSet(tree, i, 15, nameAt);
+                    stSet(tree, i, 16, nome.Port.cellsLen(name));
                 }
             }
             i += 1;

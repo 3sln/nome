@@ -172,6 +172,14 @@ public final class Link {
         }
         return 0;
     }
+    public static int lkContents(nome.Port.Cells out, nome.Port.Cells contents) {
+        int i = 0;
+        while (i < nome.Port.cellsLen(contents)) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(contents, i));
+            i += 1;
+        }
+        return 0;
+    }
     public static int lkStructureParent(nome.Port.Cells out, int parent) {
         if (parent >= 0) {
             nome.Port.cellsPush(out, 32);
@@ -194,7 +202,7 @@ public final class Link {
         }
         return 0;
     }
-    public static int lkTaggedAnnot(nome.Port.Cells out, nome.Port.Cells rect, int kind, nome.Port.Cells target, int parent) {
+    public static int lkTaggedAnnot(nome.Port.Cells out, nome.Port.Cells rect, int kind, nome.Port.Cells target, int parent, nome.Port.Cells contents) {
         // One link annotation's dictionary. `kind` is `lk-uri` or
         // `lk-dest` and `target` is the URI's bytes or the destination
         // name's -- a STRING for one and a NAME for the other, which is
@@ -216,6 +224,7 @@ public final class Link {
         lkRun(out, lkRunHead(), lkRunHeadLen());
         lkRect(out, rect);
         lkStructureParent(out, parent);
+        lkContents(out, contents);
         if (Conform.cnPart(Settings.skClaim()) > 0) {
             Profilewords.pxWrite(out, Profilewords.pxPrintFlag());
         }
@@ -235,7 +244,7 @@ public final class Link {
         return 0;
     }
     public static int lkAnnot(nome.Port.Cells out, nome.Port.Cells rect, int kind, nome.Port.Cells target) {
-        return lkTaggedAnnot(out, rect, kind, target, -1);
+        return lkTaggedAnnot(out, rect, kind, target, -1, nome.Port.newCells());
     }
     public static int lkBytes(nome.Port.Cells out, int a, int b, int c, int d, int e) {
         // Up to five literal bytes; a nought ends the run.
@@ -261,7 +270,7 @@ public final class Link {
         nome.Port.cellsPush(out, e);
         return 5;
     }
-    public static int lkTaggedAnnotGotoAt(nome.Port.Cells out, nome.Port.Cells rect, int page, int top, int parent, int left, int explicitX) {
+    public static int lkTaggedAnnotGotoAt(nome.Port.Cells out, nome.Port.Cells rect, int page, int top, int parent, int left, int explicitX, nome.Port.Cells contents) {
         // A link to a place in THIS file (D957): the same dictionary with
         // `/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's
         // `[page /XYZ left top zoom]`, `null` keeping the reader's left and
@@ -272,6 +281,7 @@ public final class Link {
         lkRun(out, lkRunHead(), lkRunHeadLen());
         lkRect(out, rect);
         lkStructureParent(out, parent);
+        lkContents(out, contents);
         if (Conform.cnPart(Settings.skClaim()) > 0) {
             Profilewords.pxWrite(out, Profilewords.pxPrintFlag());
         }
@@ -293,11 +303,11 @@ public final class Link {
         Pdfwrite.pwDictClose(out);
         return 0;
     }
-    public static int lkTaggedAnnotGoto(nome.Port.Cells out, nome.Port.Cells rect, int page, int top, int parent) {
-        return lkTaggedAnnotGotoAt(out, rect, page, top, parent, 0, 0);
+    public static int lkTaggedAnnotGoto(nome.Port.Cells out, nome.Port.Cells rect, int page, int top, int parent, nome.Port.Cells contents) {
+        return lkTaggedAnnotGotoAt(out, rect, page, top, parent, 0, 0, contents);
     }
     public static int lkAnnotGoto(nome.Port.Cells out, nome.Port.Cells rect, int page, int top) {
-        return lkTaggedAnnotGoto(out, rect, page, top, -1);
+        return lkTaggedAnnotGoto(out, rect, page, top, -1, nome.Port.newCells());
     }
     public static int probe(nome.Port.Cells out, nome.Port.Cells frags, nome.Port.Cells buf) {
         // Through the identity gate: rectangles on the page and off

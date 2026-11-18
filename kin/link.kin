@@ -19,7 +19,7 @@
 ;; whole of the arithmetic here, and it is in one place so that the writer
 ;; never does it a second time and differently.
 (ns nome.link
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-push cells-drop cells-at cells-len]]
             [nome.settings :refer [sk-claim]]
             [nome.conform :refer [cn-part]]
@@ -208,6 +208,14 @@
           (set i (+ i 1)))))
   (return 0))
 
+;; `contents` is `/Contents (…)` already written -- the tagged file's
+;; alternate description (ISO 14289-1 7.18.5, D1302) -- or nothing.
+(defn ^I32 lk-contents [^:mut ^Cells out ^Cells contents]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len contents))
+      (do (cells-push out (cells-at contents i)) (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 lk-structure-parent [^:mut ^Cells out ^I32 parent]
   (if (>= parent 0)
     (do
@@ -230,7 +238,7 @@
   (return 0))
 
 (defn ^:pub ^I32 lk-tagged-annot [^:mut ^Cells out ^Cells rect ^I32 kind
-                           ^Cells target ^I32 parent]
+                           ^Cells target ^I32 parent ^Cells contents]
   (comment "One link annotation's dictionary. `kind` is `lk-uri` or")
   (comment "`lk-dest` and `target` is the URI's bytes or the destination")
   (comment "name's -- a STRING for one and a NAME for the other, which is")
@@ -252,6 +260,7 @@
   (lk-run out (lk-run-head) (lk-run-head-len))
   (lk-rect out rect)
   (lk-structure-parent out parent)
+  (lk-contents out contents)
   (if (> (cn-part (sk-claim)) 0) (px-write out (px-print-flag)))
   (lk-run out (lk-run-border) (lk-run-border-len))
   (if (== kind (lk-dest))
@@ -268,7 +277,7 @@
   (return 0))
 
 (defn ^:pub ^I32 lk-annot [^:mut ^Cells out ^Cells rect ^I32 kind ^Cells target]
-  (return (lk-tagged-annot out rect kind target -1)))
+  (return (lk-tagged-annot out rect kind target -1 (new-cells))))
 
 (defn ^I32 lk-bytes [^:mut ^Cells out ^I32 a ^I32 b ^I32 c ^I32 d ^I32 e]
   (comment "Up to five literal bytes; a nought ends the run.")
@@ -284,7 +293,7 @@
   (cells-push out e)
   (return 5))
 
-(defn ^:pub ^I32 lk-tagged-annot-goto-at [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top ^I32 parent ^I32 left ^I32 explicit-x]
+(defn ^:pub ^I32 lk-tagged-annot-goto-at [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top ^I32 parent ^I32 left ^I32 explicit-x ^Cells contents]
   (comment "A link to a place in THIS file (D957): the same dictionary with")
   (comment "`/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's")
   (comment "`[page /XYZ left top zoom]`, `null` keeping the reader's left and")
@@ -295,6 +304,7 @@
   (lk-run out (lk-run-head) (lk-run-head-len))
   (lk-rect out rect)
   (lk-structure-parent out parent)
+  (lk-contents out contents)
   (if (> (cn-part (sk-claim)) 0) (px-write out (px-print-flag)))
   (lk-run out (lk-run-border) (lk-run-border-len))
   (lk-run out (lk-run-dest) (lk-run-dest-len))
@@ -311,11 +321,11 @@
   (pw-dict-close out)
   (return 0))
 
-(defn ^:pub ^I32 lk-tagged-annot-goto [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top ^I32 parent]
- (return (lk-tagged-annot-goto-at out rect page top parent 0 0)))
+(defn ^:pub ^I32 lk-tagged-annot-goto [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top ^I32 parent ^Cells contents]
+ (return (lk-tagged-annot-goto-at out rect page top parent 0 0 contents)))
 
 (defn ^:pub ^I32 lk-annot-goto [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top]
-  (return (lk-tagged-annot-goto out rect page top -1)))
+  (return (lk-tagged-annot-goto out rect page top -1 (new-cells))))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells frags
                         ^:mut ^Cells buf]

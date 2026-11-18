@@ -69,7 +69,7 @@
             [nome.extension :refer [xn-duplex-flip]]
             [nome.conform :refer [cn-part cn-ua cn-requires cn-req-unicode]]
             [nome.tagged :refer [st-enabled st-begin st-artifact st-emc st-write st-root-key st-mark-info
-                                 st-parents-key st-lang-key st-string st-at st-annotation-owner]]
+                                 st-parents-key st-lang-key st-string st-at st-annotation-owner st-contents]]
             [nome.pdffont :refer [pf-embed-set pf-compact pf-cmap]]
             [nome.fontsubset :refer [sb-keep-none sb-ask sb-close sb-ready
                                      sb-subset sb-ok sb-table-len]]
@@ -2953,10 +2953,12 @@
                     ^I32 tlen (cells-at annots (+ at 7))
                     ^I32 owner (st-annotation-owner tags r)
                     ^Cells mapped-rect (new-cells)
+                    ^Cells contents (new-cells)
                     ^:mut ^I32 structure-parent -1
                     ^:mut ^I32 c 0]
                 (if (>= owner 0)
-                  (set structure-parent (+ (+ n (quot (cells-len forms) (pd-form-stride))) r)))
+                  (do (set structure-parent (+ (+ n (quot (cells-len forms) (pd-form-stride))) r))
+                      (st-contents contents tags owner)))
                 (cells-drop buf 0)
                 (while (< c 4)
                   (do (cells-push buf (cells-at annots (+ (+ at 2) c)))
@@ -2979,9 +2981,9 @@
                   (let [^I32 target-page (+ (+ (+ first-stream n) an) (+ 1 (ip-page mapping tstart)))
                         ^I32 target-top (ip-y mapping tstart tlen)]
                     (if (== (cells-len mapping) 0)
-                      (lk-tagged-annot-goto out mapped-rect target-page target-top structure-parent)
-                      (lk-tagged-annot-goto-at out mapped-rect target-page target-top structure-parent (ip-x mapping tstart 0) 1)))
-                  (lk-tagged-annot out mapped-rect (cells-at annots (+ at 1)) ztmp structure-parent))))
+                      (lk-tagged-annot-goto out mapped-rect target-page target-top structure-parent contents)
+                      (lk-tagged-annot-goto-at out mapped-rect target-page target-top structure-parent (ip-x mapping tstart 0) 1 contents)))
+                  (lk-tagged-annot out mapped-rect (cells-at annots (+ at 1)) ztmp structure-parent contents))))
               (pw-close out)
               (set r (+ r 1)))))
       (comment "n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only")

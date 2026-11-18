@@ -394,6 +394,10 @@
               (if (== span 4)
                 (if (and (== (cells-at text (+ at 0)) 104) (== (cells-at text (+ at 1)) 114) (== (cells-at text (+ at 2)) 101) (== (cells-at text (+ at 3)) 102))
                   (set match 1))))
+            (if (== which 3)
+              (if (== span 5)
+                (if (and (== (cells-at text (+ at 0)) 116) (== (cells-at text (+ at 1)) 105) (== (cells-at text (+ at 2)) 116) (== (cells-at text (+ at 3)) 108) (== (cells-at text (+ at 4)) 101))
+                  (set match 1))))
             (if (== match 1) (return a)))
           (set a (attr-at attrs a (af-next))))))
   (return -1))
@@ -626,6 +630,69 @@
           (set i (+ i 1))))
     (return rank)))
 
+;; A LINK'S ACCESSIBLE NAME, for its annotation's `/Contents` (ISO 14289-1
+;; 7.18.1 and 7.18.5: every annotation, and a Link above all, carries an
+;; alternate description). HTML-AAM's order for `a`: a non-empty
+;; `aria-label`, else the subtree's text (an `img` giving its `alt`), else
+;; `title`, else -- PDF/UA wanting something -- the `href` itself.
+;; Whitespace collapses and trims as a name's does, a no-break space with it
+;; (a link holding only `&nbsp;` is named by its `title`, as in Chrome).
+(defn ^I32 st-name-copy [^Cells text ^I32 at ^I32 n ^:mut ^Cells out]
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (cells-at text (+ at i))) (set i (+ i 1)))))
+  (return n))
+(defn ^I32 st-name-collapse [^Cells raw ^:mut ^Cells out]
+  (let [^:mut ^I32 i 0 ^:mut ^I32 pending 0]
+    (while (< i (cells-len raw))
+      (let [^I32 c (cells-at raw i)]
+        (if (or (== (kw-space c) 1) (== c 160)) (set pending 1)
+          (do (if (and (== pending 1) (> (cells-len out) 0)) (cells-push out 32))
+              (set pending 0) (cells-push out c)))
+        (set i (+ i 1)))))
+  (return (cells-len out)))
+(defn ^I32 st-name-attribute [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 which ^:mut ^Cells out]
+  (let [^I32 a (st-attribute nodes attrs text el which) ^Cells raw (new-cells)]
+    (if (< a 0) (return 0))
+    (st-name-copy text (attr-at attrs a (af-value)) (attr-at attrs a (af-value-span)) raw)
+    (return (st-name-collapse raw out))))
+(defn ^:pub ^I32 st-link-name [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
+  (cells-drop out 0)
+  (if (> (st-name-attribute nodes attrs text el 1 out) 0) (return (cells-len out)))
+  (let [^Cells raw (new-cells) ^Cells stack (new-cells)]
+    (cells-push stack el)
+    (while (> (cells-len stack) 0)
+      (let [^I32 top (- (cells-len stack) 1) ^I32 node (cells-at stack top)]
+        (cells-drop stack top)
+        (if (== (node-at nodes node (nf-kind)) (nk-text))
+          (st-name-copy text (node-at nodes node (nf-start)) (node-at nodes node (nf-span)) raw)
+          (if (and (!= node el) (== (node-at nodes node (nf-tag)) (tag-img)))
+            (let [^I32 alt (st-alt-attribute nodes attrs text node)]
+              (if (>= alt 0)
+                (do (cells-push raw 32)
+                    (st-name-copy text (attr-at attrs alt (af-value)) (attr-at attrs alt (af-value-span)) raw)
+                    (cells-push raw 32))))
+            (let [^:mut ^I32 child (node-at nodes node (nf-last))]
+              (while (>= child 0)
+                (do (cells-push stack child) (set child (node-at nodes child (nf-prev))))))))))
+    (if (> (st-name-collapse raw out) 0) (return (cells-len out))))
+  (if (> (st-name-attribute nodes attrs text el 3 out) 0) (return (cells-len out)))
+  (return (st-name-attribute nodes attrs text el 2 out)))
+
+;; `/Contents <name>` for the annotation `el` owns -- nothing when `el` is no
+;; Link or has no name. Cells 15 and 16 of a Link row hold its name.
+(defn ^:pub ^I32 st-contents [^:mut ^Cells out ^Cells tree ^I32 el]
+  (if (or (< el 0) (== (cells-len tree) 0)) (return 0))
+  (if (>= el (cells-at tree 0)) (return 0))
+  (if (!= (st-at tree el 1) (ro-link)) (return 0))
+  (if (< (st-at tree el 16) 1) (return 0))
+  (cells-push out 32) (cells-push out 47) (cells-push out 67) (cells-push out 111)
+  (cells-push out 110) (cells-push out 116) (cells-push out 101) (cells-push out 110)
+  (cells-push out 116) (cells-push out 115) (cells-push out 32)
+  (let [^I32 name-at (+ (cells-at tree 3) (st-at tree el 15)) ^I32 name-n (st-at tree el 16)]
+    (st-string out tree name-at name-n))
+  (return 1))
+
 (defn ^:pub ^I32 st-build [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
                             ^Cells text ^:mut ^Cells tree]
   (cells-drop tree 0)
@@ -722,6 +789,12 @@
               (let [^I32 start (- (cells-len tree) (cells-at tree 3)) ^:mut ^I32 c 0]
                 (while (< c (cells-len label)) (do (cells-push tree (cells-at label c)) (set c (+ c 1))))
                 (st-set tree i 8 start) (st-set tree i 9 (cells-len label)))))))
+          (if (== (st-at tree i 1) (ro-link))
+            (let [^Cells name (new-cells)]
+              (if (> (st-link-name nodes attrs text i name) 0)
+                (let [^I32 name-at (- (cells-len tree) (cells-at tree 3)) ^:mut ^I32 nc 0]
+                  (while (< nc (cells-len name)) (do (cells-push tree (cells-at name nc)) (set nc (+ nc 1))))
+                  (st-set tree i 15 name-at) (st-set tree i 16 (cells-len name))))))
           (set i (+ i 1))))
     (cells-set tree 4 (cells-len tree))
     (return (cells-at tree 2))))

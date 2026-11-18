@@ -421,6 +421,13 @@ pub fn st_attribute(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cel
                 }
             }
         }
+        if which == 3 {
+            if span == 5 {
+                if (crate::port::cells_at(text, at + 0) == 116) && (crate::port::cells_at(text, at + 1) == 105) && (crate::port::cells_at(text, at + 2) == 116) && (crate::port::cells_at(text, at + 3) == 108) && (crate::port::cells_at(text, at + 4) == 101) {
+                    r#match = 1;
+                }
+            }
+        }
         if r#match == 1 {
             return a;
         }
@@ -796,6 +803,107 @@ pub fn st_logical_order(nodes: &mut crate::port::Cells, mut tree: &mut crate::po
     }
     return rank;
 }
+pub(crate) fn st_name_copy(text: &mut crate::port::Cells, at: i32, n: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(out, crate::port::cells_at(text, at + i));
+        i += 1;
+    }
+    return n;
+}
+pub(crate) fn st_name_collapse(raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    let mut pending: i32 = 0;
+    while i < crate::port::cells_len(raw) {
+        let c: i32 = crate::port::cells_at(raw, i);
+        if (kw_space(c) == 1) || (c == 160) {
+            pending = 1;
+        } else {
+            if (pending == 1) && (crate::port::cells_len(out) > 0) {
+                crate::port::cells_push(out, 32);
+            }
+            pending = 0;
+            crate::port::cells_push(out, c);
+        }
+        i += 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub(crate) fn st_name_attribute(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, which: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let a: i32 = st_attribute(nodes, attrs, text, el, which);
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if a < 0 {
+        return 0;
+    }
+    st_name_copy(text, attr_at(attrs, a, af_value()), attr_at(attrs, a, af_value_span()), raw);
+    return st_name_collapse(raw, out);
+}
+pub fn st_link_name(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    if st_name_attribute(nodes, attrs, text, el, 1, out) > 0 {
+        return crate::port::cells_len(out);
+    }
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(stack, el);
+    while crate::port::cells_len(stack) > 0 {
+        let top: i32 = crate::port::cells_len(stack) - 1;
+        let node: i32 = crate::port::cells_at(stack, top);
+        crate::port::cells_drop(stack, top);
+        if node_at(nodes, node, nf_kind()) == nk_text() {
+            st_name_copy(text, node_at(nodes, node, nf_start()), node_at(nodes, node, nf_span()), raw);
+        } else if (node != el) && (node_at(nodes, node, nf_tag()) == tag_img()) {
+            let alt: i32 = st_alt_attribute(nodes, attrs, text, node);
+            if alt >= 0 {
+                crate::port::cells_push(raw, 32);
+                st_name_copy(text, attr_at(attrs, alt, af_value()), attr_at(attrs, alt, af_value_span()), raw);
+                crate::port::cells_push(raw, 32);
+            }
+        } else {
+            let mut child: i32 = node_at(nodes, node, nf_last());
+            while child >= 0 {
+                crate::port::cells_push(stack, child);
+                child = node_at(nodes, child, nf_prev());
+            }
+        }
+    }
+    if st_name_collapse(raw, out) > 0 {
+        return crate::port::cells_len(out);
+    }
+    if st_name_attribute(nodes, attrs, text, el, 3, out) > 0 {
+        return crate::port::cells_len(out);
+    }
+    return st_name_attribute(nodes, attrs, text, el, 2, out);
+}
+pub fn st_contents(mut out: &mut crate::port::Cells, tree: &mut crate::port::Cells, el: i32) -> i32 {
+    if (el < 0) || (crate::port::cells_len(tree) == 0) {
+        return 0;
+    }
+    if el >= crate::port::cells_at(tree, 0) {
+        return 0;
+    }
+    if st_at(tree, el, 1) != ro_link() {
+        return 0;
+    }
+    if st_at(tree, el, 16) < 1 {
+        return 0;
+    }
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 67);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 115);
+    crate::port::cells_push(out, 32);
+    let name_at: i32 = crate::port::cells_at(tree, 3) + st_at(tree, el, 15);
+    let name_n: i32 = st_at(tree, el, 16);
+    st_string(out, tree, name_at, name_n);
+    return 1;
+}
 pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut tree: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(tree, 0);
     if st_enabled() == 0 {
@@ -965,6 +1073,19 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
                     st_set(tree, i, 8, start);
                     st_set(tree, i, 9, crate::port::cells_len(label));
                 }
+            }
+        }
+        if st_at(tree, i, 1) == ro_link() {
+            let name: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            if st_link_name(nodes, attrs, text, i, name) > 0 {
+                let name_at: i32 = crate::port::cells_len(tree) - crate::port::cells_at(tree, 3);
+                let mut nc: i32 = 0;
+                while nc < crate::port::cells_len(name) {
+                    crate::port::cells_push(tree, crate::port::cells_at(name, nc));
+                    nc += 1;
+                }
+                st_set(tree, i, 15, name_at);
+                st_set(tree, i, 16, crate::port::cells_len(name));
             }
         }
         i += 1;

@@ -454,6 +454,13 @@ func StAttribute(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int3
 				}
 			}
 		}
+		if which == 3 {
+			if span == 5 {
+				if (textV[at+0] == 116) && (textV[at+1] == 105) && (textV[at+2] == 116) && (textV[at+3] == 108) && (textV[at+4] == 101) {
+					match = 1
+				}
+			}
+		}
 		if match == 1 {
 			return a
 		}
@@ -848,6 +855,115 @@ func StLogicalOrder(nodes *port.Cells, tree *port.Cells) int32 {
 	return rank
 }
 
+func stNameCopy(text *port.Cells, at int32, n int32, out *port.Cells) int32 {
+	textV := text.V
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(out, textV[at+i])
+		i += 1
+	}
+	return n
+}
+
+func stNameCollapse(raw *port.Cells, out *port.Cells) int32 {
+	rawV := raw.V
+	var i int32 = 0
+	var pending int32 = 0
+	for i < int32(len(rawV)) {
+		var c int32 = rawV[i]
+		if (kwtable.KwSpace(c) == 1) || (c == 160) {
+			pending = 1
+		} else {
+			if (pending == 1) && (port.CellsLen(out) > 0) {
+				port.CellsPush(out, 32)
+			}
+			pending = 0
+			port.CellsPush(out, c)
+		}
+		i += 1
+	}
+	return port.CellsLen(out)
+}
+
+func stNameAttribute(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, which int32, out *port.Cells) int32 {
+	var a int32 = StAttribute(nodes, attrs, text, el, which)
+	var raw *port.Cells = port.NewCells()
+	if a < 0 {
+		return 0
+	}
+	stNameCopy(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), raw)
+	return stNameCollapse(raw, out)
+}
+
+func StLinkName(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	if stNameAttribute(nodes, attrs, text, el, 1, out) > 0 {
+		return port.CellsLen(out)
+	}
+	var raw *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	port.CellsPush(stack, el)
+	for port.CellsLen(stack) > 0 {
+		var top int32 = port.CellsLen(stack) - 1
+		var node int32 = port.CellsAt(stack, top)
+		port.CellsDrop(stack, top)
+		if dom.NodeAt(nodes, node, dom.NfKind()) == dom.NkText() {
+			stNameCopy(text, dom.NodeAt(nodes, node, dom.NfStart()), dom.NodeAt(nodes, node, dom.NfSpan()), raw)
+		} else if (node != el) && (dom.NodeAt(nodes, node, dom.NfTag()) == tags.TagImg()) {
+			var alt int32 = stAltAttribute(nodes, attrs, text, node)
+			if alt >= 0 {
+				port.CellsPush(raw, 32)
+				stNameCopy(text, dom.AttrAt(attrs, alt, dom.AfValue()), dom.AttrAt(attrs, alt, dom.AfValueSpan()), raw)
+				port.CellsPush(raw, 32)
+			}
+		} else {
+			var child int32 = dom.NodeAt(nodes, node, dom.NfLast())
+			for child >= 0 {
+				port.CellsPush(stack, child)
+				child = dom.NodeAt(nodes, child, dom.NfPrev())
+			}
+		}
+	}
+	if stNameCollapse(raw, out) > 0 {
+		return port.CellsLen(out)
+	}
+	if stNameAttribute(nodes, attrs, text, el, 3, out) > 0 {
+		return port.CellsLen(out)
+	}
+	return stNameAttribute(nodes, attrs, text, el, 2, out)
+}
+
+func StContents(out *port.Cells, tree *port.Cells, el int32) int32 {
+	treeV := tree.V
+	if (el < 0) || (int32(len(treeV)) == 0) {
+		return 0
+	}
+	if el >= treeV[0] {
+		return 0
+	}
+	if StAt(tree, el, 1) != roles.RoLink() {
+		return 0
+	}
+	if StAt(tree, el, 16) < 1 {
+		return 0
+	}
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 67)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 115)
+	port.CellsPush(out, 32)
+	var nameAt int32 = treeV[3] + StAt(tree, el, 15)
+	var nameN int32 = StAt(tree, el, 16)
+	StString(out, tree, nameAt, nameN)
+	return 1
+}
+
 func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, tree *port.Cells) int32 {
 	port.CellsDrop(tree, 0)
 	if StEnabled() == 0 {
@@ -1017,6 +1133,19 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 					stSet(tree, i, 8, start)
 					stSet(tree, i, 9, port.CellsLen(label))
 				}
+			}
+		}
+		if StAt(tree, i, 1) == roles.RoLink() {
+			var name *port.Cells = port.NewCells()
+			if StLinkName(nodes, attrs, text, i, name) > 0 {
+				var nameAt int32 = port.CellsLen(tree) - port.CellsAt(tree, 3)
+				var nc int32 = 0
+				for nc < port.CellsLen(name) {
+					port.CellsPush(tree, port.CellsAt(name, nc))
+					nc += 1
+				}
+				stSet(tree, i, 15, nameAt)
+				stSet(tree, i, 16, port.CellsLen(name))
 			}
 		}
 		i += 1

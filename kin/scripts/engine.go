@@ -1521,9 +1521,8 @@ func main() {
         if cerr!=nil{panic(cerr)}
         realCfg:=func(claim string)*nomeapi.Config{return nomeapi.NewConfig().Setting("conformance",claim).Setting("factur-x","EN 16931").Attach(nomeapi.Attachment{Name:"factur-x.xml",Data:cii,MIME:"text/xml",Relationship:"Alternative",Description:"Factur-X invoice"})}
         real3b:=tmpPDF(nomeapi.New(realCfg("PDF/A-3b")).Render(src,medium))
-        // No link here: a link annotation without /Contents fails PDF/UA 7.18.1
-        // and 7.18.5 at HEAD too -- recorded in D1300 as a finding, not B4's.
-        real3a:=tmpPDF(nomeapi.New(realCfg("PDF/A-3a").Setting("pdf-ua","yes")).Render(strings.Replace(src,`<p><a href="https://example.org/pay">Pay now</a></p>`,"",1),medium))
+        // With its link: D1302 gives the annotation its /Contents.
+        real3a:=tmpPDF(nomeapi.New(realCfg("PDF/A-3a").Setting("pdf-ua","yes")).Render(src,medium))
         if _,e:=exec.LookPath("verapdf");e==nil{
             vera:=func(flavour,path string)string{out,_:=exec.Command("verapdf","--flavour",flavour,path).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);if m==nil{return "no report"};return string(m[1])}
             check("B4: veraPDF PDF/A-3b, Factur-X",vera("3b",real3b),"true")
@@ -1553,6 +1552,48 @@ func main() {
         bp:=tmpPDF(both)
         _,err=qpdf("--check","--password=user",bp);check("B4: packed then encrypted",fmt.Sprint(err,bytes.Contains(both,[]byte("/Type /ObjStm"))),"<nil> true")
         os.Unsetenv("NOME_FIXED_ENTROPY")
+    }
+
+    // D1302: a Link annotation's alternate description (ISO 14289-1 7.18.1,
+    // 7.18.5) is its /Contents, the link's accessible name in HTML-AAM's order:
+    // aria-label, the subtree's text (an img's alt), title, and the href when
+    // there is nothing else. An untagged file is unchanged. RED at HEAD, where
+    // no annotation has /Contents and veraPDF fails both clauses.
+    {
+        medium:=nomeapi.Medium{Inline:51200,FirstRoom:64000,NextRoom:64000}
+        links:=`<!doctype html><html lang=en><head><title>Links</title><style>body{font:12pt sans-serif}</style></head><body><h1>Links</h1>`+
+            `<p>Read <a href="https://example.org/a">the  manual
+            now</a>.</p><p><a href="https://example.org/b" aria-label=" Pay  invoice ">x</a></p>`+
+            `<p><a href="https://example.org/c" title="Titled"><img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'/%3E">&nbsp;</a></p>`+
+            `<p><a href="https://example.org/d"><img alt="Logo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'/%3E"> home</a></p>`+
+            `<p><a href="https://example.org/e" aria-label="">&nbsp;</a></p>`+
+            `<p><a href="#t">to target</a></p><h2 id=t>Target</h2></body></html>`
+        names:=func(pdf []byte)[]string{
+            var got []string
+            for _,m:=range regexp.MustCompile(`/Subtype /Link [^>]*?/Contents <FEFF([0-9A-F]*)>`).FindAllSubmatch(pdf,-1){
+                b,_:=hex.DecodeString(string(m[1]));u:=make([]uint16,len(b)/2)
+                for i:=range u{u[i]=uint16(b[2*i])<<8|uint16(b[2*i+1])}
+                got=append(got,string(utf16.Decode(u)))
+            }
+            return got
+        }
+        tagged:=nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","yes")).Render(links,medium)
+        got:=names(tagged);sort.Strings(got)
+        check("D1302: every Link annotation's /Contents is its accessible name",strings.Join(got,"|"),"Logo home|Pay invoice|Titled|https://example.org/e|the manual now|to target")
+        check("D1302: one /Contents per Link annotation",fmt.Sprint(bytes.Count(tagged,[]byte("/Subtype /Link ")),len(names(tagged))),"6 6")
+        plain:=nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","no")).Render(links,medium)
+        check("D1302: an untagged file's links carry no /Contents",fmt.Sprint(bytes.Count(plain,[]byte("/Subtype /Link ")),regexp.MustCompile(`/Subtype /Link [^>]*?/Contents`).Match(plain)),"6 false")
+        // A link broken across lines is one Link with several annotations,
+        // each with the same description.
+        wrap:=`<!doctype html><html lang=en><head><title>Wrap</title></head><body><p style="width:60px"><a href="https://example.org/w">one two three four</a></p></body></html>`
+        wrapped:=names(nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","yes")).Render(wrap,medium))
+        check("D1302: each fragment of a wrapped link says the whole name",fmt.Sprint(len(wrapped)>1,strings.Count(strings.Join(wrapped,"|"),"one two three four")==len(wrapped)),"true true")
+        if _,e:=exec.LookPath("verapdf");e==nil{
+            f,err:=os.CreateTemp("","nome-engine-d1302-*.pdf");if err!=nil{panic(err)};f.Write(tagged);f.Close();defer os.Remove(f.Name())
+            out,_:=exec.Command("verapdf","--flavour","ua1",f.Name()).CombinedOutput()
+            m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);verdict:="no report";if m!=nil{verdict=string(m[1])}
+            check("D1302: veraPDF PDF/UA-1, links",verdict,"true")
+        } else { fmt.Println("  SKIP D1302 veraPDF row: verapdf not on PATH") }
     }
 
 	// SPEC 5.3: a stock resolver is opt-in and feeds the ordinary sheet cache.

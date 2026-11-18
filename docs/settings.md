@@ -119,6 +119,13 @@ a Form; silently dropping tags would violate the accessibility claim. See
 [ISO 32000-2 logical structure](https://pdf-issues.pdfa.org/32000-2-2020/clause14.html).
 One-up tagged output keeps its existing valid structure path.
 
+In tagged output each link annotation sits under its `Link` structure element
+(an `OBJR` and a matching `/StructParent`) and carries `/Contents`, the
+alternate description PDF/UA 7.18.1 and 7.18.5 require: the link's accessible
+name, which is a non-empty `aria-label`, else its text (an image giving its
+`alt`), else its `title`, else its `href`. Untagged output writes no
+`/Contents` on links.
+
 The settings gate checks two-up, four-up, folio, rotated folio and both duplex
 choices across all four hosts plus C/C++, wasm/JS and pod. Independent PDF-point
 matrices and pre-change logical programs/resources anchor the placement,

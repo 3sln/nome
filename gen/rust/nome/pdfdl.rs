@@ -3499,10 +3499,12 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
         let tlen: i32 = crate::port::cells_at(annots, at + 7);
         let owner: i32 = st_annotation_owner(tags, r);
         let mapped_rect: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let contents: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut structure_parent: i32 = -1;
         let mut c: i32 = 0;
         if owner >= 0 {
             structure_parent = (n + (crate::port::cells_len(forms) / pd_form_stride())) + r;
+            st_contents(contents, tags, owner);
         }
         crate::port::cells_drop(buf, 0);
         while c < 4 {
@@ -3529,12 +3531,12 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
             let target_page: i32 = ((first_stream + n) + an) + (1 + ip_page(mapping, tstart));
             let target_top: i32 = ip_y(mapping, tstart, tlen);
             if crate::port::cells_len(mapping) == 0 {
-                lk_tagged_annot_goto(out, mapped_rect, target_page, target_top, structure_parent);
+                lk_tagged_annot_goto(out, mapped_rect, target_page, target_top, structure_parent, contents);
             } else {
-                lk_tagged_annot_goto_at(out, mapped_rect, target_page, target_top, structure_parent, ip_x(mapping, tstart, 0), 1);
+                lk_tagged_annot_goto_at(out, mapped_rect, target_page, target_top, structure_parent, ip_x(mapping, tstart, 0), 1, contents);
             }
         } else {
-            lk_tagged_annot(out, mapped_rect, crate::port::cells_at(annots, at + 1), ztmp, structure_parent);
+            lk_tagged_annot(out, mapped_rect, crate::port::cells_at(annots, at + 1), ztmp, structure_parent, contents);
         }
         pw_close(out);
         r += 1;

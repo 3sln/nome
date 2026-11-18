@@ -3467,10 +3467,12 @@ public final class Pdfdl {
             int tlen = nome.Port.cellsAt(annots, at + 7);
             int owner = Tagged.stAnnotationOwner(tags, r);
             nome.Port.Cells mappedRect = nome.Port.newCells();
+            nome.Port.Cells contents = nome.Port.newCells();
             int structureParent = -1;
             int c = 0;
             if (owner >= 0) {
                 structureParent = (n + (nome.Port.cellsLen(forms) / pdFormStride())) + r;
+                Tagged.stContents(contents, tags, owner);
             }
             nome.Port.cellsDrop(buf, 0);
             while (c < 4) {
@@ -3497,12 +3499,12 @@ public final class Pdfdl {
                 int targetPage = ((firstStream + n) + an) + (1 + Sheetplan.ipPage(mapping, tstart));
                 int targetTop = Sheetplan.ipY(mapping, tstart, tlen);
                 if (nome.Port.cellsLen(mapping) == 0) {
-                    Link.lkTaggedAnnotGoto(out, mappedRect, targetPage, targetTop, structureParent);
+                    Link.lkTaggedAnnotGoto(out, mappedRect, targetPage, targetTop, structureParent, contents);
                 } else {
-                    Link.lkTaggedAnnotGotoAt(out, mappedRect, targetPage, targetTop, structureParent, Sheetplan.ipX(mapping, tstart, 0), 1);
+                    Link.lkTaggedAnnotGotoAt(out, mappedRect, targetPage, targetTop, structureParent, Sheetplan.ipX(mapping, tstart, 0), 1, contents);
                 }
             } else {
-                Link.lkTaggedAnnot(out, mappedRect, nome.Port.cellsAt(annots, at + 1), ztmp, structureParent);
+                Link.lkTaggedAnnot(out, mappedRect, nome.Port.cellsAt(annots, at + 1), ztmp, structureParent, contents);
             }
             Pdfwrite.pwClose(out);
             r += 1;

@@ -410,6 +410,13 @@ public static class Tagged {
                     }
                 }
             }
+            if (which == 3) {
+                if (span == 5) {
+                    if ((nome.Port.CellsAt(text, at + 0) == 116) && (nome.Port.CellsAt(text, at + 1) == 105) && (nome.Port.CellsAt(text, at + 2) == 116) && (nome.Port.CellsAt(text, at + 3) == 108) && (nome.Port.CellsAt(text, at + 4) == 101)) {
+                        match = 1;
+                    }
+                }
+            }
             if (match == 1) {
                 return a;
             }
@@ -785,6 +792,107 @@ public static class Tagged {
         }
         return rank;
     }
+    internal static int StNameCopy(nome.Port.Cells text, int at, int n, nome.Port.Cells @out) {
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(text, at + i));
+            i += 1;
+        }
+        return n;
+    }
+    internal static int StNameCollapse(nome.Port.Cells raw, nome.Port.Cells @out) {
+        int i = 0;
+        int pending = 0;
+        while (i < nome.Port.CellsLen(raw)) {
+            int c = nome.Port.CellsAt(raw, i);
+            if ((Kwtable.KwSpace(c) == 1) || (c == 160)) {
+                pending = 1;
+            } else {
+                if ((pending == 1) && (nome.Port.CellsLen(@out) > 0)) {
+                    nome.Port.CellsPush(@out, 32);
+                }
+                pending = 0;
+                nome.Port.CellsPush(@out, c);
+            }
+            i += 1;
+        }
+        return nome.Port.CellsLen(@out);
+    }
+    internal static int StNameAttribute(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int which, nome.Port.Cells @out) {
+        int a = StAttribute(nodes, attrs, text, el, which);
+        nome.Port.Cells raw = nome.Port.NewCells();
+        if (a < 0) {
+            return 0;
+        }
+        StNameCopy(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), raw);
+        return StNameCollapse(raw, @out);
+    }
+    public static int StLinkName(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        if (StNameAttribute(nodes, attrs, text, el, 1, @out) > 0) {
+            return nome.Port.CellsLen(@out);
+        }
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.CellsPush(stack, el);
+        while (nome.Port.CellsLen(stack) > 0) {
+            int top = nome.Port.CellsLen(stack) - 1;
+            int node = nome.Port.CellsAt(stack, top);
+            nome.Port.CellsDrop(stack, top);
+            if (Dom.NodeAt(nodes, node, Dom.NfKind()) == Dom.NkText()) {
+                StNameCopy(text, Dom.NodeAt(nodes, node, Dom.NfStart()), Dom.NodeAt(nodes, node, Dom.NfSpan()), raw);
+            } else if ((node != el) && (Dom.NodeAt(nodes, node, Dom.NfTag()) == Tags.TagImg())) {
+                int alt = StAltAttribute(nodes, attrs, text, node);
+                if (alt >= 0) {
+                    nome.Port.CellsPush(raw, 32);
+                    StNameCopy(text, Dom.AttrAt(attrs, alt, Dom.AfValue()), Dom.AttrAt(attrs, alt, Dom.AfValueSpan()), raw);
+                    nome.Port.CellsPush(raw, 32);
+                }
+            } else {
+                int child = Dom.NodeAt(nodes, node, Dom.NfLast());
+                while (child >= 0) {
+                    nome.Port.CellsPush(stack, child);
+                    child = Dom.NodeAt(nodes, child, Dom.NfPrev());
+                }
+            }
+        }
+        if (StNameCollapse(raw, @out) > 0) {
+            return nome.Port.CellsLen(@out);
+        }
+        if (StNameAttribute(nodes, attrs, text, el, 3, @out) > 0) {
+            return nome.Port.CellsLen(@out);
+        }
+        return StNameAttribute(nodes, attrs, text, el, 2, @out);
+    }
+    public static int StContents(nome.Port.Cells @out, nome.Port.Cells tree, int el) {
+        if ((el < 0) || (nome.Port.CellsLen(tree) == 0)) {
+            return 0;
+        }
+        if (el >= nome.Port.CellsAt(tree, 0)) {
+            return 0;
+        }
+        if (StAt(tree, el, 1) != Roles.RoLink()) {
+            return 0;
+        }
+        if (StAt(tree, el, 16) < 1) {
+            return 0;
+        }
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 67);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 115);
+        nome.Port.CellsPush(@out, 32);
+        int nameAt = nome.Port.CellsAt(tree, 3) + StAt(tree, el, 15);
+        int nameN = StAt(tree, el, 16);
+        StString(@out, tree, nameAt, nameN);
+        return 1;
+    }
     public static int StBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tree) {
         nome.Port.CellsDrop(tree, 0);
         if (StEnabled() == 0) {
@@ -954,6 +1062,19 @@ public static class Tagged {
                         StSet(tree, i, 8, start);
                         StSet(tree, i, 9, nome.Port.CellsLen(label));
                     }
+                }
+            }
+            if (StAt(tree, i, 1) == Roles.RoLink()) {
+                nome.Port.Cells name = nome.Port.NewCells();
+                if (StLinkName(nodes, attrs, text, i, name) > 0) {
+                    int nameAt = nome.Port.CellsLen(tree) - nome.Port.CellsAt(tree, 3);
+                    int nc = 0;
+                    while (nc < nome.Port.CellsLen(name)) {
+                        nome.Port.CellsPush(tree, nome.Port.CellsAt(name, nc));
+                        nc += 1;
+                    }
+                    StSet(tree, i, 15, nameAt);
+                    StSet(tree, i, 16, nome.Port.CellsLen(name));
                 }
             }
             i += 1;

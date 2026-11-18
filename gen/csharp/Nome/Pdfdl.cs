@@ -3467,10 +3467,12 @@ public static class Pdfdl {
             int tlen = nome.Port.CellsAt(annots, at + 7);
             int owner = Tagged.StAnnotationOwner(tags, r);
             nome.Port.Cells mappedRect = nome.Port.NewCells();
+            nome.Port.Cells contents = nome.Port.NewCells();
             int structureParent = -1;
             int c = 0;
             if (owner >= 0) {
                 structureParent = (n + (nome.Port.CellsLen(forms) / PdFormStride())) + r;
+                Tagged.StContents(contents, tags, owner);
             }
             nome.Port.CellsDrop(buf, 0);
             while (c < 4) {
@@ -3497,12 +3499,12 @@ public static class Pdfdl {
                 int targetPage = ((firstStream + n) + an) + (1 + Sheetplan.IpPage(mapping, tstart));
                 int targetTop = Sheetplan.IpY(mapping, tstart, tlen);
                 if (nome.Port.CellsLen(mapping) == 0) {
-                    Link.LkTaggedAnnotGoto(@out, mappedRect, targetPage, targetTop, structureParent);
+                    Link.LkTaggedAnnotGoto(@out, mappedRect, targetPage, targetTop, structureParent, contents);
                 } else {
-                    Link.LkTaggedAnnotGotoAt(@out, mappedRect, targetPage, targetTop, structureParent, Sheetplan.IpX(mapping, tstart, 0), 1);
+                    Link.LkTaggedAnnotGotoAt(@out, mappedRect, targetPage, targetTop, structureParent, Sheetplan.IpX(mapping, tstart, 0), 1, contents);
                 }
             } else {
-                Link.LkTaggedAnnot(@out, mappedRect, nome.Port.CellsAt(annots, at + 1), ztmp, structureParent);
+                Link.LkTaggedAnnot(@out, mappedRect, nome.Port.CellsAt(annots, at + 1), ztmp, structureParent, contents);
             }
             Pdfwrite.PwClose(@out);
             r += 1;
