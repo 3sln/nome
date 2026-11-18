@@ -844,6 +844,13 @@
             (return (term-ok code b toks t))))
       (if (!= (+ t 3) e)
         (return 0))
+      (comment "A SECOND FLAG CELL OF 1 SHUTS `<custom-ident>`: a")
+      (comment "`||` shorthand asks whether a longhand takes an ident as one of")
+      (comment "its own keywords, css-values-4 4.2's claim rule.")
+      (if (== code (tm-custom-ident))
+        (if (> (cells-len flags) 1)
+          (if (== (cells-at flags 1) 1)
+            (return 0))))
       (if (== (term-ok code b toks t) 0)
         (return 0))
       (let [^I32 own (gram-at 0 (+ node 2))]

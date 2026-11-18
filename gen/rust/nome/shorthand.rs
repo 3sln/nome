@@ -129,6 +129,59 @@ pub(crate) fn fits(mut work: &mut crate::port::Cells, mut accs: &mut crate::port
     }
     return 0;
 }
+pub(crate) fn fits_keyword(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, lh: i32, at: i32) -> i32 {
+    // Can longhand `lh` take the ONE component at `at` without a
+    // `<custom-ident>` -- as one of its own keywords? `fits` with the
+    // matcher's second flag cell set, which `value-ok` reads as `no
+    // custom-ident here`. 1 yes, otherwise no.
+    let entry: i32 = PROP_GRAMMAR[(lh) as usize];
+    if entry < 0 {
+        return 0;
+    }
+    crate::port::cells_drop(work, 0);
+    crate::port::cells_drop(accs, 0);
+    crate::port::cells_drop(flags, 0);
+    crate::port::cells_push(flags, 0);
+    crate::port::cells_push(flags, 1);
+    crate::port::cells_push(work, at);
+    let got: i32 = match_node(work, accs, 1, vals, n, b, toks, GRAM_ENTRIES[(entry * 4 + 3) as usize], flags, mprog, mops, mstack, mctx, -1);
+    let base: i32 = crate::port::cells_len(work) - got;
+    let mut i: i32 = 0;
+    let mut hit: i32 = 0;
+    while i < got {
+        if crate::port::cells_at(work, base + i) == (at + 1) {
+            hit = 1;
+        }
+        i += 1;
+    }
+    crate::port::cells_drop(flags, 0);
+    crate::port::cells_push(flags, 0);
+    return hit;
+}
+pub(crate) fn ident_yields(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, prop: i32, nk: i32, used: i32, k: i32, at: i32) -> i32 {
+    // Must longhand `k` give up the one component at `at`? css-values-4
+    // 4.2: `when parsing positionally-ambiguous keywords in a property
+    // value, a <custom-ident> production can only claim the keyword if
+    // no other unfulfilled production can claim it.` So 1 when `k`
+    // takes it only as a `<custom-ident>` and a longhand not yet used
+    // takes it as a keyword: `list-style: inside` is the position, not
+    // a counter style called `inside` (D552's parked case).
+    if fits_keyword(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, k), at) == 1 {
+        return 0;
+    }
+    let mut j: i32 = 0;
+    while j < nk {
+        if j != k {
+            if (used & bit_of(j)) == 0 {
+                if fits_keyword(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, j), at) == 1 {
+                    return 1;
+                }
+            }
+        }
+        j += 1;
+    }
+    return 0;
+}
 pub(crate) fn slot_of(prop: i32, row: i32) -> i32 {
     // Which of a shorthand's longhand slots holds property `row`, or
     // -1. A slot index is what `solve` masks with, and the row is
@@ -405,9 +458,14 @@ pub(crate) fn solve(mut work: &mut crate::port::Cells, mut accs: &mut crate::por
             let lh: i32 = longhand_at(prop, k);
             let mut end: i32 = at + 1;
             while end <= n {
-                let ok: i32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end);
+                let mut ok: i32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end);
                 if ok < 0 {
                     return 2;
+                }
+                if (ok == 1) && (end == (at + 1)) {
+                    if ident_yields(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, used, k, at) == 1 {
+                        ok = 0;
+                    }
                 }
                 if ok == 1 {
                     let sub: i32 = solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, used | bit_of(k), got);

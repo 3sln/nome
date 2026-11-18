@@ -67,6 +67,7 @@
 (declarefn one-decl)
 (declarefn solve)
 (declarefn fits)
+(declarefn ident-yields)
 (declarefn bit-of)
 (declarefn expand-any)
 (declarefn spread-empty)
@@ -226,6 +227,64 @@
       (if (== (cells-at flags 0) 1)
         (return -1))
       (return 0))))
+
+(defn ^I32 fits-keyword [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
+                         ^I32 n ^Blob b ^Cells toks ^:mut ^Cells flags
+                         ^:mut ^Cells mprog ^:mut ^Cells mops
+                         ^:mut ^Cells mstack ^Cells mctx ^I32 lh ^I32 at]
+  (comment "Can longhand `lh` take the ONE component at `at` without a")
+  (comment "`<custom-ident>` -- as one of its own keywords? `fits` with the")
+  (comment "matcher's second flag cell set, which `value-ok` reads as `no")
+  (comment "custom-ident here`. 1 yes, otherwise no.")
+  (let [^I32 entry (prop-grammar-at 0 lh)]
+    (if (< entry 0)
+      (return 0))
+    (cells-drop work 0)
+    (cells-drop accs 0)
+    (cells-drop flags 0)
+    (cells-push flags 0)
+    (cells-push flags 1)
+    (cells-push work at)
+    (let [^I32 got (match-node work accs 1 vals n b toks
+                               (gram-entry 0 entry 3) flags mprog mops
+                               mstack mctx -1)
+          ^I32 base (- (cells-len work) got)
+          ^:mut ^I32 i 0
+          ^:mut ^I32 hit 0]
+      (while (< i got)
+        (do (if (== (cells-at work (+ base i)) (+ at 1))
+              (set hit 1))
+            (set i (+ i 1))))
+      (cells-drop flags 0)
+      (cells-push flags 0)
+      (return hit))))
+
+(defn ^I32 ident-yields [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
+                         ^I32 n ^Blob b ^Cells toks ^:mut ^Cells flags
+                         ^:mut ^Cells mprog ^:mut ^Cells mops
+                         ^:mut ^Cells mstack ^Cells mctx ^I32 prop ^I32 nk
+                         ^I32 used ^I32 k ^I32 at]
+  (comment "Must longhand `k` give up the one component at `at`? css-values-4")
+  (comment "4.2: `when parsing positionally-ambiguous keywords in a property")
+  (comment "value, a <custom-ident> production can only claim the keyword if")
+  (comment "no other unfulfilled production can claim it.` So 1 when `k`")
+  (comment "takes it only as a `<custom-ident>` and a longhand not yet used")
+  (comment "takes it as a keyword: `list-style: inside` is the position, not")
+  (comment "a counter style called `inside` (D552's parked case).")
+  (if (== (fits-keyword work accs vals n b toks flags mprog mops mstack mctx
+                        (longhand-at prop k) at)
+          1)
+    (return 0))
+  (let [^:mut ^I32 j 0]
+    (while (< j nk)
+      (do (if (!= j k)
+            (if (== (bit-and used (bit-of j)) 0)
+              (if (== (fits-keyword work accs vals n b toks flags mprog mops
+                                    mstack mctx (longhand-at prop j) at)
+                      1)
+                (return 1))))
+          (set j (+ j 1)))))
+  (return 0))
 
 (defn ^I32 slot-of [^I32 prop ^I32 row]
   (comment "Which of a shorthand's longhand slots holds property `row`, or")
@@ -489,10 +548,15 @@
             (let [^I32 lh (longhand-at prop k)
                   ^:mut ^I32 end (+ at 1)]
               (while (<= end n)
-                (do (let [^I32 ok (fits work accs vals n b toks flags mprog
+                (do (let [^:mut ^I32 ok (fits work accs vals n b toks flags mprog
                                         mops mstack mctx lh at end)]
                       (if (< ok 0)
                         (return 2))
+                      (if (and (== ok 1) (== end (+ at 1)))
+                        (if (== (ident-yields work accs vals n b toks flags mprog
+                                              mops mstack mctx prop nk used k at)
+                                1)
+                          (set ok 0)))
                       (if (== ok 1)
                         (let [^I32 sub (solve work accs vals n b toks flags
                                               mprog mops mstack mctx prop nk

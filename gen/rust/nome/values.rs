@@ -1189,6 +1189,16 @@ pub(crate) fn value_ok(b: &[u8], toks: &mut crate::port::Cells, vals: &mut crate
     if (t + 3) != e {
         return 0;
     }
+    // A SECOND FLAG CELL OF 1 SHUTS `<custom-ident>`: a
+    // `||` shorthand asks whether a longhand takes an ident as one of
+    // its own keywords, css-values-4 4.2's claim rule.
+    if code == tm_custom_ident() {
+        if crate::port::cells_len(flags) > 1 {
+            if crate::port::cells_at(flags, 1) == 1 {
+                return 0;
+            }
+        }
+    }
     if term_ok(code, b, toks, t) == 0 {
         return 0;
     }

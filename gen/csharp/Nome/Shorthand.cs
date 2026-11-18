@@ -124,6 +124,59 @@ public static class Shorthand {
         }
         return 0;
     }
+    internal static int FitsKeyword(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int lh, int at) {
+        // Can longhand `lh` take the ONE component at `at` without a
+        // `<custom-ident>` -- as one of its own keywords? `fits` with the
+        // matcher's second flag cell set, which `value-ok` reads as `no
+        // custom-ident here`. 1 yes, otherwise no.
+        int entry = Grammar.PropGrammar[lh];
+        if (entry < 0) {
+            return 0;
+        }
+        nome.Port.CellsDrop(work, 0);
+        nome.Port.CellsDrop(accs, 0);
+        nome.Port.CellsDrop(flags, 0);
+        nome.Port.CellsPush(flags, 0);
+        nome.Port.CellsPush(flags, 1);
+        nome.Port.CellsPush(work, at);
+        int got = Values.MatchNode(work, accs, 1, vals, n, b, toks, Grammar.GramEntries[entry * 4 + 3], flags, mprog, mops, mstack, mctx, -1);
+        int @base = nome.Port.CellsLen(work) - got;
+        int i = 0;
+        int hit = 0;
+        while (i < got) {
+            if (nome.Port.CellsAt(work, @base + i) == (at + 1)) {
+                hit = 1;
+            }
+            i += 1;
+        }
+        nome.Port.CellsDrop(flags, 0);
+        nome.Port.CellsPush(flags, 0);
+        return hit;
+    }
+    internal static int IdentYields(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int prop, int nk, int used, int k, int at) {
+        // Must longhand `k` give up the one component at `at`? css-values-4
+        // 4.2: `when parsing positionally-ambiguous keywords in a property
+        // value, a <custom-ident> production can only claim the keyword if
+        // no other unfulfilled production can claim it.` So 1 when `k`
+        // takes it only as a `<custom-ident>` and a longhand not yet used
+        // takes it as a keyword: `list-style: inside` is the position, not
+        // a counter style called `inside` (D552's parked case).
+        if (FitsKeyword(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, k), at) == 1) {
+            return 0;
+        }
+        int j = 0;
+        while (j < nk) {
+            if (j != k) {
+                if ((used & BitOf(j)) == 0) {
+                    if (FitsKeyword(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, j), at) == 1) {
+                        return 1;
+                    }
+                }
+            }
+            j += 1;
+        }
+        return 0;
+    }
     internal static int SlotOf(int prop, int row) {
         // Which of a shorthand's longhand slots holds property `row`, or
         // -1. A slot index is what `solve` masks with, and the row is
@@ -403,6 +456,11 @@ public static class Shorthand {
                     int ok = Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end);
                     if (ok < 0) {
                         return 2;
+                    }
+                    if ((ok == 1) && (end == (at + 1))) {
+                        if (IdentYields(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, used, k, at) == 1) {
+                            ok = 0;
+                        }
                     }
                     if (ok == 1) {
                         int sub = Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, used | BitOf(k), got);

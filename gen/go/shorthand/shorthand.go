@@ -137,6 +137,61 @@ func fits(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byt
 	return 0
 }
 
+func fitsKeyword(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, lh int32, at int32) int32 {
+	// Can longhand `lh` take the ONE component at `at` without a
+	// `<custom-ident>` -- as one of its own keywords? `fits` with the
+	// matcher's second flag cell set, which `value-ok` reads as `no
+	// custom-ident here`. 1 yes, otherwise no.
+	var entry int32 = grammar.PropGrammar[lh]
+	if entry < 0 {
+		return 0
+	}
+	port.CellsDrop(work, 0)
+	port.CellsDrop(accs, 0)
+	port.CellsDrop(flags, 0)
+	port.CellsPush(flags, 0)
+	port.CellsPush(flags, 1)
+	port.CellsPush(work, at)
+	var got int32 = values.MatchNode(work, accs, 1, vals, n, b, toks, grammar.GramEntries[entry*4+3], flags, mprog, mops, mstack, mctx, -1)
+	var base int32 = port.CellsLen(work) - got
+	var i int32 = 0
+	var hit int32 = 0
+	for i < got {
+		if port.CellsAt(work, base+i) == (at + 1) {
+			hit = 1
+		}
+		i += 1
+	}
+	port.CellsDrop(flags, 0)
+	port.CellsPush(flags, 0)
+	return hit
+}
+
+func identYields(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, used int32, k int32, at int32) int32 {
+	// Must longhand `k` give up the one component at `at`? css-values-4
+	// 4.2: `when parsing positionally-ambiguous keywords in a property
+	// value, a <custom-ident> production can only claim the keyword if
+	// no other unfulfilled production can claim it.` So 1 when `k`
+	// takes it only as a `<custom-ident>` and a longhand not yet used
+	// takes it as a keyword: `list-style: inside` is the position, not
+	// a counter style called `inside` (D552's parked case).
+	if fitsKeyword(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, k), at) == 1 {
+		return 0
+	}
+	var j int32 = 0
+	for j < nk {
+		if j != k {
+			if (used & bitOf(j)) == 0 {
+				if fitsKeyword(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, j), at) == 1 {
+					return 1
+				}
+			}
+		}
+		j += 1
+	}
+	return 0
+}
+
 func slotOf(prop int32, row int32) int32 {
 	// Which of a shorthand's longhand slots holds property `row`, or
 	// -1. A slot index is what `solve` masks with, and the row is
@@ -425,6 +480,11 @@ func solve(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []by
 				var ok int32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end)
 				if ok < 0 {
 					return 2
+				}
+				if (ok == 1) && (end == (at + 1)) {
+					if identYields(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, used, k, at) == 1 {
+						ok = 0
+					}
 				}
 				if ok == 1 {
 					var sub int32 = solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, used|bitOf(k), got)

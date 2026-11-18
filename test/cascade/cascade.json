@@ -3116,7 +3116,7 @@
    "vh": 38400
   },
   {
-   "name": "list-style with a bare position is left alone",
+   "name": "list-style with a bare position is the position, css-values-4 4.2",
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
@@ -3127,7 +3127,7 @@
    ],
    "on": "p",
    "want": {
-    "list-style-position": "",
+    "list-style-position": "inside",
     "list-style-type": ""
    },
    "vw": 51200,

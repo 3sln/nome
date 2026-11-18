@@ -1182,6 +1182,16 @@ public final class Values {
         if ((t + 3) != e) {
             return 0;
         }
+        // A SECOND FLAG CELL OF 1 SHUTS `<custom-ident>`: a
+        // `||` shorthand asks whether a longhand takes an ident as one of
+        // its own keywords, css-values-4 4.2's claim rule.
+        if (code == tmCustomIdent()) {
+            if (nome.Port.cellsLen(flags) > 1) {
+                if (nome.Port.cellsAt(flags, 1) == 1) {
+                    return 0;
+                }
+            }
+        }
         if (termOk(code, b, toks, t) == 0) {
             return 0;
         }

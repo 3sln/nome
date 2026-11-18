@@ -4826,6 +4826,23 @@ func main() {
 	// compressed -- so every row below reads the file with its FlateDecode
 	// streams inflated in place, and the rows about compression read it raw.
 	renderText := func(html string) []byte { return readable(renderRaw(html)) }
+	// D1303 (B5): `list-style: inside`.
+	{
+		// css-values-4 4.2: a <custom-ident> claims a keyword only when no
+		// other unfulfilled production can. `inside` is the position.
+		e := nomeapi.New(nomeapi.NewConfig())
+		d := e.Expand(`<style>#a{list-style:inside}#b{list-style:square inside}` +
+			`#c{list-style:inside foo}#d{list-style:foo}#e{list-style:none outside}</style>` +
+			`<ul><li id=a>x<li id=b>x<li id=c>x<li id=d>x<li id=e>x</ul>`)
+		ls := func(id string) string {
+			return d.Value(byID(d, id), "list-style-position") + " " + d.Value(byID(d, id), "list-style-type")
+		}
+		check("list-style: a lone `inside` is the position, not a counter style", ls("a"), "inside disc")
+		check("list-style: and beside a type", ls("b"), "inside square")
+		check("list-style: a name beside it is still the type", ls("c"), "inside foo")
+		check("list-style: a name alone is the type", ls("d"), "outside foo")
+		check("list-style: none still sets both", ls("e")+" "+d.Value(byID(d, "e"), "list-style-image"), "outside none none")
+	}
 	// D1117: the public profile setting requests a structure tree. HEAD's
 	// invoice with PROFILE_UA=1 had no StructTreeRoot (26,155 bytes).
 	{
