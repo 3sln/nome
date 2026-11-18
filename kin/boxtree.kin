@@ -1059,7 +1059,9 @@
   (let [^I32 after (+ (node-at nodes el (nf-start)) 4)]
     (if (>= after (cells-len text)) (return el))
     (if (== (cells-at text after) -1171001) (return (bx-before)))
-    (if (== (cells-at text after) -1171002) (return (bx-after))))
+    (if (== (cells-at text after) -1171002) (return (bx-after)))
+    (comment "AND THE ::marker's WRAPPER (slot 3) IS THE MARKER BOX'S.")
+    (if (== (cells-at text after) -1171004) (return (bx-marker))))
   (return el))
 
 (defn ^:pub ^I32 pg-wrapper [^Cells pgen ^I32 node ^I32 which]

@@ -956,6 +956,10 @@ pub fn bx_generated_el(nodes: &mut crate::port::Cells, text: &mut crate::port::C
     if crate::port::cells_at(text, after) == -1171002 {
         return bx_after();
     }
+    // AND THE ::marker's WRAPPER (slot 3) IS THE MARKER BOX'S.
+    if crate::port::cells_at(text, after) == -1171004 {
+        return bx_marker();
+    }
     return el;
 }
 pub fn pg_wrapper(pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {

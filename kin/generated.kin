@@ -2642,6 +2642,82 @@
     (if (> (cells-at made 0) 0) (sv-index style index))
     (return (cells-at made 0))))
 
+;; A ::marker's TEXT IS ITS PSEUDO-ELEMENT'S, STYLED. css-lists-3 3.1 and
+;; css-pseudo-4 4.5: the marker box is the `::marker`'s, and its `color`, font
+;; properties, `white-space`, `direction` and `unicode-bidi` apply -- `li::marker
+;; { color: red }` is the common case. The marker's content nodes were detached
+;; and parentless, so their text took the list item's colour and font whatever
+;; the `::marker` said. A list item whose `::marker` declares one of those gets
+;; a detached `span` like a `::before`'s (`gn-new-wrapper`, slot `pg-marker`),
+;; child of the item, holding those declarations; the marker's TEXT nodes take
+;; it as their parent, so every read that walks a text node's parent -- colour,
+;; font size, face -- reads the marker's own value, inherited from the item
+;; where it said nothing. An item with no such `::marker` rule is untouched.
+
+(defn ^:pub ^I32 gn-marker-allows [^I32 prop]
+  (comment "css-pseudo-4 4.5's `::marker` properties this engine paints: the")
+  (comment "font properties, `color`, `white-space`, `direction` and")
+  (comment "`unicode-bidi`.")
+  (if (== (gn-name-starts prop 4 102 111 110 116 0 0 0) 1) (return 1))
+  (if (== (gn-name-starts prop 5 99 111 108 111 114 0 1) 1) (return 1))
+  (if (== (gn-name-starts prop 6 119 104 105 116 101 45 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 100 105 114 101 99 116 0) 1) (return 1))
+  (if (== (gn-name-starts prop 6 117 110 105 99 111 100 0) 1) (return 1))
+  (return 0))
+
+(defn ^I32 gn-marker-wrap [^:mut ^Cells style ^:mut ^Cells index
+                           ^:mut ^Cells nodes ^:mut ^Cells text ^Cells pm
+                           ^Cells pgen]
+  (comment "Every list item's `::marker` wrapper (see above). Answers how")
+  (comment "many it made.")
+  (if (== (sv-count pm) 0) (return 0))
+  (let [^I32 count (node-count nodes)
+        ^Cells want (new-cells)
+        ^Cells wraps (new-cells)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 made 0]
+    (while (< i count)
+      (do (cells-push want -1) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (sv-count pm))
+      (do (let [^I32 el (sv-at pm i (vf-el))]
+            (if (and (>= el 0) (< el count))
+              (if (== (gn-marker-allows (sv-at pm i (vf-prop))) 1)
+                (cells-set want el 0))))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i count)
+      (do (if (== (cells-at want i) 0)
+            (let [^I32 at (+ (+ (* i (pg-stride)) (* (pg-marker) (pg-size))) 2)]
+              (if (< at (cells-len pgen))
+                (let [^I32 first (- (cells-at pgen at) 1)]
+                  (if (>= first 0)
+                    (let [^I32 w (gn-new-wrapper nodes text wraps i (pg-marker))
+                          ^:mut ^I32 c first]
+                      (cells-set want i (+ w 1))
+                      (while (>= c 0)
+                        (do (if (== (node-at nodes c (nf-kind)) (nk-text))
+                              (node-put nodes c (nf-parent) w))
+                            (set c (node-at nodes c (nf-next)))))
+                      (set made (+ made 1))))))))
+          (set i (+ i 1))))
+    (if (== made 0) (return 0))
+    (set i 0)
+    (while (< i (sv-count pm))
+      (do (let [^I32 el (sv-at pm i (vf-el))]
+            (if (and (>= el 0) (< el count))
+              (if (> (cells-at want el) 0)
+                (if (== (gn-marker-allows (sv-at pm i (vf-prop))) 1)
+                  (let [^I32 w (- (cells-at want el) 1)
+                        ^:mut ^I32 f 0]
+                    (while (< f (sv-stride))
+                      (do (if (== f (vf-el)) (cells-push style w)
+                            (cells-push style (sv-at pm i f)))
+                          (set f (+ f 1)))))))))
+          (set i (+ i 1))))
+    (sv-index style index)
+    (return made)))
+
 (defn ^:pub ^I32 gn-generate [^:mut ^Cells style ^:mut ^Cells index
                               ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
                               ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells cel
@@ -2660,6 +2736,7 @@
           ^I32 any-notes (gn-base style index nodes cnames ctext cdt cdx cdb cel pb pa pm
                                   t rows attrs cimg text pgen pimg gcx wraps)]
       (gn-wrap style index nodes text pb pa pgen wraps)
+      (gn-marker-wrap style index nodes text pm pgen)
       (comment "AND EACH ::first-letter (D1260), once the wrappers are made.")
       (let [^Cells pfl (new-cells)]
         (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pfl (ps-first-letter))

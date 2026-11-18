@@ -3147,6 +3147,104 @@ func gnFirstLines(style *port.Cells, index *port.Cells, nodes *port.Cells, text 
 	return port.CellsAt(made, 0)
 }
 
+func GnMarkerAllows(prop int32) int32 {
+	// css-pseudo-4 4.5's `::marker` properties this engine paints: the
+	// font properties, `color`, `white-space`, `direction` and
+	// `unicode-bidi`.
+	if gnNameStarts(prop, 4, 102, 111, 110, 116, 0, 0, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 5, 99, 111, 108, 111, 114, 0, 1) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 119, 104, 105, 116, 101, 45, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 100, 105, 114, 101, 99, 116, 0) == 1 {
+		return 1
+	}
+	if gnNameStarts(prop, 6, 117, 110, 105, 99, 111, 100, 0) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func gnMarkerWrap(style *port.Cells, index *port.Cells, nodes *port.Cells, text *port.Cells, pm *port.Cells, pgen *port.Cells) int32 {
+	pgenV := pgen.V
+	// Every list item's `::marker` wrapper (see above). Answers how
+	// many it made.
+	if computed.SvCount(pm) == 0 {
+		return 0
+	}
+	var count int32 = dom.NodeCount(nodes)
+	var want *port.Cells = port.NewCells()
+	var wraps *port.Cells = port.NewCells()
+	var i int32 = 0
+	var made int32 = 0
+	for i < count {
+		port.CellsPush(want, -1)
+		i += 1
+	}
+	i = 0
+	for i < computed.SvCount(pm) {
+		var el int32 = computed.SvAt(pm, i, computed.VfEl())
+		if (el >= 0) && (el < count) {
+			if GnMarkerAllows(computed.SvAt(pm, i, computed.VfProp())) == 1 {
+				port.CellsSet(want, el, 0)
+			}
+		}
+		i += 1
+	}
+	i = 0
+	for i < count {
+		if port.CellsAt(want, i) == 0 {
+			var at int32 = ((i * boxtree.PgStride()) + (boxtree.PgMarker() * boxtree.PgSize())) + 2
+			if at < int32(len(pgenV)) {
+				var first int32 = pgenV[at] - 1
+				if first >= 0 {
+					var w int32 = gnNewWrapper(nodes, text, wraps, i, boxtree.PgMarker())
+					var c int32 = first
+					port.CellsSet(want, i, w+1)
+					for c >= 0 {
+						if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkText() {
+							dom.NodePut(nodes, c, dom.NfParent(), w)
+						}
+						c = dom.NodeAt(nodes, c, dom.NfNext())
+					}
+					made += 1
+				}
+			}
+		}
+		i += 1
+	}
+	if made == 0 {
+		return 0
+	}
+	i = 0
+	for i < computed.SvCount(pm) {
+		var el int32 = computed.SvAt(pm, i, computed.VfEl())
+		if (el >= 0) && (el < count) {
+			if port.CellsAt(want, el) > 0 {
+				if GnMarkerAllows(computed.SvAt(pm, i, computed.VfProp())) == 1 {
+					var w int32 = port.CellsAt(want, el) - 1
+					var f int32 = 0
+					for f < computed.SvStride() {
+						if f == computed.VfEl() {
+							port.CellsPush(style, w)
+						} else {
+							port.CellsPush(style, computed.SvAt(pm, i, f))
+						}
+						f += 1
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	computed.SvIndex(style, index)
+	return made
+}
+
 func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cpp *port.Cells, cor *port.Cells, cwm *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells) int32 {
 	var pb *port.Cells = port.NewCells()
 	var pa *port.Cells = port.NewCells()
@@ -3159,6 +3257,7 @@ func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	var wraps *port.Cells = port.NewCells()
 	var anyNotes int32 = gnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx, wraps)
 	gnWrap(style, index, nodes, text, pb, pa, pgen, wraps)
+	gnMarkerWrap(style, index, nodes, text, pm, pgen)
 	// AND EACH ::first-letter (D1260), once the wrappers are made.
 	var pfl *port.Cells = port.NewCells()
 	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pfl, selectors.PsFirstLetter())

@@ -954,6 +954,10 @@ public final class Boxtree {
         if (nome.Port.cellsAt(text, after) == -1171002) {
             return bxAfter();
         }
+        // AND THE ::marker's WRAPPER (slot 3) IS THE MARKER BOX'S.
+        if (nome.Port.cellsAt(text, after) == -1171004) {
+            return bxMarker();
+        }
         return el;
     }
     public static int pgWrapper(nome.Port.Cells pgen, int node, int which) {

@@ -4843,6 +4843,19 @@ func main() {
 		check("list-style: a name alone is the type", ls("d"), "outside foo")
 		check("list-style: none still sets both", ls("e")+" "+d.Value(byID(d, "e"), "list-style-image"), "outside none none")
 	}
+	// D1304 (B5): a ::marker's own colour and font.
+	// Medium 40800 x 52800 LU is 637.5 x 825px, so a page top is y = 618.75pt.
+	{
+		raw := func(html string) string { return string(inflated(renderRaw(html))) }
+		green := "0 0.99609375 0 rg"
+		// css-lists-3 3.1 / css-pseudo-4 4.5: a ::marker's colour and font
+		// properties are its box's. 24px is 18pt.
+		mk := raw(`<style>` + fontCSS + `body{margin:0}li{color:#ff0000}li::marker{color:#00ff00;font-size:24px}</style><ol><li>a</li></ol>`)
+		check("::marker: its colour paints the marker", fmt.Sprint(strings.Count(mk, green), strings.Count(mk, "0.99609375 0 0 rg")), "1 1")
+		check("::marker: and its font-size sizes it", fmt.Sprint(strings.Contains(mk, "/F0 18 Tf"), strings.Contains(mk, "/F0 12 Tf")), "true true")
+		plain := raw(`<style>` + fontCSS + `body{margin:0}li{color:#ff0000}li::marker{content:"* "}</style><ol><li>a</li></ol>`)
+		check("::marker: without one it keeps the item's colour", fmt.Sprint(strings.Count(plain, "0.99609375 0 0 rg")), "2")
+	}
 	// D1117: the public profile setting requests a structure tree. HEAD's
 	// invoice with PROFILE_UA=1 had no StructTreeRoot (26,155 bytes).
 	{

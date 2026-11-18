@@ -2955,6 +2955,101 @@ public final class Generated {
         }
         return nome.Port.cellsAt(made, 0);
     }
+    public static int gnMarkerAllows(int prop) {
+        // css-pseudo-4 4.5's `::marker` properties this engine paints: the
+        // font properties, `color`, `white-space`, `direction` and
+        // `unicode-bidi`.
+        if (gnNameStarts(prop, 4, 102, 111, 110, 116, 0, 0, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 5, 99, 111, 108, 111, 114, 0, 1) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 119, 104, 105, 116, 101, 45, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 100, 105, 114, 101, 99, 116, 0) == 1) {
+            return 1;
+        }
+        if (gnNameStarts(prop, 6, 117, 110, 105, 99, 111, 100, 0) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int gnMarkerWrap(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells pm, nome.Port.Cells pgen) {
+        // Every list item's `::marker` wrapper (see above). Answers how
+        // many it made.
+        if (Computed.svCount(pm) == 0) {
+            return 0;
+        }
+        int count = Dom.nodeCount(nodes);
+        nome.Port.Cells want = nome.Port.newCells();
+        nome.Port.Cells wraps = nome.Port.newCells();
+        int i = 0;
+        int made = 0;
+        while (i < count) {
+            nome.Port.cellsPush(want, -1);
+            i += 1;
+        }
+        i = 0;
+        while (i < Computed.svCount(pm)) {
+            int el = Computed.svAt(pm, i, Computed.vfEl());
+            if ((el >= 0) && (el < count)) {
+                if (gnMarkerAllows(Computed.svAt(pm, i, Computed.vfProp())) == 1) {
+                    nome.Port.cellsSet(want, el, 0);
+                }
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < count) {
+            if (nome.Port.cellsAt(want, i) == 0) {
+                int at = ((i * Boxtree.pgStride()) + (Boxtree.pgMarker() * Boxtree.pgSize())) + 2;
+                if (at < nome.Port.cellsLen(pgen)) {
+                    int first = nome.Port.cellsAt(pgen, at) - 1;
+                    if (first >= 0) {
+                        int w = gnNewWrapper(nodes, text, wraps, i, Boxtree.pgMarker());
+                        int c = first;
+                        nome.Port.cellsSet(want, i, w + 1);
+                        while (c >= 0) {
+                            if (Dom.nodeAt(nodes, c, Dom.nfKind()) == Dom.nkText()) {
+                                Dom.nodePut(nodes, c, Dom.nfParent(), w);
+                            }
+                            c = Dom.nodeAt(nodes, c, Dom.nfNext());
+                        }
+                        made += 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (made == 0) {
+            return 0;
+        }
+        i = 0;
+        while (i < Computed.svCount(pm)) {
+            int el = Computed.svAt(pm, i, Computed.vfEl());
+            if ((el >= 0) && (el < count)) {
+                if (nome.Port.cellsAt(want, el) > 0) {
+                    if (gnMarkerAllows(Computed.svAt(pm, i, Computed.vfProp())) == 1) {
+                        int w = nome.Port.cellsAt(want, el) - 1;
+                        int f = 0;
+                        while (f < Computed.svStride()) {
+                            if (f == Computed.vfEl()) {
+                                nome.Port.cellsPush(style, w);
+                            } else {
+                                nome.Port.cellsPush(style, Computed.svAt(pm, i, f));
+                            }
+                            f += 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        Computed.svIndex(style, index);
+        return made;
+    }
     public static int gnGenerate(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cpp, nome.Port.Cells cor, nome.Port.Cells cwm, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx) {
         nome.Port.Cells pb = nome.Port.newCells();
         nome.Port.Cells pa = nome.Port.newCells();
@@ -2967,6 +3062,7 @@ public final class Generated {
         nome.Port.Cells wraps = nome.Port.newCells();
         int anyNotes = gnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx, wraps);
         gnWrap(style, index, nodes, text, pb, pa, pgen, wraps);
+        gnMarkerWrap(style, index, nodes, text, pm, pgen);
         // AND EACH ::first-letter (D1260), once the wrappers are made.
         nome.Port.Cells pfl = nome.Port.newCells();
         Cascadeloop.cwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pfl, Selectors.psFirstLetter());

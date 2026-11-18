@@ -1053,6 +1053,10 @@ func BxGeneratedEl(nodes *port.Cells, text *port.Cells, el int32) int32 {
 	if textV[after] == -1171002 {
 		return BxAfter()
 	}
+	// AND THE ::marker's WRAPPER (slot 3) IS THE MARKER BOX'S.
+	if textV[after] == -1171004 {
+		return BxMarker()
+	}
 	return el
 }
 
