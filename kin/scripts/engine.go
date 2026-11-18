@@ -4879,6 +4879,32 @@ func main() {
 		check("parent clearance: a float before it still clears it (30px = 22.5pt)",
 			fl(`<div style="float:left;width:40px;height:30px"></div><div style="clear:both">`+inner), "0 596.25")
 	}
+	// D1306 (B5): every column-rule-style.
+	// Medium 40800 x 52800 LU is 637.5 x 825px, so a page top is y = 618.75pt.
+	{
+		raw := func(html string) string { return string(inflated(renderRaw(html))) }
+		green := "0 0.99609375 0 rg"
+		// css-multicol-1 4.4: every <line-style>, as in the collapsing border
+		// model. Six one-line paragraphs balance three a column; the 6px rule
+		// is centred on x = 200px = 150pt.
+		rule := func(style string) string {
+			return raw(`<style>` + fontCSS + `body{margin:0}p{margin:0}</style><div style="column-count:2;column-gap:20px;column-rule:6px ` +
+				style + ` #00ff00;width:400px"><p>aa</p><p>aa</p><p>aa</p><p>aa</p><p>aa</p><p>aa</p></div>`)
+		}
+		dark := "0 0.49609375 0 rg"
+		solid, dashed, dotted := rule("solid"), rule("dashed"), rule("dotted")
+		check("column-rule: solid is one fill", fmt.Sprint(strings.Count(solid, green), strings.Count(solid, "\nW\nn\n")), "1 0")
+		check("column-rule: dashed is marks of twice the width in the rule's clip",
+			fmt.Sprint(strings.Count(dashed, green), strings.Contains(dashed, "147.75 578.53125 m\n147.75 618.75 l\n152.25 618.75 l\n152.25 578.53125 l\nh\nW\nn"),
+				strings.Contains(dashed, "147.75 618.75 m\n152.25 618.75 l\n152.25 609.75 l")), "3 true true")
+		check("column-rule: dotted is more marks than dashed", fmt.Sprint(strings.Count(dotted, green) > 3, strings.Contains(dotted, "W\nn")), "true true")
+		double := rule("double")
+		check("column-rule: double is two lines of a third", fmt.Sprint(strings.Count(double, green), strings.Contains(double, "147.75 578.53125 m\n147.75 618.75 l\n149.25 618.75 l"), strings.Contains(double, "150.75 578.53125 m\n150.75 618.75 l\n152.25 618.75 l")), "2 true true")
+		groove, ridge := rule("groove"), rule("ridge")
+		check("column-rule: groove is dark then light", fmt.Sprint(strings.Index(groove, dark) < strings.Index(groove, green), strings.Count(groove, dark)), "true 1")
+		check("column-rule: ridge is light then dark", fmt.Sprint(strings.Index(ridge, green) < strings.Index(ridge, dark), strings.Count(ridge, dark)), "true 1")
+		check("column-rule: inset draws as ridge and outset as groove", fmt.Sprint(rule("inset") == ridge, rule("outset") == groove), "true true")
+	}
 	// D1117: the public profile setting requests a structure tree. HEAD's
 	// invoice with PROFILE_UA=1 had no StructTreeRoot (26,155 bytes).
 	{
@@ -11979,11 +12005,13 @@ func main() {
 			check("and column-rule-style: none draws none",
 				paged(mc("column-count:2;column-gap:20px;column-rule:2px none #000", mi+mi)),
 				"F0,0 F7040,0")
-			// SOLID ONLY (D1012): a non-solid rule draws nothing yet -- parked,
-			// rather than drawn as a solid line it is not.
-			check("and a double column rule is not drawn yet",
+			// EVERY <line-style> SINCE B5 (D1012 drew `solid` only): a 6px
+			// `double` is two 2px lines, the rule's left edge 6400 - 192 = 6208
+			// and the inner line two thirds on, 6208 + 256 = 6464. A band path
+			// starts at its bottom corner, the 40px (2560) column's foot.
+			check("and a double column rule is two lines of a third",
 				paged(mc("column-count:2;column-gap:20px;column-rule:6px double #000", mi+mi)),
-				"F0,0 F7040,0")
+				"F6208,2560 F6464,2560 F0,0 F7040,0")
 			check("and a zero column-rule-width draws none",
 				paged(mc("column-count:2;column-gap:20px;column-rule:0 solid #000", mi+mi)),
 				"F0,0 F7040,0")

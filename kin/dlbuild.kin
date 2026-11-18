@@ -1652,9 +1652,7 @@
 ;; multicol container` -- so at its `pa-border` step, after its bands and
 ;; before anything inside it. Where they go is the projection's
 ;; (`rd-column-rules`, on the placement's window row); what they look like is
-;; the borders arena's fifth side. SOLID ONLY: every other style draws nothing
-;; yet (parked), the safe direction for a rule that would otherwise be drawn
-;; as something it is not.
+;; the borders arena's fifth side, every `<line-style>` (`db-rules`).
 
 ;; The table caller stores already resolved edge segments after the ordinary
 ;; border rows. A negative column-rule width names that table's segment list;
@@ -1726,30 +1724,63 @@
     (return wrote)))
 
 (defn ^I32 db-rules [^Cells borders ^Cells windows ^I32 p ^I32 box ^I32 x
-                     ^I32 y ^:mut ^Cells path ^:mut ^Cells tape]
-  (comment "Placement `p`'s column rules, one solid fill each, centred on")
-  (comment "the middles its window row holds. Answers how many it wrote.")
+                     ^I32 y ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "Placement `p`'s column rules, centred on the middles its window")
+  (comment "row holds. Answers how many commands it wrote.")
+  (comment "")
+  (comment "A `solid` rule is one fill. EVERY OTHER STYLE IS A BORDER SIDE")
+  (comment "(css-multicol-1 4.4: `<line-style>` values interpreted as in the")
+  (comment "collapsing border model): the rule is the LEFT side of a box as")
+  (comment "wide as the rule and as tall as the column, and `db-bands` draws it")
+  (comment "-- `double` as two thirds, `groove`/`ridge` as two shaded halves,")
+  (comment "`dotted`/`dashed` as `db-run`'s marks along its length. CSS 2.1")
+  (comment "17.6.2's collapsing model draws `inset` as `ridge` and `outset` as")
+  (comment "`groove`.")
   (let [^:mut ^I32 count (rd-lw-at windows p (rd-lw-rules))
         ^I32 width (bs-width borders box (bs-rule))
+        ^:mut ^I32 style (bs-style borders box (bs-rule))
         ^:mut ^I32 i 0]
     (if (< count 0) (set count (- -1 count)))
     (if (<= count 0)
       (return 0))
-    (if (!= (bs-style borders box (bs-rule)) (bd-solid))
+    (if (<= width 0)
       (return 0))
-    (if (== (bs-paints borders box (bs-rule)) 0)
+    (if (== (bs-space borders box (bs-rule)) (bg-none))
+      (return 0))
+    (if (== style (bd-inset)) (set style (bd-ridge)))
+    (if (== style (bd-outset)) (set style (bd-groove)))
+    (if (and (!= style (bd-solid))
+             (and (== (bs-runs borders box (bs-rule)) 0)
+                  (== (bs-paints borders box (bs-rule)) 0)))
       (return 0))
     (let [^I32 x0 (- (+ x (rd-lw-at windows p (rd-lw-rule-x))) (quot width 2))
           ^I32 step (rd-lw-at windows p (rd-lw-rule-step))
           ^I32 top (+ y (rd-lw-at windows p (rd-lw-rule-y)))
           ^I32 tall (rd-lw-at windows p (rd-lw-rule-h))
           ^I32 space (bs-space borders box (bs-rule))
-          ^I32 colour (bs-colour borders box (bs-rule))]
-      (while (< i count)
-        (do (db-rect path (+ x0 (* i step)) top width tall)
-            (dl-put-fill tape (ra-nonzero) space colour path)
-            (set i (+ i 1)))))
-    (return count)))
+          ^I32 colour (bs-colour borders box (bs-rule))
+          ^:mut ^I32 wrote 0]
+      (if (== style (bd-solid))
+        (do (while (< i count)
+              (do (db-rect path (+ x0 (* i step)) top width tall)
+                  (dl-put-fill tape (ra-nonzero) space colour path)
+                  (set i (+ i 1))))
+            (return count)))
+      (let [^Cells edge (new-cells)
+            ^Cells none (new-cells)
+            ^:mut ^I32 q 0]
+        (while (< q 5)
+          (do (if (== q (bd-left))
+                (do (cells-push edge width) (cells-push edge style)
+                    (cells-push edge space) (cells-push edge colour))
+                (do (cells-push edge 0) (cells-push edge (bd-none))
+                    (cells-push edge (bg-none)) (cells-push edge 0)))
+              (set q (+ q 1))))
+        (while (< i count)
+          (do (set wrote (+ wrote (db-bands edge none 0 (+ x0 (* i step)) top
+                                            width tall path quad tape)))
+              (set i (+ i 1)))))
+      (return wrote))))
 
 ;; ------------------------------------------------------- the index (D1058)
 ;;
@@ -2285,7 +2316,7 @@
                           (set n (db-image-border lattice record placed frags p box x y w h path tape))
                           (set n (db-bands borders radii box x y w h path quad tape)))
                         (set nt (db-table-borders borders box page path quad tape))
-                        (set nr (db-rules borders windows p box x y path tape))
+                        (set nr (db-rules borders windows p box x y path quad tape))
                         (fp-paint radii box x y w h path tape)
                         (set wrote (+ (+ (+ wrote n) nt) nr))
                         (if (== caption-clip 1) (dl-put-unclip tape))))

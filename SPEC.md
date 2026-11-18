@@ -3681,8 +3681,11 @@ Carried into `ROADMAP.md` rather than guessed at here.
    container fragment's content-box top to its content-box bottom (each
    fragment its own), mirrored with the columns in `rtl`, and painted just
    above the container's border — after its own border, before anything
-   inside it. Only `solid` is drawn; a computed width of nought (`none`,
-   `hidden`, or `0`) draws none. **A column is also the fragmentainer its
+   inside it. Every `<line-style>` is drawn as the left side of a box the
+   rule's width wide (D1306): `double` as two thirds, `groove`/`ridge` as
+   shaded halves, `dotted`/`dashed` as marks, and `inset`/`outset` as
+   `ridge`/`groove`, the collapsing border model's reading (css-multicol-1
+   §4.4); a computed width of nought (`none`, `hidden`, or `0`) draws none. **A column is also the fragmentainer its
    floats see** (D1015): a float is placed in its column and its column's
    text wraps it; one whose margin box would end past the column goes to the
    next column's top (from the last column, the next page's), one taller

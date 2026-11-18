@@ -2064,11 +2064,21 @@ func dbTableBorders(borders *port.Cells, box int32, page int32, path *port.Cells
 	return wrote
 }
 
-func dbRules(borders *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, path *port.Cells, tape *port.Cells) int32 {
-	// Placement `p`'s column rules, one solid fill each, centred on
-	// the middles its window row holds. Answers how many it wrote.
+func dbRules(borders *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	// Placement `p`'s column rules, centred on the middles its window
+	// row holds. Answers how many commands it wrote.
+	//
+	// A `solid` rule is one fill. EVERY OTHER STYLE IS A BORDER SIDE
+	// (css-multicol-1 4.4: `<line-style>` values interpreted as in the
+	// collapsing border model): the rule is the LEFT side of a box as
+	// wide as the rule and as tall as the column, and `db-bands` draws it
+	// -- `double` as two thirds, `groove`/`ridge` as two shaded halves,
+	// `dotted`/`dashed` as `db-run`'s marks along its length. CSS 2.1
+	// 17.6.2's collapsing model draws `inset` as `ridge` and `outset` as
+	// `groove`.
 	var count int32 = round.RdLwAt(windows, p, round.RdLwRules())
 	var width int32 = BsWidth(borders, box, BsRule())
+	var style int32 = BsStyle(borders, box, BsRule())
 	var i int32 = 0
 	if count < 0 {
 		count = -1 - count
@@ -2076,10 +2086,19 @@ func dbRules(borders *port.Cells, windows *port.Cells, p int32, box int32, x int
 	if count <= 0 {
 		return 0
 	}
-	if BsStyle(borders, box, BsRule()) != border.BdSolid() {
+	if width <= 0 {
 		return 0
 	}
-	if BsPaints(borders, box, BsRule()) == 0 {
+	if BsSpace(borders, box, BsRule()) == BgNone() {
+		return 0
+	}
+	if style == border.BdInset() {
+		style = border.BdRidge()
+	}
+	if style == border.BdOutset() {
+		style = border.BdGroove()
+	}
+	if (style != border.BdSolid()) && ((BsRuns(borders, box, BsRule()) == 0) && (BsPaints(borders, box, BsRule()) == 0)) {
 		return 0
 	}
 	var x0 int32 = (x + round.RdLwAt(windows, p, round.RdLwRuleX())) - (width / 2)
@@ -2088,12 +2107,37 @@ func dbRules(borders *port.Cells, windows *port.Cells, p int32, box int32, x int
 	var tall int32 = round.RdLwAt(windows, p, round.RdLwRuleH())
 	var space int32 = BsSpace(borders, box, BsRule())
 	var colour int32 = BsColour(borders, box, BsRule())
+	var wrote int32 = 0
+	if style == border.BdSolid() {
+		for i < count {
+			dbRect(path, x0+(i*step), top, width, tall)
+			displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, path)
+			i += 1
+		}
+		return count
+	}
+	var edge *port.Cells = port.NewCells()
+	var none *port.Cells = port.NewCells()
+	var q int32 = 0
+	for q < 5 {
+		if q == border.BdLeft() {
+			port.CellsPush(edge, width)
+			port.CellsPush(edge, style)
+			port.CellsPush(edge, space)
+			port.CellsPush(edge, colour)
+		} else {
+			port.CellsPush(edge, 0)
+			port.CellsPush(edge, border.BdNone())
+			port.CellsPush(edge, BgNone())
+			port.CellsPush(edge, 0)
+		}
+		q += 1
+	}
 	for i < count {
-		dbRect(path, x0+(i*step), top, width, tall)
-		displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, path)
+		wrote += dbBands(edge, none, 0, x0+(i*step), top, width, tall, path, quad, tape)
 		i += 1
 	}
-	return count
+	return wrote
 }
 
 func dbIxPushZeros(ix *port.Cells, n int32) int32 {
@@ -2878,7 +2922,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 						n = dbBands(borders, radii, box, x, y, w, h, path, quad, tape)
 					}
 					nt = dbTableBorders(borders, box, page, path, quad, tape)
-					nr = dbRules(borders, windows, p, box, x, y, path, tape)
+					nr = dbRules(borders, windows, p, box, x, y, path, quad, tape)
 					formpaint.FpPaint(radii, box, x, y, w, h, path, tape)
 					wrote = ((wrote + n) + nt) + nr
 					if captionClip == 1 {

@@ -1918,11 +1918,21 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    internal static int DbRules(nome.Port.Cells borders, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells path, nome.Port.Cells tape) {
-        // Placement `p`'s column rules, one solid fill each, centred on
-        // the middles its window row holds. Answers how many it wrote.
+    internal static int DbRules(nome.Port.Cells borders, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // Placement `p`'s column rules, centred on the middles its window
+        // row holds. Answers how many commands it wrote.
+        // 
+        // A `solid` rule is one fill. EVERY OTHER STYLE IS A BORDER SIDE
+        // (css-multicol-1 4.4: `<line-style>` values interpreted as in the
+        // collapsing border model): the rule is the LEFT side of a box as
+        // wide as the rule and as tall as the column, and `db-bands` draws it
+        // -- `double` as two thirds, `groove`/`ridge` as two shaded halves,
+        // `dotted`/`dashed` as `db-run`'s marks along its length. CSS 2.1
+        // 17.6.2's collapsing model draws `inset` as `ridge` and `outset` as
+        // `groove`.
         int count = Round.RdLwAt(windows, p, Round.RdLwRules());
         int width = BsWidth(borders, box, BsRule());
+        int style = BsStyle(borders, box, BsRule());
         int i = 0;
         if (count < 0) {
             count = -1 - count;
@@ -1930,10 +1940,19 @@ public static class Dlbuild {
         if (count <= 0) {
             return 0;
         }
-        if (BsStyle(borders, box, BsRule()) != Border.BdSolid()) {
+        if (width <= 0) {
             return 0;
         }
-        if (BsPaints(borders, box, BsRule()) == 0) {
+        if (BsSpace(borders, box, BsRule()) == BgNone()) {
+            return 0;
+        }
+        if (style == Border.BdInset()) {
+            style = Border.BdRidge();
+        }
+        if (style == Border.BdOutset()) {
+            style = Border.BdGroove();
+        }
+        if ((style != Border.BdSolid()) && ((BsRuns(borders, box, BsRule()) == 0) && (BsPaints(borders, box, BsRule()) == 0))) {
             return 0;
         }
         int x0 = (x + Round.RdLwAt(windows, p, Round.RdLwRuleX())) - (width / 2);
@@ -1942,12 +1961,37 @@ public static class Dlbuild {
         int tall = Round.RdLwAt(windows, p, Round.RdLwRuleH());
         int space = BsSpace(borders, box, BsRule());
         int colour = BsColour(borders, box, BsRule());
+        int wrote = 0;
+        if (style == Border.BdSolid()) {
+            while (i < count) {
+                DbRect(path, x0 + (i * step), top, width, tall);
+                Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, path);
+                i += 1;
+            }
+            return count;
+        }
+        nome.Port.Cells edge = nome.Port.NewCells();
+        nome.Port.Cells none = nome.Port.NewCells();
+        int q = 0;
+        while (q < 5) {
+            if (q == Border.BdLeft()) {
+                nome.Port.CellsPush(edge, width);
+                nome.Port.CellsPush(edge, style);
+                nome.Port.CellsPush(edge, space);
+                nome.Port.CellsPush(edge, colour);
+            } else {
+                nome.Port.CellsPush(edge, 0);
+                nome.Port.CellsPush(edge, Border.BdNone());
+                nome.Port.CellsPush(edge, BgNone());
+                nome.Port.CellsPush(edge, 0);
+            }
+            q += 1;
+        }
         while (i < count) {
-            DbRect(path, x0 + (i * step), top, width, tall);
-            Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, path);
+            wrote += DbBands(edge, none, 0, x0 + (i * step), top, width, tall, path, quad, tape);
             i += 1;
         }
-        return count;
+        return wrote;
     }
     internal static int DbIxPushZeros(nome.Port.Cells ix, int n) {
         int i = 0;
@@ -2694,7 +2738,7 @@ public static class Dlbuild {
                             n = DbBands(borders, radii, box, x, y, w, h, path, quad, tape);
                         }
                         nt = DbTableBorders(borders, box, page, path, quad, tape);
-                        nr = DbRules(borders, windows, p, box, x, y, path, tape);
+                        nr = DbRules(borders, windows, p, box, x, y, path, quad, tape);
                         Formpaint.FpPaint(radii, box, x, y, w, h, path, tape);
                         wrote = ((wrote + n) + nt) + nr;
                         if (captionClip == 1) {

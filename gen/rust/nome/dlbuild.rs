@@ -1943,11 +1943,21 @@ pub(crate) fn db_table_borders(borders: &mut crate::port::Cells, r#box: i32, pag
     }
     return wrote;
 }
-pub(crate) fn db_rules(borders: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
-    // Placement `p`'s column rules, one solid fill each, centred on
-    // the middles its window row holds. Answers how many it wrote.
+pub(crate) fn db_rules(borders: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // Placement `p`'s column rules, centred on the middles its window
+    // row holds. Answers how many commands it wrote.
+    // 
+    // A `solid` rule is one fill. EVERY OTHER STYLE IS A BORDER SIDE
+    // (css-multicol-1 4.4: `<line-style>` values interpreted as in the
+    // collapsing border model): the rule is the LEFT side of a box as
+    // wide as the rule and as tall as the column, and `db-bands` draws it
+    // -- `double` as two thirds, `groove`/`ridge` as two shaded halves,
+    // `dotted`/`dashed` as `db-run`'s marks along its length. CSS 2.1
+    // 17.6.2's collapsing model draws `inset` as `ridge` and `outset` as
+    // `groove`.
     let mut count: i32 = rd_lw_at(windows, p, rd_lw_rules());
     let width: i32 = bs_width(borders, r#box, bs_rule());
+    let mut style: i32 = bs_style(borders, r#box, bs_rule());
     let mut i: i32 = 0;
     if count < 0 {
         count = -1 - count;
@@ -1955,10 +1965,19 @@ pub(crate) fn db_rules(borders: &mut crate::port::Cells, windows: &mut crate::po
     if count <= 0 {
         return 0;
     }
-    if bs_style(borders, r#box, bs_rule()) != bd_solid() {
+    if width <= 0 {
         return 0;
     }
-    if bs_paints(borders, r#box, bs_rule()) == 0 {
+    if bs_space(borders, r#box, bs_rule()) == bg_none() {
+        return 0;
+    }
+    if style == bd_inset() {
+        style = bd_ridge();
+    }
+    if style == bd_outset() {
+        style = bd_groove();
+    }
+    if (style != bd_solid()) && ((bs_runs(borders, r#box, bs_rule()) == 0) && (bs_paints(borders, r#box, bs_rule()) == 0)) {
         return 0;
     }
     let x0: i32 = (x + rd_lw_at(windows, p, rd_lw_rule_x())) - (width / 2);
@@ -1967,12 +1986,37 @@ pub(crate) fn db_rules(borders: &mut crate::port::Cells, windows: &mut crate::po
     let tall: i32 = rd_lw_at(windows, p, rd_lw_rule_h());
     let space: i32 = bs_space(borders, r#box, bs_rule());
     let colour: i32 = bs_colour(borders, r#box, bs_rule());
+    let mut wrote: i32 = 0;
+    if style == bd_solid() {
+        while i < count {
+            db_rect(path, x0 + (i * step), top, width, tall);
+            dl_put_fill(tape, ra_nonzero(), space, colour, path);
+            i += 1;
+        }
+        return count;
+    }
+    let edge: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut q: i32 = 0;
+    while q < 5 {
+        if q == bd_left() {
+            crate::port::cells_push(edge, width);
+            crate::port::cells_push(edge, style);
+            crate::port::cells_push(edge, space);
+            crate::port::cells_push(edge, colour);
+        } else {
+            crate::port::cells_push(edge, 0);
+            crate::port::cells_push(edge, bd_none());
+            crate::port::cells_push(edge, bg_none());
+            crate::port::cells_push(edge, 0);
+        }
+        q += 1;
+    }
     while i < count {
-        db_rect(path, x0 + (i * step), top, width, tall);
-        dl_put_fill(tape, ra_nonzero(), space, colour, path);
+        wrote += db_bands(edge, none, 0, x0 + (i * step), top, width, tall, path, quad, tape);
         i += 1;
     }
-    return count;
+    return wrote;
 }
 pub(crate) fn db_ix_push_zeros(mut ix: &mut crate::port::Cells, n: i32) -> i32 {
     let mut i: i32 = 0;
@@ -2719,7 +2763,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                         n = db_bands(borders, radii, r#box, x, y, w, h, path, quad, tape);
                     }
                     nt = db_table_borders(borders, r#box, page, path, quad, tape);
-                    nr = db_rules(borders, windows, p, r#box, x, y, path, tape);
+                    nr = db_rules(borders, windows, p, r#box, x, y, path, quad, tape);
                     fp_paint(radii, r#box, x, y, w, h, path, tape);
                     wrote = ((wrote + n) + nt) + nr;
                     if caption_clip == 1 {

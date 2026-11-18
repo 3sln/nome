@@ -1918,11 +1918,21 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbRules(nome.Port.Cells borders, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells path, nome.Port.Cells tape) {
-        // Placement `p`'s column rules, one solid fill each, centred on
-        // the middles its window row holds. Answers how many it wrote.
+    public static int dbRules(nome.Port.Cells borders, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // Placement `p`'s column rules, centred on the middles its window
+        // row holds. Answers how many commands it wrote.
+        // 
+        // A `solid` rule is one fill. EVERY OTHER STYLE IS A BORDER SIDE
+        // (css-multicol-1 4.4: `<line-style>` values interpreted as in the
+        // collapsing border model): the rule is the LEFT side of a box as
+        // wide as the rule and as tall as the column, and `db-bands` draws it
+        // -- `double` as two thirds, `groove`/`ridge` as two shaded halves,
+        // `dotted`/`dashed` as `db-run`'s marks along its length. CSS 2.1
+        // 17.6.2's collapsing model draws `inset` as `ridge` and `outset` as
+        // `groove`.
         int count = Round.rdLwAt(windows, p, Round.rdLwRules());
         int width = bsWidth(borders, box, bsRule());
+        int style = bsStyle(borders, box, bsRule());
         int i = 0;
         if (count < 0) {
             count = -1 - count;
@@ -1930,10 +1940,19 @@ public final class Dlbuild {
         if (count <= 0) {
             return 0;
         }
-        if (bsStyle(borders, box, bsRule()) != Border.bdSolid()) {
+        if (width <= 0) {
             return 0;
         }
-        if (bsPaints(borders, box, bsRule()) == 0) {
+        if (bsSpace(borders, box, bsRule()) == bgNone()) {
+            return 0;
+        }
+        if (style == Border.bdInset()) {
+            style = Border.bdRidge();
+        }
+        if (style == Border.bdOutset()) {
+            style = Border.bdGroove();
+        }
+        if ((style != Border.bdSolid()) && ((bsRuns(borders, box, bsRule()) == 0) && (bsPaints(borders, box, bsRule()) == 0))) {
             return 0;
         }
         int x0 = (x + Round.rdLwAt(windows, p, Round.rdLwRuleX())) - (width / 2);
@@ -1942,12 +1961,37 @@ public final class Dlbuild {
         int tall = Round.rdLwAt(windows, p, Round.rdLwRuleH());
         int space = bsSpace(borders, box, bsRule());
         int colour = bsColour(borders, box, bsRule());
+        int wrote = 0;
+        if (style == Border.bdSolid()) {
+            while (i < count) {
+                dbRect(path, x0 + (i * step), top, width, tall);
+                Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, path);
+                i += 1;
+            }
+            return count;
+        }
+        nome.Port.Cells edge = nome.Port.newCells();
+        nome.Port.Cells none = nome.Port.newCells();
+        int q = 0;
+        while (q < 5) {
+            if (q == Border.bdLeft()) {
+                nome.Port.cellsPush(edge, width);
+                nome.Port.cellsPush(edge, style);
+                nome.Port.cellsPush(edge, space);
+                nome.Port.cellsPush(edge, colour);
+            } else {
+                nome.Port.cellsPush(edge, 0);
+                nome.Port.cellsPush(edge, Border.bdNone());
+                nome.Port.cellsPush(edge, bgNone());
+                nome.Port.cellsPush(edge, 0);
+            }
+            q += 1;
+        }
         while (i < count) {
-            dbRect(path, x0 + (i * step), top, width, tall);
-            Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, path);
+            wrote += dbBands(edge, none, 0, x0 + (i * step), top, width, tall, path, quad, tape);
             i += 1;
         }
-        return count;
+        return wrote;
     }
     public static int dbIxPushZeros(nome.Port.Cells ix, int n) {
         int i = 0;
@@ -2694,7 +2738,7 @@ public final class Dlbuild {
                             n = dbBands(borders, radii, box, x, y, w, h, path, quad, tape);
                         }
                         nt = dbTableBorders(borders, box, page, path, quad, tape);
-                        nr = dbRules(borders, windows, p, box, x, y, path, tape);
+                        nr = dbRules(borders, windows, p, box, x, y, path, quad, tape);
                         Formpaint.fpPaint(radii, box, x, y, w, h, path, tape);
                         wrote = ((wrote + n) + nt) + nr;
                         if (captionClip == 1) {
