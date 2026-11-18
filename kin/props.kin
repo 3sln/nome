@@ -1234,7 +1234,6 @@
 (defn ^:pub ^I32 prop-appearance [] (return 18))
 (defn ^:pub ^I32 prop-accent-color [] (return 0))
 (defn ^:pub ^I32 prop-column-span [] (return 128))
-;; B3 (D1299): the variation and synthesis properties a derived face reads.
 (defn ^:pub ^I32 prop-font-variation-settings [] (return 213))
 (defn ^:pub ^I32 prop-font-optical-sizing [] (return 195))
 (defn ^:pub ^I32 prop-font-synthesis-weight [] (return 204))
