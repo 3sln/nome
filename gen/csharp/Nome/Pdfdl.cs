@@ -3143,10 +3143,99 @@ public static class Pdfdl {
         PdWord(@out, 10, 37, 37, 69, 79, 70, 10, 0);
         return xrefObject;
     }
-    internal static int PdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells mapping) {
+    internal static int PdFormPdfa() {
+        // 1 under a PDF/A claim, whose form fonts must be embedded ones.
+        if (Conform.CnPart(Settings.SkClaim()) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int PdFormFace(nome.Port.Cells fonts) {
+        // The first embedded face, a field's `/DA` font under PDF/A when its
+        // own drew nothing; -1 for a document with none.
+        int i = 0;
+        while (i < nome.Port.CellsLen(fonts)) {
+            if (nome.Port.CellsAt(fonts, i) >= 0) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    internal static int PdFormObjects(nome.Port.Cells fields, int pre, int abase, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        Pdfwrite.PwOpen(@out, xref);
+        Acroform.AfHelv(@out, PdFormPdfa());
+        Pdfwrite.PwClose(@out);
+        int w = 0;
+        while (w < Acroform.AfWidgets(fields)) {
+            int state = 0;
+            while (state < Acroform.AfStates(fields, w)) {
+                int at = Acroform.AfW(fields, w, Acroform.AfwCurAt());
+                int many = Acroform.AfW(fields, w, Acroform.AfwCurLen());
+                if (state == 1) {
+                    at = Acroform.AfW(fields, w, Acroform.AfwAltAt());
+                    many = Acroform.AfW(fields, w, Acroform.AfwAltLen());
+                }
+                nome.Port.CellsDrop(buf, 0);
+                if (at >= 0) {
+                    PdCopy(buf, fields, at, many);
+                }
+                Pdfwrite.PwOpen(@out, xref);
+                Pdfwrite.PwDictOpen(@out);
+                Pdfwrite.PwSpace(@out);
+                Acroform.AfApHead(@out, Acroform.AfW(fields, w, Acroform.AfwW()), Acroform.AfW(fields, w, Acroform.AfwH()));
+                PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, Acroform.AfW(fields, w, Acroform.AfwPage()), forms, ffirst);
+                PdNLength(@out);
+                Pdfwrite.PwSpace(@out);
+                if (flate == 1) {
+                    Deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                    Pdfwrite.PwInt(@out, nome.Port.CellsLen(zout));
+                    Pdfwrite.PwSpace(@out);
+                    PdNFilterFlate(@out);
+                } else {
+                    Pdfwrite.PwInt(@out, nome.Port.CellsLen(buf));
+                }
+                Pdfwrite.PwSpace(@out);
+                Pdfwrite.PwDictClose(@out);
+                Pdfwrite.PwLine(@out);
+                if (flate == 1) {
+                    Pdfwrite.PwStream(@out, zout);
+                } else {
+                    Pdfwrite.PwStream(@out, buf);
+                }
+                Pdfwrite.PwClose(@out);
+                state += 1;
+            }
+            w += 1;
+        }
+        int k = 0;
+        while (k < Acroform.AfNodes(fields)) {
+            if (Acroform.AfN(fields, k, Acroform.AfnRole()) != Acroform.AfRoleField()) {
+                Pdfwrite.PwOpen(@out, xref);
+                Acroform.AfNodeDict(@out, fields, k, pre, abase);
+                Pdfwrite.PwClose(@out);
+            }
+            k += 1;
+        }
+        int face = PdFormFace(fonts);
+        Pdfwrite.PwOpen(@out, xref);
+        Acroform.AfAcroform(@out, fields, pre, abase, fonts, PdFormPdfa(), face);
+        Pdfwrite.PwClose(@out);
+        return 0;
+    }
+    internal static int PdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells mapping, nome.Port.Cells fields) {
         // The content streams, the page tree and the catalog: what
         // `pd-body` writes once everything a page names is written.
         int n = PdPages(index);
+        int fpre = Pdfwrite.PwObjects(xref);
+        // THE INTERACTIVE FORM'S OWN OBJECTS FIRST (`nome.acroform`), so the
+        // streams after them count from the number they leave: `pw-objects`
+        // is the next number, the run is `af-objects` long, and the widget
+        // annotations will be the first stream's number plus `n` plus a row.
+        if (Acroform.AfWidgets(fields) > 0) {
+            int fabase = (fpre + Acroform.AfObjects(fields)) + n;
+            PdFormObjects(fields, fpre, fabase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        }
         // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
         // rather than assumed to be 1: the font's five objects come before
         // them when there is a font, so a `/Contents` that counted from one
@@ -3221,7 +3310,9 @@ public static class Pdfdl {
             // index and its top in cells 6 and 7, and the page's object
             // is `tree + 1 + page` -- the tree being the next object
             // after these.
-            if (nome.Port.CellsAt(annots, at + 1) == Link.LkGoto()) {
+            if (nome.Port.CellsAt(annots, at + 1) == Link.LkWidget()) {
+                Acroform.AfWidgetDict(@out, fields, tstart, mappedRect, structureParent, fpre, firstStream + n, PdFormPdfa(), PdFormFace(fonts));
+            } else if (nome.Port.CellsAt(annots, at + 1) == Link.LkGoto()) {
                 int targetPage = ((firstStream + n) + an) + (1 + Sheetplan.IpPage(mapping, tstart));
                 int targetTop = Sheetplan.IpY(mapping, tstart, tlen);
                 if (nome.Port.CellsLen(mapping) == 0) {
@@ -3354,6 +3445,9 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         Pdfprofile.PmCatalog(@out, metadata, meta, preferences);
         Extensionpdf.XpCatalog(@out, preferences);
+        if (Acroform.AfWidgets(fields) > 0) {
+            Acroform.AfCatalogKey(@out, fields, fpre);
+        }
         if (sroot >= 0) {
             Tagged.StRootKey(@out);
             Pdfwrite.PwRef(@out, sroot);
@@ -3491,9 +3585,9 @@ public static class Pdfdl {
             nome.Port.CellsPush(pi, nome.Port.CellsLen(physical) - start);
             side += 1;
         }
-        return PdPagesOf(physical, pi, sheets, nome.Port.NewCells(), nome.Port.NewCells(), pageobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), -1, annots, abytes, marks, mbytes, nome.Port.NewCells(), metadata, meta, preferences, mapping);
+        return PdPagesOf(physical, pi, sheets, nome.Port.NewCells(), nome.Port.NewCells(), pageobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), -1, annots, abytes, marks, mbytes, nome.Port.NewCells(), metadata, meta, preferences, mapping, nome.Port.NewCells());
     }
-    internal static int PdProfileBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences) {
+    internal static int PdProfileBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells fields) {
         // Everything after the fonts: images, patterns, content streams,
         // the page tree and the catalog. Answers the catalog's number, or
         // -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -3582,12 +3676,15 @@ public static class Pdfdl {
         if (Settings.SkOf(Settings.SkUp()) > 1) {
             return PdImposedPages(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences);
         }
-        return PdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, nome.Port.NewCells());
+        return PdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, nome.Port.NewCells(), fields);
     }
     public static int PdTaggedBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags) {
-        return PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, nome.Port.NewCells(), nome.Port.NewCells());
+        return PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
     }
     public static int PdDocumentBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells preferences) {
+        return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, nome.Port.NewCells());
+    }
+    public static int PdFormsDocumentBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells preferences, nome.Port.Cells fields) {
         nome.Port.Cells meta = nome.Port.NewCells();
         int transparency = 0;
         int cmyk = 0;
@@ -3628,7 +3725,7 @@ public static class Pdfdl {
             Pdfprofile.PmRefuse(Pdfprofile.PmIssue(Settings.SkClaim(), meta, tags, transparency, cmyk));
         }
         int metadata = Pdfprofile.PmWrite(@out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
-        return PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, metadata, meta, preferences);
+        return PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, fields);
     }
     public static int PdBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes) {
         return PdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, nome.Port.NewCells());

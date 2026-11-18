@@ -42,6 +42,7 @@ Author `@page` rules can replace that geometry.
 The header-only wrapper uses move-only RAII handles, owned PDF vectors and nome::Error exceptions. Keep Config alive for Engine callbacks. This snippet writes out-cpp.pdf; its bytes must match the other quickstarts.
 
 Use this binding’s Config setting/limit methods before constructing the engine.
+`forms` set to `interactive` makes HTML controls fillable PDF fields.
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

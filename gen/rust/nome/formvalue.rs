@@ -456,7 +456,7 @@ pub(crate) fn fc_root(nodes: &mut crate::port::Cells, el: i32) -> i32 {
     }
     return at;
 }
-pub(crate) fn fc_form(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+pub fn fc_form(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     let association: i32 = fc_attr(nodes, attrs, text, el, 14);
     let root: i32 = fc_root(nodes, el);
     let mut i: i32 = 0;

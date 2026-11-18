@@ -9,6 +9,7 @@ import (
 	"nome/cssvalues"
 	"nome/displaylist"
 	"nome/dom"
+	"nome/formfield"
 	"nome/formlayout"
 	"nome/formvalue"
 	"nome/fragment"
@@ -16,6 +17,7 @@ import (
 	"nome/lu"
 	"nome/port"
 	"nome/round"
+	"nome/settings"
 	"nome/shadowvalue"
 	"nome/svgparse"
 	"nome/tags"
@@ -104,7 +106,16 @@ func fpKind(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) in
 	return 0
 }
 
+func FpFieldRecord() int32 {
+	return 9
+}
+
 func FpBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, radii *port.Cells) int32 {
+	var member *port.Cells = port.NewCells()
+	var members int32 = 0
+	if settings.SkFormsOn() == 1 {
+		members = formfield.FdMembers(boxes, kids, nodes, attrs, text, member)
+	}
 	var scan int32 = 0
 	var found int32 = 0
 	for scan < boxtree.BxCount(boxes) {
@@ -112,6 +123,9 @@ func FpBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			found = 1
 		}
 		scan += 1
+	}
+	if members > 0 {
+		found = 1
 	}
 	if found == 0 {
 		return 0
@@ -203,6 +217,18 @@ func FpBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 				count += 1
 			}
 		}
+		if members > 0 {
+			if port.CellsAt(member, b) >= 0 {
+				port.CellsPush(merged, b)
+				port.CellsPush(merged, FpFieldRecord())
+				port.CellsPush(merged, port.CellsAt(member, b))
+				port.CellsPush(merged, 0)
+				port.CellsPush(merged, 0)
+				port.CellsPush(merged, 0)
+				port.CellsPush(merged, 0)
+				count += 1
+			}
+		}
 		b += 1
 	}
 	fpCopy(radii, old, end, merged)
@@ -214,6 +240,42 @@ func FpBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 	var mergedSize int32 = port.CellsLen(merged)
 	fpCopy(merged, 0, mergedSize, radii)
 	return count
+}
+
+func FpFieldOf(radii *port.Cells, box int32) int32 {
+	radiiV := radii.V
+	// The control element box `box` paints for, from its kind-9 record,
+	// or -1.
+	if box < 0 {
+		return -1
+	}
+	var start int32 = shadowvalue.SvStart(radii)
+	var at int32 = shadowvalue.SvLast(radii, box)
+	for at >= start {
+		if radiiV[at] != box {
+			return -1
+		}
+		if radiiV[at+1] == FpFieldRecord() {
+			return radiiV[at+2]
+		}
+		at -= 7
+	}
+	return -1
+}
+
+func FpFields(radii *port.Cells) int32 {
+	radiiV := radii.V
+	// 1 when any box carries a kind-9 record: a page whose controls
+	// become fields, so its display list must say which box drew what.
+	var at int32 = shadowvalue.SvStart(radii)
+	var end int32 = int32(len(radiiV)) - 2
+	for (at + 6) < end {
+		if radiiV[at+1] == FpFieldRecord() {
+			return 1
+		}
+		at += 7
+	}
+	return 0
 }
 
 func FpShells(radii *port.Cells, colours *port.Cells, borders *port.Cells, bgStride int32, borderStride int32, sideStride int32) int32 {
@@ -532,6 +594,38 @@ func FpFieldset(radii *port.Cells, box int32, page int32, placed *port.Cells, fr
 			return 1
 		}
 		p += 1
+	}
+	return 0
+}
+
+func FpAlternate(radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, tape *port.Cells) int32 {
+	radiiV := radii.V
+	// A checkbox's or radio button's OTHER state, painted as `fp-paint`
+	// paints the one it has: the box's native record with its
+	// checkedness flipped, in an arena of its own. Answers 0 when the box
+	// has no native mark (`appearance: none`), whose two states look alike.
+	var start int32 = shadowvalue.SvStart(radii)
+	var at int32 = shadowvalue.SvLast(radii, box)
+	for at >= start {
+		if radiiV[at] != box {
+			return 0
+		}
+		if radiiV[at+1] == 5 {
+			if (radiiV[at+2] == 1) || (radiiV[at+2] == 2) {
+				var mini *port.Cells = port.NewCells()
+				var i int32 = 0
+				for i < 7 {
+					port.CellsPush(mini, radiiV[at+i])
+					i += 1
+				}
+				var flipped int32 = 1 - port.CellsAt(mini, 3)
+				port.CellsSet(mini, 3, flipped)
+				port.CellsPush(mini, 0)
+				port.CellsPush(mini, shadowvalue.SvMagic())
+				return FpPaint(mini, box, x, y, w, h, path, tape)
+			}
+		}
+		at -= 7
 	}
 	return 0
 }

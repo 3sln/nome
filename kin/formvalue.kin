@@ -214,7 +214,7 @@
  (let [^:mut ^I32 at el ^:mut ^I32 parent (node-at nodes el (nf-parent))]
   (while (>= parent 0) (do (set at parent) (set parent (node-at nodes at (nf-parent)))))
   (return at)))
-(defn ^I32 fc-form [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+(defn ^:pub ^I32 fc-form [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
  (let [^I32 association (fc-attr nodes attrs text el 14) ^I32 root (fc-root nodes el) ^:mut ^I32 i 0]
   (if (>= association 0)
    (do (while (< i (node-count nodes))

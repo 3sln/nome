@@ -35,6 +35,7 @@ Author `@page` rules can replace that geometry.
 Await render: the SDK resolves resources and bundled fonts asynchronously and returns owned Uint8Array bytes. Browser use needs a served wasm URL, an import map for the fonts package, and permission to fetch its exported font URLs; loading the module alone fetches no fonts. Browser setup is unverified by the Node snippet. System fonts are unavailable. A fatal wasm trap invalidates that module instance; create a new one before rendering again.
 
 Use this binding’s Config setting/limit methods before constructing the engine.
+`forms` set to `interactive` makes HTML controls fillable PDF fields.
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

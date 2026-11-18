@@ -4,6 +4,7 @@
 package pdfdl
 
 import (
+	"nome/acroform"
 	"nome/blendvalue"
 	"nome/bookmark"
 	"nome/borderimage"
@@ -3339,7 +3340,91 @@ func pdXrefStream(out *port.Cells, xref *port.Cells, root int32, zout *port.Cell
 	return xrefObject
 }
 
-func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, mapping *port.Cells) int32 {
+func pdFormPdfa() int32 {
+	// 1 under a PDF/A claim, whose form fonts must be embedded ones.
+	if conform.CnPart(settings.SkClaim()) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func pdFormFace(fonts *port.Cells) int32 {
+	fontsV := fonts.V
+	// The first embedded face, a field's `/DA` font under PDF/A when its
+	// own drew nothing; -1 for a document with none.
+	var i int32 = 0
+	for i < int32(len(fontsV)) {
+		if fontsV[i] >= 0 {
+			return i
+		}
+		i += 1
+	}
+	return -1
+}
+
+func pdFormObjects(fields *port.Cells, pre int32, abase int32, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	pdfwrite.PwOpen(out, xref)
+	acroform.AfHelv(out, pdFormPdfa())
+	pdfwrite.PwClose(out)
+	var w int32 = 0
+	for w < acroform.AfWidgets(fields) {
+		var state int32 = 0
+		for state < acroform.AfStates(fields, w) {
+			var at int32 = acroform.AfW(fields, w, acroform.AfwCurAt())
+			var many int32 = acroform.AfW(fields, w, acroform.AfwCurLen())
+			if state == 1 {
+				at = acroform.AfW(fields, w, acroform.AfwAltAt())
+				many = acroform.AfW(fields, w, acroform.AfwAltLen())
+			}
+			port.CellsDrop(buf, 0)
+			if at >= 0 {
+				pdCopy(buf, fields, at, many)
+			}
+			pdfwrite.PwOpen(out, xref)
+			pdfwrite.PwDictOpen(out)
+			pdfwrite.PwSpace(out)
+			acroform.AfApHead(out, acroform.AfW(fields, w, acroform.AfwW()), acroform.AfW(fields, w, acroform.AfwH()))
+			pdResources(out, fonts, alphas, xobjects, patterns, pobjs, acroform.AfW(fields, w, acroform.AfwPage()), forms, ffirst)
+			pdNLength(out)
+			pdfwrite.PwSpace(out)
+			if flate == 1 {
+				deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+				pdfwrite.PwInt(out, port.CellsLen(zout))
+				pdfwrite.PwSpace(out)
+				pdNFilterFlate(out)
+			} else {
+				pdfwrite.PwInt(out, port.CellsLen(buf))
+			}
+			pdfwrite.PwSpace(out)
+			pdfwrite.PwDictClose(out)
+			pdfwrite.PwLine(out)
+			if flate == 1 {
+				pdfwrite.PwStream(out, zout)
+			} else {
+				pdfwrite.PwStream(out, buf)
+			}
+			pdfwrite.PwClose(out)
+			state += 1
+		}
+		w += 1
+	}
+	var k int32 = 0
+	for k < acroform.AfNodes(fields) {
+		if acroform.AfN(fields, k, acroform.AfnRole()) != acroform.AfRoleField() {
+			pdfwrite.PwOpen(out, xref)
+			acroform.AfNodeDict(out, fields, k, pre, abase)
+			pdfwrite.PwClose(out)
+		}
+		k += 1
+	}
+	var face int32 = pdFormFace(fonts)
+	pdfwrite.PwOpen(out, xref)
+	acroform.AfAcroform(out, fields, pre, abase, fonts, pdFormPdfa(), face)
+	pdfwrite.PwClose(out)
+	return 0
+}
+
+func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, mapping *port.Cells, fields *port.Cells) int32 {
 	indexV := index.V
 	sizesV := sizes.V
 	formsV := forms.V
@@ -3350,6 +3435,15 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	// The content streams, the page tree and the catalog: what
 	// `pd-body` writes once everything a page names is written.
 	var n int32 = PdPages(index)
+	var fpre int32 = pdfwrite.PwObjects(xref)
+	// THE INTERACTIVE FORM'S OWN OBJECTS FIRST (`nome.acroform`), so the
+	// streams after them count from the number they leave: `pw-objects`
+	// is the next number, the run is `af-objects` long, and the widget
+	// annotations will be the first stream's number plus `n` plus a row.
+	if acroform.AfWidgets(fields) > 0 {
+		var fabase int32 = (fpre + acroform.AfObjects(fields)) + n
+		pdFormObjects(fields, fpre, fabase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	}
 	// THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
 	// rather than assumed to be 1: the font's five objects come before
 	// them when there is a font, so a `/Contents` that counted from one
@@ -3424,7 +3518,9 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		// index and its top in cells 6 and 7, and the page's object
 		// is `tree + 1 + page` -- the tree being the next object
 		// after these.
-		if annotsV[at+1] == link.LkGoto() {
+		if annotsV[at+1] == link.LkWidget() {
+			acroform.AfWidgetDict(out, fields, tstart, mappedRect, structureParent, fpre, firstStream+n, pdFormPdfa(), pdFormFace(fonts))
+		} else if annotsV[at+1] == link.LkGoto() {
 			var targetPage int32 = ((firstStream + n) + an) + (1 + sheetplan.IpPage(mapping, tstart))
 			var targetTop int32 = sheetplan.IpY(mapping, tstart, tlen)
 			if int32(len(mappingV)) == 0 {
@@ -3557,6 +3653,9 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	pdfwrite.PwSpace(out)
 	pdfprofile.PmCatalog(out, metadata, meta, preferences)
 	extensionpdf.XpCatalog(out, preferences)
+	if acroform.AfWidgets(fields) > 0 {
+		acroform.AfCatalogKey(out, fields, fpre)
+	}
 	if sroot >= 0 {
 		tagged.StRootKey(out)
 		pdfwrite.PwRef(out, sroot)
@@ -3698,10 +3797,10 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 		port.CellsPush(pi, port.CellsLen(physical)-start)
 		side += 1
 	}
-	return pdPagesOf(physical, pi, sheets, port.NewCells(), port.NewCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, port.NewCells(), port.NewCells(), port.NewCells(), -1, annots, abytes, marks, mbytes, port.NewCells(), metadata, meta, preferences, mapping)
+	return pdPagesOf(physical, pi, sheets, port.NewCells(), port.NewCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, port.NewCells(), port.NewCells(), port.NewCells(), -1, annots, abytes, marks, mbytes, port.NewCells(), metadata, meta, preferences, mapping, port.NewCells())
 }
 
-func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells) int32 {
+func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, fields *port.Cells) int32 {
 	imagesV := images.V
 	patternsV := patterns.V
 	formsV := forms.V
@@ -3794,14 +3893,18 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	if settings.SkOf(settings.SkUp()) > 1 {
 		return pdImposedPages(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences)
 	}
-	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, port.NewCells())
+	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, port.NewCells(), fields)
 }
 
 func PdTaggedBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells) int32 {
-	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, port.NewCells(), port.NewCells())
+	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells) int32 {
+	return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, port.NewCells())
+}
+
+func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells, fields *port.Cells) int32 {
 	alphasV := alphas.V
 	imagesV := images.V
 	formsV := forms.V
@@ -3845,7 +3948,7 @@ func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 		pdfprofile.PmRefuse(pdfprofile.PmIssue(settings.SkClaim(), meta, tags, transparency, cmyk))
 	}
 	var metadata int32 = pdfprofile.PmWrite(out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
-	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, metadata, meta, preferences)
+	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, fields)
 }
 
 func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells) int32 {

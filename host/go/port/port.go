@@ -494,6 +494,8 @@ func settingSpec(kind int32) (string, int32) {
 		return "DUPLEX", 0
 	case 7:
 		return "FONT_SOURCES", 0
+	case 8:
+		return "FORMS", 0
 	}
 	return "UNKNOWN", 0
 }

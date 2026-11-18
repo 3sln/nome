@@ -1,0 +1,17 @@
+<!doctype html><html lang=en><head><title>Form</title><style>body{font:16px sans-serif;margin:10px} input,select,textarea,button{font:16px sans-serif}</style></head><body>
+<form>
+<p><label>Name <input name="name" value="Ada Lovelace" maxlength="40" required></label></p>
+<p><label>Email <input type=email name="contact.email" value=" ada@example.org "></label></p>
+<p><label>Phone <input name="contact.phone" readonly value="555-0100"></label></p>
+<p>Notes <textarea name="notes" rows=3 cols=20>Line one
+Line two</textarea></p>
+<p><label><input type=checkbox name="agree" checked> Agree</label>
+<label><input type=checkbox name="news" value="yes"> News</label></p>
+<p><label><input type=radio name="size" value="s"> S</label>
+<label><input type=radio name="size" value="m" checked> M</label>
+<label><input type=radio name="size" value="l"> L</label></p>
+<p><select name="color"><option value="r">Red</option><option value="g" selected>Green</option><option>Blue</option></select></p>
+<p><select name="tags" multiple size=3><option selected>A</option><option>B</option><option selected value="c">C</option></select></p>
+<p><input type=submit value="Send"> <button type=button name="b">Push</button></p>
+<p><input name="dup" value="one"> <input name="dup" value="two"> <input disabled value="off"></p>
+</form></body></html>

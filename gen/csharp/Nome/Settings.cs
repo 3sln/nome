@@ -29,8 +29,11 @@ public static class Settings {
     public static int SkFontSources() {
         return 7;
     }
-    public static int SkKinds() {
+    public static int SkForms() {
         return 8;
+    }
+    public static int SkKinds() {
+        return 9;
     }
     public static int SkMostUp() {
         // The most page boxes nome will put on one side of a sheet, which
@@ -64,6 +67,9 @@ public static class Settings {
         if (kind == SkDuplex()) {
             return Extension.XnDuplexSimplex();
         }
+        if (kind == SkForms()) {
+            return Acroform.AfStatic();
+        }
         return 0;
     }
     public static int SkMost(int kind) {
@@ -90,6 +96,9 @@ public static class Settings {
         }
         if (kind == SkFontSources()) {
             return 2;
+        }
+        if (kind == SkForms()) {
+            return Acroform.AfInteractive();
         }
         return -1;
     }
@@ -132,6 +141,13 @@ public static class Settings {
     public static int SkExtensionsOn() {
         // SPEC §12.2's flag, as `nome.extension` wants it.
         return SkOf(SkExtensions());
+    }
+    public static int SkFormsOn() {
+        // 1 when controls become fillable fields: `forms: interactive`.
+        if (SkOf(SkForms()) == Acroform.AfInteractive()) {
+            return 1;
+        }
+        return 0;
     }
     public static int Probe() {
         // Through the identity gate: every kind's range and what it holds,

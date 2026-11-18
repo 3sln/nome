@@ -81,11 +81,17 @@
                                    pw-array-open pw-array-close pw-space
                                    pw-line pw-stream pw-xref pw-trailer
                                    pw-string pw-hex-string pw-objects pw-offset pw-digits]]
-            [nome.link :refer [lk-tagged-annot lk-tagged-annot-goto lk-tagged-annot-goto-at lk-goto lk-number]]
+            [nome.link :refer [lk-tagged-annot lk-tagged-annot-goto lk-tagged-annot-goto-at lk-goto lk-widget lk-number]]
+            [nome.acroform :refer [af-widgets af-w af-nodes af-n af-objects af-states af-helv af-ap-head
+                                   af-node-dict af-widget-dict af-acroform af-catalog-key
+                                   af-role-field afn-role afw-page afw-w afw-h afw-cur-at afw-cur-len
+                                   afw-alt-at afw-alt-len]]
             [nome.bookmark :refer [bo-tree bo-cells bo-none bo-root-count]]
             [nome.raster :refer [ra-evenodd]]
             [kin.lang :refer [panic defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot rem or and]]))
+
+(declarefn pd-forms-document-body)
 
 (declarefn pd-body)
 (declarefn pd-tagged-body)
@@ -2686,6 +2692,60 @@
   (pd-word out 10 37 37 69 79 70 10 0)
     (return xref-object)))
 
+(defn ^I32 pd-form-pdfa []
+  (comment "1 under a PDF/A claim, whose form fonts must be embedded ones.")
+  (if (> (cn-part (sk-claim)) 0) (return 1))
+  (return 0))
+
+(defn ^I32 pd-form-face [^Cells fonts]
+  (comment "The first embedded face, a field's `/DA` font under PDF/A when its")
+  (comment "own drew nothing; -1 for a document with none.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len fonts))
+      (do (if (>= (cells-at fonts i) 0) (return i)) (set i (+ i 1)))))
+  (return -1))
+
+;; THE INTERACTIVE FORM'S OBJECTS (`nome.acroform`), in the order its numbers
+;; assume: the `/Helv` font, each widget's appearance streams, the parent
+;; nodes, the `/AcroForm` dictionary. An appearance stream is a Form XObject
+;; whose resources are its page's -- its bytes are the page's operators,
+;; moved -- and is deflated as the page streams are.
+(defn ^I32 pd-form-objects [^Cells fields ^I32 pre ^I32 abase ^Cells fonts ^Cells alphas
+                            ^Cells xobjects ^Cells patterns ^Cells pobjs ^Cells forms ^I32 ffirst
+                            ^I32 flate ^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells xref
+                            ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
+                            ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (pw-open out xref) (af-helv out (pd-form-pdfa)) (pw-close out)
+  (let [^:mut ^I32 w 0]
+    (while (< w (af-widgets fields))
+      (let [^:mut ^I32 state 0]
+        (while (< state (af-states fields w))
+          (let [^:mut ^I32 at (af-w fields w (afw-cur-at)) ^:mut ^I32 many (af-w fields w (afw-cur-len))]
+            (if (== state 1) (do (set at (af-w fields w (afw-alt-at))) (set many (af-w fields w (afw-alt-len)))))
+            (cells-drop buf 0)
+            (if (>= at 0) (pd-copy buf fields at many))
+            (pw-open out xref)
+            (pw-dict-open out) (pw-space out)
+            (af-ap-head out (af-w fields w (afw-w)) (af-w fields w (afw-h)))
+            (pd-resources out fonts alphas xobjects patterns pobjs (af-w fields w (afw-page)) forms ffirst)
+            (pd-n-length out) (pw-space out)
+            (if (== flate 1)
+              (do (dz-zlib buf zout ztmp zst zhead zprev zbest ztoks)
+                  (pw-int out (cells-len zout)) (pw-space out) (pd-n-filter-flate out))
+              (pw-int out (cells-len buf)))
+            (pw-space out) (pw-dict-close out) (pw-line out)
+            (if (== flate 1) (pw-stream out zout) (pw-stream out buf))
+            (pw-close out)
+            (set state (+ state 1))))
+        (set w (+ w 1)))))
+  (let [^:mut ^I32 k 0]
+    (while (< k (af-nodes fields))
+      (do (if (!= (af-n fields k (afn-role)) (af-role-field))
+            (do (pw-open out xref) (af-node-dict out fields k pre abase) (pw-close out)))
+          (set k (+ k 1)))))
+  (let [^I32 face (pd-form-face fonts)] (pw-open out xref) (af-acroform out fields pre abase fonts (pd-form-pdfa) face) (pw-close out))
+  (return 0))
+
 (defn ^I32 pd-pages-of [^Cells streams ^Cells index ^Cells sizes
                         ^Cells fonts ^Cells alphas ^Cells xobjects
                         ^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells xref
@@ -2694,10 +2754,19 @@
                         ^:mut ^Cells zprev ^:mut ^Cells zbest
                         ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
-                        ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences ^Cells mapping]
+                        ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences ^Cells mapping
+                        ^Cells fields]
   (comment "The content streams, the page tree and the catalog: what")
   (comment "`pd-body` writes once everything a page names is written.")
-  (let [^I32 n (pd-pages index)]
+  (let [^I32 n (pd-pages index) ^I32 fpre (pw-objects xref)]
+    (comment "THE INTERACTIVE FORM'S OWN OBJECTS FIRST (`nome.acroform`), so the")
+    (comment "streams after them count from the number they leave: `pw-objects`")
+    (comment "is the next number, the run is `af-objects` long, and the widget")
+    (comment "annotations will be the first stream's number plus `n` plus a row.")
+    (if (> (af-widgets fields) 0)
+      (let [^I32 fabase (+ (+ fpre (af-objects fields)) n)]
+        (pd-form-objects fields fpre fabase fonts alphas xobjects patterns
+                         pobjs forms ffirst flate buf out xref zout ztmp zst zhead zprev zbest ztoks)))
     (comment "THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT")
     (comment "rather than assumed to be 1: the font's five objects come before")
     (comment "them when there is a font, so a `/Contents` that counted from one")
@@ -2763,13 +2832,15 @@
                 (comment "index and its top in cells 6 and 7, and the page's object")
                 (comment "is `tree + 1 + page` -- the tree being the next object")
                 (comment "after these.")
+                (if (== (cells-at annots (+ at 1)) (lk-widget))
+                  (af-widget-dict out fields tstart mapped-rect structure-parent fpre (+ first-stream n) (pd-form-pdfa) (pd-form-face fonts))
                 (if (== (cells-at annots (+ at 1)) (lk-goto))
                   (let [^I32 target-page (+ (+ (+ first-stream n) an) (+ 1 (ip-page mapping tstart)))
                         ^I32 target-top (ip-y mapping tstart tlen)]
                     (if (== (cells-len mapping) 0)
                       (lk-tagged-annot-goto out mapped-rect target-page target-top structure-parent)
                       (lk-tagged-annot-goto-at out mapped-rect target-page target-top structure-parent (ip-x mapping tstart 0) 1)))
-                  (lk-tagged-annot out mapped-rect (cells-at annots (+ at 1)) ztmp structure-parent)))
+                  (lk-tagged-annot out mapped-rect (cells-at annots (+ at 1)) ztmp structure-parent))))
               (pw-close out)
               (set r (+ r 1)))))
       (comment "n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only")
@@ -2878,6 +2949,7 @@
         (pw-space out)
         (pm-catalog out metadata meta preferences)
         (xp-catalog out preferences)
+        (if (> (af-widgets fields) 0) (af-catalog-key out fields fpre))
         (if (>= sroot 0)
           (do (st-root-key out) (pw-ref out sroot) (pw-space out) (st-mark-info out)
               (let [^I32 doc (- (cells-at tags 0) 1)]
@@ -2977,7 +3049,7 @@
      (set side (+ side 1)))))
   (return (pd-pages-of physical pi sheets (new-cells) (new-cells) pageobjects buf out xref
                flate zout ztmp zst zhead zprev zbest ztoks (new-cells) (new-cells)
-               (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping))))
+               (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping (new-cells)))))
 
 (defn ^I32 pd-profile-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -2989,7 +3061,8 @@
                           ^:mut ^Cells zbest ^:mut ^Cells ztoks
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
-                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences]
+                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences
+                          ^Cells fields]
   (comment "Everything after the fonts: images, patterns, content streams,")
   (comment "the page tree and the catalog. Answers the catalog's number, or")
   (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
@@ -3071,7 +3144,7 @@
       (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
                            xref flate zout ztmp zst zhead zprev zbest ztoks
                            patterns pobjs forms ffirst annots abytes marks
-                           mbytes tags metadata meta preferences (new-cells))))))
+                           mbytes tags metadata meta preferences (new-cells) fields)))))
 
 
 (defn ^:pub ^I32 pd-tagged-body [^Cells streams ^Cells index ^Cells sizes
@@ -3085,7 +3158,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ]
-  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells) (new-cells))))
+  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 pd-document-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -3098,6 +3171,22 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text ^Cells preferences]
+  (return (pd-forms-document-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate
+                                  zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes
+                                  marks mbytes tags nodes attrs text preferences (new-cells))))
+
+(defn ^:pub ^I32 pd-forms-document-body [^Cells streams ^Cells index ^Cells sizes
+                          ^Cells fonts ^Cells alphas ^Cells imgbytes
+                          ^Cells images ^:mut ^Cells xobjects
+                          ^:mut ^Cells buf ^:mut ^Cells pbuf ^:mut ^Cells out
+                          ^:mut ^Cells xref ^I32 flate ^:mut ^Cells zout
+                          ^:mut ^Cells ztmp ^:mut ^Cells zst
+                          ^:mut ^Cells zhead ^:mut ^Cells zprev
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks
+                          ^Cells patterns ^:mut ^Cells pobjs
+                          ^Cells forms ^Cells gbytes ^Cells annots
+                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text ^Cells preferences
+                          ^Cells fields]
   (let [^Cells meta (new-cells) ^:mut ^I32 transparency 0 ^:mut ^I32 cmyk 0
         ^:mut ^I32 a 0 ^:mut ^I32 im 0]
     (if (> (sk-claim) 0)
@@ -3118,7 +3207,7 @@
                 (set im (+ im 1))))
           (pm-refuse (pm-issue (sk-claim) meta tags transparency cmyk))))
     (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks)]
-      (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags metadata meta preferences)))))
+      (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags metadata meta preferences fields)))))
 
 (defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes

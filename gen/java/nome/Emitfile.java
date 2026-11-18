@@ -377,7 +377,25 @@ public final class Emitfile {
         }
         return 0;
     }
+    public static int efWidgets(nome.Port.Cells geo, int prog, nome.Port.Cells fields, nome.Port.Cells annots, nome.Port.Cells tags) {
+        // Each form widget's annotation row (`nome.acroform`), after the
+        // links: its border box flipped into the file's space the way a
+        // link's fragment is, and its row noted in the form table.
+        int w = 0;
+        while (w < Acroform.afWidgets(fields)) {
+            int pg = Acroform.afW(fields, w, Acroform.afwPage());
+            nome.Port.Cells rect = nome.Port.newCells();
+            Link.lkFlip(rect, (Acroform.afW(fields, w, Acroform.afwX()) + Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft())) - Acroform.afMargin(), Acroform.afW(fields, w, Acroform.afwY()) - Acroform.afMargin(), Acroform.afW(fields, w, Acroform.afwW()) + (2 * Acroform.afMargin()), Acroform.afW(fields, w, Acroform.afwH()) + (2 * Acroform.afMargin()), Emitloop.epFlip(geo, prog, pg));
+            int row = Emitloop.epLinkRow(pg, Link.lkWidget(), rect, w, 0, Acroform.afW(fields, w, Acroform.afwEl()), annots, tags);
+            Acroform.afWSet(fields, w, Acroform.afwRow(), row);
+            w += 1;
+        }
+        return 0;
+    }
     public static int efFile(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells preferences) {
+        return efFileFields(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, nome.Port.newCells());
+    }
+    public static int efFileFields(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells preferences, nome.Port.Cells fields) {
         if (Pdfdl.pdPages(index) <= 0) {
             return -1;
         }
@@ -425,8 +443,11 @@ public final class Emitfile {
             nome.Port.cellsDrop(fonts, nome.Port.cellsLen(fonts) - 1);
         }
         efLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, annots, abytes, tags);
+        if (Acroform.afWidgets(fields) > 0) {
+            efWidgets(geo, prog, fields, annots, tags);
+        }
         efBookmarks(boxes, nodes, text, t, rows, placed, geo, prog, marks, mbytes);
-        if (Pdfdl.pdDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, nome.Port.newCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences) < 0) {
+        if (Pdfdl.pdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, nome.Port.newCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields) < 0) {
             nome.Port.cellsDrop(out, 0);
             return -1;
         }
@@ -485,10 +506,27 @@ public final class Emitfile {
         nome.Port.Cells alphas = nome.Port.newCells();
         nome.Port.Cells keeps = nome.Port.newCells();
         nome.Port.Cells kspan = nome.Port.newCells();
+        nome.Port.Cells fields = nome.Port.newCells();
+        // FILLABLE FORMS (`nome.acroform`): the table first, so each page's
+        // widgets can take their paint as the page is emitted. Two
+        // combinations refuse by name rather than writing a file that
+        // breaks a promise: a tagged document, whose widgets would need
+        // structure (PDF/UA 7.18.4) that this slice does not build, and
+        // n-up, whose sheets would move a widget's page under it.
+        if (Settings.skFormsOn() == 1) {
+            if (Formfield.fdBuild(boxes, nodes, attrs, text, placed, frags, fields) > 0) {
+                if ((Tagged.stEnabled() == 1) || (nome.Port.cellsLen(tags) > 0)) {
+                    throw new IllegalArgumentException("forms-tagged-pdf");
+                }
+                if (Settings.skOf(Settings.skUp()) > 1) {
+                    throw new IllegalArgumentException("forms-imposition");
+                }
+            }
+        }
         Svgalternative.slApply(svgprepared, paintimages, tags);
         efImageRows(pictures, imgbytes, images);
-        Emitloop.epPagesBudget(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget);
-        return efFile(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences);
+        Emitloop.epPagesFields(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields);
+        return efFileFields(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields);
     }
     public static int efEmit(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells out) {
         return efEmitBudget(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, nome.Port.newCells(), nome.Port.newCells());

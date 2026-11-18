@@ -30,6 +30,8 @@ var said = [][2]string{
 	{"n-up", "4"},
 	{"n-up", "64"},
  {"font-sources", "bundled"},
+	{"forms", "static"},
+	{"forms", "interactive"},
 }
 
 func caught(f func()) (msg string) {
@@ -59,6 +61,8 @@ func kindOf(s string) int32 {
 	case "impose-up":
 		return settings.SkUp()
 	case "font-sources": return settings.SkFontSources()
+	case "forms":
+		return settings.SkForms()
 	case "duplex":
 		return settings.SkDuplex()
 	}

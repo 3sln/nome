@@ -43,6 +43,7 @@ Author `@page` rules can replace that geometry.
 Engine refusals throw a runtime exception; keep its named message. Java settings/limits are installed on the current execution thread; the last installation lasts until replaced. The jar declares Automatic-Module-Name `nome`.
 
 Use this binding’s Config setting/limit methods before constructing the engine.
+`forms` set to `interactive` makes HTML controls fillable PDF fields.
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

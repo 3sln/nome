@@ -338,6 +338,7 @@ public static class Port {
             case 5: return "IMPOSE_UP";
             case 6: return "DUPLEX";
             case 7: return "FONT_SOURCES";
+            case 8: return "FORMS";
             default: return "UNKNOWN";
         }
     }

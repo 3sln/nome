@@ -1,0 +1,7 @@
+{
+ "inputs": 1090,
+ "identical": 1090,
+ "changed": [],
+ "host_disagreements": [],
+ "method": "overflow-inventory --listing 2a688e7 --expect-after-identical: every D1204-listing input rendered --stage=render --base=https://example.org/d/ by HEAD 23f70064 (kin = D1293) go/rust/java/csharp drivers and this tree's four drivers; default forms: static"
+}

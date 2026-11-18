@@ -42,6 +42,7 @@ it before construction. Native settings/limits installation still follows the
 execution-thread lifetime described in [settings](../settings.md).
 
 Use this binding’s Config setting/limit methods before constructing the engine.
+`forms` set to `interactive` makes HTML controls fillable PDF fields.
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

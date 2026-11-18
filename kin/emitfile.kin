@@ -3,7 +3,9 @@
 ;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
 (ns nome.emitfile
   (:require [nome.sheetplan :refer [ip-check]]
-            [nome.settings :refer [sk-of sk-mode sk-up]]
+            [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on]]
+            [nome.formfield :refer [fd-build]]
+            [nome.acroform :refer [af-widgets af-w af-w-set afw-page afw-x afw-y afw-w afw-h afw-el afw-row af-margin]]
             [nome.tagged :refer [st-enabled]]
             [nome.svgtext :refer [st-font-pack]]
             [nome.textfaces :refer [tf-face-set]]
@@ -28,15 +30,17 @@
             [nome.imagecodec :refer [ic-image-row]]
             [nome.svgimage :refer [si-project]]
             [nome.svgasset :refer [sa-decode sa-copy]]
-            [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font pd-document-body]]
+            [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font pd-forms-document-body]]
             [nome.pdfwrite :refer [pw-begin]]
             [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
-            [nome.link :refer [lk-flip lk-goto lk-uri]]
+            [nome.link :refer [lk-flip lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.emitloop :refer [ep-page-bg-keys ep-tagged-page-tape ep-pages ep-pages-budget ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.emitloop :refer [ep-page-bg-keys ep-tagged-page-tape ep-pages ep-pages-fields ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-geo-area-left]]
-            [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+            [kin.lang :refer [declarefn defn return let set while if do comment panic + - * quot rem < > <= >= == != and or]]))
+
+(declarefn ef-file-fields)
 
 
 
@@ -295,12 +299,37 @@
           (set b (+ b 1)))))
   (return 0))
 
+(defn ^:pub ^I32 ef-widgets [^Cells geo ^I32 prog ^:mut ^Cells fields ^:mut ^Cells annots ^:mut ^Cells tags]
+  (comment "Each form widget's annotation row (`nome.acroform`), after the")
+  (comment "links: its border box flipped into the file's space the way a")
+  (comment "link's fragment is, and its row noted in the form table.")
+  (let [^:mut ^I32 w 0]
+    (while (< w (af-widgets fields))
+      (let [^I32 pg (af-w fields w (afw-page)) ^Cells rect (new-cells)]
+        (lk-flip rect (- (+ (af-w fields w (afw-x)) (ep-page-geo geo prog pg (pcx-geo-area-left))) (af-margin))
+                 (- (af-w fields w (afw-y)) (af-margin)) (+ (af-w fields w (afw-w)) (* 2 (af-margin)))
+                 (+ (af-w fields w (afw-h)) (* 2 (af-margin))) (ep-flip geo prog pg))
+        (let [^I32 row (ep-link-row pg (lk-widget) rect w 0 (af-w fields w (afw-el)) annots tags)]
+          (af-w-set fields w (afw-row) row))
+        (set w (+ w 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 ef-file [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
                           ^Cells imgbytes ^Cells images ^Cells patterns ^Cells gforms ^Cells gbytes
                           ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
                           ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
                           ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences]
+  (return (ef-file-fields faces keeps kspan uni streams index sizes alphas imgbytes images patterns gforms gbytes
+                          boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
+                          (new-cells))))
+
+(defn ^:pub ^I32 ef-file-fields [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
+                          ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
+                          ^Cells imgbytes ^Cells images ^Cells patterns ^Cells gforms ^Cells gbytes
+                          ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                          ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
+                          ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences ^:mut ^Cells fields]
   (if (<= (pd-pages index) 0) (return -1))
   (let [^Cells xref (new-cells) ^Cells base (new-cells) ^Cells tmp (new-cells)
         ^Cells flags (new-cells) ^Cells fbytes (new-cells) ^Cells lo (new-cells)
@@ -324,10 +353,11 @@
     (while (and (> (cells-len fonts) 0) (< (cells-at fonts (- (cells-len fonts) 1)) 0))
       (cells-drop fonts (- (cells-len fonts) 1)))
     (ef-links boxes nodes attrs text baseurl placed windows links geo prog annots abytes tags)
+    (if (> (af-widgets fields) 0) (ef-widgets geo prog fields annots tags))
     (ef-bookmarks boxes nodes text t rows placed geo prog marks mbytes)
-    (if (< (pd-document-body streams index sizes fonts alphas imgbytes images
+    (if (< (pd-forms-document-body streams index sizes fonts alphas imgbytes images
                 (new-cells) (new-cells) (new-cells) out xref 1 zout ztmp zst zhead zprev zbest ztoks
-                patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text preferences) 0)
+                patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text preferences fields) 0)
       (do (cells-drop out 0) (return -1))))
   (return (cells-len out)))
 
@@ -362,15 +392,26 @@
   (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
         ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
         ^Cells patterns (new-cells) ^Cells gforms (new-cells) ^Cells gbytes (new-cells)
-        ^Cells alphas (new-cells) ^Cells keeps (new-cells) ^Cells kspan (new-cells)]
+        ^Cells alphas (new-cells) ^Cells keeps (new-cells) ^Cells kspan (new-cells)
+        ^Cells fields (new-cells)]
+    (comment "FILLABLE FORMS (`nome.acroform`): the table first, so each page's")
+    (comment "widgets can take their paint as the page is emitted. Two")
+    (comment "combinations refuse by name rather than writing a file that")
+    (comment "breaks a promise: a tagged document, whose widgets would need")
+    (comment "structure (PDF/UA 7.18.4) that this slice does not build, and")
+    (comment "n-up, whose sheets would move a widget's page under it.")
+    (if (== (sk-forms-on) 1)
+      (if (> (fd-build boxes nodes attrs text placed frags fields) 0)
+        (do (if (or (== (st-enabled) 1) (> (cells-len tags) 0)) (panic "forms-tagged-pdf"))
+            (if (> (sk-of (sk-up)) 1) (panic "forms-imposition")))))
     (sl-apply svgprepared paintimages tags)
     (ef-image-rows pictures imgbytes images)
-    (ep-pages-budget steps colours borders radii paintimages lattice paintindex placed windows
+    (ep-pages-fields steps colours borders radii paintimages lattice paintindex placed windows
               frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
-              patterns gforms gbytes alphas keeps kspan tags limit-budget)
-    (return (ef-file faces keeps kspan uni streams index sizes alphas imgbytes images patterns
+              patterns gforms gbytes alphas keeps kspan tags limit-budget fields)
+    (return (ef-file-fields faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                     gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
-                    geo prog tags out preferences))))
+                    geo prog tags out preferences fields))))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex

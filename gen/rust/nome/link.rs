@@ -16,6 +16,9 @@ pub fn lk_dest() -> i32 {
 pub fn lk_goto() -> i32 {
     return 2;
 }
+pub fn lk_widget() -> i32 {
+    return 3;
+}
 pub fn lk_flip(mut out: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, page: i32) -> i32 {
     // One fragment's rectangle, from nome's frame into the file's:
     // four numbers, `x0 y0 x1 y1`, with y measured UP from the

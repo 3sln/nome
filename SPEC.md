@@ -1701,6 +1701,24 @@ are additions rather than rewrites.
   annotation rectangle has an `/OBJR` in that element, a source `/Pg`, and
   an annotation `/StructParent` whose ParentTree entry points back to it.
   Wrapped and multi-page annotations share the link's logical owner.
+* **Fillable forms** (D1294): a job setting, `forms: static | interactive`,
+  for the same reason sheeting is one -- the same document made fillable is the
+  same document. `static`, the default, prints D1187's control marks and writes
+  no interactive form. `interactive` makes each placed control an ISO 32000-1
+  §12.7 field with a widget annotation and one `/AcroForm` dictionary with
+  `/NeedAppearances false`. **The appearance is the static paint, moved, not
+  redrawn**: emission takes the commands the control's boxes drew on its page
+  (the value glyphs of a text, choice or push-button control; the whole native
+  mark of a checkbox or radio) off the page's content stream and writes them as
+  the widget's `/AP /N` Form, repeating the clips and transforms they were drawn
+  under; a button's other state is its native mark with the checkedness
+  flipped. So the printed page is the static page and an edited field has no
+  stale value under it. Names follow `name` as the §12.7.3.2 dotted hierarchy,
+  coinciding names split one level down. All of it is kin (`nome.formfield`,
+  `nome.acroform`, `nome.emitloop`, `nome.pdfdl`); hosts only spell the
+  setting. Tagged output with a control refuses `forms-tagged-pdf` until widget
+  annotations can be nested in `Form` structure elements (PDF/UA 7.18.4), and
+  n-up refuses `forms-imposition`. See [settings](docs/settings.md#fillable-forms).
 * **Conformance profiles**: PDF/A-{1,2,3}, PDF/UA. These constrain what the
   writer may emit and are selected on the medium, not patched on afterwards.
 

@@ -4,6 +4,7 @@
 package settings
 
 import (
+	"nome/acroform"
 	"nome/conform"
 	"nome/extension"
 	"nome/impose"
@@ -42,8 +43,12 @@ func SkFontSources() int32 {
 	return 7
 }
 
-func SkKinds() int32 {
+func SkForms() int32 {
 	return 8
+}
+
+func SkKinds() int32 {
+	return 9
 }
 
 func SkMostUp() int32 {
@@ -79,6 +84,9 @@ func SkLeast(kind int32) int32 {
 	if kind == SkDuplex() {
 		return extension.XnDuplexSimplex()
 	}
+	if kind == SkForms() {
+		return acroform.AfStatic()
+	}
 	return 0
 }
 
@@ -106,6 +114,9 @@ func SkMost(kind int32) int32 {
 	}
 	if kind == SkFontSources() {
 		return 2
+	}
+	if kind == SkForms() {
+		return acroform.AfInteractive()
 	}
 	return -1
 }
@@ -153,6 +164,14 @@ func SkClaim() int32 {
 func SkExtensionsOn() int32 {
 	// SPEC §12.2's flag, as `nome.extension` wants it.
 	return SkOf(SkExtensions())
+}
+
+func SkFormsOn() int32 {
+	// 1 when controls become fillable fields: `forms: interactive`.
+	if SkOf(SkForms()) == acroform.AfInteractive() {
+		return 1
+	}
+	return 0
 }
 
 func Probe() int32 {

@@ -1,0 +1,158 @@
+;; Laws for fillable PDF forms (`nome.formfield`, `nome.acroform`, D1294).
+(ns nome.formfieldtest
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.test :refer [deftest assert-eq text-blob]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set blob-u8 blob-len]]
+           [nome.tree :refer [build]]
+           [nome.dom :refer [node-count node-at nf-kind nk-element]]
+           [nome.formfield :refer [fd-kind fd-names fd-flags]]
+           [nome.formpaint :refer [fp-alternate fp-paint]]
+           [nome.shadowvalue :refer [sv-magic]]
+           [nome.acroform :refer [af-text-string af-widget-stride af-node-stride af-text af-radio af-check
+                                  afw-kind afw-node afn-parent afn-name-at afn-name-len afn-role afn-widget
+                                  af-role-parent af-role-field af-role-group af-ap-head]]
+           [kin.lang :refer [defn return let set while if do comment + - * < > == != and or]]))
+
+(defn ^I32 fft-same [^Cells out ^Blob expected]
+ (comment "1 when `out` holds exactly the bytes of `expected`.")
+ (if (!= (cells-len out) (blob-len expected)) (return 0))
+ (let [^:mut ^I32 i 0]
+  (while (< i (cells-len out))
+   (do (if (!= (cells-at out i) (blob-u8 expected i)) (return 0)) (set i (+ i 1)))))
+ (return 1))
+
+(defn ^I32 fft-kinds [^Blob html ^:mut ^Cells out]
+ (comment "Each element's `fd-kind`, in tree order, nought-kinds skipped.")
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^:mut ^I32 el 0]
+  (build html nodes attrs text (new-cells) (new-cells) (new-cells) (new-cells))
+  (while (< el (node-count nodes))
+   (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+        (let [^I32 k (fd-kind nodes attrs text el)] (if (> k 0) (cells-push out k))))
+       (set el (+ el 1)))))
+ (return (cells-len out)))
+
+(defn ^I32 fft-flags [^Blob html]
+ (comment "The first control's `/Ff`.")
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^:mut ^I32 el 0]
+  (build html nodes attrs text (new-cells) (new-cells) (new-cells) (new-cells))
+  (while (< el (node-count nodes))
+   (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+        (let [^I32 k (fd-kind nodes attrs text el)] (if (> k 0) (return (fd-flags nodes attrs text el k)))))
+       (set el (+ el 1)))))
+ (return -1))
+
+(deftest test-each-html-control-becomes-its-field-type
+ (let [^Cells kinds (new-cells)]
+  (fft-kinds (text-blob "<input><textarea></textarea><input type=password><input type=checkbox><input type=radio><select></select><select multiple></select><select size=4></select><select size=1></select><input type=submit><button>b</button><input type=hidden><input type=image><input type=date>") kinds)
+  (assert-eq (cells-len kinds) 12 "hidden and image inputs stay static")
+  (assert-eq (cells-at kinds 0) 1 "text input is Tx")
+  (assert-eq (cells-at kinds 1) 2 "textarea is multiline Tx")
+  (assert-eq (cells-at kinds 2) 3 "password is a password Tx")
+  (assert-eq (cells-at kinds 3) 4 "checkbox")
+  (assert-eq (cells-at kinds 4) 5 "radio")
+  (assert-eq (cells-at kinds 5) 6 "select is a combo box")
+  (assert-eq (cells-at kinds 6) 7 "multiple is a list box")
+  (assert-eq (cells-at kinds 7) 7 "size above one is a list box")
+  (assert-eq (cells-at kinds 8) 6 "size one is a combo box")
+  (assert-eq (cells-at kinds 9) 8 "submit is a push button")
+  (assert-eq (cells-at kinds 10) 8 "button element is a push button")
+  (assert-eq (cells-at kinds 11) 1 "date is text")))
+
+(deftest test-field-flags-are-table-221-bits
+ (assert-eq (fft-flags (text-blob "<input required>")) 2 "required")
+ (assert-eq (fft-flags (text-blob "<input readonly>")) 1 "readonly")
+ (assert-eq (fft-flags (text-blob "<input disabled>")) 5 "disabled is read-only and not exported")
+ (assert-eq (fft-flags (text-blob "<input readonly disabled>")) 5 "one read-only bit")
+ (assert-eq (fft-flags (text-blob "<textarea></textarea>")) 4096 "multiline")
+ (assert-eq (fft-flags (text-blob "<input type=radio required>")) 49154 "radio, no toggle to off, required")
+ (assert-eq (fft-flags (text-blob "<input type=checkbox readonly>")) 0 "readonly does not apply to a checkbox")
+ (assert-eq (fft-flags (text-blob "<button required>b</button>")) 65536 "push button; required does not apply")
+ (assert-eq (fft-flags (text-blob "<select></select>")) 131072 "combo")
+ (assert-eq (fft-flags (text-blob "<select multiple></select>")) 2097152 "multiple selection"))
+
+(defn ^I32 fft-row [^:mut ^Cells ws ^I32 kind]
+ (let [^:mut ^I32 i 0 ^I32 base (cells-len ws)]
+  (while (< i (af-widget-stride)) (do (cells-push ws 0) (set i (+ i 1))))
+  (cells-set ws (+ base (afw-kind)) kind) (cells-set ws (+ base (afw-node)) -1)
+  (return 0)))
+
+(defn ^I32 fft-name [^:mut ^Cells ss ^Blob name ^:mut ^Cells at ^:mut ^Cells lens]
+ (let [^:mut ^I32 i 0]
+  (cells-push at (cells-len ss)) (cells-push lens (blob-len name))
+  (while (< i (blob-len name)) (do (cells-push ss (blob-u8 name i)) (set i (+ i 1))))
+  (return 0)))
+
+(defn ^I32 fft-node-name [^Cells ns ^Cells ss ^I32 k ^Blob name]
+ (let [^I32 at (cells-at ns (+ (* k (af-node-stride)) (afn-name-at))) ^I32 n (cells-at ns (+ (* k (af-node-stride)) (afn-name-len)))
+       ^Cells got (new-cells) ^:mut ^I32 i 0]
+  (while (< i n) (do (cells-push got (cells-at ss (+ at i))) (set i (+ i 1))))
+  (return (fft-same got name))))
+
+(deftest test-names-are-a-dotted-hierarchy-and-duplicates-split-a-level-down
+ (let [^Cells ws (new-cells) ^Cells ns (new-cells) ^Cells ss (new-cells) ^Cells lead (new-cells)
+       ^Cells at (new-cells) ^Cells lens (new-cells)]
+  (fft-row ws (af-text)) (fft-name ss (text-blob "dup") at lens) (cells-push lead 0)
+  (fft-row ws (af-text)) (fft-name ss (text-blob "dup") at lens) (cells-push lead 1)
+  (fft-row ws (af-text)) (fft-name ss (text-blob "a.b") at lens) (cells-push lead 2)
+  (fft-row ws (af-radio)) (fft-name ss (text-blob "size") at lens) (cells-push lead 3)
+  (fft-row ws (af-radio)) (fft-name ss (text-blob "size") at lens) (cells-push lead 3)
+  (fft-row ws (af-check)) (fft-name ss (text-blob "") at lens) (cells-push lead 5)
+  (assert-eq (fd-names ws ns ss lead at lens) 7 "dup, a, b, size, field, and dup's 0 and 1")
+  (assert-eq (fft-node-name ns ss 0 (text-blob "dup")) 1 "first node is the shared name")
+  (assert-eq (cells-at ns (+ 0 (afn-role))) (af-role-parent) "and is a non-terminal field")
+  (let [^I32 first (cells-at ws (+ 0 (afw-node))) ^I32 second (cells-at ws (+ (af-widget-stride) (afw-node)))]
+   (assert-eq (cells-at ns (+ (* first (af-node-stride)) (afn-parent))) 0 "dup.0 is under dup")
+   (assert-eq (fft-node-name ns ss first (text-blob "0")) 1 "the first duplicate is 0")
+   (assert-eq (fft-node-name ns ss second (text-blob "1")) 1 "the second duplicate is 1")
+   (assert-eq (cells-at ns (+ (* second (af-node-stride)) (afn-role))) (af-role-field) "each is a terminal field"))
+  (let [^I32 b (cells-at ws (+ (* 2 (af-widget-stride)) (afw-node)))]
+   (assert-eq (fft-node-name ns ss b (text-blob "b")) 1 "a.b's terminal is b")
+   (assert-eq (fft-node-name ns ss (cells-at ns (+ (* b (af-node-stride)) (afn-parent))) (text-blob "a")) 1 "under a"))
+  (let [^I32 g (cells-at ws (+ (* 3 (af-widget-stride)) (afw-node)))]
+   (assert-eq (cells-at ws (+ (* 4 (af-widget-stride)) (afw-node))) g "both radios are one field")
+   (assert-eq (cells-at ns (+ (* g (af-node-stride)) (afn-role))) (af-role-group) "a radio group")
+   (assert-eq (cells-at ns (+ (* g (af-node-stride)) (afn-widget))) 3 "led by the first radio"))
+  (assert-eq (fft-node-name ns ss (cells-at ws (+ (* 5 (af-widget-stride)) (afw-node))) (text-blob "field")) 1 "unnamed is field")))
+
+(deftest test-an-index-skips-an-authored-child-of-the-same-name
+ (let [^Cells ws (new-cells) ^Cells ns (new-cells) ^Cells ss (new-cells) ^Cells lead (new-cells)
+       ^Cells at (new-cells) ^Cells lens (new-cells)]
+  (fft-row ws (af-text)) (fft-name ss (text-blob "x") at lens) (cells-push lead 0)
+  (fft-row ws (af-text)) (fft-name ss (text-blob "x.0") at lens) (cells-push lead 1)
+  (fd-names ws ns ss lead at lens)
+  (assert-eq (fft-node-name ns ss (cells-at ws (+ 0 (afw-node))) (text-blob "1")) 1 "x's own field is x.1, past the authored x.0")
+  (assert-eq (fft-node-name ns ss (cells-at ws (+ (af-widget-stride) (afw-node))) (text-blob "0")) 1 "the authored x.0 keeps its name")))
+
+(deftest test-text-strings-are-literal-ascii-or-utf16be
+ (let [^Cells plain (new-cells) ^Cells wide (new-cells) ^Cells astral (new-cells) ^Cells cps (new-cells)]
+  (cells-push cps 97) (cells-push cps 40) (cells-push cps 98)
+  (af-text-string plain cps 0 3)
+  (assert-eq (fft-same plain (text-blob "(a\\(b)")) 1 "printable ASCII is a literal with escapes")
+  (cells-push cps 233)
+  (af-text-string wide cps 3 1)
+  (assert-eq (fft-same wide (text-blob "<FEFF00E9>")) 1 "anything else is UTF-16BE behind the mark")
+  (cells-push cps 128512)
+  (af-text-string astral cps 4 1)
+  (assert-eq (fft-same astral (text-blob "<FEFFD83DDE00>")) 1 "a surrogate pair above the BMP")))
+
+(deftest test-an-appearance-box-is-the-widget-in-points
+ (let [^Cells out (new-cells)]
+  (af-ap-head out 6400 1280)
+  (assert-eq (fft-same out (text-blob "/Type /XObject /Subtype /Form /BBox [0 0 76.5 16.5] ")) 1 "100px by 20px and a pixel round")))
+
+(defn ^I32 fft-record [^:mut ^Cells radii ^I32 kind ^I32 checked]
+ (cells-push radii 0) (cells-push radii 5) (cells-push radii kind) (cells-push radii checked)
+ (cells-push radii 0) (cells-push radii -9013642) (cells-push radii -16747009)
+ (cells-push radii 0) (cells-push radii (sv-magic))
+ (return 0))
+
+(deftest test-a-buttons-other-state-is-its-mark-flipped
+ (let [^Cells off (new-cells) ^Cells on (new-cells) ^Cells alt (new-cells) ^Cells drawn (new-cells)
+       ^Cells path (new-cells) ^Cells none (new-cells) ^Cells nothing (new-cells) ^:mut ^I32 same 1 ^:mut ^I32 i 0]
+  (fft-record off 1 0) (fft-record on 1 1)
+  (assert-eq (fp-alternate off 0 0 0 1024 1024 path alt) 1 "a native checkbox has another state")
+  (fp-paint on 0 0 0 1024 1024 path drawn)
+  (assert-eq (cells-len alt) (cells-len drawn) "the unchecked box's other state is the checked one")
+  (while (< i (cells-len alt)) (do (if (!= (cells-at alt i) (cells-at drawn i)) (set same 0)) (set i (+ i 1))))
+  (assert-eq same 1 "command for command")
+  (assert-eq (fp-alternate none 0 0 0 1024 1024 path nothing) 0 "no native mark, no other state")))

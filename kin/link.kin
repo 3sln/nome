@@ -35,6 +35,9 @@
 (defn ^:pub ^I32 lk-dest [] (return 1))
 ;; AND A PLACE IN THIS FILE (D957), an explicit destination rather than a name.
 (defn ^:pub ^I32 lk-goto [] (return 2))
+;; AND A FORM FIELD'S WIDGET (`nome.acroform`): the same row, whose target is
+;; the widget's row in the form table rather than any bytes.
+(defn ^:pub ^I32 lk-widget [] (return 3))
 
 (defn ^:pub ^I32 lk-flip [^:mut ^Cells out ^I32 x ^I32 y ^I32 w ^I32 h
                           ^I32 page]

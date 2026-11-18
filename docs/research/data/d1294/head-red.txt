@@ -1,0 +1,14 @@
+The 35 new `forms` engine rows against HEAD 095b79fa's gen/ and Go host
+(kin/scripts/engine.go of this tree, Setting("forms", ...) removed because
+HEAD has no such setting, so HEAD renders its static output):
+engine filter "forms": 147 of 175 pass. RED (28): one AcroForm in the catalog;
+appearances are supplied; a widget a control; a stream a state; text value;
+maxlength; dotted names; email under its parent; email value trimmed; readonly
+bit 1; textarea multiline; checked checkbox on; unchecked checkbox on state;
+radios one field; radio states; combo box; list box; push buttons; duplicate
+names; disabled; default appearance; PDF/A-2b no unembedded font; PDF/A-2b
+push button state; PDF/A-2b DA face; tagged refusal; n-up refusal; widgets per
+page's annotations; unknown value refused (HEAD: no such setting).
+Green at HEAD (7, the controls): explicit static bytes, no interactive form in
+static, no-control document unchanged, qpdf --check, raster identity (static
+vs static).

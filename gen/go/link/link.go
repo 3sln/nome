@@ -24,6 +24,10 @@ func LkGoto() int32 {
 	return 2
 }
 
+func LkWidget() int32 {
+	return 3
+}
+
 func LkFlip(out *port.Cells, x int32, y int32, w int32, h int32, page int32) int32 {
 	// One fragment's rectangle, from nome's frame into the file's:
 	// four numbers, `x0 y0 x1 y1`, with y measured UP from the

@@ -146,6 +146,18 @@ public sealed class Engine {
                 outp[nome.Settings.SkFontSources()] = nome.Settings.SkFontSourcesCheck(mode);
                 return outp;
             }
+            // FILLABLE FORMS (D1294): `interactive` makes HTML controls AcroForm
+            // fields; `static`, the default, prints them as marks only.
+            case "forms":
+                if (value == "static") {
+                    outp[nome.Settings.SkForms()] = nome.Acroform.AfStatic();
+                    return outp;
+                }
+                if (value == "interactive") {
+                    outp[nome.Settings.SkForms()] = nome.Acroform.AfInteractive();
+                    return outp;
+                }
+                throw Refused(value, "forms setting", "static, interactive");
             case "extensions":
                 if (value == "on") {
                     outp[nome.Settings.SkExtensions()] = nome.Extension.XnOn();
@@ -177,7 +189,7 @@ public sealed class Engine {
             }
             throw new System.ArgumentException("`" + name + "` is not a setting " +
                 "nome has. It has: conformance, pdf-ua, duplex, imposition, " +
-                "extensions, n-up, font-sources.");
+                "extensions, n-up, font-sources, forms.");
         }
 
         private static System.ArgumentException Refused(string value, string what,

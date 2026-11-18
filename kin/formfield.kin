@@ -1,0 +1,493 @@
+;; Fillable PDF forms: which HTML controls become fields, and what each holds.
+;;
+;; `nome.acroform` writes the objects; this decides them, from the DOM and the
+;; layout's placements, before a page is emitted. Its answer is the one table
+;; `nome.acroform` describes. HTML 4.10 supplies the controls and their state
+;; (`nome.formvalue`'s projection, so a field holds what D1187 printed);
+;; ISO 32000-1 §12.7.4 supplies the field types.
+;;
+;;   text-like input, password  -> Tx           textarea -> Tx, Multiline
+;;   checkbox -> Btn            radios sharing a name and a form owner -> one
+;;   Btn radio field, the radios its widgets    select -> Ch, a combo box, or a
+;;   list box when `multiple` or `size` > 1     button, submit, reset -> a push
+;;   button with no action.     Hidden and image inputs stay static.
+;;
+;; NAMES ARE THE DOTTED HIERARCHY OF §12.7.3.2. `name="a.b"` is field `b`
+;; under a non-terminal `a`. Two controls whose full names coincide (and are
+;; not one radio group) are kept apart one level down, as `a.0` and `a.1`:
+;; PDF would otherwise make them ONE field with one value, which is not what
+;; two HTML controls are. An unnamed control is named `field`; an empty
+;; segment `_`. An index that collides with an authored child name skips on.
+;;
+;; A CONTROL IS A FIELD ON ITS FIRST PAGE. Its widget is the first placement's
+;; border box; a control with nothing placed is not a field.
+(ns nome.formfield
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill]]
+            [nome.dom :refer [node-count node-at nf-kind nf-tag nf-start nf-span nf-first nf-last nf-next nf-prev
+                              nf-attrs nk-element nk-text attr-at af-name af-name-span af-value af-value-span af-next]]
+            [nome.tags :refer [tag-input tag-select tag-option tag-optgroup tag-textarea tag-button]]
+            [nome.kwtable :refer [kw-fold kw-space]]
+            [nome.formvalue :refer [fc-attr fc-type fc-value fc-checked fc-disabled fc-option fc-form fc-date fc-label]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-first bf-count]]
+            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block]]
+            [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
+            [nome.geom :refer [gm-width gm-height]]
+            [nome.acroform :refer [af-header af-widget-stride af-node-stride af-option-stride
+                                   af-text af-multiline af-password af-check af-radio af-combo af-list af-button-push
+                                   af-button af-word af-word-len af-word-at
+                                   af-ff-readonly af-ff-required af-ff-noexport af-ff-multiline af-ff-password
+                                   af-ff-no-toggle af-ff-radio af-ff-push af-ff-combo af-ff-multiselect
+                                   af-role-parent af-role-field af-role-group
+                                   afw-el afw-kind afw-page afw-x afw-y afw-w afw-h afw-ff afw-node afw-box
+                                   afw-checked afw-cur-at afw-cur-len afw-alt-at afw-alt-len afw-state-at
+                                   afw-state-len afw-value-at afw-value-len afw-maxlen afw-da-size afw-da-colour
+                                   afw-opt-first afw-opt-count afw-row afw-ap-ord afw-tu-at afw-tu-len afw-da-font
+                                   afn-parent afn-name-at afn-name-len afn-role afn-widget afn-ord]]
+            [kin.lang :refer [defn defdata return let set while if comment do
+                              + - * < > <= >= == != and or quot rem]]))
+
+;; Attribute names this module reads that `nome.formvalue`'s table has not:
+;; `required`, `maxlength`, `title`, `aria-label`, and the empty segment's `_`.
+(defdata fd-words :emitter kin.lang/flat-array
+  :data [114 101 113 117 105 114 101 100 109 97 120 108 101 110 103 116 104 116 105 116
+         108 101 97 114 105 97 45 108 97 98 101 108 95]
+  :accessors {^I32 fd-byte [^I32 ignored ^I32 i]})
+(defdata fd-spans :emitter kin.lang/flat-array
+  :data [0 8 8 9 17 5 22 10 32 1]
+  :accessors {^I32 fd-span [^I32 ignored ^I32 i]})
+
+(defn ^I32 fd-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word]
+  (comment "The attribute named by word `word`, ASCII case-insensitively, or -1.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs)) ^I32 start (fd-span 0 (* word 2))
+        ^I32 n (fd-span 0 (+ (* word 2) 1))]
+    (while (>= a 0)
+      (do (if (== (attr-at attrs a (af-name-span)) n)
+            (let [^I32 p (attr-at attrs a (af-name)) ^:mut ^I32 i 0 ^:mut ^I32 same 1]
+              (while (< i n)
+                (do (if (!= (kw-fold (cells-at text (+ p i))) (fd-byte 0 (+ start i))) (set same 0))
+                    (set i (+ i 1))))
+              (if (== same 1) (return a))))
+          (set a (attr-at attrs a (af-next))))))
+  (return -1))
+
+(defn ^:pub ^I32 fd-kind [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "The `nome.acroform` kind an element becomes, or nought.")
+  (if (< el 0) (return 0))
+  (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+  (let [^I32 tag (node-at nodes el (nf-tag))]
+    (if (== tag (tag-textarea)) (return (af-multiline)))
+    (if (== tag (tag-button)) (return (af-button-push)))
+    (if (== tag (tag-select))
+      (do (if (>= (fc-attr nodes attrs text el 6) 0) (return (af-list)))
+          (let [^I32 size (fc-attr nodes attrs text el 7)]
+            (if (>= size 0)
+              (let [^I32 at (attr-at attrs size (af-value)) ^I32 n (attr-at attrs size (af-value-span))
+                    ^:mut ^I32 v 0 ^:mut ^I32 i 0 ^:mut ^I32 ok 1]
+                (if (== n 0) (set ok 0))
+                (while (< i n)
+                  (do (let [^I32 c (cells-at text (+ at i))]
+                        (if (or (< c 48) (> c 57)) (set ok 0))
+                        (if (and (== ok 1) (< v 100000)) (set v (+ (* v 10) (- c 48)))))
+                      (set i (+ i 1))))
+                (if (and (== ok 1) (> v 1)) (return (af-list))))))
+          (return (af-combo))))
+    (if (!= tag (tag-input)) (return 0)))
+  (let [^I32 typ (fc-type nodes attrs text el)]
+    (if (== typ 19) (return (af-check)))
+    (if (== typ 20) (return (af-radio)))
+    (if (or (== typ 21) (or (== typ 22) (== typ 23))) (return (af-button-push)))
+    (if (or (== typ 24) (== typ 25)) (return 0))
+    (if (== typ 26) (return (af-password))))
+  (return (af-text)))
+
+;; ----------------------------------------------------------- strings
+
+(defn ^I32 fd-copy [^:mut ^Cells ss ^Cells text ^I32 at ^I32 n]
+  (comment "Code points into the string section; answers where they begin.")
+  (let [^I32 start (cells-len ss) ^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push ss (cells-at text (+ at i))) (set i (+ i 1))))
+    (return start)))
+
+(defn ^I32 fd-collapse [^:mut ^Cells ss ^Cells raw]
+  (comment "`raw` with ASCII white space trimmed and collapsed to one space --")
+  (comment "an option's `text` (HTML 4.10.10). Answers the length written.")
+  (let [^I32 begin (cells-len ss) ^:mut ^I32 pending 0 ^:mut ^I32 i 0]
+    (while (< i (cells-len raw))
+      (do (let [^I32 c (cells-at raw i)]
+            (if (== (kw-space c) 1)
+              (set pending 1)
+              (do (if (and (== pending 1) (> (cells-len ss) begin)) (cells-push ss 32))
+                  (set pending 0) (cells-push ss c))))
+          (set i (+ i 1))))
+    (return (- (cells-len ss) begin))))
+
+(defn ^I32 fd-kid-text [^Cells nodes ^Cells text ^I32 el ^:mut ^Cells raw]
+  (comment "The element's own text children, concatenated: a textarea's raw")
+  (comment "value and an option's text.")
+  (cells-drop raw 0)
+  (let [^:mut ^I32 kid (node-at nodes el (nf-first))]
+    (while (>= kid 0)
+      (do (if (== (node-at nodes kid (nf-kind)) (nk-text))
+            (let [^I32 at (node-at nodes kid (nf-start)) ^I32 span (node-at nodes kid (nf-span)) ^:mut ^I32 i 0]
+              (while (< i span) (do (cells-push raw (cells-at text (+ at i))) (set i (+ i 1))))))
+          (set kid (node-at nodes kid (nf-next))))))
+  (return (cells-len raw)))
+
+(defn ^I32 fd-word-copy [^:mut ^Cells ss ^I32 k]
+  (comment "`nome.acroform` word `k` as code points.")
+  (let [^I32 start (cells-len ss) ^:mut ^I32 i 0]
+    (while (< i (af-word-len k)) (do (cells-push ss (af-word-at k i)) (set i (+ i 1))))
+    (return start)))
+
+(defn ^I32 fd-same [^Cells ss ^I32 a ^I32 an ^I32 b ^I32 bn]
+  (if (!= an bn) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i an)
+      (do (if (!= (cells-at ss (+ a i)) (cells-at ss (+ b i))) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+;; ----------------------------------------------------------- options
+
+(defn ^I32 fd-options [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 multiple
+                       ^:mut ^Cells os ^:mut ^Cells ss]
+  (comment "Every option in tree order, optgroups flattened as `fc-option`")
+  (comment "walks them. Export is `value` when present, else the text;")
+  (comment "display is a non-empty `label`, else the text. A single select")
+  (comment "selects `fc-option`'s choice; a multiple one every `selected`.")
+  (let [^Cells stack (new-cells) ^Cells raw (new-cells) ^:mut ^I32 kid (node-at nodes el (nf-last))
+        ^I32 chosen (fc-option nodes attrs text el) ^:mut ^I32 count 0]
+    (while (>= kid 0)
+      (do (cells-push stack kid) (set kid (node-at nodes kid (nf-prev)))))
+    (while (> (cells-len stack) 0)
+      (let [^I32 last (- (cells-len stack) 1) ^I32 item (cells-at stack last)
+            ^I32 tag (node-at nodes item (nf-tag))]
+        (cells-drop stack last)
+        (if (== tag (tag-option))
+          (let [^I32 value (fc-attr nodes attrs text item 1) ^I32 label (fc-attr nodes attrs text item 5)
+                ^I32 tstart (cells-len ss) ^:mut ^I32 ea 0 ^:mut ^I32 en 0 ^:mut ^I32 ta 0 ^:mut ^I32 tn 0
+                ^:mut ^I32 selected 0]
+            (fd-kid-text nodes text item raw)
+            (set tn (fd-collapse ss raw)) (set ta tstart)
+            (set ea ta) (set en tn)
+            (if (>= value 0)
+              (do (set en (attr-at attrs value (af-value-span)))
+                  (set ea (fd-copy ss text (attr-at attrs value (af-value)) en))))
+            (if (and (>= label 0) (> (attr-at attrs label (af-value-span)) 0))
+              (let [^Cells lraw (new-cells) ^:mut ^I32 li 0 ^I32 lat (attr-at attrs label (af-value))]
+                (while (< li (attr-at attrs label (af-value-span)))
+                  (do (cells-push lraw (cells-at text (+ lat li))) (set li (+ li 1))))
+                (set ta (cells-len ss)) (set tn (fd-collapse ss lraw))))
+            (if (== multiple 1)
+              (if (>= (fc-attr nodes attrs text item 3) 0) (set selected 1))
+              (if (== item chosen) (set selected 1)))
+            (cells-push os ea) (cells-push os en) (cells-push os ta) (cells-push os tn)
+            (cells-push os selected)
+            (set count (+ count 1))))
+        (if (== tag (tag-optgroup))
+          (let [^:mut ^I32 child (node-at nodes item (nf-last))]
+            (while (>= child 0) (do (cells-push stack child) (set child (node-at nodes child (nf-prev)))))))))
+    (return count)))
+
+;; ----------------------------------------------------------- the widget row
+
+(defn ^I32 fd-maxlen [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "`maxlength`, a valid non-negative integer, or -1 (HTML 4.10.18.3).")
+  (let [^I32 a (fd-attr nodes attrs text el 1)]
+    (if (< a 0) (return -1))
+    (let [^I32 at (attr-at attrs a (af-value)) ^I32 n (attr-at attrs a (af-value-span))
+          ^:mut ^I32 v 0 ^:mut ^I32 i 0]
+      (if (== n 0) (return -1))
+      (while (< i n)
+        (do (let [^I32 c (cells-at text (+ at i))]
+              (if (or (< c 48) (> c 57)) (return -1))
+              (if (> v 100000000) (return -1))
+              (set v (+ (* v 10) (- c 48))))
+            (set i (+ i 1))))
+      (return v))))
+
+(defn ^:pub ^I32 fd-flags [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 kind]
+  (comment "`/Ff`: `readonly` on a text control and `disabled` anywhere are")
+  (comment "ReadOnly -- a disabled control is also NoExport, since HTML does")
+  (comment "not submit it -- `required` is Required, and the kind's own bits.")
+  (let [^:mut ^I32 ff 0]
+    (if (or (or (== kind (af-text)) (== kind (af-multiline))) (== kind (af-password)))
+      (if (>= (fc-attr nodes attrs text el 27) 0) (set ff (+ ff (af-ff-readonly)))))
+    (if (== (fc-disabled nodes attrs text el) 1)
+      (do (if (== ff 0) (set ff (af-ff-readonly)))
+          (set ff (+ ff (af-ff-noexport)))))
+    (if (!= kind (af-button-push))
+      (if (>= (fd-attr nodes attrs text el 0) 0) (set ff (+ ff (af-ff-required)))))
+    (if (== kind (af-multiline)) (set ff (+ ff (af-ff-multiline))))
+    (if (== kind (af-password)) (set ff (+ ff (af-ff-password))))
+    (if (== kind (af-radio)) (set ff (+ ff (+ (af-ff-radio) (af-ff-no-toggle)))))
+    (if (== kind (af-button-push)) (set ff (+ ff (af-ff-push))))
+    (if (== kind (af-combo)) (set ff (+ ff (af-ff-combo))))
+    (if (== kind (af-list))
+      (if (>= (fc-attr nodes attrs text el 6) 0) (set ff (+ ff (af-ff-multiselect)))))
+    (return ff)))
+
+(defn ^I32 fd-value [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 kind ^:mut ^Cells ss
+                     ^:mut ^Cells span]
+  (comment "A text field's value: what D1187 printed, except that an empty")
+  (comment "date's `mm/dd/yyyy` pattern is a placeholder and not a value, and a")
+  (comment "password's is never stored. Two cells into `span`: start, length.")
+  (cells-drop span 0)
+  (let [^Cells raw (new-cells) ^:mut ^I32 n 0]
+    (if (== kind (af-multiline)) (set n (fd-kid-text nodes text el raw)))
+    (if (== kind (af-text))
+      (do (set n (fc-value nodes attrs text el raw))
+          (if (< n 0) (set n 0))
+          (if (== (fc-type nodes attrs text el) 18)
+            (let [^I32 a (fc-attr nodes attrs text el 1)]
+              (if (< a 0) (set n 0)
+                (if (== (fc-date text (attr-at attrs a (af-value)) (attr-at attrs a (af-value-span))) 0) (set n 0)))))))
+    (cells-push span (fd-copy ss raw 0 n)) (cells-push span n)
+    (return n)))
+
+(defn ^I32 fd-push-row [^:mut ^Cells ws ^:mut ^Cells os ^:mut ^Cells ss
+                        ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 kind ^I32 box
+                        ^I32 page ^I32 x ^I32 y ^I32 w ^I32 h]
+  (let [^I32 row (quot (cells-len ws) (af-widget-stride)) ^I32 base (cells-len ws)
+        ^Cells span (new-cells) ^Cells label (new-cells) ^:mut ^I32 i 0]
+    (while (< i (af-widget-stride)) (do (cells-push ws 0) (set i (+ i 1))))
+    (cells-set ws (+ base (afw-el)) el) (cells-set ws (+ base (afw-kind)) kind)
+    (cells-set ws (+ base (afw-page)) page) (cells-set ws (+ base (afw-x)) x)
+    (cells-set ws (+ base (afw-y)) y) (cells-set ws (+ base (afw-w)) w) (cells-set ws (+ base (afw-h)) h)
+    (cells-set ws (+ base (afw-ff)) (fd-flags nodes attrs text el kind))
+    (cells-set ws (+ base (afw-node)) -1) (cells-set ws (+ base (afw-box)) box)
+    (cells-set ws (+ base (afw-cur-at)) -1) (cells-set ws (+ base (afw-alt-at)) -1)
+    (cells-set ws (+ base (afw-maxlen)) -1)
+    (cells-set ws (+ base (afw-da-colour)) -16777216)
+    (cells-set ws (+ base (afw-row)) -1) (cells-set ws (+ base (afw-da-font)) -1)
+    (if (== (af-button kind) 1)
+      (let [^I32 value (fc-attr nodes attrs text el 1)]
+        (cells-set ws (+ base (afw-checked)) (fc-checked nodes attrs text el))
+        (if (and (>= value 0) (> (attr-at attrs value (af-value-span)) 0))
+          (do (cells-set ws (+ base (afw-state-len)) (attr-at attrs value (af-value-span)))
+              (cells-set ws (+ base (afw-state-at)) (fd-copy ss text (attr-at attrs value (af-value)) (attr-at attrs value (af-value-span)))))
+          (do (cells-set ws (+ base (afw-state-len)) (af-word-len 29))
+              (cells-set ws (+ base (afw-state-at)) (fd-word-copy ss 29))))))
+    (if (or (or (== kind (af-text)) (== kind (af-multiline))) (== kind (af-password)))
+      (do (cells-set ws (+ base (afw-maxlen)) (fd-maxlen nodes attrs text el))
+          (if (!= kind (af-password))
+            (do (fd-value nodes attrs text el kind ss span)
+                (cells-set ws (+ base (afw-value-at)) (cells-at span 0))
+                (cells-set ws (+ base (afw-value-len)) (cells-at span 1))))))
+    (if (or (== kind (af-combo)) (== kind (af-list)))
+      (let [^:mut ^I32 multiple 0]
+        (if (>= (fc-attr nodes attrs text el 6) 0) (set multiple 1))
+        (cells-set ws (+ base (afw-opt-first)) (quot (cells-len os) (af-option-stride)))
+        (cells-set ws (+ base (afw-opt-count)) (fd-options nodes attrs text el multiple os ss))))
+    (comment "The tooltip, §12.7.3.1's `/TU`: the label's text, else `title`,")
+    (comment "else `aria-label` -- the accessible name a reader announces.")
+    (let [^I32 n (fc-label nodes attrs text el label)]
+      (if (> n 0)
+        (do (cells-set ws (+ base (afw-tu-at)) (fd-copy ss label 0 n)) (cells-set ws (+ base (afw-tu-len)) n))
+        (let [^:mut ^I32 t (fd-attr nodes attrs text el 2)]
+          (if (< t 0) (set t (fd-attr nodes attrs text el 3)))
+          (if (>= t 0)
+            (do (cells-set ws (+ base (afw-tu-len)) (attr-at attrs t (af-value-span)))
+                (cells-set ws (+ base (afw-tu-at)) (fd-copy ss text (attr-at attrs t (af-value)) (attr-at attrs t (af-value-span)))))))))
+    (return row)))
+
+;; ----------------------------------------------------------- the names
+
+(defn ^I32 fd-child [^Cells ns ^Cells ss ^I32 parent ^I32 at ^I32 n]
+  (comment "The node under `parent` with this partial name, or -1.")
+  (let [^:mut ^I32 k 0 ^I32 count (quot (cells-len ns) (af-node-stride))]
+    (while (< k count)
+      (do (let [^I32 b (* k (af-node-stride))]
+            (if (== (cells-at ns (+ b (afn-parent))) parent)
+              (if (== (fd-same ss (cells-at ns (+ b (afn-name-at))) (cells-at ns (+ b (afn-name-len))) at n) 1)
+                (return k))))
+          (set k (+ k 1)))))
+  (return -1))
+
+(defn ^I32 fd-node [^:mut ^Cells ns ^I32 parent ^I32 at ^I32 n]
+  (cells-push ns parent) (cells-push ns at) (cells-push ns n)
+  (cells-push ns (af-role-parent)) (cells-push ns -1) (cells-push ns -1)
+  (return (- (quot (cells-len ns) (af-node-stride)) 1)))
+
+(defn ^I32 fd-name-path [^:mut ^Cells ns ^:mut ^Cells ss ^I32 nat ^I32 nlen]
+  (comment "The nodes of a name at `nat`, `nlen` code points long; answers the")
+  (comment "last one. Each full stop ends a segment; an empty segment is `_`.")
+  (if (== nlen 0)
+    (let [^I32 fat (fd-word-copy ss 30) ^I32 found (fd-child ns ss -1 fat (af-word-len 30))]
+      (if (>= found 0) (return found))
+      (return (fd-node ns -1 fat (af-word-len 30)))))
+  (let [^:mut ^I32 parent -1 ^:mut ^I32 start 0 ^:mut ^I32 i 0]
+    (while (<= i nlen)
+      (do (if (or (== i nlen) (== (cells-at ss (+ nat i)) 46))
+            (let [^:mut ^I32 sat (+ nat start) ^:mut ^I32 slen (- i start)]
+              (if (== slen 0)
+                (do (set sat (cells-len ss)) (cells-push ss (fd-byte 0 32)) (set slen 1)))
+              (let [^I32 found (fd-child ns ss parent sat slen)]
+                (if (>= found 0)
+                  (set parent found)
+                  (set parent (fd-node ns parent sat slen))))
+              (set start (+ i 1))))
+          (set i (+ i 1))))
+    (return parent)))
+
+(defn ^I32 fd-digits [^:mut ^Cells ss ^I32 v]
+  (comment "`v` in decimal as code points; answers where they begin.")
+  (let [^I32 start (cells-len ss) ^Cells rev (new-cells) ^:mut ^I32 x v]
+    (if (== x 0) (cells-push rev 48))
+    (while (> x 0) (do (cells-push rev (+ 48 (rem x 10))) (set x (quot x 10))))
+    (let [^:mut ^I32 i (- (cells-len rev) 1)]
+      (while (>= i 0) (do (cells-push ss (cells-at rev i)) (set i (- i 1)))))
+    (return start)))
+
+(defn ^:pub ^I32 fd-names [^:mut ^Cells ws ^:mut ^Cells ns ^:mut ^Cells ss ^Cells lead
+                           ^Cells nameat ^Cells namelen]
+  (comment "The name tree over the widgets. `lead` is each widget's group")
+  (comment "leader (itself unless it is a radio joining an earlier one);")
+  (comment "`nameat`/`namelen` each leader's name in `ss`. Fills every")
+  (comment "widget's node; answers the node count.")
+  (let [^I32 nw (quot (cells-len ws) (af-widget-stride)) ^Cells leaf (new-cells) ^:mut ^I32 w 0]
+    (while (< w nw)
+      (do (if (== (cells-at lead w) w)
+            (cells-push leaf (fd-name-path ns ss (cells-at nameat w) (cells-at namelen w)))
+            (cells-push leaf -1))
+          (set w (+ w 1))))
+    (comment "A node with exactly one leader and no children IS that field;")
+    (comment "otherwise each leader gets an indexed child of its own.")
+    (let [^I32 named (quot (cells-len ns) (af-node-stride)) ^:mut ^I32 k 0]
+      (while (< k named)
+        (let [^:mut ^I32 attached 0 ^:mut ^I32 kids 0 ^:mut ^I32 c 0 ^:mut ^I32 v 0]
+          (while (< v nw) (do (if (== (cells-at leaf v) k) (set attached (+ attached 1))) (set v (+ v 1))))
+          (while (< c named) (do (if (== (cells-at ns (+ (* c (af-node-stride)) (afn-parent))) k) (set kids (+ kids 1))) (set c (+ c 1))))
+          (if (> attached 0)
+            (let [^:mut ^I32 index 0 ^:mut ^I32 u 0]
+              (while (< u nw)
+                (do (if (== (cells-at leaf u) k)
+                      (let [^:mut ^I32 target k ^I32 kind (cells-at ws (+ (* u (af-widget-stride)) (afw-kind)))]
+                        (if (or (> attached 1) (> kids 0))
+                          (let [^:mut ^I32 dat (fd-digits ss index) ^:mut ^I32 dlen (- (cells-len ss) dat)]
+                            (while (>= (fd-child ns ss k dat dlen) 0)
+                              (do (set index (+ index 1))
+                                  (set dat (fd-digits ss index)) (set dlen (- (cells-len ss) dat))))
+                            (set target (fd-node ns k dat dlen))
+                            (set index (+ index 1))))
+                        (let [^I32 tb (* target (af-node-stride))]
+                          (cells-set ns (+ tb (afn-widget)) u)
+                          (if (== kind (af-radio))
+                            (cells-set ns (+ tb (afn-role)) (af-role-group))
+                            (cells-set ns (+ tb (afn-role)) (af-role-field))))
+                        (let [^:mut ^I32 m 0]
+                          (while (< m nw)
+                            (do (if (== (cells-at lead m) u)
+                                  (cells-set ws (+ (* m (af-widget-stride)) (afw-node)) target))
+                                (set m (+ m 1)))))))
+                    (set u (+ u 1))))))
+          (set k (+ k 1)))))
+    (return (quot (cells-len ns) (af-node-stride)))))
+
+;; ----------------------------------------------------------- the build
+
+(defn ^:pub ^I32 fd-build [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                           ^Cells placed ^Cells frags ^:mut ^Cells out]
+  (comment "The form table for a document: one widget a control with a")
+  (comment "placement, in box order. Answers the widget count; `out` is left")
+  (comment "empty when there are none.")
+  (cells-drop out 0)
+  (let [^I32 nb (bx-count boxes) ^Cells first (new-cells) ^Cells seen (new-cells)
+        ^Cells ws (new-cells) ^Cells ns (new-cells) ^Cells os (new-cells) ^Cells ss (new-cells)
+        ^Cells lead (new-cells) ^Cells nameat (new-cells) ^Cells namelen (new-cells)
+        ^Cells forms (new-cells) ^:mut ^I32 p 0 ^:mut ^I32 b 0]
+    (cells-fill first nb -1)
+    (cells-fill seen (node-count nodes) 0)
+    (while (< p (rd-fp-count placed))
+      (do (let [^I32 pb (rd-fp-at placed p (rd-fp-box))]
+            (if (and (>= pb 0) (< pb nb))
+              (if (< (cells-at first pb) 0) (cells-set first pb p))))
+          (set p (+ p 1))))
+    (while (< b nb)
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (>= el 0)
+              (if (== (node-at nodes el (nf-kind)) (nk-element))
+                (if (== (cells-at seen el) 0)
+                  (let [^I32 kind (fd-kind nodes attrs text el) ^I32 q (cells-at first b)]
+                    (cells-set seen el 1)
+                    (if (and (> kind 0) (>= q 0))
+                      (let [^I32 f (rd-fp-at placed q (rd-fp-frag))
+                            ^I32 isize (fr-at frags f (ff-inline-size)) ^I32 bsize (fr-at frags f (ff-block-size))
+                            ^I32 fmode (fr-at frags f (ff-mode))
+                            ^I32 row (fd-push-row ws os ss nodes attrs text el kind b
+                                                  (rd-fp-at placed q (rd-fp-page))
+                                                  (rd-fp-at placed q (rd-fp-inline)) (rd-fp-at placed q (rd-fp-block))
+                                                  (gm-width isize bsize fmode) (gm-height isize bsize fmode))
+                            ^I32 name (fc-attr nodes attrs text el 13)
+                            ^:mut ^I32 leader row ^:mut ^I32 nat (cells-len ss) ^:mut ^I32 nlen 0]
+                        (if (>= name 0)
+                          (do (set nlen (attr-at attrs name (af-value-span)))
+                              (set nat (fd-copy ss text (attr-at attrs name (af-value)) nlen))))
+                        (cells-push forms (fc-form nodes attrs text el))
+                        (comment "A radio joins the first earlier radio with the same")
+                        (comment "non-empty name and form owner: HTML's radio group.")
+                        (if (and (== kind (af-radio)) (> nlen 0))
+                          (let [^:mut ^I32 j 0]
+                            (while (< j row)
+                              (do (if (and (== (cells-at lead j) j)
+                                           (and (== (cells-at ws (+ (* j (af-widget-stride)) (afw-kind))) (af-radio))
+                                                (== (cells-at forms j) (cells-at forms row))))
+                                    (if (== (fd-same ss (cells-at nameat j) (cells-at namelen j) nat nlen) 1)
+                                      (do (set leader j) (set j row))))
+                                  (set j (+ j 1))))))
+                        (cells-push lead leader) (cells-push nameat nat) (cells-push namelen nlen))))))))
+          (set b (+ b 1))))
+    (let [^I32 nw (quot (cells-len ws) (af-widget-stride))]
+      (if (== nw 0) (return 0))
+      (fd-names ws ns ss lead nameat namelen)
+      (comment "Object ordinals: appearance streams in widget order, then the")
+      (comment "nodes that are objects of their own, in node order.")
+      (let [^:mut ^I32 aps 0 ^:mut ^I32 parents 0 ^:mut ^I32 w 0 ^:mut ^I32 k 0
+            ^I32 nn (quot (cells-len ns) (af-node-stride))]
+        (while (< w nw)
+          (do (cells-set ws (+ (* w (af-widget-stride)) (afw-ap-ord)) aps)
+              (if (== (af-button (cells-at ws (+ (* w (af-widget-stride)) (afw-kind)))) 1)
+                (set aps (+ aps 2)) (set aps (+ aps 1)))
+              (set w (+ w 1))))
+        (while (< k nn)
+          (do (if (!= (cells-at ns (+ (* k (af-node-stride)) (afn-role))) (af-role-field))
+                (do (cells-set ns (+ (* k (af-node-stride)) (afn-ord)) parents) (set parents (+ parents 1))))
+              (set k (+ k 1))))
+        (let [^I32 wstart (af-header) ^I32 nstart (+ wstart (cells-len ws))
+              ^I32 ostart (+ nstart (cells-len ns)) ^I32 sstart (+ ostart (cells-len os))
+              ^:mut ^I32 i 0]
+          (cells-push out nw) (cells-push out wstart) (cells-push out nn) (cells-push out nstart)
+          (cells-push out (quot (cells-len os) (af-option-stride))) (cells-push out ostart)
+          (cells-push out sstart) (cells-push out aps) (cells-push out parents)
+          (cells-push out 0) (cells-push out 0) (cells-push out 0)
+          (while (< i (cells-len ws)) (do (cells-push out (cells-at ws i)) (set i (+ i 1))))
+          (set i 0)
+          (while (< i (cells-len ns)) (do (cells-push out (cells-at ns i)) (set i (+ i 1))))
+          (set i 0)
+          (while (< i (cells-len os)) (do (cells-push out (cells-at os i)) (set i (+ i 1))))
+          (set i 0)
+          (while (< i (cells-len ss)) (do (cells-push out (cells-at ss i)) (set i (+ i 1))))))
+      (return nw))))
+
+(defn ^:pub ^I32 fd-members [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^Cells text
+                             ^:mut ^Cells member]
+  (comment "Which control each box paints for: one cell a box, the control")
+  (comment "element whose subtree it is in, or -1 -- so emission can tell a")
+  (comment "control's value glyphs from the page around it. Answers how many")
+  (comment "boxes belong to a control.")
+  (let [^I32 nb (bx-count boxes) ^Cells stack (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 count 0]
+    (cells-drop member 0)
+    (cells-fill member nb -1)
+    (while (< b nb)
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (and (< (cells-at member b) 0) (> (fd-kind nodes attrs text el) 0))
+              (do (cells-push stack b)
+                  (while (> (cells-len stack) 0)
+                    (let [^I32 top (- (cells-len stack) 1) ^I32 x (cells-at stack top) ^:mut ^I32 k 0]
+                      (cells-drop stack top)
+                      (if (< (cells-at member x) 0)
+                        (do (cells-set member x el) (set count (+ count 1))
+                            (while (< k (bx-at boxes x (bf-count)))
+                              (do (cells-push stack (cells-at kids (+ (bx-at boxes x (bf-first)) k))) (set k (+ k 1)))))))))))
+          (set b (+ b 1))))
+    (return count)))

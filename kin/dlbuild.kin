@@ -21,7 +21,7 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.formpaint :refer [fp-paint fp-fieldset]]
+  (:require [nome.formpaint :refer [fp-paint fp-fieldset fp-fields]]
             [nome.filtervalue :refer [fv-push-box fv-pop fv-programs]]
             [nome.imagerender :refer [ir-push ir-pop]]
             [nome.maskeffect :refer [hm-start hm-wrap]]
@@ -2202,6 +2202,9 @@
         ^:mut ^I32 wrote 0 ^I32 clip-start (im-prefix images (im-clip-magic))]
     (if (> (cells-len ix) 0)
       (if (== (cells-at ix (- (cells-len ix) 1)) (db-owned-marker)) (set tagged 1)))
+    (comment "FILLABLE FORMS NEED THE OWNERS TOO (`nome.acroform`): emission moves")
+    (comment "a control's value glyphs into its widget by the box that drew them.")
+    (if (== (fp-fields radii) 1) (set tagged 1))
     (while (< si shi)
       (do (let [^I32 i (db-ix-step ix si)
                 ^I32 box (pa-box-at order i)

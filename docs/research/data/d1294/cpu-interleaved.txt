@@ -1,0 +1,4 @@
+book48 rust: before min 4.001 med 4.097  after min 3.971 med 4.228  ratio(med) 1.032
+small40 go: before min 2.092 med 2.169  after min 2.097 med 2.170  ratio(med) 1.001
+small40 rust: before min 1.370 med 1.401  after min 1.348 med 1.450  ratio(med) 1.035
+exit 0

@@ -271,11 +271,14 @@ public static class Emitloop {
         }
         return wrote;
     }
-    internal static int EpBodyArea(nome.Port.Cells main, nome.Port.Cells geo, int before, int page, nome.Port.Cells tape) {
+    internal static int EpBodyArea(nome.Port.Cells main, nome.Port.Cells geo, int before, int page, nome.Port.Cells radii, nome.Port.Cells tape) {
         int at = 0;
         int inserted = 0;
         int wrote = 0;
         int tagged = Tagged.StEnabled();
+        if (Formpaint.FpFields(radii) == 1) {
+            tagged = 1;
+        }
         while (at < nome.Port.CellsLen(main)) {
             int op = Displaylist.DlOp(main, at);
             int end = Displaylist.DlNext(main, at);
@@ -551,7 +554,7 @@ public static class Emitloop {
                 int prefix = EpAppendPageTape(geo, before, page, tape);
                 wrote += prefix;
             } else {
-                int prefix = EpBodyArea(main, geo, before, page, tape);
+                int prefix = EpBodyArea(main, geo, before, page, radii, tape);
                 wrote += prefix;
             }
             int suffix = EpAppendPageTape(geo, after, page, tape);
@@ -662,7 +665,170 @@ public static class Emitloop {
         EpCopy(zout, streams);
         return nome.Port.CellsLen(zout);
     }
+    internal static int EpFormScope(int op) {
+        // 1 for a command that opens a clip or a transform, 2 for one that
+        // closes one, else 0.
+        if ((op == Displaylist.DlClipPush()) || ((op == Displaylist.DlCurveClip()) || (op == Displaylist.DlTransform()))) {
+            return 1;
+        }
+        if ((op == Displaylist.DlClipPop()) || (op == Displaylist.DlUntransform())) {
+            return 2;
+        }
+        return 0;
+    }
+    internal static int EpFormClose(nome.Port.Cells tape, int at, nome.Port.Cells sub) {
+        // The command that closes the scope `tape` opened at `at`.
+        if (Displaylist.DlOp(tape, at) == Displaylist.DlTransform()) {
+            nome.Port.CellsPush(sub, Displaylist.DlUntransform());
+            nome.Port.CellsPush(sub, 0);
+        } else {
+            nome.Port.CellsPush(sub, Displaylist.DlClipPop());
+            nome.Port.CellsPush(sub, 0);
+        }
+        return 0;
+    }
+    internal static int EpFormSync(nome.Port.Cells tape, nome.Port.Cells open, nome.Port.Cells emitted, nome.Port.Cells sub) {
+        // Makes the scopes open in `sub` the ones open on the page at this
+        // point: closes those that have closed since, opens the rest. So a
+        // moved glyph keeps the clip and transform it was drawn under.
+        int common = 0;
+        while ((common < nome.Port.CellsLen(emitted)) && ((common < nome.Port.CellsLen(open)) && (nome.Port.CellsAt(emitted, common) == nome.Port.CellsAt(open, common)))) {
+            common += 1;
+        }
+        while (nome.Port.CellsLen(emitted) > common) {
+            int top = nome.Port.CellsLen(emitted) - 1;
+            EpFormClose(tape, nome.Port.CellsAt(emitted, top), sub);
+            nome.Port.CellsDrop(emitted, top);
+        }
+        while (nome.Port.CellsLen(emitted) < nome.Port.CellsLen(open)) {
+            int pos = nome.Port.CellsAt(open, nome.Port.CellsLen(emitted));
+            int span = Displaylist.DlNext(tape, pos) - pos;
+            nome.Port.CellsAppend(sub, tape, pos, span);
+            nome.Port.CellsPush(emitted, pos);
+        }
+        return common;
+    }
+    public static int EpFormSplit(nome.Port.Cells tape, nome.Port.Cells fields, nome.Port.Cells radii, int page, nome.Port.Cells subs, nome.Port.Cells sidx) {
+        // Moves each of `page`'s widgets' commands out of `tape` into `subs`;
+        // `sidx` gets three cells a widget: its row, start and length.
+        // Clips and transforms stay on the page and are REPEATED around the
+        // moved commands. Answers how many widgets the page has.
+        int w = 0;
+        int count = 0;
+        while (w < Acroform.AfWidgets(fields)) {
+            if (Acroform.AfW(fields, w, Acroform.AfwPage()) == page) {
+                int el = Acroform.AfW(fields, w, Acroform.AfwEl());
+                int all = Acroform.AfButton(Acroform.AfW(fields, w, Acroform.AfwKind()));
+                nome.Port.Cells rest = nome.Port.NewCells();
+                nome.Port.Cells sub = nome.Port.NewCells();
+                nome.Port.Cells open = nome.Port.NewCells();
+                nome.Port.Cells emitted = nome.Port.NewCells();
+                int owner = -1;
+                int at = 0;
+                while (at < nome.Port.CellsLen(tape)) {
+                    int op = Displaylist.DlOp(tape, at);
+                    int next = Displaylist.DlNext(tape, at);
+                    int scope = EpFormScope(op);
+                    int take = 0;
+                    if (op == Displaylist.DlOwner()) {
+                        owner = Formpaint.FpFieldOf(radii, Displaylist.DlArg(tape, at, 0));
+                    } else if ((scope == 0) && (owner == el)) {
+                        if ((all == 1) || ((op == Displaylist.DlGlyphs()) || (op == 29))) {
+                            take = 1;
+                        }
+                    }
+                    if (scope == 1) {
+                        nome.Port.CellsPush(open, at);
+                    }
+                    if ((scope == 2) && (nome.Port.CellsLen(open) > 0)) {
+                        nome.Port.CellsDrop(open, nome.Port.CellsLen(open) - 1);
+                    }
+                    if (take == 1) {
+                        EpFormSync(tape, open, emitted, sub);
+                        nome.Port.CellsAppend(sub, tape, at, next - at);
+                    } else {
+                        nome.Port.CellsAppend(rest, tape, at, next - at);
+                    }
+                    at = next;
+                }
+                nome.Port.CellsDrop(open, 0);
+                EpFormSync(tape, open, emitted, sub);
+                nome.Port.CellsDrop(tape, 0);
+                EpCopy(rest, tape);
+                nome.Port.CellsPush(sidx, w);
+                nome.Port.CellsPush(sidx, nome.Port.CellsLen(subs));
+                nome.Port.CellsPush(sidx, nome.Port.CellsLen(sub));
+                EpCopy(sub, subs);
+                count += 1;
+            }
+            w += 1;
+        }
+        return count;
+    }
+    internal static int EpFormOps(nome.Port.Cells sub, int x, int left, int bottom, nome.Port.Cells imgrows, int bgbase, int page, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells kseen, nome.Port.Cells fields) {
+        // A widget's tape as an appearance stream onto `fields`: moved left
+        // by its x and flipped at its bottom, so its border box's lower-left
+        // corner is the Form's origin. `left` is the page's own shift, so
+        // `pd-text` places each glyph exactly as it did on the page (D1099).
+        // Answers where the bytes start.
+        nome.Port.Cells shift = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        int start = nome.Port.CellsLen(fields);
+        Pdfdl.PdShift(shift, Acroform.AfMargin() - x);
+        Pdfdl.PdTaggedOps(sub, bottom, imgrows, bgbase, page, patterns, ops, gforms, gbytes, left, kseen, nome.Port.NewCells());
+        EpCopy(shift, fields);
+        EpCopy(ops, fields);
+        return start;
+    }
+    public static int EpFormAps(nome.Port.Cells subs, nome.Port.Cells sidx, nome.Port.Cells radii, nome.Port.Cells imgrows, int bgbase, int page, int left, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells kseen, nome.Port.Cells fields) {
+        // Every split widget's appearance streams, appended to `fields`: the
+        // state the page drew and, for a button, its other state; and `/DA`'s
+        // size and colour from the first value glyphs. Runs after the page's
+        // own operators, whose groups are closed by then.
+        int i = 0;
+        while ((i + 2) < nome.Port.CellsLen(sidx)) {
+            int w = nome.Port.CellsAt(sidx, i);
+            nome.Port.Cells sub = nome.Port.NewCells();
+            int at = 0;
+            int x = Acroform.AfW(fields, w, Acroform.AfwX());
+            int y = Acroform.AfW(fields, w, Acroform.AfwY());
+            int wd = Acroform.AfW(fields, w, Acroform.AfwW());
+            int ht = Acroform.AfW(fields, w, Acroform.AfwH());
+            nome.Port.CellsAppend(sub, subs, nome.Port.CellsAt(sidx, i + 1), nome.Port.CellsAt(sidx, i + 2));
+            int cur = EpFormOps(sub, x, left, (y + ht) + Acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields);
+            int curlen = nome.Port.CellsLen(fields) - cur;
+            Acroform.AfWSet(fields, w, Acroform.AfwCurAt(), cur);
+            Acroform.AfWSet(fields, w, Acroform.AfwCurLen(), curlen);
+            Acroform.AfWSet(fields, w, Acroform.AfwAltAt(), cur);
+            Acroform.AfWSet(fields, w, Acroform.AfwAltLen(), curlen);
+            while (at < nome.Port.CellsLen(sub)) {
+                if ((Displaylist.DlOp(sub, at) == Displaylist.DlGlyphs()) || (Displaylist.DlOp(sub, at) == 29)) {
+                    Acroform.AfWSet(fields, w, Acroform.AfwDaSize(), Displaylist.DlGlyphSize(sub, at));
+                    Acroform.AfWSet(fields, w, Acroform.AfwDaColour(), Displaylist.DlGlyphColour(sub, at));
+                    Acroform.AfWSet(fields, w, Acroform.AfwDaFont(), Displaylist.DlGlyphFont(sub, at));
+                    at = nome.Port.CellsLen(sub);
+                } else {
+                    at = Displaylist.DlNext(sub, at);
+                }
+            }
+            if (Acroform.AfButton(Acroform.AfW(fields, w, Acroform.AfwKind())) == 1) {
+                nome.Port.Cells alt = nome.Port.NewCells();
+                nome.Port.Cells apath = nome.Port.NewCells();
+                if (Formpaint.FpAlternate(radii, Acroform.AfW(fields, w, Acroform.AfwBox()), x, y, wd, ht, apath, alt) == 1) {
+                    int other = EpFormOps(alt, x, left, (y + ht) + Acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields);
+                    int otherlen = nome.Port.CellsLen(fields) - other;
+                    Acroform.AfWSet(fields, w, Acroform.AfwAltAt(), other);
+                    Acroform.AfWSet(fields, w, Acroform.AfwAltLen(), otherlen);
+                }
+            }
+            i += 3;
+        }
+        return 0;
+    }
     public static int EpPagesBudget(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget) {
+        return EpPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, nome.Port.NewCells());
+    }
+    public static int EpPagesFields(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget, nome.Port.Cells fields) {
         // Every page's display list as a content stream: the area moved
         // right by the left margin ahead of the page's operators (D959),
         // flipped against the box less the top margin, one entry of
@@ -793,7 +959,15 @@ public static class Emitloop {
                 }
                 at = Displaylist.DlNext(tape, at);
             }
+            nome.Port.Cells subs = nome.Port.NewCells();
+            nome.Port.Cells sidx = nome.Port.NewCells();
+            if (Acroform.AfWidgets(fields) > 0) {
+                EpFormSplit(tape, fields, radii, pg, subs, sidx);
+            }
             Pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), kseen, tags);
+            if (nome.Port.CellsLen(sidx) > 0) {
+                EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), patterns, gforms, gbytes, kseen, fields);
+            }
             Pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()));
             EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             nome.Port.CellsPush(psizes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()));

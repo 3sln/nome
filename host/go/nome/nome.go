@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync"
 
+	"nome/acroform"
 	"nome/annot"
 	"nome/bundledfonts"
 	"nome/conform"
@@ -767,6 +768,16 @@ func settingNamed(name, value string) map[int32]int32 {
 			return bad("font-sources setting", "bundled, bundled+system, system+bundled")
 		}
 		return map[int32]int32{settings.SkFontSources(): settings.SkFontSourcesCheck(mode)}
+	// FILLABLE FORMS (D1294): `interactive` makes HTML controls AcroForm
+	// fields; `static`, the default, prints them as marks only.
+	case "forms":
+		if value == "static" {
+			return map[int32]int32{settings.SkForms(): acroform.AfStatic()}
+		}
+		if value == "interactive" {
+			return map[int32]int32{settings.SkForms(): acroform.AfInteractive()}
+		}
+		return bad("forms setting", "static, interactive")
 	case "extensions":
 		if value == "on" {
 			return map[int32]int32{settings.SkExtensions(): extension.XnOn()}
@@ -793,7 +804,7 @@ func settingNamed(name, value string) map[int32]int32 {
 		return map[int32]int32{settings.SkUp(): int32(n)}
 	}
 	panic(fmt.Sprintf("`%s` is not a setting nome has. It has: conformance, "+
-		"pdf-ua, duplex, imposition, extensions, n-up, font-sources.", name))
+		"pdf-ua, duplex, imposition, extensions, n-up, font-sources, forms.", name))
 }
 
 // Setting records a job setting BY THE NAME AN EMBEDDER WOULD USE -- SPEC 2.2,

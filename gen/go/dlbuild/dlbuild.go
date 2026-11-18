@@ -2756,6 +2756,11 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 			tagged = 1
 		}
 	}
+	// FILLABLE FORMS NEED THE OWNERS TOO (`nome.acroform`): emission moves
+	// a control's value glyphs into its widget by the box that drew them.
+	if formpaint.FpFields(radii) == 1 {
+		tagged = 1
+	}
 	for si < shi {
 		var i int32 = DbIxStep(ix, si)
 		var box int32 = paint.PaBoxAt(order, i)

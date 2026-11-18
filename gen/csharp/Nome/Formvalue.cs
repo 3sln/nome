@@ -455,7 +455,7 @@ public static class Formvalue {
         }
         return at;
     }
-    internal static int FcForm(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+    public static int FcForm(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         int association = FcAttr(nodes, attrs, text, el, 14);
         int root = FcRoot(nodes, el);
         int i = 0;

@@ -19,6 +19,8 @@
            [nome.lu :refer [lu-scale]]
            [nome.trig :refer [tg-sin tg-cos tg-one tg-turn]]
            [nome.displaylist :refer [dl-put-fill dl-put-clip dl-put-unclip]]
+           [nome.settings :refer [sk-forms-on]]
+           [nome.formfield :refer [fd-members]]
            [kin.lang :refer [defn return let set while if do comment + - * quot rem bit-and < > <= >= == != and or]]))
 
 (defn ^I32 fp-copy [^Cells source ^I32 from ^I32 to ^:mut ^Cells out]
@@ -49,11 +51,20 @@
  (if (== (fc-tag nodes text el 28) 1) (return 4))
  (if (== (fc-tag nodes text el 29) 1) (return 5)) (return 0))
 
+;; FILLABLE FORMS (`nome.acroform`) ADD A KIND-9 RECORD to every box inside a
+;; control -- `[box 9 element 0 0 0 0]` -- so emission can tell the paint a
+;; control's widget takes from the page around it. Only with `forms:
+;; interactive`; the static arena is unchanged.
+(defn ^:pub ^I32 fp-field-record [] (return 9))
+
 (defn ^:pub ^I32 fp-build [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^:mut ^Cells radii]
+ (let [^Cells member (new-cells) ^:mut ^I32 members 0]
+ (if (== (sk-forms-on) 1) (set members (fd-members boxes kids nodes attrs text member)))
  (let [^:mut ^I32 scan 0 ^:mut ^I32 found 0]
   (while (< scan (bx-count boxes))
    (do (if (> (fp-kind nodes attrs text (bx-at boxes scan (bf-el))) 0) (set found 1))
        (set scan (+ scan 1))))
+  (if (> members 0) (set found 1))
   (if (== found 0) (return 0)))
  (let [^I32 start (sv-start radii) ^Cells merged (new-cells) ^Cells rgba (new-cells)
        ^:mut ^I32 old start ^:mut ^I32 end (cells-len radii) ^:mut ^I32 b 0 ^:mut ^I32 count 0]
@@ -89,11 +100,34 @@
          (cells-push merged b) (cells-push merged 5) (cells-push merged kind)
          (cells-push merged checked) (cells-push merged fraction) (cells-push merged edge) (cells-push merged color)
          (set count (+ count 1)))))))
+    (if (> members 0)
+     (if (>= (cells-at member b) 0)
+      (do (cells-push merged b) (cells-push merged (fp-field-record)) (cells-push merged (cells-at member b))
+          (cells-push merged 0) (cells-push merged 0) (cells-push merged 0) (cells-push merged 0)
+          (set count (+ count 1)))))
     (set b (+ b 1))))
   (fp-copy radii old end merged)
   (if (> (cells-len merged) start) (do (cells-push merged start) (cells-push merged (sv-magic))))
   (cells-drop radii 0)
-  (let [^I32 merged-size (cells-len merged)] (fp-copy merged 0 merged-size radii)) (return count)))
+  (let [^I32 merged-size (cells-len merged)] (fp-copy merged 0 merged-size radii)) (return count))))
+
+(defn ^:pub ^I32 fp-field-of [^Cells radii ^I32 box]
+ (comment "The control element box `box` paints for, from its kind-9 record,")
+ (comment "or -1.")
+ (if (< box 0) (return -1))
+ (let [^I32 start (sv-start radii) ^:mut ^I32 at (sv-last radii box)]
+  (while (>= at start)
+   (do (if (!= (cells-at radii at) box) (return -1))
+       (if (== (cells-at radii (+ at 1)) (fp-field-record)) (return (cells-at radii (+ at 2))))
+       (set at (- at 7))))) (return -1))
+
+(defn ^:pub ^I32 fp-fields [^Cells radii]
+ (comment "1 when any box carries a kind-9 record: a page whose controls")
+ (comment "become fields, so its display list must say which box drew what.")
+ (let [^:mut ^I32 at (sv-start radii) ^I32 end (- (cells-len radii) 2)]
+  (while (< (+ at 6) end)
+   (do (if (== (cells-at radii (+ at 1)) (fp-field-record)) (return 1))
+       (set at (+ at 7))))) (return 0))
 
 (defn ^:pub ^I32 fp-shells [^Cells radii ^:mut ^Cells colours ^:mut ^Cells borders ^I32 bg-stride ^I32 border-stride ^I32 side-stride]
  (let [^:mut ^I32 at (sv-start radii) ^I32 end (- (cells-len radii) 2)]
@@ -241,3 +275,20 @@
        (cells-push path (+ lx lw)) (cells-push path (+ ly lh)) (cells-push path lx) (cells-push path (+ ly lh))
        (dl-put-clip tape 1 path) (return 1)))
      (set p (+ p 1)))))) (return 0))
+
+(defn ^:pub ^I32 fp-alternate [^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells path ^:mut ^Cells tape]
+ (comment "A checkbox's or radio button's OTHER state, painted as `fp-paint`")
+ (comment "paints the one it has: the box's native record with its")
+ (comment "checkedness flipped, in an arena of its own. Answers 0 when the box")
+ (comment "has no native mark (`appearance: none`), whose two states look alike.")
+ (let [^I32 start (sv-start radii) ^:mut ^I32 at (sv-last radii box)]
+  (while (>= at start)
+   (do (if (!= (cells-at radii at) box) (return 0))
+    (if (== (cells-at radii (+ at 1)) 5)
+     (if (or (== (cells-at radii (+ at 2)) 1) (== (cells-at radii (+ at 2)) 2))
+      (let [^Cells mini (new-cells) ^:mut ^I32 i 0]
+       (while (< i 7) (do (cells-push mini (cells-at radii (+ at i))) (set i (+ i 1))))
+       (let [^I32 flipped (- 1 (cells-at mini 3))] (cells-set mini 3 flipped))
+       (cells-push mini 0) (cells-push mini (sv-magic))
+       (return (fp-paint mini box x y w h path tape)))))
+    (set at (- at 7))))) (return 0))

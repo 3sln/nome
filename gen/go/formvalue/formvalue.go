@@ -490,7 +490,7 @@ func fcRoot(nodes *port.Cells, el int32) int32 {
 	return at
 }
 
-func fcForm(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+func FcForm(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
 	var association int32 = FcAttr(nodes, attrs, text, el, 14)
 	var root int32 = fcRoot(nodes, el)
 	var i int32 = 0
@@ -537,7 +537,7 @@ func FcChecked(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32)
 		return 1
 	}
 	var root int32 = fcRoot(nodes, el)
-	var form int32 = fcForm(nodes, attrs, text, el)
+	var form int32 = FcForm(nodes, attrs, text, el)
 	var stack *port.Cells = port.NewCells()
 	var last int32 = el
 	port.CellsPush(stack, root)
@@ -549,7 +549,7 @@ func FcChecked(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32)
 			if FcAttr(nodes, attrs, text, node, 2) >= 0 {
 				var other int32 = FcAttr(nodes, attrs, text, node, 13)
 				if fcSame(attrs, text, name, other) == 1 {
-					if fcForm(nodes, attrs, text, node) == form {
+					if FcForm(nodes, attrs, text, node) == form {
 						last = node
 					}
 				}

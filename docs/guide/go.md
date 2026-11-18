@@ -52,6 +52,7 @@ floor unless it also sets `NOME_GO_HEAP_FLOOR_MB`. Output bytes never depend
 on it.
 
 Use this binding’s Config setting/limit methods before constructing the engine.
+`forms` set to `interactive` makes HTML controls fillable PDF fields.
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

@@ -1,0 +1,605 @@
+;; Fillable PDF forms: the interactive form's objects (ISO 32000-1 §12.7).
+;;
+;; D1187 PRINTS A CONTROL; this module makes it a FIELD. `forms: static`, the
+;; default, writes nothing here and the file is the one D1187 wrote. With
+;; `forms: interactive`, each HTML control `nome.formfield` admits becomes a
+;; field dictionary with a widget annotation (§12.5.6.19), and the catalog
+;; names one `/AcroForm` dictionary (§12.7.2, Table 218).
+;;
+;; THE WIDGET'S APPEARANCE IS THE STATIC PAINT, MOVED. The value glyphs of a
+;; text, choice or push-button control -- and the whole native mark of a
+;; checkbox or radio button -- leave the page's content stream and become the
+;; widget's `/AP /N` Form XObject, in the widget's own coordinates. A reader
+;; that draws appearances, as `/NeedAppearances false` asks it to, paints the
+;; same marks in the same place: the printed page does not change, and a
+;; reader that lets the field be edited has no stale value under the edit.
+;; The control's shell (background, border, select chevron) stays on the page.
+;;
+;; THIS MODULE IS THE WRITER, AND IT KNOWS NO PAGE. The table it reads is
+;; `nome.formfield`'s; the appearance bytes are `nome.emitloop`'s; the object
+;; numbers are arithmetic on two bases `nome.pdfdl` hands in, so nothing here
+;; allocates an object or looks at a display list.
+;;
+;; THE WORDS. The fixed dictionary text is ASCII data, as `nome.link`'s is:
+;; the listed words, in order, are the bytes of `af-words` at `af-spans`.
+;;
+;;    0 `/Type /Annot /Subtype /Widget /Rect `   1 ` /F 4`    2 ` /FT /Tx`
+;;    3 ` /FT /Btn`   4 ` /FT /Ch`   5 ` /T `   6 ` /Ff `   7 ` /V `
+;;    8 ` /DV `   9 ` /DA `   10 ` /MaxLen `   11 ` /Opt `   12 ` /AP << /N `
+;;   13 ` >>`   14 ` /AS `   15 ` /Parent `   16 ` /Kids `   17 `Off`
+;;   18 ` /StructParent `   19 `/Type /XObject /Subtype /Form /BBox [0 0 `
+;;   20 `/Fields `   21 ` /DR << /Font << /Helv `
+;;   22 ` >> >> /DA (/Helv 0 Tf 0 g) /NeedAppearances false`
+;;   23 `/Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding`
+;;   24 `/Helv `   25 ` Tf `   26 ` rg`   27 ` /I `   28 ` /AcroForm `
+;;   29 `on`   30 `field`   31 ` /TU `   32 ` /DR << /Font << `
+;;   33 ` >> >> /DA `   34 ` /NeedAppearances false`   35 ` 0 Tf 0 g`   36 `/F`
+(ns nome.acroform
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.pdfwrite :refer [pw-lu pw-int pw-real pw-ref pw-name pw-string
+                                   pw-hex-string pw-space pw-dict-open pw-dict-close
+                                   pw-array-open pw-array-close]]
+            [kin.lang :refer [defn defdata declarefn return let set while if comment do
+                              + - * < > <= >= == != and or quot rem]]))
+
+;; ------------------------------------------------------------ the setting
+
+;; `forms`' two values (`nome.settings`' `sk-forms` reads its range here).
+(defn ^:pub ^I32 af-static [] (return 0))
+(defn ^:pub ^I32 af-interactive [] (return 1))
+
+;; ------------------------------------------------------------ field kinds
+;;
+;; One per field type and flag combination §12.7.4 distinguishes.
+(defn ^:pub ^I32 af-text [] (return 1))
+(defn ^:pub ^I32 af-multiline [] (return 2))
+(defn ^:pub ^I32 af-password [] (return 3))
+(defn ^:pub ^I32 af-check [] (return 4))
+(defn ^:pub ^I32 af-radio [] (return 5))
+(defn ^:pub ^I32 af-combo [] (return 6))
+(defn ^:pub ^I32 af-list [] (return 7))
+(defn ^:pub ^I32 af-button-push [] (return 8))
+
+(defn ^:pub ^I32 af-button [^I32 kind]
+  (comment "Whether the kind is a check box or radio button: the two whose")
+  (comment "appearance has an on and an off state.")
+  (if (or (== kind (af-check)) (== kind (af-radio))) (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------ field flags
+;;
+;; Table 221 (all fields), 226 (buttons), 228 (text) and 230 (choice), as the
+;; bit values `/Ff` sums: bit position p is 2^(p-1).
+(defn ^:pub ^I32 af-ff-readonly [] (return 1))
+(defn ^:pub ^I32 af-ff-required [] (return 2))
+(defn ^:pub ^I32 af-ff-noexport [] (return 4))
+(defn ^:pub ^I32 af-ff-multiline [] (return 4096))
+(defn ^:pub ^I32 af-ff-password [] (return 8192))
+(defn ^:pub ^I32 af-ff-no-toggle [] (return 16384))
+(defn ^:pub ^I32 af-ff-radio [] (return 32768))
+(defn ^:pub ^I32 af-ff-push [] (return 65536))
+(defn ^:pub ^I32 af-ff-combo [] (return 131072))
+(defn ^:pub ^I32 af-ff-multiselect [] (return 2097152))
+
+;; ------------------------------------------------------------ the table
+;;
+;; ONE ARENA, so a writer takes one argument: a header, the widgets, the name
+;; nodes, the options and the strings, and -- appended by emission -- the
+;; appearance bytes. Offsets in the header are absolute; string offsets in
+;; the rows are relative to the string section.
+;;
+;; Header: 0 widgets, 1 their start, 2 nodes, 3 their start, 4 options,
+;; 5 their start, 6 the string section's start, 7 appearance objects,
+;; 8 parent objects (non-terminal and radio-group nodes).
+(defn ^:pub ^I32 af-header [] (return 12))
+(defn ^:pub ^I32 af-widget-stride [] (return 29))
+(defn ^:pub ^I32 af-node-stride [] (return 6))
+(defn ^:pub ^I32 af-option-stride [] (return 5))
+
+;; A widget row: the control element, its kind, its first placement (page and
+;; the border box in the page area's coordinates), `/Ff`, its terminal node,
+;; its box, its checkedness, the appearance byte ranges (current state and,
+;; for a button, the other one), the on-state name, the value, `/MaxLen`, the
+;; `/DA` size and colour, its options, its annotation row, its first
+;; appearance object's ordinal, the tooltip, and the face its value glyphs
+;; used (-1 when it drew none).
+(defn ^:pub ^I32 afw-el [] (return 0))
+(defn ^:pub ^I32 afw-kind [] (return 1))
+(defn ^:pub ^I32 afw-page [] (return 2))
+(defn ^:pub ^I32 afw-x [] (return 3))
+(defn ^:pub ^I32 afw-y [] (return 4))
+(defn ^:pub ^I32 afw-w [] (return 5))
+(defn ^:pub ^I32 afw-h [] (return 6))
+(defn ^:pub ^I32 afw-ff [] (return 7))
+(defn ^:pub ^I32 afw-node [] (return 8))
+(defn ^:pub ^I32 afw-box [] (return 9))
+(defn ^:pub ^I32 afw-checked [] (return 10))
+(defn ^:pub ^I32 afw-cur-at [] (return 11))
+(defn ^:pub ^I32 afw-cur-len [] (return 12))
+(defn ^:pub ^I32 afw-alt-at [] (return 13))
+(defn ^:pub ^I32 afw-alt-len [] (return 14))
+(defn ^:pub ^I32 afw-state-at [] (return 15))
+(defn ^:pub ^I32 afw-state-len [] (return 16))
+(defn ^:pub ^I32 afw-value-at [] (return 17))
+(defn ^:pub ^I32 afw-value-len [] (return 18))
+(defn ^:pub ^I32 afw-maxlen [] (return 19))
+(defn ^:pub ^I32 afw-da-size [] (return 20))
+(defn ^:pub ^I32 afw-da-colour [] (return 21))
+(defn ^:pub ^I32 afw-opt-first [] (return 22))
+(defn ^:pub ^I32 afw-opt-count [] (return 23))
+(defn ^:pub ^I32 afw-row [] (return 24))
+(defn ^:pub ^I32 afw-ap-ord [] (return 25))
+(defn ^:pub ^I32 afw-tu-at [] (return 26))
+(defn ^:pub ^I32 afw-tu-len [] (return 27))
+(defn ^:pub ^I32 afw-da-font [] (return 28))
+
+;; A name node: its parent (-1 at the top), its partial name, its role, its
+;; widget (a terminal field's or a radio group's first), and its ordinal among
+;; the parent objects (-1 for a terminal field merged into its widget).
+(defn ^:pub ^I32 afn-parent [] (return 0))
+(defn ^:pub ^I32 afn-name-at [] (return 1))
+(defn ^:pub ^I32 afn-name-len [] (return 2))
+(defn ^:pub ^I32 afn-role [] (return 3))
+(defn ^:pub ^I32 afn-widget [] (return 4))
+(defn ^:pub ^I32 afn-ord [] (return 5))
+(defn ^:pub ^I32 af-role-parent [] (return 0))
+(defn ^:pub ^I32 af-role-field [] (return 1))
+(defn ^:pub ^I32 af-role-group [] (return 2))
+
+;; An option: its export value, its display text, and whether it is selected.
+(defn ^:pub ^I32 afo-export-at [] (return 0))
+(defn ^:pub ^I32 afo-export-len [] (return 1))
+(defn ^:pub ^I32 afo-text-at [] (return 2))
+(defn ^:pub ^I32 afo-text-len [] (return 3))
+(defn ^:pub ^I32 afo-selected [] (return 4))
+
+(defn ^:pub ^I32 af-widgets [^Cells f]
+  (comment "How many widgets; nought for an empty table, which is a")
+  (comment "document with no interactive form at all.")
+  (if (< (cells-len f) (af-header)) (return 0))
+  (return (cells-at f 0)))
+
+(defn ^:pub ^I32 af-w [^Cells f ^I32 w ^I32 field]
+  (return (cells-at f (+ (+ (cells-at f 1) (* w (af-widget-stride))) field))))
+
+(defn ^:pub ^I32 af-w-set [^:mut ^Cells f ^I32 w ^I32 field ^I32 v]
+  (cells-set f (+ (+ (cells-at f 1) (* w (af-widget-stride))) field) v)
+  (return v))
+
+(defn ^:pub ^I32 af-nodes [^Cells f]
+  (if (< (cells-len f) (af-header)) (return 0))
+  (return (cells-at f 2)))
+
+(defn ^:pub ^I32 af-n [^Cells f ^I32 k ^I32 field]
+  (return (cells-at f (+ (+ (cells-at f 3) (* k (af-node-stride))) field))))
+
+(defn ^:pub ^I32 af-o [^Cells f ^I32 o ^I32 field]
+  (return (cells-at f (+ (+ (cells-at f 5) (* o (af-option-stride))) field))))
+
+(defn ^:pub ^I32 af-str [^Cells f ^I32 i]
+  (comment "Code point `i` of the string section.")
+  (return (cells-at f (+ (cells-at f 6) i))))
+
+(defn ^:pub ^I32 af-states [^Cells f ^I32 w]
+  (comment "How many appearance streams a widget has: two for a button with")
+  (comment "an on and an off state, else one.")
+  (if (== (af-button (af-w f w (afw-kind))) 1) (return 2))
+  (return 1))
+
+;; ------------------------------------------------------- object numbers
+;;
+;; The form's own objects are written in one run that begins at `pre`: the
+;; `/Helv` font, every appearance stream in widget order, every parent node in
+;; node order, and the `/AcroForm` dictionary. The widget annotations are
+;; annotation rows, object `abase` plus the row. A number is therefore
+;; arithmetic and never a lookup, and every reference can be written before
+;; its object is.
+
+(defn ^:pub ^I32 af-objects [^Cells f]
+  (comment "How many objects the run at `pre` holds.")
+  (return (+ (+ 2 (cells-at f 7)) (cells-at f 8))))
+
+(defn ^:pub ^I32 af-ap-object [^Cells f ^I32 pre ^I32 w ^I32 state]
+  (comment "State 0 is the appearance the static page drew; 1 the other.")
+  (return (+ (+ pre 1) (+ (af-w f w (afw-ap-ord)) state))))
+
+(defn ^:pub ^I32 af-parent-object [^Cells f ^I32 pre ^I32 k]
+  (return (+ (+ (+ pre 1) (cells-at f 7)) (af-n f k (afn-ord)))))
+
+(defn ^:pub ^I32 af-form-object [^Cells f ^I32 pre]
+  (return (+ (+ (+ pre 1) (cells-at f 7)) (cells-at f 8))))
+
+(defn ^:pub ^I32 af-node-object [^Cells f ^I32 pre ^I32 abase ^I32 k]
+  (comment "A node's object: its widget annotation when the field and the")
+  (comment "widget are one dictionary (§12.7.3.1 permits the merge when a")
+  (comment "field has a single widget), else its own parent object.")
+  (if (== (af-n f k (afn-role)) (af-role-field))
+    (let [^I32 widget (af-n f k (afn-widget))] (return (+ abase (af-w f widget (afw-row))))))
+  (return (af-parent-object f pre k)))
+
+;; ----------------------------------------------------------- the words
+
+(defdata ^:pub af-words
+  :emitter kin.lang/flat-array
+  :data [47 84 121 112 101 32 47 65 110 110 111 116 32 47 83 117 98 116 121 112
+         101 32 47 87 105 100 103 101 116 32 47 82 101 99 116 32 32 47 70 32
+         52 32 47 70 84 32 47 84 120 32 47 70 84 32 47 66 116 110 32 47
+         70 84 32 47 67 104 32 47 84 32 32 47 70 102 32 32 47 86 32 32
+         47 68 86 32 32 47 68 65 32 32 47 77 97 120 76 101 110 32 32 47
+         79 112 116 32 32 47 65 80 32 60 60 32 47 78 32 32 62 62 32 47
+         65 83 32 32 47 80 97 114 101 110 116 32 32 47 75 105 100 115 32 79
+         102 102 32 47 83 116 114 117 99 116 80 97 114 101 110 116 32 47 84 121
+         112 101 32 47 88 79 98 106 101 99 116 32 47 83 117 98 116 121 112 101
+         32 47 70 111 114 109 32 47 66 66 111 120 32 91 48 32 48 32 47 70
+         105 101 108 100 115 32 32 47 68 82 32 60 60 32 47 70 111 110 116 32
+         60 60 32 47 72 101 108 118 32 32 62 62 32 62 62 32 47 68 65 32
+         40 47 72 101 108 118 32 48 32 84 102 32 48 32 103 41 32 47 78 101
+         101 100 65 112 112 101 97 114 97 110 99 101 115 32 102 97 108 115 101 47
+         84 121 112 101 32 47 70 111 110 116 32 47 83 117 98 116 121 112 101 32
+         47 84 121 112 101 49 32 47 66 97 115 101 70 111 110 116 32 47 72 101
+         108 118 101 116 105 99 97 32 47 69 110 99 111 100 105 110 103 32 47 87
+         105 110 65 110 115 105 69 110 99 111 100 105 110 103 47 72 101 108 118 32
+         32 84 102 32 32 114 103 32 47 73 32 32 47 65 99 114 111 70 111 114
+         109 32 111 110 102 105 101 108 100 32 47 84 85 32 32 47 68 82 32 60
+         60 32 47 70 111 110 116 32 60 60 32 32 62 62 32 62 62 32 47 68
+         65 32 32 47 78 101 101 100 65 112 112 101 97 114 97 110 99 101 115 32
+         102 97 108 115 101 32 48 32 84 102 32 48 32 103 47 70]
+  :accessors {^I32 af-word-byte [^I32 ignored ^I32 i]})
+
+(defdata ^:pub af-spans
+  :emitter kin.lang/flat-array
+  :data [0 36 36 5 41 8 49 9 58 8 66 4 70 5 75 4 79 5 84 5
+         89 9 98 6 104 11 115 3 118 5 123 9 132 7 139 3 142 15 157 41
+         198 8 206 23 229 50 279 75 354 6 360 4 364 3 367 4 371 11 382 2
+         384 5 389 5 394 17 411 11 422 23 445 9 454 2]
+  :accessors {^I32 af-span [^I32 ignored ^I32 i]})
+
+(defn ^:pub ^I32 af-word [^:mut ^Cells out ^I32 k]
+  (comment "Word `k` of the table above, byte for byte. Answers its length.")
+  (let [^I32 at (af-span 0 (* k 2)) ^I32 n (af-span 0 (+ (* k 2) 1))
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (af-word-byte 0 (+ at i))) (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 af-word-len [^I32 k]
+  (return (af-span 0 (+ (* k 2) 1))))
+
+(defn ^:pub ^I32 af-word-at [^I32 k ^I32 i]
+  (return (af-word-byte 0 (+ (af-span 0 (* k 2)) i))))
+
+;; ----------------------------------------------------------- strings
+
+(defn ^:pub ^I32 af-utf8 [^:mut ^Cells out ^I32 cp]
+  (comment "One code point as UTF-8 bytes.")
+  (if (< cp 128) (do (cells-push out cp) (return 1)))
+  (if (< cp 2048)
+    (do (cells-push out (+ 192 (quot cp 64)))
+        (cells-push out (+ 128 (rem cp 64))) (return 2)))
+  (if (< cp 65536)
+    (do (cells-push out (+ 224 (quot cp 4096)))
+        (cells-push out (+ 128 (rem (quot cp 64) 64)))
+        (cells-push out (+ 128 (rem cp 64))) (return 3)))
+  (cells-push out (+ 240 (quot cp 262144)))
+  (cells-push out (+ 128 (rem (quot cp 4096) 64)))
+  (cells-push out (+ 128 (rem (quot cp 64) 64)))
+  (cells-push out (+ 128 (rem cp 64)))
+  (return 4))
+
+(defn ^:pub ^I32 af-text-string [^:mut ^Cells out ^Cells cps ^I32 at ^I32 n]
+  (comment "A §7.9.2.2 text string. PRINTABLE ASCII IS A LITERAL, and is the")
+  (comment "same bytes in PDFDocEncoding; anything else is UTF-16BE behind the")
+  (comment "byte order mark, as a hex string, surrogate pairs above the BMP --")
+  (comment "the one encoding every code point has, with no table to consult.")
+  (let [^:mut ^I32 plain 1 ^:mut ^I32 i 0 ^Cells bytes (new-cells)]
+    (while (< i n)
+      (do (let [^I32 c (cells-at cps (+ at i))]
+            (if (or (< c 32) (> c 126)) (set plain 0)))
+          (set i (+ i 1))))
+    (set i 0)
+    (if (== plain 1)
+      (do (while (< i n) (do (cells-push bytes (cells-at cps (+ at i))) (set i (+ i 1))))
+          (return (pw-string out bytes))))
+    (cells-push bytes 254) (cells-push bytes 255)
+    (while (< i n)
+      (do (let [^I32 cp (cells-at cps (+ at i))]
+            (if (< cp 65536)
+              (do (cells-push bytes (quot cp 256)) (cells-push bytes (rem cp 256)))
+              (let [^I32 v (- cp 65536) ^I32 hi (+ 55296 (quot v 1024)) ^I32 lo (+ 56320 (rem v 1024))]
+                (cells-push bytes (quot hi 256)) (cells-push bytes (rem hi 256))
+                (cells-push bytes (quot lo 256)) (cells-push bytes (rem lo 256)))))
+          (set i (+ i 1))))
+    (return (pw-hex-string out bytes))))
+
+(defn ^:pub ^I32 af-pdf-name [^:mut ^Cells out ^Cells cps ^I32 at ^I32 n]
+  (comment "A §7.3.5 name from code points: their UTF-8 bytes, which `pw-name`")
+  (comment "escapes byte by byte.")
+  (let [^Cells bytes (new-cells) ^:mut ^I32 i 0]
+    (while (< i n) (do (af-utf8 bytes (cells-at cps (+ at i))) (set i (+ i 1))))
+    (return (pw-name out bytes))))
+
+(defn ^I32 af-str-text [^:mut ^Cells out ^Cells f ^I32 at ^I32 n]
+  (let [^I32 start (+ (cells-at f 6) at)] (return (af-text-string out f start n))))
+
+(defn ^I32 af-state-name [^:mut ^Cells out ^Cells f ^I32 w ^I32 on]
+  (comment "`/on`-state's name, or `/Off`.")
+  (if (== on 0)
+    (let [^Cells off (new-cells)]
+      (af-word off 17) (return (pw-name out off))))
+  (let [^I32 start (+ (cells-at f 6) (af-w f w (afw-state-at))) ^I32 n (af-w f w (afw-state-len))]
+    (return (af-pdf-name out f start n))))
+
+;; ----------------------------------------------------------- the objects
+
+(defn ^:pub ^I32 af-helv [^:mut ^Cells out ^I32 pdfa]
+  (comment "The `/DR` font: Helvetica, one of the standard 14 (§9.6.2.2), so")
+  (comment "a reader that regenerates an edited field's appearance from `/DA`")
+  (comment "has a font for any WinAnsi text without nome embedding a second")
+  (comment "program. The printed appearances use the document's own embedded")
+  (comment "faces and never name it. UNDER A PDF/A CLAIM THE SLOT IS AN EMPTY")
+  (comment "DICTIONARY: every font a conforming file uses is embedded (ISO")
+  (comment "19005-2 6.2.11.4.1), so `/DR` names the document's own faces.")
+  (pw-dict-open out)
+  (if (== pdfa 0) (af-word out 23))
+  (pw-dict-close out)
+  (return 0))
+
+(defn ^:pub ^I32 af-da-font [^Cells f ^I32 w ^I32 pdfa ^I32 fallback]
+  (comment "Which face `/DA` names: -1 for `/Helv`; under a PDF/A claim the")
+  (comment "face the value glyphs used, else `fallback`, the first embedded one.")
+  (if (== pdfa 0) (return -1))
+  (if (>= (af-w f w (afw-da-font)) 0) (return (af-w f w (afw-da-font))))
+  (return fallback))
+
+(defn ^:pub ^I32 af-margin []
+  (comment "How far a widget's rectangle and appearance box reach past the")
+  (comment "control's border box: one CSS pixel, in layout units. A reader")
+  (comment "clips an appearance to its box, and a clip exactly on the edge of")
+  (comment "a native mark changes the edge's anti-aliased coverage; one pixel")
+  (comment "of room keeps the printed page the static one.")
+  (return 64))
+
+(defn ^:pub ^I32 af-ap-head [^:mut ^Cells out ^I32 w ^I32 h]
+  (comment "An appearance stream's dictionary up to its resources: a Form")
+  (comment "XObject whose box is the widget's, `[0 0 w h]` in points (§12.5.5),")
+  (comment "the border box and `af-margin` round it.")
+  (af-word out 19) (pw-lu out (+ w (* 2 (af-margin)))) (pw-space out) (pw-lu out (+ h (* 2 (af-margin))))
+  (pw-array-close out) (pw-space out)
+  (return 0))
+
+(defn ^I32 af-channel [^:mut ^Cells out ^I32 word ^I32 shift]
+  (comment "One `0xAARRGGBB` channel over 256, peeled from the bottom so a")
+  (comment "negative (opaque) word is safe -- `nome.pdfdl`'s `pd-channel` rule,")
+  (comment "so the field's colour is the bytes its appearance wrote.")
+  (let [^:mut ^I32 v word ^:mut ^I32 i 0 ^:mut ^I32 b 0]
+    (while (<= i shift)
+      (do (set b (rem v 256))
+          (if (< b 0) (set b (+ b 256)))
+          (set v (quot (- v b) 256))
+          (set i (+ i 1))))
+    (pw-real out b 8)
+    (return 0)))
+
+(defn ^:pub ^I32 af-da [^:mut ^Cells out ^Cells f ^I32 w ^I32 face]
+  (comment "`/DA`, Table 222: `/Helv size Tf r g b rg` -- the size and colour")
+  (comment "of the value glyphs the static page drew, or `0 Tf` (auto) and")
+  (comment "black for a field that drew none. `face` -1 is `/Helv`, else `/Fn`.")
+  (let [^Cells s (new-cells) ^I32 size (af-w f w (afw-da-size)) ^I32 colour (af-w f w (afw-da-colour))]
+    (if (< face 0) (af-word s 24) (do (af-word s 36) (pw-int s face) (pw-space s)))
+    (if (> size 0) (pw-lu s size) (pw-int s 0))
+    (af-word s 25)
+    (af-channel s colour 2) (pw-space s) (af-channel s colour 1) (pw-space s) (af-channel s colour 0)
+    (af-word s 26)
+    (return (pw-string out s))))
+
+(defn ^I32 af-kids [^:mut ^Cells out ^Cells f ^I32 k ^I32 pre ^I32 abase]
+  (comment "`/Kids`: a radio group's widgets, or a parent's child nodes, in")
+  (comment "table order -- which is document order.")
+  (af-word out 16) (pw-array-open out)
+  (let [^:mut ^I32 wrote 0]
+    (if (== (af-n f k (afn-role)) (af-role-group))
+      (let [^:mut ^I32 w 0]
+        (while (< w (af-widgets f))
+          (do (if (== (af-w f w (afw-node)) k)
+                (do (if (== wrote 1) (pw-space out))
+                    (pw-ref out (+ abase (af-w f w (afw-row)))) (set wrote 1)))
+              (set w (+ w 1)))))
+      (let [^:mut ^I32 c 0]
+        (while (< c (af-nodes f))
+          (do (if (== (af-n f c (afn-parent)) k)
+                (do (if (== wrote 1) (pw-space out))
+                    (pw-ref out (af-node-object f pre abase c)) (set wrote 1)))
+              (set c (+ c 1)))))))
+  (pw-array-close out)
+  (return 0))
+
+(defn ^:pub ^I32 af-group-on [^Cells f ^I32 k]
+  (comment "A radio group's checked widget, or -1: HTML has left at most one")
+  (comment "checked (`fc-checked`), so the first one found is the one.")
+  (let [^:mut ^I32 w 0]
+    (while (< w (af-widgets f))
+      (do (if (and (== (af-w f w (afw-node)) k) (== (af-w f w (afw-checked)) 1)) (return w))
+          (set w (+ w 1)))))
+  (return -1))
+
+(defn ^I32 af-head [^:mut ^Cells out ^Cells f ^I32 k ^I32 pre]
+  (comment "` /T (name)` and ` /Parent n 0 R`, which every node writes.")
+  (let [^I32 nat (af-n f k (afn-name-at)) ^I32 nlen (af-n f k (afn-name-len))]
+    (af-word out 5) (af-str-text out f nat nlen))
+  (if (>= (af-n f k (afn-parent)) 0)
+    (let [^I32 up (af-n f k (afn-parent))] (af-word out 15) (pw-ref out (af-parent-object f pre up))))
+  (return 0))
+
+(defn ^:pub ^I32 af-node-dict [^:mut ^Cells out ^Cells f ^I32 k ^I32 pre ^I32 abase]
+  (comment "A node that is its own object: a non-terminal field (§12.7.3.1,")
+  (comment "the dotted hierarchy's inner names) or a radio group, whose")
+  (comment "widgets are its kids and whose `/V` is the checked one's state.")
+  (pw-dict-open out)
+  (if (== (af-n f k (afn-role)) (af-role-group))
+    (let [^I32 first (af-n f k (afn-widget)) ^I32 on (af-group-on f k)]
+      (af-word out 3) (af-head out f k pre)
+      (af-word out 6) (pw-int out (af-w f first (afw-ff)))
+      (af-word out 7)
+      (if (>= on 0) (af-state-name out f on 1) (af-state-name out f first 0))
+      (af-word out 8)
+      (if (>= on 0) (af-state-name out f on 1) (af-state-name out f first 0)))
+    (af-head out f k pre))
+  (af-kids out f k pre abase)
+  (pw-space out) (pw-dict-close out)
+  (return 0))
+
+(defn ^I32 af-options [^:mut ^Cells out ^Cells f ^I32 w]
+  (comment "`/Opt`, Table 231: each option as its display text, or as an")
+  (comment "`[export display]` pair where HTML's value differs from its text;")
+  (comment "then `/I`, the selected options' indices in ascending order.")
+  (let [^I32 first (af-w f w (afw-opt-first)) ^I32 n (af-w f w (afw-opt-count))
+        ^:mut ^I32 i 0 ^:mut ^I32 picked 0]
+    (af-word out 11) (pw-array-open out)
+    (while (< i n)
+      (let [^I32 o (+ first i) ^I32 ea (af-o f o (afo-export-at)) ^I32 en (af-o f o (afo-export-len))
+            ^I32 ta (af-o f o (afo-text-at)) ^I32 tn (af-o f o (afo-text-len))
+            ^:mut ^I32 same 0]
+        (if (> i 0) (pw-space out))
+        (if (== en tn)
+          (let [^:mut ^I32 c 0]
+            (set same 1)
+            (while (< c en)
+              (do (if (!= (af-str f (+ ea c)) (af-str f (+ ta c))) (set same 0)) (set c (+ c 1))))))
+        (if (== same 1)
+          (af-str-text out f ta tn)
+          (do (pw-array-open out) (af-str-text out f ea en) (pw-space out) (af-str-text out f ta tn) (pw-array-close out)))
+        (if (== (af-o f o (afo-selected)) 1) (set picked (+ picked 1)))
+        (set i (+ i 1))))
+    (pw-array-close out)
+    (if (== picked 0) (return 0))
+    (af-word out 27) (pw-array-open out)
+    (set i 0)
+    (let [^:mut ^I32 wrote 0]
+      (while (< i n)
+        (do (if (== (af-o f (+ first i) (afo-selected)) 1)
+              (do (if (> wrote 0) (pw-space out)) (pw-int out i) (set wrote (+ wrote 1))))
+            (set i (+ i 1)))))
+    (pw-array-close out)
+    (return picked)))
+
+(defn ^I32 af-choice-value [^:mut ^Cells out ^Cells f ^I32 w ^I32 key]
+  (comment "A choice field's `/V` or `/DV`: the selected export value, an")
+  (comment "array of them for a multiple selection, or nothing.")
+  (let [^I32 first (af-w f w (afw-opt-first)) ^I32 n (af-w f w (afw-opt-count))
+        ^:mut ^I32 picked 0 ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (af-o f (+ first i) (afo-selected)) 1) (set picked (+ picked 1))) (set i (+ i 1))))
+    (if (== picked 0) (return 0))
+    (af-word out key)
+    (if (> picked 1) (pw-array-open out))
+    (set i 0)
+    (let [^:mut ^I32 wrote 0]
+      (while (< i n)
+        (do (let [^I32 o (+ first i)]
+              (if (== (af-o f o (afo-selected)) 1)
+                (do (if (> wrote 0) (pw-space out))
+                    (let [^I32 xat (af-o f o (afo-export-at)) ^I32 xlen (af-o f o (afo-export-len))] (af-str-text out f xat xlen))
+                    (set wrote (+ wrote 1)))))
+            (set i (+ i 1)))))
+    (if (> picked 1) (pw-array-close out))
+    (return picked)))
+
+(defn ^:pub ^I32 af-widget-dict [^:mut ^Cells out ^Cells f ^I32 w ^Cells rect ^I32 parent ^I32 pre ^I32 abase
+                                  ^I32 pdfa ^I32 fallback]
+  (comment "One widget annotation (§12.5.6.19), with its field's entries when")
+  (comment "the two are one dictionary. `rect` is the four numbers `lk-flip`")
+  (comment "made; `parent` the `/StructParent` key, or -1. The print flag is")
+  (comment "always set (Table 165, bit 3): a form that is filled in is a form")
+  (comment "that will be printed, and PDF/A requires it of every annotation.")
+  (let [^I32 kind (af-w f w (afw-kind)) ^I32 k (af-w f w (afw-node)) ^:mut ^I32 i 0]
+    (pw-dict-open out)
+    (af-word out 0)
+    (pw-array-open out)
+    (while (< i 4)
+      (do (if (> i 0) (pw-space out)) (pw-lu out (cells-at rect i)) (set i (+ i 1))))
+    (pw-array-close out)
+    (af-word out 1)
+    (if (>= parent 0) (do (af-word out 18) (pw-int out parent)))
+    (if (== (af-n f k (afn-role)) (af-role-group))
+      (do (af-word out 15) (pw-ref out (af-parent-object f pre k)))
+      (do (if (or (or (== kind (af-text)) (== kind (af-multiline))) (== kind (af-password))) (af-word out 2))
+          (if (or (or (== kind (af-check)) (== kind (af-radio))) (== kind (af-button-push))) (af-word out 3))
+          (if (or (== kind (af-combo)) (== kind (af-list))) (af-word out 4))
+          (af-head out f k pre)
+          (if (> (af-w f w (afw-tu-len)) 0)
+            (let [^I32 tuat (af-w f w (afw-tu-at)) ^I32 tulen (af-w f w (afw-tu-len))] (af-word out 31) (af-str-text out f tuat tulen)))
+          (if (> (af-w f w (afw-ff)) 0) (do (af-word out 6) (pw-int out (af-w f w (afw-ff)))))
+          (if (or (== kind (af-text)) (== kind (af-multiline)))
+            (let [^I32 vat (af-w f w (afw-value-at)) ^I32 vlen (af-w f w (afw-value-len))]
+              (af-word out 7) (af-str-text out f vat vlen)
+              (af-word out 8) (af-str-text out f vat vlen)))
+          (if (== kind (af-check))
+            (let [^I32 ticked (af-w f w (afw-checked))]
+              (af-word out 7) (af-state-name out f w ticked)
+              (af-word out 8) (af-state-name out f w ticked)))
+          (if (or (== kind (af-combo)) (== kind (af-list)))
+            (do (af-choice-value out f w 7) (af-choice-value out f w 8) (af-options out f w)))
+          (if (or (or (== kind (af-text)) (== kind (af-multiline))) (or (== kind (af-password)) (or (== kind (af-combo)) (== kind (af-list)))))
+            (let [^I32 daface (af-da-font f w pdfa fallback)] (af-word out 9) (af-da out f w daface)))
+          (if (>= (af-w f w (afw-maxlen)) 0)
+            (if (or (or (== kind (af-text)) (== kind (af-multiline))) (== kind (af-password)))
+              (do (af-word out 10) (pw-int out (af-w f w (afw-maxlen))))))))
+    (comment "`/AP << /N … >>` -- a stream, or for a button `<< /on a /Off b >>`")
+    (comment "whose state 0 is the one the static page drew; `/AS` picks it.")
+    (af-word out 12)
+    (if (== (af-button kind) 1)
+      (let [^I32 on (af-w f w (afw-checked))]
+        (pw-dict-open out) (pw-space out)
+        (af-state-name out f w 1) (pw-space out)
+        (if (== on 1) (pw-ref out (af-ap-object f pre w 0)) (pw-ref out (af-ap-object f pre w 1)))
+        (pw-space out) (af-state-name out f w 0) (pw-space out)
+        (if (== on 1) (pw-ref out (af-ap-object f pre w 1)) (pw-ref out (af-ap-object f pre w 0)))
+        (pw-space out) (pw-dict-close out)
+        (af-word out 13)
+        (af-word out 14) (af-state-name out f w on))
+      (if (and (== kind (af-button-push)) (== pdfa 1))
+        (do (comment "PDF/A-2 6.3.3: a Btn widget's `/N` is a subdictionary, so")
+            (comment "a push button's one appearance is its `/Off` state.")
+            (pw-dict-open out) (pw-space out) (af-state-name out f w 0) (pw-space out)
+            (pw-ref out (af-ap-object f pre w 0)) (pw-space out) (pw-dict-close out)
+            (af-word out 13) (af-word out 14) (af-state-name out f w 0))
+        (do (pw-ref out (af-ap-object f pre w 0)) (af-word out 13))))
+    (pw-space out) (pw-dict-close out)
+    (return 0)))
+
+(defn ^:pub ^I32 af-acroform [^:mut ^Cells out ^Cells f ^I32 pre ^I32 abase ^Cells fonts ^I32 pdfa ^I32 fallback]
+  (comment "Table 218's interactive form dictionary: the top-level fields, the")
+  (comment "default resources and appearance, and `/NeedAppearances false` --")
+  (comment "every widget carries its appearance, and PDF/A forbids the flag")
+  (comment "being true. Under a PDF/A claim `/DR` is the document's embedded")
+  (comment "faces (`fonts`, an object a face, -1 for one nothing drew).")
+  (pw-dict-open out)
+  (af-word out 20) (pw-array-open out)
+  (let [^:mut ^I32 k 0 ^:mut ^I32 wrote 0]
+    (while (< k (af-nodes f))
+      (do (if (< (af-n f k (afn-parent)) 0)
+            (do (if (== wrote 1) (pw-space out))
+                (pw-ref out (af-node-object f pre abase k)) (set wrote 1)))
+          (set k (+ k 1)))))
+  (pw-array-close out)
+  (if (or (== pdfa 0) (< fallback 0))
+    (do (af-word out 21) (pw-ref out pre) (af-word out 22))
+    (let [^Cells da (new-cells) ^:mut ^I32 i 0]
+      (af-word out 32)
+      (while (< i (cells-len fonts))
+        (do (if (>= (cells-at fonts i) 0)
+              (do (if (> i fallback) (pw-space out))
+                  (af-word out 36) (pw-int out i) (pw-space out) (pw-ref out (cells-at fonts i))))
+            (set i (+ i 1))))
+      (af-word out 33)
+      (af-word da 36) (pw-int da fallback) (af-word da 35)
+      (pw-string out da)
+      (af-word out 34)))
+  (pw-space out) (pw-dict-close out)
+  (return 0))
+
+(defn ^:pub ^I32 af-catalog-key [^:mut ^Cells out ^Cells f ^I32 pre]
+  (comment "The catalog's ` /AcroForm n 0 R`, Table 28.")
+  (af-word out 28) (pw-ref out (af-form-object f pre)) (pw-space out)
+  (return 0))

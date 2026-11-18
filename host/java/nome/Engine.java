@@ -160,6 +160,18 @@ public final class Engine {
                 out.put(nome.Settings.skFontSources(), nome.Settings.skFontSourcesCheck(mode));
                 return out;
             }
+            // FILLABLE FORMS (D1294): `interactive` makes HTML controls
+            // AcroForm fields; `static`, the default, prints them as marks.
+            case "forms":
+                if (value.equals("static")) {
+                    out.put(nome.Settings.skForms(), nome.Acroform.afStatic());
+                    return out;
+                }
+                if (value.equals("interactive")) {
+                    out.put(nome.Settings.skForms(), nome.Acroform.afInteractive());
+                    return out;
+                }
+                throw refused(value, "forms setting", "static, interactive");
             case "extensions":
                 if (value.equals("on")) {
                     out.put(nome.Settings.skExtensions(),
@@ -193,7 +205,7 @@ public final class Engine {
             }
             throw new IllegalArgumentException("`" + name + "` is not a setting "
                 + "nome has. It has: conformance, pdf-ua, duplex, imposition, "
-                + "extensions, n-up, font-sources.");
+                + "extensions, n-up, font-sources, forms.");
         }
 
         private static IllegalArgumentException refused(String value, String what,

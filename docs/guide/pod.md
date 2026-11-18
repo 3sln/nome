@@ -39,6 +39,7 @@ Author `@page` rules can replace that geometry.
 The pod exposes config, engine, medium, render and staged expansion/resolve/emit operations. render returns hexadecimal PDF bytes; the snippet decodes them before writing. Keep the pod process alive while handles are in use. Resource resolution in the staged protocol remains client-controlled.
 
 Use this binding’s Config setting/limit methods before constructing the engine.
+`forms` set to `interactive` makes HTML controls fillable PDF fields.
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

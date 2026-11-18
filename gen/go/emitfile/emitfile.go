@@ -4,12 +4,14 @@
 package emitfile
 
 import (
+	"nome/acroform"
 	"nome/bookmark"
 	"nome/boxtree"
 	"nome/docurl"
 	"nome/dom"
 	"nome/emitloop"
 	"nome/footpayload"
+	"nome/formfield"
 	"nome/generated"
 	"nome/imagecodec"
 	"nome/kwtable"
@@ -424,7 +426,27 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, text *port.Cells, t []byt
 	return 0
 }
 
+func EfWidgets(geo *port.Cells, prog int32, fields *port.Cells, annots *port.Cells, tags *port.Cells) int32 {
+	// Each form widget's annotation row (`nome.acroform`), after the
+	// links: its border box flipped into the file's space the way a
+	// link's fragment is, and its row noted in the form table.
+	var w int32 = 0
+	for w < acroform.AfWidgets(fields) {
+		var pg int32 = acroform.AfW(fields, w, acroform.AfwPage())
+		var rect *port.Cells = port.NewCells()
+		link.LkFlip(rect, (acroform.AfW(fields, w, acroform.AfwX())+emitloop.EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))-acroform.AfMargin(), acroform.AfW(fields, w, acroform.AfwY())-acroform.AfMargin(), acroform.AfW(fields, w, acroform.AfwW())+(2*acroform.AfMargin()), acroform.AfW(fields, w, acroform.AfwH())+(2*acroform.AfMargin()), emitloop.EpFlip(geo, prog, pg))
+		var row int32 = emitloop.EpLinkRow(pg, link.LkWidget(), rect, w, 0, acroform.AfW(fields, w, acroform.AfwEl()), annots, tags)
+		acroform.AfWSet(fields, w, acroform.AfwRow(), row)
+		w += 1
+	}
+	return 0
+}
+
 func EfFile(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells) int32 {
+	return EfFileFields(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, port.NewCells())
+}
+
+func EfFileFields(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells) int32 {
 	if pdfdl.PdPages(index) <= 0 {
 		return -1
 	}
@@ -472,8 +494,11 @@ func EfFile(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cell
 		port.CellsDrop(fonts, port.CellsLen(fonts)-1)
 	}
 	EfLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, annots, abytes, tags)
+	if acroform.AfWidgets(fields) > 0 {
+		EfWidgets(geo, prog, fields, annots, tags)
+	}
 	EfBookmarks(boxes, nodes, text, t, rows, placed, geo, prog, marks, mbytes)
-	if pdfdl.PdDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, port.NewCells(), port.NewCells(), port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences) < 0 {
+	if pdfdl.PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, port.NewCells(), port.NewCells(), port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields) < 0 {
 		port.CellsDrop(out, 0)
 		return -1
 	}
@@ -536,10 +561,27 @@ func EfEmitBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 	var alphas *port.Cells = port.NewCells()
 	var keeps *port.Cells = port.NewCells()
 	var kspan *port.Cells = port.NewCells()
+	var fields *port.Cells = port.NewCells()
+	// FILLABLE FORMS (`nome.acroform`): the table first, so each page's
+	// widgets can take their paint as the page is emitted. Two
+	// combinations refuse by name rather than writing a file that
+	// breaks a promise: a tagged document, whose widgets would need
+	// structure (PDF/UA 7.18.4) that this slice does not build, and
+	// n-up, whose sheets would move a widget's page under it.
+	if settings.SkFormsOn() == 1 {
+		if formfield.FdBuild(boxes, nodes, attrs, text, placed, frags, fields) > 0 {
+			if (tagged.StEnabled() == 1) || (port.CellsLen(tags) > 0) {
+				panic("forms-tagged-pdf")
+			}
+			if settings.SkOf(settings.SkUp()) > 1 {
+				panic("forms-imposition")
+			}
+		}
+	}
 	svgalternative.SlApply(svgprepared, paintimages, tags)
 	EfImageRows(pictures, imgbytes, images)
-	emitloop.EpPagesBudget(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget)
-	return EfFile(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences)
+	emitloop.EpPagesFields(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields)
+	return EfFileFields(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields)
 }
 
 func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells) int32 {

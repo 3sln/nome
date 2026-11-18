@@ -33,6 +33,7 @@ Author `@page` rules can replace that geometry.
 Engine refusals throw an exception with the named message. Settings/limits are thread-local installations; the last installation lasts until replaced.
 
 Use this binding’s Config setting/limit methods before constructing the engine.
+`forms` set to `interactive` makes HTML controls fillable PDF fields.
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

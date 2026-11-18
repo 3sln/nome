@@ -19,7 +19,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-props.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in props propname csstokens cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames media mediafeatures dom tags tree tokens entities cells cssparse selectors registry sheet slots limits conform extension impose pagesize pdfwrite roles settings xntable; do
+for m in props propname csstokens cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames media mediafeatures dom tags tree tokens entities cells cssparse selectors registry sheet slots limits conform extension impose pagesize pdfwrite roles settings acroform xntable; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

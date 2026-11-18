@@ -4,6 +4,7 @@
 package emitloop
 
 import (
+	"nome/acroform"
 	"nome/blendvalue"
 	"nome/borderimage"
 	"nome/boxtree"
@@ -325,12 +326,15 @@ func epAppendPageTape(geo *port.Cells, base int32, page int32, tape *port.Cells)
 	return wrote
 }
 
-func epBodyArea(main *port.Cells, geo *port.Cells, before int32, page int32, tape *port.Cells) int32 {
+func epBodyArea(main *port.Cells, geo *port.Cells, before int32, page int32, radii *port.Cells, tape *port.Cells) int32 {
 	mainV := main.V
 	var at int32 = 0
 	var inserted int32 = 0
 	var wrote int32 = 0
 	var tagged int32 = tagged.StEnabled()
+	if formpaint.FpFields(radii) == 1 {
+		tagged = 1
+	}
 	for at < int32(len(mainV)) {
 		var op int32 = displaylist.DlOp(main, at)
 		var end int32 = displaylist.DlNext(main, at)
@@ -619,7 +623,7 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 			var prefix int32 = epAppendPageTape(geo, before, page, tape)
 			wrote += prefix
 		} else {
-			var prefix int32 = epBodyArea(main, geo, before, page, tape)
+			var prefix int32 = epBodyArea(main, geo, before, page, radii, tape)
 			wrote += prefix
 		}
 		var suffix int32 = epAppendPageTape(geo, after, page, tape)
@@ -741,7 +745,179 @@ func EpPageStream(shift *port.Cells, ops *port.Cells, streams *port.Cells, pinde
 	return port.CellsLen(zout)
 }
 
+func epFormScope(op int32) int32 {
+	// 1 for a command that opens a clip or a transform, 2 for one that
+	// closes one, else 0.
+	if (op == displaylist.DlClipPush()) || ((op == displaylist.DlCurveClip()) || (op == displaylist.DlTransform())) {
+		return 1
+	}
+	if (op == displaylist.DlClipPop()) || (op == displaylist.DlUntransform()) {
+		return 2
+	}
+	return 0
+}
+
+func epFormClose(tape *port.Cells, at int32, sub *port.Cells) int32 {
+	// The command that closes the scope `tape` opened at `at`.
+	if displaylist.DlOp(tape, at) == displaylist.DlTransform() {
+		port.CellsPush(sub, displaylist.DlUntransform())
+		port.CellsPush(sub, 0)
+	} else {
+		port.CellsPush(sub, displaylist.DlClipPop())
+		port.CellsPush(sub, 0)
+	}
+	return 0
+}
+
+func epFormSync(tape *port.Cells, open *port.Cells, emitted *port.Cells, sub *port.Cells) int32 {
+	openV := open.V
+	// Makes the scopes open in `sub` the ones open on the page at this
+	// point: closes those that have closed since, opens the rest. So a
+	// moved glyph keeps the clip and transform it was drawn under.
+	var common int32 = 0
+	for (common < port.CellsLen(emitted)) && ((common < int32(len(openV))) && (port.CellsAt(emitted, common) == openV[common])) {
+		common += 1
+	}
+	for port.CellsLen(emitted) > common {
+		var top int32 = port.CellsLen(emitted) - 1
+		epFormClose(tape, port.CellsAt(emitted, top), sub)
+		port.CellsDrop(emitted, top)
+	}
+	for port.CellsLen(emitted) < int32(len(openV)) {
+		var pos int32 = openV[port.CellsLen(emitted)]
+		var span int32 = displaylist.DlNext(tape, pos) - pos
+		port.CellsAppend(sub, tape, pos, span)
+		port.CellsPush(emitted, pos)
+	}
+	return common
+}
+
+func EpFormSplit(tape *port.Cells, fields *port.Cells, radii *port.Cells, page int32, subs *port.Cells, sidx *port.Cells) int32 {
+	// Moves each of `page`'s widgets' commands out of `tape` into `subs`;
+	// `sidx` gets three cells a widget: its row, start and length.
+	// Clips and transforms stay on the page and are REPEATED around the
+	// moved commands. Answers how many widgets the page has.
+	var w int32 = 0
+	var count int32 = 0
+	for w < acroform.AfWidgets(fields) {
+		if acroform.AfW(fields, w, acroform.AfwPage()) == page {
+			var el int32 = acroform.AfW(fields, w, acroform.AfwEl())
+			var all int32 = acroform.AfButton(acroform.AfW(fields, w, acroform.AfwKind()))
+			var rest *port.Cells = port.NewCells()
+			var sub *port.Cells = port.NewCells()
+			var open *port.Cells = port.NewCells()
+			var emitted *port.Cells = port.NewCells()
+			var owner int32 = -1
+			var at int32 = 0
+			for at < port.CellsLen(tape) {
+				var op int32 = displaylist.DlOp(tape, at)
+				var next int32 = displaylist.DlNext(tape, at)
+				var scope int32 = epFormScope(op)
+				var take int32 = 0
+				if op == displaylist.DlOwner() {
+					owner = formpaint.FpFieldOf(radii, displaylist.DlArg(tape, at, 0))
+				} else if (scope == 0) && (owner == el) {
+					if (all == 1) || ((op == displaylist.DlGlyphs()) || (op == 29)) {
+						take = 1
+					}
+				}
+				if scope == 1 {
+					port.CellsPush(open, at)
+				}
+				if (scope == 2) && (port.CellsLen(open) > 0) {
+					port.CellsDrop(open, port.CellsLen(open)-1)
+				}
+				if take == 1 {
+					epFormSync(tape, open, emitted, sub)
+					port.CellsAppend(sub, tape, at, next-at)
+				} else {
+					port.CellsAppend(rest, tape, at, next-at)
+				}
+				at = next
+			}
+			port.CellsDrop(open, 0)
+			epFormSync(tape, open, emitted, sub)
+			port.CellsDrop(tape, 0)
+			EpCopy(rest, tape)
+			port.CellsPush(sidx, w)
+			port.CellsPush(sidx, port.CellsLen(subs))
+			port.CellsPush(sidx, port.CellsLen(sub))
+			EpCopy(sub, subs)
+			count += 1
+		}
+		w += 1
+	}
+	return count
+}
+
+func epFormOps(sub *port.Cells, x int32, left int32, bottom int32, imgrows *port.Cells, bgbase int32, page int32, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, kseen *port.Cells, fields *port.Cells) int32 {
+	// A widget's tape as an appearance stream onto `fields`: moved left
+	// by its x and flipped at its bottom, so its border box's lower-left
+	// corner is the Form's origin. `left` is the page's own shift, so
+	// `pd-text` places each glyph exactly as it did on the page (D1099).
+	// Answers where the bytes start.
+	var shift *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var start int32 = port.CellsLen(fields)
+	pdfdl.PdShift(shift, acroform.AfMargin()-x)
+	pdfdl.PdTaggedOps(sub, bottom, imgrows, bgbase, page, patterns, ops, gforms, gbytes, left, kseen, port.NewCells())
+	EpCopy(shift, fields)
+	EpCopy(ops, fields)
+	return start
+}
+
+func EpFormAps(subs *port.Cells, sidx *port.Cells, radii *port.Cells, imgrows *port.Cells, bgbase int32, page int32, left int32, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, kseen *port.Cells, fields *port.Cells) int32 {
+	sidxV := sidx.V
+	// Every split widget's appearance streams, appended to `fields`: the
+	// state the page drew and, for a button, its other state; and `/DA`'s
+	// size and colour from the first value glyphs. Runs after the page's
+	// own operators, whose groups are closed by then.
+	var i int32 = 0
+	for (i + 2) < int32(len(sidxV)) {
+		var w int32 = sidxV[i]
+		var sub *port.Cells = port.NewCells()
+		var at int32 = 0
+		var x int32 = acroform.AfW(fields, w, acroform.AfwX())
+		var y int32 = acroform.AfW(fields, w, acroform.AfwY())
+		var wd int32 = acroform.AfW(fields, w, acroform.AfwW())
+		var ht int32 = acroform.AfW(fields, w, acroform.AfwH())
+		port.CellsAppend(sub, subs, sidxV[i+1], sidxV[i+2])
+		var cur int32 = epFormOps(sub, x, left, (y+ht)+acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields)
+		var curlen int32 = port.CellsLen(fields) - cur
+		acroform.AfWSet(fields, w, acroform.AfwCurAt(), cur)
+		acroform.AfWSet(fields, w, acroform.AfwCurLen(), curlen)
+		acroform.AfWSet(fields, w, acroform.AfwAltAt(), cur)
+		acroform.AfWSet(fields, w, acroform.AfwAltLen(), curlen)
+		for at < port.CellsLen(sub) {
+			if (displaylist.DlOp(sub, at) == displaylist.DlGlyphs()) || (displaylist.DlOp(sub, at) == 29) {
+				acroform.AfWSet(fields, w, acroform.AfwDaSize(), displaylist.DlGlyphSize(sub, at))
+				acroform.AfWSet(fields, w, acroform.AfwDaColour(), displaylist.DlGlyphColour(sub, at))
+				acroform.AfWSet(fields, w, acroform.AfwDaFont(), displaylist.DlGlyphFont(sub, at))
+				at = port.CellsLen(sub)
+			} else {
+				at = displaylist.DlNext(sub, at)
+			}
+		}
+		if acroform.AfButton(acroform.AfW(fields, w, acroform.AfwKind())) == 1 {
+			var alt *port.Cells = port.NewCells()
+			var apath *port.Cells = port.NewCells()
+			if formpaint.FpAlternate(radii, acroform.AfW(fields, w, acroform.AfwBox()), x, y, wd, ht, apath, alt) == 1 {
+				var other int32 = epFormOps(alt, x, left, (y+ht)+acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields)
+				var otherlen int32 = port.CellsLen(fields) - other
+				acroform.AfWSet(fields, w, acroform.AfwAltAt(), other)
+				acroform.AfWSet(fields, w, acroform.AfwAltLen(), otherlen)
+			}
+		}
+		i += 3
+	}
+	return 0
+}
+
 func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells) int32 {
+	return EpPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, port.NewCells())
+}
+
+func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells) int32 {
 	// Every page's display list as a content stream: the area moved
 	// right by the left margin ahead of the page's operators (D959),
 	// flipped against the box less the top margin, one entry of
@@ -872,7 +1048,15 @@ func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 			}
 			at = displaylist.DlNext(tape, at)
 		}
+		var subs *port.Cells = port.NewCells()
+		var sidx *port.Cells = port.NewCells()
+		if acroform.AfWidgets(fields) > 0 {
+			EpFormSplit(tape, fields, radii, pg, subs, sidx)
+		}
 		pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen, tags)
+		if port.CellsLen(sidx) > 0 {
+			EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), patterns, gforms, gbytes, kseen, fields)
+		}
 		pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))
 		EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()))

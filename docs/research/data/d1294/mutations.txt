@@ -1,0 +1,12 @@
+radio flag is not bit 16 (kin/acroform.kin): RED unit-go=1 engine-forms=1
+  --- FAIL: TestFieldFlagsAreTable221Bits (0.00s)
+  forms: radios are one field, 32768+16384
+value glyphs stay on the page (kin/emitloop.kin): RED unit-go=0 engine-forms=1
+  forms: default appearance from the value glyphs
+  forms PDF/A-2b: DA names an embedded face
+duplicates merge into one field (kin/formfield.kin): RED unit-go=1 engine-forms=1
+  
+a button's other state is not flipped (kin/formpaint.kin): RED unit-go=1 engine-forms=0
+  --- FAIL: TestAButtonsOtherStateIsItsMarkFlipped (0.00s)
+clips are not repeated around moved glyphs (kin/emitloop.kin): RED unit-go=0 engine-forms=1
+  forms: the printed page is the static one

@@ -1291,6 +1291,78 @@ func main() {
         cfg.Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex").Setting("pdf-ua","no");nomeapi.New(cfg)
     }
 
+    // D1294: ISO 32000-1 12.7 -- `forms: interactive` makes HTML controls AcroForm
+    // fields whose appearances are the static marks, moved; `static` is the default.
+    // Sixteen controls: three text inputs, a textarea, two checkboxes, three radios
+    // (one field), two selects, submit, button, two `dup`s and an unnamed disabled one.
+    {
+        src:=`<!doctype html><html lang=en><head><title>Form</title><style>body{font:16px sans-serif;margin:10px}input,select,textarea,button{font:16px sans-serif}</style></head><body><form>`+
+            `<p><label>Name <input name="name" value="Ada Lovelace" maxlength="40" required></label></p>`+
+            `<p><label>Email <input type=email name="contact.email" value=" ada@example.org "></label></p>`+
+            `<p><label>Phone <input name="contact.phone" readonly value="555-0100"></label></p>`+
+            "<p>Notes <textarea name=\"notes\" rows=3 cols=20>Line one\nLine two</textarea></p>"+
+            `<p><label><input type=checkbox name="agree" checked> Agree</label> <label><input type=checkbox name="news" value="yes"> News</label></p>`+
+            `<p><label><input type=radio name="size" value="s"> S</label> <label><input type=radio name="size" value="m" checked> M</label> <label><input type=radio name="size" value="l"> L</label></p>`+
+            `<p><select name="color"><option value="r">Red</option><option value="g" selected>Green</option><option>Blue</option></select></p>`+
+            `<p><select name="tags" multiple size=3><option selected>A</option><option>B</option><option selected value="c">C</option></select></p>`+
+            `<p><input type=submit value="Send"> <button type=button name="b">Push</button></p>`+
+            `<p><input name="dup" value="one"> <input name="dup" value="two"> <input disabled value="off"></p></form></body></html>`
+        medium:=nomeapi.Medium{Inline:51200,FirstRoom:64000,NextRoom:64000}
+        refused:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
+        base:=nomeapi.New(nomeapi.NewConfig()).Render(src,medium)
+        static:=nomeapi.New(nomeapi.NewConfig().Setting("forms","static")).Render(src,medium)
+        check("forms static: explicit static is the default's bytes",fmt.Sprint(bytes.Equal(base,static)),"true")
+        check("forms static: no interactive form",fmt.Sprint(bytes.Contains(base,[]byte("/AcroForm")),bytes.Contains(base,[]byte("/Widget"))),"false false")
+        plain:=`<!doctype html><html lang=en><head><title>P</title></head><body><p>No controls</p></body></html>`
+        check("forms: a document without controls is unchanged",fmt.Sprint(bytes.Equal(nomeapi.New(nomeapi.NewConfig()).Render(plain,medium),nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive")).Render(plain,medium))),"true")
+        pdf:=nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive")).Render(src,medium)
+        s:=string(pdf)
+        has:=func(x string)string{return fmt.Sprint(strings.Contains(s,x))}
+        check("forms: one AcroForm in the catalog",fmt.Sprint(strings.Count(s," /AcroForm ")),"1")
+        check("forms: appearances are supplied",fmt.Sprint(strings.Count(s,"/NeedAppearances false"),strings.Count(s,"/NeedAppearances true")),"1 0")
+        check("forms: a widget a control",fmt.Sprint(strings.Count(s,"/Subtype /Widget")),"16")
+        check("forms: every widget prints",fmt.Sprint(strings.Count(s,"/Subtype /Widget /Rect ")==strings.Count(s,"/Widget /Rect ")),"true")
+        check("forms: a stream a state -- 16 plus 5 buttons' other states",fmt.Sprint(strings.Count(s,"/Subtype /Form /BBox [0 0 ")-strings.Count(string(base),"/Subtype /Form /BBox [0 0 ")),"21")
+        check("forms: text value",has("/T (name) /TU (Name) /Ff 2 /V (Ada Lovelace) /DV (Ada Lovelace)"),"true")
+        check("forms: maxlength",has("/MaxLen 40"),"true")
+        check("forms: dotted names are a parent and kids",has("/T (contact) /Kids ["),"true")
+        check("forms: email sanitised, under its parent",has("/T (email) /Parent "),"true")
+        check("forms: email value trimmed",has("/V (ada@example.org)"),"true")
+        check("forms: readonly is bit 1",has("/T (phone) /Parent ")+" "+has("/Ff 1 /V (555-0100)"),"true true")
+        check("forms: textarea is multiline, its line kept",has("/Ff 4096 /V <FEFF004C0069006E00650020006F006E0065000A004C0069006E0065002000740077006F>"),"true")
+        check("forms: checked checkbox is on",has("/T (agree) /TU (Agree) /V /on /DV /on"),"true")
+        check("forms: unchecked checkbox keeps its value as the on state",has("/T (news) /TU (News) /V /Off /DV /Off")+" "+has("/AP << /N << /yes "),"true true")
+        check("forms: radios are one field, 32768+16384",has("/FT /Btn /T (size) /Ff 49152 /V /m /DV /m /Kids ["),"true")
+        check("forms: radio states",fmt.Sprint(strings.Count(s,"/AS /m"),strings.Count(s,"/AS /Off")),"1 3")
+        check("forms: combo box",has("/T (color) /Ff 131072 /V (g) /DV (g) /Opt [[(r) (Red)] [(g) (Green)] (Blue)] /I [1]"),"true")
+        check("forms: list box with two selected",has("/T (tags) /Ff 2097152 /V [(A) (c)] /DV [(A) (c)] /Opt [(A) (B) [(c) (C)]] /I [0 2]"),"true")
+        check("forms: push buttons have no action",fmt.Sprint(strings.Count(s,"/Ff 65536"),strings.Contains(s,"/A <<"),strings.Contains(s,"/AA")),"2 false false")
+        check("forms: duplicate names split a level down",has("/T (dup) /Kids [")+" "+has("/T (0) /Parent")+" "+has("/T (1) /Parent"),"true true true")
+        check("forms: disabled is read-only and not exported",has("/Ff 5 /V (off)"),"true")
+        check("forms: default appearance from the value glyphs",has("/DA (/Helv 12 Tf 0 0 0 rg)"),"true")
+        tmp,err:=os.CreateTemp("","nome-engine-forms-*.pdf");if err!=nil{panic(err)}
+        if _,err=tmp.Write(pdf);err!=nil{panic(err)};tmp.Close();defer os.Remove(tmp.Name())
+        _,err=exec.Command("qpdf","--check",tmp.Name()).CombinedOutput()
+        check("forms: qpdf --check",fmt.Sprint(err),"<nil>")
+        if _,e:=exec.LookPath("pdftocairo");e==nil {
+            st,err:=os.CreateTemp("","nome-engine-forms-static-*.pdf");if err!=nil{panic(err)}
+            st.Write(base);st.Close();defer os.Remove(st.Name())
+            raster:=func(p string)[]byte{os.Remove(p+".png");if err:=exec.Command("pdftocairo","-r","96","-gray","-png","-singlefile",p,p).Run();err!=nil{panic(err)};out,err:=os.ReadFile(p+".png");if err!=nil{panic(err)};os.Remove(p+".png");return out}
+            check("forms: the printed page is the static one",fmt.Sprint(bytes.Equal(raster(st.Name()),raster(tmp.Name()))),"true")
+        }
+        a2b:=string(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive").Setting("conformance","PDF/A-2b")).Render(src,medium))
+        check("forms PDF/A-2b: no unembedded font",fmt.Sprint(strings.Contains(a2b,"/Helvetica"),regexp.MustCompile(`/DR << /Font << /F\d+ \d+ 0 R >> >> /DA \(/F\d+ 0 Tf 0 g\)`).MatchString(a2b)),"false true")
+        check("forms PDF/A-2b: a push button's appearance is a state",fmt.Sprint(strings.Count(a2b,"/AS /Off")),"5")
+        check("forms PDF/A-2b: DA names an embedded face",fmt.Sprint(regexp.MustCompile(`/DA \(/F\d+ 12 Tf 0 0 0 rg\)`).MatchString(a2b)),"true")
+        check("forms tagged: named refusal",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive").Setting("pdf-ua","yes")).Render(src,medium)}),"forms-tagged-pdf")
+        check("forms n-up: named refusal",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive").Setting("n-up","2")).Render(src,medium)}),"forms-imposition")
+        two:=string(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive")).Render(`<!doctype html><html lang=en><head><title>Two</title><style>@page{size:300px 200px;margin:20px}body{font:14px sans-serif;margin:0}</style></head><body><p>One <input name=a value=first></p><p style="break-before:page">Two <input name=b value=second> <input type=checkbox name=c checked></p></body></html>`,medium))
+        annots:=regexp.MustCompile(`/Annots \[([^\]]*)\]`).FindAllStringSubmatch(two,-1)
+        counts:=[]string{};for _,m:=range annots{counts=append(counts,fmt.Sprint(len(strings.Fields(m[1]))/3))}
+        check("forms: each page's widgets are its own annotations",strings.Join(counts," "),"1 2")
+        check("forms: an unknown value is refused",fmt.Sprint(strings.Contains(refused(func(){nomeapi.NewConfig().Setting("forms","fillable")}),"is not a forms setting nome knows")),"true")
+    }
+
 	// SPEC 5.3: a stock resolver is opt-in and feeds the ordinary sheet cache.
 	{
 	 root,err:=os.MkdirTemp("","nome-engine-policy-");if err!=nil {panic(err)};defer os.RemoveAll(root)

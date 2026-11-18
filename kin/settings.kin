@@ -47,6 +47,7 @@
             [nome.impose :refer [im-cut im-fold]]
             [nome.extension :refer [xn-off xn-on xn-duplex-simplex
                                     xn-duplex-long]]
+            [nome.acroform :refer [af-static af-interactive]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == !=]]))
 
@@ -66,8 +67,12 @@
 (defn ^:pub ^I32 sk-duplex [] (return 6))
 
 (defn ^:pub ^I32 sk-font-sources [] (return 7))
+;; Whether HTML controls print as marks only, or also become fillable
+;; AcroForm fields (`nome.acroform`). A job choice like the profile: the same
+;; document made fillable is the same document.
+(defn ^:pub ^I32 sk-forms [] (return 8))
 
-(defn ^:pub ^I32 sk-kinds [] (return 8))
+(defn ^:pub ^I32 sk-kinds [] (return 9))
 
 (defn ^:pub ^I32 sk-most-up []
   (comment "The most page boxes nome will put on one side of a sheet, which")
@@ -87,6 +92,7 @@
   (if (== kind (sk-mode)) (return (im-cut)))
   (if (== kind (sk-up)) (return 1))
   (if (== kind (sk-duplex)) (return (xn-duplex-simplex)))
+  (if (== kind (sk-forms)) (return (af-static)))
   (return 0))
 
 (defn ^:pub ^I32 sk-most [^I32 kind]
@@ -98,6 +104,7 @@
   (if (== kind (sk-up)) (return (sk-most-up)))
   (if (== kind (sk-duplex)) (return (xn-duplex-long)))
   (if (== kind (sk-font-sources)) (return 2))
+  (if (== kind (sk-forms)) (return (af-interactive)))
   (return -1))
 
 (defn ^:pub ^I32 sk-holds [^I32 kind ^I32 value]
@@ -136,6 +143,11 @@
 (defn ^:pub ^I32 sk-extensions-on []
   (comment "SPEC §12.2's flag, as `nome.extension` wants it.")
   (return (sk-of (sk-extensions))))
+
+(defn ^:pub ^I32 sk-forms-on []
+  (comment "1 when controls become fillable fields: `forms: interactive`.")
+  (if (== (sk-of (sk-forms)) (af-interactive)) (return 1))
+  (return 0))
 
 ;; ------------------------------------------------------------- the probe
 

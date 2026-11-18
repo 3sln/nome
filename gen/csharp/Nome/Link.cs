@@ -14,6 +14,9 @@ public static class Link {
     public static int LkGoto() {
         return 2;
     }
+    public static int LkWidget() {
+        return 3;
+    }
     public static int LkFlip(nome.Port.Cells @out, int x, int y, int w, int h, int page) {
         // One fragment's rectangle, from nome's frame into the file's:
         // four numbers, `x0 y0 x1 y1`, with y measured UP from the

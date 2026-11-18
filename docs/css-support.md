@@ -54,7 +54,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | Filters | partial | Color functions, opacity and drop-shadow; general blur(), backdrop-filter and URL filter graphs remain parked. | [D1186](../ROADMAP.md#decisions-log), [ROADMAP.md#parking-lot](../ROADMAP.md#parking-lot), [docs/research/css-filters.md](../docs/research/css-filters.md) |
 | Backdrop filters | unsupported | Recognized grammar has no production backdrop filter painter. | [D1186](../ROADMAP.md#decisions-log), [ROADMAP.md#parking-lot](../ROADMAP.md#parking-lot), [docs/research/css-filters.md](../docs/research/css-filters.md) |
 | Animation and transitions | unsupported | Static document engine: no animation timeline or script execution. | [SPEC.md#4-no-script-stated-as-a-boundary](../SPEC.md#4-no-script-stated-as-a-boundary) |
-| Static form controls | partial | Static values and native shells; no live UI or fillable PDF widgets. | [D1187](../ROADMAP.md#decisions-log), [docs/research/static-form-controls.md](../docs/research/static-form-controls.md) |
+| Static form controls | partial | Static values and native shells; no live UI. The forms: interactive setting adds fillable AcroForm fields. | [D1187](../ROADMAP.md#decisions-log), [docs/research/static-form-controls.md](../docs/research/static-form-controls.md), [D1294](../ROADMAP.md#decisions-log), [docs/settings.md](../docs/settings.md) |
 | Nome extensions | admission only | Default off; admitted candidate properties do not implement pending P6.8 layout. PDF descriptors do move bytes. | [D1198](../ROADMAP.md#decisions-log), [ROADMAP.md#phase-6--what-print-adds](../ROADMAP.md#phase-6--what-print-adds), [docs/settings.md](../docs/settings.md) |
 | Images | partial | PNG/JPEG/JP2/GIF/WebP/SVG input; WebP animation prints its first canvas, not a timeline. | [D1162](../ROADMAP.md#decisions-log), [docs/research/webp.md](../docs/research/webp.md) |
 | Resolver policy and bounds | implemented subset | Opt-in confined files and DNS-pinned HTTP, thirteen bounds, completed-stage time checks. Custom resolvers need their own policy. | [D1193](../ROADMAP.md#decisions-log), [D1194](../ROADMAP.md#decisions-log), [docs/security.md](../docs/security.md), [docs/limits.md](../docs/limits.md) |
@@ -70,7 +70,7 @@ their normal cascade rules. Feature status is attached by docs/support.edn.
 
 | ID | Property | Inherits | Shorthand | Initial | Rendering status / evidence |
 | ---: | --- | --- | --- | --- | --- |
-| 0 | `accent-color` | yes | no | auto | partial; [D1187](../ROADMAP.md#decisions-log), [docs/research/static-form-controls.md](../docs/research/static-form-controls.md) |
+| 0 | `accent-color` | yes | no | auto | partial; [D1187](../ROADMAP.md#decisions-log), [docs/research/static-form-controls.md](../docs/research/static-form-controls.md), [D1294](../ROADMAP.md#decisions-log), [docs/settings.md](../docs/settings.md) |
 | 1 | `align-content` | no | no | normal | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 2 | `align-items` | no | no | normal | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 3 | `align-self` | no | no | auto | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
@@ -88,7 +88,7 @@ their normal cascade rules. Feature status is attached by docs/support.edn.
 | 15 | `animation-timeline` | no | no | auto | unsupported; [SPEC.md#4-no-script-stated-as-a-boundary](../SPEC.md#4-no-script-stated-as-a-boundary) |
 | 16 | `animation-timing-function` | no | no | ease | unsupported; [SPEC.md#4-no-script-stated-as-a-boundary](../SPEC.md#4-no-script-stated-as-a-boundary) |
 | 17 | `animation-trigger` | no | no | none | unsupported; [SPEC.md#4-no-script-stated-as-a-boundary](../SPEC.md#4-no-script-stated-as-a-boundary) |
-| 18 | `appearance` | no | no | none | partial; [D1187](../ROADMAP.md#decisions-log), [docs/research/static-form-controls.md](../docs/research/static-form-controls.md) |
+| 18 | `appearance` | no | no | none | partial; [D1187](../ROADMAP.md#decisions-log), [docs/research/static-form-controls.md](../docs/research/static-form-controls.md), [D1294](../ROADMAP.md#decisions-log), [docs/settings.md](../docs/settings.md) |
 | 19 | `aspect-ratio` | no | no | auto | partial; [D1177](../ROADMAP.md#decisions-log), [D1178](../ROADMAP.md#decisions-log), [D1179](../ROADMAP.md#decisions-log), [ROADMAP.md#phase-8--conformance-performance-parallelism](../ROADMAP.md#phase-8--conformance-performance-parallelism) |
 | 20 | `backdrop-filter` | no | no | none | unsupported; [D1186](../ROADMAP.md#decisions-log), [ROADMAP.md#parking-lot](../ROADMAP.md#parking-lot), [docs/research/css-filters.md](../docs/research/css-filters.md) |
 | 21 | `backface-visibility` | no | no | visible | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |

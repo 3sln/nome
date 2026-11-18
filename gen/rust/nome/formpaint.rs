@@ -6,12 +6,14 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::displaylist::*;
 use crate::nome::dom::*;
+use crate::nome::formfield::*;
 use crate::nome::formlayout::*;
 use crate::nome::formvalue::*;
 use crate::nome::fragment::*;
 use crate::nome::kwtable::*;
 use crate::nome::lu::*;
 use crate::nome::round::*;
+use crate::nome::settings::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::svgparse::*;
 use crate::nome::tags::*;
@@ -93,7 +95,15 @@ pub(crate) fn fp_kind(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     }
     return 0;
 }
+pub fn fp_field_record() -> i32 {
+    return 9;
+}
 pub fn fp_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut radii: &mut crate::port::Cells) -> i32 {
+    let member: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut members: i32 = 0;
+    if sk_forms_on() == 1 {
+        members = fd_members(boxes, kids, nodes, attrs, text, member);
+    }
     let mut scan: i32 = 0;
     let mut found: i32 = 0;
     while scan < bx_count(boxes) {
@@ -101,6 +111,9 @@ pub fn fp_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
             found = 1;
         }
         scan += 1;
+    }
+    if members > 0 {
+        found = 1;
     }
     if found == 0 {
         return 0;
@@ -192,6 +205,18 @@ pub fn fp_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
                 count += 1;
             }
         }
+        if members > 0 {
+            if crate::port::cells_at(member, b) >= 0 {
+                crate::port::cells_push(merged, b);
+                crate::port::cells_push(merged, fp_field_record());
+                crate::port::cells_push(merged, crate::port::cells_at(member, b));
+                crate::port::cells_push(merged, 0);
+                crate::port::cells_push(merged, 0);
+                crate::port::cells_push(merged, 0);
+                crate::port::cells_push(merged, 0);
+                count += 1;
+            }
+        }
         b += 1;
     }
     fp_copy(radii, old, end, merged);
@@ -203,6 +228,38 @@ pub fn fp_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     let merged_size: i32 = crate::port::cells_len(merged);
     fp_copy(merged, 0, merged_size, radii);
     return count;
+}
+pub fn fp_field_of(radii: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The control element box `box` paints for, from its kind-9 record,
+    // or -1.
+    if r#box < 0 {
+        return -1;
+    }
+    let start: i32 = sv_start(radii);
+    let mut at: i32 = sv_last(radii, r#box);
+    while at >= start {
+        if crate::port::cells_at(radii, at) != r#box {
+            return -1;
+        }
+        if crate::port::cells_at(radii, at + 1) == fp_field_record() {
+            return crate::port::cells_at(radii, at + 2);
+        }
+        at -= 7;
+    }
+    return -1;
+}
+pub fn fp_fields(radii: &mut crate::port::Cells) -> i32 {
+    // 1 when any box carries a kind-9 record: a page whose controls
+    // become fields, so its display list must say which box drew what.
+    let mut at: i32 = sv_start(radii);
+    let end: i32 = crate::port::cells_len(radii) - 2;
+    while (at + 6) < end {
+        if crate::port::cells_at(radii, at + 1) == fp_field_record() {
+            return 1;
+        }
+        at += 7;
+    }
+    return 0;
 }
 pub fn fp_shells(radii: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, bg_stride: i32, border_stride: i32, side_stride: i32) -> i32 {
     let mut at: i32 = sv_start(radii);
@@ -509,6 +566,36 @@ pub fn fp_fieldset(radii: &mut crate::port::Cells, r#box: i32, page: i32, placed
             return 1;
         }
         p += 1;
+    }
+    return 0;
+}
+pub fn fp_alternate(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // A checkbox's or radio button's OTHER state, painted as `fp-paint`
+    // paints the one it has: the box's native record with its
+    // checkedness flipped, in an arena of its own. Answers 0 when the box
+    // has no native mark (`appearance: none`), whose two states look alike.
+    let start: i32 = sv_start(radii);
+    let mut at: i32 = sv_last(radii, r#box);
+    while at >= start {
+        if crate::port::cells_at(radii, at) != r#box {
+            return 0;
+        }
+        if crate::port::cells_at(radii, at + 1) == 5 {
+            if (crate::port::cells_at(radii, at + 2) == 1) || (crate::port::cells_at(radii, at + 2) == 2) {
+                let mini: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut i: i32 = 0;
+                while i < 7 {
+                    crate::port::cells_push(mini, crate::port::cells_at(radii, at + i));
+                    i += 1;
+                }
+                let flipped: i32 = 1 - crate::port::cells_at(mini, 3);
+                crate::port::cells_set(mini, 3, flipped);
+                crate::port::cells_push(mini, 0);
+                crate::port::cells_push(mini, sv_magic());
+                return fp_paint(mini, r#box, x, y, w, h, path, tape);
+            }
+        }
+        at -= 7;
     }
     return 0;
 }

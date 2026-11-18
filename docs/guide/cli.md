@@ -33,7 +33,8 @@ after rendering succeeds. All rendering/resource-admission logic is Kin.
 
 Use `nome invoice.html -o out.pdf --root ./assets --limit pages=100` for
 confined linked resources, or add `--allow-host example.org` for that HTTP(S)
-host. A tagged job can use `--setting pdf-ua=yes`; see the profile refusals in
+host. `--setting forms=interactive` makes HTML controls fillable PDF fields.
+A tagged job can use `--setting pdf-ua=yes`; see the profile refusals in
 [settings](../settings.md). Try the [report](../../examples/report/index.html)
 with the same command. [Install](../../README.md#install), [limits](../limits.md),
 [security](../security.md) and [determinism](../determinism.md) describe the contract.

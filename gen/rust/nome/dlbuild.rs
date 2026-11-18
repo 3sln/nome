@@ -2597,6 +2597,11 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
             tagged = 1;
         }
     }
+    // FILLABLE FORMS NEED THE OWNERS TOO (`nome.acroform`): emission moves
+    // a control's value glyphs into its widget by the box that drew them.
+    if fp_fields(radii) == 1 {
+        tagged = 1;
+    }
     while si < shi {
         let i: i32 = db_ix_step(ix, si);
         let r#box: i32 = pa_box_at(order, i);

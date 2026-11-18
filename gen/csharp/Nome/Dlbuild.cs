@@ -2572,6 +2572,11 @@ public static class Dlbuild {
                 tagged = 1;
             }
         }
+        // FILLABLE FORMS NEED THE OWNERS TOO (`nome.acroform`): emission moves
+        // a control's value glyphs into its widget by the box that drew them.
+        if (Formpaint.FpFields(radii) == 1) {
+            tagged = 1;
+        }
         while (si < shi) {
             int i = DbIxStep(ix, si);
             int box = Paint.PaBoxAt(order, i);

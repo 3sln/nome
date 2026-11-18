@@ -53,6 +53,7 @@ notes and evidence directories.
 - [scaling.md](scaling.md) — Historical superlinear stages, measured fixes and the original track CP targets.
 - [selector-bucket-cache.md](selector-bucket-cache.md) — Verified cross-document bucket-cache experiment rejected after measurement (D1190).
 - [smalldocs-recovery.md](smalldocs-recovery.md) — Canonical UA-sheet parsing cache and small-document CPU recovery (D1188).
+- [acroform.md](acroform.md) — Fillable PDF forms: HTML controls as AcroForm fields whose appearances are the static paint, moved (D1294).
 - [static-form-controls.md](static-form-controls.md) — Static HTML form values, native appearances and accessible print structure (D1187).
 - [stylo-cascade.md](stylo-cascade.md) — Original Stylo survey, cascade estimates and the measurements that changed its priority.
 - [svg-masks.md](svg-masks.md) — SVG mask geometry, alpha/luminance composition and native PDF resources (D1166).

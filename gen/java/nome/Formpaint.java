@@ -80,7 +80,15 @@ public final class Formpaint {
         }
         return 0;
     }
+    public static int fpFieldRecord() {
+        return 9;
+    }
     public static int fpBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells radii) {
+        nome.Port.Cells member = nome.Port.newCells();
+        int members = 0;
+        if (Settings.skFormsOn() == 1) {
+            members = Formfield.fdMembers(boxes, kids, nodes, attrs, text, member);
+        }
         int scan = 0;
         int found = 0;
         while (scan < Boxtree.bxCount(boxes)) {
@@ -88,6 +96,9 @@ public final class Formpaint {
                 found = 1;
             }
             scan += 1;
+        }
+        if (members > 0) {
+            found = 1;
         }
         if (found == 0) {
             return 0;
@@ -179,6 +190,18 @@ public final class Formpaint {
                     count += 1;
                 }
             }
+            if (members > 0) {
+                if (nome.Port.cellsAt(member, b) >= 0) {
+                    nome.Port.cellsPush(merged, b);
+                    nome.Port.cellsPush(merged, fpFieldRecord());
+                    nome.Port.cellsPush(merged, nome.Port.cellsAt(member, b));
+                    nome.Port.cellsPush(merged, 0);
+                    nome.Port.cellsPush(merged, 0);
+                    nome.Port.cellsPush(merged, 0);
+                    nome.Port.cellsPush(merged, 0);
+                    count += 1;
+                }
+            }
             b += 1;
         }
         fpCopy(radii, old, end, merged);
@@ -190,6 +213,38 @@ public final class Formpaint {
         int mergedSize = nome.Port.cellsLen(merged);
         fpCopy(merged, 0, mergedSize, radii);
         return count;
+    }
+    public static int fpFieldOf(nome.Port.Cells radii, int box) {
+        // The control element box `box` paints for, from its kind-9 record,
+        // or -1.
+        if (box < 0) {
+            return -1;
+        }
+        int start = Shadowvalue.svStart(radii);
+        int at = Shadowvalue.svLast(radii, box);
+        while (at >= start) {
+            if (nome.Port.cellsAt(radii, at) != box) {
+                return -1;
+            }
+            if (nome.Port.cellsAt(radii, at + 1) == fpFieldRecord()) {
+                return nome.Port.cellsAt(radii, at + 2);
+            }
+            at -= 7;
+        }
+        return -1;
+    }
+    public static int fpFields(nome.Port.Cells radii) {
+        // 1 when any box carries a kind-9 record: a page whose controls
+        // become fields, so its display list must say which box drew what.
+        int at = Shadowvalue.svStart(radii);
+        int end = nome.Port.cellsLen(radii) - 2;
+        while ((at + 6) < end) {
+            if (nome.Port.cellsAt(radii, at + 1) == fpFieldRecord()) {
+                return 1;
+            }
+            at += 7;
+        }
+        return 0;
     }
     public static int fpShells(nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int bgStride, int borderStride, int sideStride) {
         int at = Shadowvalue.svStart(radii);
@@ -496,6 +551,36 @@ public final class Formpaint {
                 return 1;
             }
             p += 1;
+        }
+        return 0;
+    }
+    public static int fpAlternate(nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells tape) {
+        // A checkbox's or radio button's OTHER state, painted as `fp-paint`
+        // paints the one it has: the box's native record with its
+        // checkedness flipped, in an arena of its own. Answers 0 when the box
+        // has no native mark (`appearance: none`), whose two states look alike.
+        int start = Shadowvalue.svStart(radii);
+        int at = Shadowvalue.svLast(radii, box);
+        while (at >= start) {
+            if (nome.Port.cellsAt(radii, at) != box) {
+                return 0;
+            }
+            if (nome.Port.cellsAt(radii, at + 1) == 5) {
+                if ((nome.Port.cellsAt(radii, at + 2) == 1) || (nome.Port.cellsAt(radii, at + 2) == 2)) {
+                    nome.Port.Cells mini = nome.Port.newCells();
+                    int i = 0;
+                    while (i < 7) {
+                        nome.Port.cellsPush(mini, nome.Port.cellsAt(radii, at + i));
+                        i += 1;
+                    }
+                    int flipped = 1 - nome.Port.cellsAt(mini, 3);
+                    nome.Port.cellsSet(mini, 3, flipped);
+                    nome.Port.cellsPush(mini, 0);
+                    nome.Port.cellsPush(mini, Shadowvalue.svMagic());
+                    return fpPaint(mini, box, x, y, w, h, path, tape);
+                }
+            }
+            at -= 7;
         }
         return 0;
     }

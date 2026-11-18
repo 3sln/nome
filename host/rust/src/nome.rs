@@ -540,6 +540,13 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
             if mode<0 { bad("font-sources setting", "bundled, bundled+system, system+bundled"); }
             vec![(sk::sk_font_sources(),sk::sk_font_sources_check(mode))]
         },
+        // FILLABLE FORMS (D1294): `interactive` makes HTML controls AcroForm
+        // fields; `static`, the default, prints them as marks only.
+        "forms" => match value {
+            "static" => vec![(sk::sk_forms(), crate::nome::acroform::af_static())],
+            "interactive" => vec![(sk::sk_forms(), crate::nome::acroform::af_interactive())],
+            _ => bad("forms setting", "static, interactive"),
+        },
         "extensions" => match value {
             "on" => vec![(sk::sk_extensions(), xn::xn_on())],
             "off" => vec![(sk::sk_extensions(), xn::xn_off())],
@@ -560,7 +567,7 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
             vec![(sk::sk_up(), n)]
         }
         _ => panic!("`{}` is not a setting nome has. It has: conformance, pdf-ua, \
-                     duplex, imposition, extensions, n-up, font-sources.", name),
+                     duplex, imposition, extensions, n-up, font-sources, forms.", name),
     }
 }
 

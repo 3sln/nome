@@ -84,11 +84,14 @@ SETTINGS_CASES = [
     ("settings-fold-short", {"imposition":"fold", "n-up":"2", "duplex":"flip-short-edge"}),
     ("settings-long", {"duplex":"flip-long-edge"}),
     ("settings-short", {"duplex":"flip-short-edge"}),
+    ("settings-forms-static", {"forms":"static"}),
+    ("settings-forms", {"forms":"interactive"}),
 ]
 CASE_SETTINGS = {"extensions-on": {"extensions":"on"}, **dict(SETTINGS_CASES),
                  "settings-invoice-two": {"n-up":"2"}}
 for name, choices in SETTINGS_CASES:
-    put(name+".html", (repo/"test/imposition/pages.html").read_text())
+    fixture = "test/forms/fields.html" if name.startswith("settings-forms") else "test/imposition/pages.html"
+    put(name+".html", (repo/fixture).read_text())
     CASES.append((name,0,[19200,12800,16000,0,0]))
 put("settings-invoice-two.html", (work/"invoice-services.html").read_text())
 CASES.append(("settings-invoice-two",0,[38400,51200,51200,0,0]))
