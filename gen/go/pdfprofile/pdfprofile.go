@@ -8,6 +8,7 @@ import (
 	"nome/deflate"
 	"nome/dom"
 	"nome/extensionpdf"
+	"nome/pdfattach"
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/profilewords"
@@ -205,10 +206,8 @@ func PmIssue(claim int32, meta *port.Cells, tags *port.Cells, transparency int32
 		return 2
 	}
 	// PDF/A-1 6.3.5 requires CIDSet for subsets; Parts 2/3 make it optional.
-	// Do not identify an A-1 file until the font writer supplies it.
-	if conform.CnPart(claim) == 1 {
-		return 12
-	}
+	// `pf-embed-set` writes it under an A-1 claim (B4, D1300), so issue 12
+	// is no longer raised; its sentence stays for the record.
 	if (conform.CnPart(claim) > 0) && (cmyk == 1) {
 		return 3
 	}
@@ -312,6 +311,12 @@ func pmXml(out *port.Cells, meta *port.Cells, field int32) int32 {
 }
 
 func PmXmp(out *port.Cells, meta *port.Cells, claim int32) int32 {
+	return PmXmpJob(out, meta, claim, port.NewCells())
+}
+
+func PmXmpJob(out *port.Cells, meta *port.Cells, claim int32, job *port.Cells) int32 {
+	// The packet; with a Factur-X job (B4, D1300) the `fx:` schema joins
+	// PDF/UA's in the one extension-schema bag.
 	port.CellsDrop(out, 0)
 	profilewords.PxWrite(out, profilewords.PxPacketStart())
 	profilewords.PxWrite(out, profilewords.PxXmlTitleStart())
@@ -348,9 +353,15 @@ func PmXmp(out *port.Cells, meta *port.Cells, claim int32) int32 {
 		port.CellsPush(out, level)
 		profilewords.PxWrite(out, profilewords.PxXmlConformanceEnd())
 	}
+	var uaSchema int32 = 0
 	if conform.CnUa(claim) == 1 {
 		profilewords.PxWrite(out, profilewords.PxXmlUa())
 		if conform.CnPart(claim) > 0 {
+			uaSchema = 1
+		}
+	}
+	if pdfattach.PaXmp(out, job, uaSchema) == 0 {
+		if uaSchema == 1 {
 			profilewords.PxWrite(out, profilewords.PxXmlUaSchema())
 		}
 	}
@@ -383,7 +394,7 @@ func pmPdfDate(out *port.Cells, meta *port.Cells, field int32) int32 {
 	return 0
 }
 
-func PmWrite(out *port.Cells, xref *port.Cells, meta *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+func PmWrite(out *port.Cells, xref *port.Cells, meta *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, job *port.Cells) int32 {
 	var claim int32 = settings.SkClaim()
 	var packet *port.Cells = port.NewCells()
 	if claim == 0 {
@@ -424,7 +435,7 @@ func PmWrite(out *port.Cells, xref *port.Cells, meta *port.Cells, zout *port.Cel
 	}
 	profilewords.PxWrite(out, profilewords.PxDictEnd())
 	pdfwrite.PwClose(out)
-	PmXmp(packet, meta, claim)
+	PmXmpJob(packet, meta, claim, job)
 	var metadata int32 = pdfwrite.PwOpen(out, xref)
 	profilewords.PxWrite(out, profilewords.PxMetadataDict())
 	pdfwrite.PwInt(out, port.CellsLen(packet))

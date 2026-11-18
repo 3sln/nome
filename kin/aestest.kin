@@ -1,0 +1,59 @@
+;; FIPS 197 Appendix C's AES-128 and AES-256 examples, SP 800-38A F.2.5's
+;; CBC-AES256 blocks, and a padded message checked against `openssl enc`.
+(ns nome.aestest
+  (:require [nome.lang :refer [I32 Cells Blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at blob-len blob-u8]]
+            [nome.aes :refer [ae-expand ae-block ae-cbc]]
+            [kin.lang :refer [defn return let set while if do + - * < >= == !=]]))
+
+(defn ^I32 nibble [^I32 c]
+  (if (>= c 97) (return (- c 87)))
+  (return (- c 48)))
+
+(defn ^I32 hex [^:mut ^Cells out ^Blob h]
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len h))
+      (do (cells-push out (+ (* (nibble (blob-u8 h i)) 16) (nibble (blob-u8 h (+ i 1)))))
+          (set i (+ i 2)))))
+  (return 0))
+
+(defn ^I32 same [^Cells got ^Blob h]
+  (let [^Cells want (new-cells)]
+    (hex want h)
+    (if (!= (cells-len want) (cells-len got)) (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len got))
+        (do (if (!= (cells-at got i) (cells-at want i)) (return 0))
+            (set i (+ i 1))))))
+  (return 1))
+
+(deftest test-fips-197-blocks
+  (let [^Cells k (new-cells) ^Cells w (new-cells) ^Cells s (new-cells) ^Cells tmp (new-cells)]
+    (hex k (text-blob "000102030405060708090a0b0c0d0e0f"))
+    (ae-expand k 0 4 w)
+    (assert-eq (cells-len w) 176 "AES-128 schedule")
+    (hex s (text-blob "00112233445566778899aabbccddeeff"))
+    (ae-block w s 0 tmp)
+    (assert-eq (same s (text-blob "69c4e0d86a7b0430d8cdb78070b4c55a")) 1 "AES-128 C.1")
+    (let [^Cells k2 (new-cells) ^Cells s2 (new-cells)]
+      (hex k2 (text-blob "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"))
+      (ae-expand k2 0 8 w)
+      (assert-eq (cells-len w) 240 "AES-256 schedule")
+      (hex s2 (text-blob "00112233445566778899aabbccddeeff"))
+      (ae-block w s2 0 tmp)
+      (assert-eq (same s2 (text-blob "8ea2b7ca516745bfeafc49904b496089")) 1 "AES-256 C.3"))))
+
+(deftest test-cbc-aes256
+  (let [^Cells k (new-cells) ^Cells w (new-cells) ^Cells iv (new-cells)
+        ^Cells p (new-cells) ^Cells c (new-cells)]
+    (hex k (text-blob "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4"))
+    (ae-expand k 0 8 w)
+    (hex iv (text-blob "000102030405060708090a0b0c0d0e0f"))
+    (hex p (text-blob "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"))
+    (ae-cbc w iv 0 p 0 32 0 c)
+    (assert-eq (same c (text-blob "f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d")) 1 "SP 800-38A F.2.5, two blocks")
+    (let [^Cells m (new-cells) ^Cells padded (new-cells)]
+      (hex m (text-blob "68656c6c6f2c206e6f6d65"))
+      (ae-cbc w iv 0 m 0 11 1 padded)
+      (assert-eq (same padded (text-blob "97bee702ecadb2612518e3fc59da1f2e")) 1 "padded, as openssl enc"))))

@@ -1,0 +1,11 @@
+D1300 rows at HEAD cbd50c5c (Go, docs/research/data/d1300 headred probe): every job setting is refused as unknown, PDF/A-1 is refused, and Attach does not compile.
+RED | encryption | `encryption` is not a setting nome has. It has: conformance, pdf-ua, d
+RED | user-password | `user-password` is not a setting nome has. It has: conformance, pdf-ua
+RED | owner-password | `owner-password` is not a setting nome has. It has: conformance, pdf-u
+RED | permissions | `permissions` is not a setting nome has. It has: conformance, pdf-ua, 
+RED | factur-x | `factur-x` is not a setting nome has. It has: conformance, pdf-ua, dup
+RED | object-streams | `object-streams` is not a setting nome has. It has: conformance, pdf-u
+RED | PDF/A-1b | PDF/A-1 writer requires CIDSet inventory for embedded font subsets
+# nome/cmd/p
+cmd/p/main.go:3:34: nomeapi.NewConfig().Attach undefined (type *nome.Config has no field or method Attach)
+cmd/p/main.go:3:49: undefined: nomeapi.Attachment

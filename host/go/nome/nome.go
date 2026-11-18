@@ -41,6 +41,7 @@ import (
 	"nome/extension"
 	"nome/impose"
 	"nome/limits"
+	"nome/pdfjob"
 	"nome/port"
 	"nome/registry"
 	"nome/resources"
@@ -498,6 +499,10 @@ type Config struct {
 	// so nothing can hand one down the call graph. `New` freezes them in an execution context.
 	settings map[int32]int32
 	limits   map[int32]int32
+	// job is the JOB'S NON-NUMERIC INPUTS (D1300): attachments, passwords,
+	// permissions, Factur-X, object streams -- `nome.pdfjob`'s table, which
+	// only kin reads or writes.
+	job *port.Cells
 	// Medium is what an `@media` condition is asked against. A print engine's
 	// medium is fixed for a render, which is why `nome.conds` marks rather
 	// than prunes (D216).
@@ -804,7 +809,9 @@ func settingNamed(name, value string) map[int32]int32 {
 		return map[int32]int32{settings.SkUp(): int32(n)}
 	}
 	panic(fmt.Sprintf("`%s` is not a setting nome has. It has: conformance, "+
-		"pdf-ua, duplex, imposition, extensions, n-up, font-sources, forms.", name))
+		"pdf-ua, duplex, imposition, extensions, n-up, font-sources, forms, "+
+		"encryption, user-password, owner-password, permissions, factur-x, "+
+		"object-streams.", name))
 }
 
 // Setting records a job setting BY THE NAME AN EMBEDDER WOULD USE -- SPEC 2.2,
@@ -813,12 +820,47 @@ func settingNamed(name, value string) map[int32]int32 {
 //
 // ONE WORD MAY BE TWO SETTINGS: `PDF/A-2a` is a part AND a level.
 func (c *Config) Setting(name, value string) *Config {
+	// A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`, which
+	// checks the value and refuses a misspelling by name.
+	if kind := pdfjob.JbFind([]byte(name)); kind >= 0 {
+		if c.job == nil {
+			c.job = port.NewCells()
+		}
+		pdfjob.JbSet(c.job, kind, []byte(value))
+		return c
+	}
 	if c.settings == nil {
 		c.settings = map[int32]int32{}
 	}
 	for k, v := range settingNamed(name, value) {
 		c.settings[k] = v
 	}
+	return c
+}
+
+// Attachment is a file the PDF carries (D1300): an embedded file, and an
+// associated file of the document (ISO 32000-2 14.13). MIME defaults to
+// application/octet-stream, Relationship (Source, Data, Alternative,
+// Supplement, EncryptedPayload, FormData, Schema, Unspecified) to
+// Unspecified; Modified is UTC `YYYY-MM-DDTHH:MM:SSZ` or empty.
+type Attachment struct {
+	Name         string
+	Data         []byte
+	MIME         string
+	Relationship string
+	Description  string
+	Modified     string
+}
+
+// Attach adds a file to embed. With `Setting("factur-x", "EN 16931")` and
+// `Setting("conformance", "PDF/A-3b")`, an attachment named `factur-x.xml`
+// makes a Factur-X / ZUGFeRD invoice.
+func (c *Config) Attach(a Attachment) *Config {
+	if c.job == nil {
+		c.job = port.NewCells()
+	}
+	pdfjob.JbAttach(c.job, []byte(a.Name), a.Data, []byte(a.MIME), []byte(a.Relationship),
+		[]byte(a.Description), []byte(a.Modified))
 	return c
 }
 
@@ -859,6 +901,10 @@ func New(cfg *Config) *Engine {
 	copied := *cfg
 	copied.settings = maps.Clone(cfg.settings)
 	copied.limits = maps.Clone(cfg.limits)
+	copied.job = port.NewCells()
+	if cfg.job != nil {
+		port.CellsAppend(copied.job, cfg.job, 0, port.CellsLen(cfg.job))
+	}
 	copied.execution = port.NewExecutionContext(copied.settings, copied.limits)
 	copied.execution.PublishDefaults()
 	copied.expanders = append([]registration(nil), cfg.expanders...)

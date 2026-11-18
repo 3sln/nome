@@ -209,7 +209,8 @@ public static class Port {
     public static long EntropySeed() {
         string v = System.Environment.GetEnvironmentVariable("NOME_FIXED_ENTROPY");
         if (v != null) return long.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
-        return System.DateTime.UtcNow.Ticks % 1000000000L;
+        // THE PLATFORM'S CSPRNG (D1300): an encrypted PDF's keys come from this.
+        return System.BitConverter.ToInt64(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8), 0);
     }
 
     // @kin:link:form:limit-of: {:template "nome.Port.LimitOf({0})" :arity 1}

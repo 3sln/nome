@@ -1,0 +1,128 @@
+;; B4 (D1300): the revision 6 password hash against an independent Python
+;; reading of ISO 32000-2 Algorithm 2.B (hashlib and `openssl enc
+;; -aes-128-cbc`, docs/research/data/d1300/alg2b.py), the string readers the
+;; encryption pass uses, and the job table's words.
+(ns nome.pdfcrypttest
+  (:require [nome.lang :refer [I32 Cells Blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop blob-len blob-u8]]
+            [nome.pdfcrypt :refer [pc-hash pc-literal pc-hex pc-object]]
+            [nome.pdfjob :refer [jb-find jb-set jb-text jb-perms jb-perm-bits jb-encrypting
+                                 jb-fx-level jb-packed jb-attach jb-attachments jb-attachment
+                                 jb-relationship jb-copy jb-name jb-data jb-encryption
+                                 jb-permissions jb-factur-x jb-object-streams jb-user-password]]
+            [nome.pdfattach :refer [pa-invoice pa-order pa-utf8]]
+            [kin.lang :refer [defn return let set while if do comment + - * < >= == !=]]))
+
+(defn ^I32 bytes-of [^:mut ^Cells out ^Blob b]
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b)) (do (cells-push out (blob-u8 b i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 nibble [^I32 c]
+  (if (>= c 97) (return (- c 87)))
+  (return (- c 48)))
+
+(defn ^I32 same-hex [^Cells got ^Blob h]
+  (if (!= (* (cells-len got) 2) (blob-len h)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len got))
+      (do (if (!= (cells-at got i) (+ (* (nibble (blob-u8 h (* i 2))) 16) (nibble (blob-u8 h (+ (* i 2) 1)))))
+            (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 same-text [^Cells got ^Blob b]
+  (if (!= (cells-len got) (blob-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len got))
+      (do (if (!= (cells-at got i) (blob-u8 b i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(deftest test-algorithm-2b
+  (let [^Cells pw (new-cells) ^Cells salt (new-cells) ^Cells none (new-cells) ^Cells out (new-cells)
+        ^:mut ^I32 i 1]
+    (bytes-of pw (text-blob "user"))
+    (while (< i 9) (do (cells-push salt i) (set i (+ i 1))))
+    (pc-hash pw salt none out)
+    (assert-eq (same-hex out (text-blob "17424b40ead366f7ddef0ff073608aa68ba701714b5cef3409b94c4ffa763726")) 1 "user password, validation salt 1..8")
+    (let [^Cells opw (new-cells) ^Cells osalt (new-cells) ^Cells u (new-cells) ^:mut ^I32 j 0]
+      (bytes-of opw (text-blob "owner-secret"))
+      (set i 9)
+      (while (< i 17) (do (cells-push osalt i) (set i (+ i 1))))
+      (while (< j 48) (do (cells-push u (+ (* j 5) 1)) (set j (+ j 1))))
+      (pc-hash opw osalt u out)
+      (assert-eq (same-hex out (text-blob "97989466c56086e9288d894cf6f14b8a1a52bfa0d13776d16b13db41ccbe38fd")) 1 "owner password over 48 bytes of U"))
+    (let [^Cells empty (new-cells) ^Cells zeros (new-cells) ^:mut ^I32 k 0]
+      (while (< k 8) (do (cells-push zeros 0) (set k (+ k 1))))
+      (pc-hash empty zeros none out)
+      (assert-eq (same-hex out (text-blob "439feba099a63d0d035a1e5fb67ff307329189584956425aff2d3bd3d15edc60")) 1 "the empty password"))))
+
+(deftest test-string-readers
+  (let [^Cells src (new-cells) ^Cells raw (new-cells)]
+    (bytes-of src (text-blob "(a\\(b\\)c (n) \\101\\0612\\n\\\\)x"))
+    (assert-eq (pc-literal src 0 raw) (- (cells-len src) 1) "ends after its closing parenthesis")
+    (assert-eq (same-text raw (text-blob "a(b)c (n) A12\n\\")) 1 "escapes, nesting and octal")
+    (let [^Cells hex (new-cells)]
+      (bytes-of hex (text-blob "<4E6f 6D6>"))
+      (assert-eq (pc-hex hex 0 raw) 10 "a hex string's end")
+      (assert-eq (same-text raw (text-blob "Nom`")) 1 "white space skipped, odd digit padded"))))
+
+(deftest test-the-pass-seals-a-stream
+  (comment "A stream object of 5 bytes becomes IV + one block: /Length 32,")
+  (comment "its other keys and its tail kept.")
+  (let [^Cells src (new-cells) ^Cells res (new-cells) ^Cells w (new-cells) ^Cells st (new-cells)
+        ^:mut ^I32 i 0]
+    (bytes-of src (text-blob "7 0 obj\n<< /Length 5 /Length1 9 >>\nstream\nhello\nendstream\nendobj\n"))
+    (while (< i 240) (do (cells-push w 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i 450) (do (cells-push st 0) (set i (+ i 1))))
+    (pc-object src 0 (cells-len src) res w st)
+    (let [^Cells head (new-cells) ^:mut ^I32 k 0]
+      (while (< k 43) (do (cells-push head (cells-at res k)) (set k (+ k 1))))
+      (assert-eq (same-text head (text-blob "7 0 obj\n<< /Length 32 /Length1 9 >>\nstream\n")) 1 "the length is the sealed one"))
+    (assert-eq (cells-len res) (+ (+ 43 32) 18) "header, IV and one block, tail")))
+
+(deftest test-the-job-table
+  (let [^Cells job (new-cells) ^Cells v (new-cells)]
+    (assert-eq (jb-find (text-blob "encryption")) (jb-encryption) "a job setting's name")
+    (assert-eq (jb-find (text-blob "object-streams")) (jb-object-streams) "the last")
+    (assert-eq (jb-find (text-blob "duplex")) -1 "a numeric setting is not one")
+    (assert-eq (jb-encrypting job) 0 "off by default")
+    (assert-eq (jb-perms job) -4 "every permission by default")
+    (jb-set job (jb-encryption) (text-blob "aes-256"))
+    (assert-eq (jb-encrypting job) 1 "aes-256")
+    (jb-set job (jb-permissions) (text-blob "print, copy,accessibility"))
+    (assert-eq (jb-perms job) (+ -3904 (+ 4 (+ 16 512))) "print, copy and accessibility: bits 3, 5, 10")
+    (jb-set job (jb-permissions) (text-blob "none"))
+    (assert-eq (jb-perms job) -3904 "none, and the last word wins")
+    (bytes-of v (text-blob "print-high"))
+    (assert-eq (jb-perm-bits v 0 (cells-len v)) 2048 "print-high is bit 12")
+    (jb-set job (jb-user-password) (text-blob "secret"))
+    (assert-eq (jb-text job (jb-user-password) v) 1 "a password is kept")
+    (assert-eq (same-text v (text-blob "secret")) 1 "as given")
+    (jb-set job (jb-factur-x) (text-blob "EN 16931"))
+    (assert-eq (jb-fx-level job) 3 "EN 16931 is the fourth level")
+    (assert-eq (jb-packed job) 0 "object streams off")
+    (jb-set job (jb-object-streams) (text-blob "on"))
+    (assert-eq (jb-packed job) 1 "object streams on")))
+
+(deftest test-attachments
+  (let [^Cells job (new-cells) ^Cells order (new-cells) ^Cells v (new-cells)]
+    (jb-attach job (text-blob "z.csv") (text-blob "a,b\n") (text-blob "text/csv") (text-blob "") (text-blob "") (text-blob ""))
+    (jb-attach job (text-blob "factur-x.xml") (text-blob "<x/>") (text-blob "text/xml") (text-blob "Alternative") (text-blob "Invoice") (text-blob "2025-01-31T09:30:00Z"))
+    (assert-eq (jb-attachments job) 2 "two files")
+    (let [^I32 r0 (jb-attachment job 0) ^I32 r1 (jb-attachment job 1)]
+      (assert-eq (jb-relationship job r0) 7 "no relationship is Unspecified")
+      (assert-eq (jb-relationship job r1) 2 "Alternative"))
+    (assert-eq (pa-invoice job) 1 "the invoice is the second")
+    (pa-order job order)
+    (assert-eq (cells-at order 0) 1 "factur-x.xml sorts before z.csv")
+    (let [^I32 second (jb-attachment job 1)]
+      (jb-copy job second (jb-data) v))
+    (assert-eq (same-text v (text-blob "<x/>")) 1 "the bytes")
+    (cells-drop v 0)
+    (cells-push v 195) (cells-push v 169) (cells-push v 116) (cells-push v 195) (cells-push v 169)
+    (pa-utf8 v order)
+    (assert-eq (cells-len order) 3 "three code points")
+    (assert-eq (cells-at order 0) 233 "U+00E9")))

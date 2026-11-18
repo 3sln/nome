@@ -468,6 +468,10 @@ pub struct Config {
     /// nothing can hand one down the call graph. `Engine::new` installs them.
     settings: Vec<(i32, i32)>,
     limits: Vec<(i32, i32)>,
+    /// THE JOB'S NON-NUMERIC INPUTS (D1300): attachments, passwords,
+    /// permissions, Factur-X, object streams -- `nome.pdfjob`'s table, which
+    /// only kin reads or writes.
+    job: port::Cells,
 }
 
 /// The one place the EMBEDDER'S SPELLINGS live.
@@ -569,7 +573,9 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
             vec![(sk::sk_up(), n)]
         }
         _ => panic!("`{}` is not a setting nome has. It has: conformance, pdf-ua, \
-                     duplex, imposition, extensions, n-up, font-sources, forms.", name),
+                     duplex, imposition, extensions, n-up, font-sources, forms, \
+                     encryption, user-password, owner-password, permissions, factur-x, \
+                     object-streams.", name),
     }
 }
 
@@ -605,6 +611,7 @@ impl Default for Config {
             provider: None,
             settings: Vec::new(),
             limits: Vec::new(),
+            job: port::Cells::new(),
             expanders: Vec::new(),
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
@@ -673,10 +680,30 @@ impl Config {
     /// ONE WORD MAY BE TWO SETTINGS: `PDF/A-2a` is a part AND a level, because that
     /// is how a conformance claim is written down.
     pub fn setting(&mut self, name: &str, value: &str) {
+        // A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`,
+        // which checks the value and refuses a misspelling by name.
+        let job_kind = crate::nome::pdfjob::jb_find(name.as_bytes());
+        if job_kind >= 0 {
+            crate::nome::pdfjob::jb_set(&mut self.job, job_kind, value.as_bytes());
+            return;
+        }
         for (kind, v) in setting_named(name, value) {
             self.settings.retain(|(k, _)| *k != kind);
             self.settings.push((kind, v));
         }
+    }
+
+    /// A file the PDF carries (D1300): an embedded file and an associated file
+    /// of the document (ISO 32000-2 14.13). `mime` "" is
+    /// application/octet-stream; `relationship` (Source, Data, Alternative,
+    /// Supplement, EncryptedPayload, FormData, Schema, Unspecified) "" is
+    /// Unspecified; `modified` is UTC `YYYY-MM-DDTHH:MM:SSZ` or "". With
+    /// `setting("factur-x", "EN 16931")` under PDF/A-3, `factur-x.xml` makes a
+    /// Factur-X / ZUGFeRD invoice.
+    pub fn attach(&mut self, name: &str, data: &[u8], mime: &str, relationship: &str,
+                  description: &str, modified: &str) {
+        crate::nome::pdfjob::jb_attach(&mut self.job, name.as_bytes(), data, mime.as_bytes(),
+            relationship.as_bytes(), description.as_bytes(), modified.as_bytes());
     }
 
     /// What this config says a setting is, or the port's answer when it says
@@ -1637,12 +1664,13 @@ impl Engine {
         let mut out = port::Cells::new();
         let pages = p.pages();
         let mut raster_budget=port::Cells::new();crate::nome::limits::lk_budget_copy(&mut d.limit_counters.borrow_mut(),&mut raster_budget);
-        emitfile::ef_emit_budget(&mut paint.steps, &mut paint.colours, &mut paint.borders,
+        emitfile::ef_emit_job(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
             &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,
             p.mode, &mut p.geo, p.prog, pages, &pb, &mut p.svg, bg_base, &fb, &mut p.uni,
             &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
-            baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out, &mut raster_budget, &mut d.cw[8]);
+            baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out, &mut raster_budget, &mut d.cw[8],
+            &mut self.cfg.job.clone());
         d.boxes = Some((boxes, kids, root));
         let mut file = Vec::new();
         for i in 0..port::cells_len(&out) { file.push(port::cells_at(&out, i) as u8); }

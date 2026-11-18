@@ -1,0 +1,402 @@
+;; B4 (D1300): the standard security handler, revision 6 -- AES-256 with
+;; user and owner passwords and permission bits (ISO 32000-2 7.6.4, 7.6.3.3;
+;; `/V 5 /R 6`, the `AESV3` crypt filter).
+;;
+;; THE WRITER DOES NOT KNOW ABOUT ENCRYPTION, AND THIS IS WHY. Every string
+;; and stream in a PDF is encrypted, and nome's writer emits them from a
+;; hundred places that each know their own syntax and none of which should
+;; carry a key. So the file is written in the clear, and `pc-pass` rewrites
+;; it object by object once the catalog is out: it scans each top-level
+;; object's syntax, replaces every string with `<IV || AES-256-CBC(...)>`,
+;; replaces each stream's data the same way and its direct `/Length`, and
+;; records the new offset in the cross-reference arena. Revision 6 needs no
+;; per-object key (7.6.3.3), which is what makes a rewrite this simple. An
+;; object inside an object stream is not touched: the stream that holds it is
+;; encrypted whole (7.5.7). The `/Encrypt` dictionary and the cross-reference
+;; stream are written after the pass and are left in the clear, as 7.6.1 says.
+;;
+;; WHERE THE RANDOMNESS COMES FROM, which the D row states (D510, B4 item
+;; 16). The file key, the four 8-byte salts, the `/Perms` filler and every
+;; IV come from one AES-256 counter-mode generator keyed by SHA-256 of four
+;; `entropy-seed` words and the file identifier. The hosts answer
+;; `entropy-seed` from their platform's CSPRNG, so by default every
+;; encrypted file is fresh; `NOME_FIXED_ENTROPY` fixes the seed, and then the
+;; output is a pure function of the document and the seed -- byte-identical
+;; in four hosts, as the gates need. The identifier is a content hash
+;; (`pm-id`) and is not secret; the seed is the secret.
+(ns nome.pdfcrypt
+  (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32 shr64 shl64]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set
+                               cells-append entropy-seed]]
+            [nome.digest :refer [dg-sha256 dg-sha384 dg-sha512]]
+            [nome.aes :refer [ae-expand ae-block ae-cbc]]
+            [nome.pdfjob :refer [jb-text jb-perms jb-user-password jb-owner-password]]
+            [nome.cryptwords :refer [cw-write cw-cells cw-start cw-size cw-byte
+                                     cw-encrypt-dict cw-enc-u cw-enc-oe cw-enc-ue cw-enc-p
+                                     cw-enc-perms cw-enc-end cw-length-name cw-stream-kw
+                                     cw-stream-tail]]
+            [nome.pdfwrite :refer [pw-open pw-close pw-int pw-hex-string pw-objects
+                                   pw-offset]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * quot rem < > <= >= == != and or
+                              bit-and]]))
+
+;; The crypt state: the file key (32), U (48), O (48), UE (32), OE (32),
+;; Perms (16), P, and the generator's counter -- then the generator's AES-256
+;; key schedule (240) from `pc-rng`.
+(defn ^:pub ^I32 pc-key [] (return 0))
+(defn ^:pub ^I32 pc-u [] (return 32))
+(defn ^:pub ^I32 pc-o [] (return 80))
+(defn ^:pub ^I32 pc-ue [] (return 128))
+(defn ^:pub ^I32 pc-oe [] (return 160))
+(defn ^:pub ^I32 pc-perms [] (return 192))
+(defn ^:pub ^I32 pc-p [] (return 208))
+(defn ^:pub ^I32 pc-counter [] (return 209))
+(defn ^:pub ^I32 pc-rng [] (return 210))
+
+(defn ^I32 pc-slice [^Cells from ^I32 at ^I32 n ^:mut ^Cells out]
+  (cells-drop out 0)
+  (cells-append out from at n)
+  (return 0))
+
+(defn ^:pub ^I32 pc-seed [^Cells file-id ^:mut ^Cells st]
+  (comment "Keys the generator: SHA-256 of four seed words, little-endian,")
+  (comment "and the file identifier.")
+  (let [^Cells material (new-cells) ^Cells seedhash (new-cells) ^Cells w (new-cells)
+        ^:mut ^I32 k 0]
+    (while (< k 4)
+      (do (let [^I64 s (entropy-seed) ^:mut ^I32 b 0]
+            (while (< b 8)
+              (do (cells-push material (i32 (bit-and (shr64 s (* b 8)) (i64 255))))
+                  (set b (+ b 1)))))
+          (set k (+ k 1))))
+    (cells-append material file-id 0 (cells-len file-id))
+    (dg-sha256 material seedhash)
+    (ae-expand seedhash 0 8 w)
+    (cells-drop st 0)
+    (set k 0)
+    (while (< k (pc-rng)) (do (cells-push st 0) (set k (+ k 1))))
+    (cells-append st w 0 (cells-len w)))
+  (return 0))
+
+(defn ^:pub ^I32 pc-random [^:mut ^Cells st ^:mut ^Cells out ^I32 n]
+  (comment "Appends `n` generator bytes: AES-256 of a 128-bit counter.")
+  (let [^Cells w (new-cells) ^Cells block (new-cells) ^Cells tmp (new-cells)
+        ^:mut ^I32 got 0]
+    (cells-append w st (pc-rng) 240)
+    (while (< got n)
+      (do (let [^I32 ctr (cells-at st (pc-counter)) ^:mut ^I32 j 0]
+            (cells-drop block 0)
+            (while (< j 12) (do (cells-push block 0) (set j (+ j 1))))
+            (cells-push block (rem (quot ctr 16777216) 256))
+            (cells-push block (rem (quot ctr 65536) 256))
+            (cells-push block (rem (quot ctr 256) 256))
+            (cells-push block (rem ctr 256))
+            (ae-block w block 0 tmp)
+            (set j 0)
+            (while (and (< j 16) (< got n))
+              (do (cells-push out (cells-at block j)) (set j (+ j 1)) (set got (+ got 1))))
+            (cells-set st (pc-counter) (+ ctr 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 pc-hash [^Cells pw ^Cells salt ^Cells udata ^:mut ^Cells out]
+  (comment "ISO 32000-2 7.6.4.3.4, Algorithm 2.B: SHA-256 of password, salt")
+  (comment "and user data, then at least 64 rounds of AES-128-CBC over 64")
+  (comment "copies of (password, K, user data), each round's digest chosen")
+  (comment "by the first 16 bytes of its ciphertext mod 3 -- until round")
+  (comment "i >= 64 leaves a last byte no greater than i - 32.")
+  (let [^Cells input (new-cells) ^Cells k (new-cells) ^Cells k1 (new-cells)
+        ^Cells e (new-cells) ^Cells w (new-cells)
+        ^:mut ^I32 round 0 ^:mut ^I32 done 0]
+    (cells-append input pw 0 (cells-len pw))
+    (cells-append input salt 0 (cells-len salt))
+    (cells-append input udata 0 (cells-len udata))
+    (dg-sha256 input k)
+    (while (== done 0)
+      (do (cells-drop k1 0)
+          (let [^:mut ^I32 c 0]
+            (while (< c 64)
+              (do (cells-append k1 pw 0 (cells-len pw))
+                  (cells-append k1 k 0 (cells-len k))
+                  (cells-append k1 udata 0 (cells-len udata))
+                  (set c (+ c 1)))))
+          (ae-expand k 0 4 w)
+          (cells-drop e 0)
+          (ae-cbc w k 16 k1 0 (cells-len k1) 0 e)
+          (let [^:mut ^I32 sum 0 ^:mut ^I32 b 0]
+            (while (< b 16) (do (set sum (+ sum (cells-at e b))) (set b (+ b 1))))
+            (if (== (rem sum 3) 0) (dg-sha256 e k))
+            (if (== (rem sum 3) 1) (dg-sha384 e k))
+            (if (== (rem sum 3) 2) (dg-sha512 e k)))
+          (set round (+ round 1))
+          (if (>= round 64)
+            (if (<= (cells-at e (- (cells-len e) 1)) (- round 32)) (set done 1)))))
+    (pc-slice k 0 32 out))
+  (return 0))
+
+(defn ^I32 pc-wrap [^Cells key ^Cells file-key ^:mut ^Cells st ^I32 at]
+  (comment "`/UE` and `/OE`: the file key under AES-256-CBC, zero IV, no")
+  (comment "padding (Algorithms 8 and 9, step b).")
+  (let [^Cells w (new-cells) ^Cells zero (new-cells) ^Cells c (new-cells) ^:mut ^I32 i 0]
+    (while (< i 16) (do (cells-push zero 0) (set i (+ i 1))))
+    (ae-expand key 0 8 w)
+    (ae-cbc w zero 0 file-key 0 32 0 c)
+    (set i 0)
+    (while (< i 32) (do (cells-set st (+ at i) (cells-at c i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pc-setup [^Cells job ^Cells file-id ^:mut ^Cells st]
+  (comment "Every value of the `/Encrypt` dictionary, ISO 32000-2 Algorithms")
+  (comment "8, 9 and 10. With no owner password the owner's is 32 generator")
+  (comment "bytes nobody knows, so the permissions hold.")
+  (pc-seed file-id st)
+  (let [^Cells upw (new-cells) ^Cells opw (new-cells) ^Cells file-key (new-cells)
+        ^Cells salts (new-cells) ^Cells hash (new-cells) ^Cells none (new-cells)
+        ^Cells u (new-cells) ^Cells part (new-cells) ^:mut ^I32 i 0]
+    (jb-text job (jb-user-password) upw)
+    (if (== (jb-text job (jb-owner-password) opw) 0)
+      (pc-random st opw 32))
+    (pc-random st file-key 32)
+    (pc-random st salts 32)
+    (while (< i 32) (do (cells-set st (+ (pc-key) i) (cells-at file-key i)) (set i (+ i 1))))
+    (comment "Algorithm 8: U = hash(user, validation salt) | salts; UE.")
+    (pc-slice salts 0 8 part)
+    (pc-hash upw part none hash)
+    (cells-append u hash 0 32)
+    (cells-append u salts 0 16)
+    (set i 0)
+    (while (< i 48) (do (cells-set st (+ (pc-u) i) (cells-at u i)) (set i (+ i 1))))
+    (pc-slice salts 8 8 part)
+    (pc-hash upw part none hash)
+    (pc-wrap hash file-key st (pc-ue))
+    (comment "Algorithm 9: O = hash(owner, validation salt, U) | salts; OE.")
+    (pc-slice salts 16 8 part)
+    (pc-hash opw part u hash)
+    (set i 0)
+    (while (< i 32) (do (cells-set st (+ (pc-o) i) (cells-at hash i)) (set i (+ i 1))))
+    (set i 0)
+    (while (< i 16) (do (cells-set st (+ (+ (pc-o) 32) i) (cells-at salts (+ 16 i))) (set i (+ i 1))))
+    (pc-slice salts 24 8 part)
+    (pc-hash opw part u hash)
+    (pc-wrap hash file-key st (pc-oe))
+    (comment "Algorithm 10: Perms = AES-256-ECB(P low byte first, FF x4, T,")
+    (comment "a, d, b, four random bytes).")
+    (let [^I32 p (jb-perms job) ^I64 pu (bit-and (i64 p) (- (shl64 (i64 1) 32) (i64 1)))
+          ^Cells block (new-cells) ^Cells w (new-cells) ^Cells tmp (new-cells)]
+      (cells-set st (pc-p) p)
+      (set i 0)
+      (while (< i 4)
+        (do (cells-push block (i32 (bit-and (shr64 pu (* i 8)) (i64 255)))) (set i (+ i 1))))
+      (cells-push block 255) (cells-push block 255) (cells-push block 255) (cells-push block 255)
+      (cells-push block 84) (cells-push block 97) (cells-push block 100) (cells-push block 98)
+      (pc-random st block 4)
+      (ae-expand file-key 0 8 w)
+      (ae-block w block 0 tmp)
+      (set i 0)
+      (while (< i 16) (do (cells-set st (+ (pc-perms) i) (cells-at block i)) (set i (+ i 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 pc-dict [^:mut ^Cells out ^:mut ^Cells xref ^Cells st]
+  (comment "The `/Encrypt` dictionary, in the clear; its object number.")
+  (let [^I32 obj (pw-open out xref) ^Cells v (new-cells)]
+    (cw-write out (cw-encrypt-dict))
+    (pc-slice st (pc-o) 48 v) (pw-hex-string out v)
+    (cw-write out (cw-enc-u)) (pc-slice st (pc-u) 48 v) (pw-hex-string out v)
+    (cw-write out (cw-enc-oe)) (pc-slice st (pc-oe) 32 v) (pw-hex-string out v)
+    (cw-write out (cw-enc-ue)) (pc-slice st (pc-ue) 32 v) (pw-hex-string out v)
+    (cw-write out (cw-enc-p)) (pw-int out (cells-at st (pc-p)))
+    (cw-write out (cw-enc-perms)) (pc-slice st (pc-perms) 16 v) (pw-hex-string out v)
+    (cw-write out (cw-enc-end))
+    (pw-close out)
+    (return obj)))
+
+;; ------------------------------------------------------------ the pass
+
+(defn ^I32 pc-seal [^Cells w ^:mut ^Cells st ^Cells plain ^I32 at ^I32 n ^:mut ^Cells out]
+  (comment "AESV3, ISO 32000-2 7.6.3.3: a fresh 16-byte IV, then CBC with")
+  (comment "padding, appended to `out`.")
+  (let [^Cells iv (new-cells)]
+    (pc-random st iv 16)
+    (cells-append out iv 0 16)
+    (ae-cbc w iv 0 plain at n 1 out))
+  (return 0))
+
+(defn ^:pub ^I32 pc-white [^I32 c]
+  (if (or (== c 0) (or (== c 9) (or (== c 10) (or (== c 12) (or (== c 13) (== c 32)))))) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pc-delim [^I32 c]
+  (if (or (== c 40) (or (== c 41) (or (== c 60) (or (== c 62) (or (== c 91) (or (== c 93)
+        (or (== c 123) (or (== c 125) (or (== c 47) (== c 37)))))))))) (return 1))
+  (return 0))
+
+(defn ^I32 pc-hexval [^I32 c]
+  (if (and (>= c 48) (<= c 57)) (return (- c 48)))
+  (if (and (>= c 65) (<= c 70)) (return (- c 55)))
+  (if (and (>= c 97) (<= c 102)) (return (- c 87)))
+  (return -1))
+
+(defn ^:pub ^I32 pc-literal [^Cells src ^I32 at ^:mut ^Cells raw]
+  (comment "A literal string's bytes, ISO 32000-1 7.3.4.2, from the `(` at")
+  (comment "`at`; answers where the string ends. Escapes, balanced")
+  (comment "parentheses, octal, line continuations; an unescaped end of line")
+  (comment "is one LF.")
+  (cells-drop raw 0)
+  (let [^:mut ^I32 i (+ at 1) ^:mut ^I32 level 1]
+    (while (> level 0)
+      (let [^I32 c (cells-at src i)]
+        (if (== c 92)
+          (let [^I32 e (cells-at src (+ i 1))]
+            (set i (+ i 2))
+            (if (== e 110) (cells-push raw 10))
+            (if (== e 114) (cells-push raw 13))
+            (if (== e 116) (cells-push raw 9))
+            (if (== e 98) (cells-push raw 8))
+            (if (== e 102) (cells-push raw 12))
+            (if (or (== e 40) (or (== e 41) (== e 92))) (cells-push raw e))
+            (if (and (>= e 48) (<= e 55))
+              (let [^:mut ^I32 v (- e 48) ^:mut ^I32 more 0]
+                (while (and (< more 2) (and (>= (cells-at src i) 48) (<= (cells-at src i) 55)))
+                  (do (set v (+ (* v 8) (- (cells-at src i) 48)))
+                      (set i (+ i 1)) (set more (+ more 1))))
+                (cells-push raw (rem v 256))))
+            (if (and (== e 13) (== (cells-at src i) 10)) (set i (+ i 1)))
+            (if (and (!= e 110) (and (!= e 114) (and (!= e 116) (and (!= e 98) (and (!= e 102)
+                  (and (!= e 40) (and (!= e 41) (and (!= e 92) (and (or (< e 48) (> e 55))
+                  (and (!= e 13) (!= e 10)))))))))))
+              (cells-push raw e)))
+          (do (if (== c 40) (set level (+ level 1)))
+              (if (== c 41) (set level (- level 1)))
+              (if (and (== c 13) (== (cells-at src (+ i 1)) 10))
+                (set i (+ i 1)))
+              (if (> level 0)
+                (if (== c 13) (cells-push raw 10) (cells-push raw c)))
+              (set i (+ i 1))))))
+    (return i)))
+
+(defn ^:pub ^I32 pc-hex [^Cells src ^I32 at ^:mut ^Cells raw]
+  (comment "A hexadecimal string's bytes from the `<` at `at`, 7.3.4.3: white")
+  (comment "space skipped, an odd final digit followed by 0. Answers its end.")
+  (cells-drop raw 0)
+  (let [^:mut ^I32 i (+ at 1) ^:mut ^I32 high -1]
+    (while (!= (cells-at src i) 62)
+      (do (let [^I32 v (pc-hexval (cells-at src i))]
+            (if (>= v 0)
+              (if (< high 0)
+                (set high v)
+                (do (cells-push raw (+ (* high 16) v)) (set high -1)))))
+          (set i (+ i 1))))
+    (if (>= high 0) (cells-push raw (* high 16)))
+    (return (+ i 1))))
+
+(defn ^I32 pc-is-word [^Cells src ^I32 at ^I32 end ^I32 word]
+  (if (> (+ at (cw-size word)) end) (return 0))
+  (return (cw-cells src at (cw-size word) word)))
+
+(defn ^:pub ^I32 pc-object [^Cells src ^I32 start ^I32 end ^:mut ^Cells res
+                            ^Cells w ^:mut ^Cells st]
+  (comment "One top-level object rewritten onto `res`: its strings and")
+  (comment "stream data sealed, a stream's direct `/Length` made the sealed")
+  (comment "length. Bytes after its `endobj` are copied as they are.")
+  (let [^:mut ^I32 objend end ^:mut ^I32 i start ^:mut ^I32 limit 0
+        ^:mut ^I32 stream 0 ^:mut ^I32 data -1 ^Cells dict (new-cells)
+        ^Cells raw (new-cells) ^:mut ^I32 depth 0 ^:mut ^I32 want-len 0
+        ^:mut ^I32 lenpos -1 ^:mut ^I32 lendigits 0]
+    (comment "Where `endobj` ends: back over white space from `end`.")
+    (while (and (> objend start) (== (pc-white (cells-at src (- objend 1))) 1))
+      (set objend (- objend 1)))
+    (set objend (+ objend 1))
+    (if (> objend end) (set objend end))
+    (if (and (>= (- objend start) 18) (== (pc-is-word src (- objend 18) objend (cw-stream-tail)) 1))
+      (set stream 1))
+    (set limit objend)
+    (comment "The `N G obj` line, as it is.")
+    (while (!= (cells-at src i) 10) (do (cells-push res (cells-at src i)) (set i (+ i 1))))
+    (cells-push res 10)
+    (set i (+ i 1))
+    (while (and (< i limit) (< data 0))
+      (let [^I32 c (cells-at src i)]
+        (if (== c 40)
+          (do (set i (pc-literal src i raw))
+              (let [^Cells sealed (new-cells)]
+                (pc-seal w st raw 0 (cells-len raw) sealed)
+                (pw-hex-string dict sealed))
+              (set want-len 0))
+          (if (== c 60)
+            (if (== (cells-at src (+ i 1)) 60)
+              (do (cells-push dict 60) (cells-push dict 60) (set depth (+ depth 1)) (set i (+ i 2)))
+              (do (set i (pc-hex src i raw))
+                  (let [^Cells hsealed (new-cells)]
+                    (pc-seal w st raw 0 (cells-len raw) hsealed)
+                    (pw-hex-string dict hsealed))
+                  (set want-len 0)))
+            (if (and (== c 62) (== (cells-at src (+ i 1)) 62))
+              (do (cells-push dict 62) (cells-push dict 62) (set depth (- depth 1)) (set i (+ i 2)))
+              (if (== c 47)
+                (let [^I32 name-at i]
+                  (cells-push dict c)
+                  (set i (+ i 1))
+                  (while (and (< i limit) (and (== (pc-white (cells-at src i)) 0) (== (pc-delim (cells-at src i)) 0)))
+                    (do (cells-push dict (cells-at src i)) (set i (+ i 1))))
+                  (set want-len 0)
+                  (if (and (== depth 1) (and (== stream 1) (== (- i name-at) (cw-size (cw-length-name)))))
+                    (if (== (cw-cells src name-at (- i name-at) (cw-length-name)) 1) (set want-len 1))))
+                (if (and (== want-len 1) (and (>= c 48) (<= c 57)))
+                  (do (set lenpos (cells-len dict))
+                      (while (and (>= (cells-at src i) 48) (<= (cells-at src i) 57))
+                        (do (cells-push dict (cells-at src i)) (set i (+ i 1))
+                            (set lendigits (+ lendigits 1))))
+                      (set want-len 0))
+                  (if (and (== stream 1)
+                           (and (== c 115) (and (== (pc-is-word src i limit (cw-stream-kw)) 1)
+                                (or (== (cells-at src (+ i 6)) 10) (== (cells-at src (+ i 6)) 13)))))
+                    (do (cells-append dict src i 6)
+                        (set i (+ i 6))
+                        (if (== (cells-at src i) 13) (do (cells-push dict 13) (set i (+ i 1))))
+                        (cells-push dict 10)
+                        (set data (+ i 1)))
+                    (do (if (and (== (pc-white c) 0) (== want-len 1)) (set want-len 0))
+                        (cells-push dict c)
+                        (set i (+ i 1)))))))))))
+    (if (>= data 0)
+      (let [^I32 n (- (- objend 18) data) ^I32 sealed-len (+ 16 (* 16 (+ (quot n 16) 1)))]
+        (if (>= lenpos 0)
+          (do (cells-append res dict 0 lenpos)
+              (pw-int res sealed-len)
+              (cells-append res dict (+ lenpos lendigits) (- (cells-len dict) (+ lenpos lendigits))))
+          (cells-append res dict 0 (cells-len dict)))
+        (pc-seal w st src data n res)
+        (cells-append res src (- objend 18) (- end (- objend 18))))
+      (do (cells-append res dict 0 (cells-len dict))
+          (cells-append res src i (- end i)))))
+  (return 0))
+
+(defn ^:pub ^I32 pc-pass [^:mut ^Cells out ^:mut ^Cells xref ^:mut ^Cells st]
+  (comment "Every object written so far, sealed in place, offsets moved.")
+  (let [^Cells order (new-cells) ^Cells w (new-cells) ^Cells res (new-cells)
+        ^:mut ^I32 obj 1]
+    (ae-expand st (pc-key) 8 w)
+    (comment "The objects in the file, by offset: insertion from the end,")
+    (comment "which is linear when numbers mostly follow offsets.")
+    (while (< obj (pw-objects xref))
+      (do (if (== (cells-at xref (* obj 2)) 1)
+            (let [^:mut ^I32 j (cells-len order)]
+              (cells-push order obj)
+              (while (and (> j 0) (> (pw-offset xref (cells-at order (- j 1))) (pw-offset xref obj)))
+                (do (cells-set order j (cells-at order (- j 1)))
+                    (set j (- j 1))))
+              (cells-set order j obj)))
+          (set obj (+ obj 1))))
+    (if (== (cells-len order) 0) (return 0))
+    (cells-append res out 0 (pw-offset xref (cells-at order 0)))
+    (let [^:mut ^I32 k 0]
+      (while (< k (cells-len order))
+        (do (let [^I32 o (cells-at order k) ^I32 start (pw-offset xref o)
+                  ^:mut ^I32 end (cells-len out)]
+              (if (< (+ k 1) (cells-len order)) (set end (pw-offset xref (cells-at order (+ k 1)))))
+              (cells-set xref (+ (* o 2) 1) (cells-len res))
+              (pc-object out start end res w st))
+            (set k (+ k 1)))))
+    (cells-drop out 0)
+    (cells-append out res 0 (cells-len res)))
+  (return 0))

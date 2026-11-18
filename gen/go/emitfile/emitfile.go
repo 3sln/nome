@@ -447,6 +447,10 @@ func EfFile(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cell
 }
 
 func EfFileFields(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells) int32 {
+	return EfFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, port.NewCells())
+}
+
+func EfFileJob(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells) int32 {
 	if pdfdl.PdPages(index) <= 0 {
 		return -1
 	}
@@ -498,7 +502,7 @@ func EfFileFields(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *por
 		EfWidgets(geo, prog, fields, annots, tags)
 	}
 	EfBookmarks(boxes, nodes, text, t, rows, placed, geo, prog, marks, mbytes)
-	if pdfdl.PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, port.NewCells(), port.NewCells(), port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields) < 0 {
+	if pdfdl.PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, port.NewCells(), port.NewCells(), port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields, job) < 0 {
 		port.CellsDrop(out, 0)
 		return -1
 	}
@@ -549,6 +553,12 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 }
 
 func EfEmitBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells) int32 {
+	return EfEmitJob(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, port.NewCells())
+}
+
+func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells) int32 {
+	// `ef-emit-budget` with the job's non-numeric inputs (`nome.pdfjob`):
+	// attachments, encryption, object streams, Factur-X (B4, D1300).
 	sheetplan.IpCheck(settings.SkOf(settings.SkMode()), settings.SkOf(settings.SkUp()), tagged.StEnabled())
 	var imgbytes *port.Cells = port.NewCells()
 	var images *port.Cells = port.NewCells()
@@ -581,7 +591,7 @@ func EfEmitBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 	svgalternative.SlApply(svgprepared, paintimages, tags)
 	EfImageRows(pictures, imgbytes, images)
 	emitloop.EpPagesFields(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields)
-	return EfFileFields(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields)
+	return EfFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job)
 }
 
 func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells) int32 {

@@ -5,6 +5,8 @@
 package port
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -192,7 +194,13 @@ func EntropySeed() int64 {
 		seed, _ := strconv.ParseInt(v, 10, 64)
 		return seed
 	}
-	return int64(time.Now().Nanosecond())
+	// THE PLATFORM'S CSPRNG (D1300): an encrypted PDF's file key and salts
+	// are generated from this, so a clock reading is not enough.
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(fmt.Sprintf("entropy-seed: the platform's random source failed: %v", err))
+	}
+	return int64(binary.LittleEndian.Uint64(b[:]))
 }
 
 // @kin:link:form:limit-of: {:template "port.LimitOf({0})" :import "nome/port" :arity 1}

@@ -14,6 +14,12 @@ static string Caught(System.Action f) {
     }
 }
 
+static string Fnv(byte[] b) {
+    uint h = 2166136261;
+    foreach (byte c in b) { h ^= c; h = unchecked(h * 16777619); }
+    return b.Length + ":" + h;
+}
+
 static int KindOf(string s) {
     switch (s) {
         case "font-sources": return nome.Settings.SkFontSources();
@@ -79,6 +85,19 @@ if (arg == "extensions-on") {
     icfg.Setting("pdf-ua", "yes");
     new nome.Engine(icfg);
     System.Console.WriteLine(nome.Settings.SkClaim());
+} else if (arg == "job-pdf") {
+    // D1300: see the Go arm.
+    string src = "<!doctype html><html lang=en><head><title>Job</title><meta name=\"dcterms.modified\" content=\"2025-01-31T09:30:00Z\"><style>@page{size:300px 200px;margin:20px}body{font:12px sans-serif}</style></head><body><p>Invoice total 100 EUR</p></body></html>";
+    var u = System.Text.Encoding.UTF8;
+    var enc = nome.Engine.NewConfig().Setting("encryption", "aes-256").Setting("user-password", "u")
+        .Setting("owner-password", "o").Setting("permissions", "print,copy").Setting("object-streams", "on")
+        .Attach("data.csv", u.GetBytes("a,b\n1,2\n"), "text/csv", "Data", "Export", "");
+    var fx = nome.Engine.NewConfig().Setting("conformance", "PDF/A-3b").Setting("factur-x", "EN 16931")
+        .Attach("factur-x.xml", u.GetBytes("<x/>"), "text/xml", "Alternative", "Invoice", "2025-01-31T09:30:00Z");
+    System.Console.WriteLine(Fnv(new nome.Engine(enc).Render(src, new nome.Medium(51200, 64000, 64000, 0, 0))) + " "
+        + Fnv(new nome.Engine(fx).Render(src, new nome.Medium(51200, 64000, 64000, 0, 0))));
+} else if (arg == "bad-attach") {
+    System.Console.WriteLine(Caught(() => nome.Engine.NewConfig().Attach("a.txt", new byte[0], "", "Other", "", "")));
 } else if (arg.StartsWith("bad-spelling-")) {
     string rest = arg.Substring("bad-spelling-".Length);
     int eq = rest.IndexOf('=');

@@ -17,12 +17,22 @@ variables; wasm uses configuration without an environment.
 | `imposition` | `cut` | `fold` requires two-up; see below |
 | `duplex` | `simplex` | `flip-long-edge`, `flip-short-edge` |
 | `forms` | `static` | `interactive` makes HTML controls fillable AcroForm fields; see below |
+| `encryption` | `none` | `aes-256` writes the ISO 32000-2 revision 6 security handler; see below |
+| `user-password` | none | Text needed to open an encrypted file; needs `encryption: aes-256` |
+| `owner-password` | none | Text that lifts the permissions; needs `encryption: aes-256` |
+| `permissions` | `all` | `none`, or a comma list of `print`, `print-high`, `modify`, `copy`, `annotate`, `fill-forms`, `accessibility`, `assemble` |
+| `factur-x` | `none` | `MINIMUM`, `BASIC WL`, `BASIC`, `EN 16931`, `EXTENDED`, `XRECHNUNG`; needs `PDF/A-3` and the invoice XML attached |
+| `object-streams` | `off` | `on` packs every dictionary into object streams with a cross-reference stream |
+
+Files to embed are added with Config's attach method; see below.
 
 Names and values are case-sensitive API strings; use the exact profile spelling
 `PDF/A-2a`. Configuration errors refuse by name. These are independent choices:
 selecting PDF/A does not turn on extensions, and a profile claim is not a claim
 that an external certification suite has passed. PDF/A-1 transparency and
-interpolated-image combinations can refuse; tagged n-up refuses as described
+interpolated-image combinations can refuse; PDF/A-1 output carries a `/CIDSet`
+for every embedded font and a classic cross-reference table (PDF 1.4 has no
+object or cross-reference streams). Tagged n-up refuses as described
 below. Supply semantic HTML, document language and title for accessible output.
 
 Numeric bounds use Config's limit method. The [limits table](limits.md) is
@@ -165,6 +175,93 @@ claim) refuses `forms-tagged-pdf` when the document has a control, because
 PDF/UA 7.18.4 requires widget annotations nested in `Form` structure elements
 that this slice does not yet build; n-up refuses `forms-imposition`. A document
 without controls is byte-identical in both modes.
+
+## Attachments and Factur-X
+
+Every binding's config can attach files: a name, the bytes, and optionally a
+MIME type (default `application/octet-stream`), an ISO 32000-2 `AFRelationship`
+(`Source`, `Data`, `Alternative`, `Supplement`, `EncryptedPayload`, `FormData`,
+`Schema`; default `Unspecified`), a description, and a modification date in UTC
+`YYYY-MM-DDTHH:MM:SSZ`.
+
+| Binding | Call |
+| --- | --- |
+| Go | `cfg.Attach(nome.Attachment{Name: "factur-x.xml", Data: xml, MIME: "text/xml", Relationship: "Alternative"})` |
+| Rust | `cfg.attach("factur-x.xml", &xml, "text/xml", "Alternative", "Invoice", "")` |
+| Java | `cfg.attach("factur-x.xml", xml, "text/xml", "Alternative", "Invoice", "")` |
+| C# | `cfg.Attach("factur-x.xml", xml, "text/xml", "Alternative", "Invoice")` |
+| C / C++ | `nome_config_attach(...)` / `cfg.attach("factur-x.xml", bytes, "text/xml", "Alternative")` |
+| JS (wasm) | `cfg.attach("factur-x.xml", bytes, {mime: "text/xml", relationship: "Alternative"})` |
+| pod | `(config-attach cfg "factur-x.xml" xml-text "text/xml" "Alternative" "" "")` |
+| CLI | `--attach invoice/factur-x.xml,Alternative,text/xml` |
+
+Each file is an ISO 32000-1 §7.11.4 embedded file stream (deflated, with
+`/Params` holding `/Size`, the MD5 `/CheckSum` and, from the attachment or the
+document's `dcterms.modified`, `/ModDate`) and a file specification with `/F`,
+`/UF`, `/Desc` and `/AFRelationship`; the catalog names them in its
+`/EmbeddedFiles` name tree, sorted by name, and lists them in `/AF`. A name
+given twice refuses `attachment-duplicate-name`; an unknown relationship, a
+MIME type without one `/`, or a malformed date refuse when attached. PDF/A-1
+and PDF/A-2 claims refuse `attachments-pdfa-part` (only PDF/A-3 may carry
+arbitrary files).
+
+FACTUR-X / ZUGFeRD 2.x: claim `PDF/A-3b` (or `3a`/`3u`), set `factur-x` to the
+profile, and attach the CII XML as `factur-x.xml` (or `xrechnung.xml`,
+`zugferd-invoice.xml`), usually with relationship `Alternative` (France, EN
+16931 and above) or `Data` (Germany, MINIMUM and BASIC WL). The XMP then
+declares the Factur-X PDF/A extension schema and `fx:DocumentType` `INVOICE`,
+`fx:DocumentFileName`, `fx:Version` `1.0` and `fx:ConformanceLevel` beside
+`pdfaid` part 3 (and PDF/UA's schema, in the same bag, under `pdf-ua: yes`).
+Without PDF/A-3 it refuses `factur-x-needs-pdfa-3`; without the XML,
+`factur-x-needs-invoice-xml`. nome does not validate the XML against the
+Factur-X schematron; that is the invoice producer's step. (`bb engine` runs
+veraPDF and Mustang on a sample invoice when they are installed.)
+
+## Encryption
+
+`encryption: aes-256` writes the standard security handler of ISO 32000-2
+§7.6.4, revision 6 (`/V 5 /R 6`, crypt filter `AESV3`): every string and stream
+is AES-256-CBC with its own IV, and the catalog declares Adobe extension level
+8. `user-password` is needed to open the file (none: it opens without one);
+`owner-password` lifts the restrictions (none: a random one nobody knows, so
+the permissions hold). Passwords are UTF-8 as given (no SASLprep) and are cut to
+127 bytes, as the standard says. `permissions` grants ISO 32000-2 Table 22's
+bits; the default grants all of them, `none` none.
+
+| Word | Bit | Allows |
+| --- | --- | --- |
+| `print` | 3 | printing |
+| `modify` | 4 | other changes |
+| `copy` | 5 | copying text and graphics |
+| `annotate` | 6 | comments and form filling |
+| `fill-forms` | 9 | filling existing fields |
+| `accessibility` | 10 | extraction for accessibility |
+| `assemble` | 11 | inserting, rotating and deleting pages |
+| `print-high` | 12 | faithful high-quality printing |
+
+PDF/A forbids encryption: any PDF/A claim refuses `encryption-pdfa`. PDF/UA
+requires the accessibility bit (ISO 14289-1 7.16): `pdf-ua: yes` without it
+refuses `encryption-pdf-ua-accessibility`. A password or permission list
+without `encryption: aes-256` refuses `encryption-not-enabled`. Object streams
+and attachments combine with encryption.
+
+The file key, salts and IVs come from the hosts' `entropy-seed`, which is the
+platform's CSPRNG (Go `crypto/rand`, Java `SecureRandom`, .NET
+`RandomNumberGenerator`, Rust `/dev/urandom` or std's OS-seeded keys), mixed
+with the file identifier in kin. Every encrypted file therefore has fresh keys.
+`NOME_FIXED_ENTROPY` fixes the seed for tests, which then get byte-identical
+files in four hosts; it must not be set in production. The wasm binding
+(`wasm32-unknown-unknown`) has no random source, so encryption there refuses
+`entropy-unavailable`; encrypt with a native binding.
+
+## Object streams
+
+`object-streams: on` moves every dictionary that is not a stream into ISO
+32000-1 §7.5.7 object streams of up to 200 objects and writes a
+cross-reference stream (§7.5.8), which makes small documents smaller. Tagged
+output already packs its structure tree; this packs the rest. PDF/A-1 refuses
+`object-streams-pdfa-1`. The default, `off`, is byte-identical to earlier
+releases.
 
 ## Concurrent Go execution
 

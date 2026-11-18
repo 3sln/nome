@@ -210,6 +210,13 @@ sliced rather than split.
 
 ### B4 — E-invoicing and PDF output that invoices need
 
+DONE (D1300): items 14-18. Attachments are a config call in every binding,
+not resolver-fetched; `<a rel=attachment>` is not done. Encryption derives its
+keys from the hosts' CSPRNG seed and the file identifier (the D row states
+it); the wasm binding refuses it for want of a random source. veraPDF and
+Mustang validate the output (PDF/A-1/2/3, Factur-X EN 16931); veraPDF also
+found link annotations without `/Contents` under PDF/UA, pre-existing.
+
 Coordinate catalogue and writer changes with the concurrent AcroForms work.
 
 14. **PDF/A-3 associated files: Factur-X / ZUGFeRD hybrid invoices**.

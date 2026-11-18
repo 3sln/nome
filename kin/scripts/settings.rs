@@ -104,6 +104,31 @@ fn main() {
         cfg.setting("pdf-ua", "yes");
         let _eng = nome_api::Engine::new(&cfg);
         println!("{}", settings::sk_claim());
+    } else if arg == "job-pdf" {
+        // D1300: see the Go arm.
+        let src = "<!doctype html><html lang=en><head><title>Job</title><meta name=\"dcterms.modified\" content=\"2025-01-31T09:30:00Z\"><style>@page{size:300px 200px;margin:20px}body{font:12px sans-serif}</style></head><body><p>Invoice total 100 EUR</p></body></html>";
+        let m = || nome_api::Medium { inline: 51200, first_room: 64000, next_room: 64000, mode: 0, dir: 0 };
+        let fnv = |b: &[u8]| -> String {
+            let mut h: u32 = 2166136261;
+            for c in b { h ^= *c as u32; h = h.wrapping_mul(16777619); }
+            format!("{}:{}", b.len(), h)
+        };
+        let mut enc = nome_api::Config::new();
+        enc.setting("encryption", "aes-256"); enc.setting("user-password", "u");
+        enc.setting("owner-password", "o"); enc.setting("permissions", "print,copy");
+        enc.setting("object-streams", "on");
+        enc.attach("data.csv", b"a,b\n1,2\n", "text/csv", "Data", "Export", "");
+        let mut fx = nome_api::Config::new();
+        fx.setting("conformance", "PDF/A-3b"); fx.setting("factur-x", "EN 16931");
+        fx.attach("factur-x.xml", b"<x/>", "text/xml", "Alternative", "Invoice", "2025-01-31T09:30:00Z");
+        let a = fnv(&nome_api::Engine::new(&enc).render(src, m()));
+        let b = fnv(&nome_api::Engine::new(&fx).render(src, m()));
+        println!("{} {}", a, b);
+    } else if arg == "bad-attach" {
+        println!("{}", caught(|| {
+            let mut cfg = nome_api::Config::new();
+            cfg.attach("a.txt", b"", "", "Other", "", "");
+        }));
     } else if let Some(rest) = arg.strip_prefix("bad-spelling-") {
         // AND AN UNKNOWN SPELLING IS A NAMED ERROR, for the reason
         // `setting-refused` gives: a host that passed a word nome does not know has

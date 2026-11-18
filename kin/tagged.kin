@@ -18,7 +18,8 @@
             [nome.tags :refer [tag-input tag-select tag-textarea tag-button tag-svg tag-img tag-dt tag-dd tag-a]]
             [nome.settings :refer [sk-claim]]
             [nome.leader :refer [ld-node-tag]]
-            [nome.conform :refer [cn-requires cn-req-structure]]
+            [nome.conform :refer [cn-requires cn-req-structure cn-part]]
+            [nome.cryptwords :refer [cw-write cw-rolemap-a1]]
             [nome.pdfwrite :refer [pw-open pw-close pw-int pw-ref pw-hex-string]]
             [kin.lang :refer [defdata defn declarefn return let set while if do comment
                               + - * quot rem < > <= >= == != and or]]))
@@ -829,6 +830,9 @@
     (cells-push out 60) (cells-push out 60) (st-root-dict out)
     (pw-ref out parents) (cells-push out 32) (st-kids-open out)
     (st-ref out tree doc base) (cells-push out 93)
+    (comment "PDF/A-1 is PDF 1.4, whose standard types have no table row")
+    (comment "groups: ISO 19005-1 6.8.3.4 wants them role-mapped (B4, D1300).")
+    (if (== (cn-part (sk-claim)) 1) (cw-write out (cw-rolemap-a1)))
     (cells-push out 62) (cells-push out 62) (pw-close out)
     (pw-open out xref)
     (cells-push out 60) (cells-push out 60) (st-nums-open out)

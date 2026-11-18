@@ -34,6 +34,24 @@ public final class Engine {
 
         final java.util.Map<Integer, Integer> limits = new java.util.LinkedHashMap<>();
 
+        /** The job's non-numeric inputs (D1300), `nome.pdfjob`'s table. */
+        final nome.Port.Cells job = nome.Port.newCells();
+
+        /**
+         * A file the PDF carries (D1300): an embedded file and an associated
+         * file of the document (ISO 32000-2 14.13). An empty mime is
+         * application/octet-stream; relationship (Source, Data, Alternative,
+         * Supplement, EncryptedPayload, FormData, Schema, Unspecified) empty is
+         * Unspecified; modified is UTC `YYYY-MM-DDTHH:MM:SSZ` or empty.
+         */
+        public Config attach(String name, byte[] data, String mime, String relationship,
+                             String description, String modified) {
+            java.nio.charset.Charset u = java.nio.charset.StandardCharsets.UTF_8;
+            nome.Pdfjob.jbAttach(job, name.getBytes(u), data, mime.getBytes(u),
+                relationship.getBytes(u), description.getBytes(u), modified.getBytes(u));
+            return this;
+        }
+
         /** Configured bound; takes precedence over NOME_LIMIT_*. */
         public Config limit(String name, int value) {
             int kind=nome.Limits.lkFind(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -51,6 +69,12 @@ public final class Engine {
          * because that is how a conformance claim is written down.
          */
         public Config setting(String name, String value) {
+            // A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`.
+            int jobKind = nome.Pdfjob.jbFind(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (jobKind >= 0) {
+                nome.Pdfjob.jbSet(job, jobKind, value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                return this;
+            }
             settings.putAll(settingNamed(name, value));
             return this;
         }
@@ -205,7 +229,8 @@ public final class Engine {
             }
             throw new IllegalArgumentException("`" + name + "` is not a setting "
                 + "nome has. It has: conformance, pdf-ua, duplex, imposition, "
-                + "extensions, n-up, font-sources, forms.");
+                + "extensions, n-up, font-sources, forms, encryption, user-password, "
+                + "owner-password, permissions, factur-x, object-streams.");
         }
 
         private static IllegalArgumentException refused(String value, String what,
@@ -352,7 +377,11 @@ public final class Engine {
                                      e.getValue().intValue(), true);
         }
         this.cfg = cfg;
+        nome.Port.cellsAppend(this.job, cfg.job, 0, nome.Port.cellsLen(cfg.job));
     }
+
+    /** The config's job table as it was when this engine was built (D1300). */
+    final nome.Port.Cells job = nome.Port.newCells();
 
     /// A config with the defaults, which INCLUDE THE USER-AGENT SHEET because
     /// `display`'s initial value is `inline`: a document cascaded without one
@@ -513,7 +542,7 @@ public final class Engine {
         nome.Port.Cells keys = nome.Port.newCells(), out = nome.Port.newCells();
         byte[][] pictures = d.emissionPictures(this, keys, p.geoCells());
         int bgBase = nome.Emitfile.efBgBase(keys);
-        d.emitFile(p, paint, pictures, bgBase, out);
+        d.emitFile(p, paint, pictures, bgBase, out, job);
         byte[] file = new byte[nome.Port.cellsLen(out)];
         for (int i = 0; i < file.length; i++) file[i] = (byte) nome.Port.cellsAt(out, i);
         return file;

@@ -509,7 +509,7 @@ const VARS: &[&str] = &[
     "capabilities", "config", "config-sheet", "config-base-url", "config-viewport",
     "config-expander", "config-resolver", "config-provider",
     "engine", "expand", "parse", "settle", "resolve",
-    "config-setting", "config-limit", "config-files", "config-http", "medium", "render", "emit",
+    "config-setting", "config-limit", "config-attach", "config-files", "config-http", "medium", "render", "emit",
     "driver", "driver-next", "driver-apply", "driver-drop",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
     "is-custom", "live", "resource",
@@ -551,6 +551,17 @@ fn invoke(var: &str, a: &[Json]) -> Json {
                 if let Some(k) = c.borrow_mut().get_mut(arg(0).i32() as usize) {
                     if var == "config-setting" { k.setting(&arg(1).text(), &arg(2).text()); }
                     else { k.limit(&arg(1).text(), arg(2).i32()); }
+                }
+            });
+            Json::Null
+        }
+        // A file the PDF carries (D1300): config, name, data (text), mime,
+        // relationship, description, modified.
+        "config-attach" => {
+            CONFIGS.with(|c| {
+                if let Some(k) = c.borrow_mut().get_mut(arg(0).i32() as usize) {
+                    k.attach(&arg(1).text(), arg(2).text().as_bytes(), &arg(3).text(), &arg(4).text(),
+                             &arg(5).text(), &arg(6).text());
                 }
             });
             Json::Null

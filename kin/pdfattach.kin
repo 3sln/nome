@@ -1,0 +1,218 @@
+;; B4 (D1300): embedded files -- the attachments a job carries
+;; (`nome.pdfjob`), written as ISO 32000-1 7.11.4 embedded file streams and
+;; 7.11.3 file specifications, named in the catalog's `/EmbeddedFiles` name
+;; tree (7.9.6, 7.7.4) and listed in its `/AF` (ISO 32000-2 14.13, PDF/A-3
+;; 6.8) -- and the Factur-X / ZUGFeRD XMP that says one of them is the
+;; invoice.
+;;
+;; EVERY ONE IS ALSO AN ASSOCIATED FILE. `/AF` and `/AFRelationship` are PDF
+;; 2.0 keys a PDF 1.7 reader ignores, so a plain attachment carries them at
+;; no cost and a PDF/A-3 one needs nothing different. The stream is the file
+;; deflated; `/Params` has its size, its MD5 (`/CheckSum`, 7.11.4.2 Table 46)
+;; and, when the job or the document says when it changed, `/ModDate`.
+;;
+;; FACTUR-X 1.0 (= ZUGFeRD 2.x) is a PDF/A-3 file whose invoice XML is
+;; attached as `factur-x.xml` (or `xrechnung.xml`, or ZUGFeRD's
+;; `zugferd-invoice.xml`) and whose XMP declares the `fx:` schema -- document
+;; type, file name, version, conformance level -- in a PDF/A extension
+;; schema, beside `pdfaid`. Which XML, and which relationship (Alternative,
+;; Data, Source), is the caller's.
+(ns nome.pdfattach
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set cells-append]]
+            [nome.pdfjob :refer [jb-attachments jb-attachment jb-relationship jb-field jb-copy
+                                 jb-name jb-mime jb-description jb-modified jb-data jb-fx-level]]
+            [nome.cryptwords :refer [cw-write cw-cells cw-start cw-byte cw-size
+                                     cw-rel-source cw-fx-minimum cw-octet-stream
+                                     cw-invoice-factur-x cw-ef-dict cw-params cw-checksum
+                                     cw-moddate cw-params-end cw-filter-end cw-fs-dict cw-uf
+                                     cw-ef-key cw-ef-uf cw-ef-end cw-desc cw-afrel cw-dict-end
+                                     cw-names cw-names-end cw-af-end
+                                     cw-xmp-schemas-start cw-xmp-ua-li cw-xmp-fx-li
+                                     cw-xmp-schemas-end cw-xmp-fx-start cw-xmp-fx-version
+                                     cw-xmp-fx-end]]
+            [nome.digest :refer [dg-md5]]
+            [nome.deflate :refer [dz-zlib]]
+            [nome.tagged :refer [st-string]]
+            [nome.pdfwrite :refer [pw-open pw-close pw-int pw-ref pw-space pw-string
+                                   pw-hex-string pw-name pw-stream]]
+            [kin.lang :refer [defn return let set while if do comment panic
+                              + - * quot rem < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 pa-utf8 [^Cells bytes ^:mut ^Cells out]
+  (comment "UTF-8 bytes as code points, for a text string (7.9.2.2); a byte")
+  (comment "that does not decode is U+FFFD.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0 ^I32 n (cells-len bytes)]
+    (while (< i n)
+      (let [^I32 b (cells-at bytes i) ^:mut ^I32 more 0 ^:mut ^I32 cp 65533]
+        (if (< b 128) (set cp b))
+        (if (and (>= b 194) (< b 224)) (do (set more 1) (set cp (- b 192))))
+        (if (and (>= b 224) (< b 240)) (do (set more 2) (set cp (- b 224))))
+        (if (and (>= b 240) (< b 245)) (do (set more 3) (set cp (- b 240))))
+        (set i (+ i 1))
+        (let [^:mut ^I32 k 0 ^:mut ^I32 bad 0]
+          (while (< k more)
+            (do (if (or (>= i n) (or (< (cells-at bytes i) 128) (>= (cells-at bytes i) 192)))
+                  (do (set bad 1) (set k more))
+                  (do (set cp (+ (* cp 64) (- (cells-at bytes i) 128)))
+                      (set i (+ i 1)) (set k (+ k 1))))))
+          (if (== bad 1) (set cp 65533)))
+        (cells-push out cp))))
+  (return 0))
+
+(defn ^:pub ^I32 pa-invoice [^Cells job]
+  (comment "Which attachment is the Factur-X invoice: the first named as one")
+  (comment "of the four names the standards give it; -1 for none.")
+  (let [^:mut ^I32 i 0 ^Cells name (new-cells)]
+    (while (< i (jb-attachments job))
+      (do (let [^I32 rec (jb-attachment job i) ^:mut ^I32 w 0]
+            (jb-copy job rec (jb-name) name)
+            (while (< w 4)
+              (do (if (== (cw-cells name 0 (cells-len name) (+ (cw-invoice-factur-x) w)) 1) (return i))
+                  (set w (+ w 1)))))
+          (set i (+ i 1)))))
+  (return -1))
+
+(defn ^I32 pa-before [^Cells job ^I32 a ^I32 b]
+  (comment "1 when attachment a's name sorts before b's, bytewise (7.9.6).")
+  (let [^I32 ra (jb-attachment job a) ^I32 rb (jb-attachment job b)
+        ^I32 fa (jb-field job ra (jb-name))
+        ^I32 fb (jb-field job rb (jb-name))
+        ^I32 na (cells-at job fa) ^I32 nb (cells-at job fb) ^:mut ^I32 i 0]
+    (while (and (< i na) (< i nb))
+      (do (if (< (cells-at job (+ (+ fa 1) i)) (cells-at job (+ (+ fb 1) i))) (return 1))
+          (if (> (cells-at job (+ (+ fa 1) i)) (cells-at job (+ (+ fb 1) i))) (return 0))
+          (set i (+ i 1))))
+    (if (< na nb) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 pa-order [^Cells job ^:mut ^Cells order]
+  (comment "The attachments by name; a name given twice is refused, since a")
+  (comment "name tree's keys are unique.")
+  (cells-drop order 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (jb-attachments job))
+      (do (let [^:mut ^I32 j (cells-len order)]
+            (cells-push order i)
+            (while (and (> j 0) (== (pa-before job i (cells-at order (- j 1))) 1))
+              (do (cells-set order j (cells-at order (- j 1))) (set j (- j 1))))
+            (cells-set order j i)
+            (if (> j 0)
+              (if (== (pa-before job (cells-at order (- j 1)) i) 0) (panic "attachment-duplicate-name")))
+            (if (< (+ j 1) (cells-len order))
+              (if (== (pa-before job i (cells-at order (+ j 1))) 0) (panic "attachment-duplicate-name"))))
+          (set i (+ i 1)))))
+  (return (cells-len order)))
+
+(defn ^I32 pa-date [^:mut ^Cells out ^Cells iso]
+  (comment "`D:YYYYMMDDHHmmSSZ` (7.9.4) from a checked ISO date.")
+  (let [^Cells d (new-cells) ^:mut ^I32 i 0]
+    (cells-push d 68) (cells-push d 58)
+    (while (< i 20)
+      (do (let [^I32 c (cells-at iso i)]
+            (if (or (and (>= c 48) (<= c 57)) (== c 90)) (cells-push d c)))
+          (set i (+ i 1))))
+    (pw-string out d))
+  (return 0))
+
+(defn ^:pub ^I32 pa-write [^:mut ^Cells out ^:mut ^Cells xref ^Cells job ^Cells docdate
+                           ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
+                           ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks
+                           ^:mut ^Cells refs]
+  (comment "Each attachment's stream and file specification, in name order;")
+  (comment "`refs` gets the specifications' numbers. `docdate` is the")
+  (comment "document's `dcterms.modified`, the `/ModDate` of a file whose job")
+  (comment "gave none (empty when neither did).")
+  (cells-drop refs 0)
+  (let [^Cells order (new-cells) ^Cells data (new-cells) ^Cells sum (new-cells)
+        ^Cells field (new-cells) ^Cells points (new-cells) ^:mut ^I32 k 0]
+    (pa-order job order)
+    (while (< k (cells-len order))
+      (do (let [^I32 rec (jb-attachment job (cells-at order k))]
+            (jb-copy job rec (jb-data) data)
+            (dg-md5 data sum)
+            (dz-zlib data zout ztmp zst zhead zprev zbest ztoks)
+            (let [^I32 stream (pw-open out xref)]
+              (cw-write out (cw-ef-dict))
+              (if (> (jb-copy job rec (jb-mime) field) 0)
+                (pw-name out field)
+                (do (cells-drop field 0)
+                    (let [^:mut ^I32 m 0]
+                      (while (< m (cw-size (cw-octet-stream)))
+                        (do (cells-push field (cw-byte 0 (+ (cw-start (cw-octet-stream)) m))) (set m (+ m 1)))))
+                    (pw-name out field)))
+              (pw-space out)
+              (cw-write out (cw-params)) (pw-int out (cells-len data))
+              (cw-write out (cw-checksum)) (pw-hex-string out sum)
+              (if (> (jb-copy job rec (jb-modified) field) 0)
+                (do (cw-write out (cw-moddate)) (pa-date out field))
+                (if (> (cells-len docdate) 0)
+                  (do (cw-write out (cw-moddate)) (pa-date out docdate))))
+              (cw-write out (cw-params-end)) (pw-int out (cells-len zout))
+              (cw-write out (cw-filter-end))
+              (pw-stream out zout)
+              (pw-close out)
+              (let [^I32 spec (pw-open out xref)]
+                (cw-write out (cw-fs-dict))
+                (jb-copy job rec (jb-name) field)
+                (pw-string out field)
+                (cw-write out (cw-uf))
+                (pa-utf8 field points)
+                (st-string out points 0 (cells-len points))
+                (cw-write out (cw-ef-key)) (pw-ref out stream)
+                (cw-write out (cw-ef-uf)) (pw-ref out stream)
+                (cw-write out (cw-ef-end))
+                (if (> (jb-copy job rec (jb-description) field) 0)
+                  (do (cw-write out (cw-desc))
+                      (pa-utf8 field points)
+                      (st-string out points 0 (cells-len points))))
+                (cw-write out (cw-afrel))
+                (let [^I32 word (+ (cw-rel-source) (jb-relationship job rec)) ^:mut ^I32 c 0]
+                  (while (< c (cw-size word))
+                    (do (cells-push out (cw-byte 0 (+ (cw-start word) c))) (set c (+ c 1)))))
+                (cw-write out (cw-dict-end))
+                (pw-close out)
+                (cells-push refs spec))))
+          (set k (+ k 1)))))
+  (return (cells-len refs)))
+
+(defn ^:pub ^I32 pa-catalog [^:mut ^Cells out ^Cells job ^Cells refs]
+  (comment "The catalog's `/Names << /EmbeddedFiles << /Names [...] >> >>`")
+  (comment "and `/AF [...]`; nothing without attachments.")
+  (if (== (cells-len refs) 0) (return 0))
+  (let [^Cells order (new-cells) ^Cells name (new-cells) ^:mut ^I32 k 0]
+    (pa-order job order)
+    (cw-write out (cw-names))
+    (while (< k (cells-len refs))
+      (do (pw-space out)
+          (let [^I32 rec (jb-attachment job (cells-at order k))]
+            (jb-copy job rec (jb-name) name))
+          (pw-string out name) (pw-space out) (pw-ref out (cells-at refs k))
+          (set k (+ k 1))))
+    (cw-write out (cw-names-end))
+    (set k 0)
+    (while (< k (cells-len refs))
+      (do (pw-space out) (pw-ref out (cells-at refs k)) (set k (+ k 1))))
+    (cw-write out (cw-af-end)))
+  (return 0))
+
+(defn ^:pub ^I32 pa-xmp [^:mut ^Cells out ^Cells job ^I32 ua]
+  (comment "Factur-X's XMP: the `fx:` extension schema in the one PDF/A")
+  (comment "schemas bag (beside PDF/UA's when `ua` is 1), then the `fx:`")
+  (comment "properties in a second description. 0 when the job has no")
+  (comment "Factur-X level, and then nothing is written.")
+  (let [^I32 level (jb-fx-level job) ^I32 invoice (pa-invoice job) ^Cells name (new-cells)]
+    (if (or (< level 0) (< invoice 0)) (return 0))
+    (cw-write out (cw-xmp-schemas-start))
+    (if (== ua 1) (cw-write out (cw-xmp-ua-li)))
+    (cw-write out (cw-xmp-fx-li))
+    (cw-write out (cw-xmp-schemas-end))
+    (cw-write out (cw-xmp-fx-start))
+    (let [^I32 rec (jb-attachment job invoice)]
+      (jb-copy job rec (jb-name) name))
+    (cells-append out name 0 (cells-len name))
+    (cw-write out (cw-xmp-fx-version))
+    (cw-write out (+ (cw-fx-minimum) level))
+    (cw-write out (cw-xmp-fx-end)))
+  (return 1))

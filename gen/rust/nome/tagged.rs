@@ -3,6 +3,7 @@
 
 use crate::nome::boxtree::*;
 use crate::nome::conform::*;
+use crate::nome::cryptwords::*;
 use crate::nome::dom::*;
 use crate::nome::formvalue::*;
 use crate::nome::genalt::*;
@@ -1119,6 +1120,11 @@ pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
     st_kids_open(out);
     st_ref(out, tree, doc, base);
     crate::port::cells_push(out, 93);
+    // PDF/A-1 is PDF 1.4, whose standard types have no table row
+    // groups: ISO 19005-1 6.8.3.4 wants them role-mapped (B4, D1300).
+    if cn_part(sk_claim()) == 1 {
+        cw_write(out, cw_rolemap_a1());
+    }
     crate::port::cells_push(out, 62);
     crate::port::cells_push(out, 62);
     pw_close(out);

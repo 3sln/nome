@@ -54,7 +54,14 @@
                                       dl-group-alpha dl-put-group
                                       dl-put-ungroup dl-owner dl-arg]]
             [nome.vectorpath :refer [vp-valid]]
-            [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode]]
+            [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode pm-at pm-len]]
+            [nome.pdfjob :refer [jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
+                                 jb-user-password jb-owner-password jb-permissions]]
+            [nome.pdfattach :refer [pa-write pa-catalog pa-invoice]]
+            [nome.pdfcrypt :refer [pc-setup pc-pass pc-dict pc-white]]
+            [nome.cryptwords :refer [cw-write cw-cells cw-extensions cw-encrypt-key cw-id-key cw-id-end
+                                     cw-stream-tail cw-objstm cw-trailer-end]]
+            [nome.profilewords :refer [px-write px-root-trailer px-root-key px-startxref px-eof]]
             [nome.settings :refer [sk-claim sk-of sk-mode sk-up]]
             [nome.extensionpdf :refer [xp-catalog xp-duplex]]
             [nome.sheetplan :refer [ip-check ip-plan ip-page ip-x ip-y ip-rect ip-page-at]]
@@ -63,7 +70,7 @@
             [nome.conform :refer [cn-part cn-ua cn-requires cn-req-unicode]]
             [nome.tagged :refer [st-enabled st-begin st-artifact st-emc st-write st-root-key st-mark-info
                                  st-parents-key st-lang-key st-string st-at st-annotation-owner]]
-            [nome.pdffont :refer [pf-embed pf-compact pf-cmap]]
+            [nome.pdffont :refer [pf-embed-set pf-compact pf-cmap]]
             [nome.fontsubset :refer [sb-keep-none sb-ask sb-close sb-ready
                                      sb-subset sb-ok sb-table-len]]
             [nome.cffsubset :refer [cf-subset cf-ok]]
@@ -89,7 +96,7 @@
             [nome.bookmark :refer [bo-tree bo-cells bo-none bo-root-count]]
             [nome.raster :refer [ra-evenodd]]
             [kin.lang :refer [panic defn declarefn return let set while if comment
-                              do + - * < > <= >= == != quot rem or and]]))
+                              do + - * < > <= >= == != quot rem or and bit-and]]))
 
 (declarefn pd-forms-document-body)
 
@@ -2171,6 +2178,11 @@
                    (pd-image-cell images id 4)
                    (rem (pd-image-cell images id 5) 2) colour-space (pd-image-sampling images id) out xref))))
 
+(defn ^I32 pd-pdfa-1 []
+  (comment "1 under a PDF/A-1 claim (B4: CIDSet, a classic table).")
+  (if (== (cn-part (sk-claim)) 1) (return 1))
+  (return 0))
+
 (defn ^I32 pd-embed [^Blob face ^Cells prog ^I32 flate ^Cells flags
                      ^Cells fname ^Cells uni ^:mut ^Cells out
                      ^:mut ^Cells xref ^:mut ^Cells base ^:mut ^Cells tmp
@@ -2191,10 +2203,10 @@
     (do (pf-cmap uni cmap)
         (dz-zlib cmap cmapz ztmp zst zhead zprev zbest ztoks)
         (dz-zlib prog zout ztmp zst zhead zprev zbest ztoks)
-        (return (pf-embed face zout (cells-len prog) 1 flags fname uni 0 out
-                          xref base tmp cmapz))))
-  (return (pf-embed face prog (cells-len prog) 0 flags fname uni 0 out xref
-                    base tmp cmapz)))
+        (return (pf-embed-set face zout (cells-len prog) 1 flags fname uni 0 out
+                              xref base tmp cmapz (pd-pdfa-1)))))
+  (return (pf-embed-set face prog (cells-len prog) 0 flags fname uni 0 out xref
+                        base tmp cmapz (pd-pdfa-1))))
 (defn ^I32 pd-cff-table [^Blob face ^:mut ^Cells out]
   (comment "The face's `CFF ` table, whole -- the program a compact face")
   (comment "embeds when `cf-subset` declines it. Nothing, when the table")
@@ -2650,10 +2662,132 @@
   (cells-push out (rem value 256))
   (return 0))
 
+;; B4 (D1300): WHAT THE JOB ASKS THAT THE CLAIM FORBIDS, refused by name
+;; before a byte is written. ISO 19005-2/-3 6.1.3: a PDF/A file shall not be
+;; encrypted. ISO 14289-1 7.16: an encrypted PDF/UA file grants the
+;; accessibility bit (10). ISO 19005-1 6.1.11 forbids embedded files and
+;; 19005-2 6.8 allows only PDF/A ones, which nome cannot check, so PDF/A
+;; attachments are PDF/A-3's. Factur-X is PDF/A-3 with its XML attached.
+(defn ^I32 pd-classic-trailer [^:mut ^Cells out ^Cells xref ^I32 root ^I32 at
+                               ^I32 metadata ^Cells file-id]
+  (comment "A cross-reference table's trailer with the profile's `/Info` and")
+  (comment "`/ID` (PDF/A-1, 6.1.3).")
+  (px-write out (px-root-trailer)) (pw-int out (pw-objects xref))
+  (px-write out (px-root-key)) (pw-ref out root)
+  (pm-trailer-keys out metadata file-id)
+  (cw-write out (cw-trailer-end))
+  (px-write out (px-startxref)) (pw-int out at) (px-write out (px-eof))
+  (return 0))
+
+(defn ^I32 pd-job-check [^Cells job]
+  (let [^I32 part (cn-part (sk-claim)) ^I32 crypt (jb-encrypting job)]
+    (if (and (== crypt 1) (> part 0)) (panic "encryption-pdfa: PDF/A forbids encryption"))
+    (if (and (== crypt 1) (== (cn-ua (sk-claim)) 1))
+      (if (== (bit-and (jb-perms job) 512) 0)
+        (panic "encryption-pdf-ua-accessibility: PDF/UA needs the accessibility permission")))
+    (if (== crypt 0)
+      (if (or (>= (jb-text-at job (jb-user-password)) 0)
+              (or (>= (jb-text-at job (jb-owner-password)) 0) (>= (jb-text-at job (jb-permissions)) 0)))
+        (panic "encryption-not-enabled: passwords and permissions need encryption aes-256")))
+    (if (and (== (jb-packed job) 1) (== part 1))
+      (panic "object-streams-pdfa-1: PDF/A-1 is PDF 1.4, which has no object streams"))
+    (if (and (> (jb-attachments job) 0) (or (== part 1) (== part 2)))
+      (panic "attachments-pdfa-part: PDF/A-1 and PDF/A-2 cannot carry these files; claim PDF/A-3"))
+    (if (>= (jb-fx-level job) 0)
+      (do (if (!= part 3) (panic "factur-x-needs-pdfa-3"))
+          (if (< (pa-invoice job) 0) (panic "factur-x-needs-invoice-xml")))))
+  (return 0))
+
+(defn ^I32 pd-attach [^:mut ^Cells out ^:mut ^Cells xref ^Cells job ^Cells meta
+                      ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
+                      ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks
+                      ^:mut ^Cells arefs]
+  (comment "The attachments, with the document's `dcterms.modified` as the")
+  (comment "date of a file the job gave none.")
+  (if (== (jb-attachments job) 0) (return 0))
+  (let [^Cells docdate (new-cells)]
+    (if (>= (cells-len meta) 10)
+      (if (== (pm-len meta 4) 20)
+        (let [^I32 dat (pm-at meta 4)] (cells-append docdate meta dat 20))))
+    (return (pa-write out xref job docdate zout ztmp zst zhead zprev zbest ztoks arefs))))
+
+(defn ^I32 pd-pack-rest [^:mut ^Cells out ^:mut ^Cells xref
+                         ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
+                         ^:mut ^Cells zhead ^:mut ^Cells zprev
+                         ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (comment "ISO 32000-1 7.5.7 for an untagged file (B4, D1121's other half):")
+  (comment "every object written so far that is not a stream moves into object")
+  (comment "streams of up to 200, by offset; streams stay, moved up. Answers")
+  (comment "how many objects were packed.")
+  (let [^Cells order (new-cells) ^Cells res (new-cells) ^Cells bodies (new-cells)
+        ^Cells nums (new-cells) ^Cells spans (new-cells) ^:mut ^I32 obj 1]
+    (while (< obj (pw-objects xref))
+      (do (if (== (cells-at xref (* obj 2)) 1)
+            (let [^:mut ^I32 j (cells-len order)]
+              (cells-push order obj)
+              (while (and (> j 0) (> (pw-offset xref (cells-at order (- j 1))) (pw-offset xref obj)))
+                (do (cells-set order j (cells-at order (- j 1))) (set j (- j 1))))
+              (cells-set order j obj)))
+          (set obj (+ obj 1))))
+    (if (== (cells-len order) 0) (return 0))
+    (cells-append res out 0 (pw-offset xref (cells-at order 0)))
+    (let [^:mut ^I32 k 0]
+      (while (< k (cells-len order))
+        (do (let [^I32 o (cells-at order k) ^I32 start (pw-offset xref o)
+                  ^:mut ^I32 end (cells-len out) ^:mut ^I32 objend 0]
+              (if (< (+ k 1) (cells-len order)) (set end (pw-offset xref (cells-at order (+ k 1)))))
+              (set objend end)
+              (while (and (> objend start) (== (pc-white (cells-at out (- objend 1))) 1))
+                (set objend (- objend 1)))
+              (set objend (+ objend 1))
+              (if (> objend end) (set objend end))
+              (if (and (>= (- objend start) 18) (== (cw-cells out (- objend 18) 18 (cw-stream-tail)) 1))
+                (do (cells-set xref (+ (* o 2) 1) (cells-len res))
+                    (cells-append res out start (- end start)))
+                (let [^I32 body (+ start (+ (pw-digits o) 7))]
+                  (cells-push nums o)
+                  (cells-push spans (cells-len bodies))
+                  (cells-append bodies out body (- (- objend 8) body))
+                  (cells-push bodies 10))))
+            (set k (+ k 1)))))
+    (cells-drop out 0)
+    (cells-append out res 0 (cells-len res))
+    (cells-push spans (cells-len bodies))
+    (let [^:mut ^I32 at 0 ^Cells header (new-cells) ^Cells chunk (new-cells)]
+      (while (< at (cells-len nums))
+        (let [^I32 stream (pw-objects xref) ^:mut ^I32 count 0]
+          (cells-drop header 0) (cells-drop chunk 0)
+          (while (and (< at (cells-len nums)) (< count 200))
+            (let [^I32 num (cells-at nums at) ^I32 from (cells-at spans at)
+                  ^I32 span (- (cells-at spans (+ at 1)) (cells-at spans at))]
+              (pw-int header num) (pw-space header)
+              (pw-int header (cells-len chunk)) (pw-space header)
+              (cells-append chunk bodies from span)
+              (cells-set xref (* num 2) (+ stream 2))
+              (cells-set xref (+ (* num 2) 1) count)
+              (set at (+ at 1)) (set count (+ count 1))))
+          (let [^I32 first-byte (cells-len header)]
+            (cells-append header chunk 0 (cells-len chunk))
+            (dz-zlib header zout ztmp zst zhead zprev zbest ztoks)
+            (pw-open out xref)
+            (cw-write out (cw-objstm)) (pw-int out count)
+            (pd-word out 32 47 70 105 114 115 116 32)
+            (pw-int out first-byte)
+            (pd-word out 32 47 76 101 110 103 116 104)
+            (pd-word out 32 0 0 0 0 0 0 0)
+            (pw-int out (cells-len zout))
+            (pd-word out 32 47 70 105 108 116 101 114)
+            (pd-word out 32 47 70 108 97 116 101 68)
+            (pd-word out 101 99 111 100 101 32 62 62)
+            (pd-word out 10 0 0 0 0 0 0 0)
+            (pw-stream out zout) (pw-close out))))
+      (return (cells-len nums)))))
+
 (defn ^I32 pd-xref-stream [^:mut ^Cells out ^:mut ^Cells xref ^I32 root
                           ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
                           ^:mut ^Cells zhead ^:mut ^Cells zprev
-                          ^:mut ^Cells zbest ^:mut ^Cells ztoks ^I32 metadata ^Cells file-id]
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks ^I32 metadata ^Cells file-id
+                          ^I32 encrypt]
   (let [^I32 offset (cells-len out) ^I32 xref-object (pw-open out xref)
         ^I32 size (pw-objects xref) ^Cells entries (new-cells)
         ^:mut ^I32 obj 0]
@@ -2678,6 +2812,13 @@
   (pd-word out 32 47 82 111 111 116 32 0)
     (pw-ref out root)
     (pm-trailer-keys out metadata file-id)
+    (comment "An encrypted file names its `/Encrypt` dictionary, and needs an")
+    (comment "`/ID` whether or not a profile wrote one (ISO 32000-2 7.5.5).")
+    (if (>= encrypt 0)
+      (do (if (< metadata 0)
+            (do (cw-write out (cw-id-key)) (pw-hex-string out file-id) (pw-hex-string out file-id)
+                (cw-write out (cw-id-end))))
+          (cw-write out (cw-encrypt-key)) (pw-ref out encrypt)))
   (pd-word out 32 47 76 101 110 103 116 104)
   (pd-word out 32 0 0 0 0 0 0 0)
     (pw-int out (cells-len zout))
@@ -2755,7 +2896,7 @@
                         ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
                         ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences ^Cells mapping
-                        ^Cells fields]
+                        ^Cells fields ^Cells job]
   (comment "The content streams, the page tree and the catalog: what")
   (comment "`pd-body` writes once everything a page names is written.")
   (let [^I32 n (pd-pages index) ^I32 fpre (pw-objects xref)]
@@ -2931,10 +3072,16 @@
       (comment "to another of its own objects, all numbered by then.")
       (let [^I32 sroot (st-write out xref tags n tree ffirst
                                       (quot (cells-len forms) (pd-form-stride)) (+ first-stream n))]
-        (if (>= sroot 0)
+        (comment "PDF/A-1 is PDF 1.4: no object stream, no cross-reference")
+        (comment "stream (ISO 19005-1 6.1.4; B4).")
+        (if (and (>= sroot 0) (== (pd-pdfa-1) 0))
           (pd-pack out xref sroot zout ztmp zst zhead zprev zbest ztoks))
       (let [^I32 oroot (pd-outlines out xref marks mbytes zout zst ztmp zhead
-                                    tree mapping)]
+                                    tree mapping)
+            ^Cells arefs (new-cells)]
+      (comment "THE JOB'S ATTACHMENTS (`nome.pdfattach`), before the catalog")
+      (comment "that names them.")
+      (pd-attach out xref job meta zout ztmp zst zhead zprev zbest ztoks arefs)
       (comment "2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two")
       (comment "REQUIRED entries, and `/Outlines` is written when there is one.")
       (let [^I32 root (pw-open out xref)]
@@ -2949,6 +3096,8 @@
         (pw-space out)
         (pm-catalog out metadata meta preferences)
         (xp-catalog out preferences)
+        (pa-catalog out job arefs)
+        (if (== (jb-encrypting job) 1) (cw-write out (cw-extensions)))
         (if (> (af-widgets fields) 0) (af-catalog-key out fields fpre))
         (if (>= sroot 0)
           (do (st-root-key out) (pw-ref out sroot) (pw-space out) (st-mark-info out)
@@ -2971,12 +3120,28 @@
         (comment "because C# refuses a local that shadows one in an enclosing")
         (comment "scope and the stream loop above has an `at`. Three languages")
         (comment "allow it; the fourth is the one that decides the name.")
-        (let [^Cells file-id (new-cells)]
-          (if (>= metadata 0) (pm-id out file-id))
-          (if (or (>= sroot 0) (>= metadata 0))
-            (pd-xref-stream out xref root zout ztmp zst zhead zprev zbest ztoks metadata file-id)
-            (let [^I32 table-at (pw-xref out xref)]
-              (pw-trailer out xref root table-at))))
+        (let [^Cells file-id (new-cells) ^Cells cst (new-cells)
+              ^:mut ^I32 encrypt -1 ^:mut ^I32 packed 0]
+          (if (or (>= metadata 0) (== (jb-encrypting job) 1)) (pm-id out file-id))
+          (comment "OBJECT STREAMS ON REQUEST (`object-streams: on`, B4): every")
+          (comment "dictionary that is not a stream is packed, then the file is")
+          (comment "encrypted, then the `/Encrypt` dictionary and the table follow")
+          (comment "in the clear.")
+          (if (== (jb-packed job) 1)
+            (set packed (pd-pack-rest out xref zout ztmp zst zhead zprev zbest ztoks)))
+          (if (== (jb-encrypting job) 1)
+            (do (pc-setup job file-id cst)
+                (pc-pass out xref cst)
+                (set encrypt (pc-dict out xref cst))))
+          (if (== (pd-pdfa-1) 1)
+            (let [^I32 a1-at (pw-xref out xref)]
+              (comment "and a PDF 1.4 header: `%PDF-1.7` becomes `%PDF-1.4`, one byte.")
+              (cells-set out 7 52)
+              (pd-classic-trailer out xref root a1-at metadata file-id))
+            (if (or (>= sroot 0) (or (>= metadata 0) (or (>= encrypt 0) (> packed 0))))
+              (pd-xref-stream out xref root zout ztmp zst zhead zprev zbest ztoks metadata file-id encrypt)
+              (let [^I32 table-at (pw-xref out xref)]
+                (pw-trailer out xref root table-at)))))
         (return root))))))))
 
 ;; Original logical-page programs become self-contained Form XObjects. Their
@@ -3016,7 +3181,7 @@
                         ^:mut ^Cells zst ^:mut ^Cells zhead ^:mut ^Cells zprev
                         ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
-                        ^Cells marks ^Cells mbytes ^I32 metadata ^Cells meta ^Cells preferences]
+                        ^Cells marks ^Cells mbytes ^I32 metadata ^Cells meta ^Cells preferences ^Cells job]
  (let [^I32 n (pd-pages index) ^I32 mode (sk-of (sk-mode)) ^I32 up (sk-of (sk-up))
        ^I32 flip (xn-duplex-flip (xp-duplex preferences))
        ^Cells mapping (new-cells) ^Cells sheets (new-cells)
@@ -3049,7 +3214,7 @@
      (set side (+ side 1)))))
   (return (pd-pages-of physical pi sheets (new-cells) (new-cells) pageobjects buf out xref
                flate zout ztmp zst zhead zprev zbest ztoks (new-cells) (new-cells)
-               (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping (new-cells)))))
+               (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping (new-cells) job))))
 
 (defn ^I32 pd-profile-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -3062,7 +3227,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences
-                          ^Cells fields]
+                          ^Cells fields ^Cells job]
   (comment "Everything after the fonts: images, patterns, content streams,")
   (comment "the page tree and the catalog. Answers the catalog's number, or")
   (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
@@ -3140,11 +3305,11 @@
       (if (> (sk-of (sk-up)) 1)
         (return (pd-imposed-pages streams index sizes fonts alphas xobjects buf out xref flate
                     zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms ffirst annots abytes
-                    marks mbytes metadata meta preferences)))
+                    marks mbytes metadata meta preferences job)))
       (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
                            xref flate zout ztmp zst zhead zprev zbest ztoks
                            patterns pobjs forms ffirst annots abytes marks
-                           mbytes tags metadata meta preferences (new-cells) fields)))))
+                           mbytes tags metadata meta preferences (new-cells) fields job)))))
 
 
 (defn ^:pub ^I32 pd-tagged-body [^Cells streams ^Cells index ^Cells sizes
@@ -3158,7 +3323,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ]
-  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells) (new-cells) (new-cells))))
+  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 pd-document-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -3173,7 +3338,7 @@
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text ^Cells preferences]
   (return (pd-forms-document-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate
                                   zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes
-                                  marks mbytes tags nodes attrs text preferences (new-cells))))
+                                  marks mbytes tags nodes attrs text preferences (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 pd-forms-document-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -3186,7 +3351,8 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text ^Cells preferences
-                          ^Cells fields]
+                          ^Cells fields ^Cells job]
+  (pd-job-check job)
   (let [^Cells meta (new-cells) ^:mut ^I32 transparency 0 ^:mut ^I32 cmyk 0
         ^:mut ^I32 a 0 ^:mut ^I32 im 0]
     (if (> (sk-claim) 0)
@@ -3206,8 +3372,8 @@
                 (if (and (== (pd-vector-kind (pd-image-cell images im 6)) 0) (== (pd-image-sampling images im) 2)) (panic "PDF/A forbids image interpolation"))
                 (set im (+ im 1))))
           (pm-refuse (pm-issue (sk-claim) meta tags transparency cmyk))))
-    (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks)]
-      (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags metadata meta preferences fields)))))
+    (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks job)]
+      (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags metadata meta preferences fields job)))))
 
 (defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes

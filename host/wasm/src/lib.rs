@@ -232,6 +232,19 @@ pub unsafe extern "C" fn nome_config_setting(cfg: i32, np: *const u8, nn: i32,
     });
 }
 
+/// A file the PDF carries (D1300).
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_attach(cfg: i32, np: *const u8, nn: i32, dp: *const u8, dn: i32,
+                                            mp: *const u8, mn: i32, rp: *const u8, rn: i32,
+                                            sp: *const u8, sn: i32, op: *const u8, on: i32) {
+    let data = bytes(dp, dn);
+    CONFIGS.with(|c| {
+        if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+            k.attach(&text(np, nn), &data, &text(mp, mn), &text(rp, rn), &text(sp, sn), &text(op, on));
+        }
+    });
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_limit(cfg: i32, np: *const u8, nn: i32, value: i32) {
     CONFIGS.with(|c| {

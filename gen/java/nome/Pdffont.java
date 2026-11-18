@@ -429,7 +429,40 @@ public final class Pdffont {
         Pdfwrite.pwClose(out);
         return n;
     }
-    public static int pfDescriptor(byte[] b, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, int file) {
+    public static int pfBit(int k) {
+        int v = 1;
+        int i = 0;
+        while (i < k) {
+            v *= 2;
+            i += 1;
+        }
+        return v;
+    }
+    public static int pfCidset(nome.Port.Cells keep, nome.Port.Cells bits) {
+        // ISO 19005-1 6.3.5 and PDF Association TechNote 0010: a bit per
+        // CID present in the program, the high bit of the first byte CID 0.
+        // With `/CIDToGIDMap /Identity` a CID is a glyph id, so the bits are
+        // the kept glyphs' and `.notdef`'s, which every program has.
+        nome.Port.cellsDrop(bits, 0);
+        int n = nome.Port.cellsLen(keep);
+        int g = 0;
+        int acc = 0;
+        while (g < n) {
+            if ((g == 0) || (pfKept(keep, g) == 1)) {
+                acc += pfBit(7 - (g % 8));
+            }
+            if (((g % 8) == 7) || (g == (n - 1))) {
+                nome.Port.cellsPush(bits, acc);
+                acc = 0;
+            }
+            g += 1;
+        }
+        if (nome.Port.cellsLen(bits) == 0) {
+            nome.Port.cellsPush(bits, 128);
+        }
+        return nome.Port.cellsLen(bits);
+    }
+    public static int pfDescriptor(byte[] b, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, int file, int cidset) {
         // Table 122's required entries, and nothing optional. The
         // measurements are the font's own, scaled to glyph space.
         int n = Pdfwrite.pwOpen(out, xref);
@@ -483,6 +516,11 @@ public final class Pdffont {
         }
         Pdfwrite.pwRef(out, file);
         Pdfwrite.pwSpace(out);
+        if (cidset >= 0) {
+            Cryptwords.cwWrite(out, Cryptwords.cwCidsetKey());
+            Pdfwrite.pwRef(out, cidset);
+            Pdfwrite.pwSpace(out);
+        }
         Pdfwrite.pwDictClose(out);
         Pdfwrite.pwClose(out);
         return n;
@@ -624,6 +662,11 @@ public final class Pdffont {
         return pfStreamObject(out, xref, body, 0, 0);
     }
     public static int pfEmbed(byte[] b, nome.Port.Cells sub, int len1, int flate, nome.Port.Cells keep, nome.Port.Cells name, nome.Port.Cells uni, int vertical, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp, nome.Port.Cells unz) {
+        return pfEmbedSet(b, sub, len1, flate, keep, name, uni, vertical, out, xref, base, tmp, unz, 0);
+    }
+    public static int pfEmbedSet(byte[] b, nome.Port.Cells sub, int len1, int flate, nome.Port.Cells keep, nome.Port.Cells name, nome.Port.Cells uni, int vertical, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp, nome.Port.Cells unz, int withCidset) {
+        // `pf-embed`, and with `with-cidset` 1 a `/CIDSet` stream before the
+        // descriptor (PDF/A-1, B4).
         // All five objects, in the order a reader never needs and a
         // writer does: every object is written after the ones it refers
         // to, so a forward reference never has to be guessed and
@@ -647,7 +690,13 @@ public final class Pdffont {
         }
         pfBaseName(sub, name, base);
         int file = pfProgram(b, out, xref, sub, len1, flate);
-        int desc = pfDescriptor(b, out, xref, base, file);
+        int cidset = -1;
+        if (withCidset == 1) {
+            nome.Port.Cells bits = nome.Port.newCells();
+            pfCidset(keep, bits);
+            cidset = pfStreamObject(out, xref, bits, 0, 0);
+        }
+        int desc = pfDescriptor(b, out, xref, base, file, cidset);
         // THE CMap COMPRESSED WHEN THE CALLER HAS COMPRESSED IT: `unz`
         // is `pf-cmap`'s body through zlib, or empty. The compressor is
         // the caller's (D857), so this module needs no `nome.deflate`.

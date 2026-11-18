@@ -484,7 +484,8 @@ done
 unset NOME_SETTING_PROFILE_UA
 # Archival levels, plus the orthogonal accessibility claim, use the same
 # real invoice/report documents and compare the actual PDF in all four hosts.
-for profile in 2b 2u 2a 3b 3u 3a 2a-ua; do
+# D1300: PDF/A-1 is written (CIDSet, a classic table) rather than refused.
+for profile in 1b 1a 2b 2u 2a 3b 3u 3a 2a-ua; do
   export NOME_SETTING_PROFILE_PART=${profile%${profile#?}}
   export NOME_SETTING_PROFILE_UA=0
   case "$profile" in
@@ -506,10 +507,8 @@ for profile in 2b 2u 2a 3b 3u 3a 2a-ua; do
   done
 done
 # Refusals are named in kin and must reach every public host API.
-for refusal in CIDSet language; do
-  export NOME_SETTING_PROFILE_PART=1 NOME_SETTING_PROFILE_LEVEL=0 NOME_SETTING_PROFILE_UA=0
+for refusal in language; do
   doc="$repo/test/driver/render/invoice.html"
-  expected="CIDSet inventory"
   if [ "$refusal" = language ]; then
     export NOME_SETTING_PROFILE_PART=2 NOME_SETTING_PROFILE_LEVEL=2 NOME_SETTING_PROFILE_UA=1
     sed 's/lang="en"//' "$doc" > "$out/no-language.html"

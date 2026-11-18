@@ -190,7 +190,7 @@ export class Nome {
 
   // A string into the module's memory, as a pointer it then owns reading.
   #send(s) {
-    const b = UTF8.encode(s);
+    const b = typeof s === "string" ? UTF8.encode(s) : s;
     const p = this.#x.nome_alloc(b.length);
     new Uint8Array(this.#x.memory.buffer, p, b.length).set(b);
     return [p, b.length];
@@ -307,6 +307,18 @@ export class Config {
       this._nome._guardCall(() => this._x.nome_config_setting(this._id, np, nn, vp, vn));
     } finally {
       if (!this._nome.dead) { this._nome._free(np, nn); this._nome._free(vp, vn); }
+    }
+    return this;
+  }
+
+  // A file the PDF carries (D1300): `data` a Uint8Array or a string; `mime`,
+  // `relationship`, `description` and `modified` optional strings.
+  attach(name, data, { mime = "", relationship = "", description = "", modified = "" } = {}) {
+    const parts = [name, data, mime, relationship, description, modified].map((v) => this._nome._send(v));
+    try {
+      this._nome._guardCall(() => this._x.nome_config_attach(this._id, ...parts.flat()));
+    } finally {
+      if (!this._nome.dead) for (const [p, n] of parts) this._nome._free(p, n);
     }
     return this;
   }

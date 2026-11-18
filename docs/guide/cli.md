@@ -34,6 +34,9 @@ after rendering succeeds. All rendering/resource-admission logic is Kin.
 Use `nome invoice.html -o out.pdf --root ./assets --limit pages=100` for
 confined linked resources, or add `--allow-host example.org` for that HTTP(S)
 host. `--setting forms=interactive` makes HTML controls fillable PDF fields.
+`--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]` embeds a file (Factur-X with
+`--setting factur-x="EN 16931" --setting conformance=PDF/A-3b`), and
+`--setting encryption=aes-256 --setting user-password=...` encrypts the PDF.
 A tagged job can use `--setting pdf-ua=yes`; see the profile refusals in
 [settings](../settings.md). Try the [report](../../examples/report/index.html)
 with the same command. [Install](../../README.md#install), [limits](../limits.md),

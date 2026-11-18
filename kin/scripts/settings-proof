@@ -18,7 +18,7 @@ for mode in ['capi','wasm','pod','embedders']:
     assert receipt['refusals']=={'tagged-nup':'imposition-tagged-pdf','unsupported-fold':'imposition-unsupported-fold'},mode
     values=receipt['settings']
     assert values['extensions-off']!=values['extensions-on'],(mode,'extensions do not move the bytes')
-    for left,right in [('settings-base','settings-two'),('settings-base','settings-four'),('settings-two','settings-fold'),('settings-fold','settings-fold-short'),('settings-base','settings-long'),('settings-long','settings-short'),('settings-forms-static','settings-forms')]:
+    for left,right in [('settings-base','settings-two'),('settings-base','settings-four'),('settings-two','settings-fold'),('settings-fold','settings-fold-short'),('settings-base','settings-long'),('settings-long','settings-short'),('settings-forms-static','settings-forms'),('settings-base','settings-objstm')]:
         assert values[left]!=values[right],(mode,left,right,'settings do not move the bytes')
 
     if want is None:want=values

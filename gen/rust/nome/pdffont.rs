@@ -3,6 +3,7 @@
 
 use crate::nome::cff::*;
 use crate::nome::cmap::*;
+use crate::nome::cryptwords::*;
 use crate::nome::lu::*;
 use crate::nome::metrics::*;
 use crate::nome::outline::*;
@@ -433,7 +434,40 @@ pub(crate) fn pf_cff_stream(mut out: &mut crate::port::Cells, mut xref: &mut cra
     pw_close(out);
     return n;
 }
-pub(crate) fn pf_descriptor(b: &[u8], mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, base: &mut crate::port::Cells, file: i32) -> i32 {
+pub(crate) fn pf_bit(k: i32) -> i32 {
+    let mut v: i32 = 1;
+    let mut i: i32 = 0;
+    while i < k {
+        v *= 2;
+        i += 1;
+    }
+    return v;
+}
+pub fn pf_cidset(keep: &mut crate::port::Cells, mut bits: &mut crate::port::Cells) -> i32 {
+    // ISO 19005-1 6.3.5 and PDF Association TechNote 0010: a bit per
+    // CID present in the program, the high bit of the first byte CID 0.
+    // With `/CIDToGIDMap /Identity` a CID is a glyph id, so the bits are
+    // the kept glyphs' and `.notdef`'s, which every program has.
+    crate::port::cells_drop(bits, 0);
+    let n: i32 = crate::port::cells_len(keep);
+    let mut g: i32 = 0;
+    let mut acc: i32 = 0;
+    while g < n {
+        if (g == 0) || (pf_kept(keep, g) == 1) {
+            acc += pf_bit(7 - (g % 8));
+        }
+        if ((g % 8) == 7) || (g == (n - 1)) {
+            crate::port::cells_push(bits, acc);
+            acc = 0;
+        }
+        g += 1;
+    }
+    if crate::port::cells_len(bits) == 0 {
+        crate::port::cells_push(bits, 128);
+    }
+    return crate::port::cells_len(bits);
+}
+pub(crate) fn pf_descriptor(b: &[u8], mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, base: &mut crate::port::Cells, file: i32, cidset: i32) -> i32 {
     // Table 122's required entries, and nothing optional. The
     // measurements are the font's own, scaled to glyph space.
     let n: i32 = pw_open(out, xref);
@@ -487,6 +521,11 @@ pub(crate) fn pf_descriptor(b: &[u8], mut out: &mut crate::port::Cells, mut xref
     }
     pw_ref(out, file);
     pw_space(out);
+    if cidset >= 0 {
+        cw_write(out, cw_cidset_key());
+        pw_ref(out, cidset);
+        pw_space(out);
+    }
     pw_dict_close(out);
     pw_close(out);
     return n;
@@ -628,6 +667,11 @@ pub(crate) fn pf_cmap_object(mut out: &mut crate::port::Cells, mut xref: &mut cr
     return pf_stream_object(out, xref, body, 0, 0);
 }
 pub fn pf_embed(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, keep: &mut crate::port::Cells, name: &mut crate::port::Cells, uni: &mut crate::port::Cells, vertical: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, unz: &mut crate::port::Cells) -> i32 {
+    return pf_embed_set(b, sub, len1, flate, keep, name, uni, vertical, out, xref, base, tmp, unz, 0);
+}
+pub fn pf_embed_set(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, keep: &mut crate::port::Cells, name: &mut crate::port::Cells, uni: &mut crate::port::Cells, vertical: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, unz: &mut crate::port::Cells, with_cidset: i32) -> i32 {
+    // `pf-embed`, and with `with-cidset` 1 a `/CIDSet` stream before the
+    // descriptor (PDF/A-1, B4).
     // All five objects, in the order a reader never needs and a
     // writer does: every object is written after the ones it refers
     // to, so a forward reference never has to be guessed and
@@ -651,7 +695,13 @@ pub fn pf_embed(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, k
     }
     pf_base_name(sub, name, base);
     let file: i32 = pf_program(b, out, xref, sub, len1, flate);
-    let desc: i32 = pf_descriptor(b, out, xref, base, file);
+    let mut cidset: i32 = -1;
+    if with_cidset == 1 {
+        let bits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        pf_cidset(keep, bits);
+        cidset = pf_stream_object(out, xref, bits, 0, 0);
+    }
+    let desc: i32 = pf_descriptor(b, out, xref, base, file, cidset);
     // THE CMap COMPRESSED WHEN THE CALLER HAS COMPRESSED IT: `unz`
     // is `pf-cmap`'s body through zlib, or empty. The compressor is
     // the caller's (D857), so this module needs no `nome.deflate`.

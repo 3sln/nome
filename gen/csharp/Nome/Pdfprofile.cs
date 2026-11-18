@@ -178,10 +178,8 @@ public static class Pdfprofile {
             return 2;
         }
         // PDF/A-1 6.3.5 requires CIDSet for subsets; Parts 2/3 make it optional.
-        // Do not identify an A-1 file until the font writer supplies it.
-        if (Conform.CnPart(claim) == 1) {
-            return 12;
-        }
+        // `pf-embed-set` writes it under an A-1 claim (B4, D1300), so issue 12
+        // is no longer raised; its sentence stays for the record.
         if ((Conform.CnPart(claim) > 0) && (cmyk == 1)) {
             return 3;
         }
@@ -281,6 +279,11 @@ public static class Pdfprofile {
         return 0;
     }
     public static int PmXmp(nome.Port.Cells @out, nome.Port.Cells meta, int claim) {
+        return PmXmpJob(@out, meta, claim, nome.Port.NewCells());
+    }
+    public static int PmXmpJob(nome.Port.Cells @out, nome.Port.Cells meta, int claim, nome.Port.Cells job) {
+        // The packet; with a Factur-X job (B4, D1300) the `fx:` schema joins
+        // PDF/UA's in the one extension-schema bag.
         nome.Port.CellsDrop(@out, 0);
         Profilewords.PxWrite(@out, Profilewords.PxPacketStart());
         Profilewords.PxWrite(@out, Profilewords.PxXmlTitleStart());
@@ -317,9 +320,15 @@ public static class Pdfprofile {
             nome.Port.CellsPush(@out, level);
             Profilewords.PxWrite(@out, Profilewords.PxXmlConformanceEnd());
         }
+        int uaSchema = 0;
         if (Conform.CnUa(claim) == 1) {
             Profilewords.PxWrite(@out, Profilewords.PxXmlUa());
             if (Conform.CnPart(claim) > 0) {
+                uaSchema = 1;
+            }
+        }
+        if (Pdfattach.PaXmp(@out, job, uaSchema) == 0) {
+            if (uaSchema == 1) {
                 Profilewords.PxWrite(@out, Profilewords.PxXmlUaSchema());
             }
         }
@@ -348,7 +357,7 @@ public static class Pdfprofile {
         Tagged.StString(@out, date, 0, dateLen);
         return 0;
     }
-    public static int PmWrite(nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells meta, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+    public static int PmWrite(nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells meta, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells job) {
         int claim = Settings.SkClaim();
         nome.Port.Cells packet = nome.Port.NewCells();
         if (claim == 0) {
@@ -389,7 +398,7 @@ public static class Pdfprofile {
         }
         Profilewords.PxWrite(@out, Profilewords.PxDictEnd());
         Pdfwrite.PwClose(@out);
-        PmXmp(packet, meta, claim);
+        PmXmpJob(packet, meta, claim, job);
         int metadata = Pdfwrite.PwOpen(@out, xref);
         Profilewords.PxWrite(@out, Profilewords.PxMetadataDict());
         Pdfwrite.PwInt(@out, nome.Port.CellsLen(packet));

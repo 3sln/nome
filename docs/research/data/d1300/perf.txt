@@ -1,0 +1,10 @@
+D1300 CPU, interleaved, 3 rounds, user+sys of one driver process per document: before = HEAD cbd50c5c build, after = this change (default config). small60 = bench/path10x/smalldoc.py 0..59, bookN = kin/scripts/benchbook.py N. Load 20-50 (the four-host inventory ran concurrently).
+round 0 (37.71337890625, 46.7646484375, 51.75634765625)
+round 1 (22.1845703125, 36.03564453125, 46.50927734375)
+round 2 (19.71142578125, 30.96484375, 43.2431640625)
+go small60: before min 3.87 med 4.03  after min 3.70 med 3.75  ratio(med) 0.930
+go book12: before min 2.18 med 2.22  after min 2.05 med 2.08  ratio(med) 0.938
+go book48: before min 9.40 med 9.60  after min 9.07 med 9.21  ratio(med) 0.960
+rust small60: before min 2.47 med 2.64  after min 2.53 med 2.56  ratio(med) 0.969
+rust book12: before min 1.23 med 1.27  after min 1.18 med 1.22  ratio(med) 0.963
+rust book48: before min 5.23 med 5.28  after min 5.16 med 5.29  ratio(med) 1.003

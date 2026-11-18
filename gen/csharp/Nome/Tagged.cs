@@ -1109,6 +1109,11 @@ public static class Tagged {
         StKidsOpen(@out);
         StRef(@out, tree, doc, @base);
         nome.Port.CellsPush(@out, 93);
+        // PDF/A-1 is PDF 1.4, whose standard types have no table row
+        // groups: ISO 19005-1 6.8.3.4 wants them role-mapped (B4, D1300).
+        if (Conform.CnPart(Settings.SkClaim()) == 1) {
+            Cryptwords.CwWrite(@out, Cryptwords.CwRolemapA1());
+        }
         nome.Port.CellsPush(@out, 62);
         nome.Port.CellsPush(@out, 62);
         Pdfwrite.PwClose(@out);

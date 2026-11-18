@@ -5,6 +5,7 @@ use crate::nome::conform::*;
 use crate::nome::deflate::*;
 use crate::nome::dom::*;
 use crate::nome::extensionpdf::*;
+use crate::nome::pdfattach::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::profilewords::*;
 use crate::nome::roles::*;
@@ -185,10 +186,8 @@ pub fn pm_issue(claim: i32, meta: &mut crate::port::Cells, tags: &mut crate::por
         return 2;
     }
     // PDF/A-1 6.3.5 requires CIDSet for subsets; Parts 2/3 make it optional.
-    // Do not identify an A-1 file until the font writer supplies it.
-    if cn_part(claim) == 1 {
-        return 12;
-    }
+    // `pf-embed-set` writes it under an A-1 claim (B4, D1300), so issue 12
+    // is no longer raised; its sentence stays for the record.
     if (cn_part(claim) > 0) && (cmyk == 1) {
         return 3;
     }
@@ -288,6 +287,11 @@ pub(crate) fn pm_xml(mut out: &mut crate::port::Cells, meta: &mut crate::port::C
     return 0;
 }
 pub fn pm_xmp(mut out: &mut crate::port::Cells, meta: &mut crate::port::Cells, claim: i32) -> i32 {
+    return pm_xmp_job(out, meta, claim, &mut crate::port::Cells::new());
+}
+pub fn pm_xmp_job(mut out: &mut crate::port::Cells, meta: &mut crate::port::Cells, claim: i32, job: &mut crate::port::Cells) -> i32 {
+    // The packet; with a Factur-X job (B4, D1300) the `fx:` schema joins
+    // PDF/UA's in the one extension-schema bag.
     crate::port::cells_drop(out, 0);
     px_write(out, px_packet_start());
     px_write(out, px_xml_title_start());
@@ -324,9 +328,15 @@ pub fn pm_xmp(mut out: &mut crate::port::Cells, meta: &mut crate::port::Cells, c
         crate::port::cells_push(out, level);
         px_write(out, px_xml_conformance_end());
     }
+    let mut ua_schema: i32 = 0;
     if cn_ua(claim) == 1 {
         px_write(out, px_xml_ua());
         if cn_part(claim) > 0 {
+            ua_schema = 1;
+        }
+    }
+    if pa_xmp(out, job, ua_schema) == 0 {
+        if ua_schema == 1 {
             px_write(out, px_xml_ua_schema());
         }
     }
@@ -355,7 +365,7 @@ pub(crate) fn pm_pdf_date(mut out: &mut crate::port::Cells, meta: &mut crate::po
     st_string(out, date, 0, date_len);
     return 0;
 }
-pub fn pm_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, meta: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+pub fn pm_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, meta: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, job: &mut crate::port::Cells) -> i32 {
     let claim: i32 = sk_claim();
     let packet: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if claim == 0 {
@@ -396,7 +406,7 @@ pub fn pm_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
     }
     px_write(out, px_dict_end());
     pw_close(out);
-    pm_xmp(packet, meta, claim);
+    pm_xmp_job(packet, meta, claim, job);
     let metadata: i32 = pw_open(out, xref);
     px_write(out, px_metadata_dict());
     pw_int(out, crate::port::cells_len(packet));

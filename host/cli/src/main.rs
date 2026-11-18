@@ -3,7 +3,7 @@
 use nome::{Config, Engine, Medium, resources};
 use std::{env, fs, path::PathBuf};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST]";
+const USAGE: &str = "nome input.html -o out.pdf [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]]";
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let mut cfg = Config::new();
@@ -13,6 +13,18 @@ fn run() -> Result<(), String> {
         match arg.as_str() {
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
             "--help" | "-h" => { println!("{USAGE}"); return Ok(()); }
+            "--attach" => {
+                // A file the PDF carries (D1300), named as its file is.
+                let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
+                let mut parts = value.splitn(4, ',');
+                let path = PathBuf::from(parts.next().unwrap_or(""));
+                let rel = parts.next().unwrap_or("");
+                let mime = parts.next().unwrap_or("");
+                let desc = parts.next().unwrap_or("");
+                let data = fs::read(&path).map_err(|e| format!("--attach {}: {e}", path.display()))?;
+                let name = path.file_name().and_then(|n| n.to_str()).ok_or("--attach needs a file name")?;
+                cfg.attach(name, &data, mime, rel, desc, "");
+            }
             "-o" | "--output" | "--root" | "--setting" | "--limit" | "--allow-host" => {
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
                 match arg.as_str() {

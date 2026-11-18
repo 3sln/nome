@@ -1,0 +1,329 @@
+;; B4 (D1300): the message digests PDF encryption and embedded files need,
+;; written once for four hosts. SHA-256, SHA-384 and SHA-512 (FIPS 180-4) are
+;; ISO 32000-2 7.6.4.3.3's hash for a revision 6 security handler, and MD5
+;; (RFC 1321) is the `/CheckSum` an embedded file's parameters carry
+;; (ISO 32000-1 7.11.4.2, Table 46).
+;;
+;; KIN AND NOT THE HOSTS' LIBRARIES, which every host has: the algorithms are
+;; small and exact, the four hosts must agree byte for byte, and a revision 6
+;; key is 64 to a few hundred rounds of SHA-2 interleaved with AES that a
+;; host library would be called into thousands of times through a port. The
+;; arithmetic is integer only.
+;;
+;; A 32-BIT WORD IS AN `I64` IN [0, 2^32), masked after every sum: kin's
+;; `I32` addition overflows, and Rust's debug build panics where the other
+;; three wrap. A 64-bit word is an `I64` added with `add64`, which wraps in
+;; every target by construction. Bytes travel in `Cells`, one byte a cell.
+(ns nome.digest
+  (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32 add64 shl64 shr64]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
+            [kin.lang :refer [defn defdata return let set while if do comment
+                              + - * rem < > <= >= == != and or
+                              bit-and bit-or bit-xor]]))
+
+;; SHA-2 round constants and initial values (FIPS 180-4 4.2.2, 4.2.3, 5.3.3-5.3.5) and
+;; MD5's (RFC 1321 3.4), as signed 32-bit words; a 64-bit word is two, high first.
+;; Generated from the primes' roots and sin() by docs/research/data/d1300/gen.py.
+(defdata dg-k256
+  :emitter kin.lang/flat-array
+  :data [1116352408 1899447441 -1245643825 -373957723 961987163 1508970993 -1841331548 -1424204075
+         -670586216 310598401 607225278 1426881987 1925078388 -2132889090 -1680079193 -1046744716
+         -459576895 -272742522 264347078 604807628 770255983 1249150122 1555081692 1996064986
+         -1740746414 -1473132947 -1341970488 -1084653625 -958395405 -710438585 113926993 338241895
+         666307205 773529912 1294757372 1396182291 1695183700 1986661051 -2117940946 -1838011259
+         -1564481375 -1474664885 -1035236496 -949202525 -778901479 -694614492 -200395387 275423344
+         430227734 506948616 659060556 883997877 958139571 1322822218 1537002063 1747873779
+         1955562222 2024104815 -2067236844 -1933114872 -1866530822 -1538233109 -1090935817 -965641998]
+  :accessors {^I32 dg-k256-at [^I32 ignored ^I32 i]})
+
+(defdata dg-iv256
+  :emitter kin.lang/flat-array
+  :data [1779033703 -1150833019 1013904242 -1521486534 1359893119 -1694144372 528734635 1541459225]
+  :accessors {^I32 dg-iv256-at [^I32 ignored ^I32 i]})
+
+(defdata dg-k512
+  :emitter kin.lang/flat-array
+  :data [1116352408 -685199838 1899447441 602891725 -1245643825 -330482897 -373957723 -2121671748
+         961987163 -213338824 1508970993 -1241133031 -1841331548 -1357295717 -1424204075 -630357736
+         -670586216 -1560083902 310598401 1164996542 607225278 1323610764 1426881987 -704662302
+         1925078388 -226784913 -2132889090 991336113 -1680079193 633803317 -1046744716 -815192428
+         -459576895 -1628353838 -272742522 944711139 264347078 -1953704523 604807628 2007800933
+         770255983 1495990901 1249150122 1856431235 1555081692 -1119749164 1996064986 -2096016459
+         -1740746414 -295247957 -1473132947 766784016 -1341970488 -1728372417 -1084653625 -1091629340
+         -958395405 1034457026 -710438585 -1828018395 113926993 -536640913 338241895 168717936
+         666307205 1188179964 773529912 1546045734 1294757372 1522805485 1396182291 -1651133473
+         1695183700 -1951439906 1986661051 1014477480 -2117940946 1206759142 -1838011259 344077627
+         -1564481375 1290863460 -1474664885 -1136513023 -1035236496 -789014639 -949202525 106217008
+         -778901479 -688958952 -694614492 1432725776 -200395387 1467031594 275423344 851169720
+         430227734 -1194143544 506948616 1363258195 659060556 -544281703 883997877 -509917016
+         958139571 -976659869 1322822218 -482243893 1537002063 2003034995 1747873779 -692930397
+         1955562222 1575990012 2024104815 1125592928 -2067236844 -1578062990 -1933114872 442776044
+         -1866530822 593698344 -1538233109 -561857047 -1090935817 -1295615723 -965641998 -479046869
+         -903397682 -366583396 -779700025 566280711 -354779690 -840897762 -176337025 -294727304
+         116418474 1914138554 174292421 -1563912026 289380356 -1090974290 460393269 320620315
+         685471733 587496836 852142971 1086792851 1017036298 365543100 1126000580 -1676669620
+         1288033470 -885112138 1501505948 -60457430 1607167915 987167468 1816402316 1246189591]
+  :accessors {^I32 dg-k512-at [^I32 ignored ^I32 i]})
+
+(defdata dg-iv512
+  :emitter kin.lang/flat-array
+  :data [1779033703 -205731576 -1150833019 -2067093701 1013904242 -23791573 -1521486534 1595750129
+         1359893119 -1377402159 -1694144372 725511199 528734635 -79577749 1541459225 327033209]
+  :accessors {^I32 dg-iv512-at [^I32 ignored ^I32 i]})
+
+(defdata dg-iv384
+  :emitter kin.lang/flat-array
+  :data [-876896931 -1056596264 1654270250 914150663 -1856437926 812702999 355462360 -150054599
+         1731405415 -4191439 -1900787065 1750603025 -619958771 1694076839 1203062813 -1090891868]
+  :accessors {^I32 dg-iv384-at [^I32 ignored ^I32 i]})
+
+(defdata dg-md5k
+  :emitter kin.lang/flat-array
+  :data [-680876936 -389564586 606105819 -1044525330 -176418897 1200080426 -1473231341 -45705983
+         1770035416 -1958414417 -42063 -1990404162 1804603682 -40341101 -1502002290 1236535329
+         -165796510 -1069501632 643717713 -373897302 -701558691 38016083 -660478335 -405537848
+         568446438 -1019803690 -187363961 1163531501 -1444681467 -51403784 1735328473 -1926607734
+         -378558 -2022574463 1839030562 -35309556 -1530992060 1272893353 -155497632 -1094730640
+         681279174 -358537222 -722521979 76029189 -640364487 -421815835 530742520 -995338651
+         -198630844 1126891415 -1416354905 -57434055 1700485571 -1894986606 -1051523 -2054922799
+         1873313359 -30611744 -1560198380 1309151649 -145523070 -1120210379 718787259 -343485551]
+  :accessors {^I32 dg-md5k-at [^I32 ignored ^I32 i]})
+
+(defdata dg-md5s
+  :emitter kin.lang/flat-array
+  :data [7 12 17 22 7 12 17 22
+         7 12 17 22 7 12 17 22
+         5 9 14 20 5 9 14 20
+         5 9 14 20 5 9 14 20
+         4 11 16 23 4 11 16 23
+         4 11 16 23 4 11 16 23
+         6 10 15 21 6 10 15 21
+         6 10 15 21 6 10 15 21]
+  :accessors {^I32 dg-md5s-at [^I32 ignored ^I32 i]})
+
+
+(defn ^I64 dg-m32 []
+  (comment "2^32 - 1, the mask that keeps a sum a 32-bit word.")
+  (return (- (shl64 (i64 1) 32) (i64 1))))
+
+(defn ^I64 dg-u [^I32 v]
+  (comment "A signed cell read as the unsigned word it stands for.")
+  (return (bit-and (i64 v) (dg-m32))))
+
+(defn ^I64 dg-rotr [^I64 x ^I32 n]
+  (return (bit-and (bit-or (shr64 x n) (shl64 x (- 32 n))) (dg-m32))))
+
+(defn ^I64 dg-rotl [^I64 x ^I32 n]
+  (return (bit-and (bit-or (shl64 x n) (shr64 x (- 32 n))) (dg-m32))))
+
+(defn ^I64 dg-rotr64 [^I64 x ^I32 n]
+  (return (bit-or (shr64 x n) (shl64 x (- 64 n)))))
+
+(defn ^I32 dg-pad [^Cells msg ^:mut ^Cells buf ^I32 block ^I32 lenbytes ^I32 little]
+  (comment "The message, the 1 bit, zeros, and its length in bits: FIPS")
+  (comment "180-4 5.1 (big-endian, 8 or 16 length bytes) and RFC 1321 3.1-3.2")
+  (comment "(little-endian, 8).")
+  (cells-drop buf 0)
+  (let [^I32 n (cells-len msg) ^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push buf (cells-at msg i)) (set i (+ i 1))))
+    (cells-push buf 128)
+    (while (!= (rem (+ (cells-len buf) lenbytes) block) 0) (cells-push buf 0))
+    (let [^I64 bits (* (i64 n) (i64 8)) ^:mut ^I32 k 0]
+      (while (< k lenbytes)
+        (do (let [^:mut ^I32 sh (* k 8)]
+              (if (== little 0) (set sh (* (- (- lenbytes 1) k) 8)))
+              (if (< sh 64)
+                (cells-push buf (i32 (bit-and (shr64 bits sh) (i64 255))))
+                (cells-push buf 0)))
+            (set k (+ k 1))))))
+  (return 0))
+
+(defn ^I64 dg-be32 [^Cells b ^I32 at]
+  (return (bit-or (bit-or (shl64 (i64 (cells-at b at)) 24) (shl64 (i64 (cells-at b (+ at 1))) 16))
+                  (bit-or (shl64 (i64 (cells-at b (+ at 2))) 8) (i64 (cells-at b (+ at 3)))))))
+
+(defn ^I64 dg-le32 [^Cells b ^I32 at]
+  (return (bit-or (bit-or (shl64 (i64 (cells-at b (+ at 3))) 24) (shl64 (i64 (cells-at b (+ at 2))) 16))
+                  (bit-or (shl64 (i64 (cells-at b (+ at 1))) 8) (i64 (cells-at b at))))))
+
+(defn ^I32 dg-put-be [^:mut ^Cells out ^I64 v ^I32 n]
+  (comment "The low `n` bytes of `v`, most significant first.")
+  (let [^:mut ^I32 k (- n 1)]
+    (while (>= k 0)
+      (do (cells-push out (i32 (bit-and (shr64 v (* k 8)) (i64 255))))
+          (set k (- k 1)))))
+  (return 0))
+
+;; ------------------------------------------------------------- SHA-256
+
+(defn ^:pub ^I32 dg-sha256 [^Cells msg ^:mut ^Cells out]
+  (comment "FIPS 180-4 6.2: the 32-byte digest of `msg` into `out`.")
+  (let [^Cells buf (new-cells) ^Cells h (new-cells) ^Cells w (new-cells)
+        ^:mut ^I32 at 0 ^:mut ^I32 j 0]
+    (dg-pad msg buf 64 8 0)
+    (while (< j 8) (do (cells-push h (dg-iv256-at 0 j)) (set j (+ j 1))))
+    (while (< at (cells-len buf))
+      (do (cells-drop w 0)
+          (let [^:mut ^I32 t 0]
+            (while (< t 16) (do (cells-push w (i32 (dg-be32 buf (+ at (* t 4))))) (set t (+ t 1))))
+            (while (< t 64)
+              (let [^I64 w15 (dg-u (cells-at w (- t 15))) ^I64 w2 (dg-u (cells-at w (- t 2)))
+                    ^I64 sa (bit-xor (bit-xor (dg-rotr w15 7) (dg-rotr w15 18)) (shr64 w15 3))
+                    ^I64 sb (bit-xor (bit-xor (dg-rotr w2 17) (dg-rotr w2 19)) (shr64 w2 10))]
+                (cells-push w (i32 (+ (+ (dg-u (cells-at w (- t 16))) sa) (+ (dg-u (cells-at w (- t 7))) sb))))
+                (set t (+ t 1)))))
+          (let [^:mut ^I64 a (dg-u (cells-at h 0)) ^:mut ^I64 b (dg-u (cells-at h 1))
+                ^:mut ^I64 c (dg-u (cells-at h 2)) ^:mut ^I64 d (dg-u (cells-at h 3))
+                ^:mut ^I64 e (dg-u (cells-at h 4)) ^:mut ^I64 f (dg-u (cells-at h 5))
+                ^:mut ^I64 g (dg-u (cells-at h 6)) ^:mut ^I64 hh (dg-u (cells-at h 7))
+                ^:mut ^I32 r 0]
+            (while (< r 64)
+              (let [^I64 se (bit-xor (bit-xor (dg-rotr e 6) (dg-rotr e 11)) (dg-rotr e 25))
+                    ^I64 ch (bit-xor (bit-and e f) (bit-and (bit-xor e (dg-m32)) g))
+                    ^I64 t1 (bit-and (+ (+ (+ hh se) (+ ch (dg-u (dg-k256-at 0 r)))) (dg-u (cells-at w r))) (dg-m32))
+                    ^I64 sz (bit-xor (bit-xor (dg-rotr a 2) (dg-rotr a 13)) (dg-rotr a 22))
+                    ^I64 mj (bit-xor (bit-xor (bit-and a b) (bit-and a c)) (bit-and b c))
+                    ^I64 t2 (bit-and (+ sz mj) (dg-m32))]
+                (set hh g) (set g f) (set f e)
+                (set e (bit-and (+ d t1) (dg-m32)))
+                (set d c) (set c b) (set b a)
+                (set a (bit-and (+ t1 t2) (dg-m32)))
+                (set r (+ r 1))))
+            (cells-set h 0 (i32 (+ (dg-u (cells-at h 0)) a)))
+            (cells-set h 1 (i32 (+ (dg-u (cells-at h 1)) b)))
+            (cells-set h 2 (i32 (+ (dg-u (cells-at h 2)) c)))
+            (cells-set h 3 (i32 (+ (dg-u (cells-at h 3)) d)))
+            (cells-set h 4 (i32 (+ (dg-u (cells-at h 4)) e)))
+            (cells-set h 5 (i32 (+ (dg-u (cells-at h 5)) f)))
+            (cells-set h 6 (i32 (+ (dg-u (cells-at h 6)) g)))
+            (cells-set h 7 (i32 (+ (dg-u (cells-at h 7)) hh))))
+          (set at (+ at 64))))
+    (cells-drop out 0)
+    (set j 0)
+    (while (< j 8) (do (dg-put-be out (dg-u (cells-at h j)) 4) (set j (+ j 1)))))
+  (return 0))
+
+;; ------------------------------------------------------- SHA-512, SHA-384
+
+(defn ^I64 dg-w64 [^Cells c ^I32 i]
+  (return (bit-or (shl64 (i64 (cells-at c (* i 2))) 32) (dg-u (cells-at c (+ (* i 2) 1))))))
+
+(defn ^I32 dg-set64 [^:mut ^Cells c ^I32 i ^I64 v]
+  (cells-set c (* i 2) (i32 (shr64 v 32)))
+  (cells-set c (+ (* i 2) 1) (i32 v))
+  (return 0))
+
+(defn ^I32 dg-push64 [^:mut ^Cells c ^I64 v]
+  (cells-push c (i32 (shr64 v 32)))
+  (cells-push c (i32 v))
+  (return 0))
+
+(defn ^I64 dg-k64 [^I32 r]
+  (return (bit-or (shl64 (i64 (dg-k512-at 0 (* r 2))) 32) (dg-u (dg-k512-at 0 (+ (* r 2) 1))))))
+
+(defn ^I32 dg-sha512-of [^Cells msg ^:mut ^Cells out ^I32 words]
+  (comment "FIPS 180-4 6.4, from SHA-512's initial value (`words` 8) or")
+  (comment "SHA-384's (`words` 6, 5.3.4), truncated to that many words.")
+  (let [^Cells buf (new-cells) ^Cells h (new-cells) ^Cells w (new-cells)
+        ^:mut ^I32 at 0 ^:mut ^I32 j 0]
+    (dg-pad msg buf 128 16 0)
+    (while (< j 16)
+      (do (if (== words 6) (cells-push h (dg-iv384-at 0 j)) (cells-push h (dg-iv512-at 0 j)))
+          (set j (+ j 1))))
+    (while (< at (cells-len buf))
+      (do (cells-drop w 0)
+          (let [^:mut ^I32 t 0]
+            (while (< t 16)
+              (do (dg-push64 w (bit-or (shl64 (dg-be32 buf (+ at (* t 8))) 32) (dg-be32 buf (+ at (+ (* t 8) 4)))))
+                  (set t (+ t 1))))
+            (while (< t 80)
+              (let [^I64 w15 (dg-w64 w (- t 15)) ^I64 w2 (dg-w64 w (- t 2))
+                    ^I64 sa (bit-xor (bit-xor (dg-rotr64 w15 1) (dg-rotr64 w15 8)) (shr64 w15 7))
+                    ^I64 sb (bit-xor (bit-xor (dg-rotr64 w2 19) (dg-rotr64 w2 61)) (shr64 w2 6))
+                    ^I64 w16 (dg-w64 w (- t 16)) ^I64 w7 (dg-w64 w (- t 7))]
+                (dg-push64 w (add64 (add64 w16 sa) (add64 w7 sb)))
+                (set t (+ t 1)))))
+          (let [^:mut ^I64 a (dg-w64 h 0) ^:mut ^I64 b (dg-w64 h 1)
+                ^:mut ^I64 c (dg-w64 h 2) ^:mut ^I64 d (dg-w64 h 3)
+                ^:mut ^I64 e (dg-w64 h 4) ^:mut ^I64 f (dg-w64 h 5)
+                ^:mut ^I64 g (dg-w64 h 6) ^:mut ^I64 hh (dg-w64 h 7)
+                ^:mut ^I32 r 0]
+            (while (< r 80)
+              (let [^I64 se (bit-xor (bit-xor (dg-rotr64 e 14) (dg-rotr64 e 18)) (dg-rotr64 e 41))
+                    ^I64 ch (bit-xor (bit-and e f) (bit-and (bit-xor e (i64 -1)) g))
+                    ^I64 t1 (add64 (add64 (add64 hh se) (add64 ch (dg-k64 r))) (dg-w64 w r))
+                    ^I64 sz (bit-xor (bit-xor (dg-rotr64 a 28) (dg-rotr64 a 34)) (dg-rotr64 a 39))
+                    ^I64 mj (bit-xor (bit-xor (bit-and a b) (bit-and a c)) (bit-and b c))
+                    ^I64 t2 (add64 sz mj)]
+                (set hh g) (set g f) (set f e)
+                (set e (add64 d t1))
+                (set d c) (set c b) (set b a)
+                (set a (add64 t1 t2))
+                (set r (+ r 1))))
+            (let [^I64 h0 (add64 (dg-w64 h 0) a) ^I64 h1 (add64 (dg-w64 h 1) b)
+                  ^I64 h2 (add64 (dg-w64 h 2) c) ^I64 h3 (add64 (dg-w64 h 3) d)
+                  ^I64 h4 (add64 (dg-w64 h 4) e) ^I64 h5 (add64 (dg-w64 h 5) f)
+                  ^I64 h6 (add64 (dg-w64 h 6) g) ^I64 h7 (add64 (dg-w64 h 7) hh)]
+              (dg-set64 h 0 h0) (dg-set64 h 1 h1) (dg-set64 h 2 h2) (dg-set64 h 3 h3)
+              (dg-set64 h 4 h4) (dg-set64 h 5 h5) (dg-set64 h 6 h6) (dg-set64 h 7 h7)))
+          (set at (+ at 128))))
+    (cells-drop out 0)
+    (set j 0)
+    (while (< j words)
+      (do (dg-put-be out (dg-u (cells-at h (* j 2))) 4)
+          (dg-put-be out (dg-u (cells-at h (+ (* j 2) 1))) 4)
+          (set j (+ j 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 dg-sha512 [^Cells msg ^:mut ^Cells out]
+  (return (dg-sha512-of msg out 8)))
+
+(defn ^:pub ^I32 dg-sha384 [^Cells msg ^:mut ^Cells out]
+  (return (dg-sha512-of msg out 6)))
+
+;; ------------------------------------------------------------------ MD5
+
+(defn ^:pub ^I32 dg-md5 [^Cells msg ^:mut ^Cells out]
+  (comment "RFC 1321 3.4: the 16-byte digest. It is no longer a security")
+  (comment "function and is not used as one: ISO 32000 names it as the")
+  (comment "checksum an embedded file's `/Params` carries, and that is all.")
+  (let [^Cells buf (new-cells) ^Cells h (new-cells) ^Cells m (new-cells)
+        ^:mut ^I32 at 0 ^:mut ^I32 j 0]
+    (dg-pad msg buf 64 8 1)
+    (cells-push h 1732584193) (cells-push h -271733879)
+    (cells-push h -1732584194) (cells-push h 271733878)
+    (while (< at (cells-len buf))
+      (do (cells-drop m 0)
+          (let [^:mut ^I32 t 0]
+            (while (< t 16) (do (cells-push m (i32 (dg-le32 buf (+ at (* t 4))))) (set t (+ t 1)))))
+          (let [^:mut ^I64 a (dg-u (cells-at h 0)) ^:mut ^I64 b (dg-u (cells-at h 1))
+                ^:mut ^I64 c (dg-u (cells-at h 2)) ^:mut ^I64 d (dg-u (cells-at h 3))
+                ^:mut ^I32 r 0]
+            (while (< r 64)
+              (let [^:mut ^I64 fv (i64 0) ^:mut ^I32 g 0]
+                (if (< r 16)
+                  (do (set fv (bit-or (bit-and b c) (bit-and (bit-xor b (dg-m32)) d))) (set g r)))
+                (if (and (>= r 16) (< r 32))
+                  (do (set fv (bit-or (bit-and d b) (bit-and (bit-xor d (dg-m32)) c))) (set g (rem (+ (* 5 r) 1) 16))))
+                (if (and (>= r 32) (< r 48))
+                  (do (set fv (bit-xor (bit-xor b c) d)) (set g (rem (+ (* 3 r) 5) 16))))
+                (if (>= r 48)
+                  (do (set fv (bit-xor c (bit-or b (bit-xor d (dg-m32))))) (set g (rem (* 7 r) 16))))
+                (let [^I64 sum (bit-and (+ (+ a fv) (+ (dg-u (dg-md5k-at 0 r)) (dg-u (cells-at m g)))) (dg-m32))]
+                  (set a d) (set d c) (set c b)
+                  (set b (bit-and (+ b (dg-rotl sum (dg-md5s-at 0 r))) (dg-m32))))
+                (set r (+ r 1))))
+            (cells-set h 0 (i32 (+ (dg-u (cells-at h 0)) a)))
+            (cells-set h 1 (i32 (+ (dg-u (cells-at h 1)) b)))
+            (cells-set h 2 (i32 (+ (dg-u (cells-at h 2)) c)))
+            (cells-set h 3 (i32 (+ (dg-u (cells-at h 3)) d))))
+          (set at (+ at 64))))
+    (cells-drop out 0)
+    (set j 0)
+    (while (< j 4)
+      (do (let [^I64 v (dg-u (cells-at h j)) ^:mut ^I32 k 0]
+            (while (< k 4)
+              (do (cells-push out (i32 (bit-and (shr64 v (* k 8)) (i64 255))))
+                  (set k (+ k 1)))))
+          (set j (+ j 1)))))
+  (return 0))

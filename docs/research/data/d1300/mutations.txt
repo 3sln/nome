@@ -1,0 +1,8 @@
+D1300 mutants (each applied alone with .mutation-lock held, emitted, gate run, restored).
+RED | Algorithm 2.B stops a round late | kin/pdfcrypt.kin | unit:go | FAIL go / want 1 / got  0 / --- FAIL: TestAlgorithm2b (0.13s)
+RED | a sealed stream keeps its clear /Length | kin/pdfcrypt.kin | unit:go | FAIL go / want 1 / got  0 / want 93
+RED | the checksum is not the file's MD5 | kin/pdfattach.kin | engine | 
+RED | a packed object points at the wrong object stream | kin/pdfdl.kin | engine | 
+EQUIVALENT | CIDSet omits .notdef | kin/pdffont.kin | engine | survived because pd-keep-flags always keeps glyph 0 (sb-ask flags 0), so the bit is set either way; the next mutant drops the kept glyphs instead
+RED | Factur-X drops PDF/UA's schema from the shared bag | kin/pdfattach.kin | engine | 
+RED | CIDSet marks only .notdef | kin/pdffont.kin | engine | 

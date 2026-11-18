@@ -99,6 +99,31 @@ func main() {
 		cfg = cfg.Setting("pdf-ua", "yes")
 		nome.New(cfg)
 		fmt.Println(settings.SkClaim())
+	case arg == "job-pdf":
+		// D1300: the job's non-numeric inputs reach the writer alike in four
+		// hosts -- encryption, permissions, object streams, an attachment, and
+		// Factur-X under PDF/A-3 -- as the same bytes (NOME_FIXED_ENTROPY).
+		src := "<!doctype html><html lang=en><head><title>Job</title><meta name=\"dcterms.modified\" content=\"2025-01-31T09:30:00Z\"><style>@page{size:300px 200px;margin:20px}body{font:12px sans-serif}</style></head><body><p>Invoice total 100 EUR</p></body></html>"
+		m := nome.Medium{Inline: 51200, FirstRoom: 64000, NextRoom: 64000}
+		fnv := func(b []byte) string {
+			h := uint32(2166136261)
+			for _, c := range b {
+				h ^= uint32(c)
+				h *= 16777619
+			}
+			return fmt.Sprintf("%d:%d", len(b), h)
+		}
+		enc := nome.NewConfig().Setting("encryption", "aes-256").Setting("user-password", "u").
+			Setting("owner-password", "o").Setting("permissions", "print,copy").Setting("object-streams", "on").
+			Attach(nome.Attachment{Name: "data.csv", Data: []byte("a,b\n1,2\n"), MIME: "text/csv", Relationship: "Data", Description: "Export"})
+		fx := nome.NewConfig().Setting("conformance", "PDF/A-3b").Setting("factur-x", "EN 16931").
+			Attach(nome.Attachment{Name: "factur-x.xml", Data: []byte("<x/>"), MIME: "text/xml", Relationship: "Alternative",
+				Description: "Invoice", Modified: "2025-01-31T09:30:00Z"})
+		fmt.Println(fnv(nome.New(enc).Render(src, m)), fnv(nome.New(fx).Render(src, m)))
+	case arg == "bad-attach":
+		fmt.Println(caught(func() {
+			nome.NewConfig().Attach(nome.Attachment{Name: "a.txt", Relationship: "Other"})
+		}))
 	case strings.HasPrefix(arg, "bad-spelling-"):
 		// AND AN UNKNOWN SPELLING IS A NAMED ERROR, for the reason
 		// `setting-refused` gives.

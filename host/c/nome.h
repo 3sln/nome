@@ -82,6 +82,17 @@ int32_t nome_config_setting(nome_config *cfg, const char *name, int32_t name_len
                             const char *value, int32_t value_len);
 int32_t nome_config_limit(nome_config *cfg, const char *name, int32_t name_len,
                           int32_t value);
+/* A file the PDF embeds (D1300). mime "" is application/octet-stream;
+ * relationship "" is Unspecified (else Source, Data, Alternative, Supplement,
+ * EncryptedPayload, FormData, Schema); modified is "" or YYYY-MM-DDTHH:MM:SSZ.
+ * With setting factur-x under PDF/A-3, factur-x.xml makes a Factur-X invoice.
+ * Returns -1 and sets nome_last_error on a refused value. */
+int32_t nome_config_attach(nome_config *cfg, const char *name, int32_t name_len,
+                           const uint8_t *data, int32_t data_len,
+                           const char *mime, int32_t mime_len,
+                           const char *relationship, int32_t relationship_len,
+                           const char *description, int32_t description_len,
+                           const char *modified, int32_t modified_len);
 
 /* Opt-in stock resolvers. Lists are newline-separated canonical names.
  * HTTP: max_bytes/timeout_ms=0 and max_redirects=-1 choose kin defaults;

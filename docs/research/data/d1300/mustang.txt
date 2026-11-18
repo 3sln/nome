@@ -1,0 +1,11 @@
+D1300 Mustang-CLI 2.26.0 --action validate on fx-3b.pdf (test/facturx/factur-x.xml, EN 16931, Alternative).
+Parsed PDF:valid XML:valid Signature:null Checksum:F7B04C512535A8C18BF5131D3B30866DE2C8ED2D Profile:urn:cen.eu:en16931:2017 Version:2 Took:23130ms Errors:[27,27,27,27,27] ErrorIDs: [PEPPOL-EN16931-R001,PEPPOL-EN16931-R020,PEPPOL-EN16931-R010,BR-DE-21,BR-DE-2]
+<summary status="valid"/>
+<summary status="valid"/>
+<summary status="valid"/>
+notices (type 27, XRechnung CIUS, informational):
+ID BR-DE-21]
+ID BR-DE-2]
+ID PEPPOL-EN16931-R001]
+ID PEPPOL-EN16931-R010]
+ID PEPPOL-EN16931-R020]

@@ -1759,6 +1759,28 @@ are additions rather than rewrites.
   setting. Tagged output with a control refuses `forms-tagged-pdf` until widget
   annotations can be nested in `Form` structure elements (PDF/UA 7.18.4), and
   n-up refuses `forms-imposition`. See [settings](docs/settings.md#fillable-forms).
+* **The job's files, keys and packing** (D1300): what a job carries that is
+  not a number -- files to embed, passwords, a permission list, a Factur-X
+  profile, object streams -- is a table the host builds on its config ONLY
+  through kin (`nome.pdfjob`'s `jb-set` and `jb-attach`, which check every
+  value) and hands to emission; a host never reads its layout. Attachments
+  are embedded files (ISO 32000-1 §7.11.4, MD5 `/CheckSum`, `/ModDate`) and
+  associated files (ISO 32000-2 §14.13 `/AF`, `/AFRelationship`); with
+  `factur-x` under PDF/A-3 the XMP declares the Factur-X extension schema and
+  its `fx:` properties. **Encryption is a pass over the finished file**:
+  `encryption: aes-256` writes the file in the clear, then `nome.pdfcrypt`
+  rewrites each top-level object -- every string and stream sealed with
+  AES-256-CBC under a fresh IV (revision 6 has no per-object key), each
+  stream's `/Length` made the sealed length -- and appends the `/Encrypt`
+  dictionary (ISO 32000-2 §7.6.4, Algorithms 2.B, 8, 9, 10) and the
+  cross-reference stream in the clear. SHA-2, MD5 and AES are kin
+  (`nome.digest`, `nome.aes`), so four hosts agree byte for byte. The
+  randomness is the one thing a host answers: `entropy-seed` is the platform's
+  CSPRNG, mixed with the file identifier into an AES counter-mode generator in
+  kin; `NOME_FIXED_ENTROPY` fixes it for tests. `object-streams: on` packs
+  every dictionary of an untagged file as tagged files already pack their
+  structure (§7.5.7). Every default is byte-identical to the writer without
+  them. See [settings](docs/settings.md#encryption).
 * **Conformance profiles**: PDF/A-{1,2,3}, PDF/UA. These constrain what the
   writer may emit and are selected on the medium, not patched on afterwards.
 
@@ -1771,8 +1793,8 @@ are additions rather than rewrites.
   limits. The embedder that would rather have the file than the guarantee can
   drop the claim; nome will not drop it on their behalf.
 
-  The document writer supplies the implemented obligations for PDF/A-2b,
-  2u, 2a, 3b, 3u and 3a, and PDF/UA-1, separately or together. Kin collects
+  The document writer supplies the implemented obligations for PDF/A-1b, 1a,
+  2b, 2u, 2a, 3b, 3u and 3a, and PDF/UA-1, separately or together. Kin collects
   the first HTML `title`, the first `meta name="author"`, and `html lang` as
   `dc:title`, `dc:creator` and `dc:language`. The same values supply Info
   `/Title` and `/Author` and catalogue `/Lang`. XMP carries `pdfaid:part`
@@ -1793,12 +1815,16 @@ are additions rather than rewrites.
   `test/icc/`. DeviceCMYK input cannot be characterized by this RGB intent
   and is refused. Every emitted font embeds its program. Unicode-requiring
   profiles refuse a drawn glyph without a scalar-value mapping. The writer
-  has no encryption, external-stream, LZW, JavaScript, optional-content or
-  embedded-file emitter. Missing document language, PDF/UA title or Figure
-  alternative is a named refusal rather than invented author metadata.
-  PDF/A-1 transparency is refused, and even an opaque PDF/A-1 claim currently
-  stops with a named CIDSet-writer error: its subset inventory is not yet
-  implemented. PDF/A-2/3 make that entry optional. A selected profile is
+  has no external-stream, LZW, JavaScript or optional-content emitter;
+  encryption under any PDF/A claim is refused (`encryption-pdfa`), and
+  embedded files under PDF/A-1 and PDF/A-2 (`attachments-pdfa-part`). Missing
+  document language, PDF/UA title or Figure alternative is a named refusal
+  rather than invented author metadata. PDF/A-1 transparency is refused; an
+  opaque PDF/A-1 file carries a `/CIDSet` for every embedded CID font (6.3.5,
+  the kept glyphs and `.notdef`, D1300) and PDF 1.4's file structure -- a
+  cross-reference table, no object or cross-reference stream (6.1.4), and
+  tagged output role-maps PDF 1.5's THead/TBody/TFoot to Div (6.8.3.4).
+  PDF/A-2/3 make the CIDSet optional and it is not written there. A selected profile is
   checked against this implemented rule set; full certification, the rest of
   the standard's rules and human accessibility checks remain P6.7 work.
 

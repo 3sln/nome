@@ -25,6 +25,22 @@ public sealed class Engine {
 
         internal readonly System.Collections.Generic.Dictionary<int, int> Limits = new();
 
+        /// The job's non-numeric inputs (D1300), `nome.pdfjob`'s table.
+        internal readonly nome.Port.Cells Job = nome.Port.NewCells();
+
+        /// A file the PDF carries (D1300): an embedded file and an associated
+        /// file of the document (ISO 32000-2 14.13). An empty mime is
+        /// application/octet-stream; relationship (Source, Data, Alternative,
+        /// Supplement, EncryptedPayload, FormData, Schema, Unspecified) empty is
+        /// Unspecified; modified is UTC `YYYY-MM-DDTHH:MM:SSZ` or empty.
+        public Config Attach(string name, byte[] data, string mime = "", string relationship = "",
+                             string description = "", string modified = "") {
+            var u = System.Text.Encoding.UTF8;
+            nome.Pdfjob.JbAttach(Job, u.GetBytes(name), data, u.GetBytes(mime), u.GetBytes(relationship),
+                u.GetBytes(description), u.GetBytes(modified));
+            return this;
+        }
+
         /// Configured bound; takes precedence over NOME_LIMIT_*.
         public Config Limit(string name, int value) {
             int kind=nome.Limits.LkFind(System.Text.Encoding.UTF8.GetBytes(name));
@@ -40,6 +56,12 @@ public sealed class Engine {
         /// ONE WORD MAY BE TWO SETTINGS: `PDF/A-2a` is a part AND a level, because
         /// that is how a conformance claim is written down.
         public Config Setting(string name, string value) {
+            // A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`.
+            int jobKind = nome.Pdfjob.JbFind(System.Text.Encoding.UTF8.GetBytes(name));
+            if (jobKind >= 0) {
+                nome.Pdfjob.JbSet(Job, jobKind, System.Text.Encoding.UTF8.GetBytes(value));
+                return this;
+            }
             foreach (var kv in SettingNamed(name, value)) {
                 Settings[kv.Key] = kv.Value;
             }
@@ -189,7 +211,8 @@ public sealed class Engine {
             }
             throw new System.ArgumentException("`" + name + "` is not a setting " +
                 "nome has. It has: conformance, pdf-ua, duplex, imposition, " +
-                "extensions, n-up, font-sources, forms.");
+                "extensions, n-up, font-sources, forms, encryption, user-password, " +
+                "owner-password, permissions, factur-x, object-streams.");
         }
 
         private static System.ArgumentException Refused(string value, string what,
@@ -300,6 +323,8 @@ public sealed class Engine {
     }
 
     private readonly Config cfg;
+    /// The config's job table as it was when this engine was built (D1300).
+    private readonly nome.Port.Cells job = nome.Port.NewCells();
 
     /// AND THE CONFIG'S SETTINGS ARE INSTALLED HERE, which is SPEC 5.5's mechanism:
     /// a setting is read through the port by a call that takes only its own name, so
@@ -314,6 +339,7 @@ public sealed class Engine {
             nome.Port.InstallSetting(kv.Key, kv.Value, true);
         }
         this.cfg = cfg;
+        nome.Port.CellsAppend(job, cfg.Job, 0, nome.Port.CellsLen(cfg.Job));
     }
 
     // A config with the defaults, which INCLUDE THE USER-AGENT SHEET because
@@ -649,7 +675,7 @@ public sealed class Engine {
         nome.Port.Cells keys = nome.Port.NewCells(), output = nome.Port.NewCells();
         byte[][] pictures = d.EmissionPictures(this, keys, p.GeoCells());
         int bgBase = nome.Emitfile.EfBgBase(keys);
-        d.EmitFile(p, paint, pictures, bgBase, output);
+        d.EmitFile(p, paint, pictures, bgBase, output, job);
         byte[] file = new byte[nome.Port.CellsLen(output)];
         for (int i = 0; i < file.Length; i++) file[i] = (byte) nome.Port.CellsAt(output, i);
         return file;

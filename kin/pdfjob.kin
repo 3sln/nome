@@ -1,0 +1,264 @@
+;; B4 (D1300): the JOB INPUTS a PDF can carry that are not numbers -- files to
+;; embed, passwords, a permission list, a Factur-X profile -- in one table the
+;; embedder builds through its config and the writer reads at emit.
+;;
+;; WHY NOT `nome.settings`. A setting crosses the port as one number (SPEC
+;; 5.5), which is right for `duplex` and cannot carry a password or the bytes
+;; of `factur-x.xml`. These are still job inputs and not the document's: the
+;; same invoice encrypted, or with its XML attached, is the same document. So
+;; the host keeps a `Cells` table on its config, appends to it ONLY through
+;; `jb-set` and `jb-attach`, and hands it to `ef-emit-job`; it never reads or
+;; writes the layout, and every word is parsed HERE, once, rather than in
+;; four hosts (`nome.settings`' "a port that carried strings would be four
+;; parsers of one grammar").
+;;
+;; THE LAYOUT, a run of records. A text setting is `1 kind n b0..bn-1`; the
+;; last one of a kind wins, as `Setting` does for numbers. An attachment is
+;; `2 relationship` and then five fields, each `n b0..bn-1`: name, MIME type,
+;; description, modification date, data.
+;;
+;; EVERY VALUE IS CHECKED WHEN IT IS SET, so a misspelling fails at
+;; `Setting`, where the embedder wrote it, and not at emit. What depends on
+;; the rest of the job -- encryption under a PDF/A claim, Factur-X without
+;; PDF/A-3 or without its XML -- is refused at emit by `nome.pdfdl`.
+(ns nome.pdfjob
+  (:require [nome.lang :refer [I32 Cells Blob new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop blob-len blob-u8]]
+            [nome.cryptwords :refer [cw-blob cw-cells cw-set-encryption cw-none cw-aes-256
+                                     cw-on cw-all cw-perm-print cw-fx-minimum
+                                     cw-rel-source cw-rel-unspecified]]
+            [kin.lang :refer [defn return let set while if do comment panic
+                              + - * < > <= >= == != and or bit-or]]))
+
+;; The kinds, in `nome.cryptwords`' order of their names.
+(defn ^:pub ^I32 jb-encryption [] (return 0))
+(defn ^:pub ^I32 jb-user-password [] (return 1))
+(defn ^:pub ^I32 jb-owner-password [] (return 2))
+(defn ^:pub ^I32 jb-permissions [] (return 3))
+(defn ^:pub ^I32 jb-factur-x [] (return 4))
+(defn ^:pub ^I32 jb-object-streams [] (return 5))
+(defn ^:pub ^I32 jb-kinds [] (return 6))
+
+;; An attachment's fields, in record order.
+(defn ^:pub ^I32 jb-name [] (return 0))
+(defn ^:pub ^I32 jb-mime [] (return 1))
+(defn ^:pub ^I32 jb-description [] (return 2))
+(defn ^:pub ^I32 jb-modified [] (return 3))
+(defn ^:pub ^I32 jb-data [] (return 4))
+
+(defn ^:pub ^I32 jb-find [^Blob name]
+  (comment "The kind a setting name is, or -1 when it is not one of these:")
+  (comment "a host asks this before its own numeric settings.")
+  (let [^:mut ^I32 k 0]
+    (while (< k (jb-kinds))
+      (do (if (== (cw-blob name (+ (cw-set-encryption) k)) 1) (return k))
+          (set k (+ k 1)))))
+  (return -1))
+
+(defn ^I32 jb-word [^Cells c ^I32 at ^I32 n ^I32 first ^I32 count]
+  (comment "Which of `count` consecutive words the run is, or -1.")
+  (let [^:mut ^I32 k 0]
+    (while (< k count)
+      (do (if (== (cw-cells c at n (+ first k)) 1) (return k))
+          (set k (+ k 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 jb-perm-bit [^I32 k]
+  (comment "ISO 32000-2 Table 22's bit for permission word k: print 3,")
+  (comment "modify 4, copy 5, annotate 6, fill-forms 9, accessibility 10,")
+  (comment "assemble 11, print-high 12 (bit n is 2^(n-1)).")
+  (if (< k 4) (let [^:mut ^I32 v 4 ^:mut ^I32 i 0]
+                (while (< i k) (do (set v (* v 2)) (set i (+ i 1))))
+                (return v)))
+  (let [^:mut ^I32 w 256 ^:mut ^I32 j 4]
+    (while (< j k) (do (set w (* w 2)) (set j (+ j 1))))
+    (return w)))
+
+(defn ^:pub ^I32 jb-perm-bits [^Cells c ^I32 at ^I32 n]
+  (comment "The permission bits a list grants -- words separated by commas or")
+  (comment "spaces, `all` or `none` -- or -1 for a word that is not one.")
+  (let [^:mut ^I32 bits 0 ^:mut ^I32 i 0 ^:mut ^I32 start 0]
+    (while (<= i n)
+      (do (if (or (== i n) (or (== (cells-at c (+ at i)) 44) (== (cells-at c (+ at i)) 32)))
+            (do (if (> (- i start) 0)
+                  (let [^I32 wlen (- i start) ^I32 k (jb-word c (+ at start) wlen (cw-perm-print) 8)]
+                    (if (>= k 0)
+                      (set bits (bit-or bits (jb-perm-bit k)))
+                      (if (== (cw-cells c (+ at start) wlen (cw-all)) 1)
+                        (set bits 3900)
+                        (if (== (cw-cells c (+ at start) wlen (cw-none)) 0) (return -1))))))
+                (set start (+ i 1))))
+          (set i (+ i 1)))))
+  (return bits))
+
+(defn ^:pub ^I32 jb-set [^:mut ^Cells job ^I32 kind ^Blob value]
+  (comment "Appends a text setting, checked. A password is truncated to 127")
+  (comment "bytes, ISO 32000-2 7.6.4.3.3's own rule; it is UTF-8 as given")
+  (comment "(SASLprep is the caller's: nome does not normalise it).")
+  (if (or (< kind 0) (>= kind (jb-kinds))) (panic "job-setting-unknown"))
+  (let [^Cells v (new-cells) ^:mut ^I32 n (blob-len value) ^:mut ^I32 i 0]
+    (if (and (or (== kind (jb-user-password)) (== kind (jb-owner-password))) (> n 127)) (set n 127))
+    (while (< i n) (do (cells-push v (blob-u8 value i)) (set i (+ i 1))))
+    (if (== kind (jb-encryption))
+      (if (< (jb-word v 0 n (cw-none) 2) 0)
+        (panic "`encryption` takes none or aes-256")))
+    (if (== kind (jb-permissions))
+      (if (< (jb-perm-bits v 0 n) 0)
+        (panic "`permissions` takes all, none, or a list of print, modify, copy, annotate, fill-forms, accessibility, assemble, print-high")))
+    (if (== kind (jb-factur-x))
+      (if (and (< (jb-word v 0 n (cw-fx-minimum) 6) 0) (== (cw-cells v 0 n (cw-none)) 0))
+        (panic "`factur-x` takes none, MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED or XRECHNUNG")))
+    (if (== kind (jb-object-streams))
+      (if (< (jb-word v 0 n (cw-on) 2) 0)
+        (panic "`object-streams` takes on or off")))
+    (cells-push job 1) (cells-push job kind) (cells-push job n)
+    (set i 0)
+    (while (< i n) (do (cells-push job (cells-at v i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 jb-push-blob [^:mut ^Cells job ^Blob b]
+  (let [^:mut ^I32 i 0]
+    (cells-push job (blob-len b))
+    (while (< i (blob-len b)) (do (cells-push job (blob-u8 b i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 jb-date-ok [^Blob d]
+  (comment "Empty, or UTC `YYYY-MM-DDTHH:MM:SSZ` -- the form `nome.pdfprofile`")
+  (comment "takes from `dcterms.modified`.")
+  (if (== (blob-len d) 0) (return 1))
+  (if (!= (blob-len d) 20) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i 20)
+      (do (let [^I32 c (blob-u8 d i)]
+            (if (or (== i 4) (== i 7))
+              (do (if (!= c 45) (return 0)))
+              (if (== i 10)
+                (do (if (!= c 84) (return 0)))
+                (if (or (== i 13) (== i 16))
+                  (do (if (!= c 58) (return 0)))
+                  (if (== i 19)
+                    (do (if (!= c 90) (return 0)))
+                    (if (or (< c 48) (> c 57)) (return 0)))))))
+          (set i (+ i 1)))))
+  (let [^I32 month (+ (* (- (blob-u8 d 5) 48) 10) (- (blob-u8 d 6) 48))
+        ^I32 day (+ (* (- (blob-u8 d 8) 48) 10) (- (blob-u8 d 9) 48))
+        ^I32 hour (+ (* (- (blob-u8 d 11) 48) 10) (- (blob-u8 d 12) 48))
+        ^I32 minute (+ (* (- (blob-u8 d 14) 48) 10) (- (blob-u8 d 15) 48))
+        ^I32 second (+ (* (- (blob-u8 d 17) 48) 10) (- (blob-u8 d 18) 48))]
+    (if (or (< month 1) (> month 12)) (return 0))
+    (if (or (< day 1) (> day 31)) (return 0))
+    (if (or (> hour 23) (or (> minute 59) (> second 59))) (return 0)))
+  (return 1))
+
+(defn ^:pub ^I32 jb-attach [^:mut ^Cells job ^Blob name ^Blob data ^Blob mime
+                            ^Blob relationship ^Blob description ^Blob modified]
+  (comment "Appends a file to embed, checked: a name, an AFRelationship of")
+  (comment "ISO 32000-2 Table 43 (empty is Unspecified), a MIME type with a")
+  (comment "`/` (empty is application/octet-stream) and an optional date.")
+  (if (== (blob-len name) 0) (panic "attachment-name-empty"))
+  (let [^:mut ^I32 rel (- (cw-rel-unspecified) (cw-rel-source)) ^:mut ^I32 k 0]
+    (if (> (blob-len relationship) 0)
+      (do (set rel -1)
+          (while (< k 8)
+            (do (if (== (cw-blob relationship (+ (cw-rel-source) k)) 1) (set rel k))
+                (set k (+ k 1))))))
+    (if (< rel 0)
+      (panic "attachment-relationship: say Source, Data, Alternative, Supplement, EncryptedPayload, FormData, Schema or Unspecified"))
+    (if (> (blob-len mime) 0)
+      (let [^:mut ^I32 slash 0 ^:mut ^I32 j 0]
+        (while (< j (blob-len mime))
+          (do (if (== (blob-u8 mime j) 47) (set slash (+ slash 1)))
+              (if (or (<= (blob-u8 mime j) 32) (>= (blob-u8 mime j) 127)) (panic "attachment-mime-type"))
+              (set j (+ j 1))))
+        (if (!= slash 1) (panic "attachment-mime-type"))))
+    (if (== (jb-date-ok modified) 0) (panic "attachment-modified-date: say YYYY-MM-DDTHH:MM:SSZ"))
+    (cells-push job 2) (cells-push job rel)
+    (jb-push-blob job name) (jb-push-blob job mime) (jb-push-blob job description)
+    (jb-push-blob job modified) (jb-push-blob job data))
+  (return 0))
+
+(defn ^I32 jb-next [^Cells job ^I32 at]
+  (comment "Where the record after the one at `at` starts.")
+  (if (== (cells-at job at) 1) (return (+ (+ at 3) (cells-at job (+ at 2)))))
+  (let [^:mut ^I32 p (+ at 2) ^:mut ^I32 f 0]
+    (while (< f 5) (do (set p (+ (+ p 1) (cells-at job p))) (set f (+ f 1))))
+    (return p)))
+
+(defn ^:pub ^I32 jb-text-at [^Cells job ^I32 kind]
+  (comment "Where the last value of a text setting starts (its length cell),")
+  (comment "or -1 when the job never set it.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 found -1]
+    (while (< at (cells-len job))
+      (do (if (and (== (cells-at job at) 1) (== (cells-at job (+ at 1)) kind)) (set found (+ at 2)))
+          (set at (jb-next job at))))
+    (return found)))
+
+(defn ^:pub ^I32 jb-text [^Cells job ^I32 kind ^:mut ^Cells out]
+  (comment "The value's bytes into `out`; 1 when it was set.")
+  (cells-drop out 0)
+  (let [^I32 at (jb-text-at job kind) ^:mut ^I32 i 0]
+    (if (< at 0) (return 0))
+    (while (< i (cells-at job at)) (do (cells-push out (cells-at job (+ (+ at 1) i))) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 jb-encrypting [^Cells job]
+  (comment "1 under `encryption: aes-256`.")
+  (let [^I32 at (jb-text-at job (jb-encryption))]
+    (if (< at 0) (return 0))
+    (let [^I32 n (cells-at job at)]
+      (return (jb-word job (+ at 1) n (cw-none) 2)))))
+
+(defn ^:pub ^I32 jb-perms [^Cells job]
+  (comment "The `/P` value, ISO 32000-2 Table 22: bits 7-8 and 13-32 set, 1-2")
+  (comment "clear (-3904), and the granted bits; every one when none is said.")
+  (let [^I32 at (jb-text-at job (jb-permissions))]
+    (if (< at 0) (return -4))
+    (let [^I32 n (cells-at job at)]
+      (return (bit-or -3904 (jb-perm-bits job (+ at 1) n))))))
+
+(defn ^:pub ^I32 jb-fx-level [^Cells job]
+  (comment "Which Factur-X level, 0 MINIMUM to 5 XRECHNUNG, or -1.")
+  (let [^I32 at (jb-text-at job (jb-factur-x))]
+    (if (< at 0) (return -1))
+    (let [^I32 n (cells-at job at)]
+      (return (jb-word job (+ at 1) n (cw-fx-minimum) 6)))))
+
+(defn ^:pub ^I32 jb-packed [^Cells job]
+  (comment "1 under `object-streams: on`.")
+  (let [^I32 at (jb-text-at job (jb-object-streams))]
+    (if (< at 0) (return 0))
+    (let [^I32 n (cells-at job at)]
+      (return (cw-cells job (+ at 1) n (cw-on))))))
+
+(defn ^:pub ^I32 jb-attachments [^Cells job]
+  (let [^:mut ^I32 at 0 ^:mut ^I32 n 0]
+    (while (< at (cells-len job))
+      (do (if (== (cells-at job at) 2) (set n (+ n 1)))
+          (set at (jb-next job at))))
+    (return n)))
+
+(defn ^:pub ^I32 jb-attachment [^Cells job ^I32 i]
+  (comment "Where the i-th attachment's record starts.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 n 0]
+    (while (< at (cells-len job))
+      (do (if (== (cells-at job at) 2)
+            (do (if (== n i) (return at))
+                (set n (+ n 1))))
+          (set at (jb-next job at))))
+    (return -1)))
+
+(defn ^:pub ^I32 jb-relationship [^Cells job ^I32 rec]
+  (comment "The relationship, as an offset from `cw-rel-source`.")
+  (return (cells-at job (+ rec 1))))
+
+(defn ^:pub ^I32 jb-field [^Cells job ^I32 rec ^I32 field]
+  (comment "Where an attachment field starts: its length cell.")
+  (let [^:mut ^I32 p (+ rec 2) ^:mut ^I32 f 0]
+    (while (< f field) (do (set p (+ (+ p 1) (cells-at job p))) (set f (+ f 1))))
+    (return p)))
+
+(defn ^:pub ^I32 jb-copy [^Cells job ^I32 rec ^I32 field ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^I32 p (jb-field job rec field) ^:mut ^I32 i 0]
+    (while (< i (cells-at job p)) (do (cells-push out (cells-at job (+ (+ p 1) i))) (set i (+ i 1)))))
+  (return (cells-len out)))

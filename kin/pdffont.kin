@@ -37,7 +37,7 @@
 ;; -- `nome.pdfwrite` takes the same line, because the dictionary belongs to
 ;; whoever knows what is in the stream.
 (ns nome.pdffont
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.lu :refer [round-div]]
             [nome.metrics :refer [units-per-em advance glyph-count
@@ -65,8 +65,11 @@
               fw-length fw-length1 fw-filter fw-flate-decode fw-adobe fw-ucs
               fw-font-file3 fw-cid-font-type0 fw-cid-font-type0c
               fw-cmap-head fw-cmap-tail fw-begin-bfchar fw-end-bfchar]]
-            [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem and]]))
+            [nome.cryptwords :refer [cw-write cw-cidset-key]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot rem and or]]))
+
+(declarefn pf-embed-set)
 
 (defn ^:pub ^I32 pf-glyph-space []
   (comment "§9.7.4.3: a CIDFont's widths are in glyph space, which for")
@@ -504,8 +507,29 @@
     (pw-close out)
     (return n)))
 
+(defn ^I32 pf-bit [^I32 k]
+  (let [^:mut ^I32 v 1 ^:mut ^I32 i 0]
+    (while (< i k) (do (set v (* v 2)) (set i (+ i 1))))
+    (return v)))
+
+(defn ^:pub ^I32 pf-cidset [^Cells keep ^:mut ^Cells bits]
+  (comment "ISO 19005-1 6.3.5 and PDF Association TechNote 0010: a bit per")
+  (comment "CID present in the program, the high bit of the first byte CID 0.")
+  (comment "With `/CIDToGIDMap /Identity` a CID is a glyph id, so the bits are")
+  (comment "the kept glyphs' and `.notdef`'s, which every program has.")
+  (cells-drop bits 0)
+  (let [^I32 n (cells-len keep) ^:mut ^I32 g 0 ^:mut ^I32 acc 0]
+    (while (< g n)
+      (do (if (or (== g 0) (== (pf-kept keep g) 1))
+            (set acc (+ acc (pf-bit (- 7 (rem g 8))))))
+          (if (or (== (rem g 8) 7) (== g (- n 1)))
+            (do (cells-push bits acc) (set acc 0)))
+          (set g (+ g 1)))))
+  (if (== (cells-len bits) 0) (cells-push bits 128))
+  (return (cells-len bits)))
+
 (defn ^I32 pf-descriptor [^Blob b ^:mut ^Cells out ^:mut ^Cells xref
-                          ^Cells base ^I32 file]
+                          ^Cells base ^I32 file ^I32 cidset]
   (comment "Table 122's required entries, and nothing optional. The")
   (comment "measurements are the font's own, scaled to glyph space.")
   (let [^I32 n (pw-open out xref)]
@@ -557,6 +581,8 @@
       (fw-key out (fw-font-file2)))
     (pw-ref out file)
     (pw-space out)
+    (if (>= cidset 0)
+      (do (cw-write out (cw-cidset-key)) (pw-ref out cidset) (pw-space out)))
     (pw-dict-close out)
     (pw-close out)
     (return n)))
@@ -699,6 +725,15 @@
                            ^I32 vertical
                            ^:mut ^Cells out ^:mut ^Cells xref
                            ^:mut ^Cells base ^:mut ^Cells tmp ^Cells unz]
+  (return (pf-embed-set b sub len1 flate keep name uni vertical out xref base tmp unz 0)))
+
+(defn ^:pub ^I32 pf-embed-set [^Blob b ^Cells sub ^I32 len1 ^I32 flate
+                           ^Cells keep ^Cells name ^Cells uni
+                           ^I32 vertical
+                           ^:mut ^Cells out ^:mut ^Cells xref
+                           ^:mut ^Cells base ^:mut ^Cells tmp ^Cells unz ^I32 with-cidset]
+  (comment "`pf-embed`, and with `with-cidset` 1 a `/CIDSet` stream before the")
+  (comment "descriptor (PDF/A-1, B4).")
   (comment "All five objects, in the order a reader never needs and a")
   (comment "writer does: every object is written after the ones it refers")
   (comment "to, so a forward reference never has to be guessed and")
@@ -719,8 +754,12 @@
     (if (== (has-vertical b) 0)
       (return -1)))
   (pf-base-name sub name base)
-  (let [^I32 file (pf-program b out xref sub len1 flate)]
-    (let [^I32 desc (pf-descriptor b out xref base file)]
+  (let [^I32 file (pf-program b out xref sub len1 flate) ^:mut ^I32 cidset -1]
+    (if (== with-cidset 1)
+      (let [^Cells bits (new-cells)]
+        (pf-cidset keep bits)
+        (set cidset (pf-stream-object out xref bits 0 0))))
+    (let [^I32 desc (pf-descriptor b out xref base file cidset)]
       (comment "THE CMap COMPRESSED WHEN THE CALLER HAS COMPRESSED IT: `unz`")
       (comment "is `pf-cmap`'s body through zlib, or empty. The compressor is")
       (comment "the caller's (D857), so this module needs no `nome.deflate`.")

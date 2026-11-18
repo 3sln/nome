@@ -35,7 +35,8 @@
             [nome.pdfwrite :refer [pw-open pw-close pw-int pw-ref pw-space pw-stream
                                    pw-hex-string pw-objects pw-xref]]
             [nome.deflate :refer [dz-zlib]]
-            [kin.lang :refer [defn return let set while if do comment panic
+            [nome.pdfattach :refer [pa-xmp]]
+            [kin.lang :refer [defn declarefn return let set while if do comment panic
                               + - * quot rem < > <= >= == != and or]]))
 
 (defn ^:pub ^I32 pm-at [^Cells meta ^I32 field]
@@ -144,8 +145,8 @@
   (if (and (== (cn-part claim) 1) (== (cn-level claim) 1)) (return 1))
   (if (and (== (cn-part claim) 1) (== transparency 1)) (return 2))
   (comment "PDF/A-1 6.3.5 requires CIDSet for subsets; Parts 2/3 make it optional.")
-  (comment "Do not identify an A-1 file until the font writer supplies it.")
-  (if (== (cn-part claim) 1) (return 12))
+  (comment "`pf-embed-set` writes it under an A-1 claim (B4, D1300), so issue 12")
+  (comment "is no longer raised; its sentence stays for the record.")
   (if (and (> (cn-part claim) 0) (== cmyk 1)) (return 3))
   (if (== (cn-requires claim (cn-req-language)) 1)
     (if (== (pm-len meta 2) 0) (return 4)))
@@ -194,7 +195,14 @@
           (set i (+ i 1)))))
   (return 0))
 
+(declarefn pm-xmp-job)
+
 (defn ^:pub ^I32 pm-xmp [^:mut ^Cells out ^Cells meta ^I32 claim]
+  (return (pm-xmp-job out meta claim (new-cells))))
+
+(defn ^:pub ^I32 pm-xmp-job [^:mut ^Cells out ^Cells meta ^I32 claim ^Cells job]
+  (comment "The packet; with a Factur-X job (B4, D1300) the `fx:` schema joins")
+  (comment "PDF/UA's in the one extension-schema bag.")
   (cells-drop out 0)
   (px-write out (px-packet-start))
   (px-write out (px-xml-title-start)) (pm-xml out meta 0) (px-write out (px-xml-title-end))
@@ -212,9 +220,12 @@
           (if (== (cn-level claim) 2) (set level 65))
           (cells-push out level))
         (px-write out (px-xml-conformance-end))))
-  (if (== (cn-ua claim) 1)
-    (do (px-write out (px-xml-ua))
-        (if (> (cn-part claim) 0) (px-write out (px-xml-ua-schema)))))
+  (let [^:mut ^I32 ua-schema 0]
+    (if (== (cn-ua claim) 1)
+      (do (px-write out (px-xml-ua))
+          (if (> (cn-part claim) 0) (set ua-schema 1))))
+    (if (== (pa-xmp out job ua-schema) 0)
+      (if (== ua-schema 1) (px-write out (px-xml-ua-schema)))))
   (px-write out (px-packet-end))
   (return 0))
 
@@ -235,7 +246,8 @@
 
 (defn ^:pub ^I32 pm-write [^:mut ^Cells out ^:mut ^Cells xref ^Cells meta
                           ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
-                          ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+                          ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks
+                          ^Cells job]
   (let [^I32 claim (sk-claim) ^Cells packet (new-cells)]
     (if (== claim 0) (return -1))
     (if (> (cn-part claim) 0)
@@ -254,7 +266,7 @@
     (if (> (pm-len meta 3) 0) (do (px-write out (px-created-key)) (pm-pdf-date out meta 3)))
     (if (> (pm-len meta 4) 0) (do (px-write out (px-modified-key)) (pm-pdf-date out meta 4)))
     (px-write out (px-dict-end)) (pw-close out)
-    (pm-xmp packet meta claim)
+    (pm-xmp-job packet meta claim job)
     (let [^I32 metadata (pw-open out xref)]
       (px-write out (px-metadata-dict)) (pw-int out (cells-len packet))
       (px-write out (px-dict-end)) (pw-stream out packet) (pw-close out)

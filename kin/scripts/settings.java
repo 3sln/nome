@@ -11,6 +11,12 @@ public class Main {
         }
     }
 
+    static String fnv(byte[] b) {
+        int h = (int) 2166136261L;
+        for (byte c : b) { h ^= (c & 0xff); h *= 16777619; }
+        return b.length + ":" + Integer.toUnsignedString(h);
+    }
+
     static int kindOf(String s) {
         switch (s) {
             case "font-sources": return nome.Settings.skFontSources();
@@ -79,6 +85,19 @@ public class Main {
             cfg.setting("pdf-ua", "yes");
             new nome.Engine(cfg);
             System.out.println(nome.Settings.skClaim());
+        } else if (arg.equals("job-pdf")) {
+            // D1300: see the Go arm.
+            String src = "<!doctype html><html lang=en><head><title>Job</title><meta name=\"dcterms.modified\" content=\"2025-01-31T09:30:00Z\"><style>@page{size:300px 200px;margin:20px}body{font:12px sans-serif}</style></head><body><p>Invoice total 100 EUR</p></body></html>";
+            java.nio.charset.Charset u = java.nio.charset.StandardCharsets.UTF_8;
+            nome.Engine.Config enc = nome.Engine.newConfig().setting("encryption", "aes-256").setting("user-password", "u")
+                .setting("owner-password", "o").setting("permissions", "print,copy").setting("object-streams", "on")
+                .attach("data.csv", "a,b\n1,2\n".getBytes(u), "text/csv", "Data", "Export", "");
+            nome.Engine.Config fx = nome.Engine.newConfig().setting("conformance", "PDF/A-3b").setting("factur-x", "EN 16931")
+                .attach("factur-x.xml", "<x/>".getBytes(u), "text/xml", "Alternative", "Invoice", "2025-01-31T09:30:00Z");
+            System.out.println(fnv(new nome.Engine(enc).render(src, new nome.Medium(51200, 64000, 64000, 0, 0))) + " "
+                + fnv(new nome.Engine(fx).render(src, new nome.Medium(51200, 64000, 64000, 0, 0))));
+        } else if (arg.equals("bad-attach")) {
+            System.out.println(caught(() -> nome.Engine.newConfig().attach("a.txt", new byte[0], "", "Other", "", "")));
         } else if (arg.startsWith("bad-spelling-")) {
             String rest = arg.substring("bad-spelling-".length());
             int eq = rest.indexOf('=');

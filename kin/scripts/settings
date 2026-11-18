@@ -276,7 +276,28 @@ unset NOME_SETTING_FONT_SOURCES
 run_all "bad-spelling-font-sources=system"
 agree "unsupported system-only spelling is refused" "is not a font-sources setting nome knows"
 
+# D1300: THE JOB'S NON-NUMERIC SETTINGS -- encryption, passwords, permissions,
+# Factur-X, object streams -- and attachments, through every host's API: the
+# same PDF bytes in four hosts under a fixed seed, and a misspelling refused
+# alike.
+export NOME_FIXED_ENTROPY=12345
+run_all "job-pdf"
+agree "encrypted, packed, attached and Factur-X PDFs are one file in four hosts" ":"
+unset NOME_FIXED_ENTROPY
+run_all "bad-spelling-encryption=aes-128"
+agree "an unknown encryption is refused" "takes none or aes-256"
+run_all "bad-spelling-permissions=print,fly"
+agree "an unknown permission is refused" "takes all, none, or a list"
+run_all "bad-spelling-factur-x=GOLD"
+agree "an unknown Factur-X level is refused" "takes none, MINIMUM"
+run_all "bad-spelling-object-streams=maybe"
+agree "an unknown object-streams value is refused" "takes on or off"
+run_all "bad-spelling-user-password=anything"
+agree "a password is any text" "no refusal"
+run_all "bad-attach"
+agree "an unknown AFRelationship is refused" "attachment-relationship"
+
 [ "$fails" -eq 0 ] || exit 1
 python3 kin/scripts/settings-proof
 echo "  ok   every setting is wired, configurable, defaulted and named alike"
-echo "    9 settings, including B2 source priorities, D1294 fillable forms and the P6 sheeting/profile/extension items"
+echo "    9 numeric settings, including B2 source priorities, D1294 fillable forms and the P6 sheeting/profile/extension items, and D1300's six job settings and attachments"

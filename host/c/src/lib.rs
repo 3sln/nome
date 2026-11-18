@@ -349,6 +349,22 @@ pub unsafe extern "C" fn nome_config_setting(cfg: *mut nome_api::Config,
     guard(-1, || { k.setting(&text(name, name_len), &text(value, value_len)); 0 })
 }
 
+/// A file the PDF carries (D1300); see `nome_config_attach` in nome.h.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_attach(cfg: *mut nome_api::Config,
+    name: *const u8, name_len: i32, data: *const u8, data_len: i32,
+    mime: *const u8, mime_len: i32, relationship: *const u8, rel_len: i32,
+    description: *const u8, desc_len: i32, modified: *const u8, mod_len: i32) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    let bytes = if data.is_null() || data_len <= 0 { Vec::new() }
+                else { std::slice::from_raw_parts(data, data_len as usize).to_vec() };
+    guard(-1, || {
+        k.attach(&text(name, name_len), &bytes, &text(mime, mime_len), &text(relationship, rel_len),
+                 &text(description, desc_len), &text(modified, mod_len));
+        0
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_limit(cfg: *mut nome_api::Config,
     name: *const u8, name_len: i32, value: i32) -> i32 {

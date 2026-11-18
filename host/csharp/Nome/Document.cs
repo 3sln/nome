@@ -884,9 +884,9 @@ public sealed class Document {
         return output;
     }
 
-    internal void EmitFile(nome.Projection p, nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, nome.Port.Cells output) {
+    internal void EmitFile(nome.Projection p, nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, nome.Port.Cells output, nome.Port.Cells job) {
         p.EmitFile(paint, pictures, bgBase, FaceBlobs(), boxes, Nodes, Attrs, Text, utText, utRows,
-            System.Text.Encoding.UTF8.GetBytes(BaseURL()), LinkRows, output, LimitCounters, cw[8]);
+            System.Text.Encoding.UTF8.GetBytes(BaseURL()), LinkRows, output, LimitCounters, cw[8], job);
     }
 
     /// <summary>The paint inputs every page reads, `EpPaintInputs` (HK.4):

@@ -212,6 +212,18 @@ public:
             throw Error(detail::last_error());
         return *this;
     }
+    Config &attach(std::string_view name, const std::vector<uint8_t> &data,
+                   std::string_view mime = {}, std::string_view relationship = {},
+                   std::string_view description = {}, std::string_view modified = {}) {
+        if (nome_config_attach(raw_, name.data(), static_cast<int32_t>(name.size()),
+                               data.data(), static_cast<int32_t>(data.size()),
+                               mime.data(), static_cast<int32_t>(mime.size()),
+                               relationship.data(), static_cast<int32_t>(relationship.size()),
+                               description.data(), static_cast<int32_t>(description.size()),
+                               modified.data(), static_cast<int32_t>(modified.size())) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
     Config &limit(std::string_view name, int32_t value) {
         if (nome_config_limit(raw_, name.data(), static_cast<int32_t>(name.size()), value) < 0)
             throw Error(detail::last_error());

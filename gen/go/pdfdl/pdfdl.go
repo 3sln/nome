@@ -12,6 +12,7 @@ import (
 	"nome/cffsubset"
 	"nome/cmap"
 	"nome/conform"
+	"nome/cryptwords"
 	"nome/deflate"
 	"nome/displaylist"
 	"nome/extension"
@@ -20,16 +21,20 @@ import (
 	"nome/fontsubset"
 	"nome/impose"
 	"nome/link"
+	"nome/pdfattach"
 	"nome/pdfblend"
+	"nome/pdfcrypt"
 	"nome/pdffont"
 	"nome/pdfgradient"
 	"nome/pdfimage"
+	"nome/pdfjob"
 	"nome/pdfpattern"
 	"nome/pdfprofile"
 	"nome/pdfsvgstate"
 	"nome/pdfwrite"
 	"nome/pngread"
 	"nome/port"
+	"nome/profilewords"
 	"nome/raster"
 	"nome/settings"
 	"nome/sheetplan"
@@ -2755,6 +2760,14 @@ func pdXobject(fonts *port.Cells, images *port.Cells, imageData *port.Cells, id 
 	return pdfimage.PiJpegMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5)%2, colourSpace, PdImageSampling(images, id), out, xref)
 }
 
+func pdPdfa1() int32 {
+	// 1 under a PDF/A-1 claim (B4: CIDSet, a classic table).
+	if conform.CnPart(settings.SkClaim()) == 1 {
+		return 1
+	}
+	return 0
+}
+
 func pdEmbed(face []byte, prog *port.Cells, flate int32, flags *port.Cells, fname *port.Cells, uni *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, cmap *port.Cells, cmapz *port.Cells) int32 {
 	progV := prog.V
 	// The five font objects around one program, COMPRESSED WHEN
@@ -2771,9 +2784,9 @@ func pdEmbed(face []byte, prog *port.Cells, flate int32, flags *port.Cells, fnam
 		pdffont.PfCmap(uni, cmap)
 		deflate.DzZlib(cmap, cmapz, ztmp, zst, zhead, zprev, zbest, ztoks)
 		deflate.DzZlib(prog, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
-		return pdffont.PfEmbed(face, zout, int32(len(progV)), 1, flags, fname, uni, 0, out, xref, base, tmp, cmapz)
+		return pdffont.PfEmbedSet(face, zout, int32(len(progV)), 1, flags, fname, uni, 0, out, xref, base, tmp, cmapz, pdPdfa1())
 	}
-	return pdffont.PfEmbed(face, prog, int32(len(progV)), 0, flags, fname, uni, 0, out, xref, base, tmp, cmapz)
+	return pdffont.PfEmbedSet(face, prog, int32(len(progV)), 0, flags, fname, uni, 0, out, xref, base, tmp, cmapz, pdPdfa1())
 }
 
 func pdCffTable(face []byte, out *port.Cells) int32 {
@@ -3291,7 +3304,173 @@ func pdBigEndian(out *port.Cells, value int32) int32 {
 	return 0
 }
 
-func pdXrefStream(out *port.Cells, xref *port.Cells, root int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, metadata int32, fileId *port.Cells) int32 {
+func pdClassicTrailer(out *port.Cells, xref *port.Cells, root int32, at int32, metadata int32, fileId *port.Cells) int32 {
+	// A cross-reference table's trailer with the profile's `/Info` and
+	// `/ID` (PDF/A-1, 6.1.3).
+	profilewords.PxWrite(out, profilewords.PxRootTrailer())
+	pdfwrite.PwInt(out, pdfwrite.PwObjects(xref))
+	profilewords.PxWrite(out, profilewords.PxRootKey())
+	pdfwrite.PwRef(out, root)
+	pdfprofile.PmTrailerKeys(out, metadata, fileId)
+	cryptwords.CwWrite(out, cryptwords.CwTrailerEnd())
+	profilewords.PxWrite(out, profilewords.PxStartxref())
+	pdfwrite.PwInt(out, at)
+	profilewords.PxWrite(out, profilewords.PxEof())
+	return 0
+}
+
+func pdJobCheck(job *port.Cells) int32 {
+	var part int32 = conform.CnPart(settings.SkClaim())
+	var crypt int32 = pdfjob.JbEncrypting(job)
+	if (crypt == 1) && (part > 0) {
+		panic("encryption-pdfa: PDF/A forbids encryption")
+	}
+	if (crypt == 1) && (conform.CnUa(settings.SkClaim()) == 1) {
+		if (pdfjob.JbPerms(job) & 512) == 0 {
+			panic("encryption-pdf-ua-accessibility: PDF/UA needs the accessibility permission")
+		}
+	}
+	if crypt == 0 {
+		if (pdfjob.JbTextAt(job, pdfjob.JbUserPassword()) >= 0) || ((pdfjob.JbTextAt(job, pdfjob.JbOwnerPassword()) >= 0) || (pdfjob.JbTextAt(job, pdfjob.JbPermissions()) >= 0)) {
+			panic("encryption-not-enabled: passwords and permissions need encryption aes-256")
+		}
+	}
+	if (pdfjob.JbPacked(job) == 1) && (part == 1) {
+		panic("object-streams-pdfa-1: PDF/A-1 is PDF 1.4, which has no object streams")
+	}
+	if (pdfjob.JbAttachments(job) > 0) && ((part == 1) || (part == 2)) {
+		panic("attachments-pdfa-part: PDF/A-1 and PDF/A-2 cannot carry these files; claim PDF/A-3")
+	}
+	if pdfjob.JbFxLevel(job) >= 0 {
+		if part != 3 {
+			panic("factur-x-needs-pdfa-3")
+		}
+		if pdfattach.PaInvoice(job) < 0 {
+			panic("factur-x-needs-invoice-xml")
+		}
+	}
+	return 0
+}
+
+func pdAttach(out *port.Cells, xref *port.Cells, job *port.Cells, meta *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, arefs *port.Cells) int32 {
+	// The attachments, with the document's `dcterms.modified` as the
+	// date of a file the job gave none.
+	if pdfjob.JbAttachments(job) == 0 {
+		return 0
+	}
+	var docdate *port.Cells = port.NewCells()
+	if port.CellsLen(meta) >= 10 {
+		if pdfprofile.PmLen(meta, 4) == 20 {
+			var dat int32 = pdfprofile.PmAt(meta, 4)
+			port.CellsAppend(docdate, meta, dat, 20)
+		}
+	}
+	return pdfattach.PaWrite(out, xref, job, docdate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, arefs)
+}
+
+func pdPackRest(out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	// ISO 32000-1 7.5.7 for an untagged file (B4, D1121's other half):
+	// every object written so far that is not a stream moves into object
+	// streams of up to 200, by offset; streams stay, moved up. Answers
+	// how many objects were packed.
+	var order *port.Cells = port.NewCells()
+	var res *port.Cells = port.NewCells()
+	var bodies *port.Cells = port.NewCells()
+	var nums *port.Cells = port.NewCells()
+	var spans *port.Cells = port.NewCells()
+	var obj int32 = 1
+	for obj < pdfwrite.PwObjects(xref) {
+		if port.CellsAt(xref, obj*2) == 1 {
+			var j int32 = port.CellsLen(order)
+			port.CellsPush(order, obj)
+			for (j > 0) && (pdfwrite.PwOffset(xref, port.CellsAt(order, j-1)) > pdfwrite.PwOffset(xref, obj)) {
+				port.CellsSet(order, j, port.CellsAt(order, j-1))
+				j -= 1
+			}
+			port.CellsSet(order, j, obj)
+		}
+		obj += 1
+	}
+	if port.CellsLen(order) == 0 {
+		return 0
+	}
+	port.CellsAppend(res, out, 0, pdfwrite.PwOffset(xref, port.CellsAt(order, 0)))
+	var k int32 = 0
+	for k < port.CellsLen(order) {
+		var o int32 = port.CellsAt(order, k)
+		var start int32 = pdfwrite.PwOffset(xref, o)
+		var end int32 = port.CellsLen(out)
+		var objend int32 = 0
+		if (k + 1) < port.CellsLen(order) {
+			end = pdfwrite.PwOffset(xref, port.CellsAt(order, k+1))
+		}
+		objend = end
+		for (objend > start) && (pdfcrypt.PcWhite(port.CellsAt(out, objend-1)) == 1) {
+			objend -= 1
+		}
+		objend += 1
+		if objend > end {
+			objend = end
+		}
+		if ((objend - start) >= 18) && (cryptwords.CwCells(out, objend-18, 18, cryptwords.CwStreamTail()) == 1) {
+			port.CellsSet(xref, (o*2)+1, port.CellsLen(res))
+			port.CellsAppend(res, out, start, end-start)
+		} else {
+			var body int32 = start + (pdfwrite.PwDigits(o) + 7)
+			port.CellsPush(nums, o)
+			port.CellsPush(spans, port.CellsLen(bodies))
+			port.CellsAppend(bodies, out, body, (objend-8)-body)
+			port.CellsPush(bodies, 10)
+		}
+		k += 1
+	}
+	port.CellsDrop(out, 0)
+	port.CellsAppend(out, res, 0, port.CellsLen(res))
+	port.CellsPush(spans, port.CellsLen(bodies))
+	var at int32 = 0
+	var header *port.Cells = port.NewCells()
+	var chunk *port.Cells = port.NewCells()
+	for at < port.CellsLen(nums) {
+		var stream int32 = pdfwrite.PwObjects(xref)
+		var count int32 = 0
+		port.CellsDrop(header, 0)
+		port.CellsDrop(chunk, 0)
+		for (at < port.CellsLen(nums)) && (count < 200) {
+			var num int32 = port.CellsAt(nums, at)
+			var from int32 = port.CellsAt(spans, at)
+			var span int32 = port.CellsAt(spans, at+1) - port.CellsAt(spans, at)
+			pdfwrite.PwInt(header, num)
+			pdfwrite.PwSpace(header)
+			pdfwrite.PwInt(header, port.CellsLen(chunk))
+			pdfwrite.PwSpace(header)
+			port.CellsAppend(chunk, bodies, from, span)
+			port.CellsSet(xref, num*2, stream+2)
+			port.CellsSet(xref, (num*2)+1, count)
+			at += 1
+			count += 1
+		}
+		var firstByte int32 = port.CellsLen(header)
+		port.CellsAppend(header, chunk, 0, port.CellsLen(chunk))
+		deflate.DzZlib(header, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		pdfwrite.PwOpen(out, xref)
+		cryptwords.CwWrite(out, cryptwords.CwObjstm())
+		pdfwrite.PwInt(out, count)
+		pdWord(out, 32, 47, 70, 105, 114, 115, 116, 32)
+		pdfwrite.PwInt(out, firstByte)
+		pdWord(out, 32, 47, 76, 101, 110, 103, 116, 104)
+		pdWord(out, 32, 0, 0, 0, 0, 0, 0, 0)
+		pdfwrite.PwInt(out, port.CellsLen(zout))
+		pdWord(out, 32, 47, 70, 105, 108, 116, 101, 114)
+		pdWord(out, 32, 47, 70, 108, 97, 116, 101, 68)
+		pdWord(out, 101, 99, 111, 100, 101, 32, 62, 62)
+		pdWord(out, 10, 0, 0, 0, 0, 0, 0, 0)
+		pdfwrite.PwStream(out, zout)
+		pdfwrite.PwClose(out)
+	}
+	return port.CellsLen(nums)
+}
+
+func pdXrefStream(out *port.Cells, xref *port.Cells, root int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, metadata int32, fileId *port.Cells, encrypt int32) int32 {
 	var offset int32 = port.CellsLen(out)
 	var xrefObject int32 = pdfwrite.PwOpen(out, xref)
 	var size int32 = pdfwrite.PwObjects(xref)
@@ -3324,6 +3503,18 @@ func pdXrefStream(out *port.Cells, xref *port.Cells, root int32, zout *port.Cell
 	pdWord(out, 32, 47, 82, 111, 111, 116, 32, 0)
 	pdfwrite.PwRef(out, root)
 	pdfprofile.PmTrailerKeys(out, metadata, fileId)
+	// An encrypted file names its `/Encrypt` dictionary, and needs an
+	// `/ID` whether or not a profile wrote one (ISO 32000-2 7.5.5).
+	if encrypt >= 0 {
+		if metadata < 0 {
+			cryptwords.CwWrite(out, cryptwords.CwIdKey())
+			pdfwrite.PwHexString(out, fileId)
+			pdfwrite.PwHexString(out, fileId)
+			cryptwords.CwWrite(out, cryptwords.CwIdEnd())
+		}
+		cryptwords.CwWrite(out, cryptwords.CwEncryptKey())
+		pdfwrite.PwRef(out, encrypt)
+	}
 	pdWord(out, 32, 47, 76, 101, 110, 103, 116, 104)
 	pdWord(out, 32, 0, 0, 0, 0, 0, 0, 0)
 	pdfwrite.PwInt(out, port.CellsLen(zout))
@@ -3424,7 +3615,7 @@ func pdFormObjects(fields *port.Cells, pre int32, abase int32, fonts *port.Cells
 	return 0
 }
 
-func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, mapping *port.Cells, fields *port.Cells) int32 {
+func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, mapping *port.Cells, fields *port.Cells, job *port.Cells) int32 {
 	indexV := index.V
 	sizesV := sizes.V
 	formsV := forms.V
@@ -3635,10 +3826,16 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	// catalog that names it -- every reference in it is to a page or
 	// to another of its own objects, all numbered by then.
 	var sroot int32 = tagged.StWrite(out, xref, tags, n, tree, ffirst, int32(len(formsV))/PdFormStride(), firstStream+n)
-	if sroot >= 0 {
+	// PDF/A-1 is PDF 1.4: no object stream, no cross-reference
+	// stream (ISO 19005-1 6.1.4; B4).
+	if (sroot >= 0) && (pdPdfa1() == 0) {
 		PdPack(out, xref, sroot, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	}
 	var oroot int32 = pdOutlines(out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree, mapping)
+	var arefs *port.Cells = port.NewCells()
+	// THE JOB'S ATTACHMENTS (`nome.pdfattach`), before the catalog
+	// that names them.
+	pdAttach(out, xref, job, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, arefs)
 	// 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
 	// REQUIRED entries, and `/Outlines` is written when there is one.
 	var root int32 = pdfwrite.PwOpen(out, xref)
@@ -3653,6 +3850,10 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	pdfwrite.PwSpace(out)
 	pdfprofile.PmCatalog(out, metadata, meta, preferences)
 	extensionpdf.XpCatalog(out, preferences)
+	pdfattach.PaCatalog(out, job, arefs)
+	if pdfjob.JbEncrypting(job) == 1 {
+		cryptwords.CwWrite(out, cryptwords.CwExtensions())
+	}
 	if acroform.AfWidgets(fields) > 0 {
 		acroform.AfCatalogKey(out, fields, fpre)
 	}
@@ -3684,11 +3885,31 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	// scope and the stream loop above has an `at`. Three languages
 	// allow it; the fourth is the one that decides the name.
 	var fileId *port.Cells = port.NewCells()
-	if metadata >= 0 {
+	var cst *port.Cells = port.NewCells()
+	var encrypt int32 = -1
+	var packed int32 = 0
+	if (metadata >= 0) || (pdfjob.JbEncrypting(job) == 1) {
 		pdfprofile.PmId(out, fileId)
 	}
-	if (sroot >= 0) || (metadata >= 0) {
-		pdXrefStream(out, xref, root, zout, ztmp, zst, zhead, zprev, zbest, ztoks, metadata, fileId)
+	// OBJECT STREAMS ON REQUEST (`object-streams: on`, B4): every
+	// dictionary that is not a stream is packed, then the file is
+	// encrypted, then the `/Encrypt` dictionary and the table follow
+	// in the clear.
+	if pdfjob.JbPacked(job) == 1 {
+		packed = pdPackRest(out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	}
+	if pdfjob.JbEncrypting(job) == 1 {
+		pdfcrypt.PcSetup(job, fileId, cst)
+		pdfcrypt.PcPass(out, xref, cst)
+		encrypt = pdfcrypt.PcDict(out, xref, cst)
+	}
+	if pdPdfa1() == 1 {
+		var a1At int32 = pdfwrite.PwXref(out, xref)
+		// and a PDF 1.4 header: `%PDF-1.7` becomes `%PDF-1.4`, one byte.
+		port.CellsSet(out, 7, 52)
+		pdClassicTrailer(out, xref, root, a1At, metadata, fileId)
+	} else if (sroot >= 0) || ((metadata >= 0) || ((encrypt >= 0) || (packed > 0))) {
+		pdXrefStream(out, xref, root, zout, ztmp, zst, zhead, zprev, zbest, ztoks, metadata, fileId, encrypt)
 	} else {
 		var tableAt int32 = pdfwrite.PwXref(out, xref)
 		pdfwrite.PwTrailer(out, xref, root, tableAt)
@@ -3750,7 +3971,7 @@ func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, lo
 	return object
 }
 
-func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells) int32 {
+func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, job *port.Cells) int32 {
 	var n int32 = PdPages(index)
 	var mode int32 = settings.SkOf(settings.SkMode())
 	var up int32 = settings.SkOf(settings.SkUp())
@@ -3797,10 +4018,10 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 		port.CellsPush(pi, port.CellsLen(physical)-start)
 		side += 1
 	}
-	return pdPagesOf(physical, pi, sheets, port.NewCells(), port.NewCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, port.NewCells(), port.NewCells(), port.NewCells(), -1, annots, abytes, marks, mbytes, port.NewCells(), metadata, meta, preferences, mapping, port.NewCells())
+	return pdPagesOf(physical, pi, sheets, port.NewCells(), port.NewCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, port.NewCells(), port.NewCells(), port.NewCells(), -1, annots, abytes, marks, mbytes, port.NewCells(), metadata, meta, preferences, mapping, port.NewCells(), job)
 }
 
-func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, fields *port.Cells) int32 {
+func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells) int32 {
 	imagesV := images.V
 	patternsV := patterns.V
 	formsV := forms.V
@@ -3891,23 +4112,24 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 		gk += 1
 	}
 	if settings.SkOf(settings.SkUp()) > 1 {
-		return pdImposedPages(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences)
+		return pdImposedPages(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job)
 	}
-	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, port.NewCells(), fields)
+	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, port.NewCells(), fields, job)
 }
 
 func PdTaggedBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells) int32 {
-	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, port.NewCells(), port.NewCells(), port.NewCells())
+	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells) int32 {
-	return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, port.NewCells())
+	return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, port.NewCells(), port.NewCells())
 }
 
-func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells, fields *port.Cells) int32 {
+func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells) int32 {
 	alphasV := alphas.V
 	imagesV := images.V
 	formsV := forms.V
+	pdJobCheck(job)
 	var meta *port.Cells = port.NewCells()
 	var transparency int32 = 0
 	var cmyk int32 = 0
@@ -3947,8 +4169,8 @@ func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cel
 		}
 		pdfprofile.PmRefuse(pdfprofile.PmIssue(settings.SkClaim(), meta, tags, transparency, cmyk))
 	}
-	var metadata int32 = pdfprofile.PmWrite(out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
-	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, fields)
+	var metadata int32 = pdfprofile.PmWrite(out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job)
+	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job)
 }
 
 func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells) int32 {

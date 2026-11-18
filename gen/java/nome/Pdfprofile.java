@@ -178,10 +178,8 @@ public final class Pdfprofile {
             return 2;
         }
         // PDF/A-1 6.3.5 requires CIDSet for subsets; Parts 2/3 make it optional.
-        // Do not identify an A-1 file until the font writer supplies it.
-        if (Conform.cnPart(claim) == 1) {
-            return 12;
-        }
+        // `pf-embed-set` writes it under an A-1 claim (B4, D1300), so issue 12
+        // is no longer raised; its sentence stays for the record.
         if ((Conform.cnPart(claim) > 0) && (cmyk == 1)) {
             return 3;
         }
@@ -281,6 +279,11 @@ public final class Pdfprofile {
         return 0;
     }
     public static int pmXmp(nome.Port.Cells out, nome.Port.Cells meta, int claim) {
+        return pmXmpJob(out, meta, claim, nome.Port.newCells());
+    }
+    public static int pmXmpJob(nome.Port.Cells out, nome.Port.Cells meta, int claim, nome.Port.Cells job) {
+        // The packet; with a Factur-X job (B4, D1300) the `fx:` schema joins
+        // PDF/UA's in the one extension-schema bag.
         nome.Port.cellsDrop(out, 0);
         Profilewords.pxWrite(out, Profilewords.pxPacketStart());
         Profilewords.pxWrite(out, Profilewords.pxXmlTitleStart());
@@ -317,9 +320,15 @@ public final class Pdfprofile {
             nome.Port.cellsPush(out, level);
             Profilewords.pxWrite(out, Profilewords.pxXmlConformanceEnd());
         }
+        int uaSchema = 0;
         if (Conform.cnUa(claim) == 1) {
             Profilewords.pxWrite(out, Profilewords.pxXmlUa());
             if (Conform.cnPart(claim) > 0) {
+                uaSchema = 1;
+            }
+        }
+        if (Pdfattach.paXmp(out, job, uaSchema) == 0) {
+            if (uaSchema == 1) {
                 Profilewords.pxWrite(out, Profilewords.pxXmlUaSchema());
             }
         }
@@ -348,7 +357,7 @@ public final class Pdfprofile {
         Tagged.stString(out, date, 0, dateLen);
         return 0;
     }
-    public static int pmWrite(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells meta, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+    public static int pmWrite(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells meta, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells job) {
         int claim = Settings.skClaim();
         nome.Port.Cells packet = nome.Port.newCells();
         if (claim == 0) {
@@ -389,7 +398,7 @@ public final class Pdfprofile {
         }
         Profilewords.pxWrite(out, Profilewords.pxDictEnd());
         Pdfwrite.pwClose(out);
-        pmXmp(packet, meta, claim);
+        pmXmpJob(packet, meta, claim, job);
         int metadata = Pdfwrite.pwOpen(out, xref);
         Profilewords.pxWrite(out, Profilewords.pxMetadataDict());
         Pdfwrite.pwInt(out, nome.Port.cellsLen(packet));

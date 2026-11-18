@@ -9,6 +9,8 @@ package main
 
 import (
  "sort"
+	"crypto/md5"
+	xmlpkg "encoding/xml"
 	"encoding/json"
 	"bytes"
 	"compress/zlib"
@@ -1420,6 +1422,137 @@ func main() {
         counts:=[]string{};for _,m:=range annots{counts=append(counts,fmt.Sprint(len(strings.Fields(m[1]))/3))}
         check("forms: each page's widgets are its own annotations",strings.Join(counts," "),"1 2")
         check("forms: an unknown value is refused",fmt.Sprint(strings.Contains(refused(func(){nomeapi.NewConfig().Setting("forms","fillable")}),"is not a forms setting nome knows")),"true")
+    }
+
+    // D1300: B4 -- the job's non-numeric inputs. AES-256 encryption (ISO 32000-2
+    // 7.6.4, R6) with passwords and permissions, embedded and associated files
+    // (ISO 32000-1 7.11, ISO 32000-2 14.13), Factur-X / ZUGFeRD under PDF/A-3,
+    // and object streams for an untagged file (ISO 32000-1 7.5.7). qpdf is the
+    // reader that decrypts and lists; every row is RED at HEAD, where none of
+    // these settings exists.
+    {
+        src:=`<!doctype html><html lang=en><head><title>Invoice 42</title><meta name="author" content="ACME"><meta name="dcterms.created" content="2025-01-31T09:00:00Z"><meta name="dcterms.modified" content="2025-01-31T09:30:00Z"><style>@page{size:A5;margin:20mm}body{font:12pt sans-serif}</style></head><body><h1>Invoice 42</h1><p>Total: 100.00 EUR</p><p><a href="https://example.org/pay">Pay now</a></p></body></html>`
+        medium:=nomeapi.Medium{Inline:51200,FirstRoom:64000,NextRoom:64000}
+        refused:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
+        var tmps []string;defer func(){for _,t:=range tmps{os.Remove(t)}}()
+        tmpPDF:=func(b []byte)string{f,err:=os.CreateTemp("","nome-engine-b4-*.pdf");if err!=nil{panic(err)};f.Write(b);f.Close();tmps=append(tmps,f.Name());return f.Name()}
+        qpdf:=func(args ...string)(string,error){out,err:=exec.Command("qpdf",args...).CombinedOutput();return string(out),err}
+        os.Setenv("NOME_FIXED_ENTROPY","4242")
+        base:=nomeapi.New(nomeapi.NewConfig()).Render(src,medium)
+        none:=nomeapi.New(nomeapi.NewConfig().Setting("encryption","none").Setting("object-streams","off")).Render(src,medium)
+        check("B4: encryption none and object streams off are the default's bytes",fmt.Sprint(bytes.Equal(base,none)),"true")
+        check("B4: the default writes no security handler, files or object streams",fmt.Sprint(bytes.Contains(base,[]byte("/Encrypt")),bytes.Contains(base,[]byte("/EmbeddedFiles")),bytes.Contains(base,[]byte("/ObjStm"))),"false false false")
+        encCfg:=func()*nomeapi.Config{return nomeapi.NewConfig().Setting("encryption","aes-256").Setting("user-password","user").Setting("owner-password","owner").Setting("permissions","print, copy")}
+        enc:=nomeapi.New(encCfg()).Render(src,medium)
+        check("B4: a revision 6 handler, AESV3",fmt.Sprint(bytes.Contains(enc,[]byte("/Filter /Standard /V 5 /R 6 /Length 256 /CF << /StdCF << /AuthEvent /DocOpen /CFM /AESV3 /Length 32 >> >> /StmF /StdCF /StrF /StdCF")),bytes.Count(enc,[]byte(" /Encrypt "))),"true 1")
+        check("B4: P is print and copy over the reserved bits",fmt.Sprint(bytes.Contains(enc,[]byte(" /P -3884 /Perms <"))),"true")
+        check("B4: an encrypted file has an /ID and declares ADBE level 8",fmt.Sprint(bytes.Contains(enc,[]byte(" /ID [<")),bytes.Contains(enc,[]byte("/ExtensionLevel 8"))),"true true")
+        check("B4: no string is left in the clear",fmt.Sprint(bytes.Contains(enc,[]byte("Invoice 42")),bytes.Contains(enc,[]byte("example.org")),bytes.Contains(enc,[]byte("(ACME)"))),"false false false")
+        check("B4: a fixed seed gives the same file",fmt.Sprint(bytes.Equal(enc,nomeapi.New(encCfg()).Render(src,medium))),"true")
+        ep:=tmpPDF(enc)
+        _,err:=qpdf("--check","--password=user",ep);check("B4: qpdf opens it with the user password",fmt.Sprint(err),"<nil>")
+        _,err=qpdf("--check","--password=owner",ep);check("B4: and with the owner password",fmt.Sprint(err),"<nil>")
+        out,_:=qpdf("--check","--password=wrong",ep);check("B4: and not with another",fmt.Sprint(strings.Contains(out,"invalid password")),"true")
+        out,_=qpdf("--show-encryption","--password=user",ep)
+        check("B4: the permissions qpdf reads",fmt.Sprint(strings.Contains(out,"R = 6"),strings.Contains(out,"print low resolution: allowed"),strings.Contains(out,"extract for any purpose: allowed"),strings.Contains(out,"modify anything: not allowed"),strings.Contains(out,"print high resolution: not allowed")),"true true true true true")
+        if _,e:=exec.LookPath("pdftotext");e==nil{
+            plain,_:=exec.Command("pdftotext",tmpPDF(base),"-").Output()
+            got,_:=exec.Command("pdftotext","-upw","user",ep,"-").Output()
+            check("B4: decrypted, the text is the plain file's",fmt.Sprint(len(plain)>0&&bytes.Equal(plain,got)),"true")
+        }
+        os.Unsetenv("NOME_FIXED_ENTROPY")
+        check("B4: with no fixed seed every file has fresh keys",fmt.Sprint(bytes.Equal(nomeapi.New(encCfg()).Render(src,medium),nomeapi.New(encCfg()).Render(src,medium))),"false")
+        os.Setenv("NOME_FIXED_ENTROPY","4242")
+        open:=nomeapi.New(nomeapi.NewConfig().Setting("encryption","aes-256")).Render(src,medium)
+        op:=tmpPDF(open)
+        _,err=qpdf("--check",op);check("B4: no user password opens without one",fmt.Sprint(err),"<nil>")
+        out,_=qpdf("--show-encryption",op);check("B4: every permission by default",fmt.Sprint(strings.Contains(out,"P = -4")),"true")
+        check("B4: PDF/A refuses encryption",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("conformance","PDF/A-2b").Setting("encryption","aes-256")).Render(src,medium)}),"encryption-pdfa: PDF/A forbids encryption")
+        check("B4: PDF/UA needs the accessibility bit",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","yes").Setting("encryption","aes-256").Setting("permissions","print")).Render(src,medium)}),"encryption-pdf-ua-accessibility: PDF/UA needs the accessibility permission")
+        check("B4: PDF/UA with accessibility encrypts",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","yes").Setting("encryption","aes-256").Setting("permissions","print,accessibility")).Render(src,medium)}),"no refusal")
+        check("B4: a password without encryption is refused",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("user-password","x")).Render(src,medium)}),"encryption-not-enabled: passwords and permissions need encryption aes-256")
+        check("B4: an unknown permission is refused",fmt.Sprint(strings.Contains(refused(func(){nomeapi.NewConfig().Setting("permissions","print,fly")}),"`permissions` takes")),"true")
+        check("B4: an unknown encryption is refused",refused(func(){nomeapi.NewConfig().Setting("encryption","rc4")}),"`encryption` takes none or aes-256")
+        // Attachments.
+        csv:=[]byte("id,total\n42,100.00\n")
+        att:=nomeapi.New(nomeapi.NewConfig().Attach(nomeapi.Attachment{Name:"totals.csv",Data:csv,MIME:"text/csv",Description:"Totals"}).Attach(nomeapi.Attachment{Name:"notes.txt",Data:[]byte("hello"),Relationship:"Supplement"})).Render(src,medium)
+        check("B4: two embedded files, by name, and their associated-files array",fmt.Sprint(bytes.Contains(att,[]byte(" /Names << /EmbeddedFiles << /Names [ (notes.txt) ")),bytes.Contains(att,[]byte(" /AF [ "))),"true true")
+        check("B4: an embedded file's MIME type, size and default MIME",fmt.Sprint(bytes.Contains(att,[]byte("/Subtype /text#2Fcsv /Params << /Size 19 /CheckSum <")),bytes.Contains(att,[]byte("/Subtype /application#2Foctet-stream /Params << /Size 5 "))),"true true")
+        check("B4: relationships, Unspecified by default",fmt.Sprint(bytes.Contains(att,[]byte("/AFRelationship /Unspecified")),bytes.Contains(att,[]byte("/AFRelationship /Supplement"))),"true true")
+        ap:=tmpPDF(att)
+        out,_=qpdf("--list-attachments","--verbose",ap)
+        sum:=md5.Sum(csv)
+        check("B4: qpdf lists the files with their MD5",fmt.Sprint(strings.Contains(out,"totals.csv ->"),strings.Contains(out,"notes.txt ->"),strings.Contains(out,"description: Totals"),strings.Contains(out,"checksum: "+hex.EncodeToString(sum[:])),strings.Contains(out,"mime type: text/csv")),"true true true true true")
+        got,_:=exec.Command("qpdf","--show-attachment=totals.csv",ap).Output()
+        check("B4: the attachment's bytes come back",fmt.Sprint(bytes.Equal(got,csv)),"true")
+        _,err=qpdf("--check",ap);check("B4: qpdf --check, attachments",fmt.Sprint(err),"<nil>")
+        check("B4: a name given twice is refused",refused(func(){nomeapi.New(nomeapi.NewConfig().Attach(nomeapi.Attachment{Name:"a.txt"}).Attach(nomeapi.Attachment{Name:"a.txt"})).Render(src,medium)}),"attachment-duplicate-name")
+        check("B4: PDF/A-2 cannot carry them",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("conformance","PDF/A-2b").Attach(nomeapi.Attachment{Name:"a.txt"})).Render(src,medium)}),"attachments-pdfa-part: PDF/A-1 and PDF/A-2 cannot carry these files; claim PDF/A-3")
+        check("B4: an unknown relationship is refused",fmt.Sprint(strings.HasPrefix(refused(func(){nomeapi.NewConfig().Attach(nomeapi.Attachment{Name:"a",Relationship:"Other"})}),"attachment-relationship")),"true")
+        check("B4: a malformed date is refused",fmt.Sprint(strings.HasPrefix(refused(func(){nomeapi.NewConfig().Attach(nomeapi.Attachment{Name:"a",Modified:"2025-13-01T00:00:00Z"})}),"attachment-modified-date")),"true")
+        encAtt:=nomeapi.New(encCfg().Attach(nomeapi.Attachment{Name:"totals.csv",Data:csv,MIME:"text/csv"})).Render(src,medium)
+        eap:=tmpPDF(encAtt)
+        got,_=exec.Command("qpdf","--password=user","--show-attachment=totals.csv",eap).Output()
+        check("B4: an encrypted file's attachment decrypts",fmt.Sprint(bytes.Equal(got,csv),bytes.Contains(encAtt,[]byte("totals.csv"))),"true false")
+        // Factur-X.
+        xml:=[]byte(`<?xml version="1.0" encoding="UTF-8"?><rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"/>`)
+        fxCfg:=func(level,claim string)*nomeapi.Config{return nomeapi.NewConfig().Setting("conformance",claim).Setting("factur-x",level).Attach(nomeapi.Attachment{Name:"factur-x.xml",Data:xml,MIME:"text/xml",Relationship:"Alternative",Description:"Factur-X invoice"})}
+        fx:=nomeapi.New(fxCfg("EN 16931","PDF/A-3b")).Render(src,medium)
+        fp:=tmpPDF(fx)
+        meta,_:=exec.Command("qpdf","--qdf","--object-streams=disable",fp,"-").Output()
+        packet:=regexp.MustCompile(`(?s)<\?xpacket begin.*?<\?xpacket end="w"\?>`).Find(meta)
+        dec:=xmlpkg.NewDecoder(bytes.NewReader(packet));var xerr error
+        for {_,e:=dec.Token();if e!=nil{if e!=io.EOF{xerr=e};break}}
+        check("B4: Factur-X's XMP is well-formed",fmt.Sprint(len(packet)>0,xerr),"true <nil>")
+        check("B4: the fx properties",fmt.Sprint(bytes.Contains(packet,[]byte(`<fx:DocumentType>INVOICE</fx:DocumentType><fx:DocumentFileName>factur-x.xml</fx:DocumentFileName><fx:Version>1.0</fx:Version><fx:ConformanceLevel>EN 16931</fx:ConformanceLevel>`))),"true")
+        check("B4: the fx extension schema, beside pdfaid part 3",fmt.Sprint(bytes.Contains(packet,[]byte(`<pdfaSchema:namespaceURI>urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#</pdfaSchema:namespaceURI><pdfaSchema:prefix>fx</pdfaSchema:prefix>`)),bytes.Contains(packet,[]byte("<pdfaid:part>3</pdfaid:part>"))),"true true")
+        check("B4: the invoice is an Alternative, dated from the document",fmt.Sprint(bytes.Contains(fx,[]byte("/AFRelationship /Alternative")),bytes.Contains(fx,[]byte("/ModDate (D:20250131093000Z) >> /Length "))),"true true")
+        _,err=qpdf("--check",fp);check("B4: qpdf --check, Factur-X",fmt.Sprint(err),"<nil>")
+        ua:=nomeapi.New(fxCfg("BASIC WL","PDF/A-3a").Setting("pdf-ua","yes")).Render(src,medium)
+        uameta,_:=exec.Command("qpdf","--qdf","--object-streams=disable",tmpPDF(ua),"-").Output()
+        check("B4: with PDF/UA the two schemas share one bag",fmt.Sprint(bytes.Count(uameta,[]byte("<pdfaExtension:schemas ")),bytes.Count(uameta,[]byte("<pdfaSchema:schema>")),bytes.Contains(uameta,[]byte("<fx:ConformanceLevel>BASIC WL</fx:ConformanceLevel>"))),"1 2 true")
+        check("B4: Factur-X needs PDF/A-3",refused(func(){nomeapi.New(fxCfg("BASIC","PDF/A-2b")).Render(src,medium)}),"attachments-pdfa-part: PDF/A-1 and PDF/A-2 cannot carry these files; claim PDF/A-3")
+        check("B4: Factur-X without a claim",refused(func(){nomeapi.New(fxCfg("BASIC","none")).Render(src,medium)}),"factur-x-needs-pdfa-3")
+        check("B4: Factur-X needs its XML",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("conformance","PDF/A-3b").Setting("factur-x","MINIMUM").Attach(nomeapi.Attachment{Name:"invoice.xml"})).Render(src,medium)}),"factur-x-needs-invoice-xml")
+        // D1300: the reference validators, when this machine has them. veraPDF
+        // (PDF/A, PDF/UA) and Mustang (Factur-X: veraPDF plus the EN 16931
+        // schematron), with a realistic CII invoice.
+        cii,cerr:=os.ReadFile(filepath.Join(filepath.Dir(os.Args[1]),"facturx","factur-x.xml"))
+        if cerr!=nil{panic(cerr)}
+        realCfg:=func(claim string)*nomeapi.Config{return nomeapi.NewConfig().Setting("conformance",claim).Setting("factur-x","EN 16931").Attach(nomeapi.Attachment{Name:"factur-x.xml",Data:cii,MIME:"text/xml",Relationship:"Alternative",Description:"Factur-X invoice"})}
+        real3b:=tmpPDF(nomeapi.New(realCfg("PDF/A-3b")).Render(src,medium))
+        // No link here: a link annotation without /Contents fails PDF/UA 7.18.1
+        // and 7.18.5 at HEAD too -- recorded in D1300 as a finding, not B4's.
+        real3a:=tmpPDF(nomeapi.New(realCfg("PDF/A-3a").Setting("pdf-ua","yes")).Render(strings.Replace(src,`<p><a href="https://example.org/pay">Pay now</a></p>`,"",1),medium))
+        if _,e:=exec.LookPath("verapdf");e==nil{
+            vera:=func(flavour,path string)string{out,_:=exec.Command("verapdf","--flavour",flavour,path).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);if m==nil{return "no report"};return string(m[1])}
+            check("B4: veraPDF PDF/A-3b, Factur-X",vera("3b",real3b),"true")
+            check("B4: veraPDF PDF/A-3a, Factur-X",vera("3a",real3a),"true")
+            check("B4: veraPDF PDF/UA-1, Factur-X",vera("ua1",real3a),"true")
+            for _,c:=range []struct{flavour,claim string;ua bool}{{"1b","PDF/A-1b",false},{"1a","PDF/A-1a",false}}{
+                a1:=nomeapi.New(nomeapi.NewConfig().Setting("conformance",c.claim)).Render(`<!doctype html><html lang=en><head><title>T</title></head><body><h1>Table</h1><table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table></body></html>`,medium)
+                check("B4: veraPDF "+c.claim+", a table",vera(c.flavour,tmpPDF(a1)),"true")
+            }
+        } else { fmt.Println("  SKIP B4 veraPDF rows: verapdf not on PATH") }
+        if _,e:=exec.LookPath("mustang");e==nil{
+            out,_:=exec.Command("mustang","--action","validate","--source",real3b).CombinedOutput()
+            sums:=regexp.MustCompile(`<summary status="(\w+)"/>`).FindAllSubmatch(out,-1)
+            last:="none";if len(sums)>0{last=string(sums[len(sums)-1][1])}
+            check("B4: Mustang validates the Factur-X invoice (PDF, XML, EN 16931)",fmt.Sprint(last," ",strings.Contains(string(out),"Parsed PDF:valid XML:valid")),"valid true")
+        } else { fmt.Println("  SKIP B4 Mustang row: mustang not on PATH") }
+        // Object streams.
+        packed:=nomeapi.New(nomeapi.NewConfig().Setting("object-streams","on")).Render(src,medium)
+        pp:=tmpPDF(packed)
+        _,err=qpdf("--check",pp);check("B4: qpdf --check, object streams",fmt.Sprint(err),"<nil>")
+        check("B4: dictionaries in an object stream, a cross-reference stream, smaller",fmt.Sprint(bytes.Contains(packed,[]byte("/Type /ObjStm")),bytes.Contains(packed,[]byte("/Type /XRef")),len(packed)<len(base)),"true true true")
+        if _,e:=exec.LookPath("pdftotext");e==nil{
+            a,_:=exec.Command("pdftotext",tmpPDF(base),"-").Output();b,_:=exec.Command("pdftotext",pp,"-").Output()
+            check("B4: a packed file reads the same",fmt.Sprint(len(a)>0&&bytes.Equal(a,b)),"true")
+        }
+        both:=nomeapi.New(encCfg().Setting("object-streams","on")).Render(src,medium)
+        bp:=tmpPDF(both)
+        _,err=qpdf("--check","--password=user",bp);check("B4: packed then encrypted",fmt.Sprint(err,bytes.Contains(both,[]byte("/Type /ObjStm"))),"<nil> true")
+        os.Unsetenv("NOME_FIXED_ENTROPY")
     }
 
 	// SPEC 5.3: a stock resolver is opt-in and feeds the ordinary sheet cache.
@@ -4845,12 +4978,47 @@ func main() {
 			{"language", strings.Replace(plain, `lang="en"`, "", 1), "PDF/A-2a", "document language", false},
 			{"title", strings.Replace(plain, `<title>Profile</title>`, "", 1), "none", "document title", true},
 			{"alternative", strings.Replace(plain, `<p>Body</p>`, `<figure><p>Caption</p></figure>`, 1), "none", "alternative text", true},
-			{"CIDSet", plain, "PDF/A-1b", "CIDSet inventory", false},
 			{"transparency", strings.Replace(plain, `<p>`, `<p style="opacity:.5">`, 1), "PDF/A-1b", "forbids transparency", false},
 			{"date", strings.Replace(plain, `<title>`, `<meta name="dcterms.created" content="2023-02-29T00:00:00Z"><title>`, 1), "PDF/A-2b", "metadata date", false},
 		} {
 			_, refusal := renderProfile(c.src, c.profile, c.ua)
 			check("profile refusal: "+c.label, fmt.Sprint(strings.Contains(refusal, c.want)), "true")
+		}
+		// D1300: PDF/A-1 is written, not refused -- ISO 19005-1 6.3.5's CIDSet for
+		// every embedded CID font, and PDF 1.4's file structure (6.1.4): a
+		// cross-reference table and no object or cross-reference stream.
+		for _, claim := range []struct{ profile string; ua bool }{{"PDF/A-1b", false}, {"PDF/A-1a", true}} {
+			a1, refusal := renderProfile(plain, claim.profile, claim.ua)
+			check("profile writer: "+claim.profile+" is written", refusal, "")
+			text := string(a1)
+			check("profile writer: "+claim.profile+" has a CIDSet and a classic table",
+				fmt.Sprint(strings.Contains(text, "/CIDSet "), strings.Contains(text, "\nxref\n0 "), strings.Contains(text, "trailer\n<< /Size "),
+					strings.Contains(text, "/ObjStm"), strings.Contains(text, "/Type /XRef")), "true true true false false")
+			check("profile writer: "+claim.profile+" identifies part 1 in a PDF 1.4 file", fmt.Sprint(strings.Contains(string(inflated(a1)), "<pdfaid:part>1</pdfaid:part>"), strings.HasPrefix(text, "%PDF-1.4\n")), "true true")
+			if m := regexp.MustCompile(`/CIDSet (\d+) 0 R`).FindStringSubmatch(text); m != nil {
+				obj := regexp.MustCompile(`(?s)\n`+m[1]+` 0 obj\n<< /Length (\d+) >>\nstream\n`).FindStringSubmatchIndex(text)
+				bits := 0
+				first := byte(0)
+				if obj != nil {
+					n, _ := strconv.Atoi(text[obj[2]:obj[3]])
+					body := a1[obj[1] : obj[1]+n]
+					first = body[0]
+					for _, c := range body {
+						for ; c != 0; c &= c - 1 {
+							bits++
+						}
+					}
+				}
+				check("profile writer: "+claim.profile+" CIDSet marks .notdef and the glyphs drawn", fmt.Sprint(first&0x80 != 0, bits >= 5), "true true")
+			}
+			if _, e := exec.LookPath("qpdf"); e == nil {
+				f, _ := os.CreateTemp("", "nome-engine-a1-*.pdf")
+				f.Write(a1)
+				f.Close()
+				_, err := exec.Command("qpdf", "--check", f.Name()).CombinedOutput()
+				os.Remove(f.Name())
+				check("profile writer: "+claim.profile+" qpdf --check", fmt.Sprint(err), "<nil>")
+			}
 		}
 		for _, kind := range []int32{1, 2, 3} {
 			port.InstallSetting(kind, 0, false)
@@ -13193,7 +13361,7 @@ func main() {
         _,why=render(group,"PDF/A-1b",false)
         check("svg7: PDF A1 names SVG transparency refusal",fmt.Sprint(strings.Contains(why,"forbids transparency")),"true")
         _,why=render(graphic(content),"PDF/A-1b",false)
-        check("svg7: opaque SVG keeps the separate CIDSet refusal",fmt.Sprint(strings.Contains(why,"CIDSet inventory")&&!strings.Contains(why,"forbids transparency")),"true")
+        check("svg7: opaque SVG under PDF/A-1 is written, with its CIDSet (D1300)",why,"")
         arch,why:=render(group,"PDF/A-2b",false)
         check("svg7: PDF A2 SVG profile refusal",why,"")
         check("svg7: PDF A2 permits SVG groups",fmt.Sprint(why==""&&bytes.Contains(arch,[]byte("/S /Transparency"))),"true")

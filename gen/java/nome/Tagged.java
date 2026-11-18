@@ -1109,6 +1109,11 @@ public final class Tagged {
         stKidsOpen(out);
         stRef(out, tree, doc, base);
         nome.Port.cellsPush(out, 93);
+        // PDF/A-1 is PDF 1.4, whose standard types have no table row
+        // groups: ISO 19005-1 6.8.3.4 wants them role-mapped (B4, D1300).
+        if (Conform.cnPart(Settings.skClaim()) == 1) {
+            Cryptwords.cwWrite(out, Cryptwords.cwRolemapA1());
+        }
         nome.Port.cellsPush(out, 62);
         nome.Port.cellsPush(out, 62);
         Pdfwrite.pwClose(out);

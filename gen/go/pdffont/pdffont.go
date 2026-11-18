@@ -6,6 +6,7 @@ package pdffont
 import (
 	"nome/cff"
 	"nome/cmap"
+	"nome/cryptwords"
 	"nome/lu"
 	"nome/metrics"
 	"nome/outline"
@@ -476,7 +477,43 @@ func pfCffStream(out *port.Cells, xref *port.Cells, body *port.Cells, flate int3
 	return n
 }
 
-func pfDescriptor(b []byte, out *port.Cells, xref *port.Cells, base *port.Cells, file int32) int32 {
+func pfBit(k int32) int32 {
+	var v int32 = 1
+	var i int32 = 0
+	for i < k {
+		v *= 2
+		i += 1
+	}
+	return v
+}
+
+func PfCidset(keep *port.Cells, bits *port.Cells) int32 {
+	keepV := keep.V
+	// ISO 19005-1 6.3.5 and PDF Association TechNote 0010: a bit per
+	// CID present in the program, the high bit of the first byte CID 0.
+	// With `/CIDToGIDMap /Identity` a CID is a glyph id, so the bits are
+	// the kept glyphs' and `.notdef`'s, which every program has.
+	port.CellsDrop(bits, 0)
+	var n int32 = int32(len(keepV))
+	var g int32 = 0
+	var acc int32 = 0
+	for g < n {
+		if (g == 0) || (pfKept(keep, g) == 1) {
+			acc += pfBit(7 - (g % 8))
+		}
+		if ((g % 8) == 7) || (g == (n - 1)) {
+			port.CellsPush(bits, acc)
+			acc = 0
+		}
+		g += 1
+	}
+	if port.CellsLen(bits) == 0 {
+		port.CellsPush(bits, 128)
+	}
+	return port.CellsLen(bits)
+}
+
+func pfDescriptor(b []byte, out *port.Cells, xref *port.Cells, base *port.Cells, file int32, cidset int32) int32 {
 	// Table 122's required entries, and nothing optional. The
 	// measurements are the font's own, scaled to glyph space.
 	var n int32 = pdfwrite.PwOpen(out, xref)
@@ -530,6 +567,11 @@ func pfDescriptor(b []byte, out *port.Cells, xref *port.Cells, base *port.Cells,
 	}
 	pdfwrite.PwRef(out, file)
 	pdfwrite.PwSpace(out)
+	if cidset >= 0 {
+		cryptwords.CwWrite(out, cryptwords.CwCidsetKey())
+		pdfwrite.PwRef(out, cidset)
+		pdfwrite.PwSpace(out)
+	}
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwClose(out)
 	return n
@@ -677,6 +719,12 @@ func pfCmapObject(out *port.Cells, xref *port.Cells, body *port.Cells, unz *port
 }
 
 func PfEmbed(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cells, name *port.Cells, uni *port.Cells, vertical int32, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, unz *port.Cells) int32 {
+	return PfEmbedSet(b, sub, len1, flate, keep, name, uni, vertical, out, xref, base, tmp, unz, 0)
+}
+
+func PfEmbedSet(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cells, name *port.Cells, uni *port.Cells, vertical int32, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, unz *port.Cells, withCidset int32) int32 {
+	// `pf-embed`, and with `with-cidset` 1 a `/CIDSet` stream before the
+	// descriptor (PDF/A-1, B4).
 	// All five objects, in the order a reader never needs and a
 	// writer does: every object is written after the ones it refers
 	// to, so a forward reference never has to be guessed and
@@ -700,7 +748,13 @@ func PfEmbed(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cell
 	}
 	PfBaseName(sub, name, base)
 	var file int32 = pfProgram(b, out, xref, sub, len1, flate)
-	var desc int32 = pfDescriptor(b, out, xref, base, file)
+	var cidset int32 = -1
+	if withCidset == 1 {
+		var bits *port.Cells = port.NewCells()
+		PfCidset(keep, bits)
+		cidset = pfStreamObject(out, xref, bits, 0, 0)
+	}
+	var desc int32 = pfDescriptor(b, out, xref, base, file, cidset)
 	// THE CMap COMPRESSED WHEN THE CALLER HAS COMPRESSED IT: `unz`
 	// is `pf-cmap`'s body through zlib, or empty. The compressor is
 	// the caller's (D857), so this module needs no `nome.deflate`.

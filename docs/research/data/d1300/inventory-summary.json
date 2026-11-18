@@ -1,0 +1,8 @@
+{
+ "inputs": 1314,
+ "byte_identical": 1314,
+ "changed": [],
+ "before": "cbd50c5c four-host drivers",
+ "after": "D1300 four-host drivers (default config)",
+ "note": "overflow-inventory; book/96 hit its 180 s per-render cap under load, so book/96, book/192 and svg/0-99 were finished by the same comparison with a 1800 s cap"
+}

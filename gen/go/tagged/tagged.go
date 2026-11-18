@@ -6,6 +6,7 @@ package tagged
 import (
 	"nome/boxtree"
 	"nome/conform"
+	"nome/cryptwords"
 	"nome/dom"
 	"nome/formvalue"
 	"nome/genalt"
@@ -1182,6 +1183,11 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 	StKidsOpen(out)
 	stRef(out, tree, doc, base)
 	port.CellsPush(out, 93)
+	// PDF/A-1 is PDF 1.4, whose standard types have no table row
+	// groups: ISO 19005-1 6.8.3.4 wants them role-mapped (B4, D1300).
+	if conform.CnPart(settings.SkClaim()) == 1 {
+		cryptwords.CwWrite(out, cryptwords.CwRolemapA1())
+	}
 	port.CellsPush(out, 62)
 	port.CellsPush(out, 62)
 	pdfwrite.PwClose(out)

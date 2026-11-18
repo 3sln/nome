@@ -283,10 +283,30 @@ pub fn clock_seconds() -> i64 {
 pub fn entropy_seed() -> i64 {
     match std::env::var("NOME_FIXED_ENTROPY") {
         Ok(v) => v.parse::<i64>().unwrap_or(0),
-        Err(_) => std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos() as i64)
-            .unwrap_or(0),
+        Err(_) => {
+            // THE PLATFORM'S RANDOM SOURCE (D1300): an encrypted PDF's file key
+            // and salts come from this. `/dev/urandom` where there is one;
+            // elsewhere std's OS-seeded SipHash keys, mixed with the clock.
+            // wasm32-unknown-unknown has no random source and no clock: a seed
+            // there would be a constant, so encryption refuses by name.
+            if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
+                panic!("entropy-unavailable: this build has no random source; encrypt with a native binding");
+            }
+            use std::io::Read;
+            let mut b = [0u8; 8];
+            if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+                if f.read_exact(&mut b).is_ok() {
+                    return i64::from_le_bytes(b);
+                }
+            }
+            use std::hash::{BuildHasher, Hasher};
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_u128(std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0));
+            h.finish() as i64
+        }
     }
 }
 

@@ -86,6 +86,8 @@ SETTINGS_CASES = [
     ("settings-short", {"duplex":"flip-short-edge"}),
     ("settings-forms-static", {"forms":"static"}),
     ("settings-forms", {"forms":"interactive"}),
+    # D1300: a job setting that is not a number reaches every binding too.
+    ("settings-objstm", {"object-streams":"on"}),
 ]
 CASE_SETTINGS = {"extensions-on": {"extensions":"on"}, **dict(SETTINGS_CASES),
                  "settings-invoice-two": {"n-up":"2"}}

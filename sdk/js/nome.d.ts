@@ -66,6 +66,8 @@ export declare class Medium {
 
 export declare class Config {
   setting(name: string, value: string): this;
+  /** A file the PDF carries (D1300); see docs/settings.md. */
+  attach(name: string, data: Uint8Array | string, options?: { mime?: string; relationship?: string; description?: string; modified?: string }): this;
   /** Bound names: rounds, depth, nodes, bytes, pages, resource, expansions,
    * pixels, pixels-total, fetches, tree-depth, import-depth, stage-ms. */
   limit(name: string, value: number): this;

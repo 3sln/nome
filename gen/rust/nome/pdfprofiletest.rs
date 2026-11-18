@@ -79,7 +79,7 @@ fn test_profile_refusal_identifies_the_unmet_obligation() {
         i += 1;
     }
     crate::port::cells_set(tree, 6, ro_document());
-    crate::port::assert_eq(pm_issue(1, meta, tree, 0, 0), 12, "PDF/A-1 subsets need a CIDSet writer");
+    crate::port::assert_eq(pm_issue(1, meta, tree, 0, 0), 0, "PDF/A-1b answered: the font writer supplies CIDSet (D1300)");
     crate::port::assert_eq(pm_issue(1, meta, tree, 1, 0), 2, "PDF/A-1 transparency");
     crate::port::assert_eq(pm_issue(2, meta, tree, 1, 0), 0, "PDF/A-2 permits it");
     crate::port::assert_eq(pm_issue(2, meta, tree, 0, 1), 3, "sRGB is not a CMYK output intent");

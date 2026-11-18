@@ -211,10 +211,13 @@ public final class Port {
     // `nome.splitmix`, in kin, once. D646.
     //
     // @kin:link:form:entropy-seed: {:template "nome.Port.entropySeed()" :arity 0}
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+
     public static long entropySeed() {
         String v = System.getenv("NOME_FIXED_ENTROPY");
         if (v != null) return Long.parseLong(v);
-        return System.nanoTime() % 1000000000L;
+        // THE PLATFORM'S CSPRNG (D1300): an encrypted PDF's keys come from this.
+        return RANDOM.nextLong();
     }
 
     // @kin:link:form:limit-of: {:template "nome.Port.limitOf({0})" :arity 1}
