@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""B1 (D1296): does every source word reach the PDF?
+
+A GATE. Silent content loss is the worst failure a document engine has, and
+until D1296 nothing asserted against it: five kinds of box taller than a page
+printed one page and dropped the rest (D1295's probes, 325 of 1,440 words)
+while every gate stayed green, because each gate checks geometry it was
+written to check and none checks that the text arrived at all.
+
+THE ASSERTION. Each input is rendered by the Go driver (`--stage=render`, the
+production pipeline) and its PDF's text extracted with `pdftotext`. The
+source's RENDERED text is read off the HTML: every text node outside what no
+reader sees -- `<head>`, `<script>`, `<style>`, `<template>`, `<select>`,
+`<progress>`/`<meter>` fallback, closed `<details>` and `<dialog>`, `hidden`,
+and elements a document's own stylesheet or `style` attribute hides
+(`display: none`, `visibility: hidden`, `font-size: 0`; simple selectors only:
+a type, `.class`, `#id`, or a compound of them) -- and `<svg>`/`<math>` text,
+which other gates own (`svginput`, `mathml`). Both sides are case-folded and
+split into word tokens (CJK one character a token), and the check is a
+MULTISET INCLUSION: every source token occurs in the PDF at least as often as
+in the source. Order is not asserted, since floats, positioned boxes and tables
+legitimately extract in another order; extra PDF tokens are fine (generated
+content, counters, running headers, repeated table headers, slices).
+
+EXTRACTION'S OWN SPLITS AND JOINS are forgiven, since they are not loss: a
+word broken over two lines (hyphenated or not), two neighbours on one line
+(letter-spacing extracts a letter a word, a first letter splits off), a run of
+single letters, a reversed token (an RTL override extracts in visual order),
+and a PDF token that is two source tokens joined (`H<sub>2</sub>O`, a
+footnote call, two touching cells) credits both.
+
+THE KNOWN LIST, test/textcomplete/known.json, names every input that is
+allowed to miss words and why (content clipped on purpose by `overflow`,
+`text-overflow`, text drawn as outlines, a selector this reader cannot
+evaluate). An input may miss AT MOST its listed count; one missing more, or
+any input not listed missing any, fails. One missing fewer is reported so the
+list can be tightened (`--write` rewrites the counts, keeping the reasons).
+
+    kin/scripts/textcomplete                     inventory: test/**/*.html + small docs + books 3,6,12
+    kin/scripts/textcomplete FILE.html ...       just these (no known list; prints misses)
+    kin/scripts/textcomplete --driver DIR        an already built driver directory
+    kin/scripts/textcomplete --write             rewrite the known counts
+    kin/scripts/textcomplete --only SUBSTR       inputs whose name contains SUBSTR
+"""
+from pathlib import Path
+from html.parser import HTMLParser
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import argparse, json, re, shutil, subprocess, sys, tempfile, unicodedata
+
+repo = Path(__file__).resolve().parents[2]
+KNOWN = repo/'test/textcomplete/known.json'
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument('files', nargs='*', type=Path)
+p.add_argument('--driver', type=Path)
+p.add_argument('--write', action='store_true')
+p.add_argument('--only', default='')
+p.add_argument('--jobs', type=int, default=4)
+p.add_argument('--timeout', type=int, default=300)
+a = p.parse_args()
+
+
+def run(args, timeout=None, data=None):
+    return subprocess.run([str(x) for x in args], check=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, timeout=timeout, input=data).stdout
+
+
+# ------------------------------------------------------------ the source side
+
+HIDDEN_TAGS = {'head', 'script', 'style', 'template', 'title', 'select', 'datalist',
+               'option', 'optgroup', 'svg', 'math', 'noscript', 'iframe', 'object',
+               'rp', 'meta', 'link', 'base', 'progress', 'meter'}
+BLOCKISH = {'address', 'article', 'aside', 'blockquote', 'body', 'br', 'caption', 'dd',
+            'details', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer',
+            'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'html', 'img',
+            'input', 'legend', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'summary',
+            'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul', 'button', 'textarea'}
+VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
+        'param', 'source', 'track', 'wbr'}
+NONE_RE = re.compile(r'(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)'
+                     r'|content-visibility\s*:\s*hidden|font-size\s*:\s*0(?:px|em|pt)?)\s*'
+                     r'(?:!important\s*)?(?:;|$)', re.I)
+COMPOUND = re.compile(r'^([a-zA-Z][a-zA-Z0-9-]*|\*)?((?:[.#][A-Za-z_][\w-]*)*)$')
+
+
+def hidden_selectors(css):
+    """The compound selectors whose rule hides an element. Anything this
+    cannot read (combinators, attributes, pseudo-classes) is skipped, which
+    can only under-hide: a word wrongly counted as rendered shows up as a
+    miss, and a miss is listed with its reason rather than passed silently."""
+    css = re.sub(r'/\*.*?\*/', '', css, flags=re.S)
+    # Drop @media/@supports wrappers that are not print-relevant enough to
+    # reason about: keep their bodies (a print engine applies `print` and
+    # `all`), but drop `@media screen` blocks entirely.
+    css = re.sub(r'@media\s+screen[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}', '', css, flags=re.I)
+    out = []
+    for sel, body in re.findall(r'([^{}@]+)\{([^{}]*)\}', css):
+        if not NONE_RE.search(body.replace('\n', ' ')):
+            continue
+        for s in sel.split(','):
+            s = s.strip()
+            m = COMPOUND.match(s)
+            if not m or not s:
+                continue
+            tag = (m[1] or '*').lower()
+            classes = re.findall(r'\.([\w-]+)', m[2] or '')
+            ids = re.findall(r'#([\w-]+)', m[2] or '')
+            out.append((tag, classes, ids))
+    return out
+
+
+class Source(HTMLParser):
+    def __init__(self, hide):
+        super().__init__(convert_charrefs=True)
+        self.hide = hide
+        self.stack = []  # (tag, hidden)
+        self.text = []
+        self.styles = []
+        self.in_style = False
+
+    def hidden_now(self):
+        return bool(self.stack) and self.stack[-1][1]
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        attrs = {k.lower(): (v or '') for k, v in attrs}
+        if tag in BLOCKISH:
+            self.text.append(' ')
+        if tag == 'style':
+            self.in_style = True
+        hidden = self.hidden_now() or tag in HIDDEN_TAGS or 'hidden' in attrs
+        if tag == 'dialog' and 'open' not in attrs:
+            hidden = True
+        if NONE_RE.search(attrs.get('style', '')):
+            hidden = True
+        if not hidden and self.hide:
+            classes = set(attrs.get('class', '').split())
+            ident = attrs.get('id', '')
+            for t, cs, ids in self.hide:
+                if (t == '*' or t == tag) and all(c in classes for c in cs) and all(i == ident for i in ids):
+                    if t != '*' or cs or ids:
+                        hidden = True
+                        break
+        # A closed <details> shows only its <summary>.
+        if self.stack and self.stack[-1][0] == 'details*closed' and tag != 'summary':
+            hidden = True
+        if tag == 'details' and 'open' not in attrs:
+            tag = 'details*closed'
+        if tag in VOID:
+            if tag == 'input' and not hidden:
+                kind = attrs.get('type', 'text').lower()
+                if kind in ('submit', 'button', 'reset'):
+                    self.text.append(' ' + attrs.get('value', '') + ' ')
+            return
+        self.stack.append((tag, hidden))
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if tag in BLOCKISH:
+            self.text.append(' ')
+        if tag == 'style':
+            self.in_style = False
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0].split('*')[0] == tag:
+                del self.stack[i:]
+                return
+
+    def handle_data(self, data):
+        if self.in_style:
+            self.styles.append(data)
+            return
+        if not self.hidden_now():
+            self.text.append(data)
+
+
+def source_text(html):
+    first = Source([])
+    first.feed(html)
+    hide = hidden_selectors('\n'.join(first.styles))
+    second = Source(hide)
+    second.feed(html)
+    return ' '.join(second.text)
+
+
+# ---------------------------------------------------------------- tokenising
+
+def cjk(ch):
+    o = ord(ch)
+    return (0x3040 <= o <= 0x30ff or 0x3400 <= o <= 0x9fff or 0xf900 <= o <= 0xfaff
+            or 0xac00 <= o <= 0xd7af or 0x20000 <= o <= 0x2ffff)
+
+
+def tokens(text):
+    text = unicodedata.normalize('NFKC', text).casefold()
+    text = text.replace('­', '').replace('​', '').replace('⁠', '')
+    out = []
+    for w in re.findall(r'\w+', text):
+        if any(cjk(c) for c in w):
+            run = ''
+            for c in w:
+                if cjk(c):
+                    if run:
+                        out.append(run)
+                        run = ''
+                    out.append(c)
+                else:
+                    run += c
+            if run:
+                out.append(run)
+        else:
+            out.append(w)
+    return out
+
+
+def pdf_tokens(text):
+    """The PDF's tokens, and the readings extraction may have split: a
+    word broken over two lines (hyphenated or not), two neighbours on one
+    line (letter-spacing extracts one letter a word; a small-caps or
+    first-letter run splits a word), a run of single letters, and every
+    token reversed (an RTL override extracts in visual order). Generous on
+    purpose: the check is for text that never arrived, and a lost word is
+    not plausibly the join of two that did."""
+    bag = Counter()
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    prev_last = None
+    for ln in lines:
+        toks = tokens(ln)
+        bag.update(toks)
+        bag.update(t[::-1] for t in toks if len(t) > 1)
+        if toks and prev_last is not None:
+            bag[prev_last + toks[0]] += 1
+        for a, b in zip(toks, toks[1:]):
+            bag[a + b] += 1
+        run = ''
+        for t in toks + ['..']:
+            if len(t) == 1:
+                run += t
+            else:
+                if len(run) > 1:
+                    bag[run] += 1
+                run = ''
+        prev_last = toks[-1] if toks else None
+    return bag
+
+
+def credit_splits(missing, have, src):
+    """A PDF token the source does not have may be two source tokens that
+    extraction joined (`H<sub>2</sub>O`, a footnote call, two touching
+    cells, `border-` at a line end): credit both halves."""
+    for t in list(have):
+        extra = have[t] - src.get(t, 0)
+        if extra <= 0 or len(t) < 2:
+            continue
+        for k in range(1, len(t)):
+            a, b = t[:k], t[k:]
+            while extra > 0 and missing.get(a, 0) > 0 and missing.get(b, 0) > 0 and (a != b or missing[a] > 1):
+                missing[a] -= 1
+                missing[b] -= 1
+                extra -= 1
+    return +missing
+
+
+# ---------------------------------------------------------------- the inputs
+
+def build_driver():
+    out = run([repo/'kin/scripts/driver', 'build-go'], timeout=1200).decode()
+    m = re.search(r'(?:into|in) (\S+)\s*$', out)
+    if not m:
+        sys.exit('textcomplete: driver build did not return its directory:\n' + out)
+    return Path(m[1])
+
+
+def inventory(work):
+    cases = []
+    names = run(['git', '-C', repo, 'ls-files', 'test']).decode().splitlines()
+    for name in names:
+        if not name.endswith('.html'):
+            continue
+        root = repo/'test/acceptance' if name.startswith('test/acceptance/') else repo/'test'
+        cases.append((name, repo/name, root))
+    for i in range(200):
+        path = work/('small-' + str(i) + '.html')
+        path.write_bytes(run(['python3', repo/'bench/path10x/smalldoc.py', i]))
+        cases.append(('small/' + str(i), path, repo/'test'))
+    for n in [3, 6, 12]:
+        path = work/('book-' + str(n) + '.html')
+        path.write_bytes(run(['python3', repo/'kin/scripts/benchbook.py', n]))
+        cases.append(('book/' + str(n), path, repo/'test'))
+    return cases
+
+
+def check(driver, name, path, root):
+    try:
+        data = run([driver, '--stage=render', '--base=https://example.org/d/', '--root=' + str(root), path],
+                   timeout=a.timeout)
+    except subprocess.CalledProcessError as e:
+        return name, None, 'refused: ' + e.stderr.decode(errors='replace').strip()[:200]
+    except subprocess.TimeoutExpired:
+        return name, None, 'timeout'
+    cells = data.split()
+    pdf = bytes(map(int, cells[1:]))
+    if int(cells[0]) != len(pdf) or not pdf.startswith(b'%PDF-'):
+        return name, None, 'not a PDF'
+    text = run(['pdftotext', '-enc', 'UTF-8', '-', '-'], data=pdf, timeout=120).decode('utf-8', 'replace')
+    src = Counter(tokens(source_text(path.read_text(errors='replace'))))
+    have = pdf_tokens(text)
+    missing = credit_splits(src - have, have, src)
+    return name, dict(words=sum(src.values()), missing=sum(missing.values()),
+                      sample=sorted(missing, key=lambda w: (-missing[w], w))[:12]), None
+
+
+def main():
+    for tool in ['pdftotext', 'git']:
+        if not shutil.which(tool):
+            sys.exit('textcomplete: ' + tool + ' not on PATH')
+    driver = (a.driver or build_driver())/'driver-go'
+    with tempfile.TemporaryDirectory(prefix='nome-textcomplete-') as tmp:
+        if a.files:
+            cases = [(str(f), f.resolve(), f.resolve().parent) for f in a.files]
+        else:
+            cases = inventory(Path(tmp))
+        cases = [c for c in cases if a.only in c[0]]
+        with ThreadPoolExecutor(max_workers=a.jobs) as pool:
+            results = list(pool.map(lambda c: check(driver, *c), cases))
+    known = json.loads(KNOWN.read_text()) if KNOWN.exists() else {}
+    fails, better, total, lost = [], [], 0, 0
+    for name, row, err in results:
+        if err:
+            fails.append(name + ': ' + err)
+            continue
+        total += row['words']
+        lost += row['missing']
+        if a.files:
+            print('%-50s %6d words %5d missing %s' % (name, row['words'], row['missing'], ' '.join(row['sample'])))
+            continue
+        allowed = known.get(name, {}).get('missing', 0)
+        if row['missing'] > allowed:
+            fails.append('%s: %d of %d words missing (allowed %d): %s' % (
+                name, row['missing'], row['words'], allowed, ' '.join(row['sample'])))
+        elif row['missing'] < allowed:
+            better.append('%s: %d missing, list allows %d' % (name, row['missing'], allowed))
+        if a.write:
+            if row['missing']:
+                known[name] = dict(missing=row['missing'], reason=known.get(name, {}).get('reason', 'TODO'),
+                                   sample=row['sample'])
+            else:
+                known.pop(name, None)
+    if a.write and not a.files:
+        KNOWN.parent.mkdir(parents=True, exist_ok=True)
+        KNOWN.write_text(json.dumps(dict(sorted(known.items())), indent=1, ensure_ascii=False) + '\n')
+    for line in better:
+        print('  tighter ' + line)
+    for line in fails:
+        print('  FAIL ' + line)
+    print('textcomplete: %d inputs, %d source words, %d missing (%d listed inputs); %d failing' % (
+        len(results), total, lost, len(known), len(fails)))
+    return 1 if fails else 0
+
+
+sys.exit(main())

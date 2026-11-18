@@ -4,7 +4,7 @@
 use crate::nome::lu::*;
 
 pub fn fr_stride() -> i32 {
-    return 20;
+    return 22;
 }
 pub fn fl_stride() -> i32 {
     return 3;
@@ -50,6 +50,52 @@ pub fn ff_strip_size() -> i32 {
 }
 pub fn ff_consumed() -> i32 {
     return 19;
+}
+pub fn ff_band_start() -> i32 {
+    return 20;
+}
+pub fn ff_band_size() -> i32 {
+    return 21;
+}
+pub fn fr_band_set(mut frags: &mut crate::port::Cells, frag: i32, start: i32, size: i32) -> i32 {
+    crate::port::cells_set(frags, (frag * fr_stride()) + ff_band_start(), start);
+    crate::port::cells_set(frags, (frag * fr_stride()) + ff_band_size(), size);
+    return 0;
+}
+pub fn fr_band_out(frags: &mut crate::port::Cells, frag: i32) -> i32 {
+    // Where the NEXT slice of a sliced fragment starts, or 0 where none
+    // follows: the band ends before the fragment's own end.
+    let size: i32 = fr_at(frags, frag, ff_band_size());
+    if size < 0 {
+        return 0;
+    }
+    let end: i32 = fr_at(frags, frag, ff_band_start()) + size;
+    if end < fr_at(frags, frag, ff_block_size()) {
+        return end;
+    }
+    return 0;
+}
+pub fn fr_sliced_count(frags: &mut crate::port::Cells) -> i32 {
+    // How many fragments show only part of themselves: the slices of
+    // monolithic boxes too tall for their page, and their content.
+    // Nought for a document nothing had to be sliced in -- the
+    // projection's diagnostic that content was cut rather than broken.
+    let n: i32 = fr_count(frags);
+    let mut got: i32 = 0;
+    let mut r: i32 = 0;
+    while r < n {
+        let size: i32 = fr_at(frags, r, ff_band_size());
+        if size >= 0 {
+            let start: i32 = fr_at(frags, r, ff_band_start());
+            if start > 0 {
+                got += 1;
+            } else if (start + size) < fr_at(frags, r, ff_block_size()) {
+                got += 1;
+            }
+        }
+        r += 1;
+    }
+    return got;
 }
 pub fn fr_consumed_set(mut frags: &mut crate::port::Cells, frag: i32, v: i32) -> i32 {
     crate::port::cells_set(frags, (frag * fr_stride()) + ff_consumed(), v);
@@ -136,6 +182,8 @@ pub fn fr_push(mut frags: &mut crate::port::Cells, r#box: i32, inline_size: i32,
     crate::port::cells_push(frags, 0);
     crate::port::cells_push(frags, -1);
     crate::port::cells_push(frags, 0);
+    crate::port::cells_push(frags, 0);
+    crate::port::cells_push(frags, -1);
     return row;
 }
 pub(crate) fn clamp_len(v: i32) -> i32 {

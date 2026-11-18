@@ -213,7 +213,7 @@ is a test deleted with extra steps.
 
 ---
 
-## 6. The other four gates
+## 6. The other gates
 
 Designed in SPEC §9 and §10; noted here so the harness covers them in one place.
 
@@ -230,6 +230,16 @@ Designed in SPEC §9 and §10; noted here so the harness covers them in one plac
   What it catches is the mistake nothing else can see: `gen/` is committed,
   so a module whose four generated arms were never `git add`ed builds
   perfectly in a working tree and not at all in a fresh clone.
+* **Text completeness** (`bb textcomplete`, D1296). Every source word reaches
+  the PDF: each inventory input (`test/**/*.html`, small documents, books) is
+  rendered and its `pdftotext` words must include the HTML's rendered words
+  as a multiset, extraction's own splits and joins forgiven. The first of the
+  general fragment assertions P8.1 wants; it would have caught the five
+  D1295 truncation probes, now `test/textcomplete/tall-*.html`. Inputs that
+  may miss words are listed with a reason in `test/textcomplete/known.json`
+  (clipped on purpose, past the right edge, the reader's limits) and may not
+  miss more. At runtime, `Projection.Sliced` (Go) counts the fragments a page
+  shows only a slice of.
 * **The cost of going through kin** (`bb bench`, SPEC §10). One representative
   function per BET is written by hand in Rust and kept as a comparator, and the
   two are measured against each other as a library. The corpus discipline

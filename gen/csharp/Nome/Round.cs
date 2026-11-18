@@ -493,6 +493,10 @@ public static class Round {
         if (k < 0) {
             return Breaks.BkAuto();
         }
+        // INSIDE A SPLIT ROW (B1, D1296) is no break between siblings.
+        if (k >= Blocklayout.BlSplitBase()) {
+            return Breaks.BkAuto();
+        }
         int later = Boxtree.BxKid(boxes, kids, deep, k);
         if (later < 0) {
             return Breaks.BkAuto();
@@ -547,6 +551,9 @@ public static class Round {
                 if (Tabledata.TdBase(model, deep) >= 0) {
                     int row = Blocklayout.BlTokenAt(tokens, deep);
                     int rp = Tabledata.TdAt(model, deep, Tabledata.TdRows());
+                    if (row >= Blocklayout.BlSplitBase()) {
+                        return 0;
+                    }
                     if (row > 0) {
                         int earlier = nome.Port.CellsAt(model, rp + (row - 1));
                         int later = nome.Port.CellsAt(model, rp + row);
@@ -977,6 +984,17 @@ public static class Round {
             if (stop == Fragment.FrComplete()) {
                 if (box < boxes) {
                     nome.Port.CellsSet(tokens, box, stop);
+                    // AND A SLICE'S CONTINUATION (B1, D1296): a
+                    // monolithic box too tall for its page finished
+                    // here but showed only a band of itself, and the
+                    // next page shows it from the band's end -- its
+                    // consumed cell, which a finished row otherwise
+                    // clears.
+                    if (box >= 0) {
+                        if (nome.Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
+                            nome.Port.CellsSet(tokens, (boxes + 3) + box, Fragment.FrBandOut(frags, r));
+                        }
+                    }
                 }
             }
             // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
@@ -1384,6 +1402,17 @@ public static class Round {
                         to = end;
                     }
                 }
+            }
+            // A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box
+            // too tall for its page is laid out whole on every page it
+            // crosses, so each of its placements draws every line and
+            // paint's band clip shows the part this page holds.
+            if (Fragment.FrAt(frags, f, Fragment.FfBandSize()) >= 0) {
+                from = 0;
+                to = -1;
+                low = Lu.LuNone();
+                high = 0 - Lu.LuNone();
+                shift = 0;
             }
             if (total > 0) {
                 if (Tabledata.TdBase(model, box) >= 0) {

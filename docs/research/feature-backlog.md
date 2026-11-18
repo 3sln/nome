@@ -80,6 +80,12 @@ or more. "Deps" names what must land first.
 
 ### B1 — Content that crosses a page is never lost (rows)
 
+**Done in D1296.** `bb textcomplete` (items 1), slicing (2), and split table,
+grid and one-line flex rows (3–5). The guard found no inventory document losing
+text to a tall row; the losses it did find (content past the right edge, two
+over-wide chromediff layouts, positioned boxes below page one, tall floats) are
+appended to B2.
+
 This batch lands first. It is the only class of bug that silently deletes
 customer text, and long notes or description cells in invoices and reports hit
 it.
@@ -121,6 +127,14 @@ it.
    - Size: M. Deps: item 4.
 
 ### B2 — Content that crosses a page is never lost (flows)
+
+Added by D1296's guard (`test/textcomplete/known.json` names each input):
+content drawn past the page's right edge is lost (wide `<pre>` in the WPT/spec
+inputs, chromediff `table-wide`); chromediff `invoice-bootstrap` lays a nested
+`.col{flex:1 0 0%}` row out too wide and `report-cover-page` its
+`repeat(3,1fr)` grid; `fixedpos-001-print-ref`'s `bottom:-100vh` boxes create
+no further pages; a band of spanned table or grid rows taller than a page is
+sliced rather than split.
 
 6. **Column flex containers fragment between and inside items**
    (`lx-across-items`).

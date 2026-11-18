@@ -557,6 +557,10 @@ func RdBreakValue(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens *
 	if k < 0 {
 		return breaks.BkAuto()
 	}
+	// INSIDE A SPLIT ROW (B1, D1296) is no break between siblings.
+	if k >= blocklayout.BlSplitBase() {
+		return breaks.BkAuto()
+	}
 	var later int32 = boxtree.BxKid(boxes, kids, deep, k)
 	if later < 0 {
 		return breaks.BkAuto()
@@ -615,6 +619,9 @@ func RdTableBlankBefore(boxes *port.Cells, kids *port.Cells, brk *port.Cells, to
 			if tabledata.TdBase(model, deep) >= 0 {
 				var row int32 = blocklayout.BlTokenAt(tokens, deep)
 				var rp int32 = tabledata.TdAt(model, deep, tabledata.TdRows())
+				if row >= blocklayout.BlSplitBase() {
+					return 0
+				}
 				if row > 0 {
 					var earlier int32 = modelV[rp+(row-1)]
 					var later int32 = modelV[rp+row]
@@ -1064,6 +1071,17 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 		if stop == fragment.FrComplete() {
 			if box < boxes {
 				port.CellsSet(tokens, box, stop)
+				// AND A SLICE'S CONTINUATION (B1, D1296): a
+				// monolithic box too tall for its page finished
+				// here but showed only a band of itself, and the
+				// next page shows it from the band's end -- its
+				// consumed cell, which a finished row otherwise
+				// clears.
+				if box >= 0 {
+					if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
+						port.CellsSet(tokens, (boxes+3)+box, fragment.FrBandOut(frags, r))
+					}
+				}
 			}
 		}
 		// AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
@@ -1529,6 +1547,17 @@ func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, hei
 					to = end
 				}
 			}
+		}
+		// A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box
+		// too tall for its page is laid out whole on every page it
+		// crosses, so each of its placements draws every line and
+		// paint's band clip shows the part this page holds.
+		if fragment.FrAt(frags, f, fragment.FfBandSize()) >= 0 {
+			from = 0
+			to = -1
+			low = lu.LuNone()
+			high = 0 - lu.LuNone()
+			shift = 0
 		}
 		if total > 0 {
 			if tabledata.TdBase(model, box) >= 0 {

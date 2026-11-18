@@ -169,7 +169,7 @@ public static class Fragmenttest {
         nome.Port.AssertEq(extra, n, "and the row is the count before it");
         Fragment.FrAttach(lk, extra, 0, 0);
         nome.Port.AssertEq(Fragment.FlCount(lk), l + 1, "attaching adds one link");
-        nome.Port.AssertEq(Fragment.FrStride(), 20, "geometry, resolved physical edges, inline decoration strip and consumed block-size");
+        nome.Port.AssertEq(Fragment.FrStride(), 22, "geometry, resolved physical edges, inline decoration strip, consumed block-size and visible band");
         nome.Port.AssertEq(Fragment.FlStride(), 3, "and a link is three");
         Fragment.FrReset(fr, lk);
         nome.Port.AssertEq(Fragment.FrCount(fr), 0, "reset empties the fragments");

@@ -14,6 +14,7 @@ use crate::nome::footnote::*;
 use crate::nome::footpara::*;
 use crate::nome::footpayload::*;
 use crate::nome::formlayout::*;
+use crate::nome::fragment::*;
 use crate::nome::inlinerect::*;
 use crate::nome::intrinsic::*;
 use crate::nome::layoutbreak::*;
@@ -58,6 +59,9 @@ pub fn pj_info_forgot() -> i32 {
 }
 pub fn pj_info_progression() -> i32 {
     return 7;
+}
+pub fn pj_info_sliced() -> i32 {
+    return 8;
 }
 pub(crate) fn pj_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, pfixed: &mut crate::port::Cells, pabs: &mut crate::port::Cells, pposn: &mut crate::port::Cells, broot: i32, inline: i32, dir: i32) -> i32 {
     // Every absolutely positioned and fixed box's width before its
@@ -729,6 +733,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     crate::port::cells_push(info, crate::port::cells_at(tstat, tc_stat_replayed()));
     crate::port::cells_push(info, crate::port::cells_at(tstat, tc_stat_forgot()));
     crate::port::cells_push(info, rd_projection_progression(brk, broot, mode, dir));
+    crate::port::cells_push(info, fr_sliced_count(frags));
     return crate::port::cells_len(pagefrags);
 }
 pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, cimg: &mut crate::port::Cells) -> i32 {

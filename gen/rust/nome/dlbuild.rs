@@ -2429,6 +2429,23 @@ pub(crate) fn db_overflow_shape(images: &mut crate::port::Cells, start: i32, pla
     }
     return wrote;
 }
+pub(crate) fn db_band_clip(frags: &mut crate::port::Cells, f: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let size: i32 = fr_at(frags, f, ff_band_size());
+    let start: i32 = fr_at(frags, f, ff_band_start());
+    let mode: i32 = fr_at(frags, f, ff_mode());
+    if size < 0 {
+        return 0;
+    }
+    if mode == wm_horizontal_tb() {
+        db_rect(path, -134217728, y + start, 268435455, size);
+    } else if mode == wm_vertical_rl() {
+        db_rect(path, (x + w) - (start + size), -134217728, size, 268435455);
+    } else {
+        db_rect(path, x + start, -134217728, size, 268435455);
+    }
+    dl_put_clip(tape, ra_nonzero(), path);
+    return 1;
+}
 pub(crate) fn db_overflow_old(images: &mut crate::port::Cells, start: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, radii: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, r#box: i32, phase: i32, p: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     if start < 0 {
         return 0;
@@ -2600,6 +2617,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 let offset: i32 = fr_at(frags, f, ff_strip_offset());
                 let mut sliced: i32 = 0;
                 let mut shadow_sliced: i32 = 0;
+                let band_clip: i32 = db_band_clip(frags, f, x, y, w, h, path, tape);
                 let overflow_clips: i32 = db_overflow(images, overflow_start, placed, frags, radii, colours, borders, r#box, phase, p, path, quad, tape, effect_scopes);
                 let sample_mode: i32 = bg_sampling(colours, r#box);
                 if (sample_mode > 0) && ((phase == pa_bg_image()) || ((phase == pa_border()) || (phase == pa_content()))) {
@@ -2795,6 +2813,9 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     ir_pop(tape);
                 }
                 db_restore_effects(effect_scopes, overflow_clips, tape);
+                if band_clip == 1 {
+                    dl_put_unclip(tape);
+                }
                 // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
                 // its first placement, so its opacity is
                 // applied once.

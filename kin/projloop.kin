@@ -24,6 +24,7 @@
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
   (:require [nome.formlayout :refer [fl-resolve]]
+            [nome.fragment :refer [fr-sliced-count]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
             [nome.blocklayout :refer [bl-content-inline]]
@@ -86,6 +87,9 @@
 (defn ^:pub ^I32 pj-info-replayed [] (return 5))
 (defn ^:pub ^I32 pj-info-forgot [] (return 6))
 (defn ^:pub ^I32 pj-info-progression [] (return 7))
+;; B1 (D1296): how many fragments a page shows only a slice of -- monolithic
+;; content too tall for its page, cut rather than broken (css-break-3 4.4).
+(defn ^:pub ^I32 pj-info-sliced [] (return 8))
 
 (defn ^I32 pj-abs-widths [^:mut ^Cells model ^Cells boxes ^Cells kids ^Cells intr
                          ^Cells pfixed ^Cells pabs ^Cells pposn ^I32 broot
@@ -783,6 +787,7 @@
     (cells-push info (cells-at tstat (tc-stat-replayed)))
     (cells-push info (cells-at tstat (tc-stat-forgot)))
     (cells-push info (rd-projection-progression brk broot mode dir))
+    (cells-push info (fr-sliced-count frags))
     (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes

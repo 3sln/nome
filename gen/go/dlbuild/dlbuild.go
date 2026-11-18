@@ -2579,6 +2579,24 @@ func dbOverflowShape(images *port.Cells, start int32, placed *port.Cells, frags 
 	return wrote
 }
 
+func dbBandClip(frags *port.Cells, f int32, x int32, y int32, w int32, h int32, path *port.Cells, tape *port.Cells) int32 {
+	var size int32 = fragment.FrAt(frags, f, fragment.FfBandSize())
+	var start int32 = fragment.FrAt(frags, f, fragment.FfBandStart())
+	var mode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	if size < 0 {
+		return 0
+	}
+	if mode == wm.WmHorizontalTb() {
+		dbRect(path, -134217728, y+start, 268435455, size)
+	} else if mode == wm.WmVerticalRl() {
+		dbRect(path, (x+w)-(start+size), -134217728, size, 268435455)
+	} else {
+		dbRect(path, x+start, -134217728, size, 268435455)
+	}
+	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+	return 1
+}
+
 func dbOverflowOld(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, phase int32, p int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	imagesV := images.V
 	if start < 0 {
@@ -2758,6 +2776,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				var offset int32 = fragment.FrAt(frags, f, fragment.FfStripOffset())
 				var sliced int32 = 0
 				var shadowSliced int32 = 0
+				var bandClip int32 = dbBandClip(frags, f, x, y, w, h, path, tape)
 				var overflowClips int32 = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes)
 				var sampleMode int32 = bgSampling(colours, box)
 				if (sampleMode > 0) && ((phase == paint.PaBgImage()) || ((phase == paint.PaBorder()) || (phase == paint.PaContent()))) {
@@ -2953,6 +2972,9 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					imagerender.IrPop(tape)
 				}
 				DbRestoreEffects(effectScopes, overflowClips, tape)
+				if bandClip == 1 {
+					displaylist.DlPutUnclip(tape)
+				}
 				// A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
 				// its first placement, so its opacity is
 				// applied once.

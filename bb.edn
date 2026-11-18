@@ -241,6 +241,8 @@
               :task (apply shell "kin/scripts/acceptance" *command-line-args*)}
   acceptance-check {:doc "Real documents render twice; selected documents agree in four hosts. No Chrome."
                     :task (shell "kin/scripts/acceptance" "--self")}
+  textcomplete {:doc "Every source word reaches the PDF: inventory, small docs and books, text extracted and compared (B1, D1296)."
+                :task (apply shell "kin/scripts/textcomplete" *command-line-args*)}
   chromediff {:doc "Report, not a gate: realistic documents vs pinned Chrome print; ranked page/geometry/pixel diffs. See docs/research/chromediff.md."
               :task (apply shell "kin/scripts/chromediff" *command-line-args*)}
   driverdocs {:doc "A document corpus through the driver, in two languages"

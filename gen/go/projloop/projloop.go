@@ -17,6 +17,7 @@ import (
 	"nome/footpara"
 	"nome/footpayload"
 	"nome/formlayout"
+	"nome/fragment"
 	"nome/inlinerect"
 	"nome/intrinsic"
 	"nome/layoutbreak"
@@ -70,6 +71,10 @@ func PjInfoForgot() int32 {
 
 func PjInfoProgression() int32 {
 	return 7
+}
+
+func PjInfoSliced() int32 {
+	return 8
 }
 
 func pjAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, pfixed *port.Cells, pabs *port.Cells, pposn *port.Cells, broot int32, inline int32, dir int32) int32 {
@@ -756,6 +761,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatReplayed()))
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatForgot()))
 	port.CellsPush(info, round.RdProjectionProgression(brk, broot, mode, dir))
+	port.CellsPush(info, fragment.FrSlicedCount(frags))
 	return port.CellsLen(pagefrags)
 }
 

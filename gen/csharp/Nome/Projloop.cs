@@ -29,6 +29,9 @@ public static class Projloop {
     public static int PjInfoProgression() {
         return 7;
     }
+    public static int PjInfoSliced() {
+        return 8;
+    }
     internal static int PjAbsWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells pfixed, nome.Port.Cells pabs, nome.Port.Cells pposn, int broot, int inline, int dir) {
         // Every absolutely positioned and fixed box's width before its
         // lines are broken (D1240, `rd-abs-widths`); how many moved.
@@ -699,6 +702,7 @@ public static class Projloop {
         nome.Port.CellsPush(info, nome.Port.CellsAt(tstat, Textpass.TcStatReplayed()));
         nome.Port.CellsPush(info, nome.Port.CellsAt(tstat, Textpass.TcStatForgot()));
         nome.Port.CellsPush(info, Round.RdProjectionProgression(brk, broot, mode, dir));
+        nome.Port.CellsPush(info, Fragment.FrSlicedCount(frags));
         return nome.Port.CellsLen(pagefrags);
     }
     public static int PjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells share, int vw, int vh, nome.Port.Cells vp, nome.Port.Cells cimg) {

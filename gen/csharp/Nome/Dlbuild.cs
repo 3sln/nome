@@ -2404,6 +2404,23 @@ public static class Dlbuild {
         }
         return wrote;
     }
+    internal static int DbBandClip(nome.Port.Cells frags, int f, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells tape) {
+        int size = Fragment.FrAt(frags, f, Fragment.FfBandSize());
+        int start = Fragment.FrAt(frags, f, Fragment.FfBandStart());
+        int mode = Fragment.FrAt(frags, f, Fragment.FfMode());
+        if (size < 0) {
+            return 0;
+        }
+        if (mode == Wm.WmHorizontalTb()) {
+            DbRect(path, -134217728, y + start, 268435455, size);
+        } else if (mode == Wm.WmVerticalRl()) {
+            DbRect(path, (x + w) - (start + size), -134217728, size, 268435455);
+        } else {
+            DbRect(path, x + start, -134217728, size, 268435455);
+        }
+        Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+        return 1;
+    }
     internal static int DbOverflowOld(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int phase, int p, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         if (start < 0) {
             return 0;
@@ -2575,6 +2592,7 @@ public static class Dlbuild {
                     int offset = Fragment.FrAt(frags, f, Fragment.FfStripOffset());
                     int sliced = 0;
                     int shadowSliced = 0;
+                    int bandClip = DbBandClip(frags, f, x, y, w, h, path, tape);
                     int overflowClips = DbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes);
                     int sampleMode = BgSampling(colours, box);
                     if ((sampleMode > 0) && ((phase == Paint.PaBgImage()) || ((phase == Paint.PaBorder()) || (phase == Paint.PaContent())))) {
@@ -2770,6 +2788,9 @@ public static class Dlbuild {
                         Imagerender.IrPop(tape);
                     }
                     DbRestoreEffects(effectScopes, overflowClips, tape);
+                    if (bandClip == 1) {
+                        Displaylist.DlPutUnclip(tape);
+                    }
                     // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
                     // its first placement, so its opacity is
                     // applied once.

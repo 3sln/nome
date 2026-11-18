@@ -1,0 +1,392 @@
+{
+ "test/acceptance/manual/report-footnotes.html": {
+  "missing": 2,
+  "reason": "reader: footnote calls joined to words",
+  "sample": [
+   "descriptive",
+   "project"
+  ]
+ },
+ "test/acceptance/report-clipped-dispatch.html": {
+  "missing": 3,
+  "reason": "clipped on purpose: text-overflow:ellipsis in overflow:hidden",
+  "sample": [
+   "center"
+  ]
+ },
+ "test/acceptance/report-footnotes.html": {
+  "missing": 2,
+  "reason": "reader: footnote calls joined to words",
+  "sample": [
+   "descriptive",
+   "project"
+  ]
+ },
+ "test/acceptance/report-transformed-dispatch.html": {
+  "missing": 1,
+  "reason": "reader: rotated text (transform:rotate) not read back as one word",
+  "sample": [
+   "approved"
+  ]
+ },
+ "test/acceptance/textinput/probes.html": {
+  "missing": 1,
+  "reason": "reader: letter/word-spacing probes",
+  "sample": [
+   "a"
+  ]
+ },
+ "test/acceptance/textshadowinput/probes.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: overflow:hidden with text-overflow:ellipsis",
+  "sample": [
+   "ababab"
+  ]
+ },
+ "test/acceptance/textshadowinput/values.html": {
+  "missing": 7,
+  "reason": "reader: 21 positioned copies at one spot; pdftotext drops overlapping duplicates",
+  "sample": [
+   "ab"
+  ]
+ },
+ "test/adjoin/css2-box.html": {
+  "missing": 7,
+  "reason": "reader: hyphen re-joins; <pre> examples past the right edge (horizontal overflow, B2)",
+  "sample": [
+   "thick",
+   "2em",
+   "blue",
+   "item",
+   "replaced",
+   "sides"
+  ]
+ },
+ "test/chromediff/badge-conference.html": {
+  "missing": 2,
+  "reason": "reader: letter-spacing extracts one letter a word",
+  "sample": [
+   "attendee",
+   "staff"
+  ]
+ },
+ "test/chromediff/certificate-completion.html": {
+  "missing": 2,
+  "reason": "reader: letter-spacing extracts one letter a word",
+  "sample": [
+   "institute",
+   "northern"
+  ]
+ },
+ "test/chromediff/doc-code-blocks.html": {
+  "missing": 5,
+  "reason": "clipped on purpose: pre{overflow:auto}",
+  "sample": [
+   "0123456789",
+   "narrow",
+   "pages"
+  ]
+ },
+ "test/chromediff/doc-inline-formatting.html": {
+  "missing": 5,
+  "reason": "reader: small-caps and letter-spacing split words",
+  "sample": [
+   "2",
+   "capitals",
+   "heading",
+   "section",
+   "tracked"
+  ]
+ },
+ "test/chromediff/fw-tailwind-utilities.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: .truncate",
+  "sample": [
+   "director",
+   "emea"
+  ]
+ },
+ "test/chromediff/invoice-bootstrap.html": {
+  "missing": 6,
+  "reason": "REAL (B2): nested flex `.col{flex:1 0 0%}` row laid out too wide; totals drawn past the page edge",
+  "sample": [
+   "50",
+   "050",
+   "13",
+   "696",
+   "746"
+  ]
+ },
+ "test/chromediff/label-shipping.html": {
+  "missing": 5,
+  "reason": "reader: letter-spaced tracking number",
+  "sample": [
+   "0620",
+   "3301",
+   "4417",
+   "5112",
+   "9405"
+  ]
+ },
+ "test/chromediff/letter-block.html": {
+  "missing": 2,
+  "reason": "reader: letter-spacing extracts one letter a word",
+  "sample": [
+   "llp",
+   "vale"
+  ]
+ },
+ "test/chromediff/report-cover-page.html": {
+  "missing": 5,
+  "reason": "REAL (B2): third column of a repeat(3,1fr) grid cut at the right edge; and a hyphen re-join",
+  "sample": [
+   "by",
+   "emissions",
+   "every",
+   "in",
+   "literacy"
+  ]
+ },
+ "test/chromediff/report-footnotes.html": {
+  "missing": 3,
+  "reason": "reader: footnote calls joined to words",
+  "sample": [
+   "850",
+   "mbps",
+   "procurement"
+  ]
+ },
+ "test/chromediff/report-two-column.html": {
+  "missing": 1,
+  "reason": "reader: superscript joined to a word",
+  "sample": [
+   "university"
+  ]
+ },
+ "test/chromediff/repro/sub-sup-line-height.html": {
+  "missing": 1,
+  "reason": "reader: superscript joined to a word",
+  "sample": [
+   "s"
+  ]
+ },
+ "test/chromediff/resume-two-column.html": {
+  "missing": 4,
+  "reason": "reader: letter-spaced headings",
+  "sample": [
+   "contact",
+   "education",
+   "experience",
+   "projects"
+  ]
+ },
+ "test/chromediff/spec-sheet.html": {
+  "missing": 1,
+  "reason": "reader: subscripts joined to words",
+  "sample": [
+   "t"
+  ]
+ },
+ "test/chromediff/table-fixed-layout.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: td{overflow:hidden;text-overflow:ellipsis}",
+  "sample": [
+   "office"
+  ]
+ },
+ "test/chromediff/table-wide.html": {
+  "missing": 15,
+  "reason": "horizontal overflow (B2): content wider than the page area is drawn past its right edge, where pdftotext discards it (a table wider than the page, on purpose)",
+  "sample": [
+   "12",
+   "71",
+   "67",
+   "69",
+   "70",
+   "73",
+   "battery",
+   "dbm",
+   "signal",
+   "v"
+  ]
+ },
+ "test/chromediff/ticket-event.html": {
+  "missing": 2,
+  "reason": "reader: letter-spacing extracts one letter a word",
+  "sample": [
+   "date",
+   "seat"
+  ]
+ },
+ "test/driver/render/doc.html": {
+  "missing": 14,
+  "reason": "reader: bidi-override reversal, full-width transforms with Turkish casing, Arabic shaping and letter-spacing extract differently",
+  "sample": [
+   "باب",
+   "percentage",
+   "after",
+   "href",
+   "is",
+   "istanbul",
+   "letter",
+   "padding",
+   "paragraph",
+   "spacing",
+   "text"
+  ]
+ },
+ "test/driver/render/footnote-report.html": {
+  "missing": 12,
+  "reason": "reader: footnote calls extract joined to the preceding word more than once a paragraph",
+  "sample": [
+   "plan"
+  ]
+ },
+ "test/floats/css2-visuren.html": {
+  "missing": 10,
+  "reason": "reader: hyphenated compounds re-joined by pdftotext; a few <pre> words past the right edge (horizontal overflow, B2)",
+  "sample": [
+   "floating",
+   "footer",
+   "below",
+   "caption",
+   "header",
+   "inherited",
+   "re",
+   "span"
+  ]
+ },
+ "test/linebox/css2-visudet.html": {
+  "missing": 2,
+  "reason": "reader: hyphen re-joins (max-width, min-height)",
+  "sample": [
+   "max",
+   "x"
+  ]
+ },
+ "test/png/png-3.html": {
+  "missing": 59,
+  "reason": "horizontal overflow (B2): content wider than the page area is drawn past its right edge, where pdftotext discards it (headings at left:-.5em; wide <pre>), and superscript joins",
+  "sample": [
+   "x",
+   "introduction",
+   "m",
+   "balanced",
+   "bt",
+   "cipa",
+   "date",
+   "decoding_exponent",
+   "desired_sampledepth",
+   "difference",
+   "encoded",
+   "example"
+  ]
+ },
+ "test/reftests/cell-inline-block/basic-ref.html": {
+  "missing": 3,
+  "reason": "reader: adjacent inline-blocks extract as one word",
+  "sample": [
+   "a",
+   "b",
+   "c"
+  ]
+ },
+ "test/reftests/cell-inline-block/basic.html": {
+  "missing": 3,
+  "reason": "reader: adjacent inline-blocks extract as one word",
+  "sample": [
+   "a",
+   "b",
+   "c"
+  ]
+ },
+ "test/sizing/css2-visudet.html": {
+  "missing": 2,
+  "reason": "reader: hyphen re-joins (max-width, min-height)",
+  "sample": [
+   "max",
+   "x"
+  ]
+ },
+ "test/tables/css2-tables.html": {
+  "missing": 7,
+  "reason": "reader: hyphen re-joins; a few words past the right edge (horizontal overflow, B2)",
+  "sample": [
+   "right",
+   "inheritable",
+   "left",
+   "pseudo",
+   "spanning"
+  ]
+ },
+ "test/textcomplete/tall-float.html": {
+  "missing": 1260,
+  "reason": "REAL (B2 item 7): a float taller than the page is not yet fragmented or sliced; its content past the page is lost",
+  "sample": [
+   "alpha1014",
+   "alpha1040",
+   "alpha1066",
+   "alpha1092",
+   "alpha1118",
+   "alpha1144",
+   "alpha1170",
+   "alpha1196",
+   "alpha1222",
+   "alpha1248",
+   "alpha1274",
+   "alpha1300"
+  ]
+ },
+ "test/ua/rendering.html": {
+  "missing": 93,
+  "reason": "horizontal overflow (B2): content wider than the page area is drawn past its right edge, where pdftotext discards it (wide <pre> style sheets)",
+  "sample": [
+   "em",
+   "px",
+   "th",
+   "lh",
+   "bottom",
+   "absmiddle",
+   "aside",
+   "baseline",
+   "abscenter",
+   "based",
+   "changed",
+   "correctly"
+  ]
+ },
+ "test/woff/woff1.html": {
+  "missing": 47,
+  "reason": "horizontal overflow (B2): content wider than the page area is drawn past its right edge, where pdftotext discards it (XML metadata and struct <pre>)",
+  "sample": [
+   "based",
+   "de",
+   "family",
+   "value",
+   "ascender",
+   "attractive",
+   "base",
+   "byte",
+   "certificate",
+   "combinations",
+   "comme",
+   "der"
+  ]
+ },
+ "test/woff2/woff2.html": {
+  "missing": 6,
+  "reason": "horizontal overflow (B2): content wider than the page area is drawn past its right edge, where pdftotext discards it (struct <pre>)",
+  "sample": [
+   "false",
+   "overflow"
+  ]
+ },
+ "test/wpt/css/css-page/fixedpos-001-print-ref.html": {
+  "missing": 2,
+  "reason": "REAL (B2): absolutely positioned boxes at bottom:-100vh/-200vh should make pages 2 and 3; one page prints",
+  "sample": [
+   "page",
+   "this"
+  ]
+ }
+}

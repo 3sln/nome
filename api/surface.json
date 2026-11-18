@@ -356,13 +356,14 @@
     "func (p *Projection) Pages() int32",
     "func (p *Projection) Rounds() int32",
     "func (p *Projection) Settled() bool",
+    "func (p *Projection) Sliced() int32",
     "func (p *Projection) TextCache() (broken, replayed int32)",
     "func Unmarshal(text string) (*Document, error)",
     "type Document struct { linkRows *port.Cells autoBlock *port.Cells gridNames, gridText *port.Cells Nodes, Attrs, Text *port.Cells SlotOf *port.Cells Root int32 sheets []*Sheet inline []*Sheet style *port.Cells styleIndex *port.Cells cnames *port.Cells ctext *port.Cells lys map[int32]*port.Cells pstyle map[int32]*port.Cells disp *port.Cells resolved bool objects map[int32]bool pimg, gcx *port.Cells pgen *port.Cells boxes *port.Cells boxKids *port.Cells boxRoot int32 boxBuilt bool vp *port.Cells cw [11]*port.Cells cdt *port.Bytes lyText map[int32]*port.Cells ords map[int32]*port.Cells images map[int32]*Image imgByURL map[string]*Image imgDensity map[int32]int32 cssImages map[imgKey]*Image cssDensity map[imgKey]int32 faces []*Face faceByURL map[string]*Face acquired []*acquisition quirks bool deferred int resBytes int64 limitCounters *port.Cells was *port.Cells run *run expandRes *resources.Resources cfg *Config utb *port.Bytes utRows *port.Cells utSeen *port.Cells utShare [4]*port.Cells utSizes, utLens *port.Cells }",
     "type Face struct { Family string Sfnt []byte Kind string UnitsPerEm int32 Descr string url string pending bool }",
     "type Image struct { Width, Height int32 Kind string Bytes []byte Info *port.Cells }",
     "type Medium struct { Inline int32 FirstRoom int32 NextRoom int32 Mode int32 Dir int32 }",
-    "type Projection struct { svg *port.Cells state *port.Cells boxes int32 pages int32 rounds int32 settled bool frags *port.Cells placed *port.Cells windows *port.Cells mode int32 texts *port.Cells runs *port.Cells uni *port.Cells inline int32 firstRoom int32 nextRoom int32 geo *port.Cells prog int32 medium Medium textBroken, textReplayed int32 }",
+    "type Projection struct { svg *port.Cells state *port.Cells boxes int32 pages int32 rounds int32 settled bool frags *port.Cells placed *port.Cells windows *port.Cells mode int32 texts *port.Cells runs *port.Cells uni *port.Cells inline int32 firstRoom int32 nextRoom int32 geo *port.Cells prog int32 medium Medium textBroken, textReplayed int32 sliced int32 }",
     "type Sheet struct { Src []byte Rules, Decls, Sels, Toks *port.Cells Owner, Applies *port.Cells Origin int32 Tree int32 Ctx int32 Inline bool at int32 Href string Loaded bool Layer int32 Media string Scanned bool Chain []string Base string URL string }"
   ],
   "host/go/nome/nome.go": [

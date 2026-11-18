@@ -57,7 +57,7 @@
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
             [nome.tablepage :refer [tp-repeated]]
             [nome.blocklayout :refer [bm-content-block bm-clamp-inline bm-base-first bl-layout bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
-                                      bl-token-at
+                                      bl-token-at bl-split-base
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-edges-block-end
@@ -95,7 +95,7 @@
                                      po-cb-block po-auto]]
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
                              wm-sideways-lr wm-horizontal-tb]]
-            [nome.fragment :refer [fr-has-baseline fr-at fr-count fr-child fr-box-state
+            [nome.fragment :refer [fr-has-baseline fr-at fr-count fr-child fr-box-state fr-band-out ff-band-size
                                    fr-first-of fr-child-inline fr-child-block
                                    ff-baseline-first ff-box ff-block-size ff-count ff-break
                                    ff-inline-size
@@ -745,6 +745,9 @@
     (let [^I32 k (bl-token-at tokens deep)]
       (if (< k 0)
         (return (bk-auto)))
+      (comment "INSIDE A SPLIT ROW (B1, D1296) is no break between siblings.")
+      (if (>= k (bl-split-base))
+        (return (bk-auto)))
       (let [^I32 later (bx-kid boxes kids deep k)]
         (if (< later 0)
           (return (bk-auto)))
@@ -793,6 +796,7 @@
       (if (== (bx-at boxes deep (bf-inner)) (it-table))
         (if (>= (td-base model deep) 0)
           (let [^I32 row (bl-token-at tokens deep) ^I32 rp (td-at model deep (td-rows))]
+            (if (>= row (bl-split-base)) (return 0))
             (if (> row 0)
               (let [^I32 earlier (cells-at model (+ rp (- row 1)))
                     ^I32 later (cells-at model (+ rp row))
@@ -1214,7 +1218,17 @@
             (comment "measure passes are dropped before the real one.")
             (if (== stop (fr-complete))
               (if (< box boxes)
-                (cells-set tokens box stop)))
+                (do (cells-set tokens box stop)
+                    (comment "AND A SLICE'S CONTINUATION (B1, D1296): a")
+                    (comment "monolithic box too tall for its page finished")
+                    (comment "here but showed only a band of itself, and the")
+                    (comment "next page shows it from the band's end -- its")
+                    (comment "consumed cell, which a finished row otherwise")
+                    (comment "clears.")
+                    (if (>= box 0)
+                      (if (>= (cells-len tokens) (+ (* boxes 2) 3))
+                        (cells-set tokens (+ (+ boxes 3) box)
+                                   (fr-band-out frags r)))))))
             (comment "AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its")
             (comment "own cell: place me at the next page's top.")
             (if (== stop (fr-deferred))
@@ -1697,6 +1711,16 @@
                 (set to end))
               (if (< end total)
                 (set to end)))))
+        (comment "A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box")
+        (comment "too tall for its page is laid out whole on every page it")
+        (comment "crosses, so each of its placements draws every line and")
+        (comment "paint's band clip shows the part this page holds.")
+        (if (>= (fr-at frags f (ff-band-size)) 0)
+          (do (set from 0)
+              (set to -1)
+              (set low (lu-none))
+              (set high (- 0 (lu-none)))
+              (set shift 0)))
         (if (> total 0)
           (if (>= (td-base model box) 0)
             (let [^I32 base (bm-at model box (bm-base-first))

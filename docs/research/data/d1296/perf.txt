@@ -1,0 +1,12 @@
+D1296 CPU, interleaved, 5 rounds, user+sys of one process per document (perf.py in the session scratchpad): frozen HEAD build vs this build; small60 = bench/path10x/smalldoc.py 0..59, bookN = kin/scripts/benchbook.py N.
+round 0 (24.36962890625, 26.62890625, 28.71337890625)
+round 1 (26.26171875, 26.5048828125, 28.4765625)
+round 2 (30.251953125, 28.42041015625, 28.990234375)
+round 3 (27.1455078125, 27.88818359375, 28.72998046875)
+round 4 (23.33935546875, 26.47509765625, 28.111328125)
+go small60: before min 3.07 med 3.35  after min 2.99 med 3.24  ratio(med) 0.967
+go book12: before min 1.65 med 1.77  after min 1.68 med 1.83  ratio(med) 1.034
+go book48: before min 7.12 med 7.99  after min 7.49 med 7.79  ratio(med) 0.975
+rust small60: before min 2.08 med 2.12  after min 1.99 med 2.08  ratio(med) 0.983
+rust book12: before min 0.95 med 1.01  after min 0.97 med 1.02  ratio(med) 1.013
+rust book48: before min 4.03 med 4.16  after min 3.81 med 4.05  ratio(med) 0.976

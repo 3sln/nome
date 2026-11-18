@@ -1098,9 +1098,13 @@ This stage owns:
   index, since a grid breaks between rows and an item is not a row. A table's
   is likewise the first row of its next window in header/body/footer grid
   order (D1128); it is never a child index, since one row group can hold many
-  rows. Table rows are atomic, with rowspans connecting their crossed rows
-  into one atomic band; an oversized band overflows whole while making
-  progress. The first header/footer groups reserve their complete frame on
+  rows. A table row a fresh page holds is atomic, with rowspans connecting
+  their crossed rows into one atomic band (D1128); a single row no page holds
+  is split (D1296), and so is a grid row or a one-line flex row: its items are
+  parallel flows (css-break-3 §2.1), each resumed from its own token, and the
+  container's token is `bl-split-base` plus the row (or line) it stopped
+  inside. An item that finished on an earlier page continues past its end,
+  empty, stretched to the row. An oversized spanned band is sliced. The first header/footer groups reserve their complete frame on
   every page and repeat; additional groups remain ordinary rows (D1129,
   CSS 2.1 §17.2 and D325). Header/footer-only tables complete once. Captions
   occur once before/after the whole grid. Collapsed-border conflicts are
@@ -1437,6 +1441,19 @@ float (`pending`) and lays it out again at the next fragmentainer's top, where
 a spent box takes no extent. A parent finds such overflow through each
 fragment's reach (`br-reach`, a fourth result cell). Formatting-context roots
 and `overflow: clip` with a definite height are monolithic and never spill.
+
+**And monolithic content taller than its page is sliced, never lost**
+(css-break-3 §4.4, D1296). A block child that no rule may break and that
+passes the room is laid out whole, placed where it starts, and the walk stops
+at it with its fragment ending at the room; the child and every descendant
+carry the visible band of their own block axis the page shows
+(`ff-band-start`/`ff-band-size`), which paint clips each placement to. Its row
+stays complete; `rd-tokens` carries the band's end in the child's consumed
+cell, and the next page lays the child out whole again, placed that far up.
+Only on a page (a column's overflow is css-multicol's), and every page takes a
+band, so it ends. The projection reports how many fragments show a slice
+(`pj-info-sliced`, Go `Projection.Sliced`). `bb textcomplete` asserts that
+every source word reaches the PDF over the inventory.
 
 **And the page assignments are what a PAGE REFERENCE reads** (D1113). A
 `target-counter(url, page)` -- a table of contents' page number -- is written

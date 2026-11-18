@@ -9,7 +9,7 @@ import (
 )
 
 func FrStride() int32 {
-	return 20
+	return 22
 }
 
 func FlStride() int32 {
@@ -70,6 +70,58 @@ func FfStripSize() int32 {
 
 func FfConsumed() int32 {
 	return 19
+}
+
+func FfBandStart() int32 {
+	return 20
+}
+
+func FfBandSize() int32 {
+	return 21
+}
+
+func FrBandSet(frags *port.Cells, frag int32, start int32, size int32) int32 {
+	fragsV := frags.V
+	fragsV[(frag*FrStride())+FfBandStart()] = start
+	fragsV[(frag*FrStride())+FfBandSize()] = size
+	return 0
+}
+
+func FrBandOut(frags *port.Cells, frag int32) int32 {
+	// Where the NEXT slice of a sliced fragment starts, or 0 where none
+	// follows: the band ends before the fragment's own end.
+	var size int32 = FrAt(frags, frag, FfBandSize())
+	if size < 0 {
+		return 0
+	}
+	var end int32 = FrAt(frags, frag, FfBandStart()) + size
+	if end < FrAt(frags, frag, FfBlockSize()) {
+		return end
+	}
+	return 0
+}
+
+func FrSlicedCount(frags *port.Cells) int32 {
+	// How many fragments show only part of themselves: the slices of
+	// monolithic boxes too tall for their page, and their content.
+	// Nought for a document nothing had to be sliced in -- the
+	// projection's diagnostic that content was cut rather than broken.
+	var n int32 = FrCount(frags)
+	var got int32 = 0
+	var r int32 = 0
+	for r < n {
+		var size int32 = FrAt(frags, r, FfBandSize())
+		if size >= 0 {
+			var start int32 = FrAt(frags, r, FfBandStart())
+			if start > 0 {
+				got += 1
+			} else if (start + size) < FrAt(frags, r, FfBlockSize()) {
+				got += 1
+			}
+		}
+		r += 1
+	}
+	return got
 }
 
 func FrConsumedSet(frags *port.Cells, frag int32, v int32) int32 {
@@ -169,6 +221,8 @@ func FrPush(frags *port.Cells, box int32, inlineSize int32, blockSize int32, mod
 	port.CellsPush(frags, 0)
 	port.CellsPush(frags, -1)
 	port.CellsPush(frags, 0)
+	port.CellsPush(frags, 0)
+	port.CellsPush(frags, -1)
 	return row
 }
 

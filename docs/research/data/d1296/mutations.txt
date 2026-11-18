@@ -1,0 +1,9 @@
+D1296 mutants, applied to the emitted Go (gen/go) the gates compile, .mutation-lock held, restored in finally; gate filter in each run: slice / grid split / table split / forced margins (bb engine), measurecaptest (bb unit go). Every one RED; the first ran into the page limit (no engine line). Restored tree re-verified with bb unit and bb engine.
+band-out always nought: exit 1 
+band clip never drawn: exit 1 engine: 23 of 24 (95.8%)
+slicing off: exit 1 engine: 19 of 24 (79.2%)
+finished item laid out afresh: exit 1 engine: 2 of 3 (66.7%)
+table split token dropped: exit 1 engine: 1 of 4 (25.0%)
+grid row split only at the page top: exit 1 engine: 2 of 3 (66.7%)
+a child a fresh page holds is sliced too: exit 1 engine: 9 of 10 (90.0%)
+a continuation may break afresh: exit 1 FAIL	nome/measurecaptest	16.613s | FAIL

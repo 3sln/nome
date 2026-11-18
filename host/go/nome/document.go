@@ -2534,6 +2534,7 @@ type Projection struct {
 	// The text pass's cache over the whole projection (CP P6c, R2):
 	// paragraphs broken afresh and paragraphs replayed. Diagnostics only.
 	textBroken, textReplayed int32
+	sliced                   int32
 }
 
 // pageGeo is one cell of the geometry row a page reads: the first page's, else
@@ -2587,6 +2588,15 @@ func (p *Projection) Settled() bool { return p.settled }
 // gate sees a pass that stops replaying (R2, D1285).
 func (p *Projection) TextCache() (broken, replayed int32) {
 	return p.textBroken, p.textReplayed
+}
+
+// Sliced is how many fragments a page shows only part of (B1, D1296): content
+// no rule could break -- an image, an `overflow: hidden` box, a row whose
+// items cannot split -- that was taller than its page and was cut across pages
+// (css-break-3 4.4) rather than dropped. Nought when nothing was. A diagnostic:
+// a document that slices is printing content in pieces a reader may not expect.
+func (p *Projection) Sliced() int32 {
+	return p.sliced
 }
 
 // DisplayList is one page's backgrounds as `nome.displaylist`'s tape, in paint
@@ -2796,6 +2806,7 @@ func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 
 		textBroken:   port.CellsAt(info, projloop.PjInfoBroken()),
 		textReplayed: port.CellsAt(info, projloop.PjInfoReplayed()),
+		sliced:       port.CellsAt(info, projloop.PjInfoSliced()),
 	}
 	if emitfile.EfSvgRequest(imgs, d.cssImageTable()) == 1 {
 		p.prepareSVG(e, d, faces, fdesc, fspan)

@@ -1,0 +1,10 @@
+{
+ "inputs": 1302,
+ "byte_identical": 1302,
+ "changed": [],
+ "host_disagreements": [
+  "test/wpt/css/css-lists/counter-001.html",
+  "test/wpt/css/css-lists/counter-002.html"
+ ],
+ "note": "before = frozen HEAD 23f70064 four-host build; after = this change; cohorts 1 and 3 resumed with a copy of overflow-inventory that records rather than asserts host agreement, because HEAD's own C# arm already differs from Go/Rust/Java on the listed inputs, identically before and after"
+}

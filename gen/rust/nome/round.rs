@@ -519,6 +519,10 @@ pub fn rd_break_value(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     if k < 0 {
         return bk_auto();
     }
+    // INSIDE A SPLIT ROW (B1, D1296) is no break between siblings.
+    if k >= bl_split_base() {
+        return bk_auto();
+    }
     let later: i32 = bx_kid(boxes, kids, deep, k);
     if later < 0 {
         return bk_auto();
@@ -573,6 +577,9 @@ pub fn rd_table_blank_before(boxes: &mut crate::port::Cells, kids: &mut crate::p
             if td_base(model, deep) >= 0 {
                 let row: i32 = bl_token_at(tokens, deep);
                 let rp: i32 = td_at(model, deep, td_rows());
+                if row >= bl_split_base() {
+                    return 0;
+                }
                 if row > 0 {
                     let earlier: i32 = crate::port::cells_at(model, rp + (row - 1));
                     let later: i32 = crate::port::cells_at(model, rp + row);
@@ -1003,6 +1010,17 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
         if stop == fr_complete() {
             if r#box < boxes {
                 crate::port::cells_set(tokens, r#box, stop);
+                // AND A SLICE'S CONTINUATION (B1, D1296): a
+                // monolithic box too tall for its page finished
+                // here but showed only a band of itself, and the
+                // next page shows it from the band's end -- its
+                // consumed cell, which a finished row otherwise
+                // clears.
+                if r#box >= 0 {
+                    if crate::port::cells_len(tokens) >= ((boxes * 2) + 3) {
+                        crate::port::cells_set(tokens, (boxes + 3) + r#box, fr_band_out(frags, r));
+                    }
+                }
             }
         }
         // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
@@ -1410,6 +1428,17 @@ pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port:
                     to = end;
                 }
             }
+        }
+        // A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box
+        // too tall for its page is laid out whole on every page it
+        // crosses, so each of its placements draws every line and
+        // paint's band clip shows the part this page holds.
+        if fr_at(frags, f, ff_band_size()) >= 0 {
+            from = 0;
+            to = -1;
+            low = lu_none();
+            high = 0 - lu_none();
+            shift = 0;
         }
         if total > 0 {
             if td_base(model, r#box) >= 0 {

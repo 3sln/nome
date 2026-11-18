@@ -6,7 +6,7 @@ package nome;
 
 public final class Fragment {
     public static int frStride() {
-        return 20;
+        return 22;
     }
     public static int flStride() {
         return 3;
@@ -52,6 +52,52 @@ public final class Fragment {
     }
     public static int ffConsumed() {
         return 19;
+    }
+    public static int ffBandStart() {
+        return 20;
+    }
+    public static int ffBandSize() {
+        return 21;
+    }
+    public static int frBandSet(nome.Port.Cells frags, int frag, int start, int size) {
+        nome.Port.cellsSet(frags, (frag * frStride()) + ffBandStart(), start);
+        nome.Port.cellsSet(frags, (frag * frStride()) + ffBandSize(), size);
+        return 0;
+    }
+    public static int frBandOut(nome.Port.Cells frags, int frag) {
+        // Where the NEXT slice of a sliced fragment starts, or 0 where none
+        // follows: the band ends before the fragment's own end.
+        int size = frAt(frags, frag, ffBandSize());
+        if (size < 0) {
+            return 0;
+        }
+        int end = frAt(frags, frag, ffBandStart()) + size;
+        if (end < frAt(frags, frag, ffBlockSize())) {
+            return end;
+        }
+        return 0;
+    }
+    public static int frSlicedCount(nome.Port.Cells frags) {
+        // How many fragments show only part of themselves: the slices of
+        // monolithic boxes too tall for their page, and their content.
+        // Nought for a document nothing had to be sliced in -- the
+        // projection's diagnostic that content was cut rather than broken.
+        int n = frCount(frags);
+        int got = 0;
+        int r = 0;
+        while (r < n) {
+            int size = frAt(frags, r, ffBandSize());
+            if (size >= 0) {
+                int start = frAt(frags, r, ffBandStart());
+                if (start > 0) {
+                    got += 1;
+                } else if ((start + size) < frAt(frags, r, ffBlockSize())) {
+                    got += 1;
+                }
+            }
+            r += 1;
+        }
+        return got;
     }
     public static int frConsumedSet(nome.Port.Cells frags, int frag, int v) {
         nome.Port.cellsSet(frags, (frag * frStride()) + ffConsumed(), v);
@@ -138,6 +184,8 @@ public final class Fragment {
         nome.Port.cellsPush(frags, 0);
         nome.Port.cellsPush(frags, -1);
         nome.Port.cellsPush(frags, 0);
+        nome.Port.cellsPush(frags, 0);
+        nome.Port.cellsPush(frags, -1);
         return row;
     }
     public static int clampLen(int v) {

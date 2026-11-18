@@ -44,7 +44,7 @@
 
 ;; --------------------------------------------------------------- the rows
 
-(defn ^:pub ^I32 fr-stride [] (return 20))
+(defn ^:pub ^I32 fr-stride [] (return 22))
 (defn ^:pub ^I32 fl-stride [] (return 3))
 
 ;; WHICH BOX THIS IS A FRAGMENT OF, or -1. A fragment with no box is one
@@ -88,6 +88,52 @@
 ;; column's overlay copy it beside the break token), so a box whose content
 ;; broke takes only the rest of its size. Nought on every other row.
 (defn ^:pub ^I32 ff-consumed [] (return 19))
+
+;; B1 (D1296): THE VISIBLE BAND, css-break-3 4.4's slice of monolithic content.
+;; A box no rule may break that is taller than its fragmentainer is laid out
+;; whole on every fragmentainer it crosses and shown through a band of its own
+;; block axis: `start` from its block-start border edge, `size` long. Every
+;; descendant of the sliced box carries the same band in ITS own block axis,
+;; so paint clips each placement to it without looking up an ancestor. A size
+;; of -1 is no band -- the whole fragment shows -- which is every row but a
+;; slice's.
+(defn ^:pub ^I32 ff-band-start [] (return 20))
+(defn ^:pub ^I32 ff-band-size [] (return 21))
+
+(defn ^:pub ^I32 fr-band-set [^:mut ^Cells frags ^I32 frag ^I32 start ^I32 size]
+  (cells-set frags (+ (* frag (fr-stride)) (ff-band-start)) start)
+  (cells-set frags (+ (* frag (fr-stride)) (ff-band-size)) size)
+  (return 0))
+
+(defn ^:pub ^I32 fr-band-out [^Cells frags ^I32 frag]
+  (comment "Where the NEXT slice of a sliced fragment starts, or 0 where none")
+  (comment "follows: the band ends before the fragment's own end.")
+  (let [^I32 size (fr-at frags frag (ff-band-size))]
+    (if (< size 0)
+      (return 0))
+    (let [^I32 end (+ (fr-at frags frag (ff-band-start)) size)]
+      (if (< end (fr-at frags frag (ff-block-size)))
+        (return end))
+      (return 0))))
+
+(defn ^:pub ^I32 fr-sliced-count [^Cells frags]
+  (comment "How many fragments show only part of themselves: the slices of")
+  (comment "monolithic boxes too tall for their page, and their content.")
+  (comment "Nought for a document nothing had to be sliced in -- the")
+  (comment "projection's diagnostic that content was cut rather than broken.")
+  (let [^I32 n (fr-count frags)
+        ^:mut ^I32 got 0
+        ^:mut ^I32 r 0]
+    (while (< r n)
+      (do (let [^I32 size (fr-at frags r (ff-band-size))]
+            (if (>= size 0)
+              (let [^I32 start (fr-at frags r (ff-band-start))]
+                (if (> start 0)
+                  (set got (+ got 1))
+                  (if (< (+ start size) (fr-at frags r (ff-block-size)))
+                    (set got (+ got 1)))))))
+          (set r (+ r 1))))
+    (return got)))
 
 (defn ^:pub ^I32 fr-consumed-set [^:mut ^Cells frags ^I32 frag ^I32 v]
   (cells-set frags (+ (* frag (fr-stride)) (ff-consumed)) v)
@@ -174,6 +220,7 @@
         (do (cells-push frags -1) (set edge (+ edge 1)))))
     (cells-push frags 0) (cells-push frags -1)
     (cells-push frags 0)
+    (cells-push frags 0) (cells-push frags -1)
     (return row)))
 
 (defn ^I32 clamp-len [^I32 v]

@@ -493,6 +493,10 @@ public final class Round {
         if (k < 0) {
             return Breaks.bkAuto();
         }
+        // INSIDE A SPLIT ROW (B1, D1296) is no break between siblings.
+        if (k >= Blocklayout.blSplitBase()) {
+            return Breaks.bkAuto();
+        }
         int later = Boxtree.bxKid(boxes, kids, deep, k);
         if (later < 0) {
             return Breaks.bkAuto();
@@ -547,6 +551,9 @@ public final class Round {
                 if (Tabledata.tdBase(model, deep) >= 0) {
                     int row = Blocklayout.blTokenAt(tokens, deep);
                     int rp = Tabledata.tdAt(model, deep, Tabledata.tdRows());
+                    if (row >= Blocklayout.blSplitBase()) {
+                        return 0;
+                    }
                     if (row > 0) {
                         int earlier = nome.Port.cellsAt(model, rp + (row - 1));
                         int later = nome.Port.cellsAt(model, rp + row);
@@ -977,6 +984,17 @@ public final class Round {
             if (stop == Fragment.frComplete()) {
                 if (box < boxes) {
                     nome.Port.cellsSet(tokens, box, stop);
+                    // AND A SLICE'S CONTINUATION (B1, D1296): a
+                    // monolithic box too tall for its page finished
+                    // here but showed only a band of itself, and the
+                    // next page shows it from the band's end -- its
+                    // consumed cell, which a finished row otherwise
+                    // clears.
+                    if (box >= 0) {
+                        if (nome.Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
+                            nome.Port.cellsSet(tokens, (boxes + 3) + box, Fragment.frBandOut(frags, r));
+                        }
+                    }
                 }
             }
             // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
@@ -1384,6 +1402,17 @@ public final class Round {
                         to = end;
                     }
                 }
+            }
+            // A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box
+            // too tall for its page is laid out whole on every page it
+            // crosses, so each of its placements draws every line and
+            // paint's band clip shows the part this page holds.
+            if (Fragment.frAt(frags, f, Fragment.ffBandSize()) >= 0) {
+                from = 0;
+                to = -1;
+                low = Lu.luNone();
+                high = 0 - Lu.luNone();
+                shift = 0;
             }
             if (total > 0) {
                 if (Tabledata.tdBase(model, box) >= 0) {

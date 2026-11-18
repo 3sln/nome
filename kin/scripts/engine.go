@@ -191,7 +191,7 @@ func main() {
         // whole until D1216); the 50px left of its 100px follow on page two.
         check("carried size: a block a fresh page would hold fills this page first",blue(`<div style="height:150px"></div><div class=b style="height:100px"></div>`,1),"0,0,25600,3200")
         check("carried size: the end border comes after the remainder",blue(`<div style="height:400px;border:10px solid red"></div><div class=b style="height:50px"></div>`,2),"0,1280,25600,3200")
-        check("carried size: overflow hidden with a height stays monolithic",pages(`<div style="height:400px;overflow:hidden"></div><div style="height:50px"></div>`),"2")
+        check("carried size: overflow hidden with a height stays monolithic, sliced over two pages (D1296)",pages(`<div style="height:400px;overflow:hidden"></div><div style="height:50px"></div>`),"3")
         // D1217: a column is a fragmentainer too (css-break-3 2), so the
         // 300px block fills column one and its 100px rest heads column two;
         // it overflowed column one whole until D1217.
@@ -324,6 +324,66 @@ func main() {
         cols:=`<div style="columns:4;column-gap:0;column-fill:auto;height:100px;width:400px"><div class=r style="height:50px"></div><div class=r style="height:100px"><div style="height:150px"></div><div class=b style="height:200px"></div></div><div class=r style="height:50px"></div></div>`
         check("overflow flow: in columns, what follows the box stays in column two",red(cols,0),"0,0,6400,3200 0,3200,6400,3200 6400,0,6400,3200 12800,0,6400,0 19200,0,6400,0 6400,3200,6400,3200")
         check("overflow flow: and the overflow takes columns three and four",blue(cols,0),"12800,0,6400,6400 19200,0,6400,6400")
+    }
+
+    // D1296 (B1): content that crosses a page is never lost. css-break-3
+    // 4.4 -- a monolithic box taller than its page is SLICED: laid out whole
+    // on each page it crosses, shown through the band that page holds, and
+    // what follows it starts after its last slice. css-break-3 2.1 -- the
+    // items of a table row, a grid row or a one-line flex row taller than a
+    // page are parallel flows, each broken at its own break opportunities.
+    // Pages 200px = 12800 LU; fills x,y,w,h.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}td{padding:0}table{border-spacing:0}</style>`+body) }
+        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
+        sliced:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Sliced()) }
+        fills:=func(body string, page int32, colour int32) string {
+            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        clips:=func(body string, page int32) string {
+            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlClipPush() {continue}
+                p:=displaylist.DlClipPathAt(t,a);y0:=port.CellsAt(t,p+3);y1:=y0
+                for k:=int32(1);k<4;k++ {y:=port.CellsAt(t,p+3+k*2);if y<y0 {y0=y};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(y0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(body string, page int32) string { return fills(body,page,-16776961) }
+        red:=func(body string, page int32) string { return fills(body,page,-65536) }
+        mono:=`<div class=b style="height:500px;overflow:hidden"></div><div class=r style="height:50px"></div>`
+        check("slice: a monolithic box taller than the page takes three pages",pages(mono),"3")
+        check("slice: drawn whole on page two, a page up",blue(mono,1),"0,-12800,25600,32000")
+        check("slice: and clipped, background, border and content, to the band that page holds",clips(mono,1),"0,12800 0,12800 0,12800")
+        check("slice: what follows it starts after its last slice",red(mono,2),"0,6400,25600,3200")
+        check("slice: the projection reports the slices",sliced(mono),"3")
+        check("slice: nothing sliced reports nought",sliced(`<div class=b style="height:500px"></div>`),"0")
+        img:=`<div style="height:100px"></div><div class=b style="height:150px;overflow:hidden"></div><div class=r style="height:50px"></div>`
+        check("slice: one a fresh page holds still moves whole",blue(img,1)+" | "+red(img,1)+" | "+sliced(img),"0,0,25600,9600 | 0,9600,25600,3200 | 0")
+        flex:=`<div style="display:flex"><div class=b style="width:50px"></div><div style="flex:1"><div style="height:300px"></div><div class=r style="height:20px"></div></div></div><p class=b style="height:10px"></p>`
+        check("flex split: a one-line row's items break in parallel",red(flex,1),"3200,6400,22400,1280")
+        check("flex split: a stretched item fills each page's part of the line",blue(flex,0)+" | "+blue(flex,1),"0,0,3200,12800 | 0,0,3200,7680 0,7680,25600,640")
+        check("flex split: and the row takes two pages, not one",pages(flex),"2")
+        grid:=`<div style="display:grid;grid-template-columns:50px 1fr"><div class=b><div style="height:150px"></div></div><div><div style="height:300px"></div><div class=r style="height:20px"></div></div></div>`
+        check("grid split: a row taller than the page breaks inside its items",red(grid,1),"3200,6400,22400,1280")
+        check("grid split: an item that finished on page one continues empty, stretched",blue(grid,0)+" | "+blue(grid,1),"0,0,3200,12800 | 0,0,3200,7680")
+        grid2:=`<div style="display:grid;grid-template-columns:50px 1fr"><div style="height:50px"></div><div></div><div class=b></div><div><div style="height:300px"></div><div class=r style="height:20px"></div></div></div>`
+        check("grid split: below the rows that fit, it starts on the same page",blue(grid2,0)+" | "+red(grid2,1),"0,3200,3200,9600 | 3200,9600,22400,1280")
+        table:=`<table style="width:400px"><tr><td class=b style="width:50px"></td><td><div style="height:300px"></div><div class=r style="height:20px"></div></td></tr></table>`
+        check("table split: a row taller than the page breaks inside its cells",red(table,1),"3200,6400,22400,1280")
+        check("table split: and its other cells continue beside it",blue(table,0)+" | "+blue(table,1),"0,0,3200,12800 | 0,0,3200,7680")
+        table2:=`<table style="width:400px"><tr><td style="height:50px"></td><td></td></tr><tr><td class=b style="width:50px"></td><td><div style="height:300px"></div><div class=r style="height:20px"></div></td></tr></table>`
+        check("table split: below the rows that fit, it starts on the same page",blue(table2,0)+" | "+red(table2,1),"0,3200,3200,9600 | 3200,9600,22400,1280")
+        short:=`<table style="width:400px"><tr><td style="height:150px"></td></tr><tr><td class=b style="height:100px"></td></tr></table>`
+        check("table split: a row a fresh page holds still moves whole (D1128)",blue(short,1),"0,0,25600,6400")
     }
 
     // D1220: inline-block sizing. CSS 2.1 10.6.6 / 10.8.1 -- an empty
@@ -1052,7 +1112,7 @@ func main() {
         // A 400px-wide vertical medium is 400px TALL: its inline extent.
         // `@page`'s own lengths: 10vw margins of the 400px medium leave a 320px
         // area (10240 for 50vw); a 50vw x 50vh page is 200px square.
-        check("page viewport: @page size and margins resolve against the medium",at(`<style>@page{margin:0 10vw}</style><img src=a.png style="width:50vw;height:10px">`,`<style>@page{size:50vw 50vh;margin:0}</style><img src=a.png style="width:100vw;height:100vh">`),"[p0: I0,273,10240,640] [p0: I0,0,12800,12800]")
+        check("page viewport: @page size and margins resolve against the medium (the 100vh image's line overflows its page by its descent and is sliced, D1296, as Chrome prints a second page)",at(`<style>@page{margin:0 10vw}</style><img src=a.png style="width:50vw;height:10px">`,`<style>@page{size:50vw 50vh;margin:0}</style><img src=a.png style="width:100vw;height:100vh">`),"[p0: I0,273,10240,640] [p0: I0,0,12800,12800 p1: I0,-12800,12800,12800]")
         // A named first page (named pages take effect beside a footnote today):
         // its 100px left margin leaves 300px, unlike the default page's 400px
         // the host first filled against -- `pj-viewport`'s second fill.
@@ -2281,10 +2341,10 @@ func main() {
 	check("production tables: the complete header/footer frame is reserved on every page",
 		pagedTableGeometry(frameCSS, framedRows),
 		"3 0:-65536:0,0,12800,1280 0:-16711936:0,1280,12800,2240 0:-16776961:0,3520,12800,1280 1:-65536:0,0,12800,1280 1:-16711936:0,1280,12800,2240 1:-16776961:0,3520,12800,1280 2:-65536:0,0,12800,1280 2:-16711936:0,1280,12800,2240 2:-16776961:0,3520,12800,1280")
-	check("production tables: an oversized repeated frame still takes a body row",
+	check("production tables: an oversized repeated frame still takes a body row, its overflow sliced onto a third page (D1296)",
 		pagedTableGeometry(`thead td{height:70px}tfoot td{height:50px}tbody td{height:35px}`,
 			strings.Replace(framedRows, `<tr><td style="background:lime"></td></tr>`, "", 1)),
-		"2 0:-65536:0,0,12800,4480 0:-16711936:0,4480,12800,2240 0:-16776961:0,6720,12800,3200 1:-65536:0,0,12800,4480 1:-16711936:0,4480,12800,2240 1:-16776961:0,6720,12800,3200")
+		"3 0:-65536:0,0,12800,4480 0:-16711936:0,4480,12800,2240 0:-16776961:0,6720,12800,3200 1:-65536:0,0,12800,4480 1:-16711936:0,4480,12800,2240 1:-16776961:0,6720,12800,3200 2:-65536:0,-6400,12800,4480 2:-16711936:0,-1920,12800,2240 2:-16711936:0,320,12800,2240 2:-16776961:0,2560,12800,3200")
 	check("production tables: header/footer-only tables produce one fragment",
 		pagedTableGeometry(`thead td,tfoot td{height:20px}`, `<table><thead><tr><td style="background:red"></td></tr></thead><tfoot><tr><td style="background:blue"></td></tr></tfoot></table>`),
 		"1 0:-65536:0,0,12800,1280 0:-16776961:0,1280,12800,1280")
@@ -13585,7 +13645,7 @@ func main() {
       check("HTML transforms: fixed skips intermediate relative box",painted("",`<div style="margin:20px 0 0 30px;width:100px;height:40px;transform:translate(12px,7px)"><div style="position:relative;left:50px;top:50px"><div style="position:fixed;left:5px;top:7px;width:20px;height:10px;background:red"></div></div></div>`,12800),"[0:3008,2176]")
       check("HTML transforms: unrelated fixed stays viewport based",painted("",`<div style="transform:translate(12px,7px);height:20px"></div><div style="position:fixed;left:5px;top:7px;width:20px;height:10px;background:red"></div>`,12800),"[0:320,448]")
       check("HTML transforms: monolithic box defers as a whole",painted("",`<div style="height:60px"></div><div style="transform:translate(0)"><div style="height:30px;background:red"></div><div style="height:30px;background:red"></div></div>`,6400),"[1:0,0 1:0,1920]")
-      check("HTML transforms: overheight monolithic box overflows once",painted("",`<div style="transform:translate(0)"><div style="height:70px;background:red"></div><div style="height:70px;background:red"></div></div>`,6400),"[0:0,0 0:0,4480]")
+      check("HTML transforms: overheight monolithic box is sliced, not lost (D1296)",painted("",`<div style="transform:translate(0)"><div style="height:70px;background:red"></div><div style="height:70px;background:red"></div></div>`,6400),"[0:0,0 0:0,4480 1:0,-6400 1:0,-1920]")
       check("HTML transforms: table caption shares wrapper transform",painted("table{border-spacing:0}td{padding:0}",`<table style="transform:translate(12px,7px)"><caption style="background:red;height:10px">Caption</caption><tr><td style="width:100px;height:30px;background:red"></td></tr></table>`,12800),"[0:768,1088 0:768,448]")
       check("HTML transforms: table rows transform descendants",painted("table{border-spacing:0}td{padding:0}",`<table><tr style="transform:translate(12px,7px)"><td style="width:100px;height:30px;background:red"></td></tr></table>`,12800),"[0:768,448]")
 
