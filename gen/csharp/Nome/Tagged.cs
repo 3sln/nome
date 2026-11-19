@@ -631,6 +631,24 @@ public static class Tagged {
                 role = Roles.RoNamed(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()));
             }
         }
+        // B6 / D1302's finding: an HTML `figure` is a GROUP, not a
+        // picture. HTML-AAM maps it to ARIA `figure` ("perceivable
+        // content ... and a caption") whose content keeps its own roles;
+        // PDF/UA-1 7.3 asks every `Figure` for `Alt`, and the picture
+        // inside -- `img alt` -- already is a Figure with one. So a
+        // `figure` with no alternative of its own (`aria-label`) is a
+        // `Div` grouping its Figure and its `figcaption`'s Caption, and
+        // only one that names itself is a `Figure` (ISO 32000-1 14.8.4.5).
+        if ((kind == Dom.NkElement()) && (role == Roles.RoFigure())) {
+            if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagFigure()) {
+                int own = StAltAttribute(nodes, attrs, text, el);
+                if (own < 0) {
+                    role = Roles.RoDiv();
+                } else if (Dom.AttrAt(attrs, own, Dom.AfValueSpan()) == 0) {
+                    role = Roles.RoDiv();
+                }
+            }
+        }
         if (kind == Dom.NkElement()) {
             if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagA()) {
                 int href = StAttribute(nodes, attrs, text, el, 2);

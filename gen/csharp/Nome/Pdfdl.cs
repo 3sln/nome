@@ -491,6 +491,12 @@ public static class Pdfdl {
     public static int PdKindSamples() {
         return 1;
     }
+    public static int PdKindJpx() {
+        // A JPEG 2000 file passed through whole as `JPXDecode` (SPEC 2.3,
+        // ISO 32000-1 7.4.9): cell 4 its channel count, 7 its depth, and 12
+        // 1 when it carries an opacity channel (`SMaskInData`).
+        return 6;
+    }
     public static int PdKindDecoded() {
         // A PNG that could not pass through (`pd-png-passes`), decoded by
         // `pd-png-decode` into planes this module deflated: the same
@@ -2562,6 +2568,9 @@ public static class Pdfdl {
             }
             colourSpace = -2 - space;
         }
+        if (PdImageCell(images, id, 6) == PdKindJpx()) {
+            return Pdfimage.PiJpx(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 12), @out, xref);
+        }
         if (PdImageCell(images, id, 6) != PdKindJpeg()) {
             int smask = -1;
             int predictor = Pdfimage.PiPngPredictor();
@@ -2577,7 +2586,12 @@ public static class Pdfdl {
             }
             return Pdfimage.PiSamplesMode(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 7), predictor, smask, colourSpace, palette, PdImageSampling(images, id), @out, xref);
         }
-        return Pdfimage.PiJpegMode(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 5) % 2, colourSpace, PdImageSampling(images, id), @out, xref);
+        int jpeg = Pdfimage.PiJpegMode(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 5) % 2, colourSpace, PdImageSampling(images, id), @out, xref);
+        // B6: a JPEG's EXIF orientation (cell 12) turns it in a form.
+        if (jpeg < 0) {
+            return -1;
+        }
+        return Pdfimage.PiOriented(jpeg, PdImageCell(images, id, 12), @out, xref);
     }
     internal static int PdPdfa1() {
         // 1 under a PDF/A-1 claim (B4: CIDSet, a classic table).
@@ -3930,6 +3944,14 @@ public static class Pdfdl {
                 }
                 if ((PdImageCell(images, im, 6) == PdKindJpeg()) && (PdImageCell(images, im, 4) == 4)) {
                     cmyk = 1;
+                }
+                if (PdImageCell(images, im, 6) == PdKindJpx()) {
+                    if (Conform.CnAllows(Settings.SkClaim(), Conform.CnJpx()) == 0) {
+                        throw new System.ArgumentException("PDF/A-1 forbids JPXDecode");
+                    }
+                    if (PdImageCell(images, im, 12) == 1) {
+                        transparency = 1;
+                    }
                 }
                 if ((PdVectorKind(PdImageCell(images, im, 6)) == 0) && (PdImageSampling(images, im) == 2)) {
                     throw new System.ArgumentException("PDF/A forbids image interpolation");

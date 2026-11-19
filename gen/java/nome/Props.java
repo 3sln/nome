@@ -2529,6 +2529,9 @@ public final class Props {
     public static int propFontSynthesis() {
         return 201;
     }
+    public static int propBackgroundAttachment() {
+        return 23;
+    }
     public static int propExtensionStart() {
         return 508;
     }

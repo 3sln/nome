@@ -1239,4 +1239,5 @@
 (defn ^:pub ^I32 prop-font-synthesis-weight [] (return 204))
 (defn ^:pub ^I32 prop-font-synthesis-style [] (return 203))
 (defn ^:pub ^I32 prop-font-synthesis [] (return 201))
+(defn ^:pub ^I32 prop-background-attachment [] (return 23))
 (defn ^:pub ^I32 prop-extension-start [] (return 508))

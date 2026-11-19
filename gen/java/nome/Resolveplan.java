@@ -550,12 +550,32 @@ public final class Resolveplan {
             nome.Port.bytesPush(kind, 110);
             nome.Port.bytesPush(kind, 103);
         } else if (Jpeg.jgStart(b) >= 0) {
-            nome.Port.cellsPush(info, Jpeg.jgWidth(b));
-            nome.Port.cellsPush(info, Jpeg.jgHeight(b));
+            // B6: EXIF orientations 5-8 turn the picture a quarter, so
+            // its natural size is the stored one swapped (css-images-3).
+            if (Jpeg.jgTurned(b) == 1) {
+                nome.Port.cellsPush(info, Jpeg.jgHeight(b));
+                nome.Port.cellsPush(info, Jpeg.jgWidth(b));
+            } else {
+                nome.Port.cellsPush(info, Jpeg.jgWidth(b));
+                nome.Port.cellsPush(info, Jpeg.jgHeight(b));
+            }
             nome.Port.bytesPush(kind, 106);
             nome.Port.bytesPush(kind, 112);
             nome.Port.bytesPush(kind, 101);
             nome.Port.bytesPush(kind, 103);
+        } else if (Gif.gfVersion(b) >= 0) {
+            // B6: a GIF's natural size is its logical screen, §18.
+            nome.Port.cellsPush(info, Gif.gfCanvasWidth(b));
+            nome.Port.cellsPush(info, Gif.gfCanvasHeight(b));
+            nome.Port.bytesPush(kind, 103);
+            nome.Port.bytesPush(kind, 105);
+            nome.Port.bytesPush(kind, 102);
+        } else if (Jp2.jxStatus(b) == Jp2.jxOk()) {
+            nome.Port.cellsPush(info, Jp2.jxWidth(b));
+            nome.Port.cellsPush(info, Jp2.jxHeight(b));
+            nome.Port.bytesPush(kind, 106);
+            nome.Port.bytesPush(kind, 112);
+            nome.Port.bytesPush(kind, 50);
         } else if (Svgasset.saRead(b, info) == 1) {
             nome.Port.bytesPush(kind, 115);
             nome.Port.bytesPush(kind, 118);
@@ -580,7 +600,7 @@ public final class Resolveplan {
             nome.Port.bytesPush(kind, 103);
             return 1;
         }
-        if ((Webp.wpSignature(b) == 1) || (Pngread.prSignature(b) == 1) || (Jpeg.jgStart(b) >= 0)) {
+        if (((Webp.wpSignature(b) == 1) || (Pngread.prSignature(b) == 1)) || ((Jpeg.jgStart(b) >= 0) || ((Gif.gfVersion(b) >= 0) || (Jp2.jxStatus(b) == Jp2.jxOk())))) {
             return rpImage(b, info, kind);
         }
         int result = Svgcache.scRead(cache, identity, base, mode, b, info);

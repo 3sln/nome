@@ -1595,6 +1595,8 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
 WELL_KNOWN += [n for n in ['font-kerning', 'font-variant-numeric', 'font-variant-ligatures', 'font-variant-caps', 'font-variant-position', 'font-feature-settings', 'font-variant-east-asian', 'font-variant-alternates', 'font', 'font-variant', 'font-size-adjust', 'font-language-override', 'text-overflow', 'transform', 'transform-origin', 'transform-box', 'box-shadow', 'text-shadow', 'outline', 'outline-style', 'outline-width', 'outline-color', 'outline-offset', 'aspect-ratio', 'text-align-last', 'text-justify', 'clip-path', 'mask-image', 'mask-mode', 'mask-size', 'mask-position', 'mask-repeat', 'mask-origin', 'mask-clip', 'mask-composite', 'mix-blend-mode', 'isolation', 'image-rendering', 'filter', 'appearance', 'accent-color', 'column-span'] if n not in WELL_KNOWN]
 # B3 (D1299): the variation and synthesis properties a derived face reads.
 WELL_KNOWN += [n for n in ['font-variation-settings', 'font-optical-sizing', 'font-synthesis-weight', 'font-synthesis-style', 'font-synthesis'] if n not in WELL_KNOWN]
+# B6: `background-attachment`, whose `fixed` anchors a layer to the page.
+WELL_KNOWN += [n for n in ['background-attachment'] if n not in WELL_KNOWN]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

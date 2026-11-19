@@ -704,8 +704,12 @@ func UsFontSynthesis() int32 {
 	return 177
 }
 
+func UsBackgroundAttachment() int32 {
+	return 178
+}
+
 func UtExtraCount() int32 {
-	return 45
+	return 46
 }
 
 func UtExtraProp(field int32) int32 {
@@ -841,6 +845,9 @@ func UtExtraProp(field int32) int32 {
 	if field == 44 {
 		return props.PropFontSynthesis()
 	}
+	if field == 45 {
+		return props.PropBackgroundAttachment()
+	}
 	return props.PropColumnSpan()
 }
 
@@ -868,6 +875,9 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropFontSynthesis() {
 		return 44
+	}
+	if prop == props.PropBackgroundAttachment() {
+		return 45
 	}
 	if prop == props.PropFilter() {
 		return 36
@@ -2169,6 +2179,25 @@ func UtBgRepeatHalf(t []byte, rows *port.Cells, item *port.Cells, el int32, laye
 		sp2 += 1
 	}
 	return utBgRepeatWord(kwtable.KwIndex(t, sp2, ito, kwtable.KwtBgRepeat()), axis)
+}
+
+func UtBgFixed(t []byte, rows *port.Cells, item *port.Cells, el int32, layer int32) int32 {
+	rowsV := rows.V
+	// B6: 1 when `background-attachment`'s `layer`-th entry is
+	// `fixed` (css-backgrounds-3 S3.2), reduced modulo the list's own
+	// length by `vl-item` like every layer list. `scroll` and `local`
+	// are the same thing on a page, which does not scroll.
+	var i int32 = UtAt(rows, el, UsBackgroundAttachment())
+	if i < 0 {
+		return 0
+	}
+	var from int32 = rowsV[i]
+	var to int32 = from + rowsV[i+1]
+	valuelist.VlItem(t, from, to, layer, item)
+	if kwtable.KwIndex(t, port.CellsAt(item, 0), port.CellsAt(item, 1), kwtable.KwtBgAttachment()) == 1 {
+		return 1
+	}
+	return 0
 }
 
 func UtBoxCode(t []byte, rows *port.Cells, item *port.Cells, el int32, slot int32, layer int32, absent int32) int32 {

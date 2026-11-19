@@ -403,6 +403,66 @@ func PiSamplesMode(body *port.Cells, w int32, h int32, components int32, depth i
 	return obj
 }
 
+var piFormBytes [111]int32 = [111]int32{
+	60, 60, 32, 47, 84, 121, 112, 101, 32, 47, 88, 79, 98, 106, 101, 99,
+	116, 32, 47, 83, 117, 98, 116, 121, 112, 101, 32, 47, 70, 111, 114, 109,
+	32, 47, 66, 66, 111, 120, 32, 91, 32, 48, 32, 48, 32, 49, 32, 49,
+	32, 93, 32, 47, 82, 101, 115, 111, 117, 114, 99, 101, 115, 32, 60, 60,
+	32, 47, 88, 79, 98, 106, 101, 99, 116, 32, 60, 60, 32, 47, 73, 48,
+	32, 32, 62, 62, 32, 62, 62, 32, 47, 76, 101, 110, 103, 116, 104, 32,
+	32, 62, 62, 32, 99, 109, 32, 47, 73, 48, 32, 68, 111, 32, 81,
+}
+
+var piFormSpans [8]int32 = [8]int32{0, 81, 81, 15, 96, 3, 99, 12}
+
+var piTurns [48]int32 = [48]int32{
+	1, 0, 0, 1, 0, 0, -1, 0, 0, 1, 1, 0, -1, 0, 0, -1,
+	1, 1, 1, 0, 0, -1, 0, 1, 0, -1, -1, 0, 1, 1, 0, -1,
+	1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, -1, 0, 1, 0,
+}
+
+func piFormLiteral(out *port.Cells, word int32) int32 {
+	var begin int32 = piFormSpans[word*2]
+	var n int32 = piFormSpans[(word*2)+1]
+	var k int32 = 0
+	for k < n {
+		port.CellsPush(out, piFormBytes[begin+k])
+		k += 1
+	}
+	return 0
+}
+
+func PiOriented(image int32, orientation int32, out *port.Cells, xref *port.Cells) int32 {
+	// The form that draws XObject `image` turned by EXIF `orientation`;
+	// answers its object number, or `image` itself for 1 or a value
+	// outside 1..8 (nothing to turn).
+	if (orientation <= 1) || (orientation > 8) {
+		return image
+	}
+	var body *port.Cells = port.NewCells()
+	var at int32 = (orientation - 1) * 6
+	var k int32 = 0
+	port.CellsPush(body, 113)
+	port.CellsPush(body, 32)
+	for k < 6 {
+		pdfwrite.PwInt(body, piTurns[at+k])
+		port.CellsPush(body, 32)
+		k += 1
+	}
+	port.CellsDrop(body, port.CellsLen(body)-1)
+	piFormLiteral(body, 3)
+	var n int32 = pdfwrite.PwOpen(out, xref)
+	piFormLiteral(out, 0)
+	pdfwrite.PwRef(out, image)
+	piFormLiteral(out, 1)
+	pdfwrite.PwInt(out, port.CellsLen(body))
+	piFormLiteral(out, 2)
+	pdfwrite.PwLine(out)
+	pdfwrite.PwStream(out, body)
+	pdfwrite.PwClose(out)
+	return n
+}
+
 func PiSamples(body *port.Cells, w int32, h int32, components int32, depth int32, predictor int32, smask int32, icc int32, palette *port.Cells, out *port.Cells, xref *port.Cells) int32 {
 	return PiSamplesMode(body, w, h, components, depth, predictor, smask, icc, palette, 0, out, xref)
 }

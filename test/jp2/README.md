@@ -83,3 +83,16 @@ and the map does not go down. A pass-through of the wrong bytes is not a
 monotone function of the right ones, and a tolerance would have admitted it.
 
 (D665.)
+
+## The production caller (B6)
+
+Until D1309 nothing outside this harness called `nome.jp2`: a JP2 `<img>`
+painted nothing while `docs/css-support.md` claimed JP2 input. Now
+`rp-image` takes a file `jx-status` accepts as kind `jp2` at its `ihdr` size,
+and `ic-image-row` passes the **whole file** to `pi-jpx` (kind `pd-kind-jpx`;
+cell 12 is `jx-opacity`, so `SMaskInData` is written for an opacity channel).
+A bare codestream (`bare.j2k`) is refused by name inside `jx-status` and paints
+nothing. ISO 19005-1 is PDF 1.4, which has no `JPXDecode`, so a PDF/A-1 claim
+refuses the file (`PDF/A-1 forbids JPXDecode`); PDF/A-2 and -3 allow it.
+`halves.jp2` (20x10, left red, right blue; `opj_compress -n 2`, lossless) is
+the engine rows' picture.

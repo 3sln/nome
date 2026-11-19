@@ -6,7 +6,7 @@
   [nome.limits :refer [lk-charge-pixels]]
   [nome.pngread :refer [pr-signature pr-width pr-height]]
   [nome.webp :refer [wp-signature wp-info]]
-  [nome.gif :refer [gf-version gf-width gf-height]]
+  [nome.gif :refer [gf-version gf-canvas-width gf-canvas-height]]
   [nome.jpeg :refer [jg-start jg-width jg-height]]
   [nome.jp2 :refer [jx-signed-header jx-width jx-height]]
   [kin.lang :refer [defn return let if do == >=]]))
@@ -19,7 +19,7 @@
     (do (cells-push size (cells-at info 0)) (cells-push size (cells-at info 1)) (return 1)))
    (return 0)))
  (if (>= (gf-version src) 0)
-  (do (cells-push size (gf-width src)) (cells-push size (gf-height src)) (return 1)))
+  (do (cells-push size (gf-canvas-width src)) (cells-push size (gf-canvas-height src)) (return 1)))
  (if (>= (jg-start src) 0)
   (do (cells-push size (jg-width src)) (cells-push size (jg-height src)) (return 1)))
  (if (== (jx-signed-header src) 1)

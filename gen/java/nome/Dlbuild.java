@@ -355,6 +355,10 @@ public final class Dlbuild {
         if (phase == Paint.paBgImage()) {
             return 1;
         }
+        // B6: the root's images over the canvas, when it has any.
+        if (phase == Paint.paCanvasBgImage()) {
+            return 1;
+        }
         if (phase == Paint.paGroupBegin()) {
             return 1;
         }
@@ -1421,7 +1425,46 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbLayer(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbFixed() {
+        // A `fixed` layer's origin cell.
+        return -1;
+    }
+    public static int dbCanvasFixed() {
+        // A `fixed` canvas layer's.
+        return -2;
+    }
+    public static int dbCanvasOf(int box) {
+        // A scrolling canvas layer's origin cell, for origin box `box`.
+        return -10 - box;
+    }
+    public static int dbOriginBox(int origin) {
+        if (origin <= -10) {
+            return -10 - origin;
+        }
+        if (origin < 0) {
+            return Clip.cpPadding();
+        }
+        return origin;
+    }
+    public static int dbFixedLayer(int origin, int aw, int ah) {
+        // 0 for a layer of its box, 1 positioned in the page area, 2
+        // positioned and painted there (a fixed canvas layer), 3 painted
+        // there and positioned in its box (a scrolling canvas layer).
+        if (origin >= 0) {
+            return 0;
+        }
+        if ((aw <= 0) || (ah <= 0)) {
+            return 0;
+        }
+        if (origin <= -10) {
+            return 3;
+        }
+        if (origin == dbCanvasFixed()) {
+            return 2;
+        }
+        return 1;
+    }
+    public static int dbLayer(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int x, int y, int w, int h, int aw, int ah, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One background layer -- lattice row `row` of box `box` -- as one
         // TILE command, in a clip of the painting area when that area has
         // round corners. Answers how many commands it wrote.
@@ -1438,11 +1481,23 @@ public final class Dlbuild {
         // OF NOTHING IS NOT A COMMAND: `bg-size` answers nought for an image
         // with no natural size and no ratio, and a cell with no area would
         // ask a backend to divide by it.
+        // 
+        // B6: A `fixed` LAYER (origin cell -1, `pf-lattices`) IS POSITIONED IN
+        // THE PAGE AREA, `aw` by `ah` at the tape's origin: CSS 2.1 14.2.1, `in
+        // paged media, where there is no viewport, a 'fixed' background is
+        // fixed with respect to the page box and is therefore replicated on
+        // every page`, and css-backgrounds-3 S3.7 makes its positioning area
+        // the initial containing block -- the page area. A canvas layer (-2,
+        // the root's or the body it propagates from, `pf-canvas-fixed`) is
+        // also PAINTED over the page area: S2.11.1, the root's background
+        // `covers the entire canvas`. With no page area (`aw` 0, a caller that
+        // has none) the layer is a padding-box one, as it was.
         int id = biId(lattice, row);
         if (id < 0) {
             return 0;
         }
-        int origin = biAt(lattice, row, 17);
+        int fixed = dbFixedLayer(biAt(lattice, row, 17), aw, ah);
+        int origin = dbOriginBox(biAt(lattice, row, 17));
         int clip = biCell(lattice, row, 18, Clip.cpBorder());
         int ot = dbInset(colours, borders, box, Border.bdTop(), origin);
         int orr = dbInset(colours, borders, box, Border.bdRight(), origin);
@@ -1454,6 +1509,24 @@ public final class Dlbuild {
         int cl = dbInset(colours, borders, box, Border.bdLeft(), clip);
         int pw = Lu.luSub(Lu.luSub(w, ol), orr);
         int ph = Lu.luSub(Lu.luSub(h, ot), ob);
+        int px = Lu.luAdd(x, ol);
+        int py = Lu.luAdd(y, ot);
+        int kx = Lu.luAdd(x, cl);
+        int ky = Lu.luAdd(y, ct);
+        int kw = Lu.luSub(Lu.luSub(w, cl), cr);
+        int kh = Lu.luSub(Lu.luSub(h, ct), cb);
+        if ((fixed > 0) && (fixed < 3)) {
+            pw = aw;
+            ph = ah;
+            px = 0;
+            py = 0;
+        }
+        if (fixed >= 2) {
+            kx = 0;
+            ky = 0;
+            kw = aw;
+            kh = ah;
+        }
         Background.bgLayer(quad, pw, ph, biAt(lattice, row, 1), biAt(lattice, row, 2), biAt(lattice, row, 3), biAt(lattice, row, 4), biAt(lattice, row, 5), biAt(lattice, row, 6), biAt(lattice, row, 7), biAt(lattice, row, 8), biAt(lattice, row, 9), biAt(lattice, row, 10), biAt(lattice, row, 11), biAt(lattice, row, 12), biAt(lattice, row, 13), biAt(lattice, row, 14), biAt(lattice, row, 15), biAt(lattice, row, 16));
         int tw = nome.Port.cellsAt(quad, 0);
         int th = nome.Port.cellsAt(quad, 1);
@@ -1467,18 +1540,21 @@ public final class Dlbuild {
         if (th <= 0) {
             return 0;
         }
-        int round = dbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad);
+        int round = 0;
+        if (fixed < 2) {
+            round = dbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad);
+        }
         if (round == 1) {
             Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
         }
-        Displaylist.dlPutTile(tape, id, Lu.luAdd(x, cl), Lu.luAdd(y, ct), Lu.luSub(Lu.luSub(w, cl), cr), Lu.luSub(Lu.luSub(h, ct), cb), tw, th, sx, sy, Lu.luAdd(Lu.luAdd(x, ol), ox), Lu.luAdd(Lu.luAdd(y, ot), oy));
+        Displaylist.dlPutTile(tape, id, kx, ky, kw, kh, tw, th, sx, sy, Lu.luAdd(px, ox), Lu.luAdd(py, oy));
         if (round == 1) {
             Displaylist.dlPutUnclip(tape);
             return 3;
         }
         return 1;
     }
-    public static int dbLayers(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int depth, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbLayers(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int depth, int x, int y, int w, int h, int aw, int ah, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // Layer `row` and every layer under it, BACK TO FRONT (D930): the
         // next row down is drawn first and this one over it, which is §2.1's
         // `the first image in the list is the layer closest to the user`.
@@ -1492,13 +1568,13 @@ public final class Dlbuild {
             return 0;
         }
         int below = biAt(lattice, row, 19) - 1;
-        int under = dbLayers(lattice, colours, borders, radii, box, below, depth + 1, x, y, w, h, path, quad, tape);
-        int mine = dbLayer(lattice, colours, borders, radii, box, row, x, y, w, h, path, quad, tape);
+        int under = dbLayers(lattice, colours, borders, radii, box, below, depth + 1, x, y, w, h, aw, ah, path, quad, tape);
+        int mine = dbLayer(lattice, colours, borders, radii, box, row, x, y, w, h, aw, ah, path, quad, tape);
         return under + mine;
     }
-    public static int dbLattice(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbLattice(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, int aw, int ah, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's background images: its own row and the chain under it.
-        return dbLayers(lattice, colours, borders, radii, box, box, 0, x, y, w, h, path, quad, tape);
+        return dbLayers(lattice, colours, borders, radii, box, box, 0, x, y, w, h, aw, ah, path, quad, tape);
     }
     public static int dbPicture(nome.Port.Cells images, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's replaced content, as one image command -- in a clip of
@@ -1819,14 +1895,14 @@ public final class Dlbuild {
         }
         return 0;
     }
-    public static int dbTableBackground(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box, int page, int phase, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbTableBackground(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box, int page, int phase, int x, int y, int w, int h, int aw, int ah, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int ref = -1 - bgClipOf(colours, box);
         int i = 0;
         int wrote = 0;
         nome.Port.Cells imageCommands = nome.Port.newCells();
         int imageCount = 0;
         if (phase == Paint.paBgImage()) {
-            imageCount = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, imageCommands);
+            imageCount = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, imageCommands);
             if (imageCount == 0) {
                 return 0;
             }
@@ -2575,7 +2651,7 @@ public final class Dlbuild {
         }
         return count;
     }
-    public static int dbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved) {
+    public static int dbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved, int aw, int ah) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -2625,7 +2701,7 @@ public final class Dlbuild {
             int i = dbIxStep(ix, si);
             int box = Paint.paBoxAt(order, i);
             int phase = Paint.paPhaseAt(order, i);
-            if ((dbAnswers(phase) == 1) && ((phase != Paint.paOutline()) || (Shadowvalue.svHas(radii, box, 3) == 1))) {
+            if (((dbAnswers(phase) == 1) && ((phase != Paint.paOutline()) || (Shadowvalue.svHas(radii, box, 3) == 1))) && ((phase != Paint.paCanvasBgImage()) || ((aw > 0) && (biId(lattice, box) >= 0)))) {
                 int target = dbTarget(texts, box, phase);
                 int p = dbIxNext(ix, placed, page, target, -1);
                 while (p >= 0) {
@@ -2705,7 +2781,7 @@ public final class Dlbuild {
                             h = nome.Port.cellsAt(quad, 1);
                         }
                         if (bgClipOf(colours, box) < 0) {
-                            wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape);
+                            wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, aw, ah, path, quad, tape);
                         } else {
                             int space = bgSpace(colours, box);
                             if (space != bgNone()) {
@@ -2750,10 +2826,20 @@ public final class Dlbuild {
                     }
                     if (phase == Paint.paBgImage()) {
                         if (bgClipOf(colours, box) < 0) {
-                            wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape);
+                            wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, aw, ah, path, quad, tape);
                         } else {
-                            int t = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
+                            int t = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, tape);
                             wrote += t;
+                        }
+                    }
+                    // B6: THE ROOT'S IMAGES OVER THE CANVAS (Appendix E step 1,
+                    // `background image of element over the entire canvas`): its
+                    // layers are canvas ones (`pf-canvas-fixed`), painted over the
+                    // page area. Only with a page area: margin boxes paint none.
+                    if (phase == Paint.paCanvasBgImage()) {
+                        if (aw > 0) {
+                            int tc = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, tape);
+                            wrote += tc;
                         }
                     }
                     // A GROUP'S TWO ENDS (D918), at the box's opacity.
@@ -2856,7 +2942,10 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbPageIx(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix) {
+    public static int dbPageArea(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int aw, int ah) {
+        // `db-page-ix` for a page whose page area is `aw` by `ah` at the
+        // tape's origin, which is what a `fixed` background layer (B6) is
+        // positioned in. `db-page-ix` is this with no page area.
         int n = nome.Port.cellsLen(colours);
         if (n > 0) {
             if (nome.Port.cellsAt(colours, n - 1) == dbResolvedMarker()) {
@@ -2866,10 +2955,13 @@ public final class Dlbuild {
                     nome.Port.cellsPush(local, nome.Port.cellsAt(colours, c));
                     c += 1;
                 }
-                return dbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1);
+                return dbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1, aw, ah);
             }
         }
-        return dbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0);
+        return dbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, aw, ah);
+    }
+    public static int dbPageIx(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix) {
+        return dbPageArea(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, 0);
     }
     public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // `db-page-ix` with the index built for this one call. A host that

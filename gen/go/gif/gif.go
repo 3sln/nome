@@ -696,6 +696,119 @@ func GfDecode(b []byte, at int32, out *port.Cells, raw *port.Cells, dict *port.C
 	return GfOk()
 }
 
+func GfCanvasWidth(b []byte) int32 {
+	// §18's screen width, or the first image's when a file says 0.
+	if GfWidth(b) > 0 {
+		return GfWidth(b)
+	}
+	var at int32 = GfFirstImage(b)
+	if at < 0 {
+		return 0
+	}
+	return GfImageLeft(b, at) + GfImageWidth(b, at)
+}
+
+func GfCanvasHeight(b []byte) int32 {
+	if GfHeight(b) > 0 {
+		return GfHeight(b)
+	}
+	var at int32 = GfFirstImage(b)
+	if at < 0 {
+		return 0
+	}
+	return GfImageTop(b, at) + GfImageHeight(b, at)
+}
+
+func GfFirstFrame(b []byte, index *port.Cells, alpha *port.Cells, out *port.Cells, raw *port.Cells, dict *port.Cells, stack *port.Cells) int32 {
+	// The first frame on its canvas: `index` one palette index a canvas
+	// pixel, `alpha` 255 or 0 a pixel. Answers the status, or -1 when
+	// the frame is decoded but every pixel is opaque (so no mask is
+	// needed) -- `gf-ok` means some pixel is transparent.
+	port.CellsDrop(index, 0)
+	port.CellsDrop(alpha, 0)
+	var at int32 = GfFirstImage(b)
+	if at < 0 {
+		return GfNotGif()
+	}
+	var status int32 = GfDecode(b, at, out, raw, dict, stack)
+	if status != GfOk() {
+		return status
+	}
+	var cw int32 = GfCanvasWidth(b)
+	var ch int32 = GfCanvasHeight(b)
+	var left int32 = GfImageLeft(b, at)
+	var top int32 = GfImageTop(b, at)
+	var w int32 = GfImageWidth(b, at)
+	var h int32 = GfImageHeight(b, at)
+	var clear int32 = GfTransparent(b, at)
+	var seen int32 = 0
+	var y int32 = 0
+	if (cw <= 0) || (ch <= 0) {
+		return GfUnsupported()
+	}
+	limits.LkPixelArea(cw, ch)
+	for y < ch {
+		var x int32 = 0
+		for x < cw {
+			var ix int32 = x - left
+			var iy int32 = y - top
+			if ((ix >= 0) && (ix < w)) && ((iy >= 0) && (iy < h)) {
+				var v int32 = port.CellsAt(out, (iy*w)+ix)
+				port.CellsPush(index, v)
+				if v == clear {
+					port.CellsPush(alpha, 0)
+					seen = 1
+				} else {
+					port.CellsPush(alpha, 255)
+				}
+			} else {
+				port.CellsPush(index, 0)
+				port.CellsPush(alpha, 0)
+				seen = 1
+			}
+			x += 1
+		}
+		y += 1
+	}
+	if seen == 0 {
+		return -1
+	}
+	return GfOk()
+}
+
+func GfPalette(b []byte, index *port.Cells, out *port.Cells) int32 {
+	indexV := index.V
+	// §8.6.6.3's lookup for the first frame: three bytes an entry, as
+	// many entries as its table has AND as the largest index used asks
+	// for -- an index past the table is black (`gf-colour`), and an
+	// Indexed space must name it rather than leave the reader to clamp.
+	port.CellsDrop(out, 0)
+	var at int32 = GfFirstImage(b)
+	var n int32 = 0
+	var i int32 = 0
+	if at < 0 {
+		return 0
+	}
+	n = GfEntries(b, at)
+	for i < int32(len(indexV)) {
+		if indexV[i] >= n {
+			n = indexV[i] + 1
+		}
+		i += 1
+	}
+	if n < 1 {
+		n = 1
+	}
+	i = 0
+	for i < n {
+		port.CellsPush(out, GfColour(b, at, i, 0))
+		port.CellsPush(out, GfColour(b, at, i, 1))
+		port.CellsPush(out, GfColour(b, at, i, 2))
+		i += 1
+	}
+	return n
+}
+
 func Probe(b []byte, out *port.Cells, raw *port.Cells, dict *port.Cells, stack *port.Cells) int32 {
 	// Through the identity gate: every number the header answers for
 	// whatever file the driver carries -- which is not a GIF, so

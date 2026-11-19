@@ -31,7 +31,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
-            [nome.props :refer [prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -96,7 +96,7 @@
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
-                                  kwt-box-decoration-break kwt-bg-repeat
+                                  kwt-box-decoration-break kwt-bg-repeat kwt-bg-attachment
                                   kwt-visual-box]]
             [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs
                               attr-at af-next af-name af-name-span af-value
@@ -361,7 +361,9 @@
 ;; `font-synthesis` itself: the property table (mdn/data) does not expand it
 ;; into the two above, so it is read beside them.
 (defn ^:pub ^I32 us-font-synthesis [] (return 177))
-(defn ^:pub ^I32 ut-extra-count [] (return 45))
+;; B6: `background-attachment`, read only where a layer is `fixed`.
+(defn ^:pub ^I32 us-background-attachment [] (return 178))
+(defn ^:pub ^I32 ut-extra-count [] (return 46))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -407,6 +409,7 @@
   (if (== field 42) (return (prop-font-synthesis-weight)))
   (if (== field 43) (return (prop-font-synthesis-style)))
   (if (== field 44) (return (prop-font-synthesis)))
+  (if (== field 45) (return (prop-background-attachment)))
   (return (prop-column-span)))
 
 ;; Sparse admission examines every style row. A balanced dispatch keeps
@@ -420,6 +423,7 @@
   (if (== prop (prop-font-synthesis-weight)) (return 42))
   (if (== prop (prop-font-synthesis-style)) (return 43))
   (if (== prop (prop-font-synthesis)) (return 44))
+  (if (== prop (prop-background-attachment)) (return 45))
   (if (== prop (prop-filter)) (return 36))
   (if (== prop (prop-image-rendering)) (return 35))
   (if (== prop (prop-mix-blend-mode)) (return 33))
@@ -1149,6 +1153,22 @@
                 (set sp2 (+ sp2 1)))
               (return (ut-bg-repeat-word (kw-index t sp2 ito (kwt-bg-repeat))
                                          axis)))))))))
+
+(defn ^:pub ^I32 ut-bg-fixed [^Blob t ^Cells rows ^:mut ^Cells item
+                             ^I32 el ^I32 layer]
+  (comment "B6: 1 when `background-attachment`'s `layer`-th entry is")
+  (comment "`fixed` (css-backgrounds-3 S3.2), reduced modulo the list's own")
+  (comment "length by `vl-item` like every layer list. `scroll` and `local`")
+  (comment "are the same thing on a page, which does not scroll.")
+  (let [^I32 i (ut-at rows el (us-background-attachment))]
+    (if (< i 0)
+      (return 0))
+    (let [^I32 from (cells-at rows i)
+          ^I32 to (+ from (cells-at rows (+ i 1)))]
+      (vl-item t from to layer item)
+      (if (== (kw-index t (cells-at item 0) (cells-at item 1) (kwt-bg-attachment)) 1)
+        (return 1))
+      (return 0))))
 
 ;; -------------------------------------------------------- the visual box
 

@@ -643,6 +643,114 @@ pub fn gf_decode(b: &[u8], at: i32, mut out: &mut crate::port::Cells, mut raw: &
     }
     return gf_ok();
 }
+pub fn gf_canvas_width(b: &[u8]) -> i32 {
+    // §18's screen width, or the first image's when a file says 0.
+    if gf_width(b) > 0 {
+        return gf_width(b);
+    }
+    let at: i32 = gf_first_image(b);
+    if at < 0 {
+        return 0;
+    }
+    return gf_image_left(b, at) + gf_image_width(b, at);
+}
+pub fn gf_canvas_height(b: &[u8]) -> i32 {
+    if gf_height(b) > 0 {
+        return gf_height(b);
+    }
+    let at: i32 = gf_first_image(b);
+    if at < 0 {
+        return 0;
+    }
+    return gf_image_top(b, at) + gf_image_height(b, at);
+}
+pub fn gf_first_frame(b: &[u8], mut index: &mut crate::port::Cells, mut alpha: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mut dict: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
+    // The first frame on its canvas: `index` one palette index a canvas
+    // pixel, `alpha` 255 or 0 a pixel. Answers the status, or -1 when
+    // the frame is decoded but every pixel is opaque (so no mask is
+    // needed) -- `gf-ok` means some pixel is transparent.
+    crate::port::cells_drop(index, 0);
+    crate::port::cells_drop(alpha, 0);
+    let at: i32 = gf_first_image(b);
+    if at < 0 {
+        return gf_not_gif();
+    }
+    let status: i32 = gf_decode(b, at, out, raw, dict, stack);
+    if status != gf_ok() {
+        return status;
+    }
+    let cw: i32 = gf_canvas_width(b);
+    let ch: i32 = gf_canvas_height(b);
+    let left: i32 = gf_image_left(b, at);
+    let top: i32 = gf_image_top(b, at);
+    let w: i32 = gf_image_width(b, at);
+    let h: i32 = gf_image_height(b, at);
+    let clear: i32 = gf_transparent(b, at);
+    let mut seen: i32 = 0;
+    let mut y: i32 = 0;
+    if (cw <= 0) || (ch <= 0) {
+        return gf_unsupported();
+    }
+    lk_pixel_area(cw, ch);
+    while y < ch {
+        let mut x: i32 = 0;
+        while x < cw {
+            let ix: i32 = x - left;
+            let iy: i32 = y - top;
+            if ((ix >= 0) && (ix < w)) && ((iy >= 0) && (iy < h)) {
+                let v: i32 = crate::port::cells_at(out, (iy * w) + ix);
+                crate::port::cells_push(index, v);
+                if v == clear {
+                    crate::port::cells_push(alpha, 0);
+                    seen = 1;
+                } else {
+                    crate::port::cells_push(alpha, 255);
+                }
+            } else {
+                crate::port::cells_push(index, 0);
+                crate::port::cells_push(alpha, 0);
+                seen = 1;
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    if seen == 0 {
+        return -1;
+    }
+    return gf_ok();
+}
+pub fn gf_palette(b: &[u8], index: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // §8.6.6.3's lookup for the first frame: three bytes an entry, as
+    // many entries as its table has AND as the largest index used asks
+    // for -- an index past the table is black (`gf-colour`), and an
+    // Indexed space must name it rather than leave the reader to clamp.
+    crate::port::cells_drop(out, 0);
+    let at: i32 = gf_first_image(b);
+    let mut n: i32 = 0;
+    let mut i: i32 = 0;
+    if at < 0 {
+        return 0;
+    }
+    n = gf_entries(b, at);
+    while i < crate::port::cells_len(index) {
+        if crate::port::cells_at(index, i) >= n {
+            n = crate::port::cells_at(index, i) + 1;
+        }
+        i += 1;
+    }
+    if n < 1 {
+        n = 1;
+    }
+    i = 0;
+    while i < n {
+        crate::port::cells_push(out, gf_colour(b, at, i, 0));
+        crate::port::cells_push(out, gf_colour(b, at, i, 1));
+        crate::port::cells_push(out, gf_colour(b, at, i, 2));
+        i += 1;
+    }
+    return n;
+}
 pub fn probe(b: &[u8], mut out: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mut dict: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: every number the header answers for
     // whatever file the driver carries -- which is not a GIF, so

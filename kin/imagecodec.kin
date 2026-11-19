@@ -6,13 +6,72 @@
   [nome.kwtable :refer [kw-index kwt-image-kind]]
   [nome.webp :refer [wp-signature wp-decode]]
   [nome.deflate :refer [dz-zlib]]
-  [nome.jpeg :refer [jg-width jg-height jg-components jg-inverted]]
+  [nome.jpeg :refer [jg-width jg-height jg-components jg-inverted jg-orientation]]
   [nome.pngread
    :refer
    [pr-width pr-height pr-depth pr-alpha-depth pr-colour-channels pr-find pr-tag-plte pr-chunk-len]]
   [nome.svgasset :refer [sa-decode sa-copy]]
-  [nome.pdfdl :refer [pd-image-stride pd-kind-svg-source pd-kind-jpeg pd-kind-decoded pd-png-decode]]
+  [nome.pdfdl :refer [pd-image-stride pd-kind-svg-source pd-kind-jpeg pd-kind-jpx pd-kind-decoded pd-png-decode]]
+  [nome.gif :refer [gf-ok gf-first-frame gf-palette gf-canvas-width gf-canvas-height]]
+  [nome.jp2 :refer [jx-ok jx-status jx-width jx-height jx-channels jx-depth jx-opacity]]
   [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
+;; B6: A GIF is decoded (SPEC 2.3: everything but JPEG and JPEG 2000 is
+;; decoded and re-encoded): its first frame on its canvas as one palette index
+;; a pixel, deflated, under an `[/Indexed /DeviceRGB hival lookup]` space, and
+;; -- when a pixel is transparent -- an 8-bit alpha plane as its `/SMask`.
+(defn
+ ^I32 ic-gif-row
+ [^Blob b ^:mut ^Cells data ^:mut ^Cells row]
+ (let
+  [^Cells index (new-cells) ^Cells alpha (new-cells) ^Cells out (new-cells)
+   ^Cells raw (new-cells) ^Cells dict (new-cells) ^Cells stack (new-cells)
+   ^Cells palette (new-cells) ^Cells z (new-cells) ^Cells az (new-cells)
+   ^Cells tmp (new-cells) ^Cells state (new-cells) ^Cells head (new-cells)
+   ^Cells prev (new-cells) ^Cells best (new-cells) ^Cells tokens (new-cells)
+   ^I32 status (gf-first-frame b index alpha out raw dict stack)]
+  (if (and (!= status (gf-ok)) (!= status -1)) (return 0))
+  (gf-palette b index palette)
+  (dz-zlib index z tmp state head prev best tokens)
+  (cells-set row 0 (cells-len data))
+  (cells-set row 1 (cells-len z))
+  (cells-set row 2 (gf-canvas-width b))
+  (cells-set row 3 (gf-canvas-height b))
+  (cells-set row 4 1)
+  (cells-set row 6 (pd-kind-decoded))
+  (cells-set row 7 8)
+  (sa-copy z 0 (cells-len z) data)
+  (cells-set row 8 (cells-len data))
+  (cells-set row 9 (cells-len palette))
+  (sa-copy palette 0 (cells-len palette) data)
+  (if
+   (== status (gf-ok))
+   (do
+    (dz-zlib alpha az tmp state head prev best tokens)
+    (cells-set row 10 (cells-len data))
+    (cells-set row 11 (cells-len az))
+    (cells-set row 12 8)
+    (sa-copy az 0 (cells-len az) data)))
+  (return 1)))
+;; B6: a JPEG 2000 file passes through WHOLE as `JPXDecode` (SPEC 2.3; ISO
+;; 32000-1 7.4.9: "the JPXDecode filter shall expect to read a full JPX file
+;; structure"). A file `jx-status` refuses -- a bare codestream, no `ihdr`, no
+;; `jp2c` -- has no row and paints nothing.
+(defn
+ ^I32 ic-jp2-row
+ [^Blob b ^:mut ^Cells data ^:mut ^Cells row]
+ (if (!= (jx-status b) (jx-ok)) (return 0))
+ (cells-set row 0 (cells-len data))
+ (cells-set row 1 (blob-len b))
+ (cells-set row 2 (jx-width b))
+ (cells-set row 3 (jx-height b))
+ (cells-set row 4 (jx-channels b))
+ (cells-set row 6 (pd-kind-jpx))
+ (cells-set row 7 (jx-depth b))
+ (cells-set row 12 (jx-opacity b))
+ (let
+  [^:mut ^I32 j 0]
+  (while (< j (blob-len b)) (do (cells-push data (blob-u8 b j)) (set j (+ j 1)))))
+ (return 1))
 (defn
  ^:pub ^I32 ic-image-row
  [^Blob kind ^Blob b ^Blob vector ^:mut ^Cells data ^:mut ^Cells row]
@@ -89,6 +148,8 @@
    (return 1)))
  (let
   [^I32 k (kw-index kind 0 (blob-len kind) (kwt-image-kind))]
+  (if (== k 2) (return (ic-gif-row b data row)))
+  (if (== k 3) (return (ic-jp2-row b data row)))
   (if
    (== k 0)
    (do
@@ -101,6 +162,7 @@
     (cells-set row 5 (jg-inverted b))
     (cells-set row 6 (pd-kind-jpeg))
     (cells-set row 7 8)
+    (cells-set row 12 (jg-orientation b))
     (let
      [^:mut ^I32 j 0]
      (while (< j (blob-len b)) (do (cells-push data (blob-u8 b j)) (set j (+ j 1)))))))

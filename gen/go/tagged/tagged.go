@@ -689,6 +689,24 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 			role = roles.RoNamed(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()))
 		}
 	}
+	// B6 / D1302's finding: an HTML `figure` is a GROUP, not a
+	// picture. HTML-AAM maps it to ARIA `figure` ("perceivable
+	// content ... and a caption") whose content keeps its own roles;
+	// PDF/UA-1 7.3 asks every `Figure` for `Alt`, and the picture
+	// inside -- `img alt` -- already is a Figure with one. So a
+	// `figure` with no alternative of its own (`aria-label`) is a
+	// `Div` grouping its Figure and its `figcaption`'s Caption, and
+	// only one that names itself is a `Figure` (ISO 32000-1 14.8.4.5).
+	if (kind == dom.NkElement()) && (role == roles.RoFigure()) {
+		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagFigure() {
+			var own int32 = stAltAttribute(nodes, attrs, text, el)
+			if own < 0 {
+				role = roles.RoDiv()
+			} else if dom.AttrAt(attrs, own, dom.AfValueSpan()) == 0 {
+				role = roles.RoDiv()
+			}
+		}
+	}
 	if kind == dom.NkElement() {
 		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagA() {
 			var href int32 = StAttribute(nodes, attrs, text, el, 2)

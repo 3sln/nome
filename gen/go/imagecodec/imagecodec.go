@@ -5,6 +5,8 @@ package imagecodec
 
 import (
 	"nome/deflate"
+	"nome/gif"
+	"nome/jp2"
 	"nome/jpeg"
 	"nome/kwtable"
 	"nome/limits"
@@ -14,6 +16,71 @@ import (
 	"nome/svgasset"
 	"nome/webp"
 )
+
+func icGifRow(b []byte, data *port.Cells, row *port.Cells) int32 {
+	rowV := row.V
+	var index *port.Cells = port.NewCells()
+	var alpha *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var raw *port.Cells = port.NewCells()
+	var dict *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var palette *port.Cells = port.NewCells()
+	var z *port.Cells = port.NewCells()
+	var az *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var head *port.Cells = port.NewCells()
+	var prev *port.Cells = port.NewCells()
+	var best *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var status int32 = gif.GfFirstFrame(b, index, alpha, out, raw, dict, stack)
+	if (status != gif.GfOk()) && (status != -1) {
+		return 0
+	}
+	gif.GfPalette(b, index, palette)
+	deflate.DzZlib(index, z, tmp, state, head, prev, best, tokens)
+	rowV[0] = port.CellsLen(data)
+	rowV[1] = port.CellsLen(z)
+	rowV[2] = gif.GfCanvasWidth(b)
+	rowV[3] = gif.GfCanvasHeight(b)
+	rowV[4] = 1
+	rowV[6] = pdfdl.PdKindDecoded()
+	rowV[7] = 8
+	svgasset.SaCopy(z, 0, port.CellsLen(z), data)
+	rowV[8] = port.CellsLen(data)
+	rowV[9] = port.CellsLen(palette)
+	svgasset.SaCopy(palette, 0, port.CellsLen(palette), data)
+	if status == gif.GfOk() {
+		deflate.DzZlib(alpha, az, tmp, state, head, prev, best, tokens)
+		rowV[10] = port.CellsLen(data)
+		rowV[11] = port.CellsLen(az)
+		rowV[12] = 8
+		svgasset.SaCopy(az, 0, port.CellsLen(az), data)
+	}
+	return 1
+}
+
+func icJp2Row(b []byte, data *port.Cells, row *port.Cells) int32 {
+	rowV := row.V
+	if jp2.JxStatus(b) != jp2.JxOk() {
+		return 0
+	}
+	rowV[0] = port.CellsLen(data)
+	rowV[1] = port.BlobLen(b)
+	rowV[2] = jp2.JxWidth(b)
+	rowV[3] = jp2.JxHeight(b)
+	rowV[4] = jp2.JxChannels(b)
+	rowV[6] = pdfdl.PdKindJpx()
+	rowV[7] = jp2.JxDepth(b)
+	rowV[12] = jp2.JxOpacity(b)
+	var j int32 = 0
+	for j < port.BlobLen(b) {
+		port.CellsPush(data, port.BlobU8(b, j))
+		j += 1
+	}
+	return 1
+}
 
 func IcImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *port.Cells) int32 {
 	port.CellsDrop(row, 0)
@@ -80,6 +147,12 @@ func IcImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *por
 		return 1
 	}
 	var k int32 = kwtable.KwIndex(kind, 0, port.BlobLen(kind), kwtable.KwtImageKind())
+	if k == 2 {
+		return icGifRow(b, data, row)
+	}
+	if k == 3 {
+		return icJp2Row(b, data, row)
+	}
 	if k == 0 {
 		port.CellsSet(row, 0, port.CellsLen(data))
 		port.CellsSet(row, 1, port.BlobLen(b))
@@ -90,6 +163,7 @@ func IcImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *por
 		port.CellsSet(row, 5, jpeg.JgInverted(b))
 		port.CellsSet(row, 6, pdfdl.PdKindJpeg())
 		port.CellsSet(row, 7, 8)
+		port.CellsSet(row, 12, jpeg.JgOrientation(b))
 		var j int32 = 0
 		for j < port.BlobLen(b) {
 			port.CellsPush(data, port.BlobU8(b, j))

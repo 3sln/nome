@@ -179,9 +179,9 @@ public static class Paintfill {
         // background is `transparent` with no image, the first `body` child's
         // background is the canvas's instead and the body's used value is
         // transparent. The canvas paints from the root's row (`ep-canvas`), so
-        // the body's colour moves there. A body WITH an image keeps its own
-        // background for now: canvas images are not yet painted. Answers the
-        // body box that gave its colour, or -1.
+        // the body's colour moves there; its images go with it since B6
+        // (`pf-canvas-fixed` paints them over the canvas). Answers the body
+        // box that gave its colour, or -1.
         if (Boxtree.BxCount(boxes) < 2) {
             return -1;
         }
@@ -224,9 +224,6 @@ public static class Paintfill {
         if (PfClearColour(@out, body) == 1) {
             return -1;
         }
-        if (PfNoImage(t, rows, Boxtree.BxAt(boxes, body, Boxtree.BfEl())) == 0) {
-            return -1;
-        }
         int from = body * Dlbuild.BgStride();
         int to = root * Dlbuild.BgStride();
         nome.Port.CellsSet(@out, to, nome.Port.CellsAt(@out, from));
@@ -234,6 +231,79 @@ public static class Paintfill {
         nome.Port.CellsSet(@out, from, Dlbuild.BgNone());
         nome.Port.CellsSet(@out, from + 1, 0);
         return body;
+    }
+    internal static int PfCanvasMark(nome.Port.Cells lattice, int box) {
+        // Every layer of `box` becomes a canvas layer: a `fixed` one
+        // `db-canvas-fixed`, any other `db-canvas-of` its origin box.
+        int row = box;
+        int depth = 0;
+        int marked = 0;
+        while ((row >= 0) && (depth < 64)) {
+            int at = (row * Dlbuild.BiStride()) + 17;
+            if ((at + 2) >= nome.Port.CellsLen(lattice)) {
+                return marked;
+            }
+            if (nome.Port.CellsAt(lattice, at - 17) >= 0) {
+                if (nome.Port.CellsAt(lattice, at) == Dlbuild.DbFixed()) {
+                    nome.Port.CellsSet(lattice, at, Dlbuild.DbCanvasFixed());
+                } else if (nome.Port.CellsAt(lattice, at) >= 0) {
+                    nome.Port.CellsSet(lattice, at, Dlbuild.DbCanvasOf(nome.Port.CellsAt(lattice, at)));
+                }
+                marked += 1;
+            }
+            row = nome.Port.CellsAt(lattice, at + 2) - 1;
+            depth += 1;
+        }
+        return marked;
+    }
+    public static int PfCanvasFixed(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells colours, nome.Port.Cells lattice) {
+        // B6, css-backgrounds-3 S2.11.1: the root's background `covers the
+        // entire canvas` -- `anchored ... at the same point as it would be
+        // if it was painted only for the root element itself` (CSS 2.1
+        // 14.2) -- and S2.11.2 gives the canvas the first `body` child's
+        // when the root's is transparent with no image. The canvas is the
+        // page area of every page (css-page-3 3.1). Each such layer's
+        // lattice origin is marked a canvas one (`db-canvas-fixed`, or
+        // `db-canvas-of` its origin box): painted over the page area, and
+        // positioned in it when `fixed` -- CSS 2.1 14.2.1's watermark,
+        // `replicated on every page`. Answers how many layers it marked.
+        if (Boxtree.BxCount(boxes) < 1) {
+            return 0;
+        }
+        int rel = Boxtree.BxAt(boxes, 0, Boxtree.BfEl());
+        int marked = 0;
+        int b = 1;
+        int body = -1;
+        if (rel < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, rel, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, rel, Dom.NfTag()) != Tags.TagHtml()) {
+            return 0;
+        }
+        marked = PfCanvasMark(lattice, 0);
+        if (PfNoImage(t, rows, rel) == 0) {
+            return marked;
+        }
+        // The root's OWN colour, not the row: `pf-canvas-propagate` may
+        // have moved the body's there already.
+        nome.Port.Cells col = nome.Port.NewCells();
+        if (PfColour(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), col, rel, Usedtext.UsBackgroundColor()) == 1) {
+            return marked;
+        }
+        while ((b < Boxtree.BxCount(boxes)) && (body < 0)) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if ((el >= 0) && ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && ((Dom.NodeAt(nodes, el, Dom.NfParent()) == rel) && (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagBody())))) {
+                body = b;
+            }
+            b += 1;
+        }
+        if (body < 0) {
+            return marked;
+        }
+        return marked + PfCanvasMark(lattice, body);
     }
     public static int PfBackgrounds(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells col, nome.Port.Cells item, nome.Port.Cells @out) {
         // `nome.dlbuild`'s colour arena, `bg-stride` cells a box: the
@@ -1106,7 +1176,13 @@ public static class Paintfill {
                         nome.Port.CellsPush(under, nome.Port.CellsAt(pos, c));
                         c += 1;
                     }
-                    nome.Port.CellsPush(under, Usedtext.UtBoxCode(t, rows, item, el, Usedtext.UsBackgroundOrigin(), k, Clip.CpPadding()));
+                    // B6: a `fixed` layer's origin cell is -1 (`db-fixed`):
+                    // its positioning area is the page's, not a box's.
+                    if (Usedtext.UtBgFixed(t, rows, item, el, k) == 1) {
+                        nome.Port.CellsPush(under, -1);
+                    } else {
+                        nome.Port.CellsPush(under, Usedtext.UtBoxCode(t, rows, item, el, Usedtext.UsBackgroundOrigin(), k, Clip.CpPadding()));
+                    }
                     nome.Port.CellsPush(under, Usedtext.UtBoxCode(t, rows, item, el, Usedtext.UsBackgroundClip(), k, Clip.CpBorder()));
                     nome.Port.CellsPush(under, link);
                     // THE TOP LAYER MOVES TO THE BOX'S OWN ROW.

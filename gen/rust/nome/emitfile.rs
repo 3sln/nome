@@ -516,6 +516,11 @@ pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port:
     while page < pages {
         let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tape, paintindex, geo, tags);
+        // B6: the page background layers too, numbered as `ep-pages-fields`
+        // numbers them, so a vector page picture is prepared at its tile.
+        let pkeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let pcount: i32 = ep_page_bg_keys(geo, pkeys);
+        ep_page_bg_images(geo, page, tape, ((((pictures).len() as i32) / 3) - bgbase) - pcount);
         si_project(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, prepared);
         page += 1;
     }

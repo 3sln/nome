@@ -56,8 +56,10 @@ The counts below derive from committed expectations, not a new WPT run.
 | Backdrop filters | unsupported | Recognized grammar has no production backdrop filter painter. | [D1186](../ROADMAP.md#decisions-log), [ROADMAP.md#parking-lot](../ROADMAP.md#parking-lot), [docs/research/css-filters.md](../docs/research/css-filters.md) |
 | Animation and transitions | unsupported | Static document engine: no animation timeline or script execution. | [SPEC.md#4-no-script-stated-as-a-boundary](../SPEC.md#4-no-script-stated-as-a-boundary) |
 | Static form controls | partial | Static values and native shells; no live UI. The forms: interactive setting adds fillable AcroForm fields. | [D1187](../ROADMAP.md#decisions-log), [docs/research/static-form-controls.md](../docs/research/static-form-controls.md), [D1294](../ROADMAP.md#decisions-log), [docs/settings.md](../docs/settings.md) |
+| Fixed backgrounds and canvas images | partial | fixed is page-anchored (CSS 2.1 14.2.1): positioned in each page's page area, or the whole page box for @page; root/body layers paint over the canvas on every page. local is scroll. Margin-box background images are not painted. | [D1311](../ROADMAP.md#decisions-log), [D1312](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md) |
+| Image orientation | partial | JPEG EXIF Orientation 1-8 is honoured as from-image (the initial value); image-orientation: none is not implemented, and PNG/WebP EXIF is not read. | [D1310](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md) |
 | Nome extensions | admission only | Default off; admitted candidate properties do not implement pending P6.8 layout. PDF descriptors do move bytes. | [D1198](../ROADMAP.md#decisions-log), [ROADMAP.md#phase-6--what-print-adds](../ROADMAP.md#phase-6--what-print-adds), [docs/settings.md](../docs/settings.md) |
-| Images | partial | PNG/JPEG/JP2/GIF/WebP/SVG input; WebP animation prints its first canvas, not a timeline. | [D1162](../ROADMAP.md#decisions-log), [docs/research/webp.md](../docs/research/webp.md) |
+| Images | partial | PNG/JPEG/JP2/GIF/WebP/SVG input. GIF and WebP animations print their first frame, not a timeline; JP2 passes through as JPXDecode (not under PDF/A-1; a bare .j2k codestream is refused); JPEG EXIF orientation is applied. | [D1162](../ROADMAP.md#decisions-log), [D1309](../ROADMAP.md#decisions-log), [D1310](../ROADMAP.md#decisions-log), [docs/research/webp.md](../docs/research/webp.md) |
 | Resolver policy and bounds | implemented subset | Opt-in confined files and DNS-pinned HTTP, thirteen bounds, completed-stage time checks. Custom resolvers need their own policy. | [D1193](../ROADMAP.md#decisions-log), [D1194](../ROADMAP.md#decisions-log), [docs/security.md](../docs/security.md), [docs/limits.md](../docs/limits.md) |
 | Packaging, fonts and settings | local verification | Nine package hosts tested locally; publication pending. Imposition and duplex work; tagged n-up refuses. | [D1195](../ROADMAP.md#decisions-log), [D1196](../ROADMAP.md#decisions-log), [D1197](../ROADMAP.md#decisions-log), [D1198](../ROADMAP.md#decisions-log), [D1199](../ROADMAP.md#decisions-log), [D1200](../ROADMAP.md#decisions-log), [docs/settings.md](../docs/settings.md) |
 | Robustness and resource lifetime | bounded evidence | 50k-page experiment, font/hostile-input fixes and 86 four-host replay fixtures; not proof that all hostile inputs terminate. | [D1201](../ROADMAP.md#decisions-log), [D1202](../ROADMAP.md#decisions-log), [D1203](../ROADMAP.md#decisions-log), [D1204](../ROADMAP.md#decisions-log), [docs/research/fuzzing.md](../docs/research/fuzzing.md) |
@@ -94,7 +96,7 @@ their normal cascade rules. Feature status is attached by docs/support.edn.
 | 20 | `backdrop-filter` | no | no | none | unsupported; [D1186](../ROADMAP.md#decisions-log), [ROADMAP.md#parking-lot](../ROADMAP.md#parking-lot), [docs/research/css-filters.md](../docs/research/css-filters.md) |
 | 21 | `backface-visibility` | no | no | visible | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 22 | `background` | no | yes | — | partial; [D1160](../ROADMAP.md#decisions-log), [D1163](../ROADMAP.md#decisions-log), [docs/research/css-gradients.md](../docs/research/css-gradients.md) |
-| 23 | `background-attachment` | no | no | scroll | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
+| 23 | `background-attachment` | no | no | scroll | partial; [D1311](../ROADMAP.md#decisions-log), [D1312](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md) |
 | 24 | `background-blend-mode` | no | no | normal | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 25 | `background-clip` | no | no | border-box | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 26 | `background-color` | no | no | transparent | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
@@ -313,7 +315,7 @@ their normal cascade rules. Feature status is attached by docs/support.edn.
 | 239 | `hyphenate-character` | yes | no | auto | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 240 | `hyphenate-limit-chars` | yes | no | auto | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 241 | `hyphens` | yes | no | manual | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
-| 242 | `image-orientation` | yes | no | from-image | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
+| 242 | `image-orientation` | yes | no | from-image | partial; [D1310](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md) |
 | 243 | `image-rendering` | yes | no | auto | partial; [D1183](../ROADMAP.md#decisions-log), [D1184](../ROADMAP.md#decisions-log), [docs/research/css-blending.md](../docs/research/css-blending.md) |
 | 244 | `initial-letter` | no | no | normal | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 245 | `inline-size` | no | no | auto | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
@@ -636,7 +638,7 @@ The property table and curated status above govern the rendering claim.
 | `decoration-line` | `underline`, `overline`, `line-through` |
 | `decoration-style` | `solid`, `double`, `dotted`, `dashed`, `wavy` |
 | `link-attr` | `a`, `href` |
-| `image-kind` | `jpeg`, `png` |
+| `image-kind` | `jpeg`, `png`, `gif`, `jp2` |
 | `bookmark-state` | `closed` |
 | `table-word` | `collapse`, `separate`, `fixed`, `hide`, `colspan`, `rowspan`, `span`, `scope`, `row`, `col`, `rowgroup`, `colgroup` |
 | `footnote-word` | `auto`, `line`, `block`, `inline`, `compact` |
@@ -650,3 +652,4 @@ The property table and curated status above govern the rendering claim.
 | `text-overflow` | `clip`, `ellipsis` |
 | `text-justify` | `auto`, `none`, `inter-word`, `inter-character`, `distribute` |
 | `column-span` | `none`, `all` |
+| `bg-attachment` | `scroll`, `fixed`, `local` |

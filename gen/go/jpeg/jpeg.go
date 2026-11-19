@@ -422,6 +422,114 @@ func JgIcc(b []byte, out *port.Cells) int32 {
 	return found
 }
 
+func JgApp1() int32 {
+	return 225
+}
+
+func jgTiff16(b []byte, at int32, little int32) int32 {
+	if little == 1 {
+		return port.BlobU8(b, at) + (port.BlobU8(b, at+1) * 256)
+	}
+	return (port.BlobU8(b, at) * 256) + port.BlobU8(b, at+1)
+}
+
+func jgTiff32(b []byte, at int32, little int32) int32 {
+	// An IFD offset; one past 2^31 is no file this reads, so -1.
+	var hi int32 = jgTiff16(b, at+(2*little), little)
+	var lo int32 = jgTiff16(b, at+(2-(2*little)), little)
+	if hi >= 32768 {
+		return -1
+	}
+	return (hi * 65536) + lo
+}
+
+func jgExifOrientation(b []byte, at int32) int32 {
+	// The Orientation of the APP1 segment at `at`, or 0 when it is
+	// not an EXIF segment or names none.
+	if jgFits(b, at, 18) == 0 {
+		return 0
+	}
+	var n int32 = jgU16(b, at+2)
+	var end int32 = (at + 2) + n
+	var tiff int32 = at + 10
+	if jgFits(b, at+2, n) == 0 {
+		return 0
+	}
+	if (port.BlobU8(b, at+4) != 69) || (port.BlobU8(b, at+5) != 120) {
+		return 0
+	}
+	if (port.BlobU8(b, at+6) != 105) || (port.BlobU8(b, at+7) != 102) {
+		return 0
+	}
+	if (port.BlobU8(b, at+8) != 0) || (port.BlobU8(b, at+9) != 0) {
+		return 0
+	}
+	var little int32 = -1
+	if (port.BlobU8(b, tiff) == 73) && (port.BlobU8(b, tiff+1) == 73) {
+		little = 1
+	}
+	if (port.BlobU8(b, tiff) == 77) && (port.BlobU8(b, tiff+1) == 77) {
+		little = 0
+	}
+	if little < 0 {
+		return 0
+	}
+	if jgTiff16(b, tiff+2, little) != 42 {
+		return 0
+	}
+	var ifd int32 = jgTiff32(b, tiff+4, little)
+	if (ifd < 8) || (((tiff + ifd) + 2) > end) {
+		return 0
+	}
+	var count int32 = jgTiff16(b, tiff+ifd, little)
+	var k int32 = 0
+	for k < count {
+		var e int32 = ((tiff + ifd) + 2) + (k * 12)
+		if (e + 12) > end {
+			return 0
+		}
+		if jgTiff16(b, e, little) == 274 {
+			if jgTiff16(b, e+2, little) != 3 {
+				return 0
+			}
+			return jgTiff16(b, e+8, little)
+		}
+		k += 1
+	}
+	return 0
+}
+
+func JgOrientation(b []byte) int32 {
+	// EXIF Orientation, 1 to 8: the first EXIF APP1's, else 1.
+	var at int32 = JgStart(b)
+	var seen int32 = 0
+	for at >= 0 {
+		seen += 1
+		if seen > port.BlobLen(b) {
+			return 1
+		}
+		if jgFits(b, at, 2) == 0 {
+			return 1
+		}
+		if port.BlobU8(b, at+1) == JgApp1() {
+			var o int32 = jgExifOrientation(b, at)
+			if (o >= 1) && (o <= 8) {
+				return o
+			}
+		}
+		at = JgNext(b, at)
+	}
+	return 1
+}
+
+func JgTurned(b []byte) int32 {
+	// 1 when the orientation swaps width and height (5 to 8).
+	if JgOrientation(b) >= 5 {
+		return 1
+	}
+	return 0
+}
+
 func JgStatus(b []byte) int32 {
 	// Whether this file can go into a PDF as it stands.
 	var at int32 = JgFrame(b)

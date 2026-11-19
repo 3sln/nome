@@ -67,7 +67,7 @@
             [nome.sheetplan :refer [ip-check ip-plan ip-page ip-x ip-y ip-rect ip-page-at]]
             [nome.impose :refer [im-slots]]
             [nome.extension :refer [xn-duplex-flip]]
-            [nome.conform :refer [cn-part cn-ua cn-requires cn-req-unicode]]
+            [nome.conform :refer [cn-part cn-ua cn-requires cn-req-unicode cn-allows cn-jpx]]
             [nome.tagged :refer [st-enabled st-begin st-artifact st-emc st-write st-root-key st-mark-info
                                  st-parents-key st-lang-key st-string st-at st-annotation-owner st-contents]]
             [nome.pdffont :refer [pf-embed-set pf-compact pf-cmap]]
@@ -78,7 +78,7 @@
             [nome.cmap :refer [table-offset]]
             [nome.deflate :refer [dz-zlib]]
             [nome.pdfimage :refer [pi-jpeg-mode pi-samples-mode pi-jpeg pi-samples pi-png-predictor
-                                   pi-none]]
+                                   pi-none pi-jpx pi-oriented]]
             [nome.pngread :refer [pr-legal pr-channels pr-read pr-ok
                                   pr-colour-plane pr-alpha-plane
                                   pr-has-alpha pr-idat pr-colour pr-depth
@@ -600,7 +600,9 @@
 ;;     7    a sample image's bits per component
 ;;     8-9  where a palette's bytes begin, and how many -- nought for none
 ;;    10-11 where a SOFT MASK's stream begins, and how many -- nought for none
-;;    12    the soft mask's bits per component
+;;    12    the soft mask's bits per component -- or, for a JPEG (which has
+;;          no mask), its EXIF orientation 1-8 (B6), and for a JPEG 2000 1
+;;          when it carries an opacity channel
 ;;
 ;; which the host reads with `jg-*` and `pr-*` because the host has the image as a
 ;; `Blob` and this module has every image concatenated. A JPEG's stream is the
@@ -629,6 +631,11 @@
  (if (or (== kind 4) (== kind 5)) (return 1)) (return 0))
 (defn ^:pub ^I32 pd-kind-jpeg [] (return 0))
 (defn ^:pub ^I32 pd-kind-samples [] (return 1))
+(defn ^:pub ^I32 pd-kind-jpx []
+  (comment "A JPEG 2000 file passed through whole as `JPXDecode` (SPEC 2.3,")
+  (comment "ISO 32000-1 7.4.9): cell 4 its channel count, 7 its depth, and 12")
+  (comment "1 when it carries an opacity channel (`SMaskInData`).")
+  (return 6))
 (defn ^:pub ^I32 pd-kind-decoded []
   (comment "A PNG that could not pass through (`pd-png-passes`), decoded by")
   (comment "`pd-png-decode` into planes this module deflated: the same")
@@ -2155,6 +2162,9 @@
    (if (>= (pd-image-cell images id 5) 8)
     (let [^I32 program (- (quot (pd-image-cell images id 5) 8) 1) ^I32 space (fp-space image-data program (pd-image-cell images id 4) out xref)]
      (if (< space 0) (return -1)) (set colour-space (- -2 space))))
+  (if (== (pd-image-cell images id 6) (pd-kind-jpx))
+    (return (pi-jpx body (pd-image-cell images id 2) (pd-image-cell images id 3)
+                    (pd-image-cell images id 12) out xref)))
   (if (!= (pd-image-cell images id 6) (pd-kind-jpeg))
     (let [^:mut ^I32 smask -1
           ^:mut ^I32 predictor (pi-png-predictor)]
@@ -2173,10 +2183,13 @@
                           (pd-image-cell images id 4)
                           (pd-image-cell images id 7)
                           predictor smask colour-space palette (pd-image-sampling images id) out xref))))
-  (return (pi-jpeg-mode body (pd-image-cell images id 2)
+  (let [^I32 jpeg (pi-jpeg-mode body (pd-image-cell images id 2)
                    (pd-image-cell images id 3)
                    (pd-image-cell images id 4)
-                   (rem (pd-image-cell images id 5) 2) colour-space (pd-image-sampling images id) out xref))))
+                   (rem (pd-image-cell images id 5) 2) colour-space (pd-image-sampling images id) out xref)]
+    (comment "B6: a JPEG's EXIF orientation (cell 12) turns it in a form.")
+    (if (< jpeg 0) (return -1))
+    (return (pi-oriented jpeg (pd-image-cell images id 12) out xref)))))
 
 (defn ^I32 pd-pdfa-1 []
   (comment "1 under a PDF/A-1 claim (B4: CIDSet, a classic table).")
@@ -3371,6 +3384,9 @@
                   (if (> (pd-image-cell images im 11) 0) (set transparency 1)))
                 (if (and (== (pd-image-cell images im 6) (pd-kind-jpeg))
                          (== (pd-image-cell images im 4) 4)) (set cmyk 1))
+                (if (== (pd-image-cell images im 6) (pd-kind-jpx))
+                  (do (if (== (cn-allows (sk-claim) (cn-jpx)) 0) (panic "PDF/A-1 forbids JPXDecode"))
+                      (if (== (pd-image-cell images im 12) 1) (set transparency 1))))
                 (if (and (== (pd-vector-kind (pd-image-cell images im 6)) 0) (== (pd-image-sampling images im) 2)) (panic "PDF/A forbids image interpolation"))
                 (set im (+ im 1))))
           (pm-refuse (pm-issue (sk-claim) meta tags transparency cmyk))))

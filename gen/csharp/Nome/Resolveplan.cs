@@ -550,12 +550,32 @@ public static class Resolveplan {
             nome.Port.BytesPush(kind, 110);
             nome.Port.BytesPush(kind, 103);
         } else if (Jpeg.JgStart(b) >= 0) {
-            nome.Port.CellsPush(info, Jpeg.JgWidth(b));
-            nome.Port.CellsPush(info, Jpeg.JgHeight(b));
+            // B6: EXIF orientations 5-8 turn the picture a quarter, so
+            // its natural size is the stored one swapped (css-images-3).
+            if (Jpeg.JgTurned(b) == 1) {
+                nome.Port.CellsPush(info, Jpeg.JgHeight(b));
+                nome.Port.CellsPush(info, Jpeg.JgWidth(b));
+            } else {
+                nome.Port.CellsPush(info, Jpeg.JgWidth(b));
+                nome.Port.CellsPush(info, Jpeg.JgHeight(b));
+            }
             nome.Port.BytesPush(kind, 106);
             nome.Port.BytesPush(kind, 112);
             nome.Port.BytesPush(kind, 101);
             nome.Port.BytesPush(kind, 103);
+        } else if (Gif.GfVersion(b) >= 0) {
+            // B6: a GIF's natural size is its logical screen, §18.
+            nome.Port.CellsPush(info, Gif.GfCanvasWidth(b));
+            nome.Port.CellsPush(info, Gif.GfCanvasHeight(b));
+            nome.Port.BytesPush(kind, 103);
+            nome.Port.BytesPush(kind, 105);
+            nome.Port.BytesPush(kind, 102);
+        } else if (Jp2.JxStatus(b) == Jp2.JxOk()) {
+            nome.Port.CellsPush(info, Jp2.JxWidth(b));
+            nome.Port.CellsPush(info, Jp2.JxHeight(b));
+            nome.Port.BytesPush(kind, 106);
+            nome.Port.BytesPush(kind, 112);
+            nome.Port.BytesPush(kind, 50);
         } else if (Svgasset.SaRead(b, info) == 1) {
             nome.Port.BytesPush(kind, 115);
             nome.Port.BytesPush(kind, 118);
@@ -580,7 +600,7 @@ public static class Resolveplan {
             nome.Port.BytesPush(kind, 103);
             return 1;
         }
-        if ((Webp.WpSignature(b) == 1) || (Pngread.PrSignature(b) == 1) || (Jpeg.JgStart(b) >= 0)) {
+        if (((Webp.WpSignature(b) == 1) || (Pngread.PrSignature(b) == 1)) || ((Jpeg.JgStart(b) >= 0) || ((Gif.GfVersion(b) >= 0) || (Jp2.JxStatus(b) == Jp2.JxOk())))) {
             return RpImage(b, info, kind);
         }
         int result = Svgcache.ScRead(cache, identity, @base, mode, b, info);

@@ -176,6 +176,7 @@ public static class Emitloop {
         Formpaint.FpShells(radii, colours, borders, Dlbuild.BgStride(), Dlbuild.BsStride(), Dlbuild.BsSideStride());
         Paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, images);
         Paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, lattice);
+        Paintfill.PfCanvasFixed(boxes, nodes, t, rows, colours, lattice);
         int ba = Borderimage.BePrefix(lattice);
         while ((ba + Borderimage.BeStride()) < nome.Port.CellsLen(lattice)) {
             int owner = nome.Port.CellsAt(lattice, ba);
@@ -308,6 +309,14 @@ public static class Emitloop {
             row = 1;
         }
         return Footpayload.FpdPageGeo(geo, page, field, nome.Port.CellsAt(geo, (row * Pagectx.PcxGeoStride()) + field));
+    }
+    internal static int EpAreaOf(nome.Port.Cells geo, int page, int field) {
+        // The page area's width or height on `page` (B6: what a `fixed`
+        // background layer is positioned in), or 0 with no geometry.
+        if (nome.Port.CellsLen(geo) < (2 * Pagectx.PcxGeoStride())) {
+            return 0;
+        }
+        return EpCanvasGeo(geo, page, field);
     }
     public static int EpCanvas(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells geo, int page, nome.Port.Cells tape) {
         // Prepends the page's canvas fill to `tape`; answers 1 if it did.
@@ -535,6 +544,8 @@ public static class Emitloop {
     public static int EpTaggedPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo, nome.Port.Cells tags) {
         int @base = Pagectx.PcxGeoBase(geo);
         int wrote = 0;
+        int aw = EpAreaOf(geo, page, Pagectx.PcxGeoAreaWidth());
+        int ah = EpAreaOf(geo, page, Pagectx.PcxGeoAreaHeight());
         if ((nome.Port.CellsLen(geo) > @base) && (nome.Port.CellsAt(geo, @base) == Pagectx.PcxFootnoteTapeMarker())) {
             nome.Port.Cells main = nome.Port.NewCells();
             nome.Port.Cells ownedIndex = nome.Port.NewCells();
@@ -544,9 +555,9 @@ public static class Emitloop {
             if (shared == 0) {
                 EpCopy(index, ownedIndex);
                 nome.Port.CellsPush(ownedIndex, Dlbuild.DbOwnedMarker());
-                wrote = Dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, ownedIndex);
+                wrote = Dlbuild.DbPageArea(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, ownedIndex, aw, ah);
             } else {
-                wrote = Dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index);
+                wrote = Dlbuild.DbPageArea(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index, aw, ah);
             }
             nome.Port.CellsDrop(tape, 0);
             if (shared == 1) {
@@ -560,7 +571,7 @@ public static class Emitloop {
             int suffix = EpAppendPageTape(geo, after, page, tape);
             wrote += suffix;
         } else {
-            wrote = Dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index);
+            wrote = Dlbuild.DbPageArea(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index, aw, ah);
             int margin = EpAppendPageTape(geo, @base, page, tape);
             wrote += margin;
         }
@@ -864,6 +875,9 @@ public static class Emitloop {
         nome.Port.Cells kseen = nome.Port.NewCells();
         nome.Port.Cells pairs = nome.Port.NewCells();
         int gspan = Pdfdl.PdWidthSpan();
+        nome.Port.Cells pkeys = nome.Port.NewCells();
+        int pcount = EpPageBgKeys(geo, pkeys);
+        int pidbase = ((nome.Port.CellsLen(imgrows) / Pdfdl.PdImageStride()) - bgbase) - pcount;
         int pg = 0;
         // Both tables cleared in one growth each (`cells-fill`): `kseen` is
         // a face's whole glyph span, ~1M cells for fourteen faces, and a
@@ -875,10 +889,9 @@ public static class Emitloop {
             nome.Port.Cells shift = nome.Port.NewCells();
             int at = 0;
             EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
-            // CD29: the page background images, whose pictures are the last.
-            nome.Port.Cells pkeys = nome.Port.NewCells();
-            int pcount = EpPageBgKeys(geo, pkeys);
-            int pidbase = ((nome.Port.CellsLen(imgrows) / Pdfdl.PdImageStride()) - bgbase) - pcount;
+            // CD29: the page background images, whose pictures are the last
+            // of the pictures -- counted BEFORE the first page, since a vector
+            // picture's variants (`si-variants-budget`) append rows (B6).
             EpPageBgImages(geo, pg, tape, pidbase);
             if (Shadowvalue.SvStart(radii) < nome.Port.CellsLen(radii)) {
                 Shadowraster.SrExpandBudget(tape, faces, imgbytes, imgrows, limitBudget);

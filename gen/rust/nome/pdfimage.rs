@@ -381,6 +381,61 @@ pub fn pi_samples_mode(body: &mut crate::port::Cells, w: i32, h: i32, components
     pw_close(out);
     return obj;
 }
+pub(crate) static PI_FORM_BYTES: [i32; 111] = [
+    60, 60, 32, 47, 84, 121, 112, 101, 32, 47, 88, 79, 98, 106, 101, 99,
+    116, 32, 47, 83, 117, 98, 116, 121, 112, 101, 32, 47, 70, 111, 114, 109,
+    32, 47, 66, 66, 111, 120, 32, 91, 32, 48, 32, 48, 32, 49, 32, 49,
+    32, 93, 32, 47, 82, 101, 115, 111, 117, 114, 99, 101, 115, 32, 60, 60,
+    32, 47, 88, 79, 98, 106, 101, 99, 116, 32, 60, 60, 32, 47, 73, 48,
+    32, 32, 62, 62, 32, 62, 62, 32, 47, 76, 101, 110, 103, 116, 104, 32,
+    32, 62, 62, 32, 99, 109, 32, 47, 73, 48, 32, 68, 111, 32, 81
+];
+pub(crate) static PI_FORM_SPANS: [i32; 8] = [0, 81, 81, 15, 96, 3, 99, 12];
+pub(crate) static PI_TURNS: [i32; 48] = [
+    1, 0, 0, 1, 0, 0, -1, 0, 0, 1, 1, 0, -1, 0, 0, -1,
+    1, 1, 1, 0, 0, -1, 0, 1, 0, -1, -1, 0, 1, 1, 0, -1,
+    1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, -1, 0, 1, 0
+];
+pub(crate) fn pi_form_literal(mut out: &mut crate::port::Cells, word: i32) -> i32 {
+    let begin: i32 = PI_FORM_SPANS[(word * 2) as usize];
+    let n: i32 = PI_FORM_SPANS[((word * 2) + 1) as usize];
+    let mut k: i32 = 0;
+    while k < n {
+        crate::port::cells_push(out, PI_FORM_BYTES[(begin + k) as usize]);
+        k += 1;
+    }
+    return 0;
+}
+pub fn pi_oriented(image: i32, orientation: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+    // The form that draws XObject `image` turned by EXIF `orientation`;
+    // answers its object number, or `image` itself for 1 or a value
+    // outside 1..8 (nothing to turn).
+    if (orientation <= 1) || (orientation > 8) {
+        return image;
+    }
+    let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let at: i32 = (orientation - 1) * 6;
+    let mut k: i32 = 0;
+    crate::port::cells_push(body, 113);
+    crate::port::cells_push(body, 32);
+    while k < 6 {
+        pw_int(body, PI_TURNS[(at + k) as usize]);
+        crate::port::cells_push(body, 32);
+        k += 1;
+    }
+    crate::port::cells_drop(body, crate::port::cells_len(body) - 1);
+    pi_form_literal(body, 3);
+    let n: i32 = pw_open(out, xref);
+    pi_form_literal(out, 0);
+    pw_ref(out, image);
+    pi_form_literal(out, 1);
+    pw_int(out, crate::port::cells_len(body));
+    pi_form_literal(out, 2);
+    pw_line(out);
+    pw_stream(out, body);
+    pw_close(out);
+    return n;
+}
 pub fn pi_samples(body: &mut crate::port::Cells, w: i32, h: i32, components: i32, depth: i32, predictor: i32, smask: i32, icc: i32, palette: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     return pi_samples_mode(body, w, h, components, depth, predictor, smask, icc, palette, 0, out, xref);
 }

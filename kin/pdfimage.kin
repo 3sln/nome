@@ -19,7 +19,7 @@
 ;; reader of a format that already has one.
 (ns nome.pdfimage
   (:require [nome.imagerender :refer [ir-key]]
-            [nome.lang :refer [I32 Cells]]
+            [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.pdfwrite :refer [pw-int pw-open pw-close pw-begin pw-ref
                                    pw-hex-string pw-dict-open
@@ -35,8 +35,8 @@
                                    fw-decode-parms fw-predictor fw-colors
                                    fw-columns fw-indexed fw-smask
                                    fw-icc-based fw-n]]
-            [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != rem quot and]]))
+            [kin.lang :refer [defn defdata return let set while if comment do
+                              + - * < > <= >= == != rem quot and or]]))
 
 (defn ^:pub ^I32 pi-depth []
   (comment "`BitsPerComponent`: eight, and eight only. A JPEG this can")
@@ -414,6 +414,53 @@
       (pw-stream out body)
       (pw-close out)
       (return obj))))
+
+;; ----------------------------------------------------- an oriented picture
+;;
+;; B6: css-images-3 `image-orientation: from-image`. A JPEG passes through
+;; whole (SPEC 2.3), so its EXIF rotation cannot be baked into its samples:
+;; it is a FORM XObject that draws the image through the orientation's matrix
+;; in the same unit square (ISO 32000-1 8.10: a form's `/BBox [0 0 1 1]`),
+;; so every caller that paints the picture's `Do` -- an `img`, a background
+;; tile, a border image -- paints it turned, with no caller knowing.
+;;
+;; THE EIGHT MATRICES, from where the stored picture's pixel (u, v) -- v down
+;; -- must land on the display (TIFF 6.0 Orientation; EXIF 2.32 4.6.4): 1
+;; (u,v), 2 (1-u,v), 3 (1-u,1-v), 4 (u,1-v), 5 (v,u), 6 (1-v,u), 7 (1-v,1-u),
+;; 8 (v,1-u); written in the unit square's own y-up space.
+(defdata pi-form-bytes :emitter kin.lang/flat-array :data [60 60 32 47 84 121 112 101 32 47 88 79 98 106 101 99 116 32 47 83 117 98 116 121 112 101 32 47 70 111 114 109 32 47 66 66 111 120 32 91 32 48 32 48 32 49 32 49 32 93 32 47 82 101 115 111 117 114 99 101 115 32 60 60 32 47 88 79 98 106 101 99 116 32 60 60 32 47 73 48 32 32 62 62 32 62 62 32 47 76 101 110 103 116 104 32 32 62 62 32 99 109 32 47 73 48 32 68 111 32 81] :accessors {^I32 pi-form-byte [^I32 ignored ^I32 at]})
+(defdata pi-form-spans :emitter kin.lang/flat-array :data [0 81 81 15 96 3 99 12] :accessors {^I32 pi-form-span [^I32 ignored ^I32 at]})
+(defdata pi-turns :emitter kin.lang/flat-array
+  :data [1 0 0 1 0 0  -1 0 0 1 1 0  -1 0 0 -1 1 1  1 0 0 -1 0 1
+         0 -1 -1 0 1 1  0 -1 1 0 0 1  0 1 1 0 0 0  0 1 -1 0 1 0]
+  :accessors {^I32 pi-turn [^I32 ignored ^I32 at]})
+
+(defn ^I32 pi-form-literal [^:mut ^Cells out ^I32 word]
+  (let [^I32 begin (pi-form-span 0 (* word 2)) ^I32 n (pi-form-span 0 (+ (* word 2) 1)) ^:mut ^I32 k 0]
+    (while (< k n) (do (cells-push out (pi-form-byte 0 (+ begin k))) (set k (+ k 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pi-oriented [^I32 image ^I32 orientation ^:mut ^Cells out ^:mut ^Cells xref]
+  (comment "The form that draws XObject `image` turned by EXIF `orientation`;")
+  (comment "answers its object number, or `image` itself for 1 or a value")
+  (comment "outside 1..8 (nothing to turn).")
+  (if (or (<= orientation 1) (> orientation 8)) (return image))
+  (let [^Cells body (new-cells) ^I32 at (* (- orientation 1) 6) ^:mut ^I32 k 0]
+    (cells-push body 113) (cells-push body 32)
+    (while (< k 6)
+      (do (pw-int body (pi-turn 0 (+ at k))) (cells-push body 32) (set k (+ k 1))))
+    (cells-drop body (- (cells-len body) 1))
+    (pi-form-literal body 3)
+    (let [^I32 n (pw-open out xref)]
+      (pi-form-literal out 0)
+      (pw-ref out image)
+      (pi-form-literal out 1)
+      (pw-int out (cells-len body))
+      (pi-form-literal out 2)
+      (pw-line out)
+      (pw-stream out body)
+      (pw-close out)
+      (return n))))
 
 ;; ------------------------------------------------------------- the probe
 

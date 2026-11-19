@@ -568,6 +568,13 @@ func PdKindSamples() int32 {
 	return 1
 }
 
+func PdKindJpx() int32 {
+	// A JPEG 2000 file passed through whole as `JPXDecode` (SPEC 2.3,
+	// ISO 32000-1 7.4.9): cell 4 its channel count, 7 its depth, and 12
+	// 1 when it carries an opacity channel (`SMaskInData`).
+	return 6
+}
+
 func PdKindDecoded() int32 {
 	// A PNG that could not pass through (`pd-png-passes`), decoded by
 	// `pd-png-decode` into planes this module deflated: the same
@@ -2742,6 +2749,9 @@ func pdXobject(fonts *port.Cells, images *port.Cells, imageData *port.Cells, id 
 		}
 		colourSpace = -2 - space
 	}
+	if pdImageCell(images, id, 6) == PdKindJpx() {
+		return pdfimage.PiJpx(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 12), out, xref)
+	}
 	if pdImageCell(images, id, 6) != PdKindJpeg() {
 		var smask int32 = -1
 		var predictor int32 = pdfimage.PiPngPredictor()
@@ -2757,7 +2767,12 @@ func pdXobject(fonts *port.Cells, images *port.Cells, imageData *port.Cells, id 
 		}
 		return pdfimage.PiSamplesMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, colourSpace, palette, PdImageSampling(images, id), out, xref)
 	}
-	return pdfimage.PiJpegMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5)%2, colourSpace, PdImageSampling(images, id), out, xref)
+	var jpeg int32 = pdfimage.PiJpegMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5)%2, colourSpace, PdImageSampling(images, id), out, xref)
+	// B6: a JPEG's EXIF orientation (cell 12) turns it in a form.
+	if jpeg < 0 {
+		return -1
+	}
+	return pdfimage.PiOriented(jpeg, pdImageCell(images, id, 12), out, xref)
 }
 
 func pdPdfa1() int32 {
@@ -4163,6 +4178,14 @@ func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cel
 			}
 			if (pdImageCell(images, im, 6) == PdKindJpeg()) && (pdImageCell(images, im, 4) == 4) {
 				cmyk = 1
+			}
+			if pdImageCell(images, im, 6) == PdKindJpx() {
+				if conform.CnAllows(settings.SkClaim(), conform.CnJpx()) == 0 {
+					panic("PDF/A-1 forbids JPXDecode")
+				}
+				if pdImageCell(images, im, 12) == 1 {
+					transparency = 1
+				}
 			}
 			if (PdVectorKind(pdImageCell(images, im, 6)) == 0) && (PdImageSampling(images, im) == 2) {
 				panic("PDF/A forbids image interpolation")

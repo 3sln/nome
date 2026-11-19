@@ -222,6 +222,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	formpaint.FpShells(radii, colours, borders, dlbuild.BgStride(), dlbuild.BsStride(), dlbuild.BsSideStride())
 	paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, images)
 	paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, lattice)
+	paintfill.PfCanvasFixed(boxes, nodes, t, rows, colours, lattice)
 	var ba int32 = borderimage.BePrefix(lattice)
 	for (ba + borderimage.BeStride()) < port.CellsLen(lattice) {
 		var owner int32 = port.CellsAt(lattice, ba)
@@ -366,6 +367,16 @@ func epCanvasGeo(geo *port.Cells, page int32, field int32) int32 {
 		row = 1
 	}
 	return footpayload.FpdPageGeo(geo, page, field, geoV[(row*pagectx.PcxGeoStride())+field])
+}
+
+func epAreaOf(geo *port.Cells, page int32, field int32) int32 {
+	geoV := geo.V
+	// The page area's width or height on `page` (B6: what a `fixed`
+	// background layer is positioned in), or 0 with no geometry.
+	if int32(len(geoV)) < (2 * pagectx.PcxGeoStride()) {
+		return 0
+	}
+	return epCanvasGeo(geo, page, field)
 }
 
 func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int32, tape *port.Cells) int32 {
@@ -604,6 +615,8 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 	tagsV := tags.V
 	var base int32 = pagectx.PcxGeoBase(geo)
 	var wrote int32 = 0
+	var aw int32 = epAreaOf(geo, page, pagectx.PcxGeoAreaWidth())
+	var ah int32 = epAreaOf(geo, page, pagectx.PcxGeoAreaHeight())
 	if (int32(len(geoV)) > base) && (geoV[base] == pagectx.PcxFootnoteTapeMarker()) {
 		var main *port.Cells = port.NewCells()
 		var ownedIndex *port.Cells = port.NewCells()
@@ -613,9 +626,9 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 		if shared == 0 {
 			EpCopy(index, ownedIndex)
 			port.CellsPush(ownedIndex, dlbuild.DbOwnedMarker())
-			wrote = dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, ownedIndex)
+			wrote = dlbuild.DbPageArea(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, ownedIndex, aw, ah)
 		} else {
-			wrote = dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index)
+			wrote = dlbuild.DbPageArea(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index, aw, ah)
 		}
 		port.CellsDrop(tape, 0)
 		if shared == 1 {
@@ -629,7 +642,7 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 		var suffix int32 = epAppendPageTape(geo, after, page, tape)
 		wrote += suffix
 	} else {
-		wrote = dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index)
+		wrote = dlbuild.DbPageArea(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index, aw, ah)
 		var margin int32 = epAppendPageTape(geo, base, page, tape)
 		wrote += margin
 	}
@@ -953,6 +966,9 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	var kseen *port.Cells = port.NewCells()
 	var pairs *port.Cells = port.NewCells()
 	var gspan int32 = pdfdl.PdWidthSpan()
+	var pkeys *port.Cells = port.NewCells()
+	var pcount int32 = EpPageBgKeys(geo, pkeys)
+	var pidbase int32 = ((port.CellsLen(imgrows) / pdfdl.PdImageStride()) - bgbase) - pcount
 	var pg int32 = 0
 	// Both tables cleared in one growth each (`cells-fill`): `kseen` is
 	// a face's whole glyph span, ~1M cells for fourteen faces, and a
@@ -964,10 +980,9 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 		var shift *port.Cells = port.NewCells()
 		var at int32 = 0
 		EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags)
-		// CD29: the page background images, whose pictures are the last.
-		var pkeys *port.Cells = port.NewCells()
-		var pcount int32 = EpPageBgKeys(geo, pkeys)
-		var pidbase int32 = ((port.CellsLen(imgrows) / pdfdl.PdImageStride()) - bgbase) - pcount
+		// CD29: the page background images, whose pictures are the last
+		// of the pictures -- counted BEFORE the first page, since a vector
+		// picture's variants (`si-variants-budget`) append rows (B6).
 		EpPageBgImages(geo, pg, tape, pidbase)
 		if shadowvalue.SvStart(radii) < port.CellsLen(radii) {
 			shadowraster.SrExpandBudget(tape, faces, imgbytes, imgrows, limitBudget)

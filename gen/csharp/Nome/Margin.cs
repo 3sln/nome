@@ -2373,6 +2373,19 @@ public static class Margin {
         }
         return any;
     }
+    internal static int MgLayerFixed(nome.Port.Bytes attach, int layer, nome.Port.Cells item) {
+        // 1 when the page context's `background-attachment` text says
+        // `fixed` for `layer`, reduced modulo its list (B6).
+        if (nome.Port.BytesLen(attach) == 0) {
+            return 0;
+        }
+        byte[] b = nome.Port.BytesBlob(attach);
+        Valuelist.VlItem(b, 0, nome.Port.BytesLen(attach), layer, item);
+        if (Kwtable.KwIndex(b, nome.Port.CellsAt(item, 0), nome.Port.CellsAt(item, 1), Kwtable.KwtBgAttachment()) == 1) {
+            return 1;
+        }
+        return 0;
+    }
     public static int MgPageBgImages(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, byte[] t, nome.Port.Cells drows, int rel, int pages, int mode, int prog, nome.Port.Cells cimg, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
         if (rel < 0) {
@@ -2408,6 +2421,7 @@ public static class Margin {
                 nome.Port.Cells pos = nome.Port.NewCells();
                 nome.Port.Cells quad = nome.Port.NewCells();
                 nome.Port.Cells found = nome.Port.NewCells();
+                nome.Port.Bytes attach = nome.Port.NewBytes();
                 int aw = Emitloop.EpPageGeo(geo, prog, p, Pagectx.PcxGeoAreaWidth());
                 int ah = Emitloop.EpPageGeo(geo, prog, p, Pagectx.PcxGeoAreaHeight());
                 int ci = 0;
@@ -2437,6 +2451,7 @@ public static class Margin {
                 if (rel < nome.Port.CellsLen(sizes)) {
                     fs = nome.Port.CellsAt(sizes, rel);
                 }
+                MgText(pcand, Props.PropBackgroundAttachment(), cdt, cdx, cdb, attach);
                 nome.Port.CellsPush(msz, fs);
                 nome.Port.CellsPush(msz, fs);
                 k = 63;
@@ -2446,9 +2461,12 @@ public static class Margin {
                         int c2 = h2 * Paintfill.PfCimgStride();
                         int nw = Lu.LuFromPx(nome.Port.CellsAt(cimg, c2 + 4));
                         int nh = Lu.LuFromPx(nome.Port.CellsAt(cimg, c2 + 5));
-                        // A raster picture: a vector one (it has `im-css-magic`
-                        // intrinsic rows) would need emission's SVG preparation.
-                        if (((nome.Port.CellsAt(cimg, c2 + 4) > 0) && (nome.Port.CellsAt(cimg, c2 + 5) > 0)) && (Imagemeta.ImFind(cimg, Imagemeta.ImCssMagic(), h2) < 0)) {
+                        // B6: a raster picture, or a vector one -- an SVG or a
+                        // gradient, whose `im-css-magic` rows emission prepares
+                        // (`ef-svg-project` sees the page layers) -- with no natural
+                        // size it is sized by `bg-layer` from the area, as an
+                        // element's gradient layer is.
+                        if ((nome.Port.CellsAt(cimg, c2 + 4) >= 0) && (nome.Port.CellsAt(cimg, c2 + 5) >= 0)) {
                             int kx = Usedlen.UlBgSizeHalf(nome.Port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout);
                             int vx = nome.Port.CellsAt(szout, 0);
                             int ky = Usedlen.UlBgSizeHalf(nome.Port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout);
@@ -2456,7 +2474,22 @@ public static class Margin {
                             int rx = Usedtext.UtBgRepeatHalf(nome.Port.BytesBlob(mt), rows, item, 1, k, 0);
                             int ry = Usedtext.UtBgRepeatHalf(nome.Port.BytesBlob(mt), rows, item, 1, k, 1);
                             Usedlen.UlBgPositionOf(nome.Port.BytesBlob(mt), rows, msz, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, Usedtext.UsBackgroundPosition(), k, pos);
-                            Background.BgLayer(quad, aw, ah, nw, nh, nw, nh, kx, vx, ky, vy, rx, ry, nome.Port.CellsAt(pos, 0), nome.Port.CellsAt(pos, 1), nome.Port.CellsAt(pos, 2), nome.Port.CellsAt(pos, 3), nome.Port.CellsAt(pos, 4), nome.Port.CellsAt(pos, 5));
+                            // B6, css-page-3 3.1: `if background-attachment is
+                            // fixed then the image is positioned relative to the
+                            // page box including its margins (i.e. the background
+                            // positioning area is the page's margin box)`.
+                            int @fixed = MgLayerFixed(attach, k, item);
+                            int qw = aw;
+                            int qh = ah;
+                            int qx = 0;
+                            int qy = 0;
+                            if (@fixed == 1) {
+                                qw = MgGeo(geo, prog, p, 0);
+                                qh = MgGeo(geo, prog, p, 1);
+                                qx = 0 - MgGeo(geo, prog, p, 5);
+                                qy = 0 - MgGeo(geo, prog, p, 2);
+                            }
+                            Background.BgLayer(quad, qw, qh, nw, nh, nw, nh, kx, vx, ky, vy, rx, ry, nome.Port.CellsAt(pos, 0), nome.Port.CellsAt(pos, 1), nome.Port.CellsAt(pos, 2), nome.Port.CellsAt(pos, 3), nome.Port.CellsAt(pos, 4), nome.Port.CellsAt(pos, 5));
                             if ((nome.Port.CellsAt(quad, 0) > 0) && (nome.Port.CellsAt(quad, 1) > 0)) {
                                 nome.Port.CellsPush(@out, p);
                                 nome.Port.CellsPush(@out, rel);
@@ -2469,8 +2502,8 @@ public static class Margin {
                                 nome.Port.CellsPush(@out, nome.Port.CellsAt(quad, 1));
                                 nome.Port.CellsPush(@out, nome.Port.CellsAt(quad, 2));
                                 nome.Port.CellsPush(@out, nome.Port.CellsAt(quad, 3));
-                                nome.Port.CellsPush(@out, nome.Port.CellsAt(quad, 4));
-                                nome.Port.CellsPush(@out, nome.Port.CellsAt(quad, 5));
+                                nome.Port.CellsPush(@out, qx + nome.Port.CellsAt(quad, 4));
+                                nome.Port.CellsPush(@out, qy + nome.Port.CellsAt(quad, 5));
                             }
                         }
                     }

@@ -381,6 +381,61 @@ public final class Pdfimage {
         Pdfwrite.pwClose(out);
         return obj;
     }
+    public static final int[] PI_FORM_BYTES = {
+        60, 60, 32, 47, 84, 121, 112, 101, 32, 47, 88, 79, 98, 106, 101, 99,
+        116, 32, 47, 83, 117, 98, 116, 121, 112, 101, 32, 47, 70, 111, 114, 109,
+        32, 47, 66, 66, 111, 120, 32, 91, 32, 48, 32, 48, 32, 49, 32, 49,
+        32, 93, 32, 47, 82, 101, 115, 111, 117, 114, 99, 101, 115, 32, 60, 60,
+        32, 47, 88, 79, 98, 106, 101, 99, 116, 32, 60, 60, 32, 47, 73, 48,
+        32, 32, 62, 62, 32, 62, 62, 32, 47, 76, 101, 110, 103, 116, 104, 32,
+        32, 62, 62, 32, 99, 109, 32, 47, 73, 48, 32, 68, 111, 32, 81
+    };
+    public static final int[] PI_FORM_SPANS = {0, 81, 81, 15, 96, 3, 99, 12};
+    public static final int[] PI_TURNS = {
+        1, 0, 0, 1, 0, 0, -1, 0, 0, 1, 1, 0, -1, 0, 0, -1,
+        1, 1, 1, 0, 0, -1, 0, 1, 0, -1, -1, 0, 1, 1, 0, -1,
+        1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, -1, 0, 1, 0
+    };
+    public static int piFormLiteral(nome.Port.Cells out, int word) {
+        int begin = PI_FORM_SPANS[word * 2];
+        int n = PI_FORM_SPANS[(word * 2) + 1];
+        int k = 0;
+        while (k < n) {
+            nome.Port.cellsPush(out, PI_FORM_BYTES[begin + k]);
+            k += 1;
+        }
+        return 0;
+    }
+    public static int piOriented(int image, int orientation, nome.Port.Cells out, nome.Port.Cells xref) {
+        // The form that draws XObject `image` turned by EXIF `orientation`;
+        // answers its object number, or `image` itself for 1 or a value
+        // outside 1..8 (nothing to turn).
+        if ((orientation <= 1) || (orientation > 8)) {
+            return image;
+        }
+        nome.Port.Cells body = nome.Port.newCells();
+        int at = (orientation - 1) * 6;
+        int k = 0;
+        nome.Port.cellsPush(body, 113);
+        nome.Port.cellsPush(body, 32);
+        while (k < 6) {
+            Pdfwrite.pwInt(body, PI_TURNS[at + k]);
+            nome.Port.cellsPush(body, 32);
+            k += 1;
+        }
+        nome.Port.cellsDrop(body, nome.Port.cellsLen(body) - 1);
+        piFormLiteral(body, 3);
+        int n = Pdfwrite.pwOpen(out, xref);
+        piFormLiteral(out, 0);
+        Pdfwrite.pwRef(out, image);
+        piFormLiteral(out, 1);
+        Pdfwrite.pwInt(out, nome.Port.cellsLen(body));
+        piFormLiteral(out, 2);
+        Pdfwrite.pwLine(out);
+        Pdfwrite.pwStream(out, body);
+        Pdfwrite.pwClose(out);
+        return n;
+    }
     public static int piSamples(nome.Port.Cells body, int w, int h, int components, int depth, int predictor, int smask, int icc, nome.Port.Cells palette, nome.Port.Cells out, nome.Port.Cells xref) {
         return piSamplesMode(body, w, h, components, depth, predictor, smask, icc, palette, 0, out, xref);
     }

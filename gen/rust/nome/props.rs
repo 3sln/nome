@@ -1752,6 +1752,9 @@ pub fn prop_font_synthesis_style() -> i32 {
 pub fn prop_font_synthesis() -> i32 {
     return 201;
 }
+pub fn prop_background_attachment() -> i32 {
+    return 23;
+}
 pub fn prop_extension_start() -> i32 {
     return 508;
 }

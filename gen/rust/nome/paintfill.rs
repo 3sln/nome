@@ -202,9 +202,9 @@ pub fn pf_canvas_propagate(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     // background is `transparent` with no image, the first `body` child's
     // background is the canvas's instead and the body's used value is
     // transparent. The canvas paints from the root's row (`ep-canvas`), so
-    // the body's colour moves there. A body WITH an image keeps its own
-    // background for now: canvas images are not yet painted. Answers the
-    // body box that gave its colour, or -1.
+    // the body's colour moves there; its images go with it since B6
+    // (`pf-canvas-fixed` paints them over the canvas). Answers the body
+    // box that gave its colour, or -1.
     if bx_count(boxes) < 2 {
         return -1;
     }
@@ -247,9 +247,6 @@ pub fn pf_canvas_propagate(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     if pf_clear_colour(out, body) == 1 {
         return -1;
     }
-    if pf_no_image(t, rows, bx_at(boxes, body, bf_el())) == 0 {
-        return -1;
-    }
     let from: i32 = body * bg_stride();
     let to: i32 = root * bg_stride();
     crate::port::cells_set(out, to, crate::port::cells_at(out, from));
@@ -257,6 +254,79 @@ pub fn pf_canvas_propagate(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     crate::port::cells_set(out, from, bg_none());
     crate::port::cells_set(out, from + 1, 0);
     return body;
+}
+pub(crate) fn pf_canvas_mark(mut lattice: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Every layer of `box` becomes a canvas layer: a `fixed` one
+    // `db-canvas-fixed`, any other `db-canvas-of` its origin box.
+    let mut row: i32 = r#box;
+    let mut depth: i32 = 0;
+    let mut marked: i32 = 0;
+    while (row >= 0) && (depth < 64) {
+        let at: i32 = (row * bi_stride()) + 17;
+        if (at + 2) >= crate::port::cells_len(lattice) {
+            return marked;
+        }
+        if crate::port::cells_at(lattice, at - 17) >= 0 {
+            if crate::port::cells_at(lattice, at) == db_fixed() {
+                crate::port::cells_set(lattice, at, db_canvas_fixed());
+            } else if crate::port::cells_at(lattice, at) >= 0 {
+                crate::port::cells_set(lattice, at, db_canvas_of(crate::port::cells_at(lattice, at)));
+            }
+            marked += 1;
+        }
+        row = crate::port::cells_at(lattice, at + 2) - 1;
+        depth += 1;
+    }
+    return marked;
+}
+pub fn pf_canvas_fixed(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, colours: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells) -> i32 {
+    // B6, css-backgrounds-3 S2.11.1: the root's background `covers the
+    // entire canvas` -- `anchored ... at the same point as it would be
+    // if it was painted only for the root element itself` (CSS 2.1
+    // 14.2) -- and S2.11.2 gives the canvas the first `body` child's
+    // when the root's is transparent with no image. The canvas is the
+    // page area of every page (css-page-3 3.1). Each such layer's
+    // lattice origin is marked a canvas one (`db-canvas-fixed`, or
+    // `db-canvas-of` its origin box): painted over the page area, and
+    // positioned in it when `fixed` -- CSS 2.1 14.2.1's watermark,
+    // `replicated on every page`. Answers how many layers it marked.
+    if bx_count(boxes) < 1 {
+        return 0;
+    }
+    let rel: i32 = bx_at(boxes, 0, bf_el());
+    let mut marked: i32 = 0;
+    let mut b: i32 = 1;
+    let mut body: i32 = -1;
+    if rel < 0 {
+        return 0;
+    }
+    if node_at(nodes, rel, nf_kind()) != nk_element() {
+        return 0;
+    }
+    if node_at(nodes, rel, nf_tag()) != tag_html() {
+        return 0;
+    }
+    marked = pf_canvas_mark(lattice, 0);
+    if pf_no_image(t, rows, rel) == 0 {
+        return marked;
+    }
+    // The root's OWN colour, not the row: `pf-canvas-propagate` may
+    // have moved the body's there already.
+    let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if pf_colour(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), col, rel, us_background_color()) == 1 {
+        return marked;
+    }
+    while (b < bx_count(boxes)) && (body < 0) {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (el >= 0) && ((node_at(nodes, el, nf_kind()) == nk_element()) && ((node_at(nodes, el, nf_parent()) == rel) && (node_at(nodes, el, nf_tag()) == tag_body()))) {
+            body = b;
+        }
+        b += 1;
+    }
+    if body < 0 {
+        return marked;
+    }
+    return marked + pf_canvas_mark(lattice, body);
 }
 pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut col: &mut crate::port::Cells, mut item: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `nome.dlbuild`'s colour arena, `bg-stride` cells a box: the
@@ -1129,7 +1199,13 @@ pub(crate) fn pf_lattices_base(boxes: &mut crate::port::Cells, t: &[u8], rows: &
                     crate::port::cells_push(under, crate::port::cells_at(pos, c));
                     c += 1;
                 }
-                crate::port::cells_push(under, ut_box_code(t, rows, item, el, us_background_origin(), k, cp_padding()));
+                // B6: a `fixed` layer's origin cell is -1 (`db-fixed`):
+                // its positioning area is the page's, not a box's.
+                if ut_bg_fixed(t, rows, item, el, k) == 1 {
+                    crate::port::cells_push(under, -1);
+                } else {
+                    crate::port::cells_push(under, ut_box_code(t, rows, item, el, us_background_origin(), k, cp_padding()));
+                }
                 crate::port::cells_push(under, ut_box_code(t, rows, item, el, us_background_clip(), k, cp_border()));
                 crate::port::cells_push(under, link);
                 // THE TOP LAYER MOVES TO THE BOX'S OWN ROW.

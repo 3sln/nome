@@ -529,8 +529,11 @@ pub fn us_font_synthesis_style() -> i32 {
 pub fn us_font_synthesis() -> i32 {
     return 177;
 }
+pub fn us_background_attachment() -> i32 {
+    return 178;
+}
 pub fn ut_extra_count() -> i32 {
-    return 45;
+    return 46;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -665,6 +668,9 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 44 {
         return prop_font_synthesis();
     }
+    if field == 45 {
+        return prop_background_attachment();
+    }
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
@@ -691,6 +697,9 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_font_synthesis() {
         return 44;
+    }
+    if prop == prop_background_attachment() {
+        return 45;
     }
     if prop == prop_filter() {
         return 36;
@@ -1937,6 +1946,23 @@ pub fn ut_bg_repeat_half(t: &[u8], rows: &mut crate::port::Cells, mut item: &mut
         sp2 += 1;
     }
     return ut_bg_repeat_word(kw_index(t, sp2, ito, kwt_bg_repeat()), axis);
+}
+pub fn ut_bg_fixed(t: &[u8], rows: &mut crate::port::Cells, mut item: &mut crate::port::Cells, el: i32, layer: i32) -> i32 {
+    // B6: 1 when `background-attachment`'s `layer`-th entry is
+    // `fixed` (css-backgrounds-3 S3.2), reduced modulo the list's own
+    // length by `vl-item` like every layer list. `scroll` and `local`
+    // are the same thing on a page, which does not scroll.
+    let i: i32 = ut_at(rows, el, us_background_attachment());
+    if i < 0 {
+        return 0;
+    }
+    let from: i32 = crate::port::cells_at(rows, i);
+    let to: i32 = from + crate::port::cells_at(rows, i + 1);
+    vl_item(t, from, to, layer, item);
+    if kw_index(t, crate::port::cells_at(item, 0), crate::port::cells_at(item, 1), kwt_bg_attachment()) == 1 {
+        return 1;
+    }
+    return 0;
 }
 pub fn ut_box_code(t: &[u8], rows: &mut crate::port::Cells, mut item: &mut crate::port::Cells, el: i32, slot: i32, layer: i32, absent: i32) -> i32 {
     // One `<visual-box>` keyword of `background-origin`'s or

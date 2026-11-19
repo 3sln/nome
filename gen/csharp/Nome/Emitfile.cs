@@ -490,6 +490,11 @@ public static class Emitfile {
         while (page < pages) {
             nome.Port.Cells tape = nome.Port.NewCells();
             Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, nome.Port.NewCells(), nome.Port.NewCells(), tape, paintindex, geo, tags);
+            // B6: the page background layers too, numbered as `ep-pages-fields`
+            // numbers them, so a vector page picture is prepared at its tile.
+            nome.Port.Cells pkeys = nome.Port.NewCells();
+            int pcount = Emitloop.EpPageBgKeys(geo, pkeys);
+            Emitloop.EpPageBgImages(geo, page, tape, (((pictures).Length / 3) - bgbase) - pcount);
             Svgimage.SiProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, prepared);
             page += 1;
         }

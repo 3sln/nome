@@ -217,9 +217,9 @@ func PfCanvasPropagate(boxes *port.Cells, nodes *port.Cells, t []byte, rows *por
 	// background is `transparent` with no image, the first `body` child's
 	// background is the canvas's instead and the body's used value is
 	// transparent. The canvas paints from the root's row (`ep-canvas`), so
-	// the body's colour moves there. A body WITH an image keeps its own
-	// background for now: canvas images are not yet painted. Answers the
-	// body box that gave its colour, or -1.
+	// the body's colour moves there; its images go with it since B6
+	// (`pf-canvas-fixed` paints them over the canvas). Answers the body
+	// box that gave its colour, or -1.
 	if boxtree.BxCount(boxes) < 2 {
 		return -1
 	}
@@ -262,9 +262,6 @@ func PfCanvasPropagate(boxes *port.Cells, nodes *port.Cells, t []byte, rows *por
 	if pfClearColour(out, body) == 1 {
 		return -1
 	}
-	if pfNoImage(t, rows, boxtree.BxAt(boxes, body, boxtree.BfEl())) == 0 {
-		return -1
-	}
 	var from int32 = body * dlbuild.BgStride()
 	var to int32 = root * dlbuild.BgStride()
 	outV[to] = outV[from]
@@ -272,6 +269,82 @@ func PfCanvasPropagate(boxes *port.Cells, nodes *port.Cells, t []byte, rows *por
 	outV[from] = dlbuild.BgNone()
 	outV[from+1] = 0
 	return body
+}
+
+func pfCanvasMark(lattice *port.Cells, box int32) int32 {
+	latticeV := lattice.V
+	// Every layer of `box` becomes a canvas layer: a `fixed` one
+	// `db-canvas-fixed`, any other `db-canvas-of` its origin box.
+	var row int32 = box
+	var depth int32 = 0
+	var marked int32 = 0
+	for (row >= 0) && (depth < 64) {
+		var at int32 = (row * dlbuild.BiStride()) + 17
+		if (at + 2) >= int32(len(latticeV)) {
+			return marked
+		}
+		if latticeV[at-17] >= 0 {
+			if latticeV[at] == dlbuild.DbFixed() {
+				latticeV[at] = dlbuild.DbCanvasFixed()
+			} else if latticeV[at] >= 0 {
+				latticeV[at] = dlbuild.DbCanvasOf(latticeV[at])
+			}
+			marked += 1
+		}
+		row = latticeV[at+2] - 1
+		depth += 1
+	}
+	return marked
+}
+
+func PfCanvasFixed(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, colours *port.Cells, lattice *port.Cells) int32 {
+	// B6, css-backgrounds-3 S2.11.1: the root's background `covers the
+	// entire canvas` -- `anchored ... at the same point as it would be
+	// if it was painted only for the root element itself` (CSS 2.1
+	// 14.2) -- and S2.11.2 gives the canvas the first `body` child's
+	// when the root's is transparent with no image. The canvas is the
+	// page area of every page (css-page-3 3.1). Each such layer's
+	// lattice origin is marked a canvas one (`db-canvas-fixed`, or
+	// `db-canvas-of` its origin box): painted over the page area, and
+	// positioned in it when `fixed` -- CSS 2.1 14.2.1's watermark,
+	// `replicated on every page`. Answers how many layers it marked.
+	if boxtree.BxCount(boxes) < 1 {
+		return 0
+	}
+	var rel int32 = boxtree.BxAt(boxes, 0, boxtree.BfEl())
+	var marked int32 = 0
+	var b int32 = 1
+	var body int32 = -1
+	if rel < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, rel, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if dom.NodeAt(nodes, rel, dom.NfTag()) != tags.TagHtml() {
+		return 0
+	}
+	marked = pfCanvasMark(lattice, 0)
+	if pfNoImage(t, rows, rel) == 0 {
+		return marked
+	}
+	// The root's OWN colour, not the row: `pf-canvas-propagate` may
+	// have moved the body's there already.
+	var col *port.Cells = port.NewCells()
+	if PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), col, rel, usedtext.UsBackgroundColor()) == 1 {
+		return marked
+	}
+	for (b < boxtree.BxCount(boxes)) && (body < 0) {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (el >= 0) && ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && ((dom.NodeAt(nodes, el, dom.NfParent()) == rel) && (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagBody()))) {
+			body = b
+		}
+		b += 1
+	}
+	if body < 0 {
+		return marked
+	}
+	return marked + pfCanvasMark(lattice, body)
 }
 
 func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, col *port.Cells, item *port.Cells, out *port.Cells) int32 {
@@ -1190,7 +1263,13 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 					port.CellsPush(under, port.CellsAt(pos, c))
 					c += 1
 				}
-				port.CellsPush(under, usedtext.UtBoxCode(t, rows, item, el, usedtext.UsBackgroundOrigin(), k, clip.CpPadding()))
+				// B6: a `fixed` layer's origin cell is -1 (`db-fixed`):
+				// its positioning area is the page's, not a box's.
+				if usedtext.UtBgFixed(t, rows, item, el, k) == 1 {
+					port.CellsPush(under, -1)
+				} else {
+					port.CellsPush(under, usedtext.UtBoxCode(t, rows, item, el, usedtext.UsBackgroundOrigin(), k, clip.CpPadding()))
+				}
 				port.CellsPush(under, usedtext.UtBoxCode(t, rows, item, el, usedtext.UsBackgroundClip(), k, clip.CpBorder()))
 				port.CellsPush(under, link)
 				// THE TOP LAYER MOVES TO THE BOX'S OWN ROW.

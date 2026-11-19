@@ -545,6 +545,11 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 	for page < pages {
 		var tape *port.Cells = port.NewCells()
 		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
+		// B6: the page background layers too, numbered as `ep-pages-fields`
+		// numbers them, so a vector page picture is prepared at its tile.
+		var pkeys *port.Cells = port.NewCells()
+		var pcount int32 = emitloop.EpPageBgKeys(geo, pkeys)
+		emitloop.EpPageBgImages(geo, page, tape, ((int32(len(pictures))/3)-bgbase)-pcount)
 		svgimage.SiProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, prepared)
 		page += 1
 	}

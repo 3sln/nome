@@ -42,7 +42,7 @@
             [nome.overflowpaint :refer [ov-start ov-cell ov-pick ov-next]]
             [nome.imagemeta :refer [im-clip-magic im-prefix im-find]]
             [nome.tagged :refer [st-enabled]]
-            [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color
+            [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color pa-canvas-bg-image
                                pa-outline pa-border pa-content pa-bg-image
                                pa-group-begin pa-group-end]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
@@ -487,6 +487,9 @@
   (if (== phase (pa-content))
     (return 1))
   (if (== phase (pa-bg-image))
+    (return 1))
+  (comment "B6: the root's images over the canvas, when it has any.")
+  (if (== phase (pa-canvas-bg-image))
     (return 1))
   (if (== phase (pa-group-begin))
     (return 1))
@@ -1291,8 +1294,28 @@
           (set at (- at 7))))
     (return wrote)))
 
+(defn ^:pub ^I32 db-fixed [] (comment "A `fixed` layer's origin cell.") (return -1))
+(defn ^:pub ^I32 db-canvas-fixed [] (comment "A `fixed` canvas layer's.") (return -2))
+(defn ^:pub ^I32 db-canvas-of [^I32 box]
+  (comment "A scrolling canvas layer's origin cell, for origin box `box`.")
+  (return (- -10 box)))
+(defn ^I32 db-origin-box [^I32 origin]
+  (if (<= origin -10) (return (- -10 origin)))
+  (if (< origin 0) (return (cp-padding)))
+  (return origin))
+(defn ^I32 db-fixed-layer [^I32 origin ^I32 aw ^I32 ah]
+  (comment "0 for a layer of its box, 1 positioned in the page area, 2")
+  (comment "positioned and painted there (a fixed canvas layer), 3 painted")
+  (comment "there and positioned in its box (a scrolling canvas layer).")
+  (if (>= origin 0) (return 0))
+  (if (or (<= aw 0) (<= ah 0)) (return 0))
+  (if (<= origin -10) (return 3))
+  (if (== origin (db-canvas-fixed)) (return 2))
+  (return 1))
+
 (defn ^I32 db-layer [^Cells lattice ^Cells colours ^Cells borders
                      ^Cells radii ^I32 box ^I32 row ^I32 x ^I32 y ^I32 w ^I32 h
+                     ^I32 aw ^I32 ah
                      ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
   (comment "One background layer -- lattice row `row` of box `box` -- as one")
   (comment "TILE command, in a clip of the painting area when that area has")
@@ -1310,10 +1333,22 @@
   (comment "OF NOTHING IS NOT A COMMAND: `bg-size` answers nought for an image")
   (comment "with no natural size and no ratio, and a cell with no area would")
   (comment "ask a backend to divide by it.")
+  (comment "")
+  (comment "B6: A `fixed` LAYER (origin cell -1, `pf-lattices`) IS POSITIONED IN")
+  (comment "THE PAGE AREA, `aw` by `ah` at the tape's origin: CSS 2.1 14.2.1, `in")
+  (comment "paged media, where there is no viewport, a 'fixed' background is")
+  (comment "fixed with respect to the page box and is therefore replicated on")
+  (comment "every page`, and css-backgrounds-3 S3.7 makes its positioning area")
+  (comment "the initial containing block -- the page area. A canvas layer (-2,")
+  (comment "the root's or the body it propagates from, `pf-canvas-fixed`) is")
+  (comment "also PAINTED over the page area: S2.11.1, the root's background")
+  (comment "`covers the entire canvas`. With no page area (`aw` 0, a caller that")
+  (comment "has none) the layer is a padding-box one, as it was.")
   (let [^I32 id (bi-id lattice row)]
     (if (< id 0)
       (return 0))
-    (let [^I32 origin (bi-at lattice row 17)
+    (let [^I32 fixed (db-fixed-layer (bi-at lattice row 17) aw ah)
+          ^I32 origin (db-origin-box (bi-at lattice row 17))
           ^I32 clip (bi-cell lattice row 18 (cp-border))
           ^I32 ot (db-inset colours borders box (bd-top) origin)
           ^I32 orr (db-inset colours borders box (bd-right) origin)
@@ -1323,8 +1358,15 @@
           ^I32 cr (db-inset colours borders box (bd-right) clip)
           ^I32 cb (db-inset colours borders box (bd-bottom) clip)
           ^I32 cl (db-inset colours borders box (bd-left) clip)
-          ^I32 pw (lu-sub (lu-sub w ol) orr)
-          ^I32 ph (lu-sub (lu-sub h ot) ob)]
+          ^:mut ^I32 pw (lu-sub (lu-sub w ol) orr)
+          ^:mut ^I32 ph (lu-sub (lu-sub h ot) ob)
+          ^:mut ^I32 px (lu-add x ol) ^:mut ^I32 py (lu-add y ot)
+          ^:mut ^I32 kx (lu-add x cl) ^:mut ^I32 ky (lu-add y ct)
+          ^:mut ^I32 kw (lu-sub (lu-sub w cl) cr) ^:mut ^I32 kh (lu-sub (lu-sub h ct) cb)]
+      (if (and (> fixed 0) (< fixed 3))
+        (do (set pw aw) (set ph ah) (set px 0) (set py 0)))
+      (if (>= fixed 2)
+        (do (set kx 0) (set ky 0) (set kw aw) (set kh ah)))
       (bg-layer quad pw ph (bi-at lattice row 1) (bi-at lattice row 2)
                 (bi-at lattice row 3) (bi-at lattice row 4)
                 (bi-at lattice row 5) (bi-at lattice row 6)
@@ -1343,14 +1385,15 @@
           (return 0))
         (if (<= th 0)
           (return 0))
-        (let [^I32 round (db-outline radii colours borders box clip x y w h
-                                     path quad)]
+        (let [^:mut ^I32 round 0]
+          (if (< fixed 2)
+            (set round (db-outline radii colours borders box clip x y w h
+                                   path quad)))
           (if (== round 1)
             (dl-put-clip tape (ra-nonzero) path))
-          (dl-put-tile tape id (lu-add x cl) (lu-add y ct)
-                       (lu-sub (lu-sub w cl) cr) (lu-sub (lu-sub h ct) cb)
+          (dl-put-tile tape id kx ky kw kh
                        tw th sx sy
-                       (lu-add (lu-add x ol) ox) (lu-add (lu-add y ot) oy))
+                       (lu-add px ox) (lu-add py oy))
           (if (== round 1)
             (do (dl-put-unclip tape)
                 (return 3)))
@@ -1358,7 +1401,7 @@
 
 (defn ^I32 db-layers [^Cells lattice ^Cells colours ^Cells borders
                       ^Cells radii ^I32 box ^I32 row ^I32 depth ^I32 x ^I32 y
-                      ^I32 w ^I32 h ^:mut ^Cells path ^:mut ^Cells quad
+                      ^I32 w ^I32 h ^I32 aw ^I32 ah ^:mut ^Cells path ^:mut ^Cells quad
                       ^:mut ^Cells tape]
   (comment "Layer `row` and every layer under it, BACK TO FRONT (D930): the")
   (comment "next row down is drawn first and this one over it, which is §2.1's")
@@ -1372,16 +1415,17 @@
     (return 0))
   (let [^I32 below (- (bi-at lattice row 19) 1)
         ^I32 under (db-layers lattice colours borders radii box below
-                              (+ depth 1) x y w h path quad tape)
-        ^I32 mine (db-layer lattice colours borders radii box row x y w h path
+                              (+ depth 1) x y w h aw ah path quad tape)
+        ^I32 mine (db-layer lattice colours borders radii box row x y w h aw ah path
                             quad tape)]
     (return (+ under mine))))
 
 (defn ^I32 db-lattice [^Cells lattice ^Cells colours ^Cells borders
                        ^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
+                       ^I32 aw ^I32 ah
                        ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
   (comment "One box's background images: its own row and the chain under it.")
-  (return (db-layers lattice colours borders radii box box 0 x y w h path quad
+  (return (db-layers lattice colours borders radii box box 0 x y w h aw ah path quad
                      tape)))
 
 (defn ^I32 db-picture [^Cells images ^Cells colours ^Cells borders
@@ -1659,11 +1703,12 @@
 ;; a table grid cannot also be a multicol container.
 (defn ^I32 db-table-background [^Cells colours ^Cells borders ^Cells radii ^Cells lattice
                                  ^I32 box ^I32 page ^I32 phase ^I32 x ^I32 y ^I32 w ^I32 h
+                                 ^I32 aw ^I32 ah
                                  ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
   (let [^I32 ref (- -1 (bg-clip-of colours box)) ^:mut ^I32 i 0 ^:mut ^I32 wrote 0
         ^Cells image-commands (new-cells) ^:mut ^I32 image-count 0]
     (if (== phase (pa-bg-image))
-      (do (set image-count (db-lattice lattice colours borders radii box x y w h path quad image-commands))
+      (do (set image-count (db-lattice lattice colours borders radii box x y w h aw ah path quad image-commands))
           (if (== image-count 0) (return 0))))
     (while (< i (cells-at colours ref))
       (do
@@ -2199,7 +2244,8 @@
                              ^Cells runs ^Cells images ^Cells lattice
                              ^I32 page ^I32 mode
                              ^:mut ^Cells path ^:mut ^Cells quad
-                             ^:mut ^Cells tape ^Cells ix ^I32 resolved]
+                             ^:mut ^Cells tape ^Cells ix ^I32 resolved
+                             ^I32 aw ^I32 ah]
   (comment "One page's display list, in PAINT ORDER. Answers how many")
   (comment "commands it wrote.")
   (comment "")
@@ -2240,7 +2286,8 @@
       (do (let [^I32 i (db-ix-step ix si)
                 ^I32 box (pa-box-at order i)
                 ^I32 phase (pa-phase-at order i)]
-            (if (and (== (db-answers phase) 1) (or (!= phase (pa-outline)) (== (sv-has radii box 3) 1)))
+            (if (and (and (== (db-answers phase) 1) (or (!= phase (pa-outline)) (== (sv-has radii box 3) 1)))
+                     (or (!= phase (pa-canvas-bg-image)) (and (> aw 0) (>= (bi-id lattice box) 0))))
               (let [^I32 target (db-target texts box phase)
                     ^:mut ^I32 p (db-ix-next ix placed page target -1)]
                 (while (>= p 0)
@@ -2296,7 +2343,7 @@
                         (if (== fieldset-bg-clip 1) (do (set y (cells-at quad 0)) (set h (cells-at quad 1))))
                       (if (< (bg-clip-of colours box) 0)
                         (set wrote (+ wrote (db-table-background colours borders radii lattice box page phase
-                                                                 x y w h path quad tape)))
+                                                                 x y w h aw ah path quad tape)))
                         (let [^I32 space (bg-space colours box)]
                           (if (!= space (bg-none))
                             (do (let [^I32 clip (bg-clip-of colours box)]
@@ -2325,9 +2372,17 @@
                     (if (== phase (pa-bg-image))
                       (if (< (bg-clip-of colours box) 0)
                         (set wrote (+ wrote (db-table-background colours borders radii lattice box page phase
-                                                                 x y w h path quad tape)))
-                        (let [^I32 t (db-lattice lattice colours borders radii box x y w h path quad tape)]
+                                                                 x y w h aw ah path quad tape)))
+                        (let [^I32 t (db-lattice lattice colours borders radii box x y w h aw ah path quad tape)]
                           (set wrote (+ wrote t)))))
+                    (comment "B6: THE ROOT'S IMAGES OVER THE CANVAS (Appendix E step 1,")
+                    (comment "`background image of element over the entire canvas`): its")
+                    (comment "layers are canvas ones (`pf-canvas-fixed`), painted over the")
+                    (comment "page area. Only with a page area: margin boxes paint none.")
+                    (if (== phase (pa-canvas-bg-image))
+                      (if (> aw 0)
+                        (let [^I32 tc (db-lattice lattice colours borders radii box x y w h aw ah path quad tape)]
+                          (set wrote (+ wrote tc)))))
                     (comment "A GROUP'S TWO ENDS (D918), at the box's opacity.")
                     (comment "Both ask the SAME box's placement, so on a page")
                     (comment "the group lands on they pair, and on one it")
@@ -2392,20 +2447,31 @@
           (set si (+ si 1))))
     (return wrote)))
 
-(defn ^:pub ^I32 db-page-ix [^Cells order ^Cells placed ^Cells windows ^Cells frags
+(defn ^:pub ^I32 db-page-area [^Cells order ^Cells placed ^Cells windows ^Cells frags
                               ^:mut ^Cells colours ^Cells borders ^Cells radii
                               ^Cells texts ^Cells runs ^Cells images ^Cells lattice
                               ^I32 page ^I32 mode ^:mut ^Cells path ^:mut ^Cells quad
-                              ^:mut ^Cells tape ^Cells ix]
+                              ^:mut ^Cells tape ^Cells ix ^I32 aw ^I32 ah]
+  (comment "`db-page-ix` for a page whose page area is `aw` by `ah` at the")
+  (comment "tape's origin, which is what a `fixed` background layer (B6) is")
+  (comment "positioned in. `db-page-ix` is this with no page area.")
   (let [^I32 n (cells-len colours)]
     (if (> n 0)
       (if (== (cells-at colours (- n 1)) (db-resolved-marker))
         (let [^Cells local (new-cells) ^:mut ^I32 c 0]
           (while (< c n) (do (cells-push local (cells-at colours c)) (set c (+ c 1))))
           (return (db-page-draw order placed windows frags local borders radii texts runs
-                                images lattice page mode path quad tape ix 1)))))
+                                images lattice page mode path quad tape ix 1 aw ah)))))
     (return (db-page-draw order placed windows frags colours borders radii texts runs
-                          images lattice page mode path quad tape ix 0))))
+                          images lattice page mode path quad tape ix 0 aw ah))))
+
+(defn ^:pub ^I32 db-page-ix [^Cells order ^Cells placed ^Cells windows ^Cells frags
+                              ^:mut ^Cells colours ^Cells borders ^Cells radii
+                              ^Cells texts ^Cells runs ^Cells images ^Cells lattice
+                              ^I32 page ^I32 mode ^:mut ^Cells path ^:mut ^Cells quad
+                              ^:mut ^Cells tape ^Cells ix]
+  (return (db-page-area order placed windows frags colours borders radii texts runs
+                        images lattice page mode path quad tape ix 0 0)))
 
 (defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells windows
                           ^Cells frags

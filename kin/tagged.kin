@@ -15,7 +15,7 @@
             [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-form ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot]]
             [nome.kwtable :refer [kw-space]]
             [nome.genalt :refer [ga-image ga-alt-at ga-alt-span]]
-            [nome.tags :refer [tag-input tag-select tag-textarea tag-button tag-svg tag-img tag-dt tag-dd tag-a]]
+            [nome.tags :refer [tag-input tag-select tag-textarea tag-button tag-svg tag-img tag-dt tag-dd tag-a tag-figure]]
             [nome.settings :refer [sk-claim]]
             [nome.leader :refer [ld-node-tag]]
             [nome.conform :refer [cn-requires cn-req-structure cn-part]]
@@ -535,6 +535,19 @@
             (if (< role 0)
               (set role (ro-named text (node-at nodes el (nf-start))
                                       (node-at nodes el (nf-span)))))))
+      (comment "B6 / D1302's finding: an HTML `figure` is a GROUP, not a")
+      (comment "picture. HTML-AAM maps it to ARIA `figure` (\"perceivable")
+      (comment "content ... and a caption\") whose content keeps its own roles;")
+      (comment "PDF/UA-1 7.3 asks every `Figure` for `Alt`, and the picture")
+      (comment "inside -- `img alt` -- already is a Figure with one. So a")
+      (comment "`figure` with no alternative of its own (`aria-label`) is a")
+      (comment "`Div` grouping its Figure and its `figcaption`'s Caption, and")
+      (comment "only one that names itself is a `Figure` (ISO 32000-1 14.8.4.5).")
+      (if (and (== kind (nk-element)) (== role (ro-figure)))
+        (if (== (node-at nodes el (nf-tag)) (tag-figure))
+          (let [^I32 own (st-alt-attribute nodes attrs text el)]
+            (if (< own 0) (set role (ro-div))
+              (if (== (attr-at attrs own (af-value-span)) 0) (set role (ro-div)))))))
       (if (== kind (nk-element))
         (if (== (node-at nodes el (nf-tag)) (tag-a))
           (let [^I32 href (st-attribute nodes attrs text el 2)]

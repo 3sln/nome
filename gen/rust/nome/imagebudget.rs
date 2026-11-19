@@ -24,8 +24,8 @@ pub fn ib_size(src: &[u8], mut size: &mut crate::port::Cells) -> i32 {
         return 0;
     }
     if gf_version(src) >= 0 {
-        crate::port::cells_push(size, gf_width(src));
-        crate::port::cells_push(size, gf_height(src));
+        crate::port::cells_push(size, gf_canvas_width(src));
+        crate::port::cells_push(size, gf_canvas_height(src));
         return 1;
     }
     if jg_start(src) >= 0 {

@@ -645,6 +645,114 @@ public static class Gif {
         }
         return GfOk();
     }
+    public static int GfCanvasWidth(byte[] b) {
+        // §18's screen width, or the first image's when a file says 0.
+        if (GfWidth(b) > 0) {
+            return GfWidth(b);
+        }
+        int at = GfFirstImage(b);
+        if (at < 0) {
+            return 0;
+        }
+        return GfImageLeft(b, at) + GfImageWidth(b, at);
+    }
+    public static int GfCanvasHeight(byte[] b) {
+        if (GfHeight(b) > 0) {
+            return GfHeight(b);
+        }
+        int at = GfFirstImage(b);
+        if (at < 0) {
+            return 0;
+        }
+        return GfImageTop(b, at) + GfImageHeight(b, at);
+    }
+    public static int GfFirstFrame(byte[] b, nome.Port.Cells index, nome.Port.Cells alpha, nome.Port.Cells @out, nome.Port.Cells raw, nome.Port.Cells dict, nome.Port.Cells stack) {
+        // The first frame on its canvas: `index` one palette index a canvas
+        // pixel, `alpha` 255 or 0 a pixel. Answers the status, or -1 when
+        // the frame is decoded but every pixel is opaque (so no mask is
+        // needed) -- `gf-ok` means some pixel is transparent.
+        nome.Port.CellsDrop(index, 0);
+        nome.Port.CellsDrop(alpha, 0);
+        int at = GfFirstImage(b);
+        if (at < 0) {
+            return GfNotGif();
+        }
+        int status = GfDecode(b, at, @out, raw, dict, stack);
+        if (status != GfOk()) {
+            return status;
+        }
+        int cw = GfCanvasWidth(b);
+        int ch = GfCanvasHeight(b);
+        int left = GfImageLeft(b, at);
+        int top = GfImageTop(b, at);
+        int w = GfImageWidth(b, at);
+        int h = GfImageHeight(b, at);
+        int clear = GfTransparent(b, at);
+        int seen = 0;
+        int y = 0;
+        if ((cw <= 0) || (ch <= 0)) {
+            return GfUnsupported();
+        }
+        Limits.LkPixelArea(cw, ch);
+        while (y < ch) {
+            int x = 0;
+            while (x < cw) {
+                int ix = x - left;
+                int iy = y - top;
+                if (((ix >= 0) && (ix < w)) && ((iy >= 0) && (iy < h))) {
+                    int v = nome.Port.CellsAt(@out, (iy * w) + ix);
+                    nome.Port.CellsPush(index, v);
+                    if (v == clear) {
+                        nome.Port.CellsPush(alpha, 0);
+                        seen = 1;
+                    } else {
+                        nome.Port.CellsPush(alpha, 255);
+                    }
+                } else {
+                    nome.Port.CellsPush(index, 0);
+                    nome.Port.CellsPush(alpha, 0);
+                    seen = 1;
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        if (seen == 0) {
+            return -1;
+        }
+        return GfOk();
+    }
+    public static int GfPalette(byte[] b, nome.Port.Cells index, nome.Port.Cells @out) {
+        // §8.6.6.3's lookup for the first frame: three bytes an entry, as
+        // many entries as its table has AND as the largest index used asks
+        // for -- an index past the table is black (`gf-colour`), and an
+        // Indexed space must name it rather than leave the reader to clamp.
+        nome.Port.CellsDrop(@out, 0);
+        int at = GfFirstImage(b);
+        int n = 0;
+        int i = 0;
+        if (at < 0) {
+            return 0;
+        }
+        n = GfEntries(b, at);
+        while (i < nome.Port.CellsLen(index)) {
+            if (nome.Port.CellsAt(index, i) >= n) {
+                n = nome.Port.CellsAt(index, i) + 1;
+            }
+            i += 1;
+        }
+        if (n < 1) {
+            n = 1;
+        }
+        i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(@out, GfColour(b, at, i, 0));
+            nome.Port.CellsPush(@out, GfColour(b, at, i, 1));
+            nome.Port.CellsPush(@out, GfColour(b, at, i, 2));
+            i += 1;
+        }
+        return n;
+    }
     public static int Probe(byte[] b, nome.Port.Cells @out, nome.Port.Cells raw, nome.Port.Cells dict, nome.Port.Cells stack) {
         // Through the identity gate: every number the header answers for
         // whatever file the driver carries -- which is not a GIF, so

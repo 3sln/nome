@@ -348,6 +348,76 @@
           (set at (jg-next b at))))
     (return found)))
 
+;; ------------------------------------------------------ the orientation
+;;
+;; B6: css-images-3 `image-orientation: from-image`, the INITIAL value: "the
+;; image is rotated and/or flipped per its EXIF orientation". EXIF 2.32 §4.6.4
+;; puts a TIFF structure in an APP1 segment that begins `Exif` and two nulls:
+;; a byte-order mark (`II` little-endian, `MM` big-endian), 42, the offset of
+;; IFD0 counted from the mark, and in IFD0 twelve-byte entries -- tag, type,
+;; count, value. Tag 0x0112 (274) is Orientation, a SHORT whose value 1 to 8
+;; names one of the eight rotations/flips of TIFF 6.0 p.36. Anything else --
+;; no APP1, a truncated IFD, a value outside 1..8 -- is 1, as it is in every
+;; browser: a picture is never refused over its metadata.
+
+(defn ^:pub ^I32 jg-app1 [] (return 225))
+
+(defn ^I32 jg-tiff16 [^Blob b ^I32 at ^I32 little]
+  (if (== little 1)
+    (return (+ (blob-u8 b at) (* (blob-u8 b (+ at 1)) 256))))
+  (return (+ (* (blob-u8 b at) 256) (blob-u8 b (+ at 1)))))
+
+(defn ^I32 jg-tiff32 [^Blob b ^I32 at ^I32 little]
+  (comment "An IFD offset; one past 2^31 is no file this reads, so -1.")
+  (let [^I32 hi (jg-tiff16 b (+ at (* 2 little)) little)
+        ^I32 lo (jg-tiff16 b (+ at (- 2 (* 2 little))) little)]
+    (if (>= hi 32768) (return -1))
+    (return (+ (* hi 65536) lo))))
+
+(defn ^I32 jg-exif-orientation [^Blob b ^I32 at]
+  (comment "The Orientation of the APP1 segment at `at`, or 0 when it is")
+  (comment "not an EXIF segment or names none.")
+  (if (== (jg-fits b at 18) 0) (return 0))
+  (let [^I32 n (jg-u16 b (+ at 2)) ^I32 end (+ (+ at 2) n) ^I32 tiff (+ at 10)]
+    (if (== (jg-fits b (+ at 2) n) 0) (return 0))
+    (if (or (!= (blob-u8 b (+ at 4)) 69) (!= (blob-u8 b (+ at 5)) 120)) (return 0))
+    (if (or (!= (blob-u8 b (+ at 6)) 105) (!= (blob-u8 b (+ at 7)) 102)) (return 0))
+    (if (or (!= (blob-u8 b (+ at 8)) 0) (!= (blob-u8 b (+ at 9)) 0)) (return 0))
+    (let [^:mut ^I32 little -1]
+      (if (and (== (blob-u8 b tiff) 73) (== (blob-u8 b (+ tiff 1)) 73)) (set little 1))
+      (if (and (== (blob-u8 b tiff) 77) (== (blob-u8 b (+ tiff 1)) 77)) (set little 0))
+      (if (< little 0) (return 0))
+      (if (!= (jg-tiff16 b (+ tiff 2) little) 42) (return 0))
+      (let [^I32 ifd (jg-tiff32 b (+ tiff 4) little)]
+        (if (or (< ifd 8) (> (+ (+ tiff ifd) 2) end)) (return 0))
+        (let [^I32 count (jg-tiff16 b (+ tiff ifd) little) ^:mut ^I32 k 0]
+          (while (< k count)
+            (let [^I32 e (+ (+ (+ tiff ifd) 2) (* k 12))]
+              (if (> (+ e 12) end) (return 0))
+              (if (== (jg-tiff16 b e little) 274)
+                (do (if (!= (jg-tiff16 b (+ e 2) little) 3) (return 0))
+                    (return (jg-tiff16 b (+ e 8) little))))
+              (set k (+ k 1))))
+          (return 0))))))
+
+(defn ^:pub ^I32 jg-orientation [^Blob b]
+  (comment "EXIF Orientation, 1 to 8: the first EXIF APP1's, else 1.")
+  (let [^:mut ^I32 at (jg-start b) ^:mut ^I32 seen 0]
+    (while (>= at 0)
+      (do (set seen (+ seen 1))
+          (if (> seen (blob-len b)) (return 1))
+          (if (== (jg-fits b at 2) 0) (return 1))
+          (if (== (blob-u8 b (+ at 1)) (jg-app1))
+            (let [^I32 o (jg-exif-orientation b at)]
+              (if (and (>= o 1) (<= o 8)) (return o))))
+          (set at (jg-next b at))))
+    (return 1)))
+
+(defn ^:pub ^I32 jg-turned [^Blob b]
+  (comment "1 when the orientation swaps width and height (5 to 8).")
+  (if (>= (jg-orientation b) 5) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 jg-status [^Blob b]
   (comment "Whether this file can go into a PDF as it stands.")
   (let [^I32 at (jg-frame b)]

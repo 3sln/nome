@@ -21,8 +21,8 @@ public static class Imagebudget {
             return 0;
         }
         if (Gif.GfVersion(src) >= 0) {
-            nome.Port.CellsPush(size, Gif.GfWidth(src));
-            nome.Port.CellsPush(size, Gif.GfHeight(src));
+            nome.Port.CellsPush(size, Gif.GfCanvasWidth(src));
+            nome.Port.CellsPush(size, Gif.GfCanvasHeight(src));
             return 1;
         }
         if (Jpeg.JgStart(src) >= 0) {

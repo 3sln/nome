@@ -523,6 +523,12 @@ pub fn pd_kind_jpeg() -> i32 {
 pub fn pd_kind_samples() -> i32 {
     return 1;
 }
+pub fn pd_kind_jpx() -> i32 {
+    // A JPEG 2000 file passed through whole as `JPXDecode` (SPEC 2.3,
+    // ISO 32000-1 7.4.9): cell 4 its channel count, 7 its depth, and 12
+    // 1 when it carries an opacity channel (`SMaskInData`).
+    return 6;
+}
 pub fn pd_kind_decoded() -> i32 {
     // A PNG that could not pass through (`pd-png-passes`), decoded by
     // `pd-png-decode` into planes this module deflated: the same
@@ -2594,6 +2600,9 @@ pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::por
         }
         colour_space = -2 - space;
     }
+    if pd_image_cell(images, id, 6) == pd_kind_jpx() {
+        return pi_jpx(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 12), out, xref);
+    }
     if pd_image_cell(images, id, 6) != pd_kind_jpeg() {
         let mut smask: i32 = -1;
         let mut predictor: i32 = pi_png_predictor();
@@ -2609,7 +2618,12 @@ pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::por
         }
         return pi_samples_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 7), predictor, smask, colour_space, palette, pd_image_sampling(images, id), out, xref);
     }
-    return pi_jpeg_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5) % 2, colour_space, pd_image_sampling(images, id), out, xref);
+    let jpeg: i32 = pi_jpeg_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5) % 2, colour_space, pd_image_sampling(images, id), out, xref);
+    // B6: a JPEG's EXIF orientation (cell 12) turns it in a form.
+    if jpeg < 0 {
+        return -1;
+    }
+    return pi_oriented(jpeg, pd_image_cell(images, id, 12), out, xref);
 }
 pub(crate) fn pd_pdfa_1() -> i32 {
     // 1 under a PDF/A-1 claim (B4: CIDSet, a classic table).
@@ -3962,6 +3976,14 @@ pub fn pd_forms_document_body(streams: &mut crate::port::Cells, index: &mut crat
             }
             if (pd_image_cell(images, im, 6) == pd_kind_jpeg()) && (pd_image_cell(images, im, 4) == 4) {
                 cmyk = 1;
+            }
+            if pd_image_cell(images, im, 6) == pd_kind_jpx() {
+                if cn_allows(sk_claim(), cn_jpx()) == 0 {
+                    panic!("{}", "PDF/A-1 forbids JPXDecode");
+                }
+                if pd_image_cell(images, im, 12) == 1 {
+                    transparency = 1;
+                }
             }
             if (pd_vector_kind(pd_image_cell(images, im, 6)) == 0) && (pd_image_sampling(images, im) == 2) {
                 panic!("{}", "PDF/A forbids image interpolation");

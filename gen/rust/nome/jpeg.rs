@@ -389,6 +389,108 @@ pub fn jg_icc(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
     }
     return found;
 }
+pub fn jg_app1() -> i32 {
+    return 225;
+}
+pub(crate) fn jg_tiff16(b: &[u8], at: i32, little: i32) -> i32 {
+    if little == 1 {
+        return crate::port::blob_u8(b, at) + (crate::port::blob_u8(b, at + 1) * 256);
+    }
+    return (crate::port::blob_u8(b, at) * 256) + crate::port::blob_u8(b, at + 1);
+}
+pub(crate) fn jg_tiff32(b: &[u8], at: i32, little: i32) -> i32 {
+    // An IFD offset; one past 2^31 is no file this reads, so -1.
+    let hi: i32 = jg_tiff16(b, at + (2 * little), little);
+    let lo: i32 = jg_tiff16(b, at + (2 - (2 * little)), little);
+    if hi >= 32768 {
+        return -1;
+    }
+    return (hi * 65536) + lo;
+}
+pub(crate) fn jg_exif_orientation(b: &[u8], at: i32) -> i32 {
+    // The Orientation of the APP1 segment at `at`, or 0 when it is
+    // not an EXIF segment or names none.
+    if jg_fits(b, at, 18) == 0 {
+        return 0;
+    }
+    let n: i32 = jg_u16(b, at + 2);
+    let end: i32 = (at + 2) + n;
+    let tiff: i32 = at + 10;
+    if jg_fits(b, at + 2, n) == 0 {
+        return 0;
+    }
+    if (crate::port::blob_u8(b, at + 4) != 69) || (crate::port::blob_u8(b, at + 5) != 120) {
+        return 0;
+    }
+    if (crate::port::blob_u8(b, at + 6) != 105) || (crate::port::blob_u8(b, at + 7) != 102) {
+        return 0;
+    }
+    if (crate::port::blob_u8(b, at + 8) != 0) || (crate::port::blob_u8(b, at + 9) != 0) {
+        return 0;
+    }
+    let mut little: i32 = -1;
+    if (crate::port::blob_u8(b, tiff) == 73) && (crate::port::blob_u8(b, tiff + 1) == 73) {
+        little = 1;
+    }
+    if (crate::port::blob_u8(b, tiff) == 77) && (crate::port::blob_u8(b, tiff + 1) == 77) {
+        little = 0;
+    }
+    if little < 0 {
+        return 0;
+    }
+    if jg_tiff16(b, tiff + 2, little) != 42 {
+        return 0;
+    }
+    let ifd: i32 = jg_tiff32(b, tiff + 4, little);
+    if (ifd < 8) || (((tiff + ifd) + 2) > end) {
+        return 0;
+    }
+    let count: i32 = jg_tiff16(b, tiff + ifd, little);
+    let mut k: i32 = 0;
+    while k < count {
+        let e: i32 = ((tiff + ifd) + 2) + (k * 12);
+        if (e + 12) > end {
+            return 0;
+        }
+        if jg_tiff16(b, e, little) == 274 {
+            if jg_tiff16(b, e + 2, little) != 3 {
+                return 0;
+            }
+            return jg_tiff16(b, e + 8, little);
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub fn jg_orientation(b: &[u8]) -> i32 {
+    // EXIF Orientation, 1 to 8: the first EXIF APP1's, else 1.
+    let mut at: i32 = jg_start(b);
+    let mut seen: i32 = 0;
+    while at >= 0 {
+        seen += 1;
+        if seen > crate::port::blob_len(b) {
+            return 1;
+        }
+        if jg_fits(b, at, 2) == 0 {
+            return 1;
+        }
+        if crate::port::blob_u8(b, at + 1) == jg_app1() {
+            let o: i32 = jg_exif_orientation(b, at);
+            if (o >= 1) && (o <= 8) {
+                return o;
+            }
+        }
+        at = jg_next(b, at);
+    }
+    return 1;
+}
+pub fn jg_turned(b: &[u8]) -> i32 {
+    // 1 when the orientation swaps width and height (5 to 8).
+    if jg_orientation(b) >= 5 {
+        return 1;
+    }
+    return 0;
+}
 pub fn jg_status(b: &[u8]) -> i32 {
     // Whether this file can go into a PDF as it stands.
     let at: i32 = jg_frame(b);

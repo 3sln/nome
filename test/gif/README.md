@@ -101,3 +101,18 @@ holds under the transparency is not defined by anything, so the colour there
 is not a claim either program is making.
 
 (D664.)
+
+## The production caller (B6)
+
+Until D1309 a GIF in a document painted nothing: `rp-image` did not recognise
+it and `ic-image-row` had no row for it. Now a GIF's natural size is its
+**logical screen** (§18, what browsers report), and what prints is its
+**first frame on that canvas** (`gf-first-frame`): the first image descriptor's
+pixels at its left/top, and every pixel no image covers left transparent, as
+every browser leaves it. The page gets one palette index a pixel, deflated,
+under `[/Indexed /DeviceRGB hival lookup]` (`gf-palette`: as many entries as
+the table has *and* as the largest index used asks for, black past the
+table), and an 8-bit `/SMask` only when some pixel is the transparent index
+or uncovered canvas. Later frames, delays and disposal are not played. The
+engine rows `gif: ...` build their pictures with Go's `image/gif` and read the
+printed page back through `pdftoppm`.

@@ -5,6 +5,67 @@ package nome;
 
 
 public final class Imagecodec {
+    public static int icGifRow(byte[] b, nome.Port.Cells data, nome.Port.Cells row) {
+        nome.Port.Cells index = nome.Port.newCells();
+        nome.Port.Cells alpha = nome.Port.newCells();
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Port.Cells raw = nome.Port.newCells();
+        nome.Port.Cells dict = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells palette = nome.Port.newCells();
+        nome.Port.Cells z = nome.Port.newCells();
+        nome.Port.Cells az = nome.Port.newCells();
+        nome.Port.Cells tmp = nome.Port.newCells();
+        nome.Port.Cells state = nome.Port.newCells();
+        nome.Port.Cells head = nome.Port.newCells();
+        nome.Port.Cells prev = nome.Port.newCells();
+        nome.Port.Cells best = nome.Port.newCells();
+        nome.Port.Cells tokens = nome.Port.newCells();
+        int status = Gif.gfFirstFrame(b, index, alpha, out, raw, dict, stack);
+        if ((status != Gif.gfOk()) && (status != -1)) {
+            return 0;
+        }
+        Gif.gfPalette(b, index, palette);
+        Deflate.dzZlib(index, z, tmp, state, head, prev, best, tokens);
+        nome.Port.cellsSet(row, 0, nome.Port.cellsLen(data));
+        nome.Port.cellsSet(row, 1, nome.Port.cellsLen(z));
+        nome.Port.cellsSet(row, 2, Gif.gfCanvasWidth(b));
+        nome.Port.cellsSet(row, 3, Gif.gfCanvasHeight(b));
+        nome.Port.cellsSet(row, 4, 1);
+        nome.Port.cellsSet(row, 6, Pdfdl.pdKindDecoded());
+        nome.Port.cellsSet(row, 7, 8);
+        Svgasset.saCopy(z, 0, nome.Port.cellsLen(z), data);
+        nome.Port.cellsSet(row, 8, nome.Port.cellsLen(data));
+        nome.Port.cellsSet(row, 9, nome.Port.cellsLen(palette));
+        Svgasset.saCopy(palette, 0, nome.Port.cellsLen(palette), data);
+        if (status == Gif.gfOk()) {
+            Deflate.dzZlib(alpha, az, tmp, state, head, prev, best, tokens);
+            nome.Port.cellsSet(row, 10, nome.Port.cellsLen(data));
+            nome.Port.cellsSet(row, 11, nome.Port.cellsLen(az));
+            nome.Port.cellsSet(row, 12, 8);
+            Svgasset.saCopy(az, 0, nome.Port.cellsLen(az), data);
+        }
+        return 1;
+    }
+    public static int icJp2Row(byte[] b, nome.Port.Cells data, nome.Port.Cells row) {
+        if (Jp2.jxStatus(b) != Jp2.jxOk()) {
+            return 0;
+        }
+        nome.Port.cellsSet(row, 0, nome.Port.cellsLen(data));
+        nome.Port.cellsSet(row, 1, nome.Port.blobLen(b));
+        nome.Port.cellsSet(row, 2, Jp2.jxWidth(b));
+        nome.Port.cellsSet(row, 3, Jp2.jxHeight(b));
+        nome.Port.cellsSet(row, 4, Jp2.jxChannels(b));
+        nome.Port.cellsSet(row, 6, Pdfdl.pdKindJpx());
+        nome.Port.cellsSet(row, 7, Jp2.jxDepth(b));
+        nome.Port.cellsSet(row, 12, Jp2.jxOpacity(b));
+        int j = 0;
+        while (j < nome.Port.blobLen(b)) {
+            nome.Port.cellsPush(data, nome.Port.blobU8(b, j));
+            j += 1;
+        }
+        return 1;
+    }
     public static int icImageRow(byte[] kind, byte[] b, byte[] vector, nome.Port.Cells data, nome.Port.Cells row) {
         nome.Port.cellsDrop(row, 0);
         int i = 0;
@@ -70,6 +131,12 @@ public final class Imagecodec {
             return 1;
         }
         int k = Kwtable.kwIndex(kind, 0, nome.Port.blobLen(kind), Kwtable.kwtImageKind());
+        if (k == 2) {
+            return icGifRow(b, data, row);
+        }
+        if (k == 3) {
+            return icJp2Row(b, data, row);
+        }
         if (k == 0) {
             nome.Port.cellsSet(row, 0, nome.Port.cellsLen(data));
             nome.Port.cellsSet(row, 1, nome.Port.blobLen(b));
@@ -80,6 +147,7 @@ public final class Imagecodec {
             nome.Port.cellsSet(row, 5, Jpeg.jgInverted(b));
             nome.Port.cellsSet(row, 6, Pdfdl.pdKindJpeg());
             nome.Port.cellsSet(row, 7, 8);
+            nome.Port.cellsSet(row, 12, Jpeg.jgOrientation(b));
             int j = 0;
             while (j < nome.Port.blobLen(b)) {
                 nome.Port.cellsPush(data, nome.Port.blobU8(b, j));

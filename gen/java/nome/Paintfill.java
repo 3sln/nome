@@ -179,9 +179,9 @@ public final class Paintfill {
         // background is `transparent` with no image, the first `body` child's
         // background is the canvas's instead and the body's used value is
         // transparent. The canvas paints from the root's row (`ep-canvas`), so
-        // the body's colour moves there. A body WITH an image keeps its own
-        // background for now: canvas images are not yet painted. Answers the
-        // body box that gave its colour, or -1.
+        // the body's colour moves there; its images go with it since B6
+        // (`pf-canvas-fixed` paints them over the canvas). Answers the body
+        // box that gave its colour, or -1.
         if (Boxtree.bxCount(boxes) < 2) {
             return -1;
         }
@@ -224,9 +224,6 @@ public final class Paintfill {
         if (pfClearColour(out, body) == 1) {
             return -1;
         }
-        if (pfNoImage(t, rows, Boxtree.bxAt(boxes, body, Boxtree.bfEl())) == 0) {
-            return -1;
-        }
         int from = body * Dlbuild.bgStride();
         int to = root * Dlbuild.bgStride();
         nome.Port.cellsSet(out, to, nome.Port.cellsAt(out, from));
@@ -234,6 +231,79 @@ public final class Paintfill {
         nome.Port.cellsSet(out, from, Dlbuild.bgNone());
         nome.Port.cellsSet(out, from + 1, 0);
         return body;
+    }
+    public static int pfCanvasMark(nome.Port.Cells lattice, int box) {
+        // Every layer of `box` becomes a canvas layer: a `fixed` one
+        // `db-canvas-fixed`, any other `db-canvas-of` its origin box.
+        int row = box;
+        int depth = 0;
+        int marked = 0;
+        while ((row >= 0) && (depth < 64)) {
+            int at = (row * Dlbuild.biStride()) + 17;
+            if ((at + 2) >= nome.Port.cellsLen(lattice)) {
+                return marked;
+            }
+            if (nome.Port.cellsAt(lattice, at - 17) >= 0) {
+                if (nome.Port.cellsAt(lattice, at) == Dlbuild.dbFixed()) {
+                    nome.Port.cellsSet(lattice, at, Dlbuild.dbCanvasFixed());
+                } else if (nome.Port.cellsAt(lattice, at) >= 0) {
+                    nome.Port.cellsSet(lattice, at, Dlbuild.dbCanvasOf(nome.Port.cellsAt(lattice, at)));
+                }
+                marked += 1;
+            }
+            row = nome.Port.cellsAt(lattice, at + 2) - 1;
+            depth += 1;
+        }
+        return marked;
+    }
+    public static int pfCanvasFixed(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells colours, nome.Port.Cells lattice) {
+        // B6, css-backgrounds-3 S2.11.1: the root's background `covers the
+        // entire canvas` -- `anchored ... at the same point as it would be
+        // if it was painted only for the root element itself` (CSS 2.1
+        // 14.2) -- and S2.11.2 gives the canvas the first `body` child's
+        // when the root's is transparent with no image. The canvas is the
+        // page area of every page (css-page-3 3.1). Each such layer's
+        // lattice origin is marked a canvas one (`db-canvas-fixed`, or
+        // `db-canvas-of` its origin box): painted over the page area, and
+        // positioned in it when `fixed` -- CSS 2.1 14.2.1's watermark,
+        // `replicated on every page`. Answers how many layers it marked.
+        if (Boxtree.bxCount(boxes) < 1) {
+            return 0;
+        }
+        int rel = Boxtree.bxAt(boxes, 0, Boxtree.bfEl());
+        int marked = 0;
+        int b = 1;
+        int body = -1;
+        if (rel < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, rel, Dom.nfKind()) != Dom.nkElement()) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, rel, Dom.nfTag()) != Tags.tagHtml()) {
+            return 0;
+        }
+        marked = pfCanvasMark(lattice, 0);
+        if (pfNoImage(t, rows, rel) == 0) {
+            return marked;
+        }
+        // The root's OWN colour, not the row: `pf-canvas-propagate` may
+        // have moved the body's there already.
+        nome.Port.Cells col = nome.Port.newCells();
+        if (pfColour(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), col, rel, Usedtext.usBackgroundColor()) == 1) {
+            return marked;
+        }
+        while ((b < Boxtree.bxCount(boxes)) && (body < 0)) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if ((el >= 0) && ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && ((Dom.nodeAt(nodes, el, Dom.nfParent()) == rel) && (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagBody())))) {
+                body = b;
+            }
+            b += 1;
+        }
+        if (body < 0) {
+            return marked;
+        }
+        return marked + pfCanvasMark(lattice, body);
     }
     public static int pfBackgrounds(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells col, nome.Port.Cells item, nome.Port.Cells out) {
         // `nome.dlbuild`'s colour arena, `bg-stride` cells a box: the
@@ -1106,7 +1176,13 @@ public final class Paintfill {
                         nome.Port.cellsPush(under, nome.Port.cellsAt(pos, c));
                         c += 1;
                     }
-                    nome.Port.cellsPush(under, Usedtext.utBoxCode(t, rows, item, el, Usedtext.usBackgroundOrigin(), k, Clip.cpPadding()));
+                    // B6: a `fixed` layer's origin cell is -1 (`db-fixed`):
+                    // its positioning area is the page's, not a box's.
+                    if (Usedtext.utBgFixed(t, rows, item, el, k) == 1) {
+                        nome.Port.cellsPush(under, -1);
+                    } else {
+                        nome.Port.cellsPush(under, Usedtext.utBoxCode(t, rows, item, el, Usedtext.usBackgroundOrigin(), k, Clip.cpPadding()));
+                    }
                     nome.Port.cellsPush(under, Usedtext.utBoxCode(t, rows, item, el, Usedtext.usBackgroundClip(), k, Clip.cpBorder()));
                     nome.Port.cellsPush(under, link);
                     // THE TOP LAYER MOVES TO THE BOX'S OWN ROW.

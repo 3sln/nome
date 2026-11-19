@@ -515,8 +515,11 @@ public static class Usedtext {
     public static int UsFontSynthesis() {
         return 177;
     }
+    public static int UsBackgroundAttachment() {
+        return 178;
+    }
     public static int UtExtraCount() {
-        return 45;
+        return 46;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -651,6 +654,9 @@ public static class Usedtext {
         if (field == 44) {
             return Props.PropFontSynthesis();
         }
+        if (field == 45) {
+            return Props.PropBackgroundAttachment();
+        }
         return Props.PropColumnSpan();
     }
     public static int UtExtraField(int prop) {
@@ -677,6 +683,9 @@ public static class Usedtext {
         }
         if (prop == Props.PropFontSynthesis()) {
             return 44;
+        }
+        if (prop == Props.PropBackgroundAttachment()) {
+            return 45;
         }
         if (prop == Props.PropFilter()) {
             return 36;
@@ -1923,6 +1932,23 @@ public static class Usedtext {
             sp2 += 1;
         }
         return UtBgRepeatWord(Kwtable.KwIndex(t, sp2, ito, Kwtable.KwtBgRepeat()), axis);
+    }
+    public static int UtBgFixed(byte[] t, nome.Port.Cells rows, nome.Port.Cells item, int el, int layer) {
+        // B6: 1 when `background-attachment`'s `layer`-th entry is
+        // `fixed` (css-backgrounds-3 S3.2), reduced modulo the list's own
+        // length by `vl-item` like every layer list. `scroll` and `local`
+        // are the same thing on a page, which does not scroll.
+        int i = UtAt(rows, el, UsBackgroundAttachment());
+        if (i < 0) {
+            return 0;
+        }
+        int from = nome.Port.CellsAt(rows, i);
+        int to = from + nome.Port.CellsAt(rows, i + 1);
+        Valuelist.VlItem(t, from, to, layer, item);
+        if (Kwtable.KwIndex(t, nome.Port.CellsAt(item, 0), nome.Port.CellsAt(item, 1), Kwtable.KwtBgAttachment()) == 1) {
+            return 1;
+        }
+        return 0;
     }
     public static int UtBoxCode(byte[] t, nome.Port.Cells rows, nome.Port.Cells item, int el, int slot, int layer, int absent) {
         // One `<visual-box>` keyword of `background-origin`'s or

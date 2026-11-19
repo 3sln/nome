@@ -29,6 +29,10 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/jpeg"
 
 	"nome/adjoin"
 	"nome/blocklayout"
@@ -3629,6 +3633,191 @@ func main() {
     check("page background image: over the page's colour, under the canvas",fmt.Sprint(pbiColour>=0 && pbiColour<pbiAt,pbiAt>=0 && pbiAt<pbiCanvas),"true true")
     check("page background image: a page context selects it",fmt.Sprint(strings.Count(pbiDoc(`@page{size:200px 100px}@page:first{background-image:url(a.png)}`,`<p>a</p><p class=b>b</p>`)," scn\n")),"1")
     check("page background image: none without one",fmt.Sprint(strings.Contains(pbiDoc(`@page{size:200px 100px;background:#00ff00}`,`<p>a</p>`),"/PatternType 1")),"false")
+    // B6 (P5.6): GIF and JPEG 2000 reach the page. A 20x10px picture whose
+    // left half is red and right half blue (JP2) or transparent (GIF), at the
+    // top-left of a lime page; rasterised at 96 dpi so one CSS px is one
+    // pixel. GIF: decoded (SPEC 2.3) to an /Indexed image with an /SMask for
+    // the transparent index; JP2: passed through whole as JPXDecode (ISO
+    // 32000-1 7.4.9), refused under PDF/A-1 (19005-1 6.1.10 predates it).
+    b6Pics:=map[string][]byte{}
+    {
+        pal:=color.Palette{color.RGBA{255,0,0,255},color.RGBA{0,0,255,255},color.RGBA{0,0,0,0}}
+        im:=image.NewPaletted(image.Rect(0,0,20,10),pal)
+        for y:=0;y<10;y++ {for x:=0;x<20;x++ {if x>=10 {im.SetColorIndex(x,y,2)} else {im.SetColorIndex(x,y,0)}}}
+        var gb bytes.Buffer; if err:=gif.Encode(&gb,im,nil);err!=nil {panic(err)}
+        b6Pics["a.gif"]=gb.Bytes()
+        // An opaque GIF whose image descriptor covers only the right half of
+        // a 20x10 logical screen: the uncovered half is the canvas, transparent.
+        op:=image.NewPaletted(image.Rect(10,0,20,10),color.Palette{color.RGBA{0,0,255,255},color.RGBA{255,0,0,255}})
+        var ob bytes.Buffer; if err:=gif.EncodeAll(&ob,&gif.GIF{Image:[]*image.Paletted{op},Delay:[]int{0},Config:image.Config{ColorModel:op.Palette,Width:20,Height:10}});err!=nil {panic(err)}
+        b6Pics["off.gif"]=ob.Bytes()
+        j,err:=os.ReadFile(filepath.Join(os.Args[1],"..","jp2","halves.jp2"));if err!=nil {panic(err)}
+        b6Pics["a.jp2"]=j
+        bare,err:=os.ReadFile(filepath.Join(os.Args[1],"..","jp2","bare.j2k"));if err!=nil {panic(err)}
+        b6Pics["bare.jp2"]=bare
+    }
+    b6Render:=func(css, body string, cfg *nomeapi.Config) []byte {
+        if cfg==nil {cfg=nomeapi.NewConfig()}
+        cfg.BaseURL="https://example.org/p/"
+        cfg.Resolver("https",func(u string) resources.Outcome {
+            for k,v:=range b6Pics {if strings.HasSuffix(u,"/"+k) {return resources.Outcome{Kind:resources.Found,Bytes:v}}}
+            return resources.Outcome{Kind:resources.Found,Bytes:realFont}
+        })
+        return nomeapi.New(cfg).Render(`<!doctype html><html lang=en><head><title>B6</title><style>`+fontCSS+`@page{size:200px 100px;margin:0}html{background:#00ff00}body{margin:0;font:12px A}img{display:block}`+css+`</style></head><body>`+body+`</body></html>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+    }
+    b6PixelsOfPPM:=func(raw []byte, pts ...[2]int) string {
+        fs:=strings.Fields(string(raw[:20]));w,_:=strconv.Atoi(fs[1])
+        hdr:=0;nl:=0
+        for i,c:=range raw {if c=='\n' {nl++;if nl==3 {hdr=i+1;break}}}
+        out:=[]string{}
+        name:=func(r,g,b byte) string {
+            switch {
+            case r>200&&g<60&&b<60: return "red"
+            case r<60&&g<60&&b>200: return "blue"
+            case r<60&&g>200&&b<60: return "lime"
+            case r>200&&g>200&&b>200: return "white"
+            }
+            return fmt.Sprintf("%d,%d,%d",r,g,b)
+        }
+        for _,p:=range pts {at:=hdr+(p[1]*w+p[0])*3;if at+2>=len(raw) {out=append(out,"outside");continue};out=append(out,name(raw[at],raw[at+1],raw[at+2]))}
+        return strings.Join(out," ")
+    }
+    b6Pixels:=func(pdf []byte, pts ...[2]int) string {
+        if _,e:=exec.LookPath("pdftoppm");e!=nil {return "no pdftoppm"}
+        f,err:=os.CreateTemp("","nome-engine-b6-*.pdf");if err!=nil {panic(err)}
+        f.Write(pdf);f.Close();defer os.Remove(f.Name())
+        if err:=exec.Command("pdftoppm","-r","96","-singlefile","-f","1","-l","1",f.Name(),f.Name()).Run();err!=nil {return "raster failed"}
+        raw,err:=os.ReadFile(f.Name()+".ppm");os.Remove(f.Name()+".ppm");if err!=nil {return "no raster"}
+        return b6PixelsOfPPM(raw,pts...)
+    }
+    // B6: EXIF orientation (css-images-3 `image-orientation: from-image`,
+    // the initial value; TIFF 6.0 Orientation in an EXIF APP1). The stored
+    // JPEG is 20x10, left half red, right half blue. 6 turns it a quarter
+    // clockwise: 10x20, red on top (its left column is the display's top
+    // row). 8 turns it counter-clockwise: blue on top. 3 is a half turn, 2 a
+    // mirror: blue left. No EXIF: as stored.
+    {
+        im:=image.NewRGBA(image.Rect(0,0,20,10))
+        for y:=0;y<10;y++ {for x:=0;x<20;x++ {if x<10 {im.Set(x,y,color.RGBA{255,0,0,255})} else {im.Set(x,y,color.RGBA{0,0,255,255})}}}
+        var jb bytes.Buffer; if err:=jpeg.Encode(&jb,im,&jpeg.Options{Quality:95});err!=nil {panic(err)}
+        plain:=jb.Bytes()
+        exif:=func(o int, little bool) []byte {
+            u16:=func(v int) []byte {if little {return []byte{byte(v),byte(v>>8)}};return []byte{byte(v>>8),byte(v)}}
+            u32:=func(v int) []byte {if little {return []byte{byte(v),byte(v>>8),byte(v>>16),byte(v>>24)}};return []byte{byte(v>>24),byte(v>>16),byte(v>>8),byte(v)}}
+            t:=[]byte("MM");if little {t=[]byte("II")}
+            t=append(t,u16(42)...);t=append(t,u32(8)...)
+            t=append(t,u16(2)...)
+            t=append(t,u16(0x010f)...);t=append(t,u16(2)...);t=append(t,u32(4)...);t=append(t,'n','o','m','e')
+            t=append(t,u16(0x0112)...);t=append(t,u16(3)...);t=append(t,u32(1)...);t=append(t,u16(o)...);t=append(t,0,0)
+            t=append(t,u32(0)...)
+            seg:=append([]byte("Exif\x00\x00"),t...)
+            out:=[]byte{0xff,0xd8,0xff,0xe1,byte((len(seg)+2)>>8),byte(len(seg)+2)}
+            out=append(out,seg...)
+            return append(out,plain[2:]...)
+        }
+        b6Pics["o1.jpg"]=plain
+        b6Pics["o2.jpg"]=exif(2,false)
+        b6Pics["o3.jpg"]=exif(3,true)
+        b6Pics["o6.jpg"]=exif(6,false)
+        b6Pics["o8.jpg"]=exif(8,true)
+        b6Pics["o9.jpg"]=exif(9,false)
+    }
+    b6Exif:=func(name string) string {return b6Pixels(b6Render("",`<img src=`+name+` alt=e>`,nil),[2]int{4,4},[2]int{15,4},[2]int{4,15},[2]int{25,4})}
+    check("exif orientation: none is as stored",b6Exif("o1.jpg"),"red blue lime lime")
+    check("exif orientation: 2 mirrors",b6Exif("o2.jpg"),"blue red lime lime")
+    check("exif orientation: 3 is a half turn (little-endian TIFF)",b6Exif("o3.jpg"),"blue red lime lime")
+    check("exif orientation: 6 is a quarter turn clockwise, 10x20",b6Exif("o6.jpg"),"red lime blue lime")
+    check("exif orientation: 8 is a quarter turn counter-clockwise",b6Exif("o8.jpg"),"blue lime red lime")
+    check("exif orientation: a value past 8 is ignored",b6Exif("o9.jpg"),"red blue lime lime")
+    check("exif orientation: the JPEG still passes through whole, in a form",fmt.Sprint(bytes.Contains(b6Render("",`<img src=o6.jpg alt=e>`,nil),b6Pics["o6.jpg"]),strings.Contains(string(b6Render("",`<img src=o6.jpg alt=e>`,nil)),"/Subtype /Form /BBox [ 0 0 1 1 ]"),strings.Contains(string(b6Render("",`<img src=o1.jpg alt=e>`,nil)),"/BBox [ 0 0 1 1 ]")),"true true false")
+    check("exif orientation: a background tile is turned too",b6Pixels(b6Render("",`<div style="width:40px;height:40px;background:url(o6.jpg) no-repeat"></div>`,nil),[2]int{4,4},[2]int{4,15},[2]int{15,4}),"red blue lime")
+    // B6 / D1302's finding: under PDF/UA an HTML `figure` with no alternative
+    // of its own is a Div grouping the picture's Figure (with its Alt) and the
+    // figcaption's Caption -- PDF/UA-1 7.3 asks Alt of every Figure, and the
+    // img is the figure that has it. A figure with aria-label is a Figure.
+    {
+        refusedFig:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
+        ua:=func() *nomeapi.Config {return nomeapi.NewConfig().Setting("pdf-ua","yes")}
+        var fig []byte
+        why:=refusedFig(func(){fig=b6Render("",`<figure><img src=a.gif alt="Half red"><figcaption>A red half</figcaption></figure>`,ua())})
+        check("figure: an img with alt and a figcaption is not refused under PDF/UA",why,"no refusal")
+        fi:=string(inflated(fig))
+        check("figure: a Div groups the picture's Figure and the Caption",fmt.Sprint(strings.Count(fi,"/S /Figure"),strings.Count(fi,"/S /Div"),strings.Count(fi,"/S /Caption")),"1 1 1")
+        named:=string(inflated(b6Render("",`<figure aria-label="Chart"><img src=a.gif alt="Half red"><figcaption>A red half</figcaption></figure>`,ua())))
+        check("figure: one with its own aria-label is a Figure",fmt.Sprint(strings.Count(named,"/S /Figure"),strings.Count(named,"/S /Div")),"2 0")
+        check("figure: an img without alt inside is still refused",fmt.Sprint(strings.Contains(refusedFig(func(){b6Render("",`<figure><img src=a.gif><figcaption>A red half</figcaption></figure>`,ua())}),"Figure requires alternative text")),"true")
+        if _,e:=exec.LookPath("verapdf");e==nil && why=="no refusal" {
+            f,err:=os.CreateTemp("","nome-engine-b6-fig-*.pdf");if err!=nil{panic(err)};f.Write(fig);f.Close();defer os.Remove(f.Name())
+            out,_:=exec.Command("verapdf","--flavour","ua1",f.Name()).CombinedOutput()
+            m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);verdict:="no report";if m!=nil{verdict=string(m[1])}
+            check("figure: veraPDF PDF/UA-1, img + figcaption",verdict,"true")
+        }
+    }
+    // B6: `background-attachment: fixed` in paged media. CSS 2.1 14.2.1: "a
+    // 'fixed' background is fixed with respect to the page box and is
+    // therefore replicated on every page"; css-backgrounds-3 S3.7 positions it
+    // in the initial containing block, the page area. The 20x10 red|blue JPEG
+    // (o1.jpg), no-repeat, centred: in a 200x100 page with a 10px margin the
+    // page area is 180x80 at (10,10), so the picture covers x 90..110, y
+    // 45..55 -- on EVERY page of a three-page document. The root's layer is
+    // also painted over the whole page area (S2.11.1), and so is a body's when
+    // the root has no background (S2.11.2): at 0 0 it sits in the body's
+    // 20px margin, outside the body box.
+    b6Pages:=func(pdf []byte, page int, pts ...[2]int) string {
+        if _,e:=exec.LookPath("pdftoppm");e!=nil {return "no pdftoppm"}
+        f,err:=os.CreateTemp("","nome-engine-b6p-*.pdf");if err!=nil {panic(err)}
+        f.Write(pdf);f.Close();defer os.Remove(f.Name())
+        pg:=fmt.Sprint(page)
+        if err:=exec.Command("pdftoppm","-r","96","-singlefile","-f",pg,"-l",pg,f.Name(),f.Name()).Run();err!=nil {return "raster failed"}
+        raw,err:=os.ReadFile(f.Name()+".ppm");os.Remove(f.Name()+".ppm");if err!=nil {return "no raster"}
+        return b6PixelsOfPPM(raw,pts...)
+    }
+    b6Tall:=`<div style="height:250px"></div>`
+    fixedRoot:=b6Render(`@page{margin:10px}html{background:#00ff00 url(o1.jpg) no-repeat center fixed}`,b6Tall,nil)
+    check("fixed background: the root's picture is on every page, centred in the page area",b6Pages(fixedRoot,1,[2]int{95,50},[2]int{105,50},[2]int{115,50})+" | "+b6Pages(fixedRoot,2,[2]int{95,50},[2]int{105,50})+" | "+b6Pages(fixedRoot,3,[2]int{95,50},[2]int{105,50}),"red blue lime | red blue | red blue")
+    // A scrolling root picture is anchored in the root box and painted over
+    // the canvas: the root is 100px wide, the picture at 110px 0 -- right of
+    // the root box, at page x 120..140, y 10..20 -- shows only on the canvas.
+    scrollRoot:=b6Render(`@page{margin:10px}html{width:100px;background:#00ff00 url(o1.jpg) no-repeat 110px 0}`,b6Tall,nil)
+    check("canvas background: a scrolling root picture is anchored in the root box, painted over the canvas",b6Pages(scrollRoot,1,[2]int{125,14},[2]int{135,14},[2]int{155,14}),"red blue lime")
+    fixedBody:=b6Render(`html{background:none}body{margin:20px;background:url(o1.jpg) no-repeat 0 0 fixed}`,b6Tall,nil)
+    check("fixed background: a body's propagates to the canvas, painted outside the body box",b6Pages(fixedBody,2,[2]int{4,4},[2]int{15,4}),"red blue")
+    // A 250px div over three 100px pages: its third fragment is 50px tall.
+    // Centred and fixed, the picture is at the page area's centre (y 45..55,
+    // clipped to the fragment at 50); scrolling, at the fragment's (20..30).
+    fixedDiv:=b6Render(`div{background:url(o1.jpg) no-repeat center fixed}`,b6Tall,nil)
+    check("fixed background: an element's is page-anchored on each page it is on",b6Pages(fixedDiv,2,[2]int{95,50})+" | "+b6Pages(fixedDiv,3,[2]int{95,47},[2]int{95,25}),"red | red lime")
+    scrollDiv:=b6Render(`div{background:url(o1.jpg) no-repeat center}`,b6Tall,nil)
+    check("fixed background: control, a scrolling one is anchored in each fragment",b6Pages(scrollDiv,3,[2]int{95,47},[2]int{95,25}),"lime red")
+    fixedClip:=b6Render(`div.c{margin-left:50px;height:60px;background:url(o1.jpg) no-repeat 0 0 fixed}`,`<div class=c></div>`,nil)
+    check("fixed background: an element's picture is painted only in its own box",b6Pages(fixedClip,1,[2]int{4,4},[2]int{55,4}),"lime lime")
+    fixedPage:=b6Render(`@page{margin:10px 20px 30px 40px;background:url(o1.jpg) no-repeat 0 0 fixed}html{background:none}`,`<p>a</p>`,nil)
+    check("fixed background: an @page picture is positioned in the page box, margins included",b6Pages(fixedPage,1,[2]int{4,4},[2]int{15,4},[2]int{44,14}),"red blue white")
+    scrollPage:=b6Render(`@page{margin:10px 20px 30px 40px;background:url(o1.jpg) no-repeat 0 0}html{background:none}`,`<p>a</p>`,nil)
+    check("fixed background: control, a scrolling @page picture is in the page area",b6Pages(scrollPage,1,[2]int{4,4},[2]int{44,14}),"white red")
+    // B6 / the CD29 leftovers: an @page layer may be a gradient or an SVG
+    // (css-page-3 3.1 takes any <image>). Page 1 (:first) has a 20x10 red
+    // gradient, page 2 the red|blue SVG, both at the page area's corner
+    // (10,10): two vector pictures, each prepared at its own tile.
+    b6Pics["s.svg"]=[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="10" height="10" fill="red"/><rect x="10" width="10" height="10" fill="blue"/></svg>`)
+    vecPage:=b6Render(`@page{margin:10px;background:url(s.svg) no-repeat 0 0}@page:first{background:linear-gradient(red,red) no-repeat 0 0 / 20px 10px}html{background:none}.b{break-before:page}`,`<p>a</p><p class=b>b</p>`,nil)
+    check("page background image: a gradient layer",b6Pages(vecPage,1,[2]int{14,14},[2]int{25,14},[2]int{35,14}),"red red white")
+    check("page background image: an SVG layer, after another page's vector layer",b6Pages(vecPage,2,[2]int{14,14},[2]int{25,14},[2]int{35,14}),"red blue white")
+    b6Gif:=b6Render("",`<img src=a.gif alt=g>`,nil)
+    check("gif: an img draws its first frame, transparent index over the page",b6Pixels(b6Gif,[2]int{4,4},[2]int{15,4},[2]int{4,14}),"red lime lime")
+    // Go's encoder pads the three colours to a table of four (§18: sizes are
+    // powers of two), so hival is 3.
+    check("gif: an indexed image with a soft mask",fmt.Sprint(strings.Contains(string(b6Gif),"/ColorSpace [ /Indexed /DeviceRGB 3 <FF00000000FF000000000000>"),strings.Contains(string(b6Gif),"/SMask ")),"true true")
+    check("gif: the natural size is the logical screen",b6Pixels(b6Render("",`<img src=off.gif alt=g>`,nil),[2]int{5,5},[2]int{15,5},[2]int{18,5},[2]int{25,5}),"lime blue blue lime")
+    b6Jp2:=b6Render("",`<img src=a.jp2 alt=j>`,nil)
+    check("jp2: passes through whole as JPXDecode",fmt.Sprint(strings.Contains(string(b6Jp2),"/Filter /JPXDecode"),bytes.Contains(b6Jp2,b6Pics["a.jp2"])),"true true")
+    check("jp2: drawn at its natural size",b6Pixels(b6Jp2,[2]int{4,4},[2]int{15,4},[2]int{25,4},[2]int{4,14}),"red blue lime lime")
+    check("jp2: a bare codestream paints nothing",fmt.Sprint(strings.Contains(string(b6Render("",`<img src=bare.jp2 alt=j>`,nil)),"JPXDecode")),"false")
+    {
+        refusedB6:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
+        check("jp2: PDF/A-1 refuses JPXDecode by name",fmt.Sprint(strings.Contains(refusedB6(func(){b6Render("",`<img src=a.jp2 alt=j>`,nomeapi.NewConfig().Setting("conformance","PDF/A-1b"))}),"PDF/A-1 forbids JPXDecode")),"true")
+        check("jp2: PDF/A-2b keeps it",fmt.Sprint(strings.Contains(string(b6Render("",`<img src=a.jp2 alt=j>`,nomeapi.NewConfig().Setting("conformance","PDF/A-2b"))),"/Filter /JPXDecode")),"true")
+    }
     namedAuto:=footGeometry(`.x{page:auto}`,`<p>a</p><div class=x><p>b</p><div class=tail></div></div>`,6400,6400)
     check("named page without a footnote: page auto forces no break",namedAuto["pages"]+" "+namedAuto["tail"],"1 0:0,2560,12800,1280")
 
@@ -5116,11 +5305,19 @@ func main() {
 		}{
 			{"language", strings.Replace(plain, `lang="en"`, "", 1), "PDF/A-2a", "document language", false},
 			{"title", strings.Replace(plain, `<title>Profile</title>`, "", 1), "none", "document title", true},
-			{"alternative", strings.Replace(plain, `<p>Body</p>`, `<figure><p>Caption</p></figure>`, 1), "none", "alternative text", true},
+			// B6: a `figure` of text is a Div grouping (HTML-AAM `figure` is a
+			// group; PDF/UA-1 7.3 asks Alt of graphical Figures), so the
+			// refusal is pinned with a picture that has no alternative.
+			{"alternative", strings.Replace(plain, `<p>Body</p>`, `<svg width="10" height="10"><rect width="10" height="10"/></svg>`, 1), "none", "alternative text", true},
+			{"figure of text is a group, not refused", strings.Replace(plain, `<p>Body</p>`, `<figure><p>Caption</p></figure>`, 1), "none", "", true},
 			{"transparency", strings.Replace(plain, `<p>`, `<p style="opacity:.5">`, 1), "PDF/A-1b", "forbids transparency", false},
 			{"date", strings.Replace(plain, `<title>`, `<meta name="dcterms.created" content="2023-02-29T00:00:00Z"><title>`, 1), "PDF/A-2b", "metadata date", false},
 		} {
 			_, refusal := renderProfile(c.src, c.profile, c.ua)
+			if c.want == "" {
+				check("profile refusal: "+c.label, refusal, "")
+				continue
+			}
 			check("profile refusal: "+c.label, fmt.Sprint(strings.Contains(refusal, c.want)), "true")
 		}
 		// D1300: PDF/A-1 is written, not refused -- ISO 19005-1 6.3.5's CIDSet for

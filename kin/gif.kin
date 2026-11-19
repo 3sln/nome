@@ -43,7 +43,7 @@
   (:require [nome.limits :refer [lk-pixel-area]] [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [blob-len blob-u8 cells-len cells-at
                                cells-push cells-drop cells-set]]
-            [kin.lang :refer [defn return let set while if comment do and
+            [kin.lang :refer [defn return let set while if comment do and or
                               + - * < > <= >= == != quot rem bit-and
                               bit-or]]))
 
@@ -597,6 +597,86 @@
     (if (== (gf-interlaced b at) 1)
       (gf-deinterlace w h out raw)))
   (return (gf-ok)))
+
+;; ------------------------------------------------------- the first frame
+;;
+;; P5.6 / B6: WHAT A DOCUMENT PRINTS OF A GIF IS ITS FIRST FRAME ON ITS
+;; CANVAS. §18's logical screen is the picture's size -- browsers report it
+;; as the natural size -- and §20's first image is drawn on it at its left and
+;; top; a pixel no image covers is the canvas showing through, transparent in
+;; every browser (the background colour index is advisory, §18 Note). A pixel
+;; carrying §23's transparent index is transparent too. So the answer is one
+;; index per CANVAS pixel and one alpha byte beside it.
+
+(defn ^:pub ^I32 gf-canvas-width [^Blob b]
+  (comment "§18's screen width, or the first image's when a file says 0.")
+  (if (> (gf-width b) 0) (return (gf-width b)))
+  (let [^I32 at (gf-first-image b)]
+    (if (< at 0) (return 0))
+    (return (+ (gf-image-left b at) (gf-image-width b at)))))
+
+(defn ^:pub ^I32 gf-canvas-height [^Blob b]
+  (if (> (gf-height b) 0) (return (gf-height b)))
+  (let [^I32 at (gf-first-image b)]
+    (if (< at 0) (return 0))
+    (return (+ (gf-image-top b at) (gf-image-height b at)))))
+
+(defn ^:pub ^I32 gf-first-frame [^Blob b ^:mut ^Cells index ^:mut ^Cells alpha
+                                 ^:mut ^Cells out ^:mut ^Cells raw
+                                 ^:mut ^Cells dict ^:mut ^Cells stack]
+  (comment "The first frame on its canvas: `index` one palette index a canvas")
+  (comment "pixel, `alpha` 255 or 0 a pixel. Answers the status, or -1 when")
+  (comment "the frame is decoded but every pixel is opaque (so no mask is")
+  (comment "needed) -- `gf-ok` means some pixel is transparent.")
+  (cells-drop index 0)
+  (cells-drop alpha 0)
+  (let [^I32 at (gf-first-image b)]
+    (if (< at 0) (return (gf-not-gif)))
+    (let [^I32 status (gf-decode b at out raw dict stack)]
+      (if (!= status (gf-ok)) (return status)))
+    (let [^I32 cw (gf-canvas-width b) ^I32 ch (gf-canvas-height b)
+          ^I32 left (gf-image-left b at) ^I32 top (gf-image-top b at)
+          ^I32 w (gf-image-width b at) ^I32 h (gf-image-height b at)
+          ^I32 clear (gf-transparent b at)
+          ^:mut ^I32 seen 0 ^:mut ^I32 y 0]
+      (if (or (<= cw 0) (<= ch 0)) (return (gf-unsupported)))
+      (lk-pixel-area cw ch)
+      (while (< y ch)
+        (let [^:mut ^I32 x 0]
+          (while (< x cw)
+            (let [^I32 ix (- x left) ^I32 iy (- y top)]
+              (if (and (and (>= ix 0) (< ix w)) (and (>= iy 0) (< iy h)))
+                (let [^I32 v (cells-at out (+ (* iy w) ix))]
+                  (cells-push index v)
+                  (if (== v clear)
+                    (do (cells-push alpha 0) (set seen 1))
+                    (cells-push alpha 255)))
+                (do (cells-push index 0) (cells-push alpha 0) (set seen 1)))
+              (set x (+ x 1))))
+          (set y (+ y 1))))
+      (if (== seen 0) (return -1))
+      (return (gf-ok)))))
+
+(defn ^:pub ^I32 gf-palette [^Blob b ^Cells index ^:mut ^Cells out]
+  (comment "§8.6.6.3's lookup for the first frame: three bytes an entry, as")
+  (comment "many entries as its table has AND as the largest index used asks")
+  (comment "for -- an index past the table is black (`gf-colour`), and an")
+  (comment "Indexed space must name it rather than leave the reader to clamp.")
+  (cells-drop out 0)
+  (let [^I32 at (gf-first-image b) ^:mut ^I32 n 0 ^:mut ^I32 i 0]
+    (if (< at 0) (return 0))
+    (set n (gf-entries b at))
+    (while (< i (cells-len index))
+      (do (if (>= (cells-at index i) n) (set n (+ (cells-at index i) 1)))
+          (set i (+ i 1))))
+    (if (< n 1) (set n 1))
+    (set i 0)
+    (while (< i n)
+      (do (cells-push out (gf-colour b at i 0))
+          (cells-push out (gf-colour b at i 1))
+          (cells-push out (gf-colour b at i 2))
+          (set i (+ i 1))))
+    (return n)))
 
 ;; ------------------------------------------------------------- the probe
 

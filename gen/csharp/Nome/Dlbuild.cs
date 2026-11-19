@@ -355,6 +355,10 @@ public static class Dlbuild {
         if (phase == Paint.PaBgImage()) {
             return 1;
         }
+        // B6: the root's images over the canvas, when it has any.
+        if (phase == Paint.PaCanvasBgImage()) {
+            return 1;
+        }
         if (phase == Paint.PaGroupBegin()) {
             return 1;
         }
@@ -1421,7 +1425,46 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    internal static int DbLayer(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int DbFixed() {
+        // A `fixed` layer's origin cell.
+        return -1;
+    }
+    public static int DbCanvasFixed() {
+        // A `fixed` canvas layer's.
+        return -2;
+    }
+    public static int DbCanvasOf(int box) {
+        // A scrolling canvas layer's origin cell, for origin box `box`.
+        return -10 - box;
+    }
+    internal static int DbOriginBox(int origin) {
+        if (origin <= -10) {
+            return -10 - origin;
+        }
+        if (origin < 0) {
+            return Clip.CpPadding();
+        }
+        return origin;
+    }
+    internal static int DbFixedLayer(int origin, int aw, int ah) {
+        // 0 for a layer of its box, 1 positioned in the page area, 2
+        // positioned and painted there (a fixed canvas layer), 3 painted
+        // there and positioned in its box (a scrolling canvas layer).
+        if (origin >= 0) {
+            return 0;
+        }
+        if ((aw <= 0) || (ah <= 0)) {
+            return 0;
+        }
+        if (origin <= -10) {
+            return 3;
+        }
+        if (origin == DbCanvasFixed()) {
+            return 2;
+        }
+        return 1;
+    }
+    internal static int DbLayer(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int x, int y, int w, int h, int aw, int ah, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One background layer -- lattice row `row` of box `box` -- as one
         // TILE command, in a clip of the painting area when that area has
         // round corners. Answers how many commands it wrote.
@@ -1438,11 +1481,23 @@ public static class Dlbuild {
         // OF NOTHING IS NOT A COMMAND: `bg-size` answers nought for an image
         // with no natural size and no ratio, and a cell with no area would
         // ask a backend to divide by it.
+        // 
+        // B6: A `fixed` LAYER (origin cell -1, `pf-lattices`) IS POSITIONED IN
+        // THE PAGE AREA, `aw` by `ah` at the tape's origin: CSS 2.1 14.2.1, `in
+        // paged media, where there is no viewport, a 'fixed' background is
+        // fixed with respect to the page box and is therefore replicated on
+        // every page`, and css-backgrounds-3 S3.7 makes its positioning area
+        // the initial containing block -- the page area. A canvas layer (-2,
+        // the root's or the body it propagates from, `pf-canvas-fixed`) is
+        // also PAINTED over the page area: S2.11.1, the root's background
+        // `covers the entire canvas`. With no page area (`aw` 0, a caller that
+        // has none) the layer is a padding-box one, as it was.
         int id = BiId(lattice, row);
         if (id < 0) {
             return 0;
         }
-        int origin = BiAt(lattice, row, 17);
+        int @fixed = DbFixedLayer(BiAt(lattice, row, 17), aw, ah);
+        int origin = DbOriginBox(BiAt(lattice, row, 17));
         int clip = BiCell(lattice, row, 18, Clip.CpBorder());
         int ot = DbInset(colours, borders, box, Border.BdTop(), origin);
         int orr = DbInset(colours, borders, box, Border.BdRight(), origin);
@@ -1454,6 +1509,24 @@ public static class Dlbuild {
         int cl = DbInset(colours, borders, box, Border.BdLeft(), clip);
         int pw = Lu.LuSub(Lu.LuSub(w, ol), orr);
         int ph = Lu.LuSub(Lu.LuSub(h, ot), ob);
+        int px = Lu.LuAdd(x, ol);
+        int py = Lu.LuAdd(y, ot);
+        int kx = Lu.LuAdd(x, cl);
+        int ky = Lu.LuAdd(y, ct);
+        int kw = Lu.LuSub(Lu.LuSub(w, cl), cr);
+        int kh = Lu.LuSub(Lu.LuSub(h, ct), cb);
+        if ((@fixed > 0) && (@fixed < 3)) {
+            pw = aw;
+            ph = ah;
+            px = 0;
+            py = 0;
+        }
+        if (@fixed >= 2) {
+            kx = 0;
+            ky = 0;
+            kw = aw;
+            kh = ah;
+        }
         Background.BgLayer(quad, pw, ph, BiAt(lattice, row, 1), BiAt(lattice, row, 2), BiAt(lattice, row, 3), BiAt(lattice, row, 4), BiAt(lattice, row, 5), BiAt(lattice, row, 6), BiAt(lattice, row, 7), BiAt(lattice, row, 8), BiAt(lattice, row, 9), BiAt(lattice, row, 10), BiAt(lattice, row, 11), BiAt(lattice, row, 12), BiAt(lattice, row, 13), BiAt(lattice, row, 14), BiAt(lattice, row, 15), BiAt(lattice, row, 16));
         int tw = nome.Port.CellsAt(quad, 0);
         int th = nome.Port.CellsAt(quad, 1);
@@ -1467,18 +1540,21 @@ public static class Dlbuild {
         if (th <= 0) {
             return 0;
         }
-        int round = DbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad);
+        int round = 0;
+        if (@fixed < 2) {
+            round = DbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad);
+        }
         if (round == 1) {
             Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
         }
-        Displaylist.DlPutTile(tape, id, Lu.LuAdd(x, cl), Lu.LuAdd(y, ct), Lu.LuSub(Lu.LuSub(w, cl), cr), Lu.LuSub(Lu.LuSub(h, ct), cb), tw, th, sx, sy, Lu.LuAdd(Lu.LuAdd(x, ol), ox), Lu.LuAdd(Lu.LuAdd(y, ot), oy));
+        Displaylist.DlPutTile(tape, id, kx, ky, kw, kh, tw, th, sx, sy, Lu.LuAdd(px, ox), Lu.LuAdd(py, oy));
         if (round == 1) {
             Displaylist.DlPutUnclip(tape);
             return 3;
         }
         return 1;
     }
-    internal static int DbLayers(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int depth, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    internal static int DbLayers(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int depth, int x, int y, int w, int h, int aw, int ah, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // Layer `row` and every layer under it, BACK TO FRONT (D930): the
         // next row down is drawn first and this one over it, which is §2.1's
         // `the first image in the list is the layer closest to the user`.
@@ -1492,13 +1568,13 @@ public static class Dlbuild {
             return 0;
         }
         int below = BiAt(lattice, row, 19) - 1;
-        int under = DbLayers(lattice, colours, borders, radii, box, below, depth + 1, x, y, w, h, path, quad, tape);
-        int mine = DbLayer(lattice, colours, borders, radii, box, row, x, y, w, h, path, quad, tape);
+        int under = DbLayers(lattice, colours, borders, radii, box, below, depth + 1, x, y, w, h, aw, ah, path, quad, tape);
+        int mine = DbLayer(lattice, colours, borders, radii, box, row, x, y, w, h, aw, ah, path, quad, tape);
         return under + mine;
     }
-    internal static int DbLattice(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    internal static int DbLattice(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, int aw, int ah, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's background images: its own row and the chain under it.
-        return DbLayers(lattice, colours, borders, radii, box, box, 0, x, y, w, h, path, quad, tape);
+        return DbLayers(lattice, colours, borders, radii, box, box, 0, x, y, w, h, aw, ah, path, quad, tape);
     }
     internal static int DbPicture(nome.Port.Cells images, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's replaced content, as one image command -- in a clip of
@@ -1819,14 +1895,14 @@ public static class Dlbuild {
         }
         return 0;
     }
-    internal static int DbTableBackground(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box, int page, int phase, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    internal static int DbTableBackground(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box, int page, int phase, int x, int y, int w, int h, int aw, int ah, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int @ref = -1 - BgClipOf(colours, box);
         int i = 0;
         int wrote = 0;
         nome.Port.Cells imageCommands = nome.Port.NewCells();
         int imageCount = 0;
         if (phase == Paint.PaBgImage()) {
-            imageCount = DbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, imageCommands);
+            imageCount = DbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, imageCommands);
             if (imageCount == 0) {
                 return 0;
             }
@@ -2575,7 +2651,7 @@ public static class Dlbuild {
         }
         return count;
     }
-    internal static int DbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved) {
+    internal static int DbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved, int aw, int ah) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -2625,7 +2701,7 @@ public static class Dlbuild {
             int i = DbIxStep(ix, si);
             int box = Paint.PaBoxAt(order, i);
             int phase = Paint.PaPhaseAt(order, i);
-            if ((DbAnswers(phase) == 1) && ((phase != Paint.PaOutline()) || (Shadowvalue.SvHas(radii, box, 3) == 1))) {
+            if (((DbAnswers(phase) == 1) && ((phase != Paint.PaOutline()) || (Shadowvalue.SvHas(radii, box, 3) == 1))) && ((phase != Paint.PaCanvasBgImage()) || ((aw > 0) && (BiId(lattice, box) >= 0)))) {
                 int target = DbTarget(texts, box, phase);
                 int p = DbIxNext(ix, placed, page, target, -1);
                 while (p >= 0) {
@@ -2705,7 +2781,7 @@ public static class Dlbuild {
                             h = nome.Port.CellsAt(quad, 1);
                         }
                         if (BgClipOf(colours, box) < 0) {
-                            wrote += DbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape);
+                            wrote += DbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, aw, ah, path, quad, tape);
                         } else {
                             int space = BgSpace(colours, box);
                             if (space != BgNone()) {
@@ -2750,10 +2826,20 @@ public static class Dlbuild {
                     }
                     if (phase == Paint.PaBgImage()) {
                         if (BgClipOf(colours, box) < 0) {
-                            wrote += DbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape);
+                            wrote += DbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, aw, ah, path, quad, tape);
                         } else {
-                            int t = DbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
+                            int t = DbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, tape);
                             wrote += t;
+                        }
+                    }
+                    // B6: THE ROOT'S IMAGES OVER THE CANVAS (Appendix E step 1,
+                    // `background image of element over the entire canvas`): its
+                    // layers are canvas ones (`pf-canvas-fixed`), painted over the
+                    // page area. Only with a page area: margin boxes paint none.
+                    if (phase == Paint.PaCanvasBgImage()) {
+                        if (aw > 0) {
+                            int tc = DbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, tape);
+                            wrote += tc;
                         }
                     }
                     // A GROUP'S TWO ENDS (D918), at the box's opacity.
@@ -2856,7 +2942,10 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    public static int DbPageIx(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix) {
+    public static int DbPageArea(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int aw, int ah) {
+        // `db-page-ix` for a page whose page area is `aw` by `ah` at the
+        // tape's origin, which is what a `fixed` background layer (B6) is
+        // positioned in. `db-page-ix` is this with no page area.
         int n = nome.Port.CellsLen(colours);
         if (n > 0) {
             if (nome.Port.CellsAt(colours, n - 1) == DbResolvedMarker()) {
@@ -2866,10 +2955,13 @@ public static class Dlbuild {
                     nome.Port.CellsPush(local, nome.Port.CellsAt(colours, c));
                     c += 1;
                 }
-                return DbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1);
+                return DbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1, aw, ah);
             }
         }
-        return DbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0);
+        return DbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, aw, ah);
+    }
+    public static int DbPageIx(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix) {
+        return DbPageArea(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, 0);
     }
     public static int DbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // `db-page-ix` with the index built for this one call. A host that

@@ -730,8 +730,8 @@ draws:
   bytes and intrinsic metadata**; hosts rebuild their storage and attachments
   from those bytes. The implemented pixel decoders are kin's (§2.3, §5.1),
   and their scratch pixel/palette arenas are re-derived when needed. JPEG
-  pass-through needs no pixel surface; packaged JPEG 2000 has the same
-  module-level route but is not integrated into document rendering (§2.3).
+  pass-through needs no pixel surface, and neither does packaged JPEG 2000,
+  which passes through whole as `JPXDecode` (§2.3, B6).
 
 The rule generalises and is worth stating once: **what kin owns travels with the
 document; what a host port owns is re-derived from what does.** Any resolved
@@ -1285,10 +1285,15 @@ area, which nome's page boxes have no padding in -- with the context's own
 size, repetition and position, into a second section (`pcx-page-bgi-start`,
 thirteen cells a layer), and emission asks for those pictures after every
 other and puts each layer's tile over the whole page box, above the colour and
-below the document canvas. Not painted: `background-attachment: fixed`'s
-margin-box positioning (nome has no `background-attachment` property), vector
-page images, gradient layers, margin boxes' background images, and any page
-background in a vertical writing mode. This milestone
+below the document canvas. A layer may be a raster picture, an SVG or a
+gradient (B6): vector layers are prepared at their tiles like an element's
+(`ef-svg-project` sees the page layers), and the layers' picture ids are fixed
+before the first page, since a vector picture's variants append rows. A
+`background-attachment: fixed` layer is positioned in the whole page box,
+margins included (css-page-3 3.1: "the background positioning area is the
+page's margin box"). Not painted: margin boxes' background images (they need
+their own resolve keys and a margin lattice), any page background in a
+vertical writing mode, and page images in the host `DisplayList` API. This milestone
 covers horizontal ordinary-flow paragraph reflow; varying-width multicolumn
 or table track sizing, page-scoped footnote counter resets and the excluded
 call contexts are not inferred from these assertions.
@@ -1672,13 +1677,23 @@ are additions rather than rewrites.
   written beside it. Other supported raster formats are decoded and
   re-encoded as `FlateDecode`. A re-encoded JPEG is both slower and
   worse-looking, and a document engine that does it will be noticed.
-  Current integration: PNG, JPEG, WebP and the static SVG image subset reach pages through resource resolution
+  Current integration: PNG, JPEG, JPEG 2000, GIF, WebP and the static SVG image subset reach pages through resource resolution
   and emission (`rp-image`, `ic-image-row`). PNG, GIF and WebP have pixel decoders
   (`nome.pngread`, `nome.gif`, `nome.webp`); JPEG and packaged JPEG 2000 have header readers
-  for pass-through (`nome.jpeg`, `nome.jp2`). GIF palette/alpha emission and
-  JPEG 2000 pass-through are tested in the image harness, but neither format
-  is connected to the production resolver/emitter. GIF animation is not
-  composited. WebP implements RIFF/VP8X, VP8L transforms/cache/backreferences,
+  for pass-through (`nome.jpeg`, `nome.jp2`). A GIF prints its FIRST FRAME on
+  its logical screen (the natural size): one palette index a pixel under an
+  `[/Indexed /DeviceRGB hival lookup]` space, and an 8-bit `/SMask` where §23's
+  transparent index or uncovered canvas shows through; later frames, delays and
+  disposal are not played (B6). A JP2 file goes in whole as `JPXDecode` with no
+  `ColorSpace` and `SMaskInData` when its `cdef` box names opacity; a bare
+  `.j2k` codestream is refused by `jx-status` and paints nothing, and a PDF/A-1
+  claim refuses `JPXDecode` by name (`PDF/A-1 forbids JPXDecode`; ISO 19005-1 is
+  PDF 1.4). A JPEG's EXIF Orientation (APP1, TIFF tag 274) is honoured as
+  css-images-3's initial `image-orientation: from-image`: 5-8 swap the natural
+  size, and the picture is drawn through a Form XObject whose matrix turns or
+  flips it in the unit square, so every occurrence (an `img`, a background tile,
+  a border image) is turned while the JPEG still passes through whole.
+  `image-orientation: none` is not implemented (every JPEG follows its EXIF). WebP implements RIFF/VP8X, VP8L transforms/cache/backreferences,
   VP8 key frames and ALPH filtering/compression in kin; decoded RGB uses
   `FlateDecode` and nonopaque alpha uses an eight-bit `SMask`. Animated WebP
   prints its first frame on a transparent canvas at the ANMF offset; the ANIM
@@ -1819,7 +1834,13 @@ are additions rather than rewrites.
   encryption under any PDF/A claim is refused (`encryption-pdfa`), and
   embedded files under PDF/A-1 and PDF/A-2 (`attachments-pdfa-part`). Missing
   document language, PDF/UA title or Figure alternative is a named refusal
-  rather than invented author metadata. PDF/A-1 transparency is refused; an
+  rather than invented author metadata. An HTML `figure` is a GROUP, not a
+  picture (B6): HTML-AAM maps it to ARIA `figure`, whose content keeps its
+  own roles, so a `figure` with no alternative of its own is tagged `Div`
+  around its picture's `Figure` (with the `img`'s `Alt`) and its
+  `figcaption`'s `Caption`; only a `figure` with a non-empty `aria-label` is a
+  `Figure` (PDF/UA-1 7.3 asks every `Figure` for `Alt`). A JPX image under a
+  PDF/A-1 claim is refused by name. PDF/A-1 transparency is refused; an
   opaque PDF/A-1 file carries a `/CIDSet` for every embedded CID font (6.3.5,
   the kept glyphs and `.notdef`, D1300) and PDF 1.4's file structure -- a
   cross-reference table, no object or cross-reference stream (6.1.4), and
@@ -1863,8 +1884,23 @@ page area — css-page-3 §3.1's page box border box, as nome's page box has no
 padding or border — in the root's colour when it has one. Where the HTML root's
 background is transparent with no image, css-backgrounds-3 §2.11.2 moves the
 first `body` child's colour there and the body paints none (`pf-canvas-propagate`).
-A body with a background image keeps its own background; canvas images are not
-painted yet. The area is the one layout used: the first page's row, then the
+**Canvas images (B6).** The root's background images are painted over the
+canvas -- each page's page area -- at Appendix E's step 1 (`pa-canvas-bg-image`,
+which `db-answers` now draws), and so are the body's when it gives the canvas
+its background (its colour moves to the root's row as before, with or without
+images). `pf-canvas-fixed` marks those lattice layers canvas ones: a scrolling
+one is positioned in its box's fragment (CSS 2.1 14.2: "anchored ... at the same
+point as it would be if it was painted only for the root element itself") and
+painted over the page area. **`background-attachment: fixed`** (B6, a sparse
+computed slot read by `ut-bg-fixed`) positions a layer in the page area of the
+page being painted -- CSS 2.1 14.2.1: "In paged media, where there is no
+viewport, a 'fixed' background is fixed with respect to the page box and is
+therefore replicated on every page"; css-backgrounds-3 gives the initial
+containing block as its positioning area -- so a fixed root or body layer is a
+watermark on every page; an element's fixed layer is still painted only in its
+own box. `local` is `scroll` on a page. Emission passes the page area to
+`db-page-area`; callers with none (`db-page-ix`: margin boxes, footnote areas)
+paint fixed layers as padding-box ones. The area is the one layout used: the first page's row, then the
 following pages', or the page's footnote frame.
 
 A transform that a backend needs — flattening something a weaker imaging model
@@ -2537,8 +2573,8 @@ allocation. Metadata/private content is ignored after its ranges are checked.
 handles and immutable parsed SVG arenas at kin-requested keys. Kin reads independent intrinsic dimensions, ratio and density for
 layout, passes JPEG bytes through, and decodes PNG only when its PDF route
 requires pixels. WebP is decoded entirely in kin before its RGB/SMask planes
-are emitted. The GIF decoder and JP2 reader are also kin's, with their
-production callers still open (§2.3). No host codec decides these routes.
+are emitted. The GIF decoder and JP2 reader are also kin's, and so are their
+production callers (§2.3, B6). No host codec decides these routes.
 
 ### 5.3 Resource resolution is scheme-dispatched
 

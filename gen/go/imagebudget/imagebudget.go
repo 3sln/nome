@@ -29,8 +29,8 @@ func IbSize(src []byte, size *port.Cells) int32 {
 		return 0
 	}
 	if gif.GfVersion(src) >= 0 {
-		port.CellsPush(size, gif.GfWidth(src))
-		port.CellsPush(size, gif.GfHeight(src))
+		port.CellsPush(size, gif.GfCanvasWidth(src))
+		port.CellsPush(size, gif.GfCanvasHeight(src))
 		return 1
 	}
 	if jpeg.JgStart(src) >= 0 {

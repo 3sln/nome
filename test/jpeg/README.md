@@ -246,3 +246,16 @@ changes nothing. Both are now written sample by sample, and ImageMagick is
 asked what they hold.
 
 (D391.)
+
+## EXIF orientation (B6)
+
+css-images-3's `image-orientation` is `from-image` initially, so a phone photo
+whose camera wrote Orientation 6 must print upright. `jg-orientation` walks to
+the first APP1 that begins `Exif\0\0`, reads its TIFF header in either byte
+order, and finds tag 274 in IFD0 (a SHORT, 1 to 8; anything else is 1). The
+JPEG still passes through whole: the picture's XObject is wrapped in a Form
+(`pi-oriented`) whose matrix turns or flips it inside the unit square, so an
+`img`, a background tile and a border image are all turned, and 5 to 8 swap
+the natural size (`rp-image`). `image-orientation: none` is not implemented.
+The engine rows `exif orientation: ...` insert a hand-built EXIF segment into
+a Go-encoded JPEG, both byte orders.

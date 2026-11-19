@@ -2,6 +2,8 @@
 // source: nome.imagecodec
 
 use crate::nome::deflate::*;
+use crate::nome::gif::*;
+use crate::nome::jp2::*;
 use crate::nome::jpeg::*;
 use crate::nome::kwtable::*;
 use crate::nome::limits::*;
@@ -10,6 +12,67 @@ use crate::nome::pngread::*;
 use crate::nome::svgasset::*;
 use crate::nome::webp::*;
 
+pub(crate) fn ic_gif_row(b: &[u8], mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells) -> i32 {
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let alpha: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dict: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let palette: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let z: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let az: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let best: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let status: i32 = gf_first_frame(b, index, alpha, out, raw, dict, stack);
+    if (status != gf_ok()) && (status != -1) {
+        return 0;
+    }
+    gf_palette(b, index, palette);
+    dz_zlib(index, z, tmp, state, head, prev, best, tokens);
+    crate::port::cells_set(row, 0, crate::port::cells_len(data));
+    crate::port::cells_set(row, 1, crate::port::cells_len(z));
+    crate::port::cells_set(row, 2, gf_canvas_width(b));
+    crate::port::cells_set(row, 3, gf_canvas_height(b));
+    crate::port::cells_set(row, 4, 1);
+    crate::port::cells_set(row, 6, pd_kind_decoded());
+    crate::port::cells_set(row, 7, 8);
+    sa_copy(z, 0, crate::port::cells_len(z), data);
+    crate::port::cells_set(row, 8, crate::port::cells_len(data));
+    crate::port::cells_set(row, 9, crate::port::cells_len(palette));
+    sa_copy(palette, 0, crate::port::cells_len(palette), data);
+    if status == gf_ok() {
+        dz_zlib(alpha, az, tmp, state, head, prev, best, tokens);
+        crate::port::cells_set(row, 10, crate::port::cells_len(data));
+        crate::port::cells_set(row, 11, crate::port::cells_len(az));
+        crate::port::cells_set(row, 12, 8);
+        sa_copy(az, 0, crate::port::cells_len(az), data);
+    }
+    return 1;
+}
+pub(crate) fn ic_jp2_row(b: &[u8], mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells) -> i32 {
+    if jx_status(b) != jx_ok() {
+        return 0;
+    }
+    crate::port::cells_set(row, 0, crate::port::cells_len(data));
+    crate::port::cells_set(row, 1, crate::port::blob_len(b));
+    crate::port::cells_set(row, 2, jx_width(b));
+    crate::port::cells_set(row, 3, jx_height(b));
+    crate::port::cells_set(row, 4, jx_channels(b));
+    crate::port::cells_set(row, 6, pd_kind_jpx());
+    crate::port::cells_set(row, 7, jx_depth(b));
+    crate::port::cells_set(row, 12, jx_opacity(b));
+    let mut j: i32 = 0;
+    while j < crate::port::blob_len(b) {
+        crate::port::cells_push(data, crate::port::blob_u8(b, j));
+        j += 1;
+    }
+    return 1;
+}
 pub fn ic_image_row(kind: &[u8], b: &[u8], vector: &[u8], mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(row, 0);
     let mut i: i32 = 0;
@@ -75,6 +138,12 @@ pub fn ic_image_row(kind: &[u8], b: &[u8], vector: &[u8], mut data: &mut crate::
         return 1;
     }
     let k: i32 = kw_index(kind, 0, crate::port::blob_len(kind), kwt_image_kind());
+    if k == 2 {
+        return ic_gif_row(b, data, row);
+    }
+    if k == 3 {
+        return ic_jp2_row(b, data, row);
+    }
     if k == 0 {
         crate::port::cells_set(row, 0, crate::port::cells_len(data));
         crate::port::cells_set(row, 1, crate::port::blob_len(b));
@@ -85,6 +154,7 @@ pub fn ic_image_row(kind: &[u8], b: &[u8], vector: &[u8], mut data: &mut crate::
         crate::port::cells_set(row, 5, jg_inverted(b));
         crate::port::cells_set(row, 6, pd_kind_jpeg());
         crate::port::cells_set(row, 7, 8);
+        crate::port::cells_set(row, 12, jg_orientation(b));
         let mut j: i32 = 0;
         while j < crate::port::blob_len(b) {
             crate::port::cells_push(data, crate::port::blob_u8(b, j));

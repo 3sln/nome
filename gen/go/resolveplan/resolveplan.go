@@ -11,9 +11,11 @@ import (
 	"nome/dom"
 	"nome/emitfile"
 	"nome/fontadmit"
+	"nome/gif"
 	"nome/gradientname"
 	"nome/imagemeta"
 	"nome/imageset"
+	"nome/jp2"
 	"nome/jpeg"
 	"nome/layers"
 	"nome/limits"
@@ -605,12 +607,32 @@ func RpImage(b []byte, info *port.Cells, kind *port.Bytes) int32 {
 		port.BytesPush(kind, 110)
 		port.BytesPush(kind, 103)
 	} else if jpeg.JgStart(b) >= 0 {
-		port.CellsPush(info, jpeg.JgWidth(b))
-		port.CellsPush(info, jpeg.JgHeight(b))
+		// B6: EXIF orientations 5-8 turn the picture a quarter, so
+		// its natural size is the stored one swapped (css-images-3).
+		if jpeg.JgTurned(b) == 1 {
+			port.CellsPush(info, jpeg.JgHeight(b))
+			port.CellsPush(info, jpeg.JgWidth(b))
+		} else {
+			port.CellsPush(info, jpeg.JgWidth(b))
+			port.CellsPush(info, jpeg.JgHeight(b))
+		}
 		port.BytesPush(kind, 106)
 		port.BytesPush(kind, 112)
 		port.BytesPush(kind, 101)
 		port.BytesPush(kind, 103)
+	} else if gif.GfVersion(b) >= 0 {
+		// B6: a GIF's natural size is its logical screen, §18.
+		port.CellsPush(info, gif.GfCanvasWidth(b))
+		port.CellsPush(info, gif.GfCanvasHeight(b))
+		port.BytesPush(kind, 103)
+		port.BytesPush(kind, 105)
+		port.BytesPush(kind, 102)
+	} else if jp2.JxStatus(b) == jp2.JxOk() {
+		port.CellsPush(info, jp2.JxWidth(b))
+		port.CellsPush(info, jp2.JxHeight(b))
+		port.BytesPush(kind, 106)
+		port.BytesPush(kind, 112)
+		port.BytesPush(kind, 50)
 	} else if svgasset.SaRead(b, info) == 1 {
 		port.BytesPush(kind, 115)
 		port.BytesPush(kind, 118)
@@ -636,7 +658,7 @@ func RpImageCached(b []byte, identity []byte, base []byte, mode int32, cache *po
 		port.BytesPush(kind, 103)
 		return 1
 	}
-	if (webp.WpSignature(b) == 1) || (pngread.PrSignature(b) == 1) || (jpeg.JgStart(b) >= 0) {
+	if ((webp.WpSignature(b) == 1) || (pngread.PrSignature(b) == 1)) || ((jpeg.JgStart(b) >= 0) || ((gif.GfVersion(b) >= 0) || (jp2.JxStatus(b) == jp2.JxOk()))) {
 		return RpImage(b, info, kind)
 	}
 	var result int32 = svgcache.ScRead(cache, identity, base, mode, b, info)

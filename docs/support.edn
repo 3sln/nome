@@ -62,12 +62,18 @@
   {:name "Static form controls" :properties "appearance|accent-color"
    :status "partial" :note "Static values and native shells; no live UI. The forms: interactive setting adds fillable AcroForm fields."
    :refs ["D1187" "docs/research/static-form-controls.md" "D1294" "docs/settings.md"]}
+  {:name "Fixed backgrounds and canvas images" :properties "background-attachment"
+   :status "partial" :note "fixed is page-anchored (CSS 2.1 14.2.1): positioned in each page's page area, or the whole page box for @page; root/body layers paint over the canvas on every page. local is scroll. Margin-box background images are not painted."
+   :refs ["D1311" "D1312" "SPEC.md"]}
+  {:name "Image orientation" :properties "image-orientation"
+   :status "partial" :note "JPEG EXIF Orientation 1-8 is honoured as from-image (the initial value); image-orientation: none is not implemented, and PNG/WebP EXIF is not read."
+   :refs ["D1310" "SPEC.md"]}
   {:name "Nome extensions" :properties "-nome-.*"
    :status "admission only" :note "Default off; admitted candidate properties do not implement pending P6.8 layout. PDF descriptors do move bytes."
    :refs ["D1198" "ROADMAP.md#phase-6--what-print-adds" "docs/settings.md"]}]
  :non-css
- [{:name "Images" :status "partial" :note "PNG/JPEG/JP2/GIF/WebP/SVG input; WebP animation prints its first canvas, not a timeline."
-   :refs ["D1162" "docs/research/webp.md"]}
+ [{:name "Images" :status "partial" :note "PNG/JPEG/JP2/GIF/WebP/SVG input. GIF and WebP animations print their first frame, not a timeline; JP2 passes through as JPXDecode (not under PDF/A-1; a bare .j2k codestream is refused); JPEG EXIF orientation is applied."
+   :refs ["D1162" "D1309" "D1310" "docs/research/webp.md"]}
   {:name "Resolver policy and bounds" :status "implemented subset" :note "Opt-in confined files and DNS-pinned HTTP, thirteen bounds, completed-stage time checks. Custom resolvers need their own policy."
    :refs ["D1193" "D1194" "docs/security.md" "docs/limits.md"]}
   {:name "Packaging, fonts and settings" :status "local verification" :note "Nine package hosts tested locally; publication pending. Imposition and duplex work; tagged n-up refuses."

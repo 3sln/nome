@@ -642,6 +642,24 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
             role = ro_named(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()));
         }
     }
+    // B6 / D1302's finding: an HTML `figure` is a GROUP, not a
+    // picture. HTML-AAM maps it to ARIA `figure` ("perceivable
+    // content ... and a caption") whose content keeps its own roles;
+    // PDF/UA-1 7.3 asks every `Figure` for `Alt`, and the picture
+    // inside -- `img alt` -- already is a Figure with one. So a
+    // `figure` with no alternative of its own (`aria-label`) is a
+    // `Div` grouping its Figure and its `figcaption`'s Caption, and
+    // only one that names itself is a `Figure` (ISO 32000-1 14.8.4.5).
+    if (kind == nk_element()) && (role == ro_figure()) {
+        if node_at(nodes, el, nf_tag()) == tag_figure() {
+            let own: i32 = st_alt_attribute(nodes, attrs, text, el);
+            if own < 0 {
+                role = ro_div();
+            } else if attr_at(attrs, own, af_value_span()) == 0 {
+                role = ro_div();
+            }
+        }
+    }
     if kind == nk_element() {
         if node_at(nodes, el, nf_tag()) == tag_a() {
             let href: i32 = st_attribute(nodes, attrs, text, el, 2);

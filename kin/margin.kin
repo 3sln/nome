@@ -69,13 +69,15 @@
             [nome.counterdata :refer [cr-lookup]]
             [nome.counterformat :refer [cf-text]]
             [nome.propname :refer [inherits]]
-            [nome.props :refer [prop-content prop-counter-reset prop-background-color
+            [nome.props :refer [prop-content prop-counter-reset prop-background-color prop-background-attachment
                                 prop-counter-increment prop-background-image]]
             [nome.usedtext :refer [ut-slot-count ut-slot-row ut-at ut-writer
                                    us-display us-text-align us-vertical-align
                                    us-position us-float us-string-set
                                    us-background-color us-background-position]]
             [nome.usedtext :refer [ut-bg-repeat-half]]
+            [nome.valuelist :refer [vl-item]]
+            [nome.kwtable :refer [kw-index kwt-bg-attachment]]
             [nome.substitute :refer [su-initial-text]]
             [nome.usedlen :refer [ul-count ul-stride ul-bg-size-half ul-bg-position-of]]
             [nome.background :refer [bg-layer]]
@@ -108,7 +110,6 @@
             [nome.dlbuild :refer [db-page-ix im-stride bg-none]]
             [nome.paintfill :refer [pf-image-width pf-image-height pf-colour pf-cimg-count pf-cimg-stride]]
             [nome.lu :refer [lu-none lu-max lu-from-px]]
-            [nome.imagemeta :refer [im-find im-css-magic]]
             [nome.breaks :refer [bk-type-page]]
             [nome.wm :refer [wm-vertical]]
             [kin.lang :refer [defn return let set while if do comment quot rem
@@ -2031,6 +2032,15 @@
     (if (== any 0) (cells-drop out 0))
     (return any)))
 
+(defn ^I32 mg-layer-fixed [^Bytes attach ^I32 layer ^:mut ^Cells item]
+  (comment "1 when the page context's `background-attachment` text says")
+  (comment "`fixed` for `layer`, reduced modulo its list (B6).")
+  (if (== (bytes-len attach) 0) (return 0))
+  (let [^Blob b (bytes-blob attach)]
+    (vl-item b 0 (bytes-len attach) layer item)
+    (if (== (kw-index b (cells-at item 0) (cells-at item 1) (kwt-bg-attachment)) 1) (return 1))
+    (return 0)))
+
 ;; CD29, css-page-3 3.1: A PAGE BACKGROUND IMAGE. "Page backgrounds are
 ;; anchored within the page box's padding area by default", and painted over
 ;; the bleed area, the whole page box, like the colour (D1246). The image is
@@ -2063,7 +2073,7 @@
                     ^Cells toks (new-cells) ^Cells cprog (new-cells) ^Cells ops (new-cells)
                     ^Cells stack (new-cells) ^Cells ctx (new-cells) ^Cells szout (new-cells)
                     ^Cells pos (new-cells) ^Cells quad (new-cells)
-                    ^Cells found (new-cells)
+                    ^Cells found (new-cells) ^Bytes attach (new-bytes)
                     ^I32 aw (ep-page-geo geo prog p (pcx-geo-area-width))
                     ^I32 ah (ep-page-geo geo prog p (pcx-geo-area-height))
                     ^:mut ^I32 ci 0 ^:mut ^I32 k 0 ^:mut ^I32 fs root]
@@ -2083,6 +2093,7 @@
                 (mg-root-rows rows mt icache t drows rel)
                 (mg-box-rows rows mt icache bcand pcand cdt cdx cdb 1 0 16)
                 (if (< rel (cells-len sizes)) (set fs (cells-at sizes rel)))
+                (mg-text pcand (prop-background-attachment) cdt cdx cdb attach)
                 (cells-push msz fs) (cells-push msz fs)
                 (set k 63)
                 (while (>= k 0)
@@ -2091,10 +2102,12 @@
                           (let [^I32 c2 (* h2 (pf-cimg-stride))
                                 ^I32 nw (lu-from-px (cells-at cimg (+ c2 4)))
                                 ^I32 nh (lu-from-px (cells-at cimg (+ c2 5)))]
-                            (comment "A raster picture: a vector one (it has `im-css-magic`")
-                            (comment "intrinsic rows) would need emission's SVG preparation.")
-                            (if (and (and (> (cells-at cimg (+ c2 4)) 0) (> (cells-at cimg (+ c2 5)) 0))
-                                     (< (im-find cimg (im-css-magic) h2) 0))
+                            (comment "B6: a raster picture, or a vector one -- an SVG or a")
+                            (comment "gradient, whose `im-css-magic` rows emission prepares")
+                            (comment "(`ef-svg-project` sees the page layers) -- with no natural")
+                            (comment "size it is sized by `bg-layer` from the area, as an")
+                            (comment "element's gradient layer is.")
+                            (if (and (>= (cells-at cimg (+ c2 4)) 0) (>= (cells-at cimg (+ c2 5)) 0))
                               (let [^I32 kx (ul-bg-size-half (bytes-blob mt) rows msz item toks cprog ops stack ctx root vw vh 1 k 0 szout)
                                     ^I32 vx (cells-at szout 0)
                                     ^I32 ky (ul-bg-size-half (bytes-blob mt) rows msz item toks cprog ops stack ctx root vw vh 1 k 1 szout)
@@ -2103,16 +2116,25 @@
                                     ^I32 ry (ut-bg-repeat-half (bytes-blob mt) rows item 1 k 1)]
                                 (ul-bg-position-of (bytes-blob mt) rows msz item words group toks cprog ops stack ctx root vw vh 1
                                                    (us-background-position) k pos)
-                                (bg-layer quad aw ah nw nh nw nh kx vx ky vy rx ry
-                                          (cells-at pos 0) (cells-at pos 1) (cells-at pos 2)
-                                          (cells-at pos 3) (cells-at pos 4) (cells-at pos 5))
-                                (if (and (> (cells-at quad 0) 0) (> (cells-at quad 1) 0))
-                                  (do (cells-push out p) (cells-push out rel) (cells-push out (pcx-page-item at k))
-                                      (cells-push out (- 0 (mg-geo geo prog p 5))) (cells-push out (- 0 (mg-geo geo prog p 2)))
-                                      (cells-push out (mg-geo geo prog p 0)) (cells-push out (mg-geo geo prog p 1))
-                                      (cells-push out (cells-at quad 0)) (cells-push out (cells-at quad 1))
-                                      (cells-push out (cells-at quad 2)) (cells-push out (cells-at quad 3))
-                                      (cells-push out (cells-at quad 4)) (cells-push out (cells-at quad 5)))))))))
+                                (comment "B6, css-page-3 3.1: `if background-attachment is")
+                                (comment "fixed then the image is positioned relative to the")
+                                (comment "page box including its margins (i.e. the background")
+                                (comment "positioning area is the page's margin box)`.")
+                                (let [^I32 fixed (mg-layer-fixed attach k item)
+                                      ^:mut ^I32 qw aw ^:mut ^I32 qh ah ^:mut ^I32 qx 0 ^:mut ^I32 qy 0]
+                                  (if (== fixed 1)
+                                    (do (set qw (mg-geo geo prog p 0)) (set qh (mg-geo geo prog p 1))
+                                        (set qx (- 0 (mg-geo geo prog p 5))) (set qy (- 0 (mg-geo geo prog p 2)))))
+                                  (bg-layer quad qw qh nw nh nw nh kx vx ky vy rx ry
+                                            (cells-at pos 0) (cells-at pos 1) (cells-at pos 2)
+                                            (cells-at pos 3) (cells-at pos 4) (cells-at pos 5))
+                                  (if (and (> (cells-at quad 0) 0) (> (cells-at quad 1) 0))
+                                    (do (cells-push out p) (cells-push out rel) (cells-push out (pcx-page-item at k))
+                                        (cells-push out (- 0 (mg-geo geo prog p 5))) (cells-push out (- 0 (mg-geo geo prog p 2)))
+                                        (cells-push out (mg-geo geo prog p 0)) (cells-push out (mg-geo geo prog p 1))
+                                        (cells-push out (cells-at quad 0)) (cells-push out (cells-at quad 1))
+                                        (cells-push out (cells-at quad 2)) (cells-push out (cells-at quad 3))
+                                        (cells-push out (+ qx (cells-at quad 4))) (cells-push out (+ qy (cells-at quad 5)))))))))))
                       (set k (- k 1)))))))
           (set p (+ p 1)))))
   (return (quot (cells-len out) (pcx-page-bgi-stride))))

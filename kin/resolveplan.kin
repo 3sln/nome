@@ -24,7 +24,9 @@
             [nome.imagemeta :refer [im-css-magic im-open im-close]]
             [nome.svgasset :refer [sa-read sa-encode sa-copy]]
             [nome.svgcache :refer [sc-read]]
-            [nome.jpeg :refer [jg-start jg-width jg-height]]
+            [nome.jpeg :refer [jg-start jg-width jg-height jg-turned]]
+            [nome.gif :refer [gf-version gf-canvas-width gf-canvas-height]]
+            [nome.jp2 :refer [jx-ok jx-status jx-width jx-height]]
             [nome.lu :refer [lu-from-px]]
             [nome.metrics :refer [units-per-em]]
             [nome.woff2 :refer [w2-primary]]
@@ -327,11 +329,22 @@
     (do (cells-push info (pr-width b)) (cells-push info (pr-height b))
         (bytes-push kind 112) (bytes-push kind 110) (bytes-push kind 103))
     (if (>= (jg-start b) 0)
-      (do (cells-push info (jg-width b)) (cells-push info (jg-height b))
+      (do (comment "B6: EXIF orientations 5-8 turn the picture a quarter, so")
+          (comment "its natural size is the stored one swapped (css-images-3).")
+          (if (== (jg-turned b) 1)
+            (do (cells-push info (jg-height b)) (cells-push info (jg-width b)))
+            (do (cells-push info (jg-width b)) (cells-push info (jg-height b))))
           (bytes-push kind 106) (bytes-push kind 112) (bytes-push kind 101) (bytes-push kind 103))
-      (if (== (sa-read b info) 1)
-        (do (bytes-push kind 115) (bytes-push kind 118) (bytes-push kind 103))
-        (do (cells-push info 0) (cells-push info 0)))))
+      (if (>= (gf-version b) 0)
+        (do (comment "B6: a GIF's natural size is its logical screen, §18.")
+            (cells-push info (gf-canvas-width b)) (cells-push info (gf-canvas-height b))
+            (bytes-push kind 103) (bytes-push kind 105) (bytes-push kind 102))
+        (if (== (jx-status b) (jx-ok))
+          (do (cells-push info (jx-width b)) (cells-push info (jx-height b))
+              (bytes-push kind 106) (bytes-push kind 112) (bytes-push kind 50))
+          (if (== (sa-read b info) 1)
+            (do (bytes-push kind 115) (bytes-push kind 118) (bytes-push kind 103))
+            (do (cells-push info 0) (cells-push info 0)))))))
   (if (== (cells-len info) 2)
     (let [^I32 iw (cells-at info 0) ^I32 ih (cells-at info 1)]
       (cells-push info (lu-from-px iw)) (cells-push info (lu-from-px ih)) (cells-push info iw) (cells-push info ih)))
@@ -339,7 +352,7 @@
 
 (defn ^:pub ^I32 rp-image-cached [^Blob b ^Blob identity ^Blob base ^I32 mode ^:mut ^Cells cache ^:mut ^Cells info ^:mut ^Bytes kind]
   (if (== (cg-read b info) 1) (do (bytes-push kind 99) (bytes-push kind 103) (return 1)))
-  (if (or (== (wp-signature b) 1) (== (pr-signature b) 1) (>= (jg-start b) 0)) (return (rp-image b info kind)))
+  (if (or (or (== (wp-signature b) 1) (== (pr-signature b) 1)) (or (>= (jg-start b) 0) (or (>= (gf-version b) 0) (== (jx-status b) (jx-ok))))) (return (rp-image b info kind)))
   (let [^I32 result (sc-read cache identity base mode b info)]
     (if (> result 0)
       (do (bytes-push kind 115) (bytes-push kind 118) (bytes-push kind 103) (return result))))

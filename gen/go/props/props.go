@@ -1960,6 +1960,10 @@ func PropFontSynthesis() int32 {
 	return 201
 }
 
+func PropBackgroundAttachment() int32 {
+	return 23
+}
+
 func PropExtensionStart() int32 {
 	return 508
 }

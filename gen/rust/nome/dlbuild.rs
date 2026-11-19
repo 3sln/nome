@@ -380,6 +380,10 @@ pub fn db_answers(phase: i32) -> i32 {
     if phase == pa_bg_image() {
         return 1;
     }
+    // B6: the root's images over the canvas, when it has any.
+    if phase == pa_canvas_bg_image() {
+        return 1;
+    }
     if phase == pa_group_begin() {
         return 1;
     }
@@ -1446,7 +1450,46 @@ pub(crate) fn db_shadows(radii: &mut crate::port::Cells, colours: &mut crate::po
     }
     return wrote;
 }
-pub(crate) fn db_layer(lattice: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, row: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn db_fixed() -> i32 {
+    // A `fixed` layer's origin cell.
+    return -1;
+}
+pub fn db_canvas_fixed() -> i32 {
+    // A `fixed` canvas layer's.
+    return -2;
+}
+pub fn db_canvas_of(r#box: i32) -> i32 {
+    // A scrolling canvas layer's origin cell, for origin box `box`.
+    return -10 - r#box;
+}
+pub(crate) fn db_origin_box(origin: i32) -> i32 {
+    if origin <= -10 {
+        return -10 - origin;
+    }
+    if origin < 0 {
+        return cp_padding();
+    }
+    return origin;
+}
+pub(crate) fn db_fixed_layer(origin: i32, aw: i32, ah: i32) -> i32 {
+    // 0 for a layer of its box, 1 positioned in the page area, 2
+    // positioned and painted there (a fixed canvas layer), 3 painted
+    // there and positioned in its box (a scrolling canvas layer).
+    if origin >= 0 {
+        return 0;
+    }
+    if (aw <= 0) || (ah <= 0) {
+        return 0;
+    }
+    if origin <= -10 {
+        return 3;
+    }
+    if origin == db_canvas_fixed() {
+        return 2;
+    }
+    return 1;
+}
+pub(crate) fn db_layer(lattice: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, row: i32, x: i32, y: i32, w: i32, h: i32, aw: i32, ah: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One background layer -- lattice row `row` of box `box` -- as one
     // TILE command, in a clip of the painting area when that area has
     // round corners. Answers how many commands it wrote.
@@ -1463,11 +1506,23 @@ pub(crate) fn db_layer(lattice: &mut crate::port::Cells, colours: &mut crate::po
     // OF NOTHING IS NOT A COMMAND: `bg-size` answers nought for an image
     // with no natural size and no ratio, and a cell with no area would
     // ask a backend to divide by it.
+    // 
+    // B6: A `fixed` LAYER (origin cell -1, `pf-lattices`) IS POSITIONED IN
+    // THE PAGE AREA, `aw` by `ah` at the tape's origin: CSS 2.1 14.2.1, `in
+    // paged media, where there is no viewport, a 'fixed' background is
+    // fixed with respect to the page box and is therefore replicated on
+    // every page`, and css-backgrounds-3 S3.7 makes its positioning area
+    // the initial containing block -- the page area. A canvas layer (-2,
+    // the root's or the body it propagates from, `pf-canvas-fixed`) is
+    // also PAINTED over the page area: S2.11.1, the root's background
+    // `covers the entire canvas`. With no page area (`aw` 0, a caller that
+    // has none) the layer is a padding-box one, as it was.
     let id: i32 = bi_id(lattice, row);
     if id < 0 {
         return 0;
     }
-    let origin: i32 = bi_at(lattice, row, 17);
+    let fixed: i32 = db_fixed_layer(bi_at(lattice, row, 17), aw, ah);
+    let origin: i32 = db_origin_box(bi_at(lattice, row, 17));
     let clip: i32 = bi_cell(lattice, row, 18, cp_border());
     let ot: i32 = db_inset(colours, borders, r#box, bd_top(), origin);
     let orr: i32 = db_inset(colours, borders, r#box, bd_right(), origin);
@@ -1477,8 +1532,26 @@ pub(crate) fn db_layer(lattice: &mut crate::port::Cells, colours: &mut crate::po
     let cr: i32 = db_inset(colours, borders, r#box, bd_right(), clip);
     let cb: i32 = db_inset(colours, borders, r#box, bd_bottom(), clip);
     let cl: i32 = db_inset(colours, borders, r#box, bd_left(), clip);
-    let pw: i32 = lu_sub(lu_sub(w, ol), orr);
-    let ph: i32 = lu_sub(lu_sub(h, ot), ob);
+    let mut pw: i32 = lu_sub(lu_sub(w, ol), orr);
+    let mut ph: i32 = lu_sub(lu_sub(h, ot), ob);
+    let mut px: i32 = lu_add(x, ol);
+    let mut py: i32 = lu_add(y, ot);
+    let mut kx: i32 = lu_add(x, cl);
+    let mut ky: i32 = lu_add(y, ct);
+    let mut kw: i32 = lu_sub(lu_sub(w, cl), cr);
+    let mut kh: i32 = lu_sub(lu_sub(h, ct), cb);
+    if (fixed > 0) && (fixed < 3) {
+        pw = aw;
+        ph = ah;
+        px = 0;
+        py = 0;
+    }
+    if fixed >= 2 {
+        kx = 0;
+        ky = 0;
+        kw = aw;
+        kh = ah;
+    }
     bg_layer(quad, pw, ph, bi_at(lattice, row, 1), bi_at(lattice, row, 2), bi_at(lattice, row, 3), bi_at(lattice, row, 4), bi_at(lattice, row, 5), bi_at(lattice, row, 6), bi_at(lattice, row, 7), bi_at(lattice, row, 8), bi_at(lattice, row, 9), bi_at(lattice, row, 10), bi_at(lattice, row, 11), bi_at(lattice, row, 12), bi_at(lattice, row, 13), bi_at(lattice, row, 14), bi_at(lattice, row, 15), bi_at(lattice, row, 16));
     let tw: i32 = crate::port::cells_at(quad, 0);
     let th: i32 = crate::port::cells_at(quad, 1);
@@ -1492,18 +1565,21 @@ pub(crate) fn db_layer(lattice: &mut crate::port::Cells, colours: &mut crate::po
     if th <= 0 {
         return 0;
     }
-    let round: i32 = db_outline(radii, colours, borders, r#box, clip, x, y, w, h, path, quad);
+    let mut round: i32 = 0;
+    if fixed < 2 {
+        round = db_outline(radii, colours, borders, r#box, clip, x, y, w, h, path, quad);
+    }
     if round == 1 {
         dl_put_clip(tape, ra_nonzero(), path);
     }
-    dl_put_tile(tape, id, lu_add(x, cl), lu_add(y, ct), lu_sub(lu_sub(w, cl), cr), lu_sub(lu_sub(h, ct), cb), tw, th, sx, sy, lu_add(lu_add(x, ol), ox), lu_add(lu_add(y, ot), oy));
+    dl_put_tile(tape, id, kx, ky, kw, kh, tw, th, sx, sy, lu_add(px, ox), lu_add(py, oy));
     if round == 1 {
         dl_put_unclip(tape);
         return 3;
     }
     return 1;
 }
-pub(crate) fn db_layers(lattice: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, row: i32, depth: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_layers(lattice: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, row: i32, depth: i32, x: i32, y: i32, w: i32, h: i32, aw: i32, ah: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // Layer `row` and every layer under it, BACK TO FRONT (D930): the
     // next row down is drawn first and this one over it, which is §2.1's
     // `the first image in the list is the layer closest to the user`.
@@ -1517,13 +1593,13 @@ pub(crate) fn db_layers(lattice: &mut crate::port::Cells, colours: &mut crate::p
         return 0;
     }
     let below: i32 = bi_at(lattice, row, 19) - 1;
-    let under: i32 = db_layers(lattice, colours, borders, radii, r#box, below, depth + 1, x, y, w, h, path, quad, tape);
-    let mine: i32 = db_layer(lattice, colours, borders, radii, r#box, row, x, y, w, h, path, quad, tape);
+    let under: i32 = db_layers(lattice, colours, borders, radii, r#box, below, depth + 1, x, y, w, h, aw, ah, path, quad, tape);
+    let mine: i32 = db_layer(lattice, colours, borders, radii, r#box, row, x, y, w, h, aw, ah, path, quad, tape);
     return under + mine;
 }
-pub(crate) fn db_lattice(lattice: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_lattice(lattice: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, aw: i32, ah: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's background images: its own row and the chain under it.
-    return db_layers(lattice, colours, borders, radii, r#box, r#box, 0, x, y, w, h, path, quad, tape);
+    return db_layers(lattice, colours, borders, radii, r#box, r#box, 0, x, y, w, h, aw, ah, path, quad, tape);
 }
 pub(crate) fn db_picture(images: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's replaced content, as one image command -- in a clip of
@@ -1844,14 +1920,14 @@ pub(crate) fn db_css_outline(radii: &mut crate::port::Cells, r#box: i32, x: i32,
     }
     return 0;
 }
-pub(crate) fn db_table_background(colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, lattice: &mut crate::port::Cells, r#box: i32, page: i32, phase: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_table_background(colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, lattice: &mut crate::port::Cells, r#box: i32, page: i32, phase: i32, x: i32, y: i32, w: i32, h: i32, aw: i32, ah: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let r#ref: i32 = -1 - bg_clip_of(colours, r#box);
     let mut i: i32 = 0;
     let mut wrote: i32 = 0;
     let image_commands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut image_count: i32 = 0;
     if phase == pa_bg_image() {
-        image_count = db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, path, quad, image_commands);
+        image_count = db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, aw, ah, path, quad, image_commands);
         if image_count == 0 {
             return 0;
         }
@@ -2600,7 +2676,7 @@ pub fn db_restore_effects(scopes: &mut crate::port::Cells, count: i32, mut tape:
     }
     return count;
 }
-pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells, resolved: i32) -> i32 {
+pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells, resolved: i32, aw: i32, ah: i32) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
     // 
@@ -2650,7 +2726,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
         let i: i32 = db_ix_step(ix, si);
         let r#box: i32 = pa_box_at(order, i);
         let phase: i32 = pa_phase_at(order, i);
-        if (db_answers(phase) == 1) && ((phase != pa_outline()) || (sv_has(radii, r#box, 3) == 1)) {
+        if ((db_answers(phase) == 1) && ((phase != pa_outline()) || (sv_has(radii, r#box, 3) == 1))) && ((phase != pa_canvas_bg_image()) || ((aw > 0) && (bi_id(lattice, r#box) >= 0))) {
             let target: i32 = db_target(texts, r#box, phase);
             let mut p: i32 = db_ix_next(ix, placed, page, target, -1);
             while p >= 0 {
@@ -2730,7 +2806,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                         h = crate::port::cells_at(quad, 1);
                     }
                     if bg_clip_of(colours, r#box) < 0 {
-                        wrote += db_table_background(colours, borders, radii, lattice, r#box, page, phase, x, y, w, h, path, quad, tape);
+                        wrote += db_table_background(colours, borders, radii, lattice, r#box, page, phase, x, y, w, h, aw, ah, path, quad, tape);
                     } else {
                         let space: i32 = bg_space(colours, r#box);
                         if space != bg_none() {
@@ -2775,10 +2851,20 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 }
                 if phase == pa_bg_image() {
                     if bg_clip_of(colours, r#box) < 0 {
-                        wrote += db_table_background(colours, borders, radii, lattice, r#box, page, phase, x, y, w, h, path, quad, tape);
+                        wrote += db_table_background(colours, borders, radii, lattice, r#box, page, phase, x, y, w, h, aw, ah, path, quad, tape);
                     } else {
-                        let t: i32 = db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
+                        let t: i32 = db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, aw, ah, path, quad, tape);
                         wrote += t;
+                    }
+                }
+                // B6: THE ROOT'S IMAGES OVER THE CANVAS (Appendix E step 1,
+                // `background image of element over the entire canvas`): its
+                // layers are canvas ones (`pf-canvas-fixed`), painted over the
+                // page area. Only with a page area: margin boxes paint none.
+                if phase == pa_canvas_bg_image() {
+                    if aw > 0 {
+                        let tc: i32 = db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, aw, ah, path, quad, tape);
+                        wrote += tc;
                     }
                 }
                 // A GROUP'S TWO ENDS (D918), at the box's opacity.
@@ -2881,7 +2967,10 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
     }
     return wrote;
 }
-pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells) -> i32 {
+pub fn db_page_area(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells, aw: i32, ah: i32) -> i32 {
+    // `db-page-ix` for a page whose page area is `aw` by `ah` at the
+    // tape's origin, which is what a `fixed` background layer (B6) is
+    // positioned in. `db-page-ix` is this with no page area.
     let n: i32 = crate::port::cells_len(colours);
     if n > 0 {
         if crate::port::cells_at(colours, n - 1) == db_resolved_marker() {
@@ -2891,10 +2980,13 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
                 crate::port::cells_push(local, crate::port::cells_at(colours, c));
                 c += 1;
             }
-            return db_page_draw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1);
+            return db_page_draw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1, aw, ah);
         }
     }
-    return db_page_draw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0);
+    return db_page_draw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, aw, ah);
+}
+pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells) -> i32 {
+    return db_page_area(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, 0);
 }
 pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // `db-page-ix` with the index built for this one call. A host that

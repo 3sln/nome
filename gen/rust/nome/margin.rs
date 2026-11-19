@@ -21,8 +21,8 @@ use crate::nome::emitloop::*;
 use crate::nome::footpayload::*;
 use crate::nome::fragment::*;
 use crate::nome::generated::*;
-use crate::nome::imagemeta::*;
 use crate::nome::intrinsic::*;
+use crate::nome::kwtable::*;
 use crate::nome::layoutfill::*;
 use crate::nome::lu::*;
 use crate::nome::pagebox::*;
@@ -42,6 +42,7 @@ use crate::nome::textpass::*;
 use crate::nome::unitfaces::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
+use crate::nome::valuelist::*;
 use crate::nome::wm::*;
 use crate::nome::wspace::*;
 
@@ -2413,6 +2414,19 @@ pub fn mg_page_backgrounds(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx:
     }
     return any;
 }
+pub(crate) fn mg_layer_fixed(attach: &mut Vec<u8>, layer: i32, mut item: &mut crate::port::Cells) -> i32 {
+    // 1 when the page context's `background-attachment` text says
+    // `fixed` for `layer`, reduced modulo its list (B6).
+    if ((attach).len() as i32) == 0 {
+        return 0;
+    }
+    let b: &[u8] = &(attach)[..];
+    vl_item(b, 0, (attach).len() as i32, layer, item);
+    if kw_index(b, crate::port::cells_at(item, 0), crate::port::cells_at(item, 1), kwt_bg_attachment()) == 1 {
+        return 1;
+    }
+    return 0;
+}
 pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, t: &[u8], drows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, prog: i32, cimg: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     if rel < 0 {
@@ -2448,6 +2462,7 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
             let pos: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let found: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let attach: &mut Vec<u8> = &mut Vec::<u8>::new();
             let aw: i32 = ep_page_geo(geo, prog, p, pcx_geo_area_width());
             let ah: i32 = ep_page_geo(geo, prog, p, pcx_geo_area_height());
             let mut ci: i32 = 0;
@@ -2477,6 +2492,7 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
             if rel < crate::port::cells_len(sizes) {
                 fs = crate::port::cells_at(sizes, rel);
             }
+            mg_text(pcand, prop_background_attachment(), cdt, cdx, cdb, attach);
             crate::port::cells_push(msz, fs);
             crate::port::cells_push(msz, fs);
             k = 63;
@@ -2486,9 +2502,12 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
                     let c2: i32 = h2 * pf_cimg_stride();
                     let nw: i32 = lu_from_px(crate::port::cells_at(cimg, c2 + 4));
                     let nh: i32 = lu_from_px(crate::port::cells_at(cimg, c2 + 5));
-                    // A raster picture: a vector one (it has `im-css-magic`
-                    // intrinsic rows) would need emission's SVG preparation.
-                    if ((crate::port::cells_at(cimg, c2 + 4) > 0) && (crate::port::cells_at(cimg, c2 + 5) > 0)) && (im_find(cimg, im_css_magic(), h2) < 0) {
+                    // B6: a raster picture, or a vector one -- an SVG or a
+                    // gradient, whose `im-css-magic` rows emission prepares
+                    // (`ef-svg-project` sees the page layers) -- with no natural
+                    // size it is sized by `bg-layer` from the area, as an
+                    // element's gradient layer is.
+                    if (crate::port::cells_at(cimg, c2 + 4) >= 0) && (crate::port::cells_at(cimg, c2 + 5) >= 0) {
                         let kx: i32 = ul_bg_size_half(&(mt)[..], rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout);
                         let vx: i32 = crate::port::cells_at(szout, 0);
                         let ky: i32 = ul_bg_size_half(&(mt)[..], rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout);
@@ -2496,7 +2515,22 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
                         let rx: i32 = ut_bg_repeat_half(&(mt)[..], rows, item, 1, k, 0);
                         let ry: i32 = ut_bg_repeat_half(&(mt)[..], rows, item, 1, k, 1);
                         ul_bg_position_of(&(mt)[..], rows, msz, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, us_background_position(), k, pos);
-                        bg_layer(quad, aw, ah, nw, nh, nw, nh, kx, vx, ky, vy, rx, ry, crate::port::cells_at(pos, 0), crate::port::cells_at(pos, 1), crate::port::cells_at(pos, 2), crate::port::cells_at(pos, 3), crate::port::cells_at(pos, 4), crate::port::cells_at(pos, 5));
+                        // B6, css-page-3 3.1: `if background-attachment is
+                        // fixed then the image is positioned relative to the
+                        // page box including its margins (i.e. the background
+                        // positioning area is the page's margin box)`.
+                        let fixed: i32 = mg_layer_fixed(attach, k, item);
+                        let mut qw: i32 = aw;
+                        let mut qh: i32 = ah;
+                        let mut qx: i32 = 0;
+                        let mut qy: i32 = 0;
+                        if fixed == 1 {
+                            qw = mg_geo(geo, prog, p, 0);
+                            qh = mg_geo(geo, prog, p, 1);
+                            qx = 0 - mg_geo(geo, prog, p, 5);
+                            qy = 0 - mg_geo(geo, prog, p, 2);
+                        }
+                        bg_layer(quad, qw, qh, nw, nh, nw, nh, kx, vx, ky, vy, rx, ry, crate::port::cells_at(pos, 0), crate::port::cells_at(pos, 1), crate::port::cells_at(pos, 2), crate::port::cells_at(pos, 3), crate::port::cells_at(pos, 4), crate::port::cells_at(pos, 5));
                         if (crate::port::cells_at(quad, 0) > 0) && (crate::port::cells_at(quad, 1) > 0) {
                             crate::port::cells_push(out, p);
                             crate::port::cells_push(out, rel);
@@ -2509,8 +2543,8 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
                             crate::port::cells_push(out, crate::port::cells_at(quad, 1));
                             crate::port::cells_push(out, crate::port::cells_at(quad, 2));
                             crate::port::cells_push(out, crate::port::cells_at(quad, 3));
-                            crate::port::cells_push(out, crate::port::cells_at(quad, 4));
-                            crate::port::cells_push(out, crate::port::cells_at(quad, 5));
+                            crate::port::cells_push(out, qx + crate::port::cells_at(quad, 4));
+                            crate::port::cells_push(out, qy + crate::port::cells_at(quad, 5));
                         }
                     }
                 }

@@ -78,7 +78,7 @@
          [decoration-line "underline" "overline" "line-through"]
          [decoration-style "solid" "double" "dotted" "dashed" "wavy"]
          [link-attr "a" "href"]
-         [image-kind "jpeg" "png"]
+         [image-kind "jpeg" "png" "gif" "jp2"]
          [bookmark-state "closed"]
          [table-word "collapse" "separate" "fixed" "hide" "colspan" "rowspan" "span" "scope" "row" "col" "rowgroup" "colgroup"]
          [footnote-word "auto" "line" "block" "inline" "compact"]
@@ -91,7 +91,8 @@
          [font-controls "normal" "on" "off" "auto" "none" "common-ligatures" "no-common-ligatures" "discretionary-ligatures" "no-discretionary-ligatures" "historical-ligatures" "no-historical-ligatures" "contextual" "no-contextual" "lining-nums" "oldstyle-nums" "proportional-nums" "tabular-nums" "diagonal-fractions" "stacked-fractions" "ordinal" "slashed-zero" "small-caps" "all-small-caps" "petite-caps" "all-petite-caps" "unicase" "titling-caps" "sub" "super" "jis78" "jis83" "jis90" "jis04" "simplified" "traditional" "full-width" "proportional-width" "ruby" "historical-forms"]
          [text-overflow "clip" "ellipsis"]
          [text-justify "auto" "none" "inter-word" "inter-character" "distribute"]
-         [column-span "none" "all"]]
+         [column-span "none" "all"]
+         [bg-attachment "scroll" "fixed" "local"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -314,3 +315,6 @@
 
 ;; `column-span` (css-multicol-1 6.1, D1259): word 1 is `all`.
 (defn ^:pub ^I32 kwt-column-span [] (return 55))
+;; `background-attachment` (css-backgrounds-3 S3.2, B6): `fixed` is the only
+;; word that changes a paged layout -- CSS 2.1 14.2.1's page-anchored layer.
+(defn ^:pub ^I32 kwt-bg-attachment [] (return 56))

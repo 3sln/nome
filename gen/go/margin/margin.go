@@ -24,8 +24,8 @@ import (
 	"nome/footpayload"
 	"nome/fragment"
 	"nome/generated"
-	"nome/imagemeta"
 	"nome/intrinsic"
+	"nome/kwtable"
 	"nome/layoutfill"
 	"nome/lu"
 	"nome/pagebox"
@@ -46,6 +46,7 @@ import (
 	"nome/unitfaces"
 	"nome/usedlen"
 	"nome/usedtext"
+	"nome/valuelist"
 	"nome/wm"
 	"nome/wspace"
 )
@@ -2535,6 +2536,20 @@ func MgPageBackgrounds(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *p
 	return any
 }
 
+func mgLayerFixed(attach *port.Bytes, layer int32, item *port.Cells) int32 {
+	// 1 when the page context's `background-attachment` text says
+	// `fixed` for `layer`, reduced modulo its list (B6).
+	if port.BytesLen(attach) == 0 {
+		return 0
+	}
+	var b []byte = port.BytesBlob(attach)
+	valuelist.VlItem(b, 0, port.BytesLen(attach), layer, item)
+	if kwtable.KwIndex(b, port.CellsAt(item, 0), port.CellsAt(item, 1), kwtable.KwtBgAttachment()) == 1 {
+		return 1
+	}
+	return 0
+}
+
 func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, t []byte, drows *port.Cells, rel int32, pages int32, mode int32, prog int32, cimg *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
 	cimgV := cimg.V
 	sizesV := sizes.V
@@ -2572,6 +2587,7 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 			var pos *port.Cells = port.NewCells()
 			var quad *port.Cells = port.NewCells()
 			var found *port.Cells = port.NewCells()
+			var attach *port.Bytes = port.NewBytes()
 			var aw int32 = emitloop.EpPageGeo(geo, prog, p, pagectx.PcxGeoAreaWidth())
 			var ah int32 = emitloop.EpPageGeo(geo, prog, p, pagectx.PcxGeoAreaHeight())
 			var ci int32 = 0
@@ -2601,6 +2617,7 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 			if rel < int32(len(sizesV)) {
 				fs = sizesV[rel]
 			}
+			MgText(pcand, props.PropBackgroundAttachment(), cdt, cdx, cdb, attach)
 			port.CellsPush(msz, fs)
 			port.CellsPush(msz, fs)
 			k = 63
@@ -2610,9 +2627,12 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 					var c2 int32 = h2 * paintfill.PfCimgStride()
 					var nw int32 = lu.LuFromPx(cimgV[c2+4])
 					var nh int32 = lu.LuFromPx(cimgV[c2+5])
-					// A raster picture: a vector one (it has `im-css-magic`
-					// intrinsic rows) would need emission's SVG preparation.
-					if ((cimgV[c2+4] > 0) && (cimgV[c2+5] > 0)) && (imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), h2) < 0) {
+					// B6: a raster picture, or a vector one -- an SVG or a
+					// gradient, whose `im-css-magic` rows emission prepares
+					// (`ef-svg-project` sees the page layers) -- with no natural
+					// size it is sized by `bg-layer` from the area, as an
+					// element's gradient layer is.
+					if (cimgV[c2+4] >= 0) && (cimgV[c2+5] >= 0) {
 						var kx int32 = usedlen.UlBgSizeHalf(port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout)
 						var vx int32 = port.CellsAt(szout, 0)
 						var ky int32 = usedlen.UlBgSizeHalf(port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout)
@@ -2620,7 +2640,22 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 						var rx int32 = usedtext.UtBgRepeatHalf(port.BytesBlob(mt), rows, item, 1, k, 0)
 						var ry int32 = usedtext.UtBgRepeatHalf(port.BytesBlob(mt), rows, item, 1, k, 1)
 						usedlen.UlBgPositionOf(port.BytesBlob(mt), rows, msz, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, usedtext.UsBackgroundPosition(), k, pos)
-						background.BgLayer(quad, aw, ah, nw, nh, nw, nh, kx, vx, ky, vy, rx, ry, port.CellsAt(pos, 0), port.CellsAt(pos, 1), port.CellsAt(pos, 2), port.CellsAt(pos, 3), port.CellsAt(pos, 4), port.CellsAt(pos, 5))
+						// B6, css-page-3 3.1: `if background-attachment is
+						// fixed then the image is positioned relative to the
+						// page box including its margins (i.e. the background
+						// positioning area is the page's margin box)`.
+						var fixed int32 = mgLayerFixed(attach, k, item)
+						var qw int32 = aw
+						var qh int32 = ah
+						var qx int32 = 0
+						var qy int32 = 0
+						if fixed == 1 {
+							qw = mgGeo(geo, prog, p, 0)
+							qh = mgGeo(geo, prog, p, 1)
+							qx = 0 - mgGeo(geo, prog, p, 5)
+							qy = 0 - mgGeo(geo, prog, p, 2)
+						}
+						background.BgLayer(quad, qw, qh, nw, nh, nw, nh, kx, vx, ky, vy, rx, ry, port.CellsAt(pos, 0), port.CellsAt(pos, 1), port.CellsAt(pos, 2), port.CellsAt(pos, 3), port.CellsAt(pos, 4), port.CellsAt(pos, 5))
 						if (port.CellsAt(quad, 0) > 0) && (port.CellsAt(quad, 1) > 0) {
 							port.CellsPush(out, p)
 							port.CellsPush(out, rel)
@@ -2633,8 +2668,8 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 							port.CellsPush(out, port.CellsAt(quad, 1))
 							port.CellsPush(out, port.CellsAt(quad, 2))
 							port.CellsPush(out, port.CellsAt(quad, 3))
-							port.CellsPush(out, port.CellsAt(quad, 4))
-							port.CellsPush(out, port.CellsAt(quad, 5))
+							port.CellsPush(out, qx+port.CellsAt(quad, 4))
+							port.CellsPush(out, qy+port.CellsAt(quad, 5))
 						}
 					}
 				}

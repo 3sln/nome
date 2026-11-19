@@ -5,6 +5,67 @@ namespace nome;
 
 
 public static class Imagecodec {
+    internal static int IcGifRow(byte[] b, nome.Port.Cells data, nome.Port.Cells row) {
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells alpha = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells dict = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells palette = nome.Port.NewCells();
+        nome.Port.Cells z = nome.Port.NewCells();
+        nome.Port.Cells az = nome.Port.NewCells();
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        nome.Port.Cells head = nome.Port.NewCells();
+        nome.Port.Cells prev = nome.Port.NewCells();
+        nome.Port.Cells best = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        int status = Gif.GfFirstFrame(b, index, alpha, @out, raw, dict, stack);
+        if ((status != Gif.GfOk()) && (status != -1)) {
+            return 0;
+        }
+        Gif.GfPalette(b, index, palette);
+        Deflate.DzZlib(index, z, tmp, state, head, prev, best, tokens);
+        nome.Port.CellsSet(row, 0, nome.Port.CellsLen(data));
+        nome.Port.CellsSet(row, 1, nome.Port.CellsLen(z));
+        nome.Port.CellsSet(row, 2, Gif.GfCanvasWidth(b));
+        nome.Port.CellsSet(row, 3, Gif.GfCanvasHeight(b));
+        nome.Port.CellsSet(row, 4, 1);
+        nome.Port.CellsSet(row, 6, Pdfdl.PdKindDecoded());
+        nome.Port.CellsSet(row, 7, 8);
+        Svgasset.SaCopy(z, 0, nome.Port.CellsLen(z), data);
+        nome.Port.CellsSet(row, 8, nome.Port.CellsLen(data));
+        nome.Port.CellsSet(row, 9, nome.Port.CellsLen(palette));
+        Svgasset.SaCopy(palette, 0, nome.Port.CellsLen(palette), data);
+        if (status == Gif.GfOk()) {
+            Deflate.DzZlib(alpha, az, tmp, state, head, prev, best, tokens);
+            nome.Port.CellsSet(row, 10, nome.Port.CellsLen(data));
+            nome.Port.CellsSet(row, 11, nome.Port.CellsLen(az));
+            nome.Port.CellsSet(row, 12, 8);
+            Svgasset.SaCopy(az, 0, nome.Port.CellsLen(az), data);
+        }
+        return 1;
+    }
+    internal static int IcJp2Row(byte[] b, nome.Port.Cells data, nome.Port.Cells row) {
+        if (Jp2.JxStatus(b) != Jp2.JxOk()) {
+            return 0;
+        }
+        nome.Port.CellsSet(row, 0, nome.Port.CellsLen(data));
+        nome.Port.CellsSet(row, 1, nome.Port.BlobLen(b));
+        nome.Port.CellsSet(row, 2, Jp2.JxWidth(b));
+        nome.Port.CellsSet(row, 3, Jp2.JxHeight(b));
+        nome.Port.CellsSet(row, 4, Jp2.JxChannels(b));
+        nome.Port.CellsSet(row, 6, Pdfdl.PdKindJpx());
+        nome.Port.CellsSet(row, 7, Jp2.JxDepth(b));
+        nome.Port.CellsSet(row, 12, Jp2.JxOpacity(b));
+        int j = 0;
+        while (j < nome.Port.BlobLen(b)) {
+            nome.Port.CellsPush(data, nome.Port.BlobU8(b, j));
+            j += 1;
+        }
+        return 1;
+    }
     public static int IcImageRow(byte[] kind, byte[] b, byte[] vector, nome.Port.Cells data, nome.Port.Cells row) {
         nome.Port.CellsDrop(row, 0);
         int i = 0;
@@ -70,6 +131,12 @@ public static class Imagecodec {
             return 1;
         }
         int k = Kwtable.KwIndex(kind, 0, nome.Port.BlobLen(kind), Kwtable.KwtImageKind());
+        if (k == 2) {
+            return IcGifRow(b, data, row);
+        }
+        if (k == 3) {
+            return IcJp2Row(b, data, row);
+        }
         if (k == 0) {
             nome.Port.CellsSet(row, 0, nome.Port.CellsLen(data));
             nome.Port.CellsSet(row, 1, nome.Port.BlobLen(b));
@@ -80,6 +147,7 @@ public static class Imagecodec {
             nome.Port.CellsSet(row, 5, Jpeg.JgInverted(b));
             nome.Port.CellsSet(row, 6, Pdfdl.PdKindJpeg());
             nome.Port.CellsSet(row, 7, 8);
+            nome.Port.CellsSet(row, 12, Jpeg.JgOrientation(b));
             int j = 0;
             while (j < nome.Port.BlobLen(b)) {
                 nome.Port.CellsPush(data, nome.Port.BlobU8(b, j));

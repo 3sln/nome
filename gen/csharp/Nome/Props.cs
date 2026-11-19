@@ -1755,6 +1755,9 @@ public static class Props {
     public static int PropFontSynthesis() {
         return 201;
     }
+    public static int PropBackgroundAttachment() {
+        return 23;
+    }
     public static int PropExtensionStart() {
         return 508;
     }

@@ -35,7 +35,7 @@
             [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.emitloop :refer [ep-page-bg-keys ep-tagged-page-tape ep-pages ep-pages-fields ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-pages ep-pages-fields ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-geo-area-left]]
             [kin.lang :refer [declarefn defn return let set while if do comment panic + - * quot rem < > <= >= == != and or]]))
@@ -390,6 +390,10 @@
       (let [^Cells tape (new-cells)]
         (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages lattice page mode
                             (new-cells) (new-cells) tape paintindex geo tags)
+        (comment "B6: the page background layers too, numbered as `ep-pages-fields`")
+        (comment "numbers them, so a vector page picture is prepared at its tile.")
+        (let [^Cells pkeys (new-cells) ^I32 pcount (ep-page-bg-keys geo pkeys)]
+          (ep-page-bg-images geo page tape (- (- (quot (blobs-len pictures) 3) bgbase) pcount)))
         (si-project faces fontdata uni wc pd tape pictures bgbase prepared) (set page (+ page 1)))))
   (sl-prepare pictures prepared) (return 0))
 

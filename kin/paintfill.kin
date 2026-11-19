@@ -38,7 +38,7 @@
             [nome.props :refer [prop-mask-image prop-background-image prop-border-image-source]]
             [nome.usedtext :refer [ut-blend-mode ut-isolation ut-mask-active ut-any-mask us-mask-image ut-from ut-to ut-clip-active ut-word ut-colour-word ut-border-style
                                    ut-box-code-last ut-box-code ut-at
-                                   ut-rtl ut-floats ut-bg-repeat-half ut-integer
+                                   ut-rtl ut-floats ut-bg-repeat-half ut-bg-fixed ut-integer
                                    us-position
                                    us-float us-z-index us-object-fit
                                    us-object-position us-background-position
@@ -66,7 +66,7 @@
                                     of-scale-down]]
             [nome.lu :refer [lu-from-px]]
             [nome.cssvalues :refer [ck-current ck-rgba alpha-one]]
-            [nome.dlbuild :refer [bg-none bg-stride im-stride bi-stride]]
+            [nome.dlbuild :refer [bg-none bg-stride im-stride bi-stride db-fixed db-canvas-fixed db-canvas-of]]
             [nome.displaylist :refer [dl-srgb]]
             [nome.border :refer [bd-none]]
             [nome.clip :refer [cp-border cp-padding]]
@@ -248,9 +248,9 @@
   (comment "background is `transparent` with no image, the first `body` child's")
   (comment "background is the canvas's instead and the body's used value is")
   (comment "transparent. The canvas paints from the root's row (`ep-canvas`), so")
-  (comment "the body's colour moves there. A body WITH an image keeps its own")
-  (comment "background for now: canvas images are not yet painted. Answers the")
-  (comment "body box that gave its colour, or -1.")
+  (comment "the body's colour moves there; its images go with it since B6")
+  (comment "(`pf-canvas-fixed` paints them over the canvas). Answers the body")
+  (comment "box that gave its colour, or -1.")
   (if (< (bx-count boxes) 2) (return -1))
   (let [^I32 root 0 ^I32 rel (bx-at boxes 0 (bf-el))
         ^:mut ^I32 body -1 ^:mut ^I32 b 1]
@@ -270,13 +270,63 @@
         (set b (+ b 1))))
     (if (< body 0) (return -1))
     (if (== (pf-clear-colour out body) 1) (return -1))
-    (if (== (pf-no-image t rows (bx-at boxes body (bf-el))) 0) (return -1))
     (let [^I32 from (* body (bg-stride)) ^I32 to (* root (bg-stride))]
       (cells-set out to (cells-at out from))
       (cells-set out (+ to 1) (cells-at out (+ from 1)))
       (cells-set out from (bg-none))
       (cells-set out (+ from 1) 0))
     (return body)))
+
+(defn ^I32 pf-canvas-mark [^:mut ^Cells lattice ^I32 box]
+  (comment "Every layer of `box` becomes a canvas layer: a `fixed` one")
+  (comment "`db-canvas-fixed`, any other `db-canvas-of` its origin box.")
+  (let [^:mut ^I32 row box ^:mut ^I32 depth 0 ^:mut ^I32 marked 0]
+    (while (and (>= row 0) (< depth 64))
+      (let [^I32 at (+ (* row (bi-stride)) 17)]
+        (if (>= (+ at 2) (cells-len lattice)) (return marked))
+        (if (>= (cells-at lattice (- at 17)) 0)
+          (do (if (== (cells-at lattice at) (db-fixed))
+                (cells-set lattice at (db-canvas-fixed))
+                (if (>= (cells-at lattice at) 0)
+                  (cells-set lattice at (db-canvas-of (cells-at lattice at)))))
+              (set marked (+ marked 1))))
+        (set row (- (cells-at lattice (+ at 2)) 1))
+        (set depth (+ depth 1))))
+    (return marked)))
+
+(defn ^:pub ^I32 pf-canvas-fixed [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                                  ^Cells colours ^:mut ^Cells lattice]
+  (comment "B6, css-backgrounds-3 S2.11.1: the root's background `covers the")
+  (comment "entire canvas` -- `anchored ... at the same point as it would be")
+  (comment "if it was painted only for the root element itself` (CSS 2.1")
+  (comment "14.2) -- and S2.11.2 gives the canvas the first `body` child's")
+  (comment "when the root's is transparent with no image. The canvas is the")
+  (comment "page area of every page (css-page-3 3.1). Each such layer's")
+  (comment "lattice origin is marked a canvas one (`db-canvas-fixed`, or")
+  (comment "`db-canvas-of` its origin box): painted over the page area, and")
+  (comment "positioned in it when `fixed` -- CSS 2.1 14.2.1's watermark,")
+  (comment "`replicated on every page`. Answers how many layers it marked.")
+  (if (< (bx-count boxes) 1) (return 0))
+  (let [^I32 rel (bx-at boxes 0 (bf-el)) ^:mut ^I32 marked 0 ^:mut ^I32 b 1 ^:mut ^I32 body -1]
+    (if (< rel 0) (return 0))
+    (if (!= (node-at nodes rel (nf-kind)) (nk-element)) (return 0))
+    (if (!= (node-at nodes rel (nf-tag)) (tag-html)) (return 0))
+    (set marked (pf-canvas-mark lattice 0))
+    (if (== (pf-no-image t rows rel) 0) (return marked))
+    (comment "The root's OWN colour, not the row: `pf-canvas-propagate` may")
+    (comment "have moved the body's there already.")
+    (let [^Cells col (new-cells)]
+      (if (== (pf-colour t rows (new-cells) (new-cells) (new-cells) (new-cells)
+                         (new-cells) col rel (us-background-color)) 1)
+        (return marked)))
+    (while (and (< b (bx-count boxes)) (< body 0))
+      (let [^I32 el (bx-at boxes b (bf-el))]
+        (if (and (>= el 0) (and (== (node-at nodes el (nf-kind)) (nk-element))
+                 (and (== (node-at nodes el (nf-parent)) rel) (== (node-at nodes el (nf-tag)) (tag-body)))))
+          (set body b))
+        (set b (+ b 1))))
+    (if (< body 0) (return marked))
+    (return (+ marked (pf-canvas-mark lattice body)))))
 
 (defn ^:pub ^I32 pf-backgrounds [^Cells boxes ^Cells nodes ^Blob t
                                  ^Cells rows ^Cells lens ^:mut ^Cells toks
@@ -1011,9 +1061,13 @@
                           (while (< c 6)
                             (do (cells-push under (cells-at pos c))
                                 (set c (+ c 1)))))
-                        (cells-push under (ut-box-code t rows item el
-                                                       (us-background-origin)
-                                                       k (cp-padding)))
+                        (comment "B6: a `fixed` layer's origin cell is -1 (`db-fixed`):")
+                        (comment "its positioning area is the page's, not a box's.")
+                        (if (== (ut-bg-fixed t rows item el k) 1)
+                          (cells-push under -1)
+                          (cells-push under (ut-box-code t rows item el
+                                                         (us-background-origin)
+                                                         k (cp-padding))))
                         (cells-push under (ut-box-code t rows item el
                                                        (us-background-clip)
                                                        k (cp-border)))

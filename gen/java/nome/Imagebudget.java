@@ -21,8 +21,8 @@ public final class Imagebudget {
             return 0;
         }
         if (Gif.gfVersion(src) >= 0) {
-            nome.Port.cellsPush(size, Gif.gfWidth(src));
-            nome.Port.cellsPush(size, Gif.gfHeight(src));
+            nome.Port.cellsPush(size, Gif.gfCanvasWidth(src));
+            nome.Port.cellsPush(size, Gif.gfCanvasHeight(src));
             return 1;
         }
         if (Jpeg.jgStart(src) >= 0) {

@@ -53,7 +53,7 @@ The table compares nome's rendering with Chrome, Prince or WeasyPrint.
 | Plain block, same text | 5 pages, 1,440 words | correct |
 | Variable TrueType face, `@font-face{font-weight:1 1000}`, weights 200/900 and `font-variation-settings:'wght' 900` | all three runs have identical advances: **default instance only** | three different weights |
 | CJK, Arabic and Devanagari text with bundled fonts | **blank, with no diagnostic** (text extracts, no ink) | tofu or fallback, at least a warning |
-| `<img>` GIF and JP2 | **no image emitted** (PNG beside them is emitted) | images; `docs/css-support.md` claims GIF/JP2 input |
+| `<img>` GIF and JP2 | **no image emitted** (PNG beside them is emitted; fixed in D1309) | images; `docs/css-support.md` claims GIF/JP2 input |
 | `column-rule: 2px dashed` | no rule | a dashed rule |
 | `list-style: inside` | marker stays outside (declaration dropped, parking lot D552) | marker inside |
 | `li::marker{color:red}` | black marker | red |
@@ -286,6 +286,11 @@ These are six independent S items. Each is a "missing style" users notice.
     - Evidence: the engine row pins the wrong answer.
 
 ### B6 — Images and watermarks
+
+**Done (D1309-D1313):** items 25-27, item 28's gradient and vector page layers,
+and D1302's `figure` role finding. Still open: margin boxes' background images,
+page backgrounds in vertical writing modes, page images in the host
+`DisplayList` API, `image-orientation: none`, and EXIF in PNG/WebP.
 
 25. **GIF and JPEG 2000 production callers**: `rp-image` recognition and
     `ef-image-row` emission (P5.6). `nome.gif` and `nome.jp2` already pass
@@ -535,6 +540,6 @@ Flagged, not ticked (judgement needed):
   D1187 and D1262 render selects. Re-check whether the blocker still holds.
 - **P8.2 prose "9/24"** reads as current, but the WPT rate is 18/24
   (`docs/conformance.md`).
-- **`docs/css-support.md` "Images"** claims GIF and JP2 input. The probe
-  shows neither is emitted (P5.6 is accurate; the support row is not). This
-  is fixed with B6 item 25 through `docs/support.edn`.
+- **`docs/css-support.md` "Images"** claimed GIF and JP2 input while
+  neither was emitted. Fixed with B6 item 25 (D1309): both now reach the page,
+  and the support row says how.

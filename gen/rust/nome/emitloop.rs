@@ -209,6 +209,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     fp_shells(radii, colours, borders, bg_stride(), bs_stride(), bs_side_stride());
     pf_images(boxes, nodes, t, rows, sizes, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, images);
     pf_lattices(boxes, t, rows, sizes, bgx, bgl, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, lattice);
+    pf_canvas_fixed(boxes, nodes, t, rows, colours, lattice);
     let mut ba: i32 = be_prefix(lattice);
     while (ba + be_stride()) < crate::port::cells_len(lattice) {
         let owner: i32 = crate::port::cells_at(lattice, ba);
@@ -341,6 +342,14 @@ pub(crate) fn ep_canvas_geo(geo: &mut crate::port::Cells, page: i32, field: i32)
         row = 1;
     }
     return fpd_page_geo(geo, page, field, crate::port::cells_at(geo, (row * pcx_geo_stride()) + field));
+}
+pub(crate) fn ep_area_of(geo: &mut crate::port::Cells, page: i32, field: i32) -> i32 {
+    // The page area's width or height on `page` (B6: what a `fixed`
+    // background layer is positioned in), or 0 with no geometry.
+    if crate::port::cells_len(geo) < (2 * pcx_geo_stride()) {
+        return 0;
+    }
+    return ep_canvas_geo(geo, page, field);
 }
 pub fn ep_canvas(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, geo: &mut crate::port::Cells, page: i32, mut tape: &mut crate::port::Cells) -> i32 {
     // Prepends the page's canvas fill to `tape`; answers 1 if it did.
@@ -568,6 +577,8 @@ pub fn ep_page_background(geo: &mut crate::port::Cells, page: i32, mut tape: &mu
 pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, index: &mut crate::port::Cells, geo: &mut crate::port::Cells, tags: &mut crate::port::Cells) -> i32 {
     let base: i32 = pcx_geo_base(geo);
     let mut wrote: i32 = 0;
+    let aw: i32 = ep_area_of(geo, page, pcx_geo_area_width());
+    let ah: i32 = ep_area_of(geo, page, pcx_geo_area_height());
     if (crate::port::cells_len(geo) > base) && (crate::port::cells_at(geo, base) == pcx_footnote_tape_marker()) {
         let main: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let owned_index: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -577,9 +588,9 @@ pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::p
         if shared == 0 {
             ep_copy(index, owned_index);
             crate::port::cells_push(owned_index, db_owned_marker());
-            wrote = db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, owned_index);
+            wrote = db_page_area(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, owned_index, aw, ah);
         } else {
-            wrote = db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index);
+            wrote = db_page_area(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index, aw, ah);
         }
         crate::port::cells_drop(tape, 0);
         if shared == 1 {
@@ -593,7 +604,7 @@ pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::p
         let suffix: i32 = ep_append_page_tape(geo, after, page, tape);
         wrote += suffix;
     } else {
-        wrote = db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index);
+        wrote = db_page_area(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index, aw, ah);
         let margin: i32 = ep_append_page_tape(geo, base, page, tape);
         wrote += margin;
     }
@@ -897,6 +908,9 @@ pub fn ep_pages_fields(steps: &mut crate::port::Cells, colours: &mut crate::port
     let kseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let gspan: i32 = pd_width_span();
+    let pkeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pcount: i32 = ep_page_bg_keys(geo, pkeys);
+    let pidbase: i32 = ((crate::port::cells_len(imgrows) / pd_image_stride()) - bgbase) - pcount;
     let mut pg: i32 = 0;
     // Both tables cleared in one growth each (`cells-fill`): `kseen` is
     // a face's whole glyph span, ~1M cells for fourteen faces, and a
@@ -908,10 +922,9 @@ pub fn ep_pages_fields(steps: &mut crate::port::Cells, colours: &mut crate::port
         let shift: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut at: i32 = 0;
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
-        // CD29: the page background images, whose pictures are the last.
-        let pkeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let pcount: i32 = ep_page_bg_keys(geo, pkeys);
-        let pidbase: i32 = ((crate::port::cells_len(imgrows) / pd_image_stride()) - bgbase) - pcount;
+        // CD29: the page background images, whose pictures are the last
+        // of the pictures -- counted BEFORE the first page, since a vector
+        // picture's variants (`si-variants-budget`) append rows (B6).
         ep_page_bg_images(geo, pg, tape, pidbase);
         if sv_start(radii) < crate::port::cells_len(radii) {
             sr_expand_budget(tape, faces, imgbytes, imgrows, limit_budget);

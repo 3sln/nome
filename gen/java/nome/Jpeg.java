@@ -391,6 +391,108 @@ public final class Jpeg {
         }
         return found;
     }
+    public static int jgApp1() {
+        return 225;
+    }
+    public static int jgTiff16(byte[] b, int at, int little) {
+        if (little == 1) {
+            return nome.Port.blobU8(b, at) + (nome.Port.blobU8(b, at + 1) * 256);
+        }
+        return (nome.Port.blobU8(b, at) * 256) + nome.Port.blobU8(b, at + 1);
+    }
+    public static int jgTiff32(byte[] b, int at, int little) {
+        // An IFD offset; one past 2^31 is no file this reads, so -1.
+        int hi = jgTiff16(b, at + (2 * little), little);
+        int lo = jgTiff16(b, at + (2 - (2 * little)), little);
+        if (hi >= 32768) {
+            return -1;
+        }
+        return (hi * 65536) + lo;
+    }
+    public static int jgExifOrientation(byte[] b, int at) {
+        // The Orientation of the APP1 segment at `at`, or 0 when it is
+        // not an EXIF segment or names none.
+        if (jgFits(b, at, 18) == 0) {
+            return 0;
+        }
+        int n = jgU16(b, at + 2);
+        int end = (at + 2) + n;
+        int tiff = at + 10;
+        if (jgFits(b, at + 2, n) == 0) {
+            return 0;
+        }
+        if ((nome.Port.blobU8(b, at + 4) != 69) || (nome.Port.blobU8(b, at + 5) != 120)) {
+            return 0;
+        }
+        if ((nome.Port.blobU8(b, at + 6) != 105) || (nome.Port.blobU8(b, at + 7) != 102)) {
+            return 0;
+        }
+        if ((nome.Port.blobU8(b, at + 8) != 0) || (nome.Port.blobU8(b, at + 9) != 0)) {
+            return 0;
+        }
+        int little = -1;
+        if ((nome.Port.blobU8(b, tiff) == 73) && (nome.Port.blobU8(b, tiff + 1) == 73)) {
+            little = 1;
+        }
+        if ((nome.Port.blobU8(b, tiff) == 77) && (nome.Port.blobU8(b, tiff + 1) == 77)) {
+            little = 0;
+        }
+        if (little < 0) {
+            return 0;
+        }
+        if (jgTiff16(b, tiff + 2, little) != 42) {
+            return 0;
+        }
+        int ifd = jgTiff32(b, tiff + 4, little);
+        if ((ifd < 8) || (((tiff + ifd) + 2) > end)) {
+            return 0;
+        }
+        int count = jgTiff16(b, tiff + ifd, little);
+        int k = 0;
+        while (k < count) {
+            int e = ((tiff + ifd) + 2) + (k * 12);
+            if ((e + 12) > end) {
+                return 0;
+            }
+            if (jgTiff16(b, e, little) == 274) {
+                if (jgTiff16(b, e + 2, little) != 3) {
+                    return 0;
+                }
+                return jgTiff16(b, e + 8, little);
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int jgOrientation(byte[] b) {
+        // EXIF Orientation, 1 to 8: the first EXIF APP1's, else 1.
+        int at = jgStart(b);
+        int seen = 0;
+        while (at >= 0) {
+            seen += 1;
+            if (seen > nome.Port.blobLen(b)) {
+                return 1;
+            }
+            if (jgFits(b, at, 2) == 0) {
+                return 1;
+            }
+            if (nome.Port.blobU8(b, at + 1) == jgApp1()) {
+                int o = jgExifOrientation(b, at);
+                if ((o >= 1) && (o <= 8)) {
+                    return o;
+                }
+            }
+            at = jgNext(b, at);
+        }
+        return 1;
+    }
+    public static int jgTurned(byte[] b) {
+        // 1 when the orientation swaps width and height (5 to 8).
+        if (jgOrientation(b) >= 5) {
+            return 1;
+        }
+        return 0;
+    }
     public static int jgStatus(byte[] b) {
         // Whether this file can go into a PDF as it stands.
         int at = jgFrame(b);

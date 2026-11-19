@@ -444,6 +444,10 @@ func DbAnswers(phase int32) int32 {
 	if phase == paint.PaBgImage() {
 		return 1
 	}
+	// B6: the root's images over the canvas, when it has any.
+	if phase == paint.PaCanvasBgImage() {
+		return 1
+	}
 	if phase == paint.PaGroupBegin() {
 		return 1
 	}
@@ -1553,7 +1557,51 @@ func dbShadows(radii *port.Cells, colours *port.Cells, borders *port.Cells, box 
 	return wrote
 }
 
-func dbLayer(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, row int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func DbFixed() int32 {
+	// A `fixed` layer's origin cell.
+	return -1
+}
+
+func DbCanvasFixed() int32 {
+	// A `fixed` canvas layer's.
+	return -2
+}
+
+func DbCanvasOf(box int32) int32 {
+	// A scrolling canvas layer's origin cell, for origin box `box`.
+	return -10 - box
+}
+
+func dbOriginBox(origin int32) int32 {
+	if origin <= -10 {
+		return -10 - origin
+	}
+	if origin < 0 {
+		return clip.CpPadding()
+	}
+	return origin
+}
+
+func dbFixedLayer(origin int32, aw int32, ah int32) int32 {
+	// 0 for a layer of its box, 1 positioned in the page area, 2
+	// positioned and painted there (a fixed canvas layer), 3 painted
+	// there and positioned in its box (a scrolling canvas layer).
+	if origin >= 0 {
+		return 0
+	}
+	if (aw <= 0) || (ah <= 0) {
+		return 0
+	}
+	if origin <= -10 {
+		return 3
+	}
+	if origin == DbCanvasFixed() {
+		return 2
+	}
+	return 1
+}
+
+func dbLayer(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, row int32, x int32, y int32, w int32, h int32, aw int32, ah int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One background layer -- lattice row `row` of box `box` -- as one
 	// TILE command, in a clip of the painting area when that area has
 	// round corners. Answers how many commands it wrote.
@@ -1570,11 +1618,23 @@ func dbLayer(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radi
 	// OF NOTHING IS NOT A COMMAND: `bg-size` answers nought for an image
 	// with no natural size and no ratio, and a cell with no area would
 	// ask a backend to divide by it.
+	//
+	// B6: A `fixed` LAYER (origin cell -1, `pf-lattices`) IS POSITIONED IN
+	// THE PAGE AREA, `aw` by `ah` at the tape's origin: CSS 2.1 14.2.1, `in
+	// paged media, where there is no viewport, a 'fixed' background is
+	// fixed with respect to the page box and is therefore replicated on
+	// every page`, and css-backgrounds-3 S3.7 makes its positioning area
+	// the initial containing block -- the page area. A canvas layer (-2,
+	// the root's or the body it propagates from, `pf-canvas-fixed`) is
+	// also PAINTED over the page area: S2.11.1, the root's background
+	// `covers the entire canvas`. With no page area (`aw` 0, a caller that
+	// has none) the layer is a padding-box one, as it was.
 	var id int32 = BiId(lattice, row)
 	if id < 0 {
 		return 0
 	}
-	var origin int32 = BiAt(lattice, row, 17)
+	var fixed int32 = dbFixedLayer(BiAt(lattice, row, 17), aw, ah)
+	var origin int32 = dbOriginBox(BiAt(lattice, row, 17))
 	var clip int32 = biCell(lattice, row, 18, clip.CpBorder())
 	var ot int32 = dbInset(colours, borders, box, border.BdTop(), origin)
 	var orr int32 = dbInset(colours, borders, box, border.BdRight(), origin)
@@ -1586,6 +1646,24 @@ func dbLayer(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radi
 	var cl int32 = dbInset(colours, borders, box, border.BdLeft(), clip)
 	var pw int32 = lu.LuSub(lu.LuSub(w, ol), orr)
 	var ph int32 = lu.LuSub(lu.LuSub(h, ot), ob)
+	var px int32 = lu.LuAdd(x, ol)
+	var py int32 = lu.LuAdd(y, ot)
+	var kx int32 = lu.LuAdd(x, cl)
+	var ky int32 = lu.LuAdd(y, ct)
+	var kw int32 = lu.LuSub(lu.LuSub(w, cl), cr)
+	var kh int32 = lu.LuSub(lu.LuSub(h, ct), cb)
+	if (fixed > 0) && (fixed < 3) {
+		pw = aw
+		ph = ah
+		px = 0
+		py = 0
+	}
+	if fixed >= 2 {
+		kx = 0
+		ky = 0
+		kw = aw
+		kh = ah
+	}
 	background.BgLayer(quad, pw, ph, BiAt(lattice, row, 1), BiAt(lattice, row, 2), BiAt(lattice, row, 3), BiAt(lattice, row, 4), BiAt(lattice, row, 5), BiAt(lattice, row, 6), BiAt(lattice, row, 7), BiAt(lattice, row, 8), BiAt(lattice, row, 9), BiAt(lattice, row, 10), BiAt(lattice, row, 11), BiAt(lattice, row, 12), BiAt(lattice, row, 13), BiAt(lattice, row, 14), BiAt(lattice, row, 15), BiAt(lattice, row, 16))
 	var tw int32 = port.CellsAt(quad, 0)
 	var th int32 = port.CellsAt(quad, 1)
@@ -1599,11 +1677,14 @@ func dbLayer(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radi
 	if th <= 0 {
 		return 0
 	}
-	var round int32 = dbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad)
+	var round int32 = 0
+	if fixed < 2 {
+		round = dbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad)
+	}
 	if round == 1 {
 		displaylist.DlPutClip(tape, raster.RaNonzero(), path)
 	}
-	displaylist.DlPutTile(tape, id, lu.LuAdd(x, cl), lu.LuAdd(y, ct), lu.LuSub(lu.LuSub(w, cl), cr), lu.LuSub(lu.LuSub(h, ct), cb), tw, th, sx, sy, lu.LuAdd(lu.LuAdd(x, ol), ox), lu.LuAdd(lu.LuAdd(y, ot), oy))
+	displaylist.DlPutTile(tape, id, kx, ky, kw, kh, tw, th, sx, sy, lu.LuAdd(px, ox), lu.LuAdd(py, oy))
 	if round == 1 {
 		displaylist.DlPutUnclip(tape)
 		return 3
@@ -1611,7 +1692,7 @@ func dbLayer(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radi
 	return 1
 }
 
-func dbLayers(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, row int32, depth int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func dbLayers(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, row int32, depth int32, x int32, y int32, w int32, h int32, aw int32, ah int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// Layer `row` and every layer under it, BACK TO FRONT (D930): the
 	// next row down is drawn first and this one over it, which is §2.1's
 	// `the first image in the list is the layer closest to the user`.
@@ -1625,14 +1706,14 @@ func dbLayers(lattice *port.Cells, colours *port.Cells, borders *port.Cells, rad
 		return 0
 	}
 	var below int32 = BiAt(lattice, row, 19) - 1
-	var under int32 = dbLayers(lattice, colours, borders, radii, box, below, depth+1, x, y, w, h, path, quad, tape)
-	var mine int32 = dbLayer(lattice, colours, borders, radii, box, row, x, y, w, h, path, quad, tape)
+	var under int32 = dbLayers(lattice, colours, borders, radii, box, below, depth+1, x, y, w, h, aw, ah, path, quad, tape)
+	var mine int32 = dbLayer(lattice, colours, borders, radii, box, row, x, y, w, h, aw, ah, path, quad, tape)
 	return under + mine
 }
 
-func dbLattice(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func dbLattice(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, x int32, y int32, w int32, h int32, aw int32, ah int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One box's background images: its own row and the chain under it.
-	return dbLayers(lattice, colours, borders, radii, box, box, 0, x, y, w, h, path, quad, tape)
+	return dbLayers(lattice, colours, borders, radii, box, box, 0, x, y, w, h, aw, ah, path, quad, tape)
 }
 
 func dbPicture(images *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
@@ -1962,14 +2043,14 @@ func dbCssOutline(radii *port.Cells, box int32, x int32, y int32, w int32, h int
 	return 0
 }
 
-func dbTableBackground(colours *port.Cells, borders *port.Cells, radii *port.Cells, lattice *port.Cells, box int32, page int32, phase int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func dbTableBackground(colours *port.Cells, borders *port.Cells, radii *port.Cells, lattice *port.Cells, box int32, page int32, phase int32, x int32, y int32, w int32, h int32, aw int32, ah int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	var ref int32 = -1 - BgClipOf(colours, box)
 	var i int32 = 0
 	var wrote int32 = 0
 	var imageCommands *port.Cells = port.NewCells()
 	var imageCount int32 = 0
 	if phase == paint.PaBgImage() {
-		imageCount = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, imageCommands)
+		imageCount = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, imageCommands)
 		if imageCount == 0 {
 			return 0
 		}
@@ -2757,7 +2838,7 @@ func DbRestoreEffects(scopes *port.Cells, count int32, tape *port.Cells) int32 {
 	return count
 }
 
-func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, resolved int32) int32 {
+func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, resolved int32, aw int32, ah int32) int32 {
 	imagesV := images.V
 	ixV := ix.V
 	// One page's display list, in PAINT ORDER. Answers how many
@@ -2809,7 +2890,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 		var i int32 = DbIxStep(ix, si)
 		var box int32 = paint.PaBoxAt(order, i)
 		var phase int32 = paint.PaPhaseAt(order, i)
-		if (DbAnswers(phase) == 1) && ((phase != paint.PaOutline()) || (shadowvalue.SvHas(radii, box, 3) == 1)) {
+		if ((DbAnswers(phase) == 1) && ((phase != paint.PaOutline()) || (shadowvalue.SvHas(radii, box, 3) == 1))) && ((phase != paint.PaCanvasBgImage()) || ((aw > 0) && (BiId(lattice, box) >= 0))) {
 			var target int32 = DbTarget(texts, box, phase)
 			var p int32 = DbIxNext(ix, placed, page, target, -1)
 			for p >= 0 {
@@ -2889,7 +2970,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 						h = port.CellsAt(quad, 1)
 					}
 					if BgClipOf(colours, box) < 0 {
-						wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape)
+						wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, aw, ah, path, quad, tape)
 					} else {
 						var space int32 = BgSpace(colours, box)
 						if space != BgNone() {
@@ -2934,10 +3015,20 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				}
 				if phase == paint.PaBgImage() {
 					if BgClipOf(colours, box) < 0 {
-						wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape)
+						wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, aw, ah, path, quad, tape)
 					} else {
-						var t int32 = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape)
+						var t int32 = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, tape)
 						wrote += t
+					}
+				}
+				// B6: THE ROOT'S IMAGES OVER THE CANVAS (Appendix E step 1,
+				// `background image of element over the entire canvas`): its
+				// layers are canvas ones (`pf-canvas-fixed`), painted over the
+				// page area. Only with a page area: margin boxes paint none.
+				if phase == paint.PaCanvasBgImage() {
+					if aw > 0 {
+						var tc int32 = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, tape)
+						wrote += tc
 					}
 				}
 				// A GROUP'S TWO ENDS (D918), at the box's opacity.
@@ -3041,7 +3132,10 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 	return wrote
 }
 
-func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells) int32 {
+func DbPageArea(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, aw int32, ah int32) int32 {
+	// `db-page-ix` for a page whose page area is `aw` by `ah` at the
+	// tape's origin, which is what a `fixed` background layer (B6) is
+	// positioned in. `db-page-ix` is this with no page area.
 	var n int32 = port.CellsLen(colours)
 	if n > 0 {
 		if port.CellsAt(colours, n-1) == DbResolvedMarker() {
@@ -3051,10 +3145,14 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 				port.CellsPush(local, port.CellsAt(colours, c))
 				c += 1
 			}
-			return dbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1)
+			return dbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1, aw, ah)
 		}
 	}
-	return dbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0)
+	return dbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, aw, ah)
+}
+
+func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells) int32 {
+	return DbPageArea(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, 0)
 }
 
 func DbPage(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {

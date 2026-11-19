@@ -8,9 +8,11 @@ use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::emitfile::*;
 use crate::nome::fontadmit::*;
+use crate::nome::gif::*;
 use crate::nome::gradientname::*;
 use crate::nome::imagemeta::*;
 use crate::nome::imageset::*;
+use crate::nome::jp2::*;
 use crate::nome::jpeg::*;
 use crate::nome::layers::*;
 use crate::nome::limits::*;
@@ -573,12 +575,32 @@ pub fn rp_image(b: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<
         crate::port::bytes_push(kind, 110);
         crate::port::bytes_push(kind, 103);
     } else if jg_start(b) >= 0 {
-        crate::port::cells_push(info, jg_width(b));
-        crate::port::cells_push(info, jg_height(b));
+        // B6: EXIF orientations 5-8 turn the picture a quarter, so
+        // its natural size is the stored one swapped (css-images-3).
+        if jg_turned(b) == 1 {
+            crate::port::cells_push(info, jg_height(b));
+            crate::port::cells_push(info, jg_width(b));
+        } else {
+            crate::port::cells_push(info, jg_width(b));
+            crate::port::cells_push(info, jg_height(b));
+        }
         crate::port::bytes_push(kind, 106);
         crate::port::bytes_push(kind, 112);
         crate::port::bytes_push(kind, 101);
         crate::port::bytes_push(kind, 103);
+    } else if gf_version(b) >= 0 {
+        // B6: a GIF's natural size is its logical screen, §18.
+        crate::port::cells_push(info, gf_canvas_width(b));
+        crate::port::cells_push(info, gf_canvas_height(b));
+        crate::port::bytes_push(kind, 103);
+        crate::port::bytes_push(kind, 105);
+        crate::port::bytes_push(kind, 102);
+    } else if jx_status(b) == jx_ok() {
+        crate::port::cells_push(info, jx_width(b));
+        crate::port::cells_push(info, jx_height(b));
+        crate::port::bytes_push(kind, 106);
+        crate::port::bytes_push(kind, 112);
+        crate::port::bytes_push(kind, 50);
     } else if sa_read(b, info) == 1 {
         crate::port::bytes_push(kind, 115);
         crate::port::bytes_push(kind, 118);
@@ -603,7 +625,7 @@ pub fn rp_image_cached(b: &[u8], identity: &[u8], base: &[u8], mode: i32, mut ca
         crate::port::bytes_push(kind, 103);
         return 1;
     }
-    if (wp_signature(b) == 1) || (pr_signature(b) == 1) || (jg_start(b) >= 0) {
+    if ((wp_signature(b) == 1) || (pr_signature(b) == 1)) || ((jg_start(b) >= 0) || ((gf_version(b) >= 0) || (jx_status(b) == jx_ok()))) {
         return rp_image(b, info, kind);
     }
     let result: i32 = sc_read(cache, identity, base, mode, b, info);
