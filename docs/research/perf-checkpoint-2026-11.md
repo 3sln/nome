@@ -837,3 +837,100 @@ tagged ops 1–2% are R4's codegen items. Two larger items remain and are
 not small changes: per-word-unit shaping inside `cs-shape` (R3's unfinished
 half, ~5% of the book) and a round that re-lays out only the blocks whose
 bands moved (the 6 later rounds' `bl-layout-body`, ~10%).
+
+## 9. Checkpoint 2: D1294–D1313 (D1314, 2026-11-19)
+
+Track CP's PERF REVISIT rule (a checkpoint every ~15 feature commits): 19
+landed after D1293 (AcroForms D1294, B1 page-break slicing D1296/D1298, B2
+flows, B3 variable fonts and missing glyphs D1299, B4 Factur-X and encryption
+D1300, B5 cascade and paint D1302–D1308, B6 images D1309–D1313).
+
+**Method.** §1's: `rebaseline.py` (what `chromebench batches` runs), frozen
+D1293 `07cc372a` (`driver build` from a worktree with `emit` stubbed) against
+HEAD `26ee21e8`, warm Chrome 157 over CDP, five interleaved rounds (three for
+book/192), median CPU. Load 9–23 throughout. Data: `data/d1314/batches.json`,
+`book192.json`.
+
+| Workload | Go D1293 | Go HEAD | Rust D1293 | Rust HEAD | Chrome |
+|---|---:|---:|---:|---:|---:|
+| mixed (200) | 3.49 s, 9.63× | 4.24 s, 7.93× | 2.18 s, 15.42× | 2.55 s, 13.17× | 33.61 s |
+| invoices (100) | 2.61 s, 6.58× | 2.94 s, 5.84× | 1.61 s, 10.66× | 1.75 s, 9.82× | 17.20 s |
+| chromediff (73) | 4.20 s, 3.44× | 4.55 s, 3.18× | 2.59 s, 5.57× | 2.48 s, 5.82× | 14.44 s |
+| book/12 | 1.35 s, 0.58× | 1.51 s, 0.52× | 0.79 s, 1.00× | 0.89 s, 0.89× | 0.79 s |
+| book/48 | 5.11 s, 0.52× | 5.56 s, 0.48× | 2.90 s, 0.92× | 3.19 s, 0.84× | 2.67 s |
+| book/192 | 24.8 s, 0.46× | 33.1 s, 0.34× | 16.5 s, 0.69× | 17.1 s, 0.66× | 11.33 s |
+
+(Docs per CPU-second over Chrome's, as in §2. Page counts are equal in
+every row: 208, 108, 93, 96, 384, 1536.)
+
+**Five rounds with Chrome between them were too noisy to bisect from.** The
+apparent small-document losses (mixed Go +21%, Rust +17%) were load: twelve
+paired rounds of the two API harnesses alone gave mixed Rust −1% and Go +3%,
+invoices +1–2%, book/12 +4–5%, book/48 +2–7%. A Go-harness bisect of all 14
+commits on mixed stayed inside ±10% noise. Only book/192 lost
+reproducibly (Rust +11% user CPU over six paired rounds).
+
+**Instructions retired** (`/usr/bin/time -l`, deterministic to ~0.5% under
+any load) made the bisection exact. Rust harnesses:
+
+| Build | book/12 | book/48 | book/192 | mixed | invoices | chromediff |
+|---|---:|---:|---:|---:|---:|---:|
+| D1293 | 5.52 G | 23.38 G | 107.96 G | 13.62 G | 9.42 G | 13.86 G |
+| D1296 `8b4ee781` | 5.56 | 23.37 | 108.17 | 13.62 | 9.47 | 13.84 |
+| D1298 `4be9a792` | 5.56 | 23.45 | 108.20 | 13.61 | 9.47 | 13.82 |
+| D1300 `bb9b6819` | 5.69 | 23.88 | 110.28 | 13.74 | 9.55 | 13.91 |
+| D1305 `a59f368f` | | 23.96 | 110.37 | | | |
+| D1306 `978a38e9` | | 23.96 | 110.19 | | | |
+| D1307 `b561e649` | | 25.07 | 128.58 (+16.7%) | | | |
+| HEAD (D1313) | 5.80 | 25.15 | 128.20 | 13.85 | 9.71 | 14.00 |
+
+Everything except D1307 is within +2% (D1294–D1300 together +2% on books, +1%
+on small documents). **D1307 is +16.7% on book/192 and +4.6% on book/48**: a
+superlinear cost. `sample` (D1306 against D1307, book/192): `sv-find` self
+855 → 2,194 samples, 2,130 of them under `rs-css-plan`.
+
+**Cause.** `rs-css-plan` (`nome.resolveloop`) asks a pseudo-element's arena
+for one row per element (its `font-family` for R1's face requests, then each
+URL-valued property) through `sv-find` with an empty index: a scan of the
+whole arena per element, so elements × pseudo rows, quadratic in the
+document. D1307 gave a pseudo-element its origin and rank rows (`revert` in
+its own cascade), which tripled those arenas and so the scan.
+
+**Fix (D1314, kin, byte-identical).** `rs-css-plan` indexes the pseudo arena
+once (`sv-index`) and both loops look up through it, the chain walk
+`sv-agree`'s law already holds equal to the scan. This removes the quadratic
+term that predates D1307 as well, so books end up below D1293:
+
+| Instructions | D1293 | HEAD | D1314 |
+|---|---:|---:|---:|
+| Rust book/192 | 108.3 G | 128.6 G | **101.3 G** |
+| Rust book/48 | 23.36 G | 25.14 G | 23.39 G |
+| Rust book/12 | 5.54 G | 5.78 G | 5.67 G |
+| Go book/192 | 178.4 G | 207.1 G | **170.7 G** |
+
+CPU, interleaved (quiet machine, load 4–8; median, change against D1293):
+
+| Workload | Rust HEAD | Rust D1314 | Go HEAD | Go D1314 |
+|---|---:|---:|---:|---:|
+| mixed (8 rounds) | +2.3% | +1.9% | +2.2% | +1.5% |
+| invoices (6) | +1.7% | +1.6% | +2.9% | +2.2% |
+| book/12 (6) | +4.3% | +1.1% | +6.4% | +4.9% |
+| book/48 (6) | +7.1% | +1.7% | +5.8% | +3.4% |
+| book/192 (5 Rust, 4 Go) | +17.4% | **−1.1%** | +43% (min +41%) | +19% (min −1%) |
+
+Go's book/192 CPU varies with its collector under memory pressure; its
+instruction count is −4% against D1293. With D1314 nothing is more than 5%
+behind D1293, so the Chrome ratios are D1293's columns above: small documents
+Rust ~10–15× and Go ~6–10× Chrome; chromediff Rust 5.6×, Go 3.4×; books Rust
+0.69–1.0×, Go 0.46–0.58×.
+
+**Evidence.** All 1,314 inventory inputs (HEAD's `test/` listing, 200 small
+documents, books 3–192, 100 SVG invoices) are byte-identical, frozen HEAD
+drivers against D1314's, in all four hosts (`data/d1314/inventory-summary.json`).
+Three mutants, all RED in `bb engine`: the element arena indexed instead of
+the pseudo arena, and each loop given the element arena's index
+(`data/d1314/mutations.txt`).
+
+**Lesson.** A five-round Chrome-interleaved batch cannot resolve 10% on a
+loaded machine. Instructions retired can, and they cost one run per build:
+use them to bisect, and paired CPU rounds to confirm.

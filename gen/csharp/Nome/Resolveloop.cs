@@ -464,6 +464,15 @@ public static class Resolveloop {
         nome.Port.Cells info = nome.Port.NewCells();
         int code = RsCode(st);
         int p = 0;
+        nome.Port.Cells aidx = nome.Port.NewCells();
+        // A PSEUDO-ELEMENT'S ARENA INDEXED ONCE, because both loops below
+        // ask it for one row per element: a scan per element was the
+        // whole arena per element, quadratic on a book, and tripled when
+        // D1307 gave a pseudo-element its origin and rank rows. The same
+        // answer by `sv-agree`'s law; the arena is not written here.
+        if (code != 0) {
+            Computed.SvIndex(arena, aidx);
+        }
         // R1: the families used, for system faces and for bundled ones.
         if ((Settings.SkOf(Settings.SkFontSources()) > 0) || (nome.Port.CellsAt(st, 12) == 0)) {
             int fontEl = 0;
@@ -475,7 +484,7 @@ public static class Resolveloop {
                 if (code == 0) {
                     Substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, element, Props.PropFontFamily(), family);
                 } else {
-                    int fontRow = Computed.SvFind(arena, nome.Port.NewCells(), element, Props.PropFontFamily(), 0, 1);
+                    int fontRow = Computed.SvFind(arena, aidx, element, Props.PropFontFamily(), 0, 1);
                     if (fontRow >= 0) {
                         Substitute.SuPseudoText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, element, fontRow, 0, family);
                     }
@@ -509,7 +518,7 @@ public static class Resolveloop {
                         row = nome.Port.CellsAt(info, 1);
                     }
                 } else {
-                    row = Computed.SvFind(arena, nome.Port.NewCells(), el, prop, 0, 1);
+                    row = Computed.SvFind(arena, aidx, el, prop, 0, 1);
                     if (row >= 0) {
                         valid = Substitute.SuPseudoText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, el, row, 0, value);
                     }

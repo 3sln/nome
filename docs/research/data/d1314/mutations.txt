@@ -1,0 +1,5 @@
+D1314 mutants (kin/resolveloop.kin edited, re-emitted, bb engine run; source restored and re-emitted after each).
+
+M1 pseudo arena lookups chained through the element arena's index: RED -- bb engine rc=1 
+M2 font-family lookup through the element index: RED -- bb engine rc=1 
+M3 url-property lookup through the element index: RED -- bb engine rc=1 

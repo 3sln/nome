@@ -21,7 +21,7 @@
             [nome.cssvalues :refer [ctx-fill]]
             [nome.tags :refer [tag-img tag-object]]
             [nome.substitute :refer [su-url-props su-value su-text su-pseudo-text]]
-            [nome.computed :refer [sv-find sv-at vf-sheet]]
+            [nome.computed :refer [sv-find sv-index sv-at vf-sheet]]
             [nome.selectors :refer [ps-before ps-after ps-marker selector-count selector-at]]
             [nome.cascade :refer [cc-member-pseudo]]
             [nome.sheet :refer [rule-count rule-at rf-sel rf-sel-len]]
@@ -245,7 +245,14 @@
 
 (defn ^:pub ^I32 rs-css-plan [^:mut ^Cells st ^Cells style ^Cells index ^Cells nodes ^Cells els ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells arena ^Blobs bases ^Blob base ^I32 dpr ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells rows ^:mut ^Bytes names ^Cells cpg]
   (cells-drop rows 0) (bytes-drop names 0)
-  (let [^Cells urlprops (new-cells) ^Bytes value (new-bytes) ^Cells info (new-cells) ^I32 code (rs-code st) ^:mut ^I32 p 0]
+  (let [^Cells urlprops (new-cells) ^Bytes value (new-bytes) ^Cells info (new-cells) ^I32 code (rs-code st) ^:mut ^I32 p 0
+        ^Cells aidx (new-cells)]
+    (comment "A PSEUDO-ELEMENT'S ARENA INDEXED ONCE, because both loops below")
+    (comment "ask it for one row per element: a scan per element was the")
+    (comment "whole arena per element, quadratic on a book, and tripled when")
+    (comment "D1307 gave a pseudo-element its origin and rank rows. The same")
+    (comment "answer by `sv-agree`'s law; the arena is not written here.")
+    (if (!= code 0) (sv-index arena aidx))
     (comment "R1: the families used, for system faces and for bundled ones.")
     (if (or (> (sk-of (sk-font-sources)) 0) (== (cells-at st 12) 0))
       (let [^:mut ^I32 font-el 0 ^Bytes last (new-bytes) ^:mut ^I32 seen 0]
@@ -253,7 +260,7 @@
           (let [^I32 element (cells-at els font-el) ^Bytes family (new-bytes)]
             (if (== code 0)
               (su-text style index nodes cnames ctext cdt cdx cdb element (prop-font-family) family)
-              (let [^I32 font-row (sv-find arena (new-cells) element (prop-font-family) 0 1)]
+              (let [^I32 font-row (sv-find arena aidx element (prop-font-family) 0 1)]
                 (if (>= font-row 0) (su-pseudo-text style index nodes cnames ctext cdt cdx cdb arena code element font-row 0 family))))
             (comment "An inherited list repeats element after element; ask once.")
             (if (or (== seen 0) (== (rs-same last 0 (bytes-len last) (bytes-blob family)) 0))
@@ -269,7 +276,7 @@
             (if (== code 0)
               (do (set valid (su-value style index nodes cnames ctext cdt cdx cdb el prop 0 value info))
                   (if (== valid 1) (set row (cells-at info 1))))
-              (do (set row (sv-find arena (new-cells) el prop 0 1))
+              (do (set row (sv-find arena aidx el prop 0 1))
                   (if (>= row 0) (set valid (su-pseudo-text style index nodes cnames ctext cdt cdx cdb arena code el row 0 value)))))
             (if (and (== valid 1) (> (bytes-len value) 0))
               (let [^:mut ^I32 which -1 ^Bytes normalized (new-bytes)]

@@ -577,6 +577,15 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 	var info *port.Cells = port.NewCells()
 	var code int32 = RsCode(st)
 	var p int32 = 0
+	var aidx *port.Cells = port.NewCells()
+	// A PSEUDO-ELEMENT'S ARENA INDEXED ONCE, because both loops below
+	// ask it for one row per element: a scan per element was the
+	// whole arena per element, quadratic on a book, and tripled when
+	// D1307 gave a pseudo-element its origin and rank rows. The same
+	// answer by `sv-agree`'s law; the arena is not written here.
+	if code != 0 {
+		computed.SvIndex(arena, aidx)
+	}
 	// R1: the families used, for system faces and for bundled ones.
 	if (settings.SkOf(settings.SkFontSources()) > 0) || (port.CellsAt(st, 12) == 0) {
 		var fontEl int32 = 0
@@ -588,7 +597,7 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 			if code == 0 {
 				substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, element, props.PropFontFamily(), family)
 			} else {
-				var fontRow int32 = computed.SvFind(arena, port.NewCells(), element, props.PropFontFamily(), 0, 1)
+				var fontRow int32 = computed.SvFind(arena, aidx, element, props.PropFontFamily(), 0, 1)
 				if fontRow >= 0 {
 					substitute.SuPseudoText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, element, fontRow, 0, family)
 				}
@@ -622,7 +631,7 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 					row = port.CellsAt(info, 1)
 				}
 			} else {
-				row = computed.SvFind(arena, port.NewCells(), el, prop, 0, 1)
+				row = computed.SvFind(arena, aidx, el, prop, 0, 1)
 				if row >= 0 {
 					valid = substitute.SuPseudoText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, el, row, 0, value)
 				}

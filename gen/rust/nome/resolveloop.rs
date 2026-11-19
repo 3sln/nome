@@ -484,6 +484,15 @@ pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cel
     let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let code: i32 = rs_code(st);
     let mut p: i32 = 0;
+    let aidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // A PSEUDO-ELEMENT'S ARENA INDEXED ONCE, because both loops below
+    // ask it for one row per element: a scan per element was the
+    // whole arena per element, quadratic on a book, and tripled when
+    // D1307 gave a pseudo-element its origin and rank rows. The same
+    // answer by `sv-agree`'s law; the arena is not written here.
+    if code != 0 {
+        sv_index(arena, aidx);
+    }
     // R1: the families used, for system faces and for bundled ones.
     if (sk_of(sk_font_sources()) > 0) || (crate::port::cells_at(st, 12) == 0) {
         let mut font_el: i32 = 0;
@@ -495,7 +504,7 @@ pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cel
             if code == 0 {
                 su_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, element, prop_font_family(), family);
             } else {
-                let font_row: i32 = sv_find(arena, &mut crate::port::Cells::new(), element, prop_font_family(), 0, 1);
+                let font_row: i32 = sv_find(arena, aidx, element, prop_font_family(), 0, 1);
                 if font_row >= 0 {
                     su_pseudo_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, element, font_row, 0, family);
                 }
@@ -529,7 +538,7 @@ pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cel
                     row = crate::port::cells_at(info, 1);
                 }
             } else {
-                row = sv_find(arena, &mut crate::port::Cells::new(), el, prop, 0, 1);
+                row = sv_find(arena, aidx, el, prop, 0, 1);
                 if row >= 0 {
                     valid = su_pseudo_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, el, row, 0, value);
                 }

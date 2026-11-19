@@ -1,0 +1,7 @@
+{
+ "inputs": 1314,
+ "identical": 1314,
+ "changed": [],
+ "host_disagreements": [],
+ "method": "every input of HEAD's test/ listing plus 200 small documents, books 3-192 and 100 SVG invoices (kin/scripts/overflow-inventory --expect-after-identical, four cohorts), rendered --stage=render in go/rust/java/csharp: frozen HEAD 26ee21e8 (D1313) drivers against this tree's"
+}
