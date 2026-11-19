@@ -148,7 +148,10 @@ func BytesBlob(b *Bytes) []byte { return b.V }
 
 // @kin:link:form:sink-i32: {:template "port.SinkI32({0}, {1})" :import "nome/port" :arity 2}
 func SinkI32(s *strings.Builder, v int32) {
-	s.WriteString(strconv.Itoa(int(v)))
+	// DIGITS ON THE STACK, not a string per cell (D1315): a bundle is
+	// millions of cells. Same text as `strconv.Itoa`.
+	var buf [12]byte
+	s.Write(strconv.AppendInt(buf[:0], int64(v), 10))
 	s.WriteByte(' ')
 }
 

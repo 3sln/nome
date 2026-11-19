@@ -168,7 +168,11 @@ public static class Port {
 
     // @kin:link:form:sink-i32: {:template "nome.Port.SinkI32({0}, {1})" :arity 2}
     public static void SinkI32(System.Text.StringBuilder s, int v) {
-        s.Append(v.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+        // DIGITS ON THE STACK, not a string per cell (D1315): a bundle is
+        // millions of cells. Invariant, as `ToString` was.
+        System.Span<char> buf = stackalloc char[12];
+        v.TryFormat(buf, out int n, default, System.Globalization.CultureInfo.InvariantCulture);
+        s.Append(buf.Slice(0, n)).Append(' ');
     }
 
     // @kin:link:form:resource-get: {:template "nome.Port.ResourceGet({0})" :arity 1 :throws true}

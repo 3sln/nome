@@ -198,14 +198,17 @@ public class Main {
         }
         Map<String, String> forward = new HashMap<>();
         for (Kase k : cases) forward.put(k.name, answer(k));
+        // AND A ONCE MODE for the gate's second process -- see the Go arm's note.
+        boolean once = args.length > 1 && args[1].equals("once");
         int bad = 0;
         for (Kase k : cases) {
+            if (once) break;
             if (!answer(k).equals(forward.get(k.name))) {
                 System.out.println("  FAIL " + k.name + " differs on a second pass");
                 if (++bad > 3) break;
             }
         }
-        for (int i = cases.size() - 1; i >= 0; i--) {
+        for (int i = cases.size() - 1; i >= 0 && !once; i--) {
             Kase k = cases.get(i);
             if (!answer(k).equals(forward.get(k.name))) {
                 System.out.println("  FAIL " + k.name

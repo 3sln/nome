@@ -202,7 +202,25 @@ pub fn bytes_drop(b: &mut Vec<u8>, n: i32) -> i32 {
 
 // @kin:link:form:sink-i32: {:template "crate::port::sink_i32({0}, {1})" :arity 2}
 pub fn sink_i32(s: &mut String, v: i32) {
-    s.push_str(&v.to_string());
+    // DIGITS ON THE STACK, not a `String` per cell: a bundle is millions of
+    // cells (every bundled face travels in one, ~20 MB), and `to_string`'s
+    // allocation and free were most of `marshal` (D1315). Same text.
+    let mut buf = [0u8; 12];
+    let mut at = buf.len();
+    let mut u = (v as i64).unsigned_abs();
+    loop {
+        at -= 1;
+        buf[at] = b'0' + (u % 10) as u8;
+        u /= 10;
+        if u == 0 {
+            break;
+        }
+    }
+    if v < 0 {
+        at -= 1;
+        buf[at] = b'-';
+    }
+    s.push_str(std::str::from_utf8(&buf[at..]).unwrap_or(""));
     s.push(' ');
 }
 

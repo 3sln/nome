@@ -235,9 +235,16 @@ func main() {
 	for _, k := range cases {
 		forward[k.name] = answer(props, k)
 	}
+	// AND A ONCE MODE, for the gate's SECOND PROCESS: its question is the dump
+	// hash under a fresh process's seeds, which the forward pass alone answers --
+	// passes 2 and 3 are the first process's, asked again of the same program.
+	once := len(os.Args) > 2 && os.Args[2] == "once"
 	// PASS 2: the same order, the same process.
 	bad := 0
 	for _, k := range cases {
+		if once {
+			break
+		}
 		if got := answer(props, k); got != forward[k.name] {
 			fmt.Printf("  FAIL %s differs on a second pass\n", k.name)
 			bad++
@@ -247,7 +254,7 @@ func main() {
 		}
 	}
 	// PASS 3: reversed.
-	for i := len(cases) - 1; i >= 0; i-- {
+	for i := len(cases) - 1; i >= 0 && !once; i-- {
 		k := cases[i]
 		if got := answer(props, k); got != forward[k.name] {
 			fmt.Printf("  FAIL %s differs when the corpus runs backwards\n",

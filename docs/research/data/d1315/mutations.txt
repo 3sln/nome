@@ -1,0 +1,7 @@
+D1315 mutants (one file edited, gate run, file restored after each; no kin change, no emit).
+M1's identity run hung in the Rust arm reading the mutant bundle; I killed that process after ~20 min, so cap reported 124.
+
+M1 Rust sink drops a negative cell's minus sign: RED -- bb identity rc=124 FAIL capped after 1800s: bb identity
+M2 Rust answer depends on the process (a D799-shaped bug): RED -- bb repeat rust rc=1 FAIL rust answers differently in a second process: 1829975511 then 348117833
+M3 Go answer remembers how many cases ran before it (a D805-shaped bug): RED -- bb repeat go rc=1 FAIL go does not answer the same three times: // FAIL var-invalid-at-computed-value-time differs on a second pass // FAIL logical differs on a second pass
+M4 C# answer depends on the task runner: RED -- bb repeat csharp rc=1 FAIL csharp answers differently under the parallel runner: serial 1829975511, parallel -150521105

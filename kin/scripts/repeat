@@ -69,8 +69,61 @@ bad=
 
 ./kin/scripts/emit > /dev/null
 
-ran_go=""
-if { [ "$arm" = all ] || [ "$arm" = go ]; } && command -v go > /dev/null; then
+# EVERY ARM AT ONCE, AND EACH ARM'S THREE PROCESSES AT ONCE (D1315). Serially the
+# gate outgrew its 1800 s cap: every case's bundle carries the bundled faces
+# (~20 MB of cells, 3.7 GB a pass over this corpus), and four arms ran nine passes
+# each, one process after another. Nothing here depends on another arm or another
+# process until the comparisons at the end, so the arms build and run side by
+# side, and each arm's three processes -- the in-process passes, the second
+# process and the parallel runner -- run side by side too. The second process
+# runs ONE forward pass (`once`): its question is the dump hash under a fresh
+# process's seeds, and passes 2 and 3 are the first process's questions asked
+# again of the same program. Every pass that proves something still runs.
+#
+# verdict HOST DIR COMMAND... -- the three processes and what they must agree on.
+# Prints the same lines the serial gate printed; `$work/HOST.hash` and
+# `$work/HOST.ran` carry the dump and the case count to the comparisons below.
+verdict() {
+  host=$1; dir=$2; shift 2
+  corpus="$repo/test/engine/cascade.txt"
+  ( cd "$dir" && "$@" "$corpus" > "$work/$host.a" 2>&1; echo $? > "$work/$host.a.rc" ) &
+  pa=$!
+  ( cd "$dir" && "$@" "$corpus" once > "$work/$host.b" 2>&1; echo $? > "$work/$host.b.rc" ) &
+  pb=$!
+  # PASS 5: THE PARALLEL RUNNER, over the same corpus.
+  ( cd "$dir" && NOME_TASKS=parallel "$@" "$corpus" > "$work/$host.c" 2>&1; echo $? > "$work/$host.c.rc" ) &
+  pc=$!
+  wait $pa $pb $pc || true
+  out=$(cat "$work/$host.a")
+  if [ "$(cat "$work/$host.a.rc")" != 0 ] || [ "$(cat "$work/$host.b.rc")" != 0 ]; then
+    echo "  FAIL $host does not answer the same three times:"
+    { printf '%s\n' "$out"; cat "$work/$host.b"; } | sed 's/^/  /' | head -16
+    return 0
+  fi
+  ran=$(printf '%s' "$out" | sed -n 's/^ran //p')
+  d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
+  d2=$(sed -n 's/^dump //p' "$work/$host.b")
+  if [ "$d1" != "$d2" ]; then
+    # A MAP'S ITERATION ORDER IS SEEDED ONCE PER PROCESS in Rust, so this is the
+    # check that sees a bundle written in map order -- D799's bug exactly.
+    echo "  FAIL $host answers differently in a second process: $d1 then $d2"
+    return 0
+  fi
+  d3=$(sed -n 's/^dump //p' "$work/$host.c")
+  [ "$(cat "$work/$host.c.rc")" = 0 ] || d3=BROKE
+  if [ "$d3" = "$d1" ]; then
+    echo "  ok   and $host answers the same under the PARALLEL task runner"
+  else
+    echo "  FAIL $host answers differently under the parallel runner:" \
+         "serial $d1, parallel $d3"
+  fi
+  echo "  ok   $host answers the same three times AND in a second process --" \
+       "$ran cases, dump $d1"
+  printf '%s' "$d1" > "$work/$host.hash"
+  printf '%s' "$ran" > "$work/$host.ran"
+}
+
+arm_go() {
   for m in $(ls gen/go); do
     mkdir -p "$work/go/$m"
     cp "gen/go/$m/$m.go" "$work/go/$m/"
@@ -83,41 +136,16 @@ if { [ "$arm" = all ] || [ "$arm" = go ]; } && command -v go > /dev/null; then
   printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
   mkdir -p "$work/go/repeat"
   cp kin/scripts/repeat.go "$work/go/repeat/main.go"
-  if out=$(cd "$work/go" && go run ./repeat "$repo/test/engine/cascade.txt" 2>&1) \
-     && out2=$(cd "$work/go" && go run ./repeat "$repo/test/engine/cascade.txt" \
-                 2>&1); then
-    ran_go=$(printf '%s' "$out" | sed -n 's/^ran //p')
-    d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
-    d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
-    if [ "$d1" = "$d2" ]; then
-      d_go=$d1
-      # PASS 5: THE PARALLEL RUNNER, over the same corpus.
-      p3=$( (cd "$work/go" && NOME_TASKS=parallel go run ./repeat "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
-      d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
-      if [ "$d3" = "$d1" ]; then
-        echo "  ok   and go answers the same under the PARALLEL task runner"
-      else
-        echo "  FAIL go answers differently under the parallel runner:" \
-             "serial $d1, parallel $d3"
-        bad=1
-      fi
-      echo "  ok   go answers the same three times AND in a second process --" \
-           "$ran_go cases, dump $d1"
-    else
-      echo "  FAIL go answers differently in a second process: $d1 then $d2"
-      bad=1
-    fi
-  else
+  # ONE BUILD, THREE RUNS: `go run` three times was three links of one program.
+  if ! out=$(cd "$work/go" && go build -o prog ./repeat 2>&1); then
     echo "  FAIL go does not answer the same three times:"
     printf '%s\n' "$out" | sed 's/^/  /' | head -12
-    bad=1
+    return 0
   fi
-else
-  echo "  SKIP go not selected or not on PATH"
-fi
+  verdict go "$work/go" ./prog
+}
 
-ran_rs=""
-if { [ "$arm" = all ] || [ "$arm" = rust ]; } && command -v rustc > /dev/null; then
+arm_rust() {
   mkdir -p "$work/rust/nome"
   cp gen/rust/nome/*.rs "$work/rust/nome/"
   cp host/rust/src/port.rs "$work/rust/port.rs"
@@ -135,86 +163,28 @@ if { [ "$arm" = all ] || [ "$arm" = rust ]; } && command -v rustc > /dev/null; t
     echo "}"
     cat "$work/rust/main.rs"
   ) > "$work/rust/prog.rs"
-  if out=$(cd "$work/rust" && rustc --edition 2021 -O -A warnings -o prog prog.rs 2>&1 \
-             && ./prog "$repo/test/engine/cascade.txt" 2>&1) \
-     && out2=$(cd "$work/rust" && ./prog "$repo/test/engine/cascade.txt" 2>&1); then
-    ran_rs=$(printf '%s' "$out" | sed -n 's/^ran //p')
-    d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
-    d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
-    if [ "$d1" = "$d2" ]; then
-      d_rs=$d1
-      # PASS 5: THE PARALLEL RUNNER, over the same corpus.
-      p3=$( (cd "$work/rust" && NOME_TASKS=parallel ./prog "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
-      d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
-      if [ "$d3" = "$d1" ]; then
-        echo "  ok   and rust answers the same under the PARALLEL task runner"
-      else
-        echo "  FAIL rust answers differently under the parallel runner:" \
-             "serial $d1, parallel $d3"
-        bad=1
-      fi
-      echo "  ok   rust answers the same three times AND in a second process --" \
-           "$ran_rs cases, dump $d1"
-    else
-      # A MAP'S ITERATION ORDER IS SEEDED ONCE PER PROCESS in Rust, so this is the
-      # check that sees a bundle written in map order -- D799's bug exactly.
-      echo "  FAIL rust answers differently in a second process: $d1 then $d2"
-      bad=1
-    fi
-  else
+  if ! out=$(cd "$work/rust" && rustc --edition 2021 -O -A warnings -o prog prog.rs 2>&1); then
     echo "  FAIL rust does not answer the same three times:"
     printf '%s\n' "$out" | sed 's/^/  /' | head -16
-    bad=1
+    return 0
   fi
-else
-  echo "  SKIP rust not selected or rustc not on PATH"
-fi
+  verdict rust "$work/rust" ./prog
+}
 
-ran_java=""
-JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
-[ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
-if { [ "$arm" = all ] || [ "$arm" = java ]; } && [ -x "$JDK/bin/javac" ]; then
+arm_java() {
   mkdir -p "$work/java/nome"
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
   ./kin/scripts/font-assets "$work/java/nome/fonts"
   cp kin/scripts/repeat.java "$work/java/Main.java"
-  if (cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java > /dev/null 2>&1) \
-     && out=$(cd "$work/java" && "$JDK/bin/java" Main \
-                "$repo/test/engine/cascade.txt" 2>&1) \
-     && out2=$(cd "$work/java" && "$JDK/bin/java" Main \
-                 "$repo/test/engine/cascade.txt" 2>&1); then
-    ran_java=$(printf '%s' "$out" | sed -n 's/^ran //p')
-    d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
-    d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
-    if [ "$d1" = "$d2" ]; then
-      d_java=$d1
-      # PASS 5: THE PARALLEL RUNNER, over the same corpus.
-      p3=$( (cd "$work/java" && NOME_TASKS=parallel "$JDK/bin/java" Main "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
-      d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
-      if [ "$d3" = "$d1" ]; then
-        echo "  ok   and java answers the same under the PARALLEL task runner"
-      else
-        echo "  FAIL java answers differently under the parallel runner:" \
-             "serial $d1, parallel $d3"
-        bad=1
-      fi
-      echo "  ok   java answers the same three times AND in a second process --" \
-           "$ran_java cases, dump $d1"
-    else
-      echo "  FAIL java answers differently in a second process: $d1 then $d2"
-      bad=1
-    fi
-  else
+  if ! (cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java > "$work/javac.log" 2>&1); then
     echo "  FAIL java does not answer the same three times:"
-    printf '%s\n' "$out" | sed 's/^/  /' | head -12
-    bad=1
+    sed 's/^/  /' "$work/javac.log" | head -12
+    return 0
   fi
-else
-  echo "  SKIP java not selected or no JDK"
-fi
+  verdict java "$work/java" "$JDK/bin/java" Main
+}
 
-ran_cs=""
-if { [ "$arm" = all ] || [ "$arm" = csharp ]; } && command -v dotnet > /dev/null; then
+arm_csharp() {
   mkdir -p "$work/cs"
   cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cs/"
   ./kin/scripts/font-assets "$work/cs/fonts" csharp
@@ -230,40 +200,40 @@ if { [ "$arm" = all ] || [ "$arm" = csharp ]; } && command -v dotnet > /dev/null
   </PropertyGroup>
 </Project>
 PROJ
-  if (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -c Release -o out > /dev/null 2>&1) \
-     && out=$(cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/rep.dll \
-                "$repo/test/engine/cascade.txt" 2>&1) \
-     && out2=$(cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/rep.dll \
-                 "$repo/test/engine/cascade.txt" 2>&1); then
-    ran_cs=$(printf '%s' "$out" | sed -n 's/^ran //p')
-    d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
-    d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
-    if [ "$d1" = "$d2" ]; then
-      d_cs=$d1
-      # PASS 5: THE PARALLEL RUNNER, over the same corpus.
-      p3=$( (cd "$work/cs" && DOTNET_NOLOGO=1 NOME_TASKS=parallel "$nome_cap" 900 dotnet out/rep.dll "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
-      d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
-      if [ "$d3" = "$d1" ]; then
-        echo "  ok   and csharp answers the same under the PARALLEL task runner"
-      else
-        echo "  FAIL csharp answers differently under the parallel runner:" \
-             "serial $d1, parallel $d3"
-        bad=1
-      fi
-      echo "  ok   csharp answers the same three times AND in a second process --" \
-           "$ran_cs cases, dump $d1"
-    else
-      echo "  FAIL csharp answers differently in a second process: $d1 then $d2"
-      bad=1
-    fi
-  else
+  if ! (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -c Release -o out > "$work/cs.log" 2>&1); then
     echo "  FAIL csharp does not answer the same three times:"
-    printf '%s\n' "$out" | sed 's/^/  /' | head -12
-    bad=1
+    sed 's/^/  /' "$work/cs.log" | head -12
+    return 0
   fi
-else
-  echo "  SKIP csharp not selected or dotnet not on PATH"
-fi
+  verdict csharp "$work/cs" env DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/rep.dll
+}
+
+JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+[ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+started=""
+for host in go rust java csharp; do
+  { [ "$arm" = all ] || [ "$arm" = "$host" ]; } || { echo "  SKIP $host not selected" > "$work/$host.out"; continue; }
+  case $host in
+    go) have=$(command -v go || true) ;;
+    rust) have=$(command -v rustc || true) ;;
+    java) have=$([ -x "$JDK/bin/javac" ] && echo yes || true) ;;
+    csharp) have=$(command -v dotnet || true) ;;
+  esac
+  [ -n "$have" ] || { echo "  SKIP $host not on PATH" > "$work/$host.out"; continue; }
+  ( t0=$(date +%s); "arm_$host"; echo "  ..   $host took $(( $(date +%s) - t0 )) s" ) > "$work/$host.out" 2>&1 &
+  started="$started $host:$!"
+done
+# AN ARM THAT STOPPED is a failure, as  made it when the arms ran here.
+for job in $started; do
+  rc=0; wait "${job#*:}" || rc=$?
+  [ "$rc" = 0 ] || echo "  FAIL ${job%%:*} stopped with exit $rc" >> "$work/${job%%:*}.out"
+done
+for host in go rust java csharp; do cat "$work/$host.out"; done
+grep -q FAIL "$work/go.out" "$work/rust.out" "$work/java.out" "$work/csharp.out" && bad=1
+d_go=$(cat "$work/go.hash" 2>/dev/null || true); ran_go=$(cat "$work/go.ran" 2>/dev/null || true)
+d_rs=$(cat "$work/rust.hash" 2>/dev/null || true); ran_rs=$(cat "$work/rust.ran" 2>/dev/null || true)
+d_java=$(cat "$work/java.hash" 2>/dev/null || true); ran_java=$(cat "$work/java.ran" 2>/dev/null || true)
+d_cs=$(cat "$work/csharp.hash" 2>/dev/null || true); ran_cs=$(cat "$work/csharp.ran" 2>/dev/null || true)
 
 # AND THEY ALL READ THE SAME CORPUS, which is the one thing identical passes cannot
 # tell you: a host that read half the file would be perfectly deterministic about the

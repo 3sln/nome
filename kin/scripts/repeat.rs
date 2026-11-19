@@ -179,9 +179,11 @@ fn main() {
     for k in cases.iter() {
         forward.insert(k.name.clone(), answer(&props, k));
     }
+    // AND A ONCE MODE for the gate's second process -- see the Go arm's note.
+    let once = std::env::args().nth(2).as_deref() == Some("once");
     let mut bad = 0;
     // PASS 2: the same order, the same process.
-    for k in cases.iter() {
+    for k in cases.iter().take(if once { 0 } else { cases.len() }) {
         if answer(&props, k) != forward[&k.name] {
             println!("  FAIL {} differs on a second pass", k.name);
             bad += 1;
@@ -191,7 +193,7 @@ fn main() {
         }
     }
     // PASS 3: reversed.
-    for k in cases.iter().rev() {
+    for k in cases.iter().rev().take(if once { 0 } else { cases.len() }) {
         if answer(&props, k) != forward[&k.name] {
             println!("  FAIL {} differs when the corpus runs backwards", k.name);
             bad += 1;

@@ -25,14 +25,17 @@ if (argv.Length > 2 && argv[2] == "dump") {
 }
 var forward = new System.Collections.Generic.Dictionary<string, string>();
 foreach (var k in cases) forward[k.Name] = Arm.Answer(k);
+// AND A ONCE MODE for the gate's second process -- see the Go arm's note.
+bool once = argv.Length > 2 && argv[2] == "once";
 int bad = 0;
 foreach (var k in cases) {
+    if (once) break;
     if (Arm.Answer(k) != forward[k.Name]) {
         System.Console.WriteLine("  FAIL " + k.Name + " differs on a second pass");
         if (++bad > 3) break;
     }
 }
-for (int i = cases.Count - 1; i >= 0; i--) {
+for (int i = cases.Count - 1; i >= 0 && !once; i--) {
     var k = cases[i];
     if (Arm.Answer(k) != forward[k.Name]) {
         System.Console.WriteLine("  FAIL " + k.Name
