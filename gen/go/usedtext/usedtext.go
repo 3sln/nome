@@ -1825,13 +1825,9 @@ func UtPrimaryLang(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el in
 	return kwtable.KwIndexCells(text, from, cut, table, 1)
 }
 
-func UtEnglish(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
-	// 1 when the element's language is English, the one language the
-	// checkout carries hyphenation patterns for (D894).
-	if UtPrimaryLang(nodes, attrs, text, el, kwtable.KwtEnglish()) == 0 {
-		return 1
-	}
-	return 0
+func UtHyphenLanguage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	// Dictionary number for the content language, or -1 when unsupported.
+	return UtPrimaryLang(nodes, attrs, text, el, kwtable.KwtHyphenLanguage())
 }
 
 func UtTextTransform(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {

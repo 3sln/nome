@@ -34,13 +34,21 @@ def put(src, dst):
 def text(dst, value):
     dst.parent.mkdir(parents=True, exist_ok=True); dst.write_text(value)
 def source(p): return not re.search(r'(test|probe)$', p.stem, re.I)
-def common(stage):
+def common(stage, include_hyphenation=True):
     for name in ['LICENSE','THIRD_PARTY_NOTICES.md']: put(ROOT/name, stage/name)
     put(ROOT/'release/pkg/README.md',stage/'README.md')
     put(ROOT/'release/fonts.edn',stage/'fonts.edn')
     shutil.copytree(ROOT/'release/licenses',stage/'licenses')
     # Keep source-repository links useful in installed standalone packages.
-    p=stage/'THIRD_PARTY_NOTICES.md';p.write_text(p.read_text().replace('(release/', '('))
+    p=stage/'THIRD_PARTY_NOTICES.md'
+    notices=p.read_text().replace('(release/', '(')
+    # The font-only archive carries the same notices as the pinned SDK layout.
+    # The engine packages also carry the full notices for compiled patterns.
+    if include_hyphenation:
+        notices+='\n## Hyphenation data\n'
+        for notice_path in sorted((ROOT/'release/hyphenation').glob('*.txt')):
+            notices+='\n```text\n'+notice_path.read_text().rstrip()+'\n```\n'
+    p.write_text(notices)
 def fonts(stage): shutil.copytree(ROOT/'host/go/resources/fonts',stage)
 def rust_tree(stage, facade=None, wasm=False):
     src=stage/'src';mods=sorted(p for p in (ROOT/'gen/rust/nome').glob('*.rs') if source(p))
@@ -72,7 +80,8 @@ def archive(stage, out, name, target):
 def build(host, dist, target=None):
     v=version();stage=dist/'stage'/host;out=dist/host
     if stage.exists(): shutil.rmtree(stage)
-    stage.mkdir(parents=True);out.mkdir(parents=True,exist_ok=True);common(stage)
+    stage.mkdir(parents=True);out.mkdir(parents=True,exist_ok=True)
+    common(stage, include_hyphenation=host!='fonts')
     if host=='rust':
         rust_tree(stage);put(ROOT/'release/pkg/rust/Cargo.toml',stage/'Cargo.toml')
         run('cargo','package','--allow-dirty','--offline',cwd=stage)

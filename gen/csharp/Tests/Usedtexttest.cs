@@ -169,9 +169,9 @@ public static class Usedtexttest {
         Dom.AddAttr(nodes, attrs, n3, 0, 4, 15, 3);
         nome.Port.AssertEq(Tt(rows, nodes, attrs, text, n0), (Casemap.TtUppercase() + Casemap.TtFullWidth()) + Casemap.TtLangTr(), "uppercase full-width, in Turkish");
         nome.Port.AssertEq(Tt(rows, nodes, attrs, text, n1), Casemap.TtNone(), "no case asked, so no language either");
-        nome.Port.AssertEq(Usedtext.UtEnglish(nodes, attrs, text, n1), 0, "TR is not English");
-        nome.Port.AssertEq(Usedtext.UtEnglish(nodes, attrs, text, n2), 1, "en-GB is");
-        nome.Port.AssertEq(Usedtext.UtEnglish(nodes, attrs, text, n3), 0, "eng is not");
+        nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nodes, attrs, text, n1), -1, "TR has no dictionary");
+        nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nodes, attrs, text, n2), 0, "en-GB uses the English dictionary");
+        nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nodes, attrs, text, n3), -1, "eng has no dictionary");
     }
     internal static int Fl(nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
         return Usedtext.UtFloats(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, nodes, el);

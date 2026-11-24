@@ -49,7 +49,7 @@
             [nome.cmap :refer [glyph-for]]
             [nome.usedtext :refer [ut-line-clamp us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
                                    ut-text-transform ut-line-alignment ut-text-justify ut-rtl
-                                   ut-unicode-bidi ut-hyphens ut-english
+                                   ut-unicode-bidi ut-hyphens ut-hyphen-language
                                    us-color us-text-decoration-color
                                    us-text-decoration-line
                                    us-text-decoration-style us-overflow-x
@@ -105,7 +105,8 @@
             [nome.inlineflow :refer [ib-index ib-expand]]
             [nome.leaderlayout :refer [ly-layout-bands]]
             [nome.markerlayout :refer [ml-position]]
-            [nome.lines :refer [ln-word-separator ln-index ln-refine ln-css-mode ln-render-lines ln-visible-line-end ln-visible-end-x ln-paint-width-x ln-width-x ln-hy-manual ln-hy-auto ln-hyphens
+            [nome.hyphen :refer [hy-left hy-right]]
+            [nome.lines :refer [ln-word-separator ln-index ln-refine ln-css-mode ln-render-lines ln-visible-line-end ln-visible-end-x ln-paint-width-x ln-width-x ln-hy-manual ln-hy-auto ln-hyphens-in
                                 ln-spot-top ln-spot-inline ln-line-end
                                 ln-line-width ln-line-start ln-visible-end
                                 ln-line-count ln-fit-cut-x ln-ow-normal]]
@@ -491,6 +492,40 @@
 ;; its own: the TEXT (gathered, its white space collapsed, its lines' counting
 ;; settled, transformed), the SHAPING (levels, scripts, a face and a size a
 ;; character, the shaper a run at a time, the objects and the spacing), the
+(defn ^I32 tp-hyphen-points [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                            ^Cells cps ^Cells owner ^I32 el ^:mut ^Cells out]
+  (comment "Merge adjacent runs of the same content language before word")
+  (comment "finding, so styling alone never creates a word boundary.")
+  (let [^I32 n (cells-len cps)
+        ^I32 base (ut-hyphen-language nodes attrs text el)
+        ^Cells word (new-cells)
+        ^Cells dotted (new-cells)
+        ^Cells got (new-cells)
+        ^:mut ^I32 from 0
+        ^:mut ^I32 dict -1
+        ^:mut ^I32 previous -2
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 id (cells-at owner i)]
+            (if (!= id previous)
+              (let [^:mut ^I32 next base]
+                (if (>= id 0)
+                  (let [^I32 own (pa-owner-el boxes nodes id)]
+                    (if (and (>= own 0) (!= own el))
+                      (set next (ut-hyphen-language nodes attrs text own)))))
+                (if (!= dict next)
+                  (do (if (>= dict 0)
+                        (ln-hyphens-in cps word dotted got out from i dict
+                                       (hy-left dict) (hy-right dict)))
+                      (set from i)
+                      (set dict next)))
+                (set previous id))))
+          (set i (+ i 1))))
+    (if (>= dict 0)
+      (ln-hyphens-in cps word dotted got out from n dict
+                     (hy-left dict) (hy-right dict))))
+  (return (cells-len out)))
+
 ;; LINES (indent, tabs, intrinsic sizes, the breaker -- banded, hyphenated or
 ;; re-tabbed -- and what each line moves), and the GLYPH RUNS a text box.
 
@@ -1815,10 +1850,8 @@
                 (if (== banded 0)
                   (let [^Cells hyps (new-cells)]
                     (if (== hmode (ln-hy-auto))
-                      (if (== (ut-english nodes attrs text el) 1)
+                      (if (> (tp-hyphen-points boxes nodes attrs text cps owner el hyps) 0)
                         (let [^I32 hsize (ul-font-size sizes el root)]
-                          (ln-hyphens cps (new-cells) (new-cells) (new-cells)
-                                      hyps 2 3 hmode)
                           (set hglyph (pa-hyphen-glyph (blobs-at faces pface)))
                           (if (> hsize 0)
                             (set hyw (pa-hyphen-advance (blobs-at faces pface)

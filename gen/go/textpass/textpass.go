@@ -23,6 +23,7 @@ import (
 	"nome/formlayout"
 	"nome/formvalue"
 	"nome/fragment"
+	"nome/hyphen"
 	"nome/inlineflow"
 	"nome/inlinerect"
 	"nome/intrinsic"
@@ -482,6 +483,47 @@ func TpLinkOf(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tel int32,
 		el = dom.NodeAt(nodes, el, dom.NfParent())
 	}
 	return -1
+}
+
+func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, cps *port.Cells, owner *port.Cells, el int32, out *port.Cells) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
+	// Merge adjacent runs of the same content language before word
+	// finding, so styling alone never creates a word boundary.
+	var n int32 = int32(len(cpsV))
+	var base int32 = usedtext.UtHyphenLanguage(nodes, attrs, text, el)
+	var word *port.Cells = port.NewCells()
+	var dotted *port.Cells = port.NewCells()
+	var got *port.Cells = port.NewCells()
+	var from int32 = 0
+	var dict int32 = -1
+	var previous int32 = -2
+	var i int32 = 0
+	for i < n {
+		var id int32 = ownerV[i]
+		if id != previous {
+			var next int32 = base
+			if id >= 0 {
+				var own int32 = para.PaOwnerEl(boxes, nodes, id)
+				if (own >= 0) && (own != el) {
+					next = usedtext.UtHyphenLanguage(nodes, attrs, text, own)
+				}
+			}
+			if dict != next {
+				if dict >= 0 {
+					lines.LnHyphensIn(cps, word, dotted, got, out, from, i, dict, hyphen.HyLeft(dict), hyphen.HyRight(dict))
+				}
+				from = i
+				dict = next
+			}
+			previous = id
+		}
+		i += 1
+	}
+	if dict >= 0 {
+		lines.LnHyphensIn(cps, word, dotted, got, out, from, n, dict, hyphen.HyLeft(dict), hyphen.HyRight(dict))
+	}
+	return port.CellsLen(out)
 }
 
 func TpLangDflt() int32 {
@@ -1984,9 +2026,8 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		if banded == 0 {
 			var hyps *port.Cells = port.NewCells()
 			if hmode == lines.LnHyAuto() {
-				if usedtext.UtEnglish(nodes, attrs, text, el) == 1 {
+				if tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, el, hyps) > 0 {
 					var hsize int32 = usedlen.UlFontSize(sizes, el, root)
-					lines.LnHyphens(cps, port.NewCells(), port.NewCells(), port.NewCells(), hyps, 2, 3, hmode)
 					hglyph = para.PaHyphenGlyph((faces)[pface])
 					if hsize > 0 {
 						hyw = para.PaHyphenAdvance((faces)[pface], hglyph, hsize, upem)

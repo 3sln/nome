@@ -21,80 +21,89 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.hyphtable :refer [hy-char hy-value hy-pattern-count
-                                    hy-pattern-at hy-longest]]
+            [nome.hyphtable :refer [hy-char hy-value hy-pattern-at hy-dictionary
+                                    hy-extra-char hy-extra-value hy-extra-row]]
+            [nome.casemap :refer [cm-map cm-lower]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
 (defn ^:pub ^I32 hy-lower [^I32 cp]
-  (comment "The patterns are lower case and the word may not be. This folds")
-  (comment "ASCII only, which is what the American English dictionary needs")
-  (comment "and is a lie for every other language -- a Turkish dotless i and")
-  (comment "a German sharp s both need the general case, and the general")
-  (comment "case is `nome.lu`, which this will use when a second dictionary")
-  (comment "arrives to make it necessary.")
+  (comment "Keep the original English fast path.")
   (if (>= cp 65)
     (if (<= cp 90)
       (return (+ cp 32))))
   (return cp))
 
-(defn ^:pub ^I32 hy-compare [^Cells word ^I32 from ^I32 span ^I32 row]
-  (comment "Is the word's substring less than, equal to or greater than the")
-  (comment "pattern in `row`? -1, 0 or 1 -- the ordinary three-way compare a")
-  (comment "binary search wants, over code points, with the shorter one")
-  (comment "first when one is a prefix of the other.")
-  (comment "")
-  (comment "A SUBSTRING THAT RUNS PAST THE END OF THE WORD IS NOT IN THE")
-  (comment "TABLE, and this says so rather than reading what is not there.")
-  (comment "The caller asks for no such substring -- `hy-points` stops at")
-  (comment "the room it has -- so the check never fires and a mutation that")
-  (comment "removes the caller's guard changes no answer. That is the point:")
-  (comment "the bound belongs to the READ, and a reader that cannot run off")
-  (comment "the end whatever it is asked is worth more than a caller that")
-  (comment "remembers not to ask.")
-  (let [^I32 off (hy-pattern-at 0 row 0)
-        ^I32 plen (hy-pattern-at 0 row 1)
-        ^I32 have (cells-len word)
-        ^:mut ^I32 i 0
-        ^:mut ^I32 answer 2]
-    (while (< i span)
-      (do (if (== answer 2)
-            (if (>= (+ from i) have)
-              (set answer -1)
-              (if (>= i plen)
-                (set answer 1)
-                (let [^I32 a (cells-at word (+ from i))
-                      ^I32 b (hy-char 0 (+ off i))]
-                  (if (< a b)
-                    (set answer -1))
-                  (if (> a b)
-                    (set answer 1))))))
-          (set i (+ i 1))))
-    (if (== answer 2)
-      (do (if (> plen span)
-            (return -1))
-          (return 0)))
-    (return answer)))
+(defn ^:pub ^I32 hy-left [^I32 dictionary]
+  (return (hy-dictionary 0 dictionary 3)))
 
-(defn ^:pub ^I32 hy-find [^Cells word ^I32 from ^I32 span]
-  (comment "The row whose pattern is exactly this substring, or -1. A binary")
-  (comment "search, which is why the generator sorts the rows.")
-  (let [^:mut ^I32 lo 0
-        ^:mut ^I32 hi (- (hy-pattern-count 0) 1)
-        ^:mut ^I32 found -1]
+(defn ^:pub ^I32 hy-right [^I32 dictionary]
+  (return (hy-dictionary 0 dictionary 4)))
+
+(defn ^I32 hy-row [^I32 dictionary ^I32 row ^I32 field]
+  (if (== dictionary 0)
+    (return (hy-pattern-at 0 row field)))
+  (let [^I32 base (* row 5)]
+    (if (== field 0)
+      (return (+ (hy-extra-row base) (* 32768 (hy-extra-row (+ base 1))))))
+    (if (== field 2)
+      (return (+ (hy-extra-row (+ base 2)) (* 32768 (hy-extra-row (+ base 3))))))
+    (let [^I32 packed (hy-extra-row (+ base 4))]
+      (if (== field 1) (return (quot packed 1024)))
+      (if (== field 3) (return (rem (quot packed 32) 32)))
+      (return (rem packed 32)))))
+
+(defn ^I32 hy-letter-at [^I32 dictionary ^I32 i]
+  (if (== dictionary 0)
+    (return (hy-char 0 i)))
+  (return (hy-extra-char i)))
+
+(defn ^I32 hy-score-at [^I32 dictionary ^I32 i]
+  (if (== dictionary 0)
+    (return (hy-value 0 i)))
+  (return (hy-extra-value i)))
+
+(defn ^I32 hy-compare [^Cells word ^I32 from ^I32 span ^I32 row ^I32 dictionary]
+  (comment "Compare a substring and a pattern by code point. A prefix sorts first.")
+  (if (> (+ from span) (cells-len word))
+    (return -1))
+  (let [^I32 off (hy-row dictionary row 0)
+        ^I32 plen (hy-row dictionary row 1)
+        ^:mut ^I32 i 0]
+    (while (< i span)
+      (do (if (>= i plen) (return 1))
+          (let [^I32 a (cells-at word (+ from i))
+                ^I32 b (hy-letter-at dictionary (+ off i))]
+            (if (< a b) (return -1))
+            (if (> a b) (return 1)))
+          (set i (+ i 1))))
+    (if (> plen span) (return -1))
+    (return 0)))
+
+(defn ^I32 hy-find [^Cells word ^I32 from ^I32 span ^I32 dictionary
+                    ^I32 first ^I32 end]
+  (let [^:mut ^I32 lo first
+        ^:mut ^I32 hi (- end 1)]
     (while (<= lo hi)
       (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
-                ^I32 cmp (hy-compare word from span mid)]
-            (if (== cmp 0)
-              (do (set found mid)
-                  (set lo (+ hi 1)))
-              (if (< cmp 0)
-                (set hi (- mid 1))
-                (set lo (+ mid 1))))))
-      )
-    (return found)))
+                ^I32 cmp (hy-compare word from span mid dictionary)]
+            (if (== cmp 0) (return mid))
+            (if (< cmp 0)
+              (set hi (- mid 1))
+              (set lo (+ mid 1))))))
+    (return -1)))
 
-(defn ^:pub ^I32 hy-points [^Cells word ^:mut ^Cells dotted ^:mut ^Cells out]
+(defn ^I32 hy-dotted-letter [^:mut ^Cells dotted ^I32 cp ^I32 dictionary]
+  (if (== dictionary 0)
+    (do (cells-push dotted (hy-lower cp)) (return 0)))
+  (if (== cp 8217)
+    (do (cells-push dotted 39) (return 0)))
+  (let [^I32 at (cells-len dotted)]
+    (if (!= (cm-map (cm-lower) cp dotted) 1)
+      (do (cells-drop dotted at) (cells-push dotted cp))))
+  (return 0))
+
+(defn ^I32 hy-points-in [^Cells word ^:mut ^Cells dotted ^:mut ^Cells out ^I32 dictionary]
   (comment "The priority at every position of the word, highest wins.")
   (comment "")
   (comment "`dotted` is the word lower-cased with a dot at each end, because")
@@ -111,7 +120,7 @@
     (cells-push dotted 46)
     (let [^:mut ^I32 i 0]
       (while (< i n)
-        (do (cells-push dotted (hy-lower (cells-at word i)))
+        (do (hy-dotted-letter dotted (cells-at word i) dictionary)
             (set i (+ i 1)))))
     (cells-push dotted 46)
     (let [^I32 dn (cells-len dotted)
@@ -120,22 +129,24 @@
       (while (<= k dn)
         (do (cells-push out 0)
             (set k (+ k 1))))
-      (let [^I32 longest (hy-longest 0 0)
+      (let [^I32 first (hy-dictionary 0 dictionary 0)
+            ^I32 end (hy-dictionary 0 dictionary 1)
+            ^I32 longest (hy-dictionary 0 dictionary 2)
             ^:mut ^I32 at 0]
         (while (< at (- dn 1))
           (do (let [^:mut ^I32 span 1
                     ^I32 room (- dn at)]
                 (while (<= span longest)
                   (do (if (<= span room)
-                        (let [^I32 row (hy-find dotted at span)]
+                        (let [^I32 row (hy-find dotted at span dictionary first end)]
                           (if (>= row 0)
-                            (let [^I32 voff (hy-pattern-at 0 row 2)
-                                  ^I32 vlen (hy-pattern-at 0 row 3)
-                                  ^I32 start (hy-pattern-at 0 row 4)
+                            (let [^I32 voff (hy-row dictionary row 2)
+                                  ^I32 vlen (hy-row dictionary row 3)
+                                  ^I32 start (hy-row dictionary row 4)
                                   ^:mut ^I32 v 0]
                               (while (< v vlen)
                                 (do (let [^I32 slot (+ (+ at start) v)
-                                          ^I32 value (hy-value 0 (+ voff v))]
+                                          ^I32 value (hy-score-at dictionary (+ voff v))]
                                       (if (<= slot dn)
                                         (if (> value (cells-at out slot))
                                           (cells-set out slot value))))
@@ -144,8 +155,8 @@
               (set at (+ at 1)))))))
   (return 0))
 
-(defn ^:pub ^I32 hy-breaks [^Cells word ^:mut ^Cells dotted ^:mut ^Cells out
-                            ^I32 left ^I32 right]
+(defn ^:pub ^I32 hy-breaks-in [^Cells word ^:mut ^Cells dotted ^:mut ^Cells out
+                               ^I32 left ^I32 right ^I32 dictionary]
   (comment "Where the word may break: one cell per break, counted in")
   (comment "LETTERS, so 2 means `after two letters`. `out` is reused for the")
   (comment "answer once the priorities have been read out of it.")
@@ -155,7 +166,7 @@
   (comment "English wants two and three, the dictionary says so in a header")
   (comment "this reader ignores, and CSS lets a stylesheet say otherwise.")
   (let [^I32 n (cells-len word)]
-    (hy-points word dotted out)
+    (hy-points-in word dotted out dictionary)
     (let [^:mut ^I32 i 0
           ^:mut ^I32 keep 0]
       ;; a position i in `out` is a break after i - 1 letters
@@ -169,6 +180,10 @@
             (set i (+ i 1))))
       (cells-drop out keep)))
   (return 0))
+
+(defn ^:pub ^I32 hy-breaks [^Cells word ^:mut ^Cells dotted ^:mut ^Cells out
+                            ^I32 left ^I32 right]
+  (return (hy-breaks-in word dotted out left right 0)))
 
 ;; ------------------------------------------------------------- the probe
 
@@ -199,7 +214,7 @@
     (while (< i 11)
       (do (cells-push word (hy-probe-cp i))
           (set i (+ i 1))))
-    (hy-points word dotted out)
+    (hy-points-in word dotted out 0)
     (let [^I32 n (cells-len out)
           ^:mut ^I32 k 0]
       (set acc (+ (* acc 31) (+ n 1)))

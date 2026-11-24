@@ -418,6 +418,44 @@ public static class Textpass {
         }
         return -1;
     }
+    internal static int TpHyphenPoints(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells cps, nome.Port.Cells owner, int el, nome.Port.Cells @out) {
+        // Merge adjacent runs of the same content language before word
+        // finding, so styling alone never creates a word boundary.
+        int n = nome.Port.CellsLen(cps);
+        int @base = Usedtext.UtHyphenLanguage(nodes, attrs, text, el);
+        nome.Port.Cells word = nome.Port.NewCells();
+        nome.Port.Cells dotted = nome.Port.NewCells();
+        nome.Port.Cells got = nome.Port.NewCells();
+        int from = 0;
+        int dict = -1;
+        int previous = -2;
+        int i = 0;
+        while (i < n) {
+            int id = nome.Port.CellsAt(owner, i);
+            if (id != previous) {
+                int next = @base;
+                if (id >= 0) {
+                    int own = Para.PaOwnerEl(boxes, nodes, id);
+                    if ((own >= 0) && (own != el)) {
+                        next = Usedtext.UtHyphenLanguage(nodes, attrs, text, own);
+                    }
+                }
+                if (dict != next) {
+                    if (dict >= 0) {
+                        Lines.LnHyphensIn(cps, word, dotted, got, @out, from, i, dict, Hyphen.HyLeft(dict), Hyphen.HyRight(dict));
+                    }
+                    from = i;
+                    dict = next;
+                }
+                previous = id;
+            }
+            i += 1;
+        }
+        if (dict >= 0) {
+            Lines.LnHyphensIn(cps, word, dotted, got, @out, from, n, dict, Hyphen.HyLeft(dict), Hyphen.HyRight(dict));
+        }
+        return nome.Port.CellsLen(@out);
+    }
     public static int TpLangDflt() {
         // OpenType's `dflt` language tag.
         return 1684434036;
@@ -1846,9 +1884,8 @@ public static class Textpass {
             if (banded == 0) {
                 nome.Port.Cells hyps = nome.Port.NewCells();
                 if (hmode == Lines.LnHyAuto()) {
-                    if (Usedtext.UtEnglish(nodes, attrs, text, el) == 1) {
+                    if (TpHyphenPoints(boxes, nodes, attrs, text, cps, owner, el, hyps) > 0) {
                         int hsize = Usedlen.UlFontSize(sizes, el, root);
-                        Lines.LnHyphens(cps, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), hyps, 2, 3, hmode);
                         hglyph = Para.PaHyphenGlyph((faces)[pface]);
                         if (hsize > 0) {
                             hyw = Para.PaHyphenAdvance((faces)[pface], hglyph, hsize, upem);

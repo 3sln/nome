@@ -194,9 +194,9 @@ func TestTextTransformAndTheLanguage(t *testing.T) {
 	dom.AddAttr(nodes, attrs, n3, 0, 4, 15, 3)
 	port.AssertEq(t, tt(rows, nodes, attrs, text, n0), (casemap.TtUppercase()+casemap.TtFullWidth())+casemap.TtLangTr(), "uppercase full-width, in Turkish")
 	port.AssertEq(t, tt(rows, nodes, attrs, text, n1), casemap.TtNone(), "no case asked, so no language either")
-	port.AssertEq(t, usedtext.UtEnglish(nodes, attrs, text, n1), 0, "TR is not English")
-	port.AssertEq(t, usedtext.UtEnglish(nodes, attrs, text, n2), 1, "en-GB is")
-	port.AssertEq(t, usedtext.UtEnglish(nodes, attrs, text, n3), 0, "eng is not")
+	port.AssertEq(t, usedtext.UtHyphenLanguage(nodes, attrs, text, n1), -1, "TR has no dictionary")
+	port.AssertEq(t, usedtext.UtHyphenLanguage(nodes, attrs, text, n2), 0, "en-GB uses the English dictionary")
+	port.AssertEq(t, usedtext.UtHyphenLanguage(nodes, attrs, text, n3), -1, "eng has no dictionary")
 }
 
 func fl(rows *port.Cells, nodes *port.Cells, el int32) int32 {

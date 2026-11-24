@@ -8496,6 +8496,29 @@ func main() {
 		fmt.Sprint(g1-g0 == l1-1), "true")
 	check("and a document of no known language is not hyphenated",
 		fmt.Sprint(l2), "1")
+	// Cousine at 16px advances 9.6px per glyph. A broken line has room for
+	// seven letters and the hyphen. The dictionary oracle gives the points.
+	for _, tc := range []struct {
+		lang, word string
+		lines      int
+	}{
+		{"de-DE", "DONAUDAMPFSCHIFFFAHRT", 4},
+		{"FR-ca", "internationalisation", 3},
+		{"es", "extraordinario", 2},
+		{"it", "organizzazione", 2},
+		{"nl", "waterleiding", 2},
+		{"pt-BR", "extraordinário", 2},
+		{"da", "arbejdsplads", 2},
+	} {
+		body := `<section lang="` + tc.lang + `"><p style="font:16px monospace;width:80px;hyphens:auto">` + tc.word + `</p></section>`
+		check("international hyphenation: "+tc.lang, fmt.Sprint(linesOf(body)), fmt.Sprint(tc.lines))
+	}
+	check("international hyphenation: inline language",
+		fmt.Sprint(linesOf(`<p lang="zxx" style="font:16px monospace;width:80px;hyphens:auto"><span lang="es">extraordinario</span></p>`)),
+		"2")
+	check("international hyphenation: empty language resets inheritance",
+		fmt.Sprint(linesOf(`<p lang="es" style="font:16px monospace;width:80px;hyphens:auto"><span lang="">extraordinario</span></p>`)),
+		"1")
 	// AND A HYPHENATED PARAGRAPH KEEPS ITS INDENT (D899): `ln-fit-hyphens` had
 	// no first-line indent, so the first line was fitted to the whole column
 	// and then drawn `text-indent` further in -- past the column's end.

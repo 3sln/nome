@@ -4,17 +4,13 @@
 package hyphen
 
 import (
+	"nome/casemap"
 	"nome/hyphtable"
 	"nome/port"
 )
 
 func HyLower(cp int32) int32 {
-	// The patterns are lower case and the word may not be. This folds
-	// ASCII only, which is what the American English dictionary needs
-	// and is a lie for every other language -- a Turkish dotless i and
-	// a German sharp s both need the general case, and the general
-	// case is `nome.lu`, which this will use when a second dictionary
-	// arrives to make it necessary.
+	// Keep the original English fast path.
 	if cp >= 65 {
 		if cp <= 90 {
 			return cp + 32
@@ -23,76 +19,114 @@ func HyLower(cp int32) int32 {
 	return cp
 }
 
-func HyCompare(word *port.Cells, from int32, span int32, row int32) int32 {
+func HyLeft(dictionary int32) int32 {
+	return hyphtable.HyphDictionaries[dictionary*5+3]
+}
+
+func HyRight(dictionary int32) int32 {
+	return hyphtable.HyphDictionaries[dictionary*5+4]
+}
+
+func hyRow(dictionary int32, row int32, field int32) int32 {
+	if dictionary == 0 {
+		return hyphtable.HyphRows[row*5+field]
+	}
+	var base int32 = row * 5
+	if field == 0 {
+		return hyphtable.HyExtraRow(base) + (32768 * hyphtable.HyExtraRow(base+1))
+	}
+	if field == 2 {
+		return hyphtable.HyExtraRow(base+2) + (32768 * hyphtable.HyExtraRow(base+3))
+	}
+	var packed int32 = hyphtable.HyExtraRow(base + 4)
+	if field == 1 {
+		return packed / 1024
+	}
+	if field == 3 {
+		return (packed / 32) % 32
+	}
+	return packed % 32
+}
+
+func hyLetterAt(dictionary int32, i int32) int32 {
+	if dictionary == 0 {
+		return hyphtable.HyphChars[i]
+	}
+	return hyphtable.HyExtraChar(i)
+}
+
+func hyScoreAt(dictionary int32, i int32) int32 {
+	if dictionary == 0 {
+		return hyphtable.HyphValues[i]
+	}
+	return hyphtable.HyExtraValue(i)
+}
+
+func hyCompare(word *port.Cells, from int32, span int32, row int32, dictionary int32) int32 {
 	wordV := word.V
-	// Is the word's substring less than, equal to or greater than the
-	// pattern in `row`? -1, 0 or 1 -- the ordinary three-way compare a
-	// binary search wants, over code points, with the shorter one
-	// first when one is a prefix of the other.
-	//
-	// A SUBSTRING THAT RUNS PAST THE END OF THE WORD IS NOT IN THE
-	// TABLE, and this says so rather than reading what is not there.
-	// The caller asks for no such substring -- `hy-points` stops at
-	// the room it has -- so the check never fires and a mutation that
-	// removes the caller's guard changes no answer. That is the point:
-	// the bound belongs to the READ, and a reader that cannot run off
-	// the end whatever it is asked is worth more than a caller that
-	// remembers not to ask.
-	var off int32 = hyphtable.HyphRows[row*5+0]
-	var plen int32 = hyphtable.HyphRows[row*5+1]
-	var have int32 = int32(len(wordV))
+	// Compare a substring and a pattern by code point. A prefix sorts first.
+	if (from + span) > int32(len(wordV)) {
+		return -1
+	}
+	var off int32 = hyRow(dictionary, row, 0)
+	var plen int32 = hyRow(dictionary, row, 1)
 	var i int32 = 0
-	var answer int32 = 2
 	for i < span {
-		if answer == 2 {
-			if (from + i) >= have {
-				answer = -1
-			} else if i >= plen {
-				answer = 1
-			} else {
-				var a int32 = wordV[from+i]
-				var b int32 = hyphtable.HyphChars[off+i]
-				if a < b {
-					answer = -1
-				}
-				if a > b {
-					answer = 1
-				}
-			}
+		if i >= plen {
+			return 1
+		}
+		var a int32 = wordV[from+i]
+		var b int32 = hyLetterAt(dictionary, off+i)
+		if a < b {
+			return -1
+		}
+		if a > b {
+			return 1
 		}
 		i += 1
 	}
-	if answer == 2 {
-		if plen > span {
-			return -1
-		}
-		return 0
+	if plen > span {
+		return -1
 	}
-	return answer
+	return 0
 }
 
-func HyFind(word *port.Cells, from int32, span int32) int32 {
-	// The row whose pattern is exactly this substring, or -1. A binary
-	// search, which is why the generator sorts the rows.
-	var lo int32 = 0
-	var hi int32 = 11015 - 1
-	var found int32 = -1
+func hyFind(word *port.Cells, from int32, span int32, dictionary int32, first int32, end int32) int32 {
+	var lo int32 = first
+	var hi int32 = end - 1
 	for lo <= hi {
 		var mid int32 = lo + ((hi - lo) / 2)
-		var cmp int32 = HyCompare(word, from, span, mid)
+		var cmp int32 = hyCompare(word, from, span, mid, dictionary)
 		if cmp == 0 {
-			found = mid
-			lo = hi + 1
-		} else if cmp < 0 {
+			return mid
+		}
+		if cmp < 0 {
 			hi = mid - 1
 		} else {
 			lo = mid + 1
 		}
 	}
-	return found
+	return -1
 }
 
-func HyPoints(word *port.Cells, dotted *port.Cells, out *port.Cells) int32 {
+func hyDottedLetter(dotted *port.Cells, cp int32, dictionary int32) int32 {
+	if dictionary == 0 {
+		port.CellsPush(dotted, HyLower(cp))
+		return 0
+	}
+	if cp == 8217 {
+		port.CellsPush(dotted, 39)
+		return 0
+	}
+	var at int32 = port.CellsLen(dotted)
+	if casemap.CmMap(casemap.CmLower(), cp, dotted) != 1 {
+		port.CellsDrop(dotted, at)
+		port.CellsPush(dotted, cp)
+	}
+	return 0
+}
+
+func hyPointsIn(word *port.Cells, dotted *port.Cells, out *port.Cells, dictionary int32) int32 {
 	wordV := word.V
 	// The priority at every position of the word, highest wins.
 	//
@@ -110,7 +144,7 @@ func HyPoints(word *port.Cells, dotted *port.Cells, out *port.Cells) int32 {
 	port.CellsPush(dotted, 46)
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(dotted, HyLower(wordV[i]))
+		hyDottedLetter(dotted, wordV[i], dictionary)
 		i += 1
 	}
 	port.CellsPush(dotted, 46)
@@ -121,22 +155,24 @@ func HyPoints(word *port.Cells, dotted *port.Cells, out *port.Cells) int32 {
 		port.CellsPush(out, 0)
 		k += 1
 	}
-	var longest int32 = hyphtable.HyphLongest[0]
+	var first int32 = hyphtable.HyphDictionaries[dictionary*5+0]
+	var end int32 = hyphtable.HyphDictionaries[dictionary*5+1]
+	var longest int32 = hyphtable.HyphDictionaries[dictionary*5+2]
 	var at int32 = 0
 	for at < (dn - 1) {
 		var span int32 = 1
 		var room int32 = dn - at
 		for span <= longest {
 			if span <= room {
-				var row int32 = HyFind(dotted, at, span)
+				var row int32 = hyFind(dotted, at, span, dictionary, first, end)
 				if row >= 0 {
-					var voff int32 = hyphtable.HyphRows[row*5+2]
-					var vlen int32 = hyphtable.HyphRows[row*5+3]
-					var start int32 = hyphtable.HyphRows[row*5+4]
+					var voff int32 = hyRow(dictionary, row, 2)
+					var vlen int32 = hyRow(dictionary, row, 3)
+					var start int32 = hyRow(dictionary, row, 4)
 					var v int32 = 0
 					for v < vlen {
 						var slot int32 = (at + start) + v
-						var value int32 = hyphtable.HyphValues[voff+v]
+						var value int32 = hyScoreAt(dictionary, voff+v)
 						if slot <= dn {
 							if value > port.CellsAt(out, slot) {
 								port.CellsSet(out, slot, value)
@@ -153,7 +189,7 @@ func HyPoints(word *port.Cells, dotted *port.Cells, out *port.Cells) int32 {
 	return 0
 }
 
-func HyBreaks(word *port.Cells, dotted *port.Cells, out *port.Cells, left int32, right int32) int32 {
+func HyBreaksIn(word *port.Cells, dotted *port.Cells, out *port.Cells, left int32, right int32, dictionary int32) int32 {
 	wordV := word.V
 	// Where the word may break: one cell per break, counted in
 	// LETTERS, so 2 means `after two letters`. `out` is reused for the
@@ -164,7 +200,7 @@ func HyBreaks(word *port.Cells, dotted *port.Cells, out *port.Cells, left int32,
 	// English wants two and three, the dictionary says so in a header
 	// this reader ignores, and CSS lets a stylesheet say otherwise.
 	var n int32 = int32(len(wordV))
-	HyPoints(word, dotted, out)
+	hyPointsIn(word, dotted, out, dictionary)
 	var i int32 = 0
 	var keep int32 = 0
 	for i < port.CellsLen(out) {
@@ -181,6 +217,10 @@ func HyBreaks(word *port.Cells, dotted *port.Cells, out *port.Cells, left int32,
 	}
 	port.CellsDrop(out, keep)
 	return 0
+}
+
+func HyBreaks(word *port.Cells, dotted *port.Cells, out *port.Cells, left int32, right int32) int32 {
+	return HyBreaksIn(word, dotted, out, left, right, 0)
 }
 
 func hyProbeCp(i int32) int32 {
@@ -231,7 +271,7 @@ func Probe(word *port.Cells, dotted *port.Cells, out *port.Cells) int32 {
 		port.CellsPush(word, hyProbeCp(i))
 		i += 1
 	}
-	HyPoints(word, dotted, out)
+	hyPointsIn(word, dotted, out, 0)
 	var n int32 = port.CellsLen(out)
 	var k int32 = 0
 	acc = (acc * 31) + (n + 1)

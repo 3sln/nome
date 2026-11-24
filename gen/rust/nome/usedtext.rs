@@ -1609,13 +1609,9 @@ pub fn ut_primary_lang(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     }
     return kw_index_cells(text, from, cut, table, 1);
 }
-pub fn ut_english(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
-    // 1 when the element's language is English, the one language the
-    // checkout carries hyphenation patterns for (D894).
-    if ut_primary_lang(nodes, attrs, text, el, kwt_english()) == 0 {
-        return 1;
-    }
-    return 0;
+pub fn ut_hyphen_language(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // Dictionary number for the content language, or -1 when unsupported.
+    return ut_primary_lang(nodes, attrs, text, el, kwt_hyphen_language());
 }
 pub fn ut_text_transform(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     // `text-transform` as `nome.casemap`'s mode: a case, plus

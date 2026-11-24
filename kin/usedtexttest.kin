@@ -11,7 +11,7 @@
             [nome.port :refer [cells-push cells-at]]
             [nome.usedtext :refer [ut-white-space ut-text-align ut-rtl
                                    ut-hyphens ut-unicode-bidi
-                                   ut-text-transform ut-english ut-slot-count
+                                   ut-text-transform ut-hyphen-language ut-slot-count
                                    ut-floats ut-out-of-flow
                                    ut-border-style ut-flex-align
                                    ut-writing-mode ut-writing-mode-of
@@ -255,9 +255,9 @@
                  "uppercase full-width, in Turkish")
       (assert-eq (tt rows nodes attrs text n1) (tt-none)
                  "no case asked, so no language either")
-      (assert-eq (ut-english nodes attrs text n1) 0 "TR is not English")
-      (assert-eq (ut-english nodes attrs text n2) 1 "en-GB is")
-      (assert-eq (ut-english nodes attrs text n3) 0 "eng is not"))))
+      (assert-eq (ut-hyphen-language nodes attrs text n1) -1 "TR has no dictionary")
+      (assert-eq (ut-hyphen-language nodes attrs text n2) 0 "en-GB uses the English dictionary")
+      (assert-eq (ut-hyphen-language nodes attrs text n3) -1 "eng has no dictionary"))))
 
 (defn ^I32 fl [^Cells rows ^Cells nodes ^I32 el]
   (return (ut-floats

@@ -636,59 +636,79 @@ public final class Lines {
         }
         return lnLineCount(out);
     }
-    public static int lnLetter(int cp) {
-        // Is this code point part of a word the dictionary knows?
-        int c = Hyphen.hyLower(cp);
-        if (c < 97) {
+    public static int lnLetter(int cp, int dictionary) {
+        // Keep English's ASCII tokenisation. The hyph-utf8 dictionaries
+        // also match accented letters and may contain apostrophes.
+        if (dictionary == 0) {
+            int c = Hyphen.hyLower(cp);
+            if ((c >= 97) && (c <= 122)) {
+                return 1;
+            }
             return 0;
         }
-        if (c > 122) {
-            return 0;
+        if ((cp == 39) || (cp == 8217)) {
+            return 1;
         }
-        return 1;
+        int cls = Uctable.ucClassOf(cp);
+        if ((cls >= 1) && (cls <= 8)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lnHyphensIn(nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells out, int from, int to, int dictionary, int left, int right) {
+        // Append automatic break indices for a same-language span. Skip words
+        // straddling a language change. These are positions into the source,
+        // and only grapheme boundaries may become break opportunities.
+        int i = from;
+        int n = nome.Port.cellsLen(text);
+        while (i < to) {
+            if (lnLetter(nome.Port.cellsAt(text, i), dictionary) == 0) {
+                i += 1;
+            } else {
+                int end = i;
+                int scanning = 1;
+                nome.Port.cellsDrop(word, 0);
+                while ((end < to) && (scanning == 1)) {
+                    if (lnLetter(nome.Port.cellsAt(text, end), dictionary) == 1) {
+                        nome.Port.cellsPush(word, nome.Port.cellsAt(text, end));
+                        end += 1;
+                    } else {
+                        scanning = 0;
+                    }
+                }
+                int whole = 1;
+                if ((i == from) && (from > 0)) {
+                    if (lnLetter(nome.Port.cellsAt(text, from - 1), dictionary) == 1) {
+                        whole = 0;
+                    }
+                }
+                if ((end == to) && (to < n)) {
+                    if (lnLetter(nome.Port.cellsAt(text, to), dictionary) == 1) {
+                        whole = 0;
+                    }
+                }
+                if ((whole == 1) && ((end - i) >= (left + right))) {
+                    Hyphen.hyBreaksIn(word, dotted, got, left, right, dictionary);
+                    int k = 0;
+                    while (k < nome.Port.cellsLen(got)) {
+                        int at = i + nome.Port.cellsAt(got, k);
+                        if ((dictionary == 0) || (Graphemes.grBreakFrom(text, i, at) == 1)) {
+                            nome.Port.cellsPush(out, at);
+                        }
+                        k += 1;
+                    }
+                }
+                i = end;
+            }
+        }
+        return nome.Port.cellsLen(out);
     }
     public static int lnHyphens(nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells out, int left, int right, int mode) {
-        // Every hyphenation point in the text, as an index into it --
-        // ascending, and each one a position a line may END at.
-        // 
-        // `left` and `right` are `hyphenate-limit-chars`, which is the
-        // caller's for `hy-breaks`'s reason: American English wants two
-        // and three and a stylesheet may say otherwise.
-        // 
-        // AND NOTHING AT ALL UNLESS `hyphens` IS `auto`: the patterns are
-        // what `auto` adds, and a caller in `manual` gets the author's own
-        // characters from the line breaker without asking here.
         nome.Port.cellsDrop(out, 0);
         if (mode != lnHyAuto()) {
             return 0;
         }
-        int n = nome.Port.cellsLen(text);
-        int i = 0;
-        while (i < n) {
-            if (lnLetter(nome.Port.cellsAt(text, i)) == 0) {
-                i += 1;
-            } else {
-                nome.Port.cellsDrop(word, 0);
-                int j = i;
-                while (j < n) {
-                    if (lnLetter(nome.Port.cellsAt(text, j)) == 1) {
-                        nome.Port.cellsPush(word, nome.Port.cellsAt(text, j));
-                        j += 1;
-                    } else {
-                        j = n;
-                    }
-                }
-                int span = nome.Port.cellsLen(word);
-                Hyphen.hyBreaks(word, dotted, got, left, right);
-                int k = 0;
-                while (k < nome.Port.cellsLen(got)) {
-                    nome.Port.cellsPush(out, i + nome.Port.cellsAt(got, k));
-                    k += 1;
-                }
-                i += span;
-            }
-        }
-        return nome.Port.cellsLen(out);
+        return lnHyphensIn(text, word, dotted, got, out, 0, nome.Port.cellsLen(text), 0, left, right);
     }
     public static int lnHasPoint(nome.Port.Cells hyps, int at) {
         // Is `at` one of the hyphenation points? A SCAN, because a

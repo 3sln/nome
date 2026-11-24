@@ -91,7 +91,7 @@
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-justify kwt-text-align kwt-direction kwt-hyphens
                                   kwt-text-transform kwt-unicode-bidi
-                                  kwt-special-casing kwt-english
+                                  kwt-special-casing kwt-hyphen-language
                                   kwt-lang-attr kwt-float-side
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
@@ -879,12 +879,9 @@
           (set cut (+ cut 1)))
         (return (kw-index-cells text from cut table 1))))))
 
-(defn ^:pub ^I32 ut-english [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
-  (comment "1 when the element's language is English, the one language the")
-  (comment "checkout carries hyphenation patterns for (D894).")
-  (if (== (ut-primary-lang nodes attrs text el (kwt-english)) 0)
-    (return 1))
-  (return 0))
+(defn ^:pub ^I32 ut-hyphen-language [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "Dictionary number for the content language, or -1 when unsupported.")
+  (return (ut-primary-lang nodes attrs text el (kwt-hyphen-language))))
 
 (defn ^:pub ^I32 ut-text-transform [^Blob t ^Cells rows ^Cells nodes
                                     ^Cells attrs ^Cells text ^I32 el]

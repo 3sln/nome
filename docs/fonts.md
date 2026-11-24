@@ -95,8 +95,8 @@ To print those scripts, give the document a font that has them:
 - **system fonts**: `Config.setting("font-sources", "bundled+system")` (or
   `system+bundled`) lets installed fonts answer, at the cost of
   machine-dependent output ([determinism](determinism.md)); or
-- an **add-on font pack** of pinned script fonts, planned as backlog item
-  B9 (`docs/research/feature-backlog.md`); until then, `@font-face`.
+- an **add-on font pack** for the script, using its prepared `@font-face`
+  stylesheet and an authorized resource resolver.
 
 Complex scripts need shaping beyond the font: Arabic joining is supported;
 Indic and USE reordering are B9 as well.
@@ -218,3 +218,41 @@ make their fonts usable. The seven books (`book/3`, `6`, `12`, `24`, `48`, `96`,
 italic code, instead of the old first-face fallback. The other 706 PDFs stay
 byte-identical to D1194. Every final PDF agrees across all four hosts, and all
 72 acceptance documents pass both acceptance checks with unchanged references.
+
+## Optional Noto font packages
+
+Prepare one package locally with
+`python3 sdk/font-packs/prepare.py arabic .cache/font-packs`. The other pack
+names are `hebrew`, `devanagari`, `bengali`, `thai`, `cjk-sc`, `cjk-tc`,
+`cjk-jp` and `cjk-kr`. Each package contains one unmodified regular face,
+its upstream OFL-1.1 notice, a manifest and a stylesheet. Preparation checks
+the SHA-256 and length of the font and licence. Use `--cache` to prepare
+offline from a directory containing the font under its original filename
+and its licence as `noto-fonts-LICENSE` or `noto-cjk-LICENSE`.
+[Font pack catalogue](../release/font-packs.json).
+
+Serve the prepared directory through a resolver that your embedder has
+authorized. Include the pack's `font.css` as a stylesheet and name its
+family in `font-family`. For example, the Arabic pack declares
+`Noto Sans Arabic`. JavaScript can also import the prepared package's
+`family` and `fontURL` exports to build an `@font-face` rule with the
+embedder's chosen resource policy. Include the stylesheet for each script
+the document needs. The default font catalogue and its 14 face files have
+the same payload. Native and Wasm `nome-font:` integration and family-list
+driven acquisition for optional packs remain open.
+
+In the local build, the five non-CJK archives contain 17–110 kB each.
+Each CJK region contains 16.43–16.47 MB of font data and packages to
+13.65–13.70 MB. These CFF faces retain their full regional outlines. A
+three- or four-character CJK sample produced a 14.6 MB PDF in the Go host.
+
+## Hyphenation
+
+Set the text's language with HTML `lang` and opt in with CSS `hyphens: auto`.
+For example, `<p lang="fr-CA" style="hyphens:auto">` uses the French
+dictionary. The engine provides English (US), Danish, Dutch, French, German
+(reformed spelling), Italian, Portuguese and Spanish. Inline elements can
+override the inherited language. Dictionary data ships with the engine and
+works with any font that covers the text. The dictionaries' minimum prefix
+and suffix lengths determine which breaks are available.
+[Pattern sources, checksums and licences](../test/hyphen/README.md).

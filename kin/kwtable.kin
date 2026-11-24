@@ -36,7 +36,7 @@
          [unicode-bidi "normal" "embed" "isolate" "bidi-override"
           "isolate-override" "plaintext"]
          [special-casing "tr" "az" "lt"]
-         [english "en"]
+         [hyphen-language "en" "de" "fr" "es" "it" "nl" "pt" "da"]
          [lang-attr "lang"]
          [float-side "left" "right" "footnote"]
          [out-of-flow "absolute" "fixed"]
@@ -107,7 +107,7 @@
 ;; `tr` and `az` take SpecialCasing's Turkish rules, `lt` its Lithuanian
 ;; ones (D911).
 (defn ^:pub ^I32 kwt-special-casing [] (return 7))
-(defn ^:pub ^I32 kwt-english [] (return 8))
+(defn ^:pub ^I32 kwt-hyphen-language [] (return 8))
 (defn ^:pub ^I32 kwt-lang-attr [] (return 9))
 (defn ^:pub ^I32 kwt-float-side [] (return 10))
 (defn ^:pub ^I32 kwt-out-of-flow [] (return 11))

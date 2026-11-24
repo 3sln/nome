@@ -14,7 +14,7 @@
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
                                   kwt-text-transform kwt-unicode-bidi
-                                  kwt-special-casing kwt-english
+                                  kwt-special-casing kwt-hyphen-language
                                   kwt-lang-attr kwt-float-side kwt-footnote-word kwt-footnote-atomic
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
@@ -54,7 +54,9 @@
              "unicode-bidi ends at plaintext")
   (assert-eq (kw-index (text-blob "lt") 0 2 (kwt-special-casing)) 2
              "special casing ends at lt")
-  (assert-eq (kw-index (text-blob "en") 0 2 (kwt-english)) 0 "english")
+  (assert-eq (kw-index (text-blob "en") 0 2 (kwt-hyphen-language)) 0 "English dictionary")
+  (assert-eq (kw-index (text-blob "fr") 0 2 (kwt-hyphen-language)) 2 "French dictionary")
+  (assert-eq (kw-index (text-blob "da") 0 2 (kwt-hyphen-language)) 7 "Danish dictionary")
   (assert-eq (kw-index (text-blob "lang") 0 4 (kwt-lang-attr)) 0 "lang")
   (assert-eq (kw-index (text-blob "right") 0 5 (kwt-float-side)) 1
              "float ends at right")

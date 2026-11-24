@@ -1,6 +1,6 @@
 # Hyphenation
 
-Liang's algorithm over the American English patterns. P3.12.
+Liang's algorithm over the American English and hyph-utf8 patterns. P3.12.
 
 `bb hyphen` exits non-zero on any failure. **Not optional for print**: a narrow
 column without hyphenation has rivers of white down the middle of it and lines
@@ -19,32 +19,42 @@ which Liang's thesis computed from a dictionary and which have been corrected
 by hand ever since — `hyph_en_US.dic` is the OpenOffice conversion of the
 plain-TeX patterns plus the TUGboat hyphenation exception log.
 
-| file | sha256 |
-| --- | --- |
-| `hyph_en_US.dic` | `486fb6840b1049d5d252ef784be11cd4dc2be0bf296568b74b41e4f4e17cba7d` |
+The OpenOffice file carries a BSD-style notice permitting unlimited copying,
+redistribution and modification. The unmodified TeX files under `tex/` are
+from [hyph-utf8 at 5684c0f](https://github.com/hyphenation/tex-hyphen/tree/5684c0f51c0b81133db2efbe60a408b4155a3ff5/hyph-utf8/tex/generic/hyph-utf8/patterns/tex).
+The `tables` gate checks the files against [SHA256SUMS](SHA256SUMS) before
+reproducing the generated Kin table.
 
-Redistributable: the file carries a BSD-style notice permitting unlimited
-copying, redistribution and modification.
+| Language | Snapshot stated by upstream | Licence used |
+| --- | --- | --- |
+| Danish | 2011-01-11 | MIT |
+| Dutch | 1.1, November 1996 | MIT |
+| French | 2.13, 2016-05-12 | MIT |
+| German, reformed spelling | 2024-02-28 | MIT |
+| Italian | 4.9, 2014-04-22 | MIT |
+| Portuguese | 1.4, 2024-07-13 | BSD-3-Clause |
+| Spanish | 5.0, 2019-09-24 | MIT/X11 |
 
-## The oracle is `pyphen`, run rather than transcribed
+The engine packages carry these notices.
+[English](../../release/hyphenation/Hyphenation-English.txt),
+[MIT](../../release/hyphenation/Hyphenation-MIT.txt),
+[Portuguese](../../release/hyphenation/Hyphenation-Portuguese.txt).
 
-`pyphen` is an independent implementation of the same algorithm, and the gate
-runs it over the **same dictionary** at gate time. So what is compared is the
-reading of eleven thousand patterns, not a list of answers recorded on the day
-this was written — the argument the shaping gate makes about `hb-shape` and
-the metrics gate about `hb-info`.
+## The oracle reads the original dictionaries
 
-359 words, and two invariants ride along because an oracle says what and not
-why: a break is never closer to either end than the limits allow, whatever the
-patterns say, and capitalising the word changes nothing.
+The gate uses `pyphen` for the American English rows when available. The
+other rows and the English fallback use a Python reference that overlays all
+matching patterns directly and handles TeX exceptions as whole words.
+The engine searches the generated sorted table by substring. The gate also
+checks that the left and right limits hold and that capitalising the initial
+letter preserves the breaks.
 
 ## The limits are not the algorithm's
 
-`hyphenate-limit-chars` says how many letters must stay on each side of a
-break. The dictionary states two and three in a header, and CSS makes it a
-property — German wants different numbers — so they are parameters and the
-module has no opinion. `pyphen` ignores the header too, and the gate asks it
-for the same two and three nome is asked for.
+The table keeps each dictionary's typesetting minima. English and Portuguese
+use two letters before the break and three after it. The other dictionaries
+use two on either side. The gate passes these minima to the engine and oracle.
+CSS `hyphenate-limit-chars` remains open.
 
 ## Ten mutations, one survivor, and what it was worth
 

@@ -11,3 +11,6 @@ test/woff2/woff2.html -text -whitespace
 
 # Preserve the SHA-pinned CSSWG numerical oracle sample verbatim.
 test/acceptance/moderncolorinput/conversions.js -text -whitespace
+
+# Preserve the SHA-pinned hyph-utf8 dictionaries verbatim.
+test/hyphen/tex/*.tex -text -whitespace

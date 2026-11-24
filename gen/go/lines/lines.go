@@ -10,6 +10,7 @@ import (
 	"nome/linebreak"
 	"nome/port"
 	"nome/shape"
+	"nome/uctable"
 	"nome/wspace"
 )
 
@@ -706,61 +707,83 @@ func LnFitBand(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, 
 	return LnLineCount(out)
 }
 
-func lnLetter(cp int32) int32 {
-	// Is this code point part of a word the dictionary knows?
-	var c int32 = hyphen.HyLower(cp)
-	if c < 97 {
+func lnLetter(cp int32, dictionary int32) int32 {
+	// Keep English's ASCII tokenisation. The hyph-utf8 dictionaries
+	// also match accented letters and may contain apostrophes.
+	if dictionary == 0 {
+		var c int32 = hyphen.HyLower(cp)
+		if (c >= 97) && (c <= 122) {
+			return 1
+		}
 		return 0
 	}
-	if c > 122 {
-		return 0
+	if (cp == 39) || (cp == 8217) {
+		return 1
 	}
-	return 1
+	var cls int32 = uctable.UcClassOf(cp)
+	if (cls >= 1) && (cls <= 8) {
+		return 1
+	}
+	return 0
+}
+
+func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, from int32, to int32, dictionary int32, left int32, right int32) int32 {
+	textV := text.V
+	// Append automatic break indices for a same-language span. Skip words
+	// straddling a language change. These are positions into the source,
+	// and only grapheme boundaries may become break opportunities.
+	var i int32 = from
+	var n int32 = int32(len(textV))
+	for i < to {
+		if lnLetter(textV[i], dictionary) == 0 {
+			i += 1
+		} else {
+			var end int32 = i
+			var scanning int32 = 1
+			port.CellsDrop(word, 0)
+			for (end < to) && (scanning == 1) {
+				if lnLetter(textV[end], dictionary) == 1 {
+					port.CellsPush(word, textV[end])
+					end += 1
+				} else {
+					scanning = 0
+				}
+			}
+			var whole int32 = 1
+			if (i == from) && (from > 0) {
+				if lnLetter(textV[from-1], dictionary) == 1 {
+					whole = 0
+				}
+			}
+			if (end == to) && (to < n) {
+				if lnLetter(textV[to], dictionary) == 1 {
+					whole = 0
+				}
+			}
+			if (whole == 1) && ((end - i) >= (left + right)) {
+				hyphen.HyBreaksIn(word, dotted, got, left, right, dictionary)
+				var k int32 = 0
+				for k < port.CellsLen(got) {
+					var at int32 = i + port.CellsAt(got, k)
+					if (dictionary == 0) || (graphemes.GrBreakFrom(text, i, at) == 1) {
+						port.CellsPush(out, at)
+					}
+					k += 1
+				}
+			}
+			i = end
+		}
+	}
+	return port.CellsLen(out)
 }
 
 func LnHyphens(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, left int32, right int32, mode int32) int32 {
 	textV := text.V
-	// Every hyphenation point in the text, as an index into it --
-	// ascending, and each one a position a line may END at.
-	//
-	// `left` and `right` are `hyphenate-limit-chars`, which is the
-	// caller's for `hy-breaks`'s reason: American English wants two
-	// and three and a stylesheet may say otherwise.
-	//
-	// AND NOTHING AT ALL UNLESS `hyphens` IS `auto`: the patterns are
-	// what `auto` adds, and a caller in `manual` gets the author's own
-	// characters from the line breaker without asking here.
 	port.CellsDrop(out, 0)
 	if mode != LnHyAuto() {
 		return 0
 	}
-	var n int32 = int32(len(textV))
-	var i int32 = 0
-	for i < n {
-		if lnLetter(textV[i]) == 0 {
-			i += 1
-		} else {
-			port.CellsDrop(word, 0)
-			var j int32 = i
-			for j < n {
-				if lnLetter(textV[j]) == 1 {
-					port.CellsPush(word, textV[j])
-					j += 1
-				} else {
-					j = n
-				}
-			}
-			var span int32 = port.CellsLen(word)
-			hyphen.HyBreaks(word, dotted, got, left, right)
-			var k int32 = 0
-			for k < port.CellsLen(got) {
-				port.CellsPush(out, i+port.CellsAt(got, k))
-				k += 1
-			}
-			i += span
-		}
-	}
-	return port.CellsLen(out)
+	return LnHyphensIn(text, word, dotted, got, out, 0, int32(len(textV)), 0, left, right)
 }
 
 func lnHasPoint(hyps *port.Cells, at int32) int32 {

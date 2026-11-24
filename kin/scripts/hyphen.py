@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Regenerate kin/hyphtable.kin from a Hunspell hyphenation dictionary.
+"""Regenerate kin/hyphtable.kin from the pinned hyphenation dictionaries.
 
-    kin/scripts/hyphen.py test/hyphen/hyph_en_US.dic > kin/hyphtable.kin
+    python3 kin/scripts/hyphen.py test/hyphen > kin/hyphtable.kin
 
 THE PATTERNS ARE THE DICTIONARY'S, not a list typed here. `hyph_en_US.dic` is
 the OpenOffice conversion of Knuth and Liang's plain-TeX patterns plus the
@@ -18,42 +18,86 @@ The rows are sorted by their letters so the reader can binary-search them; the
 letters and the values live in two flat arrays because patterns vary in
 length and a fixed-width row would be mostly padding.
 """
-import re, sys
+from pathlib import Path
+from hashlib import sha256
+import re
+import sys
 
 parse = re.compile(r"(\d?)(\D?)").findall
 IGNORED = ("%", "#", "LEFTHYPHENMIN", "RIGHTHYPHENMIN",
            "COMPOUNDLEFTHYPHENMIN", "COMPOUNDRIGHTHYPHENMIN", "NEXTLEVEL")
 
-src = open(sys.argv[1], encoding="utf-8").read().split("\n")
-pats = {}
-for line in src[1:]:                       # the first line is the encoding
-    line = line.strip()
-    if not line or line.startswith(IGNORED):
-        continue
-    if "/" in line:
-        raise SystemExit("hyphen.py: %r asks for non-standard hyphenation, "
-                         "which this reader does not do" % line)
-    tags, values = zip(*[(s, int(d or "0")) for d, s in parse(line)])
-    if max(values) == 0:
-        continue
-    start, end = 0, len(values)
-    while not values[start]:
-        start += 1
-    while not values[end - 1]:
-        end -= 1
-    pats["".join(tags)] = (start, values[start:end])
+root = Path(sys.argv[1])
+TEX_TAGS = ("de-1996", "fr", "es", "it", "nl", "pt", "da")
 
-keys = sorted(pats)
-chars, vals, rows = [], [], []
-for k in keys:
-    start, values = pats[k]
-    rows.append((len(chars), len(k), len(vals), len(values), start))
-    chars.extend(ord(c) for c in k)
-    vals.extend(values)
+pins = dict(reversed(line.split()) for line in (root / "SHA256SUMS").read_text().splitlines())
+expected_files = {"hyph_en_US.dic", *(f"tex/hyph-{tag}.tex" for tag in TEX_TAGS)}
+if pins.keys() != expected_files:
+    raise ValueError("hyphenation source pins do not match the dictionary list")
+for name, digest in pins.items():
+    if sha256((root / name).read_bytes()).hexdigest() != digest:
+        raise ValueError(f"hyphenation checksum mismatch: {name}")
 
-maxlen = max(len(k) for k in keys)
-if maxlen > 32:
-    raise SystemExit("hyphen.py: a pattern of %d characters" % maxlen)
+
+def parse_patterns(lines):
+    patterns = {}
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith(IGNORED):
+            continue
+        if not all(c.isalpha() or c in "0123456789.'’‐-" for c in line):
+            raise ValueError(f"unsupported hyphenation pattern: {line!r}")
+        tags, values = zip(*[(s, int(d or "0")) for d, s in parse(line)])
+        key = "".join(tags)
+        if key in patterns:
+            old = patterns[key]
+            values = tuple(max(a, b) for a, b in zip(old, values))
+        patterns[key] = values
+    return patterns
+
+
+def english_patterns():
+    lines = (root / "hyph_en_US.dic").read_text(encoding="utf-8").splitlines()
+    if lines[0] != "UTF-8":
+        raise ValueError("expected a UTF-8 dictionary")
+    return parse_patterns(lines[1:])
+
+
+def tex_patterns(tag):
+    filename = root / "tex" / f"hyph-{tag}.tex"
+    source = re.sub(r"%[^\n]*", "", filename.read_text(encoding="utf-8"))
+    body = re.search(r"\\patterns\s*\{([^}]*)\}", source)
+    patterns = parse_patterns(body[1].split())
+    exceptions = re.search(r"\\hyphenation\s*\{([^}]*)\}", source)
+    if exceptions:
+        for entry in exceptions[1].split():
+            word = entry.replace("-", "")
+            # A TeX exception overrides every interior point of the word.
+            # Values 10 and 11 outrank all ordinary pattern weights.
+            values = [0, 0] + [10] * (len(word) - 1) + [0, 0]
+            for at in (i - entry[:i].count("-") for i, c in enumerate(entry) if c == "-"):
+                values[1 + at] = 11
+            patterns[f".{word}."] = values
+    return patterns
+
+
+def arrays(patterns):
+    chars, vals, rows = [], [], []
+    for key, weights in sorted(patterns.items()):
+        nonzero = [i for i, weight in enumerate(weights) if weight]
+        if not nonzero:
+            continue
+        start = nonzero[0]
+        values = weights[start:nonzero[-1] + 1]
+        rows.append((len(chars), len(key), len(vals), len(values), start))
+        chars.extend(map(ord, key))
+        vals.extend(values)
+    return chars, vals, rows
+
+
+patterns = english_patterns()
+chars, vals, rows = arrays(patterns)
+maxlen = max(row[1] for row in rows)
 
 
 def flat(xs, per=16, ind=" " * 9):
@@ -62,12 +106,9 @@ def flat(xs, per=16, ind=" " * 9):
     return "\n".join(out)[len(ind):]
 
 
-print(f''';; The hyphenation patterns -- {len(keys)} of them, for American English.
+print(f''';; The hyphenation patterns, generated by kin/scripts/hyphen.py.
 ;;
-;; Generated by `kin/scripts/hyphen.py` from `test/hyphen/hyph_en_US.dic` and
-;; committed. The dictionary is the OpenOffice conversion of Knuth and Liang's
-;; plain-TeX patterns plus the TUGboat exception log, under a BSD-style notice
-;; that permits redistribution.
+;; The original data, upstream pins and licences are in test/hyphen.
 ;;
 ;; A PATTERN IS LETTERS WITH DIGITS BETWEEN THEM -- `.ad4der` is the letters
 ;; `.adder` with a 4 between the second `d` and the `e` -- and the digits are
@@ -81,7 +122,7 @@ print(f''';; The hyphenation patterns -- {len(keys)} of them, for American Engli
 ;; storing the offset is shorter than storing the zeros.
 (ns nome.hyphtable
   (:require [nome.lang :refer [I32]]
-            [kin.lang :refer [defdata]]))
+            [kin.lang :refer [defdata defn return if + - * < >= quot rem]]))
 
 (defdata ^:pub hyph-chars
   :emitter kin.lang/flat-array
@@ -107,3 +148,55 @@ print(f''';; The hyphenation patterns -- {len(keys)} of them, for American Engli
   :data [{maxlen}]
   :accessors {{^I32 hy-longest-count [^I32 ignored]
               ^I32 hy-longest [^I32 ignored ^I32 i]}})''')
+
+
+def chunked(name, values):
+    # Java assignment literals beyond the signed-short range consume one
+    # constant-pool entry per distinct index. Keep each array inside it.
+    assert all(0 <= v < 32768 for v in values), name
+    chunk = 32768
+    for i, start in enumerate(range(0, len(values), chunk)):
+        print(f"""
+(defdata {name}-{i}
+  :emitter kin.lang/flat-array
+  :data [{flat(values[start:start + chunk])}]
+  :accessors {{^I32 {name}-at-{i} [^I32 ignored ^I32 i]}})""")
+    print(f"\n(defn ^:pub ^I32 {name} [^I32 i]")
+    for i, start in enumerate(range(0, len(values), chunk)):
+        print(f"  (if (< i {start + chunk}) (return ({name}-at-{i} 0 (- i {start}))))")
+    print("  (return 0))")
+
+
+extra_chars, extra_values, extra_rows = [], [], []
+dictionaries = [(0, len(rows), maxlen, 2, 3)]
+
+# Matches the primary subtag order in nome.kwtable.
+for tag in TEX_TAGS:
+    letters, weights, entries = arrays(tex_patterns(tag))
+    start = len(extra_rows) // 5
+    longest = max(row[1] for row in entries)
+    dictionaries.append((start, start + len(entries), longest, 2, 3 if tag == "pt" else 2))
+    for coff, length, voff, count, trim in entries:
+        coff += len(extra_chars)
+        voff += len(extra_values)
+        assert max(length, count, trim) < 32
+        extra_rows.extend((coff % 32768, coff // 32768, voff % 32768, voff // 32768,
+                           length * 1024 + count * 32 + trim))
+    extra_chars.extend(letters)
+    extra_values.extend(weights)
+
+print("""
+;; Each dictionary gives [first-row end-row longest-pattern left-min right-min].
+;; English still uses the arrays above. The other dictionaries share these
+;; arrays, with two 15-bit cells per offset and three 5-bit fields per row.
+""")
+chunked("hy-extra-char", extra_chars)
+chunked("hy-extra-value", extra_values)
+chunked("hy-extra-row", extra_rows)
+print(f"""
+(defdata ^:pub hyph-dictionaries
+  :emitter kin.lang/flat-array
+  :stride 5
+  :data [{flat([value for row in dictionaries for value in row], per=5)}]
+  :accessors {{^I32 hy-dictionary-count [^I32 ignored]
+              ^I32 hy-dictionary [^I32 ignored ^I32 i ^I32 f]}})""")

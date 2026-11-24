@@ -6,12 +6,7 @@ namespace nome;
 
 public static class Hyphen {
     public static int HyLower(int cp) {
-        // The patterns are lower case and the word may not be. This folds
-        // ASCII only, which is what the American English dictionary needs
-        // and is a lie for every other language -- a Turkish dotless i and
-        // a German sharp s both need the general case, and the general
-        // case is `nome.lu`, which this will use when a second dictionary
-        // arrives to make it necessary.
+        // Keep the original English fast path.
         if (cp >= 65) {
             if (cp <= 90) {
                 return cp + 32;
@@ -19,73 +14,105 @@ public static class Hyphen {
         }
         return cp;
     }
-    public static int HyCompare(nome.Port.Cells word, int from, int span, int row) {
-        // Is the word's substring less than, equal to or greater than the
-        // pattern in `row`? -1, 0 or 1 -- the ordinary three-way compare a
-        // binary search wants, over code points, with the shorter one
-        // first when one is a prefix of the other.
-        // 
-        // A SUBSTRING THAT RUNS PAST THE END OF THE WORD IS NOT IN THE
-        // TABLE, and this says so rather than reading what is not there.
-        // The caller asks for no such substring -- `hy-points` stops at
-        // the room it has -- so the check never fires and a mutation that
-        // removes the caller's guard changes no answer. That is the point:
-        // the bound belongs to the READ, and a reader that cannot run off
-        // the end whatever it is asked is worth more than a caller that
-        // remembers not to ask.
-        int off = Hyphtable.HyphRows[row * 5 + 0];
-        int plen = Hyphtable.HyphRows[row * 5 + 1];
-        int have = nome.Port.CellsLen(word);
+    public static int HyLeft(int dictionary) {
+        return Hyphtable.HyphDictionaries[dictionary * 5 + 3];
+    }
+    public static int HyRight(int dictionary) {
+        return Hyphtable.HyphDictionaries[dictionary * 5 + 4];
+    }
+    internal static int HyRow(int dictionary, int row, int field) {
+        if (dictionary == 0) {
+            return Hyphtable.HyphRows[row * 5 + field];
+        }
+        int @base = row * 5;
+        if (field == 0) {
+            return Hyphtable.HyExtraRow(@base) + (32768 * Hyphtable.HyExtraRow(@base + 1));
+        }
+        if (field == 2) {
+            return Hyphtable.HyExtraRow(@base + 2) + (32768 * Hyphtable.HyExtraRow(@base + 3));
+        }
+        int packed = Hyphtable.HyExtraRow(@base + 4);
+        if (field == 1) {
+            return packed / 1024;
+        }
+        if (field == 3) {
+            return (packed / 32) % 32;
+        }
+        return packed % 32;
+    }
+    internal static int HyLetterAt(int dictionary, int i) {
+        if (dictionary == 0) {
+            return Hyphtable.HyphChars[i];
+        }
+        return Hyphtable.HyExtraChar(i);
+    }
+    internal static int HyScoreAt(int dictionary, int i) {
+        if (dictionary == 0) {
+            return Hyphtable.HyphValues[i];
+        }
+        return Hyphtable.HyExtraValue(i);
+    }
+    internal static int HyCompare(nome.Port.Cells word, int from, int span, int row, int dictionary) {
+        // Compare a substring and a pattern by code point. A prefix sorts first.
+        if ((from + span) > nome.Port.CellsLen(word)) {
+            return -1;
+        }
+        int off = HyRow(dictionary, row, 0);
+        int plen = HyRow(dictionary, row, 1);
         int i = 0;
-        int answer = 2;
         while (i < span) {
-            if (answer == 2) {
-                if ((from + i) >= have) {
-                    answer = -1;
-                } else if (i >= plen) {
-                    answer = 1;
-                } else {
-                    int a = nome.Port.CellsAt(word, from + i);
-                    int b = Hyphtable.HyphChars[off + i];
-                    if (a < b) {
-                        answer = -1;
-                    }
-                    if (a > b) {
-                        answer = 1;
-                    }
-                }
+            if (i >= plen) {
+                return 1;
+            }
+            int a = nome.Port.CellsAt(word, from + i);
+            int b = HyLetterAt(dictionary, off + i);
+            if (a < b) {
+                return -1;
+            }
+            if (a > b) {
+                return 1;
             }
             i += 1;
         }
-        if (answer == 2) {
-            if (plen > span) {
-                return -1;
-            }
-            return 0;
+        if (plen > span) {
+            return -1;
         }
-        return answer;
+        return 0;
     }
-    public static int HyFind(nome.Port.Cells word, int from, int span) {
-        // The row whose pattern is exactly this substring, or -1. A binary
-        // search, which is why the generator sorts the rows.
-        int lo = 0;
-        int hi = 11015 - 1;
-        int found = -1;
+    internal static int HyFind(nome.Port.Cells word, int from, int span, int dictionary, int first, int end) {
+        int lo = first;
+        int hi = end - 1;
         while (lo <= hi) {
             int mid = lo + ((hi - lo) / 2);
-            int cmp = HyCompare(word, from, span, mid);
+            int cmp = HyCompare(word, from, span, mid, dictionary);
             if (cmp == 0) {
-                found = mid;
-                lo = hi + 1;
-            } else if (cmp < 0) {
+                return mid;
+            }
+            if (cmp < 0) {
                 hi = mid - 1;
             } else {
                 lo = mid + 1;
             }
         }
-        return found;
+        return -1;
     }
-    public static int HyPoints(nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells @out) {
+    internal static int HyDottedLetter(nome.Port.Cells dotted, int cp, int dictionary) {
+        if (dictionary == 0) {
+            nome.Port.CellsPush(dotted, HyLower(cp));
+            return 0;
+        }
+        if (cp == 8217) {
+            nome.Port.CellsPush(dotted, 39);
+            return 0;
+        }
+        int at = nome.Port.CellsLen(dotted);
+        if (Casemap.CmMap(Casemap.CmLower(), cp, dotted) != 1) {
+            nome.Port.CellsDrop(dotted, at);
+            nome.Port.CellsPush(dotted, cp);
+        }
+        return 0;
+    }
+    internal static int HyPointsIn(nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells @out, int dictionary) {
         // The priority at every position of the word, highest wins.
         // 
         // `dotted` is the word lower-cased with a dot at each end, because
@@ -102,7 +129,7 @@ public static class Hyphen {
         nome.Port.CellsPush(dotted, 46);
         int i = 0;
         while (i < n) {
-            nome.Port.CellsPush(dotted, HyLower(nome.Port.CellsAt(word, i)));
+            HyDottedLetter(dotted, nome.Port.CellsAt(word, i), dictionary);
             i += 1;
         }
         nome.Port.CellsPush(dotted, 46);
@@ -113,22 +140,24 @@ public static class Hyphen {
             nome.Port.CellsPush(@out, 0);
             k += 1;
         }
-        int longest = Hyphtable.HyphLongest[0];
+        int first = Hyphtable.HyphDictionaries[dictionary * 5 + 0];
+        int end = Hyphtable.HyphDictionaries[dictionary * 5 + 1];
+        int longest = Hyphtable.HyphDictionaries[dictionary * 5 + 2];
         int at = 0;
         while (at < (dn - 1)) {
             int span = 1;
             int room = dn - at;
             while (span <= longest) {
                 if (span <= room) {
-                    int row = HyFind(dotted, at, span);
+                    int row = HyFind(dotted, at, span, dictionary, first, end);
                     if (row >= 0) {
-                        int voff = Hyphtable.HyphRows[row * 5 + 2];
-                        int vlen = Hyphtable.HyphRows[row * 5 + 3];
-                        int start = Hyphtable.HyphRows[row * 5 + 4];
+                        int voff = HyRow(dictionary, row, 2);
+                        int vlen = HyRow(dictionary, row, 3);
+                        int start = HyRow(dictionary, row, 4);
                         int v = 0;
                         while (v < vlen) {
                             int slot = (at + start) + v;
-                            int value = Hyphtable.HyphValues[voff + v];
+                            int value = HyScoreAt(dictionary, voff + v);
                             if (slot <= dn) {
                                 if (value > nome.Port.CellsAt(@out, slot)) {
                                     nome.Port.CellsSet(@out, slot, value);
@@ -144,7 +173,7 @@ public static class Hyphen {
         }
         return 0;
     }
-    public static int HyBreaks(nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells @out, int left, int right) {
+    public static int HyBreaksIn(nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells @out, int left, int right, int dictionary) {
         // Where the word may break: one cell per break, counted in
         // LETTERS, so 2 means `after two letters`. `out` is reused for the
         // answer once the priorities have been read out of it.
@@ -154,7 +183,7 @@ public static class Hyphen {
         // English wants two and three, the dictionary says so in a header
         // this reader ignores, and CSS lets a stylesheet say otherwise.
         int n = nome.Port.CellsLen(word);
-        HyPoints(word, dotted, @out);
+        HyPointsIn(word, dotted, @out, dictionary);
         int i = 0;
         int keep = 0;
         while (i < nome.Port.CellsLen(@out)) {
@@ -171,6 +200,9 @@ public static class Hyphen {
         }
         nome.Port.CellsDrop(@out, keep);
         return 0;
+    }
+    public static int HyBreaks(nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells @out, int left, int right) {
+        return HyBreaksIn(word, dotted, @out, left, right, 0);
     }
     internal static int HyProbeCp(int i) {
         // `hyphenation`, which is the word Liang's thesis uses and which
@@ -219,7 +251,7 @@ public static class Hyphen {
             nome.Port.CellsPush(word, HyProbeCp(i));
             i += 1;
         }
-        HyPoints(word, dotted, @out);
+        HyPointsIn(word, dotted, @out, 0);
         int n = nome.Port.CellsLen(@out);
         int k = 0;
         acc = (acc * 31) + (n + 1);

@@ -20,6 +20,7 @@ use crate::nome::fontfeatures::*;
 use crate::nome::formlayout::*;
 use crate::nome::formvalue::*;
 use crate::nome::fragment::*;
+use crate::nome::hyphen::*;
 use crate::nome::inlineflow::*;
 use crate::nome::inlinerect::*;
 use crate::nome::intrinsic::*;
@@ -460,6 +461,44 @@ pub fn tp_link_of(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
         el = node_at(nodes, el, nf_parent());
     }
     return -1;
+}
+pub(crate) fn tp_hyphen_points(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Merge adjacent runs of the same content language before word
+    // finding, so styling alone never creates a word boundary.
+    let n: i32 = crate::port::cells_len(cps);
+    let base: i32 = ut_hyphen_language(nodes, attrs, text, el);
+    let word: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dotted: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut from: i32 = 0;
+    let mut dict: i32 = -1;
+    let mut previous: i32 = -2;
+    let mut i: i32 = 0;
+    while i < n {
+        let id: i32 = crate::port::cells_at(owner, i);
+        if id != previous {
+            let mut next: i32 = base;
+            if id >= 0 {
+                let own: i32 = pa_owner_el(boxes, nodes, id);
+                if (own >= 0) && (own != el) {
+                    next = ut_hyphen_language(nodes, attrs, text, own);
+                }
+            }
+            if dict != next {
+                if dict >= 0 {
+                    ln_hyphens_in(cps, word, dotted, got, out, from, i, dict, hy_left(dict), hy_right(dict));
+                }
+                from = i;
+                dict = next;
+            }
+            previous = id;
+        }
+        i += 1;
+    }
+    if dict >= 0 {
+        ln_hyphens_in(cps, word, dotted, got, out, from, n, dict, hy_left(dict), hy_right(dict));
+    }
+    return crate::port::cells_len(out);
 }
 pub fn tp_lang_dflt() -> i32 {
     // OpenType's `dflt` language tag.
@@ -1889,9 +1928,8 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         if banded == 0 {
             let hyps: &mut crate::port::Cells = &mut crate::port::Cells::new();
             if hmode == ln_hy_auto() {
-                if ut_english(nodes, attrs, text, el) == 1 {
+                if tp_hyphen_points(boxes, nodes, attrs, text, cps, owner, el, hyps) > 0 {
                     let hsize: i32 = ul_font_size(sizes, el, root);
-                    ln_hyphens(cps, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), hyps, 2, 3, hmode);
                     hglyph = pa_hyphen_glyph((faces)[(pface) as usize]);
                     if hsize > 0 {
                         hyw = pa_hyphen_advance((faces)[(pface) as usize], hglyph, hsize, upem);

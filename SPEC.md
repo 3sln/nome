@@ -2569,6 +2569,17 @@ paginates differently in Go and in Java, which destroys the one property nome
 exists to have. Shaping is pure integer and byte logic over font tables; it
 ports.
 
+With `hyphens: auto`, the text pass selects a dictionary by the primary
+subtag of each inline run's inherited HTML `lang`. Matching is ASCII
+case-insensitive. An empty or unsupported language supplies no automatic
+breaks. Adjacent runs with the same dictionary are treated as one span for
+word finding. When a word crosses a language change it receives no dictionary
+breaks. The bundled dictionaries cover English (US), Danish, Dutch, French,
+German (reformed spelling), Italian, Portuguese and Spanish. English and
+Portuguese leave two letters before and three after a break. The other
+dictionaries leave two on either side. The pattern tables and exceptions are
+compiled into Kin from pinned sources. See [the dictionary inventory](test/hyphen/README.md).
+
 ### 5.2 Host ports (hand-written per target, kin-tagged, linkage annotated)
 
 | Port | Answers | Why not ported |
@@ -2650,6 +2661,12 @@ These bytes consume resource byte grants but no external-fetch grant. UA font
 loads do not increase the public external resolve count. A wasm module may
 reuse validated pinned assets; each document's registry still accounts for
 its own resources.
+
+Optional font packages provide their pinned files and an authored
+`@font-face` stylesheet. An embedder serves the stylesheet and its relative
+font URL through an authorized resolver, using the usual resource grants.
+Preparing a pack leaves the bundled catalogue and embedded font payload
+unchanged. [Font package preparation](docs/fonts.md#optional-noto-font-packages).
 
 Eight rules, each a decision. (This said "six" for as long as there were six;
 rules 7 and 8 arrived later, and a count written next to a list is a count that

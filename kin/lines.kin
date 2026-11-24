@@ -25,7 +25,8 @@
                                     lb-tailor-cjk lb-wb-keep-all
                                     lb-wb-normal]]
             [nome.wspace :refer [ws-pre ws-pre-wrap ws-break-spaces ws-wraps ws-other-separator ws-collapses]]
-            [nome.hyphen :refer [hy-lower hy-breaks]]
+            [nome.hyphen :refer [hy-lower hy-breaks-in]]
+            [nome.uctable :refer [uc-class-of]]
             [nome.graphemes :refer [gr-break-between gr-break-from]]
             [nome.floats :refer [fl-band-start fl-band-width fl-next-bottom
                                  fl-side-start fl-side-end]]
@@ -705,56 +706,63 @@
 ;; may run many times over one paragraph -- every column width is a different
 ;; answer -- and the hyphenation points do not change with the width.
 ;;
-;; A LETTER IS ASCII HERE, which is a narrowing and not the rule: the only
-;; dictionary this engine carries is `hyph_en_US.dic`, so a run of anything
-;; else has no patterns to find and treating it as a word would only cost
-;; time. A second dictionary is where that stops being true.
+(defn ^I32 ln-letter [^I32 cp ^I32 dictionary]
+  (comment "Keep English's ASCII tokenisation. The hyph-utf8 dictionaries")
+  (comment "also match accented letters and may contain apostrophes.")
+  (if (== dictionary 0)
+    (let [^I32 c (hy-lower cp)]
+      (if (and (>= c 97) (<= c 122)) (return 1))
+      (return 0)))
+  (if (or (== cp 39) (== cp 8217)) (return 1))
+  (let [^I32 cls (uc-class-of cp)]
+    (if (and (>= cls 1) (<= cls 8)) (return 1)))
+  (return 0))
 
-(defn ^I32 ln-letter [^I32 cp]
-  (comment "Is this code point part of a word the dictionary knows?")
-  (let [^I32 c (hy-lower cp)]
-    (if (< c 97)
-      (return 0))
-    (if (> c 122)
-      (return 0))
-    (return 1)))
+(defn ^:pub ^I32 ln-hyphens-in [^Cells text ^:mut ^Cells word ^:mut ^Cells dotted
+                                ^:mut ^Cells got ^:mut ^Cells out
+                                ^I32 from ^I32 to ^I32 dictionary ^I32 left ^I32 right]
+  (comment "Append automatic break indices for a same-language span. Skip words")
+  (comment "straddling a language change. These are positions into the source,")
+  (comment "and only grapheme boundaries may become break opportunities.")
+  (let [^:mut ^I32 i from
+        ^I32 n (cells-len text)]
+    (while (< i to)
+      (do (if (== (ln-letter (cells-at text i) dictionary) 0)
+            (set i (+ i 1))
+            (let [^:mut ^I32 end i
+                  ^:mut ^I32 scanning 1]
+              (cells-drop word 0)
+              (while (and (< end to) (== scanning 1))
+                (if (== (ln-letter (cells-at text end) dictionary) 1)
+                  (do (cells-push word (cells-at text end))
+                      (set end (+ end 1)))
+                  (set scanning 0)))
+              (let [^:mut ^I32 whole 1]
+                (if (and (== i from) (> from 0))
+                  (if (== (ln-letter (cells-at text (- from 1)) dictionary) 1)
+                    (set whole 0)))
+                (if (and (== end to) (< to n))
+                  (if (== (ln-letter (cells-at text to) dictionary) 1)
+                    (set whole 0)))
+                (if (and (== whole 1) (>= (- end i) (+ left right)))
+                  (do (hy-breaks-in word dotted got left right dictionary)
+                      (let [^:mut ^I32 k 0]
+                        (while (< k (cells-len got))
+                          (do (let [^I32 at (+ i (cells-at got k))]
+                                (if (or (== dictionary 0)
+                                        (== (gr-break-from text i at) 1))
+                                  (cells-push out at)))
+                              (set k (+ k 1))))))))
+              (set i end)))))
+    (return (cells-len out))))
 
 (defn ^:pub ^I32 ln-hyphens [^Cells text ^:mut ^Cells word ^:mut ^Cells dotted
                              ^:mut ^Cells got ^:mut ^Cells out
                              ^I32 left ^I32 right ^I32 mode]
-  (comment "Every hyphenation point in the text, as an index into it --")
-  (comment "ascending, and each one a position a line may END at.")
-  (comment "")
-  (comment "`left` and `right` are `hyphenate-limit-chars`, which is the")
-  (comment "caller's for `hy-breaks`'s reason: American English wants two")
-  (comment "and three and a stylesheet may say otherwise.")
-  (comment "")
-  (comment "AND NOTHING AT ALL UNLESS `hyphens` IS `auto`: the patterns are")
-  (comment "what `auto` adds, and a caller in `manual` gets the author's own")
-  (comment "characters from the line breaker without asking here.")
   (cells-drop out 0)
   (if (!= mode (ln-hy-auto))
     (return 0))
-  (let [^I32 n (cells-len text)
-        ^:mut ^I32 i 0]
-    (while (< i n)
-      (do (if (== (ln-letter (cells-at text i)) 0)
-            (set i (+ i 1))
-            (do (cells-drop word 0)
-                (let [^:mut ^I32 j i]
-                  (while (< j n)
-                    (do (if (== (ln-letter (cells-at text j)) 1)
-                          (do (cells-push word (cells-at text j))
-                              (set j (+ j 1)))
-                          (set j n)))))
-                (let [^I32 span (cells-len word)]
-                  (hy-breaks word dotted got left right)
-                  (let [^:mut ^I32 k 0]
-                    (while (< k (cells-len got))
-                      (do (cells-push out (+ i (cells-at got k)))
-                          (set k (+ k 1)))))
-                  (set i (+ i span)))))))
-    (return (cells-len out))))
+  (return (ln-hyphens-in text word dotted got out 0 (cells-len text) 0 left right)))
 
 (defn ^I32 ln-has-point [^Cells hyps ^I32 at]
   (comment "Is `at` one of the hyphenation points? A SCAN, because a")

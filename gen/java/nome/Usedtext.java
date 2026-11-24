@@ -1595,13 +1595,9 @@ public final class Usedtext {
         }
         return Kwtable.kwIndexCells(text, from, cut, table, 1);
     }
-    public static int utEnglish(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
-        // 1 when the element's language is English, the one language the
-        // checkout carries hyphenation patterns for (D894).
-        if (utPrimaryLang(nodes, attrs, text, el, Kwtable.kwtEnglish()) == 0) {
-            return 1;
-        }
-        return 0;
+    public static int utHyphenLanguage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // Dictionary number for the content language, or -1 when unsupported.
+        return utPrimaryLang(nodes, attrs, text, el, Kwtable.kwtHyphenLanguage());
     }
     public static int utTextTransform(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         // `text-transform` as `nome.casemap`'s mode: a case, plus

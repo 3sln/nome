@@ -418,6 +418,44 @@ public final class Textpass {
         }
         return -1;
     }
+    public static int tpHyphenPoints(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells cps, nome.Port.Cells owner, int el, nome.Port.Cells out) {
+        // Merge adjacent runs of the same content language before word
+        // finding, so styling alone never creates a word boundary.
+        int n = nome.Port.cellsLen(cps);
+        int base = Usedtext.utHyphenLanguage(nodes, attrs, text, el);
+        nome.Port.Cells word = nome.Port.newCells();
+        nome.Port.Cells dotted = nome.Port.newCells();
+        nome.Port.Cells got = nome.Port.newCells();
+        int from = 0;
+        int dict = -1;
+        int previous = -2;
+        int i = 0;
+        while (i < n) {
+            int id = nome.Port.cellsAt(owner, i);
+            if (id != previous) {
+                int next = base;
+                if (id >= 0) {
+                    int own = Para.paOwnerEl(boxes, nodes, id);
+                    if ((own >= 0) && (own != el)) {
+                        next = Usedtext.utHyphenLanguage(nodes, attrs, text, own);
+                    }
+                }
+                if (dict != next) {
+                    if (dict >= 0) {
+                        Lines.lnHyphensIn(cps, word, dotted, got, out, from, i, dict, Hyphen.hyLeft(dict), Hyphen.hyRight(dict));
+                    }
+                    from = i;
+                    dict = next;
+                }
+                previous = id;
+            }
+            i += 1;
+        }
+        if (dict >= 0) {
+            Lines.lnHyphensIn(cps, word, dotted, got, out, from, n, dict, Hyphen.hyLeft(dict), Hyphen.hyRight(dict));
+        }
+        return nome.Port.cellsLen(out);
+    }
     public static int tpLangDflt() {
         // OpenType's `dflt` language tag.
         return 1684434036;
@@ -1846,9 +1884,8 @@ public final class Textpass {
             if (banded == 0) {
                 nome.Port.Cells hyps = nome.Port.newCells();
                 if (hmode == Lines.lnHyAuto()) {
-                    if (Usedtext.utEnglish(nodes, attrs, text, el) == 1) {
+                    if (tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, el, hyps) > 0) {
                         int hsize = Usedlen.ulFontSize(sizes, el, root);
-                        Lines.lnHyphens(cps, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), hyps, 2, 3, hmode);
                         hglyph = Para.paHyphenGlyph((faces)[pface]);
                         if (hsize > 0) {
                             hyw = Para.paHyphenAdvance((faces)[pface], hglyph, hsize, upem);
