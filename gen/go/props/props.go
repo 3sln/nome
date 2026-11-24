@@ -1233,6 +1233,10 @@ func PropHyphens() int32 {
 	return 241
 }
 
+func PropHyphenateLimitChars() int32 {
+	return 240
+}
+
 func PropTextTransform() int32 {
 	return 458
 }

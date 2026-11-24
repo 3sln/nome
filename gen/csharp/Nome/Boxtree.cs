@@ -968,7 +968,7 @@ public static class Boxtree {
         }
         return PgCell(pgen, node, PgWrappers(), which) - 1;
     }
-    internal static int PgTextNode(nome.Port.Cells pgen, int node, int which) {
+    public static int PgTextNode(nome.Port.Cells pgen, int node, int which) {
         // The FIRST content node of a pseudo-element's content, or -1 -- and
         // the cell holds the node PLUS ONE so that an empty arena, which is
         // all zeroes, reads as no content rather than as the document node.

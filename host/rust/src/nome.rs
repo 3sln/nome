@@ -1664,7 +1664,7 @@ impl Engine {
         let mut paint = p.paint_inputs(self, d);
         let (pictures,bg_base)=d.emission_pictures(self,&mut p.geo);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
-        let (mut boxes,kids,root)=d.boxes.take().unwrap();
+        let (mut boxes,mut kids,root)=d.boxes.take().unwrap();
         let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let mut out = port::Cells::new();
         let pages = p.pages();
@@ -1675,7 +1675,7 @@ impl Engine {
             p.mode, &mut p.geo, p.prog, pages, &pb, &mut p.svg, bg_base, &fb, &mut p.uni,
             &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
             baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out, &mut raster_budget, &mut d.cw[8],
-            &mut self.cfg.job.clone());
+            &mut self.cfg.job.clone(), &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state);
         d.boxes = Some((boxes, kids, root));
         let mut file = Vec::new();
         for i in 0..port::cells_len(&out) { file.push(port::cells_at(&out, i) as u8); }

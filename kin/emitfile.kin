@@ -14,17 +14,26 @@
             [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes
                               bytes-push bytes-blob blobs-at blobs-len i32 i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
-            [nome.dom :refer [node-count node-at nf-kind nk-element nf-attrs
+            [nome.dom :refer [node-count node-at nf-kind nk-element nk-text nf-start nf-span nf-next nf-attrs
                               attr-at af-name af-name-span af-next af-value af-value-span text-eq]]
-            [nome.boxtree :refer [bx-count bx-at bf-el]]
-            [nome.generated :refer [gn-picture-list]]
+            [nome.boxtree :refer [bx-count bx-at bf-el pg-wrapper pg-text-node pg-before pg-after pg-marker]]
+            [nome.generated :refer [gn-picture-list gn-attr-text gn-counter-text-scope gx-erow gn-fl-container gn-fl-find gn-fl-lead]]
+            [nome.firstletter :refer [fl-extent]]
+            [nome.counterdata :refer [cr-scope]]
+            [nome.csstokens :refer [css-tokenize-range]]
+            [nome.contentlist :refer [cl-read cl-count cl-kind cl-token cl-detail
+                                      ci-string ci-contents ci-content-fn ci-attr ci-counter ci-string-fn]]
+            [nome.sheet :refer [ref-decode]]
+            [nome.margin :refer [mg-string-table mg-string-of]]
             [nome.paintfill :refer [pf-bg-pictures pf-has-vector pf-cimg-vector]]
             [nome.props :refer [prop-mask-image prop-background-image prop-border-image-source]]
-            [nome.usedtext :refer [ut-at ut-integer ut-from ut-to us-bookmark-level us-bookmark-state us-bookmark-label]]
-            [nome.kwtable :refer [kw-index kwt-image-kind kwt-bookmark-state]]
+            [nome.usedtext :refer [ut-at ut-integer ut-from ut-to ut-word ut-floats ut-out-of-flow
+                                   us-display us-bookmark-level us-bookmark-state us-bookmark-label]]
+            [nome.kwtable :refer [kw-index kwt-image-kind kwt-bookmark-state kwt-layout-word]]
             [nome.docurl :refer [href-of]]
-            [nome.stringset :refer [ss-gather]]
-            [nome.bookmark :refer [bo-open bo-closed bo-label]]
+            [nome.stringset :refer [ss-gather ss-value ss-which ss-text ss-before ss-after ss-first-letter ss-marker]]
+            [nome.wspace :refer [ws-string]]
+            [nome.bookmark :refer [bo-open bo-closed bo-push-utf8]]
             [nome.jpeg :refer [jg-width jg-height jg-components jg-inverted]]
             [nome.pngread :refer [pr-width pr-height pr-depth pr-alpha-depth pr-colour-channels pr-find pr-tag-plte pr-chunk-len]]
             [nome.imagecodec :refer [ic-image-row]]
@@ -265,10 +274,113 @@
           (set i (+ i (rd-link-stride))))))
   (return 0))
 
-(defn ^:pub ^I32 ef-bookmarks [^Cells boxes ^Cells nodes ^Cells text ^Blob t ^Cells rows
-                               ^Cells placed ^Cells geo ^I32 prog
+(defn ^I32 ef-label-source [^Cells nodes ^Cells text ^Blob t ^Cells rows
+                            ^Cells pgen ^I32 el ^I32 which ^:mut ^Cells raw
+                            ^:mut ^Cells piece ^:mut ^Cells wmap]
+  (cells-drop raw 0)
+  (cells-drop piece 0)
+  (if (== which (ss-text))
+    (return (ss-value nodes text el raw piece wmap)))
+  (if (== which (ss-first-letter))
+    (let [^I32 before (pg-wrapper pgen el (pg-before))
+          ^:mut ^I32 n -1]
+      (if (== (gn-fl-container t rows el) 0) (return 0))
+      (if (>= before 0)
+        (if (and (!= (ut-word t rows before (us-display) (kwt-layout-word)) 2)
+                 (== (ut-floats t rows nodes before) 0)
+                 (== (ut-out-of-flow t rows nodes before) 0))
+          (set n (gn-fl-find nodes text t rows before 0))))
+      (if (== n -1) (set n (gn-fl-find nodes text t rows el 0)))
+      (if (>= n 0)
+        (let [^I32 start (node-at nodes n (nf-start))
+              ^I32 end (+ start (node-at nodes n (nf-span)))
+              ^I32 from (gn-fl-lead text start end)
+              ^I32 count (fl-extent text from end)
+              ^:mut ^I32 k 0]
+          (while (< k count)
+            (do (cells-push piece (cells-at text (+ from k)))
+                (set k (+ k 1))))))
+      (return (cells-len piece))))
+  (if (== which (ss-marker))
+    (let [^:mut ^I32 n (pg-text-node pgen el (pg-marker))]
+      (while (>= n 0)
+        (do (if (== (node-at nodes n (nf-kind)) (nk-text))
+              (let [^I32 from (node-at nodes n (nf-start))
+                    ^I32 span (node-at nodes n (nf-span))
+                    ^:mut ^I32 k 0]
+                (while (< k span)
+                  (do (cells-push raw (cells-at text (+ from k)))
+                      (set k (+ k 1))))))
+            (set n (node-at nodes n (nf-next)))))
+      (return (ws-string raw piece wmap))))
+  (if (or (== which (ss-before)) (== which (ss-after)))
+    (let [^:mut ^I32 slot (pg-before)]
+      (if (== which (ss-after)) (set slot (pg-after)))
+      (let [^I32 pseudo (pg-wrapper pgen el slot)]
+        (if (>= pseudo 0)
+          (return (ss-value nodes text pseudo raw piece wmap)))
+        ;; A pseudo with `content: contents` has the originating subtree.
+        (if (== (pg-text-node pgen el slot) -2)
+          (return (ss-value nodes text el raw piece wmap))))))
+  (return 0))
+
+(defn ^I32 ef-label [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^:mut ^Cells text
+                     ^Blob t ^Cells rows ^Cells pgen ^Cells gcx ^Cells state
+                     ^I32 pages ^I32 page ^I32 el
+                     ^:mut ^Cells strings-read ^:mut ^Cells strings
+                     ^:mut ^Cells names ^:mut ^Cells values ^:mut ^Cells data]
+  (comment "CSS Content 3 3.2: evaluate a label at the originating element,")
+  (comment "using the same counter tree and page strings as generated content.")
+  (let [^I32 from (ut-from t rows el (us-bookmark-label))
+        ^I32 to (ut-to t rows el (us-bookmark-label))
+        ^Cells label (new-cells) ^Cells raw (new-cells)
+        ^Cells piece (new-cells) ^Cells wmap (new-cells)
+        ^I32 start (cells-len data)
+        ^:mut ^I32 i 0]
+    (if (>= from to)
+      (ss-value nodes text el raw label wmap)
+      (let [^Cells toks (new-cells) ^Cells items (new-cells)]
+        (css-tokenize-range toks t from to)
+        (let [^I32 end (cells-len toks)]
+          (cl-read t toks 0 end items)
+          (while (< i (cl-count items))
+            (do (let [^I32 kind (cl-kind items i) ^I32 token (cl-token items i)]
+                  (if (== kind (ci-string)) (ref-decode t toks token label))
+                  (if (== kind (ci-attr))
+                    (let [^I32 back (cells-len text) ^:mut ^I32 k back]
+                      (gn-attr-text nodes attrs text el t toks token)
+                      (while (< k (cells-len text))
+                        (do (cells-push label (cells-at text k)) (set k (+ k 1))))
+                      (cells-drop text back)))
+                  (if (== kind (ci-counter))
+                    (let [^I32 row (gx-erow gcx el) ^I32 scope (cr-scope gcx el)]
+                      (gn-counter-text-scope gcx t toks token (cl-detail items i) row label scope)))
+                  (if (or (== kind (ci-content-fn)) (== kind (ci-contents)))
+                    (let [^:mut ^I32 which (ss-text) ^:mut ^I32 k 0]
+                      (if (== kind (ci-content-fn)) (set which (ss-which t toks token end)))
+                      (ef-label-source nodes text t rows pgen el which raw piece wmap)
+                      (while (< k (cells-len piece))
+                        (do (cells-push label (cells-at piece k)) (set k (+ k 1))))))
+                  (if (== kind (ci-string-fn))
+                    (do (if (== (cells-len strings-read) 0)
+                          (do (if (> (cells-len kids) 0)
+                                (mg-string-table boxes kids nodes attrs text gcx t rows
+                                                 state pages strings names values))
+                              (cells-push strings-read 1)))
+                        (mg-string-of t toks token page strings names values label))))
+                (set i (+ i 1)))))))
+    (set i 0)
+    (while (< i (cells-len label))
+      (do (bo-push-utf8 data (cells-at label i)) (set i (+ i 1))))
+    (return (- (cells-len data) start))))
+
+(defn ^:pub ^I32 ef-bookmarks [^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
+                               ^Cells placed ^Cells geo ^I32 prog ^I32 pages
+                               ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                                ^:mut ^Cells marks ^:mut ^Cells data]
-  (let [^Cells seen (new-cells) ^Cells raw (new-cells) ^:mut ^I32 b 0]
+  (let [^Cells seen (new-cells) ^Cells strings-read (new-cells)
+        ^Cells strings (new-cells) ^Cells names (new-cells) ^Cells values (new-cells)
+        ^:mut ^I32 b 0]
     (while (< b (node-count nodes)) (do (cells-push seen 0) (set b (+ b 1))))
     (set b 0)
     (while (< b (bx-count boxes))
@@ -281,22 +393,15 @@
                         (let [^I32 q (rd-first-placement placed b)]
                           (if (>= q 0)
                             (let [^I32 si (ut-at rows el (us-bookmark-state))
-                                  ^:mut ^I32 state (bo-open)
+                                  ^:mut ^I32 mark-state (bo-open)
                                   ^I32 tp (rd-fp-at placed q (rd-fp-page))
-                                  ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))
-                                  ^Bytes label (new-bytes) ^Bytes title (new-bytes)
-                                  ^I32 li (ut-at rows el (us-bookmark-label))
-                                  ^:mut ^I32 j (cells-at rows li)
-                                  ^I32 end (+ j (cells-at rows (+ li 1)))]
+                                  ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))]
                               (if (== (kw-index t (cells-at rows si) (+ (cells-at rows si) (cells-at rows (+ si 1))) (kwt-bookmark-state)) 0)
-                                (set state (bo-closed)))
-                              (while (< j end) (do (bytes-push label (blob-u8 t j)) (set j (+ j 1))))
-                              (ss-gather nodes text el raw)
-                              (set j 0)
-                              (while (< j (cells-len raw)) (do (ef-utf8 title (cells-at raw j)) (set j (+ j 1))))
-                              (let [^Blob tb (bytes-blob title) ^Blob lb (bytes-blob label)
-                                    ^I32 at (cells-len data) ^I32 n (bo-label data tb lb)]
-                                (ep-bookmark-row (i32 level) state tp top at n marks)))))))))))
+                                (set mark-state (bo-closed)))
+                              (let [^I32 at (cells-len data)
+                                    ^I32 n (ef-label boxes kids nodes attrs text t rows pgen gcx state
+                                                     pages tp el strings-read strings names values data)]
+                                (ep-bookmark-row (i32 level) mark-state tp top at n marks)))))))))))
           (set b (+ b 1)))))
   (return 0))
 
@@ -318,7 +423,7 @@
 (defn ^:pub ^I32 ef-file [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
                           ^Cells imgbytes ^Cells images ^Cells patterns ^Cells gforms ^Cells gbytes
-                          ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                          ^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                           ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
                           ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences]
   (return (ef-file-fields faces keeps kspan uni streams index sizes alphas imgbytes images patterns gforms gbytes
@@ -328,20 +433,20 @@
 (defn ^:pub ^I32 ef-file-fields [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
                           ^Cells imgbytes ^Cells images ^Cells patterns ^Cells gforms ^Cells gbytes
-                          ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                          ^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                           ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
                           ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences ^:mut ^Cells fields]
   (return (ef-file-job faces keeps kspan uni streams index sizes alphas imgbytes images patterns gforms gbytes
                        boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
-                       fields (new-cells))))
+                       fields (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 ef-file-job [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
                           ^Cells imgbytes ^Cells images ^Cells patterns ^Cells gforms ^Cells gbytes
-                          ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                          ^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                           ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
                           ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences ^:mut ^Cells fields
-                          ^Cells job]
+                          ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state]
   (if (<= (pd-pages index) 0) (return -1))
   (let [^Cells xref (new-cells) ^Cells base (new-cells) ^Cells tmp (new-cells)
         ^Cells flags (new-cells) ^Cells fbytes (new-cells) ^Cells lo (new-cells)
@@ -366,7 +471,8 @@
       (cells-drop fonts (- (cells-len fonts) 1)))
     (ef-links boxes nodes attrs text baseurl placed windows links geo prog annots abytes tags)
     (if (> (af-widgets fields) 0) (ef-widgets geo prog fields annots tags))
-    (ef-bookmarks boxes nodes text t rows placed geo prog marks mbytes)
+    (ef-bookmarks boxes nodes attrs text t rows placed geo prog (pd-pages index)
+                  kids pgen gcx state marks mbytes)
     (if (< (pd-forms-document-body streams index sizes fonts alphas imgbytes images
                 (new-cells) (new-cells) (new-cells) out xref 1 zout ztmp zst zhead zprev zbest ztoks
                 patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text preferences fields job) 0)
@@ -403,21 +509,22 @@
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
                           ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
                           ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared ^I32 bgbase
-                          ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                          ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text
                           ^Blob t ^Cells rows ^Blob baseurl ^Cells links
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences]
   (return (ef-emit-job steps colours borders radii paintimages lattice paintindex placed windows frags texts runs
                        mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl
-                       links tags out limit-budget preferences (new-cells))))
+                       links tags out limit-budget preferences (new-cells)
+                       (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 ef-emit-job [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
                           ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
                           ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared ^I32 bgbase
-                          ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                          ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text
                           ^Blob t ^Cells rows ^Blob baseurl ^Cells links
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences
-                          ^Cells job]
+                          ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state]
   (comment "`ef-emit-budget` with the job's non-numeric inputs (`nome.pdfjob`):")
   (comment "attachments, encryption, object streams, Factur-X (B4, D1300).")
   (ip-check (sk-of (sk-mode)) (sk-of (sk-up)) (st-enabled))
@@ -443,13 +550,13 @@
               patterns gforms gbytes alphas keeps kspan tags limit-budget fields)
     (return (ef-file-job faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                     gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
-                    geo prog tags out preferences fields job))))
+                    geo prog tags out preferences fields job kids pgen gcx state))))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
                           ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
                           ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared ^I32 bgbase
-                          ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                          ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text
                           ^Blob t ^Cells rows ^Blob baseurl ^Cells links
                           ^:mut ^Cells tags ^:mut ^Cells out]
   (return (ef-emit-budget steps colours borders radii paintimages lattice paintindex placed windows frags texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl links tags out (new-cells) (new-cells))))

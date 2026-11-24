@@ -49,7 +49,7 @@
             [nome.cmap :refer [glyph-for]]
             [nome.usedtext :refer [ut-line-clamp us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
                                    ut-text-transform ut-line-alignment ut-text-justify ut-rtl
-                                   ut-unicode-bidi ut-hyphens ut-hyphen-language
+                                   ut-unicode-bidi ut-hyphens ut-hyphen-limits ut-hyphen-language
                                    us-color us-text-decoration-color
                                    us-text-decoration-line
                                    us-text-decoration-style us-overflow-x
@@ -492,12 +492,31 @@
 ;; its own: the TEXT (gathered, its white space collapsed, its lines' counting
 ;; settled, transformed), the SHAPING (levels, scripts, a face and a size a
 ;; character, the shaper a run at a time, the objects and the spacing), the
+(defn ^I32 tp-hyphen-span [^Cells cps ^:mut ^Cells word ^:mut ^Cells dotted
+                           ^:mut ^Cells got ^:mut ^Cells out ^I32 from ^I32 to
+                           ^I32 dict ^Cells limits]
+  (let [^:mut ^I32 leading (hy-left dict)
+        ^:mut ^I32 trailing (hy-right dict)
+        ^:mut ^I32 whole -1]
+    (if (> (cells-len limits) 0)
+      (let [^I32 want-whole (cells-at limits 0)
+            ^I32 want-leading (cells-at limits 1)
+            ^I32 want-trailing (cells-at limits 2)]
+        (if (or (>= want-whole 0) (>= want-leading 0) (>= want-trailing 0))
+          (do (set whole (+ leading trailing))
+              (if (>= want-whole 0) (set whole want-whole))
+              (if (>= want-leading 0) (set leading want-leading))
+              (if (>= want-trailing 0) (set trailing want-trailing))))))
+    (return (ln-hyphens-in cps word dotted got out from to dict leading trailing whole))))
+
 (defn ^I32 tp-hyphen-points [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
-                            ^Cells cps ^Cells owner ^I32 el ^:mut ^Cells out]
+                            ^Cells cps ^Cells owner ^Blob t ^Cells rows ^I32 el
+                            ^:mut ^Cells out]
   (comment "Merge adjacent runs of the same content language before word")
   (comment "finding, so styling alone never creates a word boundary.")
   (let [^I32 n (cells-len cps)
         ^I32 base (ut-hyphen-language nodes attrs text el)
+        ^Cells limits (new-cells)
         ^Cells word (new-cells)
         ^Cells dotted (new-cells)
         ^Cells got (new-cells)
@@ -505,6 +524,7 @@
         ^:mut ^I32 dict -1
         ^:mut ^I32 previous -2
         ^:mut ^I32 i 0]
+    (ut-hyphen-limits t rows el limits)
     (while (< i n)
       (do (let [^I32 id (cells-at owner i)]
             (if (!= id previous)
@@ -515,15 +535,13 @@
                       (set next (ut-hyphen-language nodes attrs text own)))))
                 (if (!= dict next)
                   (do (if (>= dict 0)
-                        (ln-hyphens-in cps word dotted got out from i dict
-                                       (hy-left dict) (hy-right dict)))
+                        (tp-hyphen-span cps word dotted got out from i dict limits))
                       (set from i)
                       (set dict next)))
                 (set previous id))))
           (set i (+ i 1))))
     (if (>= dict 0)
-      (ln-hyphens-in cps word dotted got out from n dict
-                     (hy-left dict) (hy-right dict))))
+      (tp-hyphen-span cps word dotted got out from n dict limits)))
   (return (cells-len out)))
 
 ;; LINES (indent, tabs, intrinsic sizes, the breaker -- banded, hyphenated or
@@ -1850,7 +1868,7 @@
                 (if (== banded 0)
                   (let [^Cells hyps (new-cells)]
                     (if (== hmode (ln-hy-auto))
-                      (if (> (tp-hyphen-points boxes nodes attrs text cps owner el hyps) 0)
+                      (if (> (tp-hyphen-points boxes nodes attrs text cps owner t rows el hyps) 0)
                         (let [^I32 hsize (ul-font-size sizes el root)]
                           (set hglyph (pa-hyphen-glyph (blobs-at faces pface)))
                           (if (> hsize 0)

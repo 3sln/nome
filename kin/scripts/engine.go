@@ -8249,6 +8249,38 @@ func main() {
 			label(`'Part ' content(text)`)+" / "+label(`content()`)+" / "+label(`'Fixed'`)+" / "+
 				label(`'a' content(before) 'b'`),
 			"Part One two / One two / Fixed / ab")
+		markTitle := func(body string) string {
+			m := regexp.MustCompile(`<</Title \(([^)]*)\)`).FindStringSubmatch(string(dtDoc(body)))
+			if m == nil {
+				return "no title"
+			}
+			return m[1]
+		}
+		check("bookmark-label reads the generated before and after strings",
+			markTitle(`<style>h1::before{content:'Left  side'}h1::after{content:'Right'}</style>`+
+				`<h1 style="bookmark-label:content(before) ' / ' content(after)">Heading</h1>`),
+			"Left side / Right")
+		check("bookmark-label reads the element counter even without a generated box using it",
+			markTitle(`<section style="counter-reset:chapter 4"><h1 style="counter-increment:chapter;bookmark-label:'Chapter ' counter(chapter, upper-roman)">Heading</h1></section>`),
+			"Chapter V")
+		check("bookmark-label reads a nested counter stack and decodes its separator",
+			markTitle(`<section style="counter-reset:part 3"><div style="counter-reset:part 2">`+
+				`<h1 style="bookmark-label:counters(part, '.')">Heading</h1></div></section>`),
+			"3.2")
+		check("bookmark-label reads an attribute and a fallback",
+			markTitle(`<h1 title="A &amp; B" style="bookmark-label:attr(title) ' / ' attr(data-missing, 'fallback')">Heading</h1>`),
+			"A & B / fallback")
+		check("bookmark-label reads a first letter through inline children",
+			markTitle(`<h1 style="bookmark-label:content(first-letter)"><span>  !Heading</span></h1>`),
+			"!H")
+		check("bookmark-label reads the textual marker",
+			markTitle(`<style>li::marker{content:'Index'}</style><ul><li style="bookmark-level:1;bookmark-label:content(marker)">Heading</li></ul>`),
+			"Index")
+		check("bookmark-label reads a named string on its destination page",
+			markTitle(`<p style="string-set:chapter 'Earlier'">One</p>`+
+				`<p style="break-before:page">Two</p><p style="string-set:chapter 'Next'">Three</p>`+
+				`<h1 style="bookmark-label:string(chapter, start) ' / ' string(chapter, last)">Heading</h1>`),
+			"Earlier / Next")
 		check("and a document with no heading has no outline",
 			fmt.Sprint(strings.Contains(string(dtDoc(`<p>plain</p>`)), "/Outlines")), "false")
 		// A LINK ACROSS TWO LINES IS TWO RECTANGLES, one a line.
@@ -8519,6 +8551,24 @@ func main() {
 	check("international hyphenation: empty language resets inheritance",
 		fmt.Sprint(linesOf(`<p lang="es" style="font:16px monospace;width:80px;hyphens:auto"><span lang="">extraordinario</span></p>`)),
 		"1")
+	limitChars := func(value, width string) int {
+		return linesOf(`<div lang="en" style="hyphenate-limit-chars:` + value +
+			`"><p style="width:` + width + `px;hyphens:auto">hyphenation</p></div>`)
+	}
+	check("hyphenate-limit-chars inherits the minimum whole word length",
+		fmt.Sprint(limitChars("12", "40"), limitChars("11", "40") > 1), "1 true")
+	check("hyphenate-limit-chars repeats the second value for the trailing part",
+		fmt.Sprint(limitChars("auto 6", "65"), limitChars("auto 6 5", "65") > 1), "1 true")
+	check("hyphenate-limit-chars applies the trailing value independently",
+		fmt.Sprint(limitChars("auto 2 10", "40"), limitChars("auto 10 2", "40")), "1 1")
+	spanishLimit := func(value, word string) int {
+		return linesOf(`<section lang="es" style="hyphenate-limit-chars:` + value +
+			`"><p style="font:16px monospace;width:80px;hyphens:auto">` + word + `</p></section>`)
+	}
+	check("hyphenate-limit-chars applies to a language-specific dictionary",
+		fmt.Sprint(spanishLimit("15", "extraordinario"), spanishLimit("14", "extraordinario")), "1 2")
+	check("hyphenate-limit-chars excludes a combining mark from the word length",
+		fmt.Sprint(spanishLimit("15", "extraordinarió"), spanishLimit("14", "extraordinarió")), "1 2")
 	// AND A HYPHENATED PARAGRAPH KEEPS ITS INDENT (D899): `ln-fit-hyphens` had
 	// no first-line indent, so the first line was fitted to the whole column
 	// and then drawn `text-indent` further in -- past the column's end.

@@ -34,7 +34,7 @@
             [nome.props :refer [prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
-                                prop-text-align prop-direction prop-hyphens
+                                prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars
                                 prop-text-transform prop-unicode-bidi
                                 prop-float prop-position prop-display
                                 prop-border-top-style prop-border-right-style
@@ -118,7 +118,7 @@
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-sideways-rl
                              wm-vertical-lr wm-sideways-lr wm-ltr wm-rtl]]
             [nome.breaks :refer [bk-slice bk-clone]]
-            [nome.csstokens :refer [css-tokenize-range]]
+            [nome.csstokens :refer [css-tokenize-range ct-number ct-ident]]
             [nome.cssvalues :refer [ck-none]]
             [nome.valuelist :refer [vl-item vl-count]]
             [nome.clip :refer [cp-border cp-padding cp-content]]
@@ -372,7 +372,8 @@
 ;; B7 (D1323): what makes an element a query container.
 (defn ^:pub ^I32 us-container-type [] (return 182))
 (defn ^:pub ^I32 us-container-name [] (return 183))
-(defn ^:pub ^I32 ut-extra-count [] (return 51))
+(defn ^I32 us-hyphenate-limit-chars [] (return 184))
+(defn ^:pub ^I32 ut-extra-count [] (return 52))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -424,6 +425,7 @@
   (if (== field 48) (return (prop-webkit-box-orient)))
   (if (== field 49) (return (prop-container-type)))
   (if (== field 50) (return (prop-container-name)))
+  (if (== field 51) (return (prop-hyphenate-limit-chars)))
   (return (prop-column-span)))
 
 ;; Sparse admission examines every style row. A balanced dispatch keeps
@@ -443,6 +445,7 @@
   (if (== prop (prop-webkit-box-orient)) (return 48))
   (if (== prop (prop-container-type)) (return 49))
   (if (== prop (prop-container-name)) (return 50))
+  (if (== prop (prop-hyphenate-limit-chars)) (return 51))
   (if (== prop (prop-filter)) (return 36))
   (if (== prop (prop-image-rendering)) (return 35))
   (if (== prop (prop-mix-blend-mode)) (return 33))
@@ -1265,7 +1268,7 @@
           (set at (+ at 1))))
     (return 0)))
 
-(defn ^:pub ^I64 ut-integer [^Blob t ^Cells rows ^I32 el ^I32 slot]
+(defn ^I64 ut-span-integer [^Blob t ^I32 start ^I32 to]
   (comment "A slot's answer as CSS's `<integer>` -- an optional sign and")
   (comment "ASCII digits, nothing else -- or 2^32 for anything that is not")
   (comment "one, including a value outside 32 bits. Every host had used its")
@@ -1273,8 +1276,7 @@
   (comment "any Unicode decimal digit (U+0663 is 3) where the others refuse")
   (comment "it, and Go's `strconv.Atoi` reads 64 bits and narrowed after.")
   (let [^I64 none (* (i64 65536) (i64 65536))
-        ^:mut ^I32 from (ut-from t rows el slot)
-        ^I32 to (ut-to t rows el slot)
+        ^:mut ^I32 from start
         ^:mut ^I32 neg 0
         ^:mut ^I64 v (i64 0)]
     (if (>= from to)
@@ -1301,6 +1303,37 @@
     (if (> v (i64 2147483647))
       (return none))
     (return v)))
+
+(defn ^:pub ^I64 ut-integer [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (return (ut-span-integer t (ut-from t rows el slot) (ut-to t rows el slot))))
+
+(defn ^:pub ^I32 ut-hyphen-limits [^Blob t ^Cells rows ^I32 el ^:mut ^Cells limits]
+  (comment "CSS Text 4 6.3.4: whole word, prefix and suffix, with -1 for auto.")
+  (comment "An omitted third value repeats the second.")
+  (let [^I32 row (ut-at rows el (us-hyphenate-limit-chars))]
+    (cells-drop limits 0)
+    (if (>= row 0)
+      (let [^I32 from (cells-at rows row)
+            ^I32 to (+ from (cells-at rows (+ row 1)))
+            ^Cells toks (new-cells)
+            ^:mut ^I32 i 0 ^:mut ^I32 slot 0]
+        (cells-push limits -1) (cells-push limits -1) (cells-push limits -1)
+        (css-tokenize-range toks t from to)
+        (while (and (< i (cells-len toks)) (< slot 3))
+          (let [^I32 kind (cells-at toks i)]
+            (if (or (== kind (ct-ident)) (== kind (ct-number)))
+              (let [^:mut ^I32 limit -1]
+                (if (== kind (ct-number))
+                  (let [^I32 at (cells-at toks (+ i 1))
+                        ^I64 value (ut-span-integer t at (+ at (cells-at toks (+ i 2))))]
+                    (set limit 2147483647)
+                    (if (and (>= value (i64 0)) (<= value (i64 2147483647)))
+                      (set limit (i32 value)))))
+                (cells-set limits slot limit)
+                (if (== slot 1) (cells-set limits 2 limit))
+                (set slot (+ slot 1))))
+            (set i (+ i 3)))))))
+  (return 0))
 
 ;; Masking1 5.1: a specified clip creates an atomic painting context.
 ;; B7 (D1323): `container-type` and `container-name`, read by `nome.cq` and,

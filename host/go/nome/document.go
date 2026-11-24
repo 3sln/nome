@@ -2785,7 +2785,8 @@ func (e *Engine) emitStage(p *Projection, d *Document) []byte {
 	emitfile.EfEmitJob(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, p.svg, bgBase, faces,
-		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out, rasterBudget, d.cw[8], job)
+		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out, rasterBudget, d.cw[8], job,
+		d.boxKids, d.pgen, d.gcx, p.state)
 	file := make([]byte, port.CellsLen(out))
 	for i := range file {
 		file[i] = byte(port.CellsAt(out, int32(i)))

@@ -324,9 +324,147 @@ public final class Emitfile {
         }
         return 0;
     }
-    public static int efBookmarks(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells placed, nome.Port.Cells geo, int prog, nome.Port.Cells marks, nome.Port.Cells data) {
-        nome.Port.Cells seen = nome.Port.newCells();
+    public static int efLabelSource(nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pgen, int el, int which, nome.Port.Cells raw, nome.Port.Cells piece, nome.Port.Cells wmap) {
+        nome.Port.cellsDrop(raw, 0);
+        nome.Port.cellsDrop(piece, 0);
+        if (which == Stringset.ssText()) {
+            return Stringset.ssValue(nodes, text, el, raw, piece, wmap);
+        }
+        if (which == Stringset.ssFirstLetter()) {
+            int before = Boxtree.pgWrapper(pgen, el, Boxtree.pgBefore());
+            int n = -1;
+            if (Generated.gnFlContainer(t, rows, el) == 0) {
+                return 0;
+            }
+            if (before >= 0) {
+                if ((Usedtext.utWord(t, rows, before, Usedtext.usDisplay(), Kwtable.kwtLayoutWord()) != 2) && (Usedtext.utFloats(t, rows, nodes, before) == 0) && (Usedtext.utOutOfFlow(t, rows, nodes, before) == 0)) {
+                    n = Generated.gnFlFind(nodes, text, t, rows, before, 0);
+                }
+            }
+            if (n == -1) {
+                n = Generated.gnFlFind(nodes, text, t, rows, el, 0);
+            }
+            if (n >= 0) {
+                int start = Dom.nodeAt(nodes, n, Dom.nfStart());
+                int end = start + Dom.nodeAt(nodes, n, Dom.nfSpan());
+                int from = Generated.gnFlLead(text, start, end);
+                int count = Firstletter.flExtent(text, from, end);
+                int k = 0;
+                while (k < count) {
+                    nome.Port.cellsPush(piece, nome.Port.cellsAt(text, from + k));
+                    k += 1;
+                }
+            }
+            return nome.Port.cellsLen(piece);
+        }
+        if (which == Stringset.ssMarker()) {
+            int n = Boxtree.pgTextNode(pgen, el, Boxtree.pgMarker());
+            while (n >= 0) {
+                if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkText()) {
+                    int from = Dom.nodeAt(nodes, n, Dom.nfStart());
+                    int span = Dom.nodeAt(nodes, n, Dom.nfSpan());
+                    int k = 0;
+                    while (k < span) {
+                        nome.Port.cellsPush(raw, nome.Port.cellsAt(text, from + k));
+                        k += 1;
+                    }
+                }
+                n = Dom.nodeAt(nodes, n, Dom.nfNext());
+            }
+            return Wspace.wsString(raw, piece, wmap);
+        }
+        if ((which == Stringset.ssBefore()) || (which == Stringset.ssAfter())) {
+            int slot = Boxtree.pgBefore();
+            if (which == Stringset.ssAfter()) {
+                slot = Boxtree.pgAfter();
+            }
+            int pseudo = Boxtree.pgWrapper(pgen, el, slot);
+            if (pseudo >= 0) {
+                return Stringset.ssValue(nodes, text, pseudo, raw, piece, wmap);
+            }
+            if (Boxtree.pgTextNode(pgen, el, slot) == -2) {
+                return Stringset.ssValue(nodes, text, el, raw, piece, wmap);
+            }
+        }
+        return 0;
+    }
+    public static int efLabel(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state, int pages, int page, int el, nome.Port.Cells stringsRead, nome.Port.Cells strings, nome.Port.Cells names, nome.Port.Cells values, nome.Port.Cells data) {
+        // CSS Content 3 3.2: evaluate a label at the originating element,
+        // using the same counter tree and page strings as generated content.
+        int from = Usedtext.utFrom(t, rows, el, Usedtext.usBookmarkLabel());
+        int to = Usedtext.utTo(t, rows, el, Usedtext.usBookmarkLabel());
+        nome.Port.Cells label = nome.Port.newCells();
         nome.Port.Cells raw = nome.Port.newCells();
+        nome.Port.Cells piece = nome.Port.newCells();
+        nome.Port.Cells wmap = nome.Port.newCells();
+        int start = nome.Port.cellsLen(data);
+        int i = 0;
+        if (from >= to) {
+            Stringset.ssValue(nodes, text, el, raw, label, wmap);
+        } else {
+            nome.Port.Cells toks = nome.Port.newCells();
+            nome.Port.Cells items = nome.Port.newCells();
+            Csstokens.cssTokenizeRange(toks, t, from, to);
+            int end = nome.Port.cellsLen(toks);
+            Contentlist.clRead(t, toks, 0, end, items);
+            while (i < Contentlist.clCount(items)) {
+                int kind = Contentlist.clKind(items, i);
+                int token = Contentlist.clToken(items, i);
+                if (kind == Contentlist.ciString()) {
+                    Sheet.refDecode(t, toks, token, label);
+                }
+                if (kind == Contentlist.ciAttr()) {
+                    int back = nome.Port.cellsLen(text);
+                    int k = back;
+                    Generated.gnAttrText(nodes, attrs, text, el, t, toks, token);
+                    while (k < nome.Port.cellsLen(text)) {
+                        nome.Port.cellsPush(label, nome.Port.cellsAt(text, k));
+                        k += 1;
+                    }
+                    nome.Port.cellsDrop(text, back);
+                }
+                if (kind == Contentlist.ciCounter()) {
+                    int row = Generated.gxErow(gcx, el);
+                    int scope = Counterdata.crScope(gcx, el);
+                    Generated.gnCounterTextScope(gcx, t, toks, token, Contentlist.clDetail(items, i), row, label, scope);
+                }
+                if ((kind == Contentlist.ciContentFn()) || (kind == Contentlist.ciContents())) {
+                    int which = Stringset.ssText();
+                    int k = 0;
+                    if (kind == Contentlist.ciContentFn()) {
+                        which = Stringset.ssWhich(t, toks, token, end);
+                    }
+                    efLabelSource(nodes, text, t, rows, pgen, el, which, raw, piece, wmap);
+                    while (k < nome.Port.cellsLen(piece)) {
+                        nome.Port.cellsPush(label, nome.Port.cellsAt(piece, k));
+                        k += 1;
+                    }
+                }
+                if (kind == Contentlist.ciStringFn()) {
+                    if (nome.Port.cellsLen(stringsRead) == 0) {
+                        if (nome.Port.cellsLen(kids) > 0) {
+                            Margin.mgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, strings, names, values);
+                        }
+                        nome.Port.cellsPush(stringsRead, 1);
+                    }
+                    Margin.mgStringOf(t, toks, token, page, strings, names, values, label);
+                }
+                i += 1;
+            }
+        }
+        i = 0;
+        while (i < nome.Port.cellsLen(label)) {
+            Bookmark.boPushUtf8(data, nome.Port.cellsAt(label, i));
+            i += 1;
+        }
+        return nome.Port.cellsLen(data) - start;
+    }
+    public static int efBookmarks(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells placed, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells marks, nome.Port.Cells data) {
+        nome.Port.Cells seen = nome.Port.newCells();
+        nome.Port.Cells stringsRead = nome.Port.newCells();
+        nome.Port.Cells strings = nome.Port.newCells();
+        nome.Port.Cells names = nome.Port.newCells();
+        nome.Port.Cells values = nome.Port.newCells();
         int b = 0;
         while (b < Dom.nodeCount(nodes)) {
             nome.Port.cellsPush(seen, 0);
@@ -343,32 +481,15 @@ public final class Emitfile {
                         int q = Round.rdFirstPlacement(placed, b);
                         if (q >= 0) {
                             int si = Usedtext.utAt(rows, el, Usedtext.usBookmarkState());
-                            int state = Bookmark.boOpen();
+                            int markState = Bookmark.boOpen();
                             int tp = Round.rdFpAt(placed, q, Round.rdFpPage());
                             int top = Emitloop.epFlip(geo, prog, tp) - Round.rdFpAt(placed, q, Round.rdFpBlock());
-                            nome.Port.Bytes label = nome.Port.newBytes();
-                            nome.Port.Bytes title = nome.Port.newBytes();
-                            int li = Usedtext.utAt(rows, el, Usedtext.usBookmarkLabel());
-                            int j = nome.Port.cellsAt(rows, li);
-                            int end = j + nome.Port.cellsAt(rows, li + 1);
                             if (Kwtable.kwIndex(t, nome.Port.cellsAt(rows, si), nome.Port.cellsAt(rows, si) + nome.Port.cellsAt(rows, si + 1), Kwtable.kwtBookmarkState()) == 0) {
-                                state = Bookmark.boClosed();
+                                markState = Bookmark.boClosed();
                             }
-                            while (j < end) {
-                                nome.Port.bytesPush(label, nome.Port.blobU8(t, j));
-                                j += 1;
-                            }
-                            Stringset.ssGather(nodes, text, el, raw);
-                            j = 0;
-                            while (j < nome.Port.cellsLen(raw)) {
-                                efUtf8(title, nome.Port.cellsAt(raw, j));
-                                j += 1;
-                            }
-                            byte[] tb = nome.Port.bytesBlob(title);
-                            byte[] lb = nome.Port.bytesBlob(label);
                             int at = nome.Port.cellsLen(data);
-                            int n = Bookmark.boLabel(data, tb, lb);
-                            Emitloop.epBookmarkRow((int) level, state, tp, top, at, n, marks);
+                            int n = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, stringsRead, strings, names, values, data);
+                            Emitloop.epBookmarkRow((int) level, markState, tp, top, at, n, marks);
                         }
                     }
                 }
@@ -396,9 +517,9 @@ public final class Emitfile {
         return efFileFields(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, nome.Port.newCells());
     }
     public static int efFileFields(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells preferences, nome.Port.Cells fields) {
-        return efFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, nome.Port.newCells());
+        return efFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
     }
-    public static int efFileJob(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job) {
+    public static int efFileJob(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state) {
         if (Pdfdl.pdPages(index) <= 0) {
             return -1;
         }
@@ -449,7 +570,7 @@ public final class Emitfile {
         if (Acroform.afWidgets(fields) > 0) {
             efWidgets(geo, prog, fields, annots, tags);
         }
-        efBookmarks(boxes, nodes, text, t, rows, placed, geo, prog, marks, mbytes);
+        efBookmarks(boxes, nodes, attrs, text, t, rows, placed, geo, prog, Pdfdl.pdPages(index), kids, pgen, gcx, state, marks, mbytes);
         if (Pdfdl.pdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, nome.Port.newCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields, job) < 0) {
             nome.Port.cellsDrop(out, 0);
             return -1;
@@ -502,9 +623,9 @@ public final class Emitfile {
         return 0;
     }
     public static int efEmitBudget(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells limitBudget, nome.Port.Cells preferences) {
-        return efEmitJob(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, nome.Port.newCells());
+        return efEmitJob(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
     }
-    public static int efEmitJob(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells limitBudget, nome.Port.Cells preferences, nome.Port.Cells job) {
+    public static int efEmitJob(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells limitBudget, nome.Port.Cells preferences, nome.Port.Cells job, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state) {
         // `ef-emit-budget` with the job's non-numeric inputs (`nome.pdfjob`):
         // attachments, encryption, object streams, Factur-X (B4, D1300).
         Sheetplan.ipCheck(Settings.skOf(Settings.skMode()), Settings.skOf(Settings.skUp()), Tagged.stEnabled());
@@ -539,7 +660,7 @@ public final class Emitfile {
         Svgalternative.slApply(svgprepared, paintimages, tags);
         efImageRows(pictures, imgbytes, images);
         Emitloop.epPagesFields(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields);
-        return efFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job);
+        return efFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state);
     }
     public static int efEmit(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells out) {
         return efEmitBudget(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, nome.Port.newCells(), nome.Port.newCells());

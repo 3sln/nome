@@ -2158,6 +2158,30 @@ func gnStringSetNames(cel *port.Cells, t []byte, rows *port.Cells, cnm *port.Cel
 	return port.CellsLen(cno) / 2
 }
 
+func gnBookmarkNames(style *port.Cells, t []byte, rows *port.Cells, cnm *port.Cells, cno *port.Cells) int32 {
+	rowsV := rows.V
+	// Intern counters from computed bookmark labels before resolving
+	// the counter tree. Only a declaration can name a counter.
+	var toks *port.Cells = port.NewCells()
+	var r int32 = 0
+	for r < computed.SvCount(style) {
+		if computed.SvAt(style, r, computed.VfProp()) == props.PropBookmarkLabel() {
+			var el int32 = computed.SvAt(style, r, computed.VfEl())
+			var at int32 = usedtext.UtAt(rows, el, usedtext.UsBookmarkLabel())
+			if at >= 0 {
+				var from int32 = rowsV[at]
+				var to int32 = from + rowsV[at+1]
+				port.CellsDrop(toks, 0)
+				csstokens.CssTokenizeRange(toks, t, from, to)
+				var count int32 = port.CellsLen(toks)
+				gnNoteNames(t, toks, count, cnm, cno)
+			}
+		}
+		r += 1
+	}
+	return 0
+}
+
 func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, ib *port.Cells, pa *port.Cells, ia *port.Cells, pm *port.Cells, im *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, dfr *port.Cells, cnm *port.Cells, cno *port.Cells, gcx *port.Cells, notes int32) int32 {
 	dfrV := dfr.V
 	cnoV := cno.V
@@ -2356,6 +2380,7 @@ func gnBase(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	}
 	if n > 0 {
 		gnStringSetNames(cel, t, rows, cnm, cno)
+		gnBookmarkNames(style, t, rows, cnm, cno)
 	}
 	p = 0
 	for p < n {
@@ -2672,7 +2697,15 @@ func gnFlBlank(nodes *port.Cells, text *port.Cells, n int32) int32 {
 	return 1
 }
 
-func gnFlFind(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, el int32, depth int32) int32 {
+func GnFlContainer(t []byte, rows *port.Cells, el int32) int32 {
+	// The block containers that can have a first-letter pseudo.
+	if ((usedtext.UtBlank(t, rows, el, usedtext.UsDisplay()) == 0) && (usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()) < 0)) && ((usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteWord()) != 3) && (usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteAtomic()) < 0)) {
+		return 1
+	}
+	return 0
+}
+
+func GnFlFind(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, el int32, depth int32) int32 {
 	// The text node holding `el`'s first letter: the first non-blank
 	// text in tree order, entering inline and block children alike
 	// (the first formatted line may be a descendant block's, 2.2.2),
@@ -2709,7 +2742,7 @@ func gnFlFind(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, e
 					if usedtext.UtHasByte(t, rows, c, usedtext.UsDisplay(), 116) == 1 {
 						return -2
 					}
-					var r int32 = gnFlFind(nodes, text, t, rows, c, depth+1)
+					var r int32 = GnFlFind(nodes, text, t, rows, c, depth+1)
 					if r != -1 {
 						return r
 					}
@@ -2719,6 +2752,15 @@ func gnFlFind(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, e
 		c = dom.NodeAt(nodes, c, dom.NfNext())
 	}
 	return -1
+}
+
+func GnFlLead(text *port.Cells, start int32, end int32) int32 {
+	textV := text.V
+	var at int32 = start
+	for (at < end) && (gnFlSpace(textV[at]) == 1) {
+		at += 1
+	}
+	return at
 }
 
 func gnPgRepoint(pgen *port.Cells, el int32, was int32, now int32) int32 {
@@ -2780,25 +2822,22 @@ func gnFirstLetters(style *port.Cells, index *port.Cells, nodes *port.Cells, tex
 			// A BLOCK CONTAINER'S, not an inline's: `display`
 			// blank or `inline` or an atomic inline has none, nor a
 			// flex or grid container (P8.9 CD31, css-flexbox-1 4).
-			if ((usedtext.UtBlank(t, rows, el, usedtext.UsDisplay()) == 0) && (usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()) < 0)) && ((usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteWord()) != 3) && (usedtext.UtWord(t, rows, el, usedtext.UsDisplay(), kwtable.KwtFootnoteAtomic()) < 0)) {
+			if GnFlContainer(t, rows, el) == 1 {
 				var bw int32 = boxtree.PgWrapper(pgen, el, 0)
 				var tn int32 = -1
 				if bw >= 0 {
 					if gnFlBeforeInLine(style, index, pgen, el) == 1 {
-						tn = gnFlFind(nodes, text, t, rows, bw, 0)
+						tn = GnFlFind(nodes, text, t, rows, bw, 0)
 					}
 				}
 				if tn == -1 {
-					tn = gnFlFind(nodes, text, t, rows, el, 0)
+					tn = GnFlFind(nodes, text, t, rows, el, 0)
 				}
 				if tn >= 0 {
 					var s int32 = dom.NodeAt(nodes, tn, dom.NfStart())
 					var n int32 = dom.NodeAt(nodes, tn, dom.NfSpan())
 					var up int32 = dom.NodeAt(nodes, tn, dom.NfParent())
-					var lead int32 = 0
-					for (lead < n) && (gnFlSpace(port.CellsAt(text, s+lead)) == 1) {
-						lead += 1
-					}
+					var lead int32 = GnFlLead(text, s, s+n) - s
 					var ext int32 = firstletter.FlExtent(text, s+lead, s+n)
 					if ext > 0 {
 						var nameAt int32 = port.CellsLen(text)

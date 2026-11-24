@@ -1,17 +1,14 @@
 ;; Laws for `ss-which` (D965): which content a `content(...)` item asks for.
 ;;
-;; css-content-3 §1.1.1.1 names four -- `text`, `before`, `after` and
-;; `first-letter` -- with `text` the default, and `bookmark-label`'s initial
-;; value `content(text)` is the first caller. The function token is what a
-;; content list's item points at, so each law tokenizes a whole value and
-;; hands `ss-which` its first token.
+;; CSS Content 3 §2.7.3 names text, before, after, first-letter and marker.
+;; Each law tokenizes a whole value and hands ss-which its function token.
 (ns nome.stringsettest
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len]]
             [nome.test :refer [deftest assert-eq text-blob new-cells]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.stringset :refer [ss-which ss-text ss-before ss-after
-                                    ss-first-letter ss-default]]
+                                    ss-first-letter ss-marker ss-default]]
             [kin.lang :refer [defn return let]]))
 
 (defn ^I32 which [^Blob b]
@@ -19,12 +16,13 @@
     (css-tokenize t b)
     (return (ss-which b t 0 (cells-len t)))))
 
-(deftest test-the-four-keywords
+(deftest test-the-five-keywords
   (assert-eq (which (text-blob "content(text)")) (ss-text) "text")
   (assert-eq (which (text-blob "content(before)")) (ss-before) "before")
   (assert-eq (which (text-blob "content(after)")) (ss-after) "after")
   (assert-eq (which (text-blob "content(first-letter)")) (ss-first-letter)
-             "first-letter"))
+             "first-letter")
+  (assert-eq (which (text-blob "content(marker)")) (ss-marker) "marker"))
 
 (deftest test-the-default-and-the-unknown
   (assert-eq (which (text-blob "content()")) (ss-default)
@@ -32,7 +30,7 @@
   (assert-eq (ss-default) (ss-text) "and the default is text")
   (assert-eq (which (text-blob "content( after )")) (ss-after)
              "whitespace around the argument is not part of it")
-  (assert-eq (which (text-blob "content(marker)")) -1
+  (assert-eq (which (text-blob "content(other)")) -1
              "an argument this does not name is -1")
   (assert-eq (which (text-blob "content(texts)")) -1
              "and a longer word is not the keyword")

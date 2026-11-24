@@ -17,6 +17,9 @@ pub fn ss_after() -> i32 {
 pub fn ss_first_letter() -> i32 {
     return 3;
 }
+pub fn ss_marker() -> i32 {
+    return 4;
+}
 pub fn ss_default() -> i32 {
     // §1.1.1.1: `text ... This is the default value`, which is what a
     // `content()` with no argument asks for.
@@ -68,6 +71,24 @@ pub(crate) fn ss_word_byte(which: i32, k: i32) -> i32 {
         }
         return 114;
     }
+    if which == 4 {
+        if k == 0 {
+            return 109;
+        }
+        if k == 1 {
+            return 97;
+        }
+        if k == 2 {
+            return 114;
+        }
+        if k == 3 {
+            return 107;
+        }
+        if k == 4 {
+            return 101;
+        }
+        return 114;
+    }
     if k == 0 {
         return 102;
     }
@@ -113,6 +134,9 @@ pub(crate) fn ss_word_size(which: i32) -> i32 {
     if which == 2 {
         return 5;
     }
+    if which == 4 {
+        return 6;
+    }
     return 12;
 }
 pub(crate) fn ss_word_is(b: &[u8], from: i32, to: i32, which: i32) -> i32 {
@@ -144,7 +168,7 @@ pub(crate) fn ss_word_is(b: &[u8], from: i32, to: i32, which: i32) -> i32 {
 }
 pub fn ss_which(b: &[u8], toks: &mut crate::port::Cells, t: i32, end: i32) -> i32 {
     // Which content a `content(...)` function token at `t` asks for:
-    // `ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, the default
+    // `ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, `ss-marker`, the default
     // when the parentheses are empty, or -1 for an argument it does not
     // name. The first identifier before the closing parenthesis decides.
     let mut i: i32 = t + 3;
@@ -157,7 +181,7 @@ pub fn ss_which(b: &[u8], toks: &mut crate::port::Cells, t: i32, end: i32) -> i3
             let from: i32 = crate::port::cells_at(toks, i + 1);
             let to: i32 = crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2);
             let mut w: i32 = 0;
-            while w < 4 {
+            while w < 5 {
                 if ss_word_is(b, from, to, w) == 1 {
                     return w;
                 }

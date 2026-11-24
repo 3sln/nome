@@ -17,6 +17,9 @@ public final class Stringset {
     public static int ssFirstLetter() {
         return 3;
     }
+    public static int ssMarker() {
+        return 4;
+    }
     public static int ssDefault() {
         // §1.1.1.1: `text ... This is the default value`, which is what a
         // `content()` with no argument asks for.
@@ -68,6 +71,24 @@ public final class Stringset {
             }
             return 114;
         }
+        if (which == 4) {
+            if (k == 0) {
+                return 109;
+            }
+            if (k == 1) {
+                return 97;
+            }
+            if (k == 2) {
+                return 114;
+            }
+            if (k == 3) {
+                return 107;
+            }
+            if (k == 4) {
+                return 101;
+            }
+            return 114;
+        }
         if (k == 0) {
             return 102;
         }
@@ -113,6 +134,9 @@ public final class Stringset {
         if (which == 2) {
             return 5;
         }
+        if (which == 4) {
+            return 6;
+        }
         return 12;
     }
     public static int ssWordIs(byte[] b, int from, int to, int which) {
@@ -144,7 +168,7 @@ public final class Stringset {
     }
     public static int ssWhich(byte[] b, nome.Port.Cells toks, int t, int end) {
         // Which content a `content(...)` function token at `t` asks for:
-        // `ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, the default
+        // `ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, `ss-marker`, the default
         // when the parentheses are empty, or -1 for an argument it does not
         // name. The first identifier before the closing parenthesis decides.
         int i = t + 3;
@@ -157,7 +181,7 @@ public final class Stringset {
                 int from = nome.Port.cellsAt(toks, i + 1);
                 int to = nome.Port.cellsAt(toks, i + 1) + nome.Port.cellsAt(toks, i + 2);
                 int w = 0;
-                while (w < 4) {
+                while (w < 5) {
                     if (ssWordIs(b, from, to, w) == 1) {
                         return w;
                     }

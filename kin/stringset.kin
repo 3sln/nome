@@ -15,12 +15,10 @@
 ;;   first-letter  `the first letter of the element, as defined for the
 ;;                 ::first-letter pseudo-element`
 ;;
-;; THREE OF THE FOUR ARE NOT THIS MODULE'S TEXT TO FIND. `before` and `after`
-;; are a pseudo-element's `content`, which is a computed value and arrives
-;; already built; `first-letter` is css-pseudo-4 §2.2.1's rules over the text
-;; and needs a General_Category table nome does not have yet. So what is here
-;; is the walk and the collapse, and the four are NUMBERED here so that the
-;; parser and the callers name them once between them.
+;; The callers supply generated pseudo-element text and can use
+;; `nome.firstletter` for the first typographic letter. CSS Content 3 also
+;; names `marker` for `bookmark-label`. The decoder shares the argument names
+;; while this module's walk supplies an element's own text.
 ;;
 ;; `AS IF white-space: normal HAD BEEN SET` IS NOT A FIGURE OF SPEECH: it is
 ;; css-text-3 §4.1's Phase I and Phase II over the gathered text, which is
@@ -52,6 +50,7 @@
 (defn ^:pub ^I32 ss-before [] (return 1))
 (defn ^:pub ^I32 ss-after [] (return 2))
 (defn ^:pub ^I32 ss-first-letter [] (return 3))
+(defn ^:pub ^I32 ss-marker [] (return 4))
 
 (defn ^:pub ^I32 ss-default []
   (comment "§1.1.1.1: `text ... This is the default value`, which is what a")
@@ -60,11 +59,10 @@
 
 ;; ------------------------------------------------ which `content()` (D965)
 ;;
-;; A content list's `content()` item is a function token, and which of the four
+;; A content list's `content()` item is a function token, and which argument
 ;; it asks for is the identifier inside it. `bookmark-label`'s initial value is
 ;; `content(text)` and `string-set`'s commonest is `content()`, so this is read
-;; wherever a content list holds one -- and an argument this does not know
-;; (`marker`, css-content-3's fifth) answers -1, which contributes nothing.
+;; wherever a content list holds one. An unknown argument answers -1.
 
 (defn ^I32 ss-word-byte [^I32 which ^I32 k]
   (if (== which 0)
@@ -85,6 +83,13 @@
         (if (== k 2) (return 116))
         (if (== k 3) (return 101))
         (return 114)))
+  (if (== which 4)
+    (do (if (== k 0) (return 109))
+        (if (== k 1) (return 97))
+        (if (== k 2) (return 114))
+        (if (== k 3) (return 107))
+        (if (== k 4) (return 101))
+        (return 114)))
   (if (== k 0) (return 102))
   (if (== k 1) (return 105))
   (if (== k 2) (return 114))
@@ -102,6 +107,7 @@
   (if (== which 0) (return 4))
   (if (== which 1) (return 6))
   (if (== which 2) (return 5))
+  (if (== which 4) (return 6))
   (return 12))
 
 (defn ^I32 ss-word-is [^Blob b ^I32 from ^I32 to ^I32 which]
@@ -127,7 +133,7 @@
 
 (defn ^:pub ^I32 ss-which [^Blob b ^Cells toks ^I32 t ^I32 end]
   (comment "Which content a `content(...)` function token at `t` asks for:")
-  (comment "`ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, the default")
+  (comment "`ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, `ss-marker`, the default")
   (comment "when the parentheses are empty, or -1 for an argument it does not")
   (comment "name. The first identifier before the closing parenthesis decides.")
   (let [^:mut ^I32 i (+ t 3)]
@@ -139,7 +145,7 @@
               (let [^I32 from (cells-at toks (+ i 1))
                     ^I32 to (+ (cells-at toks (+ i 1)) (cells-at toks (+ i 2)))
                     ^:mut ^I32 w 0]
-                (while (< w 4)
+                (while (< w 5)
                   (do (if (== (ss-word-is b from to w) 1)
                         (return w))
                       (set w (+ w 1))))

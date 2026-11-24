@@ -418,11 +418,35 @@ public final class Textpass {
         }
         return -1;
     }
-    public static int tpHyphenPoints(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells cps, nome.Port.Cells owner, int el, nome.Port.Cells out) {
+    public static int tpHyphenSpan(nome.Port.Cells cps, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells out, int from, int to, int dict, nome.Port.Cells limits) {
+        int leading = Hyphen.hyLeft(dict);
+        int trailing = Hyphen.hyRight(dict);
+        int whole = -1;
+        if (nome.Port.cellsLen(limits) > 0) {
+            int wantWhole = nome.Port.cellsAt(limits, 0);
+            int wantLeading = nome.Port.cellsAt(limits, 1);
+            int wantTrailing = nome.Port.cellsAt(limits, 2);
+            if ((wantWhole >= 0) || (wantLeading >= 0) || (wantTrailing >= 0)) {
+                whole = leading + trailing;
+                if (wantWhole >= 0) {
+                    whole = wantWhole;
+                }
+                if (wantLeading >= 0) {
+                    leading = wantLeading;
+                }
+                if (wantTrailing >= 0) {
+                    trailing = wantTrailing;
+                }
+            }
+        }
+        return Lines.lnHyphensIn(cps, word, dotted, got, out, from, to, dict, leading, trailing, whole);
+    }
+    public static int tpHyphenPoints(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells cps, nome.Port.Cells owner, byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells out) {
         // Merge adjacent runs of the same content language before word
         // finding, so styling alone never creates a word boundary.
         int n = nome.Port.cellsLen(cps);
         int base = Usedtext.utHyphenLanguage(nodes, attrs, text, el);
+        nome.Port.Cells limits = nome.Port.newCells();
         nome.Port.Cells word = nome.Port.newCells();
         nome.Port.Cells dotted = nome.Port.newCells();
         nome.Port.Cells got = nome.Port.newCells();
@@ -430,6 +454,7 @@ public final class Textpass {
         int dict = -1;
         int previous = -2;
         int i = 0;
+        Usedtext.utHyphenLimits(t, rows, el, limits);
         while (i < n) {
             int id = nome.Port.cellsAt(owner, i);
             if (id != previous) {
@@ -442,7 +467,7 @@ public final class Textpass {
                 }
                 if (dict != next) {
                     if (dict >= 0) {
-                        Lines.lnHyphensIn(cps, word, dotted, got, out, from, i, dict, Hyphen.hyLeft(dict), Hyphen.hyRight(dict));
+                        tpHyphenSpan(cps, word, dotted, got, out, from, i, dict, limits);
                     }
                     from = i;
                     dict = next;
@@ -452,7 +477,7 @@ public final class Textpass {
             i += 1;
         }
         if (dict >= 0) {
-            Lines.lnHyphensIn(cps, word, dotted, got, out, from, n, dict, Hyphen.hyLeft(dict), Hyphen.hyRight(dict));
+            tpHyphenSpan(cps, word, dotted, got, out, from, n, dict, limits);
         }
         return nome.Port.cellsLen(out);
     }
@@ -1884,7 +1909,7 @@ public final class Textpass {
             if (banded == 0) {
                 nome.Port.Cells hyps = nome.Port.newCells();
                 if (hmode == Lines.lnHyAuto()) {
-                    if (tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, el, hyps) > 0) {
+                    if (tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, hyps) > 0) {
                         int hsize = Usedlen.ulFontSize(sizes, el, root);
                         hglyph = Para.paHyphenGlyph((faces)[pface]);
                         if (hsize > 0) {

@@ -1997,6 +1997,28 @@ public static class Generated {
         }
         return nome.Port.CellsLen(cno) / 2;
     }
+    internal static int GnBookmarkNames(nome.Port.Cells style, byte[] t, nome.Port.Cells rows, nome.Port.Cells cnm, nome.Port.Cells cno) {
+        // Intern counters from computed bookmark labels before resolving
+        // the counter tree. Only a declaration can name a counter.
+        nome.Port.Cells toks = nome.Port.NewCells();
+        int r = 0;
+        while (r < Computed.SvCount(style)) {
+            if (Computed.SvAt(style, r, Computed.VfProp()) == Props.PropBookmarkLabel()) {
+                int el = Computed.SvAt(style, r, Computed.VfEl());
+                int at = Usedtext.UtAt(rows, el, Usedtext.UsBookmarkLabel());
+                if (at >= 0) {
+                    int from = nome.Port.CellsAt(rows, at);
+                    int to = from + nome.Port.CellsAt(rows, at + 1);
+                    nome.Port.CellsDrop(toks, 0);
+                    Csstokens.CssTokenizeRange(toks, t, from, to);
+                    int count = nome.Port.CellsLen(toks);
+                    GnNoteNames(t, toks, count, cnm, cno);
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
     public static int GnDeferred(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pb, nome.Port.Cells ib, nome.Port.Cells pa, nome.Port.Cells ia, nome.Port.Cells pm, nome.Port.Cells im, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells dfr, nome.Port.Cells cnm, nome.Port.Cells cno, nome.Port.Cells gcx, int notes) {
         // The counters resolved over the rows into `gcx`, then every
         // deferred slot's nodes in TREE ORDER: per element its `::marker`,
@@ -2190,6 +2212,7 @@ public static class Generated {
         }
         if (n > 0) {
             GnStringSetNames(cel, t, rows, cnm, cno);
+            GnBookmarkNames(style, t, rows, cnm, cno);
         }
         p = 0;
         while (p < n) {
@@ -2495,7 +2518,14 @@ public static class Generated {
         }
         return 1;
     }
-    internal static int GnFlFind(nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int el, int depth) {
+    public static int GnFlContainer(byte[] t, nome.Port.Cells rows, int el) {
+        // The block containers that can have a first-letter pseudo.
+        if (((Usedtext.UtBlank(t, rows, el, Usedtext.UsDisplay()) == 0) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()) < 0)) && ((Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteWord()) != 3) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteAtomic()) < 0))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int GnFlFind(nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int el, int depth) {
         // The text node holding `el`'s first letter: the first non-blank
         // text in tree order, entering inline and block children alike
         // (the first formatted line may be a descendant block's, 2.2.2),
@@ -2542,6 +2572,13 @@ public static class Generated {
             c = Dom.NodeAt(nodes, c, Dom.NfNext());
         }
         return -1;
+    }
+    public static int GnFlLead(nome.Port.Cells text, int start, int end) {
+        int at = start;
+        while ((at < end) && (GnFlSpace(nome.Port.CellsAt(text, at)) == 1)) {
+            at += 1;
+        }
+        return at;
     }
     internal static int GnPgRepoint(nome.Port.Cells pgen, int el, int was, int now) {
         // A node put before a ::before's or ::after's first content node
@@ -2599,7 +2636,7 @@ public static class Generated {
                 // A BLOCK CONTAINER'S, not an inline's: `display`
                 // blank or `inline` or an atomic inline has none, nor a
                 // flex or grid container (P8.9 CD31, css-flexbox-1 4).
-                if (((Usedtext.UtBlank(t, rows, el, Usedtext.UsDisplay()) == 0) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()) < 0)) && ((Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteWord()) != 3) && (Usedtext.UtWord(t, rows, el, Usedtext.UsDisplay(), Kwtable.KwtFootnoteAtomic()) < 0))) {
+                if (GnFlContainer(t, rows, el) == 1) {
                     int bw = Boxtree.PgWrapper(pgen, el, 0);
                     int tn = -1;
                     if (bw >= 0) {
@@ -2614,10 +2651,7 @@ public static class Generated {
                         int s = Dom.NodeAt(nodes, tn, Dom.NfStart());
                         int n = Dom.NodeAt(nodes, tn, Dom.NfSpan());
                         int up = Dom.NodeAt(nodes, tn, Dom.NfParent());
-                        int lead = 0;
-                        while ((lead < n) && (GnFlSpace(nome.Port.CellsAt(text, s + lead)) == 1)) {
-                            lead += 1;
-                        }
+                        int lead = GnFlLead(text, s, s + n) - s;
                         int ext = Firstletter.FlExtent(text, s + lead, s + n);
                         if (ext > 0) {
                             int nameAt = nome.Port.CellsLen(text);

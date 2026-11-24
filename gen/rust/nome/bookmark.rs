@@ -327,7 +327,7 @@ pub(crate) fn bo_white(c: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn bo_push_utf8(mut out: &mut crate::port::Cells, cp: i32) -> i32 {
+pub fn bo_push_utf8(mut out: &mut crate::port::Cells, cp: i32) -> i32 {
     if cp < 128 {
         return crate::port::cells_push(out, cp);
     }

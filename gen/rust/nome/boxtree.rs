@@ -970,7 +970,7 @@ pub fn pg_wrapper(pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
     }
     return pg_cell(pgen, node, pg_wrappers(), which) - 1;
 }
-pub(crate) fn pg_text_node(pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
+pub fn pg_text_node(pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
     // The FIRST content node of a pseudo-element's content, or -1 -- and
     // the cell holds the node PLUS ONE so that an empty arena, which is
     // all zeroes, reads as no content rather than as the document node.

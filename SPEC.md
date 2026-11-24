@@ -1768,6 +1768,12 @@ are additions rather than rewrites.
   `bookmark-level`, and "from headings" is nome's user-agent sheet giving
   `h1`–`h6` levels 1–6 after HTML's own rules — so an author's `bookmark-level`
   on any element, or `none` on a heading, decides as it would anywhere.
+  The outline title comes from `bookmark-label` (CSS Content 3 §3.2).
+  Literal strings, `contents`, `content()` with text, before, after,
+  first-letter or marker, element counters, and attributes concatenate in
+  declaration order. `string()` uses the named-string assignments of the
+  destination page. Quotes, leaders, cross-references and image alternatives
+  in labels remain open.
 
   Tagging is opt in through the existing output settings: `pdf-ua: yes`
   (`NOME_SETTING_PROFILE_UA=1` at the port), or a PDF/A level `a`, requests
@@ -2575,7 +2581,7 @@ case-insensitive. An empty or unsupported language supplies no automatic
 breaks. Adjacent runs with the same dictionary are treated as one span for
 word finding. When a word crosses a language change it receives no dictionary
 breaks. The bundled dictionaries cover English (US), Danish, Dutch, French,
-German (reformed spelling), Italian, Portuguese and Spanish. English and
+German (reformed spelling), Italian, Portuguese and Spanish. By default, English and
 Portuguese leave two letters before and three after a break. The other
 dictionaries leave two on either side. The pattern tables and exceptions are
 compiled into Kin from pinned sources. See [the dictionary inventory](test/hyphen/README.md).
@@ -2895,7 +2901,7 @@ still never calls out (§6, D510):
 | The image tables | two `Cells` the host fills from its resolve phase: `imgs` (D1048/D1148), legacy two-cell presence/dimension rows plus an optional SVG metadata tail with independent natural LU dimensions (-1 absent) and ratio (0 absent; the negative -1160/0 marker denotes an intrinsic-free CSS gradient), after density, and `cimg` (D1095), every picture a computed value named, by its key -- element, property row, which image, pseudo-element -- with its natural width and height after its density (-1 for bytes no codec reads), in any order. Which `background-image` items are layers (`bgx`/`bgl`) is kin's, read off the computed-text table (`pf-layer-tables`), and so is which pictures the PDF embeds for them (`pf-bg-pictures`) | the paint arenas' replaced kind, the image arena and the lattices; since D1125 kin chooses picture URLs, densities and header readers; hosts store encoded resource handles and perform the requested I/O (§5.3) |
 | The writing-mode table | `wmd`, each node's writing mode and direction AS THE CASCADE FOLDED LOGICAL PROPERTIES WITH THEM (D561) -- decided mid-cascade from a winning declaration's own keyword, before any node has a computed-text row. The host filled it (D1050) until the cascade's loop was kin's; since D1104 it is `nome.cascadeloop`'s own arena, a by-product of the pass, and the host hands it on (`cw-wm-grow` out to every node) | the positioned rows and the layout facts |
 | The stylesheets, one call each (D1104) | the cascade's loop is kin's (`nome.cascadeloop`, HK.6): the host calls `cw-begin` once, `cw-sheet` with each stylesheet's own arenas -- its bytes, tokens, rules, declarations, selectors, layer owners, the conditions' marks, its origin, context and tree, its origin's layer order -- in the cascade's order, `cw-inline` with each `style` attribute's, and `cw-cascade`; then `cw-pseudo` for a pseudo-element's arena. A SHEET'S INDEX IN THE CASCADE IS THE ORDER OF THE CALLS, so the host's loop decides nothing. Everything the loop reads out of a sheet after the match -- each declaration's property, rank, CSS-wide keyword and `writing-mode`/`direction` keyword -- is recorded when the sheet is handed in, which is how a winner that "names a SHEET" (D208) needs no sheet afterwards. No list of `Cells` (D1054): each call takes one sheet. The match is over a RANGE of the document-order element list and every result is an arena kin owns, so a range per task stays possible (SPEC 6) | the element cascade, every pseudo-element's, the writing-mode table, the property order -- and, because each declaration's TEXT is kept as its sheet is handed in (`cw-sheet-texts`, D1106; a bundle read back hands its sheets in for their texts alone), `var()` substitution and every computed value (`nome.substitute`): D215's "a token is an offset into ONE blob" answered by keeping the texts, and `Bytes` to splice them. The host keeps building the `style` attributes' sheets (their bytes are the attribute's plus the shorthand lexicon) |
-| Emission picture binding (D1123) | `ef-picture-keys` requests `(element, property, item)` keys in replaced/running then background resource order. Hosts hand in a `Blobs` of immutable `(kind text, encoded bytes, parsed vector-asset bytes)` triples at those keys (empty triples for missing records; the third blob is empty for rasters). `ef-svg-request`/`ef-svg-project` bind SVG variants during projection. `ef-image-rows` reads the existing raster codecs and collision-checks all three blobs to share stream spans; `si-variants` binds the already resolved vector tapes at emission. The face table, DOM, computed-text table (including the three `bookmark-*` slots), placements, link rows, geometry and document base are the other inputs to `ef-emit`; the host only copies its output arena to public bytes | image rows and deduplication, font embedding and `NomeN` names, URI resolution and first-box `#id` indexing, outline values and labels, and the entire PDF writer sequence, including `pd-document-body` |
+| Emission picture binding (D1123) | `ef-picture-keys` requests `(element, property, item)` keys in replaced/running then background resource order. Hosts hand in a `Blobs` of immutable `(kind text, encoded bytes, parsed vector-asset bytes)` triples at those keys (empty triples for missing records; the third blob is empty for rasters). `ef-svg-request`/`ef-svg-project` bind SVG variants during projection. `ef-image-rows` reads the existing raster codecs and collision-checks all three blobs to share stream spans; `si-variants` binds the already resolved vector tapes at emission. The face table, DOM, computed-text table (including the three `bookmark-*` slots), placements, link rows, geometry and document base are the other inputs to `ef-emit`. For bookmark labels (D1325), the host supplies the existing box children, generated slots, resolved counters and page assignments. The host copies the output arena to public bytes | image rows and deduplication, font embedding and `NomeN` names, URI resolution and first-box `#id` indexing, outline values and labels, and the entire PDF writer sequence, including `pd-document-body` |
 | Suspended resolve program (D1125, HK.7) | `nome.resolveloop`'s per-call `Cells` state, parsed-sheet index/cache text, resource-plan rows/names, decode submissions and current URL (`Bytes`). `rs-next` requests one named operation; hosts bind the requested sheet/DOM/style arenas or return a native storage/fetch result, and `rs-apply` resumes. The native primitives are byte fetch (the existing registry), sheet arena binding and native clone/mark/splice, a cascade call, image/face URL-handle lookup and storage, ordered immutable image tasks, and image/object/face attachment. Facts are loaded/scanned flags, missing/invalid/valid handles and §5.3 outcome codes; none is a callback from kin | the whole resolve order: stylesheet fetch/cache/import closure and re-cascade, IMG srcset/picture/sizes, computed/pseudo CSS URL and image-set choice, object settlement, ordered font candidates and fallbacks, counts and deferrals. SVG discovery after attachment and a closure/link command before CSS images keep reference resolution in Stage 1; inline SVG can request external use sources, while SVG-as-image remains secure-static. Engine-owned synchronized parsed arenas use kin cache keys/eviction; native hosts supply storage only. Pure header decoding and WOFF/WOFF2 unwrapping use kin codecs; `rp-font-raw` directs native storage to reuse fetched sfnt bytes, while a decoded WOFF/WOFF2 program uses the returned byte arena. `rr-charge` validates one resource and returns the next I64 total; hosts store it before `rr-budget` checks the total, preserving accounting on a named breach. `rr-cacheable` owns the registry's retry/cache predicate |
 | The resolve-state table | a `Cells` the host fills (D1052), `res`: one cell a node, 1 when the resolve phase gave it an image plus 2 times its `<object>` state (0 no answer yet, 1 arrived, 2 settled as nothing), with a flag for whether the phase has run, and the list of image nodes the content pass made | the display arena, and HTML §15.4's replaced-element chain (`lo-represents`), which is otherwise names and attributes kin reads off the DOM |
 
@@ -3598,12 +3604,22 @@ spec's semantics**, on by default, even where only Prince ships it today.
 | bookmarks — `bookmark-level`, `bookmark-label`, `bookmark-state` | css-content-3 |
 | page floats — `float: block-start`/`block-end`/`snap-block()`, `float-reference`, `float-defer` | css-page-floats-3 |
 | `@page`, margin boxes, named pages, `marks`, `bleed` | css-page-3 |
-| `hyphenate-character`, `hyphenate-limit-chars`, `hyphenate-limit-lines` | css-text-4 |
+| `hyphenate-character`, `hyphenate-limit-chars`, `hyphenate-limit-lines`, `hyphenate-limit-zone` | css-text-4 |
 | `image-resolution` | css-images-4 |
 
 Note that leaders, cross-references and bookmarks live in **css-content-3**, not
 in gcpm-3 — gcpm-3 says so explicitly. Getting that wrong would mean
 implementing three features against the wrong text.
+
+For `hyphens: auto`, a paragraph's inherited `hyphenate-limit-chars`
+controls the minimum lengths of the whole word, the part before the break,
+and the part after it (CSS Text 4 §6.3.4). Omit the third value to repeat the
+second. Each `auto` side uses its dictionary's existing minimum. The default
+whole-word minimum is the sum of the dictionary's two side minima. The
+explicit limits ignore nonspacing marks and intra-word punctuation. This
+applies to automatic hyphenation in paragraphs outside float bands. Per-run
+limits, explicit soft-hyphen limits, the replacement string, successive-line
+limit and zone remain open.
 
 ### 12.2 No specification, but needed — prefixed AND flagged
 

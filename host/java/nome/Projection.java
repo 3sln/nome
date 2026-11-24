@@ -142,12 +142,13 @@ public final class Projection {
      * each face's glyphs: {@code epPages} (HK.4, D1074). */
     int emitFile(PaintInputs in, byte[][] pictures, int bgBase, byte[][] faces,
             nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text,
-            byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells out, nome.Port.Cells sourceBudget, nome.Port.Cells preferences, nome.Port.Cells job) {
+            byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells out, nome.Port.Cells sourceBudget, nome.Port.Cells preferences, nome.Port.Cells job,
+            nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx) {
         nome.Port.Cells rasterBudget=nome.Port.newCells();nome.Limits.lkBudgetCopy(sourceBudget,rasterBudget);
         return nome.Emitfile.efEmitJob(in.steps, in.colours, in.borders, in.radii,
             in.images, in.lattice, in.index, placed, windows, frags, texts, runs,
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
-            t, rows, baseurl, links, in.tags, out, rasterBudget, preferences, job);
+            t, rows, baseurl, links, in.tags, out, rasterBudget, preferences, job, kids, pgen, gcx, state);
     }
 
     void prepareSVG(nome.Engine e,nome.Document d) {

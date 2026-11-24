@@ -1070,7 +1070,7 @@
   (if (> which 1) (return -1))
   (return (- (pg-cell pgen node (pg-wrappers) which) 1)))
 
-(defn ^I32 pg-text-node [^Cells pgen ^I32 node ^I32 which]
+(defn ^:pub ^I32 pg-text-node [^Cells pgen ^I32 node ^I32 which]
   (comment "The FIRST content node of a pseudo-element's content, or -1 -- and")
   (comment "the cell holds the node PLUS ONE so that an empty arena, which is")
   (comment "all zeroes, reads as no content rather than as the document node.")

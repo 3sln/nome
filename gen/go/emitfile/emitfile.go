@@ -7,15 +7,20 @@ import (
 	"nome/acroform"
 	"nome/bookmark"
 	"nome/boxtree"
+	"nome/contentlist"
+	"nome/counterdata"
+	"nome/csstokens"
 	"nome/docurl"
 	"nome/dom"
 	"nome/emitloop"
+	"nome/firstletter"
 	"nome/footpayload"
 	"nome/formfield"
 	"nome/generated"
 	"nome/imagecodec"
 	"nome/kwtable"
 	"nome/link"
+	"nome/margin"
 	"nome/pagectx"
 	"nome/paintfill"
 	"nome/pdfdl"
@@ -25,6 +30,7 @@ import (
 	"nome/round"
 	"nome/settings"
 	"nome/shape"
+	"nome/sheet"
 	"nome/sheetplan"
 	"nome/stringset"
 	"nome/svgalternative"
@@ -34,6 +40,7 @@ import (
 	"nome/textfaces"
 	"nome/url"
 	"nome/usedtext"
+	"nome/wspace"
 )
 
 func EfPictureKeys(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, imgs *port.Cells, pgen *port.Cells, bgx *port.Cells, bgn *port.Cells, geo *port.Cells, keys *port.Cells) int32 {
@@ -371,10 +378,149 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	return 0
 }
 
-func EfBookmarks(boxes *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, geo *port.Cells, prog int32, marks *port.Cells, data *port.Cells) int32 {
-	rowsV := rows.V
-	var seen *port.Cells = port.NewCells()
+func efLabelSource(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, pgen *port.Cells, el int32, which int32, raw *port.Cells, piece *port.Cells, wmap *port.Cells) int32 {
+	port.CellsDrop(raw, 0)
+	port.CellsDrop(piece, 0)
+	if which == stringset.SsText() {
+		return stringset.SsValue(nodes, text, el, raw, piece, wmap)
+	}
+	if which == stringset.SsFirstLetter() {
+		var before int32 = boxtree.PgWrapper(pgen, el, boxtree.PgBefore())
+		var n int32 = -1
+		if generated.GnFlContainer(t, rows, el) == 0 {
+			return 0
+		}
+		if before >= 0 {
+			if (usedtext.UtWord(t, rows, before, usedtext.UsDisplay(), kwtable.KwtLayoutWord()) != 2) && (usedtext.UtFloats(t, rows, nodes, before) == 0) && (usedtext.UtOutOfFlow(t, rows, nodes, before) == 0) {
+				n = generated.GnFlFind(nodes, text, t, rows, before, 0)
+			}
+		}
+		if n == -1 {
+			n = generated.GnFlFind(nodes, text, t, rows, el, 0)
+		}
+		if n >= 0 {
+			var start int32 = dom.NodeAt(nodes, n, dom.NfStart())
+			var end int32 = start + dom.NodeAt(nodes, n, dom.NfSpan())
+			var from int32 = generated.GnFlLead(text, start, end)
+			var count int32 = firstletter.FlExtent(text, from, end)
+			var k int32 = 0
+			for k < count {
+				port.CellsPush(piece, port.CellsAt(text, from+k))
+				k += 1
+			}
+		}
+		return port.CellsLen(piece)
+	}
+	if which == stringset.SsMarker() {
+		var n int32 = boxtree.PgTextNode(pgen, el, boxtree.PgMarker())
+		for n >= 0 {
+			if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkText() {
+				var from int32 = dom.NodeAt(nodes, n, dom.NfStart())
+				var span int32 = dom.NodeAt(nodes, n, dom.NfSpan())
+				var k int32 = 0
+				for k < span {
+					port.CellsPush(raw, port.CellsAt(text, from+k))
+					k += 1
+				}
+			}
+			n = dom.NodeAt(nodes, n, dom.NfNext())
+		}
+		return wspace.WsString(raw, piece, wmap)
+	}
+	if (which == stringset.SsBefore()) || (which == stringset.SsAfter()) {
+		var slot int32 = boxtree.PgBefore()
+		if which == stringset.SsAfter() {
+			slot = boxtree.PgAfter()
+		}
+		var pseudo int32 = boxtree.PgWrapper(pgen, el, slot)
+		if pseudo >= 0 {
+			return stringset.SsValue(nodes, text, pseudo, raw, piece, wmap)
+		}
+		if boxtree.PgTextNode(pgen, el, slot) == -2 {
+			return stringset.SsValue(nodes, text, el, raw, piece, wmap)
+		}
+	}
+	return 0
+}
+
+func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, pages int32, page int32, el int32, stringsRead *port.Cells, strings *port.Cells, names *port.Cells, values *port.Cells, data *port.Cells) int32 {
+	// CSS Content 3 3.2: evaluate a label at the originating element,
+	// using the same counter tree and page strings as generated content.
+	var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsBookmarkLabel())
+	var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsBookmarkLabel())
+	var label *port.Cells = port.NewCells()
 	var raw *port.Cells = port.NewCells()
+	var piece *port.Cells = port.NewCells()
+	var wmap *port.Cells = port.NewCells()
+	var start int32 = port.CellsLen(data)
+	var i int32 = 0
+	if from >= to {
+		stringset.SsValue(nodes, text, el, raw, label, wmap)
+	} else {
+		var toks *port.Cells = port.NewCells()
+		var items *port.Cells = port.NewCells()
+		csstokens.CssTokenizeRange(toks, t, from, to)
+		var end int32 = port.CellsLen(toks)
+		contentlist.ClRead(t, toks, 0, end, items)
+		for i < contentlist.ClCount(items) {
+			var kind int32 = contentlist.ClKind(items, i)
+			var token int32 = contentlist.ClToken(items, i)
+			if kind == contentlist.CiString() {
+				sheet.RefDecode(t, toks, token, label)
+			}
+			if kind == contentlist.CiAttr() {
+				var back int32 = port.CellsLen(text)
+				var k int32 = back
+				generated.GnAttrText(nodes, attrs, text, el, t, toks, token)
+				for k < port.CellsLen(text) {
+					port.CellsPush(label, port.CellsAt(text, k))
+					k += 1
+				}
+				port.CellsDrop(text, back)
+			}
+			if kind == contentlist.CiCounter() {
+				var row int32 = generated.GxErow(gcx, el)
+				var scope int32 = counterdata.CrScope(gcx, el)
+				generated.GnCounterTextScope(gcx, t, toks, token, contentlist.ClDetail(items, i), row, label, scope)
+			}
+			if (kind == contentlist.CiContentFn()) || (kind == contentlist.CiContents()) {
+				var which int32 = stringset.SsText()
+				var k int32 = 0
+				if kind == contentlist.CiContentFn() {
+					which = stringset.SsWhich(t, toks, token, end)
+				}
+				efLabelSource(nodes, text, t, rows, pgen, el, which, raw, piece, wmap)
+				for k < port.CellsLen(piece) {
+					port.CellsPush(label, port.CellsAt(piece, k))
+					k += 1
+				}
+			}
+			if kind == contentlist.CiStringFn() {
+				if port.CellsLen(stringsRead) == 0 {
+					if port.CellsLen(kids) > 0 {
+						margin.MgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, strings, names, values)
+					}
+					port.CellsPush(stringsRead, 1)
+				}
+				margin.MgStringOf(t, toks, token, page, strings, names, values, label)
+			}
+			i += 1
+		}
+	}
+	i = 0
+	for i < port.CellsLen(label) {
+		bookmark.BoPushUtf8(data, port.CellsAt(label, i))
+		i += 1
+	}
+	return port.CellsLen(data) - start
+}
+
+func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, geo *port.Cells, prog int32, pages int32, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, marks *port.Cells, data *port.Cells) int32 {
+	var seen *port.Cells = port.NewCells()
+	var stringsRead *port.Cells = port.NewCells()
+	var strings *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var values *port.Cells = port.NewCells()
 	var b int32 = 0
 	for b < dom.NodeCount(nodes) {
 		port.CellsPush(seen, 0)
@@ -391,32 +537,15 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, text *port.Cells, t []byt
 					var q int32 = round.RdFirstPlacement(placed, b)
 					if q >= 0 {
 						var si int32 = usedtext.UtAt(rows, el, usedtext.UsBookmarkState())
-						var state int32 = bookmark.BoOpen()
+						var markState int32 = bookmark.BoOpen()
 						var tp int32 = round.RdFpAt(placed, q, round.RdFpPage())
 						var top int32 = emitloop.EpFlip(geo, prog, tp) - round.RdFpAt(placed, q, round.RdFpBlock())
-						var label *port.Bytes = port.NewBytes()
-						var title *port.Bytes = port.NewBytes()
-						var li int32 = usedtext.UtAt(rows, el, usedtext.UsBookmarkLabel())
-						var j int32 = rowsV[li]
-						var end int32 = j + rowsV[li+1]
-						if kwtable.KwIndex(t, rowsV[si], rowsV[si]+rowsV[si+1], kwtable.KwtBookmarkState()) == 0 {
-							state = bookmark.BoClosed()
+						if kwtable.KwIndex(t, port.CellsAt(rows, si), port.CellsAt(rows, si)+port.CellsAt(rows, si+1), kwtable.KwtBookmarkState()) == 0 {
+							markState = bookmark.BoClosed()
 						}
-						for j < end {
-							port.BytesPush(label, port.BlobU8(t, j))
-							j += 1
-						}
-						stringset.SsGather(nodes, text, el, raw)
-						j = 0
-						for j < port.CellsLen(raw) {
-							EfUtf8(title, port.CellsAt(raw, j))
-							j += 1
-						}
-						var tb []byte = port.BytesBlob(title)
-						var lb []byte = port.BytesBlob(label)
 						var at int32 = port.CellsLen(data)
-						var n int32 = bookmark.BoLabel(data, tb, lb)
-						emitloop.EpBookmarkRow(int32(level), state, tp, top, at, n, marks)
+						var n int32 = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, stringsRead, strings, names, values, data)
+						emitloop.EpBookmarkRow(int32(level), markState, tp, top, at, n, marks)
 					}
 				}
 			}
@@ -447,10 +576,10 @@ func EfFile(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cell
 }
 
 func EfFileFields(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells) int32 {
-	return EfFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, port.NewCells())
+	return EfFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
-func EfFileJob(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells) int32 {
+func EfFileJob(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells) int32 {
 	if pdfdl.PdPages(index) <= 0 {
 		return -1
 	}
@@ -501,7 +630,7 @@ func EfFileJob(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.C
 	if acroform.AfWidgets(fields) > 0 {
 		EfWidgets(geo, prog, fields, annots, tags)
 	}
-	EfBookmarks(boxes, nodes, text, t, rows, placed, geo, prog, marks, mbytes)
+	EfBookmarks(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pdfdl.PdPages(index), kids, pgen, gcx, state, marks, mbytes)
 	if pdfdl.PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, port.NewCells(), port.NewCells(), port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields, job) < 0 {
 		port.CellsDrop(out, 0)
 		return -1
@@ -558,10 +687,10 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 }
 
 func EfEmitBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells) int32 {
-	return EfEmitJob(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, port.NewCells())
+	return EfEmitJob(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
-func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells) int32 {
+func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells) int32 {
 	// `ef-emit-budget` with the job's non-numeric inputs (`nome.pdfjob`):
 	// attachments, encryption, object streams, Factur-X (B4, D1300).
 	sheetplan.IpCheck(settings.SkOf(settings.SkMode()), settings.SkOf(settings.SkUp()), tagged.StEnabled())
@@ -596,7 +725,7 @@ func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radi
 	svgalternative.SlApply(svgprepared, paintimages, tags)
 	EfImageRows(pictures, imgbytes, images)
 	emitloop.EpPagesFields(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields)
-	return EfFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job)
+	return EfFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state)
 }
 
 func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells) int32 {

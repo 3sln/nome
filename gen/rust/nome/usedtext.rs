@@ -547,8 +547,11 @@ pub fn us_container_type() -> i32 {
 pub fn us_container_name() -> i32 {
     return 183;
 }
+pub(crate) fn us_hyphenate_limit_chars() -> i32 {
+    return 184;
+}
 pub fn ut_extra_count() -> i32 {
-    return 51;
+    return 52;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -701,6 +704,9 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 50 {
         return prop_container_name();
     }
+    if field == 51 {
+        return prop_hyphenate_limit_chars();
+    }
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
@@ -745,6 +751,9 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_container_name() {
         return 50;
+    }
+    if prop == prop_hyphenate_limit_chars() {
+        return 51;
     }
     if prop == prop_filter() {
         return 36;
@@ -2090,7 +2099,7 @@ pub fn ut_has_byte(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, 
     }
     return 0;
 }
-pub fn ut_integer(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i64 {
+pub(crate) fn ut_span_integer(t: &[u8], start: i32, to: i32) -> i64 {
     // A slot's answer as CSS's `<integer>` -- an optional sign and
     // ASCII digits, nothing else -- or 2^32 for anything that is not
     // one, including a value outside 32 bits. Every host had used its
@@ -2098,8 +2107,7 @@ pub fn ut_integer(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -
     // any Unicode decimal digit (U+0663 is 3) where the others refuse
     // it, and Go's `strconv.Atoi` reads 64 bits and narrowed after.
     let none: i64 = (65536 as i64) * (65536 as i64);
-    let mut from: i32 = ut_from(t, rows, el, slot);
-    let to: i32 = ut_to(t, rows, el, slot);
+    let mut from: i32 = start;
     let mut neg: i32 = 0;
     let mut v: i64 = 0 as i64;
     if from >= to {
@@ -2135,6 +2143,47 @@ pub fn ut_integer(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -
         return none;
     }
     return v;
+}
+pub fn ut_integer(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i64 {
+    return ut_span_integer(t, ut_from(t, rows, el, slot), ut_to(t, rows, el, slot));
+}
+pub fn ut_hyphen_limits(t: &[u8], rows: &mut crate::port::Cells, el: i32, mut limits: &mut crate::port::Cells) -> i32 {
+    // CSS Text 4 6.3.4: whole word, prefix and suffix, with -1 for auto.
+    // An omitted third value repeats the second.
+    let row: i32 = ut_at(rows, el, us_hyphenate_limit_chars());
+    crate::port::cells_drop(limits, 0);
+    if row >= 0 {
+        let from: i32 = crate::port::cells_at(rows, row);
+        let to: i32 = from + crate::port::cells_at(rows, row + 1);
+        let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut i: i32 = 0;
+        let mut slot: i32 = 0;
+        crate::port::cells_push(limits, -1);
+        crate::port::cells_push(limits, -1);
+        crate::port::cells_push(limits, -1);
+        css_tokenize_range(toks, t, from, to);
+        while (i < crate::port::cells_len(toks)) && (slot < 3) {
+            let kind: i32 = crate::port::cells_at(toks, i);
+            if (kind == ct_ident()) || (kind == ct_number()) {
+                let mut limit: i32 = -1;
+                if kind == ct_number() {
+                    let at: i32 = crate::port::cells_at(toks, i + 1);
+                    let value: i64 = ut_span_integer(t, at, at + crate::port::cells_at(toks, i + 2));
+                    limit = 2147483647;
+                    if (value >= (0 as i64)) && (value <= (2147483647 as i64)) {
+                        limit = value as i32;
+                    }
+                }
+                crate::port::cells_set(limits, slot, limit);
+                if slot == 1 {
+                    crate::port::cells_set(limits, 2, limit);
+                }
+                slot += 1;
+            }
+            i += 3;
+        }
+    }
+    return 0;
 }
 pub fn ut_cq_fold(c: i32) -> i32 {
     if c >= 65 {

@@ -10,18 +10,19 @@ pub(crate) fn which(b: &[u8]) -> i32 {
     return ss_which(b, t, 0, crate::port::cells_len(t));
 }
 #[test]
-fn test_the_four_keywords() {
+fn test_the_five_keywords() {
     crate::port::assert_eq(which(&crate::port::text_blob("content(text)")[..]), ss_text(), "text");
     crate::port::assert_eq(which(&crate::port::text_blob("content(before)")[..]), ss_before(), "before");
     crate::port::assert_eq(which(&crate::port::text_blob("content(after)")[..]), ss_after(), "after");
     crate::port::assert_eq(which(&crate::port::text_blob("content(first-letter)")[..]), ss_first_letter(), "first-letter");
+    crate::port::assert_eq(which(&crate::port::text_blob("content(marker)")[..]), ss_marker(), "marker");
 }
 #[test]
 fn test_the_default_and_the_unknown() {
     crate::port::assert_eq(which(&crate::port::text_blob("content()")[..]), ss_default(), "empty parentheses are the default");
     crate::port::assert_eq(ss_default(), ss_text(), "and the default is text");
     crate::port::assert_eq(which(&crate::port::text_blob("content( after )")[..]), ss_after(), "whitespace around the argument is not part of it");
-    crate::port::assert_eq(which(&crate::port::text_blob("content(marker)")[..]), -1, "an argument this does not name is -1");
+    crate::port::assert_eq(which(&crate::port::text_blob("content(other)")[..]), -1, "an argument this does not name is -1");
     crate::port::assert_eq(which(&crate::port::text_blob("content(texts)")[..]), -1, "and a longer word is not the keyword");
     crate::port::assert_eq(which(&crate::port::text_blob("content(tex)")[..]), -1, "nor a shorter one");
 }

@@ -533,8 +533,11 @@ public final class Usedtext {
     public static int usContainerName() {
         return 183;
     }
+    public static int usHyphenateLimitChars() {
+        return 184;
+    }
     public static int utExtraCount() {
-        return 51;
+        return 52;
     }
     public static int utExtraProp(int field) {
         if (field == 0) {
@@ -687,6 +690,9 @@ public final class Usedtext {
         if (field == 50) {
             return Props.propContainerName();
         }
+        if (field == 51) {
+            return Props.propHyphenateLimitChars();
+        }
         return Props.propColumnSpan();
     }
     public static int utExtraField(int prop) {
@@ -731,6 +737,9 @@ public final class Usedtext {
         }
         if (prop == Props.propContainerName()) {
             return 50;
+        }
+        if (prop == Props.propHyphenateLimitChars()) {
+            return 51;
         }
         if (prop == Props.propFilter()) {
             return 36;
@@ -2076,7 +2085,7 @@ public final class Usedtext {
         }
         return 0;
     }
-    public static long utInteger(byte[] t, nome.Port.Cells rows, int el, int slot) {
+    public static long utSpanInteger(byte[] t, int start, int to) {
         // A slot's answer as CSS's `<integer>` -- an optional sign and
         // ASCII digits, nothing else -- or 2^32 for anything that is not
         // one, including a value outside 32 bits. Every host had used its
@@ -2084,8 +2093,7 @@ public final class Usedtext {
         // any Unicode decimal digit (U+0663 is 3) where the others refuse
         // it, and Go's `strconv.Atoi` reads 64 bits and narrowed after.
         long none = ((long) 65536) * ((long) 65536);
-        int from = utFrom(t, rows, el, slot);
-        int to = utTo(t, rows, el, slot);
+        int from = start;
         int neg = 0;
         long v = (long) 0;
         if (from >= to) {
@@ -2121,6 +2129,47 @@ public final class Usedtext {
             return none;
         }
         return v;
+    }
+    public static long utInteger(byte[] t, nome.Port.Cells rows, int el, int slot) {
+        return utSpanInteger(t, utFrom(t, rows, el, slot), utTo(t, rows, el, slot));
+    }
+    public static int utHyphenLimits(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells limits) {
+        // CSS Text 4 6.3.4: whole word, prefix and suffix, with -1 for auto.
+        // An omitted third value repeats the second.
+        int row = utAt(rows, el, usHyphenateLimitChars());
+        nome.Port.cellsDrop(limits, 0);
+        if (row >= 0) {
+            int from = nome.Port.cellsAt(rows, row);
+            int to = from + nome.Port.cellsAt(rows, row + 1);
+            nome.Port.Cells toks = nome.Port.newCells();
+            int i = 0;
+            int slot = 0;
+            nome.Port.cellsPush(limits, -1);
+            nome.Port.cellsPush(limits, -1);
+            nome.Port.cellsPush(limits, -1);
+            Csstokens.cssTokenizeRange(toks, t, from, to);
+            while ((i < nome.Port.cellsLen(toks)) && (slot < 3)) {
+                int kind = nome.Port.cellsAt(toks, i);
+                if ((kind == Csstokens.ctIdent()) || (kind == Csstokens.ctNumber())) {
+                    int limit = -1;
+                    if (kind == Csstokens.ctNumber()) {
+                        int at = nome.Port.cellsAt(toks, i + 1);
+                        long value = utSpanInteger(t, at, at + nome.Port.cellsAt(toks, i + 2));
+                        limit = 2147483647;
+                        if ((value >= ((long) 0)) && (value <= ((long) 2147483647))) {
+                            limit = (int) value;
+                        }
+                    }
+                    nome.Port.cellsSet(limits, slot, limit);
+                    if (slot == 1) {
+                        nome.Port.cellsSet(limits, 2, limit);
+                    }
+                    slot += 1;
+                }
+                i += 3;
+            }
+        }
+        return 0;
     }
     public static int utCqFold(int c) {
         if (c >= 65) {

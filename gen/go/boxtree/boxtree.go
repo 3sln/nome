@@ -1069,7 +1069,7 @@ func PgWrapper(pgen *port.Cells, node int32, which int32) int32 {
 	return pgCell(pgen, node, PgWrappers(), which) - 1
 }
 
-func pgTextNode(pgen *port.Cells, node int32, which int32) int32 {
+func PgTextNode(pgen *port.Cells, node int32, which int32) int32 {
 	// The FIRST content node of a pseudo-element's content, or -1 -- and
 	// the cell holds the node PLUS ONE so that an empty arena, which is
 	// all zeroes, reads as no content rather than as the document node.
@@ -1200,7 +1200,7 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 		return 0
 	}
 	if which >= PgFootnoteCall() {
-		var pseudo int32 = pgTextNode(pgen, node, which)
+		var pseudo int32 = PgTextNode(pgen, node, which)
 		if pseudo >= 0 {
 			var pb int32 = bxAdd(boxes, pseudo, outer, display.ItFlow(), 0)
 			port.CellsPush(scratch, pb)
@@ -1273,7 +1273,7 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 	} else {
 		port.CellsPush(scratch, b)
 		var first int32 = port.CellsLen(kids)
-		var head int32 = pgTextNode(pgen, node, which)
+		var head int32 = PgTextNode(pgen, node, which)
 		if wrapper >= 0 {
 			head = dom.NodeAt(nodes, wrapper, dom.NfFirst())
 		}
@@ -1318,7 +1318,7 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	// so the anonymous-block pass groups them with its siblings and
 	// nothing here knows how many there were.
 	if mine == PgText() {
-		contentRun(boxes, scratch, nodes, disp, pgTextNode(pgen, node, PgSelf()))
+		contentRun(boxes, scratch, nodes, disp, PgTextNode(pgen, node, PgSelf()))
 	}
 	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgAfter())
 	var n0 int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
@@ -1697,7 +1697,7 @@ func markerBox(boxes *port.Cells, kids *port.Cells, disp *port.Cells, pgen *port
 		return -1
 	}
 	var first int32 = port.CellsLen(kids)
-	var n int32 = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, PgMarker()))
+	var n int32 = contentRun(boxes, kids, nodes, disp, PgTextNode(pgen, node, PgMarker()))
 	// AND ITS OUTER TYPE IS THE POSITION'S. 3.5 makes an `outside`
 	// marker a block-level box beside the principal box and an
 	// `inside` one `an inline box at the start of the contents` -- so

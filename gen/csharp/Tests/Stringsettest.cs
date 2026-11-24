@@ -11,18 +11,19 @@ public static class Stringsettest {
         return Stringset.SsWhich(b, t, 0, nome.Port.CellsLen(t));
     }
     [Xunit.Fact]
-    public static void TestTheFourKeywords() {
+    public static void TestTheFiveKeywords() {
         nome.Port.AssertEq(Which(nome.Port.TextBlob("content(text)")), Stringset.SsText(), "text");
         nome.Port.AssertEq(Which(nome.Port.TextBlob("content(before)")), Stringset.SsBefore(), "before");
         nome.Port.AssertEq(Which(nome.Port.TextBlob("content(after)")), Stringset.SsAfter(), "after");
         nome.Port.AssertEq(Which(nome.Port.TextBlob("content(first-letter)")), Stringset.SsFirstLetter(), "first-letter");
+        nome.Port.AssertEq(Which(nome.Port.TextBlob("content(marker)")), Stringset.SsMarker(), "marker");
     }
     [Xunit.Fact]
     public static void TestTheDefaultAndTheUnknown() {
         nome.Port.AssertEq(Which(nome.Port.TextBlob("content()")), Stringset.SsDefault(), "empty parentheses are the default");
         nome.Port.AssertEq(Stringset.SsDefault(), Stringset.SsText(), "and the default is text");
         nome.Port.AssertEq(Which(nome.Port.TextBlob("content( after )")), Stringset.SsAfter(), "whitespace around the argument is not part of it");
-        nome.Port.AssertEq(Which(nome.Port.TextBlob("content(marker)")), -1, "an argument this does not name is -1");
+        nome.Port.AssertEq(Which(nome.Port.TextBlob("content(other)")), -1, "an argument this does not name is -1");
         nome.Port.AssertEq(Which(nome.Port.TextBlob("content(texts)")), -1, "and a longer word is not the keyword");
         nome.Port.AssertEq(Which(nome.Port.TextBlob("content(tex)")), -1, "nor a shorter one");
     }

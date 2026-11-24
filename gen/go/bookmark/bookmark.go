@@ -352,7 +352,7 @@ func boWhite(c int32) int32 {
 	return 0
 }
 
-func boPushUtf8(out *port.Cells, cp int32) int32 {
+func BoPushUtf8(out *port.Cells, cp int32) int32 {
 	if cp < 128 {
 		return port.CellsPush(out, cp)
 	}
@@ -439,7 +439,7 @@ func BoLabel(out *port.Cells, text []byte, value []byte) int32 {
 				var m int32 = csstokens.TextDecode(value, at, at+span, cps)
 				var j int32 = 0
 				for j < m {
-					boPushUtf8(out, port.CellsAt(cps, j))
+					BoPushUtf8(out, port.CellsAt(cps, j))
 					j += 1
 				}
 			}

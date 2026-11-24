@@ -16,18 +16,19 @@ func which(b []byte) int32 {
 	return stringset.SsWhich(b, t, 0, port.CellsLen(t))
 }
 
-func TestTheFourKeywords(t *testing.T) {
+func TestTheFiveKeywords(t *testing.T) {
 	port.AssertEq(t, which(port.TextBlob("content(text)")), stringset.SsText(), "text")
 	port.AssertEq(t, which(port.TextBlob("content(before)")), stringset.SsBefore(), "before")
 	port.AssertEq(t, which(port.TextBlob("content(after)")), stringset.SsAfter(), "after")
 	port.AssertEq(t, which(port.TextBlob("content(first-letter)")), stringset.SsFirstLetter(), "first-letter")
+	port.AssertEq(t, which(port.TextBlob("content(marker)")), stringset.SsMarker(), "marker")
 }
 
 func TestTheDefaultAndTheUnknown(t *testing.T) {
 	port.AssertEq(t, which(port.TextBlob("content()")), stringset.SsDefault(), "empty parentheses are the default")
 	port.AssertEq(t, stringset.SsDefault(), stringset.SsText(), "and the default is text")
 	port.AssertEq(t, which(port.TextBlob("content( after )")), stringset.SsAfter(), "whitespace around the argument is not part of it")
-	port.AssertEq(t, which(port.TextBlob("content(marker)")), -1, "an argument this does not name is -1")
+	port.AssertEq(t, which(port.TextBlob("content(other)")), -1, "an argument this does not name is -1")
 	port.AssertEq(t, which(port.TextBlob("content(texts)")), -1, "and a longer word is not the keyword")
 	port.AssertEq(t, which(port.TextBlob("content(tex)")), -1, "nor a shorter one")
 }

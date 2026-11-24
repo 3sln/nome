@@ -326,7 +326,7 @@ public static class Bookmark {
         }
         return 0;
     }
-    internal static int BoPushUtf8(nome.Port.Cells @out, int cp) {
+    public static int BoPushUtf8(nome.Port.Cells @out, int cp) {
         if (cp < 128) {
             return nome.Port.CellsPush(@out, cp);
         }

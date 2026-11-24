@@ -659,10 +659,24 @@ pub(crate) fn ln_letter(cp: i32, dictionary: i32) -> i32 {
     }
     return 0;
 }
-pub fn ln_hyphens_in(text: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut out: &mut crate::port::Cells, from: i32, to: i32, dictionary: i32, left: i32, right: i32) -> i32 {
+pub(crate) fn ln_hyphen_characters(text: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // CSS Text 4 6.3.4 excludes nonspacing marks and punctuation.
+    let mut i: i32 = from;
+    let mut count: i32 = 0;
+    while i < to {
+        let cls: i32 = uc_class_of(crate::port::cells_at(text, i));
+        if (cls != 6) && ((cls < 12) || (cls > 18)) {
+            count += 1;
+        }
+        i += 1;
+    }
+    return count;
+}
+pub fn ln_hyphens_in(text: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut out: &mut crate::port::Cells, from: i32, to: i32, dictionary: i32, left: i32, right: i32, minimum: i32) -> i32 {
     // Append automatic break indices for a same-language span. Skip words
     // straddling a language change. These are positions into the source,
     // and only grapheme boundaries may become break opportunities.
+    // A negative minimum keeps the dictionary's own character counts.
     let mut i: i32 = from;
     let n: i32 = crate::port::cells_len(text);
     while i < to {
@@ -691,15 +705,31 @@ pub fn ln_hyphens_in(text: &mut crate::port::Cells, mut word: &mut crate::port::
                     whole = 0;
                 }
             }
-            if (whole == 1) && ((end - i) >= (left + right)) {
-                hy_breaks_in(word, dotted, got, left, right, dictionary);
-                let mut k: i32 = 0;
-                while k < crate::port::cells_len(got) {
-                    let at: i32 = i + crate::port::cells_at(got, k);
-                    if (dictionary == 0) || (gr_break_from(text, i, at) == 1) {
-                        crate::port::cells_push(out, at);
+            if whole == 1 {
+                let mut length: i32 = end - i;
+                if minimum >= 0 {
+                    length = ln_hyphen_characters(text, i, end);
+                }
+                if (length >= minimum) && ((length - left) >= right) {
+                    hy_breaks_in(word, dotted, got, left, right, dictionary);
+                    let mut k: i32 = 0;
+                    let mut prefix: i32 = 0;
+                    let mut counted_to: i32 = i;
+                    while k < crate::port::cells_len(got) {
+                        let at: i32 = i + crate::port::cells_at(got, k);
+                        let mut enough: i32 = 1;
+                        if minimum >= 0 {
+                            prefix += ln_hyphen_characters(text, counted_to, at);
+                            counted_to = at;
+                            if (at <= i) || (at >= end) || (prefix < left) || ((length - prefix) < right) {
+                                enough = 0;
+                            }
+                        }
+                        if (enough == 1) && ((dictionary == 0) || (gr_break_from(text, i, at) == 1)) {
+                            crate::port::cells_push(out, at);
+                        }
+                        k += 1;
                     }
-                    k += 1;
                 }
             }
             i = end;
@@ -712,7 +742,8 @@ pub fn ln_hyphens(text: &mut crate::port::Cells, mut word: &mut crate::port::Cel
     if mode != ln_hy_auto() {
         return 0;
     }
-    return ln_hyphens_in(text, word, dotted, got, out, 0, crate::port::cells_len(text), 0, left, right);
+    let to: i32 = crate::port::cells_len(text);
+    return ln_hyphens_in(text, word, dotted, got, out, 0, to, 0, left, right, -1);
 }
 pub(crate) fn ln_has_point(hyps: &mut crate::port::Cells, at: i32) -> i32 {
     // Is `at` one of the hyphenation points? A SCAN, because a

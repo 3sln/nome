@@ -485,13 +485,39 @@ func TpLinkOf(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tel int32,
 	return -1
 }
 
-func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, cps *port.Cells, owner *port.Cells, el int32, out *port.Cells) int32 {
+func tpHyphenSpan(cps *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, from int32, to int32, dict int32, limits *port.Cells) int32 {
+	limitsV := limits.V
+	var leading int32 = hyphen.HyLeft(dict)
+	var trailing int32 = hyphen.HyRight(dict)
+	var whole int32 = -1
+	if int32(len(limitsV)) > 0 {
+		var wantWhole int32 = limitsV[0]
+		var wantLeading int32 = limitsV[1]
+		var wantTrailing int32 = limitsV[2]
+		if (wantWhole >= 0) || (wantLeading >= 0) || (wantTrailing >= 0) {
+			whole = leading + trailing
+			if wantWhole >= 0 {
+				whole = wantWhole
+			}
+			if wantLeading >= 0 {
+				leading = wantLeading
+			}
+			if wantTrailing >= 0 {
+				trailing = wantTrailing
+			}
+		}
+	}
+	return lines.LnHyphensIn(cps, word, dotted, got, out, from, to, dict, leading, trailing, whole)
+}
+
+func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, cps *port.Cells, owner *port.Cells, t []byte, rows *port.Cells, el int32, out *port.Cells) int32 {
 	cpsV := cps.V
 	ownerV := owner.V
 	// Merge adjacent runs of the same content language before word
 	// finding, so styling alone never creates a word boundary.
 	var n int32 = int32(len(cpsV))
 	var base int32 = usedtext.UtHyphenLanguage(nodes, attrs, text, el)
+	var limits *port.Cells = port.NewCells()
 	var word *port.Cells = port.NewCells()
 	var dotted *port.Cells = port.NewCells()
 	var got *port.Cells = port.NewCells()
@@ -499,6 +525,7 @@ func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	var dict int32 = -1
 	var previous int32 = -2
 	var i int32 = 0
+	usedtext.UtHyphenLimits(t, rows, el, limits)
 	for i < n {
 		var id int32 = ownerV[i]
 		if id != previous {
@@ -511,7 +538,7 @@ func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 			}
 			if dict != next {
 				if dict >= 0 {
-					lines.LnHyphensIn(cps, word, dotted, got, out, from, i, dict, hyphen.HyLeft(dict), hyphen.HyRight(dict))
+					tpHyphenSpan(cps, word, dotted, got, out, from, i, dict, limits)
 				}
 				from = i
 				dict = next
@@ -521,7 +548,7 @@ func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		i += 1
 	}
 	if dict >= 0 {
-		lines.LnHyphensIn(cps, word, dotted, got, out, from, n, dict, hyphen.HyLeft(dict), hyphen.HyRight(dict))
+		tpHyphenSpan(cps, word, dotted, got, out, from, n, dict, limits)
 	}
 	return port.CellsLen(out)
 }
@@ -2026,7 +2053,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		if banded == 0 {
 			var hyps *port.Cells = port.NewCells()
 			if hmode == lines.LnHyAuto() {
-				if tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, el, hyps) > 0 {
+				if tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, hyps) > 0 {
 					var hsize int32 = usedlen.UlFontSize(sizes, el, root)
 					hglyph = para.PaHyphenGlyph((faces)[pface])
 					if hsize > 0 {

@@ -1989,6 +1989,9 @@ public final class Props {
     public static int propHyphens() {
         return 241;
     }
+    public static int propHyphenateLimitChars() {
+        return 240;
+    }
     public static int propTextTransform() {
         return 458;
     }

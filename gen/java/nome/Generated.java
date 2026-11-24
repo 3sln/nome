@@ -1997,6 +1997,28 @@ public final class Generated {
         }
         return nome.Port.cellsLen(cno) / 2;
     }
+    public static int gnBookmarkNames(nome.Port.Cells style, byte[] t, nome.Port.Cells rows, nome.Port.Cells cnm, nome.Port.Cells cno) {
+        // Intern counters from computed bookmark labels before resolving
+        // the counter tree. Only a declaration can name a counter.
+        nome.Port.Cells toks = nome.Port.newCells();
+        int r = 0;
+        while (r < Computed.svCount(style)) {
+            if (Computed.svAt(style, r, Computed.vfProp()) == Props.propBookmarkLabel()) {
+                int el = Computed.svAt(style, r, Computed.vfEl());
+                int at = Usedtext.utAt(rows, el, Usedtext.usBookmarkLabel());
+                if (at >= 0) {
+                    int from = nome.Port.cellsAt(rows, at);
+                    int to = from + nome.Port.cellsAt(rows, at + 1);
+                    nome.Port.cellsDrop(toks, 0);
+                    Csstokens.cssTokenizeRange(toks, t, from, to);
+                    int count = nome.Port.cellsLen(toks);
+                    gnNoteNames(t, toks, count, cnm, cno);
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
     public static int gnDeferred(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pb, nome.Port.Cells ib, nome.Port.Cells pa, nome.Port.Cells ia, nome.Port.Cells pm, nome.Port.Cells im, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells dfr, nome.Port.Cells cnm, nome.Port.Cells cno, nome.Port.Cells gcx, int notes) {
         // The counters resolved over the rows into `gcx`, then every
         // deferred slot's nodes in TREE ORDER: per element its `::marker`,
@@ -2190,6 +2212,7 @@ public final class Generated {
         }
         if (n > 0) {
             gnStringSetNames(cel, t, rows, cnm, cno);
+            gnBookmarkNames(style, t, rows, cnm, cno);
         }
         p = 0;
         while (p < n) {
@@ -2495,6 +2518,13 @@ public final class Generated {
         }
         return 1;
     }
+    public static int gnFlContainer(byte[] t, nome.Port.Cells rows, int el) {
+        // The block containers that can have a first-letter pseudo.
+        if (((Usedtext.utBlank(t, rows, el, Usedtext.usDisplay()) == 0) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFlexOrGrid()) < 0)) && ((Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) != 3) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteAtomic()) < 0))) {
+            return 1;
+        }
+        return 0;
+    }
     public static int gnFlFind(nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int el, int depth) {
         // The text node holding `el`'s first letter: the first non-blank
         // text in tree order, entering inline and block children alike
@@ -2542,6 +2572,13 @@ public final class Generated {
             c = Dom.nodeAt(nodes, c, Dom.nfNext());
         }
         return -1;
+    }
+    public static int gnFlLead(nome.Port.Cells text, int start, int end) {
+        int at = start;
+        while ((at < end) && (gnFlSpace(nome.Port.cellsAt(text, at)) == 1)) {
+            at += 1;
+        }
+        return at;
     }
     public static int gnPgRepoint(nome.Port.Cells pgen, int el, int was, int now) {
         // A node put before a ::before's or ::after's first content node
@@ -2599,7 +2636,7 @@ public final class Generated {
                 // A BLOCK CONTAINER'S, not an inline's: `display`
                 // blank or `inline` or an atomic inline has none, nor a
                 // flex or grid container (P8.9 CD31, css-flexbox-1 4).
-                if (((Usedtext.utBlank(t, rows, el, Usedtext.usDisplay()) == 0) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFlexOrGrid()) < 0)) && ((Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteWord()) != 3) && (Usedtext.utWord(t, rows, el, Usedtext.usDisplay(), Kwtable.kwtFootnoteAtomic()) < 0))) {
+                if (gnFlContainer(t, rows, el) == 1) {
                     int bw = Boxtree.pgWrapper(pgen, el, 0);
                     int tn = -1;
                     if (bw >= 0) {
@@ -2614,10 +2651,7 @@ public final class Generated {
                         int s = Dom.nodeAt(nodes, tn, Dom.nfStart());
                         int n = Dom.nodeAt(nodes, tn, Dom.nfSpan());
                         int up = Dom.nodeAt(nodes, tn, Dom.nfParent());
-                        int lead = 0;
-                        while ((lead < n) && (gnFlSpace(nome.Port.cellsAt(text, s + lead)) == 1)) {
-                            lead += 1;
-                        }
+                        int lead = gnFlLead(text, s, s + n) - s;
                         int ext = Firstletter.flExtent(text, s + lead, s + n);
                         if (ext > 0) {
                             int nameAt = nome.Port.cellsLen(text);

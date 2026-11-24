@@ -823,7 +823,8 @@ public final class Document {
 
     void emitFile(nome.Projection p, nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, nome.Port.Cells out, nome.Port.Cells job) {
         p.emitFile(paint, pictures, bgBase, faceBlobs(), boxes, nodes, attrs, text, utText, utRows,
-            baseURL().getBytes(java.nio.charset.StandardCharsets.UTF_8), linkRows, out, limitCounters, cw[8], job);
+            baseURL().getBytes(java.nio.charset.StandardCharsets.UTF_8), linkRows, out, limitCounters, cw[8], job,
+            boxKids, pgen, gcx);
     }
 
     /** The paint inputs every page reads, {@code epPaintInputs} (HK.4): the

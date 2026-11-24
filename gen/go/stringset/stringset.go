@@ -26,6 +26,10 @@ func SsFirstLetter() int32 {
 	return 3
 }
 
+func SsMarker() int32 {
+	return 4
+}
+
 func SsDefault() int32 {
 	// §1.1.1.1: `text ... This is the default value`, which is what a
 	// `content()` with no argument asks for.
@@ -78,6 +82,24 @@ func ssWordByte(which int32, k int32) int32 {
 		}
 		return 114
 	}
+	if which == 4 {
+		if k == 0 {
+			return 109
+		}
+		if k == 1 {
+			return 97
+		}
+		if k == 2 {
+			return 114
+		}
+		if k == 3 {
+			return 107
+		}
+		if k == 4 {
+			return 101
+		}
+		return 114
+	}
 	if k == 0 {
 		return 102
 	}
@@ -124,6 +146,9 @@ func ssWordSize(which int32) int32 {
 	if which == 2 {
 		return 5
 	}
+	if which == 4 {
+		return 6
+	}
 	return 12
 }
 
@@ -158,7 +183,7 @@ func ssWordIs(b []byte, from int32, to int32, which int32) int32 {
 func SsWhich(b []byte, toks *port.Cells, t int32, end int32) int32 {
 	toksV := toks.V
 	// Which content a `content(...)` function token at `t` asks for:
-	// `ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, the default
+	// `ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, `ss-marker`, the default
 	// when the parentheses are empty, or -1 for an argument it does not
 	// name. The first identifier before the closing parenthesis decides.
 	var i int32 = t + 3
@@ -171,7 +196,7 @@ func SsWhich(b []byte, toks *port.Cells, t int32, end int32) int32 {
 			var from int32 = toksV[i+1]
 			var to int32 = toksV[i+1] + toksV[i+2]
 			var w int32 = 0
-			for w < 4 {
+			for w < 5 {
 				if ssWordIs(b, from, to, w) == 1 {
 					return w
 				}

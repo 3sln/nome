@@ -462,11 +462,35 @@ pub fn tp_link_of(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     }
     return -1;
 }
-pub(crate) fn tp_hyphen_points(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_hyphen_span(cps: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut out: &mut crate::port::Cells, from: i32, to: i32, dict: i32, limits: &mut crate::port::Cells) -> i32 {
+    let mut leading: i32 = hy_left(dict);
+    let mut trailing: i32 = hy_right(dict);
+    let mut whole: i32 = -1;
+    if crate::port::cells_len(limits) > 0 {
+        let want_whole: i32 = crate::port::cells_at(limits, 0);
+        let want_leading: i32 = crate::port::cells_at(limits, 1);
+        let want_trailing: i32 = crate::port::cells_at(limits, 2);
+        if (want_whole >= 0) || (want_leading >= 0) || (want_trailing >= 0) {
+            whole = leading + trailing;
+            if want_whole >= 0 {
+                whole = want_whole;
+            }
+            if want_leading >= 0 {
+                leading = want_leading;
+            }
+            if want_trailing >= 0 {
+                trailing = want_trailing;
+            }
+        }
+    }
+    return ln_hyphens_in(cps, word, dotted, got, out, from, to, dict, leading, trailing, whole);
+}
+pub(crate) fn tp_hyphen_points(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Merge adjacent runs of the same content language before word
     // finding, so styling alone never creates a word boundary.
     let n: i32 = crate::port::cells_len(cps);
     let base: i32 = ut_hyphen_language(nodes, attrs, text, el);
+    let limits: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let word: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let dotted: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -474,6 +498,7 @@ pub(crate) fn tp_hyphen_points(boxes: &mut crate::port::Cells, nodes: &mut crate
     let mut dict: i32 = -1;
     let mut previous: i32 = -2;
     let mut i: i32 = 0;
+    ut_hyphen_limits(t, rows, el, limits);
     while i < n {
         let id: i32 = crate::port::cells_at(owner, i);
         if id != previous {
@@ -486,7 +511,7 @@ pub(crate) fn tp_hyphen_points(boxes: &mut crate::port::Cells, nodes: &mut crate
             }
             if dict != next {
                 if dict >= 0 {
-                    ln_hyphens_in(cps, word, dotted, got, out, from, i, dict, hy_left(dict), hy_right(dict));
+                    tp_hyphen_span(cps, word, dotted, got, out, from, i, dict, limits);
                 }
                 from = i;
                 dict = next;
@@ -496,7 +521,7 @@ pub(crate) fn tp_hyphen_points(boxes: &mut crate::port::Cells, nodes: &mut crate
         i += 1;
     }
     if dict >= 0 {
-        ln_hyphens_in(cps, word, dotted, got, out, from, n, dict, hy_left(dict), hy_right(dict));
+        tp_hyphen_span(cps, word, dotted, got, out, from, n, dict, limits);
     }
     return crate::port::cells_len(out);
 }
@@ -1928,7 +1953,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         if banded == 0 {
             let hyps: &mut crate::port::Cells = &mut crate::port::Cells::new();
             if hmode == ln_hy_auto() {
-                if tp_hyphen_points(boxes, nodes, attrs, text, cps, owner, el, hyps) > 0 {
+                if tp_hyphen_points(boxes, nodes, attrs, text, cps, owner, t, rows, el, hyps) > 0 {
                     let hsize: i32 = ul_font_size(sizes, el, root);
                     hglyph = pa_hyphen_glyph((faces)[(pface) as usize]);
                     if hsize > 0 {

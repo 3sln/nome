@@ -2027,6 +2027,28 @@ pub(crate) fn gn_string_set_names(cel: &mut crate::port::Cells, t: &[u8], rows: 
     }
     return crate::port::cells_len(cno) / 2;
 }
+pub(crate) fn gn_bookmark_names(style: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut cnm: &mut crate::port::Cells, mut cno: &mut crate::port::Cells) -> i32 {
+    // Intern counters from computed bookmark labels before resolving
+    // the counter tree. Only a declaration can name a counter.
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = 0;
+    while r < sv_count(style) {
+        if sv_at(style, r, vf_prop()) == prop_bookmark_label() {
+            let el: i32 = sv_at(style, r, vf_el());
+            let at: i32 = ut_at(rows, el, us_bookmark_label());
+            if at >= 0 {
+                let from: i32 = crate::port::cells_at(rows, at);
+                let to: i32 = from + crate::port::cells_at(rows, at + 1);
+                crate::port::cells_drop(toks, 0);
+                css_tokenize_range(toks, t, from, to);
+                let count: i32 = crate::port::cells_len(toks);
+                gn_note_names(t, toks, count, cnm, cno);
+            }
+        }
+        r += 1;
+    }
+    return 0;
+}
 pub fn gn_deferred(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pb: &mut crate::port::Cells, ib: &mut crate::port::Cells, pa: &mut crate::port::Cells, ia: &mut crate::port::Cells, pm: &mut crate::port::Cells, im: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, dfr: &mut crate::port::Cells, cnm: &mut crate::port::Cells, cno: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells, notes: i32) -> i32 {
     // The counters resolved over the rows into `gcx`, then every
     // deferred slot's nodes in TREE ORDER: per element its `::marker`,
@@ -2220,6 +2242,7 @@ pub(crate) fn gn_base(style: &mut crate::port::Cells, index: &mut crate::port::C
     }
     if n > 0 {
         gn_string_set_names(cel, t, rows, cnm, cno);
+        gn_bookmark_names(style, t, rows, cnm, cno);
     }
     p = 0;
     while p < n {
@@ -2525,7 +2548,14 @@ pub(crate) fn gn_fl_blank(nodes: &mut crate::port::Cells, text: &mut crate::port
     }
     return 1;
 }
-pub(crate) fn gn_fl_find(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32, depth: i32) -> i32 {
+pub fn gn_fl_container(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // The block containers that can have a first-letter pseudo.
+    if ((ut_blank(t, rows, el, us_display()) == 0) && (ut_word(t, rows, el, us_display(), kwt_flex_or_grid()) < 0)) && ((ut_word(t, rows, el, us_display(), kwt_footnote_word()) != 3) && (ut_word(t, rows, el, us_display(), kwt_footnote_atomic()) < 0)) {
+        return 1;
+    }
+    return 0;
+}
+pub fn gn_fl_find(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32, depth: i32) -> i32 {
     // The text node holding `el`'s first letter: the first non-blank
     // text in tree order, entering inline and block children alike
     // (the first formatted line may be a descendant block's, 2.2.2),
@@ -2572,6 +2602,13 @@ pub(crate) fn gn_fl_find(nodes: &mut crate::port::Cells, text: &mut crate::port:
         c = node_at(nodes, c, nf_next());
     }
     return -1;
+}
+pub fn gn_fl_lead(text: &mut crate::port::Cells, start: i32, end: i32) -> i32 {
+    let mut at: i32 = start;
+    while (at < end) && (gn_fl_space(crate::port::cells_at(text, at)) == 1) {
+        at += 1;
+    }
+    return at;
 }
 pub(crate) fn gn_pg_repoint(mut pgen: &mut crate::port::Cells, el: i32, was: i32, now: i32) -> i32 {
     // A node put before a ::before's or ::after's first content node
@@ -2629,7 +2666,7 @@ pub(crate) fn gn_first_letters(mut style: &mut crate::port::Cells, mut index: &m
             // A BLOCK CONTAINER'S, not an inline's: `display`
             // blank or `inline` or an atomic inline has none, nor a
             // flex or grid container (P8.9 CD31, css-flexbox-1 4).
-            if ((ut_blank(t, rows, el, us_display()) == 0) && (ut_word(t, rows, el, us_display(), kwt_flex_or_grid()) < 0)) && ((ut_word(t, rows, el, us_display(), kwt_footnote_word()) != 3) && (ut_word(t, rows, el, us_display(), kwt_footnote_atomic()) < 0)) {
+            if gn_fl_container(t, rows, el) == 1 {
                 let bw: i32 = pg_wrapper(pgen, el, 0);
                 let mut tn: i32 = -1;
                 if bw >= 0 {
@@ -2644,10 +2681,7 @@ pub(crate) fn gn_first_letters(mut style: &mut crate::port::Cells, mut index: &m
                     let s: i32 = node_at(nodes, tn, nf_start());
                     let n: i32 = node_at(nodes, tn, nf_span());
                     let up: i32 = node_at(nodes, tn, nf_parent());
-                    let mut lead: i32 = 0;
-                    while (lead < n) && (gn_fl_space(crate::port::cells_at(text, s + lead)) == 1) {
-                        lead += 1;
-                    }
+                    let lead: i32 = gn_fl_lead(text, s, s + n) - s;
                     let ext: i32 = fl_extent(text, s + lead, s + n);
                     if ext > 0 {
                         let name_at: i32 = crate::port::cells_len(text);

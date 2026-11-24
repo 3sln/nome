@@ -655,10 +655,24 @@ public static class Lines {
         }
         return 0;
     }
-    public static int LnHyphensIn(nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells @out, int from, int to, int dictionary, int left, int right) {
+    internal static int LnHyphenCharacters(nome.Port.Cells text, int from, int to) {
+        // CSS Text 4 6.3.4 excludes nonspacing marks and punctuation.
+        int i = from;
+        int count = 0;
+        while (i < to) {
+            int cls = Uctable.UcClassOf(nome.Port.CellsAt(text, i));
+            if ((cls != 6) && ((cls < 12) || (cls > 18))) {
+                count += 1;
+            }
+            i += 1;
+        }
+        return count;
+    }
+    public static int LnHyphensIn(nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells @out, int from, int to, int dictionary, int left, int right, int minimum) {
         // Append automatic break indices for a same-language span. Skip words
         // straddling a language change. These are positions into the source,
         // and only grapheme boundaries may become break opportunities.
+        // A negative minimum keeps the dictionary's own character counts.
         int i = from;
         int n = nome.Port.CellsLen(text);
         while (i < to) {
@@ -687,15 +701,31 @@ public static class Lines {
                         whole = 0;
                     }
                 }
-                if ((whole == 1) && ((end - i) >= (left + right))) {
-                    Hyphen.HyBreaksIn(word, dotted, got, left, right, dictionary);
-                    int k = 0;
-                    while (k < nome.Port.CellsLen(got)) {
-                        int at = i + nome.Port.CellsAt(got, k);
-                        if ((dictionary == 0) || (Graphemes.GrBreakFrom(text, i, at) == 1)) {
-                            nome.Port.CellsPush(@out, at);
+                if (whole == 1) {
+                    int length = end - i;
+                    if (minimum >= 0) {
+                        length = LnHyphenCharacters(text, i, end);
+                    }
+                    if ((length >= minimum) && ((length - left) >= right)) {
+                        Hyphen.HyBreaksIn(word, dotted, got, left, right, dictionary);
+                        int k = 0;
+                        int prefix = 0;
+                        int countedTo = i;
+                        while (k < nome.Port.CellsLen(got)) {
+                            int at = i + nome.Port.CellsAt(got, k);
+                            int enough = 1;
+                            if (minimum >= 0) {
+                                prefix += LnHyphenCharacters(text, countedTo, at);
+                                countedTo = at;
+                                if ((at <= i) || (at >= end) || (prefix < left) || ((length - prefix) < right)) {
+                                    enough = 0;
+                                }
+                            }
+                            if ((enough == 1) && ((dictionary == 0) || (Graphemes.GrBreakFrom(text, i, at) == 1))) {
+                                nome.Port.CellsPush(@out, at);
+                            }
+                            k += 1;
                         }
-                        k += 1;
                     }
                 }
                 i = end;
@@ -708,7 +738,8 @@ public static class Lines {
         if (mode != LnHyAuto()) {
             return 0;
         }
-        return LnHyphensIn(text, word, dotted, got, @out, 0, nome.Port.CellsLen(text), 0, left, right);
+        int to = nome.Port.CellsLen(text);
+        return LnHyphensIn(text, word, dotted, got, @out, 0, to, 0, left, right, -1);
     }
     internal static int LnHasPoint(nome.Port.Cells hyps, int at) {
         // Is `at` one of the hyphenation points? A SCAN, because a

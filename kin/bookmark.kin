@@ -312,7 +312,7 @@
   (if (== c 12) (return 1))
   (return 0))
 
-(defn ^I32 bo-push-utf8 [^:mut ^Cells out ^I32 cp]
+(defn ^:pub ^I32 bo-push-utf8 [^:mut ^Cells out ^I32 cp]
   (if (< cp 128)
     (return (cells-push out cp)))
   (if (< cp 2048)

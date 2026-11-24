@@ -456,6 +456,12 @@ column-scoped footnotes themselves are not built.
 
 ### B12 — Print typography extras
 
+**Implemented in D1325.** Item 55 covers literal and named strings, generated
+text sources, counters and attributes. Item 54 covers the paragraph's inherited
+minimum word and side lengths for automatic hyphenation outside float bands.
+Remaining work covers B12 items 52, 53 and 56, custom hyphen strings, line and
+zone limits, and character minima on explicit soft hyphens or inline runs.
+
 52. **`initial-letter`** drop caps.
     - Spec: css-inline-3 initial letters.
     - Evidence: the probe gave no drop cap; newsletters and reports.

@@ -727,11 +727,27 @@ func lnLetter(cp int32, dictionary int32) int32 {
 	return 0
 }
 
-func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, from int32, to int32, dictionary int32, left int32, right int32) int32 {
+func lnHyphenCharacters(text *port.Cells, from int32, to int32) int32 {
+	textV := text.V
+	// CSS Text 4 6.3.4 excludes nonspacing marks and punctuation.
+	var i int32 = from
+	var count int32 = 0
+	for i < to {
+		var cls int32 = uctable.UcClassOf(textV[i])
+		if (cls != 6) && ((cls < 12) || (cls > 18)) {
+			count += 1
+		}
+		i += 1
+	}
+	return count
+}
+
+func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, from int32, to int32, dictionary int32, left int32, right int32, minimum int32) int32 {
 	textV := text.V
 	// Append automatic break indices for a same-language span. Skip words
 	// straddling a language change. These are positions into the source,
 	// and only grapheme boundaries may become break opportunities.
+	// A negative minimum keeps the dictionary's own character counts.
 	var i int32 = from
 	var n int32 = int32(len(textV))
 	for i < to {
@@ -760,15 +776,31 @@ func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *po
 					whole = 0
 				}
 			}
-			if (whole == 1) && ((end - i) >= (left + right)) {
-				hyphen.HyBreaksIn(word, dotted, got, left, right, dictionary)
-				var k int32 = 0
-				for k < port.CellsLen(got) {
-					var at int32 = i + port.CellsAt(got, k)
-					if (dictionary == 0) || (graphemes.GrBreakFrom(text, i, at) == 1) {
-						port.CellsPush(out, at)
+			if whole == 1 {
+				var length int32 = end - i
+				if minimum >= 0 {
+					length = lnHyphenCharacters(text, i, end)
+				}
+				if (length >= minimum) && ((length - left) >= right) {
+					hyphen.HyBreaksIn(word, dotted, got, left, right, dictionary)
+					var k int32 = 0
+					var prefix int32 = 0
+					var countedTo int32 = i
+					for k < port.CellsLen(got) {
+						var at int32 = i + port.CellsAt(got, k)
+						var enough int32 = 1
+						if minimum >= 0 {
+							prefix += lnHyphenCharacters(text, countedTo, at)
+							countedTo = at
+							if (at <= i) || (at >= end) || (prefix < left) || ((length - prefix) < right) {
+								enough = 0
+							}
+						}
+						if (enough == 1) && ((dictionary == 0) || (graphemes.GrBreakFrom(text, i, at) == 1)) {
+							port.CellsPush(out, at)
+						}
+						k += 1
 					}
-					k += 1
 				}
 			}
 			i = end
@@ -783,7 +815,8 @@ func LnHyphens(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port
 	if mode != LnHyAuto() {
 		return 0
 	}
-	return LnHyphensIn(text, word, dotted, got, out, 0, int32(len(textV)), 0, left, right)
+	var to int32 = int32(len(textV))
+	return LnHyphensIn(text, word, dotted, got, out, 0, to, 0, left, right, -1)
 }
 
 func lnHasPoint(hyps *port.Cells, at int32) int32 {

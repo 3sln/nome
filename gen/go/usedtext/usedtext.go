@@ -728,8 +728,12 @@ func UsContainerName() int32 {
 	return 183
 }
 
+func usHyphenateLimitChars() int32 {
+	return 184
+}
+
 func UtExtraCount() int32 {
-	return 51
+	return 52
 }
 
 func UtExtraProp(field int32) int32 {
@@ -883,6 +887,9 @@ func UtExtraProp(field int32) int32 {
 	if field == 50 {
 		return props.PropContainerName()
 	}
+	if field == 51 {
+		return props.PropHyphenateLimitChars()
+	}
 	return props.PropColumnSpan()
 }
 
@@ -928,6 +935,9 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropContainerName() {
 		return 50
+	}
+	if prop == props.PropHyphenateLimitChars() {
+		return 51
 	}
 	if prop == props.PropFilter() {
 		return 36
@@ -2341,7 +2351,7 @@ func UtHasByte(t []byte, rows *port.Cells, el int32, slot int32, c int32) int32 
 	return 0
 }
 
-func UtInteger(t []byte, rows *port.Cells, el int32, slot int32) int64 {
+func utSpanInteger(t []byte, start int32, to int32) int64 {
 	// A slot's answer as CSS's `<integer>` -- an optional sign and
 	// ASCII digits, nothing else -- or 2^32 for anything that is not
 	// one, including a value outside 32 bits. Every host had used its
@@ -2349,8 +2359,7 @@ func UtInteger(t []byte, rows *port.Cells, el int32, slot int32) int64 {
 	// any Unicode decimal digit (U+0663 is 3) where the others refuse
 	// it, and Go's `strconv.Atoi` reads 64 bits and narrowed after.
 	var none int64 = int64(65536) * int64(65536)
-	var from int32 = UtFrom(t, rows, el, slot)
-	var to int32 = UtTo(t, rows, el, slot)
+	var from int32 = start
 	var neg int32 = 0
 	var v int64 = int64(0)
 	if from >= to {
@@ -2386,6 +2395,50 @@ func UtInteger(t []byte, rows *port.Cells, el int32, slot int32) int64 {
 		return none
 	}
 	return v
+}
+
+func UtInteger(t []byte, rows *port.Cells, el int32, slot int32) int64 {
+	return utSpanInteger(t, UtFrom(t, rows, el, slot), UtTo(t, rows, el, slot))
+}
+
+func UtHyphenLimits(t []byte, rows *port.Cells, el int32, limits *port.Cells) int32 {
+	rowsV := rows.V
+	// CSS Text 4 6.3.4: whole word, prefix and suffix, with -1 for auto.
+	// An omitted third value repeats the second.
+	var row int32 = UtAt(rows, el, usHyphenateLimitChars())
+	port.CellsDrop(limits, 0)
+	if row >= 0 {
+		var from int32 = rowsV[row]
+		var to int32 = from + rowsV[row+1]
+		var toks *port.Cells = port.NewCells()
+		var i int32 = 0
+		var slot int32 = 0
+		port.CellsPush(limits, -1)
+		port.CellsPush(limits, -1)
+		port.CellsPush(limits, -1)
+		csstokens.CssTokenizeRange(toks, t, from, to)
+		for (i < port.CellsLen(toks)) && (slot < 3) {
+			var kind int32 = port.CellsAt(toks, i)
+			if (kind == csstokens.CtIdent()) || (kind == csstokens.CtNumber()) {
+				var limit int32 = -1
+				if kind == csstokens.CtNumber() {
+					var at int32 = port.CellsAt(toks, i+1)
+					var value int64 = utSpanInteger(t, at, at+port.CellsAt(toks, i+2))
+					limit = 2147483647
+					if (value >= int64(0)) && (value <= int64(2147483647)) {
+						limit = int32(value)
+					}
+				}
+				port.CellsSet(limits, slot, limit)
+				if slot == 1 {
+					port.CellsSet(limits, 2, limit)
+				}
+				slot += 1
+			}
+			i += 3
+		}
+	}
+	return 0
 }
 
 func UtCqFold(c int32) int32 {
