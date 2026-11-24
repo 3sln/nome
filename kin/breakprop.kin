@@ -119,6 +119,17 @@
 (defn ^:pub ^I32 pr-reorders [^Cells boxes ^I32 i]
   (return (cells-at boxes (+ (* i 7) 6))))
 
+(defn ^:pub ^I32 pr-merge [^I32 had ^I32 v]
+  (comment "A container's value with its child's carried up into it (B8): a")
+  (comment "FORCED child value combines (`bk-combine`, §3.1.1), and anything")
+  (comment "else leaves the container's own. `bk-combine` is defined for")
+  (comment "forced values only and answers `auto` for two unforced ones, which")
+  (comment "made every `break-after: avoid` on a block with block children")
+  (comment "`auto` -- the container's own avoid lost to its child's `auto`.")
+  (if (!= (pr-target v) (pr-no-context))
+    (return (bk-combine had v)))
+  (return had))
+
 (defn ^:pub ^I32 pr-propagate [^Cells boxes ^:mut ^Cells before
                                ^:mut ^Cells after]
   (comment "Every box's effective `break-before` and `break-after` once the")
@@ -158,12 +169,12 @@
                           (let [^I32 v (cells-at before k)]
                             (if (== (pr-stops v ctx) 0)
                               (let [^I32 had (cells-at before p)]
-                                (cells-set before p (bk-combine had v))))))
+                                (cells-set before p (pr-merge had v))))))
                         (if (== (pr-last boxes k) 1)
                           (let [^I32 w (cells-at after k)]
                             (if (== (pr-stops w ctx) 0)
                               (let [^I32 got (cells-at after p)]
-                                (cells-set after p (bk-combine got w)))))))))))
+                                (cells-set after p (pr-merge got w)))))))))))
             (set k (- k 1)))))
     (return n)))
 

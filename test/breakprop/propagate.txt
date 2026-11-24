@@ -86,6 +86,13 @@ box -1 auto auto 0 0 page flow => auto auto
 box 0 auto auto 1 1 none flow => auto auto
 box 1 avoid auto 1 1 none flow => avoid auto
 
+# AND A CONTAINER'S OWN AVOID IS NOT LOST to its child's `auto` (B8):
+# `bk-combine` answers `auto` for two unforced values, and a `break-after:
+# avoid` on any block with block children read as `auto` in layout.
+box -1 auto auto 0 0 page flow => auto auto
+box 0 avoid avoid 1 1 none flow => avoid avoid
+box 1 auto auto 1 1 none flow => auto auto
+
 # a deep chain carries a break the whole way out in one pass
 box -1 auto auto 0 0 page flow => auto auto
 box 0 auto auto 1 1 none flow => page auto

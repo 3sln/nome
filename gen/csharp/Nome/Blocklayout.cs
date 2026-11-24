@@ -1911,11 +1911,24 @@ public static class Blocklayout {
         }
         return 0;
     }
+    public static int BlInsideBase() {
+        return 536870912;
+    }
+    internal static int BlInsideTarget(int upto) {
+        // The child an INSIDE upto names (B8), or -1: a second pass told to
+        // break inside child `j` rather than before an earlier one carries
+        // `bl-inside-base` plus `j`, above any child index a plain upto is.
+        if (upto >= BlInsideBase()) {
+            return upto - BlInsideBase();
+        }
+        return -1;
+    }
     internal static int BlCapped(int upto, int k, int attached) {
         // Whether the walk ends here because a SECOND PASS was told to end
         // it here. `upto` is a child index the first pass chose by
         // retreating; it overrides the room, which is the point -- the room
-        // would have taken this child and the break rules would not.
+        // would have taken this child and the break rules would not. An
+        // INSIDE upto ends it after its child, which broke inside or did not.
         // 
         // AND IT STILL TAKES THE FIRST CHILD, because a cap at the very
         // first child of a fragment would make a fragment holding nothing
@@ -1927,10 +1940,47 @@ public static class Blocklayout {
         if (attached == 0) {
             return 0;
         }
+        int j = BlInsideTarget(upto);
+        if (j >= 0) {
+            if (k > j) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
         if (k >= upto) {
             return 1;
         }
         return 0;
+    }
+    internal static int BlInsideLeft(int upto, int k, int ksize, int left) {
+        // The room an INSIDE upto's child is laid out again against: just
+        // short of its whole size, so it breaks at its LAST legal break
+        // point inside, or `left` for any other child.
+        if (BlInsideTarget(upto) == k) {
+            if ((ksize - 1) < left) {
+                return ksize - 1;
+            }
+        }
+        return left;
+    }
+    internal static int BlInsideWorth(nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, int kid, int kind) {
+        // Whether a child placed whole has a break point inside it to try:
+        // a block, or a paragraph with two lines or more left, and no
+        // `break-inside` that avoids a break of this `kind`.
+        if (BlBreakAt(brk, kid, BlInside()) <= -1173001) {
+            return 0;
+        }
+        if (Breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 1) {
+            return 0;
+        }
+        int nl = BlLineCount(lines, kid);
+        if (nl > 0) {
+            if ((nl - BlResume(tokens, kid)) < 2) {
+                return 0;
+            }
+        }
+        return 1;
     }
     internal static int BlForcedWithin(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells brk, int box, int kind) {
         // Whether a forced break falls anywhere INSIDE `box`, between two
@@ -5250,6 +5300,11 @@ public static class Blocklayout {
         // 0 ran out, 1 overflowed, 2 forced, 3 tallest, 4 illegal.
         return nome.Port.CellsAt(kidbuf, (nome.Port.CellsLen(kidbuf) - 5) + field);
     }
+    public static int BlMcOverflowCols() {
+        // How many columns a height-bound container may make in all: a
+        // bound, since each overflow column is a walk of its own.
+        return 1000;
+    }
     public static int BlMulticol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir, int kind) {
         int isize = BlInlineSize(model, box, avail, dir);
         int inner = BlContentAvail(model, box, isize);
@@ -5270,6 +5325,9 @@ public static class Blocklayout {
         int kbase = kmark;
         int h = 0;
         int hcap = -1;
+        int hbind = -1;
+        int carried = BlSizeCarried(tokens, boxes, box);
+        int ocol = ncol;
         int colroom = Lu.LuNone();
         int attop = resumed;
         int lastfree = 0;
@@ -5283,11 +5341,31 @@ public static class Blocklayout {
         if (ncol < 1) {
             ncol = 1;
         }
+        ocol = ncol;
         BlTokSet(tokens, Boxtree.BxCount(boxes) + 1, box);
         tbase = nome.Port.CellsLen(tokens);
         if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
             if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
                 hcap = Lu.LuClamp(BmAt(model, box, BmBlockSize()));
+            }
+        }
+        hbind = hcap;
+        int hmax = BmBlockMaxOf(model, box);
+        if (Sizing.SzIsAuto(hmax) == 0) {
+            if (hmax != Sizing.SzNoMax()) {
+                if ((hbind < 0) || (Lu.LuClamp(hmax) < hbind)) {
+                    hbind = Lu.LuClamp(hmax);
+                }
+            }
+        }
+        if (hbind >= 0) {
+            if (carried > 0) {
+                if (hcap >= 0) {
+                    hbind -= carried;
+                    if (hbind < 0) {
+                        hbind = 0;
+                    }
+                }
             }
         }
         // THE ROOM: the fragment's, less the start edge; NOTHING FITS
@@ -5316,11 +5394,16 @@ public static class Blocklayout {
         if (colroom == Lu.LuNone()) {
             lastfree = 1;
         }
-        if (hcap >= 0) {
-            if (colroom == Lu.LuNone()) {
-                colroom = hcap;
-            } else if (hcap < colroom) {
-                colroom = hcap;
+        // OVERFLOW COLUMNS (B8, css-multicol-1 8.2): where the container's
+        // own height bounds the columns, and not the page, content past
+        // the last column makes more columns in the inline direction --
+        // the last column no longer takes the rest below the height. Where
+        // the page binds, the columns go on on the next page as before.
+        if (hbind > 0) {
+            if ((colroom == Lu.LuNone()) || (hbind <= colroom)) {
+                colroom = hbind;
+                lastfree = 0;
+                ocol = BlMcOverflowCols();
             }
         }
         // NO ROOM AT ALL: one column's worth of everything, balanced.
@@ -5336,7 +5419,7 @@ public static class Blocklayout {
         // fragment -- the content runs out in it, and no forced page break
         // cut it short -- and what a non-last `balance-all` must keep.
         h = colroom;
-        BlMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ncol, pitch, ebs, lastfree, outer, mode, dir);
+        BlMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, mode, dir);
         if (BlMcStat(kidbuf, 0) == 1) {
             if (BlMcStat(kidbuf, 2) == 0) {
                 last = 1;
@@ -5406,7 +5489,7 @@ public static class Blocklayout {
         }
         // THE FRAGMENT: the columns at that height, for real.
         nome.Port.CellsDrop(kidbuf, kmark);
-        BlMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ncol, pitch, ebs, lastfree, outer, mode, dir);
+        BlMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, mode, dir);
         tallest = BlMcStat(kidbuf, 3);
         nome.Port.CellsDrop(kidbuf, nome.Port.CellsLen(kidbuf) - 5);
         @out = BlTokenAt(tokens, box);
@@ -5435,6 +5518,14 @@ public static class Blocklayout {
         int ebe = BlEdgeEnd(model, brk, box, @out);
         int frag = BlFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), @out);
         nome.Port.CellsDrop(kidbuf, kmark);
+        // A DEFINITE HEIGHT IS CONSUMED ACROSS FRAGMENTS (B8, css-break-3
+        // 4.4, D1215's rule): the next fragment's columns are what is
+        // left of it.
+        if (@out != Fragment.FrComplete()) {
+            if (hcap >= 0) {
+                Fragment.FrConsumedSet(frags, frag, carried + content);
+            }
+        }
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
     }
@@ -6117,6 +6208,7 @@ public static class Blocklayout {
         int emarkB = nome.Port.CellsLen(kidbuf);
         int emarkQ = nome.Port.CellsLen(flts);
         int prev = -1;
+        int prevk = -1;
         int retreat = -1;
         int paralines = -1;
         int parafrom = 0;
@@ -6196,6 +6288,9 @@ public static class Blocklayout {
             if (BlCapped(upto, k, attached) == 1) {
                 Strut.StReset(struts, oend);
                 lastbottom = lastborder;
+                if (BlInsideTarget(upto) == (k - 1)) {
+                    retreat = BlRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind);
+                }
                 stopped = k;
                 k = n;
             } else if (BlStops(brk, box, prev, kid, kidroom, attached, kind) == 1) {
@@ -6307,12 +6402,16 @@ public static class Blocklayout {
                     }
                     // AGAIN WITH THE ROOM where the child does not fit,
                     // or where a forced break inside it has to be met
-                    // (D952).
+                    // (D952) -- a COLUMN one too (B8), which a page one
+                    // also is: a multicol container measured with no
+                    // room put every column past its last into that
+                    // last, where css-multicol-1 8.2 moves them to the
+                    // next page.
                     int again = BlTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize);
                     int floatsonly = 0;
                     if (again == 0) {
                         if (kidroom != Lu.LuNone()) {
-                            again = BlForcedWithin(boxes, kids, brk, kid, kind);
+                            again = BlForcedWithin(boxes, kids, brk, kid, Breaks.BkTypeColumn());
                         }
                     }
                     // AND WHERE THE MEASURE PLACED A FLOAT THE ROOM
@@ -6340,11 +6439,19 @@ public static class Blocklayout {
                     // breaking it now would start it afresh, and a
                     // child the walk took whole once would be taken
                     // whole and sliced from its top again, forever.
+                    // B8: THE CHILD AN INSIDE UPTO NAMES breaks
+                    // inside, at the latest point it can.
+                    if (BlInsideTarget(upto) == k) {
+                        if (kidroom != Lu.LuNone()) {
+                            again = 1;
+                        }
+                    }
                     if (BlSliceIn(tokens, boxes, box, kid, k, resumed) > 0) {
                         again = 0;
                     }
                     if (again == 1) {
-                        int left = BlRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart);
+                        int left0 = BlRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart);
+                        int left = BlInsideLeft(upto, k, ksize, left0);
                         if (BlAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) {
                             nome.Port.CellsDrop(frags, fmark);
                             nome.Port.CellsDrop(results, rmark);
@@ -6393,6 +6500,17 @@ public static class Blocklayout {
                         nome.Port.CellsDrop(kidbuf, bmark);
                         nome.Port.CellsDrop(flts, qmark);
                         retreat = BlRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind);
+                        if (retreat < k) {
+                            if (upto < 0) {
+                                if (prevk == (k - 1)) {
+                                    if (prevk >= BlResume(tokens, box)) {
+                                        if (BlInsideWorth(brk, lines, tokens, prev, kind) == 1) {
+                                            retreat = BlInsideBase() + prevk;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Strut.StReset(struts, oend);
                         lastbottom = lastborder;
                         stopped = k;
@@ -6496,6 +6614,7 @@ public static class Blocklayout {
                         k = n;
                     }
                     prev = kid;
+                    prevk = k;
                     if (owncap >= 0) {
                         if (BlCuts(kidcut, escaping, lastborder, owncap) == 1) {
                             cut = 1;

@@ -1825,7 +1825,8 @@
 ;; a column of W, so a child's column is read back off its link -- the start
 ;; offset over W + gap, floored. And columns fill in order (a forced column
 ;; break starts the NEXT column, never one past it), so the columns with content
-;; are 0 to the highest one found, and its index is the number of rules.
+;; are 0 to the highest one found, and its index is the number of rules --
+;; an overflow column (B8) past `column-count` included.
 ;;
 ;; MIRRORED WITH THE COLUMNS (D1007): a link holds the LINE-LEFT offset, so an
 ;; `rtl` container's start offset is measured from its content's right edge,
@@ -1876,8 +1877,9 @@
                     (if (> off 0)
                       (if (> pitch 0)
                         (set col (quot off pitch))))
-                    (if (>= col ncol)
-                      (set col (- ncol 1)))
+                    (comment "PAST THE LAST COLUMN only in an overflow column")
+                    (comment "(B8, css-multicol-1 8.2), which is a column too:")
+                    (comment "its rule is drawn.")
                     (if (> col last)
                       (set last col))
                     (set k (+ k 1))))

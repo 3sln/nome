@@ -80,6 +80,18 @@ pub fn pr_context(boxes: &mut crate::port::Cells, i: i32) -> i32 {
 pub fn pr_reorders(boxes: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(boxes, (i * 7) + 6);
 }
+pub fn pr_merge(had: i32, v: i32) -> i32 {
+    // A container's value with its child's carried up into it (B8): a
+    // FORCED child value combines (`bk-combine`, §3.1.1), and anything
+    // else leaves the container's own. `bk-combine` is defined for
+    // forced values only and answers `auto` for two unforced ones, which
+    // made every `break-after: avoid` on a block with block children
+    // `auto` -- the container's own avoid lost to its child's `auto`.
+    if pr_target(v) != pr_no_context() {
+        return bk_combine(had, v);
+    }
+    return had;
+}
 pub fn pr_propagate(boxes: &mut crate::port::Cells, mut before: &mut crate::port::Cells, mut after: &mut crate::port::Cells) -> i32 {
     // Every box's effective `break-before` and `break-after` once the
     // values from its descendants have been carried up.
@@ -115,14 +127,14 @@ pub fn pr_propagate(boxes: &mut crate::port::Cells, mut before: &mut crate::port
                     let v: i32 = crate::port::cells_at(before, k);
                     if pr_stops(v, ctx) == 0 {
                         let had: i32 = crate::port::cells_at(before, p);
-                        crate::port::cells_set(before, p, bk_combine(had, v));
+                        crate::port::cells_set(before, p, pr_merge(had, v));
                     }
                 }
                 if pr_last(boxes, k) == 1 {
                     let w: i32 = crate::port::cells_at(after, k);
                     if pr_stops(w, ctx) == 0 {
                         let got: i32 = crate::port::cells_at(after, p);
-                        crate::port::cells_set(after, p, bk_combine(got, w));
+                        crate::port::cells_set(after, p, pr_merge(got, w));
                     }
                 }
             }

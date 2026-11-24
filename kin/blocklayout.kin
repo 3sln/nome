@@ -2171,11 +2171,22 @@
           (set r (+ r 1))))
     (return 0)))
 
+(defn ^:pub ^I32 bl-inside-base [] (return 536870912))
+
+(defn ^I32 bl-inside-target [^I32 upto]
+  (comment "The child an INSIDE upto names (B8), or -1: a second pass told to")
+  (comment "break inside child `j` rather than before an earlier one carries")
+  (comment "`bl-inside-base` plus `j`, above any child index a plain upto is.")
+  (if (>= upto (bl-inside-base))
+    (return (- upto (bl-inside-base))))
+  (return -1))
+
 (defn ^I32 bl-capped [^I32 upto ^I32 k ^I32 attached]
   (comment "Whether the walk ends here because a SECOND PASS was told to end")
   (comment "it here. `upto` is a child index the first pass chose by")
   (comment "retreating; it overrides the room, which is the point -- the room")
-  (comment "would have taken this child and the break rules would not.")
+  (comment "would have taken this child and the break rules would not. An")
+  (comment "INSIDE upto ends it after its child, which broke inside or did not.")
   (comment "")
   (comment "AND IT STILL TAKES THE FIRST CHILD, because a cap at the very")
   (comment "first child of a fragment would make a fragment holding nothing")
@@ -2185,9 +2196,36 @@
     (return 0))
   (if (== attached 0)
     (return 0))
+  (let [^I32 j (bl-inside-target upto)]
+    (if (>= j 0)
+      (if (> k j)
+        (return 1)
+        (return 0))))
   (if (>= k upto)
     (return 1))
   (return 0))
+
+(defn ^I32 bl-inside-left [^I32 upto ^I32 k ^I32 ksize ^I32 left]
+  (comment "The room an INSIDE upto's child is laid out again against: just")
+  (comment "short of its whole size, so it breaks at its LAST legal break")
+  (comment "point inside, or `left` for any other child.")
+  (if (== (bl-inside-target upto) k)
+    (if (< (- ksize 1) left)
+      (return (- ksize 1))))
+  (return left))
+
+(defn ^I32 bl-inside-worth [^Cells brk ^Cells lines ^Cells tokens ^I32 kid
+                            ^I32 kind]
+  (comment "Whether a child placed whole has a break point inside it to try:")
+  (comment "a block, or a paragraph with two lines or more left, and no")
+  (comment "`break-inside` that avoids a break of this `kind`.")
+  (if (<= (bl-break-at brk kid (bl-inside)) -1173001) (return 0))
+  (if (== (bk-avoids (bl-break-at brk kid (bl-inside)) kind) 1) (return 0))
+  (let [^I32 nl (bl-line-count lines kid)]
+    (if (> nl 0)
+      (if (< (- nl (bl-resume tokens kid)) 2)
+        (return 0))))
+  (return 1))
 
 (defn ^I32 bl-forced-within [^Cells boxes ^Cells kids ^Cells brk ^I32 box
                              ^I32 kind]
@@ -5735,6 +5773,11 @@
   (comment "0 ran out, 1 overflowed, 2 forced, 3 tallest, 4 illegal.")
   (return (cells-at kidbuf (+ (- (cells-len kidbuf) 5) field))))
 
+(defn ^:pub ^I32 bl-mc-overflow-cols []
+  (comment "How many columns a height-bound container may make in all: a")
+  (comment "bound, since each overflow column is a walk of its own.")
+  (return 1000))
+
 (defn ^:pub ^I32 bl-multicol [^:mut ^Cells frags ^:mut ^Cells links
                               ^:mut ^Cells results ^:mut ^Cells struts
                               ^:mut ^Cells kidbuf
@@ -5764,6 +5807,12 @@
         ^:mut ^I32 kbase kmark
         ^:mut ^I32 h 0
         ^:mut ^I32 hcap -1
+        ;; THE HEIGHT THAT BINDS THE COLUMNS (B8): `height` or `max-height`,
+        ;; less what earlier fragments consumed, and `ocol` the columns a
+        ;; bound container may use -- css-multicol-1 8.2's overflow columns.
+        ^:mut ^I32 hbind -1
+        ^I32 carried (bl-size-carried tokens boxes box)
+        ^:mut ^I32 ocol ncol
         ^:mut ^I32 colroom (lu-none)
         ^:mut ^I32 attop resumed
         ^:mut ^I32 lastfree 0
@@ -5776,11 +5825,24 @@
         ^:mut ^I32 fill (bm-at model box (bm-mc-fill))]
     (if (< ncol 1)
       (set ncol 1))
+    (set ocol ncol)
     (bl-tok-set tokens (+ (bx-count boxes) 1) box)
     (set tbase (cells-len tokens))
     (if (== (af-at facts box (af-height-auto)) 0)
       (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
         (set hcap (lu-clamp (bm-at model box (bm-block-size))))))
+    (set hbind hcap)
+    (let [^I32 hmax (bm-block-max-of model box)]
+      (if (== (sz-is-auto hmax) 0)
+        (if (!= hmax (sz-no-max))
+          (if (or (< hbind 0) (< (lu-clamp hmax) hbind))
+            (set hbind (lu-clamp hmax))))))
+    (if (>= hbind 0)
+      (if (> carried 0)
+        (if (>= hcap 0)
+          (do (set hbind (- hbind carried))
+              (if (< hbind 0)
+                (set hbind 0))))))
     (comment "THE ROOM: the fragment's, less the start edge; NOTHING FITS")
     (comment "below other content answers the whole container (D999's rule).")
     (if (!= room (lu-none))
@@ -5803,11 +5865,16 @@
                       (set outer -1)))))))
     (if (== colroom (lu-none))
       (set lastfree 1))
-    (if (>= hcap 0)
-      (if (== colroom (lu-none))
-        (set colroom hcap)
-        (if (< hcap colroom)
-          (set colroom hcap))))
+    (comment "OVERFLOW COLUMNS (B8, css-multicol-1 8.2): where the container's")
+    (comment "own height bounds the columns, and not the page, content past")
+    (comment "the last column makes more columns in the inline direction --")
+    (comment "the last column no longer takes the rest below the height. Where")
+    (comment "the page binds, the columns go on on the next page as before.")
+    (if (> hbind 0)
+      (if (or (== colroom (lu-none)) (<= hbind colroom))
+        (do (set colroom hbind)
+            (set lastfree 0)
+            (set ocol (bl-mc-overflow-cols)))))
     (comment "NO ROOM AT ALL: one column's worth of everything, balanced.")
     (if (== colroom (lu-none))
       (do (bl-mc-run frags links results struts kidbuf boxes kids facts cands
@@ -5823,7 +5890,7 @@
     (comment "cut it short -- and what a non-last `balance-all` must keep.")
     (set h colroom)
     (bl-mc-run frags links results struts kidbuf boxes kids facts cands model
-               flts brk lines tokens intr heights box avail h ncol pitch ebs
+               flts brk lines tokens intr heights box avail h ocol pitch ebs
                lastfree outer mode dir)
     (if (== (bl-mc-stat kidbuf 0) 1)
       (if (== (bl-mc-stat kidbuf 2) 0)
@@ -5881,7 +5948,7 @@
     (comment "THE FRAGMENT: the columns at that height, for real.")
     (cells-drop kidbuf kmark)
     (bl-mc-run frags links results struts kidbuf boxes kids facts cands model
-               flts brk lines tokens intr heights box avail h ncol pitch ebs
+               flts brk lines tokens intr heights box avail h ocol pitch ebs
                lastfree outer mode dir)
     (set tallest (bl-mc-stat kidbuf 3))
     (cells-drop kidbuf (- (cells-len kidbuf) 5))
@@ -5907,6 +5974,12 @@
                                span count (fr-no-baseline) (fr-no-baseline)
                                out)]
         (cells-drop kidbuf kmark)
+        (comment "A DEFINITE HEIGHT IS CONSUMED ACROSS FRAGMENTS (B8, css-break-3")
+        (comment "4.4, D1215's rule): the next fragment's columns are what is")
+        (comment "left of it.")
+        (if (!= out (fr-complete))
+          (if (>= hcap 0)
+            (fr-consumed-set frags frag (+ carried content))))
         (br-set results frag
                 (bl-margin (bm-at model box (bm-margin-block-start)))
                 (bl-margin (bm-at model box (bm-margin-block-end))) 0)
@@ -6545,6 +6618,8 @@
         ;; §10.6.7's containment starts counting.
         ^I32 emark-q (cells-len flts)
         ^:mut ^I32 prev -1
+        ;; AND ITS CHILD INDEX (B8), for a break inside it.
+        ^:mut ^I32 prevk -1
         ^:mut ^I32 retreat -1
         ^:mut ^I32 paralines -1
         ;; WHERE THE LINES THIS FRAGMENT TOOK BEGIN, which the size needs
@@ -6683,6 +6758,13 @@
             (if (== (bl-capped upto k attached) 1)
               (do (st-reset struts oend)
                   (set lastbottom lastborder)
+                  ;; AN INSIDE UPTO WHOSE CHILD DID NOT BREAK (B8): the break
+                  ;; after it is still the one the first pass refused, so
+                  ;; the walk retreats as that pass would have.
+                  (if (== (bl-inside-target upto) (- k 1))
+                    (set retreat (bl-retreat-to boxes kids brk box cands
+                                                (bl-resume tokens box) k
+                                                kind)))
                   (set stopped k)
                   (set k n))
             (if (== (bl-stops brk box prev kid kidroom attached kind) 1)
@@ -7015,14 +7097,19 @@
                                                   (ff-block-size)))))))
                       (comment "AGAIN WITH THE ROOM where the child does not fit,")
                       (comment "or where a forced break inside it has to be met")
-                      (comment "(D952).")
+                      (comment "(D952) -- a COLUMN one too (B8), which a page one")
+                      (comment "also is: a multicol container measured with no")
+                      (comment "room put every column past its last into that")
+                      (comment "last, where css-multicol-1 8.2 moves them to the")
+                      (comment "next page.")
                       (let [^:mut ^I32 again (bl-taller struts inner kidroom content
                                                         escaping cleared kstart
                                                         ksize)
                             ^:mut ^I32 floatsonly 0]
                         (if (== again 0)
                           (if (!= kidroom (lu-none))
-                            (set again (bl-forced-within boxes kids brk kid kind))))
+                            (set again (bl-forced-within boxes kids brk kid
+                                                         (bk-type-column)))))
                         (comment "AND WHERE THE MEASURE PLACED A FLOAT THE ROOM")
                         (comment "WOULD HAVE DEFERRED (P3.13 b-lite).")
                         (if (== again 0)
@@ -7049,12 +7136,18 @@
                         (comment "breaking it now would start it afresh, and a")
                         (comment "child the walk took whole once would be taken")
                         (comment "whole and sliced from its top again, forever.")
+                        (comment "B8: THE CHILD AN INSIDE UPTO NAMES breaks")
+                        (comment "inside, at the latest point it can.")
+                        (if (== (bl-inside-target upto) k)
+                          (if (!= kidroom (lu-none))
+                            (set again 1)))
                         (if (> (bl-slice-in tokens boxes box kid k resumed) 0)
                           (set again 0))
                       (if (== again 1)
-                        (let [^I32 left (bl-room-left struts inner kidroom
-                                                      content escaping cleared
-                                                      kstart)]
+                        (let [^I32 left0 (bl-room-left struts inner kidroom
+                                                       content escaping cleared
+                                                       kstart)
+                              ^I32 left (bl-inside-left upto k ksize left0)]
                           (if (== (bl-again-ok brk kid kidroom left kind
                                                floatsonly) 1)
                             (do (cells-drop frags fmark)
@@ -7133,6 +7226,21 @@
                                                         cands
                                                         (bl-resume tokens box)
                                                         k kind))
+                            ;; B8: A BREAK INSIDE THE CHILD BEFORE IS LATER
+                            ;; than any between earlier children, and
+                            ;; css-break-3 3.2's class B points in it may be
+                            ;; allowed where the class A one after it is not
+                            ;; (`break-after: avoid` at a column's foot, a
+                            ;; heading's). A second pass tries it first.
+                            (if (< retreat k)
+                              (if (< upto 0)
+                                (if (== prevk (- k 1))
+                                  (if (>= prevk (bl-resume tokens box))
+                                    (if (== (bl-inside-worth brk lines tokens
+                                                             prev kind)
+                                            1)
+                                      (set retreat (+ (bl-inside-base)
+                                                      prevk)))))))
                             ;; §5.2: THE MARGINS BEFORE THE BREAK ARE
                             ;; TRUNCATED, whichever kind of break this is.
                             ;; `oend` carries what escapes below -- the last
@@ -7291,6 +7399,7 @@
                   ;; counts CHILDREN, and `bx-kid` is the only thing
                   ;; that knows both.
                   (set prev kid)
+                  (set prevk k)
                   ;; A CAPPED MEASURE STOPS once it is past its cap (D1064).
                   (if (>= owncap 0)
                     (if (== (bl-cuts kidcut escaping lastborder owncap) 1)

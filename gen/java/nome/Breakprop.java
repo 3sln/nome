@@ -82,6 +82,18 @@ public final class Breakprop {
     public static int prReorders(nome.Port.Cells boxes, int i) {
         return nome.Port.cellsAt(boxes, (i * 7) + 6);
     }
+    public static int prMerge(int had, int v) {
+        // A container's value with its child's carried up into it (B8): a
+        // FORCED child value combines (`bk-combine`, §3.1.1), and anything
+        // else leaves the container's own. `bk-combine` is defined for
+        // forced values only and answers `auto` for two unforced ones, which
+        // made every `break-after: avoid` on a block with block children
+        // `auto` -- the container's own avoid lost to its child's `auto`.
+        if (prTarget(v) != prNoContext()) {
+            return Breaks.bkCombine(had, v);
+        }
+        return had;
+    }
     public static int prPropagate(nome.Port.Cells boxes, nome.Port.Cells before, nome.Port.Cells after) {
         // Every box's effective `break-before` and `break-after` once the
         // values from its descendants have been carried up.
@@ -117,14 +129,14 @@ public final class Breakprop {
                         int v = nome.Port.cellsAt(before, k);
                         if (prStops(v, ctx) == 0) {
                             int had = nome.Port.cellsAt(before, p);
-                            nome.Port.cellsSet(before, p, Breaks.bkCombine(had, v));
+                            nome.Port.cellsSet(before, p, prMerge(had, v));
                         }
                     }
                     if (prLast(boxes, k) == 1) {
                         int w = nome.Port.cellsAt(after, k);
                         if (prStops(w, ctx) == 0) {
                             int got = nome.Port.cellsAt(after, p);
-                            nome.Port.cellsSet(after, p, Breaks.bkCombine(got, w));
+                            nome.Port.cellsSet(after, p, prMerge(got, w));
                         }
                     }
                 }

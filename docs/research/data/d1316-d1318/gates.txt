@@ -1,0 +1,39 @@
+# B8 gates, local, one at a time, on the D1316-D1318 tree (rc, FAIL count, seconds)
+unit rc=0 FAIL=0 secs=158
+limits rc=0 FAIL=0 secs=111
+identity rc=0 FAIL=0 secs=86
+driver rc=0 FAIL=0 secs=169
+check rc=0 FAIL=0 secs=30
+harnesses rc=0 FAIL=0 secs=82
+multicol rc=0 FAIL=0 secs=4
+pagecol rc=0 FAIL=0 secs=1
+fragmentainer rc=0 FAIL=0 secs=2
+breakprop rc=0 FAIL=0 secs=1
+floats rc=0 FAIL=0 secs=1
+footnote rc=0 FAIL=0 secs=1
+boxtree rc=0 FAIL=0 secs=6
+linebox rc=0 FAIL=0 secs=1
+lines rc=0 FAIL=0 secs=3
+positioned rc=0 FAIL=0 secs=1
+absolute rc=0 FAIL=0 secs=4
+paint rc=0 FAIL=0 secs=1
+tables rc=0 FAIL=0 secs=5
+api-diff rc=0 FAIL=0 secs=0
+seams rc=0 FAIL=0 secs=1
+release-check rc=0 FAIL=0 secs=1
+docs --lint rc=0 FAIL=0 secs=4
+gen kin/hello.kin rc=0 FAIL=0 secs=0
+textcomplete rc=0 FAIL=0 secs=57
+fonts rc=0 FAIL=0 secs=272
+wpt rc=0 FAIL=0 secs=32
+reftest rc=0 FAIL=0 secs=42
+acceptance-check rc=0 FAIL=0 secs=307
+acceptance --verify rc=0 FAIL=0 secs=304
+fuzz-replay rc=124 FAIL=1 secs=953
+repeat rc=124 FAIL=1 secs=1032
+fuzz-replay rc=124 FAIL=1 secs=1921
+repeat rc=1 FAIL=2 secs=1448
+fuzz-replay rc=0 FAIL=0 secs=1015
+repeat rc=0 FAIL=0 secs=1046
+engine (full):   engine: 3983 of 3983 (100.0%)
+fuzz-replay: capped at 900s and 1800s under a four-host inventory's load, green on a third run at 1800s (1015 s); repeat: an inner per-case 900s cap fired for csharp under that load, green on the rerun

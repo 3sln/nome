@@ -2160,11 +2160,26 @@ func blIllegalWithin(frags *port.Cells, brk *port.Cells, lines *port.Cells, toke
 	return 0
 }
 
+func BlInsideBase() int32 {
+	return 536870912
+}
+
+func blInsideTarget(upto int32) int32 {
+	// The child an INSIDE upto names (B8), or -1: a second pass told to
+	// break inside child `j` rather than before an earlier one carries
+	// `bl-inside-base` plus `j`, above any child index a plain upto is.
+	if upto >= BlInsideBase() {
+		return upto - BlInsideBase()
+	}
+	return -1
+}
+
 func blCapped(upto int32, k int32, attached int32) int32 {
 	// Whether the walk ends here because a SECOND PASS was told to end
 	// it here. `upto` is a child index the first pass chose by
 	// retreating; it overrides the room, which is the point -- the room
-	// would have taken this child and the break rules would not.
+	// would have taken this child and the break rules would not. An
+	// INSIDE upto ends it after its child, which broke inside or did not.
 	//
 	// AND IT STILL TAKES THE FIRST CHILD, because a cap at the very
 	// first child of a fragment would make a fragment holding nothing
@@ -2176,10 +2191,49 @@ func blCapped(upto int32, k int32, attached int32) int32 {
 	if attached == 0 {
 		return 0
 	}
+	var j int32 = blInsideTarget(upto)
+	if j >= 0 {
+		if k > j {
+			return 1
+		} else {
+			return 0
+		}
+	}
 	if k >= upto {
 		return 1
 	}
 	return 0
+}
+
+func blInsideLeft(upto int32, k int32, ksize int32, left int32) int32 {
+	// The room an INSIDE upto's child is laid out again against: just
+	// short of its whole size, so it breaks at its LAST legal break
+	// point inside, or `left` for any other child.
+	if blInsideTarget(upto) == k {
+		if (ksize - 1) < left {
+			return ksize - 1
+		}
+	}
+	return left
+}
+
+func blInsideWorth(brk *port.Cells, lines *port.Cells, tokens *port.Cells, kid int32, kind int32) int32 {
+	// Whether a child placed whole has a break point inside it to try:
+	// a block, or a paragraph with two lines or more left, and no
+	// `break-inside` that avoids a break of this `kind`.
+	if BlBreakAt(brk, kid, BlInside()) <= -1173001 {
+		return 0
+	}
+	if breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 1 {
+		return 0
+	}
+	var nl int32 = BlLineCount(lines, kid)
+	if nl > 0 {
+		if (nl - BlResume(tokens, kid)) < 2 {
+			return 0
+		}
+	}
+	return 1
 }
 
 func blForcedWithin(boxes *port.Cells, kids *port.Cells, brk *port.Cells, box int32, kind int32) int32 {
@@ -5623,6 +5677,12 @@ func blMcStat(kidbuf *port.Cells, field int32) int32 {
 	return kidbufV[(int32(len(kidbufV))-5)+field]
 }
 
+func BlMcOverflowCols() int32 {
+	// How many columns a height-bound container may make in all: a
+	// bound, since each overflow column is a walk of its own.
+	return 1000
+}
+
 func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, kind int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
@@ -5643,6 +5703,9 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var kbase int32 = kmark
 	var h int32 = 0
 	var hcap int32 = -1
+	var hbind int32 = -1
+	var carried int32 = BlSizeCarried(tokens, boxes, box)
+	var ocol int32 = ncol
 	var colroom int32 = lu.LuNone()
 	var attop int32 = resumed
 	var lastfree int32 = 0
@@ -5656,11 +5719,31 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	if ncol < 1 {
 		ncol = 1
 	}
+	ocol = ncol
 	BlTokSet(tokens, boxtree.BxCount(boxes)+1, box)
 	tbase = port.CellsLen(tokens)
 	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
 		if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
 			hcap = lu.LuClamp(BmAt(model, box, BmBlockSize()))
+		}
+	}
+	hbind = hcap
+	var hmax int32 = bmBlockMaxOf(model, box)
+	if sizing.SzIsAuto(hmax) == 0 {
+		if hmax != sizing.SzNoMax() {
+			if (hbind < 0) || (lu.LuClamp(hmax) < hbind) {
+				hbind = lu.LuClamp(hmax)
+			}
+		}
+	}
+	if hbind >= 0 {
+		if carried > 0 {
+			if hcap >= 0 {
+				hbind -= carried
+				if hbind < 0 {
+					hbind = 0
+				}
+			}
 		}
 	}
 	// THE ROOM: the fragment's, less the start edge; NOTHING FITS
@@ -5689,11 +5772,16 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	if colroom == lu.LuNone() {
 		lastfree = 1
 	}
-	if hcap >= 0 {
-		if colroom == lu.LuNone() {
-			colroom = hcap
-		} else if hcap < colroom {
-			colroom = hcap
+	// OVERFLOW COLUMNS (B8, css-multicol-1 8.2): where the container's
+	// own height bounds the columns, and not the page, content past
+	// the last column makes more columns in the inline direction --
+	// the last column no longer takes the rest below the height. Where
+	// the page binds, the columns go on on the next page as before.
+	if hbind > 0 {
+		if (colroom == lu.LuNone()) || (hbind <= colroom) {
+			colroom = hbind
+			lastfree = 0
+			ocol = BlMcOverflowCols()
 		}
 	}
 	// NO ROOM AT ALL: one column's worth of everything, balanced.
@@ -5709,7 +5797,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	// fragment -- the content runs out in it, and no forced page break
 	// cut it short -- and what a non-last `balance-all` must keep.
 	h = colroom
-	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ncol, pitch, ebs, lastfree, outer, mode, dir)
+	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, mode, dir)
 	if blMcStat(kidbuf, 0) == 1 {
 		if blMcStat(kidbuf, 2) == 0 {
 			last = 1
@@ -5779,7 +5867,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	}
 	// THE FRAGMENT: the columns at that height, for real.
 	port.CellsDrop(kidbuf, kmark)
-	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ncol, pitch, ebs, lastfree, outer, mode, dir)
+	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, mode, dir)
 	tallest = blMcStat(kidbuf, 3)
 	port.CellsDrop(kidbuf, port.CellsLen(kidbuf)-5)
 	out = BlTokenAt(tokens, box)
@@ -5808,6 +5896,14 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var ebe int32 = BlEdgeEnd(model, brk, box, out)
 	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
 	port.CellsDrop(kidbuf, kmark)
+	// A DEFINITE HEIGHT IS CONSUMED ACROSS FRAGMENTS (B8, css-break-3
+	// 4.4, D1215's rule): the next fragment's columns are what is
+	// left of it.
+	if out != fragment.FrComplete() {
+		if hcap >= 0 {
+			fragment.FrConsumedSet(frags, frag, carried+content)
+		}
+	}
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
 }
@@ -6523,6 +6619,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var emarkB int32 = port.CellsLen(kidbuf)
 	var emarkQ int32 = port.CellsLen(flts)
 	var prev int32 = -1
+	var prevk int32 = -1
 	var retreat int32 = -1
 	var paralines int32 = -1
 	var parafrom int32 = 0
@@ -6602,6 +6699,9 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		if blCapped(upto, k, attached) == 1 {
 			strut.StReset(struts, oend)
 			lastbottom = lastborder
+			if blInsideTarget(upto) == (k - 1) {
+				retreat = blRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind)
+			}
 			stopped = k
 			k = n
 		} else if blStops(brk, box, prev, kid, kidroom, attached, kind) == 1 {
@@ -6713,12 +6813,16 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 				}
 				// AGAIN WITH THE ROOM where the child does not fit,
 				// or where a forced break inside it has to be met
-				// (D952).
+				// (D952) -- a COLUMN one too (B8), which a page one
+				// also is: a multicol container measured with no
+				// room put every column past its last into that
+				// last, where css-multicol-1 8.2 moves them to the
+				// next page.
 				var again int32 = blTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize)
 				var floatsonly int32 = 0
 				if again == 0 {
 					if kidroom != lu.LuNone() {
-						again = blForcedWithin(boxes, kids, brk, kid, kind)
+						again = blForcedWithin(boxes, kids, brk, kid, breaks.BkTypeColumn())
 					}
 				}
 				// AND WHERE THE MEASURE PLACED A FLOAT THE ROOM
@@ -6746,11 +6850,19 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 				// breaking it now would start it afresh, and a
 				// child the walk took whole once would be taken
 				// whole and sliced from its top again, forever.
+				// B8: THE CHILD AN INSIDE UPTO NAMES breaks
+				// inside, at the latest point it can.
+				if blInsideTarget(upto) == k {
+					if kidroom != lu.LuNone() {
+						again = 1
+					}
+				}
 				if blSliceIn(tokens, boxes, box, kid, k, resumed) > 0 {
 					again = 0
 				}
 				if again == 1 {
-					var left int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
+					var left0 int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
+					var left int32 = blInsideLeft(upto, k, ksize, left0)
 					if blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1 {
 						port.CellsDrop(frags, fmark)
 						port.CellsDrop(results, rmark)
@@ -6799,6 +6911,17 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					port.CellsDrop(kidbuf, bmark)
 					port.CellsDrop(flts, qmark)
 					retreat = blRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind)
+					if retreat < k {
+						if upto < 0 {
+							if prevk == (k - 1) {
+								if prevk >= BlResume(tokens, box) {
+									if blInsideWorth(brk, lines, tokens, prev, kind) == 1 {
+										retreat = BlInsideBase() + prevk
+									}
+								}
+							}
+						}
+					}
 					strut.StReset(struts, oend)
 					lastbottom = lastborder
 					stopped = k
@@ -6902,6 +7025,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					k = n
 				}
 				prev = kid
+				prevk = k
 				if owncap >= 0 {
 					if BlCuts(kidcut, escaping, lastborder, owncap) == 1 {
 						cut = 1

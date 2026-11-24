@@ -104,6 +104,19 @@ func PrReorders(boxes *port.Cells, i int32) int32 {
 	return boxesV[(i*7)+6]
 }
 
+func PrMerge(had int32, v int32) int32 {
+	// A container's value with its child's carried up into it (B8): a
+	// FORCED child value combines (`bk-combine`, §3.1.1), and anything
+	// else leaves the container's own. `bk-combine` is defined for
+	// forced values only and answers `auto` for two unforced ones, which
+	// made every `break-after: avoid` on a block with block children
+	// `auto` -- the container's own avoid lost to its child's `auto`.
+	if PrTarget(v) != PrNoContext() {
+		return breaks.BkCombine(had, v)
+	}
+	return had
+}
+
 func PrPropagate(boxes *port.Cells, before *port.Cells, after *port.Cells) int32 {
 	// Every box's effective `break-before` and `break-after` once the
 	// values from its descendants have been carried up.
@@ -139,14 +152,14 @@ func PrPropagate(boxes *port.Cells, before *port.Cells, after *port.Cells) int32
 					var v int32 = port.CellsAt(before, k)
 					if PrStops(v, ctx) == 0 {
 						var had int32 = port.CellsAt(before, p)
-						port.CellsSet(before, p, breaks.BkCombine(had, v))
+						port.CellsSet(before, p, PrMerge(had, v))
 					}
 				}
 				if PrLast(boxes, k) == 1 {
 					var w int32 = port.CellsAt(after, k)
 					if PrStops(w, ctx) == 0 {
 						var got int32 = port.CellsAt(after, p)
-						port.CellsSet(after, p, breaks.BkCombine(got, w))
+						port.CellsSet(after, p, PrMerge(got, w))
 					}
 				}
 			}

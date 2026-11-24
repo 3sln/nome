@@ -1,0 +1,21 @@
+# B8 (D1316-D1318) mutants, each against engine rows filtered by name; tree restored after each
+round1: inside-left unreduced RED engine: 3 of 7 (42.9%)
+round1: no inside retreat RED engine: 3 of 7 (42.9%)
+round1: no capped fallback survived engine: 7 of 7 (100.0%)
+round1: no overflow columns RED engine: 1 of 6 (16.7%)
+round1: no consumed RED engine: 5 of 6 (83.3%)
+round1: forced-within page only RED engine: 5 of 6 (83.3%)
+round1: rules capped RED engine: 5 of 6 (83.3%)
+round1: max-height ignored RED engine: 5 of 6 (83.3%)
+round1: 
+round1: [exited with code 0]
+round1 survivor 'no capped fallback' -> fixture strengthened (a block with no break point inside, the next block unbreakable); round2:
+round2: no capped fallback RED engine: 9 of 10 (90.0%)
+round2: merge combines unforced (HEAD) RED engine: 7 of 10 (70.0%)
+round2: merge takes child's unforced RED engine: 7 of 10 (70.0%)
+round2: 
+round2: [exited with code 0]
+
+mutant texts: m1.json/m2.json below
+[{"name": "inside-left unreduced", "file": "kin/blocklayout.kin", "old": "    (if (< (- ksize 1) left)\n      (return (- ksize 1))))\n  (return left))", "new": "    (if (< (- ksize 1) left)\n      (return left)))\n  (return left))", "filter": "B8 avoid"}, {"name": "no inside retreat", "file": "kin/blocklayout.kin", "old": "                                      (set retreat (+ (bl-inside-base)\n                                                      prevk)))))))", "new": "                                      (set retreat retreat))))))", "filter": "B8 avoid"}, {"name": "no capped fallback", "file": "kin/blocklayout.kin", "old": "                  (if (== (bl-inside-target upto) (- k 1))\n                    (set retreat", "new": "                  (if (== (bl-inside-target upto) (- k 1000000))\n                    (set retreat", "filter": "B8 avoid"}, {"name": "no overflow columns", "file": "kin/blocklayout.kin", "old": "            (set ocol (bl-mc-overflow-cols)))))", "new": "            (set ocol ncol))))", "filter": "B8 overflow"}, {"name": "no consumed", "file": "kin/blocklayout.kin", "old": "            (fr-consumed-set frags frag (+ carried content))))", "new": "            (fr-consumed-set frags frag 0)))", "filter": "B8 overflow"}, {"name": "forced-within page only", "file": "kin/blocklayout.kin", "old": "                            (set again (bl-forced-within boxes kids brk kid\n                                                         (bk-type-column)))))", "new": "                            (set again (bl-forced-within boxes kids brk kid\n                                                         kind))))", "filter": "B8 overflow"}, {"name": "rules capped", "file": "kin/round.kin", "old": "                    (comment \"its rule is drawn.\")\n", "new": "                    (comment \"its rule is drawn.\")\n                    (if (>= col ncol) (set col (- ncol 1)))\n", "filter": "B8 overflow"}, {"name": "max-height ignored", "file": "kin/blocklayout.kin", "old": "            (set hbind (lu-clamp hmax))))))", "new": "            (set hbind hbind)))))", "filter": "B8 overflow"}]
+[{"name": "no capped fallback", "file": "kin/blocklayout.kin", "old": "                  (if (== (bl-inside-target upto) (- k 1))\n                    (set retreat", "new": "                  (if (== (bl-inside-target upto) (- k 1000000))\n                    (set retreat", "filter": "B8 avoid"}, {"name": "merge combines unforced (HEAD)", "file": "kin/breakprop.kin", "old": "  (if (!= (pr-target v) (pr-no-context))\n    (return (bk-combine had v)))\n  (return had))", "new": "  (return (bk-combine had v)))", "filter": "B8 avoid"}, {"name": "merge takes child's unforced", "file": "kin/breakprop.kin", "old": "    (return (bk-combine had v)))\n  (return had))", "new": "    (return (bk-combine had v)))\n  (return v))", "filter": "B8 avoid"}]

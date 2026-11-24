@@ -1,0 +1,5 @@
+balfuzz.py (this directory; S is the session scratchpad, DRV a driver-go) under orphans:1/widows:1:
+HEAD 81665cb7 driver, seed 1, 40 cases: 1 miss (case 11: balanced 273px, smallest auto height that fits 228px -- a break-after:avoid paragraph moved whole where a break inside it fits; Chrome 157 breaks inside it)
+B8 driver:
+done 40 misses 0
+done 60 misses 0

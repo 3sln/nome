@@ -193,7 +193,11 @@ func chainFold(bs []box, at int32, useFirst bool) int32 {
 	v := own(chain[len(chain)-1])
 	for i := len(chain) - 2; i >= 0; i-- {
 		p := chain[i]
-		if breakprop.PrStops(v, bs[p].context) == 1 {
+		// A FORCED value combines with the container's own; an unforced
+		// one leaves the container's own (B8: a container's `avoid` is not
+		// lost to its child's `auto`).
+		if breakprop.PrStops(v, bs[p].context) == 1 ||
+			breakprop.PrTarget(v) == breakprop.PrNoContext() {
 			v = own(p)
 		} else {
 			v = breaks.BkCombine(own(p), v)

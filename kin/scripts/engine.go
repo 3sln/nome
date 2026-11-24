@@ -290,6 +290,102 @@ func main() {
         check("column carry: break-inside avoid keeps it whole in its column",blue(mc("column-fill:auto;height:200px",`<div style="height:100px"></div><div class=b style="height:150px;break-inside:avoid"></div>`),0),"12800,0,12800,9600")
     }
 
+    // B8: multicol leftovers. Pages 200px = 12800 LU, 400px wide; two
+    // columns with no gap are 200px (12800) each. Fills x,y,w,h on one page.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) *nomeapi.Document { d:=e.Expand(`<style>body{margin:0}p{margin:0;line-height:20px;orphans:1;widows:1}.b{background:blue}.r{background:red}</style>`+body);d.Resolve(e);return d }
+        fills:=func(body string, page int32, colour int32) string {
+            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(body string, page int32) string { return fills(body,page,-16776961) }
+        red:=func(body string, page int32) string { return fills(body,page,-65536) }
+        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
+        // css-break-3 3.2/4.4: a class A break the rules refuse (the
+        // `break-after: avoid` paragraph's, at a column's foot) is not
+        // answered by moving that paragraph whole when a class B point
+        // inside it is allowed and later: its third line heads column two.
+        // 40px + two 20px lines fill column one to 80px of 100px; the 50px
+        // red block follows the third line. Chrome 157 agrees.
+        three:=func(style string) string { return `<p class=b style="`+style+`">x<br>x<br>x</p>` }
+        mc:=func(body string) string { return `<div style="columns:2;column-gap:0;column-fill:auto;height:100px"><div style="height:40px"></div>`+body+`</div>` }
+        av:=mc(three("break-after:avoid")+`<div class=r style="height:50px"></div>`)
+        check("B8 avoid: a refused break at a column's foot breaks inside the paragraph before it",blue(av,0)+" | "+red(av,0),"0,2560,12800,2560 12800,0,12800,1280 | 12800,1280,12800,3200")
+        bv:=mc(three("")+`<div class=r style="height:50px;break-before:avoid"></div>`)
+        check("B8 avoid: break-before avoid on the next block the same",blue(bv,0),"0,2560,12800,2560 12800,0,12800,1280")
+        check("B8 avoid: with no avoid the paragraph fills column one whole",blue(mc(three("")+`<div class=r style="height:50px"></div>`),0),"0,2560,12800,3840")
+        check("B8 avoid: widows 2 take the latest point they allow",blue(mc(three("break-after:avoid;widows:2")+`<div class=r style="height:50px"></div>`),0),"0,2560,12800,1280 12800,0,12800,2560")
+        check("B8 avoid: orphans and widows 2 leave no legal point inside, so it moves whole",blue(mc(three("break-after:avoid;orphans:2;widows:2")+`<div class=r style="height:50px"></div>`),0),"12800,0,12800,3840")
+        check("B8 avoid: break-inside avoid moves it whole",blue(mc(three("break-after:avoid;break-inside:avoid")+`<div class=r style="height:50px"></div>`),0),"12800,0,12800,3840")
+        // A block whose one line cannot break and whose bottom padding no
+        // break point precedes has nothing inside to take: the second pass
+        // places it whole and falls back to the break before it.
+        pad:=mc(`<div class=b style="break-after:avoid;padding-bottom:30px"><p>x</p></div><div class=r style="height:50px;break-inside:avoid"></div>`)
+        check("B8 avoid: a block with no point inside still moves whole",blue(pad,0)+" | "+red(pad,0),"12800,0,12800,3200 | 12800,3200,12800,3200")
+        // css-break-3 3.1.1 carries FORCED values up from a last child;
+        // `bk-combine` answered `auto` for the child's `auto` and the
+        // block's own `avoid`, so a block with block children lost its
+        // `break-after: avoid` (D-B8). With two lines it breaks between
+        // them; under orphans and widows 2 it moves to page two whole.
+        dv:=func(style string) string { return `<div style="height:150px"></div><div class=b style="break-after:avoid"><p style="`+style+`">x<br>x</p></div><div class=r style="height:50px;break-inside:avoid"></div>` }
+        check("B8 avoid: a block with block children keeps its break-after avoid",blue(dv(""),0)+" | "+blue(dv(""),1)+" | "+red(dv(""),1),"0,9600,25600,1280 | 0,0,25600,1280 | 0,1280,25600,3200")
+        check("B8 avoid: and moves whole where nothing inside it may break",blue(dv("orphans:2;widows:2"),0)+" | "+blue(dv("orphans:2;widows:2"),1)+" | "+red(dv("orphans:2;widows:2"),1)," | 0,0,25600,2560 | 0,2560,25600,3200")
+        pg:=`<div style="height:140px"></div>`+three("break-after:avoid")+`<div class=r style="height:50px"></div>`
+        check("B8 avoid: and on a page",blue(pg,0)+" | "+blue(pg,1)+" | "+red(pg,1),"0,8960,25600,2560 | 0,0,25600,1280 | 0,1280,25600,3200")
+        // CD48, css-multicol-1 7.1: the balanced height is the shortest
+        // that fits. 40px, the three-line avoid paragraph, 50px and 50px:
+        // at 120px column one is 40px and two lines (80px) and column two
+        // the third line and both unbreakable blocks (120px). Breaking only
+        // before the paragraph needed 150px; the red block after the
+        // container sat there.
+        cd48:=`<div style="columns:2;column-gap:0"><div style="height:40px"></div>`+three("break-after:avoid")+`<div style="height:50px;break-inside:avoid"></div><div style="height:50px;break-inside:avoid"></div></div><div class=r style="height:10px"></div>`
+        check("CD48: a balanced column set is the shortest that fits",red(cd48,0),"0,7680,25600,640")
+        // css-multicol-1 8.2: a container whose own height bounds its
+        // columns makes OVERFLOW COLUMNS in the inline direction -- five
+        // 50px blocks in two 50px columns are five columns at 200px
+        // steps (three past the page's right edge, which clips them); the
+        // last column took the rest below the height until B8.
+        five:=strings.Repeat(`<div class=b style="height:50px"></div>`,5)
+        ofl:=func(style string) string { return `<div style="columns:2;column-gap:0;`+style+`">`+five+`</div><div class=r style="height:10px"></div>` }
+        ocols:="0,0,12800,3200 12800,0,12800,3200 25600,0,12800,3200 38400,0,12800,3200 51200,0,12800,3200"
+        check("B8 overflow: a fixed height makes overflow columns",blue(ofl("column-fill:auto;height:50px"),0)+" | "+red(ofl("column-fill:auto;height:50px"),0),ocols+" | 0,3200,25600,640")
+        check("B8 overflow: balanced the same",blue(ofl("height:50px"),0),ocols)
+        check("B8 overflow: and a max-height, the container that tall",blue(ofl("max-height:50px"),0)+" | "+red(ofl("max-height:50px"),0),ocols+" | 0,3200,25600,640")
+        check("B8 overflow: each overflow column has its rule",fmt.Sprint(strings.Count(red(ofl("column-fill:auto;height:50px;column-rule:2px solid red"),0),",128,")),"4")
+        // css-break-3 4.4: the height is consumed across pages. 150px of
+        // a 150px container is left below a 150px block: page one holds
+        // a 50px column pair, page two the 100px left -- columns of two
+        // blocks, the third an overflow column -- and the red block
+        // follows at 100px. Each page held the whole 150px until B8.
+        eight:=`<div style="height:150px"></div><div style="columns:2;column-gap:0;column-fill:auto;height:150px">`+strings.Repeat(`<div class=b style="height:50px"></div>`,8)+`</div><div class=r style="height:10px"></div>`
+        check("B8 overflow: a height is consumed across pages",blue(eight,0)+" | "+blue(eight,1)+" | "+red(eight,1),"0,9600,12800,3200 12800,9600,12800,3200 | 0,0,12800,3200 0,3200,12800,3200 12800,0,12800,3200 12800,3200,12800,3200 25600,0,12800,3200 25600,3200,12800,3200 | 0,6400,25600,640")
+        // css-multicol-1 8.2: explicit column breaks past the last column
+        // move the columns to the next page in paged media (Chrome 157
+        // agrees); the third block was stacked in column two.
+        kb:=`<div style="columns:2;column-gap:0"><div class=b style="height:20px;break-inside:avoid"></div><div class=b style="height:20px;break-inside:avoid;break-before:column"></div><div class=b style="height:20px;break-inside:avoid;break-before:column"></div></div><div class=r style="height:10px"></div>`
+        check("B8 overflow: explicit column breaks past the count go on the next page",blue(kb,0)+" | "+blue(kb,1)+" | "+red(kb,1)+" "+pages(kb),"0,0,12800,1280 12800,0,12800,1280 | 0,0,12800,1280 | 0,1280,25600,640 2")
+        // FIXTURES (css-multicol-1 2, 8; css-position-3 3.1; GCPM 3 2):
+        // each agrees with Chrome 157 (the footnote has no Chrome to ask).
+        // A nested multicol fragments across the outer columns: four 20px
+        // blocks are two inner columns of 100px in each outer column.
+        check("B8 nested: an inner multicol splits across the outer columns",blue(`<div style="columns:2;column-gap:0"><div style="columns:2;column-gap:0">`+strings.Repeat(`<div class=b style="height:20px"></div>`,4)+`</div></div>`,0),"0,0,6400,1280 6400,0,6400,1280 12800,0,6400,1280 19200,0,6400,1280")
+        check("B8 abspos: an absolute box in columns is placed against the container",blue(`<div style="columns:2;column-gap:0;position:relative">`+strings.Repeat(`<div style="height:20px"></div>`,4)+`<div class=b style="position:absolute;top:30px;left:10px;width:10px;height:10px"></div></div>`,0),"640,1920,640,640")
+        // KEEP NOME (D986): a float that does not fit the rest of its
+        // column heads the next one; Chrome 157 leaves it overflowing the
+        // container's height.
+        fl:=`<div style="columns:2;column-gap:0;column-fill:auto;height:100px"><div style="height:60px"></div><div class=b style="float:left;width:100px;height:60px"></div><div class=r style="height:20px"></div></div>`
+        check("B8 float: a float that does not fit its column heads the next",blue(fl,0)+" | "+red(fl,0),"12800,0,6400,3840 | 0,3840,12800,1280")
+        fnote:=`<div style="columns:2;column-gap:0"><p>a</p><p>b</p><p>c<span class=b style="float:footnote;display:block">n</span></p></div>`
+        check("B8 footnote: a call in column two puts its body at the page foot",blue(fnote,0),"0,11520,25600,1280")
+    }
+
     // D1218: css-break-3 2.1 -- content overflowing a fixed-size box is a
     // parallel flow: it breaks at the fragmentainer's end and carries on at
     // the next one's top, while the box ends where its size does and what

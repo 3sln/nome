@@ -3577,7 +3577,12 @@ Candidates, each a real gap rather than a nicety:
   logical properties are writing-mode relative, which is a different axis;
   recto/verso is not expressible today.
 * **Column-scoped footnotes** — footnotes at the foot of a column rather than
-  the page. Prince's `prince-column-footnote`.
+  the page. Prince's `prince-column-footnote`. Decided (B8), not built: the
+  column is the note's fragmentainer, so a body that does not fit the foot
+  of its call's column goes to the next column with the line that calls it
+  (GCPM 3 2's `footnote-policy` read against the column, as a float that
+  does not fit its column heads the next, D1015), and from a page's last
+  column to the next page.
 * **Page-float refinement** — the parts of Prince's page-float family that
   css-page-floats-3 does not cover (placement policy, tail handling).
 * **Named flows** — routing content to arbitrary regions. Prince's `flow()`.
@@ -3710,7 +3715,21 @@ Carried into `ROADMAP.md` rather than guessed at here.
    `break-inside: avoid` on the container moves it whole rather than
    breaking it, as for any block; on a child it keeps the child in one
    column. `avoid` values BETWEEN children are the block walk's class A
-   retreat, as at a page. A right-to-left
+   retreat, as at a page, and a retreat first tries the latest break INSIDE
+   the child before the refused point (B8, css-break-3 3.2's class B points:
+   a `break-after: avoid` paragraph at a column's or page's foot leaves its
+   last lines to the next one rather than moving whole) and moves the child
+   whole only where nothing inside it may break. A block's own `avoid` is
+   not lost to its children's `auto` (§3.1.1 carries forced values only).
+   **Overflow columns** (B8, css-multicol-1 8.2): where the container's
+   `height` or `max-height`, and not the page, bounds the columns, content
+   past the last column makes further columns in the inline direction at
+   the same pitch (past the page's edge they are the page's clip, CSS 2.1
+   13.2.3), each with its rule; where the page bounds them the columns go on
+   on the next page, and so do columns past the last that explicit column
+   breaks ask for. A definite `height` is consumed across the container's
+   fragments as a block's is (css-break-3 4.4, D1215), so the next page's
+   columns are what is left of it. A right-to-left
    container's columns run from the right (D1007). **Column rules**
    (D1012, css-multicol-1 §4): a `column-rule` is drawn centred in the gap
    between each two adjacent columns that both have content, from the
@@ -3739,8 +3758,11 @@ Carried into `ROADMAP.md` rather than guessed at here.
    container's whole width, so a spanner fragments across pages as any
    block does. A balanced height at which a column opens with a paragraph
    taking none of its lines, or holds only empty boxes before the content
-   runs out, is not a fit (css-break-3 4.4). **Not yet:** a spanner that is
-   not a child of the container (css-multicol-1 6.1 allows a descendant in
-   the same formatting context), columns overflowing past N, nested multicol, absolute boxes and
-   footnotes in columns, vertical writing modes (no rules there either),
-   and non-solid column rules (drawn as nothing).
+   runs out, is not a fit (css-break-3 4.4). A multicol container inside a
+   column fragments across the outer columns as any block does, an
+   absolutely positioned box in columns is placed against its containing
+   block, and a `float: footnote` called from a column goes to the page's
+   footnote area (B8 fixtures). **Not yet:** a spanner that is not a child
+   of the container (css-multicol-1 6.1 allows a descendant in the same
+   formatting context), column-scoped footnotes (`-nome-column-footnote`,
+   §12.2), and vertical writing modes (no rules there either).

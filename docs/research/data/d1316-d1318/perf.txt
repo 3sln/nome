@@ -1,0 +1,4 @@
+perf: smalldocs 200: head 5.41s new 5.39s ratio 0.995 identical 200
+perf: book: head min 1.48 med 1.55 | new min 1.53 med 1.59 | ratio(min) 1.031 identical True
+perf: smalldocs 100: head 8.37s new 8.30s ratio 0.992 identical 100
+perf: book: head min 20.81 med 23.66 | new min 21.11 med 23.45 | ratio(min) 1.014 identical True

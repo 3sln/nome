@@ -343,6 +343,13 @@ page backgrounds in vertical writing modes, page images in the host
 
 ### B8 — Multicol leftovers
 
+**Mostly done in D1316-D1318.** Items 33-36 landed (the avoid retreat into
+the child before a refused break, and a block's own `avoid` kept in break
+propagation; overflow columns, consumed heights and column breaks past the
+count; CD48 closed; nested multicol, absolute boxes, floats and page
+footnotes in columns as fixtures). Item 37's policy is decided (SPEC 12.2);
+column-scoped footnotes themselves are not built.
+
 33. **`break-*: avoid`, `avoid-column` and `avoid-page` between multicol
     children**: class-A avoid weighting in the column fill.
     - Spec: css-break-3 §3.2, §4.4.

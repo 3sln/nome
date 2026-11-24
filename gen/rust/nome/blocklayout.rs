@@ -1931,11 +1931,24 @@ pub(crate) fn bl_illegal_within(frags: &mut crate::port::Cells, brk: &mut crate:
     }
     return 0;
 }
+pub fn bl_inside_base() -> i32 {
+    return 536870912;
+}
+pub(crate) fn bl_inside_target(upto: i32) -> i32 {
+    // The child an INSIDE upto names (B8), or -1: a second pass told to
+    // break inside child `j` rather than before an earlier one carries
+    // `bl-inside-base` plus `j`, above any child index a plain upto is.
+    if upto >= bl_inside_base() {
+        return upto - bl_inside_base();
+    }
+    return -1;
+}
 pub(crate) fn bl_capped(upto: i32, k: i32, attached: i32) -> i32 {
     // Whether the walk ends here because a SECOND PASS was told to end
     // it here. `upto` is a child index the first pass chose by
     // retreating; it overrides the room, which is the point -- the room
-    // would have taken this child and the break rules would not.
+    // would have taken this child and the break rules would not. An
+    // INSIDE upto ends it after its child, which broke inside or did not.
     // 
     // AND IT STILL TAKES THE FIRST CHILD, because a cap at the very
     // first child of a fragment would make a fragment holding nothing
@@ -1947,10 +1960,47 @@ pub(crate) fn bl_capped(upto: i32, k: i32, attached: i32) -> i32 {
     if attached == 0 {
         return 0;
     }
+    let j: i32 = bl_inside_target(upto);
+    if j >= 0 {
+        if k > j {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
     if k >= upto {
         return 1;
     }
     return 0;
+}
+pub(crate) fn bl_inside_left(upto: i32, k: i32, ksize: i32, left: i32) -> i32 {
+    // The room an INSIDE upto's child is laid out again against: just
+    // short of its whole size, so it breaks at its LAST legal break
+    // point inside, or `left` for any other child.
+    if bl_inside_target(upto) == k {
+        if (ksize - 1) < left {
+            return ksize - 1;
+        }
+    }
+    return left;
+}
+pub(crate) fn bl_inside_worth(brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, kid: i32, kind: i32) -> i32 {
+    // Whether a child placed whole has a break point inside it to try:
+    // a block, or a paragraph with two lines or more left, and no
+    // `break-inside` that avoids a break of this `kind`.
+    if bl_break_at(brk, kid, bl_inside()) <= -1173001 {
+        return 0;
+    }
+    if bk_avoids(bl_break_at(brk, kid, bl_inside()), kind) == 1 {
+        return 0;
+    }
+    let nl: i32 = bl_line_count(lines, kid);
+    if nl > 0 {
+        if (nl - bl_resume(tokens, kid)) < 2 {
+            return 0;
+        }
+    }
+    return 1;
 }
 pub(crate) fn bl_forced_within(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, kind: i32) -> i32 {
     // Whether a forced break falls anywhere INSIDE `box`, between two
@@ -5270,6 +5320,11 @@ pub(crate) fn bl_mc_stat(kidbuf: &mut crate::port::Cells, field: i32) -> i32 {
     // 0 ran out, 1 overflowed, 2 forced, 3 tallest, 4 illegal.
     return crate::port::cells_at(kidbuf, (crate::port::cells_len(kidbuf) - 5) + field);
 }
+pub fn bl_mc_overflow_cols() -> i32 {
+    // How many columns a height-bound container may make in all: a
+    // bound, since each overflow column is a walk of its own.
+    return 1000;
+}
 pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32, kind: i32) -> i32 {
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
@@ -5290,6 +5345,9 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     let mut kbase: i32 = kmark;
     let mut h: i32 = 0;
     let mut hcap: i32 = -1;
+    let mut hbind: i32 = -1;
+    let carried: i32 = bl_size_carried(tokens, boxes, r#box);
+    let mut ocol: i32 = ncol;
     let mut colroom: i32 = lu_none();
     let mut attop: i32 = resumed;
     let mut lastfree: i32 = 0;
@@ -5303,11 +5361,31 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     if ncol < 1 {
         ncol = 1;
     }
+    ocol = ncol;
     bl_tok_set(tokens, bx_count(boxes) + 1, r#box);
     tbase = crate::port::cells_len(tokens);
     if af_at(facts, r#box, af_height_auto()) == 0 {
         if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
             hcap = lu_clamp(bm_at(model, r#box, bm_block_size()));
+        }
+    }
+    hbind = hcap;
+    let hmax: i32 = bm_block_max_of(model, r#box);
+    if sz_is_auto(hmax) == 0 {
+        if hmax != sz_no_max() {
+            if (hbind < 0) || (lu_clamp(hmax) < hbind) {
+                hbind = lu_clamp(hmax);
+            }
+        }
+    }
+    if hbind >= 0 {
+        if carried > 0 {
+            if hcap >= 0 {
+                hbind -= carried;
+                if hbind < 0 {
+                    hbind = 0;
+                }
+            }
         }
     }
     // THE ROOM: the fragment's, less the start edge; NOTHING FITS
@@ -5336,11 +5414,16 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     if colroom == lu_none() {
         lastfree = 1;
     }
-    if hcap >= 0 {
-        if colroom == lu_none() {
-            colroom = hcap;
-        } else if hcap < colroom {
-            colroom = hcap;
+    // OVERFLOW COLUMNS (B8, css-multicol-1 8.2): where the container's
+    // own height bounds the columns, and not the page, content past
+    // the last column makes more columns in the inline direction --
+    // the last column no longer takes the rest below the height. Where
+    // the page binds, the columns go on on the next page as before.
+    if hbind > 0 {
+        if (colroom == lu_none()) || (hbind <= colroom) {
+            colroom = hbind;
+            lastfree = 0;
+            ocol = bl_mc_overflow_cols();
         }
     }
     // NO ROOM AT ALL: one column's worth of everything, balanced.
@@ -5356,7 +5439,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     // fragment -- the content runs out in it, and no forced page break
     // cut it short -- and what a non-last `balance-all` must keep.
     h = colroom;
-    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ncol, pitch, ebs, lastfree, outer, mode, dir);
+    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, mode, dir);
     if bl_mc_stat(kidbuf, 0) == 1 {
         if bl_mc_stat(kidbuf, 2) == 0 {
             last = 1;
@@ -5426,7 +5509,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     }
     // THE FRAGMENT: the columns at that height, for real.
     crate::port::cells_drop(kidbuf, kmark);
-    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ncol, pitch, ebs, lastfree, outer, mode, dir);
+    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, mode, dir);
     tallest = bl_mc_stat(kidbuf, 3);
     crate::port::cells_drop(kidbuf, crate::port::cells_len(kidbuf) - 5);
     out = bl_token_at(tokens, r#box);
@@ -5455,6 +5538,14 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     let ebe: i32 = bl_edge_end(model, brk, r#box, out);
     let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, ebs + (content + ebe), mode, span, count, fr_no_baseline(), fr_no_baseline(), out);
     crate::port::cells_drop(kidbuf, kmark);
+    // A DEFINITE HEIGHT IS CONSUMED ACROSS FRAGMENTS (B8, css-break-3
+    // 4.4, D1215's rule): the next fragment's columns are what is
+    // left of it.
+    if out != fr_complete() {
+        if hcap >= 0 {
+            fr_consumed_set(frags, frag, carried + content);
+        }
+    }
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
 }
@@ -6137,6 +6228,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let emark_b: i32 = crate::port::cells_len(kidbuf);
     let emark_q: i32 = crate::port::cells_len(flts);
     let mut prev: i32 = -1;
+    let mut prevk: i32 = -1;
     let mut retreat: i32 = -1;
     let mut paralines: i32 = -1;
     let mut parafrom: i32 = 0;
@@ -6216,6 +6308,9 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
         if bl_capped(upto, k, attached) == 1 {
             st_reset(struts, oend);
             lastbottom = lastborder;
+            if bl_inside_target(upto) == (k - 1) {
+                retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, bl_resume(tokens, r#box), k, kind);
+            }
             stopped = k;
             k = n;
         } else if bl_stops(brk, r#box, prev, kid, kidroom, attached, kind) == 1 {
@@ -6327,12 +6422,16 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                 }
                 // AGAIN WITH THE ROOM where the child does not fit,
                 // or where a forced break inside it has to be met
-                // (D952).
+                // (D952) -- a COLUMN one too (B8), which a page one
+                // also is: a multicol container measured with no
+                // room put every column past its last into that
+                // last, where css-multicol-1 8.2 moves them to the
+                // next page.
                 let mut again: i32 = bl_taller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize);
                 let mut floatsonly: i32 = 0;
                 if again == 0 {
                     if kidroom != lu_none() {
-                        again = bl_forced_within(boxes, kids, brk, kid, kind);
+                        again = bl_forced_within(boxes, kids, brk, kid, bk_type_column());
                     }
                 }
                 // AND WHERE THE MEASURE PLACED A FLOAT THE ROOM
@@ -6360,11 +6459,19 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                 // breaking it now would start it afresh, and a
                 // child the walk took whole once would be taken
                 // whole and sliced from its top again, forever.
+                // B8: THE CHILD AN INSIDE UPTO NAMES breaks
+                // inside, at the latest point it can.
+                if bl_inside_target(upto) == k {
+                    if kidroom != lu_none() {
+                        again = 1;
+                    }
+                }
                 if bl_slice_in(tokens, boxes, r#box, kid, k, resumed) > 0 {
                     again = 0;
                 }
                 if again == 1 {
-                    let left: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
+                    let left0: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
+                    let left: i32 = bl_inside_left(upto, k, ksize, left0);
                     if bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1 {
                         crate::port::cells_drop(frags, fmark);
                         crate::port::cells_drop(results, rmark);
@@ -6413,6 +6520,17 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     crate::port::cells_drop(kidbuf, bmark);
                     crate::port::cells_drop(flts, qmark);
                     retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, bl_resume(tokens, r#box), k, kind);
+                    if retreat < k {
+                        if upto < 0 {
+                            if prevk == (k - 1) {
+                                if prevk >= bl_resume(tokens, r#box) {
+                                    if bl_inside_worth(brk, lines, tokens, prev, kind) == 1 {
+                                        retreat = bl_inside_base() + prevk;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     st_reset(struts, oend);
                     lastbottom = lastborder;
                     stopped = k;
@@ -6516,6 +6634,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     k = n;
                 }
                 prev = kid;
+                prevk = k;
                 if owncap >= 0 {
                     if bl_cuts(kidcut, escaping, lastborder, owncap) == 1 {
                         cut = 1;

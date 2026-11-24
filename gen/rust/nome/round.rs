@@ -1622,9 +1622,9 @@ pub fn rd_column_rules(frags: &mut crate::port::Cells, links: &mut crate::port::
                                 col = off / pitch;
                             }
                         }
-                        if col >= ncol {
-                            col = ncol - 1;
-                        }
+                        // PAST THE LAST COLUMN only in an overflow column
+                        // (B8, css-multicol-1 8.2), which is a column too:
+                        // its rule is drawn.
                         if col > last {
                             last = col;
                         }
