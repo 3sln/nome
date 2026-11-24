@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Run a command with a CPU-TIME CAP over it and every process it starts.
+
+    kin/scripts/cpucap SECONDS command [args...]
+
+`kin/scripts/cap` bounds WALL-CLOCK time, which on a machine that is always
+loaded overstates the work a hang does and lets a spinning process run for the
+whole cap. This bounds what the command and its descendants have spent on a
+CPU, summed, polled once a second through `ps`, and SIGKILLs them past it.
+
+NOT `ulimit -t` (D1319): RLIMIT_CPU signals SIGXCPU, which the Go runtime
+ignores unless asked for it, and Darwin does not follow with a SIGKILL at the
+hard limit -- a spinning Go arm ran out the 900 s wall cap under `ulimit -t 60`.
+
+The command stays in this process's group, so `cap`'s group signal still
+reaches it. Exits with the command's status; 124 when the cap fired, with a
+FAIL line on stderr naming it.
+"""
+import os
+import signal
+import subprocess
+import sys
+
+
+def seconds(t):
+    days = 0
+    if '-' in t:
+        d, t = t.split('-', 1)
+        days = int(d)
+    total = 0.0
+    for part in t.split(':'):
+        total = total * 60 + float(part)
+    return days * 86400 + total
+
+
+def spent(root):
+    out = subprocess.run(['ps', '-A', '-o', 'pid=,ppid=,time='],
+                         stdout=subprocess.PIPE, text=True).stdout
+    kids, cpu = {}, {}
+    for line in out.splitlines():
+        f = line.split()
+        if len(f) != 3:
+            continue
+        pid, ppid = int(f[0]), int(f[1])
+        kids.setdefault(ppid, []).append(pid)
+        cpu[pid] = seconds(f[2])
+    total, todo, seen = 0.0, [root], []
+    while todo:
+        pid = todo.pop()
+        seen.append(pid)
+        total += cpu.get(pid, 0.0)
+        todo.extend(kids.get(pid, []))
+    return total, seen
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.stderr.write('usage: kin/scripts/cpucap SECONDS command [args...]\n')
+        return 2
+    cap = float(sys.argv[1])
+    p = subprocess.Popen(sys.argv[2:])
+    while True:
+        try:
+            rc = p.wait(timeout=1)
+            return rc if rc >= 0 else 128 - rc
+        except subprocess.TimeoutExpired:
+            pass
+        used, tree = spent(p.pid)
+        if used > cap:
+            for pid in tree:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            p.wait()
+            sys.stderr.write('  FAIL used more than %ds of CPU: %s\n'
+                             % (cap, ' '.join(sys.argv[2:])))
+            return 124
+
+
+sys.exit(main())

@@ -77,7 +77,7 @@ pub fn property_row(b: &[u8], at: i32, end: i32) -> i32 {
             return -1;
         }
         let mut extension_row: i32 = prop_extension_start();
-        while extension_row < 513 {
+        while extension_row < prop_legacy_start() {
             if name_cmp(b, at, end, extension_row) == 0 {
                 return extension_row;
             }
@@ -97,6 +97,21 @@ pub fn property_row(b: &[u8], at: i32, end: i32) -> i32 {
             hi = mid;
         } else {
             lo = mid + 1;
+        }
+    }
+    // THE LEGACY `-webkit-` ROWS (D1321), after the extensions and
+    // scanned only for a name whose first code point -- decoded, so
+    // `\2d webkit-...` is one -- is a hyphen, which no
+    // standard name does: `-webkit-line-clamp` and `-webkit-box-orient`.
+    if at < end {
+        if name_cp(b, at, end) == 45 {
+            let mut legacy_row: i32 = prop_legacy_start();
+            while legacy_row < 515 {
+                if name_cmp(b, at, end, legacy_row) == 0 {
+                    return legacy_row;
+                }
+                legacy_row += 1;
+            }
         }
     }
     return -1;
@@ -322,7 +337,7 @@ pub fn shape_probe() -> i32 {
     // was visible before, because `expand` answers a SET and the
     // properties the other probes ask about happened to be ones mdn
     // already had in value order.
-    let n: i32 = 513;
+    let n: i32 = 515;
     let mut acc: i32 = 19;
     let mut r: i32 = 0;
     while r < n {

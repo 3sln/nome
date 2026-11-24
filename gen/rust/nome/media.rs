@@ -1746,3 +1746,39 @@ pub fn md_fill(mut out: &mut crate::port::Cells, w: i32, h: i32, dpr: i32) -> i3
     crate::port::cells_set(out, media_type_slot(), mc_print());
     return 0;
 }
+pub fn md_container(mut out: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
+    // The medium a CONTAINER query is asked against (D1323): only the
+    // size features css-conditional-5 9.1 gives a query container --
+    // `width`, `height`, `aspect-ratio`, `orientation` -- for a `w` by
+    // `h` content box in LayoutUnits, `h` -1 where the container has
+    // no block-size containment (`inline-size`), so a height test is
+    // false rather than unknown, `feature-truth`'s absent. Every other
+    // feature is absent: a device fact is not a container's.
+    let size: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    crate::port::cells_drop(out, 0);
+    while i < media_size() {
+        crate::port::cells_push(out, -1);
+        i += 1;
+    }
+    i = 0;
+    while i < 115 {
+        crate::port::bytes_push(size, MD_SIZE_TEXT[(i) as usize]);
+        i += 1;
+    }
+    let s: &[u8] = &(size)[..];
+    md_set(out, s, 0, w);
+    if h >= 0 {
+        md_set(out, s, 1, h);
+        if h > 0 {
+            md_set(out, s, 4, (((w as i64) * (1000000 as i64)) / (h as i64)) as i32);
+        }
+        let o: i32 = md_word(s, 7);
+        let mut kw: i32 = md_word(s, 8);
+        if w > h {
+            kw = md_word(s, 9);
+        }
+        md_key(out, s, o, md_end(s, o), kw, md_end(s, kw));
+    }
+    return 0;
+}

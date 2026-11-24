@@ -1293,7 +1293,7 @@ public final class Document {
             nome.Cascadeloop.cwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
                 c[8], c[9], c[10], sh.rules, sh.decls, sh.sels, sh.src, sh.toks,
                 sh.owner, ords.get(sh.origin), sh.applies, nodes, attrs, text,
-                slotOf, reg, sh.tree, sh.origin, sh.ctx, 0, n);
+                slotOf, reg, cq, sh.tree, sh.origin, sh.ctx, 0, n);
         }
         for (int k = 0; k < inline.size(); k++) {
             nome.StyleSheet is = inline.get(k);
@@ -1387,6 +1387,26 @@ public final class Document {
     // WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
     // wrote one; the float bands a pass breaks against are `pjProject`'s.
     nome.Port.Cells autoBlock;
+    /// THE QUERY CONTAINERS THE LAST LAYOUT MEASURED (D1323), `nome.cq`'s
+    /// table: what a rule under `@container` is asked against.
+    final nome.Port.Cells cq = nome.Port.newCells();
+
+    /// Does any sheet hold a rule under `@container` (D1323)?
+    boolean containerRules() {
+        for (nome.StyleSheet s : sheets) if (nome.Cq.cqAny(s.applies) == 1) return true;
+        return false;
+    }
+
+    /// The containers a projection's fragments measured into `cq`, 1 when the
+    /// table moved -- and then the cascade again (D1323; the Go host's
+    /// `projectStage` has the loop).
+    int measureContainers(nome.Engine e, nome.Port.Cells frags, nome.Medium m) {
+        used();
+        if (nome.Cq.cqMeasure(cq, nodes, boxes, frags, utText, utRows, cfg.rootFontSize,
+                m.inline, m.firstRoom) == 0) return 0;
+        cascade(e); disp = null; pgen = null; boxBuilt = false;
+        return 1;
+    }
 
     /// Where `ctx.resource` fetches, made on first use.
     private nome.Resources expandRes;

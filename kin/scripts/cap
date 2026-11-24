@@ -70,6 +70,7 @@ set +m
   kill -TERM -- "-$job" 2>/dev/null || true
   sleep 2
   kill -KILL -- "-$job" 2>/dev/null || true
+  exit 3
 ) &
 watchdog=$!
 
@@ -77,14 +78,24 @@ watchdog=$!
 # pass through -- so the wait is guarded and the status taken by hand.
 rc=0
 wait "$job" || rc=$?
-kill "$watchdog" 2>/dev/null || true
-wait "$watchdog" 2>/dev/null || true
+# A JOB A SIGNAL STOPPED is waited on, not killed: a watchdog that fired exits 3
+# after its SIGKILL, one that did not sees the job gone within a second.
+[ "$rc" -gt 128 ] || kill "$watchdog" 2>/dev/null || true
+fired=0
+wait "$watchdog" 2>/dev/null || fired=$?
 
 # A STATUS ABOVE 128 IS A SIGNAL, which for a capped command is the watchdog's.
 # Reporting it as the cap rather than as the command's own failure is the point:
 # `FAIL` with no explanation is what a hang used to look like.
+# AND ONLY THE WATCHDOG'S OWN SIGNAL IS CALLED THE CAP (D1319): the watchdog
+# exits 3 once it has fired, so a job a signal stopped for another reason -- a
+# CPU limit's SIGXCPU, say -- is named as that and not as a wall-clock cap.
 if [ "$rc" -gt 128 ]; then
-  echo "  FAIL capped after ${secs}s: $*" >&2
+  if [ "$fired" -eq 3 ]; then
+    echo "  FAIL capped after ${secs}s: $*" >&2
+  else
+    echo "  FAIL stopped by signal $((rc - 128)): $*" >&2
+  fi
   exit 124
 fi
 exit "$rc"

@@ -22,7 +22,7 @@ public static class Ellipsis {
         }
         return cluster;
     }
-    public static int ElPlan(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells visual, int origin, int left, int right, int rtl, int marker, nome.Port.Cells plan) {
+    public static int ElPlanAt(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells visual, int origin, int left, int right, int rtl, int marker, int force, nome.Port.Cells plan) {
         nome.Port.CellsDrop(plan, 0);
         int n = nome.Port.CellsLen(visual);
         int width = 0;
@@ -31,12 +31,14 @@ public static class Ellipsis {
             width += Shape.ShAdvanceAt(buf, nome.Port.CellsAt(visual, k));
             k += 1;
         }
-        if (rtl == 0) {
-            if ((origin + width) <= right) {
+        if (force == 0) {
+            if (rtl == 0) {
+                if ((origin + width) <= right) {
+                    return 0;
+                }
+            } else if (origin >= left) {
                 return 0;
             }
-        } else if (origin >= left) {
-            return 0;
         }
         int pen = origin;
         int markerX = origin;
@@ -82,6 +84,9 @@ public static class Ellipsis {
         }
         nome.Port.CellsPush(plan, markerX);
         return 1;
+    }
+    public static int ElPlan(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells visual, int origin, int left, int right, int rtl, int marker, nome.Port.Cells plan) {
+        return ElPlanAt(text, buf, visual, origin, left, right, rtl, marker, 0, plan);
     }
     public static int ElRestore(nome.Port.Cells plan, nome.Port.Cells buf) {
         int at = 1;

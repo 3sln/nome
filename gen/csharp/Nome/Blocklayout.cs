@@ -4296,7 +4296,27 @@ public static class Blocklayout {
         if (row >= gexp) {
             return 0;
         }
-        return nome.Port.CellsAt(model, ((gtab + 1) + (gexp * 4)) + (4 + row));
+        // A FLAG OF 2 IS AN IMPLICIT ROW the table holds as its own track
+        // (D1320, `bl-grid-row-implicit`), which is no collapsed one.
+        if (nome.Port.CellsAt(model, ((gtab + 1) + (gexp * 4)) + (4 + row)) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int BlGridRowImplicit(nome.Port.Cells model, int gtab, int gexp, int row) {
+        // Is row `row` implicit (D1320)? Past the table's tracks it is, and
+        // so is a row the table holds before the explicit grid, or after it
+        // for a `grid-auto-rows` pattern, flagged 2 by `rd-grid-widths`.
+        if (gtab < 0) {
+            return 1;
+        }
+        if (row >= gexp) {
+            return 1;
+        }
+        if (nome.Port.CellsAt(model, ((gtab + 1) + (gexp * 4)) + (4 + row)) == 2) {
+            return 1;
+        }
+        return 0;
     }
     internal static int BlGridSingle(nome.Port.Cells kidbuf, int kmark, int count, nome.Port.Cells frags, nome.Port.Cells model, int box, int row) {
         // Whether no item spans into or out of `row`, of the `count` items
@@ -4507,7 +4527,7 @@ public static class Blocklayout {
                 // 1fr` is a share only §12.7 over every row would
                 // decide, so it is sized by its content here.
                 if (maxk == Gridtrack.GtFlex()) {
-                    if (gi < gexp) {
+                    if (BlGridRowImplicit(model, gtab, gexp, gi) == 0) {
                         fsum += maxv;
                     } else {
                         rigid += nome.Port.CellsAt(cands, gi);
@@ -4524,7 +4544,7 @@ public static class Blocklayout {
                         int fj = 0;
                         while (fj < gexp) {
                             int fat = (gtab + 1) + (fj * 4);
-                            if (nome.Port.CellsAt(model, fat + 2) == Gridtrack.GtFlex()) {
+                            if ((nome.Port.CellsAt(model, fat + 2) == Gridtrack.GtFlex()) && (BlGridRowImplicit(model, gtab, gexp, fj) == 0)) {
                                 int share = (left * nome.Port.CellsAt(model, fat + 3)) / fsum;
                                 if (share > nome.Port.CellsAt(cands, fj)) {
                                     nome.Port.CellsSet(cands, fj, share);

@@ -1,0 +1,7 @@
+M1 every container rule applies: RED -- rc=1; @container: and one it does not hold does not | @container: the width is the content box's | @container: with no query container nothing applies | @container: a name picks the container that has it
+M2 a name is not asked: RED -- rc=1; @container: a name picks the container that has it
+M3 the padding is in the width: RED -- rc=1; @container: the width is the content box's
+M4 the table never moves: RED -- rc=1; @container: a condition the container's width holds applies | @container: a name picks the container that has it | @container: a size container does | @container: a container's own width follows a container rule
+M5 no inline-size containment: RED -- rc=1; @container: an inline-block container shrinks as if empty
+M6 an inline-size container answers a height: RED -- rc=1; @container: an inline-size container answers no height query
+M7 one round only: RED -- rc=1; @container: a container's own width follows a container rule

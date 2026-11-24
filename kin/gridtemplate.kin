@@ -635,8 +635,16 @@
     (return (+ (+ tracks 2) raw)))
   (return raw))
 
-(defn ^:pub ^I32 tg-placement [^I32 rawstart ^I32 rawend ^I32 tracks
-                               ^:mut ^Cells out]
+(defn ^I32 tg-is-line [^I32 raw]
+  (comment "Is `tg-line`'s raw answer a line -- not `auto` and not a span?")
+  (if (== raw 0)
+    (return 0))
+  (if (<= raw -1000000)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 tg-placement-at [^I32 rawstart ^I32 rawend ^I32 tracks
+                                  ^I32 shift ^:mut ^Cells out]
   (comment "A start and an end from `tg-line`, resolved against `tracks` --")
   (comment "the axis's explicit track count, for a negative line number --")
   (comment "as `nome.gridplace`'s two cells for one axis: the start line")
@@ -646,24 +654,56 @@
   (comment "two autos are auto-placed. An end not after its start is")
   (comment "ignored, the specification's `swap` and `drop` rules reduced to")
   (comment "the cases a span of one covers.")
+  (comment "")
+  (comment "A LINE MAY BE BEFORE LINE 1 (D1320, css-grid-2 §8.3.1/§8.4): a")
+  (comment "negative line counting back past the explicit start, or a span")
+  (comment "back from a line, reaches lines nought and below, which are the")
+  (comment "implicit grid's. `shift` is added to every definite line so a")
+  (comment "caller can count them from a base of its own -- `rd-grid-widths`")
+  (comment "passes `tg-before-base` and moves the grid once it knows how far")
+  (comment "back its items reach. A line still below 1 after the shift is")
+  (comment "clamped to it, which is a grid reaching further back than the")
+  (comment "base allows.")
   (let [^I32 start (tg-decode rawstart tracks)
         ^I32 end (tg-decode rawend tracks)
+        ^I32 sline (tg-is-line rawstart)
+        ^I32 eline (tg-is-line rawend)
         ^:mut ^I32 line 0
+        ^:mut ^I32 definite 0
         ^:mut ^I32 span 1]
-    (if (> start 0)
+    (if (== sline 1)
       (do (set line start)
-          (if (> end start)
-            (set span (- end start)))
-          (if (< end 0)
+          (set definite 1)
+          (if (== eline 1)
+            (if (> end start)
+              (set span (- end start))))
+          (if (<= rawend -1000000)
             (set span (- 0 end))))
-      (do (if (< start 0)
+      (do (if (<= rawstart -1000000)
             (set span (- 0 start)))
-          (if (> end 0)
-            (if (> (- end span) 0)
-              (set line (- end span))))))
+          (if (== eline 1)
+            (do (set line (- end span))
+                (set definite 1)))))
+    (if (== definite 1)
+      (do (set line (+ line shift))
+          (if (< line 1)
+            (set line 1))))
     (cells-push out line)
     (cells-push out span)
     (return line)))
+
+(defn ^:pub ^I32 tg-placement [^I32 rawstart ^I32 rawend ^I32 tracks
+                               ^:mut ^Cells out]
+  (comment "`tg-placement-at` counted from line 1: a line before it is 1.")
+  (return (tg-placement-at rawstart rawend tracks 0 out)))
+
+(defn ^:pub ^I32 tg-before-base []
+  (comment "How far back a grid's items may reach before its explicit grid")
+  (comment "(D1320): the base `rd-grid-widths` places against, so line 1 is")
+  (comment "`1 + tg-before-base` until the grid is moved. css-grid-2 §8.4")
+  (comment "lets a UA limit the implicit grid; a thousand tracks is that limit")
+  (comment "on the start side.")
+  (return 1000))
 
 ;; ------------------------------------------------------------- by name (D991)
 
@@ -704,19 +744,20 @@
   (cells-push vals 0)
   (return 0))
 
-(defn ^:pub ^I32 tg-place [^I32 rawstart ^I32 rawend ^I32 tracks ^Cells lines
-                           ^:mut ^Cells vals ^:mut ^Cells out]
+(defn ^:pub ^I32 tg-place-at [^I32 rawstart ^I32 rawend ^I32 tracks
+                              ^I32 shift ^Cells lines
+                              ^:mut ^Cells vals ^:mut ^Cells out]
   (comment "`tg-placement` for a pair that may name a line: against")
   (comment "`lines`, the axis's named lines as `nome.gridline` wants them")
   (comment "(a name id and a line, ascending), by `gl-start`, `gl-end` and")
   (comment "`gl-span-size` -- which carry §8.3's whole search, the implicit")
   (comment "lines that are all assumed to have a name there are not enough")
   (comment "of, and a span's direction. A pair with no name in it goes the")
-  (comment "way it always went. A start before line 1 is moved to it: there")
-  (comment "are no implicit tracks before the explicit grid here (P4.2).")
+  (comment "way it always went. A line before line 1 is the implicit grid's")
+  (comment "(D1320): `shift` is added as `tg-placement-at` adds it.")
   (if (== (tg-is-named rawstart) 0)
     (if (== (tg-is-named rawend) 0)
-      (return (tg-placement rawstart rawend tracks out))))
+      (return (tg-placement-at rawstart rawend tracks shift out))))
   (cells-drop vals 0)
   (tg-vals rawstart vals)
   (tg-vals rawend vals)
@@ -725,7 +766,7 @@
   (if (== (gl-placed lines tracks vals) 1)
     (let [^I32 first (gl-start lines tracks vals)
           ^I32 last (gl-end lines tracks vals)
-          ^:mut ^I32 line first]
+          ^:mut ^I32 line (+ first shift)]
       (if (< line 1)
         (set line 1))
       (cells-push out line)
@@ -735,6 +776,11 @@
     (cells-push out 0)
     (cells-push out howfar))
   (return 0))
+
+(defn ^:pub ^I32 tg-place [^I32 rawstart ^I32 rawend ^I32 tracks ^Cells lines
+                           ^:mut ^Cells vals ^:mut ^Cells out]
+  (comment "`tg-place-at` counted from line 1: a line before it is 1.")
+  (return (tg-place-at rawstart rawend tracks 0 lines vals out)))
 
 ;; ------------------------------------------------------------- the arena
 ;;
@@ -769,6 +815,39 @@
     (return (- -3000000 box)))
   (return (- -4000000 box)))
 
+(defn ^:pub ^I32 tg-subgrid-key [^I32 box]
+  (comment "Where an axis's `subgrid` is recorded (D1322): a column one under")
+  (comment "`-6000000 - b`, a row one under `-7000000 - b`, one track of")
+  (comment "four cells `1 0 0 0` -- a flag in `tg-record`'s shape.")
+  (return (- -6000000 box)))
+
+(defn ^:pub ^I32 tg-has [^Cells arena ^I32 key]
+  (comment "How many tracks the record under `key` has, nought for none --")
+  (comment "`tg-record` without the copy.")
+  (let [^I32 total (cells-len arena)
+        ^:mut ^I32 at 0]
+    (while (< at total)
+      (let [^I32 who (cells-at arena at)
+            ^I32 count (cells-at arena (+ at 1))]
+        (if (== who key)
+          (return count))
+        (set at (+ (+ at 2) (* count 4)))))
+    (return 0)))
+
+(defn ^I32 tg-is-subgrid [^Blob b ^Cells toks ^I32 from ^I32 end]
+  (comment "Does a track list start with the keyword `subgrid` (css-grid-2")
+  (comment "§9.1, `subgrid <line-name-list>?`)?")
+  (let [^:mut ^I32 i from]
+    (while (< i end)
+      (let [^I32 kind (tg-kind toks i)]
+        (if (== kind (ct-ident))
+          (return (tg-word b (tg-at toks i) (tg-span toks i) 7 115 117 98 103)))
+        (if (!= kind (ct-whitespace))
+          (if (!= kind (ct-comment))
+            (return 0)))
+        (set i (+ i 1))))
+    (return 0)))
+
 (defn ^:pub ^I32 tg-emit [^Blob b ^Cells toks ^I32 from ^I32 end ^Cells ctx
                           ^I32 key ^:mut ^Cells names ^:mut ^Cells text
                           ^:mut ^Cells out ^:mut ^Cells prog ^:mut ^Cells ops
@@ -781,6 +860,21 @@
   (comment "appends nothing. The arenas after `out` are scratch.")
   (cells-drop tracks 0)
   (cells-drop lines 0)
+  (comment "A SUBGRIDDED TEMPLATE (D1322) has no tracks of its own -- §9.1,")
+  (comment "they are the parent's over its span -- so what is recorded is")
+  (comment "that it is one, for `rd-grid-widths` to ask of a grid item.")
+  (if (> key -1000000)
+    (if (== (tg-is-subgrid b toks from end) 1)
+      (let [^:mut ^I32 sk (tg-subgrid-key key)]
+        (if (< key 0)
+          (set sk (- -7000000 (- -1 key))))
+        (cells-push out sk)
+        (cells-push out 1)
+        (cells-push out 1)
+        (cells-push out 0)
+        (cells-push out 0)
+        (cells-push out 0)
+        (return 0))))
   (let [^I32 got (tg-tracks b toks from end ctx prog ops stack pair tracks
                             names text lines)
         ^:mut ^I32 c 0]

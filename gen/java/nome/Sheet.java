@@ -699,6 +699,10 @@ public final class Sheet {
         // And `@supports`.
         return atNameIs(b, toks, i, 8, 1);
     }
+    public static int atIsContainer(byte[] b, nome.Port.Cells toks, int i) {
+        // And `@container` (D1323).
+        return atNameIs(b, toks, i, 9, 3);
+    }
     public static int atIsFontFace(byte[] b, nome.Port.Cells toks, int i) {
         // Is the at-keyword at token `i` `@font-face`?
         return atNameIs(b, toks, i, 9, 9);

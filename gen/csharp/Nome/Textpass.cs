@@ -1271,7 +1271,7 @@ public static class Textpass {
         }
         return nome.Port.CellsAt(lbase, i);
     }
-    public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode) {
+    public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode, int clamped) {
         // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
         // line, only the glyphs whose characters that box owns, in VISUAL
         // order (bidi S3), positioned in the paragraph's border box from
@@ -1319,6 +1319,7 @@ public static class Textpass {
         int ellipsisOnce = 0;
         int ellipsisGlyph = -1;
         int ellipsisX = 0;
+        int ellipsisLine = 0;
         int clipText = 0;
         int li = 0;
         TpLineTable(@out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
@@ -1384,6 +1385,30 @@ public static class Textpass {
                         ellipsisX = nome.Port.CellsAt(ellipsisPlan, nome.Port.CellsLen(ellipsisPlan) - 1);
                     }
                 }
+            }
+        }
+        // A CLAMPED PARAGRAPH'S LAST LINE TAKES THE ELLIPSIS (D1321),
+        // css-overflow-4 13.4's `block-ellipsis: auto`: after the line's
+        // content (a wrapped line's trailing space hangs and is not in it),
+        // hiding what it then overflows.
+        if ((clamped == 1) && (ellipsisGlyph < 0)) {
+            int last = count - 1;
+            int left = x0 + nome.Port.CellsAt(bstart, last);
+            int room = nome.Port.CellsAt(bavail, last);
+            int lineOrigin = left + Para.PaLineOffset(cps, buf, @out, last, align, rtl, room, indent);
+            int font = Cmap.GlyphFor((faces)[pface], 8230);
+            int markWidth = Lu.LuScale(Metrics.Advance((faces)[pface], font), size, Metrics.UnitsPerEm((faces)[pface]));
+            int vfrom = nome.Port.CellsAt(vstart, last);
+            int vto = nome.Port.CellsAt(vstart, last + 1);
+            nome.Port.Cells lastvis = nome.Port.NewCells();
+            if (vto > vfrom) {
+                nome.Port.CellsAppend(lastvis, visall, vfrom, vto - vfrom);
+            }
+            if (Ellipsis.ElPlanAt(cps, buf, lastvis, lineOrigin, left, left + room, rtl, markWidth, 1, ellipsisPlan) == 1) {
+                ellipsisGlyph = font;
+                ellipsisLine = last;
+                clipText = 1;
+                ellipsisX = nome.Port.CellsAt(ellipsisPlan, nome.Port.CellsLen(ellipsisPlan) - 1);
             }
         }
         int hidden = 1;
@@ -1533,6 +1558,9 @@ public static class Textpass {
                     if (clipText == 1) {
                         int eat = nome.Port.CellsLen(runs);
                         int markerY = y0 + TpLineBaseline(lbase, lbat, lbw, lbv, 0, b);
+                        if (ellipsisLine > 0) {
+                            markerY = ((y0 + nome.Port.CellsAt(ltop, ellipsisLine)) + TpLineBaseline(lbase, lbat, lbw, lbv, ellipsisLine, b)) + nome.Port.CellsAt(cum, ellipsisLine);
+                        }
                         nome.Port.CellsSet(texts, row + 9, eat + 1);
                         nome.Port.CellsPush(runs, Ellipsis.ElMagic());
                         nome.Port.CellsPush(runs, ellipsisGlyph);
@@ -1788,6 +1816,7 @@ public static class Textpass {
             nome.Port.CellsSet(intr, (b * Intrinsic.InStride()) + Intrinsic.InMax(), amax);
         }
         int count = 0;
+        int clamped = 0;
         nome.Port.Cells spots = nome.Port.NewCells();
         int banded = 0;
         nome.Port.Cells hflags = nome.Port.NewCells();
@@ -1865,6 +1894,18 @@ public static class Textpass {
         if (count <= 0) {
             return 0;
         }
+        // LINE-CLAMP (B7, D1321): css-overflow-4 13.1's `max-lines`
+        // with `continue: discard` -- the lines after the Nth are
+        // not laid out at all, so the paragraph is N lines tall and
+        // their text is not drawn; the Nth line takes the ellipsis.
+        int clampAt = Usedtext.UtLineClamp(t, rows, el);
+        if (clampAt > 0) {
+            if (count > clampAt) {
+                count = clampAt;
+                clamped = 1;
+                nome.Port.CellsDrop(@out, clampAt * 3);
+            }
+        }
         Lines.LnRenderLines(cps, controls, @out);
         if (((gathered & 3) == 2) && (Inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, @out) == 1)) {
             Lines.LnIndex(cps, buf, painted, 0);
@@ -1898,9 +1939,9 @@ public static class Textpass {
         if (nome.Port.CellsLen(consumed) > 0) {
             Textcursor.TcxTrace(boxes, consumed, owner, @out, b, trace);
         }
-        return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, @out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote, up, nome.Port.CellsLen(consumed), rects, featureMode);
+        return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, @out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote, up, nome.Port.CellsLen(consumed), rects, featureMode, clamped);
     }
-    public static int TpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells wrote, nome.Port.Cells up, int traced, nome.Port.Cells rects, int featureMode) {
+    public static int TpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells wrote, nome.Port.Cells up, int traced, nome.Port.Cells rects, int featureMode, int clamped) {
         // What a broken paragraph's lines move. EACH BANDED LINE'S DROP
         // past a float, added to its height and every baseline after it,
         // and its own room and start; no letter spacing at a line's end
@@ -2020,7 +2061,7 @@ public static class Textpass {
             hasColour = 1;
         }
         if (hasColour == 1) {
-            TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, @out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode);
+            TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, @out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped);
         }
         return 1;
     }

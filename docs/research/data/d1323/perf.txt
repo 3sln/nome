@@ -1,0 +1,45 @@
+B7 (D1319-D1323) perf: Go drivers, CPU user+sys (/usr/bin/time -p), interleaved old/new each round.
+old = origin/main b7a73bcb (B8); new = this tree. 200 small docs (bench/path10x/smalldoc.py 0..199, one process each); benchbook.py 12 and 48 chapters.
+Output: all 200 small docs and book12 byte-identical old vs new.
+
+## sitting 1 (load 31 falling to 17)
+round 1 old small=6.86 book=0.92
+round 1 new small=7.03 book=0.96
+round 2 old small=7.55 book=0.95
+round 2 new small=7.43 book=0.85
+round 3 old small=7.45 book=0.88
+round 3 new small=6.99 book=0.85
+round 4 old small=4.18 book=0.31
+round 4 new small=2.57 book=0.33
+round 5 old small=2.67 book=0.29
+round 5 new small=2.54 book=0.29
+
+## sitting 2
+round 1 old small=2.17 book=0.27
+round 1 new small=2.18 book=0.29
+round 2 old small=2.38 book=0.29
+round 2 new small=2.36 book=0.29
+round 3 old small=2.27 book=0.27
+round 3 new small=2.31 book=0.28
+round 4 old small=2.2 book=0.27
+round 4 new small=2.25 book=0.29
+round 5 old small=2.23 book=0.29
+round 5 new small=2.26 book=0.3
+
+## book48
+round 1 old book48=1.22
+round 1 new book48=1.17
+round 2 old book48=1.15
+round 2 new book48=1.14
+round 3 old book48=1.11
+round 3 new book48=1.11
+round 4 old book48=1.16
+round 4 new book48=1.14
+round 5 old book48=1.16
+round 5 new book48=1.19
+round 6 old book48=1.19
+round 6 new book48=1.18
+round 7 old book48=1.17
+round 7 new book48=1.15
+
+summary (sitting 2 + book48): small min/median 2.17/2.23 s old, 2.18/2.26 s new; book12 0.27/0.27 old, 0.28/0.29 new (10 ms resolution); book48 1.11/1.16 old, 1.11/1.15 new -- within noise.

@@ -286,7 +286,7 @@ func cwLoopFrom(prev *cwLoop, sheets, inline []cwSheet, inlineEl []int32,
 		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], l.cdt, c[8],
 			c[9], c[10], s.rules,
 			s.decls, s.sels, s.src, s.toks, s.owner, ords[s.origin], s.applies,
-			nodes, attrs, text, slotof, reg, s.tree, s.origin, s.ctx, 0, n)
+			nodes, attrs, text, slotof, reg, port.NewCells(), s.tree, s.origin, s.ctx, 0, n)
 	}
 	for k, s := range inline {
 		cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5], l.cdt, s.rules,

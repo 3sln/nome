@@ -87,7 +87,7 @@ public static class Blendproductiontest {
         BlendSparse(mode, Usedtext.UsMixBlendMode(), a);
         BlendSparse(automatic, Usedtext.UsIsolation(), b);
         nome.Port.AssertEq(Usedtext.UtSlotCount(), 125, "host dense table stays fixed");
-        nome.Port.AssertEq(Usedtext.UtExtraCount(), 46, "static controls add appearance and accent fields; column-span one more; five font variation and synthesis fields (D1299); background-attachment (B6)");
+        nome.Port.AssertEq(Usedtext.UtExtraCount(), 51, "static controls add appearance and accent fields; column-span one more; five font variation and synthesis fields (D1299); background-attachment (B6); line-clamp and its legacy pair (D1321); container-type and -name (D1323)");
         nome.Port.AssertEq(Usedtext.UtExtraField(Props.PropMixBlendMode()), 33, "mode routes independently");
         nome.Port.AssertEq(Usedtext.UtExtraField(Props.PropIsolation()), 34, "isolation routes independently");
         nome.Port.AssertEq(Usedtext.UtBlendMode(mode, a, 0), 1, "production used value");

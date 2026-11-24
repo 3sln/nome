@@ -27,6 +27,7 @@ use crate::nome::modelmeta::*;
 use crate::nome::multicol::*;
 use crate::nome::positioned::*;
 use crate::nome::sizing::*;
+use crate::nome::subgrid::*;
 use crate::nome::tabledata::*;
 use crate::nome::tablepage::*;
 use crate::nome::wm::*;
@@ -2353,7 +2354,244 @@ pub(crate) fn rd_gp_swap(mut items: &mut crate::port::Cells, mut out: &mut crate
     }
     return 0;
 }
-pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut gpitems: &mut crate::port::Cells, mut gpout: &mut crate::port::Cells, mut gpgrid: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut rtracks: &mut crate::port::Cells, mut gitems: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut gscratch: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
+pub(crate) fn rd_grid_auto_push(tmp: &mut crate::port::Cells, have: i32, idx: i32, mut tracks: &mut crate::port::Cells) -> i32 {
+    // `grid-auto-*`'s track `idx` of `have`, read by `tg-record` into
+    // `tmp`, onto `tracks`; `auto` where the property gave none.
+    if have > 0 {
+        let mut c: i32 = 0;
+        while c < 4 {
+            crate::port::cells_push(tracks, crate::port::cells_at(tmp, (idx * 4) + c));
+            c += 1;
+        }
+        return 1;
+    }
+    crate::port::cells_push(tracks, gt_auto());
+    crate::port::cells_push(tracks, 0);
+    crate::port::cells_push(tracks, gt_auto());
+    crate::port::cells_push(tracks, 0);
+    return 0;
+}
+pub(crate) fn rd_grid_prepend(gridcols: &mut crate::port::Cells, key: i32, mut tracks: &mut crate::port::Cells, n: i32, mut tmp: &mut crate::port::Cells, mut hold: &mut crate::port::Cells) -> i32 {
+    // `n` implicit tracks IN FRONT of `tracks`: css-grid-2 §7.6's
+    // `the last implicit grid track before the explicit grid receives
+    // the last specified size, and so on backwards` -- the pattern
+    // under `key` cycled from its end. Answers `n`.
+    if n <= 0 {
+        return 0;
+    }
+    let have: i32 = tg_record(gridcols, key, tmp);
+    let mut c: i32 = 0;
+    let mut j: i32 = 0;
+    crate::port::cells_drop(hold, 0);
+    while c < crate::port::cells_len(tracks) {
+        crate::port::cells_push(hold, crate::port::cells_at(tracks, c));
+        c += 1;
+    }
+    crate::port::cells_drop(tracks, 0);
+    while j < n {
+        let mut idx: i32 = 0;
+        if have > 0 {
+            idx = (have - 1) - (((n - 1) - j) % have);
+        }
+        rd_grid_auto_push(tmp, have, idx, tracks);
+        j += 1;
+    }
+    c = 0;
+    while c < crate::port::cells_len(hold) {
+        crate::port::cells_push(tracks, crate::port::cells_at(hold, c));
+        c += 1;
+    }
+    return n;
+}
+pub(crate) fn rd_grid_append(gridcols: &mut crate::port::Cells, key: i32, mut tracks: &mut crate::port::Cells, n: i32, mut tmp: &mut crate::port::Cells) -> i32 {
+    // `n` implicit tracks AFTER `tracks`, §7.6's `the first implicit
+    // grid track after the explicit grid receives the first specified
+    // size, and so on forwards` -- the pattern cycled from its start.
+    let have: i32 = tg_record(gridcols, key, tmp);
+    let mut j: i32 = 0;
+    while j < n {
+        let mut idx: i32 = 0;
+        if have > 0 {
+            idx = j % have;
+        }
+        rd_grid_auto_push(tmp, have, idx, tracks);
+        j += 1;
+    }
+    return n;
+}
+pub(crate) fn rd_grid_before(mut gpitems: &mut crate::port::Cells, slot: i32) -> i32 {
+    // How many implicit tracks an axis needs before its explicit grid,
+    // and every item's line in that axis moved onto the grid that has
+    // them (D1320). The lines in cell `slot` of each four-cell item were
+    // placed against `tg-before-base`, so the explicit grid's line 1 is
+    // `1 + base` and an item reaching back to line `1 + base - k` needs
+    // `k` tracks in front; nought is an auto-placed item's, untouched.
+    let n: i32 = crate::port::cells_len(gpitems) / 4;
+    let base: i32 = tg_before_base();
+    let mut low: i32 = base + 1;
+    let mut i: i32 = 0;
+    while i < n {
+        let line: i32 = crate::port::cells_at(gpitems, (i * 4) + slot);
+        if line > 0 {
+            if line < low {
+                low = line;
+            }
+        }
+        i += 1;
+    }
+    let before: i32 = (base + 1) - low;
+    i = 0;
+    while i < n {
+        let at: i32 = (i * 4) + slot;
+        let line: i32 = crate::port::cells_at(gpitems, at);
+        if line > 0 {
+            crate::port::cells_set(gpitems, at, (line - base) + before);
+        }
+        i += 1;
+    }
+    return before;
+}
+pub(crate) fn rd_col_subgrid(gridcols: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kid: i32) -> i32 {
+    // Is `kid` a grid whose columns are `subgrid`? Only a grid item
+    // asks: anywhere else the keyword is `none` (§9.1).
+    if bx_at(boxes, kid, bf_inner()) != it_grid() {
+        return 0;
+    }
+    if tg_has(gridcols, tg_subgrid_key(kid)) > 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_sub_lead(model: &mut crate::port::Cells, kid: i32) -> i32 {
+    // A subgrid's inline-start margin, border and padding: §9.3's
+    // extra layer on the items at that edge.
+    return bm_at(model, kid, bm_edges_inline_start()) + bl_margin(bm_at(model, kid, bm_margin_inline_start()));
+}
+pub(crate) fn rd_sub_trail(model: &mut crate::port::Cells, kid: i32) -> i32 {
+    return bm_at(model, kid, bm_edges_inline_end()) + bl_margin(bm_at(model, kid, bm_margin_inline_end()));
+}
+pub(crate) fn rd_sub_gap(model: &mut crate::port::Cells, kid: i32, pgap: i32) -> i32 {
+    // A subgrid's column gutter: its own, or the parent's where it
+    // is `normal` -- which a grid's model holds as nought (§9.3).
+    let own: i32 = bm_at(model, kid, bm_col_gap());
+    if own == 0 {
+        return pgap;
+    }
+    return own;
+}
+pub(crate) fn rd_subgrid_items(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, kid: i32, start: i32, span: i32, pgap: i32, mut gitems: &mut crate::port::Cells) -> i32 {
+    // A column subgrid's items as its PARENT's track sizing sees them:
+    // placed in the subgrid's own `span` columns (§9.2's clamp is
+    // `sg-clamp-span`'s), each contributing its min-content and
+    // max-content widths with its own edges and margins, translated by
+    // `sg-translate` from line `start`. Answers how many.
+    let sgp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sgo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sgg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let moved: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nolines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rowex: i32 = rd_grid_tracks(gridcols, -1 - kid, rt);
+    let count: i32 = bx_at(boxes, kid, bf_count());
+    let mut got: i32 = 0;
+    let mut k: i32 = 0;
+    while k < count {
+        let c: i32 = bx_kid(boxes, kids, kid, k);
+        if af_at(facts, c, af_flow()) == 1 {
+            tg_place_at(bm_at(model, c, bm_grid_rows()), bm_at(model, c, bm_grid_w()), rowex, 0, nolines, vals, sgp);
+            tg_place_at(bm_at(model, c, bm_grid_x()), bm_at(model, c, bm_grid_row()), span, 0, nolines, vals, sgp);
+            got += 1;
+        }
+        k += 1;
+    }
+    if got == 0 {
+        return 0;
+    }
+    gp_place(sgp, span, bm_at(model, kid, bm_grid_flow()) & 1, sgo, sgg);
+    let mut i: i32 = 0;
+    while i < got {
+        let c: i32 = rd_flex_kid(boxes, kids, facts, kid, i);
+        let edge: i32 = (bm_at(model, c, bm_edges_inline_start()) + bm_at(model, c, bm_edges_inline_end())) + (bl_margin(bm_at(model, c, bm_margin_inline_start())) + bl_margin(bm_at(model, c, bm_margin_inline_end())));
+        let lo: i32 = bl_in_at(intr, c, bl_in_min());
+        let hi: i32 = bl_in_at(intr, c, bl_in_max());
+        crate::port::cells_push(local, gp_placed_col(sgo, i) - 1);
+        crate::port::cells_push(local, gp_col_span(sgp, i));
+        crate::port::cells_push(local, lo + edge);
+        crate::port::cells_push(local, lo + edge);
+        crate::port::cells_push(local, hi + edge);
+        i += 1;
+    }
+    let lead: i32 = rd_sub_lead(model, kid);
+    let trail: i32 = rd_sub_trail(model, kid);
+    let sgap: i32 = rd_sub_gap(model, kid, pgap);
+    let mut c2: i32 = 0;
+    sg_translate(local, start, span, lead, trail, sgap, pgap, moved);
+    while c2 < crate::port::cells_len(moved) {
+        crate::port::cells_push(gitems, crate::port::cells_at(moved, c2));
+        c2 += 1;
+    }
+    return got;
+}
+pub(crate) fn rd_subgrid_record(mut subcols: &mut crate::port::Cells, mut model: &mut crate::port::Cells, sizes: &mut crate::port::Cells, kid: i32, start: i32, span: i32, pgap: i32) -> i32 {
+    // The parent's sized columns over a subgrid's span, as the
+    // subgrid's own fixed tracks (§9: they ARE the parent's), less the
+    // subgrid's edges on its first and last and half its gutter
+    // difference on each side that faces one -- so an item's area lines
+    // up with the parent's track. Recorded under `kid` in
+    // `tg-record`'s shape; the subgrid's gutter is set to the one it
+    // lays out with.
+    let lead: i32 = rd_sub_lead(model, kid);
+    let trail: i32 = rd_sub_trail(model, kid);
+    let sgap: i32 = rd_sub_gap(model, kid, pgap);
+    let diff: i32 = sgap - pgap;
+    let small: i32 = diff / 2;
+    let mut j: i32 = 0;
+    crate::port::cells_push(subcols, kid);
+    crate::port::cells_push(subcols, span);
+    while j < span {
+        let mut w: i32 = gt_base(sizes, (start - 1) + j);
+        if j == 0 {
+            w -= lead;
+        }
+        if j == (span - 1) {
+            w -= trail;
+        }
+        if j > 0 {
+            w -= diff - small;
+        }
+        if j < (span - 1) {
+            w -= small;
+        }
+        if w < 0 {
+            w = 0;
+        }
+        crate::port::cells_push(subcols, w);
+        crate::port::cells_push(subcols, 0);
+        crate::port::cells_push(subcols, 0);
+        crate::port::cells_push(subcols, 0);
+        j += 1;
+    }
+    crate::port::cells_set(model, (kid * bm_stride()) + bm_col_gap(), sgap);
+    return span;
+}
+pub(crate) fn rd_subgrid_tracks(subcols: &mut crate::port::Cells, b: i32, mut tracks: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
+    // A column subgrid's tracks, each a fixed length its parent
+    // recorded. Answers how many.
+    let n: i32 = tg_record(subcols, b, tmp);
+    let mut j: i32 = 0;
+    crate::port::cells_drop(tracks, 0);
+    while j < n {
+        crate::port::cells_push(tracks, gt_length());
+        crate::port::cells_push(tracks, crate::port::cells_at(tmp, j * 4));
+        crate::port::cells_push(tracks, gt_length());
+        crate::port::cells_push(tracks, crate::port::cells_at(tmp, j * 4));
+        j += 1;
+    }
+    return n;
+}
+pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut gpitems: &mut crate::port::Cells, mut gpout: &mut crate::port::Cells, mut gpgrid: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut rtracks: &mut crate::port::Cells, mut gitems: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut gscratch: &mut crate::port::Cells, mut subcols: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
     // Every grid container's items placed and its columns sized
     // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
     // implicit columns past the explicit ones `auto` (the initial
@@ -2399,7 +2637,16 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             let mut rhgt: i32 = 0;
             let mut rgrow: i32 = 0;
             let mut got: i32 = 0;
+            let mut cbefore: i32 = 0;
+            let mut rbefore: i32 = 0;
+            let base: i32 = tg_before_base();
             let mut k: i32 = 0;
+            // A COLUMN SUBGRID (D1322): its tracks are the ones its
+            // parent recorded -- the parent came first, boxes being
+            // in tree order.
+            if tg_has(subcols, b) > 0 {
+                explicit = rd_subgrid_tracks(subcols, b, tracks, gscratch);
+            }
             // `repeat(auto-fill | auto-fit, …)` (D993): written out
             // as many times as fit -- the columns against the
             // content width, the rows against a definite height,
@@ -2468,12 +2715,14 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     // (the column count) for the column
                     // ones -- a negative line counting back
                     // from that axis's own explicit end.
+                    // D1320: each line counted from `base`, so
+                    // one before line 1 is still a line.
                     if column == 1 {
-                        tg_place(cs, ce, explicit, sizes, gitems, gpitems);
-                        tg_place(rs, re, rowex, gscratch, gitems, gpitems);
+                        tg_place_at(cs, ce, explicit, base, sizes, gitems, gpitems);
+                        tg_place_at(rs, re, rowex, base, gscratch, gitems, gpitems);
                     } else {
-                        tg_place(rs, re, rowex, gscratch, gitems, gpitems);
-                        tg_place(cs, ce, explicit, sizes, gitems, gpitems);
+                        tg_place_at(rs, re, rowex, base, gscratch, gitems, gpitems);
+                        tg_place_at(cs, ce, explicit, base, sizes, gitems, gpitems);
                     }
                     got += 1;
                 }
@@ -2485,8 +2734,24 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             // against the explicit ROW count -- one where there is
             // none -- and its answer is swapped back, so everything
             // after this reads a grid placed in rows and columns.
+            // IMPLICIT TRACKS BEFORE THE EXPLICIT GRID (D1320,
+            // css-grid-2 §8.3.1/§8.4): as many as the items reach
+            // back, the column ones in front of the column tracks
+            // now -- the explicit grid's columns move along -- and
+            // the rows' when their table is made below.
             if column == 1 {
-                let mut rows_ex: i32 = rowex;
+                cbefore = rd_grid_before(gpitems, 0);
+                rbefore = rd_grid_before(gpitems, 2);
+            } else {
+                rbefore = rd_grid_before(gpitems, 0);
+                cbefore = rd_grid_before(gpitems, 2);
+            }
+            if cbefore > 0 {
+                rd_grid_prepend(gridcols, -2000000 - b, tracks, cbefore, sizes, gscratch);
+                explicit += cbefore;
+            }
+            if column == 1 {
+                let mut rows_ex: i32 = rowex + rbefore;
                 if rows_ex < 1 {
                     rows_ex = 1;
                 }
@@ -2499,26 +2764,13 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 let cols: i32 = gp_columns(gpitems, gpout, explicit);
                 let mut vis: i32 = cols;
                 let mut free: i32 = 0;
-                let mut extra: i32 = explicit;
                 let mut line: i32 = crate::port::cells_at(widths, b);
                 let mut i: i32 = 0;
                 // AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the
-                // host's under `-2000000 - b`, or `auto` with none.
-                let ac: i32 = rd_grid_tracks(gridcols, -2000000 - b, gitems);
-                while extra < cols {
-                    if ac > 0 {
-                        let mut ak: i32 = 0;
-                        while ak < 4 {
-                            crate::port::cells_push(tracks, crate::port::cells_at(gitems, ak));
-                            ak += 1;
-                        }
-                    } else {
-                        crate::port::cells_push(tracks, gt_auto());
-                        crate::port::cells_push(tracks, 0);
-                        crate::port::cells_push(tracks, gt_auto());
-                        crate::port::cells_push(tracks, 0);
-                    }
-                    extra += 1;
+                // host's under `-2000000 - b`, or `auto` with none --
+                // the pattern cycled from its first track (D1320).
+                if cols > explicit {
+                    rd_grid_append(gridcols, -2000000 - b, tracks, cols - explicit, gitems);
                 }
                 // `auto-fit`'s EMPTY REPEATED COLUMNS COLLAPSE (D993),
                 // their gutters with them: `gpgrid` is free once
@@ -2526,8 +2778,8 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 let mut cfrom: i32 = 0;
                 let mut cupto: i32 = 0;
                 if cfit == 2 {
-                    cfrom = cfat;
-                    cupto = cfat + (creps * cfw);
+                    cfrom = cfat + cbefore;
+                    cupto = (cfat + cbefore) + (creps * cfw);
                 }
                 vis = cols - rd_grid_collapse(tracks, gpitems, gpout, got, cols, cfrom, cupto, gpgrid);
                 if vis > 1 {
@@ -2551,11 +2803,17 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                             hi = lo;
                         }
                     }
-                    crate::port::cells_push(gitems, gp_placed_col(gpout, i) - 1);
-                    crate::port::cells_push(gitems, gp_col_span(gpitems, i));
-                    crate::port::cells_push(gitems, lo + edge);
-                    crate::port::cells_push(gitems, lo + edge);
-                    crate::port::cells_push(gitems, hi + edge);
+                    // A COLUMN SUBGRID CONTRIBUTES ITS ITEMS AND NOT
+                    // ITSELF (D1322, §9.4).
+                    if rd_col_subgrid(gridcols, boxes, kid) == 1 {
+                        rd_subgrid_items(model, boxes, kids, facts, intr, gridcols, kid, gp_placed_col(gpout, i), gp_col_span(gpitems, i), gap, gitems);
+                    } else {
+                        crate::port::cells_push(gitems, gp_placed_col(gpout, i) - 1);
+                        crate::port::cells_push(gitems, gp_col_span(gpitems, i));
+                        crate::port::cells_push(gitems, lo + edge);
+                        crate::port::cells_push(gitems, lo + edge);
+                        crate::port::cells_push(gitems, hi + edge);
+                    }
                     i += 1;
                 }
                 // css-grid-1 12.8: `auto` tracks stretch only under a
@@ -2662,6 +2920,9 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     if js == ca_center() {
                         x += (fill - used) / 2;
                     }
+                    if rd_col_subgrid(gridcols, boxes, kid) == 1 {
+                        rd_subgrid_record(subcols, model, sizes, kid, col + 1, span, gap);
+                    }
                     crate::port::cells_set(model, at + bm_grid_x(), x);
                     crate::port::cells_set(model, at + bm_grid_row(), gp_placed_row(gpout, i) - 1);
                     crate::port::cells_set(model, at + bm_grid_rows(), gp_row_span(gpitems, i));
@@ -2673,6 +2934,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 // definite height, `auto` against none -- and
                 // appended past the last box's row for `bl-grid`.
                 let mut nr: i32 = rd_grid_tracks(gridcols, -1 - b, tracks);
+                let mut rimp: i32 = -1;
                 let ar: i32 = rd_grid_tracks(gridcols, -1000000 - b, gitems);
                 if rfit > 0 {
                     nr = tg_expand(tracks, nr, rfat, rfw, rreps, rtracks);
@@ -2680,6 +2942,27 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 if arows > nr {
                     rd_grid_pad(gridcols, -1000000 - b, tracks, arows - nr, rtracks);
                     nr = arows;
+                }
+                // THE IMPLICIT ROWS JOIN THE TABLE (D1320) where
+                // some are before the explicit grid or `grid-auto-rows`
+                // is a pattern of more than one: each its own track,
+                // cycled backwards before and forwards after, and
+                // flagged implicit (2) for `bl-grid`. Otherwise the
+                // table is as it was, one implicit track for all.
+                if (rbefore > 0) || (ar > 1) {
+                    let mut rend: i32 = nr + rbefore;
+                    let mut ri: i32 = 0;
+                    while ri < got {
+                        let last: i32 = (gp_placed_row(gpout, ri) - 1) + gp_row_span(gpitems, ri);
+                        if last > rend {
+                            rend = last;
+                        }
+                        ri += 1;
+                    }
+                    rd_grid_prepend(gridcols, -1000000 - b, tracks, rbefore, gscratch, gpgrid);
+                    rd_grid_append(gridcols, -1000000 - b, tracks, rend - (nr + rbefore), gscratch);
+                    rimp = nr;
+                    nr = rend;
                 }
                 // AND THE IMPLICIT ROW'S TRACK AFTER THEM (D975),
                 // `grid-auto-rows`, the host's under `-1000000 - b`
@@ -2704,10 +2987,19 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     let mut rfrom: i32 = 0;
                     let mut rupto: i32 = 0;
                     if rfit == 2 {
-                        rfrom = rfat;
-                        rupto = rfat + (rreps * rfw);
+                        rfrom = rfat + rbefore;
+                        rupto = (rfat + rbefore) + (rreps * rfw);
                     }
                     rd_grid_row_collapse(rtracks, gpitems, gpout, got, nr, rfrom, rupto, sizes);
+                    if rimp >= 0 {
+                        let mut fi: i32 = 0;
+                        while fi < nr {
+                            if (fi < rbefore) || (fi >= (rbefore + rimp)) {
+                                crate::port::cells_set(sizes, fi, 2);
+                            }
+                            fi += 1;
+                        }
+                    }
                     mm_set_base_at(model, (b * bm_stride()) + bm_grid_rowtab(), crate::port::cells_len(model));
                     crate::port::cells_push(model, nr);
                     while rc < (nr * 4) {

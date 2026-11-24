@@ -314,7 +314,10 @@ for name in sorted(os.listdir(scripts)):
                 # CAPPED MEANS THE CAP IS THE THING RUNNING IT: `"$nome_cap" 900`
                 # immediately before the runtime's name.
                 before = line[:m.start()]
-                if not re.search(r'"\$nome_cap" \d+ $', before):
+                # OR `identity`'s `arm LABEL [env VAR=X] dotnet ...` (D1319),
+                # which runs its command under the cap AND `kin/scripts/cpucap`.
+                if not re.search(r'"\$nome_cap" \d+ $', before) and \
+                   not re.search(r'\barm "[^"]*" (env \S+ )*$', before):
                     bad += 1
                     print("    %s:%d runs `%s` uncapped" % (name, i + 1, m.group(0)))
                 else:

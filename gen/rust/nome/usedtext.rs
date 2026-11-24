@@ -532,8 +532,23 @@ pub fn us_font_synthesis() -> i32 {
 pub fn us_background_attachment() -> i32 {
     return 178;
 }
+pub fn us_line_clamp() -> i32 {
+    return 179;
+}
+pub fn us_webkit_line_clamp() -> i32 {
+    return 180;
+}
+pub fn us_webkit_box_orient() -> i32 {
+    return 181;
+}
+pub fn us_container_type() -> i32 {
+    return 182;
+}
+pub fn us_container_name() -> i32 {
+    return 183;
+}
 pub fn ut_extra_count() -> i32 {
-    return 46;
+    return 51;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -671,6 +686,21 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 45 {
         return prop_background_attachment();
     }
+    if field == 46 {
+        return prop_line_clamp();
+    }
+    if field == 47 {
+        return prop_webkit_line_clamp();
+    }
+    if field == 48 {
+        return prop_webkit_box_orient();
+    }
+    if field == 49 {
+        return prop_container_type();
+    }
+    if field == 50 {
+        return prop_container_name();
+    }
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
@@ -700,6 +730,21 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_background_attachment() {
         return 45;
+    }
+    if prop == prop_line_clamp() {
+        return 46;
+    }
+    if prop == prop_webkit_line_clamp() {
+        return 47;
+    }
+    if prop == prop_webkit_box_orient() {
+        return 48;
+    }
+    if prop == prop_container_type() {
+        return 49;
+    }
+    if prop == prop_container_name() {
+        return 50;
     }
     if prop == prop_filter() {
         return 36;
@@ -2094,6 +2139,162 @@ pub fn ut_integer(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -
         return none;
     }
     return v;
+}
+pub fn ut_cq_fold(c: i32) -> i32 {
+    if c >= 65 {
+        if c <= 90 {
+            return c + 32;
+        }
+    }
+    return c;
+}
+pub fn ut_cq_word_is(t: &[u8], at: i32, end: i32, which: i32) -> i32 {
+    // Is `t[at, end)` the word `size` (0), `inline-size` (1) or `none`
+    // (2), ASCII case-insensitively? Spelled from the end, since
+    // `inline-size` ends with `size`.
+    let n: i32 = end - at;
+    if which == 2 {
+        if n != 4 {
+            return 0;
+        }
+        if ut_cq_fold(crate::port::blob_u8(t, at)) != 110 {
+            return 0;
+        }
+        if ut_cq_fold(crate::port::blob_u8(t, at + 1)) != 111 {
+            return 0;
+        }
+        if ut_cq_fold(crate::port::blob_u8(t, at + 2)) != 110 {
+            return 0;
+        }
+        if ut_cq_fold(crate::port::blob_u8(t, at + 3)) != 101 {
+            return 0;
+        }
+        return 1;
+    }
+    if which == 0 {
+        if n != 4 {
+            return 0;
+        }
+    }
+    if which == 1 {
+        if n != 11 {
+            return 0;
+        }
+    }
+    if ut_cq_fold(crate::port::blob_u8(t, end - 4)) != 115 {
+        return 0;
+    }
+    if ut_cq_fold(crate::port::blob_u8(t, end - 3)) != 105 {
+        return 0;
+    }
+    if ut_cq_fold(crate::port::blob_u8(t, end - 2)) != 122 {
+        return 0;
+    }
+    if ut_cq_fold(crate::port::blob_u8(t, end - 1)) != 101 {
+        return 0;
+    }
+    if which == 1 {
+        if ut_cq_fold(crate::port::blob_u8(t, at)) != 105 {
+            return 0;
+        }
+        if ut_cq_fold(crate::port::blob_u8(t, at + 1)) != 110 {
+            return 0;
+        }
+        if ut_cq_fold(crate::port::blob_u8(t, at + 2)) != 108 {
+            return 0;
+        }
+        if ut_cq_fold(crate::port::blob_u8(t, at + 3)) != 105 {
+            return 0;
+        }
+        if ut_cq_fold(crate::port::blob_u8(t, at + 4)) != 110 {
+            return 0;
+        }
+        if ut_cq_fold(crate::port::blob_u8(t, at + 5)) != 101 {
+            return 0;
+        }
+        if crate::port::blob_u8(t, at + 6) != 45 {
+            return 0;
+        }
+    }
+    return 1;
+}
+pub fn ut_cq_space(c: i32) -> i32 {
+    if c == 32 {
+        return 1;
+    }
+    if c == 9 {
+        return 1;
+    }
+    if c == 10 {
+        return 1;
+    }
+    if c == 12 {
+        return 1;
+    }
+    if c == 13 {
+        return 1;
+    }
+    return 0;
+}
+pub fn ut_container_type(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // `el`'s `container-type` as the table's code: 2 for `size`, 1 for
+    // `inline-size`, 0 for `normal` (and `scroll-state` alone, which
+    // is no size container).
+    let i: i32 = ut_at(rows, el, us_container_type());
+    if i < 0 {
+        return 0;
+    }
+    let from: i32 = crate::port::cells_at(rows, i);
+    let to: i32 = from + crate::port::cells_at(rows, i + 1);
+    let mut j: i32 = from;
+    let mut kind: i32 = 0;
+    while j < to {
+        if ut_cq_space(crate::port::blob_u8(t, j)) == 1 {
+            j += 1;
+        } else {
+            let mut e: i32 = j;
+            while (e < to) && (ut_cq_space(crate::port::blob_u8(t, e)) == 0) {
+                e += 1;
+            }
+            if ut_cq_word_is(t, j, e, 0) == 1 {
+                kind = 2;
+            }
+            if ut_cq_word_is(t, j, e, 1) == 1 {
+                kind = 1;
+            }
+            j = e;
+        }
+    }
+    return kind;
+}
+pub fn ut_line_clamp(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B7 (D1321): how many lines `el`'s own lines stop at, or 0 for
+    // none. `line-clamp: N` (css-overflow-4 13.1, its `max-lines`),
+    // else the legacy `-webkit-line-clamp: N` -- which 13.2 makes
+    // `continue: -webkit-legacy`, a clamp ONLY on a `-webkit-box` or
+    // `-webkit-inline-box` whose `-webkit-box-orient` is `vertical`.
+    let own: i64 = ut_integer(t, rows, el, us_line_clamp());
+    if own >= (1 as i64) {
+        if own <= (2147483647 as i64) {
+            return own as i32;
+        }
+    }
+    if ut_at(rows, el, us_webkit_line_clamp()) < 0 {
+        return 0;
+    }
+    if ut_word(t, rows, el, us_display(), kwt_legacy_box()) < 0 {
+        return 0;
+    }
+    if ut_word(t, rows, el, us_webkit_box_orient(), kwt_box_orient()) != 1 {
+        return 0;
+    }
+    let legacy: i64 = ut_integer(t, rows, el, us_webkit_line_clamp());
+    if legacy >= (1 as i64) {
+        if legacy <= (2147483647 as i64) {
+            return legacy as i32;
+        }
+    }
+    return 0;
 }
 pub fn ut_clip_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     let from: i32 = ut_from(t, rows, el, us_clip_path());

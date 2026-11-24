@@ -1399,7 +1399,7 @@ func TpLineBaseline(lbase *port.Cells, lbat *port.Cells, lbw *port.Cells, lbv *p
 	return lbaseV[i]
 }
 
-func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32) int32 {
+func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32, clamped int32) int32 {
 	ownerV := owner.V
 	levelsV := levels.V
 	bstartV := bstart.V
@@ -1456,6 +1456,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	var ellipsisOnce int32 = 0
 	var ellipsisGlyph int32 = -1
 	var ellipsisX int32 = 0
+	var ellipsisLine int32 = 0
 	var clipText int32 = 0
 	var li int32 = 0
 	TpLineTable(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv)
@@ -1521,6 +1522,30 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					ellipsisX = port.CellsAt(ellipsisPlan, port.CellsLen(ellipsisPlan)-1)
 				}
 			}
+		}
+	}
+	// A CLAMPED PARAGRAPH'S LAST LINE TAKES THE ELLIPSIS (D1321),
+	// css-overflow-4 13.4's `block-ellipsis: auto`: after the line's
+	// content (a wrapped line's trailing space hangs and is not in it),
+	// hiding what it then overflows.
+	if (clamped == 1) && (ellipsisGlyph < 0) {
+		var last int32 = count - 1
+		var left int32 = x0 + bstartV[last]
+		var room int32 = bavailV[last]
+		var lineOrigin int32 = left + para.PaLineOffset(cps, buf, out, last, align, rtl, room, indent)
+		var font int32 = cmap.GlyphFor((faces)[pface], 8230)
+		var markWidth int32 = lu.LuScale(metrics.Advance((faces)[pface], font), size, metrics.UnitsPerEm((faces)[pface]))
+		var vfrom int32 = port.CellsAt(vstart, last)
+		var vto int32 = port.CellsAt(vstart, last+1)
+		var lastvis *port.Cells = port.NewCells()
+		if vto > vfrom {
+			port.CellsAppend(lastvis, visall, vfrom, vto-vfrom)
+		}
+		if ellipsis.ElPlanAt(cps, buf, lastvis, lineOrigin, left, left+room, rtl, markWidth, 1, ellipsisPlan) == 1 {
+			ellipsisGlyph = font
+			ellipsisLine = last
+			clipText = 1
+			ellipsisX = port.CellsAt(ellipsisPlan, port.CellsLen(ellipsisPlan)-1)
 		}
 	}
 	var hidden int32 = 1
@@ -1670,6 +1695,9 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				if clipText == 1 {
 					var eat int32 = port.CellsLen(runs)
 					var markerY int32 = y0 + TpLineBaseline(lbase, lbat, lbw, lbv, 0, b)
+					if ellipsisLine > 0 {
+						markerY = ((y0 + port.CellsAt(ltop, ellipsisLine)) + TpLineBaseline(lbase, lbat, lbw, lbv, ellipsisLine, b)) + cumV[ellipsisLine]
+					}
 					textsV[row+9] = (eat + 1)
 					port.CellsPush(runs, ellipsis.ElMagic())
 					port.CellsPush(runs, ellipsisGlyph)
@@ -1926,6 +1954,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		port.CellsSet(intr, (b*intrinsic.InStride())+intrinsic.InMax(), amax)
 	}
 	var count int32 = 0
+	var clamped int32 = 0
 	var spots *port.Cells = port.NewCells()
 	var banded int32 = 0
 	var hflags *port.Cells = port.NewCells()
@@ -2003,6 +2032,18 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if count <= 0 {
 		return 0
 	}
+	// LINE-CLAMP (B7, D1321): css-overflow-4 13.1's `max-lines`
+	// with `continue: discard` -- the lines after the Nth are
+	// not laid out at all, so the paragraph is N lines tall and
+	// their text is not drawn; the Nth line takes the ellipsis.
+	var clampAt int32 = usedtext.UtLineClamp(t, rows, el)
+	if clampAt > 0 {
+		if count > clampAt {
+			count = clampAt
+			clamped = 1
+			port.CellsDrop(out, clampAt*3)
+		}
+	}
 	lines.LnRenderLines(cps, controls, out)
 	if ((gathered & 3) == 2) && (inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
 		lines.LnIndex(cps, buf, painted, 0)
@@ -2036,10 +2077,10 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if port.CellsLen(consumed) > 0 {
 		textcursor.TcxTrace(boxes, consumed, owner, out, b, trace)
 	}
-	return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode)
+	return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode, clamped)
 }
 
-func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32, wrote *port.Cells, up *port.Cells, traced int32, rects *port.Cells, featureMode int32) int32 {
+func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32, wrote *port.Cells, up *port.Cells, traced int32, rects *port.Cells, featureMode int32, clamped int32) int32 {
 	lnsV := lns.V
 	autoV := auto.V
 	lastBaseV := lastBase.V
@@ -2162,7 +2203,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		hasColour = 1
 	}
 	if hasColour == 1 {
-		TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode)
+		TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped)
 	}
 	return 1
 }

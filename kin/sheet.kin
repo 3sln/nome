@@ -489,6 +489,10 @@
   (comment "And `@supports`.")
   (return (at-name-is b toks i 8 1)))
 
+(defn ^:pub ^I32 at-is-container [^Blob b ^Cells toks ^I32 i]
+  (comment "And `@container` (D1323).")
+  (return (at-name-is b toks i 9 3)))
+
 (defn ^:pub ^I32 at-is-font-face [^Blob b ^Cells toks ^I32 i]
   (comment "Is the at-keyword at token `i` `@font-face`?")
   (return (at-name-is b toks i 9 9)))

@@ -1,0 +1,5 @@
+M1 tracks before the grid cycle forwards, not backwards: RED -- rc=1; grid before line 1: one row in front takes the pattern's last size
+M2 no axis ever needs a track in front: RED -- rc=1; grid before line 1: a negative line past the start adds a column in front
+M3 a placement is not moved by the base: RED -- rc=1; grid before line 1: a negative line past the start adds a column in front | grid before line 1: a span back from line 1 adds rows in front, the pattern cycled backwards | grid before line 1: one row in front takes the pattern's last size | grid implicit tracks: and grid-auto-columns too
+M4 tracks after the grid do not cycle: RED -- rc=1; grid implicit tracks: grid-auto-rows cycles forwards after the explicit grid | grid implicit tracks: and grid-auto-columns too
+M5 a named span before line 1 is clamped to it: RED -- rc=1; grid before line 1: a named span searches startward into the implicit lines

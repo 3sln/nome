@@ -20,6 +20,33 @@ cd "$(dirname "$0")/../.."
 nome_cap="$(pwd)/kin/scripts/cap"
 repo=$(pwd)
 
+# EVERY ARM'S RUN IS CAPPED TWICE, IN CPU AND IN WALL-CLOCK TIME, AND A RUN THAT
+# HITS EITHER IS A `FAIL` (D1319). D1315's first mutant, a Rust sink that dropped
+# a minus sign, made the Rust arm read its own bundle back for ever: the gate sat
+# twenty minutes and was killed by hand, a hang where a failure belonged. The
+# wall cap (`kin/scripts/cap`) catches a process that waits; `kin/scripts/cpucap`
+# catches one that spins, and does it sooner on a loaded machine, where wall time
+# overstates the work (not `ulimit -t`: the Go runtime ignores SIGXCPU). Both are
+# per run and generous -- a healthy run takes seconds -- and both are only for
+# the RUNS: the compiles keep their own caps.
+arm_cpu=${NOME_IDENTITY_ARM_CPU:-300}
+arm_wall=${NOME_IDENTITY_ARM_WALL:-900}
+arm() {
+  arm_label=$1
+  shift
+  arm_rc=0
+  "$nome_cap" "$arm_wall" "$repo/kin/scripts/cpucap" "$arm_cpu" "$@" || arm_rc=$?
+  if [ "$arm_rc" -ne 0 ]; then
+    if [ "$arm_rc" -eq 124 ] || [ "$arm_rc" -gt 128 ]; then
+      echo "  FAIL $arm_label did not finish within ${arm_cpu}s of CPU" \
+           "or ${arm_wall}s of wall-clock time (status $arm_rc)" >&2
+    else
+      echo "  FAIL $arm_label exited with status $arm_rc" >&2
+    fi
+    exit 1
+  fi
+}
+
 command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
 command -v rustc > /dev/null || { echo "  SKIP rustc not on PATH"; exit 0; }
 
@@ -335,7 +362,8 @@ func main() {
 	}
 }
 GO
-(cd "$work/go" && go run . "$work/doc.html" > "$work/go.bundle")
+(cd "$work/go" && go build -o "$work/identity-go" .)
+arm "go bundle" "$work/identity-go" "$work/doc.html" > "$work/go.bundle"
 
 # --- Rust
 mkdir -p "$work/rust/nome"
@@ -456,7 +484,7 @@ RS
 ) > "$work/rust/main.rs"
 (cd "$work/rust" && rustc --edition 2021 -O -o ident main.rs 2> rustc.log \
   || { echo "  FAIL rust refused the host layer:"; sed 's/^/    /' rustc.log | head -25; exit 1; })
-"$work/rust/ident" "$work/doc.html" > "$work/rust.bundle"
+arm "rust bundle" "$work/rust/ident" "$work/doc.html" > "$work/rust.bundle"
 
 # --- BOTH BUNDLES KEPT, when asked. The gate's own report is three numbers,
 # and three numbers name a difference without locating it: "48 ints apart" is
@@ -702,8 +730,8 @@ that counted bytes: every offset kin hands back is a byte offset</p>
 </body></html>
 HTML
   for doc in doc.html doc2.html; do
-    (cd "$work/go" && go run . "$work/$doc" tree > "$work/go.$doc.tree")
-    (cd "$work/java" && "$JDK/bin/java" Main "$work/$doc" \
+    arm "go tree" "$work/identity-go" "$work/$doc" tree > "$work/go.$doc.tree"
+    (cd "$work/java" && arm "java run" "$JDK/bin/java" Main "$work/$doc" \
        > "$work/java.$doc.tree")
     cat "$work/go.$doc.tree" >> "$work/go.tree"
     cat "$work/java.$doc.tree" >> "$work/java.tree"
@@ -724,8 +752,8 @@ HTML
   : > "$work/go.jbundle"
   : > "$work/java.jbundle"
   for doc in doc.html doc2.html; do
-    (cd "$work/go" && go run . "$work/$doc" bundle > "$work/go.$doc.bundle")
-    (cd "$work/java" && "$JDK/bin/java" Main "$work/$doc" bundle \
+    arm "go bundle" "$work/identity-go" "$work/$doc" bundle > "$work/go.$doc.bundle"
+    (cd "$work/java" && arm "java run" "$JDK/bin/java" Main "$work/$doc" bundle \
        > "$work/java.$doc.bundle")
     cat "$work/go.$doc.bundle" >> "$work/go.jbundle"
     cat "$work/java.$doc.bundle" >> "$work/java.jbundle"
@@ -765,8 +793,8 @@ HTML
   # kind (`2 + code`), and a reader that took every non-zero kind for the
   # element's own would file it under the element -- which is a difference this
   # comparison sees and nothing else in the gate could.
-  (cd "$work/go" && go run . "$work/doc.html" resolved > "$work/go.resolved")
-  (cd "$work/java" && "$JDK/bin/java" Main "$work/go.resolved" reread \
+  arm "go resolved" "$work/identity-go" "$work/doc.html" resolved > "$work/go.resolved"
+  (cd "$work/java" && arm "java run" "$JDK/bin/java" Main "$work/go.resolved" reread \
      > "$work/java.resolved")
   if cmp -s "$work/go.resolved" "$work/java.resolved"; then
     echo "  ok   java reads go's RESOLVED bundle and writes it back --" \
@@ -1012,10 +1040,10 @@ CSMAIN
   : > "$work/cs.cbundle"
   : > "$work/go.cbundle"
   for doc in doc.html doc2.html; do
-    (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/csid.dll "$work/$doc" \
+    (cd "$work/cs" && arm "csharp run" env DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/$doc" \
        > "$work/cs.$doc.tree")
     cat "$work/cs.$doc.tree" >> "$work/cs.tree"
-    (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/csid.dll "$work/$doc" bundle \
+    (cd "$work/cs" && arm "csharp run" env DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/$doc" bundle \
        > "$work/cs.$doc.bundle")
     cat "$work/go.$doc.bundle" >> "$work/go.cbundle"
     cat "$work/cs.$doc.bundle" >> "$work/cs.cbundle"
@@ -1045,16 +1073,16 @@ CSMAIN
     grep -h roundtrip "$work/cs.cbundle" | sed 's/^/    /' | head -4
     exit 1
   fi
-  (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/csid.dll "$work/go.resolved" \
+  (cd "$work/cs" && arm "csharp run" env DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/go.resolved" \
      reread > "$work/cs.resolved")
   # AND THE FOUR-ARM COMPARISON, which is P7.3: every arm now PRODUCES a resolved
   # document rather than three producing and one reading, so one `cmp` stands for
   # the claim SPEC §9.1 makes -- ship one document to four targets and compare the
   # bytes. The Java and C# arms register the same fixture resolvers the Go and Rust
   # arms do, which is the only way their output can be the same bytes at all.
-  (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/csid.dll "$work/doc.html" \
+  (cd "$work/cs" && arm "csharp run" env DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/doc.html" \
      resolved > "$work/cs.rbundle")
-  (cd "$work/java" && "$JDK/bin/java" Main "$work/doc.html" resolved \
+  (cd "$work/java" && arm "java run" "$JDK/bin/java" Main "$work/doc.html" resolved \
      > "$work/java.rbundle")
   if cmp -s "$work/go.resolved" "$work/cs.resolved"; then
     echo "  ok   csharp reads go's RESOLVED bundle and writes it back --" \
@@ -1089,14 +1117,14 @@ fi
 # comment says so twenty lines up.
 armpaint=0
 paintfont="$PWD/test/fonts/LiberationSansBold.ttf"
-(cd "$work/go" && go run . "$work/paint.html" paint "$paintfont" > "$work/go.paint")
-"$work/rust/ident" "$work/paint.html" paint "$paintfont" > "$work/rust.paint"
+arm "go paint" "$work/identity-go" "$work/paint.html" paint "$paintfont" > "$work/go.paint"
+arm "rust paint" "$work/rust/ident" "$work/paint.html" paint "$paintfont" > "$work/rust.paint"
 if [ -f "$work/java/Main.class" ]; then
-  (cd "$work/java" && "$JDK/bin/java" Main "$work/paint.html" paint "$paintfont" \
+  (cd "$work/java" && arm "java run" "$JDK/bin/java" Main "$work/paint.html" paint "$paintfont" \
      > "$work/java.paint")
 fi
 if [ -f "$work/cs/out/csid.dll" ]; then
-  (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/csid.dll "$work/paint.html" \
+  (cd "$work/cs" && arm "csharp run" env DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/paint.html" \
      paint "$paintfont" > "$work/cs.paint")
 fi
 # AND THE SHAPE IS ASSERTED AND NOT ONLY MATCHED, which is the half a comparison
@@ -1194,22 +1222,21 @@ done
 # D1189: compare the bytes themselves with the same compiled programs. The
 # non-ASCII filename also exercises native argument decoding, not just stdin.
 cp "$work/doc2.html" "$work/café.html"
-(cd "$work/go" && go build -o "$work/identity-go" .)
 for mode in tree resolved paint; do
   input="$work/café.html"; extra=
   [ "$mode" != tree ] || mode=
   if [ "$mode" = paint ]; then input="$work/paint.html"; extra="$paintfont"; fi
-  kin/scripts/locale-bytes "identity go $mode" "$work/identity-go" "$input" "$mode" "$extra"
-  kin/scripts/locale-bytes "identity rust $mode" "$work/rust/ident" "$input" "$mode" "$extra"
+  arm "go locale $mode" kin/scripts/locale-bytes "identity go $mode" "$work/identity-go" "$input" "$mode" "$extra"
+  arm "rust locale $mode" kin/scripts/locale-bytes "identity rust $mode" "$work/rust/ident" "$input" "$mode" "$extra"
   # NOME_LOCALE_C_UNICODE: Java's (and .NET's) native argument decoding
   # follows the locale's codeset on Linux, so plain `C` cannot decode
   # café.html's non-ASCII byte -- see locale-bytes. Go/Rust decode argv as
   # raw bytes regardless of locale, so they stay on plain `C` above.
   if [ -f "$work/java/Main.class" ]; then
-    NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity java $mode" "$JDK/bin/java" -cp "$work/java" Main "$input" "$mode" "$extra"
+    arm "java locale $mode" env NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity java $mode" "$JDK/bin/java" -cp "$work/java" Main "$input" "$mode" "$extra"
   fi
   if [ -f "$work/cs/out/csid.dll" ]; then
-    NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity csharp $mode" dotnet "$work/cs/out/csid.dll" "$input" "$mode" "$extra"
+    arm "csharp locale $mode" env NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity csharp $mode" dotnet "$work/cs/out/csid.dll" "$input" "$mode" "$extra"
   fi
 done
 gosz=$(wc -c < "$work/go.bundle" | tr -d ' ')

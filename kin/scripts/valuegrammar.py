@@ -678,8 +678,8 @@ def property_order(props, drafts=None):
                     if x not in names and x in props:
                         names.add(x)
                         more = True
-    from nomevocab import PROPERTIES
-    return sorted(names) + sorted(PROPERTIES)
+    from nomevocab import PROPERTIES, LEGACY
+    return sorted(names) + sorted(PROPERTIES) + sorted(LEGACY)
 
 
 def flat(xs, per=16, ind="         "):
@@ -690,8 +690,8 @@ def flat(xs, per=16, ind="         "):
 
 def main(dir):
     props = json.load(open(dir + "/properties.json"))
-    from nomevocab import PROPERTIES
-    for name, (initial, syntax) in PROPERTIES.items():
+    from nomevocab import PROPERTIES, LEGACY
+    for name, (initial, syntax) in list(PROPERTIES.items()) + list(LEGACY.items()):
         props[name] = dict(initial=initial, syntax=syntax, inherited=False)
     syn = json.load(open(dir + "/syntaxes.json"))
     wprops, wvals, wnews = webref(dir + "/webref")
@@ -702,6 +702,12 @@ def main(dir):
     # CSS Text3 6.4 requires the legacy distribute alias in prose, while the
     # formal property grammar lists only its canonical inter-character name.
     # https://www.w3.org/TR/css-text-3/#text-justify-property
+    # THE COMPATIBILITY STANDARD's `-webkit-box` and `-webkit-inline-box`
+    # display values (https://compat.spec.whatwg.org/#valdef-display--webkit-box),
+    # which webref carries only as dangling values: the `line-clamp-N` idiom's
+    # box (D1321).
+    if "-webkit-box" not in (wprops.get("display") or props["display"]["syntax"]):
+        wnews.setdefault("display", []).extend(["-webkit-box", "-webkit-inline-box"])
     if "distribute" not in (wprops.get("text-justify") or props["text-justify"]["syntax"]):
         wnews.setdefault("text-justify", []).append("distribute")
     # CSS Color 4 6.3 requires the deprecated system colours in prose ("User

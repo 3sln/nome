@@ -8,6 +8,7 @@ import (
 	"nome/computed"
 	"nome/conds"
 	"nome/countercapture"
+	"nome/cq"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/custom"
@@ -882,7 +883,7 @@ func CwMerge(bl *port.Cells, cur *port.Cells, hits *port.Cells) int32 {
 	return port.CellsLen(hits)
 }
 
-func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, ix *port.Cells, rd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, root int32, reach int32, lo int32, hi int32) int32 {
+func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, ix *port.Cells, rd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, applies *port.Cells, cqt *port.Cells, root int32, reach int32, lo int32, hi int32) int32 {
 	ixV := ix.V
 	rdV := rd.V
 	// Positions `lo` to `hi` matched against one sheet through its
@@ -1004,6 +1005,15 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 					}
 				}
 				j2 += 1
+			}
+			// A RULE UNDER `@container` (D1323) is asked about this
+			// element's query container before it is kept.
+			if cq.CqRuleHolds(cqt, applies, rules, b, toks, nodes, rule, el) == 0 {
+				var wz int32 = 0
+				for wz < cascade.CcWantSlots() {
+					port.CellsSet(best, wz, -1)
+					wz += 1
+				}
 			}
 			var ws int32 = 0
 			for ws < cascade.CcWantSlots() {
@@ -1138,7 +1148,7 @@ func CwKeptReplay(kp *port.Cells, at int32, kn *port.Cells, cmt *port.Cells, rd 
 	return rows
 }
 
-func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, cpg *port.Cells, kp *port.Cells, kn *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, scope int32, origin int32, ctx int32, lo int32, hi int32) int32 {
+func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, cpg *port.Cells, kp *port.Cells, kn *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, cqt *port.Cells, scope int32, origin int32, ctx int32, lo int32, hi int32) int32 {
 	// One stylesheet, the next in the cascade's order: its facts, then
 	// every element from position `lo` to `hi` matched against it for
 	// the element and every pseudo-element at once. A rule that applies
@@ -1170,8 +1180,10 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		r += 1
 	}
 	r = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
+	// A RULE UNDER `@container` (mark 2, D1323) contributes too: its
+	// matches are asked `nome.cq` element by element.
 	for r >= 0 {
-		if conds.CdApplies(applies, r) == 1 {
+		if conds.CdApplies(applies, r) >= 1 {
 			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
 				var start int32 = port.CellsLen(cdr) / CwDeclStride()
 				var slot int32 = cascade.CcRuleSlot(ord, owner, r)
@@ -1199,6 +1211,11 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	var stamp *port.Cells = port.NewCells()
 	var entry int32 = port.CellsLen(kn)
 	CwKeptStamp(stamp, cel, rules, reg, b, applies, origin, ctx, reach, lo, hi)
+	// A SHEET WITH CONTAINER RULES (D1323) matches as a function
+	// of the query containers' table too, folded into its marks.
+	if cq.CqAny(applies) == 1 {
+		port.CellsSet(stamp, 9, port.CellsAt(stamp, 9)^cwHashCells(cqt))
+	}
 	var found int32 = CwKeptFind(kp, stamp)
 	if found >= 0 {
 		return CwKeptReplay(kp, found, kn, cmt, rd)
@@ -1211,7 +1228,7 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		z += 1
 	}
 	cascade.CcSheetIndex(rules, sels, bounds, ix)
-	var added int32 = cwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi)
+	var added int32 = cwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi)
 	var klen int32 = port.CellsLen(kn) - entry
 	port.CellsSet(kn, entry, klen)
 	return added

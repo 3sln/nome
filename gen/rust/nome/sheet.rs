@@ -701,6 +701,10 @@ pub fn at_is_supports(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // And `@supports`.
     return at_name_is(b, toks, i, 8, 1);
 }
+pub fn at_is_container(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // And `@container` (D1323).
+    return at_name_is(b, toks, i, 9, 3);
+}
 pub fn at_is_font_face(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // Is the at-keyword at token `i` `@font-face`?
     return at_name_is(b, toks, i, 9, 9);

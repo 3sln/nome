@@ -1382,10 +1382,10 @@ while more:
                 names.add(x)
                 more = True
 
-from nomevocab import PROPERTIES
-for name, (initial, syntax) in PROPERTIES.items():
+from nomevocab import PROPERTIES, LEGACY
+for name, (initial, syntax) in list(PROPERTIES.items()) + list(LEGACY.items()):
     raw[name] = dict(initial=initial, syntax=syntax, inherited=False)
-order = sorted(names) + sorted(PROPERTIES)
+order = sorted(names) + sorted(PROPERTIES) + sorted(LEGACY)
 index = {n: i for i, n in enumerate(order)}
 
 blob, initials, rows, lh = [], [], [], []
@@ -1597,12 +1597,22 @@ WELL_KNOWN += [n for n in ['font-kerning', 'font-variant-numeric', 'font-variant
 WELL_KNOWN += [n for n in ['font-variation-settings', 'font-optical-sizing', 'font-synthesis-weight', 'font-synthesis-style', 'font-synthesis'] if n not in WELL_KNOWN]
 # B6: `background-attachment`, whose `fixed` anchors a layer to the page.
 WELL_KNOWN += [n for n in ['background-attachment'] if n not in WELL_KNOWN]
+# B7 (D1321): `line-clamp`, which a paragraph's lines stop at.
+WELL_KNOWN += [n for n in ['line-clamp'] if n not in WELL_KNOWN]
+# B7 (D1323): the two a query container is made of.
+WELL_KNOWN += [n for n in ['container-type', 'container-name'] if n not in WELL_KNOWN]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(
     f"(defn ^:pub ^I32 prop-{n} [] (return {index[n]}))" for n in WELL_KNOWN)
 
 known += "\n(defn ^:pub ^I32 prop-extension-start [] (return %d))" % index[sorted(PROPERTIES)[0]]
+# D1321: the legacy `-webkit-` rows, after the extensions; `propname` scans
+# them only for a `-webkit-` name, so the standard rows' binary search and
+# every row number before them are unchanged.
+known += "\n(defn ^:pub ^I32 prop-legacy-start [] (return %d))" % index[sorted(LEGACY)[0]]
+known += "\n" + "\n".join(
+    f"(defn ^:pub ^I32 prop{n} [] (return {index[n]}))" for n in sorted(LEGACY))
 
 shorthands = sum(1 for n in order if longhands(n))
 inheriting = sum(1 for n in order if raw[n].get("inherited"))

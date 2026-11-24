@@ -673,7 +673,17 @@ public static class Gridtemplate {
         }
         return raw;
     }
-    public static int TgPlacement(int rawstart, int rawend, int tracks, nome.Port.Cells @out) {
+    internal static int TgIsLine(int raw) {
+        // Is `tg-line`'s raw answer a line -- not `auto` and not a span?
+        if (raw == 0) {
+            return 0;
+        }
+        if (raw <= -1000000) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int TgPlacementAt(int rawstart, int rawend, int tracks, int shift, nome.Port.Cells @out) {
         // A start and an end from `tg-line`, resolved against `tracks` --
         // the axis's explicit track count, for a negative line number --
         // as `nome.gridplace`'s two cells for one axis: the start line
@@ -683,31 +693,64 @@ public static class Gridtemplate {
         // two autos are auto-placed. An end not after its start is
         // ignored, the specification's `swap` and `drop` rules reduced to
         // the cases a span of one covers.
+        // 
+        // A LINE MAY BE BEFORE LINE 1 (D1320, css-grid-2 §8.3.1/§8.4): a
+        // negative line counting back past the explicit start, or a span
+        // back from a line, reaches lines nought and below, which are the
+        // implicit grid's. `shift` is added to every definite line so a
+        // caller can count them from a base of its own -- `rd-grid-widths`
+        // passes `tg-before-base` and moves the grid once it knows how far
+        // back its items reach. A line still below 1 after the shift is
+        // clamped to it, which is a grid reaching further back than the
+        // base allows.
         int start = TgDecode(rawstart, tracks);
         int end = TgDecode(rawend, tracks);
+        int sline = TgIsLine(rawstart);
+        int eline = TgIsLine(rawend);
         int line = 0;
+        int definite = 0;
         int span = 1;
-        if (start > 0) {
+        if (sline == 1) {
             line = start;
-            if (end > start) {
-                span = end - start;
+            definite = 1;
+            if (eline == 1) {
+                if (end > start) {
+                    span = end - start;
+                }
             }
-            if (end < 0) {
+            if (rawend <= -1000000) {
                 span = 0 - end;
             }
         } else {
-            if (start < 0) {
+            if (rawstart <= -1000000) {
                 span = 0 - start;
             }
-            if (end > 0) {
-                if ((end - span) > 0) {
-                    line = end - span;
-                }
+            if (eline == 1) {
+                line = end - span;
+                definite = 1;
+            }
+        }
+        if (definite == 1) {
+            line += shift;
+            if (line < 1) {
+                line = 1;
             }
         }
         nome.Port.CellsPush(@out, line);
         nome.Port.CellsPush(@out, span);
         return line;
+    }
+    public static int TgPlacement(int rawstart, int rawend, int tracks, nome.Port.Cells @out) {
+        // `tg-placement-at` counted from line 1: a line before it is 1.
+        return TgPlacementAt(rawstart, rawend, tracks, 0, @out);
+    }
+    public static int TgBeforeBase() {
+        // How far back a grid's items may reach before its explicit grid
+        // (D1320): the base `rd-grid-widths` places against, so line 1 is
+        // `1 + tg-before-base` until the grid is moved. css-grid-2 §8.4
+        // lets a UA limit the implicit grid; a thousand tracks is that limit
+        // on the start side.
+        return 1000;
     }
     internal static int TgVals(int raw, nome.Port.Cells vals) {
         // One side of a placement as `nome.gridline`'s four cells: its
@@ -751,18 +794,18 @@ public static class Gridtemplate {
         nome.Port.CellsPush(vals, 0);
         return 0;
     }
-    public static int TgPlace(int rawstart, int rawend, int tracks, nome.Port.Cells lines, nome.Port.Cells vals, nome.Port.Cells @out) {
+    public static int TgPlaceAt(int rawstart, int rawend, int tracks, int shift, nome.Port.Cells lines, nome.Port.Cells vals, nome.Port.Cells @out) {
         // `tg-placement` for a pair that may name a line: against
         // `lines`, the axis's named lines as `nome.gridline` wants them
         // (a name id and a line, ascending), by `gl-start`, `gl-end` and
         // `gl-span-size` -- which carry §8.3's whole search, the implicit
         // lines that are all assumed to have a name there are not enough
         // of, and a span's direction. A pair with no name in it goes the
-        // way it always went. A start before line 1 is moved to it: there
-        // are no implicit tracks before the explicit grid here (P4.2).
+        // way it always went. A line before line 1 is the implicit grid's
+        // (D1320): `shift` is added as `tg-placement-at` adds it.
         if (TgIsNamed(rawstart) == 0) {
             if (TgIsNamed(rawend) == 0) {
-                return TgPlacement(rawstart, rawend, tracks, @out);
+                return TgPlacementAt(rawstart, rawend, tracks, shift, @out);
             }
         }
         nome.Port.CellsDrop(vals, 0);
@@ -774,7 +817,7 @@ public static class Gridtemplate {
         if (Gridline.GlPlaced(lines, tracks, vals) == 1) {
             int first = Gridline.GlStart(lines, tracks, vals);
             int last = Gridline.GlEnd(lines, tracks, vals);
-            int line = first;
+            int line = first + shift;
             if (line < 1) {
                 line = 1;
             }
@@ -786,6 +829,10 @@ public static class Gridtemplate {
         nome.Port.CellsPush(@out, 0);
         nome.Port.CellsPush(@out, howfar);
         return 0;
+    }
+    public static int TgPlace(int rawstart, int rawend, int tracks, nome.Port.Cells lines, nome.Port.Cells vals, nome.Port.Cells @out) {
+        // `tg-place-at` counted from line 1: a line before it is 1.
+        return TgPlaceAt(rawstart, rawend, tracks, 0, lines, vals, @out);
     }
     public static int TgRecord(nome.Port.Cells arena, int key, nome.Port.Cells @out) {
         // The record under `key` copied into `out`; answers its count, or
@@ -815,6 +862,45 @@ public static class Gridtemplate {
         }
         return -4000000 - box;
     }
+    public static int TgSubgridKey(int box) {
+        // Where an axis's `subgrid` is recorded (D1322): a column one under
+        // `-6000000 - b`, a row one under `-7000000 - b`, one track of
+        // four cells `1 0 0 0` -- a flag in `tg-record`'s shape.
+        return -6000000 - box;
+    }
+    public static int TgHas(nome.Port.Cells arena, int key) {
+        // How many tracks the record under `key` has, nought for none --
+        // `tg-record` without the copy.
+        int total = nome.Port.CellsLen(arena);
+        int at = 0;
+        while (at < total) {
+            int who = nome.Port.CellsAt(arena, at);
+            int count = nome.Port.CellsAt(arena, at + 1);
+            if (who == key) {
+                return count;
+            }
+            at = (at + 2) + (count * 4);
+        }
+        return 0;
+    }
+    internal static int TgIsSubgrid(byte[] b, nome.Port.Cells toks, int from, int end) {
+        // Does a track list start with the keyword `subgrid` (css-grid-2
+        // §9.1, `subgrid <line-name-list>?`)?
+        int i = from;
+        while (i < end) {
+            int kind = TgKind(toks, i);
+            if (kind == Csstokens.CtIdent()) {
+                return TgWord(b, TgAt(toks, i), TgSpan(toks, i), 7, 115, 117, 98, 103);
+            }
+            if (kind != Csstokens.CtWhitespace()) {
+                if (kind != Csstokens.CtComment()) {
+                    return 0;
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int TgEmit(byte[] b, nome.Port.Cells toks, int from, int end, nome.Port.Cells ctx, int key, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells @out, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells pair, nome.Port.Cells tracks, nome.Port.Cells lines) {
         // What a host does with one track-list property: read it and
         // append its record to the arena `out` under `key`, and -- for a
@@ -823,6 +909,24 @@ public static class Gridtemplate {
         // appends nothing. The arenas after `out` are scratch.
         nome.Port.CellsDrop(tracks, 0);
         nome.Port.CellsDrop(lines, 0);
+        // A SUBGRIDDED TEMPLATE (D1322) has no tracks of its own -- §9.1,
+        // they are the parent's over its span -- so what is recorded is
+        // that it is one, for `rd-grid-widths` to ask of a grid item.
+        if (key > -1000000) {
+            if (TgIsSubgrid(b, toks, from, end) == 1) {
+                int sk = TgSubgridKey(key);
+                if (key < 0) {
+                    sk = -7000000 - (-1 - key);
+                }
+                nome.Port.CellsPush(@out, sk);
+                nome.Port.CellsPush(@out, 1);
+                nome.Port.CellsPush(@out, 1);
+                nome.Port.CellsPush(@out, 0);
+                nome.Port.CellsPush(@out, 0);
+                nome.Port.CellsPush(@out, 0);
+                return 0;
+            }
+        }
         int got = TgTracks(b, toks, from, end, ctx, prog, ops, stack, pair, tracks, names, text, lines);
         int c = 0;
         if (got <= 0) {

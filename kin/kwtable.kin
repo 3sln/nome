@@ -92,7 +92,9 @@
          [text-overflow "clip" "ellipsis"]
          [text-justify "auto" "none" "inter-word" "inter-character" "distribute"]
          [column-span "none" "all"]
-         [bg-attachment "scroll" "fixed" "local"]]
+         [bg-attachment "scroll" "fixed" "local"]
+         [legacy-box "-webkit-box" "-webkit-inline-box"]
+         [box-orient "horizontal" "vertical" "inline-axis" "block-axis"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -318,3 +320,8 @@
 ;; `background-attachment` (css-backgrounds-3 S3.2, B6): `fixed` is the only
 ;; word that changes a paged layout -- CSS 2.1 14.2.1's page-anchored layer.
 (defn ^:pub ^I32 kwt-bg-attachment [] (return 56))
+;; B7 (D1321): the Compatibility Standard's `-webkit-box` display words, and
+;; `-webkit-box-orient`'s, whose `vertical` (word 1) lets `-webkit-line-clamp`
+;; clamp (css-overflow-4 13.2's `-webkit-legacy`).
+(defn ^:pub ^I32 kwt-legacy-box [] (return 57))
+(defn ^:pub ^I32 kwt-box-orient [] (return 58))

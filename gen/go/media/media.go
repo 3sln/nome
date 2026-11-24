@@ -1889,3 +1889,40 @@ func MdFill(out *port.Cells, w int32, h int32, dpr int32) int32 {
 	port.CellsSet(out, MediaTypeSlot(), McPrint())
 	return 0
 }
+
+func MdContainer(out *port.Cells, w int32, h int32) int32 {
+	// The medium a CONTAINER query is asked against (D1323): only the
+	// size features css-conditional-5 9.1 gives a query container --
+	// `width`, `height`, `aspect-ratio`, `orientation` -- for a `w` by
+	// `h` content box in LayoutUnits, `h` -1 where the container has
+	// no block-size containment (`inline-size`), so a height test is
+	// false rather than unknown, `feature-truth`'s absent. Every other
+	// feature is absent: a device fact is not a container's.
+	var size *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	port.CellsDrop(out, 0)
+	for i < MediaSize() {
+		port.CellsPush(out, -1)
+		i += 1
+	}
+	i = 0
+	for i < 115 {
+		port.BytesPush(size, mdSizeText[i])
+		i += 1
+	}
+	var s []byte = port.BytesBlob(size)
+	mdSet(out, s, 0, w)
+	if h >= 0 {
+		mdSet(out, s, 1, h)
+		if h > 0 {
+			mdSet(out, s, 4, int32((int64(w)*int64(1000000))/int64(h)))
+		}
+		var o int32 = mdWord(s, 7)
+		var kw int32 = mdWord(s, 8)
+		if w > h {
+			kw = mdWord(s, 9)
+		}
+		mdKey(out, s, o, mdEnd(s, o), kw, mdEnd(s, kw))
+	}
+	return 0
+}

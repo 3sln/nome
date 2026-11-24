@@ -11,6 +11,7 @@ use crate::nome::lines::*;
 use crate::nome::lu::*;
 use crate::nome::para::*;
 use crate::nome::sizing::*;
+use crate::nome::usedtext::*;
 
 pub fn in_stride() -> i32 {
     return bl_in_stride();
@@ -329,6 +330,10 @@ pub(crate) fn in_set(mut intr: &mut crate::port::Cells, r#box: i32, minc: i32, m
     return 0;
 }
 pub fn in_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // `in-fill-c` with no box size-contained.
+    return in_fill_c(boxes, kids, facts, model, intr, &(&mut Vec::<u8>::new())[..], &mut crate::port::Cells::new(), r#box);
+}
+pub fn in_fill_c(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Every box's two sizes, written into the arena bottom-up, so that a
     // later pass can read one box's minimum without walking the tree
     // again -- which is what `bl-layout` does when it asks whether a box
@@ -343,8 +348,24 @@ pub fn in_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, fa
     let mut k: i32 = 0;
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        in_fill(boxes, kids, facts, model, intr, kid);
+        in_fill_c(boxes, kids, facts, model, intr, t, rows, kid);
         k += 1;
+    }
+    // INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that
+    // is a query container is sized in its inline axis `as if it had
+    // no content`, so its content size is nought at both ends -- which
+    // is what keeps a container query from moving the size it reads. A
+    // definite width is still its own, below.
+    if crate::port::cells_len(rows) > 0 {
+        let el: i32 = bx_at(boxes, r#box, bf_el());
+        if el >= 0 {
+            if ut_container_type(t, rows, el) > 0 {
+                if sz_is_auto(bm_inline_of(model, r#box)) == 1 {
+                    in_set(intr, r#box, 0, 0);
+                    return 0;
+                }
+            }
+        }
     }
     if pa_context(boxes, kids, facts, r#box) == 1 {
         let ratio_min: i32 = ar_intrinsic(model, r#box, in_at(intr, r#box, in_min()));

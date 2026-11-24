@@ -31,6 +31,7 @@ import (
 	"nome/port"
 	"nome/positioned"
 	"nome/sizing"
+	"nome/subgrid"
 	"nome/tabledata"
 	"nome/tablepage"
 	"nome/wm"
@@ -2504,7 +2505,258 @@ func rdGpSwap(items *port.Cells, out *port.Cells) int32 {
 	return 0
 }
 
-func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, widths *port.Cells, gpitems *port.Cells, gpout *port.Cells, gpgrid *port.Cells, tracks *port.Cells, rtracks *port.Cells, gitems *port.Cells, sizes *port.Cells, gscratch *port.Cells, root int32, inline int32, dir int32) int32 {
+func rdGridAutoPush(tmp *port.Cells, have int32, idx int32, tracks *port.Cells) int32 {
+	tmpV := tmp.V
+	// `grid-auto-*`'s track `idx` of `have`, read by `tg-record` into
+	// `tmp`, onto `tracks`; `auto` where the property gave none.
+	if have > 0 {
+		var c int32 = 0
+		for c < 4 {
+			port.CellsPush(tracks, tmpV[(idx*4)+c])
+			c += 1
+		}
+		return 1
+	}
+	port.CellsPush(tracks, gridtrack.GtAuto())
+	port.CellsPush(tracks, 0)
+	port.CellsPush(tracks, gridtrack.GtAuto())
+	port.CellsPush(tracks, 0)
+	return 0
+}
+
+func rdGridPrepend(gridcols *port.Cells, key int32, tracks *port.Cells, n int32, tmp *port.Cells, hold *port.Cells) int32 {
+	// `n` implicit tracks IN FRONT of `tracks`: css-grid-2 §7.6's
+	// `the last implicit grid track before the explicit grid receives
+	// the last specified size, and so on backwards` -- the pattern
+	// under `key` cycled from its end. Answers `n`.
+	if n <= 0 {
+		return 0
+	}
+	var have int32 = gridtemplate.TgRecord(gridcols, key, tmp)
+	var c int32 = 0
+	var j int32 = 0
+	port.CellsDrop(hold, 0)
+	for c < port.CellsLen(tracks) {
+		port.CellsPush(hold, port.CellsAt(tracks, c))
+		c += 1
+	}
+	port.CellsDrop(tracks, 0)
+	for j < n {
+		var idx int32 = 0
+		if have > 0 {
+			idx = (have - 1) - (((n - 1) - j) % have)
+		}
+		rdGridAutoPush(tmp, have, idx, tracks)
+		j += 1
+	}
+	c = 0
+	for c < port.CellsLen(hold) {
+		port.CellsPush(tracks, port.CellsAt(hold, c))
+		c += 1
+	}
+	return n
+}
+
+func rdGridAppend(gridcols *port.Cells, key int32, tracks *port.Cells, n int32, tmp *port.Cells) int32 {
+	// `n` implicit tracks AFTER `tracks`, §7.6's `the first implicit
+	// grid track after the explicit grid receives the first specified
+	// size, and so on forwards` -- the pattern cycled from its start.
+	var have int32 = gridtemplate.TgRecord(gridcols, key, tmp)
+	var j int32 = 0
+	for j < n {
+		var idx int32 = 0
+		if have > 0 {
+			idx = j % have
+		}
+		rdGridAutoPush(tmp, have, idx, tracks)
+		j += 1
+	}
+	return n
+}
+
+func rdGridBefore(gpitems *port.Cells, slot int32) int32 {
+	gpitemsV := gpitems.V
+	// How many implicit tracks an axis needs before its explicit grid,
+	// and every item's line in that axis moved onto the grid that has
+	// them (D1320). The lines in cell `slot` of each four-cell item were
+	// placed against `tg-before-base`, so the explicit grid's line 1 is
+	// `1 + base` and an item reaching back to line `1 + base - k` needs
+	// `k` tracks in front; nought is an auto-placed item's, untouched.
+	var n int32 = int32(len(gpitemsV)) / 4
+	var base int32 = gridtemplate.TgBeforeBase()
+	var low int32 = base + 1
+	var i int32 = 0
+	for i < n {
+		var line int32 = gpitemsV[(i*4)+slot]
+		if line > 0 {
+			if line < low {
+				low = line
+			}
+		}
+		i += 1
+	}
+	var before int32 = (base + 1) - low
+	i = 0
+	for i < n {
+		var at int32 = (i * 4) + slot
+		var line int32 = gpitemsV[at]
+		if line > 0 {
+			gpitemsV[at] = ((line - base) + before)
+		}
+		i += 1
+	}
+	return before
+}
+
+func rdColSubgrid(gridcols *port.Cells, boxes *port.Cells, kid int32) int32 {
+	// Is `kid` a grid whose columns are `subgrid`? Only a grid item
+	// asks: anywhere else the keyword is `none` (§9.1).
+	if boxtree.BxAt(boxes, kid, boxtree.BfInner()) != display.ItGrid() {
+		return 0
+	}
+	if gridtemplate.TgHas(gridcols, gridtemplate.TgSubgridKey(kid)) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func rdSubLead(model *port.Cells, kid int32) int32 {
+	// A subgrid's inline-start margin, border and padding: §9.3's
+	// extra layer on the items at that edge.
+	return blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart()))
+}
+
+func rdSubTrail(model *port.Cells, kid int32) int32 {
+	return blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd()) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))
+}
+
+func rdSubGap(model *port.Cells, kid int32, pgap int32) int32 {
+	// A subgrid's column gutter: its own, or the parent's where it
+	// is `normal` -- which a grid's model holds as nought (§9.3).
+	var own int32 = blocklayout.BmAt(model, kid, blocklayout.BmColGap())
+	if own == 0 {
+		return pgap
+	}
+	return own
+}
+
+func rdSubgridItems(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, kid int32, start int32, span int32, pgap int32, gitems *port.Cells) int32 {
+	// A column subgrid's items as its PARENT's track sizing sees them:
+	// placed in the subgrid's own `span` columns (§9.2's clamp is
+	// `sg-clamp-span`'s), each contributing its min-content and
+	// max-content widths with its own edges and margins, translated by
+	// `sg-translate` from line `start`. Answers how many.
+	var sgp *port.Cells = port.NewCells()
+	var sgo *port.Cells = port.NewCells()
+	var sgg *port.Cells = port.NewCells()
+	var local *port.Cells = port.NewCells()
+	var moved *port.Cells = port.NewCells()
+	var nolines *port.Cells = port.NewCells()
+	var vals *port.Cells = port.NewCells()
+	var rt *port.Cells = port.NewCells()
+	var rowex int32 = rdGridTracks(gridcols, -1-kid, rt)
+	var count int32 = boxtree.BxAt(boxes, kid, boxtree.BfCount())
+	var got int32 = 0
+	var k int32 = 0
+	for k < count {
+		var c int32 = boxtree.BxKid(boxes, kids, kid, k)
+		if adjoin.AfAt(facts, c, adjoin.AfFlow()) == 1 {
+			gridtemplate.TgPlaceAt(blocklayout.BmAt(model, c, blocklayout.BmGridRows()), blocklayout.BmAt(model, c, blocklayout.BmGridW()), rowex, 0, nolines, vals, sgp)
+			gridtemplate.TgPlaceAt(blocklayout.BmAt(model, c, blocklayout.BmGridX()), blocklayout.BmAt(model, c, blocklayout.BmGridRow()), span, 0, nolines, vals, sgp)
+			got += 1
+		}
+		k += 1
+	}
+	if got == 0 {
+		return 0
+	}
+	gridplace.GpPlace(sgp, span, blocklayout.BmAt(model, kid, blocklayout.BmGridFlow())&1, sgo, sgg)
+	var i int32 = 0
+	for i < got {
+		var c int32 = rdFlexKid(boxes, kids, facts, kid, i)
+		var edge int32 = (blocklayout.BmAt(model, c, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, c, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, c, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, c, blocklayout.BmMarginInlineEnd())))
+		var lo int32 = blocklayout.BlInAt(intr, c, blocklayout.BlInMin())
+		var hi int32 = blocklayout.BlInAt(intr, c, blocklayout.BlInMax())
+		port.CellsPush(local, gridplace.GpPlacedCol(sgo, i)-1)
+		port.CellsPush(local, gridplace.GpColSpan(sgp, i))
+		port.CellsPush(local, lo+edge)
+		port.CellsPush(local, lo+edge)
+		port.CellsPush(local, hi+edge)
+		i += 1
+	}
+	var lead int32 = rdSubLead(model, kid)
+	var trail int32 = rdSubTrail(model, kid)
+	var sgap int32 = rdSubGap(model, kid, pgap)
+	var c2 int32 = 0
+	subgrid.SgTranslate(local, start, span, lead, trail, sgap, pgap, moved)
+	for c2 < port.CellsLen(moved) {
+		port.CellsPush(gitems, port.CellsAt(moved, c2))
+		c2 += 1
+	}
+	return got
+}
+
+func rdSubgridRecord(subcols *port.Cells, model *port.Cells, sizes *port.Cells, kid int32, start int32, span int32, pgap int32) int32 {
+	modelV := model.V
+	// The parent's sized columns over a subgrid's span, as the
+	// subgrid's own fixed tracks (§9: they ARE the parent's), less the
+	// subgrid's edges on its first and last and half its gutter
+	// difference on each side that faces one -- so an item's area lines
+	// up with the parent's track. Recorded under `kid` in
+	// `tg-record`'s shape; the subgrid's gutter is set to the one it
+	// lays out with.
+	var lead int32 = rdSubLead(model, kid)
+	var trail int32 = rdSubTrail(model, kid)
+	var sgap int32 = rdSubGap(model, kid, pgap)
+	var diff int32 = sgap - pgap
+	var small int32 = diff / 2
+	var j int32 = 0
+	port.CellsPush(subcols, kid)
+	port.CellsPush(subcols, span)
+	for j < span {
+		var w int32 = gridtrack.GtBase(sizes, (start-1)+j)
+		if j == 0 {
+			w -= lead
+		}
+		if j == (span - 1) {
+			w -= trail
+		}
+		if j > 0 {
+			w -= diff - small
+		}
+		if j < (span - 1) {
+			w -= small
+		}
+		if w < 0 {
+			w = 0
+		}
+		port.CellsPush(subcols, w)
+		port.CellsPush(subcols, 0)
+		port.CellsPush(subcols, 0)
+		port.CellsPush(subcols, 0)
+		j += 1
+	}
+	modelV[(kid*blocklayout.BmStride())+blocklayout.BmColGap()] = sgap
+	return span
+}
+
+func rdSubgridTracks(subcols *port.Cells, b int32, tracks *port.Cells, tmp *port.Cells) int32 {
+	// A column subgrid's tracks, each a fixed length its parent
+	// recorded. Answers how many.
+	var n int32 = gridtemplate.TgRecord(subcols, b, tmp)
+	var j int32 = 0
+	port.CellsDrop(tracks, 0)
+	for j < n {
+		port.CellsPush(tracks, gridtrack.GtLength())
+		port.CellsPush(tracks, port.CellsAt(tmp, j*4))
+		port.CellsPush(tracks, gridtrack.GtLength())
+		port.CellsPush(tracks, port.CellsAt(tmp, j*4))
+		j += 1
+	}
+	return n
+}
+
+func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, widths *port.Cells, gpitems *port.Cells, gpout *port.Cells, gpgrid *port.Cells, tracks *port.Cells, rtracks *port.Cells, gitems *port.Cells, sizes *port.Cells, gscratch *port.Cells, subcols *port.Cells, root int32, inline int32, dir int32) int32 {
 	// Every grid container's items placed and its columns sized
 	// (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
 	// implicit columns past the explicit ones `auto` (the initial
@@ -2550,7 +2802,16 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			var rhgt int32 = 0
 			var rgrow int32 = 0
 			var got int32 = 0
+			var cbefore int32 = 0
+			var rbefore int32 = 0
+			var base int32 = gridtemplate.TgBeforeBase()
 			var k int32 = 0
+			// A COLUMN SUBGRID (D1322): its tracks are the ones its
+			// parent recorded -- the parent came first, boxes being
+			// in tree order.
+			if gridtemplate.TgHas(subcols, b) > 0 {
+				explicit = rdSubgridTracks(subcols, b, tracks, gscratch)
+			}
 			// `repeat(auto-fill | auto-fit, …)` (D993): written out
 			// as many times as fit -- the columns against the
 			// content width, the rows against a definite height,
@@ -2619,12 +2880,14 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					// (the column count) for the column
 					// ones -- a negative line counting back
 					// from that axis's own explicit end.
+					// D1320: each line counted from `base`, so
+					// one before line 1 is still a line.
 					if column == 1 {
-						gridtemplate.TgPlace(cs, ce, explicit, sizes, gitems, gpitems)
-						gridtemplate.TgPlace(rs, re, rowex, gscratch, gitems, gpitems)
+						gridtemplate.TgPlaceAt(cs, ce, explicit, base, sizes, gitems, gpitems)
+						gridtemplate.TgPlaceAt(rs, re, rowex, base, gscratch, gitems, gpitems)
 					} else {
-						gridtemplate.TgPlace(rs, re, rowex, gscratch, gitems, gpitems)
-						gridtemplate.TgPlace(cs, ce, explicit, sizes, gitems, gpitems)
+						gridtemplate.TgPlaceAt(rs, re, rowex, base, gscratch, gitems, gpitems)
+						gridtemplate.TgPlaceAt(cs, ce, explicit, base, sizes, gitems, gpitems)
 					}
 					got += 1
 				}
@@ -2636,8 +2899,24 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			// against the explicit ROW count -- one where there is
 			// none -- and its answer is swapped back, so everything
 			// after this reads a grid placed in rows and columns.
+			// IMPLICIT TRACKS BEFORE THE EXPLICIT GRID (D1320,
+			// css-grid-2 §8.3.1/§8.4): as many as the items reach
+			// back, the column ones in front of the column tracks
+			// now -- the explicit grid's columns move along -- and
+			// the rows' when their table is made below.
 			if column == 1 {
-				var rowsEx int32 = rowex
+				cbefore = rdGridBefore(gpitems, 0)
+				rbefore = rdGridBefore(gpitems, 2)
+			} else {
+				rbefore = rdGridBefore(gpitems, 0)
+				cbefore = rdGridBefore(gpitems, 2)
+			}
+			if cbefore > 0 {
+				rdGridPrepend(gridcols, -2000000-b, tracks, cbefore, sizes, gscratch)
+				explicit += cbefore
+			}
+			if column == 1 {
+				var rowsEx int32 = rowex + rbefore
 				if rowsEx < 1 {
 					rowsEx = 1
 				}
@@ -2650,26 +2929,13 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				var cols int32 = gridplace.GpColumns(gpitems, gpout, explicit)
 				var vis int32 = cols
 				var free int32 = 0
-				var extra int32 = explicit
 				var line int32 = port.CellsAt(widths, b)
 				var i int32 = 0
 				// AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the
-				// host's under `-2000000 - b`, or `auto` with none.
-				var ac int32 = rdGridTracks(gridcols, -2000000-b, gitems)
-				for extra < cols {
-					if ac > 0 {
-						var ak int32 = 0
-						for ak < 4 {
-							port.CellsPush(tracks, port.CellsAt(gitems, ak))
-							ak += 1
-						}
-					} else {
-						port.CellsPush(tracks, gridtrack.GtAuto())
-						port.CellsPush(tracks, 0)
-						port.CellsPush(tracks, gridtrack.GtAuto())
-						port.CellsPush(tracks, 0)
-					}
-					extra += 1
+				// host's under `-2000000 - b`, or `auto` with none --
+				// the pattern cycled from its first track (D1320).
+				if cols > explicit {
+					rdGridAppend(gridcols, -2000000-b, tracks, cols-explicit, gitems)
 				}
 				// `auto-fit`'s EMPTY REPEATED COLUMNS COLLAPSE (D993),
 				// their gutters with them: `gpgrid` is free once
@@ -2677,8 +2943,8 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				var cfrom int32 = 0
 				var cupto int32 = 0
 				if cfit == 2 {
-					cfrom = cfat
-					cupto = cfat + (creps * cfw)
+					cfrom = cfat + cbefore
+					cupto = (cfat + cbefore) + (creps * cfw)
 				}
 				vis = cols - rdGridCollapse(tracks, gpitems, gpout, got, cols, cfrom, cupto, gpgrid)
 				if vis > 1 {
@@ -2702,11 +2968,17 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 							hi = lo
 						}
 					}
-					port.CellsPush(gitems, gridplace.GpPlacedCol(gpout, i)-1)
-					port.CellsPush(gitems, gridplace.GpColSpan(gpitems, i))
-					port.CellsPush(gitems, lo+edge)
-					port.CellsPush(gitems, lo+edge)
-					port.CellsPush(gitems, hi+edge)
+					// A COLUMN SUBGRID CONTRIBUTES ITS ITEMS AND NOT
+					// ITSELF (D1322, §9.4).
+					if rdColSubgrid(gridcols, boxes, kid) == 1 {
+						rdSubgridItems(model, boxes, kids, facts, intr, gridcols, kid, gridplace.GpPlacedCol(gpout, i), gridplace.GpColSpan(gpitems, i), gap, gitems)
+					} else {
+						port.CellsPush(gitems, gridplace.GpPlacedCol(gpout, i)-1)
+						port.CellsPush(gitems, gridplace.GpColSpan(gpitems, i))
+						port.CellsPush(gitems, lo+edge)
+						port.CellsPush(gitems, lo+edge)
+						port.CellsPush(gitems, hi+edge)
+					}
 					i += 1
 				}
 				// css-grid-1 12.8: `auto` tracks stretch only under a
@@ -2813,6 +3085,9 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					if js == flexcross.CaCenter() {
 						x += (fill - used) / 2
 					}
+					if rdColSubgrid(gridcols, boxes, kid) == 1 {
+						rdSubgridRecord(subcols, model, sizes, kid, col+1, span, gap)
+					}
 					port.CellsSet(model, at+blocklayout.BmGridX(), x)
 					port.CellsSet(model, at+blocklayout.BmGridRow(), gridplace.GpPlacedRow(gpout, i)-1)
 					port.CellsSet(model, at+blocklayout.BmGridRows(), gridplace.GpRowSpan(gpitems, i))
@@ -2824,6 +3099,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				// definite height, `auto` against none -- and
 				// appended past the last box's row for `bl-grid`.
 				var nr int32 = rdGridTracks(gridcols, -1-b, tracks)
+				var rimp int32 = -1
 				var ar int32 = rdGridTracks(gridcols, -1000000-b, gitems)
 				if rfit > 0 {
 					nr = gridtemplate.TgExpand(tracks, nr, rfat, rfw, rreps, rtracks)
@@ -2831,6 +3107,27 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				if arows > nr {
 					rdGridPad(gridcols, -1000000-b, tracks, arows-nr, rtracks)
 					nr = arows
+				}
+				// THE IMPLICIT ROWS JOIN THE TABLE (D1320) where
+				// some are before the explicit grid or `grid-auto-rows`
+				// is a pattern of more than one: each its own track,
+				// cycled backwards before and forwards after, and
+				// flagged implicit (2) for `bl-grid`. Otherwise the
+				// table is as it was, one implicit track for all.
+				if (rbefore > 0) || (ar > 1) {
+					var rend int32 = nr + rbefore
+					var ri int32 = 0
+					for ri < got {
+						var last int32 = (gridplace.GpPlacedRow(gpout, ri) - 1) + gridplace.GpRowSpan(gpitems, ri)
+						if last > rend {
+							rend = last
+						}
+						ri += 1
+					}
+					rdGridPrepend(gridcols, -1000000-b, tracks, rbefore, gscratch, gpgrid)
+					rdGridAppend(gridcols, -1000000-b, tracks, rend-(nr+rbefore), gscratch)
+					rimp = nr
+					nr = rend
 				}
 				// AND THE IMPLICIT ROW'S TRACK AFTER THEM (D975),
 				// `grid-auto-rows`, the host's under `-1000000 - b`
@@ -2855,10 +3152,19 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					var rfrom int32 = 0
 					var rupto int32 = 0
 					if rfit == 2 {
-						rfrom = rfat
-						rupto = rfat + (rreps * rfw)
+						rfrom = rfat + rbefore
+						rupto = (rfat + rbefore) + (rreps * rfw)
 					}
 					rdGridRowCollapse(rtracks, gpitems, gpout, got, nr, rfrom, rupto, sizes)
+					if rimp >= 0 {
+						var fi int32 = 0
+						for fi < nr {
+							if (fi < rbefore) || (fi >= (rbefore + rimp)) {
+								port.CellsSet(sizes, fi, 2)
+							}
+							fi += 1
+						}
+					}
 					modelmeta.MmSetBaseAt(model, (b*blocklayout.BmStride())+blocklayout.BmGridRowtab(), port.CellsLen(model))
 					port.CellsPush(model, nr)
 					for rc < (nr * 4) {

@@ -21,7 +21,7 @@ pub fn el_group(text: &mut crate::port::Cells, cluster: i32) -> i32 {
     }
     return cluster;
 }
-pub fn el_plan(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, visual: &mut crate::port::Cells, origin: i32, left: i32, right: i32, rtl: i32, marker: i32, mut plan: &mut crate::port::Cells) -> i32 {
+pub fn el_plan_at(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, visual: &mut crate::port::Cells, origin: i32, left: i32, right: i32, rtl: i32, marker: i32, force: i32, mut plan: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(plan, 0);
     let n: i32 = crate::port::cells_len(visual);
     let mut width: i32 = 0;
@@ -30,12 +30,14 @@ pub fn el_plan(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, 
         width += sh_advance_at(buf, crate::port::cells_at(visual, k));
         k += 1;
     }
-    if rtl == 0 {
-        if (origin + width) <= right {
+    if force == 0 {
+        if rtl == 0 {
+            if (origin + width) <= right {
+                return 0;
+            }
+        } else if origin >= left {
             return 0;
         }
-    } else if origin >= left {
-        return 0;
     }
     let mut pen: i32 = origin;
     let mut marker_x: i32 = origin;
@@ -81,6 +83,9 @@ pub fn el_plan(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, 
     }
     crate::port::cells_push(plan, marker_x);
     return 1;
+}
+pub fn el_plan(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, visual: &mut crate::port::Cells, origin: i32, left: i32, right: i32, rtl: i32, marker: i32, mut plan: &mut crate::port::Cells) -> i32 {
+    return el_plan_at(text, buf, visual, origin, left, right, rtl, marker, 0, plan);
 }
 pub fn el_restore(plan: &mut crate::port::Cells, mut buf: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 1;

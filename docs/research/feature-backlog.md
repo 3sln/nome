@@ -57,8 +57,8 @@ The table compares nome's rendering with Chrome, Prince or WeasyPrint.
 | `column-rule: 2px dashed` | no rule | a dashed rule |
 | `list-style: inside` | marker stays outside (declaration dropped, parking lot D552) | marker inside |
 | `li::marker{color:red}` | black marker | red |
-| `@container (min-width:300px)` on a 100px container | rule applies (P2.19 [!]) | rule does not apply |
-| `-webkit-line-clamp: 2` | 4 lines | 2 lines |
+| `@container (min-width:300px)` on a 100px container | rule applies (P2.19 [!]; fixed in D1323) | rule does not apply |
+| `-webkit-line-clamp: 2` | 4 lines (fixed in D1321 on a vertical `-webkit-box`) | 2 lines |
 | `filter: blur(4px)`, `backdrop-filter` | sharp box, nothing | blurred |
 | `p::first-letter{initial-letter:3}` | coloured letter, no drop cap | 3-line drop cap |
 | `writing-mode: vertical-rl` / `sideways-lr` on `th` | laid out horizontally | rotated header |
@@ -320,6 +320,14 @@ page backgrounds in vertical writing modes, page images in the host
     - Size: S–M. Deps: item 27.
 
 ### B7 — Framework CSS that is now common
+
+**Done (D1319-D1323):** items 29-32 -- container size queries against the last
+layout with inline-size containment (D1323), `line-clamp` and the
+`-webkit-line-clamp` idiom (D1321), a column subgrid (D1322), implicit tracks
+before line 1 with cycled `grid-auto-*` (D1320) -- and `bb identity`'s capped
+runs (D1319). Still open: container units (`cqw`...), `inline-size`/
+`block-size` features and `style()` queries, block-size containment, clamping
+across descendant blocks, `subgrid` rows and a subgrid's own line names.
 
 29. **`@container` evaluated**: size containers from layout, re-cascading
     through the fixpoint; container units (`cqw`, `cqh`, `cqi`, `cqb`) after

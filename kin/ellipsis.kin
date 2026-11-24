@@ -15,13 +15,18 @@
       (let [^I32 end (gr-next text at)]
         (if (< cluster end) (return at)) (set at end)))
     (return cluster)))
-(defn ^:pub ^I32 el-plan [^Cells text ^:mut ^Cells buf ^Cells visual ^I32 origin
-                          ^I32 left ^I32 right ^I32 rtl ^I32 marker ^:mut ^Cells plan]
+(defn ^:pub ^I32 el-plan-at [^Cells text ^:mut ^Cells buf ^Cells visual ^I32 origin
+                             ^I32 left ^I32 right ^I32 rtl ^I32 marker ^I32 force
+                             ^:mut ^Cells plan]
+  ;; FORCE (D1321) is css-overflow-4's `block-ellipsis: auto` on a clamped
+  ;; line: the marker is placed even where the line fits, after its content,
+  ;; and only what then overflows is hidden.
   (cells-drop plan 0)
   (let [^I32 n (cells-len visual) ^:mut ^I32 width 0 ^:mut ^I32 k 0]
     (while (< k n) (do (set width (+ width (sh-advance-at buf (cells-at visual k)))) (set k (+ k 1))))
-    (if (== rtl 0) (if (<= (+ origin width) right) (return 0))
-      (if (>= origin left) (return 0)))
+    (if (== force 0)
+      (if (== rtl 0) (if (<= (+ origin width) right) (return 0))
+        (if (>= origin left) (return 0))))
     (let [^:mut ^I32 pen origin ^:mut ^I32 marker-x origin]
       (if (== rtl 1) (set marker-x (- (+ origin width) marker)))
       (cells-push plan marker-x) (set k 0)
@@ -45,6 +50,9 @@
       ;; First cell is patched after all retained groups have been visited.
       (cells-push plan marker-x)))
   (return 1))
+(defn ^:pub ^I32 el-plan [^Cells text ^:mut ^Cells buf ^Cells visual ^I32 origin
+                          ^I32 left ^I32 right ^I32 rtl ^I32 marker ^:mut ^Cells plan]
+  (return (el-plan-at text buf visual origin left right rtl marker 0 plan)))
 (defn ^:pub ^I32 el-restore [^Cells plan ^:mut ^Cells buf]
   (let [^:mut ^I32 at 1 ^I32 end (- (cells-len plan) 1)]
     (while (< at end)

@@ -1,0 +1,6 @@
+M1 -webkit-box-orient is not asked: RED -- rc=1; line-clamp: nor on a horizontal -webkit-box
+M2 a paragraph must be three times too long to clamp: RED -- rc=1; line-clamp: 2 lines tall, the rest not drawn, one ellipsis | line-clamp: -webkit-line-clamp on a vertical -webkit-box is line-clamp | line-clamp: a full last line gives up letters to the ellipsis | line-clamp: a -webkit-box span is a block whose lines clamp
+M3 the ellipsis only where the line overflows (no marker on a line that fits): RED -- rc=1; line-clamp: 2 lines tall, the rest not drawn, one ellipsis | line-clamp: -webkit-line-clamp on a vertical -webkit-box is line-clamp | line-clamp: a full last line gives up letters to the ellipsis | line-clamp: a -webkit-box span is a block whose lines clamp
+M4 the marker is on the first line: RED -- rc=1; line-clamp: 2 lines tall, the rest not drawn, one ellipsis | line-clamp: -webkit-line-clamp on a vertical -webkit-box is line-clamp | line-clamp: a -webkit-box span is a block whose lines clamp
+M5 -webkit-inline-box is not a display word: RED -- rc=1; line-clamp: -webkit-inline-box is inline-level
+M6 the legacy rows are never looked up: RED -- rc=1; line-clamp: -webkit-line-clamp on a vertical -webkit-box is line-clamp | line-clamp: a -webkit-box span is a block whose lines clamp

@@ -17,7 +17,7 @@
             [nome.port :refer [blob-u8 cells-at cells-push cells-len cells-set
                                cells-drop]]
             [nome.csstokens :refer [ct-ident name-cp name-next]]
-            [nome.props :refer [prop-grid-template prop-extension-start
+            [nome.props :refer [prop-grid-template prop-extension-start prop-legacy-start
                                 prop-byte prop-at prop-count initial-byte
                                 longhand-row prop-color prop-list-style
                                 prop-list-style-image prop-animation
@@ -82,7 +82,7 @@
   (if (== (xn-prefixed b at end) 1)
     (do (if (== (sk-extensions-on) 0) (return -1))
         (let [^:mut ^I32 extension-row (prop-extension-start)]
-          (while (< extension-row (prop-count 0))
+          (while (< extension-row (prop-legacy-start))
             (do (if (== (name-cmp b at end extension-row) 0) (return extension-row))
                 (set extension-row (+ extension-row 1)))))
         (return -1)))
@@ -96,6 +96,16 @@
         (if (< c 0)
           (set hi mid)
           (set lo (+ mid 1)))))
+    (comment "THE LEGACY `-webkit-` ROWS (D1321), after the extensions and")
+    (comment "scanned only for a name whose first code point -- decoded, so")
+    (comment "`\\2d webkit-...` is one -- is a hyphen, which no")
+    (comment "standard name does: `-webkit-line-clamp` and `-webkit-box-orient`.")
+    (if (< at end)
+      (if (== (name-cp b at end) 45)
+        (let [^:mut ^I32 legacy-row (prop-legacy-start)]
+          (while (< legacy-row (prop-count 0))
+            (do (if (== (name-cmp b at end legacy-row) 0) (return legacy-row))
+                (set legacy-row (+ legacy-row 1)))))))
     (return -1)))
 
 (defn ^:pub ^I32 property-of [^Blob b ^Cells toks ^I32 t]

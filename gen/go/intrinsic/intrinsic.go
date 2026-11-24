@@ -15,6 +15,7 @@ import (
 	"nome/para"
 	"nome/port"
 	"nome/sizing"
+	"nome/usedtext"
 )
 
 func InStride() int32 {
@@ -359,6 +360,11 @@ func inSet(intr *port.Cells, box int32, minc int32, maxc int32) int32 {
 }
 
 func InFill(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32) int32 {
+	// `in-fill-c` with no box size-contained.
+	return InFillC(boxes, kids, facts, model, intr, port.BytesBlob(port.NewBytes()), port.NewCells(), box)
+}
+
+func InFillC(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
 	// Every box's two sizes, written into the arena bottom-up, so that a
 	// later pass can read one box's minimum without walking the tree
 	// again -- which is what `bl-layout` does when it asks whether a box
@@ -373,8 +379,24 @@ func InFill(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.
 	var k int32 = 0
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		InFill(boxes, kids, facts, model, intr, kid)
+		InFillC(boxes, kids, facts, model, intr, t, rows, kid)
 		k += 1
+	}
+	// INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that
+	// is a query container is sized in its inline axis `as if it had
+	// no content`, so its content size is nought at both ends -- which
+	// is what keeps a container query from moving the size it reads. A
+	// definite width is still its own, below.
+	if port.CellsLen(rows) > 0 {
+		var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+		if el >= 0 {
+			if usedtext.UtContainerType(t, rows, el) > 0 {
+				if sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1 {
+					inSet(intr, box, 0, 0)
+					return 0
+				}
+			}
+		}
 	}
 	if para.PaContext(boxes, kids, facts, box) == 1 {
 		var ratioMin int32 = aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMin()))

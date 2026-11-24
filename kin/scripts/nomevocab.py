@@ -52,6 +52,19 @@ PROPERTIES = {
     "-nome-hyphenate-patterns": ("none", "none | <url>"),
 }
 
+# LEGACY -webkit- PROPERTIES nome reads (D1321), after the extensions in the
+# table and looked up only by a `-webkit-` name. css-overflow-4 13.2 gives
+# `-webkit-line-clamp` its grammar and the Compatibility Standard defines
+# `-webkit-box-orient` without publishing one to webref, so its value list is
+# the Standard's prose (https://compat.spec.whatwg.org/#propdef--webkit-box-orient).
+# Both only act together with `display: -webkit-box`: the Tailwind/Bootstrap
+# `line-clamp-N` idiom.
+LEGACY = {
+    "-webkit-box-orient": ("inline-axis",
+                           "horizontal | vertical | inline-axis | block-axis"),
+    "-webkit-line-clamp": ("none", "none | <integer>"),
+}
+
 # --------------------------------------------- @-nome-pdf and its descriptors
 #
 # DESCRIPTORS ARE NOT PREFIXED, because the at-rule already is -- the same

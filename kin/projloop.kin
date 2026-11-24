@@ -46,7 +46,7 @@
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks]]
             [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw]]
-            [nome.intrinsic :refer [in-fill]]
+            [nome.intrinsic :refer [in-fill-c]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
             [nome.footarea :refer [fa-style fa-tape]]
             [nome.footpara :refer [fp-tapes]]
@@ -574,7 +574,7 @@
         (comment "take their widths (D946), a grid's are placed and sized")
         (comment "(D951), and the pass runs again while a shrunk width moves")
         (comment "(D967) -- capped, as every loop over passes is.")
-        (in-fill boxes kids facts model intr broot)
+        (in-fill-c boxes kids facts model intr t rows broot)
         (lo-grid-columns boxes t rows sizes gnames gtext (new-cells)
                          (new-cells) (new-cells) (new-cells) (new-cells)
                          (new-cells) (new-cells) (new-cells) root vw vh
@@ -588,7 +588,7 @@
                                            gridcols (new-cells) (new-cells)
                                            (new-cells) (new-cells) (new-cells)
                                            (new-cells) (new-cells) (new-cells)
-                                           (new-cells) broot inline dir)
+                                           (new-cells) (new-cells) broot inline dir)
               ^I32 gridflexed (rd-flex-widths model boxes kids facts intr
                                               (new-cells) (new-cells) (new-cells)
                                               (new-cells) (new-cells) (new-cells)
@@ -610,7 +610,7 @@
                                 tlinks tc tdata tdirty tsnap tstat tff tfnm
                                 tftx tcover tranges tmemo tpd twc broot inline
                                 dir root 1)
-              (in-fill boxes kids facts model intr broot)
+              (in-fill-c boxes kids facts model intr t rows broot)
               (set moved (rd-shrink-inline-blocks model boxes kids intr
                                                   (new-cells) broot inline
                                                   dir))
@@ -627,7 +627,7 @@
                                 tlinks tc tdata tdirty tsnap tstat tff tfnm
                                 tftx tcover tranges tmemo tpd twc broot inline
                                 dir root 1)
-              (in-fill boxes kids facts model intr broot)
+              (in-fill-c boxes kids facts model intr t rows broot)
               (rd-shrink-inline-blocks model boxes kids intr (new-cells) broot
                                        inline dir)
               (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)))))
@@ -722,7 +722,7 @@
                                   tfnm tftx tcover tranges tmemo tpd twc broot
                                   inline dir root 1)
                 (if (>= broot 0)
-                  (in-fill boxes kids facts model intr broot)))))))
+                  (in-fill-c boxes kids facts model intr t rows broot)))))))
     (comment "THE WINNER'S STATE, and the arenas are that round's (D1067).")
     (let [^I32 won (se-winner history width)
           ^:mut ^I32 c 0]

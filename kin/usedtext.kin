@@ -29,9 +29,9 @@
 (ns nome.usedtext
   (:require [nome.blendvalue :refer [bv-mode bv-isolation]]
             [nome.paintcolor :refer [pc-parse]]
-            [nome.lang :refer [I32 I64 Blob Cells i64 new-cells]]
+            [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
-            [nome.props :refer [prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -97,6 +97,7 @@
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
                                   kwt-box-decoration-break kwt-bg-repeat kwt-bg-attachment
+                                  kwt-legacy-box kwt-box-orient
                                   kwt-visual-box]]
             [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs
                               attr-at af-next af-name af-name-span af-value
@@ -363,7 +364,15 @@
 (defn ^:pub ^I32 us-font-synthesis [] (return 177))
 ;; B6: `background-attachment`, read only where a layer is `fixed`.
 (defn ^:pub ^I32 us-background-attachment [] (return 178))
-(defn ^:pub ^I32 ut-extra-count [] (return 46))
+;; B7 (D1321): `line-clamp`, and the legacy pair the `line-clamp-N` utility
+;; writes with `display: -webkit-box` (css-overflow-4 13.2).
+(defn ^:pub ^I32 us-line-clamp [] (return 179))
+(defn ^:pub ^I32 us-webkit-line-clamp [] (return 180))
+(defn ^:pub ^I32 us-webkit-box-orient [] (return 181))
+;; B7 (D1323): what makes an element a query container.
+(defn ^:pub ^I32 us-container-type [] (return 182))
+(defn ^:pub ^I32 us-container-name [] (return 183))
+(defn ^:pub ^I32 ut-extra-count [] (return 51))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -410,6 +419,11 @@
   (if (== field 43) (return (prop-font-synthesis-style)))
   (if (== field 44) (return (prop-font-synthesis)))
   (if (== field 45) (return (prop-background-attachment)))
+  (if (== field 46) (return (prop-line-clamp)))
+  (if (== field 47) (return (prop-webkit-line-clamp)))
+  (if (== field 48) (return (prop-webkit-box-orient)))
+  (if (== field 49) (return (prop-container-type)))
+  (if (== field 50) (return (prop-container-name)))
   (return (prop-column-span)))
 
 ;; Sparse admission examines every style row. A balanced dispatch keeps
@@ -424,6 +438,11 @@
   (if (== prop (prop-font-synthesis-style)) (return 43))
   (if (== prop (prop-font-synthesis)) (return 44))
   (if (== prop (prop-background-attachment)) (return 45))
+  (if (== prop (prop-line-clamp)) (return 46))
+  (if (== prop (prop-webkit-line-clamp)) (return 47))
+  (if (== prop (prop-webkit-box-orient)) (return 48))
+  (if (== prop (prop-container-type)) (return 49))
+  (if (== prop (prop-container-name)) (return 50))
   (if (== prop (prop-filter)) (return 36))
   (if (== prop (prop-image-rendering)) (return 35))
   (if (== prop (prop-mix-blend-mode)) (return 33))
@@ -1287,6 +1306,99 @@
     (return v)))
 
 ;; Masking1 5.1: a specified clip creates an atomic painting context.
+;; B7 (D1323): `container-type` and `container-name`, read by `nome.cq` and,
+;; for inline-size containment, by `nome.intrinsic` -- here so that the
+;; intrinsic fold need not depend on the container-query module.
+(defn ^:pub ^I32 ut-cq-fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^:pub ^I32 ut-cq-word-is [^Blob t ^I32 at ^I32 end ^I32 which]
+  (comment "Is `t[at, end)` the word `size` (0), `inline-size` (1) or `none`")
+  (comment "(2), ASCII case-insensitively? Spelled from the end, since")
+  (comment "`inline-size` ends with `size`.")
+  (let [^I32 n (- end at)]
+    (if (== which 2)
+      (do (if (!= n 4) (return 0))
+          (if (!= (ut-cq-fold (blob-u8 t at)) 110) (return 0))
+          (if (!= (ut-cq-fold (blob-u8 t (+ at 1))) 111) (return 0))
+          (if (!= (ut-cq-fold (blob-u8 t (+ at 2))) 110) (return 0))
+          (if (!= (ut-cq-fold (blob-u8 t (+ at 3))) 101) (return 0))
+          (return 1)))
+    (if (== which 0)
+      (if (!= n 4) (return 0)))
+    (if (== which 1)
+      (if (!= n 11) (return 0)))
+    (if (!= (ut-cq-fold (blob-u8 t (- end 4))) 115) (return 0))
+    (if (!= (ut-cq-fold (blob-u8 t (- end 3))) 105) (return 0))
+    (if (!= (ut-cq-fold (blob-u8 t (- end 2))) 122) (return 0))
+    (if (!= (ut-cq-fold (blob-u8 t (- end 1))) 101) (return 0))
+    (if (== which 1)
+      (do (if (!= (ut-cq-fold (blob-u8 t at)) 105) (return 0))
+          (if (!= (ut-cq-fold (blob-u8 t (+ at 1))) 110) (return 0))
+          (if (!= (ut-cq-fold (blob-u8 t (+ at 2))) 108) (return 0))
+          (if (!= (ut-cq-fold (blob-u8 t (+ at 3))) 105) (return 0))
+          (if (!= (ut-cq-fold (blob-u8 t (+ at 4))) 110) (return 0))
+          (if (!= (ut-cq-fold (blob-u8 t (+ at 5))) 101) (return 0))
+          (if (!= (blob-u8 t (+ at 6)) 45) (return 0))))
+    (return 1)))
+
+(defn ^:pub ^I32 ut-cq-space [^I32 c]
+  (if (== c 32) (return 1))
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 12) (return 1))
+  (if (== c 13) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ut-container-type [^Blob t ^Cells rows ^I32 el]
+  (comment "`el`'s `container-type` as the table's code: 2 for `size`, 1 for")
+  (comment "`inline-size`, 0 for `normal` (and `scroll-state` alone, which")
+  (comment "is no size container).")
+  (let [^I32 i (ut-at rows el (us-container-type))]
+    (if (< i 0)
+      (return 0))
+    (let [^I32 from (cells-at rows i)
+          ^I32 to (+ from (cells-at rows (+ i 1)))
+          ^:mut ^I32 j from
+          ^:mut ^I32 kind 0]
+      (while (< j to)
+        (if (== (ut-cq-space (blob-u8 t j)) 1)
+          (set j (+ j 1))
+          (let [^:mut ^I32 e j]
+            (while (and (< e to) (== (ut-cq-space (blob-u8 t e)) 0))
+              (set e (+ e 1)))
+            (if (== (ut-cq-word-is t j e 0) 1)
+              (set kind 2))
+            (if (== (ut-cq-word-is t j e 1) 1)
+              (set kind 1))
+            (set j e))))
+      (return kind))))
+
+(defn ^:pub ^I32 ut-line-clamp [^Blob t ^Cells rows ^I32 el]
+  (comment "B7 (D1321): how many lines `el`'s own lines stop at, or 0 for")
+  (comment "none. `line-clamp: N` (css-overflow-4 13.1, its `max-lines`),")
+  (comment "else the legacy `-webkit-line-clamp: N` -- which 13.2 makes")
+  (comment "`continue: -webkit-legacy`, a clamp ONLY on a `-webkit-box` or")
+  (comment "`-webkit-inline-box` whose `-webkit-box-orient` is `vertical`.")
+  (let [^I64 own (ut-integer t rows el (us-line-clamp))]
+    (if (>= own (i64 1))
+      (if (<= own (i64 2147483647))
+        (return (i32 own))))
+    (if (< (ut-at rows el (us-webkit-line-clamp)) 0)
+      (return 0))
+    (if (< (ut-word t rows el (us-display) (kwt-legacy-box)) 0)
+      (return 0))
+    (if (!= (ut-word t rows el (us-webkit-box-orient) (kwt-box-orient)) 1)
+      (return 0))
+    (let [^I64 legacy (ut-integer t rows el (us-webkit-line-clamp))]
+      (if (>= legacy (i64 1))
+        (if (<= legacy (i64 2147483647))
+          (return (i32 legacy))))
+      (return 0))))
+
 (defn ^:pub ^I32 ut-clip-active [^Blob t ^Cells rows ^I32 el]
   (let [^I32 from (ut-from t rows el (us-clip-path)) ^I32 to (ut-to t rows el (us-clip-path))]
     (if (>= from to) (return 0))

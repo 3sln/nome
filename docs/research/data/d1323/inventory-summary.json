@@ -1,0 +1,9 @@
+{
+ "decisions": "D1319-D1323 (B7)",
+ "method": "kin/scripts/overflow-inventory: every input rendered by all four hosts (--stage=render --base=https://example.org/d/) with drivers built from the B7 tree, against four-host drivers built at origin/main b7a73bcb (B8, D1316-D1318)",
+ "inputs": 1314,
+ "identical": 1314,
+ "changed": 0,
+ "changes": [],
+ "all_four_agree": true
+}

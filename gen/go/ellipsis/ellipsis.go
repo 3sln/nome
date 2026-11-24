@@ -30,7 +30,7 @@ func ElGroup(text *port.Cells, cluster int32) int32 {
 	return cluster
 }
 
-func ElPlan(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int32, left int32, right int32, rtl int32, marker int32, plan *port.Cells) int32 {
+func ElPlanAt(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int32, left int32, right int32, rtl int32, marker int32, force int32, plan *port.Cells) int32 {
 	visualV := visual.V
 	port.CellsDrop(plan, 0)
 	var n int32 = int32(len(visualV))
@@ -40,12 +40,14 @@ func ElPlan(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int32,
 		width += shape.ShAdvanceAt(buf, visualV[k])
 		k += 1
 	}
-	if rtl == 0 {
-		if (origin + width) <= right {
+	if force == 0 {
+		if rtl == 0 {
+			if (origin + width) <= right {
+				return 0
+			}
+		} else if origin >= left {
 			return 0
 		}
-	} else if origin >= left {
-		return 0
 	}
 	var pen int32 = origin
 	var markerX int32 = origin
@@ -91,6 +93,10 @@ func ElPlan(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int32,
 	}
 	port.CellsPush(plan, markerX)
 	return 1
+}
+
+func ElPlan(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int32, left int32, right int32, rtl int32, marker int32, plan *port.Cells) int32 {
+	return ElPlanAt(text, buf, visual, origin, left, right, rtl, marker, 0, plan)
 }
 
 func ElRestore(plan *port.Cells, buf *port.Cells) int32 {

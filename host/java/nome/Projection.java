@@ -14,6 +14,8 @@ public final class Projection {
     private final int rounds;
     private final boolean settled;
     private final nome.Port.Cells frags;
+    /// The fragments, for the container measure (D1323).
+    nome.Port.Cells fragsCells() { return frags; }
     private final nome.Port.Cells placed;
     private final nome.Port.Cells windows;
     private final int mode;

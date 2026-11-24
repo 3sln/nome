@@ -483,7 +483,9 @@ public static class Props {
         114, 110, 115, 45, 110, 111, 109, 101, 45, 105, 110, 115, 101, 116, 45, 105,
         110, 115, 105, 100, 101, 45, 110, 111, 109, 101, 45, 105, 110, 115, 101, 116,
         45, 111, 117, 116, 115, 105, 100, 101, 45, 110, 111, 109, 101, 45, 112, 100,
-        102, 45, 114, 111, 108, 101
+        102, 45, 114, 111, 108, 101, 45, 119, 101, 98, 107, 105, 116, 45, 98, 111,
+        120, 45, 111, 114, 105, 101, 110, 116, 45, 119, 101, 98, 107, 105, 116, 45,
+        108, 105, 110, 101, 45, 99, 108, 97, 109, 112
     };
     public static readonly int[] PropRows = new int[] {
         0, 12, 1, 0, 4, 0, 0, 0, -1, 0,
@@ -998,7 +1000,9 @@ public static class Props {
         7579, 24, 0, 2034, 4, 256, 0, 0, -1, 0,
         7603, 18, 0, 2038, 4, 256, 0, 0, -1, 0,
         7621, 19, 0, 2042, 4, 256, 0, 0, -1, 0,
-        7640, 14, 0, 2046, 4, 256, 0, 0, -1, 0
+        7640, 14, 0, 2046, 4, 256, 0, 0, -1, 0,
+        7654, 18, 0, 2050, 11, 256, 0, 0, -1, 0,
+        7672, 18, 0, 2061, 4, 256, 0, 0, -1, 0
     };
     public static readonly int[] InitialBytes = new int[] {
         97, 117, 116, 111, 110, 111, 114, 109, 97, 108, 110, 111, 114, 109, 97, 108,
@@ -1129,7 +1133,8 @@ public static class Props {
         114, 109, 97, 108, 110, 111, 114, 109, 97, 108, 104, 111, 114, 105, 122, 111,
         110, 116, 97, 108, 45, 116, 98, 48, 48, 97, 117, 116, 111, 49, 97, 117,
         116, 111, 110, 111, 110, 101, 97, 117, 116, 111, 97, 117, 116, 111, 97, 117,
-        116, 111
+        116, 111, 105, 110, 108, 105, 110, 101, 45, 97, 120, 105, 115, 110, 111, 110,
+        101
     };
     public static readonly int[] LonghandRows = new int[] {
         10, 16, 8, 12, 9, 11, 14, 13, 15, 27, 29, 33, 32, 23, 28, 25,
@@ -1758,7 +1763,25 @@ public static class Props {
     public static int PropBackgroundAttachment() {
         return 23;
     }
+    public static int PropLineClamp() {
+        return 265;
+    }
+    public static int PropContainerType() {
+        return 140;
+    }
+    public static int PropContainerName() {
+        return 139;
+    }
     public static int PropExtensionStart() {
         return 508;
+    }
+    public static int PropLegacyStart() {
+        return 513;
+    }
+    public static int PropWebkitBoxOrient() {
+        return 513;
+    }
+    public static int PropWebkitLineClamp() {
+        return 514;
     }
 }

@@ -44,9 +44,13 @@ func CdMark(applies *port.Cells, rules *port.Cells, b []byte, toks *port.Cells, 
 		if parent > 0 {
 			ok = port.CellsAt(applies, parent)
 		}
-		if ok == 1 {
+		if ok >= 1 {
 			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkAt() {
-				ok = conditionHolds(rules, b, toks, prog, levels, tmp, stack, mctx, vctx, ev, pstack, work, accs, vals, flags, mprog, mops, mstack, vmctx, sels, r)
+				if sheet.AtIsContainer(b, toks, sheet.RuleAt(rules, r, sheet.RfName())) == 1 {
+					ok = 2
+				} else if conditionHolds(rules, b, toks, prog, levels, tmp, stack, mctx, vctx, ev, pstack, work, accs, vals, flags, mprog, mops, mstack, vmctx, sels, r) == 0 {
+					ok = 0
+				}
 			}
 		}
 		port.CellsSet(applies, r, ok)

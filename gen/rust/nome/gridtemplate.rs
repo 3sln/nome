@@ -674,7 +674,17 @@ pub fn tg_decode(raw: i32, tracks: i32) -> i32 {
     }
     return raw;
 }
-pub fn tg_placement(rawstart: i32, rawend: i32, tracks: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tg_is_line(raw: i32) -> i32 {
+    // Is `tg-line`'s raw answer a line -- not `auto` and not a span?
+    if raw == 0 {
+        return 0;
+    }
+    if raw <= -1000000 {
+        return 0;
+    }
+    return 1;
+}
+pub fn tg_placement_at(rawstart: i32, rawend: i32, tracks: i32, shift: i32, mut out: &mut crate::port::Cells) -> i32 {
     // A start and an end from `tg-line`, resolved against `tracks` --
     // the axis's explicit track count, for a negative line number --
     // as `nome.gridplace`'s two cells for one axis: the start line
@@ -684,31 +694,64 @@ pub fn tg_placement(rawstart: i32, rawend: i32, tracks: i32, mut out: &mut crate
     // two autos are auto-placed. An end not after its start is
     // ignored, the specification's `swap` and `drop` rules reduced to
     // the cases a span of one covers.
+    // 
+    // A LINE MAY BE BEFORE LINE 1 (D1320, css-grid-2 §8.3.1/§8.4): a
+    // negative line counting back past the explicit start, or a span
+    // back from a line, reaches lines nought and below, which are the
+    // implicit grid's. `shift` is added to every definite line so a
+    // caller can count them from a base of its own -- `rd-grid-widths`
+    // passes `tg-before-base` and moves the grid once it knows how far
+    // back its items reach. A line still below 1 after the shift is
+    // clamped to it, which is a grid reaching further back than the
+    // base allows.
     let start: i32 = tg_decode(rawstart, tracks);
     let end: i32 = tg_decode(rawend, tracks);
+    let sline: i32 = tg_is_line(rawstart);
+    let eline: i32 = tg_is_line(rawend);
     let mut line: i32 = 0;
+    let mut definite: i32 = 0;
     let mut span: i32 = 1;
-    if start > 0 {
+    if sline == 1 {
         line = start;
-        if end > start {
-            span = end - start;
+        definite = 1;
+        if eline == 1 {
+            if end > start {
+                span = end - start;
+            }
         }
-        if end < 0 {
+        if rawend <= -1000000 {
             span = 0 - end;
         }
     } else {
-        if start < 0 {
+        if rawstart <= -1000000 {
             span = 0 - start;
         }
-        if end > 0 {
-            if (end - span) > 0 {
-                line = end - span;
-            }
+        if eline == 1 {
+            line = end - span;
+            definite = 1;
+        }
+    }
+    if definite == 1 {
+        line += shift;
+        if line < 1 {
+            line = 1;
         }
     }
     crate::port::cells_push(out, line);
     crate::port::cells_push(out, span);
     return line;
+}
+pub fn tg_placement(rawstart: i32, rawend: i32, tracks: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `tg-placement-at` counted from line 1: a line before it is 1.
+    return tg_placement_at(rawstart, rawend, tracks, 0, out);
+}
+pub fn tg_before_base() -> i32 {
+    // How far back a grid's items may reach before its explicit grid
+    // (D1320): the base `rd-grid-widths` places against, so line 1 is
+    // `1 + tg-before-base` until the grid is moved. css-grid-2 §8.4
+    // lets a UA limit the implicit grid; a thousand tracks is that limit
+    // on the start side.
+    return 1000;
 }
 pub(crate) fn tg_vals(raw: i32, mut vals: &mut crate::port::Cells) -> i32 {
     // One side of a placement as `nome.gridline`'s four cells: its
@@ -752,18 +795,18 @@ pub(crate) fn tg_vals(raw: i32, mut vals: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(vals, 0);
     return 0;
 }
-pub fn tg_place(rawstart: i32, rawend: i32, tracks: i32, lines: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn tg_place_at(rawstart: i32, rawend: i32, tracks: i32, shift: i32, lines: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `tg-placement` for a pair that may name a line: against
     // `lines`, the axis's named lines as `nome.gridline` wants them
     // (a name id and a line, ascending), by `gl-start`, `gl-end` and
     // `gl-span-size` -- which carry §8.3's whole search, the implicit
     // lines that are all assumed to have a name there are not enough
     // of, and a span's direction. A pair with no name in it goes the
-    // way it always went. A start before line 1 is moved to it: there
-    // are no implicit tracks before the explicit grid here (P4.2).
+    // way it always went. A line before line 1 is the implicit grid's
+    // (D1320): `shift` is added as `tg-placement-at` adds it.
     if tg_is_named(rawstart) == 0 {
         if tg_is_named(rawend) == 0 {
-            return tg_placement(rawstart, rawend, tracks, out);
+            return tg_placement_at(rawstart, rawend, tracks, shift, out);
         }
     }
     crate::port::cells_drop(vals, 0);
@@ -775,7 +818,7 @@ pub fn tg_place(rawstart: i32, rawend: i32, tracks: i32, lines: &mut crate::port
     if gl_placed(lines, tracks, vals) == 1 {
         let first: i32 = gl_start(lines, tracks, vals);
         let last: i32 = gl_end(lines, tracks, vals);
-        let mut line: i32 = first;
+        let mut line: i32 = first + shift;
         if line < 1 {
             line = 1;
         }
@@ -787,6 +830,10 @@ pub fn tg_place(rawstart: i32, rawend: i32, tracks: i32, lines: &mut crate::port
     crate::port::cells_push(out, 0);
     crate::port::cells_push(out, howfar);
     return 0;
+}
+pub fn tg_place(rawstart: i32, rawend: i32, tracks: i32, lines: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `tg-place-at` counted from line 1: a line before it is 1.
+    return tg_place_at(rawstart, rawend, tracks, 0, lines, vals, out);
 }
 pub fn tg_record(arena: &mut crate::port::Cells, key: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The record under `key` copied into `out`; answers its count, or
@@ -816,6 +863,45 @@ pub fn tg_names_key(r#box: i32, axis: i32) -> i32 {
     }
     return -4000000 - r#box;
 }
+pub fn tg_subgrid_key(r#box: i32) -> i32 {
+    // Where an axis's `subgrid` is recorded (D1322): a column one under
+    // `-6000000 - b`, a row one under `-7000000 - b`, one track of
+    // four cells `1 0 0 0` -- a flag in `tg-record`'s shape.
+    return -6000000 - r#box;
+}
+pub fn tg_has(arena: &mut crate::port::Cells, key: i32) -> i32 {
+    // How many tracks the record under `key` has, nought for none --
+    // `tg-record` without the copy.
+    let total: i32 = crate::port::cells_len(arena);
+    let mut at: i32 = 0;
+    while at < total {
+        let who: i32 = crate::port::cells_at(arena, at);
+        let count: i32 = crate::port::cells_at(arena, at + 1);
+        if who == key {
+            return count;
+        }
+        at = (at + 2) + (count * 4);
+    }
+    return 0;
+}
+pub(crate) fn tg_is_subgrid(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32) -> i32 {
+    // Does a track list start with the keyword `subgrid` (css-grid-2
+    // §9.1, `subgrid <line-name-list>?`)?
+    let mut i: i32 = from;
+    while i < end {
+        let kind: i32 = tg_kind(toks, i);
+        if kind == ct_ident() {
+            return tg_word(b, tg_at(toks, i), tg_span(toks, i), 7, 115, 117, 98, 103);
+        }
+        if kind != ct_whitespace() {
+            if kind != ct_comment() {
+                return 0;
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub fn tg_emit(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, ctx: &mut crate::port::Cells, key: i32, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut pair: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut lines: &mut crate::port::Cells) -> i32 {
     // What a host does with one track-list property: read it and
     // append its record to the arena `out` under `key`, and -- for a
@@ -824,6 +910,24 @@ pub fn tg_emit(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, ctx
     // appends nothing. The arenas after `out` are scratch.
     crate::port::cells_drop(tracks, 0);
     crate::port::cells_drop(lines, 0);
+    // A SUBGRIDDED TEMPLATE (D1322) has no tracks of its own -- §9.1,
+    // they are the parent's over its span -- so what is recorded is
+    // that it is one, for `rd-grid-widths` to ask of a grid item.
+    if key > -1000000 {
+        if tg_is_subgrid(b, toks, from, end) == 1 {
+            let mut sk: i32 = tg_subgrid_key(key);
+            if key < 0 {
+                sk = -7000000 - (-1 - key);
+            }
+            crate::port::cells_push(out, sk);
+            crate::port::cells_push(out, 1);
+            crate::port::cells_push(out, 1);
+            crate::port::cells_push(out, 0);
+            crate::port::cells_push(out, 0);
+            crate::port::cells_push(out, 0);
+            return 0;
+        }
+    }
     let got: i32 = tg_tracks(b, toks, from, end, ctx, prog, ops, stack, pair, tracks, names, text, lines);
     let mut c: i32 = 0;
     if got <= 0 {

@@ -13,6 +13,8 @@ public sealed class Projection {
     private readonly int rounds;
     private readonly bool settled;
     private readonly nome.Port.Cells frags;
+    // The fragments, for the container measure (D1323).
+    internal nome.Port.Cells FragsCells() { return frags; }
     private readonly nome.Port.Cells placed;
     private readonly nome.Port.Cells windows;
     private readonly int mode;

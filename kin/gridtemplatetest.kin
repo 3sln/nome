@@ -11,7 +11,7 @@
                                     gt-max-content gt-flex gt-percent
                                     gt-fit-content]]
             [nome.gridtemplate :refer [tg-tracks tg-line tg-decode
-                                       tg-placement tg-place tg-intern
+                                       tg-placement tg-placement-at tg-place tg-intern
                                        tg-is-named tg-named-shape
                                        tg-named-id tg-named-low
                                        tg-no-suffix tg-start-suffix
@@ -218,6 +218,25 @@
     (assert-eq (cells-at o 1) 1 "spanning one")
     (assert-eq (cells-at o 2) 3 "span 2 / -1 starts two back from line 5")
     (assert-eq (cells-at o 3) 2 "spanning two")))
+
+(deftest test-a-placement-before-line-1
+  (comment "D1320: against a 2-track grid counted from a base of 10, a line")
+  (comment "before line 1 is still a line -- css-grid-2 §8.3.1/§8.4.")
+  (let [^Cells o (new-cells)]
+    (tg-placement-at -4 0 2 10 o)
+    (tg-placement-at -1000002 1 2 10 o)
+    (tg-placement-at 0 1 2 10 o)
+    (tg-placement-at 2 0 2 10 o)
+    (tg-placement-at -1000002 0 2 10 o)
+    (tg-placement-at -40 0 2 10 o)
+    (assert-eq (cells-at o 0) 10 "-4 on two tracks is line 0, 10 from the base")
+    (assert-eq (cells-at o 1) 1 "spanning one")
+    (assert-eq (cells-at o 2) 9 "span 2 / 1 starts at line -1")
+    (assert-eq (cells-at o 3) 2 "spanning two")
+    (assert-eq (cells-at o 4) 10 "auto / 1 is line 0 to 1")
+    (assert-eq (cells-at o 6) 12 "a positive line is moved by the base")
+    (assert-eq (cells-at o 8) 0 "a span alone is still auto-placed")
+    (assert-eq (cells-at o 10) 1 "past the base it is clamped to 1")))
 
 (defn ^I32 areas-of [^Blob b ^:mut ^Cells names ^:mut ^Cells text
                      ^:mut ^Cells out]

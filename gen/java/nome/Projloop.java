@@ -583,10 +583,10 @@ public final class Projloop {
             // take their widths (D946), a grid's are placed and sized
             // (D951), and the pass runs again while a shrunk width moves
             // (D967) -- capped, as every loop over passes is.
-            Intrinsic.inFill(boxes, kids, facts, model, intr, broot);
+            Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
             Layoutfill.loGridColumns(boxes, t, rows, sizes, gnames, gtext, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, gridcols);
             int flexed = Round.rdFlexWidths(model, boxes, kids, facts, intr, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir, 0);
-            int gridded = Round.rdGridWidths(model, boxes, kids, facts, intr, gridcols, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir);
+            int gridded = Round.rdGridWidths(model, boxes, kids, facts, intr, gridcols, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir);
             int gridflexed = Round.rdFlexWidths(model, boxes, kids, facts, intr, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir, 1);
             int legends = Formlayout.flResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
             int shrunk = Round.rdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.newCells(), broot, inline, dir);
@@ -599,7 +599,7 @@ public final class Projloop {
             while ((moved > 0) && (pass < 4)) {
                 pjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
-                Intrinsic.inFill(boxes, kids, facts, model, intr, broot);
+                Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
                 moved = Round.rdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.newCells(), broot, inline, dir);
                 moved += pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
                 pass += 1;
@@ -610,7 +610,7 @@ public final class Projloop {
             if (Round.rdSettleShrunk(model, boxes, kids, nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir) > 0) {
                 pjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
-                Intrinsic.inFill(boxes, kids, facts, model, intr, broot);
+                Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
                 Round.rdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.newCells(), broot, inline, dir);
                 pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
             }
@@ -708,7 +708,7 @@ public final class Projloop {
                     pjClearText(lines, heights, texts, runs, uni, atomics);
                     Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
                     if (broot >= 0) {
-                        Intrinsic.inFill(boxes, kids, facts, model, intr, broot);
+                        Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
                     }
                 }
             }

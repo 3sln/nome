@@ -39,9 +39,13 @@ public static class Conds {
             if (parent > 0) {
                 ok = nome.Port.CellsAt(applies, parent);
             }
-            if (ok == 1) {
+            if (ok >= 1) {
                 if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkAt()) {
-                    ok = ConditionHolds(rules, b, toks, prog, levels, tmp, stack, mctx, vctx, ev, pstack, work, accs, vals, flags, mprog, mops, mstack, vmctx, sels, r);
+                    if (Sheet.AtIsContainer(b, toks, Sheet.RuleAt(rules, r, Sheet.RfName())) == 1) {
+                        ok = 2;
+                    } else if (ConditionHolds(rules, b, toks, prog, levels, tmp, stack, mctx, vctx, ev, pstack, work, accs, vals, flags, mprog, mops, mstack, vmctx, sels, r) == 0) {
+                        ok = 0;
+                    }
                 }
             }
             nome.Port.CellsSet(applies, r, ok);

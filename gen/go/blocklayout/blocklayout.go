@@ -4649,7 +4649,29 @@ func blGridRowCollapsed(model *port.Cells, gtab int32, gexp int32, row int32) in
 	if row >= gexp {
 		return 0
 	}
-	return modelV[((gtab+1)+(gexp*4))+(4+row)]
+	// A FLAG OF 2 IS AN IMPLICIT ROW the table holds as its own track
+	// (D1320, `bl-grid-row-implicit`), which is no collapsed one.
+	if modelV[((gtab+1)+(gexp*4))+(4+row)] == 1 {
+		return 1
+	}
+	return 0
+}
+
+func blGridRowImplicit(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
+	modelV := model.V
+	// Is row `row` implicit (D1320)? Past the table's tracks it is, and
+	// so is a row the table holds before the explicit grid, or after it
+	// for a `grid-auto-rows` pattern, flagged 2 by `rd-grid-widths`.
+	if gtab < 0 {
+		return 1
+	}
+	if row >= gexp {
+		return 1
+	}
+	if modelV[((gtab+1)+(gexp*4))+(4+row)] == 2 {
+		return 1
+	}
+	return 0
 }
 
 func blGridSingle(kidbuf *port.Cells, kmark int32, count int32, frags *port.Cells, model *port.Cells, box int32, row int32) int32 {
@@ -4864,7 +4886,7 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 			// 1fr` is a share only §12.7 over every row would
 			// decide, so it is sized by its content here.
 			if maxk == gridtrack.GtFlex() {
-				if gi < gexp {
+				if blGridRowImplicit(model, gtab, gexp, gi) == 0 {
 					fsum += maxv
 				} else {
 					rigid += port.CellsAt(cands, gi)
@@ -4881,7 +4903,7 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 					var fj int32 = 0
 					for fj < gexp {
 						var fat int32 = (gtab + 1) + (fj * 4)
-						if port.CellsAt(model, fat+2) == gridtrack.GtFlex() {
+						if (port.CellsAt(model, fat+2) == gridtrack.GtFlex()) && (blGridRowImplicit(model, gtab, gexp, fj) == 0) {
 							var share int32 = (left * port.CellsAt(model, fat+3)) / fsum
 							if share > port.CellsAt(cands, fj) {
 								port.CellsSet(cands, fj, share)

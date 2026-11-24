@@ -620,7 +620,19 @@ public sealed class Engine {
         if (nome.Port.FaceWants()==before) return p;
         d.FillFaces(); return ProjectStage(d,given);
     }
+    // One projection and, for a document with `@container` rules, SPEC 2.2's
+    // loop one level out (D1323); see the Go host.
     private nome.Projection ProjectStage(nome.Document d, nome.Medium given) {
+        nome.Projection p = ProjectOnce(d, given);
+        if (!d.ContainerRules()) return p;
+        for (int round = 0; round < nome.Cq.CqRounds(); round++) {
+            if (d.MeasureContainers(this, p.FragsCells(), given) == 0) break;
+            p = ProjectOnce(d, given);
+        }
+        return p;
+    }
+
+    private nome.Projection ProjectOnce(nome.Document d, nome.Medium given) {
         nome.Medium m = given;
         d.Media(this, m);
         // The viewport is the first page's page area (D1225); see the Go host.

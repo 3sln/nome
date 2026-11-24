@@ -2327,7 +2327,244 @@ public final class Round {
         }
         return 0;
     }
-    public static int rdGridWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells gridcols, nome.Port.Cells widths, nome.Port.Cells gpitems, nome.Port.Cells gpout, nome.Port.Cells gpgrid, nome.Port.Cells tracks, nome.Port.Cells rtracks, nome.Port.Cells gitems, nome.Port.Cells sizes, nome.Port.Cells gscratch, int root, int inline, int dir) {
+    public static int rdGridAutoPush(nome.Port.Cells tmp, int have, int idx, nome.Port.Cells tracks) {
+        // `grid-auto-*`'s track `idx` of `have`, read by `tg-record` into
+        // `tmp`, onto `tracks`; `auto` where the property gave none.
+        if (have > 0) {
+            int c = 0;
+            while (c < 4) {
+                nome.Port.cellsPush(tracks, nome.Port.cellsAt(tmp, (idx * 4) + c));
+                c += 1;
+            }
+            return 1;
+        }
+        nome.Port.cellsPush(tracks, Gridtrack.gtAuto());
+        nome.Port.cellsPush(tracks, 0);
+        nome.Port.cellsPush(tracks, Gridtrack.gtAuto());
+        nome.Port.cellsPush(tracks, 0);
+        return 0;
+    }
+    public static int rdGridPrepend(nome.Port.Cells gridcols, int key, nome.Port.Cells tracks, int n, nome.Port.Cells tmp, nome.Port.Cells hold) {
+        // `n` implicit tracks IN FRONT of `tracks`: css-grid-2 §7.6's
+        // `the last implicit grid track before the explicit grid receives
+        // the last specified size, and so on backwards` -- the pattern
+        // under `key` cycled from its end. Answers `n`.
+        if (n <= 0) {
+            return 0;
+        }
+        int have = Gridtemplate.tgRecord(gridcols, key, tmp);
+        int c = 0;
+        int j = 0;
+        nome.Port.cellsDrop(hold, 0);
+        while (c < nome.Port.cellsLen(tracks)) {
+            nome.Port.cellsPush(hold, nome.Port.cellsAt(tracks, c));
+            c += 1;
+        }
+        nome.Port.cellsDrop(tracks, 0);
+        while (j < n) {
+            int idx = 0;
+            if (have > 0) {
+                idx = (have - 1) - (((n - 1) - j) % have);
+            }
+            rdGridAutoPush(tmp, have, idx, tracks);
+            j += 1;
+        }
+        c = 0;
+        while (c < nome.Port.cellsLen(hold)) {
+            nome.Port.cellsPush(tracks, nome.Port.cellsAt(hold, c));
+            c += 1;
+        }
+        return n;
+    }
+    public static int rdGridAppend(nome.Port.Cells gridcols, int key, nome.Port.Cells tracks, int n, nome.Port.Cells tmp) {
+        // `n` implicit tracks AFTER `tracks`, §7.6's `the first implicit
+        // grid track after the explicit grid receives the first specified
+        // size, and so on forwards` -- the pattern cycled from its start.
+        int have = Gridtemplate.tgRecord(gridcols, key, tmp);
+        int j = 0;
+        while (j < n) {
+            int idx = 0;
+            if (have > 0) {
+                idx = j % have;
+            }
+            rdGridAutoPush(tmp, have, idx, tracks);
+            j += 1;
+        }
+        return n;
+    }
+    public static int rdGridBefore(nome.Port.Cells gpitems, int slot) {
+        // How many implicit tracks an axis needs before its explicit grid,
+        // and every item's line in that axis moved onto the grid that has
+        // them (D1320). The lines in cell `slot` of each four-cell item were
+        // placed against `tg-before-base`, so the explicit grid's line 1 is
+        // `1 + base` and an item reaching back to line `1 + base - k` needs
+        // `k` tracks in front; nought is an auto-placed item's, untouched.
+        int n = nome.Port.cellsLen(gpitems) / 4;
+        int base = Gridtemplate.tgBeforeBase();
+        int low = base + 1;
+        int i = 0;
+        while (i < n) {
+            int line = nome.Port.cellsAt(gpitems, (i * 4) + slot);
+            if (line > 0) {
+                if (line < low) {
+                    low = line;
+                }
+            }
+            i += 1;
+        }
+        int before = (base + 1) - low;
+        i = 0;
+        while (i < n) {
+            int at = (i * 4) + slot;
+            int line = nome.Port.cellsAt(gpitems, at);
+            if (line > 0) {
+                nome.Port.cellsSet(gpitems, at, (line - base) + before);
+            }
+            i += 1;
+        }
+        return before;
+    }
+    public static int rdColSubgrid(nome.Port.Cells gridcols, nome.Port.Cells boxes, int kid) {
+        // Is `kid` a grid whose columns are `subgrid`? Only a grid item
+        // asks: anywhere else the keyword is `none` (§9.1).
+        if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) != Display.itGrid()) {
+            return 0;
+        }
+        if (Gridtemplate.tgHas(gridcols, Gridtemplate.tgSubgridKey(kid)) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rdSubLead(nome.Port.Cells model, int kid) {
+        // A subgrid's inline-start margin, border and padding: §9.3's
+        // extra layer on the items at that edge.
+        return Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart()));
+    }
+    public static int rdSubTrail(nome.Port.Cells model, int kid) {
+        return Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd()) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()));
+    }
+    public static int rdSubGap(nome.Port.Cells model, int kid, int pgap) {
+        // A subgrid's column gutter: its own, or the parent's where it
+        // is `normal` -- which a grid's model holds as nought (§9.3).
+        int own = Blocklayout.bmAt(model, kid, Blocklayout.bmColGap());
+        if (own == 0) {
+            return pgap;
+        }
+        return own;
+    }
+    public static int rdSubgridItems(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells gridcols, int kid, int start, int span, int pgap, nome.Port.Cells gitems) {
+        // A column subgrid's items as its PARENT's track sizing sees them:
+        // placed in the subgrid's own `span` columns (§9.2's clamp is
+        // `sg-clamp-span`'s), each contributing its min-content and
+        // max-content widths with its own edges and margins, translated by
+        // `sg-translate` from line `start`. Answers how many.
+        nome.Port.Cells sgp = nome.Port.newCells();
+        nome.Port.Cells sgo = nome.Port.newCells();
+        nome.Port.Cells sgg = nome.Port.newCells();
+        nome.Port.Cells local = nome.Port.newCells();
+        nome.Port.Cells moved = nome.Port.newCells();
+        nome.Port.Cells nolines = nome.Port.newCells();
+        nome.Port.Cells vals = nome.Port.newCells();
+        nome.Port.Cells rt = nome.Port.newCells();
+        int rowex = rdGridTracks(gridcols, -1 - kid, rt);
+        int count = Boxtree.bxAt(boxes, kid, Boxtree.bfCount());
+        int got = 0;
+        int k = 0;
+        while (k < count) {
+            int c = Boxtree.bxKid(boxes, kids, kid, k);
+            if (Adjoin.afAt(facts, c, Adjoin.afFlow()) == 1) {
+                Gridtemplate.tgPlaceAt(Blocklayout.bmAt(model, c, Blocklayout.bmGridRows()), Blocklayout.bmAt(model, c, Blocklayout.bmGridW()), rowex, 0, nolines, vals, sgp);
+                Gridtemplate.tgPlaceAt(Blocklayout.bmAt(model, c, Blocklayout.bmGridX()), Blocklayout.bmAt(model, c, Blocklayout.bmGridRow()), span, 0, nolines, vals, sgp);
+                got += 1;
+            }
+            k += 1;
+        }
+        if (got == 0) {
+            return 0;
+        }
+        Gridplace.gpPlace(sgp, span, Blocklayout.bmAt(model, kid, Blocklayout.bmGridFlow()) & 1, sgo, sgg);
+        int i = 0;
+        while (i < got) {
+            int c = rdFlexKid(boxes, kids, facts, kid, i);
+            int edge = (Blocklayout.bmAt(model, c, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, c, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, c, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, c, Blocklayout.bmMarginInlineEnd())));
+            int lo = Blocklayout.blInAt(intr, c, Blocklayout.blInMin());
+            int hi = Blocklayout.blInAt(intr, c, Blocklayout.blInMax());
+            nome.Port.cellsPush(local, Gridplace.gpPlacedCol(sgo, i) - 1);
+            nome.Port.cellsPush(local, Gridplace.gpColSpan(sgp, i));
+            nome.Port.cellsPush(local, lo + edge);
+            nome.Port.cellsPush(local, lo + edge);
+            nome.Port.cellsPush(local, hi + edge);
+            i += 1;
+        }
+        int lead = rdSubLead(model, kid);
+        int trail = rdSubTrail(model, kid);
+        int sgap = rdSubGap(model, kid, pgap);
+        int c2 = 0;
+        Subgrid.sgTranslate(local, start, span, lead, trail, sgap, pgap, moved);
+        while (c2 < nome.Port.cellsLen(moved)) {
+            nome.Port.cellsPush(gitems, nome.Port.cellsAt(moved, c2));
+            c2 += 1;
+        }
+        return got;
+    }
+    public static int rdSubgridRecord(nome.Port.Cells subcols, nome.Port.Cells model, nome.Port.Cells sizes, int kid, int start, int span, int pgap) {
+        // The parent's sized columns over a subgrid's span, as the
+        // subgrid's own fixed tracks (§9: they ARE the parent's), less the
+        // subgrid's edges on its first and last and half its gutter
+        // difference on each side that faces one -- so an item's area lines
+        // up with the parent's track. Recorded under `kid` in
+        // `tg-record`'s shape; the subgrid's gutter is set to the one it
+        // lays out with.
+        int lead = rdSubLead(model, kid);
+        int trail = rdSubTrail(model, kid);
+        int sgap = rdSubGap(model, kid, pgap);
+        int diff = sgap - pgap;
+        int small = diff / 2;
+        int j = 0;
+        nome.Port.cellsPush(subcols, kid);
+        nome.Port.cellsPush(subcols, span);
+        while (j < span) {
+            int w = Gridtrack.gtBase(sizes, (start - 1) + j);
+            if (j == 0) {
+                w -= lead;
+            }
+            if (j == (span - 1)) {
+                w -= trail;
+            }
+            if (j > 0) {
+                w -= diff - small;
+            }
+            if (j < (span - 1)) {
+                w -= small;
+            }
+            if (w < 0) {
+                w = 0;
+            }
+            nome.Port.cellsPush(subcols, w);
+            nome.Port.cellsPush(subcols, 0);
+            nome.Port.cellsPush(subcols, 0);
+            nome.Port.cellsPush(subcols, 0);
+            j += 1;
+        }
+        nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmColGap(), sgap);
+        return span;
+    }
+    public static int rdSubgridTracks(nome.Port.Cells subcols, int b, nome.Port.Cells tracks, nome.Port.Cells tmp) {
+        // A column subgrid's tracks, each a fixed length its parent
+        // recorded. Answers how many.
+        int n = Gridtemplate.tgRecord(subcols, b, tmp);
+        int j = 0;
+        nome.Port.cellsDrop(tracks, 0);
+        while (j < n) {
+            nome.Port.cellsPush(tracks, Gridtrack.gtLength());
+            nome.Port.cellsPush(tracks, nome.Port.cellsAt(tmp, j * 4));
+            nome.Port.cellsPush(tracks, Gridtrack.gtLength());
+            nome.Port.cellsPush(tracks, nome.Port.cellsAt(tmp, j * 4));
+            j += 1;
+        }
+        return n;
+    }
+    public static int rdGridWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells gridcols, nome.Port.Cells widths, nome.Port.Cells gpitems, nome.Port.Cells gpout, nome.Port.Cells gpgrid, nome.Port.Cells tracks, nome.Port.Cells rtracks, nome.Port.Cells gitems, nome.Port.Cells sizes, nome.Port.Cells gscratch, nome.Port.Cells subcols, int root, int inline, int dir) {
         // Every grid container's items placed and its columns sized
         // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
         // implicit columns past the explicit ones `auto` (the initial
@@ -2373,7 +2610,16 @@ public final class Round {
                 int rhgt = 0;
                 int rgrow = 0;
                 int got = 0;
+                int cbefore = 0;
+                int rbefore = 0;
+                int base = Gridtemplate.tgBeforeBase();
                 int k = 0;
+                // A COLUMN SUBGRID (D1322): its tracks are the ones its
+                // parent recorded -- the parent came first, boxes being
+                // in tree order.
+                if (Gridtemplate.tgHas(subcols, b) > 0) {
+                    explicit = rdSubgridTracks(subcols, b, tracks, gscratch);
+                }
                 // `repeat(auto-fill | auto-fit, …)` (D993): written out
                 // as many times as fit -- the columns against the
                 // content width, the rows against a definite height,
@@ -2442,12 +2688,14 @@ public final class Round {
                         // (the column count) for the column
                         // ones -- a negative line counting back
                         // from that axis's own explicit end.
+                        // D1320: each line counted from `base`, so
+                        // one before line 1 is still a line.
                         if (column == 1) {
-                            Gridtemplate.tgPlace(cs, ce, explicit, sizes, gitems, gpitems);
-                            Gridtemplate.tgPlace(rs, re, rowex, gscratch, gitems, gpitems);
+                            Gridtemplate.tgPlaceAt(cs, ce, explicit, base, sizes, gitems, gpitems);
+                            Gridtemplate.tgPlaceAt(rs, re, rowex, base, gscratch, gitems, gpitems);
                         } else {
-                            Gridtemplate.tgPlace(rs, re, rowex, gscratch, gitems, gpitems);
-                            Gridtemplate.tgPlace(cs, ce, explicit, sizes, gitems, gpitems);
+                            Gridtemplate.tgPlaceAt(rs, re, rowex, base, gscratch, gitems, gpitems);
+                            Gridtemplate.tgPlaceAt(cs, ce, explicit, base, sizes, gitems, gpitems);
                         }
                         got += 1;
                     }
@@ -2459,8 +2707,24 @@ public final class Round {
                 // against the explicit ROW count -- one where there is
                 // none -- and its answer is swapped back, so everything
                 // after this reads a grid placed in rows and columns.
+                // IMPLICIT TRACKS BEFORE THE EXPLICIT GRID (D1320,
+                // css-grid-2 §8.3.1/§8.4): as many as the items reach
+                // back, the column ones in front of the column tracks
+                // now -- the explicit grid's columns move along -- and
+                // the rows' when their table is made below.
                 if (column == 1) {
-                    int rowsEx = rowex;
+                    cbefore = rdGridBefore(gpitems, 0);
+                    rbefore = rdGridBefore(gpitems, 2);
+                } else {
+                    rbefore = rdGridBefore(gpitems, 0);
+                    cbefore = rdGridBefore(gpitems, 2);
+                }
+                if (cbefore > 0) {
+                    rdGridPrepend(gridcols, -2000000 - b, tracks, cbefore, sizes, gscratch);
+                    explicit += cbefore;
+                }
+                if (column == 1) {
+                    int rowsEx = rowex + rbefore;
                     if (rowsEx < 1) {
                         rowsEx = 1;
                     }
@@ -2473,26 +2737,13 @@ public final class Round {
                     int cols = Gridplace.gpColumns(gpitems, gpout, explicit);
                     int vis = cols;
                     int free = 0;
-                    int extra = explicit;
                     int line = nome.Port.cellsAt(widths, b);
                     int i = 0;
                     // AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the
-                    // host's under `-2000000 - b`, or `auto` with none.
-                    int ac = rdGridTracks(gridcols, -2000000 - b, gitems);
-                    while (extra < cols) {
-                        if (ac > 0) {
-                            int ak = 0;
-                            while (ak < 4) {
-                                nome.Port.cellsPush(tracks, nome.Port.cellsAt(gitems, ak));
-                                ak += 1;
-                            }
-                        } else {
-                            nome.Port.cellsPush(tracks, Gridtrack.gtAuto());
-                            nome.Port.cellsPush(tracks, 0);
-                            nome.Port.cellsPush(tracks, Gridtrack.gtAuto());
-                            nome.Port.cellsPush(tracks, 0);
-                        }
-                        extra += 1;
+                    // host's under `-2000000 - b`, or `auto` with none --
+                    // the pattern cycled from its first track (D1320).
+                    if (cols > explicit) {
+                        rdGridAppend(gridcols, -2000000 - b, tracks, cols - explicit, gitems);
                     }
                     // `auto-fit`'s EMPTY REPEATED COLUMNS COLLAPSE (D993),
                     // their gutters with them: `gpgrid` is free once
@@ -2500,8 +2751,8 @@ public final class Round {
                     int cfrom = 0;
                     int cupto = 0;
                     if (cfit == 2) {
-                        cfrom = cfat;
-                        cupto = cfat + (creps * cfw);
+                        cfrom = cfat + cbefore;
+                        cupto = (cfat + cbefore) + (creps * cfw);
                     }
                     vis = cols - rdGridCollapse(tracks, gpitems, gpout, got, cols, cfrom, cupto, gpgrid);
                     if (vis > 1) {
@@ -2525,11 +2776,17 @@ public final class Round {
                                 hi = lo;
                             }
                         }
-                        nome.Port.cellsPush(gitems, Gridplace.gpPlacedCol(gpout, i) - 1);
-                        nome.Port.cellsPush(gitems, Gridplace.gpColSpan(gpitems, i));
-                        nome.Port.cellsPush(gitems, lo + edge);
-                        nome.Port.cellsPush(gitems, lo + edge);
-                        nome.Port.cellsPush(gitems, hi + edge);
+                        // A COLUMN SUBGRID CONTRIBUTES ITS ITEMS AND NOT
+                        // ITSELF (D1322, §9.4).
+                        if (rdColSubgrid(gridcols, boxes, kid) == 1) {
+                            rdSubgridItems(model, boxes, kids, facts, intr, gridcols, kid, Gridplace.gpPlacedCol(gpout, i), Gridplace.gpColSpan(gpitems, i), gap, gitems);
+                        } else {
+                            nome.Port.cellsPush(gitems, Gridplace.gpPlacedCol(gpout, i) - 1);
+                            nome.Port.cellsPush(gitems, Gridplace.gpColSpan(gpitems, i));
+                            nome.Port.cellsPush(gitems, lo + edge);
+                            nome.Port.cellsPush(gitems, lo + edge);
+                            nome.Port.cellsPush(gitems, hi + edge);
+                        }
                         i += 1;
                     }
                     // css-grid-1 12.8: `auto` tracks stretch only under a
@@ -2636,6 +2893,9 @@ public final class Round {
                         if (js == Flexcross.caCenter()) {
                             x += (fill - used) / 2;
                         }
+                        if (rdColSubgrid(gridcols, boxes, kid) == 1) {
+                            rdSubgridRecord(subcols, model, sizes, kid, col + 1, span, gap);
+                        }
                         nome.Port.cellsSet(model, at + Blocklayout.bmGridX(), x);
                         nome.Port.cellsSet(model, at + Blocklayout.bmGridRow(), Gridplace.gpPlacedRow(gpout, i) - 1);
                         nome.Port.cellsSet(model, at + Blocklayout.bmGridRows(), Gridplace.gpRowSpan(gpitems, i));
@@ -2647,6 +2907,7 @@ public final class Round {
                     // definite height, `auto` against none -- and
                     // appended past the last box's row for `bl-grid`.
                     int nr = rdGridTracks(gridcols, -1 - b, tracks);
+                    int rimp = -1;
                     int ar = rdGridTracks(gridcols, -1000000 - b, gitems);
                     if (rfit > 0) {
                         nr = Gridtemplate.tgExpand(tracks, nr, rfat, rfw, rreps, rtracks);
@@ -2654,6 +2915,27 @@ public final class Round {
                     if (arows > nr) {
                         rdGridPad(gridcols, -1000000 - b, tracks, arows - nr, rtracks);
                         nr = arows;
+                    }
+                    // THE IMPLICIT ROWS JOIN THE TABLE (D1320) where
+                    // some are before the explicit grid or `grid-auto-rows`
+                    // is a pattern of more than one: each its own track,
+                    // cycled backwards before and forwards after, and
+                    // flagged implicit (2) for `bl-grid`. Otherwise the
+                    // table is as it was, one implicit track for all.
+                    if ((rbefore > 0) || (ar > 1)) {
+                        int rend = nr + rbefore;
+                        int ri = 0;
+                        while (ri < got) {
+                            int last = (Gridplace.gpPlacedRow(gpout, ri) - 1) + Gridplace.gpRowSpan(gpitems, ri);
+                            if (last > rend) {
+                                rend = last;
+                            }
+                            ri += 1;
+                        }
+                        rdGridPrepend(gridcols, -1000000 - b, tracks, rbefore, gscratch, gpgrid);
+                        rdGridAppend(gridcols, -1000000 - b, tracks, rend - (nr + rbefore), gscratch);
+                        rimp = nr;
+                        nr = rend;
                     }
                     // AND THE IMPLICIT ROW'S TRACK AFTER THEM (D975),
                     // `grid-auto-rows`, the host's under `-1000000 - b`
@@ -2678,10 +2960,19 @@ public final class Round {
                         int rfrom = 0;
                         int rupto = 0;
                         if (rfit == 2) {
-                            rfrom = rfat;
-                            rupto = rfat + (rreps * rfw);
+                            rfrom = rfat + rbefore;
+                            rupto = (rfat + rbefore) + (rreps * rfw);
                         }
                         rdGridRowCollapse(rtracks, gpitems, gpout, got, nr, rfrom, rupto, sizes);
+                        if (rimp >= 0) {
+                            int fi = 0;
+                            while (fi < nr) {
+                                if ((fi < rbefore) || (fi >= (rbefore + rimp))) {
+                                    nome.Port.cellsSet(sizes, fi, 2);
+                                }
+                                fi += 1;
+                            }
+                        }
                         Modelmeta.mmSetBaseAt(model, (b * Blocklayout.bmStride()) + Blocklayout.bmGridRowtab(), nome.Port.cellsLen(model));
                         nome.Port.cellsPush(model, nr);
                         while (rc < (nr * 4)) {

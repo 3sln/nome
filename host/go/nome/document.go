@@ -12,6 +12,7 @@ import (
 	"nome/bundle"
 	"nome/cascade"
 	"nome/cascadeloop"
+	"nome/cq"
 	"nome/computed"
 	"nome/counters"
 	"nome/csstokens"
@@ -55,6 +56,11 @@ import (
 // answers. SPEC §2.1 -- self-contained and offline, so that `project` opens
 // nothing and reads nothing.
 type Document struct {
+	// THE QUERY CONTAINERS THE LAST LAYOUT MEASURED (D1323), `nome.cq`'s
+	// table: what a rule under `@container` is asked against when the
+	// cascade matches it. Empty until a projection measures one.
+	cq *port.Cells
+
 	// THE LINK RECTANGLES THE TEXT PASS FOUND (D956), `rd-link-stride`'s rows
 	// in each paragraph's border box, for `Emit` to place and annotate.
 	linkRows *port.Cells
@@ -1450,8 +1456,8 @@ func (e *Engine) cascade(d *Document) {
 		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], d.cdt, c[8],
 			c[9], c[10], s.Rules,
 			s.Decls, s.Sels, s.Src, s.Toks, s.Owner, d.ords[s.Origin],
-			s.Applies, d.Nodes, d.Attrs, d.Text, d.SlotOf, reg, s.Tree-1,
-			s.Origin, s.Ctx, 0, n)
+			s.Applies, d.Nodes, d.Attrs, d.Text, d.SlotOf, reg, d.cqTable(),
+			s.Tree-1, s.Origin, s.Ctx, 0, n)
 	}
 	for k, is := range d.inline {
 		cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5], d.cdt, is.Rules,
@@ -2820,7 +2826,45 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	return result
 }
 
+// cqTable is the query-container table the cascade reads (D1323).
+func (d *Document) cqTable() *port.Cells {
+	if d.cq == nil {
+		d.cq = port.NewCells()
+	}
+	return d.cq
+}
+
+// projectStage runs one projection and, for a document with `@container`
+// rules, SPEC 2.2's loop one level out (D1323): the containers that layout
+// measured (`cq-measure`, kin) decide which of those rules apply, so where
+// the table moved the cascade and the projection run again, at most
+// `cq-rounds` times. A document without one projects once, as before.
 func (e *Engine) projectStage(d *Document, m Medium) *Projection {
+	p := e.projectOnce(d, m)
+	any := false
+	for _, s := range d.sheets {
+		if cq.CqAny(s.Applies) == 1 {
+			any = true
+			break
+		}
+	}
+	if !any {
+		return p
+	}
+	for round := int32(0); round < cq.CqRounds(); round++ {
+		t, r, _, _ := d.lens()
+		if cq.CqMeasure(d.cqTable(), d.Nodes, d.boxes, p.frags, t, r,
+			d.cfg.RootFontSize, m.Inline, m.FirstRoom) == 0 {
+			break
+		}
+		e.cascade(d)
+		d.disp, d.pgen, d.boxBuilt = nil, nil, false
+		p = e.projectOnce(d, m)
+	}
+	return p
+}
+
+func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 	e.media(d, m)
 	// The viewport is the first page's page area (D1225), kin's guess before
 	// the used lengths are filled; `pj-project` settles it (D1226).

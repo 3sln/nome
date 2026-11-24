@@ -486,7 +486,19 @@ public final class Engine {
         if (nome.Port.faceWants()==before) return p;
         d.fillFaces(); return projectStage(d,given);
     }
+    /// One projection and, for a document with `@container` rules, SPEC 2.2's
+    /// loop one level out (D1323); see the Go host.
     private nome.Projection projectStage(nome.Document d, nome.Medium given) {
+        nome.Projection p = projectOnce(d, given);
+        if (!d.containerRules()) return p;
+        for (int round = 0; round < nome.Cq.cqRounds(); round++) {
+            if (d.measureContainers(this, p.fragsCells(), given) == 0) break;
+            p = projectOnce(d, given);
+        }
+        return p;
+    }
+
+    private nome.Projection projectOnce(nome.Document d, nome.Medium given) {
         nome.Medium m = given;
         d.media(this, m);
         // The viewport is the first page's page area (D1225); see the Go host.

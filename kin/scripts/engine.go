@@ -813,6 +813,97 @@ func main() {
         check("grid zero breadth: while 1fr's automatic minimum still holds the word",blue(`<div class=g style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">`+long+`</div>`),"[0,0,1707,1135 2219,0,1806,1135 4537,0,27869,1135]")
     }
 
+    // D1320 (B7): implicit tracks BEFORE line 1, css-grid-2 8.3.1/8.4 -- a
+    // negative line counting back past the explicit start, a span back from
+    // line 1, or a named span searching startward past the explicit grid
+    // reaches lines 0 and below, which add implicit tracks in front of the
+    // explicit grid, sized by grid-auto-* cycled BACKWARDS (7.6: "the last
+    // implicit grid track before the explicit grid receives the last specified
+    // size"); and after it the pattern is cycled FORWARDS. Same helper and
+    // units as above (LU, fills x,y,w,h; a line 1135).
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        blue:=func(bodies ...string) string {
+            var all []string
+            for _,body:=range bodies {
+                d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
+                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,"["+strings.Join(out," ")+"]")
+            }
+            return strings.Join(all," ")
+        }
+        // -4 on two tracks is line 0: one 50px column in front; the auto items
+        // follow it from the implicit grid's first column (8.5 step 4).
+        check("grid before line 1: a negative line past the start adds a column in front",blue(`<div class=g style="display:grid;grid-template-columns:100px 100px;grid-auto-columns:50px"><div style="grid-column:-4">a</div><div>b</div><div>c</div></div>`),"[0,0,3200,1135 3200,0,6400,1135 9600,0,6400,1135]")
+        // span 2 / 1 is lines -1 to 1: two rows in front, 10px then 30px
+        // (the pattern backwards from its last), then the explicit 20px row.
+        check("grid before line 1: a span back from line 1 adds rows in front, the pattern cycled backwards",blue(`<div class=g style="display:grid;grid-template-columns:100px 100px;grid-template-rows:20px;grid-auto-rows:10px 30px"><div style="grid-row:span 2 / 1">a</div><div style="grid-row:1">b</div></div>`),"[0,0,6400,2560 0,2560,6400,1280]")
+        // -3 on one explicit row is line 0: ONE row in front, which takes the
+        // pattern's LAST size (30px), not its first.
+        check("grid before line 1: one row in front takes the pattern's last size",blue(`<div class=g style="display:grid;grid-template-columns:100px;grid-template-rows:20px;grid-auto-rows:10px 30px"><div style="grid-row:-3">a</div><div style="grid-row:1">b</div></div>`),"[0,0,6400,1920 0,1920,6400,1280]")
+        // `span a / 1`: no `a` before line 1, so every implicit line is one.
+        check("grid before line 1: a named span searches startward into the implicit lines",blue(`<div class=g style="display:grid;grid-template-columns:[a] 100px 100px;grid-auto-columns:40px"><div style="grid-column:span a / 1;grid-row:1">x</div><div style="grid-row:1">y</div></div>`),"[0,0,2560,1135 2560,0,6400,1135]")
+        check("grid implicit tracks: grid-auto-rows cycles forwards after the explicit grid",blue(`<div class=g style="display:grid;grid-template-columns:100px;grid-template-rows:20px;grid-auto-rows:10px 30px"><div>a</div><div>b</div><div>c</div></div>`),"[0,0,6400,1280 0,1280,6400,640 0,1920,6400,1920]")
+        // D1322 (B7): a column subgrid (css-grid-2 9). Its columns ARE the
+        // parent's over its span, so its items sit in the parent's tracks; its
+        // own padding is a margin on the items at that edge (9.3); and its
+        // items size the parent's tracks while it contributes nothing (9.4).
+        check("subgrid: a subgrid's items sit in the parent's columns",blue(`<div style="display:grid;grid-template-columns:100px 1fr"><div class=g style="grid-column:1 / span 2;display:grid;grid-template-columns:subgrid"><div>a</div><div>b</div></div></div>`),"[0,0,6400,1135 6400,0,19200,1135]")
+        check("subgrid: its padding is a margin on the items at that edge",blue(`<div style="display:grid;grid-template-columns:100px 1fr"><div class=g style="grid-column:1 / span 2;display:grid;grid-template-columns:subgrid;padding-left:10px"><div>a</div><div>b</div></div></div>`),"[640,0,5760,1135 6400,0,19200,1135]")
+        check("subgrid: its items size the parent's auto column",blue(`<div style="display:grid;grid-template-columns:auto 1fr"><div class=g style="grid-column:1 / span 2;display:grid;grid-template-columns:subgrid"><div>Wwwwwwww</div><div>b</div></div></div>`),"[0,0,6147,1135 6147,0,19453,1135]")
+        check("subgrid: (control) as wide as the same word in a plain item",blue(`<div class=g style="display:grid;grid-template-columns:auto 1fr"><div>Wwwwwwww</div><div>b</div></div>`),"[0,0,6147,1135 6147,0,19453,1135]")
+        check("subgrid: and the parent's gap is its gap",blue(`<div style="display:grid;grid-template-columns:100px 1fr;column-gap:20px"><div class=g style="grid-column:1 / span 2;display:grid;grid-template-columns:subgrid"><div>a</div><div>b</div></div></div>`),"[0,0,6400,1135 7680,0,17920,1135]")
+        check("subgrid: on a box that is not a grid item it is none",blue(`<div class=g style="display:grid;grid-template-columns:subgrid"><div>a</div><div>b</div></div>`),"[0,0,25600,1135 0,1135,25600,1135]")
+        check("grid implicit tracks: and grid-auto-columns too",blue(`<div class=g style="display:grid;grid-template-columns:100px;grid-auto-columns:50px 70px"><div style="grid-row:1;grid-column:2">b</div><div style="grid-row:1;grid-column:3">c</div><div style="grid-row:1;grid-column:1">a</div></div>`),"[6400,0,3200,1135 9600,0,4480,1135 0,0,6400,1135]")
+    }
+
+    // D1323 (B7): container queries, css-conditional-5 9. A rule under
+    // `@container [name] <condition>` applies to an element when its nearest
+    // ancestor query container -- `container-type: inline-size | size`,
+    // `container-name` listing the name if one is given -- has a content box
+    // the size features hold for. Sizes are the last layout's, so the
+    // projection runs again where the containers moved (`cq-measure`). Fills
+    // of `.t` boxes (10px tall) that a container rule painted blue; LU.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        cqFills:=func(css, body string) string {
+            d:=e.Expand(`<!doctype html><style>body{margin:0}.t{height:10px}`+css+`</style>`+body);d.Resolve(e)
+            pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            }
+            return "["+strings.Join(out," ")+"]"
+        }
+        box:=func(style, inner string) string {return `<div style="`+style+`">`+inner+`</div>`}
+        t:=`<div class=t></div>`
+        check("@container: a condition the container's width holds applies",cqFills(`@container (width > 200px) {.t{background:blue}}`,box("container-type:inline-size;width:300px",t)),"[0,0,19200,640]")
+        check("@container: and one it does not hold does not",cqFills(`@container (width > 400px) {.t{background:blue}}`,box("container-type:inline-size;width:300px",t)),"[]")
+        check("@container: the width is the content box's",cqFills(`@container (width > 280px) {.t{background:blue}}`,box("container-type:inline-size;width:300px;padding:0 15px;box-sizing:border-box",t)),"[]")
+        check("@container: with no query container nothing applies",cqFills(`@container (width > 1px) {.t{background:blue}}`,box("width:300px",t)),"[]")
+        check("@container: a name picks the container that has it",cqFills(`@container card (width > 200px) {.t{background:blue}} @container side (width > 1px) {.t{height:20px}}`,box("container:card / inline-size;width:300px",box("container-type:inline-size;width:250px",t))),"[0,0,16000,640]")
+        check("@container: the nearest container is the one asked",cqFills(`@container (width > 200px) {.t{background:blue}}`,box("container-type:inline-size;width:300px",box("container-type:inline-size;width:150px",t))),"[]")
+        check("@container: an inline-size container answers no height query",cqFills(`@container (height > 1px) {.t{background:blue}}`,box("container-type:inline-size;width:300px;height:50px",t)),"[]")
+        check("@container: a size container does",cqFills(`@container (height > 40px) and (orientation: landscape) {.t{background:blue}}`,box("container-type:size;width:300px;height:50px",t)),"[0,0,19200,640]")
+        check("@container: a container's own width follows a container rule",cqFills(`.c{container-type:inline-size;width:300px} .w{container-type:inline-size;width:250px} @container (width > 200px) {.w{width:100px}} @container (width < 150px) {.t{background:blue}}`,`<div class=c><div class=w>`+t+`</div></div>`),"[0,0,6400,640]")
+        // css-contain-3 3.2: an inline-size container is sized in its inline
+        // axis as if empty, so a shrink-to-fit one is nought wide whatever it
+        // holds -- and a query cannot move the size it read.
+        check("@container: an inline-block container shrinks as if empty",cqFills(`@container (width > 10px) {.t{background:blue}} .t{width:50px}`,box("display:inline-block;container-type:inline-size",t)),"[]")
+        check("@container: (control) a plain inline-block shrinks to its content",cqFills(`.t{width:50px;background:blue}`,box("display:inline-block",t)),"[0,273,3200,640]")
+        check("@container: not and or",cqFills(`@container not ((width < 100px) or (width > 400px)) {.t{background:blue}}`,box("container-type:inline-size;width:300px",t)),"[0,0,19200,640]")
+    }
+
     // D1234 (CD3): a percentage width is cyclic in an intrinsic contribution
     // (css-sizing-3 5.2.1c). A picture's resolves against nought for its
     // min-content contribution, so `img{width:100%}` in a `1fr` column or a
@@ -3343,6 +3434,47 @@ func main() {
 		{"RTL visual end","direction:rtl",`AAAA`,3},
 		{"narrow first character","width:5px",`AAAA`,2},
 	} {_,ids:=overflowProbe(`p{margin:0;width:40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`+tc.css+`}`,`<p>`+tc.text+`</p>`,19200);check("HTML overflow text: "+tc.name,fmt.Sprint(len(ids)),fmt.Sprint(tc.n))}
+
+	// D1321 (B7): line-clamp, css-overflow-4 13. `line-clamp: N` stops a
+	// block's lines at the Nth (max-lines, continue: discard): the paragraph is
+	// N lines tall, the rest of its text is not drawn, and the Nth line ends in
+	// an ellipsis (block-ellipsis: auto, 13.4) -- only when lines were cut.
+	// The legacy `-webkit-line-clamp` is the same ONLY on a `-webkit-box` with
+	// `-webkit-box-orient: vertical` (13.2's -webkit-legacy), the Tailwind
+	// `line-clamp-N` idiom. Probe: font A 16px, a 40px column, six "AA" words
+	// a line each; the paragraph's red background gives its height.
+	{
+		clampProbe:=func(css,text string) string {
+			cfg:=nomeapi.NewConfig();cfg.Resolver("https",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:realFont}});cfg.BaseURL="https://example.org/f/"
+			g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}p{margin:0;width:40px;background:red;`+css+`}</style><p>`+text+`</p>`);d.Resolve(g)
+			pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+			t:=port.NewCells();pr.DisplayList(g,d,0,t);h:=int32(-1);a2,dots:=0,0;var lastA,dotX,dotY int32
+			for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {op:=displaylist.DlOp(t,a)
+				if op==displaylist.DlFill() && displaylist.DlFillColour(t,a)==-65536 {p:=displaylist.DlFillPathAt(t,a);y0,y1:=port.CellsAt(t,p+3),port.CellsAt(t,p+3);for k:=int32(1);k<4;k++ {y:=port.CellsAt(t,p+3+k*2);if y<y0 {y0=y};if y>y1 {y1=y}};h=y1-y0}
+				if op==displaylist.DlGlyphs() || op==29 {for j:=int32(0);j<displaylist.DlGlyphCount(t,a);j++ {id:=displaylist.DlGlyphId(t,a,j);if id==cmap.GlyphFor(realFont,8230) {dots++;dotX,dotY=displaylist.DlGlyphX(t,a,j),displaylist.DlGlyphY(t,a,j)} else if id==cmap.GlyphFor(realFont,65) {a2++;lastA=displaylist.DlGlyphY(t,a,j)}}}
+			}
+			return fmt.Sprintf("h=%d A=%d dots=%d lastA=%d dot=%d,%d",h,a2,dots,lastA,dotX,dotY)
+		}
+		six:=`AA AA AA AA AA AA`
+		one:=clampProbe("",`AA`)
+		check("line-clamp: probe -- one line",one,"h=1144 A=2 dots=0 lastA=927 dot=0,0")
+		check("line-clamp: probe -- six lines",clampProbe("",six),"h=6864 A=12 dots=0 lastA=6647 dot=0,0")
+		full:=clampProbe("",six)
+		two:=clampProbe("line-clamp:2",six)
+		check("line-clamp: 2 lines tall, the rest not drawn, one ellipsis",two,"h=2288 A=4 dots=1 lastA=2071 dot=1442,2071")
+		check("line-clamp: and a paragraph that fits keeps every line and no ellipsis",clampProbe("line-clamp:6",six),full)
+		check("line-clamp: -webkit-line-clamp on a vertical -webkit-box is line-clamp",clampProbe("display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden",six),"h=2288 A=4 dots=1 lastA=2071 dot=1442,2071")
+		// A full line makes room for the marker by hiding its last letters
+		// (13.4: the ellipsis "replaces" content at the line's end).
+		check("line-clamp: a full last line gives up letters to the ellipsis",clampProbe("line-clamp:1",`AAA AAA`),"h=1144 A=2 dots=1 lastA=927 dot=1480,927")
+		// `-webkit-box` makes a span a block of its own (a flow-root), so its
+		// lines are its own and clamp: the paragraph around it is two lines.
+		check("line-clamp: a -webkit-box span is a block whose lines clamp",clampProbe("",`<span style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">`+six+`</span>`),"h=2288 A=4 dots=1 lastA=2071 dot=1442,2071")
+		// And `-webkit-inline-box` is an inline-level one: two share a line.
+		check("line-clamp: -webkit-inline-box is inline-level",clampProbe("",`<span style="display:-webkit-inline-box">A</span><span style="display:-webkit-inline-box">A</span>`),"h=1144 A=2 dots=0 lastA=927 dot=0,0")
+		check("line-clamp: -webkit-line-clamp alone clamps nothing",clampProbe("-webkit-line-clamp:2;overflow:hidden",six),full)
+		check("line-clamp: nor on a horizontal -webkit-box",clampProbe("display:-webkit-box;-webkit-line-clamp:2",six),full)
+	}
 
 	{
 		s,_:=overflowProbe(`p{margin:0;width:40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,`<p>AA<span style="display:inline-block;width:30px;height:20px;background:red"><b>Hi</b></span>AA</p>`,19200)

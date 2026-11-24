@@ -13,19 +13,19 @@
 ;; page and a screen. Pruning would bake one answer into the shared arena. So
 ;; this writes one cell per rule and the cascade reads it.
 ;;
-;; `@container` IS NOT EVALUATED, and its contents keep applying. A container
-;; query asks about an element's container, which needs layout -- phase 5 --
-;; so there is nothing to ask yet. Answering `false` would be the other
-;; choice and it is worse: it would silently drop content that belongs on the
-;; page, where leaving it in shows too much rather than too little. The
-;; roadmap names it.
+;; `@container` IS MARKED 2, DEFERRED (D1323): a container query asks about
+;; an ELEMENT's query container, which a per-rule mark cannot answer, so
+;; every rule under one is marked 2 and the cascade asks `nome.cq` per
+;; element it matches, against the sizes the last layout gave its containers
+;; (css-conditional-5 9). A condition under it that is false is still 0.
 (ns nome.conds
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.sheet :refer [rule-count rule-at rf-kind rf-next rf-parent
                                 rf-first-kid rf-name rf-prelude rf-prelude-end
-                                rk-at at-is-media at-is-supports next-in-tree]]
+                                rk-at at-is-media at-is-supports at-is-container
+                                next-in-tree]]
             [nome.media :refer [parse-media matches]]
             [nome.supports :refer [supports-condition]]
             [kin.lang :refer [defn declarefn return let set while if comment do
@@ -72,12 +72,15 @@
                   ^:mut ^I32 ok 1]
               (if (> parent 0)
                 (set ok (cells-at applies parent)))
-              (if (== ok 1)
+              (if (>= ok 1)
                 (if (== (rule-at rules r (rf-kind)) (rk-at))
-                  (set ok (condition-holds rules b toks prog levels tmp stack
-                                           mctx vctx ev pstack work accs vals
-                                           flags mprog mops mstack vmctx sels
-                                           r))))
+                  (if (== (at-is-container b toks (rule-at rules r (rf-name))) 1)
+                    (set ok 2)
+                    (if (== (condition-holds rules b toks prog levels tmp stack
+                                             mctx vctx ev pstack work accs vals
+                                             flags mprog mops mstack vmctx sels
+                                             r) 0)
+                      (set ok 0)))))
               (cells-set applies r ok))
             (set r (next-in-tree rules r)))))
     (return n)))

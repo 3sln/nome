@@ -773,6 +773,11 @@ func AtIsSupports(b []byte, toks *port.Cells, i int32) int32 {
 	return atNameIs(b, toks, i, 8, 1)
 }
 
+func AtIsContainer(b []byte, toks *port.Cells, i int32) int32 {
+	// And `@container` (D1323).
+	return atNameIs(b, toks, i, 9, 3)
+}
+
 func AtIsFontFace(b []byte, toks *port.Cells, i int32) int32 {
 	// Is the at-keyword at token `i` `@font-face`?
 	return atNameIs(b, toks, i, 9, 9)

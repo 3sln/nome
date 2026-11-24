@@ -71,6 +71,9 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("wavy"), 0, 4, Kwtable.KwtDecorationStyle()), 4, "and ends at wavy");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("a"), 0, 1, Kwtable.KwtLinkAttr()), 0, "link-attr starts at a");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("href"), 0, 4, Kwtable.KwtLinkAttr()), 1, "and ends at href");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("-webkit-inline-box"), 0, 18, Kwtable.KwtLegacyBox()), 1, "legacy-box ends at -webkit-inline-box");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("vertical"), 0, 8, Kwtable.KwtBoxOrient()), 1, "box-orient has vertical second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("block-axis"), 0, 10, Kwtable.KwtBoxOrient()), 3, "and ends at block-axis");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

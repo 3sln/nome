@@ -322,6 +322,10 @@ public final class Intrinsic {
         return 0;
     }
     public static int inFill(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box) {
+        // `in-fill-c` with no box size-contained.
+        return inFillC(boxes, kids, facts, model, intr, nome.Port.bytesBlob(nome.Port.newBytes()), nome.Port.newCells(), box);
+    }
+    public static int inFillC(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, byte[] t, nome.Port.Cells rows, int box) {
         // Every box's two sizes, written into the arena bottom-up, so that a
         // later pass can read one box's minimum without walking the tree
         // again -- which is what `bl-layout` does when it asks whether a box
@@ -336,8 +340,24 @@ public final class Intrinsic {
         int k = 0;
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
-            inFill(boxes, kids, facts, model, intr, kid);
+            inFillC(boxes, kids, facts, model, intr, t, rows, kid);
             k += 1;
+        }
+        // INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that
+        // is a query container is sized in its inline axis `as if it had
+        // no content`, so its content size is nought at both ends -- which
+        // is what keeps a container query from moving the size it reads. A
+        // definite width is still its own, below.
+        if (nome.Port.cellsLen(rows) > 0) {
+            int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+            if (el >= 0) {
+                if (Usedtext.utContainerType(t, rows, el) > 0) {
+                    if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1) {
+                        inSet(intr, box, 0, 0);
+                        return 0;
+                    }
+                }
+            }
         }
         if (Para.paContext(boxes, kids, facts, box) == 1) {
             int ratioMin = Aspectratio.arIntrinsic(model, box, inAt(intr, box, inMin()));

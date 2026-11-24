@@ -159,6 +159,12 @@ public final class Display {
         if (w == 20) {
             return 18;
         }
+        if (w == 22) {
+            return 11;
+        }
+        if (w == 23) {
+            return 18;
+        }
         return 13;
     }
     public static int kwByte(int w, int k) {
@@ -207,7 +213,65 @@ public final class Display {
         if (w == 13) {
             return listItemB(k);
         }
+        if (w == 22) {
+            return webkitBoxB(k);
+        }
+        if (w == 23) {
+            return webkitInlineBoxB(k);
+        }
         return tablePartB(w, k);
+    }
+    public static int webkitB(int k) {
+        // `-webkit-`, the eight code points both legacy words start with.
+        if (k == 0) {
+            return 45;
+        }
+        if (k == 1) {
+            return 119;
+        }
+        if (k == 2) {
+            return 101;
+        }
+        if (k == 3) {
+            return 98;
+        }
+        if (k == 4) {
+            return 107;
+        }
+        if (k == 5) {
+            return 105;
+        }
+        if (k == 6) {
+            return 116;
+        }
+        return 45;
+    }
+    public static int boxB(int k) {
+        if (k == 0) {
+            return 98;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        return 120;
+    }
+    public static int webkitBoxB(int k) {
+        if (k < 8) {
+            return webkitB(k);
+        }
+        return boxB(k - 8);
+    }
+    public static int webkitInlineBoxB(int k) {
+        if (k < 8) {
+            return webkitB(k);
+        }
+        if (k < 14) {
+            return inlineB(k - 8);
+        }
+        if (k == 14) {
+            return 45;
+        }
+        return boxB(k - 15);
     }
     public static int noneB(int k) {
         if (k == 0) {
@@ -693,6 +757,12 @@ public final class Display {
                     } else if (wordIs(b, toks, j, 12) == 1) {
                         outer = otInline();
                         inner = itTable();
+                    } else if (wordIs(b, toks, j, 22) == 1) {
+                        outer = otBlock();
+                        inner = itFlowRoot();
+                    } else if (wordIs(b, toks, j, 23) == 1) {
+                        outer = otInline();
+                        inner = itFlowRoot();
                     } else if (wordIs(b, toks, j, 2) == 1) {
                         outer = otBlock();
                     } else if (wordIs(b, toks, j, 3) == 1) {

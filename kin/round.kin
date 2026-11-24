@@ -43,9 +43,11 @@
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bx-marker bf-inner]]
             [nome.display :refer [it-table-header-group it-table-footer-group it-table it-table-cell ot-inline it-flow it-flex it-grid]]
-            [nome.gridtemplate :refer [tg-place tg-record tg-lines
+            [nome.gridtemplate :refer [tg-place-at tg-before-base tg-record tg-lines
+                                       tg-subgrid-key tg-has
                                        tg-area-span tg-auto-repeat
                                        tg-repeats tg-expand]]
+            [nome.subgrid :refer [sg-translate]]
             [nome.gridplace :refer [gp-place gp-columns gp-placed-col gp-placed-row
                                     gp-col-span gp-row-span]]
             [nome.gridtrack :refer [gt-auto gt-length gt-resolve gt-definite gt-size gt-base
@@ -2580,13 +2582,248 @@
           (set i (+ i 1)))))
   (return 0))
 
+;; ---------------------------------------------- tracks before line 1 (D1320)
+
+(defn ^I32 rd-grid-auto-push [^Cells tmp ^I32 have ^I32 idx ^:mut ^Cells tracks]
+  (comment "`grid-auto-*`'s track `idx` of `have`, read by `tg-record` into")
+  (comment "`tmp`, onto `tracks`; `auto` where the property gave none.")
+  (if (> have 0)
+    (let [^:mut ^I32 c 0]
+      (while (< c 4)
+        (do (cells-push tracks (cells-at tmp (+ (* idx 4) c)))
+            (set c (+ c 1))))
+      (return 1)))
+  (cells-push tracks (gt-auto))
+  (cells-push tracks 0)
+  (cells-push tracks (gt-auto))
+  (cells-push tracks 0)
+  (return 0))
+
+(defn ^I32 rd-grid-prepend [^Cells gridcols ^I32 key ^:mut ^Cells tracks ^I32 n
+                            ^:mut ^Cells tmp ^:mut ^Cells hold]
+  (comment "`n` implicit tracks IN FRONT of `tracks`: css-grid-2 §7.6's")
+  (comment "`the last implicit grid track before the explicit grid receives")
+  (comment "the last specified size, and so on backwards` -- the pattern")
+  (comment "under `key` cycled from its end. Answers `n`.")
+  (if (<= n 0)
+    (return 0))
+  (let [^I32 have (tg-record gridcols key tmp)
+        ^:mut ^I32 c 0
+        ^:mut ^I32 j 0]
+    (cells-drop hold 0)
+    (while (< c (cells-len tracks))
+      (do (cells-push hold (cells-at tracks c))
+          (set c (+ c 1))))
+    (cells-drop tracks 0)
+    (while (< j n)
+      (do (let [^:mut ^I32 idx 0]
+            (if (> have 0)
+              (set idx (- (- have 1) (rem (- (- n 1) j) have))))
+            (rd-grid-auto-push tmp have idx tracks))
+          (set j (+ j 1))))
+    (set c 0)
+    (while (< c (cells-len hold))
+      (do (cells-push tracks (cells-at hold c))
+          (set c (+ c 1))))
+    (return n)))
+
+(defn ^I32 rd-grid-append [^Cells gridcols ^I32 key ^:mut ^Cells tracks ^I32 n
+                           ^:mut ^Cells tmp]
+  (comment "`n` implicit tracks AFTER `tracks`, §7.6's `the first implicit")
+  (comment "grid track after the explicit grid receives the first specified")
+  (comment "size, and so on forwards` -- the pattern cycled from its start.")
+  (let [^I32 have (tg-record gridcols key tmp)
+        ^:mut ^I32 j 0]
+    (while (< j n)
+      (do (let [^:mut ^I32 idx 0]
+            (if (> have 0)
+              (set idx (rem j have)))
+            (rd-grid-auto-push tmp have idx tracks))
+          (set j (+ j 1))))
+    (return n)))
+
+(defn ^I32 rd-grid-before [^:mut ^Cells gpitems ^I32 slot]
+  (comment "How many implicit tracks an axis needs before its explicit grid,")
+  (comment "and every item's line in that axis moved onto the grid that has")
+  (comment "them (D1320). The lines in cell `slot` of each four-cell item were")
+  (comment "placed against `tg-before-base`, so the explicit grid's line 1 is")
+  (comment "`1 + base` and an item reaching back to line `1 + base - k` needs")
+  (comment "`k` tracks in front; nought is an auto-placed item's, untouched.")
+  (let [^I32 n (quot (cells-len gpitems) 4)
+        ^I32 base (tg-before-base)
+        ^:mut ^I32 low (+ base 1)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 line (cells-at gpitems (+ (* i 4) slot))]
+            (if (> line 0)
+              (if (< line low)
+                (set low line))))
+          (set i (+ i 1))))
+    (let [^I32 before (- (+ base 1) low)]
+      (set i 0)
+      (while (< i n)
+        (do (let [^I32 at (+ (* i 4) slot)
+                  ^I32 line (cells-at gpitems at)]
+              (if (> line 0)
+                (cells-set gpitems at (+ (- line base) before))))
+            (set i (+ i 1))))
+      (return before))))
+
+
+;; ------------------------------------------------- a subgrid's columns (D1322)
+;;
+;; css-grid-2 §9: a grid item whose `grid-template-columns` is `subgrid` has no
+;; column tracks of its own. Its items are placed in its own grid -- as many
+;; columns as it spans -- and take part in sizing the PARENT's columns
+;; (`nome.subgrid`'s translation, its edges and gutter difference a margin on
+;; the items at them), while the subgrid itself contributes nothing (§9.4's
+;; `as if it was completely empty`); then its columns are the parent's sized
+;; ones over its span. Rows are not subgridded here.
+
+(defn ^I32 rd-col-subgrid [^Cells gridcols ^Cells boxes ^I32 kid]
+  (comment "Is `kid` a grid whose columns are `subgrid`? Only a grid item")
+  (comment "asks: anywhere else the keyword is `none` (§9.1).")
+  (if (!= (bx-at boxes kid (bf-inner)) (it-grid))
+    (return 0))
+  (if (> (tg-has gridcols (tg-subgrid-key kid)) 0)
+    (return 1))
+  (return 0))
+
+(defn ^I32 rd-sub-lead [^Cells model ^I32 kid]
+  (comment "A subgrid's inline-start margin, border and padding: §9.3's")
+  (comment "extra layer on the items at that edge.")
+  (return (+ (bm-at model kid (bm-edges-inline-start))
+             (bl-margin (bm-at model kid (bm-margin-inline-start))))))
+
+(defn ^I32 rd-sub-trail [^Cells model ^I32 kid]
+  (return (+ (bm-at model kid (bm-edges-inline-end))
+             (bl-margin (bm-at model kid (bm-margin-inline-end))))))
+
+(defn ^I32 rd-sub-gap [^Cells model ^I32 kid ^I32 pgap]
+  (comment "A subgrid's column gutter: its own, or the parent's where it")
+  (comment "is `normal` -- which a grid's model holds as nought (§9.3).")
+  (let [^I32 own (bm-at model kid (bm-col-gap))]
+    (if (== own 0)
+      (return pgap))
+    (return own)))
+
+(defn ^I32 rd-subgrid-items [^Cells model ^Cells boxes ^Cells kids ^Cells facts
+                             ^Cells intr ^Cells gridcols ^I32 kid ^I32 start
+                             ^I32 span ^I32 pgap ^:mut ^Cells gitems]
+  (comment "A column subgrid's items as its PARENT's track sizing sees them:")
+  (comment "placed in the subgrid's own `span` columns (§9.2's clamp is")
+  (comment "`sg-clamp-span`'s), each contributing its min-content and")
+  (comment "max-content widths with its own edges and margins, translated by")
+  (comment "`sg-translate` from line `start`. Answers how many.")
+  (let [^Cells sgp (new-cells)
+        ^Cells sgo (new-cells)
+        ^Cells sgg (new-cells)
+        ^Cells local (new-cells)
+        ^Cells moved (new-cells)
+        ^Cells nolines (new-cells)
+        ^Cells vals (new-cells)
+        ^Cells rt (new-cells)
+        ^I32 rowex (rd-grid-tracks gridcols (- -1 kid) rt)
+        ^I32 count (bx-at boxes kid (bf-count))
+        ^:mut ^I32 got 0
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (let [^I32 c (bx-kid boxes kids kid k)]
+            (if (== (af-at facts c (af-flow)) 1)
+              (do (tg-place-at (bm-at model c (bm-grid-rows)) (bm-at model c (bm-grid-w))
+                               rowex 0 nolines vals sgp)
+                  (tg-place-at (bm-at model c (bm-grid-x)) (bm-at model c (bm-grid-row))
+                               span 0 nolines vals sgp)
+                  (set got (+ got 1)))))
+          (set k (+ k 1))))
+    (if (== got 0)
+      (return 0))
+    (gp-place sgp span (bit-and (bm-at model kid (bm-grid-flow)) 1) sgo sgg)
+    (let [^:mut ^I32 i 0]
+      (while (< i got)
+        (do (let [^I32 c (rd-flex-kid boxes kids facts kid i)
+                  ^I32 edge (+ (+ (bm-at model c (bm-edges-inline-start))
+                                  (bm-at model c (bm-edges-inline-end)))
+                               (+ (bl-margin (bm-at model c (bm-margin-inline-start)))
+                                  (bl-margin (bm-at model c (bm-margin-inline-end)))))
+                  ^I32 lo (bl-in-at intr c (bl-in-min))
+                  ^I32 hi (bl-in-at intr c (bl-in-max))]
+              (cells-push local (- (gp-placed-col sgo i) 1))
+              (cells-push local (gp-col-span sgp i))
+              (cells-push local (+ lo edge))
+              (cells-push local (+ lo edge))
+              (cells-push local (+ hi edge)))
+            (set i (+ i 1)))))
+    (let [^I32 lead (rd-sub-lead model kid)
+          ^I32 trail (rd-sub-trail model kid)
+          ^I32 sgap (rd-sub-gap model kid pgap)
+          ^:mut ^I32 c2 0]
+      (sg-translate local start span lead trail sgap pgap moved)
+      (while (< c2 (cells-len moved))
+        (do (cells-push gitems (cells-at moved c2))
+            (set c2 (+ c2 1)))))
+    (return got)))
+
+(defn ^I32 rd-subgrid-record [^:mut ^Cells subcols ^:mut ^Cells model
+                              ^Cells sizes ^I32 kid ^I32 start ^I32 span
+                              ^I32 pgap]
+  (comment "The parent's sized columns over a subgrid's span, as the")
+  (comment "subgrid's own fixed tracks (§9: they ARE the parent's), less the")
+  (comment "subgrid's edges on its first and last and half its gutter")
+  (comment "difference on each side that faces one -- so an item's area lines")
+  (comment "up with the parent's track. Recorded under `kid` in")
+  (comment "`tg-record`'s shape; the subgrid's gutter is set to the one it")
+  (comment "lays out with.")
+  (let [^I32 lead (rd-sub-lead model kid)
+        ^I32 trail (rd-sub-trail model kid)
+        ^I32 sgap (rd-sub-gap model kid pgap)
+        ^I32 diff (- sgap pgap)
+        ^I32 small (quot diff 2)
+        ^:mut ^I32 j 0]
+    (cells-push subcols kid)
+    (cells-push subcols span)
+    (while (< j span)
+      (do (let [^:mut ^I32 w (gt-base sizes (+ (- start 1) j))]
+            (if (== j 0)
+              (set w (- w lead)))
+            (if (== j (- span 1))
+              (set w (- w trail)))
+            (if (> j 0)
+              (set w (- w (- diff small))))
+            (if (< j (- span 1))
+              (set w (- w small)))
+            (if (< w 0)
+              (set w 0))
+            (cells-push subcols w)
+            (cells-push subcols 0)
+            (cells-push subcols 0)
+            (cells-push subcols 0))
+          (set j (+ j 1))))
+    (cells-set model (+ (* kid (bm-stride)) (bm-col-gap)) sgap)
+    (return span)))
+
+(defn ^I32 rd-subgrid-tracks [^Cells subcols ^I32 b ^:mut ^Cells tracks
+                              ^:mut ^Cells tmp]
+  (comment "A column subgrid's tracks, each a fixed length its parent")
+  (comment "recorded. Answers how many.")
+  (let [^I32 n (tg-record subcols b tmp)
+        ^:mut ^I32 j 0]
+    (cells-drop tracks 0)
+    (while (< j n)
+      (do (cells-push tracks (gt-length))
+          (cells-push tracks (cells-at tmp (* j 4)))
+          (cells-push tracks (gt-length))
+          (cells-push tracks (cells-at tmp (* j 4)))
+          (set j (+ j 1))))
+    (return n)))
+
 (defn ^:pub ^I32 rd-grid-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
                                  ^Cells facts ^Cells intr ^Cells gridcols
                                  ^:mut ^Cells widths ^:mut ^Cells gpitems
                                  ^:mut ^Cells gpout ^:mut ^Cells gpgrid
                                  ^:mut ^Cells tracks ^:mut ^Cells rtracks
                                  ^:mut ^Cells gitems ^:mut ^Cells sizes
-                                 ^:mut ^Cells gscratch
+                                 ^:mut ^Cells gscratch ^:mut ^Cells subcols
                                  ^I32 root ^I32 inline ^I32 dir]
   (comment "Every grid container's items placed and its columns sized")
   (comment "(D951): css-grid-2 §8.5's auto-placement by `gp-place`, the")
@@ -2631,7 +2868,15 @@
                   ^:mut ^I32 rhgt 0
                   ^:mut ^I32 rgrow 0
                   ^:mut ^I32 got 0
+                  ^:mut ^I32 cbefore 0
+                  ^:mut ^I32 rbefore 0
+                  ^I32 base (tg-before-base)
                   ^:mut ^I32 k 0]
+              (comment "A COLUMN SUBGRID (D1322): its tracks are the ones its")
+              (comment "parent recorded -- the parent came first, boxes being")
+              (comment "in tree order.")
+              (if (> (tg-has subcols b) 0)
+                (set explicit (rd-subgrid-tracks subcols b tracks gscratch)))
               (comment "`repeat(auto-fill | auto-fit, …)` (D993): written out")
               (comment "as many times as fit -- the columns against the")
               (comment "content width, the rows against a definite height,")
@@ -2694,11 +2939,13 @@
                             (comment "(the column count) for the column")
                             (comment "ones -- a negative line counting back")
                             (comment "from that axis's own explicit end.")
+                            (comment "D1320: each line counted from `base`, so")
+                            (comment "one before line 1 is still a line.")
                             (if (== column 1)
-                              (do (tg-place cs ce explicit sizes gitems gpitems)
-                                  (tg-place rs re rowex gscratch gitems gpitems))
-                              (do (tg-place rs re rowex gscratch gitems gpitems)
-                                  (tg-place cs ce explicit sizes gitems gpitems)))
+                              (do (tg-place-at cs ce explicit base sizes gitems gpitems)
+                                  (tg-place-at rs re rowex base gscratch gitems gpitems))
+                              (do (tg-place-at rs re rowex base gscratch gitems gpitems)
+                                  (tg-place-at cs ce explicit base sizes gitems gpitems)))
                             (set got (+ got 1)))))
                     (set k (+ k 1))))
               (comment "`dense` (D969) back-fills the holes earlier items left.")
@@ -2707,8 +2954,22 @@
               (comment "against the explicit ROW count -- one where there is")
               (comment "none -- and its answer is swapped back, so everything")
               (comment "after this reads a grid placed in rows and columns.")
+              (comment "IMPLICIT TRACKS BEFORE THE EXPLICIT GRID (D1320,")
+              (comment "css-grid-2 §8.3.1/§8.4): as many as the items reach")
+              (comment "back, the column ones in front of the column tracks")
+              (comment "now -- the explicit grid's columns move along -- and")
+              (comment "the rows' when their table is made below.")
               (if (== column 1)
-                (let [^:mut ^I32 rows-ex rowex]
+                (do (set cbefore (rd-grid-before gpitems 0))
+                    (set rbefore (rd-grid-before gpitems 2)))
+                (do (set rbefore (rd-grid-before gpitems 0))
+                    (set cbefore (rd-grid-before gpitems 2))))
+              (if (> cbefore 0)
+                (do (rd-grid-prepend gridcols (- -2000000 b) tracks cbefore
+                                     sizes gscratch)
+                    (set explicit (+ explicit cbefore))))
+              (if (== column 1)
+                (let [^:mut ^I32 rows-ex (+ rowex rbefore)]
                   (if (< rows-ex 1)
                     (set rows-ex 1))
                   (gp-place gpitems rows-ex (bit-and (bm-at model b (bm-grid-flow)) 1)
@@ -2720,31 +2981,22 @@
                 (let [^I32 cols (gp-columns gpitems gpout explicit)
                       ^:mut ^I32 vis cols
                       ^:mut ^I32 free 0
-                      ^:mut ^I32 extra explicit
                       ^:mut ^I32 line (cells-at widths b)
                       ^:mut ^I32 i 0]
                   (comment "AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the")
-                  (comment "host's under `-2000000 - b`, or `auto` with none.")
-                  (let [^I32 ac (rd-grid-tracks gridcols (- -2000000 b) gitems)]
-                    (while (< extra cols)
-                      (do (if (> ac 0)
-                            (let [^:mut ^I32 ak 0]
-                              (while (< ak 4)
-                                (do (cells-push tracks (cells-at gitems ak))
-                                    (set ak (+ ak 1)))))
-                            (do (cells-push tracks (gt-auto))
-                                (cells-push tracks 0)
-                                (cells-push tracks (gt-auto))
-                                (cells-push tracks 0)))
-                          (set extra (+ extra 1)))))
+                  (comment "host's under `-2000000 - b`, or `auto` with none --")
+                  (comment "the pattern cycled from its first track (D1320).")
+                  (if (> cols explicit)
+                    (rd-grid-append gridcols (- -2000000 b) tracks
+                                    (- cols explicit) gitems))
                   (comment "`auto-fit`'s EMPTY REPEATED COLUMNS COLLAPSE (D993),")
                   (comment "their gutters with them: `gpgrid` is free once")
                   (comment "placed, and holds which.")
                   (let [^:mut ^I32 cfrom 0
                         ^:mut ^I32 cupto 0]
                     (if (== cfit 2)
-                      (do (set cfrom cfat)
-                          (set cupto (+ cfat (* creps cfw)))))
+                      (do (set cfrom (+ cfat cbefore))
+                          (set cupto (+ (+ cfat cbefore) (* creps cfw)))))
                     (set vis (- cols (rd-grid-collapse tracks gpitems gpout got cols
                                                        cfrom cupto gpgrid))))
                   (if (> vis 1)
@@ -2769,11 +3021,17 @@
                                      (== (bm-compressible model kid) 0))
                               (do (set lo (bm-inline-of model kid))
                                   (set hi lo))))
-                          (cells-push gitems (- (gp-placed-col gpout i) 1))
-                          (cells-push gitems (gp-col-span gpitems i))
-                          (cells-push gitems (+ lo edge))
-                          (cells-push gitems (+ lo edge))
-                          (cells-push gitems (+ hi edge)))
+                          (comment "A COLUMN SUBGRID CONTRIBUTES ITS ITEMS AND NOT")
+                          (comment "ITSELF (D1322, §9.4).")
+                          (if (== (rd-col-subgrid gridcols boxes kid) 1)
+                            (rd-subgrid-items model boxes kids facts intr gridcols kid
+                                              (gp-placed-col gpout i)
+                                              (gp-col-span gpitems i) gap gitems)
+                            (do (cells-push gitems (- (gp-placed-col gpout i) 1))
+                                (cells-push gitems (gp-col-span gpitems i))
+                                (cells-push gitems (+ lo edge))
+                                (cells-push gitems (+ lo edge))
+                                (cells-push gitems (+ hi edge)))))
                         (set i (+ i 1))))
                   (comment "css-grid-1 12.8: `auto` tracks stretch only under a")
                   (comment "`normal` or `stretch` justify-content (P8.9 CD35).")
@@ -2865,6 +3123,8 @@
                               (set x (+ x (- fill used))))
                             (if (== js (ca-center))
                               (set x (+ x (quot (- fill used) 2)))))
+                          (if (== (rd-col-subgrid gridcols boxes kid) 1)
+                            (rd-subgrid-record subcols model sizes kid (+ col 1) span gap))
                           (cells-set model (+ at (bm-grid-x)) x)
                           (cells-set model (+ at (bm-grid-row))
                                      (- (gp-placed-row gpout i) 1))
@@ -2876,6 +3136,7 @@
                   (comment "definite height, `auto` against none -- and")
                   (comment "appended past the last box's row for `bl-grid`.")
                   (let [^:mut ^I32 nr (rd-grid-tracks gridcols (- -1 b) tracks)
+                        ^:mut ^I32 rimp -1
                         ^I32 ar (rd-grid-tracks gridcols (- -1000000 b) gitems)]
                     (if (> rfit 0)
                       (set nr (tg-expand tracks nr rfat rfw rreps rtracks)))
@@ -2883,6 +3144,27 @@
                       (do (rd-grid-pad gridcols (- -1000000 b) tracks (- arows nr)
                                        rtracks)
                           (set nr arows)))
+                    (comment "THE IMPLICIT ROWS JOIN THE TABLE (D1320) where")
+                    (comment "some are before the explicit grid or `grid-auto-rows`")
+                    (comment "is a pattern of more than one: each its own track,")
+                    (comment "cycled backwards before and forwards after, and")
+                    (comment "flagged implicit (2) for `bl-grid`. Otherwise the")
+                    (comment "table is as it was, one implicit track for all.")
+                    (if (or (> rbefore 0) (> ar 1))
+                      (let [^:mut ^I32 rend (+ nr rbefore)
+                            ^:mut ^I32 ri 0]
+                        (while (< ri got)
+                          (do (let [^I32 last (+ (- (gp-placed-row gpout ri) 1)
+                                                 (gp-row-span gpitems ri))]
+                                (if (> last rend)
+                                  (set rend last)))
+                              (set ri (+ ri 1))))
+                        (rd-grid-prepend gridcols (- -1000000 b) tracks rbefore
+                                         gscratch gpgrid)
+                        (rd-grid-append gridcols (- -1000000 b) tracks
+                                        (- rend (+ nr rbefore)) gscratch)
+                        (set rimp nr)
+                        (set nr rend)))
                     (comment "AND THE IMPLICIT ROW'S TRACK AFTER THEM (D975),")
                     (comment "`grid-auto-rows`, the host's under `-1000000 - b`")
                     (comment "-- four cells, `auto` with none -- so a table")
@@ -2904,10 +3186,16 @@
                         (let [^:mut ^I32 rfrom 0
                               ^:mut ^I32 rupto 0]
                           (if (== rfit 2)
-                            (do (set rfrom rfat)
-                                (set rupto (+ rfat (* rreps rfw)))))
+                            (do (set rfrom (+ rfat rbefore))
+                                (set rupto (+ (+ rfat rbefore) (* rreps rfw)))))
                           (rd-grid-row-collapse rtracks gpitems gpout got nr
-                                                rfrom rupto sizes))
+                                                rfrom rupto sizes)
+                          (if (>= rimp 0)
+                            (let [^:mut ^I32 fi 0]
+                              (while (< fi nr)
+                                (do (if (or (< fi rbefore) (>= fi (+ rbefore rimp)))
+                                      (cells-set sizes fi 2))
+                                    (set fi (+ fi 1)))))))
                         (mm-set-base-at model (+ (* b (bm-stride)) (bm-grid-rowtab))
                                    (cells-len model))
                         (cells-push model nr)

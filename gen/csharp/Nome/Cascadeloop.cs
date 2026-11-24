@@ -784,7 +784,7 @@ public static class Cascadeloop {
         }
         return nome.Port.CellsLen(hits);
     }
-    internal static int CwSheetMatch(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells kept, nome.Port.Cells rules, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells ix, nome.Port.Cells rd, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int root, int reach, int lo, int hi) {
+    internal static int CwSheetMatch(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells kept, nome.Port.Cells rules, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells ix, nome.Port.Cells rd, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, nome.Port.Cells applies, nome.Port.Cells cqt, int root, int reach, int lo, int hi) {
         // Positions `lo` to `hi` matched against one sheet through its
         // buckets: every rule that can contribute (`rd`) whose members an
         // element's keys reach, in tree order, one match row a
@@ -905,6 +905,15 @@ public static class Cascadeloop {
                     }
                     j2 += 1;
                 }
+                // A RULE UNDER `@container` (D1323) is asked about this
+                // element's query container before it is kept.
+                if (Cq.CqRuleHolds(cqt, applies, rules, b, toks, nodes, rule, el) == 0) {
+                    int wz = 0;
+                    while (wz < Cascade.CcWantSlots()) {
+                        nome.Port.CellsSet(best, wz, -1);
+                        wz += 1;
+                    }
+                }
                 int ws = 0;
                 while (ws < Cascade.CcWantSlots()) {
                     int bsp = nome.Port.CellsAt(best, ws);
@@ -1023,7 +1032,7 @@ public static class Cascadeloop {
         }
         return rows;
     }
-    public static int CwSheet(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Bytes cdt, nome.Port.Cells cpg, nome.Port.Cells kp, nome.Port.Cells kn, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int origin, int ctx, int lo, int hi) {
+    public static int CwSheet(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Bytes cdt, nome.Port.Cells cpg, nome.Port.Cells kp, nome.Port.Cells kn, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, nome.Port.Cells cqt, int scope, int origin, int ctx, int lo, int hi) {
         // One stylesheet, the next in the cascade's order: its facts, then
         // every element from position `lo` to `hi` matched against it for
         // the element and every pseudo-element at once. A rule that applies
@@ -1055,8 +1064,10 @@ public static class Cascadeloop {
             r += 1;
         }
         r = Sheet.RuleAt(rules, 0, Sheet.RfFirstKid());
+        // A RULE UNDER `@container` (mark 2, D1323) contributes too: its
+        // matches are asked `nome.cq` element by element.
         while (r >= 0) {
-            if (Conds.CdApplies(applies, r) == 1) {
+            if (Conds.CdApplies(applies, r) >= 1) {
                 if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle()) {
                     int start = nome.Port.CellsLen(cdr) / CwDeclStride();
                     int slot = Cascade.CcRuleSlot(ord, owner, r);
@@ -1084,6 +1095,11 @@ public static class Cascadeloop {
         nome.Port.Cells stamp = nome.Port.NewCells();
         int entry = nome.Port.CellsLen(kn);
         CwKeptStamp(stamp, cel, rules, reg, b, applies, origin, ctx, reach, lo, hi);
+        // A SHEET WITH CONTAINER RULES (D1323) matches as a function
+        // of the query containers' table too, folded into its marks.
+        if (Cq.CqAny(applies) == 1) {
+            nome.Port.CellsSet(stamp, 9, nome.Port.CellsAt(stamp, 9) ^ CwHashCells(cqt));
+        }
         int found = CwKeptFind(kp, stamp);
         if (found >= 0) {
             return CwKeptReplay(kp, found, kn, cmt, rd);
@@ -1096,7 +1112,7 @@ public static class Cascadeloop {
             z += 1;
         }
         Cascade.CcSheetIndex(rules, sels, bounds, ix);
-        int added = CwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi);
+        int added = CwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, applies, cqt, root, reach, lo, hi);
         int klen = nome.Port.CellsLen(kn) - entry;
         nome.Port.CellsSet(kn, entry, klen);
         return added;

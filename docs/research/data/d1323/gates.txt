@@ -1,0 +1,68 @@
+B7 (D1319-D1323) gates, local, one at a time (kin/scripts/cap; summary lines: gate rc FAIL-lines seconds).
+## batch 1 (rebased tree; its failures were fixed before batch 2: `nome.intrinsic` no longer requires `nome.cq` (check builds a module subset), harnesses learn `arm`, the legacy lookup decodes an escaped hyphen (props), the API surface recorded, decision rows added (docs --lint))
+unit rc=0 fails=0 secs=525
+engine rc=0 fails=0 secs=212
+limits rc=0 fails=0 secs=349
+identity rc=0 fails=0 secs=359
+check rc=1 fails=4 secs=59
+harnesses rc=1 fails=1 secs=264
+api-diff rc=1 fails=1 secs=1
+seams rc=0 fails=0 secs=1
+release-check rc=1 fails=0 secs=1
+docs --lint rc=1 fails=1 secs=2
+gen kin/hello.kin rc=0 fails=0 secs=1
+tables rc=0 fails=0 secs=8
+gridplace rc=0 fails=0 secs=5
+gridtrack rc=0 fails=0 secs=4
+subgrid rc=0 fails=0 secs=4
+gridline rc=0 fails=0 secs=4
+gridgap rc=0 fails=0 secs=2
+subline rc=0 fails=0 secs=2
+cascade rc=0 fails=0 secs=8
+computed rc=0 fails=0 secs=11
+values rc=0 fails=0 secs=3
+props rc=1 fails=0 secs=3
+media rc=0 fails=0 secs=3
+supports rc=0 fails=0 secs=2
+selectors rc=0 fails=0 secs=3
+ua rc=0 fails=0 secs=11
+boxtree rc=0 fails=0 secs=24
+linebox rc=0 fails=0 secs=7
+lines rc=0 fails=0 secs=14
+ALLDONE
+## batch 2 (after those fixes)
+check rc=1 fails=4 secs=160
+harnesses rc=0 fails=0 secs=354
+api-diff rc=0 fails=0 secs=4
+release-check rc=0 fails=0 secs=20
+docs --lint rc=0 fails=0 secs=32
+props rc=0 fails=0 secs=11
+tables rc=0 fails=0 secs=17
+unit rc=0 fails=0 secs=510
+engine rc=0 fails=0 secs=238
+identity rc=0 fails=0 secs=311
+driver rc=0 fails=0 secs=799
+hosts rc=0 fails=0 secs=5
+embedders rc=0 fails=0 secs=389
+driverdocs rc=2 fails=1 secs=0
+driverrows rc=0 fails=0 secs=419
+driverua rc=0 fails=0 secs=4
+driverboxtree rc=0 fails=0 secs=182
+overflow-proof rc=2 fails=0 secs=1
+wpt rc=0 fails=0 secs=195
+reftest rc=0 fails=0 secs=112
+acceptance-check rc=0 fails=0 secs=185
+acceptance --verify rc=0 fails=0 secs=243
+fonts rc=0 fails=0 secs=914
+fuzz-replay rc=0 fails=0 secs=1109
+chromediff rc=0 fails=0 secs=134
+textcomplete rc=0 fails=0 secs=268
+repeat rc=1 fails=2 secs=1405
+ALLDONE
+(check: the pinned property probe moved as derived, 1548527642 -- updated; driverdocs/overflow-proof need arguments; repeat capped in its C# arm's inner 900 s per-case cap)
+## batch 3
+check rc=0 fails=0 secs=264
+driverdocs cascade rc=0 fails=0 secs=21
+driverdocs computed rc=0 fails=0 secs=14
+repeat rc=0 fails=0 secs=1470
+ALLDONE

@@ -87,6 +87,26 @@ public sealed class Document {
     // WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
     // wrote one; the float bands a pass breaks against are `PjProject`'s.
     internal nome.Port.Cells AutoBlock = nome.Port.NewCells();
+    // THE QUERY CONTAINERS THE LAST LAYOUT MEASURED (D1323), `nome.cq`'s
+    // table: what a rule under `@container` is asked against.
+    private readonly nome.Port.Cells cq = nome.Port.NewCells();
+
+    // Does any sheet hold a rule under `@container` (D1323)?
+    internal bool ContainerRules() {
+        foreach (var s in Sheets) if (nome.Cq.CqAny(s.Applies) == 1) return true;
+        return false;
+    }
+
+    // The containers a projection's fragments measured into `cq`, 1 when the
+    // table moved -- and then the cascade again (D1323; the Go host's
+    // `projectStage` has the loop).
+    internal int MeasureContainers(nome.Engine e, nome.Port.Cells frags, nome.Medium m) {
+        Used();
+        if (nome.Cq.CqMeasure(cq, Nodes, boxes, frags, utText, utRows, Cfg.RootFontSize,
+                m.Inline, m.FirstRoom) == 0) return 0;
+        Cascade(e); disp = null; pgen = null; boxBuilt = false;
+        return 1;
+    }
 
     internal Document(nome.Port.Cells nodes, nome.Port.Cells attrs,
                       nome.Port.Cells text, nome.Port.Cells slotOf, int root,
@@ -1212,7 +1232,7 @@ public sealed class Document {
             nome.Cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
                 c[8], c[9], c[10], sh.Rules, sh.Decls, sh.Sels, sh.Src, sh.Toks,
                 sh.Owner, Ords[sh.Origin], sh.Applies, Nodes, Attrs, Text,
-                SlotOf, reg, sh.Tree, sh.Origin, sh.Ctx, 0, n);
+                SlotOf, reg, cq, sh.Tree, sh.Origin, sh.Ctx, 0, n);
         }
         for (int k = 0; k < Inline.Count; k++) {
             nome.StyleSheet istyle = Inline[k];

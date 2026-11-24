@@ -1745,4 +1745,40 @@ public static class Media {
         nome.Port.CellsSet(@out, MediaTypeSlot(), McPrint());
         return 0;
     }
+    public static int MdContainer(nome.Port.Cells @out, int w, int h) {
+        // The medium a CONTAINER query is asked against (D1323): only the
+        // size features css-conditional-5 9.1 gives a query container --
+        // `width`, `height`, `aspect-ratio`, `orientation` -- for a `w` by
+        // `h` content box in LayoutUnits, `h` -1 where the container has
+        // no block-size containment (`inline-size`), so a height test is
+        // false rather than unknown, `feature-truth`'s absent. Every other
+        // feature is absent: a device fact is not a container's.
+        nome.Port.Bytes size = nome.Port.NewBytes();
+        int i = 0;
+        nome.Port.CellsDrop(@out, 0);
+        while (i < MediaSize()) {
+            nome.Port.CellsPush(@out, -1);
+            i += 1;
+        }
+        i = 0;
+        while (i < 115) {
+            nome.Port.BytesPush(size, MdSizeText[i]);
+            i += 1;
+        }
+        byte[] s = nome.Port.BytesBlob(size);
+        MdSet(@out, s, 0, w);
+        if (h >= 0) {
+            MdSet(@out, s, 1, h);
+            if (h > 0) {
+                MdSet(@out, s, 4, (int) ((((long) w) * ((long) 1000000)) / ((long) h)));
+            }
+            int o = MdWord(s, 7);
+            int kw = MdWord(s, 8);
+            if (w > h) {
+                kw = MdWord(s, 9);
+            }
+            MdKey(@out, s, o, MdEnd(s, o), kw, MdEnd(s, kw));
+        }
+        return 0;
+    }
 }

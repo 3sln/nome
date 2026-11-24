@@ -615,10 +615,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // take their widths (D946), a grid's are placed and sized
         // (D951), and the pass runs again while a shrunk width moves
         // (D967) -- capped, as every loop over passes is.
-        in_fill(boxes, kids, facts, model, intr, broot);
+        in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
         lo_grid_columns(boxes, t, rows, sizes, gnames, gtext, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, gridcols);
         let flexed: i32 = rd_flex_widths(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir, 0);
-        let gridded: i32 = rd_grid_widths(model, boxes, kids, facts, intr, gridcols, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir);
+        let gridded: i32 = rd_grid_widths(model, boxes, kids, facts, intr, gridcols, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir);
         let gridflexed: i32 = rd_flex_widths(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir, 1);
         let legends: i32 = fl_resolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
         let shrunk: i32 = rd_shrink_inline_blocks(model, boxes, kids, intr, &mut crate::port::Cells::new(), broot, inline, dir);
@@ -631,7 +631,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         while (moved > 0) && (pass < 4) {
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
             tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
-            in_fill(boxes, kids, facts, model, intr, broot);
+            in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
             moved = rd_shrink_inline_blocks(model, boxes, kids, intr, &mut crate::port::Cells::new(), broot, inline, dir);
             moved += pj_abs_widths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
             pass += 1;
@@ -642,7 +642,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         if rd_settle_shrunk(model, boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir) > 0 {
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
             tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
-            in_fill(boxes, kids, facts, model, intr, broot);
+            in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
             rd_shrink_inline_blocks(model, boxes, kids, intr, &mut crate::port::Cells::new(), broot, inline, dir);
             pj_abs_widths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
         }
@@ -740,7 +740,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                 pj_clear_text(lines, heights, texts, runs, uni, atomics);
                 tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
                 if broot >= 0 {
-                    in_fill(boxes, kids, facts, model, intr, broot);
+                    in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
                 }
             }
         }

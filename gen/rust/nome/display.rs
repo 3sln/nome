@@ -157,6 +157,12 @@ pub(crate) fn kw_len(w: i32) -> i32 {
     if w == 20 {
         return 18;
     }
+    if w == 22 {
+        return 11;
+    }
+    if w == 23 {
+        return 18;
+    }
     return 13;
 }
 pub(crate) fn kw_byte(w: i32, k: i32) -> i32 {
@@ -205,7 +211,65 @@ pub(crate) fn kw_byte(w: i32, k: i32) -> i32 {
     if w == 13 {
         return list_item_b(k);
     }
+    if w == 22 {
+        return webkit_box_b(k);
+    }
+    if w == 23 {
+        return webkit_inline_box_b(k);
+    }
     return table_part_b(w, k);
+}
+pub(crate) fn webkit_b(k: i32) -> i32 {
+    // `-webkit-`, the eight code points both legacy words start with.
+    if k == 0 {
+        return 45;
+    }
+    if k == 1 {
+        return 119;
+    }
+    if k == 2 {
+        return 101;
+    }
+    if k == 3 {
+        return 98;
+    }
+    if k == 4 {
+        return 107;
+    }
+    if k == 5 {
+        return 105;
+    }
+    if k == 6 {
+        return 116;
+    }
+    return 45;
+}
+pub(crate) fn box_b(k: i32) -> i32 {
+    if k == 0 {
+        return 98;
+    }
+    if k == 1 {
+        return 111;
+    }
+    return 120;
+}
+pub(crate) fn webkit_box_b(k: i32) -> i32 {
+    if k < 8 {
+        return webkit_b(k);
+    }
+    return box_b(k - 8);
+}
+pub(crate) fn webkit_inline_box_b(k: i32) -> i32 {
+    if k < 8 {
+        return webkit_b(k);
+    }
+    if k < 14 {
+        return inline_b(k - 8);
+    }
+    if k == 14 {
+        return 45;
+    }
+    return box_b(k - 15);
 }
 pub(crate) fn none_b(k: i32) -> i32 {
     if k == 0 {
@@ -691,6 +755,12 @@ pub fn dp_parse(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
                 } else if word_is(b, toks, j, 12) == 1 {
                     outer = ot_inline();
                     inner = it_table();
+                } else if word_is(b, toks, j, 22) == 1 {
+                    outer = ot_block();
+                    inner = it_flow_root();
+                } else if word_is(b, toks, j, 23) == 1 {
+                    outer = ot_inline();
+                    inner = it_flow_root();
                 } else if word_is(b, toks, j, 2) == 1 {
                     outer = ot_block();
                 } else if word_is(b, toks, j, 3) == 1 {

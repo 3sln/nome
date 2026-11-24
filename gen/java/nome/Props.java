@@ -4,7 +4,7 @@
 package nome;
 
 public final class Props {
-    public static final int[] PROP_NAME_BYTES = new int[7654];
+    public static final int[] PROP_NAME_BYTES = new int[7690];
     static {
         fillPROP_NAME_BYTES0();
         fillPROP_NAME_BYTES1();
@@ -978,9 +978,14 @@ public final class Props {
         a[7624] = 109; a[7625] = 101; a[7626] = 45; a[7627] = 105; a[7628] = 110; a[7629] = 115; a[7630] = 101; a[7631] = 116;
         a[7632] = 45; a[7633] = 111; a[7634] = 117; a[7635] = 116; a[7636] = 115; a[7637] = 105; a[7638] = 100; a[7639] = 101;
         a[7640] = 45; a[7641] = 110; a[7642] = 111; a[7643] = 109; a[7644] = 101; a[7645] = 45; a[7646] = 112; a[7647] = 100;
-        a[7648] = 102; a[7649] = 45; a[7650] = 114; a[7651] = 111; a[7652] = 108; a[7653] = 101;
+        a[7648] = 102; a[7649] = 45; a[7650] = 114; a[7651] = 111; a[7652] = 108; a[7653] = 101; a[7654] = 45; a[7655] = 119;
+        a[7656] = 101; a[7657] = 98; a[7658] = 107; a[7659] = 105; a[7660] = 116; a[7661] = 45; a[7662] = 98; a[7663] = 111;
+        a[7664] = 120; a[7665] = 45; a[7666] = 111; a[7667] = 114; a[7668] = 105; a[7669] = 101; a[7670] = 110; a[7671] = 116;
+        a[7672] = 45; a[7673] = 119; a[7674] = 101; a[7675] = 98; a[7676] = 107; a[7677] = 105; a[7678] = 116; a[7679] = 45;
+        a[7680] = 108; a[7681] = 105; a[7682] = 110; a[7683] = 101; a[7684] = 45; a[7685] = 99; a[7686] = 108; a[7687] = 97;
+        a[7688] = 109; a[7689] = 112;
     }
-    public static final int[] PROP_ROWS = new int[5130];
+    public static final int[] PROP_ROWS = new int[5150];
     static {
         fillPROP_ROWS0();
         fillPROP_ROWS1();
@@ -1635,9 +1640,11 @@ public final class Props {
         a[5104] = 4; a[5105] = 256; a[5106] = 0; a[5107] = 0; a[5108] = -1; a[5109] = 0; a[5110] = 7621; a[5111] = 19;
         a[5112] = 0; a[5113] = 2042; a[5114] = 4; a[5115] = 256; a[5116] = 0; a[5117] = 0; a[5118] = -1; a[5119] = 0;
         a[5120] = 7640; a[5121] = 14; a[5122] = 0; a[5123] = 2046; a[5124] = 4; a[5125] = 256; a[5126] = 0; a[5127] = 0;
-        a[5128] = -1; a[5129] = 0;
+        a[5128] = -1; a[5129] = 0; a[5130] = 7654; a[5131] = 18; a[5132] = 0; a[5133] = 2050; a[5134] = 11; a[5135] = 256;
+        a[5136] = 0; a[5137] = 0; a[5138] = -1; a[5139] = 0; a[5140] = 7672; a[5141] = 18; a[5142] = 0; a[5143] = 2061;
+        a[5144] = 4; a[5145] = 256; a[5146] = 0; a[5147] = 0; a[5148] = -1; a[5149] = 0;
     }
-    public static final int[] INITIAL_BYTES = new int[2050];
+    public static final int[] INITIAL_BYTES = new int[2065];
     static {
         fillINITIAL_BYTES0();
         fillINITIAL_BYTES1();
@@ -1903,7 +1910,9 @@ public final class Props {
     }
     private static void fillINITIAL_BYTES1() {
         int[] a = INITIAL_BYTES;
-        a[2048] = 116; a[2049] = 111;
+        a[2048] = 116; a[2049] = 111; a[2050] = 105; a[2051] = 110; a[2052] = 108; a[2053] = 105; a[2054] = 110; a[2055] = 101;
+        a[2056] = 45; a[2057] = 97; a[2058] = 120; a[2059] = 105; a[2060] = 115; a[2061] = 110; a[2062] = 111; a[2063] = 110;
+        a[2064] = 101;
     }
     public static final int[] LONGHAND_ROWS = {
         10, 16, 8, 12, 9, 11, 14, 13, 15, 27, 29, 33, 32, 23, 28, 25,
@@ -2532,7 +2541,25 @@ public final class Props {
     public static int propBackgroundAttachment() {
         return 23;
     }
+    public static int propLineClamp() {
+        return 265;
+    }
+    public static int propContainerType() {
+        return 140;
+    }
+    public static int propContainerName() {
+        return 139;
+    }
     public static int propExtensionStart() {
         return 508;
+    }
+    public static int propLegacyStart() {
+        return 513;
+    }
+    public static int propWebkitBoxOrient() {
+        return 513;
+    }
+    public static int propWebkitLineClamp() {
+        return 514;
     }
 }

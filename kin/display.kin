@@ -58,6 +58,8 @@
 (declarefn footer-group-b)
 (declarefn column-b)
 (declarefn column-group-b)
+(declarefn webkit-box-b)
+(declarefn webkit-inline-box-b)
 (declarefn caption-b)
 (declarefn inner-word)
 (declarefn dp-at)
@@ -175,6 +177,8 @@
   (if (== w 18) (return 18))  ;; table-footer-group
   (if (== w 19) (return 12))  ;; table-column
   (if (== w 20) (return 18))  ;; table-column-group
+  (if (== w 22) (return 11))  ;; -webkit-box
+  (if (== w 23) (return 18))  ;; -webkit-inline-box
   (return 13))                ;; table-caption
 
 (defn ^I32 kw-byte [^I32 w ^I32 k]
@@ -195,7 +199,29 @@
   (if (== w 11) (return (table-b k)))
   (if (== w 12) (return (inline-table-b k)))
   (if (== w 13) (return (list-item-b k)))
+  (if (== w 22) (return (webkit-box-b k)))
+  (if (== w 23) (return (webkit-inline-box-b k)))
   (return (table-part-b w k)))
+
+(defn ^I32 webkit-b [^I32 k]
+  (comment "`-webkit-`, the eight code points both legacy words start with.")
+  (if (== k 0) (return 45)) (if (== k 1) (return 119))
+  (if (== k 2) (return 101)) (if (== k 3) (return 98))
+  (if (== k 4) (return 107)) (if (== k 5) (return 105))
+  (if (== k 6) (return 116)) (return 45))
+
+(defn ^I32 box-b [^I32 k]
+  (if (== k 0) (return 98)) (if (== k 1) (return 111)) (return 120))
+
+(defn ^I32 webkit-box-b [^I32 k]
+  (if (< k 8) (return (webkit-b k)))
+  (return (box-b (- k 8))))
+
+(defn ^I32 webkit-inline-box-b [^I32 k]
+  (if (< k 8) (return (webkit-b k)))
+  (if (< k 14) (return (inline-b (- k 8))))
+  (if (== k 14) (return 45))
+  (return (box-b (- k 15))))
 
 (defn ^I32 none-b [^I32 k]
   (if (== k 0) (return 110)) (if (== k 1) (return 111))
@@ -439,6 +465,18 @@
                               (if (== (word-is b toks j 12) 1)
                                 (do (set outer (ot-inline))
                                     (set inner (it-table)))
+                                ;; THE COMPATIBILITY STANDARD'S LEGACY BOXES
+                                ;; (D1321): `-webkit-box` and
+                                ;; `-webkit-inline-box` are laid out as a
+                                ;; `flow-root`, the box a `line-clamp-N`
+                                ;; utility clamps -- not as the legacy
+                                ;; horizontal flexbox an older page meant.
+                                (if (== (word-is b toks j 22) 1)
+                                  (do (set outer (ot-block))
+                                      (set inner (it-flow-root)))
+                                  (if (== (word-is b toks j 23) 1)
+                                    (do (set outer (ot-inline))
+                                        (set inner (it-flow-root)))
                                 (if (== (word-is b toks j 2) 1)
                                   (set outer (ot-block))
                                   (if (== (word-is b toks j 3) 1)
@@ -446,7 +484,7 @@
                                     (if (== (word-is b toks j 13) 1)
                                       (set marker 1)
                                       (set inner
-                                           (inner-word b toks j ok)))))))))))
+                                           (inner-word b toks j ok)))))))))))))
                     (if (< inner -1)
                       (set ok 0))))))
           (set j (+ j 3))))

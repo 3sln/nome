@@ -647,6 +647,23 @@ Input: expanded HTML, plus stylesheets. Output: a `Document`.
   `@media` / `@supports` / `@container` evaluation, custom properties and
   substitution, inheritance, and computed-value resolution.
 
+  **`@container` is evaluated per element, against the last layout (D1323).**
+  A rule under one is marked deferred (`nome.conds`, mark 2) and asked, for
+  each element its selector matched, about that element's nearest ancestor
+  query container -- `container-type: inline-size | size`, and a
+  `container-name` listing the query's name if it gives one -- whose content
+  box (`nome.cq`'s table, the container's first fragment) the condition's
+  `width`, `height`, `aspect-ratio` and `orientation` are tested against
+  (css-conditional-5 9). The first cascade has no containers, so every
+  container query is false there; the hosts then measure the projection's
+  containers and, while that table moves, cascade and project again, at most
+  `cq-rounds` (four) more times -- a loop one level out from §2.2.1's, held by
+  the host for §2.2.1's reason. Inline-size containment (css-contain-3 3.2)
+  sizes a container's inline axis as if it were empty (`nome.intrinsic`), which
+  is what keeps a query from moving the width it read; block-size containment,
+  `inline-size`/`block-size` features, `style()` queries and the `cq*` units
+  are not implemented.
+
   Transitions and animations are origins in §6.1 and nome has neither, because
   §4 has no script. They are **absent rather than unimplemented**: there is no
   code path that could produce such a declaration.
@@ -897,7 +914,25 @@ This stage owns:
   A still-inline `<br>` or `<wbr>` belongs to that run (HTML 15.3.4's
   `display-outside: newline`/`break-opportunity`), not an item of its own
   (D1251).
-  So such a container never holds lines of its own. An anonymous item is
+  So such a container never holds lines of its own.
+
+  **A grid's implicit tracks may come before its explicit grid (D1320,
+  css-grid-2 §8.3.1/§8.4)**: placement counts lines from a base
+  (`tg-before-base`, a thousand), so a negative line past the explicit start, a
+  span back from a line or a named span searching startward is still a line;
+  `rd-grid-widths` then moves the grid by how far its items reach and puts that
+  many implicit tracks in front, `grid-auto-*` cycled backwards from its last
+  track (§7.6), and after the explicit grid cycled forwards. Rows before or
+  after it are rows of the row table, flagged implicit (they do not flex).
+  **A column subgrid (D1322, §9)** -- `grid-template-columns: subgrid` on a grid
+  item that is a grid -- has no tracks of its own: its items are placed in the
+  columns it spans and contribute to the parent's column sizing through
+  `nome.subgrid`'s translation (its edges and gutter difference a margin on the
+  items at them), the subgrid itself contributing nothing; its columns are then
+  the parent's sized tracks over its span. `subgrid` rows are not
+  implemented, nor are names declared on the subgrid's own lines.
+
+  An anonymous item is
   `flex: 0 1 auto` and resolves `align-self`/`justify-self: auto` against its
   container's `align-items`/`justify-items`. A flexed or stretched item that
   is itself a flex container with an `auto` height is laid out again at its
@@ -959,8 +994,21 @@ This stage owns:
   `ellipsis` (cut at the line edge), preserving layout,
   whole grapheme/shaping clusters and the first character or atomic inline.
   Elided atomic subtrees do not paint. Markers use the block's font/color/
-  baseline and are clipped when space is insufficient. Line-clamp, vertical
-  ellipsis and overflow-clip-margin remain outside this production path.
+  baseline and are clipped when space is insufficient. Vertical ellipsis and
+  overflow-clip-margin remain outside this production path.
+
+  **`line-clamp` (D1321)**, css-overflow-4 13: `line-clamp: N` stops a block's
+  own lines at the Nth (`max-lines`, `continue: discard`) -- the lines after it
+  are not laid out, so the box is N lines tall and their text is not drawn --
+  and the Nth line ends in an ellipsis after its content (`block-ellipsis:
+  auto`), hiding the clusters it then overflows, but only when lines were cut.
+  `-webkit-line-clamp` is the same on a `display: -webkit-box` (or
+  `-webkit-inline-box`, the Compatibility Standard's values, laid out as a
+  `flow-root`) whose `-webkit-box-orient` is `vertical` (13.2's
+  `-webkit-legacy`), the `line-clamp-N` utility's idiom; the two legacy
+  properties are rows after the extensions in `nome.props`, looked up only
+  for a `-webkit-` name. Lines are counted within one paragraph, not across
+  descendant blocks.
   See `docs/research/css-overflow.md` for spec/browser differences and proofs.
 
 
@@ -3669,8 +3717,12 @@ Carried into `ROADMAP.md` rather than guessed at here.
 6. **Error construction for `^:throws`** — see ROADMAP P0.2e. Whether
    `kin.lang` grows a `fail` form (and takes a `:throw-expression` from the
    target), or nome supplies one over an exposed zero, or failure never returns.
-7. **How much of `@container` is reachable** without script, and whether
-   container queries interact with fragmentation in a way that can loop.
+7. ~~**How much of `@container` is reachable**~~ — **decided**, D1323: size
+   queries against the previous layout, re-cascaded while the containers' table
+   moves, capped at `cq-rounds`; a paged container is measured by its first
+   fragment. Inline-size containment is what makes it settle; a `size`
+   container's block-size query is the one shape that can still oscillate,
+   since block-size containment is not implemented -- the cap ends it.
 8. **Whether `Projection` should be the caching unit** — it is the expensive
    stage and the one whose inputs are easiest to hash.
 9. ~~**What an unresolved page reference renders as in round 0.**~~ —

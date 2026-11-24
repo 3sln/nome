@@ -68,9 +68,10 @@
 (ns nome.intrinsic
   (:require [nome.layoutplans :refer [mp-flags mp-eval]]
             [nome.display :refer [it-flex]]
-            [nome.boxtree :refer [bf-inner]]
+            [nome.boxtree :refer [bf-inner bf-el]]
+            [nome.usedtext :refer [ut-container-type]]
             [nome.aspectratio :refer [ar-intrinsic]]
-            [nome.lang :refer [I32 Cells]]
+            [nome.lang :refer [I32 Blob Cells new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.lu :refer [lu-add lu-clamp lu-limit lu-max lu-min]]
@@ -418,8 +419,16 @@
   (cells-set intr (+ (* box (in-stride)) (in-max)) maxc)
   (return 0))
 
+(declarefn in-fill-c)
+
 (defn ^:pub ^I32 in-fill [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                           ^:mut ^Cells intr ^I32 box]
+  (comment "`in-fill-c` with no box size-contained.")
+  (return (in-fill-c boxes kids facts model intr (bytes-blob (new-bytes))
+                    (new-cells) box)))
+
+(defn ^:pub ^I32 in-fill-c [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                            ^:mut ^Cells intr ^Blob t ^Cells rows ^I32 box]
   (comment "Every box's two sizes, written into the arena bottom-up, so that a")
   (comment "later pass can read one box's minimum without walking the tree")
   (comment "again -- which is what `bl-layout` does when it asks whether a box")
@@ -436,8 +445,20 @@
       ;; Bound to a local: `bx-kid` reads `boxes` and `kids` and the recursive
       ;; call takes them too, which Rust refuses in one call (E0499).
       (do (let [^I32 kid (bx-kid boxes kids box k)]
-            (in-fill boxes kids facts model intr kid))
+            (in-fill-c boxes kids facts model intr t rows kid))
           (set k (+ k 1)))))
+  (comment "INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that")
+  (comment "is a query container is sized in its inline axis `as if it had")
+  (comment "no content`, so its content size is nought at both ends -- which")
+  (comment "is what keeps a container query from moving the size it reads. A")
+  (comment "definite width is still its own, below.")
+  (if (> (cells-len rows) 0)
+    (let [^I32 el (bx-at boxes box (bf-el))]
+      (if (>= el 0)
+        (if (> (ut-container-type t rows el) 0)
+          (if (== (sz-is-auto (bm-inline-of model box)) 1)
+            (do (in-set intr box 0 0)
+                (return 0)))))))
   (if (== (pa-context boxes kids facts box) 1)
     (let [^I32 ratio-min (ar-intrinsic model box (in-at intr box (in-min)))
           ^I32 ratio-max (ar-intrinsic model box (in-at intr box (in-max)))]

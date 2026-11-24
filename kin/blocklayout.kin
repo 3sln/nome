@@ -4772,7 +4772,23 @@
     (return 0))
   (if (>= row gexp)
     (return 0))
-  (return (cells-at model (+ (+ (+ gtab 1) (* gexp 4)) (+ 4 row)))))
+  (comment "A FLAG OF 2 IS AN IMPLICIT ROW the table holds as its own track")
+  (comment "(D1320, `bl-grid-row-implicit`), which is no collapsed one.")
+  (if (== (cells-at model (+ (+ (+ gtab 1) (* gexp 4)) (+ 4 row))) 1)
+    (return 1))
+  (return 0))
+
+(defn ^I32 bl-grid-row-implicit [^Cells model ^I32 gtab ^I32 gexp ^I32 row]
+  (comment "Is row `row` implicit (D1320)? Past the table's tracks it is, and")
+  (comment "so is a row the table holds before the explicit grid, or after it")
+  (comment "for a `grid-auto-rows` pattern, flagged 2 by `rd-grid-widths`.")
+  (if (< gtab 0)
+    (return 1))
+  (if (>= row gexp)
+    (return 1))
+  (if (== (cells-at model (+ (+ (+ gtab 1) (* gexp 4)) (+ 4 row))) 2)
+    (return 1))
+  (return 0))
 
 ;; B1 (D1296): the two halves of splitting a grid row, `bl-grid`'s own.
 (defn ^I32 bl-grid-single [^Cells kidbuf ^I32 kmark ^I32 count ^Cells frags
@@ -4980,7 +4996,7 @@
                 (comment "1fr` is a share only §12.7 over every row would")
                 (comment "decide, so it is sized by its content here.")
                 (if (== maxk (gt-flex))
-                  (if (< gi gexp)
+                  (if (== (bl-grid-row-implicit model gtab gexp gi) 0)
                     (set fsum (+ fsum maxv))
                     (set rigid (+ rigid (cells-at cands gi))))
                   (set rigid (+ rigid (cells-at cands gi)))))
@@ -4992,7 +5008,8 @@
                     ^:mut ^I32 fj 0]
                 (while (< fj gexp)
                   (do (let [^I32 fat (+ (+ gtab 1) (* fj 4))]
-                        (if (== (cells-at model (+ fat 2)) (gt-flex))
+                        (if (and (== (cells-at model (+ fat 2)) (gt-flex))
+                                 (== (bl-grid-row-implicit model gtab gexp fj) 0))
                           (let [^I32 share (quot (* left (cells-at model (+ fat 3)))
                                                  fsum)]
                             (if (> share (cells-at cands fj))

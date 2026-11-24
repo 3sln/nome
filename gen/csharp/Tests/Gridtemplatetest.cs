@@ -202,6 +202,26 @@ public static class Gridtemplatetest {
         nome.Port.AssertEq(nome.Port.CellsAt(o, 2), 3, "span 2 / -1 starts two back from line 5");
         nome.Port.AssertEq(nome.Port.CellsAt(o, 3), 2, "spanning two");
     }
+    [Xunit.Fact]
+    public static void TestAPlacementBeforeLine1() {
+        // D1320: against a 2-track grid counted from a base of 10, a line
+        // before line 1 is still a line -- css-grid-2 §8.3.1/§8.4.
+        nome.Port.Cells o = nome.Port.NewCells();
+        Gridtemplate.TgPlacementAt(-4, 0, 2, 10, o);
+        Gridtemplate.TgPlacementAt(-1000002, 1, 2, 10, o);
+        Gridtemplate.TgPlacementAt(0, 1, 2, 10, o);
+        Gridtemplate.TgPlacementAt(2, 0, 2, 10, o);
+        Gridtemplate.TgPlacementAt(-1000002, 0, 2, 10, o);
+        Gridtemplate.TgPlacementAt(-40, 0, 2, 10, o);
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 0), 10, "-4 on two tracks is line 0, 10 from the base");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 1), 1, "spanning one");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 2), 9, "span 2 / 1 starts at line -1");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 3), 2, "spanning two");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 4), 10, "auto / 1 is line 0 to 1");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 6), 12, "a positive line is moved by the base");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 8), 0, "a span alone is still auto-placed");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 10), 1, "past the base it is clamped to 1");
+    }
     internal static int AreasOf(byte[] b, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells @out) {
         nome.Port.Cells toks = nome.Port.NewCells();
         Csstokens.CssTokenize(toks, b);

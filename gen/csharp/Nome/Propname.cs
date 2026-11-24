@@ -76,7 +76,7 @@ public static class Propname {
                 return -1;
             }
             int extensionRow = Props.PropExtensionStart();
-            while (extensionRow < 513) {
+            while (extensionRow < Props.PropLegacyStart()) {
                 if (NameCmp(b, at, end, extensionRow) == 0) {
                     return extensionRow;
                 }
@@ -96,6 +96,21 @@ public static class Propname {
                 hi = mid;
             } else {
                 lo = mid + 1;
+            }
+        }
+        // THE LEGACY `-webkit-` ROWS (D1321), after the extensions and
+        // scanned only for a name whose first code point -- decoded, so
+        // `\2d webkit-...` is one -- is a hyphen, which no
+        // standard name does: `-webkit-line-clamp` and `-webkit-box-orient`.
+        if (at < end) {
+            if (Csstokens.NameCp(b, at, end) == 45) {
+                int legacyRow = Props.PropLegacyStart();
+                while (legacyRow < 515) {
+                    if (NameCmp(b, at, end, legacyRow) == 0) {
+                        return legacyRow;
+                    }
+                    legacyRow += 1;
+                }
             }
         }
         return -1;
@@ -321,7 +336,7 @@ public static class Propname {
         // was visible before, because `expand` answers a SET and the
         // properties the other probes ask about happened to be ones mdn
         // already had in value order.
-        int n = 513;
+        int n = 515;
         int acc = 19;
         int r = 0;
         while (r < n) {

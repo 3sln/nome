@@ -203,6 +203,26 @@ fn test_a_negative_placement() {
     crate::port::assert_eq(crate::port::cells_at(o, 2), 3, "span 2 / -1 starts two back from line 5");
     crate::port::assert_eq(crate::port::cells_at(o, 3), 2, "spanning two");
 }
+#[test]
+fn test_a_placement_before_line_1() {
+    // D1320: against a 2-track grid counted from a base of 10, a line
+    // before line 1 is still a line -- css-grid-2 §8.3.1/§8.4.
+    let o: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tg_placement_at(-4, 0, 2, 10, o);
+    tg_placement_at(-1000002, 1, 2, 10, o);
+    tg_placement_at(0, 1, 2, 10, o);
+    tg_placement_at(2, 0, 2, 10, o);
+    tg_placement_at(-1000002, 0, 2, 10, o);
+    tg_placement_at(-40, 0, 2, 10, o);
+    crate::port::assert_eq(crate::port::cells_at(o, 0), 10, "-4 on two tracks is line 0, 10 from the base");
+    crate::port::assert_eq(crate::port::cells_at(o, 1), 1, "spanning one");
+    crate::port::assert_eq(crate::port::cells_at(o, 2), 9, "span 2 / 1 starts at line -1");
+    crate::port::assert_eq(crate::port::cells_at(o, 3), 2, "spanning two");
+    crate::port::assert_eq(crate::port::cells_at(o, 4), 10, "auto / 1 is line 0 to 1");
+    crate::port::assert_eq(crate::port::cells_at(o, 6), 12, "a positive line is moved by the base");
+    crate::port::assert_eq(crate::port::cells_at(o, 8), 0, "a span alone is still auto-placed");
+    crate::port::assert_eq(crate::port::cells_at(o, 10), 1, "past the base it is clamped to 1");
+}
 pub(crate) fn areas_of(b: &[u8], mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     css_tokenize(toks, b);

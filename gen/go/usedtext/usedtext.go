@@ -708,8 +708,28 @@ func UsBackgroundAttachment() int32 {
 	return 178
 }
 
+func UsLineClamp() int32 {
+	return 179
+}
+
+func UsWebkitLineClamp() int32 {
+	return 180
+}
+
+func UsWebkitBoxOrient() int32 {
+	return 181
+}
+
+func UsContainerType() int32 {
+	return 182
+}
+
+func UsContainerName() int32 {
+	return 183
+}
+
 func UtExtraCount() int32 {
-	return 46
+	return 51
 }
 
 func UtExtraProp(field int32) int32 {
@@ -848,6 +868,21 @@ func UtExtraProp(field int32) int32 {
 	if field == 45 {
 		return props.PropBackgroundAttachment()
 	}
+	if field == 46 {
+		return props.PropLineClamp()
+	}
+	if field == 47 {
+		return props.PropWebkitLineClamp()
+	}
+	if field == 48 {
+		return props.PropWebkitBoxOrient()
+	}
+	if field == 49 {
+		return props.PropContainerType()
+	}
+	if field == 50 {
+		return props.PropContainerName()
+	}
 	return props.PropColumnSpan()
 }
 
@@ -878,6 +913,21 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropBackgroundAttachment() {
 		return 45
+	}
+	if prop == props.PropLineClamp() {
+		return 46
+	}
+	if prop == props.PropWebkitLineClamp() {
+		return 47
+	}
+	if prop == props.PropWebkitBoxOrient() {
+		return 48
+	}
+	if prop == props.PropContainerType() {
+		return 49
+	}
+	if prop == props.PropContainerName() {
+		return 50
 	}
 	if prop == props.PropFilter() {
 		return 36
@@ -2340,6 +2390,168 @@ func UtInteger(t []byte, rows *port.Cells, el int32, slot int32) int64 {
 		return none
 	}
 	return v
+}
+
+func UtCqFold(c int32) int32 {
+	if c >= 65 {
+		if c <= 90 {
+			return c + 32
+		}
+	}
+	return c
+}
+
+func UtCqWordIs(t []byte, at int32, end int32, which int32) int32 {
+	// Is `t[at, end)` the word `size` (0), `inline-size` (1) or `none`
+	// (2), ASCII case-insensitively? Spelled from the end, since
+	// `inline-size` ends with `size`.
+	var n int32 = end - at
+	if which == 2 {
+		if n != 4 {
+			return 0
+		}
+		if UtCqFold(port.BlobU8(t, at)) != 110 {
+			return 0
+		}
+		if UtCqFold(port.BlobU8(t, at+1)) != 111 {
+			return 0
+		}
+		if UtCqFold(port.BlobU8(t, at+2)) != 110 {
+			return 0
+		}
+		if UtCqFold(port.BlobU8(t, at+3)) != 101 {
+			return 0
+		}
+		return 1
+	}
+	if which == 0 {
+		if n != 4 {
+			return 0
+		}
+	}
+	if which == 1 {
+		if n != 11 {
+			return 0
+		}
+	}
+	if UtCqFold(port.BlobU8(t, end-4)) != 115 {
+		return 0
+	}
+	if UtCqFold(port.BlobU8(t, end-3)) != 105 {
+		return 0
+	}
+	if UtCqFold(port.BlobU8(t, end-2)) != 122 {
+		return 0
+	}
+	if UtCqFold(port.BlobU8(t, end-1)) != 101 {
+		return 0
+	}
+	if which == 1 {
+		if UtCqFold(port.BlobU8(t, at)) != 105 {
+			return 0
+		}
+		if UtCqFold(port.BlobU8(t, at+1)) != 110 {
+			return 0
+		}
+		if UtCqFold(port.BlobU8(t, at+2)) != 108 {
+			return 0
+		}
+		if UtCqFold(port.BlobU8(t, at+3)) != 105 {
+			return 0
+		}
+		if UtCqFold(port.BlobU8(t, at+4)) != 110 {
+			return 0
+		}
+		if UtCqFold(port.BlobU8(t, at+5)) != 101 {
+			return 0
+		}
+		if port.BlobU8(t, at+6) != 45 {
+			return 0
+		}
+	}
+	return 1
+}
+
+func UtCqSpace(c int32) int32 {
+	if c == 32 {
+		return 1
+	}
+	if c == 9 {
+		return 1
+	}
+	if c == 10 {
+		return 1
+	}
+	if c == 12 {
+		return 1
+	}
+	if c == 13 {
+		return 1
+	}
+	return 0
+}
+
+func UtContainerType(t []byte, rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
+	// `el`'s `container-type` as the table's code: 2 for `size`, 1 for
+	// `inline-size`, 0 for `normal` (and `scroll-state` alone, which
+	// is no size container).
+	var i int32 = UtAt(rows, el, UsContainerType())
+	if i < 0 {
+		return 0
+	}
+	var from int32 = rowsV[i]
+	var to int32 = from + rowsV[i+1]
+	var j int32 = from
+	var kind int32 = 0
+	for j < to {
+		if UtCqSpace(port.BlobU8(t, j)) == 1 {
+			j += 1
+		} else {
+			var e int32 = j
+			for (e < to) && (UtCqSpace(port.BlobU8(t, e)) == 0) {
+				e += 1
+			}
+			if UtCqWordIs(t, j, e, 0) == 1 {
+				kind = 2
+			}
+			if UtCqWordIs(t, j, e, 1) == 1 {
+				kind = 1
+			}
+			j = e
+		}
+	}
+	return kind
+}
+
+func UtLineClamp(t []byte, rows *port.Cells, el int32) int32 {
+	// B7 (D1321): how many lines `el`'s own lines stop at, or 0 for
+	// none. `line-clamp: N` (css-overflow-4 13.1, its `max-lines`),
+	// else the legacy `-webkit-line-clamp: N` -- which 13.2 makes
+	// `continue: -webkit-legacy`, a clamp ONLY on a `-webkit-box` or
+	// `-webkit-inline-box` whose `-webkit-box-orient` is `vertical`.
+	var own int64 = UtInteger(t, rows, el, UsLineClamp())
+	if own >= int64(1) {
+		if own <= int64(2147483647) {
+			return int32(own)
+		}
+	}
+	if UtAt(rows, el, UsWebkitLineClamp()) < 0 {
+		return 0
+	}
+	if UtWord(t, rows, el, UsDisplay(), kwtable.KwtLegacyBox()) < 0 {
+		return 0
+	}
+	if UtWord(t, rows, el, UsWebkitBoxOrient(), kwtable.KwtBoxOrient()) != 1 {
+		return 0
+	}
+	var legacy int64 = UtInteger(t, rows, el, UsWebkitLineClamp())
+	if legacy >= int64(1) {
+		if legacy <= int64(2147483647) {
+			return int32(legacy)
+		}
+	}
+	return 0
 }
 
 func UtClipActive(t []byte, rows *port.Cells, el int32) int32 {

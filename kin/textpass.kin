@@ -44,10 +44,10 @@
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
             [nome.display :refer [ot-inline it-flow]]
-            [nome.ellipsis :refer [el-plan el-restore el-magic el-hidden]]
+            [nome.ellipsis :refer [el-plan el-plan-at el-restore el-magic el-hidden]]
             [nome.overflowpaint :refer [ov-axis ov-flags]]
             [nome.cmap :refer [glyph-for]]
-            [nome.usedtext :refer [us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
+            [nome.usedtext :refer [ut-line-clamp us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
                                    ut-text-transform ut-line-alignment ut-text-justify ut-rtl
                                    ut-unicode-bidi ut-hyphens ut-english
                                    us-color us-text-decoration-color
@@ -1306,7 +1306,8 @@
                                ^Cells hflags ^I32 hglyph ^I32 hyw
                                ^I32 pface ^Cells bface ^:mut ^Cells seen
                                ^:mut ^Cells texts ^:mut ^Cells runs
-                               ^:mut ^Cells links ^:mut ^Cells wrote ^I32 feature-mode]
+                               ^:mut ^Cells links ^:mut ^Cells wrote ^I32 feature-mode
+                               ^I32 clamped]
   (comment "THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per")
   (comment "line, only the glyphs whose characters that box owns, in VISUAL")
   (comment "order (bidi S3), positioned in the paragraph's border box from")
@@ -1351,6 +1352,7 @@
         ^Cells lbv (new-cells)
         ^Cells ellipsis-plan (new-cells)
         ^:mut ^I32 ellipsis-once 0 ^:mut ^I32 ellipsis-glyph -1 ^:mut ^I32 ellipsis-x 0
+        ^:mut ^I32 ellipsis-line 0
         ^:mut ^I32 clip-text 0
         ^:mut ^I32 li 0]
     (tp-line-table out owner lmetrics b count lbs lheight lbase lbat lbw lbv)
@@ -1408,6 +1410,26 @@
                   (if (== (el-plan cps buf visall line-origin x0 (+ x0 (cells-at bavail 0)) rtl mark-width ellipsis-plan) 1)
                     (do (set ellipsis-glyph font)
                         (set ellipsis-x (cells-at ellipsis-plan (- (cells-len ellipsis-plan) 1)))))))))))
+    (comment "A CLAMPED PARAGRAPH'S LAST LINE TAKES THE ELLIPSIS (D1321),")
+    (comment "css-overflow-4 13.4's `block-ellipsis: auto`: after the line's")
+    (comment "content (a wrapped line's trailing space hangs and is not in it),")
+    (comment "hiding what it then overflows.")
+    (if (and (== clamped 1) (< ellipsis-glyph 0))
+      (let [^I32 last (- count 1)
+            ^I32 left (+ x0 (cells-at bstart last))
+            ^I32 room (cells-at bavail last)
+            ^I32 line-origin (+ left (pa-line-offset cps buf out last align rtl room indent))
+            ^I32 font (glyph-for (blobs-at faces pface) 8230)
+            ^I32 mark-width (lu-scale (advance (blobs-at faces pface) font) size (units-per-em (blobs-at faces pface)))
+            ^I32 vfrom (cells-at vstart last)
+            ^I32 vto (cells-at vstart (+ last 1))
+            ^Cells lastvis (new-cells)]
+        (if (> vto vfrom) (cells-append lastvis visall vfrom (- vto vfrom)))
+        (if (== (el-plan-at cps buf lastvis line-origin left (+ left room) rtl mark-width 1 ellipsis-plan) 1)
+          (do (set ellipsis-glyph font)
+              (set ellipsis-line last)
+              (set clip-text 1)
+              (set ellipsis-x (cells-at ellipsis-plan (- (cells-len ellipsis-plan) 1)))))))
     ;; An elided atomic inline hides its entire painted subtree, while its
     ;; layout, link hit areas and surrounding advances remain unchanged.
     (let [^:mut ^I32 hidden 1 ^I32 last-hidden (- (cells-len ellipsis-plan) 1)]
@@ -1549,7 +1571,11 @@
                         (cells-set texts (+ row 8) 0)
                         (if (== clip-text 1)
                           (let [^I32 eat (cells-len runs)
-                                ^I32 marker-y (+ y0 (tp-line-baseline lbase lbat lbw lbv 0 b))]
+                                ^:mut ^I32 marker-y (+ y0 (tp-line-baseline lbase lbat lbw lbv 0 b))]
+                            (if (> ellipsis-line 0)
+                              (set marker-y (+ (+ (+ y0 (cells-at ltop ellipsis-line))
+                                                  (tp-line-baseline lbase lbat lbw lbv ellipsis-line b))
+                                               (cells-at cum ellipsis-line))))
                             (cells-set texts (+ row 9) (+ eat 1))
                             (cells-push runs (el-magic)) (cells-push runs ellipsis-glyph)
                             (cells-push runs pface) (cells-push runs size) (cells-push runs colour)
@@ -1760,6 +1786,7 @@
               (do (cells-set intr (+ (* b (in-stride)) (in-min)) amin)
                   (cells-set intr (+ (* b (in-stride)) (in-max)) amax)))
             (let [^:mut ^I32 count 0
+                  ^:mut ^I32 clamped 0
                   ^Cells spots (new-cells)
                   ^:mut ^I32 banded 0
                   ^Cells hflags (new-cells)
@@ -1834,6 +1861,16 @@
                         (set count (ln-line-count out))))))
               (if (<= count 0)
                 (return 0))
+              (comment "LINE-CLAMP (B7, D1321): css-overflow-4 13.1's `max-lines`")
+              (comment "with `continue: discard` -- the lines after the Nth are")
+              (comment "not laid out at all, so the paragraph is N lines tall and")
+              (comment "their text is not drawn; the Nth line takes the ellipsis.")
+              (let [^I32 clamp-at (ut-line-clamp t rows el)]
+                (if (> clamp-at 0)
+                  (if (> count clamp-at)
+                    (do (set count clamp-at)
+                        (set clamped 1)
+                        (cells-drop out (* clamp-at 3))))))
               (ln-render-lines cps controls out)
               (if (and (== (bit-and gathered 3) 2) (== (ib-expand boxes t rows model cps owner levels letters buf out) 1))
                 (do (ln-index cps buf painted 0)
@@ -1866,7 +1903,8 @@
                                      last-base seen bface cps owner buf out
                                      levels letters flts spots b el root avail
                                      indent banded lh count hflags hglyph hyw
-                                     pface wrote up (cells-len consumed) rects feature-mode)))))))))
+                                     pface wrote up (cells-len consumed) rects feature-mode
+                                     clamped)))))))))
 
 (defn ^:pub ^I32 tp-para-lines [^Cells boxes ^Cells nodes ^Cells attrs
                                 ^Cells text ^Blob t ^Cells rows
@@ -1885,7 +1923,8 @@
                                 ^I32 avail ^I32 indent ^I32 banded ^I32 lh
                                 ^I32 count ^Cells hflags ^I32 hglyph
                                 ^I32 hyw ^I32 pface ^:mut ^Cells wrote
-                                ^Cells up ^I32 traced ^:mut ^Cells rects ^I32 feature-mode]
+                                ^Cells up ^I32 traced ^:mut ^Cells rects ^I32 feature-mode
+                                ^I32 clamped]
   (comment "What a broken paragraph's lines move. EACH BANDED LINE'S DROP")
   (comment "past a float, added to its height and every baseline after it,")
   (comment "and its own room and start; no letter spacing at a line's end")
@@ -2002,7 +2041,8 @@
         (tp-para-runs boxes nodes attrs text t rows sizes lens faces memo
                       cps owner buf out levels lmetrics lbs model b el root
                       colour count bstart bavail cum indent hflags hglyph
-                      hyw pface bface seen texts runs links wrote feature-mode)))
+                      hyw pface bface seen texts runs links wrote feature-mode
+                      clamped)))
     (return 1)))
 
 ;; ------------------------------------- the incremental pass (CP P6c, D1071)

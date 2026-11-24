@@ -192,6 +192,12 @@ func kwLen(w int32) int32 {
 	if w == 20 {
 		return 18
 	}
+	if w == 22 {
+		return 11
+	}
+	if w == 23 {
+		return 18
+	}
 	return 13
 }
 
@@ -241,7 +247,69 @@ func kwByte(w int32, k int32) int32 {
 	if w == 13 {
 		return listItemB(k)
 	}
+	if w == 22 {
+		return webkitBoxB(k)
+	}
+	if w == 23 {
+		return webkitInlineBoxB(k)
+	}
 	return tablePartB(w, k)
+}
+
+func webkitB(k int32) int32 {
+	// `-webkit-`, the eight code points both legacy words start with.
+	if k == 0 {
+		return 45
+	}
+	if k == 1 {
+		return 119
+	}
+	if k == 2 {
+		return 101
+	}
+	if k == 3 {
+		return 98
+	}
+	if k == 4 {
+		return 107
+	}
+	if k == 5 {
+		return 105
+	}
+	if k == 6 {
+		return 116
+	}
+	return 45
+}
+
+func boxB(k int32) int32 {
+	if k == 0 {
+		return 98
+	}
+	if k == 1 {
+		return 111
+	}
+	return 120
+}
+
+func webkitBoxB(k int32) int32 {
+	if k < 8 {
+		return webkitB(k)
+	}
+	return boxB(k - 8)
+}
+
+func webkitInlineBoxB(k int32) int32 {
+	if k < 8 {
+		return webkitB(k)
+	}
+	if k < 14 {
+		return inlineB(k - 8)
+	}
+	if k == 14 {
+		return 45
+	}
+	return boxB(k - 15)
 }
 
 func noneB(k int32) int32 {
@@ -759,6 +827,12 @@ func DpParse(out *port.Cells, b []byte, toks *port.Cells, from int32, to int32) 
 				} else if wordIs(b, toks, j, 12) == 1 {
 					outer = OtInline()
 					inner = ItTable()
+				} else if wordIs(b, toks, j, 22) == 1 {
+					outer = OtBlock()
+					inner = ItFlowRoot()
+				} else if wordIs(b, toks, j, 23) == 1 {
+					outer = OtInline()
+					inner = ItFlowRoot()
 				} else if wordIs(b, toks, j, 2) == 1 {
 					outer = OtBlock()
 				} else if wordIs(b, toks, j, 3) == 1 {

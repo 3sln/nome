@@ -18,6 +18,7 @@ use std::rc::Rc;
 use std::cell::RefCell;
 
 use crate::nome::annot;
+use crate::nome::cq;
 use crate::nome::generated;
 use crate::nome::bundle;
 use crate::nome::boxtree;
@@ -1219,6 +1220,9 @@ pub struct Document {
     /// WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
     /// wrote one; the float bands a pass breaks against are `pj_project`'s.
     auto_block: port::Cells,
+    /// The query containers the last layout measured (D1323), `nome.cq`'s
+    /// table: what a rule under `@container` is asked against.
+    cq: port::Cells,
     cnames: port::Cells,
     ctext: port::Cells,
     lys: Vec<(i32, port::Cells)>,
@@ -1337,6 +1341,7 @@ impl Document {
             cdt: Vec::new(),
             link_rows: port::Cells::new(),
             auto_block: port::Cells::new(),
+            cq: port::Cells::new(),
             cnames: port::Cells::new(),
             ctext: port::Cells::new(),
             lys: Vec::new(),
@@ -1699,7 +1704,34 @@ impl Engine {
         p
     }
 
+    /// One projection and, for a document with `@container` rules, SPEC 2.2's
+    /// loop one level out (D1323); see the Go host.
     fn project_stage(&self, d: &mut Document, m: Medium) -> Projection {
+        let mut p = self.project_once(d, m);
+        if !d.sheets.iter_mut().any(|s| cq::cq_any(&mut s.applies) == 1) {
+            return p;
+        }
+        for _ in 0..cq::cq_rounds() {
+            d.used();
+            let changed = {
+                let (boxes, _, _) = d.boxes.as_mut().unwrap();
+                cq::cq_measure(&mut d.cq, &mut d.nodes, boxes, &mut p.frags,
+                               &d.ut_text, &mut d.ut_rows, d.cfg.root_font_size,
+                               m.inline, m.first_room)
+            };
+            if changed == 0 {
+                break;
+            }
+            self.cascade(d);
+            d.disp = None;
+            d.pgen = None;
+            d.boxes = None;
+            p = self.project_once(d, m);
+        }
+        p
+    }
+
+    fn project_once(&self, d: &mut Document, m: Medium) -> Projection {
         self.media(d, m);
         // The viewport is the first page's page area (D1225); see the Go host.
         {
@@ -2400,8 +2432,8 @@ impl Engine {
                 cel, cmt, cdr, cdx, cdb, cpp, &mut d.cdt, cpg, ckp, ckn, rules,
                 decls, sels, src, toks,
                 owner, &mut d.ords[oi].1, applies, &mut d.nodes, &mut d.attrs,
-                &mut d.text, &mut d.slot_of, &mut reg, *tree, *origin, *ctx,
-                0, n,
+                &mut d.text, &mut d.slot_of, &mut reg, &mut d.cq, *tree, *origin,
+                *ctx, 0, n,
             );
         }
         for k in 0..d.inline.len() {

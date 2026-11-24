@@ -719,7 +719,18 @@ func TgDecode(raw int32, tracks int32) int32 {
 	return raw
 }
 
-func TgPlacement(rawstart int32, rawend int32, tracks int32, out *port.Cells) int32 {
+func tgIsLine(raw int32) int32 {
+	// Is `tg-line`'s raw answer a line -- not `auto` and not a span?
+	if raw == 0 {
+		return 0
+	}
+	if raw <= -1000000 {
+		return 0
+	}
+	return 1
+}
+
+func TgPlacementAt(rawstart int32, rawend int32, tracks int32, shift int32, out *port.Cells) int32 {
 	// A start and an end from `tg-line`, resolved against `tracks` --
 	// the axis's explicit track count, for a negative line number --
 	// as `nome.gridplace`'s two cells for one axis: the start line
@@ -729,31 +740,66 @@ func TgPlacement(rawstart int32, rawend int32, tracks int32, out *port.Cells) in
 	// two autos are auto-placed. An end not after its start is
 	// ignored, the specification's `swap` and `drop` rules reduced to
 	// the cases a span of one covers.
+	//
+	// A LINE MAY BE BEFORE LINE 1 (D1320, css-grid-2 §8.3.1/§8.4): a
+	// negative line counting back past the explicit start, or a span
+	// back from a line, reaches lines nought and below, which are the
+	// implicit grid's. `shift` is added to every definite line so a
+	// caller can count them from a base of its own -- `rd-grid-widths`
+	// passes `tg-before-base` and moves the grid once it knows how far
+	// back its items reach. A line still below 1 after the shift is
+	// clamped to it, which is a grid reaching further back than the
+	// base allows.
 	var start int32 = TgDecode(rawstart, tracks)
 	var end int32 = TgDecode(rawend, tracks)
+	var sline int32 = tgIsLine(rawstart)
+	var eline int32 = tgIsLine(rawend)
 	var line int32 = 0
+	var definite int32 = 0
 	var span int32 = 1
-	if start > 0 {
+	if sline == 1 {
 		line = start
-		if end > start {
-			span = end - start
+		definite = 1
+		if eline == 1 {
+			if end > start {
+				span = end - start
+			}
 		}
-		if end < 0 {
+		if rawend <= -1000000 {
 			span = 0 - end
 		}
 	} else {
-		if start < 0 {
+		if rawstart <= -1000000 {
 			span = 0 - start
 		}
-		if end > 0 {
-			if (end - span) > 0 {
-				line = end - span
-			}
+		if eline == 1 {
+			line = end - span
+			definite = 1
+		}
+	}
+	if definite == 1 {
+		line += shift
+		if line < 1 {
+			line = 1
 		}
 	}
 	port.CellsPush(out, line)
 	port.CellsPush(out, span)
 	return line
+}
+
+func TgPlacement(rawstart int32, rawend int32, tracks int32, out *port.Cells) int32 {
+	// `tg-placement-at` counted from line 1: a line before it is 1.
+	return TgPlacementAt(rawstart, rawend, tracks, 0, out)
+}
+
+func TgBeforeBase() int32 {
+	// How far back a grid's items may reach before its explicit grid
+	// (D1320): the base `rd-grid-widths` places against, so line 1 is
+	// `1 + tg-before-base` until the grid is moved. css-grid-2 §8.4
+	// lets a UA limit the implicit grid; a thousand tracks is that limit
+	// on the start side.
+	return 1000
 }
 
 func tgVals(raw int32, vals *port.Cells) int32 {
@@ -799,18 +845,18 @@ func tgVals(raw int32, vals *port.Cells) int32 {
 	return 0
 }
 
-func TgPlace(rawstart int32, rawend int32, tracks int32, lines *port.Cells, vals *port.Cells, out *port.Cells) int32 {
+func TgPlaceAt(rawstart int32, rawend int32, tracks int32, shift int32, lines *port.Cells, vals *port.Cells, out *port.Cells) int32 {
 	// `tg-placement` for a pair that may name a line: against
 	// `lines`, the axis's named lines as `nome.gridline` wants them
 	// (a name id and a line, ascending), by `gl-start`, `gl-end` and
 	// `gl-span-size` -- which carry §8.3's whole search, the implicit
 	// lines that are all assumed to have a name there are not enough
 	// of, and a span's direction. A pair with no name in it goes the
-	// way it always went. A start before line 1 is moved to it: there
-	// are no implicit tracks before the explicit grid here (P4.2).
+	// way it always went. A line before line 1 is the implicit grid's
+	// (D1320): `shift` is added as `tg-placement-at` adds it.
 	if TgIsNamed(rawstart) == 0 {
 		if TgIsNamed(rawend) == 0 {
-			return TgPlacement(rawstart, rawend, tracks, out)
+			return TgPlacementAt(rawstart, rawend, tracks, shift, out)
 		}
 	}
 	port.CellsDrop(vals, 0)
@@ -822,7 +868,7 @@ func TgPlace(rawstart int32, rawend int32, tracks int32, lines *port.Cells, vals
 	if gridline.GlPlaced(lines, tracks, vals) == 1 {
 		var first int32 = gridline.GlStart(lines, tracks, vals)
 		var last int32 = gridline.GlEnd(lines, tracks, vals)
-		var line int32 = first
+		var line int32 = first + shift
 		if line < 1 {
 			line = 1
 		}
@@ -834,6 +880,11 @@ func TgPlace(rawstart int32, rawend int32, tracks int32, lines *port.Cells, vals
 	port.CellsPush(out, 0)
 	port.CellsPush(out, howfar)
 	return 0
+}
+
+func TgPlace(rawstart int32, rawend int32, tracks int32, lines *port.Cells, vals *port.Cells, out *port.Cells) int32 {
+	// `tg-place-at` counted from line 1: a line before it is 1.
+	return TgPlaceAt(rawstart, rawend, tracks, 0, lines, vals, out)
 }
 
 func TgRecord(arena *port.Cells, key int32, out *port.Cells) int32 {
@@ -867,6 +918,49 @@ func TgNamesKey(box int32, axis int32) int32 {
 	return -4000000 - box
 }
 
+func TgSubgridKey(box int32) int32 {
+	// Where an axis's `subgrid` is recorded (D1322): a column one under
+	// `-6000000 - b`, a row one under `-7000000 - b`, one track of
+	// four cells `1 0 0 0` -- a flag in `tg-record`'s shape.
+	return -6000000 - box
+}
+
+func TgHas(arena *port.Cells, key int32) int32 {
+	arenaV := arena.V
+	// How many tracks the record under `key` has, nought for none --
+	// `tg-record` without the copy.
+	var total int32 = int32(len(arenaV))
+	var at int32 = 0
+	for at < total {
+		var who int32 = arenaV[at]
+		var count int32 = arenaV[at+1]
+		if who == key {
+			return count
+		}
+		at = (at + 2) + (count * 4)
+	}
+	return 0
+}
+
+func tgIsSubgrid(b []byte, toks *port.Cells, from int32, end int32) int32 {
+	// Does a track list start with the keyword `subgrid` (css-grid-2
+	// §9.1, `subgrid <line-name-list>?`)?
+	var i int32 = from
+	for i < end {
+		var kind int32 = tgKind(toks, i)
+		if kind == csstokens.CtIdent() {
+			return tgWord(b, tgAt(toks, i), tgSpan(toks, i), 7, 115, 117, 98, 103)
+		}
+		if kind != csstokens.CtWhitespace() {
+			if kind != csstokens.CtComment() {
+				return 0
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
 func TgEmit(b []byte, toks *port.Cells, from int32, end int32, ctx *port.Cells, key int32, names *port.Cells, text *port.Cells, out *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, pair *port.Cells, tracks *port.Cells, lines *port.Cells) int32 {
 	// What a host does with one track-list property: read it and
 	// append its record to the arena `out` under `key`, and -- for a
@@ -875,6 +969,24 @@ func TgEmit(b []byte, toks *port.Cells, from int32, end int32, ctx *port.Cells, 
 	// appends nothing. The arenas after `out` are scratch.
 	port.CellsDrop(tracks, 0)
 	port.CellsDrop(lines, 0)
+	// A SUBGRIDDED TEMPLATE (D1322) has no tracks of its own -- §9.1,
+	// they are the parent's over its span -- so what is recorded is
+	// that it is one, for `rd-grid-widths` to ask of a grid item.
+	if key > -1000000 {
+		if tgIsSubgrid(b, toks, from, end) == 1 {
+			var sk int32 = TgSubgridKey(key)
+			if key < 0 {
+				sk = -7000000 - (-1 - key)
+			}
+			port.CellsPush(out, sk)
+			port.CellsPush(out, 1)
+			port.CellsPush(out, 1)
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+			return 0
+		}
+	}
 	var got int32 = TgTracks(b, toks, from, end, ctx, prog, ops, stack, pair, tracks, names, text, lines)
 	var c int32 = 0
 	if got <= 0 {

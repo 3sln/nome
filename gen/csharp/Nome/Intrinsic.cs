@@ -322,6 +322,10 @@ public static class Intrinsic {
         return 0;
     }
     public static int InFill(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box) {
+        // `in-fill-c` with no box size-contained.
+        return InFillC(boxes, kids, facts, model, intr, nome.Port.BytesBlob(nome.Port.NewBytes()), nome.Port.NewCells(), box);
+    }
+    public static int InFillC(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, byte[] t, nome.Port.Cells rows, int box) {
         // Every box's two sizes, written into the arena bottom-up, so that a
         // later pass can read one box's minimum without walking the tree
         // again -- which is what `bl-layout` does when it asks whether a box
@@ -336,8 +340,24 @@ public static class Intrinsic {
         int k = 0;
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
-            InFill(boxes, kids, facts, model, intr, kid);
+            InFillC(boxes, kids, facts, model, intr, t, rows, kid);
             k += 1;
+        }
+        // INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that
+        // is a query container is sized in its inline axis `as if it had
+        // no content`, so its content size is nought at both ends -- which
+        // is what keeps a container query from moving the size it reads. A
+        // definite width is still its own, below.
+        if (nome.Port.CellsLen(rows) > 0) {
+            int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+            if (el >= 0) {
+                if (Usedtext.UtContainerType(t, rows, el) > 0) {
+                    if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1) {
+                        InSet(intr, box, 0, 0);
+                        return 0;
+                    }
+                }
+            }
         }
         if (Para.PaContext(boxes, kids, facts, box) == 1) {
             int ratioMin = Aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMin()));

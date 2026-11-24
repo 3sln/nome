@@ -518,8 +518,23 @@ public static class Usedtext {
     public static int UsBackgroundAttachment() {
         return 178;
     }
+    public static int UsLineClamp() {
+        return 179;
+    }
+    public static int UsWebkitLineClamp() {
+        return 180;
+    }
+    public static int UsWebkitBoxOrient() {
+        return 181;
+    }
+    public static int UsContainerType() {
+        return 182;
+    }
+    public static int UsContainerName() {
+        return 183;
+    }
     public static int UtExtraCount() {
-        return 46;
+        return 51;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -657,6 +672,21 @@ public static class Usedtext {
         if (field == 45) {
             return Props.PropBackgroundAttachment();
         }
+        if (field == 46) {
+            return Props.PropLineClamp();
+        }
+        if (field == 47) {
+            return Props.PropWebkitLineClamp();
+        }
+        if (field == 48) {
+            return Props.PropWebkitBoxOrient();
+        }
+        if (field == 49) {
+            return Props.PropContainerType();
+        }
+        if (field == 50) {
+            return Props.PropContainerName();
+        }
         return Props.PropColumnSpan();
     }
     public static int UtExtraField(int prop) {
@@ -686,6 +716,21 @@ public static class Usedtext {
         }
         if (prop == Props.PropBackgroundAttachment()) {
             return 45;
+        }
+        if (prop == Props.PropLineClamp()) {
+            return 46;
+        }
+        if (prop == Props.PropWebkitLineClamp()) {
+            return 47;
+        }
+        if (prop == Props.PropWebkitBoxOrient()) {
+            return 48;
+        }
+        if (prop == Props.PropContainerType()) {
+            return 49;
+        }
+        if (prop == Props.PropContainerName()) {
+            return 50;
         }
         if (prop == Props.PropFilter()) {
             return 36;
@@ -2080,6 +2125,162 @@ public static class Usedtext {
             return none;
         }
         return v;
+    }
+    public static int UtCqFold(int c) {
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    public static int UtCqWordIs(byte[] t, int at, int end, int which) {
+        // Is `t[at, end)` the word `size` (0), `inline-size` (1) or `none`
+        // (2), ASCII case-insensitively? Spelled from the end, since
+        // `inline-size` ends with `size`.
+        int n = end - at;
+        if (which == 2) {
+            if (n != 4) {
+                return 0;
+            }
+            if (UtCqFold(nome.Port.BlobU8(t, at)) != 110) {
+                return 0;
+            }
+            if (UtCqFold(nome.Port.BlobU8(t, at + 1)) != 111) {
+                return 0;
+            }
+            if (UtCqFold(nome.Port.BlobU8(t, at + 2)) != 110) {
+                return 0;
+            }
+            if (UtCqFold(nome.Port.BlobU8(t, at + 3)) != 101) {
+                return 0;
+            }
+            return 1;
+        }
+        if (which == 0) {
+            if (n != 4) {
+                return 0;
+            }
+        }
+        if (which == 1) {
+            if (n != 11) {
+                return 0;
+            }
+        }
+        if (UtCqFold(nome.Port.BlobU8(t, end - 4)) != 115) {
+            return 0;
+        }
+        if (UtCqFold(nome.Port.BlobU8(t, end - 3)) != 105) {
+            return 0;
+        }
+        if (UtCqFold(nome.Port.BlobU8(t, end - 2)) != 122) {
+            return 0;
+        }
+        if (UtCqFold(nome.Port.BlobU8(t, end - 1)) != 101) {
+            return 0;
+        }
+        if (which == 1) {
+            if (UtCqFold(nome.Port.BlobU8(t, at)) != 105) {
+                return 0;
+            }
+            if (UtCqFold(nome.Port.BlobU8(t, at + 1)) != 110) {
+                return 0;
+            }
+            if (UtCqFold(nome.Port.BlobU8(t, at + 2)) != 108) {
+                return 0;
+            }
+            if (UtCqFold(nome.Port.BlobU8(t, at + 3)) != 105) {
+                return 0;
+            }
+            if (UtCqFold(nome.Port.BlobU8(t, at + 4)) != 110) {
+                return 0;
+            }
+            if (UtCqFold(nome.Port.BlobU8(t, at + 5)) != 101) {
+                return 0;
+            }
+            if (nome.Port.BlobU8(t, at + 6) != 45) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    public static int UtCqSpace(int c) {
+        if (c == 32) {
+            return 1;
+        }
+        if (c == 9) {
+            return 1;
+        }
+        if (c == 10) {
+            return 1;
+        }
+        if (c == 12) {
+            return 1;
+        }
+        if (c == 13) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int UtContainerType(byte[] t, nome.Port.Cells rows, int el) {
+        // `el`'s `container-type` as the table's code: 2 for `size`, 1 for
+        // `inline-size`, 0 for `normal` (and `scroll-state` alone, which
+        // is no size container).
+        int i = UtAt(rows, el, UsContainerType());
+        if (i < 0) {
+            return 0;
+        }
+        int from = nome.Port.CellsAt(rows, i);
+        int to = from + nome.Port.CellsAt(rows, i + 1);
+        int j = from;
+        int kind = 0;
+        while (j < to) {
+            if (UtCqSpace(nome.Port.BlobU8(t, j)) == 1) {
+                j += 1;
+            } else {
+                int e = j;
+                while ((e < to) && (UtCqSpace(nome.Port.BlobU8(t, e)) == 0)) {
+                    e += 1;
+                }
+                if (UtCqWordIs(t, j, e, 0) == 1) {
+                    kind = 2;
+                }
+                if (UtCqWordIs(t, j, e, 1) == 1) {
+                    kind = 1;
+                }
+                j = e;
+            }
+        }
+        return kind;
+    }
+    public static int UtLineClamp(byte[] t, nome.Port.Cells rows, int el) {
+        // B7 (D1321): how many lines `el`'s own lines stop at, or 0 for
+        // none. `line-clamp: N` (css-overflow-4 13.1, its `max-lines`),
+        // else the legacy `-webkit-line-clamp: N` -- which 13.2 makes
+        // `continue: -webkit-legacy`, a clamp ONLY on a `-webkit-box` or
+        // `-webkit-inline-box` whose `-webkit-box-orient` is `vertical`.
+        long own = UtInteger(t, rows, el, UsLineClamp());
+        if (own >= ((long) 1)) {
+            if (own <= ((long) 2147483647)) {
+                return (int) own;
+            }
+        }
+        if (UtAt(rows, el, UsWebkitLineClamp()) < 0) {
+            return 0;
+        }
+        if (UtWord(t, rows, el, UsDisplay(), Kwtable.KwtLegacyBox()) < 0) {
+            return 0;
+        }
+        if (UtWord(t, rows, el, UsWebkitBoxOrient(), Kwtable.KwtBoxOrient()) != 1) {
+            return 0;
+        }
+        long legacy = UtInteger(t, rows, el, UsWebkitLineClamp());
+        if (legacy >= ((long) 1)) {
+            if (legacy <= ((long) 2147483647)) {
+                return (int) legacy;
+            }
+        }
+        return 0;
     }
     public static int UtClipActive(byte[] t, nome.Port.Cells rows, int el) {
         int from = UtFrom(t, rows, el, UsClipPath());

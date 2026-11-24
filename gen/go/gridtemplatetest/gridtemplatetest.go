@@ -214,6 +214,26 @@ func TestANegativePlacement(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(o, 3), 2, "spanning two")
 }
 
+func TestAPlacementBeforeLine1(t *testing.T) {
+	// D1320: against a 2-track grid counted from a base of 10, a line
+	// before line 1 is still a line -- css-grid-2 §8.3.1/§8.4.
+	var o *port.Cells = port.NewCells()
+	gridtemplate.TgPlacementAt(-4, 0, 2, 10, o)
+	gridtemplate.TgPlacementAt(-1000002, 1, 2, 10, o)
+	gridtemplate.TgPlacementAt(0, 1, 2, 10, o)
+	gridtemplate.TgPlacementAt(2, 0, 2, 10, o)
+	gridtemplate.TgPlacementAt(-1000002, 0, 2, 10, o)
+	gridtemplate.TgPlacementAt(-40, 0, 2, 10, o)
+	port.AssertEq(t, port.CellsAt(o, 0), 10, "-4 on two tracks is line 0, 10 from the base")
+	port.AssertEq(t, port.CellsAt(o, 1), 1, "spanning one")
+	port.AssertEq(t, port.CellsAt(o, 2), 9, "span 2 / 1 starts at line -1")
+	port.AssertEq(t, port.CellsAt(o, 3), 2, "spanning two")
+	port.AssertEq(t, port.CellsAt(o, 4), 10, "auto / 1 is line 0 to 1")
+	port.AssertEq(t, port.CellsAt(o, 6), 12, "a positive line is moved by the base")
+	port.AssertEq(t, port.CellsAt(o, 8), 0, "a span alone is still auto-placed")
+	port.AssertEq(t, port.CellsAt(o, 10), 1, "past the base it is clamped to 1")
+}
+
 func areasOf(b []byte, names *port.Cells, text *port.Cells, out *port.Cells) int32 {
 	var toks *port.Cells = port.NewCells()
 	csstokens.CssTokenize(toks, b)

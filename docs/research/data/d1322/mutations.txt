@@ -1,0 +1,6 @@
+M1 a subgrid contributes itself, not its items: RED -- rc=1; subgrid: its items size the parent's auto column
+M2 the leading edge is not taken off the first track: SURVIVED -- rc=1; # nome/round | round/round.go:2708:6: lead declared and not used | Error while executing task: engine
+M3 a normal gap is the subgrid's own nought: RED -- rc=1; subgrid: and the parent's gap is its gap
+M4 subgrid is never read: RED -- rc=1; subgrid: a subgrid's items sit in the parent's columns | subgrid: its padding is a margin on the items at that edge | subgrid: its items size the parent's auto column | subgrid: and the parent's gap is its gap
+M5 a subgrid keeps no tracks of its parent: RED -- rc=1; subgrid: a subgrid's items sit in the parent's columns | subgrid: its padding is a margin on the items at that edge | subgrid: its items size the parent's auto column | subgrid: and the parent's gap is its gap
+M2 the leading edge is not taken off the first track (rerun: the first spelling left `lead` unused and did not compile): RED -- rc=1; subgrid: its padding is a margin on the items at that edge

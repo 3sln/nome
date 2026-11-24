@@ -1,0 +1,304 @@
+;; B7 (D1323): container queries, css-conditional-5 9 and css-contain-3.
+;;
+;; `@container [<name>] <condition>` holds for an ELEMENT, not for a sheet:
+;; it asks about the element's nearest ancestor QUERY CONTAINER -- one whose
+;; `container-type` is `size` or `inline-size`, and whose `container-name`
+;; lists the name if a name is given -- and evaluates the condition's size
+;; features against that container's CONTENT BOX. So `nome.conds` marks a
+;; rule under one 2 (deferred) and the cascade asks `cq-rule-holds` for each
+;; element the rule's selector matched.
+;;
+;; THE SIZES ARE THE LAST LAYOUT'S. A container's size is a layout fact and
+;; the cascade runs before layout, so the hosts run the projection, measure
+;; the containers (`cq-measure`) and, where that changed the table, cascade
+;; and project again (SPEC 2.2's loop, one level out). The first cascade
+;; sees no containers, so every container query is false there -- an
+;; ancestor without a size is no query container, the specification's
+;; `unknown`. In paged media the size is the container's FIRST FRAGMENT's.
+;;
+;; CONTAINMENT IS WHAT MAKES IT A FIXPOINT AND NOT A GUESS: `inline-size`
+;; containment sizes the container's inline axis as if it were empty
+;; (`nome.intrinsic`), so what a query changes inside it cannot change the
+;; size the query read. A `size` container's block size is still its laid-out
+;; one here (left: block-size containment), so a block-size query can move
+;; what it measured; the hosts cap the loop.
+;;
+;; THE TABLE, `cq`: a head of four cells -- the root font size, the viewport's
+;; width and height (a query's `rem` and `vw`), the node count -- then five
+;; cells a node: the container type (0 none, 1 inline-size, 2 size), the
+;; content box's inline and block size (LayoutUnits), where its names start
+;; and how many, the names being hashes after the rows.
+(ns nome.cq
+  (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i64 i32 mul64
+                               add64 shr64]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop blob-u8]]
+            [nome.dom :refer [node-count node-at nf-parent]]
+            [nome.boxtree :refer [bx-count bx-at bf-el]]
+            [nome.fragment :refer [fr-stride ff-box ff-inline-size
+                                   ff-block-size ff-mode ff-padding ff-border]]
+            [nome.wm :refer [wm-vertical]]
+            [nome.sheet :refer [rule-at rf-kind rf-parent rf-name rf-prelude
+                                rf-prelude-end rk-at at-is-container]]
+            [nome.media :refer [parse-media matches md-container]]
+            [nome.cssvalues :refer [ctx-fill]]
+            [nome.csstokens :refer [ct-ident ct-whitespace ct-comment]]
+            [nome.usedtext :refer [ut-at us-container-name ut-cq-fold ut-cq-word-is
+                                   ut-cq-space ut-container-type]]
+            [nome.conds :refer [cd-applies]]
+            [kin.lang :refer [defn return let set while if comment do and or
+                              + - * < > <= >= == != quot bit-xor]]))
+
+(defn ^:pub ^I32 cq-head [] (return 4))
+(defn ^:pub ^I32 cq-rounds []
+  (comment "How many times the hosts cascade and project again for a")
+  (comment "changed table, after the first projection: a container nested")
+  (comment "in a container settles a round later than its parent, and a")
+  (comment "`size` container's block-size query can move what it measured.")
+  (return 4))
+(defn ^:pub ^I32 cq-stride [] (return 5))
+
+(defn ^I32 cq-hash [^Blob t ^I32 at ^I32 end]
+  (comment "A name's bytes as one number: a `<custom-ident>` is compared")
+  (comment "case-SENSITIVELY, so the bytes are taken as they are. Wrapping")
+  (comment "64-bit multiply-adds folded to 32 bits, as `cw-hash-blob` does.")
+  (let [^:mut ^I64 h (i64 1469598103)
+        ^:mut ^I32 j at]
+    (while (< j end)
+      (do (set h (add64 (mul64 h (i64 16777619)) (i64 (blob-u8 t j))))
+          (set j (+ j 1))))
+    (return (i32 (bit-xor h (shr64 h 32))))))
+
+(defn ^I32 cq-names-of [^Blob t ^Cells rows ^I32 el ^:mut ^Cells names]
+  (comment "`el`'s `container-name` idents, each hashed onto `names`;")
+  (comment "`none` is none. Answers how many.")
+  (let [^I32 i (ut-at rows el (us-container-name))]
+    (if (< i 0)
+      (return 0))
+    (let [^I32 from (cells-at rows i)
+          ^I32 to (+ from (cells-at rows (+ i 1)))
+          ^:mut ^I32 j from
+          ^:mut ^I32 n 0]
+      (while (< j to)
+        (if (== (ut-cq-space (blob-u8 t j)) 1)
+          (set j (+ j 1))
+          (let [^:mut ^I32 e j]
+            (while (and (< e to) (== (ut-cq-space (blob-u8 t e)) 0))
+              (set e (+ e 1)))
+            (if (== (ut-cq-word-is t j e 2) 0)
+              (do (cells-push names (cq-hash t j e))
+                  (set n (+ n 1))))
+            (set j e))))
+      (return n))))
+
+(defn ^I32 cq-edge [^Cells frags ^I32 at ^I32 k]
+  (comment "One physical padding-or-border cell, nought where a synthetic")
+  (comment "fragment has none (-1).")
+  (let [^I32 v (cells-at frags (+ at k))]
+    (if (< v 0)
+      (return 0))
+    (return v)))
+
+(defn ^:pub ^I32 cq-measure [^:mut ^Cells cq ^Cells nodes ^Cells boxes
+                             ^Cells frags ^Blob t ^Cells rows ^I32 root
+                             ^I32 vw ^I32 vh]
+  (comment "Every query container's type, names and content box from a")
+  (comment "projection's fragments -- each element's first -- into `cq`.")
+  (comment "Answers 1 when the table changed, which is when the hosts")
+  (comment "cascade and project again, and 0 when it is what it was.")
+  (let [^I32 nn (node-count nodes)
+        ^Cells next (new-cells)
+        ^Cells names (new-cells)
+        ^:mut ^I32 any 0
+        ^:mut ^I32 i 0]
+    (cells-push next root)
+    (cells-push next vw)
+    (cells-push next vh)
+    (cells-push next nn)
+    (while (< i (* nn (cq-stride)))
+      (do (cells-push next 0)
+          (set i (+ i 1))))
+    (comment "THE TYPES AND NAMES FIRST, from the cascade this layout ran on.")
+    (set i 0)
+    (while (< i nn)
+      (do (let [^I32 kind (ut-container-type t rows i)]
+            (if (> kind 0)
+              (let [^I32 row (+ (cq-head) (* i (cq-stride)))
+                    ^I32 first (cells-len names)
+                    ^I32 n (cq-names-of t rows i names)]
+                (set any 1)
+                (cells-set next row kind)
+                (cells-set next (+ row 1) -1)
+                (cells-set next (+ row 2) -1)
+                (cells-set next (+ row 3) first)
+                (cells-set next (+ row 4) n))))
+          (set i (+ i 1))))
+    (comment "THEN EACH CONTAINER'S FIRST FRAGMENT, its content box.")
+    (if (== any 1)
+      (let [^I32 nf (quot (cells-len frags) (fr-stride))
+            ^:mut ^I32 f 0]
+        (while (< f nf)
+          (do (let [^I32 at (* f (fr-stride))
+                    ^I32 box (cells-at frags (+ at (ff-box)))]
+                (if (and (>= box 0) (< box (bx-count boxes)))
+                  (let [^I32 el (bx-at boxes box (bf-el))]
+                    (if (and (>= el 0) (< el nn))
+                      (let [^I32 row (+ (cq-head) (* el (cq-stride)))]
+                        (if (and (> (cells-at next row) 0) (< (cells-at next (+ row 1)) 0))
+                          (let [^I32 pad (+ at (ff-padding))
+                                ^I32 bor (+ at (ff-border))
+                                ^I32 across (+ (+ (cq-edge frags pad 1) (cq-edge frags pad 3))
+                                               (+ (cq-edge frags bor 1) (cq-edge frags bor 3)))
+                                ^I32 down (+ (+ (cq-edge frags pad 0) (cq-edge frags pad 2))
+                                             (+ (cq-edge frags bor 0) (cq-edge frags bor 2)))
+                                ^:mut ^I32 ie across
+                                ^:mut ^I32 be down]
+                            (if (== (wm-vertical (cells-at frags (+ at (ff-mode)))) 1)
+                              (do (set ie down)
+                                  (set be across)))
+                            (let [^:mut ^I32 inl (- (cells-at frags (+ at (ff-inline-size))) ie)
+                                  ^:mut ^I32 blk (- (cells-at frags (+ at (ff-block-size))) be)]
+                              (if (< inl 0) (set inl 0))
+                              (if (< blk 0) (set blk 0))
+                              (cells-set next (+ row 1) inl)
+                              (cells-set next (+ row 2) blk))))))))
+              (set f (+ f 1)))))))
+    (comment "A CONTAINER WITH NO FRAGMENT (`display: none` inside it, say)")
+    (comment "has no size, and is no query container: the specification's")
+    (comment "`unknown`, every condition against it false.")
+    (let [^I32 base (cells-len next)
+          ^:mut ^I32 k 0]
+      (while (< k nn)
+        (do (let [^I32 row (+ (cq-head) (* k (cq-stride)))]
+              (if (> (cells-at next row) 0)
+                (do (if (< (cells-at next (+ row 1)) 0)
+                      (cells-set next row 0))
+                    (cells-set next (+ row 3) (+ base (cells-at next (+ row 3)))))))
+            (set k (+ k 1))))
+      (set k 0)
+      (while (< k (cells-len names))
+        (do (cells-push next (cells-at names k))
+            (set k (+ k 1)))))
+    (comment "AND WHETHER ANYTHING MOVED.")
+    (let [^:mut ^I32 same 1
+          ^:mut ^I32 j 0]
+      (if (!= (cells-len next) (cells-len cq))
+        (set same 0))
+      (while (and (== same 1) (< j (cells-len next)))
+        (do (if (!= (cells-at next j) (cells-at cq j))
+              (set same 0))
+            (set j (+ j 1))))
+      (if (== same 1)
+        (return 0))
+      (cells-drop cq 0)
+      (set j 0)
+      (while (< j (cells-len next))
+        (do (cells-push cq (cells-at next j))
+            (set j (+ j 1))))
+      (return 1))))
+
+(defn ^:pub ^I32 cq-any [^Cells applies]
+  (comment "Does a sheet hold a rule under `@container` (a mark of 2)?")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len applies))
+      (do (if (== (cells-at applies i) 2)
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 cq-tok-kind [^Cells toks ^I32 i] (return (cells-at toks i)))
+
+(defn ^I32 cq-skip [^Cells toks ^I32 i ^I32 to]
+  (comment "The first token at or after `i` that is not white space or a")
+  (comment "comment -- cell offsets, three a token.")
+  (let [^:mut ^I32 j i]
+    (while (< j to)
+      (let [^I32 k (cq-tok-kind toks j)]
+        (if (and (!= k (ct-whitespace)) (!= k (ct-comment)))
+          (return j))
+        (set j (+ j 3))))
+    (return to)))
+
+(defn ^I32 cq-is-not [^Blob b ^Cells toks ^I32 i]
+  (comment "Is the ident at `i` the keyword `not`, which a condition may")
+  (comment "start with and a container name may not be?")
+  (let [^I32 at (cells-at toks (+ i 1))
+        ^I32 n (cells-at toks (+ i 2))]
+    (if (!= n 3) (return 0))
+    (if (!= (ut-cq-fold (blob-u8 b at)) 110) (return 0))
+    (if (!= (ut-cq-fold (blob-u8 b (+ at 1))) 111) (return 0))
+    (if (!= (ut-cq-fold (blob-u8 b (+ at 2))) 116) (return 0))
+    (return 1)))
+
+(defn ^I32 cq-container-of [^Cells cq ^Cells nodes ^I32 el ^I32 named ^I32 name]
+  (comment "`el`'s query container: the nearest ancestor that is one and,")
+  (comment "if the query names one, lists the name (css-conditional-5 9.1).")
+  (comment "Its node, or -1.")
+  (if (< (cells-len cq) (cq-head))
+    (return -1))
+  (let [^I32 nn (cells-at cq 3)
+        ^:mut ^I32 a (node-at nodes el (nf-parent))]
+    (while (>= a 0)
+      (do (if (< a nn)
+            (let [^I32 row (+ (cq-head) (* a (cq-stride)))]
+              (if (> (cells-at cq row) 0)
+                (do (if (== named 0)
+                      (return a))
+                    (let [^I32 from (cells-at cq (+ row 3))
+                          ^I32 n (cells-at cq (+ row 4))
+                          ^:mut ^I32 k 0]
+                      (while (< k n)
+                        (do (if (== (cells-at cq (+ from k)) name)
+                              (return a))
+                            (set k (+ k 1)))))))))
+          (set a (node-at nodes a (nf-parent)))))
+    (return -1)))
+
+(defn ^I32 cq-one [^Cells cq ^Cells nodes ^Cells rules ^Blob b ^Cells toks
+                   ^I32 r ^I32 el]
+  (comment "Does at-rule `r`'s `@container` prelude hold for `el`?")
+  (let [^I32 to (rule-at rules r (rf-prelude-end))
+        ^:mut ^I32 from (cq-skip toks (rule-at rules r (rf-prelude)) to)
+        ^:mut ^I32 named 0
+        ^:mut ^I32 name 0]
+    (if (< from to)
+      (if (== (cq-tok-kind toks from) (ct-ident))
+        (if (== (cq-is-not b toks from) 0)
+          (let [^I32 at (cells-at toks (+ from 1))]
+            (set named 1)
+            (set name (cq-hash b at (+ at (cells-at toks (+ from 2)))))
+            (set from (+ from 3))))))
+    (let [^I32 c (cq-container-of cq nodes el named name)]
+      (if (< c 0)
+        (return 0))
+      (let [^I32 row (+ (cq-head) (* c (cq-stride)))
+            ^:mut ^I32 h -1
+            ^Cells medium (new-cells)
+            ^Cells ctx (new-cells)
+            ^Cells prog (new-cells)
+            ^Cells stack (new-cells)]
+        (if (== (cells-at cq row) 2)
+          (set h (cells-at cq (+ row 2))))
+        (md-container medium (cells-at cq (+ row 1)) h)
+        (ctx-fill ctx (cells-at cq 0) (cells-at cq 0) 0 0 0 0
+                  (cells-at cq 1) (cells-at cq 2) 0)
+        (if (== (parse-media prog (new-cells) (new-cells) b toks from to) 0)
+          (return 0))
+        (return (matches stack prog medium ctx))))))
+
+(defn ^:pub ^I32 cq-rule-holds [^Cells cq ^Cells applies ^Cells rules ^Blob b
+                                ^Cells toks ^Cells nodes ^I32 rule ^I32 el]
+  (comment "Does a style rule apply to `el` as far as its `@container`")
+  (comment "ancestors go? 1 for a rule under none -- the mark is not 2 --")
+  (comment "and for one under conditions that all hold; nested `@container`")
+  (comment "rules each ask their own container.")
+  (if (!= (cd-applies applies rule) 2)
+    (return 1))
+  (let [^:mut ^I32 r (rule-at rules rule (rf-parent))]
+    (while (> r 0)
+      (do (if (== (rule-at rules r (rf-kind)) (rk-at))
+            (if (== (at-is-container b toks (rule-at rules r (rf-name))) 1)
+              (if (== (cq-one cq nodes rules b toks r el) 0)
+                (return 0))))
+          (set r (rule-at rules r (rf-parent)))))
+    (return 1)))

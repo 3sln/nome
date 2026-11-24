@@ -4316,7 +4316,27 @@ pub(crate) fn bl_grid_row_collapsed(model: &mut crate::port::Cells, gtab: i32, g
     if row >= gexp {
         return 0;
     }
-    return crate::port::cells_at(model, ((gtab + 1) + (gexp * 4)) + (4 + row));
+    // A FLAG OF 2 IS AN IMPLICIT ROW the table holds as its own track
+    // (D1320, `bl-grid-row-implicit`), which is no collapsed one.
+    if crate::port::cells_at(model, ((gtab + 1) + (gexp * 4)) + (4 + row)) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_grid_row_implicit(model: &mut crate::port::Cells, gtab: i32, gexp: i32, row: i32) -> i32 {
+    // Is row `row` implicit (D1320)? Past the table's tracks it is, and
+    // so is a row the table holds before the explicit grid, or after it
+    // for a `grid-auto-rows` pattern, flagged 2 by `rd-grid-widths`.
+    if gtab < 0 {
+        return 1;
+    }
+    if row >= gexp {
+        return 1;
+    }
+    if crate::port::cells_at(model, ((gtab + 1) + (gexp * 4)) + (4 + row)) == 2 {
+        return 1;
+    }
+    return 0;
 }
 pub(crate) fn bl_grid_single(kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, row: i32) -> i32 {
     // Whether no item spans into or out of `row`, of the `count` items
@@ -4527,7 +4547,7 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
             // 1fr` is a share only §12.7 over every row would
             // decide, so it is sized by its content here.
             if maxk == gt_flex() {
-                if gi < gexp {
+                if bl_grid_row_implicit(model, gtab, gexp, gi) == 0 {
                     fsum += maxv;
                 } else {
                     rigid += crate::port::cells_at(cands, gi);
@@ -4544,7 +4564,7 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
                     let mut fj: i32 = 0;
                     while fj < gexp {
                         let fat: i32 = (gtab + 1) + (fj * 4);
-                        if crate::port::cells_at(model, fat + 2) == gt_flex() {
+                        if (crate::port::cells_at(model, fat + 2) == gt_flex()) && (bl_grid_row_implicit(model, gtab, gexp, fj) == 0) {
                             let share: i32 = (left * crate::port::cells_at(model, fat + 3)) / fsum;
                             if share > crate::port::cells_at(cands, fj) {
                                 crate::port::cells_set(cands, fj, share);

@@ -69,6 +69,9 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("wavy")[..], 0, 4, kwt_decoration_style()), 4, "and ends at wavy");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("a")[..], 0, 1, kwt_link_attr()), 0, "link-attr starts at a");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("href")[..], 0, 4, kwt_link_attr()), 1, "and ends at href");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("-webkit-inline-box")[..], 0, 18, kwt_legacy_box()), 1, "legacy-box ends at -webkit-inline-box");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("vertical")[..], 0, 8, kwt_box_orient()), 1, "box-orient has vertical second");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("block-axis")[..], 0, 10, kwt_box_orient()), 3, "and ends at block-axis");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

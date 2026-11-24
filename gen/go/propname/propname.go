@@ -94,7 +94,7 @@ func PropertyRow(b []byte, at int32, end int32) int32 {
 			return -1
 		}
 		var extensionRow int32 = props.PropExtensionStart()
-		for extensionRow < 513 {
+		for extensionRow < props.PropLegacyStart() {
 			if nameCmp(b, at, end, extensionRow) == 0 {
 				return extensionRow
 			}
@@ -114,6 +114,21 @@ func PropertyRow(b []byte, at int32, end int32) int32 {
 			hi = mid
 		} else {
 			lo = mid + 1
+		}
+	}
+	// THE LEGACY `-webkit-` ROWS (D1321), after the extensions and
+	// scanned only for a name whose first code point -- decoded, so
+	// `\2d webkit-...` is one -- is a hyphen, which no
+	// standard name does: `-webkit-line-clamp` and `-webkit-box-orient`.
+	if at < end {
+		if csstokens.NameCp(b, at, end) == 45 {
+			var legacyRow int32 = props.PropLegacyStart()
+			for legacyRow < 515 {
+				if nameCmp(b, at, end, legacyRow) == 0 {
+					return legacyRow
+				}
+				legacyRow += 1
+			}
 		}
 	}
 	return -1
@@ -386,7 +401,7 @@ func ShapeProbe() int32 {
 	// was visible before, because `expand` answers a SET and the
 	// properties the other probes ask about happened to be ones mdn
 	// already had in value order.
-	var n int32 = 513
+	var n int32 = 515
 	var acc int32 = 19
 	var r int32 = 0
 	for r < n {

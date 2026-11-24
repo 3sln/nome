@@ -39,9 +39,13 @@ pub fn cd_mark(mut applies: &mut crate::port::Cells, rules: &mut crate::port::Ce
         if parent > 0 {
             ok = crate::port::cells_at(applies, parent);
         }
-        if ok == 1 {
+        if ok >= 1 {
             if rule_at(rules, r, rf_kind()) == rk_at() {
-                ok = condition_holds(rules, b, toks, prog, levels, tmp, stack, mctx, vctx, ev, pstack, work, accs, vals, flags, mprog, mops, mstack, vmctx, sels, r);
+                if at_is_container(b, toks, rule_at(rules, r, rf_name())) == 1 {
+                    ok = 2;
+                } else if condition_holds(rules, b, toks, prog, levels, tmp, stack, mctx, vctx, ev, pstack, work, accs, vals, flags, mprog, mops, mstack, vmctx, sels, r) == 0 {
+                    ok = 0;
+                }
             }
         }
         crate::port::cells_set(applies, r, ok);
