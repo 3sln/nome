@@ -23,9 +23,13 @@
     "./nome.wasm": "./nome.wasm"
   },
   "peerDependencies": {
-    "@3sln/nome-fonts": "^0.1.0"
+    "@3sln/nome-fonts": "^0.1.0",
+    "@3sln/nome-hyphenation": "^0.1.0"
   },
   "peerDependenciesMeta": {
+    "@3sln/nome-hyphenation": {
+      "optional": true
+    },
     "@3sln/nome-fonts": {
       "optional": true
     }

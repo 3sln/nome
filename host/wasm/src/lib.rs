@@ -19,6 +19,8 @@
 // an index. A handle that was dropped answers as an absent one rather than
 // trapping, because a trap takes the whole instance with it.
 
+mod hyphenation;
+
 use std::cell::RefCell;
 
 thread_local! {

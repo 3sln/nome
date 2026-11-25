@@ -2601,8 +2601,12 @@ word finding. When a word crosses a language change it receives no dictionary
 breaks. The bundled dictionaries cover English (US), Danish, Dutch, French,
 German (reformed spelling), Italian, Portuguese and Spanish. By default, English and
 Portuguese leave two letters before and three after a break. The other
-dictionaries leave two on either side. The pattern tables and exceptions are
-compiled into Kin from pinned sources. See [the dictionary inventory](test/hyphen/README.md).
+dictionaries leave two on either side. Kin generates the pattern tables and
+exceptions from pinned sources. Native packages include all the tables.
+WebAssembly includes English directly. Its JavaScript SDK acquires the
+optional package during the first layout that needs another dictionary, then
+repeats that layout with the validated data.
+See [the dictionary inventory](test/hyphen/README.md).
 
 ### 5.2 Host ports (hand-written per target, kin-tagged, linkage annotated)
 

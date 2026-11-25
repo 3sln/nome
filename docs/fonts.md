@@ -258,12 +258,19 @@ Set the text's language with HTML `lang` and opt in with CSS `hyphens: auto`.
 For example, `<p lang="fr-CA" style="hyphens:auto">` uses the French
 dictionary. The engine provides English (US), Danish, Dutch, French, German
 (reformed spelling), Italian, Portuguese and Spanish. Inline elements can
-override the inherited language. Dictionary data ships with the engine and
-works with any font that covers the text. The dictionaries' minimum prefix
+override the inherited language. Native engines include all the dictionaries,
+which work with any font that covers the text. The dictionaries' minimum prefix
 and suffix lengths determine which breaks are available.
 [Pattern sources, checksums and licences](../test/hyphen/README.md).
 
 D1324's seven additional dictionaries grew the release-mode WebAssembly
 module by 2.55 MB (0.48 MB gzip). The default English, French hyphenation,
 and 12-chapter book document bundles had the same bytes across D1324.
-Lazy loading of the additional Wasm dictionaries is tracked under B9.
+The Wasm module includes English. The SDK loads the other dictionaries
+once per instance when layout first needs them. Prepare
+`@3sln/nome-hyphenation` locally with
+`python3 sdk/hyphenation/prepare.py .cache/hyphenation-pack` and place it
+alongside the JavaScript SDK. When the pack is absent, Wasm uses manual
+break opportunities for those languages. The optional local archive is
+about 510 kB. Against unsplit D1326, the default Wasm module is 2.57 MB
+smaller raw and 0.48 MB smaller when gzipped.

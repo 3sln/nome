@@ -477,14 +477,22 @@ export class Engine {
           projection=this._nome._guardCall(()=>this._x.nome_project(this._id,doc._h,m));
           if(projection<0)throw new Error("nome: cannot project document");
           this._checkStage(started);
-          if (await supplyWanted(this, doc) > 0) {this._x.nome_projection_drop(projection);projection=-1;continue;}
+          if (await supplyRenderAssets(this, doc) > 0) {
+            this._x.nome_projection_drop(projection);
+            projection = -1;
+            continue;
+          }
           started=performance.now();
           const n=this._nome._guardCall(()=>this._x.nome_emit_projected(this._id,doc._h,projection));
           if (n < 0) throw new Error("nome: cannot emit document");
           this._checkStage(started);
           // Copied before asking what was wanted: that answer reuses the result buffer.
           const out = new Uint8Array(this._x.memory.buffer, this._x.nome_result_ptr(), n).slice();
-          if (await supplyWanted(this, doc) > 0) {this._x.nome_projection_drop(projection);projection=-1;continue;}
+          if (await supplyRenderAssets(this, doc) > 0) {
+            this._x.nome_projection_drop(projection);
+            projection = -1;
+            continue;
+          }
           return out;
         }
       } finally {
@@ -582,14 +590,57 @@ export class Engine {
 // Font bytes load only when kin requests a nome-font URL. Keep them out of wasm.
 async function bundledFont(url) {
   const pack = await import("@3sln/nome-fonts").catch(() => import("../fonts/index.mjs"));
-  const source = pack.fontURL(url.slice(10));
+  return readPackedAsset(pack.fontURL(url.slice(10)), "bundled-font-fetch");
+}
+
+async function readPackedAsset(source, diagnostic) {
   if (source.protocol === "file:") {
     const fs = await import("node:fs/promises");
     return new Uint8Array(await fs.readFile(source));
   }
   const response = await fetch(source);
-  if (!response.ok) throw new Error("bundled-font-fetch: " + response.status);
+  if (!response.ok) throw new Error(diagnostic + ": " + response.status);
   return new Uint8Array(await response.arrayBuffer());
+}
+
+// The module asks for the optional pattern pack only during layout of a
+// word that uses it. Concurrent documents share one acquisition.
+async function supplyHyphenation(engine) {
+  const owner = engine._nome;
+  const x = engine._x;
+  owner._hyphenation ??= (async () => {
+    let pack;
+    try {
+      pack = await import("@3sln/nome-hyphenation");
+    } catch (error) {
+      if (error.code !== "ERR_MODULE_NOT_FOUND" && !(error instanceof TypeError)) throw error;
+      owner._guardCall(() => x.nome_hyphenation_absent());
+      return false;
+    }
+    const data = await readPackedAsset(pack.hyphenationURL, "hyphenation-pack-fetch");
+    return owner._guardCall(() => {
+      const at = x.nome_alloc(data.length);
+      try {
+        new Uint8Array(x.memory.buffer, at, data.length).set(data);
+        if (x.nome_hyphenation_supply(at, data.length) !== 1) {
+          throw new Error("nome: hyphenation-pack-integrity");
+        }
+        return true;
+      } finally {
+        owner._free(at, data.length);
+      }
+    });
+  })().catch((error) => {
+    owner._hyphenation = undefined;
+    throw error;
+  });
+  return owner._hyphenation;
+}
+
+function supplyRenderAssets(engine, doc) {
+  if (!engine._x.nome_hyphenation_wanted?.()) return supplyWanted(engine, doc);
+  return Promise.all([supplyHyphenation(engine), supplyWanted(engine, doc)])
+    .then(([dictionary, resources]) => resources + Number(dictionary));
 }
 
 async function supplyWanted(engine, doc) {

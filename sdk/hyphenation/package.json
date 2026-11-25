@@ -1,0 +1,17 @@
+{
+  "name": "@3sln/nome-hyphenation",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Optional hyphenation patterns for nome WebAssembly",
+  "license": "SEE LICENSE IN THIRD_PARTY_NOTICES.md",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/3sln/nome.git"
+  },
+  "exports": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "patterns.bin",
+    "THIRD_PARTY_NOTICES.md"
+  ]
+}

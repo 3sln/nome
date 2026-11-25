@@ -22,6 +22,10 @@
     :re #"(\"version\": \")([^\"]+)(\")" :n 1}
    {:file "sdk/js/package.json" :what "fonts peer range"
     :re #"(\"@3sln/nome-fonts\": \"\^)([^\"]+)(\")" :n 1}
+   {:file "sdk/js/package.json" :what "hyphenation peer range"
+    :re #"(\"@3sln/nome-hyphenation\": \"\^)([^\"]+)(\")" :n 1}
+   {:file "sdk/hyphenation/package.json" :what "npm hyphenation"
+    :re #"(\"version\": \")([^\"]+)(\")" :n 1}
    {:file "sdk/fonts/package.json" :what "npm fonts"
     :re #"(\"version\": \")([^\"]+)(\")" :n 1}
    {:file "release/pkg/rust/Cargo.toml" :what "assembled crate"

@@ -82,6 +82,8 @@ guarded() {
 rm -rf "$work"
 mkdir -p "$work/wasm/nome"
 cp gen/rust/nome/*.rs "$work/wasm/nome/"
+cp host/wasm/src/hyphenation.rs "$work/wasm/hyphenation.rs"
+python3 tools/wasm_hyphenation.py "$work/wasm/nome/hyphtable.rs" "$work/wasm/patterns.bin"
 cp host/rust/src/port.rs "$work/wasm/port.rs"
 cp host/rust/src/resources.rs "$work/wasm/resources.rs"
 cp host/rust/src/nome.rs "$work/wasm/nome_api.rs"
@@ -1273,6 +1275,35 @@ PY
 else
   echo "  FAIL the TypeScript declarations and the module have drifted:"
   echo "$out" | sed 's/^/    /' | head -12
+  bad=1
+fi
+
+# Use the packaged SDK layout with an isolated pattern transport. The binary
+# is extracted while staging the same Rust module this gate instantiates.
+pack_test="$work/pattern-test"
+peer="$pack_test/node_modules/@3sln/nome-hyphenation"
+mkdir -p "$pack_test/sdk/js" "$peer"
+cp "$repo/sdk/js/nome.mjs" "$pack_test/sdk/js/nome.mjs"
+ln -s "$repo/sdk/fonts" "$pack_test/sdk/fonts"
+cat > "$peer/package.json" <<'JSON'
+{"type":"module","exports":"./index.mjs"}
+JSON
+cat > "$peer/index.mjs" <<'JS'
+export const hyphenationURL = new URL("https://patterns.invalid/patterns.bin");
+JS
+absent_test="$work/pattern-absent"
+absent_peer="$absent_test/node_modules/@3sln/nome-hyphenation"
+mkdir -p "$absent_test/sdk/js" "$absent_peer"
+cp "$repo/sdk/js/nome.mjs" "$absent_test/sdk/js/nome.mjs"
+ln -s "$repo/sdk/fonts" "$absent_test/sdk/fonts"
+printf '%s\n' '{"type":"module","exports":"./missing.mjs"}' > "$absent_peer/package.json"
+if guarded 180 "$work/patterns.out" "$work/patterns.err" "$NODE" \
+     "$repo/test/wasm/hyphenation.mjs" "$pack_test/sdk/js/nome.mjs" \
+     "$work/wasm/nome.wasm" "$work/wasm/patterns.bin" "$absent_test/sdk/js/nome.mjs"; then
+  echo "  ok   $(cat "$work/patterns.out")"
+else
+  echo "  FAIL the optional Wasm hyphenation pack"
+  sed -n '1,18p' "$work/patterns.err"
   bad=1
 fi
 

@@ -4,6 +4,7 @@ No registry writes. Staging trees are disposable, manifests are committed inputs
 """
 from pathlib import Path
 import argparse, hashlib, json, os, re, shutil, subprocess, tarfile, tempfile, zipfile
+from wasm_hyphenation import split
 ROOT = Path(__file__).resolve().parents[1]
 HOSTS = ['rust','go','java','csharp','js','fonts','c','pod','cli']
 MODULE = 'github.com/3sln/nome/go'
@@ -55,7 +56,11 @@ def rust_tree(stage, facade=None, wasm=False):
     for p in mods: put(p,src/'nome'/p.name)
     for name in ['port.rs','resources.rs','nome.rs','fontbytes.inc']:
         put(ROOT/'host/rust/src'/name,src/('nome_api.rs' if name=='nome.rs' else name))
-    if not wasm: fonts(src/'fonts')
+    if wasm:
+        put(ROOT/'host/wasm/src/hyphenation.rs', src/'hyphenation.rs')
+        split(src/'nome/hyphtable.rs', None)
+    else:
+        fonts(src/'fonts')
     declarations='#![allow(dead_code, unused_mut, unused_variables, unused_parens)]\npub mod port;\npub mod resources;\npub mod nome_api;\npub mod nome {\n'
     declarations+=''.join('pub mod '+p.stem+';\n' for p in mods)+'}\n'
     if facade: declarations+=(ROOT/facade).read_text()
