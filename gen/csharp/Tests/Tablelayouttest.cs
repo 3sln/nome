@@ -96,6 +96,26 @@ public static class Tablelayouttest {
         nome.Port.AssertEq(Blocklayout.BmAt(model, 3, Blocklayout.BmGridW()) + Blocklayout.BmAt(model, 4, Blocklayout.BmGridW()), 19200, "column widths conserve the 300px table");
     }
     [Xunit.Fact]
+    public static void TestTableTracksResolveAgainInThePhysicalPageModel() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells actual = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        TtFixture(boxes, kids, facts, model);
+        nome.Port.CellsSet(model, Blocklayout.BmInlineSize(), Sizing.SzAuto());
+        Blocklayout.BmSetPct(model, 0, 6400);
+        Tablelayout.TlPrepare(boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.TextBlob(""), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 38400, 48640, facts, model);
+        Flowpage.FgRaw(model, raw);
+        Tablelayout.TlWidths(boxes, kids, facts, intr, 0, 19200, 0, model);
+        Flowpage.FgLayoutModel(raw, model, boxes, kids, facts, intr, nome.Port.NewCells(), 0, 1, 19200, 0, 12800, 6400, 0, actual);
+        nome.Port.AssertEq(Blocklayout.BmAt(actual, 3, Blocklayout.BmGridW()), 6400, "the absolute 100px column keeps its width");
+        nome.Port.AssertEq(Blocklayout.BmAt(actual, 4, Blocklayout.BmGridW()), 6400, "the second track gets the rest of the actual 200px page");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 4, Blocklayout.BmGridW()), 12800, "the nominal 300px table is unchanged");
+    }
+    [Xunit.Fact]
     public static void TestProductionRowsUseTheLargestSingleCellHeight() {
         nome.Port.Cells boxes = nome.Port.NewCells();
         nome.Port.Cells kids = nome.Port.NewCells();

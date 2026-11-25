@@ -3924,6 +3924,38 @@ func main() {
     }
     check("CD47: a wrapped flex continuation keeps every source item",cd47Continue("display:flex;flex-wrap:wrap"),"21")
     check("CD47: an auto-fill grid continuation keeps every source item",cd47Continue("display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr))"),"21")
+    // Break 3 §5.1: the column takes a quarter of each physical table.
+    varyingTable := footGeometry(`@page{size:240px 70px;margin:0}@page:first{size:120px 70px}table{width:100%;table-layout:fixed;border-spacing:0}td{height:40px;padding:0}.mark{background:red}`,
+        `<table><colgroup><col style="width:25%"><col></colgroup>`+strings.Repeat(`<tr><td class=mark></td><td></td></tr>`,3)+`</table>`,4480,4480)
+    check("B10 tables and columns: fixed tracks are resolved again on each page",varyingTable["tail"],"0:0,0,1920,2560 1:0,0,3840,2560 2:0,0,3840,2560")
+
+    varyingCellText := footGeometry(`@page{size:240px 70px;margin:0}@page:first{size:120px 70px}table{width:100%;table-layout:fixed;border-spacing:0}td{height:50px;padding:0}td p{line-height:10px}`,
+        `<table><colgroup><col style="width:25%"><col></colgroup>`+strings.Repeat(`<tr><td><p>NN NN NN NN</p></td><td></td></tr>`,2)+`</table>`,4480,4480)
+    check("B10 tables and columns: text wraps at each used cell width",varyingCellText["n-lines"]+";"+varyingCellText["n-count"],"0:4 1:2;16")
+
+    varyingAutoTable := footGeometry(`@page narrow{size:160px 70px;margin:0}@page wide{size:240px 70px;margin:0}.narrow{page:narrow}.wide{page:wide}table{width:100%;border-spacing:0}td{height:40px;padding:0}.mark{width:25%;background:red}`,
+        `<section class=narrow><table><tr><td class=mark></td><td></td></tr></table></section><section class=wide><table><tr><td class=mark></td><td></td></tr></table></section>`,4480,4480)
+    check("B10 tables and columns: auto track percentages use the named area",varyingAutoTable["tail"],"0:0,0,2560,2560 1:0,0,3840,2560")
+
+    // 5% padding leaves 180px on the first page, so two 85px columns fit.
+    // At 320px there is 288px of content, enough for three 89 1/3px columns.
+    varyingColumns := footGeometry(`@page{size:320px 70px;margin:0}@page:first{size:200px 70px}.cols{column-width:85px;column-gap:10px;column-fill:auto;column-rule:2px solid red;padding:0 5%}.cols p{height:50px;break-inside:avoid}`,
+        `<section class=cols>`+strings.Repeat(`<p>N</p>`,5)+`</section>`,4480,4480)
+    ruleGeometry := func(fills string) string {
+        var rules []string
+        for _, fill := range strings.Fields(fills) {
+            fields := strings.Split(fill,",")
+            rules = append(rules,fields[0]+","+fields[2])
+        }
+        return strings.Join(rules," ")
+    }
+    check("B10 tables and columns: column rules use physical padding and pitch",ruleGeometry(varyingColumns["tail"]),"0:6336,128 1:6997,128 1:13354,128")
+    check("B10 tables and columns: changed column count preserves source children",varyingColumns["pages"]+" "+varyingColumns["n-count"],"2 5")
+
+    nestedTracks := footGeometry(`@page{size:320px 70px;margin:0}@page:first{size:200px 70px}.cols{column-width:85px;column-gap:10px;column-fill:auto;padding:0 5%}table{width:100%;table-layout:fixed;border-spacing:0}td{height:50px;padding:0}.mark{background:red}`,
+        `<section class=cols>`+strings.Repeat(`<table><colgroup><col style="width:25%"><col></colgroup><tr><td class=mark></td><td></td></tr></table>`,3)+`</section>`,4480,4480)
+    check("B10 tables and columns: nested tracks take the used column as their basis",nestedTracks["tail"],"0:640,0,1360,3200 0:6720,0,1360,3200 1:1024,0,1429,3200")
+
     namedAfterRoot:=footGeometry(namedFootCSS,`<p>a</p><div class=narrow><p>b</p><div class=tail></div></div>`,6400,6400)
     check("named page without a footnote: an unnamed first page, then the named one",namedAfterRoot["pages"]+" "+namedAfterRoot["box-widths"]+" "+namedAfterRoot["tail"],"2 12800 6400 1:0,1280,6400,1280")
     // and a named element's trailing white space is no box: no third page.

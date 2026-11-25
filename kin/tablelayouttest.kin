@@ -5,9 +5,10 @@
            [nome.boxtree :refer [bx-at bf-count]]
            [nome.display :refer [it-table it-table-row it-table-cell it-table-column it-table-column-group]]
            [nome.adjoin :refer [af-push]]
-           [nome.blocklayout :refer [bm-push bm-stride bm-at bm-inline-size bm-grid-x bm-grid-w
+           [nome.blocklayout :refer [bm-push bm-set-pct bm-stride bm-at bm-inline-size bm-grid-x bm-grid-w
                                      bl-layout bl-table-window bl-table-columns bl-stride bl-before bl-at-end]]
            [nome.tablelayout :refer [tl-prepare tl-widths]]
+           [nome.flowpage :refer [fg-raw fg-layout-model]]
            [nome.tabledata :refer [td-new td-base td-at td-set td-grid td-nrows td-ncols
                                    td-row td-col td-rs td-cs td-align td-rows td-slot td-head td-foot]]
            [nome.tableedges :refer [te-rank te-style te-objects]]
@@ -75,6 +76,20 @@
     (assert-eq (bm-at model 4 (bm-grid-x)) 6400 "the next cell follows that column; its auto column takes the 200px surplus")
     (assert-eq (+ (bm-at model 3 (bm-grid-w)) (bm-at model 4 (bm-grid-w))) 19200
                "column widths conserve the 300px table")))
+(deftest test-table-tracks-resolve-again-in-the-physical-page-model
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells facts (new-cells)
+        ^Cells model (new-cells) ^Cells raw (new-cells) ^Cells actual (new-cells)
+        ^Cells intr (new-cells)]
+    (tt-fixture boxes kids facts model)
+    (cells-set model (bm-inline-size) (sz-auto)) (bm-set-pct model 0 6400)
+    (tl-prepare boxes kids (new-cells) (new-cells) (new-cells) (text-blob "")
+                (new-cells) (new-cells) (new-cells) 1024 38400 48640 facts model)
+    (fg-raw model raw)
+    (tl-widths boxes kids facts intr 0 19200 0 model)
+    (fg-layout-model raw model boxes kids facts intr (new-cells) 0 1 19200 0 12800 6400 0 actual)
+    (assert-eq (bm-at actual 3 (bm-grid-w)) 6400 "the absolute 100px column keeps its width")
+    (assert-eq (bm-at actual 4 (bm-grid-w)) 6400 "the second track gets the rest of the actual 200px page")
+    (assert-eq (bm-at model 4 (bm-grid-w)) 12800 "the nominal 300px table is unchanged")))
 (deftest test-production-rows-use-the-largest-single-cell-height
   (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells facts (new-cells)
         ^Cells model (new-cells) ^Blob empty (text-blob "") ^Cells frags (new-cells) ^Cells links (new-cells)]

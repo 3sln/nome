@@ -8,6 +8,7 @@ import (
 	"nome/blocklayout"
 	"nome/breaks"
 	"nome/display"
+	"nome/flowpage"
 	"nome/fragment"
 	"nome/lu"
 	"nome/port"
@@ -109,6 +110,26 @@ func TestProductionGridAssignsRowsAndSharesTheSpecifiedAutoTableWidth(t *testing
 	port.AssertEq(t, blocklayout.BmAt(model, 3, blocklayout.BmGridW()), 6400, "css-tables-3 3.9.3.2: constrained column stays at 100px")
 	port.AssertEq(t, blocklayout.BmAt(model, 4, blocklayout.BmGridX()), 6400, "the next cell follows that column; its auto column takes the 200px surplus")
 	port.AssertEq(t, blocklayout.BmAt(model, 3, blocklayout.BmGridW())+blocklayout.BmAt(model, 4, blocklayout.BmGridW()), 19200, "column widths conserve the 300px table")
+}
+
+func TestTableTracksResolveAgainInThePhysicalPageModel(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var raw *port.Cells = port.NewCells()
+	var actual *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	ttFixture(boxes, kids, facts, model)
+	port.CellsSet(model, blocklayout.BmInlineSize(), sizing.SzAuto())
+	blocklayout.BmSetPct(model, 0, 6400)
+	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), port.TextBlob(""), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model)
+	flowpage.FgRaw(model, raw)
+	tablelayout.TlWidths(boxes, kids, facts, intr, 0, 19200, 0, model)
+	flowpage.FgLayoutModel(raw, model, boxes, kids, facts, intr, port.NewCells(), 0, 1, 19200, 0, 12800, 6400, 0, actual)
+	port.AssertEq(t, blocklayout.BmAt(actual, 3, blocklayout.BmGridW()), 6400, "the absolute 100px column keeps its width")
+	port.AssertEq(t, blocklayout.BmAt(actual, 4, blocklayout.BmGridW()), 6400, "the second track gets the rest of the actual 200px page")
+	port.AssertEq(t, blocklayout.BmAt(model, 4, blocklayout.BmGridW()), 12800, "the nominal 300px table is unchanged")
 }
 
 func TestProductionRowsUseTheLargestSingleCellHeight(t *testing.T) {

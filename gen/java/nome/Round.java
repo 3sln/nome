@@ -1556,6 +1556,14 @@ public final class Round {
         }
         return count;
     }
+    public static int rdMcEdge(nome.Port.Cells frags, int f, nome.Port.Cells model, int box, int dir, int side) {
+        int physical = Wm.wmPhysical(side, Wm.wmHorizontalTb(), dir);
+        int padding = Fragment.frAt(frags, f, Fragment.ffPadding() + physical);
+        if (padding < 0) {
+            return Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart() + (side - Wm.lgBlockStart())));
+        }
+        return padding + Fragment.frAt(frags, f, Fragment.ffBorder() + physical);
+    }
     public static int rdColumnRules(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells placed, nome.Port.Cells windows) {
         // Fill each multicol placement's rule cells in `windows`, which
         // `rd-line-windows` sized. Answers how many placements have rules.
@@ -1565,78 +1573,81 @@ public final class Round {
         while (p < n) {
             int box = rdFpAt(placed, p, rdFpBox());
             int f = rdFpAt(placed, p, rdFpFrag());
-            int isize = Fragment.frAt(frags, f, Fragment.ffInlineSize());
-            int inner = Blocklayout.blContentAvail(model, box, isize);
-            int ncol = Blocklayout.blMcColumns(model, box, inner);
             int at = p * rdLwStride();
-            if (ncol >= 2) {
-                if (Fragment.frAt(frags, f, Fragment.ffMode()) == Wm.wmHorizontalTb()) {
-                    if ((at + rdLwRuleH()) < nome.Port.cellsLen(windows)) {
-                        int colw = Blocklayout.blMcWidth(model, box, inner);
-                        int gap = Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmMcGap()));
-                        int pitch = colw + gap;
-                        int eis = Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()));
-                        int kids = Fragment.frAt(frags, f, Fragment.ffCount());
-                        int rtl = 0;
-                        int left = eis;
-                        int last = 0;
-                        int k = 0;
-                        if (Adjoin.afAt(facts, box, Adjoin.afDir()) != Wm.wmLtr()) {
-                            rtl = 1;
-                            left = (isize - eis) - inner;
+            if ((Multicol.muIsMulticol(Blocklayout.bmAt(model, box, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, box, Blocklayout.bmMcCount())) == 1) && ((Fragment.frAt(frags, f, Fragment.ffMode()) == Wm.wmHorizontalTb()) && ((at + rdLwRuleH()) < nome.Port.cellsLen(windows)))) {
+                int isize = Fragment.frAt(frags, f, Fragment.ffInlineSize());
+                int dir = Adjoin.afAt(facts, box, Adjoin.afDir());
+                int eis = rdMcEdge(frags, f, model, box, dir, Wm.lgInlineStart());
+                int eie = rdMcEdge(frags, f, model, box, dir, Wm.lgInlineEnd());
+                int inner = Lu.luSub(Lu.luSub(isize, eis), eie);
+                if (Blocklayout.blMcColumns(model, box, inner) >= 2) {
+                    int colw = Blocklayout.blMcWidth(model, box, inner);
+                    int gap = Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmMcGap()));
+                    int pitch = colw + gap;
+                    int kids = Fragment.frAt(frags, f, Fragment.ffCount());
+                    int rtl = 0;
+                    int left = eis;
+                    int last = 0;
+                    int k = 0;
+                    if (dir != Wm.wmLtr()) {
+                        rtl = 1;
+                        left = (isize - eis) - inner;
+                    }
+                    while (k < kids) {
+                        int kf = Fragment.frChild(frags, links, f, k);
+                        int kx = Fragment.frChildInline(frags, links, f, k);
+                        int off = kx - left;
+                        int col = 0;
+                        if (rtl == 1) {
+                            off = (left + inner) - (kx + Fragment.frAt(frags, kf, Fragment.ffInlineSize()));
                         }
-                        while (k < kids) {
-                            int kf = Fragment.frChild(frags, links, f, k);
-                            int kx = Fragment.frChildInline(frags, links, f, k);
-                            int off = kx - left;
-                            int col = 0;
-                            if (rtl == 1) {
-                                off = (left + inner) - (kx + Fragment.frAt(frags, kf, Fragment.ffInlineSize()));
+                        if (off > 0) {
+                            if (pitch > 0) {
+                                col = off / pitch;
                             }
-                            if (off > 0) {
-                                if (pitch > 0) {
-                                    col = off / pitch;
+                        }
+                        // PAST THE LAST COLUMN only in an overflow column
+                        // (B8, css-multicol-1 8.2), which is a column too:
+                        // its rule is drawn.
+                        if (col > last) {
+                            last = col;
+                        }
+                        k += 1;
+                    }
+                    if (last > 0) {
+                        int resumed = 0;
+                        int q = 0;
+                        int mid = (left + pitch) - (gap / 2);
+                        // RESUMED when an earlier placement holds an
+                        // earlier fragment of the box: placements are in
+                        // page order (`rd-line-windows` leans on the same).
+                        while (q < p) {
+                            if (rdFpAt(placed, q, rdFpBox()) == box) {
+                                if (rdFpAt(placed, q, rdFpFrag()) != f) {
+                                    resumed = 1;
                                 }
                             }
-                            // PAST THE LAST COLUMN only in an overflow column
-                            // (B8, css-multicol-1 8.2), which is a column too:
-                            // its rule is drawn.
-                            if (col > last) {
-                                last = col;
-                            }
-                            k += 1;
+                            q += 1;
                         }
-                        if (last > 0) {
-                            int resumed = 0;
-                            int q = 0;
-                            int mid = (left + pitch) - (gap / 2);
-                            // RESUMED when an earlier placement holds an
-                            // earlier fragment of the box: placements are in
-                            // page order (`rd-line-windows` leans on the same).
-                            while (q < p) {
-                                if (rdFpAt(placed, q, rdFpBox()) == box) {
-                                    if (rdFpAt(placed, q, rdFpFrag()) != f) {
-                                        resumed = 1;
-                                    }
-                                }
-                                q += 1;
-                            }
-                            if (rtl == 1) {
-                                mid = ((left + inner) - (last * pitch)) + (gap / 2);
-                            }
-                            int ebs = Blocklayout.blEdgeStart(model, brk, box, resumed);
-                            int ebe = Blocklayout.blEdgeEnd(model, brk, box, Fragment.frAt(frags, f, Fragment.ffBreak()));
-                            int tall = (Fragment.frAt(frags, f, Fragment.ffBlockSize()) - ebs) - ebe;
-                            if (tall < 0) {
-                                tall = 0;
-                            }
-                            nome.Port.cellsSet(windows, at + rdLwRules(), last);
-                            nome.Port.cellsSet(windows, at + rdLwRuleX(), mid);
-                            nome.Port.cellsSet(windows, at + rdLwRuleStep(), pitch);
-                            nome.Port.cellsSet(windows, at + rdLwRuleY(), ebs);
-                            nome.Port.cellsSet(windows, at + rdLwRuleH(), tall);
-                            got += 1;
+                        if (rtl == 1) {
+                            mid = ((left + inner) - (last * pitch)) + (gap / 2);
                         }
+                        int ebs = 0;
+                        int ebe = 0;
+                        int decoration = Blocklayout.blBreakAt(brk, box, Blocklayout.blDecoration());
+                        if ((resumed == 0) || (decoration == Breaks.bkClone())) {
+                            ebs = rdMcEdge(frags, f, model, box, dir, Wm.lgBlockStart());
+                        }
+                        if ((Fragment.frAt(frags, f, Fragment.ffBreak()) == Fragment.frComplete()) || (decoration == Breaks.bkClone())) {
+                            ebe = rdMcEdge(frags, f, model, box, dir, Wm.lgBlockEnd());
+                        }
+                        int tall = Lu.luMax(0, (Fragment.frAt(frags, f, Fragment.ffBlockSize()) - ebs) - ebe);
+                        nome.Port.cellsSet(windows, at + rdLwRules(), last);
+                        nome.Port.cellsSet(windows, at + rdLwRuleX(), mid);
+                        nome.Port.cellsSet(windows, at + rdLwRuleStep(), pitch);
+                        nome.Port.cellsSet(windows, at + rdLwRuleY(), ebs);
+                        nome.Port.cellsSet(windows, at + rdLwRuleH(), tall);
+                        got += 1;
                     }
                 }
             }

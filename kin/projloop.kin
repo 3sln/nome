@@ -658,7 +658,7 @@
                       model brk lines intr heights psizes texts runs notes noteout arects
                       cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
-                      pframes pbudget gridcols track-intr tracks pfirst pvary relem root vw vh
+                      pframes pbudget gridcols track-intr tracks tables pfirst pvary relem root vw vh
                       note-prog broot inline next-room mode dir))
           (rd-printed-break frags links results struts kidbuf pagefrags cands tokens
                     intr heights pages state boxes kids facts model flts brk
@@ -671,7 +671,7 @@
                            rplaced)
             (if (== flow 1)
               (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
-                        track-intr gridcols tracks broot inline dir rwindows bands)
+                        track-intr gridcols tracks tables broot inline dir rwindows bands)
               (do (rd-line-windows frags rplaced lines heights model brk (new-cells) rwindows)
                   (rd-para-bands frags rplaced boxes kids facts model lines rwindows shapes bands))))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
@@ -736,7 +736,7 @@
                                   tfnm tftx tcover tranges tmemo tpd twc broot
                                   inline dir root 1)
                 (if (>= broot 0)
-                  (do (if (and (> tracks 0) (> xchanged 0))
+                  (do (if (and (or (> tracks 0) (> tables 0)) (> xchanged 0))
                         (do (fg-raw intr track-intr)
                             (in-fill-c boxes kids facts praw track-intr t rows broot)))
                       (in-fill-c boxes kids facts model intr t rows broot))))))))
@@ -755,7 +755,7 @@
     (rd-placements frags links pagefrags psizes inline next-room placed)
     (rd-place-out frags links noteout placed)
     (if (== flow 1)
-      (fg-windows boxes kids facts praw model pframes placed frags lines heights brk track-intr gridcols tracks broot inline dir windows)
+      (fg-windows boxes kids facts praw model pframes placed frags lines heights brk track-intr gridcols tracks tables broot inline dir windows)
       (rd-line-windows frags placed lines heights model brk (new-cells) windows))
     (rd-column-rules frags links facts model brk placed windows)
     (rd-place-atomics frags placed atomics boxes model windows)

@@ -510,6 +510,23 @@ func tlSettleCells(model *port.Cells, boxes *port.Cells, kids *port.Cells, width
 	return 0
 }
 
+func TlRestoreWidths(boxes *port.Cells, raw *port.Cells, model *port.Cells) int32 {
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable() {
+			var wrap int32 = tabledata.TdAt(model, b, tabledata.TdWrapper())
+			tlSet(model, b, blocklayout.BmInlineSize(), sizing.SzAuto())
+			tlSet(model, b, blocklayout.BmInlinePct(), sizing.SzAuto())
+			if wrap >= 0 {
+				tlSet(model, wrap, blocklayout.BmInlineSize(), blocklayout.BmAt(raw, wrap, blocklayout.BmInlineSize()))
+				tlSet(model, wrap, blocklayout.BmInlinePct(), blocklayout.BmAt(raw, wrap, blocklayout.BmInlinePct()))
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
 func TlWidths(boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, rootbox int32, avail int32, dir int32, model *port.Cells) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var widths *port.Cells = port.NewCells()

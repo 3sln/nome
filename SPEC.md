@@ -1336,6 +1336,13 @@ fits fewer tracks. If a width change moves items to different flex lines or
 grid rows, the continuation uses the source items already placed on earlier
 pages to identify the remaining content. See CSS Fragmentation 3 §5.1.
 
+Fixed and automatic table layout resolve their tracks against the containing
+width in each frame, including tables placed inside a multicol column. The
+table solver uses the authored widths on the table and its parts, and the
+resulting cell widths also constrain text. Multicol layout derives the column
+count and width from the fragment's content width. Column rules use the same
+geometry, including the fragment's resolved padding and borders.
+
 Legacy block-body area paint also follows the main canvas, immediately before
 the source body and its own opacity group. A private source-box membership mask
 and temporary paint owners locate that boundary; ordinary untagged output drops

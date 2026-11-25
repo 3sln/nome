@@ -1583,6 +1583,14 @@ pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate:
     }
     return count;
 }
+pub(crate) fn rd_mc_edge(frags: &mut crate::port::Cells, f: i32, model: &mut crate::port::Cells, r#box: i32, dir: i32, side: i32) -> i32 {
+    let physical: i32 = wm_physical(side, wm_horizontal_tb(), dir);
+    let padding: i32 = fr_at(frags, f, ff_padding() + physical);
+    if padding < 0 {
+        return lu_clamp(bm_at(model, r#box, bm_edges_block_start() + (side - lg_block_start())));
+    }
+    return padding + fr_at(frags, f, ff_border() + physical);
+}
 pub fn rd_column_rules(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
     // Fill each multicol placement's rule cells in `windows`, which
     // `rd-line-windows` sized. Answers how many placements have rules.
@@ -1592,78 +1600,81 @@ pub fn rd_column_rules(frags: &mut crate::port::Cells, links: &mut crate::port::
     while p < n {
         let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
         let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
-        let isize: i32 = fr_at(frags, f, ff_inline_size());
-        let inner: i32 = bl_content_avail(model, r#box, isize);
-        let ncol: i32 = bl_mc_columns(model, r#box, inner);
         let at: i32 = p * rd_lw_stride();
-        if ncol >= 2 {
-            if fr_at(frags, f, ff_mode()) == wm_horizontal_tb() {
-                if (at + rd_lw_rule_h()) < crate::port::cells_len(windows) {
-                    let colw: i32 = bl_mc_width(model, r#box, inner);
-                    let gap: i32 = lu_clamp(bm_at(model, r#box, bm_mc_gap()));
-                    let pitch: i32 = colw + gap;
-                    let eis: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start()));
-                    let kids: i32 = fr_at(frags, f, ff_count());
-                    let mut rtl: i32 = 0;
-                    let mut left: i32 = eis;
-                    let mut last: i32 = 0;
-                    let mut k: i32 = 0;
-                    if af_at(facts, r#box, af_dir()) != wm_ltr() {
-                        rtl = 1;
-                        left = (isize - eis) - inner;
+        if (mu_is_multicol(bm_at(model, r#box, bm_mc_width()), bm_at(model, r#box, bm_mc_count())) == 1) && ((fr_at(frags, f, ff_mode()) == wm_horizontal_tb()) && ((at + rd_lw_rule_h()) < crate::port::cells_len(windows))) {
+            let isize: i32 = fr_at(frags, f, ff_inline_size());
+            let dir: i32 = af_at(facts, r#box, af_dir());
+            let eis: i32 = rd_mc_edge(frags, f, model, r#box, dir, lg_inline_start());
+            let eie: i32 = rd_mc_edge(frags, f, model, r#box, dir, lg_inline_end());
+            let inner: i32 = lu_sub(lu_sub(isize, eis), eie);
+            if bl_mc_columns(model, r#box, inner) >= 2 {
+                let colw: i32 = bl_mc_width(model, r#box, inner);
+                let gap: i32 = lu_clamp(bm_at(model, r#box, bm_mc_gap()));
+                let pitch: i32 = colw + gap;
+                let kids: i32 = fr_at(frags, f, ff_count());
+                let mut rtl: i32 = 0;
+                let mut left: i32 = eis;
+                let mut last: i32 = 0;
+                let mut k: i32 = 0;
+                if dir != wm_ltr() {
+                    rtl = 1;
+                    left = (isize - eis) - inner;
+                }
+                while k < kids {
+                    let kf: i32 = fr_child(frags, links, f, k);
+                    let kx: i32 = fr_child_inline(frags, links, f, k);
+                    let mut off: i32 = kx - left;
+                    let mut col: i32 = 0;
+                    if rtl == 1 {
+                        off = (left + inner) - (kx + fr_at(frags, kf, ff_inline_size()));
                     }
-                    while k < kids {
-                        let kf: i32 = fr_child(frags, links, f, k);
-                        let kx: i32 = fr_child_inline(frags, links, f, k);
-                        let mut off: i32 = kx - left;
-                        let mut col: i32 = 0;
-                        if rtl == 1 {
-                            off = (left + inner) - (kx + fr_at(frags, kf, ff_inline_size()));
+                    if off > 0 {
+                        if pitch > 0 {
+                            col = off / pitch;
                         }
-                        if off > 0 {
-                            if pitch > 0 {
-                                col = off / pitch;
+                    }
+                    // PAST THE LAST COLUMN only in an overflow column
+                    // (B8, css-multicol-1 8.2), which is a column too:
+                    // its rule is drawn.
+                    if col > last {
+                        last = col;
+                    }
+                    k += 1;
+                }
+                if last > 0 {
+                    let mut resumed: i32 = 0;
+                    let mut q: i32 = 0;
+                    let mut mid: i32 = (left + pitch) - (gap / 2);
+                    // RESUMED when an earlier placement holds an
+                    // earlier fragment of the box: placements are in
+                    // page order (`rd-line-windows` leans on the same).
+                    while q < p {
+                        if rd_fp_at(placed, q, rd_fp_box()) == r#box {
+                            if rd_fp_at(placed, q, rd_fp_frag()) != f {
+                                resumed = 1;
                             }
                         }
-                        // PAST THE LAST COLUMN only in an overflow column
-                        // (B8, css-multicol-1 8.2), which is a column too:
-                        // its rule is drawn.
-                        if col > last {
-                            last = col;
-                        }
-                        k += 1;
+                        q += 1;
                     }
-                    if last > 0 {
-                        let mut resumed: i32 = 0;
-                        let mut q: i32 = 0;
-                        let mut mid: i32 = (left + pitch) - (gap / 2);
-                        // RESUMED when an earlier placement holds an
-                        // earlier fragment of the box: placements are in
-                        // page order (`rd-line-windows` leans on the same).
-                        while q < p {
-                            if rd_fp_at(placed, q, rd_fp_box()) == r#box {
-                                if rd_fp_at(placed, q, rd_fp_frag()) != f {
-                                    resumed = 1;
-                                }
-                            }
-                            q += 1;
-                        }
-                        if rtl == 1 {
-                            mid = ((left + inner) - (last * pitch)) + (gap / 2);
-                        }
-                        let ebs: i32 = bl_edge_start(model, brk, r#box, resumed);
-                        let ebe: i32 = bl_edge_end(model, brk, r#box, fr_at(frags, f, ff_break()));
-                        let mut tall: i32 = (fr_at(frags, f, ff_block_size()) - ebs) - ebe;
-                        if tall < 0 {
-                            tall = 0;
-                        }
-                        crate::port::cells_set(windows, at + rd_lw_rules(), last);
-                        crate::port::cells_set(windows, at + rd_lw_rule_x(), mid);
-                        crate::port::cells_set(windows, at + rd_lw_rule_step(), pitch);
-                        crate::port::cells_set(windows, at + rd_lw_rule_y(), ebs);
-                        crate::port::cells_set(windows, at + rd_lw_rule_h(), tall);
-                        got += 1;
+                    if rtl == 1 {
+                        mid = ((left + inner) - (last * pitch)) + (gap / 2);
                     }
+                    let mut ebs: i32 = 0;
+                    let mut ebe: i32 = 0;
+                    let decoration: i32 = bl_break_at(brk, r#box, bl_decoration());
+                    if (resumed == 0) || (decoration == bk_clone()) {
+                        ebs = rd_mc_edge(frags, f, model, r#box, dir, lg_block_start());
+                    }
+                    if (fr_at(frags, f, ff_break()) == fr_complete()) || (decoration == bk_clone()) {
+                        ebe = rd_mc_edge(frags, f, model, r#box, dir, lg_block_end());
+                    }
+                    let tall: i32 = lu_max(0, (fr_at(frags, f, ff_block_size()) - ebs) - ebe);
+                    crate::port::cells_set(windows, at + rd_lw_rules(), last);
+                    crate::port::cells_set(windows, at + rd_lw_rule_x(), mid);
+                    crate::port::cells_set(windows, at + rd_lw_rule_step(), pitch);
+                    crate::port::cells_set(windows, at + rd_lw_rule_y(), ebs);
+                    crate::port::cells_set(windows, at + rd_lw_rule_h(), tall);
+                    got += 1;
                 }
             }
         }

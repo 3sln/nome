@@ -1556,6 +1556,14 @@ public static class Round {
         }
         return count;
     }
+    internal static int RdMcEdge(nome.Port.Cells frags, int f, nome.Port.Cells model, int box, int dir, int side) {
+        int physical = Wm.WmPhysical(side, Wm.WmHorizontalTb(), dir);
+        int padding = Fragment.FrAt(frags, f, Fragment.FfPadding() + physical);
+        if (padding < 0) {
+            return Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart() + (side - Wm.LgBlockStart())));
+        }
+        return padding + Fragment.FrAt(frags, f, Fragment.FfBorder() + physical);
+    }
     public static int RdColumnRules(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells placed, nome.Port.Cells windows) {
         // Fill each multicol placement's rule cells in `windows`, which
         // `rd-line-windows` sized. Answers how many placements have rules.
@@ -1565,78 +1573,81 @@ public static class Round {
         while (p < n) {
             int box = RdFpAt(placed, p, RdFpBox());
             int f = RdFpAt(placed, p, RdFpFrag());
-            int isize = Fragment.FrAt(frags, f, Fragment.FfInlineSize());
-            int inner = Blocklayout.BlContentAvail(model, box, isize);
-            int ncol = Blocklayout.BlMcColumns(model, box, inner);
             int at = p * RdLwStride();
-            if (ncol >= 2) {
-                if (Fragment.FrAt(frags, f, Fragment.FfMode()) == Wm.WmHorizontalTb()) {
-                    if ((at + RdLwRuleH()) < nome.Port.CellsLen(windows)) {
-                        int colw = Blocklayout.BlMcWidth(model, box, inner);
-                        int gap = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmMcGap()));
-                        int pitch = colw + gap;
-                        int eis = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()));
-                        int kids = Fragment.FrAt(frags, f, Fragment.FfCount());
-                        int rtl = 0;
-                        int left = eis;
-                        int last = 0;
-                        int k = 0;
-                        if (Adjoin.AfAt(facts, box, Adjoin.AfDir()) != Wm.WmLtr()) {
-                            rtl = 1;
-                            left = (isize - eis) - inner;
+            if ((Multicol.MuIsMulticol(Blocklayout.BmAt(model, box, Blocklayout.BmMcWidth()), Blocklayout.BmAt(model, box, Blocklayout.BmMcCount())) == 1) && ((Fragment.FrAt(frags, f, Fragment.FfMode()) == Wm.WmHorizontalTb()) && ((at + RdLwRuleH()) < nome.Port.CellsLen(windows)))) {
+                int isize = Fragment.FrAt(frags, f, Fragment.FfInlineSize());
+                int dir = Adjoin.AfAt(facts, box, Adjoin.AfDir());
+                int eis = RdMcEdge(frags, f, model, box, dir, Wm.LgInlineStart());
+                int eie = RdMcEdge(frags, f, model, box, dir, Wm.LgInlineEnd());
+                int inner = Lu.LuSub(Lu.LuSub(isize, eis), eie);
+                if (Blocklayout.BlMcColumns(model, box, inner) >= 2) {
+                    int colw = Blocklayout.BlMcWidth(model, box, inner);
+                    int gap = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmMcGap()));
+                    int pitch = colw + gap;
+                    int kids = Fragment.FrAt(frags, f, Fragment.FfCount());
+                    int rtl = 0;
+                    int left = eis;
+                    int last = 0;
+                    int k = 0;
+                    if (dir != Wm.WmLtr()) {
+                        rtl = 1;
+                        left = (isize - eis) - inner;
+                    }
+                    while (k < kids) {
+                        int kf = Fragment.FrChild(frags, links, f, k);
+                        int kx = Fragment.FrChildInline(frags, links, f, k);
+                        int off = kx - left;
+                        int col = 0;
+                        if (rtl == 1) {
+                            off = (left + inner) - (kx + Fragment.FrAt(frags, kf, Fragment.FfInlineSize()));
                         }
-                        while (k < kids) {
-                            int kf = Fragment.FrChild(frags, links, f, k);
-                            int kx = Fragment.FrChildInline(frags, links, f, k);
-                            int off = kx - left;
-                            int col = 0;
-                            if (rtl == 1) {
-                                off = (left + inner) - (kx + Fragment.FrAt(frags, kf, Fragment.FfInlineSize()));
+                        if (off > 0) {
+                            if (pitch > 0) {
+                                col = off / pitch;
                             }
-                            if (off > 0) {
-                                if (pitch > 0) {
-                                    col = off / pitch;
+                        }
+                        // PAST THE LAST COLUMN only in an overflow column
+                        // (B8, css-multicol-1 8.2), which is a column too:
+                        // its rule is drawn.
+                        if (col > last) {
+                            last = col;
+                        }
+                        k += 1;
+                    }
+                    if (last > 0) {
+                        int resumed = 0;
+                        int q = 0;
+                        int mid = (left + pitch) - (gap / 2);
+                        // RESUMED when an earlier placement holds an
+                        // earlier fragment of the box: placements are in
+                        // page order (`rd-line-windows` leans on the same).
+                        while (q < p) {
+                            if (RdFpAt(placed, q, RdFpBox()) == box) {
+                                if (RdFpAt(placed, q, RdFpFrag()) != f) {
+                                    resumed = 1;
                                 }
                             }
-                            // PAST THE LAST COLUMN only in an overflow column
-                            // (B8, css-multicol-1 8.2), which is a column too:
-                            // its rule is drawn.
-                            if (col > last) {
-                                last = col;
-                            }
-                            k += 1;
+                            q += 1;
                         }
-                        if (last > 0) {
-                            int resumed = 0;
-                            int q = 0;
-                            int mid = (left + pitch) - (gap / 2);
-                            // RESUMED when an earlier placement holds an
-                            // earlier fragment of the box: placements are in
-                            // page order (`rd-line-windows` leans on the same).
-                            while (q < p) {
-                                if (RdFpAt(placed, q, RdFpBox()) == box) {
-                                    if (RdFpAt(placed, q, RdFpFrag()) != f) {
-                                        resumed = 1;
-                                    }
-                                }
-                                q += 1;
-                            }
-                            if (rtl == 1) {
-                                mid = ((left + inner) - (last * pitch)) + (gap / 2);
-                            }
-                            int ebs = Blocklayout.BlEdgeStart(model, brk, box, resumed);
-                            int ebe = Blocklayout.BlEdgeEnd(model, brk, box, Fragment.FrAt(frags, f, Fragment.FfBreak()));
-                            int tall = (Fragment.FrAt(frags, f, Fragment.FfBlockSize()) - ebs) - ebe;
-                            if (tall < 0) {
-                                tall = 0;
-                            }
-                            nome.Port.CellsSet(windows, at + RdLwRules(), last);
-                            nome.Port.CellsSet(windows, at + RdLwRuleX(), mid);
-                            nome.Port.CellsSet(windows, at + RdLwRuleStep(), pitch);
-                            nome.Port.CellsSet(windows, at + RdLwRuleY(), ebs);
-                            nome.Port.CellsSet(windows, at + RdLwRuleH(), tall);
-                            got += 1;
+                        if (rtl == 1) {
+                            mid = ((left + inner) - (last * pitch)) + (gap / 2);
                         }
+                        int ebs = 0;
+                        int ebe = 0;
+                        int decoration = Blocklayout.BlBreakAt(brk, box, Blocklayout.BlDecoration());
+                        if ((resumed == 0) || (decoration == Breaks.BkClone())) {
+                            ebs = RdMcEdge(frags, f, model, box, dir, Wm.LgBlockStart());
+                        }
+                        if ((Fragment.FrAt(frags, f, Fragment.FfBreak()) == Fragment.FrComplete()) || (decoration == Breaks.BkClone())) {
+                            ebe = RdMcEdge(frags, f, model, box, dir, Wm.LgBlockEnd());
+                        }
+                        int tall = Lu.LuMax(0, (Fragment.FrAt(frags, f, Fragment.FfBlockSize()) - ebs) - ebe);
+                        nome.Port.CellsSet(windows, at + RdLwRules(), last);
+                        nome.Port.CellsSet(windows, at + RdLwRuleX(), mid);
+                        nome.Port.CellsSet(windows, at + RdLwRuleStep(), pitch);
+                        nome.Port.CellsSet(windows, at + RdLwRuleY(), ebs);
+                        nome.Port.CellsSet(windows, at + RdLwRuleH(), tall);
+                        got += 1;
                     }
                 }
             }

@@ -415,7 +415,7 @@
                          ^Cells pgen ^Cells pimg ^Blobs faces ^Blob fdesc ^Cells fspan
                          ^:mut ^Cells footer ^:mut ^Cells flinks ^:mut ^Cells fanchors ^:mut ^Cells funi
                          ^Cells raw ^Cells pcache ^Blob ptext ^Cells pnames ^Cells pused
-                         ^:mut ^Cells pframes ^:mut ^Cells pbudget ^Cells gridcols ^Cells track-intr ^I32 tracks
+                         ^:mut ^Cells pframes ^:mut ^Cells pbudget ^Cells gridcols ^Cells track-intr ^I32 tracks ^I32 tables
                          ^I32 first-name ^I32 force-reflow
                          ^I32 rel ^I32 font ^I32 vw ^I32 vh
                          ^I32 prog ^I32 root ^I32 width ^I32 room
@@ -471,7 +471,7 @@
             ^:mut ^I32 count 0 ^:mut ^I32 area 0
             ^:mut ^I32 rootfrag -1 ^:mut ^I32 mainroom ph]
         (if (or (!= pw model-width) (!= ph model-height))
-          (do (fg-layout-model raw model boxes kids facts track-intr gridcols tracks width root pw ph dir main-model)
+          (do (fg-layout-model raw model boxes kids facts track-intr gridcols tracks tables width root pw ph dir main-model)
               (set model-width pw) (set model-height ph)))
         (fl-copy facts main-facts)
         (fl-copy tokens current-tokens)

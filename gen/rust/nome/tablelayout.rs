@@ -478,6 +478,22 @@ pub(crate) fn tl_settle_cells(mut model: &mut crate::port::Cells, boxes: &mut cr
     }
     return 0;
 }
+pub fn tl_restore_widths(boxes: &mut crate::port::Cells, raw: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        if bx_at(boxes, b, bf_inner()) == it_table() {
+            let wrap: i32 = td_at(model, b, td_wrapper());
+            tl_set(model, b, bm_inline_size(), sz_auto());
+            tl_set(model, b, bm_inline_pct(), sz_auto());
+            if wrap >= 0 {
+                tl_set(model, wrap, bm_inline_size(), bm_at(raw, wrap, bm_inline_size()));
+                tl_set(model, wrap, bm_inline_pct(), bm_at(raw, wrap, bm_inline_pct()));
+            }
+        }
+        b += 1;
+    }
+    return 0;
+}
 pub fn tl_widths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, rootbox: i32, avail: i32, dir: i32, mut model: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();

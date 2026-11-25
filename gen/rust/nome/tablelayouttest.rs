@@ -5,6 +5,7 @@ use crate::nome::adjoin::*;
 use crate::nome::blocklayout::*;
 use crate::nome::breaks::*;
 use crate::nome::display::*;
+use crate::nome::flowpage::*;
 use crate::nome::fragment::*;
 use crate::nome::lu::*;
 use crate::nome::round::*;
@@ -102,6 +103,26 @@ fn test_production_grid_assigns_rows_and_shares_the_specified_auto_table_width()
     crate::port::assert_eq(bm_at(model, 3, bm_grid_w()), 6400, "css-tables-3 3.9.3.2: constrained column stays at 100px");
     crate::port::assert_eq(bm_at(model, 4, bm_grid_x()), 6400, "the next cell follows that column; its auto column takes the 200px surplus");
     crate::port::assert_eq(bm_at(model, 3, bm_grid_w()) + bm_at(model, 4, bm_grid_w()), 19200, "column widths conserve the 300px table");
+}
+#[test]
+fn test_table_tracks_resolve_again_in_the_physical_page_model() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let actual: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tt_fixture(boxes, kids, facts, model);
+    crate::port::cells_set(model, bm_inline_size(), sz_auto());
+    bm_set_pct(model, 0, 6400);
+    tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model);
+    fg_raw(model, raw);
+    tl_widths(boxes, kids, facts, intr, 0, 19200, 0, model);
+    fg_layout_model(raw, model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), 0, 1, 19200, 0, 12800, 6400, 0, actual);
+    crate::port::assert_eq(bm_at(actual, 3, bm_grid_w()), 6400, "the absolute 100px column keeps its width");
+    crate::port::assert_eq(bm_at(actual, 4, bm_grid_w()), 6400, "the second track gets the rest of the actual 200px page");
+    crate::port::assert_eq(bm_at(model, 4, bm_grid_w()), 12800, "the nominal 300px table is unchanged");
 }
 #[test]
 fn test_production_rows_use_the_largest_single_cell_height() {

@@ -1707,6 +1707,15 @@ func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells
 	return count
 }
 
+func rdMcEdge(frags *port.Cells, f int32, model *port.Cells, box int32, dir int32, side int32) int32 {
+	var physical int32 = wm.WmPhysical(side, wm.WmHorizontalTb(), dir)
+	var padding int32 = fragment.FrAt(frags, f, fragment.FfPadding()+physical)
+	if padding < 0 {
+		return lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()+(side-wm.LgBlockStart())))
+	}
+	return padding + fragment.FrAt(frags, f, fragment.FfBorder()+physical)
+}
+
 func RdColumnRules(frags *port.Cells, links *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, placed *port.Cells, windows *port.Cells) int32 {
 	windowsV := windows.V
 	// Fill each multicol placement's rule cells in `windows`, which
@@ -1717,78 +1726,81 @@ func RdColumnRules(frags *port.Cells, links *port.Cells, facts *port.Cells, mode
 	for p < n {
 		var box int32 = RdFpAt(placed, p, RdFpBox())
 		var f int32 = RdFpAt(placed, p, RdFpFrag())
-		var isize int32 = fragment.FrAt(frags, f, fragment.FfInlineSize())
-		var inner int32 = blocklayout.BlContentAvail(model, box, isize)
-		var ncol int32 = blocklayout.BlMcColumns(model, box, inner)
 		var at int32 = p * RdLwStride()
-		if ncol >= 2 {
-			if fragment.FrAt(frags, f, fragment.FfMode()) == wm.WmHorizontalTb() {
-				if (at + RdLwRuleH()) < int32(len(windowsV)) {
-					var colw int32 = blocklayout.BlMcWidth(model, box, inner)
-					var gap int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmMcGap()))
-					var pitch int32 = colw + gap
-					var eis int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()))
-					var kids int32 = fragment.FrAt(frags, f, fragment.FfCount())
-					var rtl int32 = 0
-					var left int32 = eis
-					var last int32 = 0
-					var k int32 = 0
-					if adjoin.AfAt(facts, box, adjoin.AfDir()) != wm.WmLtr() {
-						rtl = 1
-						left = (isize - eis) - inner
+		if (multicol.MuIsMulticol(blocklayout.BmAt(model, box, blocklayout.BmMcWidth()), blocklayout.BmAt(model, box, blocklayout.BmMcCount())) == 1) && ((fragment.FrAt(frags, f, fragment.FfMode()) == wm.WmHorizontalTb()) && ((at + RdLwRuleH()) < int32(len(windowsV)))) {
+			var isize int32 = fragment.FrAt(frags, f, fragment.FfInlineSize())
+			var dir int32 = adjoin.AfAt(facts, box, adjoin.AfDir())
+			var eis int32 = rdMcEdge(frags, f, model, box, dir, wm.LgInlineStart())
+			var eie int32 = rdMcEdge(frags, f, model, box, dir, wm.LgInlineEnd())
+			var inner int32 = lu.LuSub(lu.LuSub(isize, eis), eie)
+			if blocklayout.BlMcColumns(model, box, inner) >= 2 {
+				var colw int32 = blocklayout.BlMcWidth(model, box, inner)
+				var gap int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmMcGap()))
+				var pitch int32 = colw + gap
+				var kids int32 = fragment.FrAt(frags, f, fragment.FfCount())
+				var rtl int32 = 0
+				var left int32 = eis
+				var last int32 = 0
+				var k int32 = 0
+				if dir != wm.WmLtr() {
+					rtl = 1
+					left = (isize - eis) - inner
+				}
+				for k < kids {
+					var kf int32 = fragment.FrChild(frags, links, f, k)
+					var kx int32 = fragment.FrChildInline(frags, links, f, k)
+					var off int32 = kx - left
+					var col int32 = 0
+					if rtl == 1 {
+						off = (left + inner) - (kx + fragment.FrAt(frags, kf, fragment.FfInlineSize()))
 					}
-					for k < kids {
-						var kf int32 = fragment.FrChild(frags, links, f, k)
-						var kx int32 = fragment.FrChildInline(frags, links, f, k)
-						var off int32 = kx - left
-						var col int32 = 0
-						if rtl == 1 {
-							off = (left + inner) - (kx + fragment.FrAt(frags, kf, fragment.FfInlineSize()))
+					if off > 0 {
+						if pitch > 0 {
+							col = off / pitch
 						}
-						if off > 0 {
-							if pitch > 0 {
-								col = off / pitch
+					}
+					// PAST THE LAST COLUMN only in an overflow column
+					// (B8, css-multicol-1 8.2), which is a column too:
+					// its rule is drawn.
+					if col > last {
+						last = col
+					}
+					k += 1
+				}
+				if last > 0 {
+					var resumed int32 = 0
+					var q int32 = 0
+					var mid int32 = (left + pitch) - (gap / 2)
+					// RESUMED when an earlier placement holds an
+					// earlier fragment of the box: placements are in
+					// page order (`rd-line-windows` leans on the same).
+					for q < p {
+						if RdFpAt(placed, q, RdFpBox()) == box {
+							if RdFpAt(placed, q, RdFpFrag()) != f {
+								resumed = 1
 							}
 						}
-						// PAST THE LAST COLUMN only in an overflow column
-						// (B8, css-multicol-1 8.2), which is a column too:
-						// its rule is drawn.
-						if col > last {
-							last = col
-						}
-						k += 1
+						q += 1
 					}
-					if last > 0 {
-						var resumed int32 = 0
-						var q int32 = 0
-						var mid int32 = (left + pitch) - (gap / 2)
-						// RESUMED when an earlier placement holds an
-						// earlier fragment of the box: placements are in
-						// page order (`rd-line-windows` leans on the same).
-						for q < p {
-							if RdFpAt(placed, q, RdFpBox()) == box {
-								if RdFpAt(placed, q, RdFpFrag()) != f {
-									resumed = 1
-								}
-							}
-							q += 1
-						}
-						if rtl == 1 {
-							mid = ((left + inner) - (last * pitch)) + (gap / 2)
-						}
-						var ebs int32 = blocklayout.BlEdgeStart(model, brk, box, resumed)
-						var ebe int32 = blocklayout.BlEdgeEnd(model, brk, box, fragment.FrAt(frags, f, fragment.FfBreak()))
-						var tall int32 = (fragment.FrAt(frags, f, fragment.FfBlockSize()) - ebs) - ebe
-						if tall < 0 {
-							tall = 0
-						}
-						windowsV[at+RdLwRules()] = last
-						windowsV[at+RdLwRuleX()] = mid
-						windowsV[at+RdLwRuleStep()] = pitch
-						windowsV[at+RdLwRuleY()] = ebs
-						windowsV[at+RdLwRuleH()] = tall
-						got += 1
+					if rtl == 1 {
+						mid = ((left + inner) - (last * pitch)) + (gap / 2)
 					}
+					var ebs int32 = 0
+					var ebe int32 = 0
+					var decoration int32 = blocklayout.BlBreakAt(brk, box, blocklayout.BlDecoration())
+					if (resumed == 0) || (decoration == breaks.BkClone()) {
+						ebs = rdMcEdge(frags, f, model, box, dir, wm.LgBlockStart())
+					}
+					if (fragment.FrAt(frags, f, fragment.FfBreak()) == fragment.FrComplete()) || (decoration == breaks.BkClone()) {
+						ebe = rdMcEdge(frags, f, model, box, dir, wm.LgBlockEnd())
+					}
+					var tall int32 = lu.LuMax(0, (fragment.FrAt(frags, f, fragment.FfBlockSize())-ebs)-ebe)
+					windowsV[at+RdLwRules()] = last
+					windowsV[at+RdLwRuleX()] = mid
+					windowsV[at+RdLwRuleStep()] = pitch
+					windowsV[at+RdLwRuleY()] = ebs
+					windowsV[at+RdLwRuleH()] = tall
+					got += 1
 				}
 			}
 		}

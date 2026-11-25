@@ -469,6 +469,22 @@ public static class Tablelayout {
         }
         return 0;
     }
+    public static int TlRestoreWidths(nome.Port.Cells boxes, nome.Port.Cells raw, nome.Port.Cells model) {
+        int b = 0;
+        while (b < Boxtree.BxCount(boxes)) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) {
+                int wrap = Tabledata.TdAt(model, b, Tabledata.TdWrapper());
+                TlSet(model, b, Blocklayout.BmInlineSize(), Sizing.SzAuto());
+                TlSet(model, b, Blocklayout.BmInlinePct(), Sizing.SzAuto());
+                if (wrap >= 0) {
+                    TlSet(model, wrap, Blocklayout.BmInlineSize(), Blocklayout.BmAt(raw, wrap, Blocklayout.BmInlineSize()));
+                    TlSet(model, wrap, Blocklayout.BmInlinePct(), Blocklayout.BmAt(raw, wrap, Blocklayout.BmInlinePct()));
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int TlWidths(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, int rootbox, int avail, int dir, nome.Port.Cells model) {
         int n = Boxtree.BxCount(boxes);
         nome.Port.Cells widths = nome.Port.NewCells();

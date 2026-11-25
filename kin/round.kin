@@ -78,8 +78,7 @@
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed
                                       bm-grid-w bm-float bl-line-count
                                       bl-line-first bl-lines-span
-                                      bl-lines-stride bl-edge-start
-                                      bl-edge-end bl-content-avail
+                                      bl-lines-stride bl-edge-start bl-decoration
                                       bl-mc-columns bl-mc-width bm-mc-gap
                                       bm-anchor-line bm-anchor-before
                                       bm-min-block bm-max-block
@@ -96,22 +95,23 @@
                                      po-parents po-container po-cb-inline
                                      po-cb-block po-auto]]
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
-                             wm-sideways-lr wm-horizontal-tb]]
+                             wm-sideways-lr wm-horizontal-tb wm-physical
+                             lg-block-start lg-block-end lg-inline-start lg-inline-end]]
             [nome.fragment :refer [fr-has-baseline fr-at fr-count fr-child fr-box-state fr-band-out ff-band-size
                                    fr-first-of fr-child-inline fr-child-block
                                    ff-baseline-first ff-box ff-block-size ff-count ff-break
-                                   ff-inline-size
+                                   ff-inline-size ff-padding ff-border
                                    fr-complete fr-is-complete fr-resume-at
                                    fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed
                                    fr-push fr-no-baseline ff-mode ff-consumed]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [nome.limits :refer [lk-pages]]
-            [nome.lu :refer [lu-none lu-add lu-scale lu-clamp lu-one lu-min
+            [nome.lu :refer [lu-none lu-add lu-sub lu-scale lu-clamp lu-one lu-min
                              lu-max]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.breaks :refer [bk-type-page bk-forces bk-auto bk-combine
                                  bk-left bk-right bk-recto bk-verso
-                                 bk-type-column]]
+                                 bk-type-column bk-clone]]
             [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
                                         fg-block-count fg-block-height
                                         fg-start fg-blocks]]
@@ -1840,7 +1840,14 @@
 ;; vertical writing mode is a parked leaf, and gets no rules until it runs.
 ;;
 ;; PER FRAGMENT: a page-broken container's fragments each span their own
-;; content height, the start edge carried only where `bl-edge-start` says.
+;; content height, and percentage padding uses the accepted frame's edges.
+
+(defn ^I32 rd-mc-edge [^Cells frags ^I32 f ^Cells model ^I32 box ^I32 dir ^I32 side]
+  (let [^I32 physical (wm-physical side (wm-horizontal-tb) dir)
+        ^I32 padding (fr-at frags f (+ (ff-padding) physical))]
+    (if (< padding 0)
+      (return (lu-clamp (bm-at model box (+ (bm-edges-block-start) (- side (lg-block-start)))))))
+    (return (+ padding (fr-at frags f (+ (ff-border) physical))))))
 
 (defn ^:pub ^I32 rd-column-rules [^Cells frags ^Cells links ^Cells facts
                                   ^Cells model ^Cells brk ^Cells placed
@@ -1853,23 +1860,25 @@
     (while (< p n)
       (let [^I32 box (rd-fp-at placed p (rd-fp-box))
             ^I32 f (rd-fp-at placed p (rd-fp-frag))
-            ^I32 isize (fr-at frags f (ff-inline-size))
-            ^I32 inner (bl-content-avail model box isize)
-            ^I32 ncol (bl-mc-columns model box inner)
             ^I32 at (* p (rd-lw-stride))]
-        (if (>= ncol 2)
-          (if (== (fr-at frags f (ff-mode)) (wm-horizontal-tb))
-            (if (< (+ at (rd-lw-rule-h)) (cells-len windows))
+        (if (and (== (mu-is-multicol (bm-at model box (bm-mc-width)) (bm-at model box (bm-mc-count))) 1)
+                 (and (== (fr-at frags f (ff-mode)) (wm-horizontal-tb))
+                      (< (+ at (rd-lw-rule-h)) (cells-len windows))))
+          (let [^I32 isize (fr-at frags f (ff-inline-size))
+                ^I32 dir (af-at facts box (af-dir))
+                ^I32 eis (rd-mc-edge frags f model box dir (lg-inline-start))
+                ^I32 eie (rd-mc-edge frags f model box dir (lg-inline-end))
+                ^I32 inner (lu-sub (lu-sub isize eis) eie)]
+            (if (>= (bl-mc-columns model box inner) 2)
               (let [^I32 colw (bl-mc-width model box inner)
                     ^I32 gap (lu-clamp (bm-at model box (bm-mc-gap)))
                     ^I32 pitch (+ colw gap)
-                    ^I32 eis (lu-clamp (bm-at model box (bm-edges-inline-start)))
                     ^I32 kids (fr-at frags f (ff-count))
                     ^:mut ^I32 rtl 0
                     ^:mut ^I32 left eis
                     ^:mut ^I32 last 0
                     ^:mut ^I32 k 0]
-                (if (!= (af-at facts box (af-dir)) (wm-ltr))
+                (if (!= dir (wm-ltr))
                   (do (set rtl 1)
                       (set left (- (- isize eis) inner))))
                 (while (< k kids)
@@ -1904,19 +1913,19 @@
                     (if (== rtl 1)
                       (set mid (+ (- (+ left inner) (* last pitch))
                                   (quot gap 2))))
-                    (let [^I32 ebs (bl-edge-start model brk box resumed)
-                          ^I32 ebe (bl-edge-end model brk box
-                                                (fr-at frags f (ff-break)))
-                          ^:mut ^I32 tall (- (- (fr-at frags f (ff-block-size))
-                                                ebs) ebe)]
-                      (if (< tall 0)
-                        (set tall 0))
-                      (cells-set windows (+ at (rd-lw-rules)) last)
-                      (cells-set windows (+ at (rd-lw-rule-x)) mid)
-                      (cells-set windows (+ at (rd-lw-rule-step)) pitch)
-                      (cells-set windows (+ at (rd-lw-rule-y)) ebs)
-                      (cells-set windows (+ at (rd-lw-rule-h)) tall)
-                      (set got (+ got 1)))))))))
+                    (let [^:mut ^I32 ebs 0 ^:mut ^I32 ebe 0
+                          ^I32 decoration (bl-break-at brk box (bl-decoration))]
+                      (if (or (== resumed 0) (== decoration (bk-clone)))
+                        (set ebs (rd-mc-edge frags f model box dir (lg-block-start))))
+                      (if (or (== (fr-at frags f (ff-break)) (fr-complete)) (== decoration (bk-clone)))
+                        (set ebe (rd-mc-edge frags f model box dir (lg-block-end))))
+                      (let [^I32 tall (lu-max 0 (- (- (fr-at frags f (ff-block-size)) ebs) ebe))]
+                        (cells-set windows (+ at (rd-lw-rules)) last)
+                        (cells-set windows (+ at (rd-lw-rule-x)) mid)
+                        (cells-set windows (+ at (rd-lw-rule-step)) pitch)
+                        (cells-set windows (+ at (rd-lw-rule-y)) ebs)
+                        (cells-set windows (+ at (rd-lw-rule-h)) tall)
+                        (set got (+ got 1))))))))))
         (set p (+ p 1))))
     (return got)))
 

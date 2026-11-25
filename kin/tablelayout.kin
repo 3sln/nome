@@ -339,6 +339,22 @@
           (set k (+ k 1)))))
   (return 0))
 
+;; The grid's authored width lives in its table record. Clear its used
+;; width and give the wrapper back its style width before resolving the
+;; containing blocks for this frame.
+(defn ^:pub ^I32 tl-restore-widths [^Cells boxes ^Cells raw ^:mut ^Cells model]
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (do (if (== (bx-at boxes b (bf-inner)) (it-table))
+            (let [^I32 wrap (td-at model b (td-wrapper))]
+              (tl-set model b (bm-inline-size) (sz-auto))
+              (tl-set model b (bm-inline-pct) (sz-auto))
+              (if (>= wrap 0)
+                (do (tl-set model wrap (bm-inline-size) (bm-at raw wrap (bm-inline-size)))
+                    (tl-set model wrap (bm-inline-pct) (bm-at raw wrap (bm-inline-pct)))))))
+          (set b (+ b 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 tl-widths [^Cells boxes ^Cells kids ^Cells facts ^Cells intr
                              ^I32 rootbox ^I32 avail ^I32 dir ^:mut ^Cells model]
   (let [^I32 n (bx-count boxes) ^Cells widths (new-cells) ^Cells availables (new-cells)

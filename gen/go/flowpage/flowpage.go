@@ -28,6 +28,7 @@ import (
 	"nome/round"
 	"nome/sizing"
 	"nome/substitute"
+	"nome/tablelayout"
 	"nome/textfaces"
 )
 
@@ -432,22 +433,30 @@ func fgTrackInputs(raw *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 	return 0
 }
 
-func FgLayoutModel(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, nominal int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
-	if (tracks == 0) || (width == nominal) {
+func FgLayoutModel(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, nominal int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
+	if ((tracks == 0) && (tables == 0)) || (width == nominal) {
 		return FgRewidth(raw, source, boxes, kids, facts, root, width, height, dir, out)
 	}
 	var localFacts *port.Cells = port.NewCells()
 	fgRestore(raw, source, boxes, out)
-	fgTrackInputs(raw, boxes, kids, facts, out)
+	if tables > 0 {
+		tablelayout.TlRestoreWidths(boxes, raw, out)
+	}
 	fgCopy(facts, localFacts)
-	round.RdFlexWidths(out, boxes, kids, localFacts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, width, dir, 0)
-	round.RdGridWidths(out, boxes, kids, localFacts, intr, gridcols, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, width, dir)
-	round.RdFlexWidths(out, boxes, kids, localFacts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, width, dir, 1)
+	if tracks > 0 {
+		fgTrackInputs(raw, boxes, kids, facts, out)
+		round.RdFlexWidths(out, boxes, kids, localFacts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, width, dir, 0)
+		round.RdGridWidths(out, boxes, kids, localFacts, intr, gridcols, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, width, dir)
+		round.RdFlexWidths(out, boxes, kids, localFacts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, width, dir, 1)
+	}
+	if tables > 0 {
+		tablelayout.TlWidths(boxes, kids, localFacts, intr, root, width, dir, out)
+	}
 	blocklayout.BmResolveBlocks(out, localFacts, boxes, kids, root, height)
 	return 0
 }
 
-func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, root int32, nominal int32, dir int32, windows *port.Cells) int32 {
+func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, root int32, nominal int32, dir int32, windows *port.Cells) int32 {
 	framesV := frames.V
 	windowsV := windows.V
 	var actual *port.Cells = port.NewCells()
@@ -462,7 +471,7 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 		var width int32 = framesV[at+pagectx.PcxGeoAreaWidth()]
 		var height int32 = framesV[at+pagectx.PcxGeoAreaHeight()]
 		if (width != prevWidth) || (height != prevHeight) {
-			FgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, nominal, root, width, height, dir, actual)
+			FgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, root, width, height, dir, actual)
 			fgContent(actual, boxes, kids, root, width, dir, widths)
 			prevWidth = width
 			prevHeight = height
@@ -492,17 +501,17 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 	return 0
 }
 
-func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, root int32, width int32, dir int32, windows *port.Cells) int32 {
+func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, root int32, width int32, dir int32, windows *port.Cells) int32 {
 	var base *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
 	fgCopy(model, base)
 	fgContent(base, boxes, kids, root, width, dir, widths)
 	round.RdLineWindows(frags, placed, lines, heights, base, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, root, width, dir, windows)
+	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows)
 	return 0
 }
 
-func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, root int32, width int32, dir int32, windows *port.Cells, bands *port.Cells) int32 {
+func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, root int32, width int32, dir int32, windows *port.Cells, bands *port.Cells) int32 {
 	budgetV := budget.V
 	var base *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
@@ -510,7 +519,7 @@ func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.C
 	fgCopy(model, base)
 	fgContent(base, boxes, kids, root, width, dir, widths)
 	round.RdLineWindows(frags, placed, lines, heights, base, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, root, width, dir, windows)
+	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows)
 	round.RdParaBands(frags, placed, boxes, kids, facts, base, lines, windows, shapes, bands)
 	for p < round.RdFpCount(placed) {
 		var b int32 = round.RdFpAt(placed, p, round.RdFpBox())

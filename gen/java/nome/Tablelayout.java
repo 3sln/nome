@@ -469,6 +469,22 @@ public final class Tablelayout {
         }
         return 0;
     }
+    public static int tlRestoreWidths(nome.Port.Cells boxes, nome.Port.Cells raw, nome.Port.Cells model) {
+        int b = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) {
+                int wrap = Tabledata.tdAt(model, b, Tabledata.tdWrapper());
+                tlSet(model, b, Blocklayout.bmInlineSize(), Sizing.szAuto());
+                tlSet(model, b, Blocklayout.bmInlinePct(), Sizing.szAuto());
+                if (wrap >= 0) {
+                    tlSet(model, wrap, Blocklayout.bmInlineSize(), Blocklayout.bmAt(raw, wrap, Blocklayout.bmInlineSize()));
+                    tlSet(model, wrap, Blocklayout.bmInlinePct(), Blocklayout.bmAt(raw, wrap, Blocklayout.bmInlinePct()));
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int tlWidths(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, int rootbox, int avail, int dir, nome.Port.Cells model) {
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells widths = nome.Port.newCells();
