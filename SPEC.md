@@ -1966,10 +1966,18 @@ implicit inside the PDF writer because it is what makes a second backend cheap:
                                      └► SVG
                                      └► XPS …
 
-Backends after PDF: **raster** (needed early, for reftests — §9), then **SVG**,
-and **XPS** if a consumer ever wants it. All three are page-shaped and
-absolutely positioned, which is what the display list already is, so each is a
-writer rather than a project.
+The kin raster backend walks a prepared tape into a transparent, premultiplied
+8-bit sRGB surface. Device coordinates use a Q16 scale of the output DPI
+divided by 96. Polygon and curve coverage use the scan converter's 1/256-pixel
+coordinates and four vertical samples. Glyph paint reads the positioned
+TrueType or CFF outlines. A resampled image takes its color from decoded
+samples and alpha at the device pixel center. The path and clip coverage
+scale that alpha. Gradient paint samples the resolved shading at the same
+center. Opacity groups composite their children into an isolated surface,
+then apply inherited clips, group opacity and the blend mode when the group
+lands on its parent. Identical overflow clips that surround every step of a
+group also apply at its boundary. SVG and XPS remain possible consumers of
+the same tape.
 
 The public `DisplayList` result counts the outer commands in the published
 tape, including native control marks, clips and ownership records (D1187).

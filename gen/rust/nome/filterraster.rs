@@ -20,7 +20,7 @@ pub(crate) fn fr_copy(source: &mut crate::port::Cells, from: i32, end: i32, mut 
     }
     return 0;
 }
-pub(crate) fn fr_point(matrix: &mut crate::port::Cells, x: i32, y: i32, origin: i32, pitch: i32, axis: i32) -> i32 {
+pub fn fr_point(matrix: &mut crate::port::Cells, x: i32, y: i32, origin: i32, pitch: i32, axis: i32) -> i32 {
     let value: i64 = ((((crate::port::cells_at(matrix, axis) as i64) * (x as i64)) + ((crate::port::cells_at(matrix, axis + 2) as i64) * (y as i64))) / (65536 as i64)) + (crate::port::cells_at(matrix, axis + 4) as i64);
     return sr_clip_point(((value - ((origin as i64) * (16 as i64))) * (16 as i64)) / (pitch as i64));
 }
@@ -31,7 +31,7 @@ pub(crate) fn fr_edge(mut edges: &mut crate::port::Cells, x0: i32, y0: i32, x1: 
     crate::port::cells_push(edges, y1);
     return 0;
 }
-pub(crate) fn fr_path(source: &mut crate::port::Cells, from: i32, end: i32, matrix: &mut crate::port::Cells, x: i32, y: i32, pitch: i32, mut edges: &mut crate::port::Cells) -> i32 {
+pub fn fr_path(source: &mut crate::port::Cells, from: i32, end: i32, matrix: &mut crate::port::Cells, x: i32, y: i32, pitch: i32, mut edges: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(edges, 0);
     let mut p: i32 = from;
     let mut px: i32 = 0;
@@ -85,7 +85,7 @@ pub(crate) fn fr_path(source: &mut crate::port::Cells, from: i32, end: i32, matr
     }
     return 0;
 }
-pub(crate) fn fr_edges(source: &mut crate::port::Cells, at: i32, faces: &[&[u8]], matrix: &mut crate::port::Cells, x: i32, y: i32, pitch: i32, mut edges: &mut crate::port::Cells) -> i32 {
+pub fn fr_edges(source: &mut crate::port::Cells, at: i32, faces: &[&[u8]], matrix: &mut crate::port::Cells, x: i32, y: i32, pitch: i32, mut edges: &mut crate::port::Cells) -> i32 {
     let op: i32 = dl_op(source, at);
     let next: i32 = dl_next(source, at);
     if (op == 10) || (op == 12) {
@@ -109,7 +109,7 @@ pub(crate) fn fr_edges(source: &mut crate::port::Cells, at: i32, faces: &[&[u8]]
     }
     return rule;
 }
-pub(crate) fn fr_match(source: &mut crate::port::Cells, start: i32, end: i32, begin: i32, finish: i32) -> i32 {
+pub fn fr_match(source: &mut crate::port::Cells, start: i32, end: i32, begin: i32, finish: i32) -> i32 {
     let mut p: i32 = start;
     let mut depth: i32 = 1;
     while p < end {
@@ -312,7 +312,7 @@ pub(crate) fn fr_inflate(data: &mut crate::port::Cells, from: i32, count: i32, e
     }
     return 0;
 }
-pub(crate) fn fr_inverse(matrix: &mut crate::port::Cells, mut inverse: &mut crate::port::Cells) -> i32 {
+pub fn fr_inverse(matrix: &mut crate::port::Cells, mut inverse: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(inverse, 0);
     let det: i64 = ((crate::port::cells_at(matrix, 0) as i64) * (crate::port::cells_at(matrix, 3) as i64)) - ((crate::port::cells_at(matrix, 1) as i64) * (crate::port::cells_at(matrix, 2) as i64));
     let mut i: i32 = 0;
@@ -340,7 +340,7 @@ pub(crate) fn fr_inverse(matrix: &mut crate::port::Cells, mut inverse: &mut crat
     }
     return 0;
 }
-pub(crate) fn fr_decode(id: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mut alpha: &mut crate::port::Cells, mut info: &mut crate::port::Cells) -> i32 {
+pub fn fr_decode(id: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mut alpha: &mut crate::port::Cells, mut info: &mut crate::port::Cells) -> i32 {
     let base: i32 = id * 13;
     let w: i32 = crate::port::cells_at(rows, base + 2);
     let h: i32 = crate::port::cells_at(rows, base + 3);
@@ -377,7 +377,7 @@ pub(crate) fn fr_decode(id: i32, data: &mut crate::port::Cells, rows: &mut crate
     crate::port::cells_push(info, a_stride);
     return 0;
 }
-pub(crate) fn fr_pixel(id: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, raw: &mut crate::port::Cells, alpha: &mut crate::port::Cells, info: &mut crate::port::Cells, x: i32, y: i32, alpha_only: i32) -> i32 {
+pub fn fr_pixel(id: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, raw: &mut crate::port::Cells, alpha: &mut crate::port::Cells, info: &mut crate::port::Cells, x: i32, y: i32, alpha_only: i32) -> i32 {
     let base: i32 = id * 13;
     let c: i32 = crate::port::cells_at(rows, base + 4);
     let depth: i32 = crate::port::cells_at(rows, base + 7);

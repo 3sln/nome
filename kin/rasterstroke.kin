@@ -1,0 +1,179 @@
+;; Converts a native vector stroke to consistently wound outline fragments.
+;; The fragments are filled together with the nonzero rule. This preserves
+;; the union at joins and overlaps, including for translucent strokes.
+(ns nome.rasterstroke
+  (:require [nome.lang :refer [I32 I64 Cells i32 i64 new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [nome.glyphpath :refer [gy-cubic]]
+            [nome.lu :refer [lu-root]]
+            [nome.vectorpath :refer [vp-valid vp-dash-period vp-dash-phase]]
+            [nome.trig :refer [tg-cos tg-sin]]
+            [kin.lang :refer [defn return let set while if do + - * quot rem
+                              < > <= >= == != and or]]))
+
+(defn ^I32 rs-edge [^:mut ^Cells edges ^I32 x ^I32 y ^I32 ex ^I32 ey]
+  (cells-push edges x) (cells-push edges y)
+  (cells-push edges ex) (cells-push edges ey)
+  (return 0))
+
+(defn ^I64 rs-cross [^I32 x ^I32 y ^I32 u ^I32 v]
+  (return (- (* (i64 x) (i64 v)) (* (i64 y) (i64 u)))))
+
+(defn ^I32 rs-ratio [^I32 part ^I32 scale ^I32 den]
+  (return (i32 (quot (* (i64 part) (i64 scale)) (i64 den)))))
+
+(defn ^I32 rs-length [^I32 x ^I32 y]
+  (return (lu-root (+ (* (i64 x) (i64 x)) (* (i64 y) (i64 y))))))
+
+(defn ^I32 rs-disc [^:mut ^Cells outline ^I32 x ^I32 y ^I32 radius]
+  (let [^:mut ^I32 px (+ x radius) ^:mut ^I32 py y ^:mut ^I32 i 1]
+    (while (<= i 32)
+      (let [^I32 qx (+ x (rs-ratio radius (tg-cos (* i 720)) 65536))
+            ^I32 qy (+ y (rs-ratio radius (tg-sin (* i 720)) 65536))]
+        (rs-edge outline px py qx qy)
+        (set px qx) (set py qy) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 rs-strip [^:mut ^Cells outline ^I32 x ^I32 y ^I32 ex ^I32 ey
+                      ^I32 nx ^I32 ny]
+  (let [^I32 ax (- x nx) ^I32 ay (- y ny) ^I32 bx (- ex nx) ^I32 by (- ey ny)
+        ^I32 cx (+ ex nx) ^I32 cy (+ ey ny) ^I32 dx (+ x nx) ^I32 dy (+ y ny)]
+    (rs-edge outline ax ay bx by) (rs-edge outline bx by cx cy)
+    (rs-edge outline cx cy dx dy) (rs-edge outline dx dy ax ay))
+  (return 0))
+
+(defn ^I32 rs-join [^:mut ^Cells outline ^I32 x ^I32 y ^I32 px ^I32 py
+                       ^I32 qx ^I32 qy ^I32 radius ^I32 join ^I32 limit]
+  (let [^I32 plen (rs-length px py) ^I32 qlen (rs-length qx qy)
+        ^I64 cross (rs-cross px py qx qy)]
+    (if (or (== plen 0) (== qlen 0)) (return 0))
+    (if (== join 1) (return (rs-disc outline x y radius)))
+    (if (== cross (i64 0)) (return 0))
+    ;; Order outer normals so the wedge has the same winding as a strip.
+    (let [^:mut ^I32 ax (rs-ratio py radius plen) ^:mut ^I32 ay (rs-ratio (- 0 px) radius plen)
+          ^:mut ^I32 bx (rs-ratio qy radius qlen) ^:mut ^I32 by (rs-ratio (- 0 qx) radius qlen)
+          ^:mut ^I32 mx 0 ^:mut ^I32 my 0]
+      (if (< cross (i64 0))
+        (let [^I32 saved-x ax ^I32 saved-y ay]
+          (set ax (- 0 bx)) (set ay (- 0 by))
+          (set bx (- 0 saved-x)) (set by (- 0 saved-y))))
+      (if (== join 0)
+        ;; m = (n0+n1) r²/(r²+n0·n1), with the standard miter limit.
+        (let [^I64 r2 (* (i64 radius) (i64 radius))
+              ^I64 denom (+ r2 (* (i64 ax) (i64 bx)) (* (i64 ay) (i64 by)))]
+          (if (> denom (i64 0))
+            (let [^I64 rat (quot (* r2 (i64 65536)) denom)]
+              (if (and (<= rat (i64 2147483647))
+                       (<= rat (quot (* (i64 limit) (i64 limit)) (i64 131072))))
+                (do (set mx (rs-ratio (+ ax bx) (i32 rat) 65536))
+                    (set my (rs-ratio (+ ay by) (i32 rat) 65536))
+                    (if (> (i64 (rs-length mx my)) (quot (* (i64 radius) (i64 limit)) (i64 65536)))
+                      (do (set mx 0) (set my 0)))))))))
+      (rs-edge outline x y (+ x ax) (+ y ay))
+      (if (or (!= mx 0) (!= my 0))
+        (do (rs-edge outline (+ x ax) (+ y ay) (+ x mx) (+ y my))
+            (rs-edge outline (+ x mx) (+ y my) (+ x bx) (+ y by)))
+        (rs-edge outline (+ x ax) (+ y ay) (+ x bx) (+ y by)))
+      (rs-edge outline (+ x bx) (+ y by) x y)))
+  (return 0))
+
+(defn ^I32 rs-piece [^:mut ^Cells outline ^I32 x ^I32 y ^I32 ex ^I32 ey
+                      ^I32 radius ^I32 line-cap ^I32 start-cap ^I32 end-cap]
+  (let [^I32 dx (- ex x) ^I32 dy (- ey y) ^I32 length (rs-length dx dy)]
+    (if (== length 0) (return 0))
+    (let [^I32 nx (rs-ratio (- 0 dy) radius length) ^I32 ny (rs-ratio dx radius length)
+          ^:mut ^I32 ax x ^:mut ^I32 ay y ^:mut ^I32 bx ex ^:mut ^I32 by ey]
+      (if (== line-cap 2)
+        (do (if (== start-cap 1) (do (set ax (- x ny)) (set ay (+ y nx))))
+            (if (== end-cap 1) (do (set bx (+ ex ny)) (set by (- ey nx))))))
+      (rs-strip outline ax ay bx by nx ny)
+      (if (== line-cap 1)
+        (do (if (== start-cap 1) (rs-disc outline x y radius))
+            (if (== end-cap 1) (rs-disc outline ex ey radius))))))
+  (return 0))
+
+(defn ^I32 rs-chain [^Cells lines ^I32 closed ^I32 radius ^I32 line-cap ^I32 join
+                     ^I32 limit ^Cells dash ^I32 phase ^:mut ^Cells outline]
+  (let [^I32 n (cells-len lines) ^I32 nd (cells-len dash)
+        ^I32 period (vp-dash-period dash)
+        ^:mut ^I32 i 0 ^:mut ^I32 prev-x 0 ^:mut ^I32 prev-y 0
+        ^:mut ^I32 dash-at 0 ^:mut ^I32 consumed 0 ^:mut ^I32 touches 0]
+    (if (or (== n 0) (== period 2147483647)) (return 0))
+    (if (> period 0)
+      (do (set consumed (vp-dash-phase phase period))
+          (while (>= consumed (cells-at dash (rem dash-at nd)))
+            (do (set consumed (- consumed (cells-at dash (rem dash-at nd))))
+                (set dash-at (+ dash-at 1))))))
+    (while (< i n)
+      (let [^I32 x (cells-at lines i) ^I32 y (cells-at lines (+ i 1))
+            ^I32 ex (cells-at lines (+ i 2)) ^I32 ey (cells-at lines (+ i 3))
+            ^I32 dx (- ex x) ^I32 dy (- ey y) ^I32 length (rs-length dx dy)]
+        (if (> length 0)
+          (if (== period 0)
+            (let [^:mut ^I32 head 0 ^:mut ^I32 tail 0]
+              (if (and (== i 0) (== closed 0)) (set head 1))
+              (if (and (== (+ i 4) n) (== closed 0)) (set tail 1))
+              (rs-piece outline x y ex ey radius line-cap head tail)
+              (if (> i 0) (rs-join outline x y prev-x prev-y dx dy radius join limit)))
+            (let [^:mut ^I32 from 0]
+              (while (< from length)
+                (let [^I32 left (- (cells-at dash (rem dash-at nd)) consumed)
+                      ^:mut ^I32 take left ^:mut ^I32 head-cap 1 ^:mut ^I32 tail-cap 0]
+                  (if (> take (- length from)) (set take (- length from)))
+                  (if (or (== left take) (== (+ i 4) n)) (set tail-cap 1))
+                  (if (and (== from 0) (== touches 1)) (set head-cap 0))
+                  (if (and (== (rem dash-at 2) 0) (> take 0))
+                    (do (rs-piece outline (+ x (rs-ratio dx from length)) (+ y (rs-ratio dy from length))
+                                  (+ x (rs-ratio dx (+ from take) length)) (+ y (rs-ratio dy (+ from take) length))
+                                  radius line-cap head-cap tail-cap)
+                        (if (== head-cap 0) (rs-join outline x y prev-x prev-y dx dy radius join limit))))
+                  (set touches 0)
+                  (if (and (> left take) (== (rem dash-at 2) 0)) (set touches 1))
+                  (set from (+ from take))
+                  (if (== left take)
+                    (do (set consumed 0) (set dash-at (+ dash-at 1)))
+                    (set consumed (+ consumed take)))
+                  (if (> (cells-len outline) 1048576) (return -1)))))))
+        (set prev-x dx) (set prev-y dy)
+        (set i (+ i 4))))
+    (if (and (== closed 1) (== period 0))
+      (let [^I32 x0 (cells-at lines 0) ^I32 y0 (cells-at lines 1)]
+        (rs-join outline x0 y0 prev-x prev-y (- (cells-at lines 2) x0)
+                 (- (cells-at lines 3) y0) radius join limit))))
+  (return 0))
+
+(defn ^:pub ^I32 rs-outline [^Cells source ^I32 from ^I32 end ^Cells style
+                             ^:mut ^Cells outline]
+  (cells-drop outline 0)
+  (if (== (vp-valid source from (- end from)) 0) (return -1))
+  (let [^I32 radius (quot (+ (cells-at style 0) 1) 2)
+        ^I32 line-cap (cells-at style 1) ^I32 join (cells-at style 2)
+        ^I32 limit (cells-at style 3) ^I32 phase (cells-at style 4)
+        ^I32 ndash (cells-at style 5) ^Cells dash (new-cells) ^Cells lines (new-cells)
+        ^:mut ^I32 p from ^:mut ^I32 px 0 ^:mut ^I32 py 0 ^:mut ^I32 sx 0 ^:mut ^I32 sy 0
+        ^:mut ^I32 d 0]
+    (if (<= radius 0) (return 0))
+    (while (< d ndash)
+      (do (cells-push dash (cells-at style (+ d 6))) (set d (+ d 1))))
+    (while (< p end)
+      (let [^I32 op (cells-at source p) ^I32 count (cells-at source (+ p 1))]
+        (if (== op 1)
+          (do (if (< (rs-chain lines 0 radius line-cap join limit dash phase outline) 0) (return -1))
+              (cells-drop lines 0)
+              (set px (cells-at source (+ p 2))) (set py (cells-at source (+ p 3)))
+              (set sx px) (set sy py)))
+        (if (== op 2)
+          (let [^I32 x (cells-at source (+ p 2)) ^I32 y (cells-at source (+ p 3))]
+            (rs-edge lines px py x y) (set px x) (set py y)))
+        (if (== op 3)
+          (let [^I32 x (cells-at source (+ p 6)) ^I32 y (cells-at source (+ p 7))]
+            (gy-cubic lines px py (cells-at source (+ p 2)) (cells-at source (+ p 3))
+                      (cells-at source (+ p 4)) (cells-at source (+ p 5)) x y)
+            (set px x) (set py y)))
+        (if (== op 4)
+          (do (if (or (!= px sx) (!= py sy)) (rs-edge lines px py sx sy))
+              (if (< (rs-chain lines 1 radius line-cap join limit dash phase outline) 0) (return -1))
+              (cells-drop lines 0)
+              (set px sx) (set py sy)))
+        (set p (+ p 2 count))))
+    (return (rs-chain lines 0 radius line-cap join limit dash phase outline))))

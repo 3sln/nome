@@ -162,8 +162,9 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   and height-bounded columns use at least one CSS pixel of fragmentation room.
   D1335 retains observed normal-flow breaks in width cycles and reshapes text
   at its actual width. Unresolved cycles report the projection's rounds limit.
-- [ ] **B11 — A kin raster backend.** Display-list walker, hermetic reftests, `blur()`,
-  `backdrop-filter`, PNG output.
+- [~] **B11 — A kin raster backend.** D1338's `nome.rasterdl` walks prepared page
+  commands to an antialiased RGBA surface. Remaining work includes the
+  reftest driver, `blur()`, `backdrop-filter` and public PNG output.
 - [~] **B12 — Print typography extras** (D1325, D1328, D1330, D1332, D1334). PDF bookmark
   labels evaluate text sources, counters, page named strings, quotes,
   leader patterns, same-document `target-text()` and image alternatives.
@@ -10193,9 +10194,8 @@ is worth looking at.
   Chromium parity harness has nothing to compare. Five pieces, all done: the
   widening cast, the scanline rasteriser, the pixel buffer, the glyph
   outlines that feed it, and the PNG the comparison actually reads. What is
-  left under it is other phases' work -- colour spaces are P5.7's, blend
-  modes want an operator §5.1 does not have, hinting is an interpreter, and
-  a PNG READER is P5.6's.
+  left under it includes P5.7 colour spaces and a hinting interpreter.
+  B11 connects the scanlines and surfaces to page display lists.
   - [x] **The widening cast**, which was this item's blocker and is now in
     `kin/src/nome/lang.cljc`: `i64` and `i32`, one template per target,
     because a cast is the one arithmetic thing the four spell four ways.
@@ -11801,15 +11801,12 @@ is worth looking at.
     - **It runs to a FIXPOINT**, because `((...))` has an outer scope whose
       next command is the inner push: one layer collapses per sweep, and a
       pass that swept once would leave the outer pair behind.
-- [x] **P5.14b — `opacity` as a group** (found by the D885-D891 audit: no
-  host reads the property). The display list has no group operator -- fill,
-  glyphs, image, clip push and pop, tile -- and `opacity` is NOT per-element
-  alpha: D396's law is that halving each element and halving the composite
-  differ wherever the elements overlap. It wants a group push and pop on the
-  tape, emitted by `nome.dlbuild` around a stacking context whose `opacity` is
-  below one, a PDF transparency group (a Form XObject with `/Group /S
-  /Transparency`, painted under a `/ca` constant alpha) in `nome.pdfdl`, and
-  `su-group` for the raster backend, which already composites one.
+- [x] **P5.14b — `opacity` as a group.** `nome.dlbuild` brackets the paint of
+  a stacking context with opacity below one. `nome.pdfdl` consumes that
+  scope as a PDF transparency group painted under a constant `/ca`.
+  `nome.rasterdl` composites its surface through `su-group` or the inherited
+  clip mask. Both consumers apply opacity to the composite so overlapping
+  children occlude each other before that opacity applies (D396).
   - [x] **The group on the tape** -- `dl-group` / `dl-ungroup`, `pa-group-marks`
     bracketing a stacking context's steps, the box's alpha in the colour arena,
     and the hosts reporting `opacity` as `pa-tr-opacity`. Four `bb engine`
@@ -11826,12 +11823,9 @@ is worth looking at.
     background and descendants paint once inside its group, and adjacent text
     stays in the surrounding group. Nested scopes and page continuations retain
     one paired group per inline per page.
-  - [ ] **`su-group` for the raster backend.** PARKED: nothing rasterises
-    the tape. `nome.pdfdl` is the display list's only consumer; P5.2's
-    pieces (`nome.raster`, `nome.surface`) are fed by their own gates and
-    never walk `dl-*` commands. A group is `su-new` and `su-group` the day a
-    tape-to-surface walker exists, which is a backend and not a leaf of this
-    item. See D919 and the parking lot.
+  - [x] **`su-group` for the raster backend.** `nome.rasterdl` renders
+    isolated group surfaces and applies inherited clip coverage once at the
+    group boundary. D919 records the matching PDF group contract.
 - [ ] **P5.15 — SVG backend.** One SVG per page over the display list.
 - [x] **P5.16 — Slides as pages.** `@page` at 16:9, verified end to end: no new
   backend, just a corpus test proving the claim. Done in D959: three sections
@@ -16221,13 +16215,11 @@ issues if nome ever needs them.
   independent reference needed explicit `display:block` on its span items;
   Chrome already blockifies them. Explicit and implicit Chrome pixels agree.
   The general production implicit-blockification path remains separate.
-- **No backend rasterises the display list.** P5.14b's last leaf was
-  `su-group` for the raster backend, but the tape's only consumer is
-  `nome.pdfdl`: `nome.raster` and `nome.surface` are exercised by their own
-  gates and nothing walks `dl-fill`, `dl-glyphs`, `dl-clip-push` or
-  `dl-group` into a surface. When SPEC §9's reftests want engine output as
-  pixels, that walker is the backend, and a group in it is `su-new` plus
-  `su-group` at the group's alpha (D396 already proves the composite). D919.
+- **Raster resource and effect commands.** The tape consumer accepts
+  decoded sample rows and vector image tapes. JPEG and JPEG 2000 streams
+  passed through to PDF still need a pixel decoder for raster output.
+  Native PDF masks, vector pattern forms and raw shadow scopes need lowering
+  or a dedicated raster adapter before they can paint on the surface.
 - **Glyphs that share a cluster each copy its character.** A base and a mark
   drawn from one character (a decomposed `é`) both map to it in `/ToUnicode`,
   so a reader copies it twice. 9.10.3 has no empty destination string, so the
@@ -17118,3 +17110,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1335 | WIDTH CYCLES RETAIN A BREAK AND USE THE LATER FRAME WIDTH | B10 item 46, CSS Break 3 §§4.5 and 5.1. The first-page, named-page, alternating-side and footnote fixtures reproduced a whole paragraph moving to a wider frame but retaining its narrower wrapping. The mixed float case returned an unsettled one-page result with right-edge text clipped. The split-paragraph control already used both widths. The D1284 report cover on D1333 settled in three rounds on two pages after the earlier track repair. Kin groups float and physical-width rows using the same paragraph placement index. Only float restrictions enter pins. An exact frame cycle can retain the unforced cutoff before a complete normal-flow paragraph when both the earlier placement and a later page are observed in the cycle. The page keeps its physical geometry, and the later text uses the later frame's width. The configured round budget spans all layout attempts and winner replay. A replay that fails to reproduce its winner resumes from its current result under that budget. The low-budget mixed case names the rounds limit. The D1333 engine checks were RED on six out of seven rows (the stable split control passed), and the band-cycle law was assertion-RED. The candidate passed all seven. All three targeted mutants were RED. Treating frame edges as float pins failed the band law. Dropping the earlier cutoff exhausted the default eight rounds. Bypassing the spent budget returned a layout in the three-round diagnostic test. Source hashes matched after restoration and no mutant forms remained. Rust required distinct unused scratch arenas at the ordinary band entry point. Reversing just that allocation change reproduced the restored source hash. Clean re-emission, 1,501 laws on Go, Rust and C#, and 4,116 engine checks passed on the final tree. Limits, four-host driver and check, harnesses (134 harnesses and 10 shared sources), identity, hosts, embedders, tablefix, tableauto, tableborder, tablepage, pagecol, fragmentainer, multicol, footnote, pagesel, namedpage, pagebox, pagesize, earlybreak, breakprop, positioned, lines, linebox, linefrag, floats, paint, background and border passed. Darwin WPT and reftest, both 72-document acceptance checks, fonts, fuzz-replay (348 host runs, peak RSS 510935040 bytes and peak CPU 3.77 seconds), chromediff (zero render errors or page-count/size differences, 40 geometry and 33 pixel differences), textcomplete (1,210 inputs, 320 allowed missing words, zero failures), repeat (183 cases per host, digest 1170650132, matching the D1332 digest), and the cheap sweep passed. The chromediff report matched D1333's, and both example PDFs matched their committed bytes in all four hosts. Docs and docs --check passed with nine packaged quickstarts. Each of the seven audit PDFs matched across Go, Rust, Java and C# before and after. The first, named, side and footnote cases changed to one wide line and settled in four reported rounds. The mixed float case moved to a second page and preserved all visible text, settling in five. The split control and report cover matched their earlier PDF bytes and settled in two and three rounds respectively. All four drivers gave the named diagnostic when the mixed case was limited to three rounds. CPU min/median in seconds over three interleaved pairs was Go small60 1.769/1.810 to 1.778/1.789, book12 0.779/0.792 to 0.776/0.793, and book48 3.193/3.532 to 3.185/3.322. Rust was small60 1.065/1.117 to 1.092/1.105, book12 0.475/0.498 to 0.499/0.509, and book48 2.082/2.101 to 1.992/2.038. The 12-document one-process benchmark used the stock workloads with the missing Rust font assets copied in scratch. CPU was Go 0.150 to 0.140 seconds and Rust 0.0931 to 0.0941, with all four arms producing 13 pages and 263,429 PDF bytes. The exact D1333 and candidate snapshots each agreed across Go, Rust, Java and C# over 1,314 inputs, with zero PDF byte changes between the snapshots. |
 | [x] | D1336 | CHECKPOINT 3 MEASURES D1316–D1334 AGAINST D1315 | Track CP. Frozen D1315 81665cb7 vs D1334 928c560e, Go and Rust, with five forward/reverse Chrome 158 rounds, three for book/192. Three native instruction pairs per workload and host. The largest median instruction increase was 1.9%. Follow-up Go book/192 pairs gave −4.7% CPU without Chrome and −4.1% with warm Chrome. Across twelve warm Chrome pairs the median was +9.5%. The checkpoint records measurements only. Rust / Go vs Chrome was 14.22× / 9.28× mixed, 11.11× / 6.80× invoices and 4.76× / 3.11× chromediff. Books 12/48/192 were 0.76/0.66/0.76× Rust and 0.48/0.39/0.34× Go. The two chromediff PDFs with changed bytes trace to D1329 and D1332 and agree in all four hosts. The 1,314-input D1334 inventory evidence matches the checkpoint runtime and inputs. Local gates passed on the measured runtime, including limits, driver, identity, check, harnesses, Darwin WPT and reftest, acceptance-check, acceptance --verify, fonts, fuzz-replay, chromediff, textcomplete, repeat and the six cheap gates. The measurements are in perf-checkpoint-2026-11.md §10. |
 | [x] | D1337 | BOOK-ARCHITECTURE SPIKE: PAGE REFERENCES AND FOOTNOTES ARE SUPERLINEAR, ROUNDS PAST THE FIRST ARE A QUARTER OF A BOOK, AND 2X CHROME NEEDS A TEXT-STAGE REWRITE | Track CP PERF REVISIT (b). Scratch builds of D1336, measured by instructions retired: `proc_pid_rusage` timers corrected for nesting, plus `time -l` totals. book/48 Go 41.2G / Rust 23.6G: first text pass 24%, round layouts 16.7% (0.98G each), round text passes 7.5%, deflate 8.2%, outside the loop ~17%. ROUND CENSUS: paragraphs re-banded per round 303/89/14/3/2/2/0. Float bands are the only feedback; rounds 5-7 are the self-break cycle (2-3 paragraphs, whole-book layout each). Without the float the book takes 2 rounds and -24% Go / -22% Rust. Prefix reuse would save 10%; segment reuse at forced breaks would lay out 778 page-segments instead of 2,304 (book/192: 3,067 of 9,216). WORD CACHE: books hit 99.6% (shaping proper 0.05G). Mixed small documents hit 35% in-document, and 75% of misses were shaped by an earlier document. Chromediff bypasses the cache on 98.7% of runs (explicit features plus a legacy `kern` table refuse `sh-cut-free`). The feature path (`cs-shape` for every paragraph once any element sets a feature) costs -9.4% Go / -8.7% Rust (ablation). REAL BOOKS: 1,382 `target-counter()` references cost 3.6G per round in `xp-apply-registry` (per-reference node and box scans) and a second projection: Rust 8.64 s vs 1.97 s. 444 footnotes make `fl-run` ~n^2.5 (82 Go CPU-s per round at 48 chapters; book/12 Rust 4.44 vs 0.47 s). GO GAP: `-B` -17% instructions, -3% CPU; GC 0%; arena growth ~25-30% of samples. RANKED SLICES BA1-BA13: page-reference indexes, linear footnote flow, a realistic-book workload, per-run feature shaping, incremental rounds, per-pass constants, glyph rows by reference, emit paint inputs plus R4, Go scratch recycling, breaking inside layout, outside-the-loop profile, R5 plus a parallel first pass, a small-document cache. Projection: Rust books 0.66x to ~1.2-1.5x Chrome, Go 0.39x to ~0.8-1.1x. 2x needs a fused text-stage representation (L-XL) and 4x is not credible. Docs only, no kin, gen or host change. research-index, docs --lint. docs/research/book-architecture.md, ROADMAP track CP. |
+| [x] | D1338 | PREPARED DISPLAY LISTS PAINT TO AN ANTIALIASED KIN SURFACE | B11 item 47. The walker uses the existing path and glyph outline readers, scanlines, premultiplied surface and decoded image rows. Stroke strips and joins share one coverage fill. Axial, radial and mesh shadings use fixed-point device pixel centers. An offscreen group applies opacity and blend once. The production overflow tape repeated the same clip around both children of a 50% group. It formerly left 32 red, 64 blue and alpha 96 in the half-covered overlap pixel. Factoring the shared clip at the group boundary gives zero red, 64 blue and alpha 64. The Go engine row and stroke law were RED on the previous backend. Four mutations failed for the intended assertions covering group opacity, stroke width, gradient samples and shared clipping. Clean re-emission and 1,505 laws on Go, Rust and C# passed. All 4,126 engine checks passed, and the probe pin 8405056 agrees on Go, Rust, Java and C#. Identity, limits, driver, harnesses, clip, paint, vectorpath, raster, surface, blend, glyphpath, gradient, filter, PNG and all six cheap gates passed. Darwin reftests passed 21 cases. WPT produced 18 passes, six known differences and two skips. Both acceptance gates passed all 72 documents. Fonts, fuzz replay (348 host runs), Chrome differential (zero render errors or page-count and page-size differences, 40 geometry and 33 pixel differences), text completeness (1,210 inputs, zero failures) and repeat (183 cases per host, digest 1170650132) passed. Go CPU seconds min/median across three interleaved pairs were small60 1.674/1.741 to 1.677/1.744, book12 0.840/0.859 to 0.832/0.869 and book48 3.352/3.583 to 3.321/3.440. Rust was small60 1.146/1.177 to 1.100/1.167, book12 0.520/0.528 to 0.482/0.500 and book48 2.013/2.264 to 1.948/2.266. D1335 and the candidate each produced identical PDFs on Go, Rust, Java and C# across 1,314 inputs. All 1,314 hashes matched between snapshots. The stock one-process small60 Go workload produced the same 63 pages and 1,325,232 bytes on each of five interleaved pairs. CPU min/median was 0.573/0.574 to 0.574/0.596 seconds. |

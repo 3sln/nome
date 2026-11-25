@@ -13,7 +13,7 @@ public static class Filterraster {
         }
         return 0;
     }
-    internal static int FrPoint(nome.Port.Cells matrix, int x, int y, int origin, int pitch, int axis) {
+    public static int FrPoint(nome.Port.Cells matrix, int x, int y, int origin, int pitch, int axis) {
         long value = (((((long) nome.Port.CellsAt(matrix, axis)) * ((long) x)) + (((long) nome.Port.CellsAt(matrix, axis + 2)) * ((long) y))) / ((long) 65536)) + ((long) nome.Port.CellsAt(matrix, axis + 4));
         return Shadowraster.SrClipPoint(((value - (((long) origin) * ((long) 16))) * ((long) 16)) / ((long) pitch));
     }
@@ -24,7 +24,7 @@ public static class Filterraster {
         nome.Port.CellsPush(edges, y1);
         return 0;
     }
-    internal static int FrPath(nome.Port.Cells source, int from, int end, nome.Port.Cells matrix, int x, int y, int pitch, nome.Port.Cells edges) {
+    public static int FrPath(nome.Port.Cells source, int from, int end, nome.Port.Cells matrix, int x, int y, int pitch, nome.Port.Cells edges) {
         nome.Port.CellsDrop(edges, 0);
         int p = from;
         int px = 0;
@@ -78,7 +78,7 @@ public static class Filterraster {
         }
         return 0;
     }
-    internal static int FrEdges(nome.Port.Cells source, int at, byte[][] faces, nome.Port.Cells matrix, int x, int y, int pitch, nome.Port.Cells edges) {
+    public static int FrEdges(nome.Port.Cells source, int at, byte[][] faces, nome.Port.Cells matrix, int x, int y, int pitch, nome.Port.Cells edges) {
         int op = Displaylist.DlOp(source, at);
         int next = Displaylist.DlNext(source, at);
         if ((op == 10) || (op == 12)) {
@@ -102,7 +102,7 @@ public static class Filterraster {
         }
         return rule;
     }
-    internal static int FrMatch(nome.Port.Cells source, int start, int end, int begin, int finish) {
+    public static int FrMatch(nome.Port.Cells source, int start, int end, int begin, int finish) {
         int p = start;
         int depth = 1;
         while (p < end) {
@@ -305,7 +305,7 @@ public static class Filterraster {
         }
         return 0;
     }
-    internal static int FrInverse(nome.Port.Cells matrix, nome.Port.Cells inverse) {
+    public static int FrInverse(nome.Port.Cells matrix, nome.Port.Cells inverse) {
         nome.Port.CellsDrop(inverse, 0);
         long det = (((long) nome.Port.CellsAt(matrix, 0)) * ((long) nome.Port.CellsAt(matrix, 3))) - (((long) nome.Port.CellsAt(matrix, 1)) * ((long) nome.Port.CellsAt(matrix, 2)));
         int i = 0;
@@ -333,7 +333,7 @@ public static class Filterraster {
         }
         return 0;
     }
-    internal static int FrDecode(int id, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells raw, nome.Port.Cells alpha, nome.Port.Cells info) {
+    public static int FrDecode(int id, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells raw, nome.Port.Cells alpha, nome.Port.Cells info) {
         int @base = id * 13;
         int w = nome.Port.CellsAt(rows, @base + 2);
         int h = nome.Port.CellsAt(rows, @base + 3);
@@ -370,7 +370,7 @@ public static class Filterraster {
         nome.Port.CellsPush(info, aStride);
         return 0;
     }
-    internal static int FrPixel(int id, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells raw, nome.Port.Cells alpha, nome.Port.Cells info, int x, int y, int alphaOnly) {
+    public static int FrPixel(int id, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells raw, nome.Port.Cells alpha, nome.Port.Cells info, int x, int y, int alphaOnly) {
         int @base = id * 13;
         int c = nome.Port.CellsAt(rows, @base + 4);
         int depth = nome.Port.CellsAt(rows, @base + 7);

@@ -1,0 +1,71 @@
+(ns nome.rasterdltest
+  (:require [nome.lang :refer [I32 Cells new-blobs]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-at cells-append cells-len cells-push]]
+            [nome.rasterdl :refer [rdl-render rdl-probe]]
+            [nome.surface :refer [su-get]]
+            [nome.vectorpath :refer [vp-move vp-line vp-close]]
+            [nome.displaylist :refer [dl-put-stroke dl-put-tile]]
+            [nome.shadowraster :refer [sr-zlib]]
+            [kin.lang :refer [defn return let set while if do + - * quot < <= == !=]]))
+
+(deftest test-display-list-stroke-has-fractional-edge-coverage
+ (let [^Cells tape (new-cells) ^Cells pixels (new-cells)
+       ^Cells path (new-cells)]
+  (vp-move path 0 1024) (vp-line path 2048 1024)
+  (dl-put-stroke tape 0 -65536 1024 0 0 65536 0 (new-cells) path)
+  (assert-eq (rdl-render tape (new-blobs) (new-cells) (new-cells) 0 96 3 3 0 0 pixels (new-cells)) 0 "stroke renders")
+  (assert-eq (su-get pixels 1 0 0) 127 "one half of the top pixel")
+  (assert-eq (su-get pixels 1 1 3) 127 "one half of the bottom pixel")
+  (assert-eq (su-get pixels 2 1 3) 0 "butt cap terminates at the endpoint")))
+(deftest test-display-list-group-is-clipped-once
+  (assert-eq (rdl-probe) 8405056 "one compositor sees the occluded red and fractional blue"))
+
+(defn ^I32 raster-test-record [^:mut ^Cells tape ^Cells path]
+  (cells-push tape 17) (cells-push tape (+ 25 (cells-len path)))
+  (cells-push tape 0) (cells-push tape (cells-len path))
+  (let [^I32 size (cells-len path)] (cells-append tape path 0 size))
+  (cells-push tape 2) (cells-push tape 0)
+  (cells-push tape 0) (cells-push tape 0) (cells-push tape 2048) (cells-push tape 0)
+  (cells-push tape 0) (cells-push tape 0)
+  (cells-push tape 65536) (cells-push tape 0) (cells-push tape 0)
+  (cells-push tape 65536) (cells-push tape 0) (cells-push tape 0)
+  (cells-push tape 2)
+  (cells-push tape 0) (cells-push tape -65536) (cells-push tape 65536)
+  (cells-push tape 65536) (cells-push tape -16776961) (cells-push tape 65536)
+  (cells-push tape 0) (cells-push tape 1)
+  (return 0))
+
+(deftest test-display-list-axial-colors-use-device-pixel-centers
+  (let [^Cells tape (new-cells) ^Cells path (new-cells) ^Cells pixels (new-cells)]
+    (vp-move path 0 0) (vp-line path 2048 0) (vp-line path 2048 1024)
+    (vp-line path 0 1024) (vp-close path)
+    (raster-test-record tape path)
+    (assert-eq (rdl-render tape (new-blobs) (new-cells) (new-cells)
+                          0 96 2 2 0 0 pixels (new-cells)) 0 "axial shading renders")
+    (assert-eq (su-get pixels 0 0 0) 191 "red at one quarter")
+    (assert-eq (su-get pixels 0 0 2) 64 "blue at one quarter")
+    (assert-eq (su-get pixels 1 0 0) 64 "red at three quarters")
+    (assert-eq (su-get pixels 1 0 2) 191 "blue at three quarters")
+    (assert-eq (su-get pixels 1 1 3) 0 "shading is bounded by its path")
+    (assert-eq (rdl-render tape (new-blobs) (new-cells) (new-cells)
+                          0 192 4 4 0 0 pixels (new-cells)) 0 "physical scale follows DPI")
+    (assert-eq (su-get pixels 0 0 2) 32 "blue at one eighth at twice the resolution")
+    (assert-eq (su-get pixels 3 1 3) 255 "the second row remains inside the scaled path")
+    (assert-eq (su-get pixels 3 2 3) 0 "the third row is outside the scaled path")))
+
+(deftest test-display-list-decoded-image-lattice-repeats-left-of-its-origin
+  (let [^Cells tape (new-cells) ^Cells raw (new-cells) ^Cells data (new-cells)
+        ^Cells rows (new-cells) ^Cells pixels (new-cells)]
+    (cells-push raw 255) (cells-push raw 0) (cells-push raw 0)
+    (cells-push raw 0) (cells-push raw 0) (cells-push raw 255)
+    (let [^I32 count (sr-zlib raw data)]
+      (cells-push rows 0) (cells-push rows count) (cells-push rows 2) (cells-push rows 1)
+      (cells-push rows 3) (cells-push rows 0) (cells-push rows 2) (cells-push rows 8)
+      (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0))
+    (dl-put-tile tape 0 0 0 256 64 128 64 128 0 64 0)
+    (assert-eq (rdl-render tape (new-blobs) data rows 0 96 4 2 0 0 pixels (new-cells)) 0 "tile renders")
+    (assert-eq (su-get pixels 0 0 2) 255 "wrapped negative phase selects blue")
+    (assert-eq (su-get pixels 1 0 0) 255 "zero phase selects red")
+    (assert-eq (su-get pixels 3 0 0) 255 "a later repeat selects red")
+    (assert-eq (su-get pixels 3 1 3) 0 "painting area limits repetition")))

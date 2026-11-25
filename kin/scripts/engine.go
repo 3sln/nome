@@ -45,6 +45,7 @@ import (
  "time"
 	"nome/display"
 	"nome/displaylist"
+	"nome/rasterdl"
 	"nome/dom"
 	"nome/marker"
 	"nome/metrics"
@@ -54,6 +55,7 @@ import (
 	"nome/port"
 	"nome/resources"
 	"nome/sizing"
+	"nome/surface"
 	"nome/srcset"
 	"nome/tags"
 	"nome/wm"
@@ -88,6 +90,23 @@ func main() {
         check("comments: a leading comment leaves the keyword",d.Value(byID(d,"c2"),"color"),"red")
         check("comments: a trailing inline comment is not part of the length",d.Value(byID(d,"c3"),"margin-top"),"4px")
     }
+
+	// Four sample rows make the half-pixel clip's coverage 127. At group
+	// opacity 128 the blue child supplies 64 and occludes the red child.
+	if filter == "" || strings.Contains("raster tape: clip at group boundary", filter) {
+		e := nomeapi.New(nomeapi.NewConfig())
+		d := e.Expand(`<style>body{margin:0}.clip{overflow:hidden;width:2.5px;height:4px}
+			.group{opacity:.5;position:relative;width:4px;height:4px;background:red}
+			.child{position:absolute;inset:0;background:blue}</style>
+			<div class=clip><div class=group><div class=child></div></div></div>`)
+		d.Resolve(e)
+		p := e.Project(d, nomeapi.Medium{Inline: 4*64, FirstRoom: 4*64, NextRoom: 4*64})
+		tape, pixels := port.NewCells(), port.NewCells()
+		p.DisplayList(e, d, 0, tape)
+		code := rasterdl.RdlRender(tape, nil, port.NewCells(), port.NewCells(), 0, 96, 4, 4, 0, 0, pixels, port.NewCells())
+		check("raster tape: clip at group boundary", fmt.Sprint(code, " ", surface.SuGet(pixels, 2, 1, 0), " ",
+			surface.SuGet(pixels, 2, 1, 2), " ", surface.SuGet(pixels, 2, 1, 3)), "0 0 64 64")
+	}
 
     // D1209: white space that collapses away generates no anonymous block
     // (CSS 2.1 9.2.2.1), so it is no sibling for css-break-3 3.1.1.

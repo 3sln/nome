@@ -1,0 +1,431 @@
+;; Display-list consumer. Coverage and image sampling use a fixed pixel grid.
+;; The destination is a premultiplied sRGB surface with a transparent canvas.
+(ns nome.rasterdl
+  (:require [nome.lang :refer [I32 I64 Cells Blobs i32 i64 new-cells new-blobs]]
+            [nome.port :refer [cells-len cells-at cells-set cells-fill cells-push cells-drop cells-append]]
+            [nome.displaylist :refer [dl-walkable dl-op dl-arg dl-len dl-next dl-fill-colour dl-glyph-colour
+                                      dl-floor-div dl-put-curve-clip dl-put-curve dl-put-group
+                                      dl-put-ungroup dl-put-unclip]]
+            [nome.filterraster :refer [fr-point fr-path fr-edges fr-match fr-inverse fr-decode fr-pixel]]
+            [nome.filtermath :refer [fm-component fm-pack]]
+            [nome.shadowvalue :refer [sv-alpha]]
+            [nome.vectorpath :refer [vp-compose vp-div vp-move vp-line vp-close]]
+            [nome.rasterstroke :refer [rs-outline]]
+            [nome.rastergradient :refer [rg-sample]]
+            [nome.raster :refer [ra-row]]
+            [nome.surface :refer [su-new-budget su-width su-height su-get su-mul
+                                  su-group su-unpremul su-over su-blend]]
+            [nome.limits :refer [lk-charge-pixels]]
+            [kin.lang :refer [defn declarefn return let set while if do + - * quot rem
+                              < > <= >= == != and or]]))
+
+(defn ^I32 rdl-matrix [^:mut ^Cells matrix ^I32 a ^I32 d ^I32 x ^I32 y]
+  (cells-push matrix a) (cells-push matrix 0) (cells-push matrix 0)
+  (cells-push matrix d) (cells-push matrix x) (cells-push matrix y)
+  (return 0))
+
+(defn ^I32 rdl-before [^I32 a ^I32 n]
+  (if (< a 0) (return 0))
+  (if (> a n) (return n))
+  (return a))
+
+(defn ^I32 rdl-rect [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h]
+  (vp-move path x y) (vp-line path (+ x w) y)
+  (vp-line path (+ x w) (+ y h)) (vp-line path x (+ y h)) (vp-close path)
+  (return 0))
+
+(defn ^I32 rdl-bounds [^Cells edges ^I32 w ^I32 h ^:mut ^Cells bounds]
+  (let [^:mut ^I32 i 0 ^:mut ^I32 left (* w 256) ^:mut ^I32 right 0
+        ^:mut ^I32 top (* h 256) ^:mut ^I32 bottom 0]
+    (while (< i (cells-len edges))
+      (let [^I32 x (cells-at edges i) ^I32 y (cells-at edges (+ i 1))]
+        (if (< x left) (set left x)) (if (> x right) (set right x))
+        (if (< y top) (set top y)) (if (> y bottom) (set bottom y))
+        (set i (+ i 2))))
+    (cells-push bounds (rdl-before (quot left 256) w))
+    (cells-push bounds (rdl-before (quot top 256) h))
+    (cells-push bounds (rdl-before (quot (+ right 255) 256) w))
+    (cells-push bounds (rdl-before (quot (+ bottom 255) 256) h)))
+  (return 0))
+
+(defn ^I32 rdl-clip [^Cells clips ^I32 offset ^I32 xy]
+  (if (< offset 0) (return 255))
+  (return (cells-at clips (+ offset xy))))
+
+(defn ^I32 rdl-put [^:mut ^Cells pixels ^I32 x ^I32 y ^I32 word ^I32 coverage ^I32 blend ^I32 alpha]
+  (let [^I32 a (su-mul (su-mul (sv-alpha word) alpha) coverage)]
+    (if (== a 0) (return 0))
+    (if (== blend 0)
+      (return (su-over pixels x y (fm-component word 0) (fm-component word 1) (fm-component word 2) a)))
+    (return (su-blend pixels x y (fm-component word 0) (fm-component word 1) (fm-component word 2) a blend))))
+
+(defn ^I32 rdl-join [^:mut ^Cells dst ^Cells src ^Cells clips ^I32 clip ^I32 alpha ^I32 blend]
+  (if (< clip 0) (return (su-group dst src 0 0 alpha blend 3)))
+  (let [^I32 w (su-width src) ^I32 h (su-height src) ^:mut ^I32 y 0]
+    (while (< y h)
+      (let [^:mut ^I32 x 0]
+        (while (< x w)
+          (let [^I32 sa (su-get src x y 3) ^I32 c (rdl-clip clips clip (+ (* y w) x))]
+            (if (and (> sa 0) (> c 0))
+              (rdl-put dst x y (fm-pack (su-unpremul (su-get src x y 0) sa)
+                                        (su-unpremul (su-get src x y 1) sa)
+                                        (su-unpremul (su-get src x y 2) sa) sa) c blend alpha))
+            (set x (+ x 1))))
+        (set y (+ y 1)))))
+  (return 0))
+
+(defn ^I32 rdl-coordinate [^Cells matrix ^Cells inverse ^I32 x ^I32 y ^I32 axis]
+  (let [^I64 dx (- (+ (* (i64 x) (i64 1024)) (i64 512)) (i64 (cells-at matrix 4)))
+        ^I64 dy (- (+ (* (i64 y) (i64 1024)) (i64 512)) (i64 (cells-at matrix 5)))]
+    (return (i32 (quot (+ (* dx (i64 (cells-at inverse axis)))
+                         (* dy (i64 (cells-at inverse (+ axis 2))))) (i64 65536))))))
+
+(defn ^I32 rdl-shape [^Cells edges ^I32 rule ^I32 word ^I32 blend ^I32 alpha
+                      ^Cells tape ^I32 gradient ^Cells matrix ^Cells inverse
+                      ^:mut ^Cells clips ^I32 prior ^I32 store ^:mut ^Cells pixels]
+  (let [^I32 w (su-width pixels) ^I32 h (su-height pixels) ^Cells bounds (new-cells)
+        ^Cells coverage (new-cells) ^Cells hits (new-cells)]
+    (rdl-bounds edges w h bounds)
+    (let [^I32 left (cells-at bounds 0) ^I32 right (cells-at bounds 2)
+          ^I32 bottom (cells-at bounds 3) ^:mut ^I32 y (cells-at bounds 1)]
+      (while (and (< y bottom) (< left right))
+        (do (ra-row edges rule y left (- right left) coverage hits)
+            (let [^:mut ^I32 x left]
+              (while (< x right)
+                (let [^I32 point (+ (* y w) x)
+                      ^I32 c (su-mul (cells-at coverage (- x left)) (rdl-clip clips prior point))]
+                  (if (>= store 0)
+                    (cells-set clips (+ store point) c)
+                    (if (> c 0)
+                      (let [^:mut ^I32 color word]
+                        (if (>= gradient 0)
+                          (let [^I32 gx (rdl-coordinate matrix inverse x y 0)
+                                ^I32 gy (rdl-coordinate matrix inverse x y 1)]
+                            (set color (rg-sample tape gradient gx gy))))
+                        (rdl-put pixels x y color c blend alpha))))
+                  (set x (+ x 1)))))
+            (set y (+ y 1))))))
+  (return 0))
+
+(defn ^I32 rdl-stroke [^Cells tape ^I32 from ^I32 end ^Cells style ^Cells matrix
+                       ^:mut ^Cells edges]
+  (if (< (rs-outline tape from end style edges) 0) (return -1))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len edges))
+      (let [^I32 x (cells-at edges i) ^I32 y (cells-at edges (+ i 1))]
+        (cells-set edges i (fr-point matrix x y 0 64 0))
+        (cells-set edges (+ i 1) (fr-point matrix x y 0 64 1))
+        (set i (+ i 2)))))
+  (return 0))
+
+(defn ^I32 rdl-vector [^Cells tape ^I32 at ^I32 next ^I32 op ^Blobs faces ^Cells matrix
+                       ^I32 blend ^I32 alpha ^:mut ^Cells clips ^I32 clip ^I32 store ^:mut ^Cells pixels]
+  (let [^Cells edges (new-cells) ^Cells transform (new-cells) ^Cells inverse (new-cells)
+        ^:mut ^I32 rule 0 ^:mut ^I32 word 0 ^:mut ^I32 gradient -1]
+    (if (== op 17)
+      (let [^I32 from (+ at 4) ^I32 end (+ from (dl-arg tape at 1)) ^Cells local (new-cells)
+            ^I32 stroke (+ end 17 (* (cells-at tape (+ end 14)) 3))]
+        (set rule (dl-arg tape at 0))
+        (if (== rule 2)
+          (let [^Cells style (new-cells)]
+            (cells-append style tape stroke (- next stroke))
+            (if (< (rdl-stroke tape from end style matrix edges) 0) (return -1))
+            (set rule 0))
+          (if (< (fr-path tape from end matrix 0 0 64 edges) 0) (return -1)))
+        (cells-append local tape (+ end 8) 6)
+        (if (== (vp-compose matrix local transform) 0) (return -1))
+        (if (< (fr-inverse transform inverse) 0) (return 0))
+        (set gradient end))
+      (if (== op 11)
+        (let [^Cells style (new-cells) ^I32 count (+ 6 (dl-arg tape at 7))]
+          (cells-append style tape (+ at 4) count)
+          (if (< (rdl-stroke tape (+ at 4 count) next style matrix edges) 0) (return -1))
+          (set word (dl-arg tape at 1)))
+        (do (set rule (fr-edges tape at faces matrix 0 0 64 edges))
+            (if (< rule 0) (return -1))
+            (if (or (== op 1) (== op 10)) (set word (dl-fill-colour tape at)))
+            (if (or (== op 2) (== op 29)) (set word (dl-glyph-colour tape at))))))
+    (return (rdl-shape edges rule word blend alpha tape gradient transform inverse clips clip store pixels))))
+
+(defn ^I32 rdl-tile-position [^I32 x ^I32 origin ^I32 step]
+  (if (<= step 0) (return (- x origin)))
+  (let [^I32 n (- x origin) ^I32 phase (rem n step)]
+    (if (< phase 0) (return (+ phase step)))
+    (return phase)))
+
+(defn ^I32 rdl-sample-index [^I32 pos ^I32 extent ^I32 count]
+  (if (<= pos 0) (return 0))
+  (if (>= pos extent) (return (- count 1)))
+  (return (i32 (quot (* (i64 pos) (i64 count)) (i64 extent)))))
+
+(defn ^I32 rdl-mix [^I32 a ^I32 b ^I32 t]
+  (return (quot (+ (* a (- 256 t)) (* b t) 128) 256)))
+
+(defn ^I32 rdl-mix-word [^I32 a ^I32 b ^I32 t]
+  (let [^I32 aa (sv-alpha a) ^I32 ba (sv-alpha b)
+        ^I32 alpha (rdl-mix aa ba t)]
+    (return (fm-pack
+       (su-unpremul (rdl-mix (su-mul (fm-component a 0) aa) (su-mul (fm-component b 0) ba) t) alpha)
+       (su-unpremul (rdl-mix (su-mul (fm-component a 1) aa) (su-mul (fm-component b 1) ba) t) alpha)
+       (su-unpremul (rdl-mix (su-mul (fm-component a 2) aa) (su-mul (fm-component b 2) ba) t) alpha) alpha))))
+
+(defn ^I32 rdl-image-color [^I32 id ^Cells data ^Cells rows ^Cells raw ^Cells opacity ^Cells info
+                            ^I32 x ^I32 y ^I32 iw ^I32 ih ^I32 tw ^I32 th ^I32 smooth]
+  (if (== smooth 0)
+    (return (fr-pixel id data rows raw opacity info (rdl-sample-index x tw iw) (rdl-sample-index y th ih) 0)))
+  (let [^I32 sx (- (i32 (quot (* (i64 (rdl-before x tw)) (i64 iw) (i64 256)) (i64 tw))) 128)
+        ^I32 sy (- (i32 (quot (* (i64 (rdl-before y th)) (i64 ih) (i64 256)) (i64 th))) 128)]
+    (let [^I32 x0 (dl-floor-div sx 256) ^I32 y0 (dl-floor-div sy 256)]
+      (let [^I32 ux (rdl-before x0 (- iw 1)) ^I32 vx (rdl-before (+ x0 1) (- iw 1))
+            ^I32 uy (rdl-before y0 (- ih 1)) ^I32 vy (rdl-before (+ y0 1) (- ih 1))
+            ^I32 tx (- sx (* x0 256)) ^I32 ty (- sy (* y0 256))]
+        (let [^I32 a (fr-pixel id data rows raw opacity info ux uy 0)
+              ^I32 b (fr-pixel id data rows raw opacity info vx uy 0)
+              ^I32 c (fr-pixel id data rows raw opacity info ux vy 0)
+              ^I32 d (fr-pixel id data rows raw opacity info vx vy 0)]
+          (return (rdl-mix-word (rdl-mix-word a b tx) (rdl-mix-word c d tx) ty)))))))
+
+(declarefn rdl-walk)
+
+(defn ^I32 rdl-picture [^Cells source ^I32 at ^I32 id ^I32 op ^Blobs faces ^Cells data ^Cells rows
+                        ^I32 bgbase ^Cells matrix ^Cells clips ^I32 clip ^I32 alpha ^I32 blend
+                        ^I32 depth ^:mut ^Cells pixels ^:mut ^Cells budget]
+  (if (or (< id 0) (>= id (quot (cells-len rows) 13))) (return 0))
+  (let [^I32 base (* id 13) ^I32 from (cells-at rows base) ^I32 n (cells-at rows (+ base 1))
+        ^I32 iw (cells-at rows (+ base 2)) ^I32 ih (cells-at rows (+ base 3))
+        ^I32 kind (cells-at rows (+ base 6)) ^I32 w (su-width pixels) ^I32 h (su-height pixels)
+        ^I32 dx (* (dl-arg source at 1) 16) ^I32 dy (* (dl-arg source at 2) 16)
+        ^I32 dw (* (dl-arg source at 3) 16) ^I32 dh (* (dl-arg source at 4) 16)
+        ^:mut ^I32 tw dw ^:mut ^I32 th dh ^:mut ^I32 ox dx ^:mut ^I32 oy dy
+        ^:mut ^I32 sx 0 ^:mut ^I32 sy 0]
+    (if (or (<= n 0) (<= iw 0) (<= ih 0) (<= dw 0) (<= dh 0)) (return 0))
+    (if (!= op 3)
+      (do (set tw (* (dl-arg source at 5) 16)) (set th (* (dl-arg source at 6) 16))
+          (set sx (* (dl-arg source at 7) 16)) (set sy (* (dl-arg source at 8) 16))
+          (set ox (* (dl-arg source at 9) 16)) (set oy (* (dl-arg source at 10) 16))))
+    (if (or (<= tw 0) (<= th 0)) (return 0))
+    (if (or (== kind 4) (== kind 5))
+      (let [^I32 cols0 (- dx ox tw) ^I32 rows0 (- dy oy th)
+            ^:mut ^I32 first-x 0 ^:mut ^I32 first-y 0 ^:mut ^I32 last-x 0 ^:mut ^I32 last-y 0
+            ^Cells child (new-cells) ^Cells paint (new-cells) ^Cells border (new-cells)]
+        (if (> sx 0)
+          (do (set first-x (+ (dl-floor-div cols0 sx) 1))
+              (set last-x (dl-floor-div (- (+ dx dw) ox 1) sx))))
+        (if (> sy 0)
+          (do (set first-y (+ (dl-floor-div rows0 sy) 1))
+              (set last-y (dl-floor-div (- (+ dy dh) oy 1) sy))))
+        (if (> (* (i64 (+ (- last-x first-x) 1)) (i64 (+ (- last-y first-y) 1))) (i64 4096)) (return -1))
+        (rdl-rect border dx dy dw dh) (dl-put-curve-clip paint 0 border)
+        (cells-append child data from n)
+        (let [^:mut ^I32 j first-y]
+          (while (<= j last-y)
+            (let [^:mut ^I32 i first-x]
+              (while (<= i last-x)
+                (let [^Cells local (new-cells)]
+                  (rdl-matrix local (vp-div (* (i64 tw) (i64 4096)) (i64 iw))
+                              (vp-div (* (i64 th) (i64 4096)) (i64 ih)) (+ ox (* i sx)) (+ oy (* j sy)))
+                  (cells-push paint 13) (cells-push paint 6) (cells-append paint local 0 6)
+                  (cells-append paint child 0 n) (cells-push paint 14) (cells-push paint 0)
+                  (set i (+ i 1))))
+              (set j (+ j 1)))))
+        (dl-put-unclip paint)
+        (let [^Cells group (new-cells) ^I32 end (cells-len paint)]
+          (if (< (rdl-walk paint 0 end faces data rows bgbase matrix w h (+ depth 1) group budget) 0) (return -1))
+          (return (rdl-join pixels group clips clip alpha blend)))))
+    (if (and (!= kind 1) (!= kind 2)) (return -1))
+    (let [^Cells inverse (new-cells) ^Cells raw (new-cells) ^Cells opacity (new-cells)
+          ^Cells info (new-cells) ^Cells path (new-cells) ^Cells edges (new-cells) ^Cells bounds (new-cells)
+          ^Cells coverage (new-cells) ^Cells hits (new-cells) ^:mut ^I32 smooth 0
+          ^:mut ^I32 sample-left 0 ^:mut ^I32 sample-top 0 ^:mut ^I32 sample-w iw ^:mut ^I32 sample-h ih]
+      (if (< (fr-inverse matrix inverse) 0) (return 0))
+      (if (< (fr-decode id data rows raw opacity info) 0) (return -1))
+      (if (== (rem (quot (cells-at rows (+ base 5)) 2) 4) 2) (set smooth 1))
+      (if (== op 32)
+        (do (set sample-left (rdl-sample-index (dl-arg source at 13) (dl-arg source at 11) iw))
+            (set sample-top (rdl-sample-index (dl-arg source at 14) (dl-arg source at 12) ih))
+            (set sample-w (- (+ (rdl-sample-index (- (+ (dl-arg source at 13) (dl-arg source at 15)) 1) (dl-arg source at 11) iw) 1) sample-left))
+            (set sample-h (- (+ (rdl-sample-index (- (+ (dl-arg source at 14) (dl-arg source at 16)) 1) (dl-arg source at 12) ih) 1) sample-top))))
+      (rdl-rect path dx dy dw dh)
+      (let [^I32 length (cells-len path)] (fr-path path 0 length matrix 0 0 64 edges))
+      (rdl-bounds edges w h bounds)
+      (let [^I32 left (cells-at bounds 0) ^I32 right (cells-at bounds 2)
+            ^I32 bottom (cells-at bounds 3) ^:mut ^I32 y (cells-at bounds 1)]
+        (while (and (< y bottom) (< left right))
+          (do (ra-row edges 0 y left (- right left) coverage hits)
+              (let [^:mut ^I32 x left]
+                (while (< x right)
+                  (let [^I32 c (su-mul (rdl-clip clips clip (+ (* y w) x)) (cells-at coverage (- x left)))]
+                    (if (> c 0)
+                      (let [^I32 px (rdl-tile-position (rdl-coordinate matrix inverse x y 0) ox sx)
+                            ^I32 py (rdl-tile-position (rdl-coordinate matrix inverse x y 1) oy sy)]
+                        (if (or (== op 3) (and (>= px 0) (>= py 0) (< px tw) (< py th)))
+                          (let [^:mut ^I32 color 0]
+                            (if (== op 32)
+                              (set color (fr-pixel id data rows raw opacity info
+                                            (+ sample-left (rdl-sample-index px tw sample-w))
+                                            (+ sample-top (rdl-sample-index py th sample-h)) 0))
+                              (set color (rdl-image-color id data rows raw opacity info px py iw ih tw th smooth)))
+                            (rdl-put pixels x y color c blend alpha)))))
+                    (set x (+ x 1)))))
+              (set y (+ y 1)))))))
+  (return 0))
+
+(defn ^I32 rdl-is-clip [^I32 op]
+  (if (or (== op 4) (== op 12)) (return 1))
+  (return 0))
+
+(defn ^I32 rdl-shared-clip [^Cells tape ^I32 start ^I32 end ^:mut ^Cells child]
+  ;; The paint builder can wrap each step of an opacity group in the
+  ;; same overflow clip. Intersect that clip with the whole source once.
+  ;; A shared clip must enclose every drawing command at this scope.
+  (let [^:mut ^I32 at start ^:mut ^I32 common -1]
+    (while (< at end)
+      (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at)]
+        (if (or (== op 9) (== op 22))
+          (do (cells-append child tape at (- next at)) (set at next))
+          (do (if (== (rdl-is-clip op) 0) (return -1))
+              (if (< common 0)
+                (set common at)
+                (let [^I32 length (- next at) ^:mut ^I32 k 0]
+                  (if (!= length (- (dl-next tape common) common)) (return -1))
+                  (while (< k length)
+                    (do (if (!= (cells-at tape (+ at k)) (cells-at tape (+ common k)))
+                          (return -1))
+                        (set k (+ k 1))))))
+              (let [^:mut ^I32 cursor next ^:mut ^I32 depth 1]
+                (while (and (< cursor end) (> depth 0))
+                  (let [^I32 inner (dl-op tape cursor)]
+                    (if (== (rdl-is-clip inner) 1) (set depth (+ depth 1)))
+                    (if (== inner 5) (set depth (- depth 1)))
+                    (if (> depth 0) (set cursor (dl-next tape cursor)))))
+                (if (!= depth 0) (return -1))
+                (cells-append child tape next (- cursor next))
+                (set at (dl-next tape cursor)))))))
+    (return common)))
+
+(defn ^I32 rdl-render-group [^Cells tape ^I32 from ^I32 end ^Blobs faces ^Cells data
+                             ^Cells rows ^I32 bgbase ^Cells matrix ^I32 w ^I32 h
+                             ^I32 depth ^I32 alpha ^I32 blend ^:mut ^Cells clips
+                             ^I32 clip ^:mut ^Cells pixels ^:mut ^Cells budget]
+  (let [^Cells child (new-cells) ^Cells core (new-cells)
+        ^I32 common (rdl-shared-clip tape from end core)]
+    (if (< common 0)
+      (do (if (< (rdl-walk tape from end faces data rows bgbase matrix w h depth child budget) 0)
+            (return -1))
+          (return (rdl-join pixels child clips clip alpha blend))))
+    (let [^I32 n (cells-len core)]
+      (if (< (rdl-walk core 0 n faces data rows bgbase matrix w h depth child budget) 0)
+        (return -1)))
+    (let [^I32 mask-at (cells-len clips) ^I32 next (dl-next tape common)
+          ^I32 op (dl-op tape common)]
+      (lk-charge-pixels budget w h)
+      (cells-fill clips (* w h) 0)
+      (if (< (rdl-vector tape common next op faces matrix 0 255 clips clip mask-at pixels) 0)
+        (return -1))
+      (rdl-join pixels child clips mask-at alpha blend)
+      (cells-drop clips mask-at)))
+  (return 0))
+
+(defn ^I32 rdl-walk [^Cells tape ^I32 start ^I32 end ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                     ^Cells parent ^I32 w ^I32 h ^I32 depth ^:mut ^Cells pixels ^:mut ^Cells budget]
+  (if (> depth 16) (return -1))
+  (su-new-budget pixels w h budget)
+  (let [^Cells clips (new-cells) ^Cells matrices (new-cells) ^Cells blends (new-cells)
+        ^Cells alphas (new-cells) ^Cells text-modes (new-cells) ^I32 area (* w h)
+        ^:mut ^I32 at start ^:mut ^I32 blend 0 ^:mut ^I32 alpha 255
+        ^:mut ^I32 text-mode 0]
+    (cells-append matrices parent 0 6)
+    (while (< at end)
+      (let [^I32 op (dl-op tape at) ^:mut ^I32 next (dl-next tape at)
+            ^I32 clip (- (cells-len clips) area) ^Cells matrix (new-cells)
+            ^I32 transform-at (- (cells-len matrices) 6)]
+        (cells-append matrix matrices transform-at 6)
+        (if (== op 13)
+          (let [^Cells local (new-cells) ^Cells total (new-cells)]
+            (cells-append local tape (+ at 2) 6)
+            (if (== (vp-compose matrix local total) 0) (return -1))
+            (cells-append matrices total 0 6)))
+        (if (== op 14)
+          (do (if (<= transform-at 0) (return -1)) (cells-drop matrices transform-at)))
+        (if (== op 18)
+          (do (cells-push alphas alpha) (set alpha (dl-arg tape at 0))))
+        (if (== op 19)
+          (let [^I32 idx (- (cells-len alphas) 1)]
+            (if (< idx 0) (return -1))
+            (set alpha (cells-at alphas idx)) (cells-drop alphas idx)))
+        (if (== op 25)
+          (do (cells-push text-modes text-mode) (set text-mode (dl-arg tape at 0))))
+        (if (== op 26)
+          (let [^I32 idx (- (cells-len text-modes) 1)]
+            (if (< idx 0) (return -1))
+            (set text-mode (cells-at text-modes idx)) (cells-drop text-modes idx)))
+        (if (== op 43)
+          (do (cells-push blends blend) (set blend (dl-arg tape at 0))))
+        (if (== op 44)
+          (let [^I32 idx (- (cells-len blends) 1)]
+            (if (< idx 0) (return -1))
+            (set blend (cells-at blends idx)) (cells-drop blends idx)))
+        (if (== op 7)
+          (let [^I32 stop (fr-match tape next end 7 8) ^I32 arg (dl-arg tape at 0)]
+            (if (< stop 0) (return -1))
+            (if (< (rdl-render-group tape next stop faces data rows bgbase matrix w h (+ depth 1)
+                                     (rem arg 256) (rem (quot arg 256) 16) clips clip pixels budget) 0)
+              (return -1))
+            (set next (dl-next tape stop))))
+        (if (or (== op 4) (== op 12))
+          (let [^I32 store (+ clip area)]
+            (if (>= store (* area 16)) (return -1))
+            (lk-charge-pixels budget w h)
+            (cells-fill clips area 0)
+            (if (< (rdl-vector tape at next op faces matrix 0 255 clips clip store pixels) 0) (return -1))))
+        (if (== op 5)
+          (do (if (< clip 0) (return -1)) (cells-drop clips clip)))
+        (if (or (== op 1) (== op 10) (== op 11) (== op 17)
+                (and (!= text-mode 3) (or (== op 2) (== op 29))))
+          (if (< (rdl-vector tape at next op faces matrix blend alpha clips clip -1 pixels) 0) (return -1)))
+        (if (or (== op 3) (== op 6) (== op 32))
+          (let [^:mut ^I32 id (dl-arg tape at 0)]
+            (if (!= op 3) (set id (+ id bgbase)))
+            (if (< (rdl-picture tape at id op faces data rows bgbase matrix clips clip alpha blend depth pixels budget) 0)
+              (return -1))))
+        ;; These effect and pattern commands require their own paint adapters.
+        (if (or (== op 21) (== op 31) (== op 37) (== op 41)) (return -1))
+        (set at next)))
+    (if (or (!= (cells-len matrices) 6) (!= (cells-len clips) 0)
+            (!= (cells-len blends) 0) (!= (cells-len alphas) 0) (!= (cells-len text-modes) 0))
+      (return -1)))
+  (return 0))
+
+(defn ^:pub ^I32 rdl-render [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                            ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
+                            ^:mut ^Cells pixels ^:mut ^Cells budget]
+  ;; w, h and the viewport origin are device pixels. Keep coordinate products
+  ;; and total cells within the shared arena range before allocating.
+  (if (or (<= dpi 0) (> dpi 2400) (<= w 0) (<= h 0) (> w 32768) (> h 32768)
+          (< x -131072) (> x 131072) (< y -131072) (> y 131072)
+          (> (* (i64 w) (i64 h)) (i64 16777216))) (return -1))
+  (if (== (dl-walkable tape) 0) (return -1))
+  (let [^Cells matrix (new-cells)
+        ^I32 scale (vp-div (* (i64 dpi) (i64 65536)) (i64 96))
+        ^I32 n (cells-len tape)]
+    (rdl-matrix matrix scale scale (* x -1024) (* y -1024))
+    (return (rdl-walk tape 0 n faces data rows bgbase matrix w h 0 pixels budget))))
+
+;; The overlap and the fractional edge both contribute to the pinned probe.
+(defn ^:pub ^I32 rdl-probe []
+  (let [^Cells tape (new-cells) ^Cells path (new-cells) ^Cells clip (new-cells)
+        ^Cells pixels (new-cells)]
+    (rdl-rect clip 0 0 1536 1024)
+    (rdl-rect path 0 0 2048 1024)
+    (dl-put-group tape 128)
+    (dl-put-curve-clip tape 0 clip)
+    (dl-put-curve tape 0 0 -65536 path)
+    (dl-put-unclip tape)
+    (dl-put-curve-clip tape 0 clip)
+    (dl-put-curve tape 0 0 -16776961 path)
+    (dl-put-unclip tape)
+    (dl-put-ungroup tape)
+    (if (< (rdl-render tape (new-blobs) (new-cells) (new-cells) 0 96 2 1 0 0 pixels (new-cells)) 0)
+      (return -1))
+    (return (+ (* (su-get pixels 1 0 0) 16777216) (* (su-get pixels 0 0 2) 65536)
+               (* (su-get pixels 1 0 2) 256) (su-get pixels 1 0 3)))))

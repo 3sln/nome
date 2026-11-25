@@ -22,6 +22,12 @@ font rasterizer libraries can still matter; changes need a reviewed comparison
 on the affected platform. No Linux or GitHub execution is implied by these local
 results.
 
+The cross-host `bb check` probe also exercises the kin display-list raster
+backend. An opaque blue child occludes a red fill inside a group with alpha
+128. Both paint steps carry the same clip. Clipping the result once yields
+blue and alpha values of 64 at the half-pixel edge, with zero red
+contribution. The gate pins these surface values in Go, Rust, Java and C#.
+
 ## Fixtures and tolerances
 
 Local seeds cover tables, floats, multicol, grid and wrapped-flex fragmentation,

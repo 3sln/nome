@@ -1,0 +1,124 @@
+;; Fixed-point sampling of the resolved display-list shading record.
+(ns nome.rastergradient
+  (:require [nome.lang :refer [I32 I64 Cells i32 i64]]
+            [nome.port :refer [cells-at]]
+            [nome.filtermath :refer [fm-component fm-pack]]
+            [nome.lu :refer [lu-root]]
+            [nome.vectorpath :refer [vp-abs]]
+            [kin.lang :refer [defn return let set while if do + - * quot rem
+                              < > <= >= == != and or]]))
+
+(defn ^I64 rg-dot [^I32 x ^I32 y ^I32 dx ^I32 dy]
+  (return (+ (* (i64 x) (i64 dx)) (* (i64 y) (i64 dy)))))
+
+(defn ^I64 rg-cross [^I32 x ^I32 y ^I32 dx ^I32 dy]
+  (return (- (* (i64 x) (i64 dy)) (* (i64 y) (i64 dx)))))
+
+(defn ^I32 rg-fraction [^I64 numerator ^I64 denominator]
+  (if (== denominator (i64 0)) (return 0))
+  (let [^:mut ^I64 n numerator ^:mut ^I64 d denominator]
+    (if (< d (i64 0)) (do (set n (- (i64 0) n)) (set d (- (i64 0) d))))
+    (while (and (> d (i64 1)) (or (> n (i64 140737488355327)) (< n (i64 -140737488355327))))
+      (do (set n (quot n (i64 2))) (set d (quot d (i64 2)))))
+    (if (> (quot n d) (i64 16383)) (return 1073741824))
+    (if (< (quot n d) (i64 -16383)) (return -1073741824))
+    (return (i32 (quot (* n (i64 65536)) d)))))
+
+(defn ^I32 rg-radial [^I32 x ^I32 y ^I32 dx ^I32 dy ^I32 radius ^I32 dr]
+  (if (and (== dx 0) (== dy 0))
+    (return (rg-fraction (i64 (- (lu-root (rg-dot x y x y)) radius)) (i64 dr))))
+  ;; The two-circle equation is |p - t*d|² = (r + t*dr)².
+  ;; Scale all lengths together before squaring its coefficients.
+  (let [^:mut ^I32 divisor 1]
+    (while (or (> (quot (vp-abs x) divisor) 8191) (> (quot (vp-abs y) divisor) 8191)
+               (> (quot (vp-abs dx) divisor) 8191) (> (quot (vp-abs dy) divisor) 8191)
+               (> (quot (vp-abs radius) divisor) 8191) (> (quot (vp-abs dr) divisor) 8191))
+      (set divisor (* divisor 2)))
+    (let [^I32 sx (quot x divisor) ^I32 sy (quot y divisor)
+          ^I32 ux (quot dx divisor) ^I32 uy (quot dy divisor)
+          ^I32 sr (quot radius divisor) ^I32 ur (quot dr divisor)]
+      (let [^I64 a (- (rg-dot ux uy ux uy) (* (i64 ur) (i64 ur)))
+            ^I64 b (+ (rg-dot sx sy ux uy) (* (i64 sr) (i64 ur)))
+            ^I64 c (- (rg-dot sx sy sx sy) (* (i64 sr) (i64 sr)))]
+        (if (== a (i64 0)) (return (rg-fraction c (* (i64 2) b))))
+        (let [^I64 discriminant (- (* b b) (* a c))]
+          (if (< discriminant (i64 0)) (return -1073741824))
+          (let [^I64 root (i64 (lu-root discriminant))
+                ^I32 first (rg-fraction (+ b root) a)
+                ^I32 second (rg-fraction (- b root) a)
+                ^:mut ^I32 t first]
+            (if (> second first) (set t second))
+            (if (< (+ (* (i64 radius) (i64 65536)) (* (i64 t) (i64 dr))) (i64 0))
+              (do (if (== t first) (set t second) (set t first))
+                  (if (< (+ (* (i64 radius) (i64 65536)) (* (i64 t) (i64 dr))) (i64 0))
+                    (return -1073741824))))
+            (return t)))))))
+
+(defn ^I32 rg-lerp [^I32 a ^I32 b ^I32 t]
+  (return (i32 (quot (+ (* (i64 a) (i64 (- 65536 t))) (* (i64 b) (i64 t)) (i64 32768)) (i64 65536)))))
+
+(defn ^I32 rg-alpha [^I32 a]
+  (return (quot (+ (* a 255) 32768) 65536)))
+
+(defn ^I32 rg-stop [^Cells tape ^I32 base ^I32 count ^I32 t]
+  (let [^:mut ^I32 stop base ^I32 last (+ base (* (- count 1) 3))]
+    (while (and (< stop last) (<= (cells-at tape (+ stop 3)) t))
+      (set stop (+ stop 3)))
+    (let [^I32 word (cells-at tape (+ stop 1)) ^I32 a (cells-at tape (+ stop 2))]
+      (if (or (== stop last) (<= t (cells-at tape stop)))
+        (return (fm-pack (fm-component word 0) (fm-component word 1)
+                         (fm-component word 2) (rg-alpha a))))
+      (let [^I32 next (cells-at tape (+ stop 4))
+            ^I32 amount (rg-fraction (i64 (- t (cells-at tape stop)))
+                                     (i64 (- (cells-at tape (+ stop 3)) (cells-at tape stop))))]
+        (return (fm-pack (rg-lerp (fm-component word 0) (fm-component next 0) amount)
+                         (rg-lerp (fm-component word 1) (fm-component next 1) amount)
+                         (rg-lerp (fm-component word 2) (fm-component next 2) amount)
+                         (rg-alpha (rg-lerp a (cells-at tape (+ stop 5)) amount))))))))
+
+(defn ^I32 rg-weight [^I32 a ^I32 b ^I32 c ^I32 u ^I32 v]
+  (return (quot (+ (* a (- 65536 u v)) (* b u) (* c v) 32768) 65536)))
+
+(defn ^I32 rg-mesh [^Cells tape ^I32 at ^I32 count ^I32 x ^I32 y]
+  (let [^:mut ^I32 i at ^I32 end (+ at (* count 4))]
+    (while (< (+ i 11) end)
+      (let [^I32 ax (cells-at tape i) ^I32 ay (cells-at tape (+ i 1))
+            ^I32 bx (- (cells-at tape (+ i 4)) ax) ^I32 by (- (cells-at tape (+ i 5)) ay)
+            ^I32 cx (- (cells-at tape (+ i 8)) ax) ^I32 cy (- (cells-at tape (+ i 9)) ay)
+            ^I32 px (- x ax) ^I32 py (- y ay)]
+        (let [^I64 d (rg-cross bx by cx cy) ^I64 bu (rg-cross px py cx cy)
+              ^I64 cv (rg-cross bx by px py)]
+          (if (or (and (> d (i64 0)) (>= bu (i64 0)) (>= cv (i64 0)) (<= (+ bu cv) d))
+                  (and (< d (i64 0)) (<= bu (i64 0)) (<= cv (i64 0)) (>= (+ bu cv) d)))
+            (let [^I32 u (rg-fraction bu d) ^I32 v (rg-fraction cv d)
+                  ^I32 ca (cells-at tape (+ i 2)) ^I32 cb (cells-at tape (+ i 6)) ^I32 cc (cells-at tape (+ i 10))]
+              (return (fm-pack (rg-weight (fm-component ca 0) (fm-component cb 0) (fm-component cc 0) u v)
+                               (rg-weight (fm-component ca 1) (fm-component cb 1) (fm-component cc 1) u v)
+                               (rg-weight (fm-component ca 2) (fm-component cb 2) (fm-component cc 2) u v)
+                               (rg-weight (rg-alpha (cells-at tape (+ i 3))) (rg-alpha (cells-at tape (+ i 7)))
+                                          (rg-alpha (cells-at tape (+ i 11))) u v))))))
+        (set i (+ i 12)))))
+  (return 0))
+
+(defn ^:pub ^I32 rg-sample [^Cells tape ^I32 record ^I32 x ^I32 y]
+  (let [^I32 kind (cells-at tape record) ^I32 spread (cells-at tape (+ record 1))
+        ^I32 x0 (cells-at tape (+ record 2)) ^I32 y0 (cells-at tape (+ record 3))
+        ^I32 count (cells-at tape (+ record 14)) ^I32 base (+ record 15)
+        ^:mut ^I32 t 0]
+    (if (== kind 4)
+      (let [^I32 meta (+ base (* count 3) 2)]
+        (return (rg-mesh tape (+ meta 5) (cells-at tape (+ meta 4)) x y))))
+    (if (<= count 0) (return 0))
+    (if (== kind 3)
+      (let [^I32 r (cells-at tape (+ record 4))]
+        (set t (rg-radial (- x x0) (- y y0) (- (cells-at tape (+ record 5)) x0)
+                          (- (cells-at tape (+ record 6)) y0) r (- (cells-at tape (+ record 7)) r))))
+      (let [^I32 dx (- (cells-at tape (+ record 4)) x0) ^I32 dy (- (cells-at tape (+ record 5)) y0)]
+        (set t (rg-fraction (rg-dot (- x x0) (- y y0) dx dy) (rg-dot dx dy dx dy)))))
+    (if (== t -1073741824) (set t 0))
+    (if (!= spread 0)
+      (let [^I32 period (* spread 65536)]
+        (set t (rem t period))
+        (if (< t 0) (set t (+ t period)))
+        (if (> t 65536) (set t (- period t)))))
+    (return (rg-stop tape base count t))))

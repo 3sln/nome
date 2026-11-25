@@ -16,14 +16,14 @@
            [kin.lang :refer [defn declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
 (defn ^I32 fr-copy [^Cells source ^I32 from ^I32 end ^:mut ^Cells out]
  (let [^:mut ^I32 p from] (while (< p end) (do (cells-push out (cells-at source p)) (set p (+ p 1))))) (return 0))
-(defn ^I32 fr-point [^Cells matrix ^I32 x ^I32 y ^I32 origin ^I32 pitch ^I32 axis]
+(defn ^:pub ^I32 fr-point [^Cells matrix ^I32 x ^I32 y ^I32 origin ^I32 pitch ^I32 axis]
  (let [^I64 value (+ (quot (+ (* (i64 (cells-at matrix axis)) (i64 x))
                                       (* (i64 (cells-at matrix (+ axis 2))) (i64 y))) (i64 65536))
                          (i64 (cells-at matrix (+ axis 4))))]
   (return (sr-clip-point (quot (* (- value (* (i64 origin) (i64 16))) (i64 16)) (i64 pitch))))))
 (defn ^I32 fr-edge [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
  (cells-push edges x0) (cells-push edges y0) (cells-push edges x1) (cells-push edges y1) (return 0))
-(defn ^I32 fr-path [^Cells source ^I32 from ^I32 end ^Cells matrix ^I32 x ^I32 y ^I32 pitch ^:mut ^Cells edges]
+(defn ^:pub ^I32 fr-path [^Cells source ^I32 from ^I32 end ^Cells matrix ^I32 x ^I32 y ^I32 pitch ^:mut ^Cells edges]
  (cells-drop edges 0)
  (let [^:mut ^I32 p from ^:mut ^I32 px 0 ^:mut ^I32 py 0 ^:mut ^I32 sx 0 ^:mut ^I32 sy 0 ^:mut ^I32 open 0]
   (while (< p end)
@@ -47,7 +47,7 @@
     (if (== op 4) (do (fr-edge edges px py sx sy) (set px sx) (set py sy) (set open 0)))
     (set p (+ p 2 count))))
   (if (== open 1) (fr-edge edges px py sx sy))) (return 0))
-(defn ^I32 fr-edges [^Cells source ^I32 at ^Blobs faces ^Cells matrix ^I32 x ^I32 y ^I32 pitch ^:mut ^Cells edges]
+(defn ^:pub ^I32 fr-edges [^Cells source ^I32 at ^Blobs faces ^Cells matrix ^I32 x ^I32 y ^I32 pitch ^:mut ^Cells edges]
  (let [^I32 op (dl-op source at) ^I32 next (dl-next source at)]
   (if (or (== op 10) (== op 12))
    (let [^:mut ^I32 path (+ at 5)]
@@ -60,7 +60,7 @@
      (cells-set edges e (fr-point matrix ex ey x pitch 0))
      (cells-set edges (+ e 1) (fr-point matrix ex ey y pitch 1)) (set e (+ e 2))))
    (return rule))))
-(defn ^I32 fr-match [^Cells source ^I32 start ^I32 end ^I32 begin ^I32 finish]
+(defn ^:pub ^I32 fr-match [^Cells source ^I32 start ^I32 end ^I32 begin ^I32 finish]
  (let [^:mut ^I32 p start ^:mut ^I32 depth 1]
   (while (< p end)
    (do (if (== (dl-op source p) begin) (set depth (+ depth 1)))
@@ -154,7 +154,7 @@
   (fr-copy data from (+ from count) compressed)
   (if (!= (iz-zlib-limit compressed raw (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) expected) 0) (return -1))
   (if (!= (cells-len raw) expected) (return -1))) (return 0))
-(defn ^I32 fr-inverse [^Cells matrix ^:mut ^Cells inverse]
+(defn ^:pub ^I32 fr-inverse [^Cells matrix ^:mut ^Cells inverse]
  (cells-drop inverse 0)
  (let [^I64 det (- (* (i64 (cells-at matrix 0)) (i64 (cells-at matrix 3)))
                      (* (i64 (cells-at matrix 1)) (i64 (cells-at matrix 2)))) ^:mut ^I32 i 0]
@@ -166,7 +166,7 @@
     (let [^I64 value (quot (* (* (i64 (cells-at matrix at)) sign) (i64 4294967296)) det)]
      (if (or (> value (i64 134217728)) (< value (i64 -134217728))) (return -1))
      (cells-push inverse (i32 value))) (set i (+ i 1))))) (return 0))
-(defn ^I32 fr-decode [^I32 id ^Cells data ^Cells rows ^:mut ^Cells raw ^:mut ^Cells alpha ^:mut ^Cells info]
+(defn ^:pub ^I32 fr-decode [^I32 id ^Cells data ^Cells rows ^:mut ^Cells raw ^:mut ^Cells alpha ^:mut ^Cells info]
  (let [^I32 base (* id 13) ^I32 w (cells-at rows (+ base 2)) ^I32 h (cells-at rows (+ base 3))
        ^I32 c (cells-at rows (+ base 4)) ^I32 depth (cells-at rows (+ base 7)) ^I32 kind (cells-at rows (+ base 6))
        ^:mut ^I32 stride (quot (+ (* (* w c) depth) 7) 8) ^:mut ^I32 from 0]
@@ -179,7 +179,7 @@
    (if (> (cells-at rows (+ base 11)) 0)
     (if (< (fr-inflate data (cells-at rows (+ base 10)) (cells-at rows (+ base 11)) (* a-stride h) alpha) 0) (return -1)))
    (cells-push info stride) (cells-push info from) (cells-push info a-stride))) (return 0))
-(defn ^I32 fr-pixel [^I32 id ^Cells data ^Cells rows ^Cells raw ^Cells alpha ^Cells info ^I32 x ^I32 y ^I32 alpha-only]
+(defn ^:pub ^I32 fr-pixel [^I32 id ^Cells data ^Cells rows ^Cells raw ^Cells alpha ^Cells info ^I32 x ^I32 y ^I32 alpha-only]
  (let [^I32 base (* id 13) ^I32 c (cells-at rows (+ base 4)) ^I32 depth (cells-at rows (+ base 7))
        ^:mut ^I32 r 255 ^:mut ^I32 g 255 ^:mut ^I32 b 255 ^:mut ^I32 a 255]
   (if (> (cells-len alpha) 0)
