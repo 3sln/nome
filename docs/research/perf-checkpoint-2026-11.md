@@ -1003,3 +1003,58 @@ column into the visible content area. D1332 paints a discretionary hyphen in
 source. All four hosts agreed byte for byte on each changed PDF at each
 revision. The Kin source and all 1,314 input hashes also match D1334’s four-host
 inventory evidence.
+
+## 11. Realistic books (BA3)
+
+The checkpoint adds two deterministic books with the same chapter generator
+as the historical suite. They render chapter and inline page references
+with `target-counter()`, a dotted-leader table of contents, 10 footnotes
+per chapter, named chapter pages with running heads, page counters, and
+the existing side floats, tables, lists and figures. The historical
+generator produces the same bytes with its existing arguments.
+
+```sh
+NOME_BENCH_WORKLOADS='mixed book12 book48 book192 realistic12 realistic48' \
+  kin/scripts/chromebench batches /path/to/before /path/to/after /path/to/results 3
+```
+
+Use the two frozen driver builds with the same bench scripts. The native
+batches alternate forward and reverse order around warm Chrome. The JSON
+retains each sample's CPU, page count, PDF byte count and, on Darwin with
+hardware instruction counts available, retired instructions from
+`/usr/bin/time -l`. `realistic.json` divides each arm's median by its own page
+count and reports the 48/12 ratio for Go and Rust. A ratio above 1.10 marks
+a rise of more than 10% per page. This is a checkpoint report. CPU reflects
+contention on this machine, and retired instructions are the scaling measure.
+
+Chrome receives the same realistic-book HTML and explicit page geometry.
+Chrome 158 parses the document and prints its own output. The native
+before/after PDF hashes and work counts are the checks for Nome's paged
+features, including the footnote flow and page references.
+
+
+### BA3 checkpoint control
+
+Both arms used the D1337 driver build. BA3 changes the workloads and reports,
+and the Kin sources, generated bindings, and host build inputs match D1337.
+Three alternating pairs after one warm-up produced these medians. Retired
+instructions are in billions and process CPU is user plus system seconds.
+
+| Workload | Pages | Go instructions (G) | Go CPU (s) | Rust instructions (G) | Rust CPU (s) |
+|---|---:|---:|---:|---:|---:|
+| mixed | 208 | 23.730 → 23.817 | 2.055 → 2.210 | 13.910 → 13.909 | 1.389 → 1.422 |
+| book12 | 96 | 10.039 → 9.997 | 0.941 → 0.895 | 5.724 → 5.724 | 0.489 → 0.520 |
+| book48 | 384 | 41.657 → 41.890 | 4.217 → 4.373 | 23.893 → 23.693 | 2.432 → 2.132 |
+| book192 | 1536 | 178.184 → 176.530 | 17.545 → 15.246 | 102.954 → 102.713 | 8.405 → 8.240 |
+| realistic12 | 101 | 249.389 → 248.841 | 24.859 → 23.985 | 141.390 → 141.146 | 8.487 → 8.157 |
+
+The identical runtime makes this an A/A control for load variability.
+Retired instructions varied by less than 1% across all five workloads.
+The 12-chapter realistic book took 101 native pages. The 48-chapter fixture
+is included for the per-page scaling report after the layout changes.
+The stock HTML generator kept all seven book sizes, the default, and the
+arena workload byte-identical. All 1,314 inventory PDFs agreed across
+Go, Rust, Java, and C# with the same runtime and inputs in both arms.
+
+BA3 was rebased onto D1338, whose four-host inventory recorded the same
+1,314 PDF hashes. BA3 leaves the D1338 driver build inputs byte-identical.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""benchbook.py [chapters] -- the named document `bb bench-doc` measures.
+"""benchbook.py [--realistic] [chapters] -- deterministic paged workloads.
 
 A BOOK, because that is what nome is for: chapters of headings, paragraphs
 with inline markup, lists, tables, block quotes and figures, under the UA
@@ -29,7 +29,9 @@ if len(sys.argv) == 3 and sys.argv[1] == "--pages":
           '</style></head><body>' + content + '</body></html>')
     sys.exit(0)
 
-CHAPTERS = int(sys.argv[1]) if len(sys.argv) > 1 else 30
+REALISTIC = sys.argv[1:2] == ["--realistic"]
+args = sys.argv[2:] if REALISTIC else sys.argv[1:]
+CHAPTERS = int(args[0]) if args else 30
 
 WORDS = ("the of and a to in is was that for on with as by at from this "
          "page line box flow column margin border glyph font table cell row "
@@ -83,8 +85,26 @@ figure figcaption { font-size: 9pt; color: #555 }
 article section:last-child { margin-bottom: 24pt }
 """
 
+REALISTIC_SHEET = """
+@page {
+  size: 685.5px 889px; margin: 32px 24px;
+  @top-center { content: string(chapter); font-size: 9pt }
+  @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 9pt }
+  @footnote { border-top: .5pt solid #555; padding-top: 4pt; max-height: 25% }
+}
+@page chapter { size: 685.5px 889px; margin: 32px 24px }
+article { page: chapter }
+h1 { string-set: chapter content() }
+a.ref::after { content: " (p. " target-counter(attr(href), page) ")" }
+nav a { display: block }
+nav a::after { content: leader(dotted) target-counter(attr(href), page) }
+.footnote { float: footnote; font-size: 9pt }
+.footnote::footnote-call { content: counter(footnote); vertical-align: super }
+.footnote::footnote-marker { content: counter(footnote) ". " }
+"""
 
-def para(cls=None):
+
+def para(cls=None, footnote=False):
     parts = []
     for _ in range(3):
         k = rnd(6)
@@ -93,7 +113,10 @@ def para(cls=None):
         elif k == 1:
             parts.append("<strong>%s</strong>" % words(2))
         elif k == 2:
-            parts.append('<a class="ref" href="#c%d">%s</a>' % (rnd(30), words(2)))
+            target = rnd(30)
+            if REALISTIC:
+                target %= CHAPTERS
+            parts.append('<a class="ref" href="#c%d">%s</a>' % (target, words(2)))
         elif k == 3:
             parts.append("<code>%s</code>" % words(1))
         elif k == 4:
@@ -102,18 +125,25 @@ def para(cls=None):
             parts.append("<em><strong>%s</strong></em>" % words(2))
         parts.append(words(8 + rnd(12)))
     c = ' class="%s"' % cls if cls else ""
-    return "<p%s>%s %s</p>" % (c, words(6), " ".join(parts))
+    note = ('<span class="footnote">The page reference follows the printed chapter.'
+            ' The heading names the section used in this edition.</span>' if footnote else "")
+    return "<p%s>%s %s%s</p>" % (c, words(6), " ".join(parts), note)
 
 
 out = ["<!DOCTYPE html><html lang=en><head><meta charset=utf-8>",
-       "<title>Bench book</title><style>", SHEET, "</style></head><body>"]
+       "<title>Bench book</title><style>", SHEET + (REALISTIC_SHEET if REALISTIC else ""),
+       "</style></head><body>"]
+toc = []
 for c in range(CHAPTERS):
-    out.append('<article id="c%d"><h1>%s</h1>' % (c, words(3)))
+    heading = words(3)
+    if REALISTIC:
+        toc.append('<li><a href="#c%d">Chapter %d: %s</a></li>' % (c, c + 1, heading))
+    out.append('<article id="c%d"><h1>%s</h1>' % (c, heading))
     for s in range(5):
         out.append('<section><h2 class="numbered">%s</h2>' % words(4))
         out.append(para("lead"))
         for p in range(10):
-            out.append(para("note" if rnd(9) == 0 else None))
+            out.append(para("note" if rnd(9) == 0 else None, REALISTIC and p in (2, 7)))
             if rnd(12) == 0:
                 out.append('<div class="aside">%s</div>' % words(20))
         kind = "ol" if s % 2 else 'ul class="tight"'
@@ -134,4 +164,6 @@ for c in range(CHAPTERS):
         out.append("</section>")
     out.append("</article>")
 out.append('<p id="colophon">%s</p></body></html>' % words(20))
+if REALISTIC:
+    out.insert(4, '<nav><h2>Contents</h2><ol>' + "\n".join(toc) + '</ol></nav>')
 sys.stdout.write("\n".join(out))

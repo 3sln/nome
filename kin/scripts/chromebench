@@ -5,9 +5,9 @@
 # question, and the premise track CP answers to: if nome cannot beat a
 # mature engine by a wide margin, single-threaded throughput work is moot.
 #
-# REUSES `benchbook.py` UNCHANGED -- the identical, deterministic book
-# `bb bench-doc` measures, fonts included -- and feeds the same bytes to
-# headless Chrome two ways:
+# REUSES `benchbook.py` for the deterministic books `bb bench-doc` measures.
+# A realisticN size adds page references, notes, running heads and a TOC.
+# Headless Chrome consumes the generated book two ways:
 #
 #   1. A FRESH CHROME PROCESS PER DOCUMENT (`--headless --print-to-pdf`),
 #      the common CLI use, cold (first run on a size) and warm (median of
@@ -25,8 +25,8 @@
 #      time.
 #
 # A `@page { size: ...; margin: 0 }` rule is appended to Chrome's copy of
-# the book (the ONLY difference from the bytes `bb bench-doc` renders) so
-# Chrome's content box matches nome's `Medium` exactly: SPEC.md's LayoutUnit
+# the stock book so Chrome's content box matches nome's `Medium` exactly.
+# The realistic book supplies its page geometry in both arms. The LayoutUnit
 # is 1/64 CSS px, and `benchdoc.go`/`driver.go` both call `Project` with
 # Inline 40800, FirstRoom/NextRoom 52800 -- 637.5 x 825 CSS px. Without this
 # Chrome would paginate onto US Letter at its own default margins, and a
@@ -60,6 +60,7 @@
 #
 #   kin/scripts/chromebench interleave                  # sizes "12 48 192", 10 reps
 #   kin/scripts/chromebench interleave "3 12 24" 6      # custom sizes/reps
+#   kin/scripts/chromebench interleave "realistic12 realistic48" 3
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -67,7 +68,7 @@ repo=$(pwd)
 # The small-document API window from D1159, through the same public entrypoint.
 # chromebench batches BEFORE_DRIVERS AFTER_DRIVERS OUTPUT [REPS=10]
 # NOME_BENCH_WORKLOADS widens it (rebaseline.py's names, e.g. "mixed invoices
-# svg-invoices report chromediff book12 book48"; the 2026-11 checkpoint).
+# svg-invoices report chromediff book12 book48 realistic12 realistic48").
 if [ "${1:-}" = batches ]; then
   [ "$#" -ge 4 ] && [ "$#" -le 5 ] || { echo "usage: chromebench batches before after output [reps]"; exit 2; }
   exec python3 bench/path10x/rebaseline.py --before "$2" --after "$3" --output "$4" \
@@ -100,15 +101,24 @@ font="$repo/test/fonts/LiberationSansBold.ttf"
 # Inline 40800 -> 637.5px, FirstRoom/NextRoom 52800 -> 825px.
 PAGE_CSS='<style>@page { size: 637.5px 825px; margin: 0 }</style>'
 
+book_html() {
+  case "$1" in
+    realistic*) python3 kin/scripts/benchbook.py --realistic "${1#realistic}" ;;
+    *) python3 kin/scripts/benchbook.py "$1" ;;
+  esac
+}
+
 gen_doc() {
-  # gen_doc <chapters-or-"empty"> <dir>
+  # gen_doc <chapters-or-realisticN-or-empty> <dir>
   n=$1; dir=$2
   mkdir -p "$dir/fonts"
   cp "$font" "$dir/fonts/"
   if [ "$n" = empty ]; then
     printf '<!DOCTYPE html><html><head><meta charset=utf-8><title>empty</title>%s</head><body></body></html>' "$PAGE_CSS" > "$dir/book.html"
+  elif [ "${n#realistic}" != "$n" ]; then
+    book_html "$n" > "$dir/book.html"
   else
-    python3 kin/scripts/benchbook.py "$n" > "$dir/book.html.tmp"
+    book_html "$n" > "$dir/book.html.tmp"
     python3 - "$dir/book.html.tmp" "$dir/book.html" <<'PYEOF'
 import sys
 src, dst = sys.argv[1], sys.argv[2]
@@ -354,7 +364,7 @@ interleave_main() {
   for n in $sizes; do
     echo "== $n chapters =="
     nome_book="$work/nome-$n.html"
-    python3 kin/scripts/benchbook.py "$n" > "$nome_book"
+    book_html "$n" > "$nome_book"
     cdir="$work/chrome-$n"
     gen_doc "$n" "$cdir"
     curl_url="file://$cdir/book.html"
