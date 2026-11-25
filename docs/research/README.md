@@ -14,6 +14,7 @@ notes and evidence directories.
 
 - [acceptance.md](acceptance.md) — Real-document Chrome comparisons, independent allowances and the growing acceptance corpus.
 - [arena-lifetime.md](arena-lifetime.md) — Four-host 50,000-page arena lifetime, allocation counts and peak RSS (D1201).
+- [book-architecture.md](book-architecture.md) — Book-architecture spike: round census and dirty sets, word-cache hit rates, quadratic page references and footnotes, Go gap and ranked slices BA1–BA13 (D1337).
 - [border-images.md](border-images.md) — Nine-slice native border images, repeat geometry and browser validation (D1163).
 - [chrome-baseline.md](chrome-baseline.md) — Chrome throughput baselines, measurement corrections and later same-sitting CPU comparisons.
 - [chromediff.md](chromediff.md) — Report-only Chrome differential on 73 realistic documents: triaged nome bugs CD1–CD23 with repros, and keep-nome cases.
