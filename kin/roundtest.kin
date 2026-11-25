@@ -36,7 +36,7 @@
                                       bm-edges-block-start
                                       bm-border-block-start
                                       bm-margin-block-start
-                                      bm-set-float bm-set-anchor]]
+                                      bm-set-float bm-set-anchor bl-inside bl-stride]]
             [nome.boxtree :refer [bx-count]]
             [nome.display :refer [ot-block it-flow lp-outside]]
             [nome.tags :refer [un-none]]
@@ -75,7 +75,7 @@
                                 rd-bands-digest rd-bands-same
                                 rd-push-band-digests]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
-            [nome.breaks :refer [bk-slice bk-auto bk-page bk-left bk-right
+            [nome.breaks :refer [bk-slice bk-auto bk-avoid bk-page bk-left bk-right
                                  bk-recto bk-verso]]
             [nome.lu :refer [lu-none]]
             [nome.positioned :refer [po-auto]]
@@ -2027,6 +2027,30 @@
                    "the short first page took one block")
         (assert-eq (fr-at frags (cells-at pagefrags 1) (ff-block-size)) 6400
                    "and the pages after it took two")))))
+
+(deftest test-fragmentation-uses-at-least-one-css-pixel-of-block-room
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells) ^Cells brk (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells frags (new-cells) ^Cells pagefrags (new-cells) ^Cells sizes (new-cells)
+        ^:mut ^I32 child 1
+        ^I32 root (build-doc nodes disp facts model brk 4 24)]
+    (while (<= child 4)
+      (do (cells-set brk (+ (* child (bl-stride)) (bl-inside)) (bk-avoid))
+          (set child (+ child 1))))
+    (let [^I32 rootbox (rd-boxes boxes kids (new-cells) (new-cells) (new-cells) nodes
+                                 (new-cells) (new-cells) disp (new-cells) root)]
+      (cells-push sizes 12800) (cells-push sizes 16)
+      (assert-eq (rd-page-frags frags (new-cells) (new-cells) (new-cells) (new-cells) pagefrags
+                                (new-cells) (new-cells) (new-cells) (new-cells) boxes kids facts
+                                model (new-cells) brk (new-cells) sizes rootbox 12800
+                                16 (wm-horizontal-tb) (wm-ltr)) 2
+                 "two 24-unit blocks fit within one CSS pixel on each page")
+      (assert-eq (fr-at frags (cells-at pagefrags 0) (ff-count)) 2
+                 "the first quarter-pixel page advances by two blocks")
+      (assert-eq (fr-at frags (cells-at pagefrags 1) (ff-count)) 2
+                 "the second quarter-pixel page places the remaining two blocks")
+      (assert-eq (rd-page-room sizes 0 6400) 16 "the physical page keeps its quarter-pixel size"))))
 
 ;; AND THE INLINE SIZE IS PER PAGE TOO, which is the other cell: a page of half
 ;; the width lays its blocks out half as wide, and the fragment says so.

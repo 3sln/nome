@@ -466,6 +466,56 @@ func flSizeContinuation(boxes *port.Cells, kids *port.Cells, model *port.Cells, 
 	return 0
 }
 
+func flProgressExtent(model *port.Cells, box int32) int32 {
+	var extent int32 = blocklayout.BmAt(model, box, blocklayout.BmBlockSize())
+	var minimum int32 = blocklayout.BmAt(model, box, blocklayout.BmMinBlock())
+	var maximum int32 = blocklayout.BmAt(model, box, blocklayout.BmMaxBlock())
+	if sizing.SzIsAuto(extent) == 1 {
+		extent = 0
+	}
+	if (sizing.SzIsAuto(maximum) == 0) && (maximum != sizing.SzNoMax()) {
+		extent = lu.LuMin(extent, maximum)
+	}
+	return lu.LuMax(minimum, extent)
+}
+
+func flProgressSave(frags *port.Cells, boxes *port.Cells, model *port.Cells, mark int32, extents *port.Cells) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	var f int32 = mark
+	for port.CellsLen(extents) < n {
+		port.CellsPush(extents, 0)
+	}
+	for f < fragment.FrCount(frags) {
+		var box int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		if (box >= 0) && (box < n) {
+			if (fragment.FrAt(frags, f, fragment.FfBreak()) >= 0) && (fragment.FrAt(frags, f, fragment.FfConsumed()) > 0) {
+				port.CellsSet(extents, box, flProgressExtent(model, box))
+			}
+		}
+		f += 1
+	}
+	return 0
+}
+
+func flProgressCarry(boxes *port.Cells, model *port.Cells, extents *port.Cells, tokens *port.Cells) int32 {
+	extentsV := extents.V
+	tokensV := tokens.V
+	var n int32 = int32(len(extentsV))
+	var box int32 = 0
+	for box < n {
+		if blocklayout.BlTokenAt(tokens, box) >= 0 {
+			var before int32 = extentsV[box]
+			var used int32 = blocklayout.BlConsumedAt(tokens, boxes, box)
+			var extent int32 = flProgressExtent(model, box)
+			if (before > 0) && ((used > 0) && (before != extent)) {
+				tokensV[blocklayout.BlConsumedCell(boxes, box)] = lu.LuScale(used, extent, before)
+			}
+		}
+		box += 1
+	}
+	return 0
+}
+
 func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32) int32 {
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
@@ -507,6 +557,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var modelHeight int32 = -1
 	var mainFacts *port.Cells = port.NewCells()
 	var currentTokens *port.Cells = port.NewCells()
+	var progressExtents *port.Cells = port.NewCells()
+	var acceptedWidth int32 = -1
+	var acceptedHeight int32 = -1
 	var consumed *port.Cells = port.NewCells()
 	var parents *port.Cells = port.NewCells()
 	var previous *port.Cells = port.NewCells()
@@ -550,6 +603,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		pagenames.PnContext(cpg, name, pageCpg)
 		var pw int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoAreaWidth())
 		var ph int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoAreaHeight())
+		var pageRoom int32 = blocklayout.BlFragmentRoom(ph)
 		var styled int32 = footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo)
 		var overhead int32 = footarea.FaOverhead(ainfo)
 		var aw int32 = port.CellsAt(ainfo, 0)
@@ -557,7 +611,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		var count int32 = 0
 		var area int32 = 0
 		var rootfrag int32 = -1
-		var mainroom int32 = ph
+		var mainroom int32 = pageRoom
 		if (pw != modelWidth) || (ph != modelHeight) {
 			flowpage.FgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, root, pw, ph, dir, mainModel)
 			modelWidth = pw
@@ -567,6 +621,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		flCopy(tokens, currentTokens)
 		if tracks > 0 {
 			flSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens)
+		}
+		if (pw != acceptedWidth) || (ph != acceptedHeight) {
+			flProgressCarry(boxes, mainModel, progressExtents, currentTokens)
 		}
 		port.CellsPush(sizes, pw)
 		port.CellsPush(sizes, ph)
@@ -579,7 +636,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		if done == 0 {
 			var fm int32 = port.CellsLen(frags)
 			var lm int32 = port.CellsLen(links)
-			var trial int32 = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, ph, mode, dir)
+			var trial int32 = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, pageRoom, mode, dir)
 			flCopy(pagefrags, trialpages)
 			port.CellsPush(trialpages, trial)
 			round.RdPlacements(frags, links, trialpages, sizes, width, room, placed)
@@ -588,7 +645,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			var k int32 = footnote.FnTake(units, costs, from, overhead, ph, limit)
 			var want int32 = footnote.FnCallsThrough(units, k)
 			count = footnote.FnPlace(costs, from, want, overhead, limit)
-			mainroom = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, ph)
+			mainroom = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, pageRoom)
 			port.CellsDrop(frags, fm)
 			port.CellsDrop(links, lm)
 		} else {
@@ -611,7 +668,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				} else {
 					var fm int32 = port.CellsLen(frags)
 					var lm int32 = port.CellsLen(links)
-					var frag int32 = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, lu.LuMax(1, lu.LuMin(mainroom, ph-area)), mode, dir)
+					var frag int32 = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, lu.LuMax(1, lu.LuMin(mainroom, pageRoom-area)), mode, dir)
 					var keep int32 = count
 					flCopy(pagefrags, trialpages)
 					port.CellsPush(trialpages, frag)
@@ -650,6 +707,11 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						}
 						var mark int32 = fm / fragment.FrStride()
 						round.RdTokens(frags, tokens, prevmark, mark, boxtree.BxCount(boxes))
+						if done == 0 {
+							flProgressSave(frags, boxes, mainModel, mark, progressExtents)
+						}
+						acceptedWidth = pw
+						acceptedHeight = ph
 						prevmark = mark
 					} else {
 						port.CellsDrop(frags, fm)
@@ -673,7 +735,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			area = footnote.FnAreaHeight(overhead, footnote.FnPlacedHeight(costs, from, count), count)
 		}
 		port.CellsPush(pagefrags, rootfrag)
-		port.CellsPush(pbudget, lu.LuMax(0, lu.LuMin(mainroom, ph-area)))
+		port.CellsPush(pbudget, lu.LuMax(0, lu.LuMin(mainroom, pageRoom-area)))
 		if rootfrag >= 0 {
 			lastName = name
 		}

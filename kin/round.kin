@@ -59,7 +59,7 @@
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
             [nome.tablepage :refer [tp-repeated]]
             [nome.blocklayout :refer [bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
-                                      bl-token-at bl-split-base
+                                      bl-token-at bl-split-base bl-fragment-room
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-edges-block-end
@@ -1348,38 +1348,37 @@
               (comment "too tall for its page overflows it whole -- floats are")
               (comment "not split between pages yet.")
               (cells-drop flts 0)
-              (rd-token-room tokens (bx-count boxes)
-                             (rd-page-room sizes (cells-len pagefrags) room)
-                             capped)
               (let [^I32 p (cells-len pagefrags)
                     ^I32 next-physical (+ (+ p 1) (* printed lead))
-                    ^I32 frag (bl-layout-frame frags links results struts kidbuf boxes
+                    ^I32 available (bl-fragment-room (rd-page-room sizes p room))
+                    ^I32 next-available (bl-fragment-room (rd-page-room sizes (+ p 1) room))]
+                (rd-token-room tokens (bx-count boxes) available capped)
+                (let [^I32 frag (bl-layout-frame frags links results struts kidbuf boxes
                                                kids facts cands model flts brk lines
                                                tokens intr heights rootbox
                                                (rd-page-avail sizes p avail)
-                                               (rd-page-room sizes p room)
-                                               (rd-page-room sizes (+ p 1) room)
+                                               available next-available
                                                (bk-type-page) mode dir)]
-                (cells-push pagefrags frag)
-                (if (> (cells-len pagefrags) most)
-                  (limit-breach (lk-pages) (cells-len pagefrags)))
-                (if (== (fr-is-complete frags frag) 1)
-                  (set going 0)
-                  (do (rd-tokens frags tokens prevmark mark (bx-count boxes))
-                      (set prevmark mark)
-                      (comment "AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST")
-                      (comment "(D721): `break-before: left` forces `one or two")
-                      (comment "page breaks`, and the second one is a page with")
-                      (comment "no fragment -- pushed here, where the token")
-                      (comment "arena still describes the break that asked for")
-                      (comment "it.")
-                      (if (== (rd-table-blank-before boxes kids brk tokens model rootbox
-                                               next-physical
-                                               (rd-progression mode dir)) 1)
-                        (do (cells-push pagefrags -1)
-                            (if (> (cells-len pagefrags) most)
-                              (limit-breach (lk-pages)
-                                            (cells-len pagefrags)))))))))))
+                  (cells-push pagefrags frag)
+                  (if (> (cells-len pagefrags) most)
+                    (limit-breach (lk-pages) (cells-len pagefrags)))
+                  (if (== (fr-is-complete frags frag) 1)
+                    (set going 0)
+                    (do (rd-tokens frags tokens prevmark mark (bx-count boxes))
+                        (set prevmark mark)
+                        (comment "AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST")
+                        (comment "(D721): `break-before: left` forces `one or two")
+                        (comment "page breaks`, and the second one is a page with")
+                        (comment "no fragment -- pushed here, where the token")
+                        (comment "arena still describes the break that asked for")
+                        (comment "it.")
+                        (if (== (rd-table-blank-before boxes kids brk tokens model rootbox
+                                                 next-physical
+                                                 (rd-progression mode dir)) 1)
+                          (do (cells-push pagefrags -1)
+                              (if (> (cells-len pagefrags) most)
+                                (limit-breach (lk-pages)
+                                              (cells-len pagefrags))))))))))))
       (comment "AND THE PAGE'S ROOM COMES OFF AGAIN: what is left is the last")
       (comment "page's token, one cell per box, as it always was.")
       (if (> (cells-len tokens) (bx-count boxes))

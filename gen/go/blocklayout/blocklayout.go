@@ -5729,6 +5729,15 @@ func BlMcOverflowCols() int32 {
 	return 1000
 }
 
+func BlFragmentRoom(room int32) int32 {
+	// CSS Break 3 §4 assumes at least one CSS pixel of block room.
+	// An unbounded measure keeps its own sentinel.
+	if room == lu.LuNone() {
+		return room
+	}
+	return lu.LuMax(lu.LuOne(), room)
+}
+
 func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, kind int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
@@ -5826,7 +5835,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	// the page binds, the columns go on on the next page as before.
 	if hbind > 0 {
 		if (colroom == lu.LuNone()) || (hbind <= colroom) {
-			colroom = hbind
+			colroom = BlFragmentRoom(hbind)
 			lastfree = 0
 			ocol = BlMcOverflowCols()
 		}

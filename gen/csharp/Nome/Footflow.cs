@@ -411,6 +411,51 @@ public static class Footflow {
         }
         return 0;
     }
+    internal static int FlProgressExtent(nome.Port.Cells model, int box) {
+        int extent = Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize());
+        int minimum = Blocklayout.BmAt(model, box, Blocklayout.BmMinBlock());
+        int maximum = Blocklayout.BmAt(model, box, Blocklayout.BmMaxBlock());
+        if (Sizing.SzIsAuto(extent) == 1) {
+            extent = 0;
+        }
+        if ((Sizing.SzIsAuto(maximum) == 0) && (maximum != Sizing.SzNoMax())) {
+            extent = Lu.LuMin(extent, maximum);
+        }
+        return Lu.LuMax(minimum, extent);
+    }
+    internal static int FlProgressSave(nome.Port.Cells frags, nome.Port.Cells boxes, nome.Port.Cells model, int mark, nome.Port.Cells extents) {
+        int n = Boxtree.BxCount(boxes);
+        int f = mark;
+        while (nome.Port.CellsLen(extents) < n) {
+            nome.Port.CellsPush(extents, 0);
+        }
+        while (f < Fragment.FrCount(frags)) {
+            int box = Fragment.FrAt(frags, f, Fragment.FfBox());
+            if ((box >= 0) && (box < n)) {
+                if ((Fragment.FrAt(frags, f, Fragment.FfBreak()) >= 0) && (Fragment.FrAt(frags, f, Fragment.FfConsumed()) > 0)) {
+                    nome.Port.CellsSet(extents, box, FlProgressExtent(model, box));
+                }
+            }
+            f += 1;
+        }
+        return 0;
+    }
+    internal static int FlProgressCarry(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells extents, nome.Port.Cells tokens) {
+        int n = nome.Port.CellsLen(extents);
+        int box = 0;
+        while (box < n) {
+            if (Blocklayout.BlTokenAt(tokens, box) >= 0) {
+                int before = nome.Port.CellsAt(extents, box);
+                int used = Blocklayout.BlConsumedAt(tokens, boxes, box);
+                int extent = FlProgressExtent(model, box);
+                if ((before > 0) && ((used > 0) && (before != extent))) {
+                    nome.Port.CellsSet(tokens, Blocklayout.BlConsumedCell(boxes, box), Lu.LuScale(used, extent, before));
+                }
+            }
+            box += 1;
+        }
+        return 0;
+    }
     public static int FlRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells sizes, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells records, nome.Port.Cells noteout, nome.Port.Cells arects, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells footer, nome.Port.Cells flinks, nome.Port.Cells fanchors, nome.Port.Cells funi, nome.Port.Cells raw, nome.Port.Cells pcache, byte[] ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pframes, nome.Port.Cells pbudget, nome.Port.Cells gridcols, nome.Port.Cells trackIntr, int tracks, int tables, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir) {
         nome.Port.CellsDrop(frags, 0);
         nome.Port.CellsDrop(links, 0);
@@ -452,6 +497,9 @@ public static class Footflow {
         int modelHeight = -1;
         nome.Port.Cells mainFacts = nome.Port.NewCells();
         nome.Port.Cells currentTokens = nome.Port.NewCells();
+        nome.Port.Cells progressExtents = nome.Port.NewCells();
+        int acceptedWidth = -1;
+        int acceptedHeight = -1;
         nome.Port.Cells consumed = nome.Port.NewCells();
         nome.Port.Cells parents = nome.Port.NewCells();
         nome.Port.Cells previous = nome.Port.NewCells();
@@ -495,6 +543,7 @@ public static class Footflow {
             Pagenames.PnContext(cpg, name, pageCpg);
             int pw = Flowpage.FgCell(pcache, name, page, prog, Pagectx.PcxGeoAreaWidth());
             int ph = Flowpage.FgCell(pcache, name, page, prog, Pagectx.PcxGeoAreaHeight());
+            int pageRoom = Blocklayout.BlFragmentRoom(ph);
             int styled = Footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
             int overhead = Footarea.FaOverhead(ainfo);
             int aw = nome.Port.CellsAt(ainfo, 0);
@@ -502,7 +551,7 @@ public static class Footflow {
             int count = 0;
             int area = 0;
             int rootfrag = -1;
-            int mainroom = ph;
+            int mainroom = pageRoom;
             if ((pw != modelWidth) || (ph != modelHeight)) {
                 Flowpage.FgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, root, pw, ph, dir, mainModel);
                 modelWidth = pw;
@@ -512,6 +561,9 @@ public static class Footflow {
             FlCopy(tokens, currentTokens);
             if (tracks > 0) {
                 FlSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens);
+            }
+            if ((pw != acceptedWidth) || (ph != acceptedHeight)) {
+                FlProgressCarry(boxes, mainModel, progressExtents, currentTokens);
             }
             nome.Port.CellsPush(sizes, pw);
             nome.Port.CellsPush(sizes, ph);
@@ -524,7 +576,7 @@ public static class Footflow {
             if (done == 0) {
                 int fm = nome.Port.CellsLen(frags);
                 int lm = nome.Port.CellsLen(links);
-                int trial = FlLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, ph, mode, dir);
+                int trial = FlLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, pageRoom, mode, dir);
                 FlCopy(pagefrags, trialpages);
                 nome.Port.CellsPush(trialpages, trial);
                 Round.RdPlacements(frags, links, trialpages, sizes, width, room, placed);
@@ -533,7 +585,7 @@ public static class Footflow {
                 int k = Footnote.FnTake(units, costs, from, overhead, ph, limit);
                 int want = Footnote.FnCallsThrough(units, k);
                 count = Footnote.FnPlace(costs, from, want, overhead, limit);
-                mainroom = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, ph);
+                mainroom = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, pageRoom);
                 nome.Port.CellsDrop(frags, fm);
                 nome.Port.CellsDrop(links, lm);
             } else {
@@ -556,7 +608,7 @@ public static class Footflow {
                     } else {
                         int fm = nome.Port.CellsLen(frags);
                         int lm = nome.Port.CellsLen(links);
-                        int frag = FlLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, Lu.LuMax(1, Lu.LuMin(mainroom, ph - area)), mode, dir);
+                        int frag = FlLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, Lu.LuMax(1, Lu.LuMin(mainroom, pageRoom - area)), mode, dir);
                         int keep = count;
                         FlCopy(pagefrags, trialpages);
                         nome.Port.CellsPush(trialpages, frag);
@@ -595,6 +647,11 @@ public static class Footflow {
                             }
                             int mark = fm / Fragment.FrStride();
                             Round.RdTokens(frags, tokens, prevmark, mark, Boxtree.BxCount(boxes));
+                            if (done == 0) {
+                                FlProgressSave(frags, boxes, mainModel, mark, progressExtents);
+                            }
+                            acceptedWidth = pw;
+                            acceptedHeight = ph;
                             prevmark = mark;
                         } else {
                             nome.Port.CellsDrop(frags, fm);
@@ -618,7 +675,7 @@ public static class Footflow {
                 area = Footnote.FnAreaHeight(overhead, Footnote.FnPlacedHeight(costs, from, count), count);
             }
             nome.Port.CellsPush(pagefrags, rootfrag);
-            nome.Port.CellsPush(pbudget, Lu.LuMax(0, Lu.LuMin(mainroom, ph - area)));
+            nome.Port.CellsPush(pbudget, Lu.LuMax(0, Lu.LuMin(mainroom, pageRoom - area)));
             if (rootfrag >= 0) {
                 lastName = name;
             }

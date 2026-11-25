@@ -411,6 +411,51 @@ public final class Footflow {
         }
         return 0;
     }
+    public static int flProgressExtent(nome.Port.Cells model, int box) {
+        int extent = Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize());
+        int minimum = Blocklayout.bmAt(model, box, Blocklayout.bmMinBlock());
+        int maximum = Blocklayout.bmAt(model, box, Blocklayout.bmMaxBlock());
+        if (Sizing.szIsAuto(extent) == 1) {
+            extent = 0;
+        }
+        if ((Sizing.szIsAuto(maximum) == 0) && (maximum != Sizing.szNoMax())) {
+            extent = Lu.luMin(extent, maximum);
+        }
+        return Lu.luMax(minimum, extent);
+    }
+    public static int flProgressSave(nome.Port.Cells frags, nome.Port.Cells boxes, nome.Port.Cells model, int mark, nome.Port.Cells extents) {
+        int n = Boxtree.bxCount(boxes);
+        int f = mark;
+        while (nome.Port.cellsLen(extents) < n) {
+            nome.Port.cellsPush(extents, 0);
+        }
+        while (f < Fragment.frCount(frags)) {
+            int box = Fragment.frAt(frags, f, Fragment.ffBox());
+            if ((box >= 0) && (box < n)) {
+                if ((Fragment.frAt(frags, f, Fragment.ffBreak()) >= 0) && (Fragment.frAt(frags, f, Fragment.ffConsumed()) > 0)) {
+                    nome.Port.cellsSet(extents, box, flProgressExtent(model, box));
+                }
+            }
+            f += 1;
+        }
+        return 0;
+    }
+    public static int flProgressCarry(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells extents, nome.Port.Cells tokens) {
+        int n = nome.Port.cellsLen(extents);
+        int box = 0;
+        while (box < n) {
+            if (Blocklayout.blTokenAt(tokens, box) >= 0) {
+                int before = nome.Port.cellsAt(extents, box);
+                int used = Blocklayout.blConsumedAt(tokens, boxes, box);
+                int extent = flProgressExtent(model, box);
+                if ((before > 0) && ((used > 0) && (before != extent))) {
+                    nome.Port.cellsSet(tokens, Blocklayout.blConsumedCell(boxes, box), Lu.luScale(used, extent, before));
+                }
+            }
+            box += 1;
+        }
+        return 0;
+    }
     public static int flRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells sizes, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells records, nome.Port.Cells noteout, nome.Port.Cells arects, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells footer, nome.Port.Cells flinks, nome.Port.Cells fanchors, nome.Port.Cells funi, nome.Port.Cells raw, nome.Port.Cells pcache, byte[] ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pframes, nome.Port.Cells pbudget, nome.Port.Cells gridcols, nome.Port.Cells trackIntr, int tracks, int tables, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir) {
         nome.Port.cellsDrop(frags, 0);
         nome.Port.cellsDrop(links, 0);
@@ -452,6 +497,9 @@ public final class Footflow {
         int modelHeight = -1;
         nome.Port.Cells mainFacts = nome.Port.newCells();
         nome.Port.Cells currentTokens = nome.Port.newCells();
+        nome.Port.Cells progressExtents = nome.Port.newCells();
+        int acceptedWidth = -1;
+        int acceptedHeight = -1;
         nome.Port.Cells consumed = nome.Port.newCells();
         nome.Port.Cells parents = nome.Port.newCells();
         nome.Port.Cells previous = nome.Port.newCells();
@@ -495,6 +543,7 @@ public final class Footflow {
             Pagenames.pnContext(cpg, name, pageCpg);
             int pw = Flowpage.fgCell(pcache, name, page, prog, Pagectx.pcxGeoAreaWidth());
             int ph = Flowpage.fgCell(pcache, name, page, prog, Pagectx.pcxGeoAreaHeight());
+            int pageRoom = Blocklayout.blFragmentRoom(ph);
             int styled = Footarea.faStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
             int overhead = Footarea.faOverhead(ainfo);
             int aw = nome.Port.cellsAt(ainfo, 0);
@@ -502,7 +551,7 @@ public final class Footflow {
             int count = 0;
             int area = 0;
             int rootfrag = -1;
-            int mainroom = ph;
+            int mainroom = pageRoom;
             if ((pw != modelWidth) || (ph != modelHeight)) {
                 Flowpage.fgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, root, pw, ph, dir, mainModel);
                 modelWidth = pw;
@@ -512,6 +561,9 @@ public final class Footflow {
             flCopy(tokens, currentTokens);
             if (tracks > 0) {
                 flSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens);
+            }
+            if ((pw != acceptedWidth) || (ph != acceptedHeight)) {
+                flProgressCarry(boxes, mainModel, progressExtents, currentTokens);
             }
             nome.Port.cellsPush(sizes, pw);
             nome.Port.cellsPush(sizes, ph);
@@ -524,7 +576,7 @@ public final class Footflow {
             if (done == 0) {
                 int fm = nome.Port.cellsLen(frags);
                 int lm = nome.Port.cellsLen(links);
-                int trial = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, ph, mode, dir);
+                int trial = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, pageRoom, mode, dir);
                 flCopy(pagefrags, trialpages);
                 nome.Port.cellsPush(trialpages, trial);
                 Round.rdPlacements(frags, links, trialpages, sizes, width, room, placed);
@@ -533,7 +585,7 @@ public final class Footflow {
                 int k = Footnote.fnTake(units, costs, from, overhead, ph, limit);
                 int want = Footnote.fnCallsThrough(units, k);
                 count = Footnote.fnPlace(costs, from, want, overhead, limit);
-                mainroom = flPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, ph);
+                mainroom = flPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, pageRoom);
                 nome.Port.cellsDrop(frags, fm);
                 nome.Port.cellsDrop(links, lm);
             } else {
@@ -556,7 +608,7 @@ public final class Footflow {
                     } else {
                         int fm = nome.Port.cellsLen(frags);
                         int lm = nome.Port.cellsLen(links);
-                        int frag = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, Lu.luMax(1, Lu.luMin(mainroom, ph - area)), mode, dir);
+                        int frag = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, Lu.luMax(1, Lu.luMin(mainroom, pageRoom - area)), mode, dir);
                         int keep = count;
                         flCopy(pagefrags, trialpages);
                         nome.Port.cellsPush(trialpages, frag);
@@ -595,6 +647,11 @@ public final class Footflow {
                             }
                             int mark = fm / Fragment.frStride();
                             Round.rdTokens(frags, tokens, prevmark, mark, Boxtree.bxCount(boxes));
+                            if (done == 0) {
+                                flProgressSave(frags, boxes, mainModel, mark, progressExtents);
+                            }
+                            acceptedWidth = pw;
+                            acceptedHeight = ph;
                             prevmark = mark;
                         } else {
                             nome.Port.cellsDrop(frags, fm);
@@ -618,7 +675,7 @@ public final class Footflow {
                 area = Footnote.fnAreaHeight(overhead, Footnote.fnPlacedHeight(costs, from, count), count);
             }
             nome.Port.cellsPush(pagefrags, rootfrag);
-            nome.Port.cellsPush(pbudget, Lu.luMax(0, Lu.luMin(mainroom, ph - area)));
+            nome.Port.cellsPush(pbudget, Lu.luMax(0, Lu.luMin(mainroom, pageRoom - area)));
             if (rootfrag >= 0) {
                 lastName = name;
             }

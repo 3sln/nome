@@ -5366,6 +5366,14 @@ pub fn bl_mc_overflow_cols() -> i32 {
     // bound, since each overflow column is a walk of its own.
     return 1000;
 }
+pub fn bl_fragment_room(room: i32) -> i32 {
+    // CSS Break 3 §4 assumes at least one CSS pixel of block room.
+    // An unbounded measure keeps its own sentinel.
+    if room == lu_none() {
+        return room;
+    }
+    return lu_max(lu_one(), room);
+}
 pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32, kind: i32) -> i32 {
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
@@ -5463,7 +5471,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     // the page binds, the columns go on on the next page as before.
     if hbind > 0 {
         if (colroom == lu_none()) || (hbind <= colroom) {
-            colroom = hbind;
+            colroom = bl_fragment_room(hbind);
             lastfree = 0;
             ocol = bl_mc_overflow_cols();
         }

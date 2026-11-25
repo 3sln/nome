@@ -1894,6 +1894,32 @@ fn test_a_first_page_with_less_room_than_the_rest() {
     crate::port::assert_eq(fr_at(frags, crate::port::cells_at(pagefrags, 1), ff_block_size()), 6400, "and the pages after it took two");
 }
 #[test]
+fn test_fragmentation_uses_at_least_one_css_pixel_of_block_room() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut child: i32 = 1;
+    let root: i32 = build_doc(nodes, disp, facts, model, brk, 4, 24);
+    while child <= 4 {
+        crate::port::cells_set(brk, (child * bl_stride()) + bl_inside(), bk_avoid());
+        child += 1;
+    }
+    let rootbox: i32 = rd_boxes(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), disp, &mut crate::port::Cells::new(), root);
+    crate::port::cells_push(sizes, 12800);
+    crate::port::cells_push(sizes, 16);
+    crate::port::assert_eq(rd_page_frags(frags, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), pagefrags, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, model, &mut crate::port::Cells::new(), brk, &mut crate::port::Cells::new(), sizes, rootbox, 12800, 16, wm_horizontal_tb(), wm_ltr()), 2, "two 24-unit blocks fit within one CSS pixel on each page");
+    crate::port::assert_eq(fr_at(frags, crate::port::cells_at(pagefrags, 0), ff_count()), 2, "the first quarter-pixel page advances by two blocks");
+    crate::port::assert_eq(fr_at(frags, crate::port::cells_at(pagefrags, 1), ff_count()), 2, "the second quarter-pixel page places the remaining two blocks");
+    crate::port::assert_eq(rd_page_room(sizes, 0, 6400), 16, "the physical page keeps its quarter-pixel size");
+}
+#[test]
 fn test_a_page_narrower_than_the_rest() {
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();

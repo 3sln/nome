@@ -3956,6 +3956,32 @@ func main() {
         `<section class=cols>`+strings.Repeat(`<table><colgroup><col style="width:25%"><col></colgroup><tr><td class=mark></td><td></td></tr></table>`,3)+`</section>`,4480,4480)
     check("B10 tables and columns: nested tracks take the used column as their basis",nestedTracks["tail"],"0:640,0,1360,3200 0:6720,0,1360,3200 1:1024,0,1429,3200")
 
+    // Break 3 §5.1. The 100px and 50px pieces each consume one third
+    // of the box's local 300% height. The last third of 600px is 200px.
+    percentProgress := footGeometry(`@page{size:200px 50px;margin:0}@page:right{size:200px 200px}@page:first{size:200px 100px}html,body{height:100%}.piece{height:300%;background:red}`,
+        `<div class=piece></div>`, 6400, 3200)
+    check("B10 progress: proportional height follows three physical areas", percentProgress["tail"], "0:0,0,12800,6400 1:0,0,12800,3200 2:0,0,12800,12800")
+
+    // 40px of 220px leaves 180/220 of the box. Against the 120px
+    // later size, 50px fits on page two and 3084 units on page three.
+    calcProgress := footGeometry(`@page{size:160px 50px;margin:0}@page:first{size:200px 100px}html,body{height:100%}.lead{height:60px}.piece{height:calc(200% + 20px);background:red}`,
+        `<div class=lead></div><div class=piece></div>`, 6400, 3200)
+    check("B10 progress: calc height preserves the fraction carried within a page", calcProgress["tail"], "0:0,3840,12800,2560 1:0,0,10240,3200 2:0,0,10240,3084")
+
+    // Break 3 §4's one CSS pixel minimum is a layout room. The actual
+    // sheet keeps the quarter-pixel area left by its authored margins.
+    tinyPage := footGeometry(`@page{size:200px 3px;margin:1.375px 0}.piece{height:.375px;break-inside:avoid;background:red}`,
+        strings.Repeat(`<div class=piece></div>`,4), 16, 16)
+    check("B10 progress: subpixel page areas advance by two blocks", tinyPage["pages"]+" "+tinyPage["tail"], "2 0:0,0,12800,24 0:0,24,12800,24 1:0,0,12800,24 1:0,24,12800,24")
+
+    tinyNamedPage := footGeometry(`@page tiny{size:200px 3px;margin:1.375px 0}.tiny{page:tiny}.piece{height:.375px;break-inside:avoid;background:red}`,
+        `<section class=tiny>`+strings.Repeat(`<div class=piece></div>`,4)+`</section>`, 16, 16)
+    check("B10 progress: subpixel named areas advance by two blocks", tinyNamedPage["pages"]+" "+tinyNamedPage["tail"], "2 0:0,0,12800,24 0:0,24,12800,24 1:0,0,12800,24 1:0,24,12800,24")
+
+    tinyColumns := footGeometry(`@page{size:200px 100px;margin:0}.cols{columns:2;column-gap:0;column-fill:auto;height:.25px}.piece{height:.375px;break-inside:avoid;background:red}`,
+        `<section class=cols>`+strings.Repeat(`<div class=piece></div>`,4)+`</section>`, 6400, 6400)
+    check("B10 progress: subpixel columns advance by two blocks", tinyColumns["tail"], "0:0,0,6400,24 0:0,24,6400,24 0:6400,0,6400,24 0:6400,24,6400,24")
+
     namedAfterRoot:=footGeometry(namedFootCSS,`<p>a</p><div class=narrow><p>b</p><div class=tail></div></div>`,6400,6400)
     check("named page without a footnote: an unnamed first page, then the named one",namedAfterRoot["pages"]+" "+namedAfterRoot["box-widths"]+" "+namedAfterRoot["tail"],"2 12800 6400 1:0,1280,6400,1280")
     // and a named element's trailing white space is no box: no third page.

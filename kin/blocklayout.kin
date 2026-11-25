@@ -47,7 +47,7 @@
                                     td-rows td-cols]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-fill]]
-            [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max]]
+            [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max lu-one]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner
                                   bx-count]]
             [nome.display :refer [ot-inline it-flow it-flex it-grid it-table it-table-row
@@ -5821,6 +5821,12 @@
   (comment "bound, since each overflow column is a walk of its own.")
   (return 1000))
 
+(defn ^:pub ^I32 bl-fragment-room [^I32 room]
+  (comment "CSS Break 3 §4 assumes at least one CSS pixel of block room.")
+  (comment "An unbounded measure keeps its own sentinel.")
+  (if (== room (lu-none)) (return room))
+  (return (lu-max (lu-one) room)))
+
 (defn ^:pub ^I32 bl-multicol [^:mut ^Cells frags ^:mut ^Cells links
                               ^:mut ^Cells results ^:mut ^Cells struts
                               ^:mut ^Cells kidbuf
@@ -5916,7 +5922,7 @@
     (comment "the page binds, the columns go on on the next page as before.")
     (if (> hbind 0)
       (if (or (== colroom (lu-none)) (<= hbind colroom))
-        (do (set colroom hbind)
+        (do (set colroom (bl-fragment-room hbind))
             (set lastfree 0)
             (set ocol (bl-mc-overflow-cols)))))
     (comment "NO ROOM AT ALL: one column's worth of everything, balanced.")

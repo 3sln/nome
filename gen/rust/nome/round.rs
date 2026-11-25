@@ -1140,10 +1140,12 @@ pub fn rd_page_frags_mode(mut frags: &mut crate::port::Cells, mut links: &mut cr
         // too tall for its page overflows it whole -- floats are
         // not split between pages yet.
         crate::port::cells_drop(flts, 0);
-        rd_token_room(tokens, bx_count(boxes), rd_page_room(sizes, crate::port::cells_len(pagefrags), room), capped);
         let p: i32 = crate::port::cells_len(pagefrags);
         let next_physical: i32 = (p + 1) + (printed * lead);
-        let frag: i32 = bl_layout_frame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), rd_page_room(sizes, p, room), rd_page_room(sizes, p + 1, room), bk_type_page(), mode, dir);
+        let available: i32 = bl_fragment_room(rd_page_room(sizes, p, room));
+        let next_available: i32 = bl_fragment_room(rd_page_room(sizes, p + 1, room));
+        rd_token_room(tokens, bx_count(boxes), available, capped);
+        let frag: i32 = bl_layout_frame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), available, next_available, bk_type_page(), mode, dir);
         crate::port::cells_push(pagefrags, frag);
         if crate::port::cells_len(pagefrags) > most {
             crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));

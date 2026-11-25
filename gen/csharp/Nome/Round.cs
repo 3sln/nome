@@ -1113,10 +1113,12 @@ public static class Round {
             // too tall for its page overflows it whole -- floats are
             // not split between pages yet.
             nome.Port.CellsDrop(flts, 0);
-            RdTokenRoom(tokens, Boxtree.BxCount(boxes), RdPageRoom(sizes, nome.Port.CellsLen(pagefrags), room), capped);
             int p = nome.Port.CellsLen(pagefrags);
             int nextPhysical = (p + 1) + (printed * lead);
-            int frag = Blocklayout.BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), RdPageRoom(sizes, p + 1, room), Breaks.BkTypePage(), mode, dir);
+            int available = Blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room));
+            int nextAvailable = Blocklayout.BlFragmentRoom(RdPageRoom(sizes, p + 1, room));
+            RdTokenRoom(tokens, Boxtree.BxCount(boxes), available, capped);
+            int frag = Blocklayout.BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), available, nextAvailable, Breaks.BkTypePage(), mode, dir);
             nome.Port.CellsPush(pagefrags, frag);
             if (nome.Port.CellsLen(pagefrags) > most) {
                 nome.Port.LimitBreach(Limits.LkPages(), nome.Port.CellsLen(pagefrags));

@@ -1206,10 +1206,12 @@ func RdPageFragsMode(frags *port.Cells, links *port.Cells, results *port.Cells, 
 		// too tall for its page overflows it whole -- floats are
 		// not split between pages yet.
 		port.CellsDrop(flts, 0)
-		RdTokenRoom(tokens, boxtree.BxCount(boxes), RdPageRoom(sizes, port.CellsLen(pagefrags), room), capped)
 		var p int32 = port.CellsLen(pagefrags)
 		var nextPhysical int32 = (p + 1) + (printed * lead)
-		var frag int32 = blocklayout.BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), RdPageRoom(sizes, p+1, room), breaks.BkTypePage(), mode, dir)
+		var available int32 = blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room))
+		var nextAvailable int32 = blocklayout.BlFragmentRoom(RdPageRoom(sizes, p+1, room))
+		RdTokenRoom(tokens, boxtree.BxCount(boxes), available, capped)
+		var frag int32 = blocklayout.BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), available, nextAvailable, breaks.BkTypePage(), mode, dir)
 		port.CellsPush(pagefrags, frag)
 		if port.CellsLen(pagefrags) > most {
 			port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))

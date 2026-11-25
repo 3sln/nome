@@ -1113,10 +1113,12 @@ public final class Round {
             // too tall for its page overflows it whole -- floats are
             // not split between pages yet.
             nome.Port.cellsDrop(flts, 0);
-            rdTokenRoom(tokens, Boxtree.bxCount(boxes), rdPageRoom(sizes, nome.Port.cellsLen(pagefrags), room), capped);
             int p = nome.Port.cellsLen(pagefrags);
             int nextPhysical = (p + 1) + (printed * lead);
-            int frag = Blocklayout.blLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rdPageAvail(sizes, p, avail), rdPageRoom(sizes, p, room), rdPageRoom(sizes, p + 1, room), Breaks.bkTypePage(), mode, dir);
+            int available = Blocklayout.blFragmentRoom(rdPageRoom(sizes, p, room));
+            int nextAvailable = Blocklayout.blFragmentRoom(rdPageRoom(sizes, p + 1, room));
+            rdTokenRoom(tokens, Boxtree.bxCount(boxes), available, capped);
+            int frag = Blocklayout.blLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rdPageAvail(sizes, p, avail), available, nextAvailable, Breaks.bkTypePage(), mode, dir);
             nome.Port.cellsPush(pagefrags, frag);
             if (nome.Port.cellsLen(pagefrags) > most) {
                 nome.Port.limitBreach(Limits.lkPages(), nome.Port.cellsLen(pagefrags));

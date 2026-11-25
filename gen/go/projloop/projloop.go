@@ -4,6 +4,7 @@
 package projloop
 
 import (
+	"nome/adjoin"
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/cascadeloop"
@@ -30,6 +31,7 @@ import (
 	"nome/props"
 	"nome/round"
 	"nome/settle"
+	"nome/sizing"
 	"nome/stickyposition"
 	"nome/substitute"
 	"nome/tablelayout"
@@ -347,6 +349,29 @@ func pjVaryingInline(geo *port.Cells, mode int32) int32 {
 	return 0
 }
 
+func pjVaryingBlock(geo *port.Cells, model *port.Cells, facts *port.Cells, mode int32) int32 {
+	geoV := geo.V
+	if wm.WmVertical(mode) == 1 {
+		return 0
+	}
+	var first int32 = geoV[pagectx.PcxGeoAreaHeight()]
+	var left int32 = geoV[pagectx.PcxGeoStride()+pagectx.PcxGeoAreaHeight()]
+	var right int32 = geoV[(2*pagectx.PcxGeoStride())+pagectx.PcxGeoAreaHeight()]
+	var box int32 = 0
+	if (first == left) && (first == right) {
+		return 0
+	}
+	for box < blocklayout.BmCount(model) {
+		if adjoin.AfAt(facts, box, adjoin.AfFlow()) == 1 {
+			if (blocklayout.BmAt(model, box, blocklayout.BmBlockPct()) != sizing.SzAuto()) || ((blocklayout.BmAt(model, box, blocklayout.BmBlockBoundPct()) != sizing.SzAuto()) || (blocklayout.BmAt(model, box, blocklayout.BmBlockBoundPct()+1) != sizing.SzAuto())) {
+				return 1
+			}
+		}
+		box += 1
+	}
+	return 0
+}
+
 func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, brk *port.Cells, notes *port.Cells, ptext *port.Bytes, pnames *port.Cells, pused *port.Cells, pcache *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32) int32 {
 	// The page geometry rows a projection takes (D1124): the break
 	// values, carried to where they can happen (D1068: a first child's
@@ -375,7 +400,7 @@ func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text
 	var mh int32 = port.CellsAt(mbox, 1)
 	port.CellsDrop(geo, 0)
 	cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, geo)
-	if (flow == 1) || (pjVaryingInline(geo, mode) == 1) {
+	if (flow == 1) || ((pjVaryingInline(geo, mode) == 1) || (pjVaryingBlock(geo, model, facts, mode) == 1)) {
 		flowpage.FgCache(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, pcache)
 		if flow == 1 {
 			pfirst = flowpage.FgFirst(cpg, boxes, kids, port.BytesBlob(ptext), pnames, pused, broot)

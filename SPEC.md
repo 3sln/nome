@@ -1343,6 +1343,14 @@ resulting cell widths also constrain text. Multicol layout derives the column
 count and width from the fragment's content width. Column rules use the same
 geometry, including the fragment's resolved padding and borders.
 
+When a main-flow box continues into a fragmentainer where its resolved block
+size changes, its token carries the fraction of that size already consumed.
+The next frame converts the fraction to its own block extent before resuming
+at the recorded source position. Page layout and explicitly bounded multicol
+layout assume at least one CSS pixel of block room for fragmentation. The
+physical page and column geometry still comes from the authored dimensions.
+Forced spread breaks can insert a blank page.
+
 Legacy block-body area paint also follows the main canvas, immediately before
 the source body and its own opacity group. A private source-box membership mask
 and temporary paint owners locate that boundary; ordinary untagged output drops

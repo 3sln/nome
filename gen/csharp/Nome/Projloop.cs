@@ -284,6 +284,27 @@ public static class Projloop {
         }
         return 0;
     }
+    internal static int PjVaryingBlock(nome.Port.Cells geo, nome.Port.Cells model, nome.Port.Cells facts, int mode) {
+        if (Wm.WmVertical(mode) == 1) {
+            return 0;
+        }
+        int first = nome.Port.CellsAt(geo, Pagectx.PcxGeoAreaHeight());
+        int left = nome.Port.CellsAt(geo, Pagectx.PcxGeoStride() + Pagectx.PcxGeoAreaHeight());
+        int right = nome.Port.CellsAt(geo, (2 * Pagectx.PcxGeoStride()) + Pagectx.PcxGeoAreaHeight());
+        int box = 0;
+        if ((first == left) && (first == right)) {
+            return 0;
+        }
+        while (box < Blocklayout.BmCount(model)) {
+            if (Adjoin.AfAt(facts, box, Adjoin.AfFlow()) == 1) {
+                if ((Blocklayout.BmAt(model, box, Blocklayout.BmBlockPct()) != Sizing.SzAuto()) || ((Blocklayout.BmAt(model, box, Blocklayout.BmBlockBoundPct()) != Sizing.SzAuto()) || (Blocklayout.BmAt(model, box, Blocklayout.BmBlockBoundPct() + 1) != Sizing.SzAuto()))) {
+                    return 1;
+                }
+            }
+            box += 1;
+        }
+        return 0;
+    }
     public static int PjPageGeometry(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells pgen, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells brk, nome.Port.Cells notes, nome.Port.Bytes ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pcache, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root) {
         // The page geometry rows a projection takes (D1124): the break
         // values, carried to where they can happen (D1068: a first child's
@@ -312,7 +333,7 @@ public static class Projloop {
         int mh = nome.Port.CellsAt(mbox, 1);
         nome.Port.CellsDrop(geo, 0);
         Cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, geo);
-        if ((flow == 1) || (PjVaryingInline(geo, mode) == 1)) {
+        if ((flow == 1) || ((PjVaryingInline(geo, mode) == 1) || (PjVaryingBlock(geo, model, facts, mode) == 1))) {
             Flowpage.FgCache(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, pcache);
             if (flow == 1) {
                 pfirst = Flowpage.FgFirst(cpg, boxes, kids, nome.Port.BytesBlob(ptext), pnames, pused, broot);

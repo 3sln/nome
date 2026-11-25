@@ -1879,6 +1879,32 @@ public static class Roundtest {
         nome.Port.AssertEq(Fragment.FrAt(frags, nome.Port.CellsAt(pagefrags, 1), Fragment.FfBlockSize()), 6400, "and the pages after it took two");
     }
     [Xunit.Fact]
+    public static void TestFragmentationUsesAtLeastOneCssPixelOfBlockRoom() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        int child = 1;
+        int root = BuildDoc(nodes, disp, facts, model, brk, 4, 24);
+        while (child <= 4) {
+            nome.Port.CellsSet(brk, (child * Blocklayout.BlStride()) + Blocklayout.BlInside(), Breaks.BkAvoid());
+            child += 1;
+        }
+        int rootbox = Round.RdBoxes(boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nodes, nome.Port.NewCells(), nome.Port.NewCells(), disp, nome.Port.NewCells(), root);
+        nome.Port.CellsPush(sizes, 12800);
+        nome.Port.CellsPush(sizes, 16);
+        nome.Port.AssertEq(Round.RdPageFrags(frags, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), pagefrags, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, facts, model, nome.Port.NewCells(), brk, nome.Port.NewCells(), sizes, rootbox, 12800, 16, Wm.WmHorizontalTb(), Wm.WmLtr()), 2, "two 24-unit blocks fit within one CSS pixel on each page");
+        nome.Port.AssertEq(Fragment.FrAt(frags, nome.Port.CellsAt(pagefrags, 0), Fragment.FfCount()), 2, "the first quarter-pixel page advances by two blocks");
+        nome.Port.AssertEq(Fragment.FrAt(frags, nome.Port.CellsAt(pagefrags, 1), Fragment.FfCount()), 2, "the second quarter-pixel page places the remaining two blocks");
+        nome.Port.AssertEq(Round.RdPageRoom(sizes, 0, 6400), 16, "the physical page keeps its quarter-pixel size");
+    }
+    [Xunit.Fact]
     public static void TestAPageNarrowerThanTheRest() {
         nome.Port.Cells nodes = nome.Port.NewCells();
         nome.Port.Cells disp = nome.Port.NewCells();

@@ -1908,6 +1908,32 @@ func TestAFirstPageWithLessRoomThanTheRest(t *testing.T) {
 	port.AssertEq(t, fragment.FrAt(frags, port.CellsAt(pagefrags, 1), fragment.FfBlockSize()), 6400, "and the pages after it took two")
 }
 
+func TestFragmentationUsesAtLeastOneCssPixelOfBlockRoom(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var child int32 = 1
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 4, 24)
+	for child <= 4 {
+		port.CellsSet(brk, (child*blocklayout.BlStride())+blocklayout.BlInside(), breaks.BkAvoid())
+		child += 1
+	}
+	var rootbox int32 = round.RdBoxes(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), nodes, port.NewCells(), port.NewCells(), disp, port.NewCells(), root)
+	port.CellsPush(sizes, 12800)
+	port.CellsPush(sizes, 16)
+	port.AssertEq(t, round.RdPageFrags(frags, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), pagefrags, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, model, port.NewCells(), brk, port.NewCells(), sizes, rootbox, 12800, 16, wm.WmHorizontalTb(), wm.WmLtr()), 2, "two 24-unit blocks fit within one CSS pixel on each page")
+	port.AssertEq(t, fragment.FrAt(frags, port.CellsAt(pagefrags, 0), fragment.FfCount()), 2, "the first quarter-pixel page advances by two blocks")
+	port.AssertEq(t, fragment.FrAt(frags, port.CellsAt(pagefrags, 1), fragment.FfCount()), 2, "the second quarter-pixel page places the remaining two blocks")
+	port.AssertEq(t, round.RdPageRoom(sizes, 0, 6400), 16, "the physical page keeps its quarter-pixel size")
+}
+
 func TestAPageNarrowerThanTheRest(t *testing.T) {
 	var nodes *port.Cells = port.NewCells()
 	var disp *port.Cells = port.NewCells()

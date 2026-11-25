@@ -5345,6 +5345,14 @@ public final class Blocklayout {
         // bound, since each overflow column is a walk of its own.
         return 1000;
     }
+    public static int blFragmentRoom(int room) {
+        // CSS Break 3 §4 assumes at least one CSS pixel of block room.
+        // An unbounded measure keeps its own sentinel.
+        if (room == Lu.luNone()) {
+            return room;
+        }
+        return Lu.luMax(Lu.luOne(), room);
+    }
     public static int blMulticol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir, int kind) {
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
@@ -5442,7 +5450,7 @@ public final class Blocklayout {
         // the page binds, the columns go on on the next page as before.
         if (hbind > 0) {
             if ((colroom == Lu.luNone()) || (hbind <= colroom)) {
-                colroom = hbind;
+                colroom = blFragmentRoom(hbind);
                 lastfree = 0;
                 ocol = blMcOverflowCols();
             }
