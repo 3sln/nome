@@ -4982,6 +4982,9 @@ public static class Blocklayout {
     public static int BlSplitBase() {
         return 1048576;
     }
+    public static int BlFrameUnstarted() {
+        return -3;
+    }
     public static int BlSplitWants(int need, int room, int pageroom, int frame) {
         // Whether a row `need` tall is split here: there is a room, a page
         // behind it, and the row passes both what is left of this
@@ -5025,7 +5028,7 @@ public static class Blocklayout {
         // (`bl-end-token`, overlaid for the call) -- no content, no start
         // edge, a fragment the row stretches to its height.
         if (inside == 1) {
-            if (BlTokenAt(tokens, kid) < 0) {
+            if ((BlTokenAt(tokens, kid) < 0) && (BlTokenAt(tokens, kid) != BlFrameUnstarted())) {
                 if (kid < nome.Port.CellsLen(tokens)) {
                     int umark = nome.Port.CellsLen(tokens);
                     int past = BlEndToken(boxes, lines, kid);

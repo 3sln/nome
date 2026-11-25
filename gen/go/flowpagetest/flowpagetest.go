@@ -52,6 +52,23 @@ func TestPageWidthBandsCannotBeClearedLikeFloats(t *testing.T) {
 	port.AssertEq(t, floats.FlBandStart(bands, 0, 20), 25, "real floats and page constraints share the band algebra")
 }
 
+func TestPageWidthBandCanWidenATrack(t *testing.T) {
+	var bands *port.Cells = port.NewCells()
+	port.CellsPush(bands, 1)
+	port.CellsPush(bands, 130)
+	port.CellsPush(bands, 160)
+	port.CellsPush(bands, 0)
+	port.CellsPush(bands, 40)
+	port.CellsPush(bands, floats.FlSideFrameEnd())
+	port.CellsPush(bands, 150)
+	port.CellsPush(bands, 150)
+	port.CellsPush(bands, 0)
+	port.CellsPush(bands, 100)
+	port.AssertEq(t, floats.FlBandEnd(bands, 0, 20, 100), 130, "an overlapping float can shorten a widened frame")
+	port.AssertEq(t, floats.FlBandEnd(bands, 40, 60, 100), 150, "a track can grow even as the page shrinks")
+	port.AssertEq(t, floats.FlBandEnd(bands, 100, 120, 100), 100, "the nominal width applies outside the frame")
+}
+
 func TestOrdinaryLineWindowsRetainTheirDefaultOriginAndWidth(t *testing.T) {
 	var windows *port.Cells = port.NewCells()
 	var i int32 = 0

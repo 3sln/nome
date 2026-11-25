@@ -3804,6 +3804,41 @@ func main() {
     namedPlain:=footGeometry(namedFootCSS,`<div class=narrow><p>a</p></div><div class=wide><p>b</p><div class=tail></div></div>`,6400,6400)
     check("named page without a footnote: differing names force a break and select their boxes",namedPlain["pages"]+" "+namedPlain["box-widths"],"2 6400 12800")
     check("named page without a footnote: the main flow resumes after the boundary",namedPlain["tail"],"1:0,1280,12800,1280")
+    // CSS Break 3 §5.1: each fragmentainer supplies its own inline size.
+    // A 200px page with 20px side margins gives two 80px grid tracks.
+    // At 10px, two NNNN words fit 80px but three need 5900LU (92px).
+    cd47Grid := footGeometry(`@page wide{size:240px 200px;margin:0}@page narrow{size:200px 200px;margin:0 20px}.wide{page:wide}.narrow{page:narrow;display:grid;grid-template-columns:1fr 1fr}`,
+        `<div class=wide>cover</div><div class=narrow><p>`+strings.Repeat("NNNN ",6)+`</p><div class=tail></div></div>`,12800,12800)
+    check("CD47: a named page resolves grid tracks against its own area",cd47Grid["tail"],"1:5120,0,5120,1280")
+    check("CD47: grid item text wraps at its frame's track width",cd47Grid["n-lines"]+"/"+cd47Grid["n-count"],"1:3/24")
+
+    // Auto-fill fits three tracks into 310px and two into 250px. The
+    // narrower page grants 125px per track, just enough for four words.
+    cd47Widen := footGeometry(`@page wide{size:310px 200px;margin:0}@page narrow{size:250px 200px;margin:0}.wide{page:wide}.narrow{page:narrow;display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}`,
+        `<div class=wide>cover</div><div class=narrow><p>`+strings.Repeat("NNNN ",8)+`</p><div class=tail></div></div>`,12800,12800)
+    check("CD47: a narrower page can widen an auto-fill track",cd47Widen["tail"],"1:8000,0,8000,1280")
+    check("CD47: text uses a track that widens on a narrower page",cd47Widen["n-lines"]+"/"+cd47Widen["n-count"],"1:2/32")
+
+    // The unnamed first, left and right areas are 120, 160 and 240px.
+    // Each row splits its page's available width equally. The inner red
+    // block uses half the resulting flex item width.
+    cd47Flex := footGeometry(`@page{size:200px 200px;margin:0}@page:right{size:240px 200px}@page:first{size:120px 200px}@page:left{margin:0 20px}.row{display:flex}.row+.row{break-before:page}.item{flex:1 0 0%;width:100%;min-width:0}.tail{width:50%}`,
+        strings.Repeat(`<div class=row><div class=item></div><div class=item><div class=tail></div></div></div>`,3),12800,12800)
+    check("CD47: first and spread pages resolve flex tracks and descendant block widths",cd47Flex["tail"],"0:3840,0,1920,1280 1:5120,0,2560,1280 2:7680,0,3840,1280")
+
+    // The first 170px page takes two 80px items. The next 260px page
+    // can fit three in a row. Item three still belongs to the flow even
+    // though its new row index now matches the completed items' index.
+    cd47Continue := func(format string) string {
+        var content strings.Builder
+        for item := 1; item <= 6; item++ {
+            fmt.Fprintf(&content, "<p>%s</p>", strings.Repeat("N", item))
+        }
+        geometry := footGeometry(`@page{size:260px 64px;margin:0}@page:first{size:170px 64px}.flow{`+format+`}.flow p{height:48px;flex:1 0 80px}`, `<div class=flow>`+content.String()+`</div>`, 4096, 4096)
+        return geometry["n-count"]
+    }
+    check("CD47: a wrapped flex continuation keeps every source item",cd47Continue("display:flex;flex-wrap:wrap"),"21")
+    check("CD47: an auto-fill grid continuation keeps every source item",cd47Continue("display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr))"),"21")
     namedAfterRoot:=footGeometry(namedFootCSS,`<p>a</p><div class=narrow><p>b</p><div class=tail></div></div>`,6400,6400)
     check("named page without a footnote: an unnamed first page, then the named one",namedAfterRoot["pages"]+" "+namedAfterRoot["box-widths"]+" "+namedAfterRoot["tail"],"2 12800 6400 1:0,1280,6400,1280")
     // and a named element's trailing white space is no box: no third page.

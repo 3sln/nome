@@ -5,21 +5,23 @@
             [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop
                                limit-of limit-breach]]
             [nome.dom :refer [node-count node-at nf-start nf-parent nf-kind nk-element]]
-            [nome.boxtree :refer [bx-count bx-at bf-el bf-count bf-outer
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-outer bf-inner
                                   pg-footnote-node pg-footnote-call pg-footnote-marker]]
             [nome.usedtext :refer [ut-footnote]]
             [nome.textfaces :refer [tf-box-parents]]
-            [nome.flowpage :refer [fg-pending fg-cell fg-frame fg-rewidth]]
+            [nome.flowpage :refer [fg-pending fg-cell fg-frame fg-layout-model]]
             [nome.pagenames :refer [pn-context]]
             [nome.pagectx :refer [pcx-geo-area-width pcx-geo-area-height]]
             [nome.footarea :refer [fa-style fa-overhead fa-limit]]
             [nome.footpara :refer [fp-layout fp-costs]]
-            [nome.display :refer [ot-block]]
+            [nome.display :refer [ot-block it-grid it-flex]]
             [nome.adjoin :refer [af-set af-at af-flow af-bfc af-height-auto]]
             [nome.blocklayout :refer [br-stride bm-at bm-stride bm-inline-size bm-inline-pct
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-margin-block-start
                                       bm-margin-block-end bm-resolve-edges bl-inline-size
+                                      bm-flex-dir bm-flex-wrap bm-flex-line bm-grid-row
+                                      bl-grid-cell bl-split-base bl-token-at bl-frame-unstarted
                                       bl-inline-offset bl-layout bl-line-count
                                       bl-line-first bl-lines-span bl-break-at
                                       bl-orphans bl-widows]]
@@ -29,7 +31,7 @@
                                    fn-area-height fn-placed-height
                                    fn-used-max-height fn-break-at]]
             [nome.dlbuild :refer [tx-runs-at tx-lines tx-owner]]
-            [nome.fragment :refer [fr-count fr-stride fr-at ff-block-size
+            [nome.fragment :refer [fr-count fr-stride fr-at ff-block-size fr-band-out
                                    fr-complete fr-is-complete fr-box-state]]
             [nome.round :refer [rd-placements rd-line-windows rd-fp-count rd-fp-at
                                 rd-fp-page rd-fp-box rd-fp-frag rd-fp-block
@@ -335,6 +337,72 @@
 
 ;; This path runs only for a document with collected footnotes. Ordinary
 ;; documents keep rd-printed-break byte for byte and pay no page retries.
+;; A row index identifies different items after a change in wrap or auto-repeat.
+;; Remember item completion from linked placements so the next frame resumes
+;; the source content rather than assuming that the row number still names it.
+(defn ^I32 fl-track-kind [^Cells boxes ^Cells model ^I32 container]
+  (let [^I32 inner (bx-at boxes container (bf-inner))]
+    (if (== inner (it-grid)) (return 1))
+    (if (and (== inner (it-flex)) (== (bm-at model container (bm-flex-wrap)) 1))
+      (if (< (bm-at model container (bm-flex-dir)) 2) (return 2))))
+  (return 0))
+
+(defn ^I32 fl-item-row [^Cells model ^I32 kind ^I32 container ^I32 item]
+  (if (== kind 1) (return (bl-grid-cell model container item (bm-grid-row))))
+  (return (bm-at model item (bm-flex-line))))
+
+(defn ^I32 fl-accepted-items [^Cells boxes ^Cells model ^Cells parents ^Cells frags ^Cells placed
+                             ^I32 page ^:mut ^Cells consumed]
+  (let [^:mut ^I32 i (- (rd-fp-count placed) 1)]
+    (while (>= i 0)
+      (let [^I32 box (rd-fp-at placed i (rd-fp-box))
+            ^I32 frag (rd-fp-at placed i (rd-fp-frag))]
+        (if (< (rd-fp-at placed i (rd-fp-page)) page) (return 0))
+        (if (and (>= box 0) (== (fr-is-complete frags frag) 1))
+          (if (== (fr-band-out frags frag) 0)
+            (let [^I32 container (cells-at parents box)]
+              (if (>= container 0)
+                (if (> (fl-track-kind boxes model container) 0)
+                  (cells-set consumed box 1))))))
+        (set i (- i 1)))))
+  (return 0))
+
+(defn ^I32 fl-size-continuation [^Cells boxes ^Cells kids ^Cells model ^Cells tokens
+                                ^Cells consumed ^:mut ^Cells previous ^:mut ^Cells regrouped
+                                ^:mut ^Cells facts ^:mut ^Cells next]
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (let [^I32 kind (fl-track-kind boxes model b)]
+        (if (> kind 0)
+          (let [^I32 stop (bl-token-at tokens b) ^I32 n (bx-at boxes b (bf-count))
+                ^:mut ^I32 changed (cells-at regrouped b) ^:mut ^I32 first -1 ^:mut ^I32 k 0]
+            (while (< k n)
+              (let [^I32 item (bx-kid boxes kids b k)]
+                (if (== (af-at facts item (af-flow)) 1)
+                  (let [^I32 row (fl-item-row model kind b item)
+                        ^I32 old (cells-at previous item)]
+                    (if (and (>= old 0) (!= row old)) (set changed 1))
+                    (if (== (cells-at consumed item) 0)
+                      (if (or (< first 0) (< row first)) (set first row)))
+                    (cells-set previous item row)))
+                (set k (+ k 1))))
+            (if (and (>= stop 0) (== changed 1) (>= first 0))
+              (do (cells-set regrouped b 1)
+                  (cells-set next b first)
+                  (if (>= stop (bl-split-base))
+                    (cells-set next b (+ first (bl-split-base))))
+                  (set k 0)
+                  (while (< k n)
+                    (let [^I32 item (bx-kid boxes kids b k)]
+                      (if (== (af-at facts item (af-flow)) 1)
+                        (if (== (cells-at consumed item) 1)
+                          (af-set facts item (af-flow) 0)
+                          (if (< (bl-token-at next item) 0)
+                            (cells-set next item (bl-frame-unstarted)))))
+                      (set k (+ k 1))))))))
+        (set b (+ b 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 fl-run [^:mut ^Cells frags ^:mut ^Cells links
                          ^:mut ^Cells pagefrags ^:mut ^Cells pages
                          ^:mut ^Cells state ^Cells boxes ^Cells kids
@@ -347,7 +415,8 @@
                          ^Cells pgen ^Cells pimg ^Blobs faces ^Blob fdesc ^Cells fspan
                          ^:mut ^Cells footer ^:mut ^Cells flinks ^:mut ^Cells fanchors ^:mut ^Cells funi
                          ^Cells raw ^Cells pcache ^Blob ptext ^Cells pnames ^Cells pused
-                         ^:mut ^Cells pframes ^:mut ^Cells pbudget ^I32 first-name ^I32 force-reflow
+                         ^:mut ^Cells pframes ^:mut ^Cells pbudget ^Cells gridcols ^Cells track-intr ^I32 tracks
+                         ^I32 first-name ^I32 force-reflow
                          ^I32 rel ^I32 font ^I32 vw ^I32 vh
                          ^I32 prog ^I32 root ^I32 width ^I32 room
                          ^I32 mode ^I32 dir]
@@ -366,6 +435,10 @@
         ^:mut ^I32 last-name first-name
         ^Cells placed (new-cells) ^Cells windows (new-cells)
         ^Cells units (new-cells) ^Cells trialpages (new-cells)
+        ^Cells main-model (new-cells) ^:mut ^I32 model-width -1 ^:mut ^I32 model-height -1
+        ^Cells main-facts (new-cells) ^Cells current-tokens (new-cells)
+        ^Cells consumed (new-cells) ^Cells parents (new-cells)
+        ^Cells previous (new-cells) ^Cells regrouped (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 from 0 ^:mut ^I32 done 0
         ^:mut ^I32 prevmark 0 ^:mut ^I32 nprev 0
         ^I32 n (fn-record-count records)]
@@ -376,9 +449,15 @@
     (set i 0)
     (while (< i (node-count nodes))
       (do (cells-push cursor 0) (cells-push fstate 0) (set i (+ i 1))))
+    (if (> tracks 0)
+      (do (tf-box-parents boxes kids parents)
+          (set i 0)
+          (while (< i (bx-count boxes))
+            (do (cells-push consumed 0) (cells-push previous -1) (cells-push regrouped 0)
+                (set i (+ i 1))))))
     (while (or (== done 0) (< from n))
       (let [^I32 page (cells-len pagefrags) ^:mut ^I32 name last-name
-            ^Cells page-cpg (new-cells) ^Cells main-model (new-cells)]
+            ^Cells page-cpg (new-cells)]
         (if (== done 0)
           (set name (fg-pending cpg boxes kids ptext pnames pused lines tokens root)))
         (pn-context cpg name page-cpg)
@@ -391,7 +470,13 @@
             ^:mut ^I32 limit (lu-min ph (fa-limit ainfo ph (- 1 done)))
             ^:mut ^I32 count 0 ^:mut ^I32 area 0
             ^:mut ^I32 rootfrag -1 ^:mut ^I32 mainroom ph]
-        (fg-rewidth raw model boxes kids facts root pw ph dir main-model)
+        (if (or (!= pw model-width) (!= ph model-height))
+          (do (fg-layout-model raw model boxes kids facts track-intr gridcols tracks width root pw ph dir main-model)
+              (set model-width pw) (set model-height ph)))
+        (fl-copy facts main-facts)
+        (fl-copy tokens current-tokens)
+        (if (> tracks 0)
+          (fl-size-continuation boxes kids main-model tokens consumed previous regrouped main-facts current-tokens))
         (cells-push sizes pw) (cells-push sizes ph)
         (fg-frame pcache name page prog pframes)
         (if (== shared 1)
@@ -403,8 +488,8 @@
                   records aw (lu-max 1 (- limit overhead)) mode dir costs complete))
         (if (== done 0)
           (let [^I32 fm (cells-len frags) ^I32 lm (cells-len links)
-                ^I32 trial (fl-layout frags links boxes kids facts main-model brk
-                                      lines intr heights tokens root pw ph mode dir)]
+                ^I32 trial (fl-layout frags links boxes kids main-facts main-model brk
+                                      lines intr heights current-tokens root pw ph mode dir)]
             (fl-copy pagefrags trialpages) (cells-push trialpages trial)
             (rd-placements frags links trialpages sizes width room placed)
             (rd-line-windows frags placed lines heights main-model brk (new-cells) windows)
@@ -432,8 +517,8 @@
               (if (== mainroom 0)
                 (set retry 0)
                 (let [^I32 fm (cells-len frags) ^I32 lm (cells-len links)
-                    ^I32 frag (fl-layout frags links boxes kids facts main-model brk
-                                         lines intr heights tokens root pw
+                    ^I32 frag (fl-layout frags links boxes kids main-facts main-model brk
+                                         lines intr heights current-tokens root pw
                                          (lu-max 1 (lu-min mainroom (- ph area))) mode dir)
                     ^:mut ^I32 keep count]
                 (fl-copy pagefrags trialpages) (cells-push trialpages frag)
@@ -462,6 +547,8 @@
                                                      heights main-model page) 0)
                                   (cells-set called i page))
                                 (set i (+ i 1))))
+                          (if (> tracks 0)
+                            (fl-accepted-items boxes main-model parents frags placed page consumed))
                           (let [^I32 mark (quot fm (fr-stride))]
                             (rd-tokens frags tokens prevmark mark (bx-count boxes))
                             (set prevmark mark)))

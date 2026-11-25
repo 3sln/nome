@@ -5,7 +5,9 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-u8]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner bf-outer]]
             [nome.dom :refer [node-at nf-kind nk-element]]
-            [nome.display :refer [ot-block it-flow it-flow-root]]
+            [nome.display :refer [ot-block it-flow it-flow-root it-flex it-grid]]
+            [nome.layoutplans :refer [mp-address mp-flags]]
+            [nome.modelmeta :refer [mm-set-flag-at]]
             [nome.adjoin :refer [af-at af-flow]]
             [nome.textfaces :refer [tf-box-parents]]
             [nome.substitute :refer [su-text]]
@@ -20,13 +22,13 @@
             [nome.round :refer [rd-page-left rd-fp-count rd-fp-at rd-fp-box rd-fp-frag rd-fp-page rd-fp-block
                                 rd-lw-at rd-lw-from rd-lw-to rd-lw-shift rd-lw-rules
                                 rd-lw-rule-x rd-lw-rule-step rd-lw-stride rd-lw-width
-                                rd-line-windows rd-para-bands]]
+                                rd-line-windows rd-para-bands rd-flex-widths rd-grid-widths]]
             [nome.blocklayout :refer [bl-break-at bl-before bl-stride bl-line-count bl-line-first bl-lines-span
                                       bl-content-inline bm-at bm-edges-inline-start bm-edges-block-start bm-stride bm-edge-pct bm-margin-block-start bm-inline-size bm-inline-pct bm-inline-pct-add bm-min-inline-size bm-max-inline-size
                                       bm-bound-pct bm-border-box bm-block-size bm-block-pct bm-block-pct-add
                                       bm-min-block bm-max-block bm-block-bound-pct bm-resolve-blocks
                                       bm-edges-inline-end bm-edges-block-end
-                                      bl-decoration]]
+                                      bm-grid-x bm-grid-row bm-grid-rows bm-grid-w bl-decoration]]
             [nome.sizing :refer [sz-auto]]
             [nome.fragment :refer [fr-at ff-inline-size]]
             [nome.floats :refer [fl-side-frame-end]]
@@ -261,11 +263,9 @@
 ;; Restore consumed style inputs before resolving each physical frame. Model
 ;; metadata and intrinsic/grid/table results remain the text pass's; temporary
 ;; facts prevent this candidate from mutating the source facts.
-(defn ^:pub ^I32 fg-rewidth [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
-                              ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
+(defn ^I32 fg-restore [^Cells raw ^Cells source ^Cells boxes ^:mut ^Cells out]
   (fg-copy source out)
-  (let [^:mut ^I32 b 0 ^Cells widths (new-cells) ^Cells local-facts (new-cells)]
-    (fg-copy facts local-facts)
+  (let [^:mut ^I32 b 0]
     (while (< b (bx-count boxes))
       (do (let [^:mut ^I32 k 0 ^I32 row (* b (bm-stride))
                 ^I32 flags (bm-at raw b (bm-border-box))]
@@ -297,24 +297,86 @@
                         (fg-style-cell raw b (+ (bm-block-bound-pct) k) out)))
                   (set k (+ k 1))))
             (cells-set out (+ row (bm-border-box)) flags))
-          (set b (+ b 1))))
+          (set b (+ b 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 fg-rewidth [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
+                              ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
+  (let [^Cells widths (new-cells) ^Cells local-facts (new-cells)]
+    (fg-restore raw source boxes out)
+    (fg-copy facts local-facts)
     (fg-content out boxes kids root width dir widths)
+    (bm-resolve-blocks out local-facts boxes kids root height))
+  (return 0))
+
+;; A track must be sized from its style inputs and intrinsic contributions.
+;; The nominal model already holds the used item sizes and can have consumed
+;; the percentage width or marked it as owned by the flex algorithm.
+(defn ^I32 fg-track-inputs [^Cells raw ^Cells boxes ^Cells kids ^Cells facts ^:mut ^Cells out]
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (do (let [^I32 inner (bx-at boxes b (bf-inner))]
+            (if (or (== inner (it-flex)) (== inner (it-grid)))
+              (let [^:mut ^I32 k 0]
+                (while (< k (bx-at boxes b (bf-count)))
+                  (do (let [^I32 item (bx-kid boxes kids b k)]
+                        (if (== (af-at facts item (af-flow)) 1)
+                          (let [^I32 address (mp-address item)]
+                            (fg-style-cell raw item (bm-inline-size) out)
+                            (fg-style-cell raw item (bm-inline-pct) out)
+                            (fg-style-cell raw item (bm-inline-pct-add) out)
+                            ;; The grid pass reuses the authored line slots for
+                            ;; placed offsets, spans, and lengths.
+                            (if (== inner (it-grid))
+                              (do (fg-style-cell raw item (bm-grid-x) out)
+                                  (fg-style-cell raw item (bm-grid-row) out)
+                                  (fg-style-cell raw item (bm-grid-rows) out)
+                                  (fg-style-cell raw item (bm-grid-w) out)))
+                            (mm-set-flag-at out address 32 0)
+                            (mm-set-flag-at out address 128 (quot (bit-and (mp-flags raw item) 128) 128)))))
+                      (set k (+ k 1)))))))
+          (set b (+ b 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 fg-layout-model [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
+                                   ^Cells intr ^Cells gridcols ^I32 tracks ^I32 nominal
+                                   ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
+  (if (or (== tracks 0) (== width nominal))
+    (return (fg-rewidth raw source boxes kids facts root width height dir out)))
+  (let [^Cells local-facts (new-cells)]
+    (fg-restore raw source boxes out)
+    (fg-track-inputs raw boxes kids facts out)
+    (fg-copy facts local-facts)
+    (rd-flex-widths out boxes kids local-facts intr (new-cells)
+                    (new-cells) (new-cells) (new-cells) (new-cells)
+                    (new-cells) (new-cells) (new-cells) root width dir 0)
+    (rd-grid-widths out boxes kids local-facts intr gridcols
+                    (new-cells) (new-cells) (new-cells) (new-cells)
+                    (new-cells) (new-cells) (new-cells) (new-cells)
+                    (new-cells) (new-cells) root width dir)
+    (rd-flex-widths out boxes kids local-facts intr (new-cells)
+                    (new-cells) (new-cells) (new-cells) (new-cells)
+                    (new-cells) (new-cells) (new-cells) root width dir 1)
     (bm-resolve-blocks out local-facts boxes kids root height))
   (return 0))
 
 ;; Text was shaped with nominal edges. Each actual placement translates that
 ;; origin, while its window remains in the original logical line coordinates.
 (defn ^I32 fg-adjust [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells base ^Cells frames
-                        ^Cells placed ^Cells lines ^Cells brk ^I32 root ^I32 dir
-                        ^:mut ^Cells windows]
+                        ^Cells placed ^Cells lines ^Cells brk ^Cells intr ^Cells gridcols
+                        ^I32 tracks ^I32 root ^I32 nominal ^I32 dir ^:mut ^Cells windows]
   (let [^Cells actual (new-cells) ^Cells widths (new-cells)
+        ^:mut ^I32 prev-width -1 ^:mut ^I32 prev-height -1
         ^:mut ^I32 page 0 ^:mut ^I32 p 0
         ^I32 pages (quot (cells-len frames) (fpd-frame-stride))]
     (while (< page pages)
-      (do (let [^I32 width (cells-at frames (+ (+ (* page (fpd-frame-stride)) 1) (pcx-geo-area-width)))]
-            (let [^I32 height (cells-at frames (+ (+ (* page (fpd-frame-stride)) 1) (pcx-geo-area-height)))]
-              (fg-rewidth raw base boxes kids facts root width height dir actual))
-            (fg-content actual boxes kids root width dir widths))
+      (do (let [^I32 at (+ (* page (fpd-frame-stride)) 1)
+                ^I32 width (cells-at frames (+ at (pcx-geo-area-width)))
+                ^I32 height (cells-at frames (+ at (pcx-geo-area-height)))]
+            (if (or (!= width prev-width) (!= height prev-height))
+              (do (fg-layout-model raw base boxes kids facts intr gridcols tracks nominal root width height dir actual)
+                  (fg-content actual boxes kids root width dir widths)
+                  (set prev-width width) (set prev-height height))))
           (set p 0)
           (while (< p (rd-fp-count placed))
             (do (let [^I32 b (rd-fp-at placed p (rd-fp-box))
@@ -337,27 +399,27 @@
 
 (defn ^:pub ^I32 fg-windows [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells model ^Cells frames
                               ^Cells placed ^Cells frags ^Cells lines ^Cells heights ^Cells brk
-                              ^I32 root ^I32 width ^I32 dir ^:mut ^Cells windows]
+                              ^Cells intr ^Cells gridcols ^I32 tracks ^I32 root ^I32 width ^I32 dir ^:mut ^Cells windows]
   (let [^Cells base (new-cells) ^Cells widths (new-cells)]
     (fg-copy model base) (fg-content base boxes kids root width dir widths)
     (rd-line-windows frags placed lines heights base brk (new-cells) windows)
-    (fg-adjust boxes kids facts raw base frames placed lines brk root dir windows))
+    (fg-adjust boxes kids facts raw base frames placed lines brk intr gridcols tracks root width dir windows))
   (return 0))
 
 (defn ^:pub ^I32 fg-bands [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells model ^Cells frames ^Cells budget
                             ^Cells placed ^Cells frags ^Cells lines ^Cells heights ^Cells brk ^Cells shapes
-                            ^I32 root ^I32 width ^I32 dir ^:mut ^Cells windows ^:mut ^Cells bands]
+                            ^Cells intr ^Cells gridcols ^I32 tracks ^I32 root ^I32 width ^I32 dir ^:mut ^Cells windows ^:mut ^Cells bands]
   (let [^Cells base (new-cells) ^Cells widths (new-cells) ^:mut ^I32 p 0]
     (fg-copy model base) (fg-content base boxes kids root width dir widths)
     (rd-line-windows frags placed lines heights base brk (new-cells) windows)
-    (fg-adjust boxes kids facts raw base frames placed lines brk root dir windows)
+    (fg-adjust boxes kids facts raw base frames placed lines brk intr gridcols tracks root width dir windows)
     (rd-para-bands frags placed boxes kids facts base lines windows shapes bands)
     (while (< p (rd-fp-count placed))
       (do (let [^I32 b (rd-fp-at placed p (rd-fp-box))
                 ^I32 full (cells-at widths b)
                 ^I32 actual (rd-lw-width windows p full)
                 ^I32 count (bl-line-count lines b)]
-            (if (and (> count 0) (< actual full))
+            (if (and (> count 0) (!= actual full))
               (let [^I32 first (bl-line-first lines b) ^I32 from (rd-lw-at windows p (rd-lw-from))
                     ^:mut ^I32 to (rd-lw-at windows p (rd-lw-to))]
                 (if (< to 0) (set to count))

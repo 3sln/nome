@@ -365,7 +365,108 @@ func FlThroughPartial(complete *port.Cells, from int32, count int32) int32 {
 	return count
 }
 
-func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pframes *port.Cells, pbudget *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32) int32 {
+func flTrackKind(boxes *port.Cells, model *port.Cells, container int32) int32 {
+	var inner int32 = boxtree.BxAt(boxes, container, boxtree.BfInner())
+	if inner == display.ItGrid() {
+		return 1
+	}
+	if (inner == display.ItFlex()) && (blocklayout.BmAt(model, container, blocklayout.BmFlexWrap()) == 1) {
+		if blocklayout.BmAt(model, container, blocklayout.BmFlexDir()) < 2 {
+			return 2
+		}
+	}
+	return 0
+}
+
+func flItemRow(model *port.Cells, kind int32, container int32, item int32) int32 {
+	if kind == 1 {
+		return blocklayout.BlGridCell(model, container, item, blocklayout.BmGridRow())
+	}
+	return blocklayout.BmAt(model, item, blocklayout.BmFlexLine())
+}
+
+func flAcceptedItems(boxes *port.Cells, model *port.Cells, parents *port.Cells, frags *port.Cells, placed *port.Cells, page int32, consumed *port.Cells) int32 {
+	parentsV := parents.V
+	consumedV := consumed.V
+	var i int32 = round.RdFpCount(placed) - 1
+	for i >= 0 {
+		var box int32 = round.RdFpAt(placed, i, round.RdFpBox())
+		var frag int32 = round.RdFpAt(placed, i, round.RdFpFrag())
+		if round.RdFpAt(placed, i, round.RdFpPage()) < page {
+			return 0
+		}
+		if (box >= 0) && (fragment.FrIsComplete(frags, frag) == 1) {
+			if fragment.FrBandOut(frags, frag) == 0 {
+				var container int32 = parentsV[box]
+				if container >= 0 {
+					if flTrackKind(boxes, model, container) > 0 {
+						consumedV[box] = 1
+					}
+				}
+			}
+		}
+		i -= 1
+	}
+	return 0
+}
+
+func flSizeContinuation(boxes *port.Cells, kids *port.Cells, model *port.Cells, tokens *port.Cells, consumed *port.Cells, previous *port.Cells, regrouped *port.Cells, facts *port.Cells, next *port.Cells) int32 {
+	consumedV := consumed.V
+	previousV := previous.V
+	regroupedV := regrouped.V
+	nextV := next.V
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		var kind int32 = flTrackKind(boxes, model, b)
+		if kind > 0 {
+			var stop int32 = blocklayout.BlTokenAt(tokens, b)
+			var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+			var changed int32 = regroupedV[b]
+			var first int32 = -1
+			var k int32 = 0
+			for k < n {
+				var item int32 = boxtree.BxKid(boxes, kids, b, k)
+				if adjoin.AfAt(facts, item, adjoin.AfFlow()) == 1 {
+					var row int32 = flItemRow(model, kind, b, item)
+					var old int32 = previousV[item]
+					if (old >= 0) && (row != old) {
+						changed = 1
+					}
+					if consumedV[item] == 0 {
+						if (first < 0) || (row < first) {
+							first = row
+						}
+					}
+					previousV[item] = row
+				}
+				k += 1
+			}
+			if (stop >= 0) && (changed == 1) && (first >= 0) {
+				regroupedV[b] = 1
+				nextV[b] = first
+				if stop >= blocklayout.BlSplitBase() {
+					nextV[b] = (first + blocklayout.BlSplitBase())
+				}
+				k = 0
+				for k < n {
+					var item int32 = boxtree.BxKid(boxes, kids, b, k)
+					if adjoin.AfAt(facts, item, adjoin.AfFlow()) == 1 {
+						if consumedV[item] == 1 {
+							adjoin.AfSet(facts, item, adjoin.AfFlow(), 0)
+						} else if blocklayout.BlTokenAt(next, item) < 0 {
+							nextV[item] = blocklayout.BlFrameUnstarted()
+						}
+					}
+					k += 1
+				}
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
+func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32) int32 {
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(pagefrags, 0)
@@ -401,6 +502,15 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var windows *port.Cells = port.NewCells()
 	var units *port.Cells = port.NewCells()
 	var trialpages *port.Cells = port.NewCells()
+	var mainModel *port.Cells = port.NewCells()
+	var modelWidth int32 = -1
+	var modelHeight int32 = -1
+	var mainFacts *port.Cells = port.NewCells()
+	var currentTokens *port.Cells = port.NewCells()
+	var consumed *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
+	var previous *port.Cells = port.NewCells()
+	var regrouped *port.Cells = port.NewCells()
 	var i int32 = 0
 	var from int32 = 0
 	var done int32 = 0
@@ -420,11 +530,20 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		port.CellsPush(fstate, 0)
 		i += 1
 	}
+	if tracks > 0 {
+		textfaces.TfBoxParents(boxes, kids, parents)
+		i = 0
+		for i < boxtree.BxCount(boxes) {
+			port.CellsPush(consumed, 0)
+			port.CellsPush(previous, -1)
+			port.CellsPush(regrouped, 0)
+			i += 1
+		}
+	}
 	for (done == 0) || (from < n) {
 		var page int32 = port.CellsLen(pagefrags)
 		var name int32 = lastName
 		var pageCpg *port.Cells = port.NewCells()
-		var mainModel *port.Cells = port.NewCells()
 		if done == 0 {
 			name = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root)
 		}
@@ -439,7 +558,16 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		var area int32 = 0
 		var rootfrag int32 = -1
 		var mainroom int32 = ph
-		flowpage.FgRewidth(raw, model, boxes, kids, facts, root, pw, ph, dir, mainModel)
+		if (pw != modelWidth) || (ph != modelHeight) {
+			flowpage.FgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, width, root, pw, ph, dir, mainModel)
+			modelWidth = pw
+			modelHeight = ph
+		}
+		flCopy(facts, mainFacts)
+		flCopy(tokens, currentTokens)
+		if tracks > 0 {
+			flSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens)
+		}
 		port.CellsPush(sizes, pw)
 		port.CellsPush(sizes, ph)
 		flowpage.FgFrame(pcache, name, page, prog, pframes)
@@ -451,7 +579,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		if done == 0 {
 			var fm int32 = port.CellsLen(frags)
 			var lm int32 = port.CellsLen(links)
-			var trial int32 = flLayout(frags, links, boxes, kids, facts, mainModel, brk, lines, intr, heights, tokens, root, pw, ph, mode, dir)
+			var trial int32 = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, ph, mode, dir)
 			flCopy(pagefrags, trialpages)
 			port.CellsPush(trialpages, trial)
 			round.RdPlacements(frags, links, trialpages, sizes, width, room, placed)
@@ -483,7 +611,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				} else {
 					var fm int32 = port.CellsLen(frags)
 					var lm int32 = port.CellsLen(links)
-					var frag int32 = flLayout(frags, links, boxes, kids, facts, mainModel, brk, lines, intr, heights, tokens, root, pw, lu.LuMax(1, lu.LuMin(mainroom, ph-area)), mode, dir)
+					var frag int32 = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, lu.LuMax(1, lu.LuMin(mainroom, ph-area)), mode, dir)
 					var keep int32 = count
 					flCopy(pagefrags, trialpages)
 					port.CellsPush(trialpages, frag)
@@ -516,6 +644,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 								port.CellsSet(called, i, page)
 							}
 							i += 1
+						}
+						if tracks > 0 {
+							flAcceptedItems(boxes, mainModel, parents, frags, placed, page, consumed)
 						}
 						var mark int32 = fm / fragment.FrStride()
 						round.RdTokens(frags, tokens, prevmark, mark, boxtree.BxCount(boxes))

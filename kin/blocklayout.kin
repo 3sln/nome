@@ -5484,6 +5484,9 @@
 
 (defn ^:pub ^I32 bl-split-base [] (return 1048576))
 
+;; A newly placed item can share a line with continuing items after regrouping.
+(defn ^:pub ^I32 bl-frame-unstarted [] (return -3))
+
 (defn ^:pub ^I32 bl-split-wants [^I32 need ^I32 room ^I32 pageroom
                                  ^I32 frame]
   (comment "Whether a row `need` tall is split here: there is a room, a page")
@@ -5525,7 +5528,8 @@
   (comment "(`bl-end-token`, overlaid for the call) -- no content, no start")
   (comment "edge, a fragment the row stretches to its height.")
   (if (== inside 1)
-    (if (< (bl-token-at tokens kid) 0)
+    (if (and (< (bl-token-at tokens kid) 0)
+             (!= (bl-token-at tokens kid) (bl-frame-unstarted)))
       (if (< kid (cells-len tokens))
         (let [^I32 umark (cells-len tokens)
               ^I32 past (bl-end-token boxes lines kid)]

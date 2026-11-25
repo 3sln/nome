@@ -272,6 +272,18 @@ public final class Projloop {
         }
         return Flowpage.fgDeclared(style);
     }
+    public static int pjVaryingInline(nome.Port.Cells geo, int mode) {
+        if (Wm.wmVertical(mode) == 1) {
+            return 0;
+        }
+        int first = nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaWidth());
+        int left = nome.Port.cellsAt(geo, Pagectx.pcxGeoStride() + Pagectx.pcxGeoAreaWidth());
+        int right = nome.Port.cellsAt(geo, (2 * Pagectx.pcxGeoStride()) + Pagectx.pcxGeoAreaWidth());
+        if ((first != left) || (first != right)) {
+            return 1;
+        }
+        return 0;
+    }
     public static int pjPageGeometry(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells pgen, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells brk, nome.Port.Cells notes, nome.Port.Bytes ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pcache, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root) {
         // The page geometry rows a projection takes (D1124): the break
         // values, carried to where they can happen (D1068: a first child's
@@ -300,10 +312,12 @@ public final class Projloop {
         int mh = nome.Port.cellsAt(mbox, 1);
         nome.Port.cellsDrop(geo, 0);
         Cascadeloop.cwPageGeometryProgression(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, geo);
-        if (flow == 1) {
+        if ((flow == 1) || (pjVaryingInline(geo, mode) == 1)) {
             Flowpage.fgCache(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, pcache);
-            pfirst = Flowpage.fgFirst(cpg, boxes, kids, nome.Port.bytesBlob(ptext), pnames, pused, broot);
-            Flowpage.fgRootGeo(pcache, pfirst, geo);
+            if (flow == 1) {
+                pfirst = Flowpage.fgFirst(cpg, boxes, kids, nome.Port.bytesBlob(ptext), pnames, pused, broot);
+                Flowpage.fgRootGeo(pcache, pfirst, geo);
+            }
         }
         return pfirst;
     }
@@ -494,6 +508,9 @@ public final class Projloop {
         int pfirst = 0;
         int pvary = 0;
         int pwidth = 0;
+        nome.Port.Cells gridcols = nome.Port.newCells();
+        nome.Port.Cells trackIntr = nome.Port.newCells();
+        int tracks = 0;
         int tables = 0;
         int flow = 0;
         int xchanged = 0;
@@ -510,7 +527,9 @@ public final class Projloop {
             relem = Boxtree.bxAt(boxes, broot, Boxtree.bfEl());
         }
         pfirst = pjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, geo, broot, inline, firstRoom, nextRoom, mode, dir, root);
-        flow = pjFlow(notes, style);
+        if (nome.Port.cellsLen(pcache) > 0) {
+            flow = 1;
+        }
         int prog = Round.rdProjectionProgression(brk, broot, mode, dir);
         if (flow == 1) {
             Flowpage.fgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, nome.Port.bytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, pmetrics);
@@ -568,7 +587,6 @@ public final class Projloop {
         }
         Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
         if (broot >= 0) {
-            nome.Port.Cells gridcols = nome.Port.newCells();
             nome.Port.Cells pfixed = nome.Port.newCells();
             nome.Port.Cells pabs = nome.Port.newCells();
             nome.Port.Cells pposn = nome.Port.newCells();
@@ -583,6 +601,10 @@ public final class Projloop {
             // take their widths (D946), a grid's are placed and sized
             // (D951), and the pass runs again while a shrunk width moves
             // (D967) -- capped, as every loop over passes is.
+            if (flow == 1) {
+                Flowpage.fgRaw(intr, trackIntr);
+                Intrinsic.inFillC(boxes, kids, facts, praw, trackIntr, t, rows, broot);
+            }
             Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
             Layoutfill.loGridColumns(boxes, t, rows, sizes, gnames, gtext, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, gridcols);
             int flexed = Round.rdFlexWidths(model, boxes, kids, facts, intr, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir, 0);
@@ -591,6 +613,9 @@ public final class Projloop {
             int legends = Formlayout.flResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
             int shrunk = Round.rdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.newCells(), broot, inline, dir);
             int absw = pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
+            if (flow == 1) {
+                tracks = (flexed + gridded) + gridflexed;
+            }
             int tabled = 0;
             if (tables > 0) {
                 tabled = Tablelayout.tlWidths(boxes, kids, facts, intr, broot, inline, dir, model);
@@ -624,7 +649,7 @@ public final class Projloop {
             // ROOM, the token it gives back, and again.
             if (flow == 1) {
                 int noteProg = Round.rdProjectionProgression(brk, broot, mode, dir);
-                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.bytesBlob(ptext), pnames, pused, pframes, pbudget, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
+                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.bytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
             } else {
                 Round.rdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir);
             }
@@ -634,7 +659,7 @@ public final class Projloop {
             nome.Port.Cells rwindows = nome.Port.newCells();
             Round.rdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced);
             if (flow == 1) {
-                Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, broot, inline, dir, rwindows, bands);
+                Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, broot, inline, dir, rwindows, bands);
             } else {
                 Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, nome.Port.newCells(), rwindows);
                 Round.rdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
@@ -708,6 +733,10 @@ public final class Projloop {
                     pjClearText(lines, heights, texts, runs, uni, atomics);
                     Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
                     if (broot >= 0) {
+                        if ((tracks > 0) && (xchanged > 0)) {
+                            Flowpage.fgRaw(intr, trackIntr);
+                            Intrinsic.inFillC(boxes, kids, facts, praw, trackIntr, t, rows, broot);
+                        }
                         Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
                     }
                 }
@@ -729,7 +758,7 @@ public final class Projloop {
         Round.rdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, placed);
         Round.rdPlaceOut(frags, links, noteout, placed);
         if (flow == 1) {
-            Flowpage.fgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, broot, inline, dir, windows);
+            Flowpage.fgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, broot, inline, dir, windows);
         } else {
             Round.rdLineWindows(frags, placed, lines, heights, model, brk, nome.Port.newCells(), windows);
         }

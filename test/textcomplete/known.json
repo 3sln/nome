@@ -125,17 +125,6 @@
    "vale"
   ]
  },
- "test/chromediff/report-cover-page.html": {
-  "missing": 5,
-  "reason": "REAL (B10): the repeat(3,1fr) grid is sized once against the widest named page (the margin-0 cover) and kept on the narrower body pages, so its third column passes the right edge; and a hyphen re-join",
-  "sample": [
-   "by",
-   "emissions",
-   "every",
-   "in",
-   "literacy"
-  ]
- },
  "test/chromediff/report-footnotes.html": {
   "missing": 3,
   "reason": "reader: footnote calls joined to words",

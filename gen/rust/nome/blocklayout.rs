@@ -5002,6 +5002,9 @@ pub fn bl_tok_undo(mut tokens: &mut crate::port::Cells, mark: i32) -> i32 {
 pub fn bl_split_base() -> i32 {
     return 1048576;
 }
+pub fn bl_frame_unstarted() -> i32 {
+    return -3;
+}
 pub fn bl_split_wants(need: i32, room: i32, pageroom: i32, frame: i32) -> i32 {
     // Whether a row `need` tall is split here: there is a room, a page
     // behind it, and the row passes both what is left of this
@@ -5045,7 +5048,7 @@ pub(crate) fn bl_row_item(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // (`bl-end-token`, overlaid for the call) -- no content, no start
     // edge, a fragment the row stretches to its height.
     if inside == 1 {
-        if bl_token_at(tokens, kid) < 0 {
+        if (bl_token_at(tokens, kid) < 0) && (bl_token_at(tokens, kid) != bl_frame_unstarted()) {
             if kid < crate::port::cells_len(tokens) {
                 let umark: i32 = crate::port::cells_len(tokens);
                 let past: i32 = bl_end_token(boxes, lines, kid);

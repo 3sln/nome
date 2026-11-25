@@ -23,7 +23,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot and]]))
+                              + - * < > <= >= == != quot and or]]))
 
 (defn ^:pub ^I32 fl-side-start [] (return 0))
 (defn ^:pub ^I32 fl-side-end [] (return 1))
@@ -47,11 +47,6 @@
 
 (defn ^:pub ^I32 fl-side [^Cells floats ^I32 i]
   (return (cells-at floats (* i 5))))
-
-(defn ^I32 fl-band-side [^Cells floats ^I32 i]
-  (let [^I32 side (fl-side floats i)]
-    (if (>= side (fl-side-frame-start)) (return (- side (fl-side-frame-start))))
-    (return side)))
 
 (defn ^:pub ^I32 fl-inline-start [^Cells floats ^I32 i]
   (return (cells-at floats (+ (* i 5) 1))))
@@ -85,30 +80,45 @@
 (defn ^:pub ^I32 fl-band-start [^Cells floats ^I32 from ^I32 to]
   (comment "Where a line between these block offsets may begin: past the")
   (comment "furthest end of any start-side float that overlaps it.")
+  (comment "A frame edge can extend the nominal band before floats restrict it.")
   (let [^I32 n (fl-n floats)
-        ^:mut ^I32 edge 0
+        ^:mut ^I32 edge 0 ^:mut ^I32 seen 0
+        ^:mut ^I32 frame 0 ^:mut ^I32 bounded 0
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (if (== (fl-band-side floats i) (fl-side-start))
-            (if (== (fl-overlaps floats i from to) 1)
-              (if (> (fl-inline-end floats i) edge)
-                (set edge (fl-inline-end floats i)))))
+      (do (let [^I32 side (fl-side floats i)]
+            (if (and (== side (fl-side-start)) (== (fl-overlaps floats i from to) 1))
+              (do (if (or (== seen 0) (> (fl-inline-end floats i) edge))
+                    (set edge (fl-inline-end floats i)))
+                  (set seen 1)))
+            (if (and (== side (fl-side-frame-start)) (== (fl-overlaps floats i from to) 1))
+              (do (if (or (== bounded 0) (> (fl-inline-end floats i) frame))
+                    (set frame (fl-inline-end floats i)))
+                  (set bounded 1))))
           (set i (+ i 1))))
-    (return edge)))
+    (if (and (== seen 1) (> edge frame)) (return edge))
+    (return frame)))
 
 (defn ^:pub ^I32 fl-band-end [^Cells floats ^I32 from ^I32 to ^I32 avail]
   (comment "And where it must stop: before the nearest start of any end-side")
   (comment "float that overlaps it.")
   (let [^I32 n (fl-n floats)
-        ^:mut ^I32 edge avail
+        ^:mut ^I32 edge avail ^:mut ^I32 seen 0
+        ^:mut ^I32 frame avail ^:mut ^I32 bounded 0
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (if (== (fl-band-side floats i) (fl-side-end))
-            (if (== (fl-overlaps floats i from to) 1)
-              (if (< (fl-inline-start floats i) edge)
-                (set edge (fl-inline-start floats i)))))
+      (do (let [^I32 side (fl-side floats i)]
+            (if (and (== side (fl-side-end)) (== (fl-overlaps floats i from to) 1))
+              (do (if (or (== seen 0) (< (fl-inline-start floats i) edge))
+                    (set edge (fl-inline-start floats i)))
+                  (set seen 1)))
+            (if (and (== side (fl-side-frame-end)) (== (fl-overlaps floats i from to) 1))
+              (do (if (or (== bounded 0) (< (fl-inline-start floats i) frame))
+                    (set frame (fl-inline-start floats i)))
+                  (set bounded 1))))
           (set i (+ i 1))))
-    (return edge)))
+    (if (and (== seen 1) (< edge frame)) (return edge))
+    (return frame)))
 
 (defn ^:pub ^I32 fl-band-width [^Cells floats ^I32 from ^I32 to ^I32 avail]
   (comment "How much room a line has there, never less than nothing: two")

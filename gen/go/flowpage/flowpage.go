@@ -16,6 +16,8 @@ import (
 	"nome/floats"
 	"nome/footarea"
 	"nome/footpayload"
+	"nome/layoutplans"
+	"nome/modelmeta"
 	"nome/namedpage"
 	"nome/pagectx"
 	"nome/pagenames"
@@ -347,13 +349,10 @@ func fgStyleSize(raw *port.Cells, source *port.Cells, b int32, field int32, pct 
 	return 0
 }
 
-func FgRewidth(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
+func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
 	rawV := raw.V
 	fgCopy(source, out)
 	var b int32 = 0
-	var widths *port.Cells = port.NewCells()
-	var localFacts *port.Cells = port.NewCells()
-	fgCopy(facts, localFacts)
 	for b < boxtree.BxCount(boxes) {
 		var k int32 = 0
 		var row int32 = b * blocklayout.BmStride()
@@ -390,24 +389,84 @@ func FgRewidth(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *por
 		port.CellsSet(out, row+blocklayout.BmBorderBox(), flags)
 		b += 1
 	}
+	return 0
+}
+
+func FgRewidth(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
+	var widths *port.Cells = port.NewCells()
+	var localFacts *port.Cells = port.NewCells()
+	fgRestore(raw, source, boxes, out)
+	fgCopy(facts, localFacts)
 	fgContent(out, boxes, kids, root, width, dir, widths)
 	blocklayout.BmResolveBlocks(out, localFacts, boxes, kids, root, height)
 	return 0
 }
 
-func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, root int32, dir int32, windows *port.Cells) int32 {
+func fgTrackInputs(raw *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, out *port.Cells) int32 {
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
+			var k int32 = 0
+			for k < boxtree.BxAt(boxes, b, boxtree.BfCount()) {
+				var item int32 = boxtree.BxKid(boxes, kids, b, k)
+				if adjoin.AfAt(facts, item, adjoin.AfFlow()) == 1 {
+					var address int32 = layoutplans.MpAddress(item)
+					fgStyleCell(raw, item, blocklayout.BmInlineSize(), out)
+					fgStyleCell(raw, item, blocklayout.BmInlinePct(), out)
+					fgStyleCell(raw, item, blocklayout.BmInlinePctAdd(), out)
+					if inner == display.ItGrid() {
+						fgStyleCell(raw, item, blocklayout.BmGridX(), out)
+						fgStyleCell(raw, item, blocklayout.BmGridRow(), out)
+						fgStyleCell(raw, item, blocklayout.BmGridRows(), out)
+						fgStyleCell(raw, item, blocklayout.BmGridW(), out)
+					}
+					modelmeta.MmSetFlagAt(out, address, 32, 0)
+					modelmeta.MmSetFlagAt(out, address, 128, (layoutplans.MpFlags(raw, item)&128)/128)
+				}
+				k += 1
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
+func FgLayoutModel(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, nominal int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
+	if (tracks == 0) || (width == nominal) {
+		return FgRewidth(raw, source, boxes, kids, facts, root, width, height, dir, out)
+	}
+	var localFacts *port.Cells = port.NewCells()
+	fgRestore(raw, source, boxes, out)
+	fgTrackInputs(raw, boxes, kids, facts, out)
+	fgCopy(facts, localFacts)
+	round.RdFlexWidths(out, boxes, kids, localFacts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, width, dir, 0)
+	round.RdGridWidths(out, boxes, kids, localFacts, intr, gridcols, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, width, dir)
+	round.RdFlexWidths(out, boxes, kids, localFacts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, width, dir, 1)
+	blocklayout.BmResolveBlocks(out, localFacts, boxes, kids, root, height)
+	return 0
+}
+
+func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, root int32, nominal int32, dir int32, windows *port.Cells) int32 {
 	framesV := frames.V
 	windowsV := windows.V
 	var actual *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
+	var prevWidth int32 = -1
+	var prevHeight int32 = -1
 	var page int32 = 0
 	var p int32 = 0
 	var pages int32 = int32(len(framesV)) / footpayload.FpdFrameStride()
 	for page < pages {
-		var width int32 = framesV[((page*footpayload.FpdFrameStride())+1)+pagectx.PcxGeoAreaWidth()]
-		var height int32 = framesV[((page*footpayload.FpdFrameStride())+1)+pagectx.PcxGeoAreaHeight()]
-		FgRewidth(raw, base, boxes, kids, facts, root, width, height, dir, actual)
-		fgContent(actual, boxes, kids, root, width, dir, widths)
+		var at int32 = (page * footpayload.FpdFrameStride()) + 1
+		var width int32 = framesV[at+pagectx.PcxGeoAreaWidth()]
+		var height int32 = framesV[at+pagectx.PcxGeoAreaHeight()]
+		if (width != prevWidth) || (height != prevHeight) {
+			FgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, nominal, root, width, height, dir, actual)
+			fgContent(actual, boxes, kids, root, width, dir, widths)
+			prevWidth = width
+			prevHeight = height
+		}
 		p = 0
 		for p < round.RdFpCount(placed) {
 			var b int32 = round.RdFpAt(placed, p, round.RdFpBox())
@@ -433,17 +492,17 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 	return 0
 }
 
-func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, root int32, width int32, dir int32, windows *port.Cells) int32 {
+func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, root int32, width int32, dir int32, windows *port.Cells) int32 {
 	var base *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
 	fgCopy(model, base)
 	fgContent(base, boxes, kids, root, width, dir, widths)
 	round.RdLineWindows(frags, placed, lines, heights, base, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, root, dir, windows)
+	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, root, width, dir, windows)
 	return 0
 }
 
-func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, root int32, width int32, dir int32, windows *port.Cells, bands *port.Cells) int32 {
+func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, root int32, width int32, dir int32, windows *port.Cells, bands *port.Cells) int32 {
 	budgetV := budget.V
 	var base *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
@@ -451,14 +510,14 @@ func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.C
 	fgCopy(model, base)
 	fgContent(base, boxes, kids, root, width, dir, widths)
 	round.RdLineWindows(frags, placed, lines, heights, base, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, root, dir, windows)
+	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, root, width, dir, windows)
 	round.RdParaBands(frags, placed, boxes, kids, facts, base, lines, windows, shapes, bands)
 	for p < round.RdFpCount(placed) {
 		var b int32 = round.RdFpAt(placed, p, round.RdFpBox())
 		var full int32 = port.CellsAt(widths, b)
 		var actual int32 = round.RdLwWidth(windows, p, full)
 		var count int32 = blocklayout.BlLineCount(lines, b)
-		if (count > 0) && (actual < full) {
+		if (count > 0) && (actual != full) {
 			var first int32 = blocklayout.BlLineFirst(lines, b)
 			var from int32 = round.RdLwAt(windows, p, round.RdLwFrom())
 			var to int32 = round.RdLwAt(windows, p, round.RdLwTo())

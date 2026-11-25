@@ -38,14 +38,6 @@ func FlSide(floats *port.Cells, i int32) int32 {
 	return floatsV[i*5]
 }
 
-func flBandSide(floats *port.Cells, i int32) int32 {
-	var side int32 = FlSide(floats, i)
-	if side >= FlSideFrameStart() {
-		return side - FlSideFrameStart()
-	}
-	return side
-}
-
 func FlInlineStart(floats *port.Cells, i int32) int32 {
 	floatsV := floats.V
 	return floatsV[(i*5)+1]
@@ -90,20 +82,33 @@ func FlOverlaps(floats *port.Cells, i int32, from int32, to int32) int32 {
 func FlBandStart(floats *port.Cells, from int32, to int32) int32 {
 	// Where a line between these block offsets may begin: past the
 	// furthest end of any start-side float that overlaps it.
+	// A frame edge can extend the nominal band before floats restrict it.
 	var n int32 = FlN(floats)
 	var edge int32 = 0
+	var seen int32 = 0
+	var frame int32 = 0
+	var bounded int32 = 0
 	var i int32 = 0
 	for i < n {
-		if flBandSide(floats, i) == FlSideStart() {
-			if FlOverlaps(floats, i, from, to) == 1 {
-				if FlInlineEnd(floats, i) > edge {
-					edge = FlInlineEnd(floats, i)
-				}
+		var side int32 = FlSide(floats, i)
+		if (side == FlSideStart()) && (FlOverlaps(floats, i, from, to) == 1) {
+			if (seen == 0) || (FlInlineEnd(floats, i) > edge) {
+				edge = FlInlineEnd(floats, i)
 			}
+			seen = 1
+		}
+		if (side == FlSideFrameStart()) && (FlOverlaps(floats, i, from, to) == 1) {
+			if (bounded == 0) || (FlInlineEnd(floats, i) > frame) {
+				frame = FlInlineEnd(floats, i)
+			}
+			bounded = 1
 		}
 		i += 1
 	}
-	return edge
+	if (seen == 1) && (edge > frame) {
+		return edge
+	}
+	return frame
 }
 
 func FlBandEnd(floats *port.Cells, from int32, to int32, avail int32) int32 {
@@ -111,18 +116,30 @@ func FlBandEnd(floats *port.Cells, from int32, to int32, avail int32) int32 {
 	// float that overlaps it.
 	var n int32 = FlN(floats)
 	var edge int32 = avail
+	var seen int32 = 0
+	var frame int32 = avail
+	var bounded int32 = 0
 	var i int32 = 0
 	for i < n {
-		if flBandSide(floats, i) == FlSideEnd() {
-			if FlOverlaps(floats, i, from, to) == 1 {
-				if FlInlineStart(floats, i) < edge {
-					edge = FlInlineStart(floats, i)
-				}
+		var side int32 = FlSide(floats, i)
+		if (side == FlSideEnd()) && (FlOverlaps(floats, i, from, to) == 1) {
+			if (seen == 0) || (FlInlineStart(floats, i) < edge) {
+				edge = FlInlineStart(floats, i)
 			}
+			seen = 1
+		}
+		if (side == FlSideFrameEnd()) && (FlOverlaps(floats, i, from, to) == 1) {
+			if (bounded == 0) || (FlInlineStart(floats, i) < frame) {
+				frame = FlInlineStart(floats, i)
+			}
+			bounded = 1
 		}
 		i += 1
 	}
-	return edge
+	if (seen == 1) && (edge < frame) {
+		return edge
+	}
+	return frame
 }
 
 func FlBandWidth(floats *port.Cells, from int32, to int32, avail int32) int32 {

@@ -333,6 +333,20 @@ func PjFlow(notes *port.Cells, style *port.Cells) int32 {
 	return flowpage.FgDeclared(style)
 }
 
+func pjVaryingInline(geo *port.Cells, mode int32) int32 {
+	geoV := geo.V
+	if wm.WmVertical(mode) == 1 {
+		return 0
+	}
+	var first int32 = geoV[pagectx.PcxGeoAreaWidth()]
+	var left int32 = geoV[pagectx.PcxGeoStride()+pagectx.PcxGeoAreaWidth()]
+	var right int32 = geoV[(2*pagectx.PcxGeoStride())+pagectx.PcxGeoAreaWidth()]
+	if (first != left) || (first != right) {
+		return 1
+	}
+	return 0
+}
+
 func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, brk *port.Cells, notes *port.Cells, ptext *port.Bytes, pnames *port.Cells, pused *port.Cells, pcache *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32) int32 {
 	// The page geometry rows a projection takes (D1124): the break
 	// values, carried to where they can happen (D1068: a first child's
@@ -361,10 +375,12 @@ func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text
 	var mh int32 = port.CellsAt(mbox, 1)
 	port.CellsDrop(geo, 0)
 	cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, geo)
-	if flow == 1 {
+	if (flow == 1) || (pjVaryingInline(geo, mode) == 1) {
 		flowpage.FgCache(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, pcache)
-		pfirst = flowpage.FgFirst(cpg, boxes, kids, port.BytesBlob(ptext), pnames, pused, broot)
-		flowpage.FgRootGeo(pcache, pfirst, geo)
+		if flow == 1 {
+			pfirst = flowpage.FgFirst(cpg, boxes, kids, port.BytesBlob(ptext), pnames, pused, broot)
+			flowpage.FgRootGeo(pcache, pfirst, geo)
+		}
 	}
 	return pfirst
 }
@@ -562,6 +578,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pfirst int32 = 0
 	var pvary int32 = 0
 	var pwidth int32 = 0
+	var gridcols *port.Cells = port.NewCells()
+	var trackIntr *port.Cells = port.NewCells()
+	var tracks int32 = 0
 	var tables int32 = 0
 	var flow int32 = 0
 	var xchanged int32 = 0
@@ -578,7 +597,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		relem = boxtree.BxAt(boxes, broot, boxtree.BfEl())
 	}
 	pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, geo, broot, inline, firstRoom, nextRoom, mode, dir, root)
-	flow = PjFlow(notes, style)
+	if port.CellsLen(pcache) > 0 {
+		flow = 1
+	}
 	var prog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
 	if flow == 1 {
 		flowpage.FgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, port.BytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, pmetrics)
@@ -636,7 +657,6 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
 	if broot >= 0 {
-		var gridcols *port.Cells = port.NewCells()
 		var pfixed *port.Cells = port.NewCells()
 		var pabs *port.Cells = port.NewCells()
 		var pposn *port.Cells = port.NewCells()
@@ -651,6 +671,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// take their widths (D946), a grid's are placed and sized
 		// (D951), and the pass runs again while a shrunk width moves
 		// (D967) -- capped, as every loop over passes is.
+		if flow == 1 {
+			flowpage.FgRaw(intr, trackIntr)
+			intrinsic.InFillC(boxes, kids, facts, praw, trackIntr, t, rows, broot)
+		}
 		intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 		layoutfill.LoGridColumns(boxes, t, rows, sizes, gnames, gtext, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, gridcols)
 		var flexed int32 = round.RdFlexWidths(model, boxes, kids, facts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir, 0)
@@ -659,6 +683,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var legends int32 = formlayout.FlResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir)
 		var shrunk int32 = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, inline, dir)
 		var absw int32 = pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
+		if flow == 1 {
+			tracks = (flexed + gridded) + gridflexed
+		}
 		var tabled int32 = 0
 		if tables > 0 {
 			tabled = tablelayout.TlWidths(boxes, kids, facts, intr, broot, inline, dir, model)
@@ -692,7 +719,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// ROOM, the token it gives back, and again.
 		if flow == 1 {
 			var noteProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pframes, pbudget, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir)
+			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir)
 		} else {
 			round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir)
 		}
@@ -702,7 +729,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var rwindows *port.Cells = port.NewCells()
 		round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced)
 		if flow == 1 {
-			flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, broot, inline, dir, rwindows, bands)
+			flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, broot, inline, dir, rwindows, bands)
 		} else {
 			round.RdLineWindows(frags, rplaced, lines, heights, model, brk, port.NewCells(), rwindows)
 			round.RdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands)
@@ -776,6 +803,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 				pjClearText(lines, heights, texts, runs, uni, atomics)
 				textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
 				if broot >= 0 {
+					if (tracks > 0) && (xchanged > 0) {
+						flowpage.FgRaw(intr, trackIntr)
+						intrinsic.InFillC(boxes, kids, facts, praw, trackIntr, t, rows, broot)
+					}
 					intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 				}
 			}
@@ -797,7 +828,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, placed)
 	round.RdPlaceOut(frags, links, noteout, placed)
 	if flow == 1 {
-		flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, broot, inline, dir, windows)
+		flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, broot, inline, dir, windows)
 	} else {
 		round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
 	}

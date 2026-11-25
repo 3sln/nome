@@ -47,6 +47,23 @@ fn test_page_width_bands_cannot_be_cleared_like_floats() {
     crate::port::assert_eq(fl_band_start(bands, 0, 20), 25, "real floats and page constraints share the band algebra");
 }
 #[test]
+fn test_page_width_band_can_widen_a_track() {
+    let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(bands, 1);
+    crate::port::cells_push(bands, 130);
+    crate::port::cells_push(bands, 160);
+    crate::port::cells_push(bands, 0);
+    crate::port::cells_push(bands, 40);
+    crate::port::cells_push(bands, fl_side_frame_end());
+    crate::port::cells_push(bands, 150);
+    crate::port::cells_push(bands, 150);
+    crate::port::cells_push(bands, 0);
+    crate::port::cells_push(bands, 100);
+    crate::port::assert_eq(fl_band_end(bands, 0, 20, 100), 130, "an overlapping float can shorten a widened frame");
+    crate::port::assert_eq(fl_band_end(bands, 40, 60, 100), 150, "a track can grow even as the page shrinks");
+    crate::port::assert_eq(fl_band_end(bands, 100, 120, 100), 100, "the nominal width applies outside the frame");
+}
+#[test]
 fn test_ordinary_line_windows_retain_their_default_origin_and_width() {
     let windows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;

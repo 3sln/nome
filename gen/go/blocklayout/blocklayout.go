@@ -5350,6 +5350,10 @@ func BlSplitBase() int32 {
 	return 1048576
 }
 
+func BlFrameUnstarted() int32 {
+	return -3
+}
+
 func BlSplitWants(need int32, room int32, pageroom int32, frame int32) int32 {
 	// Whether a row `need` tall is split here: there is a room, a page
 	// behind it, and the row passes both what is left of this
@@ -5396,7 +5400,7 @@ func blRowItem(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// (`bl-end-token`, overlaid for the call) -- no content, no start
 	// edge, a fragment the row stretches to its height.
 	if inside == 1 {
-		if BlTokenAt(tokens, kid) < 0 {
+		if (BlTokenAt(tokens, kid) < 0) && (BlTokenAt(tokens, kid) != BlFrameUnstarted()) {
 			if kid < port.CellsLen(tokens) {
 				var umark int32 = port.CellsLen(tokens)
 				var past int32 = blEndToken(boxes, lines, kid)

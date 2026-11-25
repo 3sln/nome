@@ -38,6 +38,16 @@
     (assert-eq (fl-next-bottom bands 0) 30 "real float bottoms remain clearable")
     (assert-eq (fl-band-start bands 0 20) 25 "real floats and page constraints share the band algebra")))
 
+(deftest test-page-width-band-can-widen-a-track
+  (let [^Cells bands (new-cells)]
+    (cells-push bands 1) (cells-push bands 130) (cells-push bands 160)
+    (cells-push bands 0) (cells-push bands 40)
+    (cells-push bands (fl-side-frame-end)) (cells-push bands 150)
+    (cells-push bands 150) (cells-push bands 0) (cells-push bands 100)
+    (assert-eq (fl-band-end bands 0 20 100) 130 "an overlapping float can shorten a widened frame")
+    (assert-eq (fl-band-end bands 40 60 100) 150 "a track can grow even as the page shrinks")
+    (assert-eq (fl-band-end bands 100 120 100) 100 "the nominal width applies outside the frame")))
+
 (deftest test-ordinary-line-windows-retain-their-default-origin-and-width
   (let [^Cells windows (new-cells) ^:mut ^I32 i 0]
     (assert-eq (rd-lw-inline windows 0) 0 "an absent window has no translation")

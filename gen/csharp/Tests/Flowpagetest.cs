@@ -41,6 +41,23 @@ public static class Flowpagetest {
         nome.Port.AssertEq(Floats.FlBandStart(bands, 0, 20), 25, "real floats and page constraints share the band algebra");
     }
     [Xunit.Fact]
+    public static void TestPageWidthBandCanWidenATrack() {
+        nome.Port.Cells bands = nome.Port.NewCells();
+        nome.Port.CellsPush(bands, 1);
+        nome.Port.CellsPush(bands, 130);
+        nome.Port.CellsPush(bands, 160);
+        nome.Port.CellsPush(bands, 0);
+        nome.Port.CellsPush(bands, 40);
+        nome.Port.CellsPush(bands, Floats.FlSideFrameEnd());
+        nome.Port.CellsPush(bands, 150);
+        nome.Port.CellsPush(bands, 150);
+        nome.Port.CellsPush(bands, 0);
+        nome.Port.CellsPush(bands, 100);
+        nome.Port.AssertEq(Floats.FlBandEnd(bands, 0, 20, 100), 130, "an overlapping float can shorten a widened frame");
+        nome.Port.AssertEq(Floats.FlBandEnd(bands, 40, 60, 100), 150, "a track can grow even as the page shrinks");
+        nome.Port.AssertEq(Floats.FlBandEnd(bands, 100, 120, 100), 100, "the nominal width applies outside the frame");
+    }
+    [Xunit.Fact]
     public static void TestOrdinaryLineWindowsRetainTheirDefaultOriginAndWidth() {
         nome.Port.Cells windows = nome.Port.NewCells();
         int i = 0;

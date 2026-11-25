@@ -251,6 +251,14 @@
   (if (> (fn-record-count notes) 0) (return 1))
   (return (fg-declared style)))
 
+(defn ^I32 pj-varying-inline [^Cells geo ^I32 mode]
+  (if (== (wm-vertical mode) 1) (return 0))
+  (let [^I32 first (cells-at geo (pcx-geo-area-width))
+        ^I32 left (cells-at geo (+ (pcx-geo-stride) (pcx-geo-area-width)))
+        ^I32 right (cells-at geo (+ (* 2 (pcx-geo-stride)) (pcx-geo-area-width)))]
+    (if (or (!= first left) (!= first right)) (return 1)))
+  (return 0))
+
 (defn ^:pub ^I32 pj-page-geometry [^Cells boxes ^Cells kids ^Cells nodes
                                    ^Cells text ^Blob t ^Cells rows
                                    ^:mut ^Cells facts ^Cells model ^Cells pgen
@@ -289,10 +297,11 @@
       (cells-drop geo 0)
       (cw-page-geometry-progression cpg cdt cdx cdb root mw mh mode dir
                                     inline first-room next-room prog geo)
-      (if (== flow 1)
+      (if (or (== flow 1) (== (pj-varying-inline geo mode) 1))
         (do (fg-cache cpg cdt cdx cdb root mw mh mode dir inline first-room next-room prog pcache)
-            (set pfirst (fg-first cpg boxes kids (bytes-blob ptext) pnames pused broot))
-            (fg-root-geo pcache pfirst geo))))
+            (if (== flow 1)
+              (do (set pfirst (fg-first cpg boxes kids (bytes-blob ptext) pnames pused broot))
+                  (fg-root-geo pcache pfirst geo))))))
     (return pfirst)))
 
 (defn ^:pub ^I32 pj-viewport-guess [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
@@ -498,6 +507,7 @@
         ^Bytes ptext (new-bytes) ^Cells pnames (new-cells) ^Cells pused (new-cells)
         ^Cells pcache (new-cells) ^Cells pmetrics (new-cells) ^Cells pframes (new-cells) ^Cells pbudget (new-cells) ^Cells praw (new-cells) ^Cells pmask (new-cells)
         ^Cells pview (new-cells) ^:mut ^I32 pfirst 0 ^:mut ^I32 pvary 0 ^:mut ^I32 pwidth 0
+        ^Cells gridcols (new-cells) ^Cells track-intr (new-cells) ^:mut ^I32 tracks 0
         ^:mut ^I32 tables 0
         ^:mut ^I32 flow 0
         ^:mut ^I32 xchanged 0
@@ -515,7 +525,7 @@
                                   cpg cdt cdx cdb style sindex cnames ctext brk
                                   notes ptext pnames pused pcache geo broot
                                   inline first-room next-room mode dir root))
-    (set flow (pj-flow notes style))
+    (if (> (cells-len pcache) 0) (set flow 1))
     (let [^I32 prog (rd-projection-progression brk broot mode dir)]
       (if (== flow 1)
         (do (fg-metrics cpg cdt cdx cdb pcache boxes kids facts nodes (bytes-blob ptext)
@@ -562,8 +572,7 @@
                       tstat tff tfnm tftx tcover tranges tmemo tpd twc broot
                       inline dir root 1)
     (if (>= broot 0)
-      (let [^Cells gridcols (new-cells)
-            ^Cells pfixed (new-cells) ^Cells pabs (new-cells) ^Cells pposn (new-cells) ^Cells prel (new-cells)
+      (let [^Cells pfixed (new-cells) ^Cells pabs (new-cells) ^Cells pposn (new-cells) ^Cells prel (new-cells)
             ^:mut ^I32 moved 0
             ^:mut ^I32 pass 0]
         (comment "THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.")
@@ -574,6 +583,9 @@
         (comment "take their widths (D946), a grid's are placed and sized")
         (comment "(D951), and the pass runs again while a shrunk width moves")
         (comment "(D967) -- capped, as every loop over passes is.")
+        (if (== flow 1)
+          (do (fg-raw intr track-intr)
+              (in-fill-c boxes kids facts praw track-intr t rows broot)))
         (in-fill-c boxes kids facts model intr t rows broot)
         (lo-grid-columns boxes t rows sizes gnames gtext (new-cells)
                          (new-cells) (new-cells) (new-cells) (new-cells)
@@ -599,6 +611,7 @@
                                                    (new-cells) broot inline
                                                    dir)
               ^I32 absw (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)]
+          (if (== flow 1) (set tracks (+ (+ flexed gridded) gridflexed)))
           (let [^:mut ^I32 tabled 0]
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
             (set moved (+ (+ (+ (+ (+ (+ shrunk absw) flexed) gridded) gridflexed) tabled) legends))))
@@ -644,7 +657,7 @@
                       model brk lines intr heights psizes texts runs notes noteout arects
                       cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
-                      pframes pbudget pfirst pvary relem root vw vh
+                      pframes pbudget gridcols track-intr tracks pfirst pvary relem root vw vh
                       note-prog broot inline next-room mode dir))
           (rd-printed-break frags links results struts kidbuf pagefrags cands tokens
                     intr heights pages state boxes kids facts model flts brk
@@ -657,7 +670,7 @@
                            rplaced)
             (if (== flow 1)
               (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
-                        broot inline dir rwindows bands)
+                        track-intr gridcols tracks broot inline dir rwindows bands)
               (do (rd-line-windows frags rplaced lines heights model brk (new-cells) rwindows)
                   (rd-para-bands frags rplaced boxes kids facts model lines rwindows shapes bands))))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
@@ -722,7 +735,10 @@
                                   tfnm tftx tcover tranges tmemo tpd twc broot
                                   inline dir root 1)
                 (if (>= broot 0)
-                  (in-fill-c boxes kids facts model intr t rows broot)))))))
+                  (do (if (and (> tracks 0) (> xchanged 0))
+                        (do (fg-raw intr track-intr)
+                            (in-fill-c boxes kids facts praw track-intr t rows broot)))
+                      (in-fill-c boxes kids facts model intr t rows broot))))))))
     (comment "THE WINNER'S STATE, and the arenas are that round's (D1067).")
     (let [^I32 won (se-winner history width)
           ^:mut ^I32 c 0]
@@ -738,7 +754,7 @@
     (rd-placements frags links pagefrags psizes inline next-room placed)
     (rd-place-out frags links noteout placed)
     (if (== flow 1)
-      (fg-windows boxes kids facts praw model pframes placed frags lines heights brk broot inline dir windows)
+      (fg-windows boxes kids facts praw model pframes placed frags lines heights brk track-intr gridcols tracks broot inline dir windows)
       (rd-line-windows frags placed lines heights model brk (new-cells) windows))
     (rd-column-rules frags links facts model brk placed windows)
     (rd-place-atomics frags placed atomics boxes model windows)

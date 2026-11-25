@@ -24,13 +24,6 @@ pub fn fl_n(floats: &mut crate::port::Cells) -> i32 {
 pub fn fl_side(floats: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(floats, i * 5);
 }
-pub(crate) fn fl_band_side(floats: &mut crate::port::Cells, i: i32) -> i32 {
-    let side: i32 = fl_side(floats, i);
-    if side >= fl_side_frame_start() {
-        return side - fl_side_frame_start();
-    }
-    return side;
-}
 pub fn fl_inline_start(floats: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(floats, (i * 5) + 1);
 }
@@ -66,38 +59,63 @@ pub fn fl_overlaps(floats: &mut crate::port::Cells, i: i32, from: i32, to: i32) 
 pub fn fl_band_start(floats: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // Where a line between these block offsets may begin: past the
     // furthest end of any start-side float that overlaps it.
+    // A frame edge can extend the nominal band before floats restrict it.
     let n: i32 = fl_n(floats);
     let mut edge: i32 = 0;
+    let mut seen: i32 = 0;
+    let mut frame: i32 = 0;
+    let mut bounded: i32 = 0;
     let mut i: i32 = 0;
     while i < n {
-        if fl_band_side(floats, i) == fl_side_start() {
-            if fl_overlaps(floats, i, from, to) == 1 {
-                if fl_inline_end(floats, i) > edge {
-                    edge = fl_inline_end(floats, i);
-                }
+        let side: i32 = fl_side(floats, i);
+        if (side == fl_side_start()) && (fl_overlaps(floats, i, from, to) == 1) {
+            if (seen == 0) || (fl_inline_end(floats, i) > edge) {
+                edge = fl_inline_end(floats, i);
             }
+            seen = 1;
+        }
+        if (side == fl_side_frame_start()) && (fl_overlaps(floats, i, from, to) == 1) {
+            if (bounded == 0) || (fl_inline_end(floats, i) > frame) {
+                frame = fl_inline_end(floats, i);
+            }
+            bounded = 1;
         }
         i += 1;
     }
-    return edge;
+    if (seen == 1) && (edge > frame) {
+        return edge;
+    }
+    return frame;
 }
 pub fn fl_band_end(floats: &mut crate::port::Cells, from: i32, to: i32, avail: i32) -> i32 {
     // And where it must stop: before the nearest start of any end-side
     // float that overlaps it.
     let n: i32 = fl_n(floats);
     let mut edge: i32 = avail;
+    let mut seen: i32 = 0;
+    let mut frame: i32 = avail;
+    let mut bounded: i32 = 0;
     let mut i: i32 = 0;
     while i < n {
-        if fl_band_side(floats, i) == fl_side_end() {
-            if fl_overlaps(floats, i, from, to) == 1 {
-                if fl_inline_start(floats, i) < edge {
-                    edge = fl_inline_start(floats, i);
-                }
+        let side: i32 = fl_side(floats, i);
+        if (side == fl_side_end()) && (fl_overlaps(floats, i, from, to) == 1) {
+            if (seen == 0) || (fl_inline_start(floats, i) < edge) {
+                edge = fl_inline_start(floats, i);
             }
+            seen = 1;
+        }
+        if (side == fl_side_frame_end()) && (fl_overlaps(floats, i, from, to) == 1) {
+            if (bounded == 0) || (fl_inline_start(floats, i) < frame) {
+                frame = fl_inline_start(floats, i);
+            }
+            bounded = 1;
         }
         i += 1;
     }
-    return edge;
+    if (seen == 1) && (edge < frame) {
+        return edge;
+    }
+    return frame;
 }
 pub fn fl_band_width(floats: &mut crate::port::Cells, from: i32, to: i32, avail: i32) -> i32 {
     // How much room a line has there, never less than nothing: two

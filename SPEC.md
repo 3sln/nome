@@ -1327,6 +1327,15 @@ uses temporary facts; candidate layout cannot mutate the source facts. Text and
 links retain the corresponding inline/baseline translation.
 Main line-window records retain their existing size.
 
+Flex and grid sizing take the accepted frame's inline size. A frame at a
+different width restores each item's authored width and grid lines before
+sizing the tracks. Item contributions come from the intrinsic measurement
+before track sizing so an earlier used width cannot become a new minimum.
+Text wraps to the resulting item width, which can grow when a narrower page
+fits fewer tracks. If a width change moves items to different flex lines or
+grid rows, the continuation uses the source items already placed on earlier
+pages to identify the remaining content. See CSS Fragmentation 3 §5.1.
+
 Legacy block-body area paint also follows the main canvas, immediately before
 the source body and its own opacity group. A private source-box membership mask
 and temporary paint owners locate that boundary; ordinary untagged output drops
@@ -1335,9 +1344,9 @@ the temporary owner commands. Shared footer tapes keep their existing order.
 Named page candidates retain the seven-cell cascade schema in separate banks
 of 72 page/margin/footnote contexts. Accepted frames ride the private projection
 geometry tail; hosts read Kin's geometry and logical area dimensions. A
-projection takes this path when it has a footnote OR a declared `page` (D1244,
-css-page-3 8.1); ordinary projections retain their existing geometry and
-output path.
+horizontal projection takes this path when it has a footnote, a declared
+`page` (D1244, css-page-3 §8.1), or a different `:first`, `:left` or `:right`
+page-area width.
 
 When a page context declares a `background-color`, the projection geometry
 carries a page-background section right after the three geometry rows (marker,
@@ -1359,10 +1368,9 @@ before the first page, since a vector picture's variants append rows. A
 margins included (css-page-3 3.1: "the background positioning area is the
 page's margin box"). Not painted: margin boxes' background images (they need
 their own resolve keys and a margin lattice), any page background in a
-vertical writing mode, and page images in the host `DisplayList` API. This milestone
-covers horizontal ordinary-flow paragraph reflow; varying-width multicolumn
-or table track sizing, page-scoped footnote counter resets and the excluded
-call contexts are not inferred from these assertions.
+vertical writing mode, and page images in the host `DisplayList` API. Varying-width
+multicolumn and table tracks, page-scoped footnote counter resets and the
+excluded call contexts remain open.
 
 * **Fragmentation** — the part a browser treats as an afterthought and a
   document engine cannot: page breaks, `break-before` / `-after` / `-inside`,

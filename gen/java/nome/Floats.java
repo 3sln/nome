@@ -27,13 +27,6 @@ public final class Floats {
     public static int flSide(nome.Port.Cells floats, int i) {
         return nome.Port.cellsAt(floats, i * 5);
     }
-    public static int flBandSide(nome.Port.Cells floats, int i) {
-        int side = flSide(floats, i);
-        if (side >= flSideFrameStart()) {
-            return side - flSideFrameStart();
-        }
-        return side;
-    }
     public static int flInlineStart(nome.Port.Cells floats, int i) {
         return nome.Port.cellsAt(floats, (i * 5) + 1);
     }
@@ -69,38 +62,63 @@ public final class Floats {
     public static int flBandStart(nome.Port.Cells floats, int from, int to) {
         // Where a line between these block offsets may begin: past the
         // furthest end of any start-side float that overlaps it.
+        // A frame edge can extend the nominal band before floats restrict it.
         int n = flN(floats);
         int edge = 0;
+        int seen = 0;
+        int frame = 0;
+        int bounded = 0;
         int i = 0;
         while (i < n) {
-            if (flBandSide(floats, i) == flSideStart()) {
-                if (flOverlaps(floats, i, from, to) == 1) {
-                    if (flInlineEnd(floats, i) > edge) {
-                        edge = flInlineEnd(floats, i);
-                    }
+            int side = flSide(floats, i);
+            if ((side == flSideStart()) && (flOverlaps(floats, i, from, to) == 1)) {
+                if ((seen == 0) || (flInlineEnd(floats, i) > edge)) {
+                    edge = flInlineEnd(floats, i);
                 }
+                seen = 1;
+            }
+            if ((side == flSideFrameStart()) && (flOverlaps(floats, i, from, to) == 1)) {
+                if ((bounded == 0) || (flInlineEnd(floats, i) > frame)) {
+                    frame = flInlineEnd(floats, i);
+                }
+                bounded = 1;
             }
             i += 1;
         }
-        return edge;
+        if ((seen == 1) && (edge > frame)) {
+            return edge;
+        }
+        return frame;
     }
     public static int flBandEnd(nome.Port.Cells floats, int from, int to, int avail) {
         // And where it must stop: before the nearest start of any end-side
         // float that overlaps it.
         int n = flN(floats);
         int edge = avail;
+        int seen = 0;
+        int frame = avail;
+        int bounded = 0;
         int i = 0;
         while (i < n) {
-            if (flBandSide(floats, i) == flSideEnd()) {
-                if (flOverlaps(floats, i, from, to) == 1) {
-                    if (flInlineStart(floats, i) < edge) {
-                        edge = flInlineStart(floats, i);
-                    }
+            int side = flSide(floats, i);
+            if ((side == flSideEnd()) && (flOverlaps(floats, i, from, to) == 1)) {
+                if ((seen == 0) || (flInlineStart(floats, i) < edge)) {
+                    edge = flInlineStart(floats, i);
                 }
+                seen = 1;
+            }
+            if ((side == flSideFrameEnd()) && (flOverlaps(floats, i, from, to) == 1)) {
+                if ((bounded == 0) || (flInlineStart(floats, i) < frame)) {
+                    frame = flInlineStart(floats, i);
+                }
+                bounded = 1;
             }
             i += 1;
         }
-        return edge;
+        if ((seen == 1) && (edge < frame)) {
+            return edge;
+        }
+        return frame;
     }
     public static int flBandWidth(nome.Port.Cells floats, int from, int to, int avail) {
         // How much room a line has there, never less than nothing: two
