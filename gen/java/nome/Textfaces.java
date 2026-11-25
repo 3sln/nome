@@ -1242,6 +1242,7 @@ public final class Textfaces {
         nome.Port.Cells parents = nome.Port.newCells();
         nome.Port.Cells up = nome.Port.newCells();
         int nf = (faces).length;
+        int initialCount = Usedtext.utSparseCount(rows, Usedtext.usInitialLetter());
         nome.Port.Cells em = nome.Port.newCells();
         int b = 0;
         nome.Port.cellsFill(em, Dom.nodeCount(nodes) * 7, 0);
@@ -1396,6 +1397,17 @@ public final class Textfaces {
                             desc = Linebox.lbAtomicDescent(hgt, 0, 0, 1);
                             lh = hgt;
                         }
+                    }
+                }
+            }
+            if (initialCount != 0) {
+                if (Usedtext.utInitialPseudo(nodes, text, rows, el) >= 0) {
+                    if (Usedtext.utWritingMode(t, rows, el) == Wm.wmHorizontalTb()) {
+                        asc = 0;
+                        desc = 0;
+                        lh = 0;
+                        align = Linebox.lbBaseline();
+                        shift = 0;
                     }
                 }
             }

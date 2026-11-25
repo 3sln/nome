@@ -170,21 +170,8 @@ pub fn og_empty(b: &[u8], g: i32) -> i32 {
     }
     return 0;
 }
-pub fn og_y_max(b: &[u8], g: i32) -> i32 {
-    // `yMax` out of the glyph header -- the top of the glyph's own
-    // bounding box, which is not the font's and not any other
-    // glyph's. §5.3.1's header is five int16s and this is the last.
-    // 
-    // IT IS HERE AND NOT IN `nome.metrics` because it needs `loca`,
-    // and a second module that read `loca` would be a second module
-    // that could read it differently -- the format bit is in `head`
-    // and the entries are halved or not by it.
-    // 
-    // AND AN EMPTY GLYPH HAS NO HEADER AT ALL, so there is no box
-    // to answer: `space` is a width and nothing else. Zero, which
-    // is also what a glyph whose box reaches the baseline gives --
-    // and the two are the same answer because they are the same
-    // height.
+pub(crate) fn og_bound(b: &[u8], g: i32, field: i32) -> i32 {
+    // A glyph header's signed bounds. An empty glyph has no header.
     if og_ready(b) == 0 {
         return 0;
     }
@@ -199,7 +186,16 @@ pub fn og_y_max(b: &[u8], g: i32) -> i32 {
     if og_fits(b, (glyf + from) + 8, 2) == 0 {
         return 0;
     }
-    return crate::port::blob_i16(b, (glyf + from) + 8);
+    return crate::port::blob_i16(b, (glyf + from) + field);
+}
+pub fn og_y_min(b: &[u8], g: i32) -> i32 {
+    return og_bound(b, g, 4);
+}
+pub fn og_x_max(b: &[u8], g: i32) -> i32 {
+    return og_bound(b, g, 6);
+}
+pub fn og_y_max(b: &[u8], g: i32) -> i32 {
+    return og_bound(b, g, 8);
 }
 pub fn og_contour_count(b: &[u8], g: i32) -> i32 {
     // `numberOfContours`, which is NEGATIVE for a composite: `if the

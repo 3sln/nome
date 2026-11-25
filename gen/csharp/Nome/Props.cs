@@ -1214,6 +1214,9 @@ public static class Props {
     public static int PropHyphenateLimitChars() {
         return 240;
     }
+    public static int PropInitialLetter() {
+        return 244;
+    }
     public static int PropTextTransform() {
         return 458;
     }

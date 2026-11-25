@@ -598,7 +598,7 @@ public static class Substitute {
             }
             return 1;
         }
-        if ((field == 3) || (field >= 21)) {
+        if ((field == 3) || ((field >= 21) && (field != 52))) {
             if (n != 4) {
                 return 0;
             }

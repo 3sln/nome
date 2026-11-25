@@ -1211,6 +1211,9 @@ pub fn prop_hyphens() -> i32 {
 pub fn prop_hyphenate_limit_chars() -> i32 {
     return 240;
 }
+pub fn prop_initial_letter() -> i32 {
+    return 244;
+}
 pub fn prop_text_transform() -> i32 {
     return 458;
 }

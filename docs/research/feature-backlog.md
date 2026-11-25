@@ -456,10 +456,13 @@ column-scoped footnotes themselves are not built.
 
 ### B12 — Print typography extras
 
+D1328 covers the horizontal alphabetic `::first-letter` path in item 52, including
+raised and dropped initials and following-line exclusions within the paragraph.
+
 **Implemented in D1325.** Item 55 covers literal and named strings, generated
 text sources, counters and attributes. Item 54 covers the paragraph's inherited
 minimum word and side lengths for automatic hyphenation outside float bands.
-Remaining work covers B12 items 52, 53 and 56, custom hyphen strings, line and
+Remaining work covers B12 items 53 and 56, custom hyphen strings, line and
 zone limits, and character minima on explicit soft hyphens or inline runs.
 
 52. **`initial-letter`** drop caps.

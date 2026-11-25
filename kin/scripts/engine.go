@@ -7411,6 +7411,35 @@ func main() {
 		tmSorted:=func(body string) string { g:=tm(body); sort.Slice(g,func(i,j int) bool { if g[i][1]!=g[j][1] { return g[i][1]>g[j][1] }; return g[i][0]<g[j][0] }); return fmt.Sprint(g) }
 		check("CD15: a first letter in ::before content is the ::before's",tmSorted(`<style>p::before{content:"ab"}p::first-letter{font-size:32px}</style>`+item("","cd")),tmSorted(`<p style="width:auto"><span style="font-size:32px">a</span>bcd</p>`))
 		check("CD15: an inline element has no first line",tmAll(`<style>span::first-line{font-size:32px}</style><p style="width:auto"><span>ab</span></p>`),tmAll(item("","ab")))
+		// CSS Inline 3, initial letters: 20px strut (15pt) and one glyph
+		// per sample line make the initial's baseline and exclusion observable.
+		initial := func(value, before string) [][2]float64 {
+			style := `<style>p::first-letter{initial-letter:` + value + `;color:red}` + before + `</style>`
+			return tm(style + item("", "ABC<br>D<br>E<br>F"))
+		}
+		dropInitial := initial("3", "")
+		// Liberation Sans Bold has 1409 font units of cap height for an em
+		// of 2048. At 16px its rounded cap height is 705 layout units.
+		// Adding two 20px struts and scaling back gives 4746 units, or 55.6171875pt.
+		check("initial-letter: size uses the face's cap height and the root line height",
+			fmt.Sprint(bytes.Contains(dtDoc(`<style>p::first-letter{initial-letter:3;color:red;font-size:100px}</style>`+item("", "ABC<br>D<br>E")), []byte(" 55.6171875 Tf"))), "true")
+		check("initial-letter: a three-line drop cap sinks to the third baseline",
+			fmt.Sprint(len(dropInitial) == 6 && dropInitial[0][1] == dropInitial[4][1] && dropInitial[1][1]-dropInitial[0][1] == 30), "true")
+		check("initial-letter: three lines share the exclusion and the fourth reaches the start",
+			fmt.Sprint(len(dropInitial) == 6 && dropInitial[1][0] > 0 && dropInitial[3][0] == dropInitial[1][0] && dropInitial[4][0] == dropInitial[1][0] && dropInitial[5][0] == 0), "true")
+		raiseInitial := initial("3 raise", "")
+		check("initial-letter: a raised cap shares the first baseline and leaves the second line clear",
+			fmt.Sprint(len(raiseInitial) == 6 && raiseInitial[0][1] == raiseInitial[1][1] && raiseInitial[1][1] < 590 && raiseInitial[3][0] == 0), "true")
+		sunkInitial := initial("3 2", "")
+		check("initial-letter: an explicit sink leaves the third line clear",
+			fmt.Sprint(len(sunkInitial) == 6 && sunkInitial[0][1] == sunkInitial[3][1] && sunkInitial[3][0] > 0 && sunkInitial[4][0] == 0), "true")
+		const initialCSS = `<style>p::first-letter{initial-letter:2;color:red}</style>`
+		generatedInitial := tmSorted(initialCSS + `<style>p::before{content:"A"}</style>` + item("", "BC<br>D<br>E"))
+		check("initial-letter: a letter from before content sinks too",
+			generatedInitial, tmSorted(initialCSS+item("", "ABC<br>D<br>E")))
+		gapInitial := tm(initialCSS + item("", "A B<br>D<br>E"))
+		check("initial-letter: collapsible space after a dropped cap leaves no gap",
+			fmt.Sprint(len(gapInitial) == 4 && gapInitial[1][0] == gapInitial[2][0]), "true")
 		// CD30: a node generation makes after the host filled the used-value
 		// rows (a ::first-letter's span) has no row: its dense index fell in
 		// the sparse tail a `text-overflow` cell appends, and a universal

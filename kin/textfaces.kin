@@ -56,6 +56,7 @@
                                cells-set cells-fill blob-len blob-u8 face-pending]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner]]
             [nome.display :refer [it-table-cell]]
+            [nome.wm :refer [wm-horizontal-tb]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
                               nk-element nf-start nf-span nf-tag]]
             [nome.tags :refer [unusual-of un-none tag-button]]
@@ -63,7 +64,7 @@
                                    us-font-style us-font-stretch
                                    us-font-variation-settings us-font-optical-sizing
                                    us-font-synthesis-weight us-font-synthesis-style
-                                   us-font-synthesis]]
+                                   us-font-synthesis us-initial-letter ut-initial-pseudo ut-sparse-count ut-writing-mode]]
             [nome.usedlen :refer [ul-font-size ul-used-line-height ul-align
                                   ul-align-shift]]
             [nome.csstokens :refer [css-tokenize-range ct-semicolon ct-comma ct-whitespace ct-comment ct-ident]]
@@ -1002,6 +1003,7 @@
         ^Cells parents (new-cells)
         ^Cells up (new-cells)
         ^I32 nf (blobs-len faces)
+        ^I32 initial-count (ut-sparse-count rows (us-initial-letter))
         ^Cells em (new-cells)
         ^:mut ^I32 b 0]
     (cells-fill em (* (node-count nodes) 7) 0)
@@ -1142,6 +1144,11 @@
                         (set asc (lb-atomic-ascent hgt 0 0 1))
                         (set desc (lb-atomic-descent hgt 0 0 1))
                         (set lh hgt)))))))
+            (if (!= initial-count 0)
+              (if (>= (ut-initial-pseudo nodes text rows el) 0)
+                (if (== (ut-writing-mode t rows el) (wm-horizontal-tb))
+                  (do (set asc 0) (set desc 0) (set lh 0)
+                      (set align (lb-baseline)) (set shift 0)))))
             (cells-push out asc)
             (cells-push out desc)
             (cells-push out lh)

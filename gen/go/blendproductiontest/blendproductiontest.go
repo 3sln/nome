@@ -96,7 +96,7 @@ func TestCssBlendSparseAdmissionKeepsTheDenseInterfaceFixed(t *testing.T) {
 	blendSparse(mode, usedtext.UsMixBlendMode(), a)
 	blendSparse(automatic, usedtext.UsIsolation(), b)
 	port.AssertEq(t, usedtext.UtSlotCount(), 125, "host dense table stays fixed")
-	port.AssertEq(t, usedtext.UtExtraCount(), 52, "hyphenate-limit-chars adds one sparse field (D1325)")
+	port.AssertEq(t, usedtext.UtExtraCount(), 53, "initial-letter adds one sparse field")
 	port.AssertEq(t, usedtext.UtExtraField(props.PropMixBlendMode()), 33, "mode routes independently")
 	port.AssertEq(t, usedtext.UtExtraField(props.PropIsolation()), 34, "isolation routes independently")
 	port.AssertEq(t, usedtext.UtBlendMode(mode, a, 0), 1, "production used value")

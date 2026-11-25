@@ -27,8 +27,8 @@
    :status "unsupported" :note "Automatic hyphenation uses the default glyph. Custom strings, successive-line limits and zone measurements remain open."
    :refs ["D1325" "SPEC.md"]}
   {:name "Initial-letter layout" :properties "initial-letter"
-   :status "unsupported" :note "Styled ::first-letter can float. Cap-height sizing, line sinking and the corresponding ink exclusions remain open."
-   :refs ["D1260" "D1325" "SPEC.md"]}
+   :status "partial" :note "Horizontal alphabetic ::first-letter supports cap-height sizing, drop and raise keywords, explicit sink, and following-line exclusions within the paragraph."
+   :refs ["D1328" "SPEC.md"]}
   {:name "Page and column floats" :properties "float-reference|float-defer|float-offset"
    :status "unsupported" :note "The page-float module computes placement and deferral over supplied fragmentainers. Production layout integration, edge reservations and allocation of new fragmentainers remain open."
    :refs ["D355" "D1325" "SPEC.md"]}

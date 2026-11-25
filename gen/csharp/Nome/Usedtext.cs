@@ -536,8 +536,11 @@ public static class Usedtext {
     internal static int UsHyphenateLimitChars() {
         return 184;
     }
+    public static int UsInitialLetter() {
+        return 185;
+    }
     public static int UtExtraCount() {
-        return 52;
+        return 53;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -693,6 +696,9 @@ public static class Usedtext {
         if (field == 51) {
             return Props.PropHyphenateLimitChars();
         }
+        if (field == 52) {
+            return Props.PropInitialLetter();
+        }
         return Props.PropColumnSpan();
     }
     public static int UtExtraField(int prop) {
@@ -740,6 +746,9 @@ public static class Usedtext {
         }
         if (prop == Props.PropHyphenateLimitChars()) {
             return 51;
+        }
+        if (prop == Props.PropInitialLetter()) {
+            return 52;
         }
         if (prop == Props.PropFilter()) {
             return 36;
@@ -1301,7 +1310,7 @@ public static class Usedtext {
         return 128;
     }
     public static int UtSparseWidth() {
-        return 48;
+        return 58;
     }
     public static int UtSparseEnd(nome.Port.Cells rows) {
         int n = nome.Port.CellsLen(rows);
@@ -2132,6 +2141,85 @@ public static class Usedtext {
     }
     public static long UtInteger(byte[] t, nome.Port.Cells rows, int el, int slot) {
         return UtSpanInteger(t, UtFrom(t, rows, el, slot), UtTo(t, rows, el, slot));
+    }
+    public static int UtInitialLetter(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells @out) {
+        // Append the size in CSS number units and the whole-line sink.
+        // The cascade validates the grammar. Zero means normal or absent.
+        int row = UtAt(rows, el, UsInitialLetter());
+        if (row < 0) {
+            return 0;
+        }
+        int from = nome.Port.CellsAt(rows, row);
+        int to = from + nome.Port.CellsAt(rows, row + 1);
+        nome.Port.Cells toks = nome.Port.NewCells();
+        int i = 0;
+        int size = 0;
+        int sink = 0;
+        Csstokens.CssTokenizeRange(toks, t, from, to);
+        while (i < nome.Port.CellsLen(toks)) {
+            int kind = nome.Port.CellsAt(toks, i);
+            int at = nome.Port.CellsAt(toks, i + 1);
+            int span = nome.Port.CellsAt(toks, i + 2);
+            if (kind == Csstokens.CtNumber()) {
+                if (size == 0) {
+                    size = Cssvalues.NumberValue(t, at, span);
+                } else {
+                    long value = UtSpanInteger(t, at, at + span);
+                    if (value < ((long) 1)) {
+                        return 0;
+                    }
+                    sink = 2147483647;
+                    if (value <= ((long) 2147483647)) {
+                        sink = (int) value;
+                    }
+                }
+            }
+            if (kind == Csstokens.CtIdent()) {
+                int c = Csstokens.NameCp(t, at, at + span);
+                if ((c == 114) || (c == 82)) {
+                    sink = 1;
+                }
+            }
+            i += 3;
+        }
+        if (size < Cssvalues.One()) {
+            return 0;
+        }
+        if (sink == 0) {
+            sink = size / Cssvalues.One();
+        }
+        nome.Port.CellsPush(@out, size);
+        nome.Port.CellsPush(@out, sink);
+        return 1;
+    }
+    public static int UtInitialPseudo(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells rows, int el) {
+        // An active ::first-letter wrapper, including a ::first-line twin
+        // inside it. These are generation's wrapper markers for slots 8 and 9.
+        if (el < 0) {
+            return -1;
+        }
+        int node = el;
+        int at = Dom.NodeAt(nodes, node, Dom.NfStart()) + 4;
+        if (at >= nome.Port.CellsLen(text)) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(text, at) == -1171010) {
+            node = Dom.NodeAt(nodes, node, Dom.NfParent());
+            if (node < 0) {
+                return -1;
+            }
+            at = Dom.NodeAt(nodes, node, Dom.NfStart()) + 4;
+        }
+        if (at >= nome.Port.CellsLen(text)) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(text, at) != -1171009) {
+            return -1;
+        }
+        if (UtAt(rows, node, UsInitialLetter()) < 0) {
+            return -1;
+        }
+        return node;
     }
     public static int UtHyphenLimits(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells limits) {
         // CSS Text 4 6.3.4: whole word, prefix and suffix, with -1 for auto.

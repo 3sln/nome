@@ -1334,7 +1334,7 @@ public static class Textpass {
         }
         return nome.Port.CellsAt(lbase, i);
     }
-    public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode, int clamped) {
+    public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode, int clamped, nome.Port.Cells initial) {
         // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
         // line, only the glyphs whose characters that box owns, in VISUAL
         // order (bidi S3), positioned in the paragraph's border box from
@@ -1523,6 +1523,12 @@ public static class Textpass {
                             tsize = pv;
                         }
                     }
+                    int initialRun = nome.Port.CellsLen(initial);
+                    if (initialRun > 8) {
+                        if (tb == nome.Port.CellsAt(initial, 8)) {
+                            tsize = nome.Port.CellsAt(initial, 2);
+                        }
+                    }
                     nome.Port.CellsDrop(strokes, 0);
                     nome.Port.CellsDrop(metadata, 0);
                     while (i < count) {
@@ -1540,6 +1546,11 @@ public static class Textpass {
                             int vfrom = nome.Port.CellsAt(vstart, i);
                             int vto = nome.Port.CellsAt(vstart, i + 1);
                             int nn = 0;
+                            if (nome.Port.CellsLen(initial) > 8) {
+                                if (tb == nome.Port.CellsAt(initial, 8)) {
+                                    ly = Lu.LuAdd(Lu.LuAdd(y0, nome.Port.CellsAt(cum, i)), nome.Port.CellsAt(initial, 5));
+                                }
+                            }
                             nome.Port.CellsDrop(vis, 0);
                             if (vto > vfrom) {
                                 nome.Port.CellsAppend(vis, visall, vfrom, vto - vfrom);
@@ -1695,6 +1706,168 @@ public static class Textpass {
         }
         return 0;
     }
+    internal static int TpInitialCap(byte[] font, int upem) {
+        int height = Metrics.CapHeight(font);
+        if (height > 0) {
+            return height;
+        }
+        int sample = Outline.OgYMax(font, Cmap.GlyphFor(font, 72));
+        if (sample > 0) {
+            return sample;
+        }
+        return Lu.LuScale(upem, 66, 100);
+    }
+    internal static int TpInitialOwner(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells cps, nome.Port.Cells owner, int el, nome.Port.Cells initial) {
+        if (Usedtext.UtSparseCount(rows, Usedtext.UsInitialLetter()) == 0) {
+            return -1;
+        }
+        if (Usedtext.UtWritingMode(t, rows, el) != Wm.WmHorizontalTb()) {
+            return -1;
+        }
+        int i = 0;
+        while (i < nome.Port.CellsLen(cps)) {
+            int box = nome.Port.CellsAt(owner, i);
+            int cp = nome.Port.CellsAt(cps, i);
+            if (Para.PaPrivateEdge(boxes, nodes, box, cp) == 0) {
+                int element = Para.PaOwnerEl(boxes, nodes, box);
+                int inline = Usedtext.UtInitialPseudo(nodes, text, rows, element);
+                if (Usedtext.UtInitialLetter(t, rows, inline, initial) == 1) {
+                    return i;
+                }
+                return -1;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    internal static int TpInitialSize(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells chface, nome.Port.Cells csizes, int pface, int psize, int lh, int from, int to, nome.Port.Cells initial) {
+        // Alphabetic alignment uses cap height plus N-1 struts. The sink
+        // locates the baseline, except when the top alignment takes priority.
+        int face = nome.Port.CellsAt(chface, from);
+        int upem = Textfaces.TfUpem(memo, face);
+        int pcap = Lu.LuScale(TpInitialCap((faces)[pface], Textfaces.TfUpem(memo, pface)), psize, Textfaces.TfUpem(memo, pface));
+        int lines = nome.Port.CellsAt(initial, 0);
+        int sink = nome.Port.CellsAt(initial, 1);
+        int extra = Lu.LuScale(lh, lines - Cssvalues.One(), Cssvalues.One());
+        int caps = Lu.LuAdd(extra, pcap);
+        int used = Lu.LuScale(caps, upem, TpInitialCap((faces)[face], upem));
+        int offset = extra;
+        int i = from;
+        if ((lines / Cssvalues.One()) >= sink) {
+            offset = Lu.LuScale(lh, sink - 1, 1);
+        }
+        while (i < to) {
+            nome.Port.CellsSet(csizes, i, used);
+            i += 1;
+        }
+        nome.Port.CellsPush(initial, used);
+        nome.Port.CellsPush(initial, offset);
+        nome.Port.CellsPush(initial, caps);
+        return 0;
+    }
+    internal static int TpInitialSpace(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cps, nome.Port.Cells owner, int from) {
+        int at = from;
+        while (at < nome.Port.CellsLen(cps)) {
+            int box = nome.Port.CellsAt(owner, at);
+            int cp = nome.Port.CellsAt(cps, at);
+            if (Para.PaPrivateEdge(boxes, nodes, box, cp) == 0) {
+                if (cp == 32) {
+                    if (Wspace.WsCollapses(Usedtext.UtWhiteSpace(t, rows, Para.PaOwnerEl(boxes, nodes, box))) == 1) {
+                        return at;
+                    }
+                }
+                return -1;
+            }
+            at += 1;
+        }
+        return -1;
+    }
+    internal static int TpInitialInk(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells chface, nome.Port.Cells owner, int from, int to, int gap, int indent, int strut, int lh, nome.Port.Cells initial, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells flts) {
+        // Normal inline advance on the originating line, with its ink
+        // edge carried into the existing exclusion fitter on later lines.
+        int fontSize = nome.Port.CellsAt(initial, 2);
+        int baseline = Lu.LuAdd(strut, nome.Port.CellsAt(initial, 3));
+        int capSize = nome.Port.CellsAt(initial, 4);
+        int n = Shape.ShBufferLen(buf);
+        int i = 0;
+        int pen = 0;
+        int right = 0;
+        int above = capSize;
+        int below = 0;
+        int rise = 0;
+        while ((i < n) && (Shape.ShClusterAt(buf, i) < from)) {
+            i += 1;
+        }
+        while ((i < n) && (Shape.ShClusterAt(buf, i) < to)) {
+            int face = nome.Port.CellsAt(chface, Shape.ShClusterAt(buf, i));
+            byte[] font = (faces)[face];
+            int upem = Textfaces.TfUpem(memo, face);
+            int glyph = Shape.ShGlyphAt(buf, i) % Shape.ShFaceUnit();
+            int x = Lu.LuAdd(pen, Shape.ShXOffsetAt(buf, i));
+            int y = Shape.ShYOffsetAt(buf, i);
+            int end = Lu.LuAdd(pen, Shape.ShAdvanceAt(buf, i));
+            if (Shape.ShHiddenAt(buf, i) == 0) {
+                if (Outline.OgEmpty(font, glyph) == 0) {
+                    int top = Lu.LuAdd(y, Lu.LuScale(Outline.OgYMax(font, glyph), fontSize, upem));
+                    int descent = 0 - Lu.LuAdd(y, Lu.LuScale(Outline.OgYMin(font, glyph), fontSize, upem));
+                    end = Lu.LuAdd(x, Lu.LuScale(Outline.OgXMax(font, glyph), fontSize, upem));
+                    if (top > above) {
+                        above = top;
+                    }
+                    if (descent > below) {
+                        below = descent;
+                    }
+                }
+                if (end > right) {
+                    right = end;
+                }
+            }
+            pen = Lu.LuAdd(pen, Shape.ShAdvanceAt(buf, i));
+            i += 1;
+        }
+        if (right <= 0) {
+            right = pen;
+        }
+        if ((i > 0) && (right != pen)) {
+            int last = i - 1;
+            int width = Lu.LuAdd(Shape.ShAdvanceAt(buf, last), right - pen);
+            Shape.ShSetAdvance(buf, last, width);
+            if (nome.Port.CellsLen(precision) == n) {
+                nome.Port.CellsSet(precision, last, 0);
+            }
+        }
+        if (gap >= 0) {
+            while ((i < n) && (Shape.ShClusterAt(buf, i) < gap)) {
+                i += 1;
+            }
+            while ((i < n) && (Shape.ShClusterAt(buf, i) == gap)) {
+                Shape.ShSetHidden(buf, i, 1);
+                Shape.ShSetAdvance(buf, i, 0);
+                if (nome.Port.CellsLen(precision) == n) {
+                    nome.Port.CellsSet(precision, i, 0);
+                }
+                i += 1;
+            }
+        }
+        if (above > baseline) {
+            rise = above - baseline;
+        }
+        int bottom = Lu.LuAdd(baseline, below);
+        if ((right > 0) && (bottom > lh)) {
+            int start = Lu.LuAdd(Floats.FlBandStart(flts, 0, lh), indent);
+            int end = Lu.LuAdd(start, right);
+            nome.Port.CellsPush(flts, Floats.FlSideStart());
+            nome.Port.CellsPush(flts, start);
+            nome.Port.CellsPush(flts, end);
+            nome.Port.CellsPush(flts, lh);
+            nome.Port.CellsPush(flts, bottom);
+        }
+        nome.Port.CellsPush(initial, baseline);
+        nome.Port.CellsPush(initial, rise);
+        nome.Port.CellsPush(initial, Lu.LuAdd(bottom, rise));
+        nome.Port.CellsPush(initial, nome.Port.CellsAt(owner, from));
+        return 0;
+    }
     public static int TpParagraph(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, int b, int root, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells consumed, nome.Port.Cells trace, nome.Port.Cells rects, int cut, int amin, int amax) {
         // Paragraph `b`: its lines into `lines` and `heights`, its height
         // into the model where it is `auto`, its baselines, its atomics'
@@ -1757,6 +1930,7 @@ public static class Textpass {
         nome.Port.Cells csizes = nome.Port.NewCells();
         nome.Port.Cells buf = nome.Port.NewCells();
         nome.Port.Cells precision = nome.Port.NewCells();
+        nome.Port.Cells initial = nome.Port.NewCells();
         int pface = Textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el);
         TpParaLevels(boxes, nodes, t, rows, bparents, ubidi, cps, owner, b, el, levels);
         if (nome.Port.CellsLen(consumed) > 0) {
@@ -1772,9 +1946,18 @@ public static class Textpass {
         int nboxes = nome.Port.CellsLen(owidths);
         nome.Port.Cells letters = nome.Port.NewCells();
         nome.Port.Cells words = nome.Port.NewCells();
+        int initialFrom = TpInitialOwner(boxes, nodes, text, t, rows, cps, owner, el, initial);
+        int initialTo = initialFrom;
         int ob = 0;
         int letterActive = 0;
         int characterJustify = 0;
+        if (initialFrom >= 0) {
+            int ibox = nome.Port.CellsAt(owner, initialFrom);
+            while ((initialTo < nome.Port.CellsLen(owner)) && (nome.Port.CellsAt(owner, initialTo) == ibox)) {
+                initialTo += 1;
+            }
+            TpInitialSize(faces, memo, chface, csizes, pface, psize, lh, initialFrom, initialTo, initial);
+        }
         if (Fontfeatures.FfFaceUsed(memo, chface) == 1) {
             featureMode = 1;
         }
@@ -1825,8 +2008,8 @@ public static class Textpass {
                 characterJustify = 0;
             }
         }
-        if ((characterJustify == 1) || ((featureMode == 1) || (letterActive == 1))) {
-            Cssshape.CsShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, characterJustify, buf, precision, pd, wc);
+        if ((initialFrom >= 0) || ((characterJustify == 1) || ((featureMode == 1) || (letterActive == 1)))) {
+            Cssshape.CsShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, characterJustify, initialFrom, initialTo, buf, precision, pd, wc);
         } else {
             TpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision);
         }
@@ -1868,12 +2051,12 @@ public static class Textpass {
         int avail = nome.Port.CellsAt(widths, b);
         nome.Port.Cells flts = nome.Port.NewCells();
         int frtl = Usedtext.UtRtl(t, rows, el);
-        int floatCount = Round.RdParaFlts(bands, b, frtl, avail, flts);
         int ipct = Usedlen.UlPctOf(t, rows, el, Usedlen.UlTextIndent());
         int indent = 0;
         int tabw = 0;
         int half = 0;
         int space = Para.PaSpaceAdvance((faces)[pface], psize, upem);
+        Round.RdParaFlts(bands, b, frtl, avail, flts);
         // `text-indent` (D888): a length, or a percentage of
         // the paragraph's own width.
         if (ipct != Sizing.SzAuto()) {
@@ -1882,6 +2065,14 @@ public static class Textpass {
             indent = Usedlen.UlLength(lens, el, Usedlen.UlTextIndent());
         }
         indent = Usedlen.UlDeferredValue(lens, el, Usedlen.UlTextIndent(), avail, indent);
+        if (initialFrom >= 0) {
+            int strut = Linebox.LbAbove(lh, Para.PaMetricAt(lmetrics, b, 0), Para.PaMetricAt(lmetrics, b, 1));
+            int gap = -1;
+            if (nome.Port.CellsAt(initial, 1) > 1) {
+                gap = TpInitialSpace(boxes, nodes, t, rows, cps, owner, initialTo);
+            }
+            TpInitialInk(faces, memo, chface, owner, initialFrom, initialTo, gap, indent, strut, lh, initial, buf, precision, flts);
+        }
         // `tab-size` (D905): a preserved tab reaches the next stop.
         if (space > 0) {
             tabw = Usedlen.UlTabWidth(lens, el, space);
@@ -1926,7 +2117,7 @@ public static class Textpass {
         // this paragraph, mirrored by its OWN direction (D1018),
         // each line its own room and start, `lh` the height a
         // line is assumed to be when its band is asked.
-        if (floatCount > 0) {
+        if (nome.Port.CellsLen(flts) > 0) {
             banded = 1;
             count = Para.PaLinesBandX(cps, buf, lx, avail, @out, indent, flts, spots, 0, lh);
         }
@@ -2037,9 +2228,9 @@ public static class Textpass {
         if (nome.Port.CellsLen(consumed) > 0) {
             Textcursor.TcxTrace(boxes, consumed, owner, @out, b, trace);
         }
-        return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, @out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote, up, nome.Port.CellsLen(consumed), rects, featureMode, clamped);
+        return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, @out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote, up, nome.Port.CellsLen(consumed), rects, featureMode, clamped, initial);
     }
-    public static int TpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells wrote, nome.Port.Cells up, int traced, nome.Port.Cells rects, int featureMode, int clamped) {
+    public static int TpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells wrote, nome.Port.Cells up, int traced, nome.Port.Cells rects, int featureMode, int clamped, nome.Port.Cells initial) {
         // What a broken paragraph's lines move. EACH BANDED LINE'S DROP
         // past a float, added to its height and every baseline after it,
         // and its own room and start; no letter spacing at a line's end
@@ -2079,6 +2270,17 @@ public static class Textpass {
             }
             i += 1;
         }
+        if (nome.Port.CellsLen(initial) > 8) {
+            int rise = nome.Port.CellsAt(initial, 6);
+            int next = 0;
+            int firstDrop = Lu.LuAdd(nome.Port.CellsAt(drops, 0), rise);
+            nome.Port.CellsSet(drops, 0, firstDrop);
+            while (next < count) {
+                int shifted = Lu.LuAdd(nome.Port.CellsAt(cum, next), rise);
+                nome.Port.CellsSet(cum, next, shifted);
+                next += 1;
+            }
+        }
         if (Formlayout.FlTextControl(boxes, nodes, b) == 1) {
             int controlTotal = 0;
             int controlLine = 0;
@@ -2113,6 +2315,16 @@ public static class Textpass {
             nome.Port.CellsPush(heights, hi);
             total += hi;
             j += 1;
+        }
+        if (nome.Port.CellsLen(initial) > 8) {
+            int bottom = Lu.LuAdd(nome.Port.CellsAt(initial, 7), nome.Port.CellsAt(drops, 0));
+            int inkBottom = bottom - nome.Port.CellsAt(initial, 6);
+            if (inkBottom > total) {
+                int last = (hat + count) - 1;
+                int taller = Lu.LuAdd(nome.Port.CellsAt(heights, last), inkBottom - total);
+                nome.Port.CellsSet(heights, last, taller);
+                total = inkBottom;
+            }
         }
         int lt = Para.PaLineTopOf(@out, owner, lmetrics, b, lbs, count - 1);
         int lbl = Para.PaBoxBaselineOf(@out, owner, lmetrics, b, count - 1, b, lbs);
@@ -2159,7 +2371,7 @@ public static class Textpass {
             hasColour = 1;
         }
         if (hasColour == 1) {
-            TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, @out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped);
+            TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, @out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial);
         }
         return 1;
     }

@@ -609,7 +609,7 @@ pub(crate) fn su_extra_default(v: &mut Vec<u8>, field: i32) -> i32 {
         }
         return 1;
     }
-    if (field == 3) || (field >= 21) {
+    if (field == 3) || ((field >= 21) && (field != 52)) {
         if n != 4 {
             return 0;
         }

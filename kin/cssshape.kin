@@ -259,6 +259,7 @@
                              ^Blob t ^Cells rows ^Blobs faces ^Cells memo
                              ^Cells cps ^Cells owner ^Cells levels ^Cells scripts
                              ^Cells chface ^Cells sizes ^Cells letters ^I32 el ^I32 character-justify
+                             ^I32 initial-from ^I32 initial-to
                              ^:mut ^Cells buf ^:mut ^Cells precision ^:mut ^Cells pd ^:mut ^Cells wc]
   (let [^Cells ids (new-cells) ^Cells configs (new-cells) ^Cells want (new-cells)
         ^I32 n (cells-len cps) ^:mut ^I32 start 0]
@@ -267,8 +268,11 @@
     (while (< start n)
       (let [^I32 face (cells-at chface start) ^I32 id (cells-at ids start)
             ^I32 script (cs-script-at scripts start) ^:mut ^I32 end (+ start 1)
-            ^:mut ^I32 rtl 0 ^:mut ^I32 q (+ id 6) ^:mut ^I32 local-character 0]
-        (while (and (< end n) (and (== (cells-at chface end) face) (== (cells-at ids end) id))) (set end (+ end 1)))
+            ^:mut ^I32 rtl 0 ^:mut ^I32 q (+ id 6) ^:mut ^I32 local-character 0
+            ^:mut ^I32 limit n]
+        (if (< start initial-to) (set limit initial-to))
+        (if (< start initial-from) (set limit initial-from))
+        (while (and (< end limit) (and (== (cells-at chface end) face) (== (cells-at ids end) id))) (set end (+ end 1)))
         (set end (pa-level-run-end levels start end)) (set end (pa-script-run-end scripts start end))
         (if (> (cells-len levels) 0) (set rtl (rem (cells-at levels start) 2)))
         (cells-drop want 0)

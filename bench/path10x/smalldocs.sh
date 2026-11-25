@@ -79,11 +79,10 @@ RUST_BIN="$nomebin/driver-rust"
 
 echo "  building the one-process harnesses (smalldocs.rs, smalldocsgo.go)..."
 mkdir -p "$work/rs"
-cp -r "$nomebin/build/rust/nome" "$nomebin/build/rust/"*.rs "$work/rs/" 2>/dev/null
-rm -f "$work/rs/main.rs"
+cp -R "$nomebin/build/rust/." "$work/rs/"
 cp bench/path10x/smalldocs.rs "$work/rs/main.rs"
 (cd "$work/rs" && rustc --edition 2021 $rflags -o "$work/smalldocs-rust" main.rs 2> "$work/rustc.log") \
-  || { echo "  SKIP rust one-process harness did not build:"; tail -20 "$work/rustc.log"; RUST_BIN=; }
+  || { echo "  SKIP rust one-process harness did not build:"; tail -20 "$work/rustc.log"; }
 
 mkdir -p "$work/go"
 cp -R "$nomebin/build/go/." "$work/go/"

@@ -732,8 +732,12 @@ func usHyphenateLimitChars() int32 {
 	return 184
 }
 
+func UsInitialLetter() int32 {
+	return 185
+}
+
 func UtExtraCount() int32 {
-	return 52
+	return 53
 }
 
 func UtExtraProp(field int32) int32 {
@@ -890,6 +894,9 @@ func UtExtraProp(field int32) int32 {
 	if field == 51 {
 		return props.PropHyphenateLimitChars()
 	}
+	if field == 52 {
+		return props.PropInitialLetter()
+	}
 	return props.PropColumnSpan()
 }
 
@@ -938,6 +945,9 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropHyphenateLimitChars() {
 		return 51
+	}
+	if prop == props.PropInitialLetter() {
+		return 52
 	}
 	if prop == props.PropFilter() {
 		return 36
@@ -1504,7 +1514,7 @@ func UtSparseBase() int32 {
 }
 
 func UtSparseWidth() int32 {
-	return 48
+	return 58
 }
 
 func UtSparseEnd(rows *port.Cells) int32 {
@@ -2399,6 +2409,89 @@ func utSpanInteger(t []byte, start int32, to int32) int64 {
 
 func UtInteger(t []byte, rows *port.Cells, el int32, slot int32) int64 {
 	return utSpanInteger(t, UtFrom(t, rows, el, slot), UtTo(t, rows, el, slot))
+}
+
+func UtInitialLetter(t []byte, rows *port.Cells, el int32, out *port.Cells) int32 {
+	rowsV := rows.V
+	// Append the size in CSS number units and the whole-line sink.
+	// The cascade validates the grammar. Zero means normal or absent.
+	var row int32 = UtAt(rows, el, UsInitialLetter())
+	if row < 0 {
+		return 0
+	}
+	var from int32 = rowsV[row]
+	var to int32 = from + rowsV[row+1]
+	var toks *port.Cells = port.NewCells()
+	var i int32 = 0
+	var size int32 = 0
+	var sink int32 = 0
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	for i < port.CellsLen(toks) {
+		var kind int32 = port.CellsAt(toks, i)
+		var at int32 = port.CellsAt(toks, i+1)
+		var span int32 = port.CellsAt(toks, i+2)
+		if kind == csstokens.CtNumber() {
+			if size == 0 {
+				size = cssvalues.NumberValue(t, at, span)
+			} else {
+				var value int64 = utSpanInteger(t, at, at+span)
+				if value < int64(1) {
+					return 0
+				}
+				sink = 2147483647
+				if value <= int64(2147483647) {
+					sink = int32(value)
+				}
+			}
+		}
+		if kind == csstokens.CtIdent() {
+			var c int32 = csstokens.NameCp(t, at, at+span)
+			if (c == 114) || (c == 82) {
+				sink = 1
+			}
+		}
+		i += 3
+	}
+	if size < cssvalues.One() {
+		return 0
+	}
+	if sink == 0 {
+		sink = size / cssvalues.One()
+	}
+	port.CellsPush(out, size)
+	port.CellsPush(out, sink)
+	return 1
+}
+
+func UtInitialPseudo(nodes *port.Cells, text *port.Cells, rows *port.Cells, el int32) int32 {
+	textV := text.V
+	// An active ::first-letter wrapper, including a ::first-line twin
+	// inside it. These are generation's wrapper markers for slots 8 and 9.
+	if el < 0 {
+		return -1
+	}
+	var node int32 = el
+	var at int32 = dom.NodeAt(nodes, node, dom.NfStart()) + 4
+	if at >= int32(len(textV)) {
+		return -1
+	}
+	if textV[at] == -1171010 {
+		node = dom.NodeAt(nodes, node, dom.NfParent())
+		if node < 0 {
+			return -1
+		}
+		at = dom.NodeAt(nodes, node, dom.NfStart()) + 4
+	}
+	if at >= int32(len(textV)) {
+		return -1
+	}
+	if textV[at] != -1171009 {
+		return -1
+	}
+	if UtAt(rows, node, UsInitialLetter()) < 0 {
+		return -1
+	}
+	return node
 }
 
 func UtHyphenLimits(t []byte, rows *port.Cells, el int32, limits *port.Cells) int32 {

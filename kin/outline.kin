@@ -200,21 +200,8 @@
       (return 1))
     (return 0)))
 
-(defn ^:pub ^I32 og-y-max [^Blob b ^I32 g]
-  (comment "`yMax` out of the glyph header -- the top of the glyph's own")
-  (comment "bounding box, which is not the font's and not any other")
-  (comment "glyph's. §5.3.1's header is five int16s and this is the last.")
-  (comment "")
-  (comment "IT IS HERE AND NOT IN `nome.metrics` because it needs `loca`,")
-  (comment "and a second module that read `loca` would be a second module")
-  (comment "that could read it differently -- the format bit is in `head`")
-  (comment "and the entries are halved or not by it.")
-  (comment "")
-  (comment "AND AN EMPTY GLYPH HAS NO HEADER AT ALL, so there is no box")
-  (comment "to answer: `space` is a width and nothing else. Zero, which")
-  (comment "is also what a glyph whose box reaches the baseline gives --")
-  (comment "and the two are the same answer because they are the same")
-  (comment "height.")
+(defn ^I32 og-bound [^Blob b ^I32 g ^I32 field]
+  (comment "A glyph header's signed bounds. An empty glyph has no header.")
   (if (== (og-ready b) 0)
     (return 0))
   (if (== (og-empty b g) 1)
@@ -225,7 +212,11 @@
       (return 0))
     (if (== (og-fits b (+ (+ glyf from) 8) 2) 0)
       (return 0))
-    (return (blob-i16 b (+ (+ glyf from) 8)))))
+    (return (blob-i16 b (+ (+ glyf from) field)))))
+
+(defn ^:pub ^I32 og-y-min [^Blob b ^I32 g] (return (og-bound b g 4)))
+(defn ^:pub ^I32 og-x-max [^Blob b ^I32 g] (return (og-bound b g 6)))
+(defn ^:pub ^I32 og-y-max [^Blob b ^I32 g] (return (og-bound b g 8)))
 
 (defn ^:pub ^I32 og-contour-count [^Blob b ^I32 g]
   (comment "`numberOfContours`, which is NEGATIVE for a composite: `if the")

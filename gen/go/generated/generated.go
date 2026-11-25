@@ -2624,6 +2624,9 @@ func GnFlAllows(prop int32) int32 {
 	// `border`, `box-shadow`, `float`, `vertical-align`, `line-height`,
 	// `text-decoration`, `text-transform`, `text-shadow`,
 	// `letter-spacing`, `word-spacing`.
+	if prop == props.PropInitialLetter() {
+		return 1
+	}
 	if gnNameStarts(prop, 4, 102, 111, 110, 116, 0, 0, 0) == 1 {
 		return 1
 	}

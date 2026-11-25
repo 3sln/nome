@@ -2449,6 +2449,9 @@ public static class Generated {
         // `border`, `box-shadow`, `float`, `vertical-align`, `line-height`,
         // `text-decoration`, `text-transform`, `text-shadow`,
         // `letter-spacing`, `word-spacing`.
+        if (prop == Props.PropInitialLetter()) {
+            return 1;
+        }
         if (GnNameStarts(prop, 4, 102, 111, 110, 116, 0, 0, 0) == 1) {
             return 1;
         }

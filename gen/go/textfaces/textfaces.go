@@ -29,6 +29,7 @@ import (
 	"nome/usedlen"
 	"nome/usedtext"
 	"nome/varmath"
+	"nome/wm"
 )
 
 func TfBoxParents(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
@@ -1352,6 +1353,7 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 	var parents *port.Cells = port.NewCells()
 	var up *port.Cells = port.NewCells()
 	var nf int32 = int32(len(faces))
+	var initialCount int32 = usedtext.UtSparseCount(rows, usedtext.UsInitialLetter())
 	var em *port.Cells = port.NewCells()
 	var b int32 = 0
 	port.CellsFill(em, dom.NodeCount(nodes)*7, 0)
@@ -1506,6 +1508,17 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 						desc = linebox.LbAtomicDescent(hgt, 0, 0, 1)
 						lh = hgt
 					}
+				}
+			}
+		}
+		if initialCount != 0 {
+			if usedtext.UtInitialPseudo(nodes, text, rows, el) >= 0 {
+				if usedtext.UtWritingMode(t, rows, el) == wm.WmHorizontalTb() {
+					asc = 0
+					desc = 0
+					lh = 0
+					align = linebox.LbBaseline()
+					shift = 0
 				}
 			}
 		}

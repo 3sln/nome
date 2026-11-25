@@ -26,6 +26,7 @@
 float-reference       css-page-floats    nome.pagefloat -- §5.1's four values
 float-defer           css-page-floats    nome.pagefloat -- §5.1's own property
 float-offset          css-page-floats    nome.pagefloat names it, §7
+initial-letter        css-inline         author-facing grammar for size and sink in nome.usedtext
 string-set            css-gcpm           nome.stringset, nome.xref
 footnote-display      css-gcpm           nome.footnote -- fn-display-* is its three values
 footnote-policy       css-gcpm           nome.footnote -- fn-break-at reads it

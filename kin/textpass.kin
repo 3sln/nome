@@ -47,7 +47,12 @@
             [nome.ellipsis :refer [el-plan el-plan-at el-restore el-magic el-hidden]]
             [nome.overflowpaint :refer [ov-axis ov-flags]]
             [nome.cmap :refer [glyph-for]]
+            [nome.outline :refer [og-empty og-x-max og-y-min og-y-max]]
+            [nome.cssvalues :refer [one]]
+            [nome.floats :refer [fl-band-start fl-side-start]]
+            [nome.wspace :refer [ws-collapses]]
             [nome.usedtext :refer [ut-line-clamp us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
+                                   us-initial-letter ut-initial-letter ut-initial-pseudo ut-sparse-count
                                    ut-text-transform ut-line-alignment ut-text-justify ut-rtl
                                    ut-unicode-bidi ut-hyphens ut-hyphen-limits ut-hyphen-language
                                    us-color us-text-decoration-color
@@ -102,6 +107,7 @@
                                 sh-default-features sh-shape-logical
                                 sh-indic-modern-tag sh-indic-langsys sh-table sh-tag-gsub
                                 sh-append sh-face-unit sh-buffer-len
+                                sh-glyph-at sh-x-offset-at sh-y-offset-at sh-set-hidden
                                 sh-cluster-at sh-advance-at sh-set-advance]]
             [nome.inlineflow :refer [ib-index ib-expand]]
             [nome.leaderlayout :refer [ly-layout-bands]]
@@ -130,13 +136,13 @@
                                       bm-margin-block-end bm-set-anchor
                                       bm-set-baselines bl-content-inline
                                       bl-lines-stride]]
-            [nome.linebox :refer [lb-stride lb-atomic-ascent
+            [nome.linebox :refer [lb-stride lb-above lb-atomic-ascent
                                   lb-atomic-descent lb-height
                                   lb-baseline-from-top
                                   lb-row-baseline-from-top]]
             [nome.metrics :refer [advance units-per-em underline-thickness underline-position
                                   strikeout-position strikeout-size
-                                  hhea-ascender x-height]]
+                                  cap-height hhea-ascender x-height]]
             [nome.lu :refer [lu-scale lu-add]]
             [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
@@ -1361,7 +1367,7 @@
                                ^I32 pface ^Cells bface ^:mut ^Cells seen
                                ^:mut ^Cells texts ^:mut ^Cells runs
                                ^:mut ^Cells links ^:mut ^Cells wrote ^I32 feature-mode
-                               ^I32 clamped]
+                               ^I32 clamped ^Cells initial]
   (comment "THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per")
   (comment "line, only the glyphs whose characters that box owns, in VISUAL")
   (comment "order (bidi S3), positioned in the paragraph's border box from")
@@ -1526,6 +1532,10 @@
                               (do (set tcolour 0) (set tspace (bg-none)))))
                           (if (> pv 0)
                             (set tsize pv))))
+                      (let [^I32 initial-run (cells-len initial)]
+                        (if (> initial-run 8)
+                          (if (== tb (cells-at initial 8))
+                            (set tsize (cells-at initial 2)))))
                       (cells-drop strokes 0) (cells-drop metadata 0)
                       (while (< i count)
                         (do (comment "A BOX NOT ON THIS LINE (D1103) writes no glyph there.")
@@ -1539,14 +1549,18 @@
                                                                indent))
                                     ^I32 top (cells-at ltop i)
                                     ^I32 bl (tp-line-baseline lbase lbat lbw lbv i tb)
-                                    ^I32 ly (+ (+ (+ y0 top) bl)
-                                               (cells-at cum i))
+                                    ^:mut ^I32 ly (+ (+ (+ y0 top) bl)
+                                                     (cells-at cum i))
                                     ^I32 stretch (pa-line-stretch cps buf out i
                                                                   align band-a
                                                                   indent)
                                     ^I32 vfrom (cells-at vstart i)
                                     ^I32 vto (cells-at vstart (+ i 1))
                                     ^:mut ^I32 nn 0]
+                                (if (> (cells-len initial) 8)
+                                  (if (== tb (cells-at initial 8))
+                                    (set ly (lu-add (lu-add y0 (cells-at cum i))
+                                                    (cells-at initial 5)))))
                                 (cells-drop vis 0)
                                 (if (> vto vfrom) (cells-append vis visall vfrom (- vto vfrom)))
                                 (set nn (pa-run-of-v cps buf out owner tb i lx ly
@@ -1677,6 +1691,126 @@
         (set row (+ row 2)))))
   (return 0))
 
+(defn ^I32 tp-initial-cap [^Blob font ^I32 upem]
+  (let [^I32 height (cap-height font)]
+    (if (> height 0) (return height))
+    (let [^I32 sample (og-y-max font (glyph-for font 72))]
+      (if (> sample 0) (return sample)))
+    (return (lu-scale upem 66 100))))
+
+(defn ^I32 tp-initial-owner [^Cells boxes ^Cells nodes ^Cells text ^Blob t
+                             ^Cells rows ^Cells cps ^Cells owner ^I32 el
+                             ^:mut ^Cells initial]
+  (if (== (ut-sparse-count rows (us-initial-letter)) 0) (return -1))
+  (if (!= (ut-writing-mode t rows el) (wm-horizontal-tb)) (return -1))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len cps))
+      (let [^I32 box (cells-at owner i) ^I32 cp (cells-at cps i)]
+        (if (== (pa-private-edge boxes nodes box cp) 0)
+          (let [^I32 element (pa-owner-el boxes nodes box)
+                ^I32 inline (ut-initial-pseudo nodes text rows element)]
+            (if (== (ut-initial-letter t rows inline initial) 1)
+              (return i))
+            (return -1)))
+        (set i (+ i 1)))))
+  (return -1))
+
+(defn ^I32 tp-initial-size [^Blobs faces ^Cells memo ^Cells chface
+                            ^:mut ^Cells csizes ^I32 pface ^I32 psize ^I32 lh
+                            ^I32 from ^I32 to ^:mut ^Cells initial]
+  (comment "Alphabetic alignment uses cap height plus N-1 struts. The sink")
+  (comment "locates the baseline, except when the top alignment takes priority.")
+  (let [^I32 face (cells-at chface from)
+        ^I32 upem (tf-upem memo face)
+        ^I32 pcap (lu-scale (tp-initial-cap (blobs-at faces pface) (tf-upem memo pface))
+                            psize (tf-upem memo pface))
+        ^I32 lines (cells-at initial 0)
+        ^I32 sink (cells-at initial 1)
+        ^I32 extra (lu-scale lh (- lines (one)) (one))
+        ^I32 caps (lu-add extra pcap)
+        ^I32 used (lu-scale caps upem (tp-initial-cap (blobs-at faces face) upem))
+        ^:mut ^I32 offset extra ^:mut ^I32 i from]
+    (if (>= (quot lines (one)) sink) (set offset (lu-scale lh (- sink 1) 1)))
+    (while (< i to)
+      (do (cells-set csizes i used) (set i (+ i 1))))
+    (cells-push initial used)
+    (cells-push initial offset)
+    (cells-push initial caps))
+  (return 0))
+
+(defn ^I32 tp-initial-space [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                             ^Cells cps ^Cells owner ^I32 from]
+  (let [^:mut ^I32 at from]
+    (while (< at (cells-len cps))
+      (let [^I32 box (cells-at owner at) ^I32 cp (cells-at cps at)]
+        (if (== (pa-private-edge boxes nodes box cp) 0)
+          (do (if (== cp 32)
+                (if (== (ws-collapses (ut-white-space t rows (pa-owner-el boxes nodes box))) 1)
+                  (return at)))
+              (return -1)))
+        (set at (+ at 1)))))
+  (return -1))
+
+(defn ^I32 tp-initial-ink [^Blobs faces ^Cells memo ^Cells chface
+                           ^Cells owner ^I32 from ^I32 to ^I32 gap ^I32 indent
+                           ^I32 strut ^I32 lh ^:mut ^Cells initial
+                           ^:mut ^Cells buf ^:mut ^Cells precision ^:mut ^Cells flts]
+  (comment "Normal inline advance on the originating line, with its ink")
+  (comment "edge carried into the existing exclusion fitter on later lines.")
+  (let [^I32 font-size (cells-at initial 2)
+        ^I32 baseline (lu-add strut (cells-at initial 3))
+        ^I32 cap-size (cells-at initial 4)
+        ^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 i 0 ^:mut ^I32 pen 0 ^:mut ^I32 right 0
+        ^:mut ^I32 above cap-size ^:mut ^I32 below 0 ^:mut ^I32 rise 0]
+    (while (and (< i n) (< (sh-cluster-at buf i) from)) (set i (+ i 1)))
+    (while (and (< i n) (< (sh-cluster-at buf i) to))
+      (let [^I32 face (cells-at chface (sh-cluster-at buf i))
+            ^Blob font (blobs-at faces face)
+            ^I32 upem (tf-upem memo face)
+            ^I32 glyph (rem (sh-glyph-at buf i) (sh-face-unit))
+            ^I32 x (lu-add pen (sh-x-offset-at buf i))
+            ^I32 y (sh-y-offset-at buf i)
+            ^:mut ^I32 end (lu-add pen (sh-advance-at buf i))]
+        (if (== (sh-hidden-at buf i) 0)
+          (do (if (== (og-empty font glyph) 0)
+                (let [^I32 top (lu-add y (lu-scale (og-y-max font glyph) font-size upem))
+                      ^I32 descent (- 0 (lu-add y (lu-scale (og-y-min font glyph) font-size upem)))]
+                  (set end (lu-add x (lu-scale (og-x-max font glyph) font-size upem)))
+                  (if (> top above) (set above top))
+                  (if (> descent below) (set below descent))))
+              (if (> end right) (set right end))))
+        (set pen (lu-add pen (sh-advance-at buf i)))
+        (set i (+ i 1))))
+    (if (<= right 0) (set right pen))
+    (if (and (> i 0) (!= right pen))
+      (let [^I32 last (- i 1)
+            ^I32 width (lu-add (sh-advance-at buf last) (- right pen))]
+        (sh-set-advance buf last width)
+        (if (== (cells-len precision) n) (cells-set precision last 0))))
+    (if (>= gap 0)
+      (do (while (and (< i n) (< (sh-cluster-at buf i) gap)) (set i (+ i 1)))
+          (while (and (< i n) (== (sh-cluster-at buf i) gap))
+            (do (sh-set-hidden buf i 1)
+                (sh-set-advance buf i 0)
+                (if (== (cells-len precision) n) (cells-set precision i 0))
+                (set i (+ i 1))))))
+    (if (> above baseline) (set rise (- above baseline)))
+    (let [^I32 bottom (lu-add baseline below)]
+      (if (and (> right 0) (> bottom lh))
+        (let [^I32 start (lu-add (fl-band-start flts 0 lh) indent)
+              ^I32 end (lu-add start right)]
+          (cells-push flts (fl-side-start))
+          (cells-push flts start)
+          (cells-push flts end)
+          (cells-push flts lh)
+          (cells-push flts bottom)))
+      (cells-push initial baseline)
+      (cells-push initial rise)
+      (cells-push initial (lu-add bottom rise))
+      (cells-push initial (cells-at owner from))))
+  (return 0))
+
 (defn ^:pub ^I32 tp-paragraph [^Cells boxes ^Cells kids ^Cells nodes
                                ^Cells attrs ^Cells text ^Blob t ^Cells rows
                                ^Cells sizes ^Cells lens ^Blobs faces
@@ -1742,6 +1876,7 @@
             ^Cells csizes (new-cells)
             ^Cells buf (new-cells)
             ^Cells precision (new-cells)
+            ^Cells initial (new-cells)
             ^I32 pface (tf-face-of t rows nodes ff fnm ftx memo el)]
         (tp-para-levels boxes nodes t rows bparents ubidi cps owner b el
                         levels)
@@ -1757,7 +1892,14 @@
               ^I32 nboxes (cells-len owidths)
               ^Cells letters (new-cells)
               ^Cells words (new-cells)
+              ^I32 initial-from (tp-initial-owner boxes nodes text t rows cps owner el initial)
+              ^:mut ^I32 initial-to initial-from
               ^:mut ^I32 ob 0 ^:mut ^I32 letter-active 0 ^:mut ^I32 character-justify 0]
+          (if (>= initial-from 0)
+            (let [^I32 ibox (cells-at owner initial-from)]
+              (while (and (< initial-to (cells-len owner)) (== (cells-at owner initial-to) ibox))
+                (set initial-to (+ initial-to 1)))
+              (tp-initial-size faces memo chface csizes pface psize lh initial-from initial-to initial)))
           (if (== (ff-face-used memo chface) 1) (set feature-mode 1))
           (comment "AND `letter-spacing` AND `word-spacing` (D891), each")
           (comment "character's own inline's, added to the advances.")
@@ -1788,9 +1930,9 @@
             (let [^I32 alignment (ut-line-alignment t rows nodes el)]
               (if (or (== (pa-align-main alignment) 3) (== (rem (quot alignment 4) 8) 4))
                 (set character-justify 1) (set character-justify 0))))
-          (if (or (== character-justify 1) (or (== feature-mode 1) (== letter-active 1)))
+          (if (or (>= initial-from 0) (or (== character-justify 1) (or (== feature-mode 1) (== letter-active 1))))
             (cs-shape boxes nodes attrs text t rows faces memo cps owner levels scripts chface csizes letters el character-justify
-                      buf precision pd wc)
+                      initial-from initial-to buf precision pd wc)
             (tp-para-shape-precise faces memo cps levels scripts chface csizes psize buf pd wc precision))
           (if (== feature-mode 0)
             (set feature-mode (tp-indic-source faces scripts chface)))
@@ -1824,18 +1966,24 @@
                 ^I32 avail (cells-at widths b)
                 ^Cells flts (new-cells)
                 ^I32 frtl (ut-rtl t rows el)
-                ^I32 float-count (rd-para-flts bands b frtl avail flts)
                 ^I32 ipct (ul-pct-of t rows el (ul-text-indent))
                 ^:mut ^I32 indent 0
                 ^:mut ^I32 tabw 0
                 ^:mut ^I32 half 0
                 ^I32 space (pa-space-advance (blobs-at faces pface) psize upem)]
+            (rd-para-flts bands b frtl avail flts)
             (comment "`text-indent` (D888): a length, or a percentage of")
             (comment "the paragraph's own width.")
             (if (!= ipct (sz-auto))
               (set indent (lu-scale avail ipct 6400))
               (set indent (ul-length lens el (ul-text-indent))))
             (set indent (ul-deferred-value lens el (ul-text-indent) avail indent))
+            (if (>= initial-from 0)
+              (let [^I32 strut (lb-above lh (pa-metric-at lmetrics b 0) (pa-metric-at lmetrics b 1))
+                    ^:mut ^I32 gap -1]
+                (if (> (cells-at initial 1) 1)
+                  (set gap (tp-initial-space boxes nodes t rows cps owner initial-to)))
+                (tp-initial-ink faces memo chface owner initial-from initial-to gap indent strut lh initial buf precision flts)))
             (comment "`tab-size` (D905): a preserved tab reaches the next stop.")
             (if (> space 0)
               (do (set tabw (ul-tab-width lens el space))
@@ -1877,7 +2025,7 @@
               (comment "this paragraph, mirrored by its OWN direction (D1018),")
               (comment "each line its own room and start, `lh` the height a")
               (comment "line is assumed to be when its band is asked.")
-              (if (> float-count 0)
+              (if (> (cells-len flts) 0)
                 (do (set banded 1)
                     (set count (pa-lines-band-x cps buf lx avail out indent
                                                 flts spots 0 lh))))
@@ -1982,7 +2130,7 @@
                                      levels letters flts spots b el root avail
                                      indent banded lh count hflags hglyph hyw
                                      pface wrote up (cells-len consumed) rects feature-mode
-                                     clamped)))))))))
+                                     clamped initial)))))))))
 
 (defn ^:pub ^I32 tp-para-lines [^Cells boxes ^Cells nodes ^Cells attrs
                                 ^Cells text ^Blob t ^Cells rows
@@ -2002,7 +2150,7 @@
                                 ^I32 count ^Cells hflags ^I32 hglyph
                                 ^I32 hyw ^I32 pface ^:mut ^Cells wrote
                                 ^Cells up ^I32 traced ^:mut ^Cells rects ^I32 feature-mode
-                                ^I32 clamped]
+                                ^I32 clamped ^Cells initial]
   (comment "What a broken paragraph's lines move. EACH BANDED LINE'S DROP")
   (comment "past a float, added to its height and every baseline after it,")
   (comment "and its own room and start; no letter spacing at a line's end")
@@ -2038,6 +2186,14 @@
                 (set bs (- (- avail bs) ba)))
               (cells-push bstart bs)))
           (set i (+ i 1))))
+    (if (> (cells-len initial) 8)
+      (let [^I32 rise (cells-at initial 6) ^:mut ^I32 next 0
+            ^I32 first-drop (lu-add (cells-at drops 0) rise)]
+        (cells-set drops 0 first-drop)
+        (while (< next count)
+          (let [^I32 shifted (lu-add (cells-at cum next) rise)]
+            (cells-set cum next shifted)
+            (set next (+ next 1))))))
     ;; HTML's one-line editors and button/select interiors center their value
     ;; within the used content height. The line heights themselves stay intact.
     (if (== (fl-text-control boxes nodes b) 1)
@@ -2074,6 +2230,14 @@
               (cells-push heights hi)
               (set total (+ total hi)))
             (set j (+ j 1))))
+      (if (> (cells-len initial) 8)
+        (let [^I32 bottom (lu-add (cells-at initial 7) (cells-at drops 0))
+              ^I32 ink-bottom (- bottom (cells-at initial 6))]
+          (if (> ink-bottom total)
+            (let [^I32 last (- (+ hat count) 1)
+                  ^I32 taller (lu-add (cells-at heights last) (- ink-bottom total))]
+              (cells-set heights last taller)
+              (set total ink-bottom)))))
       (let [^I32 lt (pa-line-top-of out owner lmetrics b lbs (- count 1))
             ^I32 lbl (pa-box-baseline-of out owner lmetrics b (- count 1) b
                                          lbs)
@@ -2120,7 +2284,7 @@
                       cps owner buf out levels lmetrics lbs model b el root
                       colour count bstart bavail cum indent hflags hglyph
                       hyw pface bface seen texts runs links wrote feature-mode
-                      clamped)))
+                      clamped initial)))
     (return 1)))
 
 ;; ------------------------------------- the incremental pass (CP P6c, D1071)

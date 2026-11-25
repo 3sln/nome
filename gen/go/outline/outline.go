@@ -195,21 +195,8 @@ func OgEmpty(b []byte, g int32) int32 {
 	return 0
 }
 
-func OgYMax(b []byte, g int32) int32 {
-	// `yMax` out of the glyph header -- the top of the glyph's own
-	// bounding box, which is not the font's and not any other
-	// glyph's. §5.3.1's header is five int16s and this is the last.
-	//
-	// IT IS HERE AND NOT IN `nome.metrics` because it needs `loca`,
-	// and a second module that read `loca` would be a second module
-	// that could read it differently -- the format bit is in `head`
-	// and the entries are halved or not by it.
-	//
-	// AND AN EMPTY GLYPH HAS NO HEADER AT ALL, so there is no box
-	// to answer: `space` is a width and nothing else. Zero, which
-	// is also what a glyph whose box reaches the baseline gives --
-	// and the two are the same answer because they are the same
-	// height.
+func ogBound(b []byte, g int32, field int32) int32 {
+	// A glyph header's signed bounds. An empty glyph has no header.
 	if ogReady(b) == 0 {
 		return 0
 	}
@@ -224,7 +211,19 @@ func OgYMax(b []byte, g int32) int32 {
 	if ogFits(b, (glyf+from)+8, 2) == 0 {
 		return 0
 	}
-	return port.BlobI16(b, (glyf+from)+8)
+	return port.BlobI16(b, (glyf+from)+field)
+}
+
+func OgYMin(b []byte, g int32) int32 {
+	return ogBound(b, g, 4)
+}
+
+func OgXMax(b []byte, g int32) int32 {
+	return ogBound(b, g, 6)
+}
+
+func OgYMax(b []byte, g int32) int32 {
+	return ogBound(b, g, 8)
 }
 
 func OgContourCount(b []byte, g int32) int32 {

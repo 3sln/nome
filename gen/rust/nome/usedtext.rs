@@ -550,8 +550,11 @@ pub fn us_container_name() -> i32 {
 pub(crate) fn us_hyphenate_limit_chars() -> i32 {
     return 184;
 }
+pub fn us_initial_letter() -> i32 {
+    return 185;
+}
 pub fn ut_extra_count() -> i32 {
-    return 52;
+    return 53;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -707,6 +710,9 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 51 {
         return prop_hyphenate_limit_chars();
     }
+    if field == 52 {
+        return prop_initial_letter();
+    }
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
@@ -754,6 +760,9 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_hyphenate_limit_chars() {
         return 51;
+    }
+    if prop == prop_initial_letter() {
+        return 52;
     }
     if prop == prop_filter() {
         return 36;
@@ -1315,7 +1324,7 @@ pub fn ut_sparse_base() -> i32 {
     return 128;
 }
 pub fn ut_sparse_width() -> i32 {
-    return 48;
+    return 58;
 }
 pub fn ut_sparse_end(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
@@ -2146,6 +2155,85 @@ pub(crate) fn ut_span_integer(t: &[u8], start: i32, to: i32) -> i64 {
 }
 pub fn ut_integer(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i64 {
     return ut_span_integer(t, ut_from(t, rows, el, slot), ut_to(t, rows, el, slot));
+}
+pub fn ut_initial_letter(t: &[u8], rows: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Append the size in CSS number units and the whole-line sink.
+    // The cascade validates the grammar. Zero means normal or absent.
+    let row: i32 = ut_at(rows, el, us_initial_letter());
+    if row < 0 {
+        return 0;
+    }
+    let from: i32 = crate::port::cells_at(rows, row);
+    let to: i32 = from + crate::port::cells_at(rows, row + 1);
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut size: i32 = 0;
+    let mut sink: i32 = 0;
+    css_tokenize_range(toks, t, from, to);
+    while i < crate::port::cells_len(toks) {
+        let kind: i32 = crate::port::cells_at(toks, i);
+        let at: i32 = crate::port::cells_at(toks, i + 1);
+        let span: i32 = crate::port::cells_at(toks, i + 2);
+        if kind == ct_number() {
+            if size == 0 {
+                size = number_value(t, at, span);
+            } else {
+                let value: i64 = ut_span_integer(t, at, at + span);
+                if value < (1 as i64) {
+                    return 0;
+                }
+                sink = 2147483647;
+                if value <= (2147483647 as i64) {
+                    sink = value as i32;
+                }
+            }
+        }
+        if kind == ct_ident() {
+            let c: i32 = name_cp(t, at, at + span);
+            if (c == 114) || (c == 82) {
+                sink = 1;
+            }
+        }
+        i += 3;
+    }
+    if size < one() {
+        return 0;
+    }
+    if sink == 0 {
+        sink = size / one();
+    }
+    crate::port::cells_push(out, size);
+    crate::port::cells_push(out, sink);
+    return 1;
+}
+pub fn ut_initial_pseudo(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // An active ::first-letter wrapper, including a ::first-line twin
+    // inside it. These are generation's wrapper markers for slots 8 and 9.
+    if el < 0 {
+        return -1;
+    }
+    let mut node: i32 = el;
+    let mut at: i32 = node_at(nodes, node, nf_start()) + 4;
+    if at >= crate::port::cells_len(text) {
+        return -1;
+    }
+    if crate::port::cells_at(text, at) == -1171010 {
+        node = node_at(nodes, node, nf_parent());
+        if node < 0 {
+            return -1;
+        }
+        at = node_at(nodes, node, nf_start()) + 4;
+    }
+    if at >= crate::port::cells_len(text) {
+        return -1;
+    }
+    if crate::port::cells_at(text, at) != -1171009 {
+        return -1;
+    }
+    if ut_at(rows, node, us_initial_letter()) < 0 {
+        return -1;
+    }
+    return node;
 }
 pub fn ut_hyphen_limits(t: &[u8], rows: &mut crate::port::Cells, el: i32, mut limits: &mut crate::port::Cells) -> i32 {
     // CSS Text 4 6.3.4: whole word, prefix and suffix, with -1 for auto.

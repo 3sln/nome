@@ -2479,6 +2479,9 @@ pub fn gn_fl_allows(prop: i32) -> i32 {
     // `border`, `box-shadow`, `float`, `vertical-align`, `line-height`,
     // `text-decoration`, `text-transform`, `text-shadow`,
     // `letter-spacing`, `word-spacing`.
+    if prop == prop_initial_letter() {
+        return 1;
+    }
     if gn_name_starts(prop, 4, 102, 111, 110, 116, 0, 0, 0) == 1 {
         return 1;
     }

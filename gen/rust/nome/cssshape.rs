@@ -433,7 +433,7 @@ pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, d
     }
     return 0;
 }
-pub fn cs_shape(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, sizes: &mut crate::port::Cells, letters: &mut crate::port::Cells, el: i32, character_justify: i32, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
+pub fn cs_shape(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, sizes: &mut crate::port::Cells, letters: &mut crate::port::Cells, el: i32, character_justify: i32, initial_from: i32, initial_to: i32, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
     let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let configs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -450,7 +450,14 @@ pub fn cs_shape(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         let mut rtl: i32 = 0;
         let mut q: i32 = id + 6;
         let mut local_character: i32 = 0;
-        while (end < n) && ((crate::port::cells_at(chface, end) == face) && (crate::port::cells_at(ids, end) == id)) {
+        let mut limit: i32 = n;
+        if start < initial_to {
+            limit = initial_to;
+        }
+        if start < initial_from {
+            limit = initial_from;
+        }
+        while (end < limit) && ((crate::port::cells_at(chface, end) == face) && (crate::port::cells_at(ids, end) == id)) {
             end += 1;
         }
         end = pa_level_run_end(levels, start, end);

@@ -87,7 +87,7 @@ public static class Blendproductiontest {
         BlendSparse(mode, Usedtext.UsMixBlendMode(), a);
         BlendSparse(automatic, Usedtext.UsIsolation(), b);
         nome.Port.AssertEq(Usedtext.UtSlotCount(), 125, "host dense table stays fixed");
-        nome.Port.AssertEq(Usedtext.UtExtraCount(), 52, "hyphenate-limit-chars adds one sparse field (D1325)");
+        nome.Port.AssertEq(Usedtext.UtExtraCount(), 53, "initial-letter adds one sparse field");
         nome.Port.AssertEq(Usedtext.UtExtraField(Props.PropMixBlendMode()), 33, "mode routes independently");
         nome.Port.AssertEq(Usedtext.UtExtraField(Props.PropIsolation()), 34, "isolation routes independently");
         nome.Port.AssertEq(Usedtext.UtBlendMode(mode, a, 0), 1, "production used value");

@@ -1504,7 +1504,7 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # names the properties a host fills its table with, and the
               # host asks kin which rows they are rather than spelling them.
               "white-space-collapse", "text-wrap-mode", "text-align",
-              "direction", "hyphens", "hyphenate-limit-chars", "text-transform", "unicode-bidi",
+              "direction", "hyphens", "hyphenate-limit-chars", "initial-letter", "text-transform", "unicode-bidi",
               "float", "position", "display",
               "border-top-style", "border-right-style",
               "border-bottom-style", "border-left-style",

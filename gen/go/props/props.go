@@ -1237,6 +1237,10 @@ func PropHyphenateLimitChars() int32 {
 	return 240
 }
 
+func PropInitialLetter() int32 {
+	return 244
+}
+
 func PropTextTransform() int32 {
 	return 458
 }

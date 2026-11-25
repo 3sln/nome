@@ -1061,6 +1061,7 @@
 (defn ^:pub ^I32 prop-direction [] (return 167))
 (defn ^:pub ^I32 prop-hyphens [] (return 241))
 (defn ^:pub ^I32 prop-hyphenate-limit-chars [] (return 240))
+(defn ^:pub ^I32 prop-initial-letter [] (return 244))
 (defn ^:pub ^I32 prop-text-transform [] (return 458))
 (defn ^:pub ^I32 prop-unicode-bidi [] (return 487))
 (defn ^:pub ^I32 prop-float [] (return 184))

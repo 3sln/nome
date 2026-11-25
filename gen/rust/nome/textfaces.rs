@@ -25,6 +25,7 @@ use crate::nome::urange::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 use crate::nome::varmath::*;
+use crate::nome::wm::*;
 
 pub fn tf_box_parents(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Every box's parent, -1 for the root: a box's children are a
@@ -1263,6 +1264,7 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nf: i32 = (faces).len() as i32;
+    let initial_count: i32 = ut_sparse_count(rows, us_initial_letter());
     let em: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     crate::port::cells_fill(em, node_count(nodes) * 7, 0);
@@ -1417,6 +1419,17 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         desc = lb_atomic_descent(hgt, 0, 0, 1);
                         lh = hgt;
                     }
+                }
+            }
+        }
+        if initial_count != 0 {
+            if ut_initial_pseudo(nodes, text, rows, el) >= 0 {
+                if ut_writing_mode(t, rows, el) == wm_horizontal_tb() {
+                    asc = 0;
+                    desc = 0;
+                    lh = 0;
+                    align = lb_baseline();
+                    shift = 0;
                 }
             }
         }

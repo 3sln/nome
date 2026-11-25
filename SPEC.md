@@ -3033,7 +3033,13 @@ inline and block children, stopping at a replaced element, an atomic inline, a
 `span` carrying only the declarations 2.5 lets the pseudo-element have; the
 `::before`'s content is searched first unless it is floated or positioned
 (D1263, 2.2.2), and a span this stage puts in a pseudo-element's content has
-its children boxed (`generated-subtrees`). Not yet: `initial-letter`.
+its children boxed (`generated-subtrees`).
+Horizontal alphabetic `::first-letter` can take `initial-letter` (D1328, CSS Inline 3).
+The text pass uses the surrounding cap height plus `N − 1` nominal line
+heights to size the initial, then places its baseline using the sink. The
+letter draws with its used size without contributing its own line-box metrics.
+The following lines in the paragraph wrap beside its ink edge. Raised and
+partially sunken initials shift the paragraph down as needed.
 Neither pseudo-element is generated for a flex or grid container
 (css-flexbox-1 4, D1276): its text is an anonymous item, and a generated span
 there would be an item of its own.

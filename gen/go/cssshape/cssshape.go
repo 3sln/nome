@@ -463,7 +463,7 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 	return 0
 }
 
-func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, sizes *port.Cells, letters *port.Cells, el int32, characterJustify int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, sizes *port.Cells, letters *port.Cells, el int32, characterJustify int32, initialFrom int32, initialTo int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
 	cpsV := cps.V
 	levelsV := levels.V
 	chfaceV := chface.V
@@ -484,7 +484,14 @@ func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 		var rtl int32 = 0
 		var q int32 = id + 6
 		var localCharacter int32 = 0
-		for (end < n) && ((chfaceV[end] == face) && (port.CellsAt(ids, end) == id)) {
+		var limit int32 = n
+		if start < initialTo {
+			limit = initialTo
+		}
+		if start < initialFrom {
+			limit = initialFrom
+		}
+		for (end < limit) && ((chfaceV[end] == face) && (port.CellsAt(ids, end) == id)) {
 			end += 1
 		}
 		end = para.PaLevelRunEnd(levels, start, end)

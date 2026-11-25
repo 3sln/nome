@@ -1242,6 +1242,7 @@ public static class Textfaces {
         nome.Port.Cells parents = nome.Port.NewCells();
         nome.Port.Cells up = nome.Port.NewCells();
         int nf = (faces).Length;
+        int initialCount = Usedtext.UtSparseCount(rows, Usedtext.UsInitialLetter());
         nome.Port.Cells em = nome.Port.NewCells();
         int b = 0;
         nome.Port.CellsFill(em, Dom.NodeCount(nodes) * 7, 0);
@@ -1396,6 +1397,17 @@ public static class Textfaces {
                             desc = Linebox.LbAtomicDescent(hgt, 0, 0, 1);
                             lh = hgt;
                         }
+                    }
+                }
+            }
+            if (initialCount != 0) {
+                if (Usedtext.UtInitialPseudo(nodes, text, rows, el) >= 0) {
+                    if (Usedtext.UtWritingMode(t, rows, el) == Wm.WmHorizontalTb()) {
+                        asc = 0;
+                        desc = 0;
+                        lh = 0;
+                        align = Linebox.LbBaseline();
+                        shift = 0;
                     }
                 }
             }

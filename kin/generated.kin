@@ -72,7 +72,7 @@
             [nome.selectors :refer [ps-before ps-after ps-marker ps-footnote-call ps-footnote-marker ps-first-letter ps-first-line]]
             [nome.firstletter :refer [fl-extent]]
             [nome.propname :refer [inherits row-list-style-image pf-name pf-name-len]]
-            [nome.props :refer [prop-float prop-position prop-content prop-display prop-width prop-height
+            [nome.props :refer [prop-float prop-position prop-content prop-display prop-width prop-height prop-initial-letter
                                 prop-list-style-type prop-counter-reset
                                 prop-counter-increment prop-counter-set
                                 prop-quotes prop-float prop-position prop-footnote-policy prop-footnote-display prop-bookmark-label
@@ -2270,9 +2270,8 @@
 ;; pseudo-element have are copied: font, colour and opacity, background,
 ;; margin, padding, border, `box-shadow`, `float`, `vertical-align`,
 ;; `line-height`, and the text decoration, transform, shadow and spacing
-;; properties. NOT YET: a first letter inside the originating element's
-;; `::before` (the element is passed over), `initial-letter`, and the
-;; language tailoring 2.2.1 asks for.
+;; properties and `initial-letter`. The first letter can come from the
+;; originating element's `::before`. Language tailoring in 2.2.1 remains open.
 
 (defn ^I32 gn-name-starts [^I32 prop ^I32 n ^I32 c0 ^I32 c1 ^I32 c2 ^I32 c3
                            ^I32 c4 ^I32 c5 ^I32 exact]
@@ -2297,6 +2296,7 @@
   (comment "`border`, `box-shadow`, `float`, `vertical-align`, `line-height`,")
   (comment "`text-decoration`, `text-transform`, `text-shadow`,")
   (comment "`letter-spacing`, `word-spacing`.")
+  (if (== prop (prop-initial-letter)) (return 1))
   (if (== (gn-name-starts prop 4 102 111 110 116 0 0 0) 1) (return 1))
   (if (== (gn-name-starts prop 5 99 111 108 111 114 0 1) 1) (return 1))
   (if (== (gn-name-starts prop 6 111 112 97 99 105 116 0) 1) (return 1))

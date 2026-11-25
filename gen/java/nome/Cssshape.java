@@ -424,7 +424,7 @@ public final class Cssshape {
         }
         return 0;
     }
-    public static int csShape(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells sizes, nome.Port.Cells letters, int el, int characterJustify, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
+    public static int csShape(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells sizes, nome.Port.Cells letters, int el, int characterJustify, int initialFrom, int initialTo, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
         nome.Port.Cells ids = nome.Port.newCells();
         nome.Port.Cells configs = nome.Port.newCells();
         nome.Port.Cells want = nome.Port.newCells();
@@ -441,7 +441,14 @@ public final class Cssshape {
             int rtl = 0;
             int q = id + 6;
             int localCharacter = 0;
-            while ((end < n) && ((nome.Port.cellsAt(chface, end) == face) && (nome.Port.cellsAt(ids, end) == id))) {
+            int limit = n;
+            if (start < initialTo) {
+                limit = initialTo;
+            }
+            if (start < initialFrom) {
+                limit = initialFrom;
+            }
+            while ((end < limit) && ((nome.Port.cellsAt(chface, end) == face) && (nome.Port.cellsAt(ids, end) == id))) {
                 end += 1;
             }
             end = Para.paLevelRunEnd(levels, start, end);

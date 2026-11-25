@@ -604,7 +604,7 @@
           (if (!= (bit-or (bytes-at v 2) 32) 105) (return 0))
           (if (!= (bit-or (bytes-at v 3) 32) 112) (return 0))
           (return 1)))
-    (if (or (== field 3) (>= field 21))
+    (if (or (== field 3) (and (>= field 21) (!= field 52)))
       (do (if (!= n 4) (return 0))
           (if (!= (bit-or (bytes-at v 0) 32) 97) (return 0))
           (if (!= (bit-or (bytes-at v 1) 32) 117) (return 0))
