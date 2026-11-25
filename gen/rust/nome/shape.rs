@@ -820,14 +820,37 @@ pub fn sh_arabic_joining(cps: &mut crate::port::Cells, mut actions: &mut crate::
     }
     return 0;
 }
-pub(crate) fn sh_script_table(b: &[u8], tbl: i32, script: i32) -> i32 {
+pub(crate) fn sh_tag_deva() -> i32 {
+    return 1684371041;
+}
+pub(crate) fn sh_tag_beng() -> i32 {
+    return 1650814567;
+}
+pub(crate) fn sh_tag_taml() -> i32 {
+    return 1952542060;
+}
+pub fn sh_indic_modern_tag(script: i32) -> i32 {
+    if script == sh_tag_deva() {
+        return 1684370994;
+    }
+    if script == sh_tag_beng() {
+        return 1651402546;
+    }
+    if script == sh_tag_taml() {
+        return 1953328178;
+    }
+    return -1;
+}
+pub(crate) fn sh_script_table_with_fallback(b: &[u8], tbl: i32, script: i32, fallback_ok: i32) -> i32 {
     // The Script table for a tag, falling back to `DFLT` -- which is
     // what a font uses to say `everything else`. A font with neither is
     // a font with no lookups for this text, which is not an error.
     let sl: i32 = tbl + fb_u16(b, tbl + 4);
     let n: i32 = fb_u16(b, sl);
+    let modern_tag: i32 = sh_indic_modern_tag(script);
     let mut i: i32 = 0;
     let mut found: i32 = -1;
+    let mut modern: i32 = -1;
     let mut fallback: i32 = -1;
     while i < n {
         let rec: i32 = (sl + 2) + (i * 6);
@@ -835,15 +858,27 @@ pub(crate) fn sh_script_table(b: &[u8], tbl: i32, script: i32) -> i32 {
         if tag == script {
             found = sl + fb_u16(b, rec + 4);
         }
+        if (modern_tag >= 0) && (tag == modern_tag) {
+            modern = sl + fb_u16(b, rec + 4);
+        }
         if tag == sh_tag_dflt_script() {
             fallback = sl + fb_u16(b, rec + 4);
         }
         i += 1;
     }
+    if modern >= 0 {
+        return modern;
+    }
     if found >= 0 {
         return found;
     }
-    return fallback;
+    if fallback_ok == 1 {
+        return fallback;
+    }
+    return -1;
+}
+pub(crate) fn sh_script_table(b: &[u8], tbl: i32, script: i32) -> i32 {
+    return sh_script_table_with_fallback(b, tbl, script, 1);
 }
 pub(crate) fn sh_langsys(b: &[u8], script_off: i32, lang: i32) -> i32 {
     // The LangSys for a language tag, falling back to the script's
@@ -869,6 +904,18 @@ pub(crate) fn sh_langsys(b: &[u8], script_off: i32, lang: i32) -> i32 {
         return -1;
     }
     return script_off + d;
+}
+pub fn sh_indic_langsys(b: &[u8], tbl: i32, script: i32, lang: i32) -> i32 {
+    // A supported Indic script's own GSUB language system. The default
+    // script table is for ordinary shaping and never selects Indic.
+    if tbl < 0 {
+        return -1;
+    }
+    let st: i32 = sh_script_table_with_fallback(b, tbl, script, 0);
+    if st < 0 {
+        return -1;
+    }
+    return sh_langsys(b, st, lang);
 }
 pub fn sh_feature_supported(b: &[u8], script: i32, lang: i32, tag: i32) -> i32 {
     let tbl: i32 = sh_table(b, sh_tag_gsub());
@@ -2496,6 +2543,195 @@ pub(crate) fn sh_chain3(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::port::
     }
     return input + (sh_buffer_len(buf) - before);
 }
+pub(crate) fn sh_context_value(b: &[u8], classes: i32, glyph: i32) -> i32 {
+    if classes == -1 {
+        return glyph;
+    }
+    return sh_class_of(b, classes, glyph);
+}
+pub(crate) fn sh_context_classes(b: &[u8], st: i32, field: i32) -> i32 {
+    let off: i32 = fb_u16(b, st + field);
+    if off == 0 {
+        return 0;
+    }
+    return st + off;
+}
+pub(crate) fn sh_context_input(b: &[u8], flags: i32, buf: &mut crate::port::Cells, at: i32, classes: i32, codes: i32, count: i32, mut slots: &mut crate::port::Cells, mut ops: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(slots, 0);
+    crate::port::cells_push(slots, at);
+    let mut row: i32 = at;
+    let mut i: i32 = 1;
+    while i < count {
+        if sh_visit(ops) == 0 {
+            return -1;
+        }
+        row = sh_next_unskipped(b, buf, flags, row);
+        if row < 0 {
+            return -1;
+        }
+        if sh_context_value(b, classes, sh_glyph_at(buf, row)) != fb_u16(b, codes + ((i - 1) * 2)) {
+            return -1;
+        }
+        crate::port::cells_push(slots, row);
+        i += 1;
+    }
+    return row;
+}
+pub(crate) fn sh_context_rule(b: &[u8], flags: i32, st: i32, rule: i32, buf: &mut crate::port::Cells, at: i32, chain: i32, classes: i32, mut slots: &mut crate::port::Cells, mut ops: &mut crate::port::Cells) -> i32 {
+    let mut in_off: i32 = rule;
+    let mut start: i32 = at;
+    if chain == 1 {
+        let back: i32 = fb_u16(b, rule);
+        let back_classes: i32 = sh_context_classes(b, st, 4);
+        let mut i: i32 = 0;
+        while i < back {
+            if sh_visit(ops) == 0 {
+                return -1;
+            }
+            start = sh_prev_unskipped(b, buf, flags, start);
+            if start < 0 {
+                return -1;
+            }
+            if sh_context_value(b, back_classes, sh_glyph_at(buf, start)) != fb_u16(b, (rule + 2) + (i * 2)) {
+                return -1;
+            }
+            i += 1;
+        }
+        in_off = (rule + 2) + (back * 2);
+    }
+    let input: i32 = fb_u16(b, in_off);
+    let mut codes: i32 = in_off + 4;
+    if input <= 0 {
+        return -1;
+    }
+    if chain == 1 {
+        codes = in_off + 2;
+    }
+    let mut end: i32 = sh_context_input(b, flags, buf, at, classes, codes, input, slots, ops);
+    let mut records: i32 = codes + ((input - 1) * 2);
+    let mut count: i32 = fb_u16(b, in_off + 2);
+    if end < 0 {
+        return -1;
+    }
+    if chain == 1 {
+        let ahead_off: i32 = codes + ((input - 1) * 2);
+        let ahead: i32 = fb_u16(b, ahead_off);
+        let ahead_classes: i32 = sh_context_classes(b, st, 8);
+        let mut j: i32 = 0;
+        while j < ahead {
+            if sh_visit(ops) == 0 {
+                return -1;
+            }
+            end = sh_next_unskipped(b, buf, flags, end);
+            if end < 0 {
+                return -1;
+            }
+            if sh_context_value(b, ahead_classes, sh_glyph_at(buf, end)) != fb_u16(b, (ahead_off + 2) + (j * 2)) {
+                return -1;
+            }
+            j += 1;
+        }
+        let count_off: i32 = (ahead_off + 2) + (ahead * 2);
+        count = fb_u16(b, count_off);
+        records = count_off + 2;
+    }
+    crate::port::cells_push(slots, start);
+    crate::port::cells_push(slots, end);
+    crate::port::cells_push(slots, count);
+    return records;
+}
+pub(crate) fn sh_context_set(b: &[u8], flags: i32, st: i32, buf: &mut crate::port::Cells, at: i32, chain: i32, mut slots: &mut crate::port::Cells, mut ops: &mut crate::port::Cells) -> i32 {
+    let glyph: i32 = sh_glyph_at(buf, at);
+    let covered: i32 = sh_coverage(b, st + fb_u16(b, st + 2), glyph);
+    let fmt: i32 = fb_u16(b, st);
+    let mut classes: i32 = -1;
+    let mut index: i32 = covered;
+    let mut count_off: i32 = st + 4;
+    if covered < 0 {
+        return -1;
+    }
+    if sh_skipped(b, flags, glyph) == 1 {
+        return -1;
+    }
+    if fmt == 2 {
+        classes = sh_context_classes(b, st, 4);
+        count_off = st + 6;
+        if chain == 1 {
+            classes = sh_context_classes(b, st, 6);
+            count_off = st + 10;
+        }
+        index = sh_context_value(b, classes, glyph);
+    }
+    if index >= fb_u16(b, count_off) {
+        return -1;
+    }
+    let offset: i32 = fb_u16(b, (count_off + 2) + (index * 2));
+    if offset == 0 {
+        return -1;
+    }
+    let rules: i32 = st + offset;
+    let count: i32 = fb_u16(b, rules);
+    let mut r: i32 = 0;
+    while r < count {
+        if sh_visit(ops) == 0 {
+            return -1;
+        }
+        let rule: i32 = rules + fb_u16(b, (rules + 2) + (r * 2));
+        let records: i32 = sh_context_rule(b, flags, st, rule, buf, at, chain, classes, slots, ops);
+        if records >= 0 {
+            return records;
+        }
+        r += 1;
+    }
+    return -1;
+}
+pub(crate) fn sh_context_records(b: &[u8], tbl: i32, flags: i32, st: i32, mut buf: &mut crate::port::Cells, at: i32, value: i32, chain: i32, position: i32, mut ops: &mut crate::port::Cells) -> i32 {
+    let slots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let recs: i32 = sh_context_set(b, flags, st, buf, at, chain, slots, ops);
+    if recs < 0 {
+        return 0;
+    }
+    let inputs: i32 = crate::port::cells_len(slots) - 3;
+    let start: i32 = crate::port::cells_at(slots, inputs);
+    let end: i32 = crate::port::cells_at(slots, inputs + 1) + 1;
+    let limit: i32 = crate::port::cells_at(slots, inputs - 1) + 1;
+    let before: i32 = sh_buffer_len(buf);
+    let count: i32 = crate::port::cells_at(slots, inputs + 2);
+    let mut r: i32 = 0;
+    sh_mark_unsafe(buf, start, end);
+    while (r < count) && (sh_visit(ops) == 1) {
+        let record: i32 = recs + (r * 4);
+        let seq: i32 = fb_u16(b, record);
+        let lookup: i32 = fb_u16(b, record + 2);
+        if seq < inputs {
+            if sh_nest_enter(ops) == 1 {
+                let target: i32 = crate::port::cells_at(slots, seq);
+                let prior: i32 = sh_buffer_len(buf);
+                if position == 1 {
+                    sh_pos_at(b, tbl, lookup, buf, target, value, ops);
+                } else {
+                    sh_apply_at(b, tbl, lookup, buf, target, value, ops);
+                }
+                let change: i32 = sh_buffer_len(buf) - prior;
+                let mut i: i32 = seq + 1;
+                if change != 0 {
+                    while i < inputs {
+                        let shifted: i32 = crate::port::cells_at(slots, i) + change;
+                        if shifted <= target {
+                            crate::port::cells_set(slots, i, target);
+                        } else {
+                            crate::port::cells_set(slots, i, shifted);
+                        }
+                        i += 1;
+                    }
+                }
+                sh_nest_leave(ops);
+            }
+        }
+        r += 1;
+    }
+    return (limit - at) + (sh_buffer_len(buf) - before);
+}
 pub(crate) fn sh_apply_at(b: &[u8], tbl: i32, idx: i32, mut buf: &mut crate::port::Cells, at: i32, selection: i32, mut ops: &mut crate::port::Cells) -> i32 {
     // One lookup at one position. Answers how many glyphs of the buffer
     // it consumed, or 0 if it did not apply -- and the caller advances
@@ -2543,13 +2779,19 @@ pub(crate) fn sh_apply_at(b: &[u8], tbl: i32, idx: i32, mut buf: &mut crate::por
                 took = sh_ligature(b, flags, st, buf, at);
             }
             if ty == 5 {
-                if fb_u16(b, st) == 3 {
+                let context_format: i32 = fb_u16(b, st);
+                if context_format == 3 {
                     took = sh_context3(b, tbl, st, buf, at, selection, ops);
+                } else if (context_format == 1) || (context_format == 2) {
+                    took = sh_context_records(b, tbl, flags, st, buf, at, selection, 0, 0, ops);
                 }
             }
             if ty == 6 {
                 if fb_u16(b, st) == 1 {
                     took = sh_chain1(b, tbl, st, buf, at, selection, ops);
+                }
+                if fb_u16(b, st) == 2 {
+                    took = sh_context_records(b, tbl, flags, st, buf, at, selection, 1, 0, ops);
                 }
                 if fb_u16(b, st) == 3 {
                     took = sh_chain3(b, tbl, st, buf, at, selection, ops);
@@ -3186,6 +3428,9 @@ pub(crate) fn sh_pos_at(b: &[u8], tbl: i32, idx: i32, mut buf: &mut crate::port:
                 if fb_u16(b, st) == 1 {
                     took = sh_pos_chain1(b, tbl, st, buf, at, rtl, ops);
                 }
+                if fb_u16(b, st) == 2 {
+                    took = sh_context_records(b, tbl, flags, st, buf, at, rtl, 1, 1, ops);
+                }
                 if fb_u16(b, st) == 3 {
                     took = sh_chain_pos(b, tbl, flags, st, buf, at, rtl, ops);
                 }
@@ -3223,7 +3468,7 @@ pub(crate) fn sh_sub_primary(b: &[u8], lk: i32, j: i32) -> i32 {
         }
     }
     if ty == 8 {
-        if fb_u16(b, st) == 1 {
+        if (fb_u16(b, st) == 1) || (fb_u16(b, st) == 2) {
             return st + fb_u16(b, st + 2);
         }
         if fb_u16(b, st) == 3 {
@@ -4085,8 +4330,642 @@ pub(crate) fn sh_apply_legacy(b: &[u8], script: i32, lang: i32, want: &mut crate
     }
     return 0;
 }
-pub(crate) fn sh_shape_native(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, flip: i32, mut pd: &mut crate::port::Cells, f: i32) -> i32 {
-    sh_normalize(b, cps, norm, work);
+pub(crate) fn sh_bengali_class_of(cp: i32) -> i32 {
+    if (cp == 2480) || (cp == 2544) {
+        return 2;
+    }
+    if ((cp >= 2453) && (cp <= 2472)) || ((cp >= 2474) && (cp <= 2479)) {
+        return 1;
+    }
+    if (cp == 2482) || ((cp >= 2486) && (cp <= 2489)) {
+        return 1;
+    }
+    if (cp == 2524) || ((cp == 2525) || (cp == 2527)) {
+        return 1;
+    }
+    if cp == 2545 {
+        return 1;
+    }
+    if ((cp >= 2437) && (cp <= 2444)) || ((cp == 2447) || (cp == 2448)) {
+        return 3;
+    }
+    if (cp == 2451) || ((cp == 2452) || ((cp == 2528) || (cp == 2529))) {
+        return 3;
+    }
+    if (cp == 2432) || (cp == 2510) {
+        return 3;
+    }
+    if cp == 2509 {
+        return 4;
+    }
+    if cp == 2492 {
+        return 5;
+    }
+    if (cp == 2495) || ((cp == 2503) || (cp == 2504)) {
+        return 6;
+    }
+    if (cp == 2494) || ((cp == 2496) || (cp == 2519)) {
+        return 11;
+    }
+    if ((cp >= 2497) && (cp <= 2500)) || ((cp == 2530) || (cp == 2531)) {
+        return 7;
+    }
+    if (cp == 2507) || (cp == 2508) {
+        return 7;
+    }
+    if ((cp >= 2433) && (cp <= 2435)) || ((cp == 2556) || (cp == 2558)) {
+        return 8;
+    }
+    return 0;
+}
+pub(crate) fn sh_tamil_class_of(cp: i32) -> i32 {
+    if cp == 2992 {
+        return 2;
+    }
+    if (cp == 2965) || ((cp == 2972) || (((cp >= 2969) && (cp <= 2970)) || (((cp >= 2974) && (cp <= 2975)) || (((cp >= 2979) && (cp <= 2980)) || (((cp >= 2984) && (cp <= 2986)) || ((cp >= 2990) && (cp <= 3001))))))) {
+        return 1;
+    }
+    if ((cp >= 2949) && (cp <= 2954)) || (((cp >= 2958) && (cp <= 2960)) || ((cp >= 2962) && (cp <= 2964))) {
+        return 3;
+    }
+    if cp == 3021 {
+        return 4;
+    }
+    if (cp >= 3014) && (cp <= 3016) {
+        return 6;
+    }
+    if ((cp >= 3006) && (cp <= 3010)) || (((cp >= 3018) && (cp <= 3020)) || (cp == 3031)) {
+        return 7;
+    }
+    if cp == 2946 {
+        return 8;
+    }
+    return 0;
+}
+pub(crate) fn sh_indic_class_of(cp: i32, script: i32) -> i32 {
+    if cp == 8205 {
+        return 9;
+    }
+    if cp == 8204 {
+        return 10;
+    }
+    if (cp == 160) || (cp == 9676) {
+        return 3;
+    }
+    if (cp >= 2432) && (cp <= 2559) {
+        if script == sh_tag_beng() {
+            return sh_bengali_class_of(cp);
+        }
+    }
+    if (cp >= 2944) && (cp <= 3071) {
+        if script == sh_tag_taml() {
+            return sh_tamil_class_of(cp);
+        }
+    }
+    if cp == 2352 {
+        return 2;
+    }
+    if (cp >= 2325) && (cp <= 2361) {
+        return 1;
+    }
+    if (cp >= 2392) && (cp <= 2399) {
+        return 1;
+    }
+    if (cp >= 2424) && (cp <= 2431) {
+        return 1;
+    }
+    if (cp >= 2308) && (cp <= 2324) {
+        return 3;
+    }
+    if (cp == 2400) || (cp == 2401) {
+        return 3;
+    }
+    if (cp >= 2418) && (cp <= 2423) {
+        return 3;
+    }
+    if cp == 43262 {
+        return 3;
+    }
+    if cp == 2381 {
+        return 4;
+    }
+    if cp == 2364 {
+        return 5;
+    }
+    if (cp == 2367) || (cp == 2382) {
+        return 6;
+    }
+    if (cp >= 2362) && (cp <= 2383) {
+        if cp != 2365 {
+            return 7;
+        }
+    }
+    if (cp >= 2389) && (cp <= 2391) {
+        return 7;
+    }
+    if (cp == 2402) || ((cp == 2403) || (cp == 43263)) {
+        return 7;
+    }
+    if (cp >= 2304) && (cp <= 2307) {
+        return 8;
+    }
+    if (cp == 2385) || (cp == 2386) {
+        return 8;
+    }
+    if (cp >= 43232) && (cp <= 43249) {
+        return 8;
+    }
+    if ((cp >= 7376) && (cp <= 7393)) || ((cp >= 7412) && (cp <= 7417)) {
+        if sh_continues(cp) == 1 {
+            return 8;
+        }
+    }
+    return 0;
+}
+pub(crate) fn sh_indic_class_at(norm: &mut crate::port::Cells, i: i32, script: i32) -> i32 {
+    return sh_indic_class_of(crate::port::cells_at(norm, i * 2), script);
+}
+pub(crate) fn sh_indic_end(norm: &mut crate::port::Cells, from: i32, n: i32, script: i32) -> i32 {
+    // A halant can extend the syllable with another consonant.
+    // ZWNJ terminates it and ZWJ can request a half form.
+    let first: i32 = sh_indic_class_at(norm, from, script);
+    let mut i: i32 = from + 1;
+    let mut part: i32 = first;
+    if (first == 0) || ((first == 9) || (first == 10)) {
+        return i;
+    }
+    while i < n {
+        let next: i32 = sh_indic_class_at(norm, i, script);
+        if (next == 0) || (next == 3) {
+            return i;
+        }
+        if next <= 2 {
+            if (first > 3) || ((part != 4) && (part != 9)) {
+                return i;
+            }
+        }
+        if part == 4 {
+            if ((next >= 5) && (next <= 8)) || (next == 11) {
+                return i;
+            }
+        }
+        if next == 10 {
+            return i + 1;
+        }
+        part = next;
+        i += 1;
+    }
+    return i;
+}
+pub(crate) fn sh_indic_split_matras(b: &[u8], source: &mut crate::port::Cells, mut out: &mut crate::port::Cells, first: i32, last: i32) -> i32 {
+    // The split matras use their canonical left and right pieces even
+    // when cmap names the composite. Both keep its source cluster.
+    crate::port::cells_drop(out, 0);
+    let parts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(source) {
+        let cp: i32 = crate::port::cells_at(source, i);
+        let cluster: i32 = crate::port::cells_at(source, i + 1);
+        let mut right: i32 = cp;
+        if (cp >= first) && (cp <= last) {
+            crate::port::cells_drop(parts, 0);
+            nz_decompose_one(cp, parts);
+            if crate::port::cells_len(parts) == 2 {
+                let a: i32 = crate::port::cells_at(parts, 0);
+                let z: i32 = crate::port::cells_at(parts, 1);
+                if (glyph_for(b, a) > 0) && (glyph_for(b, z) > 0) {
+                    crate::port::cells_push(out, a);
+                    crate::port::cells_push(out, cluster);
+                    right = z;
+                }
+            }
+        }
+        crate::port::cells_push(out, right);
+        crate::port::cells_push(out, cluster);
+        i += 2;
+    }
+    return 0;
+}
+pub(crate) fn sh_indic_plan(b: &[u8], tbl: i32, ls: i32, want: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let r#where: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let req: i32 = fb_u16(b, ls + 2);
+    sh_where_start(r#where);
+    if req != 65535 {
+        sh_add_feature(b, tbl, req, want, out, r#where, 1);
+    }
+    sh_add_forced(b, tbl, ls, 1920365166, 0, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1819239276, 0, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1667460464, 0, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1853188980, 1, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1634429038, 2, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1919969382, 3, 2, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1919644262, 4, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1886545254, 5, 4, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1651275622, 6, 8, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1633842790, 7, 32, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1751215206, 8, 16, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1886614630, 9, 32, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1986098293, 10, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1667916660, 11, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1768843636, 12, 64, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1886545267, 12, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1633842803, 12, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1651275635, 12, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1886614643, 12, 1, want, out, r#where);
+    sh_add_forced(b, tbl, ls, 1751215214, 12, 1, want, out, r#where);
+    sh_add_common(b, tbl, ls, 1667329140, 12, want, out, r#where);
+    sh_add_common(b, tbl, ls, 1668049255, 12, want, out, r#where);
+    sh_add_common(b, tbl, ls, 1818847073, 12, want, out, r#where);
+    sh_add_common(b, tbl, ls, 1919707495, 12, want, out, r#where);
+    sh_add_common(b, tbl, ls, 1684826471, 12, want, out, r#where);
+    sh_sort_plan(out);
+    return 0;
+}
+pub(crate) fn sh_indic_stage(plan: &mut crate::port::Cells, stage: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(plan) {
+        if crate::port::cells_at(plan, i) == stage {
+            crate::port::cells_push(out, stage);
+            crate::port::cells_push(out, crate::port::cells_at(plan, i + 1));
+            crate::port::cells_push(out, crate::port::cells_at(plan, i + 2));
+        }
+        i += 3;
+    }
+    return 0;
+}
+pub(crate) fn sh_indic_apply(b: &[u8], tbl: i32, plan: &mut crate::port::Cells, mut buf: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(plan) > 0 {
+        sh_apply(b, tbl, plan, buf);
+        sh_reverse_subst(b, tbl, plan, buf);
+    }
+    return 0;
+}
+pub(crate) fn sh_indic_class(buf: &mut crate::port::Cells, i: i32) -> i32 {
+    return (sh_mask_at(buf, i) / 256) % 16;
+}
+pub(crate) fn sh_indic_append(mut out: &mut crate::port::Cells, buf: &mut crate::port::Cells, i: i32, mask: i32) -> i32 {
+    let mut f: i32 = 0;
+    while f < 10 {
+        crate::port::cells_push(out, crate::port::cells_at(buf, (i * 12) + f));
+        f += 1;
+    }
+    crate::port::cells_push(out, mask);
+    crate::port::cells_push(out, sh_unsafe_at(buf, i));
+    return 0;
+}
+pub(crate) fn sh_indic_glyph(mut out: &mut crate::port::Cells, glyph: i32, cl: i32, mask: i32) -> i32 {
+    let row: i32 = sh_buffer_len(out);
+    let mut f: i32 = 0;
+    while f < 12 {
+        crate::port::cells_push(out, 0);
+        f += 1;
+    }
+    sh_set_row(out, row, glyph, cl, 0, 0, 0, 0);
+    sh_set_attach(out, row, -1, 0);
+    sh_set_mask(out, row, mask);
+    return 0;
+}
+pub(crate) fn sh_indic_probe(b: &[u8], tbl: i32, plan: &mut crate::port::Cells, stage: i32, first: i32, second: i32, mask: i32, mut op: &mut crate::port::Cells, mut pair: &mut crate::port::Cells) -> i32 {
+    sh_indic_stage(plan, stage, op);
+    if crate::port::cells_len(op) == 0 {
+        return 0;
+    }
+    crate::port::cells_drop(pair, 0);
+    sh_indic_glyph(pair, first, 0, mask);
+    sh_indic_glyph(pair, second, 1, mask);
+    sh_indic_apply(b, tbl, op, pair);
+    if sh_buffer_len(pair) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_indic_base(b: &[u8], tbl: i32, plan: &mut crate::port::Cells, rows: &mut crate::port::Cells, start: i32, halant: i32, modern: i32, mut op: &mut crate::port::Cells, mut pair: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = sh_buffer_len(rows) - 1;
+    let mut base: i32 = start;
+    let mut seen_below: i32 = 0;
+    while i >= start {
+        let c: i32 = sh_indic_class(rows, i);
+        if (c >= 1) && (c <= 3) {
+            let g: i32 = sh_glyph_at(rows, i);
+            let mut first: i32 = halant;
+            let mut second: i32 = g;
+            base = i;
+            if i == start {
+                return i;
+            }
+            if modern == 0 {
+                first = g;
+                second = halant;
+            }
+            let below: i32 = sh_indic_probe(b, tbl, plan, 6, first, second, 8, op, pair);
+            if below == 1 {
+                seen_below = 1;
+            } else if (seen_below == 1) || ((sh_indic_probe(b, tbl, plan, 9, first, second, 32, op, pair) == 0) && (sh_indic_probe(b, tbl, plan, 5, first, second, 4, op, pair) == 0)) {
+                return base;
+            }
+        }
+        i -= 1;
+    }
+    return base;
+}
+pub(crate) fn sh_indic_initial(b: &[u8], tbl: i32, plan: &mut crate::port::Cells, rows: &mut crate::port::Cells, mut ordered: &mut crate::port::Cells, modern: i32, halant: i32, script: i32, mut op: &mut crate::port::Cells, mut pair: &mut crate::port::Cells) -> i32 {
+    let n: i32 = sh_buffer_len(rows);
+    let mut skip: i32 = 0;
+    let mut left: i32 = 0;
+    crate::port::cells_drop(ordered, 0);
+    if n == 0 {
+        return 0;
+    }
+    if n > 2 {
+        if (sh_indic_class(rows, 0) == 2) && ((sh_indic_class(rows, 1) == 4) && (sh_indic_class(rows, 2) <= 3)) {
+            if sh_indic_probe(b, tbl, plan, 3, sh_glyph_at(rows, 0), sh_glyph_at(rows, 1), 2, op, pair) == 1 {
+                skip = 2;
+            }
+        }
+    }
+    let base: i32 = sh_indic_base(b, tbl, plan, rows, skip, halant, modern, op, pair);
+    let mut pref: i32 = -1;
+    let mut i: i32 = base + 1;
+    while (i + 1) < n {
+        if pref == -1 {
+            if sh_indic_probe(b, tbl, plan, 5, sh_glyph_at(rows, i), sh_glyph_at(rows, i + 1), 4, op, pair) == 1 {
+                pref = i;
+            }
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < skip {
+        let reph_mask: i32 = sh_mask_at(rows, i) + 2;
+        sh_indic_append(ordered, rows, i, reph_mask);
+        i += 1;
+    }
+    i = skip;
+    while i < n {
+        if sh_indic_class(rows, i) == 6 {
+            let left_mask: i32 = sh_mask_at(rows, i);
+            sh_indic_append(ordered, rows, i, left_mask);
+            left += 1;
+        }
+        i += 1;
+    }
+    i = skip;
+    while i < n {
+        if sh_indic_class(rows, i) != 6 {
+            let mut mask: i32 = sh_mask_at(rows, i);
+            if i < base {
+                mask += 16;
+                if modern == 1 {
+                    mask += 8;
+                }
+            }
+            if i > base {
+                mask += 40;
+            }
+            if i == base {
+                mask += 4096;
+            }
+            if pref >= 0 {
+                if (i == pref) || (i == (pref + 1)) {
+                    mask += 4;
+                }
+            }
+            sh_indic_append(ordered, rows, i, mask);
+        }
+        i += 1;
+    }
+    if (left > 0) && (script != sh_tag_taml()) {
+        let ordered_end: i32 = sh_buffer_len(ordered);
+        sh_merge_clusters(ordered, skip, ordered_end);
+    }
+    return skip;
+}
+pub(crate) fn sh_indic_move(mut rows: &mut crate::port::Cells, from: i32, to: i32, mut temp: &mut crate::port::Cells) -> i32 {
+    if from == to {
+        return 0;
+    }
+    let mut dst: i32 = from;
+    let mut stride: i32 = 1;
+    if from < to {
+        sh_merge_clusters(rows, from, to + 1);
+    } else {
+        sh_merge_clusters(rows, to, from + 1);
+        stride = -1;
+    }
+    crate::port::cells_drop(temp, 0);
+    let row_mask: i32 = sh_mask_at(rows, from);
+    sh_indic_append(temp, rows, from, row_mask);
+    while dst != to {
+        sh_copy_row(rows, dst, dst + stride);
+        dst += stride;
+    }
+    let mut f: i32 = 0;
+    while f < 12 {
+        crate::port::cells_set(rows, (to * 12) + f, crate::port::cells_at(temp, f));
+        f += 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_indic_move_left_matra(mut rows: &mut crate::port::Cells, last: i32, merge: i32, mut temp: &mut crate::port::Cells) -> i32 {
+    // Rotate the complete left-matra group once. Returns its start
+    // after rotation, or -1 when no matra precedes the destination.
+    let mut start: i32 = 0;
+    let mut end: i32 = 0;
+    while (start <= last) && (sh_indic_class(rows, start) != 6) {
+        start += 1;
+    }
+    if start > last {
+        return -1;
+    }
+    end = start + 1;
+    while (end <= last) && (sh_indic_class(rows, end) == 6) {
+        end += 1;
+    }
+    if end > last {
+        return start;
+    }
+    if merge == 1 {
+        sh_merge_clusters(rows, start, last + 1);
+    }
+    crate::port::cells_drop(temp, 0);
+    let count: i32 = end - start;
+    let target: i32 = (last + 1) - count;
+    let mut i: i32 = start;
+    while i < end {
+        let kept_mask: i32 = sh_mask_at(rows, i);
+        sh_indic_append(temp, rows, i, kept_mask);
+        i += 1;
+    }
+    while i <= last {
+        sh_copy_row(rows, i - count, i);
+        i += 1;
+    }
+    let at: i32 = target * 12;
+    let mut f: i32 = 0;
+    while f < crate::port::cells_len(temp) {
+        crate::port::cells_set(rows, at + f, crate::port::cells_at(temp, f));
+        f += 1;
+    }
+    return target;
+}
+pub(crate) fn sh_indic_final(mut rows: &mut crate::port::Cells, reph: i32, halant: i32, initial: i32, script: i32, mut temp: &mut crate::port::Cells) -> i32 {
+    let n: i32 = sh_buffer_len(rows);
+    let mut base: i32 = -1;
+    let mut last_c: i32 = -1;
+    let mut i: i32 = 0;
+    while i < n {
+        if sh_mask_at(rows, i) >= 4096 {
+            base = i;
+        }
+        if (sh_indic_class(rows, i) >= 1) && (sh_indic_class(rows, i) <= 3) {
+            last_c = i;
+        }
+        i += 1;
+    }
+    if base < 0 {
+        base = last_c;
+    }
+    let mut last_h: i32 = -1;
+    let mut first_h: i32 = -1;
+    i = 1;
+    while i < base {
+        if sh_glyph_at(rows, i) == halant {
+            if first_h < 0 {
+                first_h = i;
+            }
+            if sh_indic_class(rows, i + 1) != 9 {
+                last_h = i;
+            }
+        }
+        i += 1;
+    }
+    if script == sh_tag_taml() {
+        if base > 0 {
+            let matra: i32 = sh_indic_move_left_matra(rows, base - 1, 0, temp);
+            if matra >= 0 {
+                sh_merge_clusters(rows, matra, base + 1);
+            }
+        }
+    } else if last_h > 0 {
+        sh_indic_move_left_matra(rows, last_h, 1, temp);
+    }
+    if (reph > 0) && (n > 1) {
+        if sh_indic_class(rows, 1) != 4 {
+            let mut end: i32 = n - 1;
+            while (end > 0) && ((sh_indic_class(rows, end) == 8) || ((script == sh_tag_beng()) && (sh_indic_class(rows, end) == 11))) {
+                end -= 1;
+            }
+            if first_h >= 0 {
+                end = first_h;
+                if sh_indic_class(rows, end + 1) == 9 {
+                    end += 1;
+                }
+            }
+            sh_indic_move(rows, 0, end, temp);
+            if (base > 0) && (base <= end) {
+                base -= 1;
+            }
+        }
+    }
+    i = base + 1;
+    while i < n {
+        if (sh_bit(sh_mask_at(rows, i), 4) == 1) && ((sh_indic_class(rows, i) == 4) && (sh_glyph_at(rows, i) != halant)) {
+            if sh_lig_id(rows, i) > 0 {
+                sh_indic_move(rows, i, base, temp);
+                i = n;
+            }
+        }
+        i += 1;
+    }
+    if (initial == 1) && (n > 0) {
+        if sh_indic_class(rows, 0) == 6 {
+            let init_mask: i32 = sh_mask_at(rows, 0) + 64;
+            sh_set_mask(rows, 0, init_mask);
+        }
+    }
+    return 0;
+}
+pub(crate) fn sh_indic_gsub(b: &[u8], tbl: i32, ls: i32, norm: &mut crate::port::Cells, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, modern: i32, script: i32) -> i32 {
+    let syllable: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ordered: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pair: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stage: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = crate::port::cells_len(norm) / 2;
+    let mut halant: i32 = glyph_for(b, 2381);
+    let mut from: i32 = 0;
+    let mut previous: i32 = 0;
+    if script == sh_tag_beng() {
+        halant = glyph_for(b, 2509);
+    }
+    if script == sh_tag_taml() {
+        halant = glyph_for(b, 3021);
+    }
+    sh_indic_plan(b, tbl, ls, want, plan);
+    crate::port::cells_drop(buf, 0);
+    while from < n {
+        let end: i32 = sh_indic_end(norm, from, n, script);
+        let category: i32 = sh_indic_class_at(norm, from, script);
+        let mut i: i32 = from;
+        let mut initial: i32 = 0;
+        crate::port::cells_drop(syllable, 0);
+        if ((category >= 4) && (category <= 8)) || (category == 11) {
+            let circle: i32 = glyph_for(b, 9676);
+            if circle > 0 {
+                sh_indic_glyph(syllable, circle, crate::port::cells_at(norm, (from * 2) + 1), 769);
+            }
+        }
+        while i < end {
+            let cp: i32 = crate::port::cells_at(norm, i * 2);
+            let cl: i32 = crate::port::cells_at(norm, (i * 2) + 1);
+            let at: i32 = sh_buffer_len(syllable);
+            sh_indic_glyph(syllable, glyph_for(b, cp), cl, 1 + (sh_indic_class_of(cp, script) * 256));
+            sh_set_hidden(syllable, at, sh_ignorable(cp));
+            i += 1;
+        }
+        let end_glyph: i32 = sh_buffer_len(syllable);
+        sh_mark_unsafe(syllable, 0, end_glyph);
+        sh_indic_stage(plan, 0, stage);
+        sh_indic_apply(b, tbl, stage, syllable);
+        if previous == 0 {
+            initial = 1;
+        }
+        let reph: i32 = sh_indic_initial(b, tbl, plan, syllable, ordered, modern, halant, script, stage, pair);
+        i = 1;
+        while i <= 11 {
+            sh_indic_stage(plan, i, stage);
+            sh_indic_apply(b, tbl, stage, ordered);
+            i += 1;
+        }
+        sh_indic_final(ordered, reph, halant, initial, script, pair);
+        let mut unsafe_start: i32 = 0;
+        if (sh_buffer_len(ordered) > 0) && (initial == 0) {
+            if sh_indic_class(ordered, 0) == 6 {
+                if (from > 0) && (sh_cluster_at(ordered, 0) > crate::port::cells_at(norm, (from * 2) - 1)) {
+                    unsafe_start = 1;
+                }
+            }
+        }
+        sh_indic_stage(plan, 12, stage);
+        sh_indic_apply(b, tbl, stage, ordered);
+        i = 0;
+        while i < sh_buffer_len(ordered) {
+            if sh_cluster_at(ordered, i) == sh_cluster_at(ordered, 0) {
+                sh_set_unsafe(ordered, i, unsafe_start);
+            }
+            sh_indic_append(buf, ordered, i, 1);
+            i += 1;
+        }
+        previous = category;
+        if sh_indic_class_at(norm, end - 1, script) == 10 {
+            previous = 0;
+        }
+        from = end;
+    }
+    return 0;
+}
+pub(crate) fn sh_generic_gsub(b: &[u8], gsub: i32, cps: &mut crate::port::Cells, norm: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, flip: i32, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, mut buf: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(buf, 0);
     let n: i32 = crate::port::cells_len(norm) / 2;
     let mut i: i32 = 0;
@@ -4124,7 +5003,6 @@ pub(crate) fn sh_shape_native(b: &[u8], cps: &mut crate::port::Cells, script: i3
             ji += 1;
         }
     }
-    let gsub: i32 = sh_table(b, sh_tag_gsub());
     if script == sh_tag_arab() {
         sh_plan_arabic(b, gsub, lang, want, plan);
     } else {
@@ -4132,6 +5010,36 @@ pub(crate) fn sh_shape_native(b: &[u8], cps: &mut crate::port::Cells, script: i3
     }
     sh_apply(b, gsub, plan, buf);
     sh_reverse_subst(b, gsub, plan, buf);
+    return 0;
+}
+pub(crate) fn sh_shape_native(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, flip: i32, mut pd: &mut crate::port::Cells, f: i32) -> i32 {
+    sh_normalize(b, cps, norm, work);
+    let gsub: i32 = sh_table(b, sh_tag_gsub());
+    let indic_tag: i32 = sh_indic_modern_tag(script);
+    let mut indic_ls: i32 = -1;
+    let mut modern: i32 = 0;
+    if (gsub >= 0) && ((indic_tag >= 0) && (flip == 0)) {
+        let st: i32 = sh_script_table_with_fallback(b, gsub, script, 0);
+        if st >= 0 {
+            indic_ls = sh_langsys(b, st, lang);
+            if st == sh_script_table_with_fallback(b, gsub, indic_tag, 0) {
+                modern = 1;
+            }
+        }
+    }
+    if indic_ls >= 0 {
+        if script == sh_tag_beng() {
+            sh_indic_split_matras(b, norm, work, 2507, 2508);
+            sh_indic_gsub(b, gsub, indic_ls, work, want, buf, plan, modern, script);
+        } else if script == sh_tag_taml() {
+            sh_indic_split_matras(b, norm, work, 3018, 3020);
+            sh_indic_gsub(b, gsub, indic_ls, work, want, buf, plan, modern, script);
+        } else {
+            sh_indic_gsub(b, gsub, indic_ls, norm, want, buf, plan, modern, script);
+        }
+    } else {
+        sh_generic_gsub(b, gsub, cps, norm, script, lang, want, flip, work, plan, buf);
+    }
     let gn: i32 = sh_buffer_len(buf);
     let mut gi: i32 = 0;
     while gi < gn {
@@ -4145,7 +5053,9 @@ pub(crate) fn sh_shape_native(b: &[u8], cps: &mut crate::port::Cells, script: i3
     let gpos: i32 = sh_table(b, sh_tag_gpos());
     sh_plan(b, gpos, script, lang, want, plan);
     sh_position_x(b, plan, buf, rtl, pd, f);
-    sh_zero_marks(b, buf);
+    if indic_ls < 0 {
+        sh_zero_marks(b, buf);
+    }
     sh_propagate(buf, rtl);
     sh_hide(b, buf);
     if rtl == 1 {
@@ -4515,11 +5425,17 @@ pub(crate) fn sh_cut_sub(b: &[u8], ty: i32, st: i32, g: i32, pos: i32, mut todo:
             return 0;
         }
         if ty == 5 {
+            if (fmt == 1) || (fmt == 2) {
+                return 1;
+            }
             if fmt == 3 {
                 return sh_cut_context3(b, st, g, todo);
             }
         }
         if ty == 6 {
+            if fmt == 2 {
+                return 1;
+            }
             if fmt == 1 {
                 return sh_cut_chain1(b, st, g, todo);
             }
@@ -4552,6 +5468,9 @@ pub(crate) fn sh_cut_sub(b: &[u8], ty: i32, st: i32, g: i32, pos: i32, mut todo:
         }
     }
     if ty == 8 {
+        if fmt == 2 {
+            return 1;
+        }
         if fmt == 1 {
             return sh_cut_chain1(b, st, g, todo);
         }
@@ -4698,7 +5617,7 @@ pub fn sh_cut_free(b: &[u8], script: i32, lang: i32, want: &mut crate::port::Cel
     if g <= 0 {
         return 0;
     }
-    if script == sh_tag_arab() {
+    if (script == sh_tag_arab()) || (sh_indic_modern_tag(script) >= 0) {
         return 0;
     }
     if sh_skipped(b, 8, g) == 1 {

@@ -14860,6 +14860,77 @@ func main() {
       }
     }
 
+    // Microsoft OpenType Indic shaping. HarfBuzz provides glyph IDs and
+    // positions for the unmodified D1324 Noto faces at their 1000-unit em.
+    type indicRow struct{ name, input, want string }
+    for _, script := range []struct {
+        name, lang string
+        rows []indicRow
+    }{
+        {"Devanagari", "hi", []indicRow{
+                {"pre-base matra", "कि", "607@0 25@259"},
+                {"half form and matra", "क्ति", "604@0 183@259 40@789"},
+                {"reph and mark positioning", "र्क", "25@0 181@541"},
+                {"reph after right matra", "र्का", "25@0 66@762 181@1021"},
+                {"contextual reph and above mark", "र्किं", "643@0 25@259 652@1021"},
+                {"rakaar ligature", "प्र", "274@0"},
+                {"ZWNJ inhibits the half form", "क्‌ष", "25@0 81@541 59@762"},
+                {"independent syllables", "किकि", "607@0 25@259 607@1021 25@1280"},
+                {"dotted circle", "ि", "67@0 134@259"},
+        }},
+        {"Bengali", "bn", []indicRow{
+            {"left matra", "কি", "55@0 20@266"},
+            {"conjunct and matra", "ক্তি", "492@0 287@266"},
+            {"reph before right matra", "র্কো", "450@0 20@346 131@933 54@1153"},
+            {"split au matra", "কৌ", "450@0 20@346 67@1153"},
+            {"post-base ya", "ক্য", "20@0 202@807"},
+        }},
+        {"Tamil", "ta", []indicRow{
+            {"left vowel sign", "கெ", "46@0 18@901"},
+            {"long split vowel", "கோ", "47@0 18@720 41@1545"},
+            {"halant before left vowel", "க்கெ", "77@0 46@825 18@1726"},
+            {"sri ligature", "ஸ்ரீ", "163@0"},
+        }},
+    } {
+        label := "Indic " + script.name
+        if filter != "" && !strings.Contains(label, filter) { continue }
+        font, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSans"+script.name+"-Regular.ttf"))
+        if err != nil { panic(err) }
+        cfg := nomeapi.NewConfig()
+        cfg.BaseURL = "https://indic.test/"
+        cfg.Resolver("https", func(string) resources.Outcome {
+            return resources.Outcome{Kind: resources.Found, Bytes: font}
+        })
+        e := nomeapi.New(cfg)
+        for _, row := range script.rows {
+            html := `<style>@font-face{font-family:Indic;src:url(dev.ttf)}
+                body{margin:0;font:1000px/1000px Indic}</style><body lang=` + script.lang + `>` + row.input
+            medium := nomeapi.Medium{Inline: 4000*64, FirstRoom: 2000*64, NextRoom: 2000*64}
+            d := e.Expand(html)
+            d.Resolve(e)
+            pr := e.Project(d, medium)
+            tape := port.NewCells()
+            pr.DisplayList(e, d, 0, tape)
+            var glyphs []string
+            var origin int32
+            for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+                if op := displaylist.DlOp(tape, at); op != displaylist.DlGlyphs() && op != 29 { continue }
+                for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
+                    x := displaylist.DlGlyphX(tape, at, g)
+                    if len(glyphs) == 0 { origin = x }
+                    glyphs = append(glyphs, fmt.Sprintf("%d@%d", displaylist.DlGlyphId(tape, at, g), (x-origin)/64))
+                }
+            }
+            check(label+": "+row.name, strings.Join(glyphs, " "), row.want)
+            switch row.name {
+            case "half form and matra", "reph before right matra", "long split vowel":
+                operations := inflated(e.Render(html, medium))
+                actual := []byte("/ActualText " + pdfWideText(row.input))
+                check(label+": PDF retains logical source", fmt.Sprint(bytes.Contains(operations, actual)), "true")
+            }
+        }
+    }
+
     // D1175: Text Decoration3 4/5.1. Shadow copies retain original glyph ids;
     // independent unshadowed origins let CSS px*64 predict their displacement.
     {

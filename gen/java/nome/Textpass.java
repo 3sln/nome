@@ -1662,6 +1662,39 @@ public final class Textpass {
         Ellipsis.elRestore(ellipsisPlan, buf);
         return 0;
     }
+    public static int tpIndicSource(byte[][] faces, nome.Port.Cells scripts, nome.Port.Cells chface) {
+        // An Indic syllable can have several glyphs at one source cluster.
+        // The paragraph records that source for the ActualText paint path.
+        int from = 0;
+        int row = 0;
+        int last = nome.Port.cellsLen(scripts);
+        while (row < last) {
+            int end = nome.Port.cellsAt(scripts, row);
+            int scriptCode = nome.Port.cellsAt(scripts, row + 1);
+            if ((scriptCode != Script.scLatin()) && (scriptCode != Script.scCommon())) {
+                int tag = Script.scOtTag(scriptCode);
+                if (Shape.shIndicModernTag(tag) >= 0) {
+                    int i = from;
+                    int previous = -1;
+                    while (i < end) {
+                        int face = nome.Port.cellsAt(chface, i);
+                        if (face != previous) {
+                            byte[] font = (faces)[face];
+                            int tbl = Shape.shTable(font, Shape.shTagGsub());
+                            if (Shape.shIndicLangsys(font, tbl, tag, tpLangDflt()) >= 0) {
+                                return 1;
+                            }
+                            previous = face;
+                        }
+                        i += 1;
+                    }
+                }
+            }
+            from = end;
+            row += 2;
+        }
+        return 0;
+    }
     public static int tpParagraph(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, int b, int root, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells consumed, nome.Port.Cells trace, nome.Port.Cells rects, int cut, int amin, int amax) {
         // Paragraph `b`: its lines into `lines` and `heights`, its height
         // into the model where it is `auto`, its baselines, its atomics'
@@ -1796,6 +1829,9 @@ public final class Textpass {
             Cssshape.csShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, characterJustify, buf, precision, pd, wc);
         } else {
             tpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision);
+        }
+        if (featureMode == 0) {
+            featureMode = tpIndicSource(faces, scripts, chface);
         }
         // EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
         // INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE

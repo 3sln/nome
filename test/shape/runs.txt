@@ -1181,3 +1181,177 @@ Arab dflt - 0660 0661 0662
 Arab dflt - 0628 0660 0628
 Arab dflt - 0041 0628 0042
 Arab dflt - 0628 0041 0628
+
+@font NotoSansDevanagari-Regular.ttf
+# Indic Devanagari pre-base matra
+Deva dflt - 0915 093F
+# Indic Devanagari half form and matra
+Deva dflt - 0915 094D 0924 093F
+# Indic Devanagari reph
+Deva dflt - 0930 094D 0915
+# Indic Devanagari reph follows right matra
+Deva dflt - 0930 094D 0915 093E
+# Indic Devanagari rakaar
+Deva dflt - 092A 094D 0930
+# Indic Devanagari ZWNJ blocks half
+Deva dflt - 0915 094D 200C 0937
+# Indic Devanagari ZWJ requests half
+Deva dflt - 0915 094D 200D 0937
+# Indic Devanagari separate syllables
+Deva dflt - 0915 093F 0915 093F
+# Indic Devanagari detached matra
+Deva dflt - 093F
+# Indic Devanagari nukta
+Deva dflt - 0915 093C 093F
+# Indic Devanagari reph and above mark
+Deva dflt - 0930 094D 0915 093F 0902
+# Indic Devanagari consecutive half forms and rakaar
+Deva dflt - 0915 094D 0938 094D 0924 094D 0930
+
+@font NotoSansBengali-Regular.ttf
+# Indic Bengali left matra
+Beng dflt - 0995 09BF
+# Indic Bengali conjunct and matra
+Beng dflt - 0995 09CD 09A4 09BF
+# Indic Bengali reph
+Beng dflt - 09B0 09CD 0995
+# Indic Bengali reph and split matra
+Beng dflt - 09B0 09CD 0995 09CB
+# Indic Bengali split o
+Beng dflt - 0995 09CB
+# Indic Bengali split au
+Beng dflt - 0995 09CC
+# Indic Bengali rakaar
+Beng dflt - 0995 09CD 09B0
+# Indic Bengali below-base ya
+Beng dflt - 0995 09CD 09AF
+# Indic Bengali akhand and left matra
+Beng dflt - 0995 09CD 09B7 09BF
+# Indic Bengali dotted circle
+Beng dflt - 09BF
+# Indic Bengali ZWNJ
+Beng dflt - 0995 09CD 200C 09B7
+
+@font NotoSansDevanagari-Regular.ttf
+# Indic word or cluster नमस्ते
+Deva dflt - 0928 092E 0938 094D 0924 0947
+# Indic word or cluster हिन्दी
+Deva dflt - 0939 093F 0928 094D 0926 0940
+# Indic word or cluster श्रद्धा
+Deva dflt - 0936 094D 0930 0926 094D 0927 093E
+# Indic word or cluster दृष्टि
+Deva dflt - 0926 0943 0937 094D 091F 093F
+# Indic word or cluster प्रार्थना
+Deva dflt - 092A 094D 0930 093E 0930 094D 0925 0928 093E
+# Indic word or cluster कर्म
+Deva dflt - 0915 0930 094D 092E
+# Indic word or cluster वृक्ष
+Deva dflt - 0935 0943 0915 094D 0937
+# Indic word or cluster स्वास्थ्य
+Deva dflt - 0938 094D 0935 093E 0938 094D 0925 094D 092F
+# Indic word or cluster कर्ता
+Deva dflt - 0915 0930 094D 0924 093E
+# Indic word or cluster कृष्ण
+Deva dflt - 0915 0943 0937 094D 0923
+# Indic word or cluster संस्कृत
+Deva dflt - 0938 0902 0938 094D 0915 0943 0924
+# Indic word or cluster श्री
+Deva dflt - 0936 094D 0930 0940
+# Indic word or cluster क्षेत्र
+Deva dflt - 0915 094D 0937 0947 0924 094D 0930
+# Indic word or cluster क़ीमत
+Deva dflt - 0915 093C 0940 092E 0924
+# Indic word or cluster ज्ञात
+Deva dflt - 091C 094D 091E 093E 0924
+# Indic word or cluster संगीत
+Deva dflt - 0938 0902 0917 0940 0924
+# Indic word or cluster स्त्री
+Deva dflt - 0938 094D 0924 094D 0930 0940
+# Indic word or cluster हृदय
+Deva dflt - 0939 0943 0926 092F
+# Indic word or cluster आँख
+Deva dflt - 0906 0901 0916
+# Indic word or cluster स्तम्भ
+Deva dflt - 0938 094D 0924 092E 094D 092D
+# Indic word or cluster निर्माण
+Deva dflt - 0928 093F 0930 094D 092E 093E 0923
+# Indic word or cluster स्मृति
+Deva dflt - 0938 094D 092E 0943 0924 093F
+# Indic word or cluster र्व्यु
+Deva dflt - 0930 094D 0935 094D 092F 0941
+# Indic word or cluster रे फ़ाइल
+Deva dflt - 0930 0947 0020 092B 093C 093E 0907 0932
+# Indic word or cluster क्ि
+Deva dflt - 0915 094D 093F
+# Indic word or cluster किि
+Deva dflt - 0915 093F 093F
+# Indic word or cluster र्‍क
+Deva dflt - 0930 094D 200D 0915
+# Indic word or cluster र्द्मि
+Deva dflt - 0930 094D 0926 094D 092E 093F
+# Indic word or cluster र्ध्मि
+Deva dflt - 0930 094D 0927 094D 092E 093F
+# Indic word or cluster त्क्‌
+Deva dflt - 0924 094D 0915 094D 200C
+# Indic word or cluster स्मित
+Deva dflt - 0938 094D 092E 093F 0924
+
+@font NotoSansBengali-Regular.ttf
+# Indic word or cluster বাংলা
+Beng dflt - 09AC 09BE 0982 09B2 09BE
+# Indic word or cluster নমস্কার
+Beng dflt - 09A8 09AE 09B8 09CD 0995 09BE 09B0
+# Indic word or cluster শক্তি
+Beng dflt - 09B6 0995 09CD 09A4 09BF
+# Indic word or cluster কর্ম
+Beng dflt - 0995 09B0 09CD 09AE
+# Indic word or cluster বর্ণ
+Beng dflt - 09AC 09B0 09CD 09A3
+# Indic word or cluster যুক্তাক্ষর
+Beng dflt - 09AF 09C1 0995 09CD 09A4 09BE 0995 09CD 09B7 09B0
+# Indic word or cluster পৃথিবী
+Beng dflt - 09AA 09C3 09A5 09BF 09AC 09C0
+# Indic word or cluster জ্ঞান
+Beng dflt - 099C 09CD 099E 09BE 09A8
+# Indic word or cluster বিশ্ব
+Beng dflt - 09AC 09BF 09B6 09CD 09AC
+# Indic word or cluster স্বাস্থ্য
+Beng dflt - 09B8 09CD 09AC 09BE 09B8 09CD 09A5 09CD 09AF
+# Indic word or cluster শিক্ষার্থী
+Beng dflt - 09B6 09BF 0995 09CD 09B7 09BE 09B0 09CD 09A5 09C0
+# Indic word or cluster শ্রদ্ধা
+Beng dflt - 09B6 09CD 09B0 09A6 09CD 09A7 09BE
+# Indic word or cluster ৎক
+Beng dflt - 09CE 0995
+# Indic word or cluster র্‍ক
+Beng dflt - 09B0 09CD 200D 0995
+# Indic word or cluster দেশ
+Beng dflt - 09A6 09C7 09B6
+# Indic word or cluster যদি
+Beng dflt - 09AF 09A6 09BF
+# Indic word or cluster মুদ্রণ
+Beng dflt - 09AE 09C1 09A6 09CD 09B0 09A3
+# Indic word or cluster প্রযুক্তি
+Beng dflt - 09AA 09CD 09B0 09AF 09C1 0995 09CD 09A4 09BF
+
+@font NotoSansTamil-Regular.ttf
+# Indic Tamil left vowel sign
+Taml dflt - 0B95 0BC6
+# Indic Tamil short split vowel
+Taml dflt - 0B95 0BCA
+# Indic Tamil long split vowel
+Taml dflt - 0B95 0BCB
+# Indic Tamil au split vowel
+Taml dflt - 0B95 0BCC
+# Indic Tamil conjunct vowel
+Taml dflt - 0B95 0BC1
+# Indic Tamil explicit halant before left vowel
+Taml dflt - 0B95 0BCD 0B95 0BC6
+# Indic Tamil akhand conjunct before left vowel
+Taml dflt - 0B95 0BCD 0BB7 0BC6
+# Indic Tamil sri akhand
+Taml dflt - 0BB8 0BCD 0BB0 0BC0
+# Indic Tamil dotted circle
+Taml dflt - 0BC6
+# Indic Tamil word
+Taml dflt - 0BA4 0BAE 0BBF 0BB4 0BCD

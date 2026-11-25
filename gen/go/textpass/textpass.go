@@ -1806,6 +1806,42 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	return 0
 }
 
+func tpIndicSource(faces [][]byte, scripts *port.Cells, chface *port.Cells) int32 {
+	scriptsV := scripts.V
+	chfaceV := chface.V
+	// An Indic syllable can have several glyphs at one source cluster.
+	// The paragraph records that source for the ActualText paint path.
+	var from int32 = 0
+	var row int32 = 0
+	var last int32 = int32(len(scriptsV))
+	for row < last {
+		var end int32 = scriptsV[row]
+		var scriptCode int32 = scriptsV[row+1]
+		if (scriptCode != script.ScLatin()) && (scriptCode != script.ScCommon()) {
+			var tag int32 = script.ScOtTag(scriptCode)
+			if shape.ShIndicModernTag(tag) >= 0 {
+				var i int32 = from
+				var previous int32 = -1
+				for i < end {
+					var face int32 = chfaceV[i]
+					if face != previous {
+						var font []byte = (faces)[face]
+						var tbl int32 = shape.ShTable(font, shape.ShTagGsub())
+						if shape.ShIndicLangsys(font, tbl, tag, TpLangDflt()) >= 0 {
+							return 1
+						}
+						previous = face
+					}
+					i += 1
+				}
+			}
+		}
+		from = end
+		row += 2
+	}
+	return 0
+}
+
 func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, cut int32, amin int32, amax int32) int32 {
 	// Paragraph `b`: its lines into `lines` and `heights`, its height
 	// into the model where it is `auto`, its baselines, its atomics'
@@ -1940,6 +1976,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		cssshape.CsShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, characterJustify, buf, precision, pd, wc)
 	} else {
 		TpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision)
+	}
+	if featureMode == 0 {
+		featureMode = tpIndicSource(faces, scripts, chface)
 	}
 	// EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
 	// INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE

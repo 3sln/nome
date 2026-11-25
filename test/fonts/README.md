@@ -204,3 +204,19 @@ fontTools here, and HarfBuzz's subsetter keeps the variation tables:
 The oracle is HarfBuzz, run: `hb-shape --variations=…` for advances and
 kerning, `hb-subset --instance=…` for every instanced outline and metric
 (nome's instance agrees to within one font unit).
+
+### Noto Sans Indic fixtures
+
+The three unmodified Noto Sans faces use the SIL Open Font License 1.1
+in `NotoSansIndic-OFL.txt`. Devanagari and Bengali are the D1324
+font-pack faces. Tamil comes from the same upstream `noto-fonts` revision,
+`ffebf8c1ee449e544955a7e813c54f9b73848eac`.
+
+| File | SHA-256 |
+| --- | --- |
+| `NotoSansDevanagari-Regular.ttf` | `385e78e6359a9d88a0f243d53b1209d7548361ba2194e2b9ec779bcaa7e8949d` |
+| `NotoSansBengali-Regular.ttf` | `6300c5370cd688b0641343de4c786de6d412bb6c578d129dae75e93a0322dcab` |
+| `NotoSansTamil-Regular.ttf` | `6532db33b8b264abe3a098a40619feb489b5ddf5ab1d2b46e72b51eeb548001b` |
+
+The shaping and engine gates use them to exercise Indic syllables,
+OpenType script selection, and contextual substitutions and positioning.

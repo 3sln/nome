@@ -1103,6 +1103,24 @@ This stage owns:
   own run: a joiner whose level or face differs from its neighbour's ends the
   run, and context across a run's edge is not carried (parked).
 
+  **Indic syllables.** Left-to-right Devanagari, Bengali and Tamil runs select
+  the modern OpenType script tables (`dev2`, `bng2`, `tml2`) when present,
+  with the legacy script tag as a fallback. Unicode character classes divide
+  the run into orthographic syllables. Each syllable chooses its base using
+  the face's below-base, post-base and pre-base forms. The GSUB plan applies
+  localized forms, then `nukt`, `akhn`, `rphf`, `rkrf`, `pref`, `blwf`,
+  `abvf`, `half`, `pstf`, `vatu` and `cjct` in separate stages. After
+  final reordering, `pres`, `abvs`, `blws`, `psts` and `haln` share
+  a pass in lookup order. Bengali and Tamil split
+  vowel signs carry one source cluster across both pieces. Detached marks
+  can use the face's dotted circle. The paragraph keeps source clusters and
+  unsafe line boundaries. PDF `ActualText` carries the logical source when
+  the glyph run needs a cluster-level mapping. Paragraph shaping currently
+  selects the default OpenType language system.
+  [Devanagari](https://learn.microsoft.com/en-us/typography/script-development/devanagari),
+  [Bengali](https://learn.microsoft.com/en-us/typography/script-development/bengali),
+  [Tamil](https://learn.microsoft.com/en-us/typography/script-development/tamil).
+
   **Normalization comes first and it is not optional.** HarfBuzz normalizes a
   buffer before it applies a single lookup, so `e` followed by U+0301 shapes as
   the one glyph `eacute`; a shaper that skipped it would disagree with every

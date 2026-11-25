@@ -866,14 +866,41 @@ func ShArabicJoining(cps *port.Cells, actions *port.Cells) int32 {
 	return 0
 }
 
-func shScriptTable(b []byte, tbl int32, script int32) int32 {
+func shTagDeva() int32 {
+	return 1684371041
+}
+
+func shTagBeng() int32 {
+	return 1650814567
+}
+
+func shTagTaml() int32 {
+	return 1952542060
+}
+
+func ShIndicModernTag(script int32) int32 {
+	if script == shTagDeva() {
+		return 1684370994
+	}
+	if script == shTagBeng() {
+		return 1651402546
+	}
+	if script == shTagTaml() {
+		return 1953328178
+	}
+	return -1
+}
+
+func shScriptTableWithFallback(b []byte, tbl int32, script int32, fallbackOk int32) int32 {
 	// The Script table for a tag, falling back to `DFLT` -- which is
 	// what a font uses to say `everything else`. A font with neither is
 	// a font with no lookups for this text, which is not an error.
 	var sl int32 = tbl + fontbytes.FbU16(b, tbl+4)
 	var n int32 = fontbytes.FbU16(b, sl)
+	var modernTag int32 = ShIndicModernTag(script)
 	var i int32 = 0
 	var found int32 = -1
+	var modern int32 = -1
 	var fallback int32 = -1
 	for i < n {
 		var rec int32 = (sl + 2) + (i * 6)
@@ -881,15 +908,28 @@ func shScriptTable(b []byte, tbl int32, script int32) int32 {
 		if tag == script {
 			found = sl + fontbytes.FbU16(b, rec+4)
 		}
+		if (modernTag >= 0) && (tag == modernTag) {
+			modern = sl + fontbytes.FbU16(b, rec+4)
+		}
 		if tag == ShTagDfltScript() {
 			fallback = sl + fontbytes.FbU16(b, rec+4)
 		}
 		i += 1
 	}
+	if modern >= 0 {
+		return modern
+	}
 	if found >= 0 {
 		return found
 	}
-	return fallback
+	if fallbackOk == 1 {
+		return fallback
+	}
+	return -1
+}
+
+func shScriptTable(b []byte, tbl int32, script int32) int32 {
+	return shScriptTableWithFallback(b, tbl, script, 1)
 }
 
 func shLangsys(b []byte, scriptOff int32, lang int32) int32 {
@@ -916,6 +956,19 @@ func shLangsys(b []byte, scriptOff int32, lang int32) int32 {
 		return -1
 	}
 	return scriptOff + d
+}
+
+func ShIndicLangsys(b []byte, tbl int32, script int32, lang int32) int32 {
+	// A supported Indic script's own GSUB language system. The default
+	// script table is for ordinary shaping and never selects Indic.
+	if tbl < 0 {
+		return -1
+	}
+	var st int32 = shScriptTableWithFallback(b, tbl, script, 0)
+	if st < 0 {
+		return -1
+	}
+	return shLangsys(b, st, lang)
 }
 
 func ShFeatureSupported(b []byte, script int32, lang int32, tag int32) int32 {
@@ -2670,6 +2723,201 @@ func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selectio
 	return input + (ShBufferLen(buf) - before)
 }
 
+func shContextValue(b []byte, classes int32, glyph int32) int32 {
+	if classes == -1 {
+		return glyph
+	}
+	return ShClassOf(b, classes, glyph)
+}
+
+func shContextClasses(b []byte, st int32, field int32) int32 {
+	var off int32 = fontbytes.FbU16(b, st+field)
+	if off == 0 {
+		return 0
+	}
+	return st + off
+}
+
+func shContextInput(b []byte, flags int32, buf *port.Cells, at int32, classes int32, codes int32, count int32, slots *port.Cells, ops *port.Cells) int32 {
+	port.CellsDrop(slots, 0)
+	port.CellsPush(slots, at)
+	var row int32 = at
+	var i int32 = 1
+	for i < count {
+		if ShVisit(ops) == 0 {
+			return -1
+		}
+		row = shNextUnskipped(b, buf, flags, row)
+		if row < 0 {
+			return -1
+		}
+		if shContextValue(b, classes, ShGlyphAt(buf, row)) != fontbytes.FbU16(b, codes+((i-1)*2)) {
+			return -1
+		}
+		port.CellsPush(slots, row)
+		i += 1
+	}
+	return row
+}
+
+func shContextRule(b []byte, flags int32, st int32, rule int32, buf *port.Cells, at int32, chain int32, classes int32, slots *port.Cells, ops *port.Cells) int32 {
+	var inOff int32 = rule
+	var start int32 = at
+	if chain == 1 {
+		var back int32 = fontbytes.FbU16(b, rule)
+		var backClasses int32 = shContextClasses(b, st, 4)
+		var i int32 = 0
+		for i < back {
+			if ShVisit(ops) == 0 {
+				return -1
+			}
+			start = shPrevUnskipped(b, buf, flags, start)
+			if start < 0 {
+				return -1
+			}
+			if shContextValue(b, backClasses, ShGlyphAt(buf, start)) != fontbytes.FbU16(b, (rule+2)+(i*2)) {
+				return -1
+			}
+			i += 1
+		}
+		inOff = (rule + 2) + (back * 2)
+	}
+	var input int32 = fontbytes.FbU16(b, inOff)
+	var codes int32 = inOff + 4
+	if input <= 0 {
+		return -1
+	}
+	if chain == 1 {
+		codes = inOff + 2
+	}
+	var end int32 = shContextInput(b, flags, buf, at, classes, codes, input, slots, ops)
+	var records int32 = codes + ((input - 1) * 2)
+	var count int32 = fontbytes.FbU16(b, inOff+2)
+	if end < 0 {
+		return -1
+	}
+	if chain == 1 {
+		var aheadOff int32 = codes + ((input - 1) * 2)
+		var ahead int32 = fontbytes.FbU16(b, aheadOff)
+		var aheadClasses int32 = shContextClasses(b, st, 8)
+		var j int32 = 0
+		for j < ahead {
+			if ShVisit(ops) == 0 {
+				return -1
+			}
+			end = shNextUnskipped(b, buf, flags, end)
+			if end < 0 {
+				return -1
+			}
+			if shContextValue(b, aheadClasses, ShGlyphAt(buf, end)) != fontbytes.FbU16(b, (aheadOff+2)+(j*2)) {
+				return -1
+			}
+			j += 1
+		}
+		var countOff int32 = (aheadOff + 2) + (ahead * 2)
+		count = fontbytes.FbU16(b, countOff)
+		records = countOff + 2
+	}
+	port.CellsPush(slots, start)
+	port.CellsPush(slots, end)
+	port.CellsPush(slots, count)
+	return records
+}
+
+func shContextSet(b []byte, flags int32, st int32, buf *port.Cells, at int32, chain int32, slots *port.Cells, ops *port.Cells) int32 {
+	var glyph int32 = ShGlyphAt(buf, at)
+	var covered int32 = shCoverage(b, st+fontbytes.FbU16(b, st+2), glyph)
+	var fmt int32 = fontbytes.FbU16(b, st)
+	var classes int32 = -1
+	var index int32 = covered
+	var countOff int32 = st + 4
+	if covered < 0 {
+		return -1
+	}
+	if ShSkipped(b, flags, glyph) == 1 {
+		return -1
+	}
+	if fmt == 2 {
+		classes = shContextClasses(b, st, 4)
+		countOff = st + 6
+		if chain == 1 {
+			classes = shContextClasses(b, st, 6)
+			countOff = st + 10
+		}
+		index = shContextValue(b, classes, glyph)
+	}
+	if index >= fontbytes.FbU16(b, countOff) {
+		return -1
+	}
+	var offset int32 = fontbytes.FbU16(b, (countOff+2)+(index*2))
+	if offset == 0 {
+		return -1
+	}
+	var rules int32 = st + offset
+	var count int32 = fontbytes.FbU16(b, rules)
+	var r int32 = 0
+	for r < count {
+		if ShVisit(ops) == 0 {
+			return -1
+		}
+		var rule int32 = rules + fontbytes.FbU16(b, (rules+2)+(r*2))
+		var records int32 = shContextRule(b, flags, st, rule, buf, at, chain, classes, slots, ops)
+		if records >= 0 {
+			return records
+		}
+		r += 1
+	}
+	return -1
+}
+
+func shContextRecords(b []byte, tbl int32, flags int32, st int32, buf *port.Cells, at int32, value int32, chain int32, position int32, ops *port.Cells) int32 {
+	var slots *port.Cells = port.NewCells()
+	var recs int32 = shContextSet(b, flags, st, buf, at, chain, slots, ops)
+	if recs < 0 {
+		return 0
+	}
+	var inputs int32 = port.CellsLen(slots) - 3
+	var start int32 = port.CellsAt(slots, inputs)
+	var end int32 = port.CellsAt(slots, inputs+1) + 1
+	var limit int32 = port.CellsAt(slots, inputs-1) + 1
+	var before int32 = ShBufferLen(buf)
+	var count int32 = port.CellsAt(slots, inputs+2)
+	var r int32 = 0
+	shMarkUnsafe(buf, start, end)
+	for (r < count) && (ShVisit(ops) == 1) {
+		var record int32 = recs + (r * 4)
+		var seq int32 = fontbytes.FbU16(b, record)
+		var lookup int32 = fontbytes.FbU16(b, record+2)
+		if seq < inputs {
+			if ShNestEnter(ops) == 1 {
+				var target int32 = port.CellsAt(slots, seq)
+				var prior int32 = ShBufferLen(buf)
+				if position == 1 {
+					shPosAt(b, tbl, lookup, buf, target, value, ops)
+				} else {
+					shApplyAt(b, tbl, lookup, buf, target, value, ops)
+				}
+				var change int32 = ShBufferLen(buf) - prior
+				var i int32 = seq + 1
+				if change != 0 {
+					for i < inputs {
+						var shifted int32 = port.CellsAt(slots, i) + change
+						if shifted <= target {
+							port.CellsSet(slots, i, target)
+						} else {
+							port.CellsSet(slots, i, shifted)
+						}
+						i += 1
+					}
+				}
+				ShNestLeave(ops)
+			}
+		}
+		r += 1
+	}
+	return (limit - at) + (ShBufferLen(buf) - before)
+}
+
 func shApplyAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, selection int32, ops *port.Cells) int32 {
 	// One lookup at one position. Answers how many glyphs of the buffer
 	// it consumed, or 0 if it did not apply -- and the caller advances
@@ -2717,13 +2965,19 @@ func shApplyAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, select
 				took = shLigature(b, flags, st, buf, at)
 			}
 			if ty == 5 {
-				if fontbytes.FbU16(b, st) == 3 {
+				var contextFormat int32 = fontbytes.FbU16(b, st)
+				if contextFormat == 3 {
 					took = shContext3(b, tbl, st, buf, at, selection, ops)
+				} else if (contextFormat == 1) || (contextFormat == 2) {
+					took = shContextRecords(b, tbl, flags, st, buf, at, selection, 0, 0, ops)
 				}
 			}
 			if ty == 6 {
 				if fontbytes.FbU16(b, st) == 1 {
 					took = shChain1(b, tbl, st, buf, at, selection, ops)
+				}
+				if fontbytes.FbU16(b, st) == 2 {
+					took = shContextRecords(b, tbl, flags, st, buf, at, selection, 1, 0, ops)
 				}
 				if fontbytes.FbU16(b, st) == 3 {
 					took = shChain3(b, tbl, st, buf, at, selection, ops)
@@ -3376,6 +3630,9 @@ func shPosAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, rtl int3
 				if fontbytes.FbU16(b, st) == 1 {
 					took = shPosChain1(b, tbl, st, buf, at, rtl, ops)
 				}
+				if fontbytes.FbU16(b, st) == 2 {
+					took = shContextRecords(b, tbl, flags, st, buf, at, rtl, 1, 1, ops)
+				}
 				if fontbytes.FbU16(b, st) == 3 {
 					took = shChainPos(b, tbl, flags, st, buf, at, rtl, ops)
 				}
@@ -3414,7 +3671,7 @@ func shSubPrimary(b []byte, lk int32, j int32) int32 {
 		}
 	}
 	if ty == 8 {
-		if fontbytes.FbU16(b, st) == 1 {
+		if (fontbytes.FbU16(b, st) == 1) || (fontbytes.FbU16(b, st) == 2) {
 			return st + fontbytes.FbU16(b, st+2)
 		}
 		if fontbytes.FbU16(b, st) == 3 {
@@ -4304,15 +4561,677 @@ func shApplyLegacy(b []byte, script int32, lang int32, want *port.Cells, buf *po
 	return 0
 }
 
-func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32, pd *port.Cells, f int32) int32 {
-	ShNormalize(b, cps, norm, work)
+func shBengaliClassOf(cp int32) int32 {
+	if (cp == 2480) || (cp == 2544) {
+		return 2
+	}
+	if ((cp >= 2453) && (cp <= 2472)) || ((cp >= 2474) && (cp <= 2479)) {
+		return 1
+	}
+	if (cp == 2482) || ((cp >= 2486) && (cp <= 2489)) {
+		return 1
+	}
+	if (cp == 2524) || ((cp == 2525) || (cp == 2527)) {
+		return 1
+	}
+	if cp == 2545 {
+		return 1
+	}
+	if ((cp >= 2437) && (cp <= 2444)) || ((cp == 2447) || (cp == 2448)) {
+		return 3
+	}
+	if (cp == 2451) || ((cp == 2452) || ((cp == 2528) || (cp == 2529))) {
+		return 3
+	}
+	if (cp == 2432) || (cp == 2510) {
+		return 3
+	}
+	if cp == 2509 {
+		return 4
+	}
+	if cp == 2492 {
+		return 5
+	}
+	if (cp == 2495) || ((cp == 2503) || (cp == 2504)) {
+		return 6
+	}
+	if (cp == 2494) || ((cp == 2496) || (cp == 2519)) {
+		return 11
+	}
+	if ((cp >= 2497) && (cp <= 2500)) || ((cp == 2530) || (cp == 2531)) {
+		return 7
+	}
+	if (cp == 2507) || (cp == 2508) {
+		return 7
+	}
+	if ((cp >= 2433) && (cp <= 2435)) || ((cp == 2556) || (cp == 2558)) {
+		return 8
+	}
+	return 0
+}
+
+func shTamilClassOf(cp int32) int32 {
+	if cp == 2992 {
+		return 2
+	}
+	if (cp == 2965) || ((cp == 2972) || (((cp >= 2969) && (cp <= 2970)) || (((cp >= 2974) && (cp <= 2975)) || (((cp >= 2979) && (cp <= 2980)) || (((cp >= 2984) && (cp <= 2986)) || ((cp >= 2990) && (cp <= 3001))))))) {
+		return 1
+	}
+	if ((cp >= 2949) && (cp <= 2954)) || (((cp >= 2958) && (cp <= 2960)) || ((cp >= 2962) && (cp <= 2964))) {
+		return 3
+	}
+	if cp == 3021 {
+		return 4
+	}
+	if (cp >= 3014) && (cp <= 3016) {
+		return 6
+	}
+	if ((cp >= 3006) && (cp <= 3010)) || (((cp >= 3018) && (cp <= 3020)) || (cp == 3031)) {
+		return 7
+	}
+	if cp == 2946 {
+		return 8
+	}
+	return 0
+}
+
+func shIndicClassOf(cp int32, script int32) int32 {
+	if cp == 8205 {
+		return 9
+	}
+	if cp == 8204 {
+		return 10
+	}
+	if (cp == 160) || (cp == 9676) {
+		return 3
+	}
+	if (cp >= 2432) && (cp <= 2559) {
+		if script == shTagBeng() {
+			return shBengaliClassOf(cp)
+		}
+	}
+	if (cp >= 2944) && (cp <= 3071) {
+		if script == shTagTaml() {
+			return shTamilClassOf(cp)
+		}
+	}
+	if cp == 2352 {
+		return 2
+	}
+	if (cp >= 2325) && (cp <= 2361) {
+		return 1
+	}
+	if (cp >= 2392) && (cp <= 2399) {
+		return 1
+	}
+	if (cp >= 2424) && (cp <= 2431) {
+		return 1
+	}
+	if (cp >= 2308) && (cp <= 2324) {
+		return 3
+	}
+	if (cp == 2400) || (cp == 2401) {
+		return 3
+	}
+	if (cp >= 2418) && (cp <= 2423) {
+		return 3
+	}
+	if cp == 43262 {
+		return 3
+	}
+	if cp == 2381 {
+		return 4
+	}
+	if cp == 2364 {
+		return 5
+	}
+	if (cp == 2367) || (cp == 2382) {
+		return 6
+	}
+	if (cp >= 2362) && (cp <= 2383) {
+		if cp != 2365 {
+			return 7
+		}
+	}
+	if (cp >= 2389) && (cp <= 2391) {
+		return 7
+	}
+	if (cp == 2402) || ((cp == 2403) || (cp == 43263)) {
+		return 7
+	}
+	if (cp >= 2304) && (cp <= 2307) {
+		return 8
+	}
+	if (cp == 2385) || (cp == 2386) {
+		return 8
+	}
+	if (cp >= 43232) && (cp <= 43249) {
+		return 8
+	}
+	if ((cp >= 7376) && (cp <= 7393)) || ((cp >= 7412) && (cp <= 7417)) {
+		if ShContinues(cp) == 1 {
+			return 8
+		}
+	}
+	return 0
+}
+
+func shIndicClassAt(norm *port.Cells, i int32, script int32) int32 {
+	normV := norm.V
+	return shIndicClassOf(normV[i*2], script)
+}
+
+func shIndicEnd(norm *port.Cells, from int32, n int32, script int32) int32 {
+	// A halant can extend the syllable with another consonant.
+	// ZWNJ terminates it and ZWJ can request a half form.
+	var first int32 = shIndicClassAt(norm, from, script)
+	var i int32 = from + 1
+	var part int32 = first
+	if (first == 0) || ((first == 9) || (first == 10)) {
+		return i
+	}
+	for i < n {
+		var next int32 = shIndicClassAt(norm, i, script)
+		if (next == 0) || (next == 3) {
+			return i
+		}
+		if next <= 2 {
+			if (first > 3) || ((part != 4) && (part != 9)) {
+				return i
+			}
+		}
+		if part == 4 {
+			if ((next >= 5) && (next <= 8)) || (next == 11) {
+				return i
+			}
+		}
+		if next == 10 {
+			return i + 1
+		}
+		part = next
+		i += 1
+	}
+	return i
+}
+
+func shIndicSplitMatras(b []byte, source *port.Cells, out *port.Cells, first int32, last int32) int32 {
+	sourceV := source.V
+	// The split matras use their canonical left and right pieces even
+	// when cmap names the composite. Both keep its source cluster.
+	port.CellsDrop(out, 0)
+	var parts *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < int32(len(sourceV)) {
+		var cp int32 = sourceV[i]
+		var cluster int32 = sourceV[i+1]
+		var right int32 = cp
+		if (cp >= first) && (cp <= last) {
+			port.CellsDrop(parts, 0)
+			normalize.NzDecomposeOne(cp, parts)
+			if port.CellsLen(parts) == 2 {
+				var a int32 = port.CellsAt(parts, 0)
+				var z int32 = port.CellsAt(parts, 1)
+				if (cmap.GlyphFor(b, a) > 0) && (cmap.GlyphFor(b, z) > 0) {
+					port.CellsPush(out, a)
+					port.CellsPush(out, cluster)
+					right = z
+				}
+			}
+		}
+		port.CellsPush(out, right)
+		port.CellsPush(out, cluster)
+		i += 2
+	}
+	return 0
+}
+
+func shIndicPlan(b []byte, tbl int32, ls int32, want *port.Cells, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	var where *port.Cells = port.NewCells()
+	var req int32 = fontbytes.FbU16(b, ls+2)
+	shWhereStart(where)
+	if req != 65535 {
+		shAddFeature(b, tbl, req, want, out, where, 1)
+	}
+	shAddForced(b, tbl, ls, 1920365166, 0, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1819239276, 0, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1667460464, 0, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1853188980, 1, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1634429038, 2, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1919969382, 3, 2, want, out, where)
+	shAddForced(b, tbl, ls, 1919644262, 4, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1886545254, 5, 4, want, out, where)
+	shAddForced(b, tbl, ls, 1651275622, 6, 8, want, out, where)
+	shAddForced(b, tbl, ls, 1633842790, 7, 32, want, out, where)
+	shAddForced(b, tbl, ls, 1751215206, 8, 16, want, out, where)
+	shAddForced(b, tbl, ls, 1886614630, 9, 32, want, out, where)
+	shAddForced(b, tbl, ls, 1986098293, 10, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1667916660, 11, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1768843636, 12, 64, want, out, where)
+	shAddForced(b, tbl, ls, 1886545267, 12, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1633842803, 12, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1651275635, 12, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1886614643, 12, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1751215214, 12, 1, want, out, where)
+	shAddCommon(b, tbl, ls, 1667329140, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1668049255, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1818847073, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1919707495, 12, want, out, where)
+	shAddCommon(b, tbl, ls, 1684826471, 12, want, out, where)
+	shSortPlan(out)
+	return 0
+}
+
+func shIndicStage(plan *port.Cells, stage int32, out *port.Cells) int32 {
+	planV := plan.V
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	for i < int32(len(planV)) {
+		if planV[i] == stage {
+			port.CellsPush(out, stage)
+			port.CellsPush(out, planV[i+1])
+			port.CellsPush(out, planV[i+2])
+		}
+		i += 3
+	}
+	return 0
+}
+
+func shIndicApply(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int32 {
+	planV := plan.V
+	if int32(len(planV)) > 0 {
+		ShApply(b, tbl, plan, buf)
+		ShReverseSubst(b, tbl, plan, buf)
+	}
+	return 0
+}
+
+func shIndicClass(buf *port.Cells, i int32) int32 {
+	return (ShMaskAt(buf, i) / 256) % 16
+}
+
+func shIndicAppend(out *port.Cells, buf *port.Cells, i int32, mask int32) int32 {
+	bufV := buf.V
+	var f int32 = 0
+	for f < 10 {
+		port.CellsPush(out, bufV[(i*12)+f])
+		f += 1
+	}
+	port.CellsPush(out, mask)
+	port.CellsPush(out, ShUnsafeAt(buf, i))
+	return 0
+}
+
+func shIndicGlyph(out *port.Cells, glyph int32, cl int32, mask int32) int32 {
+	var row int32 = ShBufferLen(out)
+	var f int32 = 0
+	for f < 12 {
+		port.CellsPush(out, 0)
+		f += 1
+	}
+	shSetRow(out, row, glyph, cl, 0, 0, 0, 0)
+	shSetAttach(out, row, -1, 0)
+	shSetMask(out, row, mask)
+	return 0
+}
+
+func shIndicProbe(b []byte, tbl int32, plan *port.Cells, stage int32, first int32, second int32, mask int32, op *port.Cells, pair *port.Cells) int32 {
+	shIndicStage(plan, stage, op)
+	if port.CellsLen(op) == 0 {
+		return 0
+	}
+	port.CellsDrop(pair, 0)
+	shIndicGlyph(pair, first, 0, mask)
+	shIndicGlyph(pair, second, 1, mask)
+	shIndicApply(b, tbl, op, pair)
+	if ShBufferLen(pair) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func shIndicBase(b []byte, tbl int32, plan *port.Cells, rows *port.Cells, start int32, halant int32, modern int32, op *port.Cells, pair *port.Cells) int32 {
+	var i int32 = ShBufferLen(rows) - 1
+	var base int32 = start
+	var seenBelow int32 = 0
+	for i >= start {
+		var c int32 = shIndicClass(rows, i)
+		if (c >= 1) && (c <= 3) {
+			var g int32 = ShGlyphAt(rows, i)
+			var first int32 = halant
+			var second int32 = g
+			base = i
+			if i == start {
+				return i
+			}
+			if modern == 0 {
+				first = g
+				second = halant
+			}
+			var below int32 = shIndicProbe(b, tbl, plan, 6, first, second, 8, op, pair)
+			if below == 1 {
+				seenBelow = 1
+			} else if (seenBelow == 1) || ((shIndicProbe(b, tbl, plan, 9, first, second, 32, op, pair) == 0) && (shIndicProbe(b, tbl, plan, 5, first, second, 4, op, pair) == 0)) {
+				return base
+			}
+		}
+		i -= 1
+	}
+	return base
+}
+
+func shIndicInitial(b []byte, tbl int32, plan *port.Cells, rows *port.Cells, ordered *port.Cells, modern int32, halant int32, script int32, op *port.Cells, pair *port.Cells) int32 {
+	var n int32 = ShBufferLen(rows)
+	var skip int32 = 0
+	var left int32 = 0
+	port.CellsDrop(ordered, 0)
+	if n == 0 {
+		return 0
+	}
+	if n > 2 {
+		if (shIndicClass(rows, 0) == 2) && ((shIndicClass(rows, 1) == 4) && (shIndicClass(rows, 2) <= 3)) {
+			if shIndicProbe(b, tbl, plan, 3, ShGlyphAt(rows, 0), ShGlyphAt(rows, 1), 2, op, pair) == 1 {
+				skip = 2
+			}
+		}
+	}
+	var base int32 = shIndicBase(b, tbl, plan, rows, skip, halant, modern, op, pair)
+	var pref int32 = -1
+	var i int32 = base + 1
+	for (i + 1) < n {
+		if pref == -1 {
+			if shIndicProbe(b, tbl, plan, 5, ShGlyphAt(rows, i), ShGlyphAt(rows, i+1), 4, op, pair) == 1 {
+				pref = i
+			}
+		}
+		i += 1
+	}
+	i = 0
+	for i < skip {
+		var rephMask int32 = ShMaskAt(rows, i) + 2
+		shIndicAppend(ordered, rows, i, rephMask)
+		i += 1
+	}
+	i = skip
+	for i < n {
+		if shIndicClass(rows, i) == 6 {
+			var leftMask int32 = ShMaskAt(rows, i)
+			shIndicAppend(ordered, rows, i, leftMask)
+			left += 1
+		}
+		i += 1
+	}
+	i = skip
+	for i < n {
+		if shIndicClass(rows, i) != 6 {
+			var mask int32 = ShMaskAt(rows, i)
+			if i < base {
+				mask += 16
+				if modern == 1 {
+					mask += 8
+				}
+			}
+			if i > base {
+				mask += 40
+			}
+			if i == base {
+				mask += 4096
+			}
+			if pref >= 0 {
+				if (i == pref) || (i == (pref + 1)) {
+					mask += 4
+				}
+			}
+			shIndicAppend(ordered, rows, i, mask)
+		}
+		i += 1
+	}
+	if (left > 0) && (script != shTagTaml()) {
+		var orderedEnd int32 = ShBufferLen(ordered)
+		shMergeClusters(ordered, skip, orderedEnd)
+	}
+	return skip
+}
+
+func shIndicMove(rows *port.Cells, from int32, to int32, temp *port.Cells) int32 {
+	rowsV := rows.V
+	if from == to {
+		return 0
+	}
+	var dst int32 = from
+	var stride int32 = 1
+	if from < to {
+		shMergeClusters(rows, from, to+1)
+	} else {
+		shMergeClusters(rows, to, from+1)
+		stride = -1
+	}
+	port.CellsDrop(temp, 0)
+	var rowMask int32 = ShMaskAt(rows, from)
+	shIndicAppend(temp, rows, from, rowMask)
+	for dst != to {
+		shCopyRow(rows, dst, dst+stride)
+		dst += stride
+	}
+	var f int32 = 0
+	for f < 12 {
+		rowsV[(to*12)+f] = port.CellsAt(temp, f)
+		f += 1
+	}
+	return 0
+}
+
+func shIndicMoveLeftMatra(rows *port.Cells, last int32, merge int32, temp *port.Cells) int32 {
+	rowsV := rows.V
+	// Rotate the complete left-matra group once. Returns its start
+	// after rotation, or -1 when no matra precedes the destination.
+	var start int32 = 0
+	var end int32 = 0
+	for (start <= last) && (shIndicClass(rows, start) != 6) {
+		start += 1
+	}
+	if start > last {
+		return -1
+	}
+	end = start + 1
+	for (end <= last) && (shIndicClass(rows, end) == 6) {
+		end += 1
+	}
+	if end > last {
+		return start
+	}
+	if merge == 1 {
+		shMergeClusters(rows, start, last+1)
+	}
+	port.CellsDrop(temp, 0)
+	var count int32 = end - start
+	var target int32 = (last + 1) - count
+	var i int32 = start
+	for i < end {
+		var keptMask int32 = ShMaskAt(rows, i)
+		shIndicAppend(temp, rows, i, keptMask)
+		i += 1
+	}
+	for i <= last {
+		shCopyRow(rows, i-count, i)
+		i += 1
+	}
+	var at int32 = target * 12
+	var f int32 = 0
+	for f < port.CellsLen(temp) {
+		rowsV[at+f] = port.CellsAt(temp, f)
+		f += 1
+	}
+	return target
+}
+
+func shIndicFinal(rows *port.Cells, reph int32, halant int32, initial int32, script int32, temp *port.Cells) int32 {
+	var n int32 = ShBufferLen(rows)
+	var base int32 = -1
+	var lastC int32 = -1
+	var i int32 = 0
+	for i < n {
+		if ShMaskAt(rows, i) >= 4096 {
+			base = i
+		}
+		if (shIndicClass(rows, i) >= 1) && (shIndicClass(rows, i) <= 3) {
+			lastC = i
+		}
+		i += 1
+	}
+	if base < 0 {
+		base = lastC
+	}
+	var lastH int32 = -1
+	var firstH int32 = -1
+	i = 1
+	for i < base {
+		if ShGlyphAt(rows, i) == halant {
+			if firstH < 0 {
+				firstH = i
+			}
+			if shIndicClass(rows, i+1) != 9 {
+				lastH = i
+			}
+		}
+		i += 1
+	}
+	if script == shTagTaml() {
+		if base > 0 {
+			var matra int32 = shIndicMoveLeftMatra(rows, base-1, 0, temp)
+			if matra >= 0 {
+				shMergeClusters(rows, matra, base+1)
+			}
+		}
+	} else if lastH > 0 {
+		shIndicMoveLeftMatra(rows, lastH, 1, temp)
+	}
+	if (reph > 0) && (n > 1) {
+		if shIndicClass(rows, 1) != 4 {
+			var end int32 = n - 1
+			for (end > 0) && ((shIndicClass(rows, end) == 8) || ((script == shTagBeng()) && (shIndicClass(rows, end) == 11))) {
+				end -= 1
+			}
+			if firstH >= 0 {
+				end = firstH
+				if shIndicClass(rows, end+1) == 9 {
+					end += 1
+				}
+			}
+			shIndicMove(rows, 0, end, temp)
+			if (base > 0) && (base <= end) {
+				base -= 1
+			}
+		}
+	}
+	i = base + 1
+	for i < n {
+		if (shBit(ShMaskAt(rows, i), 4) == 1) && ((shIndicClass(rows, i) == 4) && (ShGlyphAt(rows, i) != halant)) {
+			if ShLigId(rows, i) > 0 {
+				shIndicMove(rows, i, base, temp)
+				i = n
+			}
+		}
+		i += 1
+	}
+	if (initial == 1) && (n > 0) {
+		if shIndicClass(rows, 0) == 6 {
+			var initMask int32 = ShMaskAt(rows, 0) + 64
+			shSetMask(rows, 0, initMask)
+		}
+	}
+	return 0
+}
+
+func shIndicGsub(b []byte, tbl int32, ls int32, norm *port.Cells, want *port.Cells, buf *port.Cells, plan *port.Cells, modern int32, script int32) int32 {
+	normV := norm.V
+	var syllable *port.Cells = port.NewCells()
+	var ordered *port.Cells = port.NewCells()
+	var pair *port.Cells = port.NewCells()
+	var stage *port.Cells = port.NewCells()
+	var n int32 = int32(len(normV)) / 2
+	var halant int32 = cmap.GlyphFor(b, 2381)
+	var from int32 = 0
+	var previous int32 = 0
+	if script == shTagBeng() {
+		halant = cmap.GlyphFor(b, 2509)
+	}
+	if script == shTagTaml() {
+		halant = cmap.GlyphFor(b, 3021)
+	}
+	shIndicPlan(b, tbl, ls, want, plan)
 	port.CellsDrop(buf, 0)
-	var n int32 = port.CellsLen(norm) / 2
+	for from < n {
+		var end int32 = shIndicEnd(norm, from, n, script)
+		var category int32 = shIndicClassAt(norm, from, script)
+		var i int32 = from
+		var initial int32 = 0
+		port.CellsDrop(syllable, 0)
+		if ((category >= 4) && (category <= 8)) || (category == 11) {
+			var circle int32 = cmap.GlyphFor(b, 9676)
+			if circle > 0 {
+				shIndicGlyph(syllable, circle, normV[(from*2)+1], 769)
+			}
+		}
+		for i < end {
+			var cp int32 = normV[i*2]
+			var cl int32 = normV[(i*2)+1]
+			var at int32 = ShBufferLen(syllable)
+			shIndicGlyph(syllable, cmap.GlyphFor(b, cp), cl, 1+(shIndicClassOf(cp, script)*256))
+			ShSetHidden(syllable, at, ShIgnorable(cp))
+			i += 1
+		}
+		var endGlyph int32 = ShBufferLen(syllable)
+		shMarkUnsafe(syllable, 0, endGlyph)
+		shIndicStage(plan, 0, stage)
+		shIndicApply(b, tbl, stage, syllable)
+		if previous == 0 {
+			initial = 1
+		}
+		var reph int32 = shIndicInitial(b, tbl, plan, syllable, ordered, modern, halant, script, stage, pair)
+		i = 1
+		for i <= 11 {
+			shIndicStage(plan, i, stage)
+			shIndicApply(b, tbl, stage, ordered)
+			i += 1
+		}
+		shIndicFinal(ordered, reph, halant, initial, script, pair)
+		var unsafeStart int32 = 0
+		if (ShBufferLen(ordered) > 0) && (initial == 0) {
+			if shIndicClass(ordered, 0) == 6 {
+				if (from > 0) && (ShClusterAt(ordered, 0) > normV[(from*2)-1]) {
+					unsafeStart = 1
+				}
+			}
+		}
+		shIndicStage(plan, 12, stage)
+		shIndicApply(b, tbl, stage, ordered)
+		i = 0
+		for i < ShBufferLen(ordered) {
+			if ShClusterAt(ordered, i) == ShClusterAt(ordered, 0) {
+				shSetUnsafe(ordered, i, unsafeStart)
+			}
+			shIndicAppend(buf, ordered, i, 1)
+			i += 1
+		}
+		previous = category
+		if shIndicClassAt(norm, end-1, script) == 10 {
+			previous = 0
+		}
+		from = end
+	}
+	return 0
+}
+
+func shGenericGsub(b []byte, gsub int32, cps *port.Cells, norm *port.Cells, script int32, lang int32, want *port.Cells, flip int32, work *port.Cells, plan *port.Cells, buf *port.Cells) int32 {
+	normV := norm.V
+	port.CellsDrop(buf, 0)
+	var n int32 = int32(len(normV)) / 2
 	var i int32 = 0
 	for i < n {
 		var at int32 = shNativeIndex(norm, n, i, flip)
-		var cp int32 = port.CellsAt(norm, at*2)
-		var cl int32 = port.CellsAt(norm, (at*2)+1)
+		var cp int32 = normV[at*2]
+		var cl int32 = normV[(at*2)+1]
 		port.CellsPush(buf, cmap.GlyphFor(b, cp))
 		port.CellsPush(buf, cl)
 		port.CellsPush(buf, ShIgnorable(cp))
@@ -4343,7 +5262,6 @@ func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *po
 			ji += 1
 		}
 	}
-	var gsub int32 = ShTable(b, ShTagGsub())
 	if script == ShTagArab() {
 		ShPlanArabic(b, gsub, lang, want, plan)
 	} else {
@@ -4351,6 +5269,37 @@ func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *po
 	}
 	ShApply(b, gsub, plan, buf)
 	ShReverseSubst(b, gsub, plan, buf)
+	return 0
+}
+
+func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32, pd *port.Cells, f int32) int32 {
+	ShNormalize(b, cps, norm, work)
+	var gsub int32 = ShTable(b, ShTagGsub())
+	var indicTag int32 = ShIndicModernTag(script)
+	var indicLs int32 = -1
+	var modern int32 = 0
+	if (gsub >= 0) && ((indicTag >= 0) && (flip == 0)) {
+		var st int32 = shScriptTableWithFallback(b, gsub, script, 0)
+		if st >= 0 {
+			indicLs = shLangsys(b, st, lang)
+			if st == shScriptTableWithFallback(b, gsub, indicTag, 0) {
+				modern = 1
+			}
+		}
+	}
+	if indicLs >= 0 {
+		if script == shTagBeng() {
+			shIndicSplitMatras(b, norm, work, 2507, 2508)
+			shIndicGsub(b, gsub, indicLs, work, want, buf, plan, modern, script)
+		} else if script == shTagTaml() {
+			shIndicSplitMatras(b, norm, work, 3018, 3020)
+			shIndicGsub(b, gsub, indicLs, work, want, buf, plan, modern, script)
+		} else {
+			shIndicGsub(b, gsub, indicLs, norm, want, buf, plan, modern, script)
+		}
+	} else {
+		shGenericGsub(b, gsub, cps, norm, script, lang, want, flip, work, plan, buf)
+	}
 	var gn int32 = ShBufferLen(buf)
 	var gi int32 = 0
 	for gi < gn {
@@ -4364,7 +5313,9 @@ func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *po
 	var gpos int32 = ShTable(b, ShTagGpos())
 	ShPlan(b, gpos, script, lang, want, plan)
 	ShPositionX(b, plan, buf, rtl, pd, f)
-	ShZeroMarks(b, buf)
+	if indicLs < 0 {
+		ShZeroMarks(b, buf)
+	}
 	ShPropagate(buf, rtl)
 	shHide(b, buf)
 	if rtl == 1 {
@@ -4751,11 +5702,17 @@ func shCutSub(b []byte, ty int32, st int32, g int32, pos int32, todo *port.Cells
 			return 0
 		}
 		if ty == 5 {
+			if (fmt == 1) || (fmt == 2) {
+				return 1
+			}
 			if fmt == 3 {
 				return shCutContext3(b, st, g, todo)
 			}
 		}
 		if ty == 6 {
+			if fmt == 2 {
+				return 1
+			}
 			if fmt == 1 {
 				return shCutChain1(b, st, g, todo)
 			}
@@ -4788,6 +5745,9 @@ func shCutSub(b []byte, ty int32, st int32, g int32, pos int32, todo *port.Cells
 		}
 	}
 	if ty == 8 {
+		if fmt == 2 {
+			return 1
+		}
 		if fmt == 1 {
 			return shCutChain1(b, st, g, todo)
 		}
@@ -4939,7 +5899,7 @@ func ShCutFree(b []byte, script int32, lang int32, want *port.Cells, g int32) in
 	if g <= 0 {
 		return 0
 	}
-	if script == ShTagArab() {
+	if (script == ShTagArab()) || (ShIndicModernTag(script) >= 0) {
 		return 0
 	}
 	if ShSkipped(b, 8, g) == 1 {

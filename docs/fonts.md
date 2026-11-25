@@ -98,8 +98,14 @@ To print those scripts, give the document a font that has them:
 - an **add-on font pack** for the script, using its prepared `@font-face`
   stylesheet and an authorized resource resolver.
 
-Complex scripts need shaping beyond the font: Arabic joining is supported;
-Indic and USE reordering are B9 as well.
+Arabic joining and left-to-right Indic shaping for Devanagari, Bengali and
+Tamil are supported when the supplied font covers the script. The Indic
+shaper selects the modern OpenType script table when available, applies
+syllable-local substitutions, and reorders glyphs while retaining source
+text. The PDF carries reordered syllables' logical text for copying and
+search. Bengali and Tamil split vowel signs keep both pieces in the same
+source cluster. The Universal Shaping Engine for other complex scripts is
+tracked under B9.
 
 The UA-origin font sheet is generated into kin from the catalogue. Its internal
 `nome-bundled …` family names prevent alias substitution from overriding an
@@ -256,3 +262,8 @@ override the inherited language. Dictionary data ships with the engine and
 works with any font that covers the text. The dictionaries' minimum prefix
 and suffix lengths determine which breaks are available.
 [Pattern sources, checksums and licences](../test/hyphen/README.md).
+
+D1324's seven additional dictionaries grew the release-mode WebAssembly
+module by 2.55 MB (0.48 MB gzip). The default English, French hyphenation,
+and 12-chapter book document bundles had the same bytes across D1324.
+Lazy loading of the additional Wasm dictionaries is tracked under B9.

@@ -384,3 +384,12 @@ so the corpus is grouped by (script, language, features) and costs one fork
 per group rather than one per case. That is what makes it affordable to sweep
 whole Unicode blocks — ASCII, Latin-1, Latin Extended-A and -B, Greek,
 Cyrillic, the Hebrew letters and points — instead of picking samples.
+
+## Indic syllables
+
+The Devanagari, Bengali and Tamil rows use the pinned Noto faces described
+in [the font fixtures](../fonts/README.md). HarfBuzz answers with glyph IDs,
+source clusters, advances, offsets and unsafe-to-break flags. The rows
+cover pre-base and split vowel signs, half forms, conjuncts, reph, joiners,
+detached marks and word boundaries. The same comparison runs with the
+GPOS lookup digests enabled.

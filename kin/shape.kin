@@ -444,26 +444,44 @@
 
 ;; ------------------------------------------------------------- the plan
 
-(defn ^I32 sh-script-table [^Blob b ^I32 tbl ^I32 script]
+(defn ^I32 sh-tag-deva [] (return 1684371041))
+(defn ^I32 sh-tag-beng [] (return 1650814567))
+(defn ^I32 sh-tag-taml [] (return 1952542060))
+
+(defn ^:pub ^I32 sh-indic-modern-tag [^I32 script]
+  (if (== script (sh-tag-deva)) (return 1684370994)) ; dev2
+  (if (== script (sh-tag-beng)) (return 1651402546)) ; bng2
+  (if (== script (sh-tag-taml)) (return 1953328178)) ; tml2
+  (return -1))
+
+(defn ^I32 sh-script-table-with-fallback [^Blob b ^I32 tbl ^I32 script ^I32 fallback-ok]
   (comment "The Script table for a tag, falling back to `DFLT` -- which is")
   (comment "what a font uses to say `everything else`. A font with neither is")
   (comment "a font with no lookups for this text, which is not an error.")
   (let [^I32 sl (+ tbl (fb-u16 b (+ tbl 4)))
         ^I32 n (fb-u16 b sl)
+        ^I32 modern-tag (sh-indic-modern-tag script)
         ^:mut ^I32 i 0
         ^:mut ^I32 found -1
+        ^:mut ^I32 modern -1
         ^:mut ^I32 fallback -1]
     (while (< i n)
       (do (let [^I32 rec (+ (+ sl 2) (* i 6))
                 ^I32 tag (sh-u32 b rec)]
             (if (== tag script)
               (set found (+ sl (fb-u16 b (+ rec 4)))))
+            (if (and (>= modern-tag 0) (== tag modern-tag))
+              (set modern (+ sl (fb-u16 b (+ rec 4)))))
             (if (== tag (sh-tag-dflt-script))
               (set fallback (+ sl (fb-u16 b (+ rec 4))))))
           (set i (+ i 1))))
-    (if (>= found 0)
-      (return found))
-    (return fallback)))
+    (if (>= modern 0) (return modern))
+    (if (>= found 0) (return found))
+    (if (== fallback-ok 1) (return fallback))
+    (return -1)))
+
+(defn ^I32 sh-script-table [^Blob b ^I32 tbl ^I32 script]
+  (return (sh-script-table-with-fallback b tbl script 1)))
 
 (defn ^I32 sh-langsys [^Blob b ^I32 script-off ^I32 lang]
   (comment "The LangSys for a language tag, falling back to the script's")
@@ -484,6 +502,14 @@
       (if (== d 0)
         (return -1))
       (return (+ script-off d)))))
+
+(defn ^:pub ^I32 sh-indic-langsys [^Blob b ^I32 tbl ^I32 script ^I32 lang]
+  (comment "A supported Indic script's own GSUB language system. The default")
+  (comment "script table is for ordinary shaping and never selects Indic.")
+  (if (< tbl 0) (return -1))
+  (let [^I32 st (sh-script-table-with-fallback b tbl script 0)]
+    (if (< st 0) (return -1))
+    (return (sh-langsys b st lang))))
 
 (defn ^:pub ^I32 sh-feature-supported [^Blob b ^I32 script ^I32 lang ^I32 tag]
   (let [^I32 tbl (sh-table b (sh-tag-gsub))]
@@ -1930,6 +1956,153 @@
                     (set r (+ r 1)))))
             (return (+ input (- (sh-buffer-len buf) before)))))))))
 
+(declarefn sh-pos-at)
+
+;; Formats 1 (glyph IDs) and 2 (classes) encode the same contextual input
+;; sequence. Format 2 also shares a rule representation across GSUB and GPOS
+;; chaining. Match once and pass the actual input positions to the records.
+
+(defn ^I32 sh-context-value [^Blob b ^I32 classes ^I32 glyph]
+  (if (== classes -1) (return glyph))
+  (return (sh-class-of b classes glyph)))
+
+(defn ^I32 sh-context-classes [^Blob b ^I32 st ^I32 field]
+  (let [^I32 off (fb-u16 b (+ st field))]
+    (if (== off 0) (return 0))
+    (return (+ st off))))
+
+(defn ^I32 sh-context-input [^Blob b ^I32 flags ^Cells buf ^I32 at
+                             ^I32 classes ^I32 codes ^I32 count
+                             ^:mut ^Cells slots ^:mut ^Cells ops]
+  (cells-drop slots 0)
+  (cells-push slots at)
+  (let [^:mut ^I32 row at ^:mut ^I32 i 1]
+    (while (< i count)
+      (do (if (== (sh-visit ops) 0) (return -1))
+          (set row (sh-next-unskipped b buf flags row))
+          (if (< row 0) (return -1))
+          (if (!= (sh-context-value b classes (sh-glyph-at buf row))
+                  (fb-u16 b (+ codes (* (- i 1) 2))))
+            (return -1))
+          (cells-push slots row)
+          (set i (+ i 1))))
+    (return row)))
+
+(defn ^I32 sh-context-rule [^Blob b ^I32 flags ^I32 st ^I32 rule ^Cells buf
+                            ^I32 at ^I32 chain ^I32 classes
+                            ^:mut ^Cells slots ^:mut ^Cells ops]
+  (let [^:mut ^I32 in-off rule ^:mut ^I32 start at]
+    (if (== chain 1)
+      (let [^I32 back (fb-u16 b rule)
+            ^I32 back-classes (sh-context-classes b st 4)
+            ^:mut ^I32 i 0]
+        (while (< i back)
+          (do (if (== (sh-visit ops) 0) (return -1))
+              (set start (sh-prev-unskipped b buf flags start))
+              (if (< start 0) (return -1))
+              (if (!= (sh-context-value b back-classes (sh-glyph-at buf start))
+                      (fb-u16 b (+ (+ rule 2) (* i 2))))
+                (return -1))
+              (set i (+ i 1))))
+        (set in-off (+ (+ rule 2) (* back 2)))))
+    (let [^I32 input (fb-u16 b in-off)
+          ^:mut ^I32 codes (+ in-off 4)]
+      (if (<= input 0) (return -1))
+      (if (== chain 1) (set codes (+ in-off 2)))
+      (let [^:mut ^I32 end (sh-context-input b flags buf at classes codes input slots ops)
+            ^:mut ^I32 records (+ codes (* (- input 1) 2))
+            ^:mut ^I32 count (fb-u16 b (+ in-off 2))]
+        (if (< end 0) (return -1))
+        (if (== chain 1)
+          (let [^I32 ahead-off (+ codes (* (- input 1) 2))
+                ^I32 ahead (fb-u16 b ahead-off)
+                ^I32 ahead-classes (sh-context-classes b st 8)
+                ^:mut ^I32 j 0]
+            (while (< j ahead)
+              (do (if (== (sh-visit ops) 0) (return -1))
+                  (set end (sh-next-unskipped b buf flags end))
+                  (if (< end 0) (return -1))
+                  (if (!= (sh-context-value b ahead-classes (sh-glyph-at buf end))
+                          (fb-u16 b (+ (+ ahead-off 2) (* j 2))))
+                    (return -1))
+                  (set j (+ j 1))))
+            (let [^I32 count-off (+ (+ ahead-off 2) (* ahead 2))]
+              (set count (fb-u16 b count-off))
+              (set records (+ count-off 2)))))
+        (cells-push slots start)
+        (cells-push slots end)
+        (cells-push slots count)
+        (return records)))))
+
+(defn ^I32 sh-context-set [^Blob b ^I32 flags ^I32 st ^Cells buf ^I32 at
+                           ^I32 chain ^:mut ^Cells slots ^:mut ^Cells ops]
+  (let [^I32 glyph (sh-glyph-at buf at)
+        ^I32 covered (sh-coverage b (+ st (fb-u16 b (+ st 2))) glyph)
+        ^I32 fmt (fb-u16 b st)
+        ^:mut ^I32 classes -1
+        ^:mut ^I32 index covered
+        ^:mut ^I32 count-off (+ st 4)]
+    (if (< covered 0) (return -1))
+    (if (== (sh-skipped b flags glyph) 1) (return -1))
+    (if (== fmt 2)
+      (do (set classes (sh-context-classes b st 4))
+          (set count-off (+ st 6))
+          (if (== chain 1)
+            (do (set classes (sh-context-classes b st 6))
+                (set count-off (+ st 10))))
+          (set index (sh-context-value b classes glyph))))
+    (if (>= index (fb-u16 b count-off)) (return -1))
+    (let [^I32 offset (fb-u16 b (+ (+ count-off 2) (* index 2)))]
+      (if (== offset 0) (return -1))
+      (let [^I32 rules (+ st offset)
+            ^I32 count (fb-u16 b rules)
+            ^:mut ^I32 r 0]
+        (while (< r count)
+          (do (if (== (sh-visit ops) 0) (return -1))
+              (let [^I32 rule (+ rules (fb-u16 b (+ (+ rules 2) (* r 2))))
+                    ^I32 records (sh-context-rule b flags st rule buf at chain classes slots ops)]
+                (if (>= records 0) (return records)))
+              (set r (+ r 1))))))
+    (return -1)))
+
+(defn ^I32 sh-context-records [^Blob b ^I32 tbl ^I32 flags ^I32 st
+                               ^:mut ^Cells buf ^I32 at ^I32 value
+                               ^I32 chain ^I32 position ^:mut ^Cells ops]
+  (let [^Cells slots (new-cells)
+        ^I32 recs (sh-context-set b flags st buf at chain slots ops)]
+    (if (< recs 0) (return 0))
+    (let [^I32 inputs (- (cells-len slots) 3)
+          ^I32 start (cells-at slots inputs)
+          ^I32 end (+ (cells-at slots (+ inputs 1)) 1)
+          ^I32 limit (+ (cells-at slots (- inputs 1)) 1)
+          ^I32 before (sh-buffer-len buf)
+          ^I32 count (cells-at slots (+ inputs 2))
+          ^:mut ^I32 r 0]
+      (sh-mark-unsafe buf start end)
+      (while (and (< r count) (== (sh-visit ops) 1))
+        (do (let [^I32 record (+ recs (* r 4))
+                  ^I32 seq (fb-u16 b record)
+                  ^I32 lookup (fb-u16 b (+ record 2))]
+              (if (< seq inputs)
+                (if (== (sh-nest-enter ops) 1)
+                  (do (let [^I32 target (cells-at slots seq)
+                            ^I32 prior (sh-buffer-len buf)]
+                        (if (== position 1)
+                          (sh-pos-at b tbl lookup buf target value ops)
+                          (sh-apply-at b tbl lookup buf target value ops))
+                        (let [^I32 change (- (sh-buffer-len buf) prior)
+                              ^:mut ^I32 i (+ seq 1)]
+                          (if (!= change 0)
+                            (while (< i inputs)
+                              (do (let [^I32 shifted (+ (cells-at slots i) change)]
+                                    (if (<= shifted target)
+                                      (cells-set slots i target)
+                                      (cells-set slots i shifted)))
+                                  (set i (+ i 1)))))))
+                      (sh-nest-leave ops)))))
+            (set r (+ r 1))))
+      (return (+ (- limit at) (- (sh-buffer-len buf) before))))))
+
 (defn ^I32 sh-apply-at [^Blob b ^I32 tbl ^I32 idx ^:mut ^Cells buf ^I32 at ^I32 selection ^:mut ^Cells ops]
   (comment "One lookup at one position. Answers how many glyphs of the buffer")
   (comment "it consumed, or 0 if it did not apply -- and the caller advances")
@@ -1965,11 +2138,16 @@
               (if (== ty 4)
                 (set took (sh-ligature b flags st buf at)))
               (if (== ty 5)
-                (if (== (fb-u16 b st) 3)
-                  (set took (sh-context3 b tbl st buf at selection ops))))
+                (let [^I32 context-format (fb-u16 b st)]
+                  (if (== context-format 3)
+                    (set took (sh-context3 b tbl st buf at selection ops))
+                    (if (or (== context-format 1) (== context-format 2))
+                      (set took (sh-context-records b tbl flags st buf at selection 0 0 ops))))))
               (if (== ty 6)
                 (do (if (== (fb-u16 b st) 1)
                       (set took (sh-chain1 b tbl st buf at selection ops)))
+                    (if (== (fb-u16 b st) 2)
+                      (set took (sh-context-records b tbl flags st buf at selection 1 0 ops)))
                     (if (== (fb-u16 b st) 3)
                       (set took (sh-chain3 b tbl st buf at selection ops)))))))
           (set j (+ j 1))))
@@ -2012,7 +2190,6 @@
 ;; go. Three numbers per glyph: how far the pen moves after it, and how far
 ;; the glyph itself is drawn from the pen.
 
-(declarefn sh-pos-at)
 
 (defn ^:pub ^I32 sh-value-size [^I32 vf]
   (comment "A value record is as wide as its format has bits set, two bytes")
@@ -2525,6 +2702,8 @@
               (if (== ty 8)
                 (do (if (== (fb-u16 b st) 1)
                       (set took (sh-pos-chain1 b tbl st buf at rtl ops)))
+                    (if (== (fb-u16 b st) 2)
+                      (set took (sh-context-records b tbl flags st buf at rtl 1 1 ops)))
                     (if (== (fb-u16 b st) 3)
                       (set took (sh-chain-pos b tbl flags st buf at rtl ops)))))))
           (set j (+ j 1))))
@@ -2568,7 +2747,7 @@
           (return -2)
           (return (+ st (fb-u16 b (+ st 6)))))))
     (if (== ty 8)
-      (do (if (== (fb-u16 b st) 1)
+      (do (if (or (== (fb-u16 b st) 1) (== (fb-u16 b st) 2))
             (return (+ st (fb-u16 b (+ st 2)))))
           (if (== (fb-u16 b st) 3)
             (let [^I32 in-off (+ (+ st 4) (* (fb-u16 b (+ st 2)) 2))]
@@ -3184,11 +3363,450 @@
         (set i next))))
   (return 0))
 
-(defn ^I32 sh-shape-native [^Blob b ^Cells cps ^I32 script ^I32 lang
-                            ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
-                            ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl
-                            ^I32 flip ^:mut ^Cells pd ^I32 f]
-  (sh-normalize b cps norm work)
+;; ------------------------------------------------------------- Indic
+;;
+;; Microsoft's Indic OpenType shaping model. The basic and
+;; presentation lookups receive one syllable at a time. Within that buffer
+;; the high bits of a mask carry the character class, so substitutions
+;; and row moves preserve it. We clear these bits before positioning.
+
+(defn ^I32 sh-bengali-class-of [^I32 cp]
+  (if (or (== cp 2480) (== cp 2544)) (return 2))                ; ra, Assamese ra
+  (if (or (and (>= cp 2453) (<= cp 2472))
+          (and (>= cp 2474) (<= cp 2479))) (return 1))
+  (if (or (== cp 2482) (and (>= cp 2486) (<= cp 2489))) (return 1))
+  (if (or (== cp 2524) (or (== cp 2525) (== cp 2527))) (return 1))
+  (if (== cp 2545) (return 1))
+  (if (or (and (>= cp 2437) (<= cp 2444))
+          (or (== cp 2447) (== cp 2448))) (return 3))
+  (if (or (== cp 2451) (or (== cp 2452) (or (== cp 2528) (== cp 2529)))) (return 3))
+  (if (or (== cp 2432) (== cp 2510)) (return 3))
+  (if (== cp 2509) (return 4))
+  (if (== cp 2492) (return 5))
+  (if (or (== cp 2495) (or (== cp 2503) (== cp 2504))) (return 6))
+  (if (or (== cp 2494) (or (== cp 2496) (== cp 2519))) (return 11)) ; right matra
+  (if (or (and (>= cp 2497) (<= cp 2500))
+          (or (== cp 2530) (== cp 2531))) (return 7))           ; below matra
+  (if (or (== cp 2507) (== cp 2508)) (return 7))                ; unsplit fallback
+  (if (or (and (>= cp 2433) (<= cp 2435))
+          (or (== cp 2556) (== cp 2558))) (return 8))
+  (return 0))
+
+(defn ^I32 sh-tamil-class-of [^I32 cp]
+  (if (== cp 2992) (return 2))                                ; ra
+  (if (or (== cp 2965) (or (== cp 2972)
+      (or (and (>= cp 2969) (<= cp 2970))
+      (or (and (>= cp 2974) (<= cp 2975))
+      (or (and (>= cp 2979) (<= cp 2980))
+      (or (and (>= cp 2984) (<= cp 2986))
+          (and (>= cp 2990) (<= cp 3001)))))))) (return 1))
+  (if (or (and (>= cp 2949) (<= cp 2954))
+      (or (and (>= cp 2958) (<= cp 2960))
+          (and (>= cp 2962) (<= cp 2964)))) (return 3))
+  (if (== cp 3021) (return 4))
+  (if (and (>= cp 3014) (<= cp 3016)) (return 6))              ; left vowel sign
+  (if (or (and (>= cp 3006) (<= cp 3010))
+      (or (and (>= cp 3018) (<= cp 3020)) (== cp 3031))) (return 7))
+  (if (== cp 2946) (return 8))
+  (return 0))
+
+(defn ^I32 sh-indic-class-of [^I32 cp ^I32 script]
+  (if (== cp 8205) (return 9))                                 ; ZWJ
+  (if (== cp 8204) (return 10))                                ; ZWNJ
+  (if (or (== cp 160) (== cp 9676)) (return 3))                 ; placeholder
+  (if (and (>= cp 2432) (<= cp 2559))
+    (if (== script (sh-tag-beng)) (return (sh-bengali-class-of cp))))
+  (if (and (>= cp 2944) (<= cp 3071))
+    (if (== script (sh-tag-taml)) (return (sh-tamil-class-of cp))))
+  ;; IndicSyllabicCategory and IndicPositionalCategory for Devanagari.
+  (if (== cp 2352) (return 2))                                  ; ra
+  (if (and (>= cp 2325) (<= cp 2361)) (return 1))                 ; consonant
+  (if (and (>= cp 2392) (<= cp 2399)) (return 1))
+  (if (and (>= cp 2424) (<= cp 2431)) (return 1))
+  (if (and (>= cp 2308) (<= cp 2324)) (return 3))                 ; vowel / placeholder
+  (if (or (== cp 2400) (== cp 2401)) (return 3))
+  (if (and (>= cp 2418) (<= cp 2423)) (return 3))
+  (if (== cp 43262) (return 3))
+  (if (== cp 2381) (return 4))                                  ; halant
+  (if (== cp 2364) (return 5))                                  ; nukta
+  (if (or (== cp 2367) (== cp 2382)) (return 6))                 ; left matra
+  (if (and (>= cp 2362) (<= cp 2383))
+    (if (!= cp 2365) (return 7)))                               ; other matra
+  (if (and (>= cp 2389) (<= cp 2391)) (return 7))
+  (if (or (== cp 2402) (or (== cp 2403) (== cp 43263))) (return 7))
+  (if (and (>= cp 2304) (<= cp 2307)) (return 8))                 ; modifiers
+  (if (or (== cp 2385) (== cp 2386)) (return 8))
+  (if (and (>= cp 43232) (<= cp 43249)) (return 8))
+  (if (or (and (>= cp 7376) (<= cp 7393)) (and (>= cp 7412) (<= cp 7417)))
+    (if (== (sh-continues cp) 1) (return 8)))
+  (return 0))
+
+(defn ^I32 sh-indic-class-at [^Cells norm ^I32 i ^I32 script]
+  (return (sh-indic-class-of (cells-at norm (* i 2)) script)))
+
+(defn ^I32 sh-indic-end [^Cells norm ^I32 from ^I32 n ^I32 script]
+  (comment "A halant can extend the syllable with another consonant.")
+  (comment "ZWNJ terminates it and ZWJ can request a half form.")
+  (let [^I32 first (sh-indic-class-at norm from script)
+        ^:mut ^I32 i (+ from 1)
+        ^:mut ^I32 part first]
+    (if (or (== first 0) (or (== first 9) (== first 10))) (return i))
+    (while (< i n)
+      (do (let [^I32 next (sh-indic-class-at norm i script)]
+            (if (or (== next 0) (== next 3)) (return i))
+            (if (<= next 2)
+              (if (or (> first 3) (and (!= part 4) (!= part 9))) (return i)))
+            (if (== part 4)
+              (if (or (and (>= next 5) (<= next 8)) (== next 11)) (return i)))
+            (if (== next 10) (return (+ i 1)))
+            (set part next))
+          (set i (+ i 1))))
+    (return i)))
+
+(defn ^I32 sh-indic-split-matras [^Blob b ^Cells source ^:mut ^Cells out
+                                  ^I32 first ^I32 last]
+  (comment "The split matras use their canonical left and right pieces even")
+  (comment "when cmap names the composite. Both keep its source cluster.")
+  (cells-drop out 0)
+  (let [^Cells parts (new-cells) ^:mut ^I32 i 0]
+    (while (< i (cells-len source))
+      (do (let [^I32 cp (cells-at source i)
+                ^I32 cluster (cells-at source (+ i 1))
+                ^:mut ^I32 right cp]
+            (if (and (>= cp first) (<= cp last))
+              (do (cells-drop parts 0)
+                  (nz-decompose-one cp parts)
+                  (if (== (cells-len parts) 2)
+                    (let [^I32 a (cells-at parts 0) ^I32 z (cells-at parts 1)]
+                      (if (and (> (glyph-for b a) 0) (> (glyph-for b z) 0))
+                        (do (cells-push out a)
+                            (cells-push out cluster)
+                            (set right z)))))))
+            (cells-push out right)
+            (cells-push out cluster))
+          (set i (+ i 2)))))
+  (return 0))
+
+(defn ^I32 sh-indic-plan [^Blob b ^I32 tbl ^I32 ls ^Cells want ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^Cells where (new-cells)
+        ^I32 req (fb-u16 b (+ ls 2))]
+    (sh-where-start where)
+    (if (!= req 65535) (sh-add-feature b tbl req want out where 1))
+    (sh-add-forced b tbl ls 1920365166 0 1 want out where) ; rvrn
+    (sh-add-forced b tbl ls 1819239276 0 1 want out where) ; locl
+    (sh-add-forced b tbl ls 1667460464 0 1 want out where) ; ccmp
+    (sh-add-forced b tbl ls 1853188980 1 1 want out where) ; nukt
+    (sh-add-forced b tbl ls 1634429038 2 1 want out where) ; akhn
+    (sh-add-forced b tbl ls 1919969382 3 2 want out where) ; rphf
+    (sh-add-forced b tbl ls 1919644262 4 1 want out where) ; rkrf
+    (sh-add-forced b tbl ls 1886545254 5 4 want out where) ; pref
+    (sh-add-forced b tbl ls 1651275622 6 8 want out where) ; blwf
+    (sh-add-forced b tbl ls 1633842790 7 32 want out where) ; abvf
+    (sh-add-forced b tbl ls 1751215206 8 16 want out where) ; half
+    (sh-add-forced b tbl ls 1886614630 9 32 want out where) ; pstf
+    (sh-add-forced b tbl ls 1986098293 10 1 want out where) ; vatu
+    (sh-add-forced b tbl ls 1667916660 11 1 want out where) ; cjct
+    (sh-add-forced b tbl ls 1768843636 12 64 want out where) ; init
+    (sh-add-forced b tbl ls 1886545267 12 1 want out where) ; pres
+    (sh-add-forced b tbl ls 1633842803 12 1 want out where) ; abvs
+    (sh-add-forced b tbl ls 1651275635 12 1 want out where) ; blws
+    (sh-add-forced b tbl ls 1886614643 12 1 want out where) ; psts
+    (sh-add-forced b tbl ls 1751215214 12 1 want out where) ; haln
+    (sh-add-common b tbl ls 1667329140 12 want out where) ; calt
+    (sh-add-common b tbl ls 1668049255 12 want out where) ; clig
+    (sh-add-common b tbl ls 1818847073 12 want out where) ; liga
+    (sh-add-common b tbl ls 1919707495 12 want out where) ; rlig
+    (sh-add-common b tbl ls 1684826471 12 want out where) ; dlig
+    (sh-sort-plan out))
+  (return 0))
+
+(defn ^I32 sh-indic-stage [^Cells plan ^I32 stage ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len plan))
+      (do (if (== (cells-at plan i) stage)
+            (do (cells-push out stage)
+                (cells-push out (cells-at plan (+ i 1)))
+                (cells-push out (cells-at plan (+ i 2)))))
+          (set i (+ i 3)))))
+  (return 0))
+
+(defn ^I32 sh-indic-apply [^Blob b ^I32 tbl ^Cells plan ^:mut ^Cells buf]
+  (if (> (cells-len plan) 0)
+    (do (sh-apply b tbl plan buf)
+        (sh-reverse-subst b tbl plan buf)))
+  (return 0))
+
+(defn ^I32 sh-indic-class [^Cells buf ^I32 i]
+  (return (rem (quot (sh-mask-at buf i) 256) 16)))
+
+(defn ^I32 sh-indic-append [^:mut ^Cells out ^Cells buf ^I32 i ^I32 mask]
+  (let [^:mut ^I32 f 0]
+    (while (< f 10)
+      (do (cells-push out (cells-at buf (+ (* i 12) f)))
+          (set f (+ f 1))))
+    (cells-push out mask)
+    (cells-push out (sh-unsafe-at buf i)))
+  (return 0))
+
+(defn ^I32 sh-indic-glyph [^:mut ^Cells out ^I32 glyph ^I32 cl ^I32 mask]
+  (let [^I32 row (sh-buffer-len out)
+        ^:mut ^I32 f 0]
+    (while (< f 12) (do (cells-push out 0) (set f (+ f 1))))
+    (sh-set-row out row glyph cl 0 0 0 0)
+    (sh-set-attach out row -1 0)
+    (sh-set-mask out row mask))
+  (return 0))
+
+(defn ^I32 sh-indic-probe [^Blob b ^I32 tbl ^Cells plan ^I32 stage
+                           ^I32 first ^I32 second ^I32 mask
+                           ^:mut ^Cells op ^:mut ^Cells pair]
+  (sh-indic-stage plan stage op)
+  (if (== (cells-len op) 0) (return 0))
+  (cells-drop pair 0)
+  (sh-indic-glyph pair first 0 mask)
+  (sh-indic-glyph pair second 1 mask)
+  (sh-indic-apply b tbl op pair)
+  (if (== (sh-buffer-len pair) 1) (return 1))
+  (return 0))
+
+(defn ^I32 sh-indic-base [^Blob b ^I32 tbl ^Cells plan ^Cells rows
+                          ^I32 start ^I32 halant ^I32 modern
+                          ^:mut ^Cells op ^:mut ^Cells pair]
+  (let [^:mut ^I32 i (- (sh-buffer-len rows) 1)
+        ^:mut ^I32 base start
+        ^:mut ^I32 seen-below 0]
+    (while (>= i start)
+      (do (let [^I32 c (sh-indic-class rows i)]
+            (if (and (>= c 1) (<= c 3))
+              (let [^I32 g (sh-glyph-at rows i)
+                    ^:mut ^I32 first halant ^:mut ^I32 second g]
+                (set base i)
+                (if (== i start) (return i))
+                (if (== modern 0) (do (set first g) (set second halant)))
+                (let [^I32 below (sh-indic-probe b tbl plan 6 first second 8 op pair)]
+                  (if (== below 1)
+                    (set seen-below 1)
+                    (if (or (== seen-below 1)
+                            (and (== (sh-indic-probe b tbl plan 9 first second 32 op pair) 0)
+                                 (== (sh-indic-probe b tbl plan 5 first second 4 op pair) 0)))
+                      (return base)))))))
+          (set i (- i 1))))
+    (return base)))
+
+(defn ^I32 sh-indic-initial [^Blob b ^I32 tbl ^Cells plan ^Cells rows
+                             ^:mut ^Cells ordered ^I32 modern ^I32 halant
+                             ^I32 script ^:mut ^Cells op ^:mut ^Cells pair]
+  (let [^I32 n (sh-buffer-len rows)
+        ^:mut ^I32 skip 0 ^:mut ^I32 left 0]
+    (cells-drop ordered 0)
+    (if (== n 0) (return 0))
+    (if (> n 2)
+      (if (and (== (sh-indic-class rows 0) 2)
+               (and (== (sh-indic-class rows 1) 4)
+                    (<= (sh-indic-class rows 2) 3)))
+        (if (== (sh-indic-probe b tbl plan 3 (sh-glyph-at rows 0) (sh-glyph-at rows 1) 2 op pair) 1)
+          (set skip 2))))
+    (let [^I32 base (sh-indic-base b tbl plan rows skip halant modern op pair)
+          ^:mut ^I32 pref -1
+          ^:mut ^I32 i (+ base 1)]
+      (while (< (+ i 1) n)
+        (do (if (== pref -1)
+              (if (== (sh-indic-probe b tbl plan 5 (sh-glyph-at rows i)
+                                     (sh-glyph-at rows (+ i 1)) 4 op pair) 1)
+                (set pref i)))
+            (set i (+ i 1))))
+      (set i 0)
+      (while (< i skip)
+        (do (let [^I32 reph-mask (+ (sh-mask-at rows i) 2)]
+              (sh-indic-append ordered rows i reph-mask))
+            (set i (+ i 1))))
+      (set i skip)
+      (while (< i n)
+        (do (if (== (sh-indic-class rows i) 6)
+              (let [^I32 left-mask (sh-mask-at rows i)]
+                (sh-indic-append ordered rows i left-mask)
+                (set left (+ left 1))))
+            (set i (+ i 1))))
+      (set i skip)
+      (while (< i n)
+        (do (if (!= (sh-indic-class rows i) 6)
+              (let [^:mut ^I32 mask (sh-mask-at rows i)]
+                (if (< i base)
+                  (do (set mask (+ mask 16))
+                      (if (== modern 1) (set mask (+ mask 8)))))
+                (if (> i base) (set mask (+ mask 40)))
+                (if (== i base) (set mask (+ mask 4096)))
+                (if (>= pref 0)
+                  (if (or (== i pref) (== i (+ pref 1))) (set mask (+ mask 4))))
+                (sh-indic-append ordered rows i mask)))
+            (set i (+ i 1))))
+      (if (and (> left 0) (!= script (sh-tag-taml)))
+        (let [^I32 ordered-end (sh-buffer-len ordered)]
+          (sh-merge-clusters ordered skip ordered-end)))
+      (return skip))))
+
+(defn ^I32 sh-indic-move [^:mut ^Cells rows ^I32 from ^I32 to ^:mut ^Cells temp]
+  (if (== from to) (return 0))
+  (let [^:mut ^I32 dst from ^:mut ^I32 stride 1]
+    (if (< from to)
+      (sh-merge-clusters rows from (+ to 1))
+      (do (sh-merge-clusters rows to (+ from 1)) (set stride -1)))
+    (cells-drop temp 0)
+    (let [^I32 row-mask (sh-mask-at rows from)]
+      (sh-indic-append temp rows from row-mask))
+    (while (!= dst to)
+      (do (sh-copy-row rows dst (+ dst stride)) (set dst (+ dst stride))))
+    (let [^:mut ^I32 f 0]
+      (while (< f 12)
+        (do (cells-set rows (+ (* to 12) f) (cells-at temp f)) (set f (+ f 1))))))
+  (return 0))
+
+(defn ^I32 sh-indic-move-left-matra [^:mut ^Cells rows ^I32 last ^I32 merge
+                                     ^:mut ^Cells temp]
+  (comment "Rotate the complete left-matra group once. Returns its start")
+  (comment "after rotation, or -1 when no matra precedes the destination.")
+  (let [^:mut ^I32 start 0 ^:mut ^I32 end 0]
+    (while (and (<= start last) (!= (sh-indic-class rows start) 6))
+      (set start (+ start 1)))
+    (if (> start last) (return -1))
+    (set end (+ start 1))
+    (while (and (<= end last) (== (sh-indic-class rows end) 6))
+      (set end (+ end 1)))
+    (if (> end last) (return start))
+    (if (== merge 1) (sh-merge-clusters rows start (+ last 1)))
+    (cells-drop temp 0)
+    (let [^I32 count (- end start)
+          ^I32 target (- (+ last 1) count)
+          ^:mut ^I32 i start]
+      (while (< i end)
+        (do (let [^I32 kept-mask (sh-mask-at rows i)]
+              (sh-indic-append temp rows i kept-mask))
+            (set i (+ i 1))))
+      (while (<= i last)
+        (do (sh-copy-row rows (- i count) i)
+            (set i (+ i 1))))
+      (let [^I32 at (* target 12)
+            ^:mut ^I32 f 0]
+        (while (< f (cells-len temp))
+          (do (cells-set rows (+ at f) (cells-at temp f))
+              (set f (+ f 1)))))
+      (return target))))
+
+(defn ^I32 sh-indic-final [^:mut ^Cells rows ^I32 reph ^I32 halant
+                           ^I32 initial ^I32 script ^:mut ^Cells temp]
+  (let [^I32 n (sh-buffer-len rows)
+        ^:mut ^I32 base -1
+        ^:mut ^I32 last-c -1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (>= (sh-mask-at rows i) 4096) (set base i))
+          (if (and (>= (sh-indic-class rows i) 1) (<= (sh-indic-class rows i) 3))
+            (set last-c i))
+          (set i (+ i 1))))
+    (if (< base 0) (set base last-c))
+    (let [^:mut ^I32 last-h -1
+          ^:mut ^I32 first-h -1]
+      (set i 1)
+      (while (< i base)
+        (do (if (== (sh-glyph-at rows i) halant)
+              (do (if (< first-h 0) (set first-h i))
+                  (if (!= (sh-indic-class rows (+ i 1)) 9) (set last-h i))))
+            (set i (+ i 1))))
+      (if (== script (sh-tag-taml))
+        (if (> base 0)
+          (let [^I32 matra (sh-indic-move-left-matra rows (- base 1) 0 temp)]
+            (if (>= matra 0) (sh-merge-clusters rows matra (+ base 1)))))
+        (if (> last-h 0) (sh-indic-move-left-matra rows last-h 1 temp)))
+      (if (and (> reph 0) (> n 1))
+        (if (!= (sh-indic-class rows 1) 4)
+          (let [^:mut ^I32 end (- n 1)]
+            (while (and (> end 0) (or (== (sh-indic-class rows end) 8)
+                                    (and (== script (sh-tag-beng))
+                                         (== (sh-indic-class rows end) 11))))
+              (set end (- end 1)))
+            (if (>= first-h 0)
+              (do (set end first-h)
+                  (if (== (sh-indic-class rows (+ end 1)) 9) (set end (+ end 1)))))
+            (sh-indic-move rows 0 end temp)
+            (if (and (> base 0) (<= base end)) (set base (- base 1))))))
+      ;; A pref pair starts at the halant. Only a substituted ligature moves.
+      (set i (+ base 1))
+      (while (< i n)
+        (do (if (and (== (sh-bit (sh-mask-at rows i) 4) 1)
+                     (and (== (sh-indic-class rows i) 4) (!= (sh-glyph-at rows i) halant)))
+              (if (> (sh-lig-id rows i) 0)
+                (do (sh-indic-move rows i base temp) (set i n))))
+            (set i (+ i 1))))
+      (if (and (== initial 1) (> n 0))
+        (if (== (sh-indic-class rows 0) 6)
+          (let [^I32 init-mask (+ (sh-mask-at rows 0) 64)]
+            (sh-set-mask rows 0 init-mask))))))
+  (return 0))
+
+(defn ^I32 sh-indic-gsub [^Blob b ^I32 tbl ^I32 ls ^Cells norm
+                          ^Cells want ^:mut ^Cells buf ^:mut ^Cells plan ^I32 modern ^I32 script]
+  (let [^Cells syllable (new-cells) ^Cells ordered (new-cells)
+        ^Cells pair (new-cells) ^Cells stage (new-cells)
+        ^I32 n (quot (cells-len norm) 2)
+        ^:mut ^I32 halant (glyph-for b 2381)
+        ^:mut ^I32 from 0 ^:mut ^I32 previous 0]
+    (if (== script (sh-tag-beng)) (set halant (glyph-for b 2509)))
+    (if (== script (sh-tag-taml)) (set halant (glyph-for b 3021)))
+    (sh-indic-plan b tbl ls want plan)
+    (cells-drop buf 0)
+    (while (< from n)
+      (do (let [^I32 end (sh-indic-end norm from n script)
+                ^I32 category (sh-indic-class-at norm from script)
+                ^:mut ^I32 i from ^:mut ^I32 initial 0]
+            (cells-drop syllable 0)
+            (if (or (and (>= category 4) (<= category 8)) (== category 11))
+              (let [^I32 circle (glyph-for b 9676)]
+                (if (> circle 0)
+                  (sh-indic-glyph syllable circle (cells-at norm (+ (* from 2) 1)) 769))))
+            (while (< i end)
+              (do (let [^I32 cp (cells-at norm (* i 2))
+                        ^I32 cl (cells-at norm (+ (* i 2) 1))
+                        ^I32 at (sh-buffer-len syllable)]
+                    (sh-indic-glyph syllable (glyph-for b cp) cl (+ 1 (* (sh-indic-class-of cp script) 256)))
+                    (sh-set-hidden syllable at (sh-ignorable cp)))
+                  (set i (+ i 1))))
+            (let [^I32 end-glyph (sh-buffer-len syllable)]
+              (sh-mark-unsafe syllable 0 end-glyph))
+            (sh-indic-stage plan 0 stage)
+            (sh-indic-apply b tbl stage syllable)
+            (if (== previous 0) (set initial 1))
+            (let [^I32 reph (sh-indic-initial b tbl plan syllable ordered modern halant script stage pair)]
+              (set i 1)
+              (while (<= i 11)
+                (do (sh-indic-stage plan i stage)
+                    (sh-indic-apply b tbl stage ordered)
+                    (set i (+ i 1))))
+              (sh-indic-final ordered reph halant initial script pair))
+            (let [^:mut ^I32 unsafe-start 0]
+              (if (and (> (sh-buffer-len ordered) 0) (== initial 0))
+                (if (== (sh-indic-class ordered 0) 6)
+                  (if (and (> from 0)
+                           (> (sh-cluster-at ordered 0) (cells-at norm (- (* from 2) 1))))
+                    (set unsafe-start 1))))
+              (sh-indic-stage plan 12 stage)
+              (sh-indic-apply b tbl stage ordered)
+              (set i 0)
+              (while (< i (sh-buffer-len ordered))
+                (do (if (== (sh-cluster-at ordered i) (sh-cluster-at ordered 0))
+                      (sh-set-unsafe ordered i unsafe-start))
+                    (sh-indic-append buf ordered i 1)
+                    (set i (+ i 1)))))
+            (set previous category)
+            (if (== (sh-indic-class-at norm (- end 1) script) 10) (set previous 0))
+            (set from end)))))
+  (return 0))
+
+
+(defn ^I32 sh-generic-gsub [^Blob b ^I32 gsub ^Cells cps ^Cells norm
+                             ^I32 script ^I32 lang ^Cells want ^I32 flip
+                             ^:mut ^Cells work ^:mut ^Cells plan ^:mut ^Cells buf]
   (cells-drop buf 0)
   (let [^I32 n (quot (cells-len norm) 2)
         ^:mut ^I32 i 0]
@@ -3226,32 +3844,57 @@
                       (if (>= a 8)
                         (sh-set-unsafe buf ji 1)))))
                 (set ji (+ ji 1)))))))
-  (let [^I32 gsub (sh-table b (sh-tag-gsub))]
-    (if (== script (sh-tag-arab))
-      (sh-plan-arabic b gsub lang want plan)
-      (sh-plan b gsub script lang want plan))
-    (sh-apply b gsub plan buf)
-    (sh-reverse-subst b gsub plan buf))
-  ;; THE ADVANCES COME FROM `hmtx` AND THEY COME AFTER SUBSTITUTION, because
-  ;; a ligature's advance is the ligature's, not the sum of its parts.
-  (let [^I32 gn (sh-buffer-len buf)
-        ^:mut ^I32 gi 0]
-    (while (< gi gn)
-      (do (let [^I32 g (sh-glyph-at buf gi)
-                ^I32 cl (sh-cluster-at buf gi)
-                ^I32 h (sh-hidden-at buf gi)]
-            (sh-set-row buf gi g cl h (advance b g) 0 0))
-          (set gi (+ gi 1)))))
-  (sh-apply-legacy b script lang want buf rtl)
-  (let [^I32 gpos (sh-table b (sh-tag-gpos))]
-    (sh-plan b gpos script lang want plan)
-    (sh-position-x b plan buf rtl pd f))
-  (sh-zero-marks b buf)
-  (sh-propagate buf rtl)
-  (sh-hide b buf)
-  (if (== rtl 1)
-    (sh-reverse buf))
+  (if (== script (sh-tag-arab))
+    (sh-plan-arabic b gsub lang want plan)
+    (sh-plan b gsub script lang want plan))
+  (sh-apply b gsub plan buf)
+  (sh-reverse-subst b gsub plan buf)
   (return 0))
+
+(defn ^I32 sh-shape-native [^Blob b ^Cells cps ^I32 script ^I32 lang
+                            ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
+                            ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl
+                            ^I32 flip ^:mut ^Cells pd ^I32 f]
+  (sh-normalize b cps norm work)
+  (let [^I32 gsub (sh-table b (sh-tag-gsub))
+        ^I32 indic-tag (sh-indic-modern-tag script)
+        ^:mut ^I32 indic-ls -1
+        ^:mut ^I32 modern 0]
+    (if (and (>= gsub 0) (and (>= indic-tag 0) (== flip 0)))
+      (let [^I32 st (sh-script-table-with-fallback b gsub script 0)]
+        (if (>= st 0)
+          (do (set indic-ls (sh-langsys b st lang))
+              (if (== st (sh-script-table-with-fallback b gsub indic-tag 0))
+                (set modern 1))))))
+    (if (>= indic-ls 0)
+      (if (== script (sh-tag-beng))
+        (do (sh-indic-split-matras b norm work 2507 2508)
+            (sh-indic-gsub b gsub indic-ls work want buf plan modern script))
+        (if (== script (sh-tag-taml))
+          (do (sh-indic-split-matras b norm work 3018 3020)
+              (sh-indic-gsub b gsub indic-ls work want buf plan modern script))
+          (sh-indic-gsub b gsub indic-ls norm want buf plan modern script)))
+      (sh-generic-gsub b gsub cps norm script lang want flip work plan buf))
+    ;; THE ADVANCES COME FROM `hmtx` AND THEY COME AFTER SUBSTITUTION, because
+    ;; a ligature's advance is the ligature's, not the sum of its parts.
+    (let [^I32 gn (sh-buffer-len buf)
+          ^:mut ^I32 gi 0]
+      (while (< gi gn)
+        (do (let [^I32 g (sh-glyph-at buf gi)
+                  ^I32 cl (sh-cluster-at buf gi)
+                  ^I32 h (sh-hidden-at buf gi)]
+              (sh-set-row buf gi g cl h (advance b g) 0 0))
+            (set gi (+ gi 1)))))
+    (sh-apply-legacy b script lang want buf rtl)
+    (let [^I32 gpos (sh-table b (sh-tag-gpos))]
+      (sh-plan b gpos script lang want plan)
+      (sh-position-x b plan buf rtl pd f))
+    (if (< indic-ls 0) (sh-zero-marks b buf))
+    (sh-propagate buf rtl)
+    (sh-hide b buf)
+    (if (== rtl 1)
+      (sh-reverse buf))
+    (return 0)))
 
 (defn ^:pub ^I32 sh-shape [^Blob b ^Cells cps ^I32 script ^I32 lang
                            ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
@@ -3611,10 +4254,12 @@
                         (set s (+ s 1)))))
                 (return 0)))
           (if (== ty 5)
-            (if (== fmt 3)
-              (return (sh-cut-context3 b st g todo))))
+            (do (if (or (== fmt 1) (== fmt 2)) (return 1))
+                (if (== fmt 3)
+                  (return (sh-cut-context3 b st g todo)))))
           (if (== ty 6)
-            (do (if (== fmt 1)
+            (do (if (== fmt 2) (return 1))
+                (if (== fmt 1)
                   (return (sh-cut-chain1 b st g todo)))
                 (if (== fmt 3)
                   (return (sh-cut-chain3 b st g todo)))))
@@ -3634,7 +4279,8 @@
       (if (== fmt 3)
         (return (sh-cut-context3 b st g todo))))
     (if (== ty 8)
-      (do (if (== fmt 1)
+      (do (if (== fmt 2) (return 1))
+          (if (== fmt 1)
             (return (sh-cut-chain1 b st g todo)))
           (if (== fmt 3)
             (return (sh-cut-chain3 b st g todo)))))
@@ -3748,7 +4394,7 @@
       (if (>= (sh-table b 1801810542) 0) (return 0))))
   (if (<= g 0)
     (return 0))
-  (if (== script (sh-tag-arab))
+  (if (or (== script (sh-tag-arab)) (>= (sh-indic-modern-tag script) 0))
     (return 0))
   (if (== (sh-skipped b 8 g) 1)
     (return 0))

@@ -1706,6 +1706,39 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     el_restore(ellipsis_plan, buf);
     return 0;
 }
+pub(crate) fn tp_indic_source(faces: &[&[u8]], scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells) -> i32 {
+    // An Indic syllable can have several glyphs at one source cluster.
+    // The paragraph records that source for the ActualText paint path.
+    let mut from: i32 = 0;
+    let mut row: i32 = 0;
+    let last: i32 = crate::port::cells_len(scripts);
+    while row < last {
+        let end: i32 = crate::port::cells_at(scripts, row);
+        let script_code: i32 = crate::port::cells_at(scripts, row + 1);
+        if (script_code != sc_latin()) && (script_code != sc_common()) {
+            let tag: i32 = sc_ot_tag(script_code);
+            if sh_indic_modern_tag(tag) >= 0 {
+                let mut i: i32 = from;
+                let mut previous: i32 = -1;
+                while i < end {
+                    let face: i32 = crate::port::cells_at(chface, i);
+                    if face != previous {
+                        let font: &[u8] = (faces)[(face) as usize];
+                        let tbl: i32 = sh_table(font, sh_tag_gsub());
+                        if sh_indic_langsys(font, tbl, tag, tp_lang_dflt()) >= 0 {
+                            return 1;
+                        }
+                        previous = face;
+                    }
+                    i += 1;
+                }
+            }
+        }
+        from = end;
+        row += 2;
+    }
+    return 0;
+}
 pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, b: i32, root: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, consumed: &mut crate::port::Cells, mut trace: &mut crate::port::Cells, mut rects: &mut crate::port::Cells, cut: i32, amin: i32, amax: i32) -> i32 {
     // Paragraph `b`: its lines into `lines` and `heights`, its height
     // into the model where it is `auto`, its baselines, its atomics'
@@ -1840,6 +1873,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         cs_shape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, character_justify, buf, precision, pd, wc);
     } else {
         tp_para_shape_precise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision);
+    }
+    if feature_mode == 0 {
+        feature_mode = tp_indic_source(faces, scripts, chface);
     }
     // EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
     // INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE

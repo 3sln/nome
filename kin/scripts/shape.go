@@ -544,11 +544,12 @@ func main() {
 	// is an assertion rather than a comment.
 	implemented := map[string]bool{
 		"GSUB1.1": true, "GSUB1.2": true, "GSUB2.1": true, "GSUB3.1": true,
-		"GSUB4.1": true, "GSUB5.3": true, "GSUB6.1": true, "GSUB6.3": true,
+		"GSUB4.1": true, "GSUB5.1": true, "GSUB5.2": true, "GSUB5.3": true,
+		"GSUB6.1": true, "GSUB6.2": true, "GSUB6.3": true,
 		"GSUB8.1": true,
 		"GPOS1.1": true, "GPOS1.2": true, "GPOS2.1": true, "GPOS2.2": true,
 		"GPOS3.1": true, "GPOS4.1": true, "GPOS5.1": true, "GPOS6.1": true,
-		"GPOS7.3": true, "GPOS8.1": true, "GPOS8.3": true,
+		"GPOS7.3": true, "GPOS8.1": true, "GPOS8.2": true, "GPOS8.3": true,
 	}
 	kinds := map[string]bool{}
 	for name := range fonts {

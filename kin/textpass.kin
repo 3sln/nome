@@ -100,6 +100,7 @@
                                     wc-cut-space]]
             [nome.shape :refer [sh-hidden-at sh-layout-flags sh-set-layout-flags sh-pos-digest-start
                                 sh-default-features sh-shape-logical
+                                sh-indic-modern-tag sh-indic-langsys sh-table sh-tag-gsub
                                 sh-append sh-face-unit sh-buffer-len
                                 sh-cluster-at sh-advance-at sh-set-advance]]
             [nome.inlineflow :refer [ib-index ib-expand]]
@@ -1652,6 +1653,30 @@
     (el-restore ellipsis-plan buf)
     (return 0)))
 
+(defn ^I32 tp-indic-source [^Blobs faces ^Cells scripts ^Cells chface]
+  (comment "An Indic syllable can have several glyphs at one source cluster.")
+  (comment "The paragraph records that source for the ActualText paint path.")
+  (let [^:mut ^I32 from 0 ^:mut ^I32 row 0 ^I32 last (cells-len scripts)]
+    (while (< row last)
+      (let [^I32 end (cells-at scripts row)
+            ^I32 script-code (cells-at scripts (+ row 1))]
+        (if (and (!= script-code (sc-latin)) (!= script-code (sc-common)))
+          (let [^I32 tag (sc-ot-tag script-code)]
+            (if (>= (sh-indic-modern-tag tag) 0)
+              (let [^:mut ^I32 i from ^:mut ^I32 previous -1]
+                (while (< i end)
+                  (let [^I32 face (cells-at chface i)]
+                    (if (!= face previous)
+                      (let [^Blob font (blobs-at faces face)
+                            ^I32 tbl (sh-table font (sh-tag-gsub))]
+                        (if (>= (sh-indic-langsys font tbl tag (tp-lang-dflt)) 0)
+                          (return 1))
+                        (set previous face)))
+                    (set i (+ i 1))))))))
+        (set from end)
+        (set row (+ row 2)))))
+  (return 0))
+
 (defn ^:pub ^I32 tp-paragraph [^Cells boxes ^Cells kids ^Cells nodes
                                ^Cells attrs ^Cells text ^Blob t ^Cells rows
                                ^Cells sizes ^Cells lens ^Blobs faces
@@ -1767,6 +1792,8 @@
             (cs-shape boxes nodes attrs text t rows faces memo cps owner levels scripts chface csizes letters el character-justify
                       buf precision pd wc)
             (tp-para-shape-precise faces memo cps levels scripts chface csizes psize buf pd wc precision))
+          (if (== feature-mode 0)
+            (set feature-mode (tp-indic-source faces scripts chface)))
           (comment "EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN")
           (comment "INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE")
           (comment "(P3.13, P3.16), its place in the text an anchor.")
