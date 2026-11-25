@@ -3569,6 +3569,91 @@ func main() {
       check("CSS break metadata: negative advances remain widths",negativeSpacing(),"[1]")
     }
 
+	// CSS Page Floats 3 §3 and §8. A 100px-high reference has 6400 units
+	// of room, so a 20px bottom float starts at (100−20)*64 = 5120.
+	{
+		engine := nomeapi.New(nomeapi.NewConfig())
+		medium := nomeapi.Medium{Inline: 25600, FirstRoom: 6400, NextRoom: 6400, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
+		bands := func(body string, page, colour int32) string {
+			doc := engine.Expand(`<style>body,figure{margin:0}.flow{background:red}.edge{background:blue}</style>` + body)
+			projection := engine.Project(doc, medium)
+			if page >= projection.Pages() {
+				return ""
+			}
+			tape := port.NewCells()
+			projection.DisplayList(engine, doc, page, tape)
+			var rectangles []string
+			for op := int32(0); op < port.CellsLen(tape); op = displaylist.DlNext(tape, op) {
+				if displaylist.DlOp(tape, op) != displaylist.DlFill() || displaylist.DlFillColour(tape, op) != colour {
+					continue
+				}
+				at := displaylist.DlFillPathAt(tape, op)
+				x, y := port.CellsAt(tape, at+2), port.CellsAt(tape, at+3)
+				w, h := port.CellsAt(tape, at+6)-x, port.CellsAt(tape, at+7)-y
+				rectangles = append(rectangles, fmt.Sprintf("%d,%d,%d,%d", x, y, w, h))
+			}
+			return strings.Join(rectangles, " ")
+		}
+		const blue, red = -16776961, -65536
+		figure := func(style string) string { return `<figure class=edge style="` + style + `"></figure>` }
+		block := func(height string) string { return `<div class=flow style="height:` + height + `"></div>` }
+		top := block("30px") + figure("height:20px;float-reference:page;float:top")
+		check("page floats: top reserves space before earlier flow",
+			bands(top, 0, blue)+" / "+bands(top, 0, red), "0,0,25600,1280 / 0,1280,25600,1920")
+		bottom := block("30px") + figure("height:20px;float-reference:page;float:bottom")
+		check("page floats: bottom uses the page edge", bands(bottom, 0, blue), "0,5120,25600,1280")
+		fullBottom := figure("height:80px;float-reference:page;float:bottom")
+		split := block("30px") + fullBottom
+		check("page floats: reservations leave normal fragmentation opportunities",
+			bands(split, 0, red)+" / "+bands(split, 1, red), "0,0,25600,1280 / 0,0,25600,640")
+		whole := `<div class=flow style="height:30px;break-inside:avoid"></div>` + fullBottom
+		check("page floats: the end reservation defers an unbreakable first block",
+			bands(whole, 0, red)+" / "+bands(whole, 1, red), " / 0,0,25600,1920")
+		deferFigure := figure("height:60px;float-reference:page;float:top")
+		deferred := deferFigure + deferFigure + block("20px")
+		check("page floats: defer to a new page when floats fill the frame",
+			bands(deferred, 0, blue)+" / "+bands(deferred, 1, blue)+" / "+bands(deferred, 0, red),
+			"0,0,25600,3840 / 0,0,25600,3840 / 0,3840,25600,1280")
+		stack := figure("height:10px;float-reference:page;float:block-start") +
+			figure("height:20px;float-reference:page;float:top") + block("10px")
+		check("page floats: stack in source order without overlap",
+			bands(stack, 0, blue)+" / "+bands(stack, 0, red), "0,0,25600,640 0,640,25600,1280 / 0,1920,25600,640")
+		snap := figure("height:20px;float-reference:page;float:snap-block(15px)")
+		check("page floats: snap acts within its threshold", bands(block("10px")+snap, 0, blue), "0,0,25600,1280")
+		check("page floats: snap preserves natural position outside its threshold", bands(block("35px")+snap, 0, blue), "0,2240,25600,1280")
+		snapMargin := figure("height:20px;margin-top:10px;float-reference:page;float:snap-block(15px,start)")
+		check("page floats: the snap distance is measured to the border",
+			bands(block("10px")+snapMargin, 0, blue), "0,1280,25600,1280")
+		bareSnap := figure("height:20px;float-reference:page;float:snap")
+		check("page floats: snap uses the default two em reach",
+			bands(block("20px")+bareSnap, 0, blue), "0,0,25600,1280")
+		snapEnd := figure("height:20px;float-reference:page;float:snap-block(15px,end)")
+		check("page floats: snap acts at an eligible end edge", bands(block("70px")+snapEnd, 0, blue), "0,5120,25600,1280")
+		columns := `<div style="columns:2;column-gap:0;column-fill:auto;height:100px">` +
+			block("30px") + figure("height:20px;float-reference:column;float:bottom") + `</div>`
+		check("page floats: column bottom uses the column frame", bands(columns, 0, blue), "0,5120,12800,1280")
+		balanced := `<div style="columns:2;column-gap:0;column-fill:balance">` +
+			figure("height:20px;float-reference:column;float:top") + block("5px") + `</div>`
+		check("page floats: balanced columns never discard a taller reservation",
+			bands(balanced, 0, blue), "0,0,12800,1280")
+		colFloat := figure("height:60px;float-reference:column;float:top")
+		twoCols := `<div style="columns:2;column-gap:0;column-fill:auto;height:100px">` + colFloat + colFloat + `</div>`
+		check("page floats: a full column defers to the next column",
+			bands(twoCols, 0, blue), "0,0,12800,3840 12800,0,12800,3840")
+		rtl := `<div style="direction:rtl;padding-inline:10px;columns:2;column-gap:0;column-fill:auto;height:100px">` +
+			figure("height:20px;width:80px;float-reference:column;float:top") + `</div>`
+		check("page floats: a narrow float aligns to the column inline start",
+			bands(rtl, 0, blue), "19840,0,5120,1280")
+		priority := `<div style="columns:2;column-gap:0;column-fill:auto">` +
+			colFloat + figure("height:50px;float-reference:page;float:top") + `</div>`
+		check("page floats: a page reservation comes before a column reservation",
+			bands(priority, 0, blue)+" / "+bands(priority, 1, blue), "0,0,25600,3200 / 0,0,12800,3840")
+		snapPriority := `<div style="columns:2;column-gap:0;column-fill:auto;height:100px">` +
+			block("20px") + colFloat + figure("height:10px;float-reference:page;float:snap-block(15px,end)") + `</div>`
+		check("page floats: page snap measures the anchor before column reservations",
+			bands(snapPriority, 0, blue), "0,0,12800,3840 0,5120,12800,640")
+	}
+
 	// GCPM 3 2.2,2.4.1: a 20px note's bottom is at the 100px page
 	// area's foot, so y=(100-20)*64=5120, width=200*64=12800.
 	// These are hand-derived area/flow geometries; Chrome's float fallback

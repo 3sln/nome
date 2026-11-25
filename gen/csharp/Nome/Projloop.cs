@@ -643,6 +643,7 @@ public static class Projloop {
         // AND EVERY PERCENTAGE HEIGHT against a definite containing
         // block's (D883), after the text pass's percentage paddings.
         Blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom);
+        Layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
         Round.RdBandsBegin(hist, hix);
         while (going == 1) {
             // `rd-printed-break`, not `rd-run` (D685): layout with a page's

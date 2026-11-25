@@ -718,6 +718,9 @@ def main(dir):
     # fieldset lost its border (D1239).
     if "deprecated-system-color" not in wvals["color"]:
         wvals["color"] = wvals["color"] + " | <deprecated-system-color>"
+    # The CSS Page Floats draft uses snap as the short block-axis form.
+    wnews.setdefault("float", []).append("snap")
+    wvals["snap-block()"] = "snap-block( <length> [ , [ start | end | near ] ]? )"
     e = Emitter(props, syn, wprops, wvals, wnews)
     order = property_order(props, drafts)
     prop_entry = []

@@ -675,6 +675,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // AND EVERY PERCENTAGE HEIGHT against a definite containing
     // block's (D883), after the text pass's percentage paddings.
     bm_resolve_blocks(model, facts, boxes, kids, broot, first_room);
+    lb_page_floats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
     rd_bands_begin(hist, hix);
     while going == 1 {
         // `rd-printed-break`, not `rd-run` (D685): layout with a page's

@@ -955,7 +955,9 @@ public static class Round {
         while (u < mark) {
             int undobox = Fragment.FrAt(frags, u, Fragment.FfBox());
             if (undobox < boxes) {
-                nome.Port.CellsSet(tokens, undobox, Fragment.FrComplete());
+                if (nome.Port.CellsAt(tokens, undobox) != Fragment.FrPfPlaced()) {
+                    nome.Port.CellsSet(tokens, undobox, Fragment.FrComplete());
+                }
             }
             u += 1;
         }
@@ -999,7 +1001,7 @@ public static class Round {
             }
             // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
             // own cell: place me at the next page's top.
-            if (stop == Fragment.FrDeferred()) {
+            if ((stop == Fragment.FrDeferred()) || ((stop == Fragment.FrPfDeferredStart()) || ((stop == Fragment.FrPfDeferredEnd()) || (stop == Fragment.FrPfPlaced())))) {
                 if (box < boxes) {
                     nome.Port.CellsSet(tokens, box, stop);
                 }
@@ -1114,7 +1116,7 @@ public static class Round {
             RdTokenRoom(tokens, Boxtree.BxCount(boxes), RdPageRoom(sizes, nome.Port.CellsLen(pagefrags), room), capped);
             int p = nome.Port.CellsLen(pagefrags);
             int nextPhysical = (p + 1) + (printed * lead);
-            int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), -1, Breaks.BkTypePage(), mode, dir);
+            int frag = Blocklayout.BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), RdPageRoom(sizes, p + 1, room), Breaks.BkTypePage(), mode, dir);
             nome.Port.CellsPush(pagefrags, frag);
             if (nome.Port.CellsLen(pagefrags) > most) {
                 nome.Port.LimitBreach(Limits.LkPages(), nome.Port.CellsLen(pagefrags));

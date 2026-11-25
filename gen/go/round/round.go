@@ -1043,7 +1043,9 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 	for u < mark {
 		var undobox int32 = fragment.FrAt(frags, u, fragment.FfBox())
 		if undobox < boxes {
-			port.CellsSet(tokens, undobox, fragment.FrComplete())
+			if port.CellsAt(tokens, undobox) != fragment.FrPfPlaced() {
+				port.CellsSet(tokens, undobox, fragment.FrComplete())
+			}
 		}
 		u += 1
 	}
@@ -1087,7 +1089,7 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 		}
 		// AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
 		// own cell: place me at the next page's top.
-		if stop == fragment.FrDeferred() {
+		if (stop == fragment.FrDeferred()) || ((stop == fragment.FrPfDeferredStart()) || ((stop == fragment.FrPfDeferredEnd()) || (stop == fragment.FrPfPlaced()))) {
 			if box < boxes {
 				port.CellsSet(tokens, box, stop)
 			}
@@ -1207,7 +1209,7 @@ func RdPageFragsMode(frags *port.Cells, links *port.Cells, results *port.Cells, 
 		RdTokenRoom(tokens, boxtree.BxCount(boxes), RdPageRoom(sizes, port.CellsLen(pagefrags), room), capped)
 		var p int32 = port.CellsLen(pagefrags)
 		var nextPhysical int32 = (p + 1) + (printed * lead)
-		var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), -1, breaks.BkTypePage(), mode, dir)
+		var frag int32 = blocklayout.BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), RdPageRoom(sizes, p+1, room), breaks.BkTypePage(), mode, dir)
 		port.CellsPush(pagefrags, frag)
 		if port.CellsLen(pagefrags) > most {
 			port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))

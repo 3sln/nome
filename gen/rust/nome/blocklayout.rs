@@ -18,6 +18,7 @@ use crate::nome::lu::*;
 use crate::nome::modelmeta::*;
 use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
+use crate::nome::pagefloat::*;
 use crate::nome::replacedsize::*;
 use crate::nome::sizing::*;
 use crate::nome::strut::*;
@@ -4999,6 +5000,13 @@ pub fn bl_tok_undo(mut tokens: &mut crate::port::Cells, mark: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn bl_frame_flags(tokens: &mut crate::port::Cells, boxes: i32) -> i32 {
+    let at: i32 = boxes + 2;
+    if at >= crate::port::cells_len(tokens) {
+        return 0;
+    }
+    return crate::port::cells_at(tokens, at);
+}
 pub fn bl_split_base() -> i32 {
     return 1048576;
 }
@@ -5155,7 +5163,7 @@ pub(crate) fn bl_mc_path(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     }
     return levels;
 }
-pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, h: i32, ncol: i32, pitch: i32, ebs: i32, lastfree: i32, outer: i32, mode: i32, dir: i32) -> i32 {
+pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, h: i32, ncol: i32, pitch: i32, ebs: i32, lastfree: i32, outer: i32, retry_room: i32, mode: i32, dir: i32) -> i32 {
     // Up to `ncol` columns of `h`, from the overlay's state: each
     // column the container's block walk, its children pushed onto
     // `kidbuf` as rows (fragment, logical inline offset in the
@@ -5168,7 +5176,9 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // paragraph broke where its orphans or widows refuse (taken only
     // because no legal break fitted). Answers how many columns it used.
     let nb: i32 = bx_count(boxes);
+    let meta: i32 = bl_pf_metadata(brk, nb);
     let fl0: i32 = crate::port::cells_len(flts);
+    let mut bounds_floats: i32 = 0;
     let mut col: i32 = 0;
     let mut going: i32 = 1;
     let mut exhausted: i32 = 0;
@@ -5185,18 +5195,26 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // that does not fit the rest of a column goes to the next column's
     // top, and one taller than a column stays and overflows it (D986's
     // rules, a column for a page).
+    if meta >= 0 {
+        if (crate::port::cells_at(brk, meta - 1) & 2) == 2 {
+            bounds_floats = 1;
+        }
+    }
     if h != lu_none() {
         bl_tok_set(tokens, nb, h);
+    } else if bounds_floats == 1 {
+        let flags: i32 = nb + 2;
+        bl_tok_set(tokens, flags, crate::port::cells_at(tokens, flags) | 4);
     }
     while going == 1 {
         let mut croom: i32 = h;
         let fm: i32 = fr_count(frags);
-        if lastfree == 1 {
+        if (lastfree == 1) && (bounds_floats == 0) {
             if col == (ncol - 1) {
                 croom = lu_none();
             }
         }
-        let cf: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, croom, -1, bk_type_column(), mode, dir);
+        let cf: i32 = bl_layout_frame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, croom, retry_room, bk_type_column(), mode, dir);
         let cstop: i32 = fr_at(frags, cf, ff_break());
         let cisize: i32 = fr_at(frags, cf, ff_inline_size());
         let cfirst: i32 = fr_at(frags, cf, ff_first());
@@ -5369,6 +5387,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     let mut h: i32 = 0;
     let mut hcap: i32 = -1;
     let mut hbind: i32 = -1;
+    let mut float_room: i32 = 0;
     let carried: i32 = bl_size_carried(tokens, boxes, r#box);
     let mut ocol: i32 = ncol;
     let mut colroom: i32 = lu_none();
@@ -5425,7 +5444,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
             }
         }
         if attop == 0 {
-            bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, colroom, 1, pitch, ebs, 0, -1, mode, dir);
+            bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir);
             fits = 1 - bl_mc_stat(kidbuf, 1);
             bl_mc_reset(frags, links, results, kidbuf, tokens, emark_f, emark_l, emark_r, kbase, tbase);
             if fits == 0 {
@@ -5451,7 +5470,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     }
     // NO ROOM AT ALL: one column's worth of everything, balanced.
     if colroom == lu_none() {
-        bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, lu_none(), 1, pitch, ebs, 1, -1, mode, dir);
+        bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, lu_none(), 1, pitch, ebs, 1, -1, lu_none(), mode, dir);
         colroom = bl_mc_stat(kidbuf, 3);
         bl_mc_reset(frags, links, results, kidbuf, tokens, emark_f, emark_l, emark_r, kbase, tbase);
         if fill == pc_auto() {
@@ -5462,7 +5481,18 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     // fragment -- the content runs out in it, and no forced page break
     // cut it short -- and what a non-last `balance-all` must keep.
     h = colroom;
-    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, mode, dir);
+    float_room = h;
+    if bl_pf_metadata(brk, bx_count(boxes)) >= 0 {
+        if (bl_frame_flags(tokens, bx_count(boxes)) & 2) == 2 {
+            float_room = lu_max(h, pageroom - ebs);
+            if hbind >= h {
+                if hbind < float_room {
+                    float_room = hbind;
+                }
+            }
+        }
+    }
+    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, float_room, mode, dir);
     if bl_mc_stat(kidbuf, 0) == 1 {
         if bl_mc_stat(kidbuf, 2) == 0 {
             last = 1;
@@ -5508,7 +5538,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
             while (hi - lo) > 1 {
                 let mid: i32 = lo + ((hi - lo) / 2);
                 let mut ok: i32 = 0;
-                bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mid, ncol, pitch, ebs, 0, outer, mode, dir);
+                bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mid, ncol, pitch, ebs, 0, outer, float_room, mode, dir);
                 if (bl_mc_stat(kidbuf, 1) + bl_mc_stat(kidbuf, 4)) == 0 {
                     if bl_mc_stat(kidbuf, 2) == 0 {
                         if last == 1 {
@@ -5532,7 +5562,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     }
     // THE FRAGMENT: the columns at that height, for real.
     crate::port::cells_drop(kidbuf, kmark);
-    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, mode, dir);
+    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, float_room, mode, dir);
     tallest = bl_mc_stat(kidbuf, 3);
     crate::port::cells_drop(kidbuf, crate::port::cells_len(kidbuf) - 5);
     out = bl_token_at(tokens, r#box);
@@ -5592,11 +5622,13 @@ pub fn bl_upto_cap(upto: i32) -> i32 {
 pub fn bl_cap_on(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
     // Whether measures may be capped in this layout: the cell past the
     // multicol marker, which only `rd-page-frags` sets.
-    let at: i32 = bx_count(boxes) + 2;
-    if at >= crate::port::cells_len(tokens) {
-        return 0;
+    return bl_frame_flags(tokens, bx_count(boxes)) & 1;
+}
+pub(crate) fn bl_occupied_by_page_float(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
+    if (bl_frame_flags(tokens, bx_count(boxes)) & 2) == 2 {
+        return 1;
     }
-    return crate::port::cells_at(tokens, at);
+    return 0;
 }
 pub fn bl_own_cap(model: &mut crate::port::Cells, lines: &mut crate::port::Cells, r#box: i32, upto: i32, room: i32, walking: i32) -> i32 {
     // The cap this walk stops at, or -1: a measure (no room) handed one,
@@ -6183,6 +6215,359 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     }
     return bl_layout_body(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, used_room, upto, kind, mode, dir);
 }
+pub(crate) fn bl_pf_metadata(brk: &mut crate::port::Cells, boxes: i32) -> i32 {
+    let base: i32 = boxes * bl_stride();
+    if base >= crate::port::cells_len(brk) {
+        return -1;
+    }
+    if crate::port::cells_at(brk, base) != pf_style_tag() {
+        return -1;
+    }
+    return base + 2;
+}
+pub(crate) fn bl_pf_style_at(brk: &mut crate::port::Cells, base: i32, r#box: i32, field: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    return crate::port::cells_at(brk, base + ((r#box * pf_style_stride()) + field));
+}
+pub(crate) fn bl_pf_find_edge(brk: &mut crate::port::Cells, base: i32, r#box: i32, start: i32, end: i32) -> i32 {
+    let edge: i32 = bl_pf_style_at(brk, base, r#box, 1);
+    if edge == 1 {
+        return pf_block_start();
+    }
+    if edge == 2 {
+        return pf_block_end();
+    }
+    if edge == 3 {
+        let reach: i32 = bl_pf_style_at(brk, base, r#box, 2);
+        let side: i32 = bl_pf_style_at(brk, base, r#box, 3);
+        return pf_snap_edge(start, end, reach, reach, side);
+    }
+    return -1;
+}
+pub(crate) fn bl_pf_anchors(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, brk: &mut crate::port::Cells, base: i32, mut anchors: &mut crate::port::Cells, frag: i32, pos: i32, room: i32, kind: i32) -> i32 {
+    let r#box: i32 = fr_at(frags, frag, ff_box());
+    let r#ref: i32 = bl_pf_style_at(brk, base, r#box, 0);
+    let first: i32 = fr_at(frags, frag, ff_first());
+    let total: i32 = fr_at(frags, frag, ff_count());
+    let mut k: i32 = 0;
+    if (r#ref == (kind + 1)) && (r#box >= 0) {
+        let end: i32 = lu_sub(room, lu_add(pos, fr_at(frags, frag, ff_block_size())));
+        let side: i32 = bl_pf_find_edge(brk, base, r#box, pos, end);
+        if side >= 0 {
+            crate::port::cells_set(anchors, r#box, side + 1);
+            return 0;
+        }
+    }
+    while k < total {
+        let row: i32 = first + k;
+        let child: i32 = fl_at(links, row, fl_frag());
+        let top: i32 = lu_add(pos, fl_at(links, row, fl_block_offset()));
+        bl_pf_anchors(frags, links, brk, base, anchors, child, top, room, kind);
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_pf_anchor(mut frags: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, kid: i32, pos: i32, mode: i32) -> i32 {
+    let frag: i32 = fr_push(frags, kid, 0, 0, mode, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_page_anchor());
+    br_set(results, frag, 0, 0, 0);
+    bl_buffer(kidbuf, frag, 0, pos);
+    return 0;
+}
+pub(crate) fn bl_pf_outer_block(frags: &mut crate::port::Cells, model: &mut crate::port::Cells, frag: i32, r#box: i32) -> i32 {
+    let before: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_start()));
+    let after: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_end()));
+    let size: i32 = lu_add(fr_at(frags, frag, ff_block_size()), lu_add(before, after));
+    if size < 0 {
+        return 0;
+    }
+    return size;
+}
+pub(crate) fn bl_pf_inline_offset(model: &mut crate::port::Cells, r#box: i32, frame: i32, width: i32, side: i32, dir: i32) -> i32 {
+    let mut at: i32 = bl_margin(bm_at(model, r#box, bm_margin_inline_start()));
+    if side == pf_block_end() {
+        at = (frame - width) - bl_margin(bm_at(model, r#box, bm_margin_inline_end()));
+    }
+    if dir != wm_ltr() {
+        at = (frame - width) - at;
+    }
+    return at;
+}
+pub(crate) fn bl_pf_block_offset(model: &mut crate::port::Cells, r#box: i32, frame: i32, offset: i32, size: i32, side: i32) -> i32 {
+    let margin: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_start()));
+    if side == pf_block_start() {
+        return lu_add(offset, margin);
+    }
+    return lu_add(lu_sub(frame, lu_add(offset, size)), margin);
+}
+pub(crate) fn bl_pf_plan(anchors: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, base: i32, kind: i32, avail: i32, room: i32, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mode: i32, dir: i32, mut owners: &mut crate::port::Cells, mut floats: &mut crate::port::Cells, mut reservations: &mut crate::port::Cells, mut positions: &mut crate::port::Cells) -> i32 {
+    let f: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let l: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let res: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let clean: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let candidates: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let isolated: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = bx_count(boxes);
+    let mut r#box: i32 = 0;
+    while r#box < n {
+        if bl_pf_style_at(brk, base, r#box, 0) == (kind + 1) {
+            let saved: i32 = bl_token_at(tokens, r#box);
+            let mut side: i32 = crate::port::cells_at(anchors, r#box) - 1;
+            if saved == fr_pf_deferred_start() {
+                side = pf_block_start();
+            }
+            if saved == fr_pf_deferred_end() {
+                side = pf_block_end();
+            }
+            if saved == fr_pf_placed() {
+                side = -1;
+            }
+            if side >= 0 {
+                let measured: i32 = bl_layout(f, l, res, st, scratch, boxes, kids, facts, candidates, model, isolated, brk, lines, clean, intr, heights, r#box, avail, lu_none(), -1, -1, mode, dir);
+                let size: i32 = bl_pf_outer_block(f, model, measured, r#box);
+                crate::port::cells_push(owners, r#box);
+                crate::port::cells_push(floats, kind);
+                crate::port::cells_push(floats, 0);
+                crate::port::cells_push(floats, side);
+                crate::port::cells_push(floats, pf_defer_none());
+                crate::port::cells_push(floats, 0);
+                crate::port::cells_push(floats, size);
+                crate::port::cells_push(floats, 0);
+                crate::port::cells_drop(f, 0);
+                crate::port::cells_drop(l, 0);
+                crate::port::cells_drop(res, 0);
+            }
+        }
+        r#box += 1;
+    }
+    if crate::port::cells_len(owners) > 0 {
+        crate::port::cells_push(reservations, room);
+        crate::port::cells_push(reservations, 0);
+        crate::port::cells_push(reservations, 0);
+        pf_run(floats, reservations, positions);
+    }
+    return crate::port::cells_len(owners);
+}
+pub(crate) fn bl_pf_root_copy(mut frags: &mut crate::port::Cells, mut results: &mut crate::port::Cells, frag: i32, mut row: &mut crate::port::Cells, mut answer: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    while i < fr_stride() {
+        crate::port::cells_push(row, fr_at(frags, frag, i));
+        i += 1;
+    }
+    i = 0;
+    while i < br_stride() {
+        crate::port::cells_push(answer, br_at(results, frag, i));
+        i += 1;
+    }
+    crate::port::cells_drop(frags, frag * fr_stride());
+    crate::port::cells_drop(results, frag * br_stride());
+    return 0;
+}
+pub(crate) fn bl_pf_nonflow_marker(mut frags: &mut crate::port::Cells, mut results: &mut crate::port::Cells, r#box: i32, mode: i32, status: i32) -> i32 {
+    let frag: i32 = fr_push(frags, r#box, 0, 0, mode, 0, 0, fr_no_baseline(), fr_no_baseline(), status);
+    br_set(results, frag, 0, 0, 0);
+    return frag;
+}
+pub(crate) fn bl_pf_frame_output(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, owners: &mut crate::port::Cells, floats: &mut crate::port::Cells, positions: &mut crate::port::Cells, provisional: i32, start: i32, avail: i32, room: i32, retry_room: i32, inline_origin: i32, frame_dir: i32, mode: i32, dir: i32) -> i32 {
+    let root: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let answer: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let paint: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let count: i32 = crate::port::cells_len(owners);
+    let mut k: i32 = 0;
+    let mut pending: i32 = 0;
+    let mut extent: i32 = 0;
+    bl_pf_root_copy(frags, results, provisional, root, answer);
+    extent = lu_add(start, crate::port::cells_at(root, ff_block_size()));
+    while k < count {
+        let r#box: i32 = crate::port::cells_at(owners, k);
+        let size: i32 = pf_size(floats, k);
+        let side: i32 = pf_way(floats, k);
+        let at: i32 = pf_at(positions, k);
+        let mut status: i32 = fr_pf_placed();
+        if at >= 0 {
+            let float_frag: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fresh, intr, heights, r#box, avail, lu_none(), -1, -1, mode, dir);
+            let width: i32 = fr_at(frags, float_frag, ff_inline_size());
+            let x: i32 = lu_add(inline_origin, bl_pf_inline_offset(model, r#box, avail, width, side, frame_dir));
+            let y: i32 = bl_pf_block_offset(model, r#box, room, at, size, side);
+            let bottom: i32 = lu_add(y, fr_at(frags, float_frag, ff_block_size()));
+            bl_buffer(paint, float_frag, x, y);
+            if bottom > extent {
+                extent = bottom;
+            }
+        } else if size <= retry_room {
+            pending = 1;
+            status = fr_pf_deferred_start();
+            if side == pf_block_end() {
+                status = fr_pf_deferred_end();
+            }
+        }
+        bl_pf_nonflow_marker(frags, results, r#box, mode, status);
+        k += 1;
+    }
+    let first: i32 = crate::port::cells_at(root, ff_first());
+    let total: i32 = crate::port::cells_at(root, ff_count());
+    let new_first: i32 = fl_count(links);
+    let paint_count: i32 = crate::port::cells_len(paint);
+    let root_box: i32 = crate::port::cells_at(root, ff_box());
+    let out: i32 = fr_count(frags);
+    k = 0;
+    while k < total {
+        let link: i32 = first + k;
+        let child: i32 = fl_at(links, link, fl_frag());
+        let x: i32 = fl_at(links, link, fl_inline_offset());
+        let y: i32 = lu_add(start, fl_at(links, link, fl_block_offset()));
+        fr_attach(links, child, x, y);
+        k += 1;
+    }
+    k = 0;
+    while k < paint_count {
+        fr_attach(links, crate::port::cells_at(paint, k), crate::port::cells_at(paint, k + 1), crate::port::cells_at(paint, k + 2));
+        k += 3;
+    }
+    crate::port::cells_set(root, ff_first(), new_first);
+    crate::port::cells_set(root, ff_count(), total + (paint_count / 3));
+    crate::port::cells_set(root, ff_block_size(), extent);
+    if crate::port::cells_at(root, ff_break()) == fr_complete() {
+        if pending == 1 {
+            crate::port::cells_set(root, ff_break(), bx_at(boxes, root_box, bf_count()));
+        }
+    }
+    let fr_base: i32 = crate::port::cells_at(root, ff_baseline_first());
+    let ls_base: i32 = crate::port::cells_at(root, ff_baseline_last());
+    if fr_base != fr_no_baseline() {
+        crate::port::cells_set(root, ff_baseline_first(), lu_add(start, fr_base));
+    }
+    if ls_base != fr_no_baseline() {
+        crate::port::cells_set(root, ff_baseline_last(), lu_add(start, ls_base));
+    }
+    k = 0;
+    while k < fr_stride() {
+        crate::port::cells_push(frags, crate::port::cells_at(root, k));
+        k += 1;
+    }
+    k = 0;
+    while k < br_stride() {
+        crate::port::cells_push(results, crate::port::cells_at(answer, k));
+        k += 1;
+    }
+    return out;
+}
+pub fn bl_layout_frame(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, next_room: i32, kind: i32, mode: i32, dir: i32) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let base: i32 = bl_pf_metadata(brk, n);
+    if (base < 0) || (room == lu_none()) {
+        return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, -1, kind, mode, dir);
+    }
+    let refs: i32 = crate::port::cells_at(brk, base - 1);
+    let flags: i32 = bl_frame_flags(tokens, n);
+    if ((refs & (kind + 1)) == 0) || ((kind == bk_type_column()) && ((flags & 8) == 8)) {
+        return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, -1, kind, mode, dir);
+    }
+    let mark_frags: i32 = crate::port::cells_len(frags);
+    let mark_links: i32 = crate::port::cells_len(links);
+    let mark_results: i32 = crate::port::cells_len(results);
+    let mark_struts: i32 = crate::port::cells_len(struts);
+    let mark_buf: i32 = crate::port::cells_len(kidbuf);
+    let mark_floats: i32 = crate::port::cells_len(flts);
+    let anchors: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owners: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let floats: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let reservations: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let positions: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut probe: i32 = -1;
+    let mut mixed: i32 = 0;
+    let mut old_size: i32 = 0;
+    let mut overlay: i32 = 0;
+    let mut frame_inline: i32 = avail;
+    let mut frame_dir: i32 = dir;
+    let mut inline_origin: i32 = 0;
+    if (kind == bk_type_page()) && (refs == 3) {
+        mixed = 1;
+        old_size = bl_tok_open(tokens, boxes);
+        overlay = crate::port::cells_len(tokens);
+        bl_tok_set(tokens, n + 2, flags | 8);
+    }
+    probe = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, -1, kind, mode, dir);
+    if mixed == 1 {
+        bl_tok_undo(tokens, overlay);
+        crate::port::cells_drop(tokens, old_size);
+    }
+    if kind == bk_type_column() {
+        let isize: i32 = fr_at(frags, probe, ff_inline_size());
+        frame_inline = bl_walk_avail(model, tokens, boxes, r#box, isize);
+        frame_dir = af_at(facts, r#box, af_dir());
+        inline_origin = lu_clamp(bm_at(model, r#box, bm_edges_inline_start()));
+        if frame_dir != wm_ltr() {
+            inline_origin = (isize - frame_inline) - inline_origin;
+        }
+    }
+    crate::port::cells_fill(anchors, n, 0);
+    bl_pf_anchors(frags, links, brk, base, anchors, probe, 0, room, kind);
+    let count: i32 = bl_pf_plan(anchors, brk, tokens, base, kind, frame_inline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions);
+    if (count == 0) && (mixed == 0) {
+        return probe;
+    }
+    crate::port::cells_drop(frags, mark_frags);
+    crate::port::cells_drop(links, mark_links);
+    crate::port::cells_drop(results, mark_results);
+    crate::port::cells_drop(struts, mark_struts);
+    crate::port::cells_drop(kidbuf, mark_buf);
+    crate::port::cells_drop(flts, mark_floats);
+    if count == 0 {
+        return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, -1, kind, mode, dir);
+    }
+    let original: i32 = bl_tok_open(tokens, boxes);
+    let undo: i32 = crate::port::cells_len(tokens);
+    let top: i32 = pf_used_start(reservations, 0);
+    let bottom: i32 = pf_used_end(reservations, 0);
+    let remaining: i32 = room - (top + bottom);
+    let retry_room: i32 = lu_max(room, next_room);
+    let mut k: i32 = 0;
+    if remaining < room {
+        let flags_at: i32 = n + 2;
+        let active_flags: i32 = crate::port::cells_at(tokens, flags_at);
+        bl_tok_set(tokens, flags_at, active_flags | 2);
+    }
+    while k < count {
+        bl_tok_set(tokens, crate::port::cells_at(owners, k), fr_pf_placed());
+        k += 1;
+    }
+    let flow: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, remaining, -1, kind, mode, dir);
+    bl_tok_undo(tokens, undo);
+    crate::port::cells_drop(tokens, original);
+    return bl_pf_frame_output(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, flow, top, frame_inline, room, retry_room, inline_origin, frame_dir, mode, dir);
+}
+pub(crate) fn bl_pf_anchor_action(brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, base: i32, kid: i32, kind: i32) -> i32 {
+    if base < 0 {
+        return 0;
+    }
+    if kind < 0 {
+        return 0;
+    }
+    let r#ref: i32 = bl_pf_style_at(brk, base, kid, 0);
+    if r#ref == 0 {
+        return 0;
+    }
+    if r#ref == 2 {
+        if (bl_frame_flags(tokens, bx_count(boxes)) & 4) == 4 {
+            return 0;
+        }
+    }
+    if (r#ref == 1) || (kind == bk_type_column()) {
+        let status: i32 = bl_token_at(tokens, kid);
+        if (status == fr_pf_placed()) || ((status == fr_pf_deferred_start()) || (status == fr_pf_deferred_end())) {
+            return 2;
+        }
+        if bl_pf_style_at(brk, base, kid, 1) <= 2 {
+            return 1;
+        }
+    }
+    return 0;
+}
 pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, kind: i32, mode: i32, dir: i32) -> i32 {
     if bx_at(boxes, r#box, bf_inner()) == it_table() {
         if td_base(model, r#box) >= 0 {
@@ -6225,6 +6610,8 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let resumed: i32 = bl_resumed(tokens, r#box);
     let walking: i32 = bl_mc_walking(model, tokens, boxes, r#box);
+    let float_meta: i32 = bl_pf_metadata(brk, bx_count(boxes));
+    let mut occupied: i32 = 0;
     let top_edge: i32 = bl_walk_pick(bl_edge_start(model, brk, r#box, resumed), 0, walking);
     let kidroom: i32 = bl_walk_pick(bl_clone_room(model, brk, r#box, room), room, walking);
     let own_start: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_start()));
@@ -6263,6 +6650,9 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let mut cut: i32 = 0;
     let mut kidcut: i32 = 0;
     let mut k: i32 = bl_resume(tokens, r#box);
+    if float_meta >= 0 {
+        occupied = bl_occupied_by_page_float(tokens, boxes);
+    }
     if resumed == 1 {
         if bl_mc_forced(boxes, kids, facts, brk, lines, tokens, r#box, kind) == 1 {
             escaping = 0;
@@ -6328,253 +6718,247 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     }
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        if bl_capped(upto, k, attached) == 1 {
-            st_reset(struts, oend);
-            lastbottom = lastborder;
-            if bl_inside_target(upto) == (k - 1) {
-                retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, bl_resume(tokens, r#box), k, kind);
+        let mut anchor: i32 = 0;
+        if float_meta >= 0 {
+            anchor = bl_pf_anchor_action(brk, tokens, boxes, float_meta, kid, kind);
+        }
+        if anchor > 0 {
+            if anchor == 1 {
+                bl_pf_anchor(frags, results, kidbuf, kid, content, mode);
+                floated += 1;
             }
-            stopped = k;
-            k = n;
-        } else if bl_stops(brk, r#box, prev, kid, kidroom, attached, kind) == 1 {
-            stopped = k;
-            k = n;
-        } else if bx_at(boxes, kid, bf_outer()) != ot_inline() {
-            if af_at(facts, kid, af_flow()) == 1 {
-                let inner_avail: i32 = bl_walk_avail(model, tokens, boxes, r#box, isize);
-                let fmark: i32 = crate::port::cells_len(frags);
-                let rmark: i32 = crate::port::cells_len(results);
-                let lmark: i32 = crate::port::cells_len(links);
-                let bmark: i32 = crate::port::cells_len(kidbuf);
-                let qmark: i32 = crate::port::cells_len(flts);
-                let mut illegal: i32 = 0;
-                let qin: i32 = bl_kid_inline(model, kid, inner_avail, bl_flip(facts, r#box, kid));
-                let mut qtop: i32 = bl_not_above(bl_top_of(struts, inner, content, escaping, 0, bl_after_break(bl_margin(bm_at(model, kid, bm_margin_block_start())), resumed, attached, entry_forced)), resumed);
-                let mut kcap: i32 = bl_kid_cap(facts, kid, capbase, content);
-                let mut kidfrag: i32 = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), bl_cap_upto(kcap), kind, mode, dir, qin, qtop);
-                let mut kstart: i32 = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
-                let mut kend: i32 = br_at(results, kidfrag, br_margin_end());
-                let mut kthrough: i32 = br_at(results, kidfrag, br_through());
-                let mut ksize: i32 = fr_at(frags, kidfrag, ff_block_size());
-                let mut koff: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_inline_offset(model, kid, inner_avail, bl_flip(facts, r#box, kid));
-                let cw: i32 = af_at(facts, kid, af_clear());
-                let mut cleared: i32 = 0;
-                let mut hasclear: i32 = 0;
-                if cw > 0 {
-                    let mut hyp: i32 = content;
-                    if escaping == 0 {
-                        hyp = lu_add(content, st_collapse(st_value(struts, inner), kstart));
-                    }
-                    let low: i32 = fl_clear_upto(flts, cw - 1, hyp, qmark / 5);
-                    if low > hyp {
-                        content = low;
-                        escaping = 0;
-                        st_reset(struts, inner);
-                        cleared = 1;
-                        hasclear = 1;
-                        kidclear = 1;
-                    }
+        } else {
+            if bl_capped(upto, k, attached) == 1 {
+                st_reset(struts, oend);
+                lastbottom = lastborder;
+                if bl_inside_target(upto) == (k - 1) {
+                    retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, bl_resume(tokens, r#box), k, kind);
                 }
-                if af_at(facts, kid, af_bfc()) == 1 {
-                    let mut want: i32 = content;
-                    if cleared == 0 {
+                stopped = k;
+                k = n;
+            } else if bl_stops(brk, r#box, prev, kid, kidroom, attached, kind) == 1 {
+                stopped = k;
+                k = n;
+            } else if bx_at(boxes, kid, bf_outer()) != ot_inline() {
+                if af_at(facts, kid, af_flow()) == 1 {
+                    let inner_avail: i32 = bl_walk_avail(model, tokens, boxes, r#box, isize);
+                    let fmark: i32 = crate::port::cells_len(frags);
+                    let rmark: i32 = crate::port::cells_len(results);
+                    let lmark: i32 = crate::port::cells_len(links);
+                    let bmark: i32 = crate::port::cells_len(kidbuf);
+                    let qmark: i32 = crate::port::cells_len(flts);
+                    let mut illegal: i32 = 0;
+                    let qin: i32 = bl_kid_inline(model, kid, inner_avail, bl_flip(facts, r#box, kid));
+                    let mut qtop: i32 = bl_not_above(bl_top_of(struts, inner, content, escaping, 0, bl_after_break(bl_margin(bm_at(model, kid, bm_margin_block_start())), resumed, attached, entry_forced)), resumed);
+                    let mut kcap: i32 = bl_kid_cap(facts, kid, capbase, content);
+                    let mut kidfrag: i32 = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), bl_cap_upto(kcap), kind, mode, dir, qin, qtop);
+                    let mut kstart: i32 = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
+                    let mut kend: i32 = br_at(results, kidfrag, br_margin_end());
+                    let mut kthrough: i32 = br_at(results, kidfrag, br_through());
+                    let mut ksize: i32 = fr_at(frags, kidfrag, ff_block_size());
+                    let mut koff: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_inline_offset(model, kid, inner_avail, bl_flip(facts, r#box, kid));
+                    let cw: i32 = af_at(facts, kid, af_clear());
+                    let mut cleared: i32 = 0;
+                    let mut hasclear: i32 = 0;
+                    if cw > 0 {
+                        let mut hyp: i32 = content;
                         if escaping == 0 {
-                            want = lu_add(content, st_collapse(st_value(struts, inner), kstart));
+                            hyp = lu_add(content, st_collapse(st_value(struts, inner), kstart));
                         }
-                    }
-                    let band: i32 = fl_band_width(flts, want, want + 1, inner_avail);
-                    if bl_narrows(model, intr, kid, inner_avail, band) == 1 {
-                        crate::port::cells_drop(frags, fmark);
-                        crate::port::cells_drop(results, rmark);
-                        crate::port::cells_drop(links, lmark);
-                        crate::port::cells_drop(kidbuf, bmark);
-                        crate::port::cells_drop(flts, qmark);
-                        kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, lu_none(), -1, kind, mode, dir, qin, qtop);
-                        kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
-                        kend = br_at(results, kidfrag, br_margin_end());
-                        kthrough = br_at(results, kidfrag, br_through());
-                        ksize = fr_at(frags, kidfrag, ff_block_size());
-                        koff = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + (fl_band_start(flts, want, want + 1) + bl_inline_offset(model, kid, band, bl_flip(facts, r#box, kid)));
-                    } else {
-                        let wide: i32 = fr_at(frags, kidfrag, ff_inline_size());
-                        let under: i32 = fl_fit(flts, want, wide, inner_avail);
-                        if under > want {
-                            content = under;
+                        let low: i32 = fl_clear_upto(flts, cw - 1, hyp, qmark / 5);
+                        if low > hyp {
+                            content = low;
                             escaping = 0;
                             st_reset(struts, inner);
                             cleared = 1;
+                            hasclear = 1;
+                            kidclear = 1;
                         }
                     }
-                }
-                if af_at(facts, kid, af_bfc()) == 0 {
-                    if crate::port::cells_len(flts) > 0 {
-                        let qreal: i32 = bl_not_above(bl_top_of(struts, inner, content, escaping, cleared, kstart), resumed);
-                        if qreal != qtop {
+                    if af_at(facts, kid, af_bfc()) == 1 {
+                        let mut want: i32 = content;
+                        if cleared == 0 {
+                            if escaping == 0 {
+                                want = lu_add(content, st_collapse(st_value(struts, inner), kstart));
+                            }
+                        }
+                        let band: i32 = fl_band_width(flts, want, want + 1, inner_avail);
+                        if bl_narrows(model, intr, kid, inner_avail, band) == 1 {
                             crate::port::cells_drop(frags, fmark);
                             crate::port::cells_drop(results, rmark);
                             crate::port::cells_drop(links, lmark);
                             crate::port::cells_drop(kidbuf, bmark);
                             crate::port::cells_drop(flts, qmark);
-                            qtop = qreal;
-                            kcap = bl_kid_cap(facts, kid, capbase, content);
-                            kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), bl_cap_upto(kcap), kind, mode, dir, qin, qtop);
+                            kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, lu_none(), -1, kind, mode, dir, qin, qtop);
                             kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
                             kend = br_at(results, kidfrag, br_margin_end());
                             kthrough = br_at(results, kidfrag, br_through());
                             ksize = fr_at(frags, kidfrag, ff_block_size());
+                            koff = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + (fl_band_start(flts, want, want + 1) + bl_inline_offset(model, kid, band, bl_flip(facts, r#box, kid)));
+                        } else {
+                            let wide: i32 = fr_at(frags, kidfrag, ff_inline_size());
+                            let under: i32 = fl_fit(flts, want, wide, inner_avail);
+                            if under > want {
+                                content = under;
+                                escaping = 0;
+                                st_reset(struts, inner);
+                                cleared = 1;
+                            }
                         }
                     }
-                }
-                // A CUT MEASURE A ROOM WOULD KEEP IS MADE IN FULL
-                // (D1064): it is the child's fragment then.
-                if bl_is_cut(frags, kidfrag) == 1 {
-                    if kidroom != lu_none() {
-                        if bl_cut_keeps(struts, inner, brk, kid, kidroom, content, escaping, cleared, kstart, ksize, attached, kind) == 1 {
+                    if af_at(facts, kid, af_bfc()) == 0 {
+                        if crate::port::cells_len(flts) > 0 {
+                            let qreal: i32 = bl_not_above(bl_top_of(struts, inner, content, escaping, cleared, kstart), resumed);
+                            if qreal != qtop {
+                                crate::port::cells_drop(frags, fmark);
+                                crate::port::cells_drop(results, rmark);
+                                crate::port::cells_drop(links, lmark);
+                                crate::port::cells_drop(kidbuf, bmark);
+                                crate::port::cells_drop(flts, qmark);
+                                qtop = qreal;
+                                kcap = bl_kid_cap(facts, kid, capbase, content);
+                                kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), bl_cap_upto(kcap), kind, mode, dir, qin, qtop);
+                                kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
+                                kend = br_at(results, kidfrag, br_margin_end());
+                                kthrough = br_at(results, kidfrag, br_through());
+                                ksize = fr_at(frags, kidfrag, ff_block_size());
+                            }
+                        }
+                    }
+                    // A CUT MEASURE A ROOM WOULD KEEP IS MADE IN FULL
+                    // (D1064): it is the child's fragment then.
+                    if bl_is_cut(frags, kidfrag) == 1 {
+                        if kidroom != lu_none() {
+                            if bl_cut_keeps(struts, inner, brk, kid, kidroom, content, escaping, cleared, kstart, ksize, attached, kind) == 1 {
+                                crate::port::cells_drop(frags, fmark);
+                                crate::port::cells_drop(results, rmark);
+                                crate::port::cells_drop(links, lmark);
+                                crate::port::cells_drop(kidbuf, bmark);
+                                crate::port::cells_drop(flts, qmark);
+                                kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), -1, kind, mode, dir, qin, qtop);
+                                kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
+                                kend = br_at(results, kidfrag, br_margin_end());
+                                kthrough = br_at(results, kidfrag, br_through());
+                                ksize = fr_at(frags, kidfrag, ff_block_size());
+                            }
+                        }
+                    }
+                    // AGAIN WITH THE ROOM where the child does not fit,
+                    // or where a forced break inside it has to be met
+                    // (D952) -- a COLUMN one too (B8), which a page one
+                    // also is: a multicol container measured with no
+                    // room put every column past its last into that
+                    // last, where css-multicol-1 8.2 moves them to the
+                    // next page.
+                    let mut again: i32 = bl_taller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize);
+                    let mut floatsonly: i32 = 0;
+                    if again == 0 {
+                        if kidroom != lu_none() {
+                            again = bl_forced_within(boxes, kids, brk, kid, bk_type_column());
+                        }
+                    }
+                    // AND WHERE THE MEASURE PLACED A FLOAT THE ROOM
+                    // WOULD HAVE DEFERRED (P3.13 b-lite).
+                    if again == 0 {
+                        again = bl_floats_over(flts, qmark / 5, kidroom, pageroom);
+                        floatsonly = again;
+                    }
+                    // OR PLACED ANY WHERE AN EARLIER FLOAT OF THE
+                    // CONTEXT WENT ALREADY (rule 6 across siblings).
+                    if again == 0 {
+                        again = bl_held_over(flts, qmark / 5, kidroom);
+                        floatsonly = again;
+                    }
+                    // OR WHERE ITS IN-FLOW CONTENT REACHES PAST THE
+                    // ROOM: the overflow of a definite size inside it
+                    // (D1218).
+                    if again == 0 {
+                        let stop: i32 = bl_top_of(struts, inner, content, escaping, cleared, kstart);
+                        again = bl_spills(frags, results, kidfrag, stop, kidroom);
+                    }
+                    // B1 (D1296): A SLICE'S CONTINUATION STAYS WHOLE.
+                    // A child an earlier page sliced is laid out whole
+                    // on every page it crosses, so the bands join;
+                    // breaking it now would start it afresh, and a
+                    // child the walk took whole once would be taken
+                    // whole and sliced from its top again, forever.
+                    // B8: THE CHILD AN INSIDE UPTO NAMES breaks
+                    // inside, at the latest point it can.
+                    if bl_inside_target(upto) == k {
+                        if kidroom != lu_none() {
+                            again = 1;
+                        }
+                    }
+                    if bl_slice_in(tokens, boxes, r#box, kid, k, resumed) > 0 {
+                        again = 0;
+                    }
+                    if again == 1 {
+                        let left0: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
+                        let left: i32 = bl_inside_left(upto, k, ksize, left0);
+                        if bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1 {
                             crate::port::cells_drop(frags, fmark);
                             crate::port::cells_drop(results, rmark);
                             crate::port::cells_drop(links, lmark);
                             crate::port::cells_drop(kidbuf, bmark);
                             crate::port::cells_drop(flts, qmark);
-                            kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), -1, kind, mode, dir, qin, qtop);
+                            kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, left, -1, kind, mode, dir, qin, qtop);
                             kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
                             kend = br_at(results, kidfrag, br_margin_end());
                             kthrough = br_at(results, kidfrag, br_through());
                             ksize = fr_at(frags, kidfrag, ff_block_size());
+                            // A CHILD THAT STOPPED ONLY AT ITS END,
+                            // for a deferred float, did not break:
+                            // the walk carries on past it.
+                            if fr_at(frags, kidfrag, ff_break()) != fr_complete() {
+                                if (bl_at_end(boxes, lines, kid, fr_at(frags, kidfrag, ff_break())) + bl_overflows(boxes, lines, facts, model, frags, kid, kidfrag)) == 0 {
+                                    broke = 1;
+                                } else {
+                                    pending = 1;
+                                }
+                            }
+                            // A LAST-RESORT BREAK BELOW A CHILD
+                            // THAT HAS SOMETHING BEFORE IT: the
+                            // break before it is legal, so the
+                            // child goes whole (D1017).
+                            if broke == 1 {
+                                if attached > 0 {
+                                    if bl_illegal_within(frags, brk, lines, tokens, fmark / fr_stride(), kidfrag, kind) == 1 {
+                                        broke = 0;
+                                        illegal = 1;
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                // AGAIN WITH THE ROOM where the child does not fit,
-                // or where a forced break inside it has to be met
-                // (D952) -- a COLUMN one too (B8), which a page one
-                // also is: a multicol container measured with no
-                // room put every column past its last into that
-                // last, where css-multicol-1 8.2 moves them to the
-                // next page.
-                let mut again: i32 = bl_taller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize);
-                let mut floatsonly: i32 = 0;
-                if again == 0 {
-                    if kidroom != lu_none() {
-                        again = bl_forced_within(boxes, kids, brk, kid, bk_type_column());
+                    kidcut = bl_is_cut(frags, kidfrag);
+                    if hasclear == 1 {
+                        clrheld = kthrough;
+                    } else if kthrough == 0 {
+                        clrheld = 0;
                     }
-                }
-                // AND WHERE THE MEASURE PLACED A FLOAT THE ROOM
-                // WOULD HAVE DEFERRED (P3.13 b-lite).
-                if again == 0 {
-                    again = bl_floats_over(flts, qmark / 5, kidroom, pageroom);
-                    floatsonly = again;
-                }
-                // OR PLACED ANY WHERE AN EARLIER FLOAT OF THE
-                // CONTEXT WENT ALREADY (rule 6 across siblings).
-                if again == 0 {
-                    again = bl_held_over(flts, qmark / 5, kidroom);
-                    floatsonly = again;
-                }
-                // OR WHERE ITS IN-FLOW CONTENT REACHES PAST THE
-                // ROOM: the overflow of a definite size inside it
-                // (D1218).
-                if again == 0 {
-                    let stop: i32 = bl_top_of(struts, inner, content, escaping, cleared, kstart);
-                    again = bl_spills(frags, results, kidfrag, stop, kidroom);
-                }
-                // B1 (D1296): A SLICE'S CONTINUATION STAYS WHOLE.
-                // A child an earlier page sliced is laid out whole
-                // on every page it crosses, so the bands join;
-                // breaking it now would start it afresh, and a
-                // child the walk took whole once would be taken
-                // whole and sliced from its top again, forever.
-                // B8: THE CHILD AN INSIDE UPTO NAMES breaks
-                // inside, at the latest point it can.
-                if bl_inside_target(upto) == k {
-                    if kidroom != lu_none() {
-                        again = 1;
-                    }
-                }
-                if bl_slice_in(tokens, boxes, r#box, kid, k, resumed) > 0 {
-                    again = 0;
-                }
-                if again == 1 {
-                    let left0: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
-                    let left: i32 = bl_inside_left(upto, k, ksize, left0);
-                    if bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1 {
+                    if (illegal + bl_defer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached + occupied)) >= 1 {
                         crate::port::cells_drop(frags, fmark);
                         crate::port::cells_drop(results, rmark);
                         crate::port::cells_drop(links, lmark);
                         crate::port::cells_drop(kidbuf, bmark);
                         crate::port::cells_drop(flts, qmark);
-                        kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, left, -1, kind, mode, dir, qin, qtop);
-                        kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
-                        kend = br_at(results, kidfrag, br_margin_end());
-                        kthrough = br_at(results, kidfrag, br_through());
-                        ksize = fr_at(frags, kidfrag, ff_block_size());
-                        // A CHILD THAT STOPPED ONLY AT ITS END,
-                        // for a deferred float, did not break:
-                        // the walk carries on past it.
-                        if fr_at(frags, kidfrag, ff_break()) != fr_complete() {
-                            if (bl_at_end(boxes, lines, kid, fr_at(frags, kidfrag, ff_break())) + bl_overflows(boxes, lines, facts, model, frags, kid, kidfrag)) == 0 {
-                                broke = 1;
-                            } else {
-                                pending = 1;
-                            }
-                        }
-                        // A LAST-RESORT BREAK BELOW A CHILD
-                        // THAT HAS SOMETHING BEFORE IT: the
-                        // break before it is legal, so the
-                        // child goes whole (D1017).
-                        if broke == 1 {
-                            if attached > 0 {
-                                if bl_illegal_within(frags, brk, lines, tokens, fmark / fr_stride(), kidfrag, kind) == 1 {
-                                    broke = 0;
-                                    illegal = 1;
-                                }
-                            }
-                        }
-                    }
-                }
-                kidcut = bl_is_cut(frags, kidfrag);
-                if hasclear == 1 {
-                    clrheld = kthrough;
-                } else if kthrough == 0 {
-                    clrheld = 0;
-                }
-                if (illegal + bl_defer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached)) >= 1 {
-                    crate::port::cells_drop(frags, fmark);
-                    crate::port::cells_drop(results, rmark);
-                    crate::port::cells_drop(links, lmark);
-                    crate::port::cells_drop(kidbuf, bmark);
-                    crate::port::cells_drop(flts, qmark);
-                    retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, bl_resume(tokens, r#box), k, kind);
-                    if retreat < k {
-                        if upto < 0 {
-                            if prevk == (k - 1) {
-                                if prevk >= bl_resume(tokens, r#box) {
-                                    if bl_inside_worth(brk, lines, tokens, prev, kind) == 1 {
-                                        retreat = bl_inside_base() + prevk;
+                        retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, bl_resume(tokens, r#box), k, kind);
+                        if retreat < k {
+                            if upto < 0 {
+                                if prevk == (k - 1) {
+                                    if prevk >= bl_resume(tokens, r#box) {
+                                        if bl_inside_worth(brk, lines, tokens, prev, kind) == 1 {
+                                            retreat = bl_inside_base() + prevk;
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    st_reset(struts, oend);
-                    lastbottom = lastborder;
-                    stopped = k;
-                    k = n;
-                } else if cleared == 1 {
-                    content = bl_not_above(content, resumed);
-                    bl_buffer(kidbuf, kidfrag, koff, content);
-                    attached += 1;
-                    content = lu_add(content, ksize);
-                    lastborder = content;
-                    st_append(struts, inner, kend);
-                    lastbottom = lu_add(content, st_value(struts, inner));
-                } else if escaping == 1 {
-                    st_append(struts, ostart, kstart);
-                    if kthrough == 1 {
-                        content = bl_not_above(content, resumed);
-                        bl_buffer(kidbuf, kidfrag, koff, content);
-                        attached += 1;
-                        st_append(struts, ostart, kend);
-                    } else {
-                        escaping = 0;
+                        st_reset(struts, oend);
+                        lastbottom = lastborder;
+                        stopped = k;
+                        k = n;
+                    } else if cleared == 1 {
                         content = bl_not_above(content, resumed);
                         bl_buffer(kidbuf, kidfrag, koff, content);
                         attached += 1;
@@ -6582,100 +6966,117 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                         lastborder = content;
                         st_append(struts, inner, kend);
                         lastbottom = lu_add(content, st_value(struts, inner));
-                    }
-                } else {
-                    st_append(struts, inner, kstart);
-                    if kthrough == 1 {
-                        bl_buffer(kidbuf, kidfrag, koff, bl_not_above(lu_add(content, st_value(struts, inner)), resumed));
-                        // AND `content` IS NOT MOVED HERE,
-                        // because this branch does not fold
-                        // the strut in: the box sits at the
-                        // strut's value and the run carries
-                        // on from where it was.
-                        attached += 1;
-                        st_append(struts, inner, kend);
-                    } else {
-                        content = lu_add(content, st_value(struts, inner));
-                        // AND THE CLAMP MOVES THE RUN AND NOT
-                        // ONLY THE FRAGMENT (D742): a
-                        // continuation held at the page's
-                        // edge is where the next sibling
-                        // measures from, and a clamp on the
-                        // recorded offset alone left the two
-                        // overlapping by exactly the margin.
-                        content = bl_not_above(content, resumed);
-                        bl_buffer(kidbuf, kidfrag, koff, content);
-                        attached += 1;
-                        content = lu_add(content, ksize);
-                        lastborder = content;
-                        st_reset(struts, inner);
-                        st_append(struts, inner, kend);
-                        lastbottom = lu_add(content, st_value(struts, inner));
-                    }
-                }
-                if stopped == fr_complete() {
-                    if fr_is_complete(frags, kidfrag) == 1 {
-                        let yin: i32 = bl_slice_in(tokens, boxes, r#box, kid, k, resumed);
-                        let kat: i32 = crate::port::cells_len(kidbuf) - 3;
-                        if yin > 0 {
-                            if kat >= 0 {
-                                if crate::port::cells_at(kidbuf, kat) == kidfrag {
-                                    crate::port::cells_set(kidbuf, kat + 2, crate::port::cells_at(kidbuf, kat + 2) - yin);
-                                    content -= yin;
-                                    lastborder -= yin;
-                                    lastbottom -= yin;
-                                }
-                            }
+                    } else if escaping == 1 {
+                        st_append(struts, ostart, kstart);
+                        if kthrough == 1 {
+                            content = bl_not_above(content, resumed);
+                            bl_buffer(kidbuf, kidfrag, koff, content);
+                            attached += 1;
+                            st_append(struts, ostart, kend);
+                        } else {
+                            escaping = 0;
+                            content = bl_not_above(content, resumed);
+                            bl_buffer(kidbuf, kidfrag, koff, content);
+                            attached += 1;
+                            content = lu_add(content, ksize);
+                            lastborder = content;
+                            st_append(struts, inner, kend);
+                            lastbottom = lu_add(content, st_value(struts, inner));
                         }
-                        let ktop: i32 = content - (ksize - yin);
-                        if bl_slice_on(tokens, boxes, kidroom, kind, walking) == 1 {
-                            if content > kidroom {
-                                if ktop < kidroom {
-                                    if (yin > 0) || ((ksize - yin) > (kidroom + (pageroom - room))) {
-                                        bl_band(frags, links, kidfrag, yin, yin + (kidroom - ktop));
-                                        st_reset(struts, oend);
-                                        content = kidroom;
-                                        lastborder = kidroom;
-                                        lastbottom = kidroom;
-                                        stopped = k;
-                                        k = n;
+                    } else {
+                        st_append(struts, inner, kstart);
+                        if kthrough == 1 {
+                            bl_buffer(kidbuf, kidfrag, koff, bl_not_above(lu_add(content, st_value(struts, inner)), resumed));
+                            // AND `content` IS NOT MOVED HERE,
+                            // because this branch does not fold
+                            // the strut in: the box sits at the
+                            // strut's value and the run carries
+                            // on from where it was.
+                            attached += 1;
+                            st_append(struts, inner, kend);
+                        } else {
+                            content = lu_add(content, st_value(struts, inner));
+                            // AND THE CLAMP MOVES THE RUN AND NOT
+                            // ONLY THE FRAGMENT (D742): a
+                            // continuation held at the page's
+                            // edge is where the next sibling
+                            // measures from, and a clamp on the
+                            // recorded offset alone left the two
+                            // overlapping by exactly the margin.
+                            content = bl_not_above(content, resumed);
+                            bl_buffer(kidbuf, kidfrag, koff, content);
+                            attached += 1;
+                            content = lu_add(content, ksize);
+                            lastborder = content;
+                            st_reset(struts, inner);
+                            st_append(struts, inner, kend);
+                            lastbottom = lu_add(content, st_value(struts, inner));
+                        }
+                    }
+                    if stopped == fr_complete() {
+                        if fr_is_complete(frags, kidfrag) == 1 {
+                            let yin: i32 = bl_slice_in(tokens, boxes, r#box, kid, k, resumed);
+                            let kat: i32 = crate::port::cells_len(kidbuf) - 3;
+                            if yin > 0 {
+                                if kat >= 0 {
+                                    if crate::port::cells_at(kidbuf, kat) == kidfrag {
+                                        crate::port::cells_set(kidbuf, kat + 2, crate::port::cells_at(kidbuf, kat + 2) - yin);
+                                        content -= yin;
+                                        lastborder -= yin;
+                                        lastbottom -= yin;
                                     }
                                 }
                             }
-                        }
-                        if yin > 0 {
-                            if stopped == fr_complete() {
-                                bl_band(frags, links, kidfrag, yin, ksize);
+                            let ktop: i32 = content - (ksize - yin);
+                            if bl_slice_on(tokens, boxes, kidroom, kind, walking) == 1 {
+                                if content > kidroom {
+                                    if ktop < kidroom {
+                                        if (yin > 0) || ((ksize - yin) > (kidroom + (pageroom - room))) {
+                                            bl_band(frags, links, kidfrag, yin, yin + (kidroom - ktop));
+                                            st_reset(struts, oend);
+                                            content = kidroom;
+                                            lastborder = kidroom;
+                                            lastbottom = kidroom;
+                                            stopped = k;
+                                            k = n;
+                                        }
+                                    }
+                                }
+                            }
+                            if yin > 0 {
+                                if stopped == fr_complete() {
+                                    bl_band(frags, links, kidfrag, yin, ksize);
+                                }
                             }
                         }
                     }
-                }
-                if broke == 1 {
-                    st_reset(struts, oend);
-                    lastbottom = lastborder;
-                    stopped = k;
-                    k = n;
-                }
-                prev = kid;
-                prevk = k;
-                if owncap >= 0 {
-                    if bl_cuts(kidcut, escaping, lastborder, owncap) == 1 {
-                        cut = 1;
+                    if broke == 1 {
+                        st_reset(struts, oend);
+                        lastbottom = lastborder;
+                        stopped = k;
                         k = n;
                     }
-                }
-            } else if bm_at(model, kid, bm_float()) != 0 {
-                let favail: i32 = bl_walk_avail(model, tokens, boxes, r#box, isize);
-                let mut ftop: i32 = content;
-                if escaping == 0 {
-                    ftop = lu_add(content, st_value(struts, inner));
-                }
-                let fgot: i32 = bl_float_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, kid, favail, ftop, kidroom, pageroom, kidroom, kind, mode, dir);
-                if fgot < 0 {
-                    pending = 1;
-                }
-                if fgot != -1 {
-                    floated += 1;
+                    prev = kid;
+                    prevk = k;
+                    if owncap >= 0 {
+                        if bl_cuts(kidcut, escaping, lastborder, owncap) == 1 {
+                            cut = 1;
+                            k = n;
+                        }
+                    }
+                } else if bm_at(model, kid, bm_float()) != 0 {
+                    let favail: i32 = bl_walk_avail(model, tokens, boxes, r#box, isize);
+                    let mut ftop: i32 = content;
+                    if escaping == 0 {
+                        ftop = lu_add(content, st_value(struts, inner));
+                    }
+                    let fgot: i32 = bl_float_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, kid, favail, ftop, kidroom, pageroom, kidroom, kind, mode, dir);
+                    if fgot < 0 {
+                        pending = 1;
+                    }
+                    if fgot != -1 {
+                        floated += 1;
+                    }
                 }
             }
         }

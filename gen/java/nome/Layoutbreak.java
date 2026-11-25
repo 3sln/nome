@@ -103,6 +103,86 @@ public final class Layoutbreak {
         }
         return Boxtree.bxCount(boxes);
     }
+    public static int lbSnapFunction(byte[] t, int from, int to, int em, int root, int vw, int vh, nome.Port.Cells out, int at) {
+        nome.Port.Cells args = nome.Port.newCells();
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells prog = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        Valuelist.vlItem(t, from, to, 0, args);
+        int lengthStart = nome.Port.cellsAt(args, 0);
+        int lengthEnd = nome.Port.cellsAt(args, 1);
+        Csstokens.cssTokenizeRange(toks, t, lengthStart, lengthEnd);
+        Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        int nt = nome.Port.cellsLen(toks);
+        int kind = Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, nt);
+        int next = Valuelist.vlCount(t, from, to);
+        if (kind == Cssvalues.evInvalid()) {
+            return 0;
+        }
+        nome.Port.cellsSet(out, at + 2, Cssvalues.mathValue(stack));
+        if (next > 1) {
+            Valuelist.vlItem(t, from, to, 1, args);
+            int sideStart = nome.Port.cellsAt(args, 0);
+            int sideEnd = nome.Port.cellsAt(args, 1);
+            int side = Kwtable.kwIndex(t, sideStart, sideEnd, Kwtable.kwtTextAlign());
+            if ((side >= 0) && (side <= 1)) {
+                nome.Port.cellsSet(out, at + 3, side);
+            }
+        }
+        return 1;
+    }
+    public static int lbPageFloats(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells brk) {
+        if (Usedtext.utSparseCount(rows, Usedtext.usFloatReference()) == 0) {
+            return 0;
+        }
+        int n = Boxtree.bxCount(boxes);
+        int start = nome.Port.cellsLen(brk) + 2;
+        int found = 0;
+        int refs = 0;
+        int box = 0;
+        while (box < n) {
+            int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+            if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement())) {
+                int ref = Usedtext.utPageFloatReference(t, rows, el);
+                int edge = Usedtext.utPageFloatEdge(t, rows, el);
+                if ((ref >= 0) && (edge > 0) && (Usedtext.utFloatEligible(t, rows, nodes, el) == 1)) {
+                    int at = start + (box * Pagefloat.pfStyleStride());
+                    if (found == 0) {
+                        nome.Port.cellsPush(brk, Pagefloat.pfStyleTag());
+                        nome.Port.cellsPush(brk, 0);
+                        nome.Port.cellsFill(brk, n * Pagefloat.pfStyleStride(), 0);
+                    }
+                    found += 1;
+                    refs |= ref + 1;
+                    nome.Port.cellsSet(brk, at, ref + 1);
+                    nome.Port.cellsSet(brk, at + 1, edge);
+                    if ((edge == 3) || (edge == 4)) {
+                        nome.Port.cellsSet(brk, at + 1, edge - 2);
+                    }
+                    if (edge > 4) {
+                        nome.Port.cellsSet(brk, at + 1, 3);
+                        nome.Port.cellsSet(brk, at + 3, -1);
+                        int em = Usedlen.ulFontSize(sizes, el, root);
+                        nome.Port.cellsSet(brk, at + 2, em * 2);
+                        if (Usedtext.utWord(t, rows, el, Usedtext.usFloat(), Kwtable.kwtPageFloatEdge()) == -1) {
+                            int rawFrom = Usedtext.utFrom(t, rows, el, Usedtext.usFloat());
+                            int rawTo = Usedtext.utTo(t, rows, el, Usedtext.usFloat());
+                            int from = Kwtable.kwTrimLeft(t, rawFrom, rawTo) + 11;
+                            int to = Kwtable.kwTrimRight(t, rawFrom, rawTo) - 1;
+                            lbSnapFunction(t, from, to, em, root, vw, vh, brk, at);
+                        }
+                    }
+                }
+            }
+            box += 1;
+        }
+        if (found > 0) {
+            nome.Port.cellsSet(brk, start - 1, refs);
+        }
+        return found;
+    }
     public static int lbBlankText(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int b) {
         int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
         if (el < 0) {

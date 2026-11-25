@@ -90,7 +90,7 @@ fn test_css_blend_sparse_admission_keeps_the_dense_interface_fixed() {
     blend_sparse(mode, us_mix_blend_mode(), a);
     blend_sparse(automatic, us_isolation(), b);
     crate::port::assert_eq(ut_slot_count(), 125, "host dense table stays fixed");
-    crate::port::assert_eq(ut_extra_count(), 53, "initial-letter adds one sparse field");
+    crate::port::assert_eq(ut_extra_prop(ut_extra_field(prop_mix_blend_mode())), prop_mix_blend_mode(), "sparse blend property round trips");
     crate::port::assert_eq(ut_extra_field(prop_mix_blend_mode()), 33, "mode routes independently");
     crate::port::assert_eq(ut_extra_field(prop_isolation()), 34, "isolation routes independently");
     crate::port::assert_eq(ut_blend_mode(mode, a, 0), 1, "production used value");

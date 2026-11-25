@@ -1514,6 +1514,23 @@ still a pure function of the `Document`, the medium and the previous round's
 state, which is what makes the loop replayable from any round and what lets a
 cache key be the round number.
 
+**Page and column edge floats reserve block space** (CSS Page Floats 3
+§§3, 5 and 8, D1330). A horizontal block-flow anchor selects its page or
+column through `float-reference`. `top` and `bottom` select opposite block
+edges, also named by `block-start` and `block-end`. `snap-block()` measures
+from the natural border box to the requested edge, with the end edge
+winning when both distances qualify for `near`. `snap-block` and `snap`
+use a two-em threshold. The resulting margin boxes stack against their
+edges and leave the intervening room for normal fragmentation.
+
+Page reservations precede column reservations. A float that needs more
+room carries its chosen edge in the break token and is considered again
+on the next fragmentainer. Pending floats can extend pagination after
+in-flow content has ended. The production path covers horizontal
+block-flow anchors and automatic space-based deferral. Authored
+`float-defer`, inline-axis placement, `wrap-flow`, and `float-offset`
+remain open.
+
 **Nor does the block-size a box has consumed** (css-break-3 §5.3, D1214,
 D1215). A box with a definite block-size or a `min-height` is not given its
 whole size again on every page: a fragment that stops writes the content
@@ -3638,7 +3655,7 @@ spec's semantics**, on by default, even where only Prince ships it today.
 | leaders — `leader()` | css-content-3 |
 | cross-references — `target-counter()`, `target-text()` | css-content-3 |
 | bookmarks — `bookmark-level`, `bookmark-label`, `bookmark-state` | css-content-3 |
-| page floats — `float: block-start`/`block-end`/`snap-block()`, `float-reference`, `float-defer` | css-page-floats-3 |
+| page floats — `float: top`/`bottom`/`block-start`/`block-end`/`snap-block()`, `float-reference` | css-page-floats-3 |
 | `@page`, margin boxes, named pages, `marks`, `bleed` | css-page-3 |
 | `hyphenate-character`, `hyphenate-limit-chars`, `hyphenate-limit-lines`, `hyphenate-limit-zone` | css-text-4 |
 | `image-resolution` | css-images-4 |

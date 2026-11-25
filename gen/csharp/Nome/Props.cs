@@ -1226,6 +1226,9 @@ public static class Props {
     public static int PropFloat() {
         return 184;
     }
+    public static int PropFloatReference() {
+        return 187;
+    }
     public static int PropPosition() {
         return 366;
     }

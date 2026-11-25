@@ -297,6 +297,42 @@ func PfAt(out *port.Cells, k int32) int32 {
 	return outV[(k*2)+1]
 }
 
+func PfStyleTag() int32 {
+	return -1328001
+}
+
+func PfStyleStride() int32 {
+	return 4
+}
+
+func pfNearEdge(gap int32, reach int32) int32 {
+	// The distance from the natural border edge may have either sign.
+	if reach >= 0 {
+		if gap <= reach {
+			if gap >= (0 - reach) {
+				return 1
+			}
+		}
+	}
+	return 0
+}
+
+func PfSnapEdge(startGap int32, endGap int32, startReach int32, endReach int32, toward int32) int32 {
+	// CSS Page Floats 3: an explicit side restricts the search. With
+	// near, the end wins if both edges are within their thresholds.
+	if toward != PfBlockStart() {
+		if pfNearEdge(endGap, endReach) == 1 {
+			return PfBlockEnd()
+		}
+	}
+	if toward != PfBlockEnd() {
+		if pfNearEdge(startGap, startReach) == 1 {
+			return PfBlockStart()
+		}
+	}
+	return -1
+}
+
 func pfPushBox(boxes *port.Cells, room int32) int32 {
 	port.CellsPush(boxes, room)
 	port.CellsPush(boxes, 0)

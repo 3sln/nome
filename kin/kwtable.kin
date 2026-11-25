@@ -94,7 +94,9 @@
          [column-span "none" "all"]
          [bg-attachment "scroll" "fixed" "local"]
          [legacy-box "-webkit-box" "-webkit-inline-box"]
-         [box-orient "horizontal" "vertical" "inline-axis" "block-axis"]]
+         [box-orient "horizontal" "vertical" "inline-axis" "block-axis"]
+         [page-float-reference "page" "column"]
+         [page-float-edge "block-start" "block-end" "top" "bottom" "snap-block" "snap"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -190,6 +192,9 @@
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")
   (return (kw-words-at 0 (kw-words-at 0 (+ 1 table)))))
+
+(defn ^:pub ^I32 kwt-page-float-reference [] (return 59))
+(defn ^:pub ^I32 kwt-page-float-edge [] (return 60))
 
 (defn ^I32 kw-head [^I32 table]
   (return (kw-words-at 0 (+ 1 table))))

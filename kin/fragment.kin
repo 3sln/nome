@@ -178,6 +178,13 @@
   (comment "landed and a marker is where it did not.")
   (return -2))
 
+;; Page and column floats carry an edge when they wait for another
+;; fragmentainer. A placed marker keeps an anchor out of subsequent flow.
+(defn ^:pub ^I32 fr-pf-deferred-start [] (return -3))
+(defn ^:pub ^I32 fr-pf-deferred-end [] (return -4))
+(defn ^:pub ^I32 fr-pf-placed [] (return -5))
+(defn ^:pub ^I32 fr-page-anchor [] (return -6))
+
 (defn ^:pub ^I32 fr-has-baseline [^I32 v]
   (if (== v (fr-no-baseline))
     (return 0))
@@ -277,7 +284,7 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (if (== (fr-at frags i (ff-box)) box)
-            (if (!= (fr-at frags i (ff-break)) (fr-deferred))
+            (if (>= (fr-at frags i (ff-break)) (fr-complete))
               (return i)))
           (set i (+ i 1))))
     (return -1)))
@@ -312,7 +319,7 @@
             (if (>= rb 0)
               (if (< rb boxes)
                 (if (== (cells-at state rb) -2)
-                  (if (!= (fr-at frags r (ff-break)) (fr-deferred))
+                  (if (>= (fr-at frags r (ff-break)) (fr-complete))
                     (if (< r (cells-len pages))
                       (cells-set state rb (cells-at pages r))
                       (cells-set state rb -1)))))))

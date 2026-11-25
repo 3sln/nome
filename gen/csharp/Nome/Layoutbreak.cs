@@ -103,6 +103,86 @@ public static class Layoutbreak {
         }
         return Boxtree.BxCount(boxes);
     }
+    internal static int LbSnapFunction(byte[] t, int from, int to, int em, int root, int vw, int vh, nome.Port.Cells @out, int at) {
+        nome.Port.Cells args = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        Valuelist.VlItem(t, from, to, 0, args);
+        int lengthStart = nome.Port.CellsAt(args, 0);
+        int lengthEnd = nome.Port.CellsAt(args, 1);
+        Csstokens.CssTokenizeRange(toks, t, lengthStart, lengthEnd);
+        Cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        int nt = nome.Port.CellsLen(toks);
+        int kind = Cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, nt);
+        int next = Valuelist.VlCount(t, from, to);
+        if (kind == Cssvalues.EvInvalid()) {
+            return 0;
+        }
+        nome.Port.CellsSet(@out, at + 2, Cssvalues.MathValue(stack));
+        if (next > 1) {
+            Valuelist.VlItem(t, from, to, 1, args);
+            int sideStart = nome.Port.CellsAt(args, 0);
+            int sideEnd = nome.Port.CellsAt(args, 1);
+            int side = Kwtable.KwIndex(t, sideStart, sideEnd, Kwtable.KwtTextAlign());
+            if ((side >= 0) && (side <= 1)) {
+                nome.Port.CellsSet(@out, at + 3, side);
+            }
+        }
+        return 1;
+    }
+    public static int LbPageFloats(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells brk) {
+        if (Usedtext.UtSparseCount(rows, Usedtext.UsFloatReference()) == 0) {
+            return 0;
+        }
+        int n = Boxtree.BxCount(boxes);
+        int start = nome.Port.CellsLen(brk) + 2;
+        int found = 0;
+        int refs = 0;
+        int box = 0;
+        while (box < n) {
+            int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+            if ((el >= 0) && (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement())) {
+                int @ref = Usedtext.UtPageFloatReference(t, rows, el);
+                int edge = Usedtext.UtPageFloatEdge(t, rows, el);
+                if ((@ref >= 0) && (edge > 0) && (Usedtext.UtFloatEligible(t, rows, nodes, el) == 1)) {
+                    int at = start + (box * Pagefloat.PfStyleStride());
+                    if (found == 0) {
+                        nome.Port.CellsPush(brk, Pagefloat.PfStyleTag());
+                        nome.Port.CellsPush(brk, 0);
+                        nome.Port.CellsFill(brk, n * Pagefloat.PfStyleStride(), 0);
+                    }
+                    found += 1;
+                    refs |= @ref + 1;
+                    nome.Port.CellsSet(brk, at, @ref + 1);
+                    nome.Port.CellsSet(brk, at + 1, edge);
+                    if ((edge == 3) || (edge == 4)) {
+                        nome.Port.CellsSet(brk, at + 1, edge - 2);
+                    }
+                    if (edge > 4) {
+                        nome.Port.CellsSet(brk, at + 1, 3);
+                        nome.Port.CellsSet(brk, at + 3, -1);
+                        int em = Usedlen.UlFontSize(sizes, el, root);
+                        nome.Port.CellsSet(brk, at + 2, em * 2);
+                        if (Usedtext.UtWord(t, rows, el, Usedtext.UsFloat(), Kwtable.KwtPageFloatEdge()) == -1) {
+                            int rawFrom = Usedtext.UtFrom(t, rows, el, Usedtext.UsFloat());
+                            int rawTo = Usedtext.UtTo(t, rows, el, Usedtext.UsFloat());
+                            int from = Kwtable.KwTrimLeft(t, rawFrom, rawTo) + 11;
+                            int to = Kwtable.KwTrimRight(t, rawFrom, rawTo) - 1;
+                            LbSnapFunction(t, from, to, em, root, vw, vh, brk, at);
+                        }
+                    }
+                }
+            }
+            box += 1;
+        }
+        if (found > 0) {
+            nome.Port.CellsSet(brk, start - 1, refs);
+        }
+        return found;
+    }
     internal static int LbBlankText(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int b) {
         int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
         if (el < 0) {

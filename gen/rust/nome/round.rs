@@ -982,7 +982,9 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
     while u < mark {
         let undobox: i32 = fr_at(frags, u, ff_box());
         if undobox < boxes {
-            crate::port::cells_set(tokens, undobox, fr_complete());
+            if crate::port::cells_at(tokens, undobox) != fr_pf_placed() {
+                crate::port::cells_set(tokens, undobox, fr_complete());
+            }
         }
         u += 1;
     }
@@ -1026,7 +1028,7 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
         }
         // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
         // own cell: place me at the next page's top.
-        if stop == fr_deferred() {
+        if (stop == fr_deferred()) || ((stop == fr_pf_deferred_start()) || ((stop == fr_pf_deferred_end()) || (stop == fr_pf_placed()))) {
             if r#box < boxes {
                 crate::port::cells_set(tokens, r#box, stop);
             }
@@ -1141,7 +1143,7 @@ pub fn rd_page_frags_mode(mut frags: &mut crate::port::Cells, mut links: &mut cr
         rd_token_room(tokens, bx_count(boxes), rd_page_room(sizes, crate::port::cells_len(pagefrags), room), capped);
         let p: i32 = crate::port::cells_len(pagefrags);
         let next_physical: i32 = (p + 1) + (printed * lead);
-        let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), rd_page_room(sizes, p, room), -1, bk_type_page(), mode, dir);
+        let frag: i32 = bl_layout_frame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), rd_page_room(sizes, p, room), rd_page_room(sizes, p + 1, room), bk_type_page(), mode, dir);
         crate::port::cells_push(pagefrags, frag);
         if crate::port::cells_len(pagefrags) > most {
             crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));

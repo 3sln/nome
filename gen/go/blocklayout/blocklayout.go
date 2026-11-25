@@ -21,6 +21,7 @@ import (
 	"nome/modelmeta"
 	"nome/multicol"
 	"nome/pagecol"
+	"nome/pagefloat"
 	"nome/port"
 	"nome/replacedsize"
 	"nome/sizing"
@@ -5346,6 +5347,15 @@ func BlTokUndo(tokens *port.Cells, mark int32) int32 {
 	return 0
 }
 
+func blFrameFlags(tokens *port.Cells, boxes int32) int32 {
+	tokensV := tokens.V
+	var at int32 = boxes + 2
+	if at >= int32(len(tokensV)) {
+		return 0
+	}
+	return tokensV[at]
+}
+
 func BlSplitBase() int32 {
 	return 1048576
 }
@@ -5511,7 +5521,7 @@ func blMcPath(boxes *port.Cells, kids *port.Cells, lines *port.Cells, tokens *po
 	return levels
 }
 
-func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, h int32, ncol int32, pitch int32, ebs int32, lastfree int32, outer int32, mode int32, dir int32) int32 {
+func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, h int32, ncol int32, pitch int32, ebs int32, lastfree int32, outer int32, retryRoom int32, mode int32, dir int32) int32 {
 	// Up to `ncol` columns of `h`, from the overlay's state: each
 	// column the container's block walk, its children pushed onto
 	// `kidbuf` as rows (fragment, logical inline offset in the
@@ -5524,7 +5534,9 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// paragraph broke where its orphans or widows refuse (taken only
 	// because no legal break fitted). Answers how many columns it used.
 	var nb int32 = boxtree.BxCount(boxes)
+	var meta int32 = blPfMetadata(brk, nb)
 	var fl0 int32 = port.CellsLen(flts)
+	var boundsFloats int32 = 0
 	var col int32 = 0
 	var going int32 = 1
 	var exhausted int32 = 0
@@ -5541,18 +5553,26 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// that does not fit the rest of a column goes to the next column's
 	// top, and one taller than a column stays and overflows it (D986's
 	// rules, a column for a page).
+	if meta >= 0 {
+		if (port.CellsAt(brk, meta-1) & 2) == 2 {
+			boundsFloats = 1
+		}
+	}
 	if h != lu.LuNone() {
 		BlTokSet(tokens, nb, h)
+	} else if boundsFloats == 1 {
+		var flags int32 = nb + 2
+		BlTokSet(tokens, flags, port.CellsAt(tokens, flags)|4)
 	}
 	for going == 1 {
 		var croom int32 = h
 		var fm int32 = fragment.FrCount(frags)
-		if lastfree == 1 {
+		if (lastfree == 1) && (boundsFloats == 0) {
 			if col == (ncol - 1) {
 				croom = lu.LuNone()
 			}
 		}
-		var cf int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, croom, -1, breaks.BkTypeColumn(), mode, dir)
+		var cf int32 = BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, croom, retryRoom, breaks.BkTypeColumn(), mode, dir)
 		var cstop int32 = fragment.FrAt(frags, cf, fragment.FfBreak())
 		var cisize int32 = fragment.FrAt(frags, cf, fragment.FfInlineSize())
 		var cfirst int32 = fragment.FrAt(frags, cf, fragment.FfFirst())
@@ -5730,6 +5750,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var h int32 = 0
 	var hcap int32 = -1
 	var hbind int32 = -1
+	var floatRoom int32 = 0
 	var carried int32 = BlSizeCarried(tokens, boxes, box)
 	var ocol int32 = ncol
 	var colroom int32 = lu.LuNone()
@@ -5786,7 +5807,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			}
 		}
 		if attop == 0 {
-			blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, colroom, 1, pitch, ebs, 0, -1, mode, dir)
+			blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir)
 			fits = 1 - blMcStat(kidbuf, 1)
 			blMcReset(frags, links, results, kidbuf, tokens, emarkF, emarkL, emarkR, kbase, tbase)
 			if fits == 0 {
@@ -5812,7 +5833,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	}
 	// NO ROOM AT ALL: one column's worth of everything, balanced.
 	if colroom == lu.LuNone() {
-		blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, lu.LuNone(), 1, pitch, ebs, 1, -1, mode, dir)
+		blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, lu.LuNone(), 1, pitch, ebs, 1, -1, lu.LuNone(), mode, dir)
 		colroom = blMcStat(kidbuf, 3)
 		blMcReset(frags, links, results, kidbuf, tokens, emarkF, emarkL, emarkR, kbase, tbase)
 		if fill == pagecol.PcAuto() {
@@ -5823,7 +5844,18 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	// fragment -- the content runs out in it, and no forced page break
 	// cut it short -- and what a non-last `balance-all` must keep.
 	h = colroom
-	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, mode, dir)
+	floatRoom = h
+	if blPfMetadata(brk, boxtree.BxCount(boxes)) >= 0 {
+		if (blFrameFlags(tokens, boxtree.BxCount(boxes)) & 2) == 2 {
+			floatRoom = lu.LuMax(h, pageroom-ebs)
+			if hbind >= h {
+				if hbind < floatRoom {
+					floatRoom = hbind
+				}
+			}
+		}
+	}
+	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir)
 	if blMcStat(kidbuf, 0) == 1 {
 		if blMcStat(kidbuf, 2) == 0 {
 			last = 1
@@ -5869,7 +5901,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			for (hi - lo) > 1 {
 				var mid int32 = lo + ((hi - lo) / 2)
 				var ok int32 = 0
-				blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mid, ncol, pitch, ebs, 0, outer, mode, dir)
+				blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mid, ncol, pitch, ebs, 0, outer, floatRoom, mode, dir)
 				if (blMcStat(kidbuf, 1) + blMcStat(kidbuf, 4)) == 0 {
 					if blMcStat(kidbuf, 2) == 0 {
 						if last == 1 {
@@ -5893,7 +5925,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	}
 	// THE FRAGMENT: the columns at that height, for real.
 	port.CellsDrop(kidbuf, kmark)
-	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, mode, dir)
+	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir)
 	tallest = blMcStat(kidbuf, 3)
 	port.CellsDrop(kidbuf, port.CellsLen(kidbuf)-5)
 	out = BlTokenAt(tokens, box)
@@ -5955,14 +5987,16 @@ func BlUptoCap(upto int32) int32 {
 }
 
 func BlCapOn(tokens *port.Cells, boxes *port.Cells) int32 {
-	tokensV := tokens.V
 	// Whether measures may be capped in this layout: the cell past the
 	// multicol marker, which only `rd-page-frags` sets.
-	var at int32 = boxtree.BxCount(boxes) + 2
-	if at >= int32(len(tokensV)) {
-		return 0
+	return blFrameFlags(tokens, boxtree.BxCount(boxes)) & 1
+}
+
+func blOccupiedByPageFloat(tokens *port.Cells, boxes *port.Cells) int32 {
+	if (blFrameFlags(tokens, boxtree.BxCount(boxes)) & 2) == 2 {
+		return 1
 	}
-	return tokensV[at]
+	return 0
 }
 
 func BlOwnCap(model *port.Cells, lines *port.Cells, box int32, upto int32, room int32, walking int32) int32 {
@@ -6577,6 +6611,377 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	return BlLayoutBody(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, usedRoom, upto, kind, mode, dir)
 }
 
+func blPfMetadata(brk *port.Cells, boxes int32) int32 {
+	brkV := brk.V
+	var base int32 = boxes * BlStride()
+	if base >= int32(len(brkV)) {
+		return -1
+	}
+	if brkV[base] != pagefloat.PfStyleTag() {
+		return -1
+	}
+	return base + 2
+}
+
+func blPfStyleAt(brk *port.Cells, base int32, box int32, field int32) int32 {
+	brkV := brk.V
+	if box < 0 {
+		return 0
+	}
+	return brkV[base+((box*pagefloat.PfStyleStride())+field)]
+}
+
+func blPfFindEdge(brk *port.Cells, base int32, box int32, start int32, end int32) int32 {
+	var edge int32 = blPfStyleAt(brk, base, box, 1)
+	if edge == 1 {
+		return pagefloat.PfBlockStart()
+	}
+	if edge == 2 {
+		return pagefloat.PfBlockEnd()
+	}
+	if edge == 3 {
+		var reach int32 = blPfStyleAt(brk, base, box, 2)
+		var side int32 = blPfStyleAt(brk, base, box, 3)
+		return pagefloat.PfSnapEdge(start, end, reach, reach, side)
+	}
+	return -1
+}
+
+func blPfAnchors(frags *port.Cells, links *port.Cells, brk *port.Cells, base int32, anchors *port.Cells, frag int32, pos int32, room int32, kind int32) int32 {
+	var box int32 = fragment.FrAt(frags, frag, fragment.FfBox())
+	var ref int32 = blPfStyleAt(brk, base, box, 0)
+	var first int32 = fragment.FrAt(frags, frag, fragment.FfFirst())
+	var total int32 = fragment.FrAt(frags, frag, fragment.FfCount())
+	var k int32 = 0
+	if (ref == (kind + 1)) && (box >= 0) {
+		var end int32 = lu.LuSub(room, lu.LuAdd(pos, fragment.FrAt(frags, frag, fragment.FfBlockSize())))
+		var side int32 = blPfFindEdge(brk, base, box, pos, end)
+		if side >= 0 {
+			port.CellsSet(anchors, box, side+1)
+			return 0
+		}
+	}
+	for k < total {
+		var row int32 = first + k
+		var child int32 = fragment.FlAt(links, row, fragment.FlFrag())
+		var top int32 = lu.LuAdd(pos, fragment.FlAt(links, row, fragment.FlBlockOffset()))
+		blPfAnchors(frags, links, brk, base, anchors, child, top, room, kind)
+		k += 1
+	}
+	return 0
+}
+
+func blPfAnchor(frags *port.Cells, results *port.Cells, kidbuf *port.Cells, kid int32, pos int32, mode int32) int32 {
+	var frag int32 = fragment.FrPush(frags, kid, 0, 0, mode, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrPageAnchor())
+	brSet(results, frag, 0, 0, 0)
+	blBuffer(kidbuf, frag, 0, pos)
+	return 0
+}
+
+func blPfOuterBlock(frags *port.Cells, model *port.Cells, frag int32, box int32) int32 {
+	var before int32 = BlMargin(BmAt(model, box, BmMarginBlockStart()))
+	var after int32 = BlMargin(BmAt(model, box, BmMarginBlockEnd()))
+	var size int32 = lu.LuAdd(fragment.FrAt(frags, frag, fragment.FfBlockSize()), lu.LuAdd(before, after))
+	if size < 0 {
+		return 0
+	}
+	return size
+}
+
+func blPfInlineOffset(model *port.Cells, box int32, frame int32, width int32, side int32, dir int32) int32 {
+	var at int32 = BlMargin(BmAt(model, box, BmMarginInlineStart()))
+	if side == pagefloat.PfBlockEnd() {
+		at = (frame - width) - BlMargin(BmAt(model, box, BmMarginInlineEnd()))
+	}
+	if dir != wm.WmLtr() {
+		at = (frame - width) - at
+	}
+	return at
+}
+
+func blPfBlockOffset(model *port.Cells, box int32, frame int32, offset int32, size int32, side int32) int32 {
+	var margin int32 = BlMargin(BmAt(model, box, BmMarginBlockStart()))
+	if side == pagefloat.PfBlockStart() {
+		return lu.LuAdd(offset, margin)
+	}
+	return lu.LuAdd(lu.LuSub(frame, lu.LuAdd(offset, size)), margin)
+}
+
+func blPfPlan(anchors *port.Cells, brk *port.Cells, tokens *port.Cells, base int32, kind int32, avail int32, room int32, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, owners *port.Cells, floats *port.Cells, reservations *port.Cells, positions *port.Cells) int32 {
+	anchorsV := anchors.V
+	var f *port.Cells = port.NewCells()
+	var l *port.Cells = port.NewCells()
+	var res *port.Cells = port.NewCells()
+	var st *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var clean *port.Cells = port.NewCells()
+	var candidates *port.Cells = port.NewCells()
+	var isolated *port.Cells = port.NewCells()
+	var n int32 = boxtree.BxCount(boxes)
+	var box int32 = 0
+	for box < n {
+		if blPfStyleAt(brk, base, box, 0) == (kind + 1) {
+			var saved int32 = BlTokenAt(tokens, box)
+			var side int32 = anchorsV[box] - 1
+			if saved == fragment.FrPfDeferredStart() {
+				side = pagefloat.PfBlockStart()
+			}
+			if saved == fragment.FrPfDeferredEnd() {
+				side = pagefloat.PfBlockEnd()
+			}
+			if saved == fragment.FrPfPlaced() {
+				side = -1
+			}
+			if side >= 0 {
+				var measured int32 = BlLayout(f, l, res, st, scratch, boxes, kids, facts, candidates, model, isolated, brk, lines, clean, intr, heights, box, avail, lu.LuNone(), -1, -1, mode, dir)
+				var size int32 = blPfOuterBlock(f, model, measured, box)
+				port.CellsPush(owners, box)
+				port.CellsPush(floats, kind)
+				port.CellsPush(floats, 0)
+				port.CellsPush(floats, side)
+				port.CellsPush(floats, pagefloat.PfDeferNone())
+				port.CellsPush(floats, 0)
+				port.CellsPush(floats, size)
+				port.CellsPush(floats, 0)
+				port.CellsDrop(f, 0)
+				port.CellsDrop(l, 0)
+				port.CellsDrop(res, 0)
+			}
+		}
+		box += 1
+	}
+	if port.CellsLen(owners) > 0 {
+		port.CellsPush(reservations, room)
+		port.CellsPush(reservations, 0)
+		port.CellsPush(reservations, 0)
+		pagefloat.PfRun(floats, reservations, positions)
+	}
+	return port.CellsLen(owners)
+}
+
+func blPfRootCopy(frags *port.Cells, results *port.Cells, frag int32, row *port.Cells, answer *port.Cells) int32 {
+	var i int32 = 0
+	for i < fragment.FrStride() {
+		port.CellsPush(row, fragment.FrAt(frags, frag, i))
+		i += 1
+	}
+	i = 0
+	for i < BrStride() {
+		port.CellsPush(answer, BrAt(results, frag, i))
+		i += 1
+	}
+	port.CellsDrop(frags, frag*fragment.FrStride())
+	port.CellsDrop(results, frag*BrStride())
+	return 0
+}
+
+func blPfNonflowMarker(frags *port.Cells, results *port.Cells, box int32, mode int32, status int32) int32 {
+	var frag int32 = fragment.FrPush(frags, box, 0, 0, mode, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), status)
+	brSet(results, frag, 0, 0, 0)
+	return frag
+}
+
+func blPfFrameOutput(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, owners *port.Cells, floats *port.Cells, positions *port.Cells, provisional int32, start int32, avail int32, room int32, retryRoom int32, inlineOrigin int32, frameDir int32, mode int32, dir int32) int32 {
+	ownersV := owners.V
+	var root *port.Cells = port.NewCells()
+	var answer *port.Cells = port.NewCells()
+	var paint *port.Cells = port.NewCells()
+	var fresh *port.Cells = port.NewCells()
+	var count int32 = int32(len(ownersV))
+	var k int32 = 0
+	var pending int32 = 0
+	var extent int32 = 0
+	blPfRootCopy(frags, results, provisional, root, answer)
+	extent = lu.LuAdd(start, port.CellsAt(root, fragment.FfBlockSize()))
+	for k < count {
+		var box int32 = ownersV[k]
+		var size int32 = pagefloat.PfSize(floats, k)
+		var side int32 = pagefloat.PfWay(floats, k)
+		var at int32 = pagefloat.PfAt(positions, k)
+		var status int32 = fragment.FrPfPlaced()
+		if at >= 0 {
+			var floatFrag int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fresh, intr, heights, box, avail, lu.LuNone(), -1, -1, mode, dir)
+			var width int32 = fragment.FrAt(frags, floatFrag, fragment.FfInlineSize())
+			var x int32 = lu.LuAdd(inlineOrigin, blPfInlineOffset(model, box, avail, width, side, frameDir))
+			var y int32 = blPfBlockOffset(model, box, room, at, size, side)
+			var bottom int32 = lu.LuAdd(y, fragment.FrAt(frags, floatFrag, fragment.FfBlockSize()))
+			blBuffer(paint, floatFrag, x, y)
+			if bottom > extent {
+				extent = bottom
+			}
+		} else if size <= retryRoom {
+			pending = 1
+			status = fragment.FrPfDeferredStart()
+			if side == pagefloat.PfBlockEnd() {
+				status = fragment.FrPfDeferredEnd()
+			}
+		}
+		blPfNonflowMarker(frags, results, box, mode, status)
+		k += 1
+	}
+	var first int32 = port.CellsAt(root, fragment.FfFirst())
+	var total int32 = port.CellsAt(root, fragment.FfCount())
+	var newFirst int32 = fragment.FlCount(links)
+	var paintCount int32 = port.CellsLen(paint)
+	var rootBox int32 = port.CellsAt(root, fragment.FfBox())
+	var out int32 = fragment.FrCount(frags)
+	k = 0
+	for k < total {
+		var link int32 = first + k
+		var child int32 = fragment.FlAt(links, link, fragment.FlFrag())
+		var x int32 = fragment.FlAt(links, link, fragment.FlInlineOffset())
+		var y int32 = lu.LuAdd(start, fragment.FlAt(links, link, fragment.FlBlockOffset()))
+		fragment.FrAttach(links, child, x, y)
+		k += 1
+	}
+	k = 0
+	for k < paintCount {
+		fragment.FrAttach(links, port.CellsAt(paint, k), port.CellsAt(paint, k+1), port.CellsAt(paint, k+2))
+		k += 3
+	}
+	port.CellsSet(root, fragment.FfFirst(), newFirst)
+	port.CellsSet(root, fragment.FfCount(), total+(paintCount/3))
+	port.CellsSet(root, fragment.FfBlockSize(), extent)
+	if port.CellsAt(root, fragment.FfBreak()) == fragment.FrComplete() {
+		if pending == 1 {
+			port.CellsSet(root, fragment.FfBreak(), boxtree.BxAt(boxes, rootBox, boxtree.BfCount()))
+		}
+	}
+	var frBase int32 = port.CellsAt(root, fragment.FfBaselineFirst())
+	var lsBase int32 = port.CellsAt(root, fragment.FfBaselineLast())
+	if frBase != fragment.FrNoBaseline() {
+		port.CellsSet(root, fragment.FfBaselineFirst(), lu.LuAdd(start, frBase))
+	}
+	if lsBase != fragment.FrNoBaseline() {
+		port.CellsSet(root, fragment.FfBaselineLast(), lu.LuAdd(start, lsBase))
+	}
+	k = 0
+	for k < fragment.FrStride() {
+		port.CellsPush(frags, port.CellsAt(root, k))
+		k += 1
+	}
+	k = 0
+	for k < BrStride() {
+		port.CellsPush(results, port.CellsAt(answer, k))
+		k += 1
+	}
+	return out
+}
+
+func BlLayoutFrame(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, nextRoom int32, kind int32, mode int32, dir int32) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	var base int32 = blPfMetadata(brk, n)
+	if (base < 0) || (room == lu.LuNone()) {
+		return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, -1, kind, mode, dir)
+	}
+	var refs int32 = port.CellsAt(brk, base-1)
+	var flags int32 = blFrameFlags(tokens, n)
+	if ((refs & (kind + 1)) == 0) || ((kind == breaks.BkTypeColumn()) && ((flags & 8) == 8)) {
+		return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, -1, kind, mode, dir)
+	}
+	var markFrags int32 = port.CellsLen(frags)
+	var markLinks int32 = port.CellsLen(links)
+	var markResults int32 = port.CellsLen(results)
+	var markStruts int32 = port.CellsLen(struts)
+	var markBuf int32 = port.CellsLen(kidbuf)
+	var markFloats int32 = port.CellsLen(flts)
+	var anchors *port.Cells = port.NewCells()
+	var owners *port.Cells = port.NewCells()
+	var floats *port.Cells = port.NewCells()
+	var reservations *port.Cells = port.NewCells()
+	var positions *port.Cells = port.NewCells()
+	var probe int32 = -1
+	var mixed int32 = 0
+	var oldSize int32 = 0
+	var overlay int32 = 0
+	var frameInline int32 = avail
+	var frameDir int32 = dir
+	var inlineOrigin int32 = 0
+	if (kind == breaks.BkTypePage()) && (refs == 3) {
+		mixed = 1
+		oldSize = BlTokOpen(tokens, boxes)
+		overlay = port.CellsLen(tokens)
+		BlTokSet(tokens, n+2, flags|8)
+	}
+	probe = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, -1, kind, mode, dir)
+	if mixed == 1 {
+		BlTokUndo(tokens, overlay)
+		port.CellsDrop(tokens, oldSize)
+	}
+	if kind == breaks.BkTypeColumn() {
+		var isize int32 = fragment.FrAt(frags, probe, fragment.FfInlineSize())
+		frameInline = blWalkAvail(model, tokens, boxes, box, isize)
+		frameDir = adjoin.AfAt(facts, box, adjoin.AfDir())
+		inlineOrigin = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))
+		if frameDir != wm.WmLtr() {
+			inlineOrigin = (isize - frameInline) - inlineOrigin
+		}
+	}
+	port.CellsFill(anchors, n, 0)
+	blPfAnchors(frags, links, brk, base, anchors, probe, 0, room, kind)
+	var count int32 = blPfPlan(anchors, brk, tokens, base, kind, frameInline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions)
+	if (count == 0) && (mixed == 0) {
+		return probe
+	}
+	port.CellsDrop(frags, markFrags)
+	port.CellsDrop(links, markLinks)
+	port.CellsDrop(results, markResults)
+	port.CellsDrop(struts, markStruts)
+	port.CellsDrop(kidbuf, markBuf)
+	port.CellsDrop(flts, markFloats)
+	if count == 0 {
+		return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, -1, kind, mode, dir)
+	}
+	var original int32 = BlTokOpen(tokens, boxes)
+	var undo int32 = port.CellsLen(tokens)
+	var top int32 = pagefloat.PfUsedStart(reservations, 0)
+	var bottom int32 = pagefloat.PfUsedEnd(reservations, 0)
+	var remaining int32 = room - (top + bottom)
+	var retryRoom int32 = lu.LuMax(room, nextRoom)
+	var k int32 = 0
+	if remaining < room {
+		var flagsAt int32 = n + 2
+		var activeFlags int32 = port.CellsAt(tokens, flagsAt)
+		BlTokSet(tokens, flagsAt, activeFlags|2)
+	}
+	for k < count {
+		BlTokSet(tokens, port.CellsAt(owners, k), fragment.FrPfPlaced())
+		k += 1
+	}
+	var flow int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, remaining, -1, kind, mode, dir)
+	BlTokUndo(tokens, undo)
+	port.CellsDrop(tokens, original)
+	return blPfFrameOutput(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, flow, top, frameInline, room, retryRoom, inlineOrigin, frameDir, mode, dir)
+}
+
+func blPfAnchorAction(brk *port.Cells, tokens *port.Cells, boxes *port.Cells, base int32, kid int32, kind int32) int32 {
+	if base < 0 {
+		return 0
+	}
+	if kind < 0 {
+		return 0
+	}
+	var ref int32 = blPfStyleAt(brk, base, kid, 0)
+	if ref == 0 {
+		return 0
+	}
+	if ref == 2 {
+		if (blFrameFlags(tokens, boxtree.BxCount(boxes)) & 4) == 4 {
+			return 0
+		}
+	}
+	if (ref == 1) || (kind == breaks.BkTypeColumn()) {
+		var status int32 = BlTokenAt(tokens, kid)
+		if (status == fragment.FrPfPlaced()) || ((status == fragment.FrPfDeferredStart()) || (status == fragment.FrPfDeferredEnd())) {
+			return 2
+		}
+		if blPfStyleAt(brk, base, kid, 1) <= 2 {
+			return 1
+		}
+	}
+	return 0
+}
+
 func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32) int32 {
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTable() {
 		if tabledata.TdBase(model, box) >= 0 {
@@ -6619,6 +7024,8 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var resumed int32 = BlResumed(tokens, box)
 	var walking int32 = BlMcWalking(model, tokens, boxes, box)
+	var floatMeta int32 = blPfMetadata(brk, boxtree.BxCount(boxes))
+	var occupied int32 = 0
 	var topEdge int32 = blWalkPick(BlEdgeStart(model, brk, box, resumed), 0, walking)
 	var kidroom int32 = blWalkPick(blCloneRoom(model, brk, box, room), room, walking)
 	var ownStart int32 = BlMargin(BmAt(model, box, BmMarginBlockStart()))
@@ -6657,6 +7064,9 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var cut int32 = 0
 	var kidcut int32 = 0
 	var k int32 = BlResume(tokens, box)
+	if floatMeta >= 0 {
+		occupied = blOccupiedByPageFloat(tokens, boxes)
+	}
 	if resumed == 1 {
 		if blMcForced(boxes, kids, facts, brk, lines, tokens, box, kind) == 1 {
 			escaping = 0
@@ -6722,253 +7132,247 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	}
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		if blCapped(upto, k, attached) == 1 {
-			strut.StReset(struts, oend)
-			lastbottom = lastborder
-			if blInsideTarget(upto) == (k - 1) {
-				retreat = blRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind)
+		var anchor int32 = 0
+		if floatMeta >= 0 {
+			anchor = blPfAnchorAction(brk, tokens, boxes, floatMeta, kid, kind)
+		}
+		if anchor > 0 {
+			if anchor == 1 {
+				blPfAnchor(frags, results, kidbuf, kid, content, mode)
+				floated += 1
 			}
-			stopped = k
-			k = n
-		} else if blStops(brk, box, prev, kid, kidroom, attached, kind) == 1 {
-			stopped = k
-			k = n
-		} else if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) != display.OtInline() {
-			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-				var innerAvail int32 = blWalkAvail(model, tokens, boxes, box, isize)
-				var fmark int32 = port.CellsLen(frags)
-				var rmark int32 = port.CellsLen(results)
-				var lmark int32 = port.CellsLen(links)
-				var bmark int32 = port.CellsLen(kidbuf)
-				var qmark int32 = port.CellsLen(flts)
-				var illegal int32 = 0
-				var qin int32 = blKidInline(model, kid, innerAvail, BlFlip(facts, box, kid))
-				var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, entryForced)), resumed)
-				var kcap int32 = BlKidCap(facts, kid, capbase, content)
-				var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
-				var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
-				var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
-				var kthrough int32 = BrAt(results, kidfrag, BrThrough())
-				var ksize int32 = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
-				var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, kid, innerAvail, BlFlip(facts, box, kid))
-				var cw int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
-				var cleared int32 = 0
-				var hasclear int32 = 0
-				if cw > 0 {
-					var hyp int32 = content
-					if escaping == 0 {
-						hyp = lu.LuAdd(content, strut.StCollapse(strut.StValue(struts, inner), kstart))
-					}
-					var low int32 = floats.FlClearUpto(flts, cw-1, hyp, qmark/5)
-					if low > hyp {
-						content = low
-						escaping = 0
-						strut.StReset(struts, inner)
-						cleared = 1
-						hasclear = 1
-						kidclear = 1
-					}
+		} else {
+			if blCapped(upto, k, attached) == 1 {
+				strut.StReset(struts, oend)
+				lastbottom = lastborder
+				if blInsideTarget(upto) == (k - 1) {
+					retreat = blRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind)
 				}
-				if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
-					var want int32 = content
-					if cleared == 0 {
+				stopped = k
+				k = n
+			} else if blStops(brk, box, prev, kid, kidroom, attached, kind) == 1 {
+				stopped = k
+				k = n
+			} else if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) != display.OtInline() {
+				if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+					var innerAvail int32 = blWalkAvail(model, tokens, boxes, box, isize)
+					var fmark int32 = port.CellsLen(frags)
+					var rmark int32 = port.CellsLen(results)
+					var lmark int32 = port.CellsLen(links)
+					var bmark int32 = port.CellsLen(kidbuf)
+					var qmark int32 = port.CellsLen(flts)
+					var illegal int32 = 0
+					var qin int32 = blKidInline(model, kid, innerAvail, BlFlip(facts, box, kid))
+					var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, entryForced)), resumed)
+					var kcap int32 = BlKidCap(facts, kid, capbase, content)
+					var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
+					var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
+					var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
+					var kthrough int32 = BrAt(results, kidfrag, BrThrough())
+					var ksize int32 = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
+					var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, kid, innerAvail, BlFlip(facts, box, kid))
+					var cw int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
+					var cleared int32 = 0
+					var hasclear int32 = 0
+					if cw > 0 {
+						var hyp int32 = content
 						if escaping == 0 {
-							want = lu.LuAdd(content, strut.StCollapse(strut.StValue(struts, inner), kstart))
+							hyp = lu.LuAdd(content, strut.StCollapse(strut.StValue(struts, inner), kstart))
 						}
-					}
-					var band int32 = floats.FlBandWidth(flts, want, want+1, innerAvail)
-					if blNarrows(model, intr, kid, innerAvail, band) == 1 {
-						port.CellsDrop(frags, fmark)
-						port.CellsDrop(results, rmark)
-						port.CellsDrop(links, lmark)
-						port.CellsDrop(kidbuf, bmark)
-						port.CellsDrop(flts, qmark)
-						kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
-						kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
-						kend = BrAt(results, kidfrag, BrMarginEnd())
-						kthrough = BrAt(results, kidfrag, BrThrough())
-						ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
-						koff = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + (floats.FlBandStart(flts, want, want+1) + BlInlineOffset(model, kid, band, BlFlip(facts, box, kid)))
-					} else {
-						var wide int32 = fragment.FrAt(frags, kidfrag, fragment.FfInlineSize())
-						var under int32 = floats.FlFit(flts, want, wide, innerAvail)
-						if under > want {
-							content = under
+						var low int32 = floats.FlClearUpto(flts, cw-1, hyp, qmark/5)
+						if low > hyp {
+							content = low
 							escaping = 0
 							strut.StReset(struts, inner)
 							cleared = 1
+							hasclear = 1
+							kidclear = 1
 						}
 					}
-				}
-				if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 0 {
-					if port.CellsLen(flts) > 0 {
-						var qreal int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, cleared, kstart), resumed)
-						if qreal != qtop {
+					if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
+						var want int32 = content
+						if cleared == 0 {
+							if escaping == 0 {
+								want = lu.LuAdd(content, strut.StCollapse(strut.StValue(struts, inner), kstart))
+							}
+						}
+						var band int32 = floats.FlBandWidth(flts, want, want+1, innerAvail)
+						if blNarrows(model, intr, kid, innerAvail, band) == 1 {
 							port.CellsDrop(frags, fmark)
 							port.CellsDrop(results, rmark)
 							port.CellsDrop(links, lmark)
 							port.CellsDrop(kidbuf, bmark)
 							port.CellsDrop(flts, qmark)
-							qtop = qreal
-							kcap = BlKidCap(facts, kid, capbase, content)
-							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
+							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
 							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 							kend = BrAt(results, kidfrag, BrMarginEnd())
 							kthrough = BrAt(results, kidfrag, BrThrough())
 							ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
+							koff = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + (floats.FlBandStart(flts, want, want+1) + BlInlineOffset(model, kid, band, BlFlip(facts, box, kid)))
+						} else {
+							var wide int32 = fragment.FrAt(frags, kidfrag, fragment.FfInlineSize())
+							var under int32 = floats.FlFit(flts, want, wide, innerAvail)
+							if under > want {
+								content = under
+								escaping = 0
+								strut.StReset(struts, inner)
+								cleared = 1
+							}
 						}
 					}
-				}
-				// A CUT MEASURE A ROOM WOULD KEEP IS MADE IN FULL
-				// (D1064): it is the child's fragment then.
-				if BlIsCut(frags, kidfrag) == 1 {
-					if kidroom != lu.LuNone() {
-						if blCutKeeps(struts, inner, brk, kid, kidroom, content, escaping, cleared, kstart, ksize, attached, kind) == 1 {
+					if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 0 {
+						if port.CellsLen(flts) > 0 {
+							var qreal int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, cleared, kstart), resumed)
+							if qreal != qtop {
+								port.CellsDrop(frags, fmark)
+								port.CellsDrop(results, rmark)
+								port.CellsDrop(links, lmark)
+								port.CellsDrop(kidbuf, bmark)
+								port.CellsDrop(flts, qmark)
+								qtop = qreal
+								kcap = BlKidCap(facts, kid, capbase, content)
+								kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
+								kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
+								kend = BrAt(results, kidfrag, BrMarginEnd())
+								kthrough = BrAt(results, kidfrag, BrThrough())
+								ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
+							}
+						}
+					}
+					// A CUT MEASURE A ROOM WOULD KEEP IS MADE IN FULL
+					// (D1064): it is the child's fragment then.
+					if BlIsCut(frags, kidfrag) == 1 {
+						if kidroom != lu.LuNone() {
+							if blCutKeeps(struts, inner, brk, kid, kidroom, content, escaping, cleared, kstart, ksize, attached, kind) == 1 {
+								port.CellsDrop(frags, fmark)
+								port.CellsDrop(results, rmark)
+								port.CellsDrop(links, lmark)
+								port.CellsDrop(kidbuf, bmark)
+								port.CellsDrop(flts, qmark)
+								kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
+								kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
+								kend = BrAt(results, kidfrag, BrMarginEnd())
+								kthrough = BrAt(results, kidfrag, BrThrough())
+								ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
+							}
+						}
+					}
+					// AGAIN WITH THE ROOM where the child does not fit,
+					// or where a forced break inside it has to be met
+					// (D952) -- a COLUMN one too (B8), which a page one
+					// also is: a multicol container measured with no
+					// room put every column past its last into that
+					// last, where css-multicol-1 8.2 moves them to the
+					// next page.
+					var again int32 = blTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize)
+					var floatsonly int32 = 0
+					if again == 0 {
+						if kidroom != lu.LuNone() {
+							again = blForcedWithin(boxes, kids, brk, kid, breaks.BkTypeColumn())
+						}
+					}
+					// AND WHERE THE MEASURE PLACED A FLOAT THE ROOM
+					// WOULD HAVE DEFERRED (P3.13 b-lite).
+					if again == 0 {
+						again = blFloatsOver(flts, qmark/5, kidroom, pageroom)
+						floatsonly = again
+					}
+					// OR PLACED ANY WHERE AN EARLIER FLOAT OF THE
+					// CONTEXT WENT ALREADY (rule 6 across siblings).
+					if again == 0 {
+						again = blHeldOver(flts, qmark/5, kidroom)
+						floatsonly = again
+					}
+					// OR WHERE ITS IN-FLOW CONTENT REACHES PAST THE
+					// ROOM: the overflow of a definite size inside it
+					// (D1218).
+					if again == 0 {
+						var stop int32 = blTopOf(struts, inner, content, escaping, cleared, kstart)
+						again = blSpills(frags, results, kidfrag, stop, kidroom)
+					}
+					// B1 (D1296): A SLICE'S CONTINUATION STAYS WHOLE.
+					// A child an earlier page sliced is laid out whole
+					// on every page it crosses, so the bands join;
+					// breaking it now would start it afresh, and a
+					// child the walk took whole once would be taken
+					// whole and sliced from its top again, forever.
+					// B8: THE CHILD AN INSIDE UPTO NAMES breaks
+					// inside, at the latest point it can.
+					if blInsideTarget(upto) == k {
+						if kidroom != lu.LuNone() {
+							again = 1
+						}
+					}
+					if blSliceIn(tokens, boxes, box, kid, k, resumed) > 0 {
+						again = 0
+					}
+					if again == 1 {
+						var left0 int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
+						var left int32 = blInsideLeft(upto, k, ksize, left0)
+						if blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1 {
 							port.CellsDrop(frags, fmark)
 							port.CellsDrop(results, rmark)
 							port.CellsDrop(links, lmark)
 							port.CellsDrop(kidbuf, bmark)
 							port.CellsDrop(flts, qmark)
-							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
+							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, left, -1, kind, mode, dir, qin, qtop)
 							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 							kend = BrAt(results, kidfrag, BrMarginEnd())
 							kthrough = BrAt(results, kidfrag, BrThrough())
 							ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
+							// A CHILD THAT STOPPED ONLY AT ITS END,
+							// for a deferred float, did not break:
+							// the walk carries on past it.
+							if fragment.FrAt(frags, kidfrag, fragment.FfBreak()) != fragment.FrComplete() {
+								if (BlAtEnd(boxes, lines, kid, fragment.FrAt(frags, kidfrag, fragment.FfBreak())) + BlOverflows(boxes, lines, facts, model, frags, kid, kidfrag)) == 0 {
+									broke = 1
+								} else {
+									pending = 1
+								}
+							}
+							// A LAST-RESORT BREAK BELOW A CHILD
+							// THAT HAS SOMETHING BEFORE IT: the
+							// break before it is legal, so the
+							// child goes whole (D1017).
+							if broke == 1 {
+								if attached > 0 {
+									if blIllegalWithin(frags, brk, lines, tokens, fmark/fragment.FrStride(), kidfrag, kind) == 1 {
+										broke = 0
+										illegal = 1
+									}
+								}
+							}
 						}
 					}
-				}
-				// AGAIN WITH THE ROOM where the child does not fit,
-				// or where a forced break inside it has to be met
-				// (D952) -- a COLUMN one too (B8), which a page one
-				// also is: a multicol container measured with no
-				// room put every column past its last into that
-				// last, where css-multicol-1 8.2 moves them to the
-				// next page.
-				var again int32 = blTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize)
-				var floatsonly int32 = 0
-				if again == 0 {
-					if kidroom != lu.LuNone() {
-						again = blForcedWithin(boxes, kids, brk, kid, breaks.BkTypeColumn())
+					kidcut = BlIsCut(frags, kidfrag)
+					if hasclear == 1 {
+						clrheld = kthrough
+					} else if kthrough == 0 {
+						clrheld = 0
 					}
-				}
-				// AND WHERE THE MEASURE PLACED A FLOAT THE ROOM
-				// WOULD HAVE DEFERRED (P3.13 b-lite).
-				if again == 0 {
-					again = blFloatsOver(flts, qmark/5, kidroom, pageroom)
-					floatsonly = again
-				}
-				// OR PLACED ANY WHERE AN EARLIER FLOAT OF THE
-				// CONTEXT WENT ALREADY (rule 6 across siblings).
-				if again == 0 {
-					again = blHeldOver(flts, qmark/5, kidroom)
-					floatsonly = again
-				}
-				// OR WHERE ITS IN-FLOW CONTENT REACHES PAST THE
-				// ROOM: the overflow of a definite size inside it
-				// (D1218).
-				if again == 0 {
-					var stop int32 = blTopOf(struts, inner, content, escaping, cleared, kstart)
-					again = blSpills(frags, results, kidfrag, stop, kidroom)
-				}
-				// B1 (D1296): A SLICE'S CONTINUATION STAYS WHOLE.
-				// A child an earlier page sliced is laid out whole
-				// on every page it crosses, so the bands join;
-				// breaking it now would start it afresh, and a
-				// child the walk took whole once would be taken
-				// whole and sliced from its top again, forever.
-				// B8: THE CHILD AN INSIDE UPTO NAMES breaks
-				// inside, at the latest point it can.
-				if blInsideTarget(upto) == k {
-					if kidroom != lu.LuNone() {
-						again = 1
-					}
-				}
-				if blSliceIn(tokens, boxes, box, kid, k, resumed) > 0 {
-					again = 0
-				}
-				if again == 1 {
-					var left0 int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
-					var left int32 = blInsideLeft(upto, k, ksize, left0)
-					if blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1 {
+					if (illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached+occupied)) >= 1 {
 						port.CellsDrop(frags, fmark)
 						port.CellsDrop(results, rmark)
 						port.CellsDrop(links, lmark)
 						port.CellsDrop(kidbuf, bmark)
 						port.CellsDrop(flts, qmark)
-						kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, left, -1, kind, mode, dir, qin, qtop)
-						kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
-						kend = BrAt(results, kidfrag, BrMarginEnd())
-						kthrough = BrAt(results, kidfrag, BrThrough())
-						ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
-						// A CHILD THAT STOPPED ONLY AT ITS END,
-						// for a deferred float, did not break:
-						// the walk carries on past it.
-						if fragment.FrAt(frags, kidfrag, fragment.FfBreak()) != fragment.FrComplete() {
-							if (BlAtEnd(boxes, lines, kid, fragment.FrAt(frags, kidfrag, fragment.FfBreak())) + BlOverflows(boxes, lines, facts, model, frags, kid, kidfrag)) == 0 {
-								broke = 1
-							} else {
-								pending = 1
-							}
-						}
-						// A LAST-RESORT BREAK BELOW A CHILD
-						// THAT HAS SOMETHING BEFORE IT: the
-						// break before it is legal, so the
-						// child goes whole (D1017).
-						if broke == 1 {
-							if attached > 0 {
-								if blIllegalWithin(frags, brk, lines, tokens, fmark/fragment.FrStride(), kidfrag, kind) == 1 {
-									broke = 0
-									illegal = 1
-								}
-							}
-						}
-					}
-				}
-				kidcut = BlIsCut(frags, kidfrag)
-				if hasclear == 1 {
-					clrheld = kthrough
-				} else if kthrough == 0 {
-					clrheld = 0
-				}
-				if (illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached)) >= 1 {
-					port.CellsDrop(frags, fmark)
-					port.CellsDrop(results, rmark)
-					port.CellsDrop(links, lmark)
-					port.CellsDrop(kidbuf, bmark)
-					port.CellsDrop(flts, qmark)
-					retreat = blRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind)
-					if retreat < k {
-						if upto < 0 {
-							if prevk == (k - 1) {
-								if prevk >= BlResume(tokens, box) {
-									if blInsideWorth(brk, lines, tokens, prev, kind) == 1 {
-										retreat = BlInsideBase() + prevk
+						retreat = blRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind)
+						if retreat < k {
+							if upto < 0 {
+								if prevk == (k - 1) {
+									if prevk >= BlResume(tokens, box) {
+										if blInsideWorth(brk, lines, tokens, prev, kind) == 1 {
+											retreat = BlInsideBase() + prevk
+										}
 									}
 								}
 							}
 						}
-					}
-					strut.StReset(struts, oend)
-					lastbottom = lastborder
-					stopped = k
-					k = n
-				} else if cleared == 1 {
-					content = BlNotAbove(content, resumed)
-					blBuffer(kidbuf, kidfrag, koff, content)
-					attached += 1
-					content = lu.LuAdd(content, ksize)
-					lastborder = content
-					strut.StAppend(struts, inner, kend)
-					lastbottom = lu.LuAdd(content, strut.StValue(struts, inner))
-				} else if escaping == 1 {
-					strut.StAppend(struts, ostart, kstart)
-					if kthrough == 1 {
-						content = BlNotAbove(content, resumed)
-						blBuffer(kidbuf, kidfrag, koff, content)
-						attached += 1
-						strut.StAppend(struts, ostart, kend)
-					} else {
-						escaping = 0
+						strut.StReset(struts, oend)
+						lastbottom = lastborder
+						stopped = k
+						k = n
+					} else if cleared == 1 {
 						content = BlNotAbove(content, resumed)
 						blBuffer(kidbuf, kidfrag, koff, content)
 						attached += 1
@@ -6976,100 +7380,117 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 						lastborder = content
 						strut.StAppend(struts, inner, kend)
 						lastbottom = lu.LuAdd(content, strut.StValue(struts, inner))
-					}
-				} else {
-					strut.StAppend(struts, inner, kstart)
-					if kthrough == 1 {
-						blBuffer(kidbuf, kidfrag, koff, BlNotAbove(lu.LuAdd(content, strut.StValue(struts, inner)), resumed))
-						// AND `content` IS NOT MOVED HERE,
-						// because this branch does not fold
-						// the strut in: the box sits at the
-						// strut's value and the run carries
-						// on from where it was.
-						attached += 1
-						strut.StAppend(struts, inner, kend)
-					} else {
-						content = lu.LuAdd(content, strut.StValue(struts, inner))
-						// AND THE CLAMP MOVES THE RUN AND NOT
-						// ONLY THE FRAGMENT (D742): a
-						// continuation held at the page's
-						// edge is where the next sibling
-						// measures from, and a clamp on the
-						// recorded offset alone left the two
-						// overlapping by exactly the margin.
-						content = BlNotAbove(content, resumed)
-						blBuffer(kidbuf, kidfrag, koff, content)
-						attached += 1
-						content = lu.LuAdd(content, ksize)
-						lastborder = content
-						strut.StReset(struts, inner)
-						strut.StAppend(struts, inner, kend)
-						lastbottom = lu.LuAdd(content, strut.StValue(struts, inner))
-					}
-				}
-				if stopped == fragment.FrComplete() {
-					if fragment.FrIsComplete(frags, kidfrag) == 1 {
-						var yin int32 = blSliceIn(tokens, boxes, box, kid, k, resumed)
-						var kat int32 = port.CellsLen(kidbuf) - 3
-						if yin > 0 {
-							if kat >= 0 {
-								if port.CellsAt(kidbuf, kat) == kidfrag {
-									port.CellsSet(kidbuf, kat+2, port.CellsAt(kidbuf, kat+2)-yin)
-									content -= yin
-									lastborder -= yin
-									lastbottom -= yin
-								}
-							}
+					} else if escaping == 1 {
+						strut.StAppend(struts, ostart, kstart)
+						if kthrough == 1 {
+							content = BlNotAbove(content, resumed)
+							blBuffer(kidbuf, kidfrag, koff, content)
+							attached += 1
+							strut.StAppend(struts, ostart, kend)
+						} else {
+							escaping = 0
+							content = BlNotAbove(content, resumed)
+							blBuffer(kidbuf, kidfrag, koff, content)
+							attached += 1
+							content = lu.LuAdd(content, ksize)
+							lastborder = content
+							strut.StAppend(struts, inner, kend)
+							lastbottom = lu.LuAdd(content, strut.StValue(struts, inner))
 						}
-						var ktop int32 = content - (ksize - yin)
-						if blSliceOn(tokens, boxes, kidroom, kind, walking) == 1 {
-							if content > kidroom {
-								if ktop < kidroom {
-									if (yin > 0) || ((ksize - yin) > (kidroom + (pageroom - room))) {
-										BlBand(frags, links, kidfrag, yin, yin+(kidroom-ktop))
-										strut.StReset(struts, oend)
-										content = kidroom
-										lastborder = kidroom
-										lastbottom = kidroom
-										stopped = k
-										k = n
+					} else {
+						strut.StAppend(struts, inner, kstart)
+						if kthrough == 1 {
+							blBuffer(kidbuf, kidfrag, koff, BlNotAbove(lu.LuAdd(content, strut.StValue(struts, inner)), resumed))
+							// AND `content` IS NOT MOVED HERE,
+							// because this branch does not fold
+							// the strut in: the box sits at the
+							// strut's value and the run carries
+							// on from where it was.
+							attached += 1
+							strut.StAppend(struts, inner, kend)
+						} else {
+							content = lu.LuAdd(content, strut.StValue(struts, inner))
+							// AND THE CLAMP MOVES THE RUN AND NOT
+							// ONLY THE FRAGMENT (D742): a
+							// continuation held at the page's
+							// edge is where the next sibling
+							// measures from, and a clamp on the
+							// recorded offset alone left the two
+							// overlapping by exactly the margin.
+							content = BlNotAbove(content, resumed)
+							blBuffer(kidbuf, kidfrag, koff, content)
+							attached += 1
+							content = lu.LuAdd(content, ksize)
+							lastborder = content
+							strut.StReset(struts, inner)
+							strut.StAppend(struts, inner, kend)
+							lastbottom = lu.LuAdd(content, strut.StValue(struts, inner))
+						}
+					}
+					if stopped == fragment.FrComplete() {
+						if fragment.FrIsComplete(frags, kidfrag) == 1 {
+							var yin int32 = blSliceIn(tokens, boxes, box, kid, k, resumed)
+							var kat int32 = port.CellsLen(kidbuf) - 3
+							if yin > 0 {
+								if kat >= 0 {
+									if port.CellsAt(kidbuf, kat) == kidfrag {
+										port.CellsSet(kidbuf, kat+2, port.CellsAt(kidbuf, kat+2)-yin)
+										content -= yin
+										lastborder -= yin
+										lastbottom -= yin
 									}
 								}
 							}
-						}
-						if yin > 0 {
-							if stopped == fragment.FrComplete() {
-								BlBand(frags, links, kidfrag, yin, ksize)
+							var ktop int32 = content - (ksize - yin)
+							if blSliceOn(tokens, boxes, kidroom, kind, walking) == 1 {
+								if content > kidroom {
+									if ktop < kidroom {
+										if (yin > 0) || ((ksize - yin) > (kidroom + (pageroom - room))) {
+											BlBand(frags, links, kidfrag, yin, yin+(kidroom-ktop))
+											strut.StReset(struts, oend)
+											content = kidroom
+											lastborder = kidroom
+											lastbottom = kidroom
+											stopped = k
+											k = n
+										}
+									}
+								}
+							}
+							if yin > 0 {
+								if stopped == fragment.FrComplete() {
+									BlBand(frags, links, kidfrag, yin, ksize)
+								}
 							}
 						}
 					}
-				}
-				if broke == 1 {
-					strut.StReset(struts, oend)
-					lastbottom = lastborder
-					stopped = k
-					k = n
-				}
-				prev = kid
-				prevk = k
-				if owncap >= 0 {
-					if BlCuts(kidcut, escaping, lastborder, owncap) == 1 {
-						cut = 1
+					if broke == 1 {
+						strut.StReset(struts, oend)
+						lastbottom = lastborder
+						stopped = k
 						k = n
 					}
-				}
-			} else if BmAt(model, kid, BmFloat()) != 0 {
-				var favail int32 = blWalkAvail(model, tokens, boxes, box, isize)
-				var ftop int32 = content
-				if escaping == 0 {
-					ftop = lu.LuAdd(content, strut.StValue(struts, inner))
-				}
-				var fgot int32 = blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, favail, ftop, kidroom, pageroom, kidroom, kind, mode, dir)
-				if fgot < 0 {
-					pending = 1
-				}
-				if fgot != -1 {
-					floated += 1
+					prev = kid
+					prevk = k
+					if owncap >= 0 {
+						if BlCuts(kidcut, escaping, lastborder, owncap) == 1 {
+							cut = 1
+							k = n
+						}
+					}
+				} else if BmAt(model, kid, BmFloat()) != 0 {
+					var favail int32 = blWalkAvail(model, tokens, boxes, box, isize)
+					var ftop int32 = content
+					if escaping == 0 {
+						ftop = lu.LuAdd(content, strut.StValue(struts, inner))
+					}
+					var fgot int32 = blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, favail, ftop, kidroom, pageroom, kidroom, kind, mode, dir)
+					if fgot < 0 {
+						pending = 1
+					}
+					if fgot != -1 {
+						floated += 1
+					}
 				}
 			}
 		}

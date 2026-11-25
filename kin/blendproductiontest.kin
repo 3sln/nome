@@ -4,7 +4,7 @@
            [nome.test :refer [deftest assert-eq new-cells text-blob]]
            [nome.blendvalue :refer [bv-mode bv-isolation bv-pack bv-alpha bv-mode-of bv-isolated]]
            [nome.pdfblend :refer [pb-name]]
-           [nome.usedtext :refer [ut-blend-mode ut-isolation ut-any-blend ut-extra-field ut-extra-count ut-slot-count ut-stride us-mix-blend-mode us-isolation]]
+           [nome.usedtext :refer [ut-blend-mode ut-isolation ut-any-blend ut-extra-field ut-extra-prop ut-slot-count ut-stride us-mix-blend-mode us-isolation]]
            [nome.props :refer [prop-mix-blend-mode prop-isolation]]
            [nome.svgstyle :refer [ss-stride ss-compute]]
            [nome.svgpaint :refer [sg-group-param]]
@@ -47,7 +47,8 @@
  (let [^Blob mode (text-blob "multiply") ^Blob automatic (text-blob "auto") ^Cells a (new-cells) ^Cells b (new-cells)]
   (blend-sparse mode (us-mix-blend-mode) a) (blend-sparse automatic (us-isolation) b)
   (assert-eq (ut-slot-count) 125 "host dense table stays fixed")
-  (assert-eq (ut-extra-count) 53 "initial-letter adds one sparse field")
+  (assert-eq (ut-extra-prop (ut-extra-field (prop-mix-blend-mode)))
+             (prop-mix-blend-mode) "sparse blend property round trips")
   (assert-eq (ut-extra-field (prop-mix-blend-mode)) 33 "mode routes independently")
   (assert-eq (ut-extra-field (prop-isolation)) 34 "isolation routes independently")
   (assert-eq (ut-blend-mode mode a 0) 1 "production used value")

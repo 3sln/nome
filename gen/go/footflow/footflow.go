@@ -188,7 +188,7 @@ func flLayout(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *por
 	}
 	flCopy(tokens, tok)
 	round.RdTokenRoom(tok, boxtree.BxCount(boxes), room, 0)
-	return blocklayout.BlLayout(frags, links, results, port.NewCells(), port.NewCells(), boxes, kids, facts, port.NewCells(), model, port.NewCells(), brk, lines, tok, intr, heights, box, width, usedRoom, -1, breaks.BkTypePage(), mode, dir)
+	return blocklayout.BlLayoutFrame(frags, links, results, port.NewCells(), port.NewCells(), boxes, kids, facts, port.NewCells(), model, port.NewCells(), brk, lines, tok, intr, heights, box, width, usedRoom, room, breaks.BkTypePage(), mode, dir)
 }
 
 func FlPolicyRoom(records *port.Cells, called *port.Cells, from int32, count int32, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, page int32, room int32) int32 {

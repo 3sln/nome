@@ -1253,6 +1253,10 @@ func PropFloat() int32 {
 	return 184
 }
 
+func PropFloatReference() int32 {
+	return 187
+}
+
 func PropPosition() int32 {
 	return 366
 }

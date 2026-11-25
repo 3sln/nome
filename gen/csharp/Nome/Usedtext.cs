@@ -539,8 +539,11 @@ public static class Usedtext {
     public static int UsInitialLetter() {
         return 185;
     }
+    public static int UsFloatReference() {
+        return 186;
+    }
     public static int UtExtraCount() {
-        return 53;
+        return 54;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -699,6 +702,9 @@ public static class Usedtext {
         if (field == 52) {
             return Props.PropInitialLetter();
         }
+        if (field == 53) {
+            return Props.PropFloatReference();
+        }
         return Props.PropColumnSpan();
     }
     public static int UtExtraField(int prop) {
@@ -749,6 +755,9 @@ public static class Usedtext {
         }
         if (prop == Props.PropInitialLetter()) {
             return 52;
+        }
+        if (prop == Props.PropFloatReference()) {
+            return 53;
         }
         if (prop == Props.PropFilter()) {
             return 36;
@@ -1310,7 +1319,7 @@ public static class Usedtext {
         return 128;
     }
     public static int UtSparseWidth() {
-        return 58;
+        return 59;
     }
     public static int UtSparseEnd(nome.Port.Cells rows) {
         int n = nome.Port.CellsLen(rows);
@@ -1430,6 +1439,31 @@ public static class Usedtext {
         int at = nome.Port.CellsAt(rows, i);
         int span = nome.Port.CellsAt(rows, i + 1);
         return Kwtable.KwIndex(t, at, at + span, table);
+    }
+    public static int UtPageFloatReference(byte[] t, nome.Port.Cells rows, int el) {
+        return UtWord(t, rows, el, UsFloatReference(), Kwtable.KwtPageFloatReference());
+    }
+    public static int UtPageFloatEdge(byte[] t, nome.Port.Cells rows, int el) {
+        int word = UtWord(t, rows, el, UsFloat(), Kwtable.KwtPageFloatEdge());
+        if (word >= 0) {
+            return word + 1;
+        }
+        int row = UtAt(rows, el, UsFloat());
+        if (row < 0) {
+            return 0;
+        }
+        int from = nome.Port.CellsAt(rows, row);
+        int to = from + nome.Port.CellsAt(rows, row + 1);
+        int begin = Kwtable.KwTrimLeft(t, from, to);
+        int nameEnd = begin + 10;
+        if (nameEnd < to) {
+            if (nome.Port.BlobU8(t, nameEnd) == 40) {
+                if (Kwtable.KwIndex(t, begin, nameEnd, Kwtable.KwtPageFloatEdge()) == 4) {
+                    return 5;
+                }
+            }
+        }
+        return 0;
     }
     public static int UtWhiteSpace(byte[] t, nome.Port.Cells rows, int el) {
         // `white-space` as `pa-ws-mode`'s code, from its two longhands --
@@ -1686,7 +1720,7 @@ public static class Usedtext {
         }
         return 0;
     }
-    public static int UtFloats(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
+    public static int UtFloatEligible(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
         // 1 when `float` takes effect on an element (P3.13 inline floats
         // S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1
         // §9.7) or a flex or grid item (css-flexbox-1 §4, css-grid-1
@@ -1695,9 +1729,6 @@ public static class Usedtext {
             return 0;
         }
         if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
-            return 0;
-        }
-        if (UtWord(t, rows, el, UsFloat(), Kwtable.KwtFloatSide()) < 0) {
             return 0;
         }
         if (UtOutOfFlow(t, rows, nodes, el) == 1) {
@@ -1712,6 +1743,12 @@ public static class Usedtext {
             }
         }
         return 1;
+    }
+    public static int UtFloats(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
+        if (UtWord(t, rows, el, UsFloat(), Kwtable.KwtFloatSide()) < 0) {
+            return 0;
+        }
+        return UtFloatEligible(t, rows, nodes, el);
     }
     public static int UtBorderStyleWord(int w) {
         // `kwt-border-style`'s index as `nome.border`'s code. ANYTHING

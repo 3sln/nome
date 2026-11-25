@@ -2004,6 +2004,9 @@ public final class Props {
     public static int propFloat() {
         return 184;
     }
+    public static int propFloatReference() {
+        return 187;
+    }
     public static int propPosition() {
         return 366;
     }

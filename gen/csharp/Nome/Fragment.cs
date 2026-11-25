@@ -143,6 +143,18 @@ public static class Fragment {
         // landed and a marker is where it did not.
         return -2;
     }
+    public static int FrPfDeferredStart() {
+        return -3;
+    }
+    public static int FrPfDeferredEnd() {
+        return -4;
+    }
+    public static int FrPfPlaced() {
+        return -5;
+    }
+    public static int FrPageAnchor() {
+        return -6;
+    }
     public static int FrHasBaseline(int v) {
         if (v == FrNoBaseline()) {
             return 0;
@@ -214,7 +226,7 @@ public static class Fragment {
         int i = 0;
         while (i < n) {
             if (FrAt(frags, i, FfBox()) == box) {
-                if (FrAt(frags, i, FfBreak()) != FrDeferred()) {
+                if (FrAt(frags, i, FfBreak()) >= FrComplete()) {
                     return i;
                 }
             }
@@ -252,7 +264,7 @@ public static class Fragment {
             if (rb >= 0) {
                 if (rb < boxes) {
                     if (nome.Port.CellsAt(state, rb) == -2) {
-                        if (FrAt(frags, r, FfBreak()) != FrDeferred()) {
+                        if (FrAt(frags, r, FfBreak()) >= FrComplete()) {
                             if (r < nome.Port.CellsLen(pages)) {
                                 nome.Port.CellsSet(state, rb, nome.Port.CellsAt(pages, r));
                             } else {

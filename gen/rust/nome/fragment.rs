@@ -141,6 +141,18 @@ pub fn fr_deferred() -> i32 {
     // landed and a marker is where it did not.
     return -2;
 }
+pub fn fr_pf_deferred_start() -> i32 {
+    return -3;
+}
+pub fn fr_pf_deferred_end() -> i32 {
+    return -4;
+}
+pub fn fr_pf_placed() -> i32 {
+    return -5;
+}
+pub fn fr_page_anchor() -> i32 {
+    return -6;
+}
 pub fn fr_has_baseline(v: i32) -> i32 {
     if v == fr_no_baseline() {
         return 0;
@@ -212,7 +224,7 @@ pub fn fr_first_of(frags: &mut crate::port::Cells, r#box: i32) -> i32 {
     let mut i: i32 = 0;
     while i < n {
         if fr_at(frags, i, ff_box()) == r#box {
-            if fr_at(frags, i, ff_break()) != fr_deferred() {
+            if fr_at(frags, i, ff_break()) >= fr_complete() {
                 return i;
             }
         }
@@ -250,7 +262,7 @@ pub fn fr_box_state(frags: &mut crate::port::Cells, pages: &mut crate::port::Cel
         if rb >= 0 {
             if rb < boxes {
                 if crate::port::cells_at(state, rb) == -2 {
-                    if fr_at(frags, r, ff_break()) != fr_deferred() {
+                    if fr_at(frags, r, ff_break()) >= fr_complete() {
                         if r < crate::port::cells_len(pages) {
                             crate::port::cells_set(state, rb, crate::port::cells_at(pages, r));
                         } else {

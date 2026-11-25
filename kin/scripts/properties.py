@@ -1505,7 +1505,7 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # host asks kin which rows they are rather than spelling them.
               "white-space-collapse", "text-wrap-mode", "text-align",
               "direction", "hyphens", "hyphenate-limit-chars", "initial-letter", "text-transform", "unicode-bidi",
-              "float", "position", "display",
+              "float", "float-reference", "position", "display",
               "border-top-style", "border-right-style",
               "border-bottom-style", "border-left-style",
               "column-rule-style", "align-self", "align-items",

@@ -736,8 +736,12 @@ func UsInitialLetter() int32 {
 	return 185
 }
 
+func UsFloatReference() int32 {
+	return 186
+}
+
 func UtExtraCount() int32 {
-	return 53
+	return 54
 }
 
 func UtExtraProp(field int32) int32 {
@@ -897,6 +901,9 @@ func UtExtraProp(field int32) int32 {
 	if field == 52 {
 		return props.PropInitialLetter()
 	}
+	if field == 53 {
+		return props.PropFloatReference()
+	}
 	return props.PropColumnSpan()
 }
 
@@ -948,6 +955,9 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropInitialLetter() {
 		return 52
+	}
+	if prop == props.PropFloatReference() {
+		return 53
 	}
 	if prop == props.PropFilter() {
 		return 36
@@ -1514,7 +1524,7 @@ func UtSparseBase() int32 {
 }
 
 func UtSparseWidth() int32 {
-	return 58
+	return 59
 }
 
 func UtSparseEnd(rows *port.Cells) int32 {
@@ -1648,6 +1658,34 @@ func UtWord(t []byte, rows *port.Cells, el int32, slot int32, table int32) int32
 	var at int32 = rowsV[i]
 	var span int32 = rowsV[i+1]
 	return kwtable.KwIndex(t, at, at+span, table)
+}
+
+func UtPageFloatReference(t []byte, rows *port.Cells, el int32) int32 {
+	return UtWord(t, rows, el, UsFloatReference(), kwtable.KwtPageFloatReference())
+}
+
+func UtPageFloatEdge(t []byte, rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
+	var word int32 = UtWord(t, rows, el, UsFloat(), kwtable.KwtPageFloatEdge())
+	if word >= 0 {
+		return word + 1
+	}
+	var row int32 = UtAt(rows, el, UsFloat())
+	if row < 0 {
+		return 0
+	}
+	var from int32 = rowsV[row]
+	var to int32 = from + rowsV[row+1]
+	var begin int32 = kwtable.KwTrimLeft(t, from, to)
+	var nameEnd int32 = begin + 10
+	if nameEnd < to {
+		if port.BlobU8(t, nameEnd) == 40 {
+			if kwtable.KwIndex(t, begin, nameEnd, kwtable.KwtPageFloatEdge()) == 4 {
+				return 5
+			}
+		}
+	}
+	return 0
 }
 
 func UtWhiteSpace(t []byte, rows *port.Cells, el int32) int32 {
@@ -1923,7 +1961,7 @@ func UtFootnote(t []byte, rows *port.Cells, el int32) int32 {
 	return 0
 }
 
-func UtFloats(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
+func UtFloatEligible(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
 	// 1 when `float` takes effect on an element (P3.13 inline floats
 	// S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1
 	// §9.7) or a flex or grid item (css-flexbox-1 §4, css-grid-1
@@ -1932,9 +1970,6 @@ func UtFloats(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
 		return 0
 	}
 	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
-		return 0
-	}
-	if UtWord(t, rows, el, UsFloat(), kwtable.KwtFloatSide()) < 0 {
 		return 0
 	}
 	if UtOutOfFlow(t, rows, nodes, el) == 1 {
@@ -1949,6 +1984,13 @@ func UtFloats(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
 		}
 	}
 	return 1
+}
+
+func UtFloats(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
+	if UtWord(t, rows, el, UsFloat(), kwtable.KwtFloatSide()) < 0 {
+		return 0
+	}
+	return UtFloatEligible(t, rows, nodes, el)
 }
 
 func UtBorderStyleWord(w int32) int32 {

@@ -1065,6 +1065,7 @@
 (defn ^:pub ^I32 prop-text-transform [] (return 458))
 (defn ^:pub ^I32 prop-unicode-bidi [] (return 487))
 (defn ^:pub ^I32 prop-float [] (return 184))
+(defn ^:pub ^I32 prop-float-reference [] (return 187))
 (defn ^:pub ^I32 prop-position [] (return 366))
 (defn ^:pub ^I32 prop-display [] (return 168))
 (defn ^:pub ^I32 prop-border-top-style [] (return 99))

@@ -6,13 +6,18 @@ package layoutbreak
 import (
 	"nome/boxtree"
 	"nome/breaks"
+	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/display"
 	"nome/dom"
 	"nome/htmltransform"
 	"nome/kwtable"
+	"nome/pagefloat"
 	"nome/port"
 	"nome/textfaces"
+	"nome/usedlen"
 	"nome/usedtext"
+	"nome/valuelist"
 	"nome/wm"
 	"nome/wspace"
 )
@@ -119,6 +124,89 @@ func LbFill(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, ro
 		}
 	}
 	return boxtree.BxCount(boxes)
+}
+
+func lbSnapFunction(t []byte, from int32, to int32, em int32, root int32, vw int32, vh int32, out *port.Cells, at int32) int32 {
+	outV := out.V
+	var args *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	valuelist.VlItem(t, from, to, 0, args)
+	var lengthStart int32 = port.CellsAt(args, 0)
+	var lengthEnd int32 = port.CellsAt(args, 1)
+	csstokens.CssTokenizeRange(toks, t, lengthStart, lengthEnd)
+	cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0)
+	var nt int32 = port.CellsLen(toks)
+	var kind int32 = cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, nt)
+	var next int32 = valuelist.VlCount(t, from, to)
+	if kind == cssvalues.EvInvalid() {
+		return 0
+	}
+	outV[at+2] = cssvalues.MathValue(stack)
+	if next > 1 {
+		valuelist.VlItem(t, from, to, 1, args)
+		var sideStart int32 = port.CellsAt(args, 0)
+		var sideEnd int32 = port.CellsAt(args, 1)
+		var side int32 = kwtable.KwIndex(t, sideStart, sideEnd, kwtable.KwtTextAlign())
+		if (side >= 0) && (side <= 1) {
+			outV[at+3] = side
+		}
+	}
+	return 1
+}
+
+func LbPageFloats(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, brk *port.Cells) int32 {
+	if usedtext.UtSparseCount(rows, usedtext.UsFloatReference()) == 0 {
+		return 0
+	}
+	var n int32 = boxtree.BxCount(boxes)
+	var start int32 = port.CellsLen(brk) + 2
+	var found int32 = 0
+	var refs int32 = 0
+	var box int32 = 0
+	for box < n {
+		var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+		if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) {
+			var ref int32 = usedtext.UtPageFloatReference(t, rows, el)
+			var edge int32 = usedtext.UtPageFloatEdge(t, rows, el)
+			if (ref >= 0) && (edge > 0) && (usedtext.UtFloatEligible(t, rows, nodes, el) == 1) {
+				var at int32 = start + (box * pagefloat.PfStyleStride())
+				if found == 0 {
+					port.CellsPush(brk, pagefloat.PfStyleTag())
+					port.CellsPush(brk, 0)
+					port.CellsFill(brk, n*pagefloat.PfStyleStride(), 0)
+				}
+				found += 1
+				refs |= ref + 1
+				port.CellsSet(brk, at, ref+1)
+				port.CellsSet(brk, at+1, edge)
+				if (edge == 3) || (edge == 4) {
+					port.CellsSet(brk, at+1, edge-2)
+				}
+				if edge > 4 {
+					port.CellsSet(brk, at+1, 3)
+					port.CellsSet(brk, at+3, -1)
+					var em int32 = usedlen.UlFontSize(sizes, el, root)
+					port.CellsSet(brk, at+2, em*2)
+					if usedtext.UtWord(t, rows, el, usedtext.UsFloat(), kwtable.KwtPageFloatEdge()) == -1 {
+						var rawFrom int32 = usedtext.UtFrom(t, rows, el, usedtext.UsFloat())
+						var rawTo int32 = usedtext.UtTo(t, rows, el, usedtext.UsFloat())
+						var from int32 = kwtable.KwTrimLeft(t, rawFrom, rawTo) + 11
+						var to int32 = kwtable.KwTrimRight(t, rawFrom, rawTo) - 1
+						lbSnapFunction(t, from, to, em, root, vw, vh, brk, at)
+					}
+				}
+			}
+		}
+		box += 1
+	}
+	if found > 0 {
+		port.CellsSet(brk, start-1, refs)
+	}
+	return found
 }
 
 func lbBlankText(boxes *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, b int32) int32 {

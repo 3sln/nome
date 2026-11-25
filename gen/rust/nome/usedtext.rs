@@ -553,8 +553,11 @@ pub(crate) fn us_hyphenate_limit_chars() -> i32 {
 pub fn us_initial_letter() -> i32 {
     return 185;
 }
+pub fn us_float_reference() -> i32 {
+    return 186;
+}
 pub fn ut_extra_count() -> i32 {
-    return 53;
+    return 54;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -713,6 +716,9 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 52 {
         return prop_initial_letter();
     }
+    if field == 53 {
+        return prop_float_reference();
+    }
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
@@ -763,6 +769,9 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_initial_letter() {
         return 52;
+    }
+    if prop == prop_float_reference() {
+        return 53;
     }
     if prop == prop_filter() {
         return 36;
@@ -1324,7 +1333,7 @@ pub fn ut_sparse_base() -> i32 {
     return 128;
 }
 pub fn ut_sparse_width() -> i32 {
-    return 58;
+    return 59;
 }
 pub fn ut_sparse_end(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
@@ -1444,6 +1453,31 @@ pub fn ut_word(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, tabl
     let at: i32 = crate::port::cells_at(rows, i);
     let span: i32 = crate::port::cells_at(rows, i + 1);
     return kw_index(t, at, at + span, table);
+}
+pub fn ut_page_float_reference(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    return ut_word(t, rows, el, us_float_reference(), kwt_page_float_reference());
+}
+pub fn ut_page_float_edge(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    let word: i32 = ut_word(t, rows, el, us_float(), kwt_page_float_edge());
+    if word >= 0 {
+        return word + 1;
+    }
+    let row: i32 = ut_at(rows, el, us_float());
+    if row < 0 {
+        return 0;
+    }
+    let from: i32 = crate::port::cells_at(rows, row);
+    let to: i32 = from + crate::port::cells_at(rows, row + 1);
+    let begin: i32 = kw_trim_left(t, from, to);
+    let name_end: i32 = begin + 10;
+    if name_end < to {
+        if crate::port::blob_u8(t, name_end) == 40 {
+            if kw_index(t, begin, name_end, kwt_page_float_edge()) == 4 {
+                return 5;
+            }
+        }
+    }
+    return 0;
 }
 pub fn ut_white_space(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // `white-space` as `pa-ws-mode`'s code, from its two longhands --
@@ -1700,7 +1734,7 @@ pub fn ut_footnote(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     }
     return 0;
 }
-pub fn ut_floats(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
+pub fn ut_float_eligible(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
     // 1 when `float` takes effect on an element (P3.13 inline floats
     // S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1
     // §9.7) or a flex or grid item (css-flexbox-1 §4, css-grid-1
@@ -1709,9 +1743,6 @@ pub fn ut_floats(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::por
         return 0;
     }
     if node_at(nodes, el, nf_kind()) != nk_element() {
-        return 0;
-    }
-    if ut_word(t, rows, el, us_float(), kwt_float_side()) < 0 {
         return 0;
     }
     if ut_out_of_flow(t, rows, nodes, el) == 1 {
@@ -1726,6 +1757,12 @@ pub fn ut_floats(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::por
         }
     }
     return 1;
+}
+pub fn ut_floats(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    if ut_word(t, rows, el, us_float(), kwt_float_side()) < 0 {
+        return 0;
+    }
+    return ut_float_eligible(t, rows, nodes, el);
 }
 pub fn ut_border_style_word(w: i32) -> i32 {
     // `kwt-border-style`'s index as `nome.border`'s code. ANYTHING

@@ -270,6 +270,28 @@
   (comment "And how far its margin edge sits from the edge it floated to.")
   (return (cells-at out (+ (* k 2) 1))))
 
+;; The optional computed style table follows the dense break rows.
+;; Each row is reference, edge, snap distance and snap side.
+(defn ^:pub ^I32 pf-style-tag [] (return -1328001))
+(defn ^:pub ^I32 pf-style-stride [] (return 4))
+
+(defn ^I32 pf-near-edge [^I32 gap ^I32 reach]
+  (comment "The distance from the natural border edge may have either sign.")
+  (if (>= reach 0)
+    (if (<= gap reach)
+      (if (>= gap (- 0 reach)) (return 1))))
+  (return 0))
+
+(defn ^:pub ^I32 pf-snap-edge [^I32 start-gap ^I32 end-gap
+                              ^I32 start-reach ^I32 end-reach ^I32 toward]
+  (comment "CSS Page Floats 3: an explicit side restricts the search. With")
+  (comment "near, the end wins if both edges are within their thresholds.")
+  (if (!= toward (pf-block-start))
+    (if (== (pf-near-edge end-gap end-reach) 1) (return (pf-block-end))))
+  (if (!= toward (pf-block-end))
+    (if (== (pf-near-edge start-gap start-reach) 1) (return (pf-block-start))))
+  (return -1))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^I32 pf-push-box [^:mut ^Cells boxes ^I32 room]

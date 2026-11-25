@@ -245,6 +245,38 @@ pub fn pf_at(out: &mut crate::port::Cells, k: i32) -> i32 {
     // And how far its margin edge sits from the edge it floated to.
     return crate::port::cells_at(out, (k * 2) + 1);
 }
+pub fn pf_style_tag() -> i32 {
+    return -1328001;
+}
+pub fn pf_style_stride() -> i32 {
+    return 4;
+}
+pub(crate) fn pf_near_edge(gap: i32, reach: i32) -> i32 {
+    // The distance from the natural border edge may have either sign.
+    if reach >= 0 {
+        if gap <= reach {
+            if gap >= (0 - reach) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+pub fn pf_snap_edge(start_gap: i32, end_gap: i32, start_reach: i32, end_reach: i32, toward: i32) -> i32 {
+    // CSS Page Floats 3: an explicit side restricts the search. With
+    // near, the end wins if both edges are within their thresholds.
+    if toward != pf_block_start() {
+        if pf_near_edge(end_gap, end_reach) == 1 {
+            return pf_block_end();
+        }
+    }
+    if toward != pf_block_end() {
+        if pf_near_edge(start_gap, start_reach) == 1 {
+            return pf_block_start();
+        }
+    }
+    return -1;
+}
 pub(crate) fn pf_push_box(mut boxes: &mut crate::port::Cells, room: i32) -> i32 {
     crate::port::cells_push(boxes, room);
     crate::port::cells_push(boxes, 0);

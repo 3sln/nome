@@ -36,7 +36,7 @@
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
                                 prop-text-transform prop-unicode-bidi
-                                prop-float prop-position prop-display
+                                prop-float prop-float-reference prop-position prop-display
                                 prop-border-top-style prop-border-right-style
                                 prop-border-bottom-style prop-border-left-style
                                 prop-column-rule-style prop-align-self
@@ -92,7 +92,8 @@
                                   kwt-text-justify kwt-text-align kwt-direction kwt-hyphens
                                   kwt-text-transform kwt-unicode-bidi
                                   kwt-special-casing kwt-hyphen-language
-                                  kwt-lang-attr kwt-float-side
+                                  kwt-lang-attr kwt-float-side kwt-page-float-reference
+                                  kwt-page-float-edge
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
@@ -374,7 +375,8 @@
 (defn ^:pub ^I32 us-container-name [] (return 183))
 (defn ^I32 us-hyphenate-limit-chars [] (return 184))
 (defn ^:pub ^I32 us-initial-letter [] (return 185))
-(defn ^:pub ^I32 ut-extra-count [] (return 53))
+(defn ^:pub ^I32 us-float-reference [] (return 186))
+(defn ^:pub ^I32 ut-extra-count [] (return 54))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -428,6 +430,7 @@
   (if (== field 50) (return (prop-container-name)))
   (if (== field 51) (return (prop-hyphenate-limit-chars)))
   (if (== field 52) (return (prop-initial-letter)))
+  (if (== field 53) (return (prop-float-reference)))
   (return (prop-column-span)))
 
 ;; Sparse admission examines every style row. A balanced dispatch keeps
@@ -449,6 +452,7 @@
   (if (== prop (prop-container-name)) (return 50))
   (if (== prop (prop-hyphenate-limit-chars)) (return 51))
   (if (== prop (prop-initial-letter)) (return 52))
+  (if (== prop (prop-float-reference)) (return 53))
   (if (== prop (prop-filter)) (return 36))
   (if (== prop (prop-image-rendering)) (return 35))
   (if (== prop (prop-mix-blend-mode)) (return 33))
@@ -665,7 +669,7 @@
 ;; a quarter of the Go run). An arena without the table -- a hand-built row
 ;; arena -- answers -1 and its readers walk the rows as before.
 (defn ^:pub ^I32 ut-sparse-base [] (return 128))
-(defn ^:pub ^I32 ut-sparse-width [] (return 58))
+(defn ^:pub ^I32 ut-sparse-width [] (return 59))
 
 (defn ^:pub ^I32 ut-sparse-end [^Cells rows]
   ;; One past the last sparse row, or -1 when the arena has no sparse part.
@@ -752,6 +756,24 @@
     (let [^I32 at (cells-at rows i)
           ^I32 span (cells-at rows (+ i 1))]
       (return (kw-index t at (+ at span) table)))))
+
+(defn ^:pub ^I32 ut-page-float-reference [^Blob t ^Cells rows ^I32 el]
+  (return (ut-word t rows el (us-float-reference) (kwt-page-float-reference))))
+
+(defn ^:pub ^I32 ut-page-float-edge [^Blob t ^Cells rows ^I32 el]
+  (let [^I32 word (ut-word t rows el (us-float) (kwt-page-float-edge))]
+    (if (>= word 0) (return (+ word 1)))
+    (let [^I32 row (ut-at rows el (us-float))]
+      (if (< row 0) (return 0))
+      (let [^I32 from (cells-at rows row)
+            ^I32 to (+ from (cells-at rows (+ row 1)))
+            ^I32 begin (kw-trim-left t from to)
+            ^I32 name-end (+ begin 10)]
+        (if (< name-end to)
+          (if (== (blob-u8 t name-end) 40)
+            (if (== (kw-index t begin name-end (kwt-page-float-edge)) 4)
+              (return 5)))))))
+  (return 0))
 
 ;; --------------------------------------------------------------- decoders
 
@@ -936,7 +958,7 @@
   (if (== (ut-word t rows el (us-float) (kwt-float-side)) 2) (return 1))
   (return 0))
 
-(defn ^:pub ^I32 ut-floats [^Blob t ^Cells rows ^Cells nodes ^I32 el]
+(defn ^:pub ^I32 ut-float-eligible [^Blob t ^Cells rows ^Cells nodes ^I32 el]
   (comment "1 when `float` takes effect on an element (P3.13 inline floats")
   (comment "S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1")
   (comment "§9.7) or a flex or grid item (css-flexbox-1 §4, css-grid-1")
@@ -944,8 +966,6 @@
   (if (< el 0)
     (return 0))
   (if (!= (node-at nodes el (nf-kind)) (nk-element))
-    (return 0))
-  (if (< (ut-word t rows el (us-float) (kwt-float-side)) 0)
     (return 0))
   (if (== (ut-out-of-flow t rows nodes el) 1)
     (return 0))
@@ -955,6 +975,11 @@
         (if (>= (ut-word t rows p (us-display) (kwt-flex-or-grid)) 0)
           (return 0))))
     (return 1)))
+
+(defn ^:pub ^I32 ut-floats [^Blob t ^Cells rows ^Cells nodes ^I32 el]
+  (if (< (ut-word t rows el (us-float) (kwt-float-side)) 0)
+    (return 0))
+  (return (ut-float-eligible t rows nodes el)))
 
 (defn ^:pub ^I32 ut-border-style-word [^I32 w]
   (comment "`kwt-border-style`'s index as `nome.border`'s code. ANYTHING")

@@ -178,6 +178,22 @@ func FrDeferred() int32 {
 	return -2
 }
 
+func FrPfDeferredStart() int32 {
+	return -3
+}
+
+func FrPfDeferredEnd() int32 {
+	return -4
+}
+
+func FrPfPlaced() int32 {
+	return -5
+}
+
+func FrPageAnchor() int32 {
+	return -6
+}
+
 func FrHasBaseline(v int32) int32 {
 	if v == FrNoBaseline() {
 		return 0
@@ -254,7 +270,7 @@ func FrFirstOf(frags *port.Cells, box int32) int32 {
 	var i int32 = 0
 	for i < n {
 		if FrAt(frags, i, FfBox()) == box {
-			if FrAt(frags, i, FfBreak()) != FrDeferred() {
+			if FrAt(frags, i, FfBreak()) >= FrComplete() {
 				return i
 			}
 		}
@@ -294,7 +310,7 @@ func FrBoxState(frags *port.Cells, pages *port.Cells, boxes int32, state *port.C
 		if rb >= 0 {
 			if rb < boxes {
 				if port.CellsAt(state, rb) == -2 {
-					if FrAt(frags, r, FfBreak()) != FrDeferred() {
+					if FrAt(frags, r, FfBreak()) >= FrComplete() {
 						if r < int32(len(pagesV)) {
 							port.CellsSet(state, rb, pagesV[r])
 						} else {

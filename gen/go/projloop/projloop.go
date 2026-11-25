@@ -713,6 +713,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// AND EVERY PERCENTAGE HEIGHT against a definite containing
 	// block's (D883), after the text pass's percentage paddings.
 	blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom)
+	layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk)
 	round.RdBandsBegin(hist, hix)
 	for going == 1 {
 		// `rd-printed-break`, not `rd-run` (D685): layout with a page's

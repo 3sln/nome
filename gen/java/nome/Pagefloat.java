@@ -248,6 +248,38 @@ public final class Pagefloat {
         // And how far its margin edge sits from the edge it floated to.
         return nome.Port.cellsAt(out, (k * 2) + 1);
     }
+    public static int pfStyleTag() {
+        return -1328001;
+    }
+    public static int pfStyleStride() {
+        return 4;
+    }
+    public static int pfNearEdge(int gap, int reach) {
+        // The distance from the natural border edge may have either sign.
+        if (reach >= 0) {
+            if (gap <= reach) {
+                if (gap >= (0 - reach)) {
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
+    public static int pfSnapEdge(int startGap, int endGap, int startReach, int endReach, int toward) {
+        // CSS Page Floats 3: an explicit side restricts the search. With
+        // near, the end wins if both edges are within their thresholds.
+        if (toward != pfBlockStart()) {
+            if (pfNearEdge(endGap, endReach) == 1) {
+                return pfBlockEnd();
+            }
+        }
+        if (toward != pfBlockEnd()) {
+            if (pfNearEdge(startGap, startReach) == 1) {
+                return pfBlockStart();
+            }
+        }
+        return -1;
+    }
     public static int pfPushBox(nome.Port.Cells boxes, int room) {
         nome.Port.cellsPush(boxes, room);
         nome.Port.cellsPush(boxes, 0);

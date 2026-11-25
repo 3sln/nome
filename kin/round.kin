@@ -58,7 +58,7 @@
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
             [nome.tablepage :refer [tp-repeated]]
-            [nome.blocklayout :refer [bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
+            [nome.blocklayout :refer [bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
                                       bl-token-at bl-split-base
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -102,7 +102,7 @@
                                    ff-baseline-first ff-box ff-block-size ff-count ff-break
                                    ff-inline-size
                                    fr-complete fr-is-complete fr-resume-at
-                                   fr-deferred
+                                   fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed
                                    fr-push fr-no-baseline ff-mode ff-consumed]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [nome.limits :refer [lk-pages]]
@@ -1196,7 +1196,8 @@
     (while (< u mark)
       (do (let [^I32 undobox (fr-at frags u (ff-box))]
             (if (< undobox boxes)
-              (cells-set tokens undobox (fr-complete))))
+              (if (!= (cells-at tokens undobox) (fr-pf-placed))
+                (cells-set tokens undobox (fr-complete)))))
           (set u (+ u 1)))))
   (let [^I32 n (fr-count frags)
         ^:mut ^I32 r mark]
@@ -1233,7 +1234,9 @@
                                    (fr-band-out frags r)))))))
             (comment "AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its")
             (comment "own cell: place me at the next page's top.")
-            (if (== stop (fr-deferred))
+            (if (or (== stop (fr-deferred))
+                    (or (== stop (fr-pf-deferred-start))
+                        (or (== stop (fr-pf-deferred-end)) (== stop (fr-pf-placed)))))
               (if (< box boxes)
                 (cells-set tokens box stop))))
           (set r (+ r 1))))
@@ -1350,12 +1353,13 @@
                              capped)
               (let [^I32 p (cells-len pagefrags)
                     ^I32 next-physical (+ (+ p 1) (* printed lead))
-                    ^I32 frag (bl-layout frags links results struts kidbuf boxes
-                                         kids facts cands model flts brk lines
-                                         tokens intr heights rootbox
-                                         (rd-page-avail sizes p avail)
-                                         (rd-page-room sizes p room)
-                                         -1 (bk-type-page) mode dir)]
+                    ^I32 frag (bl-layout-frame frags links results struts kidbuf boxes
+                                               kids facts cands model flts brk lines
+                                               tokens intr heights rootbox
+                                               (rd-page-avail sizes p avail)
+                                               (rd-page-room sizes p room)
+                                               (rd-page-room sizes (+ p 1) room)
+                                               (bk-type-page) mode dir)]
                 (cells-push pagefrags frag)
                 (if (> (cells-len pagefrags) most)
                   (limit-breach (lk-pages) (cells-len pagefrags)))

@@ -32,7 +32,10 @@
 ;; children beyond skipping them (P3.16); and no speculative BFC-offset
 ;; resolution, because without floats nothing can force a guess to be wrong.
 (ns nome.blocklayout
-  (:require [nome.layoutplans :refer [mp-inline mp-block mp-gaps mp-flags mp-eval mp-base mp-owned]]
+  (:require [nome.pagefloat :refer [pf-run pf-snap-edge pf-block-start pf-block-end
+                                  pf-defer-none pf-size pf-way pf-at pf-used-start pf-used-end
+                                  pf-style-tag pf-style-stride]]
+            [nome.layoutplans :refer [mp-inline mp-block mp-gaps mp-flags mp-eval mp-base mp-owned]]
             [nome.modelmeta :refer [mm-row-count mm-base-at mm-set-flag-at]]
             [nome.lang :refer [I32 Cells new-cells]]
             [nome.aspectratio :refer [ar-height ar-width ar-content-min ar-clamp ar-flags ar-block-base ar-flex-block-minimum]]
@@ -43,8 +46,8 @@
                                     td-align td-collapse td-sx td-sy td-nrows td-ncols
                                     td-rows td-cols]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set]]
-            [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale]]
+                               cells-set cells-fill]]
+            [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner
                                   bx-count]]
             [nome.display :refer [ot-inline it-flow it-flex it-grid it-table it-table-row
@@ -84,7 +87,8 @@
                                    fr-child fr-child-block ff-block-size
                                    ff-inline-size ff-break ff-box fr-stride
                                    ff-count ff-baseline-first ff-baseline-last
-                                   fr-has-baseline fr-deferred fl-at fl-stride
+                                   fr-has-baseline fr-deferred fr-page-anchor fr-pf-placed
+                                   fr-pf-deferred-start fr-pf-deferred-end fl-at fl-stride
                                    fl-frag fl-inline-offset fl-block-offset
                                    ff-first ff-consumed fr-consumed-set
                                    fr-band-set ff-band-start ff-band-size
@@ -94,7 +98,7 @@
             [nome.pagecol :refer [pc-step pc-auto pc-balance-last
                                   pc-balance-all pc-page-end]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot rem bit-and and or]]))
+                              + - * < > <= >= == != quot rem bit-and bit-or and or]]))
 
 
 ;; ------------------------------------------------------- the box model row
@@ -2433,6 +2437,8 @@
 ;; are still MONOLITHIC -- laid out whole, like an inline-block.
 
 (declarefn bl-layout)
+(declarefn bl-layout-frame)
+(declarefn bl-pf-metadata)
 (declarefn bl-grid-stop)
 (declarefn bl-grid-forced-stop)
 (declarefn bl-row-item)
@@ -5460,6 +5466,11 @@
       (cells-set tokens uat uold)))
   (return 0))
 
+(defn ^I32 bl-frame-flags [^Cells tokens ^I32 boxes]
+  (let [^I32 at (+ boxes 2)]
+    (if (>= at (cells-len tokens)) (return 0))
+    (return (cells-at tokens at))))
+
 ;; ------------------------------------------- a row split in parallel (B1)
 ;;
 ;; css-break-3 2.1 makes the items of one row PARALLEL FLOWS: `the contents
@@ -5627,7 +5638,8 @@
                       ^Cells lines ^:mut ^Cells tokens ^Cells intr
                       ^Cells heights
                       ^I32 box ^I32 avail ^I32 h ^I32 ncol ^I32 pitch
-                      ^I32 ebs ^I32 lastfree ^I32 outer ^I32 mode ^I32 dir]
+                      ^I32 ebs ^I32 lastfree ^I32 outer ^I32 retry-room
+                      ^I32 mode ^I32 dir]
   (comment "Up to `ncol` columns of `h`, from the overlay's state: each")
   (comment "column the container's block walk, its children pushed onto")
   (comment "`kidbuf` as rows (fragment, logical inline offset in the")
@@ -5640,7 +5652,9 @@
   (comment "paragraph broke where its orphans or widows refuse (taken only")
   (comment "because no legal break fitted). Answers how many columns it used.")
   (let [^I32 nb (bx-count boxes)
+        ^I32 meta (bl-pf-metadata brk nb)
         ^I32 fl0 (cells-len flts)
+        ^:mut ^I32 bounds-floats 0
         ^:mut ^I32 col 0
         ^:mut ^I32 going 1
         ^:mut ^I32 exhausted 0
@@ -5656,17 +5670,25 @@
     (comment "that does not fit the rest of a column goes to the next column's")
     (comment "top, and one taller than a column stays and overflows it (D986's")
     (comment "rules, a column for a page).")
+    (if (>= meta 0)
+      (if (== (bit-and (cells-at brk (- meta 1)) 2) 2)
+        (set bounds-floats 1)))
     (if (!= h (lu-none))
-      (bl-tok-set tokens nb h))
+      (bl-tok-set tokens nb h)
+      ;; This one unbounded pass measures the natural height before
+      ;; balancing. Include column floats at their original positions.
+      (if (== bounds-floats 1)
+        (let [^I32 flags (+ nb 2)]
+          (bl-tok-set tokens flags (bit-or (cells-at tokens flags) 4)))))
     (while (== going 1)
       (let [^:mut ^I32 croom h
             ^I32 fm (fr-count frags)]
-        (if (== lastfree 1)
+        (if (and (== lastfree 1) (== bounds-floats 0))
           (if (== col (- ncol 1))
             (set croom (lu-none))))
-        (let [^I32 cf (bl-layout frags links results struts kidbuf boxes kids
-                                 facts cands model flts brk lines tokens intr
-                                 heights box avail croom -1 (bk-type-column)
+        (let [^I32 cf (bl-layout-frame frags links results struts kidbuf boxes kids
+                                       facts cands model flts brk lines tokens intr
+                                       heights box avail croom retry-room (bk-type-column)
                                  mode dir)
               ^I32 cstop (fr-at frags cf (ff-break))
               ^I32 cisize (fr-at frags cf (ff-inline-size))
@@ -5832,6 +5854,7 @@
         ;; less what earlier fragments consumed, and `ocol` the columns a
         ;; bound container may use -- css-multicol-1 8.2's overflow columns.
         ^:mut ^I32 hbind -1
+        ^:mut ^I32 float-room 0
         ^I32 carried (bl-size-carried tokens boxes box)
         ^:mut ^I32 ocol ncol
         ^:mut ^I32 colroom (lu-none)
@@ -5877,7 +5900,7 @@
           (if (== attop 0)
             (do (bl-mc-run frags links results struts kidbuf boxes kids facts
                            cands model flts brk lines tokens intr heights box
-                           avail colroom 1 pitch ebs 0 -1 mode dir)
+                           avail colroom 1 pitch ebs 0 -1 colroom mode dir)
                 (set fits (- 1 (bl-mc-stat kidbuf 1)))
                 (bl-mc-reset frags links results kidbuf tokens emark-f emark-l
                              emark-r kbase tbase)
@@ -5900,7 +5923,7 @@
     (if (== colroom (lu-none))
       (do (bl-mc-run frags links results struts kidbuf boxes kids facts cands
                      model flts brk lines tokens intr heights box avail
-                     (lu-none) 1 pitch ebs 1 -1 mode dir)
+                     (lu-none) 1 pitch ebs 1 -1 (lu-none) mode dir)
           (set colroom (bl-mc-stat kidbuf 3))
           (bl-mc-reset frags links results kidbuf tokens emark-f emark-l
                        emark-r kbase tbase)
@@ -5910,9 +5933,17 @@
     (comment "fragment -- the content runs out in it, and no forced page break")
     (comment "cut it short -- and what a non-last `balance-all` must keep.")
     (set h colroom)
+    (set float-room h)
+    ;; A page reservation can leave its columns shorter than those on
+    ;; a later page. Keep pending floats that can fit a full column.
+    (if (>= (bl-pf-metadata brk (bx-count boxes)) 0)
+      (if (== (bit-and (bl-frame-flags tokens (bx-count boxes)) 2) 2)
+        (do (set float-room (lu-max h (- pageroom ebs)))
+            (if (>= hbind h)
+              (if (< hbind float-room) (set float-room hbind))))))
     (bl-mc-run frags links results struts kidbuf boxes kids facts cands model
                flts brk lines tokens intr heights box avail h ocol pitch ebs
-               lastfree outer mode dir)
+               lastfree outer float-room mode dir)
     (if (== (bl-mc-stat kidbuf 0) 1)
       (if (== (bl-mc-stat kidbuf 2) 0)
         (set last 1)))
@@ -5950,7 +5981,7 @@
                     ^:mut ^I32 ok 0]
                 (bl-mc-run frags links results struts kidbuf boxes kids facts
                            cands model flts brk lines tokens intr heights box
-                           avail mid ncol pitch ebs 0 outer mode dir)
+                           avail mid ncol pitch ebs 0 outer float-room mode dir)
                 (if (== (+ (bl-mc-stat kidbuf 1) (bl-mc-stat kidbuf 4)) 0)
                   (if (== (bl-mc-stat kidbuf 2) 0)
                     (if (== last 1)
@@ -5970,7 +6001,7 @@
     (cells-drop kidbuf kmark)
     (bl-mc-run frags links results struts kidbuf boxes kids facts cands model
                flts brk lines tokens intr heights box avail h ocol pitch ebs
-               lastfree outer mode dir)
+               lastfree outer float-room mode dir)
     (set tallest (bl-mc-stat kidbuf 3))
     (cells-drop kidbuf (- (cells-len kidbuf) 5))
     (set out (bl-token-at tokens box))
@@ -6061,10 +6092,11 @@
 (defn ^:pub ^I32 bl-cap-on [^Cells tokens ^Cells boxes]
   (comment "Whether measures may be capped in this layout: the cell past the")
   (comment "multicol marker, which only `rd-page-frags` sets.")
-  (let [^I32 at (+ (bx-count boxes) 2)]
-    (if (>= at (cells-len tokens))
-      (return 0))
-    (return (cells-at tokens at))))
+  (return (bit-and (bl-frame-flags tokens (bx-count boxes)) 1)))
+
+(defn ^I32 bl-occupied-by-page-float [^Cells tokens ^Cells boxes]
+  (if (== (bit-and (bl-frame-flags tokens (bx-count boxes)) 2) 2) (return 1))
+  (return 0))
 
 (defn ^:pub ^I32 bl-own-cap [^Cells model ^Cells lines ^I32 box ^I32 upto
                              ^I32 room ^I32 walking]
@@ -6521,6 +6553,325 @@
     (return (bl-layout-body frags links results struts kidbuf boxes kids facts cands
                             model flts brk lines tokens intr heights box avail used-room upto kind mode dir))))
 
+;; Optional box-indexed metadata after the ordinary break rows. A zero
+;; header in a fixture's break arena cannot activate frame layout.
+(defn ^I32 bl-pf-metadata [^Cells brk ^I32 boxes]
+  (let [^I32 base (* boxes (bl-stride))]
+    (if (>= base (cells-len brk)) (return -1))
+    (if (!= (cells-at brk base) (pf-style-tag)) (return -1))
+    (return (+ base 2))))
+
+(defn ^I32 bl-pf-style-at [^Cells brk ^I32 base ^I32 box ^I32 field]
+  (if (< box 0) (return 0))
+  (return (cells-at brk (+ base (+ (* box (pf-style-stride)) field)))))
+
+(defn ^I32 bl-pf-find-edge [^Cells brk ^I32 base ^I32 box ^I32 start ^I32 end]
+  (let [^I32 edge (bl-pf-style-at brk base box 1)]
+    (if (== edge 1) (return (pf-block-start)))
+    (if (== edge 2) (return (pf-block-end)))
+    (if (== edge 3)
+      (let [^I32 reach (bl-pf-style-at brk base box 2)
+            ^I32 side (bl-pf-style-at brk base box 3)]
+        (return (pf-snap-edge start end reach reach side))))
+    (return -1)))
+
+;; Collect only anchors this probe reached. Explicit edge anchors have a
+;; marker row. Snapping measures the in-flow fragment's natural border box
+;; from the frame edges, in the frame's block coordinate.
+(defn ^I32 bl-pf-anchors [^Cells frags ^Cells links ^Cells brk ^I32 base
+                         ^:mut ^Cells anchors
+                         ^I32 frag ^I32 pos ^I32 room ^I32 kind]
+  (let [^I32 box (fr-at frags frag (ff-box))
+        ^I32 ref (bl-pf-style-at brk base box 0)
+        ^I32 first (fr-at frags frag (ff-first))
+        ^I32 total (fr-at frags frag (ff-count))
+        ^:mut ^I32 k 0]
+    (if (and (== ref (+ kind 1)) (>= box 0))
+      (let [^I32 end (lu-sub room (lu-add pos (fr-at frags frag (ff-block-size))))
+            ^I32 side (bl-pf-find-edge brk base box pos end)]
+        (if (>= side 0)
+          (do (cells-set anchors box (+ side 1))
+              (return 0)))))
+    (while (< k total)
+      (do (let [^I32 row (+ first k)
+                ^I32 child (fl-at links row (fl-frag))
+                ^I32 top (lu-add pos (fl-at links row (fl-block-offset)))]
+            (bl-pf-anchors frags links brk base anchors child top room kind))
+          (set k (+ k 1))))
+    (return 0)))
+
+;; A trailing marker box has no geometry. Neither the original flow nor a
+;; reference in a descendant column occupies an edge until its frame sees it.
+(defn ^I32 bl-pf-anchor [^:mut ^Cells frags ^:mut ^Cells results
+                        ^:mut ^Cells kidbuf ^I32 kid ^I32 pos ^I32 mode]
+  (let [^I32 frag (fr-push frags kid 0 0 mode 0 0
+                          (fr-no-baseline) (fr-no-baseline) (fr-page-anchor))]
+    (br-set results frag 0 0 0)
+    (bl-buffer kidbuf frag 0 pos)
+    (return 0)))
+
+(defn ^I32 bl-pf-outer-block [^Cells frags ^Cells model ^I32 frag ^I32 box]
+  (let [^I32 before (bl-margin (bm-at model box (bm-margin-block-start)))
+        ^I32 after (bl-margin (bm-at model box (bm-margin-block-end)))
+        ^I32 size (lu-add (fr-at frags frag (ff-block-size)) (lu-add before after))]
+    (if (< size 0) (return 0))
+    (return size)))
+
+(defn ^I32 bl-pf-inline-offset [^Cells model ^I32 box ^I32 frame
+                                ^I32 width ^I32 side ^I32 dir]
+  (let [^:mut ^I32 at (bl-margin (bm-at model box (bm-margin-inline-start)))]
+    (if (== side (pf-block-end))
+      (set at (- (- frame width) (bl-margin (bm-at model box (bm-margin-inline-end))))))
+    (if (!= dir (wm-ltr)) (set at (- (- frame width) at)))
+    (return at)))
+
+(defn ^I32 bl-pf-block-offset [^Cells model ^I32 box
+                               ^I32 frame ^I32 offset ^I32 size ^I32 side]
+  (let [^I32 margin (bl-margin (bm-at model box (bm-margin-block-start)))]
+    (if (== side (pf-block-start)) (return (lu-add offset margin)))
+    (return (lu-add (lu-sub frame (lu-add offset size)) margin))))
+
+;; The solver sees one frame. A deferred token re-enters the same fold on
+;; the next frame, before any newly encountered anchors.
+(defn ^I32 bl-pf-plan [^Cells anchors ^Cells brk ^Cells tokens ^I32 base
+                       ^I32 kind ^I32 avail ^I32 room
+                       ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                       ^Cells lines ^Cells intr ^Cells heights
+                       ^I32 mode ^I32 dir ^:mut ^Cells owners ^:mut ^Cells floats
+                       ^:mut ^Cells reservations ^:mut ^Cells positions]
+  (let [^Cells f (new-cells) ^Cells l (new-cells) ^Cells res (new-cells)
+        ^Cells st (new-cells) ^Cells scratch (new-cells) ^Cells clean (new-cells)
+        ^Cells candidates (new-cells) ^Cells isolated (new-cells)
+        ^I32 n (bx-count boxes)
+        ^:mut ^I32 box 0]
+    (while (< box n)
+      (do (if (== (bl-pf-style-at brk base box 0) (+ kind 1))
+            (let [^I32 saved (bl-token-at tokens box)
+                  ^:mut ^I32 side (- (cells-at anchors box) 1)]
+              (if (== saved (fr-pf-deferred-start)) (set side (pf-block-start)))
+              (if (== saved (fr-pf-deferred-end)) (set side (pf-block-end)))
+              (if (== saved (fr-pf-placed)) (set side -1))
+              (if (>= side 0)
+                (let [^I32 measured (bl-layout f l res st scratch boxes kids facts candidates
+                                               model isolated brk lines clean intr heights box
+                                               avail (lu-none) -1 -1 mode dir)
+                      ^I32 size (bl-pf-outer-block f model measured box)]
+                  (cells-push owners box)
+                  (cells-push floats kind) (cells-push floats 0) (cells-push floats side)
+                  (cells-push floats (pf-defer-none)) (cells-push floats 0)
+                  (cells-push floats size) (cells-push floats 0)
+                  (cells-drop f 0) (cells-drop l 0) (cells-drop res 0)))))
+          (set box (+ box 1)))))
+  (if (> (cells-len owners) 0)
+    (do (cells-push reservations room)
+        (cells-push reservations 0)
+        (cells-push reservations 0)
+        (pf-run floats reservations positions)))
+  (return (cells-len owners)))
+
+;; Real placements are attached after the shifted normal flow. Copy the
+;; provisional root row to scratch and remove it before building children,
+;; so the frame still ends with its own row. The column overlay depends on
+;; this ordering.
+(defn ^I32 bl-pf-root-copy [^:mut ^Cells frags ^:mut ^Cells results ^I32 frag
+                            ^:mut ^Cells row ^:mut ^Cells answer]
+  (let [^:mut ^I32 i 0]
+    (while (< i (fr-stride))
+      (do (cells-push row (fr-at frags frag i)) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (br-stride))
+      (do (cells-push answer (br-at results frag i)) (set i (+ i 1)))))
+  (cells-drop frags (* frag (fr-stride)))
+  (cells-drop results (* frag (br-stride)))
+  (return 0))
+
+(defn ^I32 bl-pf-nonflow-marker [^:mut ^Cells frags ^:mut ^Cells results
+                                  ^I32 box ^I32 mode ^I32 status]
+  (let [^I32 frag (fr-push frags box 0 0 mode 0 0
+                           (fr-no-baseline) (fr-no-baseline) status)]
+    (br-set results frag 0 0 0)
+    (return frag)))
+
+(defn ^I32 bl-pf-frame-output [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf ^:mut ^Cells cands
+                                ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                ^:mut ^Cells flts ^Cells brk ^Cells lines
+                                ^Cells intr ^Cells heights
+                                ^Cells owners ^Cells floats ^Cells positions
+                                ^I32 provisional ^I32 start ^I32 avail ^I32 room ^I32 retry-room
+                                ^I32 inline-origin ^I32 frame-dir ^I32 mode ^I32 dir]
+  (let [^Cells root (new-cells) ^Cells answer (new-cells)
+        ^Cells paint (new-cells) ^Cells fresh (new-cells)
+        ^I32 count (cells-len owners)
+        ^:mut ^I32 k 0 ^:mut ^I32 pending 0 ^:mut ^I32 extent 0]
+    (bl-pf-root-copy frags results provisional root answer)
+    (set extent (lu-add start (cells-at root (ff-block-size))))
+    (while (< k count)
+      (do (let [^I32 box (cells-at owners k)
+                ^I32 size (pf-size floats k)
+                ^I32 side (pf-way floats k)
+                ^I32 at (pf-at positions k)
+                ^:mut ^I32 status (fr-pf-placed)]
+            (if (>= at 0)
+              (let [^I32 float-frag (bl-isolated frags links results struts kidbuf
+                                     boxes kids facts cands model flts brk lines
+                                     fresh intr heights box avail (lu-none) -1 -1 mode dir)
+                    ^I32 width (fr-at frags float-frag (ff-inline-size))
+                    ^I32 x (lu-add inline-origin (bl-pf-inline-offset model box avail width side frame-dir))
+                    ^I32 y (bl-pf-block-offset model box room at size side)
+                    ^I32 bottom (lu-add y (fr-at frags float-frag (ff-block-size)))]
+                (bl-buffer paint float-frag x y)
+                (if (> bottom extent) (set extent bottom)))
+              (if (<= size retry-room)
+                (do (set pending 1)
+                    (set status (fr-pf-deferred-start))
+                    (if (== side (pf-block-end)) (set status (fr-pf-deferred-end))))))
+            (bl-pf-nonflow-marker frags results box mode status))
+          (set k (+ k 1))))
+    (let [^I32 first (cells-at root (ff-first))
+          ^I32 total (cells-at root (ff-count))
+          ^I32 new-first (fl-count links)
+          ^I32 paint-count (cells-len paint)
+          ^I32 root-box (cells-at root (ff-box))
+          ^I32 out (fr-count frags)]
+      (set k 0)
+      (while (< k total)
+        (do (let [^I32 link (+ first k)
+                  ^I32 child (fl-at links link (fl-frag))
+                  ^I32 x (fl-at links link (fl-inline-offset))
+                  ^I32 y (lu-add start (fl-at links link (fl-block-offset)))]
+              (fr-attach links child x y))
+            (set k (+ k 1))))
+      (set k 0)
+      (while (< k paint-count)
+        (do (fr-attach links (cells-at paint k)
+                       (cells-at paint (+ k 1)) (cells-at paint (+ k 2)))
+            (set k (+ k 3))))
+      (cells-set root (ff-first) new-first)
+      (cells-set root (ff-count) (+ total (quot paint-count 3)))
+      (cells-set root (ff-block-size) extent)
+      (if (== (cells-at root (ff-break)) (fr-complete))
+        (if (== pending 1) (cells-set root (ff-break) (bx-at boxes root-box (bf-count)))))
+      (let [^I32 fr-base (cells-at root (ff-baseline-first))
+            ^I32 ls-base (cells-at root (ff-baseline-last))]
+        (if (!= fr-base (fr-no-baseline))
+          (cells-set root (ff-baseline-first) (lu-add start fr-base)))
+        (if (!= ls-base (fr-no-baseline))
+          (cells-set root (ff-baseline-last) (lu-add start ls-base))))
+      (set k 0)
+      (while (< k (fr-stride))
+        (do (cells-push frags (cells-at root k)) (set k (+ k 1))))
+      (set k 0)
+      (while (< k (br-stride))
+        (do (cells-push results (cells-at answer k)) (set k (+ k 1))))
+      (return out))))
+
+(defn ^:pub ^I32 bl-layout-frame [^:mut ^Cells frags ^:mut ^Cells links
+                                  ^:mut ^Cells results ^:mut ^Cells struts
+                                  ^:mut ^Cells kidbuf ^Cells boxes ^Cells kids
+                                  ^Cells facts ^:mut ^Cells cands ^Cells model
+                                  ^:mut ^Cells flts ^Cells brk ^Cells lines
+                                  ^:mut ^Cells tokens ^Cells intr ^Cells heights
+                                  ^I32 box ^I32 avail ^I32 room ^I32 next-room ^I32 kind
+                                  ^I32 mode ^I32 dir]
+  (let [^I32 n (bx-count boxes)
+        ^I32 base (bl-pf-metadata brk n)]
+    (if (or (< base 0) (== room (lu-none)))
+      (return (bl-layout frags links results struts kidbuf boxes kids facts cands
+                         model flts brk lines tokens intr heights box avail room
+                         -1 kind mode dir)))
+    (let [^I32 refs (cells-at brk (- base 1))
+          ^I32 flags (bl-frame-flags tokens n)]
+      (if (or (== (bit-and refs (+ kind 1)) 0)
+              (and (== kind (bk-type-column)) (== (bit-and flags 8) 8)))
+        (return (bl-layout frags links results struts kidbuf boxes kids facts cands
+                           model flts brk lines tokens intr heights box avail room
+                           -1 kind mode dir)))
+      (let [^I32 mark-frags (cells-len frags) ^I32 mark-links (cells-len links)
+            ^I32 mark-results (cells-len results) ^I32 mark-struts (cells-len struts)
+            ^I32 mark-buf (cells-len kidbuf) ^I32 mark-floats (cells-len flts)
+            ^Cells anchors (new-cells) ^Cells owners (new-cells) ^Cells floats (new-cells)
+            ^Cells reservations (new-cells) ^Cells positions (new-cells)
+            ^:mut ^I32 probe -1
+            ^:mut ^I32 mixed 0
+            ^:mut ^I32 old-size 0
+            ^:mut ^I32 overlay 0
+            ^:mut ^I32 frame-inline avail
+            ^:mut ^I32 frame-dir dir
+            ^:mut ^I32 inline-origin 0]
+        ;; Page references precede column references (§8). During this
+        ;; probe the columns expose their anchors before making reservations.
+        (if (and (== kind (bk-type-page)) (== refs 3))
+          (do (set mixed 1)
+              (set old-size (bl-tok-open tokens boxes))
+              (set overlay (cells-len tokens))
+              (bl-tok-set tokens (+ n 2) (bit-or flags 8))))
+        (set probe (bl-layout frags links results struts kidbuf boxes kids facts cands
+                              model flts brk lines tokens intr heights box avail room
+                              -1 kind mode dir))
+        (if (== mixed 1)
+          (do (bl-tok-undo tokens overlay)
+              (cells-drop tokens old-size)))
+        (if (== kind (bk-type-column))
+          (let [^I32 isize (fr-at frags probe (ff-inline-size))]
+              (set frame-inline (bl-walk-avail model tokens boxes box isize))
+              (set frame-dir (af-at facts box (af-dir)))
+              (set inline-origin (lu-clamp (bm-at model box (bm-edges-inline-start))))
+              (if (!= frame-dir (wm-ltr))
+                (set inline-origin (- (- isize frame-inline) inline-origin)))))
+        (cells-fill anchors n 0)
+        (bl-pf-anchors frags links brk base anchors probe 0 room kind)
+        (let [^I32 count (bl-pf-plan anchors brk tokens base kind frame-inline room
+                                    boxes kids facts model lines intr heights mode dir
+                                    owners floats reservations positions)]
+          (if (and (== count 0) (== mixed 0)) (return probe))
+          (cells-drop frags mark-frags) (cells-drop links mark-links)
+          (cells-drop results mark-results) (cells-drop struts mark-struts)
+          (cells-drop kidbuf mark-buf) (cells-drop flts mark-floats)
+          (if (== count 0)
+            (return (bl-layout frags links results struts kidbuf boxes kids facts cands
+                               model flts brk lines tokens intr heights box avail room
+                               -1 kind mode dir)))
+          (let [^I32 original (bl-tok-open tokens boxes)
+                ^I32 undo (cells-len tokens)
+                ^I32 top (pf-used-start reservations 0)
+                ^I32 bottom (pf-used-end reservations 0)
+                ^I32 remaining (- room (+ top bottom))
+                ^I32 retry-room (lu-max room next-room)
+                ^:mut ^I32 k 0]
+            (if (< remaining room)
+              (let [^I32 flags-at (+ n 2)
+                    ^I32 active-flags (cells-at tokens flags-at)]
+                (bl-tok-set tokens flags-at (bit-or active-flags 2))))
+            (while (< k count)
+              (do (bl-tok-set tokens (cells-at owners k) (fr-pf-placed))
+                  (set k (+ k 1))))
+            (let [^I32 flow (bl-layout frags links results struts kidbuf boxes kids facts cands
+                                       model flts brk lines tokens intr heights box avail remaining
+                                       -1 kind mode dir)]
+              (bl-tok-undo tokens undo)
+              (cells-drop tokens original)
+              (return (bl-pf-frame-output frags links results struts kidbuf cands
+                                          boxes kids facts model flts brk lines intr heights
+                                          owners floats positions flow top frame-inline room retry-room
+                                          inline-origin frame-dir mode dir)))))))))
+
+(defn ^I32 bl-pf-anchor-action [^Cells brk ^Cells tokens ^Cells boxes ^I32 base ^I32 kid ^I32 kind]
+  (if (< base 0) (return 0))
+  (if (< kind 0) (return 0))
+  (let [^I32 ref (bl-pf-style-at brk base kid 0)]
+    (if (== ref 0) (return 0))
+    (if (== ref 2)
+      (if (== (bit-and (bl-frame-flags tokens (bx-count boxes)) 4) 4) (return 0)))
+    (if (or (== ref 1) (== kind (bk-type-column)))
+      (let [^I32 status (bl-token-at tokens kid)]
+        (if (or (== status (fr-pf-placed))
+                (or (== status (fr-pf-deferred-start)) (== status (fr-pf-deferred-end))))
+          (return 2))
+        (if (<= (bl-pf-style-at brk base kid 1) 2) (return 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 bl-layout-body [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
@@ -6576,6 +6927,8 @@
         ;; container has them once, round all its columns -- and its
         ;; children are laid out at the column width.
         ^I32 walking (bl-mc-walking model tokens boxes box)
+        ^I32 float-meta (bl-pf-metadata brk (bx-count boxes))
+        ^:mut ^I32 occupied 0
         ;; THE EDGES THIS FRAGMENT CARRIES AND NOT THE BOX'S, which is
         ;; css-break-3 §4.3 (D692): a continuation has no block-start border
         ;; and a fragment that stopped has no block-end one, unless the box is
@@ -6663,6 +7016,7 @@
         ^:mut ^I32 cut 0
         ^:mut ^I32 kidcut 0
         ^:mut ^I32 k (bl-resume tokens box)]
+    (if (>= float-meta 0) (set occupied (bl-occupied-by-page-float tokens boxes)))
     ;; CSS Break 3 section 5.2: a continued ancestor cannot carry a fresh
     ;; child's retained margin out through its already consumed top edge.
     (if (== resumed 1)
@@ -6753,7 +7107,14 @@
                   (set pj (+ pj 1))))))))
     ;; The children, in order.
     (while (< k n)
-      (do (let [^I32 kid (bx-kid boxes kids box k)]
+      (do (let [^I32 kid (bx-kid boxes kids box k)
+                ^:mut ^I32 anchor 0]
+            (if (>= float-meta 0) (set anchor (bl-pf-anchor-action brk tokens boxes float-meta kid kind)))
+            (if (> anchor 0)
+              (if (== anchor 1)
+                (do (bl-pf-anchor frags results kidbuf kid content mode)
+                    (set floated (+ floated 1))))
+              (do
             ;; ONLY CHILDREN IN THE NORMAL FLOW -- 10.6.3's own words:
             ;; floating and absolutely positioned boxes are ignored.
             ;;
@@ -7232,7 +7593,7 @@
                           (set clrheld 0)))
                       (if (>= (+ illegal
                                  (bl-defer struts inner kidroom content escaping
-                                           cleared kstart ksize attached))
+                                           cleared kstart ksize (+ attached occupied)))
                               1)
                         (do (cells-drop frags fmark)
                             (cells-drop results rmark)
@@ -7446,7 +7807,7 @@
                     (if (< fgot 0)
                       (set pending 1))
                     (if (!= fgot -1)
-                      (set floated (+ floated 1))))))))))
+                      (set floated (+ floated 1))))))))))))
             (set k (+ k 1)))))
     ;; THE LAST CHILD'S BOTTOM MARGIN GOES ONE OF TWO WAYS. 8.3.1's pair
     ;; three: it reaches this box's own bottom margin when the box has an

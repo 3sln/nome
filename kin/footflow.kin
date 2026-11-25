@@ -22,7 +22,7 @@
                                       bm-margin-block-end bm-resolve-edges bl-inline-size
                                       bm-flex-dir bm-flex-wrap bm-flex-line bm-grid-row
                                       bl-grid-cell bl-split-base bl-token-at bl-frame-unstarted
-                                      bl-inline-offset bl-layout bl-line-count
+                                      bl-inline-offset bl-layout-frame bl-line-count
                                       bl-line-first bl-lines-span bl-break-at
                                       bl-orphans bl-widows]]
             [nome.footnote :refer [fn-record fn-record-count fn-record-at fn-bind-line
@@ -178,9 +178,9 @@
       (set used-room (lu-none)))
     (fl-copy tokens tok)
     (rd-token-room tok (bx-count boxes) room 0)
-    (return (bl-layout frags links results (new-cells) (new-cells)
+    (return (bl-layout-frame frags links results (new-cells) (new-cells)
                        boxes kids facts (new-cells) model (new-cells) brk
-                       lines tok intr heights box width used-room -1
+                       lines tok intr heights box width used-room room
                        (bk-type-page) mode dir))))
 
 ;; A rejected body under line/block policy retreats the main prefix before

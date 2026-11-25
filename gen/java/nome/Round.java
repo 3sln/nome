@@ -955,7 +955,9 @@ public final class Round {
         while (u < mark) {
             int undobox = Fragment.frAt(frags, u, Fragment.ffBox());
             if (undobox < boxes) {
-                nome.Port.cellsSet(tokens, undobox, Fragment.frComplete());
+                if (nome.Port.cellsAt(tokens, undobox) != Fragment.frPfPlaced()) {
+                    nome.Port.cellsSet(tokens, undobox, Fragment.frComplete());
+                }
             }
             u += 1;
         }
@@ -999,7 +1001,7 @@ public final class Round {
             }
             // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
             // own cell: place me at the next page's top.
-            if (stop == Fragment.frDeferred()) {
+            if ((stop == Fragment.frDeferred()) || ((stop == Fragment.frPfDeferredStart()) || ((stop == Fragment.frPfDeferredEnd()) || (stop == Fragment.frPfPlaced())))) {
                 if (box < boxes) {
                     nome.Port.cellsSet(tokens, box, stop);
                 }
@@ -1114,7 +1116,7 @@ public final class Round {
             rdTokenRoom(tokens, Boxtree.bxCount(boxes), rdPageRoom(sizes, nome.Port.cellsLen(pagefrags), room), capped);
             int p = nome.Port.cellsLen(pagefrags);
             int nextPhysical = (p + 1) + (printed * lead);
-            int frag = Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rdPageAvail(sizes, p, avail), rdPageRoom(sizes, p, room), -1, Breaks.bkTypePage(), mode, dir);
+            int frag = Blocklayout.blLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rdPageAvail(sizes, p, avail), rdPageRoom(sizes, p, room), rdPageRoom(sizes, p + 1, room), Breaks.bkTypePage(), mode, dir);
             nome.Port.cellsPush(pagefrags, frag);
             if (nome.Port.cellsLen(pagefrags) > most) {
                 nome.Port.limitBreach(Limits.lkPages(), nome.Port.cellsLen(pagefrags));

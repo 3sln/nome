@@ -3,12 +3,17 @@
 
 use crate::nome::boxtree::*;
 use crate::nome::breaks::*;
+use crate::nome::csstokens::*;
+use crate::nome::cssvalues::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::htmltransform::*;
 use crate::nome::kwtable::*;
+use crate::nome::pagefloat::*;
 use crate::nome::textfaces::*;
+use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
+use crate::nome::valuelist::*;
 use crate::nome::wm::*;
 use crate::nome::wspace::*;
 
@@ -109,6 +114,86 @@ pub fn lb_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
         }
     }
     return bx_count(boxes);
+}
+pub(crate) fn lb_snap_function(t: &[u8], from: i32, to: i32, em: i32, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells, at: i32) -> i32 {
+    let args: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    vl_item(t, from, to, 0, args);
+    let length_start: i32 = crate::port::cells_at(args, 0);
+    let length_end: i32 = crate::port::cells_at(args, 1);
+    css_tokenize_range(toks, t, length_start, length_end);
+    ctx_fill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+    let nt: i32 = crate::port::cells_len(toks);
+    let kind: i32 = abs_length(prog, ops, stack, ctx, t, toks, 0, nt);
+    let next: i32 = vl_count(t, from, to);
+    if kind == ev_invalid() {
+        return 0;
+    }
+    crate::port::cells_set(out, at + 2, math_value(stack));
+    if next > 1 {
+        vl_item(t, from, to, 1, args);
+        let side_start: i32 = crate::port::cells_at(args, 0);
+        let side_end: i32 = crate::port::cells_at(args, 1);
+        let side: i32 = kw_index(t, side_start, side_end, kwt_text_align());
+        if (side >= 0) && (side <= 1) {
+            crate::port::cells_set(out, at + 3, side);
+        }
+    }
+    return 1;
+}
+pub fn lb_page_floats(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut brk: &mut crate::port::Cells) -> i32 {
+    if ut_sparse_count(rows, us_float_reference()) == 0 {
+        return 0;
+    }
+    let n: i32 = bx_count(boxes);
+    let start: i32 = crate::port::cells_len(brk) + 2;
+    let mut found: i32 = 0;
+    let mut refs: i32 = 0;
+    let mut r#box: i32 = 0;
+    while r#box < n {
+        let el: i32 = bx_at(boxes, r#box, bf_el());
+        if (el >= 0) && (node_at(nodes, el, nf_kind()) == nk_element()) {
+            let r#ref: i32 = ut_page_float_reference(t, rows, el);
+            let edge: i32 = ut_page_float_edge(t, rows, el);
+            if (r#ref >= 0) && (edge > 0) && (ut_float_eligible(t, rows, nodes, el) == 1) {
+                let at: i32 = start + (r#box * pf_style_stride());
+                if found == 0 {
+                    crate::port::cells_push(brk, pf_style_tag());
+                    crate::port::cells_push(brk, 0);
+                    crate::port::cells_fill(brk, n * pf_style_stride(), 0);
+                }
+                found += 1;
+                refs |= r#ref + 1;
+                crate::port::cells_set(brk, at, r#ref + 1);
+                crate::port::cells_set(brk, at + 1, edge);
+                if (edge == 3) || (edge == 4) {
+                    crate::port::cells_set(brk, at + 1, edge - 2);
+                }
+                if edge > 4 {
+                    crate::port::cells_set(brk, at + 1, 3);
+                    crate::port::cells_set(brk, at + 3, -1);
+                    let em: i32 = ul_font_size(sizes, el, root);
+                    crate::port::cells_set(brk, at + 2, em * 2);
+                    if ut_word(t, rows, el, us_float(), kwt_page_float_edge()) == -1 {
+                        let raw_from: i32 = ut_from(t, rows, el, us_float());
+                        let raw_to: i32 = ut_to(t, rows, el, us_float());
+                        let from: i32 = kw_trim_left(t, raw_from, raw_to) + 11;
+                        let to: i32 = kw_trim_right(t, raw_from, raw_to) - 1;
+                        lb_snap_function(t, from, to, em, root, vw, vh, brk, at);
+                    }
+                }
+            }
+        }
+        r#box += 1;
+    }
+    if found > 0 {
+        crate::port::cells_set(brk, start - 1, refs);
+    }
+    return found;
 }
 pub(crate) fn lb_blank_text(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32) -> i32 {
     let el: i32 = bx_at(boxes, b, bf_el());

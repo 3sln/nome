@@ -3,19 +3,27 @@
 ;; default counts and anonymous decoration is always sliced.
 (ns nome.layoutbreak
   (:require [nome.htmltransform :refer [ht-active ht-any]]
+            [nome.usedlen :refer [ul-font-size]]
+            [nome.pagefloat :refer [pf-style-tag pf-style-stride]]
+            [nome.cssvalues :refer [ctx-fill abs-length ev-invalid math-value]]
+            [nome.csstokens :refer [css-tokenize-range]]
+            [nome.valuelist :refer [vl-item vl-count]]
             [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-u8]]
             [nome.dom :refer [node-at nf-kind nk-element nk-text nf-start nf-span nf-parent]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-count bx-kid]]
             [nome.display :refer [ot-block]]
             [nome.wspace :refer [ws-collapses ws-keeps-breaks]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el]]
             [nome.usedtext :refer [ut-at ut-integer ut-box-decoration-break us-break-before
-                                   us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-writing-mode ut-white-space us-overflow-y]]
-            [nome.kwtable :refer [kwt-layout-word kwt-overflow]]
+                                   us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-writing-mode ut-white-space us-overflow-y
+                                   ut-page-float-reference ut-page-float-edge ut-sparse-count us-float-reference
+                                   us-float ut-float-eligible ut-from ut-to]]
+            [nome.kwtable :refer [kwt-layout-word kwt-overflow kwt-page-float-edge
+                                  kwt-text-align kw-index kw-trim-left kw-trim-right]]
             [nome.wm :refer [wm-horizontal-tb]]
             [nome.breaks :refer [bk-auto bk-slice bk-value-span]]
-            [kin.lang :refer [defn return let set while if do comment + - * < > >= == != and or]]))
+            [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or bit-or]]))
 
 (defn ^I32 lb-count [^Blob t ^Cells rows ^I32 el ^I32 slot]
   (let [^I64 n (ut-integer t rows el slot)]
@@ -87,6 +95,66 @@
                   (do (set ancestor (cells-at parents ancestor)) (set depth (+ depth 1)))))
               (set b (+ b 1))))))
     (return (bx-count boxes))))
+
+;; In layoutbreak. The prefix is the same authored break arena the rest of
+;; layout already reads. All reference and edge rows follow the tag.
+(defn ^I32 lb-snap-function [^Blob t ^I32 from ^I32 to
+                             ^I32 em ^I32 root ^I32 vw ^I32 vh
+                             ^:mut ^Cells out ^I32 at]
+  (let [^Cells args (new-cells) ^Cells toks (new-cells)
+        ^Cells prog (new-cells) ^Cells ops (new-cells)
+        ^Cells stack (new-cells) ^Cells ctx (new-cells)]
+    (vl-item t from to 0 args)
+    (let [^I32 length-start (cells-at args 0) ^I32 length-end (cells-at args 1)]
+      (css-tokenize-range toks t length-start length-end))
+    (ctx-fill ctx em root 0 0 0 0 vw vh 0)
+    (let [^I32 nt (cells-len toks)
+          ^I32 kind (abs-length prog ops stack ctx t toks 0 nt)
+          ^I32 next (vl-count t from to)]
+      (if (== kind (ev-invalid)) (return 0))
+      (cells-set out (+ at 2) (math-value stack))
+      (if (> next 1)
+        (do (vl-item t from to 1 args)
+            (let [^I32 side-start (cells-at args 0) ^I32 side-end (cells-at args 1)
+                  ^I32 side (kw-index t side-start side-end (kwt-text-align))]
+              (if (and (>= side 0) (<= side 1)) (cells-set out (+ at 3) side))))))
+    (return 1)))
+
+(defn ^:pub ^I32 lb-page-floats [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                        ^Cells sizes ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells brk]
+  (if (== (ut-sparse-count rows (us-float-reference)) 0) (return 0))
+  (let [^I32 n (bx-count boxes) ^I32 start (+ (cells-len brk) 2)
+        ^:mut ^I32 found 0 ^:mut ^I32 refs 0 ^:mut ^I32 box 0]
+    (while (< box n)
+      (do (let [^I32 el (bx-at boxes box (bf-el))]
+            (if (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-element)))
+              (let [^I32 ref (ut-page-float-reference t rows el)
+                    ^I32 edge (ut-page-float-edge t rows el)]
+                (if (and (>= ref 0) (> edge 0) (== (ut-float-eligible t rows nodes el) 1))
+                  (let [^I32 at (+ start (* box (pf-style-stride)))]
+                    (if (== found 0)
+                      (do (cells-push brk (pf-style-tag))
+                          (cells-push brk 0)
+                          (cells-fill brk (* n (pf-style-stride)) 0)))
+                    (set found (+ found 1))
+                    (set refs (bit-or refs (+ ref 1)))
+                    (cells-set brk at (+ ref 1))
+                    (cells-set brk (+ at 1) edge)
+                    (if (or (== edge 3) (== edge 4)) (cells-set brk (+ at 1) (- edge 2)))
+                    (if (> edge 4)
+                      (do (cells-set brk (+ at 1) 3)
+                          (cells-set brk (+ at 3) -1)
+                          (let [^I32 em (ul-font-size sizes el root)]
+                            (cells-set brk (+ at 2) (* em 2))
+                            (if (== (ut-word t rows el (us-float) (kwt-page-float-edge)) -1)
+                              (let [^I32 raw-from (ut-from t rows el (us-float))
+                                    ^I32 raw-to (ut-to t rows el (us-float))
+                                    ^I32 from (+ (kw-trim-left t raw-from raw-to) 11)
+                                    ^I32 to (- (kw-trim-right t raw-from raw-to) 1)]
+                                (lb-snap-function t from to em root vw vh brk at)))))))))))
+          (set box (+ box 1))))
+    (if (> found 0) (cells-set brk (- start 1) refs))
+    (return found)))
 
 ;; D1209: an anonymous block made only of white space that collapses away is
 ;; not a box CSS 2.1 9.2.2.1 generates (`white space content that would
