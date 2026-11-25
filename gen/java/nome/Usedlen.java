@@ -90,6 +90,9 @@ public final class Usedlen {
         // How many length slots `lens` holds per node.
         return 36;
     }
+    public static int ulPlanCount() {
+        return ulCount() + 1;
+    }
     public static int ulStride() {
         // Cells per (node, length slot): the sort, the value, and the
         // split's three (D1039).
@@ -308,13 +311,39 @@ public final class Usedlen {
                     nome.Port.cellsDrop(ops, 0);
                     int nt = nome.Port.cellsLen(toks);
                     if (Cssvalues.parseMathRange(prog, ops, t, toks, 0, nt) == 1) {
-                        Lengthplans.lpSave((el * ulCount()) + k, ctx, prog, pool, keys);
+                        Lengthplans.lpSave((el * ulPlanCount()) + k, ctx, prog, pool, keys);
                     }
                 }
             }
             k += 1;
         }
         return 0;
+    }
+    public static int ulCloseHyphenZone(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells um, int el, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells ctx, nome.Port.Cells pool, nome.Port.Cells keys) {
+        int slot = Usedtext.usHyphenateLimitZone();
+        int at = Usedtext.utAt(rows, el, slot);
+        if (at < 0) {
+            return 0;
+        }
+        int from = ulFrom(t, rows, at);
+        int to = ulTo(t, rows, at);
+        int writer = Usedtext.utWriter(rows, el, slot);
+        int em = ulFontSize(sizes, writer, root);
+        int key = (el * ulPlanCount()) + ulCount();
+        nome.Port.cellsDrop(toks, 0);
+        Csstokens.cssTokenizeRange(toks, t, from, to);
+        Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        ulUnitCtx(ctx, um, writer, em);
+        nome.Port.cellsDrop(prog, 0);
+        nome.Port.cellsDrop(ops, 0);
+        int n = nome.Port.cellsLen(toks);
+        if (Cssvalues.parseMathRange(prog, ops, t, toks, 0, n) == 1) {
+            return Lengthplans.lpSave(key, ctx, prog, pool, keys);
+        }
+        return 0;
+    }
+    public static int ulHyphenZonePlan(nome.Port.Cells lens, int el) {
+        return Lengthplans.lpFind(lens, (el * ulPlanCount()) + ulCount());
     }
     public static int ulFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, nome.Port.Cells um, int root, int vw, int vh) {
         // Extend `sizes` and `lens` to every node the table has rows for.
@@ -335,6 +364,7 @@ public final class Usedlen {
         int first = nome.Port.cellsLen(sizes);
         nome.Port.Cells planPool = nome.Port.newCells();
         nome.Port.Cells planKeys = nome.Port.newCells();
+        int zones = Usedtext.utSparseCount(rows, Usedtext.usHyphenateLimitZone());
         int e = first;
         Lengthplans.lpDetach(lens, planPool, planKeys);
         // AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
@@ -373,7 +403,7 @@ public final class Usedlen {
                     nome.Port.cellsSet(lens, ldst + q, nome.Port.cellsAt(lens, lbase + q));
                     q += 1;
                 }
-                Lengthplans.lpAlias(planKeys, lrep, el, ulCount());
+                Lengthplans.lpAlias(planKeys, lrep, el, ulPlanCount());
                 k = ulCount();
             }
             while (k < ulCount()) {
@@ -424,6 +454,9 @@ public final class Usedlen {
             if (late == 1) {
                 ulCloseNode(t, rows, sizes, um, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys);
             }
+            if ((zones != 0) && (lrep >= el)) {
+                ulCloseHyphenZone(t, rows, sizes, um, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys);
+            }
             el += 1;
         }
         Lengthplans.lpAttach(lens, planPool, planKeys);
@@ -469,7 +502,7 @@ public final class Usedlen {
         return 0;
     }
     public static int ulDeferredValue(nome.Port.Cells lens, int el, int k, int basis, int fallback) {
-        int payload = Lengthplans.lpFind(lens, (el * ulCount()) + k);
+        int payload = Lengthplans.lpFind(lens, (el * ulPlanCount()) + k);
         if (payload < 0) {
             return fallback;
         }
@@ -500,7 +533,7 @@ public final class Usedlen {
         // `normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and
         // multiplies the element's OWN font size -- CSS 2.1 §10.8.1 -- where
         // a percentage is computed at its writer, like an `em`.
-        int payload = Lengthplans.lpFind(lens, (el * ulCount()) + ulLineHeight());
+        int payload = Lengthplans.lpFind(lens, (el * ulPlanCount()) + ulLineHeight());
         if (payload >= 0) {
             if (Lengthplans.lpIsBranch(lens, payload) == 1) {
                 int writer = Usedtext.utWriter(rows, el, Usedtext.usLineHeight());
@@ -611,7 +644,7 @@ public final class Usedlen {
         if (align != Linebox.lbLength()) {
             return 0;
         }
-        int payload = Lengthplans.lpFind(lens, (el * ulCount()) + ulVerticalAlign());
+        int payload = Lengthplans.lpFind(lens, (el * ulPlanCount()) + ulVerticalAlign());
         if (payload >= 0) {
             if (Lengthplans.lpIsBranch(lens, payload) == 1) {
                 return ulDeferredValue(lens, el, ulVerticalAlign(), lh, 0);

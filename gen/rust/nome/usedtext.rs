@@ -16,6 +16,7 @@ use crate::nome::lines::*;
 use crate::nome::paintcolor::*;
 use crate::nome::para::*;
 use crate::nome::props::*;
+use crate::nome::sheet::*;
 use crate::nome::valuelist::*;
 use crate::nome::wm::*;
 
@@ -547,7 +548,7 @@ pub fn us_container_type() -> i32 {
 pub fn us_container_name() -> i32 {
     return 183;
 }
-pub(crate) fn us_hyphenate_limit_chars() -> i32 {
+pub fn us_hyphenate_limit_chars() -> i32 {
     return 184;
 }
 pub fn us_initial_letter() -> i32 {
@@ -556,10 +557,28 @@ pub fn us_initial_letter() -> i32 {
 pub fn us_float_reference() -> i32 {
     return 186;
 }
+pub fn us_hyphenate_character() -> i32 {
+    return 187;
+}
+pub fn us_hyphenate_limit_lines() -> i32 {
+    return 188;
+}
+pub fn us_hyphenate_limit_zone() -> i32 {
+    return 189;
+}
 pub fn ut_extra_count() -> i32 {
-    return 54;
+    return 57;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field == 54 {
+        return prop_hyphenate_character();
+    }
+    if field == 55 {
+        return prop_hyphenate_limit_lines();
+    }
+    if field == 56 {
+        return prop_hyphenate_limit_zone();
+    }
     if field == 0 {
         return prop_word_break();
     }
@@ -722,6 +741,15 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if prop == prop_hyphenate_character() {
+        return 54;
+    }
+    if prop == prop_hyphenate_limit_lines() {
+        return 55;
+    }
+    if prop == prop_hyphenate_limit_zone() {
+        return 56;
+    }
     if prop == prop_appearance() {
         return 37;
     }
@@ -1333,7 +1361,7 @@ pub fn ut_sparse_base() -> i32 {
     return 128;
 }
 pub fn ut_sparse_width() -> i32 {
-    return 59;
+    return 62;
 }
 pub fn ut_sparse_end(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
@@ -2192,6 +2220,33 @@ pub(crate) fn ut_span_integer(t: &[u8], start: i32, to: i32) -> i64 {
 }
 pub fn ut_integer(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i64 {
     return ut_span_integer(t, ut_from(t, rows, el, slot), ut_to(t, rows, el, slot));
+}
+pub fn ut_hyphenate_string(t: &[u8], rows: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let at: i32 = ut_at(rows, el, us_hyphenate_character());
+    if at < 0 {
+        return 0;
+    }
+    let from: i32 = crate::port::cells_at(rows, at);
+    let to: i32 = from + crate::port::cells_at(rows, at + 1);
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    css_tokenize_range(toks, t, from, to);
+    while i < crate::port::cells_len(toks) {
+        if crate::port::cells_at(toks, i) == ct_string() {
+            ref_decode(t, toks, i, out);
+            return 1;
+        }
+        i += 3;
+    }
+    return 0;
+}
+pub fn ut_hyphenate_lines(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    let value: i64 = ut_integer(t, rows, el, us_hyphenate_limit_lines());
+    if (value < (0 as i64)) || (value > (2147483647 as i64)) {
+        return -1;
+    }
+    return value as i32;
 }
 pub fn ut_initial_letter(t: &[u8], rows: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Append the size in CSS number units and the whole-line sink.

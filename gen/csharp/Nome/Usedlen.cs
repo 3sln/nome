@@ -90,6 +90,9 @@ public static class Usedlen {
         // How many length slots `lens` holds per node.
         return 36;
     }
+    public static int UlPlanCount() {
+        return UlCount() + 1;
+    }
     public static int UlStride() {
         // Cells per (node, length slot): the sort, the value, and the
         // split's three (D1039).
@@ -308,13 +311,39 @@ public static class Usedlen {
                     nome.Port.CellsDrop(ops, 0);
                     int nt = nome.Port.CellsLen(toks);
                     if (Cssvalues.ParseMathRange(prog, ops, t, toks, 0, nt) == 1) {
-                        Lengthplans.LpSave((el * UlCount()) + k, ctx, prog, pool, keys);
+                        Lengthplans.LpSave((el * UlPlanCount()) + k, ctx, prog, pool, keys);
                     }
                 }
             }
             k += 1;
         }
         return 0;
+    }
+    internal static int UlCloseHyphenZone(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells um, int el, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells ctx, nome.Port.Cells pool, nome.Port.Cells keys) {
+        int slot = Usedtext.UsHyphenateLimitZone();
+        int at = Usedtext.UtAt(rows, el, slot);
+        if (at < 0) {
+            return 0;
+        }
+        int from = UlFrom(t, rows, at);
+        int to = UlTo(t, rows, at);
+        int writer = Usedtext.UtWriter(rows, el, slot);
+        int em = UlFontSize(sizes, writer, root);
+        int key = (el * UlPlanCount()) + UlCount();
+        nome.Port.CellsDrop(toks, 0);
+        Csstokens.CssTokenizeRange(toks, t, from, to);
+        Cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        UlUnitCtx(ctx, um, writer, em);
+        nome.Port.CellsDrop(prog, 0);
+        nome.Port.CellsDrop(ops, 0);
+        int n = nome.Port.CellsLen(toks);
+        if (Cssvalues.ParseMathRange(prog, ops, t, toks, 0, n) == 1) {
+            return Lengthplans.LpSave(key, ctx, prog, pool, keys);
+        }
+        return 0;
+    }
+    public static int UlHyphenZonePlan(nome.Port.Cells lens, int el) {
+        return Lengthplans.LpFind(lens, (el * UlPlanCount()) + UlCount());
     }
     public static int UlFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, nome.Port.Cells um, int root, int vw, int vh) {
         // Extend `sizes` and `lens` to every node the table has rows for.
@@ -335,6 +364,7 @@ public static class Usedlen {
         int first = nome.Port.CellsLen(sizes);
         nome.Port.Cells planPool = nome.Port.NewCells();
         nome.Port.Cells planKeys = nome.Port.NewCells();
+        int zones = Usedtext.UtSparseCount(rows, Usedtext.UsHyphenateLimitZone());
         int e = first;
         Lengthplans.LpDetach(lens, planPool, planKeys);
         // AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
@@ -373,7 +403,7 @@ public static class Usedlen {
                     nome.Port.CellsSet(lens, ldst + q, nome.Port.CellsAt(lens, lbase + q));
                     q += 1;
                 }
-                Lengthplans.LpAlias(planKeys, lrep, el, UlCount());
+                Lengthplans.LpAlias(planKeys, lrep, el, UlPlanCount());
                 k = UlCount();
             }
             while (k < UlCount()) {
@@ -424,6 +454,9 @@ public static class Usedlen {
             if (late == 1) {
                 UlCloseNode(t, rows, sizes, um, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys);
             }
+            if ((zones != 0) && (lrep >= el)) {
+                UlCloseHyphenZone(t, rows, sizes, um, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys);
+            }
             el += 1;
         }
         Lengthplans.LpAttach(lens, planPool, planKeys);
@@ -469,7 +502,7 @@ public static class Usedlen {
         return 0;
     }
     public static int UlDeferredValue(nome.Port.Cells lens, int el, int k, int basis, int fallback) {
-        int payload = Lengthplans.LpFind(lens, (el * UlCount()) + k);
+        int payload = Lengthplans.LpFind(lens, (el * UlPlanCount()) + k);
         if (payload < 0) {
             return fallback;
         }
@@ -500,7 +533,7 @@ public static class Usedlen {
         // `normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and
         // multiplies the element's OWN font size -- CSS 2.1 §10.8.1 -- where
         // a percentage is computed at its writer, like an `em`.
-        int payload = Lengthplans.LpFind(lens, (el * UlCount()) + UlLineHeight());
+        int payload = Lengthplans.LpFind(lens, (el * UlPlanCount()) + UlLineHeight());
         if (payload >= 0) {
             if (Lengthplans.LpIsBranch(lens, payload) == 1) {
                 int writer = Usedtext.UtWriter(rows, el, Usedtext.UsLineHeight());
@@ -611,7 +644,7 @@ public static class Usedlen {
         if (align != Linebox.LbLength()) {
             return 0;
         }
-        int payload = Lengthplans.LpFind(lens, (el * UlCount()) + UlVerticalAlign());
+        int payload = Lengthplans.LpFind(lens, (el * UlPlanCount()) + UlVerticalAlign());
         if (payload >= 0) {
             if (Lengthplans.LpIsBranch(lens, payload) == 1) {
                 return UlDeferredValue(lens, el, UlVerticalAlign(), lh, 0);

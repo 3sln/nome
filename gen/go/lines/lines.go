@@ -7,6 +7,7 @@ import (
 	"nome/floats"
 	"nome/graphemes"
 	"nome/hyphen"
+	"nome/lengthplans"
 	"nome/linebreak"
 	"nome/port"
 	"nome/shape"
@@ -727,19 +728,51 @@ func lnLetter(cp int32, dictionary int32) int32 {
 	return 0
 }
 
-func lnHyphenCharacters(text *port.Cells, from int32, to int32) int32 {
+func LnHyphenUnit(cp int32) int32 {
+	if cp == 173 {
+		return 0
+	}
+	var cls int32 = uctable.UcClassOf(cp)
+	if (cls != 6) && ((cls < 12) || (cls > 18)) {
+		return 1
+	}
+	return 0
+}
+
+func LnHyphenCharacters(text *port.Cells, from int32, to int32) int32 {
 	textV := text.V
 	// CSS Text 4 6.3.4 excludes nonspacing marks and punctuation.
 	var i int32 = from
 	var count int32 = 0
 	for i < to {
-		var cls int32 = uctable.UcClassOf(textV[i])
-		if (cls != 6) && ((cls < 12) || (cls > 18)) {
-			count += 1
-		}
+		count += LnHyphenUnit(textV[i])
 		i += 1
 	}
 	return count
+}
+
+func LnHyphenMinima(limits *port.Cells, prefix int32, suffix int32, defaultLeft int32, defaultRight int32) int32 {
+	limitsV := limits.V
+	var whole int32 = 0
+	var left int32 = defaultLeft
+	var right int32 = defaultRight
+	if int32(len(limitsV)) > 0 {
+		if limitsV[0] >= 0 {
+			whole = limitsV[0]
+		}
+		if limitsV[1] >= 0 {
+			left = limitsV[1]
+		}
+		if limitsV[2] >= 0 {
+			right = limitsV[2]
+		}
+	}
+	if (prefix > 0) && (suffix > 0) {
+		if (prefix >= left) && ((suffix >= right) && ((prefix + suffix) >= whole)) {
+			return 1
+		}
+	}
+	return 0
 }
 
 func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, from int32, to int32, dictionary int32, left int32, right int32, minimum int32) int32 {
@@ -779,7 +812,7 @@ func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *po
 			if whole == 1 {
 				var length int32 = end - i
 				if minimum >= 0 {
-					length = lnHyphenCharacters(text, i, end)
+					length = LnHyphenCharacters(text, i, end)
 				}
 				if (length >= minimum) && ((length - left) >= right) {
 					hyphen.HyBreaksIn(word, dotted, got, left, right, dictionary)
@@ -790,7 +823,7 @@ func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *po
 						var at int32 = i + port.CellsAt(got, k)
 						var enough int32 = 1
 						if minimum >= 0 {
-							prefix += lnHyphenCharacters(text, countedTo, at)
+							prefix += LnHyphenCharacters(text, countedTo, at)
 							countedTo = at
 							if (at <= i) || (at >= end) || (prefix < left) || ((length - prefix) < right) {
 								enough = 0
@@ -846,30 +879,6 @@ func LnHyAuto() int32 {
 	return 2
 }
 
-func lnSuggests(cp int32) int32 {
-	// Is this a character inside a word that SUGGESTS a break, in CSS
-	// Text 3's words? Those are what `hyphens: none` takes away.
-	//
-	// FOUR AND NOT TWO: the soft hyphen and the hyphen are the obvious
-	// pair, and the Armenian hyphen and the double oblique hyphen are
-	// the same thing in scripts that write it differently. A dash is
-	// NOT one -- an en dash breaks because it is punctuation between
-	// words, not because it is a hyphen inside one.
-	if cp == 173 {
-		return 1
-	}
-	if cp == 1418 {
-		return 1
-	}
-	if cp == 8208 {
-		return 1
-	}
-	if cp == 11799 {
-		return 1
-	}
-	return 0
-}
-
 func LhStride() int32 {
 	return 4
 }
@@ -916,11 +925,9 @@ func LnFitHyphensTiX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail in
 			} else {
 				var b int32 = LnBreakX(text, lx, 0, i)
 				var end int32 = i + 1
-				if b == 1 {
-					if mode == LnHyNone() {
-						if lnSuggests(port.CellsAt(text, i)) == 1 {
-							b = 0
-						}
+				if (b == 1) && (mode == LnHyNone()) {
+					if port.CellsAt(text, i) == 173 {
+						b = 0
 					}
 				}
 				if b > 0 {
@@ -967,6 +974,118 @@ func LnFitHyphensTiX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail in
 		start = best
 	}
 	return 0
+}
+
+func lnHyphenControlledLine(text *port.Cells, buf *port.Cells, lx *port.Cells, points *port.Cells, advances *port.Cells, start int32, room int32, zone int32, allow int32, out *port.Cells) int32 {
+	pointsV := points.V
+	advancesV := advances.V
+	var n int32 = port.CellsLen(text)
+	var i int32 = start
+	var natural int32 = -1
+	var width int32 = 0
+	var discretionary int32 = -1
+	var discretionaryWidth int32 = 0
+	var marker int32 = 0
+	var stop int32 = 0
+	var over int32 = n
+	for (i < n) && (stop == 0) {
+		var end int32 = i + 1
+		var cp int32 = port.CellsAt(text, i)
+		var point int32 = pointsV[i]
+		var op int32 = LnBreakX(text, lx, 0, i)
+		if (cp == 173) && (op == 1) {
+			op = 0
+		}
+		if op > 0 {
+			var naturalWidth int32 = LnWidthX(text, buf, lx, start, end)
+			if naturalWidth <= room {
+				natural = end
+				width = naturalWidth
+				if op == 2 {
+					stop = 1
+				}
+			} else {
+				over = end
+				stop = 1
+			}
+		}
+		if (stop == 0) && ((allow == 1) && (point > 0)) {
+			if (LnCssAt(lx, i, 0) < 0) || (LnCssWraps(lx, i) == 1) {
+				var withMark int32 = LnWidthX(text, buf, lx, start, end) + advancesV[point-1]
+				if withMark <= room {
+					discretionary = end
+					discretionaryWidth = withMark
+					marker = point
+				}
+			}
+		}
+		i += 1
+	}
+	if discretionary > natural {
+		if (natural < 0) || ((room - width) > zone) {
+			port.CellsPush(out, start)
+			port.CellsPush(out, discretionary)
+			port.CellsPush(out, discretionaryWidth)
+			port.CellsPush(out, marker)
+			return discretionary
+		}
+	}
+	if natural < 0 {
+		natural = over
+		if LnCssAt(lx, start, 0) >= 0 {
+			natural = lnClusterFit(text, buf, lx, room, start, natural)
+		}
+		width = LnWidthX(text, buf, lx, start, natural)
+	}
+	port.CellsPush(out, start)
+	port.CellsPush(out, natural)
+	port.CellsPush(out, width)
+	port.CellsPush(out, 0)
+	return natural
+}
+
+func LnFitHyphensControlled(text *port.Cells, buf *port.Cells, lx *port.Cells, points *port.Cells, advances *port.Cells, avail int32, indent int32, limit int32, lengths *port.Cells, zonePlan int32, flts *port.Cells, height int32, out *port.Cells, spots *port.Cells) int32 {
+	fltsV := flts.V
+	var n int32 = port.CellsLen(text)
+	var banded int32 = int32(len(fltsV))
+	var start int32 = 0
+	var top int32 = 0
+	var streak int32 = 0
+	port.CellsDrop(out, 0)
+	port.CellsDrop(spots, 0)
+	for start < n {
+		var room int32 = avail
+		var allow int32 = 1
+		if banded > 0 {
+			top = LnLineShiftX(text, buf, lx, avail, flts, top, height, start)
+			var bottom int32 = LnBandTo(top, height)
+			room = floats.FlBandWidth(flts, top, bottom, avail)
+			port.CellsPush(spots, floats.FlBandStart(flts, top, bottom))
+			port.CellsPush(spots, top)
+		}
+		if start == 0 {
+			room -= indent
+		}
+		if (limit >= 0) && (streak >= limit) {
+			allow = 0
+		}
+		var zone int32 = 0
+		if zonePlan >= 0 {
+			var value int32 = lengthplans.LpEval(lengths, zonePlan, room)
+			if value > 0 {
+				zone = value
+			}
+		}
+		var end int32 = lnHyphenControlledLine(text, buf, lx, points, advances, start, room, zone, allow, out)
+		if port.CellsAt(out, port.CellsLen(out)-1) > 0 {
+			streak += 1
+		} else {
+			streak = 0
+		}
+		start = end
+		top += height
+	}
+	return port.CellsLen(out) / LhStride()
 }
 
 func LnFitHyphensTi(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, out *port.Cells, indent int32) int32 {

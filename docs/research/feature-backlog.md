@@ -463,9 +463,10 @@ raised and dropped initials and following-line exclusions within the paragraph.
 text sources, counters and attributes. Item 54 covers the paragraph's inherited
 minimum word and side lengths for automatic hyphenation outside float bands.
 D1330 integrates the block edges and snap thresholds in item 53, with
-automatic deferral across pages or columns. Authored `float-defer`
-remains open. Remaining work includes item 56, custom hyphen strings, line
-and zone limits, and character minima on explicit soft hyphens or inline runs.
+automatic deferral across pages or columns. D1332 completes the listed
+hyphenation controls in item 54, including explicit soft hyphens, inline
+runs and lines beside floats. Authored `float-defer`, bookmark label
+content functions in item 55 and item 56 remain open.
 
 52. **`initial-letter`** drop caps.
     - Spec: css-inline-3 initial letters.
@@ -477,7 +478,8 @@ and zone limits, and character minima on explicit soft hyphens or inline runs.
     - Spec: css-page-floats-3.
     - Evidence: Prince users place figures this way.
     - Size: L. Deps: B8.
-54. **`hyphenate-character` and `hyphenate-limit-chars`**.
+54. **`hyphenate-character`, `hyphenate-limit-chars`, `hyphenate-limit-lines`
+    and `hyphenate-limit-zone`** (D1325, D1332).
     - Spec: css-text-4.
     - Size: S. Deps: none.
 55. **Bookmark labels from `content()`, counters and `attr()`** (P5.12).

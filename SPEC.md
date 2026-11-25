@@ -3671,15 +3671,23 @@ Note that leaders, cross-references and bookmarks live in **css-content-3**, not
 in gcpm-3 — gcpm-3 says so explicitly. Getting that wrong would mean
 implementing three features against the wrong text.
 
-For `hyphens: auto`, a paragraph's inherited `hyphenate-limit-chars`
-controls the minimum lengths of the whole word, the part before the break,
-and the part after it (CSS Text 4 §6.3.4). Omit the third value to repeat the
-second. Each `auto` side uses its dictionary's existing minimum. The default
-whole-word minimum is the sum of the dictionary's two side minima. The
-explicit limits ignore nonspacing marks and intra-word punctuation. This
-applies to automatic hyphenation in paragraphs outside float bands. Per-run
-limits, explicit soft-hyphen limits, the replacement string, successive-line
-limit and zone remain open.
+The inline run owning a hyphenation opportunity supplies
+`hyphenate-limit-chars` and `hyphenate-character` (CSS Text 4 §6.3.2–6.3.5,
+D1325 and D1332). A dictionary opportunity uses the run before the break. An
+explicit soft hyphen uses its own run. The character limits are the minimum
+length of the whole word, the part before the break, and the part after it.
+Omit the third value to repeat the second. Each automatic side uses its
+dictionary's minimum when one is available for an automatic break. Explicit
+limits exclude soft hyphens, nonspacing marks and intra-word punctuation.
+The line fitter charges the shaped string's advance at the selected break
+and paints it on that line. An authored empty string permits the break with
+no visible marker. The paragraph's `hyphenate-limit-lines` caps consecutive
+lines that end at hyphenation opportunities. Its `hyphenate-limit-zone` is
+the maximum unfilled space allowed before pulling part of the next word
+onto a line with a natural break. A percentage resolves against the line's
+available inline space, including lines beside floats. Under `hyphens: none`,
+conditional soft hyphens are suppressed. Visible hyphens keep their ordinary
+Unicode line-break opportunities.
 
 ### 12.2 No specification, but needed — prefixed AND flagged
 

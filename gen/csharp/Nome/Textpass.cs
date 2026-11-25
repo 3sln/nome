@@ -418,7 +418,10 @@ public static class Textpass {
         }
         return -1;
     }
-    internal static int TpHyphenSpan(nome.Port.Cells cps, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells @out, int from, int to, int dict, nome.Port.Cells limits) {
+    internal static int TpHyphenSpan(nome.Port.Cells cps, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells @out, int from, int to, int dict, nome.Port.Cells limits, int unrestricted) {
+        if (unrestricted == 1) {
+            return Lines.LnHyphensIn(cps, word, dotted, got, @out, from, to, dict, 1, 1, -1);
+        }
         int leading = Hyphen.HyLeft(dict);
         int trailing = Hyphen.HyRight(dict);
         int whole = -1;
@@ -441,7 +444,7 @@ public static class Textpass {
         }
         return Lines.LnHyphensIn(cps, word, dotted, got, @out, from, to, dict, leading, trailing, whole);
     }
-    internal static int TpHyphenPoints(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells cps, nome.Port.Cells owner, byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells @out) {
+    internal static int TpHyphenPoints(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells cps, nome.Port.Cells owner, byte[] t, nome.Port.Cells rows, int el, int unrestricted, nome.Port.Cells @out) {
         // Merge adjacent runs of the same content language before word
         // finding, so styling alone never creates a word boundary.
         int n = nome.Port.CellsLen(cps);
@@ -467,7 +470,7 @@ public static class Textpass {
                 }
                 if (dict != next) {
                     if (dict >= 0) {
-                        TpHyphenSpan(cps, word, dotted, got, @out, from, i, dict, limits);
+                        TpHyphenSpan(cps, word, dotted, got, @out, from, i, dict, limits, unrestricted);
                     }
                     from = i;
                     dict = next;
@@ -477,9 +480,169 @@ public static class Textpass {
             i += 1;
         }
         if (dict >= 0) {
-            TpHyphenSpan(cps, word, dotted, got, @out, from, n, dict, limits);
+            TpHyphenSpan(cps, word, dotted, got, @out, from, n, dict, limits, unrestricted);
         }
         return nome.Port.CellsLen(@out);
+    }
+    internal static int TpHyphenMark(byte[] face, int fi, int size, int upem, int script, int dir, nome.Port.Cells chars, int authored, nome.Port.Cells placed) {
+        if (authored == 0) {
+            int glyph = Para.PaHyphenGlyph(face);
+            if (glyph < 0) {
+                return 0;
+            }
+            nome.Port.CellsPush(placed, glyph + ((fi + 1) * Shape.ShFaceUnit()));
+            nome.Port.CellsPush(placed, 0);
+            nome.Port.CellsPush(placed, 0);
+            return Para.PaHyphenAdvance(face, glyph, size, upem);
+        }
+        if (nome.Port.CellsLen(chars) == 0) {
+            return 0;
+        }
+        nome.Port.Cells shaped = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        nome.Port.Cells norm = nome.Port.NewCells();
+        nome.Port.Cells work = nome.Port.NewCells();
+        nome.Port.Cells plan = nome.Port.NewCells();
+        int pen = 0;
+        int i = 0;
+        Shape.ShDefaultFeatures(want);
+        Shape.ShShape(face, chars, script, Shape.ShTagDfltLang(), want, shaped, norm, work, plan, dir);
+        while (i < Shape.ShBufferLen(shaped)) {
+            if (Shape.ShHiddenAt(shaped, i) == 0) {
+                int glyph = Shape.ShGlyphAt(shaped, i);
+                int x = Lu.LuScale(pen + Shape.ShXOffsetAt(shaped, i), size, upem);
+                int y = Lu.LuScale(Shape.ShYOffsetAt(shaped, i), size, upem);
+                nome.Port.CellsPush(placed, glyph + ((fi + 1) * Shape.ShFaceUnit()));
+                nome.Port.CellsPush(placed, x);
+                nome.Port.CellsPush(placed, y);
+            }
+            pen += Shape.ShAdvanceAt(shaped, i);
+            i += 1;
+        }
+        return Lu.LuScale(pen, size, upem);
+    }
+    internal static int TpHyphenPointStyle(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells owner, int i, int paragraph) {
+        int b = nome.Port.CellsAt(owner, i);
+        int el = Para.PaOwnerEl(boxes, nodes, b);
+        if (el >= 0) {
+            return el;
+        }
+        return paragraph;
+    }
+    internal static int TpHyphenShareMark(nome.Port.Cells memo, byte[][] faces, byte[] t, nome.Port.Cells rows, int element, int owner, int face, int pointSize, int script, int dir, nome.Port.Cells glyphs, nome.Port.Cells marks, nome.Port.Cells advances, nome.Port.Cells last) {
+        if (nome.Port.CellsLen(last) == 5) {
+            if ((nome.Port.CellsAt(last, 0) == owner) && (nome.Port.CellsAt(last, 1) == face)) {
+                if ((nome.Port.CellsAt(last, 2) == pointSize) && (nome.Port.CellsAt(last, 3) == script)) {
+                    if (nome.Port.CellsAt(last, 4) == dir) {
+                        return nome.Port.CellsLen(advances);
+                    }
+                }
+            }
+        }
+        nome.Port.Cells chars = nome.Port.NewCells();
+        int authored = Usedtext.UtHyphenateString(t, rows, element, chars);
+        int first = nome.Port.CellsLen(glyphs);
+        byte[] font = (faces)[face];
+        int upem = Textfaces.TfUpem(memo, face);
+        int width = TpHyphenMark(font, face, pointSize, upem, script, dir, chars, authored, glyphs);
+        int end = nome.Port.CellsLen(glyphs);
+        nome.Port.CellsPush(marks, owner);
+        nome.Port.CellsPush(marks, first);
+        nome.Port.CellsPush(marks, end);
+        nome.Port.CellsPush(advances, width);
+        nome.Port.CellsDrop(last, 0);
+        nome.Port.CellsPush(last, owner);
+        nome.Port.CellsPush(last, face);
+        nome.Port.CellsPush(last, pointSize);
+        nome.Port.CellsPush(last, script);
+        nome.Port.CellsPush(last, dir);
+        return nome.Port.CellsLen(advances);
+    }
+    internal static int TpHyphenControlPoints(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells chface, nome.Port.Cells csizes, nome.Port.Cells scripts, nome.Port.Cells levels, int paragraph, nome.Port.Cells automatic, nome.Port.Cells points, nome.Port.Cells marks, nome.Port.Cells glyphs, nome.Port.Cells advances) {
+        int n = nome.Port.CellsLen(cps);
+        int automaticCount = nome.Port.CellsLen(automatic);
+        int scriptCount = nome.Port.CellsLen(scripts);
+        int levelCount = nome.Port.CellsLen(levels);
+        nome.Port.Cells limits = nome.Port.NewCells();
+        nome.Port.Cells markKey = nome.Port.NewCells();
+        int word = 0;
+        int autoIndex = 0;
+        int scriptAt = 0;
+        int lastStyle = -1;
+        int mode = Lines.LnHyManual();
+        int dictionary = -1;
+        nome.Port.CellsFill(points, n, 0);
+        while (word < n) {
+            int end = Words.WbNext(cps, word);
+            int total = Lines.LnHyphenCharacters(cps, word, end);
+            int i = word;
+            int hasSoft = 0;
+            int prefix = 0;
+            while ((i < end) && (hasSoft == 0)) {
+                if (nome.Port.CellsAt(cps, i) == 173) {
+                    hasSoft = 1;
+                }
+                i += 1;
+            }
+            i = word;
+            while (i < end) {
+                int cp = nome.Port.CellsAt(cps, i);
+                int after = i + 1;
+                int autoPoint = 0;
+                if (autoIndex < automaticCount) {
+                    if (nome.Port.CellsAt(automatic, autoIndex) == after) {
+                        autoIndex += 1;
+                        autoPoint = 1;
+                    }
+                }
+                prefix += Lines.LnHyphenUnit(cp);
+                if ((cp == 173) || ((autoPoint == 1) && (hasSoft == 0))) {
+                    int style = TpHyphenPointStyle(boxes, nodes, owner, i, paragraph);
+                    int suffix = total - prefix;
+                    int leadMin = 1;
+                    int tailMin = 1;
+                    int allowed = 0;
+                    if (style != lastStyle) {
+                        Usedtext.UtHyphenLimits(t, rows, style, limits);
+                        dictionary = Usedtext.UtHyphenLanguage(nodes, attrs, text, style);
+                        mode = Usedtext.UtHyphens(t, rows, style);
+                        lastStyle = style;
+                    }
+                    if (cp == 173) {
+                        if (mode != Lines.LnHyNone()) {
+                            allowed = 1;
+                        }
+                    } else if ((mode == Lines.LnHyAuto()) && (dictionary >= 0)) {
+                        allowed = 1;
+                        leadMin = Hyphen.HyLeft(dictionary);
+                        tailMin = Hyphen.HyRight(dictionary);
+                    }
+                    if (allowed == 1) {
+                        if (Lines.LnHyphenMinima(limits, prefix, suffix, leadMin, tailMin) == 1) {
+                            int b = nome.Port.CellsAt(owner, i);
+                            int face = nome.Port.CellsAt(chface, i);
+                            int size = nome.Port.CellsAt(csizes, i);
+                            int otScript = Script.ScTagDflt();
+                            int direction = 0;
+                            while (((scriptAt + 1) < scriptCount) && (nome.Port.CellsAt(scripts, scriptAt) <= i)) {
+                                scriptAt += 2;
+                            }
+                            if ((scriptAt + 1) < scriptCount) {
+                                otScript = Script.ScOtTag(nome.Port.CellsAt(scripts, scriptAt + 1));
+                            }
+                            if (i < levelCount) {
+                                direction = nome.Port.CellsAt(levels, i) % 2;
+                            }
+                            int mark = TpHyphenShareMark(memo, faces, t, rows, style, b, face, size, otScript, direction, glyphs, marks, advances, markKey);
+                            nome.Port.CellsSet(points, i, mark);
+                        }
+                    }
+                }
+                i = after;
+            }
+            word = end;
+        }
+        return nome.Port.CellsLen(advances);
     }
     public static int TpLangDflt() {
         // OpenType's `dflt` language tag.
@@ -1334,7 +1497,7 @@ public static class Textpass {
         }
         return nome.Port.CellsAt(lbase, i);
     }
-    public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode, int clamped, nome.Port.Cells initial) {
+    public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, nome.Port.Cells hmarks, nome.Port.Cells hglyphs, nome.Port.Cells hadvances, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode, int clamped, nome.Port.Cells initial) {
         // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
         // line, only the glyphs whose characters that box owns, in VISUAL
         // order (bidi S3), positioned in the paragraph's border box from
@@ -1591,7 +1754,29 @@ public static class Textpass {
                                 }
                             }
                             if (i < nome.Port.CellsLen(hflags)) {
-                                if (nome.Port.CellsAt(hflags, i) == 1) {
+                                if (nome.Port.CellsLen(hmarks) > 0) {
+                                    int marker = nome.Port.CellsAt(hflags, i);
+                                    if (marker > 0) {
+                                        int markRow = (marker - 1) * 3;
+                                        if (nome.Port.CellsAt(hmarks, markRow) == tb) {
+                                            int first = nome.Port.CellsAt(hmarks, markRow + 1);
+                                            int end = nome.Port.CellsAt(hmarks, markRow + 2);
+                                            int lw = Lines.LnLineWidth(@out, i);
+                                            int startX = (lx + lw) - nome.Port.CellsAt(hadvances, marker - 1);
+                                            while (first < end) {
+                                                nome.Port.CellsPush(run, nome.Port.CellsAt(hglyphs, first));
+                                                nome.Port.CellsPush(run, startX + nome.Port.CellsAt(hglyphs, first + 1));
+                                                nome.Port.CellsPush(run, ly - nome.Port.CellsAt(hglyphs, first + 2));
+                                                if (featureMode == 1) {
+                                                    nome.Port.CellsPush(metadata, 0);
+                                                    nome.Port.CellsPush(metadata, 0);
+                                                }
+                                                nn += 1;
+                                                first += 3;
+                                            }
+                                        }
+                                    }
+                                } else if (nome.Port.CellsAt(hflags, i) == 1) {
                                     if (hglyph >= 0) {
                                         int lend = Lines.LnLineEnd(@out, i);
                                         if (lend > 0) {
@@ -1951,6 +2136,7 @@ public static class Textpass {
         int ob = 0;
         int letterActive = 0;
         int characterJustify = 0;
+        int softHyphen = 0;
         if (initialFrom >= 0) {
             int ibox = nome.Port.CellsAt(owner, initialFrom);
             while ((initialTo < nome.Port.CellsLen(owner)) && (nome.Port.CellsAt(owner, initialTo) == ibox)) {
@@ -1986,6 +2172,9 @@ public static class Textpass {
             }
             int cp = nome.Port.CellsAt(cps, i);
             int edgeEl = Boxtree.BxAt(boxes, nome.Port.CellsAt(owner, i), Boxtree.BfEl());
+            if (cp == 173) {
+                softHyphen = 1;
+            }
             if ((edgeEl >= 0) && (Dom.NodeAt(nodes, edgeEl, Dom.NfKind()) == Dom.NkElement())) {
                 if ((cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292)))) {
                     nome.Port.CellsPush(letters, 0);
@@ -2110,21 +2299,54 @@ public static class Textpass {
         nome.Port.Cells spots = nome.Port.NewCells();
         int banded = 0;
         nome.Port.Cells hflags = nome.Port.NewCells();
+        nome.Port.Cells hmarks = nome.Port.NewCells();
+        nome.Port.Cells hglyphs = nome.Port.NewCells();
+        nome.Port.Cells hadvances = nome.Port.NewCells();
         int hglyph = -1;
         int hyw = 0;
         int hmode = Usedtext.UtHyphens(t, rows, el);
+        int lineLimit = -1;
+        int zonePlan = -1;
+        int controlled = 0;
+        if ((softHyphen == 1) || (hmode == Lines.LnHyAuto())) {
+            if (Usedtext.UtSparseCount(rows, Usedtext.UsHyphenateLimitLines()) > 0) {
+                lineLimit = Usedtext.UtHyphenateLines(t, rows, el);
+            }
+            if (Usedtext.UtSparseCount(rows, Usedtext.UsHyphenateLimitZone()) > 0) {
+                zonePlan = Usedlen.UlHyphenZonePlan(lens, el);
+            }
+            if ((softHyphen == 1) || ((lineLimit >= 0) || (zonePlan >= 0))) {
+                controlled = 1;
+            }
+            if ((Usedtext.UtSparseCount(rows, Usedtext.UsHyphenateCharacter()) > 0) || (Usedtext.UtSparseCount(rows, Usedtext.UsHyphenateLimitChars()) > 0)) {
+                controlled = 1;
+            }
+        }
+        if (controlled == 1) {
+            nome.Port.Cells automatic = nome.Port.NewCells();
+            nome.Port.Cells points = nome.Port.NewCells();
+            nome.Port.Cells rawBreaks = nome.Port.NewCells();
+            if (hmode == Lines.LnHyAuto()) {
+                TpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic);
+            }
+            TpHyphenControlPoints(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, points, hmarks, hglyphs, hadvances);
+            Lines.LnFitHyphensControlled(cps, buf, lx, points, hadvances, avail, indent, lineLimit, lens, zonePlan, flts, lh, rawBreaks, spots);
+            count = Para.PaUnpackHyphenLines(rawBreaks, @out, hflags);
+        }
         // BESIDE A FLOAT (P3.13 S4): the last round's bands for
         // this paragraph, mirrored by its OWN direction (D1018),
         // each line its own room and start, `lh` the height a
         // line is assumed to be when its band is asked.
         if (nome.Port.CellsLen(flts) > 0) {
             banded = 1;
-            count = Para.PaLinesBandX(cps, buf, lx, avail, @out, indent, flts, spots, 0, lh);
+            if (controlled == 0) {
+                count = Para.PaLinesBandX(cps, buf, lx, avail, @out, indent, flts, spots, 0, lh);
+            }
         }
         // ONE FIT A PARAGRAPH (D1098): the plain one only where
         // neither the bands nor `hyphens` break it instead --
         // each of those writes `out` afresh.
-        if (banded == 0) {
+        if ((banded == 0) && (controlled == 0)) {
             if (hmode == Lines.LnHyManual()) {
                 count = Para.PaLinesIndentX(cps, buf, lx, avail, @out, indent);
             }
@@ -2132,11 +2354,11 @@ public static class Textpass {
         // `hyphens` (D894): `auto` adds P3.12's patterns where
         // the language is one there are patterns for, `none`
         // takes the author's soft hyphens away. Not banded.
-        if (hmode != Lines.LnHyManual()) {
+        if ((hmode != Lines.LnHyManual()) && (controlled == 0)) {
             if (banded == 0) {
                 nome.Port.Cells hyps = nome.Port.NewCells();
                 if (hmode == Lines.LnHyAuto()) {
-                    if (TpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, hyps) > 0) {
+                    if (TpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, 0, hyps) > 0) {
                         int hsize = Usedlen.UlFontSize(sizes, el, root);
                         hglyph = Para.PaHyphenGlyph((faces)[pface]);
                         if (hsize > 0) {
@@ -2150,7 +2372,7 @@ public static class Textpass {
         // A TAB ON A WRAPPED LINE (D936) is measured again from
         // its line's start, and where that moved an advance the
         // lines are broken once more -- unless hyphenated.
-        if (tabw > 0) {
+        if ((tabw > 0) && (controlled == 0)) {
             if (banded == 0) {
                 if (Para.PaRetab(cps, buf, @out, tabw, half, indent) > 0) {
                     if (hmode == Lines.LnHyManual()) {
@@ -2175,7 +2397,7 @@ public static class Textpass {
                 if (count > 1) {
                     return TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, Lines.LnLineEnd(@out, 0), nome.Port.CellsAt(intr, (b * Intrinsic.InStride()) + Intrinsic.InMin()), nome.Port.CellsAt(intr, (b * Intrinsic.InStride()) + Intrinsic.InMax()));
                 }
-            } else if ((banded == 0) && (hmode == Lines.LnHyManual())) {
+            } else if ((controlled == 0) && ((banded == 0) && (hmode == Lines.LnHyManual()))) {
                 Lines.LnFitCutX(cps, buf, lx, avail, @out, 0, Lines.LnOwNormal(), indent, cut);
                 count = Lines.LnLineCount(@out);
             }
@@ -2218,8 +2440,13 @@ public static class Textpass {
             }
             width = Lines.LnPaintWidthX(cps, buf, painted, from, to, paintRoom);
             if (paintLine < nome.Port.CellsLen(hflags)) {
-                if (nome.Port.CellsAt(hflags, paintLine) == 1) {
-                    width += hyw;
+                int mark = nome.Port.CellsAt(hflags, paintLine);
+                if (mark > 0) {
+                    if (nome.Port.CellsLen(hadvances) > 0) {
+                        width += nome.Port.CellsAt(hadvances, mark - 1);
+                    } else {
+                        width += hyw;
+                    }
                 }
             }
             nome.Port.CellsSet(@out, (paintLine * 3) + 2, width);
@@ -2228,9 +2455,9 @@ public static class Textpass {
         if (nome.Port.CellsLen(consumed) > 0) {
             Textcursor.TcxTrace(boxes, consumed, owner, @out, b, trace);
         }
-        return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, @out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote, up, nome.Port.CellsLen(consumed), rects, featureMode, clamped, initial);
+        return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, @out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, nome.Port.CellsLen(consumed), rects, featureMode, clamped, initial);
     }
-    public static int TpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells wrote, nome.Port.Cells up, int traced, nome.Port.Cells rects, int featureMode, int clamped, nome.Port.Cells initial) {
+    public static int TpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, nome.Port.Cells hmarks, nome.Port.Cells hglyphs, nome.Port.Cells hadvances, int hglyph, int hyw, int pface, nome.Port.Cells wrote, nome.Port.Cells up, int traced, nome.Port.Cells rects, int featureMode, int clamped, nome.Port.Cells initial) {
         // What a broken paragraph's lines move. EACH BANDED LINE'S DROP
         // past a float, added to its height and every baseline after it,
         // and its own room and start; no letter spacing at a line's end
@@ -2371,7 +2598,7 @@ public static class Textpass {
             hasColour = 1;
         }
         if (hasColour == 1) {
-            TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, @out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial);
+            TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, @out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial);
         }
         return 1;
     }

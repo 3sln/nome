@@ -1185,13 +1185,7 @@ public static class Para {
         }
         return changed;
     }
-    public static int PaLinesHyphenatedX(nome.Port.Cells para, nome.Port.Cells buf, nome.Port.Cells lx, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells raw, nome.Port.Cells @out, nome.Port.Cells flags, int indent) {
-        // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
-        // fourth says the line ends mid-word -- as the THREE every
-        // `ln-line-*` reader expects, the flags beside them in `flags`. The
-        // width already counts the hyphen. Answers the line count.
-        // The first line is `indent` narrower (D899).
-        Lines.LnFitHyphensTiX(para, buf, lx, avail, hyps, hyw, mode, raw, indent);
+    public static int PaUnpackHyphenLines(nome.Port.Cells raw, nome.Port.Cells @out, nome.Port.Cells flags) {
         nome.Port.CellsDrop(@out, 0);
         nome.Port.CellsDrop(flags, 0);
         int n = nome.Port.CellsLen(raw) / 4;
@@ -1204,6 +1198,15 @@ public static class Para {
             i += 1;
         }
         return n;
+    }
+    public static int PaLinesHyphenatedX(nome.Port.Cells para, nome.Port.Cells buf, nome.Port.Cells lx, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells raw, nome.Port.Cells @out, nome.Port.Cells flags, int indent) {
+        // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
+        // fourth says the line ends mid-word -- as the THREE every
+        // `ln-line-*` reader expects, the flags beside them in `flags`. The
+        // width already counts the hyphen. Answers the line count.
+        // The first line is `indent` narrower (D899).
+        Lines.LnFitHyphensTiX(para, buf, lx, avail, hyps, hyw, mode, raw, indent);
+        return PaUnpackHyphenLines(raw, @out, flags);
     }
     public static int PaLinesHyphenated(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells raw, nome.Port.Cells @out, nome.Port.Cells flags, int indent) {
         nome.Port.Cells none = nome.Port.NewCells();

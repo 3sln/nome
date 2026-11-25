@@ -1201,13 +1201,7 @@ pub fn pa_retab(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells,
     }
     return changed;
 }
-pub fn pa_lines_hyphenated_x(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, indent: i32) -> i32 {
-    // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
-    // fourth says the line ends mid-word -- as the THREE every
-    // `ln-line-*` reader expects, the flags beside them in `flags`. The
-    // width already counts the hyphen. Answers the line count.
-    // The first line is `indent` narrower (D899).
-    ln_fit_hyphens_ti_x(para, buf, lx, avail, hyps, hyw, mode, raw, indent);
+pub fn pa_unpack_hyphen_lines(raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut flags: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     crate::port::cells_drop(flags, 0);
     let n: i32 = crate::port::cells_len(raw) / 4;
@@ -1220,6 +1214,15 @@ pub fn pa_lines_hyphenated_x(para: &mut crate::port::Cells, buf: &mut crate::por
         i += 1;
     }
     return n;
+}
+pub fn pa_lines_hyphenated_x(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, indent: i32) -> i32 {
+    // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
+    // fourth says the line ends mid-word -- as the THREE every
+    // `ln-line-*` reader expects, the flags beside them in `flags`. The
+    // width already counts the hyphen. Answers the line count.
+    // The first line is `indent` narrower (D899).
+    ln_fit_hyphens_ti_x(para, buf, lx, avail, hyps, hyw, mode, raw, indent);
+    return pa_unpack_hyphen_lines(raw, out, flags);
 }
 pub fn pa_lines_hyphenated(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, indent: i32) -> i32 {
     let none: &mut crate::port::Cells = &mut crate::port::Cells::new();

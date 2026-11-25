@@ -37,7 +37,7 @@
             [nome.styleshare :refer [sy-rep-of]]
             [nome.lengthplans :refer [lp-detach lp-attach lp-alias lp-save lp-branch
                                       lp-find lp-is-branch lp-eval lp-dense-size]]
-            [nome.usedtext :refer [ut-at ut-writer ut-slot-count ut-stride ut-node-count
+            [nome.usedtext :refer [ut-at ut-writer ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
                                    us-font-size us-line-height
                                    us-letter-spacing us-word-spacing
                                    us-tab-size us-vertical-align us-opacity
@@ -117,6 +117,8 @@
 (defn ^:pub ^I32 ul-count []
   (comment "How many length slots `lens` holds per node.")
   (return 36))
+
+(defn ^:pub ^I32 ul-plan-count [] (return (+ (ul-count) 1)))
 
 (defn ^:pub ^I32 ul-stride []
   (comment "Cells per (node, length slot): the sort, the value, and the")
@@ -298,9 +300,37 @@
                     (cells-drop prog 0) (cells-drop ops 0)
                     (let [^I32 nt (cells-len toks)]
                       (if (== (parse-math-range prog ops t toks 0 nt) 1)
-                        (lp-save (+ (* el (ul-count)) k) ctx prog pool keys))))))))
+                        (lp-save (+ (* el (ul-plan-count)) k) ctx prog pool keys))))))))
           (set k (+ k 1)))))
   (return 0))
+
+;; Supplement the dense length fields with a sparse length program whose
+;; percentage basis is the line's available inline size. The program uses
+;; the declaring element's unit context, including viewport and font metrics.
+(defn ^I32 ul-close-hyphen-zone [^Blob t ^Cells rows ^Cells sizes ^Cells um
+                                  ^I32 el ^I32 root ^I32 vw ^I32 vh
+                                  ^:mut ^Cells toks ^:mut ^Cells prog
+                                  ^:mut ^Cells ops ^:mut ^Cells ctx
+                                  ^:mut ^Cells pool ^:mut ^Cells keys]
+  (let [^I32 slot (us-hyphenate-limit-zone)
+        ^I32 at (ut-at rows el slot)]
+    (if (< at 0) (return 0))
+    (let [^I32 from (ul-from t rows at) ^I32 to (ul-to t rows at)
+          ^I32 writer (ut-writer rows el slot)
+          ^I32 em (ul-font-size sizes writer root)
+          ^I32 key (+ (* el (ul-plan-count)) (ul-count))]
+      (cells-drop toks 0)
+      (css-tokenize-range toks t from to)
+      (ctx-fill ctx em root 0 0 0 0 vw vh 0)
+      (ul-unit-ctx ctx um writer em)
+      (cells-drop prog 0) (cells-drop ops 0)
+      (let [^I32 n (cells-len toks)]
+        (if (== (parse-math-range prog ops t toks 0 n) 1)
+          (return (lp-save key ctx prog pool keys))))))
+  (return 0))
+
+(defn ^:pub ^I32 ul-hyphen-zone-plan [^Cells lens ^I32 el]
+  (return (lp-find lens (+ (* el (ul-plan-count)) (ul-count)))))
 
 (defn ^:pub ^I32 ul-fill [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                           ^:mut ^Cells lens ^:mut ^Cells toks
@@ -325,6 +355,7 @@
   (let [^I32 n (ut-node-count rows)
         ^I32 first (cells-len sizes)
         ^Cells plan-pool (new-cells) ^Cells plan-keys (new-cells)
+        ^I32 zones (ut-sparse-count rows (us-hyphenate-limit-zone))
         ^:mut ^I32 e first]
     (lp-detach lens plan-pool plan-keys)
     (comment "AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every")
@@ -357,7 +388,7 @@
                   (while (< q lcount)
                     (do (cells-set lens (+ ldst q) (cells-at lens (+ lbase q)))
                         (set q (+ q 1))))
-                  (lp-alias plan-keys lrep el (ul-count))
+                  (lp-alias plan-keys lrep el (ul-plan-count))
                   (set k (ul-count))))
               (while (< k (ul-count))
                 (do (let [^I32 slot (ul-slot k)
@@ -401,7 +432,9 @@
                       (cells-push lens sadd))
                     (set k (+ k 1))))
               (if (== late 1)
-                (ul-close-node t rows sizes um el root vw vh toks prog ops ctx plan-pool plan-keys)))
+                (ul-close-node t rows sizes um el root vw vh toks prog ops ctx plan-pool plan-keys))
+              (if (and (!= zones 0) (>= lrep el))
+                (ul-close-hyphen-zone t rows sizes um el root vw vh toks prog ops ctx plan-pool plan-keys)))
             (set el (+ el 1)))))
     (lp-attach lens plan-pool plan-keys)
     (return n)))
@@ -442,7 +475,7 @@
   (return 0))
 
 (defn ^:pub ^I32 ul-deferred-value [^Cells lens ^I32 el ^I32 k ^I32 basis ^I32 fallback]
-  (let [^I32 payload (lp-find lens (+ (* el (ul-count)) k))]
+  (let [^I32 payload (lp-find lens (+ (* el (ul-plan-count)) k))]
     (if (< payload 0) (return fallback))
     (if (== (lp-is-branch lens payload) 0) (return fallback))
     (let [^I32 value (lp-eval lens payload basis)]
@@ -466,7 +499,7 @@
   (comment "`normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and")
   (comment "multiplies the element's OWN font size -- CSS 2.1 §10.8.1 -- where")
   (comment "a percentage is computed at its writer, like an `em`.")
-  (let [^I32 payload (lp-find lens (+ (* el (ul-count)) (ul-line-height)))]
+  (let [^I32 payload (lp-find lens (+ (* el (ul-plan-count)) (ul-line-height)))]
     (if (>= payload 0)
       (if (== (lp-is-branch lens payload) 1)
         (let [^I32 writer (ut-writer rows el (us-line-height))
@@ -546,7 +579,7 @@
       (return (lb-script-shift (lb-super) size)))
     (if (!= align (lb-length))
       (return 0))
-    (let [^I32 payload (lp-find lens (+ (* el (ul-count)) (ul-vertical-align)))]
+    (let [^I32 payload (lp-find lens (+ (* el (ul-plan-count)) (ul-vertical-align)))]
       (if (>= payload 0)
         (if (== (lp-is-branch lens payload) 1)
           (return (ul-deferred-value lens el (ul-vertical-align) lh 0)))))

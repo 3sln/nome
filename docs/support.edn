@@ -21,11 +21,11 @@
    :status "partial" :note "Production inline fragments and tailored line breaking; selected CSS Text WPT cases still differ."
    :refs ["D1169" "D1170" "D1203" "docs/research/css-text-controls.md"]}
   {:name "Hyphenation limits" :properties "hyphenate-limit-chars"
-   :status "partial" :note "Inherited whole-word and side minima apply to automatic hyphenation of paragraphs outside float bands. Inline-run and explicit soft-hyphen limits, custom hyphen strings, successive-line limits and zones remain open."
-   :refs ["D1325" "SPEC.md"]}
-  {:name "Custom hyphen glyphs and line controls" :properties "hyphenate-character|hyphenate-limit-lines|hyphenate-limit-zone"
-   :status "unsupported" :note "Automatic hyphenation uses the default glyph. Custom strings, successive-line limits and zone measurements remain open."
-   :refs ["D1325" "SPEC.md"]}
+   :status "partial" :note "Whole-word and side minima are inherited per inline run and apply to dictionary opportunities and explicit soft hyphens, including beside floats."
+   :refs ["D1325" "D1332" "SPEC.md"]}
+  {:name "Custom hyphen strings and line controls" :properties "hyphenate-character|hyphenate-limit-lines|hyphenate-limit-zone"
+   :status "partial" :note "The line fitter measures and paints authored hyphen strings, caps consecutive hyphenated lines, and resolves the zone against each line's available inline space."
+   :refs ["D1332" "SPEC.md"]}
   {:name "Initial-letter layout" :properties "initial-letter"
    :status "partial" :note "Horizontal alphabetic ::first-letter supports cap-height sizing, drop and raise keywords, explicit sink, and following-line exclusions within the paragraph."
    :refs ["D1328" "SPEC.md"]}

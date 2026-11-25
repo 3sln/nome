@@ -8,11 +8,12 @@ use crate::nome::lengthplans::*;
 use crate::nome::modelmeta::*;
 use crate::nome::sizing::*;
 use crate::nome::tabledata::*;
+use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 use crate::nome::wm::*;
 
 pub(crate) fn mp_add(mut model: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, slot: i32, key: i32, basis: i32, mut plans: &mut crate::port::Cells) -> i32 {
-    let p: i32 = lp_find(lens, (el * 36) + slot);
+    let p: i32 = lp_find(lens, (el * ul_plan_count()) + slot);
     if p < 0 {
         return 0;
     }
@@ -34,7 +35,7 @@ pub fn mp_auto_min(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) 
     return 0;
 }
 pub fn mp_attach(mut model: &mut crate::port::Cells, lens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32, r#box: i32, count: i32, mode: i32, used: i32, outer: i32, inner: i32) -> i32 {
-    if lp_has_node(lens, el, 36) == 0 {
+    if lp_has_node(lens, el, ul_plan_count()) == 0 {
         return 0;
     }
     let row: i32 = r#box * td_model_stride();

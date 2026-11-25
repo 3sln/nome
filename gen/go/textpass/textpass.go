@@ -55,6 +55,7 @@ import (
 	"nome/usedtext"
 	"nome/wm"
 	"nome/wordcache"
+	"nome/words"
 	"nome/wspace"
 )
 
@@ -489,8 +490,11 @@ func TpLinkOf(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tel int32,
 	return -1
 }
 
-func tpHyphenSpan(cps *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, from int32, to int32, dict int32, limits *port.Cells) int32 {
+func tpHyphenSpan(cps *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, from int32, to int32, dict int32, limits *port.Cells, unrestricted int32) int32 {
 	limitsV := limits.V
+	if unrestricted == 1 {
+		return lines.LnHyphensIn(cps, word, dotted, got, out, from, to, dict, 1, 1, -1)
+	}
 	var leading int32 = hyphen.HyLeft(dict)
 	var trailing int32 = hyphen.HyRight(dict)
 	var whole int32 = -1
@@ -514,7 +518,7 @@ func tpHyphenSpan(cps *port.Cells, word *port.Cells, dotted *port.Cells, got *po
 	return lines.LnHyphensIn(cps, word, dotted, got, out, from, to, dict, leading, trailing, whole)
 }
 
-func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, cps *port.Cells, owner *port.Cells, t []byte, rows *port.Cells, el int32, out *port.Cells) int32 {
+func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, cps *port.Cells, owner *port.Cells, t []byte, rows *port.Cells, el int32, unrestricted int32, out *port.Cells) int32 {
 	cpsV := cps.V
 	ownerV := owner.V
 	// Merge adjacent runs of the same content language before word
@@ -542,7 +546,7 @@ func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 			}
 			if dict != next {
 				if dict >= 0 {
-					tpHyphenSpan(cps, word, dotted, got, out, from, i, dict, limits)
+					tpHyphenSpan(cps, word, dotted, got, out, from, i, dict, limits, unrestricted)
 				}
 				from = i
 				dict = next
@@ -552,9 +556,182 @@ func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		i += 1
 	}
 	if dict >= 0 {
-		tpHyphenSpan(cps, word, dotted, got, out, from, n, dict, limits)
+		tpHyphenSpan(cps, word, dotted, got, out, from, n, dict, limits, unrestricted)
 	}
 	return port.CellsLen(out)
+}
+
+func tpHyphenMark(face []byte, fi int32, size int32, upem int32, script int32, dir int32, chars *port.Cells, authored int32, placed *port.Cells) int32 {
+	charsV := chars.V
+	if authored == 0 {
+		var glyph int32 = para.PaHyphenGlyph(face)
+		if glyph < 0 {
+			return 0
+		}
+		port.CellsPush(placed, glyph+((fi+1)*shape.ShFaceUnit()))
+		port.CellsPush(placed, 0)
+		port.CellsPush(placed, 0)
+		return para.PaHyphenAdvance(face, glyph, size, upem)
+	}
+	if int32(len(charsV)) == 0 {
+		return 0
+	}
+	var shaped *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	var norm *port.Cells = port.NewCells()
+	var work *port.Cells = port.NewCells()
+	var plan *port.Cells = port.NewCells()
+	var pen int32 = 0
+	var i int32 = 0
+	shape.ShDefaultFeatures(want)
+	shape.ShShape(face, chars, script, shape.ShTagDfltLang(), want, shaped, norm, work, plan, dir)
+	for i < shape.ShBufferLen(shaped) {
+		if shape.ShHiddenAt(shaped, i) == 0 {
+			var glyph int32 = shape.ShGlyphAt(shaped, i)
+			var x int32 = lu.LuScale(pen+shape.ShXOffsetAt(shaped, i), size, upem)
+			var y int32 = lu.LuScale(shape.ShYOffsetAt(shaped, i), size, upem)
+			port.CellsPush(placed, glyph+((fi+1)*shape.ShFaceUnit()))
+			port.CellsPush(placed, x)
+			port.CellsPush(placed, y)
+		}
+		pen += shape.ShAdvanceAt(shaped, i)
+		i += 1
+	}
+	return lu.LuScale(pen, size, upem)
+}
+
+func tpHyphenPointStyle(boxes *port.Cells, nodes *port.Cells, owner *port.Cells, i int32, paragraph int32) int32 {
+	ownerV := owner.V
+	var b int32 = ownerV[i]
+	var el int32 = para.PaOwnerEl(boxes, nodes, b)
+	if el >= 0 {
+		return el
+	}
+	return paragraph
+}
+
+func tpHyphenShareMark(memo *port.Cells, faces [][]byte, t []byte, rows *port.Cells, element int32, owner int32, face int32, pointSize int32, script int32, dir int32, glyphs *port.Cells, marks *port.Cells, advances *port.Cells, last *port.Cells) int32 {
+	if port.CellsLen(last) == 5 {
+		if (port.CellsAt(last, 0) == owner) && (port.CellsAt(last, 1) == face) {
+			if (port.CellsAt(last, 2) == pointSize) && (port.CellsAt(last, 3) == script) {
+				if port.CellsAt(last, 4) == dir {
+					return port.CellsLen(advances)
+				}
+			}
+		}
+	}
+	var chars *port.Cells = port.NewCells()
+	var authored int32 = usedtext.UtHyphenateString(t, rows, element, chars)
+	var first int32 = port.CellsLen(glyphs)
+	var font []byte = (faces)[face]
+	var upem int32 = textfaces.TfUpem(memo, face)
+	var width int32 = tpHyphenMark(font, face, pointSize, upem, script, dir, chars, authored, glyphs)
+	var end int32 = port.CellsLen(glyphs)
+	port.CellsPush(marks, owner)
+	port.CellsPush(marks, first)
+	port.CellsPush(marks, end)
+	port.CellsPush(advances, width)
+	port.CellsDrop(last, 0)
+	port.CellsPush(last, owner)
+	port.CellsPush(last, face)
+	port.CellsPush(last, pointSize)
+	port.CellsPush(last, script)
+	port.CellsPush(last, dir)
+	return port.CellsLen(advances)
+}
+
+func tpHyphenControlPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, chface *port.Cells, csizes *port.Cells, scripts *port.Cells, levels *port.Cells, paragraph int32, automatic *port.Cells, points *port.Cells, marks *port.Cells, glyphs *port.Cells, advances *port.Cells) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
+	chfaceV := chface.V
+	csizesV := csizes.V
+	scriptsV := scripts.V
+	levelsV := levels.V
+	automaticV := automatic.V
+	var n int32 = int32(len(cpsV))
+	var automaticCount int32 = int32(len(automaticV))
+	var scriptCount int32 = int32(len(scriptsV))
+	var levelCount int32 = int32(len(levelsV))
+	var limits *port.Cells = port.NewCells()
+	var markKey *port.Cells = port.NewCells()
+	var word int32 = 0
+	var autoIndex int32 = 0
+	var scriptAt int32 = 0
+	var lastStyle int32 = -1
+	var mode int32 = lines.LnHyManual()
+	var dictionary int32 = -1
+	port.CellsFill(points, n, 0)
+	for word < n {
+		var end int32 = words.WbNext(cps, word)
+		var total int32 = lines.LnHyphenCharacters(cps, word, end)
+		var i int32 = word
+		var hasSoft int32 = 0
+		var prefix int32 = 0
+		for (i < end) && (hasSoft == 0) {
+			if cpsV[i] == 173 {
+				hasSoft = 1
+			}
+			i += 1
+		}
+		i = word
+		for i < end {
+			var cp int32 = cpsV[i]
+			var after int32 = i + 1
+			var autoPoint int32 = 0
+			if autoIndex < automaticCount {
+				if automaticV[autoIndex] == after {
+					autoIndex += 1
+					autoPoint = 1
+				}
+			}
+			prefix += lines.LnHyphenUnit(cp)
+			if (cp == 173) || ((autoPoint == 1) && (hasSoft == 0)) {
+				var style int32 = tpHyphenPointStyle(boxes, nodes, owner, i, paragraph)
+				var suffix int32 = total - prefix
+				var leadMin int32 = 1
+				var tailMin int32 = 1
+				var allowed int32 = 0
+				if style != lastStyle {
+					usedtext.UtHyphenLimits(t, rows, style, limits)
+					dictionary = usedtext.UtHyphenLanguage(nodes, attrs, text, style)
+					mode = usedtext.UtHyphens(t, rows, style)
+					lastStyle = style
+				}
+				if cp == 173 {
+					if mode != lines.LnHyNone() {
+						allowed = 1
+					}
+				} else if (mode == lines.LnHyAuto()) && (dictionary >= 0) {
+					allowed = 1
+					leadMin = hyphen.HyLeft(dictionary)
+					tailMin = hyphen.HyRight(dictionary)
+				}
+				if allowed == 1 {
+					if lines.LnHyphenMinima(limits, prefix, suffix, leadMin, tailMin) == 1 {
+						var b int32 = ownerV[i]
+						var face int32 = chfaceV[i]
+						var size int32 = csizesV[i]
+						var otScript int32 = script.ScTagDflt()
+						var direction int32 = 0
+						for ((scriptAt + 1) < scriptCount) && (scriptsV[scriptAt] <= i) {
+							scriptAt += 2
+						}
+						if (scriptAt + 1) < scriptCount {
+							otScript = script.ScOtTag(scriptsV[scriptAt+1])
+						}
+						if i < levelCount {
+							direction = levelsV[i] % 2
+						}
+						var mark int32 = tpHyphenShareMark(memo, faces, t, rows, style, b, face, size, otScript, direction, glyphs, marks, advances, markKey)
+						port.CellsSet(points, i, mark)
+					}
+				}
+			}
+			i = after
+		}
+		word = end
+	}
+	return port.CellsLen(advances)
 }
 
 func TpLangDflt() int32 {
@@ -1472,13 +1649,16 @@ func TpLineBaseline(lbase *port.Cells, lbat *port.Cells, lbw *port.Cells, lbv *p
 	return lbaseV[i]
 }
 
-func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32, clamped int32, initial *port.Cells) int32 {
+func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32, clamped int32, initial *port.Cells) int32 {
 	ownerV := owner.V
 	levelsV := levels.V
 	bstartV := bstart.V
 	bavailV := bavail.V
 	cumV := cum.V
 	hflagsV := hflags.V
+	hmarksV := hmarks.V
+	hglyphsV := hglyphs.V
+	hadvancesV := hadvances.V
 	bfaceV := bface.V
 	seenV := seen.V
 	textsV := texts.V
@@ -1739,7 +1919,29 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 							}
 						}
 						if i < int32(len(hflagsV)) {
-							if hflagsV[i] == 1 {
+							if int32(len(hmarksV)) > 0 {
+								var marker int32 = hflagsV[i]
+								if marker > 0 {
+									var markRow int32 = (marker - 1) * 3
+									if hmarksV[markRow] == tb {
+										var first int32 = hmarksV[markRow+1]
+										var end int32 = hmarksV[markRow+2]
+										var lw int32 = lines.LnLineWidth(out, i)
+										var startX int32 = (lx + lw) - hadvancesV[marker-1]
+										for first < end {
+											port.CellsPush(run, hglyphsV[first])
+											port.CellsPush(run, startX+hglyphsV[first+1])
+											port.CellsPush(run, ly-hglyphsV[first+2])
+											if featureMode == 1 {
+												port.CellsPush(metadata, 0)
+												port.CellsPush(metadata, 0)
+											}
+											nn += 1
+											first += 3
+										}
+									}
+								}
+							} else if hflagsV[i] == 1 {
 								if hglyph >= 0 {
 									var lend int32 = lines.LnLineEnd(out, i)
 									if lend > 0 {
@@ -2117,6 +2319,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var ob int32 = 0
 	var letterActive int32 = 0
 	var characterJustify int32 = 0
+	var softHyphen int32 = 0
 	if initialFrom >= 0 {
 		var ibox int32 = port.CellsAt(owner, initialFrom)
 		for (initialTo < port.CellsLen(owner)) && (port.CellsAt(owner, initialTo) == ibox) {
@@ -2152,6 +2355,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		}
 		var cp int32 = port.CellsAt(cps, i)
 		var edgeEl int32 = boxtree.BxAt(boxes, port.CellsAt(owner, i), boxtree.BfEl())
+		if cp == 173 {
+			softHyphen = 1
+		}
 		if (edgeEl >= 0) && (dom.NodeAt(nodes, edgeEl, dom.NfKind()) == dom.NkElement()) {
 			if (cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292))) {
 				port.CellsPush(letters, 0)
@@ -2276,21 +2482,54 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var spots *port.Cells = port.NewCells()
 	var banded int32 = 0
 	var hflags *port.Cells = port.NewCells()
+	var hmarks *port.Cells = port.NewCells()
+	var hglyphs *port.Cells = port.NewCells()
+	var hadvances *port.Cells = port.NewCells()
 	var hglyph int32 = -1
 	var hyw int32 = 0
 	var hmode int32 = usedtext.UtHyphens(t, rows, el)
+	var lineLimit int32 = -1
+	var zonePlan int32 = -1
+	var controlled int32 = 0
+	if (softHyphen == 1) || (hmode == lines.LnHyAuto()) {
+		if usedtext.UtSparseCount(rows, usedtext.UsHyphenateLimitLines()) > 0 {
+			lineLimit = usedtext.UtHyphenateLines(t, rows, el)
+		}
+		if usedtext.UtSparseCount(rows, usedtext.UsHyphenateLimitZone()) > 0 {
+			zonePlan = usedlen.UlHyphenZonePlan(lens, el)
+		}
+		if (softHyphen == 1) || ((lineLimit >= 0) || (zonePlan >= 0)) {
+			controlled = 1
+		}
+		if (usedtext.UtSparseCount(rows, usedtext.UsHyphenateCharacter()) > 0) || (usedtext.UtSparseCount(rows, usedtext.UsHyphenateLimitChars()) > 0) {
+			controlled = 1
+		}
+	}
+	if controlled == 1 {
+		var automatic *port.Cells = port.NewCells()
+		var points *port.Cells = port.NewCells()
+		var rawBreaks *port.Cells = port.NewCells()
+		if hmode == lines.LnHyAuto() {
+			tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic)
+		}
+		tpHyphenControlPoints(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, points, hmarks, hglyphs, hadvances)
+		lines.LnFitHyphensControlled(cps, buf, lx, points, hadvances, avail, indent, lineLimit, lens, zonePlan, flts, lh, rawBreaks, spots)
+		count = para.PaUnpackHyphenLines(rawBreaks, out, hflags)
+	}
 	// BESIDE A FLOAT (P3.13 S4): the last round's bands for
 	// this paragraph, mirrored by its OWN direction (D1018),
 	// each line its own room and start, `lh` the height a
 	// line is assumed to be when its band is asked.
 	if port.CellsLen(flts) > 0 {
 		banded = 1
-		count = para.PaLinesBandX(cps, buf, lx, avail, out, indent, flts, spots, 0, lh)
+		if controlled == 0 {
+			count = para.PaLinesBandX(cps, buf, lx, avail, out, indent, flts, spots, 0, lh)
+		}
 	}
 	// ONE FIT A PARAGRAPH (D1098): the plain one only where
 	// neither the bands nor `hyphens` break it instead --
 	// each of those writes `out` afresh.
-	if banded == 0 {
+	if (banded == 0) && (controlled == 0) {
 		if hmode == lines.LnHyManual() {
 			count = para.PaLinesIndentX(cps, buf, lx, avail, out, indent)
 		}
@@ -2298,11 +2537,11 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// `hyphens` (D894): `auto` adds P3.12's patterns where
 	// the language is one there are patterns for, `none`
 	// takes the author's soft hyphens away. Not banded.
-	if hmode != lines.LnHyManual() {
+	if (hmode != lines.LnHyManual()) && (controlled == 0) {
 		if banded == 0 {
 			var hyps *port.Cells = port.NewCells()
 			if hmode == lines.LnHyAuto() {
-				if tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, hyps) > 0 {
+				if tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, 0, hyps) > 0 {
 					var hsize int32 = usedlen.UlFontSize(sizes, el, root)
 					hglyph = para.PaHyphenGlyph((faces)[pface])
 					if hsize > 0 {
@@ -2316,7 +2555,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// A TAB ON A WRAPPED LINE (D936) is measured again from
 	// its line's start, and where that moved an advance the
 	// lines are broken once more -- unless hyphenated.
-	if tabw > 0 {
+	if (tabw > 0) && (controlled == 0) {
 		if banded == 0 {
 			if para.PaRetab(cps, buf, out, tabw, half, indent) > 0 {
 				if hmode == lines.LnHyManual() {
@@ -2341,7 +2580,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 			if count > 1 {
 				return TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, lines.LnLineEnd(out, 0), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMin()), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMax()))
 			}
-		} else if (banded == 0) && (hmode == lines.LnHyManual()) {
+		} else if (controlled == 0) && ((banded == 0) && (hmode == lines.LnHyManual())) {
 			lines.LnFitCutX(cps, buf, lx, avail, out, 0, lines.LnOwNormal(), indent, cut)
 			count = lines.LnLineCount(out)
 		}
@@ -2384,8 +2623,13 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		}
 		width = lines.LnPaintWidthX(cps, buf, painted, from, to, paintRoom)
 		if paintLine < port.CellsLen(hflags) {
-			if port.CellsAt(hflags, paintLine) == 1 {
-				width += hyw
+			var mark int32 = port.CellsAt(hflags, paintLine)
+			if mark > 0 {
+				if port.CellsLen(hadvances) > 0 {
+					width += port.CellsAt(hadvances, mark-1)
+				} else {
+					width += hyw
+				}
 			}
 		}
 		port.CellsSet(out, (paintLine*3)+2, width)
@@ -2394,10 +2638,10 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if port.CellsLen(consumed) > 0 {
 		textcursor.TcxTrace(boxes, consumed, owner, out, b, trace)
 	}
-	return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode, clamped, initial)
+	return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode, clamped, initial)
 }
 
-func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32, wrote *port.Cells, up *port.Cells, traced int32, rects *port.Cells, featureMode int32, clamped int32, initial *port.Cells) int32 {
+func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, wrote *port.Cells, up *port.Cells, traced int32, rects *port.Cells, featureMode int32, clamped int32, initial *port.Cells) int32 {
 	lnsV := lns.V
 	autoV := auto.V
 	lastBaseV := lastBase.V
@@ -2542,7 +2786,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		hasColour = 1
 	}
 	if hasColour == 1 {
-		TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial)
+		TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial)
 	}
 	return 1
 }

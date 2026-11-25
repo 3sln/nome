@@ -1061,16 +1061,7 @@
         (set line (+ line 1))))
     (return changed)))
 
-(defn ^:pub ^I32 pa-lines-hyphenated-x [^Cells para ^Cells buf ^Cells lx ^I32 avail
-                                      ^Cells hyps ^I32 hyw ^I32 mode
-                                      ^:mut ^Cells raw ^:mut ^Cells out
-                                      ^:mut ^Cells flags ^I32 indent]
-  (comment "`ln-fit-hyphens`' lines (D894), which are FOUR cells -- the")
-  (comment "fourth says the line ends mid-word -- as the THREE every")
-  (comment "`ln-line-*` reader expects, the flags beside them in `flags`. The")
-  (comment "width already counts the hyphen. Answers the line count.")
-  (comment "The first line is `indent` narrower (D899).")
-  (ln-fit-hyphens-ti-x para buf lx avail hyps hyw mode raw indent)
+(defn ^:pub ^I32 pa-unpack-hyphen-lines [^Cells raw ^:mut ^Cells out ^:mut ^Cells flags]
   (cells-drop out 0)
   (cells-drop flags 0)
   (let [^I32 n (quot (cells-len raw) 4)
@@ -1082,6 +1073,18 @@
           (cells-push flags (cells-at raw (+ (* i 4) 3)))
           (set i (+ i 1))))
     (return n)))
+
+(defn ^:pub ^I32 pa-lines-hyphenated-x [^Cells para ^Cells buf ^Cells lx ^I32 avail
+                                      ^Cells hyps ^I32 hyw ^I32 mode
+                                      ^:mut ^Cells raw ^:mut ^Cells out
+                                      ^:mut ^Cells flags ^I32 indent]
+  (comment "`ln-fit-hyphens`' lines (D894), which are FOUR cells -- the")
+  (comment "fourth says the line ends mid-word -- as the THREE every")
+  (comment "`ln-line-*` reader expects, the flags beside them in `flags`. The")
+  (comment "width already counts the hyphen. Answers the line count.")
+  (comment "The first line is `indent` narrower (D899).")
+  (ln-fit-hyphens-ti-x para buf lx avail hyps hyw mode raw indent)
+  (return (pa-unpack-hyphen-lines raw out flags)))
 
 (defn ^:pub ^I32 pa-lines-hyphenated [^Cells para ^Cells buf ^I32 avail
                                       ^Cells hyps ^I32 hyw ^I32 mode

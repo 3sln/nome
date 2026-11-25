@@ -1280,6 +1280,22 @@ func PaRetab(text *port.Cells, buf *port.Cells, out *port.Cells, tabw int32, hal
 	return changed
 }
 
+func PaUnpackHyphenLines(raw *port.Cells, out *port.Cells, flags *port.Cells) int32 {
+	rawV := raw.V
+	port.CellsDrop(out, 0)
+	port.CellsDrop(flags, 0)
+	var n int32 = int32(len(rawV)) / 4
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(out, rawV[i*4])
+		port.CellsPush(out, rawV[(i*4)+1])
+		port.CellsPush(out, rawV[(i*4)+2])
+		port.CellsPush(flags, rawV[(i*4)+3])
+		i += 1
+	}
+	return n
+}
+
 func PaLinesHyphenatedX(para *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, raw *port.Cells, out *port.Cells, flags *port.Cells, indent int32) int32 {
 	// `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
 	// fourth says the line ends mid-word -- as the THREE every
@@ -1287,18 +1303,7 @@ func PaLinesHyphenatedX(para *port.Cells, buf *port.Cells, lx *port.Cells, avail
 	// width already counts the hyphen. Answers the line count.
 	// The first line is `indent` narrower (D899).
 	lines.LnFitHyphensTiX(para, buf, lx, avail, hyps, hyw, mode, raw, indent)
-	port.CellsDrop(out, 0)
-	port.CellsDrop(flags, 0)
-	var n int32 = port.CellsLen(raw) / 4
-	var i int32 = 0
-	for i < n {
-		port.CellsPush(out, port.CellsAt(raw, i*4))
-		port.CellsPush(out, port.CellsAt(raw, (i*4)+1))
-		port.CellsPush(out, port.CellsAt(raw, (i*4)+2))
-		port.CellsPush(flags, port.CellsAt(raw, (i*4)+3))
-		i += 1
-	}
-	return n
+	return PaUnpackHyphenLines(raw, out, flags)
 }
 
 func PaLinesHyphenated(para *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, raw *port.Cells, out *port.Cells, flags *port.Cells, indent int32) int32 {

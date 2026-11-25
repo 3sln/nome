@@ -8750,6 +8750,73 @@ func main() {
 		fmt.Sprint(spanishLimit("15", "extraordinario"), spanishLimit("14", "extraordinario")), "1 2")
 	check("hyphenate-limit-chars excludes a combining mark from the word length",
 		fmt.Sprint(spanishLimit("15", "extraordinarió"), spanishLimit("14", "extraordinarió")), "1 2")
+	// CSS Text 4 §6.3.2–6.3.5. Count the marks on the first visible line
+	// in the same configured face the document uses.
+	{
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/hyphen/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		engine := nomeapi.New(cfg)
+		medium := nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
+		marks := func(css, body string, cp int32) int {
+			doc := engine.Expand(`<!doctype html><style>` + fontCSS +
+				`body{margin:0}p{font:16px/20px A;margin:0;width:65px}</style><p lang=en style="` +
+				css + `">` + body + `</p>`)
+			doc.Resolve(engine)
+			projection := engine.Project(doc, medium)
+			tape := port.NewCells()
+			projection.DisplayList(engine, doc, 0, tape)
+			want := cmap.GlyphFor(realFont, cp)
+			var firstY int32
+			foundY := false
+			count := 0
+			for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+				if displaylist.DlOp(tape, at) != displaylist.DlGlyphs() && displaylist.DlOp(tape, at) != 29 {
+					continue
+				}
+				for i := int32(0); i < displaylist.DlGlyphCount(tape, at); i++ {
+					y := displaylist.DlGlyphY(tape, at, i)
+					if !foundY || y < firstY {
+						firstY, foundY, count = y, true, 0
+					}
+					if y == firstY && displaylist.DlGlyphId(tape, at, i) == want {
+						count++
+					}
+				}
+			}
+			return count
+		}
+		check("hyphenation controls: custom string is printed at automatic breaks",
+			fmt.Sprint(marks(`hyphens:auto;hyphenate-character:'=='`, "hyphenation", '=')), "2")
+		check("hyphenation controls: custom string is printed at a soft hyphen",
+			fmt.Sprint(marks(`width:42px;hyphenate-character:'=='`, "AB&shy;CDEF", '=')), "2")
+		check("hyphenation controls: zero successive lines suppresses automatic breaks",
+			fmt.Sprint(linesOf(`<p lang=en style="width:40px;hyphens:auto;hyphenate-limit-lines:0">hyphenation</p>`)), "1")
+		check("hyphenation controls: a percent zone suppresses pulling the next word",
+			fmt.Sprint(
+				marks(`hyphens:auto;hyphenate-character:'=';hyphenate-limit-zone:0`, "A hyphenation", '='),
+				marks(`hyphens:auto;hyphenate-character:'=';hyphenate-limit-zone:90%`, "A hyphenation", '=')),
+			"1 0")
+		check("hyphenation controls: the inline run supplies the character limits",
+			fmt.Sprint(linesOf(`<p lang=es style="font:16px monospace;width:80px;hyphens:auto"><span style="hyphenate-limit-chars:15">extraordinario</span></p>`)), "1")
+		softLimit := func(value string) int {
+			return linesOf(`<p style="font:16px monospace;width:42px;hyphenate-limit-chars:` + value + `">AB&shy;CDEF</p>`)
+		}
+		check("hyphenation controls: soft hyphen honors word, prefix and suffix limits",
+			fmt.Sprint(softLimit("7"), softLimit("6 2 4"), softLimit("6 3 3"), softLimit("6 1 5")), "1 2 1 1")
+		check("hyphenation controls: none keeps visible hyphens as natural wraps",
+			fmt.Sprint(linesOf(`<p style="font:16px monospace;width:42px;hyphens:none">AB&#8208;CDEF</p>`),
+				linesOf(`<p style="font:16px monospace;width:42px;hyphens:none">AB&shy;CDEF</p>`)),
+			"2 1")
+		successive := func(value string) int {
+			return linesOf(`<p style="font:16px monospace;width:42px;hyphenate-limit-lines:` +
+				value + `">AB&shy;CD&shy;EF&shy;GH<br>AB&shy;CD&shy;EF</p>`)
+		}
+		check("hyphenation controls: a non-hyphenated line resets the successive limit",
+			fmt.Sprint(successive("no-limit"), successive("1")), "5 4")
+	}
 	// AND A HYPHENATED PARAGRAPH KEEPS ITS INDENT (D899): `ln-fit-hyphens` had
 	// no first-line indent, so the first line was fitted to the whole column
 	// and then drawn `text-indent` further in -- past the column's end.
@@ -12167,7 +12234,7 @@ func main() {
 			check("bidi: a decoration is drawn once per visual piece, not spanning the gap",
 				fmt.Sprint(len(xs)), "2")
 			check("bidi: and the two pieces do not touch -- א's glyph sits in the gap",
-				fmt.Sprint(xs[0] != xs[1]), "true")
+					fmt.Sprint(xs[0] != xs[1]), "true")
 			check("bidi: and an ltr control still draws a single stroke",
 				fmt.Sprint(len(strokeXs(dtDoc(`<p>ab <u>cd</u></p>`)))), "1")
 			// THE SAME SPLIT, A LINK: `<a>`'s own glyphs are `ב c`, split by

@@ -1127,11 +1127,9 @@ func main() {
 		fitMode(shy, narrow, lines.LnHyNone()), "hy­phenation")
 	hcheck("and `none` finds no patterns either",
 		fitMode("hyphenation", narrow, lines.LnHyNone()), "hyphenation")
-	// A REAL HYPHEN IS SUPPRESSED TOO, because CSS says "characters", and
-	// a SPACE is not one of them -- `none` stops words being broken, not
-	// lines being made.
-	hcheck("`none` suppresses a written hyphen as well",
-		fitMode("co\u2010operate", narrow, lines.LnHyNone()), "co\u2010operate")
+	// CSS Text 4 §6.3.1 keeps ordinary wrap opportunities after visible hyphens.
+	hcheck("`none` keeps the wrap after a visible hyphen",
+		fitMode("co\u2010operate", narrow, lines.LnHyNone()), "co\u2010 | operate")
 	hcheck("but a space still breaks under `none`",
 		fitMode("aa bb", 1, lines.LnHyNone()), "aa  | bb")
 

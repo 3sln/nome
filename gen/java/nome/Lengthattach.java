@@ -6,7 +6,7 @@ package nome;
 
 public final class Lengthattach {
     public static int mpAdd(nome.Port.Cells model, nome.Port.Cells lens, int el, int slot, int key, int basis, nome.Port.Cells plans) {
-        int p = Lengthplans.lpFind(lens, (el * 36) + slot);
+        int p = Lengthplans.lpFind(lens, (el * Usedlen.ulPlanCount()) + slot);
         if (p < 0) {
             return 0;
         }
@@ -28,7 +28,7 @@ public final class Lengthattach {
         return 0;
     }
     public static int mpAttach(nome.Port.Cells model, nome.Port.Cells lens, byte[] t, nome.Port.Cells rows, int el, int box, int count, int mode, int used, int outer, int inner) {
-        if (Lengthplans.lpHasNode(lens, el, 36) == 0) {
+        if (Lengthplans.lpHasNode(lens, el, Usedlen.ulPlanCount()) == 0) {
             return 0;
         }
         int row = box * Tabledata.tdModelStride();

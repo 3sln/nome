@@ -20,6 +20,7 @@ import (
 	"nome/para"
 	"nome/port"
 	"nome/props"
+	"nome/sheet"
 	"nome/valuelist"
 	"nome/wm"
 )
@@ -728,7 +729,7 @@ func UsContainerName() int32 {
 	return 183
 }
 
-func usHyphenateLimitChars() int32 {
+func UsHyphenateLimitChars() int32 {
 	return 184
 }
 
@@ -740,11 +741,32 @@ func UsFloatReference() int32 {
 	return 186
 }
 
+func UsHyphenateCharacter() int32 {
+	return 187
+}
+
+func UsHyphenateLimitLines() int32 {
+	return 188
+}
+
+func UsHyphenateLimitZone() int32 {
+	return 189
+}
+
 func UtExtraCount() int32 {
-	return 54
+	return 57
 }
 
 func UtExtraProp(field int32) int32 {
+	if field == 54 {
+		return props.PropHyphenateCharacter()
+	}
+	if field == 55 {
+		return props.PropHyphenateLimitLines()
+	}
+	if field == 56 {
+		return props.PropHyphenateLimitZone()
+	}
 	if field == 0 {
 		return props.PropWordBreak()
 	}
@@ -908,6 +930,15 @@ func UtExtraProp(field int32) int32 {
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropHyphenateCharacter() {
+		return 54
+	}
+	if prop == props.PropHyphenateLimitLines() {
+		return 55
+	}
+	if prop == props.PropHyphenateLimitZone() {
+		return 56
+	}
 	if prop == props.PropAppearance() {
 		return 37
 	}
@@ -1524,7 +1555,7 @@ func UtSparseBase() int32 {
 }
 
 func UtSparseWidth() int32 {
-	return 59
+	return 62
 }
 
 func UtSparseEnd(rows *port.Cells) int32 {
@@ -2453,6 +2484,36 @@ func UtInteger(t []byte, rows *port.Cells, el int32, slot int32) int64 {
 	return utSpanInteger(t, UtFrom(t, rows, el, slot), UtTo(t, rows, el, slot))
 }
 
+func UtHyphenateString(t []byte, rows *port.Cells, el int32, out *port.Cells) int32 {
+	rowsV := rows.V
+	port.CellsDrop(out, 0)
+	var at int32 = UtAt(rows, el, UsHyphenateCharacter())
+	if at < 0 {
+		return 0
+	}
+	var from int32 = rowsV[at]
+	var to int32 = from + rowsV[at+1]
+	var toks *port.Cells = port.NewCells()
+	var i int32 = 0
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	for i < port.CellsLen(toks) {
+		if port.CellsAt(toks, i) == csstokens.CtString() {
+			sheet.RefDecode(t, toks, i, out)
+			return 1
+		}
+		i += 3
+	}
+	return 0
+}
+
+func UtHyphenateLines(t []byte, rows *port.Cells, el int32) int32 {
+	var value int64 = UtInteger(t, rows, el, UsHyphenateLimitLines())
+	if (value < int64(0)) || (value > int64(2147483647)) {
+		return -1
+	}
+	return int32(value)
+}
+
 func UtInitialLetter(t []byte, rows *port.Cells, el int32, out *port.Cells) int32 {
 	rowsV := rows.V
 	// Append the size in CSS number units and the whole-line sink.
@@ -2540,7 +2601,7 @@ func UtHyphenLimits(t []byte, rows *port.Cells, el int32, limits *port.Cells) in
 	rowsV := rows.V
 	// CSS Text 4 6.3.4: whole word, prefix and suffix, with -1 for auto.
 	// An omitted third value repeats the second.
-	var row int32 = UtAt(rows, el, usHyphenateLimitChars())
+	var row int32 = UtAt(rows, el, UsHyphenateLimitChars())
 	port.CellsDrop(limits, 0)
 	if row >= 0 {
 		var from int32 = rowsV[row]

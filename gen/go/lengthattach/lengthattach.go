@@ -12,12 +12,13 @@ import (
 	"nome/port"
 	"nome/sizing"
 	"nome/tabledata"
+	"nome/usedlen"
 	"nome/usedtext"
 	"nome/wm"
 )
 
 func mpAdd(model *port.Cells, lens *port.Cells, el int32, slot int32, key int32, basis int32, plans *port.Cells) int32 {
-	var p int32 = lengthplans.LpFind(lens, (el*36)+slot)
+	var p int32 = lengthplans.LpFind(lens, (el*usedlen.UlPlanCount())+slot)
 	if p < 0 {
 		return 0
 	}
@@ -41,7 +42,7 @@ func MpAutoMin(t []byte, rows *port.Cells, el int32, slot int32) int32 {
 }
 
 func MpAttach(model *port.Cells, lens *port.Cells, t []byte, rows *port.Cells, el int32, box int32, count int32, mode int32, used int32, outer int32, inner int32) int32 {
-	if lengthplans.LpHasNode(lens, el, 36) == 0 {
+	if lengthplans.LpHasNode(lens, el, usedlen.UlPlanCount()) == 0 {
 		return 0
 	}
 	var row int32 = box * tabledata.TdModelStride()

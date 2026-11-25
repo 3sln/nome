@@ -533,7 +533,7 @@ public static class Usedtext {
     public static int UsContainerName() {
         return 183;
     }
-    internal static int UsHyphenateLimitChars() {
+    public static int UsHyphenateLimitChars() {
         return 184;
     }
     public static int UsInitialLetter() {
@@ -542,10 +542,28 @@ public static class Usedtext {
     public static int UsFloatReference() {
         return 186;
     }
+    public static int UsHyphenateCharacter() {
+        return 187;
+    }
+    public static int UsHyphenateLimitLines() {
+        return 188;
+    }
+    public static int UsHyphenateLimitZone() {
+        return 189;
+    }
     public static int UtExtraCount() {
-        return 54;
+        return 57;
     }
     public static int UtExtraProp(int field) {
+        if (field == 54) {
+            return Props.PropHyphenateCharacter();
+        }
+        if (field == 55) {
+            return Props.PropHyphenateLimitLines();
+        }
+        if (field == 56) {
+            return Props.PropHyphenateLimitZone();
+        }
         if (field == 0) {
             return Props.PropWordBreak();
         }
@@ -708,6 +726,15 @@ public static class Usedtext {
         return Props.PropColumnSpan();
     }
     public static int UtExtraField(int prop) {
+        if (prop == Props.PropHyphenateCharacter()) {
+            return 54;
+        }
+        if (prop == Props.PropHyphenateLimitLines()) {
+            return 55;
+        }
+        if (prop == Props.PropHyphenateLimitZone()) {
+            return 56;
+        }
         if (prop == Props.PropAppearance()) {
             return 37;
         }
@@ -1319,7 +1346,7 @@ public static class Usedtext {
         return 128;
     }
     public static int UtSparseWidth() {
-        return 59;
+        return 62;
     }
     public static int UtSparseEnd(nome.Port.Cells rows) {
         int n = nome.Port.CellsLen(rows);
@@ -2178,6 +2205,33 @@ public static class Usedtext {
     }
     public static long UtInteger(byte[] t, nome.Port.Cells rows, int el, int slot) {
         return UtSpanInteger(t, UtFrom(t, rows, el, slot), UtTo(t, rows, el, slot));
+    }
+    public static int UtHyphenateString(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        int at = UtAt(rows, el, UsHyphenateCharacter());
+        if (at < 0) {
+            return 0;
+        }
+        int from = nome.Port.CellsAt(rows, at);
+        int to = from + nome.Port.CellsAt(rows, at + 1);
+        nome.Port.Cells toks = nome.Port.NewCells();
+        int i = 0;
+        Csstokens.CssTokenizeRange(toks, t, from, to);
+        while (i < nome.Port.CellsLen(toks)) {
+            if (nome.Port.CellsAt(toks, i) == Csstokens.CtString()) {
+                Sheet.RefDecode(t, toks, i, @out);
+                return 1;
+            }
+            i += 3;
+        }
+        return 0;
+    }
+    public static int UtHyphenateLines(byte[] t, nome.Port.Cells rows, int el) {
+        long value = UtInteger(t, rows, el, UsHyphenateLimitLines());
+        if ((value < ((long) 0)) || (value > ((long) 2147483647))) {
+            return -1;
+        }
+        return (int) value;
     }
     public static int UtInitialLetter(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells @out) {
         // Append the size in CSS number units and the whole-line sink.

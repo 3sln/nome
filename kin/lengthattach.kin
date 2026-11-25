@@ -5,6 +5,7 @@
  [nome.modelmeta :refer [mm-create-at]]
  [nome.layoutplans :refer [mp-address mp-has]]
  [nome.lengthplans :refer [lp-has-node lp-find lp-copy]]
+ [nome.usedlen :refer [ul-plan-count]]
  [nome.tabledata :refer [td-model-stride]]
  [nome.usedtext :refer [ut-blank ut-word us-min-width us-min-height us-box-sizing us-overflow-x us-overflow-y us-position]]
  [nome.kwtable :refer [kwt-box-length kwt-box-sizing kwt-overflow kwt-positioned]]
@@ -13,7 +14,7 @@
  [nome.sizing :refer [sz-auto]]
  [kin.lang :refer [defn return let set while if do + - * < > >= == != and or bit-and bit-or]]))
 (defn ^I32 mp-add [^:mut ^Cells model ^Cells lens ^I32 el ^I32 slot ^I32 key ^I32 basis ^:mut ^Cells plans]
- (let [^I32 p (lp-find lens (+ (* el 36) slot))]
+ (let [^I32 p (lp-find lens (+ (* el (ul-plan-count)) slot))]
   (if (< p 0) (return 0))
   (let [^I32 at (lp-copy lens p model)]
    (if (< at 0) (return 0))
@@ -24,7 +25,7 @@
  (return 0))
 (defn ^:pub ^I32 mp-attach [^:mut ^Cells model ^Cells lens ^Blob t ^Cells rows
  ^I32 el ^I32 box ^I32 count ^I32 mode ^I32 used ^I32 outer ^I32 inner]
- (if (== (lp-has-node lens el 36) 0) (return 0))
+ (if (== (lp-has-node lens el (ul-plan-count)) 0) (return 0))
  (let [^I32 row (* box (td-model-stride)) ^Cells styles (new-cells) ^Cells plans (new-cells)
        ^:mut ^I32 flags 0 ^:mut ^I32 k 0 ^:mut ^I32 iw 19 ^:mut ^I32 bh 20
        ^:mut ^I32 ilo 21 ^:mut ^I32 ihi 22 ^:mut ^I32 blo 23 ^:mut ^I32 bhi 24

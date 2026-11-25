@@ -135,6 +135,10 @@ func UlCount() int32 {
 	return 36
 }
 
+func UlPlanCount() int32 {
+	return UlCount() + 1
+}
+
 func UlStride() int32 {
 	// Cells per (node, length slot): the sort, the value, and the
 	// split's three (D1039).
@@ -368,13 +372,41 @@ func ulCloseNode(t []byte, rows *port.Cells, sizes *port.Cells, um *port.Cells, 
 				port.CellsDrop(ops, 0)
 				var nt int32 = port.CellsLen(toks)
 				if cssvalues.ParseMathRange(prog, ops, t, toks, 0, nt) == 1 {
-					lengthplans.LpSave((el*UlCount())+k, ctx, prog, pool, keys)
+					lengthplans.LpSave((el*UlPlanCount())+k, ctx, prog, pool, keys)
 				}
 			}
 		}
 		k += 1
 	}
 	return 0
+}
+
+func ulCloseHyphenZone(t []byte, rows *port.Cells, sizes *port.Cells, um *port.Cells, el int32, root int32, vw int32, vh int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, ctx *port.Cells, pool *port.Cells, keys *port.Cells) int32 {
+	var slot int32 = usedtext.UsHyphenateLimitZone()
+	var at int32 = usedtext.UtAt(rows, el, slot)
+	if at < 0 {
+		return 0
+	}
+	var from int32 = ulFrom(t, rows, at)
+	var to int32 = ulTo(t, rows, at)
+	var writer int32 = usedtext.UtWriter(rows, el, slot)
+	var em int32 = UlFontSize(sizes, writer, root)
+	var key int32 = (el * UlPlanCount()) + UlCount()
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0)
+	UlUnitCtx(ctx, um, writer, em)
+	port.CellsDrop(prog, 0)
+	port.CellsDrop(ops, 0)
+	var n int32 = port.CellsLen(toks)
+	if cssvalues.ParseMathRange(prog, ops, t, toks, 0, n) == 1 {
+		return lengthplans.LpSave(key, ctx, prog, pool, keys)
+	}
+	return 0
+}
+
+func UlHyphenZonePlan(lens *port.Cells, el int32) int32 {
+	return lengthplans.LpFind(lens, (el*UlPlanCount())+UlCount())
 }
 
 func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, root int32, vw int32, vh int32) int32 {
@@ -396,6 +428,7 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	var first int32 = port.CellsLen(sizes)
 	var planPool *port.Cells = port.NewCells()
 	var planKeys *port.Cells = port.NewCells()
+	var zones int32 = usedtext.UtSparseCount(rows, usedtext.UsHyphenateLimitZone())
 	var e int32 = first
 	lengthplans.LpDetach(lens, planPool, planKeys)
 	// AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
@@ -434,7 +467,7 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 				port.CellsSet(lens, ldst+q, port.CellsAt(lens, lbase+q))
 				q += 1
 			}
-			lengthplans.LpAlias(planKeys, lrep, el, UlCount())
+			lengthplans.LpAlias(planKeys, lrep, el, UlPlanCount())
 			k = UlCount()
 		}
 		for k < UlCount() {
@@ -484,6 +517,9 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 		}
 		if late == 1 {
 			ulCloseNode(t, rows, sizes, um, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys)
+		}
+		if (zones != 0) && (lrep >= el) {
+			ulCloseHyphenZone(t, rows, sizes, um, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys)
 		}
 		el += 1
 	}
@@ -538,7 +574,7 @@ func UlLength(lens *port.Cells, el int32, k int32) int32 {
 }
 
 func UlDeferredValue(lens *port.Cells, el int32, k int32, basis int32, fallback int32) int32 {
-	var payload int32 = lengthplans.LpFind(lens, (el*UlCount())+k)
+	var payload int32 = lengthplans.LpFind(lens, (el*UlPlanCount())+k)
 	if payload < 0 {
 		return fallback
 	}
@@ -571,7 +607,7 @@ func UlUsedLineHeight(t []byte, rows *port.Cells, lens *port.Cells, sizes *port.
 	// `normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and
 	// multiplies the element's OWN font size -- CSS 2.1 §10.8.1 -- where
 	// a percentage is computed at its writer, like an `em`.
-	var payload int32 = lengthplans.LpFind(lens, (el*UlCount())+UlLineHeight())
+	var payload int32 = lengthplans.LpFind(lens, (el*UlPlanCount())+UlLineHeight())
 	if payload >= 0 {
 		if lengthplans.LpIsBranch(lens, payload) == 1 {
 			var writer int32 = usedtext.UtWriter(rows, el, usedtext.UsLineHeight())
@@ -686,7 +722,7 @@ func UlAlignShift(t []byte, rows *port.Cells, lens *port.Cells, el int32, size i
 	if align != linebox.LbLength() {
 		return 0
 	}
-	var payload int32 = lengthplans.LpFind(lens, (el*UlCount())+UlVerticalAlign())
+	var payload int32 = lengthplans.LpFind(lens, (el*UlPlanCount())+UlVerticalAlign())
 	if payload >= 0 {
 		if lengthplans.LpIsBranch(lens, payload) == 1 {
 			return UlDeferredValue(lens, el, UlVerticalAlign(), lh, 0)

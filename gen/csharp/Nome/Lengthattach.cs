@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Lengthattach {
     internal static int MpAdd(nome.Port.Cells model, nome.Port.Cells lens, int el, int slot, int key, int basis, nome.Port.Cells plans) {
-        int p = Lengthplans.LpFind(lens, (el * 36) + slot);
+        int p = Lengthplans.LpFind(lens, (el * Usedlen.UlPlanCount()) + slot);
         if (p < 0) {
             return 0;
         }
@@ -28,7 +28,7 @@ public static class Lengthattach {
         return 0;
     }
     public static int MpAttach(nome.Port.Cells model, nome.Port.Cells lens, byte[] t, nome.Port.Cells rows, int el, int box, int count, int mode, int used, int outer, int inner) {
-        if (Lengthplans.LpHasNode(lens, el, 36) == 0) {
+        if (Lengthplans.LpHasNode(lens, el, Usedlen.UlPlanCount()) == 0) {
             return 0;
         }
         int row = box * Tabledata.TdModelStride();

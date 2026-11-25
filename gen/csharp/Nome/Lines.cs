@@ -655,18 +655,47 @@ public static class Lines {
         }
         return 0;
     }
-    internal static int LnHyphenCharacters(nome.Port.Cells text, int from, int to) {
+    public static int LnHyphenUnit(int cp) {
+        if (cp == 173) {
+            return 0;
+        }
+        int cls = Uctable.UcClassOf(cp);
+        if ((cls != 6) && ((cls < 12) || (cls > 18))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int LnHyphenCharacters(nome.Port.Cells text, int from, int to) {
         // CSS Text 4 6.3.4 excludes nonspacing marks and punctuation.
         int i = from;
         int count = 0;
         while (i < to) {
-            int cls = Uctable.UcClassOf(nome.Port.CellsAt(text, i));
-            if ((cls != 6) && ((cls < 12) || (cls > 18))) {
-                count += 1;
-            }
+            count += LnHyphenUnit(nome.Port.CellsAt(text, i));
             i += 1;
         }
         return count;
+    }
+    public static int LnHyphenMinima(nome.Port.Cells limits, int prefix, int suffix, int defaultLeft, int defaultRight) {
+        int whole = 0;
+        int left = defaultLeft;
+        int right = defaultRight;
+        if (nome.Port.CellsLen(limits) > 0) {
+            if (nome.Port.CellsAt(limits, 0) >= 0) {
+                whole = nome.Port.CellsAt(limits, 0);
+            }
+            if (nome.Port.CellsAt(limits, 1) >= 0) {
+                left = nome.Port.CellsAt(limits, 1);
+            }
+            if (nome.Port.CellsAt(limits, 2) >= 0) {
+                right = nome.Port.CellsAt(limits, 2);
+            }
+        }
+        if ((prefix > 0) && (suffix > 0)) {
+            if ((prefix >= left) && ((suffix >= right) && ((prefix + suffix) >= whole))) {
+                return 1;
+            }
+        }
+        return 0;
     }
     public static int LnHyphensIn(nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells @out, int from, int to, int dictionary, int left, int right, int minimum) {
         // Append automatic break indices for a same-language span. Skip words
@@ -763,29 +792,6 @@ public static class Lines {
     public static int LnHyAuto() {
         return 2;
     }
-    internal static int LnSuggests(int cp) {
-        // Is this a character inside a word that SUGGESTS a break, in CSS
-        // Text 3's words? Those are what `hyphens: none` takes away.
-        // 
-        // FOUR AND NOT TWO: the soft hyphen and the hyphen are the obvious
-        // pair, and the Armenian hyphen and the double oblique hyphen are
-        // the same thing in scripts that write it differently. A dash is
-        // NOT one -- an en dash breaks because it is punctuation between
-        // words, not because it is a hyphen inside one.
-        if (cp == 173) {
-            return 1;
-        }
-        if (cp == 1418) {
-            return 1;
-        }
-        if (cp == 8208) {
-            return 1;
-        }
-        if (cp == 11799) {
-            return 1;
-        }
-        return 0;
-    }
     public static int LhStride() {
         return 4;
     }
@@ -830,11 +836,9 @@ public static class Lines {
                 } else {
                     int b = LnBreakX(text, lx, 0, i);
                     int end = i + 1;
-                    if (b == 1) {
-                        if (mode == LnHyNone()) {
-                            if (LnSuggests(nome.Port.CellsAt(text, i)) == 1) {
-                                b = 0;
-                            }
+                    if ((b == 1) && (mode == LnHyNone())) {
+                        if (nome.Port.CellsAt(text, i) == 173) {
+                            b = 0;
                         }
                     }
                     if (b > 0) {
@@ -881,6 +885,113 @@ public static class Lines {
             start = best;
         }
         return 0;
+    }
+    internal static int LnHyphenControlledLine(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells points, nome.Port.Cells advances, int start, int room, int zone, int allow, nome.Port.Cells @out) {
+        int n = nome.Port.CellsLen(text);
+        int i = start;
+        int natural = -1;
+        int width = 0;
+        int discretionary = -1;
+        int discretionaryWidth = 0;
+        int marker = 0;
+        int stop = 0;
+        int over = n;
+        while ((i < n) && (stop == 0)) {
+            int end = i + 1;
+            int cp = nome.Port.CellsAt(text, i);
+            int point = nome.Port.CellsAt(points, i);
+            int op = LnBreakX(text, lx, 0, i);
+            if ((cp == 173) && (op == 1)) {
+                op = 0;
+            }
+            if (op > 0) {
+                int naturalWidth = LnWidthX(text, buf, lx, start, end);
+                if (naturalWidth <= room) {
+                    natural = end;
+                    width = naturalWidth;
+                    if (op == 2) {
+                        stop = 1;
+                    }
+                } else {
+                    over = end;
+                    stop = 1;
+                }
+            }
+            if ((stop == 0) && ((allow == 1) && (point > 0))) {
+                if ((LnCssAt(lx, i, 0) < 0) || (LnCssWraps(lx, i) == 1)) {
+                    int withMark = LnWidthX(text, buf, lx, start, end) + nome.Port.CellsAt(advances, point - 1);
+                    if (withMark <= room) {
+                        discretionary = end;
+                        discretionaryWidth = withMark;
+                        marker = point;
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (discretionary > natural) {
+            if ((natural < 0) || ((room - width) > zone)) {
+                nome.Port.CellsPush(@out, start);
+                nome.Port.CellsPush(@out, discretionary);
+                nome.Port.CellsPush(@out, discretionaryWidth);
+                nome.Port.CellsPush(@out, marker);
+                return discretionary;
+            }
+        }
+        if (natural < 0) {
+            natural = over;
+            if (LnCssAt(lx, start, 0) >= 0) {
+                natural = LnClusterFit(text, buf, lx, room, start, natural);
+            }
+            width = LnWidthX(text, buf, lx, start, natural);
+        }
+        nome.Port.CellsPush(@out, start);
+        nome.Port.CellsPush(@out, natural);
+        nome.Port.CellsPush(@out, width);
+        nome.Port.CellsPush(@out, 0);
+        return natural;
+    }
+    public static int LnFitHyphensControlled(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells points, nome.Port.Cells advances, int avail, int indent, int limit, nome.Port.Cells lengths, int zonePlan, nome.Port.Cells flts, int height, nome.Port.Cells @out, nome.Port.Cells spots) {
+        int n = nome.Port.CellsLen(text);
+        int banded = nome.Port.CellsLen(flts);
+        int start = 0;
+        int top = 0;
+        int streak = 0;
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsDrop(spots, 0);
+        while (start < n) {
+            int room = avail;
+            int allow = 1;
+            if (banded > 0) {
+                top = LnLineShiftX(text, buf, lx, avail, flts, top, height, start);
+                int bottom = LnBandTo(top, height);
+                room = Floats.FlBandWidth(flts, top, bottom, avail);
+                nome.Port.CellsPush(spots, Floats.FlBandStart(flts, top, bottom));
+                nome.Port.CellsPush(spots, top);
+            }
+            if (start == 0) {
+                room -= indent;
+            }
+            if ((limit >= 0) && (streak >= limit)) {
+                allow = 0;
+            }
+            int zone = 0;
+            if (zonePlan >= 0) {
+                int value = Lengthplans.LpEval(lengths, zonePlan, room);
+                if (value > 0) {
+                    zone = value;
+                }
+            }
+            int end = LnHyphenControlledLine(text, buf, lx, points, advances, start, room, zone, allow, @out);
+            if (nome.Port.CellsAt(@out, nome.Port.CellsLen(@out) - 1) > 0) {
+                streak += 1;
+            } else {
+                streak = 0;
+            }
+            start = end;
+            top += height;
+        }
+        return nome.Port.CellsLen(@out) / LhStride();
     }
     public static int LnFitHyphensTi(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells @out, int indent) {
         nome.Port.Cells none = nome.Port.NewCells();

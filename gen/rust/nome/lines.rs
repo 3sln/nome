@@ -4,6 +4,7 @@
 use crate::nome::floats::*;
 use crate::nome::graphemes::*;
 use crate::nome::hyphen::*;
+use crate::nome::lengthplans::*;
 use crate::nome::linebreak::*;
 use crate::nome::shape::*;
 use crate::nome::uctable::*;
@@ -659,18 +660,47 @@ pub(crate) fn ln_letter(cp: i32, dictionary: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn ln_hyphen_characters(text: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+pub fn ln_hyphen_unit(cp: i32) -> i32 {
+    if cp == 173 {
+        return 0;
+    }
+    let cls: i32 = uc_class_of(cp);
+    if (cls != 6) && ((cls < 12) || (cls > 18)) {
+        return 1;
+    }
+    return 0;
+}
+pub fn ln_hyphen_characters(text: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // CSS Text 4 6.3.4 excludes nonspacing marks and punctuation.
     let mut i: i32 = from;
     let mut count: i32 = 0;
     while i < to {
-        let cls: i32 = uc_class_of(crate::port::cells_at(text, i));
-        if (cls != 6) && ((cls < 12) || (cls > 18)) {
-            count += 1;
-        }
+        count += ln_hyphen_unit(crate::port::cells_at(text, i));
         i += 1;
     }
     return count;
+}
+pub fn ln_hyphen_minima(limits: &mut crate::port::Cells, prefix: i32, suffix: i32, default_left: i32, default_right: i32) -> i32 {
+    let mut whole: i32 = 0;
+    let mut left: i32 = default_left;
+    let mut right: i32 = default_right;
+    if crate::port::cells_len(limits) > 0 {
+        if crate::port::cells_at(limits, 0) >= 0 {
+            whole = crate::port::cells_at(limits, 0);
+        }
+        if crate::port::cells_at(limits, 1) >= 0 {
+            left = crate::port::cells_at(limits, 1);
+        }
+        if crate::port::cells_at(limits, 2) >= 0 {
+            right = crate::port::cells_at(limits, 2);
+        }
+    }
+    if (prefix > 0) && (suffix > 0) {
+        if (prefix >= left) && ((suffix >= right) && ((prefix + suffix) >= whole)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 pub fn ln_hyphens_in(text: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut out: &mut crate::port::Cells, from: i32, to: i32, dictionary: i32, left: i32, right: i32, minimum: i32) -> i32 {
     // Append automatic break indices for a same-language span. Skip words
@@ -767,29 +797,6 @@ pub fn ln_hy_manual() -> i32 {
 pub fn ln_hy_auto() -> i32 {
     return 2;
 }
-pub(crate) fn ln_suggests(cp: i32) -> i32 {
-    // Is this a character inside a word that SUGGESTS a break, in CSS
-    // Text 3's words? Those are what `hyphens: none` takes away.
-    // 
-    // FOUR AND NOT TWO: the soft hyphen and the hyphen are the obvious
-    // pair, and the Armenian hyphen and the double oblique hyphen are
-    // the same thing in scripts that write it differently. A dash is
-    // NOT one -- an en dash breaks because it is punctuation between
-    // words, not because it is a hyphen inside one.
-    if cp == 173 {
-        return 1;
-    }
-    if cp == 1418 {
-        return 1;
-    }
-    if cp == 8208 {
-        return 1;
-    }
-    if cp == 11799 {
-        return 1;
-    }
-    return 0;
-}
 pub fn lh_stride() -> i32 {
     return 4;
 }
@@ -834,11 +841,9 @@ pub fn ln_fit_hyphens_ti_x(text: &mut crate::port::Cells, buf: &mut crate::port:
             } else {
                 let mut b: i32 = ln_break_x(text, lx, 0, i);
                 let end: i32 = i + 1;
-                if b == 1 {
-                    if mode == ln_hy_none() {
-                        if ln_suggests(crate::port::cells_at(text, i)) == 1 {
-                            b = 0;
-                        }
+                if (b == 1) && (mode == ln_hy_none()) {
+                    if crate::port::cells_at(text, i) == 173 {
+                        b = 0;
                     }
                 }
                 if b > 0 {
@@ -885,6 +890,113 @@ pub fn ln_fit_hyphens_ti_x(text: &mut crate::port::Cells, buf: &mut crate::port:
         start = best;
     }
     return 0;
+}
+pub(crate) fn ln_hyphen_controlled_line(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, points: &mut crate::port::Cells, advances: &mut crate::port::Cells, start: i32, room: i32, zone: i32, allow: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(text);
+    let mut i: i32 = start;
+    let mut natural: i32 = -1;
+    let mut width: i32 = 0;
+    let mut discretionary: i32 = -1;
+    let mut discretionary_width: i32 = 0;
+    let mut marker: i32 = 0;
+    let mut stop: i32 = 0;
+    let mut over: i32 = n;
+    while (i < n) && (stop == 0) {
+        let end: i32 = i + 1;
+        let cp: i32 = crate::port::cells_at(text, i);
+        let point: i32 = crate::port::cells_at(points, i);
+        let mut op: i32 = ln_break_x(text, lx, 0, i);
+        if (cp == 173) && (op == 1) {
+            op = 0;
+        }
+        if op > 0 {
+            let natural_width: i32 = ln_width_x(text, buf, lx, start, end);
+            if natural_width <= room {
+                natural = end;
+                width = natural_width;
+                if op == 2 {
+                    stop = 1;
+                }
+            } else {
+                over = end;
+                stop = 1;
+            }
+        }
+        if (stop == 0) && ((allow == 1) && (point > 0)) {
+            if (ln_css_at(lx, i, 0) < 0) || (ln_css_wraps(lx, i) == 1) {
+                let with_mark: i32 = ln_width_x(text, buf, lx, start, end) + crate::port::cells_at(advances, point - 1);
+                if with_mark <= room {
+                    discretionary = end;
+                    discretionary_width = with_mark;
+                    marker = point;
+                }
+            }
+        }
+        i += 1;
+    }
+    if discretionary > natural {
+        if (natural < 0) || ((room - width) > zone) {
+            crate::port::cells_push(out, start);
+            crate::port::cells_push(out, discretionary);
+            crate::port::cells_push(out, discretionary_width);
+            crate::port::cells_push(out, marker);
+            return discretionary;
+        }
+    }
+    if natural < 0 {
+        natural = over;
+        if ln_css_at(lx, start, 0) >= 0 {
+            natural = ln_cluster_fit(text, buf, lx, room, start, natural);
+        }
+        width = ln_width_x(text, buf, lx, start, natural);
+    }
+    crate::port::cells_push(out, start);
+    crate::port::cells_push(out, natural);
+    crate::port::cells_push(out, width);
+    crate::port::cells_push(out, 0);
+    return natural;
+}
+pub fn ln_fit_hyphens_controlled(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, points: &mut crate::port::Cells, advances: &mut crate::port::Cells, avail: i32, indent: i32, limit: i32, lengths: &mut crate::port::Cells, zone_plan: i32, flts: &mut crate::port::Cells, height: i32, mut out: &mut crate::port::Cells, mut spots: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(text);
+    let banded: i32 = crate::port::cells_len(flts);
+    let mut start: i32 = 0;
+    let mut top: i32 = 0;
+    let mut streak: i32 = 0;
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_drop(spots, 0);
+    while start < n {
+        let mut room: i32 = avail;
+        let mut allow: i32 = 1;
+        if banded > 0 {
+            top = ln_line_shift_x(text, buf, lx, avail, flts, top, height, start);
+            let bottom: i32 = ln_band_to(top, height);
+            room = fl_band_width(flts, top, bottom, avail);
+            crate::port::cells_push(spots, fl_band_start(flts, top, bottom));
+            crate::port::cells_push(spots, top);
+        }
+        if start == 0 {
+            room -= indent;
+        }
+        if (limit >= 0) && (streak >= limit) {
+            allow = 0;
+        }
+        let mut zone: i32 = 0;
+        if zone_plan >= 0 {
+            let value: i32 = lp_eval(lengths, zone_plan, room);
+            if value > 0 {
+                zone = value;
+            }
+        }
+        let end: i32 = ln_hyphen_controlled_line(text, buf, lx, points, advances, start, room, zone, allow, out);
+        if crate::port::cells_at(out, crate::port::cells_len(out) - 1) > 0 {
+            streak += 1;
+        } else {
+            streak = 0;
+        }
+        start = end;
+        top += height;
+    }
+    return crate::port::cells_len(out) / lh_stride();
 }
 pub fn ln_fit_hyphens_ti(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut out: &mut crate::port::Cells, indent: i32) -> i32 {
     let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
