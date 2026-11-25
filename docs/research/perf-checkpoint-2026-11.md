@@ -934,3 +934,72 @@ the pseudo arena, and each loop given the element arena's index
 **Lesson.** A five-round Chrome-interleaved batch cannot resolve 10% on a
 loaded machine. Instructions retired can, and they cost one run per build:
 use them to bisect, and paired CPU rounds to confirm.
+
+## 10. Checkpoint 3 (D1336, 2026-11-25)
+
+The third Track CP checkpoint covers D1316–D1334 (B7–B12, 19 decision rows in
+13 commits). It compares frozen D1315 `81665cb7` with D1334 `928c560e`.
+Both were built from their committed bindings on an M1 Pro with macOS 14.6.1,
+Go 1.21.3 and Rust 1.92.0.
+
+`kin/scripts/chromebench batches` ran `rebaseline.py` as in §9, with one
+warm-up, five alternating forward and reverse rounds, and three timed rounds
+for book/192. Each round ran both revisions in Go and Rust and warm headless
+Chrome 158.0.8127.38 over CDP. Native CPU is child user plus system time in
+each public API batch. Chrome CPU is summed over its process tree from
+navigation through PDF printing. The 1-minute machine load was 14.4–31.4.
+Each throughput ratio uses the median CPU seconds for an equal document count.
+The table uses the first full workload run.
+
+| Workload | Nome / Chrome pages | Go D1315 | Go D1334 | Rust D1315 | Rust D1334 | Chrome CPU |
+|---|---:|---:|---:|---:|---:|---:|
+| Mixed (200) | 208 / 215 | 2.29 s, 8.98× | 2.22 s, 9.28× | 1.39 s, 14.80× | 1.45 s, 14.22× | 20.59 s |
+| Invoices (100) | 108 / 115 | 1.61 s, 6.25× | 1.48 s, 6.80× | 0.90 s, 11.11× | 0.90 s, 11.11× | 10.05 s |
+| Chromediff (73) | 93 / 93 | 2.14 s, 3.34× | 2.31 s, 3.11× | 1.50 s, 4.77× | 1.51 s, 4.76× | 7.17 s |
+| Book / 12 | 96 / 96 | 0.95 s, 0.44× | 0.87 s, 0.48× | 0.51 s, 0.82× | 0.55 s, 0.76× | 0.42 s |
+| Book / 48 | 384 / 384 | 3.52 s, 0.40× | 3.66 s, 0.39× | 2.01 s, 0.71× | 2.15 s, 0.66× | 1.42 s |
+| Book / 192 | 1536 / 1536 | 15.48 s, 0.42× | 18.95 s, 0.34× | 8.42 s, 0.78× | 8.64 s, 0.76× | 6.53 s |
+
+Three separately interleaved native pairs per workload and host also ran
+under `/usr/bin/time -l`. The table reports median retired instructions and
+median paired CPU changes from D1315, with positive percentages denoting more
+work or more CPU time. The largest median instruction increase was 1.9%.
+
+| Workload | Go instructions, billions | Rust instructions, billions | Go CPU, Chrome rounds / native pairs | Rust CPU, Chrome rounds / native pairs |
+|---|---:|---:|---:|---:|
+| Mixed (200) | 23.70 → 23.86 (+0.7%) | 13.90 → 13.89 (-0.1%) | +2.6% / -3.5% | +7.9% / -4.8% |
+| Invoices (100) | 16.80 → 16.93 (+0.8%) | 9.64 → 9.65 (+0.1%) | -5.7% / +2.4% | -4.3% / -2.2% |
+| Chromediff (73) | 23.34 → 23.80 (+1.9%) | 14.12 → 14.09 (-0.2%) | +2.3% / +17.8% | +3.6% / +0.0% |
+| Book / 12 | 9.98 → 10.14 (+1.6%) | 5.67 → 5.72 (+0.9%) | -4.4% / +8.8% | +9.9% / +2.1% |
+| Book / 48 | 41.40 → 41.54 (+0.3%) | 23.64 → 23.77 (+0.6%) | +4.0% / -1.3% | +5.5% / +4.0% |
+| Book / 192 | 175.50 → 176.85 (+0.8%) | 102.72 → 103.04 (+0.3%) | +24.5% / -3.2% | +2.6% / -4.8% |
+
+The initial Go chromediff pairs gave a +17.8% median CPU change. Eight more
+pairs gave −0.4% CPU and +0.3% instructions. The eight additional Rust
+invoice pairs gave +0.5% CPU. Eight more pairs per host on book/12 gave
++2.2% Go and +4.1% Rust.
+
+For Go book/192, the first Chrome-interleaved set gave a +24.5% paired CPU
+median, with minima of 15.23 s at D1315 and 15.21 s at D1334. A second
+three-round run of the same workload gave +10.2% Go and −4.6% Rust. The
+first three Go native pairs ranged from −6.5% to +24.2% CPU, with a −3.2%
+median. Four additional native pairs gave −4.7% CPU and less than +0.1%
+instructions.
+
+A six-pair Go-only run kept Chrome warm and sampled user time, system time
+and retired instructions with `/usr/bin/time -l`. Median paired changes were
+−4.1% total CPU, +0.6% user CPU and +0.3% instructions. System time accounted
+for 3.49 s of the largest 4.15 s gain and 2.47 s of the largest 2.86 s loss.
+The median across all twelve pairs run with warm Chrome was +9.5%. The
+longer retests resolve the short-round swings below the 10% threshold.
+This checkpoint records measurements only.
+
+Go and Rust kept the same page counts across revisions on every workload.
+Native byte totals matched on mixed, invoices, and all three books. The
+chromediff batch had 71 of 73 matching PDF hashes. D1329 sizes the three pillar
+tracks in `report-cover-page.html` to the named second page, bringing the last
+column into the visible content area. D1332 paints a discretionary hyphen in
+`doc-inline-formatting.html` and uses ActualText to preserve the extracted
+source. All four hosts agreed byte for byte on each changed PDF at each
+revision. The Kin source and all 1,314 input hashes also match D1334’s four-host
+inventory evidence.
