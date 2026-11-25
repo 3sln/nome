@@ -456,7 +456,7 @@ public final class Footflow {
         }
         return 0;
     }
-    public static int flRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells sizes, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells records, nome.Port.Cells noteout, nome.Port.Cells arects, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells footer, nome.Port.Cells flinks, nome.Port.Cells fanchors, nome.Port.Cells funi, nome.Port.Cells raw, nome.Port.Cells pcache, byte[] ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pframes, nome.Port.Cells pbudget, nome.Port.Cells gridcols, nome.Port.Cells trackIntr, int tracks, int tables, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir) {
+    public static int flRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells sizes, nome.Port.Cells cuts, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells records, nome.Port.Cells noteout, nome.Port.Cells arects, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells footer, nome.Port.Cells flinks, nome.Port.Cells fanchors, nome.Port.Cells funi, nome.Port.Cells raw, nome.Port.Cells pcache, byte[] ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pframes, nome.Port.Cells pbudget, nome.Port.Cells gridcols, nome.Port.Cells trackIntr, int tracks, int tables, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir) {
         nome.Port.cellsDrop(frags, 0);
         nome.Port.cellsDrop(links, 0);
         nome.Port.cellsDrop(pagefrags, 0);
@@ -552,6 +552,11 @@ public final class Footflow {
             int area = 0;
             int rootfrag = -1;
             int mainroom = pageRoom;
+            if (page < nome.Port.cellsLen(cuts)) {
+                if (nome.Port.cellsAt(cuts, page) > 0) {
+                    mainroom = Lu.luMin(pageRoom, nome.Port.cellsAt(cuts, page));
+                }
+            }
             if ((pw != modelWidth) || (ph != modelHeight)) {
                 Flowpage.fgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, root, pw, ph, dir, mainModel);
                 modelWidth = pw;
@@ -576,7 +581,7 @@ public final class Footflow {
             if (done == 0) {
                 int fm = nome.Port.cellsLen(frags);
                 int lm = nome.Port.cellsLen(links);
-                int trial = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, pageRoom, mode, dir);
+                int trial = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, mainroom, mode, dir);
                 flCopy(pagefrags, trialpages);
                 nome.Port.cellsPush(trialpages, trial);
                 Round.rdPlacements(frags, links, trialpages, sizes, width, room, placed);
@@ -585,7 +590,7 @@ public final class Footflow {
                 int k = Footnote.fnTake(units, costs, from, overhead, ph, limit);
                 int want = Footnote.fnCallsThrough(units, k);
                 count = Footnote.fnPlace(costs, from, want, overhead, limit);
-                mainroom = flPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, pageRoom);
+                mainroom = flPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, mainroom);
                 nome.Port.cellsDrop(frags, fm);
                 nome.Port.cellsDrop(links, lm);
             } else {

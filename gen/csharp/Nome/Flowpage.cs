@@ -449,42 +449,13 @@ public static class Flowpage {
         FgAdjust(boxes, kids, facts, raw, @base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows);
         return 0;
     }
-    public static int FgBands(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells raw, nome.Port.Cells model, nome.Port.Cells frames, nome.Port.Cells budget, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells intr, nome.Port.Cells gridcols, int tracks, int tables, int root, int width, int dir, nome.Port.Cells windows, nome.Port.Cells bands) {
+    public static int FgBands(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells raw, nome.Port.Cells model, nome.Port.Cells frames, nome.Port.Cells budget, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells intr, nome.Port.Cells gridcols, int tracks, int tables, int root, int width, int dir, int ordinal, nome.Port.Cells windows, nome.Port.Cells origins, nome.Port.Cells bands) {
         nome.Port.Cells @base = nome.Port.NewCells();
         nome.Port.Cells widths = nome.Port.NewCells();
-        int p = 0;
         FgCopy(model, @base);
         FgContent(@base, boxes, kids, root, width, dir, widths);
         Round.RdLineWindows(frags, placed, lines, heights, @base, brk, nome.Port.NewCells(), windows);
         FgAdjust(boxes, kids, facts, raw, @base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows);
-        Round.RdParaBands(frags, placed, boxes, kids, facts, @base, lines, windows, shapes, bands);
-        while (p < Round.RdFpCount(placed)) {
-            int b = Round.RdFpAt(placed, p, Round.RdFpBox());
-            int full = nome.Port.CellsAt(widths, b);
-            int actual = Round.RdLwWidth(windows, p, full);
-            int count = Blocklayout.BlLineCount(lines, b);
-            if ((count > 0) && (actual != full)) {
-                int first = Blocklayout.BlLineFirst(lines, b);
-                int from = Round.RdLwAt(windows, p, Round.RdLwFrom());
-                int to = Round.RdLwAt(windows, p, Round.RdLwTo());
-                if (to < 0) {
-                    to = count;
-                }
-                int bs = Blocklayout.BlLinesSpan(heights, first, 0, from);
-                int page = Round.RdFpAt(placed, p, Round.RdFpPage());
-                int py = (Round.RdFpAt(placed, p, Round.RdFpBlock()) + Blocklayout.BmAt(@base, b, Blocklayout.BmEdgesBlockStart())) + Round.RdLwAt(windows, p, Round.RdLwShift());
-                int be = nome.Port.CellsAt(budget, page) - py;
-                if (be > bs) {
-                    nome.Port.CellsPush(bands, b);
-                    nome.Port.CellsPush(bands, Floats.FlSideFrameEnd());
-                    nome.Port.CellsPush(bands, actual);
-                    nome.Port.CellsPush(bands, full);
-                    nome.Port.CellsPush(bands, bs);
-                    nome.Port.CellsPush(bands, be);
-                }
-            }
-            p += 1;
-        }
-        return 0;
+        return Round.RdFrameBands(frags, placed, boxes, kids, facts, @base, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
     }
 }

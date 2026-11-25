@@ -20,6 +20,7 @@ use crate::nome::inlinerect::*;
 use crate::nome::intrinsic::*;
 use crate::nome::layoutbreak::*;
 use crate::nome::layoutfill::*;
+use crate::nome::limits::*;
 use crate::nome::margin::*;
 use crate::nome::modelmeta::*;
 use crate::nome::pagectx::*;
@@ -500,6 +501,40 @@ pub fn pj_float_shapes(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     }
     return crate::port::cells_len(out);
 }
+pub(crate) fn pj_frame_cuts(cycles: &mut crate::port::Cells, origins: &mut crate::port::Cells, state: &mut crate::port::Cells, history: &mut crate::port::Cells, width: i32, round: i32, mut cuts: &mut crate::port::Cells) -> i32 {
+    let previous: i32 = se_rounds(history, width);
+    let first: i32 = crate::port::cells_at(cycles, 0);
+    let mut i: i32 = 1;
+    while i < crate::port::cells_len(cycles) {
+        let r#box: i32 = crate::port::cells_at(cycles, i);
+        let origin: i32 = r#box * 3;
+        if (origin + 2) < crate::port::cells_len(origins) {
+            if crate::port::cells_at(origins, origin) >= first {
+                let page: i32 = crate::port::cells_at(origins, origin + 1);
+                let top: i32 = crate::port::cells_at(origins, origin + 2);
+                let mut later: i32 = crate::port::cells_at(state, r#box);
+                let mut r: i32 = previous - (round - first);
+                if r < 0 {
+                    r = 0;
+                }
+                while (later <= page) && (r < previous) {
+                    later = crate::port::cells_at(history, (r * width) + r#box);
+                    r += 1;
+                }
+                if later > page {
+                    while crate::port::cells_len(cuts) <= page {
+                        crate::port::cells_push(cuts, 0);
+                    }
+                    if (crate::port::cells_at(cuts, page) == 0) || (top < crate::port::cells_at(cuts, page)) {
+                        crate::port::cells_set(cuts, page, top);
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells) -> i32 {
     // SPEC 2.2's loop over a document already cascaded and boxed:
     // the text, the shrink passes, then rounds until `nome.settle`
@@ -528,6 +563,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let hix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pins: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frame_cycles: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let origins: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cuts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tdata: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tdirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -572,6 +610,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let mut relem: i32 = -1;
     let mut width: i32 = 0;
     let mut rounds: i32 = 0;
+    let max_rounds: i32 = crate::port::limit_of(lk_rounds());
     let mut status: i32 = se_running();
     let mut chase: i32 = 0;
     let mut going: i32 = 1;
@@ -705,7 +744,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // ROOM, the token it gives back, and again.
         if flow == 1 {
             let note_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
-            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, &(ptext)[..], pnames, pused, pframes, pbudget, gridcols, track_intr, tracks, tables, pfirst, pvary, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir);
+            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, &(ptext)[..], pnames, pused, pframes, pbudget, gridcols, track_intr, tracks, tables, pfirst, pvary, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir);
         } else {
             rd_printed_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir);
         }
@@ -715,14 +754,14 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let rwindows: &mut crate::port::Cells = &mut crate::port::Cells::new();
         rd_placements(frags, links, pagefrags, psizes, inline, next_room, rplaced);
         if flow == 1 {
-            fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, broot, inline, dir, rwindows, bands);
+            fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, broot, inline, dir, rounds + 1, rwindows, origins, bands);
         } else {
             rd_line_windows(frags, rplaced, lines, heights, model, brk, &mut crate::port::Cells::new(), rwindows);
             rd_para_bands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
         }
         // THE BANDS THE NEXT ROUND READS (D1069), with every pin;
         // the state's digest is of these.
-        rd_bands_next(bands, hist, hix, pins, next);
+        rd_bands_step(bands, hist, hix, pins, next, frame_cycles);
         rd_push_band_digests(next, bx_count(boxes), state);
         // THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this
         // round's pages: a round is a pure function of its bands AND of
@@ -737,44 +776,47 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             width = crate::port::cells_len(state);
         }
         rounds += 1;
-        if chase > 0 {
-            // RUNNING ON TO THE WINNER (D1067), pushing nothing.
-            chase -= 1;
+        if crate::port::cells_len(frame_cycles) > 0 {
             if chase == 0 {
+                pj_frame_cuts(frame_cycles, origins, state, history, width, rounds, cuts);
+            }
+            crate::port::cells_drop(history, 0);
+            chase = 0;
+            status = se_running();
+        } else if chase > 0 {
+            let cwon: i32 = se_winner(history, width);
+            chase -= 1;
+            if se_holds(history, width, cwon, state) == 1 {
                 going = 0;
-            } else {
-                let cwon: i32 = se_winner(history, width);
-                if se_holds(history, width, cwon, state) == 1 {
-                    going = 0;
-                }
+            } else if chase == 0 {
+                crate::port::cells_drop(history, 0);
+                status = se_running();
             }
         } else {
             se_push(history, state, width);
-            // THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT
-            // RUN (D1069): a round is a pure function of its bands.
-            if se_status(history, width) == se_running() {
-                if (rd_bands_same(next, tbands) == 1) && (xchanged == 0) {
+            status = se_status(history, width);
+            if (rd_bands_same(next, tbands) == 1) && (xchanged == 0) {
+                // An identical input reproduces this round for free.
+                if status != se_settled() {
                     se_push(history, state, width);
                     rounds += 1;
                 }
-            }
-            // THE CAP IS A NAMED ERROR and fires only on a loop
-            // still moving; a cycle is not a breach.
-            se_check_cap(history, width);
-            status = se_status(history, width);
-            if status == se_settled() {
+                status = se_settled();
                 going = 0;
-            }
-            if going == 1 {
-                if status == se_cycling() {
-                    let winner: i32 = se_winner(history, width);
-                    if se_holds(history, width, winner, state) == 1 {
-                        going = 0;
-                    } else {
-                        chase = se_cycle_length(history, width);
-                    }
+            } else if status == se_cycling() {
+                let winner: i32 = se_winner(history, width);
+                if se_holds(history, width, winner, state) == 1 {
+                    going = 0;
+                } else {
+                    chase = se_cycle_length(history, width);
                 }
             }
+        }
+        // The round budget includes reflows after a frame correction
+        // and replays of an expected winner. A failed replay cannot
+        // return its last layout with a different round's state.
+        if (going == 1) && (rounds >= max_rounds) {
+            crate::port::limit_breach(lk_rounds(), rounds);
         }
         // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.
         if going == 1 {
@@ -799,8 +841,11 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
     }
     // THE WINNER'S STATE, and the arenas are that round's (D1067).
-    let won: i32 = se_winner(history, width);
+    let mut won: i32 = se_rounds(history, width) - 1;
     let mut c: i32 = 0;
+    if status == se_cycling() {
+        won = se_winner(history, width);
+    }
     crate::port::cells_drop(out, 0);
     while c < width {
         crate::port::cells_push(out, crate::port::cells_at(history, (won * width) + c));

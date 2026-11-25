@@ -466,6 +466,40 @@ public static class Projloop {
         }
         return nome.Port.CellsLen(@out);
     }
+    internal static int PjFrameCuts(nome.Port.Cells cycles, nome.Port.Cells origins, nome.Port.Cells state, nome.Port.Cells history, int width, int round, nome.Port.Cells cuts) {
+        int previous = Settle.SeRounds(history, width);
+        int first = nome.Port.CellsAt(cycles, 0);
+        int i = 1;
+        while (i < nome.Port.CellsLen(cycles)) {
+            int box = nome.Port.CellsAt(cycles, i);
+            int origin = box * 3;
+            if ((origin + 2) < nome.Port.CellsLen(origins)) {
+                if (nome.Port.CellsAt(origins, origin) >= first) {
+                    int page = nome.Port.CellsAt(origins, origin + 1);
+                    int top = nome.Port.CellsAt(origins, origin + 2);
+                    int later = nome.Port.CellsAt(state, box);
+                    int r = previous - (round - first);
+                    if (r < 0) {
+                        r = 0;
+                    }
+                    while ((later <= page) && (r < previous)) {
+                        later = nome.Port.CellsAt(history, (r * width) + box);
+                        r += 1;
+                    }
+                    if (later > page) {
+                        while (nome.Port.CellsLen(cuts) <= page) {
+                            nome.Port.CellsPush(cuts, 0);
+                        }
+                        if ((nome.Port.CellsAt(cuts, page) == 0) || (top < nome.Port.CellsAt(cuts, page))) {
+                            nome.Port.CellsSet(cuts, page, top);
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
     internal static int PjRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, nome.Port.Cells cimg) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
@@ -494,6 +528,9 @@ public static class Projloop {
         nome.Port.Cells hix = nome.Port.NewCells();
         nome.Port.Cells pins = nome.Port.NewCells();
         nome.Port.Cells next = nome.Port.NewCells();
+        nome.Port.Cells frameCycles = nome.Port.NewCells();
+        nome.Port.Cells origins = nome.Port.NewCells();
+        nome.Port.Cells cuts = nome.Port.NewCells();
         nome.Port.Cells tc = nome.Port.NewCells();
         nome.Port.Cells tdata = nome.Port.NewCells();
         nome.Port.Cells tdirty = nome.Port.NewCells();
@@ -538,6 +575,7 @@ public static class Projloop {
         int relem = -1;
         int width = 0;
         int rounds = 0;
+        int maxRounds = nome.Port.LimitOf(Limits.LkRounds());
         int status = Settle.SeRunning();
         int chase = 0;
         int going = 1;
@@ -671,7 +709,7 @@ public static class Projloop {
             // ROOM, the token it gives back, and again.
             if (flow == 1) {
                 int noteProg = Round.RdProjectionProgression(brk, broot, mode, dir);
-                Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.BytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
+                Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.BytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
             } else {
                 Round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir);
             }
@@ -681,14 +719,14 @@ public static class Projloop {
             nome.Port.Cells rwindows = nome.Port.NewCells();
             Round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced);
             if (flow == 1) {
-                Flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, dir, rwindows, bands);
+                Flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, dir, rounds + 1, rwindows, origins, bands);
             } else {
                 Round.RdLineWindows(frags, rplaced, lines, heights, model, brk, nome.Port.NewCells(), rwindows);
                 Round.RdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
             }
             // THE BANDS THE NEXT ROUND READS (D1069), with every pin;
             // the state's digest is of these.
-            Round.RdBandsNext(bands, hist, hix, pins, next);
+            Round.RdBandsStep(bands, hist, hix, pins, next, frameCycles);
             Round.RdPushBandDigests(next, Boxtree.BxCount(boxes), state);
             // THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this
             // round's pages: a round is a pure function of its bands AND of
@@ -703,44 +741,47 @@ public static class Projloop {
                 width = nome.Port.CellsLen(state);
             }
             rounds += 1;
-            if (chase > 0) {
-                // RUNNING ON TO THE WINNER (D1067), pushing nothing.
-                chase -= 1;
+            if (nome.Port.CellsLen(frameCycles) > 0) {
                 if (chase == 0) {
+                    PjFrameCuts(frameCycles, origins, state, history, width, rounds, cuts);
+                }
+                nome.Port.CellsDrop(history, 0);
+                chase = 0;
+                status = Settle.SeRunning();
+            } else if (chase > 0) {
+                int cwon = Settle.SeWinner(history, width);
+                chase -= 1;
+                if (Settle.SeHolds(history, width, cwon, state) == 1) {
                     going = 0;
-                } else {
-                    int cwon = Settle.SeWinner(history, width);
-                    if (Settle.SeHolds(history, width, cwon, state) == 1) {
-                        going = 0;
-                    }
+                } else if (chase == 0) {
+                    nome.Port.CellsDrop(history, 0);
+                    status = Settle.SeRunning();
                 }
             } else {
                 Settle.SePush(history, state, width);
-                // THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT
-                // RUN (D1069): a round is a pure function of its bands.
-                if (Settle.SeStatus(history, width) == Settle.SeRunning()) {
-                    if ((Round.RdBandsSame(next, tbands) == 1) && (xchanged == 0)) {
+                status = Settle.SeStatus(history, width);
+                if ((Round.RdBandsSame(next, tbands) == 1) && (xchanged == 0)) {
+                    // An identical input reproduces this round for free.
+                    if (status != Settle.SeSettled()) {
                         Settle.SePush(history, state, width);
                         rounds += 1;
                     }
-                }
-                // THE CAP IS A NAMED ERROR and fires only on a loop
-                // still moving; a cycle is not a breach.
-                Settle.SeCheckCap(history, width);
-                status = Settle.SeStatus(history, width);
-                if (status == Settle.SeSettled()) {
+                    status = Settle.SeSettled();
                     going = 0;
-                }
-                if (going == 1) {
-                    if (status == Settle.SeCycling()) {
-                        int winner = Settle.SeWinner(history, width);
-                        if (Settle.SeHolds(history, width, winner, state) == 1) {
-                            going = 0;
-                        } else {
-                            chase = Settle.SeCycleLength(history, width);
-                        }
+                } else if (status == Settle.SeCycling()) {
+                    int winner = Settle.SeWinner(history, width);
+                    if (Settle.SeHolds(history, width, winner, state) == 1) {
+                        going = 0;
+                    } else {
+                        chase = Settle.SeCycleLength(history, width);
                     }
                 }
+            }
+            // The round budget includes reflows after a frame correction
+            // and replays of an expected winner. A failed replay cannot
+            // return its last layout with a different round's state.
+            if ((going == 1) && (rounds >= maxRounds)) {
+                nome.Port.LimitBreach(Limits.LkRounds(), rounds);
             }
             // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.
             if (going == 1) {
@@ -765,8 +806,11 @@ public static class Projloop {
             }
         }
         // THE WINNER'S STATE, and the arenas are that round's (D1067).
-        int won = Settle.SeWinner(history, width);
+        int won = Settle.SeRounds(history, width) - 1;
         int c = 0;
+        if (status == Settle.SeCycling()) {
+            won = Settle.SeWinner(history, width);
+        }
         nome.Port.CellsDrop(@out, 0);
         while (c < width) {
             nome.Port.CellsPush(@out, nome.Port.CellsAt(history, (won * width) + c));

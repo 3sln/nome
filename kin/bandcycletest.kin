@@ -10,6 +10,7 @@
 (ns nome.bandcycletest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.floats :refer [fl-side-frame-end]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
             [nome.round :refer [rd-bands-next rd-bands-begin rd-bands-merge
                                 rd-bands-count rd-bands-at rd-bands-para
@@ -134,3 +135,21 @@
     (assert-eq (rd-bands-next b hist hix pins next) 0
                "the pin's own T is not a new cycle")
     (assert-eq (rd-bands-count next) 2 "and the pin is what is read")))
+
+(deftest test-a-frame-width-is-never-a-float-pin
+  (let [^Cells hist (new-cells) ^Cells hix (new-cells) ^Cells pins (new-cells)
+        ^Cells bands (new-cells) ^Cells next (new-cells)]
+    (rd-bands-begin hist hix)
+    (comment "A 100px frame gives the paragraph a hard inline end at 6400.")
+    (cells-push bands 3)
+    (cells-push bands (fl-side-frame-end))
+    (cells-push bands 6400)
+    (cells-push bands 12800)
+    (cells-push bands 0)
+    (cells-push bands 1280)
+    (rd-bands-next bands hist hix pins next)
+    (comment "It moves whole to a 200px frame and needs no width correction.")
+    (cells-drop bands 0)
+    (rd-bands-next bands hist hix pins next)
+    (assert-eq (rd-bands-count pins) 0 "the earlier frame does not become a float pin")
+    (assert-eq (rd-bands-count next) 0 "text in the later frame reads its own width")))

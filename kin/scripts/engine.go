@@ -3659,8 +3659,9 @@ func main() {
 	// area's foot, so y=(100-20)*64=5120, width=200*64=12800.
 	// These are hand-derived area/flow geometries; Chrome's float fallback
 	// cannot supply expectations for the production input.
-	footGeometry := func(css, body string, first, next int32) map[string]string {
+	footGeometry := func(css, body string, first, next int32, roundLimit ...int32) map[string]string {
 		cfg := nomeapi.NewConfig()
+		if len(roundLimit) != 0 { cfg.Limit("rounds", roundLimit[0]) }
 		cfg.BaseURL = "https://example.org/f/"
 		cfg.Resolver("https", func(u string) resources.Outcome {
             if strings.HasSuffix(u,"/note.png") {b,err:=os.ReadFile(filepath.Join(os.Args[1],"..","acceptance","assets","logo.png"));if err!=nil {panic(err)};return resources.Outcome{Kind:resources.Found,Bytes:b}}
@@ -3710,7 +3711,7 @@ func main() {
 		var nMinXs,nMinYs,nMaxRs []string
         for pg:=int32(0);pg<pr.Pages();pg++ {mx,my,mr:=int32(1<<30),int32(1<<30),int32(-1);for _,g:=range noteGlyphs {if g[0]==pg&&g[3]==49 {if g[1]<mx {mx=g[1]};if g[2]<my {my=g[2]};if g[1]+462>mr {mr=g[1]+462}}};if mr>=0 {nMinXs=append(nMinXs,fmt.Sprintf("%d:%d",pg,mx));nMinYs=append(nMinYs,fmt.Sprintf("%d:%d",pg,my));nMaxRs=append(nMaxRs,fmt.Sprintf("%d:%d",pg,mr))}}
         shared:=len(noteGlyphs)>=2 && noteGlyphs[0][0]==noteGlyphs[1][0] && noteGlyphs[0][2]==noteGlyphs[1][2] && noteGlyphs[0][1]<noteGlyphs[1][1]
-		return map[string]string{"area-alphas":strings.Join(areaAlphas," "),"n-min-xs":strings.Join(nMinXs," "),"n-min-ys":strings.Join(nMinYs," "),"n-max-rs":strings.Join(nMaxRs," "),"area-widths":strings.Join(areaWidths," "),"area-heights":strings.Join(areaHeights," "),"box-widths":strings.Join(boxWidths," "),"blue-widths":strings.Join(blueWidths," "),"goto-page":fmt.Sprint(gotoPage),"link-count":fmt.Sprint(linkCount),"source-uri":fmt.Sprint(uri),"images":fmt.Sprint(imageCount),"n-lines":strings.Join(nLines," "),"inline-shared":fmt.Sprint(shared),"n-count":fmt.Sprint(digits[49]),"m-count":fmt.Sprint(digits[48]),"paint-order":strings.Join(paintOrder," "),"pages":fmt.Sprint(pr.Pages()),"area":strings.Join(fills[-16711936]," "),"separator-count":fmt.Sprint(len(fills[-16777216])),"one-pages":strings.Join(onePages," "),"three-pages":strings.Join(threePages," "),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
+		return map[string]string{"settled":fmt.Sprint(pr.Settled()),"area-alphas":strings.Join(areaAlphas," "),"n-min-xs":strings.Join(nMinXs," "),"n-min-ys":strings.Join(nMinYs," "),"n-max-rs":strings.Join(nMaxRs," "),"area-widths":strings.Join(areaWidths," "),"area-heights":strings.Join(areaHeights," "),"box-widths":strings.Join(boxWidths," "),"blue-widths":strings.Join(blueWidths," "),"goto-page":fmt.Sprint(gotoPage),"link-count":fmt.Sprint(linkCount),"source-uri":fmt.Sprint(uri),"images":fmt.Sprint(imageCount),"n-lines":strings.Join(nLines," "),"inline-shared":fmt.Sprint(shared),"n-count":fmt.Sprint(digits[49]),"m-count":fmt.Sprint(digits[48]),"paint-order":strings.Join(paintOrder," "),"pages":fmt.Sprint(pr.Pages()),"area":strings.Join(fills[-16711936]," "),"separator-count":fmt.Sprint(len(fills[-16777216])),"one-pages":strings.Join(onePages," "),"three-pages":strings.Join(threePages," "),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
 	}
 	footBasic := footGeometry(``, `<p>A<span class=note>N</span>B</p><div class=tail></div>`,6400,6400)
 	check("production footnotes: body at page-area foot",footBasic["notes"],"0:0,5120,12800,1280")
@@ -3982,6 +3983,52 @@ func main() {
     tinyColumns := footGeometry(`@page{size:200px 100px;margin:0}.cols{columns:2;column-gap:0;column-fill:auto;height:.25px}.piece{height:.375px;break-inside:avoid;background:red}`,
         `<section class=cols>`+strings.Repeat(`<div class=piece></div>`,4)+`</section>`, 6400, 6400)
     check("B10 progress: subpixel columns advance by two blocks", tinyColumns["tail"], "0:0,0,6400,24 0:0,24,6400,24 0:6400,0,6400,24 0:6400,24,6400,24")
+
+    // Five four-glyph words fit at 200px and make two lines at 100px.
+    // The first frame has one line of room after the lead, so the 2/2
+    // widow/orphan rules move the whole paragraph to the wide frame.
+    cycleWords := strings.TrimSpace(strings.Repeat("NNNN ", 5))
+    cycleBody := `<div class=lead></div><p>` + cycleWords + `</p>`
+    cycleStyle := `.lead{height:80px}p{orphans:2;widows:2;background:red}`
+    cycleFirst := footGeometry(`@page{size:200px 100px;margin:0}@page:first{size:100px 100px}`+cycleStyle,
+        cycleBody, 6400, 6400)
+    check("B10 oscillation: first page rejection uses the later width", cycleFirst["pages"]+" "+cycleFirst["n-lines"]+" "+cycleFirst["n-count"]+" "+cycleFirst["settled"], "2 1:1 20 true")
+
+    cycleNamed := footGeometry(`@page story{size:200px 100px;margin:0}@page story:first{size:100px 100px}.story{page:story}`+cycleStyle,
+        `<section class=story>`+cycleBody+`</section>`, 6400, 6400)
+    check("B10 oscillation: named first frame converges on the wider page", cycleNamed["pages"]+" "+cycleNamed["n-lines"]+" "+cycleNamed["n-count"]+" "+cycleNamed["settled"], "2 1:1 20 true")
+
+    cycleSide := footGeometry(`@page{size:200px 100px;margin:0}@page:left{size:100px 100px}.start{height:100px;break-after:page}`+cycleStyle,
+        `<div class=start></div>`+cycleBody, 6400, 6400)
+    check("B10 oscillation: alternating sides converge after a forced page break", cycleSide["pages"]+" "+cycleSide["n-lines"]+" "+cycleSide["n-count"]+" "+cycleSide["settled"], "3 2:1 20 true")
+
+    // The first frame now has 40px. A 20px footnote leaves one line
+    // for its call, so the narrower text and its note both move.
+    cycleNote := footGeometry(`@page{size:200px 100px;margin:0}@page:first{size:100px 100px}`+cycleStyle+`.lead{height:60px}.note{footnote-policy:block}`,
+        `<div class=lead></div><p>`+cycleWords+`<span class=note>M</span></p>`, 6400, 6400)
+    check("B10 oscillation: the footnote and call stay with the reshaped paragraph", cycleNote["pages"]+" "+cycleNote["n-lines"]+" "+cycleNote["n-count"]+" "+cycleNote["notes"]+" "+cycleNote["settled"], "2 1:1 20 1:0,5120,12800,1280 true")
+
+    cycleMixedCSS := `@page{size:200px 100px;margin:0}@page:first{size:100px 100px}`+cycleStyle+
+        `.lead{height:60px}.float{float:left;width:20px;height:20px}`
+    cycleMixedBody := `<div class=float></div><p>NN</p><div class=lead></div><p>`+cycleWords+`</p>`
+    cycleMixed := footGeometry(cycleMixedCSS, cycleMixedBody, 6400, 6400)
+    check("B10 oscillation: float bands and frame widths preserve all text", cycleMixed["pages"]+" "+cycleMixed["n-lines"]+" "+cycleMixed["n-count"]+" "+cycleMixed["settled"], "2 0:1 1:1 22 true")
+
+    cycleBound := func() (got string) {
+        defer func() {
+            if refusal := recover(); refusal != nil {
+                got = fmt.Sprint(strings.Contains(fmt.Sprint(refusal), "the rounds limit is 3 and this document reached 3"))
+            }
+        }()
+        footGeometry(cycleMixedCSS, cycleMixedBody, 6400, 6400, 3)
+        return "returned a layout"
+    }
+    check("B10 oscillation: a spent round budget is a named diagnostic", cycleBound(), "true")
+
+    cycleSplit := footGeometry(`@page{size:200px 100px;margin:0}@page:first{size:100px 100px}`+cycleStyle+
+        `.lead{height:40px}p{orphans:1;widows:1}`,
+        `<div class=lead></div><p>`+strings.TrimSpace(strings.Repeat("NNNN ", 24))+`</p>`, 6400, 6400)
+    check("B10 oscillation: a stable split still uses both frame widths", cycleSplit["pages"]+" "+cycleSplit["n-lines"]+" "+cycleSplit["n-count"]+" "+cycleSplit["settled"], "2 0:3 1:3 96 true")
 
     namedAfterRoot:=footGeometry(namedFootCSS,`<p>a</p><div class=narrow><p>b</p><div class=tail></div></div>`,6400,6400)
     check("named page without a footnote: an unnamed first page, then the named one",namedAfterRoot["pages"]+" "+namedAfterRoot["box-widths"]+" "+namedAfterRoot["tail"],"2 12800 6400 1:0,1280,6400,1280")

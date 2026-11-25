@@ -136,4 +136,26 @@ public static class Bandcycletest {
         nome.Port.AssertEq(Round.RdBandsNext(b, hist, hix, pins, next), 0, "the pin's own T is not a new cycle");
         nome.Port.AssertEq(Round.RdBandsCount(next), 2, "and the pin is what is read");
     }
+    [Xunit.Fact]
+    public static void TestAFrameWidthIsNeverAFloatPin() {
+        nome.Port.Cells hist = nome.Port.NewCells();
+        nome.Port.Cells hix = nome.Port.NewCells();
+        nome.Port.Cells pins = nome.Port.NewCells();
+        nome.Port.Cells bands = nome.Port.NewCells();
+        nome.Port.Cells next = nome.Port.NewCells();
+        Round.RdBandsBegin(hist, hix);
+        // A 100px frame gives the paragraph a hard inline end at 6400.
+        nome.Port.CellsPush(bands, 3);
+        nome.Port.CellsPush(bands, Floats.FlSideFrameEnd());
+        nome.Port.CellsPush(bands, 6400);
+        nome.Port.CellsPush(bands, 12800);
+        nome.Port.CellsPush(bands, 0);
+        nome.Port.CellsPush(bands, 1280);
+        Round.RdBandsNext(bands, hist, hix, pins, next);
+        // It moves whole to a 200px frame and needs no width correction.
+        nome.Port.CellsDrop(bands, 0);
+        Round.RdBandsNext(bands, hist, hix, pins, next);
+        nome.Port.AssertEq(Round.RdBandsCount(pins), 0, "the earlier frame does not become a float pin");
+        nome.Port.AssertEq(Round.RdBandsCount(next), 0, "text in the later frame reads its own width");
+    }
 }

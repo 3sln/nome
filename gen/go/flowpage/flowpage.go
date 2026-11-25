@@ -13,7 +13,6 @@ import (
 	"nome/csstokens"
 	"nome/display"
 	"nome/dom"
-	"nome/floats"
 	"nome/footarea"
 	"nome/footpayload"
 	"nome/layoutplans"
@@ -511,42 +510,12 @@ func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port
 	return 0
 }
 
-func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, root int32, width int32, dir int32, windows *port.Cells, bands *port.Cells) int32 {
-	budgetV := budget.V
+func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, root int32, width int32, dir int32, ordinal int32, windows *port.Cells, origins *port.Cells, bands *port.Cells) int32 {
 	var base *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
-	var p int32 = 0
 	fgCopy(model, base)
 	fgContent(base, boxes, kids, root, width, dir, widths)
 	round.RdLineWindows(frags, placed, lines, heights, base, brk, port.NewCells(), windows)
 	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows)
-	round.RdParaBands(frags, placed, boxes, kids, facts, base, lines, windows, shapes, bands)
-	for p < round.RdFpCount(placed) {
-		var b int32 = round.RdFpAt(placed, p, round.RdFpBox())
-		var full int32 = port.CellsAt(widths, b)
-		var actual int32 = round.RdLwWidth(windows, p, full)
-		var count int32 = blocklayout.BlLineCount(lines, b)
-		if (count > 0) && (actual != full) {
-			var first int32 = blocklayout.BlLineFirst(lines, b)
-			var from int32 = round.RdLwAt(windows, p, round.RdLwFrom())
-			var to int32 = round.RdLwAt(windows, p, round.RdLwTo())
-			if to < 0 {
-				to = count
-			}
-			var bs int32 = blocklayout.BlLinesSpan(heights, first, 0, from)
-			var page int32 = round.RdFpAt(placed, p, round.RdFpPage())
-			var py int32 = (round.RdFpAt(placed, p, round.RdFpBlock()) + blocklayout.BmAt(base, b, blocklayout.BmEdgesBlockStart())) + round.RdLwAt(windows, p, round.RdLwShift())
-			var be int32 = budgetV[page] - py
-			if be > bs {
-				port.CellsPush(bands, b)
-				port.CellsPush(bands, floats.FlSideFrameEnd())
-				port.CellsPush(bands, actual)
-				port.CellsPush(bands, full)
-				port.CellsPush(bands, bs)
-				port.CellsPush(bands, be)
-			}
-		}
-		p += 1
-	}
-	return 0
+	return round.RdFrameBands(frags, placed, boxes, kids, facts, base, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands)
 }

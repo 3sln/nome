@@ -449,42 +449,13 @@ public final class Flowpage {
         fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows);
         return 0;
     }
-    public static int fgBands(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells raw, nome.Port.Cells model, nome.Port.Cells frames, nome.Port.Cells budget, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells intr, nome.Port.Cells gridcols, int tracks, int tables, int root, int width, int dir, nome.Port.Cells windows, nome.Port.Cells bands) {
+    public static int fgBands(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells raw, nome.Port.Cells model, nome.Port.Cells frames, nome.Port.Cells budget, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells intr, nome.Port.Cells gridcols, int tracks, int tables, int root, int width, int dir, int ordinal, nome.Port.Cells windows, nome.Port.Cells origins, nome.Port.Cells bands) {
         nome.Port.Cells base = nome.Port.newCells();
         nome.Port.Cells widths = nome.Port.newCells();
-        int p = 0;
         fgCopy(model, base);
         fgContent(base, boxes, kids, root, width, dir, widths);
         Round.rdLineWindows(frags, placed, lines, heights, base, brk, nome.Port.newCells(), windows);
         fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows);
-        Round.rdParaBands(frags, placed, boxes, kids, facts, base, lines, windows, shapes, bands);
-        while (p < Round.rdFpCount(placed)) {
-            int b = Round.rdFpAt(placed, p, Round.rdFpBox());
-            int full = nome.Port.cellsAt(widths, b);
-            int actual = Round.rdLwWidth(windows, p, full);
-            int count = Blocklayout.blLineCount(lines, b);
-            if ((count > 0) && (actual != full)) {
-                int first = Blocklayout.blLineFirst(lines, b);
-                int from = Round.rdLwAt(windows, p, Round.rdLwFrom());
-                int to = Round.rdLwAt(windows, p, Round.rdLwTo());
-                if (to < 0) {
-                    to = count;
-                }
-                int bs = Blocklayout.blLinesSpan(heights, first, 0, from);
-                int page = Round.rdFpAt(placed, p, Round.rdFpPage());
-                int py = (Round.rdFpAt(placed, p, Round.rdFpBlock()) + Blocklayout.bmAt(base, b, Blocklayout.bmEdgesBlockStart())) + Round.rdLwAt(windows, p, Round.rdLwShift());
-                int be = nome.Port.cellsAt(budget, page) - py;
-                if (be > bs) {
-                    nome.Port.cellsPush(bands, b);
-                    nome.Port.cellsPush(bands, Floats.flSideFrameEnd());
-                    nome.Port.cellsPush(bands, actual);
-                    nome.Port.cellsPush(bands, full);
-                    nome.Port.cellsPush(bands, bs);
-                    nome.Port.cellsPush(bands, be);
-                }
-            }
-            p += 1;
-        }
-        return 0;
+        return Round.rdFrameBands(frags, placed, boxes, kids, facts, base, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
     }
 }

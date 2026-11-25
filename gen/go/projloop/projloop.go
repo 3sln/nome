@@ -23,6 +23,7 @@ import (
 	"nome/intrinsic"
 	"nome/layoutbreak"
 	"nome/layoutfill"
+	"nome/limits"
 	"nome/margin"
 	"nome/modelmeta"
 	"nome/pagectx"
@@ -540,6 +541,45 @@ func PjFloatShapes(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	return port.CellsLen(out)
 }
 
+func pjFrameCuts(cycles *port.Cells, origins *port.Cells, state *port.Cells, history *port.Cells, width int32, round int32, cuts *port.Cells) int32 {
+	cyclesV := cycles.V
+	originsV := origins.V
+	stateV := state.V
+	historyV := history.V
+	var previous int32 = settle.SeRounds(history, width)
+	var first int32 = cyclesV[0]
+	var i int32 = 1
+	for i < int32(len(cyclesV)) {
+		var box int32 = cyclesV[i]
+		var origin int32 = box * 3
+		if (origin + 2) < int32(len(originsV)) {
+			if originsV[origin] >= first {
+				var page int32 = originsV[origin+1]
+				var top int32 = originsV[origin+2]
+				var later int32 = stateV[box]
+				var r int32 = previous - (round - first)
+				if r < 0 {
+					r = 0
+				}
+				for (later <= page) && (r < previous) {
+					later = historyV[(r*width)+box]
+					r += 1
+				}
+				if later > page {
+					for port.CellsLen(cuts) <= page {
+						port.CellsPush(cuts, 0)
+					}
+					if (port.CellsAt(cuts, page) == 0) || (top < port.CellsAt(cuts, page)) {
+						port.CellsSet(cuts, page, top)
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
 func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells) int32 {
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
@@ -568,6 +608,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var hix *port.Cells = port.NewCells()
 	var pins *port.Cells = port.NewCells()
 	var next *port.Cells = port.NewCells()
+	var frameCycles *port.Cells = port.NewCells()
+	var origins *port.Cells = port.NewCells()
+	var cuts *port.Cells = port.NewCells()
 	var tc *port.Cells = port.NewCells()
 	var tdata *port.Cells = port.NewCells()
 	var tdirty *port.Cells = port.NewCells()
@@ -612,6 +655,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var relem int32 = -1
 	var width int32 = 0
 	var rounds int32 = 0
+	var maxRounds int32 = port.LimitOf(limits.LkRounds())
 	var status int32 = settle.SeRunning()
 	var chase int32 = 0
 	var going int32 = 1
@@ -745,7 +789,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// ROOM, the token it gives back, and again.
 		if flow == 1 {
 			var noteProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir)
+			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir)
 		} else {
 			round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir)
 		}
@@ -755,14 +799,14 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var rwindows *port.Cells = port.NewCells()
 		round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced)
 		if flow == 1 {
-			flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, dir, rwindows, bands)
+			flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, dir, rounds+1, rwindows, origins, bands)
 		} else {
 			round.RdLineWindows(frags, rplaced, lines, heights, model, brk, port.NewCells(), rwindows)
 			round.RdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands)
 		}
 		// THE BANDS THE NEXT ROUND READS (D1069), with every pin;
 		// the state's digest is of these.
-		round.RdBandsNext(bands, hist, hix, pins, next)
+		round.RdBandsStep(bands, hist, hix, pins, next, frameCycles)
 		round.RdPushBandDigests(next, boxtree.BxCount(boxes), state)
 		// THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this
 		// round's pages: a round is a pure function of its bands AND of
@@ -777,44 +821,47 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			width = port.CellsLen(state)
 		}
 		rounds += 1
-		if chase > 0 {
-			// RUNNING ON TO THE WINNER (D1067), pushing nothing.
-			chase -= 1
+		if port.CellsLen(frameCycles) > 0 {
 			if chase == 0 {
+				pjFrameCuts(frameCycles, origins, state, history, width, rounds, cuts)
+			}
+			port.CellsDrop(history, 0)
+			chase = 0
+			status = settle.SeRunning()
+		} else if chase > 0 {
+			var cwon int32 = settle.SeWinner(history, width)
+			chase -= 1
+			if settle.SeHolds(history, width, cwon, state) == 1 {
 				going = 0
-			} else {
-				var cwon int32 = settle.SeWinner(history, width)
-				if settle.SeHolds(history, width, cwon, state) == 1 {
-					going = 0
-				}
+			} else if chase == 0 {
+				port.CellsDrop(history, 0)
+				status = settle.SeRunning()
 			}
 		} else {
 			settle.SePush(history, state, width)
-			// THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT
-			// RUN (D1069): a round is a pure function of its bands.
-			if settle.SeStatus(history, width) == settle.SeRunning() {
-				if (round.RdBandsSame(next, tbands) == 1) && (xchanged == 0) {
+			status = settle.SeStatus(history, width)
+			if (round.RdBandsSame(next, tbands) == 1) && (xchanged == 0) {
+				// An identical input reproduces this round for free.
+				if status != settle.SeSettled() {
 					settle.SePush(history, state, width)
 					rounds += 1
 				}
-			}
-			// THE CAP IS A NAMED ERROR and fires only on a loop
-			// still moving; a cycle is not a breach.
-			settle.SeCheckCap(history, width)
-			status = settle.SeStatus(history, width)
-			if status == settle.SeSettled() {
+				status = settle.SeSettled()
 				going = 0
-			}
-			if going == 1 {
-				if status == settle.SeCycling() {
-					var winner int32 = settle.SeWinner(history, width)
-					if settle.SeHolds(history, width, winner, state) == 1 {
-						going = 0
-					} else {
-						chase = settle.SeCycleLength(history, width)
-					}
+			} else if status == settle.SeCycling() {
+				var winner int32 = settle.SeWinner(history, width)
+				if settle.SeHolds(history, width, winner, state) == 1 {
+					going = 0
+				} else {
+					chase = settle.SeCycleLength(history, width)
 				}
 			}
+		}
+		// The round budget includes reflows after a frame correction
+		// and replays of an expected winner. A failed replay cannot
+		// return its last layout with a different round's state.
+		if (going == 1) && (rounds >= maxRounds) {
+			port.LimitBreach(limits.LkRounds(), rounds)
 		}
 		// THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.
 		if going == 1 {
@@ -839,8 +886,11 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		}
 	}
 	// THE WINNER'S STATE, and the arenas are that round's (D1067).
-	var won int32 = settle.SeWinner(history, width)
+	var won int32 = settle.SeRounds(history, width) - 1
 	var c int32 = 0
+	if status == settle.SeCycling() {
+		won = settle.SeWinner(history, width)
+	}
 	port.CellsDrop(out, 0)
 	for c < width {
 		port.CellsPush(out, port.CellsAt(history, (won*width)+c))

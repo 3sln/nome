@@ -10,7 +10,6 @@ use crate::nome::computed::*;
 use crate::nome::csstokens::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
-use crate::nome::floats::*;
 use crate::nome::footarea::*;
 use crate::nome::footpayload::*;
 use crate::nome::layoutplans::*;
@@ -471,41 +470,12 @@ pub fn fg_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     fg_adjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows);
     return 0;
 }
-pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, model: &mut crate::port::Cells, frames: &mut crate::port::Cells, budget: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, root: i32, width: i32, dir: i32, mut windows: &mut crate::port::Cells, mut bands: &mut crate::port::Cells) -> i32 {
+pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, model: &mut crate::port::Cells, frames: &mut crate::port::Cells, budget: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, root: i32, width: i32, dir: i32, ordinal: i32, mut windows: &mut crate::port::Cells, mut origins: &mut crate::port::Cells, mut bands: &mut crate::port::Cells) -> i32 {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut p: i32 = 0;
     fg_copy(model, base);
     fg_content(base, boxes, kids, root, width, dir, widths);
     rd_line_windows(frags, placed, lines, heights, base, brk, &mut crate::port::Cells::new(), windows);
     fg_adjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows);
-    rd_para_bands(frags, placed, boxes, kids, facts, base, lines, windows, shapes, bands);
-    while p < rd_fp_count(placed) {
-        let b: i32 = rd_fp_at(placed, p, rd_fp_box());
-        let full: i32 = crate::port::cells_at(widths, b);
-        let actual: i32 = rd_lw_width(windows, p, full);
-        let count: i32 = bl_line_count(lines, b);
-        if (count > 0) && (actual != full) {
-            let first: i32 = bl_line_first(lines, b);
-            let from: i32 = rd_lw_at(windows, p, rd_lw_from());
-            let mut to: i32 = rd_lw_at(windows, p, rd_lw_to());
-            if to < 0 {
-                to = count;
-            }
-            let bs: i32 = bl_lines_span(heights, first, 0, from);
-            let page: i32 = rd_fp_at(placed, p, rd_fp_page());
-            let py: i32 = (rd_fp_at(placed, p, rd_fp_block()) + bm_at(base, b, bm_edges_block_start())) + rd_lw_at(windows, p, rd_lw_shift());
-            let be: i32 = crate::port::cells_at(budget, page) - py;
-            if be > bs {
-                crate::port::cells_push(bands, b);
-                crate::port::cells_push(bands, fl_side_frame_end());
-                crate::port::cells_push(bands, actual);
-                crate::port::cells_push(bands, full);
-                crate::port::cells_push(bands, bs);
-                crate::port::cells_push(bands, be);
-            }
-        }
-        p += 1;
-    }
-    return 0;
+    return rd_frame_bands(frags, placed, boxes, kids, facts, base, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
 }

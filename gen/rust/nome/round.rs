@@ -13,6 +13,7 @@ use crate::nome::exclusion::*;
 use crate::nome::flexcross::*;
 use crate::nome::flexline::*;
 use crate::nome::flexmain::*;
+use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::fragmentainer::*;
 use crate::nome::geom::*;
@@ -3922,29 +3923,86 @@ pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut cra
     }
     return 0;
 }
-pub fn rd_para_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    // Every paragraph's float bands, post-layout (P3.13 S3) -- see the
-    // design note at the head of this section for the arena `out` holds.
-    // `windows` is `rd-line-windows`' for the same `placed` (an empty
-    // one reads every paragraph at its first placement only). Answers
-    // the row count.
-    // 
-    // `shapes` is the floats' `shape-outside` records, one a float that
-    // has one (`ex-parse-outside`, D1030): such a float is not one row
-    // but the strips `rd-shape-strips` cuts its float area into. EMPTY
-    // IS THE OLD PATH, row for row.
+pub(crate) fn rd_frame_flow(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, ix: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let mut at: i32 = r#box;
+    while at >= 0 {
+        let kind: i32 = bx_at(boxes, at, bf_inner());
+        if (af_at(facts, at, af_flow()) != 1) || ((kind != it_flow()) && (kind != it_flow_root())) {
+            return 0;
+        }
+        if mu_is_multicol(bm_at(model, at, bm_mc_width()), bm_at(model, at, bm_mc_count())) == 1 {
+            return 0;
+        }
+        at = rd_bix_parent(ix, at);
+    }
+    return 1;
+}
+pub(crate) fn rd_frame_bands_one(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, windows: &mut crate::port::Cells, widths: &mut crate::port::Cells, budget: &mut crate::port::Cells, ix: &mut crate::port::Cells, para: i32, round: i32, mut origins: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let full: i32 = crate::port::cells_at(widths, para);
+    let first: i32 = bl_line_first(lines, para);
+    let mut m: i32 = rd_bix_placed_lo(ix, para);
+    let end: i32 = rd_bix_placed_hi(ix, para);
+    while m < end {
+        let p: i32 = rd_bix_placed(ix, m);
+        let actual: i32 = rd_lw_width(windows, p, full);
+        if actual != full {
+            let from: i32 = rd_lw_at(windows, p, rd_lw_from());
+            let page: i32 = rd_fp_at(placed, p, rd_fp_page());
+            let top: i32 = rd_fp_at(placed, p, rd_fp_block());
+            let start: i32 = bl_lines_span(heights, first, 0, from);
+            let py: i32 = (top + bm_at(model, para, bm_edges_block_start())) + rd_lw_at(windows, p, rd_lw_shift());
+            let room: i32 = crate::port::cells_at(budget, page) - py;
+            if room > start {
+                crate::port::cells_push(out, para);
+                crate::port::cells_push(out, fl_side_frame_end());
+                crate::port::cells_push(out, actual);
+                crate::port::cells_push(out, full);
+                crate::port::cells_push(out, start);
+                crate::port::cells_push(out, room);
+                if (from == 0) && (top > 0) {
+                    if fr_is_complete(frags, rd_fp_at(placed, p, rd_fp_frag())) == 1 {
+                        if rd_frame_flow(boxes, facts, model, ix, para) == 1 {
+                            let at: i32 = para * 3;
+                            while crate::port::cells_len(origins) < (at + 3) {
+                                crate::port::cells_push(origins, 0);
+                            }
+                            crate::port::cells_set(origins, at, round);
+                            crate::port::cells_set(origins, at + 1, page);
+                            crate::port::cells_set(origins, at + 2, top);
+                        }
+                    }
+                }
+            }
+        }
+        m += 1;
+    }
+    return 0;
+}
+pub fn rd_frame_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, widths: &mut crate::port::Cells, budget: &mut crate::port::Cells, round: i32, mut origins: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // All feedback rows in paragraph order. Hard frame edges follow
+    // each paragraph's float rows, sharing their placement index.
+    // Empty widths select the ordinary float-only path.
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
     let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let framed: i32 = crate::port::cells_len(widths);
     let mut p: i32 = 0;
     rd_band_index(boxes, kids, facts, model, placed, ix);
     while p < n {
         if bl_line_count(lines, p) > 0 {
             rd_para_bands_one(frags, placed, boxes, kids, facts, model, windows, shapes, p, ix, out);
+            if framed > 0 {
+                rd_frame_bands_one(frags, placed, boxes, facts, model, lines, heights, windows, widths, budget, ix, p, round, origins, out);
+            }
         }
         p += 1;
     }
     return rd_bands_count(out);
+}
+pub fn rd_para_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Every paragraph's float bands, in box order, through its line
+    // windows. Shape-outside supplies strips in place of a rectangle.
+    return rd_frame_bands(frags, placed, boxes, kids, facts, model, lines, &mut crate::port::Cells::new(), windows, shapes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), out);
 }
 pub(crate) fn rd_mirror_band_side(side: i32) -> i32 {
     if side >= 3 {
@@ -4094,6 +4152,39 @@ pub(crate) fn rd_bh_row_same(a: &mut crate::port::Cells, ra: i32, b: &mut crate:
     }
     return 1;
 }
+pub(crate) fn rd_bh_frame(bands: &mut crate::port::Cells, row: i32) -> i32 {
+    if rd_bands_at(bands, row, rd_bands_side()) >= fl_side_frame_start() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_bh_skip(bands: &mut crate::port::Cells, start: i32, end: i32, frame: i32) -> i32 {
+    let mut i: i32 = start;
+    while i < end {
+        if rd_bh_frame(bands, i) == frame {
+            return i;
+        }
+        i += 1;
+    }
+    return end;
+}
+pub(crate) fn rd_bh_same_kind(a: &mut crate::port::Cells, b: &mut crate::port::Cells, frame: i32) -> i32 {
+    let na: i32 = rd_bands_count(a);
+    let nb: i32 = rd_bands_count(b);
+    let mut i: i32 = rd_bh_skip(a, 0, na, frame);
+    let mut j: i32 = rd_bh_skip(b, 0, nb, frame);
+    while (i < na) && (j < nb) {
+        if rd_bh_row_same(a, i, b, j) == 0 {
+            return 0;
+        }
+        i = rd_bh_skip(a, i + 1, na, frame);
+        j = rd_bh_skip(b, j + 1, nb, frame);
+    }
+    if (i == na) && (j == nb) {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn rd_bh_row_in(a: &mut crate::port::Cells, lo: i32, hi: i32, b: &mut crate::port::Cells, rb: i32) -> i32 {
     // Is row `rb` of `b` among rows `lo` to `hi` of `a`?
     let mut r: i32 = lo;
@@ -4182,7 +4273,9 @@ pub fn rd_bands_merge(bands: &mut crate::port::Cells, mut pins: &mut crate::port
                 while i < je {
                     if rd_bh_row_in(pins, k0, ke, bands, i) == 0 {
                         rd_bh_push_row(bands, i, out);
-                        rd_bh_push_row(bands, i, grown);
+                        if rd_bh_frame(bands, i) == 0 {
+                            rd_bh_push_row(bands, i, grown);
+                        }
                     }
                     i += 1;
                 }
@@ -4242,11 +4335,11 @@ pub(crate) fn rd_bh_para_rows(hist: &mut crate::port::Cells, lo: i32, hi: i32, p
     }
     return rd_bands_count(out);
 }
-pub fn rd_bands_next(bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells) -> i32 {
-    // `T(n+1)` into `next`, from this round's derived bands `B(n)` and
-    // the pins, pinning first where it would repeat an EARLIER `T(j)`;
-    // `next` is then appended to the history. Answers how many
-    // paragraphs this call pinned.
+pub fn rd_bands_step(bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut frame_cycles: &mut crate::port::Cells) -> i32 {
+    // `T(n+1)` into `next`, from the derived bands and the float pins.
+    // An exact earlier repeat pins differing float rows and reports
+    // the cycle's first round followed by the differing paragraphs.
+    crate::port::cells_drop(frame_cycles, 0);
     rd_bands_merge(bands, pins, next);
     let n: i32 = rd_bh_rounds(hix);
     let mut found: i32 = -1;
@@ -4300,7 +4393,8 @@ pub fn rd_bands_next(bands: &mut crate::port::Cells, mut hist: &mut crate::port:
         let mut p: i32 = 0;
         while p <= most {
             if crate::port::cells_at(marks, p) == 1 {
-                let mut differ: i32 = 0;
+                let mut floats_differ: i32 = 0;
+                let mut frames_differ: i32 = 0;
                 let mut rr: i32 = found + 1;
                 let flo: i32 = rd_bh_lo(hix, found);
                 let fhi: i32 = rd_bh_hi(hist, hix, found);
@@ -4310,16 +4404,11 @@ pub fn rd_bands_next(bands: &mut crate::port::Cells, mut hist: &mut crate::port:
                     let rlo: i32 = rd_bh_lo(hix, rr);
                     let rhi: i32 = rd_bh_hi(hist, hix, rr);
                     let got: i32 = rd_bh_para_rows(hist, rlo, rhi, p, round_rows);
-                    if got != rd_bands_count(first_rows) {
-                        differ = 1;
-                    } else {
-                        let mut q: i32 = 0;
-                        while q < got {
-                            if rd_bh_row_same(round_rows, q, first_rows, q) == 0 {
-                                differ = 1;
-                            }
-                            q += 1;
-                        }
+                    if rd_bh_same_kind(first_rows, round_rows, 0) == 0 {
+                        floats_differ = 1;
+                    }
+                    if rd_bh_same_kind(first_rows, round_rows, 1) == 0 {
+                        frames_differ = 1;
                     }
                     let mut q2: i32 = 0;
                     while q2 < got {
@@ -4331,11 +4420,19 @@ pub fn rd_bands_next(bands: &mut crate::port::Cells, mut hist: &mut crate::port:
                     }
                     rr += 1;
                 }
-                if differ == 1 {
+                if frames_differ == 1 {
+                    if crate::port::cells_len(frame_cycles) == 0 {
+                        crate::port::cells_push(frame_cycles, found);
+                    }
+                    crate::port::cells_push(frame_cycles, p);
+                }
+                if floats_differ == 1 {
                     let mut u: i32 = 0;
                     pinned += 1;
                     while u < rd_bands_count(union) {
-                        rd_bh_push_row(union, u, adds);
+                        if rd_bh_frame(union, u) == 0 {
+                            rd_bh_push_row(union, u, adds);
+                        }
                         u += 1;
                     }
                 }
@@ -4357,6 +4454,9 @@ pub fn rd_bands_next(bands: &mut crate::port::Cells, mut hist: &mut crate::port:
         c += 1;
     }
     return pinned;
+}
+pub fn rd_bands_next(bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells) -> i32 {
+    return rd_bands_step(bands, hist, hix, pins, next, &mut crate::port::Cells::new());
 }
 pub fn rd_link_stride() -> i32 {
     return 6;

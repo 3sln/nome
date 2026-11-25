@@ -3895,29 +3895,86 @@ public final class Round {
         }
         return 0;
     }
-    public static int rdParaBands(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells windows, nome.Port.Cells shapes, nome.Port.Cells out) {
-        // Every paragraph's float bands, post-layout (P3.13 S3) -- see the
-        // design note at the head of this section for the arena `out` holds.
-        // `windows` is `rd-line-windows`' for the same `placed` (an empty
-        // one reads every paragraph at its first placement only). Answers
-        // the row count.
-        // 
-        // `shapes` is the floats' `shape-outside` records, one a float that
-        // has one (`ex-parse-outside`, D1030): such a float is not one row
-        // but the strips `rd-shape-strips` cuts its float area into. EMPTY
-        // IS THE OLD PATH, row for row.
+    public static int rdFrameFlow(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells ix, int box) {
+        int at = box;
+        while (at >= 0) {
+            int kind = Boxtree.bxAt(boxes, at, Boxtree.bfInner());
+            if ((Adjoin.afAt(facts, at, Adjoin.afFlow()) != 1) || ((kind != Display.itFlow()) && (kind != Display.itFlowRoot()))) {
+                return 0;
+            }
+            if (Multicol.muIsMulticol(Blocklayout.bmAt(model, at, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, at, Blocklayout.bmMcCount())) == 1) {
+                return 0;
+            }
+            at = rdBixParent(ix, at);
+        }
+        return 1;
+    }
+    public static int rdFrameBandsOne(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells windows, nome.Port.Cells widths, nome.Port.Cells budget, nome.Port.Cells ix, int para, int round, nome.Port.Cells origins, nome.Port.Cells out) {
+        int full = nome.Port.cellsAt(widths, para);
+        int first = Blocklayout.blLineFirst(lines, para);
+        int m = rdBixPlacedLo(ix, para);
+        int end = rdBixPlacedHi(ix, para);
+        while (m < end) {
+            int p = rdBixPlaced(ix, m);
+            int actual = rdLwWidth(windows, p, full);
+            if (actual != full) {
+                int from = rdLwAt(windows, p, rdLwFrom());
+                int page = rdFpAt(placed, p, rdFpPage());
+                int top = rdFpAt(placed, p, rdFpBlock());
+                int start = Blocklayout.blLinesSpan(heights, first, 0, from);
+                int py = (top + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart())) + rdLwAt(windows, p, rdLwShift());
+                int room = nome.Port.cellsAt(budget, page) - py;
+                if (room > start) {
+                    nome.Port.cellsPush(out, para);
+                    nome.Port.cellsPush(out, Floats.flSideFrameEnd());
+                    nome.Port.cellsPush(out, actual);
+                    nome.Port.cellsPush(out, full);
+                    nome.Port.cellsPush(out, start);
+                    nome.Port.cellsPush(out, room);
+                    if ((from == 0) && (top > 0)) {
+                        if (Fragment.frIsComplete(frags, rdFpAt(placed, p, rdFpFrag())) == 1) {
+                            if (rdFrameFlow(boxes, facts, model, ix, para) == 1) {
+                                int at = para * 3;
+                                while (nome.Port.cellsLen(origins) < (at + 3)) {
+                                    nome.Port.cellsPush(origins, 0);
+                                }
+                                nome.Port.cellsSet(origins, at, round);
+                                nome.Port.cellsSet(origins, at + 1, page);
+                                nome.Port.cellsSet(origins, at + 2, top);
+                            }
+                        }
+                    }
+                }
+            }
+            m += 1;
+        }
+        return 0;
+    }
+    public static int rdFrameBands(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells windows, nome.Port.Cells shapes, nome.Port.Cells widths, nome.Port.Cells budget, int round, nome.Port.Cells origins, nome.Port.Cells out) {
+        // All feedback rows in paragraph order. Hard frame edges follow
+        // each paragraph's float rows, sharing their placement index.
+        // Empty widths select the ordinary float-only path.
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells ix = nome.Port.newCells();
+        int framed = nome.Port.cellsLen(widths);
         int p = 0;
         rdBandIndex(boxes, kids, facts, model, placed, ix);
         while (p < n) {
             if (Blocklayout.blLineCount(lines, p) > 0) {
                 rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, p, ix, out);
+                if (framed > 0) {
+                    rdFrameBandsOne(frags, placed, boxes, facts, model, lines, heights, windows, widths, budget, ix, p, round, origins, out);
+                }
             }
             p += 1;
         }
         return rdBandsCount(out);
+    }
+    public static int rdParaBands(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells windows, nome.Port.Cells shapes, nome.Port.Cells out) {
+        // Every paragraph's float bands, in box order, through its line
+        // windows. Shape-outside supplies strips in place of a rectangle.
+        return rdFrameBands(frags, placed, boxes, kids, facts, model, lines, nome.Port.newCells(), windows, shapes, nome.Port.newCells(), nome.Port.newCells(), 0, nome.Port.newCells(), out);
     }
     public static int rdMirrorBandSide(int side) {
         if (side >= 3) {
@@ -4067,6 +4124,39 @@ public final class Round {
         }
         return 1;
     }
+    public static int rdBhFrame(nome.Port.Cells bands, int row) {
+        if (rdBandsAt(bands, row, rdBandsSide()) >= Floats.flSideFrameStart()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rdBhSkip(nome.Port.Cells bands, int start, int end, int frame) {
+        int i = start;
+        while (i < end) {
+            if (rdBhFrame(bands, i) == frame) {
+                return i;
+            }
+            i += 1;
+        }
+        return end;
+    }
+    public static int rdBhSameKind(nome.Port.Cells a, nome.Port.Cells b, int frame) {
+        int na = rdBandsCount(a);
+        int nb = rdBandsCount(b);
+        int i = rdBhSkip(a, 0, na, frame);
+        int j = rdBhSkip(b, 0, nb, frame);
+        while ((i < na) && (j < nb)) {
+            if (rdBhRowSame(a, i, b, j) == 0) {
+                return 0;
+            }
+            i = rdBhSkip(a, i + 1, na, frame);
+            j = rdBhSkip(b, j + 1, nb, frame);
+        }
+        if ((i == na) && (j == nb)) {
+            return 1;
+        }
+        return 0;
+    }
     public static int rdBhRowIn(nome.Port.Cells a, int lo, int hi, nome.Port.Cells b, int rb) {
         // Is row `rb` of `b` among rows `lo` to `hi` of `a`?
         int r = lo;
@@ -4155,7 +4245,9 @@ public final class Round {
                     while (i < je) {
                         if (rdBhRowIn(pins, k0, ke, bands, i) == 0) {
                             rdBhPushRow(bands, i, out);
-                            rdBhPushRow(bands, i, grown);
+                            if (rdBhFrame(bands, i) == 0) {
+                                rdBhPushRow(bands, i, grown);
+                            }
                         }
                         i += 1;
                     }
@@ -4215,11 +4307,11 @@ public final class Round {
         }
         return rdBandsCount(out);
     }
-    public static int rdBandsNext(nome.Port.Cells bands, nome.Port.Cells hist, nome.Port.Cells hix, nome.Port.Cells pins, nome.Port.Cells next) {
-        // `T(n+1)` into `next`, from this round's derived bands `B(n)` and
-        // the pins, pinning first where it would repeat an EARLIER `T(j)`;
-        // `next` is then appended to the history. Answers how many
-        // paragraphs this call pinned.
+    public static int rdBandsStep(nome.Port.Cells bands, nome.Port.Cells hist, nome.Port.Cells hix, nome.Port.Cells pins, nome.Port.Cells next, nome.Port.Cells frameCycles) {
+        // `T(n+1)` into `next`, from the derived bands and the float pins.
+        // An exact earlier repeat pins differing float rows and reports
+        // the cycle's first round followed by the differing paragraphs.
+        nome.Port.cellsDrop(frameCycles, 0);
         rdBandsMerge(bands, pins, next);
         int n = rdBhRounds(hix);
         int found = -1;
@@ -4273,7 +4365,8 @@ public final class Round {
             int p = 0;
             while (p <= most) {
                 if (nome.Port.cellsAt(marks, p) == 1) {
-                    int differ = 0;
+                    int floatsDiffer = 0;
+                    int framesDiffer = 0;
                     int rr = found + 1;
                     int flo = rdBhLo(hix, found);
                     int fhi = rdBhHi(hist, hix, found);
@@ -4283,16 +4376,11 @@ public final class Round {
                         int rlo = rdBhLo(hix, rr);
                         int rhi = rdBhHi(hist, hix, rr);
                         int got = rdBhParaRows(hist, rlo, rhi, p, roundRows);
-                        if (got != rdBandsCount(firstRows)) {
-                            differ = 1;
-                        } else {
-                            int q = 0;
-                            while (q < got) {
-                                if (rdBhRowSame(roundRows, q, firstRows, q) == 0) {
-                                    differ = 1;
-                                }
-                                q += 1;
-                            }
+                        if (rdBhSameKind(firstRows, roundRows, 0) == 0) {
+                            floatsDiffer = 1;
+                        }
+                        if (rdBhSameKind(firstRows, roundRows, 1) == 0) {
+                            framesDiffer = 1;
                         }
                         int q2 = 0;
                         while (q2 < got) {
@@ -4304,11 +4392,19 @@ public final class Round {
                         }
                         rr += 1;
                     }
-                    if (differ == 1) {
+                    if (framesDiffer == 1) {
+                        if (nome.Port.cellsLen(frameCycles) == 0) {
+                            nome.Port.cellsPush(frameCycles, found);
+                        }
+                        nome.Port.cellsPush(frameCycles, p);
+                    }
+                    if (floatsDiffer == 1) {
                         int u = 0;
                         pinned += 1;
                         while (u < rdBandsCount(union)) {
-                            rdBhPushRow(union, u, adds);
+                            if (rdBhFrame(union, u) == 0) {
+                                rdBhPushRow(union, u, adds);
+                            }
                             u += 1;
                         }
                     }
@@ -4330,6 +4426,9 @@ public final class Round {
             c += 1;
         }
         return pinned;
+    }
+    public static int rdBandsNext(nome.Port.Cells bands, nome.Port.Cells hist, nome.Port.Cells hix, nome.Port.Cells pins, nome.Port.Cells next) {
+        return rdBandsStep(bands, hist, hix, pins, next, nome.Port.newCells());
     }
     public static int rdLinkStride() {
         return 6;

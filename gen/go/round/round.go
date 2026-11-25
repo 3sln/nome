@@ -16,6 +16,7 @@ import (
 	"nome/flexcross"
 	"nome/flexline"
 	"nome/flexmain"
+	"nome/floats"
 	"nome/fragment"
 	"nome/fragmentainer"
 	"nome/geom"
@@ -4143,29 +4144,92 @@ func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, ki
 	return 0
 }
 
-func RdParaBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, windows *port.Cells, shapes *port.Cells, out *port.Cells) int32 {
-	// Every paragraph's float bands, post-layout (P3.13 S3) -- see the
-	// design note at the head of this section for the arena `out` holds.
-	// `windows` is `rd-line-windows`' for the same `placed` (an empty
-	// one reads every paragraph at its first placement only). Answers
-	// the row count.
-	//
-	// `shapes` is the floats' `shape-outside` records, one a float that
-	// has one (`ex-parse-outside`, D1030): such a float is not one row
-	// but the strips `rd-shape-strips` cuts its float area into. EMPTY
-	// IS THE OLD PATH, row for row.
+func rdFrameFlow(boxes *port.Cells, facts *port.Cells, model *port.Cells, ix *port.Cells, box int32) int32 {
+	var at int32 = box
+	for at >= 0 {
+		var kind int32 = boxtree.BxAt(boxes, at, boxtree.BfInner())
+		if (adjoin.AfAt(facts, at, adjoin.AfFlow()) != 1) || ((kind != display.ItFlow()) && (kind != display.ItFlowRoot())) {
+			return 0
+		}
+		if multicol.MuIsMulticol(blocklayout.BmAt(model, at, blocklayout.BmMcWidth()), blocklayout.BmAt(model, at, blocklayout.BmMcCount())) == 1 {
+			return 0
+		}
+		at = RdBixParent(ix, at)
+	}
+	return 1
+}
+
+func rdFrameBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, windows *port.Cells, widths *port.Cells, budget *port.Cells, ix *port.Cells, para int32, round int32, origins *port.Cells, out *port.Cells) int32 {
+	widthsV := widths.V
+	budgetV := budget.V
+	var full int32 = widthsV[para]
+	var first int32 = blocklayout.BlLineFirst(lines, para)
+	var m int32 = RdBixPlacedLo(ix, para)
+	var end int32 = RdBixPlacedHi(ix, para)
+	for m < end {
+		var p int32 = RdBixPlaced(ix, m)
+		var actual int32 = RdLwWidth(windows, p, full)
+		if actual != full {
+			var from int32 = RdLwAt(windows, p, RdLwFrom())
+			var page int32 = RdFpAt(placed, p, RdFpPage())
+			var top int32 = RdFpAt(placed, p, RdFpBlock())
+			var start int32 = blocklayout.BlLinesSpan(heights, first, 0, from)
+			var py int32 = (top + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())) + RdLwAt(windows, p, RdLwShift())
+			var room int32 = budgetV[page] - py
+			if room > start {
+				port.CellsPush(out, para)
+				port.CellsPush(out, floats.FlSideFrameEnd())
+				port.CellsPush(out, actual)
+				port.CellsPush(out, full)
+				port.CellsPush(out, start)
+				port.CellsPush(out, room)
+				if (from == 0) && (top > 0) {
+					if fragment.FrIsComplete(frags, RdFpAt(placed, p, RdFpFrag())) == 1 {
+						if rdFrameFlow(boxes, facts, model, ix, para) == 1 {
+							var at int32 = para * 3
+							for port.CellsLen(origins) < (at + 3) {
+								port.CellsPush(origins, 0)
+							}
+							port.CellsSet(origins, at, round)
+							port.CellsSet(origins, at+1, page)
+							port.CellsSet(origins, at+2, top)
+						}
+					}
+				}
+			}
+		}
+		m += 1
+	}
+	return 0
+}
+
+func RdFrameBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, windows *port.Cells, shapes *port.Cells, widths *port.Cells, budget *port.Cells, round int32, origins *port.Cells, out *port.Cells) int32 {
+	widthsV := widths.V
+	// All feedback rows in paragraph order. Hard frame edges follow
+	// each paragraph's float rows, sharing their placement index.
+	// Empty widths select the ordinary float-only path.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
 	var ix *port.Cells = port.NewCells()
+	var framed int32 = int32(len(widthsV))
 	var p int32 = 0
 	RdBandIndex(boxes, kids, facts, model, placed, ix)
 	for p < n {
 		if blocklayout.BlLineCount(lines, p) > 0 {
 			rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, p, ix, out)
+			if framed > 0 {
+				rdFrameBandsOne(frags, placed, boxes, facts, model, lines, heights, windows, widths, budget, ix, p, round, origins, out)
+			}
 		}
 		p += 1
 	}
 	return RdBandsCount(out)
+}
+
+func RdParaBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, windows *port.Cells, shapes *port.Cells, out *port.Cells) int32 {
+	// Every paragraph's float bands, in box order, through its line
+	// windows. Shape-outside supplies strips in place of a rectangle.
+	return RdFrameBands(frags, placed, boxes, kids, facts, model, lines, port.NewCells(), windows, shapes, port.NewCells(), port.NewCells(), 0, port.NewCells(), out)
 }
 
 func rdMirrorBandSide(side int32) int32 {
@@ -4326,6 +4390,42 @@ func rdBhRowSame(a *port.Cells, ra int32, b *port.Cells, rb int32) int32 {
 	return 1
 }
 
+func rdBhFrame(bands *port.Cells, row int32) int32 {
+	if RdBandsAt(bands, row, RdBandsSide()) >= floats.FlSideFrameStart() {
+		return 1
+	}
+	return 0
+}
+
+func rdBhSkip(bands *port.Cells, start int32, end int32, frame int32) int32 {
+	var i int32 = start
+	for i < end {
+		if rdBhFrame(bands, i) == frame {
+			return i
+		}
+		i += 1
+	}
+	return end
+}
+
+func rdBhSameKind(a *port.Cells, b *port.Cells, frame int32) int32 {
+	var na int32 = RdBandsCount(a)
+	var nb int32 = RdBandsCount(b)
+	var i int32 = rdBhSkip(a, 0, na, frame)
+	var j int32 = rdBhSkip(b, 0, nb, frame)
+	for (i < na) && (j < nb) {
+		if rdBhRowSame(a, i, b, j) == 0 {
+			return 0
+		}
+		i = rdBhSkip(a, i+1, na, frame)
+		j = rdBhSkip(b, j+1, nb, frame)
+	}
+	if (i == na) && (j == nb) {
+		return 1
+	}
+	return 0
+}
+
 func rdBhRowIn(a *port.Cells, lo int32, hi int32, b *port.Cells, rb int32) int32 {
 	// Is row `rb` of `b` among rows `lo` to `hi` of `a`?
 	var r int32 = lo
@@ -4420,7 +4520,9 @@ func RdBandsMerge(bands *port.Cells, pins *port.Cells, out *port.Cells) int32 {
 				for i < je {
 					if rdBhRowIn(pins, k0, ke, bands, i) == 0 {
 						rdBhPushRow(bands, i, out)
-						rdBhPushRow(bands, i, grown)
+						if rdBhFrame(bands, i) == 0 {
+							rdBhPushRow(bands, i, grown)
+						}
 					}
 					i += 1
 				}
@@ -4490,11 +4592,11 @@ func rdBhParaRows(hist *port.Cells, lo int32, hi int32, p int32, out *port.Cells
 	return RdBandsCount(out)
 }
 
-func RdBandsNext(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells) int32 {
-	// `T(n+1)` into `next`, from this round's derived bands `B(n)` and
-	// the pins, pinning first where it would repeat an EARLIER `T(j)`;
-	// `next` is then appended to the history. Answers how many
-	// paragraphs this call pinned.
+func RdBandsStep(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells, frameCycles *port.Cells) int32 {
+	// `T(n+1)` into `next`, from the derived bands and the float pins.
+	// An exact earlier repeat pins differing float rows and reports
+	// the cycle's first round followed by the differing paragraphs.
+	port.CellsDrop(frameCycles, 0)
 	RdBandsMerge(bands, pins, next)
 	var n int32 = RdBhRounds(hix)
 	var found int32 = -1
@@ -4548,7 +4650,8 @@ func RdBandsNext(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *por
 		var p int32 = 0
 		for p <= most {
 			if port.CellsAt(marks, p) == 1 {
-				var differ int32 = 0
+				var floatsDiffer int32 = 0
+				var framesDiffer int32 = 0
 				var rr int32 = found + 1
 				var flo int32 = rdBhLo(hix, found)
 				var fhi int32 = rdBhHi(hist, hix, found)
@@ -4558,16 +4661,11 @@ func RdBandsNext(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *por
 					var rlo int32 = rdBhLo(hix, rr)
 					var rhi int32 = rdBhHi(hist, hix, rr)
 					var got int32 = rdBhParaRows(hist, rlo, rhi, p, roundRows)
-					if got != RdBandsCount(firstRows) {
-						differ = 1
-					} else {
-						var q int32 = 0
-						for q < got {
-							if rdBhRowSame(roundRows, q, firstRows, q) == 0 {
-								differ = 1
-							}
-							q += 1
-						}
+					if rdBhSameKind(firstRows, roundRows, 0) == 0 {
+						floatsDiffer = 1
+					}
+					if rdBhSameKind(firstRows, roundRows, 1) == 0 {
+						framesDiffer = 1
 					}
 					var q2 int32 = 0
 					for q2 < got {
@@ -4579,11 +4677,19 @@ func RdBandsNext(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *por
 					}
 					rr += 1
 				}
-				if differ == 1 {
+				if framesDiffer == 1 {
+					if port.CellsLen(frameCycles) == 0 {
+						port.CellsPush(frameCycles, found)
+					}
+					port.CellsPush(frameCycles, p)
+				}
+				if floatsDiffer == 1 {
 					var u int32 = 0
 					pinned += 1
 					for u < RdBandsCount(union) {
-						rdBhPushRow(union, u, adds)
+						if rdBhFrame(union, u) == 0 {
+							rdBhPushRow(union, u, adds)
+						}
 						u += 1
 					}
 				}
@@ -4605,6 +4711,10 @@ func RdBandsNext(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *por
 		c += 1
 	}
 	return pinned
+}
+
+func RdBandsNext(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells) int32 {
+	return RdBandsStep(bands, hist, hix, pins, next, port.NewCells())
 }
 
 func RdLinkStride() int32 {

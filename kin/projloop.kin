@@ -32,7 +32,7 @@
             [nome.inlinerect :refer [ir-image-place]]
             [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
                                bytes-len bytes-at bytes-push]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 limit-of limit-breach]]
             [nome.cssvalues :refer [ctx-fill vp-width vp-height vp-set]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.substitute :refer [su-text]]
@@ -57,11 +57,11 @@
             [nome.blocklayout :refer [bm-resolve-blocks bm-complete-fragment-edges bm-atomic-pct-blocks]]
             [nome.tablelayout :refer [tl-prepare tl-raw-parts tl-widths]]
             [nome.layoutfill :refer [lo-positioned-rows lo-grid-columns lo-layout-facts]]
+            [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
-                                 se-status se-check-cap se-winner se-holds
-                                 se-cycle-length]]
+                                 se-status se-rounds se-winner se-holds se-cycle-length]]
             [nome.round :refer [rd-abs-widths rd-printed-break rd-placements rd-line-windows
-                                rd-para-bands rd-bands-begin rd-bands-next
+                                rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks rd-settle-shrunk
@@ -458,6 +458,36 @@
 
 ;; ---------------------------------------------------------------- the loop
 
+;; Keep the unforced break that was observed when text could not fit at
+;; the earlier width. Only a complete in-flow paragraph with earlier
+;; content on the frame provides a cut. Other cycling geometry keeps
+;; iterating within the same projection budget.
+(defn ^I32 pj-frame-cuts [^Cells cycles ^Cells origins ^Cells state
+                           ^Cells history ^I32 width ^I32 round ^:mut ^Cells cuts]
+  (let [^I32 previous (se-rounds history width)
+        ^I32 first (cells-at cycles 0)
+        ^:mut ^I32 i 1]
+    (while (< i (cells-len cycles))
+      (do (let [^I32 box (cells-at cycles i)
+                ^I32 origin (* box 3)]
+            (if (< (+ origin 2) (cells-len origins))
+              (if (>= (cells-at origins origin) first)
+                (let [^I32 page (cells-at origins (+ origin 1))
+                      ^I32 top (cells-at origins (+ origin 2))
+                      ^:mut ^I32 later (cells-at state box)
+                      ^:mut ^I32 r (- previous (- round first))]
+                  (if (< r 0) (set r 0))
+                  (while (and (<= later page) (< r previous))
+                    (do (set later (cells-at history (+ (* r width) box)))
+                        (set r (+ r 1))))
+                  (if (> later page)
+                    (do (while (<= (cells-len cuts) page) (cells-push cuts 0))
+                        (if (or (== (cells-at cuts page) 0)
+                                (< top (cells-at cuts page)))
+                          (cells-set cuts page top))))))))
+          (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
@@ -504,6 +534,7 @@
         ^Cells hix (new-cells)
         ^Cells pins (new-cells)
         ^Cells next (new-cells)
+        ^Cells frame-cycles (new-cells) ^Cells origins (new-cells) ^Cells cuts (new-cells)
         ^Cells tc (new-cells)
         ^Cells tdata (new-cells)
         ^Cells tdirty (new-cells)
@@ -534,6 +565,7 @@
         ^:mut ^I32 relem -1
         ^:mut ^I32 width 0
         ^:mut ^I32 rounds 0
+        ^I32 max-rounds (limit-of (lk-rounds))
         ^:mut ^I32 status (se-running)
         ^:mut ^I32 chase 0
         ^:mut ^I32 going 1]
@@ -675,7 +707,7 @@
           (if (== flow 1)
             (let [^I32 note-prog (rd-projection-progression brk broot mode dir)]
               (fl-run frags links pagefrags pages state boxes kids nodes facts
-                      model brk lines intr heights psizes texts runs notes noteout arects
+                      model brk lines intr heights psizes cuts texts runs notes noteout arects
                       cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
                       pframes pbudget gridcols track-intr tracks tables pfirst pvary relem root vw vh
@@ -691,12 +723,12 @@
                            rplaced)
             (if (== flow 1)
               (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
-                        track-intr gridcols tracks tables broot inline dir rwindows bands)
+                        track-intr gridcols tracks tables broot inline dir (+ rounds 1) rwindows origins bands)
               (do (rd-line-windows frags rplaced lines heights model brk (new-cells) rwindows)
                   (rd-para-bands frags rplaced boxes kids facts model lines rwindows shapes bands))))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
           (comment "the state's digest is of these.")
-          (rd-bands-next bands hist hix pins next)
+          (rd-bands-step bands hist hix pins next frame-cycles)
           (rd-push-band-digests next (bx-count boxes) state)
           (comment "THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this")
           (comment "round's pages: a round is a pure function of its bands AND of")
@@ -712,33 +744,39 @@
           (if (== width 0)
             (set width (cells-len state)))
           (set rounds (+ rounds 1))
-          (if (> chase 0)
-            (do (comment "RUNNING ON TO THE WINNER (D1067), pushing nothing.")
+          (if (> (cells-len frame-cycles) 0)
+            (do (if (== chase 0)
+                  (pj-frame-cuts frame-cycles origins state history width rounds cuts))
+                (cells-drop history 0)
+                (set chase 0)
+                (set status (se-running)))
+            (if (> chase 0)
+              (let [^I32 cwon (se-winner history width)]
                 (set chase (- chase 1))
-                (if (== chase 0)
+                (if (== (se-holds history width cwon state) 1)
                   (set going 0)
-                  (let [^I32 cwon (se-winner history width)]
-                    (if (== (se-holds history width cwon state) 1)
-                      (set going 0)))))
-            (do (se-push history state width)
-                (comment "THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT")
-                (comment "RUN (D1069): a round is a pure function of its bands.")
-                (if (== (se-status history width) (se-running))
+                  (if (== chase 0)
+                    (do (cells-drop history 0)
+                        (set status (se-running))))))
+              (do (se-push history state width)
+                  (set status (se-status history width))
                   (if (and (== (rd-bands-same next tbands) 1) (== xchanged 0))
-                    (do (se-push history state width)
-                        (set rounds (+ rounds 1)))))
-                (comment "THE CAP IS A NAMED ERROR and fires only on a loop")
-                (comment "still moving; a cycle is not a breach.")
-                (se-check-cap history width)
-                (set status (se-status history width))
-                (if (== status (se-settled))
-                  (set going 0))
-                (if (== going 1)
-                  (if (== status (se-cycling))
-                    (let [^I32 winner (se-winner history width)]
-                      (if (== (se-holds history width winner state) 1)
-                        (set going 0)
-                        (set chase (se-cycle-length history width))))))))
+                    (do (comment "An identical input reproduces this round for free.")
+                        (if (!= status (se-settled))
+                          (do (se-push history state width)
+                              (set rounds (+ rounds 1))))
+                        (set status (se-settled))
+                        (set going 0))
+                    (if (== status (se-cycling))
+                      (let [^I32 winner (se-winner history width)]
+                        (if (== (se-holds history width winner state) 1)
+                          (set going 0)
+                          (set chase (se-cycle-length history width)))))))))
+          (comment "The round budget includes reflows after a frame correction")
+          (comment "and replays of an expected winner. A failed replay cannot")
+          (comment "return its last layout with a different round's state.")
+          (if (and (== going 1) (>= rounds max-rounds))
+            (limit-breach (lk-rounds) rounds))
           (comment "THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.")
           (if (== going 1)
             (if (or (== (rd-bands-same next tbands) 0) (> xchanged 0))
@@ -761,8 +799,9 @@
                             (in-fill-c boxes kids facts praw track-intr t rows broot)))
                       (in-fill-c boxes kids facts model intr t rows broot))))))))
     (comment "THE WINNER'S STATE, and the arenas are that round's (D1067).")
-    (let [^I32 won (se-winner history width)
+    (let [^:mut ^I32 won (- (se-rounds history width) 1)
           ^:mut ^I32 c 0]
+      (if (== status (se-cycling)) (set won (se-winner history width)))
       (cells-drop out 0)
       (while (< c width)
         (do (cells-push out (cells-at history (+ (* won width) c)))

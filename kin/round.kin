@@ -42,7 +42,7 @@
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bx-marker bf-inner]]
-            [nome.display :refer [it-table-header-group it-table-footer-group it-table it-table-cell ot-inline it-flow it-flex it-grid]]
+            [nome.display :refer [it-table-header-group it-table-footer-group it-table it-table-cell ot-inline it-flow it-flow-root it-flex it-grid]]
             [nome.gridtemplate :refer [tg-place-at tg-before-base tg-record tg-lines
                                        tg-subgrid-key tg-has
                                        tg-area-span tg-auto-repeat
@@ -104,6 +104,7 @@
                                    fr-complete fr-is-complete fr-resume-at
                                    fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed
                                    fr-push fr-no-baseline ff-mode ff-consumed]]
+            [nome.floats :refer [fl-side-frame-start fl-side-frame-end]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [nome.limits :refer [lk-pages]]
             [nome.lu :refer [lu-none lu-add lu-sub lu-scale lu-clamp lu-one lu-min
@@ -4070,31 +4071,88 @@
           (set pm (+ pm 1))))
     (return 0)))
 
-(defn ^:pub ^I32 rd-para-bands [^Cells frags ^Cells placed ^Cells boxes
-                                ^Cells kids ^Cells facts ^Cells model
-                                ^Cells lines ^Cells windows ^Cells shapes
-                                ^:mut ^Cells out]
-  (comment "Every paragraph's float bands, post-layout (P3.13 S3) -- see the")
-  (comment "design note at the head of this section for the arena `out` holds.")
-  (comment "`windows` is `rd-line-windows`' for the same `placed` (an empty")
-  (comment "one reads every paragraph at its first placement only). Answers")
-  (comment "the row count.")
-  (comment "")
-  (comment "`shapes` is the floats' `shape-outside` records, one a float that")
-  (comment "has one (`ex-parse-outside`, D1030): such a float is not one row")
-  (comment "but the strips `rd-shape-strips` cuts its float area into. EMPTY")
-  (comment "IS THE OLD PATH, row for row.")
+;; A stored break is usable only in normal block flow. In particular, a
+;; paragraph in a flex line, grid row, table cell or column is not a page
+;; break opportunity on its own.
+(defn ^I32 rd-frame-flow [^Cells boxes ^Cells facts ^Cells model ^Cells ix ^I32 box]
+  (let [^:mut ^I32 at box]
+    (while (>= at 0)
+      (do (let [^I32 kind (bx-at boxes at (bf-inner))]
+            (if (or (!= (af-at facts at (af-flow)) 1)
+                    (and (!= kind (it-flow)) (!= kind (it-flow-root))))
+              (return 0))
+            (if (== (mu-is-multicol (bm-at model at (bm-mc-width))
+                                    (bm-at model at (bm-mc-count))) 1)
+              (return 0)))
+          (set at (rd-bix-parent ix at)))))
+  (return 1))
+
+(defn ^I32 rd-frame-bands-one [^Cells frags ^Cells placed ^Cells boxes ^Cells facts
+                               ^Cells model ^Cells lines ^Cells heights ^Cells windows
+                               ^Cells widths ^Cells budget ^Cells ix ^I32 para ^I32 round
+                               ^:mut ^Cells origins ^:mut ^Cells out]
+  (let [^I32 full (cells-at widths para)
+        ^I32 first (bl-line-first lines para)
+        ^:mut ^I32 m (rd-bix-placed-lo ix para)
+        ^I32 end (rd-bix-placed-hi ix para)]
+    (while (< m end)
+      (do (let [^I32 p (rd-bix-placed ix m)
+                ^I32 actual (rd-lw-width windows p full)]
+            (if (!= actual full)
+              (let [^I32 from (rd-lw-at windows p (rd-lw-from))
+                    ^I32 page (rd-fp-at placed p (rd-fp-page))
+                    ^I32 top (rd-fp-at placed p (rd-fp-block))
+                    ^I32 start (bl-lines-span heights first 0 from)
+                    ^I32 py (+ (+ top (bm-at model para (bm-edges-block-start)))
+                               (rd-lw-at windows p (rd-lw-shift)))
+                    ^I32 room (- (cells-at budget page) py)]
+                (if (> room start)
+                  (do (cells-push out para) (cells-push out (fl-side-frame-end))
+                      (cells-push out actual) (cells-push out full)
+                      (cells-push out start) (cells-push out room)
+                      (if (and (== from 0) (> top 0))
+                        (if (== (fr-is-complete frags (rd-fp-at placed p (rd-fp-frag))) 1)
+                          (if (== (rd-frame-flow boxes facts model ix para) 1)
+                            (let [^I32 at (* para 3)]
+                              (while (< (cells-len origins) (+ at 3))
+                                (cells-push origins 0))
+                              (cells-set origins at round)
+                              (cells-set origins (+ at 1) page)
+                              (cells-set origins (+ at 2) top))))))))))
+          (set m (+ m 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-frame-bands [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
+                                 ^Cells facts ^Cells model ^Cells lines ^Cells heights
+                                 ^Cells windows ^Cells shapes ^Cells widths ^Cells budget ^I32 round
+                                 ^:mut ^Cells origins ^:mut ^Cells out]
+  (comment "All feedback rows in paragraph order. Hard frame edges follow")
+  (comment "each paragraph's float rows, sharing their placement index.")
+  (comment "Empty widths select the ordinary float-only path.")
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
         ^Cells ix (new-cells)
+        ^I32 framed (cells-len widths)
         ^:mut ^I32 p 0]
     (rd-band-index boxes kids facts model placed ix)
     (while (< p n)
       (do (if (> (bl-line-count lines p) 0)
-            (rd-para-bands-one frags placed boxes kids facts model windows
-                               shapes p ix out))
+            (do (rd-para-bands-one frags placed boxes kids facts model windows
+                                   shapes p ix out)
+                (if (> framed 0)
+                  (rd-frame-bands-one frags placed boxes facts model lines heights windows
+                                      widths budget ix p round origins out))))
           (set p (+ p 1))))
     (return (rd-bands-count out))))
+
+(defn ^:pub ^I32 rd-para-bands [^Cells frags ^Cells placed ^Cells boxes
+                                ^Cells kids ^Cells facts ^Cells model
+                                ^Cells lines ^Cells windows ^Cells shapes
+                                ^:mut ^Cells out]
+  (comment "Every paragraph's float bands, in box order, through its line")
+  (comment "windows. Shape-outside supplies strips in place of a rectangle.")
+  (return (rd-frame-bands frags placed boxes kids facts model lines (new-cells)
+                          windows shapes (new-cells) (new-cells) 0 (new-cells) out)))
 
 (defn ^I32 rd-mirror-band-side [^I32 side]
   (if (>= side 3) (return (- 7 side)))
@@ -4251,7 +4309,9 @@
 ;; THREE ARENAS THE CALLER KEEPS ACROSS ROUNDS. `hist` is every `T` so far, rows
 ;; of `rd-bands-stride` cells laid end to end; `hix` is the round index: cell
 ;; nought the earliest round a cycle may start at (the round after the last
-;; pin), then each round's first row in `hist`; `pins` is the pinned rows. Rows
+;; pin or frame correction), then each round's first row in `hist`. `pins`
+;; holds float restrictions only. A physical frame edge belongs to its
+;; own layout, and must be replaced when the paragraph moves. Rows
 ;; are in paragraph order in all three, as `rd-para-bands` writes them.
 
 (defn ^I32 rd-bh-row-same [^Cells a ^I32 ra ^Cells b ^I32 rb]
@@ -4263,6 +4323,29 @@
             (return 0))
           (set c (+ c 1))))
     (return 1)))
+
+(defn ^I32 rd-bh-frame [^Cells bands ^I32 row]
+  (if (>= (rd-bands-at bands row (rd-bands-side)) (fl-side-frame-start))
+    (return 1))
+  (return 0))
+
+(defn ^I32 rd-bh-skip [^Cells bands ^I32 start ^I32 end ^I32 frame]
+  (let [^:mut ^I32 i start]
+    (while (< i end)
+      (do (if (== (rd-bh-frame bands i) frame) (return i))
+          (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 rd-bh-same-kind [^Cells a ^Cells b ^I32 frame]
+  (let [^I32 na (rd-bands-count a) ^I32 nb (rd-bands-count b)
+        ^:mut ^I32 i (rd-bh-skip a 0 na frame)
+        ^:mut ^I32 j (rd-bh-skip b 0 nb frame)]
+    (while (and (< i na) (< j nb))
+      (do (if (== (rd-bh-row-same a i b j) 0) (return 0))
+          (set i (rd-bh-skip a (+ i 1) na frame))
+          (set j (rd-bh-skip b (+ j 1) nb frame))))
+    (if (and (== i na) (== j nb)) (return 1)))
+  (return 0))
 
 (defn ^I32 rd-bh-row-in [^Cells a ^I32 lo ^I32 hi ^Cells b ^I32 rb]
   (comment "Is row `rb` of `b` among rows `lo` to `hi` of `a`?")
@@ -4341,7 +4424,8 @@
                 (while (< i je)
                   (do (if (== (rd-bh-row-in pins k0 ke bands i) 0)
                         (do (rd-bh-push-row bands i out)
-                            (rd-bh-push-row bands i grown)))
+                            (if (== (rd-bh-frame bands i) 0)
+                              (rd-bh-push-row bands i grown))))
                       (set i (+ i 1))))))))))
     (rd-bh-copy grown pins)
     (return (rd-bands-count out))))
@@ -4391,13 +4475,13 @@
           (set r (+ r 1)))))
   (return (rd-bands-count out)))
 
-(defn ^:pub ^I32 rd-bands-next [^Cells bands ^:mut ^Cells hist
+(defn ^:pub ^I32 rd-bands-step [^Cells bands ^:mut ^Cells hist
                                 ^:mut ^Cells hix ^:mut ^Cells pins
-                                ^:mut ^Cells next]
-  (comment "`T(n+1)` into `next`, from this round's derived bands `B(n)` and")
-  (comment "the pins, pinning first where it would repeat an EARLIER `T(j)`;")
-  (comment "`next` is then appended to the history. Answers how many")
-  (comment "paragraphs this call pinned.")
+                                ^:mut ^Cells next ^:mut ^Cells frame-cycles]
+  (comment "`T(n+1)` into `next`, from the derived bands and the float pins.")
+  (comment "An exact earlier repeat pins differing float rows and reports")
+  (comment "the cycle's first round followed by the differing paragraphs.")
+  (cells-drop frame-cycles 0)
   (rd-bands-merge bands pins next)
   (let [^I32 n (rd-bh-rounds hix)
         ^:mut ^I32 found -1
@@ -4442,7 +4526,8 @@
         (let [^:mut ^I32 p 0]
           (while (<= p most)
             (do (if (== (cells-at marks p) 1)
-                  (let [^:mut ^I32 differ 0
+                  (let [^:mut ^I32 floats-differ 0
+                        ^:mut ^I32 frames-differ 0
                         ^:mut ^I32 rr (+ found 1)
                         ^I32 flo (rd-bh-lo hix found)
                         ^I32 fhi (rd-bh-hi hist hix found)]
@@ -4451,17 +4536,11 @@
                     (while (<= rr n)
                       (do (let [^I32 rlo (rd-bh-lo hix rr)
                                 ^I32 rhi (rd-bh-hi hist hix rr)
-                                ^I32 got (rd-bh-para-rows hist rlo rhi p
-                                                          round-rows)]
-                            (if (!= got (rd-bands-count first-rows))
-                              (set differ 1)
-                              (let [^:mut ^I32 q 0]
-                                (while (< q got)
-                                  (do (if (== (rd-bh-row-same round-rows q
-                                                              first-rows q)
-                                              0)
-                                        (set differ 1))
-                                      (set q (+ q 1))))))
+                                ^I32 got (rd-bh-para-rows hist rlo rhi p round-rows)]
+                            (if (== (rd-bh-same-kind first-rows round-rows 0) 0)
+                              (set floats-differ 1))
+                            (if (== (rd-bh-same-kind first-rows round-rows 1) 0)
+                              (set frames-differ 1))
                             (let [^:mut ^I32 q2 0]
                               (while (< q2 got)
                                 (do (let [^I32 ucount (rd-bands-count union)]
@@ -4471,11 +4550,16 @@
                                         (rd-bh-push-row round-rows q2 union)))
                                     (set q2 (+ q2 1))))))
                           (set rr (+ rr 1))))
-                    (if (== differ 1)
+                    (if (== frames-differ 1)
+                      (do (if (== (cells-len frame-cycles) 0)
+                            (cells-push frame-cycles found))
+                          (cells-push frame-cycles p)))
+                    (if (== floats-differ 1)
                       (let [^:mut ^I32 u 0]
                         (set pinned (+ pinned 1))
                         (while (< u (rd-bands-count union))
-                          (do (rd-bh-push-row union u adds)
+                          (do (if (== (rd-bh-frame union u) 0)
+                                (rd-bh-push-row union u adds))
                               (set u (+ u 1))))))))
                 (set p (+ p 1)))))
         (comment "The new pins join the old in paragraph order -- a paragraph")
@@ -4491,6 +4575,10 @@
         (do (cells-push hist (cells-at next c))
             (set c (+ c 1)))))
     (return pinned)))
+
+(defn ^:pub ^I32 rd-bands-next [^Cells bands ^:mut ^Cells hist
+                                ^:mut ^Cells hix ^:mut ^Cells pins ^:mut ^Cells next]
+  (return (rd-bands-step bands hist hix pins next (new-cells))))
 
 (defn ^:pub ^I32 rd-link-stride [] (return 6))
 

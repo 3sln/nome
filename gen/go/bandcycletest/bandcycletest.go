@@ -4,6 +4,7 @@
 package bandcycletest
 
 import (
+	"nome/floats"
 	"nome/port"
 	"nome/round"
 	"testing"
@@ -140,4 +141,26 @@ func TestARepeatFromBeforeTheLastPinIsNotACycle(t *testing.T) {
 	port.CellsDrop(b, 0)
 	port.AssertEq(t, round.RdBandsNext(b, hist, hix, pins, next), 0, "the pin's own T is not a new cycle")
 	port.AssertEq(t, round.RdBandsCount(next), 2, "and the pin is what is read")
+}
+
+func TestAFrameWidthIsNeverAFloatPin(t *testing.T) {
+	var hist *port.Cells = port.NewCells()
+	var hix *port.Cells = port.NewCells()
+	var pins *port.Cells = port.NewCells()
+	var bands *port.Cells = port.NewCells()
+	var next *port.Cells = port.NewCells()
+	round.RdBandsBegin(hist, hix)
+	// A 100px frame gives the paragraph a hard inline end at 6400.
+	port.CellsPush(bands, 3)
+	port.CellsPush(bands, floats.FlSideFrameEnd())
+	port.CellsPush(bands, 6400)
+	port.CellsPush(bands, 12800)
+	port.CellsPush(bands, 0)
+	port.CellsPush(bands, 1280)
+	round.RdBandsNext(bands, hist, hix, pins, next)
+	// It moves whole to a 200px frame and needs no width correction.
+	port.CellsDrop(bands, 0)
+	round.RdBandsNext(bands, hist, hix, pins, next)
+	port.AssertEq(t, round.RdBandsCount(pins), 0, "the earlier frame does not become a float pin")
+	port.AssertEq(t, round.RdBandsCount(next), 0, "text in the later frame reads its own width")
 }
