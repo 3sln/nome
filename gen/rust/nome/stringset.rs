@@ -193,7 +193,7 @@ pub fn ss_which(b: &[u8], toks: &mut crate::port::Cells, t: i32, end: i32) -> i3
     }
     return ss_default();
 }
-pub(crate) fn ss_after_subtree(nodes: &mut crate::port::Cells, node: i32, root: i32) -> i32 {
+pub fn ss_after_subtree(nodes: &mut crate::port::Cells, node: i32, root: i32) -> i32 {
     // The next node in document order that is not inside `node`, or -1
     // at the end of the root's subtree. Up while there is no sibling,
     // and stop at the root rather than walking out of it -- which is

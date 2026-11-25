@@ -566,10 +566,16 @@ pub fn us_hyphenate_limit_lines() -> i32 {
 pub fn us_hyphenate_limit_zone() -> i32 {
     return 189;
 }
+pub fn us_quotes() -> i32 {
+    return 190;
+}
 pub fn ut_extra_count() -> i32 {
-    return 57;
+    return 58;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field == 57 {
+        return prop_quotes();
+    }
     if field == 54 {
         return prop_hyphenate_character();
     }
@@ -741,6 +747,9 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if prop == prop_quotes() {
+        return 57;
+    }
     if prop == prop_hyphenate_character() {
         return 54;
     }
@@ -1361,7 +1370,7 @@ pub fn ut_sparse_base() -> i32 {
     return 128;
 }
 pub fn ut_sparse_width() -> i32 {
-    return 62;
+    return 63;
 }
 pub fn ut_sparse_end(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);

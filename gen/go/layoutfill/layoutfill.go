@@ -1192,7 +1192,7 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 	return n
 }
 
-func loAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, w int32) int32 {
+func LoAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, w int32) int32 {
 	// The first attribute of `el` named `kwt-replaced-attr`'s word
 	// `w`, compared exactly, or -1.
 	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
@@ -1225,7 +1225,7 @@ func LoRepresents(nodes *port.Cells, attrs *port.Cells, text *port.Cells, res *p
 		}
 	}
 	if cn == tags.CnInterface() {
-		if loAttr(nodes, attrs, text, el, 0) >= 0 {
+		if LoAttr(nodes, attrs, text, el, 0) >= 0 {
 			return tags.RpResource()
 		} else {
 			return tags.RpNothing()
@@ -1239,7 +1239,7 @@ func LoRepresents(nodes *port.Cells, attrs *port.Cells, text *port.Cells, res *p
 			return tags.RpUnsaid()
 		}
 		var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
-		var alt int32 = loAttr(nodes, attrs, text, el, 1)
+		var alt int32 = LoAttr(nodes, attrs, text, el, 1)
 		if kwtable.KwIndexCells(text, at, at+dom.NodeAt(nodes, el, dom.NfSpan()), kwtable.KwtReplacedAttr(), 0) == 2 {
 			if alt >= 0 {
 				if dom.AttrAt(attrs, alt, dom.AfValueSpan()) > 0 {

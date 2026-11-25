@@ -162,7 +162,7 @@
 ;; rather than recursing, read the other way: there is nothing here to
 ;; remember.
 
-(defn ^I32 ss-after-subtree [^Cells nodes ^I32 node ^I32 root]
+(defn ^:pub ^I32 ss-after-subtree [^Cells nodes ^I32 node ^I32 root]
   (comment "The next node in document order that is not inside `node`, or -1")
   (comment "at the end of the root's subtree. Up while there is no sibling,")
   (comment "and stop at the root rather than walking out of it -- which is")

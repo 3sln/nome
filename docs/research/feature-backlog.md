@@ -465,8 +465,9 @@ minimum word and side lengths for automatic hyphenation outside float bands.
 D1330 integrates the block edges and snap thresholds in item 53, with
 automatic deferral across pages or columns. D1332 completes the listed
 hyphenation controls in item 54, including explicit soft hyphens, inline
-runs and lines beside floats. Authored `float-defer`, bookmark label
-content functions in item 55 and item 56 remain open.
+runs and lines beside floats. D1334 adds quote depth, leader patterns,
+local `target-text()` and image alternatives to bookmark labels in item 55.
+Authored `float-defer` and item 56 remain open.
 
 52. **`initial-letter`** drop caps.
     - Spec: css-inline-3 initial letters.

@@ -324,11 +324,67 @@ public final class Emitfile {
         }
         return 0;
     }
-    public static int efLabelSource(nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pgen, int el, int which, nome.Port.Cells raw, nome.Port.Cells piece, nome.Port.Cells wmap) {
+    public static int efGeneratedAlt(nome.Port.Cells nodes, nome.Port.Cells text, int el, nome.Port.Cells raw) {
+        int at = Genalt.gaAltAt(nodes, text, el);
+        if (at < 0) {
+            return 0;
+        }
+        int span = Genalt.gaAltSpan(nodes, text, el);
+        if (span > 0) {
+            nome.Port.cellsAppend(raw, text, at, span);
+        }
+        return 1;
+    }
+    public static int efLabelContent(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells pgen, int el, nome.Port.Cells raw, nome.Port.Cells piece, nome.Port.Cells wmap) {
+        nome.Port.cellsDrop(raw, 0);
+        if ((el < 0) || (el >= Dom.nodeCount(nodes))) {
+            return 0;
+        }
+        int at = el;
+        while (at >= 0) {
+            int kind = Dom.nodeAt(nodes, at, Dom.nfKind());
+            int child = Dom.firstChild(nodes, at);
+            int replacement = Boxtree.pgTextNode(pgen, at, Boxtree.pgSelf());
+            if (efGeneratedAlt(nodes, text, replacement, raw) == 1) {
+                at = Stringset.ssAfterSubtree(nodes, at, el);
+            } else {
+                if (kind == Dom.nkText()) {
+                    int from = Dom.nodeAt(nodes, at, Dom.nfStart());
+                    int span = Dom.nodeAt(nodes, at, Dom.nfSpan());
+                    nome.Port.cellsAppend(raw, text, from, span);
+                }
+                if ((kind == Dom.nkElement()) && (Dom.nodeAt(nodes, at, Dom.nfTag()) == Tags.tagImg())) {
+                    int alt = Layoutfill.loAttr(nodes, attrs, text, at, 1);
+                    if (alt >= 0) {
+                        int value = Dom.attrAt(attrs, alt, Dom.afValue());
+                        int length = Dom.attrAt(attrs, alt, Dom.afValueSpan());
+                        nome.Port.cellsAppend(raw, text, value, length);
+                    }
+                }
+                if ((child >= 0) && (efGeneratedAlt(nodes, text, child, raw) == 0)) {
+                    at = child;
+                } else {
+                    at = Stringset.ssAfterSubtree(nodes, at, el);
+                }
+            }
+        }
+        Wspace.wsString(raw, piece, wmap);
+        return nome.Port.cellsLen(piece);
+    }
+    public static int efLabelRoot(nome.Port.Cells nodes, int el) {
+        int root = el;
+        int parent = Dom.nodeAt(nodes, el, Dom.nfParent());
+        while (parent >= 0) {
+            root = parent;
+            parent = Dom.nodeAt(nodes, root, Dom.nfParent());
+        }
+        return root;
+    }
+    public static int efLabelSource(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pgen, int el, int which, nome.Port.Cells raw, nome.Port.Cells piece, nome.Port.Cells wmap) {
         nome.Port.cellsDrop(raw, 0);
         nome.Port.cellsDrop(piece, 0);
         if (which == Stringset.ssText()) {
-            return Stringset.ssValue(nodes, text, el, raw, piece, wmap);
+            return efLabelContent(nodes, attrs, text, pgen, el, raw, piece, wmap);
         }
         if (which == Stringset.ssFirstLetter()) {
             int before = Boxtree.pgWrapper(pgen, el, Boxtree.pgBefore());
@@ -359,6 +415,10 @@ public final class Emitfile {
         }
         if (which == Stringset.ssMarker()) {
             int n = Boxtree.pgTextNode(pgen, el, Boxtree.pgMarker());
+            if (efGeneratedAlt(nodes, text, n, raw) == 1) {
+                Wspace.wsString(raw, piece, wmap);
+                return nome.Port.cellsLen(piece);
+            }
             while (n >= 0) {
                 if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkText()) {
                     int from = Dom.nodeAt(nodes, n, Dom.nfStart());
@@ -380,10 +440,10 @@ public final class Emitfile {
             }
             int pseudo = Boxtree.pgWrapper(pgen, el, slot);
             if (pseudo >= 0) {
-                return Stringset.ssValue(nodes, text, pseudo, raw, piece, wmap);
+                return efLabelContent(nodes, attrs, text, pgen, pseudo, raw, piece, wmap);
             }
             if (Boxtree.pgTextNode(pgen, el, slot) == -2) {
-                return Stringset.ssValue(nodes, text, el, raw, piece, wmap);
+                return efLabelContent(nodes, attrs, text, pgen, el, raw, piece, wmap);
             }
         }
         return 0;
@@ -400,12 +460,16 @@ public final class Emitfile {
         int start = nome.Port.cellsLen(data);
         int i = 0;
         if (from >= to) {
-            Stringset.ssValue(nodes, text, el, raw, label, wmap);
+            efLabelContent(nodes, attrs, text, pgen, el, raw, label, wmap);
         } else {
             nome.Port.Cells toks = nome.Port.newCells();
             nome.Port.Cells items = nome.Port.newCells();
             Csstokens.cssTokenizeRange(toks, t, from, to);
             int end = nome.Port.cellsLen(toks);
+            nome.Port.Cells pairs = nome.Port.newCells();
+            nome.Port.Cells qtext = nome.Port.newCells();
+            int quoteRead = 0;
+            int depth = 0;
             Contentlist.clRead(t, toks, 0, end, items);
             while (i < Contentlist.clCount(items)) {
                 int kind = Contentlist.clKind(items, i);
@@ -434,10 +498,36 @@ public final class Emitfile {
                     if (kind == Contentlist.ciContentFn()) {
                         which = Stringset.ssWhich(t, toks, token, end);
                     }
-                    efLabelSource(nodes, text, t, rows, pgen, el, which, raw, piece, wmap);
+                    efLabelSource(nodes, attrs, text, t, rows, pgen, el, which, raw, piece, wmap);
                     while (k < nome.Port.cellsLen(piece)) {
                         nome.Port.cellsPush(label, nome.Port.cellsAt(piece, k));
                         k += 1;
+                    }
+                }
+                if (kind == Contentlist.ciQuote()) {
+                    if (quoteRead == 0) {
+                        int qfrom = Usedtext.utFrom(t, rows, el, Usedtext.usQuotes());
+                        int qto = Usedtext.utTo(t, rows, el, Usedtext.usQuotes());
+                        Generated.gnQuotePairsRange(t, qfrom, qto, pairs, qtext);
+                        quoteRead = 1;
+                    }
+                    depth = Generated.gnQuoteText(pairs, qtext, depth, Contentlist.clDetail(items, i), label);
+                }
+                if (kind == Contentlist.ciLeader()) {
+                    int arg = Leader.ldArgAt(toks, token, end);
+                    Leader.ldChars(t, toks, arg, raw);
+                    Leader.ldClean(raw, piece);
+                    int length = nome.Port.cellsLen(piece);
+                    nome.Port.cellsAppend(label, piece, 0, length);
+                }
+                if ((kind == Contentlist.ciTarget()) && (Xref.xrFnAt(t, toks, token) == Xref.xrFnText())) {
+                    int root = efLabelRoot(nodes, el);
+                    int target = Generated.gnTargetEl(nodes, attrs, text, root, t, toks, token, el);
+                    int source = Xref.xrWhichAt(t, toks, token, end);
+                    if (target >= 0) {
+                        efLabelSource(nodes, attrs, text, t, rows, pgen, target, source, raw, piece, wmap);
+                        int length = nome.Port.cellsLen(piece);
+                        nome.Port.cellsAppend(label, piece, 0, length);
                     }
                 }
                 if (kind == Contentlist.ciStringFn()) {

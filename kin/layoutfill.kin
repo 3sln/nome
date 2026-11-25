@@ -1041,7 +1041,7 @@
 ;; the phase has run. HTML §15.4's replaced-element chain is otherwise a
 ;; question about names and attributes, which kin reads off the DOM itself.
 
-(defn ^I32 lo-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 w]
+(defn ^:pub ^I32 lo-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 w]
   (comment "The first attribute of `el` named `kwt-replaced-attr`'s word")
   (comment "`w`, compared exactly, or -1.")
   (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]

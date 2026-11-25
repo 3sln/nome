@@ -8,6 +8,7 @@ package main
 // first two things it found were that they did not.
 
 import (
+	base64pkg "encoding/base64"
  "sort"
 	"crypto/md5"
 	xmlpkg "encoding/xml"
@@ -8488,6 +8489,39 @@ func main() {
 				`<p style="break-before:page">Two</p><p style="string-set:chapter 'Next'">Three</p>`+
 				`<h1 style="bookmark-label:string(chapter, start) ' / ' string(chapter, last)">Heading</h1>`),
 			"Earlier / Next")
+		check("bookmark labels: nested quotes use the originating element's quote pairs",
+			markTitle(`<h1 style="quotes:'[' ']' '<' '>';bookmark-label:open-quote 'A' open-quote 'B' close-quote close-quote">Heading</h1>`),
+			"[A<B>]")
+		check("bookmark labels: invisible quote controls still change depth",
+			markTitle(`<h1 style="quotes:'[' ']' '<' '>';bookmark-label:no-open-quote open-quote 'Inner' close-quote no-close-quote">Heading</h1>`),
+			"<Inner>")
+		check("bookmark labels: a leader contributes its pattern once",
+			markTitle(`<h1 style="bookmark-label:'A' leader(dotted) leader(':-') leader(space) 'B'">Heading</h1>`),
+			"A.:- B")
+		check("bookmark labels: target-text reads the source tree and its generated slots",
+			markTitle(`<style>#chapter::before{content:'Prologue'}</style>` +
+				`<p id=chapter>  Water <i>line</i> </p>` +
+				`<h1 data-ref="#chapter" style="bookmark-label:target-text(attr(data-ref),before) ': ' target-text(url(#chapter))">Heading</h1>`),
+			"Prologue: Water line")
+		check("bookmark labels: target-text supports the target's first letter",
+			markTitle(`<p id=chapter><span> !Title</span></p>` +
+				`<h1 style="bookmark-label:target-text('#chapter',first-letter)">Heading</h1>`),
+			"!T")
+		check("bookmark labels: generated content supplies its alternative text",
+			markTitle(`<style>h1::before{content:linear-gradient(red,blue) 'Visual caption' / 'Diagram'}</style>` +
+				`<h1 style="bookmark-label:content(before) ': ' content(text)">Heading</h1>`),
+			"Diagram: Heading")
+		check("bookmark labels: HTML image alternatives appear in the text source",
+			markTitle(`<h1><img alt="Map &amp; key" src="data:image/png;base64,` +
+				base64pkg.StdEncoding.EncodeToString(tinyPNG(1, 1, 2)) + `"> of the harbor</h1>`),
+			"Map & key of the harbor")
+		check("bookmark labels: CSS image replacements use their own alternative",
+			markTitle(`<h1>A <span style="content:linear-gradient(red,blue) / 'diagram'">visual</span> of the harbor</h1>`),
+			"A diagram of the harbor")
+		check("bookmark labels: an empty generated alternative is silent",
+			markTitle(`<style>h1::before{content:linear-gradient(red,blue) 'Visual caption' / ''}</style>` +
+				`<h1 style="bookmark-label:content(before) content(text)">Heading</h1>`),
+			"Heading")
 		check("and a document with no heading has no outline",
 			fmt.Sprint(strings.Contains(string(dtDoc(`<p>plain</p>`)), "/Outlines")), "false")
 		// A LINK ACROSS TWO LINES IS TWO RECTANGLES, one a line.

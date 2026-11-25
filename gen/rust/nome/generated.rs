@@ -873,17 +873,16 @@ pub fn gn_target_text(gcx: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let trow: i32 = gx_erow(gcx, target);
     return gx_counter_text(gcx, b, toks, t, c, sep, style, detail, trow, text);
 }
-pub fn gn_quote_pairs(v: &mut Vec<u8>, mut pairs: &mut crate::port::Cells, mut qtext: &mut crate::port::Cells) -> i32 {
+pub fn gn_quote_pairs_range(b: &[u8], from: i32, to: i32, mut pairs: &mut crate::port::Cells, mut qtext: &mut crate::port::Cells) -> i32 {
     // A computed `quotes` text into `pairs`: `none` none, a list of
     // strings in twos, anything else English's two pairs. Answers how
     // many pairs.
     crate::port::cells_drop(pairs, 0);
     crate::port::cells_drop(qtext, 0);
-    let b: &[u8] = &(v)[..];
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut strings: i32 = 0;
     let mut j: i32 = 0;
-    css_tokenize(toks, b);
+    css_tokenize_range(toks, b, from, to);
     let n: i32 = crate::port::cells_len(toks);
     while j < n {
         if crate::port::cells_at(toks, j) == ct_string() {
@@ -902,7 +901,7 @@ pub fn gn_quote_pairs(v: &mut Vec<u8>, mut pairs: &mut crate::port::Cells, mut q
         }
         return crate::port::cells_len(pairs) / 4;
     }
-    if gn_is_none(v) == 1 {
+    if kw_index(b, from, to, kwt_layout_word()) == 2 {
         return 0;
     }
     crate::port::cells_push(qtext, 8220);
@@ -916,6 +915,10 @@ pub fn gn_quote_pairs(v: &mut Vec<u8>, mut pairs: &mut crate::port::Cells, mut q
         c += 1;
     }
     return 2;
+}
+pub fn gn_quote_pairs(v: &mut Vec<u8>, mut pairs: &mut crate::port::Cells, mut qtext: &mut crate::port::Cells) -> i32 {
+    let length: i32 = (v).len() as i32;
+    return gn_quote_pairs_range(&(v)[..], 0, length, pairs, qtext);
 }
 pub fn gn_quote_text(pairs: &mut crate::port::Cells, qtext: &mut crate::port::Cells, depth: i32, which: i32, mut text: &mut crate::port::Cells) -> i32 {
     // The mark one quote item draws at `depth` onto `text`

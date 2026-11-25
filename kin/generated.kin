@@ -818,18 +818,17 @@
 ;; which is what a browser draws for a document that names no language.
 ;; `match-parent` is the same answer -- the parent's value is what arrives.
 
-(defn ^:pub ^I32 gn-quote-pairs [^Bytes v ^:mut ^Cells pairs
-                                 ^:mut ^Cells qtext]
+(defn ^:pub ^I32 gn-quote-pairs-range [^Blob b ^I32 from ^I32 to
+                                       ^:mut ^Cells pairs ^:mut ^Cells qtext]
   (comment "A computed `quotes` text into `pairs`: `none` none, a list of")
   (comment "strings in twos, anything else English's two pairs. Answers how")
   (comment "many pairs.")
   (cells-drop pairs 0)
   (cells-drop qtext 0)
-  (let [^Blob b (bytes-blob v)
-        ^Cells toks (new-cells)
+  (let [^Cells toks (new-cells)
         ^:mut ^I32 strings 0
         ^:mut ^I32 j 0]
-    (css-tokenize toks b)
+    (css-tokenize-range toks b from to)
     (let [^I32 n (cells-len toks)]
       (while (< j n)
         (do (if (== (cells-at toks j) (ct-string))
@@ -844,7 +843,7 @@
               (do (cells-drop pairs 0)
                   (cells-drop qtext 0)))
             (return (quot (cells-len pairs) 4))))
-      (if (== (gn-is-none v) 1)
+      (if (== (kw-index b from to (kwt-layout-word)) 2)
         (return 0))
       (cells-push qtext 8220)
       (cells-push qtext 8221)
@@ -856,6 +855,11 @@
               (cells-push pairs 1)
               (set c (+ c 1)))))
       (return 2))))
+
+(defn ^:pub ^I32 gn-quote-pairs [^Bytes v ^:mut ^Cells pairs
+                                 ^:mut ^Cells qtext]
+  (let [^I32 length (bytes-len v)]
+    (return (gn-quote-pairs-range (bytes-blob v) 0 length pairs qtext))))
 
 (defn ^:pub ^I32 gn-quote-text [^Cells pairs ^Cells qtext ^I32 depth
                                 ^I32 which ^:mut ^Cells text]

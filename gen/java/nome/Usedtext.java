@@ -551,10 +551,16 @@ public final class Usedtext {
     public static int usHyphenateLimitZone() {
         return 189;
     }
+    public static int usQuotes() {
+        return 190;
+    }
     public static int utExtraCount() {
-        return 57;
+        return 58;
     }
     public static int utExtraProp(int field) {
+        if (field == 57) {
+            return Props.propQuotes();
+        }
         if (field == 54) {
             return Props.propHyphenateCharacter();
         }
@@ -726,6 +732,9 @@ public final class Usedtext {
         return Props.propColumnSpan();
     }
     public static int utExtraField(int prop) {
+        if (prop == Props.propQuotes()) {
+            return 57;
+        }
         if (prop == Props.propHyphenateCharacter()) {
             return 54;
         }
@@ -1346,7 +1355,7 @@ public final class Usedtext {
         return 128;
     }
     public static int utSparseWidth() {
-        return 62;
+        return 63;
     }
     public static int utSparseEnd(nome.Port.Cells rows) {
         int n = nome.Port.cellsLen(rows);

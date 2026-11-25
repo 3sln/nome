@@ -1156,7 +1156,7 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     return n;
 }
-pub(crate) fn lo_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, w: i32) -> i32 {
+pub fn lo_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, w: i32) -> i32 {
     // The first attribute of `el` named `kwt-replaced-attr`'s word
     // `w`, compared exactly, or -1.
     let mut a: i32 = node_at(nodes, el, nf_attrs());

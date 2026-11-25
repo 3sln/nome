@@ -1826,12 +1826,17 @@ are additions rather than rewrites.
   `bookmark-level`, and "from headings" is nome's user-agent sheet giving
   `h1`–`h6` levels 1–6 after HTML's own rules — so an author's `bookmark-level`
   on any element, or `none` on a heading, decides as it would anywhere.
-  The outline title comes from `bookmark-label` (CSS Content 3 §3.2).
+  The outline title comes from `bookmark-label` (CSS Content 3 §8.2).
   Literal strings, `contents`, `content()` with text, before, after,
   first-letter or marker, element counters, and attributes concatenate in
   declaration order. `string()` uses the named-string assignments of the
-  destination page. Quotes, leaders, cross-references and image alternatives
-  in labels remain open.
+  destination page. Quote controls use the originating element's inherited
+  `quotes` with depth local to the bookmark title. A leader contributes
+  its pattern once, with line-break characters removed. A same-document
+  `target-text()` uses the target's text, generated before or after content,
+  or first letter. Text sources include the authored alternative of HTML
+  images and generated content groups, including empty alternatives
+  (D1334).
 
   Tagging is opt in through the existing output settings: `pdf-ua: yes`
   (`NOME_SETTING_PROFILE_UA=1` at the port), or a PDF/A level `a`, requests

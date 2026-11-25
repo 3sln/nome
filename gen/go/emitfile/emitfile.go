@@ -16,9 +16,12 @@ import (
 	"nome/firstletter"
 	"nome/footpayload"
 	"nome/formfield"
+	"nome/genalt"
 	"nome/generated"
 	"nome/imagecodec"
 	"nome/kwtable"
+	"nome/layoutfill"
+	"nome/leader"
 	"nome/link"
 	"nome/margin"
 	"nome/pagectx"
@@ -37,10 +40,12 @@ import (
 	"nome/svgimage"
 	"nome/svgtext"
 	"nome/tagged"
+	"nome/tags"
 	"nome/textfaces"
 	"nome/url"
 	"nome/usedtext"
 	"nome/wspace"
+	"nome/xref"
 )
 
 func EfPictureKeys(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, imgs *port.Cells, pgen *port.Cells, bgx *port.Cells, bgn *port.Cells, geo *port.Cells, keys *port.Cells) int32 {
@@ -378,11 +383,70 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	return 0
 }
 
-func efLabelSource(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, pgen *port.Cells, el int32, which int32, raw *port.Cells, piece *port.Cells, wmap *port.Cells) int32 {
+func efGeneratedAlt(nodes *port.Cells, text *port.Cells, el int32, raw *port.Cells) int32 {
+	var at int32 = genalt.GaAltAt(nodes, text, el)
+	if at < 0 {
+		return 0
+	}
+	var span int32 = genalt.GaAltSpan(nodes, text, el)
+	if span > 0 {
+		port.CellsAppend(raw, text, at, span)
+	}
+	return 1
+}
+
+func efLabelContent(nodes *port.Cells, attrs *port.Cells, text *port.Cells, pgen *port.Cells, el int32, raw *port.Cells, piece *port.Cells, wmap *port.Cells) int32 {
+	port.CellsDrop(raw, 0)
+	if (el < 0) || (el >= dom.NodeCount(nodes)) {
+		return 0
+	}
+	var at int32 = el
+	for at >= 0 {
+		var kind int32 = dom.NodeAt(nodes, at, dom.NfKind())
+		var child int32 = dom.FirstChild(nodes, at)
+		var replacement int32 = boxtree.PgTextNode(pgen, at, boxtree.PgSelf())
+		if efGeneratedAlt(nodes, text, replacement, raw) == 1 {
+			at = stringset.SsAfterSubtree(nodes, at, el)
+		} else {
+			if kind == dom.NkText() {
+				var from int32 = dom.NodeAt(nodes, at, dom.NfStart())
+				var span int32 = dom.NodeAt(nodes, at, dom.NfSpan())
+				port.CellsAppend(raw, text, from, span)
+			}
+			if (kind == dom.NkElement()) && (dom.NodeAt(nodes, at, dom.NfTag()) == tags.TagImg()) {
+				var alt int32 = layoutfill.LoAttr(nodes, attrs, text, at, 1)
+				if alt >= 0 {
+					var value int32 = dom.AttrAt(attrs, alt, dom.AfValue())
+					var length int32 = dom.AttrAt(attrs, alt, dom.AfValueSpan())
+					port.CellsAppend(raw, text, value, length)
+				}
+			}
+			if (child >= 0) && (efGeneratedAlt(nodes, text, child, raw) == 0) {
+				at = child
+			} else {
+				at = stringset.SsAfterSubtree(nodes, at, el)
+			}
+		}
+	}
+	wspace.WsString(raw, piece, wmap)
+	return port.CellsLen(piece)
+}
+
+func efLabelRoot(nodes *port.Cells, el int32) int32 {
+	var root int32 = el
+	var parent int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	for parent >= 0 {
+		root = parent
+		parent = dom.NodeAt(nodes, root, dom.NfParent())
+	}
+	return root
+}
+
+func efLabelSource(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, pgen *port.Cells, el int32, which int32, raw *port.Cells, piece *port.Cells, wmap *port.Cells) int32 {
 	port.CellsDrop(raw, 0)
 	port.CellsDrop(piece, 0)
 	if which == stringset.SsText() {
-		return stringset.SsValue(nodes, text, el, raw, piece, wmap)
+		return efLabelContent(nodes, attrs, text, pgen, el, raw, piece, wmap)
 	}
 	if which == stringset.SsFirstLetter() {
 		var before int32 = boxtree.PgWrapper(pgen, el, boxtree.PgBefore())
@@ -413,6 +477,10 @@ func efLabelSource(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cel
 	}
 	if which == stringset.SsMarker() {
 		var n int32 = boxtree.PgTextNode(pgen, el, boxtree.PgMarker())
+		if efGeneratedAlt(nodes, text, n, raw) == 1 {
+			wspace.WsString(raw, piece, wmap)
+			return port.CellsLen(piece)
+		}
 		for n >= 0 {
 			if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkText() {
 				var from int32 = dom.NodeAt(nodes, n, dom.NfStart())
@@ -434,10 +502,10 @@ func efLabelSource(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cel
 		}
 		var pseudo int32 = boxtree.PgWrapper(pgen, el, slot)
 		if pseudo >= 0 {
-			return stringset.SsValue(nodes, text, pseudo, raw, piece, wmap)
+			return efLabelContent(nodes, attrs, text, pgen, pseudo, raw, piece, wmap)
 		}
 		if boxtree.PgTextNode(pgen, el, slot) == -2 {
-			return stringset.SsValue(nodes, text, el, raw, piece, wmap)
+			return efLabelContent(nodes, attrs, text, pgen, el, raw, piece, wmap)
 		}
 	}
 	return 0
@@ -455,12 +523,16 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 	var start int32 = port.CellsLen(data)
 	var i int32 = 0
 	if from >= to {
-		stringset.SsValue(nodes, text, el, raw, label, wmap)
+		efLabelContent(nodes, attrs, text, pgen, el, raw, label, wmap)
 	} else {
 		var toks *port.Cells = port.NewCells()
 		var items *port.Cells = port.NewCells()
 		csstokens.CssTokenizeRange(toks, t, from, to)
 		var end int32 = port.CellsLen(toks)
+		var pairs *port.Cells = port.NewCells()
+		var qtext *port.Cells = port.NewCells()
+		var quoteRead int32 = 0
+		var depth int32 = 0
 		contentlist.ClRead(t, toks, 0, end, items)
 		for i < contentlist.ClCount(items) {
 			var kind int32 = contentlist.ClKind(items, i)
@@ -489,10 +561,36 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 				if kind == contentlist.CiContentFn() {
 					which = stringset.SsWhich(t, toks, token, end)
 				}
-				efLabelSource(nodes, text, t, rows, pgen, el, which, raw, piece, wmap)
+				efLabelSource(nodes, attrs, text, t, rows, pgen, el, which, raw, piece, wmap)
 				for k < port.CellsLen(piece) {
 					port.CellsPush(label, port.CellsAt(piece, k))
 					k += 1
+				}
+			}
+			if kind == contentlist.CiQuote() {
+				if quoteRead == 0 {
+					var qfrom int32 = usedtext.UtFrom(t, rows, el, usedtext.UsQuotes())
+					var qto int32 = usedtext.UtTo(t, rows, el, usedtext.UsQuotes())
+					generated.GnQuotePairsRange(t, qfrom, qto, pairs, qtext)
+					quoteRead = 1
+				}
+				depth = generated.GnQuoteText(pairs, qtext, depth, contentlist.ClDetail(items, i), label)
+			}
+			if kind == contentlist.CiLeader() {
+				var arg int32 = leader.LdArgAt(toks, token, end)
+				leader.LdChars(t, toks, arg, raw)
+				leader.LdClean(raw, piece)
+				var length int32 = port.CellsLen(piece)
+				port.CellsAppend(label, piece, 0, length)
+			}
+			if (kind == contentlist.CiTarget()) && (xref.XrFnAt(t, toks, token) == xref.XrFnText()) {
+				var root int32 = efLabelRoot(nodes, el)
+				var target int32 = generated.GnTargetEl(nodes, attrs, text, root, t, toks, token, el)
+				var source int32 = xref.XrWhichAt(t, toks, token, end)
+				if target >= 0 {
+					efLabelSource(nodes, attrs, text, t, rows, pgen, target, source, raw, piece, wmap)
+					var length int32 = port.CellsLen(piece)
+					port.CellsAppend(label, piece, 0, length)
 				}
 			}
 			if kind == contentlist.CiStringFn() {

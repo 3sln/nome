@@ -949,17 +949,16 @@ func GnTargetText(gcx *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	return GxCounterText(gcx, b, toks, t, c, sep, style, detail, trow, text)
 }
 
-func GnQuotePairs(v *port.Bytes, pairs *port.Cells, qtext *port.Cells) int32 {
+func GnQuotePairsRange(b []byte, from int32, to int32, pairs *port.Cells, qtext *port.Cells) int32 {
 	// A computed `quotes` text into `pairs`: `none` none, a list of
 	// strings in twos, anything else English's two pairs. Answers how
 	// many pairs.
 	port.CellsDrop(pairs, 0)
 	port.CellsDrop(qtext, 0)
-	var b []byte = port.BytesBlob(v)
 	var toks *port.Cells = port.NewCells()
 	var strings int32 = 0
 	var j int32 = 0
-	csstokens.CssTokenize(toks, b)
+	csstokens.CssTokenizeRange(toks, b, from, to)
 	var n int32 = port.CellsLen(toks)
 	for j < n {
 		if port.CellsAt(toks, j) == csstokens.CtString() {
@@ -978,7 +977,7 @@ func GnQuotePairs(v *port.Bytes, pairs *port.Cells, qtext *port.Cells) int32 {
 		}
 		return port.CellsLen(pairs) / 4
 	}
-	if gnIsNone(v) == 1 {
+	if kwtable.KwIndex(b, from, to, kwtable.KwtLayoutWord()) == 2 {
 		return 0
 	}
 	port.CellsPush(qtext, 8220)
@@ -992,6 +991,11 @@ func GnQuotePairs(v *port.Bytes, pairs *port.Cells, qtext *port.Cells) int32 {
 		c += 1
 	}
 	return 2
+}
+
+func GnQuotePairs(v *port.Bytes, pairs *port.Cells, qtext *port.Cells) int32 {
+	var length int32 = port.BytesLen(v)
+	return GnQuotePairsRange(port.BytesBlob(v), 0, length, pairs, qtext)
 }
 
 func GnQuoteText(pairs *port.Cells, qtext *port.Cells, depth int32, which int32, text *port.Cells) int32 {

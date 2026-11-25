@@ -209,7 +209,7 @@ func SsWhich(b []byte, toks *port.Cells, t int32, end int32) int32 {
 	return SsDefault()
 }
 
-func ssAfterSubtree(nodes *port.Cells, node int32, root int32) int32 {
+func SsAfterSubtree(nodes *port.Cells, node int32, root int32) int32 {
 	// The next node in document order that is not inside `node`, or -1
 	// at the end of the root's subtree. Up while there is no sibling,
 	// and stop at the root rather than walking out of it -- which is
@@ -266,7 +266,7 @@ func SsGather(nodes *port.Cells, text *port.Cells, el int32, raw *port.Cells) in
 		if down >= 0 {
 			at = down
 		} else {
-			at = ssAfterSubtree(nodes, at, el)
+			at = SsAfterSubtree(nodes, at, el)
 		}
 	}
 	return port.CellsLen(raw)

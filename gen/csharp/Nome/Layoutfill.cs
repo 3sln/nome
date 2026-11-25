@@ -1125,7 +1125,7 @@ public static class Layoutfill {
         }
         return n;
     }
-    internal static int LoAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int w) {
+    public static int LoAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int w) {
         // The first attribute of `el` named `kwt-replaced-attr`'s word
         // `w`, compared exactly, or -1.
         int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());

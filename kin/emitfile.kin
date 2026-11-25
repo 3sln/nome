@@ -13,25 +13,31 @@
             [nome.svgalternative :refer [sl-prepare sl-apply]]
             [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes
                               bytes-push bytes-blob blobs-at blobs-len i32 i64]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
-            [nome.dom :refer [node-count node-at nf-kind nk-element nk-text nf-start nf-span nf-next nf-attrs
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-append blob-len blob-u8]]
+            [nome.dom :refer [node-count node-at nf-kind nk-element nk-text nf-start nf-span nf-next nf-attrs nf-parent nf-tag first-child
                               attr-at af-name af-name-span af-next af-value af-value-span text-eq]]
-            [nome.boxtree :refer [bx-count bx-at bf-el pg-wrapper pg-text-node pg-before pg-after pg-marker]]
-            [nome.generated :refer [gn-picture-list gn-attr-text gn-counter-text-scope gx-erow gn-fl-container gn-fl-find gn-fl-lead]]
+            [nome.boxtree :refer [bx-count bx-at bf-el pg-wrapper pg-text-node pg-before pg-after pg-marker pg-self]]
+            [nome.generated :refer [gn-picture-list gn-attr-text gn-counter-text-scope gx-erow gn-fl-container gn-fl-find gn-fl-lead
+                                    gn-target-el gn-quote-pairs-range gn-quote-text]]
+            [nome.xref :refer [xr-fn-at xr-fn-text xr-which-at]]
+            [nome.genalt :refer [ga-alt-at ga-alt-span]]
+            [nome.layoutfill :refer [lo-attr]]
+            [nome.tags :refer [tag-img]]
+            [nome.leader :refer [ld-arg-at ld-chars ld-clean]]
             [nome.firstletter :refer [fl-extent]]
             [nome.counterdata :refer [cr-scope]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.contentlist :refer [cl-read cl-count cl-kind cl-token cl-detail
-                                      ci-string ci-contents ci-content-fn ci-attr ci-counter ci-string-fn]]
+                                      ci-string ci-contents ci-content-fn ci-attr ci-counter ci-string-fn ci-quote ci-leader ci-target]]
             [nome.sheet :refer [ref-decode]]
             [nome.margin :refer [mg-string-table mg-string-of]]
             [nome.paintfill :refer [pf-bg-pictures pf-has-vector pf-cimg-vector]]
             [nome.props :refer [prop-mask-image prop-background-image prop-border-image-source]]
             [nome.usedtext :refer [ut-at ut-integer ut-from ut-to ut-word ut-floats ut-out-of-flow
-                                   us-display us-bookmark-level us-bookmark-state us-bookmark-label]]
+                                   us-display us-bookmark-level us-bookmark-state us-bookmark-label us-quotes]]
             [nome.kwtable :refer [kw-index kwt-image-kind kwt-bookmark-state kwt-layout-word]]
             [nome.docurl :refer [href-of]]
-            [nome.stringset :refer [ss-gather ss-value ss-which ss-text ss-before ss-after ss-first-letter ss-marker]]
+            [nome.stringset :refer [ss-which ss-text ss-before ss-after ss-first-letter ss-marker ss-after-subtree]]
             [nome.wspace :refer [ws-string]]
             [nome.bookmark :refer [bo-open bo-closed bo-push-utf8]]
             [nome.jpeg :refer [jg-width jg-height jg-components jg-inverted]]
@@ -274,13 +280,59 @@
           (set i (+ i (rd-link-stride))))))
   (return 0))
 
-(defn ^I32 ef-label-source [^Cells nodes ^Cells text ^Blob t ^Cells rows
+;; Helpers to insert before ef-label-source. Reuse the authored alt span for
+;; an img and the generated alternative span for a CSS content replacement.
+(defn ^I32 ef-generated-alt [^Cells nodes ^Cells text ^I32 el ^:mut ^Cells raw]
+  (let [^I32 at (ga-alt-at nodes text el)]
+    (if (< at 0) (return 0))
+    (let [^I32 span (ga-alt-span nodes text el)]
+      (if (> span 0) (cells-append raw text at span)))
+    (return 1)))
+
+(defn ^I32 ef-label-content [^Cells nodes ^Cells attrs ^Cells text ^Cells pgen
+                             ^I32 el ^:mut ^Cells raw ^:mut ^Cells piece ^:mut ^Cells wmap]
+  (cells-drop raw 0)
+  (if (or (< el 0) (>= el (node-count nodes))) (return 0))
+  (let [^:mut ^I32 at el]
+    (while (>= at 0)
+      (let [^I32 kind (node-at nodes at (nf-kind))
+            ^I32 child (first-child nodes at)
+            ^I32 replacement (pg-text-node pgen at (pg-self))]
+        (if (== (ef-generated-alt nodes text replacement raw) 1)
+          (set at (ss-after-subtree nodes at el))
+          (do (if (== kind (nk-text))
+                (let [^I32 from (node-at nodes at (nf-start))
+                      ^I32 span (node-at nodes at (nf-span))]
+                  (cells-append raw text from span)))
+              (if (and (== kind (nk-element)) (== (node-at nodes at (nf-tag)) (tag-img)))
+                (let [^I32 alt (lo-attr nodes attrs text at 1)]
+                  (if (>= alt 0)
+                    (let [^I32 value (attr-at attrs alt (af-value))
+                          ^I32 length (attr-at attrs alt (af-value-span))]
+                      (cells-append raw text value length)))))
+              ;; The alternative on a wrapper's first generated child covers
+              ;; the whole group of visual items in its content value.
+              (if (and (>= child 0) (== (ef-generated-alt nodes text child raw) 0))
+                (set at child)
+                (set at (ss-after-subtree nodes at el))))))))
+  (ws-string raw piece wmap)
+  (return (cells-len piece)))
+
+(defn ^I32 ef-label-root [^Cells nodes ^I32 el]
+  (let [^:mut ^I32 root el
+        ^:mut ^I32 parent (node-at nodes el (nf-parent))]
+    (while (>= parent 0)
+      (do (set root parent)
+          (set parent (node-at nodes root (nf-parent)))))
+    (return root)))
+
+(defn ^I32 ef-label-source [^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
                             ^Cells pgen ^I32 el ^I32 which ^:mut ^Cells raw
                             ^:mut ^Cells piece ^:mut ^Cells wmap]
   (cells-drop raw 0)
   (cells-drop piece 0)
   (if (== which (ss-text))
-    (return (ss-value nodes text el raw piece wmap)))
+    (return (ef-label-content nodes attrs text pgen el raw piece wmap)))
   (if (== which (ss-first-letter))
     (let [^I32 before (pg-wrapper pgen el (pg-before))
           ^:mut ^I32 n -1]
@@ -303,6 +355,8 @@
       (return (cells-len piece))))
   (if (== which (ss-marker))
     (let [^:mut ^I32 n (pg-text-node pgen el (pg-marker))]
+      (if (== (ef-generated-alt nodes text n raw) 1)
+        (do (ws-string raw piece wmap) (return (cells-len piece))))
       (while (>= n 0)
         (do (if (== (node-at nodes n (nf-kind)) (nk-text))
               (let [^I32 from (node-at nodes n (nf-start))
@@ -318,10 +372,10 @@
       (if (== which (ss-after)) (set slot (pg-after)))
       (let [^I32 pseudo (pg-wrapper pgen el slot)]
         (if (>= pseudo 0)
-          (return (ss-value nodes text pseudo raw piece wmap)))
+          (return (ef-label-content nodes attrs text pgen pseudo raw piece wmap)))
         ;; A pseudo with `content: contents` has the originating subtree.
         (if (== (pg-text-node pgen el slot) -2)
-          (return (ss-value nodes text el raw piece wmap))))))
+          (return (ef-label-content nodes attrs text pgen el raw piece wmap))))))
   (return 0))
 
 (defn ^I32 ef-label [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^:mut ^Cells text
@@ -338,10 +392,12 @@
         ^I32 start (cells-len data)
         ^:mut ^I32 i 0]
     (if (>= from to)
-      (ss-value nodes text el raw label wmap)
+      (ef-label-content nodes attrs text pgen el raw label wmap)
       (let [^Cells toks (new-cells) ^Cells items (new-cells)]
         (css-tokenize-range toks t from to)
-        (let [^I32 end (cells-len toks)]
+        (let [^I32 end (cells-len toks)
+              ^Cells pairs (new-cells) ^Cells qtext (new-cells)
+              ^:mut ^I32 quote-read 0 ^:mut ^I32 depth 0]
           (cl-read t toks 0 end items)
           (while (< i (cl-count items))
             (do (let [^I32 kind (cl-kind items i) ^I32 token (cl-token items i)]
@@ -358,9 +414,31 @@
                   (if (or (== kind (ci-content-fn)) (== kind (ci-contents)))
                     (let [^:mut ^I32 which (ss-text) ^:mut ^I32 k 0]
                       (if (== kind (ci-content-fn)) (set which (ss-which t toks token end)))
-                      (ef-label-source nodes text t rows pgen el which raw piece wmap)
+                      (ef-label-source nodes attrs text t rows pgen el which raw piece wmap)
                       (while (< k (cells-len piece))
                         (do (cells-push label (cells-at piece k)) (set k (+ k 1))))))
+                  ;; Each outline title owns its quote depth.
+                  (if (== kind (ci-quote))
+                    (do (if (== quote-read 0)
+                          (let [^I32 qfrom (ut-from t rows el (us-quotes))
+                                ^I32 qto (ut-to t rows el (us-quotes))]
+                            (gn-quote-pairs-range t qfrom qto pairs qtext)
+                            (set quote-read 1)))
+                        (set depth (gn-quote-text pairs qtext depth (cl-detail items i) label))))
+                  ;; A title uses the leader pattern once.
+                  (if (== kind (ci-leader))
+                    (let [^I32 arg (ld-arg-at toks token end)]
+                      (ld-chars t toks arg raw)
+                      (ld-clean raw piece)
+                      (let [^I32 length (cells-len piece)] (cells-append label piece 0 length))))
+                  (if (and (== kind (ci-target)) (== (xr-fn-at t toks token) (xr-fn-text)))
+                    (let [^I32 root (ef-label-root nodes el)
+                          ^I32 target (gn-target-el nodes attrs text root t toks token el)
+                          ^I32 source (xr-which-at t toks token end)]
+                      (if (>= target 0)
+                        (do (ef-label-source nodes attrs text t rows pgen target source raw piece wmap)
+                            (let [^I32 length (cells-len piece)]
+                              (cells-append label piece 0 length))))))
                   (if (== kind (ci-string-fn))
                     (do (if (== (cells-len strings-read) 0)
                           (do (if (> (cells-len kids) 0)

@@ -324,11 +324,67 @@ public static class Emitfile {
         }
         return 0;
     }
-    internal static int EfLabelSource(nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pgen, int el, int which, nome.Port.Cells raw, nome.Port.Cells piece, nome.Port.Cells wmap) {
+    internal static int EfGeneratedAlt(nome.Port.Cells nodes, nome.Port.Cells text, int el, nome.Port.Cells raw) {
+        int at = Genalt.GaAltAt(nodes, text, el);
+        if (at < 0) {
+            return 0;
+        }
+        int span = Genalt.GaAltSpan(nodes, text, el);
+        if (span > 0) {
+            nome.Port.CellsAppend(raw, text, at, span);
+        }
+        return 1;
+    }
+    internal static int EfLabelContent(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells pgen, int el, nome.Port.Cells raw, nome.Port.Cells piece, nome.Port.Cells wmap) {
+        nome.Port.CellsDrop(raw, 0);
+        if ((el < 0) || (el >= Dom.NodeCount(nodes))) {
+            return 0;
+        }
+        int at = el;
+        while (at >= 0) {
+            int kind = Dom.NodeAt(nodes, at, Dom.NfKind());
+            int child = Dom.FirstChild(nodes, at);
+            int replacement = Boxtree.PgTextNode(pgen, at, Boxtree.PgSelf());
+            if (EfGeneratedAlt(nodes, text, replacement, raw) == 1) {
+                at = Stringset.SsAfterSubtree(nodes, at, el);
+            } else {
+                if (kind == Dom.NkText()) {
+                    int from = Dom.NodeAt(nodes, at, Dom.NfStart());
+                    int span = Dom.NodeAt(nodes, at, Dom.NfSpan());
+                    nome.Port.CellsAppend(raw, text, from, span);
+                }
+                if ((kind == Dom.NkElement()) && (Dom.NodeAt(nodes, at, Dom.NfTag()) == Tags.TagImg())) {
+                    int alt = Layoutfill.LoAttr(nodes, attrs, text, at, 1);
+                    if (alt >= 0) {
+                        int value = Dom.AttrAt(attrs, alt, Dom.AfValue());
+                        int length = Dom.AttrAt(attrs, alt, Dom.AfValueSpan());
+                        nome.Port.CellsAppend(raw, text, value, length);
+                    }
+                }
+                if ((child >= 0) && (EfGeneratedAlt(nodes, text, child, raw) == 0)) {
+                    at = child;
+                } else {
+                    at = Stringset.SsAfterSubtree(nodes, at, el);
+                }
+            }
+        }
+        Wspace.WsString(raw, piece, wmap);
+        return nome.Port.CellsLen(piece);
+    }
+    internal static int EfLabelRoot(nome.Port.Cells nodes, int el) {
+        int root = el;
+        int parent = Dom.NodeAt(nodes, el, Dom.NfParent());
+        while (parent >= 0) {
+            root = parent;
+            parent = Dom.NodeAt(nodes, root, Dom.NfParent());
+        }
+        return root;
+    }
+    internal static int EfLabelSource(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pgen, int el, int which, nome.Port.Cells raw, nome.Port.Cells piece, nome.Port.Cells wmap) {
         nome.Port.CellsDrop(raw, 0);
         nome.Port.CellsDrop(piece, 0);
         if (which == Stringset.SsText()) {
-            return Stringset.SsValue(nodes, text, el, raw, piece, wmap);
+            return EfLabelContent(nodes, attrs, text, pgen, el, raw, piece, wmap);
         }
         if (which == Stringset.SsFirstLetter()) {
             int before = Boxtree.PgWrapper(pgen, el, Boxtree.PgBefore());
@@ -359,6 +415,10 @@ public static class Emitfile {
         }
         if (which == Stringset.SsMarker()) {
             int n = Boxtree.PgTextNode(pgen, el, Boxtree.PgMarker());
+            if (EfGeneratedAlt(nodes, text, n, raw) == 1) {
+                Wspace.WsString(raw, piece, wmap);
+                return nome.Port.CellsLen(piece);
+            }
             while (n >= 0) {
                 if (Dom.NodeAt(nodes, n, Dom.NfKind()) == Dom.NkText()) {
                     int from = Dom.NodeAt(nodes, n, Dom.NfStart());
@@ -380,10 +440,10 @@ public static class Emitfile {
             }
             int pseudo = Boxtree.PgWrapper(pgen, el, slot);
             if (pseudo >= 0) {
-                return Stringset.SsValue(nodes, text, pseudo, raw, piece, wmap);
+                return EfLabelContent(nodes, attrs, text, pgen, pseudo, raw, piece, wmap);
             }
             if (Boxtree.PgTextNode(pgen, el, slot) == -2) {
-                return Stringset.SsValue(nodes, text, el, raw, piece, wmap);
+                return EfLabelContent(nodes, attrs, text, pgen, el, raw, piece, wmap);
             }
         }
         return 0;
@@ -400,12 +460,16 @@ public static class Emitfile {
         int start = nome.Port.CellsLen(data);
         int i = 0;
         if (from >= to) {
-            Stringset.SsValue(nodes, text, el, raw, label, wmap);
+            EfLabelContent(nodes, attrs, text, pgen, el, raw, label, wmap);
         } else {
             nome.Port.Cells toks = nome.Port.NewCells();
             nome.Port.Cells items = nome.Port.NewCells();
             Csstokens.CssTokenizeRange(toks, t, from, to);
             int end = nome.Port.CellsLen(toks);
+            nome.Port.Cells pairs = nome.Port.NewCells();
+            nome.Port.Cells qtext = nome.Port.NewCells();
+            int quoteRead = 0;
+            int depth = 0;
             Contentlist.ClRead(t, toks, 0, end, items);
             while (i < Contentlist.ClCount(items)) {
                 int kind = Contentlist.ClKind(items, i);
@@ -434,10 +498,36 @@ public static class Emitfile {
                     if (kind == Contentlist.CiContentFn()) {
                         which = Stringset.SsWhich(t, toks, token, end);
                     }
-                    EfLabelSource(nodes, text, t, rows, pgen, el, which, raw, piece, wmap);
+                    EfLabelSource(nodes, attrs, text, t, rows, pgen, el, which, raw, piece, wmap);
                     while (k < nome.Port.CellsLen(piece)) {
                         nome.Port.CellsPush(label, nome.Port.CellsAt(piece, k));
                         k += 1;
+                    }
+                }
+                if (kind == Contentlist.CiQuote()) {
+                    if (quoteRead == 0) {
+                        int qfrom = Usedtext.UtFrom(t, rows, el, Usedtext.UsQuotes());
+                        int qto = Usedtext.UtTo(t, rows, el, Usedtext.UsQuotes());
+                        Generated.GnQuotePairsRange(t, qfrom, qto, pairs, qtext);
+                        quoteRead = 1;
+                    }
+                    depth = Generated.GnQuoteText(pairs, qtext, depth, Contentlist.ClDetail(items, i), label);
+                }
+                if (kind == Contentlist.CiLeader()) {
+                    int arg = Leader.LdArgAt(toks, token, end);
+                    Leader.LdChars(t, toks, arg, raw);
+                    Leader.LdClean(raw, piece);
+                    int length = nome.Port.CellsLen(piece);
+                    nome.Port.CellsAppend(label, piece, 0, length);
+                }
+                if ((kind == Contentlist.CiTarget()) && (Xref.XrFnAt(t, toks, token) == Xref.XrFnText())) {
+                    int root = EfLabelRoot(nodes, el);
+                    int target = Generated.GnTargetEl(nodes, attrs, text, root, t, toks, token, el);
+                    int source = Xref.XrWhichAt(t, toks, token, end);
+                    if (target >= 0) {
+                        EfLabelSource(nodes, attrs, text, t, rows, pgen, target, source, raw, piece, wmap);
+                        int length = nome.Port.CellsLen(piece);
+                        nome.Port.CellsAppend(label, piece, 0, length);
                     }
                 }
                 if (kind == Contentlist.CiStringFn()) {

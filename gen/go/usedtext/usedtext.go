@@ -753,11 +753,18 @@ func UsHyphenateLimitZone() int32 {
 	return 189
 }
 
+func UsQuotes() int32 {
+	return 190
+}
+
 func UtExtraCount() int32 {
-	return 57
+	return 58
 }
 
 func UtExtraProp(field int32) int32 {
+	if field == 57 {
+		return props.PropQuotes()
+	}
 	if field == 54 {
 		return props.PropHyphenateCharacter()
 	}
@@ -930,6 +937,9 @@ func UtExtraProp(field int32) int32 {
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropQuotes() {
+		return 57
+	}
 	if prop == props.PropHyphenateCharacter() {
 		return 54
 	}
@@ -1555,7 +1565,7 @@ func UtSparseBase() int32 {
 }
 
 func UtSparseWidth() int32 {
-	return 62
+	return 63
 }
 
 func UtSparseEnd(rows *port.Cells) int32 {

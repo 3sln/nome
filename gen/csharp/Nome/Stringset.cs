@@ -193,7 +193,7 @@ public static class Stringset {
         }
         return SsDefault();
     }
-    internal static int SsAfterSubtree(nome.Port.Cells nodes, int node, int root) {
+    public static int SsAfterSubtree(nome.Port.Cells nodes, int node, int root) {
         // The next node in document order that is not inside `node`, or -1
         // at the end of the root's subtree. Up while there is no sibling,
         // and stop at the root rather than walking out of it -- which is

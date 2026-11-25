@@ -843,17 +843,16 @@ public final class Generated {
         int trow = gxErow(gcx, target);
         return gxCounterText(gcx, b, toks, t, c, sep, style, detail, trow, text);
     }
-    public static int gnQuotePairs(nome.Port.Bytes v, nome.Port.Cells pairs, nome.Port.Cells qtext) {
+    public static int gnQuotePairsRange(byte[] b, int from, int to, nome.Port.Cells pairs, nome.Port.Cells qtext) {
         // A computed `quotes` text into `pairs`: `none` none, a list of
         // strings in twos, anything else English's two pairs. Answers how
         // many pairs.
         nome.Port.cellsDrop(pairs, 0);
         nome.Port.cellsDrop(qtext, 0);
-        byte[] b = nome.Port.bytesBlob(v);
         nome.Port.Cells toks = nome.Port.newCells();
         int strings = 0;
         int j = 0;
-        Csstokens.cssTokenize(toks, b);
+        Csstokens.cssTokenizeRange(toks, b, from, to);
         int n = nome.Port.cellsLen(toks);
         while (j < n) {
             if (nome.Port.cellsAt(toks, j) == Csstokens.ctString()) {
@@ -872,7 +871,7 @@ public final class Generated {
             }
             return nome.Port.cellsLen(pairs) / 4;
         }
-        if (gnIsNone(v) == 1) {
+        if (Kwtable.kwIndex(b, from, to, Kwtable.kwtLayoutWord()) == 2) {
             return 0;
         }
         nome.Port.cellsPush(qtext, 8220);
@@ -886,6 +885,10 @@ public final class Generated {
             c += 1;
         }
         return 2;
+    }
+    public static int gnQuotePairs(nome.Port.Bytes v, nome.Port.Cells pairs, nome.Port.Cells qtext) {
+        int length = nome.Port.bytesLen(v);
+        return gnQuotePairsRange(nome.Port.bytesBlob(v), 0, length, pairs, qtext);
     }
     public static int gnQuoteText(nome.Port.Cells pairs, nome.Port.Cells qtext, int depth, int which, nome.Port.Cells text) {
         // The mark one quote item draws at `depth` onto `text`

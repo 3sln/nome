@@ -13,9 +13,12 @@ use crate::nome::emitloop::*;
 use crate::nome::firstletter::*;
 use crate::nome::footpayload::*;
 use crate::nome::formfield::*;
+use crate::nome::genalt::*;
 use crate::nome::generated::*;
 use crate::nome::imagecodec::*;
 use crate::nome::kwtable::*;
+use crate::nome::layoutfill::*;
+use crate::nome::leader::*;
 use crate::nome::link::*;
 use crate::nome::margin::*;
 use crate::nome::pagectx::*;
@@ -33,10 +36,12 @@ use crate::nome::svgalternative::*;
 use crate::nome::svgimage::*;
 use crate::nome::svgtext::*;
 use crate::nome::tagged::*;
+use crate::nome::tags::*;
 use crate::nome::textfaces::*;
 use crate::nome::url::*;
 use crate::nome::usedtext::*;
 use crate::nome::wspace::*;
+use crate::nome::xref::*;
 
 pub fn ef_picture_keys(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgn: &mut crate::port::Cells, geo: &mut crate::port::Cells, mut keys: &mut crate::port::Cells) -> i32 {
     // Three cells a requested picture: element, property (-1 for an
@@ -357,11 +362,67 @@ pub fn ef_links(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     }
     return 0;
 }
-pub(crate) fn ef_label_source(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, pgen: &mut crate::port::Cells, el: i32, which: i32, mut raw: &mut crate::port::Cells, mut piece: &mut crate::port::Cells, mut wmap: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ef_generated_alt(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut raw: &mut crate::port::Cells) -> i32 {
+    let at: i32 = ga_alt_at(nodes, text, el);
+    if at < 0 {
+        return 0;
+    }
+    let span: i32 = ga_alt_span(nodes, text, el);
+    if span > 0 {
+        crate::port::cells_append(raw, text, at, span);
+    }
+    return 1;
+}
+pub(crate) fn ef_label_content(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, pgen: &mut crate::port::Cells, el: i32, mut raw: &mut crate::port::Cells, mut piece: &mut crate::port::Cells, mut wmap: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(raw, 0);
+    if (el < 0) || (el >= node_count(nodes)) {
+        return 0;
+    }
+    let mut at: i32 = el;
+    while at >= 0 {
+        let kind: i32 = node_at(nodes, at, nf_kind());
+        let child: i32 = first_child(nodes, at);
+        let replacement: i32 = pg_text_node(pgen, at, pg_self());
+        if ef_generated_alt(nodes, text, replacement, raw) == 1 {
+            at = ss_after_subtree(nodes, at, el);
+        } else {
+            if kind == nk_text() {
+                let from: i32 = node_at(nodes, at, nf_start());
+                let span: i32 = node_at(nodes, at, nf_span());
+                crate::port::cells_append(raw, text, from, span);
+            }
+            if (kind == nk_element()) && (node_at(nodes, at, nf_tag()) == tag_img()) {
+                let alt: i32 = lo_attr(nodes, attrs, text, at, 1);
+                if alt >= 0 {
+                    let value: i32 = attr_at(attrs, alt, af_value());
+                    let length: i32 = attr_at(attrs, alt, af_value_span());
+                    crate::port::cells_append(raw, text, value, length);
+                }
+            }
+            if (child >= 0) && (ef_generated_alt(nodes, text, child, raw) == 0) {
+                at = child;
+            } else {
+                at = ss_after_subtree(nodes, at, el);
+            }
+        }
+    }
+    ws_string(raw, piece, wmap);
+    return crate::port::cells_len(piece);
+}
+pub(crate) fn ef_label_root(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    let mut root: i32 = el;
+    let mut parent: i32 = node_at(nodes, el, nf_parent());
+    while parent >= 0 {
+        root = parent;
+        parent = node_at(nodes, root, nf_parent());
+    }
+    return root;
+}
+pub(crate) fn ef_label_source(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, pgen: &mut crate::port::Cells, el: i32, which: i32, mut raw: &mut crate::port::Cells, mut piece: &mut crate::port::Cells, mut wmap: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(raw, 0);
     crate::port::cells_drop(piece, 0);
     if which == ss_text() {
-        return ss_value(nodes, text, el, raw, piece, wmap);
+        return ef_label_content(nodes, attrs, text, pgen, el, raw, piece, wmap);
     }
     if which == ss_first_letter() {
         let before: i32 = pg_wrapper(pgen, el, pg_before());
@@ -392,6 +453,10 @@ pub(crate) fn ef_label_source(nodes: &mut crate::port::Cells, text: &mut crate::
     }
     if which == ss_marker() {
         let mut n: i32 = pg_text_node(pgen, el, pg_marker());
+        if ef_generated_alt(nodes, text, n, raw) == 1 {
+            ws_string(raw, piece, wmap);
+            return crate::port::cells_len(piece);
+        }
         while n >= 0 {
             if node_at(nodes, n, nf_kind()) == nk_text() {
                 let from: i32 = node_at(nodes, n, nf_start());
@@ -413,10 +478,10 @@ pub(crate) fn ef_label_source(nodes: &mut crate::port::Cells, text: &mut crate::
         }
         let pseudo: i32 = pg_wrapper(pgen, el, slot);
         if pseudo >= 0 {
-            return ss_value(nodes, text, pseudo, raw, piece, wmap);
+            return ef_label_content(nodes, attrs, text, pgen, pseudo, raw, piece, wmap);
         }
         if pg_text_node(pgen, el, slot) == -2 {
-            return ss_value(nodes, text, el, raw, piece, wmap);
+            return ef_label_content(nodes, attrs, text, pgen, el, raw, piece, wmap);
         }
     }
     return 0;
@@ -433,12 +498,16 @@ pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let start: i32 = crate::port::cells_len(data);
     let mut i: i32 = 0;
     if from >= to {
-        ss_value(nodes, text, el, raw, label, wmap);
+        ef_label_content(nodes, attrs, text, pgen, el, raw, label, wmap);
     } else {
         let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
         css_tokenize_range(toks, t, from, to);
         let end: i32 = crate::port::cells_len(toks);
+        let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let qtext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut quote_read: i32 = 0;
+        let mut depth: i32 = 0;
         cl_read(t, toks, 0, end, items);
         while i < cl_count(items) {
             let kind: i32 = cl_kind(items, i);
@@ -467,10 +536,36 @@ pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 if kind == ci_content_fn() {
                     which = ss_which(t, toks, token, end);
                 }
-                ef_label_source(nodes, text, t, rows, pgen, el, which, raw, piece, wmap);
+                ef_label_source(nodes, attrs, text, t, rows, pgen, el, which, raw, piece, wmap);
                 while k < crate::port::cells_len(piece) {
                     crate::port::cells_push(label, crate::port::cells_at(piece, k));
                     k += 1;
+                }
+            }
+            if kind == ci_quote() {
+                if quote_read == 0 {
+                    let qfrom: i32 = ut_from(t, rows, el, us_quotes());
+                    let qto: i32 = ut_to(t, rows, el, us_quotes());
+                    gn_quote_pairs_range(t, qfrom, qto, pairs, qtext);
+                    quote_read = 1;
+                }
+                depth = gn_quote_text(pairs, qtext, depth, cl_detail(items, i), label);
+            }
+            if kind == ci_leader() {
+                let arg: i32 = ld_arg_at(toks, token, end);
+                ld_chars(t, toks, arg, raw);
+                ld_clean(raw, piece);
+                let length: i32 = crate::port::cells_len(piece);
+                crate::port::cells_append(label, piece, 0, length);
+            }
+            if (kind == ci_target()) && (xr_fn_at(t, toks, token) == xr_fn_text()) {
+                let root: i32 = ef_label_root(nodes, el);
+                let target: i32 = gn_target_el(nodes, attrs, text, root, t, toks, token, el);
+                let source: i32 = xr_which_at(t, toks, token, end);
+                if target >= 0 {
+                    ef_label_source(nodes, attrs, text, t, rows, pgen, target, source, raw, piece, wmap);
+                    let length: i32 = crate::port::cells_len(piece);
+                    crate::port::cells_append(label, piece, 0, length);
                 }
             }
             if kind == ci_string_fn() {

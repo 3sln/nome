@@ -37,7 +37,7 @@
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
                                 prop-hyphenate-character prop-hyphenate-limit-lines prop-hyphenate-limit-zone
                                 prop-text-transform prop-unicode-bidi
-                                prop-float prop-float-reference prop-position prop-display
+                                prop-float prop-float-reference prop-quotes prop-position prop-display
                                 prop-border-top-style prop-border-right-style
                                 prop-border-bottom-style prop-border-left-style
                                 prop-column-rule-style prop-align-self
@@ -381,8 +381,10 @@
 (defn ^:pub ^I32 us-hyphenate-character [] (return 187))
 (defn ^:pub ^I32 us-hyphenate-limit-lines [] (return 188))
 (defn ^:pub ^I32 us-hyphenate-limit-zone [] (return 189))
-(defn ^:pub ^I32 ut-extra-count [] (return 57))
+(defn ^:pub ^I32 us-quotes [] (return 190))
+(defn ^:pub ^I32 ut-extra-count [] (return 58))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
+  (if (== field 57) (return (prop-quotes)))
   (if (== field 54) (return (prop-hyphenate-character)))
   (if (== field 55) (return (prop-hyphenate-limit-lines)))
   (if (== field 56) (return (prop-hyphenate-limit-zone)))
@@ -444,6 +446,7 @@
 ;; Sparse admission examines every style row. A balanced dispatch keeps
 ;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
+  (if (== prop (prop-quotes)) (return 57))
   (if (== prop (prop-hyphenate-character)) (return 54))
   (if (== prop (prop-hyphenate-limit-lines)) (return 55))
   (if (== prop (prop-hyphenate-limit-zone)) (return 56))
@@ -680,7 +683,7 @@
 ;; a quarter of the Go run). An arena without the table -- a hand-built row
 ;; arena -- answers -1 and its readers walk the rows as before.
 (defn ^:pub ^I32 ut-sparse-base [] (return 128))
-(defn ^:pub ^I32 ut-sparse-width [] (return 62))
+(defn ^:pub ^I32 ut-sparse-width [] (return 63))
 
 (defn ^:pub ^I32 ut-sparse-end [^Cells rows]
   ;; One past the last sparse row, or -1 when the arena has no sparse part.
