@@ -5,6 +5,7 @@ package rasterdltest
 
 import (
 	"nome/displaylist"
+	"nome/pdfjob"
 	"nome/port"
 	"nome/rasterdl"
 	"nome/settings"
@@ -122,4 +123,25 @@ func TestDisplayListDecodedImageLatticeRepeatsLeftOfItsOrigin(t *testing.T) {
 
 func TestRasterOutputModeSettingIsAdmitted(t *testing.T) {
 	port.AssertEq(t, settings.SkHolds(9, 1), 1, "the raster output mode can be selected")
+}
+
+func TestRasterDpiSettingUsesPositiveBoundedIntegers(t *testing.T) {
+	port.AssertEq(t, settings.SkHolds(10, 192), 1, "explicit raster DPI is admitted")
+	port.AssertEq(t, settings.SkHolds(10, 1), 1, "one is the least raster DPI")
+	port.AssertEq(t, settings.SkHolds(10, 2400), 1, "2400 is the greatest raster DPI")
+	port.AssertEq(t, settings.SkHolds(10, 0), 0, "zero is outside the raster range")
+	port.AssertEq(t, settings.SkHolds(10, 2401), 0, "oversize raster DPI is refused")
+}
+
+func TestRasterOutputChoicesShareTheJobRecords(t *testing.T) {
+	var job *port.Cells = port.NewCells()
+	port.AssertEq(t, pdfjob.JbOption(job, 9), -1, "an unset format uses the port default")
+	pdfjob.JbPutOption(job, 9, 1)
+	pdfjob.JbSet(job, pdfjob.JbObjectStreams(), port.TextBlob("on"))
+	pdfjob.JbPutOption(job, 10, 192)
+	pdfjob.JbPutOption(job, 10, 2400)
+	port.AssertEq(t, pdfjob.JbPacked(job), 1, "numeric records precede the text setting")
+	port.AssertEq(t, pdfjob.JbOption(job, 9), 1, "output choice survives a later DPI")
+	port.AssertEq(t, pdfjob.JbOption(job, 10), 2400, "the last DPI wins")
+	port.AssertEq(t, pdfjob.JbAttachments(job), 0, "the job contains only settings")
 }

@@ -28,6 +28,7 @@ import (
 	"nome/pagectx"
 	"nome/paintfill"
 	"nome/pdfdl"
+	"nome/pdfjob"
 	"nome/pdfwrite"
 	"nome/png"
 	"nome/port"
@@ -836,15 +837,22 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	return port.CellsLen(out)
 }
 
+func efJobSetting(job *port.Cells, kind int32) int32 {
+	var choice int32 = pdfjob.JbOption(job, kind)
+	if choice >= 0 {
+		return choice
+	}
+	return settings.SkOf(kind)
+}
+
 func EfEmitBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells) int32 {
 	return EfEmitJob(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells) int32 {
-	// `ef-emit-budget` with the job's non-numeric inputs (`nome.pdfjob`):
-	// attachments, encryption, object streams, Factur-X (B4, D1300).
-	if settings.SkOf(settings.SkOutputFormat()) == 1 {
-		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, 96, tags, out, limitBudget)
+	// `ef-emit-budget` with the job's inputs (`nome.pdfjob`).
+	if efJobSetting(job, settings.SkOutputFormat()) == 1 {
+		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), tags, out, limitBudget)
 	}
 	sheetplan.IpCheck(settings.SkOf(settings.SkMode()), settings.SkOf(settings.SkUp()), tagged.StEnabled())
 	var imgbytes *port.Cells = port.NewCells()

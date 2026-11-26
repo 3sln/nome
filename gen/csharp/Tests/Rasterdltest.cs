@@ -114,4 +114,25 @@ public static class Rasterdltest {
     public static void TestRasterOutputModeSettingIsAdmitted() {
         nome.Port.AssertEq(Settings.SkHolds(9, 1), 1, "the raster output mode can be selected");
     }
+    [Xunit.Fact]
+    public static void TestRasterDpiSettingUsesPositiveBoundedIntegers() {
+        nome.Port.AssertEq(Settings.SkHolds(10, 192), 1, "explicit raster DPI is admitted");
+        nome.Port.AssertEq(Settings.SkHolds(10, 1), 1, "one is the least raster DPI");
+        nome.Port.AssertEq(Settings.SkHolds(10, 2400), 1, "2400 is the greatest raster DPI");
+        nome.Port.AssertEq(Settings.SkHolds(10, 0), 0, "zero is outside the raster range");
+        nome.Port.AssertEq(Settings.SkHolds(10, 2401), 0, "oversize raster DPI is refused");
+    }
+    [Xunit.Fact]
+    public static void TestRasterOutputChoicesShareTheJobRecords() {
+        nome.Port.Cells job = nome.Port.NewCells();
+        nome.Port.AssertEq(Pdfjob.JbOption(job, 9), -1, "an unset format uses the port default");
+        Pdfjob.JbPutOption(job, 9, 1);
+        Pdfjob.JbSet(job, Pdfjob.JbObjectStreams(), nome.Port.TextBlob("on"));
+        Pdfjob.JbPutOption(job, 10, 192);
+        Pdfjob.JbPutOption(job, 10, 2400);
+        nome.Port.AssertEq(Pdfjob.JbPacked(job), 1, "numeric records precede the text setting");
+        nome.Port.AssertEq(Pdfjob.JbOption(job, 9), 1, "output choice survives a later DPI");
+        nome.Port.AssertEq(Pdfjob.JbOption(job, 10), 2400, "the last DPI wins");
+        nome.Port.AssertEq(Pdfjob.JbAttachments(job), 0, "the job contains only settings");
+    }
 }

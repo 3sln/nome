@@ -767,6 +767,20 @@ func settingNamed(name, value string) map[int32]int32 {
 			return map[int32]int32{settings.SkMode(): impose.ImFold()}
 		}
 		return bad("imposition", "cut, fold")
+	case "output-format":
+		switch value {
+		case "pdf":
+			return map[int32]int32{settings.SkOutputFormat(): 0}
+		case "png":
+			return map[int32]int32{settings.SkOutputFormat(): 1}
+		}
+		return bad("output format", "pdf, png")
+	case "raster-dpi":
+		dpi, err := strconv.ParseInt(value, 10, 32)
+		if err != nil || settings.SkHolds(settings.SkRasterDpi(), int32(dpi)) != 1 {
+			return bad("raster DPI", "an integer from 1 through 2400")
+		}
+		return map[int32]int32{settings.SkRasterDpi(): int32(dpi)}
 	case "font-sources":
 		mode := bundledfonts.BfMode([]byte(value))
 		if mode < 0 {
@@ -811,7 +825,7 @@ func settingNamed(name, value string) map[int32]int32 {
 	panic(fmt.Sprintf("`%s` is not a setting nome has. It has: conformance, "+
 		"pdf-ua, duplex, imposition, extensions, n-up, font-sources, forms, "+
 		"encryption, user-password, owner-password, permissions, factur-x, "+
-		"object-streams.", name))
+		"object-streams, output-format, raster-dpi.", name))
 }
 
 // Setting records a job setting BY THE NAME AN EMBEDDER WOULD USE -- SPEC 2.2,

@@ -438,6 +438,7 @@ column-scoped footnotes themselves are not built.
 
 D1338 covers item 47 and D1341 covers item 48. D1343 implements CSS
 `blur()` in item 49 and `backdrop-filter` in item 50 at 96 dpi.
+D1344 exposes the PNG option in item 51 across all bindings.
 SVG filter graphs, including the SVG `feGaussianBlur` primitive, remain
 open under P5.10.
 

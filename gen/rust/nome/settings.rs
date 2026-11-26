@@ -36,8 +36,11 @@ pub fn sk_forms() -> i32 {
 pub fn sk_output_format() -> i32 {
     return 9;
 }
-pub fn sk_kinds() -> i32 {
+pub fn sk_raster_dpi() -> i32 {
     return 10;
+}
+pub fn sk_kinds() -> i32 {
+    return 11;
 }
 pub fn sk_most_up() -> i32 {
     // The most page boxes nome will put on one side of a sheet, which
@@ -66,6 +69,9 @@ pub fn sk_least(kind: i32) -> i32 {
         return im_cut();
     }
     if kind == sk_up() {
+        return 1;
+    }
+    if kind == sk_raster_dpi() {
         return 1;
     }
     if kind == sk_duplex() {
@@ -106,6 +112,9 @@ pub fn sk_most(kind: i32) -> i32 {
     }
     if kind == sk_output_format() {
         return 1;
+    }
+    if kind == sk_raster_dpi() {
+        return 2400;
     }
     return -1;
 }

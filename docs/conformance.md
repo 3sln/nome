@@ -29,6 +29,11 @@ Both routes first compare page count and dimensions. They compare pixels at
 fixed page coordinates, with zero crop, registration or resampling. Each
 document needs at least one visible pixel.
 
+The binding gate renders red and blue logical pages at 192 dpi.
+Both images measure 16 by 10 pixels and record 7,559 pixels per metre.
+Go, Rust, Java, C#, C, C++, pod and Wasm/JavaScript emit identical data.
+The next case emits the same document as PDF through a default engine.
+
 The cross-host `bb check` probe also exercises the kin display-list raster
 backend. An opaque blue child occludes a red fill inside a group with alpha
 128. Both paint steps carry the same clip. Clipping the result once yields

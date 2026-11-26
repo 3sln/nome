@@ -51,8 +51,12 @@ func SkOutputFormat() int32 {
 	return 9
 }
 
-func SkKinds() int32 {
+func SkRasterDpi() int32 {
 	return 10
+}
+
+func SkKinds() int32 {
+	return 11
 }
 
 func SkMostUp() int32 {
@@ -83,6 +87,9 @@ func SkLeast(kind int32) int32 {
 		return impose.ImCut()
 	}
 	if kind == SkUp() {
+		return 1
+	}
+	if kind == SkRasterDpi() {
 		return 1
 	}
 	if kind == SkDuplex() {
@@ -124,6 +131,9 @@ func SkMost(kind int32) int32 {
 	}
 	if kind == SkOutputFormat() {
 		return 1
+	}
+	if kind == SkRasterDpi() {
+		return 2400
 	}
 	return -1
 }

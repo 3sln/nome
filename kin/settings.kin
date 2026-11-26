@@ -74,7 +74,9 @@
 
 (defn ^:pub ^I32 sk-output-format [] (return 9))
 
-(defn ^:pub ^I32 sk-kinds [] (return 10))
+(defn ^:pub ^I32 sk-raster-dpi [] (return 10))
+
+(defn ^:pub ^I32 sk-kinds [] (return 11))
 
 (defn ^:pub ^I32 sk-most-up []
   (comment "The most page boxes nome will put on one side of a sheet, which")
@@ -93,6 +95,7 @@
   (if (== kind (sk-profile-ua)) (return 0))
   (if (== kind (sk-mode)) (return (im-cut)))
   (if (== kind (sk-up)) (return 1))
+  (if (== kind (sk-raster-dpi)) (return 1))
   (if (== kind (sk-duplex)) (return (xn-duplex-simplex)))
   (if (== kind (sk-forms)) (return (af-static)))
   (return 0))
@@ -108,6 +111,7 @@
   (if (== kind (sk-font-sources)) (return 2))
   (if (== kind (sk-forms)) (return (af-interactive)))
   (if (== kind (sk-output-format)) (return 1))
+  (if (== kind (sk-raster-dpi)) (return 2400))
   (return -1))
 
 (defn ^:pub ^I32 sk-holds [^I32 kind ^I32 value]

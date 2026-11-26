@@ -288,11 +288,21 @@ func JbAttach(job *port.Cells, name []byte, data []byte, mime []byte, relationsh
 	return 0
 }
 
+func JbPutOption(job *port.Cells, kind int32, value int32) int32 {
+	port.CellsPush(job, 3)
+	port.CellsPush(job, kind)
+	port.CellsPush(job, value)
+	return 0
+}
+
 func jbNext(job *port.Cells, at int32) int32 {
 	jobV := job.V
 	// Where the record after the one at `at` starts.
 	if jobV[at] == 1 {
 		return (at + 3) + jobV[at+2]
+	}
+	if jobV[at] == 3 {
+		return at + 3
 	}
 	var p int32 = at + 2
 	var f int32 = 0
@@ -301,6 +311,19 @@ func jbNext(job *port.Cells, at int32) int32 {
 		f += 1
 	}
 	return p
+}
+
+func JbOption(job *port.Cells, kind int32) int32 {
+	jobV := job.V
+	var at int32 = 0
+	var found int32 = -1
+	for at < int32(len(jobV)) {
+		if (jobV[at] == 3) && (jobV[at+1] == kind) {
+			found = jobV[at+2]
+		}
+		at = jbNext(job, at)
+	}
+	return found
 }
 
 func JbTextAt(job *port.Cells, kind int32) int32 {

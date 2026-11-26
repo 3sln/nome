@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Binding evidence keyed by the complete B1 runtime sources; no stale receipts."""
 from pathlib import Path
-import hashlib,json,sys,subprocess,base64,importlib.machinery,importlib.util
+import hashlib,json,sys,subprocess,base64,runpy,struct,importlib.machinery,importlib.util
 repo=Path(__file__).resolve().parents[2]
 def stamp():
     paths=[]
     for base in ['kin','host','sdk']:
         paths += [p for p in (repo/base).rglob('*') if p.is_file() and p.suffix in ['.kin','.go','.rs','.inc','.java','.cs','.mjs','.ttf']]
-    paths += [repo/'kin/scripts/binding-render',repo/'test/fonts/bundled.html',Path(__file__).resolve(),repo/'test/imposition/pages.html',repo/'kin/scripts/imposition-proof',repo/'docs/research/data/d1199/one-up-baseline.json',repo/'docs/research/data/d1199/one-up-oracle.json']
+    paths += [repo/'kin/scripts/binding-render',repo/'kin/scripts/reftest',repo/'test/fonts/bundled.html',Path(__file__).resolve(),repo/'test/imposition/pages.html',repo/'kin/scripts/imposition-proof',repo/'docs/research/data/d1199/one-up-baseline.json',repo/'docs/research/data/d1199/one-up-oracle.json']
     h=hashlib.sha256()
     for p in sorted(paths):h.update(str(p.relative_to(repo)).encode()+b'\0'+p.read_bytes())
     return h.hexdigest()
@@ -54,10 +54,21 @@ if __name__=='__main__':
     assert actual==expected,'invoice n-up must retain image/font resources and original programs'
     print('  ok   settings oracle: original page programs/resources, physical order, mapped links/outlines and invoice images')
 
+    i=indices['raster-png']
+    raster=(work/f'rust-{i}.pdf').read_bytes()
+    pages=runpy.run_path(str(repo/'kin/scripts/reftest'))['png_pages'](raster)
+    assert [page[:2] for page in pages]==[(16,10),(16,10)]
+    assert raster.count(b'pHYs'+struct.pack('>IIB',7559,7559,1))==2
+    for (_,_,pixels),colour in zip(pages,(b'\xff\x00\x00',b'\x00\x00\xff')):
+        assert pixels[:3]==b'\xff'*3
+        base=(2*16+2)*3
+        assert pixels[base:base+3]==colour, 'PNG paints the pages in order'
+    for arm in arms:assert (work/f'{arm}-{i}.pdf').read_bytes()==raster,(mode,arm,'PNG bytes')
+    print('  ok   two PNG pages at 192 dpi: '+', '.join(arms))
     refusals={}
     for name,want in [('tagged-nup','imposition-tagged-pdf'),('unsupported-fold','imposition-unsupported-fold')]:
         message=(work/('rust-'+name+'.txt')).read_text()
         assert message==want,(name,message,want)
         for arm in arms:assert (work/(arm+'-'+name+'.txt')).read_text()==message,(arm,name)
         refusals[name]=message
-    (dest/(mode+'.json')).write_text(json.dumps({'stamp':stamp(),'pdf_sha256':hashlib.sha256(bundled).hexdigest(),'arms':arms,'settings':settings,'refusals':refusals},indent=2)+'\n')
+    (dest/(mode+'.json')).write_text(json.dumps({'stamp':stamp(),'pdf_sha256':hashlib.sha256(bundled).hexdigest(),'arms':arms,'settings':settings,'png_sha256':hashlib.sha256(raster).hexdigest(),'refusals':refusals},indent=2)+'\n')

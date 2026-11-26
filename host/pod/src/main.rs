@@ -572,7 +572,7 @@ fn invoke(var: &str, a: &[Json]) -> Json {
                 next_room: arg(2).i32(), mode: arg(3).i32(), dir: arg(4).i32() });
             Json::Num((ms.len() - 1) as f64)
         }),
-        // PDF bytes use the same hex transport as supplied resources.
+        // Emitted bytes use the same hex transport as supplied resources.
         // Client-driven expansion/resolution ends with emit(engine, doc, medium).
         "render" | "emit" => ENGINES.with(|es| MEDIA.with(|ms| {
             match (es.borrow().get(arg(0).i32() as usize),

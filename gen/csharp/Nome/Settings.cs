@@ -35,8 +35,11 @@ public static class Settings {
     public static int SkOutputFormat() {
         return 9;
     }
-    public static int SkKinds() {
+    public static int SkRasterDpi() {
         return 10;
+    }
+    public static int SkKinds() {
+        return 11;
     }
     public static int SkMostUp() {
         // The most page boxes nome will put on one side of a sheet, which
@@ -65,6 +68,9 @@ public static class Settings {
             return Impose.ImCut();
         }
         if (kind == SkUp()) {
+            return 1;
+        }
+        if (kind == SkRasterDpi()) {
             return 1;
         }
         if (kind == SkDuplex()) {
@@ -105,6 +111,9 @@ public static class Settings {
         }
         if (kind == SkOutputFormat()) {
             return 1;
+        }
+        if (kind == SkRasterDpi()) {
+            return 2400;
         }
         return -1;
     }

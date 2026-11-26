@@ -110,7 +110,8 @@ typedef struct {
 } nome_medium;
 nome_medium nome_medium_new(int32_t inline_size, int32_t first_room,
                              int32_t next_room, int32_t mode, int32_t dir);
-/* Owned PDF bytes, freed with nome_bytes_free(ptr, *out_len).
+/* Owned PDF bytes or complete page PNGs in order.
+ * Free the result with nome_bytes_free(ptr, *out_len).
  * On error returns NULL, clears *out_len and sets nome_last_error. */
 const uint8_t *nome_render(const nome_engine *eng, const char *source, int32_t len,
                             nome_medium medium, int32_t *out_len);

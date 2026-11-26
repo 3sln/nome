@@ -3,7 +3,7 @@
 use nome::{Config, Engine, Medium, resources};
 use std::{env, fs, path::PathBuf};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]]";
+const USAGE: &str = "nome input.html -o out.pdf|out.png [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]]";
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let mut cfg = Config::new();
@@ -75,9 +75,43 @@ fn run() -> Result<(), String> {
         eprintln!("nome: warning: missing-glyphs: {} character(s) no font has: {}",
             projection.missing_glyphs(), projection.missing_glyph_text());
     }
-    let pdf = engine.emit(&mut projection, &mut doc);
-    fs::write(output, pdf).map_err(|e| e.to_string())
+    let bytes = engine.emit(&mut projection, &mut doc);
+    if !bytes.starts_with(PNG_SIGNATURE) {
+        return fs::write(output, bytes).map_err(|e| e.to_string());
+    }
+    let pages = png_pages(&bytes)?;
+    if pages.len() == 1 {
+        return fs::write(output, pages[0]).map_err(|e| e.to_string());
+    }
+    let stem = output.file_stem().and_then(|name| name.to_str()).ok_or("output needs a UTF-8 filename")?;
+    for (index, page) in pages.iter().enumerate() {
+        let path = output.with_file_name(format!("{stem}-{}.png", index + 1));
+        fs::write(&path, page).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(())
 }
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+fn png_pages(mut input: &[u8]) -> Result<Vec<&[u8]>, String> {
+    let mut pages = Vec::new();
+    while !input.is_empty() {
+        if !input.starts_with(PNG_SIGNATURE) { return Err("missing PNG page signature".into()); }
+        let mut offset = PNG_SIGNATURE.len();
+        loop {
+            let header = input.get(offset..offset + 8).ok_or("incomplete PNG chunk")?;
+            let size = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
+            let end = offset.checked_add(size).and_then(|n| n.checked_add(12))
+                .filter(|&n| n <= input.len()).ok_or("incomplete PNG chunk")?;
+            if &header[4..8] == b"IEND" {
+                pages.push(&input[..end]);
+                input = &input[end..];
+                break;
+            }
+            offset = end;
+        }
+    }
+    Ok(pages)
+}
+
 fn main() {
     std::panic::set_hook(Box::new(|_| {}));
     let result = std::panic::catch_unwind(run).unwrap_or_else(|e| {

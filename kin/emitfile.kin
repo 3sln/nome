@@ -3,7 +3,8 @@
 ;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
 (ns nome.emitfile
   (:require [nome.sheetplan :refer [ip-check]]
-            [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on sk-output-format]]
+            [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on sk-output-format sk-raster-dpi]]
+            [nome.pdfjob :refer [jb-option]]
             [nome.formfield :refer [fd-build]]
             [nome.acroform :refer [af-widgets af-w af-w-set afw-page afw-x afw-y afw-w afw-h afw-el afw-row af-margin]]
             [nome.tagged :refer [st-enabled]]
@@ -628,6 +629,11 @@
 
 (declarefn ef-emit-job)
 
+(defn ^I32 ef-job-setting [^Cells job ^I32 kind]
+  (let [^I32 choice (jb-option job kind)]
+    (if (>= choice 0) (return choice)))
+  (return (sk-of kind)))
+
 (defn ^:pub ^I32 ef-emit-budget [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
                           ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
@@ -648,12 +654,11 @@
                           ^Blob t ^Cells rows ^Blob baseurl ^Cells links
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state]
-  (comment "`ef-emit-budget` with the job's non-numeric inputs (`nome.pdfjob`):")
-  (comment "attachments, encryption, object streams, Factur-X (B4, D1300).")
-  (if (== (sk-of (sk-output-format)) 1)
+  (comment "`ef-emit-budget` with the job's inputs (`nome.pdfjob`).")
+  (if (== (ef-job-setting job (sk-output-format)) 1)
     (return (ef-raster-pages steps colours borders radii paintimages lattice paintindex
                              placed windows frags texts runs mode geo prog pages pictures svgprepared
-                             bgbase faces 96 tags out limit-budget)))
+                             bgbase faces (ef-job-setting job (sk-raster-dpi)) tags out limit-budget)))
   (ip-check (sk-of (sk-mode)) (sk-of (sk-up)) (st-enabled))
   (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
         ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)

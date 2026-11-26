@@ -239,8 +239,6 @@ def main():
     if a.lint:print('manifest/dependency/pin audit PASS');return
     backends=('poppler','kin') if a.rasterizer=='both' else (a.rasterizer,)
     config=edn(REPO/'test/reftests/rasterizer.edn')
-    if 'kin' in backends:
-        assert config['dpi']==96, 'Kin raster reftests use 96 dpi'
     version='kin'
     rasterizer_sha=None
     if 'poppler' in backends:
@@ -280,7 +278,8 @@ def main():
             if head not in text: text=head+text
             source.write_text(bom+text,encoding='utf-8')
             hashes={};pdf=w/(h+'.pdf')
-            env=dict(os.environ,NOME_SETTING_OUTPUT_FORMAT='1' if backend=='kin' else '0')
+            env=dict(os.environ,NOME_SETTING_OUTPUT_FORMAT='1' if backend=='kin' else '0',
+                     NOME_SETTING_RASTER_DPI=str(config['dpi']))
             for host in HOSTS:
                 binary=drivers/('render-java' if host=='java' else 'driver-'+host)
                 stream=run([binary,'--stage=render','--base=https://reftest.invalid/','--root='+str(root),source],env=env)

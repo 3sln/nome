@@ -1,10 +1,11 @@
 (ns nome.rasterdltest
   (:require [nome.lang :refer [I32 Cells new-blobs]]
-            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
             [nome.port :refer [cells-at cells-append cells-len cells-push]]
             [nome.rasterdl :refer [rdl-render rdl-probe]]
             [nome.surface :refer [su-get]]
             [nome.settings :refer [sk-holds]]
+            [nome.pdfjob :refer [jb-option jb-put-option jb-set jb-packed jb-attachments jb-object-streams]]
             [nome.vectorpath :refer [vp-move vp-line vp-close]]
             [nome.displaylist :refer [dl-put-stroke dl-put-tile]]
             [nome.shadowraster :refer [sr-zlib]]
@@ -73,3 +74,22 @@
 
 (deftest test-raster-output-mode-setting-is-admitted
   (assert-eq (sk-holds 9 1) 1 "the raster output mode can be selected"))
+
+(deftest test-raster-dpi-setting-uses-positive-bounded-integers
+  (assert-eq (sk-holds 10 192) 1 "explicit raster DPI is admitted")
+  (assert-eq (sk-holds 10 1) 1 "one is the least raster DPI")
+  (assert-eq (sk-holds 10 2400) 1 "2400 is the greatest raster DPI")
+  (assert-eq (sk-holds 10 0) 0 "zero is outside the raster range")
+  (assert-eq (sk-holds 10 2401) 0 "oversize raster DPI is refused"))
+
+(deftest test-raster-output-choices-share-the-job-records
+  (let [^Cells job (new-cells)]
+    (assert-eq (jb-option job 9) -1 "an unset format uses the port default")
+    (jb-put-option job 9 1)
+    (jb-set job (jb-object-streams) (text-blob "on"))
+    (jb-put-option job 10 192)
+    (jb-put-option job 10 2400)
+    (assert-eq (jb-packed job) 1 "numeric records precede the text setting")
+    (assert-eq (jb-option job 9) 1 "output choice survives a later DPI")
+    (assert-eq (jb-option job 10) 2400 "the last DPI wins")
+    (assert-eq (jb-attachments job) 0 "the job contains only settings")))

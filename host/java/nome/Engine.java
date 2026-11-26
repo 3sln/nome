@@ -178,6 +178,20 @@ public final class Engine {
                     return out;
                 }
                 throw refused(value, "imposition", "cut, fold");
+            case "output-format":
+                if (!value.equals("pdf") && !value.equals("png"))
+                    throw refused(value, "output format", "pdf, png");
+                out.put(nome.Settings.skOutputFormat(), value.equals("png") ? 1 : 0);
+                return out;
+            case "raster-dpi": {
+                int dpi;
+                try { dpi = value.matches("[+-]?[0-9]+") ? Integer.parseInt(value) : 0; }
+                catch (NumberFormatException ex) { dpi = 0; }
+                if (nome.Settings.skHolds(nome.Settings.skRasterDpi(), dpi) != 1)
+                    throw refused(value, "raster DPI", "an integer from 1 through 2400");
+                out.put(nome.Settings.skRasterDpi(), dpi);
+                return out;
+            }
             case "font-sources": {
                 int mode=nome.Bundledfonts.bfMode(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 if(mode<0)throw refused(value,"font-sources setting","bundled, bundled+system, system+bundled");
@@ -230,7 +244,7 @@ public final class Engine {
             throw new IllegalArgumentException("`" + name + "` is not a setting "
                 + "nome has. It has: conformance, pdf-ua, duplex, imposition, "
                 + "extensions, n-up, font-sources, forms, encryption, user-password, "
-                + "owner-password, permissions, factur-x, object-streams.");
+                + "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi.");
         }
 
         private static IllegalArgumentException refused(String value, String what,
@@ -364,20 +378,23 @@ public final class Engine {
      * AND THE CONFIG'S SETTINGS ARE INSTALLED HERE, which is SPEC 5.5's
      * mechanism: a setting is read through the port by a call that takes only its
      * own name, so nothing hands one down the call graph -- the host installs it
-     * where the port can see it. The last engine built wins, which 5.5 says
-     * plainly: an embedder that wants two configurations at once wants two
-     * threads.
+     * where the port can see it. The format and raster DPI are part of this
+     * engine's emission job. Other numeric settings are installed per thread.
      */
     public Engine(Config cfg) {
+        nome.Port.cellsAppend(this.job, cfg.job, 0, nome.Port.cellsLen(cfg.job));
         for (java.util.Map.Entry<Integer, Integer> e : cfg.limits.entrySet()) {
             nome.Port.installLimit(e.getKey(), e.getValue(), true);
         }
         for (java.util.Map.Entry<Integer, Integer> e : cfg.settings.entrySet()) {
-            nome.Port.installSetting(e.getKey().intValue(),
-                                     e.getValue().intValue(), true);
+            int kind = e.getKey();
+            if (kind == nome.Settings.skOutputFormat() || kind == nome.Settings.skRasterDpi()) {
+                nome.Pdfjob.jbPutOption(job, kind, e.getValue());
+            } else {
+                nome.Port.installSetting(kind, e.getValue(), true);
+            }
         }
         this.cfg = cfg;
-        nome.Port.cellsAppend(this.job, cfg.job, 0, nome.Port.cellsLen(cfg.job));
     }
 
     /** The config's job table as it was when this engine was built (D1300). */
@@ -538,7 +555,7 @@ public final class Engine {
     }
 
     /**
-     * SPEC 8's `emit(projection) -> bytes`: a projection as a PDF file.
+     * SPEC 8's `emit(projection) -> bytes`: the configured PDF or page PNGs.
      *
      * Kin owns emission (HK.4); this binds pictures and the existing tables.
      */

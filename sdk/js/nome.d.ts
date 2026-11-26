@@ -131,7 +131,7 @@ export interface Answer {
 }
 
 export declare class Engine {
-  /** Expand and await resources, then project and emit owned PDF bytes. */
+  /** Expand, resolve and project, then return owned PDF bytes or a sequence of complete page PNGs. */
   render(source: string, medium: Medium): Promise<Uint8Array>;
   /**
    * Parse, expand to the fixpoint, and cascade.

@@ -25,6 +25,7 @@ use crate::nome::margin::*;
 use crate::nome::pagectx::*;
 use crate::nome::paintfill::*;
 use crate::nome::pdfdl::*;
+use crate::nome::pdfjob::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::png::*;
 use crate::nome::props::*;
@@ -800,14 +801,20 @@ pub(crate) fn ef_raster_pages(steps: &mut crate::port::Cells, colours: &mut crat
     }
     return crate::port::cells_len(out);
 }
+pub(crate) fn ef_job_setting(job: &mut crate::port::Cells, kind: i32) -> i32 {
+    let choice: i32 = jb_option(job, kind);
+    if choice >= 0 {
+        return choice;
+    }
+    return sk_of(kind);
+}
 pub fn ef_emit_budget(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells) -> i32 {
     return ef_emit_job(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limit_budget, preferences, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 pub fn ef_emit_job(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells) -> i32 {
-    // `ef-emit-budget` with the job's non-numeric inputs (`nome.pdfjob`):
-    // attachments, encryption, object streams, Factur-X (B4, D1300).
-    if sk_of(sk_output_format()) == 1 {
-        return ef_raster_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, 96, tags, out, limit_budget);
+    // `ef-emit-budget` with the job's inputs (`nome.pdfjob`).
+    if ef_job_setting(job, sk_output_format()) == 1 {
+        return ef_raster_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), tags, out, limit_budget);
     }
     ip_check(sk_of(sk_mode()), sk_of(sk_up()), st_enabled());
     let imgbytes: &mut crate::port::Cells = &mut crate::port::Cells::new();

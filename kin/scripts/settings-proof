@@ -5,11 +5,11 @@ import importlib.machinery,importlib.util,json,subprocess
 repo=Path(__file__).resolve().parents[2]
 loader=importlib.machinery.SourceFileLoader('settings_receipt',str(repo/'kin/scripts/font-receipt'))
 spec=importlib.util.spec_from_loader(loader.name,loader);module=importlib.util.module_from_spec(spec);loader.exec_module(module)
-stamp=module.stamp();want=None
+stamp=module.stamp();want=None;png=None
 for mode in ['capi','wasm','pod','embedders']:
     path=repo/'.cache/fonts-bindings'/(mode+'.json')
     receipt=json.loads(path.read_text()) if path.exists() else {}
-    if receipt.get('stamp')!=stamp or 'settings' not in receipt:
+    if receipt.get('stamp')!=stamp or 'settings' not in receipt or 'png_sha256' not in receipt:
         log=Path('/tmp/nome-g-settings-'+mode+'.txt')
         with log.open('wb') as out:r=subprocess.run([str(repo/'kin/scripts/cap'),'900','bb',mode],cwd=repo,stdout=out,stderr=subprocess.STDOUT)
         assert r.returncode==0 and 'FAIL' not in log.read_text(),log.read_text()[-6000:]
@@ -23,7 +23,9 @@ for mode in ['capi','wasm','pod','embedders']:
 
     if want is None:want=values
     assert values==want,(mode,'settings bytes differ across bindings')
-    print('  ok   settings move PDF bytes: '+', '.join(receipt['arms']),flush=True)
+    if png is None:png=receipt['png_sha256']
+    assert receipt['png_sha256']==png,(mode,'PNG bytes differ across bindings')
+    print('  ok   PDF settings and PNG pages agree: '+', '.join(receipt['arms']),flush=True)
 
 subprocess.run([str(repo/'kin/scripts/emit')],cwd=repo,stdout=subprocess.DEVNULL,check=True)
 with Path('/tmp/nome-g-settings-driver-build.txt').open('wb') as out:

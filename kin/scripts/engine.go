@@ -150,6 +150,33 @@ func main() {
 		}()
 	}
 
+	if filter == "" || strings.Contains("public PNG: Config DPI rounds the page box", filter) {
+		got := func() (result string) {
+			defer func() {
+				if refused := recover(); refused != nil {
+					result = fmt.Sprint(refused)
+				}
+			}()
+			configuration := nomeapi.NewConfig().Setting("output-format", "png").Setting("raster-dpi", "192")
+			engine := nomeapi.New(configuration)
+			raw := engine.Render(`<!doctype html><style>
+				@page { size: 8.25px 5.25px; margin: 0 }
+				html, body { margin: 0 }
+				div { width: 2px; height: 2px; background: red }
+				</style><div></div>`,
+				nomeapi.Medium{Inline: 528, FirstRoom: 336, NextRoom: 336})
+			img, err := png.Decode(bytes.NewReader(raw))
+			if err != nil {
+				return err.Error()
+			}
+			density := []byte{'p','H','Y','s',0,0,0x1d,0x87,0,0,0x1d,0x87,1}
+			x, y := img.Bounds().Max.X-1, img.Bounds().Max.Y-1
+			_, _, _, alpha := img.At(x, y).RGBA()
+			return fmt.Sprint(img.Bounds().Size(), " ", bytes.Contains(raw, density), " ", alpha == 0)
+		}()
+		check("public PNG: Config DPI rounds the page box", got, "(17,11) true true")
+	}
+
     // D1209: white space that collapses away generates no anonymous block
     // (CSS 2.1 9.2.2.1), so it is no sibling for css-break-3 3.1.1.
     {

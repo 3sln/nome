@@ -22,6 +22,7 @@ public class Main {
             case "font-sources": return nome.Settings.skFontSources();
             case "forms": return nome.Settings.skForms();
             case "output-format": return nome.Settings.skOutputFormat();
+            case "raster-dpi": return nome.Settings.skRasterDpi();
         case "extensions": return nome.Settings.skExtensions();
             case "profile-part": return nome.Settings.skProfilePart();
             case "profile-level": return nome.Settings.skProfileLevel();
@@ -63,6 +64,8 @@ public class Main {
         {"font-sources", "bundled"},
         {"forms", "static"},
         {"forms", "interactive"},
+        {"output-format", "png"},
+        {"raster-dpi", "192"},
             };
             StringBuilder out = new StringBuilder();
             for (String[] sv : said) {

@@ -542,6 +542,18 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
             "fold" => vec![(sk::sk_mode(), im::im_fold())],
             _ => bad("imposition", "cut, fold"),
         },
+        "output-format" => match value {
+            "pdf" => vec![(sk::sk_output_format(), 0)],
+            "png" => vec![(sk::sk_output_format(), 1)],
+            _ => bad("output format", "pdf, png"),
+        },
+        "raster-dpi" => {
+            let dpi: i32 = value.parse().unwrap_or(0);
+            if sk::sk_holds(sk::sk_raster_dpi(), dpi) != 1 {
+                return bad("raster DPI", "an integer from 1 through 2400");
+            }
+            vec![(sk::sk_raster_dpi(), dpi)]
+        }
         "font-sources" => {
             let mode=crate::nome::bundledfonts::bf_mode(value.as_bytes());
             if mode<0 { bad("font-sources setting", "bundled, bundled+system, system+bundled"); }
@@ -576,7 +588,7 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
         _ => panic!("`{}` is not a setting nome has. It has: conformance, pdf-ua, \
                      duplex, imposition, extensions, n-up, font-sources, forms, \
                      encryption, user-password, owner-password, permissions, factur-x, \
-                     object-streams.", name),
+                     object-streams, output-format, raster-dpi.", name),
     }
 }
 
@@ -772,20 +784,24 @@ impl Engine {
     /// AND THE CONFIG'S SETTINGS ARE INSTALLED HERE, which is SPEC §5.5's
     /// mechanism: a setting is read through the port by a call that takes only its
     /// own name, so nothing hands one down the call graph -- the host installs it
-    /// where the port can see it. Per thread, and the last engine built wins, which
-    /// §5.5 says plainly: an embedder that wants two configurations at once wants
-    /// two threads.
+    /// where the port can see it. The format and raster DPI are part of the
+    /// engine's emission job. Other numeric settings are installed per thread.
     pub fn new(cfg: &Config) -> Engine {
+        use crate::nome::settings as sk;
         for (kind, v) in cfg.limits.iter() {
             port::install_limit(*kind, Some(*v));
-        }
-        for (kind, v) in cfg.settings.iter() {
-            port::install_setting(*kind, Some(*v));
         }
         // COPIED, for the reason the Go half gives: the func is shielded by
         // the map below, and the TOKEN is not — it reaches the document
         // through the registry comment, which is what staleness compares.
-        let cfg = cfg.clone();
+        let mut cfg = cfg.clone();
+        for (kind, v) in cfg.settings.iter() {
+            if *kind == sk::sk_output_format() || *kind == sk::sk_raster_dpi() {
+                crate::nome::pdfjob::jb_put_option(&mut cfg.job, *kind, *v);
+            } else {
+                port::install_setting(*kind, Some(*v));
+            }
+        }
         let mut by_name = HashMap::new();
         for r in cfg.expanders.iter() {
             by_name.insert(r.name.clone(), r.f.clone());
@@ -1646,7 +1662,7 @@ impl Engine {
         reg
     }
 
-    /// SPEC §8's `emit(projection) → bytes`: a projection as a PDF file.
+    /// SPEC §8's `emit(projection) → bytes`: the configured PDF or page PNGs.
     ///
     /// Kin emission; bind the requested immutable pictures and the existing tables.
     pub fn emit(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {

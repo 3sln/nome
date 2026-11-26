@@ -262,10 +262,19 @@ pub fn jb_attach(mut job: &mut crate::port::Cells, name: &[u8], data: &[u8], mim
     jb_push_blob(job, data);
     return 0;
 }
+pub fn jb_put_option(mut job: &mut crate::port::Cells, kind: i32, value: i32) -> i32 {
+    crate::port::cells_push(job, 3);
+    crate::port::cells_push(job, kind);
+    crate::port::cells_push(job, value);
+    return 0;
+}
 pub(crate) fn jb_next(job: &mut crate::port::Cells, at: i32) -> i32 {
     // Where the record after the one at `at` starts.
     if crate::port::cells_at(job, at) == 1 {
         return (at + 3) + crate::port::cells_at(job, at + 2);
+    }
+    if crate::port::cells_at(job, at) == 3 {
+        return at + 3;
     }
     let mut p: i32 = at + 2;
     let mut f: i32 = 0;
@@ -274,6 +283,17 @@ pub(crate) fn jb_next(job: &mut crate::port::Cells, at: i32) -> i32 {
         f += 1;
     }
     return p;
+}
+pub fn jb_option(job: &mut crate::port::Cells, kind: i32) -> i32 {
+    let mut at: i32 = 0;
+    let mut found: i32 = -1;
+    while at < crate::port::cells_len(job) {
+        if (crate::port::cells_at(job, at) == 3) && (crate::port::cells_at(job, at + 1) == kind) {
+            found = crate::port::cells_at(job, at + 2);
+        }
+        at = jb_next(job, at);
+    }
+    return found;
 }
 pub fn jb_text_at(job: &mut crate::port::Cells, kind: i32) -> i32 {
     // Where the last value of a text setting starts (its length cell),

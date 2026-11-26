@@ -97,6 +97,16 @@ for name, choices in SETTINGS_CASES:
     CASES.append((name,0,[19200,12800,16000,0,0]))
 put("settings-invoice-two.html", (work/"invoice-services.html").read_text())
 CASES.append(("settings-invoice-two",0,[38400,51200,51200,0,0]))
+put("raster-png.html", """<!doctype html><style>
+    @page { size: 8px 5px; margin: 1px }
+    html, body { margin: 0 }
+    div { width: 2px; height: 2px; background: red }
+    div + div { break-before: page; background: blue }
+    </style><div></div><div></div>""")
+CASE_SETTINGS["raster-png"] = {"output-format":"png", "raster-dpi":"192"}
+CASES.append(("raster-png",0,[512,320,320,0,0]))
+put("raster-pdf-control.html", (work/"raster-png.html").read_text())
+CASES.append(("raster-pdf-control",0,[512,320,320,0,0]))
 put("cases.json", json.dumps(CASES))
 ERROR_NAMES = ['nodes','pages','pixels','pixels-total','fetches','tree-depth','import-depth','stage-ms','tree-100k','tagged-nup','unsupported-fold']
 ERROR_SETTINGS = {'tagged-nup': {'pdf-ua':'yes','n-up':'2'},
@@ -128,7 +138,13 @@ fn main() {
     for (i,(name,ua,a)) in cases.iter().enumerate() {
         let mut c=config(*ua); @@CASE_SETTINGS@@ let e=Engine::new(&c);
         let src=std::fs::read_to_string(format!("{root}/{name}.html")).unwrap();
-        let bytes=e.render(&src,Medium{inline:a[0],first_room:a[1],next_room:a[2],mode:a[3],dir:a[4]});
+        let medium = || Medium{inline:a[0],first_room:a[1],next_room:a[2],mode:a[3],dir:a[4]};
+        let bytes=e.render(&src,medium());
+        if *name=="raster-png" {
+            let plain=Engine::new(&config(false));
+            assert!(plain.render(&src,medium()).starts_with(b"%PDF-"), "default engine after PNG");
+            assert_eq!(e.render(&src,medium()),bytes,"second render with the PNG engine");
+        }
         std::fs::write(format!("{root}/rust-{i}.pdf"),bytes).unwrap();
     }
     let c=config(false);let e=Engine::new(&c);let src=std::fs::read_to_string(format!("{root}/stock-reference.html")).unwrap();
@@ -346,12 +362,14 @@ POD = r'''
 
 def compare(arm):
     if arm in ["c","cpp","js","pod"]:
-        assert (work/f"{arm}-stock.pdf").read_bytes()==(work/"rust-stock.pdf").read_bytes(), f"{arm} stock files did not reach rendering"
+        stock = (work/"rust-stock.pdf").read_bytes()
+        assert stock.startswith(b"%PDF-") and (work/f"{arm}-stock.pdf").read_bytes()==stock, f"{arm} stock files did not reach rendering"
         print(f"  ok   {arm}: stock file resolver moves PDF geometry and matches inline reference")
-    for i in range(len(CASES)):
+    for i,(name,_,_) in enumerate(CASES):
         expected = (work / f"rust-{i}.pdf").read_bytes()
         actual = (work / f"{arm}-{i}.pdf").read_bytes()
-        assert expected.startswith(b"%PDF-") and actual == expected, f"{arm} PDF differs from Rust: case {i}"
+        magic = b"\x89PNG\r\n\x1a\n" if name=="raster-png" else b"%PDF-"
+        assert expected.startswith(magic) and actual==expected, (arm,name,'output differs from Rust')
     for name in ERROR_NAMES:
         expected = (work / f"rust-{name}.txt").read_text()
         actual = (work / f"{arm}-{name}.txt").read_text()
@@ -360,7 +378,7 @@ def compare(arm):
             kind="tree-depth" if name=="tree-100k" else name
             assert "NOME_LIMIT_"+kind.upper().replace("-","_") in expected, (name,expected)
         assert actual == expected, f"{arm} configured {name} breach differs: {actual!r} vs {expected!r}"
-    print(f"  ok   {arm}: {len(CASES)} PDFs byte-identical to Rust; {len(ERROR_NAMES)} configured/default/named refusals agree (config wins over env)")
+    print(f"  ok   {arm}: {len(CASES)} render cases byte-identical to Rust; {len(ERROR_NAMES)} configured/default/named refusals agree (config wins over env)")
 
 
 def scenario_source(program, language):

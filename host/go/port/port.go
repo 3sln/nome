@@ -509,6 +509,8 @@ func settingSpec(kind int32) (string, int32) {
 		return "FORMS", 0
 	case 9:
 		return "OUTPUT_FORMAT", 0
+	case 10:
+		return "RASTER_DPI", 96
 	}
 	return "UNKNOWN", 0
 }

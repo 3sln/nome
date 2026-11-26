@@ -38,6 +38,7 @@ fn kind_of(s: &str) -> i32 {
         "font-sources" => settings::sk_font_sources(),
         "forms" => settings::sk_forms(),
         "output-format" => settings::sk_output_format(),
+        "raster-dpi" => settings::sk_raster_dpi(),
         _ => -1,
     }
 }
@@ -73,6 +74,8 @@ fn main() {
         ("font-sources", "bundled"),
         ("forms", "static"),
         ("forms", "interactive"),
+        ("output-format", "png"),
+        ("raster-dpi", "192"),
         ];
         let mut out = String::new();
         for (name, value) in SAID {

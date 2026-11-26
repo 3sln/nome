@@ -264,10 +264,19 @@ public static class Pdfjob {
         JbPushBlob(job, data);
         return 0;
     }
+    public static int JbPutOption(nome.Port.Cells job, int kind, int value) {
+        nome.Port.CellsPush(job, 3);
+        nome.Port.CellsPush(job, kind);
+        nome.Port.CellsPush(job, value);
+        return 0;
+    }
     internal static int JbNext(nome.Port.Cells job, int at) {
         // Where the record after the one at `at` starts.
         if (nome.Port.CellsAt(job, at) == 1) {
             return (at + 3) + nome.Port.CellsAt(job, at + 2);
+        }
+        if (nome.Port.CellsAt(job, at) == 3) {
+            return at + 3;
         }
         int p = at + 2;
         int f = 0;
@@ -276,6 +285,17 @@ public static class Pdfjob {
             f += 1;
         }
         return p;
+    }
+    public static int JbOption(nome.Port.Cells job, int kind) {
+        int at = 0;
+        int found = -1;
+        while (at < nome.Port.CellsLen(job)) {
+            if ((nome.Port.CellsAt(job, at) == 3) && (nome.Port.CellsAt(job, at + 1) == kind)) {
+                found = nome.Port.CellsAt(job, at + 2);
+            }
+            at = JbNext(job, at);
+        }
+        return found;
     }
     public static int JbTextAt(nome.Port.Cells job, int kind) {
         // Where the last value of a text setting starts (its length cell),

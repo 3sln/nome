@@ -162,6 +162,20 @@ public sealed class Engine {
                     return outp;
                 }
                 throw Refused(value, "imposition", "cut, fold");
+            case "output-format":
+                if (value != "pdf" && value != "png")
+                    throw Refused(value, "output format", "pdf, png");
+                outp[nome.Settings.SkOutputFormat()] = value == "png" ? 1 : 0;
+                return outp;
+            case "raster-dpi": {
+                if (value.Contains('\0')
+                    || !int.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign,
+                                  System.Globalization.CultureInfo.InvariantCulture, out int dpi)
+                    || nome.Settings.SkHolds(nome.Settings.SkRasterDpi(), dpi) != 1)
+                    throw Refused(value, "raster DPI", "an integer from 1 through 2400");
+                outp[nome.Settings.SkRasterDpi()] = dpi;
+                return outp;
+            }
             case "font-sources": {
                 int mode=nome.Bundledfonts.BfMode(System.Text.Encoding.UTF8.GetBytes(value));
                 if(mode<0)throw Refused(value,"font-sources setting","bundled, bundled+system, system+bundled");
@@ -212,7 +226,7 @@ public sealed class Engine {
             throw new System.ArgumentException("`" + name + "` is not a setting " +
                 "nome has. It has: conformance, pdf-ua, duplex, imposition, " +
                 "extensions, n-up, font-sources, forms, encryption, user-password, " +
-                "owner-password, permissions, factur-x, object-streams.");
+                "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi.");
         }
 
         private static System.ArgumentException Refused(string value, string what,
@@ -329,17 +343,21 @@ public sealed class Engine {
     /// AND THE CONFIG'S SETTINGS ARE INSTALLED HERE, which is SPEC 5.5's mechanism:
     /// a setting is read through the port by a call that takes only its own name, so
     /// nothing hands one down the call graph -- the host installs it where the port
-    /// can see it. The last engine built wins, which 5.5 says plainly: an embedder
-    /// that wants two configurations at once wants two threads.
+    /// can see it. The format and raster DPI belong to this engine's emission
+    /// job. Other numeric settings are installed per thread.
     public Engine(Config cfg) {
+        nome.Port.CellsAppend(job, cfg.Job, 0, nome.Port.CellsLen(cfg.Job));
         foreach (var kv in cfg.Limits) {
             nome.Port.InstallLimit(kv.Key, kv.Value, true);
         }
         foreach (var kv in cfg.Settings) {
-            nome.Port.InstallSetting(kv.Key, kv.Value, true);
+            if (kv.Key == nome.Settings.SkOutputFormat() || kv.Key == nome.Settings.SkRasterDpi()) {
+                nome.Pdfjob.JbPutOption(job, kv.Key, kv.Value);
+            } else {
+                nome.Port.InstallSetting(kv.Key, kv.Value, true);
+            }
         }
         this.cfg = cfg;
-        nome.Port.CellsAppend(job, cfg.Job, 0, nome.Port.CellsLen(cfg.Job));
     }
 
     // A config with the defaults, which INCLUDE THE USER-AGENT SHEET because
@@ -671,8 +689,7 @@ public sealed class Engine {
         return p;
     }
 
-    /// <summary>SPEC 8's `emit(projection) -> bytes`: a projection as a PDF
-    /// file.</summary>
+    /// <summary>SPEC 8's `emit(projection) -> bytes`, the configured PDF or page PNGs.</summary>
     ///
     /// Kin owns emission (HK.4); this binds pictures and the existing tables.
     public byte[] Emit(nome.Projection p, nome.Document d) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitFaces(p,d);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }

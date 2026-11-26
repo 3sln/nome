@@ -1,21 +1,21 @@
-;; B4 (D1300): the JOB INPUTS a PDF can carry that are not numbers -- files to
-;; embed, passwords, a permission list, a Factur-X profile -- in one table the
-;; embedder builds through its config and the writer reads at emit.
+;; B4 (D1300): the job inputs for emission, including files to embed,
+;; passwords, permissions and the Factur-X profile. The host captures rendering
+;; choices in the same table when they belong to an individual engine.
 ;;
 ;; WHY NOT `nome.settings`. A setting crosses the port as one number (SPEC
 ;; 5.5), which is right for `duplex` and cannot carry a password or the bytes
 ;; of `factur-x.xml`. These are still job inputs and not the document's: the
 ;; same invoice encrypted, or with its XML attached, is the same document. So
-;; the host keeps a `Cells` table on its config, appends to it ONLY through
-;; `jb-set` and `jb-attach`, and hands it to `ef-emit-job`; it never reads or
-;; writes the layout, and every word is parsed HERE, once, rather than in
-;; four hosts (`nome.settings`' "a port that carried strings would be four
-;; parsers of one grammar").
+;; the host keeps a `Cells` table and hands its snapshot to `ef-emit-job`.
+;; `jb-set` and `jb-attach` parse the textual job inputs here. `jb-put-option`
+;; stores the numeric output choices already validated by `nome.settings`.
 ;;
 ;; THE LAYOUT, a run of records. A text setting is `1 kind n b0..bn-1`; the
 ;; last one of a kind wins, as `Setting` does for numbers. An attachment is
 ;; `2 relationship` and then five fields, each `n b0..bn-1`: name, MIME type,
 ;; description, modification date, data.
+;; A numeric output choice is `3 kind value`, already validated by the host
+;; configuration. It travels with the job through emission.
 ;;
 ;; EVERY VALUE IS CHECKED WHEN IT IS SET, so a misspelling fails at
 ;; `Setting`, where the embedder wrote it, and not at emit. What depends on
@@ -177,12 +177,26 @@
     (jb-push-blob job modified) (jb-push-blob job data))
   (return 0))
 
+(defn ^:pub ^I32 jb-put-option [^:mut ^Cells job ^I32 kind ^I32 value]
+  (cells-push job 3) (cells-push job kind) (cells-push job value)
+  (return 0))
+
 (defn ^I32 jb-next [^Cells job ^I32 at]
   (comment "Where the record after the one at `at` starts.")
   (if (== (cells-at job at) 1) (return (+ (+ at 3) (cells-at job (+ at 2)))))
+  (if (== (cells-at job at) 3) (return (+ at 3)))
   (let [^:mut ^I32 p (+ at 2) ^:mut ^I32 f 0]
     (while (< f 5) (do (set p (+ (+ p 1) (cells-at job p))) (set f (+ f 1))))
     (return p)))
+
+(defn ^:pub ^I32 jb-option [^Cells job ^I32 kind]
+  ;; The last stored value, or -1 for an unset choice.
+  (let [^:mut ^I32 at 0 ^:mut ^I32 found -1]
+    (while (< at (cells-len job))
+      (do (if (and (== (cells-at job at) 3) (== (cells-at job (+ at 1)) kind))
+            (set found (cells-at job (+ at 2))))
+          (set at (jb-next job at))))
+    (return found)))
 
 (defn ^:pub ^I32 jb-text-at [^Cells job ^I32 kind]
   (comment "Where the last value of a text setting starts (its length cell),")

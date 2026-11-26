@@ -1981,6 +1981,15 @@ lands on its parent. Identical overflow clips that surround every step of a
 group also apply at its boundary. SVG and XPS remain possible consumers of
 the same tape.
 
+Native and Wasm configurations accept `output-format=png` and
+`raster-dpi`. PNG is an 8-bit sRGB RGBA image for each logical page,
+with the transparent page canvas and the authored margins. Its dimensions
+round the page width and height in CSS pixels times DPI divided by 96 up
+to whole pixels. The DPI defaults to 96 and may be set from 1 to 2400.
+The byte emitter returns complete PNG datastreams in page order. The CLI
+splits the streams into one file per page. PDF is the default output. Engine
+configuration retains both raster choices across other engines' emit calls.
+
 The public `DisplayList` result counts the outer commands in the published
 tape, including native control marks, clips and ownership records (D1187).
 Walking `dl-next` defines those command boundaries; an embedded counted tape

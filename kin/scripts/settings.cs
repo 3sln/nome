@@ -25,6 +25,7 @@ static int KindOf(string s) {
         case "font-sources": return nome.Settings.SkFontSources();
         case "forms": return nome.Settings.SkForms();
         case "output-format": return nome.Settings.SkOutputFormat();
+        case "raster-dpi": return nome.Settings.SkRasterDpi();
         case "extensions": return nome.Settings.SkExtensions();
         case "profile-part": return nome.Settings.SkProfilePart();
         case "profile-level": return nome.Settings.SkProfileLevel();
@@ -65,6 +66,8 @@ if (arg == "extensions-on") {
         new[] {"font-sources", "bundled"},
         new[] {"forms", "static"},
         new[] {"forms", "interactive"},
+        new[] {"output-format", "png"},
+        new[] {"raster-dpi", "192"},
     };
     var parts = new System.Collections.Generic.List<string>();
     foreach (var sv in said) {

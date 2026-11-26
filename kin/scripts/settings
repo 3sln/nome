@@ -162,7 +162,8 @@ for row in "extensions EXTENSIONS 1 0 7 -1" \
            "impose-up IMPOSE_UP 16 1 65 0" \
            "duplex DUPLEX 2 0 3 -4" \
            "forms FORMS 1 0 2 -1" \
-           "output-format OUTPUT_FORMAT 1 0 2 -1"; do
+           "output-format OUTPUT_FORMAT 1 0 2 -1" \
+           "raster-dpi RASTER_DPI 192 96 2401 0"; do
   set -- $row
   scenario=$1; name=$2; set_to=$3; default=$4; bad=$5; low=$6
   # 1 and 2 -- the variable moves THIS setting, so the kind and the name agree
@@ -200,7 +201,7 @@ done
 # whose part and level DIFFER was in the list -- and 1a is part 1, level 2.
 run_all "spellings"
 agree "an embedder's spelling is the owning module's number" \
-  "PDF/A-1a=0,1,2,0,0,1,0,0,0,0 PDF/A-2a=0,2,2,0,0,1,0,0,0,0 PDF/A-3u=0,3,1,0,0,1,0,0,0,0"
+  "PDF/A-1a=0,1,2,0,0,1,0,0,0,0,96 PDF/A-2a=0,2,2,0,0,1,0,0,0,0,96 PDF/A-3u=0,3,1,0,0,1,0,0,0,0,96"
 
 # AND WHAT AN EMBEDDER SAID, READ THE WAY KIN READS IT -- which is the whole of
 # P7.7's second leaf. `sk-claim` goes through the port, so building an engine from a
@@ -220,7 +221,14 @@ agree "an unknown duplex value is refused" "is not a duplex setting nome knows"
 run_all "bad-spelling-forms=fillable"
 agree "an unknown forms value is refused" "is not a forms setting nome knows"
 run_all "spellings"
-agree "forms spellings are acroform's values" "static=0,0,0,0,0,1,0,0,0,0 interactive=0,0,0,0,0,1,0,0,1,0"
+agree "forms spellings are acroform's values" "static=0,0,0,0,0,1,0,0,0,0,96 interactive=0,0,0,0,0,1,0,0,1,0,96"
+agree "PNG output and DPI are installed independently" "png=0,0,0,0,0,1,0,0,0,1,96 192=0,0,0,0,0,1,0,0,0,0,192"
+run_all "bad-spelling-output-format=jpeg"
+agree "unknown output formats are refused" "pdf, png"
+run_all "bad-spelling-raster-dpi=0"
+agree "zero raster DPI is refused" "an integer from 1 through 2400"
+run_all "bad-spelling-raster-dpi=1.5"
+agree "fractional raster DPI is refused" "an integer from 1 through 2400"
 run_all "bad-spelling-n-up=65"
 agree "n-up beyond the grid is refused" "one side of a sheet"
 run_all "bad-spelling-paper=a4"
@@ -229,7 +237,7 @@ agree "a setting nome does not have is refused" "is not a setting nome has"
 # THE RANGES, which are four languages linking the same constants: a part is
 # `nome.conform`'s, a mode is `nome.impose`'s, a flip is `nome.extension`'s.
 run_all "ranges"
-agree "every range is its owning module's" "0..1 0..3 0..2 0..1 0..1 1..64 0..2 0..2 0..1 0..1"
+agree "every range is its owning module's" "0..1 0..3 0..2 0..1 0..1 1..64 0..2 0..2 0..1 0..1 1..2400"
 
 # AND THE CLAIM THE CONFIGURATION MAKES, which is what P6.7 needed: three
 # numbers off the port and the `nome.conform` claim they mean. PDF/A-2a with
@@ -301,4 +309,4 @@ agree "an unknown AFRelationship is refused" "attachment-relationship"
 [ "$fails" -eq 0 ] || exit 1
 python3 kin/scripts/settings-proof
 echo "  ok   every setting is wired, configurable, defaulted and named alike"
-echo "    10 numeric settings, including B2 source priorities, D1294 fillable forms and the P6 sheeting/profile/extension items, and D1300's six job settings and attachments"
+echo "    11 numeric settings, including B2 source priorities, D1294 fillable forms and the P6 sheeting/profile/extension items, and D1300's six job settings and attachments"

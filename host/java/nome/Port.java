@@ -375,6 +375,7 @@ public final class Port {
             case 7: return "FONT_SOURCES";
             case 8: return "FORMS";
             case 9: return "OUTPUT_FORMAT";
+            case 10: return "RASTER_DPI";
             default: return "UNKNOWN";
         }
     }
@@ -382,6 +383,7 @@ public final class Port {
     private static int settingDefault(int kind) {
         switch (kind) {
             case 5: return 1;
+            case 10: return 96;
             default: return 0;
         }
     }

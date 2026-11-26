@@ -9,6 +9,8 @@ variables; wasm uses configuration without an environment.
 
 | Name | Default | Values / behavior |
 | --- | --- | --- |
+| `output-format` | `pdf` | `png` writes one raster image per logical page |
+| `raster-dpi` | `96` | An integer from 1 through 2400 for PNG output |
 | `conformance` | `none` | `PDF/A-1a`, `PDF/A-1b`, `PDF/A-2a`, `PDF/A-2b`, `PDF/A-2u`, `PDF/A-3a`, `PDF/A-3b`, `PDF/A-3u`; claims can refuse at preflight |
 | `pdf-ua` | `no` | `yes` adds PDF/UA-1 tagging/requirements independently of PDF/A |
 | `font-sources` | `bundled` | `bundled+system`, `system+bundled`; see [fonts](fonts.md) |
@@ -46,6 +48,31 @@ Rust, Java and C# install settings/limits on the native execution thread until
 replaced; wasm scopes them to its module instance. Go binds an engine context,
 as described below. Fix environment inputs before concurrent work and prefer
 explicit configuration for reproducible jobs.
+
+## PNG page output
+
+Use `output-format=png` with the existing Config setting method in any
+binding, including WebAssembly. Use `raster-dpi` to set the image resolution.
+Each engine retains its chosen output format and DPI when other engines render
+on the same thread or in the same Wasm instance.
+The result starts with the first complete PNG and continues directly with
+each subsequent PNG. Read the PNG chunks through `IEND` for each page.
+An ordinary PNG reader can open the first image. The CLI writes a single
+page at the requested path and multiple pages as `name-1.png`,
+`name-2.png`, and so on.
+
+```sh unverified: illustrative command for a built CLI
+nome input.html -o pages.png --setting output-format=png --setting raster-dpi=192
+```
+
+The image includes the whole logical page with its margins and transparency.
+The PNG records the physical density. The per-page raster limit is 16,777,216
+pixels, with a maximum of 32,768 pixels on either axis. The ordinary pixel
+budgets also apply to clip masks, opacity groups and other working surfaces.
+PDF job settings such as imposition, attachments, encryption and conformance
+apply to PDF output. The PNG renderer accepts decoded image rows and vector
+image tapes. Sampled filter effects use their documented 96 dpi working
+surfaces before page output scales them to the requested resolution.
 
 ## Extensions
 

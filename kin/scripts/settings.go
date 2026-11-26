@@ -32,6 +32,8 @@ var said = [][2]string{
  {"font-sources", "bundled"},
 	{"forms", "static"},
 	{"forms", "interactive"},
+	{"output-format", "png"},
+	{"raster-dpi", "192"},
 }
 
 func caught(f func()) (msg string) {
@@ -65,6 +67,8 @@ func kindOf(s string) int32 {
 		return settings.SkForms()
 	case "output-format":
 		return settings.SkOutputFormat()
+	case "raster-dpi":
+		return settings.SkRasterDpi()
 	case "duplex":
 		return settings.SkDuplex()
 	}

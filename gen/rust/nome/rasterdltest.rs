@@ -2,6 +2,7 @@
 // source: nome.rasterdltest
 
 use crate::nome::displaylist::*;
+use crate::nome::pdfjob::*;
 use crate::nome::rasterdl::*;
 use crate::nome::settings::*;
 use crate::nome::shadowraster::*;
@@ -116,4 +117,25 @@ fn test_display_list_decoded_image_lattice_repeats_left_of_its_origin() {
 #[test]
 fn test_raster_output_mode_setting_is_admitted() {
     crate::port::assert_eq(sk_holds(9, 1), 1, "the raster output mode can be selected");
+}
+#[test]
+fn test_raster_dpi_setting_uses_positive_bounded_integers() {
+    crate::port::assert_eq(sk_holds(10, 192), 1, "explicit raster DPI is admitted");
+    crate::port::assert_eq(sk_holds(10, 1), 1, "one is the least raster DPI");
+    crate::port::assert_eq(sk_holds(10, 2400), 1, "2400 is the greatest raster DPI");
+    crate::port::assert_eq(sk_holds(10, 0), 0, "zero is outside the raster range");
+    crate::port::assert_eq(sk_holds(10, 2401), 0, "oversize raster DPI is refused");
+}
+#[test]
+fn test_raster_output_choices_share_the_job_records() {
+    let job: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(jb_option(job, 9), -1, "an unset format uses the port default");
+    jb_put_option(job, 9, 1);
+    jb_set(job, jb_object_streams(), &crate::port::text_blob("on")[..]);
+    jb_put_option(job, 10, 192);
+    jb_put_option(job, 10, 2400);
+    crate::port::assert_eq(jb_packed(job), 1, "numeric records precede the text setting");
+    crate::port::assert_eq(jb_option(job, 9), 1, "output choice survives a later DPI");
+    crate::port::assert_eq(jb_option(job, 10), 2400, "the last DPI wins");
+    crate::port::assert_eq(jb_attachments(job), 0, "the job contains only settings");
 }

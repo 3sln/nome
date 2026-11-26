@@ -35,8 +35,11 @@ public final class Settings {
     public static int skOutputFormat() {
         return 9;
     }
-    public static int skKinds() {
+    public static int skRasterDpi() {
         return 10;
+    }
+    public static int skKinds() {
+        return 11;
     }
     public static int skMostUp() {
         // The most page boxes nome will put on one side of a sheet, which
@@ -65,6 +68,9 @@ public final class Settings {
             return Impose.imCut();
         }
         if (kind == skUp()) {
+            return 1;
+        }
+        if (kind == skRasterDpi()) {
             return 1;
         }
         if (kind == skDuplex()) {
@@ -105,6 +111,9 @@ public final class Settings {
         }
         if (kind == skOutputFormat()) {
             return 1;
+        }
+        if (kind == skRasterDpi()) {
+            return 2400;
         }
         return -1;
     }
