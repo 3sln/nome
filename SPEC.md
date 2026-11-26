@@ -1593,8 +1593,19 @@ room stops at the first item that crosses it -- broken inside against the
 room left, or the break taken before it -- with its fragment filling the room
 and its token that item's child index; the continuation lays out the items
 from there, content-sized (its `height` and `min-height` were the first
-fragment's to consume); a wrapping or reversed column, or one whose first
-item cannot break, is sliced. An absolutely positioned box of the initial
+fragment's to consume); one whose first item cannot break is sliced. A
+`column-reverse` container is cut the same way in visual order -- the
+unfragmented picture cut where the page ends, its continuation laying out
+the children up to the cut one -- and a wrapping column with no height to
+wrap in is one line and breaks as one; a wrapping column whose height no page
+holds is collected into lines against the room left, as many lines as fit
+across go on the page, and the next fragment starts at the first item of the
+first line that did not, its lines what is left of the height wrapped again
+(css-flexbox-1 §10.1's multi-line column; not where an item is taller than
+the room, which is sliced). A `wrap-reverse` row breaks between its lines in
+box order, as `wrap` does, each fragment stacking its own lines from its foot,
+and one `wrap-reverse` line no page holds splits its items as a `nowrap` one
+does (D1349). An absolutely positioned box of the initial
 containing block is positioned as if the pages were one flow
 (css-position-3): one below page one moves to the page it reaches, one
 passing its page's end is laid out again for each page it reaches, moved up
@@ -3829,10 +3840,11 @@ Carried into `ROADMAP.md` rather than guessed at here.
    A wrapping flex ROW (D1002) breaks the same way between its flex lines —
    no item spans two lines, so every line is a legal break — with an item's
    forced `break-before`/`break-after` carried to its line and `break-inside:
-   avoid` on the container refusing the break. A `nowrap` row (one line), a
-   `wrap-reverse` row (its lines stacked from the foot) and every column
-   container (`lx-across-items`, whose items, not lines, stack in the page's
-   direction) are still laid out whole.
+   avoid` on the container refusing the break. A `nowrap` row (one line) and
+   every column container (`lx-across-items`, whose items, not lines, stack
+   in the page's direction) were laid out whole here; D1296-D1298 and D1349
+   (above, "the flows fragment") split one-line rows, columns and
+   `wrap-reverse` rows.
 4. **Variable fonts in PDF.** Instancing at subset time is the likely answer;
    it needs to be confirmed against real readers.
 5. **Can projection actually oscillate?** P1.2's model **cannot**: the

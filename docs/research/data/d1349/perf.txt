@@ -1,0 +1,10 @@
+D1349 perf: Go driver --stage=render, child CPU (user+sys) seconds, HEAD 9dd7f7f8
+build (before) vs this tree (after), 3 rounds interleaved (order alternating),
+machine loaded (a mutation run in parallel).
+
+small60 (smalldoc.py 0..59)  before [1.80, 1.74, 1.87]  after [1.92, 1.84, 1.85]  median ratio 1.028, min ratio 1.057
+book12 (benchbook.py 12)     before [0.85, 0.85, 0.89]  after [0.78, 0.87, 0.92]  median ratio 1.023, min ratio 0.918
+
+Noise: no inventory input changes its layout path (byte-identical), and the
+new work runs only for wrap-reverse/reversed/wrapping containers that pass
+the room.

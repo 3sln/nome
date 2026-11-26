@@ -140,8 +140,12 @@ now moves whole. Content wider than the page area is the page's clip (CSS 2.1
 out as Chrome lays them out. Left: report-cover-page (flex and grid widths are
 resolved once against the widest named page's area, `projloop`'s `pwidth`, and
 `fg-rewidth` keeps them on narrower pages; per-page widths belong with B10),
-item 8, wrapping or reversed columns and a column whose first item cannot break
-(still sliced), item 10, and spanned bands (sliced).
+a column whose first item cannot break (still sliced), item 10, and spanned
+bands (sliced). D1349 did item 8 (`wrap-reverse` rows break between their
+lines, each fragment its own stack) and the wrapping and reversed columns
+(`column-reverse` in visual order, per-page stacks of lines for a wrapping
+column with a height); it found a multi-line row's line taller than a page
+sliced out of order (parking lot).
 
 Added by D1296's guard (`test/textcomplete/known.json` names each input):
 content drawn past the page's right edge is lost (wide `<pre>` in the WPT/spec

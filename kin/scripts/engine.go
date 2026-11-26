@@ -790,6 +790,56 @@ func main() {
         check("inline footnote: an inline-block in an inline note completes on one page (D1298)",notePages(),"1")
     }
 
+    // D1349 (B2 rest): reversed and wrapping flex containers fragment rather
+    // than slice (css-flexbox-1 10). Same pages (200px = 12800 LU, 400px
+    // wide) and fills x,y,w,h as D1298's; green is a third colour.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}.g{background:lime}</style>`+body) }
+        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
+        sliced:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Sliced()) }
+        fills:=func(body string, page int32, colour int32) string {
+            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(body string, page int32) string { return fills(body,page,-16776961) }
+        red:=func(body string, page int32) string { return fills(body,page,-65536) }
+        green:=func(body string, page int32) string { return fills(body,page,-16711936) }
+        // Three 100px lines of a wrap-reverse row on 200px pages: page one
+        // takes lines 0 and 1 in box order, stacked from its own foot (line 0
+        // at 100px, line 1 at the top), page two line 2 -- each fragment its
+        // own stack, earlier content on the earlier page; nothing sliced.
+        wr:=`<div style="display:flex;flex-wrap:wrap-reverse"><div class=b style="width:300px;height:100px"></div><div class=r style="width:300px;height:100px"></div><div class=g style="width:300px;height:100px"></div></div>`
+        check("wrap-reverse split: the lines break between, each page stacking its own from its foot (D1349)",pages(wr)+" | "+blue(wr,0)+" | "+red(wr,0)+" | "+green(wr,1)+" | "+sliced(wr),"2 | 0,6400,19200,6400 | 0,0,19200,6400 | 0,0,19200,6400 | 0")
+        // One wrap-reverse line no page holds splits as nowrap does (D1296).
+        wr1:=`<div style="display:flex;flex-wrap:wrap-reverse"><div class=b style="width:50px"></div><div style="flex:1"><div style="height:300px"></div><div class=r style="height:20px"></div></div></div>`
+        check("wrap-reverse split: a one-line row's items break in parallel (D1349)",pages(wr1)+" | "+red(wr1,1)+" | "+blue(wr1,0)+" | "+blue(wr1,1)+" | "+sliced(wr1),"2 | 3200,6400,22400,1280 | 0,0,3200,12800 | 0,0,3200,7680 | 0")
+        // column-reverse of three items: green (50px) on top, then blue's
+        // item (200px, a paragraph with a height, which breaks, D1214), red
+        // (50px) at the foot. The page holds green and blue's first 150px;
+        // blue's last 50px and red open page two -- the unfragmented picture
+        // cut where the page ends, not the first item in box order.
+        cr:=`<div style="display:flex;flex-direction:column-reverse"><div class=r style="height:50px"></div><div><p class=b style="height:200px"></p></div><div class=g style="height:50px"></div></div>`
+        check("column-reverse split: breaks in visual order, inside the item that crosses (D1349)",pages(cr)+" | "+green(cr,0)+" | "+blue(cr,0)+" | "+red(cr,0)+" | "+blue(cr,1)+" | "+red(cr,1)+" | "+sliced(cr),"2 | 0,0,25600,3200 | 0,3200,25600,9600 |  | 0,0,25600,3200 | 0,3200,25600,3200 | 0")
+        // A wrapping column with no height is one line: it breaks as a
+        // single-line column does.
+        cw:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap"><div class=b style="width:100px;height:150px"></div><div style="width:100px"><p class=r style="height:100px"></p></div></div>`
+        check("wrapping column split: one line, broken inside the item that crosses (D1349)",pages(cw)+" | "+blue(cw,0)+" | "+red(cw,0)+" | "+red(cw,1)+" | "+sliced(cw),"2 | 0,0,6400,9600 | 0,9600,6400,3200 | 0,0,6400,3200 | 0")
+        // A 400px wrapping column of four 100px items, one line whole: on
+        // a 200px page its lines are collected against the room (two items
+        // each), the second line would end at 500px across a 400px page, so
+        // page one holds items 0-1 and page two the rest of its height
+        // (200px), items 2-3 in one line (css-flexbox-1 10.1).
+        cm:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:400px"><div class=b style="width:250px;height:100px"></div><div class=r style="width:250px;height:100px"></div><div class=g style="width:250px;height:100px"></div><div class=b style="width:250px;height:100px"></div></div>`
+        check("wrapping column split: a column with a height no page holds breaks into stacks of lines (D1349)",pages(cm)+" | "+blue(cm,0)+" | "+red(cm,0)+" | "+green(cm,1)+" | "+blue(cm,1)+" | "+sliced(cm),"2 | 0,0,16000,6400 | 0,6400,16000,6400 | 0,0,16000,6400 | 0,6400,16000,6400 | 0")
+    }
+
     // D1220: inline-block sizing. CSS 2.1 10.6.6 / 10.8.1 -- an empty
     // inline-block takes its own height (within min/max-height, box-sizing
     // honoured) and, having no line boxes, sits on its bottom margin edge;
@@ -12998,9 +13048,14 @@ func main() {
 			check("and a nowrap flex row is one line, never broken",
 				paged(`<div style="height:50px"></div>`+flex(";flex-wrap:nowrap", fi4)),
 				"F0,3200 F6400,3200 F12800,3200 F19200,3200")
-			check("and a flex column stays monolithic",
+			// A column breaks between its items as block flow does
+			// (css-flexbox-1 10.1, D1298); this one, `flex-wrap: wrap` with
+			// no height, is one line and broke the same way once D1349 let
+			// a one-line wrapping column fragment (it moved whole before):
+			// the first item fits below the 50px, the second goes on.
+			check("and a flex column breaks between its items (D1349)",
 				paged(`<div style="height:50px"></div>`+flex(";flex-direction:column", fi+fi)),
-				" | F0,0 F0,2560")
+				"F0,3200 | F0,0")
 			// --- P4.8 MULTICOL S3 (D1005): A MULTICOL CONTAINER POURS ITS
 			// CHILDREN INTO COLUMNS, each child an atomic block (D326). A
 			// 200px container with no gap and two columns: W = 100px = 6400.

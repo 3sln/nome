@@ -1,0 +1,12 @@
+{
+ "note": "Go driver, HEAD 9dd7f7f8 build (before) vs this tree (after), --stage=render; git test/**/*.html plus the new tall-* fixtures, 200 small docs, books 3/6/12/24/48/96",
+ "inputs": 1217,
+ "byte_identical": 1213,
+ "changed": [
+  "test/textcomplete/tall-flex-column-reverse.html",
+  "test/textcomplete/tall-flex-column-wrap.html",
+  "test/textcomplete/tall-flex-wrap-reverse-line.html",
+  "test/textcomplete/tall-flex-wrap-reverse.html"
+ ],
+ "why": "the four new test/textcomplete fixtures, which HEAD slices"
+}

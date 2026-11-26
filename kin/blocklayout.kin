@@ -2433,8 +2433,10 @@
 ;;
 ;; A WRAPPING ROW BREAKS BETWEEN ITS LINES (P4.11, after the grid's rows):
 ;; the grid's `bl-grid-stop`/`bl-grid-forced-stop`, asked with a line for a row
-;; and no item spanning one. A `nowrap` row, a `wrap-reverse` one and a column
-;; are still MONOLITHIC -- laid out whole, like an inline-block.
+;; and no item spanning one; a `wrap-reverse` row too, each fragment stacking
+;; its own lines from its foot (D1349). One line no page holds splits its
+;; items as parallel flows (D1296), and a column breaks between and inside its
+;; items (D1298, D1349).
 
 (declarefn bl-layout)
 (declarefn bl-layout-frame)
@@ -3710,9 +3712,14 @@
       (comment "with a line for a row and NO SPANNING -- an item is on one")
       (comment "line, so every line is legal and `bl-grid-stop` is asked with")
       (comment "no spans at all. Every line is sized once, above, over every")
-      (comment "item (`lx-sized-once`). A `nowrap` container is one line, and")
-      (comment "`wrap-reverse` stacks its lines from the foot, so neither is")
-      (comment "windowed: both stay monolithic, as a column does.")
+      (comment "item (`lx-sized-once`). A `nowrap` container is one line, so")
+      (comment "it is not windowed. D1349: NOR IS `wrap-reverse` MONOLITHIC")
+      (comment "any longer: its window is taken in box order, as `wrap`'s is, and")
+      (comment "the window's own lines are then stacked from the fragment's foot")
+      (comment "(below) -- each fragment its own stack, earlier lines on earlier")
+      (comment "pages, as css-flexbox-1 10 asks of a multi-line column and as its")
+      (comment "break rules read (order-modified document order), rather than")
+      (comment "the last lines first.")
       (let [^I32 lbase (+ kmark (* count 4))
             ^:mut ^I32 stop nlines
             ^:mut ^I32 linked count
@@ -3725,10 +3732,10 @@
         (comment "same item, now broken -- or, on a continuation, from its own")
         (comment "token. If one stopped the line fills the room and the")
         (comment "fragment stops inside it; stretched items are as tall as the")
-        (comment "line's part here. Not `wrap-reverse`, which stacks from the")
-        (comment "foot, nor a container with a definite height of its own.")
+        (comment "line's part here. Not a container with a definite height of")
+        (comment "its own. A `wrap-reverse` line too (D1349): its items' parts")
+        (comment "are mirrored across this fragment's part of the line.")
         (if (== nlines 1)
-          (if (!= (bm-at model box (bm-flex-wrap)) 2)
             (if (== own (ca-none))
               (if (or (!= room (lu-none)) (== finside 1))
                 (let [^I32 frowroom (bl-row-room model brk box room ebs)
@@ -3782,9 +3789,9 @@
                         (set content ftall)
                         (set fsplit 0)
                         (if (== fstopped 1)
-                          (set lout (bl-split-base)))))))))))
+                          (set lout (bl-split-base))))))))))
         (if (!= room (lu-none))
-          (if (== (bm-at model box (bm-flex-wrap)) 1)
+          (if (!= (bm-at model box (bm-flex-wrap)) 0)
             (let [^I32 rowroom (- (bl-clone-room model brk box room) ebs)
                   ^:mut ^I32 attop resumed
                   ^:mut ^I32 si 0]
@@ -3920,9 +3927,11 @@
                   (set content own)))))
         (comment "`wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each")
         (comment "item's border box mirrored across the content box.")
+        (comment "D1349: a window's own items only, each fragment stacking its")
+        (comment "lines from its own foot.")
         (if (== (bm-at model box (bm-flex-wrap)) 2)
           (let [^:mut ^I32 r 0]
-            (while (< r count)
+            (while (< r linked)
               (do (let [^I32 fr (cells-at kidbuf (+ kmark (* r 3)))
                         ^I32 rel (- (cells-at kidbuf (+ (+ kmark (* r 3)) 2)) ebs)]
                     (cells-set kidbuf (+ (+ kmark (* r 3)) 2)
@@ -4185,15 +4194,33 @@
 ;; content-sized: its `height` and `min-height` were the first fragment's to
 ;; consume (css-break-3 4.4's consumed block size), so the `min-height:100vh`
 ;; sticky-footer wrapper no longer slices its lines through (D1296 sliced it).
-;; A wrapping or reversed column, and one whose first item cannot break, stays
-;; whole and is sliced.
+;; One whose first item cannot break stays whole and is sliced.
+;;
+;; D1349: AND REVERSED AND WRAPPING COLUMNS TOO. A `column-reverse` is cut in
+;; visual order (`bl-col-split`), the continuation laying out the children up
+;; to the cut one; a wrapping column with no height to wrap in is one line and
+;; breaks as above; one with a height no page holds is collected into lines
+;; against the room and breaks between stacks of lines (`bl-flex-col`).
 
 (defn ^I32 bl-col-splits [^Cells model ^Cells tokens ^Cells boxes ^I32 box
-                          ^I32 room ^I32 kind ^I32 reverse]
-  (comment "Whether this column may fragment here at all.")
-  (if (!= reverse 0) (return 0))
-  (if (!= (bm-at model box (bm-flex-wrap)) 0) (return 0))
+                          ^I32 room ^I32 kind ^I32 lines]
+  (comment "Whether this column may fragment here at all: one line (a")
+  (comment "wrapping column with no height to wrap in is one), reversed or")
+  (comment "not (D1349).")
+  (if (!= lines 1) (return 0))
   (return (bl-slice-on tokens boxes room kind 0)))
+
+(defn ^I32 bl-col-keep [^:mut ^Cells kidbuf ^I32 kmark ^I32 from ^I32 count]
+  (comment "Keep only item rows `from` to `count` of the rows on `kidbuf` at")
+  (comment "`kmark`, moved down to `kmark` in order.")
+  (let [^:mut ^I32 c 0
+        ^I32 cells (* (- count from) 3)
+        ^I32 src (+ kmark (* from 3))]
+    (while (< c cells)
+      (do (cells-set kidbuf (+ kmark c) (cells-at kidbuf (+ src c)))
+          (set c (+ c 1))))
+    (cells-drop kidbuf (+ kmark cells))
+    (return 0)))
 
 (defn ^I32 bl-col-resume [^Cells tokens ^Cells boxes ^I32 box]
   (comment "The child a continuation starts at: its token. Only a column")
@@ -4221,40 +4248,55 @@
                          ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                          ^:mut ^Cells tokens ^Cells intr ^Cells heights
                          ^I32 box ^I32 inner ^I32 kmark ^I32 count ^I32 room
-                         ^I32 mode ^I32 dir]
+                         ^I32 mode ^I32 dir ^I32 reverse]
   (comment "The items' rows (frag, inline, block offset from the border box)")
   (comment "on `kidbuf` from `kmark`, cut at the room: answers the child index")
   (comment "the container breaks at, the rows after it dropped, or")
   (comment "`fr-complete` where it does not split.")
-  (let [^:mut ^I32 i 0]
-    (while (< i count)
-      (do (let [^I32 at (+ kmark (* i 3))
-                ^I32 f (cells-at kidbuf at)
-                ^I32 y (cells-at kidbuf (+ at 2))
-                ^I32 kb (fr-at frags f (ff-box))
-                ^I32 sz (fr-at frags f (ff-block-size))
-                ^I32 me (bl-margin (bm-at model kb (bm-margin-block-end)))]
-            (if (> (+ (+ y sz) me) room)
-              (do (comment "One starting at or past the room goes whole.")
-                  (if (and (> i 0) (>= y room))
-                    (do (cells-drop kidbuf at)
-                        (return (bl-col-child boxes kids box kb))))
-                  (let [^I32 g (bl-isolated frags links results struts kidbuf
-                                            boxes kids facts cands model flts
-                                            brk lines tokens intr heights kb
-                                            inner (- room y) -1 (bk-type-page)
-                                            mode dir)]
-                    (if (!= (fr-at frags g (ff-break)) (fr-complete))
-                      (do (cells-set kidbuf at g)
-                          (cells-drop kidbuf (+ at 3))
+  (comment "D1349: A `column-reverse` IS CUT IN VISUAL ORDER, its last item")
+  (comment "first from the top -- the unfragmented picture cut where the")
+  (comment "page ends (css-flexbox-1 10: minimize distortion), since its")
+  (comment "items' own content flows down the page whichever way they are")
+  (comment "stacked. The rows kept are then the ones from the cut item on,")
+  (comment "and the continuation lays out the children up to it.")
+  (let [^:mut ^I32 v 0]
+    (while (< v count)
+      (do (let [^:mut ^I32 i v]
+            (if (!= reverse 0)
+              (set i (- (- count 1) v)))
+            (let [^I32 at (+ kmark (* i 3))
+                  ^I32 f (cells-at kidbuf at)
+                  ^I32 y (cells-at kidbuf (+ at 2))
+                  ^I32 kb (fr-at frags f (ff-box))
+                  ^I32 sz (fr-at frags f (ff-block-size))
+                  ^I32 me (bl-margin (bm-at model kb (bm-margin-block-end)))]
+              (if (> (+ (+ y sz) me) room)
+                (do (comment "One starting at or past the room goes whole.")
+                    (if (and (> v 0) (>= y room))
+                      (do (if (!= reverse 0)
+                            (bl-col-keep kidbuf kmark (+ i 1) count)
+                            (cells-drop kidbuf at))
                           (return (bl-col-child boxes kids box kb))))
-                    (comment "It cannot break: the break goes before it, or,")
-                    (comment "for the first, the whole column is sliced.")
-                    (if (> i 0)
-                      (do (cells-drop kidbuf at)
-                          (return (bl-col-child boxes kids box kb))))
-                    (return (fr-complete))))))
-          (set i (+ i 1))))
+                    (let [^I32 g (bl-isolated frags links results struts kidbuf
+                                              boxes kids facts cands model flts
+                                              brk lines tokens intr heights kb
+                                              inner (- room y) -1 (bk-type-page)
+                                              mode dir)]
+                      (if (!= (fr-at frags g (ff-break)) (fr-complete))
+                        (do (cells-set kidbuf at g)
+                            (if (!= reverse 0)
+                              (bl-col-keep kidbuf kmark i count)
+                              (cells-drop kidbuf (+ at 3)))
+                            (return (bl-col-child boxes kids box kb))))
+                      (comment "It cannot break: the break goes before it, or,")
+                      (comment "for the first, the whole column is sliced.")
+                      (if (> v 0)
+                        (do (if (!= reverse 0)
+                              (bl-col-keep kidbuf kmark (+ i 1) count)
+                              (cells-drop kidbuf at))
+                            (return (bl-col-child boxes kids box kb))))
+                      (return (fr-complete)))))))
+          (set v (+ v 1))))
     (return (fr-complete))))
 
 (defn ^I32 bl-flex-col [^:mut ^Cells frags ^:mut ^Cells links
@@ -4277,11 +4319,18 @@
         ^I32 eis (lu-clamp (bm-at model box (bm-edges-inline-start)))
         ^I32 ebs (lu-clamp (bm-at model box (bm-edges-block-start)))
         ^I32 ebe (lu-clamp (bm-at model box (bm-edges-block-end)))
-        ^I32 splits (bl-col-splits model tokens boxes box room kind reverse)
         ^I32 k0 (bl-col-resume tokens boxes box)
+        ^I32 cresumed (bl-resumed tokens box)
+        ^:mut ^I32 kend n
         ^:mut ^I32 count 0
         ^:mut ^I32 k k0]
-    (while (< k n)
+    (comment "D1349: a `column-reverse` continuation lays out the children up")
+    (comment "to and including the one it was cut at (`bl-col-split`).")
+    (if (!= reverse 0)
+      (if (== cresumed 1)
+        (do (set k 0)
+            (set kend (+ k0 1)))))
+    (while (< k kend)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
             (if (== (af-at facts kid (af-flow)) 1)
               (let [^I32 f (bl-isolated frags links results struts kidbuf boxes
@@ -4322,10 +4371,14 @@
           ^:mut ^I32 tallest 0
           ^:mut ^I32 xoff 0
           ^:mut ^I32 ls 0
+          ^:mut ^I32 nl 0
+          ^:mut ^I32 wsplit 0
+          ^:mut ^I32 wcut -1
+          ^I32 wcarried (bl-size-carried tokens boxes box)
           ^:mut ^I32 cpass 0]
       (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
         (if (== (af-at facts box (af-height-auto)) 0)
-          (if (== k0 0)
+          (if (== cresumed 0)
             (do (set definite 1)
                 (set content (bm-at model box (bm-block-size)))))))
       (comment "CD11, 9.8: a column laid out again as a flexed or stretched")
@@ -4333,6 +4386,42 @@
       (if (!= forced (lu-none))
         (do (set definite 1)
             (set content forced)))
+      (comment "D1349: A WRAPPING COLUMN WITH A HEIGHT NO PAGE HOLDS BREAKS")
+      (comment "INTO STACKS OF LINES (css-flexbox-1 10.1, multi-line column):")
+      (comment "its lines are collected against the room left rather than its")
+      (comment "height, as many as fit across go on this page, and the next")
+      (comment "fragment starts at the first item of the first line that did")
+      (comment "not -- earlier pages hold earlier items, as a multicol's rows of")
+      (comment "column boxes do. A continuation's lines are what is left of its")
+      (comment "height (`bl-size-carried`), wrapped again against its room. Not")
+      (comment "where an item is taller than the room: the sample algorithm")
+      (comment "cannot paginate that, and the column is sliced as before.")
+      (if (!= wrap 0)
+        (if (== cresumed 1)
+          (if (== forced (lu-none))
+            (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+              (if (== (af-at facts box (af-height-auto)) 0)
+                (do (set definite 1)
+                    (set content (- (bm-at model box (bm-block-size)) wcarried))
+                    (if (< content 0) (set content 0))))))))
+      (if (!= wrap 0)
+        (if (== definite 1)
+          (if (== (bl-slice-on tokens boxes room kind 0) 1)
+            (if (== (bl-split-wants (+ ebs (+ content ebe)) room
+                                    (bl-page-room tokens boxes) 0) 1)
+              (let [^I32 wlen (- room (+ ebs ebe))
+                    ^:mut ^I32 wfits 1
+                    ^:mut ^I32 wi 0]
+                (while (< wi count)
+                  (do (if (> (bl-col-item cands frags model facts box
+                                          (cells-at kidbuf (+ kmark (* wi 3))) 0)
+                             wlen)
+                        (set wfits 0))
+                      (set wi (+ wi 1))))
+                (if (> wlen 0)
+                  (if (== wfits 1)
+                    (do (set wsplit 1)
+                        (set content wlen)))))))))
       (comment "CD11: an auto-height column's main size is its lines' height")
       (comment "clamped by its own min/max height (`bl-flex-auto-main`). When")
       (comment "the clamp moves it, the line is resolved and placed again")
@@ -4340,7 +4429,7 @@
       (comment "`justify-content` have its free space (9.7, 9.5). A wrapping")
       (comment "column is left to its content, as before.")
       (while (< cpass 2)
-        (do (set ls 0) (set xoff 0) (set tallest 0)
+        (do (set ls 0) (set xoff 0) (set tallest 0) (set nl 0)
             (while (< ls count)
               (let [^I32 le (bl-col-line-end cands frags model facts box kidbuf kmark
                                              count ls gap wrap definite content)
@@ -4350,10 +4439,16 @@
                     ^I32 lh (bl-col-line-height frags model kidbuf kmark ls le gap)]
                 (if (> lh tallest)
                   (set tallest lh))
+                (if (== wsplit 1)
+                  (if (> ls 0)
+                    (if (< wcut 0)
+                      (if (> (+ xoff lw) inner)
+                        (set wcut ls)))))
                 (set xoff (+ xoff (+ lw cgap)))
+                (set nl (+ nl 1))
                 (set ls le)))
             (set cpass 2)
-            (if (and (and (== definite 0) (== wrap 0)) (== k0 0))
+            (if (and (and (== definite 0) (== wrap 0)) (== cresumed 0))
               (let [^I32 cmain (bl-flex-auto-main model box tallest)]
                 (if (!= cmain tallest)
                   (do (set definite 1)
@@ -4367,13 +4462,20 @@
       (cells-drop kidbuf (+ kmark (* count 3)))
       (let [^:mut ^I32 stop (fr-complete)
             ^:mut ^I32 total (+ ebs (+ content ebe))
-            ^:mut ^I32 placed count]
+            ^:mut ^I32 placed count
+            ^I32 splits (bl-col-splits model tokens boxes box room kind nl)]
+        (if (>= wcut 0)
+          (do (set stop (bl-col-child boxes kids box
+                                      (fr-at frags (cells-at kidbuf (+ kmark (* wcut 3)))
+                                             (ff-box))))
+              (cells-drop kidbuf (+ kmark (* wcut 3)))
+              (set placed wcut)))
         (if (== splits 1)
           (if (> total room)
             (do (set stop (bl-col-split frags links results struts kidbuf boxes
                                         kids facts cands model flts brk lines
                                         tokens intr heights box inner kmark count
-                                        room mode dir))
+                                        room mode dir reverse))
                 (if (!= stop (fr-complete))
                   (do (set total room)
                       (set placed (quot (- (cells-len kidbuf) kmark) 3)))))))
@@ -4381,6 +4483,8 @@
               ^I32 frag (bl-fragment model facts frags box isize total mode span
                                  placed (fr-no-baseline) (fr-no-baseline)
                                  stop)]
+          (if (>= wcut 0)
+            (fr-consumed-set frags frag (+ wcarried content)))
           (br-set results frag
                   (bl-margin (bm-at model box (bm-margin-block-start)))
                   (bl-margin (bm-at model box (bm-margin-block-end))) 0)

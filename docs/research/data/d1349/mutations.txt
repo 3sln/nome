@@ -1,0 +1,18 @@
+D1349 compiled assertion-RED mutants in kin/blocklayout.kin, each run as
+`kin/scripts/cap 900 bb engine D1349 -v` under .mutation-lock, the source
+restored byte-exactly and re-emitted afterwards.
+
+wrap-reverse rows not windowed ((!= wrap 0) -> (== wrap 1)): exit 1, RED; 'wrap-reverse split: the lines break between, each page stacking its own from its foot (D1349)'
+wrap-reverse mirror over every laid-out item (linked -> linked-1): exit 1, RED; 'wrap-reverse split: the lines break between ...'
+column-reverse continuation from the cut child on (children k0..n instead of 0..k0): exit 1, RED; 'column-reverse split: breaks in visual order, inside the item that crosses (D1349)'
+multi-line wrapping column not re-collected (wsplit stays 0): exit 1, RED; 'wrapping column split: a column with a height no page holds breaks into stacks of lines (D1349)'
+wrapping column cut ignores the cross direction (inner -> 4*inner): exit 1, RED; 'wrapping column split: a column with a height ...'
+column-reverse cut in box order ((!= reverse 0) -> (== reverse -1349)): exit 1, RED; 'column-reverse split: breaks in visual order ...'
+
+The first round wrote the last mutant as (!= reverse -1349), which is still
+true for a reversed column -- a no-op that "survived". Corrected, it was run
+against the strengthened fixture: the original two-item column-reverse row
+cut its bottom item first in either order (it was the only one crossing), so
+the row became three items (green / a 200px paragraph / red) where box order
+and visual order cut different items. The other five ran against the
+two-item version of that row; the three-item row passes on the final tree.
