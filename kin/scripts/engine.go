@@ -906,6 +906,112 @@ func main() {
         check("grid band split: below the rows that fit, it starts on the same page (D1350)",pages(gb2)+" | "+blue(gb2,0)+" | "+red(gb2,1)+" | "+blue(gb2,1)+" | "+sliced(gb2),"2 | 0,4480,3200,8320 | 3200,9600,22400,1280 | 0,0,3200,10880 | 0")
     }
 
+    // D1351 (B2 rest): a table cell whose lines are its own (text directly
+    // in the `<td>`) draws, on each fragment of a split row, only the lines
+    // that fragment holds (D987's window) -- D1127 started every table
+    // cell's window at line 0, so a finished cell drew its text again on
+    // every continuation page and a split one drew page one's lines again
+    // above page two's. Glyphs counted per page; 200px pages as D1296's.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        tallmed:=nomeapi.Medium{Inline:25600,FirstRoom:1280000,NextRoom:1280000,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) *nomeapi.Document { d:=e.Expand(`<style>body{margin:0}p{margin:0}table{border-spacing:0}td{padding:0;vertical-align:top;line-height:20px;orphans:1;widows:1}</style>`+body);d.Resolve(e);return d }
+        // Glyphs each page draws, and the lowest glyph y on each (LU).
+        glyphs:=func(body string, m nomeapi.Medium) (string,string,int) {
+            d:=doc(body);pr:=e.Project(d,m);var counts,tops []string;sum:=0
+            for pg:=int32(0);pg<int32(pr.Pages());pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);n:=0;top:=int32(1<<30)
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    switch displaylist.DlOp(t,a) {
+                    case displaylist.DlGlyphs(), 29:
+                        for k:=int32(0);k<displaylist.DlGlyphCount(t,a);k++ { n++;if y:=displaylist.DlGlyphY(t,a,k);y<top {top=y} }
+                    }
+                };counts=append(counts,fmt.Sprint(n));tops=append(tops,fmt.Sprint(top>=0));sum+=n
+            };return strings.Join(counts,","),strings.Join(tops,","),sum
+        }
+        side:=`<table style="width:400px"><tr><td style="width:50px">Side</td><td><div style="height:300px"></div><div style="height:20px"></div></td></tr></table>`
+        sc,_,_:=glyphs(side,med)
+        check("split cell text: a finished text-only cell draws its text on its first page only (D1351)",sc,"4,0")
+        sidep:=`<table style="width:400px"><tr><td style="width:50px"><p>Side</p></td><td><div style="height:300px"></div><div style="height:20px"></div></td></tr></table>`
+        pc,_,_:=glyphs(sidep,med)
+        check("split cell text: as the same cell with its text in a paragraph (D1351)",pc,"4,0")
+        words:=strings.Repeat("lorem ipsum dolor sit amet ",60)
+        split:=`<table style="width:400px"><tr><td style="width:50px">Side</td><td>`+words+`</td></tr></table>`
+        _,_,whole:=glyphs(split,tallmed)
+        c2,t2,s2:=glyphs(split,med)
+        check("split cell text: a split text-only cell draws each line once over its pages, none above a page (D1351)",fmt.Sprint(strings.Count(c2,",")+1," | ",t2," | ",s2==whole," | ",whole>1000),"3 | true,true,true | true | true")
+    }
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}.g{background:lime}</style>`+body) }
+        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
+        sliced:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Sliced()) }
+        fills:=func(body string, page int32, colour int32) string {
+            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        all:=func(body string) string {
+            n,_:=strconv.Atoi(pages(body));var r []string
+            for pg:=int32(0);pg<int32(n);pg++ { r=append(r,"p"+fmt.Sprint(pg)+"[b "+fills(body,pg,-16776961)+"][r "+fills(body,pg,-65536)+"][g "+fills(body,pg,-16711936)+"]") }
+            return pages(body)+" "+strings.Join(r," ")+" sliced "+sliced(body)
+        }
+        // css-break-3 4.4 / css-flexbox-1 10 (D1351): a column's first item
+        // that cannot break and no page holds (300px, overflow:hidden) is
+        // sliced ITSELF -- 200px on page one, drawn 200px up on page two to
+        // its end at 100px -- and the item after it (300px then red 20px)
+        // fragments from there: 100px, 200px, its last 20px (red) at the top
+        // of page four. Before, the whole column was sliced (19 slices).
+        c2:=`<div style="display:flex;flex-direction:column"><div class=b style="height:300px;overflow:hidden"></div><div><div style="height:300px"></div><div class=r style="height:20px"></div></div></div>`
+        check("column flex: a first item no page holds is sliced alone, the rest fragments (D1351)",all(c2),"4 p0[b 0,0,25600,19200][r ][g ] p1[b 0,-12800,25600,19200][r ][g ] p2[b ][r ][g ] p3[b ][r 0,0,25600,1280][g ] sliced 2")
+        // Below 50px it starts where it is (no fresh page holds it either):
+        // 150px on page one, the rest to 150px on page two, the next item's
+        // 50px + 200px + 70px, red at 50px on page four.
+        c5:=`<p style="height:50px"></p><div style="display:flex;flex-direction:column"><div class=b style="height:300px;overflow:hidden"></div><div><div style="height:300px"></div><div class=r style="height:20px"></div></div></div>`
+        check("column flex: below earlier content it is sliced where it starts (D1351)",all(c5),"4 p0[b 0,3200,25600,19200][r ][g ] p1[b 0,-9600,25600,19200][r ][g ] p2[b ][r ][g ] p3[b ][r 0,3200,25600,1280][g ] sliced 2")
+        // One a fresh page holds still moves the column whole (D1298).
+        c1:=`<p style="height:100px"></p><div style="display:flex;flex-direction:column"><div class=b style="height:150px;overflow:hidden"></div><div><div style="height:300px"></div><div class=r style="height:20px"></div></div></div>`
+        check("column flex: a first item a fresh page holds moves the column (D1351)",all(c1),"4 p0[b ][r ][g ] p1[b 0,0,25600,9600][r ][g ] p2[b ][r ][g ] p3[b ][r 0,3200,25600,1280][g ] sliced 0")
+        // A 400px wrapping column (css-flexbox-1 10.1, D1349's stacks of
+        // lines) whose first item (300px green, red 20px) is taller than the
+        // 200px room: a line of its own, broken at the room; the 150px blue
+        // line goes to page two, where the item's 120px rest and blue are
+        // collected again against the 200px left (two lines).
+        c3:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:400px"><div style="width:100px"><div class=g style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b style="width:100px;height:150px"></div></div>`
+        check("wrapping column split: an item taller than the room breaks in its own line (D1351)",all(c3),"2 p0[b ][r ][g 0,0,6400,12800] p1[b 6400,0,6400,9600][r 0,6400,6400,1280][g 0,0,6400,6400] sliced 0")
+        // The tall item in the second line: blue's line stays beside it.
+        c4:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:400px"><div class=b style="width:100px;height:100px"></div><div style="width:100px"><div class=g style="height:300px"></div><div class=r style="height:20px"></div></div></div>`
+        check("wrapping column split: a tall item in a later line breaks beside the lines before it (D1351)",all(c4),"2 p0[b 0,0,6400,6400][r ][g 6400,0,6400,12800] p1[b ][r 0,6400,6400,1280][g 0,0,6400,6400] sliced 0")
+        // One that cannot break (300px, overflow:hidden) is sliced alone.
+        c6:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:400px"><div class=g style="width:100px;height:300px;overflow:hidden"></div><div class=b style="width:100px;height:50px"></div></div>`
+        // Not shrunk to the room it is collected against: a line that is one
+        // item taller than that keeps the item's size (here and on page two,
+        // where 200px of the height is left).
+        c7:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:500px"><div style="width:100px"><div class=g style="height:300px"></div></div><div style="width:100px"><div class=b style="height:430px"></div><div class=r style="height:20px"></div></div><div style="width:100px"><div class=r style="height:100px"></div></div></div>`
+        // Lines 150px wide in a 400px column: blue (100px), the tall item
+        // (300px green, red 20px) in a line of its own, and a 50px blue
+        // whose line would pass the column's width. The tall line breaks on
+        // page one and the later width cut, past the rows kept, is dropped:
+        // page two collects the 120px rest and blue into one line.
+        c8:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:400px"><div class=b style="width:150px;height:100px"></div><div style="width:150px"><div class=g style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b style="width:150px;height:50px"></div></div>`
+        check("wrapping column split: a tall line's break drops a later width cut (D1351)",all(c8),"2 p0[b 0,0,9600,6400][r ][g 9600,0,9600,12800] p1[b 0,7680,9600,3200][r 0,6400,9600,1280][g 0,0,9600,6400] sliced 0")
+        // A 500px column, items 300px, 450px (blue 430, red 20) and 100px:
+        // item 0 breaks on page one; page two holds its 100px rest and item
+        // 1's first 200px; page three has 100px of the height left but item
+        // 1's 250px rest, which is content overflowing the column and
+        // fragments too (css-break-3 4.4) -- 200px there, 30px and red on
+        // page four, item 2 beside it. Before the fix page three ran the
+        // rest 50px past its foot.
+        check("wrapping column split: an item outlasting the column's height still breaks (D1351)",all(c7),"4 p0[b ][r ][g 0,0,6400,12800] p1[b 6400,0,6400,12800][r ][g 0,0,6400,6400] p2[b 0,0,6400,12800][r ][g ] p3[b 0,0,6400,1920][r 0,1920,6400,1280 6400,0,6400,6400][g ] sliced 0")
+        check("wrapping column split: an item that cannot break is sliced alone, not shrunk to the page (D1351)",all(c6),"2 p0[b ][r ][g 0,0,6400,19200] p1[b 6400,0,6400,3200][r ][g 0,-12800,6400,19200] sliced 2")
+    }
+
     // D1220: inline-block sizing. CSS 2.1 10.6.6 / 10.8.1 -- an empty
     // inline-block takes its own height (within min/max-height, box-sizing
     // honoured) and, having no line boxes, sits on its bottom margin edge;

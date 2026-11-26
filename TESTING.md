@@ -241,7 +241,11 @@ Designed in SPEC §9 and §10; noted here so the harness covers them in one plac
   miss more. An input with `<meta name=textcomplete content=ordered>` must
   also print its words in source order, each word's first occurrence in the
   PDF after those of the words before it (D1350: counting cannot see content
-  printed out of order). At runtime, `Projection.Sliced` (Go) counts the fragments a page
+  printed out of order), and one whose meta also says `once`
+  (`content="ordered once"`) must print no word more often than its source has
+  it, a table's repeated header and footer words and a slice's band-edge line
+  excepted (D1351: neither count nor order sees a cell's text drawn again on
+  every continuation page). At runtime, `Projection.Sliced` (Go) counts the fragments a page
   shows only a slice of, and `MissingGlyphs` (every binding, D1299) the
   characters no face could draw, which print as a visible `.notdef`.
 * **The cost of going through kin** (`bb bench`, SPEC §10). One representative

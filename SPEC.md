@@ -1184,7 +1184,8 @@ This stage owns:
   parallel flows (css-break-3 §2.1), each resumed from its own token, and the
   container's token is `bl-split-base` plus the row (or line) it stopped
   inside. An item that finished on an earlier page continues past its end,
-  empty, stretched to the row. A spanned band no page holds is split the same
+  empty, stretched to the row; a cell whose lines are its own draws on each
+  fragment only the lines that fragment holds (D1351). A spanned band no page holds is split the same
   way (D1350, css-tables-3/css-grid-2 §12 fragmentation): the row the room
   ends in fills it and is the fragment's last, the rows wholly below it are
   left unstarted, every cell or item placed in a row up to it is laid out
@@ -1605,7 +1606,10 @@ room stops at the first item that crosses it -- broken inside against the
 room left, or the break taken before it -- with its fragment filling the room
 and its token that item's child index; the continuation lays out the items
 from there, content-sized (its `height` and `min-height` were the first
-fragment's to consume); one whose first item cannot break is sliced. A
+fragment's to consume); one whose first item cannot break moves whole, and
+where no page holds that item either, the item alone is sliced (css-break-3
+§4.4), the column's token its index, the next page showing it from the band's
+end and the items after it fragmenting as usual (D1351). A
 `column-reverse` container is cut the same way in visual order -- the
 unfragmented picture cut where the page ends, its continuation laying out
 the children up to the cut one -- and a wrapping column with no height to
@@ -1613,8 +1617,13 @@ wrap in is one line and breaks as one; a wrapping column whose height no page
 holds is collected into lines against the room left, as many lines as fit
 across go on the page, and the next fragment starts at the first item of the
 first line that did not, its lines what is left of the height wrapped again
-(css-flexbox-1 §10.1's multi-line column; not where an item is taller than
-the room, which is sliced). A `wrap-reverse` row breaks between its lines in
+(css-flexbox-1 §10.1's multi-line column). An item taller than the room,
+which §10.1's sample algorithm does not paginate, is a line of its own at its
+own size (not shrunk to the room the lines are collected against), breaks
+against the room or, unable to, is sliced, and the lines after it start the
+next page; a continuation is no shorter than its tallest item, since an
+item's rest outlasting the column's height is overflow, which fragments too
+(D1351; `column-reverse` keeps slicing such a column). A `wrap-reverse` row breaks between its lines in
 box order, as `wrap` does, each fragment stacking its own lines from its foot,
 and one `wrap-reverse` line no page holds splits its items as a `nowrap` one
 does (D1349). An absolutely positioned box of the initial

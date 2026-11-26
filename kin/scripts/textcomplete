@@ -31,6 +31,15 @@ missing token is the multiset check's to report). Counting words cannot
 see content printed out of order -- D1349's two 600-word items of a wrapping
 row printed item 0's start, item 1's start, then the rests, every word present.
 
+ONCE, WHERE AN INPUT ASKS (D1351). An input whose `textcomplete` meta also
+says `once` (`content="ordered once"`) must print no word MORE often than
+its source has it: D1296's split table row drew a text-only cell's words
+again on every continuation page, which neither the multiset nor the order
+check can see. Two repeats are not duplication: words of a `<thead>` or
+`<tfoot>`, which a table repeats on each page (css-tables-3), and a slice's
+band edge -- a word on a page's first line that is also on the previous
+page's last line (css-break-3 4.4 draws a line the edge crosses on both).
+
 EXTRACTION'S OWN SPLITS AND JOINS are forgiven, since they are not loss: a
 word broken over two lines (hyphenated or not), two neighbours on one line
 (letter-spacing extracts a letter a word, a first letter splits off), a run of
@@ -125,6 +134,7 @@ class Source(HTMLParser):
         self.hide = hide
         self.stack = []  # (tag, hidden)
         self.text = []
+        self.repeats = []  # text a table repeats on each page
         self.styles = []
         self.in_style = False
 
@@ -181,6 +191,8 @@ class Source(HTMLParser):
             return
         if not self.hidden_now():
             self.text.append(data)
+            if any(t in ('thead', 'tfoot') for t, _ in self.stack):
+                self.repeats.append(data)
 
 
 def source_text(html):
@@ -190,6 +202,16 @@ def source_text(html):
     second = Source(hide)
     second.feed(html)
     return ' '.join(second.text)
+
+
+def repeated_text(html):
+    """The rendered text of the table header and footer groups, which a
+    table prints again on every page it crosses."""
+    first = Source([])
+    first.feed(html)
+    second = Source(hidden_selectors('\n'.join(first.styles)))
+    second.feed(html)
+    return ' '.join(second.repeats)
 
 
 # ---------------------------------------------------------------- tokenising
@@ -299,7 +321,34 @@ def inventory(work):
     return cases
 
 
-ORDERED_RE = re.compile(r'<meta\s+name=["\']?textcomplete["\']?\s+content=["\']?ordered', re.I)
+META_RE = re.compile(r'<meta\s+name=["\']?textcomplete["\']?\s+content=["\']?([\w ]*)', re.I)
+
+
+def asks(html):
+    """The checks an input's `textcomplete` meta asks for."""
+    m = META_RE.search(html)
+    return set(m[1].lower().split()) if m else set()
+
+
+def duplicated(src, repeats, text):
+    """The first source token (in sorted order) the PDF prints more often
+    than the source has it, with both counts -- None when there is none. A
+    token of a repeated table group is never one, and an occurrence on a
+    page's first line that the previous page's last line also holds is a
+    slice's band edge, not a duplicate."""
+    have = Counter(tokens(text))
+    edges = Counter()
+    pages = [[ln for ln in pg.splitlines() if ln.strip()] for pg in text.split('\f')]
+    for prev, page in zip(pages, pages[1:]):
+        if prev and page:
+            last = set(tokens(prev[-1]))
+            edges.update(t for t in tokens(page[0]) if t in last)
+    for t in sorted(src):
+        if t in repeats:
+            continue
+        if have[t] > src[t] + edges[t]:
+            return t, src[t], have[t]
+    return None
 
 
 def out_of_order(src_seq, text):
@@ -344,8 +393,10 @@ def check(driver, name, path, root):
     src = Counter(seq)
     have = pdf_tokens(text)
     missing = credit_splits(src - have, have, src)
-    order = out_of_order(seq, text) if ORDERED_RE.search(html) else None
-    return name, dict(words=sum(src.values()), missing=sum(missing.values()), order=order,
+    wants = asks(html)
+    order = out_of_order(seq, text) if 'ordered' in wants else None
+    dup = duplicated(src, set(tokens(repeated_text(html))), text) if 'once' in wants else None
+    return name, dict(words=sum(src.values()), missing=sum(missing.values()), order=order, dup=dup,
                       sample=sorted(missing, key=lambda w: (-missing[w], w))[:12]), None
 
 
@@ -373,6 +424,9 @@ def main():
         if row['order']:
             fails.append('%s: out of order: source word %d (%s) is not printed after the words before it' % (
                 name, row['order'][0], row['order'][1]))
+        if row['dup']:
+            fails.append('%s: duplicated: source word %s printed %d times, the source has it %d' % (
+                name, row['dup'][0], row['dup'][2], row['dup'][1]))
         if a.files:
             print('%-50s %6d words %5d missing %s' % (name, row['words'], row['missing'], ' '.join(row['sample'])))
             continue

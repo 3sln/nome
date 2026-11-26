@@ -1,0 +1,12 @@
+{
+ "inputs": 1224,
+ "identical": 1218,
+ "changed": [
+  "test/textcomplete/tall-table-row-between.html",
+  "test/textcomplete/tall-table-row.html",
+  "test/textcomplete/tall-table-rowspan.html",
+  "test/textcomplete/tall-flex-column-monolith.html",
+  "test/textcomplete/tall-flex-column-wrap-tall.html",
+  "test/textcomplete/tall-table-cell-text.html"
+ ]
+}

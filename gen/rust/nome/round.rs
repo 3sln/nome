@@ -1684,9 +1684,6 @@ pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut 
                 let edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
                 let mut end: i32 = total;
                 from = crate::port::cells_at(next, r#box);
-                if td_base(model, r#box) >= 0 {
-                    from = 0;
-                }
                 if out >= 0 {
                     end = out;
                 }
@@ -1724,7 +1721,7 @@ pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut 
             shift = 0;
         }
         if total > 0 {
-            if td_base(model, r#box) >= 0 {
+            if (td_base(model, r#box) >= 0) && (from == 0) {
                 let base: i32 = bm_at(model, r#box, bm_base_first());
                 let used: i32 = fr_at(frags, f, ff_baseline_first());
                 if fr_has_baseline(base) == 1 {

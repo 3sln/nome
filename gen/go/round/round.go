@@ -1827,9 +1827,6 @@ func rdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells,
 				var edge int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()))
 				var end int32 = total
 				from = port.CellsAt(next, box)
-				if tabledata.TdBase(model, box) >= 0 {
-					from = 0
-				}
 				if out >= 0 {
 					end = out
 				}
@@ -1867,7 +1864,7 @@ func rdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells,
 			shift = 0
 		}
 		if total > 0 {
-			if tabledata.TdBase(model, box) >= 0 {
+			if (tabledata.TdBase(model, box) >= 0) && (from == 0) {
 				var base int32 = blocklayout.BmAt(model, box, blocklayout.BmBaseFirst())
 				var used int32 = fragment.FrAt(frags, f, fragment.FfBaselineFirst())
 				if fragment.FrHasBaseline(base) == 1 {

@@ -1,0 +1,3 @@
+Go driver, HEAD ac0c36b7 build vs this tree, interleaved, CPU (user+sys) seconds, 6 rounds, loaded machine.
+small60  before [1.86, 1.91, 1.89, 2.0, 1.93, 1.54]  after [1.87, 2.0, 1.99, 2.0, 1.71, 1.51]  median ratio 1.016  min ratio 0.981
+book12   before [0.64, 0.66, 0.78, 0.66, 0.65, 0.66]  after [0.64, 0.67, 0.69, 0.65, 0.66, 0.66]  median ratio 1.000  min ratio 1.000

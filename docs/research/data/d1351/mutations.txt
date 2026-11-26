@@ -1,0 +1,29 @@
+D1351 compiled mutants (kin/round.kin, kin/blocklayout.kin), each run as
+`kin/scripts/cap 1500 bb engine D1351 -v` under .mutation-lock, the source
+restored byte-exactly and re-emitted afterwards (one substitution per mutant).
+A "panic" is the page limit (a continuation that never progresses) or an
+index past the kept rows.
+
+Round 1 (seven mutants; 6 RED, 1 survivor):
+
+round: every table cell window starts at line 0 again (D1127): RED; split cell text: a finished text-only cell draws its text on its first page only (D1351) | split cell text: a split text-only cell draws each line once over its pages, none above a page (D1351)
+column: a first item no page holds is never sliced alone (bl-col-slices 0): RED; column flex: a first item no page holds is sliced alone, the rest fragments (D1351) | column flex: below earlier content it is sliced where it starts (D1351)
+column: a continuation does not show a slice from its end (bl-col-slice-in 0): RED (panic); 
+wrapping column: a one-item line taller than the room is resolved against it (shrunk): RED; wrapping column split: an item that cannot break is sliced alone, not shrunk to the page (D1351)
+wrapping column: a continuation is not grown to its tallest item: RED; wrapping column split: an item outlasting the column's height still breaks (D1351)
+wrapping column: a tall line is never broken (wbig unset): RED; wrapping column split: an item taller than the room breaks in its own line (D1351) | wrapping column split: a tall item in a later line breaks beside the lines before it (D1351) | wrapping column split: an item outlasting the column's height still breaks (D1351) | wrapping column split: an item that cannot break is sliced alone, not shrunk to the page (D1351)
+wrapping column: a tall line's later width cut kept (wcut not cleared): SURVIVED;
+
+The survivor was a fixture that could not tell: no row had a line past the
+column's width after the tall line. Row added: 'wrapping column split: a tall
+line's break drops a later width cut (D1351)'.
+
+Round 2 (the survivor against the strengthened row):
+
+wrapping column: a tall line's later width cut kept (wcut not cleared): RED (panic);
+
+Duplication check (kin/scripts/textcomplete `once`): on the HEAD ac0c36b7
+driver tall-table-row ("side" printed 7 times), tall-table-row-between ("two"
+5), tall-table-rowspan ("alpha0" 3), the new tall-table-cell-text ("alpha0" 6,
+and 1,147 of 1,441 words missing) and tall-flex-column-wrap-tall ("alpha364"
+2) fail it; all pass on this tree.

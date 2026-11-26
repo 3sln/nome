@@ -3812,6 +3812,22 @@ public final class Blocklayout {
         }
         return count;
     }
+    public static int blColLineDefinite(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells facts, int box, nome.Port.Cells kidbuf, int kmark, int ls, int le, int wroom, int definite, int content) {
+        // D1351: whether line `ls`..`le` is resolved against `content`. In a
+        // column split into stacks of lines (D1349) `content` is the room
+        // or what a continuation has left of the height (`wroom`), not the
+        // column's height, and a line that is one item taller than
+        // it would be shrunk to the page: such a line keeps its item's own
+        // size and breaks or is sliced there instead.
+        if (wroom == 1) {
+            if (le == (ls + 1)) {
+                if (blColItem(cands, frags, model, facts, box, nome.Port.cellsAt(kidbuf, kmark + (ls * 3)), 0) > content) {
+                    return 0;
+                }
+            }
+        }
+        return definite;
+    }
     public static int blColLineHeight(nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells kidbuf, int kmark, int ls, int le, int gap) {
         // A line's outer height after resolution, its gaps included.
         int sum = 0;
@@ -3991,6 +4007,108 @@ public final class Blocklayout {
         }
         return 0;
     }
+    public static int blColSlices(nome.Port.Cells tokens, nome.Port.Cells boxes, int reverse, int sz) {
+        // D1351: whether a column's first item that cannot break is sliced
+        // ITSELF (css-break-3 4.4) rather than the whole column: it is
+        // taller than a page, so moving the column gains nothing, and the
+        // items after it then fragment as usual. Not reversed: a
+        // `column-reverse` continuation lays its items out again up to the
+        // cut one, and a slice has no place in that.
+        if (reverse != 0) {
+            return 0;
+        }
+        int pageroom = blPageRoom(tokens, boxes);
+        if (pageroom == Lu.luNone()) {
+            return 0;
+        }
+        if (sz > pageroom) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blColBand(nome.Port.Cells frags, nome.Port.Cells links, int f, int y, int room) {
+        // D1351: item fragment `f`, placed at `y` in a column whose room is
+        // `room`, shows only the band of itself above the room -- in its own
+        // axis from where the page shows it (its top, or the band an
+        // earlier slice ended at) to the room -- and `rd-tokens` carries the
+        // band's end, as for a block's slice (D1296).
+        int lo = 0 - y;
+        if (lo < 0) {
+            lo = 0;
+        }
+        blBand(frags, links, f, lo, room - y);
+        return 0;
+    }
+    public static int blColSliceIn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells tokens, nome.Port.Cells kidbuf, int box, int kmark, int count, int k0, int cresumed, int reverse) {
+        // D1351: a column continuation that resumes at an item an earlier
+        // page sliced shows it from that slice's end: every row moves up
+        // by it and the item shows the band from there. Answers how far
+        // (0 for no slice).
+        if (reverse != 0) {
+            return 0;
+        }
+        if (count == 0) {
+            return 0;
+        }
+        int f0 = nome.Port.cellsAt(kidbuf, kmark);
+        int kb = Fragment.frAt(frags, f0, Fragment.ffBox());
+        if (kb != Boxtree.bxKid(boxes, kids, box, k0)) {
+            return 0;
+        }
+        int yin = blSliceIn(tokens, boxes, box, kb, k0, cresumed);
+        if (yin <= 0) {
+            return 0;
+        }
+        int r = 0;
+        while (r < count) {
+            int at = (kmark + (r * 3)) + 2;
+            nome.Port.cellsSet(kidbuf, at, nome.Port.cellsAt(kidbuf, at) - yin);
+            r += 1;
+        }
+        int fsize = Fragment.frAt(frags, f0, Fragment.ffBlockSize());
+        blBand(frags, links, f0, yin, fsize);
+        return yin;
+    }
+    public static int blColBig(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int inner, int kmark, int row, int room, int mode, int dir, int reverse) {
+        // D1351: item row `row` of a wrapping column split into stacks of
+        // lines (D1349) is a line taller than the room: it breaks against
+        // the room left below it, or, where it cannot, is sliced -- or, not
+        // the page's first line and short enough for a page, starts the
+        // next page. The rows after it go to the next page too, so earlier
+        // items stay on earlier pages. Answers the child index the column
+        // breaks at, or -1 where the item ends above the room after all
+        // (a continuation showing it from an earlier slice's end).
+        int at = kmark + (row * 3);
+        int f = nome.Port.cellsAt(kidbuf, at);
+        int y = nome.Port.cellsAt(kidbuf, at + 2);
+        int kb = Fragment.frAt(frags, f, Fragment.ffBox());
+        int sz = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+        int me = blMargin(bmAt(model, kb, bmMarginBlockEnd()));
+        if (((y + sz) + me) <= room) {
+            return -1;
+        }
+        int gmarkF = nome.Port.cellsLen(frags);
+        int gmarkL = nome.Port.cellsLen(links);
+        int gmarkR = nome.Port.cellsLen(results);
+        int g = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, Breaks.bkTypePage(), mode, dir);
+        if (Fragment.frAt(frags, g, Fragment.ffBreak()) != Fragment.frComplete()) {
+            nome.Port.cellsSet(kidbuf, at, g);
+            nome.Port.cellsDrop(kidbuf, at + 3);
+            return blColChild(boxes, kids, box, kb);
+        }
+        nome.Port.cellsDrop(frags, gmarkF);
+        nome.Port.cellsDrop(links, gmarkL);
+        nome.Port.cellsDrop(results, gmarkR);
+        if (row > 0) {
+            if (blColSlices(tokens, boxes, reverse, sz) == 0) {
+                nome.Port.cellsDrop(kidbuf, at);
+                return blColChild(boxes, kids, box, kb);
+            }
+        }
+        blColBand(frags, links, f, y, room);
+        nome.Port.cellsDrop(kidbuf, at + 3);
+        return blColChild(boxes, kids, box, kb);
+    }
     public static int blColSplit(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int inner, int kmark, int count, int room, int mode, int dir, int reverse) {
         // The items' rows (frag, inline, block offset from the border box)
         // on `kidbuf` from `kmark`, cut at the room: answers the child index
@@ -4024,6 +4142,9 @@ public final class Blocklayout {
                     }
                     return blColChild(boxes, kids, box, kb);
                 }
+                int gmarkF = nome.Port.cellsLen(frags);
+                int gmarkL = nome.Port.cellsLen(links);
+                int gmarkR = nome.Port.cellsLen(results);
                 int g = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, Breaks.bkTypePage(), mode, dir);
                 if (Fragment.frAt(frags, g, Fragment.ffBreak()) != Fragment.frComplete()) {
                     nome.Port.cellsSet(kidbuf, at, g);
@@ -4035,13 +4156,24 @@ public final class Blocklayout {
                     return blColChild(boxes, kids, box, kb);
                 }
                 // It cannot break: the break goes before it, or,
-                // for the first, the whole column is sliced.
+                // for the first, the column moves whole -- unless
+                // no page holds it either (D1351).
                 if (v > 0) {
                     if (reverse != 0) {
                         blColKeep(kidbuf, kmark, i + 1, count);
                     } else {
                         nome.Port.cellsDrop(kidbuf, at);
                     }
+                    return blColChild(boxes, kids, box, kb);
+                }
+                if (blColSlices(tokens, boxes, reverse, sz) == 1) {
+                    // The trial is dropped: the box's last row
+                    // is its placement (`rd-tokens`).
+                    nome.Port.cellsDrop(frags, gmarkF);
+                    nome.Port.cellsDrop(links, gmarkL);
+                    nome.Port.cellsDrop(results, gmarkR);
+                    blColBand(frags, links, f, y, room);
+                    nome.Port.cellsDrop(kidbuf, at + 3);
                     return blColChild(boxes, kids, box, kb);
                 }
                 return Fragment.frComplete();
@@ -4118,6 +4250,9 @@ public final class Blocklayout {
         int nl = 0;
         int wsplit = 0;
         int wcut = -1;
+        int wbig = -1;
+        int wroom = 0;
+        int wfirst = -1;
         int wcarried = blSizeCarried(tokens, boxes, box);
         int cpass = 0;
         if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
@@ -4141,15 +4276,16 @@ public final class Blocklayout {
         // fragment starts at the first item of the first line that did
         // not -- earlier pages hold earlier items, as a multicol's rows of
         // column boxes do. A continuation's lines are what is left of its
-        // height (`bl-size-carried`), wrapped again against its room. Not
-        // where an item is taller than the room: the sample algorithm
-        // cannot paginate that, and the column is sliced as before.
+        // height (`bl-size-carried`), wrapped again against its room.
+        // An item taller than the room, which the sample algorithm
+        // cannot paginate, is a line of its own and breaks (D1351).
         if (wrap != 0) {
             if (cresumed == 1) {
                 if (forced == Lu.luNone()) {
                     if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
                         if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
                             definite = 1;
+                            wroom = 1;
                             content = bmAt(model, box, bmBlockSize()) - wcarried;
                             if (content < 0) {
                                 content = 0;
@@ -4159,22 +4295,47 @@ public final class Blocklayout {
                 }
             }
         }
+        // D1351: AND NO LESS THAN ITS TALLEST ITEM. The height left is
+        // what the earlier pages did not consume, but an item can be
+        // taller than that -- a stack moved on, an item broken on several
+        // pages -- and its rest is content overflowing the box, which
+        // fragments too (css-break-3 4.4): the last fragment holds it, so
+        // it is laid out against the room and breaks rather than running
+        // past the page unseen.
+        if (wroom == 1) {
+            int wj = 0;
+            while (wj < count) {
+                int wo = blColItem(cands, frags, model, facts, box, nome.Port.cellsAt(kidbuf, kmark + (wj * 3)), 0);
+                if (wo > content) {
+                    content = wo;
+                }
+                wj += 1;
+            }
+        }
         if (wrap != 0) {
             if (definite == 1) {
                 if (blSliceOn(tokens, boxes, room, kind, 0) == 1) {
-                    if (blSplitWants(ebs + (content + ebe), room, blPageRoom(tokens, boxes), 0) == 1) {
-                        int wlen = room - (ebs + ebe);
-                        int wfits = 1;
-                        int wi = 0;
-                        while (wi < count) {
-                            if (blColItem(cands, frags, model, facts, box, nome.Port.cellsAt(kidbuf, kmark + (wi * 3)), 0) > wlen) {
-                                wfits = 0;
-                            }
-                            wi += 1;
+                    int wlen = room - (ebs + ebe);
+                    int wtall = 0;
+                    int wi = 0;
+                    while (wi < count) {
+                        if (blColItem(cands, frags, model, facts, box, nome.Port.cellsAt(kidbuf, kmark + (wi * 3)), 0) > wlen) {
+                            wtall = 1;
                         }
+                        wi += 1;
+                    }
+                    // D1351: an item taller than the room is a line of its
+                    // own and breaks there (`wbig`, below) -- not in a
+                    // `column-reverse`, which cannot resume a slice, and is
+                    // sliced whole as before. And a continuation whose height
+                    // is spent but whose items are not (css-break-3 4.4: the
+                    // content overflowing a box's size fragments too) still
+                    // splits while an item is taller than the room.
+                    if ((blSplitWants(ebs + (content + ebe), room, blPageRoom(tokens, boxes), 0) == 1) || ((wroom == 1) && (wtall == 1))) {
                         if (wlen > 0) {
-                            if (wfits == 1) {
+                            if ((reverse == 0) || (wtall == 0)) {
                                 wsplit = 1;
+                                wroom = 1;
                                 content = wlen;
                             }
                         }
@@ -4193,9 +4354,11 @@ public final class Blocklayout {
             xoff = 0;
             tallest = 0;
             nl = 0;
+            wfirst = -1;
             while (ls < count) {
                 int le = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content);
-                int lw = blColLine(frags, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, definite, content, inner, eis, ebs, reverse, wrap, xoff);
+                int ldef = blColLineDefinite(cands, frags, model, facts, box, kidbuf, kmark, ls, le, wroom, definite, content);
+                int lw = blColLine(frags, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, ldef, content, inner, eis, ebs, reverse, wrap, xoff);
                 int lh = blColLineHeight(frags, model, kidbuf, kmark, ls, le, gap);
                 if (lh > tallest) {
                     tallest = lh;
@@ -4208,6 +4371,21 @@ public final class Blocklayout {
                             }
                         }
                     }
+                }
+                // D1351: the first line on this page taller than the
+                // room. Its item is the line's only one -- one taller
+                // than the room fits beside nothing -- and breaks.
+                if (wsplit == 1) {
+                    if (wcut < 0) {
+                        if (wbig < 0) {
+                            if (lh > content) {
+                                wbig = ls;
+                            }
+                        }
+                    }
+                }
+                if (wfirst < 0) {
+                    wfirst = le;
                 }
                 xoff += lw + cgap;
                 nl += 1;
@@ -4228,10 +4406,34 @@ public final class Blocklayout {
         }
         blFlexRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, emarkF, emarkL, emarkR, inner, mode, dir);
         nome.Port.cellsDrop(kidbuf, kmark + (count * 3));
+        // D1351: a continuation resuming at an item an earlier page
+        // sliced shows it from where that slice ended.
+        if (wfirst > 0) {
+            int cyin = blColSliceIn(frags, links, boxes, kids, tokens, kidbuf, box, kmark, wfirst, k0, cresumed, reverse);
+            if (cyin > 0) {
+                if (definite == 0) {
+                    content -= cyin;
+                }
+            }
+        }
         int stop = Fragment.frComplete();
         int total = ebs + (content + ebe);
         int placed = count;
         int splits = blColSplits(model, tokens, boxes, box, room, kind, nl);
+        int wcons = 0;
+        if (wbig >= 0) {
+            int wb = blColBig(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, wbig, room, mode, dir, reverse);
+            if (wb >= 0) {
+                stop = wb;
+                placed = (nome.Port.cellsLen(kidbuf) - kmark) / 3;
+                // A later line's width cut is past the rows kept.
+                wcut = -1;
+                wcons = 1;
+            }
+        }
+        if (wcut >= 0) {
+            wcons = 1;
+        }
         if (wcut >= 0) {
             stop = blColChild(boxes, kids, box, Fragment.frAt(frags, nome.Port.cellsAt(kidbuf, kmark + (wcut * 3)), Fragment.ffBox()));
             nome.Port.cellsDrop(kidbuf, kmark + (wcut * 3));
@@ -4248,7 +4450,7 @@ public final class Blocklayout {
         }
         int span = blFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int frag = blFragment(model, facts, frags, box, isize, total, mode, span, placed, Fragment.frNoBaseline(), Fragment.frNoBaseline(), stop);
-        if (wcut >= 0) {
+        if (wcons == 1) {
             Fragment.frConsumedSet(frags, frag, wcarried + content);
         }
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);

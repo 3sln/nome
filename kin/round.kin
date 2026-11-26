@@ -1943,7 +1943,6 @@
                   ^I32 edge (lu-clamp (bm-at model box (bm-edges-block-start)))
                   ^:mut ^I32 end total]
               (set from (cells-at next box))
-              (if (>= (td-base model box) 0) (set from 0))
               (if (>= out 0)
                 (set end out))
               (if (== trial 1)
@@ -1971,7 +1970,7 @@
               (set high (- 0 (lu-none)))
               (set shift 0)))
         (if (> total 0)
-          (if (>= (td-base model box) 0)
+          (if (and (>= (td-base model box) 0) (== from 0))
             (let [^I32 base (bm-at model box (bm-base-first))
                   ^I32 used (fr-at frags f (ff-baseline-first))]
               (if (== (fr-has-baseline base) 1)
