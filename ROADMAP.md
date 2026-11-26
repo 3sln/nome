@@ -14509,6 +14509,7 @@ and adds an operation-count guard.
      4.76× / 3.11× chromediff.
      For books 12/48/192 the ratios were 0.76/0.66/0.76× Rust and
      0.48/0.39/0.34× Go (perf-checkpoint-2026-11.md §10).
+   - [x] **Checkpoint 4** (2026-11-26, after D1345–D1347, measurement only): frozen D1344 vs HEAD by instructions retired -- no workload regressed (small docs flat, stock books -11% to -24%, realistic books -3% to -7%), Rust book12/book192 reach 1.00x Chrome (docs/research/perf-checkpoint-2026-11.md#17-ba9ba4ba5-together-against-frozen-d1344-2026-11-26).
    - [x] **Book-architecture spike** (D1337, `docs/research/book-architecture.md`).
      Measured by instructions retired. Books with page references cost 4.4x the
      bench book (`xp-apply-registry` scans nodes and boxes per reference, and a

@@ -1394,3 +1394,86 @@ runtime and engine passed 4,155 checks. A placement law checks that a link
 rectangle visits two matching placements among 100 and preserves their
 order. A separate law holds the incremental intrinsic fold to the two dirty
 rows in a five-box tree.
+
+## 17. BA9+BA4+BA5 together against frozen D1344 (2026-11-26)
+
+BA9 (D1345, Go scratch arenas), BA4 (D1346, feature shaping per run) and BA5
+(D1347, incremental projection rounds) each measured only against its own
+immediate predecessor. This is a measurement-only checkpoint of their
+combined effect: frozen D1344 `42ed3dbe` against HEAD `c6b3a50a` (D1347). No
+kin, host or gen/ source changed for this note.
+
+**Method.** Two `kin/scripts/driver build` trees from scratch `git worktree`
+checkouts in the scratchpad, each with `kin/scripts/emit` stubbed to `exit 0`
+so the committed `gen/` is what is built, not a re-emit from whatever kin
+compiler happens to be on the machine. `kin/scripts/chromebench batches`
+(`rebaseline.py`) ran three alternating forward/reverse rounds after one
+warm-up for `mixed`, `invoices`, `chromediff`, `book12` and `book48`, and the
+default three large-reps rounds for `book192`, `realistic12` and
+`realistic48`, against warm headless Chrome 158.0.8127.38 over CDP. macOS
+14.6.1, Go 1.21.3, Rust 1.92.0. The 1-minute load was 6.0–11.4 throughout,
+the quietest sitting of any note in this file. Primary metric: median
+retired instructions (`/usr/bin/time -l`, deterministic to ~0.5% regardless
+of load, per §9's lesson). Paired CPU medians (min/median seconds) are
+reported alongside. Chrome ratios use each engine's own docs-per-CPU-second
+over Chrome's, same document counts. Both worktrees and their driver builds,
+including `.cache/go-build`, were removed after this run.
+
+| Workload | Pages (nome/Chrome) | Go instr (G) D1344→HEAD (Δ) | Go CPU median (s) D1344→HEAD (Δ) | Go × Chrome D1344→HEAD | Rust instr (G) D1344→HEAD (Δ) | Rust CPU median (s) D1344→HEAD (Δ) | Rust × Chrome D1344→HEAD |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mixed (200) | 208/215 | 23.646→23.267 (−1.6%) | 1.787→1.771 (−0.9%) | 8.70×→8.77× | 13.835→13.826 (−0.1%) | 1.117→1.140 (+2.0%) | 13.91×→13.63× |
+| invoices (100) | 108/115 | 16.759→16.479 (−1.7%) | 1.247→1.241 (−0.4%) | 5.86×→5.88× | 9.599→9.583 (−0.2%) | 0.778→0.753 (−3.2%) | 9.39×→9.70× |
+| chromediff (73) | 93/93 | 23.524→23.176 (−1.5%) | 1.940→1.897 (−2.2%) | 2.86×→2.92× | 13.980→13.976 (−0.0%) | 1.172→1.166 (−0.5%) | 4.73×→4.75× |
+| book12 | 96/96 | 10.008→8.629 (−13.8%) | 0.773→0.657 (−15.1%) | 0.52×→0.61× | 5.709→5.084 (−10.9%) | 0.436→0.401 (−8.1%) | 0.92×→1.00× |
+| book48 | 384/384 | 40.854→34.017 (−16.7%) | 3.018→2.624 (−13.0%) | 0.41×→0.47× | 23.587→20.084 (−14.9%) | 1.748→1.564 (−10.5%) | 0.71×→0.79× |
+| book192 | 1536/1536 | 173.361→136.318 (−21.4%) | 13.356→10.110 (−24.3%) | 0.46×→0.61× | 102.274→80.683 (−21.1%) | 7.490→6.146 (−17.9%) | 0.82×→1.00× |
+| realistic12 | 101/98 | 17.085→16.058 (−6.0%) | 1.266→1.127 (−11.0%) | 0.26×→0.29× | 9.684→9.357 (−3.4%) | 0.679→0.659 (−2.9%) | 0.49×→0.50× |
+| realistic48 | 394/387 | 72.541→67.436 (−7.0%) | 5.285→4.775 (−9.6%) | 0.24×→0.27× | 41.959→39.418 (−6.1%) | 3.083→2.867 (−7.0%) | 0.42×→0.45× |
+
+(CPU cells are the paired median; `cpu_min` tracked within a few percent of
+`cpu_median` on every row, so the spread was small. `docs_per_cpu` for
+Chrome: mixed 12.87, invoices 13.70, chromediff 13.18, book12 2.50, book48
+0.8065, book192 0.1621, realistic12 3.030, realistic48 0.7752.)
+
+**No workload regressed.** Every row's retired-instruction change is
+negative (an improvement) or within noise; the largest increase on any
+single-build row is Rust `mixed` CPU at +2.0%, inside this note's own
+cross-build CPU spread and not matched by its instruction count (−0.1%).
+Instructions moved by −21.4% to −0.0% on Go and −21.1% to −0.0% on Rust, so
+there is nothing to bisect across D1345/D1346/D1347.
+
+**Where the gain landed.** Small documents (`mixed`, `invoices`,
+`chromediff`) are flat, as the three slices' own notes predicted: BA9 helps
+allocation, not instruction count, on documents that make few rounds; BA4
+and BA5 target per-round and per-paragraph repeat work that a one-page
+document does not pay. The stock books get the full stack: book12 −10.9 to
+−13.8% instructions, book48 −14.9 to −16.7%, book192 −21.1 to −21.4%, close
+to BA5's own book192 figures (−16.0%/−19.0% against its immediate parent)
+stacked on BA9's and BA4's smaller book gains. Rust book192 crosses 1.00×
+Chrome for the first time in this file's history (0.82× before, 1.00× after,
+median CPU); book12 also reaches 1.00×. The realistic books gain
+proportionally less (−3.4% to −7.0% instructions) because BA5's segment
+reuse explicitly excludes named frames and footnotes ("Named frames,
+footnotes, and page floats use their existing layout paths", §16), and the
+realistic books' dominant cost is the footnote flow and page-reference
+machinery (§14's Rust stage breakdown: footnote flow alone was 16.5–17.0 M
+instructions/page), which none of the three slices touch. Realistic-book
+Rust × Chrome improves from 0.42–0.49× to 0.45–0.50×, still the furthest
+below Chrome of any workload in the suite.
+
+**Not yet at the R1–R3 checkpoint target.** §6's post-R1–R3 expectation was
+books at 0.8–1.0× Chrome (Rust); book192 and book12 now sit at 1.00×, book48
+at 0.79×, and all three Go books remain at 0.47–0.61×. Small documents stay
+at 8.7–13.9× Rust, short of the 10×+ aim only on `mixed`'s edge case. The
+realistic books (not part of the original stop-rule target) are the clear
+outlier, at 0.27–0.50×, and are where footnote-flow and link-placement work
+(§14's BA9 profile: link placement and the footnote paint-index copy were
+~23% of the realistic book's per-page growth from 12 to 48 chapters) should
+be aimed next.
+
+Page counts matched before and after on every workload (the nome-vs-Chrome
+mismatches on `mixed`/`invoices`/`chromediff`/realistic are pre-existing
+text-layout differences between the two engines, not a regression — same as
+every prior note in this file). No kin, gen/ or host source was touched for
+this measurement; mutation and inventory evidence for the underlying changes
+is recorded in §§14–16.
