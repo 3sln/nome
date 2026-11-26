@@ -160,6 +160,7 @@ public static class Cssshape {
         nome.Port.Cells previous = nome.Port.NewCells();
         nome.Port.Cells low = nome.Port.NewCells();
         nome.Port.Cells key = nome.Port.NewCells();
+        nome.Port.Cells record = nome.Port.NewCells();
         int i = 0;
         int lastOwner = -1;
         int lastFace = -1;
@@ -188,8 +189,8 @@ public static class Cssshape {
                 }
                 Fontfeatures.FfStyle(t, rows, memo, face, oe, spacing, script, want);
                 Fontfeatures.FfCanonical(want);
-                nome.Port.Cells record = nome.Port.NewCells();
                 int q = 0;
+                nome.Port.CellsDrop(record, 0);
                 nome.Port.CellsPush(record, Fontfeatures.FfWord(t, rows, oe, 139));
                 nome.Port.CellsPush(record, Fontfeatures.FfWord(t, rows, oe, 140));
                 nome.Port.CellsPush(record, lang);

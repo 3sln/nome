@@ -559,6 +559,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let psizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tbands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rplaced: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rwindows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rnext: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let hist: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let hix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pins: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -754,13 +757,11 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
         // EACH PARAGRAPH'S BANDS from this round's placements, read
         // through each placement's window (D1015).
-        let rplaced: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let rwindows: &mut crate::port::Cells = &mut crate::port::Cells::new();
         rd_placements(frags, links, pagefrags, psizes, inline, next_room, rplaced);
         if flow == 1 {
             fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, broot, inline, dir, rounds + 1, rwindows, origins, bands);
         } else {
-            rd_line_windows(frags, rplaced, lines, heights, model, brk, &mut crate::port::Cells::new(), rwindows);
+            rd_line_windows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
             rd_para_bands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
         }
         // THE BANDS THE NEXT ROUND READS (D1069), with every pin;

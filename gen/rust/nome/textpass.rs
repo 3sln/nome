@@ -706,6 +706,9 @@ pub(crate) fn tp_para_text_of(boxes: &mut crate::port::Cells, kids: &mut crate::
     // LENGTHEN the text, so it is written into `cps`/`owner` afresh.
     // Answers 0 for a paragraph whose lines do not count.
     let modes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let collapsed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let from: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let collapsed_owners: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     let mut last: i32 = -1;
     let paragraph_mode: i32 = ut_white_space(t, rows, el);
@@ -741,7 +744,7 @@ pub(crate) fn tp_para_text_of(boxes: &mut crate::port::Cells, kids: &mut crate::
     if marked == 1 {
         pa_white_space_inline(boxes, nodes, modes, raw, rawown);
     } else {
-        pa_white_space(modes, raw, rawown, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+        pa_white_space(modes, raw, rawown, collapsed, from, collapsed_owners);
     }
     if pa_settle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0 {
         return 0;

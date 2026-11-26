@@ -81,6 +81,56 @@ func main() {
 		}
 	}
 
+	if filter == "" || strings.Contains("BA9 scratch", filter) {
+		const site = "engine/scratch-frame"
+		first := port.BorrowScratch(site, 2)
+		port.CellsPush(&first.Cells[0], 71)
+		port.CellsFill(&first.Cells[1], 1<<16, 1)
+		second := port.BorrowScratch(site, 2)
+		port.CellsPush(&second.Cells[0], 29)
+		check("BA9 scratch: live frames keep independent cells",
+			fmt.Sprint(first.Cells[0].V, second.Cells[0].V), "[71] [29]")
+		first.Release()
+		reused := port.BorrowScratch(site, 2)
+		check("BA9 scratch: the next frame reuses the small buffer",
+			fmt.Sprint(cap(reused.Cells[0].V) > 0), "true")
+		check("BA9 scratch: reused arenas start empty",
+			fmt.Sprint(len(reused.Cells[0].V), len(reused.Cells[1].V)), "0 0")
+		check("BA9 scratch: oversized backing storage is discarded",
+			fmt.Sprint(cap(reused.Cells[1].V)), "0")
+		reused.Release()
+		second.Release()
+
+		reserved := port.NewCells()
+		port.CellsPush(reserved, 71)
+		port.CellsReserve(reserved, 256)
+		check("BA9 scratch: reserving capacity keeps the live cells",
+			fmt.Sprint(cap(reserved.V) >= 256, reserved.V), "true [71]")
+
+		const paragraphs = 96
+		const para = `<p>First words <span>Small Caps</span> followed by ordinary words and punctuation.
+			Another sentence repeats this document's shaping and line fitting work.</p>`
+		html := `<style>body,p{margin:0}span{font-variant:small-caps}</style>` +
+			strings.Repeat(para, paragraphs)
+		e := nomeapi.New(nomeapi.NewConfig())
+		d := e.Expand(html)
+		d.Resolve(e)
+		medium := nomeapi.Medium{Inline: 320 * 64, FirstRoom: 480 * 64, NextRoom: 480 * 64}
+		e.Project(d, medium)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		p := e.Project(d, medium)
+		runtime.ReadMemStats(&after)
+		check("BA9 scratch: the fixture occupies eleven pages", fmt.Sprint(p.Pages()), "11")
+		mallocs := (after.Mallocs - before.Mallocs) / paragraphs
+		const budget = 800
+		withinBudget := "within budget"
+		if mallocs > budget {
+			withinBudget = fmt.Sprintf("%d allocations per paragraph", mallocs)
+		}
+		check("BA9 scratch: projection allocations per paragraph", withinBudget, "within budget")
+	}
+
     // D1207: css-syntax-3 4.3.2 consumes and discards comments, so a comment
     // inside a declaration value separates tokens and contributes no bytes.
     {

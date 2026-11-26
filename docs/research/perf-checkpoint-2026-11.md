@@ -1176,3 +1176,80 @@ bytes, SHA-256 `9e1bd4f27f5afa413bf6d783891693a0e4c7655314e6658723ca89ea4f589e29
 The direct Go driver produced those same bytes on D1340. Across one
 direct run per build at this size, Go used 3,899.913 → 73.412 billion
 retired instructions and 487.93 → 5.82 CPU seconds.
+
+
+## 14. Go scratch arenas (BA9)
+
+Kin marks function-local arenas in paragraph gathering, shaping, line
+fitting and run construction. The Go port leases an empty frame to each
+activation and returns its buffers on exit. It retains up to eight frames per
+site, at most 32,768 cells per buffer and 131,072 cells per frame. Page tapes,
+round placements and line windows retain capacity across iterations in Kin.
+The generated Go bindings use `port.BorrowScratch` and
+`ScratchFrame.Release`. The `port.CellsReserve` hint grows storage without
+altering live cells. Model, text, line-metric and placement tables pass their
+known sizes to it.
+
+A 96-paragraph fixture occupied 11 pages in both builds. Across five warm
+projection samples, the median Go allocation count was 88,237 → 32,683
+and allocated bytes were 20,251,984 → 7,924,464. The allocation budget
+was RED on D1344. Four mutants made the engine reject fresh buffers on a
+pool hit, retained cell lengths, ignored reservation and retained oversized
+buffers. The stale-length mutant triggered its assertion before the later
+projection panicked. The restored tree regenerated identically. Unit passed
+1,514 laws per runtime and engine passed 4,149 checks.
+
+The exact D1344 and BA9 builds ran three alternating pairs after a warm-up
+on macOS 14.6.1 with Go 1.21.3, Rust 1.92.0 and warm Chrome 158.0.8127.38.
+Cells report median retired instructions and minimum/median process CPU. Chrome ratios use
+equal document counts and each engine's own PDF. Native pages match before
+and after in both hosts.
+
+| Workload | Pages | Go instructions (G) | Go CPU min/median (s) | Go × Chrome | Rust instructions (G) | Rust CPU min/median (s) | Rust × Chrome |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mixed | 208 | 23.620 → 23.277 (-1.4%) | 1.728/1.744 → 1.739/1.760 | 8.69× | 13.848 → 13.845 | 1.070/1.111 → 1.067/1.077 | 14.20× |
+| book12 | 96 | 9.978 → 9.648 (-3.3%) | 0.718/0.740 → 0.672/0.676 | 0.52× | 5.699 → 5.686 (-0.2%) | 0.412/0.414 → 0.402/0.406 | 0.86× |
+| book48 | 384 | 40.891 → 39.777 (-2.7%) | 3.035/3.050 → 2.910/2.932 | 0.41× | 23.653 → 23.654 | 1.803/1.813 → 1.789/1.822 | 0.66× |
+| book192 | 1536 | 177.164 → 172.017 (-2.9%) | 15.793/16.293 → 14.336/14.853 | 0.49× | 102.971 → 102.892 (-0.1%) | 7.996/8.732 → 8.362/8.476 | 0.86× |
+| realistic12 | 101 | 17.072 → 16.555 (-3.0%) | 1.254/1.266 → 1.219/1.244 | 0.27× | 9.691 → 9.689 | 0.699/0.706 → 0.717/0.717 | 0.46× |
+| realistic48 | 394 | 73.398 → 70.939 (-3.3%) | 6.360/6.603 → 5.913/6.002 | 0.23× | 42.353 → 42.166 (-0.4%) | 3.606/3.718 → 3.456/3.619 | 0.39× |
+
+The median of paired Go CPU changes was +0.1% on mixed, −7.3% on book12,
+−4.1% on book48, −8.8% on book192, −3.7% on realistic12 and −7.5% on
+realistic48. The book gains fall short of the 15–20% goal. The 48/12
+retired-instructions-per-page ratio was 1.102× → 1.098× in Go and
+1.120× → 1.116× in Rust.
+
+The stock `smalldocs.sh 12` runs both rendered 13 pages and 263,429 bytes per
+native arm. One-process CPU seconds were 0.140 → 0.130 in Go and
+0.0927 → 0.0792 in Rust. The mixed batch supplies the repeated comparison.
+
+
+### Rust realistic-book scaling
+
+A separate D1344 Rust build sampled `proc_pid_rusage` at stage boundaries.
+Both realistic sizes took five rounds, with 101 and 394 pages. Total retired
+instructions per page rose from 95.93 million to 106.72 million. The text pass
+accounted for 2.13 million of that increase and footnote flow for 0.42 million.
+
+| Path | Instructions per page at 12 (M) | At 48 (M) |
+|---|---:|---:|
+| Text pass | 32.78 | 34.91 |
+| Footnote flow | 16.54 | 16.96 |
+| Named-frame bands | 4.47 | 4.82 |
+| Link placement | 0.85 | 3.17 |
+| Footnote paint-index copy | 0.05 | 0.21 |
+
+Link placement scans every placement for each rectangle. The measured
+counts were 1,528 rectangles and 4,321 placements at 12 chapters, and
+5,532 rectangles and 17,336 placements at 48. The footnote paint path also
+copies the document's entire paint index per page, from 57,116 cells to
+226,948 cells. These two paths explain about 23% of the per-page increase.
+The text pass and unresolved projection work account for most of the rest.
+
+All 1,314 inventory PDFs matched D1344 byte for byte. Go, Rust, Java, and
+C# agreed for every input. Both realistic books also matched on all four
+hosts before and after. The 12-chapter PDF was 1,139,203 bytes with SHA-256
+`c08f613a10ea6c8178933bca4dae5cb67757670eea7f1115dd814edbfb6d2ea5`.
+The 48-chapter PDF was 4,243,141 bytes with SHA-256
+`9e1bd4f27f5afa413bf6d783891693a0e4c7655314e6658723ca89ea4f589e29`.

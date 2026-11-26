@@ -35,7 +35,7 @@
             [nome.textcursor :refer [tcx-filter tcx-trace tcx-state-begin tcx-state-load
                                      tcx-state-finish tcx-state-read]]
             [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
-                               new-cells]]
+                               new-cells let-scratch cells-reserve]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set cells-append cells-fill blob-u8]]
             [nome.boxtree :refer [bx-marker bx-count bx-at bx-kid bf-el bf-outer
@@ -711,7 +711,8 @@
   (comment "and `text-transform` applied the same way (D890) -- which may")
   (comment "LENGTHEN the text, so it is written into `cps`/`owner` afresh.")
   (comment "Answers 0 for a paragraph whose lines do not count.")
-  (let [^Cells modes (new-cells)
+  (let-scratch paragraph-whitespace [^Cells modes (new-cells)
+        ^Cells collapsed (new-cells) ^Cells from (new-cells) ^Cells collapsed-owners (new-cells)
         ^:mut ^I32 i 0
         ^:mut ^I32 last -1
         ^I32 paragraph-mode (ut-white-space t rows el)
@@ -735,10 +736,10 @@
           (set i (+ i 1))))
     (if (== marked 1)
       (pa-white-space-inline boxes nodes modes raw rawown)
-      (pa-white-space modes raw rawown (new-cells) (new-cells) (new-cells)))
+      (pa-white-space modes raw rawown collapsed from collapsed-owners))
     (if (== (pa-settle boxes kids facts model nodes raw rawown b) 0)
       (return 0))
-    (let [^Cells tts (new-cells)
+    (let-scratch paragraph-transform [^Cells tts (new-cells)
           ^:mut ^I32 j 0
           ^:mut ^I32 tlast -1
           ^:mut ^I32 tmode (tt-none)]
@@ -796,7 +797,7 @@
   (comment "Paragraph `b`'s characters and their boxes (`tp-para-text-of`),")
   (comment "with ::first-line's twins spliced at `cut`. Answers")
   (comment "`tp-para-text-of`'s answer, plus 8 when it had twins.")
-  (let [^Cells raw (new-cells)
+  (let-scratch paragraph-gather [^Cells raw (new-cells)
         ^Cells rawown (new-cells)
         ^Cells twinned (new-cells)
         ^:mut ^I32 any 0
@@ -1027,7 +1028,7 @@
   (comment "every glyph carrying its face (D914). A RUN IS SHAPED A WORD AT A")
   (comment "TIME through `wc` (D1097), the same rows.")
   (cells-drop buf 0) (cells-drop precision 0)
-  (let [^Cells norm (new-cells)
+  (let-scratch paragraph-plain-shape [^Cells norm (new-cells)
         ^Cells unit (new-cells)
         ^Cells ubuf (new-cells)
         ^Cells work (new-cells)
@@ -1229,7 +1230,7 @@
   (comment "with every float beside it.")
   (comment "The lines of each measurement stay in `minlines` and `maxlines`")
   (comment "for `tp-intrinsic-refined`.")
-  (let [^Cells saved (new-cells)
+  (let-scratch paragraph-intrinsic [^Cells saved (new-cells)
         ^I32 at (* b (in-stride))
         ^:mut ^I32 lo 0
         ^:mut ^I32 hi 0
@@ -1520,7 +1521,7 @@
   (comment "a VISUAL PIECE, as is each link's rectangle (D956, bidi S5). A")
   (comment "hidden text box files no row (D889). A hyphenated line draws its")
   (comment "hyphen in the paragraph's face where the line ends (D894).")
-  (let [^I32 size (ul-font-size sizes el root)
+  (let-scratch paragraph-runs [^I32 size (ul-font-size sizes el root)
         ^I32 align (ut-line-alignment t rows nodes el)
         ^I32 rtl (ut-rtl t rows el)
         ^I32 x0 (bm-at model b (bm-edges-inline-start))
@@ -2018,7 +2019,7 @@
       (set el (tf-ancestor-el boxes up b)))
     (if (< el 0)
       (return 0))
-    (let [^:mut ^I32 lh (ul-used-line-height t rows lens sizes el root)
+    (let-scratch paragraph-input [^:mut ^I32 lh (ul-used-line-height t rows lens sizes el root)
           ^Cells cps (new-cells)
           ^Cells owner (new-cells) ^:mut ^I32 gathered 0 ^:mut ^I32 feature-mode 0]
       (if (== (ff-style-active rows) 1) (set feature-mode 1))
@@ -2028,7 +2029,7 @@
         (return 0))
       (set gathered (tp-para-text boxes kids nodes attrs text t rows facts model b el cps owner cut))
       (if (== gathered 0) (return 0))
-      (let [^Cells levels (new-cells)
+      (let-scratch paragraph-shaped [^Cells levels (new-cells)
             ^Cells scripts (new-cells)
             ^Cells chface (new-cells)
             ^Cells csizes (new-cells)
@@ -2043,7 +2044,7 @@
               (if (== (cells-len cps) 0) (return 0))))
         (comment "EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.")
         (tp-script-runs cps scripts)
-        (let [^I32 psize (tp-para-faces boxes nodes t rows sizes faces ff fnm
+        (let-scratch paragraph-spacing [^I32 psize (tp-para-faces boxes nodes t rows sizes faces ff fnm
                                         ftx cover ranges memo cps owner el
                                         pface root bface chface csizes)
               ^I32 upem (tf-upem memo pface)
@@ -2116,7 +2117,7 @@
           (pa-abs-objects cps buf owner facts model)
           (pa-spacing cps buf letters words)
           (fl-date-spacing nodes attrs text el cps buf)
-          (let [^Cells out (new-cells)
+          (let-scratch paragraph-fit [^Cells out (new-cells)
                 ^Cells lx (new-cells)
                 ^Cells painted (new-cells)
                 ^Cells minlines (new-cells)
@@ -2349,7 +2350,7 @@
   (comment "into the model WHERE IT IS `auto` -- or was, before an earlier")
   (comment "pass wrote it (P3.13 S4), which is what breaks layout's circle --")
   (comment "and the glyph runs.")
-  (let [^Cells drops (new-cells)
+  (let-scratch paragraph-lines [^Cells drops (new-cells)
         ^Cells cum (new-cells)
         ^Cells bavail (new-cells)
         ^Cells bstart (new-cells)
@@ -3189,6 +3190,7 @@
     (cells-fill bface n 0)
     (cells-fill seen n -1)
     (cells-fill owidths n 0)
+    (cells-reserve texts (+ (cells-len texts) (* n (tx-stride))))
     (while (< b n)
       (do (cells-push texts -1)
           (cells-push texts 0)

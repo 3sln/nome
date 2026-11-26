@@ -604,6 +604,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var psizes *port.Cells = port.NewCells()
 	var tbands *port.Cells = port.NewCells()
 	var bands *port.Cells = port.NewCells()
+	var rplaced *port.Cells = port.NewCells()
+	var rwindows *port.Cells = port.NewCells()
+	var rnext *port.Cells = port.NewCells()
 	var hist *port.Cells = port.NewCells()
 	var hix *port.Cells = port.NewCells()
 	var pins *port.Cells = port.NewCells()
@@ -799,13 +802,11 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		}
 		// EACH PARAGRAPH'S BANDS from this round's placements, read
 		// through each placement's window (D1015).
-		var rplaced *port.Cells = port.NewCells()
-		var rwindows *port.Cells = port.NewCells()
 		round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced)
 		if flow == 1 {
 			flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, dir, rounds+1, rwindows, origins, bands)
 		} else {
-			round.RdLineWindows(frags, rplaced, lines, heights, model, brk, port.NewCells(), rwindows)
+			round.RdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows)
 			round.RdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands)
 		}
 		// THE BANDS THE NEXT ROUND READS (D1069), with every pin;

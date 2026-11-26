@@ -469,6 +469,12 @@
     "type Cells struct { V []int32 }",
     "type ExecutionContext struct { settings map[int32]int32 limits map[int32]int32 }"
   ],
+  "host/go/port/scratch.go": [
+    "func (frame *ScratchFrame) Release()",
+    "func BorrowScratch(site string, count int) *ScratchFrame",
+    "func CellsReserve(c *Cells, want int32)",
+    "type ScratchFrame struct { Cells []Cells pool chan *ScratchFrame }"
+  ],
   "host/go/resources/resources.go": [
     "Absent = 1",
     "BadURL = 5",

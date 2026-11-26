@@ -4794,6 +4794,7 @@ func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, s
 	// producer needs the page's own size to convert anything under it
 	// and reading it out of the placement list is one fewer argument.
 	port.CellsDrop(placed, 0)
+	port.CellsReserve(placed, fragment.FrCount(frags)*RdFpStride())
 	var n int32 = int32(len(pagefragsV))
 	var p int32 = 0
 	// EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the

@@ -933,6 +933,8 @@ pub fn ep_pages_fields(steps: &mut crate::port::Cells, colours: &mut crate::port
     let zbest: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ztoks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shift: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let aseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -949,9 +951,8 @@ pub fn ep_pages_fields(steps: &mut crate::port::Cells, colours: &mut crate::port
     crate::port::cells_fill(aseen, 256, 0);
     crate::port::cells_fill(kseen, nfaces * gspan, 0);
     while pg < pages {
-        let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let shift: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut at: i32 = 0;
+        crate::port::cells_drop(tape, 0);
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
         svg = ep_lower_page(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limit_budget);
         while at < crate::port::cells_len(tape) {

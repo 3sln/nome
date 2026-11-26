@@ -51,7 +51,7 @@
 (ns nome.textfaces
   (:require [nome.fontfeatures :refer [ff-face-collect ff-face-finish ff-face-legacy]]
             [nome.lang :refer [I32 I64 Blob Blobs Cells blobs-len blobs-at
-                               new-cells i64 i32]]
+                               new-cells cells-reserve i64 i32]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set cells-fill blob-len blob-u8 face-pending]]
             [nome.xref :refer [xr-is-placeholder]]
@@ -1011,6 +1011,7 @@
         ^I32 initial-count (ut-sparse-count rows (us-initial-letter))
         ^Cells em (new-cells)
         ^:mut ^I32 b 0]
+    (cells-reserve out (* n 7))
     (cells-fill em (* (node-count nodes) 7) 0)
     (pa-metric-parents boxes kids nodes parents)
     (tf-box-parents boxes kids up)

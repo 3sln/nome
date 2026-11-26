@@ -993,6 +993,8 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	var zbest *port.Cells = port.NewCells()
 	var ztoks *port.Cells = port.NewCells()
 	var ops *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var shift *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var aseen *port.Cells = port.NewCells()
@@ -1009,9 +1011,8 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	port.CellsFill(aseen, 256, 0)
 	port.CellsFill(kseen, nfaces*gspan, 0)
 	for pg < pages {
-		var tape *port.Cells = port.NewCells()
-		var shift *port.Cells = port.NewCells()
 		var at int32 = 0
+		port.CellsDrop(tape, 0)
 		EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags)
 		svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget)
 		for at < port.CellsLen(tape) {

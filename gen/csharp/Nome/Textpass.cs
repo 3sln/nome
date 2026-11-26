@@ -657,6 +657,9 @@ public static class Textpass {
         // LENGTHEN the text, so it is written into `cps`/`owner` afresh.
         // Answers 0 for a paragraph whose lines do not count.
         nome.Port.Cells modes = nome.Port.NewCells();
+        nome.Port.Cells collapsed = nome.Port.NewCells();
+        nome.Port.Cells from = nome.Port.NewCells();
+        nome.Port.Cells collapsedOwners = nome.Port.NewCells();
         int i = 0;
         int last = -1;
         int paragraphMode = Usedtext.UtWhiteSpace(t, rows, el);
@@ -692,7 +695,7 @@ public static class Textpass {
         if (marked == 1) {
             Para.PaWhiteSpaceInline(boxes, nodes, modes, raw, rawown);
         } else {
-            Para.PaWhiteSpace(modes, raw, rawown, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+            Para.PaWhiteSpace(modes, raw, rawown, collapsed, from, collapsedOwners);
         }
         if (Para.PaSettle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0) {
             return 0;

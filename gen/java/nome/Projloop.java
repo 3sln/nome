@@ -524,6 +524,9 @@ public final class Projloop {
         nome.Port.Cells psizes = nome.Port.newCells();
         nome.Port.Cells tbands = nome.Port.newCells();
         nome.Port.Cells bands = nome.Port.newCells();
+        nome.Port.Cells rplaced = nome.Port.newCells();
+        nome.Port.Cells rwindows = nome.Port.newCells();
+        nome.Port.Cells rnext = nome.Port.newCells();
         nome.Port.Cells hist = nome.Port.newCells();
         nome.Port.Cells hix = nome.Port.newCells();
         nome.Port.Cells pins = nome.Port.newCells();
@@ -719,13 +722,11 @@ public final class Projloop {
             }
             // EACH PARAGRAPH'S BANDS from this round's placements, read
             // through each placement's window (D1015).
-            nome.Port.Cells rplaced = nome.Port.newCells();
-            nome.Port.Cells rwindows = nome.Port.newCells();
             Round.rdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced);
             if (flow == 1) {
                 Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, dir, rounds + 1, rwindows, origins, bands);
             } else {
-                Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, nome.Port.newCells(), rwindows);
+                Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
                 Round.rdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
             }
             // THE BANDS THE NEXT ROUND READS (D1069), with every pin;

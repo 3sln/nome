@@ -1055,6 +1055,7 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 	var parents *port.Cells = port.NewCells()
 	var d int32 = 0
 	var b int32 = 0
+	port.CellsReserve(model, port.CellsLen(model)+(n*tabledata.TdModelStride()))
 	for d < nn {
 		port.CellsPush(present, 0)
 		d += 1

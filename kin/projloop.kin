@@ -530,6 +530,9 @@
         ^Cells psizes (new-cells)
         ^Cells tbands (new-cells)
         ^Cells bands (new-cells)
+        ^Cells rplaced (new-cells)
+        ^Cells rwindows (new-cells)
+        ^Cells rnext (new-cells)
         ^Cells hist (new-cells)
         ^Cells hix (new-cells)
         ^Cells pins (new-cells)
@@ -720,15 +723,12 @@
                     lines psizes broot inline next-room mode dir))
           (comment "EACH PARAGRAPH'S BANDS from this round's placements, read")
           (comment "through each placement's window (D1015).")
-          (let [^Cells rplaced (new-cells)
-                ^Cells rwindows (new-cells)]
-            (rd-placements frags links pagefrags psizes inline next-room
-                           rplaced)
-            (if (== flow 1)
-              (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
-                        track-intr gridcols tracks tables broot inline dir (+ rounds 1) rwindows origins bands)
-              (do (rd-line-windows frags rplaced lines heights model brk (new-cells) rwindows)
-                  (rd-para-bands frags rplaced boxes kids facts model lines rwindows shapes bands))))
+          (rd-placements frags links pagefrags psizes inline next-room rplaced)
+          (if (== flow 1)
+            (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
+                      track-intr gridcols tracks tables broot inline dir (+ rounds 1) rwindows origins bands)
+            (do (rd-line-windows frags rplaced lines heights model brk rnext rwindows)
+                (rd-para-bands frags rplaced boxes kids facts model lines rwindows shapes bands)))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
           (comment "the state's digest is of these.")
           (rd-bands-step bands hist hix pins next frame-cycles)

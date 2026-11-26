@@ -247,6 +247,53 @@
                               (vec (concat [t] (butlast heads) out
                                            (map int (apply str (apply concat words)))))))))
 
+(def ^:private fresh-cells
+  (kl/call {:go "port.NewCells()"
+            :rust "(&mut crate::port::Cells::new())"
+            :java "nome.Port.newCells()"
+            :csharp "nome.Port.NewCells()"}
+           {:tag Cells :arity 0}))
+
+(defn- new-cells [ctx form]
+  (if-let [[frame slot] (::scratch-slot (meta form))]
+    (do (kin/tagged! ctx Cells)
+        (kin/emit! ctx "&" frame ".Cells[" (str slot) "]"))
+    (fresh-cells ctx form)))
+
+(def ^:private reserve-go-cells
+  (kl/call {:go "port.CellsReserve({0}, {1})"} {:arity 2}))
+
+(defn- cells-reserve
+  "Hint a minimum capacity to the Go port. Both operands are pure."
+  [ctx form]
+  (when (= :go (:target ctx))
+    (kl/need! ctx "nome/port")
+    (reserve-go-cells ctx form)))
+
+(defn- let-scratch
+  "A let whose direct new-cells bindings are private scratch for a single
+  function activation. The bindings cannot escape the function. Keep these
+  scopes outside loops because Go returns the buffers on function exit."
+  [ctx [_ site bindings & body]]
+  (if (= :go (:target ctx))
+    (let [pairs (partition 2 bindings)
+          slots (count (filter (fn [[_ init]] (= init '(new-cells))) pairs))
+          frame (str "__" (kin/local-name ctx (symbol (str "scratch-" site))))
+          bindings (loop [result [] slot 0 pairs pairs]
+                     (if-let [[name init] (first pairs)]
+                       (if (= init '(new-cells))
+                         (recur (conj result name (vary-meta init assoc ::scratch-slot [frame slot]))
+                                (inc slot) (rest pairs))
+                         (recur (conj result name init) slot (rest pairs)))
+                       result))
+          key (pr-str (str (:kin/ns ctx) "/" site))
+          indent (kin/indent-of ctx)]
+      (kl/need! ctx "nome/port")
+      (kin/emit! ctx indent frame " := port.BorrowScratch(" key ", " (str slots) ")\n"
+                 indent "defer " frame ".Release()\n")
+      (kin/statement! ctx (list* 'let bindings body)))
+    (kin/statement! ctx (list* 'let bindings body))))
+
 (def vocabulary
   {:namespace 'nome.lang
    :targets #{:rust :go :java :csharp}
@@ -352,11 +399,9 @@
            ;; scratch arena to the top of the loop it serves and `cells-drop`
            ;; it, rather than making one per turn. Rust promotes the
            ;; temporary (`&mut T::new()`), so it may be bound by `let`.
-           'new-cells (kl/call {:go "port.NewCells()"
-                                :rust "(&mut crate::port::Cells::new())"
-                                :java "nome.Port.newCells()"
-                                :csharp "nome.Port.NewCells()"}
-                               {:tag Cells :arity 0})
+           'new-cells new-cells
+           'let-scratch let-scratch
+           'cells-reserve cells-reserve
            ;; ------------------------------------------------ `Bytes` (HK.0)
            ;;
            ;; SIX FORMS: make one, how long, the byte at, push one (its low

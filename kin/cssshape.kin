@@ -1,7 +1,7 @@
 ;; CSS font controls itemize production shaping without changing source text,
 ;; line metrics, font matching, or the default paragraph/word-cache path.
 (ns nome.cssshape
-  (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-at]]
+  (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells let-scratch blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
             [nome.fontfeatures :refer [ff-style ff-word ff-copy ff-set ff-low ff-supported ff-style-active ff-face-active ff-canonical]]
             [nome.usedtext :refer [ut-text-justify ut-from ut-to ut-primary-lang]]
@@ -61,7 +61,7 @@
 
 (defn ^I32 cs-pos-covered [^Blob font ^I32 face ^Cells cps ^I32 script ^I32 rtl
                             ^Cells want ^I32 tag ^:mut ^Cells pd]
-  (let [^Cells base (new-cells) ^Cells variants (new-cells) ^Cells feature-probe (new-cells)
+  (let-scratch position-probe [^Cells base (new-cells) ^Cells variants (new-cells) ^Cells feature-probe (new-cells)
         ^Cells norm (new-cells) ^Cells work (new-cells) ^Cells plan (new-cells)
         ^:mut ^I32 i 0]
     (ff-copy want feature-probe) (ff-set feature-probe tag 0)
@@ -102,7 +102,8 @@
                         ^Blob t ^Cells rows ^Cells memo ^Cells owner ^I32 el
                         ^Cells chface ^Cells sizes ^Cells letters ^Cells scripts
                         ^:mut ^Cells ids ^:mut ^Cells configs]
-  (let [^Cells want (new-cells) ^Cells previous (new-cells) ^Cells low (new-cells) ^Cells key (new-cells)
+  (let-scratch run-configs [^Cells want (new-cells) ^Cells previous (new-cells) ^Cells low (new-cells) ^Cells key (new-cells)
+        ^Cells record (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 last-owner -1 ^:mut ^I32 last-face -1
         ^:mut ^I32 id -1 ^:mut ^I32 last-size -1 ^:mut ^I32 last-space 0 ^:mut ^I32 last-script -1]
     (while (< i (cells-len owner))
@@ -115,7 +116,8 @@
               (if (or (== language 0) (== language 1)) (set lang 16))
               (if (== language 2) (set lang 32)))
             (ff-style t rows memo face oe spacing script want) (ff-canonical want)
-            (let [^Cells record (new-cells) ^:mut ^I32 q 0]
+            (let [^:mut ^I32 q 0]
+              (cells-drop record 0)
               (cells-push record (ff-word t rows oe 139))
               (cells-push record (ff-word t rows oe 140))
               (cells-push record lang) (cells-push record size)
@@ -165,7 +167,7 @@
                       ^I32 end ^I32 script ^I32 rtl ^Cells want ^I32 size
                       ^I32 den ^I32 code ^I32 position ^:mut ^Cells buf
                       ^:mut ^Cells precision ^:mut ^Cells pd ^:mut ^Cells wc]
-  (let [^Cells part (new-cells) ^Cells norm (new-cells) ^Cells work (new-cells)
+  (let-scratch run-emit [^Cells part (new-cells) ^Cells norm (new-cells) ^Cells work (new-cells)
         ^Cells plan (new-cells) ^Cells unit (new-cells) ^Cells ubuf (new-cells)
         ^Cells text (new-cells) ^Cells sizes (new-cells)
         ^I32 begin (sh-buffer-len buf) ^:mut ^I32 i first
@@ -190,7 +192,7 @@
                      ^Blob t ^Cells rows ^I32 el ^I32 caps ^I32 position ^I32 lang
                      ^Cells cps ^Cells levels ^I32 start ^I32 end ^Cells wanted ^I32 character-justify
                      ^:mut ^Cells buf ^:mut ^Cells precision ^:mut ^Cells pd ^:mut ^Cells wc]
-  (let [^Cells want (new-cells) ^Cells segment-want (new-cells)
+  (let-scratch run-shape [^Cells want (new-cells) ^Cells segment-want (new-cells)
         ^Cells raw (new-cells) ^Cells rawmap (new-cells) ^Cells modes (new-cells)
         ^Cells sourceflags (new-cells) ^Cells flags (new-cells)
         ^Cells sub (new-cells) ^Cells source-index (new-cells) ^Cells feature-probe (new-cells)
@@ -261,7 +263,7 @@
                              ^Cells chface ^Cells sizes ^Cells letters ^I32 el ^I32 character-justify
                              ^I32 initial-from ^I32 initial-to
                              ^:mut ^Cells buf ^:mut ^Cells precision ^:mut ^Cells pd ^:mut ^Cells wc]
-  (let [^Cells ids (new-cells) ^Cells configs (new-cells) ^Cells want (new-cells)
+  (let-scratch paragraph-features [^Cells ids (new-cells) ^Cells configs (new-cells) ^Cells want (new-cells)
         ^I32 n (cells-len cps) ^:mut ^I32 start 0]
     (cs-configs boxes nodes attrs text t rows memo owner el chface sizes letters scripts ids configs)
     (cells-drop buf 0) (cells-drop precision 0)

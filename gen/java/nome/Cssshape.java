@@ -160,6 +160,7 @@ public final class Cssshape {
         nome.Port.Cells previous = nome.Port.newCells();
         nome.Port.Cells low = nome.Port.newCells();
         nome.Port.Cells key = nome.Port.newCells();
+        nome.Port.Cells record = nome.Port.newCells();
         int i = 0;
         int lastOwner = -1;
         int lastFace = -1;
@@ -188,8 +189,8 @@ public final class Cssshape {
                 }
                 Fontfeatures.ffStyle(t, rows, memo, face, oe, spacing, script, want);
                 Fontfeatures.ffCanonical(want);
-                nome.Port.Cells record = nome.Port.newCells();
                 int q = 0;
+                nome.Port.cellsDrop(record, 0);
                 nome.Port.cellsPush(record, Fontfeatures.ffWord(t, rows, oe, 139));
                 nome.Port.cellsPush(record, Fontfeatures.ffWord(t, rows, oe, 140));
                 nome.Port.cellsPush(record, lang);

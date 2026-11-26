@@ -747,7 +747,12 @@ func tpParaTextOf(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs 
 	// and `text-transform` applied the same way (D890) -- which may
 	// LENGTHEN the text, so it is written into `cps`/`owner` afresh.
 	// Answers 0 for a paragraph whose lines do not count.
-	var modes *port.Cells = port.NewCells()
+	__scratchParagraphWhitespace := port.BorrowScratch("nome.textpass/paragraph-whitespace", 4)
+	defer __scratchParagraphWhitespace.Release()
+	var modes *port.Cells = &__scratchParagraphWhitespace.Cells[0]
+	var collapsed *port.Cells = &__scratchParagraphWhitespace.Cells[1]
+	var from *port.Cells = &__scratchParagraphWhitespace.Cells[2]
+	var collapsedOwners *port.Cells = &__scratchParagraphWhitespace.Cells[3]
 	var i int32 = 0
 	var last int32 = -1
 	var paragraphMode int32 = usedtext.UtWhiteSpace(t, rows, el)
@@ -783,12 +788,14 @@ func tpParaTextOf(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs 
 	if marked == 1 {
 		para.PaWhiteSpaceInline(boxes, nodes, modes, raw, rawown)
 	} else {
-		para.PaWhiteSpace(modes, raw, rawown, port.NewCells(), port.NewCells(), port.NewCells())
+		para.PaWhiteSpace(modes, raw, rawown, collapsed, from, collapsedOwners)
 	}
 	if para.PaSettle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0 {
 		return 0
 	}
-	var tts *port.Cells = port.NewCells()
+	__scratchParagraphTransform := port.BorrowScratch("nome.textpass/paragraph-transform", 1)
+	defer __scratchParagraphTransform.Release()
+	var tts *port.Cells = &__scratchParagraphTransform.Cells[0]
 	var j int32 = 0
 	var tlast int32 = -1
 	var tmode int32 = casemap.TtNone()
@@ -865,9 +872,11 @@ func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	// Paragraph `b`'s characters and their boxes (`tp-para-text-of`),
 	// with ::first-line's twins spliced at `cut`. Answers
 	// `tp-para-text-of`'s answer, plus 8 when it had twins.
-	var raw *port.Cells = port.NewCells()
-	var rawown *port.Cells = port.NewCells()
-	var twinned *port.Cells = port.NewCells()
+	__scratchParagraphGather := port.BorrowScratch("nome.textpass/paragraph-gather", 3)
+	defer __scratchParagraphGather.Release()
+	var raw *port.Cells = &__scratchParagraphGather.Cells[0]
+	var rawown *port.Cells = &__scratchParagraphGather.Cells[1]
+	var twinned *port.Cells = &__scratchParagraphGather.Cells[2]
 	var any int32 = 0
 	var i int32 = 0
 	var last int32 = -1
@@ -1144,14 +1153,16 @@ func TpParaShapeConfig(faces [][]byte, memo *port.Cells, cps *port.Cells, levels
 	// TIME through `wc` (D1097), the same rows.
 	port.CellsDrop(buf, 0)
 	port.CellsDrop(precision, 0)
-	var norm *port.Cells = port.NewCells()
-	var unit *port.Cells = port.NewCells()
-	var ubuf *port.Cells = port.NewCells()
-	var work *port.Cells = port.NewCells()
-	var plan *port.Cells = port.NewCells()
-	var want *port.Cells = port.NewCells()
-	var part *port.Cells = port.NewCells()
-	var sub *port.Cells = port.NewCells()
+	__scratchParagraphPlainShape := port.BorrowScratch("nome.textpass/paragraph-plain-shape", 8)
+	defer __scratchParagraphPlainShape.Release()
+	var norm *port.Cells = &__scratchParagraphPlainShape.Cells[0]
+	var unit *port.Cells = &__scratchParagraphPlainShape.Cells[1]
+	var ubuf *port.Cells = &__scratchParagraphPlainShape.Cells[2]
+	var work *port.Cells = &__scratchParagraphPlainShape.Cells[3]
+	var plan *port.Cells = &__scratchParagraphPlainShape.Cells[4]
+	var want *port.Cells = &__scratchParagraphPlainShape.Cells[5]
+	var part *port.Cells = &__scratchParagraphPlainShape.Cells[6]
+	var sub *port.Cells = &__scratchParagraphPlainShape.Cells[7]
 	var n int32 = int32(len(cpsV))
 	var start int32 = 0
 	shape.ShDefaultFeatures(want)
@@ -1364,7 +1375,9 @@ func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mod
 	// with every float beside it.
 	// The lines of each measurement stay in `minlines` and `maxlines`
 	// for `tp-intrinsic-refined`.
-	var saved *port.Cells = port.NewCells()
+	__scratchParagraphIntrinsic := port.BorrowScratch("nome.textpass/paragraph-intrinsic", 1)
+	defer __scratchParagraphIntrinsic.Release()
+	var saved *port.Cells = &__scratchParagraphIntrinsic.Cells[0]
 	var at int32 = b * intrinsic.InStride()
 	var lo int32 = 0
 	var hi int32 = 0
@@ -1674,39 +1687,41 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	// a VISUAL PIECE, as is each link's rectangle (D956, bidi S5). A
 	// hidden text box files no row (D889). A hyphenated line draws its
 	// hyphen in the paragraph's face where the line ends (D894).
+	__scratchParagraphRuns := port.BorrowScratch("nome.textpass/paragraph-runs", 28)
+	defer __scratchParagraphRuns.Release()
 	var size int32 = usedlen.UlFontSize(sizes, el, root)
 	var align int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
 	var rtl int32 = usedtext.UtRtl(t, rows, el)
 	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
-	var run *port.Cells = port.NewCells()
-	var vis *port.Cells = port.NewCells()
-	var visall *port.Cells = port.NewCells()
-	var vstart *port.Cells = port.NewCells()
-	var glevels *port.Cells = port.NewCells()
-	var decs *port.Cells = port.NewCells()
-	var strokes *port.Cells = port.NewCells()
-	var metadata *port.Cells = port.NewCells()
-	var ext *port.Cells = port.NewCells()
-	var lext *port.Cells = port.NewCells()
-	var toks *port.Cells = port.NewCells()
-	var prog *port.Cells = port.NewCells()
-	var ops *port.Cells = port.NewCells()
-	var stack *port.Cells = port.NewCells()
-	var ctx *port.Cells = port.NewCells()
-	var col *port.Cells = port.NewCells()
-	var ltop *port.Cells = port.NewCells()
-	var lown *port.Cells = port.NewCells()
-	var lownat *port.Cells = port.NewCells()
-	var cline *port.Cells = port.NewCells()
-	var sfirst *port.Cells = port.NewCells()
-	var slast *port.Cells = port.NewCells()
-	var lheight *port.Cells = port.NewCells()
-	var lbase *port.Cells = port.NewCells()
-	var lbat *port.Cells = port.NewCells()
-	var lbw *port.Cells = port.NewCells()
-	var lbv *port.Cells = port.NewCells()
-	var ellipsisPlan *port.Cells = port.NewCells()
+	var run *port.Cells = &__scratchParagraphRuns.Cells[0]
+	var vis *port.Cells = &__scratchParagraphRuns.Cells[1]
+	var visall *port.Cells = &__scratchParagraphRuns.Cells[2]
+	var vstart *port.Cells = &__scratchParagraphRuns.Cells[3]
+	var glevels *port.Cells = &__scratchParagraphRuns.Cells[4]
+	var decs *port.Cells = &__scratchParagraphRuns.Cells[5]
+	var strokes *port.Cells = &__scratchParagraphRuns.Cells[6]
+	var metadata *port.Cells = &__scratchParagraphRuns.Cells[7]
+	var ext *port.Cells = &__scratchParagraphRuns.Cells[8]
+	var lext *port.Cells = &__scratchParagraphRuns.Cells[9]
+	var toks *port.Cells = &__scratchParagraphRuns.Cells[10]
+	var prog *port.Cells = &__scratchParagraphRuns.Cells[11]
+	var ops *port.Cells = &__scratchParagraphRuns.Cells[12]
+	var stack *port.Cells = &__scratchParagraphRuns.Cells[13]
+	var ctx *port.Cells = &__scratchParagraphRuns.Cells[14]
+	var col *port.Cells = &__scratchParagraphRuns.Cells[15]
+	var ltop *port.Cells = &__scratchParagraphRuns.Cells[16]
+	var lown *port.Cells = &__scratchParagraphRuns.Cells[17]
+	var lownat *port.Cells = &__scratchParagraphRuns.Cells[18]
+	var cline *port.Cells = &__scratchParagraphRuns.Cells[19]
+	var sfirst *port.Cells = &__scratchParagraphRuns.Cells[20]
+	var slast *port.Cells = &__scratchParagraphRuns.Cells[21]
+	var lheight *port.Cells = &__scratchParagraphRuns.Cells[22]
+	var lbase *port.Cells = &__scratchParagraphRuns.Cells[23]
+	var lbat *port.Cells = &__scratchParagraphRuns.Cells[24]
+	var lbw *port.Cells = &__scratchParagraphRuns.Cells[25]
+	var lbv *port.Cells = &__scratchParagraphRuns.Cells[26]
+	var ellipsisPlan *port.Cells = &__scratchParagraphRuns.Cells[27]
 	var ellipsisOnce int32 = 0
 	var ellipsisGlyph int32 = -1
 	var ellipsisX int32 = 0
@@ -2274,9 +2289,11 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if el < 0 {
 		return 0
 	}
+	__scratchParagraphInput := port.BorrowScratch("nome.textpass/paragraph-input", 2)
+	defer __scratchParagraphInput.Release()
 	var lh int32 = usedlen.UlUsedLineHeight(t, rows, lens, sizes, el, root)
-	var cps *port.Cells = port.NewCells()
-	var owner *port.Cells = port.NewCells()
+	var cps *port.Cells = &__scratchParagraphInput.Cells[0]
+	var owner *port.Cells = &__scratchParagraphInput.Cells[1]
 	var gathered int32 = 0
 	var featureMode int32 = 0
 	if fontfeatures.FfStyleActive(rows) == 1 {
@@ -2292,13 +2309,15 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if gathered == 0 {
 		return 0
 	}
-	var levels *port.Cells = port.NewCells()
-	var scripts *port.Cells = port.NewCells()
-	var chface *port.Cells = port.NewCells()
-	var csizes *port.Cells = port.NewCells()
-	var buf *port.Cells = port.NewCells()
-	var precision *port.Cells = port.NewCells()
-	var initial *port.Cells = port.NewCells()
+	__scratchParagraphShaped := port.BorrowScratch("nome.textpass/paragraph-shaped", 7)
+	defer __scratchParagraphShaped.Release()
+	var levels *port.Cells = &__scratchParagraphShaped.Cells[0]
+	var scripts *port.Cells = &__scratchParagraphShaped.Cells[1]
+	var chface *port.Cells = &__scratchParagraphShaped.Cells[2]
+	var csizes *port.Cells = &__scratchParagraphShaped.Cells[3]
+	var buf *port.Cells = &__scratchParagraphShaped.Cells[4]
+	var precision *port.Cells = &__scratchParagraphShaped.Cells[5]
+	var initial *port.Cells = &__scratchParagraphShaped.Cells[6]
 	var pface int32 = textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el)
 	TpParaLevels(boxes, nodes, t, rows, bparents, ubidi, cps, owner, b, el, levels)
 	if port.CellsLen(consumed) > 0 {
@@ -2309,11 +2328,13 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	}
 	// EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
 	TpScriptRuns(cps, scripts)
+	__scratchParagraphSpacing := port.BorrowScratch("nome.textpass/paragraph-spacing", 2)
+	defer __scratchParagraphSpacing.Release()
 	var psize int32 = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes)
 	var upem int32 = textfaces.TfUpem(memo, pface)
 	var nboxes int32 = port.CellsLen(owidths)
-	var letters *port.Cells = port.NewCells()
-	var words *port.Cells = port.NewCells()
+	var letters *port.Cells = &__scratchParagraphSpacing.Cells[0]
+	var words *port.Cells = &__scratchParagraphSpacing.Cells[1]
 	var initialFrom int32 = tpInitialOwner(boxes, nodes, text, t, rows, cps, owner, el, initial)
 	var initialTo int32 = initialFrom
 	var ob int32 = 0
@@ -2413,15 +2434,17 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	para.PaAbsObjects(cps, buf, owner, facts, model)
 	para.PaSpacing(cps, buf, letters, words)
 	formlayout.FlDateSpacing(nodes, attrs, text, el, cps, buf)
-	var out *port.Cells = port.NewCells()
-	var lx *port.Cells = port.NewCells()
-	var painted *port.Cells = port.NewCells()
-	var minlines *port.Cells = port.NewCells()
-	var maxlines *port.Cells = port.NewCells()
-	var controls *port.Cells = port.NewCells()
-	var boundaries *port.Cells = port.NewCells()
+	__scratchParagraphFit := port.BorrowScratch("nome.textpass/paragraph-fit", 8)
+	defer __scratchParagraphFit.Release()
+	var out *port.Cells = &__scratchParagraphFit.Cells[0]
+	var lx *port.Cells = &__scratchParagraphFit.Cells[1]
+	var painted *port.Cells = &__scratchParagraphFit.Cells[2]
+	var minlines *port.Cells = &__scratchParagraphFit.Cells[3]
+	var maxlines *port.Cells = &__scratchParagraphFit.Cells[4]
+	var controls *port.Cells = &__scratchParagraphFit.Cells[5]
+	var boundaries *port.Cells = &__scratchParagraphFit.Cells[6]
 	var avail int32 = port.CellsAt(widths, b)
-	var flts *port.Cells = port.NewCells()
+	var flts *port.Cells = &__scratchParagraphFit.Cells[7]
 	var frtl int32 = usedtext.UtRtl(t, rows, el)
 	var ipct int32 = usedlen.UlPctOf(t, rows, el, usedlen.UlTextIndent())
 	var indent int32 = 0
@@ -2655,10 +2678,12 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	// into the model WHERE IT IS `auto` -- or was, before an earlier
 	// pass wrote it (P3.13 S4), which is what breaks layout's circle --
 	// and the glyph runs.
-	var drops *port.Cells = port.NewCells()
-	var cum *port.Cells = port.NewCells()
-	var bavail *port.Cells = port.NewCells()
-	var bstart *port.Cells = port.NewCells()
+	__scratchParagraphLines := port.BorrowScratch("nome.textpass/paragraph-lines", 4)
+	defer __scratchParagraphLines.Release()
+	var drops *port.Cells = &__scratchParagraphLines.Cells[0]
+	var cum *port.Cells = &__scratchParagraphLines.Cells[1]
+	var bavail *port.Cells = &__scratchParagraphLines.Cells[2]
+	var bstart *port.Cells = &__scratchParagraphLines.Cells[3]
 	var prtl int32 = usedtext.UtRtl(t, rows, el)
 	var i int32 = 0
 	var prev int32 = 0
@@ -3591,6 +3616,7 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	port.CellsFill(bface, n, 0)
 	port.CellsFill(seen, n, -1)
 	port.CellsFill(owidths, n, 0)
+	port.CellsReserve(texts, port.CellsLen(texts)+(n*dlbuild.TxStride()))
 	for b < n {
 		port.CellsPush(texts, -1)
 		port.CellsPush(texts, 0)

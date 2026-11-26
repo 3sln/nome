@@ -900,6 +900,8 @@ public static class Emitloop {
         nome.Port.Cells zbest = nome.Port.NewCells();
         nome.Port.Cells ztoks = nome.Port.NewCells();
         nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells shift = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells aseen = nome.Port.NewCells();
@@ -916,9 +918,8 @@ public static class Emitloop {
         nome.Port.CellsFill(aseen, 256, 0);
         nome.Port.CellsFill(kseen, nfaces * gspan, 0);
         while (pg < pages) {
-            nome.Port.Cells tape = nome.Port.NewCells();
-            nome.Port.Cells shift = nome.Port.NewCells();
             int at = 0;
+            nome.Port.CellsDrop(tape, 0);
             EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
             svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget);
             while (at < nome.Port.CellsLen(tape)) {

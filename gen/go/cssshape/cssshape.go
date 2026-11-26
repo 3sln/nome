@@ -110,12 +110,14 @@ func csCaps(font []byte, script int32, caps int32, want *port.Cells) int32 {
 
 func csPosCovered(font []byte, face int32, cps *port.Cells, script int32, rtl int32, want *port.Cells, tag int32, pd *port.Cells) int32 {
 	cpsV := cps.V
-	var base *port.Cells = port.NewCells()
-	var variants *port.Cells = port.NewCells()
-	var featureProbe *port.Cells = port.NewCells()
-	var norm *port.Cells = port.NewCells()
-	var work *port.Cells = port.NewCells()
-	var plan *port.Cells = port.NewCells()
+	__scratchPositionProbe := port.BorrowScratch("nome.cssshape/position-probe", 6)
+	defer __scratchPositionProbe.Release()
+	var base *port.Cells = &__scratchPositionProbe.Cells[0]
+	var variants *port.Cells = &__scratchPositionProbe.Cells[1]
+	var featureProbe *port.Cells = &__scratchPositionProbe.Cells[2]
+	var norm *port.Cells = &__scratchPositionProbe.Cells[3]
+	var work *port.Cells = &__scratchPositionProbe.Cells[4]
+	var plan *port.Cells = &__scratchPositionProbe.Cells[5]
 	var i int32 = 0
 	fontfeatures.FfCopy(want, featureProbe)
 	fontfeatures.FfSet(featureProbe, tag, 0)
@@ -184,10 +186,13 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 	chfaceV := chface.V
 	sizesV := sizes.V
 	lettersV := letters.V
-	var want *port.Cells = port.NewCells()
-	var previous *port.Cells = port.NewCells()
-	var low *port.Cells = port.NewCells()
-	var key *port.Cells = port.NewCells()
+	__scratchRunConfigs := port.BorrowScratch("nome.cssshape/run-configs", 5)
+	defer __scratchRunConfigs.Release()
+	var want *port.Cells = &__scratchRunConfigs.Cells[0]
+	var previous *port.Cells = &__scratchRunConfigs.Cells[1]
+	var low *port.Cells = &__scratchRunConfigs.Cells[2]
+	var key *port.Cells = &__scratchRunConfigs.Cells[3]
+	var record *port.Cells = &__scratchRunConfigs.Cells[4]
 	var i int32 = 0
 	var lastOwner int32 = -1
 	var lastFace int32 = -1
@@ -216,8 +221,8 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 			}
 			fontfeatures.FfStyle(t, rows, memo, face, oe, spacing, script, want)
 			fontfeatures.FfCanonical(want)
-			var record *port.Cells = port.NewCells()
 			var q int32 = 0
+			port.CellsDrop(record, 0)
 			port.CellsPush(record, fontfeatures.FfWord(t, rows, oe, 139))
 			port.CellsPush(record, fontfeatures.FfWord(t, rows, oe, 140))
 			port.CellsPush(record, lang)
@@ -299,14 +304,16 @@ func csEnd(flags *port.Cells, start int32) int32 {
 func csEmit(font []byte, face int32, sub *port.Cells, sourceIndex *port.Cells, first int32, end int32, script int32, rtl int32, want *port.Cells, size int32, den int32, code int32, position int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
 	subV := sub.V
 	sourceIndexV := sourceIndex.V
-	var part *port.Cells = port.NewCells()
-	var norm *port.Cells = port.NewCells()
-	var work *port.Cells = port.NewCells()
-	var plan *port.Cells = port.NewCells()
-	var unit *port.Cells = port.NewCells()
-	var ubuf *port.Cells = port.NewCells()
-	var text *port.Cells = port.NewCells()
-	var sizes *port.Cells = port.NewCells()
+	__scratchRunEmit := port.BorrowScratch("nome.cssshape/run-emit", 8)
+	defer __scratchRunEmit.Release()
+	var part *port.Cells = &__scratchRunEmit.Cells[0]
+	var norm *port.Cells = &__scratchRunEmit.Cells[1]
+	var work *port.Cells = &__scratchRunEmit.Cells[2]
+	var plan *port.Cells = &__scratchRunEmit.Cells[3]
+	var unit *port.Cells = &__scratchRunEmit.Cells[4]
+	var ubuf *port.Cells = &__scratchRunEmit.Cells[5]
+	var text *port.Cells = &__scratchRunEmit.Cells[6]
+	var sizes *port.Cells = &__scratchRunEmit.Cells[7]
 	var begin int32 = shape.ShBufferLen(buf)
 	var i int32 = first
 	var scaled int32 = CsSize(size, code)
@@ -340,16 +347,18 @@ func csEmit(font []byte, face int32, sub *port.Cells, sourceIndex *port.Cells, f
 
 func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int32, t []byte, rows *port.Cells, el int32, caps int32, position int32, lang int32, cps *port.Cells, levels *port.Cells, start int32, end int32, wanted *port.Cells, characterJustify int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
 	cpsV := cps.V
-	var want *port.Cells = port.NewCells()
-	var segmentWant *port.Cells = port.NewCells()
-	var raw *port.Cells = port.NewCells()
-	var rawmap *port.Cells = port.NewCells()
-	var modes *port.Cells = port.NewCells()
-	var sourceflags *port.Cells = port.NewCells()
-	var flags *port.Cells = port.NewCells()
-	var sub *port.Cells = port.NewCells()
-	var sourceIndex *port.Cells = port.NewCells()
-	var featureProbe *port.Cells = port.NewCells()
+	__scratchRunShape := port.BorrowScratch("nome.cssshape/run-shape", 10)
+	defer __scratchRunShape.Release()
+	var want *port.Cells = &__scratchRunShape.Cells[0]
+	var segmentWant *port.Cells = &__scratchRunShape.Cells[1]
+	var raw *port.Cells = &__scratchRunShape.Cells[2]
+	var rawmap *port.Cells = &__scratchRunShape.Cells[3]
+	var modes *port.Cells = &__scratchRunShape.Cells[4]
+	var sourceflags *port.Cells = &__scratchRunShape.Cells[5]
+	var flags *port.Cells = &__scratchRunShape.Cells[6]
+	var sub *port.Cells = &__scratchRunShape.Cells[7]
+	var sourceIndex *port.Cells = &__scratchRunShape.Cells[8]
+	var featureProbe *port.Cells = &__scratchRunShape.Cells[9]
 	var i int32 = start
 	var posSynth int32 = 0
 	var posTag int32 = 0
@@ -468,9 +477,11 @@ func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	levelsV := levels.V
 	chfaceV := chface.V
 	sizesV := sizes.V
-	var ids *port.Cells = port.NewCells()
-	var configs *port.Cells = port.NewCells()
-	var want *port.Cells = port.NewCells()
+	__scratchParagraphFeatures := port.BorrowScratch("nome.cssshape/paragraph-features", 3)
+	defer __scratchParagraphFeatures.Release()
+	var ids *port.Cells = &__scratchParagraphFeatures.Cells[0]
+	var configs *port.Cells = &__scratchParagraphFeatures.Cells[1]
+	var want *port.Cells = &__scratchParagraphFeatures.Cells[2]
 	var n int32 = int32(len(cpsV))
 	var start int32 = 0
 	csConfigs(boxes, nodes, attrs, text, t, rows, memo, owner, el, chface, sizes, letters, scripts, ids, configs)

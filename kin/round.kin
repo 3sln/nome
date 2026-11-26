@@ -36,7 +36,7 @@
   (:require [nome.layoutplans :refer [mp-address mp-flags mp-eval mp-base mp-owned mp-has mp-stretch mp-inline mp-block]]
             [nome.modelmeta :refer [mm-head-at mm-set-base-at]]
             [nome.aspectratio :refer [ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
-            [nome.lang :refer [I32 Cells new-cells]]
+            [nome.lang :refer [I32 Cells new-cells cells-reserve]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-fill limit-of limit-breach]]
             [nome.dom :refer [node-count node-at nf-parent]]
@@ -4656,6 +4656,7 @@
   (comment "producer needs the page's own size to convert anything under it")
   (comment "and reading it out of the placement list is one fewer argument.")
   (cells-drop placed 0)
+  (cells-reserve placed (* (fr-count frags) (rd-fp-stride)))
   (let [^I32 n (cells-len pagefrags)
         ^:mut ^I32 p 0]
     (comment "EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the")

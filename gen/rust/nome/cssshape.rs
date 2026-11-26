@@ -169,6 +169,7 @@ pub(crate) fn cs_configs(boxes: &mut crate::port::Cells, nodes: &mut crate::port
     let previous: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let low: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let record: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     let mut last_owner: i32 = -1;
     let mut last_face: i32 = -1;
@@ -197,8 +198,8 @@ pub(crate) fn cs_configs(boxes: &mut crate::port::Cells, nodes: &mut crate::port
             }
             ff_style(t, rows, memo, face, oe, spacing, script, want);
             ff_canonical(want);
-            let record: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let mut q: i32 = 0;
+            crate::port::cells_drop(record, 0);
             crate::port::cells_push(record, ff_word(t, rows, oe, 139));
             crate::port::cells_push(record, ff_word(t, rows, oe, 140));
             crate::port::cells_push(record, lang);

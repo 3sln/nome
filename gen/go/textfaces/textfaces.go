@@ -1357,6 +1357,7 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 	var initialCount int32 = usedtext.UtSparseCount(rows, usedtext.UsInitialLetter())
 	var em *port.Cells = port.NewCells()
 	var b int32 = 0
+	port.CellsReserve(out, n*7)
 	port.CellsFill(em, dom.NodeCount(nodes)*7, 0)
 	para.PaMetricParents(boxes, kids, nodes, parents)
 	TfBoxParents(boxes, kids, up)

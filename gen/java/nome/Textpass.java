@@ -657,6 +657,9 @@ public final class Textpass {
         // LENGTHEN the text, so it is written into `cps`/`owner` afresh.
         // Answers 0 for a paragraph whose lines do not count.
         nome.Port.Cells modes = nome.Port.newCells();
+        nome.Port.Cells collapsed = nome.Port.newCells();
+        nome.Port.Cells from = nome.Port.newCells();
+        nome.Port.Cells collapsedOwners = nome.Port.newCells();
         int i = 0;
         int last = -1;
         int paragraphMode = Usedtext.utWhiteSpace(t, rows, el);
@@ -692,7 +695,7 @@ public final class Textpass {
         if (marked == 1) {
             Para.paWhiteSpaceInline(boxes, nodes, modes, raw, rawown);
         } else {
-            Para.paWhiteSpace(modes, raw, rawown, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+            Para.paWhiteSpace(modes, raw, rawown, collapsed, from, collapsedOwners);
         }
         if (Para.paSettle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0) {
             return 0;
