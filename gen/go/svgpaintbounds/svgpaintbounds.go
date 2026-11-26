@@ -60,13 +60,20 @@ func sbUnion(matrix *port.Cells, bounds *port.Cells, out *port.Cells) int32 {
 	return 1
 }
 
-func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
+func sbBounds(tape *port.Cells, w int32, h int32, tight int32, out *port.Cells) int32 {
 	tapeV := tape.V
 	port.CellsDrop(out, 0)
-	port.CellsPush(out, 0)
-	port.CellsPush(out, 0)
-	port.CellsPush(out, w)
-	port.CellsPush(out, h)
+	if tight == 1 {
+		port.CellsPush(out, 134217728)
+		port.CellsPush(out, 134217728)
+		port.CellsPush(out, -134217728)
+		port.CellsPush(out, -134217728)
+	} else {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, w)
+		port.CellsPush(out, h)
+	}
 	var stack *port.Cells = port.NewCells()
 	var at int32 = 0
 	port.CellsPush(stack, 65536)
@@ -164,15 +171,17 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 				return 0
 			}
 			svgasset.SaCopy(tape, at+2+header+maskCount, total-header-maskCount, content)
-			if SbPaintBounds(content, displaylist.DlArg(tape, at, 0), displaylist.DlArg(tape, at, 1), localBounds) == 0 {
+			if sbBounds(content, displaylist.DlArg(tape, at, 0), displaylist.DlArg(tape, at, 1), tight, localBounds) == 0 {
 				return 0
 			}
-			for field < 4 {
-				port.CellsPush(pathBounds, port.CellsAt(localBounds, field)*16)
-				field += 1
-			}
-			if sbUnion(matrix, pathBounds, out) == 0 {
-				return 0
+			if (tight == 0) || ((port.CellsAt(localBounds, 0) < port.CellsAt(localBounds, 2)) && (port.CellsAt(localBounds, 1) < port.CellsAt(localBounds, 3))) {
+				for field < 4 {
+					port.CellsPush(pathBounds, port.CellsAt(localBounds, field)*16)
+					field += 1
+				}
+				if sbUnion(matrix, pathBounds, out) == 0 {
+					return 0
+				}
 			}
 		}
 		if ((op == 34) || (op == 35)) || (op == displaylist.DlEmbeddedImage()) {
@@ -202,4 +211,12 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 		return 0
 	}
 	return 1
+}
+
+func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
+	return sbBounds(tape, w, h, 0, out)
+}
+
+func SbInkBounds(tape *port.Cells, out *port.Cells) int32 {
+	return sbBounds(tape, 0, 0, 1, out)
 }

@@ -429,6 +429,33 @@ public static class Rasterdl {
         }
         return 0;
     }
+    internal static int RdlMaskImage(int id, int width, int height, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells matrix, int w, int h, int depth, nome.Port.Cells image, nome.Port.Cells budget) {
+        nome.Port.Cells command = nome.Port.NewCells();
+        Displaylist.DlPutImage(command, id, 0, 0, width, height);
+        Surface.SuNewBudget(image, w, h, budget);
+        return RdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, nome.Port.NewCells(), -1, 255, 0, depth, image, budget);
+    }
+    internal static int RdlJoinMasked(nome.Port.Cells dst, nome.Port.Cells src, nome.Port.Cells mask, int kind, nome.Port.Cells clips, int clip, int alpha, int blend) {
+        if (clip < 0) {
+            return Surface.SuThrough(dst, src, mask, 0, 0, alpha, kind, blend, 3);
+        }
+        int w = Surface.SuWidth(src);
+        int h = Surface.SuHeight(src);
+        int y = 0;
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                int sa = Surface.SuGet(src, x, y, 3);
+                int c = Surface.SuMul(RdlClip(clips, clip, (y * w) + x), Surface.SuMaskAt(mask, x, y, kind));
+                if ((sa > 0) && (c > 0)) {
+                    RdlPut(dst, x, y, Filtermath.FmPack(Surface.SuUnpremul(Surface.SuGet(src, x, y, 0), sa), Surface.SuUnpremul(Surface.SuGet(src, x, y, 1), sa), Surface.SuUnpremul(Surface.SuGet(src, x, y, 2), sa), sa), c, blend, alpha);
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
     internal static int RdlIsClip(int op) {
         if ((op == 4) || (op == 12)) {
             return 1;
@@ -628,7 +655,48 @@ public static class Rasterdl {
                     return -1;
                 }
             }
-            if ((op == 21) || (op == 31) || (op == 37) || (op == 41)) {
+            if (op == 21) {
+                int imageId = Displaylist.DlArg(tape, at, 0);
+                int maskId = Displaylist.DlArg(tape, at, 1);
+                int iw = Displaylist.DlArg(tape, at, 2);
+                int ih = Displaylist.DlArg(tape, at, 3);
+                nome.Port.Cells image = nome.Port.NewCells();
+                nome.Port.Cells mask = nome.Port.NewCells();
+                int kind = 0;
+                if (Displaylist.DlLen(tape, at) == 5) {
+                    if (Displaylist.DlArg(tape, at, 4) == 0) {
+                        kind = 1;
+                    }
+                }
+                if (RdlMaskImage(imageId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, budget) < 0) {
+                    return -1;
+                }
+                if (RdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, budget) < 0) {
+                    return -1;
+                }
+                RdlJoinMasked(pixels, image, mask, kind, clips, clip, alpha, blend);
+            }
+            if (op == 41) {
+                int stop = Filterraster.FrMatch(tape, next, end, 41, 42);
+                int maskId = Displaylist.DlArg(tape, at, 0);
+                int maskKind = 1 - Displaylist.DlArg(tape, at, 1);
+                nome.Port.Cells image = nome.Port.NewCells();
+                nome.Port.Cells mask = nome.Port.NewCells();
+                if ((stop < 0) || (maskId < 0) || (maskId >= (nome.Port.CellsLen(rows) / 13))) {
+                    return -1;
+                }
+                int iw = nome.Port.CellsAt(rows, (maskId * 13) + 2);
+                int ih = nome.Port.CellsAt(rows, (maskId * 13) + 3);
+                if (RdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, budget) < 0) {
+                    return -1;
+                }
+                if (RdlWalk(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, budget) < 0) {
+                    return -1;
+                }
+                RdlJoinMasked(pixels, image, mask, maskKind, clips, clip, alpha, blend);
+                next = Displaylist.DlNext(tape, stop);
+            }
+            if ((op == 31) || (op == 37)) {
                 return -1;
             }
             at = next;

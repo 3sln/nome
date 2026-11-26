@@ -31,7 +31,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
-            [nome.props :refer [prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -382,8 +382,10 @@
 (defn ^:pub ^I32 us-hyphenate-limit-lines [] (return 188))
 (defn ^:pub ^I32 us-hyphenate-limit-zone [] (return 189))
 (defn ^:pub ^I32 us-quotes [] (return 190))
-(defn ^:pub ^I32 ut-extra-count [] (return 58))
+(defn ^:pub ^I32 us-backdrop-filter [] (return 191))
+(defn ^:pub ^I32 ut-extra-count [] (return 59))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
+  (if (== field 58) (return (prop-backdrop-filter)))
   (if (== field 57) (return (prop-quotes)))
   (if (== field 54) (return (prop-hyphenate-character)))
   (if (== field 55) (return (prop-hyphenate-limit-lines)))
@@ -490,7 +492,9 @@
    (if (< prop (prop-font-variant-east-asian))
     (if (< prop (prop-font-kerning))
      (if (< prop (prop-font-feature-settings))
-      (do (if (== prop (prop-box-shadow)) (return 15)) (return -1))
+      (do (if (== prop (prop-box-shadow)) (return 15))
+          (if (== prop (prop-backdrop-filter)) (return 58))
+          (return -1))
       (do (if (== prop (prop-font-feature-settings)) (return 8)) (return -1)))
      (if (< prop (prop-font-variant-alternates))
       (do (if (== prop (prop-font-kerning)) (return 3)) (return -1))
@@ -694,15 +698,18 @@
 
 (defn ^:pub ^I32 ut-sparse-push-presence [^:mut ^Cells rows ^I32 start ^I32 count]
   ;; Appends the table over the `count` rows at `start`.
-  (let [^I32 at (cells-len rows) ^:mut ^I32 i 0]
+  (let [^I32 at (cells-len rows) ^:mut ^I32 i 0 ^:mut ^I32 backdrop 0]
     (while (< i (ut-sparse-width))
       (do (cells-push rows 0) (set i (+ i 1))))
     (set i 0)
     (while (< i count)
       (let [^I32 k (- (cells-at rows (+ (+ start (* i 5)) 1)) (ut-sparse-base))]
         (if (and (>= k 0) (< k (ut-sparse-width)))
-          (cells-set rows (+ at k) (+ (cells-at rows (+ at k)) 1)))
-        (set i (+ i 1)))))
+          (cells-set rows (+ at k) (+ (cells-at rows (+ at k)) 1))
+          (if (== k (ut-sparse-width)) (set backdrop (+ backdrop 1))))
+        (set i (+ i 1))))
+    ;; Keep the original presence table byte-for-byte when there is no backdrop.
+    (if (> backdrop 0) (cells-push rows backdrop)))
   (return 0))
 
 (defn ^:pub ^I32 ut-sparse-count [^Cells rows ^I32 slot]
@@ -710,9 +717,12 @@
   ;; -1 when it has one without the table (or `slot` is outside it).
   (let [^I32 end (ut-sparse-end rows) ^I32 k (- slot (ut-sparse-base))]
     (if (< end 0) (return 0))
-    (if (!= (- (- (cells-len rows) 3) end) (ut-sparse-width)) (return -1))
-    (if (or (< k 0) (>= k (ut-sparse-width))) (return -1))
-    (return (cells-at rows (+ end k)))))
+    (let [^I32 width (- (- (cells-len rows) 3) end)]
+      (if (== width (ut-sparse-width))
+        (if (== slot (us-backdrop-filter)) (return 0))
+        (if (!= width (+ (ut-sparse-width) 1)) (return -1)))
+      (if (or (< k 0) (>= k width)) (return -1))
+      (return (cells-at rows (+ end k))))))
 
 (defn ^:pub ^I32 ut-dense-len [^Cells rows]
   (let [^I32 n (cells-len rows)]

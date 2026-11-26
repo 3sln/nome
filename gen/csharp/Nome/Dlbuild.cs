@@ -2771,6 +2771,10 @@ public static class Dlbuild {
                             Displaylist.DlPutOwner(tape, box);
                         }
                     }
+                    if ((phase == Paint.PaBgColor()) && (filterPrograms == 1) && (Shadowvalue.SvHas(radii, box, Filtervalue.FvBackdropRecord()) == 1)) {
+                        DbOutline(radii, colours, borders, box, Clip.CpBorder(), x, y, w, h, path, quad);
+                        wrote += Filtervalue.FvPutBackdrop(radii, box, x, y, w, h, path, tape);
+                    }
                     if ((shadowSliced == 0) && ((phase == Paint.PaBgColor()) && (shadowStart < nome.Port.CellsLen(radii)))) {
                         wrote += DbShadows(radii, colours, borders, box, 0, x, y, w, h, path, quad, tape);
                     }
@@ -2848,6 +2852,10 @@ public static class Dlbuild {
                     // does not neither is written.
                     if (phase == Paint.PaGroupBegin()) {
                         nome.Port.CellsPush(groupStarts, nome.Port.CellsLen(tape));
+                        if ((filterPrograms == 1) && (Shadowvalue.SvHas(radii, box, Filtervalue.FvBackdropRecord()) == 1)) {
+                            nome.Port.CellsPush(tape, Displaylist.DlBackdropRoot());
+                            nome.Port.CellsPush(tape, 0);
+                        }
                         if ((BgGroupParam(colours, box) != 255) || ((Clipeffect.HcStart(images) < 0) && (Maskeffect.HmStart(images) < 0))) {
                             Displaylist.DlPutGroup(tape, BgGroupParam(colours, box));
                         }
@@ -2860,6 +2868,10 @@ public static class Dlbuild {
                         }
                         if ((BgGroupParam(colours, box) != 255) || ((Clipeffect.HcStart(images) < 0) && (Maskeffect.HmStart(images) < 0))) {
                             Displaylist.DlPutUngroup(tape);
+                        }
+                        if ((filterPrograms == 1) && (Shadowvalue.SvHas(radii, box, Filtervalue.FvBackdropRecord()) == 1)) {
+                            nome.Port.CellsPush(tape, Displaylist.DlUnbackdropRoot());
+                            nome.Port.CellsPush(tape, 0);
                         }
                         if (nome.Port.CellsLen(groupStarts) > 0) {
                             int first = nome.Port.CellsAt(groupStarts, nome.Port.CellsLen(groupStarts) - 1);

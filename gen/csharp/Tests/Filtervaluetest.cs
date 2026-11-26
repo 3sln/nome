@@ -66,8 +66,8 @@ public static class Filtervaluetest {
         nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "no grayscale prefix survives");
         nome.Port.AssertEq(FiltersRead(nome.Port.TextBlob("brightness(-1)"), @out), 0, "negative scalar invalid");
         nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "no partial instruction");
-        nome.Port.AssertEq(FiltersRead(nome.Port.TextBlob("grayscale(1) blur(2px)"), @out), 0, "general blur separately parked");
-        nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "unsupported full list stays unadmitted");
+        nome.Port.AssertEq(FiltersRead(nome.Port.TextBlob("grayscale(1) blur(-2px)"), @out), 0, "negative standard deviation invalid");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "invalid full list stays unadmitted");
     }
     [Xunit.Fact]
     public static void TestFiltersSolidColorUsesNonlinearSrgb() {
@@ -456,5 +456,57 @@ public static class Filtervaluetest {
             }
             mode += 1;
         }
+    }
+    [Xunit.Fact]
+    public static void TestFiltersBlurLengthIsAStandardDeviation() {
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.AssertEq(FiltersRead(nome.Port.TextBlob("blur(2px) blur()"), @out), 1, "blur admits a nonnegative length");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 9, "blur operation");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 128, "two CSS pixels are the sigma in layout units");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 6), 0, "empty blur uses zero sigma");
+        nome.Port.AssertEq(FiltersRead(nome.Port.TextBlob("blur(5%)"), @out), 0, "percentages are invalid");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "failed list emits no instructions");
+    }
+    [Xunit.Fact]
+    public static void TestBackdropPresenceHasAnOptionalTail() {
+        nome.Port.Cells legacy = nome.Port.NewCells();
+        nome.Port.Cells enabled = nome.Port.NewCells();
+        nome.Port.CellsPush(legacy, 0);
+        nome.Port.CellsPush(legacy, Usedtext.UsFilter());
+        nome.Port.CellsPush(legacy, 0);
+        nome.Port.CellsPush(legacy, 1);
+        nome.Port.CellsPush(legacy, 0);
+        Usedtext.UtSparsePushPresence(legacy, 0, 1);
+        nome.Port.CellsPush(legacy, 0);
+        nome.Port.CellsPush(legacy, 1);
+        nome.Port.CellsPush(legacy, -1156001);
+        nome.Port.AssertEq(nome.Port.CellsLen(legacy), Usedtext.UtSparseWidth() + 8, "the original table keeps its width");
+        nome.Port.AssertEq(Usedtext.UtSparseCount(legacy, Usedtext.UsFilter()), 1, "old stored filter counts still read");
+        nome.Port.AssertEq(Usedtext.UtSparseCount(legacy, Usedtext.UsBackdropFilter()), 0, "a legacy table has no backdrop");
+        nome.Port.CellsPush(enabled, 0);
+        nome.Port.CellsPush(enabled, Usedtext.UsBackdropFilter());
+        nome.Port.CellsPush(enabled, 0);
+        nome.Port.CellsPush(enabled, 1);
+        nome.Port.CellsPush(enabled, 0);
+        Usedtext.UtSparsePushPresence(enabled, 0, 1);
+        nome.Port.CellsPush(enabled, 0);
+        nome.Port.CellsPush(enabled, 1);
+        nome.Port.CellsPush(enabled, -1156001);
+        nome.Port.AssertEq(nome.Port.CellsLen(enabled), Usedtext.UtSparseWidth() + 9, "a backdrop adds one count");
+        nome.Port.AssertEq(Usedtext.UtSparseCount(enabled, Usedtext.UsBackdropFilter()), 1, "the backdrop count is indexed");
+    }
+    [Xunit.Fact]
+    public static void TestNativeFormRecordIsNotAFilterProgram() {
+        nome.Port.Cells records = nome.Port.NewCells();
+        nome.Port.CellsPush(records, 0);
+        nome.Port.CellsPush(records, 5);
+        nome.Port.CellsPush(records, 7);
+        nome.Port.CellsPush(records, 0);
+        nome.Port.CellsPush(records, 0);
+        nome.Port.CellsPush(records, -16777216);
+        nome.Port.CellsPush(records, -16777216);
+        nome.Port.CellsPush(records, 0);
+        nome.Port.CellsPush(records, Shadowvalue.SvMagic());
+        nome.Port.AssertEq(Filtervalue.FvPrograms(records), 0, "native form records do not enable filtering");
     }
 }

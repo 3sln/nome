@@ -79,9 +79,14 @@ use the source-color path. Recursion, stop/program growth and finite-coordinate
 admission are bounded. These restrictions concern sampled composites, not
 ordinary opaque native color-matrix paint.
 
-General `blur()` is parked; there is no implicit unbounded whole-page raster.
-`backdrop-filter` is parked because PDF has no direct backdrop sampling primitive.
-URL filter graphs and other SVG filter primitives remain separate work.
+D1343 adds a separate 96 dpi fallback for CSS `blur()` and
+`backdrop-filter` using the prepared display-list rasteriser. Blur bounds
+follow the source ink and kernel support. Backdrop bounds follow the
+element's rounded border box and sample preceding paint. The 512-sample
+plane described above still applies to the D1186 sampled composites.
+URL filter graphs and standalone SVG filter primitives remain open.
+The CSS rules are in [Filter Effects 1](https://www.w3.org/TR/filter-effects-1/#funcdef-filter-blur)
+and [Filter Effects 2](https://drafts.csswg.org/filter-effects-2/#BackdropFilterProperty).
 
 ## Evidence
 

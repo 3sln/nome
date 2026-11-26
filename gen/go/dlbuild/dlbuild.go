@@ -2960,6 +2960,10 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 						displaylist.DlPutOwner(tape, box)
 					}
 				}
+				if (phase == paint.PaBgColor()) && (filterPrograms == 1) && (shadowvalue.SvHas(radii, box, filtervalue.FvBackdropRecord()) == 1) {
+					dbOutline(radii, colours, borders, box, clip.CpBorder(), x, y, w, h, path, quad)
+					wrote += filtervalue.FvPutBackdrop(radii, box, x, y, w, h, path, tape)
+				}
 				if (shadowSliced == 0) && ((phase == paint.PaBgColor()) && (shadowStart < port.CellsLen(radii))) {
 					wrote += dbShadows(radii, colours, borders, box, 0, x, y, w, h, path, quad, tape)
 				}
@@ -3037,6 +3041,10 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				// does not neither is written.
 				if phase == paint.PaGroupBegin() {
 					port.CellsPush(groupStarts, port.CellsLen(tape))
+					if (filterPrograms == 1) && (shadowvalue.SvHas(radii, box, filtervalue.FvBackdropRecord()) == 1) {
+						port.CellsPush(tape, displaylist.DlBackdropRoot())
+						port.CellsPush(tape, 0)
+					}
 					if (BgGroupParam(colours, box) != 255) || ((clipeffect.HcStart(images) < 0) && (maskeffect.HmStart(images) < 0)) {
 						displaylist.DlPutGroup(tape, BgGroupParam(colours, box))
 					}
@@ -3049,6 +3057,10 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					}
 					if (BgGroupParam(colours, box) != 255) || ((clipeffect.HcStart(images) < 0) && (maskeffect.HmStart(images) < 0)) {
 						displaylist.DlPutUngroup(tape)
+					}
+					if (filterPrograms == 1) && (shadowvalue.SvHas(radii, box, filtervalue.FvBackdropRecord()) == 1) {
+						port.CellsPush(tape, displaylist.DlUnbackdropRoot())
+						port.CellsPush(tape, 0)
 					}
 					if port.CellsLen(groupStarts) > 0 {
 						var first int32 = port.CellsAt(groupStarts, port.CellsLen(groupStarts)-1)

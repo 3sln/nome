@@ -14,6 +14,7 @@ use crate::nome::inflate::*;
 use crate::nome::pdfdl::*;
 use crate::nome::props::*;
 use crate::nome::shadowraster::*;
+use crate::nome::shadowvalue::*;
 use crate::nome::surface::*;
 use crate::nome::usedtext::*;
 
@@ -78,8 +79,8 @@ fn test_filters_invalid_or_parked_tail_never_applies_a_prefix() {
     crate::port::assert_eq(crate::port::cells_len(out), 0, "no grayscale prefix survives");
     crate::port::assert_eq(filters_read(&crate::port::text_blob("brightness(-1)")[..], out), 0, "negative scalar invalid");
     crate::port::assert_eq(crate::port::cells_len(out), 0, "no partial instruction");
-    crate::port::assert_eq(filters_read(&crate::port::text_blob("grayscale(1) blur(2px)")[..], out), 0, "general blur separately parked");
-    crate::port::assert_eq(crate::port::cells_len(out), 0, "unsupported full list stays unadmitted");
+    crate::port::assert_eq(filters_read(&crate::port::text_blob("grayscale(1) blur(-2px)")[..], out), 0, "negative standard deviation invalid");
+    crate::port::assert_eq(crate::port::cells_len(out), 0, "invalid full list stays unadmitted");
 }
 #[test]
 fn test_filters_solid_color_uses_nonlinear_srgb() {
@@ -468,4 +469,56 @@ fn test_filters_sampling_projection_ignores_program_and_inversion_bits() {
         }
         mode += 1;
     }
+}
+#[test]
+fn test_filters_blur_length_is_a_standard_deviation() {
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(filters_read(&crate::port::text_blob("blur(2px) blur()")[..], out), 1, "blur admits a nonnegative length");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 9, "blur operation");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 128, "two CSS pixels are the sigma in layout units");
+    crate::port::assert_eq(crate::port::cells_at(out, 6), 0, "empty blur uses zero sigma");
+    crate::port::assert_eq(filters_read(&crate::port::text_blob("blur(5%)")[..], out), 0, "percentages are invalid");
+    crate::port::assert_eq(crate::port::cells_len(out), 0, "failed list emits no instructions");
+}
+#[test]
+fn test_backdrop_presence_has_an_optional_tail() {
+    let legacy: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let enabled: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(legacy, 0);
+    crate::port::cells_push(legacy, us_filter());
+    crate::port::cells_push(legacy, 0);
+    crate::port::cells_push(legacy, 1);
+    crate::port::cells_push(legacy, 0);
+    ut_sparse_push_presence(legacy, 0, 1);
+    crate::port::cells_push(legacy, 0);
+    crate::port::cells_push(legacy, 1);
+    crate::port::cells_push(legacy, -1156001);
+    crate::port::assert_eq(crate::port::cells_len(legacy), ut_sparse_width() + 8, "the original table keeps its width");
+    crate::port::assert_eq(ut_sparse_count(legacy, us_filter()), 1, "old stored filter counts still read");
+    crate::port::assert_eq(ut_sparse_count(legacy, us_backdrop_filter()), 0, "a legacy table has no backdrop");
+    crate::port::cells_push(enabled, 0);
+    crate::port::cells_push(enabled, us_backdrop_filter());
+    crate::port::cells_push(enabled, 0);
+    crate::port::cells_push(enabled, 1);
+    crate::port::cells_push(enabled, 0);
+    ut_sparse_push_presence(enabled, 0, 1);
+    crate::port::cells_push(enabled, 0);
+    crate::port::cells_push(enabled, 1);
+    crate::port::cells_push(enabled, -1156001);
+    crate::port::assert_eq(crate::port::cells_len(enabled), ut_sparse_width() + 9, "a backdrop adds one count");
+    crate::port::assert_eq(ut_sparse_count(enabled, us_backdrop_filter()), 1, "the backdrop count is indexed");
+}
+#[test]
+fn test_native_form_record_is_not_a_filter_program() {
+    let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(records, 0);
+    crate::port::cells_push(records, 5);
+    crate::port::cells_push(records, 7);
+    crate::port::cells_push(records, 0);
+    crate::port::cells_push(records, 0);
+    crate::port::cells_push(records, -16777216);
+    crate::port::cells_push(records, -16777216);
+    crate::port::cells_push(records, 0);
+    crate::port::cells_push(records, sv_magic());
+    crate::port::assert_eq(fv_programs(records), 0, "native form records do not enable filtering");
 }

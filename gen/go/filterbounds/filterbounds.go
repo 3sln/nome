@@ -69,10 +69,14 @@ func fbBox(matrix *port.Cells, x int32, y int32, w int32, h int32, bounds *port.
 	return 0
 }
 
-func FbPaint(source *port.Cells, w int32, h int32, faces [][]byte, rows *port.Cells, bounds *port.Cells) int32 {
+func fbBounds(source *port.Cells, w int32, h int32, tight int32, faces [][]byte, rows *port.Cells, bounds *port.Cells) int32 {
 	sourceV := source.V
 	rowsV := rows.V
-	if svgpaintbounds.SbPaintBounds(source, w, h, bounds) == 0 {
+	if tight == 1 {
+		if svgpaintbounds.SbInkBounds(source, bounds) == 0 {
+			return -1
+		}
+	} else if svgpaintbounds.SbPaintBounds(source, w, h, bounds) == 0 {
 		return -1
 	}
 	var stack *port.Cells = port.NewCells()
@@ -132,9 +136,20 @@ func FbPaint(source *port.Cells, w int32, h int32, faces [][]byte, rows *port.Ce
 				return -1
 			}
 		}
+		if (tight == 1) && ((op == 6) || (op == 32)) {
+			if fbBox(matrix, displaylist.DlArg(source, p, 1), displaylist.DlArg(source, p, 2), displaylist.DlArg(source, p, 3), displaylist.DlArg(source, p, 4), bounds) < 0 {
+				return -1
+			}
+		}
 		if (op == 1) || ((op == 2) || (op == 29)) {
 			var ink *port.Cells = port.NewCells()
-			if shadowraster.SrInkBounds(source, p, next, faces, 0, 0, 0, ink) == 1 {
+			var found int32 = 0
+			if tight == 1 {
+				found = shadowraster.SrInkRect(source, p, next, faces, 0, 0, ink)
+			} else {
+				found = shadowraster.SrInkBounds(source, p, next, faces, 0, 0, 0, ink)
+			}
+			if found == 1 {
 				if fbBox(matrix, port.CellsAt(ink, 0), port.CellsAt(ink, 1), port.CellsAt(ink, 2), port.CellsAt(ink, 3), bounds) < 0 {
 					return -1
 				}
@@ -143,4 +158,12 @@ func FbPaint(source *port.Cells, w int32, h int32, faces [][]byte, rows *port.Ce
 		p = displaylist.DlNext(source, p)
 	}
 	return 0
+}
+
+func FbPaint(source *port.Cells, w int32, h int32, faces [][]byte, rows *port.Cells, bounds *port.Cells) int32 {
+	return fbBounds(source, w, h, 0, faces, rows, bounds)
+}
+
+func FbInk(source *port.Cells, faces [][]byte, rows *port.Cells, bounds *port.Cells) int32 {
+	return fbBounds(source, 0, 0, 1, faces, rows, bounds)
 }

@@ -50,12 +50,19 @@ public final class Svgpaintbounds {
         }
         return 1;
     }
-    public static int sbPaintBounds(nome.Port.Cells tape, int w, int h, nome.Port.Cells out) {
+    public static int sbBounds(nome.Port.Cells tape, int w, int h, int tight, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
-        nome.Port.cellsPush(out, 0);
-        nome.Port.cellsPush(out, 0);
-        nome.Port.cellsPush(out, w);
-        nome.Port.cellsPush(out, h);
+        if (tight == 1) {
+            nome.Port.cellsPush(out, 134217728);
+            nome.Port.cellsPush(out, 134217728);
+            nome.Port.cellsPush(out, -134217728);
+            nome.Port.cellsPush(out, -134217728);
+        } else {
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, w);
+            nome.Port.cellsPush(out, h);
+        }
         nome.Port.Cells stack = nome.Port.newCells();
         int at = 0;
         nome.Port.cellsPush(stack, 65536);
@@ -153,15 +160,17 @@ public final class Svgpaintbounds {
                     return 0;
                 }
                 Svgasset.saCopy(tape, at + 2 + header + maskCount, total - header - maskCount, content);
-                if (sbPaintBounds(content, Displaylist.dlArg(tape, at, 0), Displaylist.dlArg(tape, at, 1), localBounds) == 0) {
+                if (sbBounds(content, Displaylist.dlArg(tape, at, 0), Displaylist.dlArg(tape, at, 1), tight, localBounds) == 0) {
                     return 0;
                 }
-                while (field < 4) {
-                    nome.Port.cellsPush(pathBounds, nome.Port.cellsAt(localBounds, field) * 16);
-                    field += 1;
-                }
-                if (sbUnion(matrix, pathBounds, out) == 0) {
-                    return 0;
+                if ((tight == 0) || ((nome.Port.cellsAt(localBounds, 0) < nome.Port.cellsAt(localBounds, 2)) && (nome.Port.cellsAt(localBounds, 1) < nome.Port.cellsAt(localBounds, 3)))) {
+                    while (field < 4) {
+                        nome.Port.cellsPush(pathBounds, nome.Port.cellsAt(localBounds, field) * 16);
+                        field += 1;
+                    }
+                    if (sbUnion(matrix, pathBounds, out) == 0) {
+                        return 0;
+                    }
                 }
             }
             if (((op == 34) || (op == 35)) || (op == Displaylist.dlEmbeddedImage())) {
@@ -191,5 +200,11 @@ public final class Svgpaintbounds {
             return 0;
         }
         return 1;
+    }
+    public static int sbPaintBounds(nome.Port.Cells tape, int w, int h, nome.Port.Cells out) {
+        return sbBounds(tape, w, h, 0, out);
+    }
+    public static int sbInkBounds(nome.Port.Cells tape, nome.Port.Cells out) {
+        return sbBounds(tape, 0, 0, 1, out);
     }
 }

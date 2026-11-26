@@ -977,4 +977,13 @@ public final class Displaylist {
     public static int dlMaskPop() {
         return 42;
     }
+    public static int dlBackdrop() {
+        return 49;
+    }
+    public static int dlBackdropRoot() {
+        return 50;
+    }
+    public static int dlUnbackdropRoot() {
+        return 51;
+    }
 }

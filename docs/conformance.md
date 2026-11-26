@@ -35,6 +35,18 @@ backend. An opaque blue child occludes a red fill inside a group with alpha
 blue and alpha values of 64 at the half-pixel edge, with zero red
 contribution. The gate pins these surface values in Go, Rust, Java and C#.
 
+## CSS filter raster fallback
+
+A positive CSS blur emits a sampled image and a PDF soft mask. The engine
+fixture checks the halo outside the original red rectangle and transparent
+pixels beyond the kernel. Two pixels of standard deviation produce a
+34 by 30 image around a 16 by 12 source. The 96 dpi fallback preserves
+native text for extraction and keeps zero-radius source paint as vectors.
+
+Backdrop fixtures check the blend between earlier red and blue areas before
+a later green element draws, the isolation of paint outside the nearest
+opacity root, and grayscale of a captured red surface.
+
 ## Fixtures and tolerances
 
 Local seeds cover tables, floats, multicol, grid and wrapped-flex fragmentation,

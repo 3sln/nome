@@ -7,6 +7,7 @@ import (
 	"nome/boxtree"
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/displaylist"
 	"nome/dom"
 	"nome/kwtable"
 	"nome/lu"
@@ -68,13 +69,16 @@ func FvActive(t []byte, rows *port.Cells, el int32) int32 {
 	if el < 0 {
 		return 0
 	}
-	return shadowvalue.SvActive(t, rows, el, usedtext.UsFilter())
+	if shadowvalue.SvActive(t, rows, el, usedtext.UsFilter()) == 1 {
+		return 1
+	}
+	return shadowvalue.SvActive(t, rows, el, usedtext.UsBackdropFilter())
 }
 
-func FvEnabled(rows *port.Cells) int32 {
+func fvEnabledSlot(rows *port.Cells, field int32) int32 {
 	rowsV := rows.V
 	var n int32 = int32(len(rowsV))
-	var known int32 = usedtext.UtSparseCount(rows, usedtext.UsFilter())
+	var known int32 = usedtext.UtSparseCount(rows, field)
 	if known >= 0 {
 		if known > 0 {
 			return 1
@@ -86,7 +90,7 @@ func FvEnabled(rows *port.Cells) int32 {
 		if rowsV[n-1] == -1156001 {
 			var p int32 = rowsV[n-3]
 			for p < usedtext.UtSparseEnd(rows) {
-				if rowsV[p+1] == usedtext.UsFilter() {
+				if rowsV[p+1] == field {
 					return 1
 				}
 				p += 5
@@ -94,6 +98,13 @@ func FvEnabled(rows *port.Cells) int32 {
 		}
 	}
 	return 0
+}
+
+func FvEnabled(rows *port.Cells) int32 {
+	if fvEnabledSlot(rows, usedtext.UsFilter()) == 1 {
+		return 1
+	}
+	return fvEnabledSlot(rows, usedtext.UsBackdropFilter())
 }
 
 func FvRead(t []byte, from int32, to int32, current int32, context *port.Cells, out *port.Cells) int32 {
@@ -142,7 +153,7 @@ func FvRead(t []byte, from int32, to int32, current int32, context *port.Cells, 
 			var dx int32 = 0
 			var dy int32 = 0
 			var color int32 = 0
-			if (kind < 0) || (kind == 9) {
+			if kind < 0 {
 				port.CellsDrop(out, 0)
 				return 0
 			}
@@ -180,7 +191,13 @@ func FvRead(t []byte, from int32, to int32, current int32, context *port.Cells, 
 					return 0
 				}
 				value = cssvalues.MathValue(stack)
-				if kind == 3 {
+				if kind == 9 {
+					if (value < 0) || ((sort != cssvalues.EvLength()) && ((sort != cssvalues.EvNumber()) || (value != 0))) {
+						port.CellsDrop(out, 0)
+						return 0
+					}
+					amount = value
+				} else if kind == 3 {
 					if (sort != cssvalues.EvAngle()) && ((sort != cssvalues.EvNumber()) || (value != 0)) {
 						port.CellsDrop(out, 0)
 						return 0
@@ -194,7 +211,7 @@ func FvRead(t []byte, from int32, to int32, current int32, context *port.Cells, 
 					var divisor int64 = int64(1000000)
 					amount = int32(((int64(value) * int64(65536)) + (divisor / int64(2))) / divisor)
 				}
-			} else if kind == 3 {
+			} else if (kind == 3) || (kind == 9) {
 				amount = 0
 			}
 			if ((kind == 0) || (kind == 1)) || ((kind == 4) || (kind == 7)) {
@@ -217,8 +234,41 @@ func FvRead(t []byte, from int32, to int32, current int32, context *port.Cells, 
 	return 1
 }
 
+func FvBackdropRecord() int32 {
+	return 10
+}
+
+func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, el int32, box int32, field int32, effect int32, program *port.Cells, ctx *port.Cells, rgba *port.Cells, merged *port.Cells) int32 {
+	if shadowvalue.SvActive(t, rows, el, field) == 0 {
+		return 0
+	}
+	var from int32 = usedtext.UtFrom(t, rows, el, field)
+	var to int32 = usedtext.UtTo(t, rows, el, field)
+	var current int32 = -16777216
+	if from >= to {
+		return 0
+	}
+	cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, field), root), root, 0, 0, 0, 0, vw, vh, 0)
+	if usedtext.UtColourWord(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), ctx, rgba, el, usedtext.UsColor()) == cssvalues.CkRgba() {
+		current = shadowvalue.SvPack(rgba)
+	}
+	if FvRead(t, from, to, current, ctx, program) == 0 {
+		return 0
+	}
+	var q int32 = 0
+	for q < port.CellsLen(program) {
+		port.CellsPush(merged, box)
+		port.CellsPush(merged, effect)
+		fvCopy(program, q, q+5, merged)
+		q += 5
+	}
+	return 1
+}
+
 func FvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, radii *port.Cells) int32 {
-	if FvEnabled(rows) == 0 {
+	var filter int32 = fvEnabledSlot(rows, usedtext.UsFilter())
+	var backdrop int32 = fvEnabledSlot(rows, usedtext.UsBackdropFilter())
+	if (filter == 0) && (backdrop == 0) {
 		return 0
 	}
 	var start int32 = shadowvalue.SvStart(radii)
@@ -240,23 +290,11 @@ func FvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 		}
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText()) {
-			var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsFilter())
-			var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsFilter())
-			var current int32 = -16777216
-			if (from < to) && (FvActive(t, rows, el) == 1) {
-				cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsFilter()), root), root, 0, 0, 0, 0, vw, vh, 0)
-				if usedtext.UtColourWord(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), ctx, rgba, el, usedtext.UsColor()) == cssvalues.CkRgba() {
-					current = shadowvalue.SvPack(rgba)
-				}
-				if FvRead(t, from, to, current, ctx, program) == 1 {
-					var q int32 = 0
-					for q < port.CellsLen(program) {
-						port.CellsPush(merged, b)
-						port.CellsPush(merged, 4)
-						fvCopy(program, q, q+5, merged)
-						q += 5
-					}
-				}
+			if filter == 1 {
+				fvBuildBox(t, rows, sizes, root, vw, vh, el, b, usedtext.UsFilter(), 4, program, ctx, rgba, merged)
+			}
+			if backdrop == 1 {
+				fvBuildBox(t, rows, sizes, root, vw, vh, el, b, usedtext.UsBackdropFilter(), FvBackdropRecord(), program, ctx, rgba, merged)
 			}
 		}
 		b += 1
@@ -309,12 +347,45 @@ func FvPushBox(radii *port.Cells, box int32, tape *port.Cells) int32 {
 	return 1
 }
 
+func FvPutBackdrop(radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, tape *port.Cells) int32 {
+	radiiV := radii.V
+	pathV := path.V
+	var start int32 = shadowvalue.SvStart(radii)
+	var last int32 = shadowvalue.SvLast(radii, box)
+	var first int32 = last
+	var program *port.Cells = port.NewCells()
+	for (first >= start) && (radiiV[first] == box) {
+		first -= 7
+	}
+	first += 7
+	for first <= last {
+		if (radiiV[first+1] == FvBackdropRecord()) && ((radiiV[first+2] != 9) || (radiiV[first+3] > 0)) {
+			fvCopy(radii, first+2, first+7, program)
+		}
+		first += 7
+	}
+	if port.CellsLen(program) == 0 {
+		return 0
+	}
+	port.CellsPush(tape, displaylist.DlBackdrop())
+	port.CellsPush(tape, 5+port.CellsLen(program)+int32(len(pathV)))
+	port.CellsPush(tape, x)
+	port.CellsPush(tape, y)
+	port.CellsPush(tape, w)
+	port.CellsPush(tape, h)
+	port.CellsPush(tape, port.CellsLen(program)/5)
+	fvCopy(program, 0, port.CellsLen(program), tape)
+	fvCopy(path, 0, int32(len(pathV)), tape)
+	return 1
+}
+
 func FvPrograms(radii *port.Cells) int32 {
 	radiiV := radii.V
 	var start int32 = shadowvalue.SvStart(radii)
 	var p int32 = start
 	for (p + 6) < (int32(len(radiiV)) - 2) {
-		if radiiV[p+1] == 4 {
+		var kind int32 = radiiV[p+1]
+		if (kind == 4) || (kind == FvBackdropRecord()) {
 			return 1
 		}
 		p += 7

@@ -936,3 +936,9 @@
 ;; consumer retains ordinary group ownership/StructParents for the content.
 (defn ^:pub ^I32 dl-mask-push [] (return 41))
 (defn ^:pub ^I32 dl-mask-pop [] (return 42))
+
+;; A backdrop request carries its border box, an ordered filter program and
+;; the rounded clip path. Root markers bracket the paint used by descendants.
+(defn ^:pub ^I32 dl-backdrop [] (return 49))
+(defn ^:pub ^I32 dl-backdrop-root [] (return 50))
+(defn ^:pub ^I32 dl-unbackdrop-root [] (return 51))

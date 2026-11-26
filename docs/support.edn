@@ -66,11 +66,11 @@
    :status "partial" :note "Unscrolled print scrollport constraints; varying named-page and vertical fragmented coverage remains bounded."
    :refs ["D1185" "docs/research/css-sticky-print.md"]}
   {:name "Filters" :properties "filter"
-   :status "partial" :note "Color functions, opacity and drop-shadow; general blur(), backdrop-filter and URL filter graphs remain parked."
-   :refs ["D1186" "ROADMAP.md#parking-lot" "docs/research/css-filters.md"]}
+   :status "partial" :note "Color functions, opacity, drop-shadow and CSS blur(); SVG URL filter graphs remain open."
+   :refs ["D1186" "D1343" "docs/research/css-filters.md"]}
   {:name "Backdrop filters" :properties "backdrop-filter"
-   :status "unsupported" :note "Recognized grammar has no production backdrop filter painter."
-   :refs ["D1186" "ROADMAP.md#parking-lot" "docs/research/css-filters.md"]}
+   :status "partial" :note "CSS functions over a bounded backdrop at 96 dpi, clipped to the rounded border box."
+   :refs ["D1343" "SPEC.md"]}
   {:name "Animation and transitions" :properties "animation(-.*)?|transition(-.*)?"
    :status "unsupported" :note "Static document engine: no animation timeline or script execution."
    :refs ["SPEC.md#4-no-script-stated-as-a-boundary"]}

@@ -15529,6 +15529,43 @@ func main() {
 
     }
 
+    if filter == "" || strings.Contains("raster filter: source halo, backdrop and zero", filter) {
+        eng := nomeapi.New(nomeapi.NewConfig())
+        frame := `<!doctype html><style>html,body{margin:0}div{position:absolute}</style>`
+        medium := nomeapi.Medium{Inline:40*64, FirstRoom:32*64, NextRoom:32*64}
+        render := func(markup string) (*pdfImage, *pdfImage) {
+            return splitImages(imagesOf(eng.Render(frame+markup,medium)))
+        }
+        _, shape := render(`<div style="left:12px;top:12px;width:16px;height:12px;background:red;filter:blur(2px)"></div>`)
+        halo := shape != nil && strings.Contains(shape.dict,"/Width 34") &&
+            strings.Contains(shape.dict,"/Height 30") && len(shape.plain) == 34*30 &&
+            shape.plain[34*15+8] > 0 && shape.plain[34*15+8] < 128 &&
+            shape.plain[34*15+17] > 240 && shape.plain[0] == 0
+        check("raster filter: source halo", fmt.Sprint(halo), "true")
+        colour, mask := render(`<div style="width:20px;height:30px;background:red"></div><div style="left:20px;width:20px;height:30px;background:blue"></div><div style="left:8px;top:6px;width:24px;height:12px;border-radius:3px;backdrop-filter:blur(2px)"></div><div style="left:19px;top:10px;width:2px;height:2px;background:lime"></div>`)
+        softened := false
+        if colour != nil && mask != nil && len(colour.plain) == 24*12*3 &&
+            len(mask.plain) == 24*12 && strings.Contains(colour.dict,"/Width 24") {
+            v := (6*24+11)*3
+            softened = bytes.Equal(colour.plain[:3], []byte{255,0,0}) &&
+                bytes.Equal(colour.plain[3*23:3*24], []byte{0,0,255}) &&
+                colour.plain[v] > colour.plain[v+2] && colour.plain[v] < 255 &&
+                colour.plain[v+3] < colour.plain[v+5] && colour.plain[v+5] < 255 &&
+                colour.plain[v+1] == 0 && colour.plain[v+4] == 0 && mask.plain[6*24+11] == 255
+        }
+        check("raster filter: backdrop blurs earlier paint only", fmt.Sprint(softened), "true")
+        colour, mask = render(`<div style="width:40px;height:30px;background:red"></div><div style="inset:0;opacity:.5"><div style="left:8px;top:6px;width:24px;height:12px;backdrop-filter:blur(2px)"></div></div>`)
+        isolated := mask != nil && len(mask.plain) == 24*12 && bytes.Equal(mask.plain,make([]byte,24*12))
+        check("raster filter: nearest backdrop root stops capture", fmt.Sprint(isolated), "true")
+        colour, mask = render(`<div style="width:40px;height:30px;background:red"></div><div style="left:8px;top:6px;width:24px;height:12px;backdrop-filter:grayscale(1)"></div>`)
+        gray := colour != nil && len(colour.plain) == 24*12*3 && bytes.Equal(colour.plain[:3],[]byte{54,54,54})
+        check("raster filter: backdrop color functions use the captured pixels", fmt.Sprint(gray), "true")
+        colour, mask = render(`<div style="width:16px;height:12px;background:red;filter:blur(0)"></div>`)
+        check("raster filter: zero keeps the native path", fmt.Sprint(colour == nil && mask == nil), "true")
+        colour, mask = render(`<input type=date value=2026-10-27>`)
+        check("raster filter: static form stays vector", fmt.Sprint(colour == nil && mask == nil), "true")
+    }
+
     // D1186: Filter Effects1 6.1/13.1. Expectations are independent
     // sRGB formulae in filterinput/cases.json, cross-checked in Chrome print.
     {

@@ -429,6 +429,33 @@ public final class Rasterdl {
         }
         return 0;
     }
+    public static int rdlMaskImage(int id, int width, int height, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells matrix, int w, int h, int depth, nome.Port.Cells image, nome.Port.Cells budget) {
+        nome.Port.Cells command = nome.Port.newCells();
+        Displaylist.dlPutImage(command, id, 0, 0, width, height);
+        Surface.suNewBudget(image, w, h, budget);
+        return rdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, nome.Port.newCells(), -1, 255, 0, depth, image, budget);
+    }
+    public static int rdlJoinMasked(nome.Port.Cells dst, nome.Port.Cells src, nome.Port.Cells mask, int kind, nome.Port.Cells clips, int clip, int alpha, int blend) {
+        if (clip < 0) {
+            return Surface.suThrough(dst, src, mask, 0, 0, alpha, kind, blend, 3);
+        }
+        int w = Surface.suWidth(src);
+        int h = Surface.suHeight(src);
+        int y = 0;
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                int sa = Surface.suGet(src, x, y, 3);
+                int c = Surface.suMul(rdlClip(clips, clip, (y * w) + x), Surface.suMaskAt(mask, x, y, kind));
+                if ((sa > 0) && (c > 0)) {
+                    rdlPut(dst, x, y, Filtermath.fmPack(Surface.suUnpremul(Surface.suGet(src, x, y, 0), sa), Surface.suUnpremul(Surface.suGet(src, x, y, 1), sa), Surface.suUnpremul(Surface.suGet(src, x, y, 2), sa), sa), c, blend, alpha);
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
     public static int rdlIsClip(int op) {
         if ((op == 4) || (op == 12)) {
             return 1;
@@ -628,7 +655,48 @@ public final class Rasterdl {
                     return -1;
                 }
             }
-            if ((op == 21) || (op == 31) || (op == 37) || (op == 41)) {
+            if (op == 21) {
+                int imageId = Displaylist.dlArg(tape, at, 0);
+                int maskId = Displaylist.dlArg(tape, at, 1);
+                int iw = Displaylist.dlArg(tape, at, 2);
+                int ih = Displaylist.dlArg(tape, at, 3);
+                nome.Port.Cells image = nome.Port.newCells();
+                nome.Port.Cells mask = nome.Port.newCells();
+                int kind = 0;
+                if (Displaylist.dlLen(tape, at) == 5) {
+                    if (Displaylist.dlArg(tape, at, 4) == 0) {
+                        kind = 1;
+                    }
+                }
+                if (rdlMaskImage(imageId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, budget) < 0) {
+                    return -1;
+                }
+                if (rdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, budget) < 0) {
+                    return -1;
+                }
+                rdlJoinMasked(pixels, image, mask, kind, clips, clip, alpha, blend);
+            }
+            if (op == 41) {
+                int stop = Filterraster.frMatch(tape, next, end, 41, 42);
+                int maskId = Displaylist.dlArg(tape, at, 0);
+                int maskKind = 1 - Displaylist.dlArg(tape, at, 1);
+                nome.Port.Cells image = nome.Port.newCells();
+                nome.Port.Cells mask = nome.Port.newCells();
+                if ((stop < 0) || (maskId < 0) || (maskId >= (nome.Port.cellsLen(rows) / 13))) {
+                    return -1;
+                }
+                int iw = nome.Port.cellsAt(rows, (maskId * 13) + 2);
+                int ih = nome.Port.cellsAt(rows, (maskId * 13) + 3);
+                if (rdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, budget) < 0) {
+                    return -1;
+                }
+                if (rdlWalk(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, budget) < 0) {
+                    return -1;
+                }
+                rdlJoinMasked(pixels, image, mask, maskKind, clips, clip, alpha, blend);
+                next = Displaylist.dlNext(tape, stop);
+            }
+            if ((op == 31) || (op == 37)) {
                 return -1;
             }
             at = next;

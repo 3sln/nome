@@ -2010,6 +2010,10 @@ func PropContainerName() int32 {
 	return 139
 }
 
+func PropBackdropFilter() int32 {
+	return 20
+}
+
 func PropExtensionStart() int32 {
 	return 510
 }

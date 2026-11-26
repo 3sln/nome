@@ -2,7 +2,7 @@
  (:require [nome.lang :refer [I32 Blob Cells new-blobs]]
            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
            [nome.port :refer [cells-at cells-len cells-push cells-set blob-len]]
-           [nome.filtervalue :refer [fv-read fv-push fv-pop]]
+           [nome.filtervalue :refer [fv-read fv-push fv-pop fv-programs]]
            [nome.filtermath :refer [fm-color fm-pack fm-component fm-run]]
            [nome.filterresource :refer [fi-rgb fi-run]]
            [nome.filtergradient :refer [fg-map fg-run]]
@@ -10,11 +10,13 @@
            [nome.filterraster :refer [fr-render]]
            [nome.filterpaint :refer [fc-resolve]]
            [nome.pdfdl :refer [pd-image-sampling]]
+           [nome.shadowvalue :refer [sv-magic]]
            [nome.shadowraster :refer [sr-zlib]]
            [nome.inflate :refer [iz-zlib-limit]]
            [nome.surface :refer [su-get]]
            [nome.displaylist :refer [dl-put-fill dl-put-group dl-put-ungroup dl-put-image]]
-           [nome.usedtext :refer [ut-extra-prop ut-extra-field ut-slot-count]]
+           [nome.usedtext :refer [ut-extra-prop ut-extra-field ut-slot-count us-filter us-backdrop-filter
+                                  ut-sparse-count ut-sparse-push-presence ut-sparse-width]]
            [nome.props :refer [prop-filter]]
            [nome.cssvalues :refer [ctx-fill]]
            [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
@@ -61,8 +63,8 @@
   (assert-eq (cells-len out) 0 "no grayscale prefix survives")
   (assert-eq (filters-read (text-blob "brightness(-1)") out) 0 "negative scalar invalid")
   (assert-eq (cells-len out) 0 "no partial instruction")
-  (assert-eq (filters-read (text-blob "grayscale(1) blur(2px)") out) 0 "general blur separately parked")
-  (assert-eq (cells-len out) 0 "unsupported full list stays unadmitted")))
+  (assert-eq (filters-read (text-blob "grayscale(1) blur(-2px)") out) 0 "negative standard deviation invalid")
+  (assert-eq (cells-len out) 0 "invalid full list stays unadmitted")))
 (deftest test-filters-solid-color-uses-nonlinear-srgb
  (let [^I32 input (fm-pack 200 80 40 255)]
   (assert-eq (fm-color 0 65536 input) (fm-pack 103 103 103 255) "weighted sRGB gray")
@@ -255,3 +257,36 @@
            (assert-eq (pd-image-sampling rows 0) mode "sampler independent of filter program and inversion")
            (set invert (+ invert 1)))) (set offset (+ offset 1))))
     (set mode (+ mode 1))))))
+
+(deftest test-filters-blur-length-is-a-standard-deviation
+ (let [^Cells out (new-cells)]
+  (assert-eq (filters-read (text-blob "blur(2px) blur()") out) 1 "blur admits a nonnegative length")
+  (assert-eq (cells-at out 0) 9 "blur operation")
+  (assert-eq (cells-at out 1) 128 "two CSS pixels are the sigma in layout units")
+  (assert-eq (cells-at out 6) 0 "empty blur uses zero sigma")
+  (assert-eq (filters-read (text-blob "blur(5%)") out) 0 "percentages are invalid")
+  (assert-eq (cells-len out) 0 "failed list emits no instructions")))
+
+(deftest test-backdrop-presence-has-an-optional-tail
+ (let [^Cells legacy (new-cells) ^Cells enabled (new-cells)]
+  (cells-push legacy 0) (cells-push legacy (us-filter))
+  (cells-push legacy 0) (cells-push legacy 1) (cells-push legacy 0)
+  (ut-sparse-push-presence legacy 0 1)
+  (cells-push legacy 0) (cells-push legacy 1) (cells-push legacy -1156001)
+  (assert-eq (cells-len legacy) (+ (ut-sparse-width) 8) "the original table keeps its width")
+  (assert-eq (ut-sparse-count legacy (us-filter)) 1 "old stored filter counts still read")
+  (assert-eq (ut-sparse-count legacy (us-backdrop-filter)) 0 "a legacy table has no backdrop")
+  (cells-push enabled 0) (cells-push enabled (us-backdrop-filter))
+  (cells-push enabled 0) (cells-push enabled 1) (cells-push enabled 0)
+  (ut-sparse-push-presence enabled 0 1)
+  (cells-push enabled 0) (cells-push enabled 1) (cells-push enabled -1156001)
+  (assert-eq (cells-len enabled) (+ (ut-sparse-width) 9) "a backdrop adds one count")
+  (assert-eq (ut-sparse-count enabled (us-backdrop-filter)) 1 "the backdrop count is indexed")))
+
+(deftest test-native-form-record-is-not-a-filter-program
+ (let [^Cells records (new-cells)]
+  (cells-push records 0) (cells-push records 5) (cells-push records 7)
+  (cells-push records 0) (cells-push records 0)
+  (cells-push records -16777216) (cells-push records -16777216)
+  (cells-push records 0) (cells-push records (sv-magic))
+  (assert-eq (fv-programs records) 0 "native form records do not enable filtering")))

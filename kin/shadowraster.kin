@@ -97,7 +97,7 @@
  (if (< v 0) (return (- 0 (quot (+ (- 0 v) 3) 4)))) (return (quot v 4)))
 (defn ^I32 sr-ceil4 [^I32 v]
  (if (< v 0) (return (- 0 (quot (- 0 v) 4)))) (return (quot (+ v 3) 4)))
-(defn ^:pub ^I32 sr-ink-bounds [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 x ^I32 y ^I32 radius ^:mut ^Cells bounds]
+(defn ^:pub ^I32 sr-ink-rect [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 x ^I32 y ^:mut ^Cells bounds]
  (cells-drop bounds 0)
  (let [^:mut ^I32 at from ^Cells edges (new-cells) ^:mut ^I32 found 0
        ^:mut ^I32 left 0 ^:mut ^I32 top 0 ^:mut ^I32 right 0 ^:mut ^I32 bottom 0]
@@ -114,7 +114,16 @@
     (set at (dl-next tape at))))
   (if (== found 0) (return 0))
   (let [^I32 lx (sr-floor4 left) ^I32 ty (sr-floor4 top)]
-   (sh-blur-bounds bounds (lu-add x lx) (lu-add y ty) (- (sr-ceil4 right) lx) (- (sr-ceil4 bottom) ty) radius))) (return 1))
+   (cells-push bounds (lu-add x lx)) (cells-push bounds (lu-add y ty))
+   (cells-push bounds (- (sr-ceil4 right) lx)) (cells-push bounds (- (sr-ceil4 bottom) ty))))
+ (return 1))
+(defn ^:pub ^I32 sr-ink-bounds [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 x ^I32 y
+                              ^I32 radius ^:mut ^Cells bounds]
+ (if (== (sr-ink-rect tape from end faces x y bounds) 0) (return 0))
+ (let [^I32 left (cells-at bounds 0) ^I32 top (cells-at bounds 1)
+       ^I32 w (cells-at bounds 2) ^I32 h (cells-at bounds 3)]
+  (sh-blur-bounds bounds left top w h radius))
+ (return 1))
 (defn ^:pub ^I32 sr-surface-budget [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h ^:mut ^Cells pixels ^:mut ^Cells limit-budget]
  (su-new-budget pixels w h limit-budget)
  (let [^:mut ^I32 at from ^Cells edges (new-cells) ^Cells row (new-cells) ^Cells hits (new-cells) ^Cells masks (new-cells) ^:mut ^I32 depth 0]

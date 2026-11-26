@@ -2796,6 +2796,10 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                         dl_put_owner(tape, r#box);
                     }
                 }
+                if (phase == pa_bg_color()) && (filter_programs == 1) && (sv_has(radii, r#box, fv_backdrop_record()) == 1) {
+                    db_outline(radii, colours, borders, r#box, cp_border(), x, y, w, h, path, quad);
+                    wrote += fv_put_backdrop(radii, r#box, x, y, w, h, path, tape);
+                }
                 if (shadow_sliced == 0) && ((phase == pa_bg_color()) && (shadow_start < crate::port::cells_len(radii))) {
                     wrote += db_shadows(radii, colours, borders, r#box, 0, x, y, w, h, path, quad, tape);
                 }
@@ -2873,6 +2877,10 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 // does not neither is written.
                 if phase == pa_group_begin() {
                     crate::port::cells_push(group_starts, crate::port::cells_len(tape));
+                    if (filter_programs == 1) && (sv_has(radii, r#box, fv_backdrop_record()) == 1) {
+                        crate::port::cells_push(tape, dl_backdrop_root());
+                        crate::port::cells_push(tape, 0);
+                    }
                     if (bg_group_param(colours, r#box) != 255) || ((hc_start(images) < 0) && (hm_start(images) < 0)) {
                         dl_put_group(tape, bg_group_param(colours, r#box));
                     }
@@ -2885,6 +2893,10 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     }
                     if (bg_group_param(colours, r#box) != 255) || ((hc_start(images) < 0) && (hm_start(images) < 0)) {
                         dl_put_ungroup(tape);
+                    }
+                    if (filter_programs == 1) && (sv_has(radii, r#box, fv_backdrop_record()) == 1) {
+                        crate::port::cells_push(tape, dl_unbackdrop_root());
+                        crate::port::cells_push(tape, 0);
                     }
                     if crate::port::cells_len(group_starts) > 0 {
                         let first: i32 = crate::port::cells_at(group_starts, crate::port::cells_len(group_starts) - 1);

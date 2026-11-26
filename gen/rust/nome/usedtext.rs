@@ -569,10 +569,16 @@ pub fn us_hyphenate_limit_zone() -> i32 {
 pub fn us_quotes() -> i32 {
     return 190;
 }
+pub fn us_backdrop_filter() -> i32 {
+    return 191;
+}
 pub fn ut_extra_count() -> i32 {
-    return 58;
+    return 59;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field == 58 {
+        return prop_backdrop_filter();
+    }
     if field == 57 {
         return prop_quotes();
     }
@@ -867,6 +873,9 @@ pub fn ut_extra_field(prop: i32) -> i32 {
                 if prop < prop_font_feature_settings() {
                     if prop == prop_box_shadow() {
                         return 15;
+                    }
+                    if prop == prop_backdrop_filter() {
+                        return 58;
                     }
                     return -1;
                 } else {
@@ -1385,6 +1394,7 @@ pub fn ut_sparse_end(rows: &mut crate::port::Cells) -> i32 {
 pub fn ut_sparse_push_presence(mut rows: &mut crate::port::Cells, start: i32, count: i32) -> i32 {
     let at: i32 = crate::port::cells_len(rows);
     let mut i: i32 = 0;
+    let mut backdrop: i32 = 0;
     while i < ut_sparse_width() {
         crate::port::cells_push(rows, 0);
         i += 1;
@@ -1394,8 +1404,13 @@ pub fn ut_sparse_push_presence(mut rows: &mut crate::port::Cells, start: i32, co
         let k: i32 = crate::port::cells_at(rows, (start + (i * 5)) + 1) - ut_sparse_base();
         if (k >= 0) && (k < ut_sparse_width()) {
             crate::port::cells_set(rows, at + k, crate::port::cells_at(rows, at + k) + 1);
+        } else if k == ut_sparse_width() {
+            backdrop += 1;
         }
         i += 1;
+    }
+    if backdrop > 0 {
+        crate::port::cells_push(rows, backdrop);
     }
     return 0;
 }
@@ -1405,10 +1420,15 @@ pub fn ut_sparse_count(rows: &mut crate::port::Cells, slot: i32) -> i32 {
     if end < 0 {
         return 0;
     }
-    if ((crate::port::cells_len(rows) - 3) - end) != ut_sparse_width() {
+    let width: i32 = (crate::port::cells_len(rows) - 3) - end;
+    if width == ut_sparse_width() {
+        if slot == us_backdrop_filter() {
+            return 0;
+        }
+    } else if width != (ut_sparse_width() + 1) {
         return -1;
     }
-    if (k < 0) || (k >= ut_sparse_width()) {
+    if (k < 0) || (k >= width) {
         return -1;
     }
     return crate::port::cells_at(rows, end + k);

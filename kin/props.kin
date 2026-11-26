@@ -1258,6 +1258,7 @@
 (defn ^:pub ^I32 prop-line-clamp [] (return 267))
 (defn ^:pub ^I32 prop-container-type [] (return 140))
 (defn ^:pub ^I32 prop-container-name [] (return 139))
+(defn ^:pub ^I32 prop-backdrop-filter [] (return 20))
 (defn ^:pub ^I32 prop-extension-start [] (return 510))
 (defn ^:pub ^I32 prop-legacy-start [] (return 515))
 (defn ^:pub ^I32 prop-webkit-box-orient [] (return 515))

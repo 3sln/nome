@@ -22,7 +22,7 @@
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
   (:require [nome.formpaint :refer [fp-paint fp-fieldset fp-fields]]
-            [nome.filtervalue :refer [fv-push-box fv-pop fv-programs]]
+            [nome.filtervalue :refer [fv-push-box fv-pop fv-programs fv-put-backdrop fv-backdrop-record]]
             [nome.imagerender :refer [ir-push ir-pop]]
             [nome.maskeffect :refer [hm-start hm-wrap]]
             [nome.clipeffect :refer [hc-start hc-wrap]]
@@ -35,7 +35,7 @@
             [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.displaylist :refer [dl-put-text-mode dl-put-untext-mode dl-fill-colour dl-glyph-space dl-actual-at dl-actual-count dl-glyphs dl-fill dl-clip-push dl-clip-pop dl-fill-path-at dl-fill-path-len dl-clip-path-at dl-fill-rule dl-clip-rule dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
+            [nome.displaylist :refer [dl-backdrop-root dl-unbackdrop-root dl-put-text-mode dl-put-untext-mode dl-fill-colour dl-glyph-space dl-actual-at dl-actual-count dl-glyphs dl-fill dl-clip-push dl-clip-pop dl-fill-path-at dl-fill-path-len dl-clip-path-at dl-fill-rule dl-clip-rule dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner]]
@@ -2336,6 +2336,9 @@
                       (if (== (rd-lw-repeated windows p) 1)
                         (dl-put-owner tape -1)
                         (dl-put-owner tape box)))
+                    (if (and (== phase (pa-bg-color)) (== filter-programs 1) (== (sv-has radii box (fv-backdrop-record)) 1))
+                      (do (db-outline radii colours borders box (cp-border) x y w h path quad)
+                          (set wrote (+ wrote (fv-put-backdrop radii box x y w h path tape)))))
                     (if (and (== shadow-sliced 0) (and (== phase (pa-bg-color)) (< shadow-start (cells-len radii))))
                       (set wrote (+ wrote (db-shadows radii colours borders box 0 x y w h path quad tape))))
                     (if (== phase (pa-bg-color))
@@ -2389,12 +2392,16 @@
                     (comment "does not neither is written.")
                     (if (== phase (pa-group-begin))
                       (do (cells-push group-starts (cells-len tape))
+                          (if (and (== filter-programs 1) (== (sv-has radii box (fv-backdrop-record)) 1))
+                            (do (cells-push tape (dl-backdrop-root)) (cells-push tape 0)))
                           (if (or (!= (bg-group-param colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-group tape (bg-group-param colours box)))
                           (fv-push-box radii box tape)
                           (set wrote (+ wrote 1))))
                     (if (== phase (pa-group-end))
                       (do (if (== (sv-has radii box 4) 1) (fv-pop tape))
                           (if (or (!= (bg-group-param colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-ungroup tape))
+                          (if (and (== filter-programs 1) (== (sv-has radii box (fv-backdrop-record)) 1))
+                            (do (cells-push tape (dl-unbackdrop-root)) (cells-push tape 0)))
                           (if (> (cells-len group-starts) 0)
                             (let [^I32 first (cells-at group-starts (- (cells-len group-starts) 1))]
                               (cells-drop group-starts (- (cells-len group-starts) 1))

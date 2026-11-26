@@ -50,12 +50,19 @@ public static class Svgpaintbounds {
         }
         return 1;
     }
-    public static int SbPaintBounds(nome.Port.Cells tape, int w, int h, nome.Port.Cells @out) {
+    internal static int SbBounds(nome.Port.Cells tape, int w, int h, int tight, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
-        nome.Port.CellsPush(@out, 0);
-        nome.Port.CellsPush(@out, 0);
-        nome.Port.CellsPush(@out, w);
-        nome.Port.CellsPush(@out, h);
+        if (tight == 1) {
+            nome.Port.CellsPush(@out, 134217728);
+            nome.Port.CellsPush(@out, 134217728);
+            nome.Port.CellsPush(@out, -134217728);
+            nome.Port.CellsPush(@out, -134217728);
+        } else {
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, w);
+            nome.Port.CellsPush(@out, h);
+        }
         nome.Port.Cells stack = nome.Port.NewCells();
         int at = 0;
         nome.Port.CellsPush(stack, 65536);
@@ -153,15 +160,17 @@ public static class Svgpaintbounds {
                     return 0;
                 }
                 Svgasset.SaCopy(tape, at + 2 + header + maskCount, total - header - maskCount, content);
-                if (SbPaintBounds(content, Displaylist.DlArg(tape, at, 0), Displaylist.DlArg(tape, at, 1), localBounds) == 0) {
+                if (SbBounds(content, Displaylist.DlArg(tape, at, 0), Displaylist.DlArg(tape, at, 1), tight, localBounds) == 0) {
                     return 0;
                 }
-                while (field < 4) {
-                    nome.Port.CellsPush(pathBounds, nome.Port.CellsAt(localBounds, field) * 16);
-                    field += 1;
-                }
-                if (SbUnion(matrix, pathBounds, @out) == 0) {
-                    return 0;
+                if ((tight == 0) || ((nome.Port.CellsAt(localBounds, 0) < nome.Port.CellsAt(localBounds, 2)) && (nome.Port.CellsAt(localBounds, 1) < nome.Port.CellsAt(localBounds, 3)))) {
+                    while (field < 4) {
+                        nome.Port.CellsPush(pathBounds, nome.Port.CellsAt(localBounds, field) * 16);
+                        field += 1;
+                    }
+                    if (SbUnion(matrix, pathBounds, @out) == 0) {
+                        return 0;
+                    }
                 }
             }
             if (((op == 34) || (op == 35)) || (op == Displaylist.DlEmbeddedImage())) {
@@ -191,5 +200,11 @@ public static class Svgpaintbounds {
             return 0;
         }
         return 1;
+    }
+    public static int SbPaintBounds(nome.Port.Cells tape, int w, int h, nome.Port.Cells @out) {
+        return SbBounds(tape, w, h, 0, @out);
+    }
+    public static int SbInkBounds(nome.Port.Cells tape, nome.Port.Cells @out) {
+        return SbBounds(tape, 0, 0, 1, @out);
     }
 }

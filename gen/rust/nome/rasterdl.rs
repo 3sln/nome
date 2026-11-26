@@ -436,6 +436,33 @@ pub(crate) fn rdl_picture(source: &mut crate::port::Cells, at: i32, id: i32, op:
     }
     return 0;
 }
+pub(crate) fn rdl_mask_image(id: i32, width: i32, height: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, matrix: &mut crate::port::Cells, w: i32, h: i32, depth: i32, mut image: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+    let command: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    dl_put_image(command, id, 0, 0, width, height);
+    su_new_budget(image, w, h, budget);
+    return rdl_picture(command, 0, id, 3, faces, data, rows, bgbase, matrix, &mut crate::port::Cells::new(), -1, 255, 0, depth, image, budget);
+}
+pub(crate) fn rdl_join_masked(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, mask: &mut crate::port::Cells, kind: i32, clips: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32) -> i32 {
+    if clip < 0 {
+        return su_through(dst, src, mask, 0, 0, alpha, kind, blend, 3);
+    }
+    let w: i32 = su_width(src);
+    let h: i32 = su_height(src);
+    let mut y: i32 = 0;
+    while y < h {
+        let mut x: i32 = 0;
+        while x < w {
+            let sa: i32 = su_get(src, x, y, 3);
+            let c: i32 = su_mul(rdl_clip(clips, clip, (y * w) + x), su_mask_at(mask, x, y, kind));
+            if (sa > 0) && (c > 0) {
+                rdl_put(dst, x, y, fm_pack(su_unpremul(su_get(src, x, y, 0), sa), su_unpremul(su_get(src, x, y, 1), sa), su_unpremul(su_get(src, x, y, 2), sa), sa), c, blend, alpha);
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    return 0;
+}
 pub(crate) fn rdl_is_clip(op: i32) -> i32 {
     if (op == 4) || (op == 12) {
         return 1;
@@ -635,7 +662,48 @@ pub(crate) fn rdl_walk(tape: &mut crate::port::Cells, start: i32, end: i32, face
                 return -1;
             }
         }
-        if (op == 21) || (op == 31) || (op == 37) || (op == 41) {
+        if op == 21 {
+            let image_id: i32 = dl_arg(tape, at, 0);
+            let mask_id: i32 = dl_arg(tape, at, 1);
+            let iw: i32 = dl_arg(tape, at, 2);
+            let ih: i32 = dl_arg(tape, at, 3);
+            let image: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut kind: i32 = 0;
+            if dl_len(tape, at) == 5 {
+                if dl_arg(tape, at, 4) == 0 {
+                    kind = 1;
+                }
+            }
+            if rdl_mask_image(image_id, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, budget) < 0 {
+                return -1;
+            }
+            if rdl_mask_image(mask_id, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, budget) < 0 {
+                return -1;
+            }
+            rdl_join_masked(pixels, image, mask, kind, clips, clip, alpha, blend);
+        }
+        if op == 41 {
+            let stop: i32 = fr_match(tape, next, end, 41, 42);
+            let mask_id: i32 = dl_arg(tape, at, 0);
+            let mask_kind: i32 = 1 - dl_arg(tape, at, 1);
+            let image: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            if (stop < 0) || (mask_id < 0) || (mask_id >= (crate::port::cells_len(rows) / 13)) {
+                return -1;
+            }
+            let iw: i32 = crate::port::cells_at(rows, (mask_id * 13) + 2);
+            let ih: i32 = crate::port::cells_at(rows, (mask_id * 13) + 3);
+            if rdl_mask_image(mask_id, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, budget) < 0 {
+                return -1;
+            }
+            if rdl_walk(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, budget) < 0 {
+                return -1;
+            }
+            rdl_join_masked(pixels, image, mask, mask_kind, clips, clip, alpha, blend);
+            next = dl_next(tape, stop);
+        }
+        if (op == 31) || (op == 37) {
             return -1;
         }
         at = next;

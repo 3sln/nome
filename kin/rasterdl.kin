@@ -4,7 +4,7 @@
   (:require [nome.lang :refer [I32 I64 Cells Blobs i32 i64 new-cells new-blobs]]
             [nome.port :refer [cells-len cells-at cells-set cells-fill cells-push cells-drop cells-append]]
             [nome.displaylist :refer [dl-walkable dl-op dl-arg dl-len dl-next dl-fill-colour dl-glyph-colour
-                                      dl-floor-div dl-put-curve-clip dl-put-curve dl-put-group
+                                      dl-floor-div dl-put-image dl-put-curve-clip dl-put-curve dl-put-group
                                       dl-put-ungroup dl-put-unclip]]
             [nome.filterraster :refer [fr-device-point fr-device-path fr-device-edges fr-match fr-inverse fr-decode fr-pixel]]
             [nome.filtermath :refer [fm-component fm-pack]]
@@ -14,7 +14,7 @@
             [nome.rastergradient :refer [rg-sample]]
             [nome.raster :refer [ra-row]]
             [nome.surface :refer [su-new-budget su-width su-height su-get su-mul
-                                  su-group su-unpremul su-over su-blend]]
+                                  su-group su-through su-mask-at su-unpremul su-over su-blend]]
             [nome.limits :refer [lk-charge-pixels]]
             [kin.lang :refer [defn declarefn return let set while if do + - * quot rem
                               < > <= >= == != and or]]))
@@ -290,6 +290,32 @@
               (set y (+ y 1)))))))
   (return 0))
 
+(defn ^I32 rdl-mask-image [^I32 id ^I32 width ^I32 height ^Blobs faces ^Cells data
+                           ^Cells rows ^I32 bgbase ^Cells matrix ^I32 w ^I32 h ^I32 depth
+                           ^:mut ^Cells image ^:mut ^Cells budget]
+  (let [^Cells command (new-cells)]
+    (dl-put-image command id 0 0 width height)
+    (su-new-budget image w h budget)
+    (return (rdl-picture command 0 id 3 faces data rows bgbase matrix (new-cells)
+                         -1 255 0 depth image budget))))
+
+(defn ^I32 rdl-join-masked [^:mut ^Cells dst ^Cells src ^Cells mask ^I32 kind
+                            ^Cells clips ^I32 clip ^I32 alpha ^I32 blend]
+  (if (< clip 0) (return (su-through dst src mask 0 0 alpha kind blend 3)))
+  (let [^I32 w (su-width src) ^I32 h (su-height src) ^:mut ^I32 y 0]
+    (while (< y h)
+      (let [^:mut ^I32 x 0]
+        (while (< x w)
+          (let [^I32 sa (su-get src x y 3)
+                ^I32 c (su-mul (rdl-clip clips clip (+ (* y w) x)) (su-mask-at mask x y kind))]
+            (if (and (> sa 0) (> c 0))
+              (rdl-put dst x y (fm-pack (su-unpremul (su-get src x y 0) sa)
+                                        (su-unpremul (su-get src x y 1) sa)
+                                        (su-unpremul (su-get src x y 2) sa) sa) c blend alpha))
+            (set x (+ x 1))))
+        (set y (+ y 1)))))
+  (return 0))
+
 (defn ^I32 rdl-is-clip [^I32 op]
   (if (or (== op 4) (== op 12)) (return 1))
   (return 0))
@@ -408,8 +434,30 @@
             (if (!= op 3) (set id (+ id bgbase)))
             (if (< (rdl-picture tape at id op faces data rows bgbase matrix clips clip alpha blend depth pixels budget) 0)
               (return -1))))
-        ;; These effect and pattern commands require their own paint adapters.
-        (if (or (== op 21) (== op 31) (== op 37) (== op 41)) (return -1))
+        (if (== op 21)
+          (let [^I32 image-id (dl-arg tape at 0) ^I32 mask-id (dl-arg tape at 1)
+                ^I32 iw (dl-arg tape at 2) ^I32 ih (dl-arg tape at 3)
+                ^Cells image (new-cells) ^Cells mask (new-cells) ^:mut ^I32 kind 0]
+            (if (== (dl-len tape at) 5)
+              (if (== (dl-arg tape at 4) 0) (set kind 1)))
+            (if (< (rdl-mask-image image-id iw ih faces data rows bgbase matrix w h (+ depth 1) image budget) 0)
+              (return -1))
+            (if (< (rdl-mask-image mask-id iw ih faces data rows bgbase matrix w h (+ depth 1) mask budget) 0)
+              (return -1))
+            (rdl-join-masked pixels image mask kind clips clip alpha blend)))
+        (if (== op 41)
+          (let [^I32 stop (fr-match tape next end 41 42) ^I32 mask-id (dl-arg tape at 0)
+                ^I32 mask-kind (- 1 (dl-arg tape at 1)) ^Cells image (new-cells) ^Cells mask (new-cells)]
+            (if (or (< stop 0) (< mask-id 0) (>= mask-id (quot (cells-len rows) 13))) (return -1))
+            (let [^I32 iw (cells-at rows (+ (* mask-id 13) 2))
+                  ^I32 ih (cells-at rows (+ (* mask-id 13) 3))]
+              (if (< (rdl-mask-image mask-id iw ih faces data rows bgbase matrix w h (+ depth 1) mask budget) 0)
+                (return -1)))
+            (if (< (rdl-walk tape next stop faces data rows bgbase matrix w h (+ depth 1) image budget) 0)
+              (return -1))
+            (rdl-join-masked pixels image mask mask-kind clips clip alpha blend)
+            (set next (dl-next tape stop))))
+        (if (or (== op 31) (== op 37)) (return -1))
         (set at next)))
     (if (or (!= (cells-len matrices) 6) (!= (cells-len clips) 0)
             (!= (cells-len blends) 0) (!= (cells-len alphas) 0) (!= (cells-len text-modes) 0))

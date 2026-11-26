@@ -436,6 +436,11 @@ column-scoped footnotes themselves are not built.
 
 ### B11 — A raster backend in kin
 
+D1338 covers item 47 and D1341 covers item 48. D1343 implements CSS
+`blur()` in item 49 and `backdrop-filter` in item 50 at 96 dpi.
+SVG filter graphs, including the SVG `feGaussianBlur` primitive, remain
+open under P5.10.
+
 47. **Display-list walker into `nome.surface`**: `dl-fill`, `dl-glyphs`,
     clips and groups, with `su-group` at the group's alpha (P5.14b leaf,
     parking lot "No backend rasterises the display list").

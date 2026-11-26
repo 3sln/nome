@@ -1792,6 +1792,9 @@ pub fn prop_container_type() -> i32 {
 pub fn prop_container_name() -> i32 {
     return 139;
 }
+pub fn prop_backdrop_filter() -> i32 {
+    return 20;
+}
 pub fn prop_extension_start() -> i32 {
     return 510;
 }

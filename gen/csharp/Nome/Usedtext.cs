@@ -554,10 +554,16 @@ public static class Usedtext {
     public static int UsQuotes() {
         return 190;
     }
+    public static int UsBackdropFilter() {
+        return 191;
+    }
     public static int UtExtraCount() {
-        return 58;
+        return 59;
     }
     public static int UtExtraProp(int field) {
+        if (field == 58) {
+            return Props.PropBackdropFilter();
+        }
         if (field == 57) {
             return Props.PropQuotes();
         }
@@ -852,6 +858,9 @@ public static class Usedtext {
                     if (prop < Props.PropFontFeatureSettings()) {
                         if (prop == Props.PropBoxShadow()) {
                             return 15;
+                        }
+                        if (prop == Props.PropBackdropFilter()) {
+                            return 58;
                         }
                         return -1;
                     } else {
@@ -1370,6 +1379,7 @@ public static class Usedtext {
     public static int UtSparsePushPresence(nome.Port.Cells rows, int start, int count) {
         int at = nome.Port.CellsLen(rows);
         int i = 0;
+        int backdrop = 0;
         while (i < UtSparseWidth()) {
             nome.Port.CellsPush(rows, 0);
             i += 1;
@@ -1379,8 +1389,13 @@ public static class Usedtext {
             int k = nome.Port.CellsAt(rows, (start + (i * 5)) + 1) - UtSparseBase();
             if ((k >= 0) && (k < UtSparseWidth())) {
                 nome.Port.CellsSet(rows, at + k, nome.Port.CellsAt(rows, at + k) + 1);
+            } else if (k == UtSparseWidth()) {
+                backdrop += 1;
             }
             i += 1;
+        }
+        if (backdrop > 0) {
+            nome.Port.CellsPush(rows, backdrop);
         }
         return 0;
     }
@@ -1390,10 +1405,15 @@ public static class Usedtext {
         if (end < 0) {
             return 0;
         }
-        if (((nome.Port.CellsLen(rows) - 3) - end) != UtSparseWidth()) {
+        int width = (nome.Port.CellsLen(rows) - 3) - end;
+        if (width == UtSparseWidth()) {
+            if (slot == UsBackdropFilter()) {
+                return 0;
+            }
+        } else if (width != (UtSparseWidth() + 1)) {
             return -1;
         }
-        if ((k < 0) || (k >= UtSparseWidth())) {
+        if ((k < 0) || (k >= width)) {
             return -1;
         }
         return nome.Port.CellsAt(rows, end + k);

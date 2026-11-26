@@ -1113,3 +1113,15 @@ func DlMaskPush() int32 {
 func DlMaskPop() int32 {
 	return 42
 }
+
+func DlBackdrop() int32 {
+	return 49
+}
+
+func DlBackdropRoot() int32 {
+	return 50
+}
+
+func DlUnbackdropRoot() int32 {
+	return 51
+}

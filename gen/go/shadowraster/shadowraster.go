@@ -203,7 +203,7 @@ func srCeil4(v int32) int32 {
 	return (v + 3) / 4
 }
 
-func SrInkBounds(tape *port.Cells, from int32, end int32, faces [][]byte, x int32, y int32, radius int32, bounds *port.Cells) int32 {
+func SrInkRect(tape *port.Cells, from int32, end int32, faces [][]byte, x int32, y int32, bounds *port.Cells) int32 {
 	port.CellsDrop(bounds, 0)
 	var at int32 = from
 	var edges *port.Cells = port.NewCells()
@@ -249,7 +249,22 @@ func SrInkBounds(tape *port.Cells, from int32, end int32, faces [][]byte, x int3
 	}
 	var lx int32 = srFloor4(left)
 	var ty int32 = srFloor4(top)
-	shadow.ShBlurBounds(bounds, lu.LuAdd(x, lx), lu.LuAdd(y, ty), srCeil4(right)-lx, srCeil4(bottom)-ty, radius)
+	port.CellsPush(bounds, lu.LuAdd(x, lx))
+	port.CellsPush(bounds, lu.LuAdd(y, ty))
+	port.CellsPush(bounds, srCeil4(right)-lx)
+	port.CellsPush(bounds, srCeil4(bottom)-ty)
+	return 1
+}
+
+func SrInkBounds(tape *port.Cells, from int32, end int32, faces [][]byte, x int32, y int32, radius int32, bounds *port.Cells) int32 {
+	if SrInkRect(tape, from, end, faces, x, y, bounds) == 0 {
+		return 0
+	}
+	var left int32 = port.CellsAt(bounds, 0)
+	var top int32 = port.CellsAt(bounds, 1)
+	var w int32 = port.CellsAt(bounds, 2)
+	var h int32 = port.CellsAt(bounds, 3)
+	shadow.ShBlurBounds(bounds, left, top, w, h, radius)
 	return 1
 }
 

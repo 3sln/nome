@@ -4,6 +4,7 @@
 use crate::nome::boxtree::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
+use crate::nome::displaylist::*;
 use crate::nome::dom::*;
 use crate::nome::kwtable::*;
 use crate::nome::lu::*;
@@ -58,11 +59,14 @@ pub fn fv_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     if el < 0 {
         return 0;
     }
-    return sv_active(t, rows, el, us_filter());
+    if sv_active(t, rows, el, us_filter()) == 1 {
+        return 1;
+    }
+    return sv_active(t, rows, el, us_backdrop_filter());
 }
-pub fn fv_enabled(rows: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fv_enabled_slot(rows: &mut crate::port::Cells, field: i32) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
-    let known: i32 = ut_sparse_count(rows, us_filter());
+    let known: i32 = ut_sparse_count(rows, field);
     if known >= 0 {
         if known > 0 {
             return 1;
@@ -74,7 +78,7 @@ pub fn fv_enabled(rows: &mut crate::port::Cells) -> i32 {
         if crate::port::cells_at(rows, n - 1) == -1156001 {
             let mut p: i32 = crate::port::cells_at(rows, n - 3);
             while p < ut_sparse_end(rows) {
-                if crate::port::cells_at(rows, p + 1) == us_filter() {
+                if crate::port::cells_at(rows, p + 1) == field {
                     return 1;
                 }
                 p += 5;
@@ -82,6 +86,12 @@ pub fn fv_enabled(rows: &mut crate::port::Cells) -> i32 {
         }
     }
     return 0;
+}
+pub fn fv_enabled(rows: &mut crate::port::Cells) -> i32 {
+    if fv_enabled_slot(rows, us_filter()) == 1 {
+        return 1;
+    }
+    return fv_enabled_slot(rows, us_backdrop_filter());
 }
 pub fn fv_read(t: &[u8], from: i32, to: i32, current: i32, context: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
@@ -129,7 +139,7 @@ pub fn fv_read(t: &[u8], from: i32, to: i32, current: i32, context: &mut crate::
             let mut dx: i32 = 0;
             let mut dy: i32 = 0;
             let mut color: i32 = 0;
-            if (kind < 0) || (kind == 9) {
+            if kind < 0 {
                 crate::port::cells_drop(out, 0);
                 return 0;
             }
@@ -167,7 +177,13 @@ pub fn fv_read(t: &[u8], from: i32, to: i32, current: i32, context: &mut crate::
                     return 0;
                 }
                 value = math_value(stack);
-                if kind == 3 {
+                if kind == 9 {
+                    if (value < 0) || ((sort != ev_length()) && ((sort != ev_number()) || (value != 0))) {
+                        crate::port::cells_drop(out, 0);
+                        return 0;
+                    }
+                    amount = value;
+                } else if kind == 3 {
                     if (sort != ev_angle()) && ((sort != ev_number()) || (value != 0)) {
                         crate::port::cells_drop(out, 0);
                         return 0;
@@ -181,7 +197,7 @@ pub fn fv_read(t: &[u8], from: i32, to: i32, current: i32, context: &mut crate::
                     let divisor: i64 = 1000000 as i64;
                     amount = ((((value as i64) * (65536 as i64)) + (divisor / (2 as i64))) / divisor) as i32;
                 }
-            } else if kind == 3 {
+            } else if (kind == 3) || (kind == 9) {
                 amount = 0;
             }
             if ((kind == 0) || (kind == 1)) || ((kind == 4) || (kind == 7)) {
@@ -203,8 +219,39 @@ pub fn fv_read(t: &[u8], from: i32, to: i32, current: i32, context: &mut crate::
     }
     return 1;
 }
+pub fn fv_backdrop_record() -> i32 {
+    return 10;
+}
+pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, r#box: i32, field: i32, effect: i32, mut program: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut rgba: &mut crate::port::Cells, mut merged: &mut crate::port::Cells) -> i32 {
+    if sv_active(t, rows, el, field) == 0 {
+        return 0;
+    }
+    let from: i32 = ut_from(t, rows, el, field);
+    let to: i32 = ut_to(t, rows, el, field);
+    let mut current: i32 = -16777216;
+    if from >= to {
+        return 0;
+    }
+    ctx_fill(ctx, ul_font_size(sizes, ut_writer(rows, el, field), root), root, 0, 0, 0, 0, vw, vh, 0);
+    if ut_colour_word(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, rgba, el, us_color()) == ck_rgba() {
+        current = sv_pack(rgba);
+    }
+    if fv_read(t, from, to, current, ctx, program) == 0 {
+        return 0;
+    }
+    let mut q: i32 = 0;
+    while q < crate::port::cells_len(program) {
+        crate::port::cells_push(merged, r#box);
+        crate::port::cells_push(merged, effect);
+        fv_copy(program, q, q + 5, merged);
+        q += 5;
+    }
+    return 1;
+}
 pub fn fv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut radii: &mut crate::port::Cells) -> i32 {
-    if fv_enabled(rows) == 0 {
+    let filter: i32 = fv_enabled_slot(rows, us_filter());
+    let backdrop: i32 = fv_enabled_slot(rows, us_backdrop_filter());
+    if (filter == 0) && (backdrop == 0) {
         return 0;
     }
     let start: i32 = sv_start(radii);
@@ -226,23 +273,11 @@ pub fn fv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         }
         let el: i32 = bx_at(boxes, b, bf_el());
         if (el >= 0) && (node_at(nodes, el, nf_kind()) != nk_text()) {
-            let from: i32 = ut_from(t, rows, el, us_filter());
-            let to: i32 = ut_to(t, rows, el, us_filter());
-            let mut current: i32 = -16777216;
-            if (from < to) && (fv_active(t, rows, el) == 1) {
-                ctx_fill(ctx, ul_font_size(sizes, ut_writer(rows, el, us_filter()), root), root, 0, 0, 0, 0, vw, vh, 0);
-                if ut_colour_word(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, rgba, el, us_color()) == ck_rgba() {
-                    current = sv_pack(rgba);
-                }
-                if fv_read(t, from, to, current, ctx, program) == 1 {
-                    let mut q: i32 = 0;
-                    while q < crate::port::cells_len(program) {
-                        crate::port::cells_push(merged, b);
-                        crate::port::cells_push(merged, 4);
-                        fv_copy(program, q, q + 5, merged);
-                        q += 5;
-                    }
-                }
+            if filter == 1 {
+                fv_build_box(t, rows, sizes, root, vw, vh, el, b, us_filter(), 4, program, ctx, rgba, merged);
+            }
+            if backdrop == 1 {
+                fv_build_box(t, rows, sizes, root, vw, vh, el, b, us_backdrop_filter(), fv_backdrop_record(), program, ctx, rgba, merged);
             }
         }
         b += 1;
@@ -289,11 +324,41 @@ pub fn fv_push_box(radii: &mut crate::port::Cells, r#box: i32, mut tape: &mut cr
     fv_push(program, tape);
     return 1;
 }
+pub fn fv_put_backdrop(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let start: i32 = sv_start(radii);
+    let last: i32 = sv_last(radii, r#box);
+    let mut first: i32 = last;
+    let program: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while (first >= start) && (crate::port::cells_at(radii, first) == r#box) {
+        first -= 7;
+    }
+    first += 7;
+    while first <= last {
+        if (crate::port::cells_at(radii, first + 1) == fv_backdrop_record()) && ((crate::port::cells_at(radii, first + 2) != 9) || (crate::port::cells_at(radii, first + 3) > 0)) {
+            fv_copy(radii, first + 2, first + 7, program);
+        }
+        first += 7;
+    }
+    if crate::port::cells_len(program) == 0 {
+        return 0;
+    }
+    crate::port::cells_push(tape, dl_backdrop());
+    crate::port::cells_push(tape, 5 + crate::port::cells_len(program) + crate::port::cells_len(path));
+    crate::port::cells_push(tape, x);
+    crate::port::cells_push(tape, y);
+    crate::port::cells_push(tape, w);
+    crate::port::cells_push(tape, h);
+    crate::port::cells_push(tape, crate::port::cells_len(program) / 5);
+    fv_copy(program, 0, crate::port::cells_len(program), tape);
+    fv_copy(path, 0, crate::port::cells_len(path), tape);
+    return 1;
+}
 pub fn fv_programs(radii: &mut crate::port::Cells) -> i32 {
     let start: i32 = sv_start(radii);
     let mut p: i32 = start;
     while (p + 6) < (crate::port::cells_len(radii) - 2) {
-        if crate::port::cells_at(radii, p + 1) == 4 {
+        let kind: i32 = crate::port::cells_at(radii, p + 1);
+        if (kind == 4) || (kind == fv_backdrop_record()) {
             return 1;
         }
         p += 7;

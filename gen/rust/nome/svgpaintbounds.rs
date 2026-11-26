@@ -50,12 +50,19 @@ pub(crate) fn sb_union(matrix: &mut crate::port::Cells, bounds: &mut crate::port
     }
     return 1;
 }
-pub fn sb_paint_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sb_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, tight: i32, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
-    crate::port::cells_push(out, 0);
-    crate::port::cells_push(out, 0);
-    crate::port::cells_push(out, w);
-    crate::port::cells_push(out, h);
+    if tight == 1 {
+        crate::port::cells_push(out, 134217728);
+        crate::port::cells_push(out, 134217728);
+        crate::port::cells_push(out, -134217728);
+        crate::port::cells_push(out, -134217728);
+    } else {
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, w);
+        crate::port::cells_push(out, h);
+    }
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut at: i32 = 0;
     crate::port::cells_push(stack, 65536);
@@ -153,15 +160,17 @@ pub fn sb_paint_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, mut out: &
                 return 0;
             }
             sa_copy(tape, at + 2 + header + mask_count, total - header - mask_count, content);
-            if sb_paint_bounds(content, dl_arg(tape, at, 0), dl_arg(tape, at, 1), local_bounds) == 0 {
+            if sb_bounds(content, dl_arg(tape, at, 0), dl_arg(tape, at, 1), tight, local_bounds) == 0 {
                 return 0;
             }
-            while field < 4 {
-                crate::port::cells_push(path_bounds, crate::port::cells_at(local_bounds, field) * 16);
-                field += 1;
-            }
-            if sb_union(matrix, path_bounds, out) == 0 {
-                return 0;
+            if (tight == 0) || ((crate::port::cells_at(local_bounds, 0) < crate::port::cells_at(local_bounds, 2)) && (crate::port::cells_at(local_bounds, 1) < crate::port::cells_at(local_bounds, 3))) {
+                while field < 4 {
+                    crate::port::cells_push(path_bounds, crate::port::cells_at(local_bounds, field) * 16);
+                    field += 1;
+                }
+                if sb_union(matrix, path_bounds, out) == 0 {
+                    return 0;
+                }
             }
         }
         if ((op == 34) || (op == 35)) || (op == dl_embedded_image()) {
@@ -191,4 +200,10 @@ pub fn sb_paint_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, mut out: &
         return 0;
     }
     return 1;
+}
+pub fn sb_paint_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, mut out: &mut crate::port::Cells) -> i32 {
+    return sb_bounds(tape, w, h, 0, out);
+}
+pub fn sb_ink_bounds(tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return sb_bounds(tape, 0, 0, 1, out);
 }

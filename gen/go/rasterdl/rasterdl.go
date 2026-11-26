@@ -465,6 +465,35 @@ func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte
 	return 0
 }
 
+func rdlMaskImage(id int32, width int32, height int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, w int32, h int32, depth int32, image *port.Cells, budget *port.Cells) int32 {
+	var command *port.Cells = port.NewCells()
+	displaylist.DlPutImage(command, id, 0, 0, width, height)
+	surface.SuNewBudget(image, w, h, budget)
+	return rdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, port.NewCells(), -1, 255, 0, depth, image, budget)
+}
+
+func rdlJoinMasked(dst *port.Cells, src *port.Cells, mask *port.Cells, kind int32, clips *port.Cells, clip int32, alpha int32, blend int32) int32 {
+	if clip < 0 {
+		return surface.SuThrough(dst, src, mask, 0, 0, alpha, kind, blend, 3)
+	}
+	var w int32 = surface.SuWidth(src)
+	var h int32 = surface.SuHeight(src)
+	var y int32 = 0
+	for y < h {
+		var x int32 = 0
+		for x < w {
+			var sa int32 = surface.SuGet(src, x, y, 3)
+			var c int32 = surface.SuMul(rdlClip(clips, clip, (y*w)+x), surface.SuMaskAt(mask, x, y, kind))
+			if (sa > 0) && (c > 0) {
+				rdlPut(dst, x, y, filtermath.FmPack(surface.SuUnpremul(surface.SuGet(src, x, y, 0), sa), surface.SuUnpremul(surface.SuGet(src, x, y, 1), sa), surface.SuUnpremul(surface.SuGet(src, x, y, 2), sa), sa), c, blend, alpha)
+			}
+			x += 1
+		}
+		y += 1
+	}
+	return 0
+}
+
 func rdlIsClip(op int32) int32 {
 	if (op == 4) || (op == 12) {
 		return 1
@@ -667,7 +696,48 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 				return -1
 			}
 		}
-		if (op == 21) || (op == 31) || (op == 37) || (op == 41) {
+		if op == 21 {
+			var imageId int32 = displaylist.DlArg(tape, at, 0)
+			var maskId int32 = displaylist.DlArg(tape, at, 1)
+			var iw int32 = displaylist.DlArg(tape, at, 2)
+			var ih int32 = displaylist.DlArg(tape, at, 3)
+			var image *port.Cells = port.NewCells()
+			var mask *port.Cells = port.NewCells()
+			var kind int32 = 0
+			if displaylist.DlLen(tape, at) == 5 {
+				if displaylist.DlArg(tape, at, 4) == 0 {
+					kind = 1
+				}
+			}
+			if rdlMaskImage(imageId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth+1, image, budget) < 0 {
+				return -1
+			}
+			if rdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth+1, mask, budget) < 0 {
+				return -1
+			}
+			rdlJoinMasked(pixels, image, mask, kind, clips, clip, alpha, blend)
+		}
+		if op == 41 {
+			var stop int32 = filterraster.FrMatch(tape, next, end, 41, 42)
+			var maskId int32 = displaylist.DlArg(tape, at, 0)
+			var maskKind int32 = 1 - displaylist.DlArg(tape, at, 1)
+			var image *port.Cells = port.NewCells()
+			var mask *port.Cells = port.NewCells()
+			if (stop < 0) || (maskId < 0) || (maskId >= (port.CellsLen(rows) / 13)) {
+				return -1
+			}
+			var iw int32 = port.CellsAt(rows, (maskId*13)+2)
+			var ih int32 = port.CellsAt(rows, (maskId*13)+3)
+			if rdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth+1, mask, budget) < 0 {
+				return -1
+			}
+			if rdlWalk(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth+1, image, budget) < 0 {
+				return -1
+			}
+			rdlJoinMasked(pixels, image, mask, maskKind, clips, clip, alpha, blend)
+			next = displaylist.DlNext(tape, stop)
+		}
+		if (op == 31) || (op == 37) {
 			return -1
 		}
 		at = next

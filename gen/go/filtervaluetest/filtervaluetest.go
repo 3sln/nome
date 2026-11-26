@@ -18,6 +18,7 @@ import (
 	"nome/port"
 	"nome/props"
 	"nome/shadowraster"
+	"nome/shadowvalue"
 	"nome/surface"
 	"nome/usedtext"
 	"testing"
@@ -84,8 +85,8 @@ func TestFiltersInvalidOrParkedTailNeverAppliesAPrefix(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(out), 0, "no grayscale prefix survives")
 	port.AssertEq(t, filtersRead(port.TextBlob("brightness(-1)"), out), 0, "negative scalar invalid")
 	port.AssertEq(t, port.CellsLen(out), 0, "no partial instruction")
-	port.AssertEq(t, filtersRead(port.TextBlob("grayscale(1) blur(2px)"), out), 0, "general blur separately parked")
-	port.AssertEq(t, port.CellsLen(out), 0, "unsupported full list stays unadmitted")
+	port.AssertEq(t, filtersRead(port.TextBlob("grayscale(1) blur(-2px)"), out), 0, "negative standard deviation invalid")
+	port.AssertEq(t, port.CellsLen(out), 0, "invalid full list stays unadmitted")
 }
 
 func TestFiltersSolidColorUsesNonlinearSrgb(t *testing.T) {
@@ -476,4 +477,56 @@ func TestFiltersSamplingProjectionIgnoresProgramAndInversionBits(t *testing.T) {
 		}
 		mode += 1
 	}
+}
+
+func TestFiltersBlurLengthIsAStandardDeviation(t *testing.T) {
+	var out *port.Cells = port.NewCells()
+	port.AssertEq(t, filtersRead(port.TextBlob("blur(2px) blur()"), out), 1, "blur admits a nonnegative length")
+	port.AssertEq(t, port.CellsAt(out, 0), 9, "blur operation")
+	port.AssertEq(t, port.CellsAt(out, 1), 128, "two CSS pixels are the sigma in layout units")
+	port.AssertEq(t, port.CellsAt(out, 6), 0, "empty blur uses zero sigma")
+	port.AssertEq(t, filtersRead(port.TextBlob("blur(5%)"), out), 0, "percentages are invalid")
+	port.AssertEq(t, port.CellsLen(out), 0, "failed list emits no instructions")
+}
+
+func TestBackdropPresenceHasAnOptionalTail(t *testing.T) {
+	var legacy *port.Cells = port.NewCells()
+	var enabled *port.Cells = port.NewCells()
+	port.CellsPush(legacy, 0)
+	port.CellsPush(legacy, usedtext.UsFilter())
+	port.CellsPush(legacy, 0)
+	port.CellsPush(legacy, 1)
+	port.CellsPush(legacy, 0)
+	usedtext.UtSparsePushPresence(legacy, 0, 1)
+	port.CellsPush(legacy, 0)
+	port.CellsPush(legacy, 1)
+	port.CellsPush(legacy, -1156001)
+	port.AssertEq(t, port.CellsLen(legacy), usedtext.UtSparseWidth()+8, "the original table keeps its width")
+	port.AssertEq(t, usedtext.UtSparseCount(legacy, usedtext.UsFilter()), 1, "old stored filter counts still read")
+	port.AssertEq(t, usedtext.UtSparseCount(legacy, usedtext.UsBackdropFilter()), 0, "a legacy table has no backdrop")
+	port.CellsPush(enabled, 0)
+	port.CellsPush(enabled, usedtext.UsBackdropFilter())
+	port.CellsPush(enabled, 0)
+	port.CellsPush(enabled, 1)
+	port.CellsPush(enabled, 0)
+	usedtext.UtSparsePushPresence(enabled, 0, 1)
+	port.CellsPush(enabled, 0)
+	port.CellsPush(enabled, 1)
+	port.CellsPush(enabled, -1156001)
+	port.AssertEq(t, port.CellsLen(enabled), usedtext.UtSparseWidth()+9, "a backdrop adds one count")
+	port.AssertEq(t, usedtext.UtSparseCount(enabled, usedtext.UsBackdropFilter()), 1, "the backdrop count is indexed")
+}
+
+func TestNativeFormRecordIsNotAFilterProgram(t *testing.T) {
+	var records *port.Cells = port.NewCells()
+	port.CellsPush(records, 0)
+	port.CellsPush(records, 5)
+	port.CellsPush(records, 7)
+	port.CellsPush(records, 0)
+	port.CellsPush(records, 0)
+	port.CellsPush(records, -16777216)
+	port.CellsPush(records, -16777216)
+	port.CellsPush(records, 0)
+	port.CellsPush(records, shadowvalue.SvMagic())
+	port.AssertEq(t, filtervalue.FvPrograms(records), 0, "native form records do not enable filtering")
 }

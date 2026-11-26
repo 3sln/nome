@@ -1602,6 +1602,7 @@ WELL_KNOWN += [n for n in ['background-attachment'] if n not in WELL_KNOWN]
 WELL_KNOWN += [n for n in ['line-clamp'] if n not in WELL_KNOWN]
 # B7 (D1323): the two a query container is made of.
 WELL_KNOWN += [n for n in ['container-type', 'container-name'] if n not in WELL_KNOWN]
+WELL_KNOWN += ["backdrop-filter"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

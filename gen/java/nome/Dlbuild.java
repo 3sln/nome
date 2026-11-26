@@ -2771,6 +2771,10 @@ public final class Dlbuild {
                             Displaylist.dlPutOwner(tape, box);
                         }
                     }
+                    if ((phase == Paint.paBgColor()) && (filterPrograms == 1) && (Shadowvalue.svHas(radii, box, Filtervalue.fvBackdropRecord()) == 1)) {
+                        dbOutline(radii, colours, borders, box, Clip.cpBorder(), x, y, w, h, path, quad);
+                        wrote += Filtervalue.fvPutBackdrop(radii, box, x, y, w, h, path, tape);
+                    }
                     if ((shadowSliced == 0) && ((phase == Paint.paBgColor()) && (shadowStart < nome.Port.cellsLen(radii)))) {
                         wrote += dbShadows(radii, colours, borders, box, 0, x, y, w, h, path, quad, tape);
                     }
@@ -2848,6 +2852,10 @@ public final class Dlbuild {
                     // does not neither is written.
                     if (phase == Paint.paGroupBegin()) {
                         nome.Port.cellsPush(groupStarts, nome.Port.cellsLen(tape));
+                        if ((filterPrograms == 1) && (Shadowvalue.svHas(radii, box, Filtervalue.fvBackdropRecord()) == 1)) {
+                            nome.Port.cellsPush(tape, Displaylist.dlBackdropRoot());
+                            nome.Port.cellsPush(tape, 0);
+                        }
                         if ((bgGroupParam(colours, box) != 255) || ((Clipeffect.hcStart(images) < 0) && (Maskeffect.hmStart(images) < 0))) {
                             Displaylist.dlPutGroup(tape, bgGroupParam(colours, box));
                         }
@@ -2860,6 +2868,10 @@ public final class Dlbuild {
                         }
                         if ((bgGroupParam(colours, box) != 255) || ((Clipeffect.hcStart(images) < 0) && (Maskeffect.hmStart(images) < 0))) {
                             Displaylist.dlPutUngroup(tape);
+                        }
+                        if ((filterPrograms == 1) && (Shadowvalue.svHas(radii, box, Filtervalue.fvBackdropRecord()) == 1)) {
+                            nome.Port.cellsPush(tape, Displaylist.dlUnbackdropRoot());
+                            nome.Port.cellsPush(tape, 0);
                         }
                         if (nome.Port.cellsLen(groupStarts) > 0) {
                             int first = nome.Port.cellsAt(groupStarts, nome.Port.cellsLen(groupStarts) - 1);

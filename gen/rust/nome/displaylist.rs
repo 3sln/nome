@@ -974,3 +974,12 @@ pub fn dl_mask_push() -> i32 {
 pub fn dl_mask_pop() -> i32 {
     return 42;
 }
+pub fn dl_backdrop() -> i32 {
+    return 49;
+}
+pub fn dl_backdrop_root() -> i32 {
+    return 50;
+}
+pub fn dl_unbackdrop_root() -> i32 {
+    return 51;
+}

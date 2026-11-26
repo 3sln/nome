@@ -5,8 +5,8 @@
            [nome.port :refer [cells-at cells-len cells-set cells-push cells-drop]]
            [nome.displaylist :refer [dl-op dl-next dl-arg]]
            [nome.vectorpath :refer [vp-compose vp-transform vp-error vp-div]]
-           [nome.svgpaintbounds :refer [sb-paint-bounds]]
-           [nome.shadowraster :refer [sr-ink-bounds]]
+           [nome.svgpaintbounds :refer [sb-paint-bounds sb-ink-bounds]]
+           [nome.shadowraster :refer [sr-ink-bounds sr-ink-rect]]
            [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
 (defn ^I32 fb-copy [^Cells source ^I32 from ^I32 end ^:mut ^Cells out]
  (let [^:mut ^I32 p from] (while (< p end) (do (cells-push out (cells-at source p)) (set p (+ p 1))))) (return 0))
@@ -26,8 +26,10 @@
      (if (> (fb-ceil tx) (cells-at bounds 2)) (cells-set bounds 2 (fb-ceil tx)))
      (if (> (fb-ceil ty) (cells-at bounds 3)) (cells-set bounds 3 (fb-ceil ty))))
     (set corner (+ corner 1))))) (return 0))
-(defn ^:pub ^I32 fb-paint [^Cells source ^I32 w ^I32 h ^Blobs faces ^Cells rows ^:mut ^Cells bounds]
- (if (== (sb-paint-bounds source w h bounds) 0) (return -1))
+(defn ^I32 fb-bounds [^Cells source ^I32 w ^I32 h ^I32 tight ^Blobs faces ^Cells rows ^:mut ^Cells bounds]
+ (if (== tight 1)
+  (if (== (sb-ink-bounds source bounds) 0) (return -1))
+  (if (== (sb-paint-bounds source w h bounds) 0) (return -1)))
  (let [^Cells stack (new-cells) ^:mut ^I32 p 0]
   (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0) (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0)
   (while (< p (cells-len source))
@@ -52,8 +54,22 @@
                (set iw (vp-div (* (i64 (- (cells-at rows (+ base 11)) (cells-at rows (+ base 9)))) (i64 iw)) (i64 rw)))
                (set ih (vp-div (* (i64 (- (cells-at rows (+ base 12)) (cells-at rows (+ base 10)))) (i64 ih)) (i64 rh)))))))))
       (if (< (fb-box matrix x y iw ih bounds) 0) (return -1))))
+    (if (and (== tight 1) (or (== op 6) (== op 32)))
+     (if (< (fb-box matrix (dl-arg source p 1) (dl-arg source p 2)
+                          (dl-arg source p 3) (dl-arg source p 4) bounds) 0)
+      (return -1)))
     (if (or (== op 1) (or (== op 2) (== op 29)))
-     (let [^Cells ink (new-cells)]
-      (if (== (sr-ink-bounds source p next faces 0 0 0 ink) 1)
+     (let [^Cells ink (new-cells) ^:mut ^I32 found 0]
+      (if (== tight 1)
+       (set found (sr-ink-rect source p next faces 0 0 ink))
+       (set found (sr-ink-bounds source p next faces 0 0 0 ink)))
+      (if (== found 1)
        (if (< (fb-box matrix (cells-at ink 0) (cells-at ink 1) (cells-at ink 2) (cells-at ink 3) bounds) 0) (return -1)))))
     (set p (dl-next source p))))) (return 0))
+
+
+(defn ^:pub ^I32 fb-paint [^Cells source ^I32 w ^I32 h ^Blobs faces ^Cells rows ^:mut ^Cells bounds]
+ (return (fb-bounds source w h 0 faces rows bounds)))
+
+(defn ^:pub ^I32 fb-ink [^Cells source ^Blobs faces ^Cells rows ^:mut ^Cells bounds]
+ (return (fb-bounds source 0 0 1 faces rows bounds)))

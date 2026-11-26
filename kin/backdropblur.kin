@@ -1,0 +1,48 @@
+;; Filter Effects 2 §2.1: mirror the backdrop at the border edge before
+;; applying the Gaussian. Work in premultiplied sRGB throughout.
+(ns nome.backdropblur
+  (:require [nome.lang :refer [I32 I64 Cells new-cells i64]]
+            [nome.port :refer [cells-at]]
+            [nome.surface :refer [su-get su-set su-width su-height su-new-budget]]
+            [nome.blur :refer [bu-taps bu-blur]]
+            [nome.limits :refer [lk-charge-pixels]]
+            [kin.lang :refer [defn return let set while if do + - * quot rem
+                              < > <= >= == != or]]))
+
+(defn ^:pub ^I32 bb-mirror [^I32 pixel ^I32 extent]
+  (let [^I32 period (* extent 2) ^:mut ^I32 phase (rem pixel period)]
+    (if (< phase 0) (set phase (+ phase period)))
+    (if (>= phase extent) (return (- period phase 1)))
+    (return phase)))
+
+(defn ^I32 bb-pixel [^Cells source ^I32 x ^I32 y ^:mut ^Cells dest ^I32 dx ^I32 dy]
+  (return (su-set dest dx dy (su-get source x y 0) (su-get source x y 1)
+                             (su-get source x y 2) (su-get source x y 3))))
+
+(defn ^:pub ^I32 bb-blur [^Cells source ^I32 sigma ^:mut ^Cells out ^:mut ^Cells budget]
+  (let [^Cells taps (new-cells) ^Cells plane (new-cells) ^Cells blurred (new-cells)
+        ^I32 w (su-width source) ^I32 h (su-height source)]
+    (if (or (<= w 0) (<= h 0)) (return -1))
+    (bu-taps taps sigma)
+    (let [^I32 pad (* 3 (+ (cells-at taps 0) 1)) ^I32 pw (+ w (* pad 2)) ^I32 ph (+ h (* pad 2))]
+      (if (> (* (i64 pw) (i64 ph)) (i64 16777216)) (return -1))
+      (su-new-budget plane pw ph budget)
+      (lk-charge-pixels budget pw ph)
+      (lk-charge-pixels budget pw ph)
+      (let [^:mut ^I32 y 0]
+        (while (< y ph)
+          (let [^I32 my (bb-mirror (- y pad) h) ^:mut ^I32 x 0]
+            (while (< x pw)
+              (do (bb-pixel source (bb-mirror (- x pad) w) my plane x y)
+                  (set x (+ x 1))))
+            (set y (+ y 1)))))
+      (bu-blur blurred plane (new-cells) sigma)
+      (su-new-budget out w h budget)
+      (let [^:mut ^I32 cy 0]
+        (while (< cy h)
+          (let [^:mut ^I32 cx 0]
+            (while (< cx w)
+              (do (bb-pixel blurred (+ cx pad) (+ cy pad) out cx cy)
+                  (set cx (+ cx 1))))
+            (set cy (+ cy 1)))))))
+  (return 0))

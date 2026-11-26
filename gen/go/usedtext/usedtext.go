@@ -757,11 +757,18 @@ func UsQuotes() int32 {
 	return 190
 }
 
+func UsBackdropFilter() int32 {
+	return 191
+}
+
 func UtExtraCount() int32 {
-	return 58
+	return 59
 }
 
 func UtExtraProp(field int32) int32 {
+	if field == 58 {
+		return props.PropBackdropFilter()
+	}
 	if field == 57 {
 		return props.PropQuotes()
 	}
@@ -1057,6 +1064,9 @@ func UtExtraField(prop int32) int32 {
 				if prop < props.PropFontFeatureSettings() {
 					if prop == props.PropBoxShadow() {
 						return 15
+					}
+					if prop == props.PropBackdropFilter() {
+						return 58
 					}
 					return -1
 				} else {
@@ -1583,6 +1593,7 @@ func UtSparseEnd(rows *port.Cells) int32 {
 func UtSparsePushPresence(rows *port.Cells, start int32, count int32) int32 {
 	var at int32 = port.CellsLen(rows)
 	var i int32 = 0
+	var backdrop int32 = 0
 	for i < UtSparseWidth() {
 		port.CellsPush(rows, 0)
 		i += 1
@@ -1592,8 +1603,13 @@ func UtSparsePushPresence(rows *port.Cells, start int32, count int32) int32 {
 		var k int32 = port.CellsAt(rows, (start+(i*5))+1) - UtSparseBase()
 		if (k >= 0) && (k < UtSparseWidth()) {
 			port.CellsSet(rows, at+k, port.CellsAt(rows, at+k)+1)
+		} else if k == UtSparseWidth() {
+			backdrop += 1
 		}
 		i += 1
+	}
+	if backdrop > 0 {
+		port.CellsPush(rows, backdrop)
 	}
 	return 0
 }
@@ -1605,10 +1621,15 @@ func UtSparseCount(rows *port.Cells, slot int32) int32 {
 	if end < 0 {
 		return 0
 	}
-	if ((int32(len(rowsV)) - 3) - end) != UtSparseWidth() {
+	var width int32 = (int32(len(rowsV)) - 3) - end
+	if width == UtSparseWidth() {
+		if slot == UsBackdropFilter() {
+			return 0
+		}
+	} else if width != (UtSparseWidth() + 1) {
 		return -1
 	}
-	if (k < 0) || (k >= UtSparseWidth()) {
+	if (k < 0) || (k >= width) {
 		return -1
 	}
 	return rowsV[end+k]

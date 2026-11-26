@@ -179,7 +179,7 @@ public final class Shadowraster {
         }
         return (v + 3) / 4;
     }
-    public static int srInkBounds(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int radius, nome.Port.Cells bounds) {
+    public static int srInkRect(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, nome.Port.Cells bounds) {
         nome.Port.cellsDrop(bounds, 0);
         int at = from;
         nome.Port.Cells edges = nome.Port.newCells();
@@ -225,7 +225,21 @@ public final class Shadowraster {
         }
         int lx = srFloor4(left);
         int ty = srFloor4(top);
-        Shadow.shBlurBounds(bounds, Lu.luAdd(x, lx), Lu.luAdd(y, ty), srCeil4(right) - lx, srCeil4(bottom) - ty, radius);
+        nome.Port.cellsPush(bounds, Lu.luAdd(x, lx));
+        nome.Port.cellsPush(bounds, Lu.luAdd(y, ty));
+        nome.Port.cellsPush(bounds, srCeil4(right) - lx);
+        nome.Port.cellsPush(bounds, srCeil4(bottom) - ty);
+        return 1;
+    }
+    public static int srInkBounds(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int radius, nome.Port.Cells bounds) {
+        if (srInkRect(tape, from, end, faces, x, y, bounds) == 0) {
+            return 0;
+        }
+        int left = nome.Port.cellsAt(bounds, 0);
+        int top = nome.Port.cellsAt(bounds, 1);
+        int w = nome.Port.cellsAt(bounds, 2);
+        int h = nome.Port.cellsAt(bounds, 3);
+        Shadow.shBlurBounds(bounds, left, top, w, h, radius);
         return 1;
     }
     public static int srSurfaceBudget(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int pitch, int w, int h, nome.Port.Cells pixels, nome.Port.Cells limitBudget) {

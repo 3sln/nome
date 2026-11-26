@@ -58,8 +58,12 @@ pub(crate) fn fb_box(matrix: &mut crate::port::Cells, x: i32, y: i32, w: i32, h:
     }
     return 0;
 }
-pub fn fb_paint(source: &mut crate::port::Cells, w: i32, h: i32, faces: &[&[u8]], rows: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells) -> i32 {
-    if sb_paint_bounds(source, w, h, bounds) == 0 {
+pub(crate) fn fb_bounds(source: &mut crate::port::Cells, w: i32, h: i32, tight: i32, faces: &[&[u8]], rows: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells) -> i32 {
+    if tight == 1 {
+        if sb_ink_bounds(source, bounds) == 0 {
+            return -1;
+        }
+    } else if sb_paint_bounds(source, w, h, bounds) == 0 {
         return -1;
     }
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -119,9 +123,20 @@ pub fn fb_paint(source: &mut crate::port::Cells, w: i32, h: i32, faces: &[&[u8]]
                 return -1;
             }
         }
+        if (tight == 1) && ((op == 6) || (op == 32)) {
+            if fb_box(matrix, dl_arg(source, p, 1), dl_arg(source, p, 2), dl_arg(source, p, 3), dl_arg(source, p, 4), bounds) < 0 {
+                return -1;
+            }
+        }
         if (op == 1) || ((op == 2) || (op == 29)) {
             let ink: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            if sr_ink_bounds(source, p, next, faces, 0, 0, 0, ink) == 1 {
+            let mut found: i32 = 0;
+            if tight == 1 {
+                found = sr_ink_rect(source, p, next, faces, 0, 0, ink);
+            } else {
+                found = sr_ink_bounds(source, p, next, faces, 0, 0, 0, ink);
+            }
+            if found == 1 {
                 if fb_box(matrix, crate::port::cells_at(ink, 0), crate::port::cells_at(ink, 1), crate::port::cells_at(ink, 2), crate::port::cells_at(ink, 3), bounds) < 0 {
                     return -1;
                 }
@@ -130,4 +145,10 @@ pub fn fb_paint(source: &mut crate::port::Cells, w: i32, h: i32, faces: &[&[u8]]
         p = dl_next(source, p);
     }
     return 0;
+}
+pub fn fb_paint(source: &mut crate::port::Cells, w: i32, h: i32, faces: &[&[u8]], rows: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells) -> i32 {
+    return fb_bounds(source, w, h, 0, faces, rows, bounds);
+}
+pub fn fb_ink(source: &mut crate::port::Cells, faces: &[&[u8]], rows: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells) -> i32 {
+    return fb_bounds(source, 0, 0, 1, faces, rows, bounds);
 }

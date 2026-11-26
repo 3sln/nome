@@ -1795,6 +1795,9 @@ public static class Props {
     public static int PropContainerName() {
         return 139;
     }
+    public static int PropBackdropFilter() {
+        return 20;
+    }
     public static int PropExtensionStart() {
         return 510;
     }

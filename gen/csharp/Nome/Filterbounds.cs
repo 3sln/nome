@@ -57,8 +57,12 @@ public static class Filterbounds {
         }
         return 0;
     }
-    public static int FbPaint(nome.Port.Cells source, int w, int h, byte[][] faces, nome.Port.Cells rows, nome.Port.Cells bounds) {
-        if (Svgpaintbounds.SbPaintBounds(source, w, h, bounds) == 0) {
+    internal static int FbBounds(nome.Port.Cells source, int w, int h, int tight, byte[][] faces, nome.Port.Cells rows, nome.Port.Cells bounds) {
+        if (tight == 1) {
+            if (Svgpaintbounds.SbInkBounds(source, bounds) == 0) {
+                return -1;
+            }
+        } else if (Svgpaintbounds.SbPaintBounds(source, w, h, bounds) == 0) {
             return -1;
         }
         nome.Port.Cells stack = nome.Port.NewCells();
@@ -118,9 +122,20 @@ public static class Filterbounds {
                     return -1;
                 }
             }
+            if ((tight == 1) && ((op == 6) || (op == 32))) {
+                if (FbBox(matrix, Displaylist.DlArg(source, p, 1), Displaylist.DlArg(source, p, 2), Displaylist.DlArg(source, p, 3), Displaylist.DlArg(source, p, 4), bounds) < 0) {
+                    return -1;
+                }
+            }
             if ((op == 1) || ((op == 2) || (op == 29))) {
                 nome.Port.Cells ink = nome.Port.NewCells();
-                if (Shadowraster.SrInkBounds(source, p, next, faces, 0, 0, 0, ink) == 1) {
+                int found = 0;
+                if (tight == 1) {
+                    found = Shadowraster.SrInkRect(source, p, next, faces, 0, 0, ink);
+                } else {
+                    found = Shadowraster.SrInkBounds(source, p, next, faces, 0, 0, 0, ink);
+                }
+                if (found == 1) {
                     if (FbBox(matrix, nome.Port.CellsAt(ink, 0), nome.Port.CellsAt(ink, 1), nome.Port.CellsAt(ink, 2), nome.Port.CellsAt(ink, 3), bounds) < 0) {
                         return -1;
                     }
@@ -129,5 +144,11 @@ public static class Filterbounds {
             p = Displaylist.DlNext(source, p);
         }
         return 0;
+    }
+    public static int FbPaint(nome.Port.Cells source, int w, int h, byte[][] faces, nome.Port.Cells rows, nome.Port.Cells bounds) {
+        return FbBounds(source, w, h, 0, faces, rows, bounds);
+    }
+    public static int FbInk(nome.Port.Cells source, byte[][] faces, nome.Port.Cells rows, nome.Port.Cells bounds) {
+        return FbBounds(source, 0, 0, 1, faces, rows, bounds);
     }
 }

@@ -23,9 +23,13 @@
             (if (< left (cells-at out 0)) (cells-set out 0 left)) (if (< top (cells-at out 1)) (cells-set out 1 top))
             (if (> right (cells-at out 2)) (cells-set out 2 right)) (if (> bottom (cells-at out 3)) (cells-set out 3 bottom))))
         (set corner (+ corner 1))))) (return 1))
-(declarefn sb-paint-bounds)
-(defn ^:pub ^I32 sb-paint-bounds [^Cells tape ^I32 w ^I32 h ^:mut ^Cells out]
-  (cells-drop out 0) (cells-push out 0) (cells-push out 0) (cells-push out w) (cells-push out h)
+(declarefn sb-bounds)
+(defn ^I32 sb-bounds [^Cells tape ^I32 w ^I32 h ^I32 tight ^:mut ^Cells out]
+  (cells-drop out 0)
+  (if (== tight 1)
+    (do (cells-push out 134217728) (cells-push out 134217728)
+        (cells-push out -134217728) (cells-push out -134217728))
+    (do (cells-push out 0) (cells-push out 0) (cells-push out w) (cells-push out h)))
   (let [^Cells stack (new-cells) ^:mut ^I32 at 0]
     (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0) (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0)
     (while (< at (cells-len tape))
@@ -71,9 +75,14 @@
             (if (== op 33) (do (set header 4) (set mask-count (dl-arg tape at 3))))
             (if (or (< mask-count 0) (> mask-count (- total header))) (return 0))
             (sa-copy tape (+ at 2 header mask-count) (- total header mask-count) content)
-            (if (== (sb-paint-bounds content (dl-arg tape at 0) (dl-arg tape at 1) local-bounds) 0) (return 0))
-            (while (< field 4) (do (cells-push path-bounds (* (cells-at local-bounds field) 16)) (set field (+ field 1))))
-            (if (== (sb-union matrix path-bounds out) 0) (return 0))))
+            (if (== (sb-bounds content (dl-arg tape at 0) (dl-arg tape at 1) tight local-bounds) 0) (return 0))
+            (if (or (== tight 0)
+                    (and (< (cells-at local-bounds 0) (cells-at local-bounds 2))
+                         (< (cells-at local-bounds 1) (cells-at local-bounds 3))))
+              (do (while (< field 4)
+                    (do (cells-push path-bounds (* (cells-at local-bounds field) 16))
+                        (set field (+ field 1))))
+                  (if (== (sb-union matrix path-bounds out) 0) (return 0))))))
         (if (or (or (== op 34) (== op 35)) (== op (dl-embedded-image)))
           (let [^Cells rect (new-cells)]
             (cells-push rect 0) (cells-push rect 0)
@@ -85,3 +94,10 @@
             (if (== (sb-union matrix child out) 0) (return 0))))
         (set at (dl-next tape at))))
     (if (!= (cells-len stack) 6) (return 0))) (return 1))
+
+
+(defn ^:pub ^I32 sb-paint-bounds [^Cells tape ^I32 w ^I32 h ^:mut ^Cells out]
+  (return (sb-bounds tape w h 0 out)))
+
+(defn ^:pub ^I32 sb-ink-bounds [^Cells tape ^:mut ^Cells out]
+  (return (sb-bounds tape 0 0 1 out)))

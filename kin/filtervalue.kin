@@ -1,10 +1,11 @@
 ;; D1186. A non-inherited CSS filter list, in source order. Five-cell
 ;; instructions: [kind amount dx dy color]. Amount is Q16, hue degrees*64,
-;; or D1174's blur radius (twice drop-shadow's sigma) in LU.
+;; or a standard deviation in LU for blur and twice that for drop-shadow.
 (ns nome.filtervalue
  (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i64 i32]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
-           [nome.usedtext :refer [ut-from ut-to ut-writer ut-colour-word us-filter us-color ut-sparse-count ut-sparse-end]]
+           [nome.usedtext :refer [ut-from ut-to ut-writer ut-colour-word us-filter us-backdrop-filter us-color ut-sparse-count ut-sparse-end]]
+           [nome.displaylist :refer [dl-backdrop]]
            [nome.boxtree :refer [bx-count bx-at bf-el]]
            [nome.dom :refer [node-at nf-kind nk-text]]
            [nome.usedlen :refer [ul-font-size]]
@@ -31,13 +32,18 @@
     (set kind (+ kind 1))))) (return -1))
 (defn ^:pub ^I32 fv-active [^Blob t ^Cells rows ^I32 el]
  (if (< el 0) (return 0))
- (return (sv-active t rows el (us-filter))))
-(defn ^:pub ^I32 fv-enabled [^Cells rows]
- (let [^I32 n (cells-len rows) ^I32 known (ut-sparse-count rows (us-filter))]
+ (if (== (sv-active t rows el (us-filter)) 1) (return 1))
+ (return (sv-active t rows el (us-backdrop-filter))))
+(defn ^I32 fv-enabled-slot [^Cells rows ^I32 field]
+ (let [^I32 n (cells-len rows) ^I32 known (ut-sparse-count rows field)]
   (if (>= known 0) (if (> known 0) (return 1) (return 0)))
   (if (>= n 3) (if (== (cells-at rows (- n 1)) -1156001)
    (let [^:mut ^I32 p (cells-at rows (- n 3))]
-    (while (< p (ut-sparse-end rows)) (do (if (== (cells-at rows (+ p 1)) (us-filter)) (return 1)) (set p (+ p 5)))))))) (return 0))
+    (while (< p (ut-sparse-end rows)) (do (if (== (cells-at rows (+ p 1)) field) (return 1)) (set p (+ p 5)))))))) (return 0))
+(defn ^:pub ^I32 fv-enabled [^Cells rows]
+ (if (== (fv-enabled-slot rows (us-filter)) 1) (return 1))
+ (return (fv-enabled-slot rows (us-backdrop-filter))))
+
 (defn ^:pub ^I32 fv-read [^Blob t ^I32 from ^I32 to ^I32 current ^Cells context ^:mut ^Cells out]
  (cells-drop out 0)
  (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells)
@@ -56,9 +62,8 @@
       (if (!= depth 0) (do (cells-drop out 0) (return 0)))
       (let [^I32 kind (fv-kind t token-from name-end) ^:mut ^I32 a (+ p 3) ^:mut ^I32 z end
             ^:mut ^I32 amount 65536 ^:mut ^I32 dx 0 ^:mut ^I32 dy 0 ^:mut ^I32 color 0]
-       ;; blur() and URL filter graphs remain separately parked. Never apply
-       ;; a supported prefix of a list whose complete semantics are unknown.
-       (if (or (< kind 0) (== kind 9)) (do (cells-drop out 0) (return 0)))
+       ;; Commit only a fully valid list, including its last function.
+       (if (< kind 0) (do (cells-drop out 0) (return 0)))
        (while (and (< a z) (or (== (cells-at toks a) (ct-whitespace)) (== (cells-at toks a) (ct-comment)))) (set a (+ a 3)))
        (while (and (> z a) (or (== (cells-at toks (- z 3)) (ct-whitespace)) (== (cells-at toks (- z 3)) (ct-comment)))) (set z (- z 3)))
        (if (== kind 8)
@@ -71,51 +76,71 @@
         (if (< a z)
          (let [^I32 sort (abs-length prog ops stack context t toks a z) ^:mut ^I32 value 0]
           (if (< (cells-len stack) 3) (do (cells-drop out 0) (return 0))) (set value (math-value stack))
-          (if (== kind 3)
-           (do (if (and (!= sort (ev-angle)) (or (!= sort (ev-number)) (!= value 0))) (do (cells-drop out 0) (return 0)))
-               (set amount (math-angle-64 stack 1)))
-           (do (if (or (and (!= sort (ev-number)) (!= sort (ev-percent))) (< value 0)) (do (cells-drop out 0) (return 0)))
-            (let [^I64 divisor (i64 1000000)]
-             (set amount (i32 (quot (+ (* (i64 value) (i64 65536)) (quot divisor (i64 2))) divisor)))))))
-         (if (== kind 3) (set amount 0))))
+          (if (== kind 9)
+            (do (if (or (< value 0) (and (!= sort (ev-length)) (or (!= sort (ev-number)) (!= value 0))))
+                  (do (cells-drop out 0) (return 0)))
+                (set amount value))
+            (if (== kind 3)
+              (do (if (and (!= sort (ev-angle)) (or (!= sort (ev-number)) (!= value 0)))
+                    (do (cells-drop out 0) (return 0)))
+                  (set amount (math-angle-64 stack 1)))
+              (do (if (or (and (!= sort (ev-number)) (!= sort (ev-percent))) (< value 0))
+                    (do (cells-drop out 0) (return 0)))
+                  (let [^I64 divisor (i64 1000000)]
+                    (set amount (i32 (quot (+ (* (i64 value) (i64 65536)) (quot divisor (i64 2))) divisor))))))))
+         (if (or (== kind 3) (== kind 9)) (set amount 0))))
        (if (or (or (== kind 0) (== kind 1)) (or (== kind 4) (== kind 7))) (if (> amount 65536) (set amount 65536)))
        (if (>= (cells-len out) 320) (do (cells-drop out 0) (return 0)))
        (cells-push out kind) (cells-push out amount) (cells-push out dx) (cells-push out dy) (cells-push out color)
        (set p (+ end 3)))))))) (return 1))
-(defn ^:pub ^I32 fv-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells radii]
-  (if (== (fv-enabled rows) 0) (return 0))
-  (let [^I32 start (sv-start radii) ^Cells merged (new-cells)
-        ^Cells program (new-cells) ^Cells ctx (new-cells) ^Cells rgba (new-cells)
-        ^:mut ^I32 old start ^:mut ^I32 old-end (cells-len radii) ^:mut ^I32 b 0]
-    (if (< start old-end) (set old-end (- old-end 2)))
-    (fv-copy radii 0 start merged)
-    (while (< b (bx-count boxes))
-      (do
-        (while (and (< old old-end) (<= (cells-at radii old) b))
-          (do (fv-copy radii old (+ old 7) merged)
-              (set old (+ old 7))))
-        (let [^I32 el (bx-at boxes b (bf-el))]
-          (if (and (>= el 0) (!= (node-at nodes el (nf-kind)) (nk-text)))
-            (let [^I32 from (ut-from t rows el (us-filter))
-                  ^I32 to (ut-to t rows el (us-filter)) ^:mut ^I32 current -16777216]
-              (if (and (< from to) (== (fv-active t rows el) 1))
-                (do
-                  (ctx-fill ctx (ul-font-size sizes (ut-writer rows el (us-filter)) root) root 0 0 0 0 vw vh 0)
-                  (if (== (ut-colour-word t rows (new-cells) (new-cells) (new-cells) (new-cells) ctx rgba el (us-color)) (ck-rgba))
-                    (set current (sv-pack rgba)))
-                  (if (== (fv-read t from to current ctx program) 1)
-                    (let [^:mut ^I32 q 0]
-                      (while (< q (cells-len program))
-                        (do (cells-push merged b) (cells-push merged 4)
-                            (fv-copy program q (+ q 5) merged)
-                            (set q (+ q 5)))))))))))
-        (set b (+ b 1))))
-    (fv-copy radii old old-end merged)
-    (if (> (cells-len merged) start)
-      (do (cells-push merged start) (cells-push merged (sv-magic))))
-    (cells-drop radii 0)
-    (fv-copy merged 0 (cells-len merged) radii))
+(defn ^:pub ^I32 fv-backdrop-record [] (return 10))
+
+(defn ^I32 fv-build-box [^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh
+                         ^I32 el ^I32 box ^I32 field ^I32 effect ^:mut ^Cells program
+                         ^:mut ^Cells ctx ^:mut ^Cells rgba ^:mut ^Cells merged]
+  (if (== (sv-active t rows el field) 0) (return 0))
+  (let [^I32 from (ut-from t rows el field) ^I32 to (ut-to t rows el field)
+        ^:mut ^I32 current -16777216]
+    (if (>= from to) (return 0))
+    (ctx-fill ctx (ul-font-size sizes (ut-writer rows el field) root) root 0 0 0 0 vw vh 0)
+    (if (== (ut-colour-word t rows (new-cells) (new-cells) (new-cells) (new-cells)
+                            ctx rgba el (us-color)) (ck-rgba))
+      (set current (sv-pack rgba)))
+    (if (== (fv-read t from to current ctx program) 0) (return 0))
+    (let [^:mut ^I32 q 0]
+      (while (< q (cells-len program))
+        (do (cells-push merged box) (cells-push merged effect)
+            (fv-copy program q (+ q 5) merged)
+            (set q (+ q 5))))))
   (return 1))
+
+(defn ^:pub ^I32 fv-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells radii]
+  (let [^I32 filter (fv-enabled-slot rows (us-filter))
+        ^I32 backdrop (fv-enabled-slot rows (us-backdrop-filter))]
+    (if (and (== filter 0) (== backdrop 0)) (return 0))
+    (let [^I32 start (sv-start radii) ^Cells merged (new-cells)
+          ^Cells program (new-cells) ^Cells ctx (new-cells) ^Cells rgba (new-cells)
+          ^:mut ^I32 old start ^:mut ^I32 old-end (cells-len radii) ^:mut ^I32 b 0]
+      (if (< start old-end) (set old-end (- old-end 2)))
+      (fv-copy radii 0 start merged)
+      (while (< b (bx-count boxes))
+        (do
+          (while (and (< old old-end) (<= (cells-at radii old) b))
+            (do (fv-copy radii old (+ old 7) merged)
+                (set old (+ old 7))))
+          (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (and (>= el 0) (!= (node-at nodes el (nf-kind)) (nk-text)))
+              (do (if (== filter 1)
+                    (fv-build-box t rows sizes root vw vh el b (us-filter) 4 program ctx rgba merged))
+                  (if (== backdrop 1)
+                    (fv-build-box t rows sizes root vw vh el b (us-backdrop-filter) (fv-backdrop-record) program ctx rgba merged)))))
+          (set b (+ b 1))))
+      (fv-copy radii old old-end merged)
+      (if (> (cells-len merged) start)
+        (do (cells-push merged start) (cells-push merged (sv-magic))))
+      (cells-drop radii 0)
+      (fv-copy merged 0 (cells-len merged) radii))
+    (return 1)))
 (defn ^:pub ^I32 fv-push [^Cells program ^:mut ^Cells tape]
  (cells-push tape 47) (cells-push tape (+ 1 (cells-len program))) (cells-push tape (quot (cells-len program) 5))
  (fv-copy program 0 (cells-len program) tape) (return 0))
@@ -131,7 +156,28 @@
        (set first (+ first 7))))
   (fv-push program tape)) (return 1))
 
+(defn ^:pub ^I32 fv-put-backdrop [^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
+                                 ^Cells path ^:mut ^Cells tape]
+  (let [^I32 start (sv-start radii) ^I32 last (sv-last radii box) ^:mut ^I32 first last
+        ^Cells program (new-cells)]
+    (while (and (>= first start) (== (cells-at radii first) box)) (set first (- first 7)))
+    (set first (+ first 7))
+    (while (<= first last)
+      (do (if (and (== (cells-at radii (+ first 1)) (fv-backdrop-record))
+                   (or (!= (cells-at radii (+ first 2)) 9) (> (cells-at radii (+ first 3)) 0)))
+            (fv-copy radii (+ first 2) (+ first 7) program))
+          (set first (+ first 7))))
+    (if (== (cells-len program) 0) (return 0))
+    (cells-push tape (dl-backdrop)) (cells-push tape (+ 5 (cells-len program) (cells-len path)))
+    (cells-push tape x) (cells-push tape y) (cells-push tape w) (cells-push tape h)
+    (cells-push tape (quot (cells-len program) 5))
+    (fv-copy program 0 (cells-len program) tape)
+    (fv-copy path 0 (cells-len path) tape))
+  (return 1))
+
 (defn ^:pub ^I32 fv-programs [^Cells radii]
  (let [^I32 start (sv-start radii) ^:mut ^I32 p start]
   (while (< (+ p 6) (- (cells-len radii) 2))
-   (do (if (== (cells-at radii (+ p 1)) 4) (return 1)) (set p (+ p 7))))) (return 0))
+   (do (let [^I32 kind (cells-at radii (+ p 1))]
+         (if (or (== kind 4) (== kind (fv-backdrop-record))) (return 1)))
+       (set p (+ p 7))))) (return 0))

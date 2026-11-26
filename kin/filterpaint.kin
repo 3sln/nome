@@ -3,13 +3,17 @@
 (ns nome.filterpaint
  (:require [nome.lang :refer [I32 I64 i32 i64 Blobs Cells new-cells]]
            [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop]]
-           [nome.displaylist :refer [dl-op dl-next dl-arg dl-len dl-put-group dl-put-ungroup dl-put-owner dl-put-image dl-put-transform dl-put-untransform dl-put-text-mode dl-put-untext-mode dl-put-fill]]
+           [nome.displaylist :refer [dl-backdrop dl-op dl-next dl-arg dl-len dl-floor-div dl-put-group dl-put-ungroup dl-put-owner dl-put-image dl-put-transform dl-put-untransform dl-put-text-mode dl-put-untext-mode dl-put-fill dl-put-clip dl-put-unclip]]
            [nome.filtermath :refer [fm-run fm-component fm-byte fm-pack]]
            [nome.filterresource :refer [fi-run fi-vector fi-noop]]
            [nome.filtergradient :refer [fg-run]]
            [nome.filteradmit :refer [fu-run-raster]]
-           [nome.filterbounds :refer [fb-paint]]
+           [nome.filterbounds :refer [fb-paint fb-ink]]
            [nome.filterraster :refer [fr-render fr-render-budget]]
+           [nome.rasterdl :refer [rdl-render]]
+           [nome.backdroptape :refer [bt-capture]]
+           [nome.backdropblur :refer [bb-blur]]
+           [nome.limits :refer [lk-charge-pixels]]
            [nome.svgimage :refer [si-group si-mask-images si-mask-images-budget]]
            [nome.shadowraster :refer [sr-image sr-zlib sr-pitch]]
            [nome.shadowvalue :refer [sv-alpha]]
@@ -181,6 +185,15 @@
 (defn ^I32 fc-pixels [^Cells source ^Blobs faces ^I32 cw ^I32 ch ^I32 bgbase ^I32 radius ^I32 alpha-only
                        ^Cells data ^Cells rows ^:mut ^Cells geometry ^:mut ^Cells pixels]
   (return (fc-pixels-budget source faces cw ch bgbase radius alpha-only data rows geometry pixels (new-cells))))
+(defn ^I32 fc-emit-surface [^Cells pixels ^Cells geometry ^Cells source ^I32 owner
+                            ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+  (let [^I32 id (fc-rgba-image pixels data rows)]
+   (dl-put-owner out -1) (dl-put-image out id (cells-at geometry 0) (cells-at geometry 1) (cells-at geometry 2) (cells-at geometry 3))
+   (dl-put-owner out owner) (dl-put-text-mode out 3)
+   (if (< (fc-text source 0 owner 0 data rows out) 0) (return -1))
+   (dl-put-untext-mode out) (dl-put-owner out (fc-owner source owner)))
+  (return 1))
+
 (defn ^I32 fc-composite-budget [^Cells source ^Cells program ^Blobs faces ^I32 w ^I32 h ^I32 bgbase ^I32 owner
                           ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
  (let [^Cells geometry (new-cells) ^Cells pixels (new-cells) ^:mut ^I32 y 0]
@@ -192,11 +205,7 @@
                   (fm-pack (su-unpremul (su-get pixels x y 0) a) (su-unpremul (su-get pixels x y 1) a) (su-unpremul (su-get pixels x y 2) a) a))]
       (su-set pixels x y (su-mul (fm-component color 0) a) (su-mul (fm-component color 1) a) (su-mul (fm-component color 2) a) a)
       (set x (+ x 1)))) (set y (+ y 1))))
-  (let [^I32 id (fc-rgba-image pixels data rows)]
-   (dl-put-owner out -1) (dl-put-image out id (cells-at geometry 0) (cells-at geometry 1) (cells-at geometry 2) (cells-at geometry 3))
-   (dl-put-owner out owner) (dl-put-text-mode out 3)
-   (if (< (fc-text source 0 owner 0 data rows out) 0) (return -1))
-   (dl-put-untext-mode out) (dl-put-owner out (fc-owner source owner)))) (return 1))
+  (return (fc-emit-surface pixels geometry source owner data rows out))))
 
 (defn ^I32 fc-composite [^Cells source ^Cells program ^Blobs faces ^I32 w ^I32 h ^I32 bgbase ^I32 owner
                           ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
@@ -272,6 +281,32 @@
 (defn ^I32 fc-rgb-step [^Cells source ^Cells program ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase ^I32 owner
                          ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
   (return (fc-rgb-step-budget source program faces w h depth bgbase owner data rows out (new-cells))))
+(defn ^I32 fc-blur-budget [^Cells source ^I32 sigma ^Blobs faces
+                          ^I32 bgbase ^I32 owner ^:mut ^Cells data ^:mut ^Cells rows
+                          ^:mut ^Cells out ^:mut ^Cells limit-budget]
+  (if (== sigma 0) (do (fc-copy source 0 (cells-len source) out) (return 1)))
+  (let [^Cells bounds (new-cells) ^Cells expanded (new-cells) ^Cells geometry (new-cells)
+        ^Cells pixels (new-cells) ^Cells blurred (new-cells)]
+    (if (< (fb-ink source faces rows bounds) 0) (return -1))
+    (let [^I32 left (cells-at bounds 0) ^I32 top (cells-at bounds 1)
+          ^I32 width (- (cells-at bounds 2) left) ^I32 height (- (cells-at bounds 3) top)]
+      (if (or (<= width 0) (<= height 0)) (return 1))
+      ;; Four standard deviations plus one pixel cover the fixed box kernel.
+      (sh-blur-bounds expanded left top width height (lu-add sigma sigma))
+      (let [^I32 ex (cells-at expanded 0) ^I32 ey (cells-at expanded 1)]
+        (let [^I32 x (dl-floor-div ex 64) ^I32 y (dl-floor-div ey 64)
+              ^I32 right (- 0 (dl-floor-div (- 0 (+ ex (cells-at expanded 2))) 64))
+              ^I32 bottom (- 0 (dl-floor-div (- 0 (+ ey (cells-at expanded 3))) 64))]
+          (let [^I32 pw (- right x) ^I32 ph (- bottom y)]
+            (if (< (rdl-render source faces data rows bgbase 96 pw ph x y pixels limit-budget) 0)
+              (return -1))
+            (lk-charge-pixels limit-budget pw ph)
+            (lk-charge-pixels limit-budget pw ph)
+            (bu-blur blurred pixels (new-cells) sigma)
+            (cells-push geometry (* x 64)) (cells-push geometry (* y 64))
+            (cells-push geometry (* pw 64)) (cells-push geometry (* ph 64))
+            (return (fc-emit-surface blurred geometry source owner data rows out))))))))
+
 (defn ^I32 fc-step-budget [^Cells source ^Cells program ^I32 at ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase ^I32 owner
                      ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
  (let [^I32 kind (cells-at program at) ^I32 amount (cells-at program (+ at 1))]
@@ -279,6 +314,7 @@
    (do (dl-put-group out (fm-byte amount)) (fc-copy source 0 (cells-len source) out) (dl-put-ungroup out) (return 1)))
   (if (== kind 8)
    (return (fc-shadow-budget source amount (cells-at program (+ at 2)) (cells-at program (+ at 3)) (cells-at program (+ at 4)) faces w h bgbase owner data rows out limit-budget)))
+  (if (== kind 9) (return (fc-blur-budget source amount faces bgbase owner data rows out limit-budget)))
   (if (or (< kind 0) (> kind 6)) (return -1))
   (let [^Cells single (new-cells)]
    (fc-copy program at (+ at 5) single)
@@ -287,6 +323,62 @@
 (defn ^I32 fc-step [^Cells source ^Cells program ^I32 at ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase ^I32 owner
                      ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
   (return (fc-step-budget source program at faces w h depth bgbase owner data rows out (new-cells))))
+(defn ^I32 fc-backdrop-step [^Cells pixels ^Cells program ^I32 at ^I32 end
+                             ^Blobs faces ^I32 bgbase ^I32 x ^I32 y ^I32 w ^I32 h
+                             ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells next
+                             ^:mut ^Cells budget]
+  (let [^I32 kind (cells-at program at)]
+    (if (== kind 9) (return (bb-blur pixels (cells-at program (+ at 1)) next budget)))
+    (let [^Cells input (new-cells) ^Cells output (new-cells) ^I32 id (fc-rgba-image pixels data rows)]
+      (dl-put-image input id (* x 64) (* y 64) (* w 64) (* h 64))
+      (if (and (>= kind 0) (<= kind 6))
+        (let [^Cells run (new-cells)]
+          (fc-copy program at end run)
+          (if (< (fc-rgb-step-budget input run faces (* w 64) (* h 64) 0 bgbase -1 data rows output budget) 0)
+            (return -1)))
+        (if (< (fc-step-budget input program at faces (* w 64) (* h 64) 0 bgbase -1 data rows output budget) 0)
+          (return -1)))
+      (return (rdl-render output faces data rows bgbase 96 w h x y next budget)))))
+
+(defn ^I32 fc-backdrop-budget [^Cells source ^I32 at ^I32 next ^Blobs faces
+                               ^I32 bgbase ^I32 owner ^:mut ^Cells data ^:mut ^Cells rows
+                               ^:mut ^Cells out ^:mut ^Cells budget]
+  (let [^I32 x (dl-arg source at 0) ^I32 y (dl-arg source at 1)
+        ^I32 w (dl-arg source at 2) ^I32 h (dl-arg source at 3) ^I32 count (dl-arg source at 4)]
+    (if (or (<= w 0) (<= h 0)) (return 0))
+    (if (or (< count 1) (> count 64) (> (+ at 7 (* count 5)) next)) (return -1))
+    (let [^I32 left (dl-floor-div x 64) ^I32 top (dl-floor-div y 64)
+          ^I32 right (- 0 (dl-floor-div (- 0 (+ x w)) 64))
+          ^I32 bottom (- 0 (dl-floor-div (- 0 (+ y h)) 64))
+          ^Cells pixels (new-cells) ^Cells path (new-cells) ^Cells program (new-cells)
+          ^:mut ^I32 i 0]
+      (let [^I32 pw (- right left) ^I32 ph (- bottom top)]
+        (if (< (bt-capture out faces data rows bgbase left top pw ph pixels budget) 0)
+          (return -1))
+        (fc-copy source (+ at 7) (+ at 7 (* count 5)) program)
+        (while (< i count)
+          (let [^Cells filtered (new-cells) ^I32 kind (cells-at program (* i 5))
+                ^:mut ^I32 end (+ i 1) ^:mut ^I32 scanning 1]
+            (if (and (>= kind 0) (<= kind 6))
+              (while (and (< end count) (== scanning 1))
+                (let [^I32 candidate (cells-at program (* end 5))]
+                  (if (and (>= candidate 0) (<= candidate 6))
+                    (set end (+ end 1))
+                    (set scanning 0)))))
+            (if (< (fc-backdrop-step pixels program (* i 5) (* end 5) faces bgbase left top pw ph
+                                     data rows filtered budget) 0)
+              (return -1))
+            (cells-drop pixels 0) (fc-copy filtered 0 (cells-len filtered) pixels)
+            (set i end)))
+        (fc-copy source (+ at 7 (* count 5)) next path)
+        (let [^I32 id (fc-rgba-image pixels data rows)]
+          (dl-put-owner out -1)
+          (dl-put-clip out 0 path)
+          (dl-put-image out id (* left 64) (* top 64) (* pw 64) (* ph 64))
+          (dl-put-unclip out)
+          (dl-put-owner out owner)))))
+  (return 1))
+
 (defn ^I32 fc-tape-budget [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase
                      ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
  (if (> depth 64) (return -1))
@@ -294,6 +386,9 @@
   (while (< p (cells-len source))
    (let [^I32 op (dl-op source p) ^:mut ^I32 next (dl-next source p)]
     (if (== op 9) (set owner (dl-arg source p 0)))
+    (if (== op (dl-backdrop))
+      (if (< (fc-backdrop-budget source p next faces bgbase owner data rows out limit-budget) 0)
+        (return -1)))
     (if (== op 47)
      (let [^I32 count (dl-arg source p 0) ^I32 stop (fc-match source next (cells-len source))
            ^Cells child (new-cells) ^Cells current (new-cells) ^Cells program (new-cells) ^:mut ^I32 filter 0]
@@ -315,9 +410,10 @@
              (set filter (+ filter 1))))
         (cells-drop current 0) (fc-copy result 0 (cells-len result) current)))
       (fc-copy current 0 (cells-len current) out) (set owner (fc-owner current owner)) (set next (dl-next source stop)))
+     (if (!= op (dl-backdrop))
      (do (let [^I32 at (cells-len out)]
        (fc-copy source p next out)
-       (if (< (fc-references-budget source p at depth bgbase faces data rows out limit-budget) 0) (return -1)))))
+       (if (< (fc-references-budget source p at depth bgbase faces data rows out limit-budget) 0) (return -1))))))
     (set p next)))) (return 1))
 
 (defn ^I32 fc-tape [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase

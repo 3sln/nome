@@ -188,7 +188,7 @@ pub(crate) fn sr_ceil4(v: i32) -> i32 {
     }
     return (v + 3) / 4;
 }
-pub fn sr_ink_bounds(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], x: i32, y: i32, radius: i32, mut bounds: &mut crate::port::Cells) -> i32 {
+pub fn sr_ink_rect(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], x: i32, y: i32, mut bounds: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(bounds, 0);
     let mut at: i32 = from;
     let edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -234,7 +234,21 @@ pub fn sr_ink_bounds(tape: &mut crate::port::Cells, from: i32, end: i32, faces: 
     }
     let lx: i32 = sr_floor4(left);
     let ty: i32 = sr_floor4(top);
-    sh_blur_bounds(bounds, lu_add(x, lx), lu_add(y, ty), sr_ceil4(right) - lx, sr_ceil4(bottom) - ty, radius);
+    crate::port::cells_push(bounds, lu_add(x, lx));
+    crate::port::cells_push(bounds, lu_add(y, ty));
+    crate::port::cells_push(bounds, sr_ceil4(right) - lx);
+    crate::port::cells_push(bounds, sr_ceil4(bottom) - ty);
+    return 1;
+}
+pub fn sr_ink_bounds(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], x: i32, y: i32, radius: i32, mut bounds: &mut crate::port::Cells) -> i32 {
+    if sr_ink_rect(tape, from, end, faces, x, y, bounds) == 0 {
+        return 0;
+    }
+    let left: i32 = crate::port::cells_at(bounds, 0);
+    let top: i32 = crate::port::cells_at(bounds, 1);
+    let w: i32 = crate::port::cells_at(bounds, 2);
+    let h: i32 = crate::port::cells_at(bounds, 3);
+    sh_blur_bounds(bounds, left, top, w, h, radius);
     return 1;
 }
 pub fn sr_surface_budget(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], x: i32, y: i32, pitch: i32, w: i32, h: i32, mut pixels: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {

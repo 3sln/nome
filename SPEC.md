@@ -2063,8 +2063,21 @@ and source-preserving image tint functions retain vector structure. Opacity and
 zero-sigma shadows use native isolated groups/alpha masks. Positive-sigma shadows
 reuse D1174 bounded alpha sampling; nonlinear translucent composites require a
 bounded sampled source before color mapping. Limits and explicit admission gaps
-are in [filter evidence](docs/research/css-filters.md). General blur(), backdrop-filter
-and URL filter graphs remain parked. No host implements effect logic.
+are in [filter evidence](docs/research/css-filters.md). A positive
+`blur()` samples the filtered subtree at 96 dpi in local CSS coordinates
+before its outer transform. The offscreen surface includes four standard
+deviations plus one CSS pixel around the ink bounds. PDF embeds the image
+with a soft mask and retains the corresponding invisible text.
+A zero standard deviation keeps the source paint.
+
+`backdrop-filter` samples earlier paint on the same 96 dpi grid. Capture
+honors backdrop roots formed by ancestor filters, backdrop filters, opacity,
+blend modes and normalized masks. A clip path still clips paint, with
+clip-path backdrop isolation remaining open. Blur reflects samples at the
+edges of the border-box region. The raster result is clipped to the rounded border box before the
+element paints. The default PDF route uses native operators for documents
+whose paint needs no raster fallback. SVG URL filter graphs remain an open
+item.
 
 **Sticky print constraints (D1185).** `position: sticky` retains normal-flow
 allocation and receives a visual inset constraint against the unscrolled initial
