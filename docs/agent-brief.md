@@ -26,6 +26,7 @@ Repo: /Users/raystubbs/Projects/@3sln/nome. Kin sources `kin/*.kin` emit to `gen
 - The machine is always loaded and load will not drop: never wait for it. A failure that is only a timeout cap firing gets one rerun with a larger cap (`cap 1800`, or the gate's per-case timeout); note it in the D row.
 - Known flake: a failure whose "got" text is the timeout wrapper's shell code (`kill -0 "$job"`) — rerun once.
 - Verbose engine: `kin/scripts/cap 900 bb engine "" -v`.
+- Worktrees grow 15-20 GB of build caches. Remove your worktree (or at least its `.cache/`) as soon as your work has landed.
 - Gates use a bounded nome-owned Go cache (`.cache/go-build`, D1080); don't work around it. Stop and report if `df -h` shows < 10 GB free.
 
 ## Kin pitfalls
